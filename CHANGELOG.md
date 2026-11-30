@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.14.4
+
+- A repo keeps no `/ship` command or skill of its own. The built-in `/ship` opens a PR and watches it, `/steward`
+  watches one; `adopt` writes into `CLAUDE.md`, which both read, how a PR is opened here (its evidence body, checked
+  by `check-pr.py` before and after `gh pr create`) and what to watch after a merge, by name. A project `/ship` shadowed the built-in, and its
+  copy of the PR rules was ported by hand at every release. The owner: "incorporate '/ship' from anthropic for
+  loopkit as needed and remove our custom 'ship' skill".
+
 ## 0.14.3
 
 The minors 0.14.0's review left open:

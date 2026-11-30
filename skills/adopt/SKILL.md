@@ -98,8 +98,8 @@ absolute paths before running anything from the target repo.
    repo's exact commands, read from the runner and CI, not guessed. Rewrite
    the `§` cites to the constitution's real numbers. Leave `{{FILL: ...}}`
    and the `{{UPPERCASE}}` names alone; they are per goal. Add a line for
-   any skill the repo uses to open PRs or review, and drop any line naming a
-   plugin that is not installed, except `superpowers`, which loopkit needs.
+   any skill the repo uses to review (PRs open through the built-in `/ship`,
+   step 6), and drop any line naming a plugin that is not installed, except `superpowers`, which loopkit needs.
    A filled goal should stay near 3,000 characters (`check-goal.py` warns
    over 3,000, fails over 4,000): cut project lines before rules. When a goal
    here may end differently from `ends_at` (the owner may grant shipping, or
@@ -119,7 +119,19 @@ absolute paths before running anything from the target repo.
    - "During a /goal run, state is the newest `<plans_dir>/*-progress.md`;
      read it before acting.";
    - where gate baselines are read (CI runs, deploy status, logs, metrics),
-     only if the code does not show it.
+     only if the code does not show it;
+   - how a PR is opened here: its body, written to a file, is the
+     changeset's complete evidence, checked by the command that runs
+     `check-pr.py` here (the runner's task when it has one) on the file
+     before `gh pr create --body-file` and on the PR number after; and what
+     to watch after a merge, by name (the workflows a merge triggers and the
+     environment each deploys to).
+
+   The built-in `/ship` (commit, open the PR, review it, fix, watch it until
+   merged or closed) and `/steward` (watch it) read `CLAUDE.md`, and only the
+   owner can start them, so the repo keeps no ship command or skill of its
+   own: a project `/ship` shadows the built-in. Delete one the repo has, after
+   moving anything only it knew into that bullet.
 7. **Prove it.** Run `<base>/../write-goal/scripts/test_goal_kit.py`. Then scaffold
    a goal with `new-goal.py --slug adopt-smoke --title "Adopt smoke"`,
    confirm it writes three files with no `{{PROJECT:` and the knobs filled
@@ -152,6 +164,7 @@ absolute paths before running anything from the target repo.
 | Copying another repo's project clauses | Rules with no mistake behind them here; the run follows them anyway. |
 | Leaving `{{PROJECT: ...}}` in the goal template | `new-goal.py` refuses to run. |
 | Putting preferences in the goal template | They drift per repo. Models and counts live in `.claude/loopkit.json`. |
+| Keeping a repo's own `/ship` command | It shadows the built-in `/ship`, and its copy of the PR rules drifts from the kit's at every port. |
 
 ## A repo that will optimize
 
