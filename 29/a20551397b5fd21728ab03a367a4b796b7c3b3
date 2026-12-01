@@ -1,0 +1,43 @@
+src/adapters/checks.ts
+  s_92506c86bcef8d::t_37febb7d91ce36 1-26
+src/core/judge.ts
+  s_92506c86bcef8d::t_427188b2746c2e 1-57
+test/core/check.test.ts
+  s_92506c86bcef8d::t_4162750b610105 1-118
+test/adapters/checks.test.ts
+  s_92506c86bcef8d::t_798d7059f82bd4 1-26
+.loopkit/config.json
+  s_92506c86bcef8d::t_ce3f1032f49377 1
+src/cli.ts
+  s_92506c86bcef8d::t_4953a451a80e05 3,9,31
+src/core/commands.ts
+  s_92506c86bcef8d::t_37049940d12f47 16,32,113-118
+src/core/connectors.ts
+  s_92506c86bcef8d::t_6f6aae3c9d96af 8
+src/core/index.ts
+  s_92506c86bcef8d::t_d498bcb5115b48 1,4,7,10-11,29-32,44,48,62-96,171-180
+src/mod-entry.ts
+  s_92506c86bcef8d::t_787f87846decd1 14-15
+src/registry.ts
+  s_92506c86bcef8d::t_4fa0ceca5cd2d7 2,13
+test/core/evidence.test.ts
+  s_92506c86bcef8d::t_7ad3423f87a1b4 109-111,114,118,121-122
+test/support/kit.ts
+  s_92506c86bcef8d::t_966486b01defe7 13,19
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "29a20551397b5fd21728ab03a367a4b796b7c3b3",
+  "prompts": {},
+  "sessions": {
+    "s_92506c86bcef8d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c6473c54-1d84-46bc-a39f-21c91d3abab8",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
