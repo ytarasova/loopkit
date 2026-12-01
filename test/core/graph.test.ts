@@ -124,3 +124,19 @@ test("graph: closing an iteration not-used moves the focus off its parts", async
   await k.lk.closeIteration("not-used", "dropped", a.id);
   expect((await k.lk.focus()).iteration).toBe(root);
 });
+test("graph: of three alternatives, closing one not-used chooses none; closing a second chooses the one left", async () => {
+  const { k } = await started();
+  const a = await k.lk.startIteration("a");
+  const b = await k.lk.startIteration("b", { alternativeTo: a.id });
+  const c = await k.lk.startIteration("c", { alternativeTo: a.id });
+  await k.lk.closeIteration("not-used", "no", b.id);
+  expect((await k.records()).some(r => r.kind === "decision")).toBe(false);
+  await k.lk.closeIteration("not-used", "no", c.id);
+  expect((await k.records()).find(r => r.kind === "decision")).toMatchObject({ what: "chose a" });
+});
+test("graph: closing the root not-used leaves the work item focused with no iteration", async () => {
+  const { k, root } = await started();
+  await k.lk.closeIteration("not-used", "abandoned", root);
+  expect((await k.lk.focus()).iteration).toBeUndefined();
+  await expect(k.lk.addEvidence("x")).rejects.toThrow("no iteration focused");
+});

@@ -56,7 +56,7 @@ export function parentsFor(records: LkRecord[], opts: { parents?: string[]; alte
 
 /**
  * What closing `id` closes, refusing a close with no why, a second close, and a done close over open parts.
- * `chose` is the alternative kept when an alternative is closed not-used.
+ * `chose` is the alternative kept when an alternative is closed not-used and only one of its alternatives is left.
  */
 export function toClose(records: LkRecord[], as: Close["as"], why: string, id?: string): { iteration: Iteration; chose?: Iteration } {
   if (!why.trim()) throw new Error("closing needs a why");
@@ -68,6 +68,12 @@ export function toClose(records: LkRecord[], as: Close["as"], why: string, id?: 
   const open = its.filter(c => c.parents.includes(it.id) && !closed(c)).map(c => c.id);
   if (as === "done" && open.length) throw new Error(`close its open parts first: ${open.join(", ")}`);
   if (as === "done") return { iteration: it };
-  const other = it.alternativeTo ? its.find(i => i.id === it.alternativeTo) : its.findLast(i => i.alternativeTo === it.id);
-  return { iteration: it, ...(other && closed(other)?.as !== "not-used" && { chose: other }) };
+  // The alternatives to one another, linked either way; the one kept is the only one left not closed not-used.
+  const group = new Set([it.id]);
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const i of its) if (!group.has(i.id) && ((i.alternativeTo && group.has(i.alternativeTo)) || its.some(j => group.has(j.id) && j.alternativeTo === i.id))) { group.add(i.id); grew = true; }
+  }
+  const left = its.filter(i => i.id !== it.id && group.has(i.id) && closed(i)?.as !== "not-used");
+  return { iteration: it, ...(left.length === 1 && { chose: left[0] }) };
 }

@@ -215,6 +215,9 @@ export function createLoopkit(ports: Ports, over: Focus = {}): Loopkit {
       if (f.item === to && f.iteration && (f.iteration === iteration.id || (used(before).has(f.iteration) && !after.has(f.iteration))))
         await store.setFocus({ item: to, iteration: iteration.parents[0] });
       // A second writer closing it at the same time: the first close stands and this one is ignored.
+      // ponytail: the store has no conditional append, so checks made before an append can race a second writer (a
+      // part started under an iteration being closed; a decision written beside a losing close). A compare-and-append
+      // in Store closes this; the git refs store already moves its ref with the old value given.
       if (listed(now).find(i => i.iteration.id === iteration.id)!.closed!.id !== closed!.id) throw new Error(`iteration ${iteration.id} is already closed`);
       return { closed: closed as Close, findings: [] };
     },
