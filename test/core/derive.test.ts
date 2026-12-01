@@ -1,0 +1,311 @@
+import { expect, test } from "bun:test";
+import { runCommand } from "../../src/core/commands";
+import { derive, trace } from "../../src/core/derive";
+import type { Evidence, LkRecord } from "../../src/core/records";
+import { FLOOR, kit, says } from "../support/kit";
+
+const item = async (lines = ["one"]) => {
+  const k = kit();
+  await k.lk.newItem("Ship the thing", lines);
+  await k.person.approve((await k.lk.outcome()).id);
+  return k;
+};
+const part = async (k: Awaited<ReturnType<typeof item>>, title: string, file: string, answer: string) => {
+  const it = await k.lk.startIteration(title);
+  k.files.set(file, "v1"); await k.lk.addEvidence(file);
+  k.world.answer = answer;
+  return { it, close: await k.lk.closeIteration("done", `${title} built`) };
+};
+const root = async (k: Awaited<ReturnType<typeof item>>) => (await k.lk.state()).iterations[0]!;
+
+test("state: a line with no judgement is not-yet and the item is not done", async () => {            // P3
+  const k = await item(["one", "two"]);
+  k.files.set("spec.md", "v1"); await k.lk.addEvidence("spec.md");
+  k.world.answer = says({ d1: "delivered" });
+  await k.lk.modelReview();
+  const s = await k.lk.state();
+  expect(s.lines.map(l => l.status)).toEqual(["delivered", "not-yet"]);
+  expect(s.done).toBe(false);
+});
+test("state: evidence changed after a clean judgement is stale", async () => {                       // P4
+  const k = await item();
+  k.files.set("spec.md", "v1"); await k.lk.addEvidence("spec.md");
+  k.world.answer = says({ d1: "delivered" });
+  await k.lk.modelReview();
+  expect((await k.lk.state()).lines[0]!.status).toBe("delivered");
+  k.files.set("spec.md", "v2");
+  const s = await k.lk.state();
+  expect(s.lines[0]!.status).toBe("stale");
+  expect(s.iterations[0]!.status).toBe("stale");
+});
+test("state: a deleted evidence file makes the judgement stale and nothing throws", async () => {    // Review Focus
+  const k = await item();
+  k.files.set("spec.md", "v1"); await k.lk.addEvidence("spec.md");
+  k.world.answer = says({ d1: "delivered" });
+  await k.lk.modelReview();
+  k.files.delete("spec.md");
+  expect((await k.lk.state()).lines[0]!.status).toBe("stale");
+});
+test("state: a source edit after a clean check makes that check stale", async () => {                // P16
+  const k = await item();
+  k.files.set(".loopkit/config.json", FLOOR); k.files.set("src/a.ts", "1");
+  expect((await k.lk.check())[0]!.status).toBe("clean");
+  expect((await root(k)).own).toBe("clean");
+  k.files.set("src/a.ts", "2");
+  expect((await root(k)).own).toBe("stale");
+  expect((await k.lk.state()).done).toBe(false);
+});
+test("state: the losing alternative stays in the trace and does not block done", async () => {       // P7
+  const k = await item();
+  const a = await k.lk.startIteration("with refs");
+  const b = await k.lk.startIteration("with files", { alternativeTo: a.id });
+  await k.lk.closeIteration("not-used", "refs travel with the repo", b.id);
+  k.files.set("store.md", "v1"); await k.lk.at({ iteration: a.id }).addEvidence("store.md");
+  k.world.answer = says({ d1: "delivered" });
+  await k.lk.closeIteration("done", "built", a.id);
+  await k.lk.closeIteration("done", "joined");
+  expect((await k.lk.state()).done).toBe(true);
+  const t = await k.lk.trace();
+  expect(t.slice(t.indexOf("Closed, not used"))).toContain("with files");
+  expect(t).toContain("refs travel with the repo");
+});
+test("state: a spec-only item is done by a model review and a person's review, with no commit and no check", async () => {   // P8
+  const k = await item(["the spec names three options and recommends one"]);
+  k.files.set("spec.md", "three options; pick the second"); await k.lk.addEvidence("spec.md");
+  k.world.answer = says({ d1: "delivered" });
+  await k.lk.modelReview();
+  await k.person.personReview([], ["d1"]);
+  expect((await k.lk.closeIteration("done", "spec written")).closed).toBeDefined();
+  const s = await k.lk.state(), all = await k.records();
+  expect(s.done).toBe(true);
+  expect(all.filter((r): r is Evidence => r.kind === "evidence").every(e => e.version === undefined)).toBe(true);
+  expect(all.some(r => r.kind === "judgement" && r.judge.kind === "check")).toBe(false);
+});
+test("state: two clean children and a failing join leave the parent in findings and open", async () => {   // P10
+  const k = await item();
+  expect((await part(k, "part a", "a.md", says({}))).close.closed).toBeDefined();
+  expect((await part(k, "part b", "b.md", says({}))).close.closed).toBeDefined();
+  expect((await root(k)).status).toBe("not-yet");                       // both parts clean, the join not judged
+  k.world.answer = says({ d1: "delivered" }, { findings: ["the two parts disagree on the id format"] });
+  const r = await k.lk.closeIteration("done", "joined");
+  expect(r.closed).toBeUndefined();
+  // The gate prefixes each finding with its judge and status (Task 7), so the text is matched within the list.
+  expect(r.findings.join("\n")).toContain("the two parts disagree on the id format");
+  expect((await root(k)).status).toBe("findings");
+  expect((await k.lk.state()).done).toBe(false);
+});
+test("state: every part closed clean is not done until the work item itself is judged again", async () => {   // P17
+  const k = await item();
+  expect((await part(k, "the only part", "a.md", says({ d1: "delivered" }))).close.closed).toBeDefined();
+  const before = await k.lk.state();
+  expect(before.lines[0]!.status).toBe("delivered");
+  expect(before.iterations[0]!.status).toBe("not-yet");
+  expect(before.done).toBe(false);
+  await k.lk.closeIteration("done", "the whole thing holds");            // the gate judges the root on its parts' evidence
+  expect((await k.lk.state()).done).toBe(true);
+});
+test("state: a reworded line loses the delivered it earned under the old text", async () => {        // P18
+  const k = await item(["a user can reset a password"]);
+  k.files.set("spec.md", "v1"); await k.lk.addEvidence("spec.md");
+  k.world.answer = says({ d1: "delivered" });
+  await k.lk.modelReview();
+  expect((await k.lk.state()).lines[0]!.status).toBe("delivered");
+  const d = await k.person.decide("d1", "email only", "sms is out of scope");
+  await k.lk.changeOutcome({ reword: { d1: "a user can reset a password by email" } }, "narrowed", d.id);
+  expect((await k.lk.state()).lines[0]!.status).toBe("not-yet");
+  await k.lk.modelReview();
+  expect((await k.lk.state()).lines[0]!.status).toBe("delivered");
+});
+test("state: a floor changed with no decision shows under Needs you", async () => {                  // P18
+  const k = await item();
+  k.files.set(".loopkit/config.json", FLOOR); k.files.set("src/a.ts", "1");
+  await k.lk.check();
+  expect((await k.lk.state()).needsYou).not.toContain("the floor changed");
+  k.files.set(".loopkit/config.json", JSON.stringify({ checks: [], model: { argv: [] } }));
+  expect((await k.lk.state()).needsYou).toContain("the floor changed");
+  await k.person.decide("floor", "drop the tests row", "they moved to CI");
+  expect((await k.lk.state()).needsYou).not.toContain("the floor changed");
+});
+test("state: a person's review outranks a model's, for the line and for the iteration", async () => {
+  const k = await item();
+  k.files.set("spec.md", "v1"); await k.lk.addEvidence("spec.md");
+  k.world.answer = says({ d1: "contradicted" });
+  await k.lk.modelReview();
+  expect((await k.lk.state()).lines[0]!.status).toBe("findings");
+  await k.person.personReview([], ["d1"]);
+  const s = await k.lk.state();
+  expect(s.lines[0]!.status).toBe("delivered");
+  expect(s.iterations[0]!.own).toBe("clean");
+  expect(s.offCourse.join("\n")).toContain("d1");                       // the disagreement stays visible
+  await k.lk.modelReview();                                              // a later model review does not overrule the person
+  expect((await k.lk.state()).lines[0]!.status).toBe("delivered");
+  k.files.set("spec.md", "v2");                                          // but the person judged v1
+  expect((await k.lk.state()).lines[0]!.status).toBe("stale");
+});
+test("state: a file revised in two iterations is judged by the later one, and the earlier stays clean", async () => {
+  const k = await item();
+  const first = await part(k, "draft", "spec.md", says({ d1: "delivered" }));
+  const second = await k.lk.startIteration("revision");
+  k.files.set("spec.md", "v2"); await k.lk.addEvidence("spec.md");
+  await k.lk.closeIteration("done", "revised");
+  await k.lk.closeIteration("done", "joined");
+  const s = await k.lk.state();
+  expect(s.iterations.find(i => i.iteration.id === first.it.id)!.status).toBe("clean");
+  expect(s.iterations.find(i => i.iteration.id === second.id)!.status).toBe("clean");
+  expect(s.done).toBe(true);
+});
+test("trace: outcome, line, iteration, judgement, evidence, version, note, in that order", async () => {   // P12
+  const k = await item();
+  k.world.note = "agent wrote 12 lines";
+  await k.lk.startIteration("build it");
+  await k.lk.addEvidence("commit:abc123");
+  k.world.answer = says({ d1: "delivered" });
+  await k.lk.modelReview();
+  const t = await k.lk.trace();
+  let from = 0;
+  for (const p of ["Ship the thing", "d1", "build it", "model review", "commit:abc123", "abc123", "agent wrote 12 lines"]) {
+    const i = t.indexOf(p, from);
+    expect(i).toBeGreaterThanOrEqual(0);
+    from = i + p.length;
+  }
+});
+
+// The rows.
+test("state: an unapproved outcome is never done", async () => {
+  const k = kit();
+  await k.lk.newItem("Ship the thing", ["the spec names three options and recommends one"]);
+  k.files.set("spec.md", "three options; pick the second"); await k.lk.addEvidence("spec.md");
+  k.world.answer = says({ d1: "delivered" });
+  await k.person.personReview([], ["d1"]);
+  expect((await k.lk.closeIteration("done", "spec written")).closed).toBeDefined();
+  const s = await k.lk.state();
+  expect(s.done).toBe(false);
+  expect(s.needsYou.join("\n")).toContain("not approved");
+});
+test("state: a later clean judgement by the same judge replaces its earlier findings", async () => {
+  const k = await item();
+  k.files.set("spec.md", "v1"); await k.lk.addEvidence("spec.md");
+  k.world.answer = says({}, { findings: ["the id format is wrong"] });
+  await k.lk.modelReview();
+  k.world.answer = says({});
+  await k.lk.modelReview();
+  const s = await k.lk.state();
+  expect(s.iterations[0]!.own).toBe("clean");
+  expect(s.numbers.rework.findingRounds).toBe(1);
+});
+test("state: a decision an agent recorded shows under Needs you until a person records something", async () => {
+  const k = await item();
+  await k.lk.decide("d1", "email first", "the sms vendor is slow");
+  expect((await k.lk.state()).needsYou.join("\n")).toContain("email first");
+  await k.person.decide("d1", "agreed", "fine");
+  expect((await k.lk.state()).needsYou.join("\n")).not.toContain("email first");
+});
+test("state: the same findings three times running show under Off course", async () => {
+  const k = await item();
+  k.files.set("spec.md", "v1"); await k.lk.addEvidence("spec.md");
+  k.world.answer = says({}, { findings: ["the id format is wrong"] });
+  for (let i = 0; i < 2; i++) await k.lk.modelReview();
+  const id = (await root(k)).iteration.id;
+  expect((await k.lk.state()).offCourse.join("\n")).not.toContain(id);
+  await k.lk.modelReview();
+  expect((await k.lk.state()).offCourse.join("\n")).toContain(id);
+});
+test("state: a later model review saying not-yet does not revoke an earlier delivered", async () => {
+  const k = await item();
+  k.files.set("spec.md", "v1"); await k.lk.addEvidence("spec.md");
+  k.world.answer = says({ d1: "delivered" });
+  await k.lk.modelReview();
+  k.world.answer = says({ d1: "not-yet" });
+  await k.lk.modelReview();
+  expect((await k.lk.state()).lines[0]!.status).toBe("delivered");
+  k.files.set("spec.md", "v2");
+  expect((await k.lk.state()).lines[0]!.status).toBe("stale");
+});
+test("state: findings lists open findings only", async () => {
+  const k = await item();
+  k.files.set("spec.md", "v1"); await k.lk.addEvidence("spec.md");
+  k.world.answer = says({}, { findings: ["the id format is wrong"] });
+  await k.lk.modelReview();
+  expect((await k.lk.state()).findings.map(f => f.text)).toEqual(["the id format is wrong"]);
+  k.world.answer = says({});
+  await k.lk.modelReview();
+  const s = await k.lk.state();
+  expect(s.findings).toEqual([]);
+  expect(s.numbers.rework.findingRounds).toBe(1);
+});
+test("state: unreadable records show under Needs you", async () => {
+  const k = await item();
+  expect(derive(await k.records(), { hashes: new Map(), skipped: 2, at: new Date() }).needsYou).toContain("2 unreadable records");
+});
+
+// Controller rulings.
+test("state: evidence at a fixed version never goes stale; one under a moving name is shown as unpinned evidence", async () => {
+  const k = await item();
+  await k.lk.addEvidence("commit:abc123");
+  k.world.answer = says({ d1: "delivered" });
+  await k.lk.modelReview();
+  // As recorded before addresses were resolved: the moving name kept, its version fixed at capture.
+  const records: LkRecord[] = (await k.records()).map(r => r.kind === "evidence" ? { ...r, address: "commit:HEAD" } : r);
+  const e = records.find(r => r.kind === "evidence")!;
+  const s = derive(records, { hashes: new Map([[e.id, "moved"]]), skipped: 0, at: new Date() });
+  expect(s.lines[0]!.status).toBe("delivered");
+  expect(trace(s, records)).toContain("unpinned evidence");
+  expect(trace(await k.lk.state(), await k.records())).not.toContain("unpinned evidence");
+  const short = records.map(r => r.kind === "evidence" ? { ...r, address: "commit:abc1" } : r);   // a prefix of its version is fixed
+  expect(trace(derive(short, { hashes: new Map(), skipped: 0, at: new Date() }), short)).not.toContain("unpinned evidence");
+});
+test("state: a check never speaks to a line, and a line with only not-yet stays not-yet", async () => {
+  const k = await item();
+  k.files.set("spec.md", "v1"); await k.lk.addEvidence("spec.md");
+  k.world.answer = says({ d1: "not-yet" });
+  await k.lk.modelReview();
+  expect((await k.lk.state()).lines[0]!.status).toBe("not-yet");
+});
+test("state: numbers count lines, not-used closes, hours and cost", async () => {
+  const k = await item(["one", "two"]);
+  const a = await k.lk.startIteration("a");
+  await k.lk.closeIteration("not-used", "dropped", a.id);
+  k.files.set("spec.md", "v1"); await k.lk.addEvidence("spec.md");
+  k.world.answer = says({ d1: "delivered" });
+  await k.lk.modelReview();
+  const n = (await k.lk.state()).numbers;
+  expect(n).toMatchObject({ delivered: 1, total: 2, rework: { notUsed: 1, findingRounds: 0 }, costUsd: 0.01 });
+  expect(n.hours).toBeGreaterThan(0);
+});
+test("cli: trace prints the walk and turnEnd counts delivered lines", async () => {
+  const k = await item();
+  k.files.set("spec.md", "v1"); await k.lk.addEvidence("spec.md");
+  k.world.answer = says({ d1: "delivered" });
+  await k.lk.modelReview();
+  const r = await runCommand(k.lk, ["trace"]);
+  expect(r).toMatchObject({ code: 0, text: expect.stringContaining("d1 one: delivered") });
+  expect((await k.lk.turnEnd()).status).toBe("loopkit: 1/1 delivered · 0 findings");
+});
+test("state: with the vcs need unmet nothing is read: a judged line is stale and the floor is not claimed changed", async () => {
+  const k = await item();
+  k.files.set(".loopkit/config.json", FLOOR); k.files.set("src/a.ts", "1"); k.files.set("spec.md", "v1");
+  await k.lk.check();
+  await k.lk.addEvidence("spec.md");
+  k.world.answer = says({ d1: "delivered" });
+  await k.lk.modelReview();
+  k.world.connectors.splice(k.world.connectors.findIndex(c => c.kind === "vcs"), 1);
+  let read = 0;
+  for (const m of ["config", "hash"] as const) { const f = k.artifacts[m]; k.artifacts[m] = (async (a: string) => { read++; return f(a); }) as never; }
+  const s = await k.lk.state();
+  expect(s.lines[0]!.status).toBe("stale");
+  expect(s.needsYou).not.toContain("the floor changed");
+  expect(read).toBe(0);
+});
+test("state: a decision linking a close that lost to an earlier close of its iteration does not count", async () => {
+  const k = await item();
+  const a = await k.lk.startIteration("with refs");
+  const b = await k.lk.startIteration("with files", { alternativeTo: a.id });
+  await k.store.append((await k.lk.focus()).item!, [{ kind: "close", iteration: b.id, as: "done", id: "c-first", at: "", by: { kind: "agent", name: "other" }, links: [] }]);
+  await k.store.append((await k.lk.focus()).item!, [
+    { kind: "close", iteration: b.id, as: "not-used", id: "c-late", at: "", by: { kind: "agent", name: "x" }, why: "late", links: [b.id] },
+    { kind: "decision", about: b.id, what: "chose with refs", id: "d-late", at: "", by: { kind: "agent", name: "x" }, why: "late", links: [a.id, b.id, "c-late"] },
+  ]);
+  const s = await k.lk.state();
+  expect(s.decisions.map(d => d.id)).not.toContain("d-late");
+  expect(s.needsYou.join("\n")).not.toContain("chose with refs");
+});
