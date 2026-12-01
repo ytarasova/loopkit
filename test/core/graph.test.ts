@@ -140,3 +140,13 @@ test("graph: closing the root not-used leaves the work item focused with no iter
   expect((await k.lk.focus()).iteration).toBeUndefined();
   await expect(k.lk.addEvidence("x")).rejects.toThrow("no iteration focused");
 });
+test("graph: closing a part moves the focus to its first parent still open and used, else the root", async () => {
+  const { k, root } = await started();
+  const a = await k.lk.startIteration("a", { parents: [root] });
+  const b = await k.lk.startIteration("b", { parents: [root] });
+  const c = await k.lk.startIteration("c", { parents: [a.id, b.id] });
+  await k.lk.closeIteration("not-used", "dropped", a.id);
+  await k.lk.focus({ item: (await k.lk.focus()).item, iteration: c.id });
+  await k.lk.closeIteration("not-used", "dropped too", c.id);
+  expect((await k.lk.focus()).iteration).toBe(b.id);
+});

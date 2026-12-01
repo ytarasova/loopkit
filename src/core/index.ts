@@ -206,19 +206,22 @@ export function createLoopkit(ports: Ports, over: Focus = {}): Loopkit {
         if (findings.length) return { findings };
         ({ iteration, chose } = toClose(records, as, why, iteration.id));   // still open, with no open part
       }
-      const [closed] = await append<Close>(to, ["close"], () => [{ kind: "close", iteration: iteration.id, as, why, links: [iteration.id] }]);
-      // A second writer closing it at the same time: the first close stands, this one is ignored, and nothing follows it.
+      // The close and its decision land together; the decision links the close it belongs to.
+      const close: Draft<Close> = { kind: "close", iteration: iteration.id, as, why, links: [iteration.id] };
+      const [closed] = await append<Close | Decision>(to, chose ? ["close", "decision"] : ["close"], ([cid]) => chose
+        ? [close, { kind: "decision", about: iteration.id, what: `chose ${chose.title}`, why, links: [chose.id, iteration.id, cid!] } satisfies Draft<Decision>]
+        : [close]);
+      // A second writer closing it at the same time: the first close stands; this one, and a decision linking it, are ignored.
       // ponytail: the store has no conditional append, so a check made before an append can race a second writer (a
       // part started under an iteration being closed). A compare-and-append in Store closes this.
       const now = (await store.read(to)).records;
       if (listed(now).find(i => i.iteration.id === iteration.id)!.closed!.id !== closed!.id) throw new Error(`iteration ${iteration.id} is already closed`);
-      if (chose) await append<Decision>(to, ["decision"], () =>
-        [{ kind: "decision", about: iteration.id, what: `chose ${chose.title}`, why, links: [chose.id, iteration.id, closed!.id] }]);
-      // The focus leaves the closed iteration, and any part of it that the close leaves unused.
-      const f = await store.focus(), after = used(now);
+      // The focus leaves the closed iteration, and any part of it that the close leaves unused, for its first parent
+      // still open and used, else the root.
+      const f = await store.focus(), after = used(now), open = listed(now).filter(i => !i.closed && after.has(i.iteration.id)).map(i => i.iteration.id);
       if (f.item === to && f.iteration && (f.iteration === iteration.id || (used(before).has(f.iteration) && !after.has(f.iteration))))
-        await store.setFocus({ item: to, iteration: iteration.parents[0] });
-      return { closed: closed!, findings: [] };
+        await store.setFocus({ item: to, iteration: iteration.parents.find(p => open.includes(p)) ?? open[0] });
+      return { closed: closed as Close, findings: [] };
     },
     iterations: async () => listed((await store.read(await item())).records),
     async addEvidence(address, note) {
