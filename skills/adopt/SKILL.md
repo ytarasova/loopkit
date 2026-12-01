@@ -58,10 +58,10 @@ things:
 | `not_code` | Regexes on changed paths that never make a PR's assurance stale (default: Markdown). Narrow it where Markdown runs: prompts, agent definitions, skills. |
 
 Changing a model or the subagent count later is an edit to
-the repo's loopkit settings file alone; the next goal scaffold picks it up. Changing
+the repo's loopkit settings file alone (the goal scaffold that picked it up is unavailable until iteration 2). Changing
 `ends_at` also means re-copying and refilling `.claude/loopkit/goal.md` (step
 5), because the repo's copy is made from one template or the other. A goal
-whose intent grants shipping uses the goal scaffold --ends-at production, which
+whose intent grants shipping needs the goal scaffold --ends-at production (unavailable until iteration 2), which
 reads `.claude/loopkit/goal-production.md`; fill that one too when the repo
 can ship.
 
@@ -102,12 +102,12 @@ absolute paths before running anything from the target repo.
    and the `{{UPPERCASE}}` names alone; they are per goal. Add a line for
    any skill the repo uses to open PRs or review, and drop any line naming a
    plugin that is not installed, except `superpowers`, which loopkit needs.
-   A filled goal should stay near 3,000 characters (the goal check warns
-   over 3,000, fails over 4,000): cut project lines before rules. When a goal
+   A filled goal should stay near 3,000 characters (the goal check, unavailable until iteration 2, warned
+   over 3,000 and failed over 4,000): cut project lines before rules. When a goal
    here may end differently from `ends_at` (the owner may grant shipping, or
    only PRs), fill the other template too, as
-   `.claude/loopkit/goal-<ending>.md`; the goal scaffold --ends-at <ending> reads
-   it. Create the lessons file (`lessons`, default `.claude/loopkit/lessons.md`)
+   `.claude/loopkit/goal-<ending>.md` (the goal scaffold --ends-at <ending>, unavailable until iteration 2, read
+   it). Create the lessons file (`lessons`, default `.claude/loopkit/lessons.md`)
    with a heading: the corrections only this repo needs go there, and
    write-goal reads it. Copy `<base>/../write-goal/agents/walker.md` to
    `.claude/agents/walker.md`, its `tools:` renamed for the browser this repo
@@ -123,20 +123,7 @@ absolute paths before running anything from the target repo.
    - where gate baselines are read (CI runs, deploy status, logs, metrics),
      only if the code does not show it.
 7. **Prove it.** **Unavailable until iteration 2:** the kit tests, the goal scaffold and the goal check are removed, so skip this step. It ran the kit tests, scaffolded a goal (slug `adopt-smoke`), confirmed it wrote three files with no `{{PROJECT:` and the knobs filled in, ran the goal check (which had to fail only on unfilled placeholders and the unfilled `Done means:` line), and deleted the three files.
-8. **Check PRs in CI, when the owner wants it.** **Unavailable until iteration 2:** the PR check and its workflow are removed, so skip this step. It worked like this. Ask first: the check fails every PR without the four
-   sections, so ask whose PRs it judges (only the owner's account, which agents push as; every human's;
-   none yet). Copy loopkit's `PR-check workflow` into the repo, set its kit path to the
-   repo's copy of the write-goal scripts, and narrow its `if:` to the owner's answer; it always skips bots
-   such as dependabot. It runs the PR check on each PR, drafts
-   included, again on each push and body edit. It runs the base branch's checker and settings, so a PR
-   cannot loosen the gate that judges it, and a PR that changes the checker is judged by the old one until
-   it merges. Where the repo's plan allows branch protection or rulesets, ask the owner to make the
-   PR check required; where it does not, the stack lander still refuses a PR whose newest run is
-   red. Prove it on the next PR: the check runs and passes on its body (the PR that adds the workflow has
-   no checker on its base yet if the kit lands with it).
-   Copy `.github/pull_request_template.md` too, so every PR opens with the six sections to fill; a repo
-   with its own template gains the six sections instead. Its guidance sits in HTML comments, which
-   the PR check does not read, so an unfilled template fails every section.
+8. **Check PRs in CI, when the owner wants it.** **Unavailable until iteration 2:** the PR check and its workflow are removed, so skip this step. It asked first whose PRs it judged (only the owner's account, which agents push as; every human's; none yet), because the check failed every PR without the four sections. The workflow was copied into the repo, with its kit path set to the repo's copy of the write-goal scripts and its `if:` narrowed to that answer; it always skipped bots such as dependabot. It ran the PR check on each PR, drafts included, again on each push and body edit, using the base branch's checker and settings, so a PR could not loosen the gate that judged it. The owner was asked to make that check required where the repo's plan allowed branch protection or rulesets; the stack lander (also removed) refused a PR whose newest run was red. `.github/pull_request_template.md` was copied too, so every PR opened with the six sections to fill; its guidance sits in HTML comments, which the PR check did not read, so an unfilled template failed every section.
 9. **Land it the repo's way:** a branch and a PR per the constitution's
    merge rules, stacked on any open loopkit PR in the repo. Report the knobs you set and every answer you
    chose for the owner, so they can change one.

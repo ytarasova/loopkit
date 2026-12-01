@@ -1,11 +1,13 @@
 # Rolling out a loopkit change to the repos that adopted it
 
+> **Unavailable until iteration 2:** the PR check, kit tests and stack lander named below are removed; the steps naming them say what to do by hand.
+
 Each repo that ran `adopt` keeps its own copy of the kit, in its own words. A loopkit change therefore reaches a repo only when
 it is ported into that copy. Run these steps in order. A step starts only when the one before it passed.
 
 1. **Land it in loopkit first.**
-   - Open a PR whose body passes the PR check.
-   - The kit tests must be green.
+   - Open a PR whose body carries the evidence sections (the PR check that enforced them is unavailable until iteration 2).
+   - The repo's own tests must be green (the kit tests are unavailable until iteration 2).
    - Mutation: disable each new rule in turn and show the suite fails each time. Run every suite uncached, and restore each file in a `finally`. A cached run can make a "killed" false. End with the unmutated suite passing.
    - A review by a fresh context, with its findings fixed or answered.
    - Then merge. Every port reads one commit on loopkit `main`, never a branch that is still moving.
@@ -27,18 +29,16 @@ it is ported into that copy. Run these steps in order. A step starts only when t
    - in its own worktree on a new branch, cut from `origin/main`, or from local `main` for a repo whose changes stay local;
    - with its own backup directory for mutation testing, never a shared one;
    - by the write-goal sequence: tests, mutation, simplify, a self-review and the constitution, with its PR body (or body file)
-     passing that repo's own PR check;
+     carrying the evidence sections (the PR check is unavailable until iteration 2);
    - without merging. A local-only repo is never pushed, and `gh` is never run against it.
 5. **Forward loopkit fixes that land while the ports run.** Send each running port the new commit range and a one-line reason.
 6. **Verify each port yourself before landing it.** A port's report is a claim, so check it:
-   - Rerun the repo's kit tests.
-   - Run the PR check on its PR or body file.
-   - Diff its PR check against loopkit's: only the settings may differ. Its PR-check workflow differs
-     only in the `KIT` line, and it ran green on the port's own PR.
+   - Rerun the repo's own tests.
+   - Read its PR body against the evidence sections. (Running the PR check and diffing it and its workflow against loopkit's are unavailable until iteration 2.)
    - Read its mutation list and its character counts.
    - Check for files clobbered by another port.
 7. **Land each port by its repo's rule:** merge the PR, push to main, or fast-forward local main. Where that is
-   the stack lander, run the repo's own copy: it judges the PR with the repo's checker and settings, and loopkit's copy
+   a stack lander (unavailable until iteration 2), run the repo's own copy: it judges the PR with the repo's checker and settings, and loopkit's copy
    would judge a repo with no loopkit settings file (one that keeps its settings as constants in its own
    scripts) by loopkit's defaults.
 8. **Leave live runs on their kit.** A goal already running finishes on the kit it started with: its goal text,

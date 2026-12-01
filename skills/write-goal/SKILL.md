@@ -27,7 +27,7 @@ exists, are read with this skill: corrections only this repo needs, kept out
 of the kit. The scripts that once lived under this skill are removed; the goal scaffold,
 goal check and kit tests are not available until loopkit's TypeScript replaces them.
 
-Done means: the goal check <slug> prints `ok`, and the owner has the goal
+Done means: no blank is left (the goal check is unavailable until iteration 2), and the owner has the goal
 file plus the list of decisions you answered for them.
 
 ## The lifecycle
@@ -37,11 +37,10 @@ would accept it. Every rule below is a case of that.
 
 **Setting up**, before the owner runs `/goal`:
 
-1. The goal scaffold writes the three files. Every blank reads `{{FILL: ...}}`.
+1. Write the three files from the templates by hand (the goal scaffold that did this is unavailable until iteration 2). Every blank reads `{{FILL: ...}}`.
 2. Measure the baselines (section 1), then fill the master plan (section 2),
    the progress file's first rows (section 3) and the goal (section 4).
-3. The goal check must print `ok` (section 5). It fails while any blank is
-   left.
+3. Read section 5 against the files: no blank may be left. (The goal check that enforced this is unavailable until iteration 2.)
 4. Preflight, so nothing blocks at 2am: run each gate command once, push the
    branch the state lives on (`state/<slug>`, in its own worktree), and run the PR command in a dry form (`gh pr list`). A
    permission prompt here is one the run would hit unattended; list each
@@ -55,20 +54,19 @@ would accept it. Every rule below is a case of that.
    "Decisions, answered". Log the check. Then send the owner the master plan,
    its Asks and its Models ("This is best handled by ...") as a notice and
    start; the run does not wait for them. Their words, when they give them, go
-   on the progress stamp <slug> approve "<their words>"; an objection sends the
+   on a line written with the clock's time (the progress stamp is unavailable until iteration 2); an objection sends the
    work back to the step it names.
 6. Commit the three files on that branch and hand the owner the goal file.
 
-**While it runs**, the rules a long run drops first; the goal check fails the
-first three:
+**While it runs**, the rules a long run drops first (the goal check that failed the
+first three is unavailable until iteration 2):
 
-- Times come from the clock: the progress stamp <slug> now|log|approve|view|watch.
-  Each stamp then runs the goal check and prints its failures. One printed is
-  fixed before the next step, or goes under Waiting on with what blocks it.
+- Times come from the clock, never typed (the progress stamp, now|log|approve|view|watch, is unavailable until iteration 2). A failure the goal check printed was
+  fixed before the next step, or went under Waiting on with what blocked it.
 - Every In flight line and every "What is left" row (the steps after the last
   task too: reviews, lanes, PRs, the report) ends with its time left.
 - The live view, when the repo has one (`view`), is updated with the progress
-  file, then stamped with the progress stamp <slug> view.
+  file, then stamped with the clock's time.
 - An ask stated in chat goes into the master plan's Asks the same turn.
 - The owner's reader, the 30-minute watch, and what the owner is told (each
   PR, "merged", an eta): [`owner-reader.md`](owner-reader.md), read before each dispatch.
@@ -112,20 +110,20 @@ two steps, and never takes a subagent's word for a step it can rerun.
 | 2 | Build it test-first: a failing test per use case, then the code | implementer | each new test failed before the code and passes after |
 | 3 | Assurance: every check in `assurance`, on the task's own commit | implementer | all green, output kept |
 | 4 | Simplify: what the change can lose, applied | implementer | assurance still green |
-| 5 | Evidence: each use case shown for its surface, written to the step's evidence file with steps 3 and 4 | implementer | the PR check <file> prints ok, except Review |
+| 5 | Evidence: each use case shown for its surface, written to the step's evidence file with steps 3 and 4 | implementer | the evidence file complete, except Review (PR check unavailable until iteration 2) |
 | 6 | Review of the diff and the spec: correctness, then quality, security (input handling, authorization, data exposure, secrets, dependencies) and the constitution. On a risky path (`models.md`: auth, data, money, migrations, concurrency) these are two reviewers, correctness first | reviewer, a context that did not write it, on at least the step's model | no open finding; fixes go back to step 2 |
 | 7 | UX review, for a UI use case: walked as a first-time user from the entry point | UX reviewer | passes; fixes go back to step 2 |
 | 8 | Owner read: what would the owner object to here? (`owner-reader.md`) | owner's reader, a fresh context | no object; an ask is under Waiting on, holding only the work that depends on it |
-| 9 | Review lines written into the evidence file, beside the Owner read's | reviewer | the PR check <file> prints ok |
-| 10 | Verify: rerun the assurance and the PR check on the file, read the diff | orchestrator | its own run agrees with the file |
-| 11 | Merge into the plan branch, tick the step with its file, push the progress file | orchestrator | the goal check <slug> ok |
+| 9 | Review lines written into the evidence file, beside the Owner read's | reviewer | the evidence file complete (PR check unavailable until iteration 2) |
+| 10 | Verify: rerun the assurance on the file and check its sections, read the diff | orchestrator | its own run agrees with the file |
+| 11 | Merge into the plan branch, tick the step with its file, push the progress file | orchestrator | the goal file complete (goal check unavailable until iteration 2) |
 
 At a plan's end, the same shape over the plan: the assurance on the plan
 branch with its base merged in, a whole-branch review by a fresh context,
 the PR opened with its plan's evidence, its release notes and its user guide,
-the PR check <PR> ok. At the goal's end, the whole: `evidence/goal.md` on the
+the PR evidence complete (PR check unavailable until iteration 2). At the goal's end, the whole: `evidence/goal.md` on the
 top of the stack after the last code commit, gathering every use case, the goal's
-release notes and the guide, then the goal check <slug> ok.
+release notes and the guide, then the goal file complete (goal check unavailable until iteration 2).
 
 **Subagents.** What every subagent prompt carries, and how a stalled one is
 caught and replaced: [`subagents.md`](subagents.md), read before each dispatch.
@@ -133,15 +131,15 @@ caught and replaced: [`subagents.md`](subagents.md), read before each dispatch.
 **Every changeset is done only with its complete evidence** (constitution
 §II.4 to §II.7): a task merged to its plan branch, a fix, and each PR. Nothing is ticked,
 merged up or opened without it. Four sections, checked by
-the PR check <PR number | evidence file>, which CI
+the PR check (unavailable until iteration 2), which CI
 also runs on every PR with the base branch's checker (adopt, step 8), so a body missing its evidence is a red
-check that the stack lander will not land:
+check that the stack lander (unavailable until iteration 2) would not land:
 
 - `## Assurance`: every check in `assurance` (tests, coverage, mutation,
   lint, typecheck, violations, security, by default), each with its command and the output it
   printed in a fenced block, naming the commit it ran on; on a PR, the head,
   or an earlier commit when only Markdown and the goal's own files changed
-  since (the PR check <PR> checks). Evidence is written once, by whoever
+  since (the PR check, unavailable until iteration 2, checked). Evidence is written once, by whoever
   produced it, when it was produced; a commit that changes no code never
   makes it be taken again.
   Counts are what ran, on the changeset's own commit
@@ -199,8 +197,7 @@ from the tool's summary), hand mutants otherwise. Each survivor gets a line
 that now kills it; "no time" is not a reason. A change with no logic (docs,
 config, plumbing with no branch) writes `mutation: not-applicable, <why>`. Run it uncached,
 restore each file in a `finally`, rerun a kill that a flaky suite may have
-made, and end on the unmutated suite passing. The PR check checks the count
-and the survivor lines; the reviewer checks that every new branch had a
+made, and end on the unmutated suite passing. The count and the survivor lines are checked (by the PR check, unavailable until iteration 2); the reviewer checks that every new branch had a
 mutant.
 
 **Security, on every changeset.** Assurance includes `security`: a secret scan
@@ -208,8 +205,8 @@ of the diff (gitleaks or trufflehog), a dependency audit (the package
 manager's audit), and static analysis where the repo has it (semgrep, bandit,
 CodeQL), each with its output. The review (step 6) reads the diff for input
 handling, authorization, data exposure and secrets; `security-review` runs it
-on a branch, and the `security-guidance` hooks see each edit. the PR check
-fails a body or evidence file that carries anything shaped like a credential:
+on a branch, and the `security-guidance` hooks see each edit. The PR check (unavailable until iteration 2)
+failed a body or evidence file that carries anything shaped like a credential:
 blank tokens, keys, signed URLs and passwords in every curl exchange and CLI
 run before it is written down. The failure names the line, never the value.
 
@@ -271,8 +268,8 @@ in parentheses on its ticked line; the goal check fails a ticked step without
 one that passes. A PR body gathers its plan's steps: their assurance (on the
 PR's head, or carried over while no code changed), every use case the plan
 proves, the signal and the review. Run
-the PR check <PR> after opening it; with the PR it also checks the changed
-files against `surfaces`. Once every step is ticked, the whole:
+check the PR's sections after opening it (the PR check, unavailable until iteration 2, also checked the changed
+files against `surfaces`). Once every step is ticked, the whole:
 `<plans_dir>/<date>-<slug>-evidence/goal.md`, on the top of the stack after
 the last code commit, gathers every use case in the master plan: each one's
 proof from the step that gave it, carried over with its commit while the code
@@ -283,7 +280,7 @@ with the screens in its scratchpad has shown nothing.
 
 **At the end**, in order:
 
-1. The last gate read, the PR check passing on every PR, the goal check ok.
+1. The last gate read, every PR's evidence complete, the goal file complete (the PR check and goal check are unavailable until iteration 2).
 2. Every ask met, or dropped by the owner by name and date.
 3. Clean up: the run's worktrees, merged branches, containers and processes
    are gone (`git worktree list`, `docker ps -a`).
@@ -309,11 +306,9 @@ with the screens in its scratchpad has shown nothing.
    the live view) at its current version.
 
 **Landing the stack**, when the intent's Grants name merging or the owner
-says to:
-the stack lander <bottom PR> ... <top PR> prints what
-it would do; `--run` lands the lowest open PR and stops. It lands only a PR
+says to. **Unavailable until iteration 2:** the stack lander is removed, so land by hand, lowest PR first. What follows describes the removed tool, whose rules are the ones to keep. It printed what it would do for `<bottom PR> ... <top PR>`; `--run` landed the lowest open PR and stopped. It landed only a PR
 from this repo, based on main and holding it, with its checks complete and
-green (`--allow-no-checks` for a repo without CI), the PR check passing, nothing
+green (`--allow-no-checks` for a repo without CI), the PR check passing (unavailable until iteration 2), nothing
 else stacked on its branch, and the next PR holding every non-merge commit of it (a fix
 made below and never merged up would otherwise be lost). It merges matching
 the head it checked, confirms GitHub says MERGED (a merge queue only queues),
@@ -342,7 +337,7 @@ reading under the PR. A Failure reading rolls back first, then is fixed
 (the `schedule` skill: one run at the end of the longest window).
 
 **Shipping in phases**, when the Grants say ship (`ends_at: production`, or
-the goal scaffold --ends-at production): each plan is a phase. Land it, deploy
+by hand until iteration 2: the goal scaffold --ends-at production did this): each plan is a phase. Land it, deploy
 it, read its signals over their windows, then the next phase on green. A
 Failure reading rolls back, sends the work back (to building, or to planning
 when the plan was wrong), and ships it again. The run repeats until every plan
@@ -377,7 +372,7 @@ step is that one read, named exactly, or it is a human step.
 | Section | Holds |
 | --- | --- |
 | Asks | `| A<n> | <the owner's words> | <UC ids> |`: every ask, numbered, mapped to the use cases that prove it, or `dropped by <owner> <date>`. An ask stated in chat goes here the same turn. |
-| Models | `Orchestrator: Opus 5.5` or `Fable 5.2`, and why, from [`models.md`](models.md), said to the owner as "This is best handled by ..."; the goal is scaffolded with the goal scaffold --orchestrator to match. Every step ends `Model: haiku, sonnet or opus` with its reason. |
+| Models | `Orchestrator: Opus 5.5` or `Fable 5.2`, and why, from [`models.md`](models.md), said to the owner as "This is best handled by ..."; the goal is written to match (the goal scaffold --orchestrator option is unavailable until iteration 2). Every step ends `Model: haiku, sonnet or opus` with its reason. |
 | Use cases | `UC<n>` rows: who does what, and what they end up with, failure cases included, and the surface (ui, service, cli). The spine of the evidence: every step names the use cases it proves (`Proves UC2.`), and a use case no step proves is a hole the checker fails. |
 | Order | One row per plan: what it delivers, what it deletes, what it touches. Each plan is one PR, stacked on the plan before it. Plans run in the order given unless the text under the table says two may run beside each other; those two share a base. |
 | Decisions, answered | Every open decision from the intent or spec, with the answer the run will use. An unanswered decision stops the run. An answer longer than a row is its own doc, linked from the row. |
@@ -413,12 +408,12 @@ ticked step reopens only by such a ruling.
 The only place the run records where it is. The goal text never changes to
 carry status, and the master plan's facts do not change because a step ran.
 
-Every time in it is stamped by the progress stamp, never typed.
+Every time in it comes from the clock, never typed (the progress stamp is unavailable until iteration 2).
 
-- **Now:** one line, the progress stamp <slug> now "<text>", rewritten at each
+- **Now:** one line, rewritten at each
   state change; `log` moves its time too.
 - **Approved by:** the owner's words on the master plan, when they give
-  them, the progress stamp <slug> approve "<words>"; the run does not wait for it.
+  them; the run does not wait for it.
 - **Waiting on the owner:** every human step hit and open question, most
   blocking first, each with what it unblocks and the run's recommendation.
 - **In flight:** each dispatched subagent and each step unsafe to run twice,
@@ -433,7 +428,7 @@ Every time in it is stamped by the progress stamp, never typed.
   it read and its commit.
 - **Rulings:** each decision the run made alone, as `Ruling: <what>; <why>;
   <cost if wrong>`.
-- **Log:** one line per state change, the progress stamp <slug> log "<text>".
+- **Log:** one line per state change.
 
 A resume reads the progress file, `git log`, `git worktree list` and the open
 PRs. It never redoes a ticked step, and it checks an In flight item's real

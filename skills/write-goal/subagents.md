@@ -7,7 +7,7 @@ that has stalled. Read before each dispatch.
 prompt: the step numbers it owns and the sequence in `SKILL.md`; the task and the use
 cases it proves, quoted from the master plan; its worktree, branch and files;
 the commands for each check in `assurance`; its evidence file's path and the
-the PR check command; and that its report is a claim the orchestrator will
+the command that checks the evidence sections (the PR check, unavailable until iteration 2); and that its report is a claim the orchestrator will
 rerun. A reviewer's prompt carries the diff range and the spec, never the
 implementer's account of them.
 

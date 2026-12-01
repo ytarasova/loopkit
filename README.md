@@ -34,7 +34,7 @@ and Bun. Repos with a UI also use `frontend-design`, `playwright` and
    ship in phases).
 3. A spec or plan, when the design is open.
 4. `/loopkit:write-goal`: baselines measured, master plan and progress file
-   written, the goal check prints `ok`.
+   written, no blank left (the goal check, unavailable until iteration 2, printed `ok`).
 5. `/goal <contents of the goal file>`. The run orchestrates on
    `orchestrator`, fans out up to `max_parallel` `implementer` subagents in
    their own worktrees, has each change reviewed by a `reviewer` subagent that

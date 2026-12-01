@@ -263,7 +263,7 @@ lands as one PR: the best valid experiment, cut down to the smallest diff
 that keeps its score, on a branch from the run's baseline. The winner's own
 score is the best of many noisy runs, so it flatters: score the winner again
 `n` times, then the cut-down diff, and compare those. Every gate runs on the
-cut-down diff too. Its body passes the PR check, with:
+cut-down diff too. Its body carries the evidence sections (the PR check, unavailable until iteration 2, checked them), with:
 
 - Assurance: the system's tests, and the scorer on the PR head;
 - Evidence, from those fresh runs: a table of cases with baseline score, new

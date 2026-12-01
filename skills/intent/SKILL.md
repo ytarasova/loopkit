@@ -89,7 +89,7 @@ Offer, do not assume:
 - `write-goal`, when the work should run unattended: the Proof items become
   the master plan's gates, the Open questions its "Decisions, answered" rows,
   and the Grants the goal's `Granted:` line (shipping: the goal scaffold --ends-at
-  production).
+  production, unavailable until iteration 2).
 
 ## Common mistakes
 
