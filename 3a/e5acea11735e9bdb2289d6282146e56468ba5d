@@ -1,0 +1,23 @@
+src/core/index.ts
+  s_92506c86bcef8d::t_99e1599b49f226 209-214,219-221,223-224
+src/core/judge.ts
+  s_92506c86bcef8d::t_baab36ba42eb17 84-85
+test/core/graph.test.ts
+  s_92506c86bcef8d::t_2dfdd6b1c8e94c 143-152
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "3ae5acea11735e9bdb2289d6282146e56468ba5d",
+  "prompts": {},
+  "sessions": {
+    "s_92506c86bcef8d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c6473c54-1d84-46bc-a39f-21c91d3abab8",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
