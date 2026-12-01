@@ -1,7 +1,7 @@
 import { doctorLines, MODULES, needs, once } from "./connectors";
-import { attribution, evidenceFor, evidenceUnder, iterationFor } from "./evidence";
+import { attribution, evidenceFor, evidenceUnder, iterationFor, partsOf } from "./evidence";
 import { listed, parentsFor, toClose, used } from "./graph";
-import { capped, matches, parseConfig, prompt, READ_CHARS, readReview, reviewPrompt, same, TIMEOUT_MS, verdict } from "./judge";
+import { capped, matches, parseConfig, prompt, readReview, REVIEW_CHARS, reviewPrompt, same, TIMEOUT_MS, verdict } from "./judge";
 import { changed, current, firstLines, itemId, requirePerson, show, slug, type Change } from "./outcome";
 import type { Focus, Ports } from "./ports";
 import { newId, type Actor, type Close, type Decision, type Evidence, type Iteration, type Judgement, type LkRecord, type Outcome } from "./records";
@@ -66,6 +66,14 @@ export function createLoopkit(ports: Ports, over: Focus = {}): Loopkit {
     return o!;
   };
 
+  // The whole working state now, and the iteration's evidence record of it at that hash, if one is already written.
+  const wholeState = async (records: LkRecord[], on: string) => {
+    const whole = await ports.artifacts.whole();
+    const seen = records.find((r): r is Evidence => r.kind === "evidence" && r.iteration === on
+      && r.what === "tree" && r.address === whole.address && r.hash === whole.hash);
+    return { whole, seen };
+  };
+
   // One run of the floor's checks: the judgements it gives, those of them newly written, and the records after it.
   type Run = { judged: Judgement[]; fresh: Judgement[]; records: LkRecord[] };
   const run = async (): Promise<Run> => {
@@ -99,9 +107,7 @@ export function createLoopkit(ports: Ports, over: Focus = {}): Loopkit {
     const changed = await ports.artifacts.changed();
     const rows = parsed.checks.filter(r => r.when.some(p => changed.some(c => matches(p, c))));
     if (!rows.length) return none;
-    const whole = await ports.artifacts.whole();
-    const seen = records.find((r): r is Evidence => r.kind === "evidence" && r.iteration === on
-      && r.what === "tree" && r.address === whole.address && r.hash === whole.hash);
+    const { whole, seen } = await wholeState(records, on);
     const judged: Omit<Draft<Judgement>, "evidence">[] = [];
     for (const row of rows) {
       const start = ports.now().getTime();
@@ -139,11 +145,14 @@ export function createLoopkit(ports: Ports, over: Focus = {}): Loopkit {
     const on = iterationFor(records, (await where()).iteration);
     return { to, records, on, evidence: evidenceUnder(records, on) };
   };
-  // A person's judgement stands while it covers the evidence a review reads now, each at the version the person saw.
-  // With no evidence there is nothing it judged, and the gate refuses a close with none.
+  // A person's judgement stands while it covers the evidence a review reads now, each at the version the person saw:
+  // the same addresses at the same hashes, and those hashes still current. With nothing judged but the whole working
+  // state there is nothing it judged, and the gate refuses a close with no evidence.
   const stands = async (j: Judgement, records: LkRecord[], on: string) => {
+    const pair = (e: Evidence) => `${e.address}\n${e.hash}`;
+    const saw = new Set(records.filter((r): r is Evidence => r.kind === "evidence" && j.evidence.includes(r.id)).map(pair));
     const now = evidenceUnder(records, on);
-    if (!now.length || now.length !== j.evidence.length || now.some(e => !j.evidence.includes(e.id))) return false;
+    if (!now.some(e => e.what !== "tree") || now.length !== saw.size || now.some(e => !saw.has(pair(e)))) return false;
     for (const e of now) if ((await ports.artifacts.hash(e.address).catch(() => null)) !== e.hash) return false;
     return true;
   };
@@ -217,7 +226,7 @@ export function createLoopkit(ports: Ports, over: Focus = {}): Loopkit {
       const now = (await store.read(to)).records;
       if (listed(now).find(i => i.iteration.id === iteration.id)!.closed!.id !== closed!.id) throw new Error(`iteration ${iteration.id} is already closed`);
       // The focus leaves the closed iteration, and any part of it that the close leaves unused, for its first parent
-      // still open and used, else the root.
+      // still open and used, else the first open used iteration (the root while it is open), else none.
       const f = await store.focus(), after = used(now), open = listed(now).filter(i => !i.closed && after.has(i.iteration.id)).map(i => i.iteration.id);
       if (f.item === to && f.iteration && (f.iteration === iteration.id || (used(before).has(f.iteration) && !after.has(f.iteration))))
         await store.setFocus({ item: to, iteration: iteration.parents.find(p => open.includes(p)) ?? open[0] });
@@ -245,8 +254,14 @@ export function createLoopkit(ports: Ports, over: Focus = {}): Loopkit {
     },
     check: async () => (await run()).judged,
     async modelReview() {
-      const { to, records, on, evidence } = await reviewing();
+      const { to, records, on } = await reviewing();
       const o = current(records), start = ports.now().getTime();
+      // The whole working state is left out: the parts' own evidence is what is judged. Evidence at a fixed version
+      // comes first, then the rest, newest first in each, until the shared budget is spent.
+      const pos = new Map(records.map((r, i) => [r.id, i]));
+      const evidence = evidenceUnder(records, on).filter(e => e.what !== "tree")
+        .sort((a, b) => Number(b.version !== undefined) - Number(a.version !== undefined) || pos.get(b.id)! - pos.get(a.id)!);
+      const sent: string[] = [];
       const unchecked = (f: string) => ({ status: "unchecked" as const, findings: capped([f]), lines: [], extras: [] });
       let v: Pick<Judgement, "status" | "findings" | "lines" | "extras">, costUsd: number | undefined;
       const unmet = evidence.length ? await needs(ports.connectors, MODULES.review!) : undefined;
@@ -254,10 +269,19 @@ export function createLoopkit(ports: Ports, over: Focus = {}): Loopkit {
       else if (unmet) v = unchecked(`cannot review: ${unmet}`);
       else {
         try {
-          const texts = await Promise.all(evidence.map(async e =>
-            ({ e, text: await ports.artifacts.read(e.address, READ_CHARS).catch((x: Error) => `(cannot be read: ${x.message})`) })));
+          const texts: { e: Evidence; text: string }[] = [];
+          let left = REVIEW_CHARS;
+          for (const e of evidence) {
+            if (left <= 0) { texts.push({ e, text: `(not sent: the evidence budget of ${REVIEW_CHARS} characters is spent)` }); continue; }
+            const text = await ports.artifacts.read(e.address, left).catch((x: Error) => `(cannot be read: ${x.message})`);
+            texts.push({ e, text });
+            sent.push(e.id);
+            left -= text.length;
+          }
           const title = records.find((r): r is Iteration => r.kind === "iteration" && r.id === on)!.title;
-          const a = await ports.model.ask(reviewPrompt(o, title, texts));
+          const parts = partsOf(records, on);
+          const decisions = records.filter((r): r is Decision => r.kind === "decision" && [r.about, ...r.links].some(x => parts.has(x)));
+          const a = await ports.model.ask(reviewPrompt(o, title, decisions, texts));
           costUsd = a.costUsd;
           v = readReview(a.text, o);
         } catch (e) {
@@ -265,9 +289,8 @@ export function createLoopkit(ports: Ports, over: Focus = {}): Loopkit {
         }
       }
       const whole = await ports.artifacts.whole();
-      const ids = evidence.map(e => e.id);
       const [j] = await append<Judgement>(to, ["judgement"], () => [{ kind: "judgement", iteration: on, judge: { kind: "model", name: "review" },
-        ...v, evidence: ids, links: ids, ...(whole.unpinned !== undefined && { unpinned: whole.unpinned }),
+        ...v, evidence: sent, links: sent, ...(whole.unpinned !== undefined && { unpinned: whole.unpinned }),
         ms: ports.now().getTime() - start, ...(costUsd !== undefined && { costUsd }) }], LOOPKIT);
       return j!;
     },
@@ -279,13 +302,18 @@ export function createLoopkit(ports: Ports, over: Focus = {}): Loopkit {
       const both = delivered.find(l => contradicted.includes(l));
       if (both) throw new Error(`${both} cannot be both delivered and contradicted`);
       const found = capped([...findings.filter(f => f.trim()), ...contradicted.map(l => `${l} contradicted`)]);
-      const whole = await ports.artifacts.whole();
-      const ids = evidence.map(e => e.id);
-      const [j] = await append<Judgement>(to, ["judgement"], () => [{ kind: "judgement", iteration: on, judge: { kind: "person", name: "person review" },
-        status: found.length ? "findings" : "clean", findings: found, evidence: ids, links: ids, extras: [],
-        lines: [...delivered.map(id => ({ id, says: "delivered" as const })), ...contradicted.map(id => ({ id, says: "contradicted" as const }))],
-        ...(whole.unpinned !== undefined && { unpinned: whole.unpinned }), ms: 0 }]);
-      return j!;
+      // The person saw the working state as it is now: recorded as the check records it, so a check on the same
+      // state reuses that record and the judgement keeps standing.
+      const { whole, seen } = await wholeState(records, on);
+      const out = await append<Evidence | Judgement>(to, seen ? ["judgement"] : ["evidence", "judgement"], ([first]) => {
+        const ids = [...evidence.filter(e => e.what !== "tree").map(e => e.id), seen?.id ?? first!];
+        const j: Draft<Judgement> = { kind: "judgement", iteration: on, judge: { kind: "person", name: "person review" },
+          status: found.length ? "findings" : "clean", findings: found, evidence: ids, links: ids, extras: [],
+          lines: [...delivered.map(id => ({ id, says: "delivered" as const })), ...contradicted.map(id => ({ id, says: "contradicted" as const }))],
+          ...(whole.unpinned !== undefined && { unpinned: whole.unpinned }), ms: 0 };
+        return seen ? [j] : [{ kind: "evidence", iteration: on, what: "tree", address: whole.address, hash: whole.hash }, j];
+      });
+      return out.at(-1) as Judgement;
     },
     async turnEnd() {
       if (!(await where()).item) return { status: "" };

@@ -43,10 +43,16 @@ export function attribution(records: LkRecord[]): Record<Author, number> {
   return counts;
 }
 
-/** The evidence a review reads: that of the iteration and of every used iteration under it, the latest record per address. */
-export function evidenceUnder(records: LkRecord[], iteration: string): Evidence[] {
+/** The iteration and every used iteration under it. */
+export function partsOf(records: LkRecord[], iteration: string): Set<string> {
   const u = used(records), under = new Set([iteration]);
   for (const r of records) if (r.kind === "iteration" && u.has(r.id) && r.parents.some(p => under.has(p))) under.add(r.id);
+  return under;
+}
+
+/** The evidence a review reads: that of the iteration and of every used iteration under it, the latest record per address. */
+export function evidenceUnder(records: LkRecord[], iteration: string): Evidence[] {
+  const under = partsOf(records, iteration);
   const latest = new Map<string, Evidence>();
   for (const r of records) if (r.kind === "evidence" && under.has(r.iteration)) latest.set(r.address, r);
   return [...latest.values()];

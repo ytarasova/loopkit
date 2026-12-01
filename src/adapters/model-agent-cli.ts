@@ -22,8 +22,9 @@ function answer(stdout: string): { text: string; costUsd?: number } {
   }
   let text: string | undefined;
   for (const line of stdout.split("\n")) {
-    let e: { type?: string; message?: string; error?: { message?: string }; item?: { type?: string; text?: string } };
+    let e: { type?: string; message?: string; error?: { message?: string }; item?: { type?: string; text?: string } } | null;
     try { e = JSON.parse(line); } catch { continue; }
+    if (typeof e !== "object" || e === null) continue;
     if (e.type === "turn.failed" || e.type === "error") throw new Error(`model error: ${e.error?.message ?? e.message ?? e.type}`);
     if (e.type === "item.completed" && e.item?.type === "agent_message" && typeof e.item.text === "string") text = e.item.text;
   }

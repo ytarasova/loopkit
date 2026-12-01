@@ -50,6 +50,28 @@ GIT_AI_RELEASE_TAG=v1.7.7 bash install.sh
   has notes. Its last line counts the focused work item's commit evidence as agent, human, conflict or none. It always
   exits 0.
 
+## The model reviewer
+
+`loopkit review --model`, and every `loopkit iter close --done`, asks a model to judge the iteration's evidence against
+the ask and the done-when lines. The model is an agent CLI run non-interactively, named by `model.argv` in
+`.loopkit/config.json`; the prompt is added as the last argument, or sent on stdin when it is over 100 KB. With no
+`model.argv`, every model review is `unchecked`.
+
+- **Claude Code**, with no tools and a spending cap per review:
+
+  ```json
+  { "model": { "argv": ["claude", "-p", "--output-format", "json", "--no-session-persistence", "--tools", "", "--max-budget-usd", "1"] } }
+  ```
+
+  Keep `--tools ""` before another flag: it takes several values, and the prompt after it would be read as one.
+- **Codex**, in a read-only sandbox, so the reviewer cannot change the working folder:
+
+  ```json
+  { "model": { "argv": ["codex", "exec", "--json", "--ephemeral", "--skip-git-repo-check", "-s", "read-only"] } }
+  ```
+
+  Codex reports tokens, not dollars, so its reviews carry no cost.
+
 ## The loop
 
 1. `/loopkit:adopt` once per repo.

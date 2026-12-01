@@ -16,7 +16,7 @@ const healthy = (name: string, kind: string): Connector => ({ name, kind, check:
 export function kit() {
   const files = new Map<string, string>();
   const world = { unpinned: undefined as string | undefined, run: PASS, answer: says({}) as string | Error, note: undefined as string | undefined,
-    wrote: undefined as "agent" | "human" | undefined, written: new Map<string, string>(), connectors: [memoryStoreConnector(), healthy("fake", "process"), healthy("fake", "vcs"), healthy("fake", "tool"), healthy("fake", "model")] as Connector[] };
+    wrote: undefined as "agent" | "human" | undefined, written: new Map<string, string>(), prompts: [] as string[], connectors: [memoryStoreConnector(), healthy("fake", "process"), healthy("fake", "vcs"), healthy("fake", "tool"), healthy("fake", "model")] as Connector[] };
   const store = memoryStore();
   let t = Date.parse("2026-12-01T00:00:00Z");
   const whole = () => h([...files].sort().join("\n"));
@@ -34,7 +34,7 @@ export function kit() {
     config: async () => { const text = files.get(".loopkit/config.json"); return text === undefined ? null : { text, hash: h(text) }; },
     write: async (p, text) => void world.written.set(p, text) };
   const proc: Proc = { run: async () => world.run };
-  const ports = (actor: Actor): Ports => ({ store, artifacts, actor, now: () => new Date((t += 1000)), proc, model: { ask: async () => { if (world.answer instanceof Error) throw world.answer; return { text: world.answer, costUsd: 0.01 }; } },
+  const ports = (actor: Actor): Ports => ({ store, artifacts, actor, now: () => new Date((t += 1000)), proc, model: { ask: async prompt => { world.prompts.push(prompt); if (world.answer instanceof Error) throw world.answer; return { text: world.answer, costUsd: 0.01 }; } },
     connectors: world.connectors, readers: { fake: r => ({ status: r.code === 0 ? "clean" : "findings", findings: r.code === 0 ? [] : r.stdout.split("\n").filter(Boolean) }) } });
   const records = async (): Promise<LkRecord[]> => (await store.read((await store.focus()).item!)).records;
   return { lk: createLoopkit(ports(AGENT)), person: createLoopkit(ports(PERSON)), files, world, store, records, artifacts, proc };
