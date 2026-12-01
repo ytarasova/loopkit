@@ -1,6 +1,7 @@
+import { listed, parentsFor, toClose } from "./graph";
 import { changed, current, firstLines, itemId, requirePerson, show, slug, type Change } from "./outcome";
 import type { Focus, Ports } from "./ports";
-import { newId, type Decision, type Iteration, type LkRecord, type Outcome } from "./records";
+import { newId, type Close, type Decision, type Iteration, type LkRecord, type Outcome } from "./records";
 
 type Draft<R extends LkRecord> = Omit<R, "id" | "at" | "by" | "links"> & { links?: string[] };
 
@@ -13,6 +14,11 @@ export type Loopkit = {
   decide(about: string, what: string, why: string): Promise<Decision>;
   focus(f?: Focus): Promise<Focus>;                                       // reads, or sets when f is given
   at(f: Focus): Loopkit;                                                  // acts on the focus with f laid over it, without moving the focus
+  // parents default to the focused iteration, else the root; an alternative takes the parents of the one it replaces. Takes the focus.
+  startIteration(title: string, opts?: { parents?: string[]; alternativeTo?: string }): Promise<Iteration>;
+  // id defaults to the focused iteration; the focus, if on it, moves to its first parent
+  closeIteration(as: "done" | "not-used", why: string, id?: string): Promise<{ closed?: Close; findings: string[] }>;
+  iterations(): Promise<{ iteration: Iteration; closed?: Close; used: boolean }[]>;   // oldest first
 };
 
 export function createLoopkit(ports: Ports, over: Focus = {}): Loopkit {
@@ -77,6 +83,27 @@ export function createLoopkit(ports: Ports, over: Focus = {}): Loopkit {
       await store.setFocus(f);
       return f;
     },
+    async startIteration(title, opts = {}) {
+      if (!title.trim()) throw new Error("an iteration needs a title");
+      const to = await item();
+      const parents = parentsFor((await store.read(to)).records, opts, (await where()).iteration);
+      const [it] = await append<Iteration>(to, ["iteration"], () =>
+        [{ kind: "iteration", item: to, title, parents, ...(opts.alternativeTo && { alternativeTo: opts.alternativeTo }) }]);
+      await store.setFocus({ item: to, iteration: it!.id });
+      return it!;
+    },
+    async closeIteration(as, why, id) {
+      const to = await item();
+      const { iteration, chose } = toClose((await store.read(to)).records, as, why, id ?? (await where()).iteration);
+      const close: Draft<Close> = { kind: "close", iteration: iteration.id, as, why, links: [iteration.id] };
+      const [closed] = await append<Close | Decision>(to, chose ? ["close", "decision"] : ["close"], () => chose
+        ? [close, { kind: "decision", about: iteration.id, what: `chose ${chose.title}`, why, links: [chose.id, iteration.id] } satisfies Draft<Decision>]
+        : [close]);
+      const f = await store.focus();
+      if (f.item === to && f.iteration === iteration.id) await store.setFocus({ item: to, iteration: iteration.parents[0] });
+      return { closed: closed as Close, findings: [] };
+    },
+    iterations: async () => listed((await store.read(await item())).records),
     at: f => createLoopkit(ports, { ...over, ...Object.fromEntries(Object.entries(f).filter(([, v]) => v !== undefined)) }),
   };
 }

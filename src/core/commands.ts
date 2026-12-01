@@ -9,6 +9,9 @@ const USAGE = `loopkit commands:
   item change [--add <text>]... [--remove <id>]... [--reword <id>=<text>]... --why <text> [--decision <id>]
   decide <about> <what> --why <text>
   focus [<item> [<iteration>]]
+  iter start <title> [--parent <id>]... [--alt-of <id>]
+  iter close [<id>] --done | --not-used --why <text>
+  iter list
   any command: [--item <id>] [--iter <id>]`;
 
 // Each command's flags, beside --item and --iter, and how many words it takes after its name.
@@ -19,6 +22,9 @@ const COMMANDS: Record<string, { flags: string[]; words: [number, number] }> = {
   "item change": { flags: ["add", "remove", "reword", "why", "decision"], words: [0, 0] },
   decide: { flags: ["why"], words: [2, 2] },
   focus: { flags: [], words: [0, 2] },
+  "iter start": { flags: ["parent", "alt-of"], words: [1, 1] },
+  "iter close": { flags: ["done", "not-used", "why"], words: [0, 1] },
+  "iter list": { flags: [], words: [0, 0] },
 };
 
 /** Splits argv into words and flags; `--x <value>` repeats into a list, a flag with no value holds "". */
@@ -38,7 +44,7 @@ const pending = (o: Outcome) => show(o) + (o.approved ? "" : `\nthe owner approv
 /** The one command parser. 0 ok, 1 refused or findings, 2 unchecked. */
 export async function runCommand(lk: Loopkit, argv: string[]): Promise<{ text: string; code: number }> {
   const { words, flags } = parse(argv);
-  const name = words[0] === "item" ? `item ${words[1] ?? ""}` : words[0] ?? "";
+  const name = words[0] === "item" || words[0] === "iter" ? `${words[0]} ${words[1] ?? ""}` : words[0] ?? "";
   const args = words.slice(name.split(" ").length);
   const spec = COMMANDS[name];
   if (!spec) return { text: USAGE, code: 1 };
@@ -70,6 +76,21 @@ export async function runCommand(lk: Loopkit, argv: string[]): Promise<{ text: s
         const d = await here.decide(args[0]!, args[1]!, one("why"));
         return { text: `${d.id}: ${d.about}: ${d.what}`, code: 0 };
       }
+      case "iter start": {
+        const it = await here.startIteration(args[0]!, { parents: flags.parent, alternativeTo: flags["alt-of"]?.at(-1) });
+        return { text: `${it.id} ${it.title}`, code: 0 };
+      }
+      case "iter close": {
+        const as = [flags.done && "done" as const, flags["not-used"] && "not-used" as const].filter(x => !!x);
+        if (as.length !== 1) throw new Error("iter close takes one of --done or --not-used");
+        if ([...flags.done ?? [], ...flags["not-used"] ?? []].some(Boolean)) throw new Error("--done and --not-used take no value; put the id before them");
+        const { closed } = await here.closeIteration(as[0]!, one("why"), args[0]);
+        return { text: `${closed!.iteration} closed ${closed!.as}`, code: 0 };
+      }
+      case "iter list":
+        return { text: (await here.iterations()).map(({ iteration: i, closed, used }) =>
+          `${i.id} ${closed?.as ?? "open"}${used || closed?.as === "not-used" ? "" : ", not used"}: ${i.title}`
+          + (i.parents.length ? ` (under ${i.parents.join(", ")}${i.alternativeTo ? `; alternative to ${i.alternativeTo}` : ""})` : "")).join("\n"), code: 0 };
       default: {   // focus
         const f = args.length ? await here.focus({ item: args[0], iteration: args[1] }) : await here.focus();
         if (!f.item) return { text: "no work item", code: 0 };
