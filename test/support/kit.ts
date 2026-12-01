@@ -1,0 +1,40 @@
+import { createLoopkit } from "../../src/core/index";
+import type { Actor, LkRecord } from "../../src/core/records";
+import type { Artifacts, Captured, Ports, ProcResult } from "../../src/core/ports";
+import { memoryStore } from "../../src/adapters/store-memory";
+
+export const PERSON: Actor = { kind: "person", name: "fixture" };
+export const AGENT: Actor = { kind: "agent", name: "fixture-agent" };
+export const PASS: ProcResult = { code: 0, stdout: " 1 pass\n 0 fail\n", stderr: "", timedOut: false };
+export const FLOOR = JSON.stringify({ checks: [{ name: "tests", tool: "fake", run: ["fake-test"], when: ["src/**"] }], model: { argv: [] } });
+export const says = (lines: Record<string, "delivered" | "not-yet" | "contradicted">, more: { extras?: string[]; findings?: string[] } = {}) =>
+  JSON.stringify({ lines: Object.entries(lines).map(([id, says]) => ({ id, says, note: "" })), extras: more.extras ?? [], findings: more.findings ?? [] });
+const h = (s: string) => Bun.hash(s).toString(36);
+
+// An in-memory loopkit. files is the fake working folder; world is what the fake tools answer.
+export function kit() {
+  const files = new Map<string, string>();
+  const world = { unpinned: undefined as string | undefined, run: PASS, answer: says({}), note: undefined as string | undefined,
+    written: new Map<string, string>() };
+  const store = memoryStore();
+  let t = Date.parse("2026-12-01T00:00:00Z");
+  const whole = () => h([...files].sort().join("\n"));
+  const capture = async (a: string): Promise<Captured | null> =>
+    a === "tree:" ? { what: "tree", hash: whole() }
+    : a.startsWith("commit:") ? { what: "commit", hash: a.slice(7), version: a.slice(7),
+        provenance: world.note ? { source: "git-ai", note: world.note } : "unchecked" }
+    : files.has(a) ? { what: "file", hash: h(files.get(a)!) }
+    : a.includes("://") ? { what: "link", hash: h(a) } : null;
+  const artifacts: Artifacts = { capture,
+    hash: async a => (await capture(a))?.hash ?? null,
+    read: async (a, max) => (files.get(a) ?? a).slice(0, max),
+    changed: async () => [...files.keys()],
+    whole: async () => ({ address: "tree:", hash: whole(), unpinned: world.unpinned }),
+    config: async () => { const text = files.get(".loopkit/config.json"); return text === undefined ? null : { text, hash: h(text) }; },
+    write: async (p, text) => void world.written.set(p, text) };
+  const ports = (actor: Actor): Ports => ({ store, artifacts, actor, now: () => new Date((t += 1000)),
+    proc: { run: async () => world.run }, model: { ask: async () => ({ text: world.answer, costUsd: 0.01 }) },
+    readers: { fake: r => ({ status: r.code === 0 ? "clean" : "findings", findings: r.code === 0 ? [] : r.stdout.split("\n").filter(Boolean) }) } });
+  const records = async (): Promise<LkRecord[]> => (await store.read((await store.focus()).item!)).records;
+  return { lk: createLoopkit(ports(AGENT)), person: createLoopkit(ports(PERSON)), files, world, store, records };
+}
