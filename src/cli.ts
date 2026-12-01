@@ -6,8 +6,6 @@ import { recordsNothing, runCommand } from "./core/commands";
 import { createLoopkit } from "./core/index";
 import { registry } from "./registry";
 
-// ponytail: null Model until Task 7 wires the real one.
-
 /** The person's name: LOOPKIT_NAME, else the GitHub login. Never an email, never the git user.name. */
 async function personName(proc: ReturnType<typeof bunProc>): Promise<string> {
   let login = process.env.LOOPKIT_NAME;
@@ -27,8 +25,7 @@ try {
   const argv = process.argv.slice(2);
   const name = !recordsNothing(argv) && actorFrom(process.env, tty, "").kind === "person" ? await personName(proc) : "";
   const actor = actorFrom(process.env, tty, name);
-  const lk = createLoopkit({ ...registry(proc, bunProcConnector(proc)), proc, actor, now: () => new Date(),
-    model: { ask: async () => ({ text: "" }) }, readers });
+  const lk = createLoopkit({ ...registry(proc, bunProcConnector(proc)), proc, actor, now: () => new Date(), readers });
   const { text, code } = await runCommand(lk, argv);
   console.log(text);
   process.exit(code);

@@ -106,25 +106,27 @@ test("doctor: one line per connector with the modules using it, each module's st
   const r = await runCommand(k.lk, ["doctor"]);
   expect(r.code).toBe(0);
   expect(r.text.split("\n")).toEqual([
-    "store memory: ok: records held in this process only; used by outcome, graph, evidence, check",
+    "store memory: ok: records held in this process only; used by outcome, graph, evidence, check, review",
     "process fake: ok: fake; used by check",
-    "vcs fake: ok: fake; used by evidence, check",
+    "vcs fake: ok: fake; used by evidence, check, review",
     "tool fake: ok: fake; used by check",
-    "vcs git: ok: fine; used by evidence, check",
+    "model fake: ok: fake; used by review",
+    "vcs git: ok: fine; used by evidence, check, review",
     "provenance git-ai: not ok: not installed; used by evidence",
     "process bun: ok: fine; used by check",
     "module outcome: ok",
     "module graph: ok",
     "module evidence: unchecked: provenance: git-ai: not installed",
     "module check: ok",
+    "module review: ok",
     "authorship: unchecked: provenance: git-ai: not installed",
   ]);
-  k.world.connectors.splice(5, 1, connector("git-ai", "provenance", true));
-  expect((await runCommand(k.lk, ["doctor"])).text).toEndWith("module evidence: ok\nmodule check: ok\nauthorship: agent 0, human 0, conflict 0, none 0");
+  k.world.connectors.splice(6, 1, connector("git-ai", "provenance", true));
+  expect((await runCommand(k.lk, ["doctor"])).text).toEndWith("module evidence: ok\nmodule check: ok\nmodule review: ok\nauthorship: agent 0, human 0, conflict 0, none 0");
 });
 test("commands: only commands that add no record skip the actor's name", () => {
-  for (const argv of [["doctor"], ["item", "show"], ["iter", "list", "--item", "x"], ["focus", "a", "b"], ["check"]]) expect(recordsNothing(argv)).toBe(true);
-  for (const argv of [["evidence", "add", "x"], ["item", "approve"], ["iter", "start", "t"], ["decide", "a", "b"], [], ["doctors"]])
+  for (const argv of [["doctor"], ["item", "show"], ["iter", "list", "--item", "x"], ["focus", "a", "b"], ["check"], ["review", "--model"]]) expect(recordsNothing(argv)).toBe(true);
+  for (const argv of [["evidence", "add", "x"], ["item", "approve"], ["iter", "start", "t"], ["decide", "a", "b"], [], ["doctors"], ["review", "--person", "--delivered", "d1"]])
     expect(recordsNothing(argv)).toBe(false);
 });
 test("doctor: exits 0 whatever the connectors report, and when the store cannot be read", async () => {

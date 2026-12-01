@@ -6,6 +6,7 @@ export const MODULES: Record<string, string[]> = {
   graph: ["store"],
   evidence: ["store", "vcs", "provenance"],
   check: ["store", "process", "vcs", "tool"],
+  review: ["store", "vcs", "model"],
 };
 
 /** A connector's check; a check that throws is unhealthy, with its message as the detail. */

@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { runCommand } from "../../src/core/commands";
 import { used } from "../../src/core/graph";
-import { kit } from "../support/kit";
+import { kit, says } from "../support/kit";
 
 const started = async () => {
   const k = kit();
@@ -62,15 +62,23 @@ test("graph: closing not-used with open parts is allowed and drops them", async 
   expect(u.has(a.id)).toBe(false);
   expect(u.has(b.id)).toBe(false);
 });
+// Closing as done passes the gate: evidence to review, and a model answering clean.
+const reviewable = async (k: ReturnType<typeof kit>) => {
+  k.files.set("a.md", "a");
+  await k.lk.addEvidence("a.md");
+  k.world.answer = says({});
+};
 test("graph: closing moves the focus to the first parent", async () => {
   const { k, root } = await started();
   await k.lk.startIteration("a");
+  await reviewable(k);
   await k.lk.closeIteration("done", "x");
   expect((await k.lk.focus()).iteration).toBe(root);
 });
 test("graph: a closed iteration takes no new part and closes once; the root has no alternative", async () => {
   const { k, root } = await started();
   const a = await k.lk.startIteration("a");
+  await reviewable(k);
   await k.lk.closeIteration("done", "x");
   await expect(k.lk.startIteration("b", { parents: [a.id] })).rejects.toThrow("closed");
   await expect(k.lk.closeIteration("done", "again", a.id)).rejects.toThrow("already closed");

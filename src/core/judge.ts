@@ -1,5 +1,5 @@
 import type { ProcResult, Reader } from "./ports";
-import type { Judgement, LkRecord } from "./records";
+import type { Evidence, Judgement, LkRecord, Outcome } from "./records";
 
 export type CheckRow = { name: string; tool: string; run: string[]; when: string[]; timeoutMs?: number };  // tool names a key of ports.readers
 export type Config = { checks: CheckRow[]; model: { argv: string[] } };
@@ -68,4 +68,43 @@ export function prompt(records: LkRecord[], judged: Judgement[]): string | undef
   });
   if (!sent.length) return undefined;
   return ["loopkit checks are not clean:", ...sent.flatMap(j => [`${j.judge.name} (${j.status}):`, ...j.findings.map(f => `  ${f}`)])].join("\n");
+}
+
+export const READ_CHARS = 200000;
+const SAYS = ["delivered", "not-yet", "contradicted"];
+
+/** What the model reviewer is asked: the ask, the done-when lines, each evidence's text, and the one JSON shape to answer in. */
+export function reviewPrompt(o: Outcome, title: string, evidence: { e: Evidence; text: string }[]): string {
+  return [
+    "You review one part of a piece of work against what was asked. Answer with only this JSON, no other text:",
+    '{ "lines": [{ "id": "d1", "says": "delivered | not-yet | contradicted", "note": "" }], "extras": [""], "findings": [""] }',
+    "lines: each done-when line the evidence speaks to. delivered: the evidence shows it done. not-yet: this part does not do it",
+    "(yet); that is not a finding. contradicted: the evidence goes against it. note: why, in one sentence.",
+    "extras: work in the evidence that no done-when line and nothing in the ask asked for.",
+    "findings: what is wrong in the evidence: a defect, a gap in what it claims, a risk. Empty when nothing is wrong.",
+    "", `The ask:\n${o.ask}`, "", "Done-when lines:", ...o.lines.map(l => `${l.id} ${l.text}`),
+    "", `This part: ${title}`, "", "Evidence:",
+    ...evidence.flatMap(({ e, text }) => [`--- ${e.what} ${e.address}${e.why ? ` (${e.why})` : ""}`, text]),
+  ].join("\n");
+}
+
+/**
+ * The model's answer read as the review asked for it, or the reason it cannot be: not that JSON, or a line id the
+ * outcome does not have. One surrounding code fence is allowed.
+ */
+export function readReview(text: string, o: Outcome): Pick<Judgement, "status" | "findings" | "lines" | "extras"> {
+  const bad = (why: string) => ({ status: "unchecked" as const, findings: capped([`${why}: ${text.trim().slice(0, 200)}`]), lines: [], extras: [] });
+  let a: { lines?: unknown; extras?: unknown; findings?: unknown };
+  try { a = JSON.parse(text.trim().replace(/^```(?:json)?\s*\n([\s\S]*)\n```$/, "$1")); } catch { return bad("the model's answer is not the JSON asked for"); }
+  const lines = (a as { lines?: unknown })?.lines;
+  if (typeof a !== "object" || a === null || !Array.isArray(lines) || !strings(a.extras) || !strings(a.findings)
+    || !lines.every(l => typeof l === "object" && l !== null && typeof l.id === "string" && SAYS.includes(l.says)
+      && (l.note === undefined || typeof l.note === "string")))
+    return bad("the model's answer is not the JSON asked for");
+  const unknown = lines.find(l => !o.lines.some(x => x.id === l.id));
+  if (unknown) return bad(`the model's answer names no done-when line ${unknown.id}`);
+  const against = lines.filter(l => l.says === "contradicted").map(l => `${l.id} contradicted${l.note ? `: ${l.note}` : ""}`);
+  const findings = [...a.findings.filter(f => f.trim()), ...against];
+  return { status: findings.length ? "findings" : "clean", findings: capped(findings),
+    lines: lines.map(l => ({ id: l.id, says: l.says })), extras: a.extras.filter(x => x.trim()) };
 }

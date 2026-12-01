@@ -1,3 +1,4 @@
+import { used } from "./graph";
 import type { Captured } from "./ports";
 import type { Evidence, LkRecord } from "./records";
 
@@ -40,4 +41,13 @@ export function attribution(records: LkRecord[]): Record<Author, number> {
   const counts: Record<Author, number> = { agent: 0, human: 0, conflict: 0, none: 0 };
   for (const e of latest.values()) counts[authorOf(records, e)]++;
   return counts;
+}
+
+/** The evidence a review reads: that of the iteration and of every used iteration under it, the latest record per address. */
+export function evidenceUnder(records: LkRecord[], iteration: string): Evidence[] {
+  const u = used(records), under = new Set([iteration]);
+  for (const r of records) if (r.kind === "iteration" && u.has(r.id) && r.parents.some(p => under.has(p))) under.add(r.id);
+  const latest = new Map<string, Evidence>();
+  for (const r of records) if (r.kind === "evidence" && under.has(r.iteration)) latest.set(r.address, r);
+  return [...latest.values()];
 }

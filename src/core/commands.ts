@@ -1,6 +1,6 @@
 import type { Loopkit } from "./index";
 import { show } from "./outcome";
-import type { Outcome } from "./records";
+import type { Judgement, Outcome } from "./records";
 
 const USAGE = `loopkit commands:
   item new --ask <text> --done <text>... [--id <id>]
@@ -10,10 +10,12 @@ const USAGE = `loopkit commands:
   decide <about> <what> --why <text>
   focus [<item> [<iteration>]]
   iter start <title> [--parent <id>]... [--alt-of <id>]
-  iter close [<id>] --done | --not-used --why <text>
+  iter close [<id>] --done | --not-used --why <text>   (--done first runs check and review --model)
   iter list
   evidence add <address> [--note <text>]
   check                        (exits 1 any findings, else 2 any unchecked, else 0)
+  review --model               (exits 1 findings, 2 unchecked, else 0)
+  review --person [--findings <text>]... [--delivered <ids>] [--contradicted <ids>]   (ids: d1,d2)
   doctor                       (always exits 0)
   any command: [--item <id>] [--iter <id>]`;
 
@@ -30,6 +32,7 @@ const COMMANDS: Record<string, { flags: string[]; words: [number, number] }> = {
   "iter list": { flags: [], words: [0, 0] },
   "evidence add": { flags: ["note"], words: [1, 1] },
   check: { flags: [], words: [0, 0] },
+  review: { flags: ["model", "person", "findings", "delivered", "contradicted"], words: [0, 0] },
   doctor: { flags: [], words: [0, 0] },
 };
 
@@ -54,7 +57,18 @@ const nameOf = (words: string[]) => ["item", "iter", "evidence"].includes(words[
 // loopkit's; they keep only the kind of actor that started the run.
 const RECORDS_NOTHING = ["item show", "iter list", "focus", "doctor", "check"];
 /** Whether argv names a command that adds no record in the actor's name: its run needs no actor's name. */
-export const recordsNothing = (argv: string[]) => RECORDS_NOTHING.includes(nameOf(parse(argv).words));
+// review --model's record is loopkit's too; review --person's is the person's.
+export const recordsNothing = (argv: string[]) => {
+  const { words, flags } = parse(argv);
+  return RECORDS_NOTHING.includes(nameOf(words)) || (nameOf(words) === "review" && !flags.person);
+};
+
+/** A judgement as the commands print it, and its exit code: 1 findings, 2 unchecked, else 0. */
+const judged = (js: Judgement[]) => ({
+  text: js.map(j => [`${j.judge.name}: ${j.status}${j.unpinned ? ` (on ${j.unpinned})` : ""}`, ...j.findings.map(f => `  ${f}`),
+    ...j.lines.map(l => `  ${l.id} ${l.says}`), ...j.extras.map(x => `  extra: ${x}`)].join("\n")).join("\n"),
+  code: js.some(j => j.status === "findings") ? 1 : js.some(j => j.status === "unchecked") ? 2 : 0,
+});
 
 /** The one command parser. 0 ok, 1 refused or findings, 2 unchecked. doctor diagnoses and never fails: always 0. */
 export async function runCommand(lk: Loopkit, argv: string[]): Promise<{ text: string; code: number }> {
@@ -99,8 +113,9 @@ export async function runCommand(lk: Loopkit, argv: string[]): Promise<{ text: s
         const as = [flags.done && "done" as const, flags["not-used"] && "not-used" as const].filter(x => !!x);
         if (as.length !== 1) throw new Error("iter close takes one of --done or --not-used");
         if ([...flags.done ?? [], ...flags["not-used"] ?? []].some(Boolean)) throw new Error("--done and --not-used take no value; put the id before them");
-        const { closed } = await here.closeIteration(as[0]!, one("why"), args[0]);
-        return { text: `${closed!.iteration} closed ${closed!.as}`, code: 0 };
+        const { closed, findings } = await here.closeIteration(as[0]!, one("why"), args[0]);
+        if (!closed) return { text: ["not closed:", ...findings.map(f => `  ${f}`)].join("\n"), code: 1 };
+        return { text: `${closed.iteration} closed ${closed.as}`, code: 0 };
       }
       case "iter list":
         return { text: (await here.iterations()).map(({ iteration: i, closed, used }) =>
@@ -113,9 +128,14 @@ export async function runCommand(lk: Loopkit, argv: string[]): Promise<{ text: s
       }
       case "check": {
         const js = await here.check();
-        if (!js.length) return { text: "no check to run", code: 0 };
-        const text = js.map(j => [`${j.judge.name}: ${j.status}${j.unpinned ? ` (on ${j.unpinned})` : ""}`, ...j.findings.map(f => `  ${f}`)].join("\n")).join("\n");
-        return { text, code: js.some(j => j.status === "findings") ? 1 : js.some(j => j.status === "unchecked") ? 2 : 0 };
+        return js.length ? judged(js) : { text: "no check to run", code: 0 };
+      }
+      case "review": {
+        if (!flags.model === !flags.person) throw new Error("review takes one of --model or --person");
+        if ([...flags.model ?? [], ...flags.person ?? []].some(Boolean)) throw new Error("--model and --person take no value");
+        if (flags.model) return judged([await here.modelReview()]);
+        const ids = (f: string) => (flags[f] ?? []).flatMap(v => v.split(/[\s,]+/)).filter(Boolean);
+        return judged([await here.personReview(flags.findings ?? [], ids("delivered"), ids("contradicted"))]);
       }
       case "doctor": return { text: await here.doctor().catch((e: Error) => `doctor could not finish: ${e.message}`), code: 0 };
       default: {   // focus

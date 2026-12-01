@@ -1,7 +1,7 @@
 import { doctorLines, MODULES, needs, once } from "./connectors";
-import { attribution, evidenceFor, iterationFor } from "./evidence";
+import { attribution, evidenceFor, evidenceUnder, iterationFor } from "./evidence";
 import { listed, parentsFor, toClose } from "./graph";
-import { capped, matches, parseConfig, prompt, same, TIMEOUT_MS, verdict } from "./judge";
+import { capped, matches, parseConfig, prompt, READ_CHARS, readReview, reviewPrompt, same, TIMEOUT_MS, verdict } from "./judge";
 import { changed, current, firstLines, itemId, requirePerson, show, slug, type Change } from "./outcome";
 import type { Focus, Ports } from "./ports";
 import { newId, type Actor, type Close, type Decision, type Evidence, type Iteration, type Judgement, type LkRecord, type Outcome } from "./records";
@@ -21,7 +21,9 @@ export type Loopkit = {
   at(f: Focus): Loopkit;                                                  // acts on the focus with f laid over it, without moving the focus
   // parents default to the focused iteration, else the root; an alternative takes the parents of the one it replaces. Takes the focus.
   startIteration(title: string, opts?: { parents?: string[]; alternativeTo?: string }): Promise<Iteration>;
-  // id defaults to the focused iteration; the focus, if on it, moves to its first parent
+  // id defaults to the focused iteration; the focus, if on it, moves to its first parent. Closing as done first runs
+  // check() and modelReview() on it; it stays open, with the findings saying why, unless its checks are clean and
+  // its review is: a person's judgement that still stands, else the model's.
   closeIteration(as: "done" | "not-used", why: string, id?: string): Promise<{ closed?: Close; findings: string[] }>;
   iterations(): Promise<{ iteration: Iteration; closed?: Close; used: boolean }[]>;   // oldest first
   addEvidence(address: string, note?: string): Promise<Evidence>;   // on the focused iteration; the note is stored in the record's why
@@ -30,6 +32,11 @@ export type Loopkit = {
   // done-when line: it gates its iteration. No work item, no config, or no row to run gives [] and writes nothing.
   check(): Promise<Judgement[]>;
   turnEnd(): Promise<{ send?: string; status: string }>;   // runs check(); none focused: { status: "" }
+  // The model's review of the evidence of the iteration and of every used iteration under it, judged against the ask
+  // and the done-when lines. Nothing to review, no healthy model, a failed model or an answer not as asked: unchecked.
+  modelReview(): Promise<Judgement>;
+  // Person only: a person's judgement of the same evidence, delivering and contradicting the lines named.
+  personReview(findings: string[], delivered: string[], contradicted?: string[]): Promise<Judgement>;
 };
 
 export function createLoopkit(ports: Ports, over: Focus = {}): Loopkit {
@@ -125,6 +132,22 @@ export function createLoopkit(ports: Ports, over: Focus = {}): Loopkit {
     return { judged: fresh, fresh, records: [...records, ...out] };
   };
 
+  // The iteration acted on, the records, and the evidence a review of it reads.
+  const reviewing = async () => {
+    const to = await item();
+    const { records } = await store.read(to);
+    const on = iterationFor(records, (await where()).iteration);
+    return { to, records, on, evidence: evidenceUnder(records, on) };
+  };
+  // A person's judgement stands while it covers the evidence a review reads now, each at the version the person saw.
+  // With no evidence there is nothing it judged, and the gate refuses a close with none.
+  const stands = async (j: Judgement, records: LkRecord[], on: string) => {
+    const now = evidenceUnder(records, on);
+    if (!now.length || now.length !== j.evidence.length || now.some(e => !j.evidence.includes(e.id))) return false;
+    for (const e of now) if ((await ports.artifacts.hash(e.address).catch(() => null)) !== e.hash) return false;
+    return true;
+  };
+
   return {
     async newItem(ask, lines, id) {
       if (!ask.trim()) throw new Error("a work item needs an ask");
@@ -171,7 +194,17 @@ export function createLoopkit(ports: Ports, over: Focus = {}): Loopkit {
     },
     async closeIteration(as, why, id) {
       const to = await item();
-      const { iteration, chose } = toClose((await store.read(to)).records, as, why, id ?? (await where()).iteration);
+      let { iteration, chose } = toClose((await store.read(to)).records, as, why, id ?? (await where()).iteration);
+      if (as === "done") {
+        const here = createLoopkit(ports, { item: to, iteration: iteration.id });
+        const checks = await here.check(), model = await here.modelReview();
+        const { records } = await store.read(to);
+        const person = records.findLast((r): r is Judgement => r.kind === "judgement" && r.iteration === iteration.id && r.judge.kind === "person");
+        const counted = [...checks, person && await stands(person, records, iteration.id) ? person : model];
+        const findings = counted.filter(j => j.status !== "clean").flatMap(j => j.findings.map(f => `${j.judge.name} (${j.status}): ${f}`));
+        if (findings.length) return { findings };
+        ({ iteration, chose } = toClose(records, as, why, iteration.id));   // still open, with no open part
+      }
       const close: Draft<Close> = { kind: "close", iteration: iteration.id, as, why, links: [iteration.id] };
       const [closed] = await append<Close | Decision>(to, chose ? ["close", "decision"] : ["close"], () => chose
         ? [close, { kind: "decision", about: iteration.id, what: `chose ${chose.title}`, why, links: [chose.id, iteration.id] } satisfies Draft<Decision>]
@@ -201,6 +234,49 @@ export function createLoopkit(ports: Ports, over: Focus = {}): Loopkit {
       return [...lines, await authorship().catch((e: Error) => `authorship: unchecked: ${e.message}`)].join("\n");
     },
     check: async () => (await run()).judged,
+    async modelReview() {
+      const { to, records, on, evidence } = await reviewing();
+      const o = current(records), start = ports.now().getTime();
+      const unchecked = (f: string) => ({ status: "unchecked" as const, findings: capped([f]), lines: [], extras: [] });
+      let v: Pick<Judgement, "status" | "findings" | "lines" | "extras">, costUsd: number | undefined;
+      const unmet = evidence.length ? await needs(ports.connectors, MODULES.review!) : undefined;
+      if (!evidence.length) v = unchecked("nothing to review");
+      else if (unmet) v = unchecked(`cannot review: ${unmet}`);
+      else {
+        try {
+          const texts = await Promise.all(evidence.map(async e =>
+            ({ e, text: await ports.artifacts.read(e.address, READ_CHARS).catch((x: Error) => `(cannot be read: ${x.message})`) })));
+          const title = records.find((r): r is Iteration => r.kind === "iteration" && r.id === on)!.title;
+          const a = await ports.model.ask(reviewPrompt(o, title, texts));
+          costUsd = a.costUsd;
+          v = readReview(a.text, o);
+        } catch (e) {
+          v = unchecked((e as Error).message);
+        }
+      }
+      const whole = await ports.artifacts.whole();
+      const ids = evidence.map(e => e.id);
+      const [j] = await append<Judgement>(to, ["judgement"], () => [{ kind: "judgement", iteration: on, judge: { kind: "model", name: "review" },
+        ...v, evidence: ids, links: ids, ...(whole.unpinned !== undefined && { unpinned: whole.unpinned }),
+        ms: ports.now().getTime() - start, ...(costUsd !== undefined && { costUsd }) }], LOOPKIT);
+      return j!;
+    },
+    async personReview(findings, delivered, contradicted = []) {
+      requirePerson(ports.actor);
+      const { to, records, on, evidence } = await reviewing();
+      const o = current(records);
+      for (const l of [...delivered, ...contradicted]) if (!o.lines.some(x => x.id === l)) throw new Error(`no done-when line ${l}`);
+      const both = delivered.find(l => contradicted.includes(l));
+      if (both) throw new Error(`${both} cannot be both delivered and contradicted`);
+      const found = capped([...findings.filter(f => f.trim()), ...contradicted.map(l => `${l} contradicted`)]);
+      const whole = await ports.artifacts.whole();
+      const ids = evidence.map(e => e.id);
+      const [j] = await append<Judgement>(to, ["judgement"], () => [{ kind: "judgement", iteration: on, judge: { kind: "person", name: "person review" },
+        status: found.length ? "findings" : "clean", findings: found, evidence: ids, links: ids, extras: [],
+        lines: [...delivered.map(id => ({ id, says: "delivered" as const })), ...contradicted.map(id => ({ id, says: "contradicted" as const }))],
+        ...(whole.unpinned !== undefined && { unpinned: whole.unpinned }), ms: 0 }]);
+      return j!;
+    },
     async turnEnd() {
       if (!(await where()).item) return { status: "" };
       // A judgement that stood from an earlier run was sent then; only new ones are sent.
