@@ -146,8 +146,8 @@ check that the stack lander (unavailable until iteration 2) would not land:
   (the reviewer checks this; the script cannot).
 - `## Evidence`, told by use case: a `### UC<n> <who does what>` per use case
   from the master plan that the changeset proves, failure cases included, each
-  with its proof for the surface the master plan gives it (the goal check passes
-  the table; `--master <file>` does for a PR): UI, a screenshot per step taken after the
+  with its proof for the surface the master plan gives it (the goal check checked
+  the table, and its `--master <file>` flag did for a PR; both are unavailable until iteration 2): UI, a screenshot per step taken after the
   last change to its screen; service, the curl request and the response it got;
   CLI, the command run and its output. Images go at an https URL a reviewer can
   open: commit them to an `evidence/<slug>` branch and link
@@ -267,8 +267,8 @@ The loop verifies itself piece by piece and as a whole. A step's file is
 in parentheses on its ticked line; the goal check fails a ticked step without
 one that passes. A PR body gathers its plan's steps: their assurance (on the
 PR's head, or carried over while no code changed), every use case the plan
-proves, the signal and the review. Run
-check the PR's sections after opening it (the PR check, unavailable until iteration 2, also checked the changed
+proves, the signal and the review.
+Check the PR's sections after opening it (the PR check, unavailable until iteration 2, also checked the changed
 files against `surfaces`). Once every step is ticked, the whole:
 `<plans_dir>/<date>-<slug>-evidence/goal.md`, on the top of the stack after
 the last code commit, gathers every use case in the master plan: each one's
