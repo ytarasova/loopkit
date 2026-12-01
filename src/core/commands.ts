@@ -12,6 +12,7 @@ const USAGE = `loopkit commands:
   iter start <title> [--parent <id>]... [--alt-of <id>]
   iter close [<id>] --done | --not-used --why <text>
   iter list
+  evidence add <address> [--note <text>]
   any command: [--item <id>] [--iter <id>]`;
 
 // Each command's flags, beside --item and --iter, and how many words it takes after its name.
@@ -25,6 +26,7 @@ const COMMANDS: Record<string, { flags: string[]; words: [number, number] }> = {
   "iter start": { flags: ["parent", "alt-of"], words: [1, 1] },
   "iter close": { flags: ["done", "not-used", "why"], words: [0, 1] },
   "iter list": { flags: [], words: [0, 0] },
+  "evidence add": { flags: ["note"], words: [1, 1] },
 };
 
 /** Splits argv into words and flags; `--x <value>` repeats into a list, a flag with no value holds "". */
@@ -44,7 +46,7 @@ const pending = (o: Outcome) => show(o) + (o.approved ? "" : `\nthe owner approv
 /** The one command parser. 0 ok, 1 refused or findings, 2 unchecked. */
 export async function runCommand(lk: Loopkit, argv: string[]): Promise<{ text: string; code: number }> {
   const { words, flags } = parse(argv);
-  const name = words[0] === "item" || words[0] === "iter" ? `${words[0]} ${words[1] ?? ""}` : words[0] ?? "";
+  const name = ["item", "iter", "evidence"].includes(words[0]!) ? `${words[0]} ${words[1] ?? ""}` : words[0] ?? "";
   const args = words.slice(name.split(" ").length);
   const spec = COMMANDS[name];
   if (!spec) return { text: USAGE, code: 1 };
@@ -91,6 +93,11 @@ export async function runCommand(lk: Loopkit, argv: string[]): Promise<{ text: s
         return { text: (await here.iterations()).map(({ iteration: i, closed, used }) =>
           `${i.id} ${closed?.as ?? "open"}${used || closed?.as === "not-used" ? "" : ", not used"}: ${i.title}`
           + (i.parents.length ? ` (under ${i.parents.join(", ")}${i.alternativeTo ? `; alternative to ${i.alternativeTo}` : ""})` : "")).join("\n"), code: 0 };
+      case "evidence add": {
+        const e = await here.addEvidence(args[0]!, flags.note && one("note"));
+        const from = e.provenance === undefined ? "" : `; provenance ${e.provenance === "unchecked" ? "unchecked" : e.provenance.source}`;
+        return { text: `${e.id}: ${e.what} ${e.address} at ${e.version ?? e.hash}${from}`, code: 0 };
+      }
       default: {   // focus
         const f = args.length ? await here.focus({ item: args[0], iteration: args[1] }) : await here.focus();
         if (!f.item) return { text: "no work item", code: 0 };

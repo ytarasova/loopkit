@@ -7,3 +7,5 @@ export { createLoopkit, type Loopkit } from "./core/index";
 export { used } from "./core/graph";
 export { runCommand } from "./core/commands";
 export { actorFrom } from "./adapters/actor";
+export { gitArtifacts } from "./adapters/git";
+export { noteFor } from "./adapters/git-ai";

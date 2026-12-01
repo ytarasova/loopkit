@@ -1,17 +1,13 @@
 #!/usr/bin/env bun
 import { actorFrom } from "./adapters/actor";
+import { gitArtifacts } from "./adapters/git";
+import { noteFor } from "./adapters/git-ai";
 import { bunProc } from "./adapters/proc-bun";
 import { gitRefsStore } from "./adapters/store-git-refs";
 import { runCommand } from "./core/commands";
 import { createLoopkit } from "./core/index";
-import type { Artifacts } from "./core/ports";
 
-// ponytail: null Artifacts, Model and readers until Tasks 5 to 7 wire the real ones.
-const artifacts: Artifacts = {
-  capture: async () => null, hash: async () => null, read: async () => "", changed: async () => [],
-  whole: async () => ({ address: "", hash: "" }), config: async () => null,
-  write: async () => { throw new Error("loopkit cannot write files yet"); },
-};
+// ponytail: null Model and readers until Tasks 6 and 7 wire the real ones.
 
 /** The person's name: LOOPKIT_NAME, else the GitHub login. Never an email, never the git user.name. */
 async function personName(proc: ReturnType<typeof bunProc>): Promise<string> {
@@ -30,7 +26,7 @@ try {
   // An agent's run never calls out for a name: the name is looked up only where actorFrom would answer a person.
   const name = actorFrom(process.env, tty, "").kind === "person" ? await personName(proc) : "";
   const actor = actorFrom(process.env, tty, name);
-  const lk = createLoopkit({ store: gitRefsStore(proc), artifacts, proc, actor, now: () => new Date(),
+  const lk = createLoopkit({ store: gitRefsStore(proc), artifacts: gitArtifacts(proc, v => noteFor(proc, v)), proc, actor, now: () => new Date(),
     model: { ask: async () => ({ text: "" }) }, readers: {} });
   const { text, code } = await runCommand(lk, process.argv.slice(2));
   console.log(text);

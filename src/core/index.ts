@@ -1,7 +1,8 @@
+import { evidenceFor } from "./evidence";
 import { listed, parentsFor, toClose } from "./graph";
 import { changed, current, firstLines, itemId, requirePerson, show, slug, type Change } from "./outcome";
 import type { Focus, Ports } from "./ports";
-import { newId, type Close, type Decision, type Iteration, type LkRecord, type Outcome } from "./records";
+import { newId, type Close, type Decision, type Evidence, type Iteration, type LkRecord, type Outcome } from "./records";
 
 type Draft<R extends LkRecord> = Omit<R, "id" | "at" | "by" | "links"> & { links?: string[] };
 
@@ -19,6 +20,7 @@ export type Loopkit = {
   // id defaults to the focused iteration; the focus, if on it, moves to its first parent
   closeIteration(as: "done" | "not-used", why: string, id?: string): Promise<{ closed?: Close; findings: string[] }>;
   iterations(): Promise<{ iteration: Iteration; closed?: Close; used: boolean }[]>;   // oldest first
+  addEvidence(address: string, note?: string): Promise<Evidence>;   // on the focused iteration; the note is stored in the record's why
 };
 
 export function createLoopkit(ports: Ports, over: Focus = {}): Loopkit {
@@ -104,6 +106,12 @@ export function createLoopkit(ports: Ports, over: Focus = {}): Loopkit {
       return { closed: closed as Close, findings: [] };
     },
     iterations: async () => listed((await store.read(await item())).records),
+    async addEvidence(address, note) {
+      const to = await item();
+      const draft = evidenceFor((await store.read(to)).records, (await where()).iteration, address, await ports.artifacts.capture(address), note);
+      const [e] = await append<Evidence>(to, ["evidence"], () => [draft]);
+      return e!;
+    },
     at: f => createLoopkit(ports, { ...over, ...Object.fromEntries(Object.entries(f).filter(([, v]) => v !== undefined)) }),
   };
 }
