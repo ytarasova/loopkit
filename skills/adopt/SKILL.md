@@ -1,7 +1,9 @@
 ---
 name: adopt
-description: Use when setting up loopkit in a repo, or on "adopt loopkit", "set up goals here", "add a constitution", "make write-goal work in this repo", when new-goal.py says to run adopt first, or when the owner changes how their runs work (orchestrator model, implementer model, how many subagents, what is hands-off).
+description: Use when setting up loopkit in a repo, or on "adopt loopkit", "set up goals here", "add a constitution", "make write-goal work in this repo", when the goal scaffold says to run adopt first, or when the owner changes how their runs work (orchestrator model, implementer model, how many subagents, what is hands-off).
 ---
+
+> **Unavailable for now:** The goal scaffold, goal check, PR check, progress stamp and stack lander are not available until loopkit's TypeScript replaces it (iteration 2). The prose below still applies; the commands do not.
 
 # Adopt loopkit in a repo
 
@@ -12,8 +14,8 @@ things:
 | File | Holds | Read by |
 | --- | --- | --- |
 | `CONSTITUTION.md` | How work is done here: the core clauses plus the repo's own. | every session, `write-goal`'s goal text |
-| `.claude/loopkit.json` | The knobs below. | `new-goal.py`, `check-goal.py`, `intent` |
-| `.claude/loopkit/goal.md` | The goal template with this repo's commands written in; `goal-production.md` beside it when a goal here may be granted shipping. | `new-goal.py` |
+| the repo's loopkit settings file | The knobs below. | the goal scaffold, the goal check, `intent` |
+| `.claude/loopkit/goal.md` | The goal template with this repo's commands written in; `goal-production.md` beside it when a goal here may be granted shipping. | the goal scaffold |
 | `.claude/loopkit/lessons.md` | Corrections only this repo needs, kept out of the kit: a heading, filled by each run's retro. Elsewhere, name it in `lessons`. | `write-goal`, the owner's reader |
 | `.claude/agents/walker.md` | `write-goal/agents/walker.md`, its `tools:` rewritten for the browser this repo uses. | UX review, the owner's reader |
 | `CLAUDE.md` | A link to the constitution, and where gate baselines are read. | every session |
@@ -48,18 +50,18 @@ things:
 | `bypass` | Backticked commands that skip the runner. The checker fails a goal or master plan that uses one. |
 | `goal_rules` | `{"text": "rule"}`: text every goal must keep, for rules a run here cannot do without. |
 | `assurance` | The technical checks every changeset shows run, by the name its evidence uses: tests, coverage, mutation (the changed logic's mutants, "N of M killed", with the repo's tool named), lint, typecheck, violations (static analysis, fitness), security (a secret scan, a dependency audit). A repo's list replaces the default, so keep `mutation` and `security` in it. |
-| `surfaces` | Which changed files are a UI, a service or a CLI. `check-pr.py` then asks the PR for use-case screenshots, a curl request and response, or the command's run. |
-| `view` | The live view the owner reads, if any (a Claude Doc, a board). `progress.py <slug> view` stamps its update; `check-goal.py` fails a view older than the progress file's Now line. Empty when there is none. |
+| `surfaces` | Which changed files are a UI, a service or a CLI. the PR check then asks the PR for use-case screenshots, a curl request and response, or the command's run. |
+| `view` | The live view the owner reads, if any (a Claude Doc, a board). the progress stamp <slug> view stamps its update; the goal check fails a view older than the progress file's Now line. Empty when there is none. |
 | `rollback_pattern` | A regex every plan's Rollback must match, e.g. `[a-z-]+-production:\d+` for a task definition revision. |
 | `ban_em_dash` | Fail any goal file with an em-dash. |
-| `lessons` | The repo's lessons file (default `.claude/loopkit/lessons.md`). `check-goal.py` treats it as a kit file, so a lesson left only on a run's branch fails. |
+| `lessons` | The repo's lessons file (default `.claude/loopkit/lessons.md`). the goal check treats it as a kit file, so a lesson left only on a run's branch fails. |
 | `not_code` | Regexes on changed paths that never make a PR's assurance stale (default: Markdown). Narrow it where Markdown runs: prompts, agent definitions, skills. |
 
 Changing a model or the subagent count later is an edit to
-`.claude/loopkit.json` alone; the next `new-goal.py` picks it up. Changing
+the repo's loopkit settings file alone; the next the goal scaffold picks it up. Changing
 `ends_at` also means re-copying and refilling `.claude/loopkit/goal.md` (step
 5), because the repo's copy is made from one template or the other. A goal
-whose intent grants shipping uses `new-goal.py --ends-at production`, which
+whose intent grants shipping uses the goal scaffold --ends-at production, which
 reads `.claude/loopkit/goal-production.md`; fill that one too when the repo
 can ship.
 
@@ -80,7 +82,7 @@ absolute paths before running anything from the target repo.
    above); what is hands-off beyond the constitution's list (paid calls,
    deployed environments, another team's repo); who merges what. Nothing a
    grep could answer.
-3. **Write `.claude/loopkit.json`.** Only keys that differ from the defaults
+3. **Write the repo's loopkit settings file.** Only keys that differ from the defaults
    in `write-goal/scripts/config.py` need to be there; write them all anyway,
    so the owner sees every knob.
 4. **The constitution.**
@@ -100,11 +102,11 @@ absolute paths before running anything from the target repo.
    and the `{{UPPERCASE}}` names alone; they are per goal. Add a line for
    any skill the repo uses to open PRs or review, and drop any line naming a
    plugin that is not installed, except `superpowers`, which loopkit needs.
-   A filled goal should stay near 3,000 characters (`check-goal.py` warns
+   A filled goal should stay near 3,000 characters (the goal check warns
    over 3,000, fails over 4,000): cut project lines before rules. When a goal
    here may end differently from `ends_at` (the owner may grant shipping, or
    only PRs), fill the other template too, as
-   `.claude/loopkit/goal-<ending>.md`; `new-goal.py --ends-at <ending>` reads
+   `.claude/loopkit/goal-<ending>.md`; the goal scaffold --ends-at <ending> reads
    it. Create the lessons file (`lessons`, default `.claude/loopkit/lessons.md`)
    with a heading: the corrections only this repo needs go there, and
    write-goal reads it. Copy `<base>/../write-goal/agents/walker.md` to
@@ -120,25 +122,25 @@ absolute paths before running anything from the target repo.
      read it before acting.";
    - where gate baselines are read (CI runs, deploy status, logs, metrics),
      only if the code does not show it.
-7. **Prove it.** Run `<base>/../write-goal/scripts/test_goal_kit.py`. Then scaffold
-   a goal with `new-goal.py --slug adopt-smoke --title "Adopt smoke"`,
+7. **Prove it.** Run the kit tests. Then scaffold
+   a goal with the goal scaffold --slug adopt-smoke --title "Adopt smoke",
    confirm it writes three files with no `{{PROJECT:` and the knobs filled
-   in, run `check-goal.py adopt-smoke` (it must fail only on unfilled placeholders
+   in, run the goal check adopt-smoke (it must fail only on unfilled placeholders
    and the unfilled `Done means:` line), and delete the three files it wrote.
 8. **Check PRs in CI, when the owner wants it.** Ask first: the check fails every PR without the four
    sections, so ask whose PRs it judges (only the owner's account, which agents push as; every human's;
-   none yet). Copy loopkit's `.github/workflows/check-pr.yml` into the repo, set its `KIT` line to the
+   none yet). Copy loopkit's `PR-check workflow` into the repo, set its kit path to the
    repo's copy of the write-goal scripts, and narrow its `if:` to the owner's answer; it always skips bots
-   such as dependabot. It runs `check-pr.py` on each PR, drafts
+   such as dependabot. It runs the PR check on each PR, drafts
    included, again on each push and body edit. It runs the base branch's checker and settings, so a PR
    cannot loosen the gate that judges it, and a PR that changes the checker is judged by the old one until
    it merges. Where the repo's plan allows branch protection or rulesets, ask the owner to make the
-   `check-pr` check required; where it does not, `land-stack.py` still refuses a PR whose newest run is
+   PR check required; where it does not, the stack lander still refuses a PR whose newest run is
    red. Prove it on the next PR: the check runs and passes on its body (the PR that adds the workflow has
    no checker on its base yet if the kit lands with it).
    Copy `.github/pull_request_template.md` too, so every PR opens with the six sections to fill; a repo
    with its own template gains the six sections instead. Its guidance sits in HTML comments, which
-   `check-pr.py` does not read, so an unfilled template fails every section.
+   the PR check does not read, so an unfilled template fails every section.
 9. **Land it the repo's way:** a branch and a PR per the constitution's
    merge rules, stacked on any open loopkit PR in the repo. Report the knobs you set and every answer you
    chose for the owner, so they can change one.
@@ -150,8 +152,8 @@ absolute paths before running anything from the target repo.
 | Replacing an existing constitution with the template | The repo's earned clauses and their numbers are lost, and every cite to them breaks. |
 | Guessing a gate command | The run's first gate fails on a typo, or passes on a command that tests nothing. |
 | Copying another repo's project clauses | Rules with no mistake behind them here; the run follows them anyway. |
-| Leaving `{{PROJECT: ...}}` in the goal template | `new-goal.py` refuses to run. |
-| Putting preferences in the goal template | They drift per repo. Models and counts live in `.claude/loopkit.json`. |
+| Leaving `{{PROJECT: ...}}` in the goal template | the goal scaffold refuses to run. |
+| Putting preferences in the goal template | They drift per repo. Models and counts live in the repo's loopkit settings file. |
 
 ## A repo that will optimize
 

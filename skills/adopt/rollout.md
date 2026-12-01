@@ -4,12 +4,9 @@ Each repo that ran `adopt` keeps its own copy of the kit, in its own words. A lo
 it is ported into that copy. Run these steps in order. A step starts only when the one before it passed.
 
 1. **Land it in loopkit first.**
-   - Open a PR whose body passes `check-pr.py`.
-   - `test_goal_kit.py` must be green.
-   - Mutation: disable each new rule in turn and show the suite fails each time. Delete any `__pycache__` before the
-     first run, run every suite with `PYTHONDONTWRITEBYTECODE=1`, and restore each file in a `finally`. A mutant the same
-     size as the original, restored within the same second, keeps any cached bytecode, so the next run tests the mutant
-     and a "killed" can be false. End with the unmutated suite passing.
+   - Open a PR whose body passes the PR check.
+   - `the kit tests` must be green.
+   - Mutation: disable each new rule in turn and show the suite fails each time. Run every suite uncached, and restore each file in a `finally`. A cached run can make a "killed" false. End with the unmutated suite passing.
    - A review by a fresh context, with its findings fixed or answered.
    - Then merge. Every port reads one commit on loopkit `main`, never a branch that is still moving.
 2. **List the adopters and how each lands a change.**
@@ -30,19 +27,19 @@ it is ported into that copy. Run these steps in order. A step starts only when t
    - in its own worktree on a new branch, cut from `origin/main`, or from local `main` for a repo whose changes stay local;
    - with its own backup directory for mutation testing, never a shared one;
    - by the write-goal sequence: tests, mutation, simplify, a self-review and the constitution, with its PR body (or body file)
-     passing that repo's `check-pr.py`;
+     passing that repo's the PR check;
    - without merging. A local-only repo is never pushed, and `gh` is never run against it.
 5. **Forward loopkit fixes that land while the ports run.** Send each running port the new commit range and a one-line reason.
 6. **Verify each port yourself before landing it.** A port's report is a claim, so check it:
    - Rerun the repo's kit tests.
-   - Run `check-pr.py` on its PR or body file.
-   - Diff its `check-pr.py` against loopkit's: only the settings may differ. Its `check-pr` workflow differs
+   - Run the PR check on its PR or body file.
+   - Diff its the PR check against loopkit's: only the settings may differ. Its `PR check` workflow differs
      only in the `KIT` line, and it ran green on the port's own PR.
    - Read its mutation list and its character counts.
    - Check for files clobbered by another port.
 7. **Land each port by its repo's rule:** merge the PR, push to main, or fast-forward local main. Where that is
-   `land-stack.py`, run the repo's own copy: it judges the PR with the repo's checker and settings, and loopkit's copy
-   would judge a repo with no `.claude/loopkit.json` (one that keeps its settings as constants in its own
+   the stack lander, run the repo's own copy: it judges the PR with the repo's checker and settings, and loopkit's copy
+   would judge a repo with no the repo's loopkit settings file (one that keeps its settings as constants in its own
    scripts) by loopkit's defaults.
 8. **Leave live runs on their kit.** A goal already running finishes on the kit it started with: its goal text,
    its copy of the skill and its evidence rules do not change under it. Migrating a run mid-flight makes it redo

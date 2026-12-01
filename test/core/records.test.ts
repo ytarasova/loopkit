@@ -1,0 +1,33 @@
+import { expect, test } from "bun:test";
+import { isRecord, newId, type LkRecord } from "../../src/core/records";
+import { sh } from "../support/repo";
+
+const by = { kind: "agent", name: "a" } as const;
+const base = { id: "x-1", at: "2026-12-01T00:00:00Z", by, links: [] };
+const each: LkRecord[] = [
+  { ...base, kind: "outcome", item: "i", ask: "a", lines: [], approved: false },
+  { ...base, kind: "iteration", item: "i", title: "t", parents: [] },
+  { ...base, kind: "close", iteration: "x", as: "done" },
+  { ...base, kind: "evidence", iteration: "x", what: "file", address: "a.md", hash: "h" },
+  { ...base, kind: "judgement", iteration: "x", judge: { kind: "model", name: "review" }, status: "clean", findings: [], evidence: [], lines: [], extras: [], ms: 1 },
+  { ...base, kind: "decision", about: "x", what: "y" },
+  { ...base, kind: "usage", item: "i", tokens: 1, costUsd: 0 },
+];
+test("records: isRecord accepts each kind and rejects a missing id, by, links or an unknown kind", () => {
+  for (const r of each) expect(isRecord(r)).toBe(true);
+  for (const k of ["id", "by", "links"]) { const r: any = { ...each[0] }; delete r[k]; expect(isRecord(r)).toBe(false); }
+  expect(isRecord({ ...each[0], kind: "proof" })).toBe(false);
+});
+test("records: newId is unique for the same instant and different n", () => {
+  const now = new Date(0);
+  expect(newId("judgement", now, 1)).not.toBe(newId("judgement", now, 2));
+  expect(newId("judgement", now, 1)).toMatch(/^j-/);
+});
+test("repo: no Python file is tracked", () => expect(sh("git ls-files '*.py'")).toBe(""));
+test("repo: no skill, README or workflow line names a deleted script or runs Python", () =>
+  expect(sh("git grep -n -E 'python3|\\.py\\b|PYTHONDONTWRITEBYTECODE|check-pr|check-goal|new-goal|land-stack|\\.claude/loopkit\\.json' -- skills README.md .github || true")).toBe(""));
+test("package: bin names loopkit and build:cli compiles the CLI", () => {
+  const pkg = JSON.parse(sh("cat package.json"));
+  expect(pkg.bin.loopkit).toBe("src/cli.ts");
+  expect(pkg.scripts["build:cli"]).toContain("--compile");
+});

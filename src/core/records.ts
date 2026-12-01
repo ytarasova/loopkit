@@ -1,0 +1,36 @@
+export type Actor = { kind: "agent" | "person" | "loopkit"; name: string; model?: string; session?: string };
+type Base = { id: string; at: string; by: Actor; why?: string; links: string[] };
+export type Line = { id: string; text: string; set: string };          // ids "d1", "d2", ...; set = id of the outcome record that last set this text
+export type Outcome = Base & { kind: "outcome"; item: string; ask: string; lines: Line[]; approved: boolean };
+export type Iteration = Base & { kind: "iteration"; item: string; title: string; parents: string[]; alternativeTo?: string };  // parents is [] only for the root
+export type Close = Base & { kind: "close"; iteration: string; as: "done" | "not-used" };
+export type Evidence = Base & { kind: "evidence"; iteration: string; what: string; address: string; hash: string;
+  version?: string; provenance?: { source: string; note: string } | "unchecked" };   // what, version, provenance are filled by the adapter
+export type Says = { id: string; says: "delivered" | "not-yet" | "contradicted" };
+export type Judgement = Base & { kind: "judgement"; iteration: string;
+  judge: { kind: "check" | "model" | "person"; name: string };
+  status: "clean" | "findings" | "unchecked"; findings: string[]; evidence: string[];   // evidence record ids
+  lines: Says[]; extras: string[];
+  unpinned?: string;      // the adapter's words when the evidence was not at a fixed version, e.g. "uncommitted changes"
+  floor?: string;         // check judgements: hash of the floor config at the run
+  ms: number; costUsd?: number };
+export type Decision = Base & { kind: "decision"; about: string; what: string };
+export type Usage = Base & { kind: "usage"; item: string; tokens: number; costUsd: number };
+export type LkRecord = Outcome | Iteration | Close | Evidence | Judgement | Decision | Usage;
+
+const kinds = ["outcome", "iteration", "close", "evidence", "judgement", "decision", "usage"];
+
+/** Has id, at, by, links[] and a known kind. */
+export function isRecord(x: unknown): x is LkRecord {
+  const r = x as Record<string, unknown> | null;
+  if (typeof r !== "object" || r === null) return false;
+  const by = r.by as Record<string, unknown> | null;
+  return typeof r.id === "string" && typeof r.at === "string" && Array.isArray(r.links)
+    && typeof by === "object" && by !== null && typeof by.name === "string"
+    && typeof r.kind === "string" && kinds.includes(r.kind);
+}
+
+/** `${kind[0]}-${base36 ms}-${n}`; n = records already in the store + the record's index in its batch. */
+export function newId(kind: LkRecord["kind"], now: Date, n: number): string {
+  return `${kind[0]}-${now.getTime().toString(36)}-${n}`;
+}

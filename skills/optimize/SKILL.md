@@ -3,6 +3,8 @@ name: optimize
 description: Use when asked for an optimization loop, an autoresearch loop, a loop "with criteria", an evo loop over a system's use cases, or when a system should get measurably better across many of its users' tasks at once, such as "make our MCP easier for Claude to build with", "improve the platform until these use cases are fully achievable", "raise the score across these cases", or when handed an optimize intake file. Not for one feature with a known end (write-goal), and not for tuning the solver or its prompts.
 ---
 
+> **Unavailable for now:** The PR check is not available until loopkit's TypeScript replaces it (iteration 2). The prose below still applies; the commands do not.
+
 # Optimize
 
 Some work has no finished state, only a number that should rise: how much of
@@ -249,7 +251,7 @@ Given an intake file (`/optimize <file>`), start at Discover and go on
 without asking again. The prompt names the run and nothing else: the grants,
 caps and solver are in the file, the exact commands in `contract.md`, and the
 repo's own limits (how many subagents, what must not be touched) in its
-constitution and `.claude/loopkit.json`. Steps 3 to 6 run as one goal
+constitution and the repo's loopkit settings file. Steps 3 to 6 run as one goal
 (`write-goal`, ending at the run's PR): plan 1 the suite, plan 2 the
 baseline and the run. A grant the file lacks goes under "Waiting on".
 
@@ -261,7 +263,7 @@ lands as one PR: the best valid experiment, cut down to the smallest diff
 that keeps its score, on a branch from the run's baseline. The winner's own
 score is the best of many noisy runs, so it flatters: score the winner again
 `n` times, then the cut-down diff, and compare those. Every gate runs on the
-cut-down diff too. Its body passes `check-pr.py`, with:
+cut-down diff too. Its body passes the PR check, with:
 
 - Assurance: the system's tests, and the scorer on the PR head;
 - Evidence, from those fresh runs: a table of cases with baseline score, new

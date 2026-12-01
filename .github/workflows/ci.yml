@@ -13,21 +13,16 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}  # every push to main keeps its own scan
 
 jobs:
-  kit-tests:
+  engine:
     runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        python: ["3.10", "3.14"]  # the oldest the scripts run on, and the newest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}  # the branch itself, not GitHub's merge commit
-          fetch-depth: 0  # the name guard reads every commit author
           persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
-        with:
-          python-version: ${{ matrix.python }}
-      - run: python3 skills/write-goal/scripts/test_goal_kit.py
+      - uses: oven-sh/setup-bun@735343b667d3e6f658f44d0eca948eb6282f2b76  # v2.0.2
+      - run: bun install --frozen-lockfile
+      - run: bun run check
 
   secrets:
     runs-on: ubuntu-latest

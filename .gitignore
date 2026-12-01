@@ -1,2 +1,4 @@
-__pycache__/
 .superpowers/
+.loopkit/report.html
+dist/
+node_modules/

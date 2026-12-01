@@ -3,6 +3,8 @@ name: analysis-synthesis
 description: Use whenever work is too big to do and check in one pass, in any domain: a goal, a plan, a migration, a research question, a review, a document, an incident. Also on "break this down", "divide this", "fan this out", "how do we split this", "how do we know each part is right", "put the pieces together", or when parts came back and need to become one answer.
 ---
 
+> **Unavailable for now:** The PR check is not available until loopkit's TypeScript replaces it (iteration 2). The prose below still applies; the commands do not.
+
 # Analysis and synthesis
 
 Big work goes fast and stays right when it is taken apart into pieces that can
@@ -112,7 +114,7 @@ it. Rules that keep a hierarchy honest:
 
 | Work | Pieces | Verification | The join |
 | --- | --- | --- | --- |
-| A goal (`write-goal`) | plans, then steps | each step's tests, assurance, `check-pr.py` | the plan branch's gates, the PR, `goal.md`; when shipping, each phase's signals after its deploy |
+| A goal (`write-goal`) | plans, then steps | each step's tests, assurance, the PR check | the plan branch's gates, the PR, `goal.md`; when shipping, each phase's signals after its deploy |
 | A research question | sub-questions, then sources | each claim quoted against its source | the answer read against the question, contradictions named |
 | A review | dimensions, then files | each finding reproduced at its `file:line` | findings deduplicated, ranked, verified |
 | A document | sections | each section answers its question; facts checked | read whole as its reader, against its purpose |

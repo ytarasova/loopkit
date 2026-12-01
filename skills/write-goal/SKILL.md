@@ -3,6 +3,8 @@ name: write-goal
 description: Use when asked to "write a goal", "make this a /goal", "run this overnight", "ship X fully", "run this unattended for days", to write or fix a goal's master plan or progress file, or when a /goal is refused with "Goal condition is limited to 4000 characters".
 ---
 
+> **Unavailable for now:** The goal scaffold, goal check, PR check, progress stamp and stack lander are not available until loopkit's TypeScript replaces it (iteration 2). The prose below still applies; the commands do not.
+
 # Writing a /goal
 
 A `/goal` is the stop condition for a run that lasts hours or days with nobody
@@ -18,20 +20,14 @@ never live in the goal itself.
 | `<plans_dir>/<date>-<slug>-master.md` | The facts: order, decisions answered, one section per plan with its measured facts, steps and gates. |
 | `<plans_dir>/<date>-<slug>-progress.md` | The state: Now, waiting on the owner, a checkbox per step and gate, rulings, the log. |
 
-Settings come from `.claude/loopkit.json` and templates from `.claude/loopkit/`
+Settings come from the repo's loopkit settings file and templates from `.claude/loopkit/`
 in the repo; both are written by the `adopt` skill. If either is missing, run
 `adopt` first. The repo's own lessons, the file `lessons` names when it
 exists, are read with this skill: corrections only this repo needs, kept out
-of the kit. The scripts live under this skill's base directory, shown when
-the skill loads; run them by absolute path from the target repo:
+of the kit. The scripts that once lived under this skill are removed; the goal scaffold,
+goal check and kit tests are not available until loopkit's TypeScript replaces them.
 
-```bash
-python3 <base>/scripts/new-goal.py --slug <slug> --title "<title>"
-python3 <base>/scripts/check-goal.py <slug>    # must print "ok"
-python3 <base>/scripts/test_goal_kit.py        # checks the checker
-```
-
-Done means: `check-goal.py <slug>` prints `ok`, and the owner has the goal
+Done means: the goal check <slug> prints `ok`, and the owner has the goal
 file plus the list of decisions you answered for them.
 
 ## The lifecycle
@@ -41,10 +37,10 @@ would accept it. Every rule below is a case of that.
 
 **Setting up**, before the owner runs `/goal`:
 
-1. `new-goal.py` writes the three files. Every blank reads `{{FILL: ...}}`.
+1. the goal scaffold writes the three files. Every blank reads `{{FILL: ...}}`.
 2. Measure the baselines (section 1), then fill the master plan (section 2),
    the progress file's first rows (section 3) and the goal (section 4).
-3. `check-goal.py` must print `ok` (section 5). It fails while any blank is
+3. the goal check must print `ok` (section 5). It fails while any blank is
    left.
 4. Preflight, so nothing blocks at 2am: run each gate command once, push the
    branch the state lives on (`state/<slug>`, in its own worktree), and run the PR command in a dry form (`gh pr list`). A
@@ -59,20 +55,20 @@ would accept it. Every rule below is a case of that.
    "Decisions, answered". Log the check. Then send the owner the master plan,
    its Asks and its Models ("This is best handled by ...") as a notice and
    start; the run does not wait for them. Their words, when they give them, go
-   on `progress.py <slug> approve "<their words>"`; an objection sends the
+   on the progress stamp <slug> approve "<their words>"; an objection sends the
    work back to the step it names.
 6. Commit the three files on that branch and hand the owner the goal file.
 
-**While it runs**, the rules a long run drops first; `check-goal.py` fails the
+**While it runs**, the rules a long run drops first; the goal check fails the
 first three:
 
-- Times come from the clock: `scripts/progress.py <slug> now|log|approve|view|watch`.
-  Each stamp then runs `check-goal.py` and prints its failures. One printed is
+- Times come from the clock: the progress stamp <slug> now|log|approve|view|watch.
+  Each stamp then runs the goal check and prints its failures. One printed is
   fixed before the next step, or goes under Waiting on with what blocks it.
 - Every In flight line and every "What is left" row (the steps after the last
   task too: reviews, lanes, PRs, the report) ends with its time left.
 - The live view, when the repo has one (`view`), is updated with the progress
-  file, then stamped with `progress.py <slug> view`.
+  file, then stamped with the progress stamp <slug> view.
 - An ask stated in chat goes into the master plan's Asks the same turn.
 - The owner's reader, the 30-minute watch, and what the owner is told (each
   PR, "merged", an eta): [`owner-reader.md`](owner-reader.md), read before each dispatch.
@@ -116,20 +112,20 @@ two steps, and never takes a subagent's word for a step it can rerun.
 | 2 | Build it test-first: a failing test per use case, then the code | implementer | each new test failed before the code and passes after |
 | 3 | Assurance: every check in `assurance`, on the task's own commit | implementer | all green, output kept |
 | 4 | Simplify: what the change can lose, applied | implementer | assurance still green |
-| 5 | Evidence: each use case shown for its surface, written to the step's evidence file with steps 3 and 4 | implementer | `check-pr.py <file>` prints ok, except Review |
+| 5 | Evidence: each use case shown for its surface, written to the step's evidence file with steps 3 and 4 | implementer | the PR check <file> prints ok, except Review |
 | 6 | Review of the diff and the spec: correctness, then quality, security (input handling, authorization, data exposure, secrets, dependencies) and the constitution. On a risky path (`models.md`: auth, data, money, migrations, concurrency) these are two reviewers, correctness first | reviewer, a context that did not write it, on at least the step's model | no open finding; fixes go back to step 2 |
 | 7 | UX review, for a UI use case: walked as a first-time user from the entry point | UX reviewer | passes; fixes go back to step 2 |
 | 8 | Owner read: what would the owner object to here? (`owner-reader.md`) | owner's reader, a fresh context | no object; an ask is under Waiting on, holding only the work that depends on it |
-| 9 | Review lines written into the evidence file, beside the Owner read's | reviewer | `check-pr.py <file>` prints ok |
-| 10 | Verify: rerun the assurance and `check-pr.py` on the file, read the diff | orchestrator | its own run agrees with the file |
-| 11 | Merge into the plan branch, tick the step with its file, push the progress file | orchestrator | `check-goal.py <slug>` ok |
+| 9 | Review lines written into the evidence file, beside the Owner read's | reviewer | the PR check <file> prints ok |
+| 10 | Verify: rerun the assurance and the PR check on the file, read the diff | orchestrator | its own run agrees with the file |
+| 11 | Merge into the plan branch, tick the step with its file, push the progress file | orchestrator | the goal check <slug> ok |
 
 At a plan's end, the same shape over the plan: the assurance on the plan
 branch with its base merged in, a whole-branch review by a fresh context,
 the PR opened with its plan's evidence, its release notes and its user guide,
-`check-pr.py <PR>` ok. At the goal's end, the whole: `evidence/goal.md` on the
+the PR check <PR> ok. At the goal's end, the whole: `evidence/goal.md` on the
 top of the stack after the last code commit, gathering every use case, the goal's
-release notes and the guide, then `check-goal.py <slug>` ok.
+release notes and the guide, then the goal check <slug> ok.
 
 **Subagents.** What every subagent prompt carries, and how a stalled one is
 caught and replaced: [`subagents.md`](subagents.md), read before each dispatch.
@@ -137,22 +133,22 @@ caught and replaced: [`subagents.md`](subagents.md), read before each dispatch.
 **Every changeset is done only with its complete evidence** (constitution
 §II.4 to §II.7): a task merged to its plan branch, a fix, and each PR. Nothing is ticked,
 merged up or opened without it. Four sections, checked by
-`python3 <base>/scripts/check-pr.py <PR number | evidence file>`, which CI
+the PR check <PR number | evidence file>, which CI
 also runs on every PR with the base branch's checker (adopt, step 8), so a body missing its evidence is a red
-check that `land-stack.py` will not land:
+check that the stack lander will not land:
 
 - `## Assurance`: every check in `assurance` (tests, coverage, mutation,
   lint, typecheck, violations, security, by default), each with its command and the output it
   printed in a fenced block, naming the commit it ran on; on a PR, the head,
   or an earlier commit when only Markdown and the goal's own files changed
-  since (`check-pr.py <PR>` checks). Evidence is written once, by whoever
+  since (the PR check <PR> checks). Evidence is written once, by whoever
   produced it, when it was produced; a commit that changes no code never
   makes it be taken again.
   Counts are what ran, on the changeset's own commit
   (the reviewer checks this; the script cannot).
 - `## Evidence`, told by use case: a `### UC<n> <who does what>` per use case
   from the master plan that the changeset proves, failure cases included, each
-  with its proof for the surface the master plan gives it (check-goal passes
+  with its proof for the surface the master plan gives it (the goal check passes
   the table; `--master <file>` does for a PR): UI, a screenshot per step taken after the
   last change to its screen; service, the curl request and the response it got;
   CLI, the command run and its output. Images go at an https URL a reviewer can
@@ -171,7 +167,7 @@ check that `land-stack.py` will not land:
 **Release notes and the user guide, on every deliverable** (constitution
 §II.9). A deliverable is what a person receives: each PR, and the goal's whole
 in `evidence/goal.md`; a step's evidence file is a piece of one and needs
-neither. Two more sections, which `check-pr.py` checks on a PR, a body file
+neither. Two more sections, which the PR check checks on a PR, a body file
 and `goal.md`:
 
 - `## Release notes`: one paragraph in its users' words: what changed, for
@@ -202,9 +198,9 @@ from the tool's summary), hand mutants otherwise. Each survivor gets a line
 `Survivor: <mutant>, <why it stands>`: equivalent to the original, or the test
 that now kills it; "no time" is not a reason. A change with no logic (docs,
 config, plumbing with no branch) writes `mutation: not-applicable, <why>`. Run
-without cached bytecode (delete `__pycache__`, set `PYTHONDONTWRITEBYTECODE=1`),
+it uncached,
 restore each file in a `finally`, rerun a kill that a flaky suite may have
-made, and end on the unmutated suite passing. `check-pr.py` checks the count
+made, and end on the unmutated suite passing. the PR check checks the count
 and the survivor lines; the reviewer checks that every new branch had a
 mutant.
 
@@ -213,7 +209,7 @@ of the diff (gitleaks or trufflehog), a dependency audit (the package
 manager's audit), and static analysis where the repo has it (semgrep, bandit,
 CodeQL), each with its output. The review (step 6) reads the diff for input
 handling, authorization, data exposure and secrets; `security-review` runs it
-on a branch, and the `security-guidance` hooks see each edit. `check-pr.py`
+on a branch, and the `security-guidance` hooks see each edit. the PR check
 fails a body or evidence file that carries anything shaped like a credential:
 blank tokens, keys, signed URLs and passwords in every curl exchange and CLI
 run before it is written down. The failure names the line, never the value.
@@ -272,23 +268,23 @@ are among the use cases are the reviewer's to check.
 
 The loop verifies itself piece by piece and as a whole. A step's file is
 `<plans_dir>/<date>-<slug>-evidence/<plan>.<step>.md`, named
-in parentheses on its ticked line; `check-goal.py` fails a ticked step without
+in parentheses on its ticked line; the goal check fails a ticked step without
 one that passes. A PR body gathers its plan's steps: their assurance (on the
 PR's head, or carried over while no code changed), every use case the plan
 proves, the signal and the review. Run
-`check-pr.py <PR>` after opening it; with the PR it also checks the changed
+the PR check <PR> after opening it; with the PR it also checks the changed
 files against `surfaces`. Once every step is ticked, the whole:
 `<plans_dir>/<date>-<slug>-evidence/goal.md`, on the top of the stack after
 the last code commit, gathers every use case in the master plan: each one's
 proof from the step that gave it, carried over with its commit while the code
 it covers is unchanged, taken again only where it changed, plus the whole's
-own gates on the final code. It passes the same check as a deliverable (release notes and the guide too); `check-goal.py` fails without it. Showing the owner the evidence is the run's job,
+own gates on the final code. It passes the same check as a deliverable (release notes and the guide too); the goal check fails without it. Showing the owner the evidence is the run's job,
 never a human step: a run that ends "waiting for the owner to see the screens"
 with the screens in its scratchpad has shown nothing.
 
 **At the end**, in order:
 
-1. The last gate read, `check-pr.py` passing on every PR, `check-goal.py` ok.
+1. The last gate read, the PR check passing on every PR, the goal check ok.
 2. Every ask met, or dropped by the owner by name and date.
 3. Clean up: the run's worktrees, merged branches, containers and processes
    are gone (`git worktree list`, `docker ps -a`).
@@ -297,7 +293,7 @@ with the screens in its scratchpad has shown nothing.
 5. When asking the owner to look, open the app for them, signed in and seeded.
 6. The retro: every correction the owner gave during the run is a row of the
    progress file's "Owner corrections", each with the change that encodes it,
-   shipped as its own PR off main, never on a plan branch (`check-goal.py`
+   shipped as its own PR off main, never on a plan branch (the goal check
    fails a kit file changed on a feature branch, and a correction with no
    change). Each shipped the turn it was given (`owner-reader.md`); one any
    repo would hit is marked `general`, for a kit session to carry to loopkit
@@ -315,10 +311,10 @@ with the screens in its scratchpad has shown nothing.
 
 **Landing the stack**, when the intent's Grants name merging or the owner
 says to:
-`python3 <base>/scripts/land-stack.py <bottom PR> ... <top PR>` prints what
+the stack lander <bottom PR> ... <top PR> prints what
 it would do; `--run` lands the lowest open PR and stops. It lands only a PR
 from this repo, based on main and holding it, with its checks complete and
-green (`--allow-no-checks` for a repo without CI), `check-pr` passing, nothing
+green (`--allow-no-checks` for a repo without CI), `PR check` passing, nothing
 else stacked on its branch, and the next PR holding every non-merge commit of it (a fix
 made below and never merged up would otherwise be lost). It merges matching
 the head it checked, confirms GitHub says MERGED (a merge queue only queues),
@@ -340,14 +336,14 @@ next run prints them again. A branch the repo deleted on merge is reported
 gone, not a stop.
 
 **After the merge: watch.** Each PR's Success and Failure lines carry a
-threshold and a window (`check-pr.py` fails them without). Once it deploys,
+threshold and a window (the PR check fails them without). Once it deploys,
 read each signal over its window, from the source it names, and write the
 reading under the PR. A Failure reading rolls back first, then is fixed
 (§III). When the run has ended by then, schedule the reading before it ends
 (the `schedule` skill: one run at the end of the longest window).
 
 **Shipping in phases**, when the Grants say ship (`ends_at: production`, or
-`new-goal.py --ends-at production`): each plan is a phase. Land it, deploy
+the goal scaffold --ends-at production): each plan is a phase. Land it, deploy
 it, read its signals over their windows, then the next phase on green. A
 Failure reading rolls back, sends the work back (to building, or to planning
 when the plan was wrong), and ships it again. The run repeats until every plan
@@ -382,7 +378,7 @@ step is that one read, named exactly, or it is a human step.
 | Section | Holds |
 | --- | --- |
 | Asks | `| A<n> | <the owner's words> | <UC ids> |`: every ask, numbered, mapped to the use cases that prove it, or `dropped by <owner> <date>`. An ask stated in chat goes here the same turn. |
-| Models | `Orchestrator: Opus 5.5` or `Fable 5.2`, and why, from [`models.md`](models.md), said to the owner as "This is best handled by ..."; the goal is scaffolded with `new-goal.py --orchestrator` to match. Every step ends `Model: haiku, sonnet or opus` with its reason. |
+| Models | `Orchestrator: Opus 5.5` or `Fable 5.2`, and why, from [`models.md`](models.md), said to the owner as "This is best handled by ..."; the goal is scaffolded with the goal scaffold --orchestrator to match. Every step ends `Model: haiku, sonnet or opus` with its reason. |
 | Use cases | `UC<n>` rows: who does what, and what they end up with, failure cases included, and the surface (ui, service, cli). The spine of the evidence: every step names the use cases it proves (`Proves UC2.`), and a use case no step proves is a hole the checker fails. |
 | Order | One row per plan: what it delivers, what it deletes, what it touches. Each plan is one PR, stacked on the plan before it. Plans run in the order given unless the text under the table says two may run beside each other; those two share a base. |
 | Decisions, answered | Every open decision from the intent or spec, with the answer the run will use. An unanswered decision stops the run. An answer longer than a row is its own doc, linked from the row. |
@@ -418,12 +414,12 @@ ticked step reopens only by such a ruling.
 The only place the run records where it is. The goal text never changes to
 carry status, and the master plan's facts do not change because a step ran.
 
-Every time in it is stamped by `scripts/progress.py`, never typed.
+Every time in it is stamped by the progress stamp, never typed.
 
-- **Now:** one line, `progress.py <slug> now "<text>"`, rewritten at each
+- **Now:** one line, the progress stamp <slug> now "<text>", rewritten at each
   state change; `log` moves its time too.
 - **Approved by:** the owner's words on the master plan, when they give
-  them, `progress.py <slug> approve "<words>"`; the run does not wait for it.
+  them, the progress stamp <slug> approve "<words>"; the run does not wait for it.
 - **Waiting on the owner:** every human step hit and open question, most
   blocking first, each with what it unblocks and the run's recommendation.
 - **In flight:** each dispatched subagent and each step unsafe to run twice,
@@ -438,7 +434,7 @@ Every time in it is stamped by `scripts/progress.py`, never typed.
   it read and its commit.
 - **Rulings:** each decision the run made alone, as `Ruling: <what>; <why>;
   <cost if wrong>`.
-- **Log:** one line per state change, `progress.py <slug> log "<text>"`.
+- **Log:** one line per state change, the progress stamp <slug> log "<text>".
 
 A resume reads the progress file, `git log`, `git worktree list` and the open
 PRs. It never redoes a ticked step, and it checks an In flight item's real
@@ -462,7 +458,7 @@ run the owner redirected can never stop.
 
 ## 5. Check before handing it over
 
-`check-goal.py <slug>` prints `ok` or each failure; its docstring lists every
+the goal check <slug> prints `ok` or each failure; its docstring lists every
 check.
 
 By hand:
@@ -477,7 +473,7 @@ By hand:
 | Mistake | What happens |
 | --- | --- |
 | A subagent waited on, not watched | It stalls silently for an hour, and no message wakes it. |
-| `check-goal.py` run only when a task merges | The live view lags, the progress file outgrows a resume and evidence goes missing for hours of loop or landing, unseen. |
+| the goal check run only when a task merges | The live view lags, the progress file outgrows a resume and evidence goes missing for hours of loop or landing, unseen. |
 | The facts go into the goal | `/goal` refuses it, or the rules get cut to make room. |
 | Status goes into the goal or the master plan | The goal drifts from the run, and a resume cannot tell facts from state. |
 | The progress file is updated only at the end | After compaction the run redoes merged work, or merges twice. |

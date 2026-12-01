@@ -6,16 +6,18 @@ skills are generic; `adopt` fits them to each repo.
 
 | Skill | Does |
 | --- | --- |
-| `loopkit:adopt` | Reads the repo, asks what it cannot read, writes `CONSTITUTION.md`, `.claude/loopkit.json`, `.claude/loopkit/goal.md` (and `goal-production.md` where a goal may ship) and `.claude/loopkit/lessons.md`. |
+| `loopkit:adopt` | Reads the repo, asks what it cannot read, writes `CONSTITUTION.md`, the repo's loopkit settings file, `.claude/loopkit/goal.md` (and `goal-production.md` where a goal may ship) and `.claude/loopkit/lessons.md`. |
 | `loopkit:intent` | Interviews you about a problem and writes the intent: problem, outcome, constraints, proof, open questions. |
 | `loopkit:write-goal` | Turns an intent or spec into three files (goal, master plan, progress) and checks them before you run `/goal`. |
 | `loopkit:analysis-synthesis` | Takes any big piece of work apart into pieces that each verify alone, and puts it back together verifying every join, with a lead per subtree when one context is not enough. |
 | `loopkit:optimize` | Sets up a score over many of a system's users' tasks and the loop that raises it, with evo doing the search: cases, a scorer, gates against a false gain, and one PR per run. |
 
+> **Unavailable for now:** all five skills name scripts that are removed: `write-goal` and `adopt` lose the goal scaffold, goal check, PR check, progress stamp and stack lander; `intent` loses the goal scaffold; `analysis-synthesis` and `optimize` lose the PR check. They are not available until loopkit's TypeScript replaces them (iteration 2). The prose still reads; the commands are gone.
+
 ## Install
 
 Needs the `superpowers` plugin (`subagent-driven-development`, `writing-plans`)
-and Python 3.10 or newer (macOS's own `/usr/bin/python3` is 3.9 and fails). Repos with a UI also use `frontend-design`, `playwright` and
+and Bun. Repos with a UI also use `frontend-design`, `playwright` and
 `chrome-devtools-mcp` (its `a11y-debugging`) for the UX review.
 
 ```
@@ -32,7 +34,7 @@ and Python 3.10 or newer (macOS's own `/usr/bin/python3` is 3.9 and fails). Repo
    ship in phases).
 3. A spec or plan, when the design is open.
 4. `/loopkit:write-goal`: baselines measured, master plan and progress file
-   written, `check-goal.py` prints `ok`.
+   written, the goal check prints `ok`.
 5. `/goal <contents of the goal file>`. The run orchestrates on
    `orchestrator`, fans out up to `max_parallel` `implementer` subagents in
    their own worktrees, has each change reviewed by a `reviewer` subagent that
@@ -47,18 +49,18 @@ and Python 3.10 or newer (macOS's own `/usr/bin/python3` is 3.9 and fails). Repo
    its complete evidence in its PR: tests and their output; screenshots
    (UI), curl request and response (service) or the command's run (CLI);
    success and failure signals for the rollout; simplify, self-review and
-   the constitution cross-checked. `check-pr.py <PR>` checks it, and CI runs it on every PR.
+   the constitution cross-checked. the PR check <PR> checks it, and CI runs it on every PR.
 
 Lessons from the owner's corrections across runs are built in: asks tracked
 from the intent to the final message, choices about people and their data
 asked at intake, times
-stamped from the clock (`progress.py`), a time left on every open item, a
+stamped from the clock (the progress stamp), a time left on every open item, a
 fuller UX walk, and an ending that cleans up and says what shipped.
 
 Security is part of every changeset's proof: `security` is in the default
 `assurance` (a secret scan, a dependency audit, static analysis), the Review
-needs a `Security review:` line, and `check-pr.py` fails a body or evidence
-file carrying anything shaped like a credential. The loop closes after the PRs too: `land-stack.py` lands a stack in order
+needs a `Security review:` line, and the PR check fails a body or evidence
+file carrying anything shaped like a credential. The loop closes after the PRs too: the stack lander lands a stack in order
 (retarget first, merge up, stop before a fix is lost), each Signal line
 carries a threshold and a window to watch after the deploy, evidence is
 written once and gathered rather than rebuilt, and every owner correction ends
@@ -79,7 +81,7 @@ What changed in each version, and how to upgrade: [`CHANGELOG.md`](CHANGELOG.md)
 
 ## Customizing
 
-- Per repo: edit `.claude/loopkit.json` (models, reviewer, subagent count, runner,
+- Per repo: edit the repo's loopkit settings file (models, reviewer, subagent count, runner,
   rules the checker must see in every goal) or `.claude/loopkit/goal.md`.
 - `.claude/loopkit/master.md` or `progress.md` in a repo replace this kit's
   templates for that repo.
@@ -89,8 +91,7 @@ What changed in each version, and how to upgrade: [`CHANGELOG.md`](CHANGELOG.md)
   particular stack). What is specific to one system lives in that
   system's repo, in its adoption.
 
-From this repo, `python3 skills/write-goal/scripts/test_goal_kit.py` checks the
-scripts; CI runs it on Python 3.10 and 3.14 on every PR and push to main, and gitleaks over each PR's commits and each push to main.
+From this repo, `bun run check` typechecks and tests the package; CI runs it on every PR and push to main, and gitleaks over each PR's commits and each push to main.
 
 The intent skill credits Matt Pocock's `grilling` and Switch Dimension's
 `molten-validate`, both MIT.

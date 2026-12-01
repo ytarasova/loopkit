@@ -1,0 +1,18 @@
+{
+  "name": "loopkit",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "bin": { "loopkit": "src/cli.ts" },
+  "scripts": {
+    "test": "bun test",
+    "typecheck": "tsc --noEmit",
+    "build:mod": "bun build src/mod-entry.ts --outfile mod/hooks/core.js --target=browser --format=esm",
+    "build:cli": "bun build src/cli.ts --compile --outfile dist/loopkit",
+    "check": "bun run typecheck && bun test"
+  },
+  "devDependencies": {
+    "@types/bun": "1.4.5",
+    "typescript": "7.0.2"
+  }
+}

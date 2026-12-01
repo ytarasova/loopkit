@@ -4,6 +4,8 @@ description: Use when someone describes a problem, a feature, a bug or an idea i
 argument-hint: "[ticket key or a sentence]"
 ---
 
+> **Unavailable for now:** The goal scaffold is not available until loopkit's TypeScript replaces it (iteration 2). The prose below still applies; the commands do not.
+
 # Intent
 
 The first document of a piece of work: what is wrong, what should be true
@@ -68,7 +70,7 @@ answered; confirm it in one line instead.
 
 When the frontier is empty, or the originator says "enough", write
 `<intent_dir>/YYYY-MM-DD-<slug>-intent.md` from `template.md` in this
-directory. `intent_dir` comes from `.claude/loopkit.json` (default
+directory. `intent_dir` comes from the repo's loopkit settings file (default
 `docs/specs`). Every sentence in it traces to an answer or a lookup. The Proof
 section ends with the riskiest assumption: the one thing that, if false, makes
 the outcome not worth building, and what would show it false. Fill "How it should run" from `../write-goal/models.md` and
@@ -86,8 +88,8 @@ Offer, do not assume:
   directly.
 - `write-goal`, when the work should run unattended: the Proof items become
   the master plan's gates, the Open questions its "Decisions, answered" rows,
-  and the Grants the goal's `Granted:` line (shipping: `new-goal.py --ends-at
-  production`).
+  and the Grants the goal's `Granted:` line (shipping: the goal scaffold --ends-at
+  production).
 
 ## Common mistakes
 

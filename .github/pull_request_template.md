@@ -1,4 +1,4 @@
-<!-- What changed and why, for the person who reads it first. Every section below is checked by check-pr.py. -->
+<!-- What changed and why, for the person who reads it first. Every section below is checked by the PR check. -->
 
 ## Assurance
 
