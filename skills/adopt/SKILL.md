@@ -14,7 +14,7 @@ things:
 | File | Holds | Read by |
 | --- | --- | --- |
 | `CONSTITUTION.md` | How work is done here: the core clauses plus the repo's own. | every session, `write-goal`'s goal text |
-| the repo's loopkit settings file | The knobs below. | the goal scaffold, the goal check, `intent` |
+| The repo's loopkit settings file (its path is decided in iteration 2) | The knobs below. | the goal scaffold, the goal check, `intent` |
 | `.claude/loopkit/goal.md` | The goal template with this repo's commands written in; `goal-production.md` beside it when a goal here may be granted shipping. | the goal scaffold |
 | `.claude/loopkit/lessons.md` | Corrections only this repo needs, kept out of the kit: a heading, filled by each run's retro. Elsewhere, name it in `lessons`. | `write-goal`, the owner's reader |
 | `.claude/agents/walker.md` | `write-goal/agents/walker.md`, its `tools:` rewritten for the browser this repo uses. | UX review, the owner's reader |
@@ -50,15 +50,15 @@ things:
 | `bypass` | Backticked commands that skip the runner. The checker fails a goal or master plan that uses one. |
 | `goal_rules` | `{"text": "rule"}`: text every goal must keep, for rules a run here cannot do without. |
 | `assurance` | The technical checks every changeset shows run, by the name its evidence uses: tests, coverage, mutation (the changed logic's mutants, "N of M killed", with the repo's tool named), lint, typecheck, violations (static analysis, fitness), security (a secret scan, a dependency audit). A repo's list replaces the default, so keep `mutation` and `security` in it. |
-| `surfaces` | Which changed files are a UI, a service or a CLI. the PR check then asks the PR for use-case screenshots, a curl request and response, or the command's run. |
-| `view` | The live view the owner reads, if any (a Claude Doc, a board). the progress stamp <slug> view stamps its update; the goal check fails a view older than the progress file's Now line. Empty when there is none. |
+| `surfaces` | Which changed files are a UI, a service or a CLI. The PR check then asks the PR for use-case screenshots, a curl request and response, or the command's run. |
+| `view` | The live view the owner reads, if any (a Claude Doc, a board). The progress stamp (`<slug> view`) stamped its update, and the goal check failed a view older than the progress file's Now line. Empty when there is none. |
 | `rollback_pattern` | A regex every plan's Rollback must match, e.g. `[a-z-]+-production:\d+` for a task definition revision. |
 | `ban_em_dash` | Fail any goal file with an em-dash. |
-| `lessons` | The repo's lessons file (default `.claude/loopkit/lessons.md`). the goal check treats it as a kit file, so a lesson left only on a run's branch fails. |
+| `lessons` | The repo's lessons file (default `.claude/loopkit/lessons.md`). The goal check treated it as a kit file, so a lesson left only on a run's branch failed. |
 | `not_code` | Regexes on changed paths that never make a PR's assurance stale (default: Markdown). Narrow it where Markdown runs: prompts, agent definitions, skills. |
 
 Changing a model or the subagent count later is an edit to
-the repo's loopkit settings file alone; the next the goal scaffold picks it up. Changing
+the repo's loopkit settings file alone; the next goal scaffold picks it up. Changing
 `ends_at` also means re-copying and refilling `.claude/loopkit/goal.md` (step
 5), because the repo's copy is made from one template or the other. A goal
 whose intent grants shipping uses the goal scaffold --ends-at production, which
@@ -83,7 +83,7 @@ absolute paths before running anything from the target repo.
    deployed environments, another team's repo); who merges what. Nothing a
    grep could answer.
 3. **Write the repo's loopkit settings file.** Only keys that differ from the defaults
-   in `write-goal/scripts/config.py` need to be there; write them all anyway,
+   in the defaults listed above need to be there; write them all anyway,
    so the owner sees every knob.
 4. **The constitution.**
    - None yet: copy `<base>/CONSTITUTION.md` and fill every
@@ -127,7 +127,8 @@ absolute paths before running anything from the target repo.
    confirm it writes three files with no `{{PROJECT:` and the knobs filled
    in, run the goal check adopt-smoke (it must fail only on unfilled placeholders
    and the unfilled `Done means:` line), and delete the three files it wrote.
-8. **Check PRs in CI, when the owner wants it.** Ask first: the check fails every PR without the four
+8. **Check PRs in CI, when the owner wants it.** **Unavailable until iteration 2:** the PR check and its workflow are removed, so skip this step.
+   What it did: Ask first: the check fails every PR without the four
    sections, so ask whose PRs it judges (only the owner's account, which agents push as; every human's;
    none yet). Copy loopkit's `PR-check workflow` into the repo, set its kit path to the
    repo's copy of the write-goal scripts, and narrow its `if:` to the owner's answer; it always skips bots

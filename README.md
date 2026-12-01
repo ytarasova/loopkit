@@ -49,7 +49,7 @@ and Bun. Repos with a UI also use `frontend-design`, `playwright` and
    its complete evidence in its PR: tests and their output; screenshots
    (UI), curl request and response (service) or the command's run (CLI);
    success and failure signals for the rollout; simplify, self-review and
-   the constitution cross-checked. the PR check <PR> checks it, and CI runs it on every PR.
+   the constitution cross-checked. the PR check, once it exists again, checks it for each PR.
 
 Lessons from the owner's corrections across runs are built in: asks tracked
 from the intent to the final message, choices about people and their data
@@ -60,7 +60,7 @@ fuller UX walk, and an ending that cleans up and says what shipped.
 Security is part of every changeset's proof: `security` is in the default
 `assurance` (a secret scan, a dependency audit, static analysis), the Review
 needs a `Security review:` line, and the PR check fails a body or evidence
-file carrying anything shaped like a credential. The loop closes after the PRs too: the stack lander lands a stack in order
+file carrying anything shaped like a credential. The loop closes after the PRs too: a stack lander (not yet available) lands a stack in order
 (retarget first, merge up, stop before a fix is lost), each Signal line
 carries a threshold and a window to watch after the deploy, evidence is
 written once and gathered rather than rebuilt, and every owner correction ends

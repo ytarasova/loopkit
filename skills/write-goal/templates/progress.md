@@ -5,9 +5,7 @@ every state change, then committed and pushed.
 
 **Now ({{NOW}} UTC):** the master plan, this file and the goal are written; no step has started.
 
-Times in this file come from the clock, never typed: the progress stamp (now "<text>") rewrites
-this line, `log "<text>"` adds a Log line, `approve "<their words>"` records the owner's words on the master plan when they give them (the run does not wait for them), and
-`view` stamps the live view's update (when the repo has one), and `watch` stamps each watch pass.
+Times in this file come from the clock, never typed. The progress stamp (not available until loopkit's TypeScript replaces it) rewrote the Now line, added Log lines, recorded the owner's words on the master plan when they gave them (the run does not wait for them), stamped the live view's update (when the repo has one) and stamped each watch pass.
 
 ## Waiting on {{OWNER}}
 

@@ -24,8 +24,14 @@ test("records: newId is unique for the same instant and different n", () => {
   expect(newId("judgement", now, 1)).toMatch(/^j-/);
 });
 test("repo: no Python file is tracked", () => expect(sh("git ls-files '*.py'")).toBe(""));
+const DELETED = "python3|\\.py([^a-zA-Z0-9_]|$)|PYTHONDONTWRITEBYTECODE|check-pr|check-goal|new-goal|land-stack|\\.claude/loopkit\\.json";
+test("repo: the deleted-script pattern bites on macOS grep too", () => {
+  for (const s of ["scripts/config.py", "run x.py now", "python3 a", "check-pr", "x.py"])
+    expect(sh(`echo '${s}' | grep -E '${DELETED}' || true`)).not.toBe("");
+  expect(sh(`echo 'a.pyramid' | grep -E '${DELETED}' || true`)).toBe("");
+});
 test("repo: no skill, README or workflow line names a deleted script or runs Python", () =>
-  expect(sh("git grep -n -E 'python3|\\.py\\b|PYTHONDONTWRITEBYTECODE|check-pr|check-goal|new-goal|land-stack|\\.claude/loopkit\\.json' -- skills README.md .github || true")).toBe(""));
+  expect(sh(`git grep -n -E '${DELETED}' -- skills README.md .github || true`)).toBe(""));
 test("package: bin names loopkit and build:cli compiles the CLI", () => {
   const pkg = JSON.parse(sh("cat package.json"));
   expect(pkg.bin.loopkit).toBe("src/cli.ts");

@@ -1,4 +1,4 @@
-<!-- What changed and why, for the person who reads it first. Every section below is checked by the PR check. -->
+<!-- What changed and why, for the person who reads it first. The PR check that read every section below is unavailable for now (not until loopkit's TypeScript replaces it). -->
 
 ## Assurance
 

@@ -39,7 +39,7 @@ it is ported into that copy. Run these steps in order. A step starts only when t
    - Check for files clobbered by another port.
 7. **Land each port by its repo's rule:** merge the PR, push to main, or fast-forward local main. Where that is
    the stack lander, run the repo's own copy: it judges the PR with the repo's checker and settings, and loopkit's copy
-   would judge a repo with no the repo's loopkit settings file (one that keeps its settings as constants in its own
+   would judge a repo with no loopkit settings file (one that keeps its settings as constants in its own
    scripts) by loopkit's defaults.
 8. **Leave live runs on their kit.** A goal already running finishes on the kit it started with: its goal text,
    its copy of the skill and its evidence rules do not change under it. Migrating a run mid-flight makes it redo
