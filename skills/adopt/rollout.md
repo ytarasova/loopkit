@@ -5,7 +5,7 @@ it is ported into that copy. Run these steps in order. A step starts only when t
 
 1. **Land it in loopkit first.**
    - Open a PR whose body passes the PR check.
-   - `the kit tests` must be green.
+   - The kit tests must be green.
    - Mutation: disable each new rule in turn and show the suite fails each time. Run every suite uncached, and restore each file in a `finally`. A cached run can make a "killed" false. End with the unmutated suite passing.
    - A review by a fresh context, with its findings fixed or answered.
    - Then merge. Every port reads one commit on loopkit `main`, never a branch that is still moving.
@@ -27,13 +27,13 @@ it is ported into that copy. Run these steps in order. A step starts only when t
    - in its own worktree on a new branch, cut from `origin/main`, or from local `main` for a repo whose changes stay local;
    - with its own backup directory for mutation testing, never a shared one;
    - by the write-goal sequence: tests, mutation, simplify, a self-review and the constitution, with its PR body (or body file)
-     passing that repo's the PR check;
+     passing that repo's own PR check;
    - without merging. A local-only repo is never pushed, and `gh` is never run against it.
 5. **Forward loopkit fixes that land while the ports run.** Send each running port the new commit range and a one-line reason.
 6. **Verify each port yourself before landing it.** A port's report is a claim, so check it:
    - Rerun the repo's kit tests.
    - Run the PR check on its PR or body file.
-   - Diff its the PR check against loopkit's: only the settings may differ. Its `PR check` workflow differs
+   - Diff its PR check against loopkit's: only the settings may differ. Its PR-check workflow differs
      only in the `KIT` line, and it ran green on the port's own PR.
    - Read its mutation list and its character counts.
    - Check for files clobbered by another port.

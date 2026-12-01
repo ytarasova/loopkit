@@ -37,10 +37,10 @@ would accept it. Every rule below is a case of that.
 
 **Setting up**, before the owner runs `/goal`:
 
-1. the goal scaffold writes the three files. Every blank reads `{{FILL: ...}}`.
+1. The goal scaffold writes the three files. Every blank reads `{{FILL: ...}}`.
 2. Measure the baselines (section 1), then fill the master plan (section 2),
    the progress file's first rows (section 3) and the goal (section 4).
-3. the goal check must print `ok` (section 5). It fails while any blank is
+3. The goal check must print `ok` (section 5). It fails while any blank is
    left.
 4. Preflight, so nothing blocks at 2am: run each gate command once, push the
    branch the state lives on (`state/<slug>`, in its own worktree), and run the PR command in a dry form (`gh pr list`). A
@@ -197,10 +197,9 @@ mutmut on the changed files for Python; none prints that line, so take it
 from the tool's summary), hand mutants otherwise. Each survivor gets a line
 `Survivor: <mutant>, <why it stands>`: equivalent to the original, or the test
 that now kills it; "no time" is not a reason. A change with no logic (docs,
-config, plumbing with no branch) writes `mutation: not-applicable, <why>`. Run
-it uncached,
+config, plumbing with no branch) writes `mutation: not-applicable, <why>`. Run it uncached,
 restore each file in a `finally`, rerun a kill that a flaky suite may have
-made, and end on the unmutated suite passing. the PR check checks the count
+made, and end on the unmutated suite passing. The PR check checks the count
 and the survivor lines; the reviewer checks that every new branch had a
 mutant.
 
@@ -314,7 +313,7 @@ says to:
 the stack lander <bottom PR> ... <top PR> prints what
 it would do; `--run` lands the lowest open PR and stops. It lands only a PR
 from this repo, based on main and holding it, with its checks complete and
-green (`--allow-no-checks` for a repo without CI), `PR check` passing, nothing
+green (`--allow-no-checks` for a repo without CI), the PR check passing, nothing
 else stacked on its branch, and the next PR holding every non-merge commit of it (a fix
 made below and never merged up would otherwise be lost). It merges matching
 the head it checked, confirms GitHub says MERGED (a merge queue only queues),
@@ -458,8 +457,7 @@ run the owner redirected can never stop.
 
 ## 5. Check before handing it over
 
-the goal check <slug> prints `ok` or each failure; its docstring lists every
-check.
+The goal check <slug> printed `ok` or each failure, one per check.
 
 By hand:
 
@@ -473,7 +471,7 @@ By hand:
 | Mistake | What happens |
 | --- | --- |
 | A subagent waited on, not watched | It stalls silently for an hour, and no message wakes it. |
-| the goal check run only when a task merges | The live view lags, the progress file outgrows a resume and evidence goes missing for hours of loop or landing, unseen. |
+| The goal check run only when a task merges | The live view lags, the progress file outgrows a resume and evidence goes missing for hours of loop or landing, unseen. |
 | The facts go into the goal | `/goal` refuses it, or the rules get cut to make room. |
 | Status goes into the goal or the master plan | The goal drifts from the run, and a resume cannot tell facts from state. |
 | The progress file is updated only at the end | After compaction the run redoes merged work, or merges twice. |

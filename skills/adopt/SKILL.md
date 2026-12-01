@@ -82,8 +82,8 @@ absolute paths before running anything from the target repo.
    above); what is hands-off beyond the constitution's list (paid calls,
    deployed environments, another team's repo); who merges what. Nothing a
    grep could answer.
-3. **Write the repo's loopkit settings file.** Only keys that differ from the defaults
-   in the defaults listed above need to be there; write them all anyway,
+3. **Write the repo's loopkit settings file.** Only keys that differ from the defaults listed above
+   need to be there; write them all anyway,
    so the owner sees every knob.
 4. **The constitution.**
    - None yet: copy `<base>/CONSTITUTION.md` and fill every
@@ -122,13 +122,8 @@ absolute paths before running anything from the target repo.
      read it before acting.";
    - where gate baselines are read (CI runs, deploy status, logs, metrics),
      only if the code does not show it.
-7. **Prove it.** Run the kit tests. Then scaffold
-   a goal with the goal scaffold --slug adopt-smoke --title "Adopt smoke",
-   confirm it writes three files with no `{{PROJECT:` and the knobs filled
-   in, run the goal check adopt-smoke (it must fail only on unfilled placeholders
-   and the unfilled `Done means:` line), and delete the three files it wrote.
-8. **Check PRs in CI, when the owner wants it.** **Unavailable until iteration 2:** the PR check and its workflow are removed, so skip this step.
-   What it did: Ask first: the check fails every PR without the four
+7. **Prove it.** **Unavailable until iteration 2:** the kit tests, the goal scaffold and the goal check are removed, so skip this step. It ran the kit tests, scaffolded a goal (slug `adopt-smoke`), confirmed it wrote three files with no `{{PROJECT:` and the knobs filled in, ran the goal check (which had to fail only on unfilled placeholders and the unfilled `Done means:` line), and deleted the three files.
+8. **Check PRs in CI, when the owner wants it.** **Unavailable until iteration 2:** the PR check and its workflow are removed, so skip this step. It worked like this. Ask first: the check fails every PR without the four
    sections, so ask whose PRs it judges (only the owner's account, which agents push as; every human's;
    none yet). Copy loopkit's `PR-check workflow` into the repo, set its kit path to the
    repo's copy of the write-goal scripts, and narrow its `if:` to the owner's answer; it always skips bots
@@ -153,7 +148,7 @@ absolute paths before running anything from the target repo.
 | Replacing an existing constitution with the template | The repo's earned clauses and their numbers are lost, and every cite to them breaks. |
 | Guessing a gate command | The run's first gate fails on a typo, or passes on a command that tests nothing. |
 | Copying another repo's project clauses | Rules with no mistake behind them here; the run follows them anyway. |
-| Leaving `{{PROJECT: ...}}` in the goal template | the goal scaffold refuses to run. |
+| Leaving `{{PROJECT: ...}}` in the goal template | The goal scaffold refuses to run. |
 | Putting preferences in the goal template | They drift per repo. Models and counts live in the repo's loopkit settings file. |
 
 ## A repo that will optimize

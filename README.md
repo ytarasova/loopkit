@@ -49,7 +49,7 @@ and Bun. Repos with a UI also use `frontend-design`, `playwright` and
    its complete evidence in its PR: tests and their output; screenshots
    (UI), curl request and response (service) or the command's run (CLI);
    success and failure signals for the rollout; simplify, self-review and
-   the constitution cross-checked. the PR check, once it exists again, checks it for each PR.
+   the constitution cross-checked. Once the PR check exists again, it checks this for each PR.
 
 Lessons from the owner's corrections across runs are built in: asks tracked
 from the intent to the final message, choices about people and their data
