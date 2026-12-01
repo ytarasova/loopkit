@@ -1,4 +1,5 @@
 // The registry: the one place that picks the connector for each need. A config switch can pick another store here later.
+import { toolConnectors } from "./adapters/checks";
 import { gitArtifacts, gitConnector } from "./adapters/git";
 import { gitAiConnector, noteFor } from "./adapters/git-ai";
 import { gitRefsConnector, gitRefsStore } from "./adapters/store-git-refs";
@@ -9,6 +10,6 @@ export function registry(proc: Proc, runner: Connector): { store: Store; artifac
   return {
     store: gitRefsStore(proc),
     artifacts: gitArtifacts(proc, v => noteFor(proc, v)),
-    connectors: [gitRefsConnector(proc), gitConnector(proc), gitAiConnector(proc), runner],
+    connectors: [gitRefsConnector(proc), gitConnector(proc), gitAiConnector(proc), runner, ...toolConnectors(proc)],
   };
 }

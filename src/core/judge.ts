@@ -1,0 +1,57 @@
+import type { ProcResult, Reader } from "./ports";
+import type { Judgement, LkRecord } from "./records";
+
+export type CheckRow = { name: string; tool: string; run: string[]; when: string[]; timeoutMs?: number };  // tool names a key of ports.readers
+export type Config = { checks: CheckRow[]; model: { argv: string[] } };
+
+export const TIMEOUT_MS = 600000;
+const strings = (x: unknown, nonEmpty = false): x is string[] =>
+  Array.isArray(x) && x.every(s => typeof s === "string") && (!nonEmpty || x.length > 0);
+const isRow = (r: Record<string, unknown>) => typeof r.name === "string" && typeof r.tool === "string"
+  && strings(r.run, true) && strings(r.when) && (r.timeoutMs === undefined || (typeof r.timeoutMs === "number" && r.timeoutMs > 0));
+
+/** The one reader of the floor config. Null, unparseable or a malformed row gives no checks and no model. */
+export function parseConfig(text: string | null): Config {
+  const none: Config = { checks: [], model: { argv: [] } };
+  if (text === null) return none;
+  let c: { checks?: unknown; model?: { argv?: unknown } };
+  try { c = JSON.parse(text); } catch { return none; }
+  if (typeof c !== "object" || c === null) return none;
+  const checks = c.checks ?? [], argv = c.model?.argv ?? [];
+  if (!Array.isArray(checks) || !checks.every(r => typeof r === "object" && r !== null && isRow(r)) || !strings(argv)) return none;
+  return { checks: checks as CheckRow[], model: { argv } };
+}
+
+/** Whether `path` matches a `when` pattern: `**` is any path, `*` any run without `/`; every other character is itself. */
+export function matches(pattern: string, path: string): boolean {
+  const re = pattern.split("**").map(p => p.split("*").map(s => s.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join("[^/]*")).join(".*");
+  return new RegExp(`^${re}$`).test(path);
+}
+
+/**
+ * What a row's run says. Decided here before any reader: a timed-out run and a program not found (exit 127) are
+ * unchecked with the reason. The tool's reader reads every other run.
+ */
+export function verdict(row: CheckRow, r: ProcResult, read: Reader): { status: Judgement["status"]; findings: string[] } {
+  if (r.timedOut) return { status: "unchecked", findings: [`${row.name}: timed out after ${row.timeoutMs ?? TIMEOUT_MS} ms`] };
+  if (r.code === 127) return { status: "unchecked", findings: [`${row.name}: ${r.stderr.trim() || `${row.run[0]}: not found`}`] };
+  return read(r);
+}
+
+const same = (a: string[], b: string[]) => a.length === b.length && a.every((x, i) => x === b[i]);
+
+/**
+ * The prompt for the agent at a turn's end: each judgement not clean, with its findings. A judgement whose two
+ * judgements before it, by the same judge on its iteration, carry the same findings is not sent again. Undefined when nothing is sent.
+ */
+export function prompt(records: LkRecord[], judged: Judgement[]): string | undefined {
+  const sent = judged.filter(j => {
+    if (j.status === "clean") return false;
+    const before = records.filter((r): r is Judgement => r.kind === "judgement" && r.iteration === j.iteration
+      && r.judge.kind === j.judge.kind && r.judge.name === j.judge.name);
+    const prev = before.slice(0, before.findIndex(r => r.id === j.id)).slice(-2);
+    return !(prev.length === 2 && prev.every(p => same(p.findings, j.findings)));
+  });
+  if (!sent.length) return undefined;
+  return ["loopkit checks are not clean:", ...sent.flatMap(j => [`${j.judge.name} (${j.status}):`, ...j.findings.map(f => `  ${f}`)])].join("\n");
+}

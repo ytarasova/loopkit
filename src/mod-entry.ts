@@ -11,3 +11,5 @@ export { gitArtifacts, gitConnector } from "./adapters/git";
 export { gitAiConnector, noteFor } from "./adapters/git-ai";
 export { needs, MODULES } from "./core/connectors";
 export { registry } from "./registry";
+export { readers, toolConnectors } from "./adapters/checks";
+export { parseConfig, type CheckRow, type Config } from "./core/judge";

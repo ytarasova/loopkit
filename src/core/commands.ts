@@ -13,6 +13,7 @@ const USAGE = `loopkit commands:
   iter close [<id>] --done | --not-used --why <text>
   iter list
   evidence add <address> [--note <text>]
+  check                        (exits 0 all clean, 1 any findings, 2 any unchecked)
   doctor                       (always exits 0)
   any command: [--item <id>] [--iter <id>]`;
 
@@ -28,6 +29,7 @@ const COMMANDS: Record<string, { flags: string[]; words: [number, number] }> = {
   "iter close": { flags: ["done", "not-used", "why"], words: [0, 1] },
   "iter list": { flags: [], words: [0, 0] },
   "evidence add": { flags: ["note"], words: [1, 1] },
+  check: { flags: [], words: [0, 0] },
   doctor: { flags: [], words: [0, 0] },
 };
 
@@ -107,6 +109,12 @@ export async function runCommand(lk: Loopkit, argv: string[]): Promise<{ text: s
         const e = await here.addEvidence(args[0]!, flags.note && one("note"));
         const from = e.provenance === undefined ? "" : `; provenance ${e.provenance === "unchecked" ? "unchecked" : e.provenance.source}`;
         return { text: `${e.id}: ${e.what} ${e.address} at ${e.version ?? e.hash}${from}`, code: 0 };
+      }
+      case "check": {
+        const js = await here.check();
+        if (!js.length) return { text: "no check to run", code: 0 };
+        const text = js.map(j => [`${j.judge.name}: ${j.status}${j.unpinned ? ` (on ${j.unpinned})` : ""}`, ...j.findings.map(f => `  ${f}`)].join("\n")).join("\n");
+        return { text, code: js.some(j => j.status === "unchecked") ? 2 : js.some(j => j.status === "findings") ? 1 : 0 };
       }
       case "doctor": return { text: await here.doctor().catch((e: Error) => `doctor could not finish: ${e.message}`), code: 0 };
       default: {   // focus

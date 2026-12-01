@@ -106,17 +106,20 @@ test("doctor: one line per connector with the modules using it, each module's st
   const r = await runCommand(k.lk, ["doctor"]);
   expect(r.code).toBe(0);
   expect(r.text.split("\n")).toEqual([
-    "store memory: ok: records held in this process only; used by outcome, graph, evidence",
+    "store memory: ok: records held in this process only; used by outcome, graph, evidence, check",
+    "process fake: ok: fake; used by check",
+    "tool fake: ok: fake; used by check",
     "vcs git: ok: fine; used by evidence",
     "provenance git-ai: not ok: not installed; used by evidence",
-    "process bun: ok: fine; used by none",
+    "process bun: ok: fine; used by check",
     "module outcome: ok",
     "module graph: ok",
     "module evidence: unchecked: provenance: git-ai: not installed",
+    "module check: ok",
     "authorship: unchecked: provenance: git-ai: not installed",
   ]);
-  k.world.connectors.splice(2, 1, connector("git-ai", "provenance", true));
-  expect((await runCommand(k.lk, ["doctor"])).text).toEndWith("module evidence: ok\nauthorship: agent 0, human 0, conflict 0, none 0");
+  k.world.connectors.splice(4, 1, connector("git-ai", "provenance", true));
+  expect((await runCommand(k.lk, ["doctor"])).text).toEndWith("module evidence: ok\nmodule check: ok\nauthorship: agent 0, human 0, conflict 0, none 0");
 });
 test("commands: only commands that add no record skip the actor's name", () => {
   for (const argv of [["doctor"], ["item", "show"], ["iter", "list", "--item", "x"], ["focus", "a", "b"]]) expect(recordsNothing(argv)).toBe(true);

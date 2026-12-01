@@ -10,12 +10,13 @@ export const FLOOR = JSON.stringify({ checks: [{ name: "tests", tool: "fake", ru
 export const says = (lines: Record<string, "delivered" | "not-yet" | "contradicted">, more: { extras?: string[]; findings?: string[] } = {}) =>
   JSON.stringify({ lines: Object.entries(lines).map(([id, says]) => ({ id, says, note: "" })), extras: more.extras ?? [], findings: more.findings ?? [] });
 const h = (s: string) => Bun.hash(s).toString(36);
+const healthy = (name: string, kind: string): Connector => ({ name, kind, check: async () => ({ ok: true, detail: "fake" }) });
 
 // An in-memory loopkit. files is the fake working folder; world is what the fake tools answer.
 export function kit() {
   const files = new Map<string, string>();
   const world = { unpinned: undefined as string | undefined, run: PASS, answer: says({}), note: undefined as string | undefined,
-    wrote: undefined as "agent" | "human" | undefined, written: new Map<string, string>(), connectors: [memoryStoreConnector()] as Connector[] };
+    wrote: undefined as "agent" | "human" | undefined, written: new Map<string, string>(), connectors: [memoryStoreConnector(), healthy("fake", "process"), healthy("fake", "tool")] as Connector[] };
   const store = memoryStore();
   let t = Date.parse("2026-12-01T00:00:00Z");
   const whole = () => h([...files].sort().join("\n"));
