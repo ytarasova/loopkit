@@ -117,12 +117,14 @@ export function createLoopkit(ports: Ports, over: Focus = {}): Loopkit {
     },
     async doctor() {
       const { lines, once } = await doctorLines(ports.connectors);
-      const f = await where();
-      if (!f.item) return [...lines, "authorship: no work item"].join("\n");
-      const why = await needs(once, ["provenance"]);
-      const c = attribution((await store.read(f.item)).records);
-      return [...lines, why ? `authorship: unchecked: ${why}`
-        : `authorship: agent ${c.agent}, human ${c.human}, conflict ${c.conflict}, none ${c.none}`].join("\n");
+      const authorship = async () => {
+        const f = await where();
+        if (!f.item) return "authorship: no work item";
+        const why = await needs(once, ["provenance"]);
+        const c = attribution((await store.read(f.item)).records);
+        return why ? `authorship: unchecked: ${why}` : `authorship: agent ${c.agent}, human ${c.human}, conflict ${c.conflict}, none ${c.none}`;
+      };
+      return [...lines, await authorship().catch((e: Error) => `authorship: unchecked: ${e.message}`)].join("\n");
     },
     at: f => createLoopkit(ports, { ...over, ...Object.fromEntries(Object.entries(f).filter(([, v]) => v !== undefined)) }),
   };

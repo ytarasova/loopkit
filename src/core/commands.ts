@@ -13,7 +13,7 @@ const USAGE = `loopkit commands:
   iter close [<id>] --done | --not-used --why <text>
   iter list
   evidence add <address> [--note <text>]
-  doctor
+  doctor                       (always exits 0)
   any command: [--item <id>] [--iter <id>]`;
 
 // Each command's flags, beside --item and --iter, and how many words it takes after its name.
@@ -53,7 +53,7 @@ const RECORDS_NOTHING = ["item show", "iter list", "focus", "doctor"];
 /** Whether argv names a command that adds no record: its run needs no actor's name. */
 export const recordsNothing = (argv: string[]) => RECORDS_NOTHING.includes(nameOf(parse(argv).words));
 
-/** The one command parser. 0 ok, 1 refused or findings, 2 unchecked. */
+/** The one command parser. 0 ok, 1 refused or findings, 2 unchecked. doctor diagnoses and never fails: always 0. */
 export async function runCommand(lk: Loopkit, argv: string[]): Promise<{ text: string; code: number }> {
   const { words, flags } = parse(argv);
   const name = nameOf(words);
@@ -108,7 +108,7 @@ export async function runCommand(lk: Loopkit, argv: string[]): Promise<{ text: s
         const from = e.provenance === undefined ? "" : `; provenance ${e.provenance === "unchecked" ? "unchecked" : e.provenance.source}`;
         return { text: `${e.id}: ${e.what} ${e.address} at ${e.version ?? e.hash}${from}`, code: 0 };
       }
-      case "doctor": return { text: await here.doctor(), code: 0 };
+      case "doctor": return { text: await here.doctor().catch((e: Error) => `doctor could not finish: ${e.message}`), code: 0 };
       default: {   // focus
         const f = args.length ? await here.focus({ item: args[0], iteration: args[1] }) : await here.focus();
         if (!f.item) return { text: "no work item", code: 0 };

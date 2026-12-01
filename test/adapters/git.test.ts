@@ -202,10 +202,10 @@ test("git: a folder and a path outside the worktree are refused", async () => {
   const repo = await tempRepo();
   repo.write("sub/x.md", "x");
   const g = gitArtifacts(bunProc(`${repo.cwd}/sub`), async () => "unchecked");
-  expect(g.capture(".")).rejects.toThrow(". is a folder; name a file, or use tree:");
-  expect(g.capture("../sub")).rejects.toThrow("../sub is a folder; name a file, or use tree:");
-  expect(g.capture("../../outside.md")).rejects.toThrow("../../outside.md is outside the worktree");
-  expect(g.capture("/etc/hosts")).rejects.toThrow("/etc/hosts is outside the worktree");
+  await expect(g.capture(".")).rejects.toThrow(". is a folder; name a file, or use tree:");
+  await expect(g.capture("../sub")).rejects.toThrow("../sub is a folder; name a file, or use tree:");
+  await expect(g.capture("../../outside.md")).rejects.toThrow("../../outside.md is outside the worktree");
+  await expect(g.capture("/etc/hosts")).rejects.toThrow("/etc/hosts is outside the worktree");
   expect((await g.capture(`${repo.cwd}/README.md`))?.address).toBe("README.md");
 });
 test("git: a force-added ignored file counts in the whole-state hash, and the private index is removed", async () => {
@@ -239,7 +239,7 @@ test("git: the connectors of the registry check out in a repo", async () => {
   const proc = bunProc(repo.cwd);
   const r = registry(proc, bunProcConnector(proc));
   const byName = Object.fromEntries(await Promise.all(r.connectors.map(async c => [c.name, { kind: c.kind, ...(await c.check()) }])));
-  expect(byName.git).toMatchObject({ kind: "vcs", ok: true, detail: "in a work tree" });
+  expect(byName.git).toMatchObject({ kind: "vcs", ok: true, detail: "in a work tree; realpath available" });
   expect(byName["git-refs"]).toMatchObject({ kind: "store", ok: true, detail: "0 work items under refs/loopkit/items/" });
   expect(byName.bun).toMatchObject({ kind: "process", ok: true });
   expect(byName["git-ai"].kind).toBe("provenance");
@@ -249,7 +249,7 @@ test("git: symlinks are resolved: one pointing outside is refused, a linked fold
   const parent = repo.cwd.slice(0, repo.cwd.lastIndexOf("/"));
   repo.sh(`printf secret > ${parent}/outside.md && ln -s ${parent}/outside.md out.md && ln -s ${repo.cwd} ${parent}/alias`);
   const g = gitArtifacts(bunProc(repo.cwd), async () => "unchecked");
-  expect(g.capture("out.md")).rejects.toThrow("out.md is outside the worktree");
+  await expect(g.capture("out.md")).rejects.toThrow("out.md is outside the worktree");
   expect((await g.capture(`${parent}/alias/README.md`))?.address).toBe("README.md");
 });
 test("git-ai: a commit dated in the future waits ten times at most", async () => {
@@ -257,4 +257,12 @@ test("git-ai: a commit dated in the future waits ten times at most", async () =>
   const proc = answers(a => a[1] === "rev-parse" ? { code: 0, stdout: "x\n" } : a[1] === "log" ? { code: 0, stdout: "99999999999\n" } : undefined);
   expect(await noteFor(proc, "abc", async () => { slept++; }, () => 0)).toBe("unchecked");
   expect(slept).toBe(10);
+});
+test("git: the connector says when realpath is missing, and paths are then refused, not left unresolved", async () => {
+  const repo = await tempRepo();
+  const real = bunProc(repo.cwd);
+  const noRealpath: Proc = { run: async (argv, opts) => argv[0] === "realpath" ? { code: 127, stdout: "", stderr: "realpath: not found", timedOut: false } : real.run(argv, opts) };
+  const { gitConnector } = await import("../../src/adapters/git");
+  expect(await gitConnector(noRealpath).check()).toMatchObject({ ok: false, detail: "in a work tree; realpath is not available, so paths cannot be resolved" });
+  await expect(gitArtifacts(noRealpath, async () => "unchecked").capture("README.md")).rejects.toThrow("cannot resolve the repo's top folder with realpath");
 });

@@ -21,7 +21,7 @@ const asPerson = (cwd: string, args: string[]) => {
 test("cli: doctor runs for a person with no name set; a command that records still asks for one", async () => {
   const repo = await tempRepo();
   const doctor = asPerson(repo.cwd, ["doctor"]);
-  expect(doctor.out).toContain("module evidence:");
+  expect(doctor.out).not.toContain("LOOPKIT_NAME");
   expect(doctor.code).toBe(0);
   const recording = asPerson(repo.cwd, ["item", "new", "--ask", "x", "--done", "y"]);
   expect(recording.out).toContain("set LOOPKIT_NAME");

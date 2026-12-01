@@ -34,7 +34,7 @@ test("evidence: a commit is captured with its version and its note", async () =>
 });
 test("evidence: nothing at the address is refused", async () => {
   const k = await started();
-  expect(k.lk.addEvidence("missing.md")).rejects.toThrow("nothing at missing.md");
+  await expect(k.lk.addEvidence("missing.md")).rejects.toThrow("nothing at missing.md");
 });
 test("evidence: a note is stored in why and what stays adapter-set", async () => {
   const k = await started();
@@ -63,7 +63,7 @@ test("evidence: an unknown iteration is refused before anything is captured", as
   const artifacts = { capture: async () => { captured++; return null; } } as unknown as Artifacts;
   const lk = createLoopkit({ store: k.store, artifacts, proc: { run: async () => PASS }, model: { ask: async () => ({ text: "" }) },
     now: () => new Date(), actor: AGENT, readers: {}, connectors: [] });
-  expect(lk.at({ iteration: "i-nope" }).addEvidence("missing.md")).rejects.toThrow("no iteration i-nope");
+  await expect(lk.at({ iteration: "i-nope" }).addEvidence("missing.md")).rejects.toThrow("no iteration i-nope");
   expect(captured).toBe(0);
 });
 test("evidence: a human-only note is human only when a person and no agent made the iteration's records", async () => {
@@ -122,4 +122,17 @@ test("commands: only commands that add no record skip the actor's name", () => {
   for (const argv of [["doctor"], ["item", "show"], ["iter", "list", "--item", "x"], ["focus", "a", "b"]]) expect(recordsNothing(argv)).toBe(true);
   for (const argv of [["evidence", "add", "x"], ["item", "approve"], ["iter", "start", "t"], ["decide", "a", "b"], [], ["doctors"]])
     expect(recordsNothing(argv)).toBe(false);
+});
+test("doctor: exits 0 whatever the connectors report, and when the store cannot be read", async () => {
+  const k = await started();
+  k.world.connectors.push({ name: "broken", kind: "provenance", check: async () => { throw new Error("crashed"); } },
+    connector("down", "vcs", false, "unreachable"));
+  const r = await runCommand(k.lk, ["doctor"]);
+  expect(r.code).toBe(0);
+  expect(r.text).toContain("provenance broken: not ok: crashed");
+  k.store.read = async () => { throw new Error("store unreadable"); };
+  const failed = await runCommand(k.lk, ["doctor"]);
+  expect(failed.code).toBe(0);
+  expect(failed.text).toStartWith("store memory: ok");
+  expect(failed.text).toEndWith("authorship: unchecked: store unreadable");
 });

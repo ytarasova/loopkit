@@ -2,14 +2,16 @@ import type { Artifacts, Captured, Connector, Proc } from "../core/ports";
 
 type Found = Omit<Captured, "provenance">;
 
-/** git as a connector: installed, and the working folder is in a work tree. */
+/** git as a connector: installed, the working folder is in a work tree, and realpath can resolve its paths. */
 export const gitConnector = (proc: Proc): Connector => ({ name: "git", kind: "vcs", async check() {
   const v = await proc.run(["git", "--version"]);
   if (v.code !== 0) return { ok: false, detail: "git is not installed" };
   const version = v.stdout.trim().split(" ")[2];
   const w = await proc.run(["git", "rev-parse", "--is-inside-work-tree"]);
-  return w.code === 0 && w.stdout.trim() === "true" ? { ok: true, version, detail: "in a work tree" }
-    : { ok: false, version, detail: "the working folder is not in a git work tree" };
+  if (w.code !== 0 || w.stdout.trim() !== "true") return { ok: false, version, detail: "the working folder is not in a git work tree" };
+  // Paths are resolved through symlinks with realpath (macOS 13 and later, Linux coreutils).
+  if ((await proc.run(["realpath", "."])).code !== 0) return { ok: false, version, detail: "in a work tree; realpath is not available, so paths cannot be resolved" };
+  return { ok: true, version, detail: "in a work tree; realpath available" };
 } });
 
 /**
@@ -29,7 +31,8 @@ export function gitArtifacts(proc: Proc, provenance: (version: string) => Promis
   const where = () => repo ??= (async () => {
     const [top, prefix, dir] = (await git(["rev-parse", "--show-toplevel", "--show-prefix", "--absolute-git-dir"])).split("\n");
     const real = await proc.run(["realpath", top!]);
-    return { top: real.code === 0 ? real.stdout.trim() : top!, prefix: prefix!, dir: dir! };
+    if (real.code !== 0) throw new Error(`cannot resolve the repo's top folder with realpath: ${real.stderr.trim()}`);
+    return { top: real.stdout.trim(), prefix: prefix!, dir: dir! };
   })();
 
   // A relative path from the repo's top, for `path` taken in the folder `prefix`, before symlinks. Refuses one that climbs out.
