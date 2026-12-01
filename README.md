@@ -25,6 +25,31 @@ and Bun. Repos with a UI also use `frontend-design`, `playwright` and
 /plugin install loopkit@loopkit
 ```
 
+## Git AI integration
+
+loopkit reads [Git AI](https://github.com/git-ai-project/git-ai) notes to say who wrote each commit added as evidence
+(`loopkit evidence add commit:<rev>`): an agent or a human.
+
+Install the pinned release, then restart every agent session so the new hook loads:
+
+```
+curl -fsSL https://raw.githubusercontent.com/git-ai-project/git-ai/v1.7.7/install.sh -o install.sh
+# read install.sh first
+GIT_AI_RELEASE_TAG=v1.7.7 bash install.sh
+```
+
+- **What loopkit reads:** the commit's note under `refs/notes/ai`. A note with agent sessions marks an agent's commit,
+  and a note with only humans marks a hand-written one. A human-only note counts as human only when a person, and no
+  agent, made the loopkit records of that iteration; otherwise it is a conflict. A commit with no note, or with a note
+  loopkit cannot read, is `unchecked`.
+- **What loopkit stores:** the agent session ids, with each session's tool and model, the `<file> <session>::<turn>
+  <ranges>` lines, and how many humans the note names.
+- **What loopkit never stores:** names, emails, human ids, `human_author` or the raw note.
+- **`loopkit doctor`** lists each connector (store, git, Git AI, the process runner) with its health, and the modules
+  that use it. It shows whether Git AI is installed at 1.7.7, whether it is hooked into Claude Code and whether this repo
+  has notes. Its last line counts the focused work item's commit evidence as agent, human, conflict or none. It always
+  exits 0.
+
 ## The loop
 
 1. `/loopkit:adopt` once per repo.

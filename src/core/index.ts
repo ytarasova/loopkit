@@ -1,4 +1,5 @@
-import { evidenceFor } from "./evidence";
+import { doctorLines, needs } from "./connectors";
+import { attribution, evidenceFor, iterationFor } from "./evidence";
 import { listed, parentsFor, toClose } from "./graph";
 import { changed, current, firstLines, itemId, requirePerson, show, slug, type Change } from "./outcome";
 import type { Focus, Ports } from "./ports";
@@ -21,6 +22,7 @@ export type Loopkit = {
   closeIteration(as: "done" | "not-used", why: string, id?: string): Promise<{ closed?: Close; findings: string[] }>;
   iterations(): Promise<{ iteration: Iteration; closed?: Close; used: boolean }[]>;   // oldest first
   addEvidence(address: string, note?: string): Promise<Evidence>;   // on the focused iteration; the note is stored in the record's why
+  doctor(): Promise<string>;   // each connector and module's health, then the focused work item's authorship coverage
 };
 
 export function createLoopkit(ports: Ports, over: Focus = {}): Loopkit {
@@ -108,9 +110,19 @@ export function createLoopkit(ports: Ports, over: Focus = {}): Loopkit {
     iterations: async () => listed((await store.read(await item())).records),
     async addEvidence(address, note) {
       const to = await item();
-      const draft = evidenceFor((await store.read(to)).records, (await where()).iteration, address, await ports.artifacts.capture(address), note);
+      const on = iterationFor((await store.read(to)).records, (await where()).iteration);
+      const draft = evidenceFor(on, address, await ports.artifacts.capture(address), note);
       const [e] = await append<Evidence>(to, ["evidence"], () => [draft]);
       return e!;
+    },
+    async doctor() {
+      const { lines, once } = await doctorLines(ports.connectors);
+      const f = await where();
+      if (!f.item) return [...lines, "authorship: no work item"].join("\n");
+      const why = await needs(once, ["provenance"]);
+      const c = attribution((await store.read(f.item)).records);
+      return [...lines, why ? `authorship: unchecked: ${why}`
+        : `authorship: agent ${c.agent}, human ${c.human}, conflict ${c.conflict}, none ${c.none}`].join("\n");
     },
     at: f => createLoopkit(ports, { ...over, ...Object.fromEntries(Object.entries(f).filter(([, v]) => v !== undefined)) }),
   };

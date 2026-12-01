@@ -1,4 +1,4 @@
-import type { Proc } from "../core/ports";
+import type { Connector, Proc } from "../core/ports";
 
 /**
  * The Bun Proc: runs argv in cwd. A missing program answers 127. A run past timeoutMs has its whole
@@ -26,3 +26,9 @@ export function bunProc(cwd: string): Proc {
     },
   };
 }
+
+/** The process runner as a connector: it can start a program. */
+export const bunProcConnector = (proc: Proc): Connector => ({ name: "bun", kind: "process", async check() {
+  const r = await proc.run(["sh", "-c", "exit 0"]);
+  return { ok: r.code === 0, version: Bun.version, detail: r.code === 0 ? "runs programs in the working folder" : `cannot run programs: ${r.stderr.trim()}` };
+} });

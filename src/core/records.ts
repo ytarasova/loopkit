@@ -5,7 +5,7 @@ export type Outcome = Base & { kind: "outcome"; item: string; ask: string; lines
 export type Iteration = Base & { kind: "iteration"; item: string; title: string; parents: string[]; alternativeTo?: string };  // parents is [] only for the root
 export type Close = Base & { kind: "close"; iteration: string; as: "done" | "not-used" };
 export type Evidence = Base & { kind: "evidence"; iteration: string; what: string; address: string; hash: string;
-  version?: string; provenance?: { source: string; note: string } | "unchecked" };   // what, version, provenance are filled by the adapter
+  version?: string; provenance?: { source: string; note: string; wrote?: "agent" | "human" } | "unchecked" };   // what, version, provenance are filled by the adapter; wrote is who the source says wrote it
 export type Says = { id: string; says: "delivered" | "not-yet" | "contradicted" };
 export type Judgement = Base & { kind: "judgement"; iteration: string;
   judge: { kind: "check" | "model" | "person"; name: string };

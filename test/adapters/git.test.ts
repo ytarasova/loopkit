@@ -1,8 +1,10 @@
 import { afterAll, expect, test } from "bun:test";
 import { gitArtifacts } from "../../src/adapters/git";
-import { noteFor } from "../../src/adapters/git-ai";
+import { factsOf, gitAiConnector, noteFor } from "../../src/adapters/git-ai";
 import { bunProc } from "../../src/adapters/proc-bun";
-import type { Proc } from "../../src/core/ports";
+import { memoryStore } from "../../src/adapters/store-memory";
+import { createLoopkit } from "../../src/core/index";
+import type { Proc, ProcResult } from "../../src/core/ports";
 import { removeTempRepos, tempRepo } from "../support/repo";
 
 afterAll(removeTempRepos);
@@ -13,7 +15,7 @@ test("git-ai: a commit with no note is provenance unchecked", async () => {     
   const sha = repo.sh("git rev-parse HEAD");
   expect(await noteFor(proc, sha)).toBe("unchecked");
   const c = await gitArtifacts(proc, v => noteFor(proc, v)).capture("commit:HEAD");
-  expect(c).toEqual({ what: "commit", hash: sha, version: sha, provenance: "unchecked" });
+  expect(c).toEqual({ what: "commit", hash: sha, address: `commit:${sha}`, version: sha, provenance: "unchecked" });
 });
 test("git: the whole-state hash survives a commit, changes on an edit, and counts an untracked file", async () => {
   const repo = await tempRepo();
@@ -97,15 +99,72 @@ test("git: config reads .loopkit/config.json, and is null without one", async ()
   repo.write(".loopkit/config.json", "{}");
   expect(await g.config()).toEqual({ text: "{}", hash: repo.sh("git hash-object .loopkit/config.json") });
 });
+// The spike's notes (Git AI 1.7.7), with a name and an email where it had <redacted>.
+const AGENT_NOTE = `agent.txt
+  s_e25e1af58555c8::t_5fd92b79575001 1-3
+---
+{"schema_version":"authorship/3.0.0","git_ai_version":"1.7.7","base_commit_sha":"abc","prompts":{},
+ "sessions":{"s_e25e1af58555c8":{"agent_id":{"tool":"claude","id":"s1","model":"unknown"},"human_author":"Fixture Person <fixture@example.invalid>"}}}
+`;
+const HAND_NOTE = `hand.txt
+  h_a9f42b0aca4fad 1
+---
+{"schema_version":"authorship/3.0.0","git_ai_version":"1.7.7","base_commit_sha":"abc","prompts":{},
+ "humans":{"h_a9f42b0aca4fad":{"author":"Fixture Person <fixture@example.invalid>"}}}
+`;
+const answers = (by: (argv: string[]) => Partial<ProcResult> | undefined): Proc =>
+  ({ run: async argv => ({ code: 1, stdout: "", stderr: "", timedOut: false, ...by(argv) }) });
+const notes = (note: string) => answers(a => (a[1] === "notes" ? { code: 0, stdout: note } : undefined));
+
 test("git-ai: a note with sessions reads as agent-written and one with only humans as hand-written", async () => {
-  const stub = (note: string): Proc => ({ run: async () => ({ code: 0, stdout: note + "\n", stderr: "", timedOut: false }) });
-  const agent = '{"sessions":{}}', hand = '{"humans":{}}';
-  const a = await noteFor(stub(agent), "abc");
-  const h = await noteFor(stub(hand), "abc");
-  expect(a).toEqual({ source: "git-ai", note: agent });
-  expect(h).toEqual({ source: "git-ai", note: hand });
-  expect(a !== "unchecked" && a.note).toContain("sessions");
-  expect(h !== "unchecked" && h.note).not.toContain("sessions");
+  const a = await noteFor(notes(AGENT_NOTE), "abc");
+  const h = await noteFor(notes(HAND_NOTE), "abc");
+  expect(a).toMatchObject({ source: "git-ai", wrote: "agent" });
+  expect(h).toMatchObject({ source: "git-ai", wrote: "human" });
+  expect(JSON.parse((a as { note: string }).note)).toEqual({ sessions: [{ id: "s_e25e1af58555c8", tool: "claude", model: "unknown" }],
+    lines: ["agent.txt s_e25e1af58555c8::t_5fd92b79575001 1-3"], humans: 0 });
+  expect(JSON.parse((h as { note: string }).note)).toEqual({ sessions: [], lines: [], humans: 1 });
+});
+test("git-ai: the stored provenance holds no name, email, author or raw note", async () => {
+  for (const note of [AGENT_NOTE, HAND_NOTE]) {
+    const text = JSON.stringify(await noteFor(notes(note), "abc"));
+    for (const secret of ["Fixture Person", "fixture@example.invalid", "human_author", "author", "h_a9f42b0aca4fad", "---"])
+      expect(text).not.toContain(secret);
+  }
+  expect(factsOf("not a note")).toBeUndefined();
+  expect(await noteFor(notes("not a note"), "abc")).toBe("unchecked");
+});
+test("git-ai: a missing note is waited for only while the commit is under ten seconds old", async () => {
+  const now = Date.parse("2026-12-01T00:00:10Z");
+  const run = (age: number, noteOnTry: number) => {
+    let tries = 0, slept = 0;
+    const proc = answers(a => a[1] === "notes" ? (++tries === noteOnTry ? { code: 0, stdout: AGENT_NOTE } : undefined)
+      : a[1] === "rev-parse" ? { code: 0, stdout: "x\n" }
+      : a[1] === "log" ? { code: 0, stdout: `${(now - age) / 1000}\n` } : undefined);
+    return { got: noteFor(proc, "abc", async () => { slept++; }, () => now + slept * 1000), slept: () => slept };
+  };
+  const fresh = run(2000, 3);
+  expect(await fresh.got).toMatchObject({ wrote: "agent" });
+  expect(fresh.slept()).toBe(2);
+  const old = run(60000, 3);
+  expect(await old.got).toBe("unchecked");
+  expect(old.slept()).toBe(0);
+  const never = run(2000, 99);
+  expect(await never.got).toBe("unchecked");
+  expect(never.slept()).toBe(8);
+});
+test("git-ai: the connector reports install, pinned version, the agent hook and the notes ref", async () => {
+  const healthy = await gitAiConnector(answers(a => a[0] === "git-ai" ? { code: 0, stdout: "1.7.7\n" }
+    : a[0] === "sh" ? { code: 0, stdout: '{"command":"/x/git-ai checkpoint claude --hook-input stdin"}' }
+    : a[1] === "rev-parse" ? { code: 0, stdout: "x\n" } : undefined)).check();
+  expect(healthy).toEqual({ ok: true, version: "1.7.7", detail: "hooked into Claude Code; this repo has notes" });
+  const newer = await gitAiConnector(answers(a => a[0] === "git-ai" ? { code: 0, stdout: "1.8.0\n" } : undefined)).check();
+  expect(newer.ok).toBe(false);
+  expect(newer.detail).toContain("version 1.8.0, but loopkit reads notes as 1.7.7 writes them");
+  expect(newer.detail).toContain("no git-ai checkpoint hook");
+  const missing = await gitAiConnector(answers(() => ({ code: 127 }))).check();
+  expect(missing.ok).toBe(false);
+  expect(missing.detail).toContain("GIT_AI_RELEASE_TAG=v1.7.7 bash install.sh");
 });
 test("git: write puts the text at the path, making folders", async () => {
   const repo = await tempRepo();
@@ -119,4 +178,69 @@ test("git: changed names both sides of a staged rename, and a path with spaces w
   const g = gitArtifacts(bunProc(repo.cwd), async () => "unchecked");
   repo.sh("git mv README.md 'ab cd.md'");
   expect(await g.changed()).toEqual(["README.md", "ab cd.md"]);
+});
+test("evidence: a commit is stored by its full id and a path from the repo's top, from a subfolder", async () => {
+  const repo = await tempRepo();
+  repo.write("sub/x.md", "x");
+  const sub = bunProc(`${repo.cwd}/sub`);
+  const g = gitArtifacts(sub, async () => "unchecked");
+  const lk = createLoopkit({ store: memoryStore(), artifacts: g, proc: sub, model: { ask: async () => ({ text: "" }) },
+    now: () => new Date(), actor: { kind: "agent", name: "fixture-agent" }, readers: {}, connectors: [] });
+  await lk.newItem("ask", ["one"]);
+  const sha = repo.sh("git rev-parse HEAD");
+  const c = await lk.addEvidence("commit:HEAD");
+  expect(c.address).toBe(`commit:${sha}`);
+  expect((await lk.addEvidence(`commit:${sha.slice(0, 7)}`)).address).toBe(`commit:${sha}`);
+  const f = await lk.addEvidence("x.md");
+  expect(f.address).toBe("sub/x.md");
+  repo.sh("git add -A && git commit -q -m next");
+  expect(await g.hash(c.address)).toBe(c.hash);
+  expect(await g.hash(f.address)).toBe(f.hash);
+  expect(await g.read(f.address, 100)).toBe("x");
+});
+test("git: a folder and a path outside the worktree are refused", async () => {
+  const repo = await tempRepo();
+  repo.write("sub/x.md", "x");
+  const g = gitArtifacts(bunProc(`${repo.cwd}/sub`), async () => "unchecked");
+  expect(g.capture(".")).rejects.toThrow(". is a folder; name a file, or use tree:");
+  expect(g.capture("../sub")).rejects.toThrow("../sub is a folder; name a file, or use tree:");
+  expect(g.capture("../../outside.md")).rejects.toThrow("../../outside.md is outside the worktree");
+  expect(g.capture("/etc/hosts")).rejects.toThrow("/etc/hosts is outside the worktree");
+  expect((await g.capture(`${repo.cwd}/README.md`))?.address).toBe("README.md");
+});
+test("git: a force-added ignored file counts in the whole-state hash, and the private index is removed", async () => {
+  const repo = await tempRepo();
+  repo.write(".gitignore", "secret.txt\n");
+  repo.write("secret.txt", "1");
+  repo.sh("git add -A && git add -f secret.txt && git commit -q -m s");
+  const g = gitArtifacts(bunProc(repo.cwd), async () => "unchecked");
+  const before = await g.whole();
+  repo.write("secret.txt", "2");
+  expect((await g.whole()).hash).not.toBe(before.hash);
+  expect(repo.sh("ls .git").split("\n").filter(f => f.startsWith("loopkit-index"))).toEqual([]);
+});
+test("git: hash and config do not write the file's object; capture does", async () => {
+  const repo = await tempRepo();
+  const g = gitArtifacts(bunProc(repo.cwd), async () => "unchecked");
+  repo.write("a.md", "only here");
+  repo.write(".loopkit/config.json", "{}");
+  const h = (await g.hash("a.md"))!;
+  await g.config();
+  const has = (x: string) => { try { repo.sh(`git cat-file -e ${x}`); return true; } catch { return false; } };
+  expect(has(h)).toBe(false);
+  expect(has(repo.sh("git hash-object .loopkit/config.json"))).toBe(false);
+  await g.capture("a.md");
+  expect(has(h)).toBe(true);
+});
+test("git: the connectors of the registry check out in a repo", async () => {
+  const repo = await tempRepo();
+  const { registry } = await import("../../src/registry");
+  const { bunProcConnector } = await import("../../src/adapters/proc-bun");
+  const proc = bunProc(repo.cwd);
+  const r = registry(proc, bunProcConnector(proc));
+  const byName = Object.fromEntries(await Promise.all(r.connectors.map(async c => [c.name, { kind: c.kind, ...(await c.check()) }])));
+  expect(byName.git).toMatchObject({ kind: "vcs", ok: true, detail: "in a work tree" });
+  expect(byName["git-refs"]).toMatchObject({ kind: "store", ok: true, detail: "0 work items under refs/loopkit/items/" });
+  expect(byName.bun).toMatchObject({ kind: "process", ok: true });
+  expect(byName["git-ai"].kind).toBe("provenance");
 });

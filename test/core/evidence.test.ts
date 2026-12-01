@@ -1,6 +1,13 @@
 import { expect, test } from "bun:test";
 import { runCommand } from "../../src/core/commands";
-import { kit } from "../support/kit";
+import { needs } from "../../src/core/connectors";
+import { attribution } from "../../src/core/evidence";
+import { createLoopkit } from "../../src/core/index";
+import type { Artifacts, Connector } from "../../src/core/ports";
+import { AGENT, kit, PASS } from "../support/kit";
+
+const connector = (name: string, kind: string, ok: boolean, detail = "fine"): Connector =>
+  ({ name, kind, check: async () => ({ ok, detail }) });
 
 const started = async () => {
   const k = kit();
@@ -49,4 +56,65 @@ test("evidence: the command adds to the iteration --iter names, and refuses an u
   expect((await k.lk.focus()).iteration).toBe(other.id);
   expect(await runCommand(k.lk, ["evidence", "add", "spec.md", "--iter", "i-nope"])).toEqual({ text: "no iteration i-nope", code: 1 });
   expect((await runCommand(k.lk, ["evidence", "add", "spec.md", "--what", "x"])).code).toBe(1);
+});
+test("evidence: an unknown iteration is refused before anything is captured", async () => {
+  const k = await started();
+  let captured = 0;
+  const artifacts = { capture: async () => { captured++; return null; } } as unknown as Artifacts;
+  const lk = createLoopkit({ store: k.store, artifacts, proc: { run: async () => PASS }, model: { ask: async () => ({ text: "" }) },
+    now: () => new Date(), actor: AGENT, readers: {}, connectors: [] });
+  expect(lk.at({ iteration: "i-nope" }).addEvidence("missing.md")).rejects.toThrow("no iteration i-nope");
+  expect(captured).toBe(0);
+});
+test("evidence: a human-only note is human only when a person and no agent made the iteration's records", async () => {
+  const k = await started();
+  k.world.note = "n";
+  k.world.wrote = "human";
+  const root = (await k.lk.focus()).iteration!;
+  await k.lk.addEvidence("commit:a1");                       // the agent adds it: conflict
+  const mine = await k.person.startIteration("by hand");
+  await k.person.addEvidence("commit:b2");                   // the person, alone on their iteration: human
+  k.world.wrote = "agent";
+  await k.person.addEvidence("commit:c3");                   // an agent's work, whoever adds it
+  k.world.note = undefined;
+  await k.lk.at({ iteration: root }).addEvidence("commit:d4");   // no note: none
+  expect(attribution(await k.records())).toEqual({ agent: 1, human: 1, conflict: 1, none: 1 });
+  await k.lk.at({ iteration: mine.id }).addEvidence("commit:e5");   // the agent's record on the person's iteration
+  expect(attribution(await k.records())).toEqual({ agent: 1, human: 0, conflict: 2, none: 2 });
+});
+test("evidence: the same version added twice counts once, the latest record winning", async () => {
+  const k = await started();
+  k.world.note = "n";
+  k.world.wrote = "agent";
+  await k.lk.addEvidence("commit:a1");
+  await k.lk.addEvidence("commit:a1");
+  expect(attribution(await k.records())).toEqual({ agent: 1, human: 0, conflict: 0, none: 0 });
+});
+test("connectors: needs gives the reason when a kind has no connector or no healthy one", async () => {
+  const throws: Connector = { name: "flaky", kind: "model", check: async () => { throw new Error("timed out"); } };
+  const cs = [connector("git-refs", "store", true), connector("git-ai", "provenance", false, "not installed"), throws];
+  expect(await needs(cs, ["store"])).toBeUndefined();
+  expect(await needs(cs, ["store", "provenance"])).toBe("provenance: git-ai: not installed");
+  expect(await needs(cs, ["model"])).toBe("model: flaky: timed out");
+  expect(await needs(cs, ["vcs"])).toBe("vcs: no connector");
+  expect(await needs([...cs, connector("memory", "provenance", true)], ["provenance"])).toBeUndefined();
+});
+test("doctor: one line per connector with the modules using it, each module's status, and the authorship counts", async () => {
+  const k = await started();
+  k.world.connectors.push(connector("git", "vcs", true), connector("git-ai", "provenance", false, "not installed"),
+    connector("bun", "process", true));
+  const r = await runCommand(k.lk, ["doctor"]);
+  expect(r.code).toBe(0);
+  expect(r.text.split("\n")).toEqual([
+    "store memory: ok: records held in this process only; used by outcome, graph, evidence",
+    "vcs git: ok: fine; used by evidence",
+    "provenance git-ai: not ok: not installed; used by evidence",
+    "process bun: ok: fine; used by none",
+    "module outcome: ok",
+    "module graph: ok",
+    "module evidence: unchecked: provenance: git-ai: not installed",
+    "authorship: unchecked: provenance: git-ai: not installed",
+  ]);
+  k.world.connectors.splice(2, 1, connector("git-ai", "provenance", true));
+  expect((await runCommand(k.lk, ["doctor"])).text).toEndWith("module evidence: ok\nauthorship: agent 0, human 0, conflict 0, none 0");
 });

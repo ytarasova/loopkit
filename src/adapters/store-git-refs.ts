@@ -1,4 +1,4 @@
-import type { Focus, Proc, Store } from "../core/ports";
+import type { Connector, Focus, Proc, Store } from "../core/ports";
 import { isRecord, type LkRecord } from "../core/records";
 
 const PREFIX = "refs/loopkit/items/";
@@ -93,3 +93,12 @@ export function gitRefsStore(proc: Proc): Store {
     },
   };
 }
+
+/** The git refs store as a connector: its ref namespace reads and an object can be written. */
+export const gitRefsConnector = (proc: Proc): Connector => ({ name: "git-refs", kind: "store", async check() {
+  const refs = await proc.run(["git", "for-each-ref", "--format=%(refname)", PREFIX]);
+  if (refs.code !== 0) return { ok: false, detail: `cannot read ${PREFIX}: ${refs.stderr.trim()}` };
+  const w = await proc.run(["git", "hash-object", "-w", "--stdin"], { input: "" });
+  if (w.code !== 0) return { ok: false, detail: `cannot write an object: ${w.stderr.trim()}` };
+  return { ok: true, detail: `${refs.stdout.split("\n").filter(Boolean).length} work items under ${PREFIX}` };
+} });

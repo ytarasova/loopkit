@@ -13,6 +13,7 @@ const USAGE = `loopkit commands:
   iter close [<id>] --done | --not-used --why <text>
   iter list
   evidence add <address> [--note <text>]
+  doctor
   any command: [--item <id>] [--iter <id>]`;
 
 // Each command's flags, beside --item and --iter, and how many words it takes after its name.
@@ -27,6 +28,7 @@ const COMMANDS: Record<string, { flags: string[]; words: [number, number] }> = {
   "iter close": { flags: ["done", "not-used", "why"], words: [0, 1] },
   "iter list": { flags: [], words: [0, 0] },
   "evidence add": { flags: ["note"], words: [1, 1] },
+  doctor: { flags: [], words: [0, 0] },
 };
 
 /** Splits argv into words and flags; `--x <value>` repeats into a list, a flag with no value holds "". */
@@ -98,6 +100,7 @@ export async function runCommand(lk: Loopkit, argv: string[]): Promise<{ text: s
         const from = e.provenance === undefined ? "" : `; provenance ${e.provenance === "unchecked" ? "unchecked" : e.provenance.source}`;
         return { text: `${e.id}: ${e.what} ${e.address} at ${e.version ?? e.hash}${from}`, code: 0 };
       }
+      case "doctor": return { text: await here.doctor(), code: 0 };
       default: {   // focus
         const f = args.length ? await here.focus({ item: args[0], iteration: args[1] }) : await here.focus();
         if (!f.item) return { text: "no work item", code: 0 };

@@ -1,11 +1,9 @@
 #!/usr/bin/env bun
 import { actorFrom } from "./adapters/actor";
-import { gitArtifacts } from "./adapters/git";
-import { noteFor } from "./adapters/git-ai";
-import { bunProc } from "./adapters/proc-bun";
-import { gitRefsStore } from "./adapters/store-git-refs";
+import { bunProc, bunProcConnector } from "./adapters/proc-bun";
 import { runCommand } from "./core/commands";
 import { createLoopkit } from "./core/index";
+import { registry } from "./registry";
 
 // ponytail: null Model and readers until Tasks 6 and 7 wire the real ones.
 
@@ -26,7 +24,7 @@ try {
   // An agent's run never calls out for a name: the name is looked up only where actorFrom would answer a person.
   const name = actorFrom(process.env, tty, "").kind === "person" ? await personName(proc) : "";
   const actor = actorFrom(process.env, tty, name);
-  const lk = createLoopkit({ store: gitRefsStore(proc), artifacts: gitArtifacts(proc, v => noteFor(proc, v)), proc, actor, now: () => new Date(),
+  const lk = createLoopkit({ ...registry(proc, bunProcConnector(proc)), proc, actor, now: () => new Date(),
     model: { ask: async () => ({ text: "" }) }, readers: {} });
   const { text, code } = await runCommand(lk, process.argv.slice(2));
   console.log(text);

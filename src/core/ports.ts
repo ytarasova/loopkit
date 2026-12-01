@@ -10,17 +10,23 @@ export interface Store {
   focus(): Promise<Focus>;                 // one per working folder, never shared between worktrees
   setFocus(f: Focus): Promise<void>;
 }
-export type Captured = { what: string; hash: string; version?: string; provenance?: Evidence["provenance"] };
+// address: the address resolved to a fixed one (a version for a moving name, a path from the repo's top), when it differs
+export type Captured = { what: string; hash: string; address?: string; version?: string; provenance?: Evidence["provenance"] };
 export interface Artifacts {
   capture(address: string): Promise<Captured | null>;         // null: nothing is at that address
-  hash(address: string): Promise<string | null>;              // its hash now; null when gone
-  read(address: string, maxChars: number): Promise<string>;   // text for a reviewer, cut at maxChars with a note saying so
+  hash(address: string): Promise<string | null>;              // its hash now, for an address as capture stored it; null when gone
+  read(address: string, maxChars: number): Promise<string>;   // text for a reviewer, cut at maxChars with a note saying so; a stored address
   changed(): Promise<string[]>;                               // paths this work has changed
   whole(): Promise<{ address: string; hash: string; unpinned?: string }>;   // the whole working state, as one piece of evidence
   config(): Promise<{ text: string; hash: string } | null>;   // the floor config
   write(path: string, text: string): Promise<void>;           // the report page
 }
+// Every driven adapter is a connector: an external system or tool loopkit talks to. kind is open ("store", "artifacts",
+// "provenance", "process", "model", ...). A module needing one that is missing or unhealthy is unchecked, never clean.
+export type ConnectorCheck = { ok: boolean; version?: string; detail: string };
+export interface Connector { name: string; kind: string; check(): Promise<ConnectorCheck> }
 export interface Model { ask(prompt: string): Promise<{ text: string; costUsd?: number }> }
 export type Reader = (r: ProcResult) => { status: Judgement["status"]; findings: string[] };
 export type Ports = { store: Store; artifacts: Artifacts; proc: Proc; model: Model; now: () => Date; actor: Actor;
-  readers: Record<string, Reader> };                          // one per check tool, from src/adapters/checks.ts
+  readers: Record<string, Reader>;                            // one per check tool, from src/adapters/checks.ts
+  connectors: Connector[] };                                  // the registry, from src/registry.ts
