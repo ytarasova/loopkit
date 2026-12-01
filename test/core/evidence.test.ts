@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { runCommand } from "../../src/core/commands";
+import { recordsNothing, runCommand } from "../../src/core/commands";
 import { needs } from "../../src/core/connectors";
 import { attribution } from "../../src/core/evidence";
 import { createLoopkit } from "../../src/core/index";
@@ -117,4 +117,9 @@ test("doctor: one line per connector with the modules using it, each module's st
   ]);
   k.world.connectors.splice(2, 1, connector("git-ai", "provenance", true));
   expect((await runCommand(k.lk, ["doctor"])).text).toEndWith("module evidence: ok\nauthorship: agent 0, human 0, conflict 0, none 0");
+});
+test("commands: only commands that add no record skip the actor's name", () => {
+  for (const argv of [["doctor"], ["item", "show"], ["iter", "list", "--item", "x"], ["focus", "a", "b"]]) expect(recordsNothing(argv)).toBe(true);
+  for (const argv of [["evidence", "add", "x"], ["item", "approve"], ["iter", "start", "t"], ["decide", "a", "b"], [], ["doctors"]])
+    expect(recordsNothing(argv)).toBe(false);
 });

@@ -28,14 +28,14 @@ export function gitArtifacts(proc: Proc, provenance: (version: string) => Promis
   let repo: Promise<{ top: string; prefix: string; dir: string }> | undefined;
   const where = () => repo ??= (async () => {
     const [top, prefix, dir] = (await git(["rev-parse", "--show-toplevel", "--show-prefix", "--absolute-git-dir"])).split("\n");
-    return { top: top!, prefix: prefix!, dir: dir! };
+    const real = await proc.run(["realpath", top!]);
+    return { top: real.code === 0 ? real.stdout.trim() : top!, prefix: prefix!, dir: dir! };
   })();
 
-  // A path from the repo's top, for `path` taken in the folder `prefix` (or absolute). Refuses one outside the worktree.
-  const fromTop = (top: string, prefix: string, path: string) => {
-    const inside = path.startsWith("/") ? (path === top || path.startsWith(`${top}/`) ? path.slice(top.length) : undefined) : prefix + path;
+  // A relative path from the repo's top, for `path` taken in the folder `prefix`, before symlinks. Refuses one that climbs out.
+  const fromTop = (prefix: string, path: string) => {
     const parts: string[] = [];
-    for (const p of (inside ?? "..").split("/")) {
+    for (const p of (prefix + path).split("/")) {
       if (!p || p === ".") continue;
       if (p !== "..") parts.push(p);
       else if (!parts.pop()) throw new Error(`${path} is outside the worktree`);
@@ -86,9 +86,14 @@ export function gitArtifacts(proc: Proc, provenance: (version: string) => Promis
     if (address === "tree:") return { what: "tree", hash: await tree() };
     if (address.includes("://")) return { what: "link", hash: (await git(["hash-object", "--stdin"], address)).trim() };
     const { top, prefix } = await where();
-    const path = fromTop(top, given ? prefix : "", address);
-    const abs = `${top}/${path}`;
-    if ((await proc.run(["test", "-e", abs])).code !== 0) return null;
+    const candidate = address.startsWith("/") ? address : `${top}/${fromTop(given ? prefix : "", address)}`;
+    if ((await proc.run(["test", "-e", candidate])).code !== 0) return null;
+    // Symlinks resolved: one inside pointing outside is refused; a path through a linked folder that lands inside is kept.
+    const real = await proc.run(["realpath", candidate]);
+    if (real.code !== 0) throw new Error(`cannot resolve ${address}: ${real.stderr.trim()}`);
+    const abs = real.stdout.trim();
+    if (abs !== top && !abs.startsWith(`${top}/`)) throw new Error(`${address} is outside the worktree`);
+    const path = abs.slice(top.length + 1);
     if (!path || (await proc.run(["test", "-d", abs])).code === 0) throw new Error(`${address} is a folder; name a file, or use tree:`);
     return { what: "file", hash: (await git(["hash-object", ...(keep ? ["-w"] : []), "--", abs])).trim(), address: path };
   };

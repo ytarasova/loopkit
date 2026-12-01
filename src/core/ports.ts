@@ -21,7 +21,7 @@ export interface Artifacts {
   config(): Promise<{ text: string; hash: string } | null>;   // the floor config
   write(path: string, text: string): Promise<void>;           // the report page
 }
-// Every driven adapter is a connector: an external system or tool loopkit talks to. kind is open ("store", "artifacts",
+// Every driven adapter is a connector: an external system or tool loopkit talks to. kind is open ("store", "vcs",
 // "provenance", "process", "model", ...). A module needing one that is missing or unhealthy is unchecked, never clean.
 export type ConnectorCheck = { ok: boolean; version?: string; detail: string };
 export interface Connector { name: string; kind: string; check(): Promise<ConnectorCheck> }

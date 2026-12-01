@@ -45,10 +45,18 @@ function parse(argv: string[]) {
 
 const pending = (o: Outcome) => show(o) + (o.approved ? "" : `\nthe owner approves this version from their own terminal: loopkit item approve --version ${o.id}`);
 
+/** The command's name: one word, or two for item, iter and evidence. */
+const nameOf = (words: string[]) => ["item", "iter", "evidence"].includes(words[0]!) ? `${words[0]} ${words[1] ?? ""}` : words[0] ?? "";
+
+// Commands that never add a record, so they never need to know who is acting.
+const RECORDS_NOTHING = ["item show", "iter list", "focus", "doctor"];
+/** Whether argv names a command that adds no record: its run needs no actor's name. */
+export const recordsNothing = (argv: string[]) => RECORDS_NOTHING.includes(nameOf(parse(argv).words));
+
 /** The one command parser. 0 ok, 1 refused or findings, 2 unchecked. */
 export async function runCommand(lk: Loopkit, argv: string[]): Promise<{ text: string; code: number }> {
   const { words, flags } = parse(argv);
-  const name = ["item", "iter", "evidence"].includes(words[0]!) ? `${words[0]} ${words[1] ?? ""}` : words[0] ?? "";
+  const name = nameOf(words);
   const args = words.slice(name.split(" ").length);
   const spec = COMMANDS[name];
   if (!spec) return { text: USAGE, code: 1 };

@@ -7,13 +7,15 @@ const imports = (text: string) => [...text.matchAll(/\b(?:from|import)\s*\(?\s*[
 test("hexagon: the import scan sees every specifier form", () =>
   expect(imports(`import a from "./a"; import './b'; const c = await import("../c"); export * from '../d';`))
     .toEqual(["./a", "./b", "../c", "../d"]));
-test("core: no file names git, a code word or a process word, and none imports from outside the core", () => {
+test("core: no file names git, a code word, a process word or a technology, and none imports from outside the core", () => {
   const core = files("src/core/**/*.ts");
   expect(core.length).toBeGreaterThan(0);
   for (const f of core) {
     const text = sh(`cat ${f}`);
     expect(text).not.toMatch(/\bgit\b|\bcommit|\bbranch|pull request|\bPR\b|pytest|bun test|\btsc\b/i);
     expect(text).not.toMatch(/\bstages?\b|\btiers?\b|\bchain\b/i);
+    // Tech-neutral: no runtime, vendor, tool or storage technology.
+    expect(text).not.toMatch(/\b(bun|node|deno|claude|anthropic|codex|openai|cursor|github|gh|git-ai|gitai|sqlite|junit|pytest|jest|vitest)\b/i);
     for (const i of imports(text)) expect(i.startsWith("./")).toBe(true);
   }
 });

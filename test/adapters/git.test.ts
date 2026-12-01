@@ -244,3 +244,17 @@ test("git: the connectors of the registry check out in a repo", async () => {
   expect(byName.bun).toMatchObject({ kind: "process", ok: true });
   expect(byName["git-ai"].kind).toBe("provenance");
 });
+test("git: symlinks are resolved: one pointing outside is refused, a linked folder landing inside is kept", async () => {
+  const repo = await tempRepo();
+  const parent = repo.cwd.slice(0, repo.cwd.lastIndexOf("/"));
+  repo.sh(`printf secret > ${parent}/outside.md && ln -s ${parent}/outside.md out.md && ln -s ${repo.cwd} ${parent}/alias`);
+  const g = gitArtifacts(bunProc(repo.cwd), async () => "unchecked");
+  expect(g.capture("out.md")).rejects.toThrow("out.md is outside the worktree");
+  expect((await g.capture(`${parent}/alias/README.md`))?.address).toBe("README.md");
+});
+test("git-ai: a commit dated in the future waits ten times at most", async () => {
+  let slept = 0;
+  const proc = answers(a => a[1] === "rev-parse" ? { code: 0, stdout: "x\n" } : a[1] === "log" ? { code: 0, stdout: "99999999999\n" } : undefined);
+  expect(await noteFor(proc, "abc", async () => { slept++; }, () => 0)).toBe("unchecked");
+  expect(slept).toBe(10);
+});

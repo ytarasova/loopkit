@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 import { actorFrom } from "./adapters/actor";
 import { bunProc, bunProcConnector } from "./adapters/proc-bun";
-import { runCommand } from "./core/commands";
+import { recordsNothing, runCommand } from "./core/commands";
 import { createLoopkit } from "./core/index";
 import { registry } from "./registry";
 
@@ -21,12 +21,14 @@ async function personName(proc: ReturnType<typeof bunProc>): Promise<string> {
 try {
   const proc = bunProc(process.cwd());
   const tty = process.stdin.isTTY === true;
-  // An agent's run never calls out for a name: the name is looked up only where actorFrom would answer a person.
-  const name = actorFrom(process.env, tty, "").kind === "person" ? await personName(proc) : "";
+  // The name is looked up only where actorFrom would answer a person and the command adds a record: never for an
+  // agent's run, never for a command that only reads (doctor among them).
+  const argv = process.argv.slice(2);
+  const name = !recordsNothing(argv) && actorFrom(process.env, tty, "").kind === "person" ? await personName(proc) : "";
   const actor = actorFrom(process.env, tty, name);
   const lk = createLoopkit({ ...registry(proc, bunProcConnector(proc)), proc, actor, now: () => new Date(),
     model: { ask: async () => ({ text: "" }) }, readers: {} });
-  const { text, code } = await runCommand(lk, process.argv.slice(2));
+  const { text, code } = await runCommand(lk, argv);
   console.log(text);
   process.exit(code);
 } catch (e) {

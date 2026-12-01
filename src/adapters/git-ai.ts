@@ -39,16 +39,17 @@ export function factsOf(note: string): { note: string; wrote: "agent" | "human" 
 /**
  * A commit's Git AI provenance, from its note under refs/notes/ai, or "unchecked" with no readable note. Git AI's
  * daemon writes the note a few seconds after the commit, so where this repo has notes and the commit is under ten
- * seconds old, it asks again each second until the commit is ten seconds old.
+ * seconds old, it asks again each second until the commit is ten seconds old, ten times at most.
  */
 export async function noteFor(proc: Proc, commit: string, wait = (ms: number) => new Promise(r => setTimeout(r, ms)),
   now = () => Date.now()): Promise<{ source: "git-ai"; note: string; wrote: "agent" | "human" } | "unchecked"> {
-  for (;;) {
+  for (let tries = 0; ; tries++) {
     const r = await proc.run(["git", "notes", "--ref=ai", "show", commit]);
     if (r.code === 0) { const f = factsOf(r.stdout); return f ? { source: "git-ai", ...f } : "unchecked"; }
     if ((await proc.run(["git", "rev-parse", "-q", "--verify", "refs/notes/ai"])).code !== 0) return "unchecked";
     const at = await proc.run(["git", "log", "-1", "--format=%ct", commit]);
-    if (at.code !== 0 || now() - Number(at.stdout.trim()) * 1000 >= 10000) return "unchecked";
+    // At most ten waits, so a commit dated in the future cannot hold the run.
+    if (at.code !== 0 || now() - Number(at.stdout.trim()) * 1000 >= 10000 || tries === 10) return "unchecked";
     await wait(1000);
   }
 }
