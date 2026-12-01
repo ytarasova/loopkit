@@ -1,0 +1,26 @@
+import type { Actor, Evidence, Judgement, LkRecord } from "./records";
+
+export type ProcResult = { code: number; stdout: string; stderr: string; timedOut: boolean };
+export interface Proc { run(argv: string[], opts?: { input?: string; timeoutMs?: number }): Promise<ProcResult> }   // bound to one working folder
+export type Focus = { item?: string; iteration?: string };
+export interface Store {
+  append(item: string, records: LkRecord[]): Promise<void>;
+  read(item: string): Promise<{ records: LkRecord[]; skipped: number }>;   // oldest first; a line that fails isRecord is skipped and counted
+  items(): Promise<string[]>;
+  focus(): Promise<Focus>;                 // one per working folder, never shared between worktrees
+  setFocus(f: Focus): Promise<void>;
+}
+export type Captured = { what: string; hash: string; version?: string; provenance?: Evidence["provenance"] };
+export interface Artifacts {
+  capture(address: string): Promise<Captured | null>;         // null: nothing is at that address
+  hash(address: string): Promise<string | null>;              // its hash now; null when gone
+  read(address: string, maxChars: number): Promise<string>;   // text for a reviewer, cut at maxChars with a note saying so
+  changed(): Promise<string[]>;                               // paths this work has changed
+  whole(): Promise<{ address: string; hash: string; unpinned?: string }>;   // the whole working state, as one piece of evidence
+  config(): Promise<{ text: string; hash: string } | null>;   // the floor config
+  write(path: string, text: string): Promise<void>;           // the report page
+}
+export interface Model { ask(prompt: string): Promise<{ text: string; costUsd?: number }> }
+export type Reader = (r: ProcResult) => { status: Judgement["status"]; findings: string[] };
+export type Ports = { store: Store; artifacts: Artifacts; proc: Proc; model: Model; now: () => Date; actor: Actor;
+  readers: Record<string, Reader> };                          // one per check tool, from src/adapters/checks.ts

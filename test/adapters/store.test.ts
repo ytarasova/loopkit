@@ -1,0 +1,101 @@
+import { beforeEach, describe, expect, test } from "bun:test";
+import { gitRefsStore } from "../../src/adapters/store-git-refs";
+import { memoryStore } from "../../src/adapters/store-memory";
+import { bunProc } from "../../src/adapters/proc-bun";
+import type { Store } from "../../src/core/ports";
+import type { Evidence, LkRecord } from "../../src/core/records";
+import { storeContract } from "../support/store-contract";
+import { tempRepo } from "../support/repo";
+
+const by = { kind: "agent", name: "fixture-agent" } as const;
+const decision = (id: string): LkRecord => ({ id, at: "2026-12-01T00:00:00Z", by, links: [], kind: "decision", about: "x", what: "y" });
+const evidence = (id: string, what: string, hash: string): Evidence =>
+  ({ id, at: "2026-12-01T00:00:00Z", by, links: [], kind: "evidence", iteration: "i-1", what, address: what, hash });
+
+describe("memory", () => {
+  let s: Store;
+  beforeEach(() => { s = memoryStore(); });
+  storeContract(async () => s);
+});
+
+describe("git-refs", () => {
+  let repo: Awaited<ReturnType<typeof tempRepo>>;
+  beforeEach(async () => { repo = await tempRepo(); });
+  storeContract(async () => gitRefsStore(bunProc(repo.cwd)));
+});
+
+test("git-refs: the working folder and the index are untouched by a write", async () => {
+  const repo = await tempRepo();
+  await gitRefsStore(bunProc(repo.cwd)).append("x", [decision("d-1")]);
+  expect(repo.sh("git status --porcelain")).toBe("");
+});
+
+test("git-refs: two writers at once both land", async () => {
+  const repo = await tempRepo();
+  const wt = `${repo.cwd}-wt`;
+  repo.sh(`git worktree add -q ${wt} -b other`);
+  const a = gitRefsStore(bunProc(repo.cwd)), b = gitRefsStore(bunProc(wt));
+  await Promise.all([a.append("x", [decision("d-1")]), b.append("x", [decision("d-2")])]);
+  expect((await a.read("x")).records.map(r => r.id).sort()).toEqual(["d-1", "d-2"]);
+});
+
+test("git-refs: two worktrees keep two focuses and share the records", async () => {      // P19
+  const repo = await tempRepo();
+  const wt = `${repo.cwd}-wt`;
+  repo.sh(`git worktree add -q ${wt} -b other`);
+  const a = gitRefsStore(bunProc(repo.cwd)), b = gitRefsStore(bunProc(wt));
+  await a.setFocus({ item: "x", iteration: "i-1" });
+  await b.setFocus({ item: "x", iteration: "i-2" });
+  expect(await a.focus()).toEqual({ item: "x", iteration: "i-1" });
+  expect(await b.focus()).toEqual({ item: "x", iteration: "i-2" });
+  await a.append("x", [{ id: "d-1", at: "2026-12-01T00:00:00Z", by: { kind: "agent", name: "fixture-agent" }, links: [], kind: "decision", about: "x", what: "y" }]);
+  expect((await b.read("x")).records.map(r => r.id)).toEqual(["d-1"]);
+});
+
+test("git-refs: an evidence blob with no version is reachable from the ref", async () => {
+  const repo = await tempRepo();
+  repo.write("a.md", "hello\n");
+  const hash = repo.sh("git hash-object -w a.md");
+  await gitRefsStore(bunProc(repo.cwd)).append("x", [evidence("e-1", "file", hash)]);
+  expect(repo.sh(`git cat-file -t refs/loopkit/items/x:evidence/${hash}`)).toBe("blob");
+});
+
+test("git-refs: a line that is not a record is skipped and counted", async () => {
+  const repo = await tempRepo();
+  repo.write("records.jsonl", `${JSON.stringify(decision("d-1"))}\n{}\n`);
+  const blob = repo.sh("git hash-object -w records.jsonl");
+  const tree = repo.sh(`printf '100644 blob ${blob}\\trecords.jsonl\\n' | git mktree`);
+  repo.sh(`git update-ref refs/loopkit/items/x $(git commit-tree ${tree} -m t)`);
+  const { records, skipped } = await gitRefsStore(bunProc(repo.cwd)).read("x");
+  expect(records).toHaveLength(1);
+  expect(skipped).toBe(1);
+});
+
+test("git-refs: tree evidence is kept as a tree entry", async () => {
+  const repo = await tempRepo();
+  const hash = repo.sh("git write-tree");
+  await gitRefsStore(bunProc(repo.cwd)).append("x", [evidence("e-1", "tree", hash)]);
+  expect(repo.sh(`git cat-file -t refs/loopkit/items/x:evidence/${hash}`)).toBe("tree");
+});
+
+test("git-refs: link evidence is skipped and the append succeeds", async () => {
+  const repo = await tempRepo();
+  const hash = "0123456789abcdef0123456789abcdef01234567";   // names no object
+  const s = gitRefsStore(bunProc(repo.cwd));
+  await s.append("x", [evidence("e-1", "link", hash)]);
+  expect(repo.sh("git ls-tree refs/loopkit/items/x evidence/")).toBe("");
+  expect((await s.read("x")).records.map(r => r.id)).toEqual(["e-1"]);
+});
+
+test("proc: a program that is not found answers 127", async () => {
+  const r = await bunProc(process.cwd()).run(["no-such-program-xyz"]);
+  expect(r.code).toBe(127);
+  expect(r.stderr).toContain("not found");
+});
+
+test("proc: a run past its timeout is killed and says so", async () => {
+  const t = Date.now();
+  const r = await bunProc(process.cwd()).run(["sleep", "5"], { timeoutMs: 100 });
+  expect(r.timedOut).toBe(true);
+  expect(Date.now() - t).toBeLessThan(2000);
+});
