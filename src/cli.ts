@@ -15,16 +15,21 @@ const artifacts: Artifacts = {
 
 /** The person's name: LOOPKIT_NAME, else the GitHub login. Never an email, never the git user.name. */
 async function personName(proc: ReturnType<typeof bunProc>): Promise<string> {
-  const login = process.env.LOOPKIT_NAME
-    ?? (await proc.run(["gh", "api", "user", "--jq", ".login"], { timeoutMs: 15000 })).stdout.trim();
+  let login = process.env.LOOPKIT_NAME;
+  if (login === undefined) {
+    const r = await proc.run(["gh", "api", "user", "--jq", ".login"], { timeoutMs: 15000 });
+    login = r.code === 0 ? r.stdout.trim() : "";
+  }
   if (!login || login.includes("@")) throw new Error("loopkit: set LOOPKIT_NAME to your name (not an email), or log in with `gh auth login`");
   return login;
 }
 
 try {
   const proc = bunProc(process.cwd());
-  const actor = actorFrom(process.env, process.stdin.isTTY === true, "");
-  if (actor.kind === "person") actor.name = await personName(proc);   // an agent's run never calls out for a name
+  const tty = process.stdin.isTTY === true;
+  // An agent's run never calls out for a name: the name is looked up only where actorFrom would answer a person.
+  const name = actorFrom(process.env, tty, "").kind === "person" ? await personName(proc) : "";
+  const actor = actorFrom(process.env, tty, name);
   const lk = createLoopkit({ store: gitRefsStore(proc), artifacts, proc, actor, now: () => new Date(),
     model: { ask: async () => ({ text: "" }) }, readers: {} });
   const { text, code } = await runCommand(lk, process.argv.slice(2));

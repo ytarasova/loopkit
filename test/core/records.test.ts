@@ -18,10 +18,12 @@ test("records: isRecord accepts each kind and rejects a missing id, by, links or
   for (const k of ["id", "by", "links"]) { const r: any = { ...each[0] }; delete r[k]; expect(isRecord(r)).toBe(false); }
   expect(isRecord({ ...each[0], kind: "proof" })).toBe(false);
 });
-test("records: newId is unique for the same instant and different n", () => {
+test("records: newId is unique for the same instant and different n, and ends in two random base36 characters", () => {
   const now = new Date(0);
   expect(newId("judgement", now, 1)).not.toBe(newId("judgement", now, 2));
-  expect(newId("judgement", now, 1)).toMatch(/^j-/);
+  expect(newId("judgement", now, 1)).toMatch(/^j-0-1-[0-9a-z]{2}$/);
+  const many = new Set(Array.from({ length: 200 }, () => newId("judgement", now, 1)));
+  expect(many.size).toBeGreaterThan(1);   // two writers at the same instant and n still differ, almost always
 });
 test("repo: no Python file is tracked", () => expect(sh("git ls-files '*.py'")).toBe(""));
 const DELETED = "python3|\\.py([^a-zA-Z0-9_]|$)|PYTHONDONTWRITEBYTECODE|check-pr|check-goal|new-goal|land-stack|\\.claude/loopkit\\.json";

@@ -30,7 +30,11 @@ export function isRecord(x: unknown): x is LkRecord {
     && typeof r.kind === "string" && kinds.includes(r.kind);
 }
 
-/** `${kind[0]}-${base36 ms}-${n}`; n = records already in the store + the record's index in its batch. */
+/**
+ * `${kind[0]}-${base36 ms}-${n}-${two random base36}`; n = records already in the store + the record's index in its batch.
+ * The random part keeps two writers in the same instant (two items, same n) from sharing an id.
+ */
 export function newId(kind: LkRecord["kind"], now: Date, n: number): string {
-  return `${kind[0]}-${now.getTime().toString(36)}-${n}`;
+  const random = Math.floor(Math.random() * 36 ** 2).toString(36).padStart(2, "0");
+  return `${kind[0]}-${now.getTime().toString(36)}-${n}-${random}`;
 }

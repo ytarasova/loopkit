@@ -12,7 +12,7 @@ test("cli: item approve from an agent is refused", async () => {                
   expect(r.code).toBe(1);
   expect(r.text).toContain("only a person can do this");
   expect((await latest(k)).approved).toBe(false);
-  expect((await runCommand(k.person, ["item", "approve"])).code).toBe(0);
+  expect((await runCommand(k.person, ["item", "approve", "--version", (await latest(k)).id])).code).toBe(0);
   expect((await latest(k)).approved).toBe(true);
 });
 test("outcome: removing a line without a decision is refused", async () => {                 // P11
@@ -50,7 +50,7 @@ test("outcome: a new item is unapproved, with lines d1..dn, a root iteration, an
 test("outcome: an add keeps approval, continues the ids and links the previous version with the why", async () => {
   const k = kit();
   await k.lk.newItem("ask", ["one", "two"]);
-  const prev = await k.person.approve();
+  const prev = await k.person.approve((await latest(k)).id);
   const o = await k.lk.changeOutcome({ add: ["three"] }, "found late");
   expect(o.approved).toBe(true);
   expect(o.lines.at(-1)!.id).toBe("d3");
@@ -60,12 +60,12 @@ test("outcome: an add keeps approval, continues the ids and links the previous v
 test("outcome: a reword or a removal clears approval until the owner approves again", async () => {
   const k = kit();
   await k.lk.newItem("ask", ["one", "two"]);
-  await k.person.approve();
+  await k.person.approve((await latest(k)).id);
   const d = await k.person.decide("d1", "say it plainer", "clearer");
   const reworded = await k.lk.changeOutcome({ reword: { d1: "uno" } }, "clearer", d.id);
   expect(reworded.approved).toBe(false);
   expect(reworded.lines[0]).toEqual({ id: "d1", text: "uno", set: reworded.id });
-  expect((await k.person.approve()).approved).toBe(true);
+  expect((await k.person.approve(reworded.id)).approved).toBe(true);
   const d2 = await k.person.decide("d2", "drop it", "out of scope");
   expect((await k.lk.changeOutcome({ remove: ["d2"] }, "out of scope", d2.id)).approved).toBe(false);
 });
@@ -92,4 +92,90 @@ test("cli: item new prints the id and the lines", async () => {
   expect(r.code).toBe(0);
   expect(r.text).toContain((await k.lk.focus()).item!);
   expect(r.text).toContain("d1 one");
+});
+test("approve: binds to the version the person read; an outcome changed since cannot be approved with the old id", async () => {
+  const k = kit();
+  await k.lk.newItem("ask", ["one"]);
+  const read = (await runCommand(k.person, ["item", "show"])).text;
+  const seen = (await latest(k)).id;
+  expect(read).toContain(seen);
+  await k.lk.changeOutcome({ add: ["two"] }, "found late");
+  const now = (await latest(k)).id;
+  const stale = await runCommand(k.person, ["item", "approve", "--version", seen]);
+  expect(stale.code).toBe(1);
+  expect(stale.text).toContain(now);
+  expect((await latest(k)).approved).toBe(false);
+  const bare = await runCommand(k.person, ["item", "approve"]);
+  expect(bare.code).toBe(1);
+  expect(bare.text).toContain(now);
+  expect(bare.text).toContain("d2 two");
+  expect(bare.text).toContain("--version");
+  expect((await latest(k)).approved).toBe(false);
+  expect((await runCommand(k.person, ["item", "approve", "--version", now])).code).toBe(0);
+  expect((await latest(k)).approved).toBe(true);
+});
+test("approve: approving the current, already approved version appends nothing", async () => {
+  const k = kit();
+  await k.lk.newItem("ask", ["one"]);
+  const o = await k.person.approve((await latest(k)).id);
+  const n = (await k.records()).length;
+  expect((await k.person.approve(o.id)).id).toBe(o.id);
+  expect((await k.records()).length).toBe(n);
+});
+test("outcome: a decision must name each line it rewords or removes; one id cannot be both removed and reworded", async () => {
+  const k = kit();
+  await k.lk.newItem("ask", ["one", "two"]);
+  const d1 = await k.person.decide("d1", "plainer", "clearer");
+  await expect(k.lk.changeOutcome({ remove: ["d2"] }, "x", d1.id)).rejects.toThrow("needs a recorded decision");
+  const both = await k.person.decide("d1 d2", "rework", "scope");
+  await expect(k.lk.changeOutcome({ remove: ["d1"], reword: { d1: "uno" } }, "x", both.id)).rejects.toThrow("both removed and reworded");
+  expect((await k.lk.changeOutcome({ remove: ["d2"], reword: { d1: "uno" } }, "x", both.id)).lines).toEqual([{ id: "d1", text: "uno", set: (await latest(k)).id }]);
+});
+test("at: an iteration alone keeps the focused item", async () => {
+  const k = kit();
+  const o = await k.lk.newItem("ask", ["one"]);
+  expect(await k.lk.at({ iteration: "i-x" }).focus()).toEqual({ item: o.item, iteration: "i-x" });
+  const r = await runCommand(k.lk, ["focus", "--iter", (await k.lk.focus()).iteration!]);
+  expect(r.code).toBe(0);
+  expect(r.text).toContain(o.item);
+});
+test("cli: unexpected words are refused, not dropped", async () => {
+  const k = kit();
+  for (const argv of [["item", "new", "--ask", "fix", "the", "bug", "--done", "one"], ["item", "approve", "now"],
+    ["item", "change", "extra", "--add", "x", "--why", "y"], ["item", "show", "x"], ["focus", "a", "b", "c"]]) {
+    const r = await runCommand(k.lk, argv);
+    expect(r.code).toBe(1);
+    expect(r.text).toContain("unexpected");
+  }
+  expect(await k.store.items()).toEqual([]);
+});
+test("cli: item change parses --add, --remove and --reword id=text, with --decision", async () => {
+  const k = kit();
+  await runCommand(k.lk, ["item", "new", "--ask", "a", "--done", "one", "--done", "two"]);
+  const d = await runCommand(k.person, ["decide", "d1 d2", "rework", "--why", "scope"]);
+  expect(d.code).toBe(0);
+  const id = d.text.split(":")[0]!;
+  expect((await k.records()).find(r => r.id === id)).toMatchObject({ kind: "decision", about: "d1 d2", what: "rework", why: "scope" });
+  const r = await runCommand(k.lk, ["item", "change", "--reword", "d1=a=b", "--remove", "d2", "--add", "three", "--why", "w", "--decision", id]);
+  expect(r.code).toBe(0);
+  expect((await latest(k)).lines.map(l => `${l.id} ${l.text}`)).toEqual(["d1 a=b", "d3 three"]);
+  expect((await runCommand(k.lk, ["item", "change", "--reword", "d1", "--why", "w"])).text).toContain("<id>=<text>");
+  expect((await runCommand(k.lk, ["decide", "d1", "x"])).code).toBe(1);   // no --why
+});
+test("cli: focus sets and reads; --item acts elsewhere without moving it; a taken --id is refused", async () => {
+  const k = kit();
+  await runCommand(k.lk, ["item", "new", "--ask", "first", "--done", "one", "--id", "first"]);
+  await runCommand(k.lk, ["item", "new", "--ask", "second", "--done", "one", "--id", "second"]);
+  const shown = await runCommand(k.lk, ["focus"]);
+  expect(shown.text).toContain("second");
+  expect(shown.text).toContain((await latest(k)).id);
+  const d = await runCommand(k.lk, ["decide", "d1", "keep", "--why", "fine", "--item", "first"]);
+  expect((await k.store.read("first")).records.map(r => r.id)).toContain(d.text.split(":")[0]!);
+  expect((await k.lk.focus()).item).toBe("second");
+  expect((await runCommand(k.lk, ["focus", "first"])).text).toContain("first");
+  expect((await k.lk.focus()).item).toBe("first");
+  expect((await runCommand(k.lk, ["focus", "nope"])).code).toBe(1);
+  const taken = await runCommand(k.lk, ["item", "new", "--ask", "again", "--done", "one", "--id", "first"]);
+  expect(taken.code).toBe(1);
+  expect(taken.text).toContain("already exists");
 });

@@ -1,4 +1,4 @@
-import { changed, current, firstLines, itemId, requirePerson, slug, type Change } from "./outcome";
+import { changed, current, firstLines, itemId, requirePerson, show, slug, type Change } from "./outcome";
 import type { Focus, Ports } from "./ports";
 import { newId, type Decision, type Iteration, type LkRecord, type Outcome } from "./records";
 
@@ -7,7 +7,8 @@ type Draft<R extends LkRecord> = Omit<R, "id" | "at" | "by" | "links"> & { links
 export type Loopkit = {
   // every method but newItem, focus and at acts on the focused work item; with none focused it throws "no work item"
   newItem(ask: string, lines: string[], id?: string): Promise<Outcome>;   // also opens the root iteration and focuses both
-  approve(): Promise<Outcome>;                                            // person only
+  outcome(): Promise<Outcome>;                                            // the current version
+  approve(version?: string): Promise<Outcome>;   // person only; version must be the current outcome id, the one the person read
   changeOutcome(change: Change, why: string, decision?: string): Promise<Outcome>;
   decide(about: string, what: string, why: string): Promise<Decision>;
   focus(f?: Focus): Promise<Focus>;                                       // reads, or sets when f is given
@@ -31,7 +32,8 @@ export function createLoopkit(ports: Ports, over: Focus = {}): Loopkit {
     await store.append(to, out);
     return out;
   };
-  const outcome = async (fields: (records: LkRecord[], id: string) => Partial<Outcome>) => {
+  const latest = async () => current((await store.read(await item())).records);
+  const nextVersion = async (fields: (records: LkRecord[], id: string) => Partial<Outcome>) => {
     const to = await item();
     const { records } = await store.read(to);
     const prev = current(records);
@@ -53,11 +55,18 @@ export function createLoopkit(ports: Ports, over: Focus = {}): Loopkit {
       await store.setFocus({ item: to, iteration: root!.id });
       return o as Outcome;
     },
-    async approve() {
+    outcome: latest,
+    async approve(version) {
       requirePerson(ports.actor);
-      return outcome(records => ({ approved: true, links: [current(records).id] }));
+      const o = await latest();
+      if (version === undefined) throw new Error(`${show(o)}\nread it, then approve this version: loopkit item approve --version ${o.id}`);
+      if (version !== o.id) throw new Error(`the outcome changed: the current version is ${o.id}, not ${version}; read it with loopkit item show`);
+      return o.approved ? o : nextVersion(records => {
+        if (current(records).id !== o.id) throw new Error(`the outcome changed while approving; read it again with loopkit item show`);
+        return { approved: true, links: [o.id] };
+      });
     },
-    changeOutcome: (change, why, decision) => outcome((records, id) => changed(records, change, why, id, decision)),
+    changeOutcome: (change, why, decision) => nextVersion((records, id) => changed(records, change, why, id, decision)),
     async decide(about, what, why) {
       const [d] = await append<Decision>(await item(), ["decision"], () => [{ kind: "decision", about, what, why }]);
       return d!;
@@ -68,6 +77,6 @@ export function createLoopkit(ports: Ports, over: Focus = {}): Loopkit {
       await store.setFocus(f);
       return f;
     },
-    at: f => createLoopkit(ports, { ...over, ...f }),
+    at: f => createLoopkit(ports, { ...over, ...Object.fromEntries(Object.entries(f).filter(([, v]) => v !== undefined)) }),
   };
 }

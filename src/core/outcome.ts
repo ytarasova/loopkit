@@ -23,6 +23,12 @@ export function current(records: LkRecord[]): Outcome {
   return o;
 }
 
+/** The outcome as a person reads it before approving: the version id, the ask, every line, approval. */
+export function show(o: Outcome): string {
+  return [`${o.item} version ${o.id}`, `  ${o.ask.split("\n").join("\n  ")}`, ...o.lines.map(l => `${l.id} ${l.text}`),
+    o.approved ? "approved" : "not approved"].join("\n");
+}
+
 export function requirePerson(actor: Actor) {
   if (actor.kind !== "person") throw new Error("only a person can do this");
 }
@@ -36,7 +42,8 @@ export function firstLines(texts: string[], id: string): Line[] {
 
 /**
  * The next outcome version's fields. New line ids continue past every id the item ever had. A removal or reword needs
- * `decision` to name a recorded decision, since a tightening cannot be told from a weakening; either clears approval.
+ * `decision` to name a recorded decision whose `about` names each such line, since a tightening cannot be told from
+ * a weakening; either clears approval.
  */
 export function changed(records: LkRecord[], change: Change, why: string, id: string, decision?: string): Fields {
   const prev = current(records);
@@ -44,11 +51,14 @@ export function changed(records: LkRecord[], change: Change, why: string, id: st
   if (!why.trim()) throw new Error("a change needs a why");
   if (!remove.length && !reword.length && !add.length) throw new Error("nothing to change");
   if ([...add, ...reword.map(([, t]) => t)].some(t => !t.trim())) throw new Error("a done-when line cannot be empty");
-  for (const l of [...remove, ...reword.map(([l]) => l)])
-    if (!prev.lines.some(x => x.id === l)) throw new Error(`no done-when line ${l}`);
-  const weakens = remove.length > 0 || reword.length > 0;
-  if (weakens && !records.some(r => r.kind === "decision" && r.id === decision))
-    throw new Error("changing or removing a done-when line needs a recorded decision");
+  for (const [l] of reword) if (remove.includes(l)) throw new Error(`${l} cannot be both removed and reworded`);
+  const touched = [...remove, ...reword.map(([l]) => l)];
+  for (const l of touched) if (!prev.lines.some(x => x.id === l)) throw new Error(`no done-when line ${l}`);
+  const weakens = touched.length > 0;
+  const d = records.find(r => r.kind === "decision" && r.id === decision);
+  const unnamed = touched.filter(l => !(d?.kind === "decision" && d.about.split(/[^a-z0-9]+/i).includes(l)));
+  if (unnamed.length)
+    throw new Error(`changing or removing a done-when line needs a recorded decision about ${unnamed.join(", ")}`);
   let n = Math.max(0, ...records.flatMap(r => r.kind === "outcome" ? r.lines.map(l => Number(l.id.slice(1))) : []));
   const words = new Map(reword);
   const lines = prev.lines.filter(l => !remove.includes(l.id))
