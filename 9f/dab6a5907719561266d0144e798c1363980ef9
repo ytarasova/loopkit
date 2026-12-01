@@ -1,0 +1,53 @@
+README.md
+  s_92506c86bcef8d::t_19103fe2bfa37b 28-52
+src/adapters/git-ai.ts
+  s_92506c86bcef8d::t_126b0b7c6eaf36 1-37,40-42,44-46,48-52,55-72
+src/adapters/git.ts
+  s_92506c86bcef8d::t_e68aa44e9ef0d9 1,5-14,17-19,28-32,34-47,49,51,55-61,79-80,83-84,88-93,99,106,109,111,118,125-129
+src/adapters/proc-bun.ts
+  s_92506c86bcef8d::t_f43c23fa964052 1,29-34
+src/adapters/store-git-refs.ts
+  s_92506c86bcef8d::t_75804ed1ab4a2a 1,96-104
+src/adapters/store-memory.ts
+  s_92506c86bcef8d::t_b32d4e58ce3db5 1,16-19
+src/cli.ts
+  s_92506c86bcef8d::t_f8abda98e93f8c 3,6,27
+src/core/commands.ts
+  s_92506c86bcef8d::t_fe62c41a8a9733 16,31,103
+src/core/connectors.ts
+  s_92506c86bcef8d::t_c06f65d53b4b0d 1-40
+src/core/evidence.ts
+  s_92506c86bcef8d::t_28198e3bd14f3e 4-5,8-15,17,21-43
+src/core/index.ts
+  s_92506c86bcef8d::t_72c53f0ceff0c8 1-2,25,113-114,118-126
+src/core/ports.ts
+  s_92506c86bcef8d::t_352213e0828725 13-14,17-18,24-27,31-32
+src/core/records.ts
+  s_92506c86bcef8d::t_15c618f317473c 8
+src/mod-entry.ts
+  s_92506c86bcef8d::t_3a445c8d183d01 4-5,10-13
+src/registry.ts
+  s_92506c86bcef8d::t_a381092f1992b2 1-14
+test/adapters/git.test.ts
+  s_92506c86bcef8d::t_c6a7dc0bed2161 3,5-7,18,102-118,120-167,182-246
+test/core/evidence.test.ts
+  s_92506c86bcef8d::t_c5a81e91d72ef1 3-10,60-120
+test/support/kit.ts
+  s_92506c86bcef8d::t_d773c9f0bdeb77 3-4,18,25,37
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "9fdab6a5907719561266d0144e798c1363980ef9",
+  "prompts": {},
+  "sessions": {
+    "s_92506c86bcef8d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c6473c54-1d84-46bc-a39f-21c91d3abab8",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
