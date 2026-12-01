@@ -54,6 +54,11 @@ $ (cd ../wt2 && git show refs/loopkit/state:state.json)
 ### Step 4: focus per worktree
 
 ```
+$ git worktree add -q ../wt2 -b other
+$ r=refs/worktree/loopkit/focus
+$ b1=$(echo main-focus | git hash-object -w --stdin); git update-ref $r $b1       # in the main worktree
+$ (cd ../wt2; b2=$(echo other-focus | git hash-object -w --stdin); git update-ref $r $b2)
+$ git cat-file -p $r                                                              # in each worktree
 main: main-focus
 wt2:  other-focus
 $ git for-each-ref refs/worktree      # in main: 30fad90... blob refs/worktree/loopkit/focus
@@ -75,7 +80,7 @@ git status --short: " M b.txt" "?? c.txt"; git diff --cached empty (real index u
 
 ### Step 6: Git AI
 
-The official source is the `git-ai-project/git-ai` repository (docs at usegitai.com). The installer `install.sh` (302 lines, sha256 `affa8f229ef4dbad7b216e0f8ed878cd4930f35cce9ee48377f21d4a05dfaae4`) was downloaded and read before running: it downloads `git-ai-macos-arm64` from the GitHub release, puts it in `~/.git-ai/bin`, symlinks `~/.local/bin/git-ai`, and runs `git-ai install-hooks --env`, which edits agent settings and shell rc files. To keep that off this machine's real agents, it ran with `HOME` pointed at a scratch folder:
+The agent commit below came from synthetic checkpoint JSON piped to `git-ai checkpoint`, not from a live agent session. The official source is the `git-ai-project/git-ai` repository (docs at usegitai.com). The installer `install.sh` (302 lines, sha256 `affa8f229ef4dbad7b216e0f8ed878cd4930f35cce9ee48377f21d4a05dfaae4`) was downloaded and read before running: it downloads `git-ai-macos-arm64` from the GitHub release, puts it in `~/.git-ai/bin`, symlinks `~/.local/bin/git-ai`, and runs `git-ai install-hooks --env`, which edits agent settings and shell rc files. To keep that off this machine's real agents, it ran with `HOME` pointed at a scratch folder:
 
 ```
 $ HOME=<scratch>/home GIT_AI_RELEASE_TAG=v1.7.7 bash install.sh
@@ -126,16 +131,16 @@ Also present in the agent's shell: `CLAUDE_CODE_ENTRYPOINT=cli`, `CLAUDE_CODE_SE
 
 ## Decisions
 
-- mod-runs-library: yes
-- hook-can-wait: yes
+- mod-runs-library: yes (test kit, stubbed process.run; recheck live in Task 11)
+- hook-can-wait: yes (test kit; recheck live)
 - refs-plumbing: works
 - focus-per-worktree: works
 - whole-hash: works
-- git-ai-install: `curl -fsSL https://raw.githubusercontent.com/git-ai-project/git-ai/refs/heads/main/install.sh -o install.sh` (read it), then `GIT_AI_RELEASE_TAG=v1.7.7 bash install.sh` (spike ran it with `HOME` set to a scratch folder)
+- git-ai-install: `curl -fsSL https://raw.githubusercontent.com/git-ai-project/git-ai/v1.7.7/install.sh -o install.sh` (pinned to the v1.7.7 tag; byte-identical to the main-branch copy read in the spike, sha256 above; read it), then `GIT_AI_RELEASE_TAG=v1.7.7 bash install.sh` (spike ran it with `HOME` set to a scratch folder)
 - git-ai-version: 1.7.7
 - git-ai-note: every commit has a note under `refs/notes/ai`; an agent commit's note has a `sessions` key and `<session>::<turn> <ranges>` lines, a hand commit's has only `humans`
 - model-argv: `claude -p --output-format json --no-session-persistence "<prompt>"` (text in `.result`, cost in `.total_cost_usd`)
 - agent-marker: `CLAUDECODE` (value `1`)
-- owner-origin: `origin.kind = "composer"` (typed and documented; not observed live)
+- owner-origin: `origin.kind = "composer"` (typings only; not observed; until observed live, Task 11 treats /loopkit as the agent unless origin.kind === "composer")
 
 Open items for Task 11: re-check `mod-runs-library` and `hook-can-wait` in a live session where mod hooks load (the policy block above), and re-check `owner-origin` with a typed `/loopkit`. If a live check fails, the fallbacks in the brief apply (`loopkit` through `$.process.run`; `turn-end` detached; `/loopkit` recorded as the agent).
