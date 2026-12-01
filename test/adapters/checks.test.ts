@@ -12,10 +12,22 @@ test("check: zero tests collected is unchecked", () => {                        
 });
 test("bun-test: the report is read from stderr too, and a failed run with no (fail) line is unchecked", () => {
   expect(readers["bun-test"]({ code: 1, stdout: "", stderr: "(fail) x [1.2ms]\n 0 pass\n 1 fail\n", timedOut: false }))
-    .toEqual({ status: "findings", findings: ["(fail) x [1.2ms]"] });
+    .toEqual({ status: "findings", findings: ["(fail) x"] });
   const crashed = readers["bun-test"]({ code: 1, stdout: "", stderr: "error: Cannot find module './gone'\n", timedOut: false });
   expect(crashed.status).toBe("unchecked");
   expect(crashed.findings.join("\n")).toContain("Cannot find module");
+});
+test("bun-test: two runs differing only in timing read as the same findings", () => {
+  const run = (t: string) => readers["bun-test"]({ code: 1, stdout: "", stderr: `(fail) adds two numbers [${t}]\n 0 pass\n 1 fail\n`, timedOut: false });
+  expect(run("0.19ms")).toEqual(run("1.20s"));
+  expect(run("0.19ms").findings).toEqual(["(fail) adds two numbers"]);
+});
+test("bun-test: clean needs a positive pass count; skip or todo alone is unchecked", () => {
+  const run = (stdout: string) => readers["bun-test"]({ code: 0, stdout, stderr: "", timedOut: false }).status;
+  expect(run("")).toBe("unchecked");
+  expect(run("all good\n")).toBe("unchecked");
+  expect(run(" 0 pass\n 2 skip\n 1 todo\n 0 fail\n")).toBe("unchecked");
+  expect(run(" 3 pass\n 1 skip\n 0 fail\n")).toBe("clean");
 });
 test("bun-test: the tool connector is healthy where bun runs and says why where it does not", async () => {
   const [c] = toolConnectors(bunProc(process.cwd()));

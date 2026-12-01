@@ -13,7 +13,7 @@ const USAGE = `loopkit commands:
   iter close [<id>] --done | --not-used --why <text>
   iter list
   evidence add <address> [--note <text>]
-  check                        (exits 0 all clean, 1 any findings, 2 any unchecked)
+  check                        (exits 1 any findings, else 2 any unchecked, else 0)
   doctor                       (always exits 0)
   any command: [--item <id>] [--iter <id>]`;
 
@@ -50,9 +50,10 @@ const pending = (o: Outcome) => show(o) + (o.approved ? "" : `\nthe owner approv
 /** The command's name: one word, or two for item, iter and evidence. */
 const nameOf = (words: string[]) => ["item", "iter", "evidence"].includes(words[0]!) ? `${words[0]} ${words[1] ?? ""}` : words[0] ?? "";
 
-// Commands that never add a record, so they never need to know who is acting.
-const RECORDS_NOTHING = ["item show", "iter list", "focus", "doctor"];
-/** Whether argv names a command that adds no record: its run needs no actor's name. */
+// Commands that add no record in the actor's name, so they never need to know the actor's name. check's records are
+// loopkit's; they keep only the kind of actor that started the run.
+const RECORDS_NOTHING = ["item show", "iter list", "focus", "doctor", "check"];
+/** Whether argv names a command that adds no record in the actor's name: its run needs no actor's name. */
 export const recordsNothing = (argv: string[]) => RECORDS_NOTHING.includes(nameOf(parse(argv).words));
 
 /** The one command parser. 0 ok, 1 refused or findings, 2 unchecked. doctor diagnoses and never fails: always 0. */
@@ -114,7 +115,7 @@ export async function runCommand(lk: Loopkit, argv: string[]): Promise<{ text: s
         const js = await here.check();
         if (!js.length) return { text: "no check to run", code: 0 };
         const text = js.map(j => [`${j.judge.name}: ${j.status}${j.unpinned ? ` (on ${j.unpinned})` : ""}`, ...j.findings.map(f => `  ${f}`)].join("\n")).join("\n");
-        return { text, code: js.some(j => j.status === "unchecked") ? 2 : js.some(j => j.status === "findings") ? 1 : 0 };
+        return { text, code: js.some(j => j.status === "findings") ? 1 : js.some(j => j.status === "unchecked") ? 2 : 0 };
       }
       case "doctor": return { text: await here.doctor().catch((e: Error) => `doctor could not finish: ${e.message}`), code: 0 };
       default: {   // focus

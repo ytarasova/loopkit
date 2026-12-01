@@ -1,7 +1,7 @@
-import { doctorLines, MODULES, needs } from "./connectors";
+import { doctorLines, MODULES, needs, once } from "./connectors";
 import { attribution, evidenceFor, iterationFor } from "./evidence";
 import { listed, parentsFor, toClose } from "./graph";
-import { matches, parseConfig, prompt, TIMEOUT_MS, verdict } from "./judge";
+import { capped, matches, parseConfig, prompt, TIMEOUT_MS, verdict } from "./judge";
 import { changed, current, firstLines, itemId, requirePerson, show, slug, type Change } from "./outcome";
 import type { Focus, Ports } from "./ports";
 import { newId, type Actor, type Close, type Decision, type Evidence, type Iteration, type Judgement, type LkRecord, type Outcome } from "./records";
@@ -59,31 +59,43 @@ export function createLoopkit(ports: Ports, over: Focus = {}): Loopkit {
     return o!;
   };
 
+  // A judgement on the floor itself, for when no row can be told apart: its needs are unmet or its config unreadable.
+  const floorJudgement = (on: string, finding: string, floor?: string): Draft<Judgement> =>
+    ({ kind: "judgement", iteration: on, judge: { kind: "check", name: "floor" }, status: "unchecked", findings: capped([finding]),
+      evidence: [], lines: [], extras: [], ...(floor !== undefined && { floor }), startedBy: ports.actor.kind, ms: 0 });
   const check = async (): Promise<Judgement[]> => {
     const to = await item();
-    const config = await ports.artifacts.config();
-    if (!config) return [];
-    const changed = await ports.artifacts.changed();
-    const rows = parseConfig(config.text).checks.filter(r => r.when.some(p => changed.some(c => matches(p, c))));
-    if (!rows.length) return [];
     const { records } = await store.read(to);
     const on = iterationFor(records, (await where()).iteration);
+    // Each connector is checked once per call. Every need but the row's own tool is settled before any artifact is read.
+    const connectors = once(ports.connectors);
+    const unmet = await needs(connectors, MODULES.check!.filter(k => k !== "tool"));
+    if (unmet) return append<Judgement>(to, ["judgement"], () => [floorJudgement(on, `cannot check: ${unmet}`)], LOOPKIT);
+    const config = await ports.artifacts.config();
+    if (!config) return [];
+    const parsed = parseConfig(config.text);
+    if (parsed.unreadable !== undefined)
+      return append<Judgement>(to, ["judgement"], () => [floorJudgement(on, `config unreadable: ${parsed.unreadable}`, config.hash)], LOOPKIT);
+    const changed = await ports.artifacts.changed();
+    const rows = parsed.checks.filter(r => r.when.some(p => changed.some(c => matches(p, c))));
+    if (!rows.length) return [];
     const whole = await ports.artifacts.whole();
-    const seen = records.find((r): r is Evidence => r.kind === "evidence" && r.iteration === on && r.what === "tree"
-      && r.address === whole.address && r.hash === whole.hash);
+    const seen = records.find((r): r is Evidence => r.kind === "evidence" && r.iteration === on
+      && r.what === "tree" && r.address === whole.address && r.hash === whole.hash);
     const judged: Omit<Draft<Judgement>, "evidence">[] = [];
     for (const row of rows) {
       const start = ports.now().getTime();
       const read = ports.readers[row.tool];
-      // A tool connector is picked by the row's tool; every other kind the check needs, by kind.
-      const why = read ? await needs(ports.connectors.filter(c => c.kind !== "tool" || c.name === row.tool), MODULES.check!) : undefined;
+      // The tool connector is the one named as the row's tool.
+      const why = read ? await needs(connectors.filter(c => c.kind === "tool" && c.name === row.tool), ["tool"]) : undefined;
       let v: Pick<Judgement, "status" | "findings">;
       if (!read) v = { status: "unchecked", findings: [`${row.name}: no reader for the tool ${row.tool}`] };
       else if (why) v = { status: "unchecked", findings: [`${row.name}: ${why}`] };
       else try { v = verdict(row, await ports.proc.run(row.run, { timeoutMs: row.timeoutMs ?? TIMEOUT_MS }), read); }
       catch (e) { v = { status: "unchecked", findings: [`${row.name}: ${(e as Error).message}`] }; }
-      judged.push({ kind: "judgement", iteration: on, judge: { kind: "check", name: row.name }, ...v, lines: [], extras: [],
-        ...(whole.unpinned !== undefined && { unpinned: whole.unpinned }), floor: config.hash, ms: ports.now().getTime() - start });
+      judged.push({ kind: "judgement", iteration: on, judge: { kind: "check", name: row.name }, status: v.status, findings: capped(v.findings),
+        lines: [], extras: [], ...(whole.unpinned !== undefined && { unpinned: whole.unpinned }), floor: config.hash,
+        startedBy: ports.actor.kind, ms: ports.now().getTime() - start });
     }
     const kinds = [...(seen ? [] : ["evidence" as const]), ...rows.map(() => "judgement" as const)];
     const out = await append<Evidence | Judgement>(to, kinds, ids => {
@@ -152,7 +164,8 @@ export function createLoopkit(ports: Ports, over: Focus = {}): Loopkit {
     iterations: async () => listed((await store.read(await item())).records),
     async addEvidence(address, note) {
       const to = await item();
-      const on = iterationFor((await store.read(to)).records, (await where()).iteration);
+      const { records } = await store.read(to);
+    const on = iterationFor(records, (await where()).iteration);
       const draft = evidenceFor(on, address, await ports.artifacts.capture(address), note);
       const [e] = await append<Evidence>(to, ["evidence"], () => [draft]);
       return e!;
@@ -173,10 +186,11 @@ export function createLoopkit(ports: Ports, over: Focus = {}): Loopkit {
       const f = await where();
       if (!f.item) return { status: "" };
       const judged = await check();
-      const send = prompt((await store.read(f.item)).records, judged);
+      const { records } = await store.read(f.item);
+      const send = prompt(records, judged);
       // ponytail: delivered is 0 and findings are this run's until the state is derived from every record.
       const open = judged.filter(j => j.status === "findings").reduce((n, j) => n + j.findings.length, 0);
-      return { ...(send !== undefined && { send }), status: `loopkit: 0/${(await latest()).lines.length} delivered · ${open} findings` };
+      return { ...(send !== undefined && { send }), status: `loopkit: 0/${current(records).lines.length} delivered · ${open} findings` };
     },
     at: f => createLoopkit(ports, { ...over, ...Object.fromEntries(Object.entries(f).filter(([, v]) => v !== undefined)) }),
   };

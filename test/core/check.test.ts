@@ -90,13 +90,78 @@ test("check: a second run on the same state reuses the evidence record", async (
   await k.lk.check();
   expect((await k.records()).filter(r => r.kind === "evidence").length).toBe(1);
 });
-test("config: parseConfig reads the rows and the model argv; null or unreadable text gives no checks and no model", () => {
+test("config: parseConfig reads the rows and the model argv; null gives no checks and no model", () => {
   expect(parseConfig(FLOOR).checks.length).toBe(1);
   expect(parseConfig(FLOOR).model.argv).toEqual([]);
-  const none = { checks: [], model: { argv: [] } };
-  expect(parseConfig(null)).toEqual(none);
-  expect(parseConfig("{")).toEqual(none);
-  expect(parseConfig(JSON.stringify({ checks: [{ name: "x", tool: "t", run: [], when: [] }], model: { argv: [] } }))).toEqual(none);
+  expect(parseConfig(FLOOR).unreadable).toBeUndefined();
+  expect(parseConfig(null)).toEqual({ checks: [], model: { argv: [] } });
+  expect(parseConfig(JSON.stringify({ checks: [{ name: "x", tool: "t", run: ["x"], when: [], timeoutMs: 5 }] })).checks[0]!.timeoutMs).toBe(5);
+});
+test("config: empty, unparseable or malformed text gives no checks and the reason", () => {
+  for (const text of ["", "  ", "{", "[]", JSON.stringify({ checks: [{ name: "x", tool: "t", run: [], when: [] }] }),
+    JSON.stringify({ checks: [], model: { argv: "claude" } })]) {
+    const c = parseConfig(text);
+    expect(c.checks).toEqual([]);
+    expect(c.unreadable).toBeTruthy();
+  }
+});
+test("check: an unreadable config is one unchecked judgement, never no checks", async () => {
+  const k = kit(); src(k);
+  await k.lk.newItem("ask", ["one"]);
+  for (const text of ["", "{"]) {
+    k.files.set(".loopkit/config.json", text);
+    const js = await k.lk.check();
+    expect(js).toHaveLength(1);
+    expect(js[0]).toMatchObject({ status: "unchecked", findings: [expect.stringMatching(/^config unreadable: /)] });
+  }
+  expect((await runCommand(k.lk, ["check"])).code).toBe(2);
+});
+test("check: an unmet need is unchecked with the reason before any artifact is read, from turnEnd too", async () => {
+  const k = kit(); src(k);
+  await k.lk.newItem("ask", ["one"]);
+  k.world.connectors.splice(k.world.connectors.findIndex(c => c.kind === "vcs"), 1,
+    { name: "git", kind: "vcs", check: async () => ({ ok: false, detail: "not in a work tree" }) });
+  let read = 0;
+  for (const m of ["config", "changed", "whole"] as const) { const f = k.artifacts[m]; k.artifacts[m] = (async () => { read++; return f(); }) as never; }
+  expect((await k.lk.check())[0]).toMatchObject({ status: "unchecked", findings: ["cannot check: vcs: git: not in a work tree"] });
+  expect((await k.lk.turnEnd()).send).toContain("vcs: git: not in a work tree");
+  expect(read).toBe(0);
+});
+test("check: each connector is checked once per run, however many rows", async () => {
+  const k = kit(); src(k);
+  k.files.set(".loopkit/config.json", JSON.stringify({ checks: [1, 2, 3].map(i => ({ name: `t${i}`, tool: "fake", run: ["x"], when: ["src/**"] })) }));
+  await k.lk.newItem("ask", ["one"]);
+  let n = 0;
+  k.world.connectors.splice(k.world.connectors.findIndex(c => c.kind === "tool"), 1,
+    { name: "fake", kind: "tool", check: async () => (n++, { ok: true, detail: "" }) });
+  expect(await k.lk.check()).toHaveLength(3);
+  expect(n).toBe(1);
+});
+test("check: findings are capped at 50 lines plus how many more, each line cut at 300 characters", async () => {
+  const k = kit(); src(k);
+  await k.lk.newItem("ask", ["one"]);
+  k.world.run = { code: 1, stdout: Array.from({ length: 60 }, (_, i) => `${i} ${"x".repeat(400)}`).join("\n"), stderr: "", timedOut: false };
+  const [j] = await k.lk.check();
+  expect(j!.findings).toHaveLength(51);
+  expect(j!.findings.at(-1)).toBe("and 10 more");
+  expect(j!.findings[0]!.length).toBe(303);
+  expect((await k.records()).find(r => r.id === j!.id)).toMatchObject({ findings: j!.findings });
+  expect((await k.lk.turnEnd()).send!.split("\n").length).toBeLessThan(60);
+});
+test("check: a row's timeoutMs is the run's limit", async () => {
+  const k = kit(); src(k);
+  k.files.set(".loopkit/config.json", JSON.stringify({ checks: [{ name: "tests", tool: "fake", run: ["x"], when: ["src/**"], timeoutMs: 5 }] }));
+  await k.lk.newItem("ask", ["one"]);
+  let limit: number | undefined;
+  k.proc.run = async (_argv, opts) => { limit = opts?.timeoutMs; return { code: 1, stdout: "", stderr: "", timedOut: true }; };
+  expect((await k.lk.check())[0]!.findings).toEqual(["tests: timed out after 5 ms"]);
+  expect(limit).toBe(5);
+});
+test("check: the judgement keeps the kind of actor who started the run", async () => {
+  const k = kit(); src(k);
+  await k.lk.newItem("ask", ["one"]);
+  expect((await k.lk.check())[0]!.startedBy).toBe("agent");
+  expect((await k.person.check())[0]!.startedBy).toBe("person");
 });
 test("config: when patterns: ** is any path, * any run without a slash", () => {
   expect(matches("src/**", "src/a/b.ts")).toBe(true);
@@ -115,4 +180,14 @@ test("cli: check exits 0 clean, 1 findings, 2 unchecked", async () => {
     codes.push((await runCommand(k.lk, ["check"])).code);
   }
   expect(codes).toEqual([0, 1, 2]);
+});
+test("cli: findings outrank unchecked: two rows, one in findings and one unchecked, exit 1", async () => {
+  const k = kit(); src(k);
+  const row = (name: string, tool: string) => ({ name, tool, run: ["x"], when: ["src/**"] });
+  k.files.set(".loopkit/config.json", JSON.stringify({ checks: [row("a", "fake"), row("b", "nope")] }));
+  await k.lk.newItem("ask", ["one"]);
+  k.world.run = FAIL;
+  expect((await runCommand(k.lk, ["check"])).code).toBe(1);
+  k.world.run = PASS;
+  expect((await runCommand(k.lk, ["check"])).code).toBe(2);
 });

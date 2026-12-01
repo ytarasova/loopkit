@@ -10,16 +10,30 @@ const strings = (x: unknown, nonEmpty = false): x is string[] =>
 const isRow = (r: Record<string, unknown>) => typeof r.name === "string" && typeof r.tool === "string"
   && strings(r.run, true) && strings(r.when) && (r.timeoutMs === undefined || (typeof r.timeoutMs === "number" && r.timeoutMs > 0));
 
-/** The one reader of the floor config. Null, unparseable or a malformed row gives no checks and no model. */
-export function parseConfig(text: string | null): Config {
-  const none: Config = { checks: [], model: { argv: [] } };
-  if (text === null) return none;
+/**
+ * The one reader of the floor config. Null (no config) gives no checks and no model. Empty, unparseable or malformed
+ * text gives no checks, no model and `unreadable`, the reason, so the caller can judge it unchecked.
+ */
+export function parseConfig(text: string | null): Config & { unreadable?: string } {
+  const none = (unreadable?: string) => ({ checks: [], model: { argv: [] }, ...(unreadable !== undefined && { unreadable }) });
+  if (text === null) return none();
+  if (!text.trim()) return none("empty");
   let c: { checks?: unknown; model?: { argv?: unknown } };
-  try { c = JSON.parse(text); } catch { return none; }
-  if (typeof c !== "object" || c === null) return none;
+  try { c = JSON.parse(text); } catch (e) { return none((e as Error).message); }
+  if (typeof c !== "object" || c === null || Array.isArray(c)) return none("not an object");
   const checks = c.checks ?? [], argv = c.model?.argv ?? [];
-  if (!Array.isArray(checks) || !checks.every(r => typeof r === "object" && r !== null && isRow(r)) || !strings(argv)) return none;
+  if (!Array.isArray(checks)) return none("checks is not a list");
+  const bad = checks.findIndex(r => typeof r !== "object" || r === null || !isRow(r));
+  if (bad >= 0) return none(`check ${bad + 1} needs name, tool, a non-empty run, when, and a positive timeoutMs if any`);
+  if (!strings(argv)) return none("model.argv is not a list of strings");
   return { checks: checks as CheckRow[], model: { argv } };
+}
+
+export const MAX_FINDINGS = 50, MAX_CHARS = 300;
+/** Findings as recorded: the first MAX_FINDINGS, then "and N more"; each cut at MAX_CHARS. */
+export function capped(findings: string[]): string[] {
+  const cut = findings.slice(0, MAX_FINDINGS).map(f => f.length > MAX_CHARS ? `${f.slice(0, MAX_CHARS)}...` : f);
+  return findings.length > MAX_FINDINGS ? [...cut, `and ${findings.length - MAX_FINDINGS} more`] : cut;
 }
 
 /** Whether `path` matches a `when` pattern: `**` is any path, `*` any run without `/`; every other character is itself. */

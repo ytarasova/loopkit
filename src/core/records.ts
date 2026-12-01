@@ -13,6 +13,7 @@ export type Judgement = Base & { kind: "judgement"; iteration: string;
   lines: Says[]; extras: string[];
   unpinned?: string;      // the adapter's words when the evidence was not at a fixed version, e.g. "uncommitted changes"
   floor?: string;         // check judgements: hash of the floor config at the run
+  startedBy?: "agent" | "person" | "loopkit";   // check judgements: the kind of actor who started the run
   ms: number; costUsd?: number };
 export type Decision = Base & { kind: "decision"; about: string; what: string };
 export type Usage = Base & { kind: "usage"; item: string; tokens: number; costUsd: number };

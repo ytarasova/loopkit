@@ -1,6 +1,6 @@
 import { createLoopkit } from "../../src/core/index";
 import type { Actor, LkRecord } from "../../src/core/records";
-import type { Artifacts, Captured, Connector, Ports, ProcResult } from "../../src/core/ports";
+import type { Artifacts, Captured, Connector, Ports, Proc, ProcResult } from "../../src/core/ports";
 import { memoryStore, memoryStoreConnector } from "../../src/adapters/store-memory";
 
 export const PERSON: Actor = { kind: "person", name: "fixture" };
@@ -16,7 +16,7 @@ const healthy = (name: string, kind: string): Connector => ({ name, kind, check:
 export function kit() {
   const files = new Map<string, string>();
   const world = { unpinned: undefined as string | undefined, run: PASS, answer: says({}), note: undefined as string | undefined,
-    wrote: undefined as "agent" | "human" | undefined, written: new Map<string, string>(), connectors: [memoryStoreConnector(), healthy("fake", "process"), healthy("fake", "tool")] as Connector[] };
+    wrote: undefined as "agent" | "human" | undefined, written: new Map<string, string>(), connectors: [memoryStoreConnector(), healthy("fake", "process"), healthy("fake", "vcs"), healthy("fake", "tool")] as Connector[] };
   const store = memoryStore();
   let t = Date.parse("2026-12-01T00:00:00Z");
   const whole = () => h([...files].sort().join("\n"));
@@ -33,9 +33,9 @@ export function kit() {
     whole: async () => ({ address: "tree:", hash: whole(), unpinned: world.unpinned }),
     config: async () => { const text = files.get(".loopkit/config.json"); return text === undefined ? null : { text, hash: h(text) }; },
     write: async (p, text) => void world.written.set(p, text) };
-  const ports = (actor: Actor): Ports => ({ store, artifacts, actor, now: () => new Date((t += 1000)),
-    proc: { run: async () => world.run }, model: { ask: async () => ({ text: world.answer, costUsd: 0.01 }) },
+  const proc: Proc = { run: async () => world.run };
+  const ports = (actor: Actor): Ports => ({ store, artifacts, actor, now: () => new Date((t += 1000)), proc, model: { ask: async () => ({ text: world.answer, costUsd: 0.01 }) },
     connectors: world.connectors, readers: { fake: r => ({ status: r.code === 0 ? "clean" : "findings", findings: r.code === 0 ? [] : r.stdout.split("\n").filter(Boolean) }) } });
   const records = async (): Promise<LkRecord[]> => (await store.read((await store.focus()).item!)).records;
-  return { lk: createLoopkit(ports(AGENT)), person: createLoopkit(ports(PERSON)), files, world, store, records };
+  return { lk: createLoopkit(ports(AGENT)), person: createLoopkit(ports(PERSON)), files, world, store, records, artifacts, proc };
 }

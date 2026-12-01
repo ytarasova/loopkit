@@ -1,1 +1,1 @@
-{ "checks": [{ "name": "engine-tests", "tool": "bun-test", "run": ["bun","test"], "when": ["src/**","test/**","mod/**","package.json"] }], "model": { "argv": ["claude", "-p", "--output-format", "json", "--no-session-persistence"] } }
+{ "checks": [{ "name": "engine-tests", "tool": "bun-test", "run": ["bun","test"], "when": ["src/**","test/**","mod/**","package.json"], "timeoutMs": 300000 }], "model": { "argv": ["claude", "-p", "--output-format", "json", "--no-session-persistence"] } }

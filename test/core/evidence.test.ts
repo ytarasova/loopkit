@@ -108,8 +108,9 @@ test("doctor: one line per connector with the modules using it, each module's st
   expect(r.text.split("\n")).toEqual([
     "store memory: ok: records held in this process only; used by outcome, graph, evidence, check",
     "process fake: ok: fake; used by check",
+    "vcs fake: ok: fake; used by evidence, check",
     "tool fake: ok: fake; used by check",
-    "vcs git: ok: fine; used by evidence",
+    "vcs git: ok: fine; used by evidence, check",
     "provenance git-ai: not ok: not installed; used by evidence",
     "process bun: ok: fine; used by check",
     "module outcome: ok",
@@ -118,11 +119,11 @@ test("doctor: one line per connector with the modules using it, each module's st
     "module check: ok",
     "authorship: unchecked: provenance: git-ai: not installed",
   ]);
-  k.world.connectors.splice(4, 1, connector("git-ai", "provenance", true));
+  k.world.connectors.splice(5, 1, connector("git-ai", "provenance", true));
   expect((await runCommand(k.lk, ["doctor"])).text).toEndWith("module evidence: ok\nmodule check: ok\nauthorship: agent 0, human 0, conflict 0, none 0");
 });
 test("commands: only commands that add no record skip the actor's name", () => {
-  for (const argv of [["doctor"], ["item", "show"], ["iter", "list", "--item", "x"], ["focus", "a", "b"]]) expect(recordsNothing(argv)).toBe(true);
+  for (const argv of [["doctor"], ["item", "show"], ["iter", "list", "--item", "x"], ["focus", "a", "b"], ["check"]]) expect(recordsNothing(argv)).toBe(true);
   for (const argv of [["evidence", "add", "x"], ["item", "approve"], ["iter", "start", "t"], ["decide", "a", "b"], [], ["doctors"]])
     expect(recordsNothing(argv)).toBe(false);
 });

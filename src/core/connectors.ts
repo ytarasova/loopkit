@@ -5,7 +5,7 @@ export const MODULES: Record<string, string[]> = {
   outcome: ["store"],
   graph: ["store"],
   evidence: ["store", "vcs", "provenance"],
-  check: ["store", "process", "tool"],
+  check: ["store", "process", "vcs", "tool"],
 };
 
 /** A connector's check; a check that throws is unhealthy, with its message as the detail. */
@@ -24,18 +24,23 @@ export async function needs(connectors: Connector[], kinds: string[]): Promise<s
   return undefined;
 }
 
+/** The connectors with each check run at most once, however many times it is asked. */
+export const once = (connectors: Connector[]): Connector[] =>
+  connectors.map(c => { let r: Promise<ConnectorCheck> | undefined; return { ...c, check: () => r ??= checked(c) }; });
+
 /** One line per connector (its kind, health and the modules using it), then one per module with its status. Each check runs once. */
 export async function doctorLines(connectors: Connector[]): Promise<{ lines: string[]; once: Connector[] }> {
-  const once = connectors.map(c => { const r = checked(c); return { ...c, check: () => r }; });
+  const each = once(connectors);
+  await Promise.all(each.map(c => c.check()));   // all at the same time, not one after another
   const lines: string[] = [];
-  for (const c of once) {
+  for (const c of each) {
     const r = await c.check();
     const users = Object.keys(MODULES).filter(m => MODULES[m]!.includes(c.kind));
     lines.push(`${c.kind} ${c.name}: ${r.ok ? "ok" : "not ok"}${r.version ? ` ${r.version}` : ""}: ${r.detail}; used by ${users.join(", ") || "none"}`);
   }
   for (const [m, kinds] of Object.entries(MODULES)) {
-    const why = await needs(once, kinds);
+    const why = await needs(each, kinds);
     lines.push(`module ${m}: ${why ? `unchecked: ${why}` : "ok"}`);
   }
-  return { lines, once };
+  return { lines, once: each };
 }
