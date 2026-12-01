@@ -1,11 +1,16 @@
-import { beforeEach, describe, expect, test } from "bun:test";
+import { afterAll, beforeEach, describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { gitRefsStore } from "../../src/adapters/store-git-refs";
 import { memoryStore } from "../../src/adapters/store-memory";
 import { bunProc } from "../../src/adapters/proc-bun";
 import type { Store } from "../../src/core/ports";
 import type { Evidence, LkRecord } from "../../src/core/records";
 import { storeContract } from "../support/store-contract";
-import { tempRepo } from "../support/repo";
+import { removeTempRepos, tempRepo } from "../support/repo";
+
+afterAll(removeTempRepos);
 
 const by = { kind: "agent", name: "fixture-agent" } as const;
 const decision = (id: string): LkRecord => ({ id, at: "2026-12-01T00:00:00Z", by, links: [], kind: "decision", about: "x", what: "y" });
@@ -98,4 +103,49 @@ test("proc: a run past its timeout is killed and says so", async () => {
   const r = await bunProc(process.cwd()).run(["sleep", "5"], { timeoutMs: 100 });
   expect(r.timedOut).toBe(true);
   expect(Date.now() - t).toBeLessThan(2000);
+});
+
+test("proc: a grandchild holding the pipes does not outlast the timeout", async () => {
+  const t = Date.now();
+  const r = await bunProc(process.cwd()).run(["sh", "-c", "sleep 5; true"], { timeoutMs: 200 });
+  expect(r.timedOut).toBe(true);
+  expect(Date.now() - t).toBeLessThan(2000);
+});
+
+test("proc: a child that ignores TERM does not outlast the timeout", async () => {
+  const t = Date.now();
+  const r = await bunProc(process.cwd()).run(["sh", "-c", "trap '' TERM; sleep 5; true"], { timeoutMs: 200 });
+  expect(r.timedOut).toBe(true);
+  expect(Date.now() - t).toBeLessThan(2000);
+});
+
+const LOOPKIT = "loopkit <loopkit@example.invalid>";
+test("git-refs: a store commit is by loopkit, not the repo's identity", async () => {
+  const repo = await tempRepo();
+  await gitRefsStore(bunProc(repo.cwd)).append("x", [decision("d-1")]);
+  expect(repo.sh("git log -1 --format='%an <%ae>|%cn <%ce>' refs/loopkit/items/x")).toBe(`${LOOPKIT}|${LOOPKIT}`);
+});
+
+test("git-refs: append works in a repo with no identity", async () => {
+  const repo = await tempRepo();
+  repo.sh("git config --unset user.name && git config --unset user.email && git config user.useConfigOnly true");
+  expect(() => repo.sh("git commit-tree $(git write-tree) -m t 2>/dev/null")).toThrow();   // the repo really has none
+  const s = gitRefsStore(bunProc(repo.cwd));
+  await s.append("x", [decision("d-1")]);
+  expect((await s.read("x")).records.map(r => r.id)).toEqual(["d-1"]);
+});
+
+test("git-refs: read and focus in a folder that is not a repo throw", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "loopkit-norepo-"));
+  try {
+    const s = gitRefsStore(bunProc(dir));
+    await expect(s.read("x")).rejects.toThrow();
+    await expect(s.focus()).rejects.toThrow();
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("git-refs: a focus that is not a JSON object reads as none", async () => {
+  const repo = await tempRepo();
+  repo.sh("git update-ref refs/worktree/loopkit/focus $(echo '[1]' | git hash-object -w --stdin)");
+  expect(await gitRefsStore(bunProc(repo.cwd)).focus()).toEqual({});
 });

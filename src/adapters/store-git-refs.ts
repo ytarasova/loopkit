@@ -4,6 +4,8 @@ import { isRecord, type LkRecord } from "../core/records";
 const PREFIX = "refs/loopkit/items/";
 const FOCUS = "refs/worktree/loopkit/focus";
 const HEX = /^[0-9a-f]{40}([0-9a-f]{24})?$/;
+// Store commits carry a fixed identity, so pushing these refs never publishes the owner's; the actor is in each record's `by`.
+const AS = ["-c", "user.name=loopkit", "-c", "user.email=loopkit@example.invalid"];
 
 /**
  * A Store in git refs, outside the working folder and the index. Each work item is a ref whose tip tree holds
@@ -12,18 +14,24 @@ const HEX = /^[0-9a-f]{40}([0-9a-f]{24})?$/;
 export function gitRefsStore(proc: Proc): Store {
   const git = async (args: string[], input?: string) => {
     const r = await proc.run(["git", ...args], { input });
-    if (r.code !== 0) throw new Error(`git ${args[0]}: ${r.stderr.trim()}`);
+    if (r.code !== 0) throw new Error(`git ${args.find(a => !a.startsWith("-") && !a.includes("="))}: ${r.stderr.trim()}`);
     return r.stdout;
   };
-  const tryGit = (args: string[]) => git(args).then(s => s, () => null);
+  // The ref's object id, or "" when the ref does not exist. Anything else (not a repo, a broken store) throws.
+  const resolve = async (name: string) => {
+    const r = await proc.run(["git", "rev-parse", "-q", "--verify", name]);
+    if (r.code === 1) return "";
+    if (r.code !== 0) throw new Error(`git rev-parse: ${r.stderr.trim()}`);
+    return r.stdout.trim();
+  };
   const ref = (item: string) => {
     if (!/^[\w-][\w.-]*$/.test(item)) throw new Error(`not a work item id: ${item}`);
     return PREFIX + item;
   };
-  const tipOf = async (item: string) => (await tryGit(["rev-parse", "-q", "--verify", `${ref(item)}^{commit}`]))?.trim() ?? "";
+  const tipOf = (item: string) => resolve(`${ref(item)}^{commit}`);
   const lines = async (tip: string) => (tip ? await git(["cat-file", "blob", `${tip}:records.jsonl`]) : "");
 
-  // Kept evidence entries ("<mode> <type> <hash>\t<name>") for the records' unversioned evidence that names an object.
+  // Evidence entries ("<mode> <type> <hash>\t<name>") for the records' unversioned evidence that names a blob or tree.
   const evidenceEntries = async (records: LkRecord[]) => {
     const hashes = [...new Set(records.flatMap(r => r.kind === "evidence" && !r.version && HEX.test(r.hash) ? [r.hash] : []))];
     if (!hashes.length) return [];
@@ -34,8 +42,7 @@ export function gitRefsStore(proc: Proc): Store {
     });
   };
 
-  const write = async (item: string, records: LkRecord[]) => {
-    const tip = await tipOf(item);
+  const write = async (item: string, tip: string, records: LkRecord[]) => {
     const text = (await lines(tip)) + records.map(r => JSON.stringify(r) + "\n").join("");
     const blob = (await git(["hash-object", "-w", "--stdin"], text)).trim();
     const kept = tip ? (await git(["ls-tree", tip, "evidence/"])).split("\n").filter(Boolean).map(l => l.replace("\tevidence/", "\t")) : [];
@@ -43,15 +50,20 @@ export function gitRefsStore(proc: Proc): Store {
     const root = [`100644 blob ${blob}\trecords.jsonl`];
     if (entries.length) root.push(`040000 tree ${(await git(["mktree"], entries.join("\n") + "\n")).trim()}\tevidence`);
     const tree = (await git(["mktree"], root.join("\n") + "\n")).trim();
-    const commit = (await git(["commit-tree", "--no-gpg-sign", tree, ...(tip ? ["-p", tip] : []), "-m", `loopkit: ${item}`])).trim();
+    const commit = (await git([...AS, "commit-tree", "--no-gpg-sign", tree, ...(tip ? ["-p", tip] : []), "-m", `loopkit: ${item}`])).trim();
     await git(["update-ref", ref(item), commit, tip]);
   };
 
   return {
     async append(item, records) {
       for (let attempt = 0; ; attempt++) {
-        try { return await write(item, records); }
-        catch (e) { if (attempt === 3) throw e; }   // lost a race: re-read and retry, three times
+        const tip = await tipOf(item);
+        try { return await write(item, tip, records); }
+        catch (e) {
+          // Only a lost race moves the tip; anything else fails at once. Retry three times.
+          if (attempt === 3 || (await tipOf(item)) === tip) throw e;
+          await new Promise(r => setTimeout(r, 10 + Math.random() * 40));
+        }
       }
     },
     async read(item) {
@@ -69,8 +81,11 @@ export function gitRefsStore(proc: Proc): Store {
       return (await git(["for-each-ref", "--format=%(refname:lstrip=3)", PREFIX])).split("\n").filter(Boolean);
     },
     async focus() {
-      const text = await tryGit(["cat-file", "blob", FOCUS]);
-      try { return text ? (JSON.parse(text) as Focus) : {}; } catch { return {}; }
+      if (!(await resolve(FOCUS))) return {};
+      const text = await git(["cat-file", "blob", FOCUS]);
+      let f: unknown;
+      try { f = JSON.parse(text); } catch { return {}; }
+      return typeof f === "object" && f !== null && !Array.isArray(f) ? (f as Focus) : {};
     },
     async setFocus(f) {
       const blob = (await git(["hash-object", "-w", "--stdin"], JSON.stringify(f))).trim();
