@@ -1,14 +1,22 @@
 import type { Close, Iteration, LkRecord } from "./records";
 
 const iterations = (records: LkRecord[]) => records.filter((r): r is Iteration => r.kind === "iteration");
-const closes = (records: LkRecord[]) => records.filter((r): r is Close => r.kind === "close");
+/**
+ * The first close of each iteration. Two writers at once can both close one (the store has no conditional append);
+ * the later close is ignored.
+ */
+const closes = (records: LkRecord[]) => {
+  const first = new Map<string, Close>();
+  for (const r of records) if (r.kind === "close" && !first.has(r.iteration)) first.set(r.iteration, r);
+  return [...first.values()];
+};
 
-/** The root, and every iteration not closed not-used that has at least one used parent. A parent is always stored before its parts. */
+/** Every iteration not closed not-used that is the root or has at least one used parent. A parent is always stored before its parts. */
 export function used(records: LkRecord[]): Set<string> {
   const notUsed = new Set(closes(records).filter(c => c.as === "not-used").map(c => c.iteration));
   const out = new Set<string>();
   for (const it of iterations(records))
-    if (!it.parents.length || (!notUsed.has(it.id) && it.parents.some(p => out.has(p)))) out.add(it.id);
+    if (!notUsed.has(it.id) && (!it.parents.length || it.parents.some(p => out.has(p)))) out.add(it.id);
   return out;
 }
 

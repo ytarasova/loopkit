@@ -1,6 +1,6 @@
 import { doctorLines, MODULES, needs, once } from "./connectors";
 import { attribution, evidenceFor, evidenceUnder, iterationFor } from "./evidence";
-import { listed, parentsFor, toClose } from "./graph";
+import { listed, parentsFor, toClose, used } from "./graph";
 import { capped, matches, parseConfig, prompt, READ_CHARS, readReview, reviewPrompt, same, TIMEOUT_MS, verdict } from "./judge";
 import { changed, current, firstLines, itemId, requirePerson, show, slug, type Change } from "./outcome";
 import type { Focus, Ports } from "./ports";
@@ -194,7 +194,8 @@ export function createLoopkit(ports: Ports, over: Focus = {}): Loopkit {
     },
     async closeIteration(as, why, id) {
       const to = await item();
-      let { iteration, chose } = toClose((await store.read(to)).records, as, why, id ?? (await where()).iteration);
+      const before = (await store.read(to)).records;
+      let { iteration, chose } = toClose(before, as, why, id ?? (await where()).iteration);
       if (as === "done") {
         const here = createLoopkit(ports, { item: to, iteration: iteration.id });
         const checks = await here.check(), model = await here.modelReview();
@@ -209,8 +210,12 @@ export function createLoopkit(ports: Ports, over: Focus = {}): Loopkit {
       const [closed] = await append<Close | Decision>(to, chose ? ["close", "decision"] : ["close"], () => chose
         ? [close, { kind: "decision", about: iteration.id, what: `chose ${chose.title}`, why, links: [chose.id, iteration.id] } satisfies Draft<Decision>]
         : [close]);
-      const f = await store.focus();
-      if (f.item === to && f.iteration === iteration.id) await store.setFocus({ item: to, iteration: iteration.parents[0] });
+      // The focus leaves the closed iteration, and any part of it that the close leaves unused.
+      const f = await store.focus(), now = (await store.read(to)).records, after = used(now);
+      if (f.item === to && f.iteration && (f.iteration === iteration.id || (used(before).has(f.iteration) && !after.has(f.iteration))))
+        await store.setFocus({ item: to, iteration: iteration.parents[0] });
+      // A second writer closing it at the same time: the first close stands and this one is ignored.
+      if (listed(now).find(i => i.iteration.id === iteration.id)!.closed!.id !== closed!.id) throw new Error(`iteration ${iteration.id} is already closed`);
       return { closed: closed as Close, findings: [] };
     },
     iterations: async () => listed((await store.read(await item())).records),

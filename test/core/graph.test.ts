@@ -100,3 +100,27 @@ test("cli: iter start, iter close and iter list", async () => {
   expect(list).toContain(`${b} not-used`);
   expect(list).toContain("with files");
 });
+test("graph: a root closed not-used leaves nothing used", async () => {
+  const { k, root } = await started();
+  await k.lk.startIteration("a");
+  await k.lk.closeIteration("not-used", "dropped", root);
+  expect(used(await k.records())).toEqual(new Set());
+});
+test("graph: a second close of one iteration, as from a second writer at once, is ignored; the first stands", async () => {
+  const { k } = await started();
+  const a = await k.lk.startIteration("a");
+  await reviewable(k);
+  await k.lk.closeIteration("done", "x", a.id);
+  const item = (await k.lk.focus()).item!;
+  const first = (await k.records()).find(r => r.kind === "close")!;
+  await k.store.append(item, [{ ...first, id: "c-late", as: "not-used" } as typeof first]);
+  expect((await k.lk.iterations()).find(i => i.iteration.id === a.id)!.closed!.id).toBe(first.id);
+  expect(used(await k.records()).has(a.id)).toBe(true);
+});
+test("graph: closing an iteration not-used moves the focus off its parts", async () => {
+  const { k, root } = await started();
+  const a = await k.lk.startIteration("a");
+  await k.lk.startIteration("b");
+  await k.lk.closeIteration("not-used", "dropped", a.id);
+  expect((await k.lk.focus()).iteration).toBe(root);
+});
