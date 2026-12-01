@@ -1,7 +1,7 @@
 import { doctorLines, MODULES, needs, once } from "./connectors";
 import { attribution, evidenceFor, iterationFor } from "./evidence";
 import { listed, parentsFor, toClose } from "./graph";
-import { capped, matches, parseConfig, prompt, TIMEOUT_MS, verdict } from "./judge";
+import { capped, matches, parseConfig, prompt, same, TIMEOUT_MS, verdict } from "./judge";
 import { changed, current, firstLines, itemId, requirePerson, show, slug, type Change } from "./outcome";
 import type { Focus, Ports } from "./ports";
 import { newId, type Actor, type Close, type Decision, type Evidence, type Iteration, type Judgement, type LkRecord, type Outcome } from "./records";
@@ -27,7 +27,7 @@ export type Loopkit = {
   addEvidence(address: string, note?: string): Promise<Evidence>;   // on the focused iteration; the note is stored in the record's why
   doctor(): Promise<string>;   // each connector and module's health, then the focused work item's authorship coverage
   // Each floor row whose `when` matches a changed path, judged on the whole working state. A check delivers no
-  // done-when line: it gates its iteration. No config, or no row to run, gives [] and writes nothing.
+  // done-when line: it gates its iteration. No work item, no config, or no row to run gives [] and writes nothing.
   check(): Promise<Judgement[]>;
   turnEnd(): Promise<{ send?: string; status: string }>;   // runs check(); none focused: { status: "" }
 };
@@ -59,26 +59,39 @@ export function createLoopkit(ports: Ports, over: Focus = {}): Loopkit {
     return o!;
   };
 
-  // A judgement on the floor itself, for when no row can be told apart: its needs are unmet or its config unreadable.
-  const floorJudgement = (on: string, finding: string, floor?: string): Draft<Judgement> =>
-    ({ kind: "judgement", iteration: on, judge: { kind: "check", name: "floor" }, status: "unchecked", findings: capped([finding]),
-      evidence: [], lines: [], extras: [], ...(floor !== undefined && { floor }), startedBy: ports.actor.kind, ms: 0 });
-  const check = async (): Promise<Judgement[]> => {
-    const to = await item();
+  // One run of the floor's checks: the judgements it gives, those of them newly written, and the records after it.
+  type Run = { judged: Judgement[]; fresh: Judgement[]; records: LkRecord[] };
+  const run = async (): Promise<Run> => {
+    const to = (await where()).item;
+    if (!to) return { judged: [], fresh: [], records: [] };   // no work item: nothing to judge
     const { records } = await store.read(to);
     const on = iterationFor(records, (await where()).iteration);
-    // Each connector is checked once per call. Every need but the row's own tool is settled before any artifact is read.
+    const none: Run = { judged: [], fresh: [], records };
+    // A judgement on the floor itself, when no row can be told apart: a need unmet or the config unreadable. When the
+    // iteration's latest check judgement already says the same, that one stands and nothing new is written.
+    const floor = async (finding: string, hash?: string): Promise<Run> => {
+      const findings = capped([finding]);
+      const last = records.findLast((r): r is Judgement => r.kind === "judgement" && r.iteration === on && r.judge.kind === "check");
+      if (last?.judge.name === "floor" && last.status === "unchecked" && same(last.findings, findings)) return { ...none, judged: [last] };
+      const out = await append<Judgement>(to, ["judgement"], () => [{ kind: "judgement", iteration: on, judge: { kind: "check", name: "floor" },
+        status: "unchecked", findings, evidence: [], lines: [], extras: [], ...(hash !== undefined && { floor: hash }),
+        startedBy: ports.actor.kind, ms: 0 }], LOOPKIT);
+      return { judged: out, fresh: out, records: [...records, ...out] };
+    };
+    // Each connector is checked once per run. The config is read through vcs, so vcs is settled first; with it
+    // unmet, whether there is a config cannot be known. The other needs, but the row's own tool, come before any row.
     const connectors = once(ports.connectors);
-    const unmet = await needs(connectors, MODULES.check!.filter(k => k !== "tool"));
-    if (unmet) return append<Judgement>(to, ["judgement"], () => [floorJudgement(on, `cannot check: ${unmet}`)], LOOPKIT);
+    const vcs = await needs(connectors, ["vcs"]);
+    if (vcs) return floor(`cannot check: ${vcs}`);
     const config = await ports.artifacts.config();
-    if (!config) return [];
+    if (!config) return none;
+    const unmet = await needs(connectors, MODULES.check!.filter(k => k !== "tool" && k !== "vcs"));
+    if (unmet) return floor(`cannot check: ${unmet}`, config.hash);
     const parsed = parseConfig(config.text);
-    if (parsed.unreadable !== undefined)
-      return append<Judgement>(to, ["judgement"], () => [floorJudgement(on, `config unreadable: ${parsed.unreadable}`, config.hash)], LOOPKIT);
+    if (parsed.unreadable !== undefined) return floor(`config unreadable: ${parsed.unreadable}`, config.hash);
     const changed = await ports.artifacts.changed();
     const rows = parsed.checks.filter(r => r.when.some(p => changed.some(c => matches(p, c))));
-    if (!rows.length) return [];
+    if (!rows.length) return none;
     const whole = await ports.artifacts.whole();
     const seen = records.find((r): r is Evidence => r.kind === "evidence" && r.iteration === on
       && r.what === "tree" && r.address === whole.address && r.hash === whole.hash);
@@ -91,8 +104,13 @@ export function createLoopkit(ports: Ports, over: Focus = {}): Loopkit {
       let v: Pick<Judgement, "status" | "findings">;
       if (!read) v = { status: "unchecked", findings: [`${row.name}: no reader for the tool ${row.tool}`] };
       else if (why) v = { status: "unchecked", findings: [`${row.name}: ${why}`] };
-      else try { v = verdict(row, await ports.proc.run(row.run, { timeoutMs: row.timeoutMs ?? TIMEOUT_MS }), read); }
-      catch (e) { v = { status: "unchecked", findings: [`${row.name}: ${(e as Error).message}`] }; }
+      else {
+        try {
+          v = verdict(row, await ports.proc.run(row.run, { timeoutMs: row.timeoutMs ?? TIMEOUT_MS }), read);
+        } catch (e) {
+          v = { status: "unchecked", findings: [`${row.name}: ${(e as Error).message}`] };
+        }
+      }
       judged.push({ kind: "judgement", iteration: on, judge: { kind: "check", name: row.name }, status: v.status, findings: capped(v.findings),
         lines: [], extras: [], ...(whole.unpinned !== undefined && { unpinned: whole.unpinned }), floor: config.hash,
         startedBy: ports.actor.kind, ms: ports.now().getTime() - start });
@@ -103,7 +121,8 @@ export function createLoopkit(ports: Ports, over: Focus = {}): Loopkit {
       const js = judged.map(j => ({ ...j, evidence: [evidence], links: [evidence] }));
       return seen ? js : [{ kind: "evidence", iteration: on, what: "tree", address: whole.address, hash: whole.hash }, ...js];
     }, LOOPKIT);
-    return out.filter((r): r is Judgement => r.kind === "judgement");
+    const fresh = out.filter((r): r is Judgement => r.kind === "judgement");
+    return { judged: fresh, fresh, records: [...records, ...out] };
   };
 
   return {
@@ -181,13 +200,12 @@ export function createLoopkit(ports: Ports, over: Focus = {}): Loopkit {
       };
       return [...lines, await authorship().catch((e: Error) => `authorship: unchecked: ${e.message}`)].join("\n");
     },
-    check,
+    check: async () => (await run()).judged,
     async turnEnd() {
-      const f = await where();
-      if (!f.item) return { status: "" };
-      const judged = await check();
-      const { records } = await store.read(f.item);
-      const send = prompt(records, judged);
+      if (!(await where()).item) return { status: "" };
+      // A judgement that stood from an earlier run was sent then; only new ones are sent.
+      const { judged, fresh, records } = await run();
+      const send = prompt(records, fresh);
       // ponytail: delivered is 0 and findings are this run's until the state is derived from every record.
       const open = judged.filter(j => j.status === "findings").reduce((n, j) => n + j.findings.length, 0);
       return { ...(send !== undefined && { send }), status: `loopkit: 0/${current(records).lines.length} delivered · ${open} findings` };

@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { readers, toolConnectors } from "../../src/adapters/checks";
 import { bunProc } from "../../src/adapters/proc-bun";
+import { parseConfig } from "../../src/core/judge";
 import type { Proc } from "../../src/core/ports";
 
 test("check: zero tests collected is unchecked", () => {                                      // P2
@@ -35,4 +36,10 @@ test("bun-test: the tool connector is healthy where bun runs and says why where 
   expect(await c!.check()).toMatchObject({ ok: true, version: Bun.version });
   const missing: Proc = { run: async () => ({ code: 127, stdout: "", stderr: "bun: not found", timedOut: false }) };
   expect(await toolConnectors(missing)[0]!.check()).toEqual({ ok: false, detail: "bun is not installed: bun: not found" });
+});
+test("loopkit's own floor: one bun-test row over the engine's paths, five minutes at most", async () => {
+  const c = parseConfig(await Bun.file(".loopkit/config.json").text());
+  expect(c.unreadable).toBeUndefined();
+  expect(c.checks).toEqual([{ name: "engine-tests", tool: "bun-test", run: ["bun", "test"], when: ["src/**", "test/**", "mod/**", "package.json"], timeoutMs: 300000 }]);
+  expect(Object.keys(readers)).toContain(c.checks[0]!.tool);
 });

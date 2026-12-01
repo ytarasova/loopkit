@@ -52,7 +52,7 @@ export function verdict(row: CheckRow, r: ProcResult, read: Reader): { status: J
   return read(r);
 }
 
-const same = (a: string[], b: string[]) => a.length === b.length && a.every((x, i) => x === b[i]);
+export const same = (a: string[], b: string[]) => a.length === b.length && a.every((x, i) => x === b[i]);
 
 /**
  * The prompt for the agent at a turn's end: each judgement not clean, with its findings. A judgement whose two

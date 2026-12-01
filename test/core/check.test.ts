@@ -116,16 +116,75 @@ test("check: an unreadable config is one unchecked judgement, never no checks", 
   }
   expect((await runCommand(k.lk, ["check"])).code).toBe(2);
 });
-test("check: an unmet need is unchecked with the reason before any artifact is read, from turnEnd too", async () => {
+const vcsDown = (k: ReturnType<typeof kit>, missing = false) => {
+  const i = k.world.connectors.findIndex(c => c.kind === "vcs");
+  if (missing) k.world.connectors.splice(i, 1);
+  else k.world.connectors.splice(i, 1, { name: "git", kind: "vcs", check: async () => ({ ok: false, detail: "not in a work tree" }) });
+};
+test("check: no work item focused writes nothing and gives no judgement", async () => {
+  const k = kit(); src(k);
+  expect(await k.lk.check()).toEqual([]);
+  expect(await k.lk.turnEnd()).toEqual({ status: "" });
+  expect((await runCommand(k.lk, ["check"])).code).toBe(0);
+  expect(await k.store.items()).toEqual([]);
+});
+test("check: an unmet vcs need is unchecked with the reason before any artifact is read, from turnEnd too", async () => {
   const k = kit(); src(k);
   await k.lk.newItem("ask", ["one"]);
-  k.world.connectors.splice(k.world.connectors.findIndex(c => c.kind === "vcs"), 1,
-    { name: "git", kind: "vcs", check: async () => ({ ok: false, detail: "not in a work tree" }) });
+  vcsDown(k);
   let read = 0;
   for (const m of ["config", "changed", "whole"] as const) { const f = k.artifacts[m]; k.artifacts[m] = (async () => { read++; return f(); }) as never; }
-  expect((await k.lk.check())[0]).toMatchObject({ status: "unchecked", findings: ["cannot check: vcs: git: not in a work tree"] });
-  expect((await k.lk.turnEnd()).send).toContain("vcs: git: not in a work tree");
+  expect((await k.lk.turnEnd()).send).toContain("cannot check: vcs: git: not in a work tree");
   expect(read).toBe(0);
+});
+test("check: with vcs missing or unhealthy, even with no config, one unchecked judgement stands; the same reason is not written again", async () => {
+  for (const missing of [true, false]) {
+    const k = kit(); k.files.set("src/a.ts", "1");   // no config
+    await k.lk.newItem("ask", ["one"]);
+    vcsDown(k, missing);
+    const reason = missing ? "cannot check: vcs: no connector" : "cannot check: vcs: git: not in a work tree";
+    const [first] = await k.lk.check();
+    expect(first).toMatchObject({ status: "unchecked", findings: [reason] });
+    expect((await k.lk.check())[0]!.id).toBe(first!.id);
+    expect((await runCommand(k.lk, ["check"])).code).toBe(2);
+    expect((await k.lk.turnEnd()).send).toBeUndefined();   // sent when it was first written; it stands, so not again
+    expect((await k.records()).filter(r => r.kind === "judgement")).toHaveLength(1);
+  }
+});
+test("check: a changed reason, or one after other check judgements, is written anew", async () => {
+  const k = kit(); src(k);
+  await k.lk.newItem("ask", ["one"]);
+  vcsDown(k);
+  await k.lk.check();
+  vcsDown(k, true);
+  await k.lk.check();
+  k.world.connectors.push({ name: "git", kind: "vcs", check: async () => ({ ok: true, detail: "" }) });
+  await k.lk.check();
+  vcsDown(k, true);
+  await k.lk.check();
+  expect((await k.records()).filter(r => r.kind === "judgement").map(j => j.kind === "judgement" && j.judge.name))
+    .toEqual(["floor", "floor", "tests", "floor"]);
+});
+test("check: with vcs healthy and no config, nothing is written", async () => {
+  const k = kit(); k.files.set("src/a.ts", "1");
+  await k.lk.newItem("ask", ["one"]);
+  const before = (await k.records()).length;
+  expect(await k.lk.check()).toEqual([]);
+  expect(await k.lk.turnEnd()).toEqual({ status: "loopkit: 0/1 delivered · 0 findings" });
+  expect((await k.records()).length).toBe(before);
+});
+test("turnEnd: reads the store no more than the check it runs", async () => {
+  const k = kit(); src(k);
+  await k.lk.newItem("ask", ["one"]);
+  await k.lk.check();
+  const read = k.store.read;
+  let n = 0;
+  k.store.read = item => (n++, read(item));
+  await k.lk.check();
+  const byCheck = n;
+  n = 0;
+  await k.lk.turnEnd();
+  expect(n).toBe(byCheck);
 });
 test("check: each connector is checked once per run, however many rows", async () => {
   const k = kit(); src(k);
