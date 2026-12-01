@@ -1,0 +1,35 @@
+src/adapters/git-ai.ts
+  s_92506c86bcef8d::t_a8e05ebe25ff65 42,46,51-52
+src/adapters/git.ts
+  s_92506c86bcef8d::t_08a161dd404ece 31-32,35-36,38,89-96
+src/cli.ts
+  s_92506c86bcef8d::t_820e3e395e179c 4,24-27,31
+src/core/commands.ts
+  s_92506c86bcef8d::t_48d78e8f057d5c 48-55,59
+src/core/ports.ts
+  s_92506c86bcef8d::t_e5a432350958e5 24
+test/adapters/git.test.ts
+  s_92506c86bcef8d::t_7206d522f6c268 247-260
+test/cli/cli.test.ts
+  s_92506c86bcef8d::t_929d17462829ca 1-29
+test/core/evidence.test.ts
+  s_92506c86bcef8d::t_c259d86b3070ec 2,121-125
+test/core/hexagon.test.ts
+  s_92506c86bcef8d::t_c70e290127d1ec 10,17-18
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "b3a733edca223c356717df6d2ad93f1702d5ebd5",
+  "prompts": {},
+  "sessions": {
+    "s_92506c86bcef8d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c6473c54-1d84-46bc-a39f-21c91d3abab8",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
