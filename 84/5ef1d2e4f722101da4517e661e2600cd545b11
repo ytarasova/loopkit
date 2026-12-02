@@ -1,0 +1,73 @@
+test/core/derive.test.ts
+  s_92506c86bcef8d::t_d046c8ca219429 496-517
+test/adapters/terminal.test.ts
+  s_92506c86bcef8d::t_b7118ea2599304 50-51
+src/adapters/terminal.ts
+  s_92506c86bcef8d::t_2b83a9a06949ae 163
+test/core/outcome.test.ts
+  s_92506c86bcef8d::t_5f95dcefd2695a 4
+  s_92506c86bcef8d::t_3a9a08f7e3347b 186-214
+README.md
+  s_92506c86bcef8d::t_db0d858496ff0d 148-149
+  s_92506c86bcef8d::t_92846bd115f54a 52
+src/core/words.ts
+  s_92506c86bcef8d::t_d9edb0af967d15 72-75,78,80-84
+test/core/screen.test.ts
+  s_92506c86bcef8d::t_0c20d755cb15d4 13
+  s_92506c86bcef8d::t_93186215102be1 16-21,23-24,26-29,32-92
+  s_92506c86bcef8d::t_badfd213a81a70 5
+src/core/derive.ts
+  s_92506c86bcef8d::t_0317adba194b4a 10-12
+  s_92506c86bcef8d::t_7849bb97397430 178-179
+  s_92506c86bcef8d::t_da8ec5e3dd1c21 6
+  s_92506c86bcef8d::t_2e60244fd52861 128-129
+src/core/commands.ts
+  s_92506c86bcef8d::t_1f1123292ec293 149-151
+  s_92506c86bcef8d::t_2bdbb3778f6364 147-148,152-153
+  s_92506c86bcef8d::t_52e7466c556928 43
+  s_92506c86bcef8d::t_cabe672776f567 16-17
+CHANGELOG.md
+  s_92506c86bcef8d::t_0077a7c968abde 101-104
+src/core/records.ts
+  s_92506c86bcef8d::t_4f6c9f4ced80e8 6-8
+src/core/outcome.ts
+  s_92506c86bcef8d::t_d6022f2c709a4d 2
+  s_92506c86bcef8d::t_58d80e1210b066 53,55,58-63
+  s_92506c86bcef8d::t_af152fbc0a424d 46-49
+  s_92506c86bcef8d::t_5d7457ce05d911 70,72-73
+  s_92506c86bcef8d::t_2638fc2b0675f3 30
+  s_92506c86bcef8d::t_e0df43da7fc7da 4-5
+src/core/screen.ts
+  s_92506c86bcef8d::t_44c1714320250a 294-298,300-308,311-332
+  s_92506c86bcef8d::t_6b897a8b6e6144 4-5
+mod/hooks/core.js
+  s_92506c86bcef8d::t_53e3ea77d40969 384,434,506,508-509,744,762,765,772-775,778-779,786-792,874-875,920,1142-1148,1555-1559,1561-1574,1576-1586,3681-3682,3706,3810-3823
+mod/hooks/types/adapters/terminal.d.ts
+  s_92506c86bcef8d::t_be773acd8e6cd7 44
+mod/hooks/types/core/derive.d.ts
+  s_92506c86bcef8d::t_684b75fa4fa3db 7
+mod/hooks/types/core/outcome.d.ts
+  s_92506c86bcef8d::t_5e3cab7069110e 6,21-24
+mod/hooks/types/core/records.d.ts
+  s_92506c86bcef8d::t_72748acca71004 20
+mod/hooks/types/core/screen.d.ts
+  s_92506c86bcef8d::t_b3ef675022037a 82-83,85-93
+mod/hooks/types/core/words.d.ts
+  s_92506c86bcef8d::t_3a0c6b85542236 90-93,95-98
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "845ef1d2e4f722101da4517e661e2600cd545b11",
+  "prompts": {},
+  "sessions": {
+    "s_92506c86bcef8d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c6473c54-1d84-46bc-a39f-21c91d3abab8",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
