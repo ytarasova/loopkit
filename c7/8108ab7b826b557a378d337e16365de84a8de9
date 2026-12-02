@@ -1,0 +1,25 @@
+src/core/derive.ts
+  s_92506c86bcef8d::t_a1c8aae4561734 41-58,69-70,77,96-97,164-180,183,188-189,192-195,199-207,213-214,219,224-226
+src/core/index.ts
+  s_92506c86bcef8d::t_983fe909ff67c2 231-234,240-241
+test/core/derive.test.ts
+  s_92506c86bcef8d::t_b04015a155bb52 369-417
+test/core/review.test.ts
+  s_92506c86bcef8d::t_46b923e8576054 119-120
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "c78108ab7b826b557a378d337e16365de84a8de9",
+  "prompts": {},
+  "sessions": {
+    "s_92506c86bcef8d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c6473c54-1d84-46bc-a39f-21c91d3abab8",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
