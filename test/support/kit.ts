@@ -2,7 +2,6 @@ import { createLoopkit } from "../../src/core/index";
 import type { Actor, LkRecord } from "../../src/core/records";
 import type { Artifacts, Captured, Connector, Ports, Proc, ProcResult } from "../../src/core/ports";
 import { memoryStore, memoryStoreConnector } from "../../src/adapters/store-memory";
-import { reportPage } from "../../src/adapters/report-page";
 
 export const PERSON: Actor = { kind: "person", name: "fixture" };
 export const AGENT: Actor = { kind: "agent", name: "fixture-agent" };
@@ -13,8 +12,9 @@ export const says = (lines: Record<string, "delivered" | "not-yet" | "contradict
 const h = (s: string) => Bun.hash(s).toString(36);
 const healthy = (name: string, kind: string): Connector => ({ name, kind, check: async () => ({ ok: true, detail: "fake" }) });
 
-// An in-memory loopkit. files is the fake working folder; world is what the fake tools answer.
-export function kit() {
+// An in-memory loopkit. files is the fake working folder; world is what the fake tools answer. page: the report page
+// renderer, given only where a test draws a page.
+export function kit(opts: { page?: Ports["page"] } = {}) {
   const files = new Map<string, string>();
   const world = { unpinned: undefined as string | undefined, run: PASS, answer: says({}) as string | Error, note: undefined as string | undefined,
     wrote: undefined as "agent" | "human" | undefined, written: new Map<string, string>(), prompts: [] as string[], connectors: [memoryStoreConnector(), healthy("fake", "process"), healthy("fake", "vcs"), healthy("fake", "tool"), healthy("fake", "model")] as Connector[] };
@@ -36,7 +36,7 @@ export function kit() {
     write: async (p, text) => void world.written.set(p, text) };
   const proc: Proc = { run: async () => world.run };
   const ports = (actor: Actor): Ports => ({ store, artifacts, actor, now: () => new Date((t += 1000)), proc, model: { ask: async prompt => { world.prompts.push(prompt); if (world.answer instanceof Error) throw world.answer; return { text: world.answer, costUsd: 0.01 }; } },
-    connectors: world.connectors, page: reportPage, readers: { fake: r => ({ status: r.code === 0 ? "clean" : "findings", findings: r.code === 0 ? [] : r.stdout.split("\n").filter(Boolean) }) } });
+    connectors: world.connectors, ...(opts.page && { page: opts.page }), readers: { fake: r => ({ status: r.code === 0 ? "clean" : "findings", findings: r.code === 0 ? [] : r.stdout.split("\n").filter(Boolean) }) } });
   const records = async (): Promise<LkRecord[]> => (await store.read((await store.focus()).item!)).records;
   return { lk: createLoopkit(ports(AGENT)), person: createLoopkit(ports(PERSON)), files, world, store, records, artifacts, proc };
 }

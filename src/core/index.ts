@@ -392,7 +392,7 @@ export function createLoopkit(ports: Ports, over: Focus = {}): Loopkit {
     },
     async report(format, to) {
       const { records, state } = await snapshot();
-      if (format === "html" && !ports.page) throw new Error("no page renderer");
+      if (format === "html" && !ports.page) throw new Error("report --html: no page renderer is wired here");
       const text = format === "html" ? ports.page!(view(state, records)) : report(state, records, format);
       if (to !== undefined) await ports.artifacts.write(to, text);
       return text;

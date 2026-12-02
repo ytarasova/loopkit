@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { runCommand } from "../../src/core/commands";
+import { reportPage } from "../../src/adapters/report-page";
 import { kit, says } from "../support/kit";
 
 const FORMATS = ["md", "summary"] as const;
@@ -92,7 +93,7 @@ test("report: Progress is the iteration graph, indented, with not-used ones mark
 });
 
 test("cli: report --html writes the page through the artifacts port", async () => {
-  const k = kit();
+  const k = kit({ page: reportPage });
   await k.lk.newItem("ask", ["one"]);
   expect(await runCommand(k.lk, ["report", "--html"])).toEqual({ text: "wrote .loopkit/report.html", code: 0 });
   expect(k.world.written.get(".loopkit/report.html")).toStartWith("<!doctype html>");

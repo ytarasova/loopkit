@@ -9,10 +9,10 @@ const data = (v: View) => JSON.stringify(v).replace(/</g, "\\u003c").replace(/\u
 
 const CSS = String.raw`
 :root{color-scheme:light;
-  --bg:#edf0f4;--panel:#fff;--sunk:#f5f7fa;--ink:#152033;--muted:#566174;--faint:#8a93a3;--rule:#d6dce5;--rule-2:#e7ebf0;
+  --bg:#edf0f4;--panel:#ffffff;--sunk:#f5f7fa;--ink:#152033;--muted:#566174;--faint:#8a93a3;--rule:#d6dce5;--rule-2:#e7ebf0;
   --accent:#2a49c9;--accent-ink:#fff;--accent-soft:#e6ebfb;
-  --ok:#11804a;--ok-soft:#e3f3ea;--bad:#c42f2c;--bad-soft:#fbe8e7;--warn:#b25e00;--warn-soft:#fbf0dc;
-  --odd:#6a43bf;--odd-soft:#efe9fb;--none:#6c7689;--none-soft:#eceff3;--off:#8a93a3;
+  --ok:#0e7442;--ok-soft:#e3f3ea;--bad:#c42f2c;--bad-soft:#fbe8e7;--warn:#9e5200;--warn-soft:#fbf0dc;
+  --odd:#6a43bf;--odd-soft:#efe9fb;--none:#5b6577;--none-soft:#eceff3;--off:#646d7d;
   --shadow:0 1px 2px rgba(21,32,51,.06),0 4px 16px rgba(21,32,51,.05);
   --sans:"Avenir Next","Avenir","Segoe UI Variable Text","Segoe UI",system-ui,-apple-system,sans-serif;
   --mono:ui-monospace,"SF Mono","Cascadia Mono",Menlo,Consolas,monospace}
@@ -20,12 +20,12 @@ const CSS = String.raw`
   --bg:#0c1320;--panel:#131c2c;--sunk:#0f1725;--ink:#e3e8f1;--muted:#9aa5b8;--faint:#6f7a8e;--rule:#253149;--rule-2:#1c2639;
   --accent:#8fa3ff;--accent-ink:#0c1320;--accent-soft:#1e2950;
   --ok:#43c07e;--ok-soft:#12301f;--bad:#f2706b;--bad-soft:#3a1a1c;--warn:#e5a744;--warn-soft:#352812;
-  --odd:#ab8ff2;--odd-soft:#2a2145;--none:#8e98ab;--none-soft:#1c2536;--off:#6f7a8e;--shadow:none}}
+  --odd:#ab8ff2;--odd-soft:#2a2145;--none:#8e98ab;--none-soft:#1c2536;--off:#8a95a8;--shadow:none}}
 :root[data-theme=dark]{color-scheme:dark;
   --bg:#0c1320;--panel:#131c2c;--sunk:#0f1725;--ink:#e3e8f1;--muted:#9aa5b8;--faint:#6f7a8e;--rule:#253149;--rule-2:#1c2639;
   --accent:#8fa3ff;--accent-ink:#0c1320;--accent-soft:#1e2950;
   --ok:#43c07e;--ok-soft:#12301f;--bad:#f2706b;--bad-soft:#3a1a1c;--warn:#e5a744;--warn-soft:#352812;
-  --odd:#ab8ff2;--odd-soft:#2a2145;--none:#8e98ab;--none-soft:#1c2536;--off:#6f7a8e;--shadow:none}
+  --odd:#ab8ff2;--odd-soft:#2a2145;--none:#8e98ab;--none-soft:#1c2536;--off:#8a95a8;--shadow:none}
 *{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 var(--sans);font-feature-settings:"kern"}
@@ -52,14 +52,15 @@ code,.mono{font-family:var(--mono);font-size:.84em;letter-spacing:0}
 .strip-head{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:8px}
 .strip-head strong{font-size:22px;font-weight:600;letter-spacing:-.01em}
 .strip-head span{color:var(--muted);font-size:13px}
-.strip{display:flex;gap:3px;height:34px}
-.seg{flex:1 1 0;min-width:0;border:0;border-radius:4px;padding:0 6px;display:flex;align-items:center;gap:4px;cursor:pointer;font-size:12px;font-weight:600;color:#fff;font-family:var(--mono);overflow:hidden;white-space:nowrap}
+.strip{display:flex;gap:3px;height:34px;list-style:none;margin:0;padding:0}
+.strip li{flex:1 1 0;min-width:0;display:flex}
+.seg{flex:1;min-width:0;border:0;border-radius:4px;padding:0 6px;display:flex;align-items:center;gap:4px;cursor:pointer;font-size:12px;font-weight:600;color:#fff;font-family:var(--mono);overflow:hidden;white-space:nowrap}
 .seg.t-ok{background:var(--ok)}.seg.t-bad{background:var(--bad)}.seg.t-warn{background:var(--warn)}
 .seg.t-none{background:var(--none-soft);color:var(--none);box-shadow:inset 0 0 0 1.5px var(--rule)}
 .seg.t-odd{background:var(--odd)}
 .seg.t-ok,.seg.t-bad,.seg.t-warn,.seg.t-odd{color:#fff}
-:root[data-theme=dark] .seg.t-ok,:root[data-theme=dark] .seg.t-warn{color:#0c1320}
-@media (prefers-color-scheme:dark){:root:not([data-theme=light]) .seg.t-ok,:root:not([data-theme=light]) .seg.t-warn{color:#0c1320}}
+:root[data-theme=dark] .seg.t-ok,:root[data-theme=dark] .seg.t-warn,:root[data-theme=dark] .seg.t-bad,:root[data-theme=dark] .seg.t-odd{color:#0c1320}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]) .seg.t-ok,:root:not([data-theme=light]) .seg.t-warn,:root:not([data-theme=light]) .seg.t-bad,:root:not([data-theme=light]) .seg.t-odd{color:#0c1320}}
 .seg:hover{filter:brightness(1.08)}
 .legend{display:flex;gap:16px;flex-wrap:wrap;margin-top:10px;color:var(--muted);font-size:12.5px}
 .legend span{display:inline-flex;align-items:center;gap:6px}
@@ -166,7 +167,7 @@ summary:hover .txt{color:var(--accent)}
 /* Graph */
 .graph{display:grid;grid-template-columns:minmax(0,1fr) 400px;gap:20px;align-items:start}
 .glist{overflow:hidden}
-.gaxis{display:grid;align-items:end;height:30px;border-bottom:1px solid var(--rule-2);font-size:11.5px;color:var(--faint);position:relative}
+.gaxis{display:grid;align-items:end;height:30px;border-bottom:1px solid var(--rule-2);font-size:11.5px;color:var(--muted);position:relative}
 .gaxis .ticks{position:relative;height:100%}
 .gaxis .ticks span{position:absolute;bottom:6px;transform:translateX(-50%);white-space:nowrap}
 .gaxis .ticks span:first-child{transform:none}.gaxis .ticks span:last-child{transform:translateX(-100%)}
@@ -252,7 +253,6 @@ const JS = String.raw`
 "use strict";
 var V = JSON.parse(document.getElementById("lk-data").textContent);
 var doc = document, R = doc.documentElement;
-try { var qs = new URLSearchParams(location.search).get("theme"); if (qs === "dark" || qs === "light") R.setAttribute("data-theme", qs); } catch (e) {}
 
 var SVGNS = "http://www.w3.org/2000/svg";
 function h(tag, attrs) {
@@ -345,12 +345,12 @@ function hero() {
     var dark = R.getAttribute("data-theme") ? R.getAttribute("data-theme") === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
     R.setAttribute("data-theme", dark ? "light" : "dark");
   } } }, "Light / dark");
-  var strip = h("div", { "class": "strip", role: "list", "aria-label": "Done-when lines" },
-    V.lines.map(function (l, i) {
+  var strip = h("ul", { "class": "strip", "aria-label": "Done-when lines" },
+    V.lines.map(function (l) {
       var m = st(l.status);
-      return h("button", { "class": "seg t-" + m[1], type: "button", role: "listitem", title: l.id + " " + l.text + ": " + m[0],
+      return h("li", null, h("button", { "class": "seg t-" + m[1], type: "button", title: l.id + " " + l.text + ": " + m[0],
         "aria-label": l.id + ", " + m[0] + ": " + l.text,
-        on: { click: function () { openLine(l.id); } } }, l.id);
+        on: { click: function () { openLine(l.id); } } }, l.id));
     }));
   var counts = {};
   V.lines.forEach(function (l) { counts[l.status] = (counts[l.status] || 0) + 1; });
@@ -388,7 +388,7 @@ function command(text) {
 // ---------- Numbers ----------
 function numbers() {
   var n = V.numbers;
-  var tip = h("div", { "class": "tip", role: "status" });
+  var tip = h("div", { "class": "tip", "aria-hidden": "true" });
   var W = 300, H = 44, pts = V.timeline.map(function (t) { return [Date.parse(t.at), t.costUsd]; });
   var max = Math.max(n.cost.usd, 0.01);
   var x = function (t) { return (t - t0) / (t1 - t0) * W; }, y = function (c) { return H - 2 - c / max * (H - 6); };
@@ -546,7 +546,7 @@ var maxDepth = order.reduce(function (m, i) { return Math.max(m, depth[i.id]); }
 var COL = 18, GUT = (maxDepth + 1) * COL + 14;
 function itStatus(i) { return i.closed && i.closed.as === "not-used" ? "not-used" : i.status; }
 function tone(x) { return "var(--" + ({ ok: "ok", bad: "bad", warn: "warn", odd: "odd", none: "none", off: "off" })[st(x)[1]] + ")"; }
-var rowsEl = {}, detailEl, gsvg;
+var rowsEl = {}, detailEl, detailTitle, gsvg;
 // The graph's lines and nodes, measured from where the rows are laid out; drawn again on resize and on filtering.
 function drawGutter() {
   if (!gsvg) return;
@@ -599,8 +599,13 @@ function iterations() {
     var b = h("button", { "class": "grow" + (status === "not-used" ? " notused" : ""), type: "button", style: "grid-template-columns:" + cols, id: safe("it-" + i.id),
         "aria-label": i.title + ", " + st(status)[0] + (i.closed ? ", closed " + i.closed.as : ", open"),
         on: { click: function () { selectIt(i.id); }, keydown: function (ev) {
-          var k = order.indexOf(i) + (ev.key === "ArrowDown" ? 1 : ev.key === "ArrowUp" ? -1 : 0);
-          if (k !== order.indexOf(i) && order[k]) { ev.preventDefault(); var nb = rowsEl[order[k].id]; if (!nb.hidden) { nb.focus(); selectIt(order[k].id); } }
+          var step = ev.key === "ArrowDown" ? 1 : ev.key === "ArrowUp" ? -1 : 0;
+          if (!step) return;
+          ev.preventDefault();
+          for (var k = order.indexOf(i) + step; order[k]; k += step) {
+            var nb = rowsEl[order[k].id];
+            if (!nb.hidden) { nb.focus(); selectIt(order[k].id); return; }
+          }
         } } },
       h("span", { "class": "gut" }),
       h("span", { "class": "gt" }, h("span", { "class": "tt" }, i.title), i.alternativeTo ? h("span", { "class": "tag acc" }, "alternative") : null,
@@ -618,7 +623,8 @@ function iterations() {
     h("span", null, h("i", { style: "width:8px;height:8px;border-radius:50%;background:var(--ok);display:inline-block" }), "Judgement"),
     h("span", null, h("i", { style: "width:2px;height:12px;border-radius:1px;background:var(--faint);display:inline-block" }), "Evidence added")));
   var alt = list.querySelector(".glegend svg"); alt.appendChild(s("path", { d: "M1 4H25", stroke: "var(--accent)", "stroke-width": 1.6, "stroke-dasharray": "1 3", "stroke-linecap": "round" }));
-  detailEl = h("div", { "class": "gdetail panel", "aria-live": "polite" });
+  detailEl = h("div", { "class": "gdetail panel" });
+  detailTitle = h("h3", { "aria-live": "polite" });
   var open = V.iterations.filter(function (i) { return i.used && !i.closed; }).length, nu = V.iterations.filter(function (i) { return i.closed && i.closed.as === "not-used"; }).length;
   return section("iterations", "Iterations", plural(V.iterations.length, "iteration") + ", " + open + " open, " + nu + " not used",
     "The work as a graph, each part under the iteration it is part of, beside its time from start to close. Dots on a lane are judgements, coloured by status. Select an iteration for its judgements, evidence and why it closed; arrow keys move between them.",
@@ -638,9 +644,10 @@ function selectIt(id, scroll) {
   var sep = function (xs) { var out = []; xs.forEach(function (x, k) { if (k) out.push(", "); out.push(link(x)); }); return out.length ? out : "none"; };
   var js = i.judgements.map(function (x) { return J[x]; }).filter(Boolean).reverse();
   detailEl.textContent = "";
+  detailTitle.textContent = i.title;
   add(detailEl, [
     h("div", { "class": "dh" }, chip(status, i.closed ? (i.closed.as === "done" ? "Closed done, " + st(status)[0].toLowerCase() : "Closed, not used") : "Open, " + st(status)[0].toLowerCase()),
-      h("h3", null, i.title), h("code", { style: "color:var(--muted)" }, i.id)),
+      detailTitle, h("code", { style: "color:var(--muted)" }, i.id)),
     h("div", { "class": "db" },
       i.closed ? [h("h4", null, i.closed.as === "done" ? "Why it closed" : "Why it was not used"), h("p", { style: "margin:0;overflow-wrap:anywhere" }, i.closed.why || "(no why given)")] : null,
       h("h4", null, "Where it sits"),
@@ -712,7 +719,7 @@ function evidence() {
       h("td", null, h("div", { style: "display:flex;gap:6px;flex-wrap:wrap" }, h("span", { "class": "tag" }, e.what), e.version ? h("span", { "class": "tag mono" }, short(e.version)) : h("span", { "class": "tag mono" }, "#" + short(e.hash)),
         e.unpinned ? h("span", { "class": "tag warn" }, "unpinned") : null), h("div", { style: "margin-top:6px" }, who(e))),
       h("td", null, h("button", { "class": "linkish", type: "button", on: { click: function () { selectIt(e.iteration, true); doc.getElementById("iterations").scrollIntoView(); } } }, itTitle(e.iteration))),
-      h("td", { "class": "n" }, when(e.at))), [bad ? "attn" : e.unpinned ? "attn" : "done"], e.address + " " + e.what + " " + itTitle(e.iteration) + " " + e.author);
+      h("td", { "class": "n" }, when(e.at))), [bad || e.unpinned ? "attn" : ""], e.address + " " + e.what + " " + itTitle(e.iteration) + " " + e.author);
   });
   var table = h("div", { "class": "panel", style: "overflow:hidden" }, es.length ? h("table", { "class": "etable" },
     h("thead", null, h("tr", null, h("th", null, "Address"), h("th", null, "What and who wrote it"), h("th", null, "Iteration"), h("th", null, "Added"))),
@@ -730,7 +737,7 @@ function decisions() {
       h("div", null, h("div", { "class": "m" }, h("span", null, "About " + (I[d.about] ? I[d.about].title : d.about)), h("span", { "class": "tag " + (person ? "" : "acc") }, d.by.kind + ": " + d.by.name), h("span", null, when(d.at)), h("code", null, d.id)),
         h("div", { "class": "what" }, d.what), h("div", { "class": "why" }, "Why: " + (d.why || "(none given)")),
         d.links.length ? h("div", { "class": "m", style: "margin-top:4px" }, "Links: ", d.links.map(function (x) { return I[x] ? h("button", { "class": "linkish", type: "button", on: { click: function () { selectIt(x, true); doc.getElementById("iterations").scrollIntoView(); } } }, I[x].title) : h("code", null, x); })) : null)),
-      [person ? "done" : "attn"], d.about + " " + d.what + " " + (d.why || "") + " " + d.by.name);
+      [V.needsYou.some(function (n) { return n.indexOf("decision " + d.id + " ") === 0; }) ? "attn" : ""], d.about + " " + d.what + " " + (d.why || "") + " " + d.by.name);
   });
   return section("decisions", "Decisions", plural(V.decisions.length, "decision") + ", newest first",
     "An agent's decision while its iteration is open waits under Needs you for the owner to confirm or overturn.", panel(rows, "No decisions recorded."));

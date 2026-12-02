@@ -1,11 +1,13 @@
-import { authorOf, evidenceUnder } from "./evidence";
+import { authorOf, evidenceUnder, factsOf } from "./evidence";
 import { listed } from "./graph";
 import { capped, TURN_COST_BOUND_USD } from "./judge";
 import { current } from "./outcome";
 import type { Close, Decision, Evidence, Iteration, Judgement, Line, LkRecord, Outcome, Usage } from "./records";
 
 export type Status = "clean" | "findings" | "stale" | "unchecked" | "not-yet";
-export type LineState = { line: Line; status: "delivered" | "findings" | "stale" | "not-yet"; by?: string };   // by = the deciding judgement's id
+// by = the deciding judgement's id; speak = the model and person judgements that speak to it since its text was set,
+// the latest per iteration and judge, in store order
+export type LineState = { line: Line; status: "delivered" | "findings" | "stale" | "not-yet"; by?: string; speak: string[] };
 // judgements: the counted ones its own status is made of (a model's left out while a person's stands)
 export type IterState = { iteration: Iteration; closed?: Close; used: boolean; own: Status; status: Status; children: string[]; judgements: string[] };
 export type State = { outcome: Outcome; lines: LineState[]; iterations: IterState[];      // oldest first; iterations[0] is the root
@@ -28,7 +30,7 @@ const worst = (ss: Status[]): Status => ORDER.find(s => ss.includes(s)) ?? "clea
 const judge = (j: Judgement) => j.judge.name.startsWith(j.judge.kind) ? j.judge.name : `${j.judge.kind} ${j.judge.name}`;
 
 /** Per iteration and judge, the latest of `js`, in store order. */
-export function latest(js: Judgement[], pos: Map<string, number>): Judgement[] {
+function latest(js: Judgement[], pos: Map<string, number>): Judgement[] {
   const m = new Map<string, Judgement>();
   for (const j of js) m.set(`${j.iteration}\n${j.judge.kind}\n${j.judge.name}`, j);
   return [...m.values()].sort((a, b) => pos.get(a.id)! - pos.get(b.id)!);
@@ -114,10 +116,11 @@ export function derive(records: LkRecord[], now: Now): State {
       && j.lines.some(s => s.id === line.id && s.says !== "not-yet")), pos);
     const p = speak.filter(j => j.judge.kind === "person").at(-1), m = speak.filter(j => j.judge.kind === "model").at(-1);
     const d = p && !(stale(p) && m && at(m.id) > at(p.id) && !stale(m)) ? p : speak.at(-1);
-    if (!d) return { line, status: "not-yet" };
+    const ids = speak.map(j => j.id);
+    if (!d) return { line, status: "not-yet", speak: ids };
     const says = d.lines.find(s => s.id === line.id)!.says;
     const status = says === "contradicted" ? "findings" : stale(d) ? "stale" : d.status === "clean" ? "delivered" : "not-yet";
-    return { line, status, by: d.id };
+    return { line, status, by: d.id, speak: ids };
   });
 
   const title = (id: string) => `${id} ${states.get(id)?.iteration.title ?? ""}`;
@@ -189,19 +192,12 @@ export function derive(records: LkRecord[], now: Now): State {
   };
 }
 
-/**
- * Provenance facts as fields when the note is the facts shape (sessions, lines "<file> <session>::<turn> <ranges>",
- * humans); otherwise the note as written, capped.
- */
+/** Provenance facts one a line when the note is the facts shape; otherwise the note as written, capped. */
 function facts(note: string): string[] {
-  let f: { sessions?: unknown; lines?: unknown; humans?: unknown };
-  try { f = JSON.parse(note); } catch { return [capped([note])[0]!]; }
-  if (typeof f !== "object" || f === null || !Array.isArray(f.sessions) || !Array.isArray(f.lines) || typeof f.humans !== "number")
-    return [capped([note])[0]!];
-  const sessions = (f.sessions as { id?: string; tool?: string; model?: string }[])
-    .map(x => `${x.id ?? "?"} (${[x.tool, x.model].filter(Boolean).join(" ")})`);
-  return [`sessions: ${sessions.join(", ") || "none"}`,
-    ...(f.lines as string[]).map(l => l.replace(/^(.*) \S+::\S+ (\S+)$/, "$1 $2")), `humans: ${f.humans}`];
+  const f = factsOf(note);
+  if (!f) return [capped([note])[0]!];
+  const sessions = f.sessions.map(x => `${x.id} (${[x.tool, x.model].filter(Boolean).join(" ")})`);
+  return [`sessions: ${sessions.join(", ") || "none"}`, ...f.ranges.map(r => r.ranges ? `${r.file} ${r.ranges}` : r.file), `humans: ${f.humans}`];
 }
 
 /**
@@ -228,7 +224,6 @@ function shown(records: LkRecord[], e: Evidence): string[] {
  * their evidence; then the used iterations that speak to no line, and what was closed not used.
  */
 export function trace(state: State, records: LkRecord[]): string {
-  const pos = new Map(records.map((r, i) => [r.id, i]));
   const byId = new Map(records.map(r => [r.id, r]));
   const where = (i: IterState) => `${i.closed?.as ?? "open"}, ${i.status}`;
   const why = [
@@ -241,8 +236,7 @@ export function trace(state: State, records: LkRecord[]): string {
   const spoke = new Set<string>();
   for (const { line, status } of state.lines) {
     out.push(`  ${line.id} ${line.text}: ${status}`);
-    const speak = latest(records.filter((r): r is Judgement => r.kind === "judgement" && r.judge.kind !== "check"
-      && (pos.get(r.id) ?? -1) > (pos.get(line.set) ?? -1) && r.lines.some(s => s.id === line.id && s.says !== "not-yet")), pos);
+    const speak = state.lines.find(l => l.line === line)!.speak.map(id => byId.get(id) as Judgement);
     for (const it of state.iterations.filter(i => i.used && speak.some(j => j.iteration === i.iteration.id))) {
       spoke.add(it.iteration.id);
       out.push(`    ${it.iteration.id} ${it.iteration.title}: ${where(it)}`);

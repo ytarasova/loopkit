@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { reportPage } from "../../src/adapters/report-page";
-import { createLoopkit } from "../../src/core/index";
+import { runCommand } from "../../src/core/commands";
 import { view } from "../../src/core/view";
 import { everyState } from "../support/fixture";
 import { kit, says } from "../support/kit";
@@ -8,7 +8,7 @@ import { kit, says } from "../support/kit";
 const scripts = (page: string) => [...page.matchAll(/<script([^>]*)>([\s\S]*?)<\/script>/g)].map(m => ({ attrs: m[1]!, body: m[2]! }));
 
 test("page: ask, finding and model text cannot leave the data block or become markup", async () => {
-  const k = kit();
+  const k = kit({ page: reportPage });
   await k.lk.newItem(`<b>x</b> & "q" </script><script>alert(1)</script>`, ["one"]);
   k.files.set("spec.md", "v1"); await k.lk.addEvidence("spec.md");
   k.world.answer = says({}, { findings: ["<img onerror=1>"], extras: ["<script>x()</script>", "a\u2028b"] });
@@ -28,7 +28,7 @@ test("page: ask, finding and model text cannot leave the data block or become ma
 });
 
 test("page: one file, nothing fetched, and the script draws with text nodes only", async () => {
-  const page = await (await everyState()).lk.report("html");
+  const page = await (await everyState({ page: reportPage })).lk.report("html");
   expect(page).toStartWith("<!doctype html>");
   expect(page).toContain('name="viewport"');
   expect(page).not.toMatch(/\ssrc=|<link|@import|url\(|fetch\(|XMLHttpRequest|import\(/);
@@ -51,8 +51,7 @@ test("page: light and dark from the system or a switch, laid out for a phone, an
 test("page: with no page port, a page is refused", async () => {
   const k = kit();
   await k.lk.newItem("ask", ["one"]);
-  const lk = createLoopkit({ store: k.store, artifacts: k.artifacts, proc: k.proc, model: { ask: async () => ({ text: "" }) },
-    actor: { kind: "agent", name: "a" }, now: () => new Date(), readers: {}, connectors: k.world.connectors });
-  await expect(lk.report("html")).rejects.toThrow("no page renderer");
-  expect(await lk.report("md")).toStartWith("# Outcomes");
+  await expect(k.lk.report("html")).rejects.toThrow("report --html: no page renderer is wired here");
+  expect((await runCommand(k.lk, ["report", "--html"])).code).toBe(1);
+  expect(await k.lk.report("md")).toStartWith("# Outcomes");
 });

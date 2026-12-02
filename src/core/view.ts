@@ -1,11 +1,10 @@
 import { attention } from "./brief";
-import { latest, unpinned, type State, type Status } from "./derive";
-import { authorOf, type Author } from "./evidence";
+import { unpinned, type State, type Status } from "./derive";
+import { authorOf, factsOf, type Author, type Facts } from "./evidence";
 import type { Actor, Evidence, Judgement, LkRecord, Says } from "./records";
 
 type Who = { kind: Actor["kind"]; name: string };
-export type ViewProvenance = { source: string; sessions: { id: string; tool?: string; model?: string }[];
-  ranges: { file: string; session: string; ranges: string; count: number }[]; humans: number } | { source: string; note: string } | "unchecked";
+export type ViewProvenance = ({ source: string } & Facts) | { source: string; note: string } | "unchecked";
 export type ViewEvidence = { id: string; iteration: string; at: string; by: Who; what: string; address: string; hash: string;
   version?: string; note?: string; author: Author; unpinned: boolean; provenance?: ViewProvenance };
 export type ViewJudgement = { id: string; iteration: string; at: string; by: Who; judge: { kind: Judgement["judge"]["kind"]; name: string };
@@ -37,20 +36,11 @@ export type View = {
 
 const who = (a: Actor): Who => ({ kind: a.kind, name: a.name });
 
-/** Provenance facts as fields when the note is the facts shape; otherwise the note as written. */
+/** Provenance as the page shows it: the facts parsed, else the note as written, else unchecked. */
 function provenanceOf(p: Evidence["provenance"]): ViewProvenance | undefined {
   if (p === undefined || p === "unchecked") return p;
-  let f: { sessions?: unknown; lines?: unknown; humans?: unknown };
-  try { f = JSON.parse(p.note); } catch { return { source: p.source, note: p.note }; }
-  if (typeof f !== "object" || f === null || !Array.isArray(f.sessions) || !Array.isArray(f.lines) || typeof f.humans !== "number")
-    return { source: p.source, note: p.note };
-  const count = (rs: string) => rs.split(",").reduce((n, r) => { const [a, b] = r.split("-").map(Number); return n + (b ?? a!) - a! + 1; }, 0);
-  return { source: p.source, humans: f.humans,
-    sessions: (f.sessions as { id?: string; tool?: string; model?: string }[]).map(s => ({ id: s.id ?? "?", ...(s.tool && { tool: s.tool }), ...(s.model && { model: s.model }) })),
-    ranges: (f.lines as string[]).flatMap(l => {
-      const m = /^(.*) (\S+)::\S+ (\S+)$/.exec(l);
-      return m ? [{ file: m[1]!, session: m[2]!, ranges: m[3]!, count: count(m[3]!) || 0 }] : [];
-    }) };
+  const f = factsOf(p.note);
+  return f ? { source: p.source, ...f } : { source: p.source, note: p.note };
 }
 
 /**
@@ -59,18 +49,15 @@ function provenanceOf(p: Evidence["provenance"]): ViewProvenance | undefined {
  * findings, what to look at again, the four numbers with what each counts, and a timeline of the records.
  */
 export function view(state: State, records: LkRecord[]): View {
-  const pos = new Map(records.map((r, i) => [r.id, i]));
   const o = state.outcome, n = state.numbers;
   const counted = new Set(state.iterations.flatMap(i => i.judgements)), stale = new Set(state.stale);
   const judgements = records.filter((r): r is Judgement => r.kind === "judgement");
   const evidence = records.filter((r): r is Evidence => r.kind === "evidence");
   const { look } = attention(state, records);
-  const speaking = (id: string, set: string) => latest(judgements.filter(j => j.judge.kind !== "check" && (pos.get(j.id) ?? -1) > (pos.get(set) ?? -1)
-    && j.lines.some(s => s.id === id && s.says !== "not-yet")), pos).map(j => j.id);
   let cost = 0;
   return {
     outcome: { item: o.item, version: o.id, ask: o.ask, approved: o.approved, done: state.done, delivered: n.delivered, total: n.total },
-    lines: state.lines.map(l => ({ id: l.line.id, text: l.line.text, status: l.status, ...(l.by && { by: l.by }), judgements: speaking(l.line.id, l.line.set) })),
+    lines: state.lines.map(l => ({ id: l.line.id, text: l.line.text, status: l.status, ...(l.by && { by: l.by }), judgements: l.speak })),
     iterations: state.iterations.map(({ iteration: i, closed, used, own, status, children }) => ({
       id: i.id, title: i.title, at: i.at, by: who(i.by), parents: i.parents, ...(i.alternativeTo && { alternativeTo: i.alternativeTo }),
       alternatives: state.iterations.filter(x => x.iteration.alternativeTo === i.id).map(x => x.iteration.id),

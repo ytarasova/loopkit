@@ -12,12 +12,13 @@ const fixture = async () => {
 };
 
 test("view: the outcome, and each line with its status, the judgement that decides it and the ones that speak to it", async () => {
-  const { v, j } = await fixture();
+  const { k, v, j } = await fixture();
   expect(v.outcome).toMatchObject({ ask: "Let a user reset a forgotten password <safely>", approved: false, done: false, delivered: 1, total: 4 });
   expect(v.outcome.version).toStartWith("o-");
   expect(v.lines.map(l => [l.id, l.status])).toEqual([["d1", "delivered"], ["d2", "findings"], ["d3", "stale"], ["d4", "not-yet"]]);
   expect(j(v.lines[0]!.by!).lines).toContainEqual({ id: "d1", says: "delivered" });
   expect(v.lines[1]!.judgements).toEqual([v.lines[1]!.by!]);
+  expect((await k.lk.state()).lines.map(l => l.speak)).toEqual(v.lines.map(l => l.judgements));   // derive's, as is
   expect(v.lines[3]!.by).toBeUndefined();
   expect(v.lines[3]!.judgements).toEqual([]);
 });

@@ -22,6 +22,26 @@ export function evidenceFor(iteration: string, address: string, c: Captured | nu
 
 export type Author = "agent" | "human" | "conflict" | "none";
 
+// A file's ranges as the source gives them; count = how many lines they cover. A line not in the
+// "<file> <session>::<turn> <ranges>" shape is kept whole in file, with no session or ranges.
+export type Facts = { sessions: { id: string; tool?: string; model?: string }[];
+  ranges: { file: string; session: string; ranges: string; count: number }[]; humans: number };
+
+/** The provenance note parsed, when it is the facts shape (sessions, lines, humans); otherwise undefined. */
+export function factsOf(note: string): Facts | undefined {
+  let f: { sessions?: unknown; lines?: unknown; humans?: unknown };
+  try { f = JSON.parse(note); } catch { return undefined; }
+  if (typeof f !== "object" || f === null || !Array.isArray(f.sessions) || !Array.isArray(f.lines) || typeof f.humans !== "number") return undefined;
+  const count = (rs: string) => rs.split(",").reduce((n, r) => { const [a, b] = r.split("-").map(Number); return n + ((b ?? a!) - a! + 1 || 0); }, 0);
+  return { humans: f.humans,
+    sessions: (f.sessions as { id?: string; tool?: string; model?: string }[])
+      .map(x => ({ id: x.id ?? "?", ...(x.tool && { tool: x.tool }), ...(x.model && { model: x.model }) })),
+    ranges: (f.lines as string[]).map(l => {
+      const m = /^(.*) (\S+)::\S+ (\S+)$/.exec(l);
+      return m ? { file: m[1]!, session: m[2]!, ranges: m[3]!, count: count(m[3]!) } : { file: l, session: "", ranges: "", count: 0 };
+    }) };
+}
+
 /**
  * Who wrote this evidence, by its source and loopkit's own records. A source saying a human wrote it counts as human
  * only when its iteration's records were made by a person and no agent; otherwise it is a conflict.

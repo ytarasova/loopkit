@@ -1,3 +1,4 @@
+import type { Ports } from "../../src/core/ports";
 import { FLOOR, kit, says } from "./kit";
 
 const NOTE = (lines: string[], humans = 0) =>
@@ -8,8 +9,8 @@ const NOTE = (lines: string[], humans = 0) =>
  * with agent provenance, an alternative closed not used beside the one kept, provenance in conflict, open findings with
  * a contradicted line and unasked work, a stale line, work judged unpinned, a join and recorded cost.
  */
-export async function everyState() {
-  const k = kit();
+export async function everyState(opts: { page?: Ports["page"] } = {}) {
+  const k = kit(opts);
   await k.lk.newItem("Let a user reset a forgotten password <safely>", [
     "a user can ask for a reset link from the sign-in page",
     "the link expires after 30 minutes and works once",
