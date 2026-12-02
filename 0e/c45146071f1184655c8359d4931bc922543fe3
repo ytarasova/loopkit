@@ -1,0 +1,52 @@
+test/core/view.test.ts
+  s_92506c86bcef8d::t_c0c87fb3f90c87 1-111
+src/core/view.ts
+  s_92506c86bcef8d::t_eb18ebea2d6322 1-106
+test/support/fixture.ts
+  s_92506c86bcef8d::t_42fee21783741d 1-48
+  s_92506c86bcef8d::t_f9ab02d0a63e45 49
+test/adapters/report-page.test.ts
+  s_92506c86bcef8d::t_e9f548d177c7f5 1-54,56
+  s_92506c86bcef8d::t_063f735321879b 55,57-58
+src/adapters/report-page.ts
+  s_92506c86bcef8d::t_f6ff1c74967061 1-794,799
+  s_92506c86bcef8d::t_9a4f6023bf7a47 795-798,800-819
+CHANGELOG.md
+  s_92506c86bcef8d::t_334f2a0dac139e 3-12
+README.md
+  s_92506c86bcef8d::t_58bf3eb956cbff 83-100
+src/core/commands.ts
+  s_92506c86bcef8d::t_e2250b97b3d3ac 21-23,43,151-153
+src/core/derive.ts
+  s_92506c86bcef8d::t_0fe1324add682d 18,31,207-215,221
+src/core/index.ts
+  s_92506c86bcef8d::t_f445d397cc9ba3 3,50-51,395-396
+src/core/ports.ts
+  s_92506c86bcef8d::t_49f840b8719e2b 2,33-34
+src/core/report.ts
+  s_92506c86bcef8d::t_e56b307f5842aa 4,8,69-70,73,75
+src/mod-entry.ts
+  s_92506c86bcef8d::t_a2920d8a2d87e8 11-12
+src/registry.ts
+  s_92506c86bcef8d::t_d74bb9779b0a24 6,9,13,21
+test/core/report.test.ts
+  s_92506c86bcef8d::t_a9a5c854a2b74c 5,27,30,98,104-105
+test/support/kit.ts
+  s_92506c86bcef8d::t_57ec31af7e87ae 5,39
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "0ec45146071f1184655c8359d4931bc922543fe3",
+  "prompts": {},
+  "sessions": {
+    "s_92506c86bcef8d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c6473c54-1d84-46bc-a39f-21c91d3abab8",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
