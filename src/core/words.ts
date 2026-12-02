@@ -151,11 +151,11 @@ export const blueprintLost = (hash: string, judges: string) =>
 /** Where the blueprint in use was accepted: its work item and the decision's path there. */
 export const acceptedAt = (a: { item: string; path: string }) => `accepted in ${a.item} as ${a.path}`;
 /**
- * A working blueprint that is not the blueprint in use, for Needs you: where it was accepted, what the working one
- * changes, its hash, the command that accepts it.
+ * A working blueprint that is not the blueprint in use, for Needs you: the command that accepts it (by its hash) first,
+ * since a line may be cut; then what its modules do until then, what it changes, and where the one in use was accepted.
  */
 export const blueprintDiffers = (what: string, hash: string, accepted?: { item: string; path: string }) =>
-  `the working blueprint differs from the blueprint in use${accepted ? ` (${acceptedAt(accepted)})` : ""} (${what}; hash ${hash}); its modules give feedback and count for nothing until a person accepts it: loopkit decide ${SUBJECT} ${acceptBlueprint(hash)} --why <text>`;
+  `the working blueprint differs from the blueprint in use; a person accepts it with loopkit decide ${SUBJECT} ${acceptBlueprint(hash)} --why <text>; until then its modules give feedback and count for nothing (${what}${accepted ? `; the one in use was ${acceptedAt(accepted)}` : ""})`;
 /** Where the blueprint in use comes from, as doctor says it, with what the base is (`base`, the adapter's words). */
 export const blueprintFrom = (u: { from: "base" | "accepted" | "work"; config: { hash: string } | null; differs?: { hash: string }; lost?: string;
   accepted?: { item: string; path: string }; unread?: string[] }, base?: string) =>

@@ -44,10 +44,10 @@ test("blueprint: an agent's decide blueprint leaves it; a person's naming the ha
   k.files.set(CONFIG, JSON.stringify({ modules: [lint], model: { argv: [] } }));
   const hash = await workHash(k);
   await k.lk.decide("blueprint", acceptBlueprint(hash), "the agent would like it");
-  expect(await needs(k)).toContain(`hash ${hash}`);
+  expect(await needs(k)).toContain(`accept:${hash}`);
   expect(named(await k.lk.check())).toEqual(["tests", "lint (observe)"]);
   await expect(k.person.decide("blueprint", `accept:${"0".repeat(8)}`, "a hash no blueprint has")).rejects.toThrow("no blueprint here has the hash 00000000");
-  expect(await needs(k)).toContain(`hash ${hash}`);
+  expect(await needs(k)).toContain(`accept:${hash}`);
   await k.person.decide("blueprint", acceptBlueprint(hash), "lint replaces the tests here");
   expect(await needs(k)).not.toContain("working blueprint differs");
   expect(named(await k.lk.check())).toEqual(["lint"]);
@@ -291,7 +291,7 @@ test("ruling: accepted A, working edits to B: judged by A, one Needs you row for
   expect(named(await k.lk.check())).toEqual(["tests", "lint (observe)"]);
   expect(ran).toEqual(["tests", "lint"]);   // A's row, A's program judges; B's lint gives feedback; not the base's fake-test
   expect((await k.lk.state()).needsYou.filter(n => n.includes("blueprint"))).toEqual([blueprintDiffers(blueprintChange(["lint"], ["tests"], []), b, { item: "first", path: "1.k1" })]);
-  expect(await needs(k)).toContain("(accepted in first as 1.k1)");   // where the blueprint in use was accepted
+  expect(await needs(k)).toContain("; the one in use was accepted in first as 1.k1)");   // where the blueprint in use was accepted
   expect((await runCommand(k.lk, ["doctor"])).text).toContain(`blueprint in use: the blueprint a person accepted last, ${a}, accepted in first as 1.k1; the working one (${b}) differs`);
 });
 

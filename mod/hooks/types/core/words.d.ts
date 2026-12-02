@@ -184,8 +184,8 @@ export declare const acceptedAt: (a: {
     path: string;
 }) => string;
 /**
- * A working blueprint that is not the blueprint in use, for Needs you: where it was accepted, what the working one
- * changes, its hash, the command that accepts it.
+ * A working blueprint that is not the blueprint in use, for Needs you: the command that accepts it (by its hash) first,
+ * since a line may be cut; then what its modules do until then, what it changes, and where the one in use was accepted.
  */
 export declare const blueprintDiffers: (what: string, hash: string, accepted?: {
     item: string;

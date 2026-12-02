@@ -84,6 +84,6 @@ test("feedback: a person's review answers the blueprint in use alone, and doctor
   k.files.set("spec.md", "v1"); await k.lk.addEvidence("spec.md");
   const j = await k.person.personReview([], ["d1"]);
   expect([j.mode, (await k.records()).filter(r => r.kind === "judgement").length]).toEqual([undefined, 1]);
-  expect((await k.lk.state()).needsYou.join("\n")).toContain(`hash ${hash}); its modules give feedback and count for nothing until a person accepts it`);
+  expect((await k.lk.state()).needsYou.join("\n")).toContain(`accept:${hash} --why <text>; until then its modules give feedback and count for nothing (adds tests)`);
   expect((await runCommand(k.lk, ["check"])).text).toBe("tests: verified");
 });

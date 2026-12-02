@@ -95,7 +95,8 @@ to apply to (tdd on a blueprint with no check modules) applies nothing; doctor s
 `loopkit decide blueprint accept:<hash> --why <text>`, in any work item of this repo. That acceptance is a record, which
 your change does not edit. Editing `.loopkit/blueprint.json`, to drop a failing module or to point the review at another
 model, changes nothing that counts: the accepted blueprint goes on judging, and Needs you shows one item, `the working blueprint differs
-from the blueprint in use (drops engine-tests; hash 3f2a…)`, with the command that accepts it. Only a person's decision
+from the blueprint in use; a person accepts it with loopkit decide blueprint accept:3f2a… --why <text>; until then its
+modules give feedback and count for nothing (drops engine-tests)`. Only a person's decision
 naming that hash makes it the blueprint (an agent's decision does not); a later edit is a new hash and asks again. A new
 work item is judged by the same accepted blueprint. Until a blueprint was ever accepted, the one in use is the blueprint at your
 work's base: the merge-base with the default branch (`origin/HEAD`; with none, `init.defaultBranch`, else `main`, else
