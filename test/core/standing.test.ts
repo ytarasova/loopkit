@@ -191,7 +191,7 @@ test("promise 3: an agent's withdrawal counts at once, listed under Decided by a
   const w = (await k.records()).at(-1)!.id;
   let s = await k.lk.state();
   expect([s.numbers.costUsd, await decided(k), s.needsYou.join("\n")]).toEqual([0, [w], expect.not.stringContaining("charge")]);
-  expect((await k.lk.brief())).toContain(`## Decided by agents, newest first\n- 1.u2 about 1.u1 by fixture-agent, 1 Dec 00:00 (overturn charges $3.00 again: loopkit decide 1.u2 ${OVERTURN} --why <text>): removes a $3.00 charge; why: counted twice`);
+  expect((await k.lk.brief())).toContain(`## Decided by agents, newest first\n- removes a $3.00 charge; why: counted twice; by fixture-agent, 1 Dec 00:00 (1.u2 about 1.u1); loopkit decide 1.u2 ${OVERTURN} --why <text>: overturn charges $3.00 again`);
   // The count equals the list, on every surface: state, the status line's facts, the brief's screen and the brief.
   const count = async () => [(await k.lk.state()).needsYou.length, (await k.lk.status()).needsYou,
     (await k.lk.screen("brief")).counts.find(c => c.text.includes("need"))!.text, (await k.lk.brief()).split("## Needs the owner\n")[1]!.split("\n\n")[0]!.split("\n").length];

@@ -1,11 +1,24 @@
 import { attention, BRIEF_CAPS, BRIEF_ORDER, CONTINUE, decidedIds, feedbackOf, placeOf } from "./brief";
-import { NO_VERDICT, NOT_ACCEPTED, KINDS, aboutPart, asFeedback, overturnCommand, overturnDoes, ago, hostSays, approved, closedAs, done, isDone, KIND, noPath, PLACE, plural, SHOW, TITLE, UNUSED, findings as findingsWord, LINE, MARK, needYou, NOT_VERIFIED, removedCharge, usd, VERIFIED, verified, VERIFYING, weight, when } from "./words";
+import { NO_VERDICT, NOT_ACCEPTED, KINDS, aboutPart, asFeedback, overturnCommand, overturnDoes, ago, hostSays, approved, closedAs, done, isDone, KIND, noPath, PLACE, plural, SHOW, TITLE, UNUSED, findings as findingsWord, LINE, MARK, needYou, NOT_VERIFIED, removedCharge, usd, VERIFIED, verified, VERIFYING, weight, when, withCause, reworkRounds, sinceFirst, RECORDED } from "./words";
 import type { Doctor } from "./connectors";
-import { facts, important, judge, minor, saysWord, unpinned, type IterState, type LineState, type State, type Status } from "./derive";
+import { facts, important, iterWord, judge, minor, saysWord, unpinned, type IterState, type LineState, type State, type Status } from "./derive";
 import { JUDGES } from "./module";
 import { authorOf } from "./evidence";
-import { numberRows } from "./view";
 import { counts, findingsOf, type Evidence, type Judgement, type LkRecord, type Outcome } from "./records";
+
+/**
+ * The four numbers as named rows, each saying what it counts: the md report, the summary and the terminal draw these;
+ * the page draws the view's `numbers`, labelled from the same words.
+ */
+export function numberRows(state: State): [string, string][] {
+  const n = state.numbers;
+  return [
+    ["Outcome", `${done(n.delivered, n.total)}, ${findingsWord(important(state))}`],
+    ["Rework", `${reworkRounds(n.rework.findingRounds)}, ${n.rework.notUsed} ${MARK["not-used"].word}`],
+    ["Time", `${n.hours.toFixed(1)} hours ${sinceFirst(state.done)}`],
+    ["Cost", `${usd(n.costUsd)} ${RECORDED}`],
+  ];
+}
 
 /**
  * What a command shows a person, as data: no styling, no width. A renderer turns a mark into its glyph and color, lines
@@ -31,7 +44,7 @@ const STATUS: Record<Status | "delivered", Mark> = { clean: "delivered", deliver
 const one = (s: string) => s.replace(/\s*\n\s*/g, " / ").trim();
 /** An iteration's mark: closed not used, else its derived status. */
 const iterMark = (i: IterState): Mark => i.closed?.as === "not-used" || !i.used ? "not-used" : STATUS[i.status];
-const where = (i: IterState) => i.closed?.as === "not-used" ? MARK["not-used"].word : `${i.closed?.as === "done" ? "closed" : "open"}, ${VERIFIED[i.status].word}`;
+const where = (i: IterState) => i.closed?.as === "not-used" ? MARK["not-used"].word : `${i.closed?.as === "done" ? "closed" : "open"}, ${iterWord(i)}`;
 /** At most n rows, then one saying how many more and the command that shows them. */
 const cap = (rows: Row[], n: number | undefined, more: string): Row[] => n === undefined || rows.length <= n ? rows
   : [...rows.slice(0, n), { mark: "info", text: `… ${rows.length - n} more`, note: more }];
@@ -112,7 +125,7 @@ function sections(state: State, records: LkRecord[], focused: string | undefined
     done: [{ title: TITLE.done, rows: cap(doneWhen(state).rows, n("done"), "loopkit trace") }],
     needs: [needsBlock(state, n("needs"))],
     agents: [{ title: TITLE.agents, rows: cap(state.agents.map(d => ({ mark: "info" as const, cols: [d.id], text: one(`${d.what}; why: ${d.why ?? "(none given)"}`),
-      note: [d.by, aboutPart(d.id, d.about).trim(), when(d.at), `${overturnDoes(d.effect)}: ${overturnCommand(d.id)}`].filter(Boolean).join(" · ") })), n("agents"), more) }],
+      note: [d.by, when(d.at), aboutPart(d.id, d.about).trim(), `${overturnCommand(d.id)}: ${overturnDoes(d.effect)}`].filter(Boolean).join(" · ") })), n("agents"), more) }],
     offCourse: [{ title: TITLE.offCourse, rows: cap(state.offCourse.map(x => ({ mark: "findings", cols: [x.iteration],
       text: one(x.text.startsWith(`${x.iteration} `) ? x.text.slice(x.iteration.length + 1) : x.text) })), n("offCourse"), more) }],
     where: [{ title: TITLE.where, rows: [
@@ -165,7 +178,7 @@ export function traceScreen(state: State, records: LkRecord[]): Screen {
   const pos = new Map(records.map((r, i) => [r.id, i])), byId = new Map(records.map(r => [r.id, r]));
   const why = [
     ...(state.outcome.approved ? [] : [{ mark: "needs-you" as const, text: `the outcome is ${approved(false)}` }]),
-    ...state.lines.filter(l => l.status !== "delivered").map(l => ({ mark: STATUS[l.status], cols: [l.line.id], text: LINE[l.status].word })),
+    ...state.lines.filter(l => l.status !== "delivered").map(l => ({ mark: STATUS[l.status], cols: [l.line.id], text: withCause(LINE[l.status].word, l.cause) })),
     ...state.iterations.filter(i => i.used && !(i.closed?.as === "done" && i.status === "clean")).map(i => ({ mark: iterMark(i), cols: [i.iteration.id], text: where(i) })),
   ];
   const rows: Row[] = [], spoke = new Set<string>();
@@ -226,7 +239,7 @@ export function pathScreen(state: State, records: LkRecord[], path: string): Scr
   // A thing as one row: its path, what it says, and its status in words where it has one (else who and when).
   const row = (id: string): Row => {
     const r = byId.get(id), l = line(id);
-    if (!r) return l ? { mark: STATUS[l.status], cols: [id], text: l.line.text, note: LINE[l.status].word } : { cols: [id], text: "" };
+    if (!r) return l ? { mark: STATUS[l.status], cols: [id], text: l.line.text, note: withCause(LINE[l.status].word, l.cause) } : { cols: [id], text: "" };
     switch (r.kind) {
       case "iteration": { const i = its.get(id)!; return { mark: iterMark(i), cols: [id], text: r.title, note: where(i) }; }
       case "judgement": return { mark: judgementMark(r), cols: [id], text: judge(r), note: VERIFIED[r.status].word };

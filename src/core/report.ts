@@ -1,8 +1,8 @@
 import { agentLines, attention, decidedIds, feedbackLines, withdrew } from "./brief";
 import { lineWord, trace, type State } from "./derive";
 import type { LkRecord } from "./records";
-import { progress } from "./screen";
-import { numberRows, view } from "./view";
+import { numberRows, progress } from "./screen";
+import { view } from "./view";
 import { approved, decisionLine, done, NOT_ACCEPTED, TITLE } from "./words";
 
 type Item = { text: string; depth: number };
@@ -24,7 +24,7 @@ function sections(state: State, records: LkRecord[]): Section[] {
   return [
     { title: `Outcomes: ${done(n.delivered, n.total)}`, quote: o.ask,
       items: flat([`item ${o.item}, outcome version ${o.id}, ${approved(o.approved)}`,
-        ...state.lines.map(l => `${l.line.id} ${l.line.text}: ${lineWord(l.status)}`)]) },
+        ...state.lines.map(l => `${l.line.id} ${l.line.text}: ${lineWord(l.status, l.cause)}`)]) },
     { title: TITLE.needs, items: flat(state.needsYou) },
     { title: `${TITLE.agents}, newest first`, items: flat(agentLines(state)) },
     { title: `${TITLE.offCourse}, newest first`, items: flat(state.offCourse.map(x => x.text)) },

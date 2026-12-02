@@ -3,7 +3,9 @@ import { report } from "../../src/core/report";
 import { view } from "../../src/core/view";
 import { everyState } from "../support/fixture";
 import { kit } from "../support/kit";
-import { reworkRounds } from "../../src/core/words";
+import { reworkSaid } from "../../src/core/words";
+import * as W from "../../src/core/words";
+import { eta } from "../../src/core/screen";
 
 const fixture = async () => {
   const k = await everyState();
@@ -76,9 +78,31 @@ test("view: decisions with the author's kind, what needs the owner, off course b
     overturn: `loopkit decide ${v.decisions[0]!.id} overturn --why <text>` })]);
   expect(v.offCourse.map(x => x.iteration)).toEqual([stored.id, stored.id]);   // the unasked work, there and not under Needs you
   expect(v.findings.map(f => f.text)).toContain("the link still works after it is used once");
-  expect(v.look.some(l => l.includes("stale"))).toBe(true);
+  expect(v.look.some(l => l.includes("out of date: the work changed since it was"))).toBe(true);
   expect(v.look.some(l => l.includes("unpinned"))).toBe(true);
   expect(v.look.some(l => l.startsWith("commit:9c4d8e2: provenance conflict"))).toBe(true);
+});
+
+test("view: Needs you rows come as fields from the core, one plain line each; the page parses no sentence (Task 10c)", async () => {
+  const { v } = await fixture();
+  expect(v.needs).toEqual([{ kind: "approve", what: `Approve outcome version ${v.outcome.version}`, command: `loopkit item approve --version ${v.outcome.version}`,
+    why: "done is judged against an approved outcome; only a person approves it, an agent cannot", path: v.outcome.version, text: v.needsYou[0]! }]);
+  // An agent's accept of the blueprint reads as the acceptance it asks for, by its hash; never "decision 1.u9.k1 by agent, for the owner to …".
+  const accept = W.NEED.decision("1.k1", "an agent", "blueprint", W.acceptBlueprint("8d68aa"));
+  expect([accept.kind, accept.what, accept.command]).toEqual(["blueprint", "Accept the blueprint (hash 8d68aa)", "loopkit decide blueprint accept:8d68aa --why <text>"]);
+  for (const n of [accept, W.NEED.person("d2", "two"), W.NEED.changed(), W.NEED.unreadable(2), W.NEED.charge("1.u3", 40, 25)])
+    expect([n.what.includes("\n"), n.what.startsWith("decision ")]).toEqual([false, false]);
+});
+
+test("view: a line, a judgement and an iteration out of date say why; the time left is the status line's words", async () => {
+  const { k, v, it } = await fixture();
+  const d3 = v.lines.find(l => l.id === "d3")!;
+  expect([d3.status, d3.cause]).toEqual(["stale", "the work changed since it was reviewed"]);   // stored as before; the cause in words
+  expect(v.judgements.find(j => j.id === d3.by)!.cause).toBe("the work changed since it was reviewed");
+  expect(it("Audit log").cause).toMatch(/^the work changed since it was (reviewed|checked)$/);
+  const ms = eta(await k.lk.state(), await k.records());
+  expect(v.numbers.eta).toBe(ms === undefined ? undefined : W.left(ms));
+  expect(await k.lk.brief()).toContain("d3 the reset is logged for audit: ⟳ out of date: the work changed since it was reviewed");
 });
 
 test("view: the four numbers say what they count, and the timeline adds up the cost record by record", async () => {
@@ -89,7 +113,8 @@ test("view: the four numbers say what they count, and the timeline adds up the c
   expect(v.numbers.time.from).toBe(records[0]!.at);
   expect(v.numbers.cost.usd).toBeCloseTo(0.03);             // three model reviews, the close's among them
   expect(v.numbers.cost.label).toStartWith("model cost recorded");
-  expect(v.numbers.rework).toMatchObject({ findings: 1, notUsed: 1, label: reworkRounds(1) });
+  expect(v.numbers.rework).toMatchObject({ findings: 1, notUsed: 1, label: reworkSaid(1, 1) });
+  expect(reworkSaid(88, 1)).toBe("88 rounds of findings sent back; 1 approach dropped");
   expect(v.timeline.length).toBe(records.length);
   expect(v.timeline.at(-1)!.costUsd).toBeCloseTo(v.numbers.cost.usd);
   expect(v.timeline.map(t => t.costUsd)).toEqual([...v.timeline.map(t => t.costUsd)].sort((a, b) => a - b));

@@ -108,7 +108,7 @@ test("brief: stale evidence and work judged unpinned are listed to look at again
   await k.lk.modelReview();
   k.files.set("spec.md", "v2");
   const text = await k.lk.brief();
-  expect(text).toMatch(/: stale: evidence judged here changed since; add it again/);
+  expect(text).toMatch(/: out of date: the work changed since it was reviewed; add the evidence again/);   // the cause, always (owner, 2026-12-02)
   expect(text).toContain(`${judgeName({ judge: { kind: "model", name: "review" } })} judged unpinned work (uncommitted changes)`);
 });
 

@@ -4,7 +4,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { runCommand } from "../../src/core/commands";
 import { rowName, STANDING, subjectOf, blueprintOf } from "../../src/core/records";
 import * as words from "../../src/core/words";
-import { BLUEPRINT, kit } from "../support/kit";
+import { BLUEPRINT, kit, says } from "../support/kit";
 
 const floor = /\bfloor\b/i, row = /\brows?\b/i;   // "row" is internal; a person reads "module"
 // Source text without comments and without Math.floor: what is left is strings and code.
@@ -119,6 +119,30 @@ test("words: live help, doctor, brief, item show and report say module, never ro
     const t = (await runCommand(k.lk, a)).text;
     expect([a, t.match(row)?.[0]]).toEqual([a, undefined]);
   }
+});
+
+// "out of date" replaces "stale" in everything a person reads, always with its cause (owner, 2026-12-02); the stored
+// status stays `stale`, so code compares that word and this guard reads only what is shown.
+const stale = /\bstale\b/i;
+const leaves = (x: unknown): string[] => typeof x === "string" ? [x] : x && typeof x === "object" ? Object.values(x).flatMap(leaves) : [];
+test("words: a person never reads stale: words.ts, the README and live brief, doctor, item show, trace, iter list and report say out of date, with the cause", async () => {
+  expect(literals("src/core/words.ts").filter(s => stale.test(s))).toEqual([]);
+  expect(readFileSync("README.md", "utf8")).not.toMatch(stale);
+  for (const v of Object.values(words)) for (const s of leaves(v)) expect(s).not.toMatch(stale);
+  const k = kit();
+  k.files.set(".loopkit/blueprint.json", BLUEPRINT); k.files.set("src/a.ts", "1");
+  await k.lk.newItem("an ask", ["a line"]);
+  await k.lk.startIteration("part");
+  await runCommand(k.lk, ["evidence", "add", "src/a.ts"]);
+  k.world.answer = says({ d1: "delivered" });
+  await runCommand(k.lk, ["review", "--model"]);
+  k.files.set("src/a.ts", "2");                                        // the work moves: the line is out of date
+  expect((await k.lk.state()).lines[0]!.status).toBe("stale");         // stored as before
+  const out = (await Promise.all([["brief"], ["doctor"], ["item", "show"], ["trace"], ["iter", "list"], ["report"], ["report", "--summary"], ["--help"]]
+    .map(a => runCommand(k.lk, a)))).map(r => r.text);
+  for (const t of out) expect(t.match(stale)?.[0]).toBeUndefined();
+  expect(out[0]).toContain("d1 a line: ⟳ out of date: the work changed since it was reviewed");
+  expect(out[3]).toContain("out of date: the work changed since it was reviewed");
 });
 
 test("words: a reason an older loopkit stored with an internal name is shown in plain words; the record keeps it", async () => {

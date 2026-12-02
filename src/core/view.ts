@@ -1,8 +1,9 @@
 import { attention } from "./brief";
-import { important, unpinned, type State, type Status } from "./derive";
+import { statusCause, unpinned, type State, type Status } from "./derive";
 import { authorOf, factsOf, type Author, type Facts } from "./evidence";
 import { baselines, counts, findingsOf, type Actor, type Evidence, type Judgement, type LkRecord, type Says } from "./records";
-import { COST_COUNTS, done, findings, judgeName, MARK, overturnCommand, overturnDoes, plainReason, RECORDED, reworkRounds, sinceFirst, usd, VOCABULARY, weight } from "./words";
+import { eta } from "./screen";
+import { COST_COUNTS, done, judgeName, left, overturnCommand, overturnDoes, plainReason, reworkSaid, sinceFirst, VOCABULARY, weight, type Need } from "./words";
 
 type Who = { kind: Actor["kind"]; name: string };
 export type ViewProvenance = ({ source: string } & Facts) | { source: string; note: string } | "unchecked";
@@ -14,49 +15,39 @@ export type ViewJudgement = { id: string; iteration: string; at: string; by: Who
   costUsd?: number; unpinned?: string; startedBy?: Judgement["startedBy"];
   counted: boolean;   // one its iteration's status is made of; the others are history
   unaccepted: boolean;   // feedback of a working blueprint not yet accepted: it counts for nothing
-  stale: boolean };
+  stale: boolean; cause?: string };   // cause: why it is out of date, in words
 export type ViewIteration = { id: string; title: string; at: string; by: Who; parents: string[]; alternativeTo?: string;
   alternatives: string[]; children: string[]; used: boolean; own: Status; status: Status;
   closed?: { id: string; as: "done" | "not-used"; why?: string; at: string; by: Who };
-  judgements: string[]; evidence: string[] };   // every one recorded on it, oldest first
+  judgements: string[]; evidence: string[];   // every one recorded on it, oldest first
+  cause?: string };                     // why its status is out of date, in words
 export type View = {
   outcome: { item: string; version: string; ask: string; approved: boolean; done: boolean; delivered: number; total: number;
     versions: { id: string; at: string; by: Who; approved: boolean; why?: string }[] };   // every version, oldest first
   // per line, the latest model and person judgement per iteration that speak to it since its text was set; `by` decides
-  lines: { id: string; text: string; status: State["lines"][number]["status"]; by?: string; judgements: string[] }[];
+  lines: { id: string; text: string; status: State["lines"][number]["status"]; by?: string; judgements: string[]; cause?: string }[];
   iterations: ViewIteration[];          // oldest first; the first is the root
   judgements: ViewJudgement[];          // oldest first
   evidence: ViewEvidence[];             // oldest first
   decisions: { id: string; at: string; by: Who; about: string; what: string; why?: string; links: string[] }[];   // oldest first
   withdrawals: State["withdrawals"];    // usage cost taken back, oldest first: by whom, how much, why, when
   usage: { id: string; at: string; by: Who; tokens: number; costUsd: number; corrects?: string; why?: string; withdrawn: boolean }[];   // oldest first
-  needsYou: string[]; offCourse: State["offCourse"]; findings: State["findings"];
+  needsYou: string[]; needs: Need[];   // Needs you, as sentences and as fields (kind, what, command, why, path): the page draws the fields
+  offCourse: State["offCourse"]; findings: State["findings"];
   agents: (State["agents"][number] & { overturn: string; does: string })[];   // Decided by agents, newest first, each with the command that overturns it and what that undoes
   look: string[];                      // evidence to look at again: stale, judged unpinned, provenance in conflict
   numbers: {
     outcome: { delivered: number; total: number; label: string };
     time: { hours: number; from?: string; to?: string; label: string };
     cost: { usd: number; withdrawnUsd: number; overBound: State["overBound"]; label: string };
-    rework: { findings: number; notUsed: number; label: string } };
+    rework: { findings: number; notUsed: number; label: string };
+    eta?: string };                     // time left as the status line says it ("ETA ~1h50m"); none when unknown or all delivered
   timeline: { at: string; kind: LkRecord["kind"]; iteration?: string; costUsd: number; status?: string }[];   // per record; costUsd adds up, withdrawn usage left out
   words: typeof VOCABULARY;             // the status words the page draws its labels from (words.ts)
 };
 
 const who = (a: Actor): Who => ({ kind: a.kind, name: a.name });
 
-/**
- * The four numbers as named rows, each saying what it counts: the md report, the summary and the terminal draw these;
- * the page draws `numbers` below, labelled from the same words.
- */
-export function numberRows(state: State): [string, string][] {
-  const n = state.numbers;
-  return [
-    ["Outcome", `${done(n.delivered, n.total)}, ${findings(important(state))}`],
-    ["Rework", `${reworkRounds(n.rework.findingRounds)}, ${n.rework.notUsed} ${MARK["not-used"].word}`],
-    ["Time", `${n.hours.toFixed(1)} hours ${sinceFirst(state.done)}`],
-    ["Cost", `${usd(n.costUsd)} ${RECORDED}`],
-  ];
-}
 
 /** Provenance as the page shows it: the facts parsed, else the note as written, else unchecked. */
 function provenanceOf(p: Evidence["provenance"]): ViewProvenance | undefined {
@@ -76,24 +67,24 @@ export function view(state: State, records: LkRecord[]): View {
   const base = baselines(records);   // a base run judged the base, not the work: left out
   const judgements = records.filter((r): r is Judgement => r.kind === "judgement" && !base.has(r.id));
   const evidence = records.filter((r): r is Evidence => r.kind === "evidence");
-  const { look } = attention(state, records);
+  const { look } = attention(state, records), ms = n.delivered < n.total ? eta(state, records) : undefined;
   let cost = 0;
   const withdrawn = new Set(state.withdrawals.map(w => w.corrects));
   return {
     outcome: { item: o.item, version: o.id, ask: o.ask, approved: o.approved, done: state.done, delivered: n.delivered, total: n.total,
       versions: records.flatMap(r => r.kind === "outcome" ? [{ id: r.id, at: r.at, by: who(r.by), approved: r.approved, ...(r.why !== undefined && { why: r.why }) }] : []) },
-    lines: state.lines.map(l => ({ id: l.line.id, text: l.line.text, status: l.status, ...(l.by && { by: l.by }), judgements: l.speak })),
-    iterations: state.iterations.map(({ iteration: i, closed, used, own, status, children }) => ({
+    lines: state.lines.map(l => ({ id: l.line.id, text: l.line.text, status: l.status, ...(l.by && { by: l.by }), judgements: l.speak, ...(l.cause && { cause: l.cause }) })),
+    iterations: state.iterations.map(it => ({ ...it, i: it.iteration, cause: statusCause(it) })).map(({ i, closed, used, own, status, children, cause }) => ({
       id: i.id, title: i.title, at: i.at, by: who(i.by), parents: i.parents, ...(i.alternativeTo && { alternativeTo: i.alternativeTo }),
       alternatives: state.iterations.filter(x => x.iteration.alternativeTo === i.id).map(x => x.iteration.id),
       children, used, own, status,
       ...(closed && { closed: { id: closed.id, as: closed.as, ...(closed.why !== undefined && { why: closed.why }), at: closed.at, by: who(closed.by) } }),
       judgements: judgements.filter(j => j.iteration === i.id).map(j => j.id),
-      evidence: evidence.filter(e => e.iteration === i.id).map(e => e.id) })),
+      evidence: evidence.filter(e => e.iteration === i.id).map(e => e.id), ...(cause && { cause }) })),
     judgements: judgements.map(j => ({ id: j.id, iteration: j.iteration, at: j.at, by: who(j.by), judge: { ...j.judge }, name: judgeName(j), status: counts(j),
       findings: findingsOf(j).map(f => `${weight(f.severity)}${plainReason(f.text)}`), extras: j.extras, lines: j.lines, evidence: j.evidence, ms: j.ms,
       ...(j.costUsd !== undefined && { costUsd: j.costUsd }), ...(j.unpinned && { unpinned: j.unpinned }), ...(j.startedBy && { startedBy: j.startedBy }),
-      counted: counted.has(j.id), unaccepted: fed.has(j.id), stale: stale.has(j.id) })),
+      counted: counted.has(j.id), unaccepted: fed.has(j.id), stale: stale.has(j.id), ...(state.outOfDate[j.id] && { cause: state.outOfDate[j.id] }) })),
     evidence: evidence.map(e => {
       const p = provenanceOf(e.provenance);
       return { id: e.id, iteration: e.iteration, at: e.at, by: who(e.by), what: e.what, address: e.address, hash: e.hash,
@@ -104,7 +95,7 @@ export function view(state: State, records: LkRecord[]): View {
     withdrawals: state.withdrawals,
     usage: records.flatMap(r => r.kind === "usage" ? [{ id: r.id, at: r.at, by: who(r.by), tokens: r.tokens, costUsd: r.costUsd,
       ...(r.corrects !== undefined && { corrects: r.corrects }), ...(r.why !== undefined && { why: r.why }), withdrawn: withdrawn.has(r.id) }] : []),
-    needsYou: state.needsYou, offCourse: state.offCourse, findings: state.findings, look,
+    needsYou: state.needsYou, needs: state.needs, offCourse: state.offCourse, findings: state.findings, look,
     agents: state.agents.map(d => ({ ...d, overturn: overturnCommand(d.id), does: overturnDoes(d.effect) })),
     numbers: {
       outcome: { delivered: n.delivered, total: n.total, label: done(n.delivered, n.total) },
@@ -112,7 +103,8 @@ export function view(state: State, records: LkRecord[]): View {
         label: sinceFirst(state.done) },
       cost: { usd: n.costUsd, withdrawnUsd: state.withdrawals.reduce((x, w) => x + w.usd, 0), overBound: state.overBound,
         label: COST_COUNTS },
-      rework: { findings: n.rework.findingRounds, notUsed: n.rework.notUsed, label: reworkRounds(n.rework.findingRounds) } },
+      rework: { findings: n.rework.findingRounds, notUsed: n.rework.notUsed, label: reworkSaid(n.rework.findingRounds, n.rework.notUsed) },
+      ...(ms !== undefined && { eta: left(ms) }) },
     timeline: records.filter(r => !base.has(r.id)).map(r => {
       cost += r.kind === "judgement" || (r.kind === "usage" && !withdrawn.has(r.id)) ? r.costUsd ?? 0 : 0;
       const iteration = r.kind === "iteration" ? r.id : "iteration" in r ? r.iteration : undefined;

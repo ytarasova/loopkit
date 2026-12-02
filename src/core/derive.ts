@@ -3,28 +3,36 @@ import { listed } from "./graph";
 import { capped, TURN_COST_BOUND_USD } from "./judge";
 import { current } from "./outcome";
 import { baselines, counts, findingsOf, rowName, STANDING, subjectOf, blueprintOf, unaccepted, type Close, type Decision, type Evidence, type Iteration, type Judgement, type Line, type LkRecord, type Outcome, type Usage } from "./records";
-import { agentDecision, approved, BLUEPRINT_CHANGED, blueprintDiffers, blueprintLost, LOST_JUDGES, blueprintToAccept, judgeName, LINE, overLimit, OVERTURN, plainReason, removesCharge, sameFailure, usd, VERIFIED, waitsOnPerson, weight } from "./words";
+import { approved, LOST_JUDGES, blueprintToAccept, foundBy, judgeName, LINE, NEED, OVERTURN, outOfDateBecause, plainReason, removesCharge, sameFailure, usd, VERIFIED, weight, withCause, type Need } from "./words";
 
 export type Status = "clean" | "findings" | "stale" | "unchecked" | "not-yet";
 // by = the deciding judgement's id; speak = the model and person judgements that speak to it since its text was set,
 // the latest per iteration and judge, in store order; waits "person": a line that needs a person, which another judge
-// says is delivered (rule 8), so only a person's judgement is left to do
-export type LineState = { line: Line; status: "delivered" | "findings" | "stale" | "not-yet"; waits?: "person"; by?: string; speak: string[] };
-// judgements: the counted ones its own status is made of (a model's left out while a person's stands)
-export type IterState = { iteration: Iteration; closed?: Close; used: boolean; own: Status; status: Status; children: string[]; judgements: string[] };
+// says is delivered (rule 8), so only a person's judgement is left to do; cause: why it is out of date, in words
+export type LineState = { line: Line; status: "delivered" | "findings" | "stale" | "not-yet"; waits?: "person"; by?: string; speak: string[]; cause?: string };
+// judgements: the counted ones its own status is made of (a model's left out while a person's stands); cause: why its
+// status is out of date, in words (its own judgement's, else a part's)
+export type IterState = { iteration: Iteration; closed?: Close; used: boolean; own: Status; status: Status; children: string[]; judgements: string[]; cause?: string };
 export type State = { outcome: Outcome; lines: LineState[]; iterations: IterState[];      // oldest first; iterations[0] is the root
   decisions: Decision[];                                                  // oldest first, the author in `by`
   findings: { iteration: string; judgement: string; text: string; severity?: "nit" | "pre-existing" }[];   // open findings of counted judgements, newest first; a nit or pre-existing one says its word in text
   notUsed: { iteration: Iteration; why: string }[];                       // closed not-used, with the close's why
   withdrawals: Withdrawal[];                                              // oldest first; one a person overturned is not one
   overBound: { id: string; usd: number; bound: number }[];                // usage over the turn-cost bound, not withdrawn
-  done: boolean; offCourse: { iteration: string; text: string }[];         // newest first, by the judgement's position
+  done: boolean; offCourse: OffCourse[];                                  // newest first, by the judgement's position
   needsYou: string[];          // what only a person can do: approve the outcome, accept the blueprint, answer what cannot be undone
+  needs: Need[];               // the same rows as fields (kind, what, command, why, path): the page draws these
   agents: Decided[];           // Decided by agents, newest first: each counts already; a person may confirm or overturn it
   unaccepted: string[];        // judgements of a working blueprint not accepted: the latest per iteration, judge and module, in store order; they count for nothing
   pending?: string;            // the working blueprint's hash, when a person has not accepted it
   stale: string[];                                                        // judgements stale now: on an open iteration, evidence moved or went unseen
+  outOfDate: Record<string, string>;                                      // each of those, by id: why, in words
   numbers: { delivered: number; total: number; rework: { notUsed: number; findingRounds: number }; hours: number; costUsd: number } };
+/**
+ * One thing off course, on `iteration`, as one line (`text`). Unasked work also says what it was and who found it, in
+ * words, with the finding judgement's path, so a page links it.
+ */
+export type OffCourse = { iteration: string; text: string; unasked?: { what: string; found: string; judgement: string } };
 /** A usage record's cost taken back: by the usage record `id`, of the record `corrects`, with who, why and when. */
 export type Withdrawal = { id: string; corrects: string; usd: number; by: string; why: string; at: string };
 /** What an agent decided, as Decided by agents lists it: the record (a decision, or a usage record taking a cost back), what it is about, what, why, who, when. */
@@ -44,8 +52,12 @@ const ORDER: Status[] = ["findings", "stale", "unchecked", "not-yet", "clean"];
 const worst = (ss: Status[]): Status => ORDER.find(s => ss.includes(s)) ?? "clean";
 export const judge = judgeName;
 /** A line's status, a judgement's or an iteration's, as the plain text says it: its mark and its word. */
-export const lineWord = (s: LineState["status"]) => `${LINE[s].mark} ${LINE[s].word}`;
-export const verifiedWord = (s: Status) => `${VERIFIED[s].mark} ${VERIFIED[s].word}`;
+export const lineWord = (s: LineState["status"], cause?: string) => `${LINE[s].mark} ${withCause(LINE[s].word, cause)}`;
+export const verifiedWord = (s: Status, cause?: string) => `${VERIFIED[s].mark} ${withCause(VERIFIED[s].word, cause)}`;
+/** Why an iteration's status is out of date; none when its status is another. */
+export const statusCause = (i: IterState) => i.status === "stale" ? i.cause : undefined;
+/** An iteration's status in words, with its cause when it is out of date. */
+export const iterWord = (i: IterState) => withCause(VERIFIED[i.status].word, statusCause(i));
 /** What a judgement says of a line, in the line's words: delivered, contradicted, not yet. */
 export const saysWord = (s: "delivered" | "not-yet" | "contradicted") => LINE[s === "contradicted" ? "findings" : s].word;
 
@@ -89,16 +101,22 @@ export function derive(records: LkRecord[], now: Now): State {
   const pair = (e: Evidence) => `${e.address}\n${e.hash}`;
   const under = new Map<string, Evidence[]>();
   const underOf = (it: string) => under.get(it) ?? under.set(it, evidenceUnder(records, it).filter(e => e.what !== "tree")).get(it)!;
-  const stale = (j: Judgement) => {
-    if (!open.has(j.iteration)) return false;
+  // Why a judgement is stale, in words; undefined when it is not.
+  const why = new Map<string, string | undefined>();
+  const staleWhy = (j: Judgement): string | undefined => {
+    if (why.has(j.id)) return why.get(j.id);
+    const because = (w?: Parameters<typeof outOfDateBecause>[0]) => { const c = w && outOfDateBecause(w, j.judge.kind === "check"); why.set(j.id, c); return c; };
+    if (!open.has(j.iteration)) return because();
     const named = j.evidence.map(id => evidence.get(id));
-    if (named.some(e => !e || (e.version === undefined && now.hashes.get(e.id) !== e.hash))) return true;
+    if (named.some(e => !e || (e.version === undefined && now.hashes.get(e.id) === null))) return because("gone");
+    if (named.some(e => e!.version === undefined && now.hashes.get(e!.id) !== e!.hash)) return because("changed");
     const saw = new Set(named.map(e => pair(e!))), under = underOf(j.iteration);
     const unseen = under.some(e => at(e.id) > at(j.id) && !saw.has(pair(e)));
-    if (j.judge.kind === "person") return !under.length || unseen;
+    if (j.judge.kind === "person") return because(!under.length ? "nothing" : unseen ? "added" : undefined);
     const ofState = j.judge.kind === "check" || (named.length > 0 && named.every(e => e!.what === "tree"));
-    return !ofState && unseen;
+    return because(!ofState && unseen ? "added" : undefined);
   };
+  const stale = (j: Judgement) => staleWhy(j) !== undefined;
   // Only important findings count (rule 6): a judgement with nits or pre-existing findings alone counts as clean.
   const effective = (j: Judgement): Status => counts(j) === "findings" ? "findings" : stale(j) ? "stale" : counts(j);
 
@@ -121,8 +139,11 @@ export function derive(records: LkRecord[], now: Now): State {
       const joined = mine.some(j => j.judge.kind !== "check" && rowName(j) === "review" && at(j.id) > last);
       status = worst([own, ...kids.map(c => states.get(c.iteration.id)!.status), joined ? "clean" : "not-yet"]);
     }
+    // Why it is out of date: its own stale judgement's cause, else the first stale part's.
+    const cause = own === "stale" ? feed.map(staleWhy).find(Boolean)
+      : status === "stale" ? kids.map(c => states.get(c.iteration.id)!).find(c => c.status === "stale")?.cause : undefined;
     states.set(iteration.id, { iteration, ...(closed && { closed }), used: u, own, status,
-      children: kids.map(c => c.iteration.id), judgements: feed.map(j => j.id) });
+      children: kids.map(c => c.iteration.id), judgements: feed.map(j => j.id), ...(cause && { cause }) });
   }
   const iterations = its.map(i => states.get(i.iteration.id)!);
 
@@ -139,11 +160,13 @@ export function derive(records: LkRecord[], now: Now): State {
     const status = says === "contradicted" ? "findings" : stale(d) ? "stale" : counts(d) === "clean" ? "delivered" : "not-yet";
     // Rule 8: a line that needs a person is not delivered by anyone else's judgement; it waits on the person.
     if (status === "delivered" && line.needs === "person" && d.judge.kind !== "person") return { line, status: "not-yet", waits: "person", by: d.id, speak: ids };
-    return { line, status, by: d.id, speak: ids };
+    return { line, status, by: d.id, speak: ids, ...(status === "stale" && { cause: staleWhy(d)! }) };
   });
 
   const title = (id: string) => `${id} ${states.get(id)?.iteration.title ?? ""}`;
-  const off = (j: Judgement, text: string) => ({ at: at(j.id), iteration: j.iteration, text });
+  const off = (j: Judgement, text: string, unasked?: OffCourse["unasked"]) => ({ at: at(j.id), iteration: j.iteration, text, ...(unasked && { unasked }) });
+  // Unasked work names the review that found it in words, then its path (owner, Task 19 leftovers).
+  const unasked = (j: Judgement, x: string) => off(j, `${title(j.iteration)}: unasked: ${x}; ${foundBy(j)} (${j.id})`, { what: x, found: foundBy(j), judgement: j.id });
   // A record is answered by a person's decision after it about that record, or about `also` when given (a standing
   // subject; the record a withdrawal corrects): never by any other later record of a person's. Overturned: such a
   // decision says overturn, which undoes it; a confirm leaves it as it is.
@@ -152,7 +175,7 @@ export function derive(records: LkRecord[], now: Now): State {
   // A usage record that corrects another withdraws its cost, when it names a usage record of this item not yet
   // withdrawn and says why (its own why, else a decision about either record), unless a person overturned it: then the
   // charge stands again. Any other is ignored and shown.
-  const withdrawals: Withdrawal[] = [], ignored: { at: number; iteration: string; text: string }[] = [];
+  const withdrawals: Withdrawal[] = [], ignored: (OffCourse & { at: number })[] = [];
   for (const r of records) {
     if (r.kind !== "usage" || r.corrects === undefined || overturned(r.id, r.corrects)) continue;
     const target = byId.get(r.corrects);
@@ -179,7 +202,7 @@ export function derive(records: LkRecord[], now: Now): State {
   ].sort((a, b) => at(b.id) - at(a.id));
   const offCourse = [
     ...ignored,
-    ...counted.filter(j => j.judge.kind === "model" && !kept(j)).flatMap(j => j.extras.map(x => off(j, `${title(j.iteration)}: unasked (${judge(j)} ${j.id}): ${x}`))),
+    ...counted.filter(j => j.judge.kind === "model" && !kept(j)).flatMap(j => j.extras.map(x => unasked(j, x))),
     ...counted.flatMap(j => j.lines.filter(s => s.says === "contradicted").map(s => off(j, `${s.id} contradicted by ${judge(j)} on ${title(j.iteration)}`))),
     ...[...used].flatMap(id => {
       const by = new Map<string, Judgement[]>();
@@ -191,7 +214,7 @@ export function derive(records: LkRecord[], now: Now): State {
         return same ? [off(three[2]!, sameFailure(title(id), judge(three[0]!)))] : [];
       });
     }),
-  ].sort((a, b) => b.at - a.at).map(({ iteration, text }) => ({ iteration, text }));
+  ].sort((a, b) => b.at - a.at).map(({ at: _, ...x }): OffCourse => x);
 
   // Withdrawn usage counts for nothing; one turn above the bound is counted but shown, not trusted.
   const withdrawn = new Set(withdrawals.map(w => w.corrects));
@@ -207,23 +230,24 @@ export function derive(records: LkRecord[], now: Now): State {
   // Needs you holds only what a person alone can do (owner, 2026-12-02): approve the outcome, deliver a line that needs a
   // person, accept an edit to the blueprint, and answer a decision about a standing subject (the store's history cannot
   // be undone); then what loopkit cannot trust: records it cannot read, a turn charged over the limit.
-  const needsYou = [
-    ...(o.approved ? [] : [`the outcome is not approved (version ${o.id}): the owner runs loopkit item approve --version ${o.id}; an agent cannot`]),
+  const needs: Need[] = [
+    ...(o.approved ? [] : [NEED.approve(o.id)]),
     // A line that waits on a person (rule 8): one row each, with the command that delivers it.
-    ...lines.filter(l => l.waits === "person").map(l => waitsOnPerson(l.line.id, l.line.text)),
+    ...lines.filter(l => l.waits === "person").map(l => NEED.person(l.line.id, l.line.text)),
     // A decision about a standing subject by anyone but a person, whatever its iteration's state (rule 7), until a
     // person answers it: a decision about it, or about that subject.
     ...decisions.filter(d => STANDING.includes(d.about) && d.by.kind !== "person" && !answered(d.id, d.about))
-      .map(d => agentDecision(d.id, d.by.name, d.about, d.what)),
+      .map(d => NEED.decision(d.id, d.by.name, d.about, d.what)),
     // One blueprint change is one row: a working blueprint that differs says it (with its hash); else the history's flag.
-    ...(now.lost ? [blueprintLost(now.lost.hash, now.lost.judges)] : []),
-    ...(now.differs ? [blueprintDiffers(now.differs.what, now.differs.hash, now.accepted)]
+    ...(now.lost ? [NEED.lost(now.lost.hash, now.lost.judges)] : []),
+    ...(now.differs ? [NEED.differs(now.differs.what, now.differs.hash, now.accepted)]
       // The history flag clears on a person's decision about the blueprint here, or an acceptance in any item, after the change.
       : before && !decisions.some(d => d.by.kind === "person" && at(d.id) > at(before.id) && d.about === "blueprint")
-        && !(now.accepted && Date.parse(now.accepted.at) > Date.parse(before.at)) ? [BLUEPRINT_CHANGED] : []),
-    ...(now.skipped ? [`${now.skipped} unreadable records`] : []),
-    ...suspect.map(u => overLimit(u.costUsd, bound)),
+        && !(now.accepted && Date.parse(now.accepted.at) > Date.parse(before.at)) ? [NEED.changed()] : []),
+    ...(now.skipped ? [NEED.unreadable(now.skipped)] : []),
+    ...suspect.map(u => NEED.charge(u.id, u.costUsd, bound)),
   ];
+  const needsYou = needs.map(n => n.text);
 
   const done = o.approved && lines.every(l => l.status === "delivered")
     && iterations.every(i => !i.used || (i.closed?.as === "done" && i.status === "clean"));
@@ -235,8 +259,9 @@ export function derive(records: LkRecord[], now: Now): State {
       ...(f.severity && f.severity !== "important" && { severity: f.severity }) })));
   const time = (r?: LkRecord) => r ? Date.parse(r.at) : now.at.getTime();
   return {
-    outcome: o, lines, iterations, findings, done, offCourse, needsYou, agents, unaccepted: fed.map(j => j.id), ...(now.differs && { pending: now.differs.hash }),
+    outcome: o, lines, iterations, findings, done, offCourse, needsYou, needs, agents, unaccepted: fed.map(j => j.id), ...(now.differs && { pending: now.differs.hash }),
     decisions, withdrawals, overBound: suspect.map(u => ({ id: u.id, usd: u.costUsd, bound })), stale: judgements.filter(stale).map(j => j.id),
+    outOfDate: Object.fromEntries(judgements.flatMap(j => { const c = staleWhy(j); return c ? [[j.id, c]] : []; })),
     notUsed: iterations.filter(i => i.closed?.as === "not-used").map(i => ({ iteration: i.iteration, why: i.closed!.why ?? "" })),
     numbers: {
       delivered: lines.filter(l => l.status === "delivered").length, total: lines.length,
@@ -257,14 +282,14 @@ export function derive(records: LkRecord[], now: Now): State {
  */
 export function refusal(s: State, records: LkRecord[], id: string): string[] {
   const it = s.iterations.find(i => i.iteration.id === id)!;
-  const short = it.iteration.parents.length ? [] : s.lines.filter(l => l.status !== "delivered").map(l => `${l.line.id}: ${LINE[l.status].word}`);
+  const short = it.iteration.parents.length ? [] : s.lines.filter(l => l.status !== "delivered").map(l => `${l.line.id}: ${withCause(LINE[l.status].word, l.cause)}`);
   if (it.status === "clean" && !short.length) return [];
   const counted = records.filter((r): r is Judgement => r.kind === "judgement" && it.judgements.includes(r.id));
   const findings = counted.filter(j => counts(j) !== "clean").flatMap(j => findingsOf(j).map(f => `${judge(j)} (${VERIFIED[counts(j)].word}): ${weight(f.severity)}${plainReason(f.text)}`));
-  if (it.own === "stale") findings.push("stale: evidence judged here has changed since it was added; add it again");
+  if (it.own === "stale") findings.push(`${withCause(VERIFIED.stale.word, it.cause)}; add the evidence again`);
   for (const c of s.iterations.filter(c => it.children.includes(c.iteration.id) && c.status !== "clean"))
-    findings.push(`part ${c.iteration.id} ${c.iteration.title}: ${VERIFIED[c.status].word}`);
-  if (it.status !== "clean" && !findings.length) findings.push(`the iteration is ${VERIFIED[it.status].word}`);
+    findings.push(`part ${c.iteration.id} ${c.iteration.title}: ${withCause(VERIFIED[c.status].word, statusCause(c))}`);
+  if (it.status !== "clean" && !findings.length) findings.push(`the iteration is ${withCause(VERIFIED[it.status].word, statusCause(it))}`);
   return [...findings, ...short, ...(s.pending !== undefined ? [blueprintToAccept(s.pending)] : [])];
 }
 
@@ -307,17 +332,17 @@ export const minor = (j: Judgement) => (["pre-existing", "nit"] as const).map(w 
  */
 export function trace(state: State, records: LkRecord[]): string {
   const byId = new Map(records.map(r => [r.id, r]));
-  const where = (i: IterState) => `${i.closed?.as === "done" ? "closed" : "open"}, ${verifiedWord(i.status)}`;
+  const where = (i: IterState) => `${i.closed?.as === "done" ? "closed" : "open"}, ${verifiedWord(i.status, statusCause(i))}`;
   const why = [
     ...(state.outcome.approved ? [] : [`the outcome is ${approved(false)}`]),
-    ...state.lines.filter(l => l.status !== "delivered").map(l => `${l.line.id} ${lineWord(l.status)}`),
+    ...state.lines.filter(l => l.status !== "delivered").map(l => `${l.line.id} ${lineWord(l.status, l.cause)}`),
     ...state.iterations.filter(i => i.used && !(i.closed?.as === "done" && i.status === "clean")).map(i => `${i.iteration.id} ${where(i)}`),
   ];
   const out = [state.done ? "Done" : `Not done: ${why.join("; ")}`, state.outcome.ask,
     `  version ${state.outcome.id}, ${approved(state.outcome.approved)}`];
   const spoke = new Set<string>();
-  for (const { line, status } of state.lines) {
-    out.push(`  ${line.id} ${line.text}: ${lineWord(status)}`);
+  for (const { line, status, cause } of state.lines) {
+    out.push(`  ${line.id} ${line.text}: ${lineWord(status, cause)}`);
     const speak = state.lines.find(l => l.line === line)!.speak.map(id => byId.get(id) as Judgement);
     for (const it of state.iterations.filter(i => i.used && speak.some(j => j.iteration === i.iteration.id))) {
       spoke.add(it.iteration.id);

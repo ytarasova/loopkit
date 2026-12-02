@@ -1,7 +1,7 @@
-import { important, judge, lineWord, type IterState, type State } from "./derive";
+import { important, iterWord, judge, lineWord, type IterState, type State } from "./derive";
 import { authorOf } from "./evidence";
 import { counts, findingsOf, rowName, type Evidence, type Judgement, type LkRecord } from "./records";
-import { NO_VERDICT, approved, closedAs, decidedByAgent, decisionLine, done, findings as findingsWord, isDone, LINE, NEEDS_OWNER, plainReason, removedCharge, TITLE, VERIFIED, weight } from "./words";
+import { NO_VERDICT, approved, closedAs, decidedByAgent, decisionLine, done, findings as findingsWord, isDone, LINE, NEEDS_OWNER, plainReason, removedCharge, TITLE, VERIFIED, weight, withCause } from "./words";
 
 /** One line, at most 240 characters. */
 const one = (s: string) => {
@@ -52,7 +52,7 @@ export function attention(state: State, records: LkRecord[]): { findings: Attent
   const latest = new Map<string, Evidence>();
   for (const r of records) if (r.kind === "evidence") latest.set(r.address, r);
   const look = [
-    ...open.filter(i => i.own === "stale").map(i => `${i.iteration.id}: stale: evidence judged here changed since; add it again`),
+    ...open.filter(i => i.own === "stale").map(i => `${i.iteration.id}: ${withCause(VERIFIED.stale.word, i.cause)}; add the evidence again`),
     ...counted.filter(j => j.unpinned).map(j => `${j.iteration}: ${judge(j)} judged unpinned work (${j.unpinned})`),
     ...[...latest.values()].filter(e => authorOf(records, e) === "conflict")
       .map(e => `${e.address}: provenance conflict: the source says a person wrote it; an agent made records here`),
@@ -101,7 +101,7 @@ export function placeOf(state: State, focused?: string) {
  */
 export function brief(state: State, records: LkRecord[], focused?: string): string {
   const o = state.outcome, pos = new Map(records.map((r, i) => [r.id, i]));
-  const label = (i: IterState) => `${i.iteration.id} ${i.iteration.title} (${VERIFIED[i.status].word})`;
+  const label = (i: IterState) => `${i.iteration.id} ${i.iteration.title} (${iterWord(i)})`;
   const { focused: f, above, next, root, also, short } = placeOf(state, focused);
   const C = BRIEF_CAPS;
   const where = [
@@ -122,7 +122,7 @@ export function brief(state: State, records: LkRecord[], focused?: string): stri
   const asked = o.ask.split("\n");
   const sections: Record<typeof BRIEF_ORDER[number], string[]> = {
     ask: [`## ${TITLE.ask}`, ...asked.slice(0, C.ask).map(l => l.slice(0, 240)), ...(asked.length > C.ask ? ["… (loopkit item show)"] : [])],
-    done: [`## ${TITLE.done}`, ...list(state.lines.map(l => `${l.line.id} ${l.line.text}: ${lineWord(l.status)}`), C.done, "loopkit trace")],
+    done: [`## ${TITLE.done}`, ...list(state.lines.map(l => `${l.line.id} ${l.line.text}: ${lineWord(l.status, l.cause)}`), C.done, "loopkit trace")],
     needs: [`## ${NEEDS_OWNER}`, ...list(state.needsYou, C.needs, REPORT)],
     agents: [`## ${TITLE.agents}, newest first`, ...list(agentLines(state), C.agents, REPORT)],
     offCourse: [`## ${TITLE.offCourse}, newest first`, ...list(state.offCourse.slice(0, C.offCourse).map(x => x.text), C.offCourse, REPORT),

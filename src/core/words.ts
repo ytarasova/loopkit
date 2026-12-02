@@ -7,16 +7,32 @@ import { rowName, type Judgement } from "./records";
 export type Shown = { word: string; mark: string; ascii: string };
 const as = (word: string, mark: string, ascii: string): Shown => ({ word, mark, ascii });
 
+/**
+ * What a judgement judged moved since: "out of date" (owner, 2026-12-02), always with its cause. The stored status
+ * stays `stale`; a person never reads that word.
+ */
+export const OUT_OF_DATE = "out of date";
 /** A done-when line's status. */
 export const LINE = {
   delivered: as("delivered", "✓", "+"), "not-yet": as("not yet", "○", "o"),
-  findings: as("contradicted", "✗", "x"), stale: as("stale", "⟳", "~"),
+  findings: as("contradicted", "✗", "x"), stale: as(OUT_OF_DATE, "⟳", "~"),
 } as const;
 /** A judgement's, or an iteration's, verification. */
 export const VERIFIED = {
-  clean: as("verified", "✓", "+"), findings: as("not verified", "✗", "x"), stale: as("stale", "⟳", "~"),
+  clean: as("verified", "✓", "+"), findings: as("not verified", "✗", "x"), stale: as(OUT_OF_DATE, "⟳", "~"),
   unchecked: as("not verified: no verdict", "?", "?"), "not-yet": as("not yet", "○", "o"),
 } as const;
+/**
+ * Why a judgement is out of date, said after the word: what it judged changed, is gone, or new work came after it; a
+ * person's review that saw no evidence judged nothing. A check was checked, any other judgement reviewed.
+ */
+export const outOfDateBecause = (why: "changed" | "gone" | "added" | "nothing", check: boolean) => {
+  const was = check ? "checked" : "reviewed";
+  return { changed: `the work changed since it was ${was}`, gone: `evidence it ${was} is gone`, added: `new work was added since it was ${was}`,
+    nothing: "the review saw no evidence" }[why];
+};
+/** A status word with its cause where it has one: "out of date: the work changed since it was reviewed". */
+export const withCause = (word: string, cause?: string) => cause ? `${word}: ${cause}` : word;
 /** Other marks a screen draws beside a word. */
 export const MARK = {
   "needs-you": as("needs you", "⚑", "!"), "not-used": as("closed, not used", "–", "-"), ok: as("ok", "✓", "+"), info: as("", "•", "*"),
@@ -76,11 +92,12 @@ export const overturnDoes = (e: Undoes) => typeof e === "object"
 /** What a person does instead when an overturn undoes nothing, said after the command. */
 const instead = (e: Undoes) => e === "line" ? "; to undo it, change the line back with loopkit item change" : "";
 /**
- * An agent's decision as Decided by agents lists it: its path, what it is about where the path does not say, who,
- * when, what an overturn does and the command, before what was decided and why, which may be cut.
+ * An agent's decision as Decided by agents lists it (owner, 2026-12-02): what was decided and why first; then who,
+ * when and its path, with what it is about where the path does not say; then the command that overturns it and what
+ * that undoes.
  */
 export const decidedByAgent = (d: { id: string; about: string; what: string; why?: string; by: string; at: string; effect: Undoes }) =>
-  `${d.id}${aboutPart(d.id, d.about)} by ${d.by}, ${when(d.at)} (${overturnDoes(d.effect)}: ${overturnCommand(d.id)}${instead(d.effect)}): ${d.what}; why: ${d.why ?? "(none given)"}`;
+  `${d.what}; why: ${d.why ?? "(none given)"}; by ${d.by}, ${when(d.at)} (${d.id}${aboutPart(d.id, d.about)}); ${overturnCommand(d.id)}: ${overturnDoes(d.effect)}${instead(d.effect)}`;
 /** The one command that overturns a decision, or a cost taken back. */
 export const overturnCommand = (id: string) => `loopkit decide ${id} ${OVERTURN} --why <text>`;
 /** A cost an agent took back, as Decided by agents says what was decided. */
@@ -108,6 +125,8 @@ export const engagedAs = (kind: string, on: string[], mode: keyof typeof MODE) =
 export const verified = (when: string) => `verified ${when}`;
 export const VERIFYING = "verifying…";
 export const reworkRounds = (n: number) => plural(n, "rework round");
+/** Rework as the page says it, in words (owner, 2026-12-02): "88 rounds of findings sent back; 1 approach dropped". */
+export const reworkSaid = (rounds: number, notUsed: number) => `${plural(rounds, "round")} of findings sent back; ${plural(notUsed, "approach", "approaches")} dropped`;
 /** What the time counts: from the first record, to done or to now. */
 export const sinceFirst = (isDone: boolean) => isDone ? "from the first record to done" : "since the first record";
 /** Said beside the cost: it is what was recorded; COST_COUNTS says so in full where there is room. */
@@ -253,5 +272,46 @@ export const SHOW = { up: "Up", details: "Details", parts: "Parts", setBy: "set 
   started: "started", address: "address", hash: "hash", version: "version", note: "note", provenance: "provenance", unchecked: "unchecked",
   extra: "extra", evidence: "evidence", by: "by", about: "about", why: "why", links: "links", corrects: "corrects", ask: "ask", token: "token" } as const;
 
+/**
+ * A Needs you row as fields (Task 10c): what it is about (its kind, a chip), one plain line of what to do, the one
+ * command that answers it, why, and the path it opens. `text` is the same row as one sentence, for the brief, the md
+ * report and the terminal, and is what the status line counts.
+ */
+export type Need = { kind: keyof typeof NEED_KIND; what: string; command?: string; why: string; path?: string; text: string };
+/** The chip a Needs you row wears. */
+export const NEED_KIND = { approve: "approve", review: "review", decision: "decision", blueprint: "blueprint", records: "records", charge: "charge" } as const;
+const ACCEPT = (hash: string) => `loopkit decide ${SUBJECT} ${acceptBlueprint(hash)} --why <text>`;
+/** Each kind of Needs you row, in fields and as its sentence. */
+export const NEED = {
+  approve: (version: string): Need => ({ kind: "approve", what: `Approve outcome version ${version}`, command: `loopkit item approve --version ${version}`,
+    why: "done is judged against an approved outcome; only a person approves it, an agent cannot", path: version,
+    text: `the outcome is not approved (version ${version}): the owner runs loopkit item approve --version ${version}; an agent cannot` }),
+  person: (line: string, text: string): Need => ({ kind: "review", what: `Review ${line} yourself: ${text}`, command: `loopkit review --person --delivered ${line}`,
+    why: "a model's review says it is delivered; only a person's review delivers this line", path: line, text: waitsOnPerson(line, text) }),
+  decision: (id: string, by: string, about: string, what: string): Need => {
+    const hash = about === SUBJECT && what.startsWith(acceptBlueprint("")) ? what.slice(acceptBlueprint("").length) : undefined;
+    return hash !== undefined
+      ? { kind: "blueprint", what: `Accept the blueprint (hash ${hash})`, command: ACCEPT(hash), why: `${by} decided to accept it (${id}); only a person accepts the blueprint`, path: id, text: agentDecision(id, by, about, what) }
+      : { kind: "decision", what: `Confirm or overturn ${by}'s decision about ${about}: ${what}`, command: `loopkit decide ${id} confirm --why <text>`,
+        why: `a decision about the ${about} waits on a person; one by ${by} decides nothing there`, path: id, text: agentDecision(id, by, about, what) };
+  },
+  lost: (hash: string, judges: (typeof LOST_JUDGES)[keyof typeof LOST_JUDGES]): Need => ({ kind: "blueprint", what: `Accept a blueprint: the one accepted last (hash ${hash}) cannot be read`,
+    command: ACCEPT("<hash>"), why: `until a person accepts one, ${judges} judges`, text: blueprintLost(hash, judges) }),
+  differs: (what: string, hash: string, accepted?: { item: string; path: string }): Need => ({ kind: "blueprint", what: `Accept the blueprint (hash ${hash})`, command: ACCEPT(hash),
+    why: `the working blueprint differs from the blueprint in use (${what}); until a person accepts it, its modules give feedback that counts for nothing${accepted ? `; the one in use was ${acceptedAt(accepted)}` : ""}`,
+    text: blueprintDiffers(what, hash, accepted) }),
+  changed: (): Need => ({ kind: "blueprint", what: "Accept the changed blueprint", command: `loopkit decide ${SUBJECT} <what> --why <text>`,
+    why: "the blueprint changed; it takes effect once a person accepts it", text: BLUEPRINT_CHANGED }),
+  unreadable: (n: number): Need => ({ kind: "records", what: `${plural(n, "record")} cannot be read`, why: "loopkit leaves them out of everything it shows; look at the store",
+    text: `${n} unreadable records` }),
+  charge: (id: string, charged: number, limit: number): Need => ({ kind: "charge", what: `Check a turn charged ${usd(charged)}`, why: `more than the ${usd(limit)} limit a turn may cost`,
+    path: id, text: overLimit(charged, limit) }),
+};
+
+/** Who found a piece of unasked work, in words, for Off course: "found by the model review". */
+export const foundBy = (j: Pick<Judgement, "judge">) =>
+  `found by ${j.judge.kind === "person" ? `your ${rowName(j)}` : `the model review${rowName(j) === "review" ? "" : ` ${rowName(j)}`}`}`;
+
 /** The status words the page draws its labels from, through the view. */
-export const VOCABULARY = { line: LINE, verified: VERIFIED, mark: MARK, path: PATH_WORD, notAccepted: NOT_ACCEPTED, agents: TITLE.agents } as const;
+export const VOCABULARY = { line: LINE, verified: VERIFIED, mark: MARK, path: PATH_WORD, notAccepted: NOT_ACCEPTED, agents: TITLE.agents,
+  title: TITLE, needKind: NEED_KIND, terms: TERMS, noVerdict: NO_VERDICT } as const;
