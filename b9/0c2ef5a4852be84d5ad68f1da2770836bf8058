@@ -1,0 +1,147 @@
+src/core/brief.ts
+  s_92506c86bcef8d::t_db78ceed39c8ac 105
+  s_92506c86bcef8d::t_0a7bfa36ff2efa 119
+  s_92506c86bcef8d::t_da051fee1edfb0 12-13
+  s_92506c86bcef8d::t_e3f56816e984e4 17
+  s_92506c86bcef8d::t_e0e1c6376168be 1,4
+  s_92506c86bcef8d::t_90fe14abaa1deb 84
+test/adapters/report-page.test.ts
+  s_92506c86bcef8d::t_3109367dc3885f 59-68
+  s_92506c86bcef8d::t_440a1580aadf90 7
+src/core/view.ts
+  s_92506c86bcef8d::t_d77c795194308b 37
+  s_92506c86bcef8d::t_7bf9ed17d87246 98
+  s_92506c86bcef8d::t_61d0d8fba92ff2 91
+  s_92506c86bcef8d::t_aa4d9127d7116b 86
+  s_92506c86bcef8d::t_04774727d75976 5
+mod/types/index.d.ts
+  s_92506c86bcef8d::t_a9d147b0dfbe79 5-6,10-11
+src/adapters/report-page.ts
+  s_92506c86bcef8d::t_3e106e3ff0f1a2 371
+  s_92506c86bcef8d::t_66ac28da053d59 427
+  s_92506c86bcef8d::t_70649d6fafd904 288-289,291-294
+  s_92506c86bcef8d::t_2716563c1a66ba 428
+  s_92506c86bcef8d::t_a7580b890f0f13 818-830
+  s_92506c86bcef8d::t_8019c757a3f249 419
+  s_92506c86bcef8d::t_f04a73688e7469 331
+  s_92506c86bcef8d::t_e06f1f25e29a02 422
+  s_92506c86bcef8d::t_d4f0be92678102 430
+  s_92506c86bcef8d::t_b4c787e9090df3 810
+src/core/derive.ts
+  s_92506c86bcef8d::t_2eae3cf50d8993 32-35
+  s_92506c86bcef8d::t_d674cc967371c2 235,237-238,242,245
+  s_92506c86bcef8d::t_0a70068445344f 36-37
+  s_92506c86bcef8d::t_87abc0a1d9af71 251
+  s_92506c86bcef8d::t_5eab47f4eb0096 261
+  s_92506c86bcef8d::t_c1f6fdd5120174 6
+  s_f187997ea7e7ae::t_44ac7ca790f0a5 157,178
+src/core/words.ts
+  s_92506c86bcef8d::t_0fbb5be71d3826 33-35,65,67-68
+  s_92506c86bcef8d::t_f1e04f90d6dcd7 25-28
+  s_92506c86bcef8d::t_77d07fb264a9d6 50-54
+  s_92506c86bcef8d::t_220af66b3be31c 1-24,29,31-32,36-49,55-64,66
+  s_92506c86bcef8d::t_7092bc28418976 30
+mod/hooks/draw.ts
+  s_92506c86bcef8d::t_0aeb5fdc5efae2 81-83
+  s_92506c86bcef8d::t_170c29659d5ada 93
+  s_92506c86bcef8d::t_c915b33dcb17d8 53-63
+  s_92506c86bcef8d::t_53c66e8624f6dd 78-80,89-90
+  s_92506c86bcef8d::t_fc0d5117919d95 104,106,116,119
+  s_92506c86bcef8d::t_d77700b33094ad 109-111,115,117-118,120-122
+  s_92506c86bcef8d::t_594a080b9e51ae 32-49,52,64-65
+  s_92506c86bcef8d::t_5db8b108286dad 6-7,9-11,13,18
+  s_f187997ea7e7ae::t_d2dd4bcd88623e 2
+src/core/report.ts
+  s_92506c86bcef8d::t_6f0f10934fc92e 44-45,47
+  s_92506c86bcef8d::t_90bf0c1adfdf43 2,5
+  s_92506c86bcef8d::t_eca0bfc3a20463 33-35
+  s_92506c86bcef8d::t_b71c5477a98011 17-18
+src/core/screen.ts
+  s_92506c86bcef8d::t_e00dfd491ab47a 1-2
+  s_92506c86bcef8d::t_c7931c7974c948 273
+  s_92506c86bcef8d::t_d3ef40ce12fe30 199-200,202
+  s_92506c86bcef8d::t_5901645464114a 33
+  s_92506c86bcef8d::t_d17a91d4873a41 221,223-224,226
+  s_92506c86bcef8d::t_821d4fe78338b9 25
+  s_92506c86bcef8d::t_1bdac2d11fcb46 60-63,66-67,70-71,74-76
+  s_92506c86bcef8d::t_3dbb11c7cf0d1d 26
+  s_92506c86bcef8d::t_003cef414b480d 105
+  s_f187997ea7e7ae::t_07e3e7618956ec 47,49-51,119,155,169,182
+test/adapters/terminal.test.ts
+  s_92506c86bcef8d::t_015a529ad3d6c8 2,4
+  s_92506c86bcef8d::t_54e551a0f31ce8 58
+  s_92506c86bcef8d::t_e7e41883ac6fe9 42-46,48,52-57,59,66-85,95
+  s_92506c86bcef8d::t_1f58698ff27241 49-51
+  s_92506c86bcef8d::t_aba4f778011f2d 62-65
+src/adapters/terminal.ts
+  s_92506c86bcef8d::t_4ae9496c3bd0bf 40-47
+  s_92506c86bcef8d::t_b486593c43c5e5 6
+  s_92506c86bcef8d::t_b163173ce0a1a0 155,183
+  s_92506c86bcef8d::t_3d3a5577c76d80 165
+  s_92506c86bcef8d::t_f49ed648499141 166,172
+  s_92506c86bcef8d::t_ada4d4514715cc 9
+  s_92506c86bcef8d::t_d374958fd7e298 1,3-5,15-16,20-21,27-28,70,104,120,126,148-154,158-162,164,167-171,173-177,179-182
+  s_92506c86bcef8d::t_30d9fcb90fd77d 191
+mod/hooks/loopkit.ts
+  s_92506c86bcef8d::t_2641061b683f3f 69-70
+  s_92506c86bcef8d::t_f0ea344f14279a 95-98
+  s_92506c86bcef8d::t_f505eb162331f1 3
+mod/hooks/loopkit.test.ts
+  s_92506c86bcef8d::t_8218a63c2b555e 279
+  s_92506c86bcef8d::t_3b62ef176f790a 143-157
+  s_92506c86bcef8d::t_53c0751a0f8124 199-200
+  s_92506c86bcef8d::t_31df9931fc89b2 196-198,202,211-215,218-220,222,224-226,228
+  s_92506c86bcef8d::t_f84a65b9aa4492 3,277
+mod/hooks/core.js
+  s_92506c86bcef8d::t_b6f823c24dc6ed 1-15,514-595,599-602,719,733,735-736,742-743,758,785,787-788,794,798,804,815,828,830,838,851,884,892,901,909,918,928,939,941-943,954,960,962,965,981,992,1004,1009,1046,1063,1078,1093-1094,1096,1117,1119-1123,1125,1132-1133,1138,1154,1163,1165,1246,1258,1265-1266,1274,1282,1290,1293-1294,1302,1307-1308,1310,1440,1442,1449,1607,1610-1611,1620,1622,1624-1627,1629,1631,1679,1681,1685,1688,1714,1724,1796-1806,1819-1820,1825-1826,1832-1835,1867,1910,1927,1947-1956,1958-1970,1972-1973,1975,1977-1981,1987,1989,1992-1994,2278-2279,2281-2284,2321,2361,2409,2412,2417-2418,2420,2800,2808-2820,2976-2977,2981,2983,3372,3398,3405-3407
+mod/hooks/types/adapters/terminal.d.ts
+  s_92506c86bcef8d::t_5951cc6af1d8cc 1,6,28-33,39-43,45-49,51-53
+mod/hooks/types/core/brief.d.ts
+  s_92506c86bcef8d::t_ba89a79dc7800e 1,3-5
+mod/hooks/types/core/derive.d.ts
+  s_92506c86bcef8d::t_f51cc3a44b783a 1-2,73-78
+mod/hooks/types/core/screen.d.ts
+  s_92506c86bcef8d::t_3cca471d25e663 55-58
+mod/hooks/types/core/view.d.ts
+  s_92506c86bcef8d::t_34266325225f2d 4,136
+mod/hooks/types/core/words.d.ts
+  s_92506c86bcef8d::t_b3a6eddf13c079 1-94
+mod/hooks/types/mod-entry.d.ts
+  s_92506c86bcef8d::t_e3cbc86eca4e75 7-9
+src/mod-entry.ts
+  s_92506c86bcef8d::t_93e3f5523b9cac 8-10
+test/core/brief.test.ts
+  s_92506c86bcef8d::t_84f87ff3178f89 3,23,111
+test/core/derive.test.ts
+  s_92506c86bcef8d::t_f2b9d0d1611a4c 3-4,167,299
+test/core/report.test.ts
+  s_92506c86bcef8d::t_e84d597217b26f 5,32,53-54,93,103
+test/core/screen.test.ts
+  s_92506c86bcef8d::t_4a001c6c40c1d2 67
+test/core/view.test.ts
+  s_92506c86bcef8d::t_3d9e0cb816c5e9 6,91
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "b90c2ef5a4852be84d5ad68f1da2770836bf8058",
+  "prompts": {},
+  "sessions": {
+    "s_92506c86bcef8d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c6473c54-1d84-46bc-a39f-21c91d3abab8",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    },
+    "s_f187997ea7e7ae": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "be929b1b-c26b-41ac-b907-6fa5ce683986",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
