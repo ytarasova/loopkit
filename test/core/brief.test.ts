@@ -58,3 +58,16 @@ test("brief: status first, then what needs the owner, the next iteration under i
   expect(text).toContain("cannot check: vcs: git: not in a work tree");
   expect(text).toContain("commit:a1: provenance conflict");
 });
+
+test("brief: open findings and unchecked judgements are newest first together", async () => {
+  const k = kit();
+  await k.lk.newItem("Ship the thing", ["one"]);
+  k.files.set("spec.md", "v1"); await k.lk.addEvidence("spec.md");
+  k.world.answer = says({}, { findings: ["the older finding"] });
+  await k.lk.modelReview();
+  k.world.connectors.splice(k.world.connectors.findIndex(c => c.kind === "vcs"), 1,
+    { name: "git", kind: "vcs", check: async () => ({ ok: false, detail: "not in a work tree" }) });
+  await k.lk.check();
+  const text = await k.lk.brief();
+  expect(text.indexOf("cannot check: vcs")).toBeLessThan(text.indexOf("the older finding"));
+});

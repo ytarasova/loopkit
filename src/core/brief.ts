@@ -48,10 +48,12 @@ export function brief(state: State, records: LkRecord[], focused?: string): stri
     ...open.filter(i => i !== f && i !== next && !above.has(i)).slice(0, 8).map(i => `Also open: ${label(i)}`),
   ];
 
+  // The open findings and what is unchecked, newest judgement first.
+  const pos = new Map(records.map((r, i) => [r.id, i]));
   const findings = [
-    ...state.findings.map(x => `${x.iteration}: ${x.text}`),
-    ...counted.filter(j => j.status === "unchecked").flatMap(j => j.findings.map(t => `${j.iteration}: unchecked, ${name(j)}: ${t}`)),
-  ];
+    ...state.findings.map(x => ({ at: pos.get(x.judgement)!, text: `${x.iteration}: ${x.text}` })),
+    ...counted.filter(j => j.status === "unchecked").flatMap(j => j.findings.map(t => ({ at: pos.get(j.id)!, text: `${j.iteration}: unchecked, ${name(j)}: ${t}` }))),
+  ].sort((a, b) => b.at - a.at).map(x => x.text);
   // Evidence to look at again: stale judgements, work judged unpinned, and provenance that conflicts with the records.
   const latest = new Map<string, Evidence>();
   for (const r of records) if (r.kind === "evidence") latest.set(r.address, r);
