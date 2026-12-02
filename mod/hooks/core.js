@@ -2056,18 +2056,20 @@ async function fire(ports, where2, fired) {
     ...f.refused.map((r) => ({ row: { name: r.name, uses: "check", on: CHECK_ON, mode: "enforce" }, refused: r.why }))
   ].filter((p) => engages(p, fired, ports.actor));
   const changed2 = !rows.length || vcs ? [] : fired.on === "change" && fired.paths ? fired.paths : await ports.artifacts.changed();
-  const drops = !CORE_FIRES.includes(fired.on);
-  const turns = await Promise.all(rows.filter((p) => applies(p.row, changed2)).map(async (p) => {
-    const key2 = `${where2.item}
+  const drops = !CORE_FIRES.includes(fired.on), keyOf = (p) => `${where2.item}
 ${where2.iteration ?? ""}
 ${p.row.name}`;
+  const quiet = await Promise.all(rows.filter((p) => applies(p.row, changed2)).map(async (p) => {
     const ms = fired.on === "change" ? p.row.on.find((t) => answers(t, fired))?.debounceMs : undefined;
-    if (ms && !await settled(ports, key2, ms))
-      return;
-    const release = await turn(key2, drops);
-    return release && { p, release };
+    return !ms || await settled(ports, keyOf(p), ms) ? p : undefined;
   }));
-  const going = turns.filter((t) => t !== undefined);
+  const going = [];
+  for (const p of quiet.filter((q) => q !== undefined).sort((a2, b) => a2.row.name < b.row.name ? -1 : a2.row.name > b.row.name ? 1 : 0)) {
+    const release = await turn(keyOf(p), drops);
+    if (release)
+      going.push({ p, release });
+  }
+  going.sort((a2, b) => quiet.indexOf(a2.p) - quiet.indexOf(b.p));
   try {
     const { records, skipped } = await ports.store.read(where2.item);
     const on = iterationFor(records, where2.iteration);

@@ -95,6 +95,20 @@ test("trigger: a change waits its debounceMs; ten inside it start one run", asyn
   }));
   expect(runs()).toBe(1);
 });
+test("trigger: two firings that want the same rows, one debounced, both finish: no firing holds a row the other waits for", async () => {
+  const k = kit();
+  const check = (name: string, change: Record<string, unknown>) => ({ name, uses: "check", with: { tool: "fake", run: ["t"] }, on: ["turn-end", { on: "change", ...change }] });
+  k.files.set(".loopkit/config.json", blueprint({ floor: [check("a", { debounceMs: 30 }), check("b", {})] }));
+  k.files.set("src/a.ts", "1");
+  await k.lk.newItem("ask", ["one"]);
+  k.proc.run = async () => { await Bun.sleep(60); return FAIL; };
+  // The change takes b at once and waits on a's debounce; the turn end, meanwhile, finds a free and b in flight.
+  const change = k.lk.fire({ on: "change", paths: ["src/a.ts"] });
+  await Bun.sleep(5);
+  const end = k.lk.turnEnd();
+  const done = await Promise.race([Promise.all([change, end]).then(() => "done"), Bun.sleep(2000).then(() => "stuck")]);
+  expect(done).toBe("done");
+});
 test("trigger: change matches when against the paths it names; steps fires a row on a multiple of its every", async () => {
   const k = kit();
   k.files.set(".loopkit/config.json", blueprint({ floor: [

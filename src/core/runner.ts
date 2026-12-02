@@ -91,16 +91,20 @@ export async function fire(ports: Ports, where: Focus, fired: Fired): Promise<Fi
     ...f.refused.map(r => ({ row: { name: r.name, uses: "check", on: CHECK_ON, mode: "enforce" as const }, refused: r.why })),
   ].filter(p => engages(p, fired, ports.actor));
   const changed = !rows.length || vcs ? [] : fired.on === "change" && fired.paths ? fired.paths : await ports.artifacts.changed();
-  // Each row waits its turn before the records are read, so it compares with what the run before it wrote.
-  const drops = !CORE_FIRES.includes(fired.on);
-  const turns = await Promise.all(rows.filter(p => applies(p.row, changed)).map(async p => {
-    const key = `${where.item}\n${where.iteration ?? ""}\n${p.row.name}`;
+  // Each row waits its turn before the records are read, so it compares with what the run before it wrote. The
+  // debounces wait side by side; the turns are taken one row after another in the order of their names, so two
+  // firings that want the same rows never each hold one the other waits for.
+  const drops = !CORE_FIRES.includes(fired.on), keyOf = (p: Picked) => `${where.item}\n${where.iteration ?? ""}\n${p.row.name}`;
+  const quiet = await Promise.all(rows.filter(p => applies(p.row, changed)).map(async p => {
     const ms = fired.on === "change" ? p.row.on.find(t => answers(t, fired))?.debounceMs : undefined;
-    if (ms && !(await settled(ports, key, ms))) return undefined;
-    const release = await turn(key, drops);
-    return release && { p, release };
+    return !ms || await settled(ports, keyOf(p), ms) ? p : undefined;
   }));
-  const going = turns.filter(t => t !== undefined);
+  const going: { p: Picked; release: () => void }[] = [];
+  for (const p of quiet.filter(q => q !== undefined).sort((a, b) => a.row.name < b.row.name ? -1 : a.row.name > b.row.name ? 1 : 0)) {
+    const release = await turn(keyOf(p), drops);
+    if (release) going.push({ p, release });
+  }
+  going.sort((a, b) => quiet.indexOf(a.p) - quiet.indexOf(b.p));   // run and recorded in the floor's order
   try {
     const { records, skipped } = await ports.store.read(where.item);
     const on = iterationFor(records, where.iteration);
