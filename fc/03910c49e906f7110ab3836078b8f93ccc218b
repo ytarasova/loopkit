@@ -1,0 +1,30 @@
+src/adapters/store-git-refs.ts
+  s_92506c86bcef8d::t_167537ce7d30d4 18
+  s_92506c86bcef8d::t_9e9293adaaa14f 51-61,63,67-76
+  s_92506c86bcef8d::t_26fe6767f0dc49 5-8
+  s_92506c86bcef8d::t_8161ddd0f57e16 106-140
+test/adapters/store.test.ts
+  s_92506c86bcef8d::t_b3d0db851f92e7 5,7
+  s_92506c86bcef8d::t_37c210e4f8d333 96-142
+  s_92506c86bcef8d::t_be7ba1f34dbcf7 61,66,80,84,92
+mod/hooks/core.js
+  s_92506c86bcef8d::t_6f94998b50d451 44,83-93,95-96,99-111
+mod/hooks/types/adapters/store-git-refs.d.ts
+  s_92506c86bcef8d::t_8bd0d374ee02f8 4,7-14
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "fc03910c49e906f7110ab3836078b8f93ccc218b",
+  "prompts": {},
+  "sessions": {
+    "s_92506c86bcef8d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c6473c54-1d84-46bc-a39f-21c91d3abab8",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
