@@ -1,0 +1,24 @@
+test/core/derive.test.ts
+  s_92506c86bcef8d::t_91bbe01c9e008f 125-126,128-133
+src/core/derive.ts
+  s_92506c86bcef8d::t_c895cd8382bc5f 179
+  s_92506c86bcef8d::t_c23b9507b2f34a 167-171
+mod/hooks/core.js
+  s_92506c86bcef8d::t_e9d3db4a46a00b 727-728,732
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "b8f8ec85f347ebb78a1658d756243169c6ba0305",
+  "prompts": {},
+  "sessions": {
+    "s_92506c86bcef8d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c6473c54-1d84-46bc-a39f-21c91d3abab8",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
