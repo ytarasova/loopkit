@@ -27,6 +27,36 @@ export declare const MARK: {
     readonly ok: Shown;
     readonly info: Shown;
 };
+/**
+ * Section titles, the same on every surface. The brief alone says NEEDS_OWNER: its reader is the agent, for whom
+ * "Needs you" would name the wrong one.
+ */
+export declare const TITLE: {
+    readonly ask: "Ask";
+    readonly done: "Done when";
+    readonly needs: "Needs you";
+    readonly offCourse: "Off course";
+    readonly where: "Where work is";
+    readonly findings: "Open findings";
+    readonly look: "Look again";
+    readonly decisions: "Decisions";
+    readonly recent: "Recently closed";
+    readonly notUsed: "Closed, not used";
+    readonly progress: "Progress";
+    readonly numbers: "Numbers";
+    readonly continue: "To continue";
+};
+export declare const NEEDS_OWNER = "Needs the owner";
+/** Whether the work item is done. */
+export declare const isDone: (yes: boolean) => "done" | "not done";
+/** Where an iteration sits, as "Where work is" says it. */
+export declare const PLACE: {
+    readonly focused: "focused";
+    readonly focusedNext: "focused, next";
+    readonly under: "under";
+    readonly next: "next";
+    readonly also: "also open";
+};
 /** loopkit's own mark and name: a loop. */
 export declare const BRAND: {
     readonly mark: "↻";

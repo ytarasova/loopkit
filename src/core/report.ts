@@ -3,7 +3,7 @@ import { lineWord, trace, type State } from "./derive";
 import type { LkRecord } from "./records";
 import { progress } from "./screen";
 import { numberRows, view } from "./view";
-import { approved, done } from "./words";
+import { approved, done, TITLE } from "./words";
 
 type Item = { text: string; depth: number };
 type Section = { title: string; quote?: string; items: Item[]; pre?: string };
@@ -24,14 +24,14 @@ function sections(state: State, records: LkRecord[]): Section[] {
     { title: `Outcomes: ${done(n.delivered, n.total)}`, quote: o.ask,
       items: flat([`item ${o.item}, outcome version ${o.id}, ${approved(o.approved)}`,
         ...state.lines.map(l => `${l.line.id} ${l.line.text}: ${lineWord(l.status)}`)]) },
-    { title: "Needs you", items: flat(state.needsYou) },
-    { title: "Off course, newest first", items: flat(state.offCourse.map(x => x.text)) },
-    { title: "Progress", items: progress(state).map(r => ({ text: one(`${r.cols![0]} ${r.text}: ${r.note}`), depth: r.depth ?? 0 })) },
+    { title: TITLE.needs, items: flat(state.needsYou) },
+    { title: `${TITLE.offCourse}, newest first`, items: flat(state.offCourse.map(x => x.text)) },
+    { title: TITLE.progress, items: progress(state).map(r => ({ text: one(`${r.cols![0]} ${r.text}: ${r.note}`), depth: r.depth ?? 0 })) },
     // Each result down to its record and the addresses of its evidence; open findings and what to look at again first.
     { title: "Verification", items: flat([...findings.map(f => `open finding: ${f}`), ...look.map(l => `look again: ${l}`)]),
       pre: trace(state, records) },
-    { title: "Decisions, newest first", items: flat(decided.map(d => d.text)) },
-    { title: "Numbers", items: flat(numberRows(state).map(([name, text]) => `${name}: ${text}`)) },
+    { title: `${TITLE.decisions}, newest first`, items: flat(decided.map(d => d.text)) },
+    { title: TITLE.numbers, items: flat(numberRows(state).map(([name, text]) => `${name}: ${text}`)) },
   ];
 }
 

@@ -522,6 +522,7 @@ __export(exports_words, {
   needYou: () => needYou,
   left: () => left,
   judgeName: () => judgeName,
+  isDone: () => isDone,
   findings: () => findings,
   dur: () => dur,
   done: () => done,
@@ -530,8 +531,11 @@ __export(exports_words, {
   VOCABULARY: () => VOCABULARY,
   VERIFYING: () => VERIFYING,
   VERIFIED: () => VERIFIED,
+  TITLE: () => TITLE,
   RECORDED: () => RECORDED,
+  PLACE: () => PLACE,
   NOT_VERIFIED: () => NOT_VERIFIED,
+  NEEDS_OWNER: () => NEEDS_OWNER,
   MARK: () => MARK,
   LINE: () => LINE,
   ERROR: () => ERROR,
@@ -558,6 +562,24 @@ var MARK = {
   ok: as("ok", "✓", "+"),
   info: as("", "•", "*")
 };
+var TITLE = {
+  ask: "Ask",
+  done: "Done when",
+  needs: "Needs you",
+  offCourse: "Off course",
+  where: "Where work is",
+  findings: "Open findings",
+  look: "Look again",
+  decisions: "Decisions",
+  recent: "Recently closed",
+  notUsed: "Closed, not used",
+  progress: "Progress",
+  numbers: "Numbers",
+  continue: "To continue"
+};
+var NEEDS_OWNER = "Needs the owner";
+var isDone = (yes) => yes ? "done" : "not done";
+var PLACE = { focused: "focused", focusedNext: "focused, next", under: "under", next: "next", also: "also open" };
 var BRAND = { mark: "↻", ascii: "@", name: "loopkit" };
 var plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 var approved = (yes) => yes ? "approved" : "not approved";
@@ -569,7 +591,7 @@ var notVerified = (what) => `${NOT_VERIFIED}: ${what}`;
 var verified = (when) => `verified ${when}`;
 var VERIFYING = "verifying…";
 var reworkRounds = (n) => plural(n, "rework round");
-var sinceFirst = (isDone) => isDone ? "from the first record to done" : "since the first record";
+var sinceFirst = (isDone2) => isDone2 ? "from the first record to done" : "since the first record";
 var RECORDED = "recorded";
 var COST_COUNTS = "model cost recorded; work without a recorded cost is not in it";
 var ERROR = "error (see /loopkit report)";
@@ -890,7 +912,7 @@ function brief(state, records, focused) {
   const C = BRIEF_CAPS;
   const where = [
     ...f ? [`Focused: ${label(f)}${f.closed ? `, closed ${f.closed.as}` : ""}`, ...above.slice(0, C.under).map((p) => `  under: ${label(p)}`)] : ["Focused: no iteration"],
-    next ? `Next: ${label(next)}` : `Next: nothing planned in the records. Not-yet lines: ${short.join(", ") || "none"}. Start one with \`loopkit iter start <title> --parent ${root}\`.`,
+    next ? `Next: ${label(next)}` : `Next: nothing planned in the records. Lines ${LINE["not-yet"].word}: ${short.join(", ") || "none"}. Start one with \`loopkit iter start <title> --parent ${root}\`.`,
     ...also.slice(0, C.also).map((i) => `Also open: ${label(i)}`)
   ];
   const { findings: findings2, look } = attention(state, records);
@@ -901,24 +923,24 @@ function brief(state, records, focused) {
   const asked = o.ask.split(`
 `);
   const sections = {
-    ask: ["## Ask", ...asked.slice(0, C.ask).map((l) => l.slice(0, 240)), ...asked.length > C.ask ? ["… (loopkit item show)"] : []],
-    done: ["## Done when", ...list(state.lines.map((l) => `${l.line.id} ${l.line.text}: ${lineWord(l.status)}`), C.done, "loopkit trace")],
-    needs: ["## Needs the owner", ...list(state.needsYou, C.needs, REPORT)],
+    ask: [`## ${TITLE.ask}`, ...asked.slice(0, C.ask).map((l) => l.slice(0, 240)), ...asked.length > C.ask ? ["… (loopkit item show)"] : []],
+    done: [`## ${TITLE.done}`, ...list(state.lines.map((l) => `${l.line.id} ${l.line.text}: ${lineWord(l.status)}`), C.done, "loopkit trace")],
+    needs: [`## ${NEEDS_OWNER}`, ...list(state.needsYou, C.needs, REPORT)],
     offCourse: [
-      "## Off course, newest first",
+      `## ${TITLE.offCourse}, newest first`,
       ...list(state.offCourse.slice(0, C.offCourse).map((x) => x.text), C.offCourse, REPORT),
       ...offIts ? [`- … ${state.offCourse.length - C.offCourse} more across ${offIts} iterations: ${REPORT}`] : []
     ],
-    where: ["## Where work is", ...where],
-    findings: ["## Open findings, newest first", ...list(findings2, C.findings, REPORT)],
+    where: [`## ${TITLE.where}`, ...where],
+    findings: [`## ${TITLE.findings}, newest first`, ...list(findings2, C.findings, REPORT)],
     look: ["## Evidence to look at again", ...list(look, C.look, REPORT)],
-    decisions: ["## Decisions, newest first", ...list([...withdrawn, ...[...state.decisions].reverse().map((d) => `${d.about}: ${d.what}; why: ${d.why ?? "(none given)"} (by ${d.by.name})`)], C.decisions, REPORT)],
-    recent: ["## Recently closed, done", ...list(recent.map((i) => `${i.iteration.id} ${i.iteration.title}: ${i.closed.why ?? ""}`), C.recent, "loopkit iter list")],
-    notUsed: ["## Closed, not used", ...list(state.notUsed.map((n) => `${n.iteration.id} ${n.iteration.title}: ${n.why}`), C.notUsed, "loopkit trace")],
-    continue: ["## To continue", ...CONTINUE.map(([c, t]) => `${c.padEnd(40)}${t}`)]
+    decisions: [`## ${TITLE.decisions}, newest first`, ...list([...withdrawn, ...[...state.decisions].reverse().map((d) => `${d.about}: ${d.what}; why: ${d.why ?? "(none given)"} (by ${d.by.name})`)], C.decisions, REPORT)],
+    recent: [`## ${TITLE.recent}, done`, ...list(recent.map((i) => `${i.iteration.id} ${i.iteration.title}: ${i.closed.why ?? ""}`), C.recent, "loopkit iter list")],
+    notUsed: [`## ${TITLE.notUsed}`, ...list(state.notUsed.map((n) => `${n.iteration.id} ${n.iteration.title}: ${n.why}`), C.notUsed, "loopkit trace")],
+    continue: [`## ${TITLE.continue}`, ...CONTINUE.map(([c, t]) => `${c.padEnd(40)}${t}`)]
   };
   return [
-    `# ${one(asked[0])}: ${state.done ? "done" : "not done"}`,
+    `# ${one(asked[0])}: ${isDone(state.done)}`,
     `item ${o.item}, outcome version ${o.id}, ${approved(o.approved)}; ${done(state.numbers.delivered, state.numbers.total)}, ${findings(state.findings.length)}`,
     ...BRIEF_ORDER.flatMap((k) => ["", ...sections[k]])
   ].join(`
@@ -1056,24 +1078,24 @@ function head(state) {
       { mark: n.delivered === n.total ? "delivered" : "not-yet", text: done(n.delivered, n.total) },
       { mark: state.findings.length ? "findings" : "info", text: findings(state.findings.length) },
       { mark: state.needsYou.length ? "needs-you" : "info", text: needYou(state.needsYou.length) },
-      state.done ? { mark: "delivered", text: "done" } : { mark: "not-yet", text: "not done" }
+      state.done ? { mark: "delivered", text: isDone(true) } : { mark: "not-yet", text: isDone(false) }
     ]
   };
 }
 var askRest = (o) => o.ask.includes(`
-`) ? [{ title: "Ask", rows: o.ask.split(`
+`) ? [{ title: TITLE.ask, rows: o.ask.split(`
 `).slice(1).filter(Boolean).map((text) => ({ text })) }] : [];
-var doneWhen = (state) => ({ title: "Done when", rows: state.lines.map((l) => ({ mark: STATUS[l.status], cols: [l.line.id], text: l.line.text })) });
+var doneWhen = (state) => ({ title: TITLE.done, rows: state.lines.map((l) => ({ mark: STATUS[l.status], cols: [l.line.id], text: l.line.text })) });
 function outcomeScreen(o, state) {
   const approve = `loopkit item approve --version ${o.id}`;
-  const needs = state ? [needsBlock(state, undefined)] : o.approved ? [] : [{ title: "Needs you", rows: [{ mark: "needs-you", text: "the owner approves this version from their own terminal", note: approve }] }];
+  const needs = state ? [needsBlock(state, undefined)] : o.approved ? [] : [{ title: TITLE.needs, rows: [{ mark: "needs-you", text: "the owner approves this version from their own terminal", note: approve }] }];
   return {
     ...state ? head(state) : { title: one2(o.ask.split(`
 `)[0]), counts: [], meta: meta(o) },
-    blocks: [...needs, ...askRest(o), state ? doneWhen(state) : { title: "Done when", rows: o.lines.map((l) => ({ cols: [l.id], text: l.text })) }]
+    blocks: [...needs, ...askRest(o), state ? doneWhen(state) : { title: TITLE.done, rows: o.lines.map((l) => ({ cols: [l.id], text: l.text })) }]
   };
 }
-var needsBlock = (state, n) => ({ title: "Needs you", rows: cap(state.needsYou.map((text) => ({ mark: "needs-you", text: one2(text) })), n, "loopkit report") });
+var needsBlock = (state, n) => ({ title: TITLE.needs, rows: cap(state.needsYou.map((text) => ({ mark: "needs-you", text: one2(text) })), n, "loopkit report") });
 function progress(state) {
   const under = (id) => state.iterations.filter((i) => i.iteration.parents[0] === id);
   const walk = (i, depth) => [
@@ -1102,32 +1124,32 @@ function sections(state, records, focused, capped2) {
   const asked = state.outcome.ask.split(`
 `).slice(1).filter(Boolean);
   return {
-    ask: asked.length ? [{ title: "Ask", rows: cap(asked.map((text) => ({ text })), n("ask"), "loopkit item show") }] : [],
-    done: [{ title: "Done when", rows: cap(doneWhen(state).rows, n("done"), "loopkit trace") }],
+    ask: asked.length ? [{ title: TITLE.ask, rows: cap(asked.map((text) => ({ text })), n("ask"), "loopkit item show") }] : [],
+    done: [{ title: TITLE.done, rows: cap(doneWhen(state).rows, n("done"), "loopkit trace") }],
     needs: [needsBlock(state, n("needs"))],
-    offCourse: [{ title: "Off course", rows: cap(state.offCourse.map((x) => ({
+    offCourse: [{ title: TITLE.offCourse, rows: cap(state.offCourse.map((x) => ({
       mark: "findings",
       cols: [x.iteration],
       text: one2(x.text.startsWith(`${x.iteration} `) ? x.text.slice(x.iteration.length + 1) : x.text)
     })), n("offCourse"), more) }],
-    where: [{ title: "Where work is", rows: [
-      place.focused ? iter(place.focused, place.next === place.focused ? "focused, next" : "focused") : { mark: "info", text: "no iteration focused" },
-      ...place.above.slice(0, n("under")).map((p) => iter(p, "under")),
-      ...place.next === place.focused && place.next ? [] : [place.next ? iter(place.next, "next") : { mark: "info", text: `nothing planned; not-yet lines: ${place.short.join(", ") || "none"}`, note: `loopkit iter start <title> --parent ${place.root}` }],
-      ...cap(place.also.map((i) => iter(i, "also open")), n("also"), more)
+    where: [{ title: TITLE.where, rows: [
+      place.focused ? iter(place.focused, place.next === place.focused ? PLACE.focusedNext : PLACE.focused) : { mark: "info", text: "no iteration focused" },
+      ...place.above.slice(0, n("under")).map((p) => iter(p, PLACE.under)),
+      ...place.next === place.focused && place.next ? [] : [place.next ? iter(place.next, PLACE.next) : { mark: "info", text: `nothing planned; ${LINE["not-yet"].word}: ${place.short.join(", ") || "none"}`, note: `loopkit iter start <title> --parent ${place.root}` }],
+      ...cap(place.also.map((i) => iter(i, PLACE.also)), n("also"), more)
     ] }],
-    findings: [{ title: "Open findings", rows: cap(findings2.map((f) => split(f, /^\S+: unchecked, /.test(f) ? "unchecked" : "findings")), n("findings"), more) }],
-    look: [{ title: "Look again", rows: cap(look.map((l) => split(l, "stale")), n("look"), more) }],
-    decisions: [{ title: "Decisions", rows: cap([
+    findings: [{ title: TITLE.findings, rows: cap(findings2.map((f) => split(f, /^\S+: unchecked, /.test(f) ? "unchecked" : "findings")), n("findings"), more) }],
+    look: [{ title: TITLE.look, rows: cap(look.map((l) => split(l, "stale")), n("look"), more) }],
+    decisions: [{ title: TITLE.decisions, rows: cap([
       ...state.withdrawals.filter((w) => !capped2 || (pos.get(w.id) ?? -1) > seen).map((w) => ({
         at: pos.get(w.id) ?? -1,
         row: { mark: "info", text: one2(removedCharge(w)) }
       })),
       ...state.decisions.map((d) => ({ at: pos.get(d.id) ?? -1, row: { mark: "info", cols: [d.about], text: one2(`${d.what}; why: ${d.why ?? "(none given)"}`), note: `${d.by.name} · ${d.id}` } }))
     ].sort((a, b) => b.at - a.at).map((x) => x.row), n("decisions"), more) }],
-    recent: [{ title: "Recently closed", rows: cap(recent.map((i) => ({ mark: "delivered", cols: [i.iteration.id], text: i.iteration.title, note: one2(i.closed.why ?? "") })), n("recent"), "loopkit iter list") }],
-    notUsed: [{ title: "Closed, not used", rows: cap(state.notUsed.map((x) => ({ mark: "not-used", cols: [x.iteration.id], text: x.iteration.title, note: one2(x.why) })), n("notUsed"), "loopkit trace") }],
-    continue: capped2 ? [{ title: "To continue", rows: CONTINUE.map(([c, t]) => ({ cols: [c], text: t })) }] : []
+    recent: [{ title: TITLE.recent, rows: cap(recent.map((i) => ({ mark: "delivered", cols: [i.iteration.id], text: i.iteration.title, note: one2(i.closed.why ?? "") })), n("recent"), "loopkit iter list") }],
+    notUsed: [{ title: TITLE.notUsed, rows: cap(state.notUsed.map((x) => ({ mark: "not-used", cols: [x.iteration.id], text: x.iteration.title, note: one2(x.why) })), n("notUsed"), "loopkit trace") }],
+    continue: capped2 ? [{ title: TITLE.continue, rows: CONTINUE.map(([c, t]) => ({ cols: [c], text: t })) }] : []
   };
 }
 var ORDER2 = ["needs", ...BRIEF_ORDER.filter((k) => k !== "needs")];
@@ -1154,7 +1176,7 @@ function traceScreen(state, records) {
   const pos = new Map(records.map((r, i) => [r.id, i])), byId = new Map(records.map((r) => [r.id, r]));
   const why = [
     ...state.outcome.approved ? [] : [{ mark: "needs-you", text: `the outcome is ${approved(false)}` }],
-    ...state.lines.filter((l) => l.status !== "delivered").map((l) => ({ mark: STATUS[l.status], cols: [l.line.id], text: l.status })),
+    ...state.lines.filter((l) => l.status !== "delivered").map((l) => ({ mark: STATUS[l.status], cols: [l.line.id], text: LINE[l.status].word })),
     ...state.iterations.filter((i) => i.used && !(i.closed?.as === "done" && i.status === "clean")).map((i) => ({ mark: iterMark(i), cols: [i.iteration.id], text: where(i) }))
   ];
   const rows = [], spoke = new Set;
@@ -1182,12 +1204,12 @@ function traceScreen(state, records) {
   const other = state.iterations.filter((i) => i.used && !spoke.has(i.iteration.id));
   return { ...head(state), blocks: [
     ...state.done ? [] : [{ title: "Not done because", rows: why }],
-    { title: "Done when, down to the evidence", rows, tree: true },
+    { title: `${TITLE.done}, down to the evidence`, rows, tree: true },
     { title: "Other iterations", tree: true, rows: other.flatMap((i) => [
       { mark: iterMark(i), cols: [i.iteration.id], text: i.iteration.title, note: where(i), depth: 0 },
       ...i.judgements.map((id) => byId.get(id)).map((j) => ({ mark: judgementMark(j), text: judge(j), note: `${j.id} · ${VERIFIED[j.status].word}`, depth: 1 }))
     ]) },
-    { title: "Closed, not used", rows: state.notUsed.map((x) => ({ mark: "not-used", cols: [x.iteration.id], text: x.iteration.title, note: one2(x.why) })) }
+    { title: TITLE.notUsed, rows: state.notUsed.map((x) => ({ mark: "not-used", cols: [x.iteration.id], text: x.iteration.title, note: one2(x.why) })) }
   ] };
 }
 function iterationsScreen(state) {
@@ -1197,9 +1219,9 @@ function reportScreen(state, records, focused) {
   const trace2 = traceScreen(state, records), ss = sections(state, records, focused, false);
   return { ...head(state), blocks: [
     ...ORDER2.flatMap((k) => ss[k]),
-    { title: "Progress", rows: progress(state), tree: true },
+    { title: TITLE.progress, rows: progress(state), tree: true },
     ...trace2.blocks.filter((b) => b.tree && b.title !== "Other iterations"),
-    { title: "Numbers", rows: numberRows(state).map(([name2, text]) => ({ mark: "info", cols: [name2], text })) }
+    { title: TITLE.numbers, rows: numberRows(state).map(([name2, text]) => ({ mark: "info", cols: [name2], text })) }
   ] };
 }
 function doctorScreen(d) {
@@ -1286,16 +1308,16 @@ function sections2(state, records) {
         ...state.lines.map((l) => `${l.line.id} ${l.line.text}: ${lineWord(l.status)}`)
       ])
     },
-    { title: "Needs you", items: flat(state.needsYou) },
-    { title: "Off course, newest first", items: flat(state.offCourse.map((x) => x.text)) },
-    { title: "Progress", items: progress(state).map((r) => ({ text: one3(`${r.cols[0]} ${r.text}: ${r.note}`), depth: r.depth ?? 0 })) },
+    { title: TITLE.needs, items: flat(state.needsYou) },
+    { title: `${TITLE.offCourse}, newest first`, items: flat(state.offCourse.map((x) => x.text)) },
+    { title: TITLE.progress, items: progress(state).map((r) => ({ text: one3(`${r.cols[0]} ${r.text}: ${r.note}`), depth: r.depth ?? 0 })) },
     {
       title: "Verification",
       items: flat([...findings2.map((f) => `open finding: ${f}`), ...look.map((l) => `look again: ${l}`)]),
       pre: trace(state, records)
     },
-    { title: "Decisions, newest first", items: flat(decided.map((d) => d.text)) },
-    { title: "Numbers", items: flat(numberRows(state).map(([name2, text]) => `${name2}: ${text}`)) }
+    { title: `${TITLE.decisions}, newest first`, items: flat(decided.map((d) => d.text)) },
+    { title: TITLE.numbers, items: flat(numberRows(state).map(([name2, text]) => `${name2}: ${text}`)) }
   ];
 }
 function md(ss) {
@@ -1606,16 +1628,16 @@ read it, then approve this version: loopkit item approve --version ${o.id}`);
         await here.modelReview();
         const { records, skipped } = await store.read(to);
         const s = await stateOf(records, skipped), it = s.iterations.find((i) => i.iteration.id === iteration.id);
-        const short2 = iteration.parents.length ? [] : s.lines.filter((l) => l.status !== "delivered").map((l) => `${l.line.id}: ${l.status}`);
+        const short2 = iteration.parents.length ? [] : s.lines.filter((l) => l.status !== "delivered").map((l) => `${l.line.id}: ${LINE[l.status].word}`);
         if (it.status !== "clean" || short2.length) {
           const counted = records.filter((r) => r.kind === "judgement" && it.judgements.includes(r.id));
-          const findings2 = counted.filter((j) => j.status !== "clean").flatMap((j) => j.findings.map((f2) => `${j.judge.name} (${j.status}): ${f2}`));
+          const findings2 = counted.filter((j) => j.status !== "clean").flatMap((j) => j.findings.map((f2) => `${judgeName(j)} (${VERIFIED[j.status].word}): ${f2}`));
           if (it.own === "stale")
             findings2.push("stale: evidence judged here has changed since it was added; add it again");
           for (const c of s.iterations.filter((c2) => it.children.includes(c2.iteration.id) && c2.status !== "clean"))
-            findings2.push(`part ${c.iteration.id} ${c.iteration.title}: ${c.status}`);
+            findings2.push(`part ${c.iteration.id} ${c.iteration.title}: ${VERIFIED[c.status].word}`);
           if (it.status !== "clean" && !findings2.length)
-            findings2.push(`the iteration is ${it.status}`);
+            findings2.push(`the iteration is ${VERIFIED[it.status].word}`);
           return { findings: [...findings2, ...short2] };
         }
         ({ iteration, chose } = toClose(records, as2, why, iteration.id));
@@ -2897,9 +2919,9 @@ var recordsNothing = (argv) => {
 var judged = (js) => ({
   screen: judgementsScreen(js),
   text: js.map((j) => [
-    `${j.judge.name}: ${j.status}${j.unpinned ? ` (on ${j.unpinned})` : ""}`,
+    `${judgeName(j)}: ${VERIFIED[j.status].word}${j.unpinned ? ` (on ${j.unpinned})` : ""}`,
     ...j.findings.map((f) => `  ${f}`),
-    ...j.lines.map((l) => `  ${l.id} ${l.says}`),
+    ...j.lines.map((l) => `  ${l.id} ${saysWord(l.says)}`),
     ...j.extras.map((x) => `  extra: ${x}`)
   ].join(`
 `)).join(`
@@ -2969,7 +2991,7 @@ ${USAGE}`, code: 1 };
       }
       case "iter list":
         return {
-          text: (await here.iterations()).map(({ iteration: i, closed, used: used2 }) => `${i.id} ${closed?.as ?? "open"}${used2 || closed?.as === "not-used" ? "" : ", not used"}: ${i.title}` + (i.parents.length ? ` (under ${i.parents.join(", ")}${i.alternativeTo ? `; alternative to ${i.alternativeTo}` : ""})` : "")).join(`
+          text: (await here.iterations()).map(({ iteration: i, closed, used: used2 }) => `${i.id} ${closed?.as === "not-used" || !used2 ? MARK["not-used"].word : closed ? "closed" : "open"}: ${i.title}` + (i.parents.length ? ` (under ${i.parents.join(", ")}${i.alternativeTo ? `; alternative to ${i.alternativeTo}` : ""})` : "")).join(`
 `),
           code: 0,
           screen: await here.screen("iterations")

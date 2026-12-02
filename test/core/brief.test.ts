@@ -80,7 +80,7 @@ test("brief: with only the root open, nothing is planned: the lines not delivere
   const s = await k.lk.state(), root = s.iterations[0]!.iteration.id;
   const text = await k.lk.brief();
   expect(text.split("\n")[0]).toBe("# Ship the thing: not done");                        // the ask's first line, not the item id
-  expect(text).toContain(`Next: nothing planned in the records. Not-yet lines: d1, d2. Start one with \`loopkit iter start <title> --parent ${root}\`.`);
+  expect(text).toContain(`Next: nothing planned in the records. Lines not yet: d1, d2. Start one with \`loopkit iter start <title> --parent ${root}\`.`);
   expect(text).toContain(`the owner runs loopkit item approve --version ${s.outcome.id}; an agent cannot`);
   expect(text).toContain("loopkit report                          the whole picture; loopkit trace");
 });

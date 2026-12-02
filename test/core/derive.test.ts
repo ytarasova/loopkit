@@ -417,7 +417,7 @@ test("iter close: the root does not close done while a line is not delivered", a
   k.world.answer = says({ d1: "not-yet", d2: "not-yet" });
   const r = await k.lk.closeIteration("done", "all of it");
   expect(r.closed).toBeUndefined();
-  expect(r.findings).toEqual(expect.arrayContaining(["d1: not-yet", "d2: not-yet"]));
+  expect(r.findings).toEqual(expect.arrayContaining(["d1: not yet", "d2: not yet"]));
 });
 test("iter close: the root does not close done on a contradicted line a later not-yet leaves standing", async () => {
   const k = await item();
@@ -427,7 +427,7 @@ test("iter close: the root does not close done on a contradicted line a later no
   k.world.answer = says({ d1: "not-yet" });
   const r = await k.lk.closeIteration("done", "all of it");
   expect(r.closed).toBeUndefined();
-  expect(r.findings).toContain("d1: findings");
+  expect(r.findings).toContain("d1: contradicted");
 });
 test("state: a later check run stamped in the same millisecond as an earlier one does not bring back its dropped row", async () => {
   const k = await item();

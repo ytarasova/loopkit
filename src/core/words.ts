@@ -22,6 +22,19 @@ export const MARK = {
   "needs-you": as("needs you", "⚑", "!"), "not-used": as("closed, not used", "–", "-"), ok: as("ok", "✓", "+"), info: as("", "•", "*"),
 } as const;
 
+/**
+ * Section titles, the same on every surface. The brief alone says NEEDS_OWNER: its reader is the agent, for whom
+ * "Needs you" would name the wrong one.
+ */
+export const TITLE = { ask: "Ask", done: "Done when", needs: "Needs you", offCourse: "Off course", where: "Where work is",
+  findings: "Open findings", look: "Look again", decisions: "Decisions", recent: "Recently closed", notUsed: "Closed, not used",
+  progress: "Progress", numbers: "Numbers", continue: "To continue" } as const;
+export const NEEDS_OWNER = "Needs the owner";
+/** Whether the work item is done. */
+export const isDone = (yes: boolean) => yes ? "done" : "not done";
+/** Where an iteration sits, as "Where work is" says it. */
+export const PLACE = { focused: "focused", focusedNext: "focused, next", under: "under", next: "next", also: "also open" } as const;
+
 /** loopkit's own mark and name: a loop. */
 export const BRAND = { mark: "↻", ascii: "@", name: "loopkit" } as const;
 

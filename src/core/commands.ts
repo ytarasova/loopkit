@@ -3,6 +3,8 @@ import type { Loopkit } from "./index";
 import { show } from "./outcome";
 import { doctorScreen, judgementsScreen, outcomeScreen, type Screen } from "./screen";
 import type { Judgement, Outcome } from "./records";
+import { saysWord } from "./derive";
+import { judgeName, MARK, VERIFIED } from "./words";
 
 const USAGE = `loopkit commands:
   item new --ask <text> --done <text>... [--id <id>]
@@ -76,8 +78,8 @@ export const recordsNothing = (argv: string[]) => {
 
 /** A judgement as the commands print it, and its exit code: 1 findings, 2 unchecked, else 0. */
 const judged = (js: Judgement[]) => ({ screen: judgementsScreen(js),
-  text: js.map(j => [`${j.judge.name}: ${j.status}${j.unpinned ? ` (on ${j.unpinned})` : ""}`, ...j.findings.map(f => `  ${f}`),
-    ...j.lines.map(l => `  ${l.id} ${l.says}`), ...j.extras.map(x => `  extra: ${x}`)].join("\n")).join("\n"),
+  text: js.map(j => [`${judgeName(j)}: ${VERIFIED[j.status].word}${j.unpinned ? ` (on ${j.unpinned})` : ""}`, ...j.findings.map(f => `  ${f}`),
+    ...j.lines.map(l => `  ${l.id} ${saysWord(l.says)}`), ...j.extras.map(x => `  extra: ${x}`)].join("\n")).join("\n"),
   code: js.some(j => j.status === "findings") ? 1 : js.some(j => j.status === "unchecked") ? 2 : 0,
 });
 
@@ -136,7 +138,7 @@ export async function runCommand(lk: Loopkit, argv: string[]): Promise<{ text: s
       }
       case "iter list":
         return { text: (await here.iterations()).map(({ iteration: i, closed, used }) =>
-          `${i.id} ${closed?.as ?? "open"}${used || closed?.as === "not-used" ? "" : ", not used"}: ${i.title}`
+          `${i.id} ${closed?.as === "not-used" || !used ? MARK["not-used"].word : closed ? "closed" : "open"}: ${i.title}`
           + (i.parents.length ? ` (under ${i.parents.join(", ")}${i.alternativeTo ? `; alternative to ${i.alternativeTo}` : ""})` : "")).join("\n"), code: 0,
           screen: await here.screen("iterations") };
       case "evidence add": {

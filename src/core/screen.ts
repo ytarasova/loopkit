@@ -1,5 +1,5 @@
 import { attention, BRIEF_CAPS, BRIEF_ORDER, CONTINUE, placeOf } from "./brief";
-import { ago, approved, done, findings as findingsWord, LINE, MARK, needYou, NOT_VERIFIED, notVerified, removedCharge, VERIFIED, verified, VERIFYING } from "./words";
+import { ago, approved, done, isDone, PLACE, TITLE, findings as findingsWord, LINE, MARK, needYou, NOT_VERIFIED, notVerified, removedCharge, VERIFIED, verified, VERIFYING } from "./words";
 import type { Doctor } from "./connectors";
 import { facts, judge, unpinned, type IterState, type State, type Status } from "./derive";
 import { authorOf } from "./evidence";
@@ -53,13 +53,13 @@ function head(state: State): Pick<Screen, "title" | "meta" | "counts"> {
       { mark: n.delivered === n.total ? "delivered" : "not-yet", text: done(n.delivered, n.total) },
       { mark: state.findings.length ? "findings" : "info", text: findingsWord(state.findings.length) },
       { mark: state.needsYou.length ? "needs-you" : "info", text: needYou(state.needsYou.length) },
-      state.done ? { mark: "delivered", text: "done" } : { mark: "not-yet", text: "not done" },
+      state.done ? { mark: "delivered", text: isDone(true) } : { mark: "not-yet", text: isDone(false) },
     ],
   };
 }
 
-const askRest = (o: Outcome): Block[] => o.ask.includes("\n") ? [{ title: "Ask", rows: o.ask.split("\n").slice(1).filter(Boolean).map(text => ({ text })) }] : [];
-const doneWhen = (state: State): Block => ({ title: "Done when", rows: state.lines.map(l => ({ mark: STATUS[l.status], cols: [l.line.id], text: l.line.text })) });
+const askRest = (o: Outcome): Block[] => o.ask.includes("\n") ? [{ title: TITLE.ask, rows: o.ask.split("\n").slice(1).filter(Boolean).map(text => ({ text })) }] : [];
+const doneWhen = (state: State): Block => ({ title: TITLE.done, rows: state.lines.map(l => ({ mark: STATUS[l.status], cols: [l.line.id], text: l.line.text })) });
 
 /**
  * The outcome as a person reads it before approving. With a state, each line's status too, and what needs the owner
@@ -68,15 +68,15 @@ const doneWhen = (state: State): Block => ({ title: "Done when", rows: state.lin
 export function outcomeScreen(o: Outcome, state?: State): Screen {
   const approve = `loopkit item approve --version ${o.id}`;
   const needs: Block[] = state ? [needsBlock(state, undefined)]
-    : o.approved ? [] : [{ title: "Needs you", rows: [{ mark: "needs-you", text: "the owner approves this version from their own terminal", note: approve }] }];
+    : o.approved ? [] : [{ title: TITLE.needs, rows: [{ mark: "needs-you", text: "the owner approves this version from their own terminal", note: approve }] }];
   return {
     ...(state ? head(state) : { title: one(o.ask.split("\n")[0]!), counts: [], meta: meta(o) }),
-    blocks: [...needs, ...askRest(o), state ? doneWhen(state) : { title: "Done when", rows: o.lines.map(l => ({ cols: [l.id], text: l.text })) }],
+    blocks: [...needs, ...askRest(o), state ? doneWhen(state) : { title: TITLE.done, rows: o.lines.map(l => ({ cols: [l.id], text: l.text })) }],
   };
 }
 /** What needs the owner: the state's list, every Needs you shows, capped at `n`. */
 const needsBlock = (state: State, n: number | undefined): Block =>
-  ({ title: "Needs you", rows: cap(state.needsYou.map(text => ({ mark: "needs-you", text: one(text) })), n, "loopkit report") });
+  ({ title: TITLE.needs, rows: cap(state.needsYou.map(text => ({ mark: "needs-you", text: one(text) })), n, "loopkit report") });
 
 /**
  * The iteration graph from the root down, each under its first parent; the others it is under named. The one walk: the
@@ -107,28 +107,28 @@ function sections(state: State, records: LkRecord[], focused: string | undefined
   const recent = state.iterations.filter(i => i.closed?.as === "done").sort((a, b) => (pos.get(b.closed!.id) ?? -1) - (pos.get(a.closed!.id) ?? -1));
   const asked = state.outcome.ask.split("\n").slice(1).filter(Boolean);
   return {
-    ask: asked.length ? [{ title: "Ask", rows: cap(asked.map(text => ({ text })), n("ask"), "loopkit item show") }] : [],
-    done: [{ title: "Done when", rows: cap(doneWhen(state).rows, n("done"), "loopkit trace") }],
+    ask: asked.length ? [{ title: TITLE.ask, rows: cap(asked.map(text => ({ text })), n("ask"), "loopkit item show") }] : [],
+    done: [{ title: TITLE.done, rows: cap(doneWhen(state).rows, n("done"), "loopkit trace") }],
     needs: [needsBlock(state, n("needs"))],
-    offCourse: [{ title: "Off course", rows: cap(state.offCourse.map(x => ({ mark: "findings", cols: [x.iteration],
+    offCourse: [{ title: TITLE.offCourse, rows: cap(state.offCourse.map(x => ({ mark: "findings", cols: [x.iteration],
       text: one(x.text.startsWith(`${x.iteration} `) ? x.text.slice(x.iteration.length + 1) : x.text) })), n("offCourse"), more) }],
-    where: [{ title: "Where work is", rows: [
-      place.focused ? iter(place.focused, place.next === place.focused ? "focused, next" : "focused") : { mark: "info", text: "no iteration focused" },
-      ...place.above.slice(0, n("under")).map(p => iter(p, "under")),
-      ...(place.next === place.focused && place.next ? [] : [place.next ? iter(place.next, "next")
-        : { mark: "info" as const, text: `nothing planned; not-yet lines: ${place.short.join(", ") || "none"}`, note: `loopkit iter start <title> --parent ${place.root}` }]),
-      ...cap(place.also.map(i => iter(i, "also open")), n("also"), more)] }],
-    findings: [{ title: "Open findings", rows: cap(findings.map(f => split(f, /^\S+: unchecked, /.test(f) ? "unchecked" : "findings")), n("findings"), more) }],
-    look: [{ title: "Look again", rows: cap(look.map(l => split(l, "stale")), n("look"), more) }],
-    decisions: [{ title: "Decisions", rows: cap([
+    where: [{ title: TITLE.where, rows: [
+      place.focused ? iter(place.focused, place.next === place.focused ? PLACE.focusedNext : PLACE.focused) : { mark: "info", text: "no iteration focused" },
+      ...place.above.slice(0, n("under")).map(p => iter(p, PLACE.under)),
+      ...(place.next === place.focused && place.next ? [] : [place.next ? iter(place.next, PLACE.next)
+        : { mark: "info" as const, text: `nothing planned; ${LINE["not-yet"].word}: ${place.short.join(", ") || "none"}`, note: `loopkit iter start <title> --parent ${place.root}` }]),
+      ...cap(place.also.map(i => iter(i, PLACE.also)), n("also"), more)] }],
+    findings: [{ title: TITLE.findings, rows: cap(findings.map(f => split(f, /^\S+: unchecked, /.test(f) ? "unchecked" : "findings")), n("findings"), more) }],
+    look: [{ title: TITLE.look, rows: cap(look.map(l => split(l, "stale")), n("look"), more) }],
+    decisions: [{ title: TITLE.decisions, rows: cap([
       // The brief shows a withdrawal while recent, until a person records anything after it; the report, every one.
       ...state.withdrawals.filter(w => !capped || (pos.get(w.id) ?? -1) > seen).map(w => ({ at: pos.get(w.id) ?? -1,
         row: { mark: "info" as const, text: one(removedCharge(w)) } })),
       ...state.decisions.map(d => ({ at: pos.get(d.id) ?? -1, row: { mark: "info" as const, cols: [d.about], text: one(`${d.what}; why: ${d.why ?? "(none given)"}`), note: `${d.by.name} · ${d.id}` } })),
     ].sort((a, b) => b.at - a.at).map(x => x.row), n("decisions"), more) }],
-    recent: [{ title: "Recently closed", rows: cap(recent.map(i => ({ mark: "delivered", cols: [i.iteration.id], text: i.iteration.title, note: one(i.closed!.why ?? "") })), n("recent"), "loopkit iter list") }],
-    notUsed: [{ title: "Closed, not used", rows: cap(state.notUsed.map(x => ({ mark: "not-used", cols: [x.iteration.id], text: x.iteration.title, note: one(x.why) })), n("notUsed"), "loopkit trace") }],
-    continue: capped ? [{ title: "To continue", rows: CONTINUE.map(([c, t]) => ({ cols: [c], text: t })) }] : [],
+    recent: [{ title: TITLE.recent, rows: cap(recent.map(i => ({ mark: "delivered", cols: [i.iteration.id], text: i.iteration.title, note: one(i.closed!.why ?? "") })), n("recent"), "loopkit iter list") }],
+    notUsed: [{ title: TITLE.notUsed, rows: cap(state.notUsed.map(x => ({ mark: "not-used", cols: [x.iteration.id], text: x.iteration.title, note: one(x.why) })), n("notUsed"), "loopkit trace") }],
+    continue: capped ? [{ title: TITLE.continue, rows: CONTINUE.map(([c, t]) => ({ cols: [c], text: t })) }] : [],
   };
 }
 /** The brief's order, but what needs the owner first: a person reads the screen top down. */
@@ -158,7 +158,7 @@ export function traceScreen(state: State, records: LkRecord[]): Screen {
   const pos = new Map(records.map((r, i) => [r.id, i])), byId = new Map(records.map(r => [r.id, r]));
   const why = [
     ...(state.outcome.approved ? [] : [{ mark: "needs-you" as const, text: `the outcome is ${approved(false)}` }]),
-    ...state.lines.filter(l => l.status !== "delivered").map(l => ({ mark: STATUS[l.status], cols: [l.line.id], text: l.status })),
+    ...state.lines.filter(l => l.status !== "delivered").map(l => ({ mark: STATUS[l.status], cols: [l.line.id], text: LINE[l.status].word })),
     ...state.iterations.filter(i => i.used && !(i.closed?.as === "done" && i.status === "clean")).map(i => ({ mark: iterMark(i), cols: [i.iteration.id], text: where(i) })),
   ];
   const rows: Row[] = [], spoke = new Set<string>();
@@ -182,10 +182,10 @@ export function traceScreen(state: State, records: LkRecord[]): Screen {
   const other = state.iterations.filter(i => i.used && !spoke.has(i.iteration.id));
   return { ...head(state), blocks: [
     ...(state.done ? [] : [{ title: "Not done because", rows: why }]),
-    { title: "Done when, down to the evidence", rows, tree: true },
+    { title: `${TITLE.done}, down to the evidence`, rows, tree: true },
     { title: "Other iterations", tree: true, rows: other.flatMap(i => [{ mark: iterMark(i), cols: [i.iteration.id], text: i.iteration.title, note: where(i), depth: 0 },
       ...i.judgements.map(id => byId.get(id) as Judgement).map(j => ({ mark: judgementMark(j), text: judge(j), note: `${j.id} · ${VERIFIED[j.status].word}`, depth: 1 }))]) },
-    { title: "Closed, not used", rows: state.notUsed.map(x => ({ mark: "not-used" as const, cols: [x.iteration.id], text: x.iteration.title, note: one(x.why) })) },
+    { title: TITLE.notUsed, rows: state.notUsed.map(x => ({ mark: "not-used" as const, cols: [x.iteration.id], text: x.iteration.title, note: one(x.why) })) },
   ] };
 }
 
@@ -198,9 +198,9 @@ export function iterationsScreen(state: State): Screen {
 export function reportScreen(state: State, records: LkRecord[], focused?: string): Screen {
   const trace = traceScreen(state, records), ss = sections(state, records, focused, false);
   return { ...head(state), blocks: [...ORDER.flatMap(k => ss[k]),
-    { title: "Progress", rows: progress(state), tree: true },
+    { title: TITLE.progress, rows: progress(state), tree: true },
     ...trace.blocks.filter(b => b.tree && b.title !== "Other iterations"),
-    { title: "Numbers", rows: numberRows(state).map(([name, text]) => ({ mark: "info" as const, cols: [name], text })) },
+    { title: TITLE.numbers, rows: numberRows(state).map(([name, text]) => ({ mark: "info" as const, cols: [name], text })) },
   ] };
 }
 

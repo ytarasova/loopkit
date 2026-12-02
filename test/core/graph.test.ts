@@ -97,7 +97,7 @@ test("cli: iter start, iter close and iter list", async () => {
   expect((await runCommand(k.lk, ["iter", "close", b, "--not-used", "--why", "refs travel"])).code).toBe(0);
   const list = (await runCommand(k.lk, ["iter", "list"])).text;
   expect(list).toContain(`${a} open`);
-  expect(list).toContain(`${b} not-used`);
+  expect(list).toContain(`${b} closed, not used`);
   expect(list).toContain("with files");
 });
 test("graph: a root closed not-used leaves nothing used", async () => {

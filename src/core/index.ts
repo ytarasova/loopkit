@@ -10,6 +10,7 @@ import { capped, matches, parseConfig, prompt, readReview, REVIEW_CHARS, reviewP
 import { changed, current, firstLines, itemId, requirePerson, show, slug, type Change } from "./outcome";
 import type { Focus, Ports } from "./ports";
 import { newId, type Actor, type Close, type Decision, type Evidence, type Iteration, type Judgement, type LkRecord, type Outcome, type Usage } from "./records";
+import { judgeName, LINE, VERIFIED } from "./words";
 
 type Draft<R extends LkRecord> = Omit<R, "id" | "at" | "by" | "links"> & { links?: string[] };
 // Check and model judgements are recorded by loopkit, from what the judge returned.
@@ -253,14 +254,14 @@ export function createLoopkit(ports: Ports, over: Focus = {}): Loopkit {
         const s = await stateOf(records, skipped), it = s.iterations.find(i => i.iteration.id === iteration.id)!;
         // The root closes done only with every line delivered: once closed it is not judged again, so a line left
         // short could never be delivered.
-        const short = iteration.parents.length ? [] : s.lines.filter(l => l.status !== "delivered").map(l => `${l.line.id}: ${l.status}`);
+        const short = iteration.parents.length ? [] : s.lines.filter(l => l.status !== "delivered").map(l => `${l.line.id}: ${LINE[l.status].word}`);
         if (it.status !== "clean" || short.length) {
           const counted = records.filter((r): r is Judgement => r.kind === "judgement" && it.judgements.includes(r.id));
-          const findings = counted.filter(j => j.status !== "clean").flatMap(j => j.findings.map(f => `${j.judge.name} (${j.status}): ${f}`));
+          const findings = counted.filter(j => j.status !== "clean").flatMap(j => j.findings.map(f => `${judgeName(j)} (${VERIFIED[j.status].word}): ${f}`));
           if (it.own === "stale") findings.push("stale: evidence judged here has changed since it was added; add it again");
           for (const c of s.iterations.filter(c => it.children.includes(c.iteration.id) && c.status !== "clean"))
-            findings.push(`part ${c.iteration.id} ${c.iteration.title}: ${c.status}`);
-          if (it.status !== "clean" && !findings.length) findings.push(`the iteration is ${it.status}`);
+            findings.push(`part ${c.iteration.id} ${c.iteration.title}: ${VERIFIED[c.status].word}`);
+          if (it.status !== "clean" && !findings.length) findings.push(`the iteration is ${VERIFIED[it.status].word}`);
           return { findings: [...findings, ...short] };
         }
         ({ iteration, chose } = toClose(records, as, why, iteration.id));   // still open, with no open part

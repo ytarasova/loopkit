@@ -1,7 +1,7 @@
 import { judge, lineWord, type IterState, type State } from "./derive";
 import { authorOf } from "./evidence";
 import type { Evidence, Judgement, LkRecord } from "./records";
-import { approved, done, findings as findingsWord, removedCharge, VERIFIED } from "./words";
+import { approved, done, findings as findingsWord, isDone, LINE, NEEDS_OWNER, removedCharge, TITLE, VERIFIED } from "./words";
 
 /** One line, at most 240 characters. */
 const one = (s: string) => {
@@ -88,7 +88,7 @@ export function brief(state: State, records: LkRecord[], focused?: string): stri
     ...(f ? [`Focused: ${label(f)}${f.closed ? `, closed ${f.closed.as}` : ""}`, ...above.slice(0, C.under).map(p => `  under: ${label(p)}`)]
       : ["Focused: no iteration"]),
     next ? `Next: ${label(next)}`
-      : `Next: nothing planned in the records. Not-yet lines: ${short.join(", ") || "none"}. Start one with \`loopkit iter start <title> --parent ${root}\`.`,
+      : `Next: nothing planned in the records. Lines ${LINE["not-yet"].word}: ${short.join(", ") || "none"}. Start one with \`loopkit iter start <title> --parent ${root}\`.`,
     ...also.slice(0, C.also).map(i => `Also open: ${label(i)}`),
   ];
 
@@ -101,21 +101,21 @@ export function brief(state: State, records: LkRecord[], focused?: string): stri
   const offIts = new Set(state.offCourse.slice(C.offCourse).map(x => x.iteration)).size;
   const asked = o.ask.split("\n");
   const sections: Record<typeof BRIEF_ORDER[number], string[]> = {
-    ask: ["## Ask", ...asked.slice(0, C.ask).map(l => l.slice(0, 240)), ...(asked.length > C.ask ? ["… (loopkit item show)"] : [])],
-    done: ["## Done when", ...list(state.lines.map(l => `${l.line.id} ${l.line.text}: ${lineWord(l.status)}`), C.done, "loopkit trace")],
-    needs: ["## Needs the owner", ...list(state.needsYou, C.needs, REPORT)],
-    offCourse: ["## Off course, newest first", ...list(state.offCourse.slice(0, C.offCourse).map(x => x.text), C.offCourse, REPORT),
+    ask: [`## ${TITLE.ask}`, ...asked.slice(0, C.ask).map(l => l.slice(0, 240)), ...(asked.length > C.ask ? ["… (loopkit item show)"] : [])],
+    done: [`## ${TITLE.done}`, ...list(state.lines.map(l => `${l.line.id} ${l.line.text}: ${lineWord(l.status)}`), C.done, "loopkit trace")],
+    needs: [`## ${NEEDS_OWNER}`, ...list(state.needsYou, C.needs, REPORT)],
+    offCourse: [`## ${TITLE.offCourse}, newest first`, ...list(state.offCourse.slice(0, C.offCourse).map(x => x.text), C.offCourse, REPORT),
       ...(offIts ? [`- … ${state.offCourse.length - C.offCourse} more across ${offIts} iterations: ${REPORT}`] : [])],
-    where: ["## Where work is", ...where],
-    findings: ["## Open findings, newest first", ...list(findings, C.findings, REPORT)],
+    where: [`## ${TITLE.where}`, ...where],
+    findings: [`## ${TITLE.findings}, newest first`, ...list(findings, C.findings, REPORT)],
     look: ["## Evidence to look at again", ...list(look, C.look, REPORT)],
-    decisions: ["## Decisions, newest first", ...list([...withdrawn, ...[...state.decisions].reverse().map(d => `${d.about}: ${d.what}; why: ${d.why ?? "(none given)"} (by ${d.by.name})`)], C.decisions, REPORT)],
-    recent: ["## Recently closed, done", ...list(recent.map(i => `${i.iteration.id} ${i.iteration.title}: ${i.closed!.why ?? ""}`), C.recent, "loopkit iter list")],
-    notUsed: ["## Closed, not used", ...list(state.notUsed.map(n => `${n.iteration.id} ${n.iteration.title}: ${n.why}`), C.notUsed, "loopkit trace")],
-    continue: ["## To continue", ...CONTINUE.map(([c, t]) => `${c.padEnd(40)}${t}`)],
+    decisions: [`## ${TITLE.decisions}, newest first`, ...list([...withdrawn, ...[...state.decisions].reverse().map(d => `${d.about}: ${d.what}; why: ${d.why ?? "(none given)"} (by ${d.by.name})`)], C.decisions, REPORT)],
+    recent: [`## ${TITLE.recent}, done`, ...list(recent.map(i => `${i.iteration.id} ${i.iteration.title}: ${i.closed!.why ?? ""}`), C.recent, "loopkit iter list")],
+    notUsed: [`## ${TITLE.notUsed}`, ...list(state.notUsed.map(n => `${n.iteration.id} ${n.iteration.title}: ${n.why}`), C.notUsed, "loopkit trace")],
+    continue: [`## ${TITLE.continue}`, ...CONTINUE.map(([c, t]) => `${c.padEnd(40)}${t}`)],
   };
   return [
-    `# ${one(asked[0]!)}: ${state.done ? "done" : "not done"}`,
+    `# ${one(asked[0]!)}: ${isDone(state.done)}`,
     `item ${o.item}, outcome version ${o.id}, ${approved(o.approved)}; ${done(state.numbers.delivered, state.numbers.total)}, ${findingsWord(state.findings.length)}`,
     ...BRIEF_ORDER.flatMap(k => ["", ...sections[k]]),
   ].join("\n");
