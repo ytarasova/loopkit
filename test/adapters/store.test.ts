@@ -183,6 +183,20 @@ test("git-refs: a store commit is by loopkit even with GIT_AUTHOR_* and GIT_COMM
   expect(repo.sh("git log -1 --format='%an <%ae>|%cn <%ce>' refs/loopkit/items/x")).toBe(`${LOOPKIT}|${LOOPKIT}`);
 });
 
+test("tests: a temp repo never writes the fixture identity into the repo the tests run from, under a hook's GIT_DIR", async () => {
+  const real = await tempRepo();                                                  // stands in for the repo the tests run from
+  real.sh("git config user.name owner && git config user.email owner@example.invalid");
+  const head = real.sh("git rev-parse HEAD");
+  process.env.GIT_DIR = `${real.cwd}/.git`; process.env.GIT_INDEX_FILE = `${real.cwd}/.git/index`;   // as a pre-commit hook exports them
+  try {
+    const temp = await tempRepo();
+    temp.write("b.md", "b\n");
+    temp.sh("git add -A && git commit -q -m b");
+  } finally { delete process.env.GIT_DIR; delete process.env.GIT_INDEX_FILE; }
+  expect(real.sh("git config user.name")).toBe("owner");
+  expect(real.sh("git rev-parse HEAD")).toBe(head);
+});
+
 test("git-refs: append works in a repo with no identity", async () => {
   const repo = await tempRepo();
   repo.sh("git config --unset user.name && git config --unset user.email && git config user.useConfigOnly true");
