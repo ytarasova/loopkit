@@ -1,0 +1,46 @@
+src/core/screen.ts
+  s_92506c86bcef8d::t_1c6d9d3fb977de 2
+  s_92506c86bcef8d::t_334f7a80586e02 19-21,23,25-26
+  s_92506c86bcef8d::t_fd22dc4a73df8f 247-251,254-258,261,263-264,267-273
+  s_92506c86bcef8d::t_33b98c9e6cee8d 274
+src/adapters/terminal.ts
+  s_92506c86bcef8d::t_9d3651552eac65 5-6
+  s_92506c86bcef8d::t_eeec7f9d6e82a4 148
+  s_92506c86bcef8d::t_6ee415b38046a3 168
+test/core/screen.test.ts
+  s_92506c86bcef8d::t_c4267b8c06de03 44-77
+  s_92506c86bcef8d::t_39bb02e0965fbc 1-2,5-11
+  s_92506c86bcef8d::t_e3390ceec666e3 94
+mod/hooks/core.js
+  s_92506c86bcef8d::t_0ae0a0a22cd999 1141-1144,1151,1156-1163,1943,1954
+mod/hooks/types/adapters/terminal.d.ts
+  s_92506c86bcef8d::t_e230c6e3ed7c50 1
+mod/hooks/types/core/screen.d.ts
+  s_92506c86bcef8d::t_6fee8a6a7a8fce 33-35,76-80,83-87
+test/adapters/store.test.ts
+  s_92506c86bcef8d::t_456c9e0e1aec91 114
+test/adapters/terminal.test.ts
+  s_92506c86bcef8d::t_05ab59e23c0c9c 43-45,52-54
+test/core/check.test.ts
+  s_92506c86bcef8d::t_cb30048c6e6904 38,42,47,49,212
+test/core/derive.test.ts
+  s_92506c86bcef8d::t_5ee226462ad127 306
+test/support/repo-kit.ts
+  s_92506c86bcef8d::t_c1667184e44239 8,15
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "09286401a40f40081d5f9b6be52f768b54df1ea8",
+  "prompts": {},
+  "sessions": {
+    "s_92506c86bcef8d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c6473c54-1d84-46bc-a39f-21c91d3abab8",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
