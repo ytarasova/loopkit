@@ -233,7 +233,7 @@ footer{color:var(--muted);font-size:12.5px;padding:24px 0 40px;border-top:1px so
 @media (max-width:1100px){.graph{grid-template-columns:1fr}.gdetail{position:static;max-height:none}}
 @media (max-width:900px){.hero .wrap{grid-template-columns:1fr;gap:24px}.numbers{grid-template-columns:repeat(2,minmax(0,1fr))}.cols{grid-template-columns:1fr}
   .bar .wrap{flex-wrap:wrap}.tools{width:100%}.search{flex:1;width:auto}}
-@media (max-width:640px){.wrap{padding:0 16px}body{font-size:14.5px}.ask{font-size:26px}
+@media (max-width:640px){.wrap{padding:0 16px}.strip-head span{display:none}body{font-size:14.5px}.ask{font-size:26px}
   .row{grid-template-columns:auto minmax(0,1fr) auto;gap:8px;padding:12px 14px}.row .id{display:none}.row .side{grid-column:2/4;text-align:left;padding:0}
   .body{padding:0 14px 14px}.tile .val{font-size:24px}.strip{height:30px}.seg{font-size:11px;padding:0 3px;justify-content:center}
   .etable,.etable tbody{display:block}.etable thead{display:none}.etable tr{display:grid;grid-template-columns:1fr auto;border-top:1px solid var(--rule-2);padding:6px 0}.etable td{border:0;padding:3px 14px}.etable td.a{grid-column:1/-1}
