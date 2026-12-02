@@ -1,0 +1,95 @@
+mod/hooks/loopkit.test.ts
+  s_92506c86bcef8d::t_c62ad58c8bb6a4 1-181
+  s_92506c86bcef8d::t_c8cfdd486e79c6 182-187
+mod/hooks/loopkit.ts
+  s_92506c86bcef8d::t_0c0f4ffd3b6108 1-115
+  s_92506c86bcef8d::t_8241d6470ea61a 116-119
+.claude-plugin/marketplace.json
+  s_92506c86bcef8d::t_7291c7730bd544 12-17
+.github/workflows/ci.yml
+  s_92506c86bcef8d::t_d64eb086210d43 24-25,28-29
+.gitignore
+  s_92506c86bcef8d::t_e9bee3fabb86b1 5
+bunfig.toml
+  s_92506c86bcef8d::t_a37a668eabbb75 1-2
+mod/.claude-plugin/plugin.json
+  s_92506c86bcef8d::t_9bcf79d2240367 1-13
+mod/hooks/core.d.ts
+  s_92506c86bcef8d::t_27156b862f1b32 1
+mod/hooks/core.js
+  s_92506c86bcef8d::t_1fc91f07ffdf5e 1-1830
+mod/hooks/hooks.json
+  s_92506c86bcef8d::t_42789890099dca 1
+mod/hooks/types/adapters/actor.d.ts
+  s_92506c86bcef8d::t_6faea5f67fa556 1-6
+mod/hooks/types/adapters/checks.d.ts
+  s_92506c86bcef8d::t_2e40862a9406e8 1-5
+mod/hooks/types/adapters/git-ai.d.ts
+  s_92506c86bcef8d::t_482df0ecbbc3ed 1-25
+mod/hooks/types/adapters/git.d.ts
+  s_92506c86bcef8d::t_309d2b85633b8e 1-10
+mod/hooks/types/adapters/model-agent-cli.d.ts
+  s_92506c86bcef8d::t_8faa40d173230a 1-6
+mod/hooks/types/adapters/store-git-refs.d.ts
+  s_92506c86bcef8d::t_f462a22ac47de2 1-8
+mod/hooks/types/adapters/store-memory.d.ts
+  s_92506c86bcef8d::t_276f79c03c7edb 1-5
+mod/hooks/types/core/brief.d.ts
+  s_92506c86bcef8d::t_3cb145f4cfb82f 1-17
+mod/hooks/types/core/commands.d.ts
+  s_92506c86bcef8d::t_7d6af594f85e76 1-8
+mod/hooks/types/core/connectors.d.ts
+  s_92506c86bcef8d::t_ee6044147b0e14 1-14
+mod/hooks/types/core/derive.d.ts
+  s_92506c86bcef8d::t_f749b0cb541342 1-60
+mod/hooks/types/core/evidence.d.ts
+  s_92506c86bcef8d::t_e305afdf4f067e 1-21
+mod/hooks/types/core/graph.d.ts
+  s_92506c86bcef8d::t_30fb4a583aded9 1-25
+mod/hooks/types/core/index.d.ts
+  s_92506c86bcef8d::t_510a9ba42697df 1-47
+mod/hooks/types/core/judge.d.ts
+  s_92506c86bcef8d::t_ee95e0929a3609 1-56
+mod/hooks/types/core/outcome.d.ts
+  s_92506c86bcef8d::t_9b53bad1904c65 1-25
+mod/hooks/types/core/ports.d.ts
+  s_92506c86bcef8d::t_06e5aa11c74c1e 1-80
+mod/hooks/types/core/records.d.ts
+  s_92506c86bcef8d::t_f483f2713a4a7e 1-92
+mod/hooks/types/core/report.d.ts
+  s_92506c86bcef8d::t_220e9e572bd62f 1-9
+mod/hooks/types/mod-entry.d.ts
+  s_92506c86bcef8d::t_b42420de2126d5 1-18
+mod/hooks/types/registry.d.ts
+  s_92506c86bcef8d::t_1cbd2c73a73160 1-8
+mod/tsconfig.json
+  s_92506c86bcef8d::t_69eefa905f493d 1
+package.json
+  s_92506c86bcef8d::t_44aecf8fb8cf85 10
+src/core/index.ts
+  s_92506c86bcef8d::t_3b8ed503823ed2 10,38,50-52,359-363
+src/mod-entry.ts
+  s_92506c86bcef8d::t_8a3d81b157bf32 6,11
+test/cli/parity.test.ts
+  s_92506c86bcef8d::t_b6ef3794c91d1e 1-34
+test/core/check.test.ts
+  s_92506c86bcef8d::t_b7a1dd1ef0ffb0 253-260
+tsconfig.json
+  s_92506c86bcef8d::t_fee3f338f6c39e 12
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "be7151dd2b2a12f395816754930f6ba1483f0ebb",
+  "prompts": {},
+  "sessions": {
+    "s_92506c86bcef8d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c6473c54-1d84-46bc-a39f-21c91d3abab8",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
