@@ -270,6 +270,13 @@ test("mod: three red-then-clean cycles of a builder before the session's turn en
   expect(seen.submitted).toEqual([]);   // a row it reads at its next request: no turn of its own
   await $.turn.complete(turn);
   expect(rows.appended()).toHaveLength(1);
+  // A queue an earlier copy of the mod left (lines of text) meets this one after a reload: dropped, nothing breaks.
+  repo.world.state.set("queues", { "": { worker: [], orchestrator: ["loopkit: tests: clean again"], steps: 9 } });
+  expect((await $.turn.complete(turn)).text).toBe("done");
+  const ui = await $.ui.mount(STATUSLINE(160));
+  expect(await texts(ui)).not.toContain(ERROR);
+  await ui.unmount();
+  expect(rows.appended()).toHaveLength(1);
 });
 
 test("mod: a worker under a subagent: clean again reaches that subagent on its next tool result, not the session", async ($, on) => {

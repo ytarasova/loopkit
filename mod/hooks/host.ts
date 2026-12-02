@@ -104,7 +104,9 @@ async function carry($: $, who: string, parent: string | undefined, top: string,
  * The orchestrator's lines, when they are carried: per folder, the core gives the latest state of each (iteration,
  * row) it was told of, so several red-then-clean cycles are one line, and one red again since is none.
  */
-async function orchestrated($: $, told: LoopkitQueue["orchestrator"]): Promise<string[]> {
+async function orchestrated($: $, queued: LoopkitQueue["orchestrator"]): Promise<string[]> {
+  // An entry an earlier copy of the mod left (a line of text, before a reload) is not one: it is dropped.
+  const told = queued.filter(t => typeof t === "object" && t !== null && [t.top, t.iteration, t.row].every(x => typeof x === "string"));
   const lines: string[] = [];
   for (const top of new Set(told.map(t => t.top))) lines.push(...await loopkit(procOf($, top), await agent($)).orchestrate(told.filter(t => t.top === top)));
   return lines;
