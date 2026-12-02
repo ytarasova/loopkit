@@ -3379,6 +3379,7 @@ export {
   fileUrl,
   derive,
   createLoopkit,
+  clean,
   brief,
   ansi,
   agentCliModel,

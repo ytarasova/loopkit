@@ -1,5 +1,5 @@
 import type { EngineInterface, Register } from "claude-code";
-import { createLoopkit, readers, recordsNothing, registry, runCommand, type Actor, type Connector, type Focus, type Loopkit, type Proc } from "./core.js";
+import { clean, createLoopkit, readers, recordsNothing, registry, runCommand, type Actor, type Connector, type Focus, type Loopkit, type Proc } from "./core.js";
 import { checking, drawHooks, failed, publish, remember, unsent, writePage } from "./draw";
 
 // The mod is loop control only: every judgement is the library's. It runs in the mod sandbox, which has no process
@@ -117,6 +117,6 @@ export const register: Register = (on, options) => {
     const { text, screen } = await runCommand(loopkit(proc, actor), argv.length ? argv : ["brief"]);
     await focused($, async lk => publish($, { status: await lk.status() }));
     await log(proc, `command.run: origin ${e.origin?.kind ?? "none"}, recorded as ${actor.kind}: /loopkit ${argv.slice(0, 2).join(" ")}`);
-    return { text: remember(text, screen) };
+    return { text: remember(clean(text), screen) };   // no control character from record text reaches the transcript
   });
 };

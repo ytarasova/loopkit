@@ -2,7 +2,7 @@
 import { actorFrom } from "./adapters/actor";
 import { readers } from "./adapters/checks";
 import { bunProc, bunProcConnector } from "./adapters/proc-bun";
-import { ansi, render } from "./adapters/terminal";
+import { ansi, clean, render } from "./adapters/terminal";
 import { recordsNothing, runCommand } from "./core/commands";
 import { createLoopkit } from "./core/index";
 import { registry } from "./registry";
@@ -31,15 +31,16 @@ try {
   const lk = createLoopkit({ ...registry(proc, bunProcConnector(proc)), proc, actor, now: () => new Date(), readers });
   const { text, code, screen } = await runCommand(lk, argv);
   // A person at a terminal reads the screen, colored unless NO_COLOR, --no-color or a dumb terminal says not; a pipe
-  // gets the plain text programs and agents read.
+  // gets the plain text programs and agents read, as recorded. Text with no screen, and an error, reach a terminal with
+  // every control character stripped, as a screen does: record text cannot retitle or clear it.
   const env = process.env;
   if (screen && process.stdout.isTTY) {
     const color = !env.NO_COLOR && !args.includes("--no-color") && env.TERM !== "dumb";
     console.log(ansi(render(screen, { width: process.stdout.columns || 100, now: Date.now(),
       charset: env.LOOPKIT_CHARSET === "ascii" ? "ascii" : "unicode" }), color));
-  } else console.log(text);
+  } else console.log(process.stdout.isTTY ? clean(text) : text);
   process.exit(code);
 } catch (e) {
-  console.error((e as Error).message);
+  console.error(process.stderr.isTTY ? clean((e as Error).message) : (e as Error).message);
   process.exit(1);
 }

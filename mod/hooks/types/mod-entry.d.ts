@@ -4,7 +4,7 @@ export { memoryStore, memoryStoreConnector } from "./adapters/store-memory";
 export { gitRefsStore, gitRefsConnector } from "./adapters/store-git-refs";
 export { createLoopkit, type Loopkit } from "./core/index";
 export type { Screen, StatusFacts, Row, Block, Chip, Mark } from "./core/screen";
-export { ansi, fileUrl, render, statusLine, glyph, type Line, type Span, type Style, type Charset } from "./adapters/terminal";
+export { ansi, clean, fileUrl, render, statusLine, glyph, type Line, type Span, type Style, type Charset } from "./adapters/terminal";
 export { BRAND, ERROR } from "./core/words";
 export * as words from "./core/words";
 export { used } from "./core/graph";

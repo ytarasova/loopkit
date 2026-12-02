@@ -251,6 +251,18 @@ test("mod: the status line is loopkit's two rows, the counts linking into the re
   expect((await records(repo)).filter(r => r.kind === "usage").slice(1)).toMatchObject([{ tokens: 120, costUsd: 1 }, { tokens: 120, costUsd: 0 }]);
 });
 
+test("mod: /loopkit's output with no screen, and a refusal, carry no control character from record text", async ($, on) => {
+  const repo = fakeRepo();
+  engine(on, repo);
+  const evil = "evil \x1b]0;pwned\x07 \x1b[2J title";
+  await outside(repo).newItem(evil, ["one"]);
+  for (const args of ["iter start 'evil \x1b]0;pwned\x07 \x1b[2J title'", "item approve"]) {
+    const r = await $.command.run({ command: "loopkit", args, presentation: { isFullscreen: false, columns: 80 }, origin: { kind: "composer" } } as never);
+    expect(r.text).toContain("evil ]0;pwned [2J title");
+    expect(r.text).not.toMatch(/\x1b|\x07/);
+  }
+});
+
 test("mod: /loopkit's output row is drawn from its view; the text the model reads stays plain", async ($, on) => {
   const repo = fakeRepo();
   engine(on, repo);

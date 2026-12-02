@@ -7,10 +7,11 @@ import { removeTempRepos, tempRepo } from "../support/repo";
 afterAll(removeTempRepos);
 
 const CLI = resolve("src/cli.ts");
-// Runs the CLI as a person at a terminal (a pty from script) with no LOOPKIT_NAME and no gh login.
-const asPerson = (cwd: string, args: string[]) => {
+// Runs the CLI as a person at a terminal (a pty from script) with no LOOPKIT_NAME and no gh login, or with `set`.
+const asPerson = (cwd: string, args: string[], set: Record<string, string> = {}) => {
   const env: Record<string, string | undefined> = { ...process.env, GH_CONFIG_DIR: mkdtempSync(join(tmpdir(), "loopkit-gh-")) };
   for (const k of ["CLAUDECODE", "LOOPKIT_NAME", "LOOPKIT_ACTOR", "GH_TOKEN", "GITHUB_TOKEN"]) delete env[k];
+  Object.assign(env, set);
   const cmd = ["bun", CLI, ...args];
   const argv = process.platform === "darwin" ? ["script", "-q", "/dev/null", ...cmd]
     : ["script", "-qec", cmd.map(a => `'${a}'`).join(" "), "/dev/null"];
@@ -26,6 +27,20 @@ test("cli: doctor runs for a person with no name set; a command that records sti
   const recording = asPerson(repo.cwd, ["item", "new", "--ask", "x", "--done", "y"]);
   expect(recording.out).toContain("set LOOPKIT_NAME");
   expect(recording.code).toBe(1);
+});
+
+test("cli: at a terminal, a command with no screen and a refusal print no control character from record text", async () => {
+  const repo = await tempRepo();
+  const evil = "evil \x1b]0;pwned\x07 \x1b[2J title";
+  const as = { LOOPKIT_NAME: "fixture", NO_COLOR: "1" };
+  expect(asPerson(repo.cwd, ["item", "new", "--ask", evil, "--done", "one"], as).code).toBe(0);
+  const outs = [asPerson(repo.cwd, ["iter", "start", evil], as), asPerson(repo.cwd, ["item", "approve"], as), asPerson(repo.cwd, ["decide", evil, evil, "--why", evil], as)];
+  for (const { out } of outs) {
+    expect(out).toContain("evil ]0;pwned [2J title");
+    expect(out).not.toMatch(/\x1b\]|\x07|\x1b\[2J/);
+  }
+  const piped = Bun.spawnSync(["bun", CLI, "item", "show"], { cwd: repo.cwd, env: { ...process.env, LOOPKIT_ACTOR: "agent" } }).stdout.toString();
+  expect(piped).toContain(evil);                                                  // a pipe gets the text as recorded
 });
 
 test("cli: through a pipe, brief, report and report --summary print the plain text, whatever the color settings", async () => {
