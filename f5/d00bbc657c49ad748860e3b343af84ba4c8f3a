@@ -1,0 +1,41 @@
+mod/hooks/core.js
+  s_92506c86bcef8d::t_7956d8509be575 387,413-416,690-692,699-700,723,1085-1087,1294
+mod/hooks/loopkit.test.ts
+  s_92506c86bcef8d::t_7a3a2127f6f675 14,78,88,174-177,179,209-222
+mod/hooks/loopkit.ts
+  s_92506c86bcef8d::t_680afdbc5050e3 2,38-40,42-46,93
+mod/hooks/types/core/derive.d.ts
+  s_92506c86bcef8d::t_11e5638a3269ed 53
+mod/hooks/types/core/index.d.ts
+  s_92506c86bcef8d::t_cdef773fe95286 37-38
+mod/hooks/types/core/judge.d.ts
+  s_92506c86bcef8d::t_1c2125b0defcdb 15,17
+mod/hooks/types/core/records.d.ts
+  s_92506c86bcef8d::t_6af4f283e32adf 83-84
+src/core/derive.ts
+  s_92506c86bcef8d::t_fefb64ed4847cc 3,5,19-20,135-138,151,170
+src/core/index.ts
+  s_92506c86bcef8d::t_416f97e6f93535 38-40,187-189,376
+src/core/judge.ts
+  s_92506c86bcef8d::t_6f6490c6af541e 5-7,23,31-33
+src/core/records.ts
+  s_92506c86bcef8d::t_7946e5722b5034 19-22
+test/core/check.test.ts
+  s_92506c86bcef8d::t_8c26ae5be96b9a 307-334
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f5d00bbc657c49ad748860e3b343af84ba4c8f3a",
+  "prompts": {},
+  "sessions": {
+    "s_92506c86bcef8d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c6473c54-1d84-46bc-a39f-21c91d3abab8",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
