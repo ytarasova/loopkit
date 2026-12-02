@@ -34,6 +34,8 @@ export type Loopkit = {
     noteUsage(u: {
         tokens: number;
         costUsd: number;
+        baselineUsd?: number;
+        corrects?: string;
     }): Promise<void>;
     modelReview(): Promise<Judgement>;
     personReview(findings: string[], delivered: string[], contradicted?: string[]): Promise<Judgement>;

@@ -304,3 +304,31 @@ test("noteUsage: a turn's cost adds to the work item's numbers; none focused thr
   expect((await k.records()).at(-1)).toMatchObject({ kind: "usage", tokens: 10, costUsd: 0.5 });
   expect((await k.lk.state()).numbers.costUsd).toBe(0.5);
 });
+test("usage: a record that corrects another withdraws its cost, in the numbers and the report", async () => {
+  const k = kit();
+  await k.lk.newItem("ask", ["one"]);
+  await k.lk.noteUsage({ tokens: 10, costUsd: 2 });
+  await k.lk.noteUsage({ tokens: 20, costUsd: 1302.32 });
+  const bad = (await k.records()).at(-1)!;
+  expect((await k.lk.state()).numbers.costUsd).toBeCloseTo(1304.32);
+  await k.lk.noteUsage({ tokens: 0, costUsd: 0, baselineUsd: 1302.32, corrects: bad.id });   // recorded though it used nothing
+  expect((await k.records()).at(-1)).toMatchObject({ kind: "usage", baselineUsd: 1302.32, corrects: bad.id });
+  const s = await k.lk.state();
+  expect(s.numbers.costUsd).toBeCloseTo(2);
+  expect(s.needsYou.join("\n")).not.toContain("looks wrong");
+  expect(await k.lk.report("md")).toContain("Cost: $2.00");
+});
+test("usage: one turn over the bound is counted and shown under Needs you; the floor config can set the bound", async () => {
+  const k = kit();
+  await k.lk.newItem("ask", ["one"]);
+  await k.lk.noteUsage({ tokens: 10, costUsd: 24 });
+  expect((await k.lk.state()).needsYou.join("\n")).not.toContain("looks wrong");
+  await k.lk.noteUsage({ tokens: 10, costUsd: 30 });
+  const id = (await k.records()).at(-1)!.id;
+  const s = await k.lk.state();
+  expect(s.numbers.costUsd).toBe(54);
+  expect(s.needsYou).toContain(`turn cost $30.00 looks wrong (usage ${id}, over $25); a usage record that corrects it withdraws it`);
+  k.files.set(".loopkit/config.json", JSON.stringify({ checks: [], turnCostBoundUsd: 50 }));
+  expect((await k.lk.state()).needsYou.join("\n")).not.toContain("looks wrong");
+  expect(parseConfig(JSON.stringify({ turnCostBoundUsd: -1 })).unreadable).toBe("turnCostBoundUsd is not a positive number");
+});

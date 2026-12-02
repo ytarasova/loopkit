@@ -50,6 +50,7 @@ export type Now = {
     floor?: string;
     skipped: number;
     at: Date;
+    turnCostBoundUsd?: number;
 };
 /** Done, composed bottom up from the records and what the artifacts hold now. Order is position in the store. */
 export declare function derive(records: LkRecord[], now: Now): State;

@@ -1,5 +1,5 @@
 import type { EngineInterface, Register } from "claude-code";
-import { createLoopkit, readers, recordsNothing, registry, runCommand, statusLine, type Actor, type Connector, type Focus, type Loopkit, type Proc } from "./core.js";
+import { createLoopkit, readers, recordsNothing, registry, runCommand, statusLine, type Actor, type Connector, type Focus, type Loopkit, type Proc, type Usage } from "./core.js";
 
 // The mod is loop control only: every judgement is the library's. It runs in the mod sandbox, which has no process
 // global; programs run through $.process.run.
@@ -29,20 +29,21 @@ const log = (proc: Proc, line: string) => proc.run(["sh", "-c", 'd="$(git rev-pa
   { input: `${new Date().toISOString()} ${line}\n` });
 // Splits /loopkit's argument text into words; "..." or '...' keeps spaces. ponytail: no escapes inside quotes.
 const words = (s: string) => [...s.matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)].map(m => m[1] ?? m[2] ?? m[3]!);
-
 // Per load of the module: a reload starts them again.
 let folder: string | undefined;                         // the `folder` option: the git working folder, else the session's
 let brief: Promise<string | undefined> | undefined;     // the system prompt's brief, until the turn ends or /loopkit runs
-
 const loopkit = (proc: Proc, actor: Actor): Loopkit =>
   createLoopkit({ ...registry(proc, runner(proc)), proc, actor, now: () => new Date(), readers });
 const agent = async ($: $): Promise<Actor> => ({ kind: "agent", name: "claude-code", session: await $.session.id() });
-// What this turn cost: the session's cost now, less what this session has noted on the item. Kept in the records, so a
-// reload loses nothing. ponytail: what the session spent before the item was focused, or on another item, lands here.
-async function turnCost($: $, proc: Proc, item: string) {
+// What this turn cost. A session's cost is cumulative: its first usage on the item keeps the session's cost then as
+// its baseline (that turn counts 0); later turns charge the cost now less the baseline and what it noted since.
+async function turnCost($: $, proc: Proc, item: string): Promise<{ costUsd: number; baselineUsd?: number }> {
   const session = await $.session.id(), now = (await $.session.usage()).cost?.usd ?? 0;
-  const { records } = await registry(proc, runner(proc)).store.read(item);
-  return Math.max(0, records.reduce((n, r) => n - (r.kind === "usage" && r.by.session === session ? r.costUsd : 0), now));
+  const usage = (await registry(proc, runner(proc)).store.read(item)).records.filter((r): r is Usage => r.kind === "usage");
+  const withdrawn = new Set(usage.flatMap(r => r.corrects ? [r.corrects] : [])), mine = usage.filter(r => r.by.session === session);
+  if (!mine.length) return { costUsd: 0, baselineUsd: now };
+  const base = mine.find(r => r.baselineUsd !== undefined)?.baselineUsd ?? 0;
+  return { costUsd: Math.max(0, mine.reduce((n, r) => n - (withdrawn.has(r.id) ? 0 : r.costUsd), now - base)) };
 }
 // Runs `work` only with a work item focused (not a git folder is none); what it throws sets the error status and is logged.
 async function focused<T>($: $, work: (lk: Loopkit, proc: Proc, item: string) => Promise<T>): Promise<T | undefined> {
@@ -89,7 +90,7 @@ export const register: Register = (on, options) => {
     await focused($, async (lk, proc, item) => {
       const start = Date.now(), u = e.usage;
       if (u) await lk.noteUsage({ tokens: u.input_tokens + u.output_tokens + u.cache_read_input_tokens + u.cache_creation_input_tokens,
-        costUsd: await turnCost($, proc, item) });
+        ...await turnCost($, proc, item) });
       const { send, status } = await lk.turnEnd();
       if (send) $.prompt.submit({ text: send }).catch((x: Error) => log(proc, `prompt.submit refused: ${x.message}`));
       await lk.report("html", `${await own(proc)}/report.html`);

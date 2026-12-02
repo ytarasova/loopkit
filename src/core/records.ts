@@ -16,7 +16,10 @@ export type Judgement = Base & { kind: "judgement"; iteration: string;
   startedBy?: "agent" | "person" | "loopkit";   // check judgements: the kind of actor who started the run
   ms: number; costUsd?: number };
 export type Decision = Base & { kind: "decision"; about: string; what: string };
-export type Usage = Base & { kind: "usage"; item: string; tokens: number; costUsd: number };
+// baselineUsd: the session's whole cost when it first noted usage on this item. A session's cost is cumulative and
+// spend before the item was focused is not the item's, so later turns charge only what came after it.
+// corrects: a usage record whose costUsd this one withdraws (records are only added, so a wrong one is never edited).
+export type Usage = Base & { kind: "usage"; item: string; tokens: number; costUsd: number; baselineUsd?: number; corrects?: string };
 export type LkRecord = Outcome | Iteration | Close | Evidence | Judgement | Decision | Usage;
 
 const kinds = ["outcome", "iteration", "close", "evidence", "judgement", "decision", "usage"];

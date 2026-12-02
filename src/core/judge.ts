@@ -2,7 +2,9 @@ import type { ProcResult, Reader } from "./ports";
 import type { Decision, Evidence, Judgement, LkRecord, Outcome } from "./records";
 
 export type CheckRow = { name: string; tool: string; run: string[]; when: string[]; timeoutMs?: number };  // tool names a key of ports.readers
-export type Config = { checks: CheckRow[]; model: { argv: string[] } };
+// turnCostBoundUsd: one turn costing more than this is recorded but shown under Needs you (default TURN_COST_BOUND_USD).
+export type Config = { checks: CheckRow[]; model: { argv: string[] }; turnCostBoundUsd?: number };
+export const TURN_COST_BOUND_USD = 25;
 
 export const TIMEOUT_MS = 600000;
 const strings = (x: unknown, nonEmpty = false): x is string[] =>
@@ -18,7 +20,7 @@ export function parseConfig(text: string | null): Config & { unreadable?: string
   const none = (unreadable?: string) => ({ checks: [], model: { argv: [] }, ...(unreadable !== undefined && { unreadable }) });
   if (text === null) return none();
   if (!text.trim()) return none("empty");
-  let c: { checks?: unknown; model?: { argv?: unknown } };
+  let c: { checks?: unknown; model?: { argv?: unknown }; turnCostBoundUsd?: unknown };
   try { c = JSON.parse(text); } catch (e) { return none((e as Error).message); }
   if (typeof c !== "object" || c === null || Array.isArray(c)) return none("not an object");
   const checks = c.checks ?? [], argv = c.model?.argv ?? [];
@@ -26,7 +28,9 @@ export function parseConfig(text: string | null): Config & { unreadable?: string
   const bad = checks.findIndex(r => typeof r !== "object" || r === null || !isRow(r));
   if (bad >= 0) return none(`check ${bad + 1} needs name, tool, a non-empty run, when, and a positive timeoutMs if any`);
   if (!strings(argv)) return none("model.argv is not a list of strings");
-  return { checks: checks as CheckRow[], model: { argv } };
+  const bound = c.turnCostBoundUsd;
+  if (bound !== undefined && !(typeof bound === "number" && bound > 0)) return none("turnCostBoundUsd is not a positive number");
+  return { checks: checks as CheckRow[], model: { argv }, ...(bound !== undefined && { turnCostBoundUsd: bound }) };
 }
 
 export const MAX_FINDINGS = 50, MAX_CHARS = 300;

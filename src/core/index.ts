@@ -35,7 +35,9 @@ export type Loopkit = {
   // done-when line: it gates its iteration. No work item, no config, or no row to run gives [] and writes nothing.
   check(): Promise<Judgement[]>;
   turnEnd(): Promise<{ send?: string; status: string }>;   // runs check(); none focused: { status: "" }
-  noteUsage(u: { tokens: number; costUsd: number }): Promise<void>;   // what a turn of the agent cost, on the focused work item; nothing when it used nothing
+  // What a turn of the agent cost, on the focused work item, with the session's baseline or the usage it corrects
+  // (records.ts); nothing when it carries nothing.
+  noteUsage(u: { tokens: number; costUsd: number; baselineUsd?: number; corrects?: string }): Promise<void>;
   // The model's review of the evidence of the iteration and of every used iteration under it, judged against the ask
   // and the done-when lines. Nothing to review, no healthy model, a failed model or an answer not as asked: unchecked.
   modelReview(): Promise<Judgement>;
@@ -182,8 +184,9 @@ export function createLoopkit(ports: Ports, over: Focus = {}): Loopkit {
       if (!byAddress.has(r.address)) byAddress.set(r.address, ports.artifacts.hash(r.address).catch(() => null));
       hashes.set(r.id, await byAddress.get(r.address)!);
     }
-    const floor = (await ports.artifacts.config().catch(() => null))?.hash;
-    return derive(records, { hashes, ...(floor !== undefined && { floor }), skipped, at: ports.now() });
+    const config = await ports.artifacts.config().catch(() => null), floor = config?.hash;
+    const bound = parseConfig(config?.text ?? null).turnCostBoundUsd;
+    return derive(records, { hashes, ...(floor !== undefined && { floor }), ...(bound !== undefined && { turnCostBoundUsd: bound }), skipped, at: ports.now() });
   };
   const snapshot = async () => {
     const { records, skipped } = await store.read(await item());
@@ -370,7 +373,7 @@ export function createLoopkit(ports: Ports, over: Focus = {}): Loopkit {
     },
     async noteUsage(u) {
       const to = await item();
-      if (!(u.tokens > 0) && !(u.costUsd > 0)) return;   // a turn that used nothing adds no record
+      if (!(u.tokens > 0) && !(u.costUsd > 0) && u.baselineUsd === undefined && u.corrects === undefined) return;
       await append<Usage>(to, ["usage"], () => [{ kind: "usage", item: to, ...u }]);
     },
     state: async () => (await snapshot()).state,

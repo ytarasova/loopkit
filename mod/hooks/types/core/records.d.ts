@@ -80,6 +80,8 @@ export type Usage = Base & {
     item: string;
     tokens: number;
     costUsd: number;
+    baselineUsd?: number;
+    corrects?: string;
 };
 export type LkRecord = Outcome | Iteration | Close | Evidence | Judgement | Decision | Usage;
 /** Has id, at, by, links[] and a known kind. */

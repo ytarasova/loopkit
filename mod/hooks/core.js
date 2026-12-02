@@ -384,6 +384,7 @@ function brief(state, records, focused) {
 }
 
 // src/core/judge.ts
+var TURN_COST_BOUND_USD = 25;
 var TIMEOUT_MS = 600000;
 var strings = (x, nonEmpty = false) => Array.isArray(x) && x.every((s) => typeof s === "string") && (!nonEmpty || x.length > 0);
 var isRow = (r) => typeof r.name === "string" && typeof r.tool === "string" && strings(r.run, true) && strings(r.when) && (r.timeoutMs === undefined || typeof r.timeoutMs === "number" && r.timeoutMs > 0);
@@ -409,7 +410,10 @@ function parseConfig(text) {
     return none(`check ${bad + 1} needs name, tool, a non-empty run, when, and a positive timeoutMs if any`);
   if (!strings(argv))
     return none("model.argv is not a list of strings");
-  return { checks, model: { argv } };
+  const bound = c.turnCostBoundUsd;
+  if (bound !== undefined && !(typeof bound === "number" && bound > 0))
+    return none("turnCostBoundUsd is not a positive number");
+  return { checks, model: { argv }, ...bound !== undefined && { turnCostBoundUsd: bound } };
 }
 var MAX_FINDINGS = 50;
 var MAX_CHARS = 300;
@@ -683,13 +687,17 @@ ${j.judge.name}`) ?? [], j]);
       });
     })
   ].sort((a, b) => b.at - a.at).map(({ iteration, text }) => ({ iteration, text }));
+  const withdrawn = new Set(records.flatMap((r) => r.kind === "usage" && r.corrects !== undefined ? [r.corrects] : []));
+  const bound = now.turnCostBoundUsd ?? TURN_COST_BOUND_USD;
+  const suspect = records.filter((r) => r.kind === "usage" && !withdrawn.has(r.id) && r.costUsd > bound);
   const lastPerson = records.findLastIndex((r) => r.by.kind === "person");
   const floorRun = records.findLast((r) => r.kind === "judgement" && r.judge.kind === "check" && r.floor !== undefined);
   const needsYou = [
     ...o.approved ? [] : [`the outcome is not approved (version ${o.id}): the owner runs loopkit item approve --version ${o.id}; an agent cannot`],
     ...decisions.filter((d) => at(d.id) > lastPerson && d.by.kind === "agent" && open.has([d.about, ...d.links].find((x) => states.has(x)) ?? iterations2[0]?.iteration.id ?? "")).map((d) => `decision ${d.id} by ${d.by.name} about ${d.about}: ${d.what}; the owner may confirm or overturn it`),
     ...floorRun && floorRun.floor !== now.floor && !decisions.some((d) => at(d.id) > at(floorRun.id) && d.about === "floor") ? ["the floor changed"] : [],
-    ...now.skipped ? [`${now.skipped} unreadable records`] : []
+    ...now.skipped ? [`${now.skipped} unreadable records`] : [],
+    ...suspect.map((u) => `turn cost $${u.costUsd.toFixed(2)} looks wrong (usage ${u.id}, over $${bound}); a usage record that corrects it withdraws it`)
   ];
   const done = o.approved && lines.every((l) => l.status === "delivered") && iterations2.every((i) => !i.used || i.closed?.as === "done" && i.status === "clean");
   const findings = iterations2.filter((i) => i.used).flatMap((i) => i.judgements).map((id) => records[at(id)]).filter((j) => j.status === "findings").sort((a, b) => at(b.id) - at(a.id)).flatMap((j) => j.findings.map((text) => ({ iteration: j.iteration, judgement: j.id, text })));
@@ -712,7 +720,7 @@ ${j.judge.name}`) ?? [], j]);
         findingRounds: records.filter((r) => r.kind === "judgement" && r.status === "findings").length
       },
       hours: (time(done ? records.at(-1) : undefined) - time(records[0])) / 3600000,
-      costUsd: records.reduce((n, r) => n + (r.kind === "judgement" || r.kind === "usage" ? r.costUsd ?? 0 : 0), 0)
+      costUsd: records.reduce((n, r) => n + (r.kind === "judgement" || r.kind === "usage" && !withdrawn.has(r.id) ? r.costUsd ?? 0 : 0), 0)
     }
   };
 }
@@ -1074,8 +1082,9 @@ function createLoopkit(ports, over = {}) {
           byAddress.set(r.address, ports.artifacts.hash(r.address).catch(() => null));
         hashes.set(r.id, await byAddress.get(r.address));
       }
-    const floor = (await ports.artifacts.config().catch(() => null))?.hash;
-    return derive(records, { hashes, ...floor !== undefined && { floor }, skipped, at: ports.now() });
+    const config = await ports.artifacts.config().catch(() => null), floor = config?.hash;
+    const bound = parseConfig(config?.text ?? null).turnCostBoundUsd;
+    return derive(records, { hashes, ...floor !== undefined && { floor }, ...bound !== undefined && { turnCostBoundUsd: bound }, skipped, at: ports.now() });
   };
   const snapshot = async () => {
     const { records, skipped } = await store.read(await item());
@@ -1282,7 +1291,7 @@ read it, then approve this version: loopkit item approve --version ${o.id}`);
     },
     async noteUsage(u) {
       const to = await item();
-      if (!(u.tokens > 0) && !(u.costUsd > 0))
+      if (!(u.tokens > 0) && !(u.costUsd > 0) && u.baselineUsd === undefined && u.corrects === undefined)
         return;
       await append(to, ["usage"], () => [{ kind: "usage", item: to, ...u }]);
     },

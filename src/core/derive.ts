@@ -1,8 +1,8 @@
 import { authorOf, evidenceUnder } from "./evidence";
 import { listed } from "./graph";
-import { capped } from "./judge";
+import { capped, TURN_COST_BOUND_USD } from "./judge";
 import { current } from "./outcome";
-import type { Close, Decision, Evidence, Iteration, Judgement, Line, LkRecord, Outcome } from "./records";
+import type { Close, Decision, Evidence, Iteration, Judgement, Line, LkRecord, Outcome, Usage } from "./records";
 
 export type Status = "clean" | "findings" | "stale" | "unchecked" | "not-yet";
 export type LineState = { line: Line; status: "delivered" | "findings" | "stale" | "not-yet"; by?: string };   // by = the deciding judgement's id
@@ -16,7 +16,8 @@ export type State = { outcome: Outcome; lines: LineState[]; iterations: IterStat
   needsYou: string[];
   numbers: { delivered: number; total: number; rework: { notUsed: number; findingRounds: number }; hours: number; costUsd: number } };
 export type Now = { hashes: Map<string, string | null>;   // keyed by evidence record id: that evidence's hash now
-  floor?: string; skipped: number; at: Date };
+  floor?: string; skipped: number; at: Date;
+  turnCostBoundUsd?: number };   // from the floor config; TURN_COST_BOUND_USD when it sets none
 
 const ORDER: Status[] = ["findings", "stale", "unchecked", "not-yet", "clean"];
 const worst = (ss: Status[]): Status => ORDER.find(s => ss.includes(s)) ?? "clean";
@@ -131,6 +132,10 @@ export function derive(records: LkRecord[], now: Now): State {
     }),
   ].sort((a, b) => b.at - a.at).map(({ iteration, text }) => ({ iteration, text }));
 
+  // Usage a later record withdrew counts for nothing; one turn above the bound is counted but shown, not trusted.
+  const withdrawn = new Set(records.flatMap(r => r.kind === "usage" && r.corrects !== undefined ? [r.corrects] : []));
+  const bound = now.turnCostBoundUsd ?? TURN_COST_BOUND_USD;
+  const suspect = records.filter((r): r is Usage => r.kind === "usage" && !withdrawn.has(r.id) && r.costUsd > bound);
   const lastPerson = records.findLastIndex(r => r.by.kind === "person");
   const floorRun = records.findLast((r): r is Judgement => r.kind === "judgement" && r.judge.kind === "check" && r.floor !== undefined);
   const needsYou = [
@@ -143,6 +148,7 @@ export function derive(records: LkRecord[], now: Now): State {
     ...(floorRun && floorRun.floor !== now.floor
       && !decisions.some(d => at(d.id) > at(floorRun.id) && d.about === "floor") ? ["the floor changed"] : []),
     ...(now.skipped ? [`${now.skipped} unreadable records`] : []),
+    ...suspect.map(u => `turn cost $${u.costUsd.toFixed(2)} looks wrong (usage ${u.id}, over $${bound}); a usage record that corrects it withdraws it`),
   ];
 
   const done = o.approved && lines.every(l => l.status === "delivered")
@@ -161,7 +167,7 @@ export function derive(records: LkRecord[], now: Now): State {
       rework: { notUsed: iterations.filter(i => i.closed?.as === "not-used").length,
         findingRounds: records.filter(r => r.kind === "judgement" && r.status === "findings").length },
       hours: (time(done ? records.at(-1) : undefined) - time(records[0])) / 3600000,
-      costUsd: records.reduce((n, r) => n + (r.kind === "judgement" || r.kind === "usage" ? r.costUsd ?? 0 : 0), 0),
+      costUsd: records.reduce((n, r) => n + (r.kind === "judgement" || (r.kind === "usage" && !withdrawn.has(r.id)) ? r.costUsd ?? 0 : 0), 0),
     },
   };
 }

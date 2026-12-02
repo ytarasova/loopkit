@@ -11,7 +11,7 @@ const PASS = " 1 pass\n 0 fail\n", FAIL = "(fail) adds two numbers [0.20ms]\n 0 
 
 function fakeRepo(files: Record<string, string> = {}) {
   const objects = new Map<string, string>(), refs = new Map<string, string>();
-  const world = { tests: PASS, written: [] as string[] };
+  const world = { tests: PASS, written: [] as string[], costUsd: 0.25 };   // costUsd: the session's whole cost
   let n = 0;
   const put = (text: string) => { const id = `o${++n}`; objects.set(id, text); return id; };
   const out = (code: number, stdout = "", stderr = "") => ({ code, stdout, stderr, timedOut: false });
@@ -75,7 +75,7 @@ function engine(on: On, repo: ReturnType<typeof fakeRepo>) {
   on("prompt.submit", (_, e) => (seen.submitted.push(e.text), { text: e.text }));
   on("command.register", () => ({ value: { command: "loopkit" } }));
   on("session.id", () => ({ value: "s1" }));
-  on("session.usage", () => ({ value: { startedAt: 0, context: {}, rateLimits: [], cost: { usd: 0.25 } } as never }));
+  on("session.usage", () => ({ value: { startedAt: 0, context: {}, rateLimits: [], cost: { usd: repo.world.costUsd } } as never }));
   on("env.get", () => ({ value: "fixture" }));
   on("prompt.compose", () => ({ sections: [{ id: "intro", text: "engine", scope: "shared" }] }));
   on("turn.complete", (_, e) => ({ text: e.answer }));
@@ -85,7 +85,7 @@ function engine(on: On, repo: ReturnType<typeof fakeRepo>) {
 // An item made outside the mod, as the CLI would: in the fake repo, by the actor given.
 const AGENT = { kind: "agent", name: "fixture-agent" } as const, PERSON = { kind: "person", name: "fixture" } as const;
 const OK = ["store", "vcs", "model", "process", "tool"].map(kind => ({ name: kind, kind, check: async () => ({ ok: true, detail: "" }) }));
-const outside = (repo: ReturnType<typeof fakeRepo>, actor: typeof AGENT | typeof PERSON = AGENT) => createLoopkit({ ...storeAndArtifacts(repo.proc),
+const outside = (repo: ReturnType<typeof fakeRepo>, actor: { kind: "agent" | "person"; name: string; session?: string } = AGENT) => createLoopkit({ ...storeAndArtifacts(repo.proc),
   proc: repo.proc, actor, now: () => new Date(), readers, connectors: OK, model: { ask: async () => ({ text: "" }) } });
 const storeAndArtifacts = (proc: Proc) => ({ store: gitRefsStore(proc), artifacts: gitArtifacts(proc, async () => "unchecked" as const) });
 const turn = { answer: "done", durationMs: 1, isAborted: false, turnId: "t1", reason: "answer", usage: { input_tokens: 100, output_tokens: 20, cache_read_input_tokens: 0, cache_creation_input_tokens: 0, model: "m" } } as const;
@@ -171,9 +171,12 @@ test("mod: the status line shows delivered over total after each turn", async ($
   await outside(repo, PERSON).personReview([], ["d1"]);
   await $.turn.complete(turn);
   expect(seen.status.at(-1)).toBe("loopkit: 1/2 delivered · 0 findings");
-  expect((await records(repo)).filter(r => r.kind === "usage")).toMatchObject([{ tokens: 120, costUsd: 0.25 }]);
+  // The session's first usage on the item keeps its cost so far as the baseline: spend before the item is not the item's.
+  expect((await records(repo)).filter(r => r.kind === "usage")).toMatchObject([{ tokens: 120, costUsd: 0, baselineUsd: 0.25 }]);
+  repo.world.costUsd = 1.25;
+  await $.turn.complete(turn);
   await $.turn.complete(turn);   // the session's cost has not moved: the turn's tokens are kept at no cost
-  expect((await records(repo)).filter(r => r.kind === "usage")).toMatchObject([{ costUsd: 0.25 }, { tokens: 120, costUsd: 0 }]);
+  expect((await records(repo)).filter(r => r.kind === "usage").slice(1)).toMatchObject([{ tokens: 120, costUsd: 1 }, { tokens: 120, costUsd: 0 }]);
 });
 
 test("mod: /loopkit from the owner is recorded as a person; anything else as an agent", async ($, on) => {
@@ -202,4 +205,18 @@ test("mod: a hook that throws sets the error status and passes through", async (
   const done = await $.turn.complete(turn);
   expect(seen.status).toEqual(["loopkit: error (see /loopkit report)"]);
   expect(done.text).toBe("done");
+});
+
+test("mod: after a correction a session is charged only what it spent since its baseline", async ($, on) => {
+  const repo = fakeRepo();
+  engine(on, repo);
+  await outside(repo).newItem("ask", ["one"]);
+  const s1 = outside(repo, { kind: "agent", name: "claude-code", session: "s1" });   // the session the engine answers
+  await s1.noteUsage({ tokens: 1, costUsd: 1 });
+  await s1.noteUsage({ tokens: 1, costUsd: 100 });                                   // charged the session's earlier spend
+  await s1.noteUsage({ tokens: 0, costUsd: 0, baselineUsd: 100, corrects: (await records(repo)).at(-1)!.id });
+  repo.world.costUsd = 103;
+  await $.turn.complete(turn);
+  expect((await records(repo)).at(-1)).toMatchObject({ kind: "usage", costUsd: 2 });
+  expect((await s1.state()).numbers.costUsd).toBe(3);
 });

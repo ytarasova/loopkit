@@ -12,7 +12,9 @@ export type Config = {
     model: {
         argv: string[];
     };
+    turnCostBoundUsd?: number;
 };
+export declare const TURN_COST_BOUND_USD = 25;
 export declare const TIMEOUT_MS = 600000;
 /**
  * The one reader of the floor config. Null (no config) gives no checks and no model. Empty, unparseable or malformed
