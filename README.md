@@ -101,8 +101,9 @@ part. The records keep their own stored ids, which every command still takes.
 
 **The mod.** At a session's start it writes the brief into the system prompt. It is a host: after each tool call of
 any agent, the session's own or a subagent's, it reports `change` (the file the call wrote), `steps` and `commit` in
-that agent's working folder, without holding the call; at the session's turn end it reports `turn-end`, unless another
-live agent works that folder. What loopkit delivers to a worker rides on that agent's next tool result; the
+that agent's working folder (the session's, for an agent with none of its own), without holding the call; at the
+session's turn end it reports `turn-end`. The session's own calls and turn end leave a folder another live agent works
+to that agent. What loopkit delivers to a worker rides on that agent's next tool result; the
 orchestrator's line reaches the session at its turn end, read at its next request, and starts no turn of its own. It
 draws the status line: progress, time left, whether the focused work is verified, and how many things need you. Each
 part links into the report page, served on 127.0.0.1 behind a per-server token; with no server answering, it draws no

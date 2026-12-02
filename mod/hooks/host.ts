@@ -104,6 +104,8 @@ async function report($: $, who: string, at: string | undefined, parent: string 
   if (!where) return;
   const { proc, cwd, top } = where;
   try {
+    // The session's own calls, as its turn end, leave a folder another live agent works to that agent.
+    if (who === MAIN && await worked($, proc)) return;
     const lk = loopkit(proc, await agent($));
     if (!(await lk.focus()).item) return;
     for (const x of fired) {
@@ -119,7 +121,7 @@ async function report($: $, who: string, at: string | undefined, parent: string 
   }
 }
 
-/** Whether an agent other than the session's own loop is live in this folder: the session's turn end leaves it to them. */
+/** Which agent other than the session's own loop is live in this folder, if any: the session's calls and turn end leave it to them. */
 async function worked($: $, proc: Proc): Promise<string | undefined> {
   const live = (await $.agent.list()).filter(a => LIVE.includes(a.status));
   if (!live.length) return undefined;

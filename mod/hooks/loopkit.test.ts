@@ -248,6 +248,9 @@ test("mod: a subagent with no worktree of its own, in a folder that is not a git
   await clock.settle();
   expect(await post($, { agent: "a2", cwd: "/elsewhere" })).toContain("loopkit: tests: not clean:");
   await $.turn.complete(turn);   // a2 works the session's folder: the session's turn end leaves it to a2
+  repo.files["src/a.ts"] = "the session's edit";   // and so do the session's own tool calls
+  await post($, { tool: "Edit", input: { file_path: "/repo/src/a.ts" } });
+  await clock.settle();
   expect(bunTests(seen)).toBe(1);
   expect(await post($)).toBe("");
 });
