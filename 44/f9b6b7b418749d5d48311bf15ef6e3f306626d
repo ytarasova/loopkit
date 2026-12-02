@@ -1,0 +1,27 @@
+test/adapters/git.test.ts
+  s_92506c86bcef8d::t_8e39d19597807b 133-140
+src/adapters/git.ts
+  s_92506c86bcef8d::t_9f9cb2e18b90c2 69-70,75,77-78
+CHANGELOG.md
+  s_92506c86bcef8d::t_6f0e56746dc911 70-71
+README.md
+  s_92506c86bcef8d::t_23e30688b9794f 98-99
+mod/hooks/core.js
+  s_92506c86bcef8d::t_d1f37db97c4b8f 3857,3859
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "44f9b6b7b418749d5d48311bf15ef6e3f306626d",
+  "prompts": {},
+  "sessions": {
+    "s_92506c86bcef8d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c6473c54-1d84-46bc-a39f-21c91d3abab8",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
