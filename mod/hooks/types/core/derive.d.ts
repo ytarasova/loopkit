@@ -73,6 +73,7 @@ export type Now = {
         hash: string;
         what: string;
     };
+    lost?: string;
     rows?: string[];
     turnCostBoundUsd?: number;
 };

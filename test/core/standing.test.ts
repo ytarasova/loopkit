@@ -1,7 +1,7 @@
 // Task 17a: the floor comes from the base; decisions stand until a person answers them; findings carry a severity.
 import { afterAll, expect, test } from "bun:test";
 import { runCommand } from "../../src/core/commands";
-import { acceptFloor, floorChange, floorDiffers, FLOOR_CHANGED, withdrawalToConfirm } from "../../src/core/words";
+import { acceptFloor, floorChange, floorDiffers, floorLost, FLOOR_CHANGED, withdrawalToConfirm } from "../../src/core/words";
 import { important } from "../../src/core/derive";
 import type { Judgement } from "../../src/core/records";
 import { FLOOR, kit, PERSON, says } from "../support/kit";
@@ -291,6 +291,7 @@ test("ruling: nothing ever accepted: the base's floor; an accept whose blueprint
   const run = k.proc.run; k.proc.run = async (argv, o) => (ran = argv.join(" "), run(argv, o));
   expect([(await k.lk.check()).map(j => j.judge.name), ran]).toEqual([["tests"], "fake-test"]);
   await k.person.decide("floor", acceptFloor("gone"), "a hash no blueprint has");
+  expect(await needs(k)).toContain(floorLost("gone"));   // passed over, never silently
   expect([(await k.lk.check()).map(j => j.judge.name), ran]).toEqual([["tests"], "fake-test"]);
 });
 

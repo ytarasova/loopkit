@@ -97,7 +97,9 @@ naming that hash makes it the floor (an agent's decision does not); a later edit
 work item is judged by the same accepted floor. Until a floor was ever accepted, the floor is the blueprint at your
 work's base: the merge-base with the default branch (`origin/HEAD`; with none, `init.defaultBranch`, else `main`, else
 `master`, never the branch your work is on). With no base either, the working blueprint is used. `doctor` says which
-on its `floor:` line. The model the review asks is the floor in use's too.
+on its `floor:` line. The model the review asks is the floor in use's too. An accepted blueprint is kept under
+`refs/loopkit-local/floor/<hash>` (never pushed) once it has been the floor; one that cannot be read any more is passed
+over, and Needs you says so.
 
 **Important, nit, pre-existing.** Each finding has a weight. Only important ones block: they make a judgement count
 as findings for the status, the close, rework and `check`'s exit code. A nit, or a finding that was already there

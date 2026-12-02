@@ -3,7 +3,7 @@ import { listed } from "./graph";
 import { capped, TURN_COST_BOUND_USD } from "./judge";
 import { current } from "./outcome";
 import { baselines, counts, findingsOf, rowName, STANDING, type Close, type Decision, type Evidence, type Iteration, type Judgement, type Line, type LkRecord, type Outcome, type Usage } from "./records";
-import { agentDecision, approved, FLOOR_CHANGED, floorDiffers, judgeName, LINE, overLimit, sameFailure, unasked, usd, VERIFIED, weight, withdrawalToConfirm } from "./words";
+import { agentDecision, approved, FLOOR_CHANGED, floorDiffers, floorLost, judgeName, LINE, overLimit, sameFailure, unasked, usd, VERIFIED, weight, withdrawalToConfirm } from "./words";
 
 export type Status = "clean" | "findings" | "stale" | "unchecked" | "not-yet";
 // by = the deciding judgement's id; speak = the model and person judgements that speak to it since its text was set,
@@ -26,6 +26,7 @@ export type Withdrawal = { id: string; corrects: string; usd: number; by: string
 export type Now = { hashes: Map<string, string | null>;   // keyed by evidence record id: that evidence's hash now
   floor?: string; skipped: number; at: Date;
   differs?: { hash: string; what: string };   // the working blueprint, when it is not the floor in use (floor.ts used)
+  lost?: string;                               // the newest accepted floor that cannot be read (floor.ts used)
   rows?: string[];               // the effective floor's row names: a judgement of a row not among them is history; absent: the floor is unread
   turnCostBoundUsd?: number };   // from the floor config; TURN_COST_BOUND_USD when it sets none
 
@@ -180,6 +181,7 @@ export function derive(records: LkRecord[], now: Now): State {
     ...withdrawals.filter(w => (byId.get(w.id) as Usage).by.kind !== "person" && !answered(w.id, w.corrects))
       .map(w => withdrawalToConfirm(w.id, w.by, usd(w.usd), w.why)),
     // One floor change is one row: a working blueprint that differs says it (with its hash); else the history's flag.
+    ...(now.lost ? [floorLost(now.lost)] : []),
     ...(now.differs ? [floorDiffers(now.differs.what, now.differs.hash)]
       : before && !decisions.some(d => d.by.kind === "person" && at(d.id) > at(before.id) && d.about === "floor") ? [FLOOR_CHANGED] : []),
     // Scope guard: unasked work a counted review found on an open iteration puts one question per iteration to the owner,

@@ -287,6 +287,8 @@ test("git: hash does not write the file's object; capture does; the working blue
   const blueprint = repo.sh("git hash-object .loopkit/config.json");
   expect(has(blueprint)).toBe(true);   // Task 17a ruling: the floor a person accepts is read back by its hash
   expect(await g.config({ hash: blueprint })).toEqual({ text: "{}", hash: blueprint });
+  repo.write(".loopkit/config.json", "{\"edited\":1}"); repo.sh("git gc -q --prune=now");   // read by its hash, it is kept
+  expect(await g.config({ hash: blueprint })).toEqual({ text: "{}", hash: blueprint });
   expect(await g.config({ hash: "0".repeat(40) })).toBeUndefined();
   await g.capture("a.md");
   expect(has(h)).toBe(true);

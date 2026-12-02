@@ -131,6 +131,8 @@ export declare const acceptFloor: (hash: string) => string;
 /** What a working blueprint changes against the one in use, in one line. */
 export declare const floorChange: (added: string[], dropped: string[], changed: string[]) => string;
 /** A working blueprint that is not the floor in use, for Needs you: what it changes, its hash, the command that accepts it. */
+/** An accepted floor that cannot be read any more, for Needs you: an earlier one judges until a person accepts again. */
+export declare const floorLost: (hash: string) => string;
 export declare const floorDiffers: (what: string, hash: string) => string;
 /** Where the floor in use comes from, as doctor says it, with what the base is (`base`, the adapter's words). */
 export declare const floorFrom: (u: {
@@ -141,6 +143,7 @@ export declare const floorFrom: (u: {
     differs?: {
         hash: string;
     };
+    lost?: string;
 }, base?: string) => string;
 /** A finding's weight (spec §10): important blocks; nit and pre-existing are shown under their word and block nothing. */
 export declare const SEVERITY: {

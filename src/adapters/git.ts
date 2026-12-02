@@ -164,14 +164,16 @@ export function gitArtifacts(proc: Proc, provenance: (version: string) => Promis
       return l && `the merge-base with ${l.ref} (${l.rev.slice(0, 7)})`;
     },
     // The working blueprint's blob is written when read, so the floor accepted by its hash can be read back by it later.
-    // ponytail: a blob no commit holds is unreachable, and `git gc` prunes it after gc.pruneExpire (2 weeks); then that
-    // acceptance is passed over (floor.ts used). Keep accepted blobs under a local ref if that bites.
+    // A blueprint read by its hash (an accepted floor) is kept under refs/loopkit-local/floor/<hash>, never pushed, so
+    // `git gc` cannot prune it once it has been the floor in use.
     async config(from) {
       if (from === "work") return here(CONFIG, true);
       if (typeof from === "object") {
         if (!/^[0-9a-f]{40}([0-9a-f]{24})?$/.test(from.hash)) return undefined;
         const t = await proc.run(["git", "cat-file", "-t", from.hash]);
-        return t.code === 0 && t.stdout.trim() === "blob" ? { text: await git(["cat-file", "blob", from.hash]), hash: from.hash } : undefined;
+        if (t.code !== 0 || t.stdout.trim() !== "blob") return undefined;
+        await git(["update-ref", `refs/loopkit-local/floor/${from.hash}`, from.hash]);
+        return { text: await git(["cat-file", "blob", from.hash]), hash: from.hash };
       }
       const b = await known();
       return b === undefined ? undefined : at(b, CONFIG);

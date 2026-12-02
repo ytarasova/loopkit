@@ -69,7 +69,9 @@ calls those scripts keeps the 0.14 copy it has until then.
   goes on judging (the model the review asks included). An agent's decision changes nothing. A new work item is judged
   by the same accepted floor. With no `origin/HEAD` the base is the merge-base with `init.defaultBranch`, `main` or
   `master` (never the branch the work is on); with none and nothing accepted, the working blueprint is used. `doctor`
-  says which. The old "floor changed" flag now clears only on a person's decision.
+  says which. An accepted blueprint is kept under `refs/loopkit-local/floor/<hash>` once it has been the floor; one that
+  cannot be read is passed over, and Needs you says so. The old "floor changed" flag now clears only on a person's
+  decision.
 - Severity. A finding is important, a nit or pre-existing; one recorded before reads as important. Only important
   findings count for status, the close, rework and `check`'s exit code; nits and pre-existing findings are shown under
   their word in the brief, the report and the trace. A check row with findings is run once on the base tree (in a

@@ -117,28 +117,32 @@ type Blueprint = { text: string; hash: string } | null;
  * known. `differs`: the working blueprint when it is not the one used: its hash ("none" when the working folder has
  * none) and what it changes against the one used, in one line. An agent's decision changes nothing.
  */
-export type Used = { config: Blueprint; from: "base" | "accepted" | "work"; differs?: { hash: string; what: string } };
+export type Used = { config: Blueprint; from: "base" | "accepted" | "work"; differs?: { hash: string; what: string };
+  lost?: string };   // the newest accepted hash whose blueprint cannot be read, when one was passed over: never silent
 /**
  * The blueprint in use. `records` are the repo's records (every work item's: see `everyRecord`); a change cannot edit
- * them, so it cannot move its own floor. An accepted hash whose blueprint cannot be read any more is passed over.
+ * them, so it cannot move its own floor. An accepted hash whose blueprint cannot be read is passed over, and the newest
+ * such is said (`lost`). Each accepted blueprint is read by its hash, so the adapter can keep it.
  */
 export async function used(artifacts: Pick<Artifacts, "config">, records: () => Promise<LkRecord[]>, styles: Style[] = []): Promise<Used> {
   const work = (await artifacts.config("work")) ?? null, hash = work?.hash ?? "none";
   const accepts = (await records()).filter((r): r is Decision => r.kind === "decision" && r.by.kind === "person" && r.about === "floor"
     && r.what.startsWith(acceptFloor(""))).sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
-  let inUse: Blueprint | undefined, source: "base" | "accepted" | "work" = "accepted";
+  let inUse: Blueprint | undefined, source: "base" | "accepted" | "work" = "accepted", lost: string | undefined;
   for (const d of accepts.reverse()) {
     const h = d.what.slice(acceptFloor("").length);
-    inUse = h === hash ? work : h === "none" ? null : await artifacts.config({ hash: h });
+    inUse = h === "none" ? null : await artifacts.config({ hash: h });
     if (inUse !== undefined) break;
+    lost ??= h;
   }
   if (inUse === undefined) {
     const base = await artifacts.config("base");
     [inUse, source] = base === undefined ? [work, "work"] : [base, "base"];
   }
-  if (hash === (inUse?.hash ?? "none")) return { config: inUse, from: source };
+  const said = { from: source, ...(lost && { lost }) };
+  if (hash === (inUse?.hash ?? "none")) return { config: inUse, ...said };
   const a = floor(inUse, styles), b = floor(work, styles), names = (f: Floor) => f.rows.map(r => r.name);
-  return { config: inUse, from: source, differs: { hash, what: floorChange(
+  return { config: inUse, ...said, differs: { hash, what: floorChange(
     names(b).filter(n => !names(a).includes(n)), names(a).filter(n => !names(b).includes(n)),
     b.rows.filter(r => a.rows.some(o => o.name === r.name && JSON.stringify(o) !== JSON.stringify(r))).map(r => r.name)) } };
 }

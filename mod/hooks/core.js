@@ -357,6 +357,7 @@ __export(exports_words, {
   judgeName: () => judgeName,
   isDone: () => isDone,
   hostSays: () => hostSays,
+  floorLost: () => floorLost,
   floorFrom: () => floorFrom,
   floorDiffers: () => floorDiffers,
   floorChange: () => floorChange,
@@ -479,8 +480,9 @@ var floorChange = (added, dropped, changed) => [
   ...dropped.length ? [`drops ${dropped.join(", ")}`] : [],
   ...changed.length ? [`changes ${changed.join(", ")}`] : []
 ].join("; ") || "the rows are the same; other settings differ";
+var floorLost = (hash) => `the floor a person accepted last (hash ${hash}) cannot be read any more, so an earlier one judges; a person accepts the floor to use: loopkit decide floor accept:<hash> --why <text>`;
 var floorDiffers = (what, hash) => `the working blueprint differs from the floor in use (${what}; hash ${hash}); it judges nothing until a person accepts it: loopkit decide floor ${acceptFloor(hash)} --why <text>`;
-var floorFrom = (u, base) => u.from === "work" ? `the working blueprint: no base is known, so a change can set its own floor` : `${u.from === "accepted" ? `the blueprint a person accepted last, ${u.config?.hash ?? "none"}${u.differs ? `; the working one (${u.differs.hash}) differs and is not accepted` : ""}` : `the base's blueprint ${u.config?.hash ?? "(none: the base has no blueprint)"}${u.differs ? `; the working one (${u.differs.hash}) differs and is not accepted` : ""}`}${base ? `; base: ${base}` : ""}`;
+var floorFrom = (u, base) => (u.from === "work" ? `the working blueprint: no base is known, so a change can set its own floor` : `${u.from === "accepted" ? `the blueprint a person accepted last, ${u.config?.hash ?? "none"}${u.differs ? `; the working one (${u.differs.hash}) differs and is not accepted` : ""}` : `the base's blueprint ${u.config?.hash ?? "(none: the base has no blueprint)"}${u.differs ? `; the working one (${u.differs.hash}) differs and is not accepted` : ""}`}${base ? `; base: ${base}` : ""}`) + (u.lost ? `; the floor accepted last (${u.lost}) cannot be read` : "");
 var SEVERITY = { important: "important", nit: "nit", "pre-existing": "pre-existing" };
 var weight = (severity) => severity && severity !== SEVERITY.important ? `${severity}: ` : "";
 var withdrawalToConfirm = (id, by, usd2, why) => `usage ${id} by ${by} removes a ${usd2} charge, for the owner to confirm or overturn (loopkit decide ${id} confirm --why <text>): ${why}`;
@@ -859,6 +861,7 @@ ${rowName(j)}`;
     ...o.approved ? [] : [`the outcome is not approved (version ${o.id}): the owner runs loopkit item approve --version ${o.id}; an agent cannot`],
     ...decisions.filter((d) => !answered(d.id, STANDING.includes(d.about) ? d.about : undefined) && (STANDING.includes(d.about) ? d.by.kind !== "person" : d.by.kind === "agent" && open.has([d.about, ...d.links].find((x) => states.has(x)) ?? iterations2[0]?.iteration.id ?? ""))).map((d) => agentDecision(d.id, d.by.name, d.about, d.what)),
     ...withdrawals.filter((w) => byId.get(w.id).by.kind !== "person" && !answered(w.id, w.corrects)).map((w) => withdrawalToConfirm(w.id, w.by, usd(w.usd), w.why)),
+    ...now.lost ? [floorLost(now.lost)] : [],
     ...now.differs ? [floorDiffers(now.differs.what, now.differs.hash)] : before && !decisions.some((d) => d.by.kind === "person" && at(d.id) > at(before.id) && d.about === "floor") ? [FLOOR_CHANGED] : [],
     ...new Map(counted.filter((j) => j.judge.kind === "model" && j.extras.length && open.has(j.iteration) && !decisions.some((d) => d.by.kind === "person" && at(d.id) > at(j.id) && [d.about, ...d.links].includes(j.iteration))).map((j) => [j.iteration, unasked(title(j.iteration), j.iteration, j.extras.length)])).values(),
     ...now.skipped ? [`${now.skipped} unreadable records`] : [],
@@ -1747,21 +1750,23 @@ function floor(config, styles = []) {
 async function used2(artifacts, records, styles = []) {
   const work = await artifacts.config("work") ?? null, hash = work?.hash ?? "none";
   const accepts = (await records()).filter((r) => r.kind === "decision" && r.by.kind === "person" && r.about === "floor" && r.what.startsWith(acceptFloor(""))).sort((a2, b2) => Date.parse(a2.at) - Date.parse(b2.at));
-  let inUse, source = "accepted";
+  let inUse, source = "accepted", lost;
   for (const d of accepts.reverse()) {
     const h = d.what.slice(acceptFloor("").length);
-    inUse = h === hash ? work : h === "none" ? null : await artifacts.config({ hash: h });
+    inUse = h === "none" ? null : await artifacts.config({ hash: h });
     if (inUse !== undefined)
       break;
+    lost ??= h;
   }
   if (inUse === undefined) {
     const base = await artifacts.config("base");
     [inUse, source] = base === undefined ? [work, "work"] : [base, "base"];
   }
+  const said = { from: source, ...lost && { lost } };
   if (hash === (inUse?.hash ?? "none"))
-    return { config: inUse, from: source };
+    return { config: inUse, ...said };
   const a = floor(inUse, styles), b = floor(work, styles), names = (f) => f.rows.map((r) => r.name);
-  return { config: inUse, from: source, differs: { hash, what: floorChange(names(b).filter((n) => !names(a).includes(n)), names(a).filter((n) => !names(b).includes(n)), b.rows.filter((r) => a.rows.some((o) => o.name === r.name && JSON.stringify(o) !== JSON.stringify(r))).map((r) => r.name)) } };
+  return { config: inUse, ...said, differs: { hash, what: floorChange(names(b).filter((n) => !names(a).includes(n)), names(a).filter((n) => !names(b).includes(n)), b.rows.filter((r) => a.rows.some((o) => o.name === r.name && JSON.stringify(o) !== JSON.stringify(r))).map((r) => r.name)) } };
 }
 var everyRecord = (store) => async () => (await Promise.all((await store.items()).map(async (i) => (await store.read(i)).records))).flat();
 var applies = (row, changed2) => !row.when || row.when.some((p) => changed2.some((c) => matches(p, c)));
@@ -2105,6 +2110,7 @@ async function stateOf(ports, records, skipped, blind, inUse) {
     ...f?.hash !== undefined && { floor: f.hash },
     ...f && { rows: names(f, changed2) },
     ...u?.differs && { differs: u.differs },
+    ...u?.lost && { lost: u.lost },
     ...bound !== undefined && { turnCostBoundUsd: bound },
     skipped,
     at: ports.now()
@@ -3977,7 +3983,10 @@ ${untracked.join(`
         if (!/^[0-9a-f]{40}([0-9a-f]{24})?$/.test(from.hash))
           return;
         const t = await proc.run(["git", "cat-file", "-t", from.hash]);
-        return t.code === 0 && t.stdout.trim() === "blob" ? { text: await git(["cat-file", "blob", from.hash]), hash: from.hash } : undefined;
+        if (t.code !== 0 || t.stdout.trim() !== "blob")
+          return;
+        await git(["update-ref", `refs/loopkit-local/floor/${from.hash}`, from.hash]);
+        return { text: await git(["cat-file", "blob", from.hash]), hash: from.hash };
       }
       const b = await known();
       return b === undefined ? undefined : at(b, CONFIG);

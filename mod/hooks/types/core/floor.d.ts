@@ -55,10 +55,12 @@ export type Used = {
         hash: string;
         what: string;
     };
+    lost?: string;
 };
 /**
  * The blueprint in use. `records` are the repo's records (every work item's: see `everyRecord`); a change cannot edit
- * them, so it cannot move its own floor. An accepted hash whose blueprint cannot be read any more is passed over.
+ * them, so it cannot move its own floor. An accepted hash whose blueprint cannot be read is passed over, and the newest
+ * such is said (`lost`). Each accepted blueprint is read by its hash, so the adapter can keep it.
  */
 export declare function used(artifacts: Pick<Artifacts, "config">, records: () => Promise<LkRecord[]>, styles?: Style[]): Promise<Used>;
 /**
