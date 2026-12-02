@@ -293,6 +293,11 @@ test("mod: a worker under a subagent: clean again reaches that subagent on its n
     await post($, { agent: "b1", cwd: "/wt", tool: "Edit", input: { file_path: "/wt/src/a.ts" } });
     await clock.settle();
   }
+  // The worker's records cannot be read when the lead's line is carried: the call goes on, the line waits for the next.
+  const ref = [...repo.db.refs.keys()].find(r => r.startsWith("refs/loopkit/items/"))!, kept = repo.db.refs.get(ref)!;
+  repo.db.refs.set(ref, "gone");
+  expect(await post($, { agent: "lead" })).toBe("");
+  repo.db.refs.set(ref, kept);
   expect(await post($, { agent: "lead" })).toBe("loopkit: 1.1 the builder's part: tests clean again");
   expect(await post($, { agent: "lead" })).toBe("");
   await $.turn.complete(turn);
