@@ -7,6 +7,7 @@ export { createLoopkit, type Loopkit } from "./core/index";
 export { used } from "./core/graph";
 export { derive, trace, type State, type Now, type Status, type LineState, type IterState } from "./core/derive";
 export { brief } from "./core/brief";
+export { report, type ReportFormat } from "./core/report";
 export { runCommand } from "./core/commands";
 export { actorFrom } from "./adapters/actor";
 export { gitArtifacts, gitConnector } from "./adapters/git";

@@ -81,7 +81,7 @@ test("brief: with only the root open, nothing is planned: the lines not delivere
   expect(text.split("\n")[0]).toBe("# Ship the thing: not done");                        // the ask's first line, not the item id
   expect(text).toContain(`Next: nothing planned in the records. Not-yet lines: d1, d2. Start one with \`loopkit iter start <title> --parent ${root}\`.`);
   expect(text).toContain(`the owner runs loopkit item approve --version ${s.outcome.id}; an agent cannot`);
-  expect(text).toContain("loopkit report                          the whole picture (from Task 10)");
+  expect(text).toContain("loopkit report                          the whole picture; loopkit trace");
 });
 
 test("brief: a part closed under the focus still shows the open iterations above it, and recently closed shows the why", async () => {
@@ -138,6 +138,6 @@ test("brief: every section full past its cap stays within 150 lines and keeps th
   }
   const text = await k.lk.brief();
   expect(text.split("\n").length).toBeLessThanOrEqual(150);
-  for (const p of ["… (loopkit item show)", "- … 2 more: loopkit trace", "more across", "- … 3 more: loopkit report (from Task 10)",
+  for (const p of ["… (loopkit item show)", "- … 2 more: loopkit trace", "more across", "- … 3 more: loopkit report\n",
     "- … 1 more: loopkit iter list", "- … 1 more: loopkit trace", "loopkit iter close --done"]) expect(text).toContain(p);
 });

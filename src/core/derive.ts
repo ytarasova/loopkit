@@ -218,7 +218,7 @@ export function trace(state: State, records: LkRecord[]): string {
       spoke.add(it.iteration.id);
       out.push(`    ${it.iteration.id} ${it.iteration.title}: ${where(it)}`);
       for (const j of speak.filter(j => j.iteration === it.iteration.id)) {
-        out.push(`      ${judge(j)}: ${j.status}, says ${j.lines.find(s => s.id === line.id)!.says}${j.unpinned ? `, unpinned: ${j.unpinned}` : ""}`);
+        out.push(`      ${judge(j)} ${j.id}: ${j.status}, says ${j.lines.find(s => s.id === line.id)!.says}${j.unpinned ? `, unpinned: ${j.unpinned}` : ""}`);
         for (const id of j.evidence) {
           const e = byId.get(id);
           out.push(...(e?.kind === "evidence" ? shown(records, e) : [`${id}: not readable`]).map(l => `        ${l}`));
@@ -228,7 +228,7 @@ export function trace(state: State, records: LkRecord[]): string {
   }
   const other = state.iterations.filter(i => i.used && !spoke.has(i.iteration.id));
   out.push("Other iterations", ...(other.length ? other.flatMap(i => [`  ${i.iteration.id} ${i.iteration.title}: ${where(i)}`,
-    ...i.judgements.map(id => byId.get(id) as Judgement).map(j => `    ${judge(j)}: ${j.status}`)]) : ["  (none)"]));
+    ...i.judgements.map(id => byId.get(id) as Judgement).map(j => `    ${judge(j)} ${j.id}: ${j.status}`)]) : ["  (none)"]));
   out.push("Closed, not used", ...(state.notUsed.length ? state.notUsed.map(n => `  ${n.iteration.id} ${n.iteration.title}: ${n.why}`) : ["  (none)"]));
   return out.join("\n");
 }

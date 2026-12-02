@@ -1,4 +1,5 @@
 import { brief } from "./brief";
+import { report, type ReportFormat } from "./report";
 import { derive, trace, type State } from "./derive";
 import { doctorLines, MODULES, needs, once } from "./connectors";
 import { attribution, evidenceFor, evidenceUnder, iterationFor, partsOf } from "./evidence";
@@ -42,6 +43,7 @@ export type Loopkit = {
   state(): Promise<State>;     // derived from the records and what the artifacts hold now
   trace(): Promise<string>;    // the ask, top down to each line's evidence
   brief(): Promise<string>;    // what a fresh agent needs to continue; none focused: "loopkit: no work item"
+  report(format: ReportFormat, to?: string): Promise<string>;   // with `to`, also written there through the artifacts port
 };
 
 export function createLoopkit(ports: Ports, over: Focus = {}): Loopkit {
@@ -362,6 +364,12 @@ export function createLoopkit(ports: Ports, over: Focus = {}): Loopkit {
       if (!f.item) return "loopkit: no work item";
       const { records, state } = await snapshot();
       return brief(state, records, f.iteration);
+    },
+    async report(format, to) {
+      const { records, state } = await snapshot();
+      const text = report(state, records, format);
+      if (to !== undefined) await ports.artifacts.write(to, text);
+      return text;
     },
     at: f => createLoopkit(ports, { ...over, ...Object.fromEntries(Object.entries(f).filter(([, v]) => v !== undefined)) }),
   };

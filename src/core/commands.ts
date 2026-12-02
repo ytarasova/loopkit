@@ -18,6 +18,8 @@ const USAGE = `loopkit commands:
   review --person [--findings <text>]... [--delivered <ids>] [--contradicted <ids>]   (ids: d1,d2)
   trace                        (the ask, each line, the iterations, judgements and evidence behind it)
   brief                        (what a fresh agent needs to continue the focused work item)
+  report [--html [<path>] | --summary]   (the whole picture; --html writes a page, by default .loopkit/report.html;
+                               --summary: the first three sections and the numbers)
   doctor                       (always exits 0)
   any command: [--item <id>] [--iter <id>]`;
 
@@ -37,6 +39,7 @@ const COMMANDS: Record<string, { flags: string[]; words: [number, number] }> = {
   review: { flags: ["model", "person", "findings", "delivered", "contradicted"], words: [0, 0] },
   trace: { flags: [], words: [0, 0] },
   brief: { flags: [], words: [0, 0] },
+  report: { flags: ["html", "summary"], words: [0, 0] },
   doctor: { flags: [], words: [0, 0] },
 };
 
@@ -59,7 +62,7 @@ const nameOf = (words: string[]) => ["item", "iter", "evidence"].includes(words[
 
 // Commands that add no record in the actor's name, so they never need to know the actor's name. check's records are
 // loopkit's; they keep only the kind of actor that started the run.
-const RECORDS_NOTHING = ["item show", "iter list", "focus", "doctor", "check", "trace", "brief"];
+const RECORDS_NOTHING = ["item show", "iter list", "focus", "doctor", "check", "trace", "brief", "report"];
 /** Whether argv names a command that adds no record in the actor's name: its run needs no actor's name. */
 // review --model's record is loopkit's too; review --person's is the person's.
 export const recordsNothing = (argv: string[]) => {
@@ -143,6 +146,14 @@ export async function runCommand(lk: Loopkit, argv: string[]): Promise<{ text: s
       }
       case "trace": return { text: await here.trace(), code: 0 };
       case "brief": return { text: await here.brief(), code: 0 };
+      case "report": {
+        if (flags.html && flags.summary) throw new Error("report takes one of --html or --summary");
+        if (flags.summary?.some(Boolean)) throw new Error("--summary takes no value");
+        if (!flags.html) return { text: await here.report(flags.summary ? "summary" : "md"), code: 0 };
+        const to = flags.html.at(-1) || ".loopkit/report.html";
+        await here.report("html", to);
+        return { text: `wrote ${to}`, code: 0 };
+      }
       case "doctor": return { text: await here.doctor().catch((e: Error) => `doctor could not finish: ${e.message}`), code: 0 };
       default: {   // focus
         const f = args.length ? await here.focus({ item: args[0], iteration: args[1] }) : await here.focus();

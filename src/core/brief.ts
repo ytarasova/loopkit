@@ -7,18 +7,42 @@ const one = (s: string) => {
   const t = s.replace(/\s*\n\s*/g, " / ").trim();
   return t.length > 240 ? `${t.slice(0, 239)}…` : t;
 };
-const REPORT = "loopkit report (from Task 10)";
+const REPORT = "loopkit report";
 /** The first n items as list lines, then how many more there are and the command that shows them. */
 const list = (items: string[], n: number, more: string) => !items.length ? ["(none)"]
   : [...items.slice(0, n).map(i => `- ${one(i)}`), ...(items.length > n ? [`- … ${items.length - n} more: ${more}`] : [])];
 const name = (j: Judgement) => j.judge.name.startsWith(j.judge.kind) ? j.judge.name : `${j.judge.kind} ${j.judge.name}`;
+
+/**
+ * What asks for attention on the open iterations: the open findings and what is unchecked, newest judgement first; and
+ * evidence to look at again: stale judgements, work judged unpinned, and provenance that conflicts with the records.
+ */
+export function attention(state: State, records: LkRecord[]): { findings: string[]; look: string[] } {
+  const byId = new Map(records.map(r => [r.id, r])), pos = new Map(records.map((r, i) => [r.id, i]));
+  const open = state.iterations.filter(i => i.used && !i.closed);
+  // A judgement id these records do not hold is left out.
+  const counted = open.flatMap(i => i.judgements.flatMap(id => { const j = byId.get(id); return j?.kind === "judgement" ? [j] : []; }));
+  const findings = [
+    ...state.findings.map(x => ({ at: pos.get(x.judgement) ?? -1, text: `${x.iteration}: ${x.text}` })),
+    ...counted.filter(j => j.status === "unchecked").flatMap(j => j.findings.map(t => ({ at: pos.get(j.id) ?? -1, text: `${j.iteration}: unchecked, ${name(j)}: ${t}` }))),
+  ].sort((a, b) => b.at - a.at).map(x => x.text);
+  const latest = new Map<string, Evidence>();
+  for (const r of records) if (r.kind === "evidence") latest.set(r.address, r);
+  const look = [
+    ...open.filter(i => i.own === "stale").map(i => `${i.iteration.id}: stale: evidence judged here changed since; add it again`),
+    ...counted.filter(j => j.unpinned).map(j => `${j.iteration}: ${name(j)} judged unpinned work (${j.unpinned})`),
+    ...[...latest.values()].filter(e => authorOf(records, e) === "conflict")
+      .map(e => `${e.address}: provenance conflict: the source says a person wrote it; an agent made records here`),
+  ];
+  return { findings, look };
+}
 
 const CONTINUE = ["## To continue",
   "loopkit evidence add <address>          the work, at a fixed version where it has one",
   "loopkit check                           the floor's checks on the work as it is",
   "loopkit review --model                  the model's review of the focused iteration's evidence",
   "loopkit iter close --done --why <text>  runs both; closes only when they are clean",
-  "loopkit report                          the whole picture (from Task 10); loopkit trace for each line down to its evidence"];
+  "loopkit report                          the whole picture; loopkit trace for each line down to its evidence"];
 
 /**
  * What a fresh agent needs to continue the work item, from its state alone: whether it is done, the ask as typed, each
@@ -27,12 +51,10 @@ const CONTINUE = ["## To continue",
  * section is capped, every item one line, so the whole is at most 150 lines.
  */
 export function brief(state: State, records: LkRecord[], focused?: string): string {
-  const o = state.outcome, byId = new Map(records.map(r => [r.id, r])), pos = new Map(records.map((r, i) => [r.id, i]));
+  const o = state.outcome, pos = new Map(records.map((r, i) => [r.id, i]));
   const its = new Map(state.iterations.map(i => [i.iteration.id, i]));
   const open = state.iterations.filter(i => i.used && !i.closed);
   const label = (i: IterState) => `${i.iteration.id} ${i.iteration.title} (${i.status})`;
-  // A judgement id these records do not hold is left out.
-  const counted = open.flatMap(i => i.judgements.flatMap(id => { const j = byId.get(id); return j?.kind === "judgement" ? [j] : []; }));
 
   // Where work is: the focused iteration, its open parents, and the next to work on: the focused one when it has no
   // open part, else its newest open part with none, else the newest open iteration with none. The root is the whole
@@ -55,20 +77,7 @@ export function brief(state: State, records: LkRecord[], focused?: string): stri
     ...open.filter(i => i !== f && i !== next && !above.includes(i)).slice(0, 8).map(i => `Also open: ${label(i)}`),
   ];
 
-  // The open findings and what is unchecked, newest judgement first.
-  const findings = [
-    ...state.findings.map(x => ({ at: pos.get(x.judgement) ?? -1, text: `${x.iteration}: ${x.text}` })),
-    ...counted.filter(j => j.status === "unchecked").flatMap(j => j.findings.map(t => ({ at: pos.get(j.id) ?? -1, text: `${j.iteration}: unchecked, ${name(j)}: ${t}` }))),
-  ].sort((a, b) => b.at - a.at).map(x => x.text);
-  // Evidence to look at again: stale judgements, work judged unpinned, and provenance that conflicts with the records.
-  const latest = new Map<string, Evidence>();
-  for (const r of records) if (r.kind === "evidence") latest.set(r.address, r);
-  const look = [
-    ...open.filter(i => i.own === "stale").map(i => `${i.iteration.id}: stale: evidence judged here changed since; add it again`),
-    ...counted.filter(j => j.unpinned).map(j => `${j.iteration}: ${name(j)} judged unpinned work (${j.unpinned})`),
-    ...[...latest.values()].filter(e => authorOf(records, e) === "conflict")
-      .map(e => `${e.address}: provenance conflict: the source says a person wrote it; an agent made records here`),
-  ];
+  const { findings, look } = attention(state, records);
 
   const recent = state.iterations.filter(i => i.closed?.as === "done").sort((a, b) => (pos.get(b.closed!.id) ?? -1) - (pos.get(a.closed!.id) ?? -1));
   const offIts = new Set(state.offCourse.slice(5).map(x => x.iteration)).size;

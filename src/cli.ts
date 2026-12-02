@@ -22,7 +22,8 @@ try {
   const tty = process.stdin.isTTY === true;
   // The name is looked up only where actorFrom would answer a person and the command adds a record: never for an
   // agent's run, never for a command that only reads (doctor among them).
-  const argv = process.argv.slice(2);
+  // --pr is the summary's name at the terminal; the core holds no code-host word, so it knows it as --summary.
+  const argv = process.argv.slice(2).map(a => a === "--pr" ? "--summary" : a);
   const name = !recordsNothing(argv) && actorFrom(process.env, tty, "").kind === "person" ? await personName(proc) : "";
   const actor = actorFrom(process.env, tty, name);
   const lk = createLoopkit({ ...registry(proc, bunProcConnector(proc)), proc, actor, now: () => new Date(), readers });
