@@ -47,21 +47,20 @@ export function derive(records: LkRecord[], now: Now): State {
   const decisions = records.filter((r): r is Decision => r.kind === "decision"
     && !r.links.some(l => byId.get(l)?.kind === "close" && !first.has(l)));
 
-  // A person judged the version they saw: their judgement covers the evidence a review of its iteration reads now
-  // when they saw each at the same hash. The whole working state alone is nothing judged.
-  const covers = (j: Judgement) => {
-    const pair = (e: Evidence) => `${e.address}\n${e.hash}`;
-    const saw = new Set(j.evidence.flatMap(id => evidence.has(id) ? [pair(evidence.get(id)!)] : []));
-    const read = evidenceUnder(records, j.iteration).filter(e => e.what !== "tree");
-    return read.length > 0 && read.every(e => saw.has(pair(e)));
+  // Stale, on an open iteration only (a closed one closed on a version and is not looked at again): an evidence it
+  // names has another hash now or is gone, or a review did not see what is under its iteration now. Evidence at a
+  // fixed version does not move. A review saw an evidence when it named one at the same address and hash; one recorded
+  // after it and not seen is new to it. A person who judged only the whole working state judged nothing.
+  const pair = (e: Evidence) => `${e.address}\n${e.hash}`;
+  const stale = (j: Judgement) => {
+    if (!open.has(j.iteration)) return false;
+    const named = j.evidence.map(id => evidence.get(id));
+    if (named.some(e => !e || (e.version === undefined && now.hashes.get(e.id) !== e.hash))) return true;
+    if (j.judge.kind === "check") return false;
+    const saw = new Set(named.map(e => pair(e!)));
+    const under = evidenceUnder(records, j.iteration).filter(e => e.what !== "tree");
+    return (j.judge.kind === "person" && !under.length) || under.some(e => at(e.id) > at(j.id) && !saw.has(pair(e)));
   };
-  // Stale: on an open iteration, an evidence it names has another hash now, or is gone. Evidence at a fixed version
-  // does not move, so it is never stale. A closed iteration closed on a version and is not looked at again. A person's
-  // judgement is also stale once it no longer covers its iteration's evidence.
-  const stale = (j: Judgement) => (j.judge.kind === "person" && !covers(j)) || (open.has(j.iteration) && j.evidence.some(id => {
-    const e = evidence.get(id);
-    return !e || (e.version === undefined && now.hashes.get(id) !== e.hash);
-  }));
   const effective = (j: Judgement): Status => j.status === "findings" ? "findings" : stale(j) ? "stale" : j.status;
 
   // Bottom up: a part is stored after its parents, so walking backwards meets every part first.

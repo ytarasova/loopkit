@@ -354,3 +354,15 @@ test("state: a person's review that did not see evidence added since is stale fo
   expect((await k.lk.state()).lines[0]!.status).toBe("delivered");
   expect((await root(k)).own).toBe("clean");
 });
+test("state: a model's review the person overruled does not decide again when evidence it never saw is added", async () => {
+  const k = await item();
+  k.files.set("spec.md", "v1"); await k.lk.addEvidence("spec.md");
+  await k.person.personReview([], ["d1"]);
+  k.world.answer = says({ d1: "contradicted" });
+  await k.lk.modelReview();                                              // overruled by the person
+  expect((await k.lk.state()).lines[0]!.status).toBe("delivered");
+  k.files.set("api.md", "v1"); await k.lk.addEvidence("api.md");          // seen by neither
+  const s = await k.lk.state();
+  expect(s.lines[0]!.status).toBe("stale");
+  expect(s.iterations[0]!.own).toBe("findings");                         // the model's findings stand until judged again
+});
