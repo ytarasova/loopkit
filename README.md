@@ -79,8 +79,9 @@ would see now is not run again: `review --model` on unchanged evidence and lines
 A row that is not well formed is refused alone: it is judged unchecked, naming why, and the other rows still run. Check tools: `bun-test`, `exit-code` (clean on exit 0) and `result-json` (the
 program prints `{ "status": "clean" | "findings" | "unchecked", "findings": [...] }`).
 
-A row runs at most once at a time in a working folder; triggers that arrive while it runs fold into one more run after
-it, and a `change` waits until the changes stop for its `debounceMs`. `"styles": ["tdd"]` opts into a style: `tdd`
+A row runs at most once at a time on an iteration (one worker works an iteration, in one working folder; two folders
+on one iteration are not supported), within one loopkit process; triggers that arrive while it runs fold into one
+more run after it, and a `change` waits until the changes stop for its `debounceMs`. `"styles": ["tdd"]` opts into a style: `tdd`
 adds `{ "on": "change", "debounceMs": 2000 }` to every `check` row, so the tests run as you edit. `doctor` shows each
 row's triggers and marks one no host here fires.
 

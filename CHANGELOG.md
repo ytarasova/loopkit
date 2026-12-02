@@ -51,8 +51,8 @@ calls those scripts keeps the 0.14 copy it has until then.
   under Needs you carries the command that answers it (`loopkit decide 1.12.e20.k1 confirm --why <text>`).
 - Triggers and delivery. A row's `on` lists what starts it: `close` (loopkit's own), and `turn-end`, `change` (with
   `debounceMs`), `steps` (with `every`), `commit` or any name a host fires. `loopkit fire <trigger> [--paths a,b]
-  [--steps n]` reports one and prints `{ judged, deliver }` as JSON. A row runs once at a time in a working folder;
-  triggers meanwhile fold into one more run after it. What goes to whom is worked out from the records: findings that
+  [--steps n]` reports one and prints `{ judged, deliver }` as JSON. A row runs once at a time on an iteration (one
+  worker, one folder, per iteration), within one process; triggers meanwhile fold into one more run after it. What goes to whom is worked out from the records: findings that
   changed go to the worker of that iteration; clean again, to the worker and the orchestrator; the same findings again,
   to nobody; check failures never to you. `"styles": ["tdd"]` adds a debounced `change` trigger to every check row;
   `doctor` shows each row's triggers and marks one no host here fires.
