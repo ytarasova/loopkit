@@ -78,7 +78,9 @@ function engine(on: On, repo: ReturnType<typeof fakeRepo>, { worktrees = [], clo
   const seen = { status: [] as (string | undefined)[], submitted: [] as string[], runs: [] as string[][], clock: clock ? mock.clock(on, { now: Date.now() }) : undefined };
   on("process.run", async (_, e) => {
     seen.runs.push([...e.argv]);
-    const at = worktrees.find(w => e.init?.cwd === w.root) ?? repo;
+    const cwd = e.init?.cwd, at = cwd === undefined || cwd === repo.root ? repo : worktrees.find(w => cwd === w.root);
+    // A folder no fake repo holds is not a git working folder.
+    if (!at) return { value: { exitCode: 128, stdout: "", stderr: "fatal: not a git repository", isStdoutTruncated: false, isStderrTruncated: false } };
     const r = await at.proc.run([...e.argv], { input: e.init?.stdin, timeoutMs: e.init?.timeoutMs });
     return { value: { exitCode: r.code, stdout: r.stdout, stderr: r.stderr, isStdoutTruncated: false, isStderrTruncated: false } };
   });
@@ -234,6 +236,20 @@ test("mod: a subagent breaks a test in its worktree: its next tool result says s
   expect(seen.submitted).toEqual([]);
   const judged = (await records(wt)).filter(r => r.kind === "judgement" && r.iteration === part.id);   // the session's own turn ends judged the root
   expect(judged).toMatchObject([{ iteration: part.id, trigger: "change", status: "findings" }, { iteration: part.id, trigger: "change", status: "clean" }]);
+});
+
+test("mod: a subagent with no worktree of its own, in a folder that is not a git folder, works the session's folder", async ($, on) => {
+  const repo = fakeRepo({ ".loopkit/config.json": FLOOR_CHANGE, "src/a.ts": "1" });
+  const seen = engine(on, repo, { clock: true }), clock = seen.clock!;
+  await outside(repo).newItem("ask", ["one"]);
+  repo.world.agents = [{ id: "a2", cwd: "/elsewhere", status: "running" }];
+  repo.world.tests = FAIL; repo.files["src/a.ts"] = "broken";
+  await post($, { agent: "a2", cwd: "/elsewhere", tool: "Edit", input: { file_path: "/repo/src/a.ts" } });
+  await clock.settle();
+  expect(await post($, { agent: "a2", cwd: "/elsewhere" })).toContain("loopkit: tests: not clean:");
+  await $.turn.complete(turn);   // a2 works the session's folder: the session's turn end leaves it to a2
+  expect(bunTests(seen)).toBe(1);
+  expect(await post($)).toBe("");
 });
 
 test("mod: the session's turn end leaves a folder a live agent works to that agent; a worker that ended hears nothing more", async ($, on) => {

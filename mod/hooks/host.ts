@@ -86,13 +86,26 @@ const relative = (path: string, tops: (string | undefined)[]) => {
   return top ? path.slice(top.length + 1) : path;
 };
 
+/**
+ * The git working folder an agent in `cwd` works, and its top: `cwd` when it is in one; else the session's (the
+ * `folder` option), as for an agent with no worktree of its own that works the session's folder. None: not a git folder.
+ */
+async function folderOf($: $, cwd: string | undefined): Promise<{ proc: Proc; cwd?: string; top: string } | undefined> {
+  for (const at of cwd ? [cwd, undefined] : [undefined]) {
+    const proc = procOf($, at), r = await proc.run(["git", "rev-parse", "--show-toplevel"]);
+    if (r.code === 0) return { proc, ...(at && { cwd: at }), top: r.stdout.trim() };
+  }
+  return undefined;
+}
+
 /** Fires an agent's triggers in its folder; carries what comes back, and draws the status line when a row ran. */
-async function report($: $, who: string, cwd: string | undefined, parent: string | undefined, fired: Fire[]) {
-  const proc = procOf($, cwd);
+async function report($: $, who: string, at: string | undefined, parent: string | undefined, fired: Fire[]) {
+  const where = await folderOf($, at);
+  if (!where) return;
+  const { proc, cwd, top } = where;
   try {
     const lk = loopkit(proc, await agent($));
     if (!(await lk.focus()).item) return;
-    const top = fired.some(x => x.paths) ? (await proc.run(["git", "rev-parse", "--show-toplevel"])).stdout.trim() : "";
     for (const x of fired) {
       const r = await lk.fire(x.paths ? { ...x, paths: x.paths.map(p => relative(p, [top, cwd])) } : x);
       if (!r.ran && !r.deliver.length) continue;
@@ -110,8 +123,8 @@ async function report($: $, who: string, cwd: string | undefined, parent: string
 async function worked($: $, proc: Proc): Promise<string | undefined> {
   const live = (await $.agent.list()).filter(a => LIVE.includes(a.status));
   if (!live.length) return undefined;
-  const top = async (p: Proc) => (await p.run(["git", "rev-parse", "--show-toplevel"])).stdout.trim(), here = await top(proc);
-  for (const a of live) if (await top(procOf($, a.cwd)) === here) return a.id;
+  const here = (await proc.run(["git", "rev-parse", "--show-toplevel"])).stdout.trim();
+  for (const a of live) if ((await folderOf($, a.cwd))?.top === here) return a.id;
   return undefined;
 }
 
