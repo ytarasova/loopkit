@@ -1,0 +1,69 @@
+README.md
+  s_92506c86bcef8d::t_9c6dbfb68d9599 91-100
+test/support/kit.ts
+  s_92506c86bcef8d::t_293e8ec3fb2d3f 46,48,51
+  s_92506c86bcef8d::t_9ebe32b0332e18 32
+src/core/floor.ts
+  s_92506c86bcef8d::t_baaf2e1707c2ca 114-118,122-123,125-141,146-151
+  s_92506c86bcef8d::t_ffd845fba45dae 152
+  s_92506c86bcef8d::t_4eff5f0398a121 4-5
+src/adapters/git.ts
+  s_92506c86bcef8d::t_6ebf3cac729407 166-168,170-175
+  s_f187997ea7e7ae::t_d1aaec9ed84066 94-96
+test/core/standing.test.ts
+  s_92506c86bcef8d::t_d372be9e5a7c0c 52-53,251-273,276-280,283-302
+  s_f187997ea7e7ae::t_eb71da7562620d 51,56-57
+CHANGELOG.md
+  s_92506c86bcef8d::t_7d009c929e6650 64-72
+  s_f187997ea7e7ae::t_1916a104b5bf13 56
+src/core/connectors.ts
+  s_92506c86bcef8d::t_d6db47204b063f 2,85-86
+src/core/index.ts
+  s_92506c86bcef8d::t_8af1bac80691f0 111
+src/core/now.ts
+  s_92506c86bcef8d::t_62a1011a430324 3,13,15,27
+src/core/ports.ts
+  s_92506c86bcef8d::t_12f8077f086016 25-28
+src/core/runner.ts
+  s_92506c86bcef8d::t_77dff2372c21e3 4,19,21-22,88-89,91,96-97,114,122
+src/core/words.ts
+  s_92506c86bcef8d::t_7a845529a46f5d 118
+test/adapters/git.test.ts
+  s_92506c86bcef8d::t_0948abca4edf94 278,287-290
+test/core/trigger.test.ts
+  s_92506c86bcef8d::t_d31b010e9fb13b 219,225
+mod/hooks/core.js
+  s_92506c86bcef8d::t_8774b4922b3dfa 483,1747-1764,1766,1831,2081,2095,2174,2179-2180,2198,2213,2398,3890-3891,3975-3981
+mod/hooks/types/core/floor.d.ts
+  s_92506c86bcef8d::t_0e6a40050c510d 2,45-49,60-61,63-68
+mod/hooks/types/core/now.d.ts
+  s_92506c86bcef8d::t_8bf919d9a78fdc 2,9,11
+mod/hooks/types/core/ports.d.ts
+  s_92506c86bcef8d::t_38e100bc8ed91a 49-51
+mod/hooks/types/core/runner.d.ts
+  s_92506c86bcef8d::t_22bbe657480afe 2,11,21
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d7142bba85b60dcf1e8bfc9d158de87b241376c1",
+  "prompts": {},
+  "sessions": {
+    "s_92506c86bcef8d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c6473c54-1d84-46bc-a39f-21c91d3abab8",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    },
+    "s_f187997ea7e7ae": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "be929b1b-c26b-41ac-b907-6fa5ce683986",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
