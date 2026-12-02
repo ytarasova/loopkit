@@ -1,5 +1,5 @@
 import type { ProcResult, Reader } from "./ports";
-import type { Decision, Evidence, Judgement, LkRecord, Outcome } from "./records";
+import type { Decision, Evidence, Judgement, Outcome } from "./records";
 export type CheckRow = {
     name: string;
     tool: string;
@@ -38,10 +38,10 @@ export declare function verdict(row: CheckRow, r: ProcResult, read: Reader): {
 };
 export declare const same: (a: string[], b: string[]) => boolean;
 /**
- * The prompt for the agent at a turn's end: each judgement not clean, with its findings. A judgement whose two
- * judgements before it, by the same judge on its iteration, carry the same findings is not sent again. Undefined when nothing is sent.
+ * The prompt for the agent at a turn's end: each judgement not clean, with its findings. Undefined when nothing is
+ * sent. Whether the host already sent the same is the host's to decide (the mod's feedback delivery), not this.
  */
-export declare function prompt(records: LkRecord[], judged: Judgement[]): string | undefined;
+export declare function prompt(judged: Judgement[]): string | undefined;
 export declare const REVIEW_CHARS = 120000;
 /**
  * What the model reviewer is asked: the ask, the done-when lines, the decisions recorded on this part, each evidence's

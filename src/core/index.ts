@@ -370,7 +370,7 @@ export function createLoopkit(ports: Ports, over: Focus = {}): Loopkit {
       if (!f.item) return {};
       // A judgement that stood from an earlier run was sent then; only new ones are sent.
       const { fresh, records, skipped, blind } = await run();
-      const send = prompt(records, fresh);
+      const send = prompt(fresh);
       const s = await stateOf(records, skipped, !!blind);
       return { ...(send !== undefined && { send }), status: statusFacts(s, records, f.iteration) };
     },

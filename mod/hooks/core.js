@@ -367,14 +367,8 @@ function verdict(row, r, read) {
   return read(r);
 }
 var same = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
-function prompt(records, judged) {
-  const sent = judged.filter((j) => {
-    if (j.status === "clean")
-      return false;
-    const before = records.filter((r) => r.kind === "judgement" && r.iteration === j.iteration && r.judge.kind === j.judge.kind && r.judge.name === j.judge.name);
-    const prev = before.slice(0, before.findIndex((r) => r.id === j.id)).slice(-2);
-    return !(prev.length === 2 && prev.every((p) => same(p.findings, j.findings)));
-  });
+function prompt(judged) {
+  const sent = judged.filter((j) => j.status !== "clean");
   if (!sent.length)
     return;
   return ["loopkit checks are not clean:", ...sent.flatMap((j) => [`${j.judge.name} (${j.status}):`, ...j.findings.map((f) => `  ${f}`)])].join(`
@@ -1743,7 +1737,7 @@ read it, then approve this version: loopkit item approve --version ${o.id}`);
       if (!f.item)
         return {};
       const { fresh, records, skipped, blind } = await run();
-      const send = prompt(records, fresh);
+      const send = prompt(fresh);
       const s = await stateOf(records, skipped, !!blind);
       return { ...send !== undefined && { send }, status: statusFacts(s, records, f.iteration) };
     },

@@ -157,6 +157,20 @@ test("mod: the same findings are not sent again in a session, though the work ch
   await ui.unmount();
 });
 
+test("mod: a failure that comes back after the work turned clean is sent again", async ($, on) => {   // feedback delivery
+  const repo = fakeRepo({ ".loopkit/config.json": FLOOR, "src/a.ts": "1" });
+  const seen = engine(on, repo);
+  await outside(repo).newItem("ask", ["one"]);
+  repo.world.tests = FAIL;
+  await $.turn.complete(turn);
+  repo.world.tests = PASS; repo.files["src/a.ts"] = "fixed";
+  await $.turn.complete(turn);
+  repo.world.tests = FAIL; repo.files["src/a.ts"] = "broken again";
+  await $.turn.complete(turn);
+  expect(seen.submitted).toHaveLength(2);
+  expect(seen.submitted[1]).toBe(seen.submitted[0]!);
+});
+
 test("mod: a turn end leaves the working folder as it was; the page goes beside mod.log", async ($, on) => {
   const repo = fakeRepo({ ".loopkit/config.json": FLOOR, "src/a.ts": "1" });   // nothing here ignores .loopkit/
   engine(on, repo);

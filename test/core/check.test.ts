@@ -16,13 +16,13 @@ test("turnEnd: a failing test returns findings, and none once fixed", async () =
   const checks = (await k.records()).filter(r => r.kind === "judgement");
   expect(checks.map(j => j.status)).toEqual(["findings", "clean"]);
 });
-test("turnEnd: the same findings on a changed working state are sent at most twice", async () => {
+test("turnEnd: each new run's findings are given to the host, which decides what it already sent", async () => {
   const k = kit(); src(k);
   await k.lk.newItem("ask", ["one"]);
   k.world.run = FAIL;
   const sent = [];
   for (const v of ["2", "3", "4"]) { k.files.set("src/a.ts", v); sent.push((await k.lk.turnEnd()).send !== undefined); }
-  expect(sent).toEqual([true, true, false]);
+  expect(sent).toEqual([true, true, true]);
 });
 test("turnEnd: on an unchanged working state the check is not run again and nothing is written", async () => {
   const k = kit(); src(k);

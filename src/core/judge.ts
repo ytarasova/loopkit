@@ -1,5 +1,5 @@
 import type { ProcResult, Reader } from "./ports";
-import type { Decision, Evidence, Judgement, LkRecord, Outcome } from "./records";
+import type { Decision, Evidence, Judgement, Outcome } from "./records";
 
 export type CheckRow = { name: string; tool: string; run: string[]; when: string[]; timeoutMs?: number };  // tool names a key of ports.readers
 // turnCostBoundUsd: one turn costing more than this is recorded but shown under Needs you (default TURN_COST_BOUND_USD).
@@ -59,17 +59,11 @@ export function verdict(row: CheckRow, r: ProcResult, read: Reader): { status: J
 export const same = (a: string[], b: string[]) => a.length === b.length && a.every((x, i) => x === b[i]);
 
 /**
- * The prompt for the agent at a turn's end: each judgement not clean, with its findings. A judgement whose two
- * judgements before it, by the same judge on its iteration, carry the same findings is not sent again. Undefined when nothing is sent.
+ * The prompt for the agent at a turn's end: each judgement not clean, with its findings. Undefined when nothing is
+ * sent. Whether the host already sent the same is the host's to decide (the mod's feedback delivery), not this.
  */
-export function prompt(records: LkRecord[], judged: Judgement[]): string | undefined {
-  const sent = judged.filter(j => {
-    if (j.status === "clean") return false;
-    const before = records.filter((r): r is Judgement => r.kind === "judgement" && r.iteration === j.iteration
-      && r.judge.kind === j.judge.kind && r.judge.name === j.judge.name);
-    const prev = before.slice(0, before.findIndex(r => r.id === j.id)).slice(-2);
-    return !(prev.length === 2 && prev.every(p => same(p.findings, j.findings)));
-  });
+export function prompt(judged: Judgement[]): string | undefined {
+  const sent = judged.filter(j => j.status !== "clean");
   if (!sent.length) return undefined;
   return ["loopkit checks are not clean:", ...sent.flatMap(j => [`${j.judge.name} (${j.status}):`, ...j.findings.map(f => `  ${f}`)])].join("\n");
 }

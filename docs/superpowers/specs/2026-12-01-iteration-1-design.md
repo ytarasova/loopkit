@@ -47,7 +47,7 @@ The owner's ask and decisions are recorded in full. Raw session transcripts stay
 
 ## The human's part
 
-Approve the outcome once, from their own terminal or their own typed `/loopkit` command. Review where they choose (`loopkit review --person`); their review outranks a model's on the version they looked at. Everything else continues; findings go back to the agent at turn end. Identical findings are sent at most twice, then shown under "Off course" in the report instead.
+Approve the outcome once, from their own terminal or their own typed `/loopkit` command. Review where they choose (`loopkit review --person`); their review outranks a model's on the version they looked at. Everything else continues; findings go back to the agent at turn end. Identical findings are sent once, and again only after the work turned clean; the same failure three runs in a row also shows under "Off course" in the report.
 
 ## How we know it works
 

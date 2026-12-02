@@ -42,8 +42,13 @@ export async function writePage($: $, lk: Loopkit, proc: Proc) {
   const m = r.code === 0 ? /^(\d{2,5}) ([0-9a-f-]{36})$/.exec(r.stdout.trim()) : null;
   return m ? `http://127.0.0.1:${m[1]}/${m[2]}/report.html` : fileUrl(path);
 }
-/** Whether these findings differ from the last sent this session; when they do, they become the last sent. */
-export async function unsent($: $, text: string) {
+/**
+ * Feedback delivery, its one home: whether these findings differ from the last sent this session; when they do, they
+ * become the last sent. With none (`undefined`, the work turned clean), the last sent is forgotten, so a failure that
+ * comes back is sent again.
+ */
+export async function unsent($: $, text: string | undefined) {
+  if (text === undefined) return void await update($, SENT, () => null);
   let h = 5381;
   for (const c of text) h = (h * 33 + c.charCodeAt(0)) >>> 0;
   const digest = `${text.length}:${h.toString(36)}`;
