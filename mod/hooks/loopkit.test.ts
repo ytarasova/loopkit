@@ -172,8 +172,8 @@ test("mod: the status line shows delivered over total after each turn", async ($
   await $.turn.complete(turn);
   expect(seen.status.at(-1)).toBe("loopkit: 1/2 delivered · 0 findings");
   expect((await records(repo)).filter(r => r.kind === "usage")).toMatchObject([{ tokens: 120, costUsd: 0.25 }]);
-  await $.turn.complete(turn);   // the session's cost has not moved: this turn cost nothing and adds no usage
-  expect((await records(repo)).filter(r => r.kind === "usage")).toHaveLength(1);
+  await $.turn.complete(turn);   // the session's cost has not moved: the turn's tokens are kept at no cost
+  expect((await records(repo)).filter(r => r.kind === "usage")).toMatchObject([{ costUsd: 0.25 }, { tokens: 120, costUsd: 0 }]);
 });
 
 test("mod: /loopkit from the owner is recorded as a person; anything else as an agent", async ($, on) => {
