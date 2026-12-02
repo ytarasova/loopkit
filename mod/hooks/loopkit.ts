@@ -32,18 +32,18 @@ const words = (s: string) => [...s.matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)].map(m
 // Per load of the module: a reload starts them again.
 let folder: string | undefined;                         // the `folder` option: the git working folder, else the session's
 let brief: Promise<string | undefined> | undefined;     // the system prompt's brief, until the turn ends or /loopkit runs
-const loopkit = (proc: Proc, actor: Actor): Loopkit =>
-  createLoopkit({ ...registry(proc, runner(proc)), proc, actor, now: () => new Date(), readers });
+const loopkit = (proc: Proc, actor: Actor): Loopkit => createLoopkit({ ...registry(proc, runner(proc)), proc, actor, now: () => new Date(), readers });
 const agent = async ($: $): Promise<Actor> => ({ kind: "agent", name: "claude-code", session: await $.session.id() });
-// What the session spent since this was last asked. A session's cost is cumulative; the cost last seen is kept in the
-// session's state, which a reload keeps. Never seen (the mod's first sight of the session, or the state unreadable):
-// nothing is charged, so spend before the mod saw the session is no item's. At a start only a cost never seen is kept.
+// What the session spent since this was last asked: its cumulative cost less the cost last seen, kept with the session's
+// id in the session's state, which a reload keeps. Never seen charges nothing: the mod's first sight of the session,
+// another session's cost (a resume), a cost above the one now (a clear), or a state that cannot be read or written.
 const SEEN = { plugin: "loopkit-mod", key: "costSeenUsd" } as const;
 async function spent($: $, start = false): Promise<number> {
-  const now = (await $.session.usage()).cost?.usd ?? 0;
+  const session = await $.session.id(), now = (await $.session.usage()).cost?.usd ?? 0;
   const seen = (await $.state.get(SEEN).catch(() => undefined))?.value;
-  if (!start || seen === undefined) await $.state.set(SEEN, now).catch(() => undefined);
-  return Math.max(0, now - (seen ?? now));
+  const known = seen?.session === session && seen.usd <= now ? seen.usd : undefined;
+  if (start && known !== undefined) return 0;
+  return (await $.state.set(SEEN, { session, usd: now }).then(r => r.isSet, () => false)) && known !== undefined ? now - known : 0;
 }
 // Runs `work` only with a work item focused (not a git folder is none); what it throws sets the error status and is logged.
 async function focused<T>($: $, work: (lk: Loopkit, proc: Proc) => Promise<T>): Promise<T | undefined> {
@@ -65,7 +65,7 @@ export const register: Register = (on, options) => {
 
   on("session.start", async ($, e, next) => {
     await $.command.register({ name: "loopkit", description: "loopkit commands on the focused work item (try: /loopkit brief)", argumentHint: "<command>" });
-    await spent($, true).catch(() => undefined);   // spend before the mod's first sight of the session is no item's
+    await spent($, true).catch(() => undefined);   // keeps the cost now unless one is kept: a start after a reload swallows no turn
     await focused($, async (lk, proc) => {
       const status = statusLine(await lk.state());
       $.ui.status(status);

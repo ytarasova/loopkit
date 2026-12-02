@@ -12,7 +12,7 @@ const PASS = " 1 pass\n 0 fail\n", FAIL = "(fail) adds two numbers [0.20ms]\n 0 
 function fakeRepo(files: Record<string, string> = {}) {
   const objects = new Map<string, string>(), refs = new Map<string, string>();
   // costUsd: the session's whole cost. state: what the host holds for the session, kept through a reload of the mod.
-  const world = { tests: PASS, written: [] as string[], costUsd: 0.25, state: new Map<string, unknown>(), stateDown: false };
+  const world = { tests: PASS, written: [] as string[], costUsd: 0.25, state: new Map<string, unknown>(), stateDown: false, setDown: false, session: "s1" };
   let n = 0;
   const put = (text: string) => { const id = `o${++n}`; objects.set(id, text); return id; };
   const out = (code: number, stdout = "", stderr = "") => ({ code, stdout, stderr, timedOut: false });
@@ -75,13 +75,17 @@ function engine(on: On, repo: ReturnType<typeof fakeRepo>) {
   on("ui.status", (_, e) => (seen.status.push(e.text), { value: undefined }));
   on("prompt.submit", (_, e) => (seen.submitted.push(e.text), { text: e.text }));
   on("command.register", () => ({ value: { command: "loopkit" } }));
-  on("session.id", () => ({ value: "s1" }));
+  on("session.id", () => ({ value: repo.world.session }));
   on("session.usage", () => ({ value: { startedAt: 0, context: {}, rateLimits: [], cost: { usd: repo.world.costUsd } } as never }));
   on("state.get", (_, e) => {
     if (repo.world.stateDown) throw new Error("no state");
     return { value: { value: repo.world.state.get(e.key), version: 0 } as never };
   });
-  on("state.set", (_, e) => (repo.world.state.set(e.key, e.value), { value: { isSet: true, version: 1 } }));
+  on("state.set", (_, e) => {
+    if (repo.world.setDown) return { value: { isSet: false, version: 1 } };   // the write did not land
+    repo.world.state.set(e.key, e.value);
+    return { value: { isSet: true, version: 1 } };
+  });
   on("env.get", () => ({ value: "fixture" }));
   on("prompt.compose", () => ({ sections: [{ id: "intro", text: "engine", scope: "shared" }] }));
   on("turn.complete", (_, e) => ({ text: e.answer }));
@@ -233,7 +237,7 @@ test("mod: after a reload a turn is charged only what was spent since the cost l
   const repo = fakeRepo();
   engine(on, repo);
   const item = (await outside(repo).newItem("ask", ["one"])).item;
-  repo.world.state.set("costSeenUsd", 100);   // kept by the code before the reload
+  repo.world.state.set("costSeenUsd", { session: "s1", usd: 100 });   // kept by the code before the reload
   repo.world.costUsd = 103;
   await $.session.start({ cwd: "/repo" } as never);   // the reloaded mod's start does not swallow the turn's spend
   await $.turn.complete(turn);
@@ -259,4 +263,23 @@ test("mod: a correction by another actor does not charge the session again", asy
   const s = await outside(repo).state();
   expect(s.numbers.costUsd).toBe(2);
   expect(s.withdrawals).toMatchObject([{ corrects: bad.id, usd: 100, by: "other", why: "not this item's" }]);
+});
+
+test("mod: a resumed session, a cleared one, or a state that cannot be written charges that turn nothing", async ($, on) => {
+  const repo = fakeRepo();
+  engine(on, repo);
+  const item = (await outside(repo).newItem("ask", ["one"])).item;
+  const spend = async (to: number) => { repo.world.costUsd = to; await $.turn.complete(turn); };
+  await spend(1);
+  await spend(3);
+  repo.world.session = "s2";   // /resume: another session, its whole cost higher, and no session.start
+  await spend(500);
+  await spend(504);
+  await spend(0.5);            // /clear: the same session, its cost starts again
+  await spend(2.5);
+  repo.world.setDown = true;   // the cost now cannot be kept: charged nothing, not again from the cost last kept
+  await spend(10);
+  repo.world.setDown = false;
+  await spend(11);
+  expect(await usageOf(repo, item)).toEqual([0, 2, 0, 4, 0, 2, 0, 8.5]);   // the unkept turn's spend is charged once, at the next
 });
