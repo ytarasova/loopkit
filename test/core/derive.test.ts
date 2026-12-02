@@ -309,3 +309,34 @@ test("state: a decision linking a close that lost to an earlier close of its ite
   expect(s.decisions.map(d => d.id)).not.toContain("d-late");
   expect(s.needsYou.join("\n")).not.toContain("chose with refs");
 });
+
+// Fix round: review findings at the close gate.
+test("state: only the latest check run counts, so a floor judgement from an unmet need ends once the rows run", async () => {
+  const k = await item();
+  k.files.set(".loopkit/config.json", FLOOR); k.files.set("src/a.ts", "1");
+  const i = k.world.connectors.findIndex(c => c.kind === "vcs"), vcs = k.world.connectors[i]!;
+  k.world.connectors.splice(i, 1, { name: "git", kind: "vcs", check: async () => ({ ok: false, detail: "not in a work tree" }) });
+  expect((await k.lk.check())[0]!.judge.name).toBe("floor");
+  k.world.connectors.splice(i, 1, vcs);
+  expect((await k.lk.check())[0]!.status).toBe("clean");
+  expect((await root(k)).own).toBe("clean");
+});
+test("state: a row dropped from the floor stops counting once the next run is written", async () => {
+  const k = await item();
+  const row = (name: string) => ({ name, tool: "fake", run: ["t"], when: ["src/**"] });
+  k.files.set(".loopkit/config.json", JSON.stringify({ checks: [row("unit"), row("lint")] })); k.files.set("src/a.ts", "1");
+  k.world.run = { code: 1, stdout: "(fail) lint", stderr: "", timedOut: false };
+  await k.lk.check();
+  expect((await root(k)).own).toBe("findings");
+  k.world.run = { code: 0, stdout: "", stderr: "", timedOut: false };
+  k.files.set(".loopkit/config.json", JSON.stringify({ checks: [row("unit")] }));
+  await k.lk.check();
+  expect((await root(k)).own).toBe("clean");
+});
+test("state: a check after the parts closed does not judge the join", async () => {
+  const k = await item();
+  await part(k, "the only part", "a.md", says({ d1: "delivered" }));
+  k.files.set(".loopkit/config.json", FLOOR); k.files.set("src/a.ts", "1");
+  expect((await k.lk.check())[0]!.status).toBe("clean");
+  expect((await root(k)).status).toBe("not-yet");
+});

@@ -37,7 +37,11 @@ export function derive(records: LkRecord[], now: Now): State {
   const open = new Set(its.filter(i => !i.closed).map(i => i.iteration.id));
   const evidence = new Map(records.filter((r): r is Evidence => r.kind === "evidence").map(e => [e.id, e]));
   const judgements = records.filter((r): r is Judgement => r.kind === "judgement" && used.has(r.iteration));
-  const counted = latest(judgements, pos);
+  // Of the checks, only the iteration's latest run counts: a row dropped from the floor, or a judgement on the floor
+  // itself once its cause is fixed, is history. One run's judgements are written together and share their time.
+  // ponytail: two runs stamped in the same millisecond read as one; a run id on the record tells them apart.
+  const run = new Map(judgements.filter(j => j.judge.kind === "check").map(j => [j.iteration, j.at]));
+  const counted = latest(judgements.filter(j => j.judge.kind !== "check" || j.at === run.get(j.iteration)), pos);
   // A decision linking a close counts only when that close is the first of its iteration; a later close is ignored.
   const first = new Set(its.flatMap(i => i.closed ? [i.closed.id] : []));
   const decisions = records.filter((r): r is Decision => r.kind === "decision"
@@ -69,9 +73,9 @@ export function derive(records: LkRecord[], now: Now): State {
     const kids = its.filter(c => c.used && c.iteration.parents.includes(iteration.id));
     let status = own;
     if (kids.length) {
-      // The join: a judgement of its own made after the last part closed.
+      // The join: a review of its own, by a model or a person, made after the last part closed. A check judges no join.
       const last = kids.every(c => c.closed) ? Math.max(...kids.map(c => at(c.closed!.id))) : Infinity;
-      status = worst([own, ...kids.map(c => states.get(c.iteration.id)!.status), ...(mine.some(j => at(j.id) > last) ? [] : ["not-yet" as const])]);
+      status = worst([own, ...kids.map(c => states.get(c.iteration.id)!.status), ...(mine.some(j => j.judge.kind !== "check" && at(j.id) > last) ? [] : ["not-yet" as const])]);
     }
     states.set(iteration.id, { iteration, ...(closed && { closed }), used: u, own, status,
       children: kids.map(c => c.iteration.id), judgements: feed.map(j => j.id) });
