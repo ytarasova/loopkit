@@ -1,0 +1,47 @@
+mod/hooks/loopkit.test.ts
+  s_92506c86bcef8d::t_dde0e7b9b76844 174-191
+test/core/derive.test.ts
+  s_92506c86bcef8d::t_3f3618903fe83d 43-52
+mod/hooks/loopkit.ts
+  s_92506c86bcef8d::t_2bd94574b8090b 94-97
+CHANGELOG.md
+  s_92506c86bcef8d::t_5fc8a365c111c0 21,27,31
+README.md
+  s_92506c86bcef8d::t_41bf79f3f71ba4 60
+docs/superpowers/specs/2026-12-01-iteration-1-design.md
+  s_92506c86bcef8d::t_b9e7d1701cbf10 50
+mod/hooks/core.js
+  s_92506c86bcef8d::t_47d8c6e3c80e9c 759,1290,1768
+mod/hooks/draw.ts
+  s_92506c86bcef8d::t_62a46bfc793c31 47
+mod/hooks/types/core/index.d.ts
+  s_92506c86bcef8d::t_53214721e4facf 34
+src/core/derive.ts
+  s_92506c86bcef8d::t_c2d5911a67baaf 180-182
+src/core/index.ts
+  s_92506c86bcef8d::t_b18a4dd0960b8b 40-41,377
+src/core/screen.ts
+  s_92506c86bcef8d::t_95741813b4f9a2 2,274
+test/adapters/terminal.test.ts
+  s_92506c86bcef8d::t_94e9ba7f521b55 54-55
+test/core/check.test.ts
+  s_92506c86bcef8d::t_5112a7ed8aed6b 212
+test/core/screen.test.ts
+  s_92506c86bcef8d::t_d73ab093b640a8 53
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "cb52bb2720bc2958a8f4d8814ce3980b709cb19b",
+  "prompts": {},
+  "sessions": {
+    "s_92506c86bcef8d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c6473c54-1d84-46bc-a39f-21c91d3abab8",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
