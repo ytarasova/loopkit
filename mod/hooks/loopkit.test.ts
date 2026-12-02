@@ -63,6 +63,9 @@ function fakeRepo(files: Record<string, string> = {}, root = "/repo", share?: { 
     if (cmd === "cat") return out(0, files[inside(a[0]!)] ?? "");
     if (cmd === "bun" && a[0]?.endsWith("/serve/serve.ts")) return world.served ? out(0, `4321 ${TOKEN}\n`) : out(1, "", "no server");   // the page server
     if (cmd === "bun") return a[0] === "--version" ? out(0, "1.3.0") : out(world.tests === PASS ? 0 : 1, world.tests);
+    // The store's kept picks (Store.each, Task 17a): listed as no item with nothing kept; written nowhere. The floor's
+    // acceptances are the core's tests; these tests accept no floor.
+    if (cmd === "sh" && a[1]?.includes("/each-")) return out(0, "---\n");
     if (cmd === "sh" && a[3] !== undefined) {   // a page written to a path: one in the working folder becomes a file there
       world.written.push(a[3]);
       if (!a[3].startsWith("/repo/.git/")) files[inside(a[3])] = opts.input ?? "";
