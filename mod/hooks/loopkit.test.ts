@@ -78,7 +78,8 @@ function engine(on: On, repo: ReturnType<typeof fakeRepo>, { worktrees = [], clo
   const seen = { status: [] as (string | undefined)[], submitted: [] as string[], runs: [] as string[][], clock: clock ? mock.clock(on, { now: Date.now() }) : undefined };
   on("process.run", async (_, e) => {
     seen.runs.push([...e.argv]);
-    const cwd = e.init?.cwd, at = cwd === undefined || cwd === repo.root ? repo : worktrees.find(w => cwd === w.root);
+    const cwd = e.init?.cwd, within = (w: ReturnType<typeof fakeRepo>) => cwd === w.root || cwd!.startsWith(`${w.root}/`);
+    const at = cwd === undefined || within(repo) ? repo : worktrees.find(within);
     // A folder no fake repo holds is not a git working folder.
     if (!at) return { value: { exitCode: 128, stdout: "", stderr: "fatal: not a git repository", isStdoutTruncated: false, isStderrTruncated: false } };
     const r = await at.proc.run([...e.argv], { input: e.init?.stdin, timeoutMs: e.init?.timeoutMs });
@@ -213,6 +214,7 @@ test("mod: a subagent breaks a test in its worktree: its next tool result says s
     await post($, { agent: "a1", cwd: "/wt", tool: "Edit", input: { file_path: "/wt/src/a.ts", old_string: "x", new_string: text } });
     await clock.settle();
   };
+  const needsBefore = (await outside(repo).state()).needsYou;
   wt.world.tests = FAIL;
   await edit("broken");
   const told = await post($, { agent: "a1", cwd: "/wt" });
@@ -226,6 +228,7 @@ test("mod: a subagent breaks a test in its worktree: its next tool result says s
   await $.turn.complete(turn);             // the session's turn ends meanwhile: its own folder is checked, clean
   expect(seen.submitted).toEqual([]);
   expect(rows.appended()).toEqual([]);
+  expect((await outside(repo).state()).needsYou).toEqual(needsBefore);   // the person: nothing new under Needs you
   wt.world.tests = PASS;
   await edit("fixed");
   expect(await post($, { agent: "a1", cwd: "/wt" })).toBe("loopkit: tests: clean again");
@@ -252,6 +255,7 @@ test("mod: a worker under a subagent: clean again reaches that subagent on its n
   await outside(wt).focus(await outside(repo).focus());
   await outside(wt).startIteration("the builder's part");
   repo.world.agents = [{ id: "lead", cwd: "/repo", status: "running" }, { id: "b1", cwd: "/wt", status: "running", parentId: "lead" }];
+  expect(await post($, { agent: "lead" })).toBe("");   // the lead is at work (its calls began its queue) when it starts b1
   for (const [tests, text] of [[FAIL, "broken"], [PASS, "fixed"]] as const) {
     wt.world.tests = tests; wt.files["src/a.ts"] = text;
     await post($, { agent: "b1", cwd: "/wt", tool: "Edit", input: { file_path: "/wt/src/a.ts" } });
@@ -261,6 +265,14 @@ test("mod: a worker under a subagent: clean again reaches that subagent on its n
   expect(await post($, { agent: "lead" })).toBe("");
   await $.turn.complete(turn);
   expect(rows.appended()).toEqual([]);
+  // The lead ends; b1's next clean again has no lead to reach, and no queue is made for it.
+  await $.turn.complete({ ...turn, agentId: "lead" });
+  for (const [tests, text] of [[FAIL, "broken again"], [PASS, "fixed again"]] as const) {
+    wt.world.tests = tests; wt.files["src/a.ts"] = text;
+    await post($, { agent: "b1", cwd: "/wt", tool: "Edit", input: { file_path: "/wt/src/a.ts" } });
+    await clock.settle();
+  }
+  expect(Object.keys(repo.world.state.get("queues") as object)).not.toContain("lead");
 });
 
 test("mod: a subagent with no worktree of its own, in a folder that is not a git folder, works the session's folder", async ($, on) => {
@@ -280,24 +292,87 @@ test("mod: a subagent with no worktree of its own, in a folder that is not a git
   expect(await post($)).toBe("");
 });
 
-test("mod: the session's turn end leaves a folder a live agent works to that agent; a worker that ended hears nothing more", async ($, on) => {
+test("mod: the session's turn end leaves a folder to a live agent that wrote there; a worker that ended hears nothing more", async ($, on) => {
   const repo = fakeRepo({ ".loopkit/config.json": FLOOR_CHANGE, "src/a.ts": "1" });
   const seen = engine(on, repo, { clock: true }), clock = seen.clock!;
   await outside(repo).newItem("ask", ["one"]);
   repo.world.agents = [{ id: "a1", cwd: "/repo", status: "running" }];
   repo.world.tests = FAIL;
-  await $.turn.complete(turn);
-  expect(bunTests(seen)).toBe(0);
-  repo.files["src/a.ts"] = "broken";
-  await post($, { agent: "a1", tool: "Write", input: { file_path: "/repo/src/a.ts", content: "broken" } });
-  await $.turn.complete({ ...turn, agentId: "a1" });   // it ends before its run is carried back
+  const write = async (text: string) => {
+    repo.files["src/a.ts"] = text;
+    await post($, { agent: "a1", tool: "Write", input: { file_path: "/repo/src/a.ts", content: text } });
+  };
+  await write("broken");
   await clock.settle();
-  expect(bunTests(seen)).toBe(1);
-  expect(await post($, { agent: "a1" })).toBe("");
-  expect(await post($)).toBe("");
+  expect(bunTests(seen)).toBe(1);   // a1's own run
+  await $.turn.complete(turn);
+  expect(bunTests(seen)).toBe(1);   // the session's turn end leaves the folder to a1
   repo.world.agents = [{ id: "a1", cwd: "/repo", status: "idle" }];   // listed, but at work no more: the session's own again
   repo.files["src/a.ts"] = "the session's turn";
   await $.turn.complete(turn);
+  expect(bunTests(seen)).toBe(2);
+  repo.world.agents = [{ id: "a1", cwd: "/repo", status: "running" }];
+  await write("broken twice");
+  await $.turn.complete({ ...turn, agentId: "a1" });   // it ends before its run is carried back
+  await clock.settle();
+  expect(bunTests(seen)).toBe(3);
+  expect(await post($, { agent: "a1" })).toBe("");
+  expect(await post($)).toBe("");
+});
+
+test("mod: builders in two worktrees, neither the folder option, each hear their own; a read-only agent holds no folder", { options: { folder: "/repo" } }, async ($, on) => {
+  const repo = fakeRepo({ ".loopkit/config.json": FLOOR_CHANGE, "src/a.ts": "1" });
+  const wt1 = fakeRepo({ ".loopkit/config.json": FLOOR_CHANGE, "src/a.ts": "1" }, "/wt1", repo);
+  const wt2 = fakeRepo({ ".loopkit/config.json": FLOOR_CHANGE, "src/a.ts": "1" }, "/wt2", repo);
+  const seen = engine(on, repo, { worktrees: [wt1, wt2], clock: true }), clock = seen.clock!;
+  await outside(repo).newItem("ask", ["one"]);
+  for (const w of [wt1, wt2]) { await outside(w).focus(await outside(repo).focus()); await outside(w).startIteration(`part in ${w.root}`); }
+  // Every subagent starts in the session's own folder, which is no git folder; the builders reach their worktrees by path.
+  repo.world.agents = ["b1", "b2", "reader"].map(id => ({ id, cwd: "/session", status: "running" }));
+  wt1.world.tests = FAIL;
+  wt1.files["src/a.ts"] = "broken";
+  wt2.files["src/a.ts"] = "fine";
+  await post($, { agent: "b1", cwd: "/session", tool: "Edit", input: { file_path: "/wt1/src/a.ts" } });
+  await post($, { agent: "b2", cwd: "/session", tool: "Edit", input: { file_path: "/wt2/src/a.ts" } });
+  await post($, { agent: "reader", cwd: "/session", tool: "Read", input: { file_path: "/repo/src/a.ts" } });
+  await clock.settle();
+  expect(await post($, { agent: "b1", cwd: "/session" })).toContain("loopkit: tests: not clean:");
+  expect(await post($, { agent: "b2", cwd: "/session" })).toBe("");   // its first run, clean: nothing to say
+  expect(await post($, { agent: "reader", cwd: "/session" })).toBe("");
+  // Each builder's run judged its own part, in its own worktree.
+  const onPart = async (w: ReturnType<typeof fakeRepo>) => {
+    const part = (await outside(w).focus()).iteration;
+    return (await records(w)).flatMap(r => r.kind === "judgement" && r.iteration === part ? [[r.status, r.trigger]] : []);
+  };
+  expect(await onPart(wt1)).toEqual([["findings", "change"]]);
+  expect(await onPart(wt2)).toEqual([["clean", "change"]]);
+  // The read-only agent beside the session's turn end: the session's own folder is still checked.
+  repo.world.tests = FAIL;
+  await $.turn.complete(turn);
+  expect(bunTests(seen)).toBe(3);
+  expect(await post($)).toContain("loopkit: tests: not clean:");
+});
+
+test("mod: a write outside every git folder is logged, not judged; only a real commit fires commit", async ($, on) => {
+  const floor = JSON.stringify({ floor: [{ name: "tests", uses: "check", with: { tool: "bun-test", run: ["bun", "test"] }, on: ["commit"] }], model: { argv: [] } });
+  const repo = fakeRepo({ ".loopkit/config.json": floor, "src/a.ts": "1" });
+  const seen = engine(on, repo, { clock: true }), clock = seen.clock!;
+  await outside(repo).newItem("ask", ["one"]);
+  await post($, { tool: "Write", input: { file_path: "/tmp-elsewhere/notes.md" } });
+  await clock.settle();
+  const logged = () => seen.runs.filter(r => r[0] === "sh" && r[2]?.includes("mod.log")).length;
+  expect(logged()).toBeGreaterThan(0);
+  for (const command of ["git commit-tree abc -m x", "git log --grep commit", "git show HEAD -- commit.ts", "echo git commit"]) {
+    repo.files["src/a.ts"] = command;
+    await post($, { tool: "Bash", input: { command } });
+    await clock.settle();
+  }
+  expect(bunTests(seen)).toBe(0);
+  for (const command of ["git commit -m 'a; b'", "cd /repo && git -c user.name=x -C . commit -am y"]) {
+    repo.files["src/a.ts"] = command;
+    await post($, { tool: "Bash", input: { command } });
+    await clock.settle();
+  }
   expect(bunTests(seen)).toBe(2);
 });
 
@@ -311,7 +386,7 @@ test("mod: loopkit fire turn-end from a plain shell writes the judgement the mod
   const judged = async (r: ReturnType<typeof fakeRepo>) => {
     const all = await records(r), j = all.findLast(x => x.kind === "judgement")! as Record<string, unknown> & { evidence: string[] };
     const e = all.find(x => x.id === j.evidence[0]) as { what: string; hash: string };
-    const { id: _i, at: _a, ms: _m, evidence: _e, links: _l, iteration: _it, ...rest } = j;
+    const { id: _i, at: _a, ms: _m, evidence: _e, links: _l, iteration: _it, ...rest } = j;   // two fresh items: their ids differ
     return { ...rest, evidence: { what: e.what, hash: e.hash } };
   };
   expect(await judged(byMod)).toEqual(await judged(byShell));

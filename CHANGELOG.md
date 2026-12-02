@@ -52,13 +52,16 @@ calls those scripts keeps the 0.14 copy it has until then.
 - Triggers and delivery. A row's `on` lists what starts it: `close` (loopkit's own), and `turn-end`, `change` (with
   `debounceMs`), `steps` (with `every`), `commit` or any name a host fires. `loopkit fire <trigger> [--paths a,b]
   [--steps n]` reports one and prints `{ judged, deliver }` as JSON. A row runs once at a time on an iteration (one
-  worker, one folder, per iteration), within one process; triggers meanwhile fold into one more run after it. What goes to whom is worked out from the records: findings that
-  changed go to the worker of that iteration; clean again, to the worker and the orchestrator; the same findings again,
-  to nobody; check failures never to you. `"styles": ["tdd"]` adds a debounced `change` trigger to every check row;
-  `doctor` shows each row's triggers and marks one no host here fires.
+  worker, one folder, per iteration), within one process; triggers meanwhile fold into one more run after it; a
+  trigger no row lists reads no records. A trigger whose settings are not usable refuses its row alone. What goes to
+  whom is worked out from the records: findings that changed go to the worker of that iteration; clean again (after
+  findings), to the worker and the orchestrator; the same findings again, to nobody; check failures never to you.
+  `"styles": ["tdd"]` adds a debounced `change` trigger to every check row; a style's own rows are read and refused as
+  the blueprint's are. `doctor` lists the hosts in use, shows each row's triggers and marks one none of them fires.
 - The mod: the brief in the system prompt; as a host, after each tool call of the session or a subagent it reports
-  `change`, `steps` and `commit` in that agent's working folder, and at the session's turn end `turn-end` (skipped
-  when another live agent works that folder). A worker's findings ride on its own next tool result; the orchestrator's
+  `change` (a file written) and `commit` (a `git commit` run) in the git working folder of what was written, `steps`
+  where the agent works, and at the session's turn end `turn-end` (skipped when a live agent that wrote in that folder
+  works it; an agent that only reads holds none). A write outside every git folder is logged in `mod.log`. A worker's findings ride on its own next tool result; the orchestrator's
   line reaches the session at its turn end and starts no turn. **Changed:** the mod no longer submits findings as a new
   turn, and keeps no record of what it sent. A two-row status line in loopkit's words with each part linked into the
   report page, served on 127.0.0.1 behind a Host check, a per-server token and a content security policy (no link when

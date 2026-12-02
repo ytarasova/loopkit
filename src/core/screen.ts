@@ -1,5 +1,5 @@
 import { attention, BRIEF_CAPS, BRIEF_ORDER, CONTINUE, placeOf } from "./brief";
-import { aboutPart, ago, approved, closedAs, done, isDone, KIND, noPath, PLACE, plural, SHOW, TITLE, UNUSED, findings as findingsWord, LINE, MARK, needYou, NOT_VERIFIED, removedCharge, usd, VERIFIED, verified, VERIFYING, when } from "./words";
+import { aboutPart, ago, hostSays, approved, closedAs, done, isDone, KIND, noPath, PLACE, plural, SHOW, TITLE, UNUSED, findings as findingsWord, LINE, MARK, needYou, NOT_VERIFIED, removedCharge, usd, VERIFIED, verified, VERIFYING, when } from "./words";
 import type { Doctor } from "./connectors";
 import { facts, judge, saysWord, unpinned, type IterState, type State, type Status } from "./derive";
 import { authorOf } from "./evidence";
@@ -267,6 +267,7 @@ export function doctorScreen(d: Doctor): Screen {
     blocks: [
       { title: "Connectors", rows: d.connectors.map(c => ({ mark: c.ok ? "ok" : "findings", cols: [c.kind, c.name, c.version ?? ""], text: c.detail, note: `used by ${c.users.join(", ") || "none"}` })) },
       { title: "Modules", rows: d.modules.map(m => ({ mark: m.why ? "unchecked" : "ok", cols: [m.name], text: m.why ? `unchecked: ${m.why}` : "ok" })) },
+      ...d.hosts.length ? [{ title: "Hosts", rows: d.hosts.map(h => ({ mark: "info" as const, cols: [h.name], text: hostSays(h) })) }] : [],
       { title: "Floor rows", rows: d.rows.map(r => ({ mark: r.why ? "unchecked" : "ok", cols: [r.name], text: r.engaged ?? "refused",
         note: r.why ? `${r.engaged ? "unchecked" : "refused"}: ${r.why}` : "ok" })) },
       { title: "Authorship", rows: [{ mark: "info", text: d.authorship.replace(/^authorship: /, "") }] },

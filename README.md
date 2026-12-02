@@ -82,8 +82,10 @@ program prints `{ "status": "clean" | "findings" | "unchecked", "findings": [...
 A row runs at most once at a time on an iteration (one worker works an iteration, in one working folder; two folders
 on one iteration are not supported), within one loopkit process; triggers that arrive while it runs fold into one
 more run after it, and a `change` waits until the changes stop for its `debounceMs`. `"styles": ["tdd"]` opts into a style: `tdd`
-adds `{ "on": "change", "debounceMs": 2000 }` to every `check` row, so the tests run as you edit. `doctor` shows each
-row's triggers and marks one no host here fires.
+adds `{ "on": "change", "debounceMs": 2000 }` to every `check` row, so the tests run as you edit. A trigger whose
+settings are not usable (`every` on `steps` not a count of 1 or more, a `debounceMs` that is not a number of 0 or more)
+refuses its row alone. `doctor` lists the hosts in use here (the CLI, and each host that said so in this repo, as the
+mod does at a session's start), shows each row's triggers, and marks one none of them fires.
 
 **Who hears what.** After each run loopkit compares a row's judgement with its previous one and says who to tell:
 findings that changed go to the worker (whoever works that iteration, in that folder); a row clean again goes to the
@@ -102,11 +104,12 @@ prefix of a path opens too: `loopkit show 1.12`, `loopkit decide 1.12.e20.k1 con
 status line speak in paths; in the page and at a terminal that draws links, each segment of a path links to that
 part. The records keep their own stored ids, which every command still takes.
 
-**The mod.** At a session's start it writes the brief into the system prompt. It is a host: after each tool call of
-any agent, the session's own or a subagent's, it reports `change` (the file the call wrote), `steps` and `commit` in
-that agent's working folder (the session's, for an agent with none of its own), without holding the call; at the
-session's turn end it reports `turn-end`. The session's own calls and turn end leave a folder another live agent works
-to that agent. What loopkit delivers to a worker rides on that agent's next tool result; the
+**The mod.** At a session's start it writes the brief into the system prompt and says it is a host in use here. It is
+a host: after each tool call of any agent, the session's own or a subagent's, it reports, without holding the call,
+`change` for a file the call wrote and `commit` for a `git commit` it ran, each in the git working folder of what it
+wrote (a write outside every git folder is logged in `mod.log`, judged nowhere), and `steps` where the agent works: the
+folder it last wrote in, else its own, else the session's. At the session's turn end it reports `turn-end`. The
+session's own calls and turn end leave a folder to a live agent that wrote there; an agent that only reads holds none. What loopkit delivers to a worker rides on that agent's next tool result; the
 orchestrator's line reaches the session at its turn end, read at its next request, and starts no turn of its own. It
 draws the status line: progress, time left, whether the focused work is verified, and how many things need you. Each
 part links into the report page, served on 127.0.0.1 behind a per-server token; with no server answering, it draws no

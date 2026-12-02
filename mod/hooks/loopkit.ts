@@ -1,7 +1,7 @@
 import type { EngineInterface, Register } from "claude-code";
-import { clean, recordsNothing, runCommand, type Focus, type Loopkit, type Proc } from "./core.js";
+import { clean, recordsNothing, registerHost, runCommand, type Focus, type Loopkit, type Proc } from "./core.js";
 import { checking, drawHooks, failed, publish, remember, writePage } from "./draw";
-import { agent, ended, hostHooks, log, loopkit, procOf, setFolder, show, turnEnded } from "./host";
+import { agent, ended, HOST, hostHooks, log, loopkit, procOf, setFolder, show, turnEnded } from "./host";
 
 // The mod is loop control only: every judgement is the library's. It runs in the mod sandbox, which has no process
 // global; programs run through $.process.run.
@@ -46,6 +46,7 @@ export const register: Register = (on, options) => {
     await $.command.register({ name: "loopkit", description: "loopkit commands on the focused work item (try: /loopkit brief)", argumentHint: "<command>" });
     await spent($, true).catch(() => undefined);   // keeps the cost now unless one is kept: a start after a reload swallows no turn
     await focused($, async (lk, proc) => {
+      await registerHost(proc, HOST);              // the mod says it is a host in use here, for doctor
       const page = await writePage($, lk, proc);   // written now, so the status line's links have somewhere to go
       await log(proc, `session.start: core.js loaded; ${await publish($, { status: await lk.status(), ...(page && { page }) }, e.surface)}`);
     });

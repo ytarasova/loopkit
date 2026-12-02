@@ -112,6 +112,9 @@ export const deliverUnchecked = (row: string, why: string[]) => [`${row}: could 
 export const deliverToPerson = (row: string, f: { text: string; tag?: string }) => `${row}: ${f.tag ? `${f.tag}: ` : ""}${f.text}`;
 /** A trigger a row lists that no host in use fires, as doctor marks it. */
 export const NO_HOST = "fired by no host here";
+/** A host in use, as doctor lists it: what it fires of its own and the roles it carries to. */
+export const hostSays = (h: { fires: string[]; channels: string[] }) =>
+  `fires ${h.fires.join(", ") || "nothing of its own (loopkit fire reports any trigger)"}; carries to ${h.channels.join(", ") || "stdout"}`;
 
 /** The same findings three judgements running, as off course says it. */
 export const sameFailure = (where: string, judge: string) => `${where}: ${judge}: same failure 3 turns in a row`;

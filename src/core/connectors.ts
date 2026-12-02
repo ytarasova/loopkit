@@ -3,7 +3,7 @@ import { floor, unread, type Floor } from "./floor";
 import { CORE_FIRES, type Host } from "./host";
 import type { Module, Trigger } from "./module";
 import type { Connector, ConnectorCheck, Ports } from "./ports";
-import { NO_HOST } from "./words";
+import { hostSays, NO_HOST } from "./words";
 
 /** A connector's check; a check that throws is unhealthy, with its message as the detail. */
 export async function checked(c: Connector): Promise<ConnectorCheck> {
@@ -32,6 +32,7 @@ export const once = (connectors: Connector[]): Connector[] =>
 export type Doctor = {
   connectors: { kind: string; name: string; ok: boolean; version?: string; detail: string; users: string[] }[];
   modules: { name: string; why?: string }[];   // why: the unmet need, when it cannot run
+  hosts: Host[];                               // the hosts in use here
   // each row of the floor: engaged says its module, triggers and mode (absent: the row is refused); why: why it cannot run
   rows: { name: string; engaged?: string; why?: string }[];
   authorship: string;
@@ -41,9 +42,9 @@ export type Doctor = {
 const kindsOf = (m: Module) => m.needs({ name: m.name, uses: m.name, on: [], mode: "enforce" }).map(k => typeof k === "string" ? k : k.kind);
 
 /**
- * Each connector (its kind, health and the modules using it), each module with its status, then each row of the floor
- * with its module, triggers, mode and health. With the hosts in use given, a trigger none of them fires, nor the core,
- * is marked. Each check runs once.
+ * Each connector (its kind, health and the modules using it), each module with its status, the hosts in use, then each
+ * row of the floor with its module, triggers, mode and health. With the hosts in use given, a trigger none of them
+ * fires, nor the core, is marked. Each check runs once.
  */
 export async function doctorRows(connectors: Connector[], modules: Module[], floor: Floor, hosts?: Host[]): Promise<Omit<Doctor, "authorship"> & { once: Connector[] }> {
   const fired = hosts && new Set([...CORE_FIRES, ...hosts.flatMap(h => h.fires)]);
@@ -67,7 +68,7 @@ export async function doctorRows(connectors: Connector[], modules: Module[], flo
     const why = !m ? `no module ${row.uses}` : m.refuse?.(row) ?? await needs(each, m.needs(row));
     floorRows.push({ name: row.name, engaged: `${row.uses}, on ${row.on.map(on).join(", ")}, ${row.mode}`, ...(why && { why }) });
   }
-  return { connectors: rows, modules: ms, rows: [...floorRows, ...floor.refused.map(r => ({ name: r.name, why: r.why }))], once: each };
+  return { connectors: rows, modules: ms, hosts: hosts ?? [], rows: [...floorRows, ...floor.refused.map(r => ({ name: r.name, why: r.why }))], once: each };
 }
 
 /**
@@ -76,7 +77,8 @@ export async function doctorRows(connectors: Connector[], modules: Module[], flo
  */
 export async function doctor(ports: Ports, item: () => Promise<string | undefined>): Promise<Doctor> {
   const f = await ports.artifacts.config().then(c => floor(c, ports.styles), (e: Error) => unread(`cannot read the floor: ${e.message}`));
-  const { once: each, ...rows } = await doctorRows(ports.connectors, ports.modules, f, ports.hosts);
+  const hosts = await ports.hosts?.().catch(() => undefined);
+  const { once: each, ...rows } = await doctorRows(ports.connectors, ports.modules, f, hosts);
   const authorship = async () => {
     const to = await item();
     if (!to) return "authorship: no work item";
@@ -87,9 +89,10 @@ export async function doctor(ports: Ports, item: () => Promise<string | undefine
   return { ...rows, authorship: await authorship().catch((e: Error) => `authorship: unchecked: ${e.message}`) };
 }
 
-/** One line per connector, then one per module, then one per floor row, then the authorship counts. */
+/** One line per connector, then one per module, one per host in use, one per floor row, then the authorship counts. */
 export const doctorText = (d: Doctor) => [
   ...d.connectors.map(c => `${c.kind} ${c.name}: ${c.ok ? "ok" : "not ok"}${c.version ? ` ${c.version}` : ""}: ${c.detail}; used by ${c.users.join(", ") || "none"}`),
   ...d.modules.map(m => `module ${m.name}: ${m.why ? `unchecked: ${m.why}` : "ok"}`),
+  ...d.hosts.map(h => `host ${h.name}: ${hostSays(h)}`),
   ...d.rows.map(r => `row ${r.name}: ${r.engaged ? `${r.engaged}: ${r.why ? `unchecked: ${r.why}` : "ok"}` : `refused: ${r.why}`}`),
   d.authorship].join("\n");

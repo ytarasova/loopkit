@@ -120,11 +120,13 @@ test("doctor: one line per connector with the modules using it, each module's st
     "module check: ok",
     "module review: ok",
     "module person-review: ok",
+    "host cli: fires nothing of its own (loopkit fire reports any trigger); carries to stdout",   // the hosts in use (Task 16b)
+    "host fixture-host: fires turn-end, change, steps, commit; carries to worker, orchestrator",
     "row review: review, on close, enforce: ok",   // no blueprint: the review row it implies (Task 16a)
     "authorship: unchecked: provenance: git-ai: not installed",
   ]);
   k.world.connectors.splice(6, 1, connector("git-ai", "provenance", true));
-  expect((await runCommand(k.lk, ["doctor"])).text).toEndWith("module evidence: ok\nmodule check: ok\nmodule review: ok\nmodule person-review: ok\nrow review: review, on close, enforce: ok\nauthorship: agent 0, human 0, conflict 0, none 0");
+  expect((await runCommand(k.lk, ["doctor"])).text).toEndWith("module evidence: ok\nmodule check: ok\nmodule review: ok\nmodule person-review: ok\nhost cli: fires nothing of its own (loopkit fire reports any trigger); carries to stdout\nhost fixture-host: fires turn-end, change, steps, commit; carries to worker, orchestrator\nrow review: review, on close, enforce: ok\nauthorship: agent 0, human 0, conflict 0, none 0");
 });
 test("doctor: one line per floor row: its name, module, triggers, mode and health; a refused row says why", async () => {
   const k = await started();

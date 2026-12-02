@@ -83,7 +83,7 @@ export type Ports = {
     connectors: Connector[];
     modules: Module[];
     styles?: Style[];
-    hosts?: Host[];
+    hosts?: () => Promise<Host[]>;
     deadline?: (ms: number) => {
         expired: Promise<void>;
         cancel(): void;

@@ -6,7 +6,8 @@ export type { Delivery };
 /**
  * A firing: spec §5's `{ judged, deliver }`, and what a caller needs to go on without reading the store again. judged:
  * each engaged row's judgement now, one standing from before or new; fresh: those newly written; records: the item's
- * records after it; skipped: unreadable records; blind: the floor could not be read (vcs unmet).
+ * records after it; skipped: unreadable records; blind: the floor could not be read (vcs unmet); unread: no row was
+ * engaged, so the store was not read and `records` is empty (a trigger no row lists costs no read of the store).
  */
 export type Fire = {
     judged: Judgement[];
@@ -15,6 +16,7 @@ export type Fire = {
     records: LkRecord[];
     skipped: number;
     blind?: boolean;
+    unread?: true;
 };
 /**
  * The one entry: fires a trigger on the iteration `where` names. It reads the effective floor, picks the rows the

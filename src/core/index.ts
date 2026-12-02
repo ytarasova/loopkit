@@ -99,10 +99,13 @@ export function createLoopkit(ports: Ports, over: Focus = {}): Loopkit {
   const hosted = async (t: Omit<Fired, "at" | "asked">, status = false) => {
     const f = await where();
     if (!f.item) return undefined;
-    const { judged, deliver, fresh, records: stored, skipped, blind } = await fire(ports, f, { ...t, at: ports.now() });
+    const r = await fire(ports, f, { ...t, at: ports.now() });
+    // No row ran: nothing to show in paths; the store is read only for a status asked for.
+    if (r.unread && !status) return { judged: [], deliver: [], ran: false };
+    const { records: stored, skipped } = r.unread ? await store.read(f.item) : r;
     const map = paths(stored), records = pathed(stored, map);
-    return { judged: pathed(judged, map), deliver: pathed(deliver, map), ran: fresh.length > 0,
-      ...(status && { status: statusFacts(await stateOf(ports, records, skipped, !!blind), records, f.iteration ? map.get(f.iteration) : undefined) }) };
+    return { judged: pathed(r.judged, map), deliver: pathed(r.deliver, map), ran: r.fresh.length > 0,
+      ...(status && { status: statusFacts(await stateOf(ports, records, skipped, !!r.blind), records, f.iteration ? map.get(f.iteration) : undefined) }) };
   };
   // What a person is shown: the records with each stored id replaced by its path, the state derived from them, and the
   // focused iteration's path.

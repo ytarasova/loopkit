@@ -1,5 +1,5 @@
 import type { Row, Trigger } from "./module";
-import { type Style } from "./style";
+import type { Style } from "./style";
 /** The effective floor: its rows, each row refused alone with why, and the hash of the blueprint it was read from. */
 export type Floor = {
     rows: Row[];
@@ -17,9 +17,12 @@ export declare const CHECK_ON: Trigger[];
  * The blueprint as rows. The old `checks` list reads as `check` rows on turn-end and close; the `floor` list's rows
  * follow; one `review` row on close is implied unless a row has that name. The done-when review (the review module
  * with no `with.angle`, or the angle `review`) is that row's alone: another row doing it is refused, so one close never
- * asks it twice; a row with another angle (a watch) is its own. A malformed row is refused alone. Text that cannot be read at all refuses the floor as a whole, under FLOOR_ROW; no blueprint is the
- * implied review row alone. Then each style the blueprint opts into is laid over the rows (style.ts), from `styles`,
- * the styles known here.
+ * asks it twice; a row with another angle (a watch) is its own. A malformed row, or one with a trigger that is not
+ * usable, is refused alone. Text that cannot be read at all refuses the floor as a whole, under FLOOR_ROW; no
+ * blueprint is the implied review row alone. Then each style the blueprint opts into, from `styles` (the styles known
+ * here), is laid over the rows, the implied review row among them: a style row naming a row adds its triggers to it;
+ * one naming none adds them to every row of its module; any other is a new row, read and refused by the same rules as
+ * the blueprint's own, in observe unless it says.
  */
 export declare function floor(config: {
     text: string;

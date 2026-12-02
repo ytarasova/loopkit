@@ -141,6 +141,11 @@ export declare const deliverToPerson: (row: string, f: {
 }) => string;
 /** A trigger a row lists that no host in use fires, as doctor marks it. */
 export declare const NO_HOST = "fired by no host here";
+/** A host in use, as doctor lists it: what it fires of its own and the roles it carries to. */
+export declare const hostSays: (h: {
+    fires: string[];
+    channels: string[];
+}) => string;
 /** The same findings three judgements running, as off course says it. */
 export declare const sameFailure: (where: string, judge: string) => string;
 /** Where a thing sits in the work item, and how to open it: a record's id as a person sees it (paths.ts derives it). */

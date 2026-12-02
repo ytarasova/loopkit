@@ -1,5 +1,5 @@
-import { atom, update, type EngineInterface, type On } from "claude-code";
-import { createLoopkit, readers, registry, type Actor, type Connector, type Delivery, type Loopkit, type Proc } from "./core.js";
+import { atom, read, update, type EngineInterface, type On } from "claude-code";
+import { createLoopkit, readers, registry, type Actor, type Connector, type Delivery, type Host, type Loopkit, type Proc } from "./core.js";
 import { failed, publish, writePage } from "./draw";
 import type { LoopkitQueue, LoopkitQueues } from "../types/index";
 
@@ -46,22 +46,24 @@ async function redraw($: $) {
   return (await lk.focus()).item ? show($, lk, proc) : "";
 }
 
+/** The mod as a host, for doctor: what it fires and the roles it carries to. It says so in the repo at each session's start. */
+export const HOST: Host = { name: "claude-code", fires: ["turn-end", "change", "steps", "commit"], channels: ["worker", "orchestrator", "person"] };
+
 // The session's own loop: events with no agentId.
 const MAIN = "";
 // The tools that write a file, and the input that names it.
 const WRITES: Record<string, string> = { Edit: "file_path", Write: "file_path", MultiEdit: "file_path", NotebookEdit: "notebook_path" };
-const COMMIT = /\bgit\b[^|;&\n]*\bcommit\b/;
 // An agent at work: one that ended, or idles waiting for a message, works nothing now.
 const LIVE = ["pending", "running", "waiting"];
 
 /**
  * One queue per agent, in the session's state so a reload keeps it: lines for its next tool result (worker); lines for
- * its turn end (orchestrator); its tool calls so far, which the `steps` trigger counts. A subagent's queue exists from
- * its first tool call to its turn's end.
+ * its turn end (orchestrator); its tool calls so far, which the `steps` trigger counts; and the folder it last wrote
+ * in, where it works. A subagent's queue exists from its first tool call to its turn's end.
  */
 const QUEUES = atom({ plugin: "loopkit-mod", key: "queues" } as const, {} as LoopkitQueues);
 const EMPTY: LoopkitQueue = { worker: [], orchestrator: [], steps: 0 };
-/** Changes the agent's queue (made when absent, unless `only`: an agent with no queue has ended); gives it as it was. */
+/** Changes the agent's queue (made when absent, unless `only`: then an absent queue stays absent); gives it as it was. */
 async function onQueue($: $, who: string, change: (q: LoopkitQueue) => LoopkitQueue, only = false): Promise<LoopkitQueue | undefined> {
   let was: LoopkitQueue | undefined;
   await update($, QUEUES, qs => {
@@ -73,7 +75,7 @@ async function onQueue($: $, who: string, change: (q: LoopkitQueue) => LoopkitQu
 const named = (who: string) => who === MAIN ? "the session" : `agent ${who}`;
 type Fire = Parameters<Loopkit["fire"]>[0];
 
-/** Where an agent works and who works the iteration above it (the agent that started it, else the session). */
+/** Who works the iteration above an agent's: the agent that started it, else the session; and the agent's own folder. */
 async function placeOf($: $, who: string): Promise<{ cwd?: string; parent?: string }> {
   if (who === MAIN) return {};
   const a = (await $.agent.list()).find(x => x.id === who);
@@ -83,8 +85,8 @@ async function placeOf($: $, who: string): Promise<{ cwd?: string; parent?: stri
 /**
  * Carries deliveries to the channels this host has: the worker's to its next tool result, the orchestrator's to the
  * session's turn end, or a subagent orchestrator's next tool result (none when the worker is its own orchestrator).
- * A worker that ended has no queue: its lines are dropped.
- * The person's channel is the status line, drawn again after the firing. Gives the count carried, for the log.
+ * A subagent with no queue has ended: a line for it is dropped. The person's channel is the status line, drawn again
+ * after a run. Gives the count carried, for the log.
  */
 async function carry($: $, who: string, parent: string | undefined, deliver: Delivery[]) {
   let n = 0;
@@ -92,103 +94,127 @@ async function carry($: $, who: string, parent: string | undefined, deliver: Del
     const to = d.to === "worker" ? who : d.to === "orchestrator" && parent !== undefined && parent !== who ? parent : undefined;
     if (to === undefined) continue;
     const kind = d.to === "worker" ? "worker" : "orchestrator";
-    // A worker that is a subagent with no queue has ended; the session and an orchestrator always take the line.
-    if (await onQueue($, to, q => ({ ...q, [kind]: [...q[kind], d.text] }), kind === "worker" && who !== MAIN)) n++;
+    if (await onQueue($, to, q => ({ ...q, [kind]: [...q[kind], d.text] }), to !== MAIN)) n++;
   }
   return n;
 }
 
-/** A path as the work names it, from the top of its folder (either spelling given); one outside is kept as given. */
-const relative = (path: string, tops: (string | undefined)[]) => {
-  const top = tops.map(t => t?.replace(/\/$/, "")).find(t => t && path.startsWith(`${t}/`));
-  return top ? path.slice(top.length + 1) : path;
-};
+/** The top of the git working folder `dir` is in (the session's folder when none is given); undefined: in none. */
+async function topOf($: $, dir?: string): Promise<string | undefined> {
+  const r = await procOf($, dir).run(["git", "rev-parse", "--show-toplevel"]);
+  return r.code === 0 && r.stdout.trim() ? r.stdout.trim() : undefined;
+}
+const dirOf = (path: string) => path.replace(/\/[^/]*$/, "") || "/";
+const join = (base: string | undefined, path: string) => path.startsWith("/") || !base ? path : `${base.replace(/\/$/, "")}/${path}`;
+/** A path as the work names it, from the top of its folder. */
+const relative = (path: string, top: string) => path.startsWith(`${top}/`) ? path.slice(top.length + 1) : path;
 
 /**
- * The git working folder an agent in `cwd` works, and its top: `cwd` when it is in one; else the session's (the
- * `folder` option), as for an agent with no worktree of its own that works the session's folder. None: not a git folder.
+ * The folder a shell command commits in, when one of its commands is `git [options] commit`: its `-C` folder, after any
+ * `cd` before it, from `cwd`. Undefined: it commits nothing (`git commit-tree` and `git log --grep commit` included).
  */
-async function folderOf($: $, cwd: string | undefined): Promise<{ proc: Proc; cwd?: string; top: string } | undefined> {
-  for (const at of cwd ? [cwd, undefined] : [undefined]) {
-    const proc = procOf($, at), r = await proc.run(["git", "rev-parse", "--show-toplevel"]);
-    if (r.code === 0) return { proc, ...(at && { cwd: at }), top: r.stdout.trim() };
+function commitsIn(command: string, cwd: string): string | undefined {
+  let at = cwd;
+  for (const part of command.split(/&&|\|\||[;|\n]/)) {
+    const w = part.trim().split(/\s+/);
+    while (w[0] && /^[A-Za-z_]\w*=/.test(w[0])) w.shift();   // VAR=value before the command
+    if (w[0] === "cd" && w[1]) { at = join(at, w[1]); continue; }
+    if (w[0] !== "git") continue;
+    let i = 1, dir = at;
+    for (; w[i]?.startsWith("-"); i += w[i] === "-C" || w[i] === "-c" ? 2 : 1) if (w[i] === "-C") dir = join(dir, w[i + 1] ?? "");
+    if (w[i] === "commit") return dir;
   }
   return undefined;
 }
 
-/** Fires an agent's triggers in its folder; carries what comes back, and draws the status line when a row ran. */
-async function report($: $, who: string, at: string | undefined, parent: string | undefined, fired: Fire[]) {
-  const where = await folderOf($, at);
-  if (!where) return;
-  const { proc, cwd, top } = where;
+/** Which live agent other than the session's own loop last wrote in this folder, if any: the session leaves it to them. */
+async function worked($: $, top: string): Promise<string | undefined> {
+  const live = new Set((await $.agent.list()).filter(a => LIVE.includes(a.status)).map(a => a.id));
+  return Object.entries(await read($, QUEUES) ?? {}).find(([id, q]) => id !== MAIN && live.has(id) && q.folder === top)?.[0];
+}
+
+/**
+ * Fires one trigger in a folder, as the agent's; carries what comes back, redraws the status line after a run, and logs
+ * it. `quiet` (a step): logged only when a row ran.
+ */
+async function fireIn($: $, who: string, parent: string | undefined, top: string, x: Fire, quiet = false) {
+  const proc = procOf($, top), at = `${x.on} by ${named(who)} in ${top}`;
   try {
-    // The session's own calls, as its turn end, leave a folder another live agent works to that agent.
-    if (who === MAIN && await worked($, proc)) return;
+    const by = who === MAIN ? await worked($, top) : undefined;
+    if (by) return void (quiet || await log(proc, `${at}: left to ${named(by)}, which works this folder`));
     const lk = loopkit(proc, await agent($));
-    if (!(await lk.focus()).item) return;
-    for (const x of fired) {
-      const r = await lk.fire(x.paths ? { ...x, paths: x.paths.map(p => relative(p, [top, cwd])) } : x);
-      if (!r.ran && !r.deliver.length) continue;
-      const n = await carry($, who, parent, r.deliver);
-      await log(proc, `${x.on} by ${named(who)}${cwd ? ` in ${cwd}` : ""}: ${r.judged.map(j => `${j.judge.name} ${j.status}`).join(", ") || "nothing ran"}; `
-        + `carried ${n} of ${r.deliver.length} (${r.deliver.map(d => d.to).join(", ") || "none"}); ${r.ran ? await redraw($) : ""}`);
-    }
+    if (!(await lk.focus()).item) return void (quiet || await log(proc, `${at}: no work item is focused there; nothing judged`));
+    const r = await lk.fire(x);
+    if (quiet && !r.ran && !r.deliver.length) return;
+    const n = await carry($, who, parent, r.deliver);
+    const status = r.ran ? await redraw($) : "";
+    const judged = r.judged.map(j => `${j.judge.name} ${j.status}`).join(", ") || `no row on ${x.on}${x.paths ? ` matches ${x.paths.join(", ")}` : ""}`;
+    await log(proc, `${at}: ${judged}; carried ${n} of ${r.deliver.length} (${r.deliver.map(d => d.to).join(", ") || "none"})${status && `; ${status}`}`);
   } catch (e) {
     await failed($);
     await log(proc, `error: ${(e as Error).message}`);
   }
 }
 
-/** Which agent other than the session's own loop is live in this folder, if any: the session's calls and turn end leave it to them. */
-async function worked($: $, proc: Proc): Promise<string | undefined> {
-  const live = (await $.agent.list()).filter(a => LIVE.includes(a.status));
-  if (!live.length) return undefined;
-  const here = (await proc.run(["git", "rev-parse", "--show-toplevel"])).stdout.trim();
-  for (const a of live) if ((await folderOf($, a.cwd))?.top === here) return a.id;
-  return undefined;
+/**
+ * Reports what one tool call of an agent did. A write (a file, a commit) is reported in the folder of what it wrote,
+ * from the top of its git working folder, which the agent then works; one in no git folder is logged and judged
+ * nowhere. A step is reported where the agent works: the folder it last wrote in, else its own folder, else the
+ * session's. A read-only agent writes nowhere, so it is no worker and holds no folder.
+ */
+async function report($: $, who: string, call: { file?: string; commit?: string; steps: number; cwd: string }) {
+  const p = await placeOf($, who);
+  const writes: [Fire, string][] = [...call.file !== undefined ? [[{ on: "change", paths: [call.file] }, dirOf(call.file)] as [Fire, string]] : [],
+    ...call.commit !== undefined ? [[{ on: "commit" }, call.commit] as [Fire, string]] : []];
+  for (const [x, dir] of writes) {
+    const top = await topOf($, dir);
+    if (!top) { await log(procOf($), `${x.on} by ${named(who)}: ${x.paths?.[0] ?? dir} is in no git working folder; nothing judged`); continue; }
+    await onQueue($, who, q => ({ ...q, folder: top }), who !== MAIN);
+    await fireIn($, who, p.parent, top, x.paths ? { ...x, paths: x.paths.map(f => relative(f, top)) } : x);
+  }
+  const top = (await read($, QUEUES) ?? {})[who]?.folder ?? (who === MAIN ? undefined : await topOf($, p.cwd ?? call.cwd)) ?? await topOf($);
+  if (top) await fireIn($, who, p.parent, top, { on: "steps", steps: call.steps }, true);
 }
 
-/** The host's hook: each tool call reports change, steps and commit in its agent's folder, and carries the worker's lines. */
+/** The host's hook: each tool call reports change, steps and commit where it acted, and carries the agent's lines. */
 export function hostHooks(on: On) {
-  // After each tool call: what the agent did is reported in its folder, never holding the call; what the core
-  // delivered to this agent since its last call rides on this call's result. A classic PostToolUse, not tool.call: a
-  // tool.call hook holds every call it may match, and turns off a call's move to the background.
+  // After each tool call: what the agent did is reported, never holding the call; what the core delivered to this
+  // agent since its last call rides on this call's result. A classic PostToolUse, not tool.call: a tool.call hook
+  // holds every call it may match, and turns off a call's move to the background.
   on("classic.PostToolUse", async ($, e, next) => {
     const r = await next(e);
     const who = e.agent_id ?? MAIN;
     // Its lines are taken and its step counted in one change. A subagent's turn end is its end: its lines as
     // orchestrator ride on its next tool result too.
-    const q = (await onQueue($, who, q => ({ worker: [], orchestrator: who === MAIN ? q.orchestrator : [], steps: q.steps + 1 })))!;
+    const q = (await onQueue($, who, q => ({ ...q, worker: [], orchestrator: who === MAIN ? q.orchestrator : [], steps: q.steps + 1 })))!;
     const input = (typeof e.tool_input === "object" && e.tool_input ? e.tool_input : {}) as Record<string, unknown>;
     const file = input[WRITES[e.tool_name] ?? ""];
-    const fired: Fire[] = [];
-    if (typeof file === "string") fired.push({ on: "change", paths: [file] });
-    fired.push({ on: "steps", steps: q.steps + 1 });
-    if (e.tool_name === "Bash" && COMMIT.test(String(input.command ?? ""))) fired.push({ on: "commit" });
+    const call = { ...typeof file === "string" && { file: join(e.cwd, file) }, steps: q.steps + 1, cwd: e.cwd,
+      ...e.tool_name === "Bash" && { commit: commitsIn(String(input.command ?? ""), e.cwd) } };
+    if (call.commit === undefined) delete call.commit;
     // Not awaited: a run on a change takes as long as the tests; the agent works on meanwhile.
-    $.clock.after(0, () => void placeOf($, who).then(p => report($, who, who === MAIN ? undefined : p.cwd ?? e.cwd, p.parent, fired),
-      (x: Error) => log(procOf($), `error: ${x.message}`)));
+    $.clock.after(0, () => void report($, who, call).catch((x: Error) => log(procOf($), `error: ${x.message}`)));
     const lines = [...q.worker, ...who === MAIN ? [] : q.orchestrator];
     if (!lines.length) return r;
     return { ...r, additionalContext: [...r.additionalContext ?? [], ...lines.map(t => `loopkit: ${t}`)] };
   });
 }
 
-/** A subagent's turn ended: it is a worker that ended. Its queue goes; nothing fires for it. */
+/** A subagent's turn ended: it is a worker that ended. Its queue goes; nothing more is carried to it. */
 export async function ended($: $, agentId: string) {
   await update($, QUEUES, qs => Object.fromEntries(Object.entries(qs).filter(([k]) => k !== agentId)));
 }
 
 /**
- * The session's own turn ended: it fires turn-end in its folder, unless another live agent works that folder; its
+ * The session's own turn ended: it fires turn-end in its folder, unless a live agent works that folder; its
  * deliveries wait for its next tool result; the lines it has as orchestrator go to it now, as a row it reads at its
  * next request, which starts no turn. Gives what it did, for the log.
  */
 export async function turnEnded($: $, lk: Loopkit, proc: Proc): Promise<string> {
-  const by = await worked($, proc);
+  const top = await topOf($), by = top && await worked($, top);
   const t = by ? undefined : await lk.turnEnd();
   const n = t?.deliver ? await carry($, MAIN, undefined, t.deliver) : 0;
-  const lines = (await onQueue($, MAIN, q => ({ ...q, orchestrator: [] })))!.orchestrator;
+  const lines = (await onQueue($, MAIN, q => ({ ...q, orchestrator: [] }), true))?.orchestrator ?? [];
   if (lines.length) await $.session.append({ message: { type: "user", content: [{ type: "text", text: lines.map(l => `loopkit: ${l}`).join("\n") }] } })
     .catch((x: Error) => log(proc, `session.append refused: ${x.message}`));
   return `${by ? `skipped, ${named(by)} works this folder` : `${t?.ran ? "rows ran" : "nothing ran"}, carried ${n} of ${t?.deliver?.length ?? 0}`}; `

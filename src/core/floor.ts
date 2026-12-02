@@ -1,6 +1,6 @@
 import { matches, parseConfig, strings } from "./judge";
 import type { Row, Trigger } from "./module";
-import { styled, type Style } from "./style";
+import type { Style } from "./style";
 
 /** The effective floor: its rows, each row refused alone with why, and the hash of the blueprint it was read from. */
 export type Floor = { rows: Row[]; refused: { name: string; why: string }[]; hash?: string };
@@ -13,23 +13,46 @@ export const CHECK_ON: Trigger[] = [{ on: "turn-end" }, { on: "close" }];
 /** The review row a blueprint implies when it names none: the done-when review, at the close. */
 const REVIEW: Row = { name: "review", uses: "review", on: [{ on: "close" }], mode: "enforce" };
 
-const trigger = (t: unknown): Trigger | undefined => typeof t === "string" ? { on: t }
-  : typeof t === "object" && t !== null && typeof (t as Trigger).on === "string" ? t as Trigger : undefined;
+// A time a trigger waits: "15m", "2h".
+const DURATION = /^[1-9]\d*[smhd]$/;
+/**
+ * A trigger as written, or why it is not usable (spec §4: a bad trigger refuses its row only). `every` is a count of
+ * 1 or more for `steps`, a time such as "15m" for any other; `debounceMs` a number of 0 or more; `minGap` a time;
+ * `cron` some text (its fields are read where the clock is, Part C).
+ */
+function trigger(t: unknown): Trigger | string {
+  if (typeof t === "string") return t ? { on: t } : "a trigger needs a name";
+  const x = (typeof t === "object" && t !== null ? t : {}) as Record<string, unknown>;
+  if (typeof x.on !== "string" || !x.on) return "each trigger is a name or { on: <name> }";
+  const { on, every, debounceMs, minGap, cron } = x;
+  if (every !== undefined && !(on === "steps" ? Number.isInteger(every) && (every as number) > 0 : typeof every === "string" && DURATION.test(every)))
+    return `${on}: every is ${on === "steps" ? "a count of 1 or more" : "a time such as 15m"}`;
+  if (debounceMs !== undefined && !(typeof debounceMs === "number" && Number.isFinite(debounceMs) && debounceMs >= 0)) return `${on}: debounceMs is a number of 0 or more`;
+  if (minGap !== undefined && !(typeof minGap === "string" && DURATION.test(minGap))) return `${on}: minGap is a time such as 10m`;
+  if (cron !== undefined && !(typeof cron === "string" && cron.trim())) return `${on}: cron is five fields`;
+  return x as Trigger;
+}
+/** Triggers as written, or why one is not usable. */
+function triggers(on: unknown): Trigger[] | string {
+  if (!Array.isArray(on) || !on.length) return "on is a list of triggers, each a name or { on: <name> }";
+  const ts = on.map(trigger), bad = ts.find(t => typeof t === "string");
+  return typeof bad === "string" ? bad : ts as Trigger[];
+}
 
-/** One row of the blueprint's `floor` list as written, or why it is not one. */
-function read(x: unknown, i: number): Row | { name: string; why: string } {
+/** One row of the blueprint's `floor` list (or a style's new row) as written, or why it is not one. */
+function read(x: unknown, i: number, mode: Row["mode"] = "enforce"): Row | { name: string; why: string } {
   const r = (typeof x === "object" && x !== null && !Array.isArray(x) ? x : {}) as Record<string, unknown>;
   const name = typeof r.name === "string" && r.name ? r.name : `row ${i + 1}`;
   const bad = (why: string) => ({ name, why: `${name}: ${why}` });
   if (typeof r.name !== "string" || !r.name) return bad("needs a name");
   if (typeof r.uses !== "string" || !r.uses) return bad("needs uses, the name of a module");
-  const on = r.on === undefined ? (r.uses === "check" ? CHECK_ON : [{ on: "close" }]) : Array.isArray(r.on) ? r.on.map(trigger) : [];
-  if (!on.length || on.some(t => !t)) return bad("on is a list of triggers, each a name or { on: <name> }");
+  const on = r.on === undefined ? (r.uses === "check" ? CHECK_ON : [{ on: "close" }]) : triggers(r.on);
+  if (typeof on === "string") return bad(on);
   if (r.when !== undefined && !strings(r.when)) return bad("when is not a list of path patterns");
   if (r.mode !== undefined && !MODES.includes(r.mode as string)) return bad("mode is off, observe or enforce");
   if (r.with !== undefined && (typeof r.with !== "object" || r.with === null || Array.isArray(r.with))) return bad("with is not an object");
   // ponytail: a row with no mode is enforce; reading the base blueprint (a new row starts in observe) comes with it.
-  return { name: r.name, uses: r.uses, on: on as Trigger[], mode: (r.mode as Row["mode"] | undefined) ?? "enforce",
+  return { name: r.name, uses: r.uses, on, mode: (r.mode as Row["mode"] | undefined) ?? mode,
     ...(r.when !== undefined && { when: r.when as string[] }), ...(r.with !== undefined && { with: r.with as Record<string, unknown> }) };
 }
 
@@ -37,30 +60,44 @@ function read(x: unknown, i: number): Row | { name: string; why: string } {
  * The blueprint as rows. The old `checks` list reads as `check` rows on turn-end and close; the `floor` list's rows
  * follow; one `review` row on close is implied unless a row has that name. The done-when review (the review module
  * with no `with.angle`, or the angle `review`) is that row's alone: another row doing it is refused, so one close never
- * asks it twice; a row with another angle (a watch) is its own. A malformed row is refused alone. Text that cannot be read at all refuses the floor as a whole, under FLOOR_ROW; no blueprint is the
- * implied review row alone. Then each style the blueprint opts into is laid over the rows (style.ts), from `styles`,
- * the styles known here.
+ * asks it twice; a row with another angle (a watch) is its own. A malformed row, or one with a trigger that is not
+ * usable, is refused alone. Text that cannot be read at all refuses the floor as a whole, under FLOOR_ROW; no
+ * blueprint is the implied review row alone. Then each style the blueprint opts into, from `styles` (the styles known
+ * here), is laid over the rows, the implied review row among them: a style row naming a row adds its triggers to it;
+ * one naming none adds them to every row of its module; any other is a new row, read and refused by the same rules as
+ * the blueprint's own, in observe unless it says.
  */
 export function floor(config: { text: string; hash: string } | null, styles: Style[] = []): Floor {
   if (!config) return { rows: [REVIEW], refused: [] };
   const c = parseConfig(config.text);
   if (c.unreadable !== undefined) return { rows: [REVIEW], refused: [{ name: FLOOR_ROW, why: `config unreadable: ${c.unreadable}` }], hash: config.hash };
-  const rows: Row[] = c.checks.map(r => ({ name: r.name, uses: "check", when: r.when, on: CHECK_ON, mode: "enforce",
+  let rows: Row[] = c.checks.map(r => ({ name: r.name, uses: "check", when: r.when, on: CHECK_ON, mode: "enforce",
     with: { tool: r.tool, run: r.run, ...(r.timeoutMs !== undefined && { timeoutMs: r.timeoutMs }) } }));
   const refused = [...c.refused ?? []];
-  (c.floor ?? []).forEach((x, i) => {
-    const r = read(x, i);
+  // A row read (from the blueprint, or new from a style) joins the rows unless its name is taken or it would be a second
+  // done-when review: the join, review --model and a person's review answer the row named review alone.
+  const admit = (r: Row | { name: string; why: string }) => {
     if ("why" in r) refused.push(r);
     else if (rows.some(o => o.name === r.name)) refused.push({ name: r.name, why: `${r.name}: an earlier row has this name` });
-    // The join, review --model and a person's review answer the row named review: a second done-when review would
-    // judge beside it and answer to none of them.
     else if (r.uses === REVIEW.uses && r.name !== REVIEW.name && [undefined, "review"].includes(r.with?.angle as string | undefined))
       refused.push({ name: r.name, why: `${r.name}: the done-when review is the row named review; give this row another angle, or that name` });
     else rows.push(r);
-  });
-  const s = styled(rows, c.styles ?? [], styles);
-  if (!s.rows.some(r => r.name === REVIEW.name)) s.rows.push(REVIEW);
-  return { rows: s.rows, refused: [...refused, ...s.refused], hash: config.hash };
+  };
+  (c.floor ?? []).forEach((x, i) => admit(read(x, i)));
+  if (!rows.some(r => r.name === REVIEW.name)) rows.push(REVIEW);
+  for (const n of c.styles ?? []) {
+    const s = styles.find(k => k.name === n), no = (why: string) => refused.push({ name: `style ${n}`, why: `style ${n}: ${why}` });
+    if (!s) { no("no such style"); continue; }
+    s.rows.forEach((x, i) => {
+      const merged = x.name === undefined ? rows.filter(r => x.uses && r.uses === x.uses) : rows.filter(r => r.name === x.name);
+      if (!merged.length && x.name === undefined) return no(`row ${i + 1} needs a name, or uses naming a module`);
+      if (!merged.length) return admit(read(x, i, "observe"));
+      const on = x.on === undefined ? [] : triggers(x.on);
+      if (typeof on === "string") return no(`row ${i + 1}: ${on}`);
+      rows = rows.map(r => merged.includes(r) ? { ...r, on: [...r.on, ...on.filter(t => !r.on.some(o => o.on === t.on))] } : r);
+    });
+  }
+  return { rows, refused, hash: config.hash };
 }
 
 /** Whether a row bears on this work: it has no `when`, or one of its patterns matches a changed path. */

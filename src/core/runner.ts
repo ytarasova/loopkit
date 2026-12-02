@@ -15,9 +15,10 @@ export type { Delivery };
 /**
  * A firing: spec §5's `{ judged, deliver }`, and what a caller needs to go on without reading the store again. judged:
  * each engaged row's judgement now, one standing from before or new; fresh: those newly written; records: the item's
- * records after it; skipped: unreadable records; blind: the floor could not be read (vcs unmet).
+ * records after it; skipped: unreadable records; blind: the floor could not be read (vcs unmet); unread: no row was
+ * engaged, so the store was not read and `records` is empty (a trigger no row lists costs no read of the store).
  */
-export type Fire = { judged: Judgement[]; deliver: Delivery[]; fresh: Judgement[]; records: LkRecord[]; skipped: number; blind?: boolean };
+export type Fire = { judged: Judgement[]; deliver: Delivery[]; fresh: Judgement[]; records: LkRecord[]; skipped: number; blind?: boolean; unread?: true };
 type Picked = { row: Row; module?: Module; refused?: string };
 
 /** Whether a row's trigger answers a fired one: the same name; for `steps` with an `every`, a count that is a multiple of it. */
@@ -105,6 +106,7 @@ export async function fire(ports: Ports, where: Focus, fired: Fired): Promise<Fi
     if (release) going.push({ p, release });
   }
   going.sort((a, b) => quiet.indexOf(a.p) - quiet.indexOf(b.p));   // run and recorded in the floor's order
+  if (!going.length) return { judged: [], deliver: [], fresh: [], records: [], skipped: 0, unread: true, ...(vcs && { blind: true }) };
   try {
     const { records, skipped } = await ports.store.read(where.item);
     const on = iterationFor(records, where.iteration);

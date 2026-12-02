@@ -13,7 +13,7 @@ const key = (fs: Finding[]) => JSON.stringify(fs.map(f => [f.text, f.severity ??
 
 /**
  * Each new judgement against the same row's previous one on its iteration (spec §6): findings that differ go to the
- * worker; findings, then clean, to the worker and the orchestrator; clean, then clean, to nobody; a finding addressed
+ * worker; findings, then clean, to the worker and the orchestrator; clean after clean or after unchecked, to nobody; a finding addressed
  * to the person, new since the previous judgement, to the person (never a check's); unchecked for a reason not given
  * last time, to the worker. "Once, when it changes" needs no memory in a host: the previous judgement is in the
  * records. `judged` holds only judgements new now; one that stood from before was delivered then.
@@ -26,7 +26,8 @@ export function deliveries(records: LkRecord[], judged: Judgement[]): Delivery[]
     const say = (to: Delivery["to"], text: string): Delivery => ({ to, text, row, judgement: j.id });
     const fs = findingsOf(j), was = prev ? findingsOf(prev) : [];
     if (j.status === "unchecked") return prev?.status === "unchecked" && key(was) === key(fs) ? [] : [say("worker", deliverUnchecked(row, fs.map(f => f.text)))];
-    if (j.status === "clean") return prev && prev.status !== "clean" ? [say("worker", cleanAgain(row)), say("orchestrator", cleanAgain(row))] : [];
+    // Clean again only after findings: after an unchecked run nobody heard of a failure.
+    if (j.status === "clean") return prev?.status === "findings" ? [say("worker", cleanAgain(row)), say("orchestrator", cleanAgain(row))] : [];
     // Check failures never go to the person: a check's findings are all the worker's.
     const forPerson = (f: Finding) => f.to === "person" && j.judge.kind !== "check";
     const mine = fs.filter(f => !forPerson(f)), wasMine = prev?.status === "findings" ? was.filter(f => !forPerson(f)) : undefined;
