@@ -1,0 +1,23 @@
+test/core/screen.test.ts
+  s_92506c86bcef8d::t_12de3a2e0df314 81-92
+mod/hooks/types/core/screen.d.ts
+  s_92506c86bcef8d::t_3142ede0af6bd9 86-87
+src/core/screen.ts
+  s_92506c86bcef8d::t_ae79b15eb4e892 301-302
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "5149fc048bddbcafd0f01627f92c25c128b2ecfe",
+  "prompts": {},
+  "sessions": {
+    "s_92506c86bcef8d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c6473c54-1d84-46bc-a39f-21c91d3abab8",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
