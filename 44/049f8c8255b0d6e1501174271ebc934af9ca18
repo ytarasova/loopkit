@@ -1,0 +1,26 @@
+README.md
+  s_92506c86bcef8d::t_451dce5a986512 37-81
+  s_92506c86bcef8d::t_a7fffa6c238d79 3-6
+CHANGELOG.md
+  s_92506c86bcef8d::t_9641cda2b5c083 3-43
+.claude-plugin/marketplace.json
+  s_92506c86bcef8d::t_5025c5dcaeacf2 9
+.claude-plugin/plugin.json
+  s_92506c86bcef8d::t_103a94815b13c5 3-4
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "44049f8c8255b0d6e1501174271ebc934af9ca18",
+  "prompts": {},
+  "sessions": {
+    "s_92506c86bcef8d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c6473c54-1d84-46bc-a39f-21c91d3abab8",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
