@@ -5,7 +5,7 @@ const NOTE = (lines: string[], humans = 0) =>
   JSON.stringify({ sessions: [{ id: "s_a1", tool: "agent-x", model: "m-1" }], lines: lines.map(l => l.replace(" ", " s_a1::t_1 ")), humans });
 
 /**
- * A work item in every state the report shows: not approved and an agent's decision (needs you), a part closed done
+ * A work item in every state the report shows: not approved, an agent's decision and unasked work (needs you), a part closed done
  * with agent provenance, an alternative closed not used beside the one kept, provenance in conflict, open findings with
  * a contradicted line and unasked work, a stale line, work judged unpinned, a join and recorded cost.
  */

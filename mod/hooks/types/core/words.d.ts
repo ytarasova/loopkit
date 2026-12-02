@@ -69,6 +69,8 @@ export declare const removedCharge: (w: {
 }) => string;
 /** A turn charged over the limit, for Needs you. */
 export declare const overLimit: (charged: number, limit: number) => string;
+/** Unasked work a review found on an iteration, for Needs you: one question an iteration, answered by the owner's decision. */
+export declare const unasked: (where: string, id: string, n: number) => string;
 /** The same findings three judgements running, as off course says it. */
 export declare const sameFailure: (where: string, judge: string) => string;
 /** The status words the page draws its labels from, through the view. */

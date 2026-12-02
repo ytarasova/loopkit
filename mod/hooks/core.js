@@ -511,6 +511,7 @@ __export(exports_words, {
   when: () => when,
   verified: () => verified,
   usd: () => usd,
+  unasked: () => unasked,
   sinceFirst: () => sinceFirst,
   sameFailure: () => sameFailure,
   reworkRounds: () => reworkRounds,
@@ -590,6 +591,7 @@ var when = (at) => {
 };
 var removedCharge = (w) => `Removed a ${usd(w.usd)} charge: ${w.why} — by ${w.by}, ${when(w.at)}`;
 var overLimit = (charged, limit) => `A turn was charged ${usd(charged)} — more than the ${usd(limit)} limit; check it`;
+var unasked = (where, id, n) => `${where}: ${plural(n, "piece")} of unasked work (under Off course): add a done-when line or drop it; the owner answers with loopkit decide ${id} <what> --why <text>`;
 var sameFailure = (where, judge) => `${where}: ${judge}: same failure 3 turns in a row`;
 var VOCABULARY = { line: LINE, verified: VERIFIED, mark: MARK, judge: { model: "review", person: "your review" } };
 
@@ -730,6 +732,7 @@ ${j.judge.name}`) ?? [], j]);
     ...o.approved ? [] : [`the outcome is not approved (version ${o.id}): the owner runs loopkit item approve --version ${o.id}; an agent cannot`],
     ...decisions.filter((d) => at(d.id) > lastPerson && d.by.kind === "agent" && open.has([d.about, ...d.links].find((x) => states.has(x)) ?? iterations2[0]?.iteration.id ?? "")).map((d) => `decision ${d.id} by ${d.by.name} about ${d.about}: ${d.what}; the owner may confirm or overturn it`),
     ...before && !decisions.some((d) => at(d.id) > at(before.id) && d.about === "floor") ? ["the floor changed"] : [],
+    ...counted.filter((j) => j.judge.kind === "model" && j.extras.length && !decisions.some((d) => d.by.kind === "person" && at(d.id) > at(j.id) && [d.about, ...d.links].includes(j.iteration))).map((j) => unasked(title(j.iteration), j.iteration, j.extras.length)),
     ...now.skipped ? [`${now.skipped} unreadable records`] : [],
     ...suspect.map((u) => overLimit(u.costUsd, bound))
   ];

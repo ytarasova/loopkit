@@ -70,9 +70,10 @@ test("view: decisions with the author's kind, what needs the owner, off course b
   const { v, it } = await fixture();
   const stored = it("Tokens stored with a used flag");
   expect(v.decisions).toEqual([expect.objectContaining({ about: "token store", what: "keep reset tokens in the sessions table", why: "it already expires rows", by: { kind: "agent", name: "fixture-agent" } })]);
-  expect(v.needsYou.length).toBe(2);
+  expect(v.needsYou.length).toBe(3);
   expect(v.needsYou[0]).toContain("not approved");
   expect(v.needsYou[1]).toContain("keep reset tokens in the sessions table");
+  expect(v.needsYou[2]).toContain(`${stored.id} Tokens stored with a used flag: 1 piece of unasked work`);   // the scope guard
   expect(v.offCourse.map(x => x.iteration)).toEqual([stored.id, stored.id]);
   expect(v.findings.map(f => f.text)).toContain("the link still works after it is used once");
   expect(v.look.some(l => l.includes("stale"))).toBe(true);

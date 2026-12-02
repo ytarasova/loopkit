@@ -66,6 +66,9 @@ export const when = (at: string) => { const d = new Date(at); return `${d.getUTC
 export const removedCharge = (w: { usd: number; why: string; by: string; at: string }) => `Removed a ${usd(w.usd)} charge: ${w.why} — by ${w.by}, ${when(w.at)}`;
 /** A turn charged over the limit, for Needs you. */
 export const overLimit = (charged: number, limit: number) => `A turn was charged ${usd(charged)} — more than the ${usd(limit)} limit; check it`;
+/** Unasked work a review found on an iteration, for Needs you: one question an iteration, answered by the owner's decision. */
+export const unasked = (where: string, id: string, n: number) =>
+  `${where}: ${plural(n, "piece")} of unasked work (under Off course): add a done-when line or drop it; the owner answers with loopkit decide ${id} <what> --why <text>`;
 /** The same findings three judgements running, as off course says it. */
 export const sameFailure = (where: string, judge: string) => `${where}: ${judge}: same failure 3 turns in a row`;
 

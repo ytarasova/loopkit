@@ -19,6 +19,25 @@ const part = async (k: Awaited<ReturnType<typeof item>>, title: string, file: st
 };
 const root = async (k: Awaited<ReturnType<typeof item>>) => (await k.lk.state()).iterations[0]!;
 
+test("state: unasked work puts one question per iteration under Needs you, until the owner decides", async () => {   // scope guard
+  const k = await item();
+  const it = await k.lk.startIteration("build it");
+  k.files.set("spec.md", "v1"); await k.lk.addEvidence("spec.md");
+  k.world.answer = says({ d1: "delivered" }, { extras: ["a billing module", "a dark mode"] });
+  await k.lk.modelReview();
+  const asks = async () => (await k.lk.state()).needsYou.filter(n => n.includes(SCOPE));
+  expect(await asks()).toHaveLength(1);                                           // one for the iteration, not one per extra
+  expect((await asks())[0]).toContain(it.id);
+  await k.lk.decide(it.id, "keep both", "the agent likes them");                  // an agent cannot answer it
+  expect(await asks()).toHaveLength(1);
+  await k.person.decide(it.id, "drop the billing module; dark mode becomes d2", "only reset was asked");
+  expect(await asks()).toHaveLength(0);
+  k.files.set("spec.md", "v2"); await k.lk.addEvidence("spec.md");
+  await k.lk.modelReview();                                                       // new unasked work after the answer asks again
+  expect(await asks()).toHaveLength(1);
+});
+const SCOPE = "add a done-when line or drop it";
+
 test("state: a line with no judgement is not-yet and the item is not done", async () => {            // P3
   const k = await item(["one", "two"]);
   k.files.set("spec.md", "v1"); await k.lk.addEvidence("spec.md");
