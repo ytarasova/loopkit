@@ -2276,12 +2276,12 @@ function short(x) { return String(x).slice(0, 7); }
 
 // Status: label, tone, icon, and the filter group it belongs to.
 // The words are the vocabulary's (V.words, from words.ts); a line's "findings" is contradicted, a judgement's not verified.
-var W = V.words, cap = function (x) { return x.charAt(0).toUpperCase() + x.slice(1); };
+var WORDS = V.words, capital = function (x) { return x.charAt(0).toUpperCase() + x.slice(1); };
 var ST = {
-  delivered: [cap(W.line.delivered.word), "ok", "check", "done"], clean: [cap(W.verified.clean.word), "ok", "check", "done"],
-  findings: [cap(W.verified.findings.word), "bad", "alert", "attn"], stale: [cap(W.line.stale.word), "warn", "clock", "attn"],
-  unchecked: [cap(W.verified.unchecked.word), "odd", "question", "attn"], "not-yet": [cap(W.line["not-yet"].word), "none", "ring", "todo"],
-  "not-used": [cap(W.mark["not-used"].word), "off", "slash", "off"], conflict: ["Conflict", "bad", "alert", "attn"]
+  delivered: [capital(WORDS.line.delivered.word), "ok", "check", "done"], clean: [capital(WORDS.verified.clean.word), "ok", "check", "done"],
+  findings: [capital(WORDS.verified.findings.word), "bad", "alert", "attn"], stale: [capital(WORDS.line.stale.word), "warn", "clock", "attn"],
+  unchecked: [capital(WORDS.verified.unchecked.word), "odd", "question", "attn"], "not-yet": [capital(WORDS.line["not-yet"].word), "none", "ring", "todo"],
+  "not-used": [capital(WORDS.mark["not-used"].word), "off", "slash", "off"], conflict: ["Conflict", "bad", "alert", "attn"]
 };
 function st(x) { return ST[x] || [x, "none", "ring", "todo"]; }
 function icon(name, cls) {
@@ -2318,7 +2318,7 @@ function dur(hours) {
   return (Math.round(hours / 2.4) / 10) + " days";
 }
 function usd(n) { return "$" + n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
-function judgeName(j) { return j.judge.kind === "check" ? j.judge.name : j.judge.kind === "person" ? W.judge.person + " (" + j.by.name + ")" : W.judge.model; }
+function judgeName(j) { return j.judge.kind === "check" ? j.judge.name : j.judge.kind === "person" ? WORDS.judge.person + " (" + j.by.name + ")" : WORDS.judge.model; }
 function itTitle(id) { return I[id] ? I[id].title : id; }
 function jStatus(j) { return j.status === "clean" && j.stale ? "stale" : j.status; }
 
@@ -2378,15 +2378,15 @@ function command(text) {
 function numbers() {
   var n = V.numbers;
   var tip = h("div", { "class": "tip", "aria-hidden": "true" });
-  var W = 300, H = 44, pts = V.timeline.map(function (t) { return [Date.parse(t.at), t.costUsd]; });
+  var cw = 300, chh = 44, pts = V.timeline.map(function (t) { return [Date.parse(t.at), t.costUsd]; });
   var max = Math.max(n.cost.usd, 0.01);
-  var x = function (t) { return (t - t0) / (t1 - t0) * W; }, y = function (c) { return H - 2 - c / max * (H - 6); };
-  var d = pts.length ? "M0 " + y(0) + pts.map(function (p) { return "H" + x(p[0]).toFixed(1) + "V" + y(p[1]).toFixed(1); }).join("") + "H" + W : "";
+  var x = function (t) { return (t - t0) / (t1 - t0) * cw; }, y = function (c) { return chh - 2 - c / max * (chh - 6); };
+  var d = pts.length ? "M0 " + y(0) + pts.map(function (p) { return "H" + x(p[0]).toFixed(1) + "V" + y(p[1]).toFixed(1); }).join("") + "H" + cw : "";
   var dot = s("circle", { r: 3.5, fill: "var(--accent)", stroke: "var(--panel)", "stroke-width": 2, visibility: "hidden" });
-  var spark = s("svg", { "class": "spark", viewBox: "0 0 " + W + " " + H, preserveAspectRatio: "none", role: "img",
+  var spark = s("svg", { "class": "spark", viewBox: "0 0 " + cw + " " + chh, preserveAspectRatio: "none", role: "img",
       "aria-label": "Recorded model cost over time, from $0 to " + usd(n.cost.usd) },
-    s("line", { x1: 0, x2: W, y1: H - 2, y2: H - 2, stroke: "var(--rule)", "stroke-width": 1, "vector-effect": "non-scaling-stroke" }),
-    s("path", { d: d + (d ? "V" + (H - 2) + "H0Z" : ""), fill: "var(--accent-soft)", stroke: "none" }),
+    s("line", { x1: 0, x2: cw, y1: chh - 2, y2: chh - 2, stroke: "var(--rule)", "stroke-width": 1, "vector-effect": "non-scaling-stroke" }),
+    s("path", { d: d + (d ? "V" + (chh - 2) + "H0Z" : ""), fill: "var(--accent-soft)", stroke: "none" }),
     s("path", { d: d, fill: "none", stroke: "var(--accent)", "stroke-width": 2, "vector-effect": "non-scaling-stroke", "stroke-linejoin": "round" }), dot);
   // Only the cost: a removed charge is told under Decisions, a turn over the limit under Needs you.
   var costTile = h("div", { "class": "tile" }, h("h3", null, "Cost"),
@@ -2415,7 +2415,7 @@ function numbers() {
       h("p", null, n.time.label), n.time.from ? h("p", { style: "margin-top:10px" }, when(n.time.from) + " to " + when(n.time.to)) : null),
     costTile,
     h("div", { "class": "tile" }, h("h3", null, "Rework"), h("div", { "class": "val" }, String(n.rework.findings), h("small", null, n.rework.label.replace(/^\d+ /, ""))),
-      h("p", null, plural(n.rework.notUsed, "iteration") + " " + W.mark["not-used"].word),
+      h("p", null, plural(n.rework.notUsed, "iteration") + " " + WORDS.mark["not-used"].word),
       h("div", { "class": "dots", role: "img", "aria-label": "Each model, person and failing check judgement in order, by status" },
         js.map(function (j) { return h("i", { "class": j.status, title: judgeName(j) + ": " + st(j.status)[0].toLowerCase() + ", " + itTitle(j.iteration) }); }))));
 }

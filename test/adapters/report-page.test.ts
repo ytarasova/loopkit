@@ -1,4 +1,7 @@
 import { expect, test } from "bun:test";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { reportPage } from "../../src/adapters/report-page";
 import { runCommand } from "../../src/core/commands";
 import { view } from "../../src/core/view";
@@ -56,6 +59,26 @@ test("page: with no page port, a page is refused", async () => {
   expect((await runCommand(k.lk, ["report", "--html"])).code).toBe(1);
   expect(await k.lk.report("md")).toStartWith("# Outcomes");
 });
+
+// The page's script run, not only parsed: headless Chrome draws the page and the DOM it leaves is read back. Skipped
+// where Chrome is not installed.
+const CHROME = ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/usr/bin/google-chrome", "/usr/bin/chromium"].find(p => existsSync(p));
+test.skipIf(!CHROME)("page: the script runs in a browser and draws the outcome, the done-when lines and the numbers, with no error", async () => {
+  const k = await everyState({ page: reportPage });
+  const page = await k.lk.report("html");
+  const dir = mkdtempSync(join(tmpdir(), "loopkit-page-")), file = join(dir, "report.html");
+  writeFileSync(file, page);
+  const r = Bun.spawnSync([CHROME!, "--headless", "--disable-gpu", "--no-first-run", "--enable-logging=stderr", "--v=0",
+    `--user-data-dir=${join(dir, "profile")}`, "--dump-dom", `file://${file}`], { timeout: 60000 });
+  rmSync(dir, { recursive: true, force: true });
+  const dom = r.stdout.toString(), log = r.stderr.toString();
+  expect(dom).toContain('<h1 class="ask">');
+  expect(dom).toContain('id="done-when"');
+  expect(dom).toContain('id="numbers"');
+  expect(dom).toContain('id="needs-you"');
+  expect(dom.match(/id="lk-line-d\d+"/g)?.length).toBe(JSON.parse(scripts(page)[0]!.body).lines.length);
+  expect(log).not.toMatch(/Uncaught|TypeError|ReferenceError/);
+}, 90000);
 
 test("page: the status line's anchors are there, and a link into the page opens what it names", async () => {
   const k = kit({ page: reportPage });
