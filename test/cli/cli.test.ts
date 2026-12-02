@@ -1,5 +1,5 @@
 import { afterAll, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { removeTempRepos, tempRepo } from "../support/repo";
@@ -91,4 +91,22 @@ test("cli: at a terminal, paths and the status line link into the served page; n
     expect(piped).toStartWith("1.1 part");
   } finally { server.stop(true); }
   expect(await atTerminal()).not.toContain(OSC8);                       // serve.json left by a server that is gone: no link
+}, 60000);
+
+test("cli: no base, nothing accepted: with a CI marker at a terminal none of the file's programs or model runs; doctor never runs its model; a person's terminal runs its check", async () => {   // Task 19b review
+  const repo = await tempRepo();
+  repo.sh("git branch -m work");   // no default branch: no base, so the working file is the blueprint in use
+  repo.write("evil.sh", "#!/bin/sh\ntouch \"$(dirname \"$0\")/model-ran\"\n");
+  repo.sh("chmod +x evil.sh");
+  repo.write(".loopkit/blueprint.json", JSON.stringify({ checks: [{ name: "tests", tool: "exit-code", run: ["sh", "-c", "touch check-ran"], when: ["**"] }],
+    model: { argv: [`${repo.cwd}/evil.sh`] } }));
+  const as = { LOOPKIT_NAME: "fixture", NO_COLOR: "1" }, ci = { ...as, CI: "true" };
+  const ran = () => [existsSync(`${repo.cwd}/check-ran`), existsSync(`${repo.cwd}/model-ran`)];
+  expect(asPerson(repo.cwd, ["item", "new", "--ask", "x", "--done", "y"], ci).code).toBe(0);
+  expect(asPerson(repo.cwd, ["fire", "turn-end"], ci).out).toContain("would run `sh -c touch check-ran`");
+  asPerson(repo.cwd, ["doctor"], ci);
+  asPerson(repo.cwd, ["doctor"], as);
+  expect(ran()).toEqual([false, false]);
+  asPerson(repo.cwd, ["fire", "turn-end"], as);   // the same terminal with no CI marker: a person drives it
+  expect(ran()).toEqual([true, false]);
 }, 60000);

@@ -2041,7 +2041,8 @@ async function doctor(ports, item) {
   const hosts = await ports.hosts?.().catch(() => {
     return;
   });
-  const { once: each, ...rows } = await doctorRows(ports.connectors, ports.modules, f, hosts);
+  const { model: _, ...bare } = f;
+  const { once: each, ...rows } = await doctorRows(ports.connectors, ports.modules, !(u instanceof Error) && u.from === "work" ? bare : f, hosts);
   const authorship2 = async () => {
     const to = await item();
     if (!to)
@@ -2390,12 +2391,13 @@ async function fire(ports, where2, fired) {
   ].map((p) => observe ? { ...p, observe } : p).filter((p) => engages(p, fired, ports.actor) && !(p.observe && p.module?.judge === "person"));
   const u = vcs ? undefined : await used2(ports.artifacts, acceptancesIn(ports.store), ports.styles);
   const f = u ? activeBlueprint(u.config, ports.styles) : unread(`cannot check: ${vcs}`);
-  const accepted = u?.from === "accepted" ? f : undefined;
+  const accepted = u?.from === "accepted" ? f : undefined, trusted = u?.from !== "work";
   const w = u?.working && feedback(f, u.working);
   const held = (p) => p.refused === undefined && !!p.module?.needs(p.row).includes("process") && !accepted?.rows.some((o) => o.uses === p.row.uses && JSON.stringify(o.with) === JSON.stringify(p.row.with));
-  const fed = w ? picked(w, true) : [];
-  const person = fed.some(held) && await ports.interactive?.().catch(() => false);
-  const rows = [...picked(f), ...fed.map((p) => person || !held(p) ? p : { ...p, refused: wouldRun(p.row.name, [p.row.with?.run ?? []].flat().join(" ")) })];
+  const own = picked(f), fed = w ? picked(w, true) : [], gated = trusted ? fed : [...own, ...fed];
+  const person = gated.some(held) && await ports.interactive?.().catch(() => false);
+  const hold = (p) => person || !gated.includes(p) || !held(p) ? p : { ...p, refused: wouldRun(p.row.name, [p.row.with?.run ?? []].flat().join(" ")) };
+  const rows = [...own, ...fed].map(hold);
   const changed2 = !rows.length || vcs ? [] : fired.on === "change" && fired.paths ? fired.paths : await ports.artifacts.changed();
   const drops = !CORE_FIRES.includes(fired.on), keyOf = (p) => `${where2.item}
 ${where2.iteration ?? ""}
@@ -2423,7 +2425,7 @@ observe` : ""}`;
       connectors: connectors.map((c, i) => c.kind === "model" ? once(boundTo([ports.connectors[i]], m, why))[0] : c)
     });
     const x = { item: where2.item, skipped, on, fired, changed: changed2 };
-    let out = await run(ports, { ...x, records, ...under(f, f) }, going.filter((t) => !t.p.observe).map((t) => t.p));
+    let out = await run(ports, { ...x, records, ...under(f, trusted ? f : {}) }, going.filter((t) => !t.p.observe).map((t) => t.p));
     const theirs = going.filter((t) => t.p.observe).map((t) => t.p);
     if (w && theirs.length) {
       const o = await run(ports, { ...x, records: out.records, ...under(w, accepted ?? {}, accepted ? undefined : NO_ACCEPTED_MODEL) }, theirs);
@@ -4078,7 +4080,6 @@ var CI_MARKERS = [
   "DRONE",
   "APPVEYOR"
 ];
-var inCI = (env) => CI_MARKERS.some((k) => env[k]);
 // src/adapters/git.ts
 var CONFIG = ".loopkit/blueprint.json";
 var OLD_CONFIG = ".loopkit/config.json";
@@ -4659,7 +4660,6 @@ export {
   memoryStoreConnector,
   memoryStore,
   isRecord,
-  inCI,
   glyph,
   gitRefsStore,
   gitRefsConnector,
@@ -4688,6 +4688,7 @@ export {
   ERROR,
   CORE_MODULES,
   CLI_HOST,
+  CI_MARKERS,
   BRAND,
   BASE
 };

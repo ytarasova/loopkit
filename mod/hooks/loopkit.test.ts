@@ -19,8 +19,9 @@ function fakeRepo(files: Record<string, string> = {}, root = "/repo", share?: { 
   const inside = (p: string) => p.slice(root.length + 1);   // a path under the top, from the top
   // costUsd: the session's whole cost. state: what the host holds for the session, kept through a reload of the mod.
   // agents: what $.agent.list answers. base: origin/main is known, its tree holds no file, so no blueprint was ever accepted.
-  // ci: a CI marker is set in the environment the session's programs inherit.
+  // ci: a CI marker is set in the environment the session's programs inherit. surfaces: where the session draws (none: -p).
   const world = { tests: PASS, written: [] as string[], costUsd: 0.25, state: new Map<string, unknown>(), stateDown: false, setDown: false, session: "s1", served: true, base: false, ci: false,
+    surfaces: ["terminal"] as string[],
     agents: [] as { id: string; cwd: string; status: string; parentId?: string }[] };
   const put = (text: string) => { const id = `o${++db.n}`; objects.set(id, text); return id; };
   const out = (code: number, stdout = "", stderr = "") => ({ code, stdout, stderr, timedOut: false });
@@ -59,7 +60,7 @@ function fakeRepo(files: Record<string, string> = {}, root = "/repo", share?: { 
   const proc: Proc = { async run(argv, opts = {}) {
     const [cmd, ...a] = argv;
     if (cmd === "git") return git(a.filter((x, i) => x !== "-c" && a[i - 1] !== "-c"), opts.input ?? "", (opts as { cwd?: string }).cwd);
-    if (cmd === "env" && !a.length) return out(0, `PATH=/bin\n${world.ci ? "GITHUB_ACTIONS=true\n" : ""}`);   // the environment programs inherit
+    if (cmd === "printenv") return world.ci ? out(1, "true\n") : out(1);   // the CI markers set, of those named: one, or none
     if (cmd === "env") return git(a.slice(a.indexOf("git") + 1), "");   // env VAR=value... git <args>
     if (cmd === "test") return out(a[0] === "-e" && inside(a[1]!) in files ? 0 : 1);
     if (cmd === "realpath") return out(0, a[0] === "." ? root : a[0]!);
@@ -99,6 +100,7 @@ function engine(on: On, repo: ReturnType<typeof fakeRepo>, { worktrees = [], clo
   on("prompt.submit", (_, e) => (seen.submitted.push(e.text), { text: e.text }));
   on("command.register", () => ({ value: { command: "loopkit" } }));
   on("session.id", () => ({ value: repo.world.session }));
+  on("session.surfaces", () => ({ value: repo.world.surfaces as never }));
   on("session.usage", () => ({ value: { startedAt: 0, context: {}, rateLimits: [], cost: { usd: repo.world.costUsd } } as never }));
   on("state.get", (_, e) => {
     if (repo.world.stateDown) throw new Error("no state");
@@ -122,8 +124,8 @@ function engine(on: On, repo: ReturnType<typeof fakeRepo>, { worktrees = [], clo
 // An item made outside the mod, as the CLI would: in the fake repo, by the actor given.
 const AGENT = { kind: "agent", name: "fixture-agent" } as const, PERSON = { kind: "person", name: "fixture" } as const;
 const OK = [...["store", "vcs", "model", "process", "tool"].map(kind => ({ name: kind, kind })), { name: "bun-test", kind: "tool" }].map(c => ({ ...c, check: async () => ({ ok: true, detail: "" }) }));
-const outside = (repo: ReturnType<typeof fakeRepo>, actor: { kind: "agent" | "person"; name: string; session?: string } = AGENT) => createLoopkit({ ...storeAndArtifacts(repo.proc),
-  proc: repo.proc, actor, now: () => new Date(), readers, connectors: OK, modules: CORE_MODULES, model: { ask: async () => ({ text: "" }) } });
+const outside = (repo: ReturnType<typeof fakeRepo>, actor: { kind: "agent" | "person"; name: string; session?: string } = AGENT, person = false) => createLoopkit({ ...storeAndArtifacts(repo.proc),
+  proc: repo.proc, actor, now: () => new Date(), readers, connectors: OK, modules: CORE_MODULES, model: { ask: async () => ({ text: "" }) }, interactive: async () => person });
 const storeAndArtifacts = (proc: Proc) => ({ store: gitRefsStore(proc), artifacts: gitArtifacts(proc, async () => "unchecked" as const) });
 const turn = { answer: "done", durationMs: 1, isAborted: false, turnId: "t1", reason: "answer", usage: { input_tokens: 100, output_tokens: 20, cache_read_input_tokens: 0, cache_creation_input_tokens: 0, model: "m" } } as const;
 const records = async (repo: ReturnType<typeof fakeRepo>) => {
@@ -191,6 +193,17 @@ test("mod: in a session headless in CI no person drives it, so a blueprint no pe
   await $.turn.complete(turn);
   expect(bunTests(seen)).toBe(0);
   expect((await records(repo)).findLast(r => r.kind === "judgement")).toMatchObject({ judge: { name: "tests" }, mode: "observe", status: "unchecked",
+    findings: [words.wouldRun("tests", "bun test")] });
+});
+
+test("mod: a headless -p run draws nowhere, so no person drives it: a blueprint no person accepted is listed, not run", async ($, on) => {   // Task 19b review
+  const repo = fakeRepo({ ".loopkit/blueprint.json": BLUEPRINT, "src/a.ts": "1" });
+  repo.world.base = true; repo.world.surfaces = [];
+  const seen = engine(on, repo, { clock: true });
+  await outside(repo).newItem("ask", ["one"]);
+  await $.turn.complete(turn);
+  expect(bunTests(seen)).toBe(0);
+  expect((await records(repo)).findLast(r => r.kind === "judgement")).toMatchObject({ mode: "observe", status: "unchecked",
     findings: [words.wouldRun("tests", "bun test")] });
 });
 
@@ -486,7 +499,7 @@ test("mod: loopkit fire turn-end from a plain shell writes the judgement the mod
   engine(on, byMod);
   for (const r of [byMod, byShell]) { await outside(r).newItem("ask", ["one"]); r.world.tests = FAIL; }
   await $.turn.complete(turn);
-  expect((await runCommand(outside(byShell), ["fire", "turn-end"])).code).toBe(0);
+  expect((await runCommand(outside(byShell, AGENT, true), ["fire", "turn-end"])).code).toBe(0);
   const judged = async (r: ReturnType<typeof fakeRepo>) => {
     const all = await records(r), j = all.findLast(x => x.kind === "judgement")! as Record<string, unknown> & { evidence: string[] };
     const e = all.find(x => x.id === j.evidence[0]) as { what: string; hash: string };

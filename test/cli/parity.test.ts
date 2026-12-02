@@ -8,9 +8,10 @@ afterAll(removeTempRepos);
 
 test("cli: check from a terminal writes the same judgement the mod path writes", async () => {   // P13
   const repo = await tempRepo();
-  repo.sh("git branch -m work");   // no default branch: no base, so the blueprint written here is the blueprint
+  // The blueprint is the base's (origin/main has it), so it judges wherever no person drives: an agent's CLI here.
   repo.write(".loopkit/blueprint.json", JSON.stringify({ checks: [{ name: "tests", tool: "bun-test",
     run: ["sh", "-c", "echo ' 1 pass'; echo ' 0 fail'"], when: ["src/**"] }], model: { argv: [] } }));
+  repo.sh("git add -A && git commit -q -m blueprint && git update-ref refs/remotes/origin/main HEAD && git checkout -q -b work");
   repo.write("src/a.ts", "1");
   const cli = `LOOPKIT_ACTOR=agent bun ${import.meta.dir}/../../src/cli.ts`;
   repo.sh(`${cli} item new --ask parity --done one`);

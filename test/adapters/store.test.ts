@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { gitRefsStore, moveSnapshots } from "../../src/adapters/store-git-refs";
 import { memoryStore } from "../../src/adapters/store-memory";
 import { repoKit } from "../support/repo-kit";
+import { AGENT, says } from "../support/kit";
 import { bunProc } from "../../src/adapters/proc-bun";
 import type { Store } from "../../src/core/ports";
 import type { Evidence, LkRecord } from "../../src/core/records";
@@ -131,7 +132,7 @@ test("git-refs: after a check on untracked files, nothing reachable from refs/lo
   repo.sh("git branch -m work");   // no default branch: no base, so the blueprint written here is the blueprint
   repo.write(".loopkit/blueprint.json", JSON.stringify({ checks: [{ name: "tests", tool: "bun-test", run: ["true"], when: ["src/**"] }], model: { argv: [] } }));
   repo.write("src/notes.txt", "an untracked scratch note\n");
-  const lk = repoKit(repo.cwd);
+  const lk = repoKit(repo.cwd, AGENT, says({}), true);   // a person drives it: with no base, the file's check runs only then
   await lk.newItem("ask", ["one"]);
   await lk.check();
   const records = await gitRefsStore(bunProc(repo.cwd)).read((await lk.focus()).item!);

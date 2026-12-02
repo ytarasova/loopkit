@@ -102,8 +102,10 @@ modules give feedback and count for nothing (drops engine-tests)`. Only a person
 naming that hash makes it the blueprint (an agent's decision does not); a later edit is a new hash and asks again. A new
 work item is judged by the same accepted blueprint. Until a blueprint was ever accepted, the one in use is the blueprint at your
 work's base: the merge-base with the default branch (`origin/HEAD`; with none, `init.defaultBranch`, else `main`, else
-`master`, never the branch your work is on). With no base either, the working blueprint is used. `doctor` says which
-on its `blueprint in use:` line. The model the review asks is the blueprint in use's too. An accepted blueprint is kept under
+`master`, never the branch your work is on). With no base either, the working blueprint is used, but
+trusted no more than any working file: it names no model, and its programs run only where a person drives loopkit (see
+below). A default CI checkout of a pull request has no base. `doctor` says which on its `blueprint in use:` line. The
+model the review asks is the blueprint in use's too, never a working file's. An accepted blueprint is kept under
 `refs/loopkit-local/blueprint/<hash>` (never pushed) from the moment you accept it (a hash no blueprint here has is refused);
 one that cannot be read any more is passed over, and Needs you says so and what judges instead. doctor and the Needs
 you item say where the blueprint in use was accepted (`accepted in <item> as <path>`).
@@ -125,9 +127,10 @@ it to choose what loopkit runs. A model is always the accepted blueprint's: the 
 model the accepted blueprint names, with its settings, never the model or settings the working file names, so a change
 cannot give the model tools or a budget no person granted. With no blueprint ever accepted, that review gives no verdict:
 `no blueprint accepted yet, so no model is set`. A module that runs a program (kind `check`) runs it only where a person
-drives loopkit: the Claude Code mod in your session, or `loopkit` at your terminal, each with no CI marker set (`CI`,
-`GITHUB_ACTIONS` and the like). Under `loopkit tick`, in CI, from an agent's shell (with a terminal or
-not), or through any call with no terminal, it is listed and not run: ``module lint (not yet accepted) would run `npm run lint`; accept the blueprint to
+drives loopkit: the Claude Code mod in a session that draws somewhere (a terminal, Desktop), or `loopkit` at your
+terminal, each with no CI marker set (`CI`, `GITHUB_ACTIONS` and the like). Under `loopkit tick`, in CI, in a headless
+`claude -p` run, from an agent's shell (with a terminal or not), or through any call with no terminal, it is listed and
+not run: ``module lint (not yet accepted) would run `npm run lint`; accept the blueprint to
 run it``. A module whose program and settings are those of a module of the accepted blueprint runs everywhere: that program
 was accepted.
 

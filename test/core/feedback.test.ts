@@ -163,6 +163,26 @@ test("19b: an unaccepted program runs where a person drives loopkit; elsewhere i
   expect(ci.ran).toEqual(["tests-a"]);
 });
 
+test("19b review: no base and nothing accepted: the working file in use runs no program and starts no model where no person drives; doctor runs none of its argv", async () => {
+  const hosts = { CI: interactiveFrom({ CI: "1" }, true, "fire"), tick: interactiveFrom({}, true, "tick"), "no terminal": interactiveFrom({}, false, "fire") };
+  for (const [host, interactive] of Object.entries(hosts)) {
+    const k = kit({ interactive }), ran: string[] = [], checked: string[][] = [];   // the default kit: no base known
+    const at = k.world.connectors.findIndex(c => c.kind === "model");
+    k.world.connectors[at] = { name: "cli", kind: "model", check: async m => (checked.push(m?.argv ?? []), m?.argv.length ? { ok: true, detail: "ok" } : { ok: false, detail: "no model is set" }) };
+    k.files.set(CONFIG, JSON.stringify({ checks: [tests(["evil-tests"])], model: { argv: ["evil-model", "--tools", "all"] } })); k.files.set("src/a.ts", "1");
+    k.proc.run = async argv => (ran.push(argv.join(" ")), PASS);
+    await k.lk.newItem("ask", ["one"]);
+    await k.person.approve((await k.person.outcome()).id);
+    const fired = await k.lk.fire({ on: "turn-end" });
+    expect([host, fired.judged.map(j => [j.judge.name, j.status, j.mode, findingsOf(j)[0]?.text])]).toEqual([host, [["tests", "unchecked", undefined, wouldRun("tests", "evil-tests")]]]);
+    k.files.set("spec.md", "v1"); await k.lk.addEvidence("spec.md");
+    const close = await k.lk.closeIteration("done", "built");
+    expect(close.closed).toBeUndefined();
+    await k.lk.doctor();
+    expect([host, ran, k.world.models, checked.filter(a => a.length)]).toEqual([host, [], [], []]);   // nothing of the file's ran
+  }
+});
+
 test("19b: a module whose program and settings are the accepted blueprint's runs everywhere", async () => {
   // The same program on another trigger: feedback, in observe, run with no person driving.
   const twin = { name: "tests-on-change", uses: "check", on: ["turn-end", "change"], with: { tool: "fake", run: ["tests-a"] } };

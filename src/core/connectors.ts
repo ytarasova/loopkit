@@ -93,7 +93,9 @@ export async function doctor(ports: Ports, item: () => Promise<string | undefine
     .catch((e: Error) => e);
   const f = u instanceof Error ? unread(`cannot read the blueprint: ${u.message}`) : activeBlueprint(u.config, ports.styles);
   const hosts = await ports.hosts?.().catch(() => undefined);
-  const { once: each, ...rows } = await doctorRows(ports.connectors, ports.modules, f, hosts);
+  // A working file in use (no base, nothing accepted) names no model: its argv is never run, not even for `--version`.
+  const { model: _, ...bare } = f;
+  const { once: each, ...rows } = await doctorRows(ports.connectors, ports.modules, !(u instanceof Error) && u.from === "work" ? bare : f, hosts);
   const authorship = async () => {
     const to = await item();
     if (!to) return "lines written: no work item";

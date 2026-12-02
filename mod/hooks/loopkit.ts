@@ -26,7 +26,7 @@ async function spent($: $, start = false): Promise<number> {
 async function focused<T>($: $, work: (lk: Loopkit, proc: Proc) => Promise<T>): Promise<T | undefined> {
   const proc = procOf($);
   try {
-    const lk = loopkit(proc, await agent($));
+    const lk = loopkit($, proc, await agent($));
     const f = await lk.focus().catch((e: Error) => /not a git repository/.test(e.message) ? {} as Focus : Promise.reject(e));
     if (!f.item) return undefined;
     return await work(lk, proc);
@@ -90,7 +90,7 @@ export const register: Register = (on, options) => {
       if (!login || login.includes("@")) return { text: "loopkit: set LOOPKIT_NAME to your name (not an email), or log in with `gh auth login`" };
       actor = { kind: "person", name: login };
     }
-    const { text, screen } = await runCommand(loopkit(proc, actor), argv.length ? argv : ["brief"]);
+    const { text, screen } = await runCommand(loopkit($, proc, actor), argv.length ? argv : ["brief"]);
     await focused($, async lk => publish($, { status: await lk.status() }));
     await log(proc, `command.run: origin ${e.origin?.kind ?? "none"}, recorded as ${actor.kind}: /loopkit ${argv.slice(0, 2).join(" ")}`);
     return { text: remember(clean(text), screen) };   // no control character from record text reaches the transcript

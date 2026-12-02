@@ -1,5 +1,5 @@
 import { atom, read, update, type EngineInterface, type On } from "claude-code";
-import { createLoopkit, inCI, readers, registry, type Actor, type Connector, type Delivery, type Host, type Loopkit, type Proc } from "./core.js";
+import { CI_MARKERS, createLoopkit, readers, registry, type Actor, type Connector, type Delivery, type Host, type Loopkit, type Proc } from "./core.js";
 import { failed, publish, writePage } from "./draw";
 import type { LoopkitQueue, LoopkitQueues } from "../types/index";
 
@@ -10,8 +10,8 @@ type $ = EngineInterface;
 
 // Per load of the module: a reload starts it again.
 let folder: string | undefined;   // the `folder` option: the git working folder, else the session's
-let driven: Promise<boolean> | undefined;   // whether a person drives the session (personDrives), read once
-export const setFolder = (f: string | undefined) => { folder = f; driven = undefined; };   // at each load (register)
+let ci: Promise<boolean> | undefined;   // whether a CI marker is set (inCI), read once
+export const setFolder = (f: string | undefined) => { folder = f; ci = undefined; };   // at each load (register)
 
 /** $.process.run as loopkit's Proc, in `cwd` (else the `folder` option, else the session's folder). Its rejection (cannot start, or past timeoutMs) answers 127. */
 export function procOf($: $, cwd = folder): Proc {
@@ -35,15 +35,22 @@ export const log = (proc: Proc, line: string) => proc.run(["sh", "-c", 'd="$(git
   + '&& cat >> "$d/mod.log" && tail -n 1000 "$d/mod.log" > "$d/mod.log.tmp" && mv "$d/mod.log.tmp" "$d/mod.log"'],
   { input: `${new Date().toISOString()} ${line}\n` });
 /**
- * Whether a person drives this session (Ports.interactive): the mod runs in the owner's session, unless a CI marker is
- * set in the environment its programs inherit (a session headless in CI). The markers are the CLI's one table (inCI);
- * $.env.get takes only names spelled out, so the environment is read once through `env`. Unreadable: no person.
+ * Whether a CI marker is set in the environment the session's programs inherit. $.env.get takes only names spelled out,
+ * so the CLI's one table (CI_MARKERS) is read through `printenv`, which prints the value of each one set and nothing
+ * else (exit 1 when some are unset). Read once per load. printenv not run (exit above 1): CI, for want of knowing.
  */
-const personDrives = (proc: Proc) => driven ??= proc.run(["env"]).then(r => r.code === 0
-  && !inCI(Object.fromEntries(r.stdout.split("\n").map(l => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1)]))));
+const inCI = (proc: Proc) => ci ??= proc.run(["printenv", ...CI_MARKERS]).then(r => r.code > 1 || r.stdout.split("\n").some(l => l.trim() !== ""));
+/**
+ * Whether a person drives this session (Ports.interactive): it draws somewhere (a terminal, Desktop; a `-p` run or the
+ * SDK draws nowhere, with no person present) and no CI marker is set.
+ */
+async function personDrives($: $, proc: Proc): Promise<boolean> {
+  return (await $.session.surfaces().catch(() => [])).length > 0 && !await inCI(proc);
+}
 // Where a person drives the session, a working blueprint's programs give feedback here (runner.ts asks only then).
-export const loopkit = (proc: Proc, actor: Actor): Loopkit =>
-  createLoopkit({ ...registry(proc, runner(proc)), proc, actor, now: () => new Date(), readers, interactive: () => personDrives(proc) });
+export function loopkit($: $, proc: Proc, actor: Actor): Loopkit {
+  return createLoopkit({ ...registry(proc, runner(proc)), proc, actor, now: () => new Date(), readers, interactive: () => personDrives($, proc) });
+}
 export async function agent($: $): Promise<Actor> { return { kind: "agent", name: "claude-code", session: await $.session.id() }; }
 /** The report page written and the status line drawn; gives the status line's text, for the log. */
 export async function show($: $, lk: Loopkit, proc: Proc) {
@@ -52,7 +59,7 @@ export async function show($: $, lk: Loopkit, proc: Proc) {
 }
 /** The same for the session's own folder and focus, whichever folder a row ran in: the status line is the session's. */
 async function redraw($: $) {
-  const proc = procOf($), lk = loopkit(proc, await agent($));
+  const proc = procOf($), lk = loopkit($, proc, await agent($));
   return (await lk.focus()).item ? show($, lk, proc) : "";
 }
 
@@ -121,7 +128,7 @@ async function orchestrated($: $, who: string, queued: LoopkitQueue["orchestrato
   for (const top of new Set(told.map(t => t.top))) {
     const mine = told.filter(t => t.top === top);
     try {
-      lines.push(...await loopkit(procOf($, top), await agent($)).orchestrate(mine));
+      lines.push(...await loopkit($, procOf($, top), await agent($)).orchestrate(mine));
     } catch (e) {
       // That folder's records cannot be read now: what it was told goes back on the queue, for the next time it is
       // carried. A folder that is no git folder any more (a worktree removed) is gone for good: its entries go too.
@@ -182,7 +189,7 @@ async function fireIn($: $, who: string, parent: string | undefined, top: string
   try {
     const by = who === MAIN ? await worked($, top) : undefined;
     if (by) return void (quiet || await log(proc, `${at}: left to ${named(by)}, which works this folder`));
-    const lk = loopkit(proc, await agent($));
+    const lk = loopkit($, proc, await agent($));
     if (!(await lk.focus()).item) return void (quiet || await log(proc, `${at}: no work item is focused there; nothing judged`));
     const r = await lk.fire(x);
     if (r.unread?.length) await log(proc, `${at}: work items not read for the blueprint in use: ${r.unread.join("; ")}`);
