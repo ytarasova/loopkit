@@ -113,9 +113,11 @@ async function orchestrated($: $, who: string, queued: LoopkitQueue["orchestrato
     try {
       lines.push(...await loopkit(procOf($, top), await agent($)).orchestrate(mine));
     } catch (e) {
-      // That folder cannot be read now: what it was told goes back on the queue, for the next time it is carried.
-      await onQueue($, who, q => ({ ...q, orchestrator: [...mine, ...q.orchestrator] }), true);
-      await log(procOf($, top), `orchestrator lines for ${named(who)} from ${top} wait: ${(e as Error).message}`);
+      // That folder's records cannot be read now: what it was told goes back on the queue, for the next time it is
+      // carried. A folder that is no git folder any more (a worktree removed) is gone for good: its entries go too.
+      const gone = !(await topOf($, top));
+      if (!gone) await onQueue($, who, q => ({ ...q, orchestrator: [...mine, ...q.orchestrator] }), true);
+      await log(procOf($), `orchestrator lines for ${named(who)} from ${top} ${gone ? "dropped: no git folder there now" : "wait"}: ${(e as Error).message}`);
     }
   }
   return lines;

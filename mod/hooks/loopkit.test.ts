@@ -300,6 +300,11 @@ test("mod: a worker under a subagent: clean again reaches that subagent on its n
   repo.db.refs.set(ref, kept);
   expect(await post($, { agent: "lead" })).toBe("loopkit: 1.1 the builder's part: tests clean again");
   expect(await post($, { agent: "lead" })).toBe("");
+  // A worktree removed for good: what it told the lead is dropped, not carried round for ever.
+  const qs = repo.world.state.get("queues") as Record<string, { orchestrator: unknown[] }>;
+  repo.world.state.set("queues", { ...qs, lead: { ...qs.lead!, orchestrator: [{ top: "/removed", iteration: "1.1", row: "tests" }] } });
+  expect(await post($, { agent: "lead" })).toBe("");
+  expect((repo.world.state.get("queues") as typeof qs).lead!.orchestrator).toEqual([]);
   await $.turn.complete(turn);
   expect(rows.appended()).toEqual([]);
   // The lead ends; b1's next clean again has no lead to reach, and no queue is made for it.
