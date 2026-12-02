@@ -38,10 +38,24 @@ export function derive(records: LkRecord[], now: Now): State {
   const evidence = new Map(records.filter((r): r is Evidence => r.kind === "evidence").map(e => [e.id, e]));
   const judgements = records.filter((r): r is Judgement => r.kind === "judgement" && used.has(r.iteration));
   // Of the checks, only the iteration's latest run counts: a row dropped from the floor, or a judgement on the floor
-  // itself once its cause is fixed, is history. One run's judgements are written together and share their time.
-  // ponytail: two runs stamped in the same millisecond read as one; a run id on the record tells them apart.
-  const run = new Map(judgements.filter(j => j.judge.kind === "check").map(j => [j.iteration, j.at]));
-  const counted = latest(judgements.filter(j => j.judge.kind !== "check" || j.at === run.get(j.iteration)), pos);
+  // itself once its cause is fixed, is history. One run is one append: its judgements sit together in the store, share
+  // their time, and name each row once. Walking back from the iteration's last check judgement while all three hold
+  // gives that run.
+  // ponytail: two runs of different rows, appended back to back in one millisecond, still read as one; a run id on
+  // the record tells them apart.
+  const run = new Map<string, Set<string>>();
+  for (let i = records.length - 1; i >= 0; i--) {
+    const r = records[i]!;
+    if (r.kind !== "judgement" || r.judge.kind !== "check" || run.has(r.iteration)) continue;
+    const ids = new Set([r.id]), names = new Set([r.judge.name]);
+    for (let k = i - 1; k >= 0; k--) {
+      const p = records[k]!;
+      if (p.kind !== "judgement" || p.judge.kind !== "check" || p.iteration !== r.iteration || p.at !== r.at || names.has(p.judge.name)) break;
+      ids.add(p.id); names.add(p.judge.name);
+    }
+    run.set(r.iteration, ids);
+  }
+  const counted = latest(judgements.filter(j => j.judge.kind !== "check" || run.get(j.iteration)!.has(j.id)), pos);
   // A decision linking a close counts only when that close is the first of its iteration; a later close is ignored.
   const first = new Set(its.flatMap(i => i.closed ? [i.closed.id] : []));
   const decisions = records.filter((r): r is Decision => r.kind === "decision"
@@ -52,13 +66,15 @@ export function derive(records: LkRecord[], now: Now): State {
   // fixed version does not move. A review saw an evidence when it named one at the same address and hash; one recorded
   // after it and not seen is new to it. A person who judged only the whole working state judged nothing.
   const pair = (e: Evidence) => `${e.address}\n${e.hash}`;
+  const under = new Map<string, Evidence[]>();
+  const underOf = (it: string) => under.get(it) ?? under.set(it, evidenceUnder(records, it).filter(e => e.what !== "tree")).get(it)!;
   const stale = (j: Judgement) => {
     if (!open.has(j.iteration)) return false;
     const named = j.evidence.map(id => evidence.get(id));
     if (named.some(e => !e || (e.version === undefined && now.hashes.get(e.id) !== e.hash))) return true;
     if (j.judge.kind === "check") return false;
     const saw = new Set(named.map(e => pair(e!)));
-    const under = evidenceUnder(records, j.iteration).filter(e => e.what !== "tree");
+    const under = underOf(j.iteration);
     return (j.judge.kind === "person" && !under.length) || under.some(e => at(e.id) > at(j.id) && !saw.has(pair(e)));
   };
   const effective = (j: Judgement): Status => j.status === "findings" ? "findings" : stale(j) ? "stale" : j.status;
@@ -77,7 +93,8 @@ export function derive(records: LkRecord[], now: Now): State {
     if (kids.length) {
       // The join: a review of its own, by a model or a person, made after the last part closed. A check judges no join.
       const last = kids.every(c => c.closed) ? Math.max(...kids.map(c => at(c.closed!.id))) : Infinity;
-      status = worst([own, ...kids.map(c => states.get(c.iteration.id)!.status), ...(mine.some(j => j.judge.kind !== "check" && at(j.id) > last) ? [] : ["not-yet" as const])]);
+      const joined = mine.some(j => j.judge.kind !== "check" && at(j.id) > last);
+      status = worst([own, ...kids.map(c => states.get(c.iteration.id)!.status), joined ? "clean" : "not-yet"]);
     }
     states.set(iteration.id, { iteration, ...(closed && { closed }), used: u, own, status,
       children: kids.map(c => c.iteration.id), judgements: feed.map(j => j.id) });
@@ -144,38 +161,69 @@ export function derive(records: LkRecord[], now: Now): State {
   };
 }
 
-/** One evidence as the trace shows it: address, short hash, what and version, provenance. */
-function shown(records: LkRecord[], e: Evidence): string {
+/**
+ * Provenance facts as fields when the note is the facts shape (sessions, lines "<file> <session>::<turn> <ranges>",
+ * humans); otherwise the note as written, capped.
+ */
+function facts(note: string): string[] {
+  let f: { sessions?: unknown; lines?: unknown; humans?: unknown };
+  try { f = JSON.parse(note); } catch { return [capped([note])[0]!]; }
+  if (typeof f !== "object" || f === null || !Array.isArray(f.sessions) || !Array.isArray(f.lines) || typeof f.humans !== "number")
+    return [capped([note])[0]!];
+  const sessions = (f.sessions as { id?: string; tool?: string; model?: string }[])
+    .map(x => `${x.id ?? "?"} (${[x.tool, x.model].filter(Boolean).join(" ")})`);
+  return [`sessions: ${sessions.join(", ") || "none"}`,
+    ...(f.lines as string[]).map(l => l.replace(/^(.*) \S+::\S+ (\S+)$/, "$1 $2")), `humans: ${f.humans}`];
+}
+
+/** One evidence as the trace shows it: address, short hash, what and version, provenance; then its facts, one a line. */
+function shown(records: LkRecord[], e: Evidence): string[] {
   const p = e.provenance, who = authorOf(records, e);
   const from = p === undefined ? "" : p === "unchecked" ? "; provenance unchecked"
-    : `; ${p.source}: ${capped([p.note])[0]}${who === "conflict" ? " (conflict: the source says a person wrote it; an agent made records here)" : who === "none" ? "" : ` (wrote: ${who})`}`;
+    : `; ${p.source}${who === "conflict" ? " (conflict: the source says a person wrote it; an agent made records here)" : who === "none" ? "" : ` (wrote: ${who})`}`;
   // Recorded under a moving name before addresses were resolved: fixed at capture, but the address does not name it,
   // whole or by a prefix after its last colon.
   const tail = e.address.slice(e.address.lastIndexOf(":") + 1);
   const moving = e.version !== undefined && !e.address.includes(e.version) && !(tail && e.version.startsWith(tail)) ? "; unpinned evidence" : "";
-  return `${e.address} ${e.hash.slice(0, 7)} ${e.what}${e.version !== undefined ? ` at ${e.version}` : ""}${from}${moving}`;
+  return [`${e.address} ${e.hash.slice(0, 7)} ${e.what}${e.version !== undefined ? ` at ${e.version}` : ""}${from}${moving}`,
+    ...(typeof p === "object" ? facts(p.note).map(f => `  ${f}`) : [])];
 }
 
-/** Top down: the ask, each line, the iterations and judgements that speak to it, their evidence; then what was closed not used. */
+/**
+ * Top down: whether the item is done and why not; the ask; each line, the iterations and judgements that speak to it,
+ * their evidence; then the used iterations that speak to no line, and what was closed not used.
+ */
 export function trace(state: State, records: LkRecord[]): string {
   const pos = new Map(records.map((r, i) => [r.id, i]));
   const byId = new Map(records.map(r => [r.id, r]));
-  const out = [state.outcome.ask, `  version ${state.outcome.id}, ${state.outcome.approved ? "approved" : "not approved"}${state.done ? ", done" : ""}`];
+  const where = (i: IterState) => `${i.closed?.as ?? "open"}, ${i.status}`;
+  const why = [
+    ...(state.outcome.approved ? [] : ["the outcome is not approved"]),
+    ...state.lines.filter(l => l.status !== "delivered").map(l => `${l.line.id} ${l.status}`),
+    ...state.iterations.filter(i => i.used && !(i.closed?.as === "done" && i.status === "clean")).map(i => `${i.iteration.id} ${where(i)}`),
+  ];
+  const out = [state.done ? "Done" : `Not done: ${why.join("; ")}`, state.outcome.ask,
+    `  version ${state.outcome.id}, ${state.outcome.approved ? "approved" : "not approved"}`];
+  const spoke = new Set<string>();
   for (const { line, status } of state.lines) {
     out.push(`  ${line.id} ${line.text}: ${status}`);
     const speak = latest(records.filter((r): r is Judgement => r.kind === "judgement" && r.judge.kind !== "check"
       && (pos.get(r.id) ?? -1) > (pos.get(line.set) ?? -1) && r.lines.some(s => s.id === line.id && s.says !== "not-yet")), pos);
     for (const it of state.iterations.filter(i => i.used && speak.some(j => j.iteration === i.iteration.id))) {
-      out.push(`    ${it.iteration.id} ${it.iteration.title}: ${it.closed?.as ?? "open"}, ${it.status}`);
+      spoke.add(it.iteration.id);
+      out.push(`    ${it.iteration.id} ${it.iteration.title}: ${where(it)}`);
       for (const j of speak.filter(j => j.iteration === it.iteration.id)) {
         out.push(`      ${judge(j)}: ${j.status}, says ${j.lines.find(s => s.id === line.id)!.says}${j.unpinned ? `, unpinned: ${j.unpinned}` : ""}`);
         for (const id of j.evidence) {
           const e = byId.get(id);
-          out.push(`        ${e?.kind === "evidence" ? shown(records, e) : `${id}: not readable`}`);
+          out.push(...(e?.kind === "evidence" ? shown(records, e) : [`${id}: not readable`]).map(l => `        ${l}`));
         }
       }
     }
   }
+  const other = state.iterations.filter(i => i.used && !spoke.has(i.iteration.id));
+  out.push("Other iterations", ...(other.length ? other.flatMap(i => [`  ${i.iteration.id} ${i.iteration.title}: ${where(i)}`,
+    ...i.judgements.map(id => byId.get(id) as Judgement).map(j => `    ${judge(j)}: ${j.status}`)]) : ["  (none)"]));
   out.push("Closed, not used", ...(state.notUsed.length ? state.notUsed.map(n => `  ${n.iteration.id} ${n.iteration.title}: ${n.why}`) : ["  (none)"]));
   return out.join("\n");
 }

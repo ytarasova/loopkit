@@ -228,13 +228,17 @@ export function createLoopkit(ports: Ports, over: Focus = {}): Loopkit {
         // It closes when its derived status is clean: its own counted judgements (a person's that stands over the
         // model's), its parts, and the join judged after they closed.
         const s = await stateOf(records, skipped), it = s.iterations.find(i => i.iteration.id === iteration.id)!;
-        if (it.status !== "clean") {
+        // The root closes done only with every line delivered: once closed it is not judged again, so a line left
+        // short could never be delivered.
+        const short = iteration.parents.length ? [] : s.lines.filter(l => l.status !== "delivered").map(l => `${l.line.id}: ${l.status}`);
+        if (it.status !== "clean" || short.length) {
           const counted = records.filter((r): r is Judgement => r.kind === "judgement" && it.judgements.includes(r.id));
           const findings = counted.filter(j => j.status !== "clean").flatMap(j => j.findings.map(f => `${j.judge.name} (${j.status}): ${f}`));
           if (it.own === "stale") findings.push("stale: evidence judged here has changed since it was added; add it again");
           for (const c of s.iterations.filter(c => it.children.includes(c.iteration.id) && c.status !== "clean"))
             findings.push(`part ${c.iteration.id} ${c.iteration.title}: ${c.status}`);
-          return { findings: findings.length ? findings : [`the iteration is ${it.status}`] };
+          if (it.status !== "clean" && !findings.length) findings.push(`the iteration is ${it.status}`);
+          return { findings: [...findings, ...short] };
         }
         ({ iteration, chose } = toClose(records, as, why, iteration.id));   // still open, with no open part
       }

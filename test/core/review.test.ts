@@ -116,7 +116,8 @@ test("iter close: with no evidence a person's clean judgement does not close it"
   await k.person.personReview([], ["d1"]);
   const r = await k.lk.closeIteration("done", "x");
   expect(r.closed).toBeUndefined();
-  expect(r.findings).toEqual(["review (unchecked): nothing to review"]);
+  // The root also names each line not delivered (Task 8): the person's judged nothing, so d1 is stale.
+  expect(r.findings).toEqual(["review (unchecked): nothing to review", "d1: stale"]);
 });
 test("iter close: a check in findings keeps it open whatever the reviews say", async () => {
   const { k } = await reviewed();

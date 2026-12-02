@@ -366,3 +366,52 @@ test("state: a model's review the person overruled does not decide again when ev
   expect(s.lines[0]!.status).toBe("stale");
   expect(s.iterations[0]!.own).toBe("findings");                         // the model's findings stand until judged again
 });
+
+// Fix round 1 (task review).
+test("iter close: the root does not close done while a line is not delivered", async () => {
+  const k = await item(["one", "two"]);
+  k.files.set("spec.md", "v1"); await k.lk.addEvidence("spec.md");
+  k.world.answer = says({ d1: "not-yet", d2: "not-yet" });
+  const r = await k.lk.closeIteration("done", "all of it");
+  expect(r.closed).toBeUndefined();
+  expect(r.findings).toEqual(expect.arrayContaining(["d1: not-yet", "d2: not-yet"]));
+});
+test("iter close: the root does not close done on a contradicted line a later not-yet leaves standing", async () => {
+  const k = await item();
+  k.files.set("spec.md", "v1"); await k.lk.addEvidence("spec.md");
+  k.world.answer = says({ d1: "contradicted" });
+  await k.lk.modelReview();
+  k.world.answer = says({ d1: "not-yet" });
+  const r = await k.lk.closeIteration("done", "all of it");
+  expect(r.closed).toBeUndefined();
+  expect(r.findings).toContain("d1: findings");
+});
+test("state: a later check run stamped in the same millisecond as an earlier one does not bring back its dropped row", async () => {
+  const k = await item();
+  const row = (name: string) => ({ name, tool: "fake", run: ["t"], when: ["src/**"] });
+  k.files.set(".loopkit/config.json", JSON.stringify({ checks: [row("unit"), row("lint")] })); k.files.set("src/a.ts", "1");
+  k.files.set("spec.md", "v1"); await k.lk.addEvidence("spec.md");
+  k.world.run = { code: 1, stdout: "(fail) x", stderr: "", timedOut: false };
+  const [unit] = await k.lk.check();
+  k.world.answer = says({});
+  await k.lk.modelReview();
+  // A second writer's run, one row only, written in the same millisecond as the first.
+  await k.store.append((await k.lk.focus()).item!, [{ ...unit!, id: "j-late", status: "clean", findings: [] }]);
+  expect((await root(k)).own).toBe("clean");
+});
+test("trace: starts with whether the item is done and why, shows provenance facts as fields, and lists iterations that speak to no line", async () => {
+  const k = await item();
+  k.world.note = JSON.stringify({ sessions: [{ id: "s1", tool: "agent-x", model: "m1" }], lines: ["src/a.ts s1::t1 1-5,9"], humans: 0 });
+  await k.lk.startIteration("build it");
+  await k.lk.addEvidence("commit:abc123");
+  k.world.answer = says({ d1: "delivered" });
+  await k.lk.modelReview();
+  await k.lk.startIteration("tidy up");
+  const t = await k.lk.trace();
+  expect(t.split("\n")[0]).toMatch(/^Not done: .*(open|not clean)/);
+  expect(t).toContain("sessions: s1 (agent-x m1)");
+  expect(t).toContain("src/a.ts 1-5,9");
+  expect(t).toContain("humans: 0");
+  expect(t).not.toContain('{"sessions"');
+  expect(t.slice(t.indexOf("Other iterations"))).toContain("tidy up");
+});
