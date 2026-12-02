@@ -36,10 +36,12 @@ export const log = (proc: Proc, line: string) => proc.run(["sh", "-c", 'd="$(git
   { input: `${new Date().toISOString()} ${line}\n` });
 /**
  * Whether a CI marker is set in the environment the session's programs inherit. $.env.get takes only names spelled out,
- * so the CLI's one table (CI_MARKERS) is read through `printenv`, which prints the value of each one set and nothing
- * else (exit 1 when some are unset). Read once per load. printenv not run (exit above 1): CI, for want of knowing.
+ * so the CLI's one table (CI_MARKERS) is read through `printenv`, one name at a time (the BSD printenv of macOS reads
+ * only its first), which prints the value of each one set and nothing else. The names go in as arguments, never into
+ * the script. Read once per load. The script not run: CI, for want of knowing.
  */
-const inCI = (proc: Proc) => ci ??= proc.run(["printenv", ...CI_MARKERS]).then(r => r.code > 1 || r.stdout.split("\n").some(l => l.trim() !== ""));
+const inCI = (proc: Proc) => ci ??= proc.run(["sh", "-c", 'for k do printenv "$k"; done; exit 0', "sh", ...CI_MARKERS])
+  .then(r => r.code !== 0 || r.stdout.split("\n").some(l => l.trim() !== ""));
 /**
  * Whether a person drives this session (Ports.interactive): it draws somewhere (a terminal, Desktop; a `-p` run or the
  * SDK draws nowhere, with no person present) and no CI marker is set.

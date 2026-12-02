@@ -18,9 +18,11 @@ function fakeRepo(files: Record<string, string> = {}, root = "/repo", share?: { 
   const refs = { get: (r: string) => mine(r).get(r), set: (r: string, v: string) => mine(r).set(r, v), keys: () => db.refs.keys() };
   const inside = (p: string) => p.slice(root.length + 1);   // a path under the top, from the top
   // costUsd: the session's whole cost. state: what the host holds for the session, kept through a reload of the mod.
-  // agents: what $.agent.list answers. base: origin/main is known, its tree holds no file, so no blueprint was ever accepted.
-  // ci: a CI marker is set in the environment the session's programs inherit. surfaces: where the session draws (none: -p).
-  const world = { tests: PASS, written: [] as string[], costUsd: 0.25, state: new Map<string, unknown>(), stateDown: false, setDown: false, session: "s1", served: true, base: false, ci: false,
+  // agents: what $.agent.list answers. base: origin/main is known (none is ever accepted here); its tree holds no blueprint,
+  // or, given as text, that blueprint. ci: a CI marker is set in the environment the session's programs inherit.
+  // surfaces: where the session draws (none: -p).
+  const world = { tests: PASS, written: [] as string[], costUsd: 0.25, state: new Map<string, unknown>(), stateDown: false, setDown: false, session: "s1", served: true,
+    base: false as boolean | string, ci: false,
     surfaces: ["terminal"] as string[],
     agents: [] as { id: string; cwd: string; status: string; parentId?: string }[] };
   const put = (text: string) => { const id = `o${++db.n}`; objects.set(id, text); return id; };
@@ -39,6 +41,11 @@ function fakeRepo(files: Record<string, string> = {}, root = "/repo", share?: { 
     if (c === "rev-parse --show-toplevel") return out(0, root);
     if (c === "rev-parse --show-toplevel --show-prefix") return out(0, `${root}\n${cwd && cwd !== root ? `${inside(cwd)}/` : ""}\n`);
     if (c === "rev-parse --path-format=absolute --git-common-dir") return out(0, "/repo/.git");
+    if (c === "rev-parse -q --verify base0:.loopkit/blueprint.json" && typeof world.base === "string") {
+      const id = h(world.base);   // by its content, as git names a blob: the same blueprint has one hash in every repo
+      objects.set(id, world.base);
+      return out(0, id);
+    }
     if (c.startsWith("rev-parse -q --verify ")) { const r = refs.get(a[3]!.replace("^{commit}", "")); return r ? out(0, r) : out(1); }
     if (c.startsWith("cat-file blob ")) { const b = blob(a[2]!); return b === undefined ? out(128, "", "no such object") : out(0, b); }
     if (c === "hash-object -w --stdin") return out(0, put(input));
@@ -60,7 +67,7 @@ function fakeRepo(files: Record<string, string> = {}, root = "/repo", share?: { 
   const proc: Proc = { async run(argv, opts = {}) {
     const [cmd, ...a] = argv;
     if (cmd === "git") return git(a.filter((x, i) => x !== "-c" && a[i - 1] !== "-c"), opts.input ?? "", (opts as { cwd?: string }).cwd);
-    if (cmd === "printenv") return world.ci ? out(1, "true\n") : out(1);   // the CI markers set, of those named: one, or none
+    if (cmd === "sh" && a[1]?.includes("printenv")) return out(0, world.ci ? "true\n" : "");   // the CI markers set, of those named: one, or none
     if (cmd === "env") return git(a.slice(a.indexOf("git") + 1), "");   // env VAR=value... git <args>
     if (cmd === "test") return out(a[0] === "-e" && inside(a[1]!) in files ? 0 : 1);
     if (cmd === "realpath") return out(0, a[0] === "." ? root : a[0]!);
@@ -497,9 +504,10 @@ test("mod: loopkit fire turn-end from a plain shell writes the judgement the mod
   const files = { ".loopkit/blueprint.json": BLUEPRINT, "src/a.ts": "1" };
   const byMod = fakeRepo({ ...files }), byShell = fakeRepo({ ...files });
   engine(on, byMod);
-  for (const r of [byMod, byShell]) { await outside(r).newItem("ask", ["one"]); r.world.tests = FAIL; }
+  // The blueprint is the base's, so it judges wherever no person drives: an agent's plain shell here.
+  for (const r of [byMod, byShell]) { r.world.base = BLUEPRINT; await outside(r).newItem("ask", ["one"]); r.world.tests = FAIL; }
   await $.turn.complete(turn);
-  expect((await runCommand(outside(byShell, AGENT, true), ["fire", "turn-end"])).code).toBe(0);
+  expect((await runCommand(outside(byShell), ["fire", "turn-end"])).code).toBe(0);
   const judged = async (r: ReturnType<typeof fakeRepo>) => {
     const all = await records(r), j = all.findLast(x => x.kind === "judgement")! as Record<string, unknown> & { evidence: string[] };
     const e = all.find(x => x.id === j.evidence[0]) as { what: string; hash: string };
