@@ -1,0 +1,29 @@
+mod/serve/serve.ts
+  s_92506c86bcef8d::t_99214061fb5394 5-7,9-18,21-22,24-26,28,32-33,35-36,45-48,50,58-60,63-64,67-68,70-72
+test/mod/serve.test.ts
+  s_92506c86bcef8d::t_a723b8b72101e5 2-3,13-23,26-39,43,47,49-52
+mod/hooks/draw.ts
+  s_92506c86bcef8d::t_710e84ebe5763d 39-40,42-43
+mod/hooks/core.js
+  s_92506c86bcef8d::t_68f7e4d95cce09 2356,2411-2412,2466,2498
+mod/hooks/loopkit.test.ts
+  s_92506c86bcef8d::t_e97fc4269ceb58 10,57,217
+src/adapters/report-page.ts
+  s_92506c86bcef8d::t_b584a0957fdaf8 366,421-422,476,508
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "8462bb1a75c6f0aba5980860e95e360a40f12118",
+  "prompts": {},
+  "sessions": {
+    "s_92506c86bcef8d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c6473c54-1d84-46bc-a39f-21c91d3abab8",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
