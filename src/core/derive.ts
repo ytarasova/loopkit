@@ -243,7 +243,7 @@ export function derive(records: LkRecord[], now: Now): State {
     ...(now.differs ? [NEED.differs(now.differs.what, now.differs.hash, now.accepted)]
       // The history flag clears on a person's decision about the blueprint here, or an acceptance in any item, after the change.
       : before && !decisions.some(d => d.by.kind === "person" && at(d.id) > at(before.id) && d.about === "blueprint")
-        && !(now.accepted && Date.parse(now.accepted.at) > Date.parse(before.at)) ? [NEED.changed()] : []),
+        && !(now.accepted && Date.parse(now.accepted.at) > Date.parse(before.at)) ? [NEED.changed(now.blueprint)] : []),
     ...(now.skipped ? [NEED.unreadable(now.skipped)] : []),
     ...suspect.map(u => NEED.charge(u.id, u.costUsd, bound)),
   ];

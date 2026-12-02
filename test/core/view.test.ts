@@ -2,10 +2,10 @@ import { expect, test } from "bun:test";
 import { report } from "../../src/core/report";
 import { view } from "../../src/core/view";
 import { everyState } from "../support/fixture";
-import { kit } from "../support/kit";
+import { kit, says } from "../support/kit";
 import { reworkSaid } from "../../src/core/words";
 import * as W from "../../src/core/words";
-import { eta } from "../../src/core/screen";
+import { statusLine } from "../../src/adapters/terminal";
 
 const fixture = async () => {
   const k = await everyState();
@@ -91,7 +91,7 @@ test("view: Needs you rows come as fields from the core, one plain line each; th
   const accept = W.NEED.decision("1.k1", "an agent", "blueprint", W.acceptBlueprint("8d68aa"));
   expect([accept.kind, accept.what, accept.command]).toEqual(["blueprint", "Accept the blueprint (hash 8d68aa)", "loopkit decide blueprint accept:8d68aa --why <text>"]);
   for (const n of [accept, W.NEED.person("d2", "two"), W.NEED.changed(), W.NEED.unreadable(2), W.NEED.charge("1.u3", 40, 25)])
-    expect([n.what.includes("\n"), n.what.startsWith("decision ")]).toEqual([false, false]);
+    expect([n.what.includes("\n"), n.what.startsWith("decision "), n.command?.includes("<what>")]).toEqual([false, false, n.command === undefined ? undefined : false]);
 });
 
 test("view: a line, a judgement and an iteration out of date say why; the time left is the status line's words", async () => {
@@ -100,9 +100,23 @@ test("view: a line, a judgement and an iteration out of date say why; the time l
   expect([d3.status, d3.cause]).toEqual(["stale", "the work changed since it was reviewed"]);   // stored as before; the cause in words
   expect(v.judgements.find(j => j.id === d3.by)!.cause).toBe("the work changed since it was reviewed");
   expect(it("Audit log").cause).toMatch(/^the work changed since it was (reviewed|checked)$/);
-  const ms = eta(await k.lk.state(), await k.records());
-  expect(v.numbers.eta).toBe(ms === undefined ? undefined : W.left(ms));
+  // The time left is the status line's own: the same facts, the same words.
+  const facts = await k.lk.status();
+  expect(facts.etaMs).toBeGreaterThan(0);
+  expect(v.numbers.eta).toBe(W.left(facts.etaMs!));
+  expect(statusLine(facts, { width: 200, now: Date.now() }).flat().map(s => s.text).join("")).toContain(v.numbers.eta!);
   expect(await k.lk.brief()).toContain("d3 the reset is logged for audit: ⟳ out of date: the work changed since it was reviewed");
+});
+
+test("view: no time left is shown once every line is delivered", async () => {
+  const k = kit();
+  await k.lk.newItem("ask", ["one"]);
+  await k.lk.startIteration("part");
+  k.files.set("spec.md", "v1"); await k.lk.addEvidence("spec.md");
+  k.world.answer = says({ d1: "delivered" });
+  await k.lk.modelReview();
+  const v = view(await k.lk.state(), await k.records());
+  expect([v.numbers.outcome.delivered, v.numbers.outcome.total, v.numbers.eta]).toEqual([1, 1, undefined]);
 });
 
 test("view: the four numbers say what they count, and the timeline adds up the cost record by record", async () => {

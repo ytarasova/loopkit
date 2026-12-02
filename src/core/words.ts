@@ -124,7 +124,6 @@ export const sameKind = (kind: string) => `the same as ${kindOf(kind)} above`;
 export const engagedAs = (kind: string, on: string[], mode: keyof typeof MODE) => `(${kindOf(kind)}), on ${on.join(", ")}, ${MODE[mode]}`;
 export const verified = (when: string) => `verified ${when}`;
 export const VERIFYING = "verifying…";
-export const reworkRounds = (n: number) => plural(n, "rework round");
 /** Rework as the page says it, in words (owner, 2026-12-02): "88 rounds of findings sent back; 1 approach dropped". */
 export const reworkSaid = (rounds: number, notUsed: number) => `${plural(rounds, "round")} of findings sent back; ${plural(notUsed, "approach", "approaches")} dropped`;
 /** What the time counts: from the first record, to done or to now. */
@@ -281,6 +280,8 @@ export type Need = { kind: keyof typeof NEED_KIND; what: string; command?: strin
 /** The chip a Needs you row wears. */
 export const NEED_KIND = { approve: "approve", review: "review", decision: "decision", blueprint: "blueprint", records: "records", charge: "charge" } as const;
 const ACCEPT = (hash: string) => `loopkit decide ${SUBJECT} ${acceptBlueprint(hash)} --why <text>`;
+/** A long hash as one plain line names it, shortened in the middle: "8d68…f344"; the command carries it whole. */
+export const shortHash = (h: string) => h.length > 12 ? `${h.slice(0, 4)}…${h.slice(-4)}` : h;
 /** Each kind of Needs you row, in fields and as its sentence. */
 export const NEED = {
   approve: (version: string): Need => ({ kind: "approve", what: `Approve outcome version ${version}`, command: `loopkit item approve --version ${version}`,
@@ -291,16 +292,16 @@ export const NEED = {
   decision: (id: string, by: string, about: string, what: string): Need => {
     const hash = about === SUBJECT && what.startsWith(acceptBlueprint("")) ? what.slice(acceptBlueprint("").length) : undefined;
     return hash !== undefined
-      ? { kind: "blueprint", what: `Accept the blueprint (hash ${hash})`, command: ACCEPT(hash), why: `${by} decided to accept it (${id}); only a person accepts the blueprint`, path: id, text: agentDecision(id, by, about, what) }
+      ? { kind: "blueprint", what: `Accept the blueprint (hash ${shortHash(hash)})`, command: ACCEPT(hash), why: `${by} decided to accept it (${id}); only a person accepts the blueprint`, path: id, text: agentDecision(id, by, about, what) }
       : { kind: "decision", what: `Confirm or overturn ${by}'s decision about ${about}: ${what}`, command: `loopkit decide ${id} confirm --why <text>`,
         why: `a decision about the ${about} waits on a person; one by ${by} decides nothing there`, path: id, text: agentDecision(id, by, about, what) };
   },
-  lost: (hash: string, judges: (typeof LOST_JUDGES)[keyof typeof LOST_JUDGES]): Need => ({ kind: "blueprint", what: `Accept a blueprint: the one accepted last (hash ${hash}) cannot be read`,
-    command: ACCEPT("<hash>"), why: `until a person accepts one, ${judges} judges`, text: blueprintLost(hash, judges) }),
-  differs: (what: string, hash: string, accepted?: { item: string; path: string }): Need => ({ kind: "blueprint", what: `Accept the blueprint (hash ${hash})`, command: ACCEPT(hash),
+  lost: (hash: string, judges: (typeof LOST_JUDGES)[keyof typeof LOST_JUDGES]): Need => ({ kind: "blueprint", what: `Accept a blueprint: the one accepted last (hash ${shortHash(hash)}) cannot be read`,
+    why: `until a person accepts one, ${judges} judges; accept the blueprint to use by its hash: ${ACCEPT("<hash>")}`, text: blueprintLost(hash, judges) }),
+  differs: (what: string, hash: string, accepted?: { item: string; path: string }): Need => ({ kind: "blueprint", what: `Accept the blueprint (hash ${shortHash(hash)})`, command: ACCEPT(hash),
     why: `the working blueprint differs from the blueprint in use (${what}); until a person accepts it, its modules give feedback that counts for nothing${accepted ? `; the one in use was ${acceptedAt(accepted)}` : ""}`,
     text: blueprintDiffers(what, hash, accepted) }),
-  changed: (): Need => ({ kind: "blueprint", what: "Accept the changed blueprint", command: `loopkit decide ${SUBJECT} <what> --why <text>`,
+  changed: (hash?: string): Need => ({ kind: "blueprint", what: `Accept the changed blueprint${hash ? ` (hash ${shortHash(hash)})` : ""}`, command: ACCEPT(hash ?? "<hash>"),
     why: "the blueprint changed; it takes effect once a person accepts it", text: BLUEPRINT_CHANGED }),
   unreadable: (n: number): Need => ({ kind: "records", what: `${plural(n, "record")} cannot be read`, why: "loopkit leaves them out of everything it shows; look at the store",
     text: `${n} unreadable records` }),

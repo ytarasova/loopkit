@@ -50,8 +50,7 @@ test("report: numbers show outcome, rework, time and cost", async () => {
   const numbers = (await k.lk.report("md")).slice((await k.lk.report("md")).indexOf("## Numbers"));
   for (const label of ["Outcome", "Rework", "Time", "Cost"]) expect(numbers).toContain(label);
   const rework = numbers.split("\n").find(l => l.includes("Rework"))!;
-  expect(rework).toContain(`1 ${W.MARK["not-used"].word}`);
-  expect(rework).toContain(W.reworkRounds(1));
+  expect(rework).toContain(W.reworkSaid(1, 1));   // in words, the same as the page (owner, 2026-12-02)
   expect(numbers).toContain("$0.01");
 });
 
