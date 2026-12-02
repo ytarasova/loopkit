@@ -137,12 +137,30 @@ test("config: parseConfig reads the rows and the model argv; null gives no check
   expect(parseConfig(JSON.stringify({ checks: [{ name: "x", tool: "t", run: ["x"], when: [], timeoutMs: 5 }] })).checks[0]!.timeoutMs).toBe(5);
 });
 test("config: empty, unparseable or malformed text gives no checks and the reason", () => {
-  for (const text of ["", "  ", "{", "[]", JSON.stringify({ checks: [{ name: "x", tool: "t", run: [], when: [] }] }),
-    JSON.stringify({ checks: [], model: { argv: "claude" } })]) {
+  for (const text of ["", "  ", "{", "[]", JSON.stringify({ checks: [], model: { argv: "claude" } })]) {
     const c = parseConfig(text);
     expect(c.checks).toEqual([]);
     expect(c.unreadable).toBeTruthy();
   }
+  // A malformed row is refused alone (fable-spec §7); it no longer voids the whole blueprint.
+  const c = parseConfig(JSON.stringify({ checks: [{ name: "x", tool: "t", run: [], when: [] }] }));
+  expect(c).toMatchObject({ checks: [], refused: [{ name: "x" }] });
+  expect(c.unreadable).toBeUndefined();
+});
+test("check: a blueprint with one malformed row runs the others; the bad one is one unchecked judgement naming it", async () => {
+  const k = kit(); src(k);
+  const good = { name: "tests", tool: "fake", run: ["t"], when: ["src/**"] };
+  k.files.set(".loopkit/config.json", JSON.stringify({ checks: [good, { name: "lint", tool: "fake", run: [], when: ["src/**"] }],
+    floor: [{ name: "odd", uses: "check", on: "close" }] }));
+  await k.lk.newItem("ask", ["one"]);
+  const js = await k.lk.check();
+  expect(js.map(j => [j.judge.name, j.status])).toEqual([["tests", "clean"], ["lint", "unchecked"], ["odd", "unchecked"]]);
+  expect(js[1]!.findings).toEqual(["lint needs name, tool, a non-empty run, when, and a positive timeoutMs if any"]);
+  expect(js[2]!.findings).toEqual(["odd: on is a list of triggers, each a name or { on: <name> }"]);
+  const before = (await k.records()).length;
+  expect((await k.lk.check()).map(j => j.status)).toEqual(["clean", "unchecked", "unchecked"]);   // all stand: nothing new
+  expect((await k.records()).length).toBe(before);
+  expect((await k.lk.state()).iterations[0]!.own).toBe("unchecked");
 });
 test("check: an unreadable config is one unchecked judgement, never no checks", async () => {
   const k = kit(); src(k);
@@ -242,7 +260,7 @@ test("check: findings are capped at 50 lines plus how many more, each line cut a
   const [j] = await k.lk.check();
   expect(j!.findings).toHaveLength(51);
   expect(j!.findings.at(-1)).toBe("and 10 more");
-  expect(j!.findings[0]!.length).toBe(303);
+  expect((j!.findings[0] as string).length).toBe(303);
   expect((await k.records()).find(r => r.id === j!.id)).toMatchObject({ findings: j!.findings });
   k.files.set("src/a.ts", "2");
   expect((await k.lk.turnEnd()).send!.split("\n").length).toBeLessThan(60);

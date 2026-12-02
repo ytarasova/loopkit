@@ -1,14 +1,15 @@
 import { attention } from "./brief";
 import { unpinned, type State, type Status } from "./derive";
 import { authorOf, factsOf, type Author, type Facts } from "./evidence";
-import type { Actor, Evidence, Judgement, LkRecord, Says } from "./records";
-import { COST_COUNTS, done, findings, MARK, RECORDED, reworkRounds, sinceFirst, usd, VOCABULARY } from "./words";
+import { findingsOf, type Actor, type Evidence, type Judgement, type LkRecord, type Says } from "./records";
+import { COST_COUNTS, done, findings, judgeName, MARK, RECORDED, reworkRounds, sinceFirst, usd, VOCABULARY } from "./words";
 
 type Who = { kind: Actor["kind"]; name: string };
 export type ViewProvenance = ({ source: string } & Facts) | { source: string; note: string } | "unchecked";
 export type ViewEvidence = { id: string; iteration: string; at: string; by: Who; what: string; address: string; hash: string;
   version?: string; note?: string; author: Author; unpinned: boolean; provenance?: ViewProvenance };
 export type ViewJudgement = { id: string; iteration: string; at: string; by: Who; judge: { kind: Judgement["judge"]["kind"]; name: string };
+  name: string;       // the judge as a person reads it (words.ts judgeName)
   status: Judgement["status"]; findings: string[]; extras: string[]; lines: Says[]; evidence: string[]; ms: number;
   costUsd?: number; unpinned?: string; startedBy?: Judgement["startedBy"];
   counted: boolean;   // one its iteration's status is made of; the others are history
@@ -86,8 +87,8 @@ export function view(state: State, records: LkRecord[]): View {
       ...(closed && { closed: { id: closed.id, as: closed.as, ...(closed.why !== undefined && { why: closed.why }), at: closed.at, by: who(closed.by) } }),
       judgements: judgements.filter(j => j.iteration === i.id).map(j => j.id),
       evidence: evidence.filter(e => e.iteration === i.id).map(e => e.id) })),
-    judgements: judgements.map(j => ({ id: j.id, iteration: j.iteration, at: j.at, by: who(j.by), judge: { ...j.judge }, status: j.status,
-      findings: j.findings, extras: j.extras, lines: j.lines, evidence: j.evidence, ms: j.ms,
+    judgements: judgements.map(j => ({ id: j.id, iteration: j.iteration, at: j.at, by: who(j.by), judge: { ...j.judge }, name: judgeName(j), status: j.status,
+      findings: findingsOf(j).map(f => f.text), extras: j.extras, lines: j.lines, evidence: j.evidence, ms: j.ms,
       ...(j.costUsd !== undefined && { costUsd: j.costUsd }), ...(j.unpinned && { unpinned: j.unpinned }), ...(j.startedBy && { startedBy: j.startedBy }),
       counted: counted.has(j.id), stale: stale.has(j.id) })),
     evidence: evidence.map(e => {

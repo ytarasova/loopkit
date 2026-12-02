@@ -1,36 +1,45 @@
 import type { ProcResult, Reader } from "./ports";
-import type { Decision, Evidence, Judgement, Outcome } from "./records";
+import { findingsOf, type Decision, type Evidence, type Judgement, type Outcome } from "./records";
 
 export type CheckRow = { name: string; tool: string; run: string[]; when: string[]; timeoutMs?: number };  // tool names a key of ports.readers
 // turnCostBoundUsd: one turn costing more than this is recorded but shown under Needs you (default TURN_COST_BOUND_USD).
-export type Config = { checks: CheckRow[]; model: { argv: string[] }; turnCostBoundUsd?: number };
+// floor: the blueprint's rows as written, read by floor(); refused: each check row not usable, refused alone.
+export type Config = { checks: CheckRow[]; model: { argv: string[] }; turnCostBoundUsd?: number;
+  floor?: unknown[]; refused?: { name: string; why: string }[] };
 export const TURN_COST_BOUND_USD = 25;
 
 export const TIMEOUT_MS = 600000;
-const strings = (x: unknown, nonEmpty = false): x is string[] =>
+export const strings = (x: unknown, nonEmpty = false): x is string[] =>
   Array.isArray(x) && x.every(s => typeof s === "string") && (!nonEmpty || x.length > 0);
 const isRow = (r: Record<string, unknown>) => typeof r.name === "string" && typeof r.tool === "string"
   && strings(r.run, true) && strings(r.when) && (r.timeoutMs === undefined || (typeof r.timeoutMs === "number" && r.timeoutMs > 0));
 
 /**
- * The one reader of the floor config. Null (no config) gives no checks and no model. Empty, unparseable or malformed
- * text gives no checks, no model and `unreadable`, the reason, so the caller can judge it unchecked.
+ * The one reader of the floor config. Null (no config) gives no checks and no model. Empty or unparseable text, or a
+ * part that is not of its type, gives no checks, no model and `unreadable`, the reason, so the caller can judge it
+ * unchecked. A malformed check row is refused alone: it is left out of `checks` and named in `refused`.
  */
 export function parseConfig(text: string | null): Config & { unreadable?: string } {
   const none = (unreadable?: string) => ({ checks: [], model: { argv: [] }, ...(unreadable !== undefined && { unreadable }) });
   if (text === null) return none();
   if (!text.trim()) return none("empty");
-  let c: { checks?: unknown; model?: { argv?: unknown }; turnCostBoundUsd?: unknown };
+  let c: { checks?: unknown; floor?: unknown; model?: { argv?: unknown }; turnCostBoundUsd?: unknown };
   try { c = JSON.parse(text); } catch (e) { return none((e as Error).message); }
   if (typeof c !== "object" || c === null || Array.isArray(c)) return none("not an object");
   const checks = c.checks ?? [], argv = c.model?.argv ?? [];
   if (!Array.isArray(checks)) return none("checks is not a list");
-  const bad = checks.findIndex(r => typeof r !== "object" || r === null || !isRow(r));
-  if (bad >= 0) return none(`check ${bad + 1} needs name, tool, a non-empty run, when, and a positive timeoutMs if any`);
+  if (c.floor !== undefined && !Array.isArray(c.floor)) return none("floor is not a list");
   if (!strings(argv)) return none("model.argv is not a list of strings");
   const bound = c.turnCostBoundUsd;
   if (bound !== undefined && !(typeof bound === "number" && bound > 0)) return none("turnCostBoundUsd is not a positive number");
-  return { checks: checks as CheckRow[], model: { argv }, ...(bound !== undefined && { turnCostBoundUsd: bound }) };
+  const good = checks.filter(r => typeof r === "object" && r !== null && isRow(r)) as CheckRow[];
+  const refused = checks.flatMap((r, i) => {
+    if (good.includes(r)) return [];
+    const name = typeof r?.name === "string" && r.name ? r.name : `check ${i + 1}`;
+    return [{ name, why: `${name} needs name, tool, a non-empty run, when, and a positive timeoutMs if any` }];
+  });
+  return { checks: good, model: { argv }, ...(bound !== undefined && { turnCostBoundUsd: bound }),
+    ...(c.floor !== undefined && { floor: c.floor as unknown[] }), ...(refused.length && { refused }) };
 }
 
 export const MAX_FINDINGS = 50, MAX_CHARS = 300;
@@ -50,7 +59,7 @@ export function matches(pattern: string, path: string): boolean {
  * What a row's run says. Decided here before any reader: a timed-out run and a program not found (exit 127) are
  * unchecked with the reason. The tool's reader reads every other run.
  */
-export function verdict(row: CheckRow, r: ProcResult, read: Reader): { status: Judgement["status"]; findings: string[] } {
+export function verdict(row: Pick<CheckRow, "name" | "run" | "timeoutMs">, r: ProcResult, read: Reader): ReturnType<Reader> {
   if (r.timedOut) return { status: "unchecked", findings: [`${row.name}: timed out after ${row.timeoutMs ?? TIMEOUT_MS} ms`] };
   if (r.code === 127) return { status: "unchecked", findings: [`${row.name}: ${r.stderr.trim() || `${row.run[0]}: not found`}`] };
   return read(r);
@@ -65,7 +74,7 @@ export const same = (a: string[], b: string[]) => a.length === b.length && a.eve
 export function prompt(judged: Judgement[]): string | undefined {
   const sent = judged.filter(j => j.status !== "clean");
   if (!sent.length) return undefined;
-  return ["loopkit checks are not clean:", ...sent.flatMap(j => [`${j.judge.name} (${j.status}):`, ...j.findings.map(f => `  ${f}`)])].join("\n");
+  return ["loopkit checks are not clean:", ...sent.flatMap(j => [`${j.judge.name} (${j.status}):`, ...findingsOf(j).map(f => `  ${f.text}`)])].join("\n");
 }
 
 // The evidence text sent to the model, shared by every record of one review.
@@ -101,8 +110,8 @@ export function reviewPrompt(o: Outcome, title: string, decisions: Decision[], e
  * The model's answer read as the review asked for it, or the reason it cannot be: not that JSON, or a line id the
  * outcome does not have. One surrounding code fence is allowed.
  */
-export function readReview(text: string, o: Outcome): Pick<Judgement, "status" | "findings" | "lines" | "extras"> {
-  const bad = (why: string) => ({ status: "unchecked" as const, findings: capped([`${why}: ${text.trim().slice(0, 200)}`]), lines: [], extras: [] });
+export function readReview(text: string, o: Outcome): Pick<Judgement, "status" | "lines" | "extras"> & { findings: string[] } {
+  const bad = (why: string) => ({ status: "unchecked" as const, findings: [`${why}: ${text.trim().slice(0, 200)}`], lines: [], extras: [] });
   let a: { lines?: unknown; extras?: unknown; findings?: unknown };
   try { a = JSON.parse(text.trim().replace(/^```(?:json)?\s*\n([\s\S]*)\n```$/, "$1")); } catch { return bad("the model's answer is not the JSON asked for"); }
   const lines = (a as { lines?: unknown })?.lines;
@@ -116,6 +125,6 @@ export function readReview(text: string, o: Outcome): Pick<Judgement, "status" |
   if (twice) return bad(`the model's answer names ${twice.id} more than once`);
   const against = lines.filter(l => l.says === "contradicted").map(l => `${l.id} contradicted${l.note ? `: ${l.note}` : ""}`);
   const findings = [...a.findings.filter(f => f.trim()), ...against];
-  return { status: findings.length ? "findings" : "clean", findings: capped(findings),
+  return { status: findings.length ? "findings" : "clean", findings,
     lines: lines.map(l => ({ id: l.id, says: l.says })), extras: a.extras.filter(x => x.trim()) };
 }

@@ -1,4 +1,4 @@
-import type { Judgement } from "./records";
+import { type Judgement } from "./records";
 /** A status as shown: its word and its mark (with an ascii mark for terminals without the glyphs). */
 export type Shown = {
     word: string;
@@ -82,7 +82,7 @@ export declare const sinceFirst: (isDone: boolean) => "from the first record to 
 export declare const RECORDED = "recorded";
 export declare const COST_COUNTS = "model cost recorded; work without a recorded cost is not in it";
 export declare const ERROR = "error (see /loopkit report)";
-/** A judge's name: a check by its row's name, a model review as "review", a person's as "your review". */
+/** A judge's name: its floor row's name ("review" for the done-when review); a person's as theirs: "your review". */
 export declare const judgeName: (j: Pick<Judgement, "judge">) => string;
 /** A duration, coarse: "<1m", "12m", "1h40m", "3d4h". */
 export declare const dur: (ms: number) => string;

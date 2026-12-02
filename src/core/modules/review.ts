@@ -1,0 +1,55 @@
+import { evidenceUnder, partsOf } from "../evidence";
+import { readReview, REVIEW_CHARS, reviewPrompt } from "../judge";
+import type { Module, Result } from "../module";
+import { current } from "../outcome";
+import type { Decision, Evidence, Iteration } from "../records";
+
+/**
+ * The model's review of the evidence of the iteration and of every used iteration under it, judged against the ask and
+ * the done-when lines. Nothing to review, a failed model or an answer not as asked: unchecked.
+ */
+export const review: Module = {
+  name: "review",
+  job: "asks a model whether the iteration's evidence delivers its done-when lines, against the ask",
+  useWhen: "a part or the whole is about to close: the judgement of what was asked",
+  judge: "model",
+  needs: () => ["store", "vcs", "model"],
+  // It names nothing to compare, so it runs each time its row fires: a model's answer on the same evidence can differ,
+  // and a close asks again.
+  sees: async () => [],
+  async run(ports, { records, iteration: on }) {
+    const o = current(records);
+    // The whole working state is left out: the parts' own evidence is what is judged. Evidence at a fixed version
+    // comes first, then the rest, newest first in each, until the shared budget is spent.
+    const pos = new Map(records.map((r, i) => [r.id, i]));
+    const evidence = evidenceUnder(records, on).filter(e => e.what !== "tree")
+      .sort((a, b) => Number(b.version !== undefined) - Number(a.version !== undefined) || pos.get(b.id)! - pos.get(a.id)!);
+    const sent: string[] = [];
+    const unchecked = (text: string) => ({ status: "unchecked" as const, findings: [{ text }] });
+    let v: Omit<Result, "evidence" | "unpinned">;
+    if (!evidence.length) v = unchecked("nothing to review");
+    else {
+      try {
+        const texts: { e: Evidence; text: string }[] = [];
+        let left = REVIEW_CHARS;
+        for (const e of evidence) {
+          if (left <= 0) { texts.push({ e, text: `(not sent: the evidence budget of ${REVIEW_CHARS} characters is spent)` }); continue; }
+          const text = await ports.artifacts.read(e.address, left).catch((x: Error) => `(cannot be read: ${x.message})`);
+          texts.push({ e, text });
+          sent.push(e.id);
+          left -= text.length;
+        }
+        const title = records.find((r): r is Iteration => r.kind === "iteration" && r.id === on)!.title;
+        const parts = partsOf(records, on);
+        const decisions = records.filter((r): r is Decision => r.kind === "decision" && [r.about, ...r.links].some(x => parts.has(x)));
+        const a = await ports.model.ask(reviewPrompt(o, title, decisions, texts));
+        const r = readReview(a.text, o);
+        v = { ...r, findings: r.findings.map(text => ({ text })), ...(a.costUsd !== undefined && { costUsd: a.costUsd }) };
+      } catch (e) {
+        v = unchecked((e as Error).message);
+      }
+    }
+    const whole = await ports.artifacts.whole();
+    return { ...v, evidence: sent, ...(whole.unpinned !== undefined && { unpinned: whole.unpinned }) };
+  },
+};

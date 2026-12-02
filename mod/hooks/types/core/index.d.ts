@@ -29,6 +29,7 @@ export type Loopkit = {
     addEvidence(address: string, note?: string): Promise<Evidence>;
     doctor(): Promise<Doctor>;
     check(): Promise<Judgement[]>;
+    run(row: string): Promise<Judgement[]>;
     turnEnd(): Promise<{
         send?: string;
         ran?: boolean;

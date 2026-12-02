@@ -1,10 +1,13 @@
-import type { Connector, ConnectorCheck } from "./ports";
-/** The connector kinds each core module reaches the outside world through. */
-export declare const MODULES: Record<string, string[]>;
+import { type Floor } from "./floor";
+import type { Module } from "./module";
+import type { Connector, ConnectorCheck, Ports } from "./ports";
 /** A connector's check; a check that throws is unhealthy, with its message as the detail. */
 export declare function checked(c: Connector): Promise<ConnectorCheck>;
-/** Why a module needing these connector kinds cannot run: the first kind with no healthy connector. Undefined when all have one. */
-export declare function needs(connectors: Connector[], kinds: string[]): Promise<string | undefined>;
+/**
+ * Why a module needing these connectors cannot run: the first need with no healthy connector. A need is a kind, or a
+ * kind and the one connector of it by name. Undefined when all have one.
+ */
+export declare function needs(connectors: Connector[], kinds: ReturnType<Module["needs"]>): Promise<string | undefined>;
 /** The connectors with each check run at most once, however many times it is asked. */
 export declare const once: (connectors: Connector[]) => Connector[];
 export type Doctor = {
@@ -20,11 +23,24 @@ export type Doctor = {
         name: string;
         why?: string;
     }[];
+    rows: {
+        name: string;
+        engaged?: string;
+        why?: string;
+    }[];
     authorship: string;
 };
-/** Each connector (its kind, health and the modules using it), then each module with its status. Each check runs once. */
-export declare function doctorRows(connectors: Connector[]): Promise<Omit<Doctor, "authorship"> & {
+/**
+ * Each connector (its kind, health and the modules using it), each module with its status, then each row of the floor
+ * with its module, triggers, mode and health. Each check runs once.
+ */
+export declare function doctorRows(connectors: Connector[], modules: Module[], floor: Floor): Promise<Omit<Doctor, "authorship"> & {
     once: Connector[];
 }>;
-/** One line per connector, then one per module, then the authorship counts. */
+/**
+ * What doctor reports: each connector, module and row of the floor (doctorRows), then the authorship coverage of the
+ * work item `item` gives. A blueprint that cannot be read is said on its row; a store that cannot be read, on authorship.
+ */
+export declare function doctor(ports: Ports, item: () => Promise<string | undefined>): Promise<Doctor>;
+/** One line per connector, then one per module, then one per floor row, then the authorship counts. */
 export declare const doctorText: (d: Doctor) => string;

@@ -1,4 +1,4 @@
-import type { Close, Decision, Evidence, Iteration, Line, LkRecord, Outcome } from "./records";
+import { type Close, type Decision, type Evidence, type Iteration, type Line, type LkRecord, type Outcome } from "./records";
 import { judgeName } from "./words";
 export type Status = "clean" | "findings" | "stale" | "unchecked" | "not-yet";
 export type LineState = {
@@ -68,6 +68,7 @@ export type Now = {
     floor?: string;
     skipped: number;
     at: Date;
+    rows?: string[];
     turnCostBoundUsd?: number;
 };
 export declare const judge: typeof judgeName;
@@ -78,6 +79,13 @@ export declare const verifiedWord: (s: Status) => string;
 export declare const saysWord: (s: "delivered" | "not-yet" | "contradicted") => string;
 /** Done, composed bottom up from the records and what the artifacts hold now. Order is position in the store. */
 export declare function derive(records: LkRecord[], now: Now): State;
+/**
+ * Why the iteration `id` may not close done, as the close says it; none when it may. It may when its derived status is
+ * clean: its own counted judgements (a person's that stands over the model's), its parts, and the join judged after
+ * they closed. The root also needs every line delivered: once closed it is not judged again, so a line left short
+ * could never be delivered.
+ */
+export declare function refusal(s: State, records: LkRecord[], id: string): string[];
 /** Provenance facts, one a line, when the note is the facts shape; otherwise the note as written, capped. Both traces list these. */
 export declare function facts(note: string): string[];
 /**

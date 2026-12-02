@@ -1,6 +1,6 @@
 import { type State, type Status } from "./derive";
 import { type Author, type Facts } from "./evidence";
-import type { Actor, Judgement, LkRecord, Says } from "./records";
+import { type Actor, type Judgement, type LkRecord, type Says } from "./records";
 import { VOCABULARY } from "./words";
 type Who = {
     kind: Actor["kind"];
@@ -35,6 +35,7 @@ export type ViewJudgement = {
         kind: Judgement["judge"]["kind"];
         name: string;
     };
+    name: string;
     status: Judgement["status"];
     findings: string[];
     extras: string[];

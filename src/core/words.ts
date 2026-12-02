@@ -1,7 +1,7 @@
 // The words loopkit shows a person, in one place: the vocabulary of the concepts' Words table, its "Shown as" column.
 // The status line, the terminal screens, the md report and brief, the summary, the page (through the view) and the
 // mod read them here and nowhere else. A status is always a word with its mark beside it, never a mark alone.
-import type { Judgement } from "./records";
+import { rowName, type Judgement } from "./records";
 
 /** A status as shown: its word and its mark (with an ascii mark for terminals without the glyphs). */
 export type Shown = { word: string; mark: string; ascii: string };
@@ -59,8 +59,8 @@ export const RECORDED = "recorded";
 export const COST_COUNTS = "model cost recorded; work without a recorded cost is not in it";
 export const ERROR = "error (see /loopkit report)";
 
-/** A judge's name: a check by its row's name, a model review as "review", a person's as "your review". */
-export const judgeName = (j: Pick<Judgement, "judge">) => j.judge.kind === "check" ? j.judge.name : j.judge.kind === "model" ? "review" : "your review";
+/** A judge's name: its floor row's name ("review" for the done-when review); a person's as theirs: "your review". */
+export const judgeName = (j: Pick<Judgement, "judge">) => j.judge.kind === "person" ? `your ${rowName(j)}` : rowName(j);
 
 /** A duration, coarse: "<1m", "12m", "1h40m", "3d4h". */
 export const dur = (ms: number) => {

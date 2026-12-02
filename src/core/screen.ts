@@ -4,7 +4,7 @@ import type { Doctor } from "./connectors";
 import { facts, judge, saysWord, unpinned, type IterState, type State, type Status } from "./derive";
 import { authorOf } from "./evidence";
 import { numberRows } from "./view";
-import type { Evidence, Judgement, LkRecord, Outcome } from "./records";
+import { findingsOf, type Evidence, type Judgement, type LkRecord, type Outcome } from "./records";
 
 /**
  * What a command shows a person, as data: no styling, no width. A renderer turns a mark into its glyph and color, lines
@@ -240,7 +240,7 @@ export function pathScreen(state: State, records: LkRecord[], path: string): Scr
     ...ids(W.under, r.parents), ...kv(W.alternativeTo, r.alternativeTo), ...kv(W.started, `${when(r.at)}, ${r.by.name}`)]
     : r.kind === "evidence" ? [...kv(W.address, r.address), ...kv(W.hash, r.hash), ...kv(W.version, r.version), ...kv(W.note, r.why),
       ...kv(W.provenance, r.provenance === undefined ? undefined : r.provenance === "unchecked" ? W.unchecked : r.provenance.source)]
-    : r.kind === "judgement" ? [...r.findings.map(f => ({ mark: r.status === "unchecked" ? "unchecked" as const : "findings" as const, text: one(f) })),
+    : r.kind === "judgement" ? [...findingsOf(r).map(f => ({ mark: r.status === "unchecked" ? "unchecked" as const : "findings" as const, text: one(f.text) })),
       ...r.lines.map(s => ({ cols: [s.id], text: saysWord(s.says) })), ...r.extras.map(x => ({ mark: "stale" as const, cols: [W.extra], text: one(x) })),
       ...ids(W.evidence, r.evidence), ...kv(W.by, `${r.by.name}, ${when(r.at)}`)]
     : r.kind === "decision" ? [...kv(W.about, r.about), ...kv(W.why, r.why), ...ids(W.links, r.links)]
@@ -267,6 +267,8 @@ export function doctorScreen(d: Doctor): Screen {
     blocks: [
       { title: "Connectors", rows: d.connectors.map(c => ({ mark: c.ok ? "ok" : "findings", cols: [c.kind, c.name, c.version ?? ""], text: c.detail, note: `used by ${c.users.join(", ") || "none"}` })) },
       { title: "Modules", rows: d.modules.map(m => ({ mark: m.why ? "unchecked" : "ok", cols: [m.name], text: m.why ? `unchecked: ${m.why}` : "ok" })) },
+      { title: "Floor rows", rows: d.rows.map(r => ({ mark: r.why ? "unchecked" : "ok", cols: [r.name], text: r.engaged ?? "refused",
+        note: r.why ? `${r.engaged ? "unchecked" : "refused"}: ${r.why}` : "ok" })) },
       { title: "Authorship", rows: [{ mark: "info", text: d.authorship.replace(/^authorship: /, "") }] },
     ] };
 }
@@ -274,7 +276,7 @@ export function doctorScreen(d: Doctor): Screen {
 /** Judgements as a check or a review prints them: one block each, its findings, what it says of each line, extras. */
 export function judgementsScreen(js: Judgement[]): Screen {
   return { title: "", meta: [], counts: [], blocks: js.map(j => ({ title: `${judge(j)}: ${VERIFIED[j.status].word}${j.unpinned ? ` (on ${j.unpinned})` : ""}`, rows: [
-    ...j.findings.map(f => ({ mark: j.status === "unchecked" ? "unchecked" as const : "findings" as const, text: one(f) })),
+    ...findingsOf(j).map(f => ({ mark: j.status === "unchecked" ? "unchecked" as const : "findings" as const, text: one(f.text) })),
     ...j.lines.map(l => ({ mark: l.says === "delivered" ? "delivered" as const : l.says === "contradicted" ? "findings" as const : "not-yet" as const, cols: [l.id],
       text: LINE[l.says === "contradicted" ? "findings" : l.says].word })),
     ...j.extras.map(x => ({ mark: "stale" as const, cols: ["extra"], text: one(x) })),

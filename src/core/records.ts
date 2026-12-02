@@ -1,3 +1,5 @@
+import type { Finding, JudgeKind } from "./module";
+
 export type Actor = { kind: "agent" | "person" | "loopkit"; name: string; model?: string; session?: string };
 type Base = { id: string; at: string; by: Actor; why?: string; links: string[] };
 export type Line = { id: string; text: string; set: string };          // ids "d1", "d2", ...; set = id of the outcome record that last set this text
@@ -8,13 +10,21 @@ export type Evidence = Base & { kind: "evidence"; iteration: string; what: strin
   version?: string; provenance?: { source: string; note: string; wrote?: "agent" | "human" } | "unchecked" };   // what, version, provenance are filled by the adapter; wrote is who the source says wrote it
 export type Says = { id: string; says: "delivered" | "not-yet" | "contradicted" };
 export type Judgement = Base & { kind: "judgement"; iteration: string;
-  judge: { kind: "check" | "model" | "person"; name: string };
-  status: "clean" | "findings" | "unchecked"; findings: string[]; evidence: string[];   // evidence record ids
+  judge: { kind: JudgeKind; name: string };   // name: the floor row's (old person reviews say "person review": rowName reads it)
+  status: "clean" | "findings" | "unchecked";
+  findings: (string | Finding)[];             // read through findingsOf; a finding with only its text is stored as the text
+  evidence: string[];                         // evidence record ids
   lines: Says[]; extras: string[];
   unpinned?: string;      // the adapter's words when the evidence was not at a fixed version, e.g. "uncommitted changes"
-  floor?: string;         // check judgements: hash of the floor config at the run
-  startedBy?: "agent" | "person" | "loopkit";   // check judgements: the kind of actor who started the run
+  floor?: string;         // hash of the floor config at the run
+  startedBy?: "agent" | "person" | "loopkit";   // judgements loopkit records: the kind of actor who started the run
+  trigger?: string;       // what started the run; absent reads as "ask"
+  mode?: "observe";       // taken in observe; absent is enforce
   ms: number; costUsd?: number };
+/** A judgement's findings, each as a Finding: an old one, stored as text, is `{ text }`. */
+export const findingsOf = (j: Pick<Judgement, "findings">): Finding[] => j.findings.map(f => typeof f === "string" ? { text: f } : f);
+/** The floor row a judgement answers: its judge's name; a person's review recorded as "person review" answers "review". */
+export const rowName = (j: Pick<Judgement, "judge">) => j.judge.kind === "person" && j.judge.name === "person review" ? "review" : j.judge.name;
 export type Decision = Base & { kind: "decision"; about: string; what: string };
 // corrects: a usage record of the same item whose costUsd this one withdraws (records are only added, so a wrong one
 // is never edited). A withdrawal says why: in its own `why`, or in a decision about either record.

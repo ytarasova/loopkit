@@ -1,6 +1,6 @@
 import type { On } from "claude-code";
 import { expect, test } from "claude-code/testing";
-import { BRAND, createLoopkit, ERROR, gitArtifacts, gitRefsStore, readers, words, type Proc, type ProcResult } from "./core.js";
+import { BRAND, CORE_MODULES, createLoopkit, ERROR, gitArtifacts, gitRefsStore, readers, words, type Proc, type ProcResult } from "./core.js";
 
 // The test kit runs no process: each test answers $.process.run from a fake git working folder at /repo, holding the
 // files given, its refs and objects in memory. Ids are not hex, so the store keeps no evidence tree.
@@ -100,7 +100,7 @@ function engine(on: On, repo: ReturnType<typeof fakeRepo>) {
 const AGENT = { kind: "agent", name: "fixture-agent" } as const, PERSON = { kind: "person", name: "fixture" } as const;
 const OK = ["store", "vcs", "model", "process", "tool"].map(kind => ({ name: kind, kind, check: async () => ({ ok: true, detail: "" }) }));
 const outside = (repo: ReturnType<typeof fakeRepo>, actor: { kind: "agent" | "person"; name: string; session?: string } = AGENT) => createLoopkit({ ...storeAndArtifacts(repo.proc),
-  proc: repo.proc, actor, now: () => new Date(), readers, connectors: OK, model: { ask: async () => ({ text: "" }) } });
+  proc: repo.proc, actor, now: () => new Date(), readers, connectors: OK, modules: CORE_MODULES, model: { ask: async () => ({ text: "" }) } });
 const storeAndArtifacts = (proc: Proc) => ({ store: gitRefsStore(proc), artifacts: gitArtifacts(proc, async () => "unchecked" as const) });
 const turn = { answer: "done", durationMs: 1, isAborted: false, turnId: "t1", reason: "answer", usage: { input_tokens: 100, output_tokens: 20, cache_read_input_tokens: 0, cache_creation_input_tokens: 0, model: "m" } } as const;
 const records = async (repo: ReturnType<typeof fakeRepo>) => {
@@ -178,7 +178,7 @@ test("mod: a failure that comes back after its tests passed, with the work not c
   repo.world.tests = FAIL;
   await $.turn.complete(turn);
   // A review finds something on the work: the focused work stays not clean while its tests pass.
-  const reviewer = createLoopkit({ ...storeAndArtifacts(repo.proc), proc: repo.proc, actor: AGENT, now: () => new Date(), readers, connectors: OK,
+  const reviewer = createLoopkit({ ...storeAndArtifacts(repo.proc), proc: repo.proc, actor: AGENT, now: () => new Date(), readers, connectors: OK, modules: CORE_MODULES,
     model: { ask: async () => ({ text: JSON.stringify({ lines: [], extras: [], findings: ["the docs are missing"] }) }) } });
   await reviewer.addEvidence("src/a.ts");
   expect((await reviewer.modelReview()).status).toBe("findings");

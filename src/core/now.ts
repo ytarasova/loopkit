@@ -1,0 +1,31 @@
+import { needs } from "./connectors";
+import { derive, type State } from "./derive";
+import { floor, names } from "./floor";
+import { listed } from "./graph";
+import { parseConfig } from "./judge";
+import type { Ports } from "./ports";
+import type { Judgement, LkRecord } from "./records";
+
+/**
+ * The state of these records now: each evidence a judgement of an open iteration names is hashed again, once per
+ * address; evidence at a fixed version does not move and is not. A hash that cannot be taken is gone. The rows that
+ * count are the effective floor's. With the vcs need unmet (`blind`, else asked here) nothing is read: no hash is
+ * current, and the floor, unreadable, is taken as the one last checked rather than claimed changed.
+ */
+export async function stateOf(ports: Ports, records: LkRecord[], skipped: number, blind?: boolean): Promise<State> {
+  if (blind ?? !!(await needs(ports.connectors, ["vcs"]))) {
+    const floor = records.findLast((r): r is Judgement => r.kind === "judgement" && r.judge.kind === "check" && r.floor !== undefined)?.floor;
+    return derive(records, { hashes: new Map(), ...(floor !== undefined && { floor }), skipped, at: ports.now() });
+  }
+  const open = new Set(listed(records).filter(i => !i.closed).map(i => i.iteration.id));
+  const named = new Set(records.flatMap(r => r.kind === "judgement" && open.has(r.iteration) ? r.evidence : []));
+  const byAddress = new Map<string, Promise<string | null>>(), hashes = new Map<string, string | null>();
+  for (const r of records) if (r.kind === "evidence" && named.has(r.id) && r.version === undefined) {
+    if (!byAddress.has(r.address)) byAddress.set(r.address, ports.artifacts.hash(r.address).catch(() => null));
+    hashes.set(r.id, await byAddress.get(r.address)!);
+  }
+  const config = await ports.artifacts.config().catch(() => undefined), f = config === undefined ? undefined : floor(config);
+  const bound = parseConfig(config?.text ?? null).turnCostBoundUsd;
+  return derive(records, { hashes, ...(f?.hash !== undefined && { floor: f.hash }), ...(f && { rows: names(f) }),
+    ...(bound !== undefined && { turnCostBoundUsd: bound }), skipped, at: ports.now() });
+}

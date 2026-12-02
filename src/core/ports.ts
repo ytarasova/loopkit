@@ -1,3 +1,4 @@
+import type { Finding, Module } from "./module";
 import type { Actor, Evidence, Judgement, LkRecord } from "./records";
 import type { View } from "./view";
 
@@ -27,8 +28,9 @@ export interface Artifacts {
 export type ConnectorCheck = { ok: boolean; version?: string; detail: string };
 export interface Connector { name: string; kind: string; check(): Promise<ConnectorCheck> }
 export interface Model { ask(prompt: string): Promise<{ text: string; costUsd?: number }> }
-export type Reader = (r: ProcResult) => { status: Judgement["status"]; findings: string[] };
+export type Reader = (r: ProcResult) => { status: Judgement["status"]; findings: (string | Finding)[] };
 export type Ports = { store: Store; artifacts: Artifacts; proc: Proc; model: Model; now: () => Date; actor: Actor;
   readers: Record<string, Reader>;                            // one per check tool, from src/adapters/checks.ts
   connectors: Connector[];                                    // the registry, from src/registry.ts
+  modules: Module[];                                          // what a floor row can use, from src/registry.ts
   page?: (view: View) => string };                            // the report page drawn from the view; with none, a page is refused

@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { dirname, join } from "node:path";
 import { sh } from "../support/repo";
 
 const files = (glob: string) => [...new Bun.Glob(glob).scanSync(".")];
@@ -16,7 +17,8 @@ test("core: no file names git, a code word, a process word or a technology, and 
     expect(text).not.toMatch(/\bstages?\b|\btiers?\b|\bchain\b/i);
     // Tech-neutral: no runtime, vendor, tool or storage technology.
     expect(text).not.toMatch(/\b(bun|node|deno|claude|anthropic|codex|openai|cursor|github|gh|git-ai|gitai|sqlite|junit|pytest|jest|vitest)\b/i);
-    for (const i of imports(text)) expect(i.startsWith("./")).toBe(true);
+    // Relative, and still inside src/core once resolved (src/core/modules/ imports "../records").
+    for (const i of imports(text)) expect(i.startsWith(".") && join(dirname(f), i).startsWith("src/core/")).toBe(true);
   }
 });
 test("adapters: none but proc-bun uses bun or node, and each imports only the core", () => {

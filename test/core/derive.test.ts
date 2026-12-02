@@ -446,7 +446,9 @@ test("iter close: the root does not close done on a contradicted line a later no
   expect(r.closed).toBeUndefined();
   expect(r.findings).toContain("d1: contradicted");
 });
-test("state: a later check run stamped in the same millisecond as an earlier one does not bring back its dropped row", async () => {
+// Derive rule 1 (fable-spec §8): the latest judgement per row counts, not the latest run. This test said "clean" under
+// the old latest-run rule, where one row's run hid every other row's judgement.
+test("state: a second row's run, even stamped in the same millisecond, does not hide the first row's findings", async () => {
   const k = await item();
   const row = (name: string) => ({ name, tool: "fake", run: ["t"], when: ["src/**"] });
   k.files.set(".loopkit/config.json", JSON.stringify({ checks: [row("unit"), row("lint")] })); k.files.set("src/a.ts", "1");
@@ -457,7 +459,19 @@ test("state: a later check run stamped in the same millisecond as an earlier one
   await k.lk.modelReview();
   // A second writer's run, one row only, written in the same millisecond as the first.
   await k.store.append((await k.lk.focus()).item!, [{ ...unit!, id: "j-late", status: "clean", findings: [] }]);
-  expect((await root(k)).own).toBe("clean");
+  expect((await root(k)).own).toBe("findings");   // lint's findings stand
+});
+test("state: one row asked for by name leaves the other rows' judgements standing", async () => {   // derive rule 1
+  const k = await item();
+  const row = (name: string) => ({ name, tool: "fake", run: ["t"], when: ["src/**"] });
+  k.files.set(".loopkit/config.json", JSON.stringify({ checks: [row("unit"), row("lint")] })); k.files.set("src/a.ts", "1");
+  k.world.run = { code: 1, stdout: "(fail) x", stderr: "", timedOut: false };
+  await k.lk.check();
+  k.world.run = { code: 0, stdout: "", stderr: "", timedOut: false }; k.files.set("src/a.ts", "2");
+  expect((await runCommand(k.lk, ["run", "unit"])).code).toBe(0);
+  const s = await k.lk.state();
+  expect(s.iterations[0]!.own).toBe("findings");
+  expect(s.findings.map(f => f.text)).toEqual(["(fail) x"]);   // lint's, still counted
 });
 test("trace: starts with whether the item is done and why, shows provenance facts as fields, and lists iterations that speak to no line", async () => {
   const k = await item();

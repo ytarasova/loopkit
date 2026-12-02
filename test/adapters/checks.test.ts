@@ -43,3 +43,16 @@ test("loopkit's own floor: one bun-test row over the engine's paths, five minute
   expect(c.checks).toEqual([{ name: "engine-tests", tool: "bun-test", run: ["bun", "test"], when: ["src/**", "test/**", "mod/**", "package.json"], timeoutMs: 300000 }]);
   expect(Object.keys(readers)).toContain(c.checks[0]!.tool);
 });
+test("readers: exit-code is clean on 0, else a finding with the code and the last lines", () => {
+  const read = (code: number, stdout = "") => readers["exit-code"]({ code, stdout, stderr: "", timedOut: false });
+  expect(read(0, "anything")).toEqual({ status: "clean", findings: [] });
+  expect(read(3, "a\nb\n")).toEqual({ status: "findings", findings: ["exited 3", "a", "b"] });
+});
+test("readers: result-json reads the Result a program prints; anything else is unchecked", () => {
+  const read = (stdout: string) => readers["result-json"]({ code: 0, stdout, stderr: "", timedOut: false });
+  expect(read(JSON.stringify({ status: "findings", findings: ["plain", { text: "weighed", severity: "nit" }] })))
+    .toEqual({ status: "findings", findings: ["plain", { text: "weighed", severity: "nit" }] });
+  for (const bad of ["ok", "null", JSON.stringify({ status: "great", findings: [] }), JSON.stringify({ status: "clean", findings: [{ text: 1 }] }),
+    JSON.stringify({ status: "clean", findings: [{ text: "x", extra: "y" }] })])
+    expect(read(bad).status).toBe("unchecked");
+});

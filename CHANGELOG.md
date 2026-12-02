@@ -22,7 +22,18 @@ calls those scripts keeps the 0.14 copy it has until then.
 - `brief`, `trace` and `report` (Markdown, `--summary` for a PR body, `--json`, and `--html`: one page that loads
   nothing). The four numbers say what they count: time since the first record, cost recorded.
 - Git AI provenance: who wrote each commit added as evidence, an agent or a person; only derived facts are stored.
-- `loopkit doctor`: each connector and module's health.
+- `loopkit doctor`: each connector and module's health, and each floor row with its module, triggers, mode and health.
+- Checks and reviews are floor rows of modules (`check`, `review`, `person-review`). `.loopkit/config.json` takes a
+  `floor` list of rows, `{ name, uses, when, on, mode, with }`; the old `checks` list still reads, as `check` rows on
+  turn end and close, and one `review` row on close is implied. One runner fires every row by the same rules: an
+  unknown module, an unmet need or a throw is unchecked; a row that already judged what it would see now stands; a
+  module returns a result and only loopkit writes it. A malformed row is refused alone: one unchecked judgement naming
+  it, while the other rows run. `loopkit run <row>` asks for one row. Two more check tools: `exit-code` (any program's
+  exit code) and `result-json` (a program that prints a result).
+- Each row's latest judgement counts, so one row's run no longer hides another row's findings; your review outranks
+  the model's of the same row and leaves other rows standing; only the `review` row judges a join; a row that judged
+  the working state is stale only when that state moved, not when evidence is added. Your review is recorded under the
+  row it answers, `review`; reviews recorded as "person review" read the same.
 - Paths: everything in a work item is named by where it sits (`1.12.e20.k1`: the first decision about the 20th
   evidence on the root's 12th part; `o1` an outcome version; `d7` a done-when line), and every prefix of a path opens.
   Every command that takes an id takes a path or a stored id; `loopkit show <path>` opens any of them with its parts;

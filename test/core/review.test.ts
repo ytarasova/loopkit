@@ -88,7 +88,7 @@ test("personReview: an agent cannot record one", async () => {
 test("personReview: a person's is recorded with what it delivers and contradicts", async () => {
   const { k, e } = await reviewed(["one", "two"]);
   const j = await k.person.personReview(["label is wrong"], ["d1"], ["d2"]);
-  expect(j.judge).toEqual({ kind: "person", name: "person review" });
+  expect(j.judge).toEqual({ kind: "person", name: "review" });   // the row it answers (fable-spec §8)
   expect(j.by.kind).toBe("person");
   expect(j.status).toBe("findings");
   expect(j.lines).toEqual([{ id: "d1", says: "delivered" }, { id: "d2", says: "contradicted" }]);
@@ -250,7 +250,7 @@ test("iter close: a close that loses a race with a second writer is refused, and
     return k.store.append(item, rs);
   } };
   const lk = createLoopkit({ store: racing, artifacts: k.artifacts, proc: k.proc, model: { ask: async () => ({ text: "" }) },
-    now: () => new Date(), actor: { kind: "agent", name: "a" }, readers: {}, connectors: k.world.connectors });
+    now: () => new Date(), actor: { kind: "agent", name: "a" }, readers: {}, connectors: k.world.connectors, modules: [] });
   await expect(lk.closeIteration("not-used", "dropped", a.id)).rejects.toThrow("already closed");
   expect((await k.lk.iterations()).find(i => i.iteration.id === a.id)!.closed!.id).toBe("c-first");
 });

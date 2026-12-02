@@ -1,6 +1,6 @@
 import type { Doctor } from "./connectors";
 import { type State } from "./derive";
-import type { Judgement, LkRecord, Outcome } from "./records";
+import { type Judgement, type LkRecord, type Outcome } from "./records";
 /**
  * What a command shows a person, as data: no styling, no width. A renderer turns a mark into its glyph and color, lines
  * up `cols` within a block, wraps `text` and draws a tree block's guides from each row's depth.

@@ -1,5 +1,13 @@
 import type { Connector, Proc, Reader } from "../core/ports";
-/** One reader per check tool, keyed by the name a floor row gives in `tool`. A second tool is one more key. */
-export declare const readers: Record<"bun-test", Reader>;
-/** Each check tool as a connector of kind "tool", named as its reader: healthy when its program runs. */
+/** One reader per check tool, keyed by the name a floor row gives in `with.tool`. A second tool is one more key. */
+export declare const readers: {
+    "bun-test": Reader;
+    "exit-code": Reader;
+    "result-json": Reader;
+};
+/**
+ * Each check tool as a connector of kind "tool", named as its reader: healthy when its program runs. exit-code and
+ * result-json read whatever program the row runs, so they are always healthy; a program not found is the row's own
+ * unchecked judgement.
+ */
 export declare const toolConnectors: (proc: Proc) => Connector[];

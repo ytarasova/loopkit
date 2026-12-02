@@ -1,3 +1,4 @@
+import type { Finding, JudgeKind } from "./module";
 export type Actor = {
     kind: "agent" | "person" | "loopkit";
     name: string;
@@ -56,20 +57,26 @@ export type Judgement = Base & {
     kind: "judgement";
     iteration: string;
     judge: {
-        kind: "check" | "model" | "person";
+        kind: JudgeKind;
         name: string;
     };
     status: "clean" | "findings" | "unchecked";
-    findings: string[];
+    findings: (string | Finding)[];
     evidence: string[];
     lines: Says[];
     extras: string[];
     unpinned?: string;
     floor?: string;
     startedBy?: "agent" | "person" | "loopkit";
+    trigger?: string;
+    mode?: "observe";
     ms: number;
     costUsd?: number;
 };
+/** A judgement's findings, each as a Finding: an old one, stored as text, is `{ text }`. */
+export declare const findingsOf: (j: Pick<Judgement, "findings">) => Finding[];
+/** The floor row a judgement answers: its judge's name; a person's review recorded as "person review" answers "review". */
+export declare const rowName: (j: Pick<Judgement, "judge">) => string;
 export type Decision = Base & {
     kind: "decision";
     about: string;

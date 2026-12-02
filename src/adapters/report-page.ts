@@ -349,7 +349,7 @@ function dur(hours) {
   return (Math.round(hours / 2.4) / 10) + " days";
 }
 function usd(n) { return "$" + n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
-function judgeName(j) { return j.judge.kind === "check" ? j.judge.name : j.judge.kind === "person" ? WORDS.judge.person + " (" + j.by.name + ")" : WORDS.judge.model; }
+function judgeName(j) { return j.name + (j.judge.kind === "person" ? " (" + j.by.name + ")" : ""); }   // the name from the view (words.ts)
 function itTitle(id) { return I[id] ? I[id].title : id; }
 function jStatus(j) { return j.status === "clean" && j.stale ? "stale" : j.status; }
 

@@ -2,7 +2,7 @@ import { doctorText } from "./connectors";
 import type { Loopkit } from "./index";
 import { show } from "./outcome";
 import { doctorScreen, judgementsScreen, outcomeScreen, type Screen } from "./screen";
-import type { Judgement, Outcome } from "./records";
+import { findingsOf, type Judgement, type Outcome } from "./records";
 import { saysWord } from "./derive";
 import { STORED } from "./paths";
 import { closedAs, judgeName, PATH_WORD, UNUSED, VERIFIED } from "./words";
@@ -21,6 +21,7 @@ const USAGE = `loopkit commands. A <${PATH_WORD.word}> is ${PATH_WORD.means}:
   iter list
   evidence add <address> [--note <text>]
   check                        (exits 1 any findings, else 2 any unchecked, else 0)
+  run <row>                    (one floor row, asked for; exits as check does)
   review --model               (exits 1 findings, 2 unchecked, else 0)
   review --person [--findings <text>]... [--delivered <ids>] [--contradicted <ids>]   (ids: d1,d2)
   trace                        (the ask, each line, the iterations, judgements and evidence behind it)
@@ -45,6 +46,7 @@ const COMMANDS: Record<string, { flags: string[]; words: [number, number] }> = {
   "iter list": { flags: [], words: [0, 0] },
   "evidence add": { flags: ["note"], words: [1, 1] },
   check: { flags: [], words: [0, 0] },
+  run: { flags: [], words: [1, 1] },
   review: { flags: ["model", "person", "findings", "delivered", "contradicted"], words: [0, 0] },
   trace: { flags: [], words: [0, 0] },
   brief: { flags: [], words: [0, 0] },
@@ -70,9 +72,9 @@ const pending = (o: Outcome) => ({ text: show(o) + (o.approved ? "" : `\nthe own
 /** The command's name: one word, or two for item, iter and evidence. */
 const nameOf = (words: string[]) => ["item", "iter", "evidence"].includes(words[0]!) ? `${words[0]} ${words[1] ?? ""}` : words[0] ?? "";
 
-// Commands that add no record in the actor's name, so they never need to know the actor's name. check's records are
-// loopkit's; they keep only the kind of actor that started the run.
-const RECORDS_NOTHING = ["item show", "iter list", "focus", "doctor", "check", "trace", "brief", "report", "show"];
+// Commands that add no record in the actor's name, so they never need to know the actor's name. check's and run's
+// records are loopkit's; they keep only the kind of actor that started the run.
+const RECORDS_NOTHING = ["item show", "iter list", "focus", "doctor", "check", "run", "trace", "brief", "report", "show"];
 /** Whether argv names a command that adds no record in the actor's name: its run needs no actor's name. */
 // review --model's record is loopkit's too; review --person's is the person's.
 export const recordsNothing = (argv: string[]) => {
@@ -82,7 +84,7 @@ export const recordsNothing = (argv: string[]) => {
 
 /** A judgement as the commands print it, and its exit code: 1 findings, 2 unchecked, else 0. */
 const judged = (js: Judgement[]) => ({ screen: judgementsScreen(js),
-  text: js.map(j => [`${judgeName(j)}: ${VERIFIED[j.status].word}${j.unpinned ? ` (on ${j.unpinned})` : ""}`, ...j.findings.map(f => `  ${f}`),
+  text: js.map(j => [`${judgeName(j)}: ${VERIFIED[j.status].word}${j.unpinned ? ` (on ${j.unpinned})` : ""}`, ...findingsOf(j).map(f => `  ${f.text}`),
     ...j.lines.map(l => `  ${l.id} ${saysWord(l.says)}`), ...j.extras.map(x => `  extra: ${x}`)].join("\n")).join("\n"),
   code: js.some(j => j.status === "findings") ? 1 : js.some(j => j.status === "unchecked") ? 2 : 0,
 });
@@ -166,6 +168,10 @@ async function command(lk: Loopkit, argv: string[]): Promise<Out> {
       case "check": {
         const js = await here.check();
         return js.length ? judged(js) : { text: "no check to run", code: 0 };
+      }
+      case "run": {
+        const js = await here.run(args[0]!);
+        return js.length ? judged(js) : { text: `no row ${args[0]} ran: none has that name, it is off, or its when matches no changed path`, code: 1 };
       }
       case "review": {
         if (!flags.model === !flags.person) throw new Error("review takes one of --model or --person");

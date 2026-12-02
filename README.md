@@ -52,9 +52,26 @@ records should carry (never an email), or log in with `gh auth login` and your G
 | `iter start <title>` / `iter close --done --why <text>` | Opens a part of the work; closing it runs its checks and a model review first, and refuses while either is not clean. |
 | `evidence add <address>` | Records what the work is: `commit:<rev>`, a file, a link, or `tree:` for the whole working state. |
 | `check`, `review --model`, `review --person` | The floor's checks, the model's review, your own review (which outranks the model's on what you looked at). |
+| `run <row>` | Asks for one row of the floor by its name, the same way a trigger runs it. |
 | `brief`, `trace`, `report [--summary \| --json \| --html]` | What a fresh agent needs to continue; each line down to its evidence; the whole picture, for a PR body or as a page. |
 | `show <path>` | Opens one thing: what it is, the path up to its parent, and its parts, each by its path. |
-| `decide`, `focus`, `doctor` | Records a decision; moves the focus; shows each connector's health. |
+| `decide`, `focus`, `doctor` | Records a decision; moves the focus; shows each connector's, module's and floor row's health. |
+
+**The floor.** `.loopkit/config.json` is the project's blueprint. Its floor is a list of rows; each row engages a
+module (`check` runs a program, `review` asks the model) and says when: `when` (path patterns), `on` (triggers:
+`turn-end`, `close`; any row can be asked for with `run`), `mode`, and the module's settings in `with`:
+
+```json
+{ "floor": [
+    { "name": "unit", "uses": "check", "when": ["src/**"], "on": ["turn-end", "close"],
+      "with": { "tool": "bun-test", "run": ["bun", "test"], "timeoutMs": 300000 } },
+    { "name": "review", "uses": "review", "on": ["close"] } ] }
+```
+
+The older `checks` list still reads: each entry is a `check` row on `turn-end` and `close`. With no row named
+`review`, one is implied on `close`. A row that is not well formed is refused alone: it is judged unchecked, naming
+why, and the other rows still run. Check tools: `bun-test`, `exit-code` (clean on exit 0) and `result-json` (the
+program prints `{ "status": "clean" | "findings" | "unchecked", "findings": [...] }`).
 
 **Paths.** Everything in a work item is named by its path: where it sits, and how to open it. `1` is the root
 iteration, `1.12` its 12th part, `1.12.e20` the 20th evidence on that part, `1.12.j3` its 3rd judgement, `1.12.c1` its
@@ -86,7 +103,7 @@ in a terminal without `CLAUDECODE` reads as a person. The records are only appen
 repo's refs can write them.
 
 **Not in 0.15.** Sync of records between machines beyond a push, checks while editing, comments as input, posting to
-CI, a second check tool beside `bun test`, and a check that delivers a line by itself. The five skills above still
+CI, and a check that delivers a line by itself. The five skills above still
 name the removed Python scripts and wait for the toolkit rewrite (iteration 2). The mod's own tests run with
 `claude plugin test` in `mod/`, not in CI.
 

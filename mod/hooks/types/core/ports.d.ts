@@ -1,3 +1,4 @@
+import type { Finding, Module } from "./module";
 import type { Actor, Evidence, Judgement, LkRecord } from "./records";
 import type { View } from "./view";
 export type ProcResult = {
@@ -67,7 +68,7 @@ export interface Model {
 }
 export type Reader = (r: ProcResult) => {
     status: Judgement["status"];
-    findings: string[];
+    findings: (string | Finding)[];
 };
 export type Ports = {
     store: Store;
@@ -78,5 +79,6 @@ export type Ports = {
     actor: Actor;
     readers: Record<string, Reader>;
     connectors: Connector[];
+    modules: Module[];
     page?: (view: View) => string;
 };

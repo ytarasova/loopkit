@@ -185,7 +185,7 @@ test("evidence: a commit is stored by its full id and a path from the repo's top
   const sub = bunProc(`${repo.cwd}/sub`);
   const g = gitArtifacts(sub, async () => "unchecked");
   const lk = createLoopkit({ store: memoryStore(), artifacts: g, proc: sub, model: { ask: async () => ({ text: "" }) },
-    now: () => new Date(), actor: { kind: "agent", name: "fixture-agent" }, readers: {}, connectors: [] });
+    now: () => new Date(), actor: { kind: "agent", name: "fixture-agent" }, readers: {}, connectors: [], modules: [] });
   await lk.newItem("ask", ["one"]);
   const sha = repo.sh("git rev-parse HEAD");
   const c = await lk.addEvidence("commit:HEAD");

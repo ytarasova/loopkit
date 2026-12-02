@@ -62,7 +62,7 @@ test("evidence: an unknown iteration is refused before anything is captured", as
   let captured = 0;
   const artifacts = { capture: async () => { captured++; return null; } } as unknown as Artifacts;
   const lk = createLoopkit({ store: k.store, artifacts, proc: { run: async () => PASS }, model: { ask: async () => ({ text: "" }) },
-    now: () => new Date(), actor: AGENT, readers: {}, connectors: [] });
+    now: () => new Date(), actor: AGENT, readers: {}, connectors: [], modules: [] });
   await expect(lk.at({ iteration: "i-nope" }).addEvidence("missing.md")).rejects.toThrow("no iteration i-nope");
   expect(captured).toBe(0);
 });
@@ -119,10 +119,24 @@ test("doctor: one line per connector with the modules using it, each module's st
     "module evidence: unchecked: provenance: git-ai: not installed",
     "module check: ok",
     "module review: ok",
+    "row review: review, on close, enforce: ok",   // no blueprint: the review row it implies (Task 16a)
     "authorship: unchecked: provenance: git-ai: not installed",
   ]);
   k.world.connectors.splice(6, 1, connector("git-ai", "provenance", true));
-  expect((await runCommand(k.lk, ["doctor"])).text).toEndWith("module evidence: ok\nmodule check: ok\nmodule review: ok\nauthorship: agent 0, human 0, conflict 0, none 0");
+  expect((await runCommand(k.lk, ["doctor"])).text).toEndWith("module evidence: ok\nmodule check: ok\nmodule review: ok\nrow review: review, on close, enforce: ok\nauthorship: agent 0, human 0, conflict 0, none 0");
+});
+test("doctor: one line per floor row: its name, module, triggers, mode and health; a refused row says why", async () => {
+  const k = await started();
+  k.files.set(".loopkit/config.json", JSON.stringify({ checks: [{ name: "tests", tool: "fake", run: ["t"], when: ["src/**"] }],
+    floor: [{ name: "lint", uses: "check", with: { tool: "nope", run: ["l"] } }, { name: "odd", uses: "nowhere" }, { name: "bad" }] }));
+  const rows = (await runCommand(k.lk, ["doctor"])).text.split("\n").filter(l => l.startsWith("row "));
+  expect(rows).toEqual([
+    "row tests: check, on turn-end, close, enforce: ok",
+    "row lint: check, on turn-end, close, enforce: unchecked: tool: no connector named nope",
+    "row odd: nowhere, on close, enforce: unchecked: no module nowhere",
+    "row review: review, on close, enforce: ok",
+    "row bad: refused: bad: needs uses, the name of a module",
+  ]);
 });
 test("commands: only commands that add no record skip the actor's name", () => {
   for (const argv of [["doctor"], ["item", "show"], ["iter", "list", "--item", "x"], ["focus", "a", "b"], ["check"], ["review", "--model"]]) expect(recordsNothing(argv)).toBe(true);

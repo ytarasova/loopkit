@@ -1,5 +1,5 @@
 import { type IterState, type State } from "./derive";
-import type { LkRecord } from "./records";
+import { type LkRecord } from "./records";
 import { removedCharge } from "./words";
 /** A withdrawal as the report, the brief and the terminal show it: a removed charge. */
 export declare const withdrew: typeof removedCharge;

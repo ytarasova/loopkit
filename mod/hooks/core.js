@@ -14,6 +14,8 @@ var __export = (target, all) => {
 };
 
 // src/core/records.ts
+var findingsOf = (j) => j.findings.map((f) => typeof f === "string" ? { text: f } : f);
+var rowName = (j) => j.judge.kind === "person" && j.judge.name === "person review" ? "review" : j.judge.name;
 var kinds = ["outcome", "iteration", "close", "evidence", "judgement", "decision", "usage"];
 function isRecord(x) {
   const r = x;
@@ -339,15 +341,27 @@ function parseConfig(text) {
   const checks = c.checks ?? [], argv = c.model?.argv ?? [];
   if (!Array.isArray(checks))
     return none("checks is not a list");
-  const bad = checks.findIndex((r) => typeof r !== "object" || r === null || !isRow(r));
-  if (bad >= 0)
-    return none(`check ${bad + 1} needs name, tool, a non-empty run, when, and a positive timeoutMs if any`);
+  if (c.floor !== undefined && !Array.isArray(c.floor))
+    return none("floor is not a list");
   if (!strings(argv))
     return none("model.argv is not a list of strings");
   const bound = c.turnCostBoundUsd;
   if (bound !== undefined && !(typeof bound === "number" && bound > 0))
     return none("turnCostBoundUsd is not a positive number");
-  return { checks, model: { argv }, ...bound !== undefined && { turnCostBoundUsd: bound } };
+  const good = checks.filter((r) => typeof r === "object" && r !== null && isRow(r));
+  const refused = checks.flatMap((r, i) => {
+    if (good.includes(r))
+      return [];
+    const name = typeof r?.name === "string" && r.name ? r.name : `check ${i + 1}`;
+    return [{ name, why: `${name} needs name, tool, a non-empty run, when, and a positive timeoutMs if any` }];
+  });
+  return {
+    checks: good,
+    model: { argv },
+    ...bound !== undefined && { turnCostBoundUsd: bound },
+    ...c.floor !== undefined && { floor: c.floor },
+    ...refused.length && { refused }
+  };
 }
 var MAX_FINDINGS = 50;
 var MAX_CHARS = 300;
@@ -371,7 +385,7 @@ function prompt(judged) {
   const sent = judged.filter((j) => j.status !== "clean");
   if (!sent.length)
     return;
-  return ["loopkit checks are not clean:", ...sent.flatMap((j) => [`${j.judge.name} (${j.status}):`, ...j.findings.map((f) => `  ${f}`)])].join(`
+  return ["loopkit checks are not clean:", ...sent.flatMap((j) => [`${j.judge.name} (${j.status}):`, ...findingsOf(j).map((f) => `  ${f.text}`)])].join(`
 `);
 }
 var REVIEW_CHARS = 120000;
@@ -413,7 +427,7 @@ ${o.ask}`,
 `);
 }
 function readReview(text, o) {
-  const bad = (why) => ({ status: "unchecked", findings: capped([`${why}: ${text.trim().slice(0, 200)}`]), lines: [], extras: [] });
+  const bad = (why) => ({ status: "unchecked", findings: [`${why}: ${text.trim().slice(0, 200)}`], lines: [], extras: [] });
   let a;
   try {
     a = JSON.parse(text.trim().replace(/^```(?:json)?\s*\n([\s\S]*)\n```$/, "$1"));
@@ -433,7 +447,7 @@ function readReview(text, o) {
   const findings = [...a.findings.filter((f) => f.trim()), ...against];
   return {
     status: findings.length ? "findings" : "clean",
-    findings: capped(findings),
+    findings,
     lines: lines.map((l) => ({ id: l.id, says: l.says })),
     extras: a.extras.filter((x) => x.trim())
   };
@@ -606,7 +620,7 @@ var sinceFirst = (isDone2) => isDone2 ? "from the first record to done" : "since
 var RECORDED = "recorded";
 var COST_COUNTS = "model cost recorded; work without a recorded cost is not in it";
 var ERROR = "error (see /loopkit report)";
-var judgeName = (j) => j.judge.kind === "check" ? j.judge.name : j.judge.kind === "model" ? "review" : "your review";
+var judgeName = (j) => j.judge.kind === "person" ? `your ${rowName(j)}` : rowName(j);
 var dur = (ms) => {
   const m = Math.round(ms / 60000);
   return m < 1 ? "<1m" : m < 60 ? `${m}m` : m < 2880 ? `${Math.floor(m / 60)}h${m % 60 ? `${m % 60}m` : ""}` : `${Math.floor(m / 1440)}d${Math.floor(m % 1440 / 60) ? `${Math.floor(m % 1440 / 60)}h` : ""}`;
@@ -681,7 +695,7 @@ function latest(js, pos) {
   for (const j of js)
     m.set(`${j.iteration}
 ${j.judge.kind}
-${j.judge.name}`, j);
+${rowName(j)}`, j);
   return [...m.values()].sort((a, b) => pos.get(a.id) - pos.get(b.id));
 }
 function derive(records, now) {
@@ -692,22 +706,7 @@ function derive(records, now) {
   const open = new Set(its.filter((i) => !i.closed).map((i) => i.iteration.id));
   const evidence = new Map(records.filter((r) => r.kind === "evidence").map((e) => [e.id, e]));
   const judgements = records.filter((r) => r.kind === "judgement" && used2.has(r.iteration));
-  const run = new Map;
-  for (let i = records.length - 1;i >= 0; i--) {
-    const r = records[i];
-    if (r.kind !== "judgement" || r.judge.kind !== "check" || run.has(r.iteration))
-      continue;
-    const ids = new Set([r.id]), names = new Set([r.judge.name]);
-    for (let k = i - 1;k >= 0; k--) {
-      const p = records[k];
-      if (p.kind !== "judgement" || p.judge.kind !== "check" || p.iteration !== r.iteration || p.at !== r.at || names.has(p.judge.name))
-        break;
-      ids.add(p.id);
-      names.add(p.judge.name);
-    }
-    run.set(r.iteration, ids);
-  }
-  const counted = latest(judgements.filter((j) => j.judge.kind !== "check" || run.get(j.iteration).has(j.id)), pos);
+  const counted = latest(judgements.filter((j) => !now.rows || now.rows.includes(rowName(j))), pos);
   const first = new Set(its.flatMap((i) => i.closed ? [i.closed.id] : []));
   const decisions = records.filter((r) => r.kind === "decision" && !r.links.some((l) => byId.get(l)?.kind === "close" && !first.has(l)));
   const pair = (e) => `${e.address}
@@ -720,24 +719,25 @@ ${e.hash}`;
     const named = j.evidence.map((id) => evidence.get(id));
     if (named.some((e) => !e || e.version === undefined && now.hashes.get(e.id) !== e.hash))
       return true;
-    if (j.judge.kind === "check")
-      return false;
-    const saw = new Set(named.map((e) => pair(e)));
-    const under2 = underOf(j.iteration);
-    return j.judge.kind === "person" && !under2.length || under2.some((e) => at(e.id) > at(j.id) && !saw.has(pair(e)));
+    const saw = new Set(named.map((e) => pair(e))), under2 = underOf(j.iteration);
+    const unseen = under2.some((e) => at(e.id) > at(j.id) && !saw.has(pair(e)));
+    if (j.judge.kind === "person")
+      return !under2.length || unseen;
+    const ofState = j.judge.kind === "check" || named.length > 0 && named.every((e) => e.what === "tree");
+    return !ofState && unseen;
   };
   const effective = (j) => j.status === "findings" ? "findings" : stale(j) ? "stale" : j.status;
   const states = new Map;
   for (const { iteration, closed, used: u } of [...its].reverse()) {
     const mine = counted.filter((j) => j.iteration === iteration.id);
-    const person = mine.find((j) => j.judge.kind === "person");
-    const feed = !person ? mine : !stale(person) ? mine.filter((j) => j.judge.kind !== "model") : mine.some((j) => j.judge.kind === "model" && at(j.id) > at(person.id)) ? mine.filter((j) => j !== person) : mine;
+    const of = (kind, j) => mine.filter((x) => x.judge.kind === kind && rowName(x) === rowName(j));
+    const feed = mine.filter((j) => j.judge.kind === "model" ? !of("person", j).some((p) => !stale(p)) : j.judge.kind !== "person" || !stale(j) || !of("model", j).some((m) => at(m.id) > at(j.id)));
     const own = feed.length ? worst(feed.map(effective)) : "not-yet";
     const kids = its.filter((c) => c.used && c.iteration.parents.includes(iteration.id));
     let status = own;
     if (kids.length) {
       const last = kids.every((c) => c.closed) ? Math.max(...kids.map((c) => at(c.closed.id))) : Infinity;
-      const joined = mine.some((j) => j.judge.kind !== "check" && at(j.id) > last);
+      const joined = mine.some((j) => j.judge.kind !== "check" && rowName(j) === "review" && at(j.id) > last);
       status = worst([own, ...kids.map((c) => states.get(c.iteration.id).status), joined ? "clean" : "not-yet"]);
     }
     states.set(iteration.id, {
@@ -783,15 +783,15 @@ ${e.hash}`;
     ...[...used2].flatMap((id) => {
       const by = new Map;
       for (const j of judgements)
-        if (j.iteration === id)
-          by.set(`${j.judge.kind}
-${j.judge.name}`, [...by.get(`${j.judge.kind}
-${j.judge.name}`) ?? [], j]);
+        if (j.iteration === id) {
+          const k = `${j.judge.kind}
+${rowName(j)}`;
+          by.set(k, [...by.get(k) ?? [], j]);
+        }
       return [...by.values()].flatMap((js) => {
-        const three = js.slice(-3);
-        const same2 = three.length === 3 && three[0].findings.length > 0 && three.every((j) => j.findings.join(`
-`) === three[0].findings.join(`
-`));
+        const three = js.slice(-3), text = (j) => findingsOf(j).map((f) => f.text).join(`
+`);
+        const same2 = three.length === 3 && three[0].findings.length > 0 && three.every((j) => text(j) === text(three[0]));
         return same2 ? [off(three[2], sameFailure(title(id), judge(three[0])))] : [];
       });
     })
@@ -811,7 +811,7 @@ ${j.judge.name}`) ?? [], j]);
     ...suspect.map((u) => overLimit(u.costUsd, bound))
   ];
   const done2 = o.approved && lines.every((l) => l.status === "delivered") && iterations2.every((i) => !i.used || i.closed?.as === "done" && i.status === "clean");
-  const findings2 = iterations2.filter((i) => i.used).flatMap((i) => i.judgements).map((id) => records[at(id)]).filter((j) => j.status === "findings").sort((a, b) => at(b.id) - at(a.id)).flatMap((j) => j.findings.map((text) => ({ iteration: j.iteration, judgement: j.id, text })));
+  const findings2 = iterations2.filter((i) => i.used).flatMap((i) => i.judgements).map((id) => records[at(id)]).filter((j) => j.status === "findings").sort((a, b) => at(b.id) - at(a.id)).flatMap((j) => findingsOf(j).map((f) => ({ iteration: j.iteration, judgement: j.id, text: f.text })));
   const time = (r) => r ? Date.parse(r.at) : now.at.getTime();
   return {
     outcome: o,
@@ -837,6 +837,21 @@ ${j.judge.name}`) ?? [], j]);
       costUsd: records.reduce((n, r) => n + (r.kind === "judgement" || r.kind === "usage" && !withdrawn.has(r.id) ? r.costUsd ?? 0 : 0), 0)
     }
   };
+}
+function refusal(s, records, id) {
+  const it = s.iterations.find((i) => i.iteration.id === id);
+  const short = it.iteration.parents.length ? [] : s.lines.filter((l) => l.status !== "delivered").map((l) => `${l.line.id}: ${LINE[l.status].word}`);
+  if (it.status === "clean" && !short.length)
+    return [];
+  const counted = records.filter((r) => r.kind === "judgement" && it.judgements.includes(r.id));
+  const findings2 = counted.filter((j) => j.status !== "clean").flatMap((j) => findingsOf(j).map((f) => `${judge(j)} (${VERIFIED[j.status].word}): ${f.text}`));
+  if (it.own === "stale")
+    findings2.push("stale: evidence judged here has changed since it was added; add it again");
+  for (const c of s.iterations.filter((c2) => it.children.includes(c2.iteration.id) && c2.status !== "clean"))
+    findings2.push(`part ${c.iteration.id} ${c.iteration.title}: ${VERIFIED[c.status].word}`);
+  if (it.status !== "clean" && !findings2.length)
+    findings2.push(`the iteration is ${VERIFIED[it.status].word}`);
+  return [...findings2, ...short];
 }
 function facts(note) {
   const f = factsOf(note);
@@ -915,7 +930,7 @@ function attention(state, records) {
   }));
   const findings2 = [
     ...state.findings.map((x) => ({ at: pos.get(x.judgement) ?? -1, text: `${x.iteration}: ${x.text}` })),
-    ...counted.filter((j) => j.status === "unchecked").flatMap((j) => j.findings.map((t) => ({ at: pos.get(j.id) ?? -1, text: `${j.iteration}: unchecked, ${name(j)}: ${t}` })))
+    ...counted.filter((j) => j.status === "unchecked").flatMap((j) => findingsOf(j).map((f) => ({ at: pos.get(j.id) ?? -1, text: `${j.iteration}: unchecked, ${name(j)}: ${f.text}` })))
   ].sort((a, b) => b.at - a.at).map((x) => x.text);
   const latest2 = new Map;
   for (const r of records)
@@ -1058,8 +1073,9 @@ function view(state, records) {
       at: j.at,
       by: who(j.by),
       judge: { ...j.judge },
+      name: judgeName(j),
       status: j.status,
-      findings: j.findings,
+      findings: findingsOf(j).map((f) => f.text),
       extras: j.extras,
       lines: j.lines,
       evidence: j.evidence,
@@ -1346,7 +1362,7 @@ function pathScreen(state, records, path) {
     ...kv(W.note, r.why),
     ...kv(W.provenance, r.provenance === undefined ? undefined : r.provenance === "unchecked" ? W.unchecked : r.provenance.source)
   ] : r.kind === "judgement" ? [
-    ...r.findings.map((f) => ({ mark: r.status === "unchecked" ? "unchecked" : "findings", text: one2(f) })),
+    ...findingsOf(r).map((f) => ({ mark: r.status === "unchecked" ? "unchecked" : "findings", text: one2(f.text) })),
     ...r.lines.map((s) => ({ cols: [s.id], text: saysWord(s.says) })),
     ...r.extras.map((x) => ({ mark: "stale", cols: [W.extra], text: one2(x) })),
     ...ids(W.evidence, r.evidence),
@@ -1376,13 +1392,19 @@ function doctorScreen(d) {
     blocks: [
       { title: "Connectors", rows: d.connectors.map((c) => ({ mark: c.ok ? "ok" : "findings", cols: [c.kind, c.name, c.version ?? ""], text: c.detail, note: `used by ${c.users.join(", ") || "none"}` })) },
       { title: "Modules", rows: d.modules.map((m) => ({ mark: m.why ? "unchecked" : "ok", cols: [m.name], text: m.why ? `unchecked: ${m.why}` : "ok" })) },
+      { title: "Floor rows", rows: d.rows.map((r) => ({
+        mark: r.why ? "unchecked" : "ok",
+        cols: [r.name],
+        text: r.engaged ?? "refused",
+        note: r.why ? `${r.engaged ? "unchecked" : "refused"}: ${r.why}` : "ok"
+      })) },
       { title: "Authorship", rows: [{ mark: "info", text: d.authorship.replace(/^authorship: /, "") }] }
     ]
   };
 }
 function judgementsScreen(js) {
   return { title: "", meta: [], counts: [], blocks: js.map((j) => ({ title: `${judge(j)}: ${VERIFIED[j.status].word}${j.unpinned ? ` (on ${j.unpinned})` : ""}`, rows: [
-    ...j.findings.map((f) => ({ mark: j.status === "unchecked" ? "unchecked" : "findings", text: one2(f) })),
+    ...findingsOf(j).map((f) => ({ mark: j.status === "unchecked" ? "unchecked" : "findings", text: one2(f.text) })),
     ...j.lines.map((l) => ({
       mark: l.says === "delivered" ? "delivered" : l.says === "contradicted" ? "findings" : "not-yet",
       cols: [l.id],
@@ -1547,14 +1569,70 @@ function report(state, records, format) {
   return format === "summary" ? summary(ss) : md(ss);
 }
 
+// src/core/floor.ts
+var FLOOR_ROW = "floor";
+var MODES = ["off", "observe", "enforce"];
+var CHECK_ON = [{ on: "turn-end" }, { on: "close" }];
+var REVIEW = { name: "review", uses: "review", on: [{ on: "close" }], mode: "enforce" };
+var trigger = (t) => typeof t === "string" ? { on: t } : typeof t === "object" && t !== null && typeof t.on === "string" ? t : undefined;
+function read(x, i) {
+  const r = typeof x === "object" && x !== null && !Array.isArray(x) ? x : {};
+  const name2 = typeof r.name === "string" && r.name ? r.name : `row ${i + 1}`;
+  const bad = (why) => ({ name: name2, why: `${name2}: ${why}` });
+  if (typeof r.name !== "string" || !r.name)
+    return bad("needs a name");
+  if (typeof r.uses !== "string" || !r.uses)
+    return bad("needs uses, the name of a module");
+  const on = r.on === undefined ? r.uses === "check" ? CHECK_ON : [{ on: "close" }] : Array.isArray(r.on) ? r.on.map(trigger) : [];
+  if (!on.length || on.some((t) => !t))
+    return bad("on is a list of triggers, each a name or { on: <name> }");
+  if (r.when !== undefined && !strings(r.when))
+    return bad("when is not a list of path patterns");
+  if (r.mode !== undefined && !MODES.includes(r.mode))
+    return bad("mode is off, observe or enforce");
+  if (r.with !== undefined && (typeof r.with !== "object" || r.with === null || Array.isArray(r.with)))
+    return bad("with is not an object");
+  return {
+    name: r.name,
+    uses: r.uses,
+    on,
+    mode: r.mode ?? "enforce",
+    ...r.when !== undefined && { when: r.when },
+    ...r.with !== undefined && { with: r.with }
+  };
+}
+function floor(config) {
+  if (!config)
+    return { rows: [REVIEW], refused: [] };
+  const c = parseConfig(config.text);
+  if (c.unreadable !== undefined)
+    return { rows: [REVIEW], refused: [{ name: FLOOR_ROW, why: `config unreadable: ${c.unreadable}` }], hash: config.hash };
+  const rows = c.checks.map((r) => ({
+    name: r.name,
+    uses: "check",
+    when: r.when,
+    on: CHECK_ON,
+    mode: "enforce",
+    with: { tool: r.tool, run: r.run, ...r.timeoutMs !== undefined && { timeoutMs: r.timeoutMs } }
+  }));
+  const refused = [...c.refused ?? []];
+  (c.floor ?? []).forEach((x, i) => {
+    const r = read(x, i);
+    if ("why" in r)
+      refused.push(r);
+    else if (rows.some((o) => o.name === r.name))
+      refused.push({ name: r.name, why: `${r.name}: an earlier row has this name` });
+    else
+      rows.push(r);
+  });
+  if (!rows.some((r) => r.name === REVIEW.name))
+    rows.push(REVIEW);
+  return { rows, refused, hash: config.hash };
+}
+var unread = (why) => ({ rows: [REVIEW], refused: [{ name: FLOOR_ROW, why }] });
+var names = (f) => [...f.rows, ...f.refused].map((r) => r.name);
+
 // src/core/connectors.ts
-var MODULES = {
-  outcome: ["store"],
-  graph: ["store"],
-  evidence: ["store", "vcs", "provenance"],
-  check: ["store", "process", "vcs", "tool"],
-  review: ["store", "vcs", "model"]
-};
 async function checked(c) {
   try {
     return await c.check();
@@ -1563,10 +1641,11 @@ async function checked(c) {
   }
 }
 async function needs(connectors, kinds2) {
-  for (const kind of kinds2) {
-    const of = connectors.filter((c) => c.kind === kind);
+  for (const k of kinds2) {
+    const kind = typeof k === "string" ? k : k.kind;
+    const of = connectors.filter((c) => c.kind === kind && (typeof k === "string" || c.name === k.name));
     if (!of.length)
-      return `${kind}: no connector`;
+      return `${kind}: no connector${typeof k === "string" ? "" : ` named ${k.name}`}`;
     const results = await Promise.all(of.map(checked));
     if (!results.some((r) => r.ok))
       return `${kind}: ${of.map((c, i) => `${c.name}: ${results[i].detail}`).join("; ")}`;
@@ -1577,7 +1656,8 @@ var once = (connectors) => connectors.map((c) => {
   let r;
   return { ...c, check: () => r ??= checked(c) };
 });
-async function doctorRows(connectors) {
+var kindsOf = (m) => m.needs({ name: m.name, uses: m.name, on: [], mode: "enforce" }).map((k) => typeof k === "string" ? k : k.kind);
+async function doctorRows(connectors, modules, floor2) {
   const each = once(connectors);
   await Promise.all(each.map((c) => c.check()));
   const rows = [];
@@ -1589,25 +1669,252 @@ async function doctorRows(connectors) {
       ok: r.ok,
       ...r.version && { version: r.version },
       detail: r.detail,
-      users: Object.keys(MODULES).filter((m) => MODULES[m].includes(c.kind))
+      users: modules.filter((m) => kindsOf(m).includes(c.kind)).map((m) => m.name)
     });
   }
-  const modules = [];
-  for (const [m, kinds2] of Object.entries(MODULES)) {
-    const why = await needs(each, kinds2);
-    modules.push({ name: m, ...why && { why } });
+  const ms = [];
+  for (const m of modules) {
+    const why = await needs(each, kindsOf(m));
+    ms.push({ name: m.name, ...why && { why } });
   }
-  return { connectors: rows, modules, once: each };
+  const floorRows = [];
+  for (const row of floor2.rows) {
+    const m = modules.find((x) => x.name === row.uses);
+    const why = !m ? `no module ${row.uses}` : m.refuse?.(row) ?? await needs(each, m.needs(row));
+    floorRows.push({ name: row.name, engaged: `${row.uses}, on ${row.on.map((t) => t.on).join(", ")}, ${row.mode}`, ...why && { why } });
+  }
+  return { connectors: rows, modules: ms, rows: [...floorRows, ...floor2.refused.map((r) => ({ name: r.name, why: r.why }))], once: each };
+}
+async function doctor(ports, item) {
+  const f = await ports.artifacts.config().then(floor, (e) => unread(`cannot read the floor: ${e.message}`));
+  const { once: each, ...rows } = await doctorRows(ports.connectors, ports.modules, f);
+  const authorship = async () => {
+    const to = await item();
+    if (!to)
+      return "authorship: no work item";
+    const why = await needs(each, ["provenance"]);
+    const c = attribution((await ports.store.read(to)).records);
+    return why ? `authorship: unchecked: ${why}` : `authorship: agent ${c.agent}, human ${c.human}, conflict ${c.conflict}, none ${c.none}`;
+  };
+  return { ...rows, authorship: await authorship().catch((e) => `authorship: unchecked: ${e.message}`) };
 }
 var doctorText = (d) => [
   ...d.connectors.map((c) => `${c.kind} ${c.name}: ${c.ok ? "ok" : "not ok"}${c.version ? ` ${c.version}` : ""}: ${c.detail}; used by ${c.users.join(", ") || "none"}`),
   ...d.modules.map((m) => `module ${m.name}: ${m.why ? `unchecked: ${m.why}` : "ok"}`),
+  ...d.rows.map((r) => `row ${r.name}: ${r.engaged ? `${r.engaged}: ${r.why ? `unchecked: ${r.why}` : "ok"}` : `refused: ${r.why}`}`),
   d.authorship
 ].join(`
 `);
 
-// src/core/index.ts
+// src/core/modules/person-review.ts
+var personReview = {
+  name: "person-review",
+  job: "records a person's judgement of the iteration's evidence: what it delivers, what it contradicts, what to fix",
+  useWhen: "a person has read the work and answers the review row with their own judgement",
+  judge: "person",
+  needs: () => ["store", "vcs"],
+  sees: async () => [],
+  async run(ports, { records, iteration }, row) {
+    const { findings: findings2, delivered, contradicted } = row.with;
+    const found = [...findings2.filter((f) => f.trim()), ...contradicted.map((l) => `${l} contradicted`)];
+    const whole = await ports.artifacts.whole();
+    const ids = evidenceUnder(records, iteration).filter((e) => e.what !== "tree").map((e) => e.id);
+    return {
+      status: found.length ? "findings" : "clean",
+      findings: found.map((text) => ({ text })),
+      evidence: [...ids, { what: "tree", address: whole.address, hash: whole.hash }],
+      extras: [],
+      lines: [...delivered.map((id) => ({ id, says: "delivered" })), ...contradicted.map((id) => ({ id, says: "contradicted" }))],
+      ...whole.unpinned !== undefined && { unpinned: whole.unpinned }
+    };
+  }
+};
+function answering(actor, records, said) {
+  requirePerson(actor);
+  const o = current(records);
+  for (const l of [...said.delivered, ...said.contradicted])
+    if (!o.lines.some((x) => x.id === l))
+      throw new Error(`no done-when line ${l}`);
+  const both = said.delivered.find((l) => said.contradicted.includes(l));
+  if (both)
+    throw new Error(`${both} cannot be both delivered and contradicted`);
+  return { name: "review", uses: personReview.name, on: [{ on: "ask" }], mode: "enforce", with: said };
+}
+
+// src/core/now.ts
+async function stateOf(ports, records, skipped, blind) {
+  if (blind ?? !!await needs(ports.connectors, ["vcs"])) {
+    const floor2 = records.findLast((r) => r.kind === "judgement" && r.judge.kind === "check" && r.floor !== undefined)?.floor;
+    return derive(records, { hashes: new Map, ...floor2 !== undefined && { floor: floor2 }, skipped, at: ports.now() });
+  }
+  const open = new Set(listed(records).filter((i) => !i.closed).map((i) => i.iteration.id));
+  const named = new Set(records.flatMap((r) => r.kind === "judgement" && open.has(r.iteration) ? r.evidence : []));
+  const byAddress = new Map, hashes = new Map;
+  for (const r of records)
+    if (r.kind === "evidence" && named.has(r.id) && r.version === undefined) {
+      if (!byAddress.has(r.address))
+        byAddress.set(r.address, ports.artifacts.hash(r.address).catch(() => null));
+      hashes.set(r.id, await byAddress.get(r.address));
+    }
+  const config = await ports.artifacts.config().catch(() => {
+    return;
+  }), f = config === undefined ? undefined : floor(config);
+  const bound = parseConfig(config?.text ?? null).turnCostBoundUsd;
+  return derive(records, {
+    hashes,
+    ...f?.hash !== undefined && { floor: f.hash },
+    ...f && { rows: names(f) },
+    ...bound !== undefined && { turnCostBoundUsd: bound },
+    skipped,
+    at: ports.now()
+  });
+}
+
+// src/core/module.ts
+var JUDGES = {
+  check: { delivers: false, rank: 0 },
+  model: { delivers: true, rank: 1 },
+  person: { delivers: true, rank: 3 }
+};
+
+// src/core/runner.ts
 var LOOPKIT = { kind: "loopkit", name: "loopkit" };
+var engages = (row, fired) => row.mode !== "off" && (fired.on === "ask" || row.on.some((t) => t.on === fired.on));
+var stored = (fs) => capped(fs.map((f) => f.text)).map((text, i) => {
+  const f = i < MAX_FINDINGS ? fs[i] : undefined;
+  return f && Object.keys(f).some((k) => k !== "text") ? { ...f, text } : text;
+});
+var unchecked = (text) => ({ status: "unchecked", findings: [{ text }], evidence: [] });
+async function fire(ports, where2, fired, only = () => true) {
+  if (!where2.item)
+    return { judged: [], fresh: [], records: [], skipped: 0 };
+  const { records, skipped } = await ports.store.read(where2.item);
+  const on = iterationFor(records, where2.iteration);
+  const connectors = once(ports.connectors);
+  const vcs = await needs(connectors, ["vcs"]);
+  const f = vcs ? unread(`cannot check: ${vcs}`) : floor(await ports.artifacts.config());
+  const rows = [
+    ...f.rows.map((row) => ({ row, module: ports.modules.find((m) => m.name === row.uses) })),
+    ...f.refused.map((r) => ({ row: { name: r.name, uses: "check", on: CHECK_ON, mode: "enforce" }, refused: r.why }))
+  ].filter((p) => engages(p.row, fired) && only(p.row));
+  const changed2 = rows.length && !vcs ? await ports.artifacts.changed() : [];
+  const picked = rows.filter(({ row }) => !row.when || row.when.some((p) => changed2.some((c) => matches(p, c))));
+  const out = await run(ports, { item: where2.item, records, skipped, on, ...f.hash !== undefined && { hash: f.hash }, fired, changed: changed2, connectors }, picked);
+  return { ...out, ...vcs && { blind: true } };
+}
+async function answer(ports, where2, row, module) {
+  const { records, skipped } = await ports.store.read(where2.item);
+  const fired = { on: "ask", at: ports.now() };
+  const r = await run(ports, {
+    item: where2.item,
+    records,
+    skipped,
+    on: iterationFor(records, where2.iteration),
+    fired,
+    changed: [],
+    connectors: once(ports.connectors)
+  }, [{ row, module }]);
+  return r.judged[0];
+}
+async function run(ports, x, picked) {
+  const { records, on, hash, fired } = x;
+  let whole;
+  const guarded = {
+    ...ports,
+    connectors: x.connectors,
+    artifacts: { ...ports.artifacts, whole: () => whole ??= ports.artifacts.whole() },
+    store: { ...ports.store, append: async () => {
+      throw new Error("a module returns a result; loopkit writes the record");
+    } }
+  };
+  const scope = { item: x.item, iteration: on, records, changed: x.changed, fired };
+  const known = (s) => typeof s === "string" ? s : records.find((r) => r.kind === "evidence" && r.iteration === on && r.what === s.what && r.address === s.address && r.hash === s.hash)?.id;
+  const standing = [], results = [];
+  for (const { row, module, refused } of picked) {
+    const kind = module?.judge ?? "check", start = ports.now().getTime();
+    const last = records.findLast((r) => r.kind === "judgement" && r.iteration === on && r.judge.kind === kind && rowName(r) === row.name);
+    const done2 = (result) => results.push({ row, kind, result, ms: ports.now().getTime() - start });
+    if (refused !== undefined) {
+      const ran = last && records.some((r) => r.kind === "judgement" && r.iteration === on && r.judge.kind === "check" && r.evidence.length > 0 && r.at > last.at);
+      if (last?.status === "unchecked" && same(findingsOf(last).map((f) => f.text), capped([refused])) && !ran)
+        standing.push(last);
+      else
+        done2(unchecked(refused));
+      continue;
+    }
+    const no = !module ? `${row.name}: no module ${row.uses}` : module.refuse?.(row);
+    const unmet = no ?? await needs(x.connectors, module.needs(row)).then((w) => w && `${row.name}: ${w}`);
+    if (unmet) {
+      done2(unchecked(unmet));
+      continue;
+    }
+    try {
+      const seen = await module.sees(guarded, scope, row);
+      if (seen.length && last && last.status !== "unchecked" && last.floor === hash && seen.every((s) => last.evidence.includes(known(s) ?? ""))) {
+        standing.push(last);
+        continue;
+      }
+      done2(await module.run(guarded, scope, row));
+    } catch (e) {
+      done2(unchecked(`${row.name}: ${e.message}`));
+    }
+  }
+  if (!results.length)
+    return { judged: standing, fresh: [], records, skipped: x.skipped };
+  const now = ports.now(), at = now.toISOString(), out = [], made = new Map;
+  let n = records.length + x.skipped;
+  for (const { row, kind, result: r, ms } of results) {
+    const by = kind === "person" ? ports.actor : LOOPKIT;
+    const ids = r.evidence.map((s) => {
+      if (typeof s === "string")
+        return s;
+      const id = known(s) ?? made.get(JSON.stringify(s));
+      if (id !== undefined)
+        return id;
+      const e = {
+        kind: "evidence",
+        iteration: on,
+        what: s.what,
+        address: s.address,
+        hash: s.hash,
+        ...s.version !== undefined && { version: s.version },
+        id: newId("evidence", now, n++),
+        at,
+        by,
+        links: []
+      };
+      made.set(JSON.stringify(s), e.id);
+      out.push(e);
+      return e.id;
+    });
+    out.push({
+      kind: "judgement",
+      iteration: on,
+      judge: { kind, name: row.name },
+      status: r.status,
+      findings: stored(r.findings),
+      evidence: ids,
+      lines: JUDGES[kind].delivers ? r.lines ?? [] : [],
+      extras: r.extras ?? [],
+      ...r.unpinned !== undefined && { unpinned: r.unpinned },
+      ...hash !== undefined && { floor: hash },
+      ...by === LOOPKIT && { startedBy: ports.actor.kind },
+      ...fired.on !== "ask" && { trigger: fired.on },
+      ...row.mode === "observe" && { mode: "observe" },
+      ms,
+      ...r.costUsd !== undefined && { costUsd: r.costUsd },
+      id: newId("judgement", now, n++),
+      at,
+      by,
+      links: ids
+    });
+  }
+  await ports.store.append(x.item, out);
+  const fresh = out.filter((r) => r.kind === "judgement");
+  return { judged: [...standing, ...fresh], fresh, records: [...records, ...out], skipped: x.skipped };
+}
+
+// src/core/index.ts
 function createLoopkit(ports, over = {}) {
   const { store } = ports;
   const named = (records, x) => resolve(records, x) ?? x;
@@ -1639,138 +1946,15 @@ function createLoopkit(ports, over = {}) {
     const [o] = await append(to, ["outcome"], ([id]) => [{ kind: "outcome", item: to, ask: prev.ask, lines: prev.lines, approved: prev.approved, ...fields(records, id) }]);
     return o;
   };
-  const wholeState = async (records, on) => {
-    const whole = await ports.artifacts.whole();
-    const seen = records.find((r) => r.kind === "evidence" && r.iteration === on && r.what === "tree" && r.address === whole.address && r.hash === whole.hash);
-    return { whole, seen };
-  };
-  const run = async () => {
-    const to = (await where2()).item;
-    if (!to)
-      return { judged: [], fresh: [], records: [], skipped: 0 };
-    const { records, skipped } = await store.read(to);
-    const on = iterationFor(records, (await where2()).iteration);
-    const none = { judged: [], fresh: [], records, skipped };
-    const floor = async (finding, hash) => {
-      const findings2 = capped([finding]);
-      const last = records.findLast((r) => r.kind === "judgement" && r.iteration === on && r.judge.kind === "check");
-      if (last?.judge.name === "floor" && last.status === "unchecked" && same(last.findings, findings2))
-        return { ...none, judged: [last] };
-      const out2 = await append(to, ["judgement"], () => [{
-        kind: "judgement",
-        iteration: on,
-        judge: { kind: "check", name: "floor" },
-        status: "unchecked",
-        findings: findings2,
-        evidence: [],
-        lines: [],
-        extras: [],
-        ...hash !== undefined && { floor: hash },
-        startedBy: ports.actor.kind,
-        ms: 0
-      }], LOOPKIT);
-      return { ...none, judged: out2, fresh: out2, records: [...records, ...out2] };
-    };
-    const connectors = once(ports.connectors);
-    const vcs = await needs(connectors, ["vcs"]);
-    if (vcs)
-      return { ...await floor(`cannot check: ${vcs}`), blind: true };
-    const config = await ports.artifacts.config();
-    if (!config)
-      return none;
-    const unmet = await needs(connectors, MODULES.check.filter((k) => k !== "tool" && k !== "vcs"));
-    if (unmet)
-      return floor(`cannot check: ${unmet}`, config.hash);
-    const parsed = parseConfig(config.text);
-    if (parsed.unreadable !== undefined)
-      return floor(`config unreadable: ${parsed.unreadable}`, config.hash);
-    const changed2 = await ports.artifacts.changed();
-    const rows = parsed.checks.filter((r) => r.when.some((p) => changed2.some((c) => matches(p, c))));
-    if (!rows.length)
-      return none;
-    const { whole, seen } = await wholeState(records, on);
-    const standing = [], toRun = [];
-    for (const row of rows) {
-      const last = seen && records.findLast((r) => r.kind === "judgement" && r.iteration === on && r.judge.kind === "check" && r.judge.name === row.name);
-      if (last && last.evidence.includes(seen.id) && last.floor === config.hash && last.status !== "unchecked")
-        standing.push(last);
-      else
-        toRun.push(row);
-    }
-    if (!toRun.length)
-      return { ...none, judged: standing };
-    const judged = [];
-    for (const row of toRun) {
-      const start = ports.now().getTime();
-      const read = ports.readers[row.tool];
-      const why = read ? await needs(connectors.filter((c) => c.kind === "tool" && c.name === row.tool), ["tool"]) : undefined;
-      let v;
-      if (!read)
-        v = { status: "unchecked", findings: [`${row.name}: no reader for the tool ${row.tool}`] };
-      else if (why)
-        v = { status: "unchecked", findings: [`${row.name}: ${why}`] };
-      else {
-        try {
-          v = verdict(row, await ports.proc.run(row.run, { timeoutMs: row.timeoutMs ?? TIMEOUT_MS }), read);
-        } catch (e) {
-          v = { status: "unchecked", findings: [`${row.name}: ${e.message}`] };
-        }
-      }
-      judged.push({
-        kind: "judgement",
-        iteration: on,
-        judge: { kind: "check", name: row.name },
-        status: v.status,
-        findings: capped(v.findings),
-        lines: [],
-        extras: [],
-        ...whole.unpinned !== undefined && { unpinned: whole.unpinned },
-        floor: config.hash,
-        startedBy: ports.actor.kind,
-        ms: ports.now().getTime() - start
-      });
-    }
-    const kinds2 = [...seen ? [] : ["evidence"], ...toRun.map(() => "judgement")];
-    const out = await append(to, kinds2, (ids) => {
-      const evidence = seen?.id ?? ids[0];
-      const js = judged.map((j) => ({ ...j, evidence: [evidence], links: [evidence] }));
-      return seen ? js : [{ kind: "evidence", iteration: on, what: "tree", address: whole.address, hash: whole.hash }, ...js];
-    }, LOOPKIT);
-    const fresh = out.filter((r) => r.kind === "judgement");
-    return { ...none, judged: [...standing, ...fresh], fresh, records: [...records, ...out] };
-  };
-  const reviewing = async () => {
-    const to = await item();
-    const { records } = await store.read(to);
-    const on = iterationFor(records, (await where2()).iteration);
-    return { to, records, on, evidence: evidenceUnder(records, on) };
-  };
-  const stateOf = async (records, skipped, blind) => {
-    if (blind ?? !!await needs(ports.connectors, ["vcs"])) {
-      const floor2 = records.findLast((r) => r.kind === "judgement" && r.judge.kind === "check" && r.floor !== undefined)?.floor;
-      return derive(records, { hashes: new Map, ...floor2 !== undefined && { floor: floor2 }, skipped, at: ports.now() });
-    }
-    const open = new Set(listed(records).filter((i) => !i.closed).map((i) => i.iteration.id));
-    const named2 = new Set(records.flatMap((r) => r.kind === "judgement" && open.has(r.iteration) ? r.evidence : []));
-    const byAddress = new Map, hashes = new Map;
-    for (const r of records)
-      if (r.kind === "evidence" && named2.has(r.id) && r.version === undefined) {
-        if (!byAddress.has(r.address))
-          byAddress.set(r.address, ports.artifacts.hash(r.address).catch(() => null));
-        hashes.set(r.id, await byAddress.get(r.address));
-      }
-    const config = await ports.artifacts.config().catch(() => null), floor = config?.hash;
-    const bound = parseConfig(config?.text ?? null).turnCostBoundUsd;
-    return derive(records, { hashes, ...floor !== undefined && { floor }, ...bound !== undefined && { turnCostBoundUsd: bound }, skipped, at: ports.now() });
-  };
+  const fired = async (on, only, f) => fire(ports, f ?? await where2(), { on, at: ports.now() }, only);
   const snapshot = async () => {
     const { records, skipped } = await store.read(await item());
-    return { records, state: await stateOf(records, skipped) };
+    return { records, state: await stateOf(ports, records, skipped) };
   };
   const shownSnapshot = async () => {
-    const f = await where2(), { records: stored, skipped } = await store.read(await item());
-    const map = paths(stored), records = pathed(stored, map);
-    return { records, state: await stateOf(records, skipped), focused: f.iteration ? map.get(f.iteration) : undefined };
+    const f = await where2(), { records: stored2, skipped } = await store.read(await item());
+    const map = paths(stored2), records = pathed(stored2, map);
+    return { records, state: await stateOf(ports, records, skipped), focused: f.iteration ? map.get(f.iteration) : undefined };
   };
   return {
     async newItem(ask, lines, id) {
@@ -1840,23 +2024,11 @@ read it, then approve this version: loopkit item approve --version ${o.id}`);
       const before = (await store.read(to)).records;
       let { iteration, chose } = toClose(before, as2, why, id === undefined ? (await where2()).iteration : named(before, id));
       if (as2 === "done") {
-        const here = createLoopkit(ports, { item: to, iteration: iteration.id });
-        await here.check();
-        await here.modelReview();
+        await fired("close", undefined, { item: to, iteration: iteration.id });
         const { records, skipped } = await store.read(to);
-        const s = await stateOf(records, skipped), it = s.iterations.find((i) => i.iteration.id === iteration.id);
-        const short2 = iteration.parents.length ? [] : s.lines.filter((l) => l.status !== "delivered").map((l) => `${l.line.id}: ${LINE[l.status].word}`);
-        if (it.status !== "clean" || short2.length) {
-          const counted = records.filter((r) => r.kind === "judgement" && it.judgements.includes(r.id));
-          const findings2 = counted.filter((j) => j.status !== "clean").flatMap((j) => j.findings.map((f2) => `${judgeName(j)} (${VERIFIED[j.status].word}): ${f2}`));
-          if (it.own === "stale")
-            findings2.push("stale: evidence judged here has changed since it was added; add it again");
-          for (const c of s.iterations.filter((c2) => it.children.includes(c2.iteration.id) && c2.status !== "clean"))
-            findings2.push(`part ${c.iteration.id} ${c.iteration.title}: ${VERIFIED[c.status].word}`);
-          if (it.status !== "clean" && !findings2.length)
-            findings2.push(`the iteration is ${VERIFIED[it.status].word}`);
-          return { findings: [...findings2, ...short2] };
-        }
+        const findings2 = refusal(await stateOf(ports, records, skipped), records, iteration.id);
+        if (findings2.length)
+          return { findings: findings2 };
         ({ iteration, chose } = toClose(records, as2, why, iteration.id));
       }
       const close = { kind: "close", iteration: iteration.id, as: as2, why, links: [iteration.id] };
@@ -1878,108 +2050,27 @@ read it, then approve this version: loopkit item approve --version ${o.id}`);
       const [e] = await append(to, ["evidence"], () => [draft]);
       return e;
     },
-    async doctor() {
-      const { connectors, modules, once: once2 } = await doctorRows(ports.connectors);
-      const authorship = async () => {
-        const f = await where2();
-        if (!f.item)
-          return "authorship: no work item";
-        const why = await needs(once2, ["provenance"]);
-        const c = attribution((await store.read(f.item)).records);
-        return why ? `authorship: unchecked: ${why}` : `authorship: agent ${c.agent}, human ${c.human}, conflict ${c.conflict}, none ${c.none}`;
-      };
-      return { connectors, modules, authorship: await authorship().catch((e) => `authorship: unchecked: ${e.message}`) };
-    },
-    check: async () => (await run()).judged,
+    doctor: () => doctor(ports, async () => (await where2()).item),
+    check: async () => (await fired("ask", (r) => r.uses === "check")).judged,
+    run: async (name2) => (await fired("ask", (r) => r.name === name2)).judged,
     async modelReview() {
-      const { to, records, on } = await reviewing();
-      const o = current(records), start = ports.now().getTime();
-      const pos = new Map(records.map((r, i) => [r.id, i]));
-      const evidence = evidenceUnder(records, on).filter((e) => e.what !== "tree").sort((a, b) => Number(b.version !== undefined) - Number(a.version !== undefined) || pos.get(b.id) - pos.get(a.id));
-      const sent = [];
-      const unchecked = (f) => ({ status: "unchecked", findings: capped([f]), lines: [], extras: [] });
-      let v, costUsd;
-      const unmet = evidence.length ? await needs(ports.connectors, MODULES.review) : undefined;
-      if (!evidence.length)
-        v = unchecked("nothing to review");
-      else if (unmet)
-        v = unchecked(`cannot review: ${unmet}`);
-      else {
-        try {
-          const texts = [];
-          let left2 = REVIEW_CHARS;
-          for (const e of evidence) {
-            if (left2 <= 0) {
-              texts.push({ e, text: `(not sent: the evidence budget of ${REVIEW_CHARS} characters is spent)` });
-              continue;
-            }
-            const text = await ports.artifacts.read(e.address, left2).catch((x) => `(cannot be read: ${x.message})`);
-            texts.push({ e, text });
-            sent.push(e.id);
-            left2 -= text.length;
-          }
-          const title = records.find((r) => r.kind === "iteration" && r.id === on).title;
-          const parts = partsOf(records, on);
-          const decisions = records.filter((r) => r.kind === "decision" && [r.about, ...r.links].some((x) => parts.has(x)));
-          const a = await ports.model.ask(reviewPrompt(o, title, decisions, texts));
-          costUsd = a.costUsd;
-          v = readReview(a.text, o);
-        } catch (e) {
-          v = unchecked(e.message);
-        }
-      }
-      const whole = await ports.artifacts.whole();
-      const [j] = await append(to, ["judgement"], () => [{
-        kind: "judgement",
-        iteration: on,
-        judge: { kind: "model", name: "review" },
-        ...v,
-        evidence: sent,
-        links: sent,
-        ...whole.unpinned !== undefined && { unpinned: whole.unpinned },
-        ms: ports.now().getTime() - start,
-        ...costUsd !== undefined && { costUsd }
-      }], LOOPKIT);
+      await item();
+      const [j] = (await fired("ask", (r) => r.name === "review")).judged;
+      if (!j)
+        throw new Error("the review row did not run: it is off, or its when matches no changed path");
       return j;
     },
     async personReview(findings2, delivered, contradicted = []) {
-      requirePerson(ports.actor);
-      const { to, records, on, evidence } = await reviewing();
-      const o = current(records);
-      for (const l of [...delivered, ...contradicted])
-        if (!o.lines.some((x) => x.id === l))
-          throw new Error(`no done-when line ${l}`);
-      const both = delivered.find((l) => contradicted.includes(l));
-      if (both)
-        throw new Error(`${both} cannot be both delivered and contradicted`);
-      const found = capped([...findings2.filter((f) => f.trim()), ...contradicted.map((l) => `${l} contradicted`)]);
-      const { whole, seen } = await wholeState(records, on);
-      const out = await append(to, seen ? ["judgement"] : ["evidence", "judgement"], ([first]) => {
-        const ids = [...evidence.filter((e) => e.what !== "tree").map((e) => e.id), seen?.id ?? first];
-        const j = {
-          kind: "judgement",
-          iteration: on,
-          judge: { kind: "person", name: "person review" },
-          status: found.length ? "findings" : "clean",
-          findings: found,
-          evidence: ids,
-          links: ids,
-          extras: [],
-          lines: [...delivered.map((id) => ({ id, says: "delivered" })), ...contradicted.map((id) => ({ id, says: "contradicted" }))],
-          ...whole.unpinned !== undefined && { unpinned: whole.unpinned },
-          ms: 0
-        };
-        return seen ? [j] : [{ kind: "evidence", iteration: on, what: "tree", address: whole.address, hash: whole.hash }, j];
-      });
-      return out.at(-1);
+      const f = await where2(), row = answering(ports.actor, (await store.read(await item())).records, { findings: findings2, delivered, contradicted });
+      return answer(ports, f, row, personReview);
     },
     async turnEnd() {
       const f = await where2();
       if (!f.item)
         return {};
-      const { fresh, records: stored, skipped, blind } = await run();
-      const map = paths(stored), records = pathed(stored, map), send = prompt(pathed(fresh, map));
-      const s = await stateOf(records, skipped, !!blind);
+      const { fresh, records: stored2, skipped, blind } = await fired("turn-end", undefined, f);
+      const map = paths(stored2), records = pathed(stored2, map), send = prompt(pathed(fresh, map));
+      const s = await stateOf(ports, records, skipped, !!blind);
       return { ...send !== undefined && { send }, ran: fresh.length > 0, status: statusFacts(s, records, f.iteration ? map.get(f.iteration) : undefined) };
     },
     async noteUsage(u) {
@@ -2018,12 +2109,12 @@ read it, then approve this version: loopkit item approve --version ${o.id}`);
       return { ...v, status: statusFacts(state, records, focused) };
     },
     async open(path) {
-      const { records: stored } = await store.read(await item());
-      const id = resolve(stored, path);
+      const { records: stored2 } = await store.read(await item());
+      const id = resolve(stored2, path);
       if (id === undefined)
         throw new Error(notAPath(path));
       const { records, state, focused } = await shownSnapshot();
-      const screen = pathScreen(state, records, paths(stored).get(id) ?? id);
+      const screen = pathScreen(state, records, paths(stored2).get(id) ?? id);
       return { text: plain(screen), screen: { ...screen, status: statusFacts(state, records, focused) } };
     },
     async shown(x) {
@@ -2573,7 +2664,7 @@ function dur(hours) {
   return (Math.round(hours / 2.4) / 10) + " days";
 }
 function usd(n) { return "$" + n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
-function judgeName(j) { return j.judge.kind === "check" ? j.judge.name : j.judge.kind === "person" ? WORDS.judge.person + " (" + j.by.name + ")" : WORDS.judge.model; }
+function judgeName(j) { return j.name + (j.judge.kind === "person" ? " (" + j.by.name + ")" : ""); }   // the name from the view (words.ts)
 function itTitle(id) { return I[id] ? I[id].title : id; }
 function jStatus(j) { return j.status === "clean" && j.stale ? "stale" : j.status; }
 
@@ -3136,6 +3227,7 @@ var USAGE = `loopkit commands. A <${PATH_WORD.word}> is ${PATH_WORD.means}:
   iter list
   evidence add <address> [--note <text>]
   check                        (exits 1 any findings, else 2 any unchecked, else 0)
+  run <row>                    (one floor row, asked for; exits as check does)
   review --model               (exits 1 findings, 2 unchecked, else 0)
   review --person [--findings <text>]... [--delivered <ids>] [--contradicted <ids>]   (ids: d1,d2)
   trace                        (the ask, each line, the iterations, judgements and evidence behind it)
@@ -3158,6 +3250,7 @@ var COMMANDS = {
   "iter list": { flags: [], words: [0, 0] },
   "evidence add": { flags: ["note"], words: [1, 1] },
   check: { flags: [], words: [0, 0] },
+  run: { flags: [], words: [1, 1] },
   review: { flags: ["model", "person", "findings", "delivered", "contradicted"], words: [0, 0] },
   trace: { flags: [], words: [0, 0] },
   brief: { flags: [], words: [0, 0] },
@@ -3184,7 +3277,7 @@ the owner approves this version from their own terminal: loopkit item approve --
   screen: outcomeScreen(o)
 });
 var nameOf = (words) => ["item", "iter", "evidence"].includes(words[0]) ? `${words[0]} ${words[1] ?? ""}` : words[0] ?? "";
-var RECORDS_NOTHING = ["item show", "iter list", "focus", "doctor", "check", "trace", "brief", "report", "show"];
+var RECORDS_NOTHING = ["item show", "iter list", "focus", "doctor", "check", "run", "trace", "brief", "report", "show"];
 var recordsNothing = (argv) => {
   const { words, flags } = parse(argv);
   return RECORDS_NOTHING.includes(nameOf(words)) || nameOf(words) === "review" && !flags.person;
@@ -3193,7 +3286,7 @@ var judged = (js) => ({
   screen: judgementsScreen(js),
   text: js.map((j) => [
     `${judgeName(j)}: ${VERIFIED[j.status].word}${j.unpinned ? ` (on ${j.unpinned})` : ""}`,
-    ...j.findings.map((f) => `  ${f}`),
+    ...findingsOf(j).map((f) => `  ${f.text}`),
     ...j.lines.map((l) => `  ${l.id} ${saysWord(l.says)}`),
     ...j.extras.map((x) => `  extra: ${x}`)
   ].join(`
@@ -3288,6 +3381,10 @@ ${USAGE}`, code: 1 };
       case "check": {
         const js = await here.check();
         return js.length ? judged(js) : { text: "no check to run", code: 0 };
+      }
+      case "run": {
+        const js = await here.run(args[0]);
+        return js.length ? judged(js) : { text: `no row ${args[0]} ran: none has that name, it is off, or its when matches no changed path`, code: 1 };
       }
       case "review": {
         if (!flags.model === !flags.person)
@@ -3561,6 +3658,99 @@ var gitAiConnector = (proc) => ({ name: "git-ai", kind: "provenance", async chec
     detail: [...problems, ...hooked ? ["hooked into Claude Code"] : [], notes ? "this repo has notes" : "no notes in this repo yet"].join("; ")
   };
 } });
+// src/core/modules/check.ts
+var settings = (row) => {
+  const { tool, run: run2, timeoutMs } = row.with ?? {};
+  return typeof tool === "string" && strings(run2, true) && (timeoutMs === undefined || typeof timeoutMs === "number" && timeoutMs > 0) ? { name: row.name, tool, run: run2, ...timeoutMs !== undefined && { timeoutMs } } : undefined;
+};
+var check = {
+  name: "check",
+  job: "runs the row's program on the work as it is and reads its result with the row's tool",
+  useWhen: "a program can tell whether the work holds: its tests, its types, a linter",
+  judge: "check",
+  needs: (row) => ["store", "process", "vcs", typeof row.with?.tool === "string" ? { kind: "tool", name: row.with.tool } : "tool"],
+  refuse: (row) => settings(row) ? undefined : `${row.name}: with needs a tool, a non-empty run, and a positive timeoutMs if any`,
+  async sees(ports) {
+    const w = await ports.artifacts.whole();
+    return [{ what: "tree", address: w.address, hash: w.hash }];
+  },
+  async run(ports, _scope, row) {
+    const s = settings(row), w = await ports.artifacts.whole(), read2 = ports.readers[s.tool];
+    const v = !read2 ? { status: "unchecked", findings: [`${row.name}: no reader for the tool ${s.tool}`] } : verdict(s, await ports.proc.run(s.run, { timeoutMs: s.timeoutMs ?? TIMEOUT_MS }), read2);
+    return {
+      status: v.status,
+      findings: findingsOf(v),
+      evidence: [{ what: "tree", address: w.address, hash: w.hash }],
+      ...w.unpinned !== undefined && { unpinned: w.unpinned }
+    };
+  }
+};
+
+// src/core/modules/review.ts
+var review = {
+  name: "review",
+  job: "asks a model whether the iteration's evidence delivers its done-when lines, against the ask",
+  useWhen: "a part or the whole is about to close: the judgement of what was asked",
+  judge: "model",
+  needs: () => ["store", "vcs", "model"],
+  sees: async () => [],
+  async run(ports, { records, iteration: on }) {
+    const o = current(records);
+    const pos = new Map(records.map((r, i) => [r.id, i]));
+    const evidence = evidenceUnder(records, on).filter((e) => e.what !== "tree").sort((a, b) => Number(b.version !== undefined) - Number(a.version !== undefined) || pos.get(b.id) - pos.get(a.id));
+    const sent = [];
+    const unchecked2 = (text) => ({ status: "unchecked", findings: [{ text }] });
+    let v;
+    if (!evidence.length)
+      v = unchecked2("nothing to review");
+    else {
+      try {
+        const texts = [];
+        let left2 = REVIEW_CHARS;
+        for (const e of evidence) {
+          if (left2 <= 0) {
+            texts.push({ e, text: `(not sent: the evidence budget of ${REVIEW_CHARS} characters is spent)` });
+            continue;
+          }
+          const text = await ports.artifacts.read(e.address, left2).catch((x) => `(cannot be read: ${x.message})`);
+          texts.push({ e, text });
+          sent.push(e.id);
+          left2 -= text.length;
+        }
+        const title = records.find((r2) => r2.kind === "iteration" && r2.id === on).title;
+        const parts = partsOf(records, on);
+        const decisions = records.filter((r2) => r2.kind === "decision" && [r2.about, ...r2.links].some((x) => parts.has(x)));
+        const a = await ports.model.ask(reviewPrompt(o, title, decisions, texts));
+        const r = readReview(a.text, o);
+        v = { ...r, findings: r.findings.map((text) => ({ text })), ...a.costUsd !== undefined && { costUsd: a.costUsd } };
+      } catch (e) {
+        v = unchecked2(e.message);
+      }
+    }
+    const whole = await ports.artifacts.whole();
+    return { ...v, evidence: sent, ...whole.unpinned !== undefined && { unpinned: whole.unpinned } };
+  }
+};
+
+// src/core/modules/index.ts
+var listed2 = (name2, job, needs2) => ({
+  name: name2,
+  job,
+  useWhen: "always: loopkit keeps these records itself",
+  needs: () => needs2,
+  refuse: (row) => `${row.name}: ${name2} writes no judgement; a row cannot use it`,
+  sees: async () => [],
+  run: async () => {
+    throw new Error(`${name2} writes no judgement`);
+  }
+});
+var CORE_MODULES = [
+  listed2("outcome", "keeps the ask and its done-when lines, version by version", ["store"]),
+  listed2("graph", "keeps the iterations: what is part of what, what replaced what, how each closed", ["store"]),
+  listed2("evidence", "captures what the work points at, with its hash and who wrote it", ["store", "vcs", "provenance"]),
+  check,
+  review
+];
 // src/adapters/checks.ts
 var bunTest = (r) => {
   const out = `${r.stdout}
@@ -3576,17 +3766,37 @@ ${r.stderr}`;
     return { status: "findings", findings: fails };
   return { status: "unchecked", findings: [`bun test exited ${r.code} with no (fail) line`, ...lines.slice(-5)] };
 };
-var readers = { "bun-test": bunTest };
+var exitCode = (r) => r.code === 0 ? { status: "clean", findings: [] } : { status: "findings", findings: [`exited ${r.code}`, ...`${r.stdout}
+${r.stderr}`.split(`
+`).map((l) => l.trim()).filter(Boolean).slice(-5)] };
+var STATUSES = ["clean", "findings", "unchecked"];
+var FINDING_KEYS = ["text", "severity", "to", "tag", "about"];
+var resultJson = (r) => {
+  const bad = { status: "unchecked", findings: [`the program did not print a Result: ${r.stdout.trim().slice(0, 200) || `exit ${r.code}`}`] };
+  let x;
+  try {
+    x = JSON.parse(r.stdout);
+  } catch {
+    return bad;
+  }
+  if (typeof x !== "object" || x === null || !STATUSES.includes(x.status) || !Array.isArray(x.findings))
+    return bad;
+  const findings2 = x.findings.map((f) => typeof f === "string" ? f : typeof f === "object" && f !== null && typeof f.text === "string" && Object.entries(f).every(([k, v]) => FINDING_KEYS.includes(k) && typeof v === "string") ? f : undefined);
+  if (findings2.some((f) => f === undefined))
+    return bad;
+  return { status: x.status, findings: findings2 };
+};
+var readers = { "bun-test": bunTest, "exit-code": exitCode, "result-json": resultJson };
 var toolConnectors = (proc) => [{ name: "bun-test", kind: "tool", async check() {
   const r = await proc.run(["bun", "--version"], { timeoutMs: 15000 });
   return r.code === 0 ? { ok: true, version: r.stdout.trim(), detail: "runs bun test" } : { ok: false, detail: `bun is not installed: ${r.stderr.trim()}` };
-} }];
+} }, ...[["exit-code", "reads the exit code of the row's program"], ["result-json", "reads the Result the row's program prints"]].map(([name2, detail]) => ({ name: name2, kind: "tool", check: async () => ({ ok: true, detail }) }))];
 
 // src/adapters/model-agent-cli.ts
 var TIMEOUT_MS2 = 600000;
 var ARG_MAX = 1e5;
 var short2 = (s) => s.trim().slice(0, 200);
-function answer(stdout) {
+function answer2(stdout) {
   let one4;
   try {
     one4 = JSON.parse(stdout);
@@ -3635,7 +3845,7 @@ function agentCliModel(proc, argv) {
         throw new Error(`model timed out after ${TIMEOUT_MS2} ms`);
       if (r.code !== 0 && !r.stdout.trim())
         throw new Error(`model exited ${r.code}: ${short2(r.stderr) || "(no output)"}`);
-      return answer(r.stdout);
+      return answer2(r.stdout);
     },
     async check() {
       const a = await argv();
@@ -3656,6 +3866,7 @@ function registry(proc, runner) {
     artifacts,
     model,
     connectors: [gitRefsConnector(proc), gitConnector(proc), gitAiConnector(proc), runner, ...toolConnectors(proc), model],
+    modules: CORE_MODULES,
     page: reportPage
   };
 }
@@ -3667,6 +3878,7 @@ export {
   toolConnectors,
   statusLine,
   runCommand,
+  rowName,
   reportPage,
   report,
   render,
@@ -3686,6 +3898,7 @@ export {
   gitConnector,
   gitArtifacts,
   gitAiConnector,
+  findingsOf,
   fileUrl,
   derive,
   createLoopkit,
@@ -3694,7 +3907,8 @@ export {
   ansi,
   agentCliModel,
   actorFrom,
-  MODULES,
+  JUDGES,
   ERROR,
+  CORE_MODULES,
   BRAND
 };

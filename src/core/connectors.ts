@@ -1,24 +1,22 @@
-import type { Connector, ConnectorCheck } from "./ports";
-
-/** The connector kinds each core module reaches the outside world through. */
-export const MODULES: Record<string, string[]> = {
-  outcome: ["store"],
-  graph: ["store"],
-  evidence: ["store", "vcs", "provenance"],
-  check: ["store", "process", "vcs", "tool"],
-  review: ["store", "vcs", "model"],
-};
+import { attribution } from "./evidence";
+import { floor, unread, type Floor } from "./floor";
+import type { Module } from "./module";
+import type { Connector, ConnectorCheck, Ports } from "./ports";
 
 /** A connector's check; a check that throws is unhealthy, with its message as the detail. */
 export async function checked(c: Connector): Promise<ConnectorCheck> {
   try { return await c.check(); } catch (e) { return { ok: false, detail: (e as Error).message }; }
 }
 
-/** Why a module needing these connector kinds cannot run: the first kind with no healthy connector. Undefined when all have one. */
-export async function needs(connectors: Connector[], kinds: string[]): Promise<string | undefined> {
-  for (const kind of kinds) {
-    const of = connectors.filter(c => c.kind === kind);
-    if (!of.length) return `${kind}: no connector`;
+/**
+ * Why a module needing these connectors cannot run: the first need with no healthy connector. A need is a kind, or a
+ * kind and the one connector of it by name. Undefined when all have one.
+ */
+export async function needs(connectors: Connector[], kinds: ReturnType<Module["needs"]>): Promise<string | undefined> {
+  for (const k of kinds) {
+    const kind = typeof k === "string" ? k : k.kind;
+    const of = connectors.filter(c => c.kind === kind && (typeof k === "string" || c.name === k.name));
+    if (!of.length) return `${kind}: no connector${typeof k === "string" ? "" : ` named ${k.name}`}`;
     const results = await Promise.all(of.map(checked));
     if (!results.some(r => r.ok)) return `${kind}: ${of.map((c, i) => `${c.name}: ${results[i]!.detail}`).join("; ")}`;
   }
@@ -32,28 +30,61 @@ export const once = (connectors: Connector[]): Connector[] =>
 export type Doctor = {
   connectors: { kind: string; name: string; ok: boolean; version?: string; detail: string; users: string[] }[];
   modules: { name: string; why?: string }[];   // why: the unmet need, when it cannot run
+  // each row of the floor: engaged says its module, triggers and mode (absent: the row is refused); why: why it cannot run
+  rows: { name: string; engaged?: string; why?: string }[];
   authorship: string;
 };
 
-/** Each connector (its kind, health and the modules using it), then each module with its status. Each check runs once. */
-export async function doctorRows(connectors: Connector[]): Promise<Omit<Doctor, "authorship"> & { once: Connector[] }> {
+/** The connector kinds a module needs whatever its row's settings. */
+const kindsOf = (m: Module) => m.needs({ name: m.name, uses: m.name, on: [], mode: "enforce" }).map(k => typeof k === "string" ? k : k.kind);
+
+/**
+ * Each connector (its kind, health and the modules using it), each module with its status, then each row of the floor
+ * with its module, triggers, mode and health. Each check runs once.
+ */
+export async function doctorRows(connectors: Connector[], modules: Module[], floor: Floor): Promise<Omit<Doctor, "authorship"> & { once: Connector[] }> {
   const each = once(connectors);
   await Promise.all(each.map(c => c.check()));   // all at the same time, not one after another
   const rows: Doctor["connectors"] = [];
   for (const c of each) {
     const r = await c.check();
     rows.push({ kind: c.kind, name: c.name, ok: r.ok, ...(r.version && { version: r.version }), detail: r.detail,
-      users: Object.keys(MODULES).filter(m => MODULES[m]!.includes(c.kind)) });
+      users: modules.filter(m => kindsOf(m).includes(c.kind)).map(m => m.name) });
   }
-  const modules: Doctor["modules"] = [];
-  for (const [m, kinds] of Object.entries(MODULES)) {
-    const why = await needs(each, kinds);
-    modules.push({ name: m, ...(why && { why }) });
+  const ms: Doctor["modules"] = [];
+  for (const m of modules) {
+    const why = await needs(each, kindsOf(m));
+    ms.push({ name: m.name, ...(why && { why }) });
   }
-  return { connectors: rows, modules, once: each };
+  const floorRows: Doctor["rows"] = [];
+  for (const row of floor.rows) {
+    const m = modules.find(x => x.name === row.uses);
+    const why = !m ? `no module ${row.uses}` : m.refuse?.(row) ?? await needs(each, m.needs(row));
+    floorRows.push({ name: row.name, engaged: `${row.uses}, on ${row.on.map(t => t.on).join(", ")}, ${row.mode}`, ...(why && { why }) });
+  }
+  return { connectors: rows, modules: ms, rows: [...floorRows, ...floor.refused.map(r => ({ name: r.name, why: r.why }))], once: each };
 }
 
-/** One line per connector, then one per module, then the authorship counts. */
+/**
+ * What doctor reports: each connector, module and row of the floor (doctorRows), then the authorship coverage of the
+ * work item `item` gives. A blueprint that cannot be read is said on its row; a store that cannot be read, on authorship.
+ */
+export async function doctor(ports: Ports, item: () => Promise<string | undefined>): Promise<Doctor> {
+  const f = await ports.artifacts.config().then(floor, (e: Error) => unread(`cannot read the floor: ${e.message}`));
+  const { once: each, ...rows } = await doctorRows(ports.connectors, ports.modules, f);
+  const authorship = async () => {
+    const to = await item();
+    if (!to) return "authorship: no work item";
+    const why = await needs(each, ["provenance"]);
+    const c = attribution((await ports.store.read(to)).records);
+    return why ? `authorship: unchecked: ${why}` : `authorship: agent ${c.agent}, human ${c.human}, conflict ${c.conflict}, none ${c.none}`;
+  };
+  return { ...rows, authorship: await authorship().catch((e: Error) => `authorship: unchecked: ${e.message}`) };
+}
+
+/** One line per connector, then one per module, then one per floor row, then the authorship counts. */
 export const doctorText = (d: Doctor) => [
   ...d.connectors.map(c => `${c.kind} ${c.name}: ${c.ok ? "ok" : "not ok"}${c.version ? ` ${c.version}` : ""}: ${c.detail}; used by ${c.users.join(", ") || "none"}`),
-  ...d.modules.map(m => `module ${m.name}: ${m.why ? `unchecked: ${m.why}` : "ok"}`), d.authorship].join("\n");
+  ...d.modules.map(m => `module ${m.name}: ${m.why ? `unchecked: ${m.why}` : "ok"}`),
+  ...d.rows.map(r => `row ${r.name}: ${r.engaged ? `${r.engaged}: ${r.why ? `unchecked: ${r.why}` : "ok"}` : `refused: ${r.why}`}`),
+  d.authorship].join("\n");
