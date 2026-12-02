@@ -47,8 +47,8 @@ const rows = (s: StatusFacts, w: number, page?: string) => ansi(statusLine(s, { 
 
 test("status line: two rows, the counts then the focus, in the vocabulary's words; cost and history are the report's", () => {
   expect(rows(S, 200)).toEqual([`↻ loopkit  ▰▰▰▰▱ ${W.done(8, 10)} · ${W.left(100 * 60000)} · ${W.NOT_VERIFIED} · ${W.needYou(1)}`, `  ${TITLE}`]);   // the title under the name
-  expect(W.left(100 * 60000)).toBe("~1h40m left");
-  expect(rows({ ...S, etaMs: undefined }, 200)[0]).not.toContain("left");   // unknown: left out, not "--"
+  expect(W.left(100 * 60000)).toBe("ETA ~1h40m");   // the owner, 2026-12-02: "~11h20m left -> ETA ~11h20m"
+  expect(rows({ ...S, etaMs: undefined }, 200)[0]).not.toContain("ETA");   // unknown: left out, not "--"
   expect(rows({ ...S, check: { status: "clean", at: S.check!.at } }, 200)[0]).toContain(W.verified(W.ago(4 * 60000)));
   expect(rows({ ...S, check: { status: "running", at: new Date(NOW).toISOString() } }, 200)[0]).toContain(W.VERIFYING);
   expect(rows({ ...S, check: { status: "unchecked", at: new Date(NOW).toISOString() } }, 200)[0]).toContain(W.NOT_VERIFIED);

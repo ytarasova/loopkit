@@ -3,7 +3,9 @@ import type { Ports } from "./ports";
 
 export type Actor = { kind: "agent" | "person" | "loopkit"; name: string; model?: string; session?: string };
 type Base = { id: string; at: string; by: Actor; why?: string; links: string[] };
-export type Line = { id: string; text: string; set: string };          // ids "d1", "d2", ...; set = id of the outcome record that last set this text
+// ids "d1", "d2", ...; set = id of the outcome record that last set this text; needs "person": only a person's
+// judgement delivers it (spec §8 rule 8)
+export type Line = { id: string; text: string; set: string; needs?: "person" };
 export type Outcome = Base & { kind: "outcome"; item: string; ask: string; lines: Line[]; approved: boolean };
 export type Iteration = Base & { kind: "iteration"; item: string; title: string; parents: string[]; alternativeTo?: string };  // parents is [] only for the root
 export type Close = Base & { kind: "close"; iteration: string; as: "done" | "not-used" };

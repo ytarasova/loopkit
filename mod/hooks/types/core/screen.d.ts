@@ -79,10 +79,18 @@ export declare function plain(s: Screen): string;
 export declare function doctorScreen(d: Doctor): Screen;
 /** Judgements as a check or a review prints them: one block each, its findings, what it says of each line, extras. */
 export declare function judgementsScreen(js: Judgement[]): Screen;
+/** The longest gap between two records of an item that counts as work; a longer one counts this much. */
+export declare const ACTIVE_GAP_CAP_MS: number;
 /**
- * Time left, roughly: the lines not yet delivered times the median time between deliveries, the work item's start
- * counted as the first (lines delivered together are one delivery). Undefined with fewer than two delivered lines,
- * or none left.
+ * Time left: only the work an agent can do now, priced from this item's own records.
+ * - A line that waits on a person costs nothing, and so does every line while the outcome is not approved: they wait
+ *   on the owner, not on the work.
+ * - A line delivered before and not now costs one judging run: the median time a model's run took on this item (an
+ *   unchecked one is not a run). With fewer than two runs, the median wait from the evidence a judgement saw to it.
+ * - A line never delivered costs the median gap between deliveries, the item's start counted as the first (lines
+ *   delivered together are one delivery), in active time: each gap between two records counts at most 30 minutes, so
+ *   a night away is not work.
+ * Undefined when nothing is left, when every line left waits on a person, or with fewer than two deliveries: never 0.
  */
 export declare function eta(state: State, records: LkRecord[]): number | undefined;
 /**

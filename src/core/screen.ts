@@ -1,7 +1,8 @@
 import { attention, BRIEF_CAPS, BRIEF_ORDER, CONTINUE, placeOf } from "./brief";
 import { aboutPart, ago, hostSays, approved, closedAs, done, isDone, KIND, noPath, PLACE, plural, SHOW, TITLE, UNUSED, findings as findingsWord, LINE, MARK, needYou, NOT_VERIFIED, removedCharge, usd, VERIFIED, verified, VERIFYING, weight, when } from "./words";
 import type { Doctor } from "./connectors";
-import { facts, important, judge, minor, saysWord, unpinned, type IterState, type State, type Status } from "./derive";
+import { facts, important, judge, minor, saysWord, unpinned, type IterState, type LineState, type State, type Status } from "./derive";
+import { JUDGES } from "./module";
 import { authorOf } from "./evidence";
 import { numberRows } from "./view";
 import { counts, findingsOf, type Evidence, type Judgement, type LkRecord, type Outcome } from "./records";
@@ -290,20 +291,45 @@ export function judgementsScreen(js: Judgement[]): Screen {
   ] })) };
 }
 
+/** The longest gap between two records of an item that counts as work; a longer one counts this much. */
+// ponytail: one cap for every gap, so a 2h build with no record counts 30m; a host's own measure of time at work if that bites.
+export const ACTIVE_GAP_CAP_MS = 30 * 60000;
+const median = (xs: number[]) => { const s = [...xs].sort((a, b) => a - b), m = s.length >> 1; return s.length % 2 ? s[m]! : (s[m - 1]! + s[m]!) / 2; };
+
 /**
- * Time left, roughly: the lines not yet delivered times the median time between deliveries, the work item's start
- * counted as the first (lines delivered together are one delivery). Undefined with fewer than two delivered lines,
- * or none left.
+ * Time left: only the work an agent can do now, priced from this item's own records.
+ * - A line that waits on a person costs nothing, and so does every line while the outcome is not approved: they wait
+ *   on the owner, not on the work.
+ * - A line delivered before and not now costs one judging run: the median time a model's run took on this item (an
+ *   unchecked one is not a run). With fewer than two runs, the median wait from the evidence a judgement saw to it.
+ * - A line never delivered costs the median gap between deliveries, the item's start counted as the first (lines
+ *   delivered together are one delivery), in active time: each gap between two records counts at most 30 minutes, so
+ *   a night away is not work.
+ * Undefined when nothing is left, when every line left waits on a person, or with fewer than two deliveries: never 0.
  */
 export function eta(state: State, records: LkRecord[]): number | undefined {
-  const at = new Map(records.map(r => [r.id, Date.parse(r.at)]));
-  const delivered = state.lines.filter(l => l.status === "delivered" && l.by && at.has(l.by)).map(l => at.get(l.by!)!);
-  const left = state.numbers.total - state.numbers.delivered, start = records[0] && at.get(records[0].id);
-  if (delivered.length < 2 || !left || start === undefined) return undefined;
-  const times = [start, ...new Set(delivered)].sort((a, b) => a - b);
-  const gaps = times.slice(1).map((t, i) => t - times[i]!).sort((a, b) => a - b), m = gaps.length >> 1;
-  const median = gaps.length % 2 ? gaps[m]! : (gaps[m - 1]! + gaps[m]!) / 2;
-  return median > 0 ? left * median : undefined;
+  if (!state.outcome.approved) return undefined;
+  const pos = new Map(records.map((r, i) => [r.id, i])), byId = new Map(records.map(r => [r.id, r]));
+  // The active clock at each record: the gaps before it, each capped.
+  const active = new Map<string, number>();
+  records.reduce((clock, r, i) => { const t = i ? clock + Math.min(ACTIVE_GAP_CAP_MS, Math.max(0, Date.parse(r.at) - Date.parse(records[i - 1]!.at))) : 0;
+    active.set(r.id, t); return t; }, 0);
+  const judgements = records.filter((r): r is Judgement => r.kind === "judgement" && !!JUDGES[r.judge.kind]?.delivers);
+  // A line's deliveries: clean judgements that said it is delivered since its text was set.
+  const deliveries = (l: LineState) => judgements.filter(j => pos.get(j.id)! > (pos.get(l.line.set) ?? -1) && counts(j) === "clean"
+    && j.lines.some(s => s.id === l.line.id && s.says === "delivered"));
+  const firsts = [...new Set(state.lines.flatMap(l => deliveries(l).slice(0, 1).map(j => j.id)))].sort((a, b) => pos.get(a)! - pos.get(b)!);
+  const left = state.lines.filter(l => l.status !== "delivered" && l.waits !== "person");
+  if (!left.length || firsts.length < 2) return undefined;
+  const clock = [0, ...firsts.map(id => active.get(id)!)];
+  const between = median(clock.slice(1).map((t, i) => t - clock[i]!));
+  const runs = judgements.filter(j => j.judge.kind !== "person" && j.status !== "unchecked").map(j => j.ms);
+  const waits = judgements.flatMap(j => { const seen = j.evidence.flatMap(id => byId.get(id)?.at ?? []).map(Date.parse);
+    return seen.length ? [Date.parse(j.at) - Math.max(...seen)] : []; });
+  const judging = runs.length >= 2 ? median(runs) : waits.length ? median(waits) : 0;
+  const again = left.filter(l => deliveries(l).length).length;
+  const total = again * judging + (left.length - again) * between;
+  return total > 0 ? total : undefined;
 }
 
 /**

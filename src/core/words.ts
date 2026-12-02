@@ -69,11 +69,19 @@ export const dur = (ms: number) => {
     : `${Math.floor(m / 1440)}d${Math.floor(m % 1440 / 60) ? `${Math.floor(m % 1440 / 60)}h` : ""}`;
 };
 export const ago = (ms: number) => ms < 60000 ? "just now" : `${dur(ms)} ago`;
-/** Time left, never more precise than it is: to 5 minutes under an hour, 10 under two days, else the hour. */
+/**
+ * Time left (the Words table's "Left"), as "ETA ~2h" (owner, 2026-12-02), never more precise than it is: to 5 minutes
+ * under an hour, 10 under two days, else the hour; never under 5 minutes.
+ */
 export const left = (ms: number) => {
   const step = ms < 3600000 ? 300000 : ms < 172800000 ? 600000 : 3600000;
-  return `~${dur(Math.max(step, Math.round(ms / step) * step))} left`;
+  return `ETA ~${dur(Math.max(step, Math.round(ms / step) * step))}`;
 };
+/** A done-when line only a person's judgement delivers, as the outcome shows it. */
+export const NEEDS_PERSON = "needs a person";
+/** A line a model says is delivered that only a person's judgement delivers, for Needs you, with the command that answers it. */
+export const waitsOnPerson = (line: string, text: string) =>
+  `${line} waits on a person: a model's review says delivered, and only a person's delivers it (loopkit review --person --delivered ${line}): ${text}`;
 /** Dollars as a person reads them: "$1,302.32". */
 export const usd = (n: number) => `$${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];

@@ -381,6 +381,7 @@ __export(exports_words, {
   withdrawalToConfirm: () => withdrawalToConfirm,
   when: () => when,
   weight: () => weight,
+  waitsOnPerson: () => waitsOnPerson,
   verified: () => verified,
   usd: () => usd,
   unasked: () => unasked,
@@ -430,6 +431,7 @@ __export(exports_words, {
   PATH_WORD: () => PATH_WORD,
   NO_HOST: () => NO_HOST,
   NOT_VERIFIED: () => NOT_VERIFIED,
+  NEEDS_PERSON: () => NEEDS_PERSON,
   NEEDS_OWNER: () => NEEDS_OWNER,
   MARK: () => MARK,
   LINE: () => LINE,
@@ -501,8 +503,10 @@ var dur = (ms) => {
 var ago = (ms) => ms < 60000 ? "just now" : `${dur(ms)} ago`;
 var left = (ms) => {
   const step = ms < 3600000 ? 300000 : ms < 172800000 ? 600000 : 3600000;
-  return `~${dur(Math.max(step, Math.round(ms / step) * step))} left`;
+  return `ETA ~${dur(Math.max(step, Math.round(ms / step) * step))}`;
 };
+var NEEDS_PERSON = "needs a person";
+var waitsOnPerson = (line, text) => `${line} waits on a person: a model's review says delivered, and only a person's delivers it (loopkit review --person --delivered ${line}): ${text}`;
 var usd = (n) => `$${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 var when = (at) => {
@@ -737,7 +741,7 @@ function show(o) {
     `  ${o.ask.split(`
 `).join(`
   `)}`,
-    ...o.lines.map((l) => `${l.id} ${l.text}`),
+    ...o.lines.map((l) => `${l.id} ${l.text}${l.needs ? ` (${NEEDS_PERSON})` : ""}`),
     o.approved ? "approved" : "not approved"
   ].join(`
 `);
@@ -755,28 +759,37 @@ function firstLines(texts, id) {
 }
 function changed(records, change, why, id, decision) {
   const prev = current(records);
-  const remove = change.remove ?? [], reword = Object.entries(change.reword ?? {}), add = change.add ?? [];
+  const remove = change.remove ?? [], reword = Object.entries(change.reword ?? {}), add = change.add ?? [], needs = Object.entries(change.needs ?? {});
   if (!why.trim())
     throw new Error("a change needs a why");
-  if (!remove.length && !reword.length && !add.length)
+  if (!remove.length && !reword.length && !add.length && !needs.length)
     throw new Error("nothing to change");
   if ([...add, ...reword.map(([, t]) => t)].some((t) => !t.trim()))
     throw new Error("a done-when line cannot be empty");
   for (const [l] of reword)
     if (remove.includes(l))
       throw new Error(`${l} cannot be both removed and reworded`);
-  const touched = [...remove, ...reword.map(([l]) => l)];
-  for (const l of touched)
+  for (const [, n2] of needs)
+    if (n2 !== "person" && n2 !== "any")
+      throw new Error(`--needs takes person or any, not ${n2}`);
+  for (const l of [...remove, ...reword.map(([l2]) => l2), ...needs.map(([l2]) => l2)])
     if (!prev.lines.some((x) => x.id === l))
       throw new Error(`no done-when line ${l}`);
+  const cleared = needs.filter(([l, n2]) => n2 === "any" && prev.lines.find((x) => x.id === l)?.needs).map(([l]) => l);
+  const touched = [...remove, ...reword.map(([l]) => l), ...cleared];
   const weakens = touched.length > 0;
   const d = records.find((r) => r.kind === "decision" && r.id === decision);
   const unnamed = touched.filter((l) => !(d?.kind === "decision" && d.about.split(/[^a-z0-9]+/i).includes(l)));
   if (unnamed.length)
     throw new Error(`changing or removing a done-when line needs a recorded decision about ${unnamed.join(", ")}`);
   let n = Math.max(0, ...records.flatMap((r) => r.kind === "outcome" ? r.lines.map((l) => Number(l.id.slice(1))) : []));
-  const words = new Map(reword);
-  const lines = prev.lines.filter((l) => !remove.includes(l.id)).map((l) => words.has(l.id) ? { id: l.id, text: words.get(l.id), set: id } : l).concat(add.map((text) => ({ id: `d${++n}`, text, set: id })));
+  const words = new Map(reword), want = new Map(needs);
+  const lines = prev.lines.filter((l) => !remove.includes(l.id)).map((l) => words.has(l.id) ? { ...l, text: words.get(l.id), set: id } : l).map((l) => {
+    if (!want.has(l.id))
+      return l;
+    const { needs: _, ...bare } = l;
+    return want.get(l.id) === "person" ? { ...bare, needs: "person" } : bare;
+  }).concat(add.map((text) => ({ id: `d${++n}`, text, set: id })));
   return { lines, approved: weakens ? false : prev.approved, why, links: weakens ? [prev.id, decision] : [prev.id] };
 }
 
@@ -858,6 +871,8 @@ ${e.hash}`;
       return { line, status: "not-yet", speak: ids };
     const says = d.lines.find((s) => s.id === line.id).says;
     const status = says === "contradicted" ? "findings" : stale(d) ? "stale" : counts(d) === "clean" ? "delivered" : "not-yet";
+    if (status === "delivered" && line.needs === "person" && d.judge.kind !== "person")
+      return { line, status: "not-yet", waits: "person", by: d.id, speak: ids };
     return { line, status, by: d.id, speak: ids };
   });
   const title = (id) => `${id} ${states.get(id)?.iteration.title ?? ""}`;
@@ -902,6 +917,7 @@ ${rowName(j)}`;
   const before = floors.at(-1) && floors.at(-1).floor !== now.floor ? floors.at(-1) : floors.findLast((j, i) => i + 1 < floors.length && floors[i + 1].floor !== j.floor);
   const needsYou = [
     ...o.approved ? [] : [`the outcome is not approved (version ${o.id}): the owner runs loopkit item approve --version ${o.id}; an agent cannot`],
+    ...lines.filter((l) => l.waits === "person").map((l) => waitsOnPerson(l.line.id, l.line.text)),
     ...decisions.filter((d) => !answered(d.id, STANDING.includes(d.about) ? d.about : undefined) && (STANDING.includes(d.about) ? d.by.kind !== "person" : d.by.kind === "agent" && open.has([d.about, ...d.links].find((x) => states.has(x)) ?? iterations2[0]?.iteration.id ?? ""))).map((d) => agentDecision(d.id, d.by.name, d.about, d.what)),
     ...withdrawals.filter((w) => byId.get(w.id).by.kind !== "person" && !answered(w.id, w.corrects)).map((w) => withdrawalToConfirm(w.id, w.by, usd(w.usd), w.why)),
     ...now.lost ? [floorLost(now.lost.hash, now.lost.judges)] : [],
@@ -1122,6 +1138,13 @@ function brief(state, records, focused) {
   ].join(`
 `);
 }
+
+// src/core/module.ts
+var JUDGES = {
+  check: { delivers: false, rank: 0 },
+  model: { delivers: true, rank: 1 },
+  person: { delivers: true, rank: 3 }
+};
 
 // src/core/view.ts
 var who = (a) => ({ kind: a.kind, name: a.name });
@@ -1529,16 +1552,38 @@ function judgementsScreen(js) {
     ...!j.findings.length && !j.lines.length && !j.extras.length ? [{ mark: judgementMark(j), text: VERIFIED[j.status].word }] : []
   ] })) };
 }
+var ACTIVE_GAP_CAP_MS = 30 * 60000;
+var median = (xs) => {
+  const s = [...xs].sort((a, b) => a - b), m = s.length >> 1;
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+};
 function eta(state, records) {
-  const at = new Map(records.map((r) => [r.id, Date.parse(r.at)]));
-  const delivered = state.lines.filter((l) => l.status === "delivered" && l.by && at.has(l.by)).map((l) => at.get(l.by));
-  const left2 = state.numbers.total - state.numbers.delivered, start = records[0] && at.get(records[0].id);
-  if (delivered.length < 2 || !left2 || start === undefined)
+  if (!state.outcome.approved)
     return;
-  const times = [start, ...new Set(delivered)].sort((a, b) => a - b);
-  const gaps = times.slice(1).map((t, i) => t - times[i]).sort((a, b) => a - b), m = gaps.length >> 1;
-  const median = gaps.length % 2 ? gaps[m] : (gaps[m - 1] + gaps[m]) / 2;
-  return median > 0 ? left2 * median : undefined;
+  const pos = new Map(records.map((r, i) => [r.id, i])), byId = new Map(records.map((r) => [r.id, r]));
+  const active = new Map;
+  records.reduce((clock2, r, i) => {
+    const t = i ? clock2 + Math.min(ACTIVE_GAP_CAP_MS, Math.max(0, Date.parse(r.at) - Date.parse(records[i - 1].at))) : 0;
+    active.set(r.id, t);
+    return t;
+  }, 0);
+  const judgements = records.filter((r) => r.kind === "judgement" && !!JUDGES[r.judge.kind]?.delivers);
+  const deliveries = (l) => judgements.filter((j) => pos.get(j.id) > (pos.get(l.line.set) ?? -1) && counts(j) === "clean" && j.lines.some((s) => s.id === l.line.id && s.says === "delivered"));
+  const firsts = [...new Set(state.lines.flatMap((l) => deliveries(l).slice(0, 1).map((j) => j.id)))].sort((a, b) => pos.get(a) - pos.get(b));
+  const left2 = state.lines.filter((l) => l.status !== "delivered" && l.waits !== "person");
+  if (!left2.length || firsts.length < 2)
+    return;
+  const clock = [0, ...firsts.map((id) => active.get(id))];
+  const between = median(clock.slice(1).map((t, i) => t - clock[i]));
+  const runs = judgements.filter((j) => j.judge.kind !== "person" && j.status !== "unchecked").map((j) => j.ms);
+  const waits = judgements.flatMap((j) => {
+    const seen = j.evidence.flatMap((id) => byId.get(id)?.at ?? []).map(Date.parse);
+    return seen.length ? [Date.parse(j.at) - Math.max(...seen)] : [];
+  });
+  const judging = runs.length >= 2 ? median(runs) : waits.length ? median(waits) : 0;
+  const again = left2.filter((l) => deliveries(l).length).length;
+  const total = again * judging + (left2.length - again) * between;
+  return total > 0 ? total : undefined;
 }
 function statusFacts(state, records, focused) {
   const f = state.iterations.find((i) => i.iteration.id === focused), on = f ?? state.iterations[0];
@@ -2173,13 +2218,6 @@ async function stateOf(ports, records, skipped, blind, inUse) {
     at: ports.now()
   });
 }
-
-// src/core/module.ts
-var JUDGES = {
-  check: { delivers: false, rank: 0 },
-  model: { delivers: true, rank: 1 },
-  person: { delivers: true, rank: 3 }
-};
 
 // src/core/runner.ts
 var LOOPKIT = { kind: "loopkit", name: "loopkit" };
@@ -3640,7 +3678,8 @@ var USAGE = `loopkit commands. A <${PATH_WORD.word}> is ${PATH_WORD.means}:
   item new --ask <text> --done <text>... [--id <item>]
   item show
   item approve --version <path>   (the outcome version, o1)
-  item change [--add <text>]... [--remove <d1>]... [--reword <d1>=<text>]... --why <text> [--decision <path>]
+  item change [--add <text>]... [--remove <d1>]... [--reword <d1>=<text>]... [--needs person|any <d1>]... --why <text> [--decision <path>]
+                               (--needs person: only a person's review delivers the line; --needs any clears it, with a decision)
   decide <path or subject> <what> --why <text>
   focus [<item> [<path>]]
   iter start <title> [--parent <path>]... [--alt-of <path>]
@@ -3664,7 +3703,7 @@ var COMMANDS = {
   "item new": { flags: ["ask", "done", "id"], words: [0, 0] },
   "item show": { flags: [], words: [0, 0] },
   "item approve": { flags: ["version"], words: [0, 0] },
-  "item change": { flags: ["add", "remove", "reword", "why", "decision"], words: [0, 0] },
+  "item change": { flags: ["add", "remove", "reword", "why", "decision", "needs"], words: [0, Infinity] },
   decide: { flags: ["why"], words: [2, 2] },
   focus: { flags: [], words: [0, 2] },
   show: { flags: [], words: [1, 1] },
@@ -3768,7 +3807,20 @@ ${USAGE}`, code: 1 };
             throw new Error(`--reword takes <id>=<text>, not ${r}`);
           return [r.slice(0, eq), r.slice(eq + 1)];
         }));
-        return pending(await here.changeOutcome({ add: flags.add, remove: flags.remove, reword }, one4("why"), flags.decision?.at(-1)));
+        const needs2 = argv.flatMap((a, i) => a === "--needs" ? [[argv[i + 2] ?? "", argv[i + 1] ?? ""]] : []);
+        if (needs2.some(([l]) => !l || l.startsWith("--")))
+          return { text: `--needs takes person or any, then a done-when line: --needs person d1
+${USAGE}`, code: 1 };
+        const extra = args.filter((w, i) => w !== needs2[i]?.[0]);
+        if (extra.length || args.length !== needs2.length)
+          return { text: `unexpected words for ${name2}: ${extra.join(" ") || args.join(" ")}; quote a text that has spaces
+${USAGE}`, code: 1 };
+        return pending(await here.changeOutcome({
+          add: flags.add,
+          remove: flags.remove,
+          reword,
+          ...needs2.length && { needs: Object.fromEntries(needs2) }
+        }, one4("why"), flags.decision?.at(-1)));
       }
       case "decide": {
         const d = await here.decide(args[0], args[1], one4("why"));

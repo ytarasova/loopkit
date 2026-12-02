@@ -4,6 +4,7 @@ export type Status = "clean" | "findings" | "stale" | "unchecked" | "not-yet";
 export type LineState = {
     line: Line;
     status: "delivered" | "findings" | "stale" | "not-yet";
+    waits?: "person";
     by?: string;
     speak: string[];
 };

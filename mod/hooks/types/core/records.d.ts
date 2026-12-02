@@ -17,6 +17,7 @@ export type Line = {
     id: string;
     text: string;
     set: string;
+    needs?: "person";
 };
 export type Outcome = Base & {
     kind: "outcome";

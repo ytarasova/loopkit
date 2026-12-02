@@ -98,6 +98,10 @@ calls those scripts keeps the 0.14 copy it has until then.
   no server answers; it no longer falls back to a file:// link), and `/loopkit`.
 - The status line says "verified" only from a check on the focused work's evidence as it is now; a check run in another
   working copy reads "not verified" for this one.
+- Time left reads `ETA ~40m` and counts only work an agent can do now, in active time (a gap between records counts
+  at most 30m): a line delivered before costs one judging run, one never delivered the median gap between deliveries,
+  and a line that waits on you nothing (`item change --needs person <line>`: only your review delivers it, and Needs
+  you says so; `--needs any` clears it, with a decision).
 - A push of `refs/loopkit/*` carries records only: addresses and hashes. Evidence content (untracked files included)
   is kept under `refs/loopkit-local/*`, never pushed. Store commits carry a fixed `loopkit` identity whatever
   `GIT_AUTHOR_*` or `GIT_COMMITTER_*` say.

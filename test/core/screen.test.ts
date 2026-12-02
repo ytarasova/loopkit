@@ -2,7 +2,7 @@ import { afterAll, expect, test } from "bun:test";
 import { writeFileSync } from "node:fs";
 import { derive } from "../../src/core/derive";
 import type { LkRecord } from "../../src/core/records";
-import { briefScreen, eta, outcomeScreen, statusFacts, traceScreen, verification } from "../../src/core/screen";
+import { ACTIVE_GAP_CAP_MS, briefScreen, eta, outcomeScreen, statusFacts, traceScreen, verification } from "../../src/core/screen";
 import * as W from "../../src/core/words";
 import { FLOOR, kit, PERSON, says } from "../support/kit";
 import { removeTempRepos, tempRepo } from "../support/repo";
@@ -10,35 +10,86 @@ import { repoKit } from "../support/repo-kit";
 
 afterAll(removeTempRepos);
 
-const T0 = Date.parse("2026-12-01T00:00:00Z"), H = 3600000;
+const T0 = Date.parse("2026-12-01T00:00:00Z"), M = 60000;
 const by = PERSON;
 const base = (r: object, at: number) => ({ at: new Date(T0 + at).toISOString(), by, links: [], ...r }) as unknown as LkRecord;
-/** A work item of four lines; a person's review delivers each line given, at the hour given. */
-function item(delivered: [string, number][], lines = 4): LkRecord[] {
+type Judged = { lines: string[]; min: number; kind?: "model" | "person"; ms?: number; says?: "delivered" | "contradicted"; status?: "clean" | "unchecked" };
+/**
+ * A work item of `lines` lines on one open iteration, its evidence at the start (e-1, no fixed version, so it can move);
+ * a judgement at each minute given (a model's unless said, taking `ms`) saying the lines given are delivered.
+ */
+function item(judged: Judged[], lines = 4, o: { needs?: string[]; approved?: boolean } = {}): LkRecord[] {
   return [
-    base({ id: "o-1", kind: "outcome", item: "x", ask: "ask", approved: true, lines: Array.from({ length: lines }, (_, i) => ({ id: `d${i + 1}`, text: `line ${i + 1}`, set: "o-1" })) }, 0),
+    base({ id: "o-1", kind: "outcome", item: "x", ask: "ask", approved: o.approved ?? true, lines: Array.from({ length: lines }, (_, i) =>
+      ({ id: `d${i + 1}`, text: `line ${i + 1}`, set: "o-1", ...(o.needs?.includes(`d${i + 1}`) && { needs: "person" }) })) }, 0),
     base({ id: "i-1", kind: "iteration", item: "x", title: "root", parents: [] }, 0),
-    base({ id: "e-1", kind: "evidence", iteration: "i-1", what: "file", address: "a", hash: "h", version: "v1" }, 0),
-    ...delivered.map(([line, hour], n) => base({ id: `j-${n}`, kind: "judgement", iteration: "i-1", judge: { kind: "person", name: "person review" },
-      status: "clean", findings: [], evidence: ["e-1"], lines: [{ id: line, says: "delivered" }], extras: [], ms: 0 }, hour * H)),
+    base({ id: "e-1", kind: "evidence", iteration: "i-1", what: "file", address: "a", hash: "h" }, 0),
+    ...judged.map((j, n) => base({ id: `j-${n}`, kind: "judgement", iteration: "i-1", judge: { kind: j.kind ?? "model", name: "review" },
+      status: j.status ?? (j.says === "contradicted" ? "findings" : "clean"), findings: j.says === "contradicted" ? ["no"] : [], evidence: ["e-1"],
+      lines: j.status === "unchecked" ? [] : j.lines.map(id => ({ id, says: j.says ?? "delivered" })), extras: [], ms: j.ms ?? M }, j.min * M)),
   ];
 }
-const stateAt = (records: LkRecord[], hour: number) => derive(records, { hashes: new Map(), skipped: 0, at: new Date(T0 + hour * H) });
+/** The state at the last record; `moved`: e-1 has another hash now, so every judgement of it is stale. */
+const stateOf = (records: LkRecord[], moved = false) =>
+  derive(records, { hashes: new Map([["e-1", moved ? "h2" : "h"]]), skipped: 0, at: new Date(Date.parse(records.at(-1)!.at)) });
+const etaOf = (records: LkRecord[], moved = false) => eta(stateOf(records, moved), records);
 
-test("eta: lines left times the median gap between deliveries, the start counted; too little data gives none", () => {
-  // Gaps 1h, 1h, 1h, 7h: the median is 1h where the mean would be 2.5h; four lines left of eight.
-  const four = item([["d1", 1], ["d2", 2], ["d3", 3], ["d4", 10]], 8);
-  expect(eta(stateAt(four, 11), four)).toBe(4 * H);
-  const two = item([["d1", 1], ["d2", 3]]);
-  expect(eta(stateAt(two, 4), two)).toBe(2 * 1.5 * H);                // gaps 1h and 2h: median 1.5h
-  const together = item([["d1", 2], ["d2", 2]]);
-  expect(eta(stateAt(together, 4), together)).toBe(2 * 2 * H);       // delivered at once: one delivery, 2h after the start
-  const one = item([["d1", 1]]);
-  expect(eta(stateAt(one, 4), one)).toBeUndefined();                  // one delivered line is not enough
-  expect(eta(stateAt(item([]), 4), item([]))).toBeUndefined();         // none
-  const all = item([["d1", 1], ["d2", 2]], 2);
-  expect(eta(stateAt(all, 4), all)).toBeUndefined();                  // nothing left
-  expect(statusFacts(stateAt(one, 4), one, "i-1").etaMs).toBeUndefined();
+test("eta: a line never delivered costs the median gap between deliveries, the start counted", () => {
+  // Gaps 10m, 10m, 20m: the median is 10m where the mean would be 13m20s; two lines never delivered.
+  const r = item([{ lines: ["d1"], min: 10 }, { lines: ["d2"], min: 20 }, { lines: ["d3"], min: 40 }], 5);
+  expect(etaOf(r)).toBe(2 * 10 * M);
+  // Lines delivered together are one delivery.
+  expect(etaOf(item([{ lines: ["d1", "d2"], min: 10 }, { lines: ["d3"], min: 30 }], 5))).toBe(2 * 15 * M);   // gaps 10m and 20m
+});
+
+test("eta: a line delivered before and not now costs the median time a judging run takes; with fewer than two runs, the median wait from evidence to judgement", () => {
+  // d1 and d2 delivered at 10m and 20m, then the evidence moved: both stale. Runs took 1m, 3m and 2m (median 2m); an
+  // unchecked run is not a judging run. d3, d4 never delivered: 10m each.
+  const r = item([{ lines: ["d1"], min: 10, ms: M }, { lines: ["d2"], min: 20, ms: 3 * M }, { lines: [], min: 25, ms: 2 * M }, { lines: [], min: 26, ms: 10, status: "unchecked" }]);
+  expect(stateOf(r, true).lines.map(l => l.status)).toEqual(["stale", "stale", "not-yet", "not-yet"]);
+  expect(etaOf(r, true)).toBe(2 * 2 * M + 2 * 10 * M);
+  // A contradicted line that a review once delivered is delivered before too.
+  const c = item([{ lines: ["d1"], min: 10, ms: M }, { lines: ["d2"], min: 20, ms: 3 * M }, { lines: ["d1"], min: 30, ms: 2 * M, says: "contradicted" }]);
+  expect(stateOf(c).lines.map(l => l.status)).toEqual(["findings", "delivered", "not-yet", "not-yet"]);
+  expect(etaOf(c)).toBe(2 * M + 2 * 10 * M);
+  // Person's reviews only: no judging runs, so the wait from the evidence (at the start) to each judgement: 10m, 20m.
+  const p = item([{ lines: ["d1"], min: 10, kind: "person", ms: 0 }, { lines: ["d2"], min: 20, kind: "person", ms: 0 }]);
+  expect(etaOf(p, true)).toBe(2 * 15 * M + 2 * 10 * M);
+});
+
+test("eta: a line that needs a person, delivered by a model, waits on the person and costs nothing", () => {
+  const r = item([{ lines: ["d1", "d2"], min: 10 }, { lines: ["d3"], min: 20 }], 4, { needs: ["d2"] });
+  expect(stateOf(r).lines.map(l => l.waits)).toEqual([undefined, "person", undefined, undefined]);
+  expect(etaOf(r)).toBe(10 * M);                                       // d4 alone
+});
+
+test("eta: gaps are active time, each gap between records capped at 30m, so a night away counts 30m", () => {
+  const r = item([{ lines: ["d1"], min: 10 }, { lines: ["d2"], min: 10 + 12 * 60 }]);
+  expect(etaOf(r)).toBe(2 * 20 * M);                                   // gaps 10m and 30m (not 12h): median 20m
+  expect(ACTIVE_GAP_CAP_MS).toBe(30 * M);
+});
+
+test("eta: a mix: never delivered, delivered before, waiting on a person, delivered", () => {
+  // d1 delivered at 10m; d2 (needs a person) delivered by a model at 20m; d3 delivered at 30m, contradicted at 40m; d4, d5 never.
+  const r = item([{ lines: ["d1"], min: 10, ms: M }, { lines: ["d2"], min: 20, ms: 3 * M }, { lines: ["d3"], min: 30, ms: 2 * M },
+    { lines: ["d3"], min: 40, ms: 4 * M, says: "contradicted" }], 5, { needs: ["d2"] });
+  expect(stateOf(r).lines.map(l => [l.status, l.waits])).toEqual([["delivered", undefined], ["not-yet", "person"], ["findings", undefined], ["not-yet", undefined], ["not-yet", undefined]]);
+  // Deliveries at 10m, 20m, 30m: gaps 10m each. Runs 1m, 3m, 2m, 4m: median 2.5m.
+  expect(etaOf(r)).toBe(2.5 * M + 2 * 10 * M);
+});
+
+test("eta: none when every line left waits on a person, nothing is left, fewer than two deliveries, or the outcome is not approved; never ~0m", () => {
+  const waiting = item([{ lines: ["d1"], min: 10 }, { lines: ["d2", "d3"], min: 20 }], 3, { needs: ["d2", "d3"] });
+  expect(etaOf(waiting)).toBeUndefined();
+  const all = item([{ lines: ["d1"], min: 10 }, { lines: ["d2"], min: 20 }], 2);
+  expect(etaOf(all)).toBeUndefined();
+  const once = item([{ lines: ["d1", "d2"], min: 10 }]);
+  expect(etaOf(once)).toBeUndefined();                                  // one delivery, of two lines
+  expect(etaOf(item([]))).toBeUndefined();
+  const unapproved = item([{ lines: ["d1"], min: 10 }, { lines: ["d2"], min: 20 }], 4, { approved: false });
+  expect(etaOf(unapproved)).toBeUndefined();                            // every line waits on the owner's approval
+  expect(statusFacts(stateOf(once), once, "i-1").etaMs).toBeUndefined();
+  expect(W.left(1000)).toBe("ETA ~5m");                                // the least it says
 });
 
 test("status: verified only from a check on the focused work's evidence now; else not verified", async () => {   // evidence identity

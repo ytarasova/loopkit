@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { runCommand } from "../../src/core/commands";
 import type { Outcome } from "../../src/core/records";
+import * as W from "../../src/core/words";
 import { kit } from "../support/kit";
 
 const latest = async (k: ReturnType<typeof kit>) => (await k.records()).filter((r): r is Outcome => r.kind === "outcome").at(-1)!;
@@ -181,4 +182,33 @@ test("cli: focus sets and reads; --item acts elsewhere without moving it; a take
   const taken = await runCommand(k.lk, ["item", "new", "--ask", "again", "--done", "one", "--id", "first"]);
   expect(taken.code).toBe(1);
   expect(taken.text).toContain("already exists");
+});
+test("outcome: --needs person on a line is a tightening: a why, no decision, approval kept; --needs any needs a decision", async () => {   // spec §8
+  const k = kit();
+  await runCommand(k.lk, ["item", "new", "--ask", "a", "--done", "one", "--done", "two"]);
+  await k.person.approve((await latest(k)).id);
+  const set = await runCommand(k.lk, ["item", "change", "--needs", "person", "d2", "--why", "the owner looks at it"]);
+  expect(set.code).toBe(0);
+  const o = await latest(k);
+  expect(o.approved).toBe(true);
+  expect(o.lines[1]).toEqual({ id: "d2", text: "two", set: o.lines[1]!.set, needs: "person" });
+  expect(o.lines[1]!.set).not.toBe(o.id);                              // the text did not change: judgements of it stand
+  expect(set.text).toContain(`d2 two (${W.NEEDS_PERSON})`);            // the person reads it before approving
+  const refused = await runCommand(k.lk, ["item", "change", "--needs", "any", "d2", "--why", "a model can judge it"]);
+  expect(refused.code).toBe(1);
+  expect(refused.text).toContain("needs a recorded decision about d2");
+  expect((await latest(k)).lines[1]!.needs).toBe("person");
+  await expect(k.lk.changeOutcome({ needs: { d2: "any" } }, "x", "d-nope")).rejects.toThrow("needs a recorded decision");
+  const d = await runCommand(k.person, ["decide", "d2", "a model may judge it", "--why", "it is plumbing"]);
+  const cleared = await runCommand(k.lk, ["item", "change", "--needs", "any", "d2", "--why", "plumbing", "--decision", d.text.split(":")[0]!]);
+  expect(cleared.code).toBe(0);
+  expect((await latest(k)).lines[1]).not.toHaveProperty("needs");
+  expect((await latest(k)).approved).toBe(false);                       // a weakening, as a reword is
+  for (const argv of [["item", "change", "--needs", "someone", "d1", "--why", "x"], ["item", "change", "--needs", "person", "--why", "x"],
+    ["item", "change", "--needs", "person", "d9", "--why", "x"], ["item", "change", "--needs", "person", "d1", "extra", "--why", "x"]])
+    expect((await runCommand(k.lk, argv)).code).toBe(1);
+  // A reword keeps what a line needs.
+  await runCommand(k.lk, ["item", "change", "--needs", "person", "d1", "--why", "x"]);
+  const r = await k.person.decide("d1", "plainer", "clearer");
+  expect((await k.lk.changeOutcome({ reword: { d1: "uno" } }, "clearer", r.id)).lines[0]).toMatchObject({ text: "uno", needs: "person" });
 });

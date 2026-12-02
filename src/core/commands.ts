@@ -13,7 +13,8 @@ const USAGE = `loopkit commands. A <${PATH_WORD.word}> is ${PATH_WORD.means}:
   item new --ask <text> --done <text>... [--id <item>]
   item show
   item approve --version <path>   (the outcome version, o1)
-  item change [--add <text>]... [--remove <d1>]... [--reword <d1>=<text>]... --why <text> [--decision <path>]
+  item change [--add <text>]... [--remove <d1>]... [--reword <d1>=<text>]... [--needs person|any <d1>]... --why <text> [--decision <path>]
+                               (--needs person: only a person's review delivers the line; --needs any clears it, with a decision)
   decide <path or subject> <what> --why <text>
   focus [<item> [<path>]]
   iter start <title> [--parent <path>]... [--alt-of <path>]
@@ -39,7 +40,7 @@ const COMMANDS: Record<string, { flags: string[]; words: [number, number] }> = {
   "item new": { flags: ["ask", "done", "id"], words: [0, 0] },
   "item show": { flags: [], words: [0, 0] },
   "item approve": { flags: ["version"], words: [0, 0] },
-  "item change": { flags: ["add", "remove", "reword", "why", "decision"], words: [0, 0] },
+  "item change": { flags: ["add", "remove", "reword", "why", "decision", "needs"], words: [0, Infinity] },   // the words: --needs's lines
   decide: { flags: ["why"], words: [2, 2] },
   focus: { flags: [], words: [0, 2] },
   show: { flags: [], words: [1, 1] },
@@ -143,7 +144,13 @@ async function command(lk: Loopkit, argv: string[]): Promise<Out> {
           if (eq < 1) throw new Error(`--reword takes <id>=<text>, not ${r}`);
           return [r.slice(0, eq), r.slice(eq + 1)];
         }));
-        return pending(await here.changeOutcome({ add: flags.add, remove: flags.remove, reword }, one("why"), flags.decision?.at(-1)));
+        // --needs <degree> <line>: the line is the word after the degree, and the only words this command takes.
+        const needs = argv.flatMap((a, i) => a === "--needs" ? [[argv[i + 2] ?? "", argv[i + 1] ?? ""] as const] : []);
+        if (needs.some(([l]) => !l || l.startsWith("--"))) return { text: `--needs takes person or any, then a done-when line: --needs person d1\n${USAGE}`, code: 1 };
+        const extra = args.filter((w, i) => w !== needs[i]?.[0]);
+        if (extra.length || args.length !== needs.length) return { text: `unexpected words for ${name}: ${extra.join(" ") || args.join(" ")}; quote a text that has spaces\n${USAGE}`, code: 1 };
+        return pending(await here.changeOutcome({ add: flags.add, remove: flags.remove, reword,
+          ...(needs.length && { needs: Object.fromEntries(needs) as Record<string, "person" | "any"> }) }, one("why"), flags.decision?.at(-1)));
       }
       case "decide": {
         const d = await here.decide(args[0]!, args[1]!, one("why"));

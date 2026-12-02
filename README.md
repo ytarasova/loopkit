@@ -49,6 +49,7 @@ records should carry (never an email), or log in with `gh auth login` and your G
 | Command | Does |
 | --- | --- |
 | `item new --ask <text> --done <text>...` | Starts a work item: the ask and its done-when lines. You approve it with `item approve --version o1` (the version you read), from your own terminal. |
+| `item change --needs person <line> --why <text>` | Only your review delivers that line (`review --person --delivered <line>`); a model's "delivered" leaves it waiting on you, under Needs you, and it adds nothing to the ETA. `--needs any <line>` clears it, with a recorded decision about the line. |
 | `iter start <title>` / `iter close --done --why <text>` | Opens a part of the work; closing it runs its checks and a model review first, and refuses while either is not clean. |
 | `evidence add <address>` | Records what the work is: `commit:<rev>`, a file, a link, or `tree:` for the whole working state. |
 | `check`, `review --model`, `review --person` | The floor's checks, the model's review, your own review (which outranks the model's on what you looked at). |
@@ -144,7 +145,8 @@ subagent, the folder it last wrote in; the session, its own. At the session's tu
 session's own calls and turn end leave a folder to a live agent that wrote there; an agent that only reads is no
 worker: it fires nothing and holds no folder. What loopkit delivers to a worker rides on that agent's next tool result; the
 orchestrator's line reaches the session at its turn end, read at its next request, and starts no turn of its own. It
-draws the status line: progress, time left, whether the focused work is verified, and how many things need you. Each
+draws the status line: progress, time left (`ETA ~40m`: only the work an agent can do now, in active time; hidden
+when unknown or when what is left waits on you), whether the focused work is verified, and how many things need you. Each
 part links into the report page, served on 127.0.0.1 behind a per-server token; with no server answering, it draws no
 link. `/loopkit <command>` runs any command; it acts as you only when you press Enter on it yourself.
 

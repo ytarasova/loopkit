@@ -41,7 +41,7 @@ export declare function render(v: Screen, o: Opts): Line[];
  */
 export declare function ansi(lines: Line[], color: boolean): string;
 /**
- * The status line: two rows. The first, "↻ loopkit  ▰▰▰▰▱ 8/10 done · ~2h left · not verified · 1 needs you", drops
+ * The status line: two rows. The first, "↻ loopkit  ▰▰▰▰▱ 8/10 done · ETA ~2h · not verified · 1 needs you", drops
  * the verification first, then the time left, then the bar, when it does not fit; the time left shows only when known;
  * what needs the owner stays, and the row is cut, never wrapped.
  * The second is the focused iteration's title, dim plain text under the name, whole, cut with an ellipsis only past

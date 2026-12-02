@@ -493,3 +493,25 @@ test("trace: starts with whether the item is done and why, shows provenance fact
   expect(t).not.toContain('{"sessions"');
   expect(t.slice(t.indexOf("Other iterations"))).toContain("tidy up");
 });
+test("state: a model's delivered on a line that needs a person leaves it not yet, waiting on a person, with one Needs you row; a person's delivers it", async () => {   // rule 8
+  const k = await item(["one", "two"]);
+  await k.lk.changeOutcome({ needs: { d2: "person" } }, "the owner looks at it");
+  k.files.set("spec.md", "v1"); await k.lk.addEvidence("spec.md");
+  k.world.answer = says({ d1: "delivered", d2: "delivered" });
+  await k.lk.modelReview();
+  const s = await k.lk.state();
+  expect(s.lines.map(l => [l.line.id, l.status, l.waits])).toEqual([["d1", "delivered", undefined], ["d2", "not-yet", "person"]]);
+  const row = W.waitsOnPerson("d2", "two");
+  expect(row).toContain("loopkit review --person --delivered d2");
+  expect(s.needsYou.filter(n => n === row)).toHaveLength(1);
+  // The count equals the list: the status line's facts, the brief and the view.
+  expect((await k.lk.status()).needsYou).toBe(s.needsYou.length);
+  const brief = await k.lk.brief(), v = JSON.parse(await k.lk.report("json")) as { needsYou: string[] };
+  expect(v.needsYou).toEqual(s.needsYou);
+  for (const n of s.needsYou) expect(brief).toContain(n);
+  await k.person.personReview([], ["d2"]);
+  const after = await k.lk.state();
+  expect(after.lines.map(l => [l.line.id, l.status, l.waits])).toEqual([["d1", "delivered", undefined], ["d2", "delivered", undefined]]);
+  expect(after.needsYou).not.toContain(row);
+  expect((await k.lk.status()).needsYou).toBe(after.needsYou.length);
+});

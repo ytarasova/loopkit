@@ -3,12 +3,13 @@ import { listed } from "./graph";
 import { capped, TURN_COST_BOUND_USD } from "./judge";
 import { current } from "./outcome";
 import { baselines, counts, findingsOf, rowName, STANDING, type Close, type Decision, type Evidence, type Iteration, type Judgement, type Line, type LkRecord, type Outcome, type Usage } from "./records";
-import { agentDecision, approved, FLOOR_CHANGED, floorDiffers, floorLost, judgeName, LINE, overLimit, sameFailure, unasked, usd, VERIFIED, weight, withdrawalToConfirm } from "./words";
+import { agentDecision, approved, FLOOR_CHANGED, floorDiffers, floorLost, judgeName, LINE, overLimit, sameFailure, unasked, usd, VERIFIED, waitsOnPerson, weight, withdrawalToConfirm } from "./words";
 
 export type Status = "clean" | "findings" | "stale" | "unchecked" | "not-yet";
 // by = the deciding judgement's id; speak = the model and person judgements that speak to it since its text was set,
-// the latest per iteration and judge, in store order
-export type LineState = { line: Line; status: "delivered" | "findings" | "stale" | "not-yet"; by?: string; speak: string[] };
+// the latest per iteration and judge, in store order; waits "person": a line that needs a person, which another judge
+// says is delivered (rule 8), so only a person's judgement is left to do
+export type LineState = { line: Line; status: "delivered" | "findings" | "stale" | "not-yet"; waits?: "person"; by?: string; speak: string[] };
 // judgements: the counted ones its own status is made of (a model's left out while a person's stands)
 export type IterState = { iteration: Iteration; closed?: Close; used: boolean; own: Status; status: Status; children: string[]; judgements: string[] };
 export type State = { outcome: Outcome; lines: LineState[]; iterations: IterState[];      // oldest first; iterations[0] is the root
@@ -124,6 +125,8 @@ export function derive(records: LkRecord[], now: Now): State {
     if (!d) return { line, status: "not-yet", speak: ids };
     const says = d.lines.find(s => s.id === line.id)!.says;
     const status = says === "contradicted" ? "findings" : stale(d) ? "stale" : counts(d) === "clean" ? "delivered" : "not-yet";
+    // Rule 8: a line that needs a person is not delivered by anyone else's judgement; it waits on the person.
+    if (status === "delivered" && line.needs === "person" && d.judge.kind !== "person") return { line, status: "not-yet", waits: "person", by: d.id, speak: ids };
     return { line, status, by: d.id, speak: ids };
   });
 
@@ -172,6 +175,8 @@ export function derive(records: LkRecord[], now: Now): State {
   const before = floors.at(-1) && floors.at(-1)!.floor !== now.floor ? floors.at(-1) : floors.findLast((j, i) => i + 1 < floors.length && floors[i + 1]!.floor !== j.floor);
   const needsYou = [
     ...(o.approved ? [] : [`the outcome is not approved (version ${o.id}): the owner runs loopkit item approve --version ${o.id}; an agent cannot`]),
+    // A line that waits on a person (rule 8): one row each, with the command that delivers it.
+    ...lines.filter(l => l.waits === "person").map(l => waitsOnPerson(l.line.id, l.line.text)),
     // A decision about a standing subject by anyone but a person, whatever its iteration's state (rule 7); an agent's
     // decision about anything else while the iteration it is about is open (the one it is about or links, else the
     // root). Each until a person answers it: a decision about it, or, for a standing subject, about that subject.

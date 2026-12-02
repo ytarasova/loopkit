@@ -87,8 +87,15 @@ export declare const judgeName: (j: Pick<Judgement, "judge">) => string;
 /** A duration, coarse: "<1m", "12m", "1h40m", "3d4h". */
 export declare const dur: (ms: number) => string;
 export declare const ago: (ms: number) => string;
-/** Time left, never more precise than it is: to 5 minutes under an hour, 10 under two days, else the hour. */
+/**
+ * Time left (the Words table's "Left"), as "ETA ~2h" (owner, 2026-12-02), never more precise than it is: to 5 minutes
+ * under an hour, 10 under two days, else the hour; never under 5 minutes.
+ */
 export declare const left: (ms: number) => string;
+/** A done-when line only a person's judgement delivers, as the outcome shows it. */
+export declare const NEEDS_PERSON = "needs a person";
+/** A line a model says is delivered that only a person's judgement delivers, for Needs you, with the command that answers it. */
+export declare const waitsOnPerson: (line: string, text: string) => string;
 /** Dollars as a person reads them: "$1,302.32". */
 export declare const usd: (n: number) => string;
 /** A record's time as a person reads it, in UTC: "2 Dec 01:31". */
