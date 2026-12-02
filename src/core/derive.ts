@@ -164,7 +164,11 @@ export function derive(records: LkRecord[], now: Now): State {
   const bound = now.turnCostBoundUsd ?? TURN_COST_BOUND_USD;
   const suspect = records.filter((r): r is Usage => r.kind === "usage" && !withdrawn.has(r.id) && r.costUsd > bound);
   const lastPerson = records.findLastIndex(r => r.by.kind === "person");
-  const floorRun = records.findLast((r): r is Judgement => r.kind === "judgement" && r.judge.kind === "check" && r.floor !== undefined);
+  // The floor changed: from the history, not the last run, since the next run records the new floor. The last change
+  // is where a check judgement's floor differs from the one before it, or the floor now from the last; it stands until
+  // a decision about the floor recorded after the last judgement on the old floor (which settles every earlier change).
+  const floors = records.filter((r): r is Judgement => r.kind === "judgement" && r.judge.kind === "check" && r.floor !== undefined);
+  const before = floors.at(-1) && floors.at(-1)!.floor !== now.floor ? floors.at(-1) : floors.findLast((j, i) => i + 1 < floors.length && floors[i + 1]!.floor !== j.floor);
   const needsYou = [
     ...(o.approved ? [] : [`the outcome is not approved (version ${o.id}): the owner runs loopkit item approve --version ${o.id}; an agent cannot`]),
     // An agent's decision since a person last recorded anything, while the iteration it is about is open: the one it
@@ -172,8 +176,7 @@ export function derive(records: LkRecord[], now: Now): State {
     ...decisions.filter(d => at(d.id) > lastPerson && d.by.kind === "agent"
       && open.has([d.about, ...d.links].find(x => states.has(x)) ?? iterations[0]?.iteration.id ?? ""))
       .map(d => `decision ${d.id} by ${d.by.name} about ${d.about}: ${d.what}; the owner may confirm or overturn it`),
-    ...(floorRun && floorRun.floor !== now.floor
-      && !decisions.some(d => at(d.id) > at(floorRun.id) && d.about === "floor") ? ["the floor changed"] : []),
+    ...(before && !decisions.some(d => at(d.id) > at(before.id) && d.about === "floor") ? ["the floor changed"] : []),
     ...(now.skipped ? [`${now.skipped} unreadable records`] : []),
     ...suspect.map(u => overLimit(u.costUsd, bound)),
   ];

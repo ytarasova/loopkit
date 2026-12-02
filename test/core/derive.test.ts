@@ -122,9 +122,15 @@ test("state: a floor changed with no decision shows under Needs you", async () =
   k.files.set(".loopkit/config.json", FLOOR); k.files.set("src/a.ts", "1");
   await k.lk.check();
   expect((await k.lk.state()).needsYou).not.toContain("the floor changed");
-  k.files.set(".loopkit/config.json", JSON.stringify({ checks: [], model: { argv: [] } }));
+  // Weakened to a row that always passes: the flag holds through the next check runs, until a decision.
+  k.files.set(".loopkit/config.json", JSON.stringify({ checks: [{ name: "tests", tool: "fake", run: ["true"], when: ["src/**"] }], model: { argv: [] } }));
   expect((await k.lk.state()).needsYou).toContain("the floor changed");
-  await k.person.decide("floor", "drop the tests row", "they moved to CI");
+  expect(await k.lk.check()).toMatchObject([{ status: "clean" }]);
+  k.files.set("src/a.ts", "2"); await k.lk.check();
+  expect((await k.lk.state()).needsYou).toContain("the floor changed");
+  await k.person.decide("floor", "the tests row runs true", "they moved to CI");
+  expect((await k.lk.state()).needsYou).not.toContain("the floor changed");
+  await k.lk.check();
   expect((await k.lk.state()).needsYou).not.toContain("the floor changed");
 });
 test("state: a person's review outranks a model's, for the line and for the iteration", async () => {
