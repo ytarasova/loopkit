@@ -123,6 +123,18 @@ export declare const MODE: {
     readonly observe: "reports only";
     readonly off: "off";
 };
+/**
+ * The blueprint lists modules, each by its own name (engine-tests, review); `check`, `review` and the others are the
+ * kinds of module (owner, 2026-12-02). A person reads "module <name>" for an entry and "kind <kind>" for what it is.
+ */
+export declare const kindOf: (kind: string) => string;
+export declare const KINDS = "kinds";
+/** A module whose kind no code provides. */
+export declare const noKind: (kind: string) => string;
+/** A module's reason that is its kind's, said once under kinds. */
+export declare const sameKind: (kind: string) => string;
+/** A module of the blueprint as doctor shows it engaged: its kind, its triggers, its mode in words. */
+export declare const engagedAs: (kind: string, on: string[], mode: keyof typeof MODE) => string;
 export declare const verified: (when: string) => string;
 export declare const VERIFYING = "verifying\u2026";
 export declare const reworkRounds: (n: number) => string;
@@ -225,6 +237,8 @@ export declare const blueprintFrom: (u: {
  * never a review.
  */
 export declare const TERMS: {
+    readonly module: "one entry of the blueprint, by its own name (engine-tests, review): a kind of module, engaged, with its triggers and settings";
+    readonly kind: "what a module is and the code behind it: check runs a program, review asks a model, person-review takes a person's";
     readonly blueprint: "the project's file of activated modules: their evidence, their judgements and their triggers; a change to it takes effect once a person accepts it";
     readonly "required verification": "the judgement modules the accepted blueprint activates: what every change must pass, with their limits";
     readonly verification: "what the judgements say about the work; it covers checks, model reviews, person reviews and proofs";
@@ -258,7 +272,7 @@ export declare const deliverToPerson: (row: string, f: {
 }) => string;
 /** A trigger a row lists that no host in use fires, as doctor marks it. */
 export declare const NO_HOST = "fired by no host here";
-/** A style opted into whose row found nothing to apply to, as doctor says it: "tdd: no check modules". */
+/** A style opted into whose row found nothing to apply to, as doctor says it: "tdd: no modules of kind check". */
 export declare const styleIdle: (style: string, uses: string) => string;
 /** A host in use, as doctor lists it: what it fires of its own and the roles it carries to. */
 export declare const hostSays: (h: {

@@ -51,5 +51,5 @@ export declare function doctorRows(connectors: Connector[], modules: Module[], b
  * work item `item` gives. A blueprint that cannot be read is said on its row; a store that cannot be read, on authorship.
  */
 export declare function doctor(ports: Ports, item: () => Promise<string | undefined>): Promise<Doctor>;
-/** One line per connector, then one per module, one per host in use, where the blueprint comes from, one per blueprint row, then the authorship counts. */
+/** One line per connector, then the kinds of module under "kinds:", one line per host in use, where the blueprint comes from, one per module of the blueprint ("module engine-tests (kind check), …"), then the authorship counts. */
 export declare const doctorText: (d: Doctor) => string;

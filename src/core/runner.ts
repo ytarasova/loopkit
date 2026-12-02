@@ -6,6 +6,7 @@ import { CORE_FIRES } from "./host";
 import { capped, MAX_FINDINGS, same, TIMEOUT_MS } from "./judge";
 import { JUDGES, type Finding, type Fired, type JudgeKind, type Module, type Result, type Row, type Scope, type Seen, type Trigger } from "./module";
 import type { Focus, Ports } from "./ports";
+import { noKind } from "./words";
 import { alike, append, BASE, baselines, findingsOf, rowName, blueprintOf, type Actor, type Draft, type Evidence, type Judgement, type LkRecord } from "./records";
 
 // Judgements are recorded by loopkit, from what the module returned; a person's, in the person's name.
@@ -201,7 +202,7 @@ async function run(ports: Ports, x: Run, picked: Picked[]): Promise<Fire> {
       else done(unchecked(refused));
       continue;
     }
-    const no = !module ? `${row.name}: no module ${row.uses}` : module.refuse?.(row);
+    const no = !module ? `${row.name}: ${noKind(row.uses)}` : module.refuse?.(row);
     const unmet = no ?? await needs(x.connectors, module!.needs(row)).then(w => w && `${row.name}: ${w}`);
     if (unmet) { done(unchecked(unmet)); continue; }
     try {

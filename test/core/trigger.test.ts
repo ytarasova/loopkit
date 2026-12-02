@@ -59,21 +59,21 @@ test("doctor: shows the triggers a style adds, and marks a trigger no host here 
   const k = kit();
   k.files.set(".loopkit/blueprint.json", blueprint({ checks: [row()], styles: ["tdd"], modules: [{ name: "deploy-smoke", uses: "check", with: { tool: "fake", run: ["x"] }, on: ["deploy"] }] }));
   await k.lk.newItem("ask", ["one"]);
-  const rows = (await runCommand(k.lk, ["doctor"])).text.split("\n").filter(l => l.startsWith("blueprint module "));
-  expect(rows).toEqual(["blueprint module tests: check, on turn-end, close, change, blocks done: ok",
-    "blueprint module deploy-smoke: check, on deploy (fired by no host here), change, blocks done: ok", "blueprint module review: review, on close, blocks done: ok"]);
+  const rows = (await runCommand(k.lk, ["doctor"])).text.split("\n").filter(l => l.startsWith("module "));
+  expect(rows).toEqual(["module tests (kind check), on turn-end, close, change, blocks done: ok",
+    "module deploy-smoke (kind check), on deploy (fired by no host here), change, blocks done: ok", "module review (kind review), on close, blocks done: ok"]);
 });
 test("styles: a style that finds nothing to apply to applies nothing and refuses nothing; doctor says so", async () => {
   const text = blueprint({ modules: [{ name: "watch", uses: "review", with: { angle: "watch" } }], styles: ["tdd"] });   // no check modules
   const f = activeBlueprint({ text, hash: "h" }, STYLES);
   expect(f.refused).toEqual([]);
-  expect(f.idle).toEqual(["tdd: no check modules"]);
+  expect(f.idle).toEqual(["tdd: no modules of kind check"]);
   expect(f.rows.map(r => [r.name, r.on.map(t => t.on)])).toEqual([["watch", ["close"]], ["review", ["close"]]]);
   const k = kit();
   k.files.set(".loopkit/blueprint.json", text);
   await k.lk.newItem("ask", ["one"]);
   const lines = (await runCommand(k.lk, ["doctor"])).text.split("\n");
-  expect(lines).toContain("style tdd: no check modules");
+  expect(lines).toContain("style tdd: no modules of kind check");
   expect(lines.filter(l => l.includes("refused"))).toEqual([]);
 });
 
@@ -100,7 +100,7 @@ test("doctor: lists the hosts in use; with the CLI alone, a trigger only the mod
   await k.lk.newItem("ask", ["one"]);
   const text = (await runCommand(k.lk, ["doctor"])).text.split("\n");
   expect(text.filter(l => l.startsWith("host "))).toEqual(["host cli: fires nothing of its own (loopkit fire reports any trigger); carries to stdout"]);
-  expect(text).toContain("blueprint module tests: check, on turn-end (fired by no host here), close, blocks done: ok");
+  expect(text).toContain("module tests (kind check), on turn-end (fired by no host here), close, blocks done: ok");
 });
 test("hosts: the hosts in use are the CLI and each one registered in the repo; a line that is not a host is left out", async () => {
   const mod: Host = { name: "claude-code", fires: ["turn-end", "change"], channels: ["worker"] };

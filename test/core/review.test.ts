@@ -262,9 +262,32 @@ test("modelReview: evidence shares one budget, commits first and newest first, a
   expect(p.indexOf("commit commit:new")).toBeLessThan(p.indexOf("commit commit:old"));
   expect(p.indexOf("commit commit:old")).toBeLessThan(p.indexOf("file f5.md"));
   expect(p.indexOf("file f5.md")).toBeLessThan(p.indexOf("file f4.md"));
-  expect(p).toContain("not sent: the evidence budget");
+  for (let i = 0; i < 6; i++) expect(p).toContain(`file f${i}.md`);   // every piece is sent, none starved (Task 19 fix round 2)
+  expect(p).toContain("(cut here: ");
+  expect(j.evidence).toHaveLength(8);
   expect(p).not.toContain("tree tree:");
   expect(j.evidence).not.toContain(tree.id);
+});
+test("modelReview: five large commits each reach the model with their header and --stat and an equal share of the diff; the prompt names what was cut", async () => {
+  const k = kit();
+  await k.lk.newItem("ask", ["one"]);
+  // Each like `git show --stat --patch`: header, stat, then a diff far past an equal share of the budget.
+  const commit = (n: number) => `commit c${n}\nAuthor: someone\n\n    change ${n}\n\n src/f${n}.ts | 900 +++\n 1 file changed\n\ndiff --git a/src/f${n}.ts b/src/f${n}.ts\n${`+line of c${n}\n`.repeat(8000)}`;
+  for (let n = 1; n <= 5; n++) { k.files.set(`commit:c${n}`, commit(n)); await k.lk.addEvidence(`commit:c${n}`); }
+  const small = "commit c6\n\n    a one-liner\n\n src/g.ts | 1 +\n\ndiff --git a/src/g.ts b/src/g.ts\n+one\n";
+  k.files.set("commit:c6", small); await k.lk.addEvidence("commit:c6");
+  const j = await k.lk.modelReview();
+  const p = k.world.prompts.at(-1)!;
+  for (let n = 1; n <= 5; n++) {
+    expect(p).toContain(` src/f${n}.ts | 900 +++\n 1 file changed`);   // its stat
+    const sentOf = (p.match(new RegExp(`\\+line of c${n}\\n`, "g")) ?? []).length;
+    expect(sentOf).toBeGreaterThan(1000);                              // a real share of its diff, the first one not starving the rest
+  }
+  expect(p).toContain(small);                                           // a small one is sent whole
+  expect(p).toContain("Cut to share the evidence budget, each where it says so: commit:c5, commit:c4, commit:c3, commit:c2, commit:c1.");
+  expect(p).toContain("what was cut is not missing work");
+  expect(p.length).toBeLessThan(125000);
+  expect(j.evidence).toHaveLength(6);                                   // rule 2: what was sent, every piece
 });
 test("modelReview: an answer naming one line twice is unchecked", async () => {
   const { k } = await reviewed();

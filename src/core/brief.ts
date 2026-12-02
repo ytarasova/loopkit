@@ -14,7 +14,6 @@ export const withdrew = removedCharge;
 /** The first n items as list lines, then how many more there are and the command that shows them. */
 const list = (items: string[], n: number, more: string) => !items.length ? ["(none)"]
   : [...items.slice(0, n).map(i => `- ${one(i)}`), ...(items.length > n ? [`- … ${items.length - n} more: ${more}`] : [])];
-const name = (j: Judgement) => judge(j);
 /** One plain line for a judgement that gave no verdict: who, and why without the module's own name in front. */
 const noVerdict = (j: Judgement, why: string) => `${j.iteration}: ${NO_VERDICT} from ${j.judge.kind === "model" ? (rowName(j) === "review" ? "the model review" : `the model review ${rowName(j)}`) : j.judge.kind === "person" ? `your ${rowName(j)}` : `check ${rowName(j)}`}: ${reason(j, why)}`;
 /** A judgement's finding as shown: in plain words, without the module's own name in front. */
@@ -27,7 +26,7 @@ const reason = (j: Judgement, why: string) => plainReason(why.startsWith(`${rowN
 export function feedbackOf(state: State, records: LkRecord[]): { judgement: Judgement; text: string }[] {
   const byId = new Map(records.map(r => [r.id, r])), open = new Set(state.iterations.filter(i => i.used && !i.closed).map(i => i.iteration.id));
   return state.unaccepted.flatMap(id => { const j = byId.get(id); return j?.kind === "judgement" && open.has(j.iteration) ? [j] : []; }).reverse()
-    .map(j => ({ judgement: j, text: `${j.iteration}: ${name(j)}: ${VERIFIED[counts(j)].word}${j.findings.length ? `: ${findingsOf(j).map(f => `${weight(f.severity)}${reason(j, f.text)}`).join("; ")}` : ""}` }));
+    .map(j => ({ judgement: j, text: `${j.iteration}: ${judge(j)}: ${VERIFIED[counts(j)].word}${j.findings.length ? `: ${findingsOf(j).map(f => `${weight(f.severity)}${reason(j, f.text)}`).join("; ")}` : ""}` }));
 }
 export const feedbackLines = (state: State, records: LkRecord[]) => feedbackOf(state, records).map(f => f.text);
 /** Decided by agents, as the brief and the report list it: each decision with the one command that overturns it. */
@@ -54,7 +53,7 @@ export function attention(state: State, records: LkRecord[]): { findings: Attent
   for (const r of records) if (r.kind === "evidence") latest.set(r.address, r);
   const look = [
     ...open.filter(i => i.own === "stale").map(i => `${i.iteration.id}: stale: evidence judged here changed since; add it again`),
-    ...counted.filter(j => j.unpinned).map(j => `${j.iteration}: ${name(j)} judged unpinned work (${j.unpinned})`),
+    ...counted.filter(j => j.unpinned).map(j => `${j.iteration}: ${judge(j)} judged unpinned work (${j.unpinned})`),
     ...[...latest.values()].filter(e => authorOf(records, e) === "conflict")
       .map(e => `${e.address}: provenance conflict: the source says a person wrote it; an agent made records here`),
   ];

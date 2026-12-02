@@ -88,6 +88,18 @@ export const authorship = (c: { agent: number; human: number; conflict: number; 
   `lines written: by agents ${c.agent}, by people ${c.human}; conflicting ${c.conflict} (${source} says a person wrote them, loopkit's records say an agent); unknown ${c.none} (no author recorded)`;
 /** What a module's mode means to a person: enforce stops a done, observe only reports. */
 export const MODE = { enforce: "blocks done", observe: "reports only", off: "off" } as const;
+/**
+ * The blueprint lists modules, each by its own name (engine-tests, review); `check`, `review` and the others are the
+ * kinds of module (owner, 2026-12-02). A person reads "module <name>" for an entry and "kind <kind>" for what it is.
+ */
+export const kindOf = (kind: string) => `kind ${kind}`;
+export const KINDS = "kinds";
+/** A module whose kind no code provides. */
+export const noKind = (kind: string) => `no kind of module named ${kind}`;
+/** A module's reason that is its kind's, said once under kinds. */
+export const sameKind = (kind: string) => `the same as ${kindOf(kind)} above`;
+/** A module of the blueprint as doctor shows it engaged: its kind, its triggers, its mode in words. */
+export const engagedAs = (kind: string, on: string[], mode: keyof typeof MODE) => `(${kindOf(kind)}), on ${on.join(", ")}, ${MODE[mode]}`;
 export const verified = (when: string) => `verified ${when}`;
 export const VERIFYING = "verifying…";
 export const reworkRounds = (n: number) => plural(n, "rework round");
@@ -181,6 +193,8 @@ export const blueprintFrom = (u: { from: "base" | "accepted" | "work"; config: {
  * never a review.
  */
 export const TERMS = {
+  module: "one entry of the blueprint, by its own name (engine-tests, review): a kind of module, engaged, with its triggers and settings",
+  kind: "what a module is and the code behind it: check runs a program, review asks a model, person-review takes a person's",
   blueprint: "the project's file of activated modules: their evidence, their judgements and their triggers; a change to it takes effect once a person accepts it",
   "required verification": "the judgement modules the accepted blueprint activates: what every change must pass, with their limits",
   verification: "what the judgements say about the work; it covers checks, model reviews, person reviews and proofs",
@@ -205,8 +219,8 @@ export const deliverUnchecked = (row: string, why: string[]) => [`${row}: could 
 export const deliverToPerson = (row: string, f: { text: string; tag?: string }) => `${row}: ${f.tag ? `${f.tag}: ` : ""}${f.text}`;
 /** A trigger a row lists that no host in use fires, as doctor marks it. */
 export const NO_HOST = "fired by no host here";
-/** A style opted into whose row found nothing to apply to, as doctor says it: "tdd: no check modules". */
-export const styleIdle = (style: string, uses: string) => `${style}: no ${uses} modules`;
+/** A style opted into whose row found nothing to apply to, as doctor says it: "tdd: no modules of kind check". */
+export const styleIdle = (style: string, uses: string) => `${style}: no modules of ${kindOf(uses)}`;
 /** A host in use, as doctor lists it: what it fires of its own and the roles it carries to. */
 export const hostSays = (h: { fires: string[]; channels: string[] }) =>
   `fires ${h.fires.join(", ") || "nothing of its own (loopkit fire reports any trigger)"}; carries to ${h.channels.join(", ") || "stdout"}`;

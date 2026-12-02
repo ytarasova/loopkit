@@ -57,10 +57,10 @@ records should carry (never an email), or log in with `gh auth login` and your G
 | `fire <trigger> [--paths a,b] [--steps n]` | Reports what happened, as a host does (`turn-end`, `change`, `steps`, or any name a module lists), and prints `{ judged, deliver }` as JSON: each module's judgement and what goes to whom. How a CI job, a cron line or another agent's hooks join. |
 | `brief`, `trace`, `report [--summary \| --json \| --html]` | What a fresh agent needs to continue; each line down to its evidence; the whole picture, for a PR body or as a page. |
 | `show <path>` | Opens one thing: what it is, the path up to its parent, and its parts, each by its path. |
-| `decide`, `focus`, `doctor` | Records a decision; moves the focus; shows each connector's, module's and blueprint module's health. |
+| `decide`, `focus`, `doctor` | Records a decision; moves the focus; shows the health of each connector, each kind of module and each module of the blueprint. |
 
-**The blueprint.** `.loopkit/blueprint.json` is the project's blueprint: the modules it activates, their evidence, their judgements and their triggers. Its `modules` list is a list of modules, the required verification (an older blueprint may use the list's old names, `verification` or the earliest, which still read); each module engages a
-module (`check` runs a program, `review` asks the model) and says when: `when` (path patterns), `on` (triggers:
+**The blueprint.** `.loopkit/blueprint.json` is the project's blueprint: the modules it activates, their evidence, their judgements and their triggers. Its `modules` list holds them, the required verification (an older blueprint may use the list's old names, `verification` or the earliest, which still read). Each module has its own name (`engine-tests`, `review`) and a kind, in `uses`:
+`check` runs a program, `review` asks the model, `person-review` takes yours. It says when: `when` (path patterns), `on` (triggers:
 `close`, fired by loopkit itself; `turn-end`, `change` (with `debounceMs`), `steps` (with `every`) and `commit`, fired
 by a host such as the mod; any other name a host fires with `loopkit fire`; any module can be asked for with `run`),
 `mode`, and the module's settings in `with`:
@@ -74,7 +74,7 @@ by a host such as the mod; any other name a host fires with `loopkit fire`; any 
 
 A project that still has `.loopkit/config.json` keeps working: it is read as before when `.loopkit/blueprint.json` does not exist, and `doctor` suggests `git mv .loopkit/config.json .loopkit/blueprint.json`. When both exist, `blueprint.json` is used, and doctor says so. A blueprint that was accepted keeps its hash through the rename, because the hash names the content. Decisions recorded under the old subject still read as decisions about the blueprint, and `loopkit decide` takes the old word as an alias.
 
-The older `checks` list still reads: each entry is a `check` module on `turn-end` and `close`. With no module named
+The older `checks` list still reads: each entry is a module of kind `check` on `turn-end` and `close`. With no module named
 `review`, one is implied on `close`. The done-when review is that module's alone: the join of an iteration's parts,
 `review --model` and `review --person` answer it, and another module using `review` with no `with.angle` is refused. A module whose `when`
 matches no changed path is not run and its earlier judgement no longer counts. A module that already judged what it
@@ -85,11 +85,13 @@ program prints `{ "status": "clean" | "findings" | "unchecked" (no verdict), "fi
 A module runs at most once at a time on an iteration (one worker works an iteration, in one working folder; two folders
 on one iteration are not supported), within one loopkit process; triggers that arrive while it runs fold into one
 more run after it, and a `change` waits until the changes stop for its `debounceMs`. `"styles": ["tdd"]` opts into a style: `tdd`
-adds `{ "on": "change", "debounceMs": 2000 }` to every `check` module, so the tests run as you edit. A trigger whose
+adds `{ "on": "change", "debounceMs": 2000 }` to every module of kind `check`, so the tests run as you edit. A trigger whose
 settings are not usable (`every` on `steps` not a count of 1 or more, a `debounceMs` that is not a number of 0 or more)
 refuses its module alone. `doctor` lists the hosts in use here (the CLI, and each host that said so in this repo, as the
 mod does at a session's start), shows each module's triggers, and marks one none of them fires. A style that finds nothing
-to apply to (tdd on a blueprint with no check modules) applies nothing; doctor says so: `style tdd: no check modules`.
+to apply to (tdd on a blueprint with no modules of kind `check`) applies nothing; doctor says so: `style tdd: no modules of kind check`.
+doctor lists the kinds of module under `kinds:` (`  review: no verdict: no model is set`), and each module of the
+blueprint by its name and kind: `module engine-tests (kind check), on turn-end, close, change, blocks done: ok`.
 
 **The blueprint a change cannot bend.** The blueprint that judges your work is the last one a person accepted by its hash,
 `loopkit decide blueprint accept:<hash> --why <text>`, in any work item of this repo. That acceptance is a record, which
@@ -125,7 +127,7 @@ reviews run at each close. Each run's cost is recorded and counted in the cost n
 
 **Important, nit, pre-existing.** Each finding has a weight. Only important ones block: they make a judgement count
 as findings for the status, the close, rework and `check`'s exit code. A nit, or a finding that was already there
-before your work, is shown under its word (`pre-existing: (fail) parses dates`) and blocks nothing. When a check module
+before your work, is shown under its word (`pre-existing: (fail) parses dates`) and blocks nothing. When a module of kind `check`
 fails, loopkit runs the same module once on the base tree, in a folder of its own; a failure the base has too is
 pre-existing: the same failure, by its text. That base run is recorded and not repeated for the same base and blueprint,
 even when it could not judge. An `exit-code` module names no failure (its findings are the code and the last lines), so
@@ -236,6 +238,11 @@ GIT_AI_RELEASE_TAG=v1.7.7 bash install.sh
 the ask and the done-when lines. The model is an agent CLI run non-interactively, named by `model.argv` in
 `.loopkit/blueprint.json`; the prompt is added as the last argument, or sent on stdin when it is over 100 KB. With no
 `model.argv`, every model review gives no verdict.
+
+The evidence shares one budget of 120,000 characters. Every piece is sent with at least its header and the files it
+changes (a commit's `--stat`), then each gets an equal share of the rest, a short one whole, before any gets more. A
+piece that did not fit says where it was cut, and the prompt names the cut pieces, so the model judges what it saw
+rather than counting what was cut as missing.
 
 - **Claude Code**, with no tools and a spending cap per review:
 

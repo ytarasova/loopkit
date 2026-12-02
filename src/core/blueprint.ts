@@ -53,7 +53,7 @@ function read(x: unknown, i: number, mode: Row["mode"] = "enforce"): Row | { nam
   const name = typeof r.name === "string" && r.name ? r.name : `module ${i + 1}`;
   const bad = (why: string) => ({ name, why: `${name}: ${why}` });
   if (typeof r.name !== "string" || !r.name) return bad("needs a name");
-  if (typeof r.uses !== "string" || !r.uses) return bad("needs uses, the name of a module");
+  if (typeof r.uses !== "string" || !r.uses) return bad("needs uses, the kind of module it is");
   const on = r.on === undefined ? (r.uses === "check" ? CHECK_ON : [{ on: "close" }]) : triggers(r.on);
   if (typeof on === "string") return bad(on);
   if (r.when !== undefined && !strings(r.when)) return bad("when is not a list of path patterns");

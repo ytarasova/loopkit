@@ -2,7 +2,28 @@ import { evidenceUnder, partsOf } from "../evidence";
 import { readReview, REVIEW_CHARS, reviewPrompt } from "../judge";
 import type { Module, Result } from "../module";
 import { current } from "../outcome";
-import { rowName, type Decision, type Evidence, type Iteration } from "../records";
+import { rowName, type Decision, type Iteration } from "../records";
+
+/**
+ * How much of each text fits a shared budget of `budget` characters. Each first gets its head: for a change shown as a
+ * diff, everything before its first line starting `diff ` (its header and the files it changes, with their counts); for
+ * any other text, nothing. What is left of the budget is then shared equally among the rest of each text, a short one
+ * giving back what it does not need, so no piece gets more of its diff before every piece has had an equal share. The
+ * heads are sent even past the budget.
+ */
+export function shares(texts: string[], budget: number): number[] {
+  const head = texts.map(t => { const at = t.indexOf("\ndiff "); return at < 0 ? 0 : at + 1; });
+  const sizes = [...head];
+  let left = budget - head.reduce((n, h) => n + h, 0);
+  const rest = texts.map((t, i) => ({ i, more: t.length - head[i]! })).filter(x => x.more > 0).sort((a, b) => a.more - b.more);
+  rest.forEach((x, k) => {
+    const share = Math.max(0, Math.floor(left / (rest.length - k))), given = Math.min(x.more, share);
+    sizes[x.i]! += given; left -= given;
+  });
+  return sizes;
+}
+/** What a cut piece of evidence says where it was cut. */
+const cutNote = (sent: number, of: number) => `(cut here: ${sent} of ${of} characters sent, to share the evidence budget of ${REVIEW_CHARS})`;
 
 /**
  * The model's review of the evidence of the iteration and of every used iteration under it, judged against the ask and
@@ -31,7 +52,7 @@ export const review: Module = {
   async run(ports, { records, iteration: on }) {
     const o = current(records);
     // The whole working state is left out: the parts' own evidence is what is judged. Evidence at a fixed version
-    // comes first, then the rest, newest first in each, until the shared budget is spent.
+    // comes first, then the rest, newest first in each; the budget is shared (`shares`), so every piece is sent.
     const pos = new Map(records.map((r, i) => [r.id, i]));
     const evidence = evidenceUnder(records, on).filter(e => e.what !== "tree")
       .sort((a, b) => Number(b.version !== undefined) - Number(a.version !== undefined) || pos.get(b.id)! - pos.get(a.id)!);
@@ -41,15 +62,11 @@ export const review: Module = {
     if (!evidence.length) v = unchecked("nothing to review");
     else {
       try {
-        const texts: { e: Evidence; text: string }[] = [];
-        let left = REVIEW_CHARS;
-        for (const e of evidence) {
-          if (left <= 0) { texts.push({ e, text: `(not sent: the evidence budget of ${REVIEW_CHARS} characters is spent)` }); continue; }
-          const text = await ports.artifacts.read(e.address, left).catch((x: Error) => `(cannot be read: ${x.message})`);
-          texts.push({ e, text });
-          sent.push(e.id);
-          left -= text.length;
-        }
+        const read = await Promise.all(evidence.map(e => ports.artifacts.read(e.address, REVIEW_CHARS).catch((x: Error) => `(cannot be read: ${x.message})`)));
+        const sizes = shares(read, REVIEW_CHARS);
+        const texts = evidence.map((e, i) => ({ e, text: sizes[i]! < read[i]!.length ? `${read[i]!.slice(0, sizes[i])}\n${cutNote(sizes[i]!, read[i]!.length)}` : read[i]!,
+          cut: sizes[i]! < read[i]!.length }));
+        sent.push(...evidence.map(e => e.id));   // every piece is sent, its head at least; a cut one is named so in the prompt
         const title = records.find((r): r is Iteration => r.kind === "iteration" && r.id === on)!.title;
         const parts = partsOf(records, on);
         const decisions = records.filter((r): r is Decision => r.kind === "decision" && [r.about, ...r.links].some(x => parts.has(x)));

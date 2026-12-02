@@ -35,7 +35,7 @@ test("words: CLI output says blueprint, never floor: doctor, brief, a decision, 
 
 test("words: the terms say what each is: a check is the tool-decided kind; verification covers checks, reviews and proofs", () => {
   const t = words.TERMS;
-  expect(Object.keys(t)).toEqual(["blueprint", "required verification", "verification", "check", "model review", "person review"]);
+  expect(Object.keys(t)).toEqual(["module", "kind", "blueprint", "required verification", "verification", "check", "model review", "person review"]);
   expect(t.check).toMatch(/tool decides/);
   expect(t.check).toMatch(/review is never a check/);
   for (const w of ["checks", "model reviews", "person reviews", "proofs"]) expect(t.verification).toContain(w);
@@ -81,7 +81,11 @@ test("words: loopkit's own words in live brief, doctor, item show and report (re
   expect((await live())[1]).toContain("lines written:");   // the counts line is tested in evidence.test.ts
   k.world.connectors.splice(k.world.connectors.findIndex(c => c.kind === "model"), 1);   // no model: the review module cannot run
   await check();
-  expect((await live())[1]).toContain("module review: no verdict:");
+  expect((await live())[1]).toContain("\nkinds:\n  outcome: ok\n  graph: ok\n");
+  expect((await live())[1]).toContain("\n  review: no verdict: no model is set up\n");
+  expect((await live())[1]).toContain("\nmodule review (kind review), on close, blocks done: no verdict: the same as kind review above\n");
+  // One word, one thing: "module <name>" is an entry of the blueprint; the code behind it is its kind (owner, Task 19).
+  expect((await live())[1]).not.toMatch(/^(blueprint module|module (outcome|graph|evidence|check|person-review):)/m);
 });
 
 // The text of every string in a source file, with comments and `${...}` parts removed: what a person can be shown.

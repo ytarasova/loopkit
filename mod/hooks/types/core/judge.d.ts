@@ -51,6 +51,7 @@ export declare const REVIEW_CHARS = 120000;
 export declare function reviewPrompt(o: Outcome, title: string, decisions: Decision[], evidence: {
     e: Evidence;
     text: string;
+    cut?: boolean;
 }[]): string;
 /**
  * The model's answer read as the review asked for it, or the reason it cannot be: not that JSON, or a line id the

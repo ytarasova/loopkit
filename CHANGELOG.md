@@ -113,6 +113,14 @@ calls those scripts keeps the 0.14 copy it has until then.
   written` line names the provenance source and says what conflicting and unknown mean. When several connectors of one
   kind are unhealthy, each reason names its connector (`model (cli): not installed`); doctor always does. The brief's
   screen marks a judgement with no verdict from a flag, not its text.
+- **Changed:** doctor's output. Each entry of the blueprint is `module <name> (kind <kind>), on <triggers>, <mode>` (was
+  `row <name>: <module>, …`, then `blueprint module <name>: …`); the kinds of module (`check`, `review`, …) are listed
+  under `kinds:` and no longer as `module review` beside them; a mode reads `blocks done` or `reports only` (was
+  `enforce`, `observe`); the authorship line is `lines written: …` (was `authorship …`). A style with nothing to apply
+  to says `tdd: no modules of kind check`. A program that reads doctor's text needs these new forms.
+- **Changed:** the model review shares its evidence budget. Every piece of evidence is sent with at least its header and
+  the files it changes, and an equal share of its diff, before any piece gets more; the prompt names the pieces that were
+  cut and tells the model that what was cut is not missing work. A large change can no longer crowd the others out.
 - The mod: the brief in the system prompt; as a host, after each tool call of the session or a subagent it reports
   `change` (a file written) and `commit` (a `git commit` run) in the git working folder of what was written, `steps`
   where the agent works, and at the session's turn end `turn-end` (skipped when a live agent that wrote in that folder
