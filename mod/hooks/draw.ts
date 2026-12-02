@@ -31,11 +31,15 @@ async function shown($: $) { return await read($, STATUS) as Shown; }
 
 // <git common dir>/loopkit: the mod's own files, outside the working folder, so a turn end changes nothing there.
 export const own = async (proc: Proc) => `${(await proc.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"])).stdout.trim()}/loopkit`;
-/** Writes the report page there; gives its file:// URL, for links into it (none where too long for a link). */
-export async function writePage(lk: Loopkit, proc: Proc) {
-  const path = `${await own(proc)}/report.html`;
+/** Writes the report page there; gives its URL for links into it: http on 127.0.0.1, else file:// (none where too long). */
+export async function writePage($: $, lk: Loopkit, proc: Proc) {
+  const dir = await own(proc), path = `${dir}/report.html`;
   await lk.report("html", path);
-  return fileUrl(path);
+  // Over http on 127.0.0.1 where the mod's one-page server (serve/serve.ts) answers: most embedded terminals open only
+  // http links. It starts one when none answers and reuses it across reloads; else the file:// URL.
+  const r = await proc.run(["bun", `${$.plugin.root}/serve/serve.ts`, dir], { timeoutMs: 8000 });
+  const port = r.code === 0 ? r.stdout.trim() : "";
+  return /^\d{2,5}$/.test(port) ? `http://127.0.0.1:${port}/report.html` : fileUrl(path);
 }
 /** Whether these findings differ from the last sent this session; when they do, they become the last sent. */
 export async function unsent($: $, text: string) {

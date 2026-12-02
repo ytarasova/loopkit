@@ -12,7 +12,7 @@ const PASS = " 1 pass\n 0 fail\n", FAIL = "(fail) adds two numbers [0.20ms]\n 0 
 function fakeRepo(files: Record<string, string> = {}) {
   const objects = new Map<string, string>(), refs = new Map<string, string>();
   // costUsd: the session's whole cost. state: what the host holds for the session, kept through a reload of the mod.
-  const world = { tests: PASS, written: [] as string[], costUsd: 0.25, state: new Map<string, unknown>(), stateDown: false, setDown: false, session: "s1" };
+  const world = { tests: PASS, written: [] as string[], costUsd: 0.25, state: new Map<string, unknown>(), stateDown: false, setDown: false, session: "s1", served: true };
   let n = 0;
   const put = (text: string) => { const id = `o${++n}`; objects.set(id, text); return id; };
   const out = (code: number, stdout = "", stderr = "") => ({ code, stdout, stderr, timedOut: false });
@@ -53,6 +53,7 @@ function fakeRepo(files: Record<string, string> = {}) {
     if (cmd === "test") return out(a[0] === "-e" && a[1]!.slice(6) in files ? 0 : 1);
     if (cmd === "realpath") return out(0, a[0] === "." ? "/repo" : a[0]!);
     if (cmd === "cat") return out(0, files[a[0]!.slice(6)] ?? "");
+    if (cmd === "bun" && a[0]?.endsWith("/serve/serve.ts")) return world.served ? out(0, "4321\n") : out(1, "", "no server");   // the page server
     if (cmd === "bun") return a[0] === "--version" ? out(0, "1.3.0") : out(world.tests === PASS ? 0 : 1, world.tests);
     if (cmd === "sh" && a[3] !== undefined) {   // a page written to a path: one in the working folder becomes a file there
       world.written.push(a[3]);
@@ -212,7 +213,7 @@ test("mod: the status line is loopkit's two rows, the counts linking into the re
   expect((await wide.find({ type: "Text", text: /^  ask$/ }))?.text).toBe("  ask");   // the focus, plain text under the name
   const hrefs = (await wide.findAll({ type: "Link" })).map(l => String(l.props.href));
   for (const anchor of ["#done-when", "#needs-you", "#verification"])
-    expect(hrefs.some(h => h.startsWith("file:///repo/.git/loopkit/report.html") && h.endsWith(anchor))).toBe(true);
+    expect(hrefs.some(h => h === `http://127.0.0.1:4321/report.html${anchor}`)).toBe(true);   // served on 127.0.0.1
   expect(hrefs).toHaveLength(3);   // the words of each part, nothing else: the focus row links nowhere
   expect(await wide.find({ type: "Text", text: /engine/ })).toBeDefined();
   await wide.unmount();
@@ -346,4 +347,17 @@ test("mod: a resumed session, a cleared one, or a state that cannot be written c
   repo.world.setDown = false;
   await spend(11);
   expect(await usageOf(repo, item)).toEqual([0, 2, 0, 4, 0, 2, 0, 8.5]);   // the unkept turn's spend is charged once, at the next
+});
+
+test("mod: with no page server, the status line links to the page as a file", async ($, on) => {
+  const repo = fakeRepo({ "spec.md": "v1" });
+  engine(on, repo);
+  repo.world.served = false;
+  await outside(repo).newItem("ask", ["one"]);
+  await $.turn.complete(turn);
+  const ui = await $.ui.mount(STATUSLINE(160));
+  const hrefs = (await ui.findAll({ type: "Link" })).map(l => String(l.props.href));
+  expect(hrefs.length).toBeGreaterThan(0);
+  expect(hrefs.every(h => h.startsWith("file:///repo/.git/loopkit/report.html#"))).toBe(true);
+  await ui.unmount();
 });

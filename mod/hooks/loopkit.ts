@@ -66,7 +66,7 @@ export const register: Register = (on, options) => {
     await $.command.register({ name: "loopkit", description: "loopkit commands on the focused work item (try: /loopkit brief)", argumentHint: "<command>" });
     await spent($, true).catch(() => undefined);   // keeps the cost now unless one is kept: a start after a reload swallows no turn
     await focused($, async (lk, proc) => {
-      const page = await writePage(lk, proc);   // written now, so the status line's links have somewhere to go
+      const page = await writePage($, lk, proc);   // written now, so the status line's links have somewhere to go
       await log(proc, `session.start: core.js loaded; ${await publish($, { status: await lk.status(), ...(page && { page }) }, e.surface)}`);
     });
     return next(e);
@@ -94,7 +94,7 @@ export const register: Register = (on, options) => {
       const { send, status } = await lk.turnEnd();
       const fresh = !!send && await unsent($, send);   // findings the same as the last sent this session go again never
       if (fresh) $.prompt.submit({ text: send }).catch((x: Error) => log(proc, `prompt.submit refused: ${x.message}`));
-      const page = await writePage(lk, proc);
+      const page = await writePage($, lk, proc);
       await log(proc, `turn.complete: awaited ${Date.now() - start} ms; ${fresh ? "findings sent" : "nothing sent"}; ${status ? await publish($, { status, ...(page && { page }) }) : ""}`);
     });
     return r;
