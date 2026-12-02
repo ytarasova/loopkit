@@ -108,7 +108,7 @@ export function createLoopkit(ports: Ports, over: Focus = {}): Loopkit {
     const { records: stored, skipped } = r.unread ? await store.read(f.item) : r;
     const map = paths(stored), records = pathed(stored, map);
     return { judged: pathed(r.judged, map), deliver: pathed(r.deliver, map), ran: r.fresh.length > 0,
-      ...(status && { status: statusFacts(await stateOf(ports, records, skipped, !!r.blind), records, f.iteration ? map.get(f.iteration) : undefined) }) };
+      ...(status && { status: statusFacts(await stateOf(ports, records, skipped, !!r.blind, r.used), records, f.iteration ? map.get(f.iteration) : undefined) }) };
   };
   // What a person is shown: the records with each stored id replaced by its path, the state derived from them, and the
   // focused iteration's path.

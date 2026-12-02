@@ -1,7 +1,7 @@
 import { boundTo, needs, once } from "./connectors";
 import { deliveries, type Delivery } from "./deliver";
 import { iterationFor } from "./evidence";
-import { applies, CHECK_ON, floor, FLOOR_ROW, unread, used, type Floor } from "./floor";
+import { applies, CHECK_ON, everyRecord, floor, FLOOR_ROW, unread, used, type Floor, type Used } from "./floor";
 import { CORE_FIRES } from "./host";
 import { capped, MAX_FINDINGS, same, TIMEOUT_MS } from "./judge";
 import { JUDGES, type Finding, type Fired, type JudgeKind, type Module, type Result, type Row, type Scope, type Seen, type Trigger } from "./module";
@@ -16,9 +16,10 @@ export type { Delivery };
  * A firing: spec §5's `{ judged, deliver }`, and what a caller needs to go on without reading the store again. judged:
  * each engaged row's judgement now, one standing from before or new; fresh: those newly written; records: the item's
  * records after it; skipped: unreadable records; blind: the floor could not be read (vcs unmet); unread: no row was
- * engaged, so the store was not read and `records` is empty (a trigger no row lists costs no read of the store).
+ * engaged, so the item's records were not read and `records` is empty (finding the floor in use reads the repo's records).
  */
-export type Fire = { judged: Judgement[]; deliver: Delivery[]; fresh: Judgement[]; records: LkRecord[]; skipped: number; blind?: boolean; unread?: true };
+export type Fire = { judged: Judgement[]; deliver: Delivery[]; fresh: Judgement[]; records: LkRecord[]; skipped: number; blind?: boolean; unread?: true;
+  used?: Used };   // the floor in use, as read for this firing
 type Picked = { row: Row; module?: Module; refused?: string };
 
 /** Whether a row's trigger answers a fired one: the same name; for `steps` with an `every`, a count that is a multiple of it. */
@@ -84,16 +85,16 @@ export async function fire(ports: Ports, where: Focus, fired: Fired): Promise<Fi
   if (!where.item) return { judged: [], deliver: [], fresh: [], records: [], skipped: 0 };
   const connectors = once(ports.connectors);
   // The blueprint is read through vcs, so vcs is settled first: with it unmet, no row of it can be told apart. It is the
-  // floor in use (floor.ts used): the base's, unless a person accepted the working one. The store is read for that only
-  // when the two differ and a row of either would run: a trigger no row lists reads no records.
+  // floor in use (floor.ts used): the last one a person accepted, in any work item of the repo; the base's when none
+  // was ever accepted.
   const vcs = await needs(connectors, ["vcs"]);
-  const item = where.item, a = fired.asked;
+  const a = fired.asked;
   const picked = (f: Floor): Picked[] => [
     ...f.rows.map(row => ({ row: a?.with ? { ...row, with: { ...row.with, ...a.with } } : row, module: ports.modules.find(m => m.name === (a?.as ?? row.uses)) })),
     ...f.refused.map(r => ({ row: { name: r.name, uses: "check", on: CHECK_ON, mode: "enforce" as const }, refused: r.why })),
   ].filter(p => engages(p, fired, ports.actor));
-  const f = vcs ? unread(`cannot check: ${vcs}`)
-    : floor((await used(ports.artifacts, async () => (await ports.store.read(item)).records, ports.styles, x => picked(x).length > 0)).config, ports.styles);
+  const u = vcs ? undefined : await used(ports.artifacts, everyRecord(ports.store), ports.styles);
+  const f = u ? floor(u.config, ports.styles) : unread(`cannot check: ${vcs}`);
   const rows = picked(f);
   const changed = !rows.length || vcs ? [] : fired.on === "change" && fired.paths ? fired.paths : await ports.artifacts.changed();
   // Each row waits its turn before the records are read, so it compares with what the run before it wrote. The
@@ -110,7 +111,7 @@ export async function fire(ports: Ports, where: Focus, fired: Fired): Promise<Fi
     if (release) going.push({ p, release });
   }
   going.sort((a, b) => quiet.indexOf(a.p) - quiet.indexOf(b.p));   // run and recorded in the floor's order
-  if (!going.length) return { judged: [], deliver: [], fresh: [], records: [], skipped: 0, unread: true, ...(vcs && { blind: true }) };
+  if (!going.length) return { judged: [], deliver: [], fresh: [], records: [], skipped: 0, unread: true, ...(vcs && { blind: true }), ...(u && { used: u }) };
   try {
     const { records, skipped } = await ports.store.read(where.item);
     const on = iterationFor(records, where.iteration);
@@ -118,7 +119,7 @@ export async function fire(ports: Ports, where: Focus, fired: Fired): Promise<Fi
       // a model connector checks the model the floor in use names (connectors.ts boundTo); the others as checked above
       connectors: connectors.map((c, i) => c.kind === "model" ? once(boundTo([ports.connectors[i]!], f))[0]! : c) },
       going.map(t => t.p));
-    return { ...out, deliver: deliveries(out.records, out.fresh), ...(vcs && { blind: true }) };
+    return { ...out, deliver: deliveries(out.records, out.fresh), ...(vcs && { blind: true }), ...(u && { used: u }) };
   } finally {
     for (const t of going) t.release();
   }

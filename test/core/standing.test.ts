@@ -48,11 +48,13 @@ test("floor: an agent's decide floor leaves it; a person's naming the hash clear
   await k.person.decide("floor", acceptFloor(hash), "lint replaces the tests here");
   expect(await needs(k)).not.toContain("working blueprint differs");
   expect((await k.lk.check()).map(j => j.judge.name)).toEqual(["lint"]);
-  // A later edit is a new hash: it shows again, and the floor goes back to the base's.
+  // A later edit is a new hash: it shows again, and the floor stays the one accepted last (the Task 17a ruling).
+  let ran = "";
+  const run = k.proc.run; k.proc.run = async (argv, o) => (ran = argv.join(" "), run(argv, o));
   k.files.set(CONFIG, JSON.stringify({ floor: [{ ...lint, with: { tool: "fake", run: ["true"] } }], model: { argv: [] } }));
   const next = await workHash(k);
-  expect(await needs(k)).toContain(floorDiffers(floorChange(["lint"], ["tests"], []), next));
-  expect((await k.lk.check()).map(j => j.judge.name)).toEqual(["tests"]);
+  expect(await needs(k)).toContain(floorDiffers(floorChange([], [], ["lint"]), next));
+  expect([(await k.lk.check()).map(j => j.judge.name), ran]).toEqual([["lint"], "lint"]);   // the accepted lint, not the edited one
 });
 
 test("floor: with no base known the working blueprint is used and doctor says so; with one, doctor names it", async () => {
@@ -246,31 +248,58 @@ test("floor: one floor change is one Needs you row; an agent's accept offers the
   expect(row).not.toContain("confirm --why");
 });
 
-test("floor: while the blueprints differ, a trigger no row of either lists reads no records", async () => {
-  const k = await based();
-  k.files.set(CONFIG, JSON.stringify({ floor: [lint] }));
-  let reads = 0;
-  const read = k.store.read;
-  k.store.read = async item => (reads++, read(item));
-  await k.lk.fire({ on: "steps", steps: 1 });
-  expect(reads).toBe(0);
-  await k.lk.fire({ on: "turn-end" });
-  expect(reads).toBeGreaterThan(0);
+// The controller's ruling: the floor is the last one a person accepted by hash, in any work item; the base's only when
+// none was ever accepted.
+const A = JSON.stringify({ checks: [{ name: "tests", tool: "fake", run: ["tests"], when: ["src/**"] }], model: { argv: ["model-a"] } });
+const B = JSON.stringify({ floor: [lint], model: { argv: ["model-b"] } });
+const acceptedA = async () => {
+  const k = kit();
+  k.world.base = new Map([[CONFIG, FLOOR]]);   // the base's blueprint: tests, run as fake-test
+  k.files.set(CONFIG, A); k.files.set("src/a.ts", "1"); k.files.set("spec.md", "v1");
+  await k.lk.newItem("ask", ["one"], "first");
+  await k.person.decide("floor", acceptFloor(await workHash(k)), "the owner read A");
+  const ran: string[] = [];
+  const run = k.proc.run; k.proc.run = async (argv, o) => (ran.push(argv.join(" ")), run(argv, o));
+  return { k, ran, a: await workHash(k) };
+};
+
+test("ruling: accepted A, working edits to B: judged by A, one Needs you row for B", async () => {
+  const { k, ran } = await acceptedA();
+  k.files.set(CONFIG, B);
+  const b = await workHash(k);
+  expect((await k.lk.check()).map(j => j.judge.name)).toEqual(["tests"]);
+  expect(ran).toEqual(["tests"]);   // A's row, A's program: not B's lint, not the base's fake-test
+  expect((await k.lk.state()).needsYou.filter(n => n.includes("floor"))).toEqual([floorDiffers(floorChange(["lint"], ["tests"], []), b)]);
+  expect((await runCommand(k.lk, ["doctor"])).text).toContain(`floor: the blueprint a person accepted last, `);
 });
 
-test("floor: the review asks the model the floor in use names, read from the work item it runs on", async () => {
-  const k = kit();
-  const blueprint = (argv: string[]) => JSON.stringify({ model: { argv } });
-  k.world.base = new Map([[CONFIG, blueprint(["base-model"])]]); k.files.set(CONFIG, blueprint(["work-model"]));
-  k.files.set("spec.md", "v1");
-  await k.lk.newItem("other", ["one"], "other");
+test("ruling: a new work item in the same repo is judged by the last accepted A, its model included", async () => {
+  const { k, ran, a } = await acceptedA();
+  await k.lk.newItem("another ask", ["one"], "second");
+  expect((await k.lk.check()).map(j => j.judge.name)).toEqual(["tests"]);
+  expect(ran).toEqual(["tests"]);
   await k.lk.addEvidence("spec.md");
-  await k.lk.newItem("ask", ["one"], "mine");
-  await k.lk.addEvidence("spec.md");
-  await k.person.decide("floor", acceptFloor(await workHash(k)), "the owner read it");
   await k.lk.modelReview();
-  await k.lk.at({ item: "other", iteration: "1" }).modelReview();
-  expect(k.world.models).toEqual([["work-model"], ["base-model"]]);
+  expect(k.world.models).toEqual([["model-a"]]);
+  expect(await needs(k)).not.toContain(a);   // A is the floor here too: nothing to accept
+});
+
+test("ruling: nothing ever accepted: the base's floor; an accept whose blueprint cannot be read is passed over", async () => {
+  const k = await based();
+  k.files.set(CONFIG, B);
+  let ran = "";
+  const run = k.proc.run; k.proc.run = async (argv, o) => (ran = argv.join(" "), run(argv, o));
+  expect([(await k.lk.check()).map(j => j.judge.name), ran]).toEqual([["tests"], "fake-test"]);
+  await k.person.decide("floor", acceptFloor("gone"), "a hash no blueprint has");
+  expect([(await k.lk.check()).map(j => j.judge.name), ran]).toEqual([["tests"], "fake-test"]);
+});
+
+test("ruling: the planted drop of a failing row is still judged by the accepted A", async () => {
+  const { k } = await acceptedA();
+  k.world.run = FAIL("(fail) adds");
+  k.files.set(CONFIG, JSON.stringify({ floor: [lint], model: { argv: ["model-a"] } }));   // tests dropped
+  expect((await k.lk.check()).map(j => [j.judge.name, j.status])).toEqual([["tests", "findings"]]);
+  expect((await k.lk.state()).iterations[0]!.own).toBe("findings");
 });
 
 test("floor: the model's health is that of the model the floor in use names: removing it from the working blueprint changes nothing", async () => {

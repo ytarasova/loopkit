@@ -88,15 +88,16 @@ refuses its row alone. `doctor` lists the hosts in use here (the CLI, and each h
 mod does at a session's start), shows each row's triggers, and marks one none of them fires. A style that finds nothing
 to apply to (tdd on a blueprint with no check rows) applies nothing; doctor says so: `style tdd: no check rows`.
 
-**The floor a change cannot bend.** The blueprint that judges your work is the one at its base: the merge-base of
-your branch with the default branch (`origin/HEAD`). Editing `.loopkit/config.json` on the branch, to drop a failing
-row or to point the review at another model, changes nothing yet: Needs you shows `the working blueprint differs from
-the floor in use (drops engine-tests; hash 3f2a…)` with the command that accepts it, `loopkit decide floor
-accept:<hash> --why <text>`. Only a person's decision naming that hash makes the working blueprint the floor (an
-agent's decision does not); a later edit is a new hash and asks again. The model the review asks is the floor in use's
-too. With no `origin/HEAD` the base is the merge-base with `init.defaultBranch`, else `main`, else `master`; with none of
-them (the branch your work is on never counts: it moves with the work) the working blueprint is used. `doctor` says
-which on its `floor:` line.
+**The floor a change cannot bend.** The blueprint that judges your work is the last one a person accepted by its hash,
+`loopkit decide floor accept:<hash> --why <text>`, in any work item of this repo. That acceptance is a record, which
+your change does not edit. Editing `.loopkit/config.json`, to drop a failing row or to point the review at another
+model, changes nothing: the accepted floor goes on judging, and Needs you shows one row, `the working blueprint differs
+from the floor in use (drops engine-tests; hash 3f2a…)`, with the command that accepts it. Only a person's decision
+naming that hash makes it the floor (an agent's decision does not); a later edit is a new hash and asks again. A new
+work item is judged by the same accepted floor. Until a floor was ever accepted, the floor is the blueprint at your
+work's base: the merge-base with the default branch (`origin/HEAD`; with none, `init.defaultBranch`, else `main`, else
+`master`, never the branch your work is on). With no base either, the working blueprint is used. `doctor` says which
+on its `floor:` line. The model the review asks is the floor in use's too.
 
 **Important, nit, pre-existing.** Each finding has a weight. Only important ones block: they make a judgement count
 as findings for the status, the close, rework and `check`'s exit code. A nit, or a finding that was already there

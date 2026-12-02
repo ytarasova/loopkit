@@ -1,8 +1,8 @@
 import { matches, parseConfig, strings } from "./judge";
 import { acceptFloor, floorChange, styleIdle } from "./words";
 import type { Row, Trigger } from "./module";
-import type { Artifacts } from "./ports";
-import type { LkRecord } from "./records";
+import type { Artifacts, Store } from "./ports";
+import type { Decision, LkRecord } from "./records";
 import type { Style } from "./style";
 
 /**
@@ -111,31 +111,44 @@ export function floor(config: { text: string; hash: string } | null, styles: Sty
 
 type Blueprint = { text: string; hash: string } | null;
 /**
- * The blueprint that judges the work (spec §7) and where it came from. base: the base's (null when the base has none).
- * accepted: the working folder's, whose hash a person's decision about the floor names (`accept:<hash>`). work: the
- * working folder's, as no base is known. `differs`: the working blueprint when it is not the one used: its hash ("none"
- * when the working folder has none) and what it changes, in one line. An agent's decision changes nothing.
+ * The blueprint that judges the work (spec §3, §7) and where it came from. accepted: the last blueprint a person
+ * accepted by hash (`decide floor accept:<hash>`), in any work item of the repo, that can still be read. base: the
+ * base's, when no floor was ever accepted (null when the base has none). work: the working folder's, when neither is
+ * known. `differs`: the working blueprint when it is not the one used: its hash ("none" when the working folder has
+ * none) and what it changes against the one used, in one line. An agent's decision changes nothing.
  */
 export type Used = { config: Blueprint; from: "base" | "accepted" | "work"; differs?: { hash: string; what: string } };
 /**
- * The blueprint in use. `records` (the work item's) are read only when the working blueprint differs from the base's,
- * and, with `wanted` given, only when it holds for the base's floor or the working one (a caller that would run no row
- * of either needs no answer: it gets the base's, unread).
+ * The blueprint in use. `records` are the repo's records (every work item's: see `everyRecord`); a change cannot edit
+ * them, so it cannot move its own floor. An accepted hash whose blueprint cannot be read any more is passed over.
  */
-export async function used(artifacts: Pick<Artifacts, "config">, records: () => Promise<LkRecord[]>, styles: Style[] = [],
-  wanted?: (f: Floor) => boolean): Promise<Used> {
-  const base = await artifacts.config("base"), work = await artifacts.config("work");
-  if (base === undefined) return { config: work ?? null, from: "work" };
-  const hash = work?.hash ?? "none";
-  if (hash === (base?.hash ?? "none")) return { config: base, from: "base" };
-  const a = floor(base, styles), b = floor(work ?? null, styles), names = (f: Floor) => f.rows.map(r => r.name);
-  if ((!wanted || wanted(a) || wanted(b))
-    && (await records()).some(r => r.kind === "decision" && r.by.kind === "person" && r.about === "floor" && r.what === acceptFloor(hash)))
-    return { config: work ?? null, from: "accepted" };
-  return { config: base, from: "base", differs: { hash, what: floorChange(
+export async function used(artifacts: Pick<Artifacts, "config">, records: () => Promise<LkRecord[]>, styles: Style[] = []): Promise<Used> {
+  const work = (await artifacts.config("work")) ?? null, hash = work?.hash ?? "none";
+  const accepts = (await records()).filter((r): r is Decision => r.kind === "decision" && r.by.kind === "person" && r.about === "floor"
+    && r.what.startsWith(acceptFloor(""))).sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+  let inUse: Blueprint | undefined, source: "base" | "accepted" | "work" = "accepted";
+  for (const d of accepts.reverse()) {
+    const h = d.what.slice(acceptFloor("").length);
+    inUse = h === hash ? work : h === "none" ? null : await artifacts.config({ hash: h });
+    if (inUse !== undefined) break;
+  }
+  if (inUse === undefined) {
+    const base = await artifacts.config("base");
+    [inUse, source] = base === undefined ? [work, "work"] : [base, "base"];
+  }
+  if (hash === (inUse?.hash ?? "none")) return { config: inUse, from: source };
+  const a = floor(inUse, styles), b = floor(work, styles), names = (f: Floor) => f.rows.map(r => r.name);
+  return { config: inUse, from: source, differs: { hash, what: floorChange(
     names(b).filter(n => !names(a).includes(n)), names(a).filter(n => !names(b).includes(n)),
     b.rows.filter(r => a.rows.some(o => o.name === r.name && JSON.stringify(o) !== JSON.stringify(r))).map(r => r.name)) } };
 }
+
+/**
+ * The repo's records: every work item's, read once. A floor accepted in one work item is the floor of the others.
+ * ponytail: one read of each item per firing; an index of acceptances in the store if the items grow many.
+ */
+export const everyRecord = (store: Pick<Store, "items" | "read">) => async () =>
+  (await Promise.all((await store.items()).map(async i => (await store.read(i)).records))).flat();
 
 /** Whether a row bears on this work: it has no `when`, or one of its patterns matches a changed path. */
 export const applies = (row: Pick<Row, "when">, changed: string[]) => !row.when || row.when.some(p => changed.some(c => matches(p, c)));

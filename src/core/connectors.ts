@@ -1,5 +1,5 @@
 import { attribution } from "./evidence";
-import { floor, unread, used, type Floor } from "./floor";
+import { everyRecord, floor, unread, used, type Floor } from "./floor";
 import { CORE_FIRES, type Host } from "./host";
 import type { Module, Trigger } from "./module";
 import type { Connector, ConnectorCheck, Ports } from "./ports";
@@ -82,8 +82,8 @@ export async function doctorRows(connectors: Connector[], modules: Module[], flo
  * work item `item` gives. A blueprint that cannot be read is said on its row; a store that cannot be read, on authorship.
  */
 export async function doctor(ports: Ports, item: () => Promise<string | undefined>): Promise<Doctor> {
-  // The floor in use, as the runner reads it: a person's acceptance is read from the focused work item's records.
-  const u = await used(ports.artifacts, async () => { const to = await item(); return to ? (await ports.store.read(to)).records : []; }, ports.styles)
+  // The floor in use, as the runner reads it: the last one a person accepted in any work item, else the base's.
+  const u = await used(ports.artifacts, everyRecord(ports.store), ports.styles)
     .catch((e: Error) => e);
   const f = u instanceof Error ? unread(`cannot read the floor: ${u.message}`) : floor(u.config, ports.styles);
   const hosts = await ports.hosts?.().catch(() => undefined);

@@ -29,7 +29,7 @@ export function kit(opts: { page?: Ports["page"]; modules?: Module[]; deadline?:
     // The work's base: its files (undefined: no base is known, so the working blueprint is the floor), what a run on it
     // answers, and how many runs it has had.
     base: undefined as Map<string, string> | undefined, baseRun: PASS, baseRuns: 0, connectors: [memoryStoreConnector(), healthy("fake", "process"), healthy("fake", "vcs"), healthy("fake", "tool"), healthy("fake", "model")] as Connector[] };
-  const store = memoryStore();
+  const store = memoryStore(), blobs = new Map<string, string>();
   let t = Date.parse("2026-12-01T00:00:00Z");
   const whole = () => h([...files].sort().join("\n"));
   const capture = async (a: string): Promise<Captured | null> =>
@@ -43,9 +43,12 @@ export function kit(opts: { page?: Ports["page"]; modules?: Module[]; deadline?:
     read: async (a, max) => (files.get(a) ?? a).slice(0, max),
     changed: async () => [...files.keys()],
     whole: async () => ({ address: "tree:", hash: whole(), unpinned: world.unpinned }),
+    // By hash: any blueprint read before (git keeps the blob of the working one it reads).
     config: async from => {
+      if (typeof from === "object") { const text = blobs.get(from.hash); return text === undefined ? undefined : { text, hash: from.hash }; }
       const at = from === "base" ? world.base : files;
       const text = at?.get(".loopkit/config.json");
+      if (text !== undefined) blobs.set(h(text), text);
       return at === undefined ? undefined : text === undefined ? null : { text, hash: h(text) };
     },
     base: async () => world.base && "the fixture base",

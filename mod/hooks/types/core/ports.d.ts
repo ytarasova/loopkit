@@ -46,7 +46,9 @@ export interface Artifacts {
         hash: string;
         unpinned?: string;
     }>;
-    config(from: "base" | "work"): Promise<{
+    config(from: "base" | "work" | {
+        hash: string;
+    }): Promise<{
         text: string;
         hash: string;
     } | null | undefined>;

@@ -115,7 +115,7 @@ export const floorDiffers = (what: string, hash: string) =>
 /** Where the floor in use comes from, as doctor says it, with what the base is (`base`, the adapter's words). */
 export const floorFrom = (u: { from: "base" | "accepted" | "work"; config: { hash: string } | null; differs?: { hash: string } }, base?: string) =>
   u.from === "work" ? `the working blueprint: no base is known, so a change can set its own floor`
-  : `${u.from === "accepted" ? `the working blueprint ${u.config?.hash ?? "none"}, accepted by a person`
+  : `${u.from === "accepted" ? `the blueprint a person accepted last, ${u.config?.hash ?? "none"}${u.differs ? `; the working one (${u.differs.hash}) differs and is not accepted` : ""}`
     : `the base's blueprint ${u.config?.hash ?? "(none: the base has no blueprint)"}${u.differs ? `; the working one (${u.differs.hash}) differs and is not accepted` : ""}`}${base ? `; base: ${base}` : ""}`;
 /** A finding's weight (spec §10): important blocks; nit and pre-existing are shown under their word and block nothing. */
 export const SEVERITY = { important: "important", nit: "nit", "pre-existing": "pre-existing" } as const;

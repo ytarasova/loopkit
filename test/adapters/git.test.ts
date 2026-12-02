@@ -275,7 +275,7 @@ test("git: a force-added ignored file counts in the whole-state hash, and the pr
   expect((await g.whole()).hash).not.toBe(before.hash);
   expect(repo.sh("ls .git").split("\n").filter(f => f.startsWith("loopkit-index"))).toEqual([]);
 });
-test("git: hash and config do not write the file's object; capture does", async () => {
+test("git: hash does not write the file's object; capture does; the working blueprint's is written, so an accepted floor reads back by hash", async () => {
   const repo = await tempRepo();
   const g = gitArtifacts(bunProc(repo.cwd), async () => "unchecked");
   repo.write("a.md", "only here");
@@ -284,7 +284,10 @@ test("git: hash and config do not write the file's object; capture does", async 
   await g.config("work");
   const has = (x: string) => { try { repo.sh(`git cat-file -e ${x}`); return true; } catch { return false; } };
   expect(has(h)).toBe(false);
-  expect(has(repo.sh("git hash-object .loopkit/config.json"))).toBe(false);
+  const blueprint = repo.sh("git hash-object .loopkit/config.json");
+  expect(has(blueprint)).toBe(true);   // Task 17a ruling: the floor a person accepts is read back by its hash
+  expect(await g.config({ hash: blueprint })).toEqual({ text: "{}", hash: blueprint });
+  expect(await g.config({ hash: "0".repeat(40) })).toBeUndefined();
   await g.capture("a.md");
   expect(has(h)).toBe(true);
 });

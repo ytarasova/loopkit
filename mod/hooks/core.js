@@ -480,7 +480,7 @@ var floorChange = (added, dropped, changed) => [
   ...changed.length ? [`changes ${changed.join(", ")}`] : []
 ].join("; ") || "the rows are the same; other settings differ";
 var floorDiffers = (what, hash) => `the working blueprint differs from the floor in use (${what}; hash ${hash}); it judges nothing until a person accepts it: loopkit decide floor ${acceptFloor(hash)} --why <text>`;
-var floorFrom = (u, base) => u.from === "work" ? `the working blueprint: no base is known, so a change can set its own floor` : `${u.from === "accepted" ? `the working blueprint ${u.config?.hash ?? "none"}, accepted by a person` : `the base's blueprint ${u.config?.hash ?? "(none: the base has no blueprint)"}${u.differs ? `; the working one (${u.differs.hash}) differs and is not accepted` : ""}`}${base ? `; base: ${base}` : ""}`;
+var floorFrom = (u, base) => u.from === "work" ? `the working blueprint: no base is known, so a change can set its own floor` : `${u.from === "accepted" ? `the blueprint a person accepted last, ${u.config?.hash ?? "none"}${u.differs ? `; the working one (${u.differs.hash}) differs and is not accepted` : ""}` : `the base's blueprint ${u.config?.hash ?? "(none: the base has no blueprint)"}${u.differs ? `; the working one (${u.differs.hash}) differs and is not accepted` : ""}`}${base ? `; base: ${base}` : ""}`;
 var SEVERITY = { important: "important", nit: "nit", "pre-existing": "pre-existing" };
 var weight = (severity) => severity && severity !== SEVERITY.important ? `${severity}: ` : "";
 var withdrawalToConfirm = (id, by, usd2, why) => `usage ${id} by ${by} removes a ${usd2} charge, for the owner to confirm or overturn (loopkit decide ${id} confirm --why <text>): ${why}`;
@@ -1744,18 +1744,26 @@ function floor(config, styles = []) {
   }
   return { rows, refused, hash: config.hash, ...idle.length && { idle }, ...c.model.argv.length && { model: c.model } };
 }
-async function used2(artifacts, records, styles = [], wanted) {
-  const base = await artifacts.config("base"), work = await artifacts.config("work");
-  if (base === undefined)
-    return { config: work ?? null, from: "work" };
-  const hash = work?.hash ?? "none";
-  if (hash === (base?.hash ?? "none"))
-    return { config: base, from: "base" };
-  const a = floor(base, styles), b = floor(work ?? null, styles), names = (f) => f.rows.map((r) => r.name);
-  if ((!wanted || wanted(a) || wanted(b)) && (await records()).some((r) => r.kind === "decision" && r.by.kind === "person" && r.about === "floor" && r.what === acceptFloor(hash)))
-    return { config: work ?? null, from: "accepted" };
-  return { config: base, from: "base", differs: { hash, what: floorChange(names(b).filter((n) => !names(a).includes(n)), names(a).filter((n) => !names(b).includes(n)), b.rows.filter((r) => a.rows.some((o) => o.name === r.name && JSON.stringify(o) !== JSON.stringify(r))).map((r) => r.name)) } };
+async function used2(artifacts, records, styles = []) {
+  const work = await artifacts.config("work") ?? null, hash = work?.hash ?? "none";
+  const accepts = (await records()).filter((r) => r.kind === "decision" && r.by.kind === "person" && r.about === "floor" && r.what.startsWith(acceptFloor(""))).sort((a2, b2) => Date.parse(a2.at) - Date.parse(b2.at));
+  let inUse, source = "accepted";
+  for (const d of accepts.reverse()) {
+    const h = d.what.slice(acceptFloor("").length);
+    inUse = h === hash ? work : h === "none" ? null : await artifacts.config({ hash: h });
+    if (inUse !== undefined)
+      break;
+  }
+  if (inUse === undefined) {
+    const base = await artifacts.config("base");
+    [inUse, source] = base === undefined ? [work, "work"] : [base, "base"];
+  }
+  if (hash === (inUse?.hash ?? "none"))
+    return { config: inUse, from: source };
+  const a = floor(inUse, styles), b = floor(work, styles), names = (f) => f.rows.map((r) => r.name);
+  return { config: inUse, from: source, differs: { hash, what: floorChange(names(b).filter((n) => !names(a).includes(n)), names(a).filter((n) => !names(b).includes(n)), b.rows.filter((r) => a.rows.some((o) => o.name === r.name && JSON.stringify(o) !== JSON.stringify(r))).map((r) => r.name)) } };
 }
+var everyRecord = (store) => async () => (await Promise.all((await store.items()).map(async (i) => (await store.read(i)).records))).flat();
 var applies = (row, changed2) => !row.when || row.when.some((p) => changed2.some((c) => matches(p, c)));
 var unread = (why) => ({ rows: [REVIEW], refused: [{ name: FLOOR_ROW, why }] });
 var names = (f, changed2) => [...f.rows.filter((r) => !changed2 || applies(r, changed2)), ...f.refused].map((r) => r.name);
@@ -1820,10 +1828,7 @@ async function doctorRows(connectors, modules, floor2, hosts) {
   return { connectors: rows, modules: ms, hosts: hosts ?? [], styles: floor2.idle ?? [], rows: [...floorRows, ...floor2.refused.map((r) => ({ name: r.name, why: r.why }))], once: each };
 }
 async function doctor(ports, item) {
-  const u = await used2(ports.artifacts, async () => {
-    const to = await item();
-    return to ? (await ports.store.read(to)).records : [];
-  }, ports.styles).catch((e) => e);
+  const u = await used2(ports.artifacts, everyRecord(ports.store), ports.styles).catch((e) => e);
   const f = u instanceof Error ? unread(`cannot read the floor: ${u.message}`) : floor(u.config, ports.styles);
   const hosts = await ports.hosts?.().catch(() => {
     return;
@@ -2073,7 +2078,7 @@ function answering(actor, records, said) {
 }
 
 // src/core/now.ts
-async function stateOf(ports, records, skipped, blind) {
+async function stateOf(ports, records, skipped, blind, inUse) {
   if (blind ?? !!await needs(ports.connectors, ["vcs"])) {
     const floor2 = records.findLast((r) => r.kind === "judgement" && r.judge.kind === "check" && r.floor !== undefined)?.floor;
     return derive(records, { hashes: new Map, ...floor2 !== undefined && { floor: floor2 }, skipped, at: ports.now() });
@@ -2087,7 +2092,7 @@ async function stateOf(ports, records, skipped, blind) {
         byAddress.set(r.address, ports.artifacts.hash(r.address).catch(() => null));
       hashes.set(r.id, await byAddress.get(r.address));
     }
-  const u = await used2(ports.artifacts, async () => records, ports.styles).catch(() => {
+  const u = inUse ?? await used2(ports.artifacts, everyRecord(ports.store), ports.styles).catch(() => {
     return;
   });
   const f = u && floor(u.config, ports.styles);
@@ -2166,12 +2171,13 @@ async function fire(ports, where2, fired) {
     return { judged: [], deliver: [], fresh: [], records: [], skipped: 0 };
   const connectors = once(ports.connectors);
   const vcs = await needs(connectors, ["vcs"]);
-  const item = where2.item, a = fired.asked;
+  const a = fired.asked;
   const picked = (f2) => [
     ...f2.rows.map((row) => ({ row: a?.with ? { ...row, with: { ...row.with, ...a.with } } : row, module: ports.modules.find((m) => m.name === (a?.as ?? row.uses)) })),
     ...f2.refused.map((r) => ({ row: { name: r.name, uses: "check", on: CHECK_ON, mode: "enforce" }, refused: r.why }))
   ].filter((p) => engages(p, fired, ports.actor));
-  const f = vcs ? unread(`cannot check: ${vcs}`) : floor((await used2(ports.artifacts, async () => (await ports.store.read(item)).records, ports.styles, (x) => picked(x).length > 0)).config, ports.styles);
+  const u = vcs ? undefined : await used2(ports.artifacts, everyRecord(ports.store), ports.styles);
+  const f = u ? floor(u.config, ports.styles) : unread(`cannot check: ${vcs}`);
   const rows = picked(f);
   const changed2 = !rows.length || vcs ? [] : fired.on === "change" && fired.paths ? fired.paths : await ports.artifacts.changed();
   const drops = !CORE_FIRES.includes(fired.on), keyOf = (p) => `${where2.item}
@@ -2189,7 +2195,7 @@ ${p.row.name}`;
   }
   going.sort((a2, b) => quiet.indexOf(a2.p) - quiet.indexOf(b.p));
   if (!going.length)
-    return { judged: [], deliver: [], fresh: [], records: [], skipped: 0, unread: true, ...vcs && { blind: true } };
+    return { judged: [], deliver: [], fresh: [], records: [], skipped: 0, unread: true, ...vcs && { blind: true }, ...u && { used: u } };
   try {
     const { records, skipped } = await ports.store.read(where2.item);
     const on = iterationFor(records, where2.iteration);
@@ -2204,7 +2210,7 @@ ${p.row.name}`;
       changed: changed2,
       connectors: connectors.map((c, i) => c.kind === "model" ? once(boundTo([ports.connectors[i]], f))[0] : c)
     }, going.map((t) => t.p));
-    return { ...out, deliver: deliveries(out.records, out.fresh), ...vcs && { blind: true } };
+    return { ...out, deliver: deliveries(out.records, out.fresh), ...vcs && { blind: true }, ...u && { used: u } };
   } finally {
     for (const t of going)
       t.release();
@@ -2389,7 +2395,7 @@ function createLoopkit(ports, over = {}) {
       judged: pathed(r.judged, map),
       deliver: pathed(r.deliver, map),
       ran: r.fresh.length > 0,
-      ...status && { status: statusFacts(await stateOf(ports, records, skipped, !!r.blind), records, f.iteration ? map.get(f.iteration) : undefined) }
+      ...status && { status: statusFacts(await stateOf(ports, records, skipped, !!r.blind, r.used), records, f.iteration ? map.get(f.iteration) : undefined) }
     };
   };
   const shownSnapshot = async () => {
@@ -3881,8 +3887,8 @@ function gitArtifacts(proc, provenance) {
     const b = await proc.run(["git", "rev-parse", "-q", "--verify", `${rev}:${path}`]);
     return b.code === 0 ? { text: await git(["cat-file", "blob", b.stdout.trim()]), hash: b.stdout.trim() } : null;
   };
-  const here = async (path) => {
-    const f = await find(path, false, false);
+  const here = async (path, keep = false) => {
+    const f = await find(path, false, keep);
     if (!f)
       return null;
     const r = await proc.run(["cat", `${(await where2()).top}/${path}`]);
@@ -3966,7 +3972,13 @@ ${untracked.join(`
     },
     async config(from) {
       if (from === "work")
-        return here(CONFIG);
+        return here(CONFIG, true);
+      if (typeof from === "object") {
+        if (!/^[0-9a-f]{40}([0-9a-f]{24})?$/.test(from.hash))
+          return;
+        const t = await proc.run(["git", "cat-file", "-t", from.hash]);
+        return t.code === 0 && t.stdout.trim() === "blob" ? { text: await git(["cat-file", "blob", from.hash]), hash: from.hash } : undefined;
+      }
       const b = await known();
       return b === undefined ? undefined : at(b, CONFIG);
     },

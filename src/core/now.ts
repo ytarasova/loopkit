@@ -1,6 +1,6 @@
 import { needs } from "./connectors";
 import { derive, type State } from "./derive";
-import { floor, names, used } from "./floor";
+import { everyRecord, floor, names, used, type Used } from "./floor";
 import { listed } from "./graph";
 import { parseConfig } from "./judge";
 import type { Ports } from "./ports";
@@ -10,9 +10,9 @@ import type { Judgement, LkRecord } from "./records";
  * The state of these records now: each evidence a judgement of an open iteration names is hashed again, once per
  * address; evidence at a fixed version does not move and is not. A hash that cannot be taken is gone. The rows that
  * count are the effective floor's that bear on the paths changed. With the vcs need unmet (`blind`, else asked here) nothing is read: no hash is
- * current, and the floor, unreadable, is taken as the one last checked rather than claimed changed. The floor is the one in use (floor.ts used).
+ * current, and the floor, unreadable, is taken as the one last checked rather than claimed changed. The floor is the one in use (floor.ts used; `inUse` when the caller read it already).
  */
-export async function stateOf(ports: Ports, records: LkRecord[], skipped: number, blind?: boolean): Promise<State> {
+export async function stateOf(ports: Ports, records: LkRecord[], skipped: number, blind?: boolean, inUse?: Used): Promise<State> {
   if (blind ?? !!(await needs(ports.connectors, ["vcs"]))) {
     const floor = records.findLast((r): r is Judgement => r.kind === "judgement" && r.judge.kind === "check" && r.floor !== undefined)?.floor;
     return derive(records, { hashes: new Map(), ...(floor !== undefined && { floor }), skipped, at: ports.now() });
@@ -24,7 +24,7 @@ export async function stateOf(ports: Ports, records: LkRecord[], skipped: number
     if (!byAddress.has(r.address)) byAddress.set(r.address, ports.artifacts.hash(r.address).catch(() => null));
     hashes.set(r.id, await byAddress.get(r.address)!);
   }
-  const u = await used(ports.artifacts, async () => records, ports.styles).catch(() => undefined);
+  const u = inUse ?? await used(ports.artifacts, everyRecord(ports.store), ports.styles).catch(() => undefined);
   const f = u && floor(u.config, ports.styles);
   const changed = f?.rows.some(r => r.when) ? await ports.artifacts.changed().catch(() => undefined) : undefined;
   const bound = parseConfig(u?.config?.text ?? null).turnCostBoundUsd;

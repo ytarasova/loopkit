@@ -53,7 +53,7 @@ calls those scripts keeps the 0.14 copy it has until then.
   `debounceMs`), `steps` (with `every`), `commit` or any name a host fires. `loopkit fire <trigger> [--paths a,b]
   [--steps n]` reports one and prints `{ judged, deliver }` as JSON. A row runs once at a time on an iteration (one
   worker, one folder, per iteration), within one process; triggers meanwhile fold into one more run after it; a
-  trigger no row lists reads no records. A trigger whose settings are not usable refuses its row alone. What goes to
+  trigger no row lists runs and writes nothing (it reads the records once, for the floor in use). A trigger whose settings are not usable refuses its row alone. What goes to
   whom is worked out from the records: findings that changed go to the worker of that iteration; clean again (after
   findings), to the worker and the orchestrator; the same findings again, to nobody; check failures never to you. The
   orchestrator hears one line per worker's iteration and row when its line is carried, naming the iteration
@@ -61,15 +61,15 @@ calls those scripts keeps the 0.14 copy it has until then.
   trigger to every check row; a style's own rows are read and refused as the blueprint's are; a style with nothing to
   apply to applies nothing. `doctor` lists the hosts in use and idle styles, shows each row's triggers and marks one
   none of them fires.
-- The floor comes from the base. **Changed:** the blueprint that judges a change is the one at its base (the
-  merge-base with the default branch), so a change cannot drop or weaken the rows that judge it. A working blueprint
-  that differs shows under Needs you with what it changes, its hash and the command a person accepts it with
-  (`loopkit decide floor accept:<hash> --why <text>`); once a person's decision names that hash, the working blueprint
-  is the floor, the model the review asks included; an agent's decision changes nothing; a later edit is a new hash and
-  shows again (one Needs you row per change). With no `origin/HEAD` the base is the merge-base with `init.defaultBranch`,
-  `main` or `master` (never the branch the work is on); with none, the working blueprint is used. `doctor` says which.
-  The old "floor changed" flag
-  now clears only on a person's decision.
+- The floor a change cannot bend. **Changed:** the blueprint that judges a change is the last one a person accepted by
+  hash (`loopkit decide floor accept:<hash> --why <text>`), in any work item of the repo; the one at the work's base
+  (the merge-base with the default branch) only while none was ever accepted. The accepted floor lives in the records,
+  which a change does not edit, so editing `.loopkit/config.json` to drop or weaken a row changes nothing: the edit
+  shows as one Needs you row with what it changes, its hash and the command that accepts it, and the accepted floor
+  goes on judging (the model the review asks included). An agent's decision changes nothing. A new work item is judged
+  by the same accepted floor. With no `origin/HEAD` the base is the merge-base with `init.defaultBranch`, `main` or
+  `master` (never the branch the work is on); with none and nothing accepted, the working blueprint is used. `doctor`
+  says which. The old "floor changed" flag now clears only on a person's decision.
 - Severity. A finding is important, a nit or pre-existing; one recorded before reads as important. Only important
   findings count for status, the close, rework and `check`'s exit code; nits and pre-existing findings are shown under
   their word in the brief, the report and the trace. A check row with findings is run once on the base tree (in a

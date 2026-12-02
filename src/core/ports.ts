@@ -22,9 +22,10 @@ export interface Artifacts {
   read(address: string, maxChars: number): Promise<string>;   // text for a reviewer, cut at maxChars with a note saying so; a stored address
   changed(): Promise<string[]>;                               // paths this work has changed
   whole(): Promise<{ address: string; hash: string; unpinned?: string }>;   // the whole working state, as one piece of evidence
-  // The blueprint (the floor config): from the work's base, or as the working folder has it now. Null when that side has
-  // none; undefined from the base when no base is known.
-  config(from: "base" | "work"): Promise<{ text: string; hash: string } | null | undefined>;
+  // The blueprint (the floor config): from the work's base, as the working folder has it now, or one by its hash (a floor a
+  // person accepted). Null when that side has none; undefined from the base when no base is known, and for a hash that
+  // cannot be read.
+  config(from: "base" | "work" | { hash: string }): Promise<{ text: string; hash: string } | null | undefined>;
   base(): Promise<string | undefined>;                        // what the base is, in the adapter's words (which ref named it); undefined when none is known
   text(path: string): Promise<string | null>;                 // a blueprint-side text file (an angle, a style), from the base (no base known: the working folder's); null when absent
   // A way to run programs on the base tree, for telling a pre-existing failure: hash names that tree; done() cleans up.
