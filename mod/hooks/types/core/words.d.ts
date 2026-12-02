@@ -83,8 +83,8 @@ export declare const NOT_ACCEPTED = "not yet accepted";
 /** What a person's decision about an agent's decision says to undo it. */
 export declare const OVERTURN = "overturn";
 /**
- * An agent's decision as Decided by agents lists it: its path, what it is about where the path does not say, what,
- * why, who, when, and the one command that overturns it.
+ * An agent's decision as Decided by agents lists it: its path, what it is about where the path does not say, who,
+ * when, and the one command that overturns it, before what was decided and why, which may be cut.
  */
 export declare const decidedByAgent: (d: {
     id: string;

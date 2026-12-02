@@ -62,11 +62,11 @@ export const NOT_ACCEPTED = "not yet accepted";
 /** What a person's decision about an agent's decision says to undo it. */
 export const OVERTURN = "overturn";
 /**
- * An agent's decision as Decided by agents lists it: its path, what it is about where the path does not say, what,
- * why, who, when, and the one command that overturns it.
+ * An agent's decision as Decided by agents lists it: its path, what it is about where the path does not say, who,
+ * when, and the one command that overturns it, before what was decided and why, which may be cut.
  */
 export const decidedByAgent = (d: { id: string; about: string; what: string; why?: string; by: string; at: string }) =>
-  `${d.id}${aboutPart(d.id, d.about)}: ${d.what}; why: ${d.why ?? "(none given)"} (by ${d.by}, ${when(d.at)}); to overturn: loopkit decide ${d.id} ${OVERTURN} --why <text>`;
+  `${d.id}${aboutPart(d.id, d.about)} by ${d.by}, ${when(d.at)} (to overturn: loopkit decide ${d.id} ${OVERTURN} --why <text>): ${d.what}; why: ${d.why ?? "(none given)"}`;
 /** A cost an agent took back, as Decided by agents says what was decided. */
 export const removesCharge = (usd: string) => `removes a ${usd} charge`;
 /** Why a close waits when the working blueprint is not accepted: its modules judged nothing, and the command that accepts it. */

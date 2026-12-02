@@ -797,7 +797,7 @@ function agents() {
   });
   return section("agents", WORDS.agents, plural(V.agents.length, "decision") + ", newest first",
     "Each counts already. The owner confirms or overturns it with one command; overturning undoes it: a removed charge is charged again, unasked work an agent kept is off course again.",
-    panel(rows, "Nothing an agent decided waits on a look."));
+    panel(rows, "No agent decisions to look at."));
 }
 
 // ---------- Off course ----------

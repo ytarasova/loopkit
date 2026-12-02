@@ -247,7 +247,7 @@ test("state: an agent's decision about an open iteration is listed with the one 
   const s = await k.lk.state();
   expect(s.needsYou).toEqual([`the outcome is not approved (version ${s.outcome.id}): the owner runs loopkit item approve --version ${s.outcome.id}; an agent cannot`]);
   const brief = await k.lk.brief();
-  expect(brief).toContain("## Decided by agents, newest first\n- 1.1.k1: email first; why: the sms vendor is slow (by fixture-agent, 1 Dec 00:00); to overturn: loopkit decide 1.1.k1 overturn --why <text>");
+  expect(brief).toContain("## Decided by agents, newest first\n- 1.1.k1 by fixture-agent, 1 Dec 00:00 (to overturn: loopkit decide 1.1.k1 overturn --why <text>): email first; why: the sms vendor is slow");
   expect(brief.slice(brief.indexOf("## Decisions"))).not.toContain("email first");   // shown once
   await k.lk.closeIteration("not-used", "dropped");
   expect((await k.lk.state()).agents.map(a => a.what)).toEqual(["email first"]);   // still the owner's to look at: it counted

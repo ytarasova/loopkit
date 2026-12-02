@@ -508,7 +508,7 @@ var REASONS = [["model: agent-cli: no model configured", "no model is set"]];
 var plainReason = (text) => REASONS.reduce((t, [stored, plain]) => t.split(stored).join(plain), text);
 var NOT_ACCEPTED = "not yet accepted";
 var OVERTURN = "overturn";
-var decidedByAgent = (d) => `${d.id}${aboutPart(d.id, d.about)}: ${d.what}; why: ${d.why ?? "(none given)"} (by ${d.by}, ${when(d.at)}); to overturn: loopkit decide ${d.id} ${OVERTURN} --why <text>`;
+var decidedByAgent = (d) => `${d.id}${aboutPart(d.id, d.about)} by ${d.by}, ${when(d.at)} (to overturn: loopkit decide ${d.id} ${OVERTURN} --why <text>): ${d.what}; why: ${d.why ?? "(none given)"}`;
 var removesCharge = (usd) => `removes a ${usd} charge`;
 var blueprintToAccept = (hash) => `the working blueprint is ${NOT_ACCEPTED}, so its modules judged nothing here; a person accepts it: loopkit decide ${SUBJECT} ${acceptBlueprint(hash)} --why <text>`;
 var authorship = (c) => `lines written: by agents ${c.agent}, by people ${c.human}; conflicting ${c.conflict} (the source says a person wrote them, loopkit's records say an agent); unknown ${c.none} (no author recorded)`;
@@ -3652,7 +3652,7 @@ function agents() {
   });
   return section("agents", WORDS.agents, plural(V.agents.length, "decision") + ", newest first",
     "Each counts already. The owner confirms or overturns it with one command; overturning undoes it: a removed charge is charged again, unasked work an agent kept is off course again.",
-    panel(rows, "Nothing an agent decided waits on a look."));
+    panel(rows, "No agent decisions to look at."));
 }
 
 // ---------- Off course ----------
