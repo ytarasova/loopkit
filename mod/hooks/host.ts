@@ -39,6 +39,11 @@ export async function show($: $, lk: Loopkit, proc: Proc) {
   const page = await writePage($, lk, proc);
   return publish($, { status: await lk.status(), ...(page && { page }) });
 }
+/** The same for the session's own folder and focus, whichever folder a row ran in: the status line is the session's. */
+async function redraw($: $) {
+  const proc = procOf($), lk = loopkit(proc, await agent($));
+  return (await lk.focus()).item ? show($, lk, proc) : "";
+}
 
 // The session's own loop: events with no agentId.
 const MAIN = "";
@@ -113,7 +118,7 @@ async function report($: $, who: string, at: string | undefined, parent: string 
       if (!r.ran && !r.deliver.length) continue;
       const n = carry(who, parent, r.deliver);
       await log(proc, `${x.on} by ${named(who)}${cwd ? ` in ${cwd}` : ""}: ${r.judged.map(j => `${j.judge.name} ${j.status}`).join(", ") || "nothing ran"}; `
-        + `carried ${n} of ${r.deliver.length} (${r.deliver.map(d => d.to).join(", ") || "none"}); ${r.ran ? await show($, lk, proc) : ""}`);
+        + `carried ${n} of ${r.deliver.length} (${r.deliver.map(d => d.to).join(", ") || "none"}); ${r.ran ? await redraw($) : ""}`);
     }
   } catch (e) {
     await failed($);

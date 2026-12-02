@@ -217,6 +217,10 @@ test("mod: a subagent breaks a test in its worktree: its next tool result says s
   expect(told).toContain("loopkit: tests: not clean:");
   expect(told).toContain("(fail) adds two numbers");
   expect(await post($)).toBe("");          // the session's own tool result: nothing
+  const ui = await $.ui.mount(STATUSLINE(160));   // the status line is the session's: its focus, not the builder's part
+  expect(await ui.find({ type: "Text", text: /^  ask$/ })).toBeDefined();
+  expect(await ui.find({ type: "Text", text: /builder's part/ })).toBeUndefined();
+  await ui.unmount();
   await $.turn.complete(turn);             // the session's turn ends meanwhile: its own folder is checked, clean
   expect(seen.submitted).toEqual([]);
   expect(rows.appended()).toEqual([]);
