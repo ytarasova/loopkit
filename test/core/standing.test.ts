@@ -2,6 +2,7 @@
 import { afterAll, expect, test } from "bun:test";
 import { runCommand } from "../../src/core/commands";
 import { acceptFloor, floorChange, floorDiffers, FLOOR_CHANGED, withdrawalToConfirm } from "../../src/core/words";
+import { important } from "../../src/core/derive";
 import type { Judgement } from "../../src/core/records";
 import { FLOOR, kit, PERSON, says } from "../support/kit";
 import { repoKit } from "../support/repo-kit";
@@ -101,6 +102,25 @@ test("severity: a test failing on base and branch is pre-existing and does not b
   expect(k.world.baseRuns).toBe(1);   // the base run stands for that base and floor
   const r = await runCommand(k.lk, ["check"]);
   expect(r).toMatchObject({ code: 1, text: expect.stringContaining("  pre-existing: (fail) old\n  (fail) new") });
+});
+
+test("severity: the base run is recorded before the row's judgement, on the base tree; it is neither judged nor delivered", async () => {
+  const k = await based();
+  k.world.run = FAIL("(fail) old", "(fail) new"); k.world.baseRun = FAIL("(fail) old");
+  const r = await k.lk.fire({ on: "turn-end" });
+  expect(r.judged.map(j => j.judge.name)).toEqual(["tests"]);
+  expect(r.deliver).toMatchObject([{ to: "worker", text: "tests: not clean:\n  pre-existing: (fail) old\n  (fail) new" }]);
+  const rs = await k.records();
+  const [base, work] = rs.filter((x): x is Judgement => x.kind === "judgement");
+  expect(base!.evidence.map(id => rs.find(e => e.id === id))).toMatchObject([{ kind: "evidence", what: "tree", address: "base:" }]);
+  expect([base!.findings, work!.findings]).toEqual([["(fail) old"], [{ text: "(fail) old", severity: "pre-existing" }, "(fail) new"]]);
+  const s = await k.lk.state();
+  expect([s.findings.map(f => f.text), important(s), s.iterations[0]!.judgements]).toEqual([["pre-existing: (fail) old", "(fail) new"], 1, [work!.id]]);
+  // Two runs with only the old failure: with the base run they are three of the same text, but the base run is no turn.
+  const o = await based();
+  o.world.run = FAIL("(fail) old"); o.world.baseRun = FAIL("(fail) old");
+  for (const v of ["2", "3"]) { o.files.set("src/a.ts", v); await o.lk.fire({ on: "turn-end" }); }
+  expect([o.world.baseRuns, (await o.lk.state()).offCourse]).toEqual([1, []]);
 });
 
 test("severity: a review's nit counts for nothing; old findings read as important", async () => {
