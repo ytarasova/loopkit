@@ -130,6 +130,14 @@ test("git: with no origin/HEAD the base falls back to init.defaultBranch, then m
   repo.sh("git symbolic-ref --delete refs/remotes/origin/HEAD && git branch -m feature work && git branch -D main master trunk && git config --unset init.defaultBranch");
   expect(await g().base()).toBeUndefined();
 });
+test("git: the branch HEAD is on is never the base: a blueprint committed on main is not its own floor", async () => {
+  const repo = await tempRepo();
+  const g = () => gitArtifacts(bunProc(repo.cwd), async () => "unchecked");
+  repo.sh("git branch -m main"); repo.write(".loopkit/config.json", "{}"); repo.sh("git add -A && git commit -qm blueprint");
+  expect(await g().base()).toBeUndefined();   // on main itself: no base known, and doctor says so
+  repo.sh("git checkout -q -b feature");
+  expect(await g().base()).toBe(`the merge-base with main (${repo.sh("git rev-parse --short=7 main")})`);
+});
 test("git: baseline runs programs on the base tree in a folder of its own, made at the first run and removed by done", async () => {
   const repo = await tempRepo();
   repo.sh("git branch -m work");   // no default branch known

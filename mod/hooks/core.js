@@ -3854,8 +3854,9 @@ function gitArtifacts(proc, provenance) {
   const located = () => found ??= (async () => {
     const head2 = await proc.run(["git", "symbolic-ref", "-q", "refs/remotes/origin/HEAD"]);
     const init = (await proc.run(["git", "config", "--get", "init.defaultBranch"])).stdout.trim();
+    const on = (await proc.run(["git", "symbolic-ref", "-q", "HEAD"])).stdout.trim();
     const names2 = [...new Set([init, "main", "master"].filter(Boolean))];
-    const refs = [...head2.code === 0 ? [head2.stdout.trim()] : [], ...names2.flatMap((n) => [`refs/remotes/origin/${n}`, `refs/heads/${n}`])];
+    const refs = [...head2.code === 0 ? [head2.stdout.trim()] : [], ...names2.flatMap((n) => [`refs/remotes/origin/${n}`, `refs/heads/${n}`])].filter((r) => r !== on);
     for (const ref of refs) {
       const mb = await proc.run(["git", "merge-base", ref, "HEAD"]);
       if (mb.code === 0)

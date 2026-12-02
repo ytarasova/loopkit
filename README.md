@@ -95,7 +95,8 @@ the floor in use (drops engine-tests; hash 3f2a…)` with the command that accep
 accept:<hash> --why <text>`. Only a person's decision naming that hash makes the working blueprint the floor (an
 agent's decision does not); a later edit is a new hash and asks again. The model the review asks is the floor in use's
 too. With no `origin/HEAD` the base is the merge-base with `init.defaultBranch`, else `main`, else `master`; with none of
-them the working blueprint is used. `doctor` says which on its `floor:` line.
+them (the branch your work is on never counts: it moves with the work) the working blueprint is used. `doctor` says
+which on its `floor:` line.
 
 **Important, nit, pre-existing.** Each finding has a weight. Only important ones block: they make a judgement count
 as findings for the status, the close, rework and `check`'s exit code. A nit, or a finding that was already there

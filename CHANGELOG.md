@@ -67,7 +67,8 @@ calls those scripts keeps the 0.14 copy it has until then.
   (`loopkit decide floor accept:<hash> --why <text>`); once a person's decision names that hash, the working blueprint
   is the floor, the model the review asks included; an agent's decision changes nothing; a later edit is a new hash and
   shows again (one Needs you row per change). With no `origin/HEAD` the base is the merge-base with `init.defaultBranch`,
-  `main` or `master`; with none, the working blueprint is used. `doctor` says which. The old "floor changed" flag
+  `main` or `master` (never the branch the work is on); with none, the working blueprint is used. `doctor` says which.
+  The old "floor changed" flag
   now clears only on a person's decision.
 - Severity. A finding is important, a nit or pre-existing; one recorded before reads as important. Only important
   findings count for status, the close, rework and `check`'s exit code; nits and pre-existing findings are shown under
