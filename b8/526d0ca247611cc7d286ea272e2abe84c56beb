@@ -1,0 +1,123 @@
+src/core/records.ts
+  s_92506c86bcef8d::t_8a5f75a7956a02 57-58,60-72
+  s_92506c86bcef8d::t_c42cccafbfd3bd 59
+  s_92506c86bcef8d::t_a500c5cc5a42ee 2
+src/adapters/checks.ts
+  s_92506c86bcef8d::t_a8534dfec3f807 27-31,34-35,41-42,44
+  s_92506c86bcef8d::t_4c0f521d1afffe 43
+src/core/modules/review.ts
+  s_92506c86bcef8d::t_e9824d3d793c6e 5
+  s_92506c86bcef8d::t_d8740143f54b38 17-27
+test/core/module.test.ts
+  s_92506c86bcef8d::t_b9816eb7c7d37f 97-140
+  s_92506c86bcef8d::t_e15d15923cd241 53
+  s_92506c86bcef8d::t_494a15eefee41b 84-86
+src/core/modules/outcome.ts
+  s_92506c86bcef8d::t_e9233712f1404c 1-61
+src/core/modules/listed.ts
+  s_92506c86bcef8d::t_b11e6b3920fe9e 1-9
+test/core/derive.test.ts
+  s_92506c86bcef8d::t_5e433899f8b41d 293
+  s_92506c86bcef8d::t_bff58fac88b2f2 231
+  s_92506c86bcef8d::t_c36689f8d401f1 268-270,273
+src/core/modules/evidence.ts
+  s_92506c86bcef8d::t_adc2fa73a2a7b3 1-18
+src/core/modules/index.ts
+  s_92506c86bcef8d::t_2b9764e84031cf 3-6,9-10
+src/core/ports.ts
+  s_92506c86bcef8d::t_c9ca50f4e663f9 36-37
+src/core/index.ts
+  s_92506c86bcef8d::t_96c35bec82caac 9-13,15,17-18,67-70,85-90,92,103-105,107-108,111-112,116-118,129-131
+src/core/module.ts
+  s_92506c86bcef8d::t_fd6d7cedc9f88e 45-49
+test/core/review.test.ts
+  s_92506c86bcef8d::t_9a49764822d7d8 72
+  s_92506c86bcef8d::t_84eaa0ed9f99ce 44,48-55,58-71,73-74
+  s_92506c86bcef8d::t_25f9cc1f6084a5 56-57
+src/core/modules/graph.ts
+  s_92506c86bcef8d::t_2e37619c6d021d 1-64
+test/adapters/checks.test.ts
+  s_92506c86bcef8d::t_38d8fb63feba6d 55-61
+src/core/now.ts
+  s_92506c86bcef8d::t_313e127c192607 28,30
+  s_92506c86bcef8d::t_62ab6fcaad17f3 12
+src/core/runner.ts
+  s_92506c86bcef8d::t_5f0279819b75e6 106-107
+  s_92506c86bcef8d::t_1218c4828e2551 3-4,7,12-19,22-31,40-41,44-45,52-56,58-59,63,65-69,80-85,92-95,104-105,108-110,115-139,141
+src/core/modules/person-review.ts
+  s_92506c86bcef8d::t_b29b51529613c9 2
+  s_92506c86bcef8d::t_4f17f25d6220c2 18-24,29
+  s_92506c86bcef8d::t_3bf3a1f89fdd1f 36,39,45
+README.md
+  s_92506c86bcef8d::t_d48bf70ab54179 71-76
+CHANGELOG.md
+  s_92506c86bcef8d::t_a9b6c6e1244dea 28-44
+src/core/floor.ts
+  s_92506c86bcef8d::t_c3069ba8faac81 55-56,60-61
+  s_92506c86bcef8d::t_3d9e8e5c83260e 65-69
+  s_92506c86bcef8d::t_edd38575503ecc 1
+  s_92506c86bcef8d::t_f1fc17a43d9db1 37-40
+  s_f187997ea7e7ae::t_0481c57c322ba0 62
+mod/hooks/core.js
+  s_92506c86bcef8d::t_7a2f98bbdffab7 31-38,692,1636-1637,1641,1643,1719-1860,1868-1872,1879,1895,1916-1918,1923,1939-1946,1952,1954,1960,1962,1964,1966,1982-1993,2000,2014-2022,2028-2054,2056-2070,2072-2073,2075,2094-2097,2099,2107-2109,2111-2112,2115,2117,2121-2124,2135-2137,3749-3755,3759,3763,3769,3795,3814-3821,3830,3832-3833,3835,3847,3896,3909-3914,3924,3962
+mod/hooks/types/core/floor.d.ts
+  s_92506c86bcef8d::t_938b027a254768 17-20,26-27,30-34
+mod/hooks/types/core/index.d.ts
+  s_92506c86bcef8d::t_400d3fe3a654d4 5,7,58-65
+mod/hooks/types/core/module.d.ts
+  s_92506c86bcef8d::t_5697454ba4a26b 57-62
+mod/hooks/types/core/modules/evidence.d.ts
+  s_92506c86bcef8d::t_6c82a620c9a34a 1-4
+mod/hooks/types/core/modules/graph.d.ts
+  s_92506c86bcef8d::t_e5e79e86577d8d 1-7
+mod/hooks/types/core/modules/index.d.ts
+  s_92506c86bcef8d::t_a1b0c002204098 2
+mod/hooks/types/core/modules/listed.d.ts
+  s_92506c86bcef8d::t_e1018ac77938c5 1-3
+mod/hooks/types/core/modules/outcome.d.ts
+  s_92506c86bcef8d::t_37fd794aa6a5cb 1-4
+mod/hooks/types/core/modules/person-review.d.ts
+  s_92506c86bcef8d::t_222bc5b691cab6 1,14,17
+mod/hooks/types/core/now.d.ts
+  s_92506c86bcef8d::t_59aae73bc57f4a 7
+mod/hooks/types/core/ports.d.ts
+  s_92506c86bcef8d::t_de3604dda1ed74 83-86
+mod/hooks/types/core/records.d.ts
+  s_92506c86bcef8d::t_0a819fc666253d 2,101-110
+mod/hooks/types/core/runner.d.ts
+  s_92506c86bcef8d::t_251f1c493095c0 1,4-15,18,25-26,29
+mod/hooks/types/registry.d.ts
+  s_92506c86bcef8d::t_8c1b3dc29d225c 2-3,5
+src/core/words.ts
+  s_92506c86bcef8d::t_e51dd07d6a24ad 121
+src/registry.ts
+  s_92506c86bcef8d::t_106a3527248b08 13-18,21,30
+test/core/evidence.test.ts
+  s_92506c86bcef8d::t_e1ec19007c56a2 109,111,114,122,127
+test/support/kit.ts
+  s_92506c86bcef8d::t_fad65de4d11aed 7,42
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "b8526d0ca247611cc7d286ea272e2abe84c56beb",
+  "prompts": {},
+  "sessions": {
+    "s_92506c86bcef8d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c6473c54-1d84-46bc-a39f-21c91d3abab8",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    },
+    "s_f187997ea7e7ae": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "be929b1b-c26b-41ac-b907-6fa5ce683986",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
