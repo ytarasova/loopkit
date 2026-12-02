@@ -340,3 +340,17 @@ test("state: a check after the parts closed does not judge the join", async () =
   expect((await k.lk.check())[0]!.status).toBe("clean");
   expect((await root(k)).status).toBe("not-yet");
 });
+test("state: a person's review that did not see evidence added since is stale for the line and the iteration, until a later review", async () => {
+  const k = await item();
+  k.files.set("spec.md", "v1"); await k.lk.addEvidence("spec.md");
+  await k.person.personReview([], ["d1"]);
+  expect((await k.lk.state()).lines[0]!.status).toBe("delivered");
+  k.files.set("api.md", "v1"); await k.lk.addEvidence("api.md");
+  const s = await k.lk.state();
+  expect(s.lines[0]!.status).toBe("stale");
+  expect(s.iterations[0]!.own).toBe("stale");
+  k.world.answer = says({ d1: "delivered" });
+  await k.lk.modelReview();                                              // the model judged what the person did not see
+  expect((await k.lk.state()).lines[0]!.status).toBe("delivered");
+  expect((await root(k)).own).toBe("clean");
+});

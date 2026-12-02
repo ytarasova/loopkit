@@ -47,28 +47,31 @@ export function derive(records: LkRecord[], now: Now): State {
   const decisions = records.filter((r): r is Decision => r.kind === "decision"
     && !r.links.some(l => byId.get(l)?.kind === "close" && !first.has(l)));
 
-  // Stale: on an open iteration, an evidence it names has another hash now, or is gone. Evidence at a fixed version
-  // does not move, so it is never stale. A closed iteration closed on a version and is not looked at again.
-  const stale = (j: Judgement) => open.has(j.iteration) && j.evidence.some(id => {
-    const e = evidence.get(id);
-    return !e || (e.version === undefined && now.hashes.get(id) !== e.hash);
-  });
-  const effective = (j: Judgement): Status => j.status === "findings" ? "findings" : stale(j) ? "stale" : j.status;
-  // A person's judgement stands while it is not stale and saw every evidence a review of its iteration reads now, at
-  // the same hash; the whole working state alone is nothing judged.
-  const stands = (j: Judgement) => {
+  // A person judged the version they saw: their judgement covers the evidence a review of its iteration reads now
+  // when they saw each at the same hash. The whole working state alone is nothing judged.
+  const covers = (j: Judgement) => {
     const pair = (e: Evidence) => `${e.address}\n${e.hash}`;
     const saw = new Set(j.evidence.flatMap(id => evidence.has(id) ? [pair(evidence.get(id)!)] : []));
     const read = evidenceUnder(records, j.iteration).filter(e => e.what !== "tree");
-    return read.length > 0 && read.every(e => saw.has(pair(e))) && !stale(j);
+    return read.length > 0 && read.every(e => saw.has(pair(e)));
   };
+  // Stale: on an open iteration, an evidence it names has another hash now, or is gone. Evidence at a fixed version
+  // does not move, so it is never stale. A closed iteration closed on a version and is not looked at again. A person's
+  // judgement is also stale once it no longer covers its iteration's evidence.
+  const stale = (j: Judgement) => (j.judge.kind === "person" && !covers(j)) || (open.has(j.iteration) && j.evidence.some(id => {
+    const e = evidence.get(id);
+    return !e || (e.version === undefined && now.hashes.get(id) !== e.hash);
+  }));
+  const effective = (j: Judgement): Status => j.status === "findings" ? "findings" : stale(j) ? "stale" : j.status;
 
   // Bottom up: a part is stored after its parents, so walking backwards meets every part first.
   const states = new Map<string, IterState>();
   for (const { iteration, closed, used: u } of [...its].reverse()) {
     const mine = counted.filter(j => j.iteration === iteration.id);
     const person = mine.find(j => j.judge.kind === "person");
-    const feed = person && stands(person) ? mine.filter(j => j.judge.kind !== "model") : mine;
+    // A person's that is not stale outranks the model's; one that is stale gives way to a model's review made after it.
+    const feed = !person ? mine : !stale(person) ? mine.filter(j => j.judge.kind !== "model")
+      : mine.some(j => j.judge.kind === "model" && at(j.id) > at(person.id)) ? mine.filter(j => j !== person) : mine;
     const own: Status = feed.length ? worst(feed.map(effective)) : "not-yet";
     const kids = its.filter(c => c.used && c.iteration.parents.includes(iteration.id));
     let status = own;
@@ -82,11 +85,13 @@ export function derive(records: LkRecord[], now: Now): State {
   }
   const iterations = its.map(i => states.get(i.iteration.id)!);
 
-  // Per line: the latest person's, else the latest, of the model and person judgements that speak to it since its text was set.
+  // Per line, of the model and person judgements that speak to it since its text was set: the latest person's, unless
+  // it is stale and a model's not stale was made after it; else the latest.
   const lines: LineState[] = o.lines.map(line => {
     const speak = latest(judgements.filter(j => j.judge.kind !== "check" && at(j.id) > at(line.set)
       && j.lines.some(s => s.id === line.id && s.says !== "not-yet")), pos);
-    const d = speak.filter(j => j.judge.kind === "person").at(-1) ?? speak.at(-1);
+    const p = speak.filter(j => j.judge.kind === "person").at(-1), m = speak.filter(j => j.judge.kind === "model").at(-1);
+    const d = p && !(stale(p) && m && at(m.id) > at(p.id) && !stale(m)) ? p : speak.at(-1);
     if (!d) return { line, status: "not-yet" };
     const says = d.lines.find(s => s.id === line.id)!.says;
     const status = says === "contradicted" ? "findings" : stale(d) ? "stale" : d.status === "clean" ? "delivered" : "not-yet";
