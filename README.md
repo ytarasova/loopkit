@@ -88,7 +88,9 @@ row's triggers and marks one no host here fires.
 **Who hears what.** After each run loopkit compares a row's judgement with its previous one and says who to tell:
 findings that changed go to the worker (whoever works that iteration, in that folder); a row clean again goes to the
 worker and to the orchestrator (whoever works the iteration above, when that is someone else); the same findings again
-go to nobody. Check failures never go to you. Nothing is held in the host: the previous judgement is the memory.
+go to nobody. Check failures never go to you. A host keeps no record of what it sent: the previous judgement is the
+memory. A line waits in the mod only until the agent's next tool call (or the session's turn end); one a reload or
+the agent's end drops is not sent again, and its findings still show in the brief and the report.
 
 **Paths.** Everything in a work item is named by its path: where it sits, and how to open it. `1` is the root
 iteration, `1.12` its 12th part, `1.12.e20` the 20th evidence on that part, `1.12.j3` its 3rd judgement, `1.12.c1` its
