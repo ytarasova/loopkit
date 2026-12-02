@@ -99,6 +99,26 @@ test("derive rule 4: a row that judged the working state is not stale when evide
 
 const checkRow = (name: string, when: string[]) => ({ name, tool: "fake", run: ["t"], when });
 
+test("runner: a triggered run and a hand run of one row write the same judgement, but for its trigger, id and time", async () => {   // d11
+  const fixture = async () => {
+    const k = kit();
+    k.files.set(".loopkit/config.json", JSON.stringify({ checks: [checkRow("tests", ["src/**"])] })); k.files.set("src/a.ts", "1");
+    k.world.run = { code: 1, stdout: "(fail) adds", stderr: "", timedOut: false };
+    await k.lk.newItem("ask", ["one"]);
+    return k;
+  };
+  const [byTrigger, byHand] = [await fixture(), await fixture()];
+  await byTrigger.lk.turnEnd();
+  await byHand.lk.run("tests");
+  const judged = async (k: ReturnType<typeof kit>) => {
+    const r = await k.records(), j = r.findLast(x => x.kind === "judgement")!, e = r.find(x => x.id === (j as { evidence: string[] }).evidence[0]);
+    const { id: _i, at: _a, ms: _m, trigger: _t, evidence: _e, links: _l, iteration: _it, ...rest } = j as Record<string, unknown>;
+    return { ...rest, evidence: e && { what: (e as { what: string }).what, hash: (e as { hash: string }).hash } };
+  };
+  expect(await judged(byTrigger)).toEqual(await judged(byHand));
+  expect((await byTrigger.records()).findLast(x => x.kind === "judgement")).toMatchObject({ trigger: "turn-end", judge: { name: "tests" }, status: "findings" });
+});
+
 test("floor: a malformed row stands turn after turn while the work moves: written once, never 'same failure'", async () => {   // review I2
   const k = kit();
   k.files.set(".loopkit/config.json", JSON.stringify({ checks: [checkRow("tests", ["src/**"]), { name: "lint", tool: "fake", run: [], when: [] }] }));
