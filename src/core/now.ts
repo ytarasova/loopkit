@@ -9,7 +9,7 @@ import type { Judgement, LkRecord } from "./records";
 /**
  * The state of these records now: each evidence a judgement of an open iteration names is hashed again, once per
  * address; evidence at a fixed version does not move and is not. A hash that cannot be taken is gone. The rows that
- * count are the effective floor's. With the vcs need unmet (`blind`, else asked here) nothing is read: no hash is
+ * count are the effective floor's that bear on the paths changed. With the vcs need unmet (`blind`, else asked here) nothing is read: no hash is
  * current, and the floor, unreadable, is taken as the one last checked rather than claimed changed.
  */
 export async function stateOf(ports: Ports, records: LkRecord[], skipped: number, blind?: boolean): Promise<State> {
@@ -25,7 +25,8 @@ export async function stateOf(ports: Ports, records: LkRecord[], skipped: number
     hashes.set(r.id, await byAddress.get(r.address)!);
   }
   const config = await ports.artifacts.config().catch(() => undefined), f = config === undefined ? undefined : floor(config);
+  const changed = f?.rows.some(r => r.when) ? await ports.artifacts.changed().catch(() => undefined) : undefined;
   const bound = parseConfig(config?.text ?? null).turnCostBoundUsd;
-  return derive(records, { hashes, ...(f?.hash !== undefined && { floor: f.hash }), ...(f && { rows: names(f) }),
+  return derive(records, { hashes, ...(f?.hash !== undefined && { floor: f.hash }), ...(f && { rows: names(f, changed) }),
     ...(bound !== undefined && { turnCostBoundUsd: bound }), skipped, at: ports.now() });
 }

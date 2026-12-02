@@ -228,6 +228,7 @@ test("state: a later clean judgement by the same judge replaces its earlier find
   k.files.set("spec.md", "v1"); await k.lk.addEvidence("spec.md");
   k.world.answer = says({}, { findings: ["the id format is wrong"] });
   await k.lk.modelReview();
+  k.files.set("spec.md", "v2"); await k.lk.addEvidence("spec.md");   // the fix: on unchanged evidence the review stands (rule 2)
   k.world.answer = says({});
   await k.lk.modelReview();
   const s = await k.lk.state();
@@ -264,10 +265,12 @@ test("state: the same findings three times running show under Off course", async
   const k = await item();
   k.files.set("spec.md", "v1"); await k.lk.addEvidence("spec.md");
   k.world.answer = says({}, { findings: ["the id format is wrong"] });
-  for (let i = 0; i < 2; i++) await k.lk.modelReview();
+  // Each round changes the work: on unchanged evidence the review stands and is not asked again (rule 2).
+  const round = async (v: string) => { k.files.set("spec.md", v); await k.lk.addEvidence("spec.md"); await k.lk.modelReview(); };
+  await k.lk.modelReview(); await round("v2");
   const id = (await root(k)).iteration.id;
   expect((await k.lk.state()).offCourse.map(o => o.text).join("\n")).not.toContain(id);
-  await k.lk.modelReview();
+  await round("v3");
   expect((await k.lk.state()).offCourse.map(o => o.text).join("\n")).toContain(id);
 });
 test("state: a later model review saying not-yet does not revoke an earlier delivered", async () => {
@@ -287,6 +290,7 @@ test("state: findings lists open findings only", async () => {
   k.world.answer = says({}, { findings: ["the id format is wrong"] });
   await k.lk.modelReview();
   expect((await k.lk.state()).findings.map(f => f.text)).toEqual(["the id format is wrong"]);
+  k.files.set("spec.md", "v2"); await k.lk.addEvidence("spec.md");   // the fix: on unchanged evidence the review stands (rule 2)
   k.world.answer = says({});
   await k.lk.modelReview();
   const s = await k.lk.state();

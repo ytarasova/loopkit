@@ -41,8 +41,36 @@ test("iter close: closing as done runs the checks and the model review first, an
   expect(no.closed).toBeUndefined();
   expect(no.findings.join("\n")).toContain("d1");
   expect((await k.records()).some(r => r.kind === "judgement" && r.judge.kind === "model")).toBe(true);
+  k.files.set("spec.md", "v2"); await k.lk.addEvidence("spec.md");   // the fix: on unchanged evidence the review stands (rule 2)
   k.world.answer = says({ d1: "delivered" });
   expect((await k.lk.closeIteration("done", "written")).closed).toBeDefined();
+});
+test("review: on unchanged evidence the review stands and the model is not asked again; a reworded line asks again", async () => {   // rule 2
+  const { k } = await reviewed();
+  k.world.answer = says({ d1: "contradicted" });
+  const first = await k.lk.modelReview();
+  k.world.answer = says({ d1: "delivered" });
+  expect((await k.lk.modelReview()).id).toBe(first.id);
+  expect(k.world.prompts).toHaveLength(1);
+  expect((await k.lk.closeIteration("done", "written")).closed).toBeUndefined();   // the close's review stands too
+  const d = await k.person.decide("d1", "reword it", "clearer");
+  await k.lk.changeOutcome({ reword: { d1: "one, reworded" } }, "clearer", d.id);
+  expect((await k.lk.modelReview()).status).toBe("clean");                        // the lines it reads changed
+  expect(k.world.prompts).toHaveLength(2);
+});
+test("review: a person's second answer on the same state is taken, not skipped", async () => {   // rule 2 with the ask's own settings
+  const { k } = await reviewed();
+  await k.person.personReview(["label is wrong"], []);
+  const again = await k.person.personReview([], ["d1"]);
+  expect(again).toMatchObject({ status: "clean", judge: { kind: "person", name: "review" } });
+});
+test("review: a person-review floor row is not run by a trigger, nor by an agent's ask", async () => {
+  const { k } = await reviewed();
+  k.files.set(".loopkit/config.json", JSON.stringify({ floor: [{ name: "said", uses: "person-review", on: ["close"], with: { findings: [], delivered: [], contradicted: [] } }] }));
+  k.world.answer = says({ d1: "delivered" });
+  expect(await k.lk.run("said")).toEqual([]);
+  expect((await k.lk.closeIteration("done", "written")).closed).toBeDefined();
+  expect((await k.records()).some(r => r.kind === "judgement" && r.judge.kind === "person")).toBe(false);
 });
 test("modelReview: a clean answer marks its lines delivered and names the evidence it read", async () => {
   const { k, e } = await reviewed();

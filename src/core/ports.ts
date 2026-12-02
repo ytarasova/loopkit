@@ -33,4 +33,6 @@ export type Ports = { store: Store; artifacts: Artifacts; proc: Proc; model: Mod
   readers: Record<string, Reader>;                            // one per check tool, from src/adapters/checks.ts
   connectors: Connector[];                                    // the registry, from src/registry.ts
   modules: Module[];                                          // what a floor row can use, from src/registry.ts
+  // A timer the runner bounds a module's run with (`cancel` when the run ends first); none: only the ports' own limits hold
+  deadline?: (ms: number) => { expired: Promise<void>; cancel(): void };
   page?: (view: View) => string };                            // the report page drawn from the view; with none, a page is refused

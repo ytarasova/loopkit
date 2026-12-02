@@ -1,4 +1,5 @@
 import type { Finding, JudgeKind } from "./module";
+import type { Ports } from "./ports";
 
 export type Actor = { kind: "agent" | "person" | "loopkit"; name: string; model?: string; session?: string };
 type Base = { id: string; at: string; by: Actor; why?: string; links: string[] };
@@ -52,4 +53,20 @@ export function isRecord(x: unknown): x is LkRecord {
 export function newId(kind: LkRecord["kind"], now: Date, n: number): string {
   const random = Math.floor(Math.random() * 36 ** 2).toString(36).padStart(2, "0");
   return `${kind[0]}-${now.getTime().toString(36)}-${n}-${random}`;
+}
+
+/** A record as written before it is stamped: no id, time or links yet; `by` only when not the batch's. */
+export type Draft<R extends LkRecord> = R extends LkRecord ? Omit<R, "id" | "at" | "by" | "links"> & { links?: string[]; by?: Actor } : never;
+/**
+ * The one place records are stamped and appended: one batch, its ids numbered from the store as it is now, one time.
+ * `make` gets the new ids first, for records that name each other. Each record is by `by`, unless its draft names one.
+ */
+export async function append<R extends LkRecord>(ports: Pick<Ports, "store" | "now" | "actor">, to: string, kinds: R["kind"][],
+  make: (ids: string[]) => Draft<R>[], by: Actor = ports.actor): Promise<R[]> {
+  const { records, skipped } = await ports.store.read(to);
+  const now = ports.now();
+  const ids = kinds.map((k, i) => newId(k, now, records.length + skipped + i));
+  const out = make(ids).map((d, i) => ({ ...d, links: d.links ?? [], id: ids[i]!, at: now.toISOString(), by: d.by ?? by }) as unknown as R);
+  await ports.store.append(to, out);
+  return out;
 }

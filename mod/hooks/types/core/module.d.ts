@@ -54,6 +54,12 @@ export type Fired = {
     paths?: string[];
     steps?: number;
     at: Date;
+    asked?: {
+        row?: string;
+        uses?: string;
+        as?: string;
+        with?: Record<string, unknown>;
+    };
 };
 /** One floor row: a module, engaged. `name` is the judge name on every record the row writes. */
 export type Row = {

@@ -28,6 +28,14 @@ function newId(kind, now, n) {
   const random = Math.floor(Math.random() * 36 ** 2).toString(36).padStart(2, "0");
   return `${kind[0]}-${now.getTime().toString(36)}-${n}-${random}`;
 }
+async function append(ports, to, kinds2, make, by = ports.actor) {
+  const { records, skipped } = await ports.store.read(to);
+  const now = ports.now();
+  const ids = kinds2.map((k, i) => newId(k, now, records.length + skipped + i));
+  const out = make(ids).map((d, i) => ({ ...d, links: d.links ?? [], id: ids[i], at: now.toISOString(), by: d.by ?? by }));
+  await ports.store.append(to, out);
+  return out;
+}
 // src/adapters/store-memory.ts
 function memoryStore() {
   const items = new Map;
@@ -681,7 +689,7 @@ var SHOW = {
   ask: "ask",
   token: "token"
 };
-var VOCABULARY = { line: LINE, verified: VERIFIED, mark: MARK, judge: { model: "review", person: "your review" }, path: PATH_WORD };
+var VOCABULARY = { line: LINE, verified: VERIFIED, mark: MARK, path: PATH_WORD };
 
 // src/core/derive.ts
 var ORDER = ["findings", "stale", "unchecked", "not-yet", "clean"];
@@ -1625,12 +1633,14 @@ function floor(config) {
     else
       rows.push(r);
   });
-  if (!rows.some((r) => r.name === REVIEW.name))
+  const reviews = (r) => r.uses === REVIEW.uses && [undefined, "review"].includes(r.with?.angle);
+  if (!rows.some(reviews) && !rows.some((r) => r.name === REVIEW.name))
     rows.push(REVIEW);
   return { rows, refused, hash: config.hash };
 }
+var applies = (row, changed2) => !row.when || row.when.some((p) => changed2.some((c) => matches(p, c)));
 var unread = (why) => ({ rows: [REVIEW], refused: [{ name: FLOOR_ROW, why }] });
-var names = (f) => [...f.rows, ...f.refused].map((r) => r.name);
+var names = (f, changed2) => [...f.rows.filter((r) => !changed2 || applies(r, changed2)), ...f.refused].map((r) => r.name);
 
 // src/core/connectors.ts
 async function checked(c) {
@@ -1706,255 +1716,97 @@ var doctorText = (d) => [
 ].join(`
 `);
 
-// src/core/modules/person-review.ts
-var personReview = {
-  name: "person-review",
-  job: "records a person's judgement of the iteration's evidence: what it delivers, what it contradicts, what to fix",
-  useWhen: "a person has read the work and answers the review row with their own judgement",
-  judge: "person",
-  needs: () => ["store", "vcs"],
+// src/core/modules/listed.ts
+var listed2 = (name2, job, needs2) => ({
+  name: name2,
+  job,
+  useWhen: "always: loopkit keeps these records itself",
+  needs: () => needs2,
+  refuse: (row) => `${row.name}: ${name2} writes no judgement; a row cannot use it`,
   sees: async () => [],
-  async run(ports, { records, iteration }, row) {
-    const { findings: findings2, delivered, contradicted } = row.with;
-    const found = [...findings2.filter((f) => f.trim()), ...contradicted.map((l) => `${l} contradicted`)];
-    const whole = await ports.artifacts.whole();
-    const ids = evidenceUnder(records, iteration).filter((e) => e.what !== "tree").map((e) => e.id);
-    return {
-      status: found.length ? "findings" : "clean",
-      findings: found.map((text) => ({ text })),
-      evidence: [...ids, { what: "tree", address: whole.address, hash: whole.hash }],
-      extras: [],
-      lines: [...delivered.map((id) => ({ id, says: "delivered" })), ...contradicted.map((id) => ({ id, says: "contradicted" }))],
-      ...whole.unpinned !== undefined && { unpinned: whole.unpinned }
-    };
+  run: async () => {
+    throw new Error(`${name2} writes no judgement`);
   }
-};
-function answering(actor, records, said) {
-  requirePerson(actor);
-  const o = current(records);
-  for (const l of [...said.delivered, ...said.contradicted])
-    if (!o.lines.some((x) => x.id === l))
-      throw new Error(`no done-when line ${l}`);
-  const both = said.delivered.find((l) => said.contradicted.includes(l));
-  if (both)
-    throw new Error(`${both} cannot be both delivered and contradicted`);
-  return { name: "review", uses: personReview.name, on: [{ on: "ask" }], mode: "enforce", with: said };
-}
-
-// src/core/now.ts
-async function stateOf(ports, records, skipped, blind) {
-  if (blind ?? !!await needs(ports.connectors, ["vcs"])) {
-    const floor2 = records.findLast((r) => r.kind === "judgement" && r.judge.kind === "check" && r.floor !== undefined)?.floor;
-    return derive(records, { hashes: new Map, ...floor2 !== undefined && { floor: floor2 }, skipped, at: ports.now() });
-  }
-  const open = new Set(listed(records).filter((i) => !i.closed).map((i) => i.iteration.id));
-  const named = new Set(records.flatMap((r) => r.kind === "judgement" && open.has(r.iteration) ? r.evidence : []));
-  const byAddress = new Map, hashes = new Map;
-  for (const r of records)
-    if (r.kind === "evidence" && named.has(r.id) && r.version === undefined) {
-      if (!byAddress.has(r.address))
-        byAddress.set(r.address, ports.artifacts.hash(r.address).catch(() => null));
-      hashes.set(r.id, await byAddress.get(r.address));
-    }
-  const config = await ports.artifacts.config().catch(() => {
-    return;
-  }), f = config === undefined ? undefined : floor(config);
-  const bound = parseConfig(config?.text ?? null).turnCostBoundUsd;
-  return derive(records, {
-    hashes,
-    ...f?.hash !== undefined && { floor: f.hash },
-    ...f && { rows: names(f) },
-    ...bound !== undefined && { turnCostBoundUsd: bound },
-    skipped,
-    at: ports.now()
-  });
-}
-
-// src/core/module.ts
-var JUDGES = {
-  check: { delivers: false, rank: 0 },
-  model: { delivers: true, rank: 1 },
-  person: { delivers: true, rank: 3 }
-};
-
-// src/core/runner.ts
-var LOOPKIT = { kind: "loopkit", name: "loopkit" };
-var engages = (row, fired) => row.mode !== "off" && (fired.on === "ask" || row.on.some((t) => t.on === fired.on));
-var stored = (fs) => capped(fs.map((f) => f.text)).map((text, i) => {
-  const f = i < MAX_FINDINGS ? fs[i] : undefined;
-  return f && Object.keys(f).some((k) => k !== "text") ? { ...f, text } : text;
 });
-var unchecked = (text) => ({ status: "unchecked", findings: [{ text }], evidence: [] });
-async function fire(ports, where2, fired, only = () => true) {
-  if (!where2.item)
-    return { judged: [], fresh: [], records: [], skipped: 0 };
-  const { records, skipped } = await ports.store.read(where2.item);
-  const on = iterationFor(records, where2.iteration);
-  const connectors = once(ports.connectors);
-  const vcs = await needs(connectors, ["vcs"]);
-  const f = vcs ? unread(`cannot check: ${vcs}`) : floor(await ports.artifacts.config());
-  const rows = [
-    ...f.rows.map((row) => ({ row, module: ports.modules.find((m) => m.name === row.uses) })),
-    ...f.refused.map((r) => ({ row: { name: r.name, uses: "check", on: CHECK_ON, mode: "enforce" }, refused: r.why }))
-  ].filter((p) => engages(p.row, fired) && only(p.row));
-  const changed2 = rows.length && !vcs ? await ports.artifacts.changed() : [];
-  const picked = rows.filter(({ row }) => !row.when || row.when.some((p) => changed2.some((c) => matches(p, c))));
-  const out = await run(ports, { item: where2.item, records, skipped, on, ...f.hash !== undefined && { hash: f.hash }, fired, changed: changed2, connectors }, picked);
-  return { ...out, ...vcs && { blind: true } };
-}
-async function answer(ports, where2, row, module) {
-  const { records, skipped } = await ports.store.read(where2.item);
-  const fired = { on: "ask", at: ports.now() };
-  const r = await run(ports, {
-    item: where2.item,
-    records,
-    skipped,
-    on: iterationFor(records, where2.iteration),
-    fired,
-    changed: [],
-    connectors: once(ports.connectors)
-  }, [{ row, module }]);
-  return r.judged[0];
-}
-async function run(ports, x, picked) {
-  const { records, on, hash, fired } = x;
-  let whole;
-  const guarded = {
-    ...ports,
-    connectors: x.connectors,
-    artifacts: { ...ports.artifacts, whole: () => whole ??= ports.artifacts.whole() },
-    store: { ...ports.store, append: async () => {
-      throw new Error("a module returns a result; loopkit writes the record");
-    } }
-  };
-  const scope = { item: x.item, iteration: on, records, changed: x.changed, fired };
-  const known = (s) => typeof s === "string" ? s : records.find((r) => r.kind === "evidence" && r.iteration === on && r.what === s.what && r.address === s.address && r.hash === s.hash)?.id;
-  const standing = [], results = [];
-  for (const { row, module, refused } of picked) {
-    const kind = module?.judge ?? "check", start = ports.now().getTime();
-    const last = records.findLast((r) => r.kind === "judgement" && r.iteration === on && r.judge.kind === kind && rowName(r) === row.name);
-    const done2 = (result) => results.push({ row, kind, result, ms: ports.now().getTime() - start });
-    if (refused !== undefined) {
-      const ran = last && records.some((r) => r.kind === "judgement" && r.iteration === on && r.judge.kind === "check" && r.evidence.length > 0 && r.at > last.at);
-      if (last?.status === "unchecked" && same(findingsOf(last).map((f) => f.text), capped([refused])) && !ran)
-        standing.push(last);
-      else
-        done2(unchecked(refused));
-      continue;
-    }
-    const no = !module ? `${row.name}: no module ${row.uses}` : module.refuse?.(row);
-    const unmet = no ?? await needs(x.connectors, module.needs(row)).then((w) => w && `${row.name}: ${w}`);
-    if (unmet) {
-      done2(unchecked(unmet));
-      continue;
-    }
-    try {
-      const seen = await module.sees(guarded, scope, row);
-      if (seen.length && last && last.status !== "unchecked" && last.floor === hash && seen.every((s) => last.evidence.includes(known(s) ?? ""))) {
-        standing.push(last);
-        continue;
-      }
-      done2(await module.run(guarded, scope, row));
-    } catch (e) {
-      done2(unchecked(`${row.name}: ${e.message}`));
-    }
+
+// src/core/modules/evidence.ts
+var evidence = listed2("evidence", "captures what the work points at, with its hash and who wrote it", ["store", "vcs", "provenance"]);
+var evidenceOps = ({ ports, where: where2, item }) => ({
+  async addEvidence(address, note) {
+    const to = await item();
+    const { records } = await ports.store.read(to);
+    const on = iterationFor(records, (await where2()).iteration);
+    const draft = evidenceFor(on, address, await ports.artifacts.capture(address), note);
+    const [e] = await append(ports, to, ["evidence"], () => [draft]);
+    return e;
   }
-  if (!results.length)
-    return { judged: standing, fresh: [], records, skipped: x.skipped };
-  const now = ports.now(), at = now.toISOString(), out = [], made = new Map;
-  let n = records.length + x.skipped;
-  for (const { row, kind, result: r, ms } of results) {
-    const by = kind === "person" ? ports.actor : LOOPKIT;
-    const ids = r.evidence.map((s) => {
-      if (typeof s === "string")
-        return s;
-      const id = known(s) ?? made.get(JSON.stringify(s));
-      if (id !== undefined)
-        return id;
-      const e = {
-        kind: "evidence",
-        iteration: on,
-        what: s.what,
-        address: s.address,
-        hash: s.hash,
-        ...s.version !== undefined && { version: s.version },
-        id: newId("evidence", now, n++),
-        at,
-        by,
-        links: []
+});
+
+// src/core/modules/graph.ts
+var graph = listed2("graph", "keeps the iterations: what is part of what, what replaced what, how each closed", ["store"]);
+function graphOps({ ports, where: where2, item, named }, gate) {
+  const { store } = ports;
+  return {
+    async focus(f) {
+      if (!f)
+        return where2();
+      if (f.item && !(await store.items()).includes(f.item))
+        throw new Error(`no work item ${f.item}`);
+      const on = f.item ?? (await store.focus()).item;
+      if (f.iteration !== undefined && on)
+        f = { ...f, iteration: named((await store.read(on)).records, f.iteration) };
+      await store.setFocus(f);
+      return f;
+    },
+    async startIteration(title, opts = {}) {
+      if (!title.trim())
+        throw new Error("an iteration needs a title");
+      const to = await item();
+      const records = (await store.read(to)).records;
+      opts = {
+        ...opts.parents && { parents: opts.parents.map((p) => named(records, p)) },
+        ...opts.alternativeTo !== undefined && { alternativeTo: named(records, opts.alternativeTo) }
       };
-      made.set(JSON.stringify(s), e.id);
-      out.push(e);
-      return e.id;
-    });
-    out.push({
-      kind: "judgement",
-      iteration: on,
-      judge: { kind, name: row.name },
-      status: r.status,
-      findings: stored(r.findings),
-      evidence: ids,
-      lines: JUDGES[kind].delivers ? r.lines ?? [] : [],
-      extras: r.extras ?? [],
-      ...r.unpinned !== undefined && { unpinned: r.unpinned },
-      ...hash !== undefined && { floor: hash },
-      ...by === LOOPKIT && { startedBy: ports.actor.kind },
-      ...fired.on !== "ask" && { trigger: fired.on },
-      ...row.mode === "observe" && { mode: "observe" },
-      ms,
-      ...r.costUsd !== undefined && { costUsd: r.costUsd },
-      id: newId("judgement", now, n++),
-      at,
-      by,
-      links: ids
-    });
-  }
-  await ports.store.append(x.item, out);
-  const fresh = out.filter((r) => r.kind === "judgement");
-  return { judged: [...standing, ...fresh], fresh, records: [...records, ...out], skipped: x.skipped };
+      const parents = parentsFor(records, opts, (await where2()).iteration);
+      const [it] = await append(ports, to, ["iteration"], () => [{ kind: "iteration", item: to, title, parents, ...opts.alternativeTo && { alternativeTo: opts.alternativeTo } }]);
+      await store.setFocus({ item: to, iteration: it.id });
+      return it;
+    },
+    async closeIteration(as2, why, id) {
+      const to = await item();
+      const before = (await store.read(to)).records;
+      let { iteration, chose } = toClose(before, as2, why, id === undefined ? (await where2()).iteration : named(before, id));
+      if (as2 === "done") {
+        const findings2 = await gate(to, iteration.id);
+        if (findings2.length)
+          return { findings: findings2 };
+        ({ iteration, chose } = toClose((await store.read(to)).records, as2, why, iteration.id));
+      }
+      const close = { kind: "close", iteration: iteration.id, as: as2, why, links: [iteration.id] };
+      const [closed] = await append(ports, to, chose ? ["close", "decision"] : ["close"], ([cid]) => chose ? [close, { kind: "decision", about: iteration.id, what: `chose ${chose.title}`, why, links: [chose.id, iteration.id, cid] }] : [close]);
+      const now = (await store.read(to)).records;
+      if (listed(now).find((i) => i.iteration.id === iteration.id).closed.id !== closed.id)
+        throw new Error(`iteration ${iteration.id} is already closed`);
+      const f = await store.focus(), after = used(now), open = listed(now).filter((i) => !i.closed && after.has(i.iteration.id)).map((i) => i.iteration.id);
+      if (f.item === to && f.iteration && (f.iteration === iteration.id || used(before).has(f.iteration) && !after.has(f.iteration)))
+        await store.setFocus({ item: to, iteration: iteration.parents.find((p) => open.includes(p)) ?? open[0] });
+      return { closed, findings: [] };
+    },
+    iterations: async () => listed((await store.read(await item())).records)
+  };
 }
 
-// src/core/index.ts
-function createLoopkit(ports, over = {}) {
-  const { store } = ports;
-  const named = (records, x) => resolve(records, x) ?? x;
-  const where2 = async () => {
-    const f = { ...await store.focus(), ...over };
-    if (f.item && over.iteration !== undefined)
-      f.iteration = named((await store.read(f.item)).records, over.iteration);
-    return f;
-  };
-  const item = async () => {
-    const f = (await where2()).item;
-    if (!f)
-      throw new Error("no work item");
-    return f;
-  };
-  const append = async (to, kinds2, make, by = ports.actor) => {
-    const { records, skipped } = await store.read(to);
-    const now = ports.now();
-    const ids = kinds2.map((k, i) => newId(k, now, records.length + skipped + i));
-    const out = make(ids).map((d, i) => ({ ...d, links: d.links ?? [], id: ids[i], at: now.toISOString(), by }));
-    await store.append(to, out);
-    return out;
-  };
+// src/core/modules/outcome.ts
+var outcome = listed2("outcome", "keeps the ask and its done-when lines, version by version", ["store"]);
+function outcomeOps(h) {
+  const { ports, item, named } = h, { store } = ports;
   const latest2 = async () => current((await store.read(await item())).records);
   const nextVersion = async (fields) => {
     const to = await item();
     const { records } = await store.read(to);
     const prev = current(records);
-    const [o] = await append(to, ["outcome"], ([id]) => [{ kind: "outcome", item: to, ask: prev.ask, lines: prev.lines, approved: prev.approved, ...fields(records, id) }]);
+    const [o] = await append(ports, to, ["outcome"], ([id]) => [{ kind: "outcome", item: to, ask: prev.ask, lines: prev.lines, approved: prev.approved, ...fields(records, id) }]);
     return o;
-  };
-  const fired = async (on, only, f) => fire(ports, f ?? await where2(), { on, at: ports.now() }, only);
-  const snapshot = async () => {
-    const { records, skipped } = await store.read(await item());
-    return { records, state: await stateOf(ports, records, skipped) };
-  };
-  const shownSnapshot = async () => {
-    const f = await where2(), { records: stored2, skipped } = await store.read(await item());
-    const map = paths(stored2), records = pathed(stored2, map);
-    return { records, state: await stateOf(ports, records, skipped), focused: f.iteration ? map.get(f.iteration) : undefined };
   };
   return {
     async newItem(ask, lines, id) {
@@ -1964,7 +1816,7 @@ function createLoopkit(ports, over = {}) {
       const to = id === undefined ? itemId(ask, ports.now(), taken) : slug(id);
       if (taken.includes(to))
         throw new Error(`work item ${to} already exists`);
-      const [o, root] = await append(to, ["outcome", "iteration"], ([oid]) => [
+      const [o, root] = await append(ports, to, ["outcome", "iteration"], ([oid]) => [
         { kind: "outcome", item: to, ask, lines: firstLines(lines, oid), approved: false },
         { kind: "iteration", item: to, title: ask.slice(0, 60), parents: [] }
       ]);
@@ -1991,78 +1843,285 @@ read it, then approve this version: loopkit item approve --version ${o.id}`);
     async decide(about, what, why) {
       const to = await item();
       about = named((await store.read(to)).records, about);
-      const [d] = await append(to, ["decision"], () => [{ kind: "decision", about, what, why }]);
+      const [d] = await append(ports, to, ["decision"], () => [{ kind: "decision", about, what, why }]);
       return d;
     },
-    async focus(f) {
-      if (!f)
-        return where2();
-      if (f.item && !(await store.items()).includes(f.item))
-        throw new Error(`no work item ${f.item}`);
-      const on = f.item ?? (await store.focus()).item;
-      if (f.iteration !== undefined && on)
-        f = { ...f, iteration: named((await store.read(on)).records, f.iteration) };
-      await store.setFocus(f);
-      return f;
-    },
-    async startIteration(title, opts = {}) {
-      if (!title.trim())
-        throw new Error("an iteration needs a title");
+    async noteUsage(u) {
       const to = await item();
-      const records = (await store.read(to)).records;
-      opts = {
-        ...opts.parents && { parents: opts.parents.map((p) => named(records, p)) },
-        ...opts.alternativeTo !== undefined && { alternativeTo: named(records, opts.alternativeTo) }
+      if (u.corrects !== undefined && !u.why?.trim())
+        throw new Error("a usage record that corrects another needs a why");
+      if (!(u.tokens > 0) && !(u.costUsd > 0) && u.corrects === undefined)
+        return;
+      const corrects = u.corrects === undefined ? {} : { corrects: named((await store.read(to)).records, u.corrects) };
+      await append(ports, to, ["usage"], () => [{ kind: "usage", item: to, ...u, ...corrects }]);
+    }
+  };
+}
+
+// src/core/modules/person-review.ts
+var personReview = {
+  name: "person-review",
+  job: "records a person's judgement of the iteration's evidence: what it delivers, what it contradicts, what to fix",
+  useWhen: "a person has read the work and answers the review row with their own judgement",
+  judge: "person",
+  needs: () => ["store", "vcs"],
+  async sees(ports, { records, iteration }) {
+    const whole = await ports.artifacts.whole();
+    return [...evidenceUnder(records, iteration).filter((e) => e.what !== "tree").map((e) => e.id), { what: "tree", address: whole.address, hash: whole.hash }];
+  },
+  async run(ports, scope, row) {
+    const { findings: findings2, delivered, contradicted } = row.with;
+    const found = [...findings2.filter((f) => f.trim()), ...contradicted.map((l) => `${l} contradicted`)];
+    const whole = await ports.artifacts.whole();
+    return {
+      status: found.length ? "findings" : "clean",
+      findings: found.map((text) => ({ text })),
+      evidence: await personReview.sees(ports, scope, row),
+      extras: [],
+      lines: [...delivered.map((id) => ({ id, says: "delivered" })), ...contradicted.map((id) => ({ id, says: "contradicted" }))],
+      ...whole.unpinned !== undefined && { unpinned: whole.unpinned }
+    };
+  }
+};
+function answering(actor, records, said) {
+  requirePerson(actor);
+  const o = current(records);
+  for (const l of [...said.delivered, ...said.contradicted])
+    if (!o.lines.some((x) => x.id === l))
+      throw new Error(`no done-when line ${l}`);
+  const both = said.delivered.find((l) => said.contradicted.includes(l));
+  if (both)
+    throw new Error(`${both} cannot be both delivered and contradicted`);
+  return { row: "review", as: personReview.name, with: said };
+}
+
+// src/core/now.ts
+async function stateOf(ports, records, skipped, blind) {
+  if (blind ?? !!await needs(ports.connectors, ["vcs"])) {
+    const floor2 = records.findLast((r) => r.kind === "judgement" && r.judge.kind === "check" && r.floor !== undefined)?.floor;
+    return derive(records, { hashes: new Map, ...floor2 !== undefined && { floor: floor2 }, skipped, at: ports.now() });
+  }
+  const open = new Set(listed(records).filter((i) => !i.closed).map((i) => i.iteration.id));
+  const named = new Set(records.flatMap((r) => r.kind === "judgement" && open.has(r.iteration) ? r.evidence : []));
+  const byAddress = new Map, hashes = new Map;
+  for (const r of records)
+    if (r.kind === "evidence" && named.has(r.id) && r.version === undefined) {
+      if (!byAddress.has(r.address))
+        byAddress.set(r.address, ports.artifacts.hash(r.address).catch(() => null));
+      hashes.set(r.id, await byAddress.get(r.address));
+    }
+  const config = await ports.artifacts.config().catch(() => {
+    return;
+  }), f = config === undefined ? undefined : floor(config);
+  const changed2 = f?.rows.some((r) => r.when) ? await ports.artifacts.changed().catch(() => {
+    return;
+  }) : undefined;
+  const bound = parseConfig(config?.text ?? null).turnCostBoundUsd;
+  return derive(records, {
+    hashes,
+    ...f?.hash !== undefined && { floor: f.hash },
+    ...f && { rows: names(f, changed2) },
+    ...bound !== undefined && { turnCostBoundUsd: bound },
+    skipped,
+    at: ports.now()
+  });
+}
+
+// src/core/module.ts
+var JUDGES = {
+  check: { delivers: false, rank: 0 },
+  model: { delivers: true, rank: 1 },
+  person: { delivers: true, rank: 3 }
+};
+
+// src/core/runner.ts
+var LOOPKIT = { kind: "loopkit", name: "loopkit" };
+function engages({ row, module }, fired, actor) {
+  if (row.mode === "off" || module?.judge === "person" && !(fired.on === "ask" && actor.kind === "person"))
+    return false;
+  if (fired.on !== "ask")
+    return row.on.some((t) => t.on === fired.on);
+  const a = fired.asked;
+  return (!a?.row || a.row === row.name) && (!a?.uses || a.uses === row.uses);
+}
+var stored = (fs) => capped(fs.map((f) => f.text)).map((text, i) => {
+  const f = i < MAX_FINDINGS ? fs[i] : undefined;
+  return f && Object.keys(f).some((k) => k !== "text") ? { ...f, text } : text;
+});
+var unchecked = (text) => ({ status: "unchecked", findings: [{ text }], evidence: [] });
+async function fire(ports, where2, fired) {
+  if (!where2.item)
+    return { judged: [], deliver: [], fresh: [], records: [], skipped: 0 };
+  const { records, skipped } = await ports.store.read(where2.item);
+  const on = iterationFor(records, where2.iteration);
+  const connectors = once(ports.connectors);
+  const vcs = await needs(connectors, ["vcs"]);
+  const f = vcs ? unread(`cannot check: ${vcs}`) : floor(await ports.artifacts.config());
+  const a = fired.asked;
+  const rows = [
+    ...f.rows.map((row) => ({ row: a?.with ? { ...row, with: { ...row.with, ...a.with } } : row, module: ports.modules.find((m) => m.name === (a?.as ?? row.uses)) })),
+    ...f.refused.map((r) => ({ row: { name: r.name, uses: "check", on: CHECK_ON, mode: "enforce" }, refused: r.why }))
+  ].filter((p) => engages(p, fired, ports.actor));
+  const changed2 = rows.length && !vcs ? await ports.artifacts.changed() : [];
+  const out = await run(ports, { item: where2.item, records, skipped, on, ...f.hash !== undefined && { hash: f.hash }, fired, changed: changed2, connectors }, rows.filter((p) => applies(p.row, changed2)));
+  return { ...out, ...vcs && { blind: true } };
+}
+async function run(ports, x, picked) {
+  const { records, on, hash, fired } = x;
+  let whole;
+  const guarded = {
+    ...ports,
+    connectors: x.connectors,
+    artifacts: { ...ports.artifacts, whole: () => whole ??= ports.artifacts.whole() },
+    store: { ...ports.store, append: async () => {
+      throw new Error("a module returns a result; loopkit writes the record");
+    } }
+  };
+  const scope = { item: x.item, iteration: on, records, changed: x.changed, fired };
+  const known = (s) => typeof s === "string" ? s : records.find((r) => r.kind === "evidence" && r.iteration === on && r.what === s.what && r.address === s.address && r.hash === s.hash)?.id;
+  const bounded = async (row, work) => {
+    const ms = typeof row.with?.timeoutMs === "number" ? row.with.timeoutMs : TIMEOUT_MS, d = ports.deadline?.(ms);
+    if (!d)
+      return work();
+    try {
+      return await Promise.race([work(), d.expired.then(() => {
+        throw new Error(`timed out after ${ms} ms`);
+      })]);
+    } finally {
+      d.cancel();
+    }
+  };
+  const standing = [], results = [];
+  for (const { row, module, refused } of picked) {
+    const kind = module?.judge ?? "check", start = ports.now().getTime();
+    const last = records.findLast((r) => r.kind === "judgement" && r.iteration === on && r.judge.kind === kind && rowName(r) === row.name);
+    const done2 = (result) => results.push({ row, kind, result, ms: ports.now().getTime() - start });
+    if (refused !== undefined) {
+      const ran = row.name === FLOOR_ROW && last && records.some((r) => r.kind === "judgement" && r.iteration === on && r.judge.kind === "check" && r.evidence.length > 0 && r.at > last.at);
+      if (last?.status === "unchecked" && same(findingsOf(last).map((f) => f.text), capped([refused])) && !ran)
+        standing.push(last);
+      else
+        done2(unchecked(refused));
+      continue;
+    }
+    const no = !module ? `${row.name}: no module ${row.uses}` : module.refuse?.(row);
+    const unmet = no ?? await needs(x.connectors, module.needs(row)).then((w) => w && `${row.name}: ${w}`);
+    if (unmet) {
+      done2(unchecked(unmet));
+      continue;
+    }
+    try {
+      const r = await bounded(row, async () => {
+        const seen = await module.sees(guarded, scope, row);
+        const stands = !fired.asked?.with && last && last.status !== "unchecked" && last.floor === hash && seen.every((s) => last.evidence.includes(known(s) ?? ""));
+        return stands ? last : module.run(guarded, scope, row);
+      });
+      if ("kind" in r)
+        standing.push(r);
+      else
+        done2(r);
+    } catch (e) {
+      done2(unchecked(`${row.name}: ${e.message}`));
+    }
+  }
+  if (!results.length)
+    return { judged: standing, deliver: [], fresh: [], records, skipped: x.skipped };
+  const byOf = (kind) => kind === "person" ? ports.actor : LOOPKIT;
+  const news = [];
+  const refs = results.map(({ kind, result }) => result.evidence.map((s) => {
+    if (typeof s === "string")
+      return s;
+    const id = known(s), key = JSON.stringify(s);
+    if (id !== undefined)
+      return id;
+    const i = news.findIndex((n) => n.key === key);
+    return i >= 0 ? i : news.push({ key, seen: s, by: byOf(kind) }) - 1;
+  }));
+  const kinds2 = [...news.map(() => "evidence"), ...results.map(() => "judgement")];
+  const out = await append(ports, x.item, kinds2, (ids) => [
+    ...news.map(({ seen: s, by }) => ({
+      kind: "evidence",
+      iteration: on,
+      what: s.what,
+      address: s.address,
+      hash: s.hash,
+      ...s.version !== undefined && { version: s.version },
+      by
+    })),
+    ...results.map(({ row, kind, result: r, ms }, k) => {
+      const evidence2 = refs[k].map((e) => typeof e === "number" ? ids[e] : e), by = byOf(kind);
+      return {
+        kind: "judgement",
+        iteration: on,
+        judge: { kind, name: row.name },
+        status: r.status,
+        findings: stored(r.findings),
+        evidence: evidence2,
+        links: evidence2,
+        lines: JUDGES[kind].delivers ? r.lines ?? [] : [],
+        extras: r.extras ?? [],
+        ...r.unpinned !== undefined && { unpinned: r.unpinned },
+        ...hash !== undefined && { floor: hash },
+        ...by === LOOPKIT && { startedBy: ports.actor.kind },
+        ...fired.on !== "ask" && { trigger: fired.on },
+        ...row.mode === "observe" && { mode: "observe" },
+        ms,
+        ...r.costUsd !== undefined && { costUsd: r.costUsd },
+        by
       };
-      const parents = parentsFor(records, opts, (await where2()).iteration);
-      const [it] = await append(to, ["iteration"], () => [{ kind: "iteration", item: to, title, parents, ...opts.alternativeTo && { alternativeTo: opts.alternativeTo } }]);
-      await store.setFocus({ item: to, iteration: it.id });
-      return it;
-    },
-    async closeIteration(as2, why, id) {
-      const to = await item();
-      const before = (await store.read(to)).records;
-      let { iteration, chose } = toClose(before, as2, why, id === undefined ? (await where2()).iteration : named(before, id));
-      if (as2 === "done") {
-        await fired("close", undefined, { item: to, iteration: iteration.id });
-        const { records, skipped } = await store.read(to);
-        const findings2 = refusal(await stateOf(ports, records, skipped), records, iteration.id);
-        if (findings2.length)
-          return { findings: findings2 };
-        ({ iteration, chose } = toClose(records, as2, why, iteration.id));
-      }
-      const close = { kind: "close", iteration: iteration.id, as: as2, why, links: [iteration.id] };
-      const [closed] = await append(to, chose ? ["close", "decision"] : ["close"], ([cid]) => chose ? [close, { kind: "decision", about: iteration.id, what: `chose ${chose.title}`, why, links: [chose.id, iteration.id, cid] }] : [close]);
-      const now = (await store.read(to)).records;
-      if (listed(now).find((i) => i.iteration.id === iteration.id).closed.id !== closed.id)
-        throw new Error(`iteration ${iteration.id} is already closed`);
-      const f = await store.focus(), after = used(now), open = listed(now).filter((i) => !i.closed && after.has(i.iteration.id)).map((i) => i.iteration.id);
-      if (f.item === to && f.iteration && (f.iteration === iteration.id || used(before).has(f.iteration) && !after.has(f.iteration)))
-        await store.setFocus({ item: to, iteration: iteration.parents.find((p) => open.includes(p)) ?? open[0] });
-      return { closed, findings: [] };
-    },
-    iterations: async () => listed((await store.read(await item())).records),
-    async addEvidence(address, note) {
-      const to = await item();
-      const { records } = await store.read(to);
-      const on = iterationFor(records, (await where2()).iteration);
-      const draft = evidenceFor(on, address, await ports.artifacts.capture(address), note);
-      const [e] = await append(to, ["evidence"], () => [draft]);
-      return e;
-    },
+    })
+  ], LOOPKIT);
+  const fresh = out.filter((r) => r.kind === "judgement");
+  return { judged: [...standing, ...fresh], deliver: [], fresh, records: [...records, ...out], skipped: x.skipped };
+}
+
+// src/core/index.ts
+function createLoopkit(ports, over = {}) {
+  const { store } = ports;
+  const named = (records, x) => resolve(records, x) ?? x;
+  const where2 = async () => {
+    const f = { ...await store.focus(), ...over };
+    if (f.item && over.iteration !== undefined)
+      f.iteration = named((await store.read(f.item)).records, over.iteration);
+    return f;
+  };
+  const item = async () => {
+    const f = (await where2()).item;
+    if (!f)
+      throw new Error("no work item");
+    return f;
+  };
+  const here = { ports, where: where2, item, named };
+  const fired = async (on, asked, f) => fire(ports, f ?? await where2(), { on, at: ports.now(), ...asked && { asked } });
+  const gate = async (to, iteration) => {
+    await fired("close", undefined, { item: to, iteration });
+    const { records, skipped } = await store.read(to);
+    return refusal(await stateOf(ports, records, skipped), records, iteration);
+  };
+  const shownSnapshot = async () => {
+    const f = await where2(), { records: stored2, skipped } = await store.read(await item());
+    const map = paths(stored2), records = pathed(stored2, map);
+    return { records, state: await stateOf(ports, records, skipped), focused: f.iteration ? map.get(f.iteration) : undefined };
+  };
+  return {
+    ...outcomeOps(here),
+    ...graphOps(here, gate),
+    ...evidenceOps(here),
     doctor: () => doctor(ports, async () => (await where2()).item),
-    check: async () => (await fired("ask", (r) => r.uses === "check")).judged,
-    run: async (name2) => (await fired("ask", (r) => r.name === name2)).judged,
+    check: async () => (await fired("ask", { uses: "check" })).judged,
+    run: async (name2) => (await fired("ask", { row: name2 })).judged,
     async modelReview() {
       await item();
-      const [j] = (await fired("ask", (r) => r.name === "review")).judged;
+      const [j] = (await fired("ask", { row: "review" })).judged;
       if (!j)
-        throw new Error("the review row did not run: it is off, or its when matches no changed path");
+        throw new Error("the review row did not run: there is none, it is off, or its when matches no changed path");
       return j;
     },
     async personReview(findings2, delivered, contradicted = []) {
-      const f = await where2(), row = answering(ports.actor, (await store.read(await item())).records, { findings: findings2, delivered, contradicted });
-      return answer(ports, f, row, personReview);
+      const [j] = (await fired("ask", answering(ports.actor, (await store.read(await item())).records, { findings: findings2, delivered, contradicted }))).judged;
+      if (!j)
+        throw new Error("no review row to answer: it is off, or its when matches no changed path");
+      return j;
     },
     async turnEnd() {
       const f = await where2();
@@ -2073,16 +2132,10 @@ read it, then approve this version: loopkit item approve --version ${o.id}`);
       const s = await stateOf(ports, records, skipped, !!blind);
       return { ...send !== undefined && { send }, ran: fresh.length > 0, status: statusFacts(s, records, f.iteration ? map.get(f.iteration) : undefined) };
     },
-    async noteUsage(u) {
-      const to = await item();
-      if (u.corrects !== undefined && !u.why?.trim())
-        throw new Error("a usage record that corrects another needs a why");
-      if (!(u.tokens > 0) && !(u.costUsd > 0) && u.corrects === undefined)
-        return;
-      const corrects = u.corrects === undefined ? {} : { corrects: named((await store.read(to)).records, u.corrects) };
-      await append(to, ["usage"], () => [{ kind: "usage", item: to, ...u, ...corrects }]);
+    async state() {
+      const { records, skipped } = await store.read(await item());
+      return stateOf(ports, records, skipped);
     },
-    state: async () => (await snapshot()).state,
     async trace() {
       const { records, state } = await shownSnapshot();
       return trace(state, records);
@@ -3693,21 +3746,27 @@ var review = {
   useWhen: "a part or the whole is about to close: the judgement of what was asked",
   judge: "model",
   needs: () => ["store", "vcs", "model"],
-  sees: async () => [],
+  async sees(_ports, { records, iteration: on }, row) {
+    const ids = evidenceUnder(records, on).filter((e) => e.what !== "tree").map((e) => e.id);
+    const last = records.findLastIndex((r) => r.kind === "judgement" && r.iteration === on && r.judge.kind === "model" && rowName(r) === row.name);
+    const o = current(records), parts = partsOf(records, on), at = (id) => records.findIndex((r) => r.id === id);
+    const newer = last >= 0 && (o.lines.some((l) => at(l.set) > last) || records.slice(last + 1).some((r) => r.kind === "decision" && [r.about, ...r.links].some((x) => parts.has(x))));
+    return newer ? [...ids, o.id] : ids;
+  },
   async run(ports, { records, iteration: on }) {
     const o = current(records);
     const pos = new Map(records.map((r, i) => [r.id, i]));
-    const evidence = evidenceUnder(records, on).filter((e) => e.what !== "tree").sort((a, b) => Number(b.version !== undefined) - Number(a.version !== undefined) || pos.get(b.id) - pos.get(a.id));
+    const evidence2 = evidenceUnder(records, on).filter((e) => e.what !== "tree").sort((a, b) => Number(b.version !== undefined) - Number(a.version !== undefined) || pos.get(b.id) - pos.get(a.id));
     const sent = [];
     const unchecked2 = (text) => ({ status: "unchecked", findings: [{ text }] });
     let v;
-    if (!evidence.length)
+    if (!evidence2.length)
       v = unchecked2("nothing to review");
     else {
       try {
         const texts = [];
         let left2 = REVIEW_CHARS;
-        for (const e of evidence) {
+        for (const e of evidence2) {
           if (left2 <= 0) {
             texts.push({ e, text: `(not sent: the evidence budget of ${REVIEW_CHARS} characters is spent)` });
             continue;
@@ -3733,24 +3792,7 @@ var review = {
 };
 
 // src/core/modules/index.ts
-var listed2 = (name2, job, needs2) => ({
-  name: name2,
-  job,
-  useWhen: "always: loopkit keeps these records itself",
-  needs: () => needs2,
-  refuse: (row) => `${row.name}: ${name2} writes no judgement; a row cannot use it`,
-  sees: async () => [],
-  run: async () => {
-    throw new Error(`${name2} writes no judgement`);
-  }
-});
-var CORE_MODULES = [
-  listed2("outcome", "keeps the ask and its done-when lines, version by version", ["store"]),
-  listed2("graph", "keeps the iterations: what is part of what, what replaced what, how each closed", ["store"]),
-  listed2("evidence", "captures what the work points at, with its hash and who wrote it", ["store", "vcs", "provenance"]),
-  check,
-  review
-];
+var CORE_MODULES = [outcome, graph, evidence, check, review, personReview];
 // src/adapters/checks.ts
 var bunTest = (r) => {
   const out = `${r.stdout}
@@ -3769,8 +3811,14 @@ ${r.stderr}`;
 var exitCode = (r) => r.code === 0 ? { status: "clean", findings: [] } : { status: "findings", findings: [`exited ${r.code}`, ...`${r.stdout}
 ${r.stderr}`.split(`
 `).map((l) => l.trim()).filter(Boolean).slice(-5)] };
-var STATUSES = ["clean", "findings", "unchecked"];
-var FINDING_KEYS = ["text", "severity", "to", "tag", "about"];
+var FINDING = {
+  text: undefined,
+  tag: undefined,
+  about: undefined,
+  severity: ["important", "nit", "pre-existing"],
+  to: ["worker", "person"]
+};
+var isFinding = (f) => typeof f === "string" || typeof f === "object" && f !== null && typeof f.text === "string" && Object.entries(f).every(([k, v]) => (k in FINDING) && typeof v === "string" && (FINDING[k] ?? [v]).includes(v));
 var resultJson = (r) => {
   const bad = { status: "unchecked", findings: [`the program did not print a Result: ${r.stdout.trim().slice(0, 200) || `exit ${r.code}`}`] };
   let x;
@@ -3779,12 +3827,12 @@ var resultJson = (r) => {
   } catch {
     return bad;
   }
-  if (typeof x !== "object" || x === null || !STATUSES.includes(x.status) || !Array.isArray(x.findings))
+  if (typeof x !== "object" || x === null || !Array.isArray(x.findings) || !x.findings.every(isFinding))
     return bad;
-  const findings2 = x.findings.map((f) => typeof f === "string" ? f : typeof f === "object" && f !== null && typeof f.text === "string" && Object.entries(f).every(([k, v]) => FINDING_KEYS.includes(k) && typeof v === "string") ? f : undefined);
-  if (findings2.some((f) => f === undefined))
+  const n = x.findings.length;
+  if (!(x.status === "clean" && !n || x.status === "findings" && n || x.status === "unchecked"))
     return bad;
-  return { status: x.status, findings: findings2 };
+  return { status: x.status, findings: x.findings };
 };
 var readers = { "bun-test": bunTest, "exit-code": exitCode, "result-json": resultJson };
 var toolConnectors = (proc) => [{ name: "bun-test", kind: "tool", async check() {
@@ -3796,7 +3844,7 @@ var toolConnectors = (proc) => [{ name: "bun-test", kind: "tool", async check() 
 var TIMEOUT_MS2 = 600000;
 var ARG_MAX = 1e5;
 var short2 = (s) => s.trim().slice(0, 200);
-function answer2(stdout) {
+function answer(stdout) {
   let one4;
   try {
     one4 = JSON.parse(stdout);
@@ -3845,7 +3893,7 @@ function agentCliModel(proc, argv) {
         throw new Error(`model timed out after ${TIMEOUT_MS2} ms`);
       if (r.code !== 0 && !r.stdout.trim())
         throw new Error(`model exited ${r.code}: ${short2(r.stderr) || "(no output)"}`);
-      return answer2(r.stdout);
+      return answer(r.stdout);
     },
     async check() {
       const a = await argv();
@@ -3858,6 +3906,12 @@ function agentCliModel(proc, argv) {
 }
 
 // src/registry.ts
+var deadline = (ms) => {
+  let t;
+  return { expired: new Promise((r) => {
+    t = setTimeout(r, ms);
+  }), cancel: () => clearTimeout(t) };
+};
 function registry(proc, runner) {
   const artifacts = gitArtifacts(proc, (v) => noteFor(proc, v));
   const model = agentCliModel(proc, async () => parseConfig((await artifacts.config())?.text ?? null).model.argv);
@@ -3867,6 +3921,7 @@ function registry(proc, runner) {
     model,
     connectors: [gitRefsConnector(proc), gitConnector(proc), gitAiConnector(proc), runner, ...toolConnectors(proc), model],
     modules: CORE_MODULES,
+    deadline,
     page: reportPage
   };
 }
@@ -3904,6 +3959,7 @@ export {
   createLoopkit,
   clean,
   brief,
+  append,
   ansi,
   agentCliModel,
   actorFrom,

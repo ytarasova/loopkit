@@ -4,6 +4,7 @@ import type { Artifacts, Captured, Connector, Ports, Proc, ProcResult } from "..
 import { memoryStore, memoryStoreConnector } from "../../src/adapters/store-memory";
 import type { Module } from "../../src/core/module";
 import { CORE_MODULES } from "../../src/core/modules/index";
+import { deadline } from "../../src/registry";
 
 export const PERSON: Actor = { kind: "person", name: "fixture" };
 export const AGENT: Actor = { kind: "agent", name: "fixture-agent" };
@@ -38,7 +39,7 @@ export function kit(opts: { page?: Ports["page"]; modules?: Module[] } = {}) {
     write: async (p, text) => void world.written.set(p, text) };
   const proc: Proc = { run: async () => world.run };
   const ports = (actor: Actor): Ports => ({ store, artifacts, actor, now: () => new Date((t += 1000)), proc, model: { ask: async prompt => { world.prompts.push(prompt); if (world.answer instanceof Error) throw world.answer; return { text: world.answer, costUsd: 0.01 }; } },
-    connectors: world.connectors, modules: opts.modules ?? CORE_MODULES, ...(opts.page && { page: opts.page }), readers: { fake: r => ({ status: r.code === 0 ? "clean" : "findings", findings: r.code === 0 ? [] : r.stdout.split("\n").filter(Boolean) }) } });
+    connectors: world.connectors, modules: opts.modules ?? CORE_MODULES, deadline, ...(opts.page && { page: opts.page }), readers: { fake: r => ({ status: r.code === 0 ? "clean" : "findings", findings: r.code === 0 ? [] : r.stdout.split("\n").filter(Boolean) }) } });
   const records = async (): Promise<LkRecord[]> => (await store.read((await store.focus()).item!)).records;
   return { lk: createLoopkit(ports(AGENT)), person: createLoopkit(ports(PERSON)), files, world, store, records, artifacts, proc };
 }

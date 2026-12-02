@@ -106,12 +106,12 @@ test("doctor: one line per connector with the modules using it, each module's st
   const r = await runCommand(k.lk, ["doctor"]);
   expect(r.code).toBe(0);
   expect(r.text.split("\n")).toEqual([
-    "store memory: ok: records held in this process only; used by outcome, graph, evidence, check, review",
+    "store memory: ok: records held in this process only; used by outcome, graph, evidence, check, review, person-review",   // person-review: Task 16a fix 1
     "process fake: ok: fake; used by check",
-    "vcs fake: ok: fake; used by evidence, check, review",
+    "vcs fake: ok: fake; used by evidence, check, review, person-review",
     "tool fake: ok: fake; used by check",
     "model fake: ok: fake; used by review",
-    "vcs git: ok: fine; used by evidence, check, review",
+    "vcs git: ok: fine; used by evidence, check, review, person-review",
     "provenance git-ai: not ok: not installed; used by evidence",
     "process bun: ok: fine; used by check",
     "module outcome: ok",
@@ -119,11 +119,12 @@ test("doctor: one line per connector with the modules using it, each module's st
     "module evidence: unchecked: provenance: git-ai: not installed",
     "module check: ok",
     "module review: ok",
+    "module person-review: ok",
     "row review: review, on close, enforce: ok",   // no blueprint: the review row it implies (Task 16a)
     "authorship: unchecked: provenance: git-ai: not installed",
   ]);
   k.world.connectors.splice(6, 1, connector("git-ai", "provenance", true));
-  expect((await runCommand(k.lk, ["doctor"])).text).toEndWith("module evidence: ok\nmodule check: ok\nmodule review: ok\nrow review: review, on close, enforce: ok\nauthorship: agent 0, human 0, conflict 0, none 0");
+  expect((await runCommand(k.lk, ["doctor"])).text).toEndWith("module evidence: ok\nmodule check: ok\nmodule review: ok\nmodule person-review: ok\nrow review: review, on close, enforce: ok\nauthorship: agent 0, human 0, conflict 0, none 0");
 });
 test("doctor: one line per floor row: its name, module, triggers, mode and health; a refused row says why", async () => {
   const k = await started();

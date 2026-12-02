@@ -52,7 +52,11 @@ test("readers: result-json reads the Result a program prints; anything else is u
   const read = (stdout: string) => readers["result-json"]({ code: 0, stdout, stderr: "", timedOut: false });
   expect(read(JSON.stringify({ status: "findings", findings: ["plain", { text: "weighed", severity: "nit" }] })))
     .toEqual({ status: "findings", findings: ["plain", { text: "weighed", severity: "nit" }] });
-  for (const bad of ["ok", "null", JSON.stringify({ status: "great", findings: [] }), JSON.stringify({ status: "clean", findings: [{ text: 1 }] }),
-    JSON.stringify({ status: "clean", findings: [{ text: "x", extra: "y" }] })])
-    expect(read(bad).status).toBe("unchecked");
+  expect(read(JSON.stringify({ status: "unchecked", findings: [] }))).toEqual({ status: "unchecked", findings: [] });
+  for (const bad of ["ok", "null", JSON.stringify({ status: "great", findings: [] }), JSON.stringify({ status: "findings", findings: [{ text: 1 }] }),
+    JSON.stringify({ status: "findings", findings: [{ text: "x", extra: "y" }] }),
+    JSON.stringify({ status: "findings", findings: [{ text: "x", severity: "huge" }] }),
+    JSON.stringify({ status: "findings", findings: [{ text: "x", to: "everyone" }] }),
+    JSON.stringify({ status: "findings", findings: [] }), JSON.stringify({ status: "clean", findings: ["but this"] })])
+    expect(read(bad)).toMatchObject({ status: "unchecked", findings: [expect.stringContaining("did not print a Result")] });
 });

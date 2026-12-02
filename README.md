@@ -68,9 +68,12 @@ module (`check` runs a program, `review` asks the model) and says when: `when` (
     { "name": "review", "uses": "review", "on": ["close"] } ] }
 ```
 
-The older `checks` list still reads: each entry is a `check` row on `turn-end` and `close`. With no row named
-`review`, one is implied on `close`. A row that is not well formed is refused alone: it is judged unchecked, naming
-why, and the other rows still run. Check tools: `bun-test`, `exit-code` (clean on exit 0) and `result-json` (the
+The older `checks` list still reads: each entry is a `check` row on `turn-end` and `close`. With no row using
+`review` for the done-when review (no `with.angle`), one named `review` is implied on `close`; the join of an
+iteration's parts, `review --model` and `review --person` all answer the row named `review`. A row whose `when`
+matches no changed path is not run and its earlier judgement no longer counts. A row that already judged what it
+would see now is not run again: `review --model` on unchanged evidence and lines gives the judgement already there.
+A row that is not well formed is refused alone: it is judged unchecked, naming why, and the other rows still run. Check tools: `bun-test`, `exit-code` (clean on exit 0) and `result-json` (the
 program prints `{ "status": "clean" | "findings" | "unchecked", "findings": [...] }`).
 
 **Paths.** Everything in a work item is named by its path: where it sits, and how to open it. `1` is the root

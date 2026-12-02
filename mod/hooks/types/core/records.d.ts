@@ -1,4 +1,5 @@
 import type { Finding, JudgeKind } from "./module";
+import type { Ports } from "./ports";
 export type Actor = {
     kind: "agent" | "person" | "loopkit";
     name: string;
@@ -97,4 +98,14 @@ export declare function isRecord(x: unknown): x is LkRecord;
  * The random part keeps two writers in the same instant (two items, same n) from sharing an id.
  */
 export declare function newId(kind: LkRecord["kind"], now: Date, n: number): string;
+/** A record as written before it is stamped: no id, time or links yet; `by` only when not the batch's. */
+export type Draft<R extends LkRecord> = R extends LkRecord ? Omit<R, "id" | "at" | "by" | "links"> & {
+    links?: string[];
+    by?: Actor;
+} : never;
+/**
+ * The one place records are stamped and appended: one batch, its ids numbered from the store as it is now, one time.
+ * `make` gets the new ids first, for records that name each other. Each record is by `by`, unless its draft names one.
+ */
+export declare function append<R extends LkRecord>(ports: Pick<Ports, "store" | "now" | "actor">, to: string, kinds: R["kind"][], make: (ids: string[]) => Draft<R>[], by?: Actor): Promise<R[]>;
 export {};

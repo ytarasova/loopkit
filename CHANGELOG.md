@@ -25,15 +25,23 @@ calls those scripts keeps the 0.14 copy it has until then.
 - `loopkit doctor`: each connector and module's health, and each floor row with its module, triggers, mode and health.
 - Checks and reviews are floor rows of modules (`check`, `review`, `person-review`). `.loopkit/config.json` takes a
   `floor` list of rows, `{ name, uses, when, on, mode, with }`; the old `checks` list still reads, as `check` rows on
-  turn end and close, and one `review` row on close is implied. One runner fires every row by the same rules: an
-  unknown module, an unmet need or a throw is unchecked; a row that already judged what it would see now stands; a
-  module returns a result and only loopkit writes it. A malformed row is refused alone: one unchecked judgement naming
-  it, while the other rows run. `loopkit run <row>` asks for one row. Two more check tools: `exit-code` (any program's
-  exit code) and `result-json` (a program that prints a result).
-- Each row's latest judgement counts, so one row's run no longer hides another row's findings; your review outranks
-  the model's of the same row and leaves other rows standing; only the `review` row judges a join; a row that judged
-  the working state is stale only when that state moved, not when evidence is added. Your review is recorded under the
-  row it answers, `review`; reviews recorded as "person review" read the same.
+  turn end and close, and a `review` row on close is implied unless a row already does the done-when review. One
+  runner fires every row by the same rules: an unknown module, an unmet need, a throw or a run past its time is
+  unchecked; a row that already judged what it would see now stands (the model review too: asking again on unchanged
+  evidence, lines and decisions gives the judgement already there); a module returns a result and only loopkit writes
+  it. A malformed row is refused alone: one unchecked judgement naming it, which stands while it says the same, and
+  the other rows run. `loopkit run <row>` asks for one row. Two more check tools: `exit-code` (any program's exit
+  code) and `result-json` (a program that prints a result).
+- Each row's latest judgement counts, so one row's run no longer hides another row's findings; a row whose `when`
+  matches no changed path any more is history; your review outranks the model's of the same row and leaves other rows
+  standing; only the `review` row judges a join; a row that judged the working state is stale only when that state
+  moved, not when evidence is added. Your review is recorded under the row it answers, `review`; reviews recorded as
+  "person review" read the same.
+- Changed with the floor rows: a missing connector a row needs (a store, a process runner, the model) makes each row
+  unchecked with `<row>: <kind>: …`, where it was one `floor` judgement ("cannot check: …"), and the model review's
+  reason reads `review: model: …` (was "cannot review: model: …"); with no model connector the review says so before
+  it says "nothing to review". `doctor` shows two more connectors, `tool exit-code` and `tool result-json` (always
+  healthy: they read whatever program the row runs), and the `person-review` module.
 - Paths: everything in a work item is named by where it sits (`1.12.e20.k1`: the first decision about the 20th
   evidence on the root's 12th part; `o1` an outcome version; `d7` a done-when line), and every prefix of a path opens.
   Every command that takes an id takes a path or a stored id; `loopkit show <path>` opens any of them with its parts;

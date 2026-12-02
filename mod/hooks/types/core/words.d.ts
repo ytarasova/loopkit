@@ -192,10 +192,6 @@ export declare const VOCABULARY: {
         readonly ok: Shown;
         readonly info: Shown;
     };
-    readonly judge: {
-        readonly model: "review";
-        readonly person: "your review";
-    };
     readonly path: {
         readonly word: "path";
         readonly means: "where a thing sits in the work item, and how to open it";

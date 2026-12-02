@@ -14,14 +14,21 @@ export declare const FLOOR_ROW = "floor";
 export declare const CHECK_ON: Trigger[];
 /**
  * The blueprint as rows. The old `checks` list reads as `check` rows on turn-end and close; the `floor` list's rows
- * follow; one `review` row on close is implied unless a row has that name. A malformed row is refused alone. Text that
- * cannot be read at all refuses the floor as a whole, under FLOOR_ROW; no blueprint is the implied review row alone.
+ * follow; one `review` row on close is implied unless a row uses the review module for the done-when review (no
+ * `with.angle`, or the angle `review`); a row with another angle (a watch) does not stand in for it. A malformed row is
+ * refused alone. Text that cannot be read at all refuses the floor as a whole, under FLOOR_ROW; no blueprint is the
+ * implied review row alone.
  */
 export declare function floor(config: {
     text: string;
     hash: string;
 } | null): Floor;
+/** Whether a row bears on this work: it has no `when`, or one of its patterns matches a changed path. */
+export declare const applies: (row: Pick<Row, "when">, changed: string[]) => boolean;
 /** The floor when the blueprint cannot be read (`why`): the implied review row, and the floor refused as a whole. */
 export declare const unread: (why: string) => Floor;
-/** Every row name of the floor, refused ones too: the rows whose judgements count. */
-export declare const names: (f: Floor) => string[];
+/**
+ * The rows whose judgements count: every row of the floor that bears on the paths changed (all, when they cannot be
+ * read), refused ones too. A row whose `when` stopped matching is history, as the runner no longer picks it.
+ */
+export declare const names: (f: Floor, changed?: string[]) => string[];

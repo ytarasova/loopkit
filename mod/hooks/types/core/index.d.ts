@@ -2,9 +2,9 @@ import { type StatusFacts, type Screen } from "./screen";
 import { type ReportFormat } from "./report";
 import { type State } from "./derive";
 import { type Doctor } from "./connectors";
-import { type Change } from "./outcome";
+import type { Change } from "./outcome";
 import type { Focus, Ports } from "./ports";
-import { type Close, type Decision, type Evidence, type Iteration, type Judgement, type Outcome } from "./records";
+import type { Close, Decision, Evidence, Iteration, Judgement, LkRecord, Outcome } from "./records";
 export type Loopkit = {
     newItem(ask: string, lines: string[], id?: string): Promise<Outcome>;
     outcome(): Promise<Outcome>;
@@ -55,4 +55,12 @@ export type Loopkit = {
     shown<T>(x: T): Promise<T>;
     status(): Promise<StatusFacts>;
 };
+/** What the facade's parts (modules/outcome.ts, graph.ts, evidence.ts) share: the ports, the focus, the focused item, and an input read as a path or a stored id. */
+export type Here = {
+    ports: Ports;
+    where(): Promise<Focus>;
+    item(): Promise<string>;
+    named(records: LkRecord[], x: string): string;
+};
+/** The facade: orchestration only. Each module's operations live with the module; checks and reviews go through the runner. */
 export declare function createLoopkit(ports: Ports, over?: Focus): Loopkit;

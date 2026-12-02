@@ -1,4 +1,4 @@
-import { parseConfig, strings } from "./judge";
+import { matches, parseConfig, strings } from "./judge";
 import type { Row, Trigger } from "./module";
 
 /** The effective floor: its rows, each row refused alone with why, and the hash of the blueprint it was read from. */
@@ -34,8 +34,10 @@ function read(x: unknown, i: number): Row | { name: string; why: string } {
 
 /**
  * The blueprint as rows. The old `checks` list reads as `check` rows on turn-end and close; the `floor` list's rows
- * follow; one `review` row on close is implied unless a row has that name. A malformed row is refused alone. Text that
- * cannot be read at all refuses the floor as a whole, under FLOOR_ROW; no blueprint is the implied review row alone.
+ * follow; one `review` row on close is implied unless a row uses the review module for the done-when review (no
+ * `with.angle`, or the angle `review`); a row with another angle (a watch) does not stand in for it. A malformed row is
+ * refused alone. Text that cannot be read at all refuses the floor as a whole, under FLOOR_ROW; no blueprint is the
+ * implied review row alone.
  */
 export function floor(config: { text: string; hash: string } | null): Floor {
   if (!config) return { rows: [REVIEW], refused: [] };
@@ -50,11 +52,18 @@ export function floor(config: { text: string; hash: string } | null): Floor {
     else if (rows.some(o => o.name === r.name)) refused.push({ name: r.name, why: `${r.name}: an earlier row has this name` });
     else rows.push(r);
   });
-  if (!rows.some(r => r.name === REVIEW.name)) rows.push(REVIEW);
+  const reviews = (r: Row) => r.uses === REVIEW.uses && [undefined, "review"].includes(r.with?.angle as string | undefined);
+  if (!rows.some(reviews) && !rows.some(r => r.name === REVIEW.name)) rows.push(REVIEW);
   return { rows, refused, hash: config.hash };
 }
 
+/** Whether a row bears on this work: it has no `when`, or one of its patterns matches a changed path. */
+export const applies = (row: Pick<Row, "when">, changed: string[]) => !row.when || row.when.some(p => changed.some(c => matches(p, c)));
+
 /** The floor when the blueprint cannot be read (`why`): the implied review row, and the floor refused as a whole. */
 export const unread = (why: string): Floor => ({ rows: [REVIEW], refused: [{ name: FLOOR_ROW, why }] });
-/** Every row name of the floor, refused ones too: the rows whose judgements count. */
-export const names = (f: Floor) => [...f.rows, ...f.refused].map(r => r.name);
+/**
+ * The rows whose judgements count: every row of the floor that bears on the paths changed (all, when they cannot be
+ * read), refused ones too. A row whose `when` stopped matching is history, as the runner no longer picks it.
+ */
+export const names = (f: Floor, changed?: string[]) => [...f.rows.filter(r => !changed || applies(r, changed)), ...f.refused].map(r => r.name);

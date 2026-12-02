@@ -42,7 +42,11 @@ export type Trigger = {
   debounceMs?: number;      // change: wait this long after the last one
   minGap?: string;          // at most one run per this long, counted from the row's last judgement
 };
-export type Fired = { on: string; paths?: string[]; steps?: number; at: Date };
+export type Fired = { on: string; paths?: string[]; steps?: number; at: Date;
+  // Not in the spec: what an `ask` asks for. The row of a name, or every row of a module; `as` runs the row through
+  // another module (a person answering the `review` row), with `with` laid over the row's settings. Absent: every
+  // row the trigger engages.
+  asked?: { row?: string; uses?: string; as?: string; with?: Record<string, unknown> } };
 
 /** One floor row: a module, engaged. `name` is the judge name on every record the row writes. */
 export type Row = {

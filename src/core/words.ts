@@ -118,4 +118,4 @@ export const SHOW = { up: "Up", details: "Details", parts: "Parts", setBy: "set 
   extra: "extra", evidence: "evidence", by: "by", about: "about", why: "why", links: "links", corrects: "corrects", ask: "ask", token: "token" } as const;
 
 /** The status words the page draws its labels from, through the view. */
-export const VOCABULARY = { line: LINE, verified: VERIFIED, mark: MARK, judge: { model: "review", person: "your review" }, path: PATH_WORD } as const;
+export const VOCABULARY = { line: LINE, verified: VERIFIED, mark: MARK, path: PATH_WORD } as const;

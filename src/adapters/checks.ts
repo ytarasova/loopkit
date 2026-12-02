@@ -24,21 +24,24 @@ const bunTest: Reader = r => {
 const exitCode: Reader = r => r.code === 0 ? { status: "clean", findings: [] }
   : { status: "findings", findings: [`exited ${r.code}`, ...`${r.stdout}\n${r.stderr}`.split("\n").map(l => l.trim()).filter(Boolean).slice(-5)] };
 
-const STATUSES = ["clean", "findings", "unchecked"];
-const FINDING_KEYS = ["text", "severity", "to", "tag", "about"];
+// Each key a finding may carry, with the values it takes (any string where none are listed).
+const FINDING: Record<string, string[] | undefined> = { text: undefined, tag: undefined, about: undefined,
+  severity: ["important", "nit", "pre-existing"], to: ["worker", "person"] };
+const isFinding = (f: unknown) => typeof f === "string" || (typeof f === "object" && f !== null && typeof (f as Finding).text === "string"
+  && Object.entries(f).every(([k, v]) => k in FINDING && typeof v === "string" && (FINDING[k] ?? [v]).includes(v)));
 /**
  * A program that prints a Result as JSON on stdout: `{ "status": ..., "findings": [...] }`, each finding a text or
- * `{ "text", "severity"?, "to"?, "tag"?, "about"? }`. Anything else is unchecked, with what it printed.
+ * `{ "text", "severity"?, "to"?, "tag"?, "about"? }`. clean has no findings; findings has at least one; unchecked
+ * says why in them or not. Anything else is unchecked, with what it printed.
  */
 const resultJson: Reader = r => {
   const bad = { status: "unchecked" as const, findings: [`the program did not print a Result: ${r.stdout.trim().slice(0, 200) || `exit ${r.code}`}`] };
   let x: { status?: unknown; findings?: unknown };
   try { x = JSON.parse(r.stdout); } catch { return bad; }
-  if (typeof x !== "object" || x === null || !STATUSES.includes(x.status as string) || !Array.isArray(x.findings)) return bad;
-  const findings = x.findings.map(f => typeof f === "string" ? f : typeof f === "object" && f !== null && typeof f.text === "string"
-    && Object.entries(f).every(([k, v]) => FINDING_KEYS.includes(k) && typeof v === "string") ? f as Finding : undefined);
-  if (findings.some(f => f === undefined)) return bad;
-  return { status: x.status as "clean" | "findings" | "unchecked", findings: findings as (string | Finding)[] };
+  if (typeof x !== "object" || x === null || !Array.isArray(x.findings) || !x.findings.every(isFinding)) return bad;
+  const n = x.findings.length;
+  if (!((x.status === "clean" && !n) || (x.status === "findings" && n) || x.status === "unchecked")) return bad;
+  return { status: x.status, findings: x.findings as (string | Finding)[] };
 };
 
 /** One reader per check tool, keyed by the name a floor row gives in `with.tool`. A second tool is one more key. */

@@ -80,5 +80,9 @@ export type Ports = {
     readers: Record<string, Reader>;
     connectors: Connector[];
     modules: Module[];
+    deadline?: (ms: number) => {
+        expired: Promise<void>;
+        cancel(): void;
+    };
     page?: (view: View) => string;
 };
