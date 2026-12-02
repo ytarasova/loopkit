@@ -16,22 +16,23 @@ export type Judgement = Base & { kind: "judgement"; iteration: string;
   startedBy?: "agent" | "person" | "loopkit";   // check judgements: the kind of actor who started the run
   ms: number; costUsd?: number };
 export type Decision = Base & { kind: "decision"; about: string; what: string };
-// baselineUsd: the session's whole cost when it first noted usage on this item. A session's cost is cumulative and
-// spend before the item was focused is not the item's, so later turns charge only what came after it.
-// corrects: a usage record whose costUsd this one withdraws (records are only added, so a wrong one is never edited).
-export type Usage = Base & { kind: "usage"; item: string; tokens: number; costUsd: number; baselineUsd?: number; corrects?: string };
+// corrects: a usage record of the same item whose costUsd this one withdraws (records are only added, so a wrong one
+// is never edited). A withdrawal says why: in its own `why`, or in a decision about either record.
+export type Usage = Base & { kind: "usage"; item: string; tokens: number; costUsd: number; corrects?: string };
 export type LkRecord = Outcome | Iteration | Close | Evidence | Judgement | Decision | Usage;
 
 const kinds = ["outcome", "iteration", "close", "evidence", "judgement", "decision", "usage"];
 
-/** Has id, at, by, links[] and a known kind. */
+/** Has id, at, by, links[] and a known kind; a usage record's tokens, costUsd, corrects and why are of their types. */
 export function isRecord(x: unknown): x is LkRecord {
   const r = x as Record<string, unknown> | null;
   if (typeof r !== "object" || r === null) return false;
   const by = r.by as Record<string, unknown> | null;
   return typeof r.id === "string" && typeof r.at === "string" && Array.isArray(r.links)
     && typeof by === "object" && by !== null && typeof by.name === "string"
-    && typeof r.kind === "string" && kinds.includes(r.kind);
+    && typeof r.kind === "string" && kinds.includes(r.kind)
+    && (r.kind !== "usage" || (typeof r.tokens === "number" && typeof r.costUsd === "number"
+      && ["undefined", "string"].includes(typeof r.corrects) && ["undefined", "string"].includes(typeof r.why)));
 }
 
 /**

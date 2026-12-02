@@ -12,9 +12,12 @@ export type State = { outcome: Outcome; lines: LineState[]; iterations: IterStat
   decisions: Decision[];                                                  // oldest first, the author in `by`
   findings: { iteration: string; judgement: string; text: string }[];     // open findings of counted judgements, newest first
   notUsed: { iteration: Iteration; why: string }[];                       // closed not-used, with the close's why
+  withdrawals: Withdrawal[];                                              // oldest first
   done: boolean; offCourse: { iteration: string; text: string }[];         // newest first, by the judgement's position
   needsYou: string[];
   numbers: { delivered: number; total: number; rework: { notUsed: number; findingRounds: number }; hours: number; costUsd: number } };
+/** A usage record's cost taken back: by the usage record `id`, of the record `corrects`, with who, why and when. */
+export type Withdrawal = { id: string; corrects: string; usd: number; by: string; why: string; at: string };
 export type Now = { hashes: Map<string, string | null>;   // keyed by evidence record id: that evidence's hash now
   floor?: string; skipped: number; at: Date;
   turnCostBoundUsd?: number };   // from the floor config; TURN_COST_BOUND_USD when it sets none
@@ -118,7 +121,20 @@ export function derive(records: LkRecord[], now: Now): State {
 
   const title = (id: string) => `${id} ${states.get(id)?.iteration.title ?? ""}`;
   const off = (j: Judgement, text: string) => ({ at: at(j.id), iteration: j.iteration, text });
+  // A usage record that corrects another withdraws its cost, when it names a usage record of this item not yet
+  // withdrawn and says why (its own why, else a decision about either record). Any other is ignored and shown.
+  const withdrawals: Withdrawal[] = [], ignored: { at: number; iteration: string; text: string }[] = [];
+  for (const r of records) {
+    if (r.kind !== "usage" || r.corrects === undefined) continue;
+    const target = byId.get(r.corrects);
+    const why = r.why?.trim() || decisions.find(d => d.about === r.corrects || d.about === r.id)?.why?.trim();
+    const bad = target?.kind !== "usage" || target.item !== r.item ? "names no usage record of this item"
+      : withdrawals.some(w => w.corrects === target.id) ? "is already withdrawn" : !why ? "has no why" : undefined;
+    if (bad) ignored.push({ at: at(r.id), iteration: its[0]?.iteration.id ?? "", text: `usage ${r.id} by ${r.by.name} corrects ${r.corrects}, which ${bad}: ignored` });
+    else withdrawals.push({ id: r.id, corrects: r.corrects, usd: (target as Usage).costUsd, by: r.by.name, why: why!, at: r.at });
+  }
   const offCourse = [
+    ...ignored,
     ...counted.filter(j => j.judge.kind === "model").flatMap(j => j.extras.map(x => off(j, `${title(j.iteration)}: unasked: ${x}`))),
     ...counted.flatMap(j => j.lines.filter(s => s.says === "contradicted").map(s => off(j, `${s.id} contradicted by ${judge(j)} on ${title(j.iteration)}`))),
     ...[...used].flatMap(id => {
@@ -132,8 +148,8 @@ export function derive(records: LkRecord[], now: Now): State {
     }),
   ].sort((a, b) => b.at - a.at).map(({ iteration, text }) => ({ iteration, text }));
 
-  // Usage a later record withdrew counts for nothing; one turn above the bound is counted but shown, not trusted.
-  const withdrawn = new Set(records.flatMap(r => r.kind === "usage" && r.corrects !== undefined ? [r.corrects] : []));
+  // Withdrawn usage counts for nothing; one turn above the bound is counted but shown, not trusted.
+  const withdrawn = new Set(withdrawals.map(w => w.corrects));
   const bound = now.turnCostBoundUsd ?? TURN_COST_BOUND_USD;
   const suspect = records.filter((r): r is Usage => r.kind === "usage" && !withdrawn.has(r.id) && r.costUsd > bound);
   const lastPerson = records.findLastIndex(r => r.by.kind === "person");
@@ -160,7 +176,7 @@ export function derive(records: LkRecord[], now: Now): State {
   const time = (r?: LkRecord) => r ? Date.parse(r.at) : now.at.getTime();
   return {
     outcome: o, lines, iterations, findings, done, offCourse, needsYou,
-    decisions,
+    decisions, withdrawals,
     notUsed: iterations.filter(i => i.closed?.as === "not-used").map(i => ({ iteration: i.iteration, why: i.closed!.why ?? "" })),
     numbers: {
       delivered: lines.filter(l => l.status === "delivered").length, total: lines.length,

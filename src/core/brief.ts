@@ -1,4 +1,4 @@
-import type { IterState, State } from "./derive";
+import type { IterState, State, Withdrawal } from "./derive";
 import { authorOf } from "./evidence";
 import type { Evidence, Judgement, LkRecord } from "./records";
 
@@ -8,6 +8,8 @@ const one = (s: string) => {
   return t.length > 240 ? `${t.slice(0, 239)}…` : t;
 };
 const REPORT = "loopkit report";
+/** A withdrawal as the report and the brief show it: the amount, the record it was taken from, why, who, its record, when. */
+export const withdrew = (w: Withdrawal) => `withdrew $${w.usd.toFixed(2)} of usage ${w.corrects}; why: ${w.why} (by ${w.by}, ${w.id}, ${w.at})`;
 /** The first n items as list lines, then how many more there are and the command that shows them. */
 const list = (items: string[], n: number, more: string) => !items.length ? ["(none)"]
   : [...items.slice(0, n).map(i => `- ${one(i)}`), ...(items.length > n ? [`- … ${items.length - n} more: ${more}`] : [])];
@@ -47,7 +49,7 @@ const CONTINUE = ["## To continue",
 /**
  * What a fresh agent needs to continue the work item, from its state alone: whether it is done, the ask as typed, each
  * done-when line, what needs the owner, where work is and what to work on next, open findings newest first, evidence to
- * look at again, decisions newest first, what closed done lately and what closed not used, and how to continue. Every
+ * look at again, decisions newest first (recent withdrawals of cost before them), what closed done lately and what closed not used, and how to continue. Every
  * section is capped, every item one line, so the whole is at most 150 lines.
  */
 export function brief(state: State, records: LkRecord[], focused?: string): string {
@@ -80,6 +82,9 @@ export function brief(state: State, records: LkRecord[], focused?: string): stri
   const { findings, look } = attention(state, records);
 
   const recent = state.iterations.filter(i => i.closed?.as === "done").sort((a, b) => (pos.get(b.closed!.id) ?? -1) - (pos.get(a.closed!.id) ?? -1));
+  // A withdrawal is shown while recent: until a person records anything after it.
+  const seen = records.findLastIndex(r => r.by.kind === "person");
+  const withdrawn = state.withdrawals.filter(w => (pos.get(w.id) ?? -1) > seen).reverse().map(withdrew);
   const offIts = new Set(state.offCourse.slice(5).map(x => x.iteration)).size;
   return [
     `# ${one(o.ask.split("\n")[0]!)}: ${state.done ? "done" : "not done"}`,
@@ -92,7 +97,7 @@ export function brief(state: State, records: LkRecord[], focused?: string): stri
     "", "## Where work is", ...where,
     "", "## Open findings, newest first", ...list(findings, 15, REPORT),
     "", "## Evidence to look at again", ...list(look, 8, REPORT),
-    "", "## Decisions, newest first", ...list([...state.decisions].reverse().map(d => `${d.about}: ${d.what}; why: ${d.why ?? "(none given)"} (by ${d.by.name})`), 10, REPORT),
+    "", "## Decisions, newest first", ...list([...withdrawn, ...[...state.decisions].reverse().map(d => `${d.about}: ${d.what}; why: ${d.why ?? "(none given)"} (by ${d.by.name})`)], 10, REPORT),
     "", "## Recently closed, done", ...list(recent.map(i => `${i.iteration.id} ${i.iteration.title}: ${i.closed!.why ?? ""}`), 5, "loopkit iter list"),
     "", "## Closed, not used", ...list(state.notUsed.map(n => `${n.iteration.id} ${n.iteration.title}: ${n.why}`), 8, "loopkit trace"),
     "", ...CONTINUE,

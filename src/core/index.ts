@@ -35,9 +35,9 @@ export type Loopkit = {
   // done-when line: it gates its iteration. No work item, no config, or no row to run gives [] and writes nothing.
   check(): Promise<Judgement[]>;
   turnEnd(): Promise<{ send?: string; status: string }>;   // runs check(); none focused: { status: "" }
-  // What a turn of the agent cost, on the focused work item, with the session's baseline or the usage it corrects
-  // (records.ts); nothing when it carries nothing.
-  noteUsage(u: { tokens: number; costUsd: number; baselineUsd?: number; corrects?: string }): Promise<void>;
+  // What a turn of the agent cost, on the focused work item; or, with `corrects` and a `why`, the withdrawal of a usage
+  // record's cost (records.ts). Nothing when it carries nothing.
+  noteUsage(u: { tokens: number; costUsd: number; corrects?: string; why?: string }): Promise<void>;
   // The model's review of the evidence of the iteration and of every used iteration under it, judged against the ask
   // and the done-when lines. Nothing to review, no healthy model, a failed model or an answer not as asked: unchecked.
   modelReview(): Promise<Judgement>;
@@ -373,7 +373,8 @@ export function createLoopkit(ports: Ports, over: Focus = {}): Loopkit {
     },
     async noteUsage(u) {
       const to = await item();
-      if (!(u.tokens > 0) && !(u.costUsd > 0) && u.baselineUsd === undefined && u.corrects === undefined) return;
+      if (u.corrects !== undefined && !u.why?.trim()) throw new Error("a usage record that corrects another needs a why");
+      if (!(u.tokens > 0) && !(u.costUsd > 0) && u.corrects === undefined) return;
       await append<Usage>(to, ["usage"], () => [{ kind: "usage", item: to, ...u }]);
     },
     state: async () => (await snapshot()).state,

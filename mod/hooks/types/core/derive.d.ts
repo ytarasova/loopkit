@@ -28,6 +28,7 @@ export type State = {
         iteration: Iteration;
         why: string;
     }[];
+    withdrawals: Withdrawal[];
     done: boolean;
     offCourse: {
         iteration: string;
@@ -44,6 +45,15 @@ export type State = {
         hours: number;
         costUsd: number;
     };
+};
+/** A usage record's cost taken back: by the usage record `id`, of the record `corrects`, with who, why and when. */
+export type Withdrawal = {
+    id: string;
+    corrects: string;
+    usd: number;
+    by: string;
+    why: string;
+    at: string;
 };
 export type Now = {
     hashes: Map<string, string | null>;

@@ -2,6 +2,7 @@
   "name": "loopkit-mod",
   "version": "0.1.0",
   "description": "loopkit in Claude Code: the focused work item's brief at the start, its checks at each turn end with findings sent back, its status in the status line, and /loopkit.",
+  "types": "./types/index.d.ts",
   "userConfig": {
     "folder": {
       "type": "string",

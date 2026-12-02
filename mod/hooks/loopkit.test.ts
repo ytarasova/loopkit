@@ -11,7 +11,8 @@ const PASS = " 1 pass\n 0 fail\n", FAIL = "(fail) adds two numbers [0.20ms]\n 0 
 
 function fakeRepo(files: Record<string, string> = {}) {
   const objects = new Map<string, string>(), refs = new Map<string, string>();
-  const world = { tests: PASS, written: [] as string[], costUsd: 0.25 };   // costUsd: the session's whole cost
+  // costUsd: the session's whole cost. state: what the host holds for the session, kept through a reload of the mod.
+  const world = { tests: PASS, written: [] as string[], costUsd: 0.25, state: new Map<string, unknown>(), stateDown: false };
   let n = 0;
   const put = (text: string) => { const id = `o${++n}`; objects.set(id, text); return id; };
   const out = (code: number, stdout = "", stderr = "") => ({ code, stdout, stderr, timedOut: false });
@@ -76,6 +77,11 @@ function engine(on: On, repo: ReturnType<typeof fakeRepo>) {
   on("command.register", () => ({ value: { command: "loopkit" } }));
   on("session.id", () => ({ value: "s1" }));
   on("session.usage", () => ({ value: { startedAt: 0, context: {}, rateLimits: [], cost: { usd: repo.world.costUsd } } as never }));
+  on("state.get", (_, e) => {
+    if (repo.world.stateDown) throw new Error("no state");
+    return { value: { value: repo.world.state.get(e.key), version: 0 } as never };
+  });
+  on("state.set", (_, e) => (repo.world.state.set(e.key, e.value), { value: { isSet: true, version: 1 } }));
   on("env.get", () => ({ value: "fixture" }));
   on("prompt.compose", () => ({ sections: [{ id: "intro", text: "engine", scope: "shared" }] }));
   on("turn.complete", (_, e) => ({ text: e.answer }));
@@ -171,8 +177,8 @@ test("mod: the status line shows delivered over total after each turn", async ($
   await outside(repo, PERSON).personReview([], ["d1"]);
   await $.turn.complete(turn);
   expect(seen.status.at(-1)).toBe("loopkit: 1/2 delivered · 0 findings");
-  // The session's first usage on the item keeps its cost so far as the baseline: spend before the item is not the item's.
-  expect((await records(repo)).filter(r => r.kind === "usage")).toMatchObject([{ tokens: 120, costUsd: 0, baselineUsd: 0.25 }]);
+  // The mod's first sight of the session: what it spent before is no item's.
+  expect((await records(repo)).filter(r => r.kind === "usage")).toMatchObject([{ tokens: 120, costUsd: 0 }]);
   repo.world.costUsd = 1.25;
   await $.turn.complete(turn);
   await $.turn.complete(turn);   // the session's cost has not moved: the turn's tokens are kept at no cost
@@ -207,16 +213,50 @@ test("mod: a hook that throws sets the error status and passes through", async (
   expect(done.text).toBe("done");
 });
 
-test("mod: after a correction a session is charged only what it spent since its baseline", async ($, on) => {
+const usageOf = async (repo: ReturnType<typeof fakeRepo>, item: string) =>
+  (await storeAndArtifacts(repo.proc).store.read(item)).records.flatMap(r => r.kind === "usage" ? [r.costUsd] : []);
+
+test("mod: a session that switches items charges each item only its own turns", async ($, on) => {
   const repo = fakeRepo();
   engine(on, repo);
-  await outside(repo).newItem("ask", ["one"]);
-  const s1 = outside(repo, { kind: "agent", name: "claude-code", session: "s1" });   // the session the engine answers
-  await s1.noteUsage({ tokens: 1, costUsd: 1 });
-  await s1.noteUsage({ tokens: 1, costUsd: 100 });                                   // charged the session's earlier spend
-  await s1.noteUsage({ tokens: 0, costUsd: 0, baselineUsd: 100, corrects: (await records(repo)).at(-1)!.id });
+  const a = (await outside(repo).newItem("ask a", ["one"])).item, b = (await outside(repo).newItem("ask b", ["one"])).item;
+  const spend = async (item: string, to: number) => { await outside(repo).focus({ item }); repo.world.costUsd = to; await $.turn.complete(turn); };
+  await $.session.start({ cwd: "/repo" } as never);   // $0.25 spent before the mod saw the session
+  await spend(a, 1.25);
+  await spend(b, 11.25);
+  await spend(a, 13.25);
+  expect(await usageOf(repo, a)).toEqual([1, 2]);
+  expect(await usageOf(repo, b)).toEqual([10]);
+});
+
+test("mod: after a reload a turn is charged only what was spent since the cost last seen; with no state, nothing", async ($, on) => {
+  const repo = fakeRepo();
+  engine(on, repo);
+  const item = (await outside(repo).newItem("ask", ["one"])).item;
+  repo.world.state.set("costSeenUsd", 100);   // kept by the code before the reload
   repo.world.costUsd = 103;
+  await $.session.start({ cwd: "/repo" } as never);   // the reloaded mod's start does not swallow the turn's spend
   await $.turn.complete(turn);
-  expect((await records(repo)).at(-1)).toMatchObject({ kind: "usage", costUsd: 2 });
-  expect((await s1.state()).numbers.costUsd).toBe(3);
+  expect(await usageOf(repo, item)).toEqual([3]);
+  repo.world.stateDown = true;                // the state cannot be read: the turn is charged nothing, never the whole
+  repo.world.costUsd = 110;
+  await $.turn.complete(turn);
+  expect(await usageOf(repo, item)).toEqual([3, 0]);
+});
+
+test("mod: a correction by another actor does not charge the session again", async ($, on) => {
+  const repo = fakeRepo();
+  engine(on, repo);
+  const item = (await outside(repo).newItem("ask", ["one"])).item;
+  await $.turn.complete(turn);
+  repo.world.costUsd = 100.25;
+  await $.turn.complete(turn);                // $100 charged in one turn
+  const bad = (await records(repo)).at(-1)!;
+  await outside(repo, { kind: "agent", name: "other", session: "s2" }).noteUsage({ tokens: 0, costUsd: 0, corrects: bad.id, why: "not this item's" });
+  repo.world.costUsd = 102.25;
+  await $.turn.complete(turn);
+  expect(await usageOf(repo, item)).toEqual([0, 100, 0, 2]);
+  const s = await outside(repo).state();
+  expect(s.numbers.costUsd).toBe(2);
+  expect(s.withdrawals).toMatchObject([{ corrects: bad.id, usd: 100, by: "other", why: "not this item's" }]);
 });

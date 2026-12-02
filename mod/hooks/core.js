@@ -5,7 +5,7 @@ function isRecord(x) {
   if (typeof r !== "object" || r === null)
     return false;
   const by = r.by;
-  return typeof r.id === "string" && typeof r.at === "string" && Array.isArray(r.links) && typeof by === "object" && by !== null && typeof by.name === "string" && typeof r.kind === "string" && kinds.includes(r.kind);
+  return typeof r.id === "string" && typeof r.at === "string" && Array.isArray(r.links) && typeof by === "object" && by !== null && typeof by.name === "string" && typeof r.kind === "string" && kinds.includes(r.kind) && (r.kind !== "usage" || typeof r.tokens === "number" && typeof r.costUsd === "number" && ["undefined", "string"].includes(typeof r.corrects) && ["undefined", "string"].includes(typeof r.why));
 }
 function newId(kind, now, n) {
   const random = Math.floor(Math.random() * 36 ** 2).toString(36).padStart(2, "0");
@@ -286,6 +286,7 @@ var one = (s) => {
   return t.length > 240 ? `${t.slice(0, 239)}…` : t;
 };
 var REPORT = "loopkit report";
+var withdrew = (w) => `withdrew $${w.usd.toFixed(2)} of usage ${w.corrects}; why: ${w.why} (by ${w.by}, ${w.id}, ${w.at})`;
 var list = (items, n, more) => !items.length ? ["(none)"] : [...items.slice(0, n).map((i) => `- ${one(i)}`), ...items.length > n ? [`- … ${items.length - n} more: ${more}`] : []];
 var name = (j) => j.judge.name.startsWith(j.judge.kind) ? j.judge.name : `${j.judge.kind} ${j.judge.name}`;
 function attention(state, records) {
@@ -338,6 +339,8 @@ function brief(state, records, focused) {
   ];
   const { findings, look } = attention(state, records);
   const recent = state.iterations.filter((i) => i.closed?.as === "done").sort((a, b) => (pos.get(b.closed.id) ?? -1) - (pos.get(a.closed.id) ?? -1));
+  const seen = records.findLastIndex((r) => r.by.kind === "person");
+  const withdrawn = state.withdrawals.filter((w) => (pos.get(w.id) ?? -1) > seen).reverse().map(withdrew);
   const offIts = new Set(state.offCourse.slice(5).map((x) => x.iteration)).size;
   return [
     `# ${one(o.ask.split(`
@@ -370,7 +373,7 @@ function brief(state, records, focused) {
     ...list(look, 8, REPORT),
     "",
     "## Decisions, newest first",
-    ...list([...state.decisions].reverse().map((d) => `${d.about}: ${d.what}; why: ${d.why ?? "(none given)"} (by ${d.by.name})`), 10, REPORT),
+    ...list([...withdrawn, ...[...state.decisions].reverse().map((d) => `${d.about}: ${d.what}; why: ${d.why ?? "(none given)"} (by ${d.by.name})`)], 10, REPORT),
     "",
     "## Recently closed, done",
     ...list(recent.map((i) => `${i.iteration.id} ${i.iteration.title}: ${i.closed.why ?? ""}`), 5, "loopkit iter list"),
@@ -668,7 +671,20 @@ ${e.hash}`;
   });
   const title = (id) => `${id} ${states.get(id)?.iteration.title ?? ""}`;
   const off = (j, text) => ({ at: at(j.id), iteration: j.iteration, text });
+  const withdrawals = [], ignored = [];
+  for (const r of records) {
+    if (r.kind !== "usage" || r.corrects === undefined)
+      continue;
+    const target = byId.get(r.corrects);
+    const why = r.why?.trim() || decisions.find((d) => d.about === r.corrects || d.about === r.id)?.why?.trim();
+    const bad = target?.kind !== "usage" || target.item !== r.item ? "names no usage record of this item" : withdrawals.some((w) => w.corrects === target.id) ? "is already withdrawn" : !why ? "has no why" : undefined;
+    if (bad)
+      ignored.push({ at: at(r.id), iteration: its[0]?.iteration.id ?? "", text: `usage ${r.id} by ${r.by.name} corrects ${r.corrects}, which ${bad}: ignored` });
+    else
+      withdrawals.push({ id: r.id, corrects: r.corrects, usd: target.costUsd, by: r.by.name, why, at: r.at });
+  }
   const offCourse = [
+    ...ignored,
     ...counted.filter((j) => j.judge.kind === "model").flatMap((j) => j.extras.map((x) => off(j, `${title(j.iteration)}: unasked: ${x}`))),
     ...counted.flatMap((j) => j.lines.filter((s) => s.says === "contradicted").map((s) => off(j, `${s.id} contradicted by ${judge(j)} on ${title(j.iteration)}`))),
     ...[...used2].flatMap((id) => {
@@ -687,7 +703,7 @@ ${j.judge.name}`) ?? [], j]);
       });
     })
   ].sort((a, b) => b.at - a.at).map(({ iteration, text }) => ({ iteration, text }));
-  const withdrawn = new Set(records.flatMap((r) => r.kind === "usage" && r.corrects !== undefined ? [r.corrects] : []));
+  const withdrawn = new Set(withdrawals.map((w) => w.corrects));
   const bound = now.turnCostBoundUsd ?? TURN_COST_BOUND_USD;
   const suspect = records.filter((r) => r.kind === "usage" && !withdrawn.has(r.id) && r.costUsd > bound);
   const lastPerson = records.findLastIndex((r) => r.by.kind === "person");
@@ -711,6 +727,7 @@ ${j.judge.name}`) ?? [], j]);
     offCourse,
     needsYou,
     decisions,
+    withdrawals,
     notUsed: iterations2.filter((i) => i.closed?.as === "not-used").map((i) => ({ iteration: i.iteration, why: i.closed.why ?? "" })),
     numbers: {
       delivered: lines.filter((l) => l.status === "delivered").length,
@@ -806,6 +823,11 @@ function progress(state) {
 }
 function sections(state, records) {
   const { outcome: o, numbers: n } = state, { findings, look } = attention(state, records);
+  const pos = new Map(records.map((r, i) => [r.id, i])), back = state.withdrawals.reduce((s, w) => s + w.usd, 0);
+  const decided = [
+    ...state.decisions.map((d) => ({ id: d.id, text: `${d.about}: ${d.what}; why: ${d.why ?? "(none given)"} (by ${d.by.name}, ${d.id})` })),
+    ...state.withdrawals.map((w) => ({ id: w.id, text: withdrew(w) }))
+  ].sort((a, b) => pos.get(b.id) - pos.get(a.id));
   return [
     {
       title: `Outcomes: ${n.delivered} of ${n.total} delivered, ${state.done ? "done" : "not done"}`,
@@ -823,12 +845,12 @@ function sections(state, records) {
       items: flat([...findings.map((f) => `open finding: ${f}`), ...look.map((l) => `look again: ${l}`)]),
       pre: trace(state, records)
     },
-    { title: "Decisions, newest first", items: flat([...state.decisions].reverse().map((d) => `${d.about}: ${d.what}; why: ${d.why ?? "(none given)"} (by ${d.by.name}, ${d.id})`)) },
+    { title: "Decisions, newest first", items: flat(decided.map((d) => d.text)) },
     { title: "Numbers", items: flat([
       `Outcome: ${n.delivered} of ${n.total} lines delivered, ${plural(state.findings.length, "open finding")}`,
       `Rework: ${n.rework.notUsed} not used, ${plural(n.rework.findingRounds, "finding round")}`,
       `Time: ${n.hours.toFixed(1)} hours ${state.done ? "to done" : "so far"}`,
-      `Cost: $${n.costUsd.toFixed(2)}`
+      `Cost: $${n.costUsd.toFixed(2)}${back ? `; $${back.toFixed(2)} withdrawn by ${plural(state.withdrawals.length, "correction")} (see Decisions)` : ""}`
     ]) }
   ];
 }
@@ -1291,7 +1313,9 @@ read it, then approve this version: loopkit item approve --version ${o.id}`);
     },
     async noteUsage(u) {
       const to = await item();
-      if (!(u.tokens > 0) && !(u.costUsd > 0) && u.baselineUsd === undefined && u.corrects === undefined)
+      if (u.corrects !== undefined && !u.why?.trim())
+        throw new Error("a usage record that corrects another needs a why");
+      if (!(u.tokens > 0) && !(u.costUsd > 0) && u.corrects === undefined)
         return;
       await append(to, ["usage"], () => [{ kind: "usage", item: to, ...u }]);
     },

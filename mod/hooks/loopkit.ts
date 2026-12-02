@@ -1,5 +1,5 @@
 import type { EngineInterface, Register } from "claude-code";
-import { createLoopkit, readers, recordsNothing, registry, runCommand, statusLine, type Actor, type Connector, type Focus, type Loopkit, type Proc, type Usage } from "./core.js";
+import { createLoopkit, readers, recordsNothing, registry, runCommand, statusLine, type Actor, type Connector, type Focus, type Loopkit, type Proc } from "./core.js";
 
 // The mod is loop control only: every judgement is the library's. It runs in the mod sandbox, which has no process
 // global; programs run through $.process.run.
@@ -35,24 +35,24 @@ let brief: Promise<string | undefined> | undefined;     // the system prompt's b
 const loopkit = (proc: Proc, actor: Actor): Loopkit =>
   createLoopkit({ ...registry(proc, runner(proc)), proc, actor, now: () => new Date(), readers });
 const agent = async ($: $): Promise<Actor> => ({ kind: "agent", name: "claude-code", session: await $.session.id() });
-// What this turn cost. A session's cost is cumulative: its first usage on the item keeps the session's cost then as
-// its baseline (that turn counts 0); later turns charge the cost now less the baseline and what it noted since.
-async function turnCost($: $, proc: Proc, item: string): Promise<{ costUsd: number; baselineUsd?: number }> {
-  const session = await $.session.id(), now = (await $.session.usage()).cost?.usd ?? 0;
-  const usage = (await registry(proc, runner(proc)).store.read(item)).records.filter((r): r is Usage => r.kind === "usage");
-  const withdrawn = new Set(usage.flatMap(r => r.corrects ? [r.corrects] : [])), mine = usage.filter(r => r.by.session === session);
-  if (!mine.length) return { costUsd: 0, baselineUsd: now };
-  const base = mine.find(r => r.baselineUsd !== undefined)?.baselineUsd ?? 0;
-  return { costUsd: Math.max(0, mine.reduce((n, r) => n - (withdrawn.has(r.id) ? 0 : r.costUsd), now - base)) };
+// What the session spent since this was last asked. A session's cost is cumulative; the cost last seen is kept in the
+// session's state, which a reload keeps. Never seen (the mod's first sight of the session, or the state unreadable):
+// nothing is charged, so spend before the mod saw the session is no item's. At a start only a cost never seen is kept.
+const SEEN = { plugin: "loopkit-mod", key: "costSeenUsd" } as const;
+async function spent($: $, start = false): Promise<number> {
+  const now = (await $.session.usage()).cost?.usd ?? 0;
+  const seen = (await $.state.get(SEEN).catch(() => undefined))?.value;
+  if (!start || seen === undefined) await $.state.set(SEEN, now).catch(() => undefined);
+  return Math.max(0, now - (seen ?? now));
 }
 // Runs `work` only with a work item focused (not a git folder is none); what it throws sets the error status and is logged.
-async function focused<T>($: $, work: (lk: Loopkit, proc: Proc, item: string) => Promise<T>): Promise<T | undefined> {
+async function focused<T>($: $, work: (lk: Loopkit, proc: Proc) => Promise<T>): Promise<T | undefined> {
   const proc = procOf($, folder);
   try {
     const lk = loopkit(proc, await agent($));
     const f = await lk.focus().catch((e: Error) => /not a git repository/.test(e.message) ? {} as Focus : Promise.reject(e));
     if (!f.item) return undefined;
-    return await work(lk, proc, f.item);
+    return await work(lk, proc);
   } catch (e) {
     $.ui.status(ERROR);
     await log(proc, `error: ${(e as Error).message}`);
@@ -65,6 +65,7 @@ export const register: Register = (on, options) => {
 
   on("session.start", async ($, e, next) => {
     await $.command.register({ name: "loopkit", description: "loopkit commands on the focused work item (try: /loopkit brief)", argumentHint: "<command>" });
+    await spent($, true).catch(() => undefined);   // spend before the mod's first sight of the session is no item's
     await focused($, async (lk, proc) => {
       const status = statusLine(await lk.state());
       $.ui.status(status);
@@ -87,10 +88,10 @@ export const register: Register = (on, options) => {
     const r = await next(e);
     if (e.agentId !== undefined) return r;   // a subagent's turn: its parent's turn end checks the work
     brief = undefined;
-    await focused($, async (lk, proc, item) => {
+    const costUsd = await spent($).catch(() => 0);   // asked at every turn end: the cost goes to the item focused now, or to none
+    await focused($, async (lk, proc) => {
       const start = Date.now(), u = e.usage;
-      if (u) await lk.noteUsage({ tokens: u.input_tokens + u.output_tokens + u.cache_read_input_tokens + u.cache_creation_input_tokens,
-        ...await turnCost($, proc, item) });
+      if (u) await lk.noteUsage({ tokens: u.input_tokens + u.output_tokens + u.cache_read_input_tokens + u.cache_creation_input_tokens, costUsd });
       const { send, status } = await lk.turnEnd();
       if (send) $.prompt.submit({ text: send }).catch((x: Error) => log(proc, `prompt.submit refused: ${x.message}`));
       await lk.report("html", `${await own(proc)}/report.html`);

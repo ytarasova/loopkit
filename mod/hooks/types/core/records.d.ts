@@ -80,11 +80,10 @@ export type Usage = Base & {
     item: string;
     tokens: number;
     costUsd: number;
-    baselineUsd?: number;
     corrects?: string;
 };
 export type LkRecord = Outcome | Iteration | Close | Evidence | Judgement | Decision | Usage;
-/** Has id, at, by, links[] and a known kind. */
+/** Has id, at, by, links[] and a known kind; a usage record's tokens, costUsd, corrects and why are of their types. */
 export declare function isRecord(x: unknown): x is LkRecord;
 /**
  * `${kind[0]}-${base36 ms}-${n}-${two random base36}`; n = records already in the store + the record's index in its batch.

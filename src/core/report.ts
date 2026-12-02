@@ -1,4 +1,4 @@
-import { attention } from "./brief";
+import { attention, withdrew } from "./brief";
 import { trace, type IterState, type State } from "./derive";
 import type { LkRecord } from "./records";
 
@@ -26,6 +26,9 @@ function progress(state: State): Item[] {
 /** Every section, in full, in its fixed order. */
 function sections(state: State, records: LkRecord[]): Section[] {
   const o = state.outcome, n = state.numbers, { findings, look } = attention(state, records);
+  const pos = new Map(records.map((r, i) => [r.id, i])), back = state.withdrawals.reduce((s, w) => s + w.usd, 0);
+  const decided = [...state.decisions.map(d => ({ id: d.id, text: `${d.about}: ${d.what}; why: ${d.why ?? "(none given)"} (by ${d.by.name}, ${d.id})` })),
+    ...state.withdrawals.map(w => ({ id: w.id, text: withdrew(w) }))].sort((a, b) => pos.get(b.id)! - pos.get(a.id)!);
   return [
     { title: `Outcomes: ${n.delivered} of ${n.total} delivered, ${state.done ? "done" : "not done"}`, quote: o.ask,
       items: flat([`item ${o.item}, outcome version ${o.id}, ${o.approved ? "approved" : "not approved"}`,
@@ -36,13 +39,12 @@ function sections(state: State, records: LkRecord[]): Section[] {
     // Each result down to its record and the addresses of its evidence; open findings and what to look at again first.
     { title: "Verification", items: flat([...findings.map(f => `open finding: ${f}`), ...look.map(l => `look again: ${l}`)]),
       pre: trace(state, records) },
-    { title: "Decisions, newest first", items: flat([...state.decisions].reverse()
-      .map(d => `${d.about}: ${d.what}; why: ${d.why ?? "(none given)"} (by ${d.by.name}, ${d.id})`)) },
+    { title: "Decisions, newest first", items: flat(decided.map(d => d.text)) },
     { title: "Numbers", items: flat([
       `Outcome: ${n.delivered} of ${n.total} lines delivered, ${plural(state.findings.length, "open finding")}`,
       `Rework: ${n.rework.notUsed} not used, ${plural(n.rework.findingRounds, "finding round")}`,
       `Time: ${n.hours.toFixed(1)} hours ${state.done ? "to done" : "so far"}`,
-      `Cost: $${n.costUsd.toFixed(2)}`]) },
+      `Cost: $${n.costUsd.toFixed(2)}${back ? `; $${back.toFixed(2)} withdrawn by ${plural(state.withdrawals.length, "correction")} (see Decisions)` : ""}`]) },
   ];
 }
 

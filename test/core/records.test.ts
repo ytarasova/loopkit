@@ -17,6 +17,9 @@ test("records: isRecord accepts each kind and rejects a missing id, by, links or
   for (const r of each) expect(isRecord(r)).toBe(true);
   for (const k of ["id", "by", "links"]) { const r: any = { ...each[0] }; delete r[k]; expect(isRecord(r)).toBe(false); }
   expect(isRecord({ ...each[0], kind: "proof" })).toBe(false);
+  const usage = each.at(-1)!;
+  expect(isRecord({ ...usage, corrects: "u-1", why: "wrong", baselineUsd: 1 })).toBe(true);   // a field no code reads is kept
+  for (const wrong of [{ costUsd: "1" }, { costUsd: undefined }, { tokens: null }, { corrects: 1 }, { why: {} }]) expect(isRecord({ ...usage, ...wrong })).toBe(false);
 });
 test("records: newId is unique for the same instant and different n, and ends in two random base36 characters", () => {
   const now = new Date(0);
