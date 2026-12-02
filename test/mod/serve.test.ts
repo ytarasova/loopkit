@@ -11,10 +11,10 @@ writeFileSync(join(dir, "secret.txt"), "not for the browser");
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 /** A raw request with the Host header given (fetch sets its own). */
-const get = (port: number, path: string, host = `127.0.0.1:${port}`, method = "GET") => new Promise<{ status: number; body: string }>((ok, fail) => {
+const get = (port: number, path: string, host = `127.0.0.1:${port}`, method = "GET") => new Promise<{ status: number; body: string; headers: Record<string, unknown> }>((ok, fail) => {
   const r = request({ host: "127.0.0.1", port, path, method, headers: { host } }, res => {
     let body = "";
-    res.on("data", c => body += c).on("end", () => ok({ status: res.statusCode!, body }));
+    res.on("data", c => body += c).on("end", () => ok({ status: res.statusCode!, body, headers: res.headers }));
   });
   r.on("error", fail).end();
 });
@@ -28,6 +28,10 @@ test("serve: the one page, behind the token, on 127.0.0.1; any other path, metho
         const r = await get(s.port!, path, host);
         expect(r.status).toBe(200);
         expect(r.body).toStartWith("<!doctype html>");
+        // What the page runs can send nothing anywhere, post nothing, and no other page frames it.
+        expect(r.headers["content-security-policy"]).toContain("default-src 'none'");
+        expect(r.headers["content-security-policy"]).toContain("frame-ancestors 'none'");
+        expect(r.headers["x-frame-options"]).toBe("DENY");
       }
     // No token, a wrong token, other files, the way out of the folder: 404.
     for (const path of ["/", "/report.html", `/${crypto.randomUUID()}/report.html`, `/${token}/secret.txt`, `/${token}/../secret.txt`,

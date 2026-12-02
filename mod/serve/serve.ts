@@ -14,12 +14,16 @@
 //   and in the links the mod draws; any other path gets 404;
 // - the request's path is only compared with fixed strings and never reaches the filesystem; the one file served is
 //   fixed from the command line;
+// - the page goes out with a content security policy: nothing it runs can send a request, post a form or be framed;
 // - it exits after IDLE_MS with no request.
 import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 
 const IDLE_MS = 2 * 3600000;
+// The page is one file: its script and style inline, nothing fetched. The policy keeps it so: no request leaves it, no
+// form posts, no other page frames it.
 const HEADERS = { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff",
-  "referrer-policy": "no-referrer" };
+  "referrer-policy": "no-referrer", "x-frame-options": "DENY",
+  "content-security-policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" };
 
 /** The server: one page, behind the token and the Host check, nothing else. */
 export function serve(dir: string, token: string, port = 0) {
