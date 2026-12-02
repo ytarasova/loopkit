@@ -518,7 +518,6 @@ __export(exports_words, {
   removedCharge: () => removedCharge,
   plural: () => plural,
   overLimit: () => overLimit,
-  notVerified: () => notVerified,
   needYou: () => needYou,
   left: () => left,
   judgeName: () => judgeName,
@@ -591,7 +590,6 @@ var done = (delivered, total) => `${delivered}/${total} done`;
 var needYou = (n) => `${n} need${n === 1 ? "s" : ""} you`;
 var findings = (n) => plural(n, "finding");
 var NOT_VERIFIED = "not verified";
-var notVerified = (what) => `${NOT_VERIFIED}: ${what}`;
 var verified = (when) => `verified ${when}`;
 var VERIFYING = "verifying…";
 var reworkRounds = (n) => plural(n, "rework round");
@@ -758,7 +756,7 @@ ${j.judge.name}`) ?? [], j]);
     ...o.approved ? [] : [`the outcome is not approved (version ${o.id}): the owner runs loopkit item approve --version ${o.id}; an agent cannot`],
     ...decisions.filter((d) => at(d.id) > lastPerson && d.by.kind === "agent" && open.has([d.about, ...d.links].find((x) => states.has(x)) ?? iterations2[0]?.iteration.id ?? "")).map((d) => `decision ${d.id} by ${d.by.name} about ${d.about}: ${d.what}; the owner may confirm or overturn it`),
     ...before && !decisions.some((d) => at(d.id) > at(before.id) && d.about === "floor") ? ["the floor changed"] : [],
-    ...new Map(counted.filter((j) => j.judge.kind === "model" && j.extras.length && !decisions.some((d) => d.by.kind === "person" && at(d.id) > at(j.id) && [d.about, ...d.links].includes(j.iteration))).map((j) => [j.iteration, unasked(title(j.iteration), j.iteration, j.extras.length)])).values(),
+    ...new Map(counted.filter((j) => j.judge.kind === "model" && j.extras.length && open.has(j.iteration) && !decisions.some((d) => d.by.kind === "person" && at(d.id) > at(j.id) && [d.about, ...d.links].includes(j.iteration))).map((j) => [j.iteration, unasked(title(j.iteration), j.iteration, j.extras.length)])).values(),
     ...now.skipped ? [`${now.skipped} unreadable records`] : [],
     ...suspect.map((u) => overLimit(u.costUsd, bound))
   ];
@@ -1289,7 +1287,7 @@ function verification(s, now) {
     return { text: VERIFYING, state: "verifying" };
   if (k?.status === "clean")
     return { text: verified(ago(now - Date.parse(k.at))), state: "verified" };
-  return { text: k?.status === "unchecked" ? notVerified("unchecked") : NOT_VERIFIED, state: "not-verified" };
+  return { text: NOT_VERIFIED, state: "not-verified" };
 }
 
 // src/core/report.ts
@@ -1767,7 +1765,7 @@ read it, then approve this version: loopkit item approve --version ${o.id}`);
       const { fresh, records, skipped, blind } = await run();
       const send = prompt(fresh);
       const s = await stateOf(records, skipped, !!blind);
-      return { ...send !== undefined && { send }, status: statusFacts(s, records, f.iteration) };
+      return { ...send !== undefined && { send }, ran: fresh.length > 0, status: statusFacts(s, records, f.iteration) };
     },
     async noteUsage(u) {
       const to = await item();

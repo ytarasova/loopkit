@@ -177,9 +177,9 @@ export function derive(records: LkRecord[], now: Now): State {
       && open.has([d.about, ...d.links].find(x => states.has(x)) ?? iterations[0]?.iteration.id ?? ""))
       .map(d => `decision ${d.id} by ${d.by.name} about ${d.about}: ${d.what}; the owner may confirm or overturn it`),
     ...(before && !decisions.some(d => at(d.id) > at(before.id) && d.about === "floor") ? ["the floor changed"] : []),
-    // Scope guard: unasked work a counted review found puts one question per iteration to the owner, until a person's
-    // decision about that iteration is recorded after the review. Keyed by iteration: the latest such review speaks.
-    ...new Map(counted.filter(j => j.judge.kind === "model" && j.extras.length && !decisions.some(d => d.by.kind === "person"
+    // Scope guard: unasked work a counted review found on an open iteration puts one question per iteration to the owner,
+    // until a person's decision about it is recorded after the review; once closed, it stays under Off course only. Keyed by iteration.
+    ...new Map(counted.filter(j => j.judge.kind === "model" && j.extras.length && open.has(j.iteration) && !decisions.some(d => d.by.kind === "person"
       && at(d.id) > at(j.id) && [d.about, ...d.links].includes(j.iteration))).map(j => [j.iteration, unasked(title(j.iteration), j.iteration, j.extras.length)])).values(),
     ...(now.skipped ? [`${now.skipped} unreadable records`] : []),
     ...suspect.map(u => overLimit(u.costUsd, bound)),

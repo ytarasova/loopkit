@@ -37,7 +37,8 @@ export type Loopkit = {
   // Each floor row whose `when` matches a changed path, judged on the whole working state. A check delivers no
   // done-when line: it gates its iteration. No work item, no config, or no row to run gives [] and writes nothing.
   check(): Promise<Judgement[]>;
-  turnEnd(): Promise<{ send?: string; status?: StatusFacts }>;   // runs check(); none focused: {}
+  // runs check(); ran: whether any check ran now (send holds its findings, none when clean); none focused: {}
+  turnEnd(): Promise<{ send?: string; ran?: boolean; status?: StatusFacts }>;
   // What a turn of the agent cost, on the focused work item; or, with `corrects` and a `why`, the withdrawal of a usage
   // record's cost (records.ts). Nothing when it carries nothing.
   noteUsage(u: { tokens: number; costUsd: number; corrects?: string; why?: string }): Promise<void>;
@@ -373,7 +374,7 @@ export function createLoopkit(ports: Ports, over: Focus = {}): Loopkit {
       const { fresh, records, skipped, blind } = await run();
       const send = prompt(fresh);
       const s = await stateOf(records, skipped, !!blind);
-      return { ...(send !== undefined && { send }), status: statusFacts(s, records, f.iteration) };
+      return { ...(send !== undefined && { send }), ran: fresh.length > 0, status: statusFacts(s, records, f.iteration) };
     },
     async noteUsage(u) {
       const to = await item();

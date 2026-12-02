@@ -1,5 +1,5 @@
 import { attention, BRIEF_CAPS, BRIEF_ORDER, CONTINUE, placeOf } from "./brief";
-import { ago, approved, done, isDone, PLACE, TITLE, UNUSED, findings as findingsWord, LINE, MARK, needYou, NOT_VERIFIED, notVerified, removedCharge, VERIFIED, verified, VERIFYING } from "./words";
+import { ago, approved, done, isDone, PLACE, TITLE, UNUSED, findings as findingsWord, LINE, MARK, needYou, NOT_VERIFIED, removedCharge, VERIFIED, verified, VERIFYING } from "./words";
 import type { Doctor } from "./connectors";
 import { facts, judge, unpinned, type IterState, type State, type Status } from "./derive";
 import { authorOf } from "./evidence";
@@ -271,5 +271,5 @@ export function verification(s: StatusFacts, now: number): { text: string; state
   const k = s.check;
   if (k?.status === "running") return { text: VERIFYING, state: "verifying" };
   if (k?.status === "clean") return { text: verified(ago(now - Date.parse(k.at))), state: "verified" };
-  return { text: k?.status === "unchecked" ? notVerified("unchecked") : NOT_VERIFIED, state: "not-verified" };
+  return { text: NOT_VERIFIED, state: "not-verified" };   // why (stale, unchecked, a finding) is the report's to say
 }

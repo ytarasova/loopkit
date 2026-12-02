@@ -57,7 +57,7 @@ records should carry (never an email), or log in with `gh auth login` and your G
 
 **The mod.** At a session's start it writes the brief into the system prompt. At each turn end it runs the checks
 whose files changed and sends the agent findings it has not been sent yet (the same findings again only after the
-work turned clean), and draws the status line: progress, time left, whether the focused work is verified, and how
+checks passed in between), and draws the status line: progress, time left, whether the focused work is verified, and how
 many things need you. Each part links into the report page, served on 127.0.0.1 behind a per-server token. `/loopkit
 <command>` runs any command; it acts as you only when you press Enter on it yourself.
 

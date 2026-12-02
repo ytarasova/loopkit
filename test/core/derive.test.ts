@@ -40,6 +40,16 @@ test("state: unasked work puts one question per iteration under Needs you, until
   const two = [...records, { ...j, id: "j-second", judge: { kind: "model", name: "second" } } as LkRecord];
   expect(derive(two, { hashes: new Map(), skipped: 0, at: new Date() }).needsYou.filter(n => n.includes(SCOPE))).toHaveLength(1);
 });
+test("state: a closed iteration's unasked work asks nothing; it stays under Off course", async () => {   // scope guard
+  const k = await item();
+  await k.lk.startIteration("build it");
+  k.files.set("spec.md", "v1"); await k.lk.addEvidence("spec.md");
+  k.world.answer = says({}, { extras: ["a billing module"] });
+  expect((await k.lk.closeIteration("done", "built")).closed).toBeDefined();
+  const s = await k.lk.state();
+  expect(s.needsYou.filter(n => n.includes(SCOPE))).toEqual([]);
+  expect(s.offCourse.map(o => o.text).join("\n")).toContain("a billing module");
+});
 const SCOPE = "add a done-when line or drop it";
 
 test("state: a line with no judgement is not-yet and the item is not done", async () => {            // P3

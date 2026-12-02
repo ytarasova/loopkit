@@ -51,7 +51,8 @@ test("status line: two rows, the counts then the focus, in the vocabulary's word
   expect(rows({ ...S, etaMs: undefined }, 200)[0]).not.toContain("left");   // unknown: left out, not "--"
   expect(rows({ ...S, check: { status: "clean", at: S.check!.at } }, 200)[0]).toContain(W.verified(W.ago(4 * 60000)));
   expect(rows({ ...S, check: { status: "running", at: new Date(NOW).toISOString() } }, 200)[0]).toContain(W.VERIFYING);
-  expect(rows({ ...S, check: { status: "unchecked", at: new Date(NOW).toISOString() } }, 200)[0]).toContain(W.notVerified("unchecked"));
+  expect(rows({ ...S, check: { status: "unchecked", at: new Date(NOW).toISOString() } }, 200)[0]).toContain(W.NOT_VERIFIED);
+  expect(rows({ ...S, check: { status: "unchecked", at: new Date(NOW).toISOString() } }, 200)[0]).not.toContain("unchecked");   // the detail is the report's
   expect(rows({ ...S, needsYou: 0 }, 200)[0]).not.toContain(W.needYou(0));   // at zero, left out
   expect(rows({ ...S, needsYou: 2 }, 200)[0]).toContain(W.needYou(2));
   const all = rows(S, 200).join("\n");

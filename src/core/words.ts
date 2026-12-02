@@ -49,7 +49,6 @@ export const done = (delivered: number, total: number) => `${delivered}/${total}
 export const needYou = (n: number) => `${n} need${n === 1 ? "s" : ""} you`;
 export const findings = (n: number) => plural(n, "finding");
 export const NOT_VERIFIED = "not verified";
-export const notVerified = (what: string) => `${NOT_VERIFIED}: ${what}`;
 export const verified = (when: string) => `verified ${when}`;
 export const VERIFYING = "verifying…";
 export const reworkRounds = (n: number) => plural(n, "rework round");

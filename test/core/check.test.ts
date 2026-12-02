@@ -209,7 +209,7 @@ test("check: with vcs healthy and no config, nothing is written", async () => {
   await k.lk.newItem("ask", ["one"]);
   const before = (await k.records()).length;
   expect(await k.lk.check()).toEqual([]);
-  expect(await k.lk.turnEnd()).toEqual({ status: expect.objectContaining({ delivered: 0, total: 1 }) });
+  expect(await k.lk.turnEnd()).toEqual({ ran: false, status: expect.objectContaining({ delivered: 0, total: 1 }) });
   expect((await k.records()).length).toBe(before);
 });
 test("turnEnd: reads the store no more than the check it runs", async () => {

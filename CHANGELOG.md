@@ -18,17 +18,17 @@ calls those scripts keeps the 0.14 copy it has until then.
   an agent CLI to judge the evidence; `review --person` records yours. Anything unknown is unchecked, never clean.
 - Needs you lists what only the owner can settle: the outcome not approved, an agent's decision, the floor changed with
   no decision (it holds through later checks until you decide), a turn charged over the cost bound, and (the scope
-  guard) unasked work a review found, one question per iteration: add a done-when line or drop it.
+  guard) unasked work a review found on an open iteration, one question per iteration: add a done-when line or drop it.
 - `brief`, `trace` and `report` (Markdown, `--summary` for a PR body, `--json`, and `--html`: one page that loads
   nothing). The four numbers say what they count: time since the first record, cost recorded.
 - Git AI provenance: who wrote each commit added as evidence, an agent or a person; only derived facts are stored.
 - `loopkit doctor`: each connector and module's health.
 - The mod: the brief in the system prompt, the floor's checks at each turn end with new findings sent to the agent
-  (again after the work turned clean, not every turn), a two-row status line in loopkit's words with each part linked
+  (the same ones again only after a run in which the checks passed, not every turn), a two-row status line in loopkit's words with each part linked
   into the report page, served on 127.0.0.1 behind a Host check, a per-server token and a content security policy,
   and `/loopkit`.
 - The status line says "verified" only from a check on the focused work's evidence as it is now; a check run in another
-  working copy reads as unchecked for this one.
+  working copy reads "not verified" for this one.
 - A push of `refs/loopkit/*` carries records only: addresses and hashes. Evidence content (untracked files included)
   is kept under `refs/loopkit-local/*`, never pushed. Store commits carry a fixed `loopkit` identity whatever
   `GIT_AUTHOR_*` or `GIT_COMMITTER_*` say.

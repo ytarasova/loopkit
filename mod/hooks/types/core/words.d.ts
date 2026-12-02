@@ -73,7 +73,6 @@ export declare const done: (delivered: number, total: number) => string;
 export declare const needYou: (n: number) => string;
 export declare const findings: (n: number) => string;
 export declare const NOT_VERIFIED = "not verified";
-export declare const notVerified: (what: string) => string;
 export declare const verified: (when: string) => string;
 export declare const VERIFYING = "verifying\u2026";
 export declare const reworkRounds: (n: number) => string;

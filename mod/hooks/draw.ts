@@ -44,7 +44,7 @@ export async function writePage($: $, lk: Loopkit, proc: Proc) {
 }
 /**
  * Feedback delivery, its one home: whether these findings differ from the last sent this session; when they do, they
- * become the last sent. With none (`undefined`, the work turned clean), the last sent is forgotten, so a failure that
+ * become the last sent. With none (`undefined`: a check run found nothing), the last sent is forgotten, so a failure that
  * comes back is sent again.
  */
 export async function unsent($: $, text: string | undefined) {

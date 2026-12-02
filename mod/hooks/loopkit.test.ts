@@ -171,6 +171,24 @@ test("mod: a failure that comes back after the work turned clean is sent again",
   expect(seen.submitted[1]).toBe(seen.submitted[0]!);
 });
 
+test("mod: a failure that comes back after its tests passed, with the work not clean (a review finding), is sent again", async ($, on) => {
+  const repo = fakeRepo({ ".loopkit/config.json": FLOOR, "src/a.ts": "1" });
+  const seen = engine(on, repo);
+  await outside(repo).newItem("ask", ["one"]);
+  repo.world.tests = FAIL;
+  await $.turn.complete(turn);
+  // A review finds something on the work: the focused work stays not clean while its tests pass.
+  const reviewer = createLoopkit({ ...storeAndArtifacts(repo.proc), proc: repo.proc, actor: AGENT, now: () => new Date(), readers, connectors: OK,
+    model: { ask: async () => ({ text: JSON.stringify({ lines: [], extras: [], findings: ["the docs are missing"] }) }) } });
+  await reviewer.addEvidence("src/a.ts");
+  expect((await reviewer.modelReview()).status).toBe("findings");
+  repo.world.tests = PASS; repo.files["src/a.ts"] = "fixed";
+  await $.turn.complete(turn);
+  repo.world.tests = FAIL; repo.files["src/a.ts"] = "broken again";
+  await $.turn.complete(turn);
+  expect(seen.submitted.filter(t => t.includes("(fail) adds two numbers"))).toHaveLength(2);
+});
+
 test("mod: a turn end leaves the working folder as it was; the page goes beside mod.log", async ($, on) => {
   const repo = fakeRepo({ ".loopkit/config.json": FLOOR, "src/a.ts": "1" });   // nothing here ignores .loopkit/
   engine(on, repo);

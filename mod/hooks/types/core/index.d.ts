@@ -31,6 +31,7 @@ export type Loopkit = {
     check(): Promise<Judgement[]>;
     turnEnd(): Promise<{
         send?: string;
+        ran?: boolean;
         status?: StatusFacts;
     }>;
     noteUsage(u: {

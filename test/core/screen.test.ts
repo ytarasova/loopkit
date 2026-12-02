@@ -50,7 +50,7 @@ test("status: verified only from a check on the focused work's evidence now; els
   await k.lk.check();
   expect(await said()).toStartWith("verified");
   k.files.set("src/a.ts", "2");                                                   // the work moved since: that check is not on it
-  expect(await said()).toBe(W.notVerified("unchecked"));
+  expect(await said()).toBe(W.NOT_VERIFIED);
   await k.lk.check();
   expect(await said()).toStartWith("verified");
   await k.lk.startIteration("a part with no judgement");                          // the focused work has none of its own

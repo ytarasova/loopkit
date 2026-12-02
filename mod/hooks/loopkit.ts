@@ -91,9 +91,10 @@ export const register: Register = (on, options) => {
       const start = Date.now(), u = e.usage;
       if (u) await lk.noteUsage({ tokens: u.input_tokens + u.output_tokens + u.cache_read_input_tokens + u.cache_creation_input_tokens, costUsd });
       await checking($);
-      const { send, status } = await lk.turnEnd();
-      // Findings the same as the last sent this session are not sent again, until the focused work turns clean.
-      if (!send && status?.check?.status === "clean") await unsent($, undefined);
+      const { send, ran, status } = await lk.turnEnd();
+      // Findings the same as the last sent are not sent again while they stay the findings. A run whose findings differ
+      // (none: its checks passed, whatever else the work's state) forgets the last sent, so a failure that returns is sent.
+      if (!send && ran) await unsent($, undefined);
       const fresh = !!send && await unsent($, send);
       if (fresh) $.prompt.submit({ text: send }).catch((x: Error) => log(proc, `prompt.submit refused: ${x.message}`));
       const page = await writePage($, lk, proc);
