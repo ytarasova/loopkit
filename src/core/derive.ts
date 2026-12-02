@@ -3,6 +3,7 @@ import { listed } from "./graph";
 import { capped, TURN_COST_BOUND_USD } from "./judge";
 import { current } from "./outcome";
 import type { Close, Decision, Evidence, Iteration, Judgement, Line, LkRecord, Outcome, Usage } from "./records";
+import { approved, judgeName, LINE, overLimit, sameFailure, VERIFIED } from "./words";
 
 export type Status = "clean" | "findings" | "stale" | "unchecked" | "not-yet";
 // by = the deciding judgement's id; speak = the model and person judgements that speak to it since its text was set,
@@ -28,9 +29,12 @@ export type Now = { hashes: Map<string, string | null>;   // keyed by evidence r
 
 const ORDER: Status[] = ["findings", "stale", "unchecked", "not-yet", "clean"];
 const worst = (ss: Status[]): Status => ORDER.find(s => ss.includes(s)) ?? "clean";
-/** Dollars as a person reads them: "$1,302.32". */
-export const usd = (n: number) => `$${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-export const judge = (j: Judgement) => j.judge.name.startsWith(j.judge.kind) ? j.judge.name : `${j.judge.kind} ${j.judge.name}`;
+export const judge = judgeName;
+/** A line's status, a judgement's or an iteration's, as the plain text says it: its mark and its word. */
+export const lineWord = (s: LineState["status"]) => `${LINE[s].mark} ${LINE[s].word}`;
+export const verifiedWord = (s: Status) => `${VERIFIED[s].mark} ${VERIFIED[s].word}`;
+/** What a judgement says of a line, in the line's words: delivered, contradicted, not yet. */
+export const saysWord = (s: "delivered" | "not-yet" | "contradicted") => LINE[s === "contradicted" ? "findings" : s].word;
 
 /** Per iteration and judge, the latest of `js`, in store order. */
 function latest(js: Judgement[], pos: Map<string, number>): Judgement[] {
@@ -150,7 +154,7 @@ export function derive(records: LkRecord[], now: Now): State {
       return [...by.values()].flatMap(js => {
         const three = js.slice(-3);
         const same = three.length === 3 && three[0]!.findings.length > 0 && three.every(j => j.findings.join("\n") === three[0]!.findings.join("\n"));
-        return same ? [off(three[2]!, `${title(id)}: ${judge(three[0]!)} gave the same findings three times running`)] : [];
+        return same ? [off(three[2]!, sameFailure(title(id), judge(three[0]!)))] : [];
       });
     }),
   ].sort((a, b) => b.at - a.at).map(({ iteration, text }) => ({ iteration, text }));
@@ -171,7 +175,7 @@ export function derive(records: LkRecord[], now: Now): State {
     ...(floorRun && floorRun.floor !== now.floor
       && !decisions.some(d => at(d.id) > at(floorRun.id) && d.about === "floor") ? ["the floor changed"] : []),
     ...(now.skipped ? [`${now.skipped} unreadable records`] : []),
-    ...suspect.map(u => `A turn was charged ${usd(u.costUsd)} — more than the ${usd(bound)} limit; check it`),
+    ...suspect.map(u => overLimit(u.costUsd, bound)),
   ];
 
   const done = o.approved && lines.every(l => l.status === "delivered")
@@ -228,23 +232,23 @@ function shown(records: LkRecord[], e: Evidence): string[] {
  */
 export function trace(state: State, records: LkRecord[]): string {
   const byId = new Map(records.map(r => [r.id, r]));
-  const where = (i: IterState) => `${i.closed?.as ?? "open"}, ${i.status}`;
+  const where = (i: IterState) => `${i.closed?.as === "done" ? "closed" : "open"}, ${verifiedWord(i.status)}`;
   const why = [
-    ...(state.outcome.approved ? [] : ["the outcome is not approved"]),
-    ...state.lines.filter(l => l.status !== "delivered").map(l => `${l.line.id} ${l.status}`),
+    ...(state.outcome.approved ? [] : [`the outcome is ${approved(false)}`]),
+    ...state.lines.filter(l => l.status !== "delivered").map(l => `${l.line.id} ${lineWord(l.status)}`),
     ...state.iterations.filter(i => i.used && !(i.closed?.as === "done" && i.status === "clean")).map(i => `${i.iteration.id} ${where(i)}`),
   ];
   const out = [state.done ? "Done" : `Not done: ${why.join("; ")}`, state.outcome.ask,
-    `  version ${state.outcome.id}, ${state.outcome.approved ? "approved" : "not approved"}`];
+    `  version ${state.outcome.id}, ${approved(state.outcome.approved)}`];
   const spoke = new Set<string>();
   for (const { line, status } of state.lines) {
-    out.push(`  ${line.id} ${line.text}: ${status}`);
+    out.push(`  ${line.id} ${line.text}: ${lineWord(status)}`);
     const speak = state.lines.find(l => l.line === line)!.speak.map(id => byId.get(id) as Judgement);
     for (const it of state.iterations.filter(i => i.used && speak.some(j => j.iteration === i.iteration.id))) {
       spoke.add(it.iteration.id);
       out.push(`    ${it.iteration.id} ${it.iteration.title}: ${where(it)}`);
       for (const j of speak.filter(j => j.iteration === it.iteration.id)) {
-        out.push(`      ${judge(j)} ${j.id}: ${j.status}, says ${j.lines.find(s => s.id === line.id)!.says}${j.unpinned ? `, unpinned: ${j.unpinned}` : ""}`);
+        out.push(`      ${judge(j)} ${j.id}: ${verifiedWord(j.status)}, says ${saysWord(j.lines.find(s => s.id === line.id)!.says)}${j.unpinned ? `, unpinned: ${j.unpinned}` : ""}`);
         for (const id of j.evidence) {
           const e = byId.get(id);
           out.push(...(e?.kind === "evidence" ? shown(records, e) : [`${id}: not readable`]).map(l => `        ${l}`));
@@ -254,7 +258,7 @@ export function trace(state: State, records: LkRecord[]): string {
   }
   const other = state.iterations.filter(i => i.used && !spoke.has(i.iteration.id));
   out.push("Other iterations", ...(other.length ? other.flatMap(i => [`  ${i.iteration.id} ${i.iteration.title}: ${where(i)}`,
-    ...i.judgements.map(id => byId.get(id) as Judgement).map(j => `    ${judge(j)} ${j.id}: ${j.status}`)]) : ["  (none)"]));
+    ...i.judgements.map(id => byId.get(id) as Judgement).map(j => `    ${judge(j)} ${j.id}: ${verifiedWord(j.status)}`)]) : ["  (none)"]));
   out.push("Closed, not used", ...(state.notUsed.length ? state.notUsed.map(n => `  ${n.iteration.id} ${n.iteration.title}: ${n.why}`) : ["  (none)"]));
   return out.join("\n");
 }

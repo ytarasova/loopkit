@@ -1,6 +1,6 @@
 import type { On } from "claude-code";
 import { expect, test } from "claude-code/testing";
-import { createLoopkit, gitArtifacts, gitRefsStore, readers, type Proc, type ProcResult } from "./core.js";
+import { BRAND, createLoopkit, ERROR, gitArtifacts, gitRefsStore, readers, words, type Proc, type ProcResult } from "./core.js";
 
 // The test kit runs no process: each test answers $.process.run from a fake git working folder at /repo, holding the
 // files given, its refs and objects in memory. Ids are not hex, so the store keeps no evidence tree.
@@ -140,6 +140,21 @@ test("mod: on an unchanged working state the findings are submitted once and the
   expect(seen.runs.filter(r => r.join(" ") === "bun test")).toHaveLength(1);
 });
 
+test("mod: the same findings are not sent again in a session, though the work changed; the status line still moves", async ($, on) => {
+  const repo = fakeRepo({ ".loopkit/config.json": FLOOR, "src/a.ts": "1" });
+  const seen = engine(on, repo);
+  await outside(repo).newItem("ask", ["one"]);
+  repo.world.tests = FAIL;
+  await $.turn.complete(turn);
+  repo.files["src/a.ts"] = "2";   // a new run, the same failure
+  await $.turn.complete(turn);
+  expect(seen.submitted).toHaveLength(1);
+  expect(seen.runs.filter(r => r.join(" ") === "bun test")).toHaveLength(2);
+  const ui = await $.ui.mount(STATUSLINE(160));
+  expect(await texts(ui)).toContain(words.NOT_VERIFIED);
+  await ui.unmount();
+});
+
 test("mod: a turn end leaves the working folder as it was; the page goes beside mod.log", async ($, on) => {
   const repo = fakeRepo({ ".loopkit/config.json": FLOOR, "src/a.ts": "1" });   // nothing here ignores .loopkit/
   engine(on, repo);
@@ -178,9 +193,13 @@ test("mod: a subagent's turn end is ignored", async ($, on) => {
 // The StatusLine as the terminal asks for it, `columns` wide.
 const STATUSLINE = (columns: number, maxRows = 3) => ({ plugin: "loopkit-mod", component: "StatusLine", requestId: "status", surface: "terminal",
   props: { text: null, isManaged: false, isWorking: false, maxRows, columns } }) as const;
-const texts = async (ui: { find(q: object): Promise<{ text?: string } | undefined> }) => (await ui.find({ type: "Text", text: /loopkit|\d\/\d/ }))?.text ?? "";
+type Found = { text?: string; props: Record<string, unknown> };
+type Mounted = { find(q: object): Promise<Found | undefined>; findAll(q: object): Promise<Found[]> };
+// A row's words, without the URLs a Link shows beside them where the surface cannot draw a link.
+const shown = (f: Found | undefined, links: Found[]) => links.reduce((t, l) => t.split(String(l.props.href)).join(""), f?.text ?? "");
+const texts = async (ui: Mounted) => shown(await ui.find({ type: "Text", text: /loopkit/ }), await ui.findAll({ type: "Link" }));
 
-test("mod: the status line shows the progress after each turn, its own row above the engine's, cut to the width", async ($, on) => {
+test("mod: the status line is loopkit's two rows, the counts linking into the report, above the engine's; cut to the width", async ($, on) => {
   const repo = fakeRepo({ "spec.md": "v1" });
   const seen = engine(on, repo);
   await outside(repo).newItem("ask", ["one", "two"]);
@@ -189,20 +208,24 @@ test("mod: the status line shows the progress after each turn, its own row above
   await $.turn.complete(turn);
   const wide = await $.ui.mount(STATUSLINE(160));
   const row = await texts(wide);
-  for (const part of ["loopkit", "1/2", "needs you 1", "check --"]) expect(row).toContain(part);
+  for (const part of [`${BRAND.mark} ${BRAND.name}`, words.done(1, 2), words.needYou(1)]) expect(row).toContain(part);
+  expect(shown(await wide.find({ type: "Text", text: /▸ ask/ }), await wide.findAll({ type: "Link" }))).toBe("  ▸ ask");   // the focus, its own row
+  const hrefs = (await wide.findAll({ type: "Link" })).map(l => String(l.props.href));
+  for (const anchor of ["#done-when", "#needs-you", "#verification", `#${(await outside(repo).focus()).iteration}`])
+    expect(hrefs.some(h => h.startsWith("file:///repo/.git/loopkit/report.html") && h.endsWith(anchor))).toBe(true);
   expect(await wide.find({ type: "Text", text: /engine/ })).toBeDefined();
   await wide.unmount();
-  const one = await $.ui.mount(STATUSLINE(160, 1));   // one row to spare: loopkit's alone
-  expect(await texts(one)).toContain("1/2");
-  expect(await one.find({ type: "Text", text: /engine/ })).toBeUndefined();
+  const one = await $.ui.mount(STATUSLINE(160, 1));   // one row to spare: loopkit's first row alone
+  expect(await texts(one)).toContain(words.done(1, 2));
+  expect(await one.find({ type: "Text", text: /engine|▸/ })).toBeUndefined();
   await one.unmount();
-  const narrow = await $.ui.mount(STATUSLINE(24));
+  const narrow = await $.ui.mount(STATUSLINE(36));
   const cut = await texts(narrow);
-  expect(cut).toContain("loopkit · needs you 1");
-  expect(cut).not.toContain("check");
-  expect(cut.length).toBeLessThanOrEqual(24);
+  expect(cut).toContain(words.needYou(1));
+  expect(cut).not.toContain(words.NOT_VERIFIED);
+  expect(cut.length).toBeLessThanOrEqual(36);
   await narrow.unmount();
-  expect(seen.status).toEqual([]);   // on the terminal the StatusLine row, not the pinned notice
+  expect(seen.status).toEqual([undefined]);   // on the terminal the pinned notice an earlier load left is cleared, once
   // The mod's first sight of the session: what it spent before is no item's.
   expect((await records(repo)).filter(r => r.kind === "usage")).toMatchObject([{ tokens: 120, costUsd: 0 }]);
   repo.world.costUsd = 1.25;
@@ -251,9 +274,9 @@ test("mod: a hook that throws sets the error status and passes through", async (
   repo.refs.set(`refs/loopkit/items/${o.item}`, "gone");   // the item's records cannot be read
   const done = await $.turn.complete(turn);
   const ui = await $.ui.mount(STATUSLINE(120));
-  expect(await texts(ui)).toContain("error (see /loopkit report)");
+  expect(await texts(ui)).toContain(ERROR);
   await ui.unmount();
-  expect(seen.status).toEqual([]);
+  expect(seen.status).toEqual([undefined]);   // only the clearing of an earlier load's notice: the error is loopkit's row
   expect(done.text).toBe("done");
 });
 

@@ -1,8 +1,9 @@
-import { type Mark, type Screen, type StatusFacts } from "../core/screen";
+import type { Mark, Screen, StatusFacts } from "../core/screen";
 export type Style = "bold" | "dim" | "green" | "red" | "yellow" | "magenta" | "cyan";
 export type Span = {
     text: string;
     style?: Style[];
+    href?: string;
 };
 export type Line = Span[];
 /** unicode: box drawing and status glyphs, no private-use (font) code points. ascii: seven-bit only. */
@@ -24,20 +25,29 @@ export declare const width: (s: string) => number;
  */
 export declare const clean: (s: string) => string;
 /**
- * A view laid out: its status line as the header, the title and meta, each block that has rows (a blank line apart),
+ * A local file as a file:// URL, each path segment percent-encoded (spaces, brackets, '#', '?'); undefined past the
+ * 2048 characters a terminal link takes.
+ */
+export declare const fileUrl: (path: string) => string | undefined;
+/**
+ * A screen laid out: its status line as the header, the title and meta, each block that has rows (a blank line apart),
  * and the counts as the footer. Nothing is wider than `width`.
  */
 export declare function render(v: Screen, o: Opts): Line[];
 /** The lines as text: SGR styles when `color`, else none at all. */
 export declare function ansi(lines: Line[], color: boolean): string;
-/** A duration, coarse: "<1m", "12m", "1h40m", "3d4h". */
-export declare const dur: (ms: number) => string;
-/** Time left, never more precise than it is: to 5 minutes under an hour, 10 under two days, else the hour. */
-export declare const rough: (ms: number) => string;
+/** Where verification stands, as the status line says it: verified 2m ago, verifying…, or not verified. */
+export declare function verification(s: StatusFacts, now: number): {
+    text: string;
+    style: Style[];
+};
 /**
- * The status line in `width` cells, never wrapped. Quiet while healthy: a count at zero is left out, and color shows
- * only where something asks for attention. Unknown is "--", never an old value. Parts are drawn in this order; when
- * they do not fit, whole parts go, the least kept first: pace, cost, focus, check, time left (or stuck), findings,
- * then the bar narrows to its count, then the count; the name, so the row is known, and what needs the owner go last.
+ * The status line: two rows. The first, "↻ loopkit  ▰▰▰▰▱ 8/10 done · ~2h left · not verified · 1 needs you", drops
+ * the verification first, then the time left, then the bar, when it does not fit; the time left shows only when known;
+ * what needs the owner stays, and the row is cut, never wrapped.
+ * The second is the focused iteration's title, whole, cut with an ellipsis only past the width. Each part links into
+ * the report page with `page`; a link changes no width.
  */
-export declare function statusLine(s: StatusFacts, o: Opts): Line;
+export declare function statusLine(s: StatusFacts, o: Opts & {
+    page?: string;
+}): Line[];

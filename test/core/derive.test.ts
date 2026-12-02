@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { runCommand } from "../../src/core/commands";
-import { derive, trace } from "../../src/core/derive";
+import { derive, lineWord, trace } from "../../src/core/derive";
+import { judgeName } from "../../src/core/words";
 import type { Evidence, LkRecord } from "../../src/core/records";
 import { FLOOR, kit, says } from "../support/kit";
 
@@ -163,7 +164,7 @@ test("trace: outcome, line, iteration, judgement, evidence, version, note, in th
   await k.lk.modelReview();
   const t = await k.lk.trace();
   let from = 0;
-  for (const p of ["Ship the thing", "d1", "build it", "model review", "commit:abc123", "abc123", "agent wrote 12 lines"]) {
+  for (const p of ["Ship the thing", "d1", "build it", judgeName({ judge: { kind: "model", name: "review" } }), "commit:abc123", "abc123", "agent wrote 12 lines"]) {
     const i = t.indexOf(p, from);
     expect(i).toBeGreaterThanOrEqual(0);
     from = i + p.length;
@@ -295,7 +296,7 @@ test("cli: trace prints the walk and turnEnd counts delivered lines", async () =
   k.world.answer = says({ d1: "delivered" });
   await k.lk.modelReview();
   const r = await runCommand(k.lk, ["trace"]);
-  expect(r).toMatchObject({ code: 0, text: expect.stringContaining("d1 one: delivered") });
+  expect(r).toMatchObject({ code: 0, text: expect.stringContaining(`d1 one: ${lineWord("delivered")}`) });
   expect((await k.lk.turnEnd()).status).toMatchObject({ delivered: 1, total: 1, findings: 0 });
 });
 test("state: with the vcs need unmet nothing is read: a judged line is stale and the floor is not claimed changed", async () => {

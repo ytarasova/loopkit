@@ -3,6 +3,7 @@ import { report } from "../../src/core/report";
 import { view } from "../../src/core/view";
 import { everyState } from "../support/fixture";
 import { kit } from "../support/kit";
+import { reworkRounds } from "../../src/core/words";
 
 const fixture = async () => {
   const k = await everyState();
@@ -87,7 +88,7 @@ test("view: the four numbers say what they count, and the timeline adds up the c
   expect(v.numbers.time.from).toBe(records[0]!.at);
   expect(v.numbers.cost.usd).toBeCloseTo(0.03);             // three model reviews, the close's among them
   expect(v.numbers.cost.label).toStartWith("model cost recorded");
-  expect(v.numbers.rework).toMatchObject({ findings: 1, notUsed: 1, label: "judgements with findings" });
+  expect(v.numbers.rework).toMatchObject({ findings: 1, notUsed: 1, label: reworkRounds(1) });
   expect(v.timeline.length).toBe(records.length);
   expect(v.timeline.at(-1)!.costUsd).toBeCloseTo(v.numbers.cost.usd);
   expect(v.timeline.map(t => t.costUsd)).toEqual([...v.timeline.map(t => t.costUsd)].sort((a, b) => a - b));

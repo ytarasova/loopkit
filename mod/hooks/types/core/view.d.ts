@@ -1,6 +1,7 @@
 import { type State, type Status } from "./derive";
 import { type Author, type Facts } from "./evidence";
 import type { Actor, Judgement, LkRecord, Says } from "./records";
+import { VOCABULARY } from "./words";
 type Who = {
     kind: Actor["kind"];
     name: string;
@@ -132,6 +133,7 @@ export type View = {
         costUsd: number;
         status?: string;
     }[];
+    words: typeof VOCABULARY;
 };
 /**
  * Everything the report shows, as data: the outcome, each line and the judgements that decide it, the iteration graph,

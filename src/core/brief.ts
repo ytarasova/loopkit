@@ -1,6 +1,7 @@
-import { usd, type IterState, type State, type Withdrawal } from "./derive";
+import { judge, lineWord, type IterState, type State } from "./derive";
 import { authorOf } from "./evidence";
 import type { Evidence, Judgement, LkRecord } from "./records";
+import { approved, done, findings as findingsWord, removedCharge, VERIFIED } from "./words";
 
 /** One line, at most 240 characters. */
 const one = (s: string) => {
@@ -8,15 +9,12 @@ const one = (s: string) => {
   return t.length > 240 ? `${t.slice(0, 239)}…` : t;
 };
 const REPORT = "loopkit report";
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-/** A record's time as a person reads it, in UTC: "2 Dec 01:31". */
-export const when = (at: string) => { const d = new Date(at); return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.toISOString().slice(11, 16)}`; };
-/** A withdrawal in plain words, as the report, the brief and the terminal show it: the charge removed, why, by whom, when. */
-export const withdrew = (w: Withdrawal) => `Removed a ${usd(w.usd)} charge: ${w.why} — by ${w.by}, ${when(w.at)}`;
+/** A withdrawal as the report, the brief and the terminal show it: a removed charge. */
+export const withdrew = removedCharge;
 /** The first n items as list lines, then how many more there are and the command that shows them. */
 const list = (items: string[], n: number, more: string) => !items.length ? ["(none)"]
   : [...items.slice(0, n).map(i => `- ${one(i)}`), ...(items.length > n ? [`- … ${items.length - n} more: ${more}`] : [])];
-const name = (j: Judgement) => j.judge.name.startsWith(j.judge.kind) ? j.judge.name : `${j.judge.kind} ${j.judge.name}`;
+const name = (j: Judgement) => judge(j);
 
 /**
  * What asks for attention on the open iterations: the open findings and what is unchecked, newest judgement first; and
@@ -83,7 +81,7 @@ export function placeOf(state: State, focused?: string) {
  */
 export function brief(state: State, records: LkRecord[], focused?: string): string {
   const o = state.outcome, pos = new Map(records.map((r, i) => [r.id, i]));
-  const label = (i: IterState) => `${i.iteration.id} ${i.iteration.title} (${i.status})`;
+  const label = (i: IterState) => `${i.iteration.id} ${i.iteration.title} (${VERIFIED[i.status].word})`;
   const { focused: f, above, next, root, also, short } = placeOf(state, focused);
   const C = BRIEF_CAPS;
   const where = [
@@ -104,7 +102,7 @@ export function brief(state: State, records: LkRecord[], focused?: string): stri
   const asked = o.ask.split("\n");
   const sections: Record<typeof BRIEF_ORDER[number], string[]> = {
     ask: ["## Ask", ...asked.slice(0, C.ask).map(l => l.slice(0, 240)), ...(asked.length > C.ask ? ["… (loopkit item show)"] : [])],
-    done: ["## Done when", ...list(state.lines.map(l => `${l.line.id} ${l.line.text}: ${l.status}`), C.done, "loopkit trace")],
+    done: ["## Done when", ...list(state.lines.map(l => `${l.line.id} ${l.line.text}: ${lineWord(l.status)}`), C.done, "loopkit trace")],
     needs: ["## Needs the owner", ...list(state.needsYou, C.needs, REPORT)],
     offCourse: ["## Off course, newest first", ...list(state.offCourse.slice(0, C.offCourse).map(x => x.text), C.offCourse, REPORT),
       ...(offIts ? [`- … ${state.offCourse.length - C.offCourse} more across ${offIts} iterations: ${REPORT}`] : [])],
@@ -118,7 +116,7 @@ export function brief(state: State, records: LkRecord[], focused?: string): stri
   };
   return [
     `# ${one(asked[0]!)}: ${state.done ? "done" : "not done"}`,
-    `item ${o.item}, outcome version ${o.id}, ${o.approved ? "approved" : "not approved"}; ${state.numbers.delivered}/${state.numbers.total} delivered, ${state.findings.length} findings`,
+    `item ${o.item}, outcome version ${o.id}, ${approved(o.approved)}; ${done(state.numbers.delivered, state.numbers.total)}, ${findingsWord(state.findings.length)}`,
     ...BRIEF_ORDER.flatMap(k => ["", ...sections[k]]),
   ].join("\n");
 }

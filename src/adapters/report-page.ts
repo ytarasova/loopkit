@@ -285,11 +285,13 @@ function plural(n, w, ws) { return n + " " + (n === 1 ? w : (ws || w + "s")); }
 function short(x) { return String(x).slice(0, 7); }
 
 // Status: label, tone, icon, and the filter group it belongs to.
+// The words are the vocabulary's (V.words, from words.ts); a line's "findings" is contradicted, a judgement's not verified.
+var W = V.words, cap = function (x) { return x.charAt(0).toUpperCase() + x.slice(1); };
 var ST = {
-  delivered: ["Delivered", "ok", "check", "done"], clean: ["Clean", "ok", "check", "done"],
-  findings: ["Findings", "bad", "alert", "attn"], stale: ["Stale", "warn", "clock", "attn"],
-  unchecked: ["Unchecked", "odd", "question", "attn"], "not-yet": ["Not yet", "none", "ring", "todo"],
-  "not-used": ["Not used", "off", "slash", "off"], conflict: ["Conflict", "bad", "alert", "attn"]
+  delivered: [cap(W.line.delivered.word), "ok", "check", "done"], clean: [cap(W.verified.clean.word), "ok", "check", "done"],
+  findings: [cap(W.verified.findings.word), "bad", "alert", "attn"], stale: [cap(W.line.stale.word), "warn", "clock", "attn"],
+  unchecked: [cap(W.verified.unchecked.word), "odd", "question", "attn"], "not-yet": [cap(W.line["not-yet"].word), "none", "ring", "todo"],
+  "not-used": [cap(W.mark["not-used"].word), "off", "slash", "off"], conflict: ["Conflict", "bad", "alert", "attn"]
 };
 function st(x) { return ST[x] || [x, "none", "ring", "todo"]; }
 function icon(name, cls) {
@@ -326,10 +328,7 @@ function dur(hours) {
   return (Math.round(hours / 2.4) / 10) + " days";
 }
 function usd(n) { return "$" + n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
-function judgeName(j) {
-  var n = j.judge.name.indexOf(j.judge.kind) === 0 ? j.judge.name : j.judge.kind + " " + j.judge.name;
-  return j.judge.kind === "person" ? "person review by " + j.by.name : n;
-}
+function judgeName(j) { return j.judge.kind === "check" ? j.judge.name : j.judge.kind === "person" ? W.judge.person + " (" + j.by.name + ")" : W.judge.model; }
 function itTitle(id) { return I[id] ? I[id].title : id; }
 function jStatus(j) { return j.status === "clean" && j.stale ? "stale" : j.status; }
 
@@ -369,7 +368,7 @@ function hero() {
       strip,
       h("div", { "class": "legend" }, ["delivered", "findings", "stale", "not-yet"].filter(function (k) { return counts[k]; })
         .map(function (k) { return h("span", { "class": "t-" + st(k)[1] }, icon(st(k)[2], "ico"), h("span", { style: "color:var(--muted)" }, st(k)[0] + " " + counts[k])); }))),
-    h("aside", { "class": "needs" + (needs.length ? " has" : ""), "aria-labelledby": "needs-h" },
+    h("aside", { id: "needs-you", "class": "needs" + (needs.length ? " has" : ""), "aria-labelledby": "needs-h" },
       h("h2", { id: "needs-h" }, h("span", { "class": needs.length ? "t-warn" : "t-ok" }, icon(needs.length ? "hand" : "check", "ico")),
         needs.length ? "Needs you" : "Nothing needs you"),
       h("p", { "class": "sub" }, needs.length ? plural(needs.length, "thing") + " only the owner can settle." : "No approval, decision or change is waiting on the owner."),
@@ -417,18 +416,18 @@ function numbers() {
   spark.addEventListener("pointerleave", function () { tip.style.display = "none"; dot.setAttribute("visibility", "hidden"); });
   var js = V.judgements.filter(function (j) { return j.judge.kind !== "check" || j.status !== "clean"; });
   var segs = V.lines.map(function (l) { return h("i", { style: "flex:1;height:6px;border-radius:3px;background:var(--" + ({ ok: "ok", bad: "bad", warn: "warn", none: "rule" })[st(l.status)[1]] + ")" }); });
-  return h("div", { "class": "numbers", role: "group", "aria-label": "The four numbers" },
+  return h("div", { id: "numbers", "class": "numbers", role: "group", "aria-label": "The four numbers" },
     h("div", { "class": "tile" }, h("h3", null, "Outcome"),
       h("div", { "class": "val" }, String(n.outcome.delivered), h("small", null, "of " + n.outcome.total)),
-      h("p", null, n.outcome.label + (V.findings.length ? "; " + plural(V.findings.length, "open finding") : "")),
+      h("p", null, n.outcome.label + (V.findings.length ? "; " + plural(V.findings.length, "finding") : "")),
       h("div", { style: "display:flex;gap:3px;margin-top:14px" }, segs)),
     h("div", { "class": "tile" }, h("h3", null, "Time"), h("div", { "class": "val" }, dur(n.time.hours)),
       h("p", null, n.time.label), n.time.from ? h("p", { style: "margin-top:10px" }, when(n.time.from) + " to " + when(n.time.to)) : null),
     costTile,
-    h("div", { "class": "tile" }, h("h3", null, "Rework"), h("div", { "class": "val" }, String(n.rework.findings), h("small", null, n.rework.findings === 1 ? "judgement" : "judgements")),
-      h("p", null, "with findings; " + plural(n.rework.notUsed, "iteration") + " closed not used"),
+    h("div", { "class": "tile" }, h("h3", null, "Rework"), h("div", { "class": "val" }, String(n.rework.findings), h("small", null, n.rework.label.replace(/^\d+ /, ""))),
+      h("p", null, plural(n.rework.notUsed, "iteration") + " " + W.mark["not-used"].word),
       h("div", { "class": "dots", role: "img", "aria-label": "Each model, person and failing check judgement in order, by status" },
-        js.map(function (j) { return h("i", { "class": j.status, title: judgeName(j) + ": " + j.status + ", " + itTitle(j.iteration) }); }))));
+        js.map(function (j) { return h("i", { "class": j.status, title: judgeName(j) + ": " + st(j.status)[0].toLowerCase() + ", " + itTitle(j.iteration) }); }))));
 }
 
 // ---------- Pieces: judgements and evidence ----------
@@ -808,7 +807,7 @@ app.textContent = "";
 add(app, [h("a", { "class": "skip", href: "#done-when" }, "Skip to the done-when lines"), hero(),
   h("div", { "class": "wrap" }, numbers()), bar(),
   h("main", { "class": "wrap", id: "main" }, doneWhen(), attention(), iterations(), verification(), evidence(), decisions(), offCourse(),
-    h("footer", null, "Drawn from the work item's records by loopkit report. Time is " + V.numbers.time.label + "; cost is " + V.numbers.cost.label + "; rework counts " + V.numbers.rework.label + "."))]);
+    h("footer", null, "Drawn from the work item's records by loopkit report. Time is " + V.numbers.time.label + "; cost is " + V.numbers.cost.label + "; rework: " + V.numbers.rework.label + "."))]);
 drawGutter();
 var frame;
 addEventListener("resize", function () { cancelAnimationFrame(frame); frame = requestAnimationFrame(drawGutter); });
@@ -816,6 +815,19 @@ var firstOpen = order.filter(function (i) { return i.used && !i.closed && i.pare
 if (firstOpen) selectIt(firstOpen.id);
 var firstBad = V.lines.filter(function (l) { return l.status !== "delivered"; })[0];
 if (firstBad && doc.getElementById(safe("line-" + firstBad.id))) doc.getElementById(safe("line-" + firstBad.id)).open = true;
+// A link into the page (the status line's: #needs-you, #done-when, #attention, #numbers, #verification, or an
+// iteration's id) opens what it names: the iteration's panel, a closed details, or the section, scrolled to. The page
+// is drawn after the browser looked for the anchor, so it is looked for again here.
+function follow() {
+  var want = decodeURIComponent(location.hash.slice(1)), el;
+  if (I[want]) { selectIt(want); el = doc.getElementById("iterations"); }
+  else el = want ? doc.getElementById(want) : null;
+  if (!el) return;
+  if (el.tagName === "DETAILS") el.open = true;
+  el.scrollIntoView();
+}
+follow();
+addEventListener("hashchange", follow);
 var was = [];
 addEventListener("beforeprint", function () { was = []; doc.querySelectorAll("details").forEach(function (d) { was.push([d, d.open]); d.open = true; }); });
 addEventListener("afterprint", function () { was.forEach(function (x) { x[0].open = x[1]; }); });

@@ -1,7 +1,8 @@
 import { attention, withdrew } from "./brief";
-import { trace, type IterState, type State } from "./derive";
+import { lineWord, trace, verifiedWord, type IterState, type State } from "./derive";
 import type { LkRecord } from "./records";
 import { view } from "./view";
+import { approved, done, findings as findingsWord, MARK, reworkRounds, usd } from "./words";
 
 type Item = { text: string; depth: number };
 type Section = { title: string; quote?: string; items: Item[]; pre?: string };
@@ -13,8 +14,8 @@ const plural = (n: number, s: string) => `${n} ${s}${n === 1 ? "" : "s"}`;
 /** The iteration graph from the root down, each under its first parent; the others it is under named. */
 function progress(state: State): Item[] {
   const under = (id?: string) => state.iterations.filter(i => i.iteration.parents[0] === id);
-  const where = (i: IterState) => i.closed?.as === "not-used" ? `not used: ${i.closed.why ?? ""}`
-    : `${i.closed?.as ?? "open"}, ${i.status}${i.used ? "" : ", not used"}`;
+  const where = (i: IterState) => i.closed?.as === "not-used" ? `${MARK["not-used"].word}: ${i.closed.why ?? ""}`
+    : `${i.closed?.as === "done" ? "closed" : "open"}, ${verifiedWord(i.status)}${i.used ? "" : `, ${MARK["not-used"].word}`}`;
   const walk = (i: IterState, depth: number): Item[] => [
     { text: `${i.iteration.id} ${i.iteration.title}: ${where(i)}${i.iteration.parents.length > 1 ? ` (also under ${i.iteration.parents.slice(1).join(", ")})` : ""}`, depth },
     ...under(i.iteration.id).flatMap(c => walk(c, depth + 1)),
@@ -29,9 +30,9 @@ function sections(state: State, records: LkRecord[]): Section[] {
   const decided = [...state.decisions.map(d => ({ id: d.id, text: `${d.about}: ${d.what}; why: ${d.why ?? "(none given)"} (by ${d.by.name}, ${d.id})` })),
     ...state.withdrawals.map(w => ({ id: w.id, text: withdrew(w) }))].sort((a, b) => pos.get(b.id)! - pos.get(a.id)!);
   return [
-    { title: `Outcomes: ${n.delivered} of ${n.total} delivered, ${state.done ? "done" : "not done"}`, quote: o.ask,
-      items: flat([`item ${o.item}, outcome version ${o.id}, ${o.approved ? "approved" : "not approved"}`,
-        ...state.lines.map(l => `${l.line.id} ${l.line.text}: ${l.status}`)]) },
+    { title: `Outcomes: ${done(n.delivered, n.total)}`, quote: o.ask,
+      items: flat([`item ${o.item}, outcome version ${o.id}, ${approved(o.approved)}`,
+        ...state.lines.map(l => `${l.line.id} ${l.line.text}: ${lineWord(l.status)}`)]) },
     { title: "Needs you", items: flat(state.needsYou) },
     { title: "Off course, newest first", items: flat(state.offCourse.map(x => x.text)) },
     { title: "Progress", items: progress(state) },
@@ -40,10 +41,10 @@ function sections(state: State, records: LkRecord[]): Section[] {
       pre: trace(state, records) },
     { title: "Decisions, newest first", items: flat(decided.map(d => d.text)) },
     { title: "Numbers", items: flat([
-      `Outcome: ${n.delivered} of ${n.total} lines delivered, ${plural(state.findings.length, "open finding")}`,
-      `Rework: ${n.rework.notUsed} not used, ${plural(n.rework.findingRounds, "finding round")}`,
+      `Outcome: ${done(n.delivered, n.total)}, ${findingsWord(state.findings.length)}`,
+      `Rework: ${reworkRounds(n.rework.findingRounds)}, ${n.rework.notUsed} ${MARK["not-used"].word}`,
       `Time: ${n.hours.toFixed(1)} hours ${state.done ? "to done" : "so far"}`,
-      `Cost: $${n.costUsd.toFixed(2)}`]) },
+      `Cost: ${usd(n.costUsd)}`]) },
   ];
 }
 

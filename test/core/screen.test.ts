@@ -46,7 +46,6 @@ test("stuck: past the threshold since the last delivered line, else since the st
   const s = statusFacts(stateAt(none, 0.5), none, "i-1");
   expect(stuck(s, T0 + 0.5 * H)).toBe(false);
   expect(s).toMatchObject({ delivered: 0, total: 4, findings: 0, focus: { id: "i-1", title: "root" } });
-  expect(s.linesPerHour).toBeUndefined();
   const all = item([["d1", 1], ["d2", 1]], 2);
   expect(stuck({ ...statusFacts(stateAt(all, 1), all, "i-1"), done: true }, T0 + 10 * H)).toBe(false);
 });
@@ -65,5 +64,5 @@ test("screens: the outcome, the brief and the trace as data, what needs the owne
   const t = traceScreen(state, records);
   const tree = t.blocks.find(x => x.tree)!;
   expect(tree.rows.map(r => r.depth)).toEqual([0, 1, 2, 3, 0, 1, 2, 3]);
-  expect((await k.lk.screen("item")).status).toMatchObject({ delivered: 0, total: 2, findings: 2, needsYou: 1, rework: { rounds: 1, repeating: false } });
+  expect((await k.lk.screen("item")).status).toMatchObject({ delivered: 0, total: 2, findings: 2, needsYou: 1 });
 });

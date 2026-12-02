@@ -4,6 +4,7 @@ import { runCommand } from "../../src/core/commands";
 import { view } from "../../src/core/view";
 import { everyState } from "../support/fixture";
 import { kit, says } from "../support/kit";
+import { VOCABULARY } from "../../src/core/words";
 
 const scripts = (page: string) => [...page.matchAll(/<script([^>]*)>([\s\S]*?)<\/script>/g)].map(m => ({ attrs: m[1]!, body: m[2]! }));
 
@@ -54,4 +55,14 @@ test("page: with no page port, a page is refused", async () => {
   await expect(k.lk.report("html")).rejects.toThrow("report --html: no page renderer is wired here");
   expect((await runCommand(k.lk, ["report", "--html"])).code).toBe(1);
   expect(await k.lk.report("md")).toStartWith("# Outcomes");
+});
+
+test("page: the status line's anchors are there, and a link into the page opens what it names", async () => {
+  const k = kit({ page: reportPage });
+  await k.lk.newItem("ask", ["one"]);
+  const page = await k.lk.report("html");
+  for (const id of ["needs-you", "numbers"]) expect(page).toContain(`id: "${id}"`);
+  for (const id of ["done-when", "attention", "verification", "iterations"]) expect(page).toContain(`section("${id}"`);
+  expect(page).toContain('addEventListener("hashchange", follow)');
+  expect(JSON.parse(scripts(page)[0]!.body).words).toEqual(JSON.parse(JSON.stringify(VOCABULARY)));   // the labels' words
 });

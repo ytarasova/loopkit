@@ -1,5 +1,6 @@
 import { afterAll, expect, test } from "bun:test";
 import { brief } from "../../src/core/brief";
+import { done, judgeName, LINE } from "../../src/core/words";
 import { runCommand } from "../../src/core/commands";
 import { AGENT, kit, PERSON, says } from "../support/kit";
 import { removeTempRepos, tempRepo } from "../support/repo";
@@ -19,7 +20,7 @@ test("brief: a new process with only the repo gets the ask, line status, open fi
   repo.write("spec.md", "v1"); await a.addEvidence("spec.md");
   await repoKit(repo.cwd, AGENT, says({ d1: "delivered", d2: "contradicted" }, { findings: ["no email is sent"] })).modelReview();
   const text = await repoKit(repo.cwd).brief();                        // nothing carried over but the repo
-  for (const p of [ask, "d1", "delivered", "d2", "no email is sent", "use refs", "they travel with the repo", "fixture-agent",
+  for (const p of [ask, "d1", done(0, 2), `d2 an email is sent: ${LINE.findings.mark} ${LINE.findings.word}`, "no email is sent", "use refs", "they travel with the repo", "fixture-agent",
     "try plain files", "refs are simpler", "loopkit iter close --done"]) expect(text).toContain(p);
 });
 
@@ -107,7 +108,7 @@ test("brief: stale evidence and work judged unpinned are listed to look at again
   k.files.set("spec.md", "v2");
   const text = await k.lk.brief();
   expect(text).toMatch(/: stale: evidence judged here changed since; add it again/);
-  expect(text).toContain("model review judged unpinned work (uncommitted changes)");
+  expect(text).toContain(`${judgeName({ judge: { kind: "model", name: "review" } })} judged unpinned work (uncommitted changes)`);
 });
 
 test("brief: a judgement id the records do not hold is left out, not thrown on", async () => {

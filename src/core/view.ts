@@ -2,6 +2,7 @@ import { attention } from "./brief";
 import { unpinned, type State, type Status } from "./derive";
 import { authorOf, factsOf, type Author, type Facts } from "./evidence";
 import type { Actor, Evidence, Judgement, LkRecord, Says } from "./records";
+import { done, reworkRounds, VOCABULARY } from "./words";
 
 type Who = { kind: Actor["kind"]; name: string };
 export type ViewProvenance = ({ source: string } & Facts) | { source: string; note: string } | "unchecked";
@@ -33,6 +34,7 @@ export type View = {
     cost: { usd: number; withdrawnUsd: number; overBound: State["overBound"]; label: string };
     rework: { findings: number; notUsed: number; label: string } };
   timeline: { at: string; kind: LkRecord["kind"]; iteration?: string; costUsd: number; status?: string }[];   // per record; costUsd adds up, withdrawn usage left out
+  words: typeof VOCABULARY;             // the status words the page draws its labels from (words.ts)
 };
 
 const who = (a: Actor): Who => ({ kind: a.kind, name: a.name });
@@ -81,17 +83,18 @@ export function view(state: State, records: LkRecord[]): View {
     withdrawals: state.withdrawals,
     needsYou: state.needsYou, offCourse: state.offCourse, findings: state.findings, look,
     numbers: {
-      outcome: { delivered: n.delivered, total: n.total, label: "done-when lines delivered" },
+      outcome: { delivered: n.delivered, total: n.total, label: done(n.delivered, n.total) },
       time: { hours: n.hours, ...(records.length && { from: records[0]!.at, to: new Date(Date.parse(records[0]!.at) + n.hours * 3600000).toISOString() }),
         label: state.done ? "from the first record to done" : "since the first record" },
       cost: { usd: n.costUsd, withdrawnUsd: state.withdrawals.reduce((x, w) => x + w.usd, 0), overBound: state.overBound,
         label: "model cost recorded; work without a recorded cost is not in it" },
-      rework: { findings: n.rework.findingRounds, notUsed: n.rework.notUsed, label: "judgements with findings" } },
+      rework: { findings: n.rework.findingRounds, notUsed: n.rework.notUsed, label: reworkRounds(n.rework.findingRounds) } },
     timeline: records.map(r => {
       cost += r.kind === "judgement" || (r.kind === "usage" && !withdrawn.has(r.id)) ? r.costUsd ?? 0 : 0;
       const iteration = r.kind === "iteration" ? r.id : "iteration" in r ? r.iteration : undefined;
       const status = r.kind === "judgement" ? r.status : r.kind === "close" ? r.as : undefined;
       return { at: r.at, kind: r.kind, ...(iteration && { iteration }), costUsd: cost, ...(status && { status }) };
     }),
+    words: VOCABULARY,
   };
 }

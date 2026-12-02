@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
-import { ansi, render, statusLine, width, type Line } from "../../src/adapters/terminal";
+import { ansi, fileUrl, render, statusLine, width, type Line } from "../../src/adapters/terminal";
 import type { StatusFacts, Screen } from "../../src/core/screen";
+import * as W from "../../src/core/words";
 
 const plain = (ls: Line[]) => ansi(ls, false);
 const NOW = Date.parse("2026-12-01T12:00:00Z");
@@ -38,44 +39,50 @@ test("terminal: a tree block draws its guides from each row's depth", () => {
     .toEqual(["  d1", "  ├─ i1", "  │  ├─ j1", "  │  └─ j2", "  └─ i2"]);
 });
 
-const S: StatusFacts = { delivered: 8, total: 10, needsYou: 1, findings: 2, costUsd: 16.62, costPerHour: 3.1, linesPerHour: 0.4,
-  focus: { id: "i-1", title: "Task 11b: Colored, structured terminal output" }, check: { status: "clean", at: new Date(NOW - 4 * 60000).toISOString() },
-  etaMs: 100 * 60000, progressAt: new Date(NOW - 10 * 60000).toISOString(), done: false, rework: { rounds: 0, repeating: false } };
-const line = (s: StatusFacts, w: number) => ansi([statusLine(s, { width: w, now: NOW })], false);
+const TITLE = "Task 11b: Colored, structured terminal output";
+const S: StatusFacts = { delivered: 8, total: 10, needsYou: 1, findings: 2, costUsd: 16.62,
+  focus: { id: "i-1", title: TITLE }, check: { status: "clean", at: new Date(NOW - 4 * 60000).toISOString() },
+  etaMs: 100 * 60000, progressAt: new Date(NOW - 10 * 60000).toISOString(), done: false };
+const rows = (s: StatusFacts, w: number, page?: string) => ansi(statusLine(s, { width: w, now: NOW, ...(page && { page }) }), false).split("\n");
 
-test("status line: every part when it fits; at zero a count is left out; unknown is --", () => {
-  expect(line(S, 200)).toBe("◆ loopkit · needs you 1 · ▰▰▰▰▱ 8/10 · 2 findings · ~1h40m · check ✓ 4m ago · ▸ Task 11b: Colored, stru… · $16.62 ($3.10/h) · 0.4 lines/h");
-  const quiet = line({ ...S, needsYou: 0, findings: 0, check: undefined, etaMs: undefined }, 200);
-  expect(quiet).not.toContain("needs you");
-  expect(quiet).not.toContain("finding");
-  expect(quiet).toContain("eta --");
-  expect(quiet).toContain("check --");
-  const idle = { ...S, progressAt: new Date(NOW - 52 * 60000).toISOString() };
-  expect(line(idle, 200)).toContain("stuck 52m");   // from the time drawn: the same facts an hour on say so
-  expect(line(idle, 200)).not.toContain("~1h40m");
-  expect(line(S, 200)).not.toContain("stuck");
-  expect(ansi([statusLine(S, { width: 200, now: NOW + 3600000 })], false)).toContain("stuck 1h10m");
-  expect(line({ ...idle, done: true }, 200)).not.toContain("stuck");
+test("status line: two rows, the counts then the focus, in the vocabulary's words; cost and history are the report's", () => {
+  expect(rows(S, 200)).toEqual([`↻ loopkit  ▰▰▰▰▱ ${W.done(8, 10)} · ${W.left(100 * 60000)} · ${W.NOT_VERIFIED} · ${W.needYou(1)}`, `  ▸ ${TITLE}`]);
+  expect(W.left(100 * 60000)).toBe("~1h40m left");
+  expect(rows({ ...S, etaMs: undefined }, 200)[0]).not.toContain("left");   // unknown: left out, not "--"
+  expect(rows({ ...S, findings: 0 }, 200)[0]).toContain(W.verified(W.ago(4 * 60000)));
+  expect(rows({ ...S, findings: 0, check: { status: "running", at: new Date(NOW).toISOString() } }, 200)[0]).toContain(W.VERIFYING);
+  expect(rows({ ...S, findings: 0, check: { status: "unchecked", at: new Date(NOW).toISOString() } }, 200)[0]).toContain(W.notVerified("unchecked"));
+  expect(rows({ ...S, needsYou: 0 }, 200)[0]).not.toContain(W.needYou(0));   // at zero, left out
+  expect(rows({ ...S, needsYou: 2 }, 200)[0]).toContain(W.needYou(2));
+  const all = rows(S, 200).join("\n");
+  for (const gone of ["$", "no progress", "rework"]) expect(all).not.toContain(gone);
+  expect(rows({ ...S, focus: undefined }, 200)).toHaveLength(1);
 });
 
-test("status line: narrowing drops whole parts, pace first and what needs the owner last; never wider than asked", () => {
-  const order = ["lines/h", "$16.62", "Task 11b", "check", "~1h40m", "2 findings", "▰", "8/10", "◆ loopkit", "needs you"];
-  let gone = 0;
-  for (let w = 200; w >= 8; w--) {
-    const l = line(S, w);
-    expect(width(l)).toBeLessThanOrEqual(w);
-    const missing = order.filter(p => !l.includes(p)).length;
-    expect(order.slice(0, missing).every(p => !l.includes(p))).toBe(true);   // the missing ones are a prefix of the order
-    gone = Math.max(gone, missing);
-  }
-  expect(gone).toBeGreaterThanOrEqual(8);
-  expect(line(S, 120)).toContain("◆ loopkit");
-  expect(line(S, 24)).toBe("◆ loopkit · needs you 1");   // the name stays until the narrowest
-  expect(line(S, 120)).not.toContain("$16.62");
-  expect(line(S, 12)).toBe("needs you 1");
-  const colored = ansi([statusLine(S, { width: 200, now: NOW })], true);
-  expect(colored).toContain("\x1b[31m2 findings");
-  expect(ansi([statusLine(S, { width: 200, now: NOW, charset: "ascii" })], false)).toMatch(/^[\x00-\x7f]*$/);
+test("status line: narrowing drops the verification, then the time left, then the bar; what needs the owner stays; never wider than asked", () => {
+  expect(rows(S, 54)[0]).toBe(`↻ loopkit  ▰▰▰▰▱ ${W.done(8, 10)} · ${W.left(100 * 60000)} · ${W.needYou(1)}`);
+  expect(rows(S, 45)[0]).toBe(`↻ loopkit  ▰▰▰▰▱ ${W.done(8, 10)} · ${W.needYou(1)}`);
+  expect(rows(S, 38)[0]).toBe(`↻ loopkit  ${W.done(8, 10)} · ${W.needYou(1)}`);
+  for (let w = 200; w >= 12; w--) for (const r of rows(S, w)) expect(width(r)).toBeLessThanOrEqual(w);
+  expect(rows(S, 30)[1]).toBe("  ▸ Task 11b: Colored, struct…");   // the focus row is cut only past the width
+  expect(rows(S, 160)[1]).toBe(`  ▸ ${TITLE}`);
+  const colored = ansi(statusLine(S, { width: 200, now: NOW }), true);
+  expect(colored).toContain(`\x1b[31m${W.NOT_VERIFIED}`);
+  expect(colored).toContain(`\x1b[33m${W.needYou(1)}`);
+  expect(ansi(statusLine(S, { width: 200, now: NOW, charset: "ascii" }), false)).toMatch(/^[\x00-\x7f]*$/);
+});
+
+test("status line: each part links into the report page; a link changes no width", () => {
+  const page = "file:///repo/.git/loopkit/report.html";
+  const line = statusLine(S, { width: 200, now: NOW, page });
+  const href = (text: string) => line.flat().find(s => s.text.includes(text))?.href;
+  expect(href(W.done(8, 10))).toBe(`${page}#done-when`);
+  expect(href(W.NOT_VERIFIED)).toBe(`${page}#attention`);
+  expect(href(W.needYou(1))).toBe(`${page}#needs-you`);
+  expect(href(TITLE)).toBe(`${page}#i-1`);
+  expect(rows(S, 200, page)).toEqual(rows(S, 200));
+  expect(fileUrl("/a b/[x]#?/report.html")).toBe("file:///a%20b/%5Bx%5D%23%3F/report.html");
+  expect(fileUrl(`/${"x".repeat(2100)}`)).toBeUndefined();
 });
 
 test("terminal: no control character in record text reaches the screen, color on or off", () => {
@@ -85,7 +92,7 @@ test("terminal: no control character in record text reaches the screen, color on
   const s = { ...S, focus: { id: "i-1", title: bad } };
   for (const color of [false, true]) {
     const out = [ansi(render(v, { width: 60, now: NOW }), color), ansi(render({ ...v, status: s }, { width: 200, now: NOW }), color),
-      ansi([statusLine(s, { width: 200, now: NOW })], color)].join("\n");
+      ansi(statusLine(s, { width: 200, now: NOW }), color)].join("\n");
     const left = color ? out.replace(/\x1b\[[0-9;]*m/g, "") : out;   // only our own SGR codes, when coloring
     expect(left).not.toMatch(/[\x00-\x09\x0b-\x1f\x7f-\x9f]/);
     expect(left).toContain("evil[2J]0;ownedtitle31m tab");

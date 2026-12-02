@@ -1,9 +1,8 @@
-import { type IterState, type State, type Withdrawal } from "./derive";
+import { type IterState, type State } from "./derive";
 import type { LkRecord } from "./records";
-/** A record's time as a person reads it, in UTC: "2 Dec 01:31". */
-export declare const when: (at: string) => string;
-/** A withdrawal in plain words, as the report, the brief and the terminal show it: the charge removed, why, by whom, when. */
-export declare const withdrew: (w: Withdrawal) => string;
+import { removedCharge } from "./words";
+/** A withdrawal as the report, the brief and the terminal show it: a removed charge. */
+export declare const withdrew: typeof removedCharge;
 /**
  * What asks for attention on the open iterations: the open findings and what is unchecked, newest judgement first; and
  * evidence to look at again: stale judgements, work judged unpinned, and provenance that conflicts with the records.

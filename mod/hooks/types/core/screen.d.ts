@@ -51,14 +51,11 @@ export type StatusFacts = {
     etaMs?: number;
     progressAt: string;
     done: boolean;
-    linesPerHour?: number;
-    costPerHour?: number;
-    rework: {
-        rounds: number;
-        repeating: boolean;
-    };
 };
-/** The outcome as a person reads it before approving; with a state, each line's status too. */
+/**
+ * The outcome as a person reads it before approving. With a state, each line's status too, and what needs the owner
+ * is the state's list, the one the status line counts; without one, only the approval.
+ */
 export declare function outcomeScreen(o: Outcome, state?: State): Screen;
 /** The brief, as the person reads it at a terminal: the brief's sections, each capped as the brief caps them. */
 export declare function briefScreen(state: State, records: LkRecord[], focused?: string): Screen;

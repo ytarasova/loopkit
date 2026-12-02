@@ -1,4 +1,5 @@
-import { attention, BRIEF_CAPS, BRIEF_ORDER, CONTINUE, placeOf, withdrew } from "./brief";
+import { attention, BRIEF_CAPS, BRIEF_ORDER, CONTINUE, placeOf } from "./brief";
+import { approved, done, findings as findingsWord, LINE, MARK, needYou, removedCharge, reworkRounds, usd, VERIFIED } from "./words";
 import type { Doctor } from "./connectors";
 import { judge, unpinned, type IterState, type State, type Status } from "./derive";
 import { authorOf, factsOf } from "./evidence";
@@ -21,15 +22,15 @@ export type Screen = { title: string; meta: Chip[]; counts: Chip[]; blocks: Bloc
  */
 export type StatusFacts = { delivered: number; total: number; needsYou: number; findings: number; costUsd: number;
   focus?: { id: string; title: string }; check?: { status: "clean" | "findings" | "unchecked" | "running"; at: string };
-  etaMs?: number; progressAt: string; done: boolean; linesPerHour?: number; costPerHour?: number;
-  rework: { rounds: number; repeating: boolean } };   // progressAt: the latest delivered line or iteration closed done, else the start
+  etaMs?: number; progressAt: string; done: boolean;
+};   // progressAt: the latest delivered line or iteration closed done, else the start
 
 const STATUS: Record<Status | "delivered", Mark> = { clean: "delivered", delivered: "delivered", findings: "findings", stale: "stale", unchecked: "unchecked", "not-yet": "not-yet" };
 const plural = (n: number, s: string) => `${n} ${s}${n === 1 ? "" : "s"}`;
 const one = (s: string) => s.replace(/\s*\n\s*/g, " / ").trim();
 /** An iteration's mark: closed not used, else its derived status. */
 const iterMark = (i: IterState): Mark => i.closed?.as === "not-used" || !i.used ? "not-used" : STATUS[i.status];
-const where = (i: IterState) => i.closed?.as === "not-used" ? "not used" : `${i.closed?.as ?? "open"}, ${i.status}`;
+const where = (i: IterState) => i.closed?.as === "not-used" ? MARK["not-used"].word : `${i.closed?.as === "done" ? "closed" : "open"}, ${VERIFIED[i.status].word}`;
 /** At most n rows, then one saying how many more and the command that shows them. */
 const cap = (rows: Row[], n: number | undefined, more: string): Row[] => n === undefined || rows.length <= n ? rows
   : [...rows.slice(0, n), { mark: "info", text: `… ${rows.length - n} more`, note: more }];
@@ -43,11 +44,11 @@ function head(state: State): Pick<Screen, "title" | "meta" | "counts"> {
   const o = state.outcome, n = state.numbers;
   return {
     title: one(o.ask.split("\n")[0]!),
-    meta: [{ text: o.item }, { text: `version ${o.id}` }, o.approved ? { mark: "delivered", text: "approved" } : { mark: "needs-you", text: "not approved" }],
+    meta: [{ text: o.item }, { text: `version ${o.id}` }, o.approved ? { mark: "delivered", text: approved(true) } : { mark: "needs-you", text: approved(false) }],
     counts: [
-      { mark: n.delivered === n.total ? "delivered" : "not-yet", text: `${n.delivered}/${n.total} delivered` },
-      { mark: state.findings.length ? "findings" : "info", text: plural(state.findings.length, "finding") },
-      { mark: state.needsYou.length ? "needs-you" : "info", text: `${state.needsYou.length} needs you` },
+      { mark: n.delivered === n.total ? "delivered" : "not-yet", text: done(n.delivered, n.total) },
+      { mark: state.findings.length ? "findings" : "info", text: findingsWord(state.findings.length) },
+      { mark: state.needsYou.length ? "needs-you" : "info", text: needYou(state.needsYou.length) },
       state.done ? { mark: "delivered", text: "done" } : { mark: "not-yet", text: "not done" },
     ],
   };
@@ -56,16 +57,23 @@ function head(state: State): Pick<Screen, "title" | "meta" | "counts"> {
 const askRest = (o: Outcome): Block[] => o.ask.includes("\n") ? [{ title: "Ask", rows: o.ask.split("\n").slice(1).filter(Boolean).map(text => ({ text })) }] : [];
 const doneWhen = (state: State): Block => ({ title: "Done when", rows: state.lines.map(l => ({ mark: STATUS[l.status], cols: [l.line.id], text: l.line.text })) });
 
-/** The outcome as a person reads it before approving; with a state, each line's status too. */
+/**
+ * The outcome as a person reads it before approving. With a state, each line's status too, and what needs the owner
+ * is the state's list, the one the status line counts; without one, only the approval.
+ */
 export function outcomeScreen(o: Outcome, state?: State): Screen {
   const approve = `loopkit item approve --version ${o.id}`;
+  const needs: Block[] = state ? [needsBlock(state, undefined)]
+    : o.approved ? [] : [{ title: "Needs you", rows: [{ mark: "needs-you", text: "the owner approves this version from their own terminal", note: approve }] }];
   return {
     ...(state ? head(state) : { title: one(o.ask.split("\n")[0]!), counts: [],
-      meta: [{ text: o.item }, { text: `version ${o.id}` }, o.approved ? { mark: "delivered", text: "approved" } : { mark: "needs-you", text: "not approved" }] }),
-    blocks: [...(o.approved ? [] : [{ title: "Needs you", rows: [{ mark: "needs-you" as const, text: "the owner approves this version from their own terminal", note: approve }] }]),
-      ...askRest(o), state ? doneWhen(state) : { title: "Done when", rows: o.lines.map(l => ({ cols: [l.id], text: l.text })) }],
+      meta: [{ text: o.item }, { text: `version ${o.id}` }, o.approved ? { mark: "delivered", text: approved(true) } : { mark: "needs-you", text: approved(false) }] }),
+    blocks: [...needs, ...askRest(o), state ? doneWhen(state) : { title: "Done when", rows: o.lines.map(l => ({ cols: [l.id], text: l.text })) }],
   };
 }
+/** What needs the owner: the state's list, every Needs you shows, capped at `n`. */
+const needsBlock = (state: State, n: number | undefined): Block =>
+  ({ title: "Needs you", rows: cap(state.needsYou.map(text => ({ mark: "needs-you", text: one(text) })), n, "loopkit report") });
 
 /** The iteration graph from the root down, each under its first parent; the others it is under named. */
 function progress(state: State): Row[] {
@@ -94,7 +102,7 @@ function sections(state: State, records: LkRecord[], focused: string | undefined
   return {
     ask: asked.length ? [{ title: "Ask", rows: cap(asked.map(text => ({ text })), n("ask"), "loopkit item show") }] : [],
     done: [{ title: "Done when", rows: cap(doneWhen(state).rows, n("done"), "loopkit trace") }],
-    needs: [{ title: "Needs you", rows: cap(state.needsYou.map(text => ({ mark: "needs-you", text: one(text) })), n("needs"), more) }],
+    needs: [needsBlock(state, n("needs"))],
     offCourse: [{ title: "Off course", rows: cap(state.offCourse.map(x => ({ mark: "findings", cols: [x.iteration],
       text: one(x.text.startsWith(`${x.iteration} `) ? x.text.slice(x.iteration.length + 1) : x.text) })), n("offCourse"), more) }],
     where: [{ title: "Where work is", rows: [
@@ -108,7 +116,7 @@ function sections(state: State, records: LkRecord[], focused: string | undefined
     decisions: [{ title: "Decisions", rows: cap([
       // The brief shows a withdrawal while recent, until a person records anything after it; the report, every one.
       ...state.withdrawals.filter(w => !capped || (pos.get(w.id) ?? -1) > seen).map(w => ({ at: pos.get(w.id) ?? -1,
-        row: { mark: "info" as const, text: one(withdrew(w)) } })),
+        row: { mark: "info" as const, text: one(removedCharge(w)) } })),
       ...state.decisions.map(d => ({ at: pos.get(d.id) ?? -1, row: { mark: "info" as const, cols: [d.about], text: one(`${d.what}; why: ${d.why ?? "(none given)"}`), note: `${d.by.name} · ${d.id}` } })),
     ].sort((a, b) => b.at - a.at).map(x => x.row), n("decisions"), more) }],
     recent: [{ title: "Recently closed", rows: cap(recent.map(i => ({ mark: "delivered", cols: [i.iteration.id], text: i.iteration.title, note: one(i.closed!.why ?? "") })), n("recent"), "loopkit iter list") }],
@@ -144,7 +152,7 @@ const judgementMark = (j: Judgement): Mark => j.status === "clean" ? "delivered"
 export function traceScreen(state: State, records: LkRecord[]): Screen {
   const pos = new Map(records.map((r, i) => [r.id, i])), byId = new Map(records.map(r => [r.id, r]));
   const why = [
-    ...(state.outcome.approved ? [] : [{ mark: "needs-you" as const, text: "the outcome is not approved" }]),
+    ...(state.outcome.approved ? [] : [{ mark: "needs-you" as const, text: `the outcome is ${approved(false)}` }]),
     ...state.lines.filter(l => l.status !== "delivered").map(l => ({ mark: STATUS[l.status], cols: [l.line.id], text: l.status })),
     ...state.iterations.filter(i => i.used && !(i.closed?.as === "done" && i.status === "clean")).map(i => ({ mark: iterMark(i), cols: [i.iteration.id], text: where(i) })),
   ];
@@ -158,7 +166,7 @@ export function traceScreen(state: State, records: LkRecord[]): Screen {
       for (const j of speak.filter(j => j.iteration === it.iteration.id)) {
         const says = j.lines.find(s => s.id === line.id)!.says;
         rows.push({ mark: says === "contradicted" ? "findings" : judgementMark(j), text: judge(j), depth: 2,
-          note: [j.id, j.status, `says ${says}`, ...(j.unpinned ? [`unpinned: ${j.unpinned}`] : [])].join(" · ") });
+          note: [j.id, VERIFIED[j.status].word, `says ${LINE[says === "contradicted" ? "findings" : says].word}`, ...(j.unpinned ? [`unpinned: ${j.unpinned}`] : [])].join(" · ") });
         for (const id of j.evidence) {
           const e = byId.get(id);
           rows.push(...(e?.kind === "evidence" ? evidenceRows(records, e, 3) : [{ mark: "unchecked" as const, text: `${id}: not readable`, depth: 3 }]));
@@ -171,7 +179,7 @@ export function traceScreen(state: State, records: LkRecord[]): Screen {
     ...(state.done ? [] : [{ title: "Not done because", rows: why }]),
     { title: "Done when, down to the evidence", rows, tree: true },
     { title: "Other iterations", tree: true, rows: other.flatMap(i => [{ mark: iterMark(i), cols: [i.iteration.id], text: i.iteration.title, note: where(i), depth: 0 },
-      ...i.judgements.map(id => byId.get(id) as Judgement).map(j => ({ mark: judgementMark(j), text: judge(j), note: `${j.id} · ${j.status}`, depth: 1 }))]) },
+      ...i.judgements.map(id => byId.get(id) as Judgement).map(j => ({ mark: judgementMark(j), text: judge(j), note: `${j.id} · ${VERIFIED[j.status].word}`, depth: 1 }))]) },
     { title: "Closed, not used", rows: state.notUsed.map(x => ({ mark: "not-used" as const, cols: [x.iteration.id], text: x.iteration.title, note: one(x.why) })) },
   ] };
 }
@@ -188,10 +196,10 @@ export function reportScreen(state: State, records: LkRecord[], focused?: string
     { title: "Progress", rows: progress(state), tree: true },
     ...trace.blocks.filter(b => b.tree && b.title !== "Other iterations"),
     { title: "Numbers", rows: [
-      { mark: "info", cols: ["Outcome"], text: `${n.delivered} of ${n.total} lines delivered, ${plural(state.findings.length, "open finding")}` },
-      { mark: "info", cols: ["Rework"], text: `${n.rework.notUsed} not used, ${plural(n.rework.findingRounds, "finding round")}` },
+      { mark: "info", cols: ["Outcome"], text: `${done(n.delivered, n.total)}, ${findingsWord(state.findings.length)}` },
+      { mark: "info", cols: ["Rework"], text: `${reworkRounds(n.rework.findingRounds)}, ${n.rework.notUsed} ${MARK["not-used"].word}` },
       { mark: "info", cols: ["Time"], text: `${n.hours.toFixed(1)} hours ${state.done ? "to done" : "so far"}` },
-      { mark: "info", cols: ["Cost"], text: `$${n.costUsd.toFixed(2)}` }] },
+      { mark: "info", cols: ["Cost"], text: usd(n.costUsd) }] },
   ] };
 }
 
@@ -210,11 +218,12 @@ export function doctorScreen(d: Doctor): Screen {
 
 /** Judgements as a check or a review prints them: one block each, its findings, what it says of each line, extras. */
 export function judgementsScreen(js: Judgement[]): Screen {
-  return { title: "", meta: [], counts: [], blocks: js.map(j => ({ title: `${judge(j)}: ${j.status}${j.unpinned ? ` (on ${j.unpinned})` : ""}`, rows: [
+  return { title: "", meta: [], counts: [], blocks: js.map(j => ({ title: `${judge(j)}: ${VERIFIED[j.status].word}${j.unpinned ? ` (on ${j.unpinned})` : ""}`, rows: [
     ...j.findings.map(f => ({ mark: j.status === "unchecked" ? "unchecked" as const : "findings" as const, text: one(f) })),
-    ...j.lines.map(l => ({ mark: l.says === "delivered" ? "delivered" as const : l.says === "contradicted" ? "findings" as const : "not-yet" as const, cols: [l.id], text: l.says })),
+    ...j.lines.map(l => ({ mark: l.says === "delivered" ? "delivered" as const : l.says === "contradicted" ? "findings" as const : "not-yet" as const, cols: [l.id],
+      text: LINE[l.says === "contradicted" ? "findings" : l.says].word })),
     ...j.extras.map(x => ({ mark: "stale" as const, cols: ["extra"], text: one(x) })),
-    ...(!j.findings.length && !j.lines.length && !j.extras.length ? [{ mark: judgementMark(j), text: j.status }] : []),
+    ...(!j.findings.length && !j.lines.length && !j.extras.length ? [{ mark: judgementMark(j), text: VERIFIED[j.status].word }] : []),
   ] })) };
 }
 
@@ -261,13 +270,11 @@ export function statusFacts(state: State, records: LkRecord[], focused: string |
     if (r.kind !== "judgement" || r.judge.kind !== "check" || r.iteration !== (records[last] as Judgement).iteration || run.some(j => j.judge.name === r.judge.name)) break;
     run.push(r);
   }
-  const n = state.numbers, hours = n.hours >= 0.1 ? n.hours : undefined, left = eta(state, records);
+  const n = state.numbers, left = eta(state, records);
   return {
     delivered: n.delivered, total: n.total, needsYou: state.needsYou.length, findings: state.findings.length, costUsd: n.costUsd,
     ...(f && { focus: { id: f.iteration.id, title: f.iteration.title } }),
     ...(run.length && { check: { status: run.some(j => j.status === "findings") ? "findings" : run.some(j => j.status === "unchecked") ? "unchecked" : "clean", at: run[0]!.at } }),
     ...(left !== undefined && { etaMs: left }), progressAt: new Date(progressAt(state, records)).toISOString(), done: state.done,
-    ...(hours && n.delivered && { linesPerHour: n.delivered / hours }), ...(hours && n.costUsd && { costPerHour: n.costUsd / hours }),
-    rework: { rounds: n.rework.findingRounds, repeating: state.offCourse.some(x => x.text.endsWith("three times running")) },
   };
 }

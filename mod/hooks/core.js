@@ -1,3 +1,18 @@
+var __defProp = Object.defineProperty;
+var __returnValue = (v) => v;
+function __exportSetter(name, newValue) {
+  this[name] = __returnValue.bind(null, newValue);
+}
+var __export = (target, all) => {
+  for (var name in all)
+    __defProp(target, name, {
+      get: all[name],
+      enumerable: true,
+      configurable: true,
+      set: __exportSetter.bind(all, name)
+    });
+};
+
 // src/core/records.ts
 var kinds = ["outcome", "iteration", "close", "evidence", "judgement", "decision", "usage"];
 function isRecord(x) {
@@ -496,11 +511,95 @@ function changed(records, change, why, id, decision) {
   return { lines, approved: weakens ? false : prev.approved, why, links: weakens ? [prev.id, decision] : [prev.id] };
 }
 
+// src/core/words.ts
+var exports_words = {};
+__export(exports_words, {
+  when: () => when,
+  verified: () => verified,
+  usd: () => usd,
+  sameFailure: () => sameFailure,
+  reworkRounds: () => reworkRounds,
+  removedCharge: () => removedCharge,
+  plural: () => plural,
+  overLimit: () => overLimit,
+  notVerified: () => notVerified,
+  needYou: () => needYou,
+  left: () => left,
+  judgeName: () => judgeName,
+  findings: () => findings,
+  dur: () => dur,
+  done: () => done,
+  approved: () => approved,
+  ago: () => ago,
+  VOCABULARY: () => VOCABULARY,
+  VERIFYING: () => VERIFYING,
+  VERIFIED: () => VERIFIED,
+  NOT_VERIFIED: () => NOT_VERIFIED,
+  MARK: () => MARK,
+  LINE: () => LINE,
+  ERROR: () => ERROR,
+  BRAND: () => BRAND
+});
+var as = (word, mark, ascii) => ({ word, mark, ascii });
+var LINE = {
+  delivered: as("delivered", "✓", "+"),
+  "not-yet": as("not yet", "○", "o"),
+  findings: as("contradicted", "✗", "x"),
+  stale: as("stale", "⟳", "~")
+};
+var VERIFIED = {
+  clean: as("verified", "✓", "+"),
+  findings: as("not verified", "✗", "x"),
+  stale: as("stale", "⟳", "~"),
+  unchecked: as("not verified: unchecked", "?", "?"),
+  "not-yet": as("not yet", "○", "o")
+};
+var MARK = {
+  "needs-you": as("needs you", "⚑", "!"),
+  "not-used": as("closed, not used", "–", "-"),
+  ok: as("ok", "✓", "+"),
+  info: as("", "•", "*")
+};
+var BRAND = { mark: "↻", ascii: "@", name: "loopkit" };
+var plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+var approved = (yes) => yes ? "approved" : "not approved";
+var done = (delivered, total) => `${delivered}/${total} done`;
+var needYou = (n) => `${n} need${n === 1 ? "s" : ""} you`;
+var findings = (n) => plural(n, "finding");
+var NOT_VERIFIED = "not verified";
+var notVerified = (what) => `${NOT_VERIFIED}: ${what}`;
+var verified = (when) => `verified ${when}`;
+var VERIFYING = "verifying…";
+var reworkRounds = (n) => plural(n, "rework round");
+var ERROR = "error (see /loopkit report)";
+var judgeName = (j) => j.judge.kind === "check" ? j.judge.name : j.judge.kind === "model" ? "review" : "your review";
+var dur = (ms) => {
+  const m = Math.round(ms / 60000);
+  return m < 1 ? "<1m" : m < 60 ? `${m}m` : m < 2880 ? `${Math.floor(m / 60)}h${m % 60 ? `${m % 60}m` : ""}` : `${Math.floor(m / 1440)}d${Math.floor(m % 1440 / 60) ? `${Math.floor(m % 1440 / 60)}h` : ""}`;
+};
+var ago = (ms) => ms < 60000 ? "just now" : `${dur(ms)} ago`;
+var left = (ms) => {
+  const step = ms < 3600000 ? 300000 : ms < 172800000 ? 600000 : 3600000;
+  return `~${dur(Math.max(step, Math.round(ms / step) * step))} left`;
+};
+var usd = (n) => `$${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+var when = (at) => {
+  const d = new Date(at);
+  return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.toISOString().slice(11, 16)}`;
+};
+var removedCharge = (w) => `Removed a ${usd(w.usd)} charge: ${w.why} — by ${w.by}, ${when(w.at)}`;
+var overLimit = (charged, limit) => `A turn was charged ${usd(charged)} — more than the ${usd(limit)} limit; check it`;
+var sameFailure = (where, judge) => `${where}: ${judge}: same failure 3 turns in a row`;
+var VOCABULARY = { line: LINE, verified: VERIFIED, mark: MARK, judge: { model: "review", person: "your review" } };
+
 // src/core/derive.ts
 var ORDER = ["findings", "stale", "unchecked", "not-yet", "clean"];
 var worst = (ss) => ORDER.find((s) => ss.includes(s)) ?? "clean";
-var usd = (n) => `$${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-var judge = (j) => j.judge.name.startsWith(j.judge.kind) ? j.judge.name : `${j.judge.kind} ${j.judge.name}`;
+var judge = judgeName;
+var lineWord = (s) => `${LINE[s].mark} ${LINE[s].word}`;
+var verifiedWord = (s) => `${VERIFIED[s].mark} ${VERIFIED[s].word}`;
+var saysWord = (s) => LINE[s === "contradicted" ? "findings" : s].word;
 function latest(js, pos) {
   const m = new Map;
   for (const j of js)
@@ -617,7 +716,7 @@ ${j.judge.name}`) ?? [], j]);
         const same2 = three.length === 3 && three[0].findings.length > 0 && three.every((j) => j.findings.join(`
 `) === three[0].findings.join(`
 `));
-        return same2 ? [off(three[2], `${title(id)}: ${judge(three[0])} gave the same findings three times running`)] : [];
+        return same2 ? [off(three[2], sameFailure(title(id), judge(three[0])))] : [];
       });
     })
   ].sort((a, b) => b.at - a.at).map(({ iteration, text }) => ({ iteration, text }));
@@ -631,17 +730,17 @@ ${j.judge.name}`) ?? [], j]);
     ...decisions.filter((d) => at(d.id) > lastPerson && d.by.kind === "agent" && open.has([d.about, ...d.links].find((x) => states.has(x)) ?? iterations2[0]?.iteration.id ?? "")).map((d) => `decision ${d.id} by ${d.by.name} about ${d.about}: ${d.what}; the owner may confirm or overturn it`),
     ...floorRun && floorRun.floor !== now.floor && !decisions.some((d) => at(d.id) > at(floorRun.id) && d.about === "floor") ? ["the floor changed"] : [],
     ...now.skipped ? [`${now.skipped} unreadable records`] : [],
-    ...suspect.map((u) => `A turn was charged ${usd(u.costUsd)} — more than the ${usd(bound)} limit; check it`)
+    ...suspect.map((u) => overLimit(u.costUsd, bound))
   ];
-  const done = o.approved && lines.every((l) => l.status === "delivered") && iterations2.every((i) => !i.used || i.closed?.as === "done" && i.status === "clean");
-  const findings = iterations2.filter((i) => i.used).flatMap((i) => i.judgements).map((id) => records[at(id)]).filter((j) => j.status === "findings").sort((a, b) => at(b.id) - at(a.id)).flatMap((j) => j.findings.map((text) => ({ iteration: j.iteration, judgement: j.id, text })));
+  const done2 = o.approved && lines.every((l) => l.status === "delivered") && iterations2.every((i) => !i.used || i.closed?.as === "done" && i.status === "clean");
+  const findings2 = iterations2.filter((i) => i.used).flatMap((i) => i.judgements).map((id) => records[at(id)]).filter((j) => j.status === "findings").sort((a, b) => at(b.id) - at(a.id)).flatMap((j) => j.findings.map((text) => ({ iteration: j.iteration, judgement: j.id, text })));
   const time = (r) => r ? Date.parse(r.at) : now.at.getTime();
   return {
     outcome: o,
     lines,
     iterations: iterations2,
-    findings,
-    done,
+    findings: findings2,
+    done: done2,
     offCourse,
     needsYou,
     decisions,
@@ -656,7 +755,7 @@ ${j.judge.name}`) ?? [], j]);
         notUsed: iterations2.filter((i) => i.closed?.as === "not-used").length,
         findingRounds: records.filter((r) => r.kind === "judgement" && r.status === "findings").length
       },
-      hours: (time(done ? records.at(-1) : undefined) - time(records[0])) / 3600000,
+      hours: (time(done2 ? records.at(-1) : undefined) - time(records[0])) / 3600000,
       costUsd: records.reduce((n, r) => n + (r.kind === "judgement" || r.kind === "usage" && !withdrawn.has(r.id) ? r.costUsd ?? 0 : 0), 0)
     }
   };
@@ -683,26 +782,26 @@ function shown(records, e) {
 }
 function trace(state, records) {
   const byId = new Map(records.map((r) => [r.id, r]));
-  const where = (i) => `${i.closed?.as ?? "open"}, ${i.status}`;
+  const where = (i) => `${i.closed?.as === "done" ? "closed" : "open"}, ${verifiedWord(i.status)}`;
   const why = [
-    ...state.outcome.approved ? [] : ["the outcome is not approved"],
-    ...state.lines.filter((l) => l.status !== "delivered").map((l) => `${l.line.id} ${l.status}`),
+    ...state.outcome.approved ? [] : [`the outcome is ${approved(false)}`],
+    ...state.lines.filter((l) => l.status !== "delivered").map((l) => `${l.line.id} ${lineWord(l.status)}`),
     ...state.iterations.filter((i) => i.used && !(i.closed?.as === "done" && i.status === "clean")).map((i) => `${i.iteration.id} ${where(i)}`)
   ];
   const out = [
     state.done ? "Done" : `Not done: ${why.join("; ")}`,
     state.outcome.ask,
-    `  version ${state.outcome.id}, ${state.outcome.approved ? "approved" : "not approved"}`
+    `  version ${state.outcome.id}, ${approved(state.outcome.approved)}`
   ];
   const spoke = new Set;
   for (const { line, status } of state.lines) {
-    out.push(`  ${line.id} ${line.text}: ${status}`);
+    out.push(`  ${line.id} ${line.text}: ${lineWord(status)}`);
     const speak = state.lines.find((l) => l.line === line).speak.map((id) => byId.get(id));
     for (const it of state.iterations.filter((i) => i.used && speak.some((j) => j.iteration === i.iteration.id))) {
       spoke.add(it.iteration.id);
       out.push(`    ${it.iteration.id} ${it.iteration.title}: ${where(it)}`);
       for (const j of speak.filter((j2) => j2.iteration === it.iteration.id)) {
-        out.push(`      ${judge(j)} ${j.id}: ${j.status}, says ${j.lines.find((s) => s.id === line.id).says}${j.unpinned ? `, unpinned: ${j.unpinned}` : ""}`);
+        out.push(`      ${judge(j)} ${j.id}: ${verifiedWord(j.status)}, says ${saysWord(j.lines.find((s) => s.id === line.id).says)}${j.unpinned ? `, unpinned: ${j.unpinned}` : ""}`);
         for (const id of j.evidence) {
           const e = byId.get(id);
           out.push(...(e?.kind === "evidence" ? shown(records, e) : [`${id}: not readable`]).map((l) => `        ${l}`));
@@ -713,7 +812,7 @@ function trace(state, records) {
   const other = state.iterations.filter((i) => i.used && !spoke.has(i.iteration.id));
   out.push("Other iterations", ...other.length ? other.flatMap((i) => [
     `  ${i.iteration.id} ${i.iteration.title}: ${where(i)}`,
-    ...i.judgements.map((id) => byId.get(id)).map((j) => `    ${judge(j)} ${j.id}: ${j.status}`)
+    ...i.judgements.map((id) => byId.get(id)).map((j) => `    ${judge(j)} ${j.id}: ${verifiedWord(j.status)}`)
   ]) : ["  (none)"]);
   out.push("Closed, not used", ...state.notUsed.length ? state.notUsed.map((n) => `  ${n.iteration.id} ${n.iteration.title}: ${n.why}`) : ["  (none)"]);
   return out.join(`
@@ -726,14 +825,9 @@ var one = (s) => {
   return t.length > 240 ? `${t.slice(0, 239)}…` : t;
 };
 var REPORT = "loopkit report";
-var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-var when = (at) => {
-  const d = new Date(at);
-  return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.toISOString().slice(11, 16)}`;
-};
-var withdrew = (w) => `Removed a ${usd(w.usd)} charge: ${w.why} — by ${w.by}, ${when(w.at)}`;
+var withdrew = removedCharge;
 var list = (items, n, more) => !items.length ? ["(none)"] : [...items.slice(0, n).map((i) => `- ${one(i)}`), ...items.length > n ? [`- … ${items.length - n} more: ${more}`] : []];
-var name = (j) => j.judge.name.startsWith(j.judge.kind) ? j.judge.name : `${j.judge.kind} ${j.judge.name}`;
+var name = (j) => judge(j);
 function attention(state, records) {
   const byId = new Map(records.map((r) => [r.id, r])), pos = new Map(records.map((r, i) => [r.id, i]));
   const open = state.iterations.filter((i) => i.used && !i.closed);
@@ -741,7 +835,7 @@ function attention(state, records) {
     const j = byId.get(id);
     return j?.kind === "judgement" ? [j] : [];
   }));
-  const findings = [
+  const findings2 = [
     ...state.findings.map((x) => ({ at: pos.get(x.judgement) ?? -1, text: `${x.iteration}: ${x.text}` })),
     ...counted.filter((j) => j.status === "unchecked").flatMap((j) => j.findings.map((t) => ({ at: pos.get(j.id) ?? -1, text: `${j.iteration}: unchecked, ${name(j)}: ${t}` })))
   ].sort((a, b) => b.at - a.at).map((x) => x.text);
@@ -754,7 +848,7 @@ function attention(state, records) {
     ...counted.filter((j) => j.unpinned).map((j) => `${j.iteration}: ${name(j)} judged unpinned work (${j.unpinned})`),
     ...[...latest2.values()].filter((e) => authorOf(records, e) === "conflict").map((e) => `${e.address}: provenance conflict: the source says a person wrote it; an agent made records here`)
   ];
-  return { findings, look };
+  return { findings: findings2, look };
 }
 var BRIEF_ORDER = ["ask", "done", "needs", "offCourse", "where", "findings", "look", "decisions", "recent", "notUsed", "continue"];
 var BRIEF_CAPS = { ask: 10, done: 20, needs: 8, offCourse: 5, under: 5, also: 8, findings: 15, look: 8, decisions: 10, recent: 5, notUsed: 8 };
@@ -787,7 +881,7 @@ function placeOf(state, focused) {
 }
 function brief(state, records, focused) {
   const o = state.outcome, pos = new Map(records.map((r, i) => [r.id, i]));
-  const label = (i) => `${i.iteration.id} ${i.iteration.title} (${i.status})`;
+  const label = (i) => `${i.iteration.id} ${i.iteration.title} (${VERIFIED[i.status].word})`;
   const { focused: f, above, next, root, also, short } = placeOf(state, focused);
   const C = BRIEF_CAPS;
   const where = [
@@ -795,7 +889,7 @@ function brief(state, records, focused) {
     next ? `Next: ${label(next)}` : `Next: nothing planned in the records. Not-yet lines: ${short.join(", ") || "none"}. Start one with \`loopkit iter start <title> --parent ${root}\`.`,
     ...also.slice(0, C.also).map((i) => `Also open: ${label(i)}`)
   ];
-  const { findings, look } = attention(state, records);
+  const { findings: findings2, look } = attention(state, records);
   const recent = state.iterations.filter((i) => i.closed?.as === "done").sort((a, b) => (pos.get(b.closed.id) ?? -1) - (pos.get(a.closed.id) ?? -1));
   const seen = records.findLastIndex((r) => r.by.kind === "person");
   const withdrawn = state.withdrawals.filter((w) => (pos.get(w.id) ?? -1) > seen).reverse().map(withdrew);
@@ -804,7 +898,7 @@ function brief(state, records, focused) {
 `);
   const sections = {
     ask: ["## Ask", ...asked.slice(0, C.ask).map((l) => l.slice(0, 240)), ...asked.length > C.ask ? ["… (loopkit item show)"] : []],
-    done: ["## Done when", ...list(state.lines.map((l) => `${l.line.id} ${l.line.text}: ${l.status}`), C.done, "loopkit trace")],
+    done: ["## Done when", ...list(state.lines.map((l) => `${l.line.id} ${l.line.text}: ${lineWord(l.status)}`), C.done, "loopkit trace")],
     needs: ["## Needs the owner", ...list(state.needsYou, C.needs, REPORT)],
     offCourse: [
       "## Off course, newest first",
@@ -812,7 +906,7 @@ function brief(state, records, focused) {
       ...offIts ? [`- … ${state.offCourse.length - C.offCourse} more across ${offIts} iterations: ${REPORT}`] : []
     ],
     where: ["## Where work is", ...where],
-    findings: ["## Open findings, newest first", ...list(findings, C.findings, REPORT)],
+    findings: ["## Open findings, newest first", ...list(findings2, C.findings, REPORT)],
     look: ["## Evidence to look at again", ...list(look, C.look, REPORT)],
     decisions: ["## Decisions, newest first", ...list([...withdrawn, ...[...state.decisions].reverse().map((d) => `${d.about}: ${d.what}; why: ${d.why ?? "(none given)"} (by ${d.by.name})`)], C.decisions, REPORT)],
     recent: ["## Recently closed, done", ...list(recent.map((i) => `${i.iteration.id} ${i.iteration.title}: ${i.closed.why ?? ""}`), C.recent, "loopkit iter list")],
@@ -821,7 +915,7 @@ function brief(state, records, focused) {
   };
   return [
     `# ${one(asked[0])}: ${state.done ? "done" : "not done"}`,
-    `item ${o.item}, outcome version ${o.id}, ${o.approved ? "approved" : "not approved"}; ${state.numbers.delivered}/${state.numbers.total} delivered, ${state.findings.length} findings`,
+    `item ${o.item}, outcome version ${o.id}, ${approved(o.approved)}; ${done(state.numbers.delivered, state.numbers.total)}, ${findings(state.findings.length)}`,
     ...BRIEF_ORDER.flatMap((k) => ["", ...sections[k]])
   ].join(`
 `);
@@ -829,10 +923,9 @@ function brief(state, records, focused) {
 
 // src/core/screen.ts
 var STATUS = { clean: "delivered", delivered: "delivered", findings: "findings", stale: "stale", unchecked: "unchecked", "not-yet": "not-yet" };
-var plural = (n, s) => `${n} ${s}${n === 1 ? "" : "s"}`;
 var one2 = (s) => s.replace(/\s*\n\s*/g, " / ").trim();
 var iterMark = (i) => i.closed?.as === "not-used" || !i.used ? "not-used" : STATUS[i.status];
-var where = (i) => i.closed?.as === "not-used" ? "not used" : `${i.closed?.as ?? "open"}, ${i.status}`;
+var where = (i) => i.closed?.as === "not-used" ? MARK["not-used"].word : `${i.closed?.as === "done" ? "closed" : "open"}, ${VERIFIED[i.status].word}`;
 var cap = (rows, n, more) => n === undefined || rows.length <= n ? rows : [...rows.slice(0, n), { mark: "info", text: `… ${rows.length - n} more`, note: more }];
 var split = (s, mark) => {
   const at = s.indexOf(": ");
@@ -843,11 +936,11 @@ function head(state) {
   return {
     title: one2(o.ask.split(`
 `)[0]),
-    meta: [{ text: o.item }, { text: `version ${o.id}` }, o.approved ? { mark: "delivered", text: "approved" } : { mark: "needs-you", text: "not approved" }],
+    meta: [{ text: o.item }, { text: `version ${o.id}` }, o.approved ? { mark: "delivered", text: approved(true) } : { mark: "needs-you", text: approved(false) }],
     counts: [
-      { mark: n.delivered === n.total ? "delivered" : "not-yet", text: `${n.delivered}/${n.total} delivered` },
-      { mark: state.findings.length ? "findings" : "info", text: plural(state.findings.length, "finding") },
-      { mark: state.needsYou.length ? "needs-you" : "info", text: `${state.needsYou.length} needs you` },
+      { mark: n.delivered === n.total ? "delivered" : "not-yet", text: done(n.delivered, n.total) },
+      { mark: state.findings.length ? "findings" : "info", text: findings(state.findings.length) },
+      { mark: state.needsYou.length ? "needs-you" : "info", text: needYou(state.needsYou.length) },
       state.done ? { mark: "delivered", text: "done" } : { mark: "not-yet", text: "not done" }
     ]
   };
@@ -858,20 +951,18 @@ var askRest = (o) => o.ask.includes(`
 var doneWhen = (state) => ({ title: "Done when", rows: state.lines.map((l) => ({ mark: STATUS[l.status], cols: [l.line.id], text: l.line.text })) });
 function outcomeScreen(o, state) {
   const approve = `loopkit item approve --version ${o.id}`;
+  const needs = state ? [needsBlock(state, undefined)] : o.approved ? [] : [{ title: "Needs you", rows: [{ mark: "needs-you", text: "the owner approves this version from their own terminal", note: approve }] }];
   return {
     ...state ? head(state) : {
       title: one2(o.ask.split(`
 `)[0]),
       counts: [],
-      meta: [{ text: o.item }, { text: `version ${o.id}` }, o.approved ? { mark: "delivered", text: "approved" } : { mark: "needs-you", text: "not approved" }]
+      meta: [{ text: o.item }, { text: `version ${o.id}` }, o.approved ? { mark: "delivered", text: approved(true) } : { mark: "needs-you", text: approved(false) }]
     },
-    blocks: [
-      ...o.approved ? [] : [{ title: "Needs you", rows: [{ mark: "needs-you", text: "the owner approves this version from their own terminal", note: approve }] }],
-      ...askRest(o),
-      state ? doneWhen(state) : { title: "Done when", rows: o.lines.map((l) => ({ cols: [l.id], text: l.text })) }
-    ]
+    blocks: [...needs, ...askRest(o), state ? doneWhen(state) : { title: "Done when", rows: o.lines.map((l) => ({ cols: [l.id], text: l.text })) }]
   };
 }
+var needsBlock = (state, n) => ({ title: "Needs you", rows: cap(state.needsYou.map((text) => ({ mark: "needs-you", text: one2(text) })), n, "loopkit report") });
 function progress(state) {
   const under = (id) => state.iterations.filter((i) => i.iteration.parents[0] === id);
   const walk = (i, depth) => [
@@ -887,7 +978,7 @@ function progress(state) {
   return state.iterations.filter((i) => !i.iteration.parents.length).flatMap((i) => walk(i, 0));
 }
 function sections(state, records, focused, capped2) {
-  const { findings, look } = attention(state, records), more = "loopkit report", C = BRIEF_CAPS;
+  const { findings: findings2, look } = attention(state, records), more = "loopkit report", C = BRIEF_CAPS;
   const n = (k) => capped2 ? C[k] : undefined;
   const pos = new Map(records.map((r, i) => [r.id, i])), seen = records.findLastIndex((r) => r.by.kind === "person");
   const place = placeOf(state, focused);
@@ -898,7 +989,7 @@ function sections(state, records, focused, capped2) {
   return {
     ask: asked.length ? [{ title: "Ask", rows: cap(asked.map((text) => ({ text })), n("ask"), "loopkit item show") }] : [],
     done: [{ title: "Done when", rows: cap(doneWhen(state).rows, n("done"), "loopkit trace") }],
-    needs: [{ title: "Needs you", rows: cap(state.needsYou.map((text) => ({ mark: "needs-you", text: one2(text) })), n("needs"), more) }],
+    needs: [needsBlock(state, n("needs"))],
     offCourse: [{ title: "Off course", rows: cap(state.offCourse.map((x) => ({
       mark: "findings",
       cols: [x.iteration],
@@ -910,12 +1001,12 @@ function sections(state, records, focused, capped2) {
       ...place.next === place.focused && place.next ? [] : [place.next ? iter(place.next, "next") : { mark: "info", text: `nothing planned; not-yet lines: ${place.short.join(", ") || "none"}`, note: `loopkit iter start <title> --parent ${place.root}` }],
       ...cap(place.also.map((i) => iter(i, "also open")), n("also"), more)
     ] }],
-    findings: [{ title: "Open findings", rows: cap(findings.map((f) => split(f, /^\S+: unchecked, /.test(f) ? "unchecked" : "findings")), n("findings"), more) }],
+    findings: [{ title: "Open findings", rows: cap(findings2.map((f) => split(f, /^\S+: unchecked, /.test(f) ? "unchecked" : "findings")), n("findings"), more) }],
     look: [{ title: "Look again", rows: cap(look.map((l) => split(l, "stale")), n("look"), more) }],
     decisions: [{ title: "Decisions", rows: cap([
       ...state.withdrawals.filter((w) => !capped2 || (pos.get(w.id) ?? -1) > seen).map((w) => ({
         at: pos.get(w.id) ?? -1,
-        row: { mark: "info", text: one2(withdrew(w)) }
+        row: { mark: "info", text: one2(removedCharge(w)) }
       })),
       ...state.decisions.map((d) => ({ at: pos.get(d.id) ?? -1, row: { mark: "info", cols: [d.about], text: one2(`${d.what}; why: ${d.why ?? "(none given)"}`), note: `${d.by.name} · ${d.id}` } }))
     ].sort((a, b) => b.at - a.at).map((x) => x.row), n("decisions"), more) }],
@@ -952,7 +1043,7 @@ var judgementMark = (j) => j.status === "clean" ? "delivered" : j.status === "fi
 function traceScreen(state, records) {
   const pos = new Map(records.map((r, i) => [r.id, i])), byId = new Map(records.map((r) => [r.id, r]));
   const why = [
-    ...state.outcome.approved ? [] : [{ mark: "needs-you", text: "the outcome is not approved" }],
+    ...state.outcome.approved ? [] : [{ mark: "needs-you", text: `the outcome is ${approved(false)}` }],
     ...state.lines.filter((l) => l.status !== "delivered").map((l) => ({ mark: STATUS[l.status], cols: [l.line.id], text: l.status })),
     ...state.iterations.filter((i) => i.used && !(i.closed?.as === "done" && i.status === "clean")).map((i) => ({ mark: iterMark(i), cols: [i.iteration.id], text: where(i) }))
   ];
@@ -969,7 +1060,7 @@ function traceScreen(state, records) {
           mark: says === "contradicted" ? "findings" : judgementMark(j),
           text: judge(j),
           depth: 2,
-          note: [j.id, j.status, `says ${says}`, ...j.unpinned ? [`unpinned: ${j.unpinned}`] : []].join(" · ")
+          note: [j.id, VERIFIED[j.status].word, `says ${LINE[says === "contradicted" ? "findings" : says].word}`, ...j.unpinned ? [`unpinned: ${j.unpinned}`] : []].join(" · ")
         });
         for (const id of j.evidence) {
           const e = byId.get(id);
@@ -984,7 +1075,7 @@ function traceScreen(state, records) {
     { title: "Done when, down to the evidence", rows, tree: true },
     { title: "Other iterations", tree: true, rows: other.flatMap((i) => [
       { mark: iterMark(i), cols: [i.iteration.id], text: i.iteration.title, note: where(i), depth: 0 },
-      ...i.judgements.map((id) => byId.get(id)).map((j) => ({ mark: judgementMark(j), text: judge(j), note: `${j.id} · ${j.status}`, depth: 1 }))
+      ...i.judgements.map((id) => byId.get(id)).map((j) => ({ mark: judgementMark(j), text: judge(j), note: `${j.id} · ${VERIFIED[j.status].word}`, depth: 1 }))
     ]) },
     { title: "Closed, not used", rows: state.notUsed.map((x) => ({ mark: "not-used", cols: [x.iteration.id], text: x.iteration.title, note: one2(x.why) })) }
   ] };
@@ -999,10 +1090,10 @@ function reportScreen(state, records, focused) {
     { title: "Progress", rows: progress(state), tree: true },
     ...trace2.blocks.filter((b) => b.tree && b.title !== "Other iterations"),
     { title: "Numbers", rows: [
-      { mark: "info", cols: ["Outcome"], text: `${n.delivered} of ${n.total} lines delivered, ${plural(state.findings.length, "open finding")}` },
-      { mark: "info", cols: ["Rework"], text: `${n.rework.notUsed} not used, ${plural(n.rework.findingRounds, "finding round")}` },
+      { mark: "info", cols: ["Outcome"], text: `${done(n.delivered, n.total)}, ${findings(state.findings.length)}` },
+      { mark: "info", cols: ["Rework"], text: `${reworkRounds(n.rework.findingRounds)}, ${n.rework.notUsed} ${MARK["not-used"].word}` },
       { mark: "info", cols: ["Time"], text: `${n.hours.toFixed(1)} hours ${state.done ? "to done" : "so far"}` },
-      { mark: "info", cols: ["Cost"], text: `$${n.costUsd.toFixed(2)}` }
+      { mark: "info", cols: ["Cost"], text: usd(n.costUsd) }
     ] }
   ] };
 }
@@ -1023,30 +1114,33 @@ function doctorScreen(d) {
   };
 }
 function judgementsScreen(js) {
-  return { title: "", meta: [], counts: [], blocks: js.map((j) => ({ title: `${judge(j)}: ${j.status}${j.unpinned ? ` (on ${j.unpinned})` : ""}`, rows: [
+  return { title: "", meta: [], counts: [], blocks: js.map((j) => ({ title: `${judge(j)}: ${VERIFIED[j.status].word}${j.unpinned ? ` (on ${j.unpinned})` : ""}`, rows: [
     ...j.findings.map((f) => ({ mark: j.status === "unchecked" ? "unchecked" : "findings", text: one2(f) })),
-    ...j.lines.map((l) => ({ mark: l.says === "delivered" ? "delivered" : l.says === "contradicted" ? "findings" : "not-yet", cols: [l.id], text: l.says })),
+    ...j.lines.map((l) => ({
+      mark: l.says === "delivered" ? "delivered" : l.says === "contradicted" ? "findings" : "not-yet",
+      cols: [l.id],
+      text: LINE[l.says === "contradicted" ? "findings" : l.says].word
+    })),
     ...j.extras.map((x) => ({ mark: "stale", cols: ["extra"], text: one2(x) })),
-    ...!j.findings.length && !j.lines.length && !j.extras.length ? [{ mark: judgementMark(j), text: j.status }] : []
+    ...!j.findings.length && !j.lines.length && !j.extras.length ? [{ mark: judgementMark(j), text: VERIFIED[j.status].word }] : []
   ] })) };
 }
 var STUCK_MS = 45 * 60000;
 function eta(state, records) {
   const at = new Map(records.map((r) => [r.id, Date.parse(r.at)]));
   const delivered = state.lines.filter((l) => l.status === "delivered" && l.by && at.has(l.by)).map((l) => at.get(l.by));
-  const left = state.numbers.total - state.numbers.delivered, start = records[0] && at.get(records[0].id);
-  if (delivered.length < 2 || !left || start === undefined)
+  const left2 = state.numbers.total - state.numbers.delivered, start = records[0] && at.get(records[0].id);
+  if (delivered.length < 2 || !left2 || start === undefined)
     return;
   const times = [start, ...new Set(delivered)].sort((a, b) => a - b);
   const gaps = times.slice(1).map((t, i) => t - times[i]).sort((a, b) => a - b), m = gaps.length >> 1;
   const median = gaps.length % 2 ? gaps[m] : (gaps[m - 1] + gaps[m]) / 2;
-  return median > 0 ? left * median : undefined;
+  return median > 0 ? left2 * median : undefined;
 }
 function progressAt(state, records) {
   const at = new Map(records.map((r) => [r.id, Date.parse(r.at)]));
   return Math.max(...state.lines.flatMap((l) => l.status === "delivered" && l.by ? [at.get(l.by) ?? 0] : []), ...state.iterations.flatMap((i) => i.closed?.as === "done" ? [at.get(i.closed.id) ?? 0] : []), records[0] ? Date.parse(records[0].at) : 0);
 }
-var stuck = (f, now) => !f.done && now - Date.parse(f.progressAt) > STUCK_MS;
 function statusFacts(state, records, focused) {
   const f = state.iterations.find((i) => i.iteration.id === focused);
   const last = records.findLastIndex((r) => r.kind === "judgement" && r.judge.kind === "check");
@@ -1057,7 +1151,7 @@ function statusFacts(state, records, focused) {
       break;
     run.push(r);
   }
-  const n = state.numbers, hours = n.hours >= 0.1 ? n.hours : undefined, left = eta(state, records);
+  const n = state.numbers, left2 = eta(state, records);
   return {
     delivered: n.delivered,
     total: n.total,
@@ -1066,12 +1160,9 @@ function statusFacts(state, records, focused) {
     costUsd: n.costUsd,
     ...f && { focus: { id: f.iteration.id, title: f.iteration.title } },
     ...run.length && { check: { status: run.some((j) => j.status === "findings") ? "findings" : run.some((j) => j.status === "unchecked") ? "unchecked" : "clean", at: run[0].at } },
-    ...left !== undefined && { etaMs: left },
+    ...left2 !== undefined && { etaMs: left2 },
     progressAt: new Date(progressAt(state, records)).toISOString(),
-    done: state.done,
-    ...hours && n.delivered && { linesPerHour: n.delivered / hours },
-    ...hours && n.costUsd && { costPerHour: n.costUsd / hours },
-    rework: { rounds: n.rework.findingRounds, repeating: state.offCourse.some((x) => x.text.endsWith("three times running")) }
+    done: state.done
   };
 }
 
@@ -1152,7 +1243,7 @@ function view(state, records) {
     findings: state.findings,
     look,
     numbers: {
-      outcome: { delivered: n.delivered, total: n.total, label: "done-when lines delivered" },
+      outcome: { delivered: n.delivered, total: n.total, label: done(n.delivered, n.total) },
       time: {
         hours: n.hours,
         ...records.length && { from: records[0].at, to: new Date(Date.parse(records[0].at) + n.hours * 3600000).toISOString() },
@@ -1164,23 +1255,23 @@ function view(state, records) {
         overBound: state.overBound,
         label: "model cost recorded; work without a recorded cost is not in it"
       },
-      rework: { findings: n.rework.findingRounds, notUsed: n.rework.notUsed, label: "judgements with findings" }
+      rework: { findings: n.rework.findingRounds, notUsed: n.rework.notUsed, label: reworkRounds(n.rework.findingRounds) }
     },
     timeline: records.map((r) => {
       cost += r.kind === "judgement" || r.kind === "usage" && !withdrawn.has(r.id) ? r.costUsd ?? 0 : 0;
       const iteration = r.kind === "iteration" ? r.id : ("iteration" in r) ? r.iteration : undefined;
       const status = r.kind === "judgement" ? r.status : r.kind === "close" ? r.as : undefined;
       return { at: r.at, kind: r.kind, ...iteration && { iteration }, costUsd: cost, ...status && { status } };
-    })
+    }),
+    words: VOCABULARY
   };
 }
 
 // src/core/report.ts
 var flat = (xs) => xs.map((text) => ({ text: text.replace(/\s*\n\s*/g, " / "), depth: 0 }));
-var plural2 = (n, s) => `${n} ${s}${n === 1 ? "" : "s"}`;
 function progress2(state) {
   const under = (id) => state.iterations.filter((i) => i.iteration.parents[0] === id);
-  const where2 = (i) => i.closed?.as === "not-used" ? `not used: ${i.closed.why ?? ""}` : `${i.closed?.as ?? "open"}, ${i.status}${i.used ? "" : ", not used"}`;
+  const where2 = (i) => i.closed?.as === "not-used" ? `${MARK["not-used"].word}: ${i.closed.why ?? ""}` : `${i.closed?.as === "done" ? "closed" : "open"}, ${verifiedWord(i.status)}${i.used ? "" : `, ${MARK["not-used"].word}`}`;
   const walk = (i, depth) => [
     { text: `${i.iteration.id} ${i.iteration.title}: ${where2(i)}${i.iteration.parents.length > 1 ? ` (also under ${i.iteration.parents.slice(1).join(", ")})` : ""}`, depth },
     ...under(i.iteration.id).flatMap((c) => walk(c, depth + 1))
@@ -1188,7 +1279,7 @@ function progress2(state) {
   return state.iterations.filter((i) => !i.iteration.parents.length).flatMap((i) => walk(i, 0));
 }
 function sections2(state, records) {
-  const { outcome: o, numbers: n } = state, { findings, look } = attention(state, records);
+  const { outcome: o, numbers: n } = state, { findings: findings2, look } = attention(state, records);
   const pos = new Map(records.map((r, i) => [r.id, i]));
   const decided = [
     ...state.decisions.map((d) => ({ id: d.id, text: `${d.about}: ${d.what}; why: ${d.why ?? "(none given)"} (by ${d.by.name}, ${d.id})` })),
@@ -1196,11 +1287,11 @@ function sections2(state, records) {
   ].sort((a, b) => pos.get(b.id) - pos.get(a.id));
   return [
     {
-      title: `Outcomes: ${n.delivered} of ${n.total} delivered, ${state.done ? "done" : "not done"}`,
+      title: `Outcomes: ${done(n.delivered, n.total)}`,
       quote: o.ask,
       items: flat([
-        `item ${o.item}, outcome version ${o.id}, ${o.approved ? "approved" : "not approved"}`,
-        ...state.lines.map((l) => `${l.line.id} ${l.line.text}: ${l.status}`)
+        `item ${o.item}, outcome version ${o.id}, ${approved(o.approved)}`,
+        ...state.lines.map((l) => `${l.line.id} ${l.line.text}: ${lineWord(l.status)}`)
       ])
     },
     { title: "Needs you", items: flat(state.needsYou) },
@@ -1208,15 +1299,15 @@ function sections2(state, records) {
     { title: "Progress", items: progress2(state) },
     {
       title: "Verification",
-      items: flat([...findings.map((f) => `open finding: ${f}`), ...look.map((l) => `look again: ${l}`)]),
+      items: flat([...findings2.map((f) => `open finding: ${f}`), ...look.map((l) => `look again: ${l}`)]),
       pre: trace(state, records)
     },
     { title: "Decisions, newest first", items: flat(decided.map((d) => d.text)) },
     { title: "Numbers", items: flat([
-      `Outcome: ${n.delivered} of ${n.total} lines delivered, ${plural2(state.findings.length, "open finding")}`,
-      `Rework: ${n.rework.notUsed} not used, ${plural2(n.rework.findingRounds, "finding round")}`,
+      `Outcome: ${done(n.delivered, n.total)}, ${findings(state.findings.length)}`,
+      `Rework: ${reworkRounds(n.rework.findingRounds)}, ${n.rework.notUsed} ${MARK["not-used"].word}`,
       `Time: ${n.hours.toFixed(1)} hours ${state.done ? "to done" : "so far"}`,
-      `Cost: $${n.costUsd.toFixed(2)}`
+      `Cost: ${usd(n.costUsd)}`
     ]) }
   ];
 }
@@ -1346,16 +1437,16 @@ function createLoopkit(ports, over = {}) {
     const on = iterationFor(records, (await where2()).iteration);
     const none = { judged: [], fresh: [], records, skipped };
     const floor = async (finding, hash) => {
-      const findings = capped([finding]);
+      const findings2 = capped([finding]);
       const last = records.findLast((r) => r.kind === "judgement" && r.iteration === on && r.judge.kind === "check");
-      if (last?.judge.name === "floor" && last.status === "unchecked" && same(last.findings, findings))
+      if (last?.judge.name === "floor" && last.status === "unchecked" && same(last.findings, findings2))
         return { ...none, judged: [last] };
       const out2 = await append(to, ["judgement"], () => [{
         kind: "judgement",
         iteration: on,
         judge: { kind: "check", name: "floor" },
         status: "unchecked",
-        findings,
+        findings: findings2,
         evidence: [],
         lines: [],
         extras: [],
@@ -1513,11 +1604,11 @@ read it, then approve this version: loopkit item approve --version ${o.id}`);
       await store.setFocus({ item: to, iteration: it.id });
       return it;
     },
-    async closeIteration(as, why, id) {
+    async closeIteration(as2, why, id) {
       const to = await item();
       const before = (await store.read(to)).records;
-      let { iteration, chose } = toClose(before, as, why, id ?? (await where2()).iteration);
-      if (as === "done") {
+      let { iteration, chose } = toClose(before, as2, why, id ?? (await where2()).iteration);
+      if (as2 === "done") {
         const here = createLoopkit(ports, { item: to, iteration: iteration.id });
         await here.check();
         await here.modelReview();
@@ -1526,18 +1617,18 @@ read it, then approve this version: loopkit item approve --version ${o.id}`);
         const short = iteration.parents.length ? [] : s.lines.filter((l) => l.status !== "delivered").map((l) => `${l.line.id}: ${l.status}`);
         if (it.status !== "clean" || short.length) {
           const counted = records.filter((r) => r.kind === "judgement" && it.judgements.includes(r.id));
-          const findings = counted.filter((j) => j.status !== "clean").flatMap((j) => j.findings.map((f2) => `${j.judge.name} (${j.status}): ${f2}`));
+          const findings2 = counted.filter((j) => j.status !== "clean").flatMap((j) => j.findings.map((f2) => `${j.judge.name} (${j.status}): ${f2}`));
           if (it.own === "stale")
-            findings.push("stale: evidence judged here has changed since it was added; add it again");
+            findings2.push("stale: evidence judged here has changed since it was added; add it again");
           for (const c of s.iterations.filter((c2) => it.children.includes(c2.iteration.id) && c2.status !== "clean"))
-            findings.push(`part ${c.iteration.id} ${c.iteration.title}: ${c.status}`);
-          if (it.status !== "clean" && !findings.length)
-            findings.push(`the iteration is ${it.status}`);
-          return { findings: [...findings, ...short] };
+            findings2.push(`part ${c.iteration.id} ${c.iteration.title}: ${c.status}`);
+          if (it.status !== "clean" && !findings2.length)
+            findings2.push(`the iteration is ${it.status}`);
+          return { findings: [...findings2, ...short] };
         }
-        ({ iteration, chose } = toClose(records, as, why, iteration.id));
+        ({ iteration, chose } = toClose(records, as2, why, iteration.id));
       }
-      const close = { kind: "close", iteration: iteration.id, as, why, links: [iteration.id] };
+      const close = { kind: "close", iteration: iteration.id, as: as2, why, links: [iteration.id] };
       const [closed] = await append(to, chose ? ["close", "decision"] : ["close"], ([cid]) => chose ? [close, { kind: "decision", about: iteration.id, what: `chose ${chose.title}`, why, links: [chose.id, iteration.id, cid] }] : [close]);
       const now = (await store.read(to)).records;
       if (listed(now).find((i) => i.iteration.id === iteration.id).closed.id !== closed.id)
@@ -1585,16 +1676,16 @@ read it, then approve this version: loopkit item approve --version ${o.id}`);
       else {
         try {
           const texts = [];
-          let left = REVIEW_CHARS;
+          let left2 = REVIEW_CHARS;
           for (const e of evidence) {
-            if (left <= 0) {
+            if (left2 <= 0) {
               texts.push({ e, text: `(not sent: the evidence budget of ${REVIEW_CHARS} characters is spent)` });
               continue;
             }
-            const text = await ports.artifacts.read(e.address, left).catch((x) => `(cannot be read: ${x.message})`);
+            const text = await ports.artifacts.read(e.address, left2).catch((x) => `(cannot be read: ${x.message})`);
             texts.push({ e, text });
             sent.push(e.id);
-            left -= text.length;
+            left2 -= text.length;
           }
           const title = records.find((r) => r.kind === "iteration" && r.id === on).title;
           const parts = partsOf(records, on);
@@ -1620,7 +1711,7 @@ read it, then approve this version: loopkit item approve --version ${o.id}`);
       }], LOOPKIT);
       return j;
     },
-    async personReview(findings, delivered, contradicted = []) {
+    async personReview(findings2, delivered, contradicted = []) {
       requirePerson(ports.actor);
       const { to, records, on, evidence } = await reviewing();
       const o = current(records);
@@ -1630,7 +1721,7 @@ read it, then approve this version: loopkit item approve --version ${o.id}`);
       const both = delivered.find((l) => contradicted.includes(l));
       if (both)
         throw new Error(`${both} cannot be both delivered and contradicted`);
-      const found = capped([...findings.filter((f) => f.trim()), ...contradicted.map((l) => `${l} contradicted`)]);
+      const found = capped([...findings2.filter((f) => f.trim()), ...contradicted.map((l) => `${l} contradicted`)]);
       const { whole, seen } = await wholeState(records, on);
       const out = await append(to, seen ? ["judgement"] : ["evidence", "judgement"], ([first]) => {
         const ids = [...evidence.filter((e) => e.what !== "tree").map((e) => e.id), seen?.id ?? first];
@@ -1702,6 +1793,17 @@ read it, then approve this version: loopkit item approve --version ${o.id}`);
   };
 }
 // src/adapters/terminal.ts
+var SHOWN = {
+  delivered: LINE.delivered,
+  "not-yet": LINE["not-yet"],
+  findings: LINE.findings,
+  stale: LINE.stale,
+  unchecked: VERIFIED.unchecked,
+  "needs-you": MARK["needs-you"],
+  "not-used": MARK["not-used"],
+  ok: MARK.ok,
+  info: MARK.info
+};
 var STYLE = {
   delivered: ["green"],
   ok: ["green"],
@@ -1714,42 +1816,23 @@ var STYLE = {
   info: ["dim"]
 };
 var CHARS = {
-  unicode: {
-    mark: { delivered: "✓", ok: "✓", "not-yet": "○", findings: "✗", stale: "⟳", unchecked: "?", "needs-you": "⚑", "not-used": "–", info: "•" },
-    sep: " · ",
-    ell: "…",
-    rule: "─",
-    tee: "├─ ",
-    elbow: "└─ ",
-    pipe: "│  ",
-    full: "▰",
-    empty: "▱",
-    rework: "↻",
-    focus: "▸ "
-  },
-  ascii: {
-    mark: { delivered: "+", ok: "+", "not-yet": "o", findings: "x", stale: "~", unchecked: "?", "needs-you": "!", "not-used": "-", info: "*" },
-    sep: " | ",
-    ell: "...",
-    rule: "-",
-    tee: "|- ",
-    elbow: "`- ",
-    pipe: "|  ",
-    full: "#",
-    empty: ".",
-    rework: "rework ",
-    focus: ""
-  }
+  unicode: { sep: " · ", ell: "…", rule: "─", tee: "├─ ", elbow: "└─ ", pipe: "│  ", full: "▰", empty: "▱", focus: "▸ ", brand: `${BRAND.mark} ` },
+  ascii: { sep: " | ", ell: "...", rule: "-", tee: "|- ", elbow: "`- ", pipe: "|  ", full: "#", empty: ".", focus: "> ", brand: `${BRAND.ascii} ` }
 };
 var SGR = { bold: "1", dim: "2", green: "32", red: "31", yellow: "33", magenta: "35", cyan: "36" };
 var COL_MAX = 40;
 var RULE_MAX = 100;
-var glyph = (m, charset = "unicode") => ({ glyph: CHARS[charset].mark[m], style: STYLE[m] });
+var glyph = (m, charset = "unicode") => ({ glyph: charset === "ascii" ? SHOWN[m].ascii : SHOWN[m].mark, style: STYLE[m] });
+var markOf = (m, c) => glyph(m, c).glyph;
 var width = (s) => [...s].length;
 var lineWidth = (l) => l.reduce((n, s) => n + width(s.text), 0);
 var pad = (s, n) => s + " ".repeat(Math.max(0, n - width(s)));
 var clean = (s) => s.replace(/\t/g, " ").replace(/[\x00-\x09\x0b-\x1f\x7f-\x9f]/g, "");
 var sp = (text, ...style) => style.length ? { text: clean(text), style } : { text: clean(text) };
+var fileUrl = (path) => {
+  const u = `file://${clean(path).split("/").map(encodeURIComponent).join("/")}`;
+  return u.length + 64 <= 2048 ? u : undefined;
+};
 function wrap(words, room, first = room) {
   const out = [[]];
   let used2 = 0;
@@ -1781,7 +1864,7 @@ function wrap(words, room, first = room) {
 }
 var chips = (cs, c) => cs.flatMap((x, i) => [
   ...i ? [sp(CHARS[c].sep, "dim")] : [],
-  ...x.mark && x.mark !== "info" && x.mark !== "not-yet" ? [sp(CHARS[c].mark[x.mark], ...STYLE[x.mark]), sp(" ")] : [],
+  ...x.mark && x.mark !== "info" && x.mark !== "not-yet" ? [sp(markOf(x.mark, c), ...STYLE[x.mark]), sp(" ")] : [],
   sp(x.text, ...x.mark === "findings" || x.mark === "needs-you" || x.mark === "stale" ? STYLE[x.mark] : !x.mark || x.mark === "info" ? ["dim"] : [])
 ]);
 function guides(rows) {
@@ -1824,7 +1907,7 @@ function block(b, w, c) {
       cont.push(sp(`${guide}${g[i].last ? "   " : ch.pipe}`, "dim"));
     }
     if (marked) {
-      lead.push(r.mark ? sp(ch.mark[r.mark], ...STYLE[r.mark]) : sp(" "), sp(" "));
+      lead.push(r.mark ? sp(markOf(r.mark, c), ...STYLE[r.mark]) : sp(" "), sp(" "));
       cont.push(sp("  "));
     }
     const cells = (r.cols ?? []).map((x, k) => b.tree ? `${x} ` : `${pad(x, cols[k])} `).join("");
@@ -1841,7 +1924,7 @@ function block(b, w, c) {
 function render(v, o) {
   const w = Math.max(30, o.width), c = o.charset ?? "unicode";
   const head2 = [
-    ...v.status ? [statusLine(v.status, o), []] : [],
+    ...v.status ? [...statusLine(v.status, o), []] : [],
     ...v.title ? wrap([sp(v.title, "bold")], w) : [],
     ...v.meta.length ? wrap(chips(v.meta, c), w) : []
   ];
@@ -1861,65 +1944,54 @@ function ansi(lines, color) {
   return lines.map(trimEnd).map((l) => l.map((s) => color && s.style?.length && s.text ? `\x1B[${s.style.map((x) => SGR[x]).join(";")}m${s.text}\x1B[0m` : s.text).join("").trimEnd()).join(`
 `);
 }
-var dur = (ms) => {
-  const m = Math.round(ms / 60000);
-  return m < 1 ? "<1m" : m < 60 ? `${m}m` : m < 2880 ? `${Math.floor(m / 60)}h${m % 60 ? `${m % 60}m` : ""}` : `${Math.floor(m / 1440)}d${Math.floor(m % 1440 / 60) ? `${Math.floor(m % 1440 / 60)}h` : ""}`;
-};
-var rough = (ms) => {
-  const step = ms < 3600000 ? 300000 : ms < 172800000 ? 600000 : 3600000;
-  return dur(Math.max(step, Math.round(ms / step) * step));
-};
-var CHECK_FRESH_MS = 30 * 60000;
+function verification(s, now) {
+  if (s.findings)
+    return { text: NOT_VERIFIED, style: ["red"] };
+  const k = s.check;
+  if (k?.status === "running")
+    return { text: VERIFYING, style: ["yellow"] };
+  if (!k)
+    return { text: NOT_VERIFIED, style: ["red"] };
+  return k.status === "clean" ? { text: verified(ago(now - Date.parse(k.at))), style: ["green"] } : { text: notVerified("unchecked"), style: ["red"] };
+}
 function statusLine(s, o) {
-  const c = o.charset ?? "unicode", ch = CHARS[c], k = s.check;
-  let cells = 5;
-  const bar = () => {
-    if (!cells)
-      return [];
-    const full = s.total ? Math.round(cells * s.delivered / s.total) : 0;
-    const tone = stuck(s, o.now) ? ["red"] : ["green"];
-    return c === "ascii" ? [sp("["), sp("#".repeat(full), ...tone), sp(".".repeat(cells - full), "dim"), sp("] ")] : [sp(ch.full.repeat(full), ...tone), sp(ch.empty.repeat(cells - full), "dim"), sp(" ")];
+  const c = o.charset ?? "unicode", ch = CHARS[c];
+  const at = (anchor, spans) => o.page ? spans.map((x) => ({ ...x, href: `${o.page}#${encodeURIComponent(anchor)}` })) : spans;
+  let bar = true, verify = true, eta2 = s.etaMs !== undefined && s.delivered < s.total;
+  const row = () => {
+    const full = s.total ? Math.round(5 * s.delivered / s.total) : 0;
+    const v = verification(s, o.now);
+    const parts = [
+      at("done-when", [...bar ? [sp(ch.full.repeat(full), "green"), sp(ch.empty.repeat(5 - full), "dim"), sp(" ")] : [], sp(done(s.delivered, s.total), "bold")]),
+      ...eta2 ? [at("numbers", [sp(left(s.etaMs), "cyan")])] : [],
+      ...verify ? [at(s.findings ? "attention" : "verification", [sp(v.text, ...v.style)])] : [],
+      ...s.needsYou ? [at("needs-you", [sp(needYou(s.needsYou), "yellow")])] : []
+    ];
+    return [sp(ch.brand, "bold"), sp(BRAND.name, "bold"), sp("  "), ...parts.flatMap((p, i) => [...i ? [sp(ch.sep, "dim")] : [], ...p])];
   };
-  const checkAge = k && k.status !== "running" ? o.now - Date.parse(k.at) : 0;
-  const t = clean(s.focus?.title ?? "").replace(/\s*\n\s*/g, " / ");
-  const title = width(t) > 24 ? `${[...t].slice(0, 24 - width(ch.ell)).join("")}${ch.ell}` : t;
-  const parts = () => [
-    [1.5, [...c === "unicode" ? [sp("◆ ", "cyan")] : [], sp("loopkit", "bold")]],
-    [1, s.needsYou ? [sp(`needs you ${s.needsYou}`, "yellow", "bold")] : undefined],
-    [2, [...bar(), sp(`${s.delivered}/${s.total}`, "bold")]],
-    [3, s.findings || s.rework.rounds ? [
-      ...s.findings ? [sp(`${s.findings} finding${s.findings === 1 ? "" : "s"}`, "red")] : [],
-      ...s.rework.rounds ? [sp(`${s.findings ? " " : ""}${ch.rework}${s.rework.rounds}${s.rework.repeating ? " repeating!" : ""}`, ...s.rework.repeating ? ["red"] : ["dim"])] : []
-    ] : undefined],
-    [4, s.delivered === s.total ? undefined : stuck(s, o.now) ? [sp(`stuck ${dur(o.now - Date.parse(s.progressAt))}`, "red", "bold")] : s.etaMs === undefined ? [sp("eta --", "dim")] : [sp(`~${rough(s.etaMs)}`, "cyan")]],
-    [5, !k ? [sp("check --", "dim")] : k.status === "running" ? [sp(`check ${ch.mark.stale}`, "yellow")] : [sp(`check ${ch.mark[k.status === "clean" ? "ok" : k.status]} ${checkAge < 60000 ? "now" : `${dur(checkAge)} ago`}`, ...k.status === "findings" ? ["red"] : k.status === "unchecked" ? ["magenta"] : checkAge > CHECK_FRESH_MS ? ["yellow"] : ["green"])]],
-    [6, s.focus ? [sp(`${ch.focus || "iter "}${title}`, "dim")] : undefined],
-    [7, [sp(`$${s.costUsd.toFixed(2)}${s.costPerHour !== undefined ? ` ($${s.costPerHour.toFixed(2)}/h)` : ""}`, "dim")]],
-    [8, s.linesPerHour !== undefined ? [sp(`${s.linesPerHour.toFixed(1)} lines/h`, "dim")] : undefined]
-  ];
-  let keep = 10;
-  const line = () => parts().filter((p) => !!p[1] && p[0] <= keep).flatMap(([, spans], i) => [...i ? [sp(ch.sep, "dim")] : [], ...spans]);
-  while (lineWidth(line()) > o.width) {
-    const kept = parts().filter((p) => p[1] && p[0] <= keep).map((p) => p[0]), top = Math.max(...kept);
-    if (top === 2 && cells)
-      cells = 0;
-    else if (kept.length > 1)
-      keep = Math.max(...kept.filter((x) => x < top));
-    else
+  for (const narrow of [() => verify = false, () => eta2 = false, () => bar = false]) {
+    if (lineWidth(row()) <= o.width)
       break;
+    narrow();
   }
-  return clip(line(), o.width, ch.ell);
+  const first = clip(row(), o.width, ch.ell);
+  if (!s.focus)
+    return [first];
+  const t = clean(s.focus.title).replace(/\s*\n\s*/g, " / "), lead = `  ${ch.focus}`;
+  return [first, clip(at(s.focus.id, [sp(`${lead}${t}`, "dim")]), o.width, ch.ell)];
 }
 function clip(l, w, ell) {
   if (lineWidth(l) <= w)
     return l;
   const out = [];
-  let left = Math.max(0, w - width(ell));
+  let left2 = Math.max(0, w - width(ell));
   for (const s of l) {
-    const t = [...s.text].slice(0, left).join("");
+    const t = [...s.text].slice(0, left2).join("").trimEnd();
     if (t)
       out.push({ ...s, text: t });
-    left -= width(t);
+    left2 -= width(t);
+    if (left2 <= 0)
+      break;
   }
   return [...out, sp(ell, "dim")];
 }
@@ -2203,11 +2275,13 @@ function plural(n, w, ws) { return n + " " + (n === 1 ? w : (ws || w + "s")); }
 function short(x) { return String(x).slice(0, 7); }
 
 // Status: label, tone, icon, and the filter group it belongs to.
+// The words are the vocabulary's (V.words, from words.ts); a line's "findings" is contradicted, a judgement's not verified.
+var W = V.words, cap = function (x) { return x.charAt(0).toUpperCase() + x.slice(1); };
 var ST = {
-  delivered: ["Delivered", "ok", "check", "done"], clean: ["Clean", "ok", "check", "done"],
-  findings: ["Findings", "bad", "alert", "attn"], stale: ["Stale", "warn", "clock", "attn"],
-  unchecked: ["Unchecked", "odd", "question", "attn"], "not-yet": ["Not yet", "none", "ring", "todo"],
-  "not-used": ["Not used", "off", "slash", "off"], conflict: ["Conflict", "bad", "alert", "attn"]
+  delivered: [cap(W.line.delivered.word), "ok", "check", "done"], clean: [cap(W.verified.clean.word), "ok", "check", "done"],
+  findings: [cap(W.verified.findings.word), "bad", "alert", "attn"], stale: [cap(W.line.stale.word), "warn", "clock", "attn"],
+  unchecked: [cap(W.verified.unchecked.word), "odd", "question", "attn"], "not-yet": [cap(W.line["not-yet"].word), "none", "ring", "todo"],
+  "not-used": [cap(W.mark["not-used"].word), "off", "slash", "off"], conflict: ["Conflict", "bad", "alert", "attn"]
 };
 function st(x) { return ST[x] || [x, "none", "ring", "todo"]; }
 function icon(name, cls) {
@@ -2244,10 +2318,7 @@ function dur(hours) {
   return (Math.round(hours / 2.4) / 10) + " days";
 }
 function usd(n) { return "$" + n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
-function judgeName(j) {
-  var n = j.judge.name.indexOf(j.judge.kind) === 0 ? j.judge.name : j.judge.kind + " " + j.judge.name;
-  return j.judge.kind === "person" ? "person review by " + j.by.name : n;
-}
+function judgeName(j) { return j.judge.kind === "check" ? j.judge.name : j.judge.kind === "person" ? W.judge.person + " (" + j.by.name + ")" : W.judge.model; }
 function itTitle(id) { return I[id] ? I[id].title : id; }
 function jStatus(j) { return j.status === "clean" && j.stale ? "stale" : j.status; }
 
@@ -2287,7 +2358,7 @@ function hero() {
       strip,
       h("div", { "class": "legend" }, ["delivered", "findings", "stale", "not-yet"].filter(function (k) { return counts[k]; })
         .map(function (k) { return h("span", { "class": "t-" + st(k)[1] }, icon(st(k)[2], "ico"), h("span", { style: "color:var(--muted)" }, st(k)[0] + " " + counts[k])); }))),
-    h("aside", { "class": "needs" + (needs.length ? " has" : ""), "aria-labelledby": "needs-h" },
+    h("aside", { id: "needs-you", "class": "needs" + (needs.length ? " has" : ""), "aria-labelledby": "needs-h" },
       h("h2", { id: "needs-h" }, h("span", { "class": needs.length ? "t-warn" : "t-ok" }, icon(needs.length ? "hand" : "check", "ico")),
         needs.length ? "Needs you" : "Nothing needs you"),
       h("p", { "class": "sub" }, needs.length ? plural(needs.length, "thing") + " only the owner can settle." : "No approval, decision or change is waiting on the owner."),
@@ -2335,18 +2406,18 @@ function numbers() {
   spark.addEventListener("pointerleave", function () { tip.style.display = "none"; dot.setAttribute("visibility", "hidden"); });
   var js = V.judgements.filter(function (j) { return j.judge.kind !== "check" || j.status !== "clean"; });
   var segs = V.lines.map(function (l) { return h("i", { style: "flex:1;height:6px;border-radius:3px;background:var(--" + ({ ok: "ok", bad: "bad", warn: "warn", none: "rule" })[st(l.status)[1]] + ")" }); });
-  return h("div", { "class": "numbers", role: "group", "aria-label": "The four numbers" },
+  return h("div", { id: "numbers", "class": "numbers", role: "group", "aria-label": "The four numbers" },
     h("div", { "class": "tile" }, h("h3", null, "Outcome"),
       h("div", { "class": "val" }, String(n.outcome.delivered), h("small", null, "of " + n.outcome.total)),
-      h("p", null, n.outcome.label + (V.findings.length ? "; " + plural(V.findings.length, "open finding") : "")),
+      h("p", null, n.outcome.label + (V.findings.length ? "; " + plural(V.findings.length, "finding") : "")),
       h("div", { style: "display:flex;gap:3px;margin-top:14px" }, segs)),
     h("div", { "class": "tile" }, h("h3", null, "Time"), h("div", { "class": "val" }, dur(n.time.hours)),
       h("p", null, n.time.label), n.time.from ? h("p", { style: "margin-top:10px" }, when(n.time.from) + " to " + when(n.time.to)) : null),
     costTile,
-    h("div", { "class": "tile" }, h("h3", null, "Rework"), h("div", { "class": "val" }, String(n.rework.findings), h("small", null, n.rework.findings === 1 ? "judgement" : "judgements")),
-      h("p", null, "with findings; " + plural(n.rework.notUsed, "iteration") + " closed not used"),
+    h("div", { "class": "tile" }, h("h3", null, "Rework"), h("div", { "class": "val" }, String(n.rework.findings), h("small", null, n.rework.label.replace(/^\d+ /, ""))),
+      h("p", null, plural(n.rework.notUsed, "iteration") + " " + W.mark["not-used"].word),
       h("div", { "class": "dots", role: "img", "aria-label": "Each model, person and failing check judgement in order, by status" },
-        js.map(function (j) { return h("i", { "class": j.status, title: judgeName(j) + ": " + j.status + ", " + itTitle(j.iteration) }); }))));
+        js.map(function (j) { return h("i", { "class": j.status, title: judgeName(j) + ": " + st(j.status)[0].toLowerCase() + ", " + itTitle(j.iteration) }); }))));
 }
 
 // ---------- Pieces: judgements and evidence ----------
@@ -2726,7 +2797,7 @@ app.textContent = "";
 add(app, [h("a", { "class": "skip", href: "#done-when" }, "Skip to the done-when lines"), hero(),
   h("div", { "class": "wrap" }, numbers()), bar(),
   h("main", { "class": "wrap", id: "main" }, doneWhen(), attention(), iterations(), verification(), evidence(), decisions(), offCourse(),
-    h("footer", null, "Drawn from the work item's records by loopkit report. Time is " + V.numbers.time.label + "; cost is " + V.numbers.cost.label + "; rework counts " + V.numbers.rework.label + "."))]);
+    h("footer", null, "Drawn from the work item's records by loopkit report. Time is " + V.numbers.time.label + "; cost is " + V.numbers.cost.label + "; rework: " + V.numbers.rework.label + "."))]);
 drawGutter();
 var frame;
 addEventListener("resize", function () { cancelAnimationFrame(frame); frame = requestAnimationFrame(drawGutter); });
@@ -2734,6 +2805,19 @@ var firstOpen = order.filter(function (i) { return i.used && !i.closed && i.pare
 if (firstOpen) selectIt(firstOpen.id);
 var firstBad = V.lines.filter(function (l) { return l.status !== "delivered"; })[0];
 if (firstBad && doc.getElementById(safe("line-" + firstBad.id))) doc.getElementById(safe("line-" + firstBad.id)).open = true;
+// A link into the page (the status line's: #needs-you, #done-when, #attention, #numbers, #verification, or an
+// iteration's id) opens what it names: the iteration's panel, a closed details, or the section, scrolled to. The page
+// is drawn after the browser looked for the anchor, so it is looked for again here.
+function follow() {
+  var want = decodeURIComponent(location.hash.slice(1)), el;
+  if (I[want]) { selectIt(want); el = doc.getElementById("iterations"); }
+  else el = want ? doc.getElementById(want) : null;
+  if (!el) return;
+  if (el.tagName === "DETAILS") el.open = true;
+  el.scrollIntoView();
+}
+follow();
+addEventListener("hashchange", follow);
 var was = [];
 addEventListener("beforeprint", function () { was = []; doc.querySelectorAll("details").forEach(function (d) { was.push([d, d.open]); d.open = true; }); });
 addEventListener("afterprint", function () { was.forEach(function (x) { x[0].open = x[1]; }); });
@@ -2889,14 +2973,14 @@ ${USAGE}`, code: 1 };
         return { text: `${it.id} ${it.title}`, code: 0 };
       }
       case "iter close": {
-        const as = [flags.done && "done", flags["not-used"] && "not-used"].filter((x) => !!x);
-        if (as.length !== 1)
+        const as2 = [flags.done && "done", flags["not-used"] && "not-used"].filter((x) => !!x);
+        if (as2.length !== 1)
           throw new Error("iter close takes one of --done or --not-used");
         if ([...flags.done ?? [], ...flags["not-used"] ?? []].some(Boolean))
           throw new Error("--done and --not-used take no value; put the id before them");
-        const { closed, findings } = await here.closeIteration(as[0], one3("why"), args[0]);
+        const { closed, findings: findings2 } = await here.closeIteration(as2[0], one3("why"), args[0]);
         if (!closed)
-          return { text: ["not closed:", ...findings.map((f) => `  ${f}`)].join(`
+          return { text: ["not closed:", ...findings2.map((f) => `  ${f}`)].join(`
 `), code: 1 };
         return { text: `${closed.iteration} closed ${closed.as}`, code: 0 };
       }
@@ -3285,6 +3369,7 @@ function registry(proc, runner) {
   };
 }
 export {
+  exports_words as words,
   view,
   used,
   trace,
@@ -3310,11 +3395,14 @@ export {
   gitConnector,
   gitArtifacts,
   gitAiConnector,
+  fileUrl,
   derive,
   createLoopkit,
   brief,
   ansi,
   agentCliModel,
   actorFrom,
-  MODULES
+  MODULES,
+  ERROR,
+  BRAND
 };

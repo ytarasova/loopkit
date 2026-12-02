@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { runCommand } from "../../src/core/commands";
 import { reportPage } from "../../src/adapters/report-page";
 import { kit, says } from "../support/kit";
+import * as W from "../../src/core/words";
 
 const FORMATS = ["md", "summary"] as const;
 /** The text from the first `from` up to the first `to` after it. */
@@ -28,7 +29,7 @@ test("report: a contradicted line and unasked work show under Off course", async
 test("report: the first line is the outcome count, in both text formats", async () => {
   const k = kit();
   await k.lk.newItem("ask", ["one", "two"]);
-  for (const f of FORMATS) expect((await k.lk.report(f)).split("\n")[0]).toContain("Outcomes: 0 of 2 delivered");
+  for (const f of FORMATS) expect((await k.lk.report(f)).split("\n")[0]).toContain(`Outcomes: ${W.done(0, 2)}`);
 });
 
 test("report: a decision an agent recorded shows its author and appears under Needs you", async () => {
@@ -49,8 +50,8 @@ test("report: numbers show outcome, rework, time and cost", async () => {
   const numbers = (await k.lk.report("md")).slice((await k.lk.report("md")).indexOf("## Numbers"));
   for (const label of ["Outcome", "Rework", "Time", "Cost"]) expect(numbers).toContain(label);
   const rework = numbers.split("\n").find(l => l.includes("Rework"))!;
-  expect(rework).toContain("1 not used");
-  expect(rework).toContain("1 finding round");
+  expect(rework).toContain(`1 ${W.MARK["not-used"].word}`);
+  expect(rework).toContain(W.reworkRounds(1));
   expect(numbers).toContain("$0.01");
 });
 
@@ -89,7 +90,7 @@ test("report: Progress is the iteration graph, indented, with not-used ones mark
   await k.lk.closeIteration("not-used", "dropped");
   const progress = section(await k.lk.report("md"), "## Progress", "## Verification");
   expect(progress).toMatch(/\n {2}- i-\S+ part a: open/);
-  expect(progress).toMatch(/\n {4}- i-\S+ leaf: not used: dropped/);
+  expect(progress).toMatch(new RegExp(`\\n {4}- i-\\S+ leaf: ${W.MARK["not-used"].word}: dropped`));
 });
 
 test("cli: report --html writes the page through the artifacts port", async () => {
@@ -99,7 +100,7 @@ test("cli: report --html writes the page through the artifacts port", async () =
   expect(k.world.written.get(".loopkit/report.html")).toStartWith("<!doctype html>");
   await runCommand(k.lk, ["report", "--html", "out/page.html"]);
   expect(k.world.written.has("out/page.html")).toBe(true);
-  expect((await runCommand(k.lk, ["report"])).text).toStartWith("# Outcomes: 0 of 1 delivered");
+  expect((await runCommand(k.lk, ["report"])).text).toStartWith(`# Outcomes: ${W.done(0, 1)}`);
   expect((await runCommand(k.lk, ["report", "--summary"])).text).not.toContain("## Progress");
   expect((await runCommand(k.lk, ["report", "--html", "--summary"])).code).toBe(1);
   expect((await runCommand(k.lk, ["report", "--json", "--summary"])).code).toBe(1);

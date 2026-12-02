@@ -1,6 +1,6 @@
 import type { EngineInterface, Register } from "claude-code";
 import { createLoopkit, readers, recordsNothing, registry, runCommand, type Actor, type Connector, type Focus, type Loopkit, type Proc } from "./core.js";
-import { checking, drawHooks, failed, publish, remember } from "./draw";
+import { checking, drawHooks, failed, publish, remember, unsent, writePage } from "./draw";
 
 // The mod is loop control only: every judgement is the library's. It runs in the mod sandbox, which has no process
 // global; programs run through $.process.run.
@@ -21,8 +21,6 @@ const procOf = ($: $, cwd: string | undefined): Proc => ({
 });
 const runner = (proc: Proc): Connector => ({ name: "claude-code", kind: "process", check: async () => (r => r.code === 0
   ? { ok: true, detail: "runs programs through the mod API" } : { ok: false, detail: `cannot run programs: ${r.stderr.trim()}` })(await proc.run(["sh", "-c", "exit 0"])) });
-// <git common dir>/loopkit: the mod's own files, outside the working folder, so a turn end changes nothing there.
-const own = async (proc: Proc) => `${(await proc.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"])).stdout.trim()}/loopkit`;
 // A line in mod.log there, its last 1000 lines kept: what the hooks did, for a mod that seems to do nothing. Never fails a hook.
 const log = (proc: Proc, line: string) => proc.run(["sh", "-c", 'd="$(git rev-parse --path-format=absolute --git-common-dir)/loopkit" && mkdir -p "$d" '
   + '&& cat >> "$d/mod.log" && tail -n 1000 "$d/mod.log" > "$d/mod.log.tmp" && mv "$d/mod.log.tmp" "$d/mod.log"'],
@@ -68,7 +66,8 @@ export const register: Register = (on, options) => {
     await $.command.register({ name: "loopkit", description: "loopkit commands on the focused work item (try: /loopkit brief)", argumentHint: "<command>" });
     await spent($, true).catch(() => undefined);   // keeps the cost now unless one is kept: a start after a reload swallows no turn
     await focused($, async (lk, proc) => {
-      await log(proc, `session.start: core.js loaded; ${await publish($, { status: await lk.status() }, e.surface)}`);
+      const page = await writePage(lk, proc);   // written now, so the status line's links have somewhere to go
+      await log(proc, `session.start: core.js loaded; ${await publish($, { status: await lk.status(), ...(page && { page }) }, e.surface)}`);
     });
     return next(e);
   });
@@ -93,9 +92,10 @@ export const register: Register = (on, options) => {
       if (u) await lk.noteUsage({ tokens: u.input_tokens + u.output_tokens + u.cache_read_input_tokens + u.cache_creation_input_tokens, costUsd });
       await checking($);
       const { send, status } = await lk.turnEnd();
-      if (send) $.prompt.submit({ text: send }).catch((x: Error) => log(proc, `prompt.submit refused: ${x.message}`));
-      await lk.report("html", `${await own(proc)}/report.html`);
-      await log(proc, `turn.complete: awaited ${Date.now() - start} ms; ${send ? "findings sent" : "nothing sent"}; ${status ? await publish($, { status }) : ""}`);
+      const fresh = !!send && await unsent($, send);   // findings the same as the last sent this session go again never
+      if (fresh) $.prompt.submit({ text: send }).catch((x: Error) => log(proc, `prompt.submit refused: ${x.message}`));
+      const page = await writePage(lk, proc);
+      await log(proc, `turn.complete: awaited ${Date.now() - start} ms; ${fresh ? "findings sent" : "nothing sent"}; ${status ? await publish($, { status, ...(page && { page }) }) : ""}`);
     });
     return r;
   });

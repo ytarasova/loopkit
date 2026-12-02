@@ -1,0 +1,68 @@
+// The words loopkit shows a person, in one place: the vocabulary of the concepts' Words table, its "Shown as" column.
+// The status line, the terminal screens, the md report and brief, the summary, the page (through the view) and the
+// mod read them here and nowhere else. A status is always a word with its mark beside it, never a mark alone.
+import type { Judgement } from "./records";
+
+/** A status as shown: its word and its mark (with an ascii mark for terminals without the glyphs). */
+export type Shown = { word: string; mark: string; ascii: string };
+const as = (word: string, mark: string, ascii: string): Shown => ({ word, mark, ascii });
+
+/** A done-when line's status. */
+export const LINE = {
+  delivered: as("delivered", "✓", "+"), "not-yet": as("not yet", "○", "o"),
+  findings: as("contradicted", "✗", "x"), stale: as("stale", "⟳", "~"),
+} as const;
+/** A judgement's, or an iteration's, verification. */
+export const VERIFIED = {
+  clean: as("verified", "✓", "+"), findings: as("not verified", "✗", "x"), stale: as("stale", "⟳", "~"),
+  unchecked: as("not verified: unchecked", "?", "?"), "not-yet": as("not yet", "○", "o"),
+} as const;
+/** Other marks a screen draws beside a word. */
+export const MARK = {
+  "needs-you": as("needs you", "⚑", "!"), "not-used": as("closed, not used", "–", "-"), ok: as("ok", "✓", "+"), info: as("", "•", "*"),
+} as const;
+
+/** loopkit's own mark and name: a loop. */
+export const BRAND = { mark: "↻", ascii: "@", name: "loopkit" } as const;
+
+export const plural =(n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+export const approved = (yes: boolean) => yes ? "approved" : "not approved";
+export const done = (delivered: number, total: number) => `${delivered}/${total} done`;
+export const needYou = (n: number) => `${n} need${n === 1 ? "s" : ""} you`;
+export const findings = (n: number) => plural(n, "finding");
+export const NOT_VERIFIED = "not verified";
+export const notVerified = (what: string) => `${NOT_VERIFIED}: ${what}`;
+export const verified = (when: string) => `verified ${when}`;
+export const VERIFYING = "verifying…";
+export const reworkRounds = (n: number) => plural(n, "rework round");
+export const ERROR = "error (see /loopkit report)";
+
+/** A judge's name: a check by its row's name, a model review as "review", a person's as "your review". */
+export const judgeName = (j: Pick<Judgement, "judge">) => j.judge.kind === "check" ? j.judge.name : j.judge.kind === "model" ? "review" : "your review";
+
+/** A duration, coarse: "<1m", "12m", "1h40m", "3d4h". */
+export const dur = (ms: number) => {
+  const m = Math.round(ms / 60000);
+  return m < 1 ? "<1m" : m < 60 ? `${m}m` : m < 2880 ? `${Math.floor(m / 60)}h${m % 60 ? `${m % 60}m` : ""}`
+    : `${Math.floor(m / 1440)}d${Math.floor(m % 1440 / 60) ? `${Math.floor(m % 1440 / 60)}h` : ""}`;
+};
+export const ago = (ms: number) => ms < 60000 ? "just now" : `${dur(ms)} ago`;
+/** Time left, never more precise than it is: to 5 minutes under an hour, 10 under two days, else the hour. */
+export const left = (ms: number) => {
+  const step = ms < 3600000 ? 300000 : ms < 172800000 ? 600000 : 3600000;
+  return `~${dur(Math.max(step, Math.round(ms / step) * step))} left`;
+};
+/** Dollars as a person reads them: "$1,302.32". */
+export const usd = (n: number) => `$${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+/** A record's time as a person reads it, in UTC: "2 Dec 01:31". */
+export const when = (at: string) => { const d = new Date(at); return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.toISOString().slice(11, 16)}`; };
+/** A removed charge in plain words: the charge, why, by whom, when. */
+export const removedCharge = (w: { usd: number; why: string; by: string; at: string }) => `Removed a ${usd(w.usd)} charge: ${w.why} — by ${w.by}, ${when(w.at)}`;
+/** A turn charged over the limit, for Needs you. */
+export const overLimit = (charged: number, limit: number) => `A turn was charged ${usd(charged)} — more than the ${usd(limit)} limit; check it`;
+/** The same findings three judgements running, as off course says it. */
+export const sameFailure = (where: string, judge: string) => `${where}: ${judge}: same failure 3 turns in a row`;
+
+/** The status words the page draws its labels from, through the view. */
+export const VOCABULARY = { line: LINE, verified: VERIFIED, mark: MARK, judge: { model: "review", person: "your review" } } as const;
