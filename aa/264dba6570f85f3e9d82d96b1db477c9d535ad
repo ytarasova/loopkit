@@ -1,0 +1,80 @@
+mod/hooks/host.ts
+  s_92506c86bcef8d::t_727334c84ff5c3 178
+src/core/floor.ts
+  s_92506c86bcef8d::t_a0c2cda60f681d 120-122,125-142,144-146,148-149,151-158,164
+  s_92506c86bcef8d::t_e5d678531cd26e 4
+src/adapters/store-memory.ts
+  s_92506c86bcef8d::t_5260b2df6cc0c5 12-13
+src/core/modules/outcome.ts
+  s_92506c86bcef8d::t_57c42bf9cfcaea 51-55
+  s_92506c86bcef8d::t_fa0f595ace5273 4
+test/core/standing.test.ts
+  s_92506c86bcef8d::t_5aa0cbbd9e7642 275,332-360
+  s_92506c86bcef8d::t_6134a436908a20 46,56,211,268,273-274,295-300
+src/core/words.ts
+  s_92506c86bcef8d::t_0184acaf77e961 117-120
+  s_92506c86bcef8d::t_76f12271c83436 124-125,127,129-130
+  s_92506c86bcef8d::t_978181c62c27d1 112
+  s_92506c86bcef8d::t_4d9f3231b0a70a 113-116
+  s_92506c86bcef8d::t_114888eafd8961 121-122
+test/adapters/store.test.ts
+  s_92506c86bcef8d::t_d326053e89df7c 33-61
+test/support/store-contract.ts
+  s_92506c86bcef8d::t_5063f40c468706 30-38
+test/adapters/git.test.ts
+  s_92506c86bcef8d::t_e36e7054def28d 296-311
+src/adapters/git.ts
+  s_92506c86bcef8d::t_c2006a2ead0718 173-180
+src/adapters/store-git-refs.ts
+  s_92506c86bcef8d::t_7ee41c4e09721c 92,96-120
+  s_92506c86bcef8d::t_1df4530aee2dfb 41-52
+  s_92506c86bcef8d::t_00ecd869e726ce 10-11,121-122
+CHANGELOG.md
+  s_92506c86bcef8d::t_3e25e39a48d518 56-58,74-78
+README.md
+  s_92506c86bcef8d::t_2e99d2a634e72b 101-103
+mod/hooks/core.js
+  s_92506c86bcef8d::t_ea2836681a0823 54,64,89-108,152,157-194,418,525-528,907-908,1793-1799,1801-1808,1810-1811,1817,1887,2084-2088,2156,2169-2170,2242,2453,2455,2462,4044-4050
+mod/hooks/types/core/derive.d.ts
+  s_92506c86bcef8d::t_959cbd5d6d22f0 76-84
+mod/hooks/types/core/floor.d.ts
+  s_92506c86bcef8d::t_bb1a3178318518 50-52,61-63,65-71,73-74,76-78,80-84,86-88,90-94
+mod/hooks/types/core/index.d.ts
+  s_92506c86bcef8d::t_007c68e0eaf1ba 39
+mod/hooks/types/core/ports.d.ts
+  s_92506c86bcef8d::t_0f396a94640605 29-33
+mod/hooks/types/core/words.d.ts
+  s_92506c86bcef8d::t_b5e61f86296a3f 133-147,158-162
+src/core/connectors.ts
+  s_92506c86bcef8d::t_792bd3f0ac3c2a 2,86
+src/core/derive.ts
+  s_92506c86bcef8d::t_4aa515616e8972 29-30,185-189
+src/core/index.ts
+  s_92506c86bcef8d::t_5bdfef5bab8f32 48-49,108-109,112
+src/core/now.ts
+  s_92506c86bcef8d::t_8e22a7931c82c2 3,27,32-33
+src/core/ports.ts
+  s_92506c86bcef8d::t_adf43c26e3a692 14-17
+src/core/runner.ts
+  s_92506c86bcef8d::t_0ee3eee6641df9 4,96
+test/core/trigger.test.ts
+  s_92506c86bcef8d::t_b91242994b4211 219,225
+test/support/kit.ts
+  s_92506c86bcef8d::t_de307ee630c72d 63
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "aa264dba6570f85f3e9d82d96b1db477c9d535ad",
+  "prompts": {},
+  "sessions": {
+    "s_92506c86bcef8d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c6473c54-1d84-46bc-a39f-21c91d3abab8",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
