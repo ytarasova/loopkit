@@ -3747,8 +3747,11 @@ var review = {
   useWhen: "a part or the whole is about to close: the judgement of what was asked",
   judge: "model",
   needs: () => ["store", "vcs", "model"],
-  async sees(_ports, { records, iteration: on }, row) {
-    const ids = evidenceUnder(records, on).filter((e) => e.what !== "tree").map((e) => e.id);
+  async sees(ports, { records, iteration: on }, row) {
+    const ids = await Promise.all(evidenceUnder(records, on).filter((e) => e.what !== "tree").map(async (e) => {
+      const now = e.version === undefined ? await ports.artifacts.hash(e.address).catch(() => null) : e.hash;
+      return now === e.hash ? e.id : { what: e.what, address: e.address, hash: now ?? "" };
+    }));
     const last = records.findLastIndex((r) => r.kind === "judgement" && r.iteration === on && r.judge.kind === "model" && rowName(r) === row.name);
     const o = current(records), parts = partsOf(records, on), at = (id) => records.findIndex((r) => r.id === id);
     const newer = last >= 0 && (o.lines.some((l) => at(l.set) > last) || records.slice(last + 1).some((r) => r.kind === "decision" && [r.about, ...r.links].some((x) => parts.has(x))));

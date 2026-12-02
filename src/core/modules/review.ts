@@ -14,11 +14,14 @@ export const review: Module = {
   useWhen: "a part or the whole is about to close: the judgement of what was asked",
   judge: "model",
   needs: () => ["store", "vcs", "model"],
-  // What it reads: the evidence under the iteration. It reads the done-when lines and the decisions on its parts too; one
-  // set or recorded since the row's last judgement adds the outcome version, which no judgement's evidence names, so
-  // the review runs again.
-  async sees(_ports, { records, iteration: on }, row) {
-    const ids = evidenceUnder(records, on).filter(e => e.what !== "tree").map(e => e.id);
+  // What it reads: the evidence under the iteration, each by its id while it holds what was recorded, else by what it
+  // holds now (moved, so the review runs again). It reads the done-when lines and the decisions on its parts too; one
+  // set or recorded since the row's last judgement adds the outcome version, which no judgement's evidence names.
+  async sees(ports, { records, iteration: on }, row) {
+    const ids = await Promise.all(evidenceUnder(records, on).filter(e => e.what !== "tree").map(async e => {
+      const now = e.version === undefined ? await ports.artifacts.hash(e.address).catch(() => null) : e.hash;
+      return now === e.hash ? e.id : { what: e.what, address: e.address, hash: now ?? "" };
+    }));
     const last = records.findLastIndex(r => r.kind === "judgement" && r.iteration === on && r.judge.kind === "model" && rowName(r) === row.name);
     const o = current(records), parts = partsOf(records, on), at = (id: string) => records.findIndex(r => r.id === id);
     const newer = last >= 0 && (o.lines.some(l => at(l.set) > last)

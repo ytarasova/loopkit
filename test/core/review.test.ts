@@ -57,6 +57,9 @@ test("review: on unchanged evidence the review stands and the model is not asked
   await k.lk.changeOutcome({ reword: { d1: "one, reworded" } }, "clearer", d.id);
   expect((await k.lk.modelReview()).status).toBe("clean");                        // the lines it reads changed
   expect(k.world.prompts).toHaveLength(2);
+  k.files.set("spec.md", "v2");                                                    // the evidence moved, not added again
+  await k.lk.modelReview();
+  expect(k.world.prompts).toHaveLength(3);
 });
 test("review: a person's second answer on the same state is taken, not skipped", async () => {   // rule 2 with the ask's own settings
   const { k } = await reviewed();
