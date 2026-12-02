@@ -54,6 +54,11 @@ export type StatusFacts = {
  * is the state's list, the one the status line counts; without one, only the approval.
  */
 export declare function outcomeScreen(o: Outcome, state?: State): Screen;
+/**
+ * The iteration graph from the root down, each under its first parent; the others it is under named. The one walk: the
+ * terminal draws these rows, the md report prints them.
+ */
+export declare function progress(state: State): Row[];
 /** The brief, as the person reads it at a terminal: the brief's sections, each capped as the brief caps them. */
 export declare function briefScreen(state: State, records: LkRecord[], focused?: string): Screen;
 /** Top down, as a tree: each line, the iterations and judgements that speak to it, their evidence; then the rest. */

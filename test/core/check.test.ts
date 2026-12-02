@@ -321,9 +321,9 @@ test("usage: a withdrawal takes a cost back and is shown with who, why and when"
   const line = "Removed a $1,302.32 charge: charged the session's earlier spend — by fixture-agent, 1 Dec 00:00";
   const md = await k.lk.report("md");
   expect(md.slice(md.indexOf("## Decisions"), md.indexOf("## Numbers"))).toContain(line);
-  expect(md).toEndWith("- Cost: $2.00");                       // only the cost: the removed charge is under Decisions
+  expect(md).toEndWith("- Cost: $2.00 recorded");              // only the cost: the removed charge is under Decisions
   expect(md).not.toContain("withdrawn");
-  expect(await k.lk.report("summary")).toEndWith("- Cost: $2.00");
+  expect(await k.lk.report("summary")).toEndWith("- Cost: $2.00 recorded");
   expect(JSON.parse(await k.lk.report("json")).withdrawals).toEqual(s.withdrawals);   // the view the page is drawn from
   expect(await k.lk.brief()).toContain(`- ${line}`);
   await k.person.decide("cost", "seen", "read it");            // the owner has recorded since: no longer recent in the brief

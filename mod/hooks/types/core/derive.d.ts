@@ -78,6 +78,8 @@ export declare const verifiedWord: (s: Status) => string;
 export declare const saysWord: (s: "delivered" | "not-yet" | "contradicted") => string;
 /** Done, composed bottom up from the records and what the artifacts hold now. Order is position in the store. */
 export declare function derive(records: LkRecord[], now: Now): State;
+/** Provenance facts, one a line, when the note is the facts shape; otherwise the note as written, capped. Both traces list these. */
+export declare function facts(note: string): string[];
 /**
  * Recorded under a moving name before addresses were resolved: fixed at capture, but the address does not name it,
  * whole or by a prefix after its last colon.

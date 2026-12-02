@@ -2,7 +2,7 @@ import { attention } from "./brief";
 import { unpinned, type State, type Status } from "./derive";
 import { authorOf, factsOf, type Author, type Facts } from "./evidence";
 import type { Actor, Evidence, Judgement, LkRecord, Says } from "./records";
-import { done, reworkRounds, VOCABULARY } from "./words";
+import { COST_COUNTS, done, findings, MARK, RECORDED, reworkRounds, sinceFirst, usd, VOCABULARY } from "./words";
 
 type Who = { kind: Actor["kind"]; name: string };
 export type ViewProvenance = ({ source: string } & Facts) | { source: string; note: string } | "unchecked";
@@ -38,6 +38,20 @@ export type View = {
 };
 
 const who = (a: Actor): Who => ({ kind: a.kind, name: a.name });
+
+/**
+ * The four numbers as named rows, each saying what it counts: the md report, the summary and the terminal draw these;
+ * the page draws `numbers` below, labelled from the same words.
+ */
+export function numberRows(state: State): [string, string][] {
+  const n = state.numbers;
+  return [
+    ["Outcome", `${done(n.delivered, n.total)}, ${findings(state.findings.length)}`],
+    ["Rework", `${reworkRounds(n.rework.findingRounds)}, ${n.rework.notUsed} ${MARK["not-used"].word}`],
+    ["Time", `${n.hours.toFixed(1)} hours ${sinceFirst(state.done)}`],
+    ["Cost", `${usd(n.costUsd)} ${RECORDED}`],
+  ];
+}
 
 /** Provenance as the page shows it: the facts parsed, else the note as written, else unchecked. */
 function provenanceOf(p: Evidence["provenance"]): ViewProvenance | undefined {
@@ -85,9 +99,9 @@ export function view(state: State, records: LkRecord[]): View {
     numbers: {
       outcome: { delivered: n.delivered, total: n.total, label: done(n.delivered, n.total) },
       time: { hours: n.hours, ...(records.length && { from: records[0]!.at, to: new Date(Date.parse(records[0]!.at) + n.hours * 3600000).toISOString() }),
-        label: state.done ? "from the first record to done" : "since the first record" },
+        label: sinceFirst(state.done) },
       cost: { usd: n.costUsd, withdrawnUsd: state.withdrawals.reduce((x, w) => x + w.usd, 0), overBound: state.overBound,
-        label: "model cost recorded; work without a recorded cost is not in it" },
+        label: COST_COUNTS },
       rework: { findings: n.rework.findingRounds, notUsed: n.rework.notUsed, label: reworkRounds(n.rework.findingRounds) } },
     timeline: records.map(r => {
       cost += r.kind === "judgement" || (r.kind === "usage" && !withdrawn.has(r.id)) ? r.costUsd ?? 0 : 0;

@@ -43,6 +43,11 @@ export declare const notVerified: (what: string) => string;
 export declare const verified: (when: string) => string;
 export declare const VERIFYING = "verifying\u2026";
 export declare const reworkRounds: (n: number) => string;
+/** What the time counts: from the first record, to done or to now. */
+export declare const sinceFirst: (isDone: boolean) => "from the first record to done" | "since the first record";
+/** Said beside the cost: it is what was recorded; COST_COUNTS says so in full where there is room. */
+export declare const RECORDED = "recorded";
+export declare const COST_COUNTS = "model cost recorded; work without a recorded cost is not in it";
 export declare const ERROR = "error (see /loopkit report)";
 /** A judge's name: a check by its row's name, a model review as "review", a person's as "your review". */
 export declare const judgeName: (j: Pick<Judgement, "judge">) => string;

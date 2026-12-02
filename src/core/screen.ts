@@ -1,8 +1,9 @@
 import { attention, BRIEF_CAPS, BRIEF_ORDER, CONTINUE, placeOf } from "./brief";
-import { ago, approved, done, findings as findingsWord, LINE, MARK, needYou, NOT_VERIFIED, notVerified, removedCharge, reworkRounds, usd, VERIFIED, verified, VERIFYING } from "./words";
+import { ago, approved, done, findings as findingsWord, LINE, MARK, needYou, NOT_VERIFIED, notVerified, removedCharge, VERIFIED, verified, VERIFYING } from "./words";
 import type { Doctor } from "./connectors";
-import { judge, unpinned, type IterState, type State, type Status } from "./derive";
-import { authorOf, factsOf } from "./evidence";
+import { facts, judge, unpinned, type IterState, type State, type Status } from "./derive";
+import { authorOf } from "./evidence";
+import { numberRows } from "./view";
 import type { Evidence, Judgement, LkRecord, Outcome } from "./records";
 
 /**
@@ -26,7 +27,6 @@ export type StatusFacts = { delivered: number; total: number; needsYou: number;
 };
 
 const STATUS: Record<Status | "delivered", Mark> = { clean: "delivered", delivered: "delivered", findings: "findings", stale: "stale", unchecked: "unchecked", "not-yet": "not-yet" };
-const plural = (n: number, s: string) => `${n} ${s}${n === 1 ? "" : "s"}`;
 const one = (s: string) => s.replace(/\s*\n\s*/g, " / ").trim();
 /** An iteration's mark: closed not used, else its derived status. */
 const iterMark = (i: IterState): Mark => i.closed?.as === "not-used" || !i.used ? "not-used" : STATUS[i.status];
@@ -40,11 +40,15 @@ const split = (s: string, mark: Mark): Row => {
   return at > 0 && !s.slice(0, at).includes(" ") ? { mark, cols: [s.slice(0, at)], text: one(s.slice(at + 2)) } : { mark, text: one(s) };
 };
 
+/** The outcome's chips: its item, its version, whether it is approved. */
+const meta = (o: Outcome): Chip[] =>
+  [{ text: o.item }, { text: `version ${o.id}` }, o.approved ? { mark: "delivered", text: approved(true) } : { mark: "needs-you", text: approved(false) }];
+
 function head(state: State): Pick<Screen, "title" | "meta" | "counts"> {
   const o = state.outcome, n = state.numbers;
   return {
     title: one(o.ask.split("\n")[0]!),
-    meta: [{ text: o.item }, { text: `version ${o.id}` }, o.approved ? { mark: "delivered", text: approved(true) } : { mark: "needs-you", text: approved(false) }],
+    meta: meta(o),
     counts: [
       { mark: n.delivered === n.total ? "delivered" : "not-yet", text: done(n.delivered, n.total) },
       { mark: state.findings.length ? "findings" : "info", text: findingsWord(state.findings.length) },
@@ -66,8 +70,7 @@ export function outcomeScreen(o: Outcome, state?: State): Screen {
   const needs: Block[] = state ? [needsBlock(state, undefined)]
     : o.approved ? [] : [{ title: "Needs you", rows: [{ mark: "needs-you", text: "the owner approves this version from their own terminal", note: approve }] }];
   return {
-    ...(state ? head(state) : { title: one(o.ask.split("\n")[0]!), counts: [],
-      meta: [{ text: o.item }, { text: `version ${o.id}` }, o.approved ? { mark: "delivered", text: approved(true) } : { mark: "needs-you", text: approved(false) }] }),
+    ...(state ? head(state) : { title: one(o.ask.split("\n")[0]!), counts: [], meta: meta(o) }),
     blocks: [...needs, ...askRest(o), state ? doneWhen(state) : { title: "Done when", rows: o.lines.map(l => ({ cols: [l.id], text: l.text })) }],
   };
 }
@@ -75,12 +78,16 @@ export function outcomeScreen(o: Outcome, state?: State): Screen {
 const needsBlock = (state: State, n: number | undefined): Block =>
   ({ title: "Needs you", rows: cap(state.needsYou.map(text => ({ mark: "needs-you", text: one(text) })), n, "loopkit report") });
 
-/** The iteration graph from the root down, each under its first parent; the others it is under named. */
-function progress(state: State): Row[] {
+/**
+ * The iteration graph from the root down, each under its first parent; the others it is under named. The one walk: the
+ * terminal draws these rows, the md report prints them.
+ */
+export function progress(state: State): Row[] {
   const under = (id?: string) => state.iterations.filter(i => i.iteration.parents[0] === id);
   const walk = (i: IterState, depth: number): Row[] => [
     { mark: iterMark(i), cols: [i.iteration.id], text: i.iteration.title, depth,
-      note: [i.closed?.as === "not-used" ? `not used: ${i.closed.why ?? ""}` : where(i), ...(i.iteration.parents.length > 1 ? [`also under ${i.iteration.parents.slice(1).join(", ")}`] : [])].join(" · ") },
+      note: [i.closed?.as === "not-used" ? `${MARK["not-used"].word}: ${i.closed.why ?? ""}` : where(i), ...(i.used || i.closed ? [] : [MARK["not-used"].word]),
+        ...(i.iteration.parents.length > 1 ? [`also under ${i.iteration.parents.slice(1).join(", ")}`] : [])].join(" · ") },
     ...under(i.iteration.id).flatMap(c => walk(c, depth + 1)),
   ];
   return state.iterations.filter(i => !i.iteration.parents.length).flatMap(i => walk(i, 0));
@@ -138,12 +145,10 @@ function evidenceRows(records: LkRecord[], e: Evidence, depth: number): Row[] {
   const p = e.provenance, who = authorOf(records, e);
   const from = p === undefined ? [] : p === "unchecked" ? ["provenance unchecked"]
     : [`${p.source}${who === "conflict" ? " conflict: the source says a person wrote it; an agent made records here" : who === "none" ? "" : ` (wrote: ${who})`}`];
-  const moving = unpinned(e), f = typeof p === "object" ? factsOf(p.note) : undefined;
-  const facts = f ? [`sessions: ${f.sessions.map(x => `${x.id} (${[x.tool, x.model].filter(Boolean).join(" ")})`).join(", ") || "none"}`,
-    ...f.ranges.map(r => r.ranges ? `${r.file} ${r.ranges}` : r.file), `humans: ${f.humans}`] : typeof p === "object" ? [one(p.note)] : [];
+  const moving = unpinned(e), lines = typeof p === "object" ? facts(p.note) : [];
   return [{ mark: who === "conflict" || moving ? "stale" : "info", text: e.address, depth,
     note: [e.hash.slice(0, 7), e.what, ...from, ...(moving ? ["unpinned evidence"] : [])].join(" · ") },
-  ...cap(facts.map(text => ({ text, depth: depth + 1 })), 3, "loopkit trace | cat prints all").map(r => ({ ...r, depth: depth + 1 }))];
+  ...cap(lines.map(text => ({ text, depth: depth + 1 })), 3, "loopkit trace | cat prints all").map(r => ({ ...r, depth: depth + 1 }))];
 }
 
 const judgementMark = (j: Judgement): Mark => j.status === "clean" ? "delivered" : j.status === "findings" ? "findings" : "unchecked";
@@ -191,15 +196,11 @@ export function iterationsScreen(state: State): Screen {
 
 /** The whole picture, nothing capped: the brief's sections, the iteration tree, the walk to the evidence, the numbers. */
 export function reportScreen(state: State, records: LkRecord[], focused?: string): Screen {
-  const n = state.numbers, trace = traceScreen(state, records), ss = sections(state, records, focused, false);
+  const trace = traceScreen(state, records), ss = sections(state, records, focused, false);
   return { ...head(state), blocks: [...ORDER.flatMap(k => ss[k]),
     { title: "Progress", rows: progress(state), tree: true },
     ...trace.blocks.filter(b => b.tree && b.title !== "Other iterations"),
-    { title: "Numbers", rows: [
-      { mark: "info", cols: ["Outcome"], text: `${done(n.delivered, n.total)}, ${findingsWord(state.findings.length)}` },
-      { mark: "info", cols: ["Rework"], text: `${reworkRounds(n.rework.findingRounds)}, ${n.rework.notUsed} ${MARK["not-used"].word}` },
-      { mark: "info", cols: ["Time"], text: `${n.hours.toFixed(1)} hours ${state.done ? "to done" : "so far"}` },
-      { mark: "info", cols: ["Cost"], text: usd(n.costUsd) }] },
+    { title: "Numbers", rows: numberRows(state).map(([name, text]) => ({ mark: "info" as const, cols: [name], text })) },
   ] };
 }
 

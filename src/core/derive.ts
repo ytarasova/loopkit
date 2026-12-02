@@ -202,8 +202,8 @@ export function derive(records: LkRecord[], now: Now): State {
   };
 }
 
-/** Provenance facts one a line when the note is the facts shape; otherwise the note as written, capped. */
-function facts(note: string): string[] {
+/** Provenance facts, one a line, when the note is the facts shape; otherwise the note as written, capped. Both traces list these. */
+export function facts(note: string): string[] {
   const f = factsOf(note);
   if (!f) return [capped([note])[0]!];
   const sessions = f.sessions.map(x => `${x.id} (${[x.tool, x.model].filter(Boolean).join(" ")})`);

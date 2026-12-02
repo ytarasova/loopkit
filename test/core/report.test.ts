@@ -55,6 +55,29 @@ test("report: numbers show outcome, rework, time and cost", async () => {
   expect(numbers).toContain("$0.01");
 });
 
+test("report: the numbers say what they count, the same in the md report, the summary and the terminal", async () => {
+  const k = kit();
+  await k.lk.newItem("ask", ["one"]);
+  k.files.set("spec.md", "v1"); await k.lk.addEvidence("spec.md");
+  await k.lk.modelReview();
+  const terminal = (await k.lk.screen("report")).blocks.find(b => b.title === "Numbers")!.rows.map(r => `${r.cols![0]}: ${r.text}`);
+  for (const text of [await k.lk.report("md"), await k.lk.report("summary"), terminal.join("\n")]) {
+    expect(text).toContain(`hours ${W.sinceFirst(false)}`);
+    expect(text).toContain(`Cost: $0.01 ${W.RECORDED}`);
+    expect(text).not.toContain("so far");
+  }
+});
+
+test("report: a summary line is at most 240 characters; a fence in the text cannot close the md report's", async () => {
+  const k = kit();
+  await k.lk.newItem("ask", [`a very long line ${"x".repeat(400)}`]);
+  await k.lk.startIteration("``` breaks out\n# a heading");
+  for (const line of (await k.lk.report("summary")).split("\n")) expect(line.length).toBeLessThanOrEqual(240);
+  const md = await k.lk.report("md"), fence = md.split("\n").find(l => /^`{3,}$/.test(l))!;
+  expect(fence.length).toBeGreaterThan(3);
+  expect(md.split("\n").filter(l => l === fence)).toHaveLength(2);
+});
+
 test("report: the summary is under 60 lines for an item with 30 iterations", async () => {
   const k = kit();
   await k.lk.newItem("ask", ["one"]);

@@ -1,27 +1,18 @@
 import { attention, withdrew } from "./brief";
-import { lineWord, trace, verifiedWord, type IterState, type State } from "./derive";
+import { lineWord, trace, type State } from "./derive";
 import type { LkRecord } from "./records";
-import { view } from "./view";
-import { approved, done, findings as findingsWord, MARK, reworkRounds, usd } from "./words";
+import { progress } from "./screen";
+import { numberRows, view } from "./view";
+import { approved, done } from "./words";
 
 type Item = { text: string; depth: number };
 type Section = { title: string; quote?: string; items: Item[]; pre?: string };
 export type ReportFormat = "md" | "summary" | "json";
 
-const flat = (xs: string[]): Item[] => xs.map(text => ({ text: text.replace(/\s*\n\s*/g, " / "), depth: 0 }));
-const plural = (n: number, s: string) => `${n} ${s}${n === 1 ? "" : "s"}`;
-
-/** The iteration graph from the root down, each under its first parent; the others it is under named. */
-function progress(state: State): Item[] {
-  const under = (id?: string) => state.iterations.filter(i => i.iteration.parents[0] === id);
-  const where = (i: IterState) => i.closed?.as === "not-used" ? `${MARK["not-used"].word}: ${i.closed.why ?? ""}`
-    : `${i.closed?.as === "done" ? "closed" : "open"}, ${verifiedWord(i.status)}${i.used ? "" : `, ${MARK["not-used"].word}`}`;
-  const walk = (i: IterState, depth: number): Item[] => [
-    { text: `${i.iteration.id} ${i.iteration.title}: ${where(i)}${i.iteration.parents.length > 1 ? ` (also under ${i.iteration.parents.slice(1).join(", ")})` : ""}`, depth },
-    ...under(i.iteration.id).flatMap(c => walk(c, depth + 1)),
-  ];
-  return state.iterations.filter(i => !i.iteration.parents.length).flatMap(i => walk(i, 0));
-}
+const one = (text: string) => text.replace(/\s*\n\s*/g, " / ");
+const flat = (xs: string[]): Item[] => xs.map(text => ({ text: one(text), depth: 0 }));
+/** At most 240 characters, as the summary prints each line. */
+const short = (t: string) => t.length > 240 ? `${t.slice(0, 239)}…` : t;
 
 /** Every section, in full, in its fixed order. */
 function sections(state: State, records: LkRecord[]): Section[] {
@@ -35,33 +26,33 @@ function sections(state: State, records: LkRecord[]): Section[] {
         ...state.lines.map(l => `${l.line.id} ${l.line.text}: ${lineWord(l.status)}`)]) },
     { title: "Needs you", items: flat(state.needsYou) },
     { title: "Off course, newest first", items: flat(state.offCourse.map(x => x.text)) },
-    { title: "Progress", items: progress(state) },
+    { title: "Progress", items: progress(state).map(r => ({ text: one(`${r.cols![0]} ${r.text}: ${r.note}`), depth: r.depth ?? 0 })) },
     // Each result down to its record and the addresses of its evidence; open findings and what to look at again first.
     { title: "Verification", items: flat([...findings.map(f => `open finding: ${f}`), ...look.map(l => `look again: ${l}`)]),
       pre: trace(state, records) },
     { title: "Decisions, newest first", items: flat(decided.map(d => d.text)) },
-    { title: "Numbers", items: flat([
-      `Outcome: ${done(n.delivered, n.total)}, ${findingsWord(state.findings.length)}`,
-      `Rework: ${reworkRounds(n.rework.findingRounds)}, ${n.rework.notUsed} ${MARK["not-used"].word}`,
-      `Time: ${n.hours.toFixed(1)} hours ${state.done ? "to done" : "so far"}`,
-      `Cost: ${usd(n.costUsd)}`]) },
+    { title: "Numbers", items: flat(numberRows(state).map(([name, text]) => `${name}: ${text}`)) },
   ];
 }
 
 function md(ss: Section[]): string {
-  return ss.flatMap((s, i) => [
-    ...(i ? [""] : []), `${i ? "##" : "#"} ${s.title}`,
-    ...(s.quote !== undefined ? [...s.quote.split("\n").map(l => `> ${l}`), ""] : []),
-    ...(s.items.length ? s.items.map(x => `${"  ".repeat(x.depth)}- ${x.text}`) : s.pre === undefined ? ["(none)"] : []),
-    ...(s.pre !== undefined ? ["", "```", s.pre, "```"] : []),
-  ]).join("\n");
+  return ss.flatMap((s, i) => {
+    // A fence one backtick longer than the longest run in the text, so nothing in it closes the fence.
+    const fence = s.pre === undefined ? "" : "`".repeat(Math.max(3, ...(s.pre.match(/`+/g) ?? []).map(r => r.length + 1)));
+    return [
+      ...(i ? [""] : []), `${i ? "##" : "#"} ${s.title}`,
+      ...(s.quote !== undefined ? [...s.quote.split("\n").map(l => `> ${l}`), ""] : []),
+      ...(s.items.length ? s.items.map(x => `${"  ".repeat(x.depth)}- ${x.text}`) : s.pre === undefined ? ["(none)"] : []),
+      ...(s.pre !== undefined ? ["", fence, s.pre, fence] : []),
+    ];
+  }).join("\n");
 }
 
-/** The first three sections and the numbers, each list capped, so a summary stays under 60 lines. */
+/** The first three sections and the numbers, each list capped and each line at most 240 characters, so a summary stays under 60 lines. */
 function summary(ss: Section[]): string {
   const cap = (s: Section, k: number): Section => ({ ...s, ...(s.quote !== undefined && { quote: s.quote.split("\n")[0] }),
     items: s.items.length > k ? [...s.items.slice(0, k), { text: `… ${s.items.length - k} more: loopkit report`, depth: 0 }] : s.items });
-  return md([cap(ss[0]!, 16), cap(ss[1]!, 8), cap(ss[2]!, 8), ss.at(-1)!]);
+  return md([cap(ss[0]!, 16), cap(ss[1]!, 8), cap(ss[2]!, 8), ss.at(-1)!]).split("\n").map(short).join("\n");
 }
 
 /**

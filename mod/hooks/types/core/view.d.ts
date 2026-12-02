@@ -136,6 +136,11 @@ export type View = {
     words: typeof VOCABULARY;
 };
 /**
+ * The four numbers as named rows, each saying what it counts: the md report, the summary and the terminal draw these;
+ * the page draws `numbers` below, labelled from the same words.
+ */
+export declare function numberRows(state: State): [string, string][];
+/**
  * Everything the report shows, as data: the outcome, each line and the judgements that decide it, the iteration graph,
  * every judgement and evidence with its provenance, decisions, what needs the owner, what went off course, open
  * findings, what to look at again, the four numbers with what each counts, and a timeline of the records.
