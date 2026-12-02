@@ -35,6 +35,10 @@ test("state: unasked work puts one question per iteration under Needs you, until
   k.files.set("spec.md", "v2"); await k.lk.addEvidence("spec.md");
   await k.lk.modelReview();                                                       // new unasked work after the answer asks again
   expect(await asks()).toHaveLength(1);
+  // Two model judges counted on one iteration still ask once.
+  const records = await k.records(), j = records.findLast(r => r.kind === "judgement")!;
+  const two = [...records, { ...j, id: "j-second", judge: { kind: "model", name: "second" } } as LkRecord];
+  expect(derive(two, { hashes: new Map(), skipped: 0, at: new Date() }).needsYou.filter(n => n.includes(SCOPE))).toHaveLength(1);
 });
 const SCOPE = "add a done-when line or drop it";
 
