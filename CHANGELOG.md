@@ -122,7 +122,7 @@ The report page, from the work before this release:
   course grouped by iteration. Search, a status filter, keyboard use, light and dark, phone width and print. Still one
   file that loads nothing; recorded text is drawn as text, never as markup.
 - `loopkit report --json` prints the view the page is drawn from.
-- The old word for this ("floor") is gone from what people read, (the optimize skill's held-out score floor is a different thing and unchanged): the project's file is the blueprint, `.loopkit/blueprint.json`, and the judgement modules it
+- The old word for this ("floor") is gone from what people read (the optimize skill's held-out score floor is a different thing and unchanged): the project's file is the blueprint, `.loopkit/blueprint.json`, and the judgement modules it
   activates are the required verification (its list is `modules`). **Changed:** `loopkit decide blueprint
   accept:<hash> --why <text>`; the old subject and list name still read, and the CLI takes the old subject as input.
   A project with only `.loopkit/config.json` keeps working, and `doctor` suggests `git mv .loopkit/config.json

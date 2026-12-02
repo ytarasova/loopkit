@@ -53,16 +53,16 @@ records should carry (never an email), or log in with `gh auth login` and your G
 | `iter start <title>` / `iter close --done --why <text>` | Opens a part of the work; closing it runs its checks and a model review first, and refuses while either is not clean. |
 | `evidence add <address>` | Records what the work is: `commit:<rev>`, a file, a link, or `tree:` for the whole working state. |
 | `check`, `review --model`, `review --person` | The blueprint's checks, the model's review, your own review (which outranks the model's on what you looked at). |
-| `run <row>` | Asks for one row of the blueprint by its name, the same way a trigger runs it. |
-| `fire <trigger> [--paths a,b] [--steps n]` | Reports what happened, as a host does (`turn-end`, `change`, `steps`, or any name a row lists), and prints `{ judged, deliver }` as JSON: each row's judgement and what goes to whom. How a CI job, a cron line or another agent's hooks join. |
+| `run <module>` | Asks for one module of the blueprint by its name, the same way a trigger runs it. |
+| `fire <trigger> [--paths a,b] [--steps n]` | Reports what happened, as a host does (`turn-end`, `change`, `steps`, or any name a module lists), and prints `{ judged, deliver }` as JSON: each module's judgement and what goes to whom. How a CI job, a cron line or another agent's hooks join. |
 | `brief`, `trace`, `report [--summary \| --json \| --html]` | What a fresh agent needs to continue; each line down to its evidence; the whole picture, for a PR body or as a page. |
 | `show <path>` | Opens one thing: what it is, the path up to its parent, and its parts, each by its path. |
-| `decide`, `focus`, `doctor` | Records a decision; moves the focus; shows each connector's, module's and blueprint row's health. |
+| `decide`, `focus`, `doctor` | Records a decision; moves the focus; shows each connector's, module's and blueprint module's health. |
 
-**The blueprint.** `.loopkit/blueprint.json` is the project's blueprint: the modules it activates, their evidence, their judgements and their triggers. Its `modules` list is a list of rows, the required verification (an older blueprint may use the list's old names, `verification` or the earliest, which still read); each row engages a
+**The blueprint.** `.loopkit/blueprint.json` is the project's blueprint: the modules it activates, their evidence, their judgements and their triggers. Its `modules` list is a list of modules, the required verification (an older blueprint may use the list's old names, `verification` or the earliest, which still read); each module engages a
 module (`check` runs a program, `review` asks the model) and says when: `when` (path patterns), `on` (triggers:
 `close`, fired by loopkit itself; `turn-end`, `change` (with `debounceMs`), `steps` (with `every`) and `commit`, fired
-by a host such as the mod; any other name a host fires with `loopkit fire`; any row can be asked for with `run`),
+by a host such as the mod; any other name a host fires with `loopkit fire`; any module can be asked for with `run`),
 `mode`, and the module's settings in `with`:
 
 ```json
@@ -74,27 +74,27 @@ by a host such as the mod; any other name a host fires with `loopkit fire`; any 
 
 A project that still has `.loopkit/config.json` keeps working: it is read as before when `.loopkit/blueprint.json` does not exist, and `doctor` suggests `git mv .loopkit/config.json .loopkit/blueprint.json`. When both exist, `blueprint.json` is used, and doctor says so. A blueprint that was accepted keeps its hash through the rename, because the hash names the content. Decisions recorded under the old subject still read as decisions about the blueprint, and `loopkit decide` takes the old word as an alias.
 
-The older `checks` list still reads: each entry is a `check` row on `turn-end` and `close`. With no row named
-`review`, one is implied on `close`. The done-when review is that row's alone: the join of an iteration's parts,
-`review --model` and `review --person` answer it, and another row using `review` with no `with.angle` is refused. A row whose `when`
-matches no changed path is not run and its earlier judgement no longer counts. A row that already judged what it
+The older `checks` list still reads: each entry is a `check` module on `turn-end` and `close`. With no module named
+`review`, one is implied on `close`. The done-when review is that module's alone: the join of an iteration's parts,
+`review --model` and `review --person` answer it, and another module using `review` with no `with.angle` is refused. A module whose `when`
+matches no changed path is not run and its earlier judgement no longer counts. A module that already judged what it
 would see now is not run again: `review --model` on unchanged evidence and lines gives the judgement already there.
-A row that is not well formed is refused alone: it gives no verdict, naming why, and the other rows still run. Check tools: `bun-test`, `exit-code` (clean on exit 0) and `result-json` (the
+A module that is not well formed is refused alone: it gives no verdict, naming why, and the other modules still run. Check tools: `bun-test`, `exit-code` (clean on exit 0) and `result-json` (the
 program prints `{ "status": "clean" | "findings" | "unchecked" (no verdict), "findings": [...] }`).
 
-A row runs at most once at a time on an iteration (one worker works an iteration, in one working folder; two folders
+A module runs at most once at a time on an iteration (one worker works an iteration, in one working folder; two folders
 on one iteration are not supported), within one loopkit process; triggers that arrive while it runs fold into one
 more run after it, and a `change` waits until the changes stop for its `debounceMs`. `"styles": ["tdd"]` opts into a style: `tdd`
-adds `{ "on": "change", "debounceMs": 2000 }` to every `check` row, so the tests run as you edit. A trigger whose
+adds `{ "on": "change", "debounceMs": 2000 }` to every `check` module, so the tests run as you edit. A trigger whose
 settings are not usable (`every` on `steps` not a count of 1 or more, a `debounceMs` that is not a number of 0 or more)
-refuses its row alone. `doctor` lists the hosts in use here (the CLI, and each host that said so in this repo, as the
-mod does at a session's start), shows each row's triggers, and marks one none of them fires. A style that finds nothing
-to apply to (tdd on a blueprint with no check rows) applies nothing; doctor says so: `style tdd: no check rows`.
+refuses its module alone. `doctor` lists the hosts in use here (the CLI, and each host that said so in this repo, as the
+mod does at a session's start), shows each module's triggers, and marks one none of them fires. A style that finds nothing
+to apply to (tdd on a blueprint with no check modules) applies nothing; doctor says so: `style tdd: no check modules`.
 
 **The blueprint a change cannot bend.** The blueprint that judges your work is the last one a person accepted by its hash,
 `loopkit decide blueprint accept:<hash> --why <text>`, in any work item of this repo. That acceptance is a record, which
-your change does not edit. Editing `.loopkit/blueprint.json`, to drop a failing row or to point the review at another
-model, changes nothing: the accepted blueprint goes on judging, and Needs you shows one row, `the working blueprint differs
+your change does not edit. Editing `.loopkit/blueprint.json`, to drop a failing module or to point the review at another
+model, changes nothing: the accepted blueprint goes on judging, and Needs you shows one item, `the working blueprint differs
 from the blueprint in use (drops engine-tests; hash 3f2a…)`, with the command that accepts it. Only a person's decision
 naming that hash makes it the blueprint (an agent's decision does not); a later edit is a new hash and asks again. A new
 work item is judged by the same accepted blueprint. Until a blueprint was ever accepted, the one in use is the blueprint at your
@@ -103,14 +103,14 @@ work's base: the merge-base with the default branch (`origin/HEAD`; with none, `
 on its `blueprint in use:` line. The model the review asks is the blueprint in use's too. An accepted blueprint is kept under
 `refs/loopkit-local/blueprint/<hash>` (never pushed) from the moment you accept it (a hash no blueprint here has is refused);
 one that cannot be read any more is passed over, and Needs you says so and what judges instead. doctor and the Needs
-you row say where the blueprint in use was accepted (`accepted in <item> as <path>`).
+you item say where the blueprint in use was accepted (`accepted in <item> as <path>`).
 
 **Important, nit, pre-existing.** Each finding has a weight. Only important ones block: they make a judgement count
 as findings for the status, the close, rework and `check`'s exit code. A nit, or a finding that was already there
-before your work, is shown under its word (`pre-existing: (fail) parses dates`) and blocks nothing. When a check row
-fails, loopkit runs the same row once on the base tree, in a folder of its own; a failure the base has too is
+before your work, is shown under its word (`pre-existing: (fail) parses dates`) and blocks nothing. When a check module
+fails, loopkit runs the same module once on the base tree, in a folder of its own; a failure the base has too is
 pre-existing: the same failure, by its text. That base run is recorded and not repeated for the same base and blueprint,
-even when it could not judge. An `exit-code` row names no failure (its findings are the code and the last lines), so
+even when it could not judge. An `exit-code` module names no failure (its findings are the code and the last lines), so
 its findings are always important and it gets no base run. The model review gives each
 finding its weight; a finding recorded before 0.15 reads as important.
 
@@ -120,11 +120,11 @@ accepted, `loopkit decide blueprint accept:<hash>`). Any other decision an agent
 open, until you decide about that decision itself (`loopkit decide <its path> confirm --why <text>`); your other
 records, a decision about the same thing among them, do not answer it. A cost an agent withdraws waits there the same way.
 
-**Who hears what.** After each run loopkit compares a row's judgement with its previous one and says who to tell:
-findings that changed go to the worker (whoever works that iteration, in that folder); a row clean again goes to the
+**Who hears what.** After each run loopkit compares a module's judgement with its previous one and says who to tell:
+findings that changed go to the worker (whoever works that iteration, in that folder); a module clean again goes to the
 worker and to the orchestrator (whoever works the iteration above, when that is someone else); the same findings again
 go to nobody. The orchestrator's line names whose work it is (`1.15 Task 16b: engine-tests clean again`) and is worked
-out when it is carried, from the records then: several red-then-clean cycles are one line, and a row that has failed
+out when it is carried, from the records then: several red-then-clean cycles are one line, and a module that has failed
 again since gives none. Check failures never go to you. A host keeps no record of what it sent: the previous judgement is the
 memory. A line waits in the mod, in the session's state (a reload keeps it), only until the agent's next tool call
 (or the session's turn end); one the agent's end drops is not sent again, and its findings still show in the brief

@@ -22,7 +22,7 @@ const USAGE = `loopkit commands. A <${PATH_WORD.word}> is ${PATH_WORD.means}:
   iter list
   evidence add <address> [--note <text>]
   check                        (exits 1 any findings, else 2 any no verdict, else 0)
-  run <row>                    (one blueprint row, asked for; exits as check does)
+  run <module>                 (one blueprint module, asked for; exits as check does)
   fire <trigger> [--paths <a,b>] [--steps <n>]   (what a host reports: turn-end, change, steps or any name; prints
                                the judgements and what goes to whom as JSON, { judged, deliver }; exits 0 once fired)
   review --model               (exits 1 findings, 2 no verdict, else 0)
@@ -184,11 +184,11 @@ async function command(lk: Loopkit, argv: string[]): Promise<Out> {
       }
       case "run": {
         const js = await here.run(args[0]!);
-        return js.length ? judged(js) : { text: `no row ${args[0]} ran: none has that name, it is off, or its when matches no changed path`, code: 1 };
+        return js.length ? judged(js) : { text: `no module ${args[0]} ran: none has that name, it is off, or its when matches no changed path`, code: 1 };
       }
       case "fire": {
         const on = args[0]!, steps = flags.steps?.at(-1);
-        if (on === "ask" || on === "close") throw new Error(`fire ${on}: the core fires it; use run <row>, check, review or iter close`);
+        if (on === "ask" || on === "close") throw new Error(`fire ${on}: the core fires it; use run <module>, check, review or iter close`);
         if (steps !== undefined && !/^[1-9]\d*$/.test(steps)) throw new Error("--steps takes a count, 1 or more");
         const paths = flags.paths?.flatMap(p => p.split(",")).map(p => p.trim()).filter(Boolean);
         const { judged, deliver } = await here.fire({ on, ...(paths && { paths }), ...(steps && { steps: Number(steps) }) });

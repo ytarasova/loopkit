@@ -40,7 +40,7 @@ function answer(stdout: string): { text: string; costUsd?: number } {
 export function agentCliModel(proc: Proc, argv: () => Promise<string[]>): Model & Connector {
   const configured = async (given?: string[]) => {
     const a = given ?? await argv();
-    if (!a.length) throw new Error("no model configured");
+    if (!a.length) throw new Error("no model is set");
     return a;
   };
   return {
@@ -55,7 +55,7 @@ export function agentCliModel(proc: Proc, argv: () => Promise<string[]>): Model 
     },
     async check(model) {
       const a = model?.argv ?? await argv();
-      if (!a.length) return { ok: false, detail: "no model configured" };
+      if (!a.length) return { ok: false, detail: "no model is set" };
       const r = await proc.run([a[0]!, "--version"], { timeoutMs: 15000 });
       return r.code === 0 ? { ok: true, version: r.stdout.trim(), detail: `runs ${a[0]} non-interactively` }
         : { ok: false, detail: `${a[0]} does not run: ${short(r.stderr) || `exit ${r.code}`}` };

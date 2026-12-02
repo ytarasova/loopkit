@@ -3,7 +3,7 @@ import { acceptancesIn, activeBlueprint, unread, used, type Blueprint } from "./
 import { CORE_FIRES, type Host } from "./host";
 import type { Module, Trigger } from "./module";
 import type { Connector, ConnectorCheck, Ports } from "./ports";
-import { blueprintFrom, hostSays, NO_HOST, NO_VERDICT } from "./words";
+import { blueprintFrom, hostSays, MODE, NO_HOST, NO_VERDICT } from "./words";
 
 /** A connector's check; a check that throws is unhealthy, with its message as the detail. */
 export async function checked(c: Connector): Promise<ConnectorCheck> {
@@ -18,9 +18,9 @@ export async function needs(connectors: Connector[], kinds: ReturnType<Module["n
   for (const k of kinds) {
     const kind = typeof k === "string" ? k : k.kind;
     const of = connectors.filter(c => c.kind === kind && (typeof k === "string" || c.name === k.name));
-    if (!of.length) return `${kind}: no connector${typeof k === "string" ? "" : ` named ${k.name}`}`;
+    if (!of.length) return typeof k === "string" ? `no ${kind} is set up` : `no ${kind} named ${k.name} is set up`;
     const results = await Promise.all(of.map(checked));
-    if (!results.some(r => r.ok)) return `${kind}: ${of.map((c, i) => `${c.name}: ${results[i]!.detail}`).join("; ")}`;
+    if (!results.some(r => r.ok)) return of.map((_, i) => results[i]!.detail).join("; ");
   }
   return undefined;
 }
@@ -71,8 +71,9 @@ export async function doctorRows(connectors: Connector[], modules: Module[], blu
   const blueprintRows: Doctor["rows"] = [];
   for (const row of blueprint.rows) {
     const m = modules.find(x => x.name === row.uses);
-    const why = !m ? `no module ${row.uses}` : m.refuse?.(row) ?? await needs(each, m.needs(row));
-    blueprintRows.push({ name: row.name, engaged: `${row.uses}, on ${row.on.map(on).join(", ")}, ${row.mode}`, ...(why && { why }) });
+    const own = !m ? `no module ${row.uses}` : m.refuse?.(row) ?? await needs(each, m.needs(row));
+    const why = own !== undefined && own === ms.find(x => x.name === row.uses)?.why ? `the same as module ${row.uses} above` : own;
+    blueprintRows.push({ name: row.name, engaged: `${row.uses}, on ${row.on.map(on).join(", ")}, ${MODE[row.mode]}`, ...(why && { why }) });
   }
   return { connectors: rows, modules: ms, hosts: hosts ?? [], styles: blueprint.idle ?? [], rows: [...blueprintRows, ...blueprint.refused.map(r => ({ name: r.name, why: r.why }))], once: each };
 }
@@ -90,14 +91,14 @@ export async function doctor(ports: Ports, item: () => Promise<string | undefine
   const { once: each, ...rows } = await doctorRows(ports.connectors, ports.modules, f, hosts);
   const authorship = async () => {
     const to = await item();
-    if (!to) return "authorship: no work item";
+    if (!to) return "lines written: no work item";
     const why = await needs(each, ["provenance"]);
     const c = attribution((await ports.store.read(to)).records);
-    return why ? `authorship: unchecked: ${why}` : `authorship: agent ${c.agent}, human ${c.human}, conflict ${c.conflict}, none ${c.none}`;
+    return why ? `lines written: not known: ${why}` : `lines written: by agents ${c.agent}, by people ${c.human}; conflicting ${c.conflict}; unknown ${c.none}`;
   };
   const note = (await ports.artifacts.config("work").catch(() => undefined))?.note;   // the adapter's advice on the working file: an old name, two files
   return { ...rows, blueprint: (u instanceof Error ? `cannot read the blueprint: ${u.message}` : blueprintFrom(u, await ports.artifacts.base().catch(() => undefined))) + (note ? `; ${note}` : ""),
-    authorship: await authorship().catch((e: Error) => `authorship: unchecked: ${e.message}`) };
+    authorship: await authorship().catch((e: Error) => `lines written: not known: ${e.message}`) };
 }
 
 /** One line per connector, then one per module, one per host in use, where the blueprint comes from, one per blueprint row, then the authorship counts. */
@@ -107,5 +108,5 @@ export const doctorText = (d: Doctor) => [
   ...d.hosts.map(h => `host ${h.name}: ${hostSays(h)}`),
   ...d.styles.map(s => `style ${s}`),
   `blueprint in use: ${d.blueprint}`,
-  ...d.rows.map(r => `row ${r.name}: ${r.engaged ? `${r.engaged}: ${r.why ? `${NO_VERDICT}: ${r.why}` : "ok"}` : `refused: ${r.why}`}`),
+  ...d.rows.map(r => `blueprint module ${r.name}: ${r.engaged ? `${r.engaged}: ${r.why ? `${NO_VERDICT}: ${r.why}` : "ok"}` : `refused: ${r.why}`}`),
   d.authorship].join("\n");

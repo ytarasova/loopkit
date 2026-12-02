@@ -12,7 +12,7 @@ type Said = { findings: string[]; delivered: string[]; contradicted: string[] };
 export const personReview: Module = {
   name: "person-review",
   job: "records a person's judgement of the iteration's evidence: what it delivers, what it contradicts, what to fix",
-  useWhen: "a person has read the work and answers the review row with their own judgement",
+  useWhen: "a person has read the work and answers the review module with their own judgement",
   judge: "person",
   needs: () => ["store", "vcs"],
   // What a person reads: the iteration's evidence and the working state. (A person's answer comes as the ask's own

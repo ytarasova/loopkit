@@ -50,7 +50,7 @@ function triggers(on: unknown): Trigger[] | string {
 /** One row of the blueprint's `modules` list (or a style's new row) as written, or why it is not one. */
 function read(x: unknown, i: number, mode: Row["mode"] = "enforce"): Row | { name: string; why: string } {
   const r = (typeof x === "object" && x !== null && !Array.isArray(x) ? x : {}) as Record<string, unknown>;
-  const name = typeof r.name === "string" && r.name ? r.name : `row ${i + 1}`;
+  const name = typeof r.name === "string" && r.name ? r.name : `module ${i + 1}`;
   const bad = (why: string) => ({ name, why: `${name}: ${why}` });
   if (typeof r.name !== "string" || !r.name) return bad("needs a name");
   if (typeof r.uses !== "string" || !r.uses) return bad("needs uses, the name of a module");
@@ -86,9 +86,9 @@ export function activeBlueprint(config: { text: string; hash: string } | null, s
   // done-when review: the join, review --model and a person's review answer the row named review alone.
   const admit = (r: Row | { name: string; why: string }) => {
     if ("why" in r) refused.push(r);
-    else if (rows.some(o => o.name === r.name)) refused.push({ name: r.name, why: `${r.name}: an earlier row has this name` });
+    else if (rows.some(o => o.name === r.name)) refused.push({ name: r.name, why: `${r.name}: an earlier module has this name` });
     else if (r.uses === REVIEW.uses && r.name !== REVIEW.name && [undefined, "review"].includes(r.with?.angle as string | undefined))
-      refused.push({ name: r.name, why: `${r.name}: the done-when review is the row named review; give this row another angle, or that name` });
+      refused.push({ name: r.name, why: `${r.name}: the done-when review is the module named review; give this module another angle, or that name` });
     else rows.push(r);
   };
   (c.modules ?? []).forEach((x, i) => admit(read(x, i)));
@@ -100,10 +100,10 @@ export function activeBlueprint(config: { text: string; hash: string } | null, s
     s.rows.forEach((x, i) => {
       const merged = x.name === undefined ? rows.filter(r => x.uses && r.uses === x.uses) : rows.filter(r => r.name === x.name);
       if (!merged.length && x.name === undefined && x.uses) return void idle.push(styleIdle(n, x.uses));
-      if (!merged.length && x.name === undefined) return no(`row ${i + 1} needs a name, or uses naming a module`);
+      if (!merged.length && x.name === undefined) return no(`module ${i + 1} needs a name, or uses naming a module`);
       if (!merged.length) return admit(read(x, i, "observe"));
       const on = x.on === undefined ? [] : triggers(x.on);
-      if (typeof on === "string") return no(`row ${i + 1}: ${on}`);
+      if (typeof on === "string") return no(`module ${i + 1}: ${on}`);
       rows = rows.map(r => merged.includes(r) ? { ...r, on: [...r.on, ...on.filter(t => !r.on.some(o => o.on === t.on))] } : r);
     });
   }

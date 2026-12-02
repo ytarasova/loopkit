@@ -274,9 +274,9 @@ export function doctorScreen(d: Doctor): Screen {
       ...d.hosts.length ? [{ title: "Hosts", rows: d.hosts.map(h => ({ mark: "info" as const, cols: [h.name], text: hostSays(h) })) }] : [],
       ...d.styles.length ? [{ title: "Styles", rows: d.styles.map(s => ({ mark: "info" as const, text: s })) }] : [],
       { title: "Blueprint", rows: [{ mark: "info", text: d.blueprint }] },
-      { title: "Blueprint rows", rows: d.rows.map(r => ({ mark: r.why ? "unchecked" : "ok", cols: [r.name], text: r.engaged ?? "refused",
+      { title: "Blueprint modules", rows: d.rows.map(r => ({ mark: r.why ? "unchecked" : "ok", cols: [r.name], text: r.engaged ?? "refused",
         note: r.why ? `${r.engaged ? NO_VERDICT : "refused"}: ${r.why}` : "ok" })) },
-      { title: "Authorship", rows: [{ mark: "info", text: d.authorship.replace(/^authorship: /, "") }] },
+      { title: "Lines written", rows: [{ mark: "info", text: d.authorship.replace(/^lines written: /, "") }] },
     ] };
 }
 

@@ -59,21 +59,21 @@ test("doctor: shows the triggers a style adds, and marks a trigger no host here 
   const k = kit();
   k.files.set(".loopkit/blueprint.json", blueprint({ checks: [row()], styles: ["tdd"], modules: [{ name: "deploy-smoke", uses: "check", with: { tool: "fake", run: ["x"] }, on: ["deploy"] }] }));
   await k.lk.newItem("ask", ["one"]);
-  const rows = (await runCommand(k.lk, ["doctor"])).text.split("\n").filter(l => l.startsWith("row "));
-  expect(rows).toEqual(["row tests: check, on turn-end, close, change, enforce: ok",
-    "row deploy-smoke: check, on deploy (fired by no host here), change, enforce: ok", "row review: review, on close, enforce: ok"]);
+  const rows = (await runCommand(k.lk, ["doctor"])).text.split("\n").filter(l => l.startsWith("blueprint module "));
+  expect(rows).toEqual(["blueprint module tests: check, on turn-end, close, change, blocks done: ok",
+    "blueprint module deploy-smoke: check, on deploy (fired by no host here), change, blocks done: ok", "blueprint module review: review, on close, blocks done: ok"]);
 });
 test("styles: a style that finds nothing to apply to applies nothing and refuses nothing; doctor says so", async () => {
-  const text = blueprint({ modules: [{ name: "watch", uses: "review", with: { angle: "watch" } }], styles: ["tdd"] });   // no check rows
+  const text = blueprint({ modules: [{ name: "watch", uses: "review", with: { angle: "watch" } }], styles: ["tdd"] });   // no check modules
   const f = activeBlueprint({ text, hash: "h" }, STYLES);
   expect(f.refused).toEqual([]);
-  expect(f.idle).toEqual(["tdd: no check rows"]);
+  expect(f.idle).toEqual(["tdd: no check modules"]);
   expect(f.rows.map(r => [r.name, r.on.map(t => t.on)])).toEqual([["watch", ["close"]], ["review", ["close"]]]);
   const k = kit();
   k.files.set(".loopkit/blueprint.json", text);
   await k.lk.newItem("ask", ["one"]);
   const lines = (await runCommand(k.lk, ["doctor"])).text.split("\n");
-  expect(lines).toContain("style tdd: no check rows");
+  expect(lines).toContain("style tdd: no check modules");
   expect(lines.filter(l => l.includes("refused"))).toEqual([]);
 });
 
@@ -100,7 +100,7 @@ test("doctor: lists the hosts in use; with the CLI alone, a trigger only the mod
   await k.lk.newItem("ask", ["one"]);
   const text = (await runCommand(k.lk, ["doctor"])).text.split("\n");
   expect(text.filter(l => l.startsWith("host "))).toEqual(["host cli: fires nothing of its own (loopkit fire reports any trigger); carries to stdout"]);
-  expect(text).toContain("row tests: check, on turn-end (fired by no host here), close, enforce: ok");
+  expect(text).toContain("blueprint module tests: check, on turn-end (fired by no host here), close, blocks done: ok");
 });
 test("hosts: the hosts in use are the CLI and each one registered in the repo; a line that is not a host is left out", async () => {
   const mod: Host = { name: "claude-code", fires: ["turn-end", "change"], channels: ["worker"] };
@@ -131,10 +131,10 @@ test("styles: laid over the implied review row too; a style's new row is read an
     { name: "watch", uses: "review", with: { angle: "watch" }, on: ["steps"] }, { on: ["change"] }, { uses: "check", on: [{ on: "change", debounceMs: -1 }] }]));
   expect(added.rows.map(r => [r.name, r.mode])).toEqual([["tests", "enforce"], ["review", "enforce"], ["watch", "observe"]]);
   expect(added.refused).toEqual([
-    { name: "second", why: "second: the done-when review is the row named review; give this row another angle, or that name" },
+    { name: "second", why: "second: the done-when review is the module named review; give this module another angle, or that name" },
     { name: "bad", why: "bad: steps: every is a count of 1 or more" },
-    { name: "style s", why: "style s: row 4 needs a name, or uses naming a module" },
-    { name: "style s", why: "style s: row 5: change: debounceMs is a number of 0 or more" }]);
+    { name: "style s", why: "style s: module 4 needs a name, or uses naming a module" },
+    { name: "style s", why: "style s: module 5: change: debounceMs is a number of 0 or more" }]);
 });
 
 // The runner's timer, driven by the test: each wait is held until the test lets it go.

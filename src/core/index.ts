@@ -130,12 +130,12 @@ export function createLoopkit(ports: Ports, over: Focus = {}): Loopkit {
     async modelReview() {
       await item();
       const [j] = (await fired("ask", { row: "review" })).judged;
-      if (!j) throw new Error("the review row did not run: there is none, it is off, or its when matches no changed path");
+      if (!j) throw new Error("the review module did not run: there is none, it is off, or its when matches no changed path");
       return j;
     },
     async personReview(findings, delivered, contradicted = []) {
       const [j] = (await fired("ask", answering(ports.actor, (await store.read(await item())).records, { findings, delivered, contradicted }))).judged;
-      if (!j) throw new Error("no review row to answer: it is off, or its when matches no changed path");
+      if (!j) throw new Error("no review module to answer: it is off, or its when matches no changed path");
       return j;
     },
     fire: async t => (await hosted(t)) ?? { judged: [], deliver: [], ran: false },

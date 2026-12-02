@@ -150,17 +150,17 @@ test("blueprint: one done-when review per close: the row named review; another r
     await k.lk.newItem("ask", ["one"]);
     k.files.set("spec.md", "v1"); await k.lk.addEvidence("spec.md");
     await k.lk.closeIteration("done", "written");
-    return { rows: (await runCommand(k.lk, ["doctor"])).text.split("\n").filter(l => l.startsWith("row ")),
+    return { rows: (await runCommand(k.lk, ["doctor"])).text.split("\n").filter(l => l.startsWith("blueprint module ")),
       asked: k.world.prompts.length };
   };
   const named = await reviews([{ name: "review", uses: "review", on: ["close"] }]);
-  expect(named).toEqual({ rows: ["row review: review, on close, enforce: ok"], asked: 1 });
+  expect(named).toEqual({ rows: ["blueprint module review: review, on close, blocks done: ok"], asked: 1 });
   const other = await reviews([{ name: "done-review", uses: "review", on: ["close"] }]);
   expect(other.asked).toBe(1);                                  // the model asked once, by the implied review row
-  expect(other.rows).toEqual(["row review: review, on close, enforce: ok",
-    "row done-review: refused: done-review: the done-when review is the row named review; give this row another angle, or that name"]);
+  expect(other.rows).toEqual(["blueprint module review: review, on close, blocks done: ok",
+    "blueprint module done-review: refused: done-review: the done-when review is the module named review; give this module another angle, or that name"]);
   const watch = await reviews([{ name: "watch", uses: "review", with: { angle: "watch" }, on: ["close"] }]);
-  expect(watch.rows.map(l => l.split(":")[0])).toEqual(["row watch", "row review"]);
+  expect(watch.rows.map(l => l.split(":")[0])).toEqual(["blueprint module watch", "blueprint module review"]);
 });
 
 test("runner: a module past its time is unchecked with the reason; nothing hangs", async () => {   // review M10

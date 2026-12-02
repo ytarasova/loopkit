@@ -6,7 +6,7 @@ import { rowName, STANDING, subjectOf, blueprintOf } from "../../src/core/record
 import * as words from "../../src/core/words";
 import { BLUEPRINT, kit } from "../support/kit";
 
-const floor = /\bfloor\b/i;
+const floor = /\bfloor\b/i, row = /\brows?\b/i;   // "row" is internal; a person reads "module"
 // Source text without comments and without Math.floor: what is left is strings and code.
 const strings = (file: string) => readFileSync(file, "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "").replace(/Math\.floor/g, "");
 
@@ -76,8 +76,35 @@ test("words: loopkit's own words in live brief, doctor, item show and report (re
     }
   };
   await check();
-  expect((await live())[0]).toContain("no verdict");
+  expect((await live())[0]).toContain("no verdict from the model review: model timed out");   // one plain line: no doubled review, no connector name
+  expect((await live())[1]).toContain("blocks done");
+  expect((await live())[1]).toContain("lines written:");   // the counts line is tested in evidence.test.ts
   k.world.connectors.splice(k.world.connectors.findIndex(c => c.kind === "model"), 1);   // no model: the review module cannot run
   await check();
   expect((await live())[1]).toContain("module review: no verdict:");
+});
+
+// The text of every string in a source file, with comments and `${...}` parts removed: what a person can be shown.
+const literals = (file: string) => {
+  let t = strings(file).replace(/\["\w+"\]|Pick<[^>]*>/g, "");   // a type index such as Doctor["rows"], or a Pick<..., "row">, is code
+  for (let i = 0; i < 4; i++) t = t.replace(/\$\{[^{}]*\}/g, "");
+  return [...t.matchAll(/"(?:[^"\\\n]|\\.)*"|`(?:[^`\\]|\\.)*`/g)].map(m => m[0]);
+};
+
+test("words: no user-facing string says row (a person reads module); a module whose own name contains row would be allowed, as its name", () => {
+  const files = ["words", "commands", "blueprint", "brief", "connectors", "index", "screen", "report", "judge", "runner", "derive", "modules/check", "modules/review",
+    "modules/person-review", "modules/listed", "modules/outcome", "modules/graph", "modules/evidence"].map(f => `src/core/${f}.ts`).concat(["src/adapters/checks.ts"]);
+  for (const f of files) for (const s of literals(f)) expect([f, s.replace(/in a row/g, "").match(row)?.[0]]).toEqual([f, undefined]);   // "in a row" is the idiom
+  for (const v of Object.values(words)) if (typeof v === "string") expect(v.replace(/in a row/g, "")).not.toMatch(row);
+});
+
+test("words: live help, doctor, brief, item show and report say module, never row", async () => {
+  const k = kit();
+  k.files.set(".loopkit/blueprint.json", BLUEPRINT); k.files.set("src/a.ts", "1");
+  await k.lk.newItem("an ask", ["a line"]);
+  await k.lk.check();
+  for (const a of [["--help"], ["doctor"], ["brief"], ["item", "show"], ["report"], ["run", "nothing-here"]]) {
+    const t = (await runCommand(k.lk, a)).text;
+    expect([a, t.match(row)?.[0]]).toEqual([a, undefined]);
+  }
 });

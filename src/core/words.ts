@@ -51,6 +51,8 @@ export const findings = (n: number) => plural(n, "finding");
 export const NOT_VERIFIED = "not verified";
 /** What a judgement says when it could not judge (its tool missing, the model failing, nothing to read): a word that fits every judge, a review included. The stored status stays `unchecked`. */
 export const NO_VERDICT = "no verdict";
+/** What a module's mode means to a person: enforce stops a done, observe only reports. */
+export const MODE = { enforce: "blocks done", observe: "reports only", off: "off" } as const;
 export const verified = (when: string) => `verified ${when}`;
 export const VERIFYING = "verifying…";
 export const reworkRounds = (n: number) => plural(n, "rework round");
@@ -113,14 +115,14 @@ export const agentDecision = (id: string, by: string, about: string, what: strin
     ? `loopkit decide ${SUBJECT} ${what} --why <text>` : `loopkit decide ${id} confirm --why <text>`}): ${what}`;
 /** The subject a decision about the blueprint names; old records say "floor" (records.ts subjectOf reads it as this). */
 export const SUBJECT = "blueprint";
-/** The blueprint file changed since its rows last judged, for Needs you, with the command that answers it. */
+/** The blueprint file changed since its modules last judged, for Needs you, with the command that answers it. */
 export const BLUEPRINT_CHANGED = `the blueprint changed; it takes effect once a person accepts it: loopkit decide ${SUBJECT} <what> --why <text>`;
 /** What a person's decision about the blueprint says to accept a working blueprint: its hash, named. */
 export const acceptBlueprint = (hash: string) => `accept:${hash}`;
 /** What a working blueprint changes against the one in use, in one line. */
 export const blueprintChange = (added: string[], dropped: string[], changed: string[]) => [
   ...added.length ? [`adds ${added.join(", ")}`] : [], ...dropped.length ? [`drops ${dropped.join(", ")}`] : [],
-  ...changed.length ? [`changes ${changed.join(", ")}`] : []].join("; ") || "the rows are the same; other settings differ";
+  ...changed.length ? [`changes ${changed.join(", ")}`] : []].join("; ") || "the modules are the same; other settings differ";
 /** An accepted blueprint that cannot be read any more, for Needs you: what judges instead, until a person accepts again. */
 export const blueprintLost = (hash: string, judges: string) =>
   `the blueprint a person accepted last (hash ${hash}) cannot be read any more, so ${judges} judges; a person accepts the blueprint to use: loopkit decide ${SUBJECT} accept:<hash> --why <text>`;
@@ -173,8 +175,8 @@ export const deliverUnchecked = (row: string, why: string[]) => [`${row}: could 
 export const deliverToPerson = (row: string, f: { text: string; tag?: string }) => `${row}: ${f.tag ? `${f.tag}: ` : ""}${f.text}`;
 /** A trigger a row lists that no host in use fires, as doctor marks it. */
 export const NO_HOST = "fired by no host here";
-/** A style opted into whose row found nothing to apply to, as doctor says it: "tdd: no check rows". */
-export const styleIdle = (style: string, uses: string) => `${style}: no ${uses} rows`;
+/** A style opted into whose row found nothing to apply to, as doctor says it: "tdd: no check modules". */
+export const styleIdle = (style: string, uses: string) => `${style}: no ${uses} modules`;
 /** A host in use, as doctor lists it: what it fires of its own and the roles it carries to. */
 export const hostSays = (h: { fires: string[]; channels: string[] }) =>
   `fires ${h.fires.join(", ") || "nothing of its own (loopkit fire reports any trigger)"}; carries to ${h.channels.join(", ") || "stdout"}`;

@@ -94,9 +94,9 @@ test("connectors: needs gives the reason when a kind has no connector or no heal
   const throws: Connector = { name: "flaky", kind: "model", check: async () => { throw new Error("timed out"); } };
   const cs = [connector("git-refs", "store", true), connector("git-ai", "provenance", false, "not installed"), throws];
   expect(await needs(cs, ["store"])).toBeUndefined();
-  expect(await needs(cs, ["store", "provenance"])).toBe("provenance: git-ai: not installed");
-  expect(await needs(cs, ["model"])).toBe("model: flaky: timed out");
-  expect(await needs(cs, ["vcs"])).toBe("vcs: no connector");
+  expect(await needs(cs, ["store", "provenance"])).toBe("not installed");
+  expect(await needs(cs, ["model"])).toBe("timed out");
+  expect(await needs(cs, ["vcs"])).toBe("no vcs is set up");
   expect(await needs([...cs, connector("memory", "provenance", true)], ["provenance"])).toBeUndefined();
 });
 test("doctor: one line per connector with the modules using it, each module's status, and the authorship counts", async () => {
@@ -116,30 +116,30 @@ test("doctor: one line per connector with the modules using it, each module's st
     "process bun: ok: fine; used by check",
     "module outcome: ok",
     "module graph: ok",
-    "module evidence: no verdict: provenance: git-ai: not installed",
+    "module evidence: no verdict: not installed",
     "module check: ok",
     "module review: ok",
     "module person-review: ok",
     "host cli: fires nothing of its own (loopkit fire reports any trigger); carries to stdout",   // the hosts in use (Task 16b)
     "host fixture-host: fires turn-end, change, steps, commit; carries to worker, orchestrator",
     "blueprint in use: the working blueprint: no base is known, so a change can set its own blueprint",   // where the blueprint comes from (Task 17a)
-    "row review: review, on close, enforce: ok",   // no blueprint: the review row it implies (Task 16a)
-    "authorship: unchecked: provenance: git-ai: not installed",
+    "blueprint module review: review, on close, blocks done: ok",   // no blueprint: the review row it implies (Task 16a)
+    "lines written: not known: not installed",
   ]);
   k.world.connectors.splice(6, 1, connector("git-ai", "provenance", true));
-  expect((await runCommand(k.lk, ["doctor"])).text).toEndWith("module evidence: ok\nmodule check: ok\nmodule review: ok\nmodule person-review: ok\nhost cli: fires nothing of its own (loopkit fire reports any trigger); carries to stdout\nhost fixture-host: fires turn-end, change, steps, commit; carries to worker, orchestrator\nblueprint in use: the working blueprint: no base is known, so a change can set its own blueprint\nrow review: review, on close, enforce: ok\nauthorship: agent 0, human 0, conflict 0, none 0");
+  expect((await runCommand(k.lk, ["doctor"])).text).toEndWith("module evidence: ok\nmodule check: ok\nmodule review: ok\nmodule person-review: ok\nhost cli: fires nothing of its own (loopkit fire reports any trigger); carries to stdout\nhost fixture-host: fires turn-end, change, steps, commit; carries to worker, orchestrator\nblueprint in use: the working blueprint: no base is known, so a change can set its own blueprint\nblueprint module review: review, on close, blocks done: ok\nlines written: by agents 0, by people 0; conflicting 0; unknown 0");
 });
 test("doctor: one line per blueprint row: its name, module, triggers, mode and health; a refused row says why", async () => {
   const k = await started();
   k.files.set(".loopkit/blueprint.json", JSON.stringify({ checks: [{ name: "tests", tool: "fake", run: ["t"], when: ["src/**"] }],
     modules: [{ name: "lint", uses: "check", with: { tool: "nope", run: ["l"] } }, { name: "odd", uses: "nowhere" }, { name: "bad" }] }));
-  const rows = (await runCommand(k.lk, ["doctor"])).text.split("\n").filter(l => l.startsWith("row "));
+  const rows = (await runCommand(k.lk, ["doctor"])).text.split("\n").filter(l => l.startsWith("blueprint module "));
   expect(rows).toEqual([
-    "row tests: check, on turn-end, close, enforce: ok",
-    "row lint: check, on turn-end, close, enforce: no verdict: tool: no connector named nope",
-    "row odd: nowhere, on close, enforce: no verdict: no module nowhere",
-    "row review: review, on close, enforce: ok",
-    "row bad: refused: bad: needs uses, the name of a module",
+    "blueprint module tests: check, on turn-end, close, blocks done: ok",
+    "blueprint module lint: check, on turn-end, close, blocks done: no verdict: no tool named nope is set up",
+    "blueprint module odd: nowhere, on close, blocks done: no verdict: no module nowhere",
+    "blueprint module review: review, on close, blocks done: ok",
+    "blueprint module bad: refused: bad: needs uses, the name of a module",
   ]);
 });
 test("commands: only commands that add no record skip the actor's name", () => {
@@ -158,5 +158,5 @@ test("doctor: exits 0 whatever the connectors report, and when the store cannot 
   const failed = await runCommand(k.lk, ["doctor"]);
   expect(failed.code).toBe(0);
   expect(failed.text).toStartWith("store memory: ok");
-  expect(failed.text).toEndWith("authorship: unchecked: store unreadable");
+  expect(failed.text).toEndWith("lines written: not known: store unreadable");
 });

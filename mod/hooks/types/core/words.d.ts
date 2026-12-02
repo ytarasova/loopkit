@@ -75,6 +75,12 @@ export declare const findings: (n: number) => string;
 export declare const NOT_VERIFIED = "not verified";
 /** What a judgement says when it could not judge (its tool missing, the model failing, nothing to read): a word that fits every judge, a review included. The stored status stays `unchecked`. */
 export declare const NO_VERDICT = "no verdict";
+/** What a module's mode means to a person: enforce stops a done, observe only reports. */
+export declare const MODE: {
+    readonly enforce: "blocks done";
+    readonly observe: "reports only";
+    readonly off: "off";
+};
 export declare const verified: (when: string) => string;
 export declare const VERIFYING = "verifying\u2026";
 export declare const reworkRounds: (n: number) => string;
@@ -135,7 +141,7 @@ export declare const decisionLine: (d: {
 export declare const agentDecision: (id: string, by: string, about: string, what: string) => string;
 /** The subject a decision about the blueprint names; old records say "floor" (records.ts subjectOf reads it as this). */
 export declare const SUBJECT = "blueprint";
-/** The blueprint file changed since its rows last judged, for Needs you, with the command that answers it. */
+/** The blueprint file changed since its modules last judged, for Needs you, with the command that answers it. */
 export declare const BLUEPRINT_CHANGED = "the blueprint changed; it takes effect once a person accepts it: loopkit decide blueprint <what> --why <text>";
 /** What a person's decision about the blueprint says to accept a working blueprint: its hash, named. */
 export declare const acceptBlueprint: (hash: string) => string;
@@ -213,7 +219,7 @@ export declare const deliverToPerson: (row: string, f: {
 }) => string;
 /** A trigger a row lists that no host in use fires, as doctor marks it. */
 export declare const NO_HOST = "fired by no host here";
-/** A style opted into whose row found nothing to apply to, as doctor says it: "tdd: no check rows". */
+/** A style opted into whose row found nothing to apply to, as doctor says it: "tdd: no check modules". */
 export declare const styleIdle: (style: string, uses: string) => string;
 /** A host in use, as doctor lists it: what it fires of its own and the roles it carries to. */
 export declare const hostSays: (h: {

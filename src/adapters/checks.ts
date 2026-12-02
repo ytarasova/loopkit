@@ -59,5 +59,5 @@ export const readers = { "bun-test": bunTest, "exit-code": exitCode, "result-jso
 export const toolConnectors = (proc: Proc): Connector[] => [{ name: "bun-test", kind: "tool", async check() {
   const r = await proc.run(["bun", "--version"], { timeoutMs: 15000 });
   return r.code === 0 ? { ok: true, version: r.stdout.trim(), detail: "runs bun test" } : { ok: false, detail: `bun is not installed: ${r.stderr.trim()}` };
-} }, ...[["exit-code", "reads the exit code of the row's program"], ["result-json", "reads the Result the row's program prints"]]
+} }, ...[["exit-code", "reads the exit code of the module's program"], ["result-json", "reads the Result the module's program prints"]]
   .map(([name, detail]) => ({ name: name!, kind: "tool", check: async () => ({ ok: true, detail: detail! }) }))];

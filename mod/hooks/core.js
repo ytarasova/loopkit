@@ -438,6 +438,7 @@ __export(exports_words, {
   NOT_VERIFIED: () => NOT_VERIFIED,
   NEEDS_PERSON: () => NEEDS_PERSON,
   NEEDS_OWNER: () => NEEDS_OWNER,
+  MODE: () => MODE,
   MARK: () => MARK,
   LINE: () => LINE,
   KIND: () => KIND,
@@ -494,6 +495,7 @@ var needYou = (n) => `${n} need${n === 1 ? "s" : ""} you`;
 var findings = (n) => plural(n, "finding");
 var NOT_VERIFIED = "not verified";
 var NO_VERDICT = "no verdict";
+var MODE = { enforce: "blocks done", observe: "reports only", off: "off" };
 var verified = (when) => `verified ${when}`;
 var VERIFYING = "verifying…";
 var reworkRounds = (n) => plural(n, "rework round");
@@ -532,7 +534,7 @@ var blueprintChange = (added, dropped, changed) => [
   ...added.length ? [`adds ${added.join(", ")}`] : [],
   ...dropped.length ? [`drops ${dropped.join(", ")}`] : [],
   ...changed.length ? [`changes ${changed.join(", ")}`] : []
-].join("; ") || "the rows are the same; other settings differ";
+].join("; ") || "the modules are the same; other settings differ";
 var blueprintLost = (hash, judges) => `the blueprint a person accepted last (hash ${hash}) cannot be read any more, so ${judges} judges; a person accepts the blueprint to use: loopkit decide ${SUBJECT} accept:<hash> --why <text>`;
 var acceptedAt = (a) => `accepted in ${a.item} as ${a.path}`;
 var blueprintDiffers = (what, hash, accepted) => `the working blueprint differs from the blueprint in use${accepted ? ` (${acceptedAt(accepted)})` : ""} (${what}; hash ${hash}); it judges nothing until a person accepts it: loopkit decide ${SUBJECT} ${acceptBlueprint(hash)} --why <text>`;
@@ -556,7 +558,7 @@ var deliverUnchecked = (row, why) => [`${row}: could not judge:`, ...why.map((w)
 `);
 var deliverToPerson = (row, f) => `${row}: ${f.tag ? `${f.tag}: ` : ""}${f.text}`;
 var NO_HOST = "fired by no host here";
-var styleIdle = (style, uses) => `${style}: no ${uses} rows`;
+var styleIdle = (style, uses) => `${style}: no ${uses} modules`;
 var hostSays = (h) => `fires ${h.fires.join(", ") || "nothing of its own (loopkit fire reports any trigger)"}; carries to ${h.channels.join(", ") || "stdout"}`;
 var sameFailure = (where, judge) => `${where}: ${judge}: same failure 3 turns in a row`;
 var PATH_WORD = { word: "path", means: "where a thing sits in the work item, and how to open it", shownAs: "1.12.e20" };
@@ -1061,6 +1063,7 @@ var REPORT = "loopkit report";
 var withdrew = removedCharge;
 var list = (items, n, more) => !items.length ? ["(none)"] : [...items.slice(0, n).map((i) => `- ${one(i)}`), ...items.length > n ? [`- … ${items.length - n} more: ${more}`] : []];
 var name = (j) => judge(j);
+var noVerdict = (j, why) => `${j.iteration}: ${NO_VERDICT} from ${j.judge.kind === "model" ? rowName(j) === "review" ? "the model review" : `the model review ${rowName(j)}` : j.judge.kind === "person" ? `your ${rowName(j)}` : `check ${rowName(j)}`}: ${why.startsWith(`${rowName(j)}: `) ? why.slice(rowName(j).length + 2) : why}`;
 function attention(state, records) {
   const byId = new Map(records.map((r) => [r.id, r])), pos = new Map(records.map((r, i) => [r.id, i]));
   const open = state.iterations.filter((i) => i.used && !i.closed);
@@ -1070,7 +1073,7 @@ function attention(state, records) {
   }));
   const findings2 = [
     ...state.findings.map((x) => ({ at: pos.get(x.judgement) ?? -1, text: `${x.iteration}: ${x.text}` })),
-    ...counted.filter((j) => j.status === "unchecked").flatMap((j) => findingsOf(j).map((f) => ({ at: pos.get(j.id) ?? -1, text: `${j.iteration}: ${NO_VERDICT}, ${name(j)}: ${f.text}` })))
+    ...counted.filter((j) => j.status === "unchecked").flatMap((j) => findingsOf(j).map((f) => ({ at: pos.get(j.id) ?? -1, text: noVerdict(j, f.text) })))
   ].sort((a, b) => b.at - a.at).map((x) => x.text);
   const latest2 = new Map;
   for (const r of records)
@@ -1545,13 +1548,13 @@ function doctorScreen(d) {
       ...d.hosts.length ? [{ title: "Hosts", rows: d.hosts.map((h) => ({ mark: "info", cols: [h.name], text: hostSays(h) })) }] : [],
       ...d.styles.length ? [{ title: "Styles", rows: d.styles.map((s) => ({ mark: "info", text: s })) }] : [],
       { title: "Blueprint", rows: [{ mark: "info", text: d.blueprint }] },
-      { title: "Blueprint rows", rows: d.rows.map((r) => ({
+      { title: "Blueprint modules", rows: d.rows.map((r) => ({
         mark: r.why ? "unchecked" : "ok",
         cols: [r.name],
         text: r.engaged ?? "refused",
         note: r.why ? `${r.engaged ? NO_VERDICT : "refused"}: ${r.why}` : "ok"
       })) },
-      { title: "Authorship", rows: [{ mark: "info", text: d.authorship.replace(/^authorship: /, "") }] }
+      { title: "Lines written", rows: [{ mark: "info", text: d.authorship.replace(/^lines written: /, "") }] }
     ]
   };
 }
@@ -1773,7 +1776,7 @@ function triggers(on) {
 }
 function read(x, i, mode = "enforce") {
   const r = typeof x === "object" && x !== null && !Array.isArray(x) ? x : {};
-  const name2 = typeof r.name === "string" && r.name ? r.name : `row ${i + 1}`;
+  const name2 = typeof r.name === "string" && r.name ? r.name : `module ${i + 1}`;
   const bad = (why) => ({ name: name2, why: `${name2}: ${why}` });
   if (typeof r.name !== "string" || !r.name)
     return bad("needs a name");
@@ -1816,9 +1819,9 @@ function activeBlueprint(config, styles = []) {
     if ("why" in r)
       refused.push(r);
     else if (rows.some((o) => o.name === r.name))
-      refused.push({ name: r.name, why: `${r.name}: an earlier row has this name` });
+      refused.push({ name: r.name, why: `${r.name}: an earlier module has this name` });
     else if (r.uses === REVIEW.uses && r.name !== REVIEW.name && [undefined, "review"].includes(r.with?.angle))
-      refused.push({ name: r.name, why: `${r.name}: the done-when review is the row named review; give this row another angle, or that name` });
+      refused.push({ name: r.name, why: `${r.name}: the done-when review is the module named review; give this module another angle, or that name` });
     else
       rows.push(r);
   };
@@ -1837,12 +1840,12 @@ function activeBlueprint(config, styles = []) {
       if (!merged.length && x.name === undefined && x.uses)
         return void idle.push(styleIdle(n, x.uses));
       if (!merged.length && x.name === undefined)
-        return no(`row ${i + 1} needs a name, or uses naming a module`);
+        return no(`module ${i + 1} needs a name, or uses naming a module`);
       if (!merged.length)
         return admit(read(x, i, "observe"));
       const on = x.on === undefined ? [] : triggers(x.on);
       if (typeof on === "string")
-        return no(`row ${i + 1}: ${on}`);
+        return no(`module ${i + 1}: ${on}`);
       rows = rows.map((r) => merged.includes(r) ? { ...r, on: [...r.on, ...on.filter((t) => !r.on.some((o) => o.on === t.on))] } : r);
     });
   }
@@ -1898,10 +1901,10 @@ async function needs(connectors, kinds2) {
     const kind = typeof k === "string" ? k : k.kind;
     const of = connectors.filter((c) => c.kind === kind && (typeof k === "string" || c.name === k.name));
     if (!of.length)
-      return `${kind}: no connector${typeof k === "string" ? "" : ` named ${k.name}`}`;
+      return typeof k === "string" ? `no ${kind} is set up` : `no ${kind} named ${k.name} is set up`;
     const results = await Promise.all(of.map(checked));
     if (!results.some((r) => r.ok))
-      return `${kind}: ${of.map((c, i) => `${c.name}: ${results[i].detail}`).join("; ")}`;
+      return of.map((_, i) => results[i].detail).join("; ");
   }
   return;
 }
@@ -1936,8 +1939,9 @@ async function doctorRows(connectors, modules, blueprint, hosts) {
   const blueprintRows = [];
   for (const row of blueprint.rows) {
     const m = modules.find((x) => x.name === row.uses);
-    const why = !m ? `no module ${row.uses}` : m.refuse?.(row) ?? await needs(each, m.needs(row));
-    blueprintRows.push({ name: row.name, engaged: `${row.uses}, on ${row.on.map(on).join(", ")}, ${row.mode}`, ...why && { why } });
+    const own = !m ? `no module ${row.uses}` : m.refuse?.(row) ?? await needs(each, m.needs(row));
+    const why = own !== undefined && own === ms.find((x) => x.name === row.uses)?.why ? `the same as module ${row.uses} above` : own;
+    blueprintRows.push({ name: row.name, engaged: `${row.uses}, on ${row.on.map(on).join(", ")}, ${MODE[row.mode]}`, ...why && { why } });
   }
   return { connectors: rows, modules: ms, hosts: hosts ?? [], styles: blueprint.idle ?? [], rows: [...blueprintRows, ...blueprint.refused.map((r) => ({ name: r.name, why: r.why }))], once: each };
 }
@@ -1951,10 +1955,10 @@ async function doctor(ports, item) {
   const authorship = async () => {
     const to = await item();
     if (!to)
-      return "authorship: no work item";
+      return "lines written: no work item";
     const why = await needs(each, ["provenance"]);
     const c = attribution((await ports.store.read(to)).records);
-    return why ? `authorship: unchecked: ${why}` : `authorship: agent ${c.agent}, human ${c.human}, conflict ${c.conflict}, none ${c.none}`;
+    return why ? `lines written: not known: ${why}` : `lines written: by agents ${c.agent}, by people ${c.human}; conflicting ${c.conflict}; unknown ${c.none}`;
   };
   const note = (await ports.artifacts.config("work").catch(() => {
     return;
@@ -1964,7 +1968,7 @@ async function doctor(ports, item) {
     blueprint: (u instanceof Error ? `cannot read the blueprint: ${u.message}` : blueprintFrom(u, await ports.artifacts.base().catch(() => {
       return;
     }))) + (note ? `; ${note}` : ""),
-    authorship: await authorship().catch((e) => `authorship: unchecked: ${e.message}`)
+    authorship: await authorship().catch((e) => `lines written: not known: ${e.message}`)
   };
 }
 var doctorText = (d) => [
@@ -1973,7 +1977,7 @@ var doctorText = (d) => [
   ...d.hosts.map((h) => `host ${h.name}: ${hostSays(h)}`),
   ...d.styles.map((s) => `style ${s}`),
   `blueprint in use: ${d.blueprint}`,
-  ...d.rows.map((r) => `row ${r.name}: ${r.engaged ? `${r.engaged}: ${r.why ? `${NO_VERDICT}: ${r.why}` : "ok"}` : `refused: ${r.why}`}`),
+  ...d.rows.map((r) => `blueprint module ${r.name}: ${r.engaged ? `${r.engaged}: ${r.why ? `${NO_VERDICT}: ${r.why}` : "ok"}` : `refused: ${r.why}`}`),
   d.authorship
 ].join(`
 `);
@@ -2021,7 +2025,7 @@ var listed2 = (name2, job, needs2) => ({
   job,
   useWhen: "always: loopkit keeps these records itself",
   needs: () => needs2,
-  refuse: (row) => `${row.name}: ${name2} writes no judgement; a row cannot use it`,
+  refuse: (row) => `${row.name}: ${name2} writes no judgement; a module cannot use it`,
   sees: async () => [],
   run: async () => {
     throw new Error(`${name2} writes no judgement`);
@@ -2166,7 +2170,7 @@ read it, then approve this version: loopkit item approve --version ${o.id}`);
 var personReview = {
   name: "person-review",
   job: "records a person's judgement of the iteration's evidence: what it delivers, what it contradicts, what to fix",
-  useWhen: "a person has read the work and answers the review row with their own judgement",
+  useWhen: "a person has read the work and answers the review module with their own judgement",
   judge: "person",
   needs: () => ["store", "vcs"],
   async sees(ports, { records, iteration }) {
@@ -2533,13 +2537,13 @@ function createLoopkit(ports, over = {}) {
       await item();
       const [j] = (await fired("ask", { row: "review" })).judged;
       if (!j)
-        throw new Error("the review row did not run: there is none, it is off, or its when matches no changed path");
+        throw new Error("the review module did not run: there is none, it is off, or its when matches no changed path");
       return j;
     },
     async personReview(findings2, delivered, contradicted = []) {
       const [j] = (await fired("ask", answering(ports.actor, (await store.read(await item())).records, { findings: findings2, delivered, contradicted }))).judged;
       if (!j)
-        throw new Error("no review row to answer: it is off, or its when matches no changed path");
+        throw new Error("no review module to answer: it is off, or its when matches no changed path");
       return j;
     },
     fire: async (t) => await hosted(t) ?? { judged: [], deliver: [], ran: false },
@@ -3703,7 +3707,7 @@ var USAGE = `loopkit commands. A <${PATH_WORD.word}> is ${PATH_WORD.means}:
   iter list
   evidence add <address> [--note <text>]
   check                        (exits 1 any findings, else 2 any no verdict, else 0)
-  run <row>                    (one blueprint row, asked for; exits as check does)
+  run <module>                 (one blueprint module, asked for; exits as check does)
   fire <trigger> [--paths <a,b>] [--steps <n>]   (what a host reports: turn-end, change, steps or any name; prints
                                the judgements and what goes to whom as JSON, { judged, deliver }; exits 0 once fired)
   review --model               (exits 1 findings, 2 no verdict, else 0)
@@ -3876,12 +3880,12 @@ ${USAGE}`, code: 1 };
       }
       case "run": {
         const js = await here.run(args[0]);
-        return js.length ? judged(js) : { text: `no row ${args[0]} ran: none has that name, it is off, or its when matches no changed path`, code: 1 };
+        return js.length ? judged(js) : { text: `no module ${args[0]} ran: none has that name, it is off, or its when matches no changed path`, code: 1 };
       }
       case "fire": {
         const on = args[0], steps = flags.steps?.at(-1);
         if (on === "ask" || on === "close")
-          throw new Error(`fire ${on}: the core fires it; use run <row>, check, review or iter close`);
+          throw new Error(`fire ${on}: the core fires it; use run <module>, check, review or iter close`);
         if (steps !== undefined && !/^[1-9]\d*$/.test(steps))
           throw new Error("--steps takes a count, 1 or more");
         const paths2 = flags.paths?.flatMap((p) => p.split(",")).map((p) => p.trim()).filter(Boolean);
@@ -4220,7 +4224,7 @@ async function noteFor(proc, commit, wait = (ms) => new Promise((r) => setTimeou
 var gitAiConnector = (proc) => ({ name: "git-ai", kind: "provenance", async check() {
   const v = await proc.run(["git-ai", "--version"]);
   if (v.code !== 0)
-    return { ok: false, detail: `not installed; install with: ${GIT_AI_INSTALL}; then restart the agent` };
+    return { ok: false, detail: `Git AI is not installed; install with: ${GIT_AI_INSTALL}; then restart the agent` };
   const version = v.stdout.trim();
   const top = (await proc.run(["git", "rev-parse", "--show-toplevel"])).stdout.trim();
   const settings = await proc.run(["sh", "-c", 'for f in "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json" ' + '"$1/.claude/settings.json" "$1/.claude/settings.local.json"; do cat "$f" 2>/dev/null; done; true', "sh", top]);
@@ -4243,7 +4247,7 @@ var settings = (row) => {
 };
 var check = {
   name: "check",
-  job: "runs the row's program on the work as it is and reads its result with the row's tool",
+  job: "runs the module's program on the work as it is and reads its result with the module's tool",
   useWhen: "a program can tell whether the work holds: its tests, its types, a linter",
   judge: "check",
   needs: (row) => ["store", "process", "vcs", typeof row.with?.tool === "string" ? { kind: "tool", name: row.with.tool } : "tool"],
@@ -4367,7 +4371,7 @@ var readers = { "bun-test": bunTest, "exit-code": exitCode, "result-json": resul
 var toolConnectors = (proc) => [{ name: "bun-test", kind: "tool", async check() {
   const r = await proc.run(["bun", "--version"], { timeoutMs: 15000 });
   return r.code === 0 ? { ok: true, version: r.stdout.trim(), detail: "runs bun test" } : { ok: false, detail: `bun is not installed: ${r.stderr.trim()}` };
-} }, ...[["exit-code", "reads the exit code of the row's program"], ["result-json", "reads the Result the row's program prints"]].map(([name2, detail]) => ({ name: name2, kind: "tool", check: async () => ({ ok: true, detail }) }))];
+} }, ...[["exit-code", "reads the exit code of the module's program"], ["result-json", "reads the Result the module's program prints"]].map(([name2, detail]) => ({ name: name2, kind: "tool", check: async () => ({ ok: true, detail }) }))];
 
 // src/adapters/model-agent-cli.ts
 var TIMEOUT_MS2 = 600000;
@@ -4409,7 +4413,7 @@ function agentCliModel(proc, argv) {
   const configured = async (given) => {
     const a = given ?? await argv();
     if (!a.length)
-      throw new Error("no model configured");
+      throw new Error("no model is set");
     return a;
   };
   return {
@@ -4427,7 +4431,7 @@ function agentCliModel(proc, argv) {
     async check(model) {
       const a = model?.argv ?? await argv();
       if (!a.length)
-        return { ok: false, detail: "no model configured" };
+        return { ok: false, detail: "no model is set" };
       const r = await proc.run([a[0], "--version"], { timeoutMs: 15000 });
       return r.code === 0 ? { ok: true, version: r.stdout.trim(), detail: `runs ${a[0]} non-interactively` } : { ok: false, detail: `${a[0]} does not run: ${short2(r.stderr) || `exit ${r.code}`}` };
     }

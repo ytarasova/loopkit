@@ -15,7 +15,7 @@ const settings = (row: Row) => {
  */
 export const check: Module = {
   name: "check",
-  job: "runs the row's program on the work as it is and reads its result with the row's tool",
+  job: "runs the module's program on the work as it is and reads its result with the module's tool",
   useWhen: "a program can tell whether the work holds: its tests, its types, a linter",
   judge: "check",
   needs: row => ["store", "process", "vcs", typeof row.with?.tool === "string" ? { kind: "tool", name: row.with.tool } : "tool"],

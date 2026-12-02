@@ -110,7 +110,7 @@ test("modelReview: a model that fails or times out is unchecked with the reason"
 test("modelReview: no healthy model connector is unchecked with the reason", async () => {
   const { k } = await reviewed();
   k.world.connectors.splice(k.world.connectors.findIndex(c => c.kind === "model"), 1);
-  expect(await k.lk.modelReview()).toMatchObject({ status: "unchecked", findings: [expect.stringContaining("model: no connector")] });
+  expect(await k.lk.modelReview()).toMatchObject({ status: "unchecked", findings: [expect.stringContaining("no model is set up")] });
 });
 test("personReview: an agent cannot record one", async () => {
   const { k } = await reviewed();
@@ -207,8 +207,8 @@ test("agent-cli: is_error true is an error", async () => {
 });
 test("agent-cli: an empty argv, a timeout or output that is not JSON is an error; the check says why", async () => {
   const none = agentCliModel(stub({}).proc, async () => []);
-  await expect(none.ask("p")).rejects.toThrow("no model configured");
-  expect(await none.check()).toMatchObject({ ok: false, detail: "no model configured" });
+  await expect(none.ask("p")).rejects.toThrow("no model is set");
+  expect(await none.check()).toMatchObject({ ok: false, detail: "no model is set" });
   await expect(agentCliModel(stub({ timedOut: true }).proc, async () => ARGV).ask("p")).rejects.toThrow("timed out");
   await expect(agentCliModel(stub({ stdout: "hello" }).proc, async () => ARGV).ask("p")).rejects.toThrow("hello");
   expect(await agentCliModel(stub({ stdout: "2.1.0 (Claude Code)" }).proc, async () => ARGV).check()).toMatchObject({ ok: true, version: "2.1.0 (Claude Code)" });

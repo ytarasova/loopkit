@@ -57,7 +57,7 @@ export async function noteFor(proc: Proc, commit: string, wait = (ms: number) =>
 /** Git AI as a connector: installed at the pinned version, hooked into Claude Code, and whether this repo has notes. */
 export const gitAiConnector = (proc: Proc): Connector => ({ name: "git-ai", kind: "provenance", async check() {
   const v = await proc.run(["git-ai", "--version"]);
-  if (v.code !== 0) return { ok: false, detail: `not installed; install with: ${GIT_AI_INSTALL}; then restart the agent` };
+  if (v.code !== 0) return { ok: false, detail: `Git AI is not installed; install with: ${GIT_AI_INSTALL}; then restart the agent` };
   const version = v.stdout.trim();
   const top = (await proc.run(["git", "rev-parse", "--show-toplevel"])).stdout.trim();
   const settings = await proc.run(["sh", "-c", 'for f in "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json" '

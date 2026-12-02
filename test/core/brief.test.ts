@@ -57,7 +57,7 @@ test("brief: status first, then what needs the owner, the next iteration under i
   expect(at("Ship the thing")).toBeLessThan(at("the outcome is not approved"));
   expect(at("the outcome is not approved")).toBeLessThan(at("Focused: 1.1 build the part"));
   expect(text).toContain("Next: 1.1.1 the leaf");
-  expect(text).toContain("cannot check: vcs: git: not in a work tree");
+  expect(text).toContain("cannot check: not in a work tree");
   expect(text).toContain("commit:a1: provenance conflict");
 });
 

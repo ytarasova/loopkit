@@ -110,9 +110,9 @@ test("check: a missing or unhealthy connector the check needs makes it unchecked
   const k = kit(); src(k);
   await k.lk.newItem("ask", ["one"]);
   k.world.connectors.splice(k.world.connectors.findIndex(c => c.kind === "tool"), 1);
-  expect((await k.lk.check())[0]).toMatchObject({ status: "unchecked", findings: [expect.stringContaining("tool: no connector")] });
+  expect((await k.lk.check())[0]).toMatchObject({ status: "unchecked", findings: [expect.stringContaining("no tool named")] });
   k.world.connectors.push({ name: "fake", kind: "tool", check: async () => ({ ok: false, detail: "not installed" }) });
-  expect((await k.lk.check())[0]).toMatchObject({ status: "unchecked", findings: [expect.stringContaining("tool: fake: not installed")] });
+  expect((await k.lk.check())[0]).toMatchObject({ status: "unchecked", findings: [expect.stringContaining("not installed")] });
 });
 test("check: a row whose when matches no changed path does not run", async () => {
   const k = kit();
@@ -196,7 +196,7 @@ test("check: an unmet vcs need is unchecked with the reason before any artifact 
   vcsDown(k);
   let read = 0;
   for (const m of ["config", "changed", "whole"] as const) { const f = k.artifacts[m]; k.artifacts[m] = (async (a: never) => { read++; return f(a); }) as never; }
-  expect(sent(await k.lk.turnEnd())).toContain("cannot check: vcs: git: not in a work tree");
+  expect(sent(await k.lk.turnEnd())).toContain("cannot check: not in a work tree");
   expect(read).toBe(0);
 });
 test("check: with vcs missing or unhealthy, even with no config, one unchecked judgement stands; the same reason is not written again", async () => {
@@ -204,7 +204,7 @@ test("check: with vcs missing or unhealthy, even with no config, one unchecked j
     const k = kit(); k.files.set("src/a.ts", "1");   // no config
     await k.lk.newItem("ask", ["one"]);
     vcsDown(k, missing);
-    const reason = missing ? "cannot check: vcs: no connector" : "cannot check: vcs: git: not in a work tree";
+    const reason = missing ? "cannot check: no vcs is set up" : "cannot check: not in a work tree";
     const [first] = await k.lk.check();
     expect(first).toMatchObject({ status: "unchecked", findings: [reason] });
     expect((await k.lk.check())[0]!.id).toBe(first!.id);
