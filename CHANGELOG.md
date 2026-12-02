@@ -24,7 +24,7 @@ calls those scripts keeps the 0.14 copy it has until then.
 - Git AI provenance: who wrote each commit added as evidence, an agent or a person; only derived facts are stored.
 - `loopkit doctor`: each connector and module's health, and each blueprint row with its module, triggers, mode and health.
 - Checks and reviews are blueprint rows of modules (`check`, `review`, `person-review`). `.loopkit/blueprint.json` takes a
-  `verification` list of rows, `{ name, uses, when, on, mode, with }`; the old `checks` list still reads, as `check` rows on
+  `modules` list of rows, `{ name, uses, when, on, mode, with }`; the old `checks` list still reads, as `check` rows on
   turn end and close, and a `review` row on close is implied unless a row has that name (the done-when review is that
   row's alone; a second row doing it is refused). One
   runner fires every row by the same rules: an unknown module, an unmet need, a throw or a run past its time is
@@ -123,7 +123,7 @@ The report page, from the work before this release:
   file that loads nothing; recorded text is drawn as text, never as markup.
 - `loopkit report --json` prints the view the page is drawn from.
 - The word "floor" is gone: the project's file is the blueprint, `.loopkit/blueprint.json`, and the judgement modules it
-  activates are the required verification (its list is `verification`). **Changed:** `loopkit decide blueprint
+  activates are the required verification (its list is `modules`). **Changed:** `loopkit decide blueprint
   accept:<hash> --why <text>`; the old subject and list name still read, and the CLI takes the old subject as input.
   A project with only `.loopkit/config.json` keeps working, and `doctor` suggests `git mv .loopkit/config.json
   .loopkit/blueprint.json`; with both, `blueprint.json` wins and doctor says so. An accepted hash names content, so it

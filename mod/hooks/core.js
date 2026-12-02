@@ -615,11 +615,11 @@ function parseConfig(text) {
   }
   if (typeof c !== "object" || c === null || Array.isArray(c))
     return none("not an object");
-  const checks = c.checks ?? [], argv = c.model?.argv ?? [], rows = c.verification ?? c.floor;
+  const checks = c.checks ?? [], argv = c.model?.argv ?? [], rows = c.modules ?? c.verification ?? c.floor;
   if (!Array.isArray(checks))
     return none("checks is not a list");
   if (rows !== undefined && !Array.isArray(rows))
-    return none("verification is not a list");
+    return none("modules is not a list");
   if (c.styles !== undefined && !strings(c.styles))
     return none("styles is not a list of names");
   if (!strings(argv))
@@ -638,7 +638,7 @@ function parseConfig(text) {
     checks: good,
     model: { argv },
     ...bound !== undefined && { turnCostBoundUsd: bound },
-    ...rows !== undefined && { verification: rows },
+    ...rows !== undefined && { modules: rows },
     ...c.styles !== undefined && { styles: c.styles },
     ...refused.length && { refused }
   };
@@ -1820,7 +1820,7 @@ function activeBlueprint(config, styles = []) {
     else
       rows.push(r);
   };
-  (c.verification ?? []).forEach((x, i) => admit(read(x, i)));
+  (c.modules ?? []).forEach((x, i) => admit(read(x, i)));
   if (!rows.some((r) => r.name === REVIEW.name))
     rows.push(REVIEW);
   const idle = [];

@@ -69,7 +69,7 @@ test("review: a person's second answer on the same state is taken, not skipped",
 });
 test("review: a person-review blueprint row is not run by a trigger, nor by an agent's ask", async () => {
   const { k } = await reviewed();
-  k.files.set(".loopkit/blueprint.json", JSON.stringify({ verification: [{ name: "said", uses: "person-review", on: ["close"], with: { findings: [], delivered: [], contradicted: [] } }] }));
+  k.files.set(".loopkit/blueprint.json", JSON.stringify({ modules: [{ name: "said", uses: "person-review", on: ["close"], with: { findings: [], delivered: [], contradicted: [] } }] }));
   k.world.answer = says({ d1: "delivered" });
   expect(await k.lk.run("said")).toEqual([]);
   expect((await k.lk.closeIteration("done", "written")).closed).toBeDefined();

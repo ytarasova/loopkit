@@ -51,3 +51,10 @@ test("records: old `floor` wire shapes read as the new names; nothing is rewritt
   expect(blueprintOf({ floor: "h1" })).toBe("h1");
   expect(blueprintOf({ blueprint: "h2", floor: "h1" })).toBe("h2");
 });
+
+test("blueprint: the rows list is `modules`; `verification` and the oldest name read as the same list", async () => {
+  const { parseConfig } = await import("../../src/core/judge");
+  const row = [{ name: "r", uses: "check" }];
+  for (const key of ["modules", "verification", "floor"]) expect(parseConfig(JSON.stringify({ [key]: row })).modules).toEqual(row);
+  expect(parseConfig(JSON.stringify({ modules: "x" })).unreadable).toBe("modules is not a list");
+});

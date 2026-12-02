@@ -156,7 +156,7 @@ test("check: a blueprint with one malformed row runs the others; the bad one is 
   const k = kit(); src(k);
   const good = { name: "tests", tool: "fake", run: ["t"], when: ["src/**"] };
   k.files.set(".loopkit/blueprint.json", JSON.stringify({ checks: [good, { name: "lint", tool: "fake", run: [], when: ["src/**"] }],
-    verification: [{ name: "odd", uses: "check", on: "close" }] }));
+    modules: [{ name: "odd", uses: "check", on: "close" }] }));
   await k.lk.newItem("ask", ["one"]);
   const js = await k.lk.check();
   expect(js.map(j => [j.judge.name, j.status])).toEqual([["tests", "clean"], ["lint", "unchecked"], ["odd", "unchecked"]]);

@@ -8,7 +8,7 @@ export type CheckRow = { name: string; tool: string; run: string[]; when: string
 // blueprint: the blueprint's rows as written, read by activeBlueprint(); refused: each check row not usable, refused alone.
 // styles: the names of the styles the project opts into.
 export type Config = { checks: CheckRow[]; model: { argv: string[] }; turnCostBoundUsd?: number;
-  verification?: unknown[]; styles?: string[]; refused?: { name: string; why: string }[] };
+  modules?: unknown[]; styles?: string[]; refused?: { name: string; why: string }[] };
 export const TURN_COST_BOUND_USD = 25;
 
 export const TIMEOUT_MS = 600000;
@@ -26,12 +26,12 @@ export function parseConfig(text: string | null): Config & { unreadable?: string
   const none = (unreadable?: string) => ({ checks: [], model: { argv: [] }, ...(unreadable !== undefined && { unreadable }) });
   if (text === null) return none();
   if (!text.trim()) return none("empty");
-  let c: { checks?: unknown; verification?: unknown; floor?: unknown; styles?: unknown; model?: { argv?: unknown }; turnCostBoundUsd?: unknown };
+  let c: { checks?: unknown; modules?: unknown; verification?: unknown; floor?: unknown; styles?: unknown; model?: { argv?: unknown }; turnCostBoundUsd?: unknown };
   try { c = JSON.parse(text); } catch (e) { return none((e as Error).message); }
   if (typeof c !== "object" || c === null || Array.isArray(c)) return none("not an object");
-  const checks = c.checks ?? [], argv = c.model?.argv ?? [], rows = c.verification ?? c.floor;   // `floor`: the old name of the list
+  const checks = c.checks ?? [], argv = c.model?.argv ?? [], rows = c.modules ?? c.verification ?? c.floor;   // `verification` and `floor`: the old names of the list
   if (!Array.isArray(checks)) return none("checks is not a list");
-  if (rows !== undefined && !Array.isArray(rows)) return none("verification is not a list");
+  if (rows !== undefined && !Array.isArray(rows)) return none("modules is not a list");
   if (c.styles !== undefined && !strings(c.styles)) return none("styles is not a list of names");
   if (!strings(argv)) return none("model.argv is not a list of strings");
   const bound = c.turnCostBoundUsd;
@@ -43,7 +43,7 @@ export function parseConfig(text: string | null): Config & { unreadable?: string
     return [{ name, why: `${name} needs name, tool, a non-empty run, when, and a positive timeoutMs if any` }];
   });
   return { checks: good, model: { argv }, ...(bound !== undefined && { turnCostBoundUsd: bound }),
-    ...(rows !== undefined && { verification: rows as unknown[] }), ...(c.styles !== undefined && { styles: c.styles as string[] }),
+    ...(rows !== undefined && { modules: rows as unknown[] }), ...(c.styles !== undefined && { styles: c.styles as string[] }),
     ...(refused.length && { refused }) };
 }
 

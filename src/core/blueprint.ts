@@ -91,7 +91,7 @@ export function activeBlueprint(config: { text: string; hash: string } | null, s
       refused.push({ name: r.name, why: `${r.name}: the done-when review is the row named review; give this row another angle, or that name` });
     else rows.push(r);
   };
-  (c.verification ?? []).forEach((x, i) => admit(read(x, i)));
+  (c.modules ?? []).forEach((x, i) => admit(read(x, i)));
   if (!rows.some(r => r.name === REVIEW.name)) rows.push(REVIEW);
   const idle: string[] = [];
   for (const n of c.styles ?? []) {

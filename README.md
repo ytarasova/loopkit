@@ -59,14 +59,14 @@ records should carry (never an email), or log in with `gh auth login` and your G
 | `show <path>` | Opens one thing: what it is, the path up to its parent, and its parts, each by its path. |
 | `decide`, `focus`, `doctor` | Records a decision; moves the focus; shows each connector's, module's and blueprint row's health. |
 
-**The blueprint.** `.loopkit/blueprint.json` is the project's blueprint: the modules it activates, their evidence, their judgements and their triggers. Its `verification` list, the required verification, is a list of rows (an older blueprint may use the list's old name, which still reads); each row engages a
+**The blueprint.** `.loopkit/blueprint.json` is the project's blueprint: the modules it activates, their evidence, their judgements and their triggers. Its `modules` list is a list of rows, the required verification (an older blueprint may use the list's old names, `verification` or the earliest, which still read); each row engages a
 module (`check` runs a program, `review` asks the model) and says when: `when` (path patterns), `on` (triggers:
 `close`, fired by loopkit itself; `turn-end`, `change` (with `debounceMs`), `steps` (with `every`) and `commit`, fired
 by a host such as the mod; any other name a host fires with `loopkit fire`; any row can be asked for with `run`),
 `mode`, and the module's settings in `with`:
 
 ```json
-{ "verification": [
+{ "modules": [
     { "name": "unit", "uses": "check", "when": ["src/**"], "on": ["turn-end", "close"],
       "with": { "tool": "bun-test", "run": ["bun", "test"], "timeoutMs": 300000 } },
     { "name": "review", "uses": "review", "on": ["close"] } ] }

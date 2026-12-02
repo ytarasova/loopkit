@@ -57,14 +57,14 @@ test("styles: with none, no row has a change trigger; with tdd, each check row h
 
 test("doctor: shows the triggers a style adds, and marks a trigger no host here fires", async () => {
   const k = kit();
-  k.files.set(".loopkit/blueprint.json", blueprint({ checks: [row()], styles: ["tdd"], verification: [{ name: "deploy-smoke", uses: "check", with: { tool: "fake", run: ["x"] }, on: ["deploy"] }] }));
+  k.files.set(".loopkit/blueprint.json", blueprint({ checks: [row()], styles: ["tdd"], modules: [{ name: "deploy-smoke", uses: "check", with: { tool: "fake", run: ["x"] }, on: ["deploy"] }] }));
   await k.lk.newItem("ask", ["one"]);
   const rows = (await runCommand(k.lk, ["doctor"])).text.split("\n").filter(l => l.startsWith("row "));
   expect(rows).toEqual(["row tests: check, on turn-end, close, change, enforce: ok",
     "row deploy-smoke: check, on deploy (fired by no host here), change, enforce: ok", "row review: review, on close, enforce: ok"]);
 });
 test("styles: a style that finds nothing to apply to applies nothing and refuses nothing; doctor says so", async () => {
-  const text = blueprint({ verification: [{ name: "watch", uses: "review", with: { angle: "watch" } }], styles: ["tdd"] });   // no check rows
+  const text = blueprint({ modules: [{ name: "watch", uses: "review", with: { angle: "watch" } }], styles: ["tdd"] });   // no check rows
   const f = activeBlueprint({ text, hash: "h" }, STYLES);
   expect(f.refused).toEqual([]);
   expect(f.idle).toEqual(["tdd: no check rows"]);
@@ -110,7 +110,7 @@ test("hosts: the hosts in use are the CLI and each one registered in the repo; a
 });
 
 test("blueprint: a trigger that is not usable refuses its row alone, naming it", () => {
-  const f = activeBlueprint({ text: blueprint({ verification: [
+  const f = activeBlueprint({ text: blueprint({ modules: [
     { name: "ok", uses: "check", with: { tool: "fake", run: ["t"] }, on: [{ on: "steps", every: 6 }] },
     { name: "text-count", uses: "check", on: [{ on: "steps", every: "6" }] },
     { name: "zero", uses: "check", on: [{ on: "steps", every: 0 }] },
@@ -155,7 +155,7 @@ const until = async (cond: () => boolean, n = 2000) => { for (let i = 0; i < n &
 // A fixture whose check row runs on change.
 const changing = async (debounceMs?: number) => {
   const c = clock(), k = kit({ deadline: c.deadline });
-  k.files.set(".loopkit/blueprint.json", blueprint({ verification: [{ name: "tests", uses: "check", when: ["src/**"], with: { tool: "fake", run: ["fake-test"] },
+  k.files.set(".loopkit/blueprint.json", blueprint({ modules: [{ name: "tests", uses: "check", when: ["src/**"], with: { tool: "fake", run: ["fake-test"] },
     on: [{ on: "change", ...(debounceMs !== undefined && { debounceMs }) }] }] }));
   k.files.set("src/a.ts", "1");
   await k.lk.newItem("ask", ["one"]);
@@ -199,7 +199,7 @@ test("trigger: a change waits its debounceMs; ten inside it start one run", asyn
 test("trigger: two firings that want the same rows, one debounced, both finish: no firing holds a row the other waits for", async () => {
   const c = clock(), prog = gated(), k = kit({ deadline: c.deadline });
   const check = (name: string, change: Record<string, unknown>) => ({ name, uses: "check", with: { tool: "fake", run: ["t"] }, on: ["turn-end", { on: "change", ...change }] });
-  k.files.set(".loopkit/blueprint.json", blueprint({ verification: [check("a", { debounceMs: 30 }), check("b", {})] }));
+  k.files.set(".loopkit/blueprint.json", blueprint({ modules: [check("a", { debounceMs: 30 }), check("b", {})] }));
   k.files.set("src/a.ts", "1");
   await k.lk.newItem("ask", ["one"]);
   k.proc.run = prog.run;
@@ -227,7 +227,7 @@ test("trigger: a trigger no row lists reads no records (the blueprint's acceptan
 
 test("trigger: change matches when against the paths it names; steps fires a row on a multiple of its every", async () => {
   const k = kit();
-  k.files.set(".loopkit/blueprint.json", blueprint({ verification: [
+  k.files.set(".loopkit/blueprint.json", blueprint({ modules: [
     { name: "tests", uses: "check", when: ["src/**"], with: { tool: "fake", run: ["t"] }, on: ["change"] },
     { name: "every3", uses: "check", with: { tool: "fake", run: ["t"] }, on: [{ on: "steps", every: 3 }] }] }));
   k.files.set("src/a.ts", "1");

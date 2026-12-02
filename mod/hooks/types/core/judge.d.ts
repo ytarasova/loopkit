@@ -14,7 +14,7 @@ export type Config = {
         argv: string[];
     };
     turnCostBoundUsd?: number;
-    verification?: unknown[];
+    modules?: unknown[];
     styles?: string[];
     refused?: {
         name: string;

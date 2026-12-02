@@ -140,7 +140,7 @@ test("mod: prompt.compose appends the brief of the focused work item", async ($,
 });
 
 // A blueprint whose check row also runs on each change, with no wait: a firing settles on the mocked clock.
-const BLUEPRINT_CHANGE = JSON.stringify({ verification: [{ name: "tests", uses: "check", when: ["src/**"], with: { tool: "bun-test", run: ["bun", "test"] },
+const BLUEPRINT_CHANGE = JSON.stringify({ modules: [{ name: "tests", uses: "check", when: ["src/**"], with: { tool: "bun-test", run: ["bun", "test"] },
   on: ["turn-end", "close", "change"] }], model: { argv: [] } });
 // A tool call's end, as the engine raises it: by the session's own loop, or by an agent in its folder.
 const post = ($: { classic: { PostToolUse(e: never): Promise<{ additionalContext?: string[] }> } }, at: { agent?: string; cwd?: string; tool?: string; input?: Record<string, unknown> } = {}) =>
@@ -413,7 +413,7 @@ test("mod: a file written through a link to the worktree (/tmp for /private/tmp)
 });
 
 test("mod: a subagent that only reads fires no steps and hears nothing; the session's steps run in its own folder", async ($, on) => {
-  const blueprint = JSON.stringify({ verification: [{ name: "tests", uses: "check", with: { tool: "bun-test", run: ["bun", "test"] }, on: ["steps"] }], model: { argv: [] } });
+  const blueprint = JSON.stringify({ modules: [{ name: "tests", uses: "check", with: { tool: "bun-test", run: ["bun", "test"] }, on: ["steps"] }], model: { argv: [] } });
   const repo = fakeRepo({ ".loopkit/blueprint.json": blueprint, "src/a.ts": "1" });
   const seen = engine(on, repo, { clock: true }), clock = seen.clock!;
   await outside(repo).newItem("ask", ["one"]);
@@ -432,7 +432,7 @@ test("mod: a subagent that only reads fires no steps and hears nothing; the sess
 });
 
 test("mod: a write outside every git folder is logged, not judged; only a real commit fires commit", async ($, on) => {
-  const blueprint = JSON.stringify({ verification: [{ name: "tests", uses: "check", with: { tool: "bun-test", run: ["bun", "test"] }, on: ["commit"] }], model: { argv: [] } });
+  const blueprint = JSON.stringify({ modules: [{ name: "tests", uses: "check", with: { tool: "bun-test", run: ["bun", "test"] }, on: ["commit"] }], model: { argv: [] } });
   const repo = fakeRepo({ ".loopkit/blueprint.json": blueprint, "src/a.ts": "1" });
   const seen = engine(on, repo, { clock: true }), clock = seen.clock!;
   await outside(repo).newItem("ask", ["one"]);

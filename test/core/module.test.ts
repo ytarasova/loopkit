@@ -11,7 +11,7 @@ const fake = (over: Partial<Module> = {}): Module => ({
   run: async (_ports, scope) => ({ status: "findings", findings: [{ text: `seen ${scope.fired.on}` }], evidence: [] }),
   ...over,
 });
-const blueprint = (rows: unknown[]) => JSON.stringify({ verification: rows });
+const blueprint = (rows: unknown[]) => JSON.stringify({ modules: rows });
 
 test("module: a fake module registered in a test runs through loopkit run, with no core edit", async () => {
   const k = kit({ modules: [...CORE_MODULES, fake()] });

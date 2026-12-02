@@ -132,7 +132,7 @@ test("doctor: one line per connector with the modules using it, each module's st
 test("doctor: one line per blueprint row: its name, module, triggers, mode and health; a refused row says why", async () => {
   const k = await started();
   k.files.set(".loopkit/blueprint.json", JSON.stringify({ checks: [{ name: "tests", tool: "fake", run: ["t"], when: ["src/**"] }],
-    verification: [{ name: "lint", uses: "check", with: { tool: "nope", run: ["l"] } }, { name: "odd", uses: "nowhere" }, { name: "bad" }] }));
+    modules: [{ name: "lint", uses: "check", with: { tool: "nope", run: ["l"] } }, { name: "odd", uses: "nowhere" }, { name: "bad" }] }));
   const rows = (await runCommand(k.lk, ["doctor"])).text.split("\n").filter(l => l.startsWith("row "));
   expect(rows).toEqual([
     "row tests: check, on turn-end, close, enforce: ok",
