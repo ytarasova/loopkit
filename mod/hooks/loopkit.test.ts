@@ -274,6 +274,10 @@ test("mod: the session's turn end leaves a folder a live agent works to that age
   expect(bunTests(seen)).toBe(1);
   expect(await post($, { agent: "a1" })).toBe("");
   expect(await post($)).toBe("");
+  repo.world.agents = [{ id: "a1", cwd: "/repo", status: "idle" }];   // listed, but at work no more: the session's own again
+  repo.files["src/a.ts"] = "the session's turn";
+  await $.turn.complete(turn);
+  expect(bunTests(seen)).toBe(2);
 });
 
 test("mod: loopkit fire turn-end from a plain shell writes the judgement the mod's turn end writes", async ($, on) => {   // P13

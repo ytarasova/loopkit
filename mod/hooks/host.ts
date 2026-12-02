@@ -50,8 +50,8 @@ const MAIN = "";
 // The tools that write a file, and the input that names it.
 const WRITES: Record<string, string> = { Edit: "file_path", Write: "file_path", MultiEdit: "file_path", NotebookEdit: "notebook_path" };
 const COMMIT = /\bgit\b[^|;&\n]*\bcommit\b/;
-// An agent that may still make a tool call.
-const LIVE = ["pending", "running", "waiting", "idle"];
+// An agent at work: one that ended, or idles waiting for a message, works nothing now.
+const LIVE = ["pending", "running", "waiting"];
 
 /**
  * One queue per agent: lines for its next tool result (worker); lines for its turn end (orchestrator); its tool calls
