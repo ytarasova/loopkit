@@ -1,5 +1,7 @@
+import { doctorText } from "./connectors";
 import type { Loopkit } from "./index";
 import { show } from "./outcome";
+import { doctorScreen, judgementsScreen, outcomeScreen, type Screen } from "./screen";
 import type { Judgement, Outcome } from "./records";
 
 const USAGE = `loopkit commands:
@@ -56,7 +58,8 @@ function parse(argv: string[]) {
   return { words, flags };
 }
 
-const pending = (o: Outcome) => show(o) + (o.approved ? "" : `\nthe owner approves this version from their own terminal: loopkit item approve --version ${o.id}`);
+const pending = (o: Outcome) => ({ text: show(o) + (o.approved ? "" : `\nthe owner approves this version from their own terminal: loopkit item approve --version ${o.id}`),
+  code: 0, screen: outcomeScreen(o) });
 
 /** The command's name: one word, or two for item, iter and evidence. */
 const nameOf = (words: string[]) => ["item", "iter", "evidence"].includes(words[0]!) ? `${words[0]} ${words[1] ?? ""}` : words[0] ?? "";
@@ -72,14 +75,17 @@ export const recordsNothing = (argv: string[]) => {
 };
 
 /** A judgement as the commands print it, and its exit code: 1 findings, 2 unchecked, else 0. */
-const judged = (js: Judgement[]) => ({
+const judged = (js: Judgement[]) => ({ screen: judgementsScreen(js),
   text: js.map(j => [`${j.judge.name}: ${j.status}${j.unpinned ? ` (on ${j.unpinned})` : ""}`, ...j.findings.map(f => `  ${f}`),
     ...j.lines.map(l => `  ${l.id} ${l.says}`), ...j.extras.map(x => `  extra: ${x}`)].join("\n")).join("\n"),
   code: js.some(j => j.status === "findings") ? 1 : js.some(j => j.status === "unchecked") ? 2 : 0,
 });
 
-/** The one command parser. 0 ok, 1 refused or findings, 2 unchecked. doctor diagnoses and never fails: always 0. */
-export async function runCommand(lk: Loopkit, argv: string[]): Promise<{ text: string; code: number }> {
+/**
+ * The one command parser. 0 ok, 1 refused or findings, 2 unchecked. doctor diagnoses and never fails: always 0. `text`
+ * is the plain output a program or an agent reads; `screen`, where a command has one, is the same for a person to read.
+ */
+export async function runCommand(lk: Loopkit, argv: string[]): Promise<{ text: string; code: number; screen?: Screen }> {
   const { words, flags } = parse(argv);
   const name = nameOf(words);
   const args = words.slice(name.split(" ").length);
@@ -98,16 +104,19 @@ export async function runCommand(lk: Loopkit, argv: string[]): Promise<{ text: s
   const here = Object.keys(at).length ? lk.at(at) : lk;
   try {
     switch (name) {
-      case "item new": return { text: pending(await here.newItem(one("ask"), flags.done ?? [], flags.id?.at(-1))), code: 0 };
-      case "item show": return { text: pending(await here.outcome()), code: 0 };
-      case "item approve": return { text: show(await here.approve(flags.version?.at(-1))), code: 0 };
+      case "item new": return pending(await here.newItem(one("ask"), flags.done ?? [], flags.id?.at(-1)));
+      case "item show": return { ...pending(await here.outcome()), screen: await here.screen("item") };
+      case "item approve": {
+        const o = await here.approve(flags.version?.at(-1));
+        return { text: show(o), code: 0, screen: outcomeScreen(o) };
+      }
       case "item change": {
         const reword = Object.fromEntries((flags.reword ?? []).map(r => {
           const eq = r.indexOf("=");
           if (eq < 1) throw new Error(`--reword takes <id>=<text>, not ${r}`);
           return [r.slice(0, eq), r.slice(eq + 1)];
         }));
-        return { text: pending(await here.changeOutcome({ add: flags.add, remove: flags.remove, reword }, one("why"), flags.decision?.at(-1))), code: 0 };
+        return pending(await here.changeOutcome({ add: flags.add, remove: flags.remove, reword }, one("why"), flags.decision?.at(-1)));
       }
       case "decide": {
         const d = await here.decide(args[0]!, args[1]!, one("why"));
@@ -128,7 +137,8 @@ export async function runCommand(lk: Loopkit, argv: string[]): Promise<{ text: s
       case "iter list":
         return { text: (await here.iterations()).map(({ iteration: i, closed, used }) =>
           `${i.id} ${closed?.as ?? "open"}${used || closed?.as === "not-used" ? "" : ", not used"}: ${i.title}`
-          + (i.parents.length ? ` (under ${i.parents.join(", ")}${i.alternativeTo ? `; alternative to ${i.alternativeTo}` : ""})` : "")).join("\n"), code: 0 };
+          + (i.parents.length ? ` (under ${i.parents.join(", ")}${i.alternativeTo ? `; alternative to ${i.alternativeTo}` : ""})` : "")).join("\n"), code: 0,
+          screen: await here.screen("iterations") };
       case "evidence add": {
         const e = await here.addEvidence(args[0]!, flags.note && one("note"));
         const from = e.provenance === undefined ? "" : `; provenance ${e.provenance === "unchecked" ? "unchecked" : e.provenance.source}`;
@@ -145,17 +155,24 @@ export async function runCommand(lk: Loopkit, argv: string[]): Promise<{ text: s
         const ids = (f: string) => (flags[f] ?? []).flatMap(v => v.split(/[\s,]+/)).filter(Boolean);
         return judged([await here.personReview(flags.findings ?? [], ids("delivered"), ids("contradicted"))]);
       }
-      case "trace": return { text: await here.trace(), code: 0 };
-      case "brief": return { text: await here.brief(), code: 0 };
+      case "trace": return { text: await here.trace(), code: 0, screen: await here.screen("trace") };
+      case "brief": {
+        const text = await here.brief();
+        return (await here.focus()).item ? { text, code: 0, screen: await here.screen("brief") } : { text, code: 0 };
+      }
       case "report": {
         if ([flags.html, flags.summary, flags.json].filter(Boolean).length > 1) throw new Error("report takes one of --html, --summary or --json");
         if ([...flags.summary ?? [], ...flags.json ?? []].some(Boolean)) throw new Error("--summary and --json take no value");
-        if (!flags.html) return { text: await here.report(flags.summary ? "summary" : flags.json ? "json" : "md"), code: 0 };
+        if (flags.summary || flags.json) return { text: await here.report(flags.summary ? "summary" : "json"), code: 0 };
+        if (!flags.html) return { text: await here.report("md"), code: 0, screen: await here.screen("report") };
         const to = flags.html.at(-1) || ".loopkit/report.html";
         await here.report("html", to);
         return { text: `wrote ${to}`, code: 0 };
       }
-      case "doctor": return { text: await here.doctor().catch((e: Error) => `doctor could not finish: ${e.message}`), code: 0 };
+      case "doctor": {
+        const d = await here.doctor().catch((e: Error) => e);
+        return d instanceof Error ? { text: `doctor could not finish: ${d.message}`, code: 0 } : { text: doctorText(d), code: 0, screen: doctorScreen(d) };
+      }
       default: {   // focus
         const f = args.length ? await here.focus({ item: args[0], iteration: args[1] }) : await here.focus();
         if (!f.item) return { text: "no work item", code: 0 };

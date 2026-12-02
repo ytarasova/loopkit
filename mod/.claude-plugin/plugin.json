@@ -9,6 +9,12 @@
       "title": "Working folder",
       "description": "The git working folder loopkit acts on; empty for the session's own folder.",
       "default": ""
+    },
+    "charset": {
+      "type": "string",
+      "title": "Characters",
+      "description": "unicode (the default) or ascii, for a terminal or font without the status glyphs.",
+      "default": "unicode"
     }
   }
 }

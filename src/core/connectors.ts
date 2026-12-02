@@ -29,19 +29,31 @@ export async function needs(connectors: Connector[], kinds: string[]): Promise<s
 export const once = (connectors: Connector[]): Connector[] =>
   connectors.map(c => { let r: Promise<ConnectorCheck> | undefined; return { ...c, check: () => r ??= checked(c) }; });
 
-/** One line per connector (its kind, health and the modules using it), then one per module with its status. Each check runs once. */
-export async function doctorLines(connectors: Connector[]): Promise<{ lines: string[]; once: Connector[] }> {
+export type Doctor = {
+  connectors: { kind: string; name: string; ok: boolean; version?: string; detail: string; users: string[] }[];
+  modules: { name: string; why?: string }[];   // why: the unmet need, when it cannot run
+  authorship: string;
+};
+
+/** Each connector (its kind, health and the modules using it), then each module with its status. Each check runs once. */
+export async function doctorRows(connectors: Connector[]): Promise<Omit<Doctor, "authorship"> & { once: Connector[] }> {
   const each = once(connectors);
   await Promise.all(each.map(c => c.check()));   // all at the same time, not one after another
-  const lines: string[] = [];
+  const rows: Doctor["connectors"] = [];
   for (const c of each) {
     const r = await c.check();
-    const users = Object.keys(MODULES).filter(m => MODULES[m]!.includes(c.kind));
-    lines.push(`${c.kind} ${c.name}: ${r.ok ? "ok" : "not ok"}${r.version ? ` ${r.version}` : ""}: ${r.detail}; used by ${users.join(", ") || "none"}`);
+    rows.push({ kind: c.kind, name: c.name, ok: r.ok, ...(r.version && { version: r.version }), detail: r.detail,
+      users: Object.keys(MODULES).filter(m => MODULES[m]!.includes(c.kind)) });
   }
+  const modules: Doctor["modules"] = [];
   for (const [m, kinds] of Object.entries(MODULES)) {
     const why = await needs(each, kinds);
-    lines.push(`module ${m}: ${why ? `unchecked: ${why}` : "ok"}`);
+    modules.push({ name: m, ...(why && { why }) });
   }
-  return { lines, once: each };
+  return { connectors: rows, modules, once: each };
 }
+
+/** One line per connector, then one per module, then the authorship counts. */
+export const doctorText = (d: Doctor) => [
+  ...d.connectors.map(c => `${c.kind} ${c.name}: ${c.ok ? "ok" : "not ok"}${c.version ? ` ${c.version}` : ""}: ${c.detail}; used by ${c.users.join(", ") || "none"}`),
+  ...d.modules.map(m => `module ${m.name}: ${m.why ? `unchecked: ${m.why}` : "ok"}`), d.authorship].join("\n");

@@ -90,6 +90,8 @@ function engine(on: On, repo: ReturnType<typeof fakeRepo>) {
   on("prompt.compose", () => ({ sections: [{ id: "intro", text: "engine", scope: "shared" }] }));
   on("turn.complete", (_, e) => ({ text: e.answer }));
   on("session.start", (_, e) => ({ cwd: e.cwd }));
+  on("ui.render", ($, e) => $.ui.resolve(e).Text({ children: "engine" }));
+  on("clock.now", () => ({ value: Date.now() }));
   return seen;
 }
 // An item made outside the mod, as the CLI would: in the fake repo, by the actor given.
@@ -173,20 +175,55 @@ test("mod: a subagent's turn end is ignored", async ($, on) => {
   expect(seen.runs).toEqual([]);
 });
 
-test("mod: the status line shows delivered over total after each turn", async ($, on) => {
+// The StatusLine as the terminal asks for it, `columns` wide.
+const STATUSLINE = (columns: number, maxRows = 3) => ({ plugin: "loopkit-mod", component: "StatusLine", requestId: "status", surface: "terminal",
+  props: { text: null, isManaged: false, isWorking: false, maxRows, columns } }) as const;
+const texts = async (ui: { find(q: object): Promise<{ text?: string } | undefined> }) => (await ui.find({ type: "Text", text: /loopkit|\d\/\d/ }))?.text ?? "";
+
+test("mod: the status line shows the progress after each turn, its own row above the engine's, cut to the width", async ($, on) => {
   const repo = fakeRepo({ "spec.md": "v1" });
   const seen = engine(on, repo);
   await outside(repo).newItem("ask", ["one", "two"]);
   await outside(repo).addEvidence("spec.md");
   await outside(repo, PERSON).personReview([], ["d1"]);
   await $.turn.complete(turn);
-  expect(seen.status.at(-1)).toBe("loopkit: 1/2 delivered · 0 findings");
+  const wide = await $.ui.mount(STATUSLINE(160));
+  const row = await texts(wide);
+  for (const part of ["loopkit", "1/2", "needs you 1", "check --"]) expect(row).toContain(part);
+  expect(await wide.find({ type: "Text", text: /engine/ })).toBeDefined();
+  await wide.unmount();
+  const one = await $.ui.mount(STATUSLINE(160, 1));   // one row to spare: loopkit's alone
+  expect(await texts(one)).toContain("1/2");
+  expect(await one.find({ type: "Text", text: /engine/ })).toBeUndefined();
+  await one.unmount();
+  const narrow = await $.ui.mount(STATUSLINE(24));
+  const cut = await texts(narrow);
+  expect(cut).toContain("loopkit · needs you 1");
+  expect(cut).not.toContain("check");
+  expect(cut.length).toBeLessThanOrEqual(24);
+  await narrow.unmount();
+  expect(seen.status).toEqual([]);   // on the terminal the StatusLine row, not the pinned notice
   // The mod's first sight of the session: what it spent before is no item's.
   expect((await records(repo)).filter(r => r.kind === "usage")).toMatchObject([{ tokens: 120, costUsd: 0 }]);
   repo.world.costUsd = 1.25;
   await $.turn.complete(turn);
   await $.turn.complete(turn);   // the session's cost has not moved: the turn's tokens are kept at no cost
   expect((await records(repo)).filter(r => r.kind === "usage").slice(1)).toMatchObject([{ tokens: 120, costUsd: 1 }, { tokens: 120, costUsd: 0 }]);
+});
+
+test("mod: /loopkit's output row is drawn from its view; the text the model reads stays plain", async ($, on) => {
+  const repo = fakeRepo();
+  engine(on, repo);
+  await outside(repo).newItem("make the fixture", ["one", "two"]);
+  const r = await $.command.run({ command: "loopkit", args: "item show", presentation: { isFullscreen: false, columns: 80 } } as never);
+  expect(r.text).toContain("d1 one");
+  expect(r.text).not.toContain("\x1b[");
+  const ui = await $.ui.mount({ plugin: "loopkit-mod", component: "CommandOutput", requestId: "m1", surface: "terminal",
+    props: { command: "loopkit", args: "item show", text: r.text!, isErrored: false } } as never);
+  expect(await ui.find({ type: "Text", text: /Done when/ })).toBeDefined();
+  expect(await ui.find({ type: "Text", text: /○ d1\s+one/ })).toBeDefined();
+  expect(await ui.find({ type: "Text", text: /engine/ })).toBeUndefined();
+  await ui.unmount();
 });
 
 test("mod: /loopkit from the owner is recorded as a person; anything else as an agent", async ($, on) => {
@@ -213,7 +250,10 @@ test("mod: a hook that throws sets the error status and passes through", async (
   const o = await outside(repo).newItem("ask", ["one"]);
   repo.refs.set(`refs/loopkit/items/${o.item}`, "gone");   // the item's records cannot be read
   const done = await $.turn.complete(turn);
-  expect(seen.status).toEqual(["loopkit: error (see /loopkit report)"]);
+  const ui = await $.ui.mount(STATUSLINE(120));
+  expect(await texts(ui)).toContain("error (see /loopkit report)");
+  await ui.unmount();
+  expect(seen.status).toEqual([]);
   expect(done.text).toBe("done");
 });
 

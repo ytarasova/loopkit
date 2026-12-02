@@ -1,8 +1,9 @@
 import { brief } from "./brief";
+import { briefScreen, iterationsScreen, outcomeScreen, reportScreen, statusFacts, traceScreen, type StatusFacts, type Screen } from "./screen";
 import { report, type ReportFormat } from "./report";
 import { view } from "./view";
 import { derive, trace, type State } from "./derive";
-import { doctorLines, MODULES, needs, once } from "./connectors";
+import { doctorRows, MODULES, needs, once, type Doctor } from "./connectors";
 import { attribution, evidenceFor, evidenceUnder, iterationFor, partsOf } from "./evidence";
 import { listed, parentsFor, toClose, used } from "./graph";
 import { capped, matches, parseConfig, prompt, readReview, REVIEW_CHARS, reviewPrompt, same, TIMEOUT_MS, verdict } from "./judge";
@@ -31,11 +32,11 @@ export type Loopkit = {
   closeIteration(as: "done" | "not-used", why: string, id?: string): Promise<{ closed?: Close; findings: string[] }>;
   iterations(): Promise<{ iteration: Iteration; closed?: Close; used: boolean }[]>;   // oldest first
   addEvidence(address: string, note?: string): Promise<Evidence>;   // on the focused iteration; the note is stored in the record's why
-  doctor(): Promise<string>;   // each connector and module's health, then the focused work item's authorship coverage
+  doctor(): Promise<Doctor>;   // each connector and module's health, then the focused work item's authorship coverage
   // Each floor row whose `when` matches a changed path, judged on the whole working state. A check delivers no
   // done-when line: it gates its iteration. No work item, no config, or no row to run gives [] and writes nothing.
   check(): Promise<Judgement[]>;
-  turnEnd(): Promise<{ send?: string; status: string }>;   // runs check(); none focused: { status: "" }
+  turnEnd(): Promise<{ send?: string; status?: StatusFacts }>;   // runs check(); none focused: {}
   // What a turn of the agent cost, on the focused work item; or, with `corrects` and a `why`, the withdrawal of a usage
   // record's cost (records.ts). Nothing when it carries nothing.
   noteUsage(u: { tokens: number; costUsd: number; corrects?: string; why?: string }): Promise<void>;
@@ -49,10 +50,9 @@ export type Loopkit = {
   brief(): Promise<string>;    // what a fresh agent needs to continue; none focused: "loopkit: no work item"
   // html is the page the page port draws from the view; with `to`, also written there through the artifacts port
   report(format: ReportFormat | "html", to?: string): Promise<string>;
+  screen(of: "item" | "brief" | "trace" | "report" | "iterations"): Promise<Screen>;   // what the command shows a person, as data
+  status(): Promise<StatusFacts>;   // the status line's facts
 };
-
-/** The status line: delivered lines over all lines, and open findings. */
-export const statusLine = (s: State) => `loopkit: ${s.numbers.delivered}/${s.numbers.total} delivered · ${s.findings.length} findings`;
 
 export function createLoopkit(ports: Ports, over: Focus = {}): Loopkit {
   const { store } = ports;
@@ -292,7 +292,7 @@ export function createLoopkit(ports: Ports, over: Focus = {}): Loopkit {
       return e!;
     },
     async doctor() {
-      const { lines, once } = await doctorLines(ports.connectors);
+      const { connectors, modules, once } = await doctorRows(ports.connectors);
       const authorship = async () => {
         const f = await where();
         if (!f.item) return "authorship: no work item";
@@ -300,7 +300,7 @@ export function createLoopkit(ports: Ports, over: Focus = {}): Loopkit {
         const c = attribution((await store.read(f.item)).records);
         return why ? `authorship: unchecked: ${why}` : `authorship: agent ${c.agent}, human ${c.human}, conflict ${c.conflict}, none ${c.none}`;
       };
-      return [...lines, await authorship().catch((e: Error) => `authorship: unchecked: ${e.message}`)].join("\n");
+      return { connectors, modules, authorship: await authorship().catch((e: Error) => `authorship: unchecked: ${e.message}`) };
     },
     check: async () => (await run()).judged,
     async modelReview() {
@@ -366,12 +366,13 @@ export function createLoopkit(ports: Ports, over: Focus = {}): Loopkit {
       return out.at(-1) as Judgement;
     },
     async turnEnd() {
-      if (!(await where()).item) return { status: "" };
+      const f = await where();
+      if (!f.item) return {};
       // A judgement that stood from an earlier run was sent then; only new ones are sent.
       const { fresh, records, skipped, blind } = await run();
       const send = prompt(records, fresh);
       const s = await stateOf(records, skipped, !!blind);
-      return { ...(send !== undefined && { send }), status: statusLine(s) };
+      return { ...(send !== undefined && { send }), status: statusFacts(s, records, f.iteration) };
     },
     async noteUsage(u) {
       const to = await item();
@@ -396,6 +397,16 @@ export function createLoopkit(ports: Ports, over: Focus = {}): Loopkit {
       const text = format === "html" ? ports.page!(view(state, records)) : report(state, records, format);
       if (to !== undefined) await ports.artifacts.write(to, text);
       return text;
+    },
+    async screen(of) {
+      const { records, state } = await snapshot(), focused = (await where()).iteration;
+      const v = of === "item" ? outcomeScreen(state.outcome, state) : of === "brief" ? briefScreen(state, records, focused)
+        : of === "trace" ? traceScreen(state, records) : of === "report" ? reportScreen(state, records, focused) : iterationsScreen(state);
+      return { ...v, status: statusFacts(state, records, focused) };
+    },
+    async status() {
+      const { records, state } = await snapshot();
+      return statusFacts(state, records, (await where()).iteration);
     },
     at: f => createLoopkit(ports, { ...over, ...Object.fromEntries(Object.entries(f).filter(([, v]) => v !== undefined)) }),
   };

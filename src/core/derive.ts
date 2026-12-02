@@ -28,7 +28,9 @@ export type Now = { hashes: Map<string, string | null>;   // keyed by evidence r
 
 const ORDER: Status[] = ["findings", "stale", "unchecked", "not-yet", "clean"];
 const worst = (ss: Status[]): Status => ORDER.find(s => ss.includes(s)) ?? "clean";
-const judge = (j: Judgement) => j.judge.name.startsWith(j.judge.kind) ? j.judge.name : `${j.judge.kind} ${j.judge.name}`;
+/** Dollars as a person reads them: "$1,302.32". */
+export const usd = (n: number) => `$${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+export const judge = (j: Judgement) => j.judge.name.startsWith(j.judge.kind) ? j.judge.name : `${j.judge.kind} ${j.judge.name}`;
 
 /** Per iteration and judge, the latest of `js`, in store order. */
 function latest(js: Judgement[], pos: Map<string, number>): Judgement[] {
@@ -169,7 +171,7 @@ export function derive(records: LkRecord[], now: Now): State {
     ...(floorRun && floorRun.floor !== now.floor
       && !decisions.some(d => at(d.id) > at(floorRun.id) && d.about === "floor") ? ["the floor changed"] : []),
     ...(now.skipped ? [`${now.skipped} unreadable records`] : []),
-    ...suspect.map(u => `turn cost $${u.costUsd.toFixed(2)} looks wrong (usage ${u.id}, over $${bound}); a usage record that corrects it withdraws it`),
+    ...suspect.map(u => `A turn was charged ${usd(u.costUsd)} — more than the ${usd(bound)} limit; check it`),
   ];
 
   const done = o.approved && lines.every(l => l.status === "delivered")

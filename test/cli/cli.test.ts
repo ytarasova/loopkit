@@ -27,3 +27,18 @@ test("cli: doctor runs for a person with no name set; a command that records sti
   expect(recording.out).toContain("set LOOPKIT_NAME");
   expect(recording.code).toBe(1);
 });
+
+test("cli: through a pipe, brief, report and report --summary print the plain text, whatever the color settings", async () => {
+  const repo = await tempRepo();
+  const env = { ...process.env, LOOPKIT_ACTOR: "agent", FORCE_COLOR: "1", NO_COLOR: "", TERM: "xterm-256color" };
+  const run = (args: string[], extra = {}) => Bun.spawnSync(["bun", CLI, ...args], { cwd: repo.cwd, env: { ...env, ...extra } }).stdout.toString();
+  run(["item", "new", "--ask", "pipe\nsecond line", "--done", "one", "--done", "two"]);
+  const { repoKit } = await import("../support/repo-kit");
+  const { runCommand } = await import("../../src/core/commands");
+  for (const args of [["brief"], ["report"], ["report", "--summary"]])
+    for (const extra of [{}, { NO_COLOR: "1" }]) {
+      const out = run(args, extra);
+      expect(out).not.toContain("\x1b");
+      expect(out).toBe(`${(await runCommand(repoKit(repo.cwd), args)).text}\n`);
+    }
+}, 60000);

@@ -25,7 +25,7 @@ function progress(state: State): Item[] {
 /** Every section, in full, in its fixed order. */
 function sections(state: State, records: LkRecord[]): Section[] {
   const o = state.outcome, n = state.numbers, { findings, look } = attention(state, records);
-  const pos = new Map(records.map((r, i) => [r.id, i])), back = state.withdrawals.reduce((s, w) => s + w.usd, 0);
+  const pos = new Map(records.map((r, i) => [r.id, i]));
   const decided = [...state.decisions.map(d => ({ id: d.id, text: `${d.about}: ${d.what}; why: ${d.why ?? "(none given)"} (by ${d.by.name}, ${d.id})` })),
     ...state.withdrawals.map(w => ({ id: w.id, text: withdrew(w) }))].sort((a, b) => pos.get(b.id)! - pos.get(a.id)!);
   return [
@@ -43,7 +43,7 @@ function sections(state: State, records: LkRecord[]): Section[] {
       `Outcome: ${n.delivered} of ${n.total} lines delivered, ${plural(state.findings.length, "open finding")}`,
       `Rework: ${n.rework.notUsed} not used, ${plural(n.rework.findingRounds, "finding round")}`,
       `Time: ${n.hours.toFixed(1)} hours ${state.done ? "to done" : "so far"}`,
-      `Cost: $${n.costUsd.toFixed(2)}${back ? `; $${back.toFixed(2)} withdrawn by ${plural(state.withdrawals.length, "correction")} (see Decisions)` : ""}`]) },
+      `Cost: $${n.costUsd.toFixed(2)}`]) },
   ];
 }
 

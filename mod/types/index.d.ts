@@ -1,9 +1,12 @@
 // The session's whole cost, in USD, when the mod last asked, and the id of the session it was; a turn is charged what
 // was spent since, and nothing when the session is another one or its cost is lower now.
 export type LoopkitModCostSeen = { session: string; usd: number }
+// What the status line draws: loopkit's StatusFacts (core.js), opaque here since a contract imports nothing, or the
+// error a hook met.
+export type LoopkitShown = { status?: object; error?: string } | null;
 
 declare module 'claude-code' {
   interface PluginState {
-    'loopkit-mod': { costSeenUsd: LoopkitModCostSeen }
+    'loopkit-mod': { costSeenUsd: LoopkitModCostSeen; status: LoopkitShown }
   }
 }

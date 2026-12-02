@@ -1,9 +1,9 @@
 import type { EngineInterface, Register } from "claude-code";
-import { createLoopkit, readers, recordsNothing, registry, runCommand, statusLine, type Actor, type Connector, type Focus, type Loopkit, type Proc } from "./core.js";
+import { createLoopkit, readers, recordsNothing, registry, runCommand, type Actor, type Connector, type Focus, type Loopkit, type Proc } from "./core.js";
+import { checking, drawHooks, failed, publish, remember } from "./draw";
 
 // The mod is loop control only: every judgement is the library's. It runs in the mod sandbox, which has no process
 // global; programs run through $.process.run.
-const ERROR = "loopkit: error (see /loopkit report)";
 type $ = EngineInterface;
 
 /** $.process.run as loopkit's Proc, in `cwd` (else the session's folder). Its rejection (cannot start, or past timeoutMs) answers 127. */
@@ -54,7 +54,7 @@ async function focused<T>($: $, work: (lk: Loopkit, proc: Proc) => Promise<T>): 
     if (!f.item) return undefined;
     return await work(lk, proc);
   } catch (e) {
-    $.ui.status(ERROR);
+    await failed($);
     await log(proc, `error: ${(e as Error).message}`);
     return undefined;
   }
@@ -62,14 +62,13 @@ async function focused<T>($: $, work: (lk: Loopkit, proc: Proc) => Promise<T>): 
 
 export const register: Register = (on, options) => {
   folder = typeof options.folder === "string" && options.folder ? options.folder : undefined;
+  drawHooks(on, options);   // the status line and /loopkit's output row, drawn
 
   on("session.start", async ($, e, next) => {
     await $.command.register({ name: "loopkit", description: "loopkit commands on the focused work item (try: /loopkit brief)", argumentHint: "<command>" });
     await spent($, true).catch(() => undefined);   // keeps the cost now unless one is kept: a start after a reload swallows no turn
     await focused($, async (lk, proc) => {
-      const status = statusLine(await lk.state());
-      $.ui.status(status);
-      await log(proc, `session.start: core.js loaded; ${status}`);
+      await log(proc, `session.start: core.js loaded; ${await publish($, { status: await lk.status() }, e.surface)}`);
     });
     return next(e);
   });
@@ -92,11 +91,11 @@ export const register: Register = (on, options) => {
     await focused($, async (lk, proc) => {
       const start = Date.now(), u = e.usage;
       if (u) await lk.noteUsage({ tokens: u.input_tokens + u.output_tokens + u.cache_read_input_tokens + u.cache_creation_input_tokens, costUsd });
+      await checking($);
       const { send, status } = await lk.turnEnd();
       if (send) $.prompt.submit({ text: send }).catch((x: Error) => log(proc, `prompt.submit refused: ${x.message}`));
       await lk.report("html", `${await own(proc)}/report.html`);
-      $.ui.status(status);
-      await log(proc, `turn.complete: awaited ${Date.now() - start} ms; ${send ? "findings sent" : "nothing sent"}; ${status}`);
+      await log(proc, `turn.complete: awaited ${Date.now() - start} ms; ${send ? "findings sent" : "nothing sent"}; ${status ? await publish($, { status }) : ""}`);
     });
     return r;
   });
@@ -113,8 +112,9 @@ export const register: Register = (on, options) => {
       if (!login || login.includes("@")) return { text: "loopkit: set LOOPKIT_NAME to your name (not an email), or log in with `gh auth login`" };
       actor = { kind: "person", name: login };
     }
-    const { text } = await runCommand(loopkit(proc, actor), argv.length ? argv : ["brief"]);
+    const { text, screen } = await runCommand(loopkit(proc, actor), argv.length ? argv : ["brief"]);
+    await focused($, async lk => publish($, { status: await lk.status() }));
     await log(proc, `command.run: origin ${e.origin?.kind ?? "none"}, recorded as ${actor.kind}: /loopkit ${argv.slice(0, 2).join(" ")}`);
-    return { text };
+    return { text: remember(text, screen) };
   });
 };

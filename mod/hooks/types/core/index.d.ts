@@ -1,5 +1,7 @@
+import { type StatusFacts, type Screen } from "./screen";
 import { type ReportFormat } from "./report";
 import { type State } from "./derive";
+import { type Doctor } from "./connectors";
 import { type Change } from "./outcome";
 import type { Focus, Ports } from "./ports";
 import { type Close, type Decision, type Evidence, type Iteration, type Judgement, type Outcome } from "./records";
@@ -25,11 +27,11 @@ export type Loopkit = {
         used: boolean;
     }[]>;
     addEvidence(address: string, note?: string): Promise<Evidence>;
-    doctor(): Promise<string>;
+    doctor(): Promise<Doctor>;
     check(): Promise<Judgement[]>;
     turnEnd(): Promise<{
         send?: string;
-        status: string;
+        status?: StatusFacts;
     }>;
     noteUsage(u: {
         tokens: number;
@@ -43,7 +45,7 @@ export type Loopkit = {
     trace(): Promise<string>;
     brief(): Promise<string>;
     report(format: ReportFormat | "html", to?: string): Promise<string>;
+    screen(of: "item" | "brief" | "trace" | "report" | "iterations"): Promise<Screen>;
+    status(): Promise<StatusFacts>;
 };
-/** The status line: delivered lines over all lines, and open findings. */
-export declare const statusLine: (s: State) => string;
 export declare function createLoopkit(ports: Ports, over?: Focus): Loopkit;

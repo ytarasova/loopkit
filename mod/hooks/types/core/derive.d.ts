@@ -1,4 +1,4 @@
-import type { Close, Decision, Evidence, Iteration, Line, LkRecord, Outcome } from "./records";
+import type { Close, Decision, Evidence, Iteration, Judgement, Line, LkRecord, Outcome } from "./records";
 export type Status = "clean" | "findings" | "stale" | "unchecked" | "not-yet";
 export type LineState = {
     line: Line;
@@ -69,6 +69,9 @@ export type Now = {
     at: Date;
     turnCostBoundUsd?: number;
 };
+/** Dollars as a person reads them: "$1,302.32". */
+export declare const usd: (n: number) => string;
+export declare const judge: (j: Judgement) => string;
 /** Done, composed bottom up from the records and what the artifacts hold now. Order is position in the store. */
 export declare function derive(records: LkRecord[], now: Now): State;
 /**

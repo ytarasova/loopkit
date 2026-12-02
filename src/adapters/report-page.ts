@@ -399,11 +399,10 @@ function numbers() {
     s("line", { x1: 0, x2: W, y1: H - 2, y2: H - 2, stroke: "var(--rule)", "stroke-width": 1, "vector-effect": "non-scaling-stroke" }),
     s("path", { d: d + (d ? "V" + (H - 2) + "H0Z" : ""), fill: "var(--accent-soft)", stroke: "none" }),
     s("path", { d: d, fill: "none", stroke: "var(--accent)", "stroke-width": 2, "vector-effect": "non-scaling-stroke", "stroke-linejoin": "round" }), dot);
-  var over = n.cost.overBound;
+  // Only the cost: a removed charge is told under Decisions, a turn over the limit under Needs you.
   var costTile = h("div", { "class": "tile" }, h("h3", null, "Cost"),
-    h("div", { "class": "val" }, usd(n.cost.usd), n.cost.withdrawnUsd ? h("small", null, "; " + usd(n.cost.withdrawnUsd) + " withdrawn") : null),
-    h("p", null, n.cost.label + (V.withdrawals.length ? "; " + plural(V.withdrawals.length, "withdrawal") + " under Decisions" : "")),
-    over.length ? h("p", { style: "margin-top:6px" }, h("span", { "class": "tag warn" }, plural(over.length, "turn") + " over the " + usd(over[0].bound) + " bound, under Needs you")) : null,
+    h("div", { "class": "val" }, usd(n.cost.usd)),
+    h("p", null, n.cost.label),
     spark, tip);
   function move(ev) {
     if (!pts.length) return;
@@ -738,9 +737,8 @@ function evidence() {
 function decisions() {
   var ws = V.withdrawals.map(function (w) {
     return { at: w.at, el: mark(h("div", { "class": "dec" }, h("span", { "class": "av", "aria-hidden": "true" }, "$"),
-      h("div", null, h("div", { "class": "m" }, h("span", null, "Cost withdrawn"), h("span", { "class": "tag" }, "by " + w.by), h("span", null, when(w.at)), h("code", null, w.id)),
-        h("div", { "class": "what" }, "Withdrew " + usd(w.usd) + " of usage ", h("code", null, w.corrects)),
-        h("div", { "class": "why" }, "Why: " + w.why))), [""], "withdrew " + w.corrects + " " + w.why + " " + w.by) };
+      h("div", null, h("div", { "class": "m" }, h("span", null, "Charge removed"), h("span", { "class": "tag" }, "by " + w.by), h("span", null, when(w.at))),
+        h("div", { "class": "what" }, "Removed a " + usd(w.usd) + " charge: " + w.why))), [""], "removed charge " + w.why + " " + w.by) };
   });
   var ds = V.decisions.map(function (d) {
     var person = d.by.kind === "person";
@@ -752,8 +750,8 @@ function decisions() {
   });
   var rows = ds.map(function (el, k) { return { at: V.decisions[k].at, el: el }; }).concat(ws)
     .sort(function (a, b) { return Date.parse(b.at) - Date.parse(a.at); }).map(function (x) { return x.el; });
-  return section("decisions", "Decisions", plural(V.decisions.length, "decision") + (V.withdrawals.length ? ", " + plural(V.withdrawals.length, "cost withdrawal") : "") + ", newest first",
-    "An agent's decision while its iteration is open waits under Needs you for the owner to confirm or overturn. A cost withdrawal takes a usage record's cost out of the total, with who and why.", panel(rows, "No decisions recorded."));
+  return section("decisions", "Decisions", plural(V.decisions.length, "decision") + (V.withdrawals.length ? ", " + plural(V.withdrawals.length, "removed charge") : "") + ", newest first",
+    "An agent's decision while its iteration is open waits under Needs you for the owner to confirm or overturn. A removed charge is a turn's cost taken out of the total, with who, why and when.", panel(rows, "No decisions recorded."));
 }
 
 // ---------- Off course ----------

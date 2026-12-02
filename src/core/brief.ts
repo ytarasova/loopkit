@@ -1,4 +1,4 @@
-import type { IterState, State, Withdrawal } from "./derive";
+import { usd, type IterState, type State, type Withdrawal } from "./derive";
 import { authorOf } from "./evidence";
 import type { Evidence, Judgement, LkRecord } from "./records";
 
@@ -8,8 +8,11 @@ const one = (s: string) => {
   return t.length > 240 ? `${t.slice(0, 239)}…` : t;
 };
 const REPORT = "loopkit report";
-/** A withdrawal as the report and the brief show it: the amount, the record it was taken from, why, who, its record, when. */
-export const withdrew = (w: Withdrawal) => `withdrew $${w.usd.toFixed(2)} of usage ${w.corrects}; why: ${w.why} (by ${w.by}, ${w.id}, ${w.at})`;
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+/** A record's time as a person reads it, in UTC: "2 Dec 01:31". */
+export const when = (at: string) => { const d = new Date(at); return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.toISOString().slice(11, 16)}`; };
+/** A withdrawal in plain words, as the report, the brief and the terminal show it: the charge removed, why, by whom, when. */
+export const withdrew = (w: Withdrawal) => `Removed a ${usd(w.usd)} charge: ${w.why} — by ${w.by}, ${when(w.at)}`;
 /** The first n items as list lines, then how many more there are and the command that shows them. */
 const list = (items: string[], n: number, more: string) => !items.length ? ["(none)"]
   : [...items.slice(0, n).map(i => `- ${one(i)}`), ...(items.length > n ? [`- … ${items.length - n} more: ${more}`] : [])];
@@ -39,12 +42,38 @@ export function attention(state: State, records: LkRecord[]): { findings: string
   return { findings, look };
 }
 
-const CONTINUE = ["## To continue",
-  "loopkit evidence add <address>          the work, at a fixed version where it has one",
-  "loopkit check                           the floor's checks on the work as it is",
-  "loopkit review --model                  the model's review of the focused iteration's evidence",
-  "loopkit iter close --done --why <text>  runs both; closes only when they are clean",
-  "loopkit report                          the whole picture; loopkit trace for each line down to its evidence"];
+/** The brief's sections in order, and each list's cap: the brief and the brief's screen both read them. */
+export const BRIEF_ORDER = ["ask", "done", "needs", "offCourse", "where", "findings", "look", "decisions", "recent", "notUsed", "continue"] as const;
+export const BRIEF_CAPS = { ask: 10, done: 20, needs: 8, offCourse: 5, under: 5, also: 8, findings: 15, look: 8, decisions: 10, recent: 5, notUsed: 8 };
+/** How to continue: each command and what it does. */
+export const CONTINUE: [string, string][] = [
+  ["loopkit evidence add <address>", "the work, at a fixed version where it has one"],
+  ["loopkit check", "the floor's checks on the work as it is"],
+  ["loopkit review --model", "the model's review of the focused iteration's evidence"],
+  ["loopkit iter close --done --why <text>", "runs both; closes only when they are clean"],
+  ["loopkit report", "the whole picture; loopkit trace for each line down to its evidence"]];
+
+/**
+ * Where work is: the focused iteration, its open parents, and the next to work on: the focused one when it has no
+ * open part, else its newest open part with none, else the newest open iteration with none. The root is the whole
+ * item, not a next step: with only the root left, nothing is planned (next is undefined). `also` is every other open one.
+ */
+export function placeOf(state: State, focused?: string) {
+  const its = new Map(state.iterations.map(i => [i.iteration.id, i]));
+  const open = state.iterations.filter(i => i.used && !i.closed);
+  const f = focused ? its.get(focused) : undefined;
+  const root = state.iterations[0]!.iteration.id;
+  // Every ancestor, closed or not (a closed parent's parents may be open), each walked once.
+  const all = new Map<string, Set<string>>();
+  const ancestors = (id: string): Set<string> => all.get(id) ?? all.set(id, new Set(
+    (its.get(id)?.iteration.parents ?? []).flatMap(p => [p, ...ancestors(p)]))).get(id)!;
+  const above = f ? [...ancestors(f.iteration.id)].map(id => its.get(id)!).filter(p => p.used && !p.closed) : [];
+  const leaves = open.filter(i => !i.children.some(c => !its.get(c)!.closed)).reverse();
+  const n = leaves.find(i => f && (i === f || ancestors(i.iteration.id).has(f.iteration.id))) ?? leaves[0];
+  const next = n && n.iteration.id !== root ? n : undefined;
+  return { focused: f, above, next, root, also: open.filter(i => i !== f && i !== n && !above.includes(i)),
+    short: state.lines.filter(l => l.status !== "delivered").map(l => l.line.id) };
+}
 
 /**
  * What a fresh agent needs to continue the work item, from its state alone: whether it is done, the ask as typed, each
@@ -54,29 +83,15 @@ const CONTINUE = ["## To continue",
  */
 export function brief(state: State, records: LkRecord[], focused?: string): string {
   const o = state.outcome, pos = new Map(records.map((r, i) => [r.id, i]));
-  const its = new Map(state.iterations.map(i => [i.iteration.id, i]));
-  const open = state.iterations.filter(i => i.used && !i.closed);
   const label = (i: IterState) => `${i.iteration.id} ${i.iteration.title} (${i.status})`;
-
-  // Where work is: the focused iteration, its open parents, and the next to work on: the focused one when it has no
-  // open part, else its newest open part with none, else the newest open iteration with none. The root is the whole
-  // item, not a next step: with only the root left, nothing is planned.
-  const f = focused ? its.get(focused) : undefined;
-  const root = state.iterations[0]!.iteration.id;
-  // Every ancestor, closed or not (a closed parent's parents may be open), each walked once.
-  const all = new Map<string, Set<string>>();
-  const ancestors = (id: string): Set<string> => all.get(id) ?? all.set(id, new Set(
-    (its.get(id)?.iteration.parents ?? []).flatMap(p => [p, ...ancestors(p)]))).get(id)!;
-  const above = f ? [...ancestors(f.iteration.id)].map(id => its.get(id)!).filter(p => p.used && !p.closed) : [];
-  const leaves = open.filter(i => !i.children.some(c => !its.get(c)!.closed)).reverse();
-  const next = leaves.find(i => f && (i === f || ancestors(i.iteration.id).has(f.iteration.id))) ?? leaves[0];
-  const short = state.lines.filter(l => l.status !== "delivered").map(l => l.line.id);
+  const { focused: f, above, next, root, also, short } = placeOf(state, focused);
+  const C = BRIEF_CAPS;
   const where = [
-    ...(f ? [`Focused: ${label(f)}${f.closed ? `, closed ${f.closed.as}` : ""}`, ...above.slice(0, 5).map(p => `  under: ${label(p)}`)]
+    ...(f ? [`Focused: ${label(f)}${f.closed ? `, closed ${f.closed.as}` : ""}`, ...above.slice(0, C.under).map(p => `  under: ${label(p)}`)]
       : ["Focused: no iteration"]),
-    next && next.iteration.id !== root ? `Next: ${label(next)}`
+    next ? `Next: ${label(next)}`
       : `Next: nothing planned in the records. Not-yet lines: ${short.join(", ") || "none"}. Start one with \`loopkit iter start <title> --parent ${root}\`.`,
-    ...open.filter(i => i !== f && i !== next && !above.includes(i)).slice(0, 8).map(i => `Also open: ${label(i)}`),
+    ...also.slice(0, C.also).map(i => `Also open: ${label(i)}`),
   ];
 
   const { findings, look } = attention(state, records);
@@ -85,21 +100,25 @@ export function brief(state: State, records: LkRecord[], focused?: string): stri
   // A withdrawal is shown while recent: until a person records anything after it.
   const seen = records.findLastIndex(r => r.by.kind === "person");
   const withdrawn = state.withdrawals.filter(w => (pos.get(w.id) ?? -1) > seen).reverse().map(withdrew);
-  const offIts = new Set(state.offCourse.slice(5).map(x => x.iteration)).size;
+  const offIts = new Set(state.offCourse.slice(C.offCourse).map(x => x.iteration)).size;
+  const asked = o.ask.split("\n");
+  const sections: Record<typeof BRIEF_ORDER[number], string[]> = {
+    ask: ["## Ask", ...asked.slice(0, C.ask).map(l => l.slice(0, 240)), ...(asked.length > C.ask ? ["… (loopkit item show)"] : [])],
+    done: ["## Done when", ...list(state.lines.map(l => `${l.line.id} ${l.line.text}: ${l.status}`), C.done, "loopkit trace")],
+    needs: ["## Needs the owner", ...list(state.needsYou, C.needs, REPORT)],
+    offCourse: ["## Off course, newest first", ...list(state.offCourse.slice(0, C.offCourse).map(x => x.text), C.offCourse, REPORT),
+      ...(offIts ? [`- … ${state.offCourse.length - C.offCourse} more across ${offIts} iterations: ${REPORT}`] : [])],
+    where: ["## Where work is", ...where],
+    findings: ["## Open findings, newest first", ...list(findings, C.findings, REPORT)],
+    look: ["## Evidence to look at again", ...list(look, C.look, REPORT)],
+    decisions: ["## Decisions, newest first", ...list([...withdrawn, ...[...state.decisions].reverse().map(d => `${d.about}: ${d.what}; why: ${d.why ?? "(none given)"} (by ${d.by.name})`)], C.decisions, REPORT)],
+    recent: ["## Recently closed, done", ...list(recent.map(i => `${i.iteration.id} ${i.iteration.title}: ${i.closed!.why ?? ""}`), C.recent, "loopkit iter list")],
+    notUsed: ["## Closed, not used", ...list(state.notUsed.map(n => `${n.iteration.id} ${n.iteration.title}: ${n.why}`), C.notUsed, "loopkit trace")],
+    continue: ["## To continue", ...CONTINUE.map(([c, t]) => `${c.padEnd(40)}${t}`)],
+  };
   return [
-    `# ${one(o.ask.split("\n")[0]!)}: ${state.done ? "done" : "not done"}`,
+    `# ${one(asked[0]!)}: ${state.done ? "done" : "not done"}`,
     `item ${o.item}, outcome version ${o.id}, ${o.approved ? "approved" : "not approved"}; ${state.numbers.delivered}/${state.numbers.total} delivered, ${state.findings.length} findings`,
-    "", "## Ask", ...o.ask.split("\n").slice(0, 10).map(l => l.slice(0, 240)), ...(o.ask.split("\n").length > 10 ? ["… (loopkit item show)"] : []),
-    "", "## Done when", ...list(state.lines.map(l => `${l.line.id} ${l.line.text}: ${l.status}`), 20, "loopkit trace"),
-    "", "## Needs the owner", ...list(state.needsYou, 8, REPORT),
-    "", "## Off course, newest first", ...list(state.offCourse.slice(0, 5).map(x => x.text), 5, REPORT),
-    ...(offIts ? [`- … ${state.offCourse.length - 5} more across ${offIts} iterations: ${REPORT}`] : []),
-    "", "## Where work is", ...where,
-    "", "## Open findings, newest first", ...list(findings, 15, REPORT),
-    "", "## Evidence to look at again", ...list(look, 8, REPORT),
-    "", "## Decisions, newest first", ...list([...withdrawn, ...[...state.decisions].reverse().map(d => `${d.about}: ${d.what}; why: ${d.why ?? "(none given)"} (by ${d.by.name})`)], 10, REPORT),
-    "", "## Recently closed, done", ...list(recent.map(i => `${i.iteration.id} ${i.iteration.title}: ${i.closed!.why ?? ""}`), 5, "loopkit iter list"),
-    "", "## Closed, not used", ...list(state.notUsed.map(n => `${n.iteration.id} ${n.iteration.title}: ${n.why}`), 8, "loopkit trace"),
-    "", ...CONTINUE,
+    ...BRIEF_ORDER.flatMap(k => ["", ...sections[k]]),
   ].join("\n");
 }

@@ -35,18 +35,18 @@ test("turnEnd: on an unchanged working state the check is not run again and noth
   const before = (await k.records()).length;
   const again = await k.lk.turnEnd();
   expect(again.send).toBeUndefined();
-  expect(again.status).toBe("loopkit: 0/1 delivered · 1 findings");
+  expect(again.status).toMatchObject({ delivered: 0, total: 1, findings: 1 });
   expect(runs).toBe(1);
   expect((await k.records()).length).toBe(before);
 });
 test("turnEnd: the status counts delivered lines and open findings; none focused gives an empty status", async () => {
   const k = kit(); src(k);
-  expect(await k.lk.turnEnd()).toEqual({ status: "" });
+  expect(await k.lk.turnEnd()).toEqual({});
   await k.lk.newItem("ask", ["one", "two"]);
   k.world.run = FAIL;
-  expect((await k.lk.turnEnd()).status).toBe("loopkit: 0/2 delivered · 1 findings");
+  expect((await k.lk.turnEnd()).status).toMatchObject({ delivered: 0, total: 2, findings: 1, check: { status: "findings" } });
   k.world.run = PASS; k.files.set("src/a.ts", "fixed");
-  expect((await k.lk.turnEnd()).status).toBe("loopkit: 0/2 delivered · 0 findings");
+  expect((await k.lk.turnEnd()).status).toMatchObject({ delivered: 0, total: 2, findings: 0, check: { status: "clean" } });
 });
 test("turnEnd: on an unchanged working state a changed floor runs the check again", async () => {
   const k = kit(); src(k);
@@ -163,7 +163,7 @@ const vcsDown = (k: ReturnType<typeof kit>, missing = false) => {
 test("check: no work item focused writes nothing and gives no judgement", async () => {
   const k = kit(); src(k);
   expect(await k.lk.check()).toEqual([]);
-  expect(await k.lk.turnEnd()).toEqual({ status: "" });
+  expect(await k.lk.turnEnd()).toEqual({});
   expect((await runCommand(k.lk, ["check"])).code).toBe(0);
   expect(await k.store.items()).toEqual([]);
 });
@@ -209,7 +209,7 @@ test("check: with vcs healthy and no config, nothing is written", async () => {
   await k.lk.newItem("ask", ["one"]);
   const before = (await k.records()).length;
   expect(await k.lk.check()).toEqual([]);
-  expect(await k.lk.turnEnd()).toEqual({ status: "loopkit: 0/1 delivered · 0 findings" });
+  expect(await k.lk.turnEnd()).toEqual({ status: expect.objectContaining({ delivered: 0, total: 1, findings: 0 }) });
   expect((await k.records()).length).toBe(before);
 });
 test("turnEnd: reads the store no more than the check it runs", async () => {
@@ -317,16 +317,17 @@ test("usage: a withdrawal takes a cost back and is shown with who, why and when"
   const s = await k.lk.state();
   expect(s.numbers.costUsd).toBeCloseTo(2);
   expect(s.withdrawals).toEqual([{ id: w.id, corrects: bad.id, usd: 1302.32, by: "fixture-agent", why: "charged the session's earlier spend", at: w.at }]);
-  expect(s.needsYou.join("\n")).not.toContain("looks wrong");
-  const line = `withdrew $1302.32 of usage ${bad.id}; why: charged the session's earlier spend (by fixture-agent, ${w.id}, ${w.at})`;
+  expect(s.needsYou.join("\n")).not.toContain("A turn was charged");
+  const line = "Removed a $1,302.32 charge: charged the session's earlier spend — by fixture-agent, 1 Dec 00:00";
   const md = await k.lk.report("md");
   expect(md.slice(md.indexOf("## Decisions"), md.indexOf("## Numbers"))).toContain(line);
-  expect(md).toContain("Cost: $2.00; $1302.32 withdrawn by 1 correction (see Decisions)");
-  expect(await k.lk.report("summary")).toContain("$1302.32 withdrawn by 1 correction");
+  expect(md).toEndWith("- Cost: $2.00");                       // only the cost: the removed charge is under Decisions
+  expect(md).not.toContain("withdrawn");
+  expect(await k.lk.report("summary")).toEndWith("- Cost: $2.00");
   expect(JSON.parse(await k.lk.report("json")).withdrawals).toEqual(s.withdrawals);   // the view the page is drawn from
   expect(await k.lk.brief()).toContain(`- ${line}`);
   await k.person.decide("cost", "seen", "read it");            // the owner has recorded since: no longer recent in the brief
-  expect(await k.lk.brief()).not.toContain("withdrew $1302.32");
+  expect(await k.lk.brief()).not.toContain("Removed a $1,302.32");
   expect(await k.lk.report("md")).toContain(line);   // the report keeps it
 });
 test("usage: a withdrawal as recorded before `why` takes the why of a decision about the record", async () => {
@@ -370,13 +371,12 @@ test("usage: one turn over the bound is counted and shown under Needs you; the f
   const k = kit();
   await k.lk.newItem("ask", ["one"]);
   await k.lk.noteUsage({ tokens: 10, costUsd: 24 });
-  expect((await k.lk.state()).needsYou.join("\n")).not.toContain("looks wrong");
+  expect((await k.lk.state()).needsYou.join("\n")).not.toContain("A turn was charged");
   await k.lk.noteUsage({ tokens: 10, costUsd: 30 });
-  const id = (await k.records()).at(-1)!.id;
   const s = await k.lk.state();
   expect(s.numbers.costUsd).toBe(54);
-  expect(s.needsYou).toContain(`turn cost $30.00 looks wrong (usage ${id}, over $25); a usage record that corrects it withdraws it`);
+  expect(s.needsYou).toContain("A turn was charged $30.00 — more than the $25.00 limit; check it");
   k.files.set(".loopkit/config.json", JSON.stringify({ checks: [], turnCostBoundUsd: 50 }));
-  expect((await k.lk.state()).needsYou.join("\n")).not.toContain("looks wrong");
+  expect((await k.lk.state()).needsYou.join("\n")).not.toContain("A turn was charged");
   expect(parseConfig(JSON.stringify({ turnCostBoundUsd: -1 })).unreadable).toBe("turnCostBoundUsd is not a positive number");
 });
