@@ -1,0 +1,16 @@
+import { createLoopkit, type Loopkit } from "../../src/core/index";
+import type { Actor } from "../../src/core/records";
+import { AGENT, says } from "./kit";
+import { gitRefsConnector, gitRefsStore } from "../../src/adapters/store-git-refs";
+import { gitArtifacts, gitConnector } from "../../src/adapters/git";
+import { noteFor } from "../../src/adapters/git-ai";
+import { bunProc, bunProcConnector } from "../../src/adapters/proc-bun";
+import { readers } from "../../src/adapters/checks";
+
+// A real loopkit on a temp repo, with a stub model. A new call is a new process as far as loopkit can tell.
+export function repoKit(cwd: string, actor: Actor = AGENT, answer = says({})): Loopkit {
+  const proc = bunProc(cwd);
+  return createLoopkit({ store: gitRefsStore(proc), artifacts: gitArtifacts(proc, v => noteFor(proc, v)), proc, actor,
+    now: () => new Date(), model: { ask: async () => ({ text: answer }) }, readers,
+    connectors: [gitRefsConnector(proc), gitConnector(proc), bunProcConnector(proc), { name: "stub", kind: "model", check: async () => ({ ok: true, detail: "stub" }) }] });
+}

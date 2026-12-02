@@ -1,3 +1,4 @@
+import { brief } from "./brief";
 import { derive, trace, type State } from "./derive";
 import { doctorLines, MODULES, needs, once } from "./connectors";
 import { attribution, evidenceFor, evidenceUnder, iterationFor, partsOf } from "./evidence";
@@ -40,6 +41,7 @@ export type Loopkit = {
   personReview(findings: string[], delivered: string[], contradicted?: string[]): Promise<Judgement>;
   state(): Promise<State>;     // derived from the records and what the artifacts hold now
   trace(): Promise<string>;    // the ask, top down to each line's evidence
+  brief(): Promise<string>;    // what a fresh agent needs to continue; none focused: "loopkit: no work item"
 };
 
 export function createLoopkit(ports: Ports, over: Focus = {}): Loopkit {
@@ -354,6 +356,12 @@ export function createLoopkit(ports: Ports, over: Focus = {}): Loopkit {
     async trace() {
       const { records, state } = await snapshot();
       return trace(state, records);
+    },
+    async brief() {
+      const f = await where();
+      if (!f.item) return "loopkit: no work item";
+      const { records, state } = await snapshot();
+      return brief(state, records, f.iteration);
     },
     at: f => createLoopkit(ports, { ...over, ...Object.fromEntries(Object.entries(f).filter(([, v]) => v !== undefined)) }),
   };
