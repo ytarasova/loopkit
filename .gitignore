@@ -2,3 +2,4 @@
 .loopkit/report.html
 dist/
 node_modules/
+mod/.claude-plugin/types/

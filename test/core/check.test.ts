@@ -250,3 +250,11 @@ test("cli: findings outrank unchecked: two rows, one in findings and one uncheck
   k.world.run = PASS;
   expect((await runCommand(k.lk, ["check"])).code).toBe(2);
 });
+test("noteUsage: a turn's cost adds to the work item's numbers; none focused throws", async () => {
+  const k = kit();
+  await expect(k.lk.noteUsage({ tokens: 10, costUsd: 0.5 })).rejects.toThrow("no work item");
+  await k.lk.newItem("ask", ["one"]);
+  await k.lk.noteUsage({ tokens: 10, costUsd: 0.5 });
+  expect((await k.records()).at(-1)).toMatchObject({ kind: "usage", tokens: 10, costUsd: 0.5 });
+  expect((await k.lk.state()).numbers.costUsd).toBe(0.5);
+});

@@ -9,5 +9,5 @@
     "skipLibCheck": true,
     "noUncheckedIndexedAccess": true
   },
-  "include": ["src", "test", "mod"]
+  "include": ["src", "test"]
 }

@@ -7,7 +7,7 @@
   "scripts": {
     "test": "bun test",
     "typecheck": "tsc --noEmit",
-    "build:mod": "bun build src/mod-entry.ts --outfile mod/hooks/core.js --target=browser --format=esm",
+    "build:mod": "bun build src/mod-entry.ts --outfile mod/hooks/core.js --target=browser --format=esm && rm -rf mod/hooks/types && tsc --ignoreConfig --declaration --emitDeclarationOnly --strict --noUncheckedIndexedAccess --target ESNext --module ESNext --moduleResolution bundler --types bun --skipLibCheck --rootDir src --outDir mod/hooks/types src/mod-entry.ts",
     "build:cli": "bun build src/cli.ts --compile --outfile dist/loopkit",
     "check": "bun run typecheck && bun test"
   },

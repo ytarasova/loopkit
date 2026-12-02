@@ -1,0 +1,187 @@
+import type { On } from "claude-code";
+import { expect, test } from "claude-code/testing";
+import { createLoopkit, gitArtifacts, gitRefsStore, readers, type Proc, type ProcResult } from "./core.js";
+
+// The test kit runs no process: each test answers $.process.run from a fake git working folder at /repo, holding the
+// files given, its refs and objects in memory. Ids are not hex, so the store keeps no evidence tree.
+const h = (s: string) => { let n = 5381; for (const c of s) n = (n * 33 + c.charCodeAt(0)) >>> 0; return `h${n.toString(36)}`; };
+const FLOOR = JSON.stringify({ checks: [{ name: "tests", tool: "bun-test", run: ["bun", "test"], when: ["src/**"] }], model: { argv: [] } });
+const COMPOSE = { model: "m", promptModel: "m", surfaces: [], tools: [], outputStyle: null, traits: [] };
+const PASS = " 1 pass\n 0 fail\n", FAIL = "(fail) adds two numbers [0.20ms]\n 0 pass\n 1 fail\n";
+
+function fakeRepo(files: Record<string, string> = {}) {
+  const objects = new Map<string, string>(), refs = new Map<string, string>();
+  const world = { tests: PASS, calls: [] as string[][] };
+  let n = 0;
+  const put = (text: string) => { const id = `o${++n}`; objects.set(id, text); return id; };
+  const out = (code: number, stdout = "", stderr = "") => ({ code, stdout, stderr, timedOut: false });
+  const tree = (id: string) => Object.fromEntries(objects.get(id)!.split("\n").filter(Boolean).map(l => [l.split("\t")[1], l.split("\t")[0]!.split(" ")[2]]));
+  const blob = (spec: string) => {
+    const [rev, path] = spec.split(":");
+    const id = refs.get(rev!) ?? rev!;
+    return path === undefined ? objects.get(id) : objects.get(tree(JSON.parse(objects.get(id)!).tree)[path]!);
+  };
+  const git = (a: string[], input: string): ProcResult => {
+    const c = a.join(" ");
+    if (c === "--version") return out(0, "git version 2.54.0");
+    if (c === "rev-parse --is-inside-work-tree") return out(0, "true");
+    if (c === "rev-parse --show-toplevel --show-prefix --absolute-git-dir") return out(0, "/repo\n\n/repo/.git");
+    if (c === "rev-parse --show-toplevel") return out(0, "/repo");
+    if (c.startsWith("rev-parse -q --verify ")) { const r = refs.get(a[3]!.replace("^{commit}", "")); return r ? out(0, r) : out(1); }
+    if (c.startsWith("cat-file blob ")) { const b = blob(a[2]!); return b === undefined ? out(128, "", "no such object") : out(0, b); }
+    if (c === "hash-object -w --stdin") return out(0, put(input));
+    if (c.startsWith("hash-object -t tree")) return out(0, h(""));
+    if (c.startsWith("hash-object")) return out(0, h(files[a.at(-1)!.slice(6)] ?? input));
+    if (c === "mktree") return out(0, put(input));
+    if (a.includes("commit-tree")) { const i = a.indexOf("commit-tree"); return out(0, put(JSON.stringify({ tree: a[i + 2], parent: a[i + 4] }))); }
+    if (c.startsWith("update-ref ")) { if (a[3] !== undefined && (refs.get(a[1]!) ?? "") !== a[3]) return out(1, "", "cannot lock ref"); refs.set(a[1]!, a[2]!); return out(0); }
+    if (c.startsWith("ls-tree ")) return out(0);
+    if (c.startsWith("for-each-ref")) return out(0, [...refs.keys()].filter(r => r.startsWith("refs/loopkit/items/")).map(r => r.slice(19)).join("\n"));
+    if (c === "symbolic-ref -q refs/remotes/origin/HEAD") return out(1);
+    if (c.startsWith("diff --name-only")) return out(0);
+    if (c.startsWith("status --porcelain")) return out(0, Object.keys(files).map(f => `?? ${f}\0`).join(""));
+    if (c === "add -A") return out(0);
+    if (c === "write-tree") return out(0, h(JSON.stringify(files)));
+    return out(1, "", `fake git: ${c}`);
+  };
+  const proc: Proc = { async run(argv, opts = {}) {
+    world.calls.push([...argv]);
+    const [cmd, ...a] = argv;
+    if (cmd === "git") return git(a.filter((x, i) => x !== "-c" && a[i - 1] !== "-c"), opts.input ?? "");
+    if (cmd === "env") return git(a.slice(2), "");
+    if (cmd === "test") return out(a[0] === "-e" && a[1]!.slice(6) in files ? 0 : 1);
+    if (cmd === "realpath") return out(0, a[0] === "." ? "/repo" : a[0]!);
+    if (cmd === "cat") return out(0, files[a[0]!.slice(6)] ?? "");
+    if (cmd === "bun") return a[0] === "--version" ? out(0, "1.3.0") : out(world.tests === PASS ? 0 : 1, world.tests);
+    if (cmd === "sh" || cmd === "rm") return out(0);
+    return out(127, "", `${cmd}: not found`);
+  } };
+  return { files, world, proc, refs };
+}
+
+// The engine beneath the mod: $.process.run answered by the fake, what the mod shows and submits kept.
+function engine(on: On, repo: ReturnType<typeof fakeRepo>) {
+  const seen = { status: [] as (string | undefined)[], submitted: [] as string[], runs: [] as string[][] };
+  on("process.run", async (_, e) => {
+    seen.runs.push([...e.argv]);
+    const r = await repo.proc.run([...e.argv], { input: e.init?.stdin, timeoutMs: e.init?.timeoutMs });
+    return { value: { exitCode: r.code, stdout: r.stdout, stderr: r.stderr, isStdoutTruncated: false, isStderrTruncated: false } };
+  });
+  on("ui.status", (_, e) => (seen.status.push(e.text), { value: undefined }));
+  on("prompt.submit", (_, e) => (seen.submitted.push(e.text), { text: e.text }));
+  on("command.register", () => ({ value: { command: "loopkit" } }));
+  on("session.id", () => ({ value: "s1" }));
+  on("session.usage", () => ({ value: { startedAt: 0, context: {}, rateLimits: [], cost: { usd: 0.25 } } as never }));
+  on("env.get", () => ({ value: "fixture" }));
+  on("prompt.compose", () => ({ sections: [{ id: "intro", text: "engine", scope: "shared" }] }));
+  on("turn.complete", (_, e) => ({ text: e.answer }));
+  on("session.start", (_, e) => ({ cwd: e.cwd }));
+  return seen;
+}
+// An item made outside the mod, as the CLI would: in the fake repo, by the actor given.
+const AGENT = { kind: "agent", name: "fixture-agent" } as const, PERSON = { kind: "person", name: "fixture" } as const;
+const OK = ["store", "vcs", "model", "process", "tool"].map(kind => ({ name: kind, kind, check: async () => ({ ok: true, detail: "" }) }));
+const outside = (repo: ReturnType<typeof fakeRepo>, actor: typeof AGENT | typeof PERSON = AGENT) => createLoopkit({ ...storeAndArtifacts(repo.proc),
+  proc: repo.proc, actor, now: () => new Date(), readers, connectors: OK, model: { ask: async () => ({ text: "" }) } });
+const storeAndArtifacts = (proc: Proc) => ({ store: gitRefsStore(proc), artifacts: gitArtifacts(proc, async () => "unchecked" as const) });
+const turn = { answer: "done", durationMs: 1, isAborted: false, turnId: "t1", reason: "answer", usage: { input_tokens: 100, output_tokens: 20, cache_read_input_tokens: 0, cache_creation_input_tokens: 0, model: "m" } } as const;
+const records = async (repo: ReturnType<typeof fakeRepo>) => {
+  const s = storeAndArtifacts(repo.proc).store;
+  return (await s.read((await s.focus()).item!)).records;
+};
+
+test("mod: prompt.compose appends the brief of the focused work item", async ($, on) => {
+  const repo = fakeRepo();
+  engine(on, repo);
+  await outside(repo).newItem("make the fixture", ["one", "two"]);
+  const { sections } = await $.prompt.compose(COMPOSE);
+  const brief = sections.find(s => s.id === "loopkit-mod:brief");
+  expect(brief?.scope).toBe("session");
+  expect(brief?.text).toContain("make the fixture");
+  expect(brief?.text).toContain("d1");
+});
+
+test("mod: turn.complete submits findings from a failing test, and nothing once it passes", async ($, on) => {   // P1
+  const repo = fakeRepo({ ".loopkit/config.json": FLOOR, "src/a.ts": "1" });
+  const seen = engine(on, repo);
+  await outside(repo).newItem("ask", ["one"]);
+  repo.world.tests = FAIL;
+  await $.turn.complete(turn);
+  expect(seen.submitted).toHaveLength(1);
+  expect(seen.submitted[0]).toContain("(fail) adds two numbers");
+  repo.world.tests = PASS; repo.files["src/a.ts"] = "fixed";
+  await $.turn.complete(turn);
+  expect(seen.submitted).toHaveLength(1);
+});
+
+test("mod: the same findings are submitted at most twice", async ($, on) => {
+  const repo = fakeRepo({ ".loopkit/config.json": FLOOR, "src/a.ts": "1" });
+  const seen = engine(on, repo);
+  await outside(repo).newItem("ask", ["one"]);
+  repo.world.tests = FAIL;
+  for (let i = 0; i < 3; i++) await $.turn.complete(turn);
+  expect(seen.submitted).toHaveLength(2);
+});
+
+test("mod: with no focused work item no hook runs a process or prints", async ($, on) => {   // Review Focus
+  const repo = fakeRepo({ ".loopkit/config.json": FLOOR, "src/a.ts": "1" });
+  const seen = engine(on, repo);
+  await $.session.start({ cwd: "/repo", surface: "terminal", isInteractive: true });
+  const composed = await $.prompt.compose(COMPOSE);
+  const done = await $.turn.complete(turn);
+  expect(seen.runs.length).toBeGreaterThan(0);
+  expect(seen.runs.every(r => r.join(" ") === "git rev-parse -q --verify refs/worktree/loopkit/focus")).toBe(true);
+  expect(seen.status).toEqual([]);
+  expect(seen.submitted).toEqual([]);
+  expect(composed.sections.map(s => s.id)).toEqual(["intro"]);
+  expect(done.text).toBe("done");
+});
+
+test("mod: a subagent's turn end is ignored", async ($, on) => {
+  const repo = fakeRepo({ ".loopkit/config.json": FLOOR, "src/a.ts": "1" });
+  const seen = engine(on, repo);
+  await outside(repo).newItem("ask", ["one"]);
+  const before = (await records(repo)).length;
+  await $.turn.complete({ ...turn, agentId: "a1" });
+  expect((await records(repo)).length).toBe(before);
+  expect(seen.runs).toEqual([]);
+});
+
+test("mod: the status line shows delivered over total after each turn", async ($, on) => {
+  const repo = fakeRepo({ "spec.md": "v1" });
+  const seen = engine(on, repo);
+  await outside(repo).newItem("ask", ["one", "two"]);
+  await outside(repo).addEvidence("spec.md");
+  await outside(repo, PERSON).personReview([], ["d1"]);
+  await $.turn.complete(turn);
+  expect(seen.status.at(-1)).toBe("loopkit: 1/2 delivered · 0 findings");
+  expect((await records(repo)).find(r => r.kind === "usage")).toMatchObject({ tokens: 120 });
+});
+
+test("mod: /loopkit from the owner is recorded as a person; anything else as an agent", async ($, on) => {
+  const repo = fakeRepo();
+  engine(on, repo);
+  const o = await outside(repo).newItem("ask", ["one"]);
+  const approve = (origin?: { kind: string }) => $.command.run({ command: "loopkit", args: `item approve --version ${o.id}`,
+    presentation: { isFullscreen: false, columns: 80 }, ...(origin && { origin }) } as never);
+  for (const origin of [undefined, { kind: "plugin", name: "other" }, { kind: "sdk" }]) {
+    const r = await approve(origin);
+    expect(r.text).toContain("person");
+    expect((await outside(repo).outcome()).approved).toBe(false);
+  }
+  await approve({ kind: "composer" });
+  const now = await outside(repo).outcome();
+  expect(now.approved).toBe(true);
+  expect(now.by).toMatchObject({ kind: "person", name: "fixture" });
+});
+
+
+test("mod: a hook that throws sets the error status and passes through", async ($, on) => {
+  const repo = fakeRepo();
+  const seen = engine(on, repo);
+  const o = await outside(repo).newItem("ask", ["one"]);
+  repo.refs.set(`refs/loopkit/items/${o.item}`, "gone");   // the item's records cannot be read
+  const done = await $.turn.complete(turn);
+  expect(seen.status).toEqual(["loopkit: error (see /loopkit report)"]);
+  expect(done.text).toBe("done");
+});

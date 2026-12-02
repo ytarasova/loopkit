@@ -7,7 +7,7 @@ import { listed, parentsFor, toClose, used } from "./graph";
 import { capped, matches, parseConfig, prompt, readReview, REVIEW_CHARS, reviewPrompt, same, TIMEOUT_MS, verdict } from "./judge";
 import { changed, current, firstLines, itemId, requirePerson, show, slug, type Change } from "./outcome";
 import type { Focus, Ports } from "./ports";
-import { newId, type Actor, type Close, type Decision, type Evidence, type Iteration, type Judgement, type LkRecord, type Outcome } from "./records";
+import { newId, type Actor, type Close, type Decision, type Evidence, type Iteration, type Judgement, type LkRecord, type Outcome, type Usage } from "./records";
 
 type Draft<R extends LkRecord> = Omit<R, "id" | "at" | "by" | "links"> & { links?: string[] };
 // Check and model judgements are recorded by loopkit, from what the judge returned.
@@ -35,6 +35,7 @@ export type Loopkit = {
   // done-when line: it gates its iteration. No work item, no config, or no row to run gives [] and writes nothing.
   check(): Promise<Judgement[]>;
   turnEnd(): Promise<{ send?: string; status: string }>;   // runs check(); none focused: { status: "" }
+  noteUsage(u: { tokens: number; costUsd: number }): Promise<void>;   // what a turn of the agent cost, on the focused work item
   // The model's review of the evidence of the iteration and of every used iteration under it, judged against the ask
   // and the done-when lines. Nothing to review, no healthy model, a failed model or an answer not as asked: unchecked.
   modelReview(): Promise<Judgement>;
@@ -45,6 +46,9 @@ export type Loopkit = {
   brief(): Promise<string>;    // what a fresh agent needs to continue; none focused: "loopkit: no work item"
   report(format: ReportFormat, to?: string): Promise<string>;   // with `to`, also written there through the artifacts port
 };
+
+/** The status line: delivered lines over all lines, and open findings. */
+export const statusLine = (s: State) => `loopkit: ${s.numbers.delivered}/${s.numbers.total} delivered · ${s.findings.length} findings`;
 
 export function createLoopkit(ports: Ports, over: Focus = {}): Loopkit {
   const { store } = ports;
@@ -352,7 +356,11 @@ export function createLoopkit(ports: Ports, over: Focus = {}): Loopkit {
       const { fresh, records, skipped, blind } = await run();
       const send = prompt(records, fresh);
       const s = await stateOf(records, skipped, !!blind);
-      return { ...(send !== undefined && { send }), status: `loopkit: ${s.numbers.delivered}/${s.numbers.total} delivered · ${s.findings.length} findings` };
+      return { ...(send !== undefined && { send }), status: statusLine(s) };
+    },
+    async noteUsage(u) {
+      const to = await item();
+      await append<Usage>(to, ["usage"], () => [{ kind: "usage", item: to, ...u }]);
     },
     state: async () => (await snapshot()).state,
     async trace() {

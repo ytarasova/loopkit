@@ -1,0 +1,80 @@
+import type { Actor, Evidence, Judgement, LkRecord } from "./records";
+export type ProcResult = {
+    code: number;
+    stdout: string;
+    stderr: string;
+    timedOut: boolean;
+};
+export interface Proc {
+    run(argv: string[], opts?: {
+        input?: string;
+        timeoutMs?: number;
+    }): Promise<ProcResult>;
+}
+export type Focus = {
+    item?: string;
+    iteration?: string;
+};
+export interface Store {
+    append(item: string, records: LkRecord[]): Promise<void>;
+    read(item: string): Promise<{
+        records: LkRecord[];
+        skipped: number;
+    }>;
+    items(): Promise<string[]>;
+    focus(): Promise<Focus>;
+    setFocus(f: Focus): Promise<void>;
+}
+export type Captured = {
+    what: string;
+    hash: string;
+    address?: string;
+    version?: string;
+    provenance?: Evidence["provenance"];
+};
+export interface Artifacts {
+    capture(address: string): Promise<Captured | null>;
+    hash(address: string): Promise<string | null>;
+    read(address: string, maxChars: number): Promise<string>;
+    changed(): Promise<string[]>;
+    whole(): Promise<{
+        address: string;
+        hash: string;
+        unpinned?: string;
+    }>;
+    config(): Promise<{
+        text: string;
+        hash: string;
+    } | null>;
+    write(path: string, text: string): Promise<void>;
+}
+export type ConnectorCheck = {
+    ok: boolean;
+    version?: string;
+    detail: string;
+};
+export interface Connector {
+    name: string;
+    kind: string;
+    check(): Promise<ConnectorCheck>;
+}
+export interface Model {
+    ask(prompt: string): Promise<{
+        text: string;
+        costUsd?: number;
+    }>;
+}
+export type Reader = (r: ProcResult) => {
+    status: Judgement["status"];
+    findings: string[];
+};
+export type Ports = {
+    store: Store;
+    artifacts: Artifacts;
+    proc: Proc;
+    model: Model;
+    now: () => Date;
+    actor: Actor;
+    readers: Record<string, Reader>;
+    connectors: Connector[];
+};
