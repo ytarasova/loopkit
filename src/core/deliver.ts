@@ -1,7 +1,7 @@
 // What goes to whom after a firing, worked out from the records alone (spec §6). A host only carries it.
 import type { Finding } from "./module";
-import { baselines, findingsOf, rowName, type Iteration, type Judgement, type LkRecord } from "./records";
-import { cleanAgain, cleanAgainAt, deliverFindings, deliverToPerson, deliverUnchecked } from "./words";
+import { alike, baselines, findingsOf, rowName, unaccepted, type Iteration, type Judgement, type LkRecord } from "./records";
+import { cleanAgain, cleanAgainAt, deliverFindings, deliverToPerson, deliverUnchecked, NOT_ACCEPTED } from "./words";
 
 /**
  * One thing to carry, by role. worker: whoever works the iteration judged, in that working folder; orchestrator:
@@ -25,26 +25,30 @@ const toOrchestrator = (records: LkRecord[], iteration: string, row: string) =>
  * finding addressed to the person, new since the previous judgement, to the person (never a check's); unchecked for a
  * reason not given last time, to the worker. "Once, when it changes" needs no memory in a host: the previous judgement
  * is in the records. `judged` holds only judgements new now; one that stood from before was delivered then.
+ * A judgement of a working blueprint not accepted (its hash is not `inUse`) is feedback: to the worker only, its module
+ * named "not yet accepted"; its previous judgement is the same module's run in observe under that blueprint.
  */
-export function deliveries(records: LkRecord[], judged: Judgement[]): Delivery[] {
+export function deliveries(records: LkRecord[], judged: Judgement[], inUse?: string): Delivery[] {
   const base = baselines(records);   // a base run is no previous judgement: it judged the base
   return judged.flatMap(j => {
-    const at = records.findIndex(r => r.id === j.id), row = rowName(j);
+    const at = records.findIndex(r => r.id === j.id), row = rowName(j), feedback = unaccepted(j, inUse);
     const prev = (at < 0 ? records : records.slice(0, at)).findLast((r): r is Judgement => r.kind === "judgement"
-      && r.iteration === j.iteration && r.judge.kind === j.judge.kind && rowName(r) === row && !base.has(r.id));
-    const say = (to: Delivery["to"], text: string): Delivery => ({ to, text, row, iteration: j.iteration, judgement: j.id });
+      && r.iteration === j.iteration && r.judge.kind === j.judge.kind && rowName(r) === row && !base.has(r.id) && alike(r, j));
+    // name: the module as the worker is told it
+    const name = feedback ? `${row} (${NOT_ACCEPTED})` : row, say = (to: Delivery["to"], text: string): Delivery[] =>
+      feedback && to !== "worker" ? [] : [{ to, text, row, iteration: j.iteration, judgement: j.id }];
     const fs = findingsOf(j), was = prev ? findingsOf(prev) : [];
-    if (j.status === "unchecked") return prev?.status === "unchecked" && key(was) === key(fs) ? [] : [say("worker", deliverUnchecked(row, fs.map(f => f.text)))];
+    if (j.status === "unchecked") return prev?.status === "unchecked" && key(was) === key(fs) ? [] : say("worker", deliverUnchecked(name, fs.map(f => f.text)));
     // Clean again only after findings: after an unchecked run nobody heard of a failure.
     if (j.status === "clean") return prev?.status === "findings"
-      ? [say("worker", cleanAgain(row)), say("orchestrator", toOrchestrator(records, j.iteration, row))] : [];
+      ? [...say("worker", cleanAgain(name)), ...say("orchestrator", toOrchestrator(records, j.iteration, row))] : [];
     // Check failures never go to the person: a check's findings are all the worker's.
     const forPerson = (f: Finding) => f.to === "person" && j.judge.kind !== "check";
     const mine = fs.filter(f => !forPerson(f)), wasMine = prev?.status === "findings" ? was.filter(f => !forPerson(f)) : undefined;
     return [
-      ...mine.length && (!wasMine || key(wasMine) !== key(mine)) ? [say("worker", deliverFindings(row, mine))] : [],
+      ...mine.length && (!wasMine || key(wasMine) !== key(mine)) ? say("worker", deliverFindings(name, mine)) : [],
       ...fs.filter(f => forPerson(f) && !(prev?.status === "findings" && was.some(w => forPerson(w) && w.text === f.text)))
-        .map(f => say("person", deliverToPerson(row, f))),
+        .flatMap(f => say("person", deliverToPerson(row, f))),
     ];
   });
 }

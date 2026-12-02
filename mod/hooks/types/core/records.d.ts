@@ -82,6 +82,14 @@ export declare const findingsOf: (j: Pick<Judgement, "findings">) => Finding[];
 export declare const rowName: (j: Pick<Judgement, "judge">) => string;
 /** The hash of the blueprint a judgement ran under: new records say `blueprint`, old ones `floor`. */
 export declare const blueprintOf: (j: Pick<Judgement, "blueprint" | "floor">) => string | undefined;
+type Taken = Pick<Judgement, "mode" | "blueprint" | "floor">;
+/**
+ * Two judgements of one module's runs: both taken in observe under one blueprint, or neither in observe. A working
+ * blueprint's module runs in observe beside the one in use of the same name; neither is the other's previous run.
+ */
+export declare const alike: (a: Taken, b: Taken) => boolean;
+/** A judgement of a working blueprint no person has accepted (§8.15): taken in observe under a blueprint not the one in use. */
+export declare const unaccepted: (j: Taken, inUse?: string) => boolean;
 /** The subject of a decision as read: an old record about `floor` is about `blueprint`; records are never rewritten. */
 export declare const subjectOf: (about: string) => string;
 /**

@@ -26,8 +26,8 @@ export const MARK = {
  * Section titles, the same on every surface. The brief alone says NEEDS_OWNER: its reader is the agent, for whom
  * "Needs you" would name the wrong one.
  */
-export const TITLE = { ask: "Ask", done: "Done when", needs: "Needs you", offCourse: "Off course", where: "Where work is",
-  findings: "Open findings", look: "Look again", decisions: "Decisions", recent: "Recently closed", notUsed: "Closed, not used",
+export const TITLE = { ask: "Ask", done: "Done when", needs: "Needs you", agents: "Decided by agents", offCourse: "Off course", where: "Where work is",
+  findings: "Open findings", unaccepted: "Feedback, not yet accepted", look: "Look again", decisions: "Decisions", recent: "Recently closed", notUsed: "Closed, not used",
   progress: "Progress", numbers: "Numbers", continue: "To continue" } as const;
 export const NEEDS_OWNER = "Needs the owner";
 /** Whether the work item is done. */
@@ -51,6 +51,30 @@ export const findings = (n: number) => plural(n, "finding");
 export const NOT_VERIFIED = "not verified";
 /** What a judgement says when it could not judge (its tool missing, the model failing, nothing to read): a word that fits every judge, a review included. The stored status stays `unchecked`. */
 export const NO_VERDICT = "no verdict";
+/**
+ * A stored reason as a person reads it: records are never rewritten, so a reason an older loopkit stored with an
+ * internal name is put in plain words when shown. An entry is added only when a person can see an internal name.
+ */
+const REASONS: [string, string][] = [["model: agent-cli: no model configured", "no model is set"]];
+export const plainReason = (text: string) => REASONS.reduce((t, [stored, plain]) => t.split(stored).join(plain), text);
+/** A judgement of a working blueprint a person has not accepted: feedback that counts for nothing (§8.15). */
+export const NOT_ACCEPTED = "not yet accepted";
+/** What a person's decision about an agent's decision says to undo it. */
+export const OVERTURN = "overturn";
+/**
+ * An agent's decision as Decided by agents lists it: its path, what it is about where the path does not say, what,
+ * why, who, when, and the one command that overturns it.
+ */
+export const decidedByAgent = (d: { id: string; about: string; what: string; why?: string; by: string; at: string }) =>
+  `${d.id}${aboutPart(d.id, d.about)}: ${d.what}; why: ${d.why ?? "(none given)"} (by ${d.by}, ${when(d.at)}); to overturn: loopkit decide ${d.id} ${OVERTURN} --why <text>`;
+/** A cost an agent took back, as Decided by agents says what was decided. */
+export const removesCharge = (usd: string) => `removes a ${usd} charge`;
+/** Why a close waits when the working blueprint is not accepted: its modules judged nothing, and the command that accepts it. */
+export const blueprintToAccept = (hash: string) =>
+  `the working blueprint is ${NOT_ACCEPTED}, so its modules judged nothing here; a person accepts it: loopkit decide ${SUBJECT} ${acceptBlueprint(hash)} --why <text>`;
+/** Who wrote the work, as doctor says it: each count, and what conflicting and unknown mean. */
+export const authorship = (c: { agent: number; human: number; conflict: number; none: number }) =>
+  `lines written: by agents ${c.agent}, by people ${c.human}; conflicting ${c.conflict} (the source says a person wrote them, loopkit's records say an agent); unknown ${c.none} (no author recorded)`;
 /** What a module's mode means to a person: enforce stops a done, observe only reports. */
 export const MODE = { enforce: "blocks done", observe: "reports only", off: "off" } as const;
 export const verified = (when: string) => `verified ${when}`;
@@ -95,9 +119,6 @@ export const when = (at: string) => { const d = new Date(at); return `${d.getUTC
 export const removedCharge = (w: { usd: number; why: string; by: string; at: string }) => `Removed a ${usd(w.usd)} charge: ${w.why} — by ${w.by}, ${when(w.at)}`;
 /** A turn charged over the limit, for Needs you. */
 export const overLimit = (charged: number, limit: number) => `A turn was charged ${usd(charged)} — more than the ${usd(limit)} limit; check it`;
-/** Unasked work a review found on an iteration, for Needs you: one question an iteration, answered by the owner's decision. */
-export const unasked = (where: string, id: string, n: number) =>
-  `${where}: ${plural(n, "piece")} of unasked work (under Off course): add a done-when line or drop it; the owner answers with loopkit decide ${id} <what> --why <text>`;
 /**
  * What a decision is about, said only where its path does not already say it: "" for 1.12.e20.k1 about 1.12.e20,
  * " about blueprint" for 1.k1 about the blueprint. The one place a decision names what it is about.
@@ -107,8 +128,9 @@ export const aboutPart = (id: string, about: string) => id.startsWith(`${about}.
 export const decisionLine = (d: { id: string; about: string; what: string; why?: string; by: { name: string } }) =>
   `${d.id}${aboutPart(d.id, d.about)}: ${d.what}; why: ${d.why ?? "(none given)"} (by ${d.by.name})`;
 /**
- * An agent's decision, for Needs you: the command the owner answers it with comes before its text, which may be cut.
- * One that accepts the blueprint is answered by the command that accepts it: confirming the decision would accept nothing.
+ * A decision about a standing subject (the blueprint, the store, who is a person, who approves) by anyone but a person,
+ * for Needs you: the command the owner answers it with comes before its text, which may be cut. One that accepts the
+ * blueprint is answered by the command that accepts it: confirming the decision would accept nothing.
  */
 export const agentDecision = (id: string, by: string, about: string, what: string) =>
   `decision ${id} by ${by}${aboutPart(id, about)}, for the owner to confirm or overturn (${about === SUBJECT && what.startsWith(acceptBlueprint(""))
@@ -133,7 +155,7 @@ export const acceptedAt = (a: { item: string; path: string }) => `accepted in ${
  * changes, its hash, the command that accepts it.
  */
 export const blueprintDiffers = (what: string, hash: string, accepted?: { item: string; path: string }) =>
-  `the working blueprint differs from the blueprint in use${accepted ? ` (${acceptedAt(accepted)})` : ""} (${what}; hash ${hash}); it judges nothing until a person accepts it: loopkit decide ${SUBJECT} ${acceptBlueprint(hash)} --why <text>`;
+  `the working blueprint differs from the blueprint in use${accepted ? ` (${acceptedAt(accepted)})` : ""} (${what}; hash ${hash}); its modules give feedback and count for nothing until a person accepts it: loopkit decide ${SUBJECT} ${acceptBlueprint(hash)} --why <text>`;
 /** Where the blueprint in use comes from, as doctor says it, with what the base is (`base`, the adapter's words). */
 export const blueprintFrom = (u: { from: "base" | "accepted" | "work"; config: { hash: string } | null; differs?: { hash: string }; lost?: string;
   accepted?: { item: string; path: string }; unread?: string[] }, base?: string) =>
@@ -159,9 +181,6 @@ export const TERMS = {
 export const SEVERITY = { important: "important", nit: "nit", "pre-existing": "pre-existing" } as const;
 /** A finding's weight as shown: nothing for important, else its word. */
 export const weight = (severity?: string) => severity && severity !== SEVERITY.important ? `${severity}: ` : "";
-/** A cost withdrawal by anyone but a person, for Needs you until a person answers it. */
-export const withdrawalToConfirm = (id: string, by: string, usd: string, why: string) =>
-  `usage ${id} by ${by} removes a ${usd} charge, for the owner to confirm or overturn (loopkit decide ${id} confirm --why <text>): ${why}`;
 /** What the worker is told when a row's findings change: the row, then each finding with its weight. */
 export const deliverFindings = (row: string, fs: { text: string; severity?: string }[]) =>
   [`${row}: not clean:`, ...fs.map(f => `  ${weight(f.severity)}${f.text}`)].join("\n");
@@ -200,4 +219,4 @@ export const SHOW = { up: "Up", details: "Details", parts: "Parts", setBy: "set 
   extra: "extra", evidence: "evidence", by: "by", about: "about", why: "why", links: "links", corrects: "corrects", ask: "ask", token: "token" } as const;
 
 /** The status words the page draws its labels from, through the view. */
-export const VOCABULARY = { line: LINE, verified: VERIFIED, mark: MARK, path: PATH_WORD } as const;
+export const VOCABULARY = { line: LINE, verified: VERIFIED, mark: MARK, path: PATH_WORD, notAccepted: NOT_ACCEPTED, agents: TITLE.agents } as const;

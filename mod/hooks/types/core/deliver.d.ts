@@ -17,8 +17,10 @@ export type Delivery = {
  * finding addressed to the person, new since the previous judgement, to the person (never a check's); unchecked for a
  * reason not given last time, to the worker. "Once, when it changes" needs no memory in a host: the previous judgement
  * is in the records. `judged` holds only judgements new now; one that stood from before was delivered then.
+ * A judgement of a working blueprint not accepted (its hash is not `inUse`) is feedback: to the worker only, its module
+ * named "not yet accepted"; its previous judgement is the same module's run in observe under that blueprint.
  */
-export declare function deliveries(records: LkRecord[], judged: Judgement[]): Delivery[];
+export declare function deliveries(records: LkRecord[], judged: Judgement[], inUse?: string): Delivery[];
 /**
  * What the orchestrator hears when its line is carried (its turn end), from the records as they are then. `told` are
  * the orchestrator deliveries made since its line was last carried; however many red-then-clean cycles they hold, it

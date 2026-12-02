@@ -1,12 +1,12 @@
 import { boundTo, needs, once } from "./connectors";
 import { deliveries, type Delivery } from "./deliver";
 import { iterationFor } from "./evidence";
-import { acceptancesIn, applies, CHECK_ON, activeBlueprint, BLUEPRINT_ROW, unread, used, type Blueprint, type Used } from "./blueprint";
+import { acceptancesIn, applies, CHECK_ON, activeBlueprint, BLUEPRINT_ROW, feedback, unread, used, type Blueprint, type Used } from "./blueprint";
 import { CORE_FIRES } from "./host";
 import { capped, MAX_FINDINGS, same, TIMEOUT_MS } from "./judge";
 import { JUDGES, type Finding, type Fired, type JudgeKind, type Module, type Result, type Row, type Scope, type Seen, type Trigger } from "./module";
 import type { Focus, Ports } from "./ports";
-import { append, BASE, baselines, findingsOf, rowName, blueprintOf, type Actor, type Draft, type Evidence, type Judgement, type LkRecord } from "./records";
+import { alike, append, BASE, baselines, findingsOf, rowName, blueprintOf, type Actor, type Draft, type Evidence, type Judgement, type LkRecord } from "./records";
 
 // Judgements are recorded by loopkit, from what the module returned; a person's, in the person's name.
 const LOOPKIT: Actor = { kind: "loopkit", name: "loopkit" };
@@ -20,7 +20,8 @@ export type { Delivery };
  */
 export type Fire = { judged: Judgement[]; deliver: Delivery[]; fresh: Judgement[]; records: LkRecord[]; skipped: number; blind?: boolean; unread?: true;
   used?: Used };   // the blueprint in use, as read for this firing
-type Picked = { row: Row; module?: Module; refused?: string };
+// observe: a module of the working blueprint no person has accepted, run beside the blueprint in use (blueprint.ts feedback)
+type Picked = { row: Row; module?: Module; refused?: string; observe?: true };
 
 /** Whether a row's trigger answers a fired one: the same name; for `steps` with an `every`, a count that is a multiple of it. */
 const answers = (t: Trigger, fired: Fired) => t.on === fired.on
@@ -89,18 +90,21 @@ export async function fire(ports: Ports, where: Focus, fired: Fired): Promise<Fi
   // was ever accepted.
   const vcs = await needs(connectors, ["vcs"]);
   const a = fired.asked;
-  const picked = (f: Blueprint): Picked[] => [
-    ...f.rows.map(row => ({ row: a?.with ? { ...row, with: { ...row.with, ...a.with } } : row, module: ports.modules.find(m => m.name === (a?.as ?? row.uses)) })),
-    ...f.refused.map(r => ({ row: { name: r.name, uses: "check", on: CHECK_ON, mode: "enforce" as const }, refused: r.why })),
-  ].filter(p => engages(p, fired, ports.actor));
+  // A working blueprint's module (observe) is never one a person answers: a person's review answers the blueprint in use.
+  const picked = (f: Blueprint, observe?: true): Picked[] => [
+    ...f.rows.map((row): Picked => ({ row: a?.with ? { ...row, with: { ...row.with, ...a.with } } : row, module: ports.modules.find(m => m.name === (a?.as ?? row.uses)) })),
+    ...f.refused.map((r): Picked => ({ row: { name: r.name, uses: "check", on: CHECK_ON, mode: observe ? "observe" : "enforce" }, refused: r.why })),
+  ].map(p => observe ? { ...p, observe } : p).filter(p => engages(p, fired, ports.actor) && !(p.observe && p.module?.judge === "person"));
   const u = vcs ? undefined : await used(ports.artifacts, acceptancesIn(ports.store), ports.styles);
   const f = u ? activeBlueprint(u.config, ports.styles) : unread(`cannot check: ${vcs}`);
-  const rows = picked(f);
+  // Feedback before acceptance (§8.15): a working blueprint no person has accepted runs its own modules beside, in observe.
+  const w = u?.working && feedback(f, u.working, r => !!ports.modules.find(m => m.name === r.uses)?.needs(r).includes("model"));
+  const rows = [...picked(f), ...(w ? picked(w, true) : [])];
   const changed = !rows.length || vcs ? [] : fired.on === "change" && fired.paths ? fired.paths : await ports.artifacts.changed();
   // Each row waits its turn before the records are read, so it compares with what the run before it wrote. The
   // debounces wait side by side; the turns are taken one row after another in the order of their names, so two
   // firings that want the same rows never each hold one the other waits for.
-  const drops = !CORE_FIRES.includes(fired.on), keyOf = (p: Picked) => `${where.item}\n${where.iteration ?? ""}\n${p.row.name}`;
+  const drops = !CORE_FIRES.includes(fired.on), keyOf = (p: Picked) => `${where.item}\n${where.iteration ?? ""}\n${p.row.name}${p.observe ? "\nobserve" : ""}`;
   const quiet = await Promise.all(rows.filter(p => applies(p.row, changed)).map(async p => {
     const ms = fired.on === "change" ? p.row.on.find(t => answers(t, fired))?.debounceMs : undefined;
     return !ms || await settled(ports, keyOf(p), ms) ? p : undefined;
@@ -115,11 +119,17 @@ export async function fire(ports: Ports, where: Focus, fired: Fired): Promise<Fi
   try {
     const { records, skipped } = await ports.store.read(where.item);
     const on = iterationFor(records, where.iteration);
-    const out = await run(ports, { item: where.item, records, skipped, on, ...(f.hash !== undefined && { hash: f.hash }), ...(f.model && { model: f.model }), fired, changed,
-      // a model connector checks the model the blueprint in use names (connectors.ts boundTo); the others as checked above
-      connectors: connectors.map((c, i) => c.kind === "model" ? once(boundTo([ports.connectors[i]!], f))[0]! : c) },
-      going.map(t => t.p));
-    return { ...out, deliver: deliveries(out.records, out.fresh), ...(vcs && { blind: true }), ...(u && { used: u }) };
+    // Each blueprint's modules run under its hash and the model it names (connectors.ts boundTo); the others as checked above.
+    const under = (b: Blueprint) => ({ ...(b.hash !== undefined && { hash: b.hash }), ...(b.model && { model: b.model }),
+      connectors: connectors.map((c, i) => c.kind === "model" ? once(boundTo([ports.connectors[i]!], b))[0]! : c) });
+    const x = { item: where.item, skipped, on, fired, changed };
+    let out = await run(ports, { ...x, records, ...under(f) }, going.filter(t => !t.p.observe).map(t => t.p));
+    const theirs = going.filter(t => t.p.observe).map(t => t.p);
+    if (w && theirs.length) {
+      const o = await run(ports, { ...x, records: out.records, ...under(w) }, theirs);
+      out = { ...o, judged: [...out.judged, ...o.judged], fresh: [...out.fresh, ...o.fresh] };
+    }
+    return { ...out, deliver: deliveries(out.records, out.fresh, f.hash), ...(vcs && { blind: true }), ...(u && { used: u }) };
   } finally {
     for (const t of going) t.release();
   }
@@ -178,7 +188,9 @@ async function run(ports: Ports, x: Run, picked: Picked[]): Promise<Fire> {
   };
   for (const { row, module, refused } of picked) {
     const kind = module?.judge ?? "check", start = ports.now().getTime();
-    const last = records.findLast((r): r is Judgement => r.kind === "judgement" && r.iteration === on && r.judge.kind === kind && rowName(r) === row.name && !base.has(r.id));
+    const taken = { ...(row.mode === "observe" && { mode: "observe" as const }), ...(hash !== undefined && { blueprint: hash }) };
+    const last = records.findLast((r): r is Judgement => r.kind === "judgement" && r.iteration === on && r.judge.kind === kind && rowName(r) === row.name
+      && !base.has(r.id) && alike(r, taken));
     const done = (result: Result, ms = ports.now().getTime() - start) => results.push({ row, kind, result, ms });
     if (refused !== undefined) {
       // A refusal stands while the row's latest judgement says the same. The whole blueprint's (BLUEPRINT_ROW) is written again

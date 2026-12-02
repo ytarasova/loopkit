@@ -95,9 +95,9 @@ test("report: shows in full what the brief caps, and each result names its recor
   k.world.answer = says({ d1: "delivered" }, { findings: Array.from({ length: 17 }, (_, i) => `finding ${i}`), extras: Array.from({ length: 7 }, (_, i) => `extra ${i}`) });
   const j = await k.lk.modelReview();
   const text = await k.lk.report("md");
-  const needs = section(text, "## Needs you", "## Off course"), off = section(text, "## Off course", "## Progress");
-  const verification = section(text, "## Verification", "## Decisions"), decisions = section(text, "## Decisions", "## Numbers");
-  for (let i = 0; i < 12; i++) { expect(needs).toContain(`thing ${i}`); expect(decisions).toContain(`thing ${i}`); }
+  const agents = section(text, "## Decided by agents", "## Off course"), off = section(text, "## Off course", "## Progress");
+  const verification = section(text, "## Verification", "## Decisions");
+  for (let i = 0; i < 12; i++) expect(agents).toContain(`about thing ${i}:`);   // each shown once, there
   for (let i = 0; i < 7; i++) expect(off).toContain(`extra ${i}`);
   for (let i = 0; i < 17; i++) expect(verification).toContain(`finding ${i}`);
   expect(j.id).not.toBe("1.1.j1");

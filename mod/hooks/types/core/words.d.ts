@@ -35,9 +35,11 @@ export declare const TITLE: {
     readonly ask: "Ask";
     readonly done: "Done when";
     readonly needs: "Needs you";
+    readonly agents: "Decided by agents";
     readonly offCourse: "Off course";
     readonly where: "Where work is";
     readonly findings: "Open findings";
+    readonly unaccepted: "Feedback, not yet accepted";
     readonly look: "Look again";
     readonly decisions: "Decisions";
     readonly recent: "Recently closed";
@@ -75,6 +77,34 @@ export declare const findings: (n: number) => string;
 export declare const NOT_VERIFIED = "not verified";
 /** What a judgement says when it could not judge (its tool missing, the model failing, nothing to read): a word that fits every judge, a review included. The stored status stays `unchecked`. */
 export declare const NO_VERDICT = "no verdict";
+export declare const plainReason: (text: string) => string;
+/** A judgement of a working blueprint a person has not accepted: feedback that counts for nothing (§8.15). */
+export declare const NOT_ACCEPTED = "not yet accepted";
+/** What a person's decision about an agent's decision says to undo it. */
+export declare const OVERTURN = "overturn";
+/**
+ * An agent's decision as Decided by agents lists it: its path, what it is about where the path does not say, what,
+ * why, who, when, and the one command that overturns it.
+ */
+export declare const decidedByAgent: (d: {
+    id: string;
+    about: string;
+    what: string;
+    why?: string;
+    by: string;
+    at: string;
+}) => string;
+/** A cost an agent took back, as Decided by agents says what was decided. */
+export declare const removesCharge: (usd: string) => string;
+/** Why a close waits when the working blueprint is not accepted: its modules judged nothing, and the command that accepts it. */
+export declare const blueprintToAccept: (hash: string) => string;
+/** Who wrote the work, as doctor says it: each count, and what conflicting and unknown mean. */
+export declare const authorship: (c: {
+    agent: number;
+    human: number;
+    conflict: number;
+    none: number;
+}) => string;
 /** What a module's mode means to a person: enforce stops a done, observe only reports. */
 export declare const MODE: {
     readonly enforce: "blocks done";
@@ -117,8 +147,6 @@ export declare const removedCharge: (w: {
 }) => string;
 /** A turn charged over the limit, for Needs you. */
 export declare const overLimit: (charged: number, limit: number) => string;
-/** Unasked work a review found on an iteration, for Needs you: one question an iteration, answered by the owner's decision. */
-export declare const unasked: (where: string, id: string, n: number) => string;
 /**
  * What a decision is about, said only where its path does not already say it: "" for 1.12.e20.k1 about 1.12.e20,
  * " about blueprint" for 1.k1 about the blueprint. The one place a decision names what it is about.
@@ -135,8 +163,9 @@ export declare const decisionLine: (d: {
     };
 }) => string;
 /**
- * An agent's decision, for Needs you: the command the owner answers it with comes before its text, which may be cut.
- * One that accepts the blueprint is answered by the command that accepts it: confirming the decision would accept nothing.
+ * A decision about a standing subject (the blueprint, the store, who is a person, who approves) by anyone but a person,
+ * for Needs you: the command the owner answers it with comes before its text, which may be cut. One that accepts the
+ * blueprint is answered by the command that accepts it: confirming the decision would accept nothing.
  */
 export declare const agentDecision: (id: string, by: string, about: string, what: string) => string;
 /** The subject a decision about the blueprint names; old records say "floor" (records.ts subjectOf reads it as this). */
@@ -199,8 +228,6 @@ export declare const SEVERITY: {
 };
 /** A finding's weight as shown: nothing for important, else its word. */
 export declare const weight: (severity?: string) => string;
-/** A cost withdrawal by anyone but a person, for Needs you until a person answers it. */
-export declare const withdrawalToConfirm: (id: string, by: string, usd: string, why: string) => string;
 /** What the worker is told when a row's findings change: the row, then each finding with its weight. */
 export declare const deliverFindings: (row: string, fs: {
     text: string;
@@ -300,4 +327,6 @@ export declare const VOCABULARY: {
         readonly means: "where a thing sits in the work item, and how to open it";
         readonly shownAs: "1.12.e20";
     };
+    readonly notAccepted: "not yet accepted";
+    readonly agents: "Decided by agents";
 };

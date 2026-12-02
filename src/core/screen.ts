@@ -1,5 +1,5 @@
-import { attention, BRIEF_CAPS, BRIEF_ORDER, CONTINUE, placeOf } from "./brief";
-import { NO_VERDICT, aboutPart, ago, hostSays, approved, closedAs, done, isDone, KIND, noPath, PLACE, plural, SHOW, TITLE, UNUSED, findings as findingsWord, LINE, MARK, needYou, NOT_VERIFIED, removedCharge, usd, VERIFIED, verified, VERIFYING, weight, when } from "./words";
+import { attention, BRIEF_CAPS, BRIEF_ORDER, CONTINUE, decidedIds, feedbackOf, placeOf } from "./brief";
+import { NO_VERDICT, NOT_ACCEPTED, OVERTURN, aboutPart, ago, hostSays, approved, closedAs, done, isDone, KIND, noPath, PLACE, plural, SHOW, TITLE, UNUSED, findings as findingsWord, LINE, MARK, needYou, NOT_VERIFIED, removedCharge, usd, VERIFIED, verified, VERIFYING, weight, when } from "./words";
 import type { Doctor } from "./connectors";
 import { facts, important, judge, minor, saysWord, unpinned, type IterState, type LineState, type State, type Status } from "./derive";
 import { JUDGES } from "./module";
@@ -19,11 +19,11 @@ export type Block = { title: string; rows: Row[]; tree?: boolean };
 export type Screen = { title: string; meta: Chip[]; counts: Chip[]; blocks: Block[]; status?: StatusFacts };
 /**
  * The status line's facts, from the state. `check`: the focused work's verification, from the check judgements counted
- * on it (none: undefined); "running" is the host's word while a check runs. etaMs is undefined with too little data;
- * times are in milliseconds.
+ * on it (none: undefined); "running" is the host's word while a check runs; accepted false: none counts there, and
+ * these are a working blueprint's not yet accepted. etaMs is undefined with too little data; times are in milliseconds.
  */
 export type StatusFacts = { delivered: number; total: number; needsYou: number;
-  focus?: { id: string; title: string }; check?: { status: "clean" | "findings" | "unchecked" | "running"; at: string };
+  focus?: { id: string; title: string }; check?: { status: "clean" | "findings" | "unchecked" | "running"; at: string; accepted?: false };
   etaMs?: number; done: boolean;
 };
 
@@ -102,7 +102,7 @@ type Key = typeof BRIEF_ORDER[number];
 function sections(state: State, records: LkRecord[], focused: string | undefined, capped: boolean): Record<Key, Block[]> {
   const { findings, look } = attention(state, records), more = "loopkit report", C = BRIEF_CAPS;
   const n = (k: keyof typeof BRIEF_CAPS) => capped ? C[k] : undefined;
-  const pos = new Map(records.map((r, i) => [r.id, i])), seen = records.findLastIndex(r => r.by.kind === "person");
+  const pos = new Map(records.map((r, i) => [r.id, i])), seen = records.findLastIndex(r => r.by.kind === "person"), listed = decidedIds(state);
   const place = placeOf(state, focused);
   const iter = (i: IterState, label: string): Row => ({ mark: iterMark(i), cols: [i.iteration.id], text: i.iteration.title, note: `${label} · ${where(i)}` });
   const recent = state.iterations.filter(i => i.closed?.as === "done").sort((a, b) => (pos.get(b.closed!.id) ?? -1) - (pos.get(a.closed!.id) ?? -1));
@@ -111,6 +111,8 @@ function sections(state: State, records: LkRecord[], focused: string | undefined
     ask: asked.length ? [{ title: TITLE.ask, rows: cap(asked.map(text => ({ text })), n("ask"), "loopkit item show") }] : [],
     done: [{ title: TITLE.done, rows: cap(doneWhen(state).rows, n("done"), "loopkit trace") }],
     needs: [needsBlock(state, n("needs"))],
+    agents: [{ title: TITLE.agents, rows: cap(state.agents.map(d => ({ mark: "info" as const, cols: [d.id], text: one(`${d.what}; why: ${d.why ?? "(none given)"}`),
+      note: [d.by, aboutPart(d.id, d.about).trim(), when(d.at), `loopkit decide ${d.id} ${OVERTURN} --why <text>`].filter(Boolean).join(" · ") })), n("agents"), more) }],
     offCourse: [{ title: TITLE.offCourse, rows: cap(state.offCourse.map(x => ({ mark: "findings", cols: [x.iteration],
       text: one(x.text.startsWith(`${x.iteration} `) ? x.text.slice(x.iteration.length + 1) : x.text) })), n("offCourse"), more) }],
     where: [{ title: TITLE.where, rows: [
@@ -120,13 +122,15 @@ function sections(state: State, records: LkRecord[], focused: string | undefined
         : { mark: "info" as const, text: `nothing planned; ${LINE["not-yet"].word}: ${place.short.join(", ") || "none"}`, note: `loopkit iter start <title> --parent ${place.root}` }]),
       ...cap(place.also.map(i => iter(i, PLACE.also)), n("also"), more)] }],
     findings: [{ title: TITLE.findings, rows: cap(findings.map(f => split(f, new RegExp(`^\\S+: ${NO_VERDICT}, `).test(f) ? "unchecked" : "findings")), n("findings"), more) }],
+    unaccepted: [{ title: TITLE.unaccepted, rows: cap(feedbackOf(state, records).map(f => split(f.text, judgementMark(f.judgement))), n("unaccepted"), more) }],
     look: [{ title: TITLE.look, rows: cap(look.map(l => split(l, "stale")), n("look"), more) }],
     decisions: [{ title: TITLE.decisions, rows: cap([
-      // The brief shows a withdrawal while recent, until a person records anything after it; the report, every one.
-      ...state.withdrawals.filter(w => !capped || (pos.get(w.id) ?? -1) > seen).map(w => ({ at: pos.get(w.id) ?? -1,
+      // The brief shows a withdrawal while recent, until a person records anything after it; the report, every one. One
+      // listed under Decided by agents shows there alone.
+      ...state.withdrawals.filter(w => (!capped || (pos.get(w.id) ?? -1) > seen) && !listed.has(w.id)).map(w => ({ at: pos.get(w.id) ?? -1,
         row: { mark: "info" as const, text: one(removedCharge(w)) } })),
       // The decision's path names what it is about when that is a record or a line; else the note says (aboutPart).
-      ...state.decisions.map(d => ({ at: pos.get(d.id) ?? -1, row: { mark: "info" as const, cols: [d.id], text: one(`${d.what}; why: ${d.why ?? "(none given)"}`),
+      ...state.decisions.filter(d => !listed.has(d.id)).map(d => ({ at: pos.get(d.id) ?? -1, row: { mark: "info" as const, cols: [d.id], text: one(`${d.what}; why: ${d.why ?? "(none given)"}`),
         note: [d.by.name, aboutPart(d.id, d.about).trim()].filter(Boolean).join(" · ") } })),
     ].sort((a, b) => b.at - a.at).map(x => x.row), n("decisions"), more) }],
     recent: [{ title: TITLE.recent, rows: cap(recent.map(i => ({ mark: "delivered", cols: [i.iteration.id], text: i.iteration.title, note: one(i.closed!.why ?? "") })), n("recent"), "loopkit iter list") }],
@@ -336,27 +340,31 @@ export function eta(state: State, records: LkRecord[]): number | undefined {
  * verification. Evidence identity: a check counts for the focused work (else the root) only as derive counts it there,
  * on that work's evidence now. A check whose evidence moved since, or one taken in another working copy (whose whole
  * state hashes differently here), is stale: unchecked for this work. A finding on the work, a check's or a review's,
- * is not verified.
+ * is not verified. With no check counted there, the checks of a working blueprint not yet accepted say it, marked so.
  */
 export function statusFacts(state: State, records: LkRecord[], focused: string | undefined): StatusFacts {
   const f = state.iterations.find(i => i.iteration.id === focused), on = f ?? state.iterations[0];
   const byId = new Map(records.map(r => [r.id, r]));
-  const checks = (on?.judgements ?? []).map(id => byId.get(id)).filter((j): j is Judgement => j?.kind === "judgement" && j.judge.kind === "check");
+  const of = (ids: string[]) => ids.map(id => byId.get(id)).filter((j): j is Judgement => j?.kind === "judgement" && j.judge.kind === "check" && j.iteration === on?.iteration.id);
+  const counted = of(on?.judgements ?? []), checks = counted.length ? counted : of(state.unaccepted);
   const status = on?.own === "findings" || checks.some(j => counts(j) === "findings") ? "findings"
     : checks.some(j => j.status === "unchecked" || state.stale.includes(j.id)) ? "unchecked" : "clean";
   const n = state.numbers, left = eta(state, records);
   return {
     delivered: n.delivered, total: n.total, needsYou: state.needsYou.length,
     ...(f && { focus: { id: f.iteration.id, title: f.iteration.title } }),
-    ...(checks.length && { check: { status, at: checks.map(j => j.at).sort().at(-1)! } }),
+    ...(checks.length && { check: { status, at: checks.map(j => j.at).sort().at(-1)!, ...(!counted.length && { accepted: false as const }) } }),
     ...(left !== undefined && { etaMs: left }), done: state.done,
   };
 }
 
-/** The focused work's verification as the status line says it: verified 2m ago, verifying…, or not verified. */
+/**
+ * The focused work's verification as the status line says it: verified 2m ago, verifying…, or not verified; from the
+ * checks of a working blueprint not yet accepted, marked so ("verified 2m ago, not yet accepted").
+ */
 export function verification(s: StatusFacts, now: number): { text: string; state: "verified" | "verifying" | "not-verified" } {
-  const k = s.check;
+  const k = s.check, mark = k?.accepted === false ? `, ${NOT_ACCEPTED}` : "";
   if (k?.status === "running") return { text: VERIFYING, state: "verifying" };
-  if (k?.status === "clean") return { text: verified(ago(now - Date.parse(k.at))), state: "verified" };
-  return { text: NOT_VERIFIED, state: "not-verified" };   // why (stale, unchecked, a finding) is the report's to say
+  if (k?.status === "clean") return { text: `${verified(ago(now - Date.parse(k.at)))}${mark}`, state: "verified" };
+  return { text: `${NOT_VERIFIED}${mark}`, state: "not-verified" };   // why (stale, unchecked, a finding) is the report's to say
 }

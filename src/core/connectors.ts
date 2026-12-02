@@ -3,7 +3,7 @@ import { acceptancesIn, activeBlueprint, unread, used, type Blueprint } from "./
 import { CORE_FIRES, type Host } from "./host";
 import type { Module, Trigger } from "./module";
 import type { Connector, ConnectorCheck, Ports } from "./ports";
-import { blueprintFrom, hostSays, MODE, NO_HOST, NO_VERDICT } from "./words";
+import { authorship as written, blueprintFrom, hostSays, MODE, NO_HOST, NO_VERDICT } from "./words";
 
 /** A connector's check; a check that throws is unhealthy, with its message as the detail. */
 export async function checked(c: Connector): Promise<ConnectorCheck> {
@@ -94,7 +94,7 @@ export async function doctor(ports: Ports, item: () => Promise<string | undefine
     if (!to) return "lines written: no work item";
     const why = await needs(each, ["provenance"]);
     const c = attribution((await ports.store.read(to)).records);
-    return why ? `lines written: not known: ${why}` : `lines written: by agents ${c.agent}, by people ${c.human}; conflicting ${c.conflict}; unknown ${c.none}`;
+    return why ? `lines written: not known: ${why}` : written(c);
   };
   const note = (await ports.artifacts.config("work").catch(() => undefined))?.note;   // the adapter's advice on the working file: an old name, two files
   return { ...rows, blueprint: (u instanceof Error ? `cannot read the blueprint: ${u.message}` : blueprintFrom(u, await ports.artifacts.base().catch(() => undefined))) + (note ? `; ${note}` : ""),

@@ -116,12 +116,13 @@ type BlueprintText = { text: string; hash: string } | null;
  * accepted by hash (`decide blueprint accept:<hash>`), in any work item of the repo, that can still be read. base: the
  * base's, when no blueprint was ever accepted (null when the base has none). work: the working folder's, when neither is
  * known. `differs`: the working blueprint when it is not the one used: its hash ("none" when the working folder has
- * none) and what it changes against the one used, in one line. An agent's decision changes nothing.
+ * none) and what it changes against the one used, in one line; `working`, its modules then, which run in observe
+ * (`feedback`). An agent's decision changes nothing.
  * accepted, when the blueprint in use is an accepted one: when and where it was accepted, the item and the decision's path.
  * lost: the newest accepted hash whose blueprint cannot be read, when one was passed over: never silent.
  * unread: each work item whose acceptances could not be read, with why (the others still count): never silent.
  */
-export type Used = { config: BlueprintText; from: "base" | "accepted" | "work"; differs?: { hash: string; what: string };
+export type Used = { config: BlueprintText; from: "base" | "accepted" | "work"; differs?: { hash: string; what: string }; working?: Blueprint;
   accepted?: Accepted & { item: string }; lost?: string; unread?: string[] };
 /** A person's acceptance of a blueprint: the hash, when, and the decision's path in its work item. */
 export type Accepted = { hash: string; at: string; path: string };
@@ -164,9 +165,21 @@ export async function used(artifacts: Pick<Artifacts, "config">, accepts: () => 
   const said = { from: source, ...(by && { accepted: by }), ...(lost && { lost }), ...(unread.length && { unread }) };
   if (hash === (inUse?.hash ?? "none")) return { config: inUse, ...said };
   const a = activeBlueprint(inUse, styles), b = activeBlueprint(work, styles), names = (f: Blueprint) => f.rows.map(r => r.name);
-  return { config: inUse, ...said, differs: { hash, what: blueprintChange(
+  return { config: inUse, ...said, working: b, differs: { hash, what: blueprintChange(
     names(b).filter(n => !names(a).includes(n)), names(a).filter(n => !names(b).includes(n)),
     b.rows.filter(r => a.rows.some(o => o.name === r.name && JSON.stringify(o) !== JSON.stringify(r))).map(r => r.name)) } };
+}
+
+/**
+ * Feedback before acceptance (§8.15): the working blueprint's modules that run beside the blueprint in use until a
+ * person accepts it, each in observe (one that is off stays off). A module the blueprint in use has the same, with the
+ * same model where it asks one (`asksModel`), and a refusal it has too, are its own and run once, as its.
+ */
+export function feedback(inUse: Blueprint, working: Blueprint, asksModel: (r: Row) => boolean): Blueprint {
+  const same = (r: Row) => inUse.rows.some(o => JSON.stringify(o) === JSON.stringify(r))
+    && (!asksModel(r) || JSON.stringify(inUse.model) === JSON.stringify(working.model));
+  return { ...working, rows: working.rows.filter(r => !same(r)).map(r => r.mode === "off" ? r : { ...r, mode: "observe" }),
+    refused: working.refused.filter(x => !inUse.refused.some(o => o.why === x.why)) };
 }
 
 /** Whether a row bears on this work: it has no `when`, or one of its patterns matches a changed path. */

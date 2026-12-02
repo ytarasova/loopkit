@@ -1,9 +1,9 @@
-import { attention, withdrew } from "./brief";
+import { agentLines, attention, decidedIds, feedbackLines, withdrew } from "./brief";
 import { lineWord, trace, type State } from "./derive";
 import type { LkRecord } from "./records";
 import { progress } from "./screen";
 import { numberRows, view } from "./view";
-import { approved, decisionLine, done, TITLE } from "./words";
+import { approved, decisionLine, done, NOT_ACCEPTED, TITLE } from "./words";
 
 type Item = { text: string; depth: number };
 type Section = { title: string; quote?: string; items: Item[]; pre?: string };
@@ -17,19 +17,22 @@ const short = (t: string) => t.length > 240 ? `${t.slice(0, 239)}…` : t;
 /** Every section, in full, in its fixed order. */
 function sections(state: State, records: LkRecord[]): Section[] {
   const o = state.outcome, n = state.numbers, { findings, look } = attention(state, records);
-  const pos = new Map(records.map((r, i) => [r.id, i]));
+  const pos = new Map(records.map((r, i) => [r.id, i])), listed = decidedIds(state);
+  // One listed under Decided by agents shows there alone.
   const decided = [...state.decisions.map(d => ({ id: d.id, text: decisionLine(d) })),
-    ...state.withdrawals.map(w => ({ id: w.id, text: withdrew(w) }))].sort((a, b) => pos.get(b.id)! - pos.get(a.id)!);
+    ...state.withdrawals.map(w => ({ id: w.id, text: withdrew(w) }))].filter(d => !listed.has(d.id)).sort((a, b) => pos.get(b.id)! - pos.get(a.id)!);
   return [
     { title: `Outcomes: ${done(n.delivered, n.total)}`, quote: o.ask,
       items: flat([`item ${o.item}, outcome version ${o.id}, ${approved(o.approved)}`,
         ...state.lines.map(l => `${l.line.id} ${l.line.text}: ${lineWord(l.status)}`)]) },
     { title: TITLE.needs, items: flat(state.needsYou) },
+    { title: `${TITLE.agents}, newest first`, items: flat(agentLines(state)) },
     { title: `${TITLE.offCourse}, newest first`, items: flat(state.offCourse.map(x => x.text)) },
     { title: TITLE.progress, items: progress(state).map(r => ({ text: one(`${r.cols![0]} ${r.text}: ${r.note}`), depth: r.depth ?? 0 })) },
-    // Each result down to its record and the addresses of its evidence; open findings and what to look at again first.
-    { title: "Verification", items: flat([...findings.map(f => `open finding: ${f}`), ...look.map(l => `look again: ${l}`)]),
-      pre: trace(state, records) },
+    // Each result down to its record and the addresses of its evidence; open findings, the feedback of a working
+    // blueprint not yet accepted, and what to look at again first.
+    { title: "Verification", items: flat([...findings.map(f => `open finding: ${f}`), ...feedbackLines(state, records).map(f => `${NOT_ACCEPTED}: ${f}`),
+      ...look.map(l => `look again: ${l}`)]), pre: trace(state, records) },
     { title: `${TITLE.decisions}, newest first`, items: flat(decided.map(d => d.text)) },
     { title: TITLE.numbers, items: flat(numberRows(state).map(([name, text]) => `${name}: ${text}`)) },
   ];
@@ -48,11 +51,14 @@ function md(ss: Section[]): string {
   }).join("\n");
 }
 
-/** The first three sections and the numbers, each list capped and each line at most 240 characters, so a summary stays under 60 lines. */
+/**
+ * The first four sections (the outcome, Needs you, Decided by agents, Off course) and the numbers, each list capped and
+ * each line at most 240 characters, so a summary stays under 60 lines.
+ */
 function summary(ss: Section[]): string {
   const cap = (s: Section, k: number): Section => ({ ...s, ...(s.quote !== undefined && { quote: s.quote.split("\n")[0] }),
     items: s.items.length > k ? [...s.items.slice(0, k), { text: `… ${s.items.length - k} more: loopkit report`, depth: 0 }] : s.items });
-  return md([cap(ss[0]!, 16), cap(ss[1]!, 8), cap(ss[2]!, 8), ss.at(-1)!]).split("\n").map(short).join("\n");
+  return md([cap(ss[0]!, 16), cap(ss[1]!, 8), cap(ss[2]!, 5), cap(ss[3]!, 8), ss.at(-1)!]).split("\n").map(short).join("\n");
 }
 
 /**

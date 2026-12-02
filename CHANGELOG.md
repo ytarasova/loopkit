@@ -16,9 +16,9 @@ calls those scripts keeps the 0.14 copy it has until then.
   closes done only when its checks and review are clean; the root only with every line delivered.
 - `loopkit check` runs the blueprint's rows from `.loopkit/blueprint.json` on the whole working state; `review --model` asks
   an agent CLI to judge the evidence; `review --person` records yours. Anything unknown is unchecked, never clean.
-- Needs you lists what only the owner can settle: the outcome not approved, an agent's decision, the blueprint changed with
-  no decision (it holds through later checks until you decide), a turn charged over the cost bound, and (the scope
-  guard) unasked work a review found on an open iteration, one question per iteration: add a done-when line or drop it.
+- Needs you lists what only the owner can settle: the outcome not approved, the blueprint changed with no decision (it
+  holds through later checks until you decide), a decision about a standing subject, and a turn charged over the cost
+  bound. Unasked work a review found (the scope guard) is listed under Off course.
 - `brief`, `trace` and `report` (Markdown, `--summary` for a PR body, `--json`, and `--html`: one page that loads
   nothing). The four numbers say what they count: time since the first record, cost recorded.
 - Git AI provenance: who wrote each commit added as evidence, an agent or a person; only derived facts are stored.
@@ -84,10 +84,28 @@ calls those scripts keeps the 0.14 copy it has until then.
   run is recorded with the base tree as its evidence and is not run again for the same base and blueprint, even when it
   could not judge. The model review asks for a severity on each finding; "keeps failing" ignores nits and pre-existing.
 - Standing decisions. A decision about `blueprint`, `store`, `identity` or `approval` by anyone but a person stays under
-  Needs you, whatever its iteration's state, until a person's decision about the same subject follows it. **Changed:**
-  an agent's decision is answered only by a person's decision about that decision (for a standing subject, about the
-  subject), no longer by any later record of a person's; a cost withdrawn by anyone but a person stays under Needs you
-  until a person answers it.
+  Needs you, whatever its iteration's state, until a person's decision about the same subject follows it. An agent's
+  decision is answered only by a person's decision about that decision (for a standing subject, about the subject), no
+  longer by any later record of a person's.
+- Decided by agents (promise 3, as the owner ruled). **Changed:** an agent's decision counts once recorded, its author
+  shown, and no longer waits under Needs you: keeping unasked work, a line reworded with its decision, a cost taken back.
+  Each is listed under a new section, "Decided by agents" (the brief, the report, the summary, the terminal and the
+  page), newest first, with what, why, which agent, when and `loopkit decide <path> overturn --why <text>`. A person's
+  overturn undoes it: a withdrawn cost is charged again; kept unasked work is back under Off course. A person's confirm
+  or overturn takes it off the list; it stays under Decisions. Needs you now holds only the outcome's approval, a line
+  that needs a person, an edit to the blueprint, a decision about a standing subject, unreadable records and a turn over
+  the cost limit. Unasked work no longer asks the owner a question: it is under Off course. Edits to the blueprint still
+  wait for a person: an agent's `decide blueprint accept:<hash>` stays under Needs you.
+- Feedback before acceptance (§8.15). **Changed:** while the working blueprint is not the accepted one, its own modules
+  run beside the blueprint in use, in observe, with its own model: their findings reach the worker, named `not yet
+  accepted`, and are recorded, and count for nothing toward a line, done or a close. The brief lists them under
+  "Feedback, not yet accepted", the report under Verification, and the status line marks its verification
+  (`verified 2m ago, not yet accepted`) when no accepted check judged there. A close refused while the working blueprint
+  waits names the command that accepts it. A module both blueprints share unchanged runs once. A judgement taken in
+  observe counts for nothing anywhere: not a module's status, a line, rework or the blueprint-changed flag.
+- Plain words. A reason an older loopkit stored with an internal name is shown in plain words
+  (`model: agent-cli: no model configured` reads "no model is set"); the record is not rewritten. doctor's `lines
+  written` line says what conflicting and unknown mean.
 - The mod: the brief in the system prompt; as a host, after each tool call of the session or a subagent it reports
   `change` (a file written) and `commit` (a `git commit` run) in the git working folder of what was written, `steps`
   where the agent works, and at the session's turn end `turn-end` (skipped when a live agent that wrote in that folder

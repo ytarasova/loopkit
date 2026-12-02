@@ -46,6 +46,7 @@ export type ViewJudgement = {
     unpinned?: string;
     startedBy?: Judgement["startedBy"];
     counted: boolean;
+    unaccepted: boolean;
     stale: boolean;
 };
 export type ViewIteration = {
@@ -120,6 +121,9 @@ export type View = {
     needsYou: string[];
     offCourse: State["offCourse"];
     findings: State["findings"];
+    agents: (State["agents"][number] & {
+        overturn: string;
+    })[];
     look: string[];
     numbers: {
         outcome: {

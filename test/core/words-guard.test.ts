@@ -1,6 +1,6 @@
 // The ubiquitous language: "floor" is gone from everything a person reads; only the aliases that read old records keep it.
 import { expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { runCommand } from "../../src/core/commands";
 import { rowName, STANDING, subjectOf, blueprintOf } from "../../src/core/records";
 import * as words from "../../src/core/words";
@@ -87,14 +87,20 @@ test("words: loopkit's own words in live brief, doctor, item show and report (re
 // The text of every string in a source file, with comments and `${...}` parts removed: what a person can be shown.
 const literals = (file: string) => {
   let t = strings(file).replace(/\["\w+"\]|Pick<[^>]*>/g, "");   // a type index such as Doctor["rows"], or a Pick<..., "row">, is code
+  // The page's style and script are code in a String.raw template: what a person can read there is its quoted strings,
+  // less class names, styles and ids.
+  t = t.replace(/String\.raw`[^`]*`/g, m => (m.replace(/("class"|style|id):\s*"[^"]*"/g, "").match(/"(?:[^"\\\n]|\\.)*"/g) ?? []).join("\n"));
   for (let i = 0; i < 4; i++) t = t.replace(/\$\{[^{}]*\}/g, "");
   return [...t.matchAll(/"(?:[^"\\\n]|\\.)*"|`(?:[^`\\]|\\.)*`/g)].map(m => m[0]);
 };
 
-test("words: no user-facing string says row (a person reads module); a module whose own name contains row would be allowed, as its name", () => {
-  const files = ["words", "commands", "blueprint", "brief", "connectors", "index", "screen", "report", "judge", "runner", "derive", "modules/check", "modules/review",
-    "modules/person-review", "modules/listed", "modules/outcome", "modules/graph", "modules/evidence"].map(f => `src/core/${f}.ts`).concat(["src/adapters/checks.ts"]);
-  for (const f of files) for (const s of literals(f)) expect([f, s.replace(/in a row/g, "").match(row)?.[0]]).toEqual([f, undefined]);   // "in a row" is the idiom
+// Every source file of the core and the adapters: a file added later is guarded without being listed.
+const SOURCES = ["src/core", "src/adapters"].flatMap(d => readdirSync(d, { recursive: true }).map(String).filter(f => f.endsWith(".ts")).map(f => `${d}/${f}`));
+
+test("words: no user-facing string in any core or adapter file says row (a person reads module); a module whose own name contains row would be allowed, as its name", () => {
+  expect(SOURCES).toContain("src/core/modules/review.ts");
+  expect(SOURCES).toContain("src/adapters/report-page.ts");
+  for (const f of SOURCES) for (const s of literals(f)) expect([f, s.replace(/in a row/g, "").match(row)?.[0]]).toEqual([f, undefined]);   // "in a row" is the idiom
   for (const v of Object.values(words)) if (typeof v === "string") expect(v.replace(/in a row/g, "")).not.toMatch(row);
 });
 
@@ -107,4 +113,18 @@ test("words: live help, doctor, brief, item show and report say module, never ro
     const t = (await runCommand(k.lk, a)).text;
     expect([a, t.match(row)?.[0]]).toEqual([a, undefined]);
   }
+});
+
+test("words: a reason an older loopkit stored with an internal name is shown in plain words; the record keeps it", async () => {
+  const k = kit();
+  await k.lk.newItem("an ask", ["a line"]);
+  const item = (await k.store.focus()).item!, root = (await k.records())[1]!.id;
+  const old = "review: model: agent-cli: no model configured";
+  await k.store.append(item, [{ kind: "judgement", iteration: root, judge: { kind: "model", name: "review" }, status: "unchecked", findings: [old],
+    evidence: [], lines: [], extras: [], ms: 0, id: "j-old", at: "2026-12-01T01:00:00.000Z", by: { kind: "loopkit", name: "loopkit" }, links: [] } as never]);
+  expect(words.plainReason(old)).toBe("review: no model is set");
+  expect(await k.lk.brief()).toContain("- 1: no verdict from the model review: no model is set");
+  expect(await k.lk.report("md")).toContain("open finding: 1: no verdict from the model review: no model is set");
+  expect(JSON.parse(await k.lk.report("json")).judgements[0].findings).toEqual(["review: no model is set"]);
+  expect((await k.records()).find(r => r.id === "j-old")).toMatchObject({ findings: [old] });   // never rewritten
 });

@@ -1,7 +1,7 @@
 // Task 17a: the blueprint comes from the base; decisions stand until a person answers them; findings carry a severity.
 import { afterAll, expect, test } from "bun:test";
 import { runCommand } from "../../src/core/commands";
-import { acceptBlueprint, blueprintChange, blueprintDiffers, blueprintLost, BLUEPRINT_CHANGED, withdrawalToConfirm } from "../../src/core/words";
+import { acceptBlueprint, blueprintChange, blueprintDiffers, blueprintLost, BLUEPRINT_CHANGED, OVERTURN } from "../../src/core/words";
 import { important } from "../../src/core/derive";
 import type { Judgement } from "../../src/core/records";
 import { BLUEPRINT, kit, PERSON, says } from "../support/kit";
@@ -23,12 +23,15 @@ const based = async () => {
 const workHash = async (k: ReturnType<typeof kit>) => (await k.artifacts.config("work"))!.hash;
 const needs = async (k: ReturnType<typeof kit>) => (await k.lk.state()).needsYou.join("\n");
 
+// Each judgement by its module, and "observe" for feedback from a working blueprint not accepted (Task 19).
+const named = (js: Judgement[]) => js.map(j => j.mode ? `${j.judge.name} (${j.mode})` : j.judge.name);
+
 test("blueprint: a change that drops a failing row from the working blueprint is still judged by it; Needs you shows the change with its hash", async () => {
   const k = await based();
   k.world.run = FAIL("(fail) adds");
   k.files.set(CONFIG, JSON.stringify({ modules: [lint], model: { argv: [] } }));   // tests dropped, lint added
   const js = await k.lk.check();
-  expect(js.map(j => [j.judge.name, j.status])).toEqual([["tests", "findings"]]);
+  expect(js.map(j => [j.judge.name, j.status, j.mode])).toEqual([["tests", "findings", undefined], ["lint", "findings", "observe"]]);   // lint: feedback only
   const hash = await workHash(k);
   expect(await needs(k)).toContain(blueprintDiffers(blueprintChange(["lint"], ["tests"], []), hash));
   expect(await needs(k)).toContain(`loopkit decide blueprint accept:${hash} --why <text>`);
@@ -42,19 +45,22 @@ test("blueprint: an agent's decide blueprint leaves it; a person's naming the ha
   const hash = await workHash(k);
   await k.lk.decide("blueprint", acceptBlueprint(hash), "the agent would like it");
   expect(await needs(k)).toContain(`hash ${hash}`);
-  expect((await k.lk.check()).map(j => j.judge.name)).toEqual(["tests"]);
+  expect(named(await k.lk.check())).toEqual(["tests", "lint (observe)"]);
   await expect(k.person.decide("blueprint", `accept:${"0".repeat(8)}`, "a hash no blueprint has")).rejects.toThrow("no blueprint here has the hash 00000000");
   expect(await needs(k)).toContain(`hash ${hash}`);
   await k.person.decide("blueprint", acceptBlueprint(hash), "lint replaces the tests here");
   expect(await needs(k)).not.toContain("working blueprint differs");
-  expect((await k.lk.check()).map(j => j.judge.name)).toEqual(["lint"]);
-  // A later edit is a new hash: it shows again, and the blueprint stays the one accepted last (the Task 17a ruling).
-  let ran = "";
-  const run = k.proc.run; k.proc.run = async (argv, o) => (ran = argv.join(" "), run(argv, o));
+  expect(named(await k.lk.check())).toEqual(["lint"]);
+  // A later edit is a new hash: it shows again, and the blueprint stays the one accepted last (the Task 17a ruling); the
+  // edited lint runs beside it as feedback.
+  const ran: string[] = [];
+  const run = k.proc.run; k.proc.run = async (argv, o) => (ran.push(argv.join(" ")), run(argv, o));
   k.files.set(CONFIG, JSON.stringify({ modules: [{ ...lint, with: { tool: "fake", run: ["true"] } }], model: { argv: [] } }));
   const next = await workHash(k);
   expect(await needs(k)).toContain(blueprintDiffers(blueprintChange([], [], ["lint"]), next, { item: (await k.lk.focus()).item!, path: "1.k2" }));
-  expect([(await k.lk.check()).map(j => j.judge.name), ran]).toEqual([["lint"], "lint"]);   // the accepted lint, not the edited one
+  expect([named(await k.lk.check()), ran]).toEqual([["lint", "lint (observe)"], ["lint", "true"]]);   // the accepted lint judges; the edited one gives feedback
+  const s = await k.lk.state(), rs = await k.records();
+  expect(s.iterations[0]!.judgements.flatMap(id => named([rs.find(r => r.id === id) as Judgement]))).toEqual(["lint"]);   // only the accepted counts
 });
 
 test("blueprint: with no base known the working blueprint is used and doctor says so; with one, doctor names it", async () => {
@@ -153,6 +159,9 @@ test("standing: an agent's decision about approval on a closed iteration still s
   expect(await needs(k)).not.toContain(d.id);
 });
 
+// Under Decided by agents: each record's id. The status line's need-you count is the Needs you list's length.
+const decided = async (k: ReturnType<typeof kit>) => (await k.lk.state()).agents.map(a => a.id);
+
 test("standing: an agent's decision is answered only by a person's decision about it, not by one about the same subject nor any later person record", async () => {
   const k = kit();
   await k.lk.newItem("ask", ["one"]);
@@ -162,31 +171,41 @@ test("standing: an agent's decision is answered only by a person's decision abou
   await k.person.personReview([], []);
   await k.person.decide("d1", "unrelated", "another matter about the same line");   // the same subject, not a standing one
   await k.person.decide("1", "unrelated", "another matter");
-  expect(await needs(k)).toContain(`decision ${d.id}`);
+  expect(await decided(k)).toContain(d.id);
   await k.person.decide(d.id, "confirm", "agreed");
-  expect(await needs(k)).not.toContain(`decision ${d.id}`);
+  expect(await decided(k)).not.toContain(d.id);
   // The review's case: an agent's decision about 1, then a person's unrelated decision about 1.
   const e = await k.lk.decide("1", "split the work", "size");
   await k.person.decide("1", "unrelated", "another matter");
-  expect(await needs(k)).toContain(`decision ${e.id}`);
+  expect(await decided(k)).toContain(e.id);
+  expect(await needs(k)).not.toContain(e.id);   // it counts: never under Needs you
 });
 
-test("standing: a cost withdrawal by an agent stays under Needs you until a person answers it; a person's own needs none", async () => {
+test("promise 3: an agent's withdrawal counts at once, listed under Decided by agents and not under Needs you; a person's overturn restores the charge", async () => {
   const k = kit();
   await k.lk.newItem("ask", ["one"]);
   await k.lk.noteUsage({ tokens: 10, costUsd: 3 });
   const u = (await k.records()).at(-1)!.id;
   await k.lk.noteUsage({ tokens: 0, costUsd: 0, corrects: u, why: "counted twice" });
   const w = (await k.records()).at(-1)!.id;
-  expect(await needs(k)).toContain(withdrawalToConfirm(w, "fixture-agent", "$3.00", "counted twice"));
-  await k.person.approve((await k.person.outcome()).id);
-  expect(await needs(k)).toContain(`usage ${w}`);
-  await k.person.decide(w, "confirm", "it was counted twice");
-  expect(await needs(k)).not.toContain(`usage ${w}`);
+  let s = await k.lk.state();
+  expect([s.numbers.costUsd, await decided(k), s.needsYou.join("\n")]).toEqual([0, [w], expect.not.stringContaining("charge")]);
+  expect((await k.lk.brief())).toContain("## Decided by agents, newest first\n- 1.u2 about 1.u1: removes a $3.00 charge; why: counted twice (by fixture-agent, ");
+  expect((await k.lk.brief())).toContain(`to overturn: loopkit decide 1.u2 ${OVERTURN} --why <text>`);
+  // The count equals the list, on every surface: state, the status line's facts, the brief's screen and the brief.
+  const count = async () => [(await k.lk.state()).needsYou.length, (await k.lk.status()).needsYou,
+    (await k.lk.screen("brief")).counts.find(c => c.text.includes("need"))!.text, (await k.lk.brief()).split("## Needs the owner\n")[1]!.split("\n\n")[0]!.split("\n").length];
+  expect(await count()).toEqual([1, 1, "1 needs you", 1]);
+  // The owner overturns it, with the command the list gives: the charge stands again.
+  await k.person.decide(w, OVERTURN, "it was not counted twice");
+  s = await k.lk.state();
+  expect([s.numbers.costUsd, s.withdrawals, await decided(k)]).toEqual([3, [], []]);
+  expect(s.decisions.map(d => d.what)).toEqual([OVERTURN]);
+  // A person's own withdrawal waits on no one and is listed nowhere but Decisions.
   await k.person.noteUsage({ tokens: 10, costUsd: 2 });
   const v = (await k.records()).at(-1)!.id;
   await k.person.noteUsage({ tokens: 0, costUsd: 0, corrects: v, why: "mine, wrong" });
-  expect(await needs(k)).not.toContain("removes a $2.00 charge");
+  expect([await decided(k), await needs(k)]).toEqual([[], expect.not.stringContaining("$2.00")]);
 });
 
 test("decide: identity and approval are subjects as blueprint is", async () => {
@@ -196,14 +215,16 @@ test("decide: identity and approval are subjects as blueprint is", async () => {
     expect(await runCommand(k.lk, ["decide", s, "x", "--why", "y"])).toMatchObject({ code: 0, text: expect.stringContaining(`: ${s}: x`) });
 });
 
-test("live shape: a branch adding a blueprint runs nothing of it until a person accepts its hash; then its row runs", async () => {
+test("live shape: a branch adding a blueprint runs its modules in observe until a person accepts its hash; then they count", async () => {
   const repo = await tempRepo();
   repo.sh("git update-ref refs/remotes/origin/main HEAD && git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main && git checkout -q -b work");
   repo.write(CONFIG, JSON.stringify({ checks: [{ name: "ok", tool: "exit-code", run: ["sh", "-c", "exit 0"], when: ["**"] }], model: { argv: [] } }));
   repo.sh("git add -A && git commit -q -m blueprint");
   const agent = repoKit(repo.cwd), person = repoKit(repo.cwd, PERSON);
   await agent.newItem("ask", ["one"]);
-  expect(await agent.check()).toEqual([]);   // the base has no blueprint: nothing of the branch's runs
+  // The base has no blueprint: the branch's runs as feedback, counting for nothing (§8.15).
+  expect((await agent.check()).map(j => [j.judge.name, j.status, j.mode])).toEqual([["ok", "clean", "observe"]]);
+  expect((await agent.state()).iterations[0]!.judgements).toEqual([]);
   const hash = repo.sh(`git rev-parse HEAD:${CONFIG}`);
   expect((await agent.state()).needsYou.join("\n")).toContain(`loopkit decide blueprint accept:${hash}`);
   expect((await runCommand(agent, ["doctor"])).text).toContain("blueprint in use: the base's blueprint (none: the base has no blueprint); the working one");
@@ -268,8 +289,8 @@ test("ruling: accepted A, working edits to B: judged by A, one Needs you row for
   const { k, ran, a } = await acceptedA();
   k.files.set(CONFIG, B);
   const b = await workHash(k);
-  expect((await k.lk.check()).map(j => j.judge.name)).toEqual(["tests"]);
-  expect(ran).toEqual(["tests"]);   // A's row, A's program: not B's lint, not the base's fake-test
+  expect(named(await k.lk.check())).toEqual(["tests", "lint (observe)"]);
+  expect(ran).toEqual(["tests", "lint"]);   // A's row, A's program judges; B's lint gives feedback; not the base's fake-test
   expect((await k.lk.state()).needsYou.filter(n => n.includes("blueprint"))).toEqual([blueprintDiffers(blueprintChange(["lint"], ["tests"], []), b, { item: "first", path: "1.k1" })]);
   expect(await needs(k)).toContain("(accepted in first as 1.k1)");   // where the blueprint in use was accepted
   expect((await runCommand(k.lk, ["doctor"])).text).toContain(`blueprint in use: the blueprint a person accepted last, ${a}, accepted in first as 1.k1; the working one (${b}) differs`);
@@ -291,21 +312,21 @@ test("ruling: nothing ever accepted: the base's blueprint; an accept whose bluep
   k.files.set(CONFIG, B);
   let ran = "";
   const run = k.proc.run; k.proc.run = async (argv, o) => (ran = argv.join(" "), run(argv, o));
-  expect([(await k.lk.check()).map(j => j.judge.name), ran]).toEqual([["tests"], "fake-test"]);
+  expect([named(await k.lk.check()), ran]).toEqual([["tests", "lint (observe)"], "lint"]);   // the base's tests judge; B's lint ran last, as feedback
   await expect(k.person.decide("blueprint", acceptBlueprint("gone"), "a typo")).rejects.toThrow("no blueprint here has the hash gone");   // refused when recorded
   const b = await workHash(k);
   await k.person.decide("blueprint", acceptBlueprint(b), "the owner read B");
   k.files.set(CONFIG, JSON.stringify({ modules: [lint], model: { argv: ["c"] } }));   // the work moves on to C
   k.blobs.delete(b);                                                     // and B's blueprint is gone (pruned, or never fetched here)
   expect(await needs(k)).toContain(blueprintLost(b, "the base's blueprint"));   // passed over, never silently, naming what judges instead
-  expect([(await k.lk.check()).map(j => j.judge.name), ran]).toEqual([["tests"], "fake-test"]);
+  expect([named(await k.lk.check()), ran]).toEqual([["tests", "lint (observe)"], "lint"]);   // the base's tests judge; C's lint gives feedback
 });
 
 test("ruling: the planted drop of a failing row is still judged by the accepted A", async () => {
   const { k } = await acceptedA();
   k.world.run = FAIL("(fail) adds");
   k.files.set(CONFIG, JSON.stringify({ modules: [lint], model: { argv: ["model-a"] } }));   // tests dropped
-  expect((await k.lk.check()).map(j => [j.judge.name, j.status])).toEqual([["tests", "findings"]]);
+  expect((await k.lk.check()).map(j => [j.judge.name, j.status, j.mode])).toEqual([["tests", "findings", undefined], ["lint", "findings", "observe"]]);
   expect((await k.lk.state()).iterations[0]!.own).toBe("findings");
 });
 

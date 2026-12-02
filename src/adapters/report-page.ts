@@ -714,11 +714,11 @@ function verification() {
   }
   function itNode(i, line) {
     var js = (line ? L[line].judgements.map(function (x) { return J[x]; }).filter(function (j) { return j && j.iteration === i.id; })
-      : i.judgements.map(function (x) { return J[x]; }).filter(function (j) { return j && j.counted; }));
+      : i.judgements.map(function (x) { return J[x]; }).filter(function (j) { return j && (j.counted || j.unaccepted); }));
     return node(false, [chip(itStatus(i)), h("span", { "class": "lbl" }, i.title)], js.map(function (j) {
       var says = line ? j.lines.filter(function (x) { return x.id === line; })[0] : null;
       return node(false, [chip(jStatus(j)), h("span", { "class": "lbl" }, judgeName(j) + (says ? ", says " + says.says : "")), pathEl(j.id),
-        j.unpinned ? h("span", { "class": "tag warn" }, "unpinned") : null],
+        j.unpinned ? h("span", { "class": "tag warn" }, "unpinned") : null, j.unaccepted ? h("span", { "class": "tag" }, WORDS.notAccepted) : null],
         j.evidence.length ? j.evidence.map(function (x) { var e = E[x]; return h("div", { "class": "leaf" }, h("code", null, e ? e.address : x), e ? h("span", null, e.what + (e.version ? " at " + short(e.version) : "")) : "not readable",
           e && e.author === "conflict" ? h("span", { "class": "tag bad" }, "conflict") : e && e.author !== "none" ? h("span", { "class": "tag" }, e.author) : null); })
           : h("div", { "class": "leaf" }, "No evidence named."));
@@ -784,7 +784,20 @@ function decisions() {
   var rows = ds.map(function (el, k) { return { at: V.decisions[k].at, el: el }; }).concat(ws)
     .sort(function (a, b) { return Date.parse(b.at) - Date.parse(a.at); }).map(function (x) { return x.el; });
   return section("decisions", "Decisions", plural(V.decisions.length, "decision") + (V.withdrawals.length ? ", " + plural(V.withdrawals.length, "removed charge") : "") + ", newest first",
-    "An agent's decision while its iteration is open waits under Needs you for the owner to confirm or overturn. A removed charge is a turn's cost taken out of the total, with who, why and when.", panel(rows, "No decisions recorded."));
+    "Every decision, with its author. An agent's counts once recorded; one about the blueprint, the store, who is a person or who approves waits under Needs you. A removed charge is a turn's cost taken out of the total, with who, why and when.", panel(rows, "No decisions recorded."));
+}
+
+// ---------- Decided by agents ----------
+function agents() {
+  var rows = V.agents.map(function (d) {
+    return mark(h("div", { "class": "dec" }, h("span", { "class": "av", "aria-hidden": "true" }, "A"),
+      h("div", null, h("div", { "class": "m" }, h("span", { "class": "tag acc" }, "by " + d.by), h("span", null, when(d.at)), pathEl(d.id)),
+        h("div", { "class": "what" }, d.what), h("div", { "class": "why" }, "Why: " + (d.why || "(none given)")),
+        h("div", { "class": "m", style: "margin-top:4px" }, "To overturn: ", h("code", null, d.overturn)))), ["attn"], d.what + " " + (d.why || "") + " " + d.by);
+  });
+  return section("agents", WORDS.agents, plural(V.agents.length, "decision") + ", newest first",
+    "Each counts already. The owner confirms or overturns it with one command; overturning undoes it: a removed charge is charged again, unasked work an agent kept is off course again.",
+    panel(rows, "Nothing an agent decided waits on a look."));
 }
 
 // ---------- Off course ----------
@@ -816,7 +829,7 @@ function apply() {
   drawGutter();
 }
 function bar() {
-  var tocs = [["done-when", "Done when", V.outcome.delivered + "/" + V.outcome.total],
+  var tocs = [["done-when", "Done when", V.outcome.delivered + "/" + V.outcome.total], ["agents", WORDS.agents, V.agents.length, V.agents.length > 0],
     ["attention", "Findings", V.findings.length, V.findings.length > 0], ["iterations", "Iterations", V.iterations.length],
     ["verification", "Verification", ""], ["evidence", "Evidence", null], ["decisions", "Decisions", V.decisions.length + V.withdrawals.length],
     ["off-course", "Off course", V.offCourse.length]];
@@ -840,7 +853,7 @@ var app = doc.getElementById("app");
 app.textContent = "";
 add(app, [h("a", { "class": "skip", href: "#done-when" }, "Skip to the done-when lines"), hero(),
   h("div", { "class": "wrap" }, numbers()), bar(),
-  h("main", { "class": "wrap", id: "main" }, doneWhen(), attention(), iterations(), verification(), evidence(), decisions(), offCourse(),
+  h("main", { "class": "wrap", id: "main" }, doneWhen(), agents(), attention(), iterations(), verification(), evidence(), decisions(), offCourse(),
     h("footer", null, "Drawn from the work item's records by loopkit report. Time is " + V.numbers.time.label + "; cost is " + V.numbers.cost.label + "; rework: " + V.numbers.rework.label + "."))]);
 drawGutter();
 var frame;

@@ -127,7 +127,7 @@ test("doctor: one line per connector with the modules using it, each module's st
     "lines written: not known: not installed",
   ]);
   k.world.connectors.splice(6, 1, connector("git-ai", "provenance", true));
-  expect((await runCommand(k.lk, ["doctor"])).text).toEndWith("module evidence: ok\nmodule check: ok\nmodule review: ok\nmodule person-review: ok\nhost cli: fires nothing of its own (loopkit fire reports any trigger); carries to stdout\nhost fixture-host: fires turn-end, change, steps, commit; carries to worker, orchestrator\nblueprint in use: the working blueprint: no base is known, so a change can set its own blueprint\nblueprint module review: review, on close, blocks done: ok\nlines written: by agents 0, by people 0; conflicting 0; unknown 0");
+  expect((await runCommand(k.lk, ["doctor"])).text).toEndWith("module evidence: ok\nmodule check: ok\nmodule review: ok\nmodule person-review: ok\nhost cli: fires nothing of its own (loopkit fire reports any trigger); carries to stdout\nhost fixture-host: fires turn-end, change, steps, commit; carries to worker, orchestrator\nblueprint in use: the working blueprint: no base is known, so a change can set its own blueprint\nblueprint module review: review, on close, blocks done: ok\nlines written: by agents 0, by people 0; conflicting 0 (the source says a person wrote them, loopkit's records say an agent); unknown 0 (no author recorded)");
 });
 test("doctor: one line per blueprint row: its name, module, triggers, mode and health; a refused row says why", async () => {
   const k = await started();

@@ -120,12 +120,11 @@ test("show: a join is a part of every parent, by its one path; walking down from
   expect(shown).toContain(`${W.SHOW.under} 1.1, 1.2`);
 });
 
-test("decisions: what one is about is said only where its path does not say it, in Needs you, the brief and the report", async () => {
+test("decisions: what one is about is said only where its path does not say it, in Needs you, Decided by agents, the brief and the report", async () => {
   const g = await graph(), brief = (await runCommand(g.k.lk, ["brief"])).text, report = (await runCommand(g.k.lk, ["report"])).text;
-  expect(brief).toContain("decision 1.1.e1.k1 by fixture-agent, for the owner to confirm or overturn (loopkit decide 1.1.e1.k1 confirm --why <text>)");
-  expect(brief).toContain("decision 1.k1 by fixture-agent about blueprint, for the owner");
+  expect(brief).toContain("decision 1.k1 by fixture-agent about blueprint, for the owner");   // a standing subject: Needs you
   for (const text of [brief, report]) {
-    expect(text).toContain("- 1.1.e1.k1: replaces an earlier commit; why: amended (by fixture-agent)");
+    expect(text).toContain("- 1.1.e1.k1: replaces an earlier commit; why: amended (by fixture-agent, ");   // Decided by agents
     expect(text).toContain("- 1.k1 about blueprint: the blueprint is right; why: checked (by fixture-agent)");
     expect(text).not.toMatch(/1\.1\.e1\.k1 about 1\.1\.e1|by fixture-agent about 1\.1\.e1\b/);
   }

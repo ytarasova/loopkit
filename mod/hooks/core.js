@@ -17,6 +17,8 @@ var __export = (target, all) => {
 var findingsOf = (j) => j.findings.map((f) => typeof f === "string" ? { text: f } : f);
 var rowName = (j) => j.judge.kind === "person" && j.judge.name === "person review" ? "review" : j.judge.name === "floor" ? "blueprint" : j.judge.name;
 var blueprintOf = (j) => j.blueprint ?? j.floor;
+var alike = (a, b) => a.mode === "observe" === (b.mode === "observe") && (a.mode !== "observe" || blueprintOf(a) === blueprintOf(b));
+var unaccepted = (j, inUse) => j.mode === "observe" && blueprintOf(j) !== inUse;
 var subjectOf = (about) => about === "floor" ? "blueprint" : about;
 var counts = (j) => j.status === "findings" && !findingsOf(j).some((f) => (f.severity ?? "important") === "important") ? "clean" : j.status;
 var BASE = "base:";
@@ -380,19 +382,19 @@ function evidenceUnder(records, iteration) {
 // src/core/words.ts
 var exports_words = {};
 __export(exports_words, {
-  withdrawalToConfirm: () => withdrawalToConfirm,
   when: () => when,
   weight: () => weight,
   waitsOnPerson: () => waitsOnPerson,
   verified: () => verified,
   usd: () => usd,
-  unasked: () => unasked,
   styleIdle: () => styleIdle,
   sinceFirst: () => sinceFirst,
   sameFailure: () => sameFailure,
   reworkRounds: () => reworkRounds,
+  removesCharge: () => removesCharge,
   removedCharge: () => removedCharge,
   plural: () => plural,
+  plainReason: () => plainReason,
   overLimit: () => overLimit,
   notAPath: () => notAPath,
   noPath: () => noPath,
@@ -408,13 +410,16 @@ __export(exports_words, {
   deliverToPerson: () => deliverToPerson,
   deliverFindings: () => deliverFindings,
   decisionLine: () => decisionLine,
+  decidedByAgent: () => decidedByAgent,
   closedAs: () => closedAs,
   cleanAgainAt: () => cleanAgainAt,
   cleanAgain: () => cleanAgain,
+  blueprintToAccept: () => blueprintToAccept,
   blueprintLost: () => blueprintLost,
   blueprintFrom: () => blueprintFrom,
   blueprintDiffers: () => blueprintDiffers,
   blueprintChange: () => blueprintChange,
+  authorship: () => authorship,
   approved: () => approved,
   ago: () => ago,
   agentDecision: () => agentDecision,
@@ -433,9 +438,11 @@ __export(exports_words, {
   RECORDED: () => RECORDED,
   PLACE: () => PLACE,
   PATH_WORD: () => PATH_WORD,
+  OVERTURN: () => OVERTURN,
   NO_VERDICT: () => NO_VERDICT,
   NO_HOST: () => NO_HOST,
   NOT_VERIFIED: () => NOT_VERIFIED,
+  NOT_ACCEPTED: () => NOT_ACCEPTED,
   NEEDS_PERSON: () => NEEDS_PERSON,
   NEEDS_OWNER: () => NEEDS_OWNER,
   MODE: () => MODE,
@@ -471,9 +478,11 @@ var TITLE = {
   ask: "Ask",
   done: "Done when",
   needs: "Needs you",
+  agents: "Decided by agents",
   offCourse: "Off course",
   where: "Where work is",
   findings: "Open findings",
+  unaccepted: "Feedback, not yet accepted",
   look: "Look again",
   decisions: "Decisions",
   recent: "Recently closed",
@@ -495,6 +504,14 @@ var needYou = (n) => `${n} need${n === 1 ? "s" : ""} you`;
 var findings = (n) => plural(n, "finding");
 var NOT_VERIFIED = "not verified";
 var NO_VERDICT = "no verdict";
+var REASONS = [["model: agent-cli: no model configured", "no model is set"]];
+var plainReason = (text) => REASONS.reduce((t, [stored, plain]) => t.split(stored).join(plain), text);
+var NOT_ACCEPTED = "not yet accepted";
+var OVERTURN = "overturn";
+var decidedByAgent = (d) => `${d.id}${aboutPart(d.id, d.about)}: ${d.what}; why: ${d.why ?? "(none given)"} (by ${d.by}, ${when(d.at)}); to overturn: loopkit decide ${d.id} ${OVERTURN} --why <text>`;
+var removesCharge = (usd) => `removes a ${usd} charge`;
+var blueprintToAccept = (hash) => `the working blueprint is ${NOT_ACCEPTED}, so its modules judged nothing here; a person accepts it: loopkit decide ${SUBJECT} ${acceptBlueprint(hash)} --why <text>`;
+var authorship = (c) => `lines written: by agents ${c.agent}, by people ${c.human}; conflicting ${c.conflict} (the source says a person wrote them, loopkit's records say an agent); unknown ${c.none} (no author recorded)`;
 var MODE = { enforce: "blocks done", observe: "reports only", off: "off" };
 var verified = (when) => `verified ${when}`;
 var VERIFYING = "verifying…";
@@ -523,7 +540,6 @@ var when = (at) => {
 };
 var removedCharge = (w) => `Removed a ${usd(w.usd)} charge: ${w.why} — by ${w.by}, ${when(w.at)}`;
 var overLimit = (charged, limit) => `A turn was charged ${usd(charged)} — more than the ${usd(limit)} limit; check it`;
-var unasked = (where, id, n) => `${where}: ${plural(n, "piece")} of unasked work (under Off course): add a done-when line or drop it; the owner answers with loopkit decide ${id} <what> --why <text>`;
 var aboutPart = (id, about) => id.startsWith(`${about}.`) ? "" : ` about ${about}`;
 var decisionLine = (d) => `${d.id}${aboutPart(d.id, d.about)}: ${d.what}; why: ${d.why ?? "(none given)"} (by ${d.by.name})`;
 var agentDecision = (id, by, about, what) => `decision ${id} by ${by}${aboutPart(id, about)}, for the owner to confirm or overturn (${about === SUBJECT && what.startsWith(acceptBlueprint("")) ? `loopkit decide ${SUBJECT} ${what} --why <text>` : `loopkit decide ${id} confirm --why <text>`}): ${what}`;
@@ -537,7 +553,7 @@ var blueprintChange = (added, dropped, changed) => [
 ].join("; ") || "the modules are the same; other settings differ";
 var blueprintLost = (hash, judges) => `the blueprint a person accepted last (hash ${hash}) cannot be read any more, so ${judges} judges; a person accepts the blueprint to use: loopkit decide ${SUBJECT} accept:<hash> --why <text>`;
 var acceptedAt = (a) => `accepted in ${a.item} as ${a.path}`;
-var blueprintDiffers = (what, hash, accepted) => `the working blueprint differs from the blueprint in use${accepted ? ` (${acceptedAt(accepted)})` : ""} (${what}; hash ${hash}); it judges nothing until a person accepts it: loopkit decide ${SUBJECT} ${acceptBlueprint(hash)} --why <text>`;
+var blueprintDiffers = (what, hash, accepted) => `the working blueprint differs from the blueprint in use${accepted ? ` (${acceptedAt(accepted)})` : ""} (${what}; hash ${hash}); its modules give feedback and count for nothing until a person accepts it: loopkit decide ${SUBJECT} ${acceptBlueprint(hash)} --why <text>`;
 var blueprintFrom = (u, base) => (u.from === "work" ? `the working blueprint: no base is known, so a change can set its own blueprint` : `${u.from === "accepted" ? `the blueprint a person accepted last, ${u.config?.hash ?? "none"}${u.accepted ? `, ${acceptedAt(u.accepted)}` : ""}${u.differs ? `; the working one (${u.differs.hash}) differs and is not accepted` : ""}` : `the base's blueprint ${u.config?.hash ?? "(none: the base has no blueprint)"}${u.differs ? `; the working one (${u.differs.hash}) differs and is not accepted` : ""}`}${base ? `; base: ${base}` : ""}`) + (u.lost ? `; the blueprint accepted last (${u.lost}) cannot be read` : "") + (u.unread?.length ? `; work items not read for their acceptances: ${u.unread.join("; ")}` : "");
 var TERMS = {
   blueprint: "the project's file of activated modules: their evidence, their judgements and their triggers; a change to it takes effect once a person accepts it",
@@ -549,7 +565,6 @@ var TERMS = {
 };
 var SEVERITY = { important: "important", nit: "nit", "pre-existing": "pre-existing" };
 var weight = (severity) => severity && severity !== SEVERITY.important ? `${severity}: ` : "";
-var withdrawalToConfirm = (id, by, usd2, why) => `usage ${id} by ${by} removes a ${usd2} charge, for the owner to confirm or overturn (loopkit decide ${id} confirm --why <text>): ${why}`;
 var deliverFindings = (row, fs) => [`${row}: not clean:`, ...fs.map((f) => `  ${weight(f.severity)}${f.text}`)].join(`
 `);
 var cleanAgain = (row) => `${row}: clean again`;
@@ -598,7 +613,7 @@ var SHOW = {
   ask: "ask",
   token: "token"
 };
-var VOCABULARY = { line: LINE, verified: VERIFIED, mark: MARK, path: PATH_WORD };
+var VOCABULARY = { line: LINE, verified: VERIFIED, mark: MARK, path: PATH_WORD, notAccepted: NOT_ACCEPTED, agents: TITLE.agents };
 
 // src/core/judge.ts
 var TURN_COST_BOUND_USD = 25;
@@ -833,7 +848,9 @@ function derive(records, now) {
   const open = new Set(its.filter((i) => !i.closed).map((i) => i.iteration.id));
   const evidence = new Map(records.filter((r) => r.kind === "evidence").map((e) => [e.id, e]));
   const base = baselines(records);
-  const judgements = records.filter((r) => r.kind === "judgement" && used2.has(r.iteration) && !base.has(r.id));
+  const all = records.filter((r) => r.kind === "judgement" && used2.has(r.iteration) && !base.has(r.id));
+  const judgements = all.filter((j) => j.mode !== "observe");
+  const fed = latest(all.filter((j) => unaccepted(j, now.blueprint)), pos);
   const counted = latest(judgements.filter((j) => !now.rows || now.rows.includes(rowName(j))), pos);
   const first = new Set(its.flatMap((i) => i.closed ? [i.closed.id] : []));
   const decisions = records.filter((r) => r.kind === "decision" && !r.links.some((l) => byId.get(l)?.kind === "close" && !first.has(l))).map((d) => ({ ...d, about: subjectOf(d.about) }));
@@ -894,9 +911,11 @@ ${e.hash}`;
   });
   const title = (id) => `${id} ${states.get(id)?.iteration.title ?? ""}`;
   const off = (j, text) => ({ at: at(j.id), iteration: j.iteration, text });
+  const answered = (id, also) => decisions.some((p) => p.by.kind === "person" && at(p.id) > at(id) && (p.about === id || p.about === also));
+  const overturned = (id) => decisions.some((p) => p.by.kind === "person" && at(p.id) > at(id) && p.about === id && p.what === OVERTURN);
   const withdrawals = [], ignored = [];
   for (const r of records) {
-    if (r.kind !== "usage" || r.corrects === undefined)
+    if (r.kind !== "usage" || r.corrects === undefined || overturned(r.id))
       continue;
     const target = byId.get(r.corrects);
     const why = r.why?.trim() || decisions.find((d) => d.about === r.corrects || d.about === r.id)?.why?.trim();
@@ -906,9 +925,15 @@ ${e.hash}`;
     else
       withdrawals.push({ id: r.id, corrects: r.corrects, usd: target.costUsd, by: r.by.name, why, at: r.at });
   }
+  const decidedNow = decisions.filter((d) => d.by.kind === "agent" && !STANDING.includes(d.about) && !answered(d.id));
+  const agents = [
+    ...decidedNow.map((d) => ({ id: d.id, about: d.about, what: d.what, ...d.why !== undefined && { why: d.why }, by: d.by.name, at: d.at })),
+    ...withdrawals.filter((w) => byId.get(w.id).by.kind !== "person" && !answered(w.id, w.corrects)).map((w) => ({ id: w.id, about: w.corrects, what: removesCharge(usd(w.usd)), why: w.why, by: w.by, at: w.at }))
+  ].sort((a, b) => at(b.id) - at(a.id));
+  const kept = (j) => decidedNow.some((d) => at(d.id) > at(j.id) && [d.about, ...d.links].includes(j.iteration));
   const offCourse = [
     ...ignored,
-    ...counted.filter((j) => j.judge.kind === "model").flatMap((j) => j.extras.map((x) => off(j, `${title(j.iteration)}: unasked: ${x}`))),
+    ...counted.filter((j) => j.judge.kind === "model" && !kept(j)).flatMap((j) => j.extras.map((x) => off(j, `${title(j.iteration)}: unasked: ${x}`))),
     ...counted.flatMap((j) => j.lines.filter((s) => s.says === "contradicted").map((s) => off(j, `${s.id} contradicted by ${judge(j)} on ${title(j.iteration)}`))),
     ...[...used2].flatMap((id) => {
       const by = new Map;
@@ -929,17 +954,14 @@ ${rowName(j)}`;
   const withdrawn = new Set(withdrawals.map((w) => w.corrects));
   const bound = now.turnCostBoundUsd ?? TURN_COST_BOUND_USD;
   const suspect = records.filter((r) => r.kind === "usage" && !withdrawn.has(r.id) && r.costUsd > bound);
-  const answered = (id, also) => decisions.some((p) => p.by.kind === "person" && at(p.id) > at(id) && (p.about === id || p.about === also));
-  const blueprints = records.filter((r) => r.kind === "judgement" && r.judge.kind === "check" && blueprintOf(r) !== undefined && !base.has(r.id));
+  const blueprints = records.filter((r) => r.kind === "judgement" && r.judge.kind === "check" && blueprintOf(r) !== undefined && !base.has(r.id) && r.mode !== "observe");
   const before = blueprints.at(-1) && blueprintOf(blueprints.at(-1)) !== now.blueprint ? blueprints.at(-1) : blueprints.findLast((j, i) => i + 1 < blueprints.length && blueprintOf(blueprints[i + 1]) !== blueprintOf(j));
   const needsYou = [
     ...o.approved ? [] : [`the outcome is not approved (version ${o.id}): the owner runs loopkit item approve --version ${o.id}; an agent cannot`],
     ...lines.filter((l) => l.waits === "person").map((l) => waitsOnPerson(l.line.id, l.line.text)),
-    ...decisions.filter((d) => !answered(d.id, STANDING.includes(d.about) ? d.about : undefined) && (STANDING.includes(d.about) ? d.by.kind !== "person" : d.by.kind === "agent" && open.has([d.about, ...d.links].find((x) => states.has(x)) ?? iterations2[0]?.iteration.id ?? ""))).map((d) => agentDecision(d.id, d.by.name, d.about, d.what)),
-    ...withdrawals.filter((w) => byId.get(w.id).by.kind !== "person" && !answered(w.id, w.corrects)).map((w) => withdrawalToConfirm(w.id, w.by, usd(w.usd), w.why)),
+    ...decisions.filter((d) => STANDING.includes(d.about) && d.by.kind !== "person" && !answered(d.id, d.about)).map((d) => agentDecision(d.id, d.by.name, d.about, d.what)),
     ...now.lost ? [blueprintLost(now.lost.hash, now.lost.judges)] : [],
     ...now.differs ? [blueprintDiffers(now.differs.what, now.differs.hash, now.accepted)] : before && !decisions.some((d) => d.by.kind === "person" && at(d.id) > at(before.id) && d.about === "blueprint") && !(now.accepted && Date.parse(now.accepted.at) > Date.parse(before.at)) ? [BLUEPRINT_CHANGED] : [],
-    ...new Map(counted.filter((j) => j.judge.kind === "model" && j.extras.length && open.has(j.iteration) && !decisions.some((d) => d.by.kind === "person" && at(d.id) > at(j.id) && [d.about, ...d.links].includes(j.iteration))).map((j) => [j.iteration, unasked(title(j.iteration), j.iteration, j.extras.length)])).values(),
     ...now.skipped ? [`${now.skipped} unreadable records`] : [],
     ...suspect.map((u) => overLimit(u.costUsd, bound))
   ];
@@ -947,7 +969,7 @@ ${rowName(j)}`;
   const findings2 = iterations2.filter((i) => i.used).flatMap((i) => i.judgements).map((id) => records[at(id)]).filter((j) => j.status === "findings").sort((a, b) => at(b.id) - at(a.id)).flatMap((j) => findingsOf(j).map((f) => ({
     iteration: j.iteration,
     judgement: j.id,
-    text: `${weight(f.severity)}${f.text}`,
+    text: `${weight(f.severity)}${plainReason(f.text)}`,
     ...f.severity && f.severity !== "important" && { severity: f.severity }
   })));
   const time = (r) => r ? Date.parse(r.at) : now.at.getTime();
@@ -959,6 +981,9 @@ ${rowName(j)}`;
     done: done2,
     offCourse,
     needsYou,
+    agents,
+    unaccepted: fed.map((j) => j.id),
+    ...now.differs && { pending: now.differs.hash },
     decisions,
     withdrawals,
     overBound: suspect.map((u) => ({ id: u.id, usd: u.costUsd, bound })),
@@ -969,7 +994,7 @@ ${rowName(j)}`;
       total: lines.length,
       rework: {
         notUsed: iterations2.filter((i) => i.closed?.as === "not-used").length,
-        findingRounds: records.filter((r) => r.kind === "judgement" && !base.has(r.id) && counts(r) === "findings").length
+        findingRounds: records.filter((r) => r.kind === "judgement" && !base.has(r.id) && r.mode !== "observe" && counts(r) === "findings").length
       },
       hours: (time(done2 ? records.at(-1) : undefined) - time(records[0])) / 3600000,
       costUsd: records.reduce((n, r) => n + (r.kind === "judgement" || r.kind === "usage" && !withdrawn.has(r.id) ? r.costUsd ?? 0 : 0), 0)
@@ -982,14 +1007,14 @@ function refusal(s, records, id) {
   if (it.status === "clean" && !short.length)
     return [];
   const counted = records.filter((r) => r.kind === "judgement" && it.judgements.includes(r.id));
-  const findings2 = counted.filter((j) => counts(j) !== "clean").flatMap((j) => findingsOf(j).map((f) => `${judge(j)} (${VERIFIED[counts(j)].word}): ${weight(f.severity)}${f.text}`));
+  const findings2 = counted.filter((j) => counts(j) !== "clean").flatMap((j) => findingsOf(j).map((f) => `${judge(j)} (${VERIFIED[counts(j)].word}): ${weight(f.severity)}${plainReason(f.text)}`));
   if (it.own === "stale")
     findings2.push("stale: evidence judged here has changed since it was added; add it again");
   for (const c of s.iterations.filter((c2) => it.children.includes(c2.iteration.id) && c2.status !== "clean"))
     findings2.push(`part ${c.iteration.id} ${c.iteration.title}: ${VERIFIED[c.status].word}`);
   if (it.status !== "clean" && !findings2.length)
     findings2.push(`the iteration is ${VERIFIED[it.status].word}`);
-  return [...findings2, ...short];
+  return [...findings2, ...short, ...s.pending !== undefined ? [blueprintToAccept(s.pending)] : []];
 }
 function facts(note) {
   const f = factsOf(note);
@@ -1063,7 +1088,18 @@ var REPORT = "loopkit report";
 var withdrew = removedCharge;
 var list = (items, n, more) => !items.length ? ["(none)"] : [...items.slice(0, n).map((i) => `- ${one(i)}`), ...items.length > n ? [`- … ${items.length - n} more: ${more}`] : []];
 var name = (j) => judge(j);
-var noVerdict = (j, why) => `${j.iteration}: ${NO_VERDICT} from ${j.judge.kind === "model" ? rowName(j) === "review" ? "the model review" : `the model review ${rowName(j)}` : j.judge.kind === "person" ? `your ${rowName(j)}` : `check ${rowName(j)}`}: ${why.startsWith(`${rowName(j)}: `) ? why.slice(rowName(j).length + 2) : why}`;
+var noVerdict = (j, why) => `${j.iteration}: ${NO_VERDICT} from ${j.judge.kind === "model" ? rowName(j) === "review" ? "the model review" : `the model review ${rowName(j)}` : j.judge.kind === "person" ? `your ${rowName(j)}` : `check ${rowName(j)}`}: ${reason(j, why)}`;
+var reason = (j, why) => plainReason(why.startsWith(`${rowName(j)}: `) ? why.slice(rowName(j).length + 2) : why);
+function feedbackOf(state, records) {
+  const byId = new Map(records.map((r) => [r.id, r])), open = new Set(state.iterations.filter((i) => i.used && !i.closed).map((i) => i.iteration.id));
+  return state.unaccepted.flatMap((id) => {
+    const j = byId.get(id);
+    return j?.kind === "judgement" && open.has(j.iteration) ? [j] : [];
+  }).reverse().map((j) => ({ judgement: j, text: `${j.iteration}: ${name(j)}: ${VERIFIED[counts(j)].word}${j.findings.length ? `: ${findingsOf(j).map((f) => `${weight(f.severity)}${reason(j, f.text)}`).join("; ")}` : ""}` }));
+}
+var feedbackLines = (state, records) => feedbackOf(state, records).map((f) => f.text);
+var agentLines = (state) => state.agents.map(decidedByAgent);
+var decidedIds = (state) => new Set(state.agents.map((d) => d.id));
 function attention(state, records) {
   const byId = new Map(records.map((r) => [r.id, r])), pos = new Map(records.map((r, i) => [r.id, i]));
   const open = state.iterations.filter((i) => i.used && !i.closed);
@@ -1086,8 +1122,8 @@ function attention(state, records) {
   ];
   return { findings: findings2, look };
 }
-var BRIEF_ORDER = ["ask", "done", "needs", "offCourse", "where", "findings", "look", "decisions", "recent", "notUsed", "continue"];
-var BRIEF_CAPS = { ask: 10, done: 20, needs: 8, offCourse: 5, under: 5, also: 8, findings: 15, look: 8, decisions: 10, recent: 5, notUsed: 8 };
+var BRIEF_ORDER = ["ask", "done", "needs", "agents", "offCourse", "where", "findings", "unaccepted", "look", "decisions", "recent", "notUsed", "continue"];
+var BRIEF_CAPS = { ask: 10, done: 20, needs: 8, agents: 8, offCourse: 5, under: 5, also: 8, findings: 15, unaccepted: 8, look: 8, decisions: 10, recent: 5, notUsed: 8 };
 var CONTINUE = [
   ["loopkit evidence add <address>", "the work, at a fixed version where it has one"],
   ["loopkit check", "the blueprint's checks on the work as it is"],
@@ -1127,8 +1163,8 @@ function brief(state, records, focused) {
   ];
   const { findings: findings2, look } = attention(state, records);
   const recent = state.iterations.filter((i) => i.closed?.as === "done").sort((a, b) => (pos.get(b.closed.id) ?? -1) - (pos.get(a.closed.id) ?? -1));
-  const seen = records.findLastIndex((r) => r.by.kind === "person");
-  const withdrawn = state.withdrawals.filter((w) => (pos.get(w.id) ?? -1) > seen).reverse().map(withdrew);
+  const seen = records.findLastIndex((r) => r.by.kind === "person"), listed2 = decidedIds(state);
+  const withdrawn = state.withdrawals.filter((w) => (pos.get(w.id) ?? -1) > seen && !listed2.has(w.id)).reverse().map(withdrew);
   const offIts = new Set(state.offCourse.slice(C.offCourse).map((x) => x.iteration)).size;
   const asked = o.ask.split(`
 `);
@@ -1136,6 +1172,7 @@ function brief(state, records, focused) {
     ask: [`## ${TITLE.ask}`, ...asked.slice(0, C.ask).map((l) => l.slice(0, 240)), ...asked.length > C.ask ? ["… (loopkit item show)"] : []],
     done: [`## ${TITLE.done}`, ...list(state.lines.map((l) => `${l.line.id} ${l.line.text}: ${lineWord(l.status)}`), C.done, "loopkit trace")],
     needs: [`## ${NEEDS_OWNER}`, ...list(state.needsYou, C.needs, REPORT)],
+    agents: [`## ${TITLE.agents}, newest first`, ...list(agentLines(state), C.agents, REPORT)],
     offCourse: [
       `## ${TITLE.offCourse}, newest first`,
       ...list(state.offCourse.slice(0, C.offCourse).map((x) => x.text), C.offCourse, REPORT),
@@ -1143,8 +1180,9 @@ function brief(state, records, focused) {
     ],
     where: [`## ${TITLE.where}`, ...where],
     findings: [`## ${TITLE.findings}, newest first`, ...list(findings2, C.findings, REPORT)],
+    unaccepted: [`## ${TITLE.unaccepted}, newest first`, ...list(feedbackLines(state, records), C.unaccepted, REPORT)],
     look: ["## Evidence to look at again", ...list(look, C.look, REPORT)],
-    decisions: [`## ${TITLE.decisions}, newest first`, ...list([...withdrawn, ...[...state.decisions].reverse().map(decisionLine)], C.decisions, REPORT)],
+    decisions: [`## ${TITLE.decisions}, newest first`, ...list([...withdrawn, ...[...state.decisions].reverse().filter((d) => !listed2.has(d.id)).map(decisionLine)], C.decisions, REPORT)],
     recent: [`## ${TITLE.recent}, done`, ...list(recent.map((i) => `${i.iteration.id} ${i.iteration.title}: ${i.closed.why ?? ""}`), C.recent, "loopkit iter list")],
     notUsed: [`## ${TITLE.notUsed}`, ...list(state.notUsed.map((n) => `${n.iteration.id} ${n.iteration.title}: ${n.why}`), C.notUsed, "loopkit trace")],
     continue: [`## ${TITLE.continue}`, ...CONTINUE.map(([c, t]) => `${c.padEnd(40)}${t}`)]
@@ -1183,7 +1221,7 @@ function provenanceOf(p) {
 }
 function view(state, records) {
   const { outcome: o, numbers: n } = state;
-  const counted = new Set(state.iterations.flatMap((i) => i.judgements)), stale = new Set(state.stale);
+  const counted = new Set(state.iterations.flatMap((i) => i.judgements)), stale = new Set(state.stale), fed = new Set(state.unaccepted);
   const base = baselines(records);
   const judgements = records.filter((r) => r.kind === "judgement" && !base.has(r.id));
   const evidence = records.filter((r) => r.kind === "evidence");
@@ -1226,7 +1264,7 @@ function view(state, records) {
       judge: { ...j.judge },
       name: judgeName(j),
       status: counts(j),
-      findings: findingsOf(j).map((f) => `${weight(f.severity)}${f.text}`),
+      findings: findingsOf(j).map((f) => `${weight(f.severity)}${plainReason(f.text)}`),
       extras: j.extras,
       lines: j.lines,
       evidence: j.evidence,
@@ -1235,6 +1273,7 @@ function view(state, records) {
       ...j.unpinned && { unpinned: j.unpinned },
       ...j.startedBy && { startedBy: j.startedBy },
       counted: counted.has(j.id),
+      unaccepted: fed.has(j.id),
       stale: stale.has(j.id)
     })),
     evidence: evidence.map((e) => {
@@ -1270,6 +1309,7 @@ function view(state, records) {
     offCourse: state.offCourse,
     findings: state.findings,
     look,
+    agents: state.agents.map((d) => ({ ...d, overturn: `loopkit decide ${d.id} ${OVERTURN} --why <text>` })),
     numbers: {
       outcome: { delivered: n.delivered, total: n.total, label: done(n.delivered, n.total) },
       time: {
@@ -1355,7 +1395,7 @@ function progress(state) {
 function sections(state, records, focused, capped2) {
   const { findings: findings2, look } = attention(state, records), more = "loopkit report", C = BRIEF_CAPS;
   const n = (k) => capped2 ? C[k] : undefined;
-  const pos = new Map(records.map((r, i) => [r.id, i])), seen = records.findLastIndex((r) => r.by.kind === "person");
+  const pos = new Map(records.map((r, i) => [r.id, i])), seen = records.findLastIndex((r) => r.by.kind === "person"), listed2 = decidedIds(state);
   const place = placeOf(state, focused);
   const iter = (i, label) => ({ mark: iterMark(i), cols: [i.iteration.id], text: i.iteration.title, note: `${label} · ${where(i)}` });
   const recent = state.iterations.filter((i) => i.closed?.as === "done").sort((a, b) => (pos.get(b.closed.id) ?? -1) - (pos.get(a.closed.id) ?? -1));
@@ -1365,6 +1405,12 @@ function sections(state, records, focused, capped2) {
     ask: asked.length ? [{ title: TITLE.ask, rows: cap(asked.map((text) => ({ text })), n("ask"), "loopkit item show") }] : [],
     done: [{ title: TITLE.done, rows: cap(doneWhen(state).rows, n("done"), "loopkit trace") }],
     needs: [needsBlock(state, n("needs"))],
+    agents: [{ title: TITLE.agents, rows: cap(state.agents.map((d) => ({
+      mark: "info",
+      cols: [d.id],
+      text: one2(`${d.what}; why: ${d.why ?? "(none given)"}`),
+      note: [d.by, aboutPart(d.id, d.about).trim(), when(d.at), `loopkit decide ${d.id} ${OVERTURN} --why <text>`].filter(Boolean).join(" · ")
+    })), n("agents"), more) }],
     offCourse: [{ title: TITLE.offCourse, rows: cap(state.offCourse.map((x) => ({
       mark: "findings",
       cols: [x.iteration],
@@ -1377,13 +1423,14 @@ function sections(state, records, focused, capped2) {
       ...cap(place.also.map((i) => iter(i, PLACE.also)), n("also"), more)
     ] }],
     findings: [{ title: TITLE.findings, rows: cap(findings2.map((f) => split(f, new RegExp(`^\\S+: ${NO_VERDICT}, `).test(f) ? "unchecked" : "findings")), n("findings"), more) }],
+    unaccepted: [{ title: TITLE.unaccepted, rows: cap(feedbackOf(state, records).map((f) => split(f.text, judgementMark(f.judgement))), n("unaccepted"), more) }],
     look: [{ title: TITLE.look, rows: cap(look.map((l) => split(l, "stale")), n("look"), more) }],
     decisions: [{ title: TITLE.decisions, rows: cap([
-      ...state.withdrawals.filter((w) => !capped2 || (pos.get(w.id) ?? -1) > seen).map((w) => ({
+      ...state.withdrawals.filter((w) => (!capped2 || (pos.get(w.id) ?? -1) > seen) && !listed2.has(w.id)).map((w) => ({
         at: pos.get(w.id) ?? -1,
         row: { mark: "info", text: one2(removedCharge(w)) }
       })),
-      ...state.decisions.map((d) => ({ at: pos.get(d.id) ?? -1, row: {
+      ...state.decisions.filter((d) => !listed2.has(d.id)).map((d) => ({ at: pos.get(d.id) ?? -1, row: {
         mark: "info",
         cols: [d.id],
         text: one2(`${d.what}; why: ${d.why ?? "(none given)"}`),
@@ -1604,7 +1651,8 @@ function eta(state, records) {
 function statusFacts(state, records, focused) {
   const f = state.iterations.find((i) => i.iteration.id === focused), on = f ?? state.iterations[0];
   const byId = new Map(records.map((r) => [r.id, r]));
-  const checks = (on?.judgements ?? []).map((id) => byId.get(id)).filter((j) => j?.kind === "judgement" && j.judge.kind === "check");
+  const of = (ids) => ids.map((id) => byId.get(id)).filter((j) => j?.kind === "judgement" && j.judge.kind === "check" && j.iteration === on?.iteration.id);
+  const counted = of(on?.judgements ?? []), checks = counted.length ? counted : of(state.unaccepted);
   const status = on?.own === "findings" || checks.some((j) => counts(j) === "findings") ? "findings" : checks.some((j) => j.status === "unchecked" || state.stale.includes(j.id)) ? "unchecked" : "clean";
   const n = state.numbers, left2 = eta(state, records);
   return {
@@ -1612,18 +1660,18 @@ function statusFacts(state, records, focused) {
     total: n.total,
     needsYou: state.needsYou.length,
     ...f && { focus: { id: f.iteration.id, title: f.iteration.title } },
-    ...checks.length && { check: { status, at: checks.map((j) => j.at).sort().at(-1) } },
+    ...checks.length && { check: { status, at: checks.map((j) => j.at).sort().at(-1), ...!counted.length && { accepted: false } } },
     ...left2 !== undefined && { etaMs: left2 },
     done: state.done
   };
 }
 function verification(s, now) {
-  const k = s.check;
+  const k = s.check, mark = k?.accepted === false ? `, ${NOT_ACCEPTED}` : "";
   if (k?.status === "running")
     return { text: VERIFYING, state: "verifying" };
   if (k?.status === "clean")
-    return { text: verified(ago(now - Date.parse(k.at))), state: "verified" };
-  return { text: NOT_VERIFIED, state: "not-verified" };
+    return { text: `${verified(ago(now - Date.parse(k.at)))}${mark}`, state: "verified" };
+  return { text: `${NOT_VERIFIED}${mark}`, state: "not-verified" };
 }
 
 // src/core/paths.ts
@@ -1687,11 +1735,11 @@ var flat = (xs) => xs.map((text) => ({ text: one3(text), depth: 0 }));
 var short = (t) => t.length > 240 ? `${t.slice(0, 239)}…` : t;
 function sections2(state, records) {
   const { outcome: o, numbers: n } = state, { findings: findings2, look } = attention(state, records);
-  const pos = new Map(records.map((r, i) => [r.id, i]));
+  const pos = new Map(records.map((r, i) => [r.id, i])), listed2 = decidedIds(state);
   const decided = [
     ...state.decisions.map((d) => ({ id: d.id, text: decisionLine(d) })),
     ...state.withdrawals.map((w) => ({ id: w.id, text: withdrew(w) }))
-  ].sort((a, b) => pos.get(b.id) - pos.get(a.id));
+  ].filter((d) => !listed2.has(d.id)).sort((a, b) => pos.get(b.id) - pos.get(a.id));
   return [
     {
       title: `Outcomes: ${done(n.delivered, n.total)}`,
@@ -1702,13 +1750,14 @@ function sections2(state, records) {
       ])
     },
     { title: TITLE.needs, items: flat(state.needsYou) },
+    { title: `${TITLE.agents}, newest first`, items: flat(agentLines(state)) },
     { title: `${TITLE.offCourse}, newest first`, items: flat(state.offCourse.map((x) => x.text)) },
     { title: TITLE.progress, items: progress(state).map((r) => ({ text: one3(`${r.cols[0]} ${r.text}: ${r.note}`), depth: r.depth ?? 0 })) },
-    {
-      title: "Verification",
-      items: flat([...findings2.map((f) => `open finding: ${f}`), ...look.map((l) => `look again: ${l}`)]),
-      pre: trace(state, records)
-    },
+    { title: "Verification", items: flat([
+      ...findings2.map((f) => `open finding: ${f}`),
+      ...feedbackLines(state, records).map((f) => `${NOT_ACCEPTED}: ${f}`),
+      ...look.map((l) => `look again: ${l}`)
+    ]), pre: trace(state, records) },
     { title: `${TITLE.decisions}, newest first`, items: flat(decided.map((d) => d.text)) },
     { title: TITLE.numbers, items: flat(numberRows(state).map(([name2, text]) => `${name2}: ${text}`)) }
   ];
@@ -1734,7 +1783,7 @@ function summary(ss) {
 `)[0] },
     items: s.items.length > k ? [...s.items.slice(0, k), { text: `… ${s.items.length - k} more: loopkit report`, depth: 0 }] : s.items
   });
-  return md([cap2(ss[0], 16), cap2(ss[1], 8), cap2(ss[2], 8), ss.at(-1)]).split(`
+  return md([cap2(ss[0], 16), cap2(ss[1], 8), cap2(ss[2], 5), cap2(ss[3], 8), ss.at(-1)]).split(`
 `).map(short).join(`
 `);
 }
@@ -1879,7 +1928,15 @@ async function used2(artifacts, accepts, styles = []) {
   if (hash === (inUse?.hash ?? "none"))
     return { config: inUse, ...said };
   const a = activeBlueprint(inUse, styles), b = activeBlueprint(work, styles), names = (f) => f.rows.map((r) => r.name);
-  return { config: inUse, ...said, differs: { hash, what: blueprintChange(names(b).filter((n) => !names(a).includes(n)), names(a).filter((n) => !names(b).includes(n)), b.rows.filter((r) => a.rows.some((o) => o.name === r.name && JSON.stringify(o) !== JSON.stringify(r))).map((r) => r.name)) } };
+  return { config: inUse, ...said, working: b, differs: { hash, what: blueprintChange(names(b).filter((n) => !names(a).includes(n)), names(a).filter((n) => !names(b).includes(n)), b.rows.filter((r) => a.rows.some((o) => o.name === r.name && JSON.stringify(o) !== JSON.stringify(r))).map((r) => r.name)) } };
+}
+function feedback(inUse, working, asksModel) {
+  const same2 = (r) => inUse.rows.some((o) => JSON.stringify(o) === JSON.stringify(r)) && (!asksModel(r) || JSON.stringify(inUse.model) === JSON.stringify(working.model));
+  return {
+    ...working,
+    rows: working.rows.filter((r) => !same2(r)).map((r) => r.mode === "off" ? r : { ...r, mode: "observe" }),
+    refused: working.refused.filter((x) => !inUse.refused.some((o) => o.why === x.why))
+  };
 }
 var applies = (row, changed2) => !row.when || row.when.some((p) => changed2.some((c) => matches(p, c)));
 var unread = (why) => ({ rows: [REVIEW], refused: [{ name: BLUEPRINT_ROW, why }] });
@@ -1952,13 +2009,13 @@ async function doctor(ports, item) {
     return;
   });
   const { once: each, ...rows } = await doctorRows(ports.connectors, ports.modules, f, hosts);
-  const authorship = async () => {
+  const authorship2 = async () => {
     const to = await item();
     if (!to)
       return "lines written: no work item";
     const why = await needs(each, ["provenance"]);
     const c = attribution((await ports.store.read(to)).records);
-    return why ? `lines written: not known: ${why}` : `lines written: by agents ${c.agent}, by people ${c.human}; conflicting ${c.conflict}; unknown ${c.none}`;
+    return why ? `lines written: not known: ${why}` : authorship(c);
   };
   const note = (await ports.artifacts.config("work").catch(() => {
     return;
@@ -1968,7 +2025,7 @@ async function doctor(ports, item) {
     blueprint: (u instanceof Error ? `cannot read the blueprint: ${u.message}` : blueprintFrom(u, await ports.artifacts.base().catch(() => {
       return;
     }))) + (note ? `; ${note}` : ""),
-    authorship: await authorship().catch((e) => `lines written: not known: ${e.message}`)
+    authorship: await authorship2().catch((e) => `lines written: not known: ${e.message}`)
   };
 }
 var doctorText = (d) => [
@@ -1989,22 +2046,22 @@ var latestOf = (records, iteration, row) => {
   return records.findLast((r) => r.kind === "judgement" && r.iteration === iteration && rowName(r) === row && !base.has(r.id));
 };
 var toOrchestrator = (records, iteration, row) => cleanAgainAt(iteration, records.find((r) => r.kind === "iteration" && r.id === iteration)?.title ?? "", row);
-function deliveries(records, judged) {
+function deliveries(records, judged, inUse) {
   const base = baselines(records);
   return judged.flatMap((j) => {
-    const at = records.findIndex((r) => r.id === j.id), row = rowName(j);
-    const prev = (at < 0 ? records : records.slice(0, at)).findLast((r) => r.kind === "judgement" && r.iteration === j.iteration && r.judge.kind === j.judge.kind && rowName(r) === row && !base.has(r.id));
-    const say = (to, text) => ({ to, text, row, iteration: j.iteration, judgement: j.id });
+    const at = records.findIndex((r) => r.id === j.id), row = rowName(j), feedback2 = unaccepted(j, inUse);
+    const prev = (at < 0 ? records : records.slice(0, at)).findLast((r) => r.kind === "judgement" && r.iteration === j.iteration && r.judge.kind === j.judge.kind && rowName(r) === row && !base.has(r.id) && alike(r, j));
+    const name2 = feedback2 ? `${row} (${NOT_ACCEPTED})` : row, say = (to, text) => feedback2 && to !== "worker" ? [] : [{ to, text, row, iteration: j.iteration, judgement: j.id }];
     const fs = findingsOf(j), was = prev ? findingsOf(prev) : [];
     if (j.status === "unchecked")
-      return prev?.status === "unchecked" && key(was) === key(fs) ? [] : [say("worker", deliverUnchecked(row, fs.map((f) => f.text)))];
+      return prev?.status === "unchecked" && key(was) === key(fs) ? [] : say("worker", deliverUnchecked(name2, fs.map((f) => f.text)));
     if (j.status === "clean")
-      return prev?.status === "findings" ? [say("worker", cleanAgain(row)), say("orchestrator", toOrchestrator(records, j.iteration, row))] : [];
+      return prev?.status === "findings" ? [...say("worker", cleanAgain(name2)), ...say("orchestrator", toOrchestrator(records, j.iteration, row))] : [];
     const forPerson = (f) => f.to === "person" && j.judge.kind !== "check";
     const mine = fs.filter((f) => !forPerson(f)), wasMine = prev?.status === "findings" ? was.filter((f) => !forPerson(f)) : undefined;
     return [
-      ...mine.length && (!wasMine || key(wasMine) !== key(mine)) ? [say("worker", deliverFindings(row, mine))] : [],
-      ...fs.filter((f) => forPerson(f) && !(prev?.status === "findings" && was.some((w) => forPerson(w) && w.text === f.text))).map((f) => say("person", deliverToPerson(row, f)))
+      ...mine.length && (!wasMine || key(wasMine) !== key(mine)) ? say("worker", deliverFindings(name2, mine)) : [],
+      ...fs.filter((f) => forPerson(f) && !(prev?.status === "findings" && was.some((w) => forPerson(w) && w.text === f.text))).flatMap((f) => say("person", deliverToPerson(row, f)))
     ];
   });
 }
@@ -2206,7 +2263,7 @@ function answering(actor, records, said) {
 // src/core/now.ts
 async function stateOf(ports, records, skipped, blind, inUse) {
   if (blind ?? !!await needs(ports.connectors, ["vcs"])) {
-    const last = records.findLast((r) => r.kind === "judgement" && r.judge.kind === "check" && blueprintOf(r) !== undefined), blueprint = last && blueprintOf(last);
+    const last = records.findLast((r) => r.kind === "judgement" && r.judge.kind === "check" && blueprintOf(r) !== undefined && r.mode !== "observe"), blueprint = last && blueprintOf(last);
     return derive(records, { hashes: new Map, ...blueprint !== undefined && { blueprint }, skipped, at: ports.now() });
   }
   const open = new Set(listed(records).filter((i) => !i.closed).map((i) => i.iteration.id));
@@ -2293,17 +2350,19 @@ async function fire(ports, where2, fired) {
   const connectors = once(ports.connectors);
   const vcs = await needs(connectors, ["vcs"]);
   const a = fired.asked;
-  const picked = (f2) => [
+  const picked = (f2, observe) => [
     ...f2.rows.map((row) => ({ row: a?.with ? { ...row, with: { ...row.with, ...a.with } } : row, module: ports.modules.find((m) => m.name === (a?.as ?? row.uses)) })),
-    ...f2.refused.map((r) => ({ row: { name: r.name, uses: "check", on: CHECK_ON, mode: "enforce" }, refused: r.why }))
-  ].filter((p) => engages(p, fired, ports.actor));
+    ...f2.refused.map((r) => ({ row: { name: r.name, uses: "check", on: CHECK_ON, mode: observe ? "observe" : "enforce" }, refused: r.why }))
+  ].map((p) => observe ? { ...p, observe } : p).filter((p) => engages(p, fired, ports.actor) && !(p.observe && p.module?.judge === "person"));
   const u = vcs ? undefined : await used2(ports.artifacts, acceptancesIn(ports.store), ports.styles);
   const f = u ? activeBlueprint(u.config, ports.styles) : unread(`cannot check: ${vcs}`);
-  const rows = picked(f);
+  const w = u?.working && feedback(f, u.working, (r) => !!ports.modules.find((m) => m.name === r.uses)?.needs(r).includes("model"));
+  const rows = [...picked(f), ...w ? picked(w, true) : []];
   const changed2 = !rows.length || vcs ? [] : fired.on === "change" && fired.paths ? fired.paths : await ports.artifacts.changed();
   const drops = !CORE_FIRES.includes(fired.on), keyOf = (p) => `${where2.item}
 ${where2.iteration ?? ""}
-${p.row.name}`;
+${p.row.name}${p.observe ? `
+observe` : ""}`;
   const quiet = await Promise.all(rows.filter((p) => applies(p.row, changed2)).map(async (p) => {
     const ms = fired.on === "change" ? p.row.on.find((t) => answers(t, fired))?.debounceMs : undefined;
     return !ms || await settled(ports, keyOf(p), ms) ? p : undefined;
@@ -2320,18 +2379,19 @@ ${p.row.name}`;
   try {
     const { records, skipped } = await ports.store.read(where2.item);
     const on = iterationFor(records, where2.iteration);
-    const out = await run(ports, {
-      item: where2.item,
-      records,
-      skipped,
-      on,
-      ...f.hash !== undefined && { hash: f.hash },
-      ...f.model && { model: f.model },
-      fired,
-      changed: changed2,
-      connectors: connectors.map((c, i) => c.kind === "model" ? once(boundTo([ports.connectors[i]], f))[0] : c)
-    }, going.map((t) => t.p));
-    return { ...out, deliver: deliveries(out.records, out.fresh), ...vcs && { blind: true }, ...u && { used: u } };
+    const under = (b) => ({
+      ...b.hash !== undefined && { hash: b.hash },
+      ...b.model && { model: b.model },
+      connectors: connectors.map((c, i) => c.kind === "model" ? once(boundTo([ports.connectors[i]], b))[0] : c)
+    });
+    const x = { item: where2.item, skipped, on, fired, changed: changed2 };
+    let out = await run(ports, { ...x, records, ...under(f) }, going.filter((t) => !t.p.observe).map((t) => t.p));
+    const theirs = going.filter((t) => t.p.observe).map((t) => t.p);
+    if (w && theirs.length) {
+      const o = await run(ports, { ...x, records: out.records, ...under(w) }, theirs);
+      out = { ...o, judged: [...out.judged, ...o.judged], fresh: [...out.fresh, ...o.fresh] };
+    }
+    return { ...out, deliver: deliveries(out.records, out.fresh, f.hash), ...vcs && { blind: true }, ...u && { used: u } };
   } finally {
     for (const t of going)
       t.release();
@@ -2393,7 +2453,8 @@ async function run(ports, x, picked) {
   };
   for (const { row, module, refused } of picked) {
     const kind = module?.judge ?? "check", start = ports.now().getTime();
-    const last = records.findLast((r) => r.kind === "judgement" && r.iteration === on && r.judge.kind === kind && rowName(r) === row.name && !base.has(r.id));
+    const taken = { ...row.mode === "observe" && { mode: "observe" }, ...hash !== undefined && { blueprint: hash } };
+    const last = records.findLast((r) => r.kind === "judgement" && r.iteration === on && r.judge.kind === kind && rowName(r) === row.name && !base.has(r.id) && alike(r, taken));
     const done2 = (result, ms = ports.now().getTime() - start) => results.push({ row, kind, result, ms });
     if (refused !== undefined) {
       const ran = row.name === BLUEPRINT_ROW && last && records.some((r) => r.kind === "judgement" && r.iteration === on && r.judge.kind === "check" && r.evidence.length > 0 && r.at > last.at);
@@ -3508,11 +3569,11 @@ function verification() {
   }
   function itNode(i, line) {
     var js = (line ? L[line].judgements.map(function (x) { return J[x]; }).filter(function (j) { return j && j.iteration === i.id; })
-      : i.judgements.map(function (x) { return J[x]; }).filter(function (j) { return j && j.counted; }));
+      : i.judgements.map(function (x) { return J[x]; }).filter(function (j) { return j && (j.counted || j.unaccepted); }));
     return node(false, [chip(itStatus(i)), h("span", { "class": "lbl" }, i.title)], js.map(function (j) {
       var says = line ? j.lines.filter(function (x) { return x.id === line; })[0] : null;
       return node(false, [chip(jStatus(j)), h("span", { "class": "lbl" }, judgeName(j) + (says ? ", says " + says.says : "")), pathEl(j.id),
-        j.unpinned ? h("span", { "class": "tag warn" }, "unpinned") : null],
+        j.unpinned ? h("span", { "class": "tag warn" }, "unpinned") : null, j.unaccepted ? h("span", { "class": "tag" }, WORDS.notAccepted) : null],
         j.evidence.length ? j.evidence.map(function (x) { var e = E[x]; return h("div", { "class": "leaf" }, h("code", null, e ? e.address : x), e ? h("span", null, e.what + (e.version ? " at " + short(e.version) : "")) : "not readable",
           e && e.author === "conflict" ? h("span", { "class": "tag bad" }, "conflict") : e && e.author !== "none" ? h("span", { "class": "tag" }, e.author) : null); })
           : h("div", { "class": "leaf" }, "No evidence named."));
@@ -3578,7 +3639,20 @@ function decisions() {
   var rows = ds.map(function (el, k) { return { at: V.decisions[k].at, el: el }; }).concat(ws)
     .sort(function (a, b) { return Date.parse(b.at) - Date.parse(a.at); }).map(function (x) { return x.el; });
   return section("decisions", "Decisions", plural(V.decisions.length, "decision") + (V.withdrawals.length ? ", " + plural(V.withdrawals.length, "removed charge") : "") + ", newest first",
-    "An agent's decision while its iteration is open waits under Needs you for the owner to confirm or overturn. A removed charge is a turn's cost taken out of the total, with who, why and when.", panel(rows, "No decisions recorded."));
+    "Every decision, with its author. An agent's counts once recorded; one about the blueprint, the store, who is a person or who approves waits under Needs you. A removed charge is a turn's cost taken out of the total, with who, why and when.", panel(rows, "No decisions recorded."));
+}
+
+// ---------- Decided by agents ----------
+function agents() {
+  var rows = V.agents.map(function (d) {
+    return mark(h("div", { "class": "dec" }, h("span", { "class": "av", "aria-hidden": "true" }, "A"),
+      h("div", null, h("div", { "class": "m" }, h("span", { "class": "tag acc" }, "by " + d.by), h("span", null, when(d.at)), pathEl(d.id)),
+        h("div", { "class": "what" }, d.what), h("div", { "class": "why" }, "Why: " + (d.why || "(none given)")),
+        h("div", { "class": "m", style: "margin-top:4px" }, "To overturn: ", h("code", null, d.overturn)))), ["attn"], d.what + " " + (d.why || "") + " " + d.by);
+  });
+  return section("agents", WORDS.agents, plural(V.agents.length, "decision") + ", newest first",
+    "Each counts already. The owner confirms or overturns it with one command; overturning undoes it: a removed charge is charged again, unasked work an agent kept is off course again.",
+    panel(rows, "Nothing an agent decided waits on a look."));
 }
 
 // ---------- Off course ----------
@@ -3610,7 +3684,7 @@ function apply() {
   drawGutter();
 }
 function bar() {
-  var tocs = [["done-when", "Done when", V.outcome.delivered + "/" + V.outcome.total],
+  var tocs = [["done-when", "Done when", V.outcome.delivered + "/" + V.outcome.total], ["agents", WORDS.agents, V.agents.length, V.agents.length > 0],
     ["attention", "Findings", V.findings.length, V.findings.length > 0], ["iterations", "Iterations", V.iterations.length],
     ["verification", "Verification", ""], ["evidence", "Evidence", null], ["decisions", "Decisions", V.decisions.length + V.withdrawals.length],
     ["off-course", "Off course", V.offCourse.length]];
@@ -3634,7 +3708,7 @@ var app = doc.getElementById("app");
 app.textContent = "";
 add(app, [h("a", { "class": "skip", href: "#done-when" }, "Skip to the done-when lines"), hero(),
   h("div", { "class": "wrap" }, numbers()), bar(),
-  h("main", { "class": "wrap", id: "main" }, doneWhen(), attention(), iterations(), verification(), evidence(), decisions(), offCourse(),
+  h("main", { "class": "wrap", id: "main" }, doneWhen(), agents(), attention(), iterations(), verification(), evidence(), decisions(), offCourse(),
     h("footer", null, "Drawn from the work item's records by loopkit report. Time is " + V.numbers.time.label + "; cost is " + V.numbers.cost.label + "; rework: " + V.numbers.rework.label + "."))]);
 drawGutter();
 var frame;
@@ -4489,6 +4563,7 @@ export {
   exports_words as words,
   view,
   used,
+  unaccepted,
   trace,
   toolConnectors,
   subjectOf,
@@ -4528,6 +4603,7 @@ export {
   baselines,
   append,
   ansi,
+  alike,
   agentCliModel,
   actorFrom,
   STYLES,

@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { runCommand } from "../../src/core/commands";
 import { derive, lineWord, trace } from "../../src/core/derive";
-import { judgeName } from "../../src/core/words";
+import { judgeName, OVERTURN } from "../../src/core/words";
 import * as W from "../../src/core/words";
 import type { Evidence, LkRecord } from "../../src/core/records";
 import { BLUEPRINT, kit, says } from "../support/kit";
@@ -20,26 +20,21 @@ const part = async (k: Awaited<ReturnType<typeof item>>, title: string, file: st
 };
 const root = async (k: Awaited<ReturnType<typeof item>>) => (await k.lk.state()).iterations[0]!;
 
-test("state: unasked work puts one question per iteration under Needs you, until the owner decides", async () => {   // scope guard
+test("state: unasked work asks the owner nothing: it is under Off course; an agent's decision keeps it there under Decided by agents; a person's overturn puts it back (promise 3)", async () => {   // scope guard
   const k = await item();
   const it = await k.lk.startIteration("build it");
   k.files.set("spec.md", "v1"); await k.lk.addEvidence("spec.md");
   k.world.answer = says({ d1: "delivered" }, { extras: ["a billing module", "a dark mode"] });
   await k.lk.modelReview();
-  const asks = async () => (await k.lk.state()).needsYou.filter(n => n.includes(SCOPE));
-  expect(await asks()).toHaveLength(1);                                           // one for the iteration, not one per extra
-  expect((await asks())[0]).toContain(it.id);
-  await k.lk.decide(it.id, "keep both", "the agent likes them");                  // an agent cannot answer it
-  expect(await asks()).toHaveLength(1);
-  await k.person.decide(it.id, "drop the billing module; dark mode becomes d2", "only reset was asked");
-  expect(await asks()).toHaveLength(0);
-  k.files.set("spec.md", "v2"); await k.lk.addEvidence("spec.md");
-  await k.lk.modelReview();                                                       // new unasked work after the answer asks again
-  expect(await asks()).toHaveLength(1);
-  // Two model judges counted on one iteration still ask once.
-  const records = await k.records(), j = records.findLast(r => r.kind === "judgement")!;
-  const two = [...records, { ...j, id: "j-second", judge: { kind: "model", name: "second" } } as LkRecord];
-  expect(derive(two, { hashes: new Map(), skipped: 0, at: new Date() }).needsYou.filter(n => n.includes(SCOPE))).toHaveLength(1);
+  const off = async () => (await k.lk.state()).offCourse.map(o => o.text).filter(t => t.includes("unasked"));
+  expect([(await k.lk.state()).needsYou.filter(n => n.includes("unasked")), await off()]).toEqual([[], [`${it.id} build it: unasked: a billing module`, `${it.id} build it: unasked: a dark mode`]]);
+  const d = await k.lk.decide(it.id, "keep both", "the owner asked for them in chat");   // an agent keeps it: it counts at once
+  expect([await off(), (await k.lk.state()).agents.map(a => a.id)]).toEqual([[], [d.id]]);
+  await k.person.decide(d.id, OVERTURN, "only reset was asked");                   // the owner overturns it: off course again
+  expect([(await off()).length, (await k.lk.state()).agents]).toEqual([2, []]);
+  // A person's own decision about the iteration answers it as before: what was unasked stays under Off course.
+  await k.person.decide(it.id, "dark mode becomes d2", "fine");
+  expect(await off()).toHaveLength(2);
 });
 test("state: a closed iteration's unasked work asks nothing; it stays under Off course", async () => {   // scope guard
   const k = await item();
@@ -48,10 +43,9 @@ test("state: a closed iteration's unasked work asks nothing; it stays under Off 
   k.world.answer = says({}, { extras: ["a billing module"] });
   expect((await k.lk.closeIteration("done", "built")).closed).toBeDefined();
   const s = await k.lk.state();
-  expect(s.needsYou.filter(n => n.includes(SCOPE))).toEqual([]);
+  expect(s.needsYou.filter(n => n.includes("unasked"))).toEqual([]);
   expect(s.offCourse.map(o => o.text).join("\n")).toContain("a billing module");
 });
-const SCOPE = "add a done-when line or drop it";
 
 test("state: a line with no judgement is not-yet and the item is not done", async () => {            // P3
   const k = await item(["one", "two"]);
@@ -235,25 +229,28 @@ test("state: a later clean judgement by the same judge replaces its earlier find
   expect(s.iterations[0]!.own).toBe("clean");
   expect(s.numbers.rework.findingRounds).toBe(1);
 });
-test("state: a decision an agent recorded shows under Needs you until a person decides about it (owner rule 4, Task 17a)", async () => {
+test("state: an agent's decision counts at once: listed under Decided by agents, never under Needs you, until a person confirms or overturns it (promise 3)", async () => {
   const k = await item();
   const d = await k.lk.decide("d1", "email first", "the sms vendor is slow");
-  expect((await k.lk.state()).needsYou.join("\n")).toContain("email first");
-  await k.person.decide(d.id, "agreed", "fine");
-  expect((await k.lk.state()).needsYou.join("\n")).not.toContain("email first");
+  let s = await k.lk.state();
+  expect(s.needsYou.join("\n")).not.toContain("email first");
+  expect(s.agents).toEqual([{ id: d.id, about: "d1", what: "email first", why: "the sms vendor is slow", by: "fixture-agent", at: d.at }]);
+  await k.person.decide(d.id, "confirm", "fine");
+  s = await k.lk.state();
+  expect([s.agents, s.decisions.map(x => x.what)]).toEqual([[], ["email first", "confirm"]]);
 });
-test("state: an agent's decision about an iteration leaves Needs you once that iteration closes; approval names the owner's command", async () => {
+test("state: an agent's decision about an open iteration is listed with the one command that overturns it; approval names the owner's command", async () => {
   const k = kit();
   await k.lk.newItem("Ship the thing", ["one"]);
   const it = await k.lk.startIteration("part");
-  const d = await k.lk.decide(it.id, "email first", "the sms vendor is slow");
+  await k.lk.decide(it.id, "email first", "the sms vendor is slow");
   const s = await k.lk.state();
-  expect(s.needsYou.join("\n")).toContain(`decision ${d.id} by fixture-agent about ${it.id}, for the owner to confirm or overturn (loopkit decide ${d.id} confirm --why <text>): email first`);
-  // In paths the decision's own path says what it is about: no "about 1.1".
-  expect((await k.lk.brief())).toContain("decision 1.1.k1 by fixture-agent, for the owner to confirm or overturn (loopkit decide 1.1.k1 confirm --why <text>): email first");
-  expect(s.needsYou[0]).toBe(`the outcome is not approved (version ${s.outcome.id}): the owner runs loopkit item approve --version ${s.outcome.id}; an agent cannot`);
+  expect(s.needsYou).toEqual([`the outcome is not approved (version ${s.outcome.id}): the owner runs loopkit item approve --version ${s.outcome.id}; an agent cannot`]);
+  const brief = await k.lk.brief();
+  expect(brief).toContain("## Decided by agents, newest first\n- 1.1.k1: email first; why: the sms vendor is slow (by fixture-agent, 1 Dec 00:00); to overturn: loopkit decide 1.1.k1 overturn --why <text>");
+  expect(brief.slice(brief.indexOf("## Decisions"))).not.toContain("email first");   // shown once
   await k.lk.closeIteration("not-used", "dropped");
-  expect((await k.lk.state()).needsYou.join("\n")).not.toContain("email first");
+  expect((await k.lk.state()).agents.map(a => a.what)).toEqual(["email first"]);   // still the owner's to look at: it counted
 });
 test("state: Off course is newest first", async () => {
   const k = await item();

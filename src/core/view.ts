@@ -2,7 +2,7 @@ import { attention } from "./brief";
 import { important, unpinned, type State, type Status } from "./derive";
 import { authorOf, factsOf, type Author, type Facts } from "./evidence";
 import { baselines, counts, findingsOf, type Actor, type Evidence, type Judgement, type LkRecord, type Says } from "./records";
-import { COST_COUNTS, done, findings, judgeName, MARK, RECORDED, reworkRounds, sinceFirst, usd, VOCABULARY, weight } from "./words";
+import { COST_COUNTS, done, findings, judgeName, MARK, OVERTURN, plainReason, RECORDED, reworkRounds, sinceFirst, usd, VOCABULARY, weight } from "./words";
 
 type Who = { kind: Actor["kind"]; name: string };
 export type ViewProvenance = ({ source: string } & Facts) | { source: string; note: string } | "unchecked";
@@ -13,6 +13,7 @@ export type ViewJudgement = { id: string; iteration: string; at: string; by: Who
   status: Judgement["status"]; findings: string[]; extras: string[]; lines: Says[]; evidence: string[]; ms: number;
   costUsd?: number; unpinned?: string; startedBy?: Judgement["startedBy"];
   counted: boolean;   // one its iteration's status is made of; the others are history
+  unaccepted: boolean;   // feedback of a working blueprint not yet accepted: it counts for nothing
   stale: boolean };
 export type ViewIteration = { id: string; title: string; at: string; by: Who; parents: string[]; alternativeTo?: string;
   alternatives: string[]; children: string[]; used: boolean; own: Status; status: Status;
@@ -30,7 +31,8 @@ export type View = {
   withdrawals: State["withdrawals"];    // usage cost taken back, oldest first: by whom, how much, why, when
   usage: { id: string; at: string; by: Who; tokens: number; costUsd: number; corrects?: string; why?: string; withdrawn: boolean }[];   // oldest first
   needsYou: string[]; offCourse: State["offCourse"]; findings: State["findings"];
-  look: string[];                       // evidence to look at again: stale, judged unpinned, provenance in conflict
+  agents: (State["agents"][number] & { overturn: string })[];   // Decided by agents, newest first, each with the command that overturns it
+  look: string[];                      // evidence to look at again: stale, judged unpinned, provenance in conflict
   numbers: {
     outcome: { delivered: number; total: number; label: string };
     time: { hours: number; from?: string; to?: string; label: string };
@@ -70,7 +72,7 @@ function provenanceOf(p: Evidence["provenance"]): ViewProvenance | undefined {
  */
 export function view(state: State, records: LkRecord[]): View {
   const o = state.outcome, n = state.numbers;
-  const counted = new Set(state.iterations.flatMap(i => i.judgements)), stale = new Set(state.stale);
+  const counted = new Set(state.iterations.flatMap(i => i.judgements)), stale = new Set(state.stale), fed = new Set(state.unaccepted);
   const base = baselines(records);   // a base run judged the base, not the work: left out
   const judgements = records.filter((r): r is Judgement => r.kind === "judgement" && !base.has(r.id));
   const evidence = records.filter((r): r is Evidence => r.kind === "evidence");
@@ -89,9 +91,9 @@ export function view(state: State, records: LkRecord[]): View {
       judgements: judgements.filter(j => j.iteration === i.id).map(j => j.id),
       evidence: evidence.filter(e => e.iteration === i.id).map(e => e.id) })),
     judgements: judgements.map(j => ({ id: j.id, iteration: j.iteration, at: j.at, by: who(j.by), judge: { ...j.judge }, name: judgeName(j), status: counts(j),
-      findings: findingsOf(j).map(f => `${weight(f.severity)}${f.text}`), extras: j.extras, lines: j.lines, evidence: j.evidence, ms: j.ms,
+      findings: findingsOf(j).map(f => `${weight(f.severity)}${plainReason(f.text)}`), extras: j.extras, lines: j.lines, evidence: j.evidence, ms: j.ms,
       ...(j.costUsd !== undefined && { costUsd: j.costUsd }), ...(j.unpinned && { unpinned: j.unpinned }), ...(j.startedBy && { startedBy: j.startedBy }),
-      counted: counted.has(j.id), stale: stale.has(j.id) })),
+      counted: counted.has(j.id), unaccepted: fed.has(j.id), stale: stale.has(j.id) })),
     evidence: evidence.map(e => {
       const p = provenanceOf(e.provenance);
       return { id: e.id, iteration: e.iteration, at: e.at, by: who(e.by), what: e.what, address: e.address, hash: e.hash,
@@ -103,6 +105,7 @@ export function view(state: State, records: LkRecord[]): View {
     usage: records.flatMap(r => r.kind === "usage" ? [{ id: r.id, at: r.at, by: who(r.by), tokens: r.tokens, costUsd: r.costUsd,
       ...(r.corrects !== undefined && { corrects: r.corrects }), ...(r.why !== undefined && { why: r.why }), withdrawn: withdrawn.has(r.id) }] : []),
     needsYou: state.needsYou, offCourse: state.offCourse, findings: state.findings, look,
+    agents: state.agents.map(d => ({ ...d, overturn: `loopkit decide ${d.id} ${OVERTURN} --why <text>` })),
     numbers: {
       outcome: { delivered: n.delivered, total: n.total, label: done(n.delivered, n.total) },
       time: { hours: n.hours, ...(records.length && { from: records[0]!.at, to: new Date(Date.parse(records[0]!.at) + n.hours * 3600000).toISOString() }),

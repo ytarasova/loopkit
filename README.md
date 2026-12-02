@@ -94,7 +94,7 @@ to apply to (tdd on a blueprint with no check modules) applies nothing; doctor s
 **The blueprint a change cannot bend.** The blueprint that judges your work is the last one a person accepted by its hash,
 `loopkit decide blueprint accept:<hash> --why <text>`, in any work item of this repo. That acceptance is a record, which
 your change does not edit. Editing `.loopkit/blueprint.json`, to drop a failing module or to point the review at another
-model, changes nothing: the accepted blueprint goes on judging, and Needs you shows one item, `the working blueprint differs
+model, changes nothing that counts: the accepted blueprint goes on judging, and Needs you shows one item, `the working blueprint differs
 from the blueprint in use (drops engine-tests; hash 3f2a…)`, with the command that accepts it. Only a person's decision
 naming that hash makes it the blueprint (an agent's decision does not); a later edit is a new hash and asks again. A new
 work item is judged by the same accepted blueprint. Until a blueprint was ever accepted, the one in use is the blueprint at your
@@ -105,6 +105,16 @@ on its `blueprint in use:` line. The model the review asks is the blueprint in u
 one that cannot be read any more is passed over, and Needs you says so and what judges instead. doctor and the Needs
 you item say where the blueprint in use was accepted (`accepted in <item> as <path>`).
 
+**Feedback before acceptance.** Checks give feedback; they land nothing and lock nothing. So while the working blueprint
+is not the accepted one (nothing accepted yet, or an edit not accepted yet), its own modules run too, beside the blueprint
+in use, in observe: the same triggers, its own model. What they find reaches the worker as any finding does, named
+`not yet accepted` (`engine-tests (not yet accepted): not clean: …`), and is recorded. It counts for nothing: no line is
+delivered by it, no close passes or fails on it. The brief lists it under "Feedback, not yet accepted", the report under
+Verification (`not yet accepted: 1.19: engine-tests: verified`), and the status line marks its verification
+(`verified 2m ago, not yet accepted`) when no accepted check has judged there. A close refused while the working blueprint
+waits says so, with the command that accepts it. A module the working blueprint shares with the one in use, unchanged, runs
+once, as the one in use's. A repo with no accepted blueprint still has its tests run and reported.
+
 **Important, nit, pre-existing.** Each finding has a weight. Only important ones block: they make a judgement count
 as findings for the status, the close, rework and `check`'s exit code. A nit, or a finding that was already there
 before your work, is shown under its word (`pre-existing: (fail) parses dates`) and blocks nothing. When a check module
@@ -114,11 +124,21 @@ even when it could not judge. An `exit-code` module names no failure (its findin
 its findings are always important and it gets no base run. The model review gives each
 finding its weight; a finding recorded before 0.15 reads as important.
 
-**Decisions that stand.** A decision about `blueprint`, `store`, `identity` or `approval` by an agent stays under Needs
-you, even after its iteration closes, until you record a decision about the same subject (to accept a blueprint an agent
-accepted, `loopkit decide blueprint accept:<hash>`). Any other decision an agent records waits there, while its iteration is
-open, until you decide about that decision itself (`loopkit decide <its path> confirm --why <text>`); your other
-records, a decision about the same thing among them, do not answer it. A cost an agent withdraws waits there the same way.
+**Decided by agents.** An agent's decision counts once it is recorded, with its author shown: keeping unasked work,
+rewording a line with its decision, taking back a cost charged twice. None of these waits on you. Each is listed under
+"Decided by agents", newest first, with what was decided, why, by which agent, when, and the one command that undoes it:
+`loopkit decide <its path> overturn --why <text>`. Overturning a withdrawn cost charges it again; overturning kept
+unasked work puts it back under Off course. `loopkit decide <its path> confirm --why <text>` agrees with it. Either way it
+leaves the list and stays under Decisions. Only your decision about that decision answers it; your other records do not.
+Unasked work a review finds is listed under Off course and asks you nothing; an agent's decision about that iteration,
+recorded after the review, keeps it, and it shows under Decided by agents instead until you answer.
+
+**What needs you.** Needs you holds only what a person alone can do: approve the outcome, deliver a line that needs a
+person, accept an edit to the blueprint, and answer a decision that cannot be undone. A decision about `blueprint`,
+`store`, `identity` or `approval` by an agent stays there, even after its iteration closes, until you record a decision
+about the same subject (to accept a blueprint an agent accepted, `loopkit decide blueprint accept:<hash>`). Records
+loopkit cannot read, and a turn charged over the cost limit, are listed there too. The status line's count is this
+list's length, on every surface.
 
 **Who hears what.** After each run loopkit compares a module's judgement with its previous one and says who to tell:
 findings that changed go to the worker (whoever works that iteration, in that folder); a module clean again goes to the

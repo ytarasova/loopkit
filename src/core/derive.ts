@@ -2,8 +2,8 @@ import { authorOf, evidenceUnder, factsOf } from "./evidence";
 import { listed } from "./graph";
 import { capped, TURN_COST_BOUND_USD } from "./judge";
 import { current } from "./outcome";
-import { baselines, counts, findingsOf, rowName, STANDING, subjectOf, blueprintOf, type Close, type Decision, type Evidence, type Iteration, type Judgement, type Line, type LkRecord, type Outcome, type Usage } from "./records";
-import { agentDecision, approved, BLUEPRINT_CHANGED, blueprintDiffers, blueprintLost, judgeName, LINE, overLimit, sameFailure, unasked, usd, VERIFIED, waitsOnPerson, weight, withdrawalToConfirm } from "./words";
+import { baselines, counts, findingsOf, rowName, STANDING, subjectOf, blueprintOf, unaccepted, type Close, type Decision, type Evidence, type Iteration, type Judgement, type Line, type LkRecord, type Outcome, type Usage } from "./records";
+import { agentDecision, approved, BLUEPRINT_CHANGED, blueprintDiffers, blueprintLost, blueprintToAccept, judgeName, LINE, overLimit, OVERTURN, plainReason, removesCharge, sameFailure, usd, VERIFIED, waitsOnPerson, weight } from "./words";
 
 export type Status = "clean" | "findings" | "stale" | "unchecked" | "not-yet";
 // by = the deciding judgement's id; speak = the model and person judgements that speak to it since its text was set,
@@ -16,14 +16,19 @@ export type State = { outcome: Outcome; lines: LineState[]; iterations: IterStat
   decisions: Decision[];                                                  // oldest first, the author in `by`
   findings: { iteration: string; judgement: string; text: string; severity?: "nit" | "pre-existing" }[];   // open findings of counted judgements, newest first; a nit or pre-existing one says its word in text
   notUsed: { iteration: Iteration; why: string }[];                       // closed not-used, with the close's why
-  withdrawals: Withdrawal[];                                              // oldest first
+  withdrawals: Withdrawal[];                                              // oldest first; one a person overturned is not one
   overBound: { id: string; usd: number; bound: number }[];                // usage over the turn-cost bound, not withdrawn
   done: boolean; offCourse: { iteration: string; text: string }[];         // newest first, by the judgement's position
-  needsYou: string[];
+  needsYou: string[];          // what only a person can do: approve the outcome, accept the blueprint, answer what cannot be undone
+  agents: Decided[];           // Decided by agents, newest first: each counts already; a person may confirm or overturn it
+  unaccepted: string[];        // judgements of a working blueprint not accepted: the latest per iteration, judge and module, in store order; they count for nothing
+  pending?: string;            // the working blueprint's hash, when a person has not accepted it
   stale: string[];                                                        // judgements stale now: on an open iteration, evidence moved or went unseen
   numbers: { delivered: number; total: number; rework: { notUsed: number; findingRounds: number }; hours: number; costUsd: number } };
 /** A usage record's cost taken back: by the usage record `id`, of the record `corrects`, with who, why and when. */
 export type Withdrawal = { id: string; corrects: string; usd: number; by: string; why: string; at: string };
+/** What an agent decided, as Decided by agents lists it: the record (a decision, or a usage record taking a cost back), what it is about, what, why, who, when. */
+export type Decided = { id: string; about: string; what: string; why?: string; by: string; at: string };
 export type Now = { hashes: Map<string, string | null>;   // keyed by evidence record id: that evidence's hash now
   blueprint?: string; skipped: number; at: Date;
   differs?: { hash: string; what: string };   // the working blueprint, when it is not the blueprint in use (blueprint.ts used)
@@ -58,7 +63,11 @@ export function derive(records: LkRecord[], now: Now): State {
   const evidence = new Map(records.filter((r): r is Evidence => r.kind === "evidence").map(e => [e.id, e]));
   // A baseline run judges the base, not the iteration it is recorded on: it is left out.
   const base = baselines(records);
-  const judgements = records.filter((r): r is Judgement => r.kind === "judgement" && used.has(r.iteration) && !base.has(r.id));
+  // A judgement taken in observe reports only (§8.15): it counts toward nothing. Those of a working blueprint no person
+  // has accepted are listed as feedback, the latest of each module.
+  const all = records.filter((r): r is Judgement => r.kind === "judgement" && used.has(r.iteration) && !base.has(r.id));
+  const judgements = all.filter(j => j.mode !== "observe");
+  const fed = latest(all.filter(j => unaccepted(j, now.blueprint)), pos);
   // Counted: the latest judgement per iteration, judge kind and row, of the rows in the effective blueprint now. A row
   // dropped from the blueprint, or a judgement on the blueprint itself once the blueprint reads again, is history; one row's run
   // leaves another row's judgement standing.
@@ -132,11 +141,17 @@ export function derive(records: LkRecord[], now: Now): State {
 
   const title = (id: string) => `${id} ${states.get(id)?.iteration.title ?? ""}`;
   const off = (j: Judgement, text: string) => ({ at: at(j.id), iteration: j.iteration, text });
+  // A record is answered by a person's decision after it about that record, or about `also` when given (a standing
+  // subject; the record a withdrawal corrects): never by any other later record of a person's. Overturned: a person's
+  // decision about it says overturn, which undoes it.
+  const answered = (id: string, also?: string) => decisions.some(p => p.by.kind === "person" && at(p.id) > at(id) && (p.about === id || p.about === also));
+  const overturned = (id: string) => decisions.some(p => p.by.kind === "person" && at(p.id) > at(id) && p.about === id && p.what === OVERTURN);
   // A usage record that corrects another withdraws its cost, when it names a usage record of this item not yet
-  // withdrawn and says why (its own why, else a decision about either record). Any other is ignored and shown.
+  // withdrawn and says why (its own why, else a decision about either record), unless a person overturned it: then the
+  // charge stands again. Any other is ignored and shown.
   const withdrawals: Withdrawal[] = [], ignored: { at: number; iteration: string; text: string }[] = [];
   for (const r of records) {
-    if (r.kind !== "usage" || r.corrects === undefined) continue;
+    if (r.kind !== "usage" || r.corrects === undefined || overturned(r.id)) continue;
     const target = byId.get(r.corrects);
     const why = r.why?.trim() || decisions.find(d => d.about === r.corrects || d.about === r.id)?.why?.trim();
     const bad = target?.kind !== "usage" || target.item !== r.item ? "names no usage record of this item"
@@ -144,9 +159,21 @@ export function derive(records: LkRecord[], now: Now): State {
     if (bad) ignored.push({ at: at(r.id), iteration: its[0]?.iteration.id ?? "", text: `usage ${r.id} by ${r.by.name} corrects ${r.corrects}, which ${bad}: ignored` });
     else withdrawals.push({ id: r.id, corrects: r.corrects, usd: (target as Usage).costUsd, by: r.by.name, why: why!, at: r.at });
   }
+  // Promise 3 (owner, 2026-12-02): an agent's decision counts once recorded, its author shown, and waits on no one; until a
+  // person confirms or overturns it, it is listed under Decided by agents. Not a decision about a standing subject: that
+  // one waits under Needs you. A cost an agent took back is decided the same way.
+  const decidedNow = decisions.filter(d => d.by.kind === "agent" && !STANDING.includes(d.about) && !answered(d.id));
+  const agents: Decided[] = [
+    ...decidedNow.map(d => ({ id: d.id, about: d.about, what: d.what, ...(d.why !== undefined && { why: d.why }), by: d.by.name, at: d.at })),
+    ...withdrawals.filter(w => (byId.get(w.id) as Usage).by.kind !== "person" && !answered(w.id, w.corrects))
+      .map(w => ({ id: w.id, about: w.corrects, what: removesCharge(usd(w.usd)), why: w.why, by: w.by, at: w.at })),
+  ].sort((a, b) => at(b.id) - at(a.id));
+  // Unasked work an agent kept, by its decision about the iteration after the review, leaves Off course while that
+  // decision is listed under Decided by agents; once a person answers the decision (an overturn above all), it is back.
+  const kept = (j: Judgement) => decidedNow.some(d => at(d.id) > at(j.id) && [d.about, ...d.links].includes(j.iteration));
   const offCourse = [
     ...ignored,
-    ...counted.filter(j => j.judge.kind === "model").flatMap(j => j.extras.map(x => off(j, `${title(j.iteration)}: unasked: ${x}`))),
+    ...counted.filter(j => j.judge.kind === "model" && !kept(j)).flatMap(j => j.extras.map(x => off(j, `${title(j.iteration)}: unasked: ${x}`))),
     ...counted.flatMap(j => j.lines.filter(s => s.says === "contradicted").map(s => off(j, `${s.id} contradicted by ${judge(j)} on ${title(j.iteration)}`))),
     ...[...used].flatMap(id => {
       const by = new Map<string, Judgement[]>();
@@ -164,38 +191,30 @@ export function derive(records: LkRecord[], now: Now): State {
   const withdrawn = new Set(withdrawals.map(w => w.corrects));
   const bound = now.turnCostBoundUsd ?? TURN_COST_BOUND_USD;
   const suspect = records.filter((r): r is Usage => r.kind === "usage" && !withdrawn.has(r.id) && r.costUsd > bound);
-  // A record is answered by a person's decision after it about that record, or about `also` when given (a standing
-  // subject; the record a withdrawal corrects): never by any other later record of a person's.
-  const answered = (id: string, also?: string) => decisions.some(p => p.by.kind === "person" && at(p.id) > at(id) && (p.about === id || p.about === also));
   // The blueprint changed: from the history, not the last run, since the next run records the new blueprint. The last change
   // is where a check judgement's blueprint differs from the one before it, or the blueprint now from the last; it stands until
   // a person's decision about the blueprint recorded after the last judgement on the old blueprint (which settles every earlier
-  // change). An agent's decision about the blueprint settles nothing.
-  const blueprints = records.filter((r): r is Judgement => r.kind === "judgement" && r.judge.kind === "check" && blueprintOf(r) !== undefined && !base.has(r.id));
+  // change). An agent's decision about the blueprint settles nothing. A run in observe is not the blueprint in use's.
+  const blueprints = records.filter((r): r is Judgement => r.kind === "judgement" && r.judge.kind === "check" && blueprintOf(r) !== undefined
+    && !base.has(r.id) && r.mode !== "observe");
   const before = blueprints.at(-1) && blueprintOf(blueprints.at(-1)!) !== now.blueprint ? blueprints.at(-1) : blueprints.findLast((j, i) => i + 1 < blueprints.length && blueprintOf(blueprints[i + 1]!) !== blueprintOf(j));
+  // Needs you holds only what a person alone can do (owner, 2026-12-02): approve the outcome, deliver a line that needs a
+  // person, accept an edit to the blueprint, and answer a decision about a standing subject (the store's history cannot
+  // be undone); then what loopkit cannot trust: records it cannot read, a turn charged over the limit.
   const needsYou = [
     ...(o.approved ? [] : [`the outcome is not approved (version ${o.id}): the owner runs loopkit item approve --version ${o.id}; an agent cannot`]),
     // A line that waits on a person (rule 8): one row each, with the command that delivers it.
     ...lines.filter(l => l.waits === "person").map(l => waitsOnPerson(l.line.id, l.line.text)),
-    // A decision about a standing subject by anyone but a person, whatever its iteration's state (rule 7); an agent's
-    // decision about anything else while the iteration it is about is open (the one it is about or links, else the
-    // root). Each until a person answers it: a decision about it, or, for a standing subject, about that subject.
-    ...decisions.filter(d => !answered(d.id, STANDING.includes(d.about) ? d.about : undefined) && (STANDING.includes(d.about) ? d.by.kind !== "person"
-      : d.by.kind === "agent" && open.has([d.about, ...d.links].find(x => states.has(x)) ?? iterations[0]?.iteration.id ?? "")))
+    // A decision about a standing subject by anyone but a person, whatever its iteration's state (rule 7), until a
+    // person answers it: a decision about it, or about that subject.
+    ...decisions.filter(d => STANDING.includes(d.about) && d.by.kind !== "person" && !answered(d.id, d.about))
       .map(d => agentDecision(d.id, d.by.name, d.about, d.what)),
-    // A cost withdrawn by anyone but a person, until a person answers it (rule 1: corrections add, never edit).
-    ...withdrawals.filter(w => (byId.get(w.id) as Usage).by.kind !== "person" && !answered(w.id, w.corrects))
-      .map(w => withdrawalToConfirm(w.id, w.by, usd(w.usd), w.why)),
     // One blueprint change is one row: a working blueprint that differs says it (with its hash); else the history's flag.
     ...(now.lost ? [blueprintLost(now.lost.hash, now.lost.judges)] : []),
     ...(now.differs ? [blueprintDiffers(now.differs.what, now.differs.hash, now.accepted)]
       // The history flag clears on a person's decision about the blueprint here, or an acceptance in any item, after the change.
       : before && !decisions.some(d => d.by.kind === "person" && at(d.id) > at(before.id) && d.about === "blueprint")
         && !(now.accepted && Date.parse(now.accepted.at) > Date.parse(before.at)) ? [BLUEPRINT_CHANGED] : []),
-    // Scope guard: unasked work a counted review found on an open iteration puts one question per iteration to the owner,
-    // until a person's decision about it is recorded after the review; once closed, it stays under Off course only. Keyed by iteration.
-    ...new Map(counted.filter(j => j.judge.kind === "model" && j.extras.length && open.has(j.iteration) && !decisions.some(d => d.by.kind === "person"
-      && at(d.id) > at(j.id) && [d.about, ...d.links].includes(j.iteration))).map(j => [j.iteration, unasked(title(j.iteration), j.iteration, j.extras.length)])).values(),
     ...(now.skipped ? [`${now.skipped} unreadable records`] : []),
     ...suspect.map(u => overLimit(u.costUsd, bound)),
   ];
@@ -206,17 +225,17 @@ export function derive(records: LkRecord[], now: Now): State {
   const findings = iterations.filter(i => i.used).flatMap(i => i.judgements)
     .map(id => records[at(id)] as Judgement).filter(j => j.status === "findings")
     .sort((a, b) => at(b.id) - at(a.id))
-    .flatMap(j => findingsOf(j).map(f => ({ iteration: j.iteration, judgement: j.id, text: `${weight(f.severity)}${f.text}`,
+    .flatMap(j => findingsOf(j).map(f => ({ iteration: j.iteration, judgement: j.id, text: `${weight(f.severity)}${plainReason(f.text)}`,
       ...(f.severity && f.severity !== "important" && { severity: f.severity }) })));
   const time = (r?: LkRecord) => r ? Date.parse(r.at) : now.at.getTime();
   return {
-    outcome: o, lines, iterations, findings, done, offCourse, needsYou,
+    outcome: o, lines, iterations, findings, done, offCourse, needsYou, agents, unaccepted: fed.map(j => j.id), ...(now.differs && { pending: now.differs.hash }),
     decisions, withdrawals, overBound: suspect.map(u => ({ id: u.id, usd: u.costUsd, bound })), stale: judgements.filter(stale).map(j => j.id),
     notUsed: iterations.filter(i => i.closed?.as === "not-used").map(i => ({ iteration: i.iteration, why: i.closed!.why ?? "" })),
     numbers: {
       delivered: lines.filter(l => l.status === "delivered").length, total: lines.length,
       rework: { notUsed: iterations.filter(i => i.closed?.as === "not-used").length,
-        findingRounds: records.filter(r => r.kind === "judgement" && !base.has(r.id) && counts(r) === "findings").length },
+        findingRounds: records.filter(r => r.kind === "judgement" && !base.has(r.id) && r.mode !== "observe" && counts(r) === "findings").length },
       hours: (time(done ? records.at(-1) : undefined) - time(records[0])) / 3600000,
       costUsd: records.reduce((n, r) => n + (r.kind === "judgement" || (r.kind === "usage" && !withdrawn.has(r.id)) ? r.costUsd ?? 0 : 0), 0),
     },
@@ -227,19 +246,20 @@ export function derive(records: LkRecord[], now: Now): State {
  * Why the iteration `id` may not close done, as the close says it; none when it may. It may when its derived status is
  * clean: its own counted judgements (a person's that stands over the model's), its parts, and the join judged after
  * they closed. The root also needs every line delivered: once closed it is not judged again, so a line left short
- * could never be delivered.
+ * could never be delivered. A refusal while the working blueprint waits on a person names the acceptance: its modules
+ * gave feedback only.
  */
 export function refusal(s: State, records: LkRecord[], id: string): string[] {
   const it = s.iterations.find(i => i.iteration.id === id)!;
   const short = it.iteration.parents.length ? [] : s.lines.filter(l => l.status !== "delivered").map(l => `${l.line.id}: ${LINE[l.status].word}`);
   if (it.status === "clean" && !short.length) return [];
   const counted = records.filter((r): r is Judgement => r.kind === "judgement" && it.judgements.includes(r.id));
-  const findings = counted.filter(j => counts(j) !== "clean").flatMap(j => findingsOf(j).map(f => `${judge(j)} (${VERIFIED[counts(j)].word}): ${weight(f.severity)}${f.text}`));
+  const findings = counted.filter(j => counts(j) !== "clean").flatMap(j => findingsOf(j).map(f => `${judge(j)} (${VERIFIED[counts(j)].word}): ${weight(f.severity)}${plainReason(f.text)}`));
   if (it.own === "stale") findings.push("stale: evidence judged here has changed since it was added; add it again");
   for (const c of s.iterations.filter(c => it.children.includes(c.iteration.id) && c.status !== "clean"))
     findings.push(`part ${c.iteration.id} ${c.iteration.title}: ${VERIFIED[c.status].word}`);
   if (it.status !== "clean" && !findings.length) findings.push(`the iteration is ${VERIFIED[it.status].word}`);
-  return [...findings, ...short];
+  return [...findings, ...short, ...(s.pending !== undefined ? [blueprintToAccept(s.pending)] : [])];
 }
 
 /** Provenance facts, one a line, when the note is the facts shape; otherwise the note as written, capped. Both traces list these. */

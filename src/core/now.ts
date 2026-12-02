@@ -14,7 +14,7 @@ import { blueprintOf, type Judgement, type LkRecord } from "./records";
  */
 export async function stateOf(ports: Ports, records: LkRecord[], skipped: number, blind?: boolean, inUse?: Used): Promise<State> {
   if (blind ?? !!(await needs(ports.connectors, ["vcs"]))) {
-    const last = records.findLast((r): r is Judgement => r.kind === "judgement" && r.judge.kind === "check" && blueprintOf(r) !== undefined), blueprint = last && blueprintOf(last);
+    const last = records.findLast((r): r is Judgement => r.kind === "judgement" && r.judge.kind === "check" && blueprintOf(r) !== undefined && r.mode !== "observe"), blueprint = last && blueprintOf(last);
     return derive(records, { hashes: new Map(), ...(blueprint !== undefined && { blueprint }), skipped, at: ports.now() });
   }
   const open = new Set(listed(records).filter(i => !i.closed).map(i => i.iteration.id));

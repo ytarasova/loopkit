@@ -1,7 +1,7 @@
 import { important, judge, lineWord, type IterState, type State } from "./derive";
 import { authorOf } from "./evidence";
-import { findingsOf, rowName, type Evidence, type Judgement, type LkRecord } from "./records";
-import { NO_VERDICT, approved, closedAs, decisionLine, done, findings as findingsWord, isDone, LINE, NEEDS_OWNER, removedCharge, TITLE, VERIFIED } from "./words";
+import { counts, findingsOf, rowName, type Evidence, type Judgement, type LkRecord } from "./records";
+import { NO_VERDICT, approved, closedAs, decidedByAgent, decisionLine, done, findings as findingsWord, isDone, LINE, NEEDS_OWNER, plainReason, removedCharge, TITLE, VERIFIED, weight } from "./words";
 
 /** One line, at most 240 characters. */
 const one = (s: string) => {
@@ -16,7 +16,24 @@ const list = (items: string[], n: number, more: string) => !items.length ? ["(no
   : [...items.slice(0, n).map(i => `- ${one(i)}`), ...(items.length > n ? [`- … ${items.length - n} more: ${more}`] : [])];
 const name = (j: Judgement) => judge(j);
 /** One plain line for a judgement that gave no verdict: who, and why without the module's own name in front. */
-const noVerdict = (j: Judgement, why: string) => `${j.iteration}: ${NO_VERDICT} from ${j.judge.kind === "model" ? (rowName(j) === "review" ? "the model review" : `the model review ${rowName(j)}`) : j.judge.kind === "person" ? `your ${rowName(j)}` : `check ${rowName(j)}`}: ${why.startsWith(`${rowName(j)}: `) ? why.slice(rowName(j).length + 2) : why}`;
+const noVerdict = (j: Judgement, why: string) => `${j.iteration}: ${NO_VERDICT} from ${j.judge.kind === "model" ? (rowName(j) === "review" ? "the model review" : `the model review ${rowName(j)}`) : j.judge.kind === "person" ? `your ${rowName(j)}` : `check ${rowName(j)}`}: ${reason(j, why)}`;
+/** A judgement's finding as shown: in plain words, without the module's own name in front. */
+const reason = (j: Judgement, why: string) => plainReason(why.startsWith(`${rowName(j)}: `) ? why.slice(rowName(j).length + 2) : why);
+
+/**
+ * Feedback before acceptance (§8.15): each judgement of the working blueprint no person has accepted, on the open
+ * iterations, newest first: what its module says, its findings in one line. It counts for nothing.
+ */
+export function feedbackOf(state: State, records: LkRecord[]): { judgement: Judgement; text: string }[] {
+  const byId = new Map(records.map(r => [r.id, r])), open = new Set(state.iterations.filter(i => i.used && !i.closed).map(i => i.iteration.id));
+  return state.unaccepted.flatMap(id => { const j = byId.get(id); return j?.kind === "judgement" && open.has(j.iteration) ? [j] : []; }).reverse()
+    .map(j => ({ judgement: j, text: `${j.iteration}: ${name(j)}: ${VERIFIED[counts(j)].word}${j.findings.length ? `: ${findingsOf(j).map(f => `${weight(f.severity)}${reason(j, f.text)}`).join("; ")}` : ""}` }));
+}
+export const feedbackLines = (state: State, records: LkRecord[]) => feedbackOf(state, records).map(f => f.text);
+/** Decided by agents, as the brief and the report list it: each decision with the one command that overturns it. */
+export const agentLines = (state: State) => state.agents.map(decidedByAgent);
+/** The ids listed under Decided by agents: the decisions section leaves them out, so each shows once. */
+export const decidedIds = (state: State) => new Set(state.agents.map(d => d.id));
 
 /**
  * What asks for attention on the open iterations: the open findings and what is unchecked, newest judgement first; and
@@ -43,8 +60,8 @@ export function attention(state: State, records: LkRecord[]): { findings: string
 }
 
 /** The brief's sections in order, and each list's cap: the brief and the brief's screen both read them. */
-export const BRIEF_ORDER = ["ask", "done", "needs", "offCourse", "where", "findings", "look", "decisions", "recent", "notUsed", "continue"] as const;
-export const BRIEF_CAPS = { ask: 10, done: 20, needs: 8, offCourse: 5, under: 5, also: 8, findings: 15, look: 8, decisions: 10, recent: 5, notUsed: 8 };
+export const BRIEF_ORDER = ["ask", "done", "needs", "agents", "offCourse", "where", "findings", "unaccepted", "look", "decisions", "recent", "notUsed", "continue"] as const;
+export const BRIEF_CAPS = { ask: 10, done: 20, needs: 8, agents: 8, offCourse: 5, under: 5, also: 8, findings: 15, unaccepted: 8, look: 8, decisions: 10, recent: 5, notUsed: 8 };
 /** How to continue: each command and what it does. */
 export const CONTINUE: [string, string][] = [
   ["loopkit evidence add <address>", "the work, at a fixed version where it has one"],
@@ -98,20 +115,22 @@ export function brief(state: State, records: LkRecord[], focused?: string): stri
 
   const recent = state.iterations.filter(i => i.closed?.as === "done").sort((a, b) => (pos.get(b.closed!.id) ?? -1) - (pos.get(a.closed!.id) ?? -1));
   // A withdrawal is shown while recent: until a person records anything after it.
-  const seen = records.findLastIndex(r => r.by.kind === "person");
-  const withdrawn = state.withdrawals.filter(w => (pos.get(w.id) ?? -1) > seen).reverse().map(withdrew);
+  const seen = records.findLastIndex(r => r.by.kind === "person"), listed = decidedIds(state);
+  const withdrawn = state.withdrawals.filter(w => (pos.get(w.id) ?? -1) > seen && !listed.has(w.id)).reverse().map(withdrew);
   const offIts = new Set(state.offCourse.slice(C.offCourse).map(x => x.iteration)).size;
   const asked = o.ask.split("\n");
   const sections: Record<typeof BRIEF_ORDER[number], string[]> = {
     ask: [`## ${TITLE.ask}`, ...asked.slice(0, C.ask).map(l => l.slice(0, 240)), ...(asked.length > C.ask ? ["… (loopkit item show)"] : [])],
     done: [`## ${TITLE.done}`, ...list(state.lines.map(l => `${l.line.id} ${l.line.text}: ${lineWord(l.status)}`), C.done, "loopkit trace")],
     needs: [`## ${NEEDS_OWNER}`, ...list(state.needsYou, C.needs, REPORT)],
+    agents: [`## ${TITLE.agents}, newest first`, ...list(agentLines(state), C.agents, REPORT)],
     offCourse: [`## ${TITLE.offCourse}, newest first`, ...list(state.offCourse.slice(0, C.offCourse).map(x => x.text), C.offCourse, REPORT),
       ...(offIts ? [`- … ${state.offCourse.length - C.offCourse} more across ${offIts} iterations: ${REPORT}`] : [])],
     where: [`## ${TITLE.where}`, ...where],
     findings: [`## ${TITLE.findings}, newest first`, ...list(findings, C.findings, REPORT)],
+    unaccepted: [`## ${TITLE.unaccepted}, newest first`, ...list(feedbackLines(state, records), C.unaccepted, REPORT)],
     look: ["## Evidence to look at again", ...list(look, C.look, REPORT)],
-    decisions: [`## ${TITLE.decisions}, newest first`, ...list([...withdrawn, ...[...state.decisions].reverse().map(decisionLine)], C.decisions, REPORT)],
+    decisions: [`## ${TITLE.decisions}, newest first`, ...list([...withdrawn, ...[...state.decisions].reverse().filter(d => !listed.has(d.id)).map(decisionLine)], C.decisions, REPORT)],
     recent: [`## ${TITLE.recent}, done`, ...list(recent.map(i => `${i.iteration.id} ${i.iteration.title}: ${i.closed!.why ?? ""}`), C.recent, "loopkit iter list")],
     notUsed: [`## ${TITLE.notUsed}`, ...list(state.notUsed.map(n => `${n.iteration.id} ${n.iteration.title}: ${n.why}`), C.notUsed, "loopkit trace")],
     continue: [`## ${TITLE.continue}`, ...CONTINUE.map(([c, t]) => `${c.padEnd(40)}${t}`)],

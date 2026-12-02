@@ -31,8 +31,8 @@ export type Screen = {
 };
 /**
  * The status line's facts, from the state. `check`: the focused work's verification, from the check judgements counted
- * on it (none: undefined); "running" is the host's word while a check runs. etaMs is undefined with too little data;
- * times are in milliseconds.
+ * on it (none: undefined); "running" is the host's word while a check runs; accepted false: none counts there, and
+ * these are a working blueprint's not yet accepted. etaMs is undefined with too little data; times are in milliseconds.
  */
 export type StatusFacts = {
     delivered: number;
@@ -45,6 +45,7 @@ export type StatusFacts = {
     check?: {
         status: "clean" | "findings" | "unchecked" | "running";
         at: string;
+        accepted?: false;
     };
     etaMs?: number;
     done: boolean;
@@ -98,10 +99,13 @@ export declare function eta(state: State, records: LkRecord[]): number | undefin
  * verification. Evidence identity: a check counts for the focused work (else the root) only as derive counts it there,
  * on that work's evidence now. A check whose evidence moved since, or one taken in another working copy (whose whole
  * state hashes differently here), is stale: unchecked for this work. A finding on the work, a check's or a review's,
- * is not verified.
+ * is not verified. With no check counted there, the checks of a working blueprint not yet accepted say it, marked so.
  */
 export declare function statusFacts(state: State, records: LkRecord[], focused: string | undefined): StatusFacts;
-/** The focused work's verification as the status line says it: verified 2m ago, verifying…, or not verified. */
+/**
+ * The focused work's verification as the status line says it: verified 2m ago, verifying…, or not verified; from the
+ * checks of a working blueprint not yet accepted, marked so ("verified 2m ago, not yet accepted").
+ */
 export declare function verification(s: StatusFacts, now: number): {
     text: string;
     state: "verified" | "verifying" | "not-verified";

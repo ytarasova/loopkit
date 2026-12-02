@@ -44,6 +44,9 @@ export type State = {
         text: string;
     }[];
     needsYou: string[];
+    agents: Decided[];
+    unaccepted: string[];
+    pending?: string;
     stale: string[];
     numbers: {
         delivered: number;
@@ -63,6 +66,15 @@ export type Withdrawal = {
     usd: number;
     by: string;
     why: string;
+    at: string;
+};
+/** What an agent decided, as Decided by agents lists it: the record (a decision, or a usage record taking a cost back), what it is about, what, why, who, when. */
+export type Decided = {
+    id: string;
+    about: string;
+    what: string;
+    why?: string;
+    by: string;
     at: string;
 };
 export type Now = {
@@ -98,7 +110,8 @@ export declare function derive(records: LkRecord[], now: Now): State;
  * Why the iteration `id` may not close done, as the close says it; none when it may. It may when its derived status is
  * clean: its own counted judgements (a person's that stands over the model's), its parts, and the join judged after
  * they closed. The root also needs every line delivered: once closed it is not judged again, so a line left short
- * could never be delivered.
+ * could never be delivered. A refusal while the working blueprint waits on a person names the acceptance: its modules
+ * gave feedback only.
  */
 export declare function refusal(s: State, records: LkRecord[], id: string): string[];
 /** Provenance facts, one a line, when the note is the facts shape; otherwise the note as written, capped. Both traces list these. */

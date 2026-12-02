@@ -1,8 +1,21 @@
 import { type IterState, type State } from "./derive";
-import { type LkRecord } from "./records";
+import { type Judgement, type LkRecord } from "./records";
 import { removedCharge } from "./words";
 /** A withdrawal as the report, the brief and the terminal show it: a removed charge. */
 export declare const withdrew: typeof removedCharge;
+/**
+ * Feedback before acceptance (§8.15): each judgement of the working blueprint no person has accepted, on the open
+ * iterations, newest first: what its module says, its findings in one line. It counts for nothing.
+ */
+export declare function feedbackOf(state: State, records: LkRecord[]): {
+    judgement: Judgement;
+    text: string;
+}[];
+export declare const feedbackLines: (state: State, records: LkRecord[]) => string[];
+/** Decided by agents, as the brief and the report list it: each decision with the one command that overturns it. */
+export declare const agentLines: (state: State) => string[];
+/** The ids listed under Decided by agents: the decisions section leaves them out, so each shows once. */
+export declare const decidedIds: (state: State) => Set<string>;
 /**
  * What asks for attention on the open iterations: the open findings and what is unchecked, newest judgement first; and
  * evidence to look at again: stale judgements, work judged unpinned, and provenance that conflicts with the records.
@@ -12,15 +25,17 @@ export declare function attention(state: State, records: LkRecord[]): {
     look: string[];
 };
 /** The brief's sections in order, and each list's cap: the brief and the brief's screen both read them. */
-export declare const BRIEF_ORDER: readonly ["ask", "done", "needs", "offCourse", "where", "findings", "look", "decisions", "recent", "notUsed", "continue"];
+export declare const BRIEF_ORDER: readonly ["ask", "done", "needs", "agents", "offCourse", "where", "findings", "unaccepted", "look", "decisions", "recent", "notUsed", "continue"];
 export declare const BRIEF_CAPS: {
     ask: number;
     done: number;
     needs: number;
+    agents: number;
     offCourse: number;
     under: number;
     also: number;
     findings: number;
+    unaccepted: number;
     look: number;
     decisions: number;
     recent: number;

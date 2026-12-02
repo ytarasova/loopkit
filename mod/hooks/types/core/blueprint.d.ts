@@ -46,7 +46,8 @@ type BlueprintText = {
  * accepted by hash (`decide blueprint accept:<hash>`), in any work item of the repo, that can still be read. base: the
  * base's, when no blueprint was ever accepted (null when the base has none). work: the working folder's, when neither is
  * known. `differs`: the working blueprint when it is not the one used: its hash ("none" when the working folder has
- * none) and what it changes against the one used, in one line. An agent's decision changes nothing.
+ * none) and what it changes against the one used, in one line; `working`, its modules then, which run in observe
+ * (`feedback`). An agent's decision changes nothing.
  * accepted, when the blueprint in use is an accepted one: when and where it was accepted, the item and the decision's path.
  * lost: the newest accepted hash whose blueprint cannot be read, when one was passed over: never silent.
  * unread: each work item whose acceptances could not be read, with why (the others still count): never silent.
@@ -58,6 +59,7 @@ export type Used = {
         hash: string;
         what: string;
     };
+    working?: Blueprint;
     accepted?: Accepted & {
         item: string;
     };
@@ -92,6 +94,12 @@ export declare function used(artifacts: Pick<Artifacts, "config">, accepts: () =
     value?: Accepted[];
     why?: string;
 }[]>, styles?: Style[]): Promise<Used>;
+/**
+ * Feedback before acceptance (§8.15): the working blueprint's modules that run beside the blueprint in use until a
+ * person accepts it, each in observe (one that is off stays off). A module the blueprint in use has the same, with the
+ * same model where it asks one (`asksModel`), and a refusal it has too, are its own and run once, as its.
+ */
+export declare function feedback(inUse: Blueprint, working: Blueprint, asksModel: (r: Row) => boolean): Blueprint;
 /** Whether a row bears on this work: it has no `when`, or one of its patterns matches a changed path. */
 export declare const applies: (row: Pick<Row, "when">, changed: string[]) => boolean;
 /** The blueprint when the blueprint cannot be read (`why`): the implied review row, and the blueprint refused as a whole. */
