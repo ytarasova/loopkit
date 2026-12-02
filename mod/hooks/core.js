@@ -1783,6 +1783,7 @@ async function needs(connectors, kinds2) {
   }
   return;
 }
+var boundTo = (connectors, f) => connectors.map((c) => c.kind === "model" ? { ...c, check: () => c.check(f.model ?? { argv: [] }) } : c);
 var once = (connectors) => connectors.map((c) => {
   let r;
   return { ...c, check: () => r ??= checked(c) };
@@ -1791,7 +1792,7 @@ var kindsOf = (m) => m.needs({ name: m.name, uses: m.name, on: [], mode: "enforc
 async function doctorRows(connectors, modules, floor2, hosts) {
   const fired = hosts && new Set([...CORE_FIRES, ...hosts.flatMap((h) => h.fires)]);
   const on = (t) => fired && !fired.has(t.on) ? `${t.on} (${NO_HOST})` : t.on;
-  const each = once(connectors);
+  const each = once(boundTo(connectors, floor2));
   await Promise.all(each.map((c) => c.check()));
   const rows = [];
   for (const c of each) {
@@ -2192,7 +2193,17 @@ ${p.row.name}`;
   try {
     const { records, skipped } = await ports.store.read(where2.item);
     const on = iterationFor(records, where2.iteration);
-    const out = await run(ports, { item: where2.item, records, skipped, on, ...f.hash !== undefined && { hash: f.hash }, ...f.model && { model: f.model }, fired, changed: changed2, connectors }, going.map((t) => t.p));
+    const out = await run(ports, {
+      item: where2.item,
+      records,
+      skipped,
+      on,
+      ...f.hash !== undefined && { hash: f.hash },
+      ...f.model && { model: f.model },
+      fired,
+      changed: changed2,
+      connectors: connectors.map((c, i) => c.kind === "model" ? once(boundTo([ports.connectors[i]], f))[0] : c)
+    }, going.map((t) => t.p));
     return { ...out, deliver: deliveries(out.records, out.fresh), ...vcs && { blind: true } };
   } finally {
     for (const t of going)
@@ -4257,8 +4268,8 @@ function agentCliModel(proc, argv) {
         throw new Error(`model exited ${r.code}: ${short2(r.stderr) || "(no output)"}`);
       return answer(r.stdout);
     },
-    async check() {
-      const a = await argv();
+    async check(model) {
+      const a = model?.argv ?? await argv();
       if (!a.length)
         return { ok: false, detail: "no model configured" };
       const r = await proc.run([a[0], "--version"], { timeoutMs: 15000 });

@@ -9,6 +9,8 @@ export declare function checked(c: Connector): Promise<ConnectorCheck>;
  * kind and the one connector of it by name. Undefined when all have one.
  */
 export declare function needs(connectors: Connector[], kinds: ReturnType<Module["needs"]>): Promise<string | undefined>;
+/** The connectors as a floor uses them: a model connector checks the model that floor names (none: no model). */
+export declare const boundTo: (connectors: Connector[], f: Pick<Floor, "model">) => Connector[];
 /** The connectors with each check run at most once, however many times it is asked. */
 export declare const once: (connectors: Connector[]) => Connector[];
 export type Doctor = {

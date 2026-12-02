@@ -1,4 +1,4 @@
-import { needs, once } from "./connectors";
+import { boundTo, needs, once } from "./connectors";
 import { deliveries, type Delivery } from "./deliver";
 import { iterationFor } from "./evidence";
 import { applies, CHECK_ON, floor, FLOOR_ROW, unread, used, type Floor } from "./floor";
@@ -114,7 +114,9 @@ export async function fire(ports: Ports, where: Focus, fired: Fired): Promise<Fi
   try {
     const { records, skipped } = await ports.store.read(where.item);
     const on = iterationFor(records, where.iteration);
-    const out = await run(ports, { item: where.item, records, skipped, on, ...(f.hash !== undefined && { hash: f.hash }), ...(f.model && { model: f.model }), fired, changed, connectors },
+    const out = await run(ports, { item: where.item, records, skipped, on, ...(f.hash !== undefined && { hash: f.hash }), ...(f.model && { model: f.model }), fired, changed,
+      // a model connector checks the model the floor in use names (connectors.ts boundTo); the others as checked above
+      connectors: connectors.map((c, i) => c.kind === "model" ? once(boundTo([ports.connectors[i]!], f))[0]! : c) },
       going.map(t => t.p));
     return { ...out, deliver: deliveries(out.records, out.fresh), ...(vcs && { blind: true }) };
   } finally {

@@ -273,6 +273,19 @@ test("floor: the review asks the model the floor in use names, read from the wor
   expect(k.world.models).toEqual([["work-model"], ["base-model"]]);
 });
 
+test("floor: the model's health is that of the model the floor in use names: removing it from the working blueprint changes nothing", async () => {
+  const k = kit();
+  const at = k.world.connectors.findIndex(c => c.kind === "model");
+  k.world.connectors[at] = { name: "cli", kind: "model", check: async m => m?.argv.length ? { ok: true, detail: `runs ${m.argv[0]}` } : { ok: false, detail: "no model configured" } };
+  k.world.base = new Map([[CONFIG, JSON.stringify({ model: { argv: ["base-model"] } })]]); k.files.set(CONFIG, JSON.stringify({}));
+  k.files.set("spec.md", "v1");
+  await k.lk.newItem("ask", ["one"]);
+  await k.lk.addEvidence("spec.md");
+  expect((await k.lk.modelReview()).status).not.toBe("unchecked");
+  expect(k.world.models).toEqual([["base-model"]]);
+  expect((await runCommand(k.lk, ["doctor"])).text).toContain("model cli: ok: runs base-model");
+});
+
 test("page: a base run is left out of the judgements and the timeline", async () => {
   const k = await based();
   k.world.run = FAIL("(fail) old"); k.world.baseRun = FAIL("(fail) old");

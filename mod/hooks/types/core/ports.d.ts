@@ -67,7 +67,9 @@ export type ConnectorCheck = {
 export interface Connector {
     name: string;
     kind: string;
-    check(): Promise<ConnectorCheck>;
+    check(model?: {
+        argv: string[];
+    }): Promise<ConnectorCheck>;
 }
 export interface Model {
     ask(prompt: string, model?: {

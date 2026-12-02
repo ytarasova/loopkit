@@ -35,7 +35,9 @@ export interface Artifacts {
 // Every driven adapter is a connector: an external system or tool loopkit talks to. kind is open ("store", "vcs",
 // "provenance", "process", "model", ...). A module needing one that is missing or unhealthy is unchecked, never clean.
 export type ConnectorCheck = { ok: boolean; version?: string; detail: string };
-export interface Connector { name: string; kind: string; check(): Promise<ConnectorCheck> }
+// check: a connector's health. A model connector is given the model setting of the floor in use (connectors.ts boundTo),
+// so its health is that of the model the review will ask.
+export interface Connector { name: string; kind: string; check(model?: { argv: string[] }): Promise<ConnectorCheck> }
 // model: the setting of the floor in use (its blueprint's model), which the runner gives; absent: the adapter's own
 export interface Model { ask(prompt: string, model?: { argv: string[] }): Promise<{ text: string; costUsd?: number }> }
 // unnamed: its findings speak of the run as a whole (an exit code and the last lines), not one failure each, so none can

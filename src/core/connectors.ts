@@ -25,6 +25,10 @@ export async function needs(connectors: Connector[], kinds: ReturnType<Module["n
   return undefined;
 }
 
+/** The connectors as a floor uses them: a model connector checks the model that floor names (none: no model). */
+export const boundTo = (connectors: Connector[], f: Pick<Floor, "model">): Connector[] =>
+  connectors.map(c => c.kind === "model" ? { ...c, check: () => c.check(f.model ?? { argv: [] }) } : c);
+
 /** The connectors with each check run at most once, however many times it is asked. */
 export const once = (connectors: Connector[]): Connector[] =>
   connectors.map(c => { let r: Promise<ConnectorCheck> | undefined; return { ...c, check: () => r ??= checked(c) }; });
@@ -51,7 +55,7 @@ const kindsOf = (m: Module) => m.needs({ name: m.name, uses: m.name, on: [], mod
 export async function doctorRows(connectors: Connector[], modules: Module[], floor: Floor, hosts?: Host[]): Promise<Omit<Doctor, "authorship" | "floor"> & { once: Connector[] }> {
   const fired = hosts && new Set([...CORE_FIRES, ...hosts.flatMap(h => h.fires)]);
   const on = (t: Trigger) => fired && !fired.has(t.on) ? `${t.on} (${NO_HOST})` : t.on;
-  const each = once(connectors);
+  const each = once(boundTo(connectors, floor));   // the model the floor names
   await Promise.all(each.map(c => c.check()));   // all at the same time, not one after another
   const rows: Doctor["connectors"] = [];
   for (const c of each) {

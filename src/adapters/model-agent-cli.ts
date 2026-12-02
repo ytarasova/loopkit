@@ -33,9 +33,9 @@ function answer(stdout: string): { text: string; costUsd?: number } {
 }
 
 /**
- * A model reached through an agent CLI run non-interactively: the argv the ask gives (the floor in use's), else `argv`
+ * A model reached through an agent CLI run non-interactively: the argv the ask (or the check) gives, the floor in use's, else `argv`
  * (read at each use), with the prompt appended as the last argument, or on stdin when it is too long for one. Empty
- * argv: no model configured. A connector of kind "model": healthy when `argv`'s program runs.
+ * argv: no model configured. A connector of kind "model": healthy when that program runs.
  */
 export function agentCliModel(proc: Proc, argv: () => Promise<string[]>): Model & Connector {
   const configured = async (given?: string[]) => {
@@ -53,8 +53,8 @@ export function agentCliModel(proc: Proc, argv: () => Promise<string[]>): Model 
       if (r.code !== 0 && !r.stdout.trim()) throw new Error(`model exited ${r.code}: ${short(r.stderr) || "(no output)"}`);
       return answer(r.stdout);
     },
-    async check() {
-      const a = await argv();
+    async check(model) {
+      const a = model?.argv ?? await argv();
       if (!a.length) return { ok: false, detail: "no model configured" };
       const r = await proc.run([a[0]!, "--version"], { timeoutMs: 15000 });
       return r.code === 0 ? { ok: true, version: r.stdout.trim(), detail: `runs ${a[0]} non-interactively` }
