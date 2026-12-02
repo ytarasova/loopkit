@@ -1,7 +1,7 @@
 import { important, judge, lineWord, type IterState, type State } from "./derive";
 import { authorOf } from "./evidence";
 import { findingsOf, type Evidence, type Judgement, type LkRecord } from "./records";
-import { approved, closedAs, decisionLine, done, findings as findingsWord, isDone, LINE, NEEDS_OWNER, removedCharge, TITLE, VERIFIED } from "./words";
+import { NO_VERDICT, approved, closedAs, decisionLine, done, findings as findingsWord, isDone, LINE, NEEDS_OWNER, removedCharge, TITLE, VERIFIED } from "./words";
 
 /** One line, at most 240 characters. */
 const one = (s: string) => {
@@ -27,7 +27,7 @@ export function attention(state: State, records: LkRecord[]): { findings: string
   const counted = open.flatMap(i => i.judgements.flatMap(id => { const j = byId.get(id); return j?.kind === "judgement" ? [j] : []; }));
   const findings = [
     ...state.findings.map(x => ({ at: pos.get(x.judgement) ?? -1, text: `${x.iteration}: ${x.text}` })),
-    ...counted.filter(j => j.status === "unchecked").flatMap(j => findingsOf(j).map(f => ({ at: pos.get(j.id) ?? -1, text: `${j.iteration}: unchecked, ${name(j)}: ${f.text}` }))),
+    ...counted.filter(j => j.status === "unchecked").flatMap(j => findingsOf(j).map(f => ({ at: pos.get(j.id) ?? -1, text: `${j.iteration}: ${NO_VERDICT}, ${name(j)}: ${f.text}` }))),
   ].sort((a, b) => b.at - a.at).map(x => x.text);
   const latest = new Map<string, Evidence>();
   for (const r of records) if (r.kind === "evidence") latest.set(r.address, r);

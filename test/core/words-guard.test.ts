@@ -58,3 +58,26 @@ test("blueprint: the rows list is `modules`; `verification` and the oldest name 
   for (const key of ["modules", "verification", "floor"]) expect(parseConfig(JSON.stringify({ [key]: row })).modules).toEqual(row);
   expect(parseConfig(JSON.stringify({ modules: "x" })).unreadable).toBe("modules is not a list");
 });
+
+test("words: loopkit's own words in live brief, doctor, item show and report (record text written by people or agents is outside this guard)", async () => {
+  const k = kit();
+  k.files.set(".loopkit/blueprint.json", BLUEPRINT); k.files.set("src/a.ts", "1");
+  await k.lk.newItem("an ask", ["a line"]);
+  await runCommand(k.lk, ["evidence", "add", "src/a.ts"]);
+  k.world.answer = new Error("model timed out");   // the model review gives no verdict
+  await runCommand(k.lk, ["review", "--model"]);
+  await k.lk.check();
+  const live = async () => (await Promise.all([["brief"], ["doctor"], ["item", "show"], ["report"], ["report", "--summary"]].map(a => runCommand(k.lk, a)))).map(r => r.text);
+  const check = async () => {
+    for (const t of await live()) {
+      expect(t).not.toMatch(floor);
+      // A review is never a check and never "unchecked": no line that names a review says so.
+      for (const line of t.split("\n")) if (/review/i.test(line)) expect(line).not.toMatch(/unchecked/i);
+    }
+  };
+  await check();
+  expect((await live())[0]).toContain("no verdict");
+  k.world.connectors.splice(k.world.connectors.findIndex(c => c.kind === "model"), 1);   // no model: the review module cannot run
+  await check();
+  expect((await live())[1]).toContain("module review: no verdict:");
+});

@@ -3,7 +3,7 @@ import { acceptancesIn, activeBlueprint, unread, used, type Blueprint } from "./
 import { CORE_FIRES, type Host } from "./host";
 import type { Module, Trigger } from "./module";
 import type { Connector, ConnectorCheck, Ports } from "./ports";
-import { blueprintFrom, hostSays, NO_HOST } from "./words";
+import { blueprintFrom, hostSays, NO_HOST, NO_VERDICT } from "./words";
 
 /** A connector's check; a check that throws is unhealthy, with its message as the detail. */
 export async function checked(c: Connector): Promise<ConnectorCheck> {
@@ -103,9 +103,9 @@ export async function doctor(ports: Ports, item: () => Promise<string | undefine
 /** One line per connector, then one per module, one per host in use, where the blueprint comes from, one per blueprint row, then the authorship counts. */
 export const doctorText = (d: Doctor) => [
   ...d.connectors.map(c => `${c.kind} ${c.name}: ${c.ok ? "ok" : "not ok"}${c.version ? ` ${c.version}` : ""}: ${c.detail}; used by ${c.users.join(", ") || "none"}`),
-  ...d.modules.map(m => `module ${m.name}: ${m.why ? `unchecked: ${m.why}` : "ok"}`),
+  ...d.modules.map(m => `module ${m.name}: ${m.why ? `${NO_VERDICT}: ${m.why}` : "ok"}`),
   ...d.hosts.map(h => `host ${h.name}: ${hostSays(h)}`),
   ...d.styles.map(s => `style ${s}`),
   `blueprint in use: ${d.blueprint}`,
-  ...d.rows.map(r => `row ${r.name}: ${r.engaged ? `${r.engaged}: ${r.why ? `unchecked: ${r.why}` : "ok"}` : `refused: ${r.why}`}`),
+  ...d.rows.map(r => `row ${r.name}: ${r.engaged ? `${r.engaged}: ${r.why ? `${NO_VERDICT}: ${r.why}` : "ok"}` : `refused: ${r.why}`}`),
   d.authorship].join("\n");

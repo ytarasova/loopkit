@@ -32,7 +32,7 @@ press Enter on it yourself. A link you click in the transcript counts as your ow
 model-written `/loopkit item approve ...` approves as you: read the command before you click it.
 
 At each turn end the mod runs the checks whose files changed. A check already judged on the same working state and
-config is not run again. An unchecked one (its tool missing, or it timed out) runs again at every turn end until it is
+config is not run again. One with no verdict (its tool missing, or it timed out) runs again at every turn end until it is
 fixed.
 
 ## Using loopkit 0.15
@@ -79,8 +79,8 @@ The older `checks` list still reads: each entry is a `check` row on `turn-end` a
 `review --model` and `review --person` answer it, and another row using `review` with no `with.angle` is refused. A row whose `when`
 matches no changed path is not run and its earlier judgement no longer counts. A row that already judged what it
 would see now is not run again: `review --model` on unchanged evidence and lines gives the judgement already there.
-A row that is not well formed is refused alone: it is judged unchecked, naming why, and the other rows still run. Check tools: `bun-test`, `exit-code` (clean on exit 0) and `result-json` (the
-program prints `{ "status": "clean" | "findings" | "unchecked", "findings": [...] }`).
+A row that is not well formed is refused alone: it gives no verdict, naming why, and the other rows still run. Check tools: `bun-test`, `exit-code` (clean on exit 0) and `result-json` (the
+program prints `{ "status": "clean" | "findings" | "unchecked" (no verdict), "findings": [...] }`).
 
 A row runs at most once at a time on an iteration (one worker works an iteration, in one working folder; two folders
 on one iteration are not supported), within one loopkit process; triggers that arrive while it runs fold into one
@@ -201,7 +201,7 @@ GIT_AI_RELEASE_TAG=v1.7.7 bash install.sh
 `loopkit review --model`, and every `loopkit iter close --done`, asks a model to judge the iteration's evidence against
 the ask and the done-when lines. The model is an agent CLI run non-interactively, named by `model.argv` in
 `.loopkit/blueprint.json`; the prompt is added as the last argument, or sent on stdin when it is over 100 KB. With no
-`model.argv`, every model review is `unchecked`.
+`model.argv`, every model review gives no verdict.
 
 - **Claude Code**, with no tools and a spending cap per review:
 

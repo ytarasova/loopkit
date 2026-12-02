@@ -26,7 +26,7 @@ export function kit(opts: { page?: Ports["page"]; modules?: Module[]; deadline?:
   const files = new Map<string, string>();
   const world = { unpinned: undefined as string | undefined, run: PASS, answer: says({}) as string | Error, note: undefined as string | undefined,
     wrote: undefined as "agent" | "human" | undefined, written: new Map<string, string>(), prompts: [] as string[], models: [] as string[][],   // models: the argv each ask was given (the blueprint in use's)
-    // The work's base: its files (undefined: no base is known, so the working blueprint is the blueprint), what a run on it
+    // The work's base: its files (undefined: no base is known, so the working blueprint is the one in use), what a run on it
     // answers, and how many runs it has had.
     base: undefined as Map<string, string> | undefined, baseRun: PASS, baseRuns: 0, connectors: [memoryStoreConnector(), healthy("fake", "process"), healthy("fake", "vcs"), healthy("fake", "tool"), healthy("fake", "model")] as Connector[] };
   const store = memoryStore(), blobs = new Map<string, string>();

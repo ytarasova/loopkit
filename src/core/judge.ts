@@ -5,7 +5,7 @@ import { type Decision, type Evidence, type Judgement, type Outcome } from "./re
 
 export type CheckRow = { name: string; tool: string; run: string[]; when: string[]; timeoutMs?: number };  // tool names a key of ports.readers
 // turnCostBoundUsd: one turn costing more than this is recorded but shown under Needs you (default TURN_COST_BOUND_USD).
-// blueprint: the blueprint's rows as written, read by activeBlueprint(); refused: each check row not usable, refused alone.
+// modules: the blueprint's rows as written, read by activeBlueprint(); refused: each check row not usable, refused alone.
 // styles: the names of the styles the project opts into.
 export type Config = { checks: CheckRow[]; model: { argv: string[] }; turnCostBoundUsd?: number;
   modules?: unknown[]; styles?: string[]; refused?: { name: string; why: string }[] };
@@ -18,7 +18,7 @@ const isRow = (r: Record<string, unknown>) => typeof r.name === "string" && type
   && strings(r.run, true) && strings(r.when) && (r.timeoutMs === undefined || (typeof r.timeoutMs === "number" && r.timeoutMs > 0));
 
 /**
- * The one reader of the blueprint config. Null (no config) gives no checks and no model. Empty or unparseable text, or a
+ * The one reader of the blueprint file. Null (no config) gives no checks and no model. Empty or unparseable text, or a
  * part that is not of its type, gives no checks, no model and `unreadable`, the reason, so the caller can judge it
  * unchecked. A malformed check row is refused alone: it is left out of `checks` and named in `refused`.
  */

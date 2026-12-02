@@ -21,11 +21,11 @@ const USAGE = `loopkit commands. A <${PATH_WORD.word}> is ${PATH_WORD.means}:
   iter close [<path>] --done | --not-used --why <text>   (--done first runs check and review --model)
   iter list
   evidence add <address> [--note <text>]
-  check                        (exits 1 any findings, else 2 any unchecked, else 0)
+  check                        (exits 1 any findings, else 2 any no verdict, else 0)
   run <row>                    (one blueprint row, asked for; exits as check does)
   fire <trigger> [--paths <a,b>] [--steps <n>]   (what a host reports: turn-end, change, steps or any name; prints
                                the judgements and what goes to whom as JSON, { judged, deliver }; exits 0 once fired)
-  review --model               (exits 1 findings, 2 unchecked, else 0)
+  review --model               (exits 1 findings, 2 no verdict, else 0)
   review --person [--findings <text>]... [--delivered <ids>] [--contradicted <ids>]   (ids: d1,d2)
   trace                        (the ask, each line, the iterations, judgements and evidence behind it)
   brief                        (what a fresh agent needs to continue the focused work item)

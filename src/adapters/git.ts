@@ -70,7 +70,7 @@ export function gitArtifacts(proc: Proc, provenance: (version: string) => Promis
   // The work's base: the merge-base of HEAD with the default branch, and which ref named it. The default branch is
   // origin/HEAD; with none, the first of init.defaultBranch, main and master that exists (origin's, else the local
   // one). The branch HEAD is on is never the base: it moves with the work, so a blueprint committed there would be its
-  // own blueprint. Undefined when none is known. Read once.
+  // own judge. Undefined when none is known. Read once.
   let found: Promise<{ rev: string; ref: string } | undefined> | undefined;
   const located = () => found ??= (async () => {
     const head = await proc.run(["git", "symbolic-ref", "-q", "refs/remotes/origin/HEAD"]);

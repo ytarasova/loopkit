@@ -116,7 +116,7 @@ test("doctor: one line per connector with the modules using it, each module's st
     "process bun: ok: fine; used by check",
     "module outcome: ok",
     "module graph: ok",
-    "module evidence: unchecked: provenance: git-ai: not installed",
+    "module evidence: no verdict: provenance: git-ai: not installed",
     "module check: ok",
     "module review: ok",
     "module person-review: ok",
@@ -136,8 +136,8 @@ test("doctor: one line per blueprint row: its name, module, triggers, mode and h
   const rows = (await runCommand(k.lk, ["doctor"])).text.split("\n").filter(l => l.startsWith("row "));
   expect(rows).toEqual([
     "row tests: check, on turn-end, close, enforce: ok",
-    "row lint: check, on turn-end, close, enforce: unchecked: tool: no connector named nope",
-    "row odd: nowhere, on close, enforce: unchecked: no module nowhere",
+    "row lint: check, on turn-end, close, enforce: no verdict: tool: no connector named nope",
+    "row odd: nowhere, on close, enforce: no verdict: no module nowhere",
     "row review: review, on close, enforce: ok",
     "row bad: refused: bad: needs uses, the name of a module",
   ]);

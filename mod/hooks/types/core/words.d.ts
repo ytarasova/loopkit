@@ -73,6 +73,8 @@ export declare const done: (delivered: number, total: number) => string;
 export declare const needYou: (n: number) => string;
 export declare const findings: (n: number) => string;
 export declare const NOT_VERIFIED = "not verified";
+/** What a judgement says when it could not judge (its tool missing, the model failing, nothing to read): a word that fits every judge, a review included. The stored status stays `unchecked`. */
+export declare const NO_VERDICT = "no verdict";
 export declare const verified: (when: string) => string;
 export declare const VERIFYING = "verifying\u2026";
 export declare const reworkRounds: (n: number) => string;
@@ -133,7 +135,7 @@ export declare const decisionLine: (d: {
 export declare const agentDecision: (id: string, by: string, about: string, what: string) => string;
 /** The subject a decision about the blueprint names; old records say "floor" (records.ts subjectOf reads it as this). */
 export declare const SUBJECT = "blueprint";
-/** The blueprint's file changed since its checks last ran, for Needs you, with the command that answers it. */
+/** The blueprint file changed since its rows last judged, for Needs you, with the command that answers it. */
 export declare const BLUEPRINT_CHANGED = "the blueprint changed; it takes effect once a person accepts it: loopkit decide blueprint <what> --why <text>";
 /** What a person's decision about the blueprint says to accept a working blueprint: its hash, named. */
 export declare const acceptBlueprint: (hash: string) => string;

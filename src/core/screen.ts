@@ -1,5 +1,5 @@
 import { attention, BRIEF_CAPS, BRIEF_ORDER, CONTINUE, placeOf } from "./brief";
-import { aboutPart, ago, hostSays, approved, closedAs, done, isDone, KIND, noPath, PLACE, plural, SHOW, TITLE, UNUSED, findings as findingsWord, LINE, MARK, needYou, NOT_VERIFIED, removedCharge, usd, VERIFIED, verified, VERIFYING, weight, when } from "./words";
+import { NO_VERDICT, aboutPart, ago, hostSays, approved, closedAs, done, isDone, KIND, noPath, PLACE, plural, SHOW, TITLE, UNUSED, findings as findingsWord, LINE, MARK, needYou, NOT_VERIFIED, removedCharge, usd, VERIFIED, verified, VERIFYING, weight, when } from "./words";
 import type { Doctor } from "./connectors";
 import { facts, important, judge, minor, saysWord, unpinned, type IterState, type LineState, type State, type Status } from "./derive";
 import { JUDGES } from "./module";
@@ -119,7 +119,7 @@ function sections(state: State, records: LkRecord[], focused: string | undefined
       ...(place.next === place.focused && place.next ? [] : [place.next ? iter(place.next, PLACE.next)
         : { mark: "info" as const, text: `nothing planned; ${LINE["not-yet"].word}: ${place.short.join(", ") || "none"}`, note: `loopkit iter start <title> --parent ${place.root}` }]),
       ...cap(place.also.map(i => iter(i, PLACE.also)), n("also"), more)] }],
-    findings: [{ title: TITLE.findings, rows: cap(findings.map(f => split(f, /^\S+: unchecked, /.test(f) ? "unchecked" : "findings")), n("findings"), more) }],
+    findings: [{ title: TITLE.findings, rows: cap(findings.map(f => split(f, new RegExp(`^\\S+: ${NO_VERDICT}, `).test(f) ? "unchecked" : "findings")), n("findings"), more) }],
     look: [{ title: TITLE.look, rows: cap(look.map(l => split(l, "stale")), n("look"), more) }],
     decisions: [{ title: TITLE.decisions, rows: cap([
       // The brief shows a withdrawal while recent, until a person records anything after it; the report, every one.
@@ -270,12 +270,12 @@ export function doctorScreen(d: Doctor): Screen {
       { mark: blocked ? "unchecked" : "delivered", text: `${d.modules.length - blocked}/${d.modules.length} modules ready` }],
     blocks: [
       { title: "Connectors", rows: d.connectors.map(c => ({ mark: c.ok ? "ok" : "findings", cols: [c.kind, c.name, c.version ?? ""], text: c.detail, note: `used by ${c.users.join(", ") || "none"}` })) },
-      { title: "Modules", rows: d.modules.map(m => ({ mark: m.why ? "unchecked" : "ok", cols: [m.name], text: m.why ? `unchecked: ${m.why}` : "ok" })) },
+      { title: "Modules", rows: d.modules.map(m => ({ mark: m.why ? "unchecked" : "ok", cols: [m.name], text: m.why ? `${NO_VERDICT}: ${m.why}` : "ok" })) },
       ...d.hosts.length ? [{ title: "Hosts", rows: d.hosts.map(h => ({ mark: "info" as const, cols: [h.name], text: hostSays(h) })) }] : [],
       ...d.styles.length ? [{ title: "Styles", rows: d.styles.map(s => ({ mark: "info" as const, text: s })) }] : [],
       { title: "Blueprint", rows: [{ mark: "info", text: d.blueprint }] },
       { title: "Blueprint rows", rows: d.rows.map(r => ({ mark: r.why ? "unchecked" : "ok", cols: [r.name], text: r.engaged ?? "refused",
-        note: r.why ? `${r.engaged ? "unchecked" : "refused"}: ${r.why}` : "ok" })) },
+        note: r.why ? `${r.engaged ? NO_VERDICT : "refused"}: ${r.why}` : "ok" })) },
       { title: "Authorship", rows: [{ mark: "info", text: d.authorship.replace(/^authorship: /, "") }] },
     ] };
 }

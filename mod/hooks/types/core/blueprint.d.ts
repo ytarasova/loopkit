@@ -3,7 +3,7 @@ import type { Artifacts, Store } from "./ports";
 import { type LkRecord } from "./records";
 import type { Style } from "./style";
 /**
- * The effective blueprint: its rows, each row refused alone with why, the hash of the blueprint it was read from, and what a
+ * The effective blueprint: its rows, each row refused alone with why, the hash of the file it was read from, and what a
  * style opted into found nothing to apply to ("tdd: no check rows"): applied to nothing and refused nothing.
  */
 export type Blueprint = {
@@ -23,7 +23,7 @@ export declare const BLUEPRINT_ROW = "blueprint";
 /** When a check row runs unless it says otherwise; a refused row is judged on the same. */
 export declare const CHECK_ON: Trigger[];
 /**
- * The blueprint as rows. The old `checks` list reads as `check` rows on turn-end and close; the `blueprint` list's rows
+ * The blueprint as rows. The old `checks` list reads as `check` rows on turn-end and close; the `modules` list's rows
  * follow; one `review` row on close is implied unless a row has that name. The done-when review (the review module
  * with no `with.angle`, or the angle `review`) is that row's alone: another row doing it is refused, so one close never
  * asks it twice; a row with another angle (a watch) is its own. A malformed row, or one with a trigger that is not

@@ -26,7 +26,7 @@ export interface Artifacts {
   read(address: string, maxChars: number): Promise<string>;   // text for a reviewer, cut at maxChars with a note saying so; a stored address
   changed(): Promise<string[]>;                               // paths this work has changed
   whole(): Promise<{ address: string; hash: string; unpinned?: string }>;   // the whole working state, as one piece of evidence
-  // The blueprint (the blueprint config): from the work's base, as the working folder has it now, or one by its hash (a blueprint a
+  // The blueprint file: from the work's base, as the working folder has it now, or one by its hash (one a
   // person accepted). Null when that side has none; undefined from the base when no base is known, and for a hash that
   // cannot be read.
   config(from: "base" | "work" | { hash: string }): Promise<{ text: string; hash: string; note?: string } | null | undefined>;   // note: the adapter's advice about the file it read (an old name, two files), which doctor says
@@ -43,7 +43,7 @@ export type ConnectorCheck = { ok: boolean; version?: string; detail: string };
 // check: a connector's health. A model connector is given the model setting of the blueprint in use (connectors.ts boundTo),
 // so its health is that of the model the review will ask.
 export interface Connector { name: string; kind: string; check(model?: { argv: string[] }): Promise<ConnectorCheck> }
-// model: the setting of the blueprint in use (its blueprint's model), which the runner gives; absent: the adapter's own
+// model: the setting of the blueprint in use (the model its file names), which the runner gives; absent: the adapter's own
 export interface Model { ask(prompt: string, model?: { argv: string[] }): Promise<{ text: string; costUsd?: number }> }
 // unnamed: its findings speak of the run as a whole (an exit code and the last lines), not one failure each, so none can
 // be told pre-existing by comparing it with a base run.

@@ -25,7 +25,7 @@ export declare const TURN_COST_BOUND_USD = 25;
 export declare const TIMEOUT_MS = 600000;
 export declare const strings: (x: unknown, nonEmpty?: boolean) => x is string[];
 /**
- * The one reader of the blueprint config. Null (no config) gives no checks and no model. Empty or unparseable text, or a
+ * The one reader of the blueprint file. Null (no config) gives no checks and no model. Empty or unparseable text, or a
  * part that is not of its type, gives no checks, no model and `unreadable`, the reason, so the caller can judge it
  * unchecked. A malformed check row is refused alone: it is left out of `checks` and named in `refused`.
  */

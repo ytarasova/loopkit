@@ -433,6 +433,7 @@ __export(exports_words, {
   RECORDED: () => RECORDED,
   PLACE: () => PLACE,
   PATH_WORD: () => PATH_WORD,
+  NO_VERDICT: () => NO_VERDICT,
   NO_HOST: () => NO_HOST,
   NOT_VERIFIED: () => NOT_VERIFIED,
   NEEDS_PERSON: () => NEEDS_PERSON,
@@ -456,7 +457,7 @@ var VERIFIED = {
   clean: as("verified", "✓", "+"),
   findings: as("not verified", "✗", "x"),
   stale: as("stale", "⟳", "~"),
-  unchecked: as("not verified: unchecked", "?", "?"),
+  unchecked: as("not verified: no verdict", "?", "?"),
   "not-yet": as("not yet", "○", "o")
 };
 var MARK = {
@@ -492,6 +493,7 @@ var done = (delivered, total) => `${delivered}/${total} done`;
 var needYou = (n) => `${n} need${n === 1 ? "s" : ""} you`;
 var findings = (n) => plural(n, "finding");
 var NOT_VERIFIED = "not verified";
+var NO_VERDICT = "no verdict";
 var verified = (when) => `verified ${when}`;
 var VERIFYING = "verifying…";
 var reworkRounds = (n) => plural(n, "rework round");
@@ -1068,7 +1070,7 @@ function attention(state, records) {
   }));
   const findings2 = [
     ...state.findings.map((x) => ({ at: pos.get(x.judgement) ?? -1, text: `${x.iteration}: ${x.text}` })),
-    ...counted.filter((j) => j.status === "unchecked").flatMap((j) => findingsOf(j).map((f) => ({ at: pos.get(j.id) ?? -1, text: `${j.iteration}: unchecked, ${name(j)}: ${f.text}` })))
+    ...counted.filter((j) => j.status === "unchecked").flatMap((j) => findingsOf(j).map((f) => ({ at: pos.get(j.id) ?? -1, text: `${j.iteration}: ${NO_VERDICT}, ${name(j)}: ${f.text}` })))
   ].sort((a, b) => b.at - a.at).map((x) => x.text);
   const latest2 = new Map;
   for (const r of records)
@@ -1371,7 +1373,7 @@ function sections(state, records, focused, capped2) {
       ...place.next === place.focused && place.next ? [] : [place.next ? iter(place.next, PLACE.next) : { mark: "info", text: `nothing planned; ${LINE["not-yet"].word}: ${place.short.join(", ") || "none"}`, note: `loopkit iter start <title> --parent ${place.root}` }],
       ...cap(place.also.map((i) => iter(i, PLACE.also)), n("also"), more)
     ] }],
-    findings: [{ title: TITLE.findings, rows: cap(findings2.map((f) => split(f, /^\S+: unchecked, /.test(f) ? "unchecked" : "findings")), n("findings"), more) }],
+    findings: [{ title: TITLE.findings, rows: cap(findings2.map((f) => split(f, new RegExp(`^\\S+: ${NO_VERDICT}, `).test(f) ? "unchecked" : "findings")), n("findings"), more) }],
     look: [{ title: TITLE.look, rows: cap(look.map((l) => split(l, "stale")), n("look"), more) }],
     decisions: [{ title: TITLE.decisions, rows: cap([
       ...state.withdrawals.filter((w) => !capped2 || (pos.get(w.id) ?? -1) > seen).map((w) => ({
@@ -1539,7 +1541,7 @@ function doctorScreen(d) {
     ],
     blocks: [
       { title: "Connectors", rows: d.connectors.map((c) => ({ mark: c.ok ? "ok" : "findings", cols: [c.kind, c.name, c.version ?? ""], text: c.detail, note: `used by ${c.users.join(", ") || "none"}` })) },
-      { title: "Modules", rows: d.modules.map((m) => ({ mark: m.why ? "unchecked" : "ok", cols: [m.name], text: m.why ? `unchecked: ${m.why}` : "ok" })) },
+      { title: "Modules", rows: d.modules.map((m) => ({ mark: m.why ? "unchecked" : "ok", cols: [m.name], text: m.why ? `${NO_VERDICT}: ${m.why}` : "ok" })) },
       ...d.hosts.length ? [{ title: "Hosts", rows: d.hosts.map((h) => ({ mark: "info", cols: [h.name], text: hostSays(h) })) }] : [],
       ...d.styles.length ? [{ title: "Styles", rows: d.styles.map((s) => ({ mark: "info", text: s })) }] : [],
       { title: "Blueprint", rows: [{ mark: "info", text: d.blueprint }] },
@@ -1547,7 +1549,7 @@ function doctorScreen(d) {
         mark: r.why ? "unchecked" : "ok",
         cols: [r.name],
         text: r.engaged ?? "refused",
-        note: r.why ? `${r.engaged ? "unchecked" : "refused"}: ${r.why}` : "ok"
+        note: r.why ? `${r.engaged ? NO_VERDICT : "refused"}: ${r.why}` : "ok"
       })) },
       { title: "Authorship", rows: [{ mark: "info", text: d.authorship.replace(/^authorship: /, "") }] }
     ]
@@ -1967,11 +1969,11 @@ async function doctor(ports, item) {
 }
 var doctorText = (d) => [
   ...d.connectors.map((c) => `${c.kind} ${c.name}: ${c.ok ? "ok" : "not ok"}${c.version ? ` ${c.version}` : ""}: ${c.detail}; used by ${c.users.join(", ") || "none"}`),
-  ...d.modules.map((m) => `module ${m.name}: ${m.why ? `unchecked: ${m.why}` : "ok"}`),
+  ...d.modules.map((m) => `module ${m.name}: ${m.why ? `${NO_VERDICT}: ${m.why}` : "ok"}`),
   ...d.hosts.map((h) => `host ${h.name}: ${hostSays(h)}`),
   ...d.styles.map((s) => `style ${s}`),
   `blueprint in use: ${d.blueprint}`,
-  ...d.rows.map((r) => `row ${r.name}: ${r.engaged ? `${r.engaged}: ${r.why ? `unchecked: ${r.why}` : "ok"}` : `refused: ${r.why}`}`),
+  ...d.rows.map((r) => `row ${r.name}: ${r.engaged ? `${r.engaged}: ${r.why ? `${NO_VERDICT}: ${r.why}` : "ok"}` : `refused: ${r.why}`}`),
   d.authorship
 ].join(`
 `);
@@ -3700,11 +3702,11 @@ var USAGE = `loopkit commands. A <${PATH_WORD.word}> is ${PATH_WORD.means}:
   iter close [<path>] --done | --not-used --why <text>   (--done first runs check and review --model)
   iter list
   evidence add <address> [--note <text>]
-  check                        (exits 1 any findings, else 2 any unchecked, else 0)
+  check                        (exits 1 any findings, else 2 any no verdict, else 0)
   run <row>                    (one blueprint row, asked for; exits as check does)
   fire <trigger> [--paths <a,b>] [--steps <n>]   (what a host reports: turn-end, change, steps or any name; prints
                                the judgements and what goes to whom as JSON, { judged, deliver }; exits 0 once fired)
-  review --model               (exits 1 findings, 2 unchecked, else 0)
+  review --model               (exits 1 findings, 2 no verdict, else 0)
   review --person [--findings <text>]... [--delivered <ids>] [--contradicted <ids>]   (ids: d1,d2)
   trace                        (the ask, each line, the iterations, judgements and evidence behind it)
   brief                        (what a fresh agent needs to continue the focused work item)

@@ -15,7 +15,7 @@ export const LINE = {
 /** A judgement's, or an iteration's, verification. */
 export const VERIFIED = {
   clean: as("verified", "✓", "+"), findings: as("not verified", "✗", "x"), stale: as("stale", "⟳", "~"),
-  unchecked: as("not verified: unchecked", "?", "?"), "not-yet": as("not yet", "○", "o"),
+  unchecked: as("not verified: no verdict", "?", "?"), "not-yet": as("not yet", "○", "o"),
 } as const;
 /** Other marks a screen draws beside a word. */
 export const MARK = {
@@ -49,6 +49,8 @@ export const done = (delivered: number, total: number) => `${delivered}/${total}
 export const needYou = (n: number) => `${n} need${n === 1 ? "s" : ""} you`;
 export const findings = (n: number) => plural(n, "finding");
 export const NOT_VERIFIED = "not verified";
+/** What a judgement says when it could not judge (its tool missing, the model failing, nothing to read): a word that fits every judge, a review included. The stored status stays `unchecked`. */
+export const NO_VERDICT = "no verdict";
 export const verified = (when: string) => `verified ${when}`;
 export const VERIFYING = "verifying…";
 export const reworkRounds = (n: number) => plural(n, "rework round");
@@ -111,7 +113,7 @@ export const agentDecision = (id: string, by: string, about: string, what: strin
     ? `loopkit decide ${SUBJECT} ${what} --why <text>` : `loopkit decide ${id} confirm --why <text>`}): ${what}`;
 /** The subject a decision about the blueprint names; old records say "floor" (records.ts subjectOf reads it as this). */
 export const SUBJECT = "blueprint";
-/** The blueprint's file changed since its checks last ran, for Needs you, with the command that answers it. */
+/** The blueprint file changed since its rows last judged, for Needs you, with the command that answers it. */
 export const BLUEPRINT_CHANGED = `the blueprint changed; it takes effect once a person accepts it: loopkit decide ${SUBJECT} <what> --why <text>`;
 /** What a person's decision about the blueprint says to accept a working blueprint: its hash, named. */
 export const acceptBlueprint = (hash: string) => `accept:${hash}`;

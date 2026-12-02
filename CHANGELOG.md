@@ -122,7 +122,7 @@ The report page, from the work before this release:
   course grouped by iteration. Search, a status filter, keyboard use, light and dark, phone width and print. Still one
   file that loads nothing; recorded text is drawn as text, never as markup.
 - `loopkit report --json` prints the view the page is drawn from.
-- The word "floor" is gone: the project's file is the blueprint, `.loopkit/blueprint.json`, and the judgement modules it
+- The old word for this ("floor") is gone from what people read, (the optimize skill's held-out score floor is a different thing and unchanged): the project's file is the blueprint, `.loopkit/blueprint.json`, and the judgement modules it
   activates are the required verification (its list is `modules`). **Changed:** `loopkit decide blueprint
   accept:<hash> --why <text>`; the old subject and list name still read, and the CLI takes the old subject as input.
   A project with only `.loopkit/config.json` keeps working, and `doctor` suggests `git mv .loopkit/config.json
@@ -240,10 +240,10 @@ wrote down none:
 - `optimize` no longer holds cases out by default. Intake decides it with the owner:
   - none: every case trains, and the landing PR waits for the owner even under a merge grant;
   - at the landing: held-out cases are scored in the baseline and on the cut-down winner only, and a winner below the
-    floor does not land;
-  - every experiment: the held-out floor is an evo gate, at held-out cases x `k` sessions an experiment.
+    score floor does not land;
+  - every experiment: the held-out score floor is an evo gate, at held-out cases x `k` sessions an experiment.
 
-  The master plan records the choice. A floor near zero is reported to the owner before round one.
+  The master plan records the choice. A score floor near zero is reported to the owner before round one.
 
 ## 0.12.9
 

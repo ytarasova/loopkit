@@ -30,7 +30,7 @@ export type Now = { hashes: Map<string, string | null>;   // keyed by evidence r
   lost?: { hash: string; judges: "an earlier accepted blueprint" | "the base's blueprint" | "the working blueprint" };   // the newest accepted blueprint that cannot be read
   accepted?: { at: string; item: string; path: string };   // when and where the blueprint in use was accepted (blueprint.ts used)
   rows?: string[];               // the effective blueprint's row names: a judgement of a row not among them is history; absent: the blueprint is unread
-  turnCostBoundUsd?: number };   // from the blueprint config; TURN_COST_BOUND_USD when it sets none
+  turnCostBoundUsd?: number };   // from the blueprint file; TURN_COST_BOUND_USD when it sets none
 
 const ORDER: Status[] = ["findings", "stale", "unchecked", "not-yet", "clean"];
 const worst = (ss: Status[]): Status => ORDER.find(s => ss.includes(s)) ?? "clean";
