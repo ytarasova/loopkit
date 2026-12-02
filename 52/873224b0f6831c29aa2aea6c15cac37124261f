@@ -1,0 +1,43 @@
+test/core/words.test.ts
+  s_92506c86bcef8d::t_8a3aee67c3c2a5 1-30
+mod/hooks/core.js
+  s_92506c86bcef8d::t_d204e1337e9a34 525,534,536,538,565-582,594,915,926-928,930,934-935,937-940,943,1081,1086,1088,1091,1095,1098,1127-1128,1130,1135-1139,1141-1143,1150-1152,1179,1207,1212,1222,1224,1311-1313,1319-1320,1631,1634,1638,1640,2922,2924,2994
+mod/hooks/types/core/words.d.ts
+  s_92506c86bcef8d::t_a4103f9fc11e5f 30-59
+src/core/brief.ts
+  s_92506c86bcef8d::t_03298e787a1210 4,91,104-107,109-110,112-115,118
+src/core/commands.ts
+  s_92506c86bcef8d::t_8e9a10ac4e4bcb 6-7,81-82,141
+src/core/index.ts
+  s_92506c86bcef8d::t_b047dea81afd58 13,257,260,263-264
+src/core/report.ts
+  s_92506c86bcef8d::t_ff5f555070c84b 6,27-29,33-34
+src/core/screen.ts
+  s_92506c86bcef8d::t_f196873baf244c 2,56,61-62,71,74,79,110-111,113,115-123,129-131,161,185,188,201,203
+src/core/words.ts
+  s_92506c86bcef8d::t_417752cbd4d8a7 25-37
+test/core/brief.test.ts
+  s_92506c86bcef8d::t_d63b6bf29fe24e 83
+test/core/derive.test.ts
+  s_92506c86bcef8d::t_aad2c8f36c2174 420,430
+test/core/graph.test.ts
+  s_92506c86bcef8d::t_c7d73ad67e63a8 100
+test/core/review.test.ts
+  s_92506c86bcef8d::t_4577ca93de7e87 120
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "52873224b0f6831c29aa2aea6c15cac37124261f",
+  "prompts": {},
+  "sessions": {
+    "s_92506c86bcef8d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c6473c54-1d84-46bc-a39f-21c91d3abab8",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
