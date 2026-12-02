@@ -1,0 +1,47 @@
+src/adapters/model-agent-cli.ts
+  s_92506c86bcef8d::t_9a9ed347d842e7 56-57
+  s_92506c86bcef8d::t_6128e28d71822d 36,38
+src/core/connectors.ts
+  s_92506c86bcef8d::t_a15670379d4697 28-31
+  s_f187997ea7e7ae::t_bfbd4955278792 58
+test/core/standing.test.ts
+  s_92506c86bcef8d::t_2196a23711f68d 276-288
+src/core/ports.ts
+  s_92506c86bcef8d::t_c0ab2e17fc89a3 38-40
+src/core/runner.ts
+  s_92506c86bcef8d::t_1a72924a201018 1,117-119
+src/registry.ts
+  s_92506c86bcef8d::t_46cc3fb25ad0a5 42-43
+mod/hooks/core.js
+  s_92506c86bcef8d::t_f3d63043c6c07c 1786,1795,2196-2206,4271-4272
+mod/hooks/types/adapters/model-agent-cli.d.ts
+  s_92506c86bcef8d::t_54a3b439cfdc42 3,5
+mod/hooks/types/core/connectors.d.ts
+  s_92506c86bcef8d::t_c914f683a64bd0 12-13
+mod/hooks/types/core/ports.d.ts
+  s_92506c86bcef8d::t_8506e0e2e1a478 70-72
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "ceb6e3d287841e0be4d139430ed93006ff32a04b",
+  "prompts": {},
+  "sessions": {
+    "s_92506c86bcef8d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c6473c54-1d84-46bc-a39f-21c91d3abab8",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    },
+    "s_f187997ea7e7ae": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "be929b1b-c26b-41ac-b907-6fa5ce683986",
+        "model": "unknown"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
