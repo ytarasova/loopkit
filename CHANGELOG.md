@@ -1,6 +1,46 @@
 # Changelog
 
-## Unreleased
+## 0.15.0
+
+loopkit becomes a TypeScript package and a Claude Code mod. How to use it: README, "Using loopkit 0.15".
+
+**Breaking.** Every Python script is removed (the goal scaffold, goal check, PR check, progress stamp, stack lander),
+with their CI. The five skills still describe them; they wait for the toolkit rewrite in the next release. A repo that
+calls those scripts keeps the 0.14 copy it has until then.
+
+- A work item: an ask and done-when lines you approve from your own terminal, iterations (parts, alternatives, joins),
+  evidence at a fixed version where it has one, and judgements by a check, a model or you. Records are only added,
+  never edited, and live in git refs outside your branches (`refs/loopkit/items/*`); the focus is per worktree.
+- Done is derived: a line is delivered by a review that says so on evidence that has not moved since; a check gates
+  its iteration and never delivers a line; your review outranks the model's on what you looked at; an iteration
+  closes done only when its checks and review are clean; the root only with every line delivered.
+- `loopkit check` runs the floor's rows from `.loopkit/config.json` on the whole working state; `review --model` asks
+  an agent CLI to judge the evidence; `review --person` records yours. Anything unknown is unchecked, never clean.
+- Needs you lists what only the owner can settle: the outcome not approved, an agent's decision, the floor changed with
+  no decision (it holds through later checks until you decide), a turn charged over the cost bound, and (the scope
+  guard) unasked work a review found, one question per iteration: add a done-when line or drop it.
+- `brief`, `trace` and `report` (Markdown, `--summary` for a PR body, `--json`, and `--html`: one page that loads
+  nothing). The four numbers say what they count: time since the first record, cost recorded.
+- Git AI provenance: who wrote each commit added as evidence, an agent or a person; only derived facts are stored.
+- `loopkit doctor`: each connector and module's health.
+- The mod: the brief in the system prompt, the floor's checks at each turn end with new findings sent to the agent
+  (again after the work turned clean, not every turn), a two-row status line in loopkit's words with each part linked
+  into the report page, served on 127.0.0.1 behind a Host check, a per-server token and a content security policy,
+  and `/loopkit`.
+- The status line says "verified" only from a check on the focused work's evidence as it is now; a check run in another
+  working copy reads as unchecked for this one.
+- A push of `refs/loopkit/*` carries records only: addresses and hashes. Evidence content (untracked files included)
+  is kept under `refs/loopkit-local/*`, never pushed. Store commits carry a fixed `loopkit` identity whatever
+  `GIT_AUTHOR_*` or `GIT_COMMITTER_*` say.
+- Control characters in record text never reach a terminal: screens, plain text, errors and `/loopkit` output.
+
+**Upgrade.** Item refs recorded before the local evidence ref held whole working-state snapshots in their history;
+`moveSnapshots` in `src/adapters/store-git-refs.ts` rebuilds them, every record kept, the old ref saved under
+`refs/loopkit-local/backup/`. Run it before the first push of `refs/loopkit/*`.
+
+**Known.** The person/agent gate is a convention, not a security boundary (README). The mod's tests are not in CI.
+
+The report page, from the work before this release:
 
 - `loopkit report --html` writes a designed page in place of a list of sections: the outcome and a done-when strip
   first, "Needs you" beside them, the four numbers with a cost-over-time chart, each line expanding to the judgements

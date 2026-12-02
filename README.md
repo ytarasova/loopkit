@@ -1,8 +1,9 @@
 # loopkit
 
-How to run multi-day, unattended Claude Code sessions in a repo: a
-constitution, an intent interview, and `/goal` files with a checker. The
-skills are generic; `adopt` fits them to each repo.
+How to run multi-day, unattended Claude Code sessions in a repo: work items
+you approve, judged to done (a CLI and a Claude Code mod, below), and a
+constitution, an intent interview and `/goal` files. The skills are generic;
+`adopt` fits them to each repo.
 
 | Skill | Does |
 | --- | --- |
@@ -32,6 +33,51 @@ model-written `/loopkit item approve ...` approves as you: read the command befo
 At each turn end the mod runs the checks whose files changed. A check already judged on the same working state and
 config is not run again. An unchecked one (its tool missing, or it timed out) runs again at every turn end until it is
 fixed.
+
+## Using loopkit 0.15
+
+0.15 is loopkit's first TypeScript release: a work item with an outcome you approve, done-when lines, iterations,
+evidence and judgements, kept as records in git, and the checks and reviews that say when a line is delivered.
+
+**Install.** In a clone of this repo, `bun install`, then run `bun src/cli.ts <command>` (or link it as `loopkit`:
+`bun link`). In Claude Code, `/plugin install loopkit-mod@loopkit` adds the mod. Set `LOOPKIT_NAME` to the name your
+records should carry (never an email), or log in with `gh auth login` and your GitHub login is used.
+
+**The commands.** `loopkit` with no command prints them all.
+
+| Command | Does |
+| --- | --- |
+| `item new --ask <text> --done <text>...` | Starts a work item: the ask and its done-when lines. You approve it with `item approve --version <id>`, from your own terminal. |
+| `iter start <title>` / `iter close --done --why <text>` | Opens a part of the work; closing it runs its checks and a model review first, and refuses while either is not clean. |
+| `evidence add <address>` | Records what the work is: `commit:<rev>`, a file, a link, or `tree:` for the whole working state. |
+| `check`, `review --model`, `review --person` | The floor's checks, the model's review, your own review (which outranks the model's on what you looked at). |
+| `brief`, `trace`, `report [--summary \| --json \| --html]` | What a fresh agent needs to continue; each line down to its evidence; the whole picture, for a PR body or as a page. |
+| `decide`, `focus`, `doctor` | Records a decision; moves the focus; shows each connector's health. |
+
+**The mod.** At a session's start it writes the brief into the system prompt. At each turn end it runs the checks
+whose files changed and sends the agent findings it has not been sent yet (the same findings again only after the
+work turned clean), and draws the status line: progress, time left, whether the focused work is verified, and how
+many things need you. Each part links into the report page, served on 127.0.0.1 behind a per-server token. `/loopkit
+<command>` runs any command; it acts as you only when you press Enter on it yourself.
+
+**What a push publishes.** The records live under `refs/loopkit/items/<item>`, outside your branches. A push of
+`refs/loopkit/*` carries the records only: addresses and hashes, the names of who acted (your `LOOPKIT_NAME` or GitHub
+login, never an email), Claude session ids, and model costs. The content evidence names (a file's blob, the whole
+working state, untracked files included) is kept under `refs/loopkit-local/*`, which loopkit never pushes and you
+should not either. A repo that recorded with 0.15 before this layout holds that content in its item refs' history:
+`moveSnapshots` in `src/adapters/store-git-refs.ts` rebuilds them with every record kept and the old ref saved under
+`refs/loopkit-local/backup/`. Git AI notes (`refs/notes/ai`) are separate: they name authors by name and email, and
+are pushed only if you choose to push them.
+
+**What the gate is.** The person/agent split is a convention, not a security boundary. A shell with `CLAUDECODE` set,
+`LOOPKIT_ACTOR=agent` or no terminal is an agent; a terminal without them is the person. Another agent CLI that runs
+in a terminal without `CLAUDECODE` reads as a person. The records are only appended, but anyone who can write the
+repo's refs can write them.
+
+**Not in 0.15.** Sync of records between machines beyond a push, checks while editing, comments as input, posting to
+CI, a second check tool beside `bun test`, and a check that delivers a line by itself. The five skills above still
+name the removed Python scripts and wait for the toolkit rewrite (iteration 2). The mod's own tests run with
+`claude plugin test` in `mod/`, not in CI.
 
 ## Git AI integration
 

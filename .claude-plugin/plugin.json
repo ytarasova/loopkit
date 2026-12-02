@@ -1,7 +1,7 @@
 {
   "name": "loopkit",
-  "version": "0.14.3",
-  "description": "Multi-day unattended Claude sessions: a constitution, an intent interview, and /goal files (goal, master plan, progress) with a checker. Adapted to each repo by the adopt skill.",
+  "version": "0.15.0",
+  "description": "Work items you approve, judged to done: done-when lines, iterations, evidence and judgements kept in git, a CLI and a Claude Code mod. Plus the constitution, intent and /goal skills, adapted to each repo by adopt.",
   "author": {
     "name": "ytarasova"
   }

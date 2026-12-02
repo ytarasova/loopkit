@@ -6,7 +6,7 @@
   "plugins": [
     {
       "name": "loopkit",
-      "description": "Constitution, intent interview and /goal files with a checker, adapted per repo.",
+      "description": "Work items you approve, judged to done, kept in git; and the constitution, intent and /goal skills, adapted per repo.",
       "source": "./",
       "category": "productivity"
     },
