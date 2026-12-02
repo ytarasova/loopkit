@@ -1,4 +1,4 @@
-import type { Mark, Screen, StatusFacts } from "../core/screen";
+import { type Mark, type Screen, type StatusFacts } from "../core/screen";
 export type Style = "bold" | "dim" | "green" | "red" | "yellow" | "magenta" | "cyan";
 export type Span = {
     text: string;
@@ -36,11 +36,6 @@ export declare const fileUrl: (path: string) => string | undefined;
 export declare function render(v: Screen, o: Opts): Line[];
 /** The lines as text: SGR styles when `color`, else none at all. */
 export declare function ansi(lines: Line[], color: boolean): string;
-/** Where verification stands, as the status line says it: verified 2m ago, verifying…, or not verified. */
-export declare function verification(s: StatusFacts, now: number): {
-    text: string;
-    style: Style[];
-};
 /**
  * The status line: two rows. The first, "↻ loopkit  ▰▰▰▰▱ 8/10 done · ~2h left · not verified · 1 needs you", drops
  * the verification first, then the time left, then the bar, when it does not fit; the time left shows only when known;

@@ -1,5 +1,5 @@
 import { attention, BRIEF_CAPS, BRIEF_ORDER, CONTINUE, placeOf } from "./brief";
-import { approved, done, findings as findingsWord, LINE, MARK, needYou, removedCharge, reworkRounds, usd, VERIFIED } from "./words";
+import { ago, approved, done, findings as findingsWord, LINE, MARK, needYou, NOT_VERIFIED, notVerified, removedCharge, reworkRounds, usd, VERIFIED, verified, VERIFYING } from "./words";
 import type { Doctor } from "./connectors";
 import { judge, unpinned, type IterState, type State, type Status } from "./derive";
 import { authorOf, factsOf } from "./evidence";
@@ -16,14 +16,14 @@ export type Block = { title: string; rows: Row[]; tree?: boolean };
 // status, where a work item is focused: the status line's facts, drawn as the header.
 export type Screen = { title: string; meta: Chip[]; counts: Chip[]; blocks: Block[]; status?: StatusFacts };
 /**
- * The status line's facts, from the records alone. `check.status` "running" is the host's word while a check runs.
- * etaMs is undefined with too little data; times are in milliseconds. Whether it is stuck is `stuck(facts, now)`, so a
- * drawing an hour later says so without new facts.
+ * The status line's facts, from the state. `check`: the focused work's verification, from the check judgements counted
+ * on it (none: undefined); "running" is the host's word while a check runs. etaMs is undefined with too little data;
+ * times are in milliseconds.
  */
-export type StatusFacts = { delivered: number; total: number; needsYou: number; findings: number; costUsd: number;
+export type StatusFacts = { delivered: number; total: number; needsYou: number;
   focus?: { id: string; title: string }; check?: { status: "clean" | "findings" | "unchecked" | "running"; at: string };
-  etaMs?: number; progressAt: string; done: boolean;
-};   // progressAt: the latest delivered line or iteration closed done, else the start
+  etaMs?: number; done: boolean;
+};
 
 const STATUS: Record<Status | "delivered", Mark> = { clean: "delivered", delivered: "delivered", findings: "findings", stale: "stale", unchecked: "unchecked", "not-yet": "not-yet" };
 const plural = (n: number, s: string) => `${n} ${s}${n === 1 ? "" : "s"}`;
@@ -227,9 +227,6 @@ export function judgementsScreen(js: Judgement[]): Screen {
   ] })) };
 }
 
-/** No delivered line and no iteration closed done for this long: stuck. */
-export const STUCK_MS = 45 * 60000;
-
 /**
  * Time left, roughly: the lines not yet delivered times the median time between deliveries, the work item's start
  * counted as the first (lines delivered together are one delivery). Undefined with fewer than two delivered lines,
@@ -246,35 +243,32 @@ export function eta(state: State, records: LkRecord[]): number | undefined {
   return median > 0 ? left * median : undefined;
 }
 
-/** The latest delivered line or iteration closed done, else the work item's start, in milliseconds. */
-export function progressAt(state: State, records: LkRecord[]): number {
-  const at = new Map(records.map(r => [r.id, Date.parse(r.at)]));
-  return Math.max(...state.lines.flatMap(l => l.status === "delivered" && l.by ? [at.get(l.by) ?? 0] : []),
-    ...state.iterations.flatMap(i => i.closed?.as === "done" ? [at.get(i.closed.id) ?? 0] : []), records[0] ? Date.parse(records[0].at) : 0);
-}
-
-/** Stuck: not done, and no progress for STUCK_MS by `now`. */
-export const stuck = (f: StatusFacts, now: number) => !f.done && now - Date.parse(f.progressAt) > STUCK_MS;
-
 /**
- * The status line's facts: lines delivered, what needs the owner, open findings and the work item's finding rounds,
- * the time left and the last progress, the focused iteration, the last check run, the cost and the pace.
+ * The status line's facts: lines delivered, what needs the owner, the time left, the focused iteration and its
+ * verification. Evidence identity: a check counts for the focused work (else the root) only as derive counts it there,
+ * on that work's evidence now. A check whose evidence moved since, or one taken in another working copy (whose whole
+ * state hashes differently here), is stale: unchecked for this work. A finding on the work, a check's or a review's,
+ * is not verified.
  */
 export function statusFacts(state: State, records: LkRecord[], focused: string | undefined): StatusFacts {
-  const f = state.iterations.find(i => i.iteration.id === focused);
-  // The last check run: the check judgements of one iteration appended together, each row once, by store position.
-  const last = records.findLastIndex(r => r.kind === "judgement" && r.judge.kind === "check");
-  const run: Judgement[] = [];
-  for (let k = last; k >= 0; k--) {
-    const r = records[k]!;
-    if (r.kind !== "judgement" || r.judge.kind !== "check" || r.iteration !== (records[last] as Judgement).iteration || run.some(j => j.judge.name === r.judge.name)) break;
-    run.push(r);
-  }
+  const f = state.iterations.find(i => i.iteration.id === focused), on = f ?? state.iterations[0];
+  const byId = new Map(records.map(r => [r.id, r]));
+  const checks = (on?.judgements ?? []).map(id => byId.get(id)).filter((j): j is Judgement => j?.kind === "judgement" && j.judge.kind === "check");
+  const status = on?.own === "findings" || checks.some(j => j.status === "findings") ? "findings"
+    : checks.some(j => j.status === "unchecked" || state.stale.includes(j.id)) ? "unchecked" : "clean";
   const n = state.numbers, left = eta(state, records);
   return {
-    delivered: n.delivered, total: n.total, needsYou: state.needsYou.length, findings: state.findings.length, costUsd: n.costUsd,
+    delivered: n.delivered, total: n.total, needsYou: state.needsYou.length,
     ...(f && { focus: { id: f.iteration.id, title: f.iteration.title } }),
-    ...(run.length && { check: { status: run.some(j => j.status === "findings") ? "findings" : run.some(j => j.status === "unchecked") ? "unchecked" : "clean", at: run[0]!.at } }),
-    ...(left !== undefined && { etaMs: left }), progressAt: new Date(progressAt(state, records)).toISOString(), done: state.done,
+    ...(checks.length && { check: { status, at: checks.map(j => j.at).sort().at(-1)! } }),
+    ...(left !== undefined && { etaMs: left }), done: state.done,
   };
+}
+
+/** The focused work's verification as the status line says it: verified 2m ago, verifying…, or not verified. */
+export function verification(s: StatusFacts, now: number): { text: string; state: "verified" | "verifying" | "not-verified" } {
+  const k = s.check;
+  if (k?.status === "running") return { text: VERIFYING, state: "verifying" };
+  if (k?.status === "clean") return { text: verified(ago(now - Date.parse(k.at))), state: "verified" };
+  return { text: k?.status === "unchecked" ? notVerified("unchecked") : NOT_VERIFIED, state: "not-verified" };
 }

@@ -303,7 +303,7 @@ test("cli: trace prints the walk and turnEnd counts delivered lines", async () =
   await k.lk.modelReview();
   const r = await runCommand(k.lk, ["trace"]);
   expect(r).toMatchObject({ code: 0, text: expect.stringContaining(`d1 one: ${lineWord("delivered")}`) });
-  expect((await k.lk.turnEnd()).status).toMatchObject({ delivered: 1, total: 1, findings: 0 });
+  expect((await k.lk.turnEnd()).status).toMatchObject({ delivered: 1, total: 1 });
 });
 test("state: with the vcs need unmet nothing is read: a judged line is stale and the floor is not claimed changed", async () => {
   const k = await item();

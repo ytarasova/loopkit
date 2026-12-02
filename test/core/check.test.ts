@@ -35,18 +35,18 @@ test("turnEnd: on an unchanged working state the check is not run again and noth
   const before = (await k.records()).length;
   const again = await k.lk.turnEnd();
   expect(again.send).toBeUndefined();
-  expect(again.status).toMatchObject({ delivered: 0, total: 1, findings: 1 });
+  expect(again.status).toMatchObject({ delivered: 0, total: 1, check: { status: "findings" } });
   expect(runs).toBe(1);
   expect((await k.records()).length).toBe(before);
 });
-test("turnEnd: the status counts delivered lines and open findings; none focused gives an empty status", async () => {
+test("turnEnd: the status counts delivered lines and verifies the focused work; none focused gives an empty status", async () => {
   const k = kit(); src(k);
   expect(await k.lk.turnEnd()).toEqual({});
   await k.lk.newItem("ask", ["one", "two"]);
   k.world.run = FAIL;
-  expect((await k.lk.turnEnd()).status).toMatchObject({ delivered: 0, total: 2, findings: 1, check: { status: "findings" } });
+  expect((await k.lk.turnEnd()).status).toMatchObject({ delivered: 0, total: 2, check: { status: "findings" } });
   k.world.run = PASS; k.files.set("src/a.ts", "fixed");
-  expect((await k.lk.turnEnd()).status).toMatchObject({ delivered: 0, total: 2, findings: 0, check: { status: "clean" } });
+  expect((await k.lk.turnEnd()).status).toMatchObject({ delivered: 0, total: 2, check: { status: "clean" } });
 });
 test("turnEnd: on an unchanged working state a changed floor runs the check again", async () => {
   const k = kit(); src(k);
@@ -209,7 +209,7 @@ test("check: with vcs healthy and no config, nothing is written", async () => {
   await k.lk.newItem("ask", ["one"]);
   const before = (await k.records()).length;
   expect(await k.lk.check()).toEqual([]);
-  expect(await k.lk.turnEnd()).toEqual({ status: expect.objectContaining({ delivered: 0, total: 1, findings: 0 }) });
+  expect(await k.lk.turnEnd()).toEqual({ status: expect.objectContaining({ delivered: 0, total: 1 }) });
   expect((await k.records()).length).toBe(before);
 });
 test("turnEnd: reads the store no more than the check it runs", async () => {

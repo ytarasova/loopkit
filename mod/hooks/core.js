@@ -1126,7 +1126,6 @@ function judgementsScreen(js) {
     ...!j.findings.length && !j.lines.length && !j.extras.length ? [{ mark: judgementMark(j), text: VERIFIED[j.status].word }] : []
   ] })) };
 }
-var STUCK_MS = 45 * 60000;
 function eta(state, records) {
   const at = new Map(records.map((r) => [r.id, Date.parse(r.at)]));
   const delivered = state.lines.filter((l) => l.status === "delivered" && l.by && at.has(l.by)).map((l) => at.get(l.by));
@@ -1138,33 +1137,29 @@ function eta(state, records) {
   const median = gaps.length % 2 ? gaps[m] : (gaps[m - 1] + gaps[m]) / 2;
   return median > 0 ? left2 * median : undefined;
 }
-function progressAt(state, records) {
-  const at = new Map(records.map((r) => [r.id, Date.parse(r.at)]));
-  return Math.max(...state.lines.flatMap((l) => l.status === "delivered" && l.by ? [at.get(l.by) ?? 0] : []), ...state.iterations.flatMap((i) => i.closed?.as === "done" ? [at.get(i.closed.id) ?? 0] : []), records[0] ? Date.parse(records[0].at) : 0);
-}
 function statusFacts(state, records, focused) {
-  const f = state.iterations.find((i) => i.iteration.id === focused);
-  const last = records.findLastIndex((r) => r.kind === "judgement" && r.judge.kind === "check");
-  const run = [];
-  for (let k = last;k >= 0; k--) {
-    const r = records[k];
-    if (r.kind !== "judgement" || r.judge.kind !== "check" || r.iteration !== records[last].iteration || run.some((j) => j.judge.name === r.judge.name))
-      break;
-    run.push(r);
-  }
+  const f = state.iterations.find((i) => i.iteration.id === focused), on = f ?? state.iterations[0];
+  const byId = new Map(records.map((r) => [r.id, r]));
+  const checks = (on?.judgements ?? []).map((id) => byId.get(id)).filter((j) => j?.kind === "judgement" && j.judge.kind === "check");
+  const status = on?.own === "findings" || checks.some((j) => j.status === "findings") ? "findings" : checks.some((j) => j.status === "unchecked" || state.stale.includes(j.id)) ? "unchecked" : "clean";
   const n = state.numbers, left2 = eta(state, records);
   return {
     delivered: n.delivered,
     total: n.total,
     needsYou: state.needsYou.length,
-    findings: state.findings.length,
-    costUsd: n.costUsd,
     ...f && { focus: { id: f.iteration.id, title: f.iteration.title } },
-    ...run.length && { check: { status: run.some((j) => j.status === "findings") ? "findings" : run.some((j) => j.status === "unchecked") ? "unchecked" : "clean", at: run[0].at } },
+    ...checks.length && { check: { status, at: checks.map((j) => j.at).sort().at(-1) } },
     ...left2 !== undefined && { etaMs: left2 },
-    progressAt: new Date(progressAt(state, records)).toISOString(),
     done: state.done
   };
+}
+function verification(s, now) {
+  const k = s.check;
+  if (k?.status === "running")
+    return { text: VERIFYING, state: "verifying" };
+  if (k?.status === "clean")
+    return { text: verified(ago(now - Date.parse(k.at))), state: "verified" };
+  return { text: k?.status === "unchecked" ? notVerified("unchecked") : NOT_VERIFIED, state: "not-verified" };
 }
 
 // src/core/view.ts
@@ -1945,16 +1940,7 @@ function ansi(lines, color) {
   return lines.map(trimEnd).map((l) => l.map((s) => color && s.style?.length && s.text ? `\x1B[${s.style.map((x) => SGR[x]).join(";")}m${s.text}\x1B[0m` : s.text).join("").trimEnd()).join(`
 `);
 }
-function verification(s, now) {
-  if (s.findings)
-    return { text: NOT_VERIFIED, style: ["red"] };
-  const k = s.check;
-  if (k?.status === "running")
-    return { text: VERIFYING, style: ["yellow"] };
-  if (!k)
-    return { text: NOT_VERIFIED, style: ["red"] };
-  return k.status === "clean" ? { text: verified(ago(now - Date.parse(k.at))), style: ["green"] } : { text: notVerified("unchecked"), style: ["red"] };
-}
+var TONE = { verified: "green", verifying: "yellow", "not-verified": "red" };
 function statusLine(s, o) {
   const c = o.charset ?? "unicode", mark = c === "ascii" ? BRAND.ascii : BRAND.mark, sep = CHARS[c].sep;
   const at = (anchor, x) => o.page ? { ...x, href: `${o.page}#${encodeURIComponent(anchor)}` } : x;
@@ -1965,7 +1951,7 @@ function statusLine(s, o) {
     const parts = [
       [...bar ? [sp(CHARS[c].full.repeat(full), "green"), sp(CHARS[c].empty.repeat(5 - full), "dim"), sp(" ")] : [], at("done-when", sp(done(s.delivered, s.total), "bold"))],
       ...eta2 ? [[at("numbers", sp(left(s.etaMs), "cyan"))]] : [],
-      ...verify ? [[at(s.findings ? "attention" : "verification", sp(v.text, ...v.style))]] : [],
+      ...verify ? [[at(s.check?.status === "findings" ? "attention" : "verification", sp(v.text, TONE[v.state]))]] : [],
       ...s.needsYou ? [[at("needs-you", sp(needYou(s.needsYou), "yellow"))]] : []
     ];
     return [sp(mark, "bold"), sp(" "), sp(BRAND.name, "bold"), sp("  "), ...parts.flatMap((p, i) => [...i ? [sp(sep, "dim")] : [], ...p])];

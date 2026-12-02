@@ -40,18 +40,18 @@ test("terminal: a tree block draws its guides from each row's depth", () => {
 });
 
 const TITLE = "Task 11b: Colored, structured terminal output";
-const S: StatusFacts = { delivered: 8, total: 10, needsYou: 1, findings: 2, costUsd: 16.62,
-  focus: { id: "i-1", title: TITLE }, check: { status: "clean", at: new Date(NOW - 4 * 60000).toISOString() },
-  etaMs: 100 * 60000, progressAt: new Date(NOW - 10 * 60000).toISOString(), done: false };
+const S: StatusFacts = { delivered: 8, total: 10, needsYou: 1,
+  focus: { id: "i-1", title: TITLE }, check: { status: "findings", at: new Date(NOW - 4 * 60000).toISOString() },
+  etaMs: 100 * 60000, done: false };
 const rows = (s: StatusFacts, w: number, page?: string) => ansi(statusLine(s, { width: w, now: NOW, ...(page && { page }) }), false).split("\n");
 
 test("status line: two rows, the counts then the focus, in the vocabulary's words; cost and history are the report's", () => {
   expect(rows(S, 200)).toEqual([`↻ loopkit  ▰▰▰▰▱ ${W.done(8, 10)} · ${W.left(100 * 60000)} · ${W.NOT_VERIFIED} · ${W.needYou(1)}`, `  ${TITLE}`]);   // the title under the name
   expect(W.left(100 * 60000)).toBe("~1h40m left");
   expect(rows({ ...S, etaMs: undefined }, 200)[0]).not.toContain("left");   // unknown: left out, not "--"
-  expect(rows({ ...S, findings: 0 }, 200)[0]).toContain(W.verified(W.ago(4 * 60000)));
-  expect(rows({ ...S, findings: 0, check: { status: "running", at: new Date(NOW).toISOString() } }, 200)[0]).toContain(W.VERIFYING);
-  expect(rows({ ...S, findings: 0, check: { status: "unchecked", at: new Date(NOW).toISOString() } }, 200)[0]).toContain(W.notVerified("unchecked"));
+  expect(rows({ ...S, check: { status: "clean", at: S.check!.at } }, 200)[0]).toContain(W.verified(W.ago(4 * 60000)));
+  expect(rows({ ...S, check: { status: "running", at: new Date(NOW).toISOString() } }, 200)[0]).toContain(W.VERIFYING);
+  expect(rows({ ...S, check: { status: "unchecked", at: new Date(NOW).toISOString() } }, 200)[0]).toContain(W.notVerified("unchecked"));
   expect(rows({ ...S, needsYou: 0 }, 200)[0]).not.toContain(W.needYou(0));   // at zero, left out
   expect(rows({ ...S, needsYou: 2 }, 200)[0]).toContain(W.needYou(2));
   const all = rows(S, 200).join("\n");

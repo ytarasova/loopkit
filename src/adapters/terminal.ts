@@ -2,8 +2,8 @@
 // time and the charset, so the CLI and the mod draw the same lines; ansi() writes them for a terminal (SGR only when
 // coloring), and the mod maps each span's style onto its own Text and Link elements. Every word shown comes from the
 // core's words; color is never the only signal: every colored part has its word.
-import type { Block, Chip, Mark, Row, Screen, StatusFacts } from "../core/screen";
-import { ago, BRAND, done, left, LINE, MARK, needYou, notVerified, NOT_VERIFIED, VERIFIED, verified, VERIFYING, type Shown } from "../core/words";
+import { verification, type Block, type Chip, type Mark, type Row, type Screen, type StatusFacts } from "../core/screen";
+import { BRAND, done, left, LINE, MARK, needYou, VERIFIED, type Shown } from "../core/words";
 
 export type Style = "bold" | "dim" | "green" | "red" | "yellow" | "magenta" | "cyan";
 export type Span = { text: string; style?: Style[]; href?: string };   // href: where the span links, where the surface draws links
@@ -145,14 +145,7 @@ export function ansi(lines: Line[], color: boolean): string {
   return lines.map(trimEnd).map(l => l.map(s => color && s.style?.length && s.text ? `\x1b[${s.style.map(x => SGR[x]).join(";")}m${s.text}\x1b[0m` : s.text).join("").trimEnd()).join("\n");
 }
 
-/** Where verification stands, as the status line says it: verified 2m ago, verifying…, or not verified. */
-export function verification(s: StatusFacts, now: number): { text: string; style: Style[] } {
-  if (s.findings) return { text: NOT_VERIFIED, style: ["red"] };
-  const k = s.check;
-  if (k?.status === "running") return { text: VERIFYING, style: ["yellow"] };
-  if (!k) return { text: NOT_VERIFIED, style: ["red"] };
-  return k.status === "clean" ? { text: verified(ago(now - Date.parse(k.at))), style: ["green"] } : { text: notVerified("unchecked"), style: ["red"] };
-}
+const TONE: Record<ReturnType<typeof verification>["state"], Style> = { verified: "green", verifying: "yellow", "not-verified": "red" };
 
 /**
  * The status line: two rows. The first, "↻ loopkit  ▰▰▰▰▱ 8/10 done · ~2h left · not verified · 1 needs you", drops
@@ -172,7 +165,7 @@ export function statusLine(s: StatusFacts, o: Opts & { page?: string }): Line[] 
     const parts: Span[][] = [
       [...(bar ? [sp(CHARS[c].full.repeat(full), "green"), sp(CHARS[c].empty.repeat(5 - full), "dim"), sp(" ")] : []), at("done-when", sp(done(s.delivered, s.total), "bold"))],
       ...(eta ? [[at("numbers", sp(left(s.etaMs!), "cyan"))]] : []),
-      ...(verify ? [[at(s.findings ? "attention" : "verification", sp(v.text, ...v.style))]] : []),
+      ...(verify ? [[at(s.check?.status === "findings" ? "attention" : "verification", sp(v.text, TONE[v.state]))]] : []),
       ...(s.needsYou ? [[at("needs-you", sp(needYou(s.needsYou), "yellow"))]] : []),
     ];
     // The mark, a space of its own, the name: "↻ loopkit", the mark one column wide.

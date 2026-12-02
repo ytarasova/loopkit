@@ -111,7 +111,7 @@ test("git-refs: after a check on untracked files, nothing reachable from refs/lo
   const pushed = reachable(repo, "refs/loopkit");
   expect(pushed.has(note)).toBe(false);
   expect(pushed.has(tree.hash)).toBe(false);
-  expect(repo.sh("git ls-tree -r refs/loopkit/items/" + records.records[0]!.item)).not.toContain(note);
+  expect(repo.sh(`git ls-tree -r refs/loopkit/items/${(await lk.focus()).item}`)).not.toContain(note);
   expect(reachable(repo, "refs/loopkit-local").has(note)).toBe(true);               // kept, locally
   expect(tree.hash).toMatch(/^[0-9a-f]{40}$/);                                       // the record still names what it judged
 });

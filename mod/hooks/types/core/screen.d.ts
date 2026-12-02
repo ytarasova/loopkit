@@ -30,16 +30,14 @@ export type Screen = {
     status?: StatusFacts;
 };
 /**
- * The status line's facts, from the records alone. `check.status` "running" is the host's word while a check runs.
- * etaMs is undefined with too little data; times are in milliseconds. Whether it is stuck is `stuck(facts, now)`, so a
- * drawing an hour later says so without new facts.
+ * The status line's facts, from the state. `check`: the focused work's verification, from the check judgements counted
+ * on it (none: undefined); "running" is the host's word while a check runs. etaMs is undefined with too little data;
+ * times are in milliseconds.
  */
 export type StatusFacts = {
     delivered: number;
     total: number;
     needsYou: number;
-    findings: number;
-    costUsd: number;
     focus?: {
         id: string;
         title: string;
@@ -49,7 +47,6 @@ export type StatusFacts = {
         at: string;
     };
     etaMs?: number;
-    progressAt: string;
     done: boolean;
 };
 /**
@@ -69,20 +66,22 @@ export declare function reportScreen(state: State, records: LkRecord[], focused?
 export declare function doctorScreen(d: Doctor): Screen;
 /** Judgements as a check or a review prints them: one block each, its findings, what it says of each line, extras. */
 export declare function judgementsScreen(js: Judgement[]): Screen;
-/** No delivered line and no iteration closed done for this long: stuck. */
-export declare const STUCK_MS: number;
 /**
  * Time left, roughly: the lines not yet delivered times the median time between deliveries, the work item's start
  * counted as the first (lines delivered together are one delivery). Undefined with fewer than two delivered lines,
  * or none left.
  */
 export declare function eta(state: State, records: LkRecord[]): number | undefined;
-/** The latest delivered line or iteration closed done, else the work item's start, in milliseconds. */
-export declare function progressAt(state: State, records: LkRecord[]): number;
-/** Stuck: not done, and no progress for STUCK_MS by `now`. */
-export declare const stuck: (f: StatusFacts, now: number) => boolean;
 /**
- * The status line's facts: lines delivered, what needs the owner, open findings and the work item's finding rounds,
- * the time left and the last progress, the focused iteration, the last check run, the cost and the pace.
+ * The status line's facts: lines delivered, what needs the owner, the time left, the focused iteration and its
+ * verification. Evidence identity: a check counts for the focused work (else the root) only as derive counts it there,
+ * on that work's evidence now. A check whose evidence moved since, or one taken in another working copy (whose whole
+ * state hashes differently here), is stale: unchecked for this work. A finding on the work, a check's or a review's,
+ * is not verified.
  */
 export declare function statusFacts(state: State, records: LkRecord[], focused: string | undefined): StatusFacts;
+/** The focused work's verification as the status line says it: verified 2m ago, verifying…, or not verified. */
+export declare function verification(s: StatusFacts, now: number): {
+    text: string;
+    state: "verified" | "verifying" | "not-verified";
+};

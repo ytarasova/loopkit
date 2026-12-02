@@ -1,8 +1,14 @@
-import { expect, test } from "bun:test";
+import { afterAll, expect, test } from "bun:test";
+import { writeFileSync } from "node:fs";
 import { derive } from "../../src/core/derive";
 import type { LkRecord } from "../../src/core/records";
-import { briefScreen, eta, outcomeScreen, progressAt, statusFacts, stuck, STUCK_MS, traceScreen } from "../../src/core/screen";
-import { kit, PERSON, says } from "../support/kit";
+import { briefScreen, eta, outcomeScreen, statusFacts, traceScreen, verification } from "../../src/core/screen";
+import * as W from "../../src/core/words";
+import { FLOOR, kit, PERSON, says } from "../support/kit";
+import { removeTempRepos, tempRepo } from "../support/repo";
+import { repoKit } from "../support/repo-kit";
+
+afterAll(removeTempRepos);
 
 const T0 = Date.parse("2026-12-01T00:00:00Z"), H = 3600000;
 const by = PERSON;
@@ -35,19 +41,40 @@ test("eta: lines left times the median gap between deliveries, the start counted
   expect(statusFacts(stateAt(one, 4), one, "i-1").etaMs).toBeUndefined();
 });
 
-test("stuck: past the threshold since the last delivered line, else since the start; never once done; live with the time", () => {
-  const two = item([["d1", 1], ["d2", 3]]);
-  const f = statusFacts(stateAt(two, 3.5), two, "i-1");
-  expect(progressAt(stateAt(two, 3.5), two)).toBe(T0 + 3 * H);
-  expect(stuck(f, T0 + 3.5 * H)).toBe(false);
-  expect(stuck(f, T0 + 3 * H + STUCK_MS + 1)).toBe(true);           // the same facts, drawn later
-  const none = item([]);
-  expect(progressAt(stateAt(none, 2), none)).toBe(T0);                // no progress yet: since the start
-  const s = statusFacts(stateAt(none, 0.5), none, "i-1");
-  expect(stuck(s, T0 + 0.5 * H)).toBe(false);
-  expect(s).toMatchObject({ delivered: 0, total: 4, findings: 0, focus: { id: "i-1", title: "root" } });
-  const all = item([["d1", 1], ["d2", 1]], 2);
-  expect(stuck({ ...statusFacts(stateAt(all, 1), all, "i-1"), done: true }, T0 + 10 * H)).toBe(false);
+test("status: verified only from a check on the focused work's evidence now; else not verified", async () => {   // evidence identity
+  const k = kit();
+  await k.lk.newItem("ask", ["one"]);
+  k.files.set(".loopkit/config.json", FLOOR); k.files.set("src/a.ts", "1");
+  const said = async () => verification(await k.lk.status(), Date.parse("2026-12-01T01:00:00Z")).text;
+  expect(await said()).toBe(W.NOT_VERIFIED);                                       // no check yet
+  await k.lk.check();
+  expect(await said()).toStartWith("verified");
+  k.files.set("src/a.ts", "2");                                                   // the work moved since: that check is not on it
+  expect(await said()).toBe(W.notVerified("unchecked"));
+  await k.lk.check();
+  expect(await said()).toStartWith("verified");
+  await k.lk.startIteration("a part with no judgement");                          // the focused work has none of its own
+  expect(await said()).toBe(W.NOT_VERIFIED);
+  k.world.run = { code: 1, stdout: "(fail) adds\n", stderr: "", timedOut: false };
+  await k.lk.check();
+  expect(await said()).toBe(W.NOT_VERIFIED);                                       // a finding on it
+});
+
+test("status: a check run in another working copy counts as unchecked for this one", async () => {   // evidence identity
+  const repo = await tempRepo();
+  repo.write(".loopkit/config.json", JSON.stringify({ checks: [{ name: "tests", tool: "bun-test",
+    run: ["sh", "-c", "echo ' 1 pass'; echo ' 0 fail'"], when: ["src/**"] }], model: { argv: [] } }));
+  repo.write("src/a.ts", "1");
+  repo.sh("git add -A && git commit -q -m floor");
+  const wt = `${repo.cwd}-wt`;
+  repo.sh(`git worktree add -q ${wt} -b other`);
+  const here = repoKit(repo.cwd), there = repoKit(wt);
+  await here.newItem("ask", ["one"]);
+  await there.focus(await here.focus());
+  writeFileSync(`${wt}/src/a.ts`, "2");                                           // the other copy's work differs
+  expect(await there.check()).toMatchObject([{ status: "clean" }]);
+  expect((await there.status()).check?.status).toBe("clean");
+  expect((await here.status()).check?.status).toBe("unchecked");
 });
 
 test("screens: the outcome, the brief and the trace as data, what needs the owner first", async () => {
@@ -64,5 +91,5 @@ test("screens: the outcome, the brief and the trace as data, what needs the owne
   const t = traceScreen(state, records);
   const tree = t.blocks.find(x => x.tree)!;
   expect(tree.rows.map(r => r.depth)).toEqual([0, 1, 2, 3, 0, 1, 2, 3]);
-  expect((await k.lk.screen("item")).status).toMatchObject({ delivered: 0, total: 2, findings: 2, needsYou: 1 });
+  expect((await k.lk.screen("item")).status).toMatchObject({ delivered: 0, total: 2, needsYou: 1 });
 });
