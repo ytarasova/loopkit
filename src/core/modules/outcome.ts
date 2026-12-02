@@ -1,6 +1,7 @@
 import type { Here, Loopkit } from "../index";
 import { changed, current, firstLines, itemId, requirePerson, show, slug } from "../outcome";
 import { append, type Decision, type Iteration, type LkRecord, type Outcome, type Usage } from "../records";
+import { acceptFloor } from "../words";
 import { listed } from "./listed";
 
 export const outcome = listed("outcome", "keeps the ask and its done-when lines, version by version", ["store"]);
@@ -47,6 +48,11 @@ export function outcomeOps(h: Here): Pick<Loopkit, "newItem" | "outcome" | "appr
     async decide(about, what, why) {
       const to = await item();
       about = named((await store.read(to)).records, about);
+      // Accepting a floor reads its blueprint by the hash now: the adapter keeps it from then on, and a hash no blueprint
+      // here has (a typo) is refused rather than recorded to be passed over later.
+      const hash = about === "floor" && what.startsWith(acceptFloor("")) ? what.slice(acceptFloor("").length) : undefined;
+      if (hash !== undefined && hash !== "none" && !(await ports.artifacts.config({ hash }).catch(() => undefined)))
+        throw new Error(`no blueprint here has the hash ${hash}: loopkit doctor and Needs you name the working one's`);
       const [d] = await append<Decision>(ports, to, ["decision"], () => [{ kind: "decision", about, what, why }]);
       return d!;
     },

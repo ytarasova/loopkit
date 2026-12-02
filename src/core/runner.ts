@@ -1,7 +1,7 @@
 import { boundTo, needs, once } from "./connectors";
 import { deliveries, type Delivery } from "./deliver";
 import { iterationFor } from "./evidence";
-import { applies, CHECK_ON, everyRecord, floor, FLOOR_ROW, unread, used, type Floor, type Used } from "./floor";
+import { acceptancesIn, applies, CHECK_ON, floor, FLOOR_ROW, unread, used, type Floor, type Used } from "./floor";
 import { CORE_FIRES } from "./host";
 import { capped, MAX_FINDINGS, same, TIMEOUT_MS } from "./judge";
 import { JUDGES, type Finding, type Fired, type JudgeKind, type Module, type Result, type Row, type Scope, type Seen, type Trigger } from "./module";
@@ -93,7 +93,7 @@ export async function fire(ports: Ports, where: Focus, fired: Fired): Promise<Fi
     ...f.rows.map(row => ({ row: a?.with ? { ...row, with: { ...row.with, ...a.with } } : row, module: ports.modules.find(m => m.name === (a?.as ?? row.uses)) })),
     ...f.refused.map(r => ({ row: { name: r.name, uses: "check", on: CHECK_ON, mode: "enforce" as const }, refused: r.why })),
   ].filter(p => engages(p, fired, ports.actor));
-  const u = vcs ? undefined : await used(ports.artifacts, everyRecord(ports.store), ports.styles);
+  const u = vcs ? undefined : await used(ports.artifacts, acceptancesIn(ports.store), ports.styles);
   const f = u ? floor(u.config, ports.styles) : unread(`cannot check: ${vcs}`);
   const rows = picked(f);
   const changed = !rows.length || vcs ? [] : fired.on === "change" && fired.paths ? fired.paths : await ports.artifacts.changed();

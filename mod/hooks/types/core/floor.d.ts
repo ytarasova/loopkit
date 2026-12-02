@@ -47,6 +47,9 @@ type Blueprint = {
  * base's, when no floor was ever accepted (null when the base has none). work: the working folder's, when neither is
  * known. `differs`: the working blueprint when it is not the one used: its hash ("none" when the working folder has
  * none) and what it changes against the one used, in one line. An agent's decision changes nothing.
+ * accepted, when the floor in use is an accepted one: when and where it was accepted, the item and the decision's path.
+ * lost: the newest accepted hash whose blueprint cannot be read, when one was passed over: never silent.
+ * unread: each work item whose acceptances could not be read, with why (the others still count): never silent.
  */
 export type Used = {
     config: Blueprint;
@@ -55,19 +58,40 @@ export type Used = {
         hash: string;
         what: string;
     };
+    accepted?: Accepted & {
+        item: string;
+    };
     lost?: string;
+    unread?: string[];
 };
+/** A person's acceptance of a floor: the hash, when, and the decision's path in its work item. */
+export type Accepted = {
+    hash: string;
+    at: string;
+    path: string;
+};
+/** A work item's floor acceptances, oldest first: each person's decision about the floor saying accept:<hash>. */
+export declare function acceptancesOf(records: LkRecord[]): Accepted[];
 /**
- * The blueprint in use. `records` are the repo's records (every work item's: see `everyRecord`); a change cannot edit
- * them, so it cannot move its own floor. An accepted hash whose blueprint cannot be read is passed over, and the newest
- * such is said (`lost`). Each accepted blueprint is read by its hash, so the adapter can keep it.
+ * The repo's floor acceptances, per work item: the store keeps each item's by its latest write, so a firing reads the
+ * records only of the items written since (a trigger no row lists then reads no records). A floor accepted in one work
+ * item is the floor of the others.
  */
-export declare function used(artifacts: Pick<Artifacts, "config">, records: () => Promise<LkRecord[]>, styles?: Style[]): Promise<Used>;
+export declare const acceptancesIn: (store: Pick<Store, "each">) => () => Promise<{
+    item: string;
+    value?: Accepted[] | undefined;
+    why?: string;
+}[]>;
 /**
- * The repo's records: every work item's, read once. A floor accepted in one work item is the floor of the others.
- * ponytail: one read of each item per firing; an index of acceptances in the store if the items grow many.
+ * The blueprint in use. `accepts` are the repo's acceptances (`acceptancesIn`), records a change cannot edit, so it
+ * cannot move its own floor. An accepted hash whose blueprint cannot be read is passed over, and the newest such is said.
+ * Each accepted blueprint is read by its hash, so the adapter can keep it.
  */
-export declare const everyRecord: (store: Pick<Store, "items" | "read">) => () => Promise<LkRecord[]>;
+export declare function used(artifacts: Pick<Artifacts, "config">, accepts: () => Promise<{
+    item: string;
+    value?: Accepted[];
+    why?: string;
+}[]>, styles?: Style[]): Promise<Used>;
 /** Whether a row bears on this work: it has no `when`, or one of its patterns matches a changed path. */
 export declare const applies: (row: Pick<Row, "when">, changed: string[]) => boolean;
 /** The floor when the blueprint cannot be read (`why`): the implied review row, and the floor refused as a whole. */

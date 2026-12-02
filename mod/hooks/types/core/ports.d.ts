@@ -26,6 +26,11 @@ export interface Store {
         skipped: number;
     }>;
     items(): Promise<string[]>;
+    each<T>(key: string, pick: (records: LkRecord[]) => T): Promise<{
+        item: string;
+        value?: T;
+        why?: string;
+    }[]>;
     focus(): Promise<Focus>;
     setFocus(f: Focus): Promise<void>;
 }

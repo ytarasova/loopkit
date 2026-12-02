@@ -109,18 +109,25 @@ export const acceptFloor = (hash: string) => `accept:${hash}`;
 export const floorChange = (added: string[], dropped: string[], changed: string[]) => [
   ...added.length ? [`adds ${added.join(", ")}`] : [], ...dropped.length ? [`drops ${dropped.join(", ")}`] : [],
   ...changed.length ? [`changes ${changed.join(", ")}`] : []].join("; ") || "the rows are the same; other settings differ";
-/** A working blueprint that is not the floor in use, for Needs you: what it changes, its hash, the command that accepts it. */
-/** An accepted floor that cannot be read any more, for Needs you: an earlier one judges until a person accepts again. */
-export const floorLost = (hash: string) =>
-  `the floor a person accepted last (hash ${hash}) cannot be read any more, so an earlier one judges; a person accepts the floor to use: loopkit decide floor accept:<hash> --why <text>`;
-export const floorDiffers = (what: string, hash: string) =>
-  `the working blueprint differs from the floor in use (${what}; hash ${hash}); it judges nothing until a person accepts it: loopkit decide floor ${acceptFloor(hash)} --why <text>`;
+/** An accepted floor that cannot be read any more, for Needs you: what judges instead, until a person accepts again. */
+export const floorLost = (hash: string, judges: string) =>
+  `the floor a person accepted last (hash ${hash}) cannot be read any more, so ${judges} judges; a person accepts the floor to use: loopkit decide floor accept:<hash> --why <text>`;
+/** Where a floor in use was accepted: its work item and the decision's path there. */
+export const acceptedAt = (a: { item: string; path: string }) => `accepted in ${a.item} as ${a.path}`;
+/**
+ * A working blueprint that is not the floor in use, for Needs you: where that floor was accepted, what the working one
+ * changes, its hash, the command that accepts it.
+ */
+export const floorDiffers = (what: string, hash: string, accepted?: { item: string; path: string }) =>
+  `the working blueprint differs from the floor in use${accepted ? ` (${acceptedAt(accepted)})` : ""} (${what}; hash ${hash}); it judges nothing until a person accepts it: loopkit decide floor ${acceptFloor(hash)} --why <text>`;
 /** Where the floor in use comes from, as doctor says it, with what the base is (`base`, the adapter's words). */
-export const floorFrom = (u: { from: "base" | "accepted" | "work"; config: { hash: string } | null; differs?: { hash: string }; lost?: string }, base?: string) =>
+export const floorFrom = (u: { from: "base" | "accepted" | "work"; config: { hash: string } | null; differs?: { hash: string }; lost?: string;
+  accepted?: { item: string; path: string }; unread?: string[] }, base?: string) =>
   (u.from === "work" ? `the working blueprint: no base is known, so a change can set its own floor`
-  : `${u.from === "accepted" ? `the blueprint a person accepted last, ${u.config?.hash ?? "none"}${u.differs ? `; the working one (${u.differs.hash}) differs and is not accepted` : ""}`
+  : `${u.from === "accepted" ? `the blueprint a person accepted last, ${u.config?.hash ?? "none"}${u.accepted ? `, ${acceptedAt(u.accepted)}` : ""}${u.differs ? `; the working one (${u.differs.hash}) differs and is not accepted` : ""}`
     : `the base's blueprint ${u.config?.hash ?? "(none: the base has no blueprint)"}${u.differs ? `; the working one (${u.differs.hash}) differs and is not accepted` : ""}`}${base ? `; base: ${base}` : ""}`)
-  + (u.lost ? `; the floor accepted last (${u.lost}) cannot be read` : "");
+  + (u.lost ? `; the floor accepted last (${u.lost}) cannot be read` : "")
+  + (u.unread?.length ? `; work items not read for their acceptances: ${u.unread.join("; ")}` : "");
 /** A finding's weight (spec §10): important blocks; nit and pre-existing are shown under their word and block nothing. */
 export const SEVERITY = { important: "important", nit: "nit", "pre-existing": "pre-existing" } as const;
 /** A finding's weight as shown: nothing for important, else its word. */

@@ -45,7 +45,8 @@ export type Loopkit = {
   run(row: string): Promise<Judgement[]>;
   // A trigger a host reports (turn-end, change, steps, or any name), on the focus: each engaged row's judgement now,
   // what goes to whom (deliver.ts), and whether any row ran now. None focused: nothing judged.
-  fire(f: Omit<Fired, "at" | "asked">): Promise<{ judged: Judgement[]; deliver: Delivery[]; ran: boolean }>;
+  // unread: work items whose floor acceptances could not be read (each with why), for the host to log.
+  fire(f: Omit<Fired, "at" | "asked">): Promise<{ judged: Judgement[]; deliver: Delivery[]; ran: boolean; unread?: string[] }>;
   // The orchestrator's lines when they are carried: of the orchestrator deliveries `told` (as fire gave them, in paths),
   // the latest state per (iteration, row), from the records now (deliver.ts forOrchestrator). [] with none focused.
   orchestrate(told: Pick<Delivery, "iteration" | "row">[]): Promise<string[]>;
@@ -104,10 +105,11 @@ export function createLoopkit(ports: Ports, over: Focus = {}): Loopkit {
     if (!f.item) return undefined;
     const r = await fire(ports, f, { ...t, at: ports.now() });
     // No row ran: nothing to show in paths; the store is read only for a status asked for.
-    if (r.unread && !status) return { judged: [], deliver: [], ran: false };
+    const unread = r.used?.unread ? { unread: r.used.unread } : {};
+    if (r.unread && !status) return { judged: [], deliver: [], ran: false, ...unread };
     const { records: stored, skipped } = r.unread ? await store.read(f.item) : r;
     const map = paths(stored), records = pathed(stored, map);
-    return { judged: pathed(r.judged, map), deliver: pathed(r.deliver, map), ran: r.fresh.length > 0,
+    return { judged: pathed(r.judged, map), deliver: pathed(r.deliver, map), ran: r.fresh.length > 0, ...unread,
       ...(status && { status: statusFacts(await stateOf(ports, records, skipped, !!r.blind, r.used), records, f.iteration ? map.get(f.iteration) : undefined) }) };
   };
   // What a person is shown: the records with each stored id replaced by its path, the state derived from them, and the

@@ -216,13 +216,13 @@ test("trigger: two firings that want the same rows, one debounced, both finish: 
   }
   expect(done).toBe(true);
 });
-test("trigger: a trigger no row lists writes nothing; it reads each work item's records once, for the floor in use (Task 17a ruling)", async () => {
+test("trigger: a trigger no row lists reads no records (the floor's acceptances come from the store's kept picks: Task 17a)", async () => {
   const { k } = await changing();
   const read = k.store.read;
   let n = 0;
   k.store.read = item => (n++, read(item));
   expect(await k.lk.fire({ on: "steps", steps: 1 })).toEqual({ judged: [], deliver: [], ran: false });
-  expect([n, (await k.store.items()).length]).toEqual([1, 1]);
+  expect(n).toBe(0);
 });
 
 test("trigger: change matches when against the paths it names; steps fires a row on a multiple of its every", async () => {

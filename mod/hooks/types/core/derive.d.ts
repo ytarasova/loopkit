@@ -73,7 +73,15 @@ export type Now = {
         hash: string;
         what: string;
     };
-    lost?: string;
+    lost?: {
+        hash: string;
+        judges: "an earlier accepted floor" | "the base's floor" | "the working blueprint";
+    };
+    accepted?: {
+        at: string;
+        item: string;
+        path: string;
+    };
     rows?: string[];
     turnCostBoundUsd?: number;
 };

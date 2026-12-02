@@ -1,5 +1,5 @@
 import { attribution } from "./evidence";
-import { everyRecord, floor, unread, used, type Floor } from "./floor";
+import { acceptancesIn, floor, unread, used, type Floor } from "./floor";
 import { CORE_FIRES, type Host } from "./host";
 import type { Module, Trigger } from "./module";
 import type { Connector, ConnectorCheck, Ports } from "./ports";
@@ -83,7 +83,7 @@ export async function doctorRows(connectors: Connector[], modules: Module[], flo
  */
 export async function doctor(ports: Ports, item: () => Promise<string | undefined>): Promise<Doctor> {
   // The floor in use, as the runner reads it: the last one a person accepted in any work item, else the base's.
-  const u = await used(ports.artifacts, everyRecord(ports.store), ports.styles)
+  const u = await used(ports.artifacts, acceptancesIn(ports.store), ports.styles)
     .catch((e: Error) => e);
   const f = u instanceof Error ? unread(`cannot read the floor: ${u.message}`) : floor(u.config, ports.styles);
   const hosts = await ports.hosts?.().catch(() => undefined);

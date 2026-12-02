@@ -1,6 +1,7 @@
 import { matches, parseConfig, strings } from "./judge";
 import { acceptFloor, floorChange, styleIdle } from "./words";
 import type { Row, Trigger } from "./module";
+import { paths } from "./paths";
 import type { Artifacts, Store } from "./ports";
 import type { Decision, LkRecord } from "./records";
 import type { Style } from "./style";
@@ -116,43 +117,57 @@ type Blueprint = { text: string; hash: string } | null;
  * base's, when no floor was ever accepted (null when the base has none). work: the working folder's, when neither is
  * known. `differs`: the working blueprint when it is not the one used: its hash ("none" when the working folder has
  * none) and what it changes against the one used, in one line. An agent's decision changes nothing.
+ * accepted, when the floor in use is an accepted one: when and where it was accepted, the item and the decision's path.
+ * lost: the newest accepted hash whose blueprint cannot be read, when one was passed over: never silent.
+ * unread: each work item whose acceptances could not be read, with why (the others still count): never silent.
  */
 export type Used = { config: Blueprint; from: "base" | "accepted" | "work"; differs?: { hash: string; what: string };
-  lost?: string };   // the newest accepted hash whose blueprint cannot be read, when one was passed over: never silent
+  accepted?: Accepted & { item: string }; lost?: string; unread?: string[] };
+/** A person's acceptance of a floor: the hash, when, and the decision's path in its work item. */
+export type Accepted = { hash: string; at: string; path: string };
+
+/** A work item's floor acceptances, oldest first: each person's decision about the floor saying accept:<hash>. */
+export function acceptancesOf(records: LkRecord[]): Accepted[] {
+  const accepts = records.filter((r): r is Decision => r.kind === "decision" && r.by.kind === "person" && r.about === "floor"
+    && r.what.startsWith(acceptFloor("")));
+  const p = accepts.length ? paths(records) : new Map<string, string>();
+  return accepts.map(d => ({ hash: d.what.slice(acceptFloor("").length), at: d.at, path: p.get(d.id) ?? d.id }));
+}
 /**
- * The blueprint in use. `records` are the repo's records (every work item's: see `everyRecord`); a change cannot edit
- * them, so it cannot move its own floor. An accepted hash whose blueprint cannot be read is passed over, and the newest
- * such is said (`lost`). Each accepted blueprint is read by its hash, so the adapter can keep it.
+ * The repo's floor acceptances, per work item: the store keeps each item's by its latest write, so a firing reads the
+ * records only of the items written since (a trigger no row lists then reads no records). A floor accepted in one work
+ * item is the floor of the others.
  */
-export async function used(artifacts: Pick<Artifacts, "config">, records: () => Promise<LkRecord[]>, styles: Style[] = []): Promise<Used> {
+export const acceptancesIn = (store: Pick<Store, "each">) => () => store.each("floor-accepts", acceptancesOf);
+
+/**
+ * The blueprint in use. `accepts` are the repo's acceptances (`acceptancesIn`), records a change cannot edit, so it
+ * cannot move its own floor. An accepted hash whose blueprint cannot be read is passed over, and the newest such is said.
+ * Each accepted blueprint is read by its hash, so the adapter can keep it.
+ */
+export async function used(artifacts: Pick<Artifacts, "config">, accepts: () => Promise<{ item: string; value?: Accepted[]; why?: string }[]>,
+  styles: Style[] = []): Promise<Used> {
   const work = (await artifacts.config("work")) ?? null, hash = work?.hash ?? "none";
-  const accepts = (await records()).filter((r): r is Decision => r.kind === "decision" && r.by.kind === "person" && r.about === "floor"
-    && r.what.startsWith(acceptFloor(""))).sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
-  let inUse: Blueprint | undefined, source: "base" | "accepted" | "work" = "accepted", lost: string | undefined;
-  for (const d of accepts.reverse()) {
-    const h = d.what.slice(acceptFloor("").length);
-    inUse = h === "none" ? null : await artifacts.config({ hash: h });
-    if (inUse !== undefined) break;
-    lost ??= h;
+  const each = await accepts();
+  const unread = each.flatMap(e => e.why !== undefined ? [`${e.item}: ${e.why}`] : []);
+  const all = each.flatMap(e => (e.value ?? []).map(a => ({ ...a, item: e.item }))).sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+  let inUse: Blueprint | undefined, source: "base" | "accepted" | "work" = "accepted", lost: string | undefined, by: Used["accepted"];
+  for (const a of all) {
+    inUse = a.hash === "none" ? null : await artifacts.config({ hash: a.hash });
+    if (inUse !== undefined) { by = a; break; }
+    lost ??= a.hash;
   }
   if (inUse === undefined) {
     const base = await artifacts.config("base");
     [inUse, source] = base === undefined ? [work, "work"] : [base, "base"];
   }
-  const said = { from: source, ...(lost && { lost }) };
+  const said = { from: source, ...(by && { accepted: by }), ...(lost && { lost }), ...(unread.length && { unread }) };
   if (hash === (inUse?.hash ?? "none")) return { config: inUse, ...said };
   const a = floor(inUse, styles), b = floor(work, styles), names = (f: Floor) => f.rows.map(r => r.name);
   return { config: inUse, ...said, differs: { hash, what: floorChange(
     names(b).filter(n => !names(a).includes(n)), names(a).filter(n => !names(b).includes(n)),
     b.rows.filter(r => a.rows.some(o => o.name === r.name && JSON.stringify(o) !== JSON.stringify(r))).map(r => r.name)) } };
 }
-
-/**
- * The repo's records: every work item's, read once. A floor accepted in one work item is the floor of the others.
- * ponytail: one read of each item per firing; an index of acceptances in the store if the items grow many.
- */
-export const everyRecord = (store: Pick<Store, "items" | "read">) => async () =>
-  (await Promise.all((await store.items()).map(async i => (await store.read(i)).records))).flat();
 
 /** Whether a row bears on this work: it has no `when`, or one of its patterns matches a changed path. */
 export const applies = (row: Pick<Row, "when">, changed: string[]) => !row.when || row.when.some(p => changed.some(c => matches(p, c)));

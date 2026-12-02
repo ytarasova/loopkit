@@ -130,10 +130,21 @@ export declare const FLOOR_CHANGED = "the floor changed; the owner answers with 
 export declare const acceptFloor: (hash: string) => string;
 /** What a working blueprint changes against the one in use, in one line. */
 export declare const floorChange: (added: string[], dropped: string[], changed: string[]) => string;
-/** A working blueprint that is not the floor in use, for Needs you: what it changes, its hash, the command that accepts it. */
-/** An accepted floor that cannot be read any more, for Needs you: an earlier one judges until a person accepts again. */
-export declare const floorLost: (hash: string) => string;
-export declare const floorDiffers: (what: string, hash: string) => string;
+/** An accepted floor that cannot be read any more, for Needs you: what judges instead, until a person accepts again. */
+export declare const floorLost: (hash: string, judges: string) => string;
+/** Where a floor in use was accepted: its work item and the decision's path there. */
+export declare const acceptedAt: (a: {
+    item: string;
+    path: string;
+}) => string;
+/**
+ * A working blueprint that is not the floor in use, for Needs you: where that floor was accepted, what the working one
+ * changes, its hash, the command that accepts it.
+ */
+export declare const floorDiffers: (what: string, hash: string, accepted?: {
+    item: string;
+    path: string;
+}) => string;
 /** Where the floor in use comes from, as doctor says it, with what the base is (`base`, the adapter's words). */
 export declare const floorFrom: (u: {
     from: "base" | "accepted" | "work";
@@ -144,6 +155,11 @@ export declare const floorFrom: (u: {
         hash: string;
     };
     lost?: string;
+    accepted?: {
+        item: string;
+        path: string;
+    };
+    unread?: string[];
 }, base?: string) => string;
 /** A finding's weight (spec §10): important blocks; nit and pre-existing are shown under their word and block nothing. */
 export declare const SEVERITY: {

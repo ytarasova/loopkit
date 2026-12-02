@@ -27,6 +27,15 @@ export function storeContract(make: () => Promise<Store>) {
     await s.append("y", [b]);
     expect((await s.items()).sort()).toEqual(["x", "y"]);
   });
+  test("storeContract: each gives every item's pick of its records, as they are now", async () => {
+    const s = await make();
+    await s.append("x", [a]);
+    await s.append("y", [b]);
+    await s.each("ids", rs => rs.map(r => r.id));
+    await s.append("x", [b]);
+    expect((await (await make()).each("ids", rs => rs.map(r => r.id))).sort((p, q) => p.item < q.item ? -1 : 1))
+      .toEqual([{ item: "x", value: [a.id, b.id] }, { item: "y", value: [b.id] }]);
+  });
   test("storeContract: focus round-trips and survives a new store instance", async () => {
     await (await make()).setFocus({ item: "x", iteration: "i-1" });
     expect(await (await make()).focus()).toEqual({ item: "x", iteration: "i-1" });

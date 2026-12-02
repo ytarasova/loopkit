@@ -1,6 +1,6 @@
 import { needs } from "./connectors";
 import { derive, type State } from "./derive";
-import { everyRecord, floor, names, used, type Used } from "./floor";
+import { acceptancesIn, floor, names, used, type Used } from "./floor";
 import { listed } from "./graph";
 import { parseConfig } from "./judge";
 import type { Ports } from "./ports";
@@ -24,10 +24,11 @@ export async function stateOf(ports: Ports, records: LkRecord[], skipped: number
     if (!byAddress.has(r.address)) byAddress.set(r.address, ports.artifacts.hash(r.address).catch(() => null));
     hashes.set(r.id, await byAddress.get(r.address)!);
   }
-  const u = inUse ?? await used(ports.artifacts, everyRecord(ports.store), ports.styles).catch(() => undefined);
+  const u = inUse ?? await used(ports.artifacts, acceptancesIn(ports.store), ports.styles).catch(() => undefined);
   const f = u && floor(u.config, ports.styles);
   const changed = f?.rows.some(r => r.when) ? await ports.artifacts.changed().catch(() => undefined) : undefined;
   const bound = parseConfig(u?.config?.text ?? null).turnCostBoundUsd;
   return derive(records, { hashes, ...(f?.hash !== undefined && { floor: f.hash }), ...(f && { rows: names(f, changed) }),
-    ...(u?.differs && { differs: u.differs }), ...(u?.lost && { lost: u.lost }), ...(bound !== undefined && { turnCostBoundUsd: bound }), skipped, at: ports.now() });
+    ...(u?.differs && { differs: u.differs }), ...(u?.accepted && { accepted: u.accepted }),
+    ...(u?.lost && { lost: { hash: u.lost, judges: u.from === "accepted" ? "an earlier accepted floor" as const : u.from === "base" ? "the base's floor" as const : "the working blueprint" as const } }), ...(bound !== undefined && { turnCostBoundUsd: bound }), skipped, at: ports.now() });
 }

@@ -30,6 +30,35 @@ describe("git-refs", () => {
   storeContract(async () => gitRefsStore(bunProc(repo.cwd)));
 });
 
+test("git-refs: each reads only the items written since: a second call with no new write reads no records", async () => {
+  const repo = await tempRepo();
+  const proc = bunProc(repo.cwd), reads: string[] = [];
+  const counted = { run: (argv: string[], o?: { input?: string; timeoutMs?: number }) => (argv.join(" ").includes(":records.jsonl") && reads.push(argv.join(" ")), proc.run(argv, o)) };
+  const s = gitRefsStore(counted);
+  await s.append("x", [decision("d-1")]); await s.append("y", [decision("d-2")]);
+  const ids = (rs: LkRecord[]) => rs.map(r => r.id);
+  reads.length = 0;
+  expect(await s.each("k", ids)).toEqual([{ item: "x", value: ["d-1"] }, { item: "y", value: ["d-2"] }]);
+  expect(reads.length).toBe(2);
+  reads.length = 0;
+  expect(await gitRefsStore(counted).each("k", ids)).toEqual([{ item: "x", value: ["d-1"] }, { item: "y", value: ["d-2"] }]);   // a new instance: kept on disk
+  expect(reads).toEqual([]);
+  await s.append("y", [decision("d-3")]);
+  reads.length = 0;
+  expect(await s.each("k", ids)).toEqual([{ item: "x", value: ["d-1"] }, { item: "y", value: ["d-2", "d-3"] }]);
+  expect(reads.length).toBe(1);   // y only
+});
+
+test("git-refs: each gives an item that cannot be read with why; the others still are", async () => {
+  const repo = await tempRepo();
+  const s = gitRefsStore(bunProc(repo.cwd));
+  await s.append("x", [decision("d-1")]);
+  repo.sh("git update-ref refs/loopkit/items/broken HEAD");   // a commit with no records.jsonl
+  const out = await s.each("k", rs => rs.length);
+  expect(out.find(e => e.item === "x")).toEqual({ item: "x", value: 1 });
+  expect(out.find(e => e.item === "broken")).toMatchObject({ item: "broken", why: expect.stringContaining("records.jsonl") });
+});
+
 test("git-refs: the working folder and the index are untouched by a write", async () => {
   const repo = await tempRepo();
   await gitRefsStore(bunProc(repo.cwd)).append("x", [decision("d-1")]);

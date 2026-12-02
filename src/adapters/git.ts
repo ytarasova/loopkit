@@ -170,9 +170,14 @@ export function gitArtifacts(proc: Proc, provenance: (version: string) => Promis
       if (from === "work") return here(CONFIG, true);
       if (typeof from === "object") {
         if (!/^[0-9a-f]{40}([0-9a-f]{24})?$/.test(from.hash)) return undefined;
-        const t = await proc.run(["git", "cat-file", "-t", from.hash]);
-        if (t.code !== 0 || t.stdout.trim() !== "blob") return undefined;
-        await git(["update-ref", `refs/loopkit-local/floor/${from.hash}`, from.hash]);
+        // Kept already: the ref is read, never locked. Else the blob is checked and kept; firings at once can race for the
+        // ref's lock, and a lost race (or a stale lock) fails only the keeping, never the read.
+        const pin = `refs/loopkit-local/floor/${from.hash}`;
+        if ((await proc.run(["git", "rev-parse", "-q", "--verify", pin])).stdout.trim() !== from.hash) {
+          const t = await proc.run(["git", "cat-file", "-t", from.hash]);
+          if (t.code !== 0 || t.stdout.trim() !== "blob") return undefined;
+          await proc.run(["git", "update-ref", pin, from.hash]);
+        }
         return { text: await git(["cat-file", "blob", from.hash]), hash: from.hash };
       }
       const b = await known();

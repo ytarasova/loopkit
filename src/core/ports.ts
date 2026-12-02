@@ -11,6 +11,10 @@ export interface Store {
   append(item: string, records: LkRecord[]): Promise<void>;
   read(item: string): Promise<{ records: LkRecord[]; skipped: number }>;   // oldest first; a line that fails isRecord is skipped and counted
   items(): Promise<string[]>;
+  // Each work item's `pick` of its records, kept under `key` by the item's latest write: an item not written since is not
+  // read again (records are only added, so every write moves it). `pick` gives JSON. An item that cannot be read is given
+  // with why, and the others still are.
+  each<T>(key: string, pick: (records: LkRecord[]) => T): Promise<{ item: string; value?: T; why?: string }[]>;
   focus(): Promise<Focus>;                 // one per working folder, never shared between worktrees
   setFocus(f: Focus): Promise<void>;
 }

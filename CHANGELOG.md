@@ -53,7 +53,9 @@ calls those scripts keeps the 0.14 copy it has until then.
   `debounceMs`), `steps` (with `every`), `commit` or any name a host fires. `loopkit fire <trigger> [--paths a,b]
   [--steps n]` reports one and prints `{ judged, deliver }` as JSON. A row runs once at a time on an iteration (one
   worker, one folder, per iteration), within one process; triggers meanwhile fold into one more run after it; a
-  trigger no row lists runs and writes nothing (it reads the records once, for the floor in use). A trigger whose settings are not usable refuses its row alone. What goes to
+  trigger no row lists runs no row and adds no record: to know the floor in use it reads the blueprints (git keeps the
+  working one's object), lists the work items (one `for-each-ref`), and reads the records only of items written since
+  a firing last looked (a local cache under the git common dir). A trigger whose settings are not usable refuses its row alone. What goes to
   whom is worked out from the records: findings that changed go to the worker of that iteration; clean again (after
   findings), to the worker and the orchestrator; the same findings again, to nobody; check failures never to you. The
   orchestrator hears one line per worker's iteration and row when its line is carried, naming the iteration
@@ -69,9 +71,11 @@ calls those scripts keeps the 0.14 copy it has until then.
   goes on judging (the model the review asks included). An agent's decision changes nothing. A new work item is judged
   by the same accepted floor. With no `origin/HEAD` the base is the merge-base with `init.defaultBranch`, `main` or
   `master` (never the branch the work is on); with none and nothing accepted, the working blueprint is used. `doctor`
-  says which. An accepted blueprint is kept under `refs/loopkit-local/floor/<hash>` once it has been the floor; one that
-  cannot be read is passed over, and Needs you says so. The old "floor changed" flag now clears only on a person's
-  decision.
+  says which. An accepted blueprint is kept under `refs/loopkit-local/floor/<hash>` from the moment the accept is
+  recorded (a hash no blueprint here has is refused); one that cannot be read is passed over, and Needs you says so and
+  what judges instead. doctor and the Needs you row name where the floor in use was accepted (`accepted in <item> as
+  <path>`). A work item whose records cannot be read is skipped, and doctor and `mod.log` name it. The old "floor
+  changed" flag clears on a person's decision about the floor, or an acceptance in any work item, after the change.
 - Severity. A finding is important, a nit or pre-existing; one recorded before reads as important. Only important
   findings count for status, the close, rework and `check`'s exit code; nits and pre-existing findings are shown under
   their word in the brief, the report and the trace. A check row with findings is run once on the base tree (in a

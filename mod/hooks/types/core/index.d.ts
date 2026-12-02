@@ -36,6 +36,7 @@ export type Loopkit = {
         judged: Judgement[];
         deliver: Delivery[];
         ran: boolean;
+        unread?: string[];
     }>;
     orchestrate(told: Pick<Delivery, "iteration" | "row">[]): Promise<string[]>;
     turnEnd(): Promise<{

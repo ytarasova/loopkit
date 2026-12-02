@@ -293,6 +293,22 @@ test("git: hash does not write the file's object; capture does; the working blue
   await g.capture("a.md");
   expect(has(h)).toBe(true);
 });
+test("git: reading an accepted floor never fails on the keeping ref's lock, and takes no lock once kept", async () => {
+  const repo = await tempRepo();
+  const proc = bunProc(repo.cwd), runs: string[] = [];
+  const g = gitArtifacts({ run: (argv, o) => (runs.push(argv.join(" ")), proc.run(argv, o)) }, async () => "unchecked");
+  repo.write(".loopkit/config.json", "{}");
+  const hash = (await g.config("work"))!.hash;
+  const lock = `${repo.cwd}/.git/refs/loopkit-local/floor/${hash}.lock`;
+  repo.sh(`mkdir -p ${repo.cwd}/.git/refs/loopkit-local/floor && touch ${lock}`);   // a stale lock, or another firing's
+  expect(await g.config({ hash })).toEqual({ text: "{}", hash });                      // read anyway; not kept yet
+  repo.sh(`rm ${lock}`);
+  expect(await g.config({ hash })).toEqual({ text: "{}", hash });                      // now kept
+  runs.length = 0;
+  repo.sh(`touch ${lock}`);
+  expect(await g.config({ hash })).toEqual({ text: "{}", hash });
+  expect(runs.filter(r => r.includes("update-ref"))).toEqual([]);                      // kept already: no lock taken
+});
 test("git: the connectors of the registry check out in a repo", async () => {
   const repo = await tempRepo();
   const { registry } = await import("../../src/registry");

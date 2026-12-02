@@ -26,7 +26,8 @@ export type Withdrawal = { id: string; corrects: string; usd: number; by: string
 export type Now = { hashes: Map<string, string | null>;   // keyed by evidence record id: that evidence's hash now
   floor?: string; skipped: number; at: Date;
   differs?: { hash: string; what: string };   // the working blueprint, when it is not the floor in use (floor.ts used)
-  lost?: string;                               // the newest accepted floor that cannot be read (floor.ts used)
+  lost?: { hash: string; judges: "an earlier accepted floor" | "the base's floor" | "the working blueprint" };   // the newest accepted floor that cannot be read
+  accepted?: { at: string; item: string; path: string };   // when and where the floor in use was accepted (floor.ts used)
   rows?: string[];               // the effective floor's row names: a judgement of a row not among them is history; absent: the floor is unread
   turnCostBoundUsd?: number };   // from the floor config; TURN_COST_BOUND_USD when it sets none
 
@@ -181,9 +182,11 @@ export function derive(records: LkRecord[], now: Now): State {
     ...withdrawals.filter(w => (byId.get(w.id) as Usage).by.kind !== "person" && !answered(w.id, w.corrects))
       .map(w => withdrawalToConfirm(w.id, w.by, usd(w.usd), w.why)),
     // One floor change is one row: a working blueprint that differs says it (with its hash); else the history's flag.
-    ...(now.lost ? [floorLost(now.lost)] : []),
-    ...(now.differs ? [floorDiffers(now.differs.what, now.differs.hash)]
-      : before && !decisions.some(d => d.by.kind === "person" && at(d.id) > at(before.id) && d.about === "floor") ? [FLOOR_CHANGED] : []),
+    ...(now.lost ? [floorLost(now.lost.hash, now.lost.judges)] : []),
+    ...(now.differs ? [floorDiffers(now.differs.what, now.differs.hash, now.accepted)]
+      // The history flag clears on a person's decision about the floor here, or an acceptance in any item, after the change.
+      : before && !decisions.some(d => d.by.kind === "person" && at(d.id) > at(before.id) && d.about === "floor")
+        && !(now.accepted && Date.parse(now.accepted.at) > Date.parse(before.at)) ? [FLOOR_CHANGED] : []),
     // Scope guard: unasked work a counted review found on an open iteration puts one question per iteration to the owner,
     // until a person's decision about it is recorded after the review; once closed, it stays under Off course only. Keyed by iteration.
     ...new Map(counted.filter(j => j.judge.kind === "model" && j.extras.length && open.has(j.iteration) && !decisions.some(d => d.by.kind === "person"

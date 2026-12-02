@@ -7,6 +7,8 @@ const PREFIX = "refs/loopkit/items/";
 // carries records only: addresses and hashes, no file content.
 const LOCAL = "refs/loopkit-local/evidence/";
 const FOCUS = "refs/worktree/loopkit/focus";
+// The local, never pushed folder under the git common dir (as the mod's host files are): $d in a shell.
+const COMMON = 'g="$(git rev-parse --path-format=absolute --git-common-dir)" && d="$g/loopkit" && ';
 const HEX = /^[0-9a-f]{40}([0-9a-f]{24})?$/;
 // Store commits carry a fixed identity, so pushing these refs never publishes the owner's; the actor is in each record's
 // `by`. It is set in the environment: git prefers GIT_AUTHOR_* and GIT_COMMITTER_* over any config, so a caller's
@@ -36,6 +38,18 @@ export function gitRefsStore(proc: Proc): Store {
   };
   const tipOf = (item: string) => resolve(`${ref(item)}^{commit}`);
   const lines = async (tip: string) => (tip ? await git(["cat-file", "blob", `${tip}:records.jsonl`]) : "");
+  // The records in records.jsonl, oldest first; a line that is not a record is skipped and counted.
+  const parse = (text: string) => {
+    const records: LkRecord[] = [];
+    let skipped = 0;
+    for (const l of text.split("\n")) {
+      if (!l.trim()) continue;
+      let r: unknown;
+      try { r = JSON.parse(l); } catch { r = null; }
+      if (isRecord(r)) records.push(r); else skipped++;
+    }
+    return { records, skipped };
+  };
 
   // Evidence entries ("<mode> <type> <hash>\t<name>") for the records' unversioned evidence that names a blob or tree.
   const evidenceEntries = async (records: LkRecord[]) => {
@@ -75,19 +89,36 @@ export function gitRefsStore(proc: Proc): Store {
         return (await git(["commit-tree", "--no-gpg-sign", tree, ...(tip ? ["-p", tip] : []), "-m", `loopkit: ${item}`], undefined, AS)).trim();
       });
     },
-    async read(item) {
-      const records: LkRecord[] = [];
-      let skipped = 0;
-      for (const l of (await lines(await tipOf(item))).split("\n")) {
-        if (!l.trim()) continue;
-        let r: unknown;
-        try { r = JSON.parse(l); } catch { r = null; }
-        if (isRecord(r)) records.push(r); else skipped++;
-      }
-      return { records, skipped };
-    },
+    read: async item => parse(await lines(await tipOf(item))),
     async items() {
       return (await git(["for-each-ref", "--format=%(refname:lstrip=3)", PREFIX])).split("\n").filter(Boolean);
+    },
+    // The picks are kept in <git common dir>/loopkit/each-<key>.json, local, never pushed: per item, its tip and its
+    // pick. One process lists the tips and reads that file; only an item whose tip moved is read again, and the file is
+    // written only when one did.
+    async each(key, pick) {
+      const name = key.replace(/[^a-z0-9-]/gi, "");
+      const r = await proc.run(["sh", "-c", `${COMMON}git for-each-ref --format='%(refname:lstrip=3) %(objectname)' ${PREFIX} || exit 1; echo ---; cat "$d/each-$1.json" 2>/dev/null; exit 0`, "sh", name]);
+      if (r.code !== 0) throw new Error(`git for-each-ref: ${r.stderr.trim()}`);
+      const printed = r.stdout.split("\n"), cut = printed.indexOf("---");
+      const refs = printed.slice(0, cut).join("\n"), saved = printed.slice(cut + 1).join("\n");
+      let kept: Record<string, { tip: string; value: unknown }> = {};
+      try { kept = JSON.parse(saved) ?? {}; } catch { /* none yet, or unreadable: every item is read */ }
+      const tips = refs.split("\n").filter(Boolean).map(l => l.split(" ") as [string, string]);
+      let moved = false;
+      const out = await Promise.all(tips.map(async ([item, tip]) => {
+        if (kept[item]?.tip === tip) return { item, value: kept[item]!.value as ReturnType<typeof pick> };
+        try {
+          const value = pick(parse(await lines(tip)).records);
+          kept[item] = { tip, value };
+          moved = true;
+          return { item, value };
+        } catch (e) { return { item, why: (e as Error).message }; }
+      }));
+      for (const item of Object.keys(kept)) if (!tips.some(([i]) => i === item)) { delete kept[item]; moved = true; }
+      if (moved) await proc.run(["sh", "-c", `${COMMON}mkdir -p "$d" && cat > "$d/each-$1.json.$$" && mv "$d/each-$1.json.$$" "$d/each-$1.json"`, "sh", name],
+        { input: JSON.stringify(kept) });
+      return out;
     },
     async focus() {
       if (!(await resolve(FOCUS))) return {};
