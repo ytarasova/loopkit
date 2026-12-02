@@ -5,7 +5,7 @@ import { report, type ReportFormat } from "./report";
 import { view } from "./view";
 import { refusal, trace, type State } from "./derive";
 import { doctor, type Doctor } from "./connectors";
-import type { Delivery } from "./deliver";
+import { forOrchestrator, type Delivery } from "./deliver";
 import type { Fired } from "./module";
 import { evidenceOps } from "./modules/evidence";
 import { graphOps } from "./modules/graph";
@@ -46,6 +46,9 @@ export type Loopkit = {
   // A trigger a host reports (turn-end, change, steps, or any name), on the focus: each engaged row's judgement now,
   // what goes to whom (deliver.ts), and whether any row ran now. None focused: nothing judged.
   fire(f: Omit<Fired, "at" | "asked">): Promise<{ judged: Judgement[]; deliver: Delivery[]; ran: boolean }>;
+  // The orchestrator's lines when they are carried: of the orchestrator deliveries `told` (as fire gave them, in paths),
+  // the latest state per (iteration, row), from the records now (deliver.ts forOrchestrator). [] with none focused.
+  orchestrate(told: Pick<Delivery, "iteration" | "row">[]): Promise<string[]>;
   // fires the turn's end; ran: whether any row ran now; deliver, what goes to whom, when anything does; none focused: {}
   turnEnd(): Promise<{ deliver?: Delivery[]; ran?: boolean; status?: StatusFacts }>;
   // What a turn of the agent cost, on the focused work item; or, with `corrects` and a `why`, the withdrawal of a usage
@@ -134,6 +137,12 @@ export function createLoopkit(ports: Ports, over: Focus = {}): Loopkit {
       return j;
     },
     fire: async t => (await hosted(t)) ?? { judged: [], deliver: [], ran: false },
+    async orchestrate(told) {
+      const f = await where();
+      if (!f.item || !told.length) return [];
+      const { records } = await store.read(f.item);
+      return pathed(forOrchestrator(records, told.map(t => ({ ...t, iteration: named(records, t.iteration) }))), paths(records)).map(d => d.text);
+    },
     async turnEnd() {
       const r = await hosted({ on: "turn-end" }, true);
       return r ? { ...(r.deliver.length && { deliver: r.deliver }), ran: r.ran, status: r.status } : {};

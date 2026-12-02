@@ -6,7 +6,8 @@ export type LoopkitModCostSeen = { session: string; usd: number }
 export type LoopkitShown = { status?: object; error?: string; page?: string } | null;
 // One agent's queue in the host: lines for its next tool result (worker), lines for its turn end (orchestrator), its
 // tool calls so far (the steps trigger's count), and the top of the git working folder it last wrote in, where it works.
-export type LoopkitQueue = { worker: string[]; orchestrator: string[]; steps: number; folder?: string };
+// orchestrator: which (folder top, iteration path, row) it was told is clean again; the core words it when carried.
+export type LoopkitQueue = { worker: string[]; orchestrator: { top: string; iteration: string; row: string }[]; steps: number; folder?: string };
 export type LoopkitQueues = Record<string, LoopkitQueue>;
 
 declare module 'claude-code' {

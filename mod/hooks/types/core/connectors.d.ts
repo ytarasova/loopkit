@@ -25,6 +25,7 @@ export type Doctor = {
         why?: string;
     }[];
     hosts: Host[];
+    styles: string[];
     rows: {
         name: string;
         engaged?: string;

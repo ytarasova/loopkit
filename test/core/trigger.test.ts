@@ -5,7 +5,7 @@ import type { Host } from "../../src/core/host";
 import { floor } from "../../src/core/floor";
 import type { Judgement } from "../../src/core/records";
 import { CLI_HOST, hostsIn, STYLES } from "../../src/registry";
-import { kit } from "../support/kit";
+import { kit, PASS } from "../support/kit";
 
 const FAIL = { code: 1, stdout: "(fail) adds two numbers", stderr: "", timedOut: false };
 const row = (name = "tests", more: Record<string, unknown> = {}) => ({ name, tool: "fake", run: ["fake-test"], when: ["src/**"], ...more });
@@ -24,7 +24,7 @@ test("deliver: findings that differ go to the worker with their weight; the same
   expect(to([j("a", "clean"), j("b", "findings", ["one"])])).toEqual([["worker", "tests: not clean:\n  one"]]);
 });
 test("deliver: findings then clean go to the worker and the orchestrator; clean after clean or unchecked, or a first clean, to nobody", () => {
-  expect(to([j("a", "findings", ["one"]), j("b", "clean")])).toEqual([["worker", "tests: clean again"], ["orchestrator", "tests: clean again"]]);
+  expect(to([j("a", "findings", ["one"]), j("b", "clean")])).toEqual([["worker", "tests: clean again"], ["orchestrator", "i1: tests clean again"]]);
   expect(to([j("a", "clean"), j("b", "clean")])).toEqual([]);
   expect(to([j("a", "clean")])).toEqual([]);
   expect(to([j("a", "unchecked", ["tests: timed out"]), j("b", "clean")])).toEqual([]);   // nobody heard of a failure
@@ -63,6 +63,37 @@ test("doctor: shows the triggers a style adds, and marks a trigger no host here 
   expect(rows).toEqual(["row tests: check, on turn-end, close, change, enforce: ok",
     "row deploy-smoke: check, on deploy (fired by no host here), change, enforce: ok", "row review: review, on close, enforce: ok"]);
 });
+test("styles: a style that finds nothing to apply to applies nothing and refuses nothing; doctor says so", async () => {
+  const text = blueprint({ floor: [{ name: "watch", uses: "review", with: { angle: "watch" } }], styles: ["tdd"] });   // no check rows
+  const f = floor({ text, hash: "h" }, STYLES);
+  expect(f.refused).toEqual([]);
+  expect(f.idle).toEqual(["tdd: no check rows"]);
+  expect(f.rows.map(r => [r.name, r.on.map(t => t.on)])).toEqual([["watch", ["close"]], ["review", ["close"]]]);
+  const k = kit();
+  k.files.set(".loopkit/config.json", text);
+  await k.lk.newItem("ask", ["one"]);
+  const lines = (await runCommand(k.lk, ["doctor"])).text.split("\n");
+  expect(lines).toContain("style tdd: no check rows");
+  expect(lines.filter(l => l.includes("refused"))).toEqual([]);
+});
+
+test("deliver: three red-then-clean cycles before the orchestrator's line is carried are one line naming whose work; red again since, none", async () => {
+  const k = kit();
+  k.files.set(".loopkit/config.json", blueprint({ checks: [row()] })); k.files.set("src/a.ts", "1");
+  await k.lk.newItem("ask", ["one"]);
+  await k.lk.startIteration("Task 16b");
+  const told = [];
+  for (let i = 0; i < 3; i++) for (const [run, text] of [[FAIL, `red ${i}`], [PASS, `green ${i}`]] as const) {
+    k.world.run = run; k.files.set("src/a.ts", text);
+    told.push(...((await k.lk.turnEnd()).deliver ?? []).filter(d => d.to === "orchestrator"));
+  }
+  expect(told).toHaveLength(3);   // one per cycle, as each happened
+  expect(await k.lk.orchestrate(told)).toEqual(["1.1 Task 16b: tests clean again"]);   // carried: the latest state, once
+  k.world.run = FAIL; k.files.set("src/a.ts", "red again");
+  await k.lk.turnEnd();
+  expect(await k.lk.orchestrate(told)).toEqual([]);   // failed again since: the orchestrator hears no green
+});
+
 test("doctor: lists the hosts in use; with the CLI alone, a trigger only the mod fires is marked", async () => {
   const k = kit({ hosts: async () => [CLI_HOST] });
   k.files.set(".loopkit/config.json", blueprint({ checks: [row()] }));
@@ -216,7 +247,7 @@ test("cli: fire prints the judgements and what goes to whom as JSON, in paths; a
   expect(r.code).toBe(0);
   const out = JSON.parse(r.text);
   expect(out.judged).toMatchObject([{ id: "1.j1", judge: { name: "tests" }, status: "findings", trigger: "turn-end" }]);
-  expect(out.deliver).toEqual([{ to: "worker", text: "tests: not clean:\n  (fail) adds two numbers", row: "tests", judgement: "1.j1" }]);
+  expect(out.deliver).toEqual([{ to: "worker", text: "tests: not clean:\n  (fail) adds two numbers", row: "tests", iteration: "1", judgement: "1.j1" }]);
   expect(JSON.parse((await runCommand(k.lk, ["fire", "change", "--paths", "src/a.ts,docs/b.md"])).text)).toEqual({ judged: [], deliver: [] });
   for (const bad of [["fire", "close"], ["fire", "steps", "--steps", "0"]]) expect((await runCommand(k.lk, bad)).code).toBe(1);
 });

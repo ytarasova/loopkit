@@ -1,9 +1,13 @@
 import { matches, parseConfig, strings } from "./judge";
+import { styleIdle } from "./words";
 import type { Row, Trigger } from "./module";
 import type { Style } from "./style";
 
-/** The effective floor: its rows, each row refused alone with why, and the hash of the blueprint it was read from. */
-export type Floor = { rows: Row[]; refused: { name: string; why: string }[]; hash?: string };
+/**
+ * The effective floor: its rows, each row refused alone with why, the hash of the blueprint it was read from, and what a
+ * style opted into found nothing to apply to ("tdd: no check rows"): applied to nothing and refused nothing.
+ */
+export type Floor = { rows: Row[]; refused: { name: string; why: string }[]; hash?: string; idle?: string[] };
 
 /** The name a judgement on the floor itself takes, when no row can be told apart: the blueprint unreadable or unread. */
 export const FLOOR_ROW = "floor";
@@ -85,11 +89,13 @@ export function floor(config: { text: string; hash: string } | null, styles: Sty
   };
   (c.floor ?? []).forEach((x, i) => admit(read(x, i)));
   if (!rows.some(r => r.name === REVIEW.name)) rows.push(REVIEW);
+  const idle: string[] = [];
   for (const n of c.styles ?? []) {
     const s = styles.find(k => k.name === n), no = (why: string) => refused.push({ name: `style ${n}`, why: `style ${n}: ${why}` });
     if (!s) { no("no such style"); continue; }
     s.rows.forEach((x, i) => {
       const merged = x.name === undefined ? rows.filter(r => x.uses && r.uses === x.uses) : rows.filter(r => r.name === x.name);
+      if (!merged.length && x.name === undefined && x.uses) return void idle.push(styleIdle(n, x.uses));
       if (!merged.length && x.name === undefined) return no(`row ${i + 1} needs a name, or uses naming a module`);
       if (!merged.length) return admit(read(x, i, "observe"));
       const on = x.on === undefined ? [] : triggers(x.on);
@@ -97,7 +103,7 @@ export function floor(config: { text: string; hash: string } | null, styles: Sty
       rows = rows.map(r => merged.includes(r) ? { ...r, on: [...r.on, ...on.filter(t => !r.on.some(o => o.on === t.on))] } : r);
     });
   }
-  return { rows, refused, hash: config.hash };
+  return { rows, refused, hash: config.hash, ...(idle.length && { idle }) };
 }
 
 /** Whether a row bears on this work: it has no `when`, or one of its patterns matches a changed path. */

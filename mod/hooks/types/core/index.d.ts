@@ -2,7 +2,7 @@ import { type StatusFacts, type Screen } from "./screen";
 import { type ReportFormat } from "./report";
 import { type State } from "./derive";
 import { type Doctor } from "./connectors";
-import type { Delivery } from "./deliver";
+import { type Delivery } from "./deliver";
 import type { Fired } from "./module";
 import type { Change } from "./outcome";
 import type { Focus, Ports } from "./ports";
@@ -37,6 +37,7 @@ export type Loopkit = {
         deliver: Delivery[];
         ran: boolean;
     }>;
+    orchestrate(told: Pick<Delivery, "iteration" | "row">[]): Promise<string[]>;
     turnEnd(): Promise<{
         deliver?: Delivery[];
         ran?: boolean;

@@ -531,6 +531,7 @@ __export(exports_words, {
   verified: () => verified,
   usd: () => usd,
   unasked: () => unasked,
+  styleIdle: () => styleIdle,
   sinceFirst: () => sinceFirst,
   sameFailure: () => sameFailure,
   reworkRounds: () => reworkRounds,
@@ -552,6 +553,7 @@ __export(exports_words, {
   deliverFindings: () => deliverFindings,
   decisionLine: () => decisionLine,
   closedAs: () => closedAs,
+  cleanAgainAt: () => cleanAgainAt,
   cleanAgain: () => cleanAgain,
   approved: () => approved,
   ago: () => ago,
@@ -658,10 +660,12 @@ var weight = (severity) => severity && severity !== "important" ? `${severity}: 
 var deliverFindings = (row, fs) => [`${row}: not clean:`, ...fs.map((f) => `  ${weight(f.severity)}${f.text}`)].join(`
 `);
 var cleanAgain = (row) => `${row}: clean again`;
+var cleanAgainAt = (iteration, title, row) => `${iteration}${title ? ` ${title}` : ""}: ${row} clean again`;
 var deliverUnchecked = (row, why) => [`${row}: could not judge:`, ...why.map((w) => `  ${w}`)].join(`
 `);
 var deliverToPerson = (row, f) => `${row}: ${f.tag ? `${f.tag}: ` : ""}${f.text}`;
 var NO_HOST = "fired by no host here";
+var styleIdle = (style, uses) => `${style}: no ${uses} rows`;
 var hostSays = (h) => `fires ${h.fires.join(", ") || "nothing of its own (loopkit fire reports any trigger)"}; carries to ${h.channels.join(", ") || "stdout"}`;
 var sameFailure = (where, judge) => `${where}: ${judge}: same failure 3 turns in a row`;
 var PATH_WORD = { word: "path", means: "where a thing sits in the work item, and how to open it", shownAs: "1.12.e20" };
@@ -1413,6 +1417,7 @@ function doctorScreen(d) {
       { title: "Connectors", rows: d.connectors.map((c) => ({ mark: c.ok ? "ok" : "findings", cols: [c.kind, c.name, c.version ?? ""], text: c.detail, note: `used by ${c.users.join(", ") || "none"}` })) },
       { title: "Modules", rows: d.modules.map((m) => ({ mark: m.why ? "unchecked" : "ok", cols: [m.name], text: m.why ? `unchecked: ${m.why}` : "ok" })) },
       ...d.hosts.length ? [{ title: "Hosts", rows: d.hosts.map((h) => ({ mark: "info", cols: [h.name], text: hostSays(h) })) }] : [],
+      ...d.styles.length ? [{ title: "Styles", rows: d.styles.map((s) => ({ mark: "info", text: s })) }] : [],
       { title: "Floor rows", rows: d.rows.map((r) => ({
         mark: r.why ? "unchecked" : "ok",
         cols: [r.name],
@@ -1673,6 +1678,7 @@ function floor(config, styles = []) {
   (c.floor ?? []).forEach((x, i) => admit(read(x, i)));
   if (!rows.some((r) => r.name === REVIEW.name))
     rows.push(REVIEW);
+  const idle = [];
   for (const n of c.styles ?? []) {
     const s = styles.find((k) => k.name === n), no = (why) => refused.push({ name: `style ${n}`, why: `style ${n}: ${why}` });
     if (!s) {
@@ -1681,6 +1687,8 @@ function floor(config, styles = []) {
     }
     s.rows.forEach((x, i) => {
       const merged = x.name === undefined ? rows.filter((r) => x.uses && r.uses === x.uses) : rows.filter((r) => r.name === x.name);
+      if (!merged.length && x.name === undefined && x.uses)
+        return void idle.push(styleIdle(n, x.uses));
       if (!merged.length && x.name === undefined)
         return no(`row ${i + 1} needs a name, or uses naming a module`);
       if (!merged.length)
@@ -1691,7 +1699,7 @@ function floor(config, styles = []) {
       rows = rows.map((r) => merged.includes(r) ? { ...r, on: [...r.on, ...on.filter((t) => !r.on.some((o) => o.on === t.on))] } : r);
     });
   }
-  return { rows, refused, hash: config.hash };
+  return { rows, refused, hash: config.hash, ...idle.length && { idle } };
 }
 var applies = (row, changed2) => !row.when || row.when.some((p) => changed2.some((c) => matches(p, c)));
 var unread = (why) => ({ rows: [REVIEW], refused: [{ name: FLOOR_ROW, why }] });
@@ -1753,7 +1761,7 @@ async function doctorRows(connectors, modules, floor2, hosts) {
     const why = !m ? `no module ${row.uses}` : m.refuse?.(row) ?? await needs(each, m.needs(row));
     floorRows.push({ name: row.name, engaged: `${row.uses}, on ${row.on.map(on).join(", ")}, ${row.mode}`, ...why && { why } });
   }
-  return { connectors: rows, modules: ms, hosts: hosts ?? [], rows: [...floorRows, ...floor2.refused.map((r) => ({ name: r.name, why: r.why }))], once: each };
+  return { connectors: rows, modules: ms, hosts: hosts ?? [], styles: floor2.idle ?? [], rows: [...floorRows, ...floor2.refused.map((r) => ({ name: r.name, why: r.why }))], once: each };
 }
 async function doctor(ports, item) {
   const f = await ports.artifacts.config().then((c) => floor(c, ports.styles), (e) => unread(`cannot read the floor: ${e.message}`));
@@ -1775,10 +1783,44 @@ var doctorText = (d) => [
   ...d.connectors.map((c) => `${c.kind} ${c.name}: ${c.ok ? "ok" : "not ok"}${c.version ? ` ${c.version}` : ""}: ${c.detail}; used by ${c.users.join(", ") || "none"}`),
   ...d.modules.map((m) => `module ${m.name}: ${m.why ? `unchecked: ${m.why}` : "ok"}`),
   ...d.hosts.map((h) => `host ${h.name}: ${hostSays(h)}`),
+  ...d.styles.map((s) => `style ${s}`),
   ...d.rows.map((r) => `row ${r.name}: ${r.engaged ? `${r.engaged}: ${r.why ? `unchecked: ${r.why}` : "ok"}` : `refused: ${r.why}`}`),
   d.authorship
 ].join(`
 `);
+
+// src/core/deliver.ts
+var key = (fs) => JSON.stringify(fs.map((f) => [f.text, f.severity ?? "important"]));
+var latestOf = (records, iteration, row) => records.findLast((r) => r.kind === "judgement" && r.iteration === iteration && rowName(r) === row);
+var toOrchestrator = (records, iteration, row) => cleanAgainAt(iteration, records.find((r) => r.kind === "iteration" && r.id === iteration)?.title ?? "", row);
+function deliveries(records, judged) {
+  return judged.flatMap((j) => {
+    const at = records.findIndex((r) => r.id === j.id), row = rowName(j);
+    const prev = (at < 0 ? records : records.slice(0, at)).findLast((r) => r.kind === "judgement" && r.iteration === j.iteration && r.judge.kind === j.judge.kind && rowName(r) === row);
+    const say = (to, text) => ({ to, text, row, iteration: j.iteration, judgement: j.id });
+    const fs = findingsOf(j), was = prev ? findingsOf(prev) : [];
+    if (j.status === "unchecked")
+      return prev?.status === "unchecked" && key(was) === key(fs) ? [] : [say("worker", deliverUnchecked(row, fs.map((f) => f.text)))];
+    if (j.status === "clean")
+      return prev?.status === "findings" ? [say("worker", cleanAgain(row)), say("orchestrator", toOrchestrator(records, j.iteration, row))] : [];
+    const forPerson = (f) => f.to === "person" && j.judge.kind !== "check";
+    const mine = fs.filter((f) => !forPerson(f)), wasMine = prev?.status === "findings" ? was.filter((f) => !forPerson(f)) : undefined;
+    return [
+      ...mine.length && (!wasMine || key(wasMine) !== key(mine)) ? [say("worker", deliverFindings(row, mine))] : [],
+      ...fs.filter((f) => forPerson(f) && !(prev?.status === "findings" && was.some((w) => forPerson(w) && w.text === f.text))).map((f) => say("person", deliverToPerson(row, f)))
+    ];
+  });
+}
+function forOrchestrator(records, told) {
+  const seen = new Set;
+  return told.flatMap(({ iteration, row }) => {
+    const k = JSON.stringify([iteration, row]), j = latestOf(records, iteration, row);
+    if (seen.has(k) || j?.status !== "clean")
+      return [];
+    seen.add(k);
+    return [{ to: "orchestrator", text: toOrchestrator(records, iteration, row), row, iteration, judgement: j.id }];
+  });
+}
 
 // src/core/modules/listed.ts
 var listed2 = (name2, job, needs2) => ({
@@ -1988,27 +2030,6 @@ async function stateOf(ports, records, skipped, blind) {
     ...bound !== undefined && { turnCostBoundUsd: bound },
     skipped,
     at: ports.now()
-  });
-}
-
-// src/core/deliver.ts
-var key = (fs) => JSON.stringify(fs.map((f) => [f.text, f.severity ?? "important"]));
-function deliveries(records, judged) {
-  return judged.flatMap((j) => {
-    const at = records.findIndex((r) => r.id === j.id), row = rowName(j);
-    const prev = (at < 0 ? records : records.slice(0, at)).findLast((r) => r.kind === "judgement" && r.iteration === j.iteration && r.judge.kind === j.judge.kind && rowName(r) === row);
-    const say = (to, text) => ({ to, text, row, judgement: j.id });
-    const fs = findingsOf(j), was = prev ? findingsOf(prev) : [];
-    if (j.status === "unchecked")
-      return prev?.status === "unchecked" && key(was) === key(fs) ? [] : [say("worker", deliverUnchecked(row, fs.map((f) => f.text)))];
-    if (j.status === "clean")
-      return prev?.status === "findings" ? [say("worker", cleanAgain(row)), say("orchestrator", cleanAgain(row))] : [];
-    const forPerson = (f) => f.to === "person" && j.judge.kind !== "check";
-    const mine = fs.filter((f) => !forPerson(f)), wasMine = prev?.status === "findings" ? was.filter((f) => !forPerson(f)) : undefined;
-    return [
-      ...mine.length && (!wasMine || key(wasMine) !== key(mine)) ? [say("worker", deliverFindings(row, mine))] : [],
-      ...fs.filter((f) => forPerson(f) && !(prev?.status === "findings" && was.some((w) => forPerson(w) && w.text === f.text))).map((f) => say("person", deliverToPerson(row, f)))
-    ];
   });
 }
 
@@ -2279,6 +2300,13 @@ function createLoopkit(ports, over = {}) {
       return j;
     },
     fire: async (t) => await hosted(t) ?? { judged: [], deliver: [], ran: false },
+    async orchestrate(told) {
+      const f = await where2();
+      if (!f.item || !told.length)
+        return [];
+      const { records } = await store.read(f.item);
+      return pathed(forOrchestrator(records, told.map((t) => ({ ...t, iteration: named(records, t.iteration) }))), paths(records)).map((d) => d.text);
+    },
     async turnEnd() {
       const r = await hosted({ on: "turn-end" }, true);
       return r ? { ...r.deliver.length && { deliver: r.deliver }, ran: r.ran, status: r.status } : {};
@@ -4148,6 +4176,7 @@ export {
   gitConnector,
   gitArtifacts,
   gitAiConnector,
+  forOrchestrator,
   findingsOf,
   fileUrl,
   derive,

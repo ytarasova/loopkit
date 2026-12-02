@@ -104,14 +104,18 @@ export const weight = (severity?: string) => severity && severity !== "important
 /** What the worker is told when a row's findings change: the row, then each finding with its weight. */
 export const deliverFindings = (row: string, fs: { text: string; severity?: string }[]) =>
   [`${row}: not clean:`, ...fs.map(f => `  ${weight(f.severity)}${f.text}`)].join("\n");
-/** What the worker and the orchestrator are told when a row with findings judges clean. */
+/** What the worker is told when a row with findings judges clean. */
 export const cleanAgain = (row: string) => `${row}: clean again`;
+/** What the orchestrator is told: whose work (the iteration, by its path and title) and which row is clean again. */
+export const cleanAgainAt = (iteration: string, title: string, row: string) => `${iteration}${title ? ` ${title}` : ""}: ${row} clean again`;
 /** What the worker is told when a row could not judge, for a reason not given last time. */
 export const deliverUnchecked = (row: string, why: string[]) => [`${row}: could not judge:`, ...why.map(w => `  ${w}`)].join("\n");
 /** A finding the row's angle addresses to the person, with its tag. */
 export const deliverToPerson = (row: string, f: { text: string; tag?: string }) => `${row}: ${f.tag ? `${f.tag}: ` : ""}${f.text}`;
 /** A trigger a row lists that no host in use fires, as doctor marks it. */
 export const NO_HOST = "fired by no host here";
+/** A style opted into whose row found nothing to apply to, as doctor says it: "tdd: no check rows". */
+export const styleIdle = (style: string, uses: string) => `${style}: no ${uses} rows`;
 /** A host in use, as doctor lists it: what it fires of its own and the roles it carries to. */
 export const hostSays = (h: { fires: string[]; channels: string[] }) =>
   `fires ${h.fires.join(", ") || "nothing of its own (loopkit fire reports any trigger)"}; carries to ${h.channels.join(", ") || "stdout"}`;

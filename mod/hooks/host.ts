@@ -86,17 +86,28 @@ async function placeOf($: $, who: string): Promise<{ cwd?: string; parent?: stri
  * Carries deliveries to the channels this host has: the worker's to its next tool result, the orchestrator's to the
  * session's turn end, or a subagent orchestrator's next tool result (none when the worker is its own orchestrator).
  * A subagent with no queue has ended: a line for it is dropped. The person's channel is the status line, drawn again
- * after a run. Gives the count carried, for the log.
+ * after a run. The orchestrator's queue keeps which (folder, iteration, row) it was told of, not text: when its line
+ * is carried, the core says it from the records then (orchestrated). Gives the count carried, for the log.
  */
-async function carry($: $, who: string, parent: string | undefined, deliver: Delivery[]) {
+async function carry($: $, who: string, parent: string | undefined, top: string, deliver: Delivery[]) {
   let n = 0;
   for (const d of deliver) {
     const to = d.to === "worker" ? who : d.to === "orchestrator" && parent !== undefined && parent !== who ? parent : undefined;
     if (to === undefined) continue;
-    const kind = d.to === "worker" ? "worker" : "orchestrator";
-    if (await onQueue($, to, q => ({ ...q, [kind]: [...q[kind], d.text] }), to !== MAIN)) n++;
+    const add = d.to === "worker" ? (q: LoopkitQueue) => ({ ...q, worker: [...q.worker, d.text] })
+      : (q: LoopkitQueue) => ({ ...q, orchestrator: [...q.orchestrator, { top, iteration: d.iteration, row: d.row }] });
+    if (await onQueue($, to, add, to !== MAIN)) n++;
   }
   return n;
+}
+/**
+ * The orchestrator's lines, when they are carried: per folder, the core gives the latest state of each (iteration,
+ * row) it was told of, so several red-then-clean cycles are one line, and one red again since is none.
+ */
+async function orchestrated($: $, told: LoopkitQueue["orchestrator"]): Promise<string[]> {
+  const lines: string[] = [];
+  for (const top of new Set(told.map(t => t.top))) lines.push(...await loopkit(procOf($, top), await agent($)).orchestrate(told.filter(t => t.top === top)));
+  return lines;
 }
 
 /** The top of the git working folder `dir` is in (the session's folder when none is given); undefined: in none. */
@@ -152,7 +163,7 @@ async function fireIn($: $, who: string, parent: string | undefined, top: string
     if (!(await lk.focus()).item) return void (quiet || await log(proc, `${at}: no work item is focused there; nothing judged`));
     const r = await lk.fire(x);
     if (quiet && !r.ran && !r.deliver.length) return;
-    const n = await carry($, who, parent, r.deliver);
+    const n = await carry($, who, parent, top, r.deliver);
     const status = r.ran ? await redraw($) : "";
     const judged = r.judged.map(j => `${j.judge.name} ${j.status}`).join(", ") || `no row on ${x.on}${x.paths ? ` matches ${x.paths.join(", ")}` : ""}`;
     await log(proc, `${at}: ${judged}; carried ${n} of ${r.deliver.length} (${r.deliver.map(d => d.to).join(", ") || "none"})${status && `; ${status}`}`);
@@ -201,7 +212,7 @@ export function hostHooks(on: On) {
     if (call.commit === undefined) delete call.commit;
     // Not awaited: a run on a change takes as long as the tests; the agent works on meanwhile.
     $.clock.after(0, () => void report($, who, call).catch((x: Error) => log(procOf($), `error: ${x.message}`)));
-    const lines = [...q.worker, ...who === MAIN ? [] : q.orchestrator];
+    const lines = [...q.worker, ...who === MAIN ? [] : await orchestrated($, q.orchestrator)];
     if (!lines.length) return r;
     return { ...r, additionalContext: [...r.additionalContext ?? [], ...lines.map(t => `loopkit: ${t}`)] };
   });
@@ -220,8 +231,8 @@ export async function ended($: $, agentId: string) {
 export async function turnEnded($: $, lk: Loopkit, proc: Proc): Promise<string> {
   const top = await topOf($), by = top && await worked($, top);
   const t = by ? undefined : await lk.turnEnd();
-  const n = t?.deliver ? await carry($, MAIN, undefined, t.deliver) : 0;
-  const lines = (await onQueue($, MAIN, q => ({ ...q, orchestrator: [] }), true))?.orchestrator ?? [];
+  const n = t?.deliver && top ? await carry($, MAIN, undefined, top, t.deliver) : 0;
+  const lines = await orchestrated($, (await onQueue($, MAIN, q => ({ ...q, orchestrator: [] }), true))?.orchestrator ?? []);
   if (lines.length) await $.session.append({ message: { type: "user", content: [{ type: "text", text: lines.map(l => `loopkit: ${l}`).join("\n") }] } })
     .catch((x: Error) => log(proc, `session.append refused: ${x.message}`));
   return `${by ? `skipped, ${named(by)} works this folder` : `${t?.ran ? "rows ran" : "nothing ran"}, carried ${n} of ${t?.deliver?.length ?? 0}`}; `

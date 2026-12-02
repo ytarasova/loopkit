@@ -130,8 +130,10 @@ export declare const deliverFindings: (row: string, fs: {
     text: string;
     severity?: string;
 }[]) => string;
-/** What the worker and the orchestrator are told when a row with findings judges clean. */
+/** What the worker is told when a row with findings judges clean. */
 export declare const cleanAgain: (row: string) => string;
+/** What the orchestrator is told: whose work (the iteration, by its path and title) and which row is clean again. */
+export declare const cleanAgainAt: (iteration: string, title: string, row: string) => string;
 /** What the worker is told when a row could not judge, for a reason not given last time. */
 export declare const deliverUnchecked: (row: string, why: string[]) => string;
 /** A finding the row's angle addresses to the person, with its tag. */
@@ -141,6 +143,8 @@ export declare const deliverToPerson: (row: string, f: {
 }) => string;
 /** A trigger a row lists that no host in use fires, as doctor marks it. */
 export declare const NO_HOST = "fired by no host here";
+/** A style opted into whose row found nothing to apply to, as doctor says it: "tdd: no check rows". */
+export declare const styleIdle: (style: string, uses: string) => string;
 /** A host in use, as doctor lists it: what it fires of its own and the roles it carries to. */
 export declare const hostSays: (h: {
     fires: string[];

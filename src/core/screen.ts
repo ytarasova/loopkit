@@ -268,6 +268,7 @@ export function doctorScreen(d: Doctor): Screen {
       { title: "Connectors", rows: d.connectors.map(c => ({ mark: c.ok ? "ok" : "findings", cols: [c.kind, c.name, c.version ?? ""], text: c.detail, note: `used by ${c.users.join(", ") || "none"}` })) },
       { title: "Modules", rows: d.modules.map(m => ({ mark: m.why ? "unchecked" : "ok", cols: [m.name], text: m.why ? `unchecked: ${m.why}` : "ok" })) },
       ...d.hosts.length ? [{ title: "Hosts", rows: d.hosts.map(h => ({ mark: "info" as const, cols: [h.name], text: hostSays(h) })) }] : [],
+      ...d.styles.length ? [{ title: "Styles", rows: d.styles.map(s => ({ mark: "info" as const, text: s })) }] : [],
       { title: "Floor rows", rows: d.rows.map(r => ({ mark: r.why ? "unchecked" : "ok", cols: [r.name], text: r.engaged ?? "refused",
         note: r.why ? `${r.engaged ? "unchecked" : "refused"}: ${r.why}` : "ok" })) },
       { title: "Authorship", rows: [{ mark: "info", text: d.authorship.replace(/^authorship: /, "") }] },

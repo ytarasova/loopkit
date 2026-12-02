@@ -241,7 +241,7 @@ test("mod: a subagent breaks a test in its worktree: its next tool result says s
   await $.turn.complete(turn);
   const lines = () => rows.appended().map(r => JSON.stringify(r.message.content));
   expect(lines()).toHaveLength(1);
-  expect(lines()[0]).toContain("loopkit: tests: clean again");
+  expect(lines()[0]).toContain("loopkit: 1.1 the builder's part: tests clean again");   // whose work, by path and title
   // Nothing twice.
   expect(await post($, { agent: "a1", cwd: "/wt" })).toBe("");
   await $.turn.complete(turn);
@@ -249,6 +249,27 @@ test("mod: a subagent breaks a test in its worktree: its next tool result says s
   expect(seen.submitted).toEqual([]);
   const judged = (await records(wt)).filter(r => r.kind === "judgement" && r.iteration === part.id);   // the session's own turn ends judged the root
   expect(judged).toMatchObject([{ iteration: part.id, trigger: "change", status: "findings" }, { iteration: part.id, trigger: "change", status: "clean" }]);
+});
+
+test("mod: three red-then-clean cycles of a builder before the session's turn end: one line to the session, naming whose work", async ($, on) => {
+  const repo = fakeRepo({ ".loopkit/config.json": FLOOR_CHANGE, "src/a.ts": "1" });
+  const wt = fakeRepo({ ".loopkit/config.json": FLOOR_CHANGE, "src/a.ts": "1" }, "/wt", repo);
+  const seen = engine(on, repo, { worktrees: [wt], clock: true }), clock = seen.clock!, rows = mock.session(on);
+  await outside(repo).newItem("ask", ["one"]);
+  await outside(wt).focus(await outside(repo).focus());
+  await outside(wt).startIteration("the builder's part");
+  repo.world.agents = [{ id: "b1", cwd: "/wt", status: "running" }];
+  for (let i = 0; i < 3; i++) for (const [tests, text] of [[FAIL, `red ${i}`], [PASS, `green ${i}`]] as const) {
+    wt.world.tests = tests; wt.files["src/a.ts"] = text;
+    await post($, { agent: "b1", cwd: "/wt", tool: "Edit", input: { file_path: "/wt/src/a.ts" } });
+    await clock.settle();
+  }
+  expect(bunTests(seen)).toBe(6);
+  await $.turn.complete(turn);
+  expect(rows.appended().map(r => JSON.stringify(r.message.content))).toEqual([JSON.stringify([{ type: "text", text: "loopkit: 1.1 the builder's part: tests clean again" }])]);
+  expect(seen.submitted).toEqual([]);   // a row it reads at its next request: no turn of its own
+  await $.turn.complete(turn);
+  expect(rows.appended()).toHaveLength(1);
 });
 
 test("mod: a worker under a subagent: clean again reaches that subagent on its next tool result, not the session", async ($, on) => {
@@ -265,7 +286,7 @@ test("mod: a worker under a subagent: clean again reaches that subagent on its n
     await post($, { agent: "b1", cwd: "/wt", tool: "Edit", input: { file_path: "/wt/src/a.ts" } });
     await clock.settle();
   }
-  expect(await post($, { agent: "lead" })).toBe("loopkit: tests: clean again");
+  expect(await post($, { agent: "lead" })).toBe("loopkit: 1.1 the builder's part: tests clean again");
   expect(await post($, { agent: "lead" })).toBe("");
   await $.turn.complete(turn);
   expect(rows.appended()).toEqual([]);

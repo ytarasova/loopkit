@@ -33,6 +33,7 @@ export type Doctor = {
   connectors: { kind: string; name: string; ok: boolean; version?: string; detail: string; users: string[] }[];
   modules: { name: string; why?: string }[];   // why: the unmet need, when it cannot run
   hosts: Host[];                               // the hosts in use here
+  styles: string[];                            // what a style opted into found nothing to apply to
   // each row of the floor: engaged says its module, triggers and mode (absent: the row is refused); why: why it cannot run
   rows: { name: string; engaged?: string; why?: string }[];
   authorship: string;
@@ -68,7 +69,7 @@ export async function doctorRows(connectors: Connector[], modules: Module[], flo
     const why = !m ? `no module ${row.uses}` : m.refuse?.(row) ?? await needs(each, m.needs(row));
     floorRows.push({ name: row.name, engaged: `${row.uses}, on ${row.on.map(on).join(", ")}, ${row.mode}`, ...(why && { why }) });
   }
-  return { connectors: rows, modules: ms, hosts: hosts ?? [], rows: [...floorRows, ...floor.refused.map(r => ({ name: r.name, why: r.why }))], once: each };
+  return { connectors: rows, modules: ms, hosts: hosts ?? [], styles: floor.idle ?? [], rows: [...floorRows, ...floor.refused.map(r => ({ name: r.name, why: r.why }))], once: each };
 }
 
 /**
@@ -94,5 +95,6 @@ export const doctorText = (d: Doctor) => [
   ...d.connectors.map(c => `${c.kind} ${c.name}: ${c.ok ? "ok" : "not ok"}${c.version ? ` ${c.version}` : ""}: ${c.detail}; used by ${c.users.join(", ") || "none"}`),
   ...d.modules.map(m => `module ${m.name}: ${m.why ? `unchecked: ${m.why}` : "ok"}`),
   ...d.hosts.map(h => `host ${h.name}: ${hostSays(h)}`),
+  ...d.styles.map(s => `style ${s}`),
   ...d.rows.map(r => `row ${r.name}: ${r.engaged ? `${r.engaged}: ${r.why ? `unchecked: ${r.why}` : "ok"}` : `refused: ${r.why}`}`),
   d.authorship].join("\n");

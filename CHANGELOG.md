@@ -55,9 +55,12 @@ calls those scripts keeps the 0.14 copy it has until then.
   worker, one folder, per iteration), within one process; triggers meanwhile fold into one more run after it; a
   trigger no row lists reads no records. A trigger whose settings are not usable refuses its row alone. What goes to
   whom is worked out from the records: findings that changed go to the worker of that iteration; clean again (after
-  findings), to the worker and the orchestrator; the same findings again, to nobody; check failures never to you.
-  `"styles": ["tdd"]` adds a debounced `change` trigger to every check row; a style's own rows are read and refused as
-  the blueprint's are. `doctor` lists the hosts in use, shows each row's triggers and marks one none of them fires.
+  findings), to the worker and the orchestrator; the same findings again, to nobody; check failures never to you. The
+  orchestrator hears one line per worker's iteration and row when its line is carried, naming the iteration
+  (`1.15 Task 16b: engine-tests clean again`), from the records then. `"styles": ["tdd"]` adds a debounced `change`
+  trigger to every check row; a style's own rows are read and refused as the blueprint's are; a style with nothing to
+  apply to applies nothing. `doctor` lists the hosts in use and idle styles, shows each row's triggers and marks one
+  none of them fires.
 - The mod: the brief in the system prompt; as a host, after each tool call of the session or a subagent it reports
   `change` (a file written) and `commit` (a `git commit` run) in the git working folder of what was written, `steps`
   where the agent works, and at the session's turn end `turn-end` (skipped when a live agent that wrote in that folder

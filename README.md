@@ -85,12 +85,15 @@ more run after it, and a `change` waits until the changes stop for its `debounce
 adds `{ "on": "change", "debounceMs": 2000 }` to every `check` row, so the tests run as you edit. A trigger whose
 settings are not usable (`every` on `steps` not a count of 1 or more, a `debounceMs` that is not a number of 0 or more)
 refuses its row alone. `doctor` lists the hosts in use here (the CLI, and each host that said so in this repo, as the
-mod does at a session's start), shows each row's triggers, and marks one none of them fires.
+mod does at a session's start), shows each row's triggers, and marks one none of them fires. A style that finds nothing
+to apply to (tdd on a blueprint with no check rows) applies nothing; doctor says so: `style tdd: no check rows`.
 
 **Who hears what.** After each run loopkit compares a row's judgement with its previous one and says who to tell:
 findings that changed go to the worker (whoever works that iteration, in that folder); a row clean again goes to the
 worker and to the orchestrator (whoever works the iteration above, when that is someone else); the same findings again
-go to nobody. Check failures never go to you. A host keeps no record of what it sent: the previous judgement is the
+go to nobody. The orchestrator's line names whose work it is (`1.15 Task 16b: engine-tests clean again`) and is worked
+out when it is carried, from the records then: several red-then-clean cycles are one line, and a row that has failed
+again since gives none. Check failures never go to you. A host keeps no record of what it sent: the previous judgement is the
 memory. A line waits in the mod, in the session's state (a reload keeps it), only until the agent's next tool call
 (or the session's turn end); one the agent's end drops is not sent again, and its findings still show in the brief
 and the report.

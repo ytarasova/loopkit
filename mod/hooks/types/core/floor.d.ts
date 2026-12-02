@@ -1,6 +1,9 @@
 import type { Row, Trigger } from "./module";
 import type { Style } from "./style";
-/** The effective floor: its rows, each row refused alone with why, and the hash of the blueprint it was read from. */
+/**
+ * The effective floor: its rows, each row refused alone with why, the hash of the blueprint it was read from, and what a
+ * style opted into found nothing to apply to ("tdd: no check rows"): applied to nothing and refused nothing.
+ */
 export type Floor = {
     rows: Row[];
     refused: {
@@ -8,6 +11,7 @@ export type Floor = {
         why: string;
     }[];
     hash?: string;
+    idle?: string[];
 };
 /** The name a judgement on the floor itself takes, when no row can be told apart: the blueprint unreadable or unread. */
 export declare const FLOOR_ROW = "floor";
