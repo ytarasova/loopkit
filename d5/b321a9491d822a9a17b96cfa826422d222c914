@@ -1,0 +1,93 @@
+src/adapters/git.ts
+  s_92506c86bcef8d::t_277617a75c5e34 67-71,73-80,82
+  s_92506c86bcef8d::t_954213989078e5 158-161
+src/core/words.ts
+  s_92506c86bcef8d::t_f10dca5e01a864 97-100,102-103
+  s_92506c86bcef8d::t_4f36a34d201b28 115-116,118-119
+src/adapters/model-agent-cli.ts
+  s_92506c86bcef8d::t_a398c89206e3c1 36-38,41-42,49-50
+src/core/floor.ts
+  s_92506c86bcef8d::t_f50602ea0d985a 120-126,132-134
+  s_92506c86bcef8d::t_f4c91b2e808124 12-13,109
+src/core/modules/check.ts
+  s_92506c86bcef8d::t_856768c9bcc6c3 32
+src/core/derive.ts
+  s_92506c86bcef8d::t_e45948150581ea 151-152
+  s_92506c86bcef8d::t_f1a1fbdea55a59 175-176
+  s_92506c86bcef8d::t_77d57676494216 162-164
+  s_92506c86bcef8d::t_299ce8cbf18f39 182-184
+src/core/runner.ts
+  s_92506c86bcef8d::t_8726237e167e1e 87-88,90-91,95-97
+  s_92506c86bcef8d::t_5a9d7c4e0575a7 152-155,158,163-164
+  s_92506c86bcef8d::t_6bbcd57b13f982 4,117,125,138-139
+test/adapters/git.test.ts
+  s_92506c86bcef8d::t_65cbb7e458f9ba 118-132
+  s_f187997ea7e7ae::t_33449813d42967 61,105,111,135,137
+test/core/standing.test.ts
+  s_92506c86bcef8d::t_387665dfb5d263 166-169
+  s_92506c86bcef8d::t_fd1f137a422cf6 212-282
+  s_92506c86bcef8d::t_ec0a11d5592509 119,122,154,161
+src/adapters/checks.ts
+  s_92506c86bcef8d::t_48cfd230b95a03 23-29
+  s_92506c86bcef8d::t_e2ba89177d2091 2
+CHANGELOG.md
+  s_92506c86bcef8d::t_d5dd4913434fdf 68-70,76-78,81-83
+README.md
+  s_92506c86bcef8d::t_cb06eb0d91f04e 96-98,104-106,110-113
+mod/hooks/core.js
+  s_92506c86bcef8d::t_b3bcb7808936ff 474,483,847,855,860,862,1100-1101,1201,1204,1745,1747,1755-1756,1841-1843,2168-2171,2173-2174,2195,2211-2212,2232-2233,2238-2239,3853-3854,3856-3864,3866,3951-3954,4094-4095,4172,4174,4241-4242,4250-4251,4303
+mod/hooks/types/adapters/model-agent-cli.d.ts
+  s_92506c86bcef8d::t_8b086f592a2c85 3-5
+mod/hooks/types/core/floor.d.ts
+  s_92506c86bcef8d::t_7cc699c86dec2c 17-19,58-63
+mod/hooks/types/core/module.d.ts
+  s_92506c86bcef8d::t_474de9261fa3ec 43
+mod/hooks/types/core/ports.d.ts
+  s_92506c86bcef8d::t_8616dc8fec6c4b 53,73-75,80,83-84
+mod/hooks/types/core/words.d.ts
+  s_92506c86bcef8d::t_7df77e1aa7e1a7 122-125,135,144
+src/core/connectors.ts
+  s_92506c86bcef8d::t_126f9177b63cb0 94
+src/core/module.ts
+  s_92506c86bcef8d::t_cb69f2bdfe0381 35
+src/core/ports.ts
+  s_92506c86bcef8d::t_2b310dfd57f1c0 28,39-43
+src/core/view.ts
+  s_92506c86bcef8d::t_529ad504fe5c4d 4,74-75,113,116
+src/registry.ts
+  s_92506c86bcef8d::t_29d46249b30ff0 42-43,46
+test/adapters/store.test.ts
+  s_92506c86bcef8d::t_1265470b174663 102
+test/cli/parity.test.ts
+  s_92506c86bcef8d::t_8bd9324bb67c71 11
+test/core/derive.test.ts
+  s_92506c86bcef8d::t_d3a776c1eab717 238,240,242
+test/core/screen.test.ts
+  s_92506c86bcef8d::t_c5d4cd312c57ea 68
+test/support/kit.ts
+  s_92506c86bcef8d::t_a7534c7b02968b 9,28,51,57-58
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d5b321a9491d822a9a17b96cfa826422d222c914",
+  "prompts": {},
+  "sessions": {
+    "s_92506c86bcef8d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c6473c54-1d84-46bc-a39f-21c91d3abab8",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    },
+    "s_f187997ea7e7ae": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "be929b1b-c26b-41ac-b907-6fa5ce683986",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
