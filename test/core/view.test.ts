@@ -1,0 +1,111 @@
+import { expect, test } from "bun:test";
+import { report } from "../../src/core/report";
+import { view } from "../../src/core/view";
+import { everyState } from "../support/fixture";
+import { kit } from "../support/kit";
+
+const fixture = async () => {
+  const k = await everyState();
+  const v = view(await k.lk.state(), await k.records());
+  const it = (title: string) => v.iterations.find(i => i.title === title)!;
+  return { k, v, it, j: (id: string) => v.judgements.find(j => j.id === id)! };
+};
+
+test("view: the outcome, and each line with its status, the judgement that decides it and the ones that speak to it", async () => {
+  const { v, j } = await fixture();
+  expect(v.outcome).toMatchObject({ ask: "Let a user reset a forgotten password <safely>", approved: false, done: false, delivered: 1, total: 4 });
+  expect(v.outcome.version).toStartWith("o-");
+  expect(v.lines.map(l => [l.id, l.status])).toEqual([["d1", "delivered"], ["d2", "findings"], ["d3", "stale"], ["d4", "not-yet"]]);
+  expect(j(v.lines[0]!.by!).lines).toContainEqual({ id: "d1", says: "delivered" });
+  expect(v.lines[1]!.judgements).toEqual([v.lines[1]!.by!]);
+  expect(v.lines[3]!.by).toBeUndefined();
+  expect(v.lines[3]!.judgements).toEqual([]);
+});
+
+test("view: the iteration graph, with parents, the alternative and the one closed not used with its why", async () => {
+  const { v, it } = await fixture();
+  const root = v.iterations[0]!, signed = it("Signed tokens in the link"), stored = it("Tokens stored with a used flag");
+  expect(root.parents).toEqual([]);
+  expect(root.children).toEqual([it("The reset form").id, stored.id, it("Audit log").id]);
+  expect(signed).toMatchObject({ used: false, closed: { as: "not-used", why: "a signed token cannot be used only once without a store" } });
+  expect(signed.closed!.by.kind).toBe("agent");
+  expect(stored.alternativeTo).toBe(signed.id);
+  expect(signed.alternatives).toEqual([stored.id]);
+  expect(stored.parents).toEqual([root.id]);
+  expect(it("The reset form")).toMatchObject({ status: "clean", closed: { as: "done", why: "the form sends a link and is tested" } });
+  expect(stored.status).toBe("findings");
+  expect(it("Audit log").own).toBe("stale");
+});
+
+test("view: each judgement with its findings, what it says per line, cost, unpinned work, who started it, counted and stale", async () => {
+  const { v, it, j } = await fixture();
+  const stored = it("Tokens stored with a used flag"), audit = it("Audit log");
+  const review = j(stored.judgements[0]!);
+  expect(review).toMatchObject({ judge: { kind: "model", name: "review" }, status: "findings", costUsd: 0.01, counted: true, stale: false,
+    extras: ["a rate limit on reset requests"], lines: [{ id: "d2", says: "contradicted" }] });
+  expect(review.findings[0]).toBe("the link still works after it is used once");
+  expect(review.by.kind).toBe("loopkit");
+  const [model, check] = audit.judgements.map(j);
+  expect(model).toMatchObject({ unpinned: "uncommitted changes", stale: true, counted: true });
+  expect(check).toMatchObject({ judge: { kind: "check", name: "tests" }, startedBy: "agent", unpinned: "uncommitted changes" });
+  expect(model!.evidence).toEqual([audit.evidence[0]!]);
+});
+
+test("view: evidence with its address, version, hash, author and provenance facts; a conflict and agent sessions with ranges", async () => {
+  const { v, it } = await fixture();
+  const ev = (title: string) => v.evidence.find(e => e.iteration === it(title).id)!;
+  const form = ev("The reset form");
+  expect(form).toMatchObject({ address: "commit:1f0c2a9", version: "1f0c2a9", hash: "1f0c2a9", author: "agent", unpinned: false,
+    provenance: { source: "git-ai", humans: 0, sessions: [{ id: "s_a1", tool: "agent-x", model: "m-1" }],
+      ranges: [{ file: "src/reset/form.ts", session: "s_a1", ranges: "1-80", count: 80 }, { file: "test/reset/form.test.ts", session: "s_a1", ranges: "1-42", count: 42 }] } });
+  expect(ev("Tokens stored with a used flag").author).toBe("conflict");
+  expect(ev("Signed tokens in the link").provenance).toBe("unchecked");
+  expect(ev("Audit log")).toMatchObject({ what: "file", address: "src/audit.ts", author: "none" });
+  expect(ev("Audit log").provenance).toBeUndefined();
+});
+
+test("view: decisions with the author's kind, what needs the owner, off course by iteration, open findings and what to look at again", async () => {
+  const { v, it } = await fixture();
+  const stored = it("Tokens stored with a used flag");
+  expect(v.decisions).toEqual([expect.objectContaining({ about: "token store", what: "keep reset tokens in the sessions table", why: "it already expires rows", by: { kind: "agent", name: "fixture-agent" } })]);
+  expect(v.needsYou.length).toBe(2);
+  expect(v.needsYou[0]).toContain("not approved");
+  expect(v.needsYou[1]).toContain("keep reset tokens in the sessions table");
+  expect(v.offCourse.map(x => x.iteration)).toEqual([stored.id, stored.id]);
+  expect(v.findings.map(f => f.text)).toContain("the link still works after it is used once");
+  expect(v.look.some(l => l.includes("stale"))).toBe(true);
+  expect(v.look.some(l => l.includes("unpinned"))).toBe(true);
+  expect(v.look.some(l => l.startsWith("commit:9c4d8e2: provenance conflict"))).toBe(true);
+});
+
+test("view: the four numbers say what they count, and the timeline adds up the cost record by record", async () => {
+  const { k, v } = await fixture();
+  const records = await k.records();
+  expect(v.numbers.outcome).toMatchObject({ delivered: 1, total: 4 });
+  expect(v.numbers.time.label).toBe("since the first record");
+  expect(v.numbers.time.from).toBe(records[0]!.at);
+  expect(v.numbers.cost.usd).toBeCloseTo(0.03);             // three model reviews, the close's among them
+  expect(v.numbers.cost.label).toStartWith("model cost recorded");
+  expect(v.numbers.rework).toMatchObject({ findings: 1, notUsed: 1, label: "judgements with findings" });
+  expect(v.timeline.length).toBe(records.length);
+  expect(v.timeline.at(-1)!.costUsd).toBeCloseTo(v.numbers.cost.usd);
+  expect(v.timeline.map(t => t.costUsd)).toEqual([...v.timeline.map(t => t.costUsd)].sort((a, b) => a - b));
+  expect(v.timeline.find(t => t.kind === "close")).toMatchObject({ status: "done" });
+});
+
+test("view: an empty item has an empty graph below the root and nothing to do but approve", async () => {
+  const k = kit();
+  await k.lk.newItem("ask", ["one"]);
+  const v = view(await k.lk.state(), await k.records());
+  expect(v.iterations.length).toBe(1);
+  expect(v.judgements).toEqual([]);
+  expect(v.evidence).toEqual([]);
+  expect(v.numbers.cost.usd).toBe(0);
+  expect(v.lines).toEqual([{ id: "d1", text: "one", status: "not-yet", judgements: [] }]);
+});
+
+test("report: json is the view, whole", async () => {
+  const { k } = await fixture();
+  const state = await k.lk.state(), records = await k.records();
+  expect(JSON.parse(report(state, records, "json"))).toEqual(JSON.parse(JSON.stringify(view(state, records))));
+});

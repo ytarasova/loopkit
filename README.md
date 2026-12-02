@@ -80,6 +80,24 @@ the ask and the done-when lines. The model is an agent CLI run non-interactively
 
   Codex reports tokens, not dollars, so its reviews carry no cost.
 
+## The report
+
+`loopkit report` shows a work item for its owner: whether it is done, what needs the owner, each done-when line and
+the judgements that decide it, the iteration graph, the verification from the outcome down to each piece of evidence,
+the evidence with who wrote it, the decisions, what went off course, and four numbers.
+
+- `loopkit report`: the same as Markdown, in the terminal. `--summary` (`--pr` at the terminal): the first sections and
+  the numbers, short enough for a PR body. `--json`: the view the page is drawn from.
+- `loopkit report --html [<path>]` writes one page, by default `.loopkit/report.html` (git-ignored). Open it in a
+  browser: it needs no network and loads nothing. "Needs you" sits at the top. Select a block of the done-when strip
+  to open that line; select an iteration in the graph for its judgements, evidence and why it closed (arrow keys move
+  between them). `/` focuses the search; the status filter shows what needs attention, what is done or what is not
+  yet. It follows the system's light or dark setting (the switch at the top overrides it), fits a phone, and prints
+  with every section open.
+- The numbers say what they count: Time is since the first record (to done, once done); Cost is the model cost
+  recorded, so work without a recorded cost is not in it; Rework counts judgements with findings and iterations
+  closed not used.
+
 ## The loop
 
 1. `/loopkit:adopt` once per repo.

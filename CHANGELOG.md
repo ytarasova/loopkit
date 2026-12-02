@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- `loopkit report --html` writes a designed page in place of a list of sections: the outcome and a done-when strip
+  first, "Needs you" beside them, the four numbers with a cost-over-time chart, each line expanding to the judgements
+  that decide it and the evidence they judged, the iteration graph beside a timeline of each iteration, the
+  verification walked top down, evidence with agent or human provenance, decisions with their author's kind, and off
+  course grouped by iteration. Search, a status filter, keyboard use, light and dark, phone width and print. Still one
+  file that loads nothing; recorded text is drawn as text, never as markup.
+- `loopkit report --json` prints the view the page is drawn from.
+
 ## 0.14.3
 
 The minors 0.14.0's review left open:

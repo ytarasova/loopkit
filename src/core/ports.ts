@@ -1,4 +1,5 @@
 import type { Actor, Evidence, Judgement, LkRecord } from "./records";
+import type { View } from "./view";
 
 export type ProcResult = { code: number; stdout: string; stderr: string; timedOut: boolean };
 export interface Proc { run(argv: string[], opts?: { input?: string; timeoutMs?: number }): Promise<ProcResult> }   // bound to one working folder
@@ -29,4 +30,5 @@ export interface Model { ask(prompt: string): Promise<{ text: string; costUsd?: 
 export type Reader = (r: ProcResult) => { status: Judgement["status"]; findings: string[] };
 export type Ports = { store: Store; artifacts: Artifacts; proc: Proc; model: Model; now: () => Date; actor: Actor;
   readers: Record<string, Reader>;                            // one per check tool, from src/adapters/checks.ts
-  connectors: Connector[] };                                  // the registry, from src/registry.ts
+  connectors: Connector[];                                    // the registry, from src/registry.ts
+  page?: (view: View) => string };                            // the report page drawn from the view; with none, a page is refused

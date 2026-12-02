@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { runCommand } from "../../src/core/commands";
 import { kit, says } from "../support/kit";
 
-const FORMATS = ["md", "html", "summary"] as const;
+const FORMATS = ["md", "summary"] as const;
 /** The text from the first `from` up to the first `to` after it. */
 const section = (text: string, from: string, to: string) => {
   const i = text.indexOf(from);
@@ -24,11 +24,10 @@ test("report: a contradicted line and unasked work show under Off course", async
   }
 });
 
-test("report: the first line is the outcome count, in all three formats", async () => {
+test("report: the first line is the outcome count, in both text formats", async () => {
   const k = kit();
   await k.lk.newItem("ask", ["one", "two"]);
-  for (const f of FORMATS)
-    expect((await k.lk.report(f)).replace(/<head>[\s\S]*?<\/head>/, "").replace(/<[^>]+>/g, "").trimStart().split("\n")[0]).toContain("Outcomes: 0 of 2 delivered");
+  for (const f of FORMATS) expect((await k.lk.report(f)).split("\n")[0]).toContain("Outcomes: 0 of 2 delivered");
 });
 
 test("report: a decision an agent recorded shows its author and appears under Needs you", async () => {
@@ -52,28 +51,6 @@ test("report: numbers show outcome, rework, time and cost", async () => {
   expect(rework).toContain("1 not used");
   expect(rework).toContain("1 finding round");
   expect(numbers).toContain("$0.01");
-});
-
-test("report: ask, finding and model text are HTML-escaped in the page", async () => {
-  const k = kit();
-  await k.lk.newItem(`<b>x</b> & "q" <script>alert(1)</script>`, ["one"]);
-  k.files.set("spec.md", "v1"); await k.lk.addEvidence("spec.md");
-  k.world.answer = says({}, { findings: ["<img onerror=1>"], extras: ["<script>x()</script>"] });
-  await k.lk.modelReview();
-  const page = await k.lk.report("html");
-  expect(page).toContain("&lt;b&gt;");
-  expect(page).toContain("&lt;img onerror=1&gt;");
-  expect(page).not.toContain("<img onerror");
-  expect(page).not.toMatch(/<script/i);
-});
-
-test("report: the page has no script tag and no http reference", async () => {
-  const k = kit();
-  await k.lk.newItem("ask", ["one"]);
-  const page = await k.lk.report("html");
-  expect(page).not.toMatch(/<script|https?:\/\//);
-  expect(page).toContain('name="viewport"');                          // readable on a phone
-  expect(page.match(/<details open>/g)?.length).toBe(2);               // the first two sections open
 });
 
 test("report: the summary is under 60 lines for an item with 30 iterations", async () => {
@@ -118,10 +95,12 @@ test("cli: report --html writes the page through the artifacts port", async () =
   const k = kit();
   await k.lk.newItem("ask", ["one"]);
   expect(await runCommand(k.lk, ["report", "--html"])).toEqual({ text: "wrote .loopkit/report.html", code: 0 });
-  expect(k.world.written.get(".loopkit/report.html")).toContain("Outcomes: 0 of 1 delivered");
+  expect(k.world.written.get(".loopkit/report.html")).toStartWith("<!doctype html>");
   await runCommand(k.lk, ["report", "--html", "out/page.html"]);
   expect(k.world.written.has("out/page.html")).toBe(true);
   expect((await runCommand(k.lk, ["report"])).text).toStartWith("# Outcomes: 0 of 1 delivered");
   expect((await runCommand(k.lk, ["report", "--summary"])).text).not.toContain("## Progress");
   expect((await runCommand(k.lk, ["report", "--html", "--summary"])).code).toBe(1);
+  expect((await runCommand(k.lk, ["report", "--json", "--summary"])).code).toBe(1);
+  expect(JSON.parse((await runCommand(k.lk, ["report", "--json"])).text).outcome.ask).toBe("ask");
 });

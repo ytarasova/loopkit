@@ -18,8 +18,9 @@ const USAGE = `loopkit commands:
   review --person [--findings <text>]... [--delivered <ids>] [--contradicted <ids>]   (ids: d1,d2)
   trace                        (the ask, each line, the iterations, judgements and evidence behind it)
   brief                        (what a fresh agent needs to continue the focused work item)
-  report [--html [<path>] | --summary]   (the whole picture; --html writes a page, by default .loopkit/report.html;
-                               --summary: the first three sections and the numbers)
+  report [--html [<path>] | --summary | --json]   (the whole picture; --html writes a page, by default
+                               .loopkit/report.html; --summary: the first three sections and the numbers; --json: the
+                               view the page is drawn from)
   doctor                       (always exits 0)
   any command: [--item <id>] [--iter <id>]`;
 
@@ -39,7 +40,7 @@ const COMMANDS: Record<string, { flags: string[]; words: [number, number] }> = {
   review: { flags: ["model", "person", "findings", "delivered", "contradicted"], words: [0, 0] },
   trace: { flags: [], words: [0, 0] },
   brief: { flags: [], words: [0, 0] },
-  report: { flags: ["html", "summary"], words: [0, 0] },
+  report: { flags: ["html", "summary", "json"], words: [0, 0] },
   doctor: { flags: [], words: [0, 0] },
 };
 
@@ -147,9 +148,9 @@ export async function runCommand(lk: Loopkit, argv: string[]): Promise<{ text: s
       case "trace": return { text: await here.trace(), code: 0 };
       case "brief": return { text: await here.brief(), code: 0 };
       case "report": {
-        if (flags.html && flags.summary) throw new Error("report takes one of --html or --summary");
-        if (flags.summary?.some(Boolean)) throw new Error("--summary takes no value");
-        if (!flags.html) return { text: await here.report(flags.summary ? "summary" : "md"), code: 0 };
+        if ([flags.html, flags.summary, flags.json].filter(Boolean).length > 1) throw new Error("report takes one of --html, --summary or --json");
+        if ([...flags.summary ?? [], ...flags.json ?? []].some(Boolean)) throw new Error("--summary and --json take no value");
+        if (!flags.html) return { text: await here.report(flags.summary ? "summary" : flags.json ? "json" : "md"), code: 0 };
         const to = flags.html.at(-1) || ".loopkit/report.html";
         await here.report("html", to);
         return { text: `wrote ${to}`, code: 0 };

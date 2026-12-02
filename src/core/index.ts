@@ -1,5 +1,6 @@
 import { brief } from "./brief";
 import { report, type ReportFormat } from "./report";
+import { view } from "./view";
 import { derive, trace, type State } from "./derive";
 import { doctorLines, MODULES, needs, once } from "./connectors";
 import { attribution, evidenceFor, evidenceUnder, iterationFor, partsOf } from "./evidence";
@@ -46,7 +47,8 @@ export type Loopkit = {
   state(): Promise<State>;     // derived from the records and what the artifacts hold now
   trace(): Promise<string>;    // the ask, top down to each line's evidence
   brief(): Promise<string>;    // what a fresh agent needs to continue; none focused: "loopkit: no work item"
-  report(format: ReportFormat, to?: string): Promise<string>;   // with `to`, also written there through the artifacts port
+  // html is the page the page port draws from the view; with `to`, also written there through the artifacts port
+  report(format: ReportFormat | "html", to?: string): Promise<string>;
 };
 
 /** The status line: delivered lines over all lines, and open findings. */
@@ -390,7 +392,8 @@ export function createLoopkit(ports: Ports, over: Focus = {}): Loopkit {
     },
     async report(format, to) {
       const { records, state } = await snapshot();
-      const text = report(state, records, format);
+      if (format === "html" && !ports.page) throw new Error("no page renderer");
+      const text = format === "html" ? ports.page!(view(state, records)) : report(state, records, format);
       if (to !== undefined) await ports.artifacts.write(to, text);
       return text;
     },

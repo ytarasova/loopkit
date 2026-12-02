@@ -1,15 +1,14 @@
 import { attention, withdrew } from "./brief";
 import { trace, type IterState, type State } from "./derive";
 import type { LkRecord } from "./records";
+import { view } from "./view";
 
 type Item = { text: string; depth: number };
 type Section = { title: string; quote?: string; items: Item[]; pre?: string };
-export type ReportFormat = "md" | "html" | "summary";
+export type ReportFormat = "md" | "summary" | "json";
 
 const flat = (xs: string[]): Item[] => xs.map(text => ({ text: text.replace(/\s*\n\s*/g, " / "), depth: 0 }));
 const plural = (n: number, s: string) => `${n} ${s}${n === 1 ? "" : "s"}`;
-const ESC: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
-const esc = (s: string) => s.replace(/[&<>"']/g, c => ESC[c]!);
 
 /** The iteration graph from the root down, each under its first parent; the others it is under named. */
 function progress(state: State): Item[] {
@@ -57,25 +56,6 @@ function md(ss: Section[]): string {
   ]).join("\n");
 }
 
-const STYLE = `body{font:16px/1.5 system-ui,sans-serif;max-width:60rem;margin:0 auto;padding:1rem;color:#222;background:#fff}
-summary{font-weight:600;font-size:1.15rem;padding:.4rem 0}details{border-bottom:1px solid #ddd;padding:.3rem 0}
-ul{padding-left:1.2rem}li{margin:.15rem 0;overflow-wrap:anywhere}blockquote{margin:.5rem 0;padding-left:.8rem;border-left:3px solid #ccc;white-space:pre-wrap}
-pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:.85rem;background:#f6f6f6;padding:.6rem}
-@media (prefers-color-scheme:dark){body{color:#ddd;background:#161616}pre{background:#222}details{border-color:#333}}`;
-
-/** One self-contained page: no script, nothing fetched; every piece of recorded text escaped. */
-function html(ss: Section[], title: string): string {
-  return ["<!doctype html>", '<html lang="en">', "<head>", '<meta charset="utf-8">',
-    '<meta name="viewport" content="width=device-width, initial-scale=1">', `<title>${esc(title)}</title>`, `<style>${STYLE}</style>`, "</head>", "<body>",
-    ...ss.map((s, i) => [`<details${i < 2 ? " open" : ""}><summary>${esc(s.title)}</summary>`,
-      ...(s.quote !== undefined ? [`<blockquote>${esc(s.quote)}</blockquote>`] : []),
-      ...(s.items.length ? ["<ul>", ...s.items.map(x => `<li${x.depth ? ` style="margin-left:${x.depth * 1.2}rem"` : ""}>${esc(x.text)}</li>`), "</ul>"]
-        : s.pre === undefined ? ["<p>(none)</p>"] : []),
-      ...(s.pre !== undefined ? [`<pre>${esc(s.pre)}</pre>`] : []),
-      "</details>"].join("\n")),
-    "</body>", "</html>", ""].join("\n");
-}
-
 /** The first three sections and the numbers, each list capped, so a summary stays under 60 lines. */
 function summary(ss: Section[]): string {
   const cap = (s: Section, k: number): Section => ({ ...s, ...(s.quote !== undefined && { quote: s.quote.split("\n")[0] }),
@@ -86,9 +66,11 @@ function summary(ss: Section[]): string {
 /**
  * The work item for the owner, from one state: the outcome status first, then what needs the owner, what went off
  * course, the iteration graph, the verification down to each result's record and evidence, the decisions and four
- * numbers. Nothing is capped but in the summary. md for a terminal, html as one page, summary for a review request.
+ * numbers. Nothing is capped but in the summary. md for a terminal, summary for a review request, json the view a page
+ * is drawn from.
  */
 export function report(state: State, records: LkRecord[], format: ReportFormat): string {
+  if (format === "json") return JSON.stringify(view(state, records));
   const ss = sections(state, records);
-  return format === "html" ? html(ss, state.outcome.ask.split("\n")[0]!) : format === "summary" ? summary(ss) : md(ss);
+  return format === "summary" ? summary(ss) : md(ss);
 }

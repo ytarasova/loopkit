@@ -15,6 +15,7 @@ export type State = { outcome: Outcome; lines: LineState[]; iterations: IterStat
   withdrawals: Withdrawal[];                                              // oldest first
   done: boolean; offCourse: { iteration: string; text: string }[];         // newest first, by the judgement's position
   needsYou: string[];
+  stale: string[];                                                        // judgements stale now: on an open iteration, evidence moved or went unseen
   numbers: { delivered: number; total: number; rework: { notUsed: number; findingRounds: number }; hours: number; costUsd: number } };
 /** A usage record's cost taken back: by the usage record `id`, of the record `corrects`, with who, why and when. */
 export type Withdrawal = { id: string; corrects: string; usd: number; by: string; why: string; at: string };
@@ -27,7 +28,7 @@ const worst = (ss: Status[]): Status => ORDER.find(s => ss.includes(s)) ?? "clea
 const judge = (j: Judgement) => j.judge.name.startsWith(j.judge.kind) ? j.judge.name : `${j.judge.kind} ${j.judge.name}`;
 
 /** Per iteration and judge, the latest of `js`, in store order. */
-function latest(js: Judgement[], pos: Map<string, number>): Judgement[] {
+export function latest(js: Judgement[], pos: Map<string, number>): Judgement[] {
   const m = new Map<string, Judgement>();
   for (const j of js) m.set(`${j.iteration}\n${j.judge.kind}\n${j.judge.name}`, j);
   return [...m.values()].sort((a, b) => pos.get(a.id)! - pos.get(b.id)!);
@@ -176,7 +177,7 @@ export function derive(records: LkRecord[], now: Now): State {
   const time = (r?: LkRecord) => r ? Date.parse(r.at) : now.at.getTime();
   return {
     outcome: o, lines, iterations, findings, done, offCourse, needsYou,
-    decisions, withdrawals,
+    decisions, withdrawals, stale: judgements.filter(stale).map(j => j.id),
     notUsed: iterations.filter(i => i.closed?.as === "not-used").map(i => ({ iteration: i.iteration, why: i.closed!.why ?? "" })),
     numbers: {
       delivered: lines.filter(l => l.status === "delivered").length, total: lines.length,
@@ -203,15 +204,21 @@ function facts(note: string): string[] {
     ...(f.lines as string[]).map(l => l.replace(/^(.*) \S+::\S+ (\S+)$/, "$1 $2")), `humans: ${f.humans}`];
 }
 
+/**
+ * Recorded under a moving name before addresses were resolved: fixed at capture, but the address does not name it,
+ * whole or by a prefix after its last colon.
+ */
+export function unpinned(e: Evidence): boolean {
+  const tail = e.address.slice(e.address.lastIndexOf(":") + 1);
+  return e.version !== undefined && !e.address.includes(e.version) && !(tail && e.version.startsWith(tail));
+}
+
 /** One evidence as the trace shows it: address, short hash, what and version, provenance; then its facts, one a line. */
 function shown(records: LkRecord[], e: Evidence): string[] {
   const p = e.provenance, who = authorOf(records, e);
   const from = p === undefined ? "" : p === "unchecked" ? "; provenance unchecked"
     : `; ${p.source}${who === "conflict" ? " (conflict: the source says a person wrote it; an agent made records here)" : who === "none" ? "" : ` (wrote: ${who})`}`;
-  // Recorded under a moving name before addresses were resolved: fixed at capture, but the address does not name it,
-  // whole or by a prefix after its last colon.
-  const tail = e.address.slice(e.address.lastIndexOf(":") + 1);
-  const moving = e.version !== undefined && !e.address.includes(e.version) && !(tail && e.version.startsWith(tail)) ? "; unpinned evidence" : "";
+  const moving = unpinned(e) ? "; unpinned evidence" : "";
   return [`${e.address} ${e.hash.slice(0, 7)} ${e.what}${e.version !== undefined ? ` at ${e.version}` : ""}${from}${moving}`,
     ...(typeof p === "object" ? facts(p.note).map(f => `  ${f}`) : [])];
 }
