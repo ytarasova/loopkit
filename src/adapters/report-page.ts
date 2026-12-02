@@ -163,9 +163,6 @@ summary:hover .txt{color:var(--accent)}
 .ranges td{padding:2px 10px 2px 0;vertical-align:top;font-family:var(--mono);font-size:12px;overflow-wrap:anywhere}
 .ranges td:last-child{text-align:right;color:var(--muted);white-space:nowrap}
 .who{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--muted)}
-.who .bar2{display:inline-flex;width:64px;height:6px;border-radius:3px;overflow:hidden;background:var(--none-soft)}
-.who .bar2 i{background:var(--accent)}
-.who .bar2 em{background:var(--warn)}
 /* Graph */
 .graph{display:grid;grid-template-columns:minmax(0,1fr) 400px;gap:20px;align-items:start}
 .glist{overflow:hidden}
@@ -438,12 +435,12 @@ function who(e) {
   if (!p) return null;
   if (!p.ranges) return h("span", { "class": "tag" }, p.source + ": " + p.note);
   var agent = p.ranges.reduce(function (a, r) { return a + r.count; }, 0);
-  var label = e.author === "human" ? "Written by a person" : agent ? plural(agent, "line") + " by an agent" : "Agent session";
+  var label = e.author === "human" ? "written by a person" : agent ? plural(agent, "line") + " in agent sessions" : "agent sessions";
   var sessions = p.sessions.map(function (x) { return [x.tool, x.model].filter(Boolean).join(" ") || x.id; })
     .filter(function (x, k, xs) { return xs.indexOf(x) === k; }).join(", ");
-  return h("span", { "class": "who" }, h("span", { "class": "bar2", "aria-hidden": "true" },
-      h("i", { style: "width:" + (p.humans ? 70 : 100) + "%" }), p.humans ? h("em", { style: "width:30%" }) : null),
-    label + (p.humans ? ", " + plural(p.humans, "human") : "") + (sessions ? " (" + sessions + ")" : ""));
+  // The source gives the agent's line ranges and how many humans it names, not a human line count: no split is drawn.
+  return h("span", { "class": "who" }, e.author === "none" ? null : h("span", { "class": "tag " + (e.author === "human" ? "" : "acc") }, e.author === "human" ? "Person" : "Agent"),
+    label + (p.humans ? ", " + plural(p.humans, "human") + " named" : "") + (sessions ? " (" + sessions + ")" : ""));
 }
 function evidenceItem(e) {
   if (!e) return null;
