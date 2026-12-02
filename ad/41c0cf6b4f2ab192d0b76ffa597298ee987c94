@@ -1,0 +1,30 @@
+src/core/brief.ts
+  s_92506c86bcef8d::t_5464c8398617b9 1-81
+  s_92506c86bcef8d::t_7c65ea68ff940f 82
+src/core/commands.ts
+  s_92506c86bcef8d::t_b1caccba22e497 20,39,62,145
+src/core/index.ts
+  s_92506c86bcef8d::t_906180a88db222 1,44,360-365
+src/mod-entry.ts
+  s_92506c86bcef8d::t_4a4d4426ef8ab3 9
+test/core/brief.test.ts
+  s_92506c86bcef8d::t_deeb994c84687f 1-60
+test/support/repo-kit.ts
+  s_92506c86bcef8d::t_66b4d5ff8f10a4 1-16
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "ad41c0cf6b4f2ab192d0b76ffa597298ee987c94",
+  "prompts": {},
+  "sessions": {
+    "s_92506c86bcef8d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c6473c54-1d84-46bc-a39f-21c91d3abab8",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
