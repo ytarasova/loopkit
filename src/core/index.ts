@@ -5,7 +5,7 @@ import { report, type ReportFormat } from "./report";
 import { view } from "./view";
 import { refusal, trace, type State } from "./derive";
 import { doctor, type Doctor } from "./connectors";
-import { prompt } from "./judge";
+import type { Delivery } from "./deliver";
 import type { Fired } from "./module";
 import { evidenceOps } from "./modules/evidence";
 import { graphOps } from "./modules/graph";
@@ -43,8 +43,11 @@ export type Loopkit = {
   check(): Promise<Judgement[]>;
   // One floor row by its name, asked for (the trigger `ask`), through the same call as every trigger. [] when none ran.
   run(row: string): Promise<Judgement[]>;
-  // fires the turn's end; ran: whether any row ran now (send holds its findings, none when clean); none focused: {}
-  turnEnd(): Promise<{ send?: string; ran?: boolean; status?: StatusFacts }>;
+  // A trigger a host reports (turn-end, change, steps, or any name), on the focus: each engaged row's judgement now,
+  // what goes to whom (deliver.ts), and whether any row ran now. None focused: nothing judged.
+  fire(f: Omit<Fired, "at" | "asked">): Promise<{ judged: Judgement[]; deliver: Delivery[]; ran: boolean }>;
+  // fires the turn's end; ran: whether any row ran now; deliver, what goes to whom, when anything does; none focused: {}
+  turnEnd(): Promise<{ deliver?: Delivery[]; ran?: boolean; status?: StatusFacts }>;
   // What a turn of the agent cost, on the focused work item; or, with `corrects` and a `why`, the withdrawal of a usage
   // record's cost (records.ts). Nothing when it carries nothing.
   noteUsage(u: { tokens: number; costUsd: number; corrects?: string; why?: string }): Promise<void>;
@@ -91,6 +94,16 @@ export function createLoopkit(ports: Ports, over: Focus = {}): Loopkit {
     const { records, skipped } = await store.read(to);
     return refusal(await stateOf(ports, records, skipped), records, iteration);
   };
+  // A host's trigger on the focus, shown in paths, and the status after it when asked (it is derived: not on every
+  // tool call); undefined with no work item focused.
+  const hosted = async (t: Omit<Fired, "at" | "asked">, status = false) => {
+    const f = await where();
+    if (!f.item) return undefined;
+    const { judged, deliver, fresh, records: stored, skipped, blind } = await fire(ports, f, { ...t, at: ports.now() });
+    const map = paths(stored), records = pathed(stored, map);
+    return { judged: pathed(judged, map), deliver: pathed(deliver, map), ran: fresh.length > 0,
+      ...(status && { status: statusFacts(await stateOf(ports, records, skipped, !!blind), records, f.iteration ? map.get(f.iteration) : undefined) }) };
+  };
   // What a person is shown: the records with each stored id replaced by its path, the state derived from them, and the
   // focused iteration's path.
   const shownSnapshot = async () => {
@@ -117,14 +130,10 @@ export function createLoopkit(ports: Ports, over: Focus = {}): Loopkit {
       if (!j) throw new Error("no review row to answer: it is off, or its when matches no changed path");
       return j;
     },
+    fire: async t => (await hosted(t)) ?? { judged: [], deliver: [], ran: false },
     async turnEnd() {
-      const f = await where();
-      if (!f.item) return {};
-      // A judgement that stood from an earlier run was sent then; only new ones are sent.
-      const { fresh, records: stored, skipped, blind } = await fired("turn-end", undefined, f);
-      const map = paths(stored), records = pathed(stored, map), send = prompt(pathed(fresh, map));
-      const s = await stateOf(ports, records, skipped, !!blind);
-      return { ...(send !== undefined && { send }), ran: fresh.length > 0, status: statusFacts(s, records, f.iteration ? map.get(f.iteration) : undefined) };
+      const r = await hosted({ on: "turn-end" }, true);
+      return r ? { ...(r.deliver.length && { deliver: r.deliver }), ran: r.ran, status: r.status } : {};
     },
     async state() {
       const { records, skipped } = await store.read(await item());

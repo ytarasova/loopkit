@@ -1,4 +1,5 @@
 import { type Floor } from "./floor";
+import { type Host } from "./host";
 import type { Module } from "./module";
 import type { Connector, ConnectorCheck, Ports } from "./ports";
 /** A connector's check; a check that throws is unhealthy, with its message as the detail. */
@@ -32,9 +33,10 @@ export type Doctor = {
 };
 /**
  * Each connector (its kind, health and the modules using it), each module with its status, then each row of the floor
- * with its module, triggers, mode and health. Each check runs once.
+ * with its module, triggers, mode and health. With the hosts in use given, a trigger none of them fires, nor the core,
+ * is marked. Each check runs once.
  */
-export declare function doctorRows(connectors: Connector[], modules: Module[], floor: Floor): Promise<Omit<Doctor, "authorship"> & {
+export declare function doctorRows(connectors: Connector[], modules: Module[], floor: Floor, hosts?: Host[]): Promise<Omit<Doctor, "authorship"> & {
     once: Connector[];
 }>;
 /**

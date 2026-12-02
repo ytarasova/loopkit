@@ -1,11 +1,12 @@
 import type { ProcResult, Reader } from "./ports";
-import { findingsOf, type Decision, type Evidence, type Judgement, type Outcome } from "./records";
+import { type Decision, type Evidence, type Judgement, type Outcome } from "./records";
 
 export type CheckRow = { name: string; tool: string; run: string[]; when: string[]; timeoutMs?: number };  // tool names a key of ports.readers
 // turnCostBoundUsd: one turn costing more than this is recorded but shown under Needs you (default TURN_COST_BOUND_USD).
 // floor: the blueprint's rows as written, read by floor(); refused: each check row not usable, refused alone.
+// styles: the names of the styles the project opts into.
 export type Config = { checks: CheckRow[]; model: { argv: string[] }; turnCostBoundUsd?: number;
-  floor?: unknown[]; refused?: { name: string; why: string }[] };
+  floor?: unknown[]; styles?: string[]; refused?: { name: string; why: string }[] };
 export const TURN_COST_BOUND_USD = 25;
 
 export const TIMEOUT_MS = 600000;
@@ -23,12 +24,13 @@ export function parseConfig(text: string | null): Config & { unreadable?: string
   const none = (unreadable?: string) => ({ checks: [], model: { argv: [] }, ...(unreadable !== undefined && { unreadable }) });
   if (text === null) return none();
   if (!text.trim()) return none("empty");
-  let c: { checks?: unknown; floor?: unknown; model?: { argv?: unknown }; turnCostBoundUsd?: unknown };
+  let c: { checks?: unknown; floor?: unknown; styles?: unknown; model?: { argv?: unknown }; turnCostBoundUsd?: unknown };
   try { c = JSON.parse(text); } catch (e) { return none((e as Error).message); }
   if (typeof c !== "object" || c === null || Array.isArray(c)) return none("not an object");
   const checks = c.checks ?? [], argv = c.model?.argv ?? [];
   if (!Array.isArray(checks)) return none("checks is not a list");
   if (c.floor !== undefined && !Array.isArray(c.floor)) return none("floor is not a list");
+  if (c.styles !== undefined && !strings(c.styles)) return none("styles is not a list of names");
   if (!strings(argv)) return none("model.argv is not a list of strings");
   const bound = c.turnCostBoundUsd;
   if (bound !== undefined && !(typeof bound === "number" && bound > 0)) return none("turnCostBoundUsd is not a positive number");
@@ -39,7 +41,8 @@ export function parseConfig(text: string | null): Config & { unreadable?: string
     return [{ name, why: `${name} needs name, tool, a non-empty run, when, and a positive timeoutMs if any` }];
   });
   return { checks: good, model: { argv }, ...(bound !== undefined && { turnCostBoundUsd: bound }),
-    ...(c.floor !== undefined && { floor: c.floor as unknown[] }), ...(refused.length && { refused }) };
+    ...(c.floor !== undefined && { floor: c.floor as unknown[] }), ...(c.styles !== undefined && { styles: c.styles as string[] }),
+    ...(refused.length && { refused }) };
 }
 
 export const MAX_FINDINGS = 50, MAX_CHARS = 300;
@@ -66,16 +69,6 @@ export function verdict(row: Pick<CheckRow, "name" | "run" | "timeoutMs">, r: Pr
 }
 
 export const same = (a: string[], b: string[]) => a.length === b.length && a.every((x, i) => x === b[i]);
-
-/**
- * The prompt for the agent at a turn's end: each judgement not clean, with its findings. Undefined when nothing is
- * sent. Whether the host already sent the same is the host's to decide (the mod's feedback delivery), not this.
- */
-export function prompt(judged: Judgement[]): string | undefined {
-  const sent = judged.filter(j => j.status !== "clean");
-  if (!sent.length) return undefined;
-  return ["loopkit checks are not clean:", ...sent.flatMap(j => [`${j.judge.name} (${j.status}):`, ...findingsOf(j).map(f => `  ${f.text}`)])].join("\n");
-}
 
 // The evidence text sent to the model, shared by every record of one review.
 export const REVIEW_CHARS = 120000;

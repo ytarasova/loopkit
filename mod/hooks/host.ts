@@ -1,0 +1,157 @@
+import type { EngineInterface, On } from "claude-code";
+import { createLoopkit, readers, registry, type Actor, type Connector, type Delivery, type Loopkit, type Proc } from "./core.js";
+import { failed, publish, writePage } from "./draw";
+
+// The mod as a host (spec §6): it maps the session's events to triggers, and carries what the core delivers to the
+// channels it has. It holds no policy: what goes to whom, and when it changed, is the core's (deliveries()); what runs,
+// how often and how many at once is the runner's. It holds one queue per agent and nothing else.
+type $ = EngineInterface;
+
+// Per load of the module: a reload starts it again.
+let folder: string | undefined;   // the `folder` option: the git working folder, else the session's
+export const setFolder = (f: string | undefined) => { folder = f; };
+
+/** $.process.run as loopkit's Proc, in `cwd` (else the `folder` option, else the session's folder). Its rejection (cannot start, or past timeoutMs) answers 127. */
+export function procOf($: $, cwd = folder): Proc {
+  return {
+    async run(argv, opts = {}) {
+      try {
+        const r = await $.process.run(argv, { ...(cwd && { cwd }), ...(opts.input !== undefined && { stdin: opts.input }),
+          ...(opts.timeoutMs !== undefined && { timeoutMs: opts.timeoutMs }) });
+        return { code: r.exitCode, stdout: r.stdout, stderr: r.stderr, timedOut: false };
+      } catch (e) {
+        const m = (e as Error).message;
+        return { code: 127, stdout: "", stderr: m, timedOut: /timed? ?out/i.test(m) };
+      }
+    },
+  };
+}
+const runner = (proc: Proc): Connector => ({ name: "claude-code", kind: "process", check: async () => (r => r.code === 0
+  ? { ok: true, detail: "runs programs through the mod API" } : { ok: false, detail: `cannot run programs: ${r.stderr.trim()}` })(await proc.run(["sh", "-c", "exit 0"])) });
+// A line in mod.log there, its last 1000 lines kept: what the hooks did, for a mod that seems to do nothing. Never fails a hook.
+export const log = (proc: Proc, line: string) => proc.run(["sh", "-c", 'd="$(git rev-parse --path-format=absolute --git-common-dir)/loopkit" && mkdir -p "$d" '
+  + '&& cat >> "$d/mod.log" && tail -n 1000 "$d/mod.log" > "$d/mod.log.tmp" && mv "$d/mod.log.tmp" "$d/mod.log"'],
+  { input: `${new Date().toISOString()} ${line}\n` });
+export const loopkit = (proc: Proc, actor: Actor): Loopkit => createLoopkit({ ...registry(proc, runner(proc)), proc, actor, now: () => new Date(), readers });
+export async function agent($: $): Promise<Actor> { return { kind: "agent", name: "claude-code", session: await $.session.id() }; }
+/** The report page written and the status line drawn; gives the status line's text, for the log. */
+export async function show($: $, lk: Loopkit, proc: Proc) {
+  const page = await writePage($, lk, proc);
+  return publish($, { status: await lk.status(), ...(page && { page }) });
+}
+
+// The session's own loop: events with no agentId.
+const MAIN = "";
+// The tools that write a file, and the input that names it.
+const WRITES: Record<string, string> = { Edit: "file_path", Write: "file_path", MultiEdit: "file_path", NotebookEdit: "notebook_path" };
+const COMMIT = /\bgit\b[^|;&\n]*\bcommit\b/;
+// An agent that may still make a tool call.
+const LIVE = ["pending", "running", "waiting", "idle"];
+
+/**
+ * One queue per agent: lines for its next tool result (worker); lines for its turn end (orchestrator); its tool calls
+ * so far, which the `steps` trigger counts. A subagent's queue exists from its first tool call to its turn's end.
+ */
+type Queue = { worker: string[]; orchestrator: string[]; steps: number };
+const queues = new Map<string, Queue>();
+const queue = (who: string) => queues.get(who) ?? queues.set(who, { worker: [], orchestrator: [], steps: 0 }).get(who)!;
+const named = (who: string) => who === MAIN ? "the session" : `agent ${who}`;
+type Fire = Parameters<Loopkit["fire"]>[0];
+
+/** Where an agent works and who works the iteration above it (the agent that started it, else the session). */
+async function placeOf($: $, who: string): Promise<{ cwd?: string; parent?: string }> {
+  if (who === MAIN) return {};
+  const a = (await $.agent.list()).find(x => x.id === who);
+  return { ...(a?.cwd && { cwd: a.cwd }), parent: a?.parentId ?? MAIN };
+}
+
+/**
+ * Carries deliveries to the channels this host has: the worker's to its next tool result, the orchestrator's to its
+ * turn's end (none when the worker is its own orchestrator). A worker that ended has no queue: its lines are dropped.
+ * The person's channel is the status line, drawn again after the firing. Gives the count carried, for the log.
+ */
+function carry(who: string, parent: string | undefined, deliver: Delivery[]) {
+  let n = 0;
+  for (const d of deliver) {
+    const q = d.to === "worker" ? (who === MAIN ? queue(MAIN) : queues.get(who))
+      : d.to === "orchestrator" && parent !== undefined && parent !== who ? queue(parent) : undefined;
+    if (q) { (d.to === "worker" ? q.worker : q.orchestrator).push(d.text); n++; }
+  }
+  return n;
+}
+
+/** A path as the work names it, from the top of its folder (either spelling given); one outside is kept as given. */
+const relative = (path: string, tops: (string | undefined)[]) => {
+  const top = tops.map(t => t?.replace(/\/$/, "")).find(t => t && path.startsWith(`${t}/`));
+  return top ? path.slice(top.length + 1) : path;
+};
+
+/** Fires an agent's triggers in its folder; carries what comes back, and draws the status line when a row ran. */
+async function report($: $, who: string, cwd: string | undefined, parent: string | undefined, fired: Fire[]) {
+  const proc = procOf($, cwd);
+  try {
+    const lk = loopkit(proc, await agent($));
+    if (!(await lk.focus()).item) return;
+    const top = fired.some(x => x.paths) ? (await proc.run(["git", "rev-parse", "--show-toplevel"])).stdout.trim() : "";
+    for (const x of fired) {
+      const r = await lk.fire(x.paths ? { ...x, paths: x.paths.map(p => relative(p, [top, cwd])) } : x);
+      if (!r.ran && !r.deliver.length) continue;
+      const n = carry(who, parent, r.deliver);
+      await log(proc, `${x.on} by ${named(who)}${cwd ? ` in ${cwd}` : ""}: ${r.judged.map(j => `${j.judge.name} ${j.status}`).join(", ") || "nothing ran"}; `
+        + `carried ${n} of ${r.deliver.length} (${r.deliver.map(d => d.to).join(", ") || "none"}); ${r.ran ? await show($, lk, proc) : ""}`);
+    }
+  } catch (e) {
+    await failed($);
+    await log(proc, `error: ${(e as Error).message}`);
+  }
+}
+
+/** Whether an agent other than the session's own loop is live in this folder: the session's turn end leaves it to them. */
+async function worked($: $, proc: Proc): Promise<string | undefined> {
+  const live = (await $.agent.list()).filter(a => LIVE.includes(a.status));
+  if (!live.length) return undefined;
+  const top = async (p: Proc) => (await p.run(["git", "rev-parse", "--show-toplevel"])).stdout.trim(), here = await top(proc);
+  for (const a of live) if (await top(procOf($, a.cwd)) === here) return a.id;
+  return undefined;
+}
+
+/** The host's hook: each tool call reports change, steps and commit in its agent's folder, and carries the worker's lines. */
+export function hostHooks(on: On) {
+  // After each tool call: what the agent did is reported in its folder, never holding the call; what the core
+  // delivered to this agent since its last call rides on this call's result. A classic PostToolUse, not tool.call: a
+  // tool.call hook holds every call it may match, and turns off a call's move to the background.
+  on("classic.PostToolUse", async ($, e, next) => {
+    const r = await next(e);
+    const who = e.agent_id ?? MAIN, q = queue(who);
+    const input = (typeof e.tool_input === "object" && e.tool_input ? e.tool_input : {}) as Record<string, unknown>;
+    const file = input[WRITES[e.tool_name] ?? ""];
+    const fired: Fire[] = [];
+    if (typeof file === "string") fired.push({ on: "change", paths: [file] });
+    fired.push({ on: "steps", steps: ++q.steps });
+    if (e.tool_name === "Bash" && COMMIT.test(String(input.command ?? ""))) fired.push({ on: "commit" });
+    // Not awaited: a run on a change takes as long as the tests; the agent works on meanwhile.
+    $.clock.after(0, () => void placeOf($, who).then(p => report($, who, who === MAIN ? undefined : p.cwd ?? e.cwd, p.parent, fired),
+      (x: Error) => log(procOf($), `error: ${x.message}`)));
+    if (!q.worker.length) return r;
+    return { ...r, additionalContext: [...r.additionalContext ?? [], ...q.worker.splice(0).map(t => `loopkit: ${t}`)] };
+  });
+}
+
+/** A subagent's turn ended: it is a worker that ended. Its queue goes; nothing fires for it. */
+export const ended = (agentId: string) => void queues.delete(agentId);
+
+/**
+ * The session's own turn ended: it fires turn-end in its folder, unless another live agent works that folder; its
+ * deliveries wait for its next tool result; the lines it has as orchestrator go to it now, as a row it reads at its
+ * next request, which starts no turn. Gives what it did, for the log.
+ */
+export async function turnEnded($: $, lk: Loopkit, proc: Proc): Promise<string> {
+  const by = await worked($, proc);
+  const t = by ? undefined : await lk.turnEnd();
+  const n = t?.deliver ? carry(MAIN, undefined, t.deliver) : 0;
+  const lines = queue(MAIN).orchestrator.splice(0);
+  if (lines.length) await $.session.append({ message: { type: "user", content: [{ type: "text", text: lines.map(l => `loopkit: ${l}`).join("\n") }] } })
+    .catch((x: Error) => log(proc, `session.append refused: ${x.message}`));
+  return `${by ? `skipped, ${named(by)} works this folder` : `${t?.ran ? "rows ran" : "nothing ran"}, carried ${n} of ${t?.deliver?.length ?? 0}`}; `
+    + `${lines.length} line${lines.length === 1 ? "" : "s"} to the session as orchestrator`;
+}

@@ -22,6 +22,8 @@ const USAGE = `loopkit commands. A <${PATH_WORD.word}> is ${PATH_WORD.means}:
   evidence add <address> [--note <text>]
   check                        (exits 1 any findings, else 2 any unchecked, else 0)
   run <row>                    (one floor row, asked for; exits as check does)
+  fire <trigger> [--paths <a,b>] [--steps <n>]   (what a host reports: turn-end, change, steps or any name; prints
+                               the judgements and what goes to whom as JSON, { judged, deliver }; exits 0 once fired)
   review --model               (exits 1 findings, 2 unchecked, else 0)
   review --person [--findings <text>]... [--delivered <ids>] [--contradicted <ids>]   (ids: d1,d2)
   trace                        (the ask, each line, the iterations, judgements and evidence behind it)
@@ -47,6 +49,7 @@ const COMMANDS: Record<string, { flags: string[]; words: [number, number] }> = {
   "evidence add": { flags: ["note"], words: [1, 1] },
   check: { flags: [], words: [0, 0] },
   run: { flags: [], words: [1, 1] },
+  fire: { flags: ["paths", "steps"], words: [1, 1] },
   review: { flags: ["model", "person", "findings", "delivered", "contradicted"], words: [0, 0] },
   trace: { flags: [], words: [0, 0] },
   brief: { flags: [], words: [0, 0] },
@@ -74,7 +77,7 @@ const nameOf = (words: string[]) => ["item", "iter", "evidence"].includes(words[
 
 // Commands that add no record in the actor's name, so they never need to know the actor's name. check's and run's
 // records are loopkit's; they keep only the kind of actor that started the run.
-const RECORDS_NOTHING = ["item show", "iter list", "focus", "doctor", "check", "run", "trace", "brief", "report", "show"];
+const RECORDS_NOTHING = ["item show", "iter list", "focus", "doctor", "check", "run", "fire", "trace", "brief", "report", "show"];
 /** Whether argv names a command that adds no record in the actor's name: its run needs no actor's name. */
 // review --model's record is loopkit's too; review --person's is the person's.
 export const recordsNothing = (argv: string[]) => {
@@ -172,6 +175,14 @@ async function command(lk: Loopkit, argv: string[]): Promise<Out> {
       case "run": {
         const js = await here.run(args[0]!);
         return js.length ? judged(js) : { text: `no row ${args[0]} ran: none has that name, it is off, or its when matches no changed path`, code: 1 };
+      }
+      case "fire": {
+        const on = args[0]!, steps = flags.steps?.at(-1);
+        if (on === "ask" || on === "close") throw new Error(`fire ${on}: the core fires it; use run <row>, check, review or iter close`);
+        if (steps !== undefined && !/^[1-9]\d*$/.test(steps)) throw new Error("--steps takes a count, 1 or more");
+        const paths = flags.paths?.flatMap(p => p.split(",")).map(p => p.trim()).filter(Boolean);
+        const { judged, deliver } = await here.fire({ on, ...(paths && { paths }), ...(steps && { steps: Number(steps) }) });
+        return { text: JSON.stringify({ judged, deliver }, null, 2), code: 0 };
       }
       case "review": {
         if (!flags.model === !flags.person) throw new Error("review takes one of --model or --person");

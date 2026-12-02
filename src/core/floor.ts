@@ -1,5 +1,6 @@
 import { matches, parseConfig, strings } from "./judge";
 import type { Row, Trigger } from "./module";
+import { styled, type Style } from "./style";
 
 /** The effective floor: its rows, each row refused alone with why, and the hash of the blueprint it was read from. */
 export type Floor = { rows: Row[]; refused: { name: string; why: string }[]; hash?: string };
@@ -37,9 +38,10 @@ function read(x: unknown, i: number): Row | { name: string; why: string } {
  * follow; one `review` row on close is implied unless a row has that name. The done-when review (the review module
  * with no `with.angle`, or the angle `review`) is that row's alone: another row doing it is refused, so one close never
  * asks it twice; a row with another angle (a watch) is its own. A malformed row is refused alone. Text that cannot be read at all refuses the floor as a whole, under FLOOR_ROW; no blueprint is the
- * implied review row alone.
+ * implied review row alone. Then each style the blueprint opts into is laid over the rows (style.ts), from `styles`,
+ * the styles known here.
  */
-export function floor(config: { text: string; hash: string } | null): Floor {
+export function floor(config: { text: string; hash: string } | null, styles: Style[] = []): Floor {
   if (!config) return { rows: [REVIEW], refused: [] };
   const c = parseConfig(config.text);
   if (c.unreadable !== undefined) return { rows: [REVIEW], refused: [{ name: FLOOR_ROW, why: `config unreadable: ${c.unreadable}` }], hash: config.hash };
@@ -56,8 +58,9 @@ export function floor(config: { text: string; hash: string } | null): Floor {
       refused.push({ name: r.name, why: `${r.name}: the done-when review is the row named review; give this row another angle, or that name` });
     else rows.push(r);
   });
-  if (!rows.some(r => r.name === REVIEW.name)) rows.push(REVIEW);
-  return { rows, refused, hash: config.hash };
+  const s = styled(rows, c.styles ?? [], styles);
+  if (!s.rows.some(r => r.name === REVIEW.name)) s.rows.push(REVIEW);
+  return { rows: s.rows, refused: [...refused, ...s.refused], hash: config.hash };
 }
 
 /** Whether a row bears on this work: it has no `when`, or one of its patterns matches a changed path. */

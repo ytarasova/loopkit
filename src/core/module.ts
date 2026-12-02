@@ -34,7 +34,10 @@ export type Result = {
   costUsd?: number;
 };
 
-/** What starts a row. Names are open strings; iteration 1 part A fires only ask, close and turn-end. */
+/**
+ * What starts a row. Names are open strings. The core fires ask and close; a host fires turn-end, change, steps and
+ * any name of its own (host.ts).
+ */
 export type Trigger = {
   on: string;               // "ask" | "close" | "turn-end" | "change" | "steps" | "timer" | "schedule" | any a host fires
   every?: number | string;  // steps: a count; timer: "15m", "2h"
@@ -74,7 +77,10 @@ export interface Module {
   needs(row: Row): (string | { kind: string; name: string })[];
   /** Why the row's settings are not usable, else undefined. A bad row is unchecked; the other rows still run. */
   refuse?(row: Row): string | undefined;
-  /** What a run now would judge. The runner skips the run when the row's last judgement saw exactly this. */
+  /**
+   * What a run now would judge. The runner skips the run when the row's last judgement saw exactly this. An empty list
+   * means "run every time": there is nothing to compare (a clock row, an outside service).
+   */
   sees(ports: Ports, scope: Scope, row: Row): Promise<Seen[]>;
   run(ports: Ports, scope: Scope, row: Row): Promise<Result>;
 }

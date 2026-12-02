@@ -53,13 +53,16 @@ records should carry (never an email), or log in with `gh auth login` and your G
 | `evidence add <address>` | Records what the work is: `commit:<rev>`, a file, a link, or `tree:` for the whole working state. |
 | `check`, `review --model`, `review --person` | The floor's checks, the model's review, your own review (which outranks the model's on what you looked at). |
 | `run <row>` | Asks for one row of the floor by its name, the same way a trigger runs it. |
+| `fire <trigger> [--paths a,b] [--steps n]` | Reports what happened, as a host does (`turn-end`, `change`, `steps`, or any name a row lists), and prints `{ judged, deliver }` as JSON: each row's judgement and what goes to whom. How a CI job, a cron line or another agent's hooks join. |
 | `brief`, `trace`, `report [--summary \| --json \| --html]` | What a fresh agent needs to continue; each line down to its evidence; the whole picture, for a PR body or as a page. |
 | `show <path>` | Opens one thing: what it is, the path up to its parent, and its parts, each by its path. |
 | `decide`, `focus`, `doctor` | Records a decision; moves the focus; shows each connector's, module's and floor row's health. |
 
 **The floor.** `.loopkit/config.json` is the project's blueprint. Its floor is a list of rows; each row engages a
 module (`check` runs a program, `review` asks the model) and says when: `when` (path patterns), `on` (triggers:
-`turn-end`, `close`; any row can be asked for with `run`), `mode`, and the module's settings in `with`:
+`close`, fired by loopkit itself; `turn-end`, `change` (with `debounceMs`), `steps` (with `every`) and `commit`, fired
+by a host such as the mod; any other name a host fires with `loopkit fire`; any row can be asked for with `run`),
+`mode`, and the module's settings in `with`:
 
 ```json
 { "floor": [
@@ -76,6 +79,16 @@ would see now is not run again: `review --model` on unchanged evidence and lines
 A row that is not well formed is refused alone: it is judged unchecked, naming why, and the other rows still run. Check tools: `bun-test`, `exit-code` (clean on exit 0) and `result-json` (the
 program prints `{ "status": "clean" | "findings" | "unchecked", "findings": [...] }`).
 
+A row runs at most once at a time in a working folder; triggers that arrive while it runs fold into one more run after
+it, and a `change` waits until the changes stop for its `debounceMs`. `"styles": ["tdd"]` opts into a style: `tdd`
+adds `{ "on": "change", "debounceMs": 2000 }` to every `check` row, so the tests run as you edit. `doctor` shows each
+row's triggers and marks one no host here fires.
+
+**Who hears what.** After each run loopkit compares a row's judgement with its previous one and says who to tell:
+findings that changed go to the worker (whoever works that iteration, in that folder); a row clean again goes to the
+worker and to the orchestrator (whoever works the iteration above, when that is someone else); the same findings again
+go to nobody. Check failures never go to you. Nothing is held in the host: the previous judgement is the memory.
+
 **Paths.** Everything in a work item is named by its path: where it sits, and how to open it. `1` is the root
 iteration, `1.12` its 12th part, `1.12.e20` the 20th evidence on that part, `1.12.j3` its 3rd judgement, `1.12.c1` its
 close, `1.12.e20.k1` the first decision about that evidence, `1.u12` the 12th usage record, `o1` the outcome's first
@@ -85,11 +98,14 @@ prefix of a path opens too: `loopkit show 1.12`, `loopkit decide 1.12.e20.k1 con
 status line speak in paths; in the page and at a terminal that draws links, each segment of a path links to that
 part. The records keep their own stored ids, which every command still takes.
 
-**The mod.** At a session's start it writes the brief into the system prompt. At each turn end it runs the checks
-whose files changed and sends the agent findings it has not been sent yet (the same findings again only after the
-checks passed in between), and draws the status line: progress, time left, whether the focused work is verified, and how
-many things need you. Each part links into the report page, served on 127.0.0.1 behind a per-server token. `/loopkit
-<command>` runs any command; it acts as you only when you press Enter on it yourself.
+**The mod.** At a session's start it writes the brief into the system prompt. It is a host: after each tool call of
+any agent, the session's own or a subagent's, it reports `change` (the file the call wrote), `steps` and `commit` in
+that agent's working folder, without holding the call; at the session's turn end it reports `turn-end`, unless another
+live agent works that folder. What loopkit delivers to a worker rides on that agent's next tool result; the
+orchestrator's line reaches the session at its turn end, read at its next request, and starts no turn of its own. It
+draws the status line: progress, time left, whether the focused work is verified, and how many things need you. Each
+part links into the report page, served on 127.0.0.1 behind a per-server token; with no server answering, it draws no
+link. `/loopkit <command>` runs any command; it acts as you only when you press Enter on it yourself.
 
 **What a push publishes.** The records live under `refs/loopkit/items/<item>`, outside your branches. A push of
 `refs/loopkit/*` carries the records only: addresses and hashes, the names of who acted (your `LOOPKIT_NAME` or GitHub
@@ -105,8 +121,8 @@ are pushed only if you choose to push them.
 in a terminal without `CLAUDECODE` reads as a person. The records are only appended, but anyone who can write the
 repo's refs can write them.
 
-**Not in 0.15.** Sync of records between machines beyond a push, checks while editing, comments as input, posting to
-CI, and a check that delivers a line by itself. The five skills above still
+**Not in 0.15.** Sync of records between machines beyond a push, comments as input, posting to CI, a check that
+delivers a line by itself, styles a repo adds under `.loopkit/styles/`, and a style's guidance in the brief. The five skills above still
 name the removed Python scripts and wait for the toolkit rewrite (iteration 2). The mod's own tests run with
 `claude plugin test` in `mod/`, not in CI.
 

@@ -7,7 +7,6 @@ export type LoopkitShown = { status?: object; error?: string; page?: string } | 
 
 declare module 'claude-code' {
   interface PluginState {
-    // lastSent: a digest of the findings last sent this session, so the same findings are not sent again
-    'loopkit-mod': { costSeenUsd: LoopkitModCostSeen; status: LoopkitShown; lastSent: string | null }
+    'loopkit-mod': { costSeenUsd: LoopkitModCostSeen; status: LoopkitShown }
   }
 }

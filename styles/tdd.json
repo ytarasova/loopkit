@@ -1,0 +1,6 @@
+{
+  "name": "tdd",
+  "form": "light",
+  "guidance": ["Write the failing test first, see it fail, then make it pass; every check row runs on each change."],
+  "rows": [{ "uses": "check", "on": [{ "on": "change", "debounceMs": 2000 }] }]
+}

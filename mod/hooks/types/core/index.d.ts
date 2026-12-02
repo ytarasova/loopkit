@@ -2,6 +2,8 @@ import { type StatusFacts, type Screen } from "./screen";
 import { type ReportFormat } from "./report";
 import { type State } from "./derive";
 import { type Doctor } from "./connectors";
+import type { Delivery } from "./deliver";
+import type { Fired } from "./module";
 import type { Change } from "./outcome";
 import type { Focus, Ports } from "./ports";
 import type { Close, Decision, Evidence, Iteration, Judgement, LkRecord, Outcome } from "./records";
@@ -30,8 +32,13 @@ export type Loopkit = {
     doctor(): Promise<Doctor>;
     check(): Promise<Judgement[]>;
     run(row: string): Promise<Judgement[]>;
+    fire(f: Omit<Fired, "at" | "asked">): Promise<{
+        judged: Judgement[];
+        deliver: Delivery[];
+        ran: boolean;
+    }>;
     turnEnd(): Promise<{
-        send?: string;
+        deliver?: Delivery[];
         ran?: boolean;
         status?: StatusFacts;
     }>;

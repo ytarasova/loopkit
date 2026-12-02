@@ -24,7 +24,7 @@ export async function stateOf(ports: Ports, records: LkRecord[], skipped: number
     if (!byAddress.has(r.address)) byAddress.set(r.address, ports.artifacts.hash(r.address).catch(() => null));
     hashes.set(r.id, await byAddress.get(r.address)!);
   }
-  const config = await ports.artifacts.config().catch(() => undefined), f = config === undefined ? undefined : floor(config);
+  const config = await ports.artifacts.config().catch(() => undefined), f = config === undefined ? undefined : floor(config, ports.styles);
   const changed = f?.rows.some(r => r.when) ? await ports.artifacts.changed().catch(() => undefined) : undefined;
   const bound = parseConfig(config?.text ?? null).turnCostBoundUsd;
   return derive(records, { hashes, ...(f?.hash !== undefined && { floor: f.hash }), ...(f && { rows: names(f, changed) }),

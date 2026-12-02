@@ -49,10 +49,20 @@ calls those scripts keeps the 0.14 copy it has until then.
   every output shows paths, and in the report page and a terminal that draws links each segment links to its part.
   Records keep their stored ids: paths are derived when read, so a recorded path never changes. An agent's decision
   under Needs you carries the command that answers it (`loopkit decide 1.12.e20.k1 confirm --why <text>`).
-- The mod: the brief in the system prompt, the floor's checks at each turn end with new findings sent to the agent
-  (the same ones again only after a run in which the checks passed, not every turn), a two-row status line in loopkit's words with each part linked
-  into the report page, served on 127.0.0.1 behind a Host check, a per-server token and a content security policy,
-  and `/loopkit`.
+- Triggers and delivery. A row's `on` lists what starts it: `close` (loopkit's own), and `turn-end`, `change` (with
+  `debounceMs`), `steps` (with `every`), `commit` or any name a host fires. `loopkit fire <trigger> [--paths a,b]
+  [--steps n]` reports one and prints `{ judged, deliver }` as JSON. A row runs once at a time in a working folder;
+  triggers meanwhile fold into one more run after it. What goes to whom is worked out from the records: findings that
+  changed go to the worker of that iteration; clean again, to the worker and the orchestrator; the same findings again,
+  to nobody; check failures never to you. `"styles": ["tdd"]` adds a debounced `change` trigger to every check row;
+  `doctor` shows each row's triggers and marks one no host here fires.
+- The mod: the brief in the system prompt; as a host, after each tool call of the session or a subagent it reports
+  `change`, `steps` and `commit` in that agent's working folder, and at the session's turn end `turn-end` (skipped
+  when another live agent works that folder). A worker's findings ride on its own next tool result; the orchestrator's
+  line reaches the session at its turn end and starts no turn. **Changed:** the mod no longer submits findings as a new
+  turn, and keeps no record of what it sent. A two-row status line in loopkit's words with each part linked into the
+  report page, served on 127.0.0.1 behind a Host check, a per-server token and a content security policy (no link when
+  no server answers; it no longer falls back to a file:// link), and `/loopkit`.
 - The status line says "verified" only from a check on the focused work's evidence as it is now; a check run in another
   working copy reads "not verified" for this one.
 - A push of `refs/loopkit/*` carries records only: addresses and hashes. Evidence content (untracked files included)

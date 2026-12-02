@@ -1,16 +1,17 @@
 import { needs, once } from "./connectors";
+import { deliveries, type Delivery } from "./deliver";
 import { iterationFor } from "./evidence";
 import { applies, CHECK_ON, floor, FLOOR_ROW, unread } from "./floor";
+import { CORE_FIRES } from "./host";
 import { capped, MAX_FINDINGS, same, TIMEOUT_MS } from "./judge";
-import { JUDGES, type Finding, type Fired, type JudgeKind, type Module, type Result, type Row, type Scope, type Seen } from "./module";
+import { JUDGES, type Finding, type Fired, type JudgeKind, type Module, type Result, type Row, type Scope, type Seen, type Trigger } from "./module";
 import type { Focus, Ports } from "./ports";
 import { append, findingsOf, rowName, type Actor, type Draft, type Evidence, type Judgement, type LkRecord } from "./records";
 
 // Judgements are recorded by loopkit, from what the module returned; a person's, in the person's name.
 const LOOPKIT: Actor = { kind: "loopkit", name: "loopkit" };
 
-/** What a firing hands a host to carry (spec §5). deliveries() works these out from the records in Task 16b; none yet. */
-export type Delivery = { to: "worker" | "orchestrator" | "person"; text: string; row: string; judgement: string };
+export type { Delivery };
 /**
  * A firing: spec §5's `{ judged, deliver }`, and what a caller needs to go on without reading the store again. judged:
  * each engaged row's judgement now, one standing from before or new; fresh: those newly written; records: the item's
@@ -19,15 +20,51 @@ export type Delivery = { to: "worker" | "orchestrator" | "person"; text: string;
 export type Fire = { judged: Judgement[]; deliver: Delivery[]; fresh: Judgement[]; records: LkRecord[]; skipped: number; blind?: boolean };
 type Picked = { row: Row; module?: Module; refused?: string };
 
+/** Whether a row's trigger answers a fired one: the same name; for `steps` with an `every`, a count that is a multiple of it. */
+const answers = (t: Trigger, fired: Fired) => t.on === fired.on
+  && (fired.on !== "steps" || typeof t.every !== "number" || (fired.steps !== undefined && fired.steps > 0 && fired.steps % t.every === 0));
 /**
  * Whether a fired trigger engages a row: it is not off; a row judged as a person runs only when a person asks for it;
- * `ask` takes the rows asked for (all, when it names none); any other trigger, the rows that list it.
+ * `ask` takes the rows asked for (all, when it names none); any other trigger, the rows whose triggers answer it.
  */
 function engages({ row, module }: Picked, fired: Fired, actor: Actor): boolean {
   if (row.mode === "off" || (module?.judge === "person" && !(fired.on === "ask" && actor.kind === "person"))) return false;
-  if (fired.on !== "ask") return row.on.some(t => t.on === fired.on);
+  if (fired.on !== "ask") return row.on.some(t => answers(t, fired));
   const a = fired.asked;
   return (!a?.row || a.row === row.name) && (!a?.uses || a.uses === row.uses);
+}
+
+// Coalescing (spec §4): at most one run in flight per working folder and row; a host's triggers that arrive meanwhile
+// collapse into one more run after it. One worker works one iteration in one working folder, so the item, the iteration
+// and the row name the folder's row. ponytail: in this process only; two processes (the mod and a shell's `loopkit
+// fire`) can still run one row at once; a lock in the store closes it if it bites.
+const flights = new Map<string, { done: Promise<void>; queued: boolean }>();
+/**
+ * The row's turn to run: resolves with its release once no run of it is in flight. A host's trigger that finds one in
+ * flight queues one more run, or, with one queued already, collapses into it (undefined). Asked for and the close
+ * are never dropped: they wait their turn.
+ */
+async function turn(key: string, drops: boolean): Promise<(() => void) | undefined> {
+  let queued = false;
+  for (let f = flights.get(key); f; f = flights.get(key)) {
+    if (drops && !queued) { if (f.queued) return undefined; f.queued = queued = true; }
+    await f.done;
+  }
+  let release!: () => void;
+  flights.set(key, { done: new Promise<void>(r => { release = r; }), queued: false });
+  return () => { flights.delete(key); release(); };
+}
+// Debounce on `change`: a row runs once the changes have stopped for its debounceMs; each change starts the wait again.
+const settling = new Map<string, number>();
+/** Waits `ms` on the ports' timer; false when another change of the row came meanwhile (that one runs instead). */
+async function settled(ports: Ports, key: string, ms: number): Promise<boolean> {
+  const n = (settling.get(key) ?? 0) + 1, d = ports.deadline?.(ms);
+  settling.set(key, n);
+  if (!d) return true;
+  await d.expired;
+  if (settling.get(key) !== n) return false;
+  settling.delete(key);
+  return true;
 }
 /** Findings as recorded: capped (judge.ts); a finding that is only its text is stored as the text. */
 const stored = (fs: Finding[]): (string | Finding)[] => capped(fs.map(f => f.text)).map((text, i) => {
@@ -38,26 +75,41 @@ const unchecked = (text: string): Result => ({ status: "unchecked", findings: [{
 
 /**
  * The one entry: fires a trigger on the iteration `where` names. It reads the effective floor, picks the rows the
- * trigger engages whose `when` matches a changed path, runs each by the same rules, and writes what they returned in
- * one append. It holds no policy. No work item: nothing is read or written.
+ * trigger engages whose `when` matches a changed path (for `change`, a path it names), waits each row's turn
+ * (debounce, coalescing), runs each by the same rules, writes what they returned in one append, and works out what
+ * goes to whom (deliver.ts). It holds no policy. No work item: nothing is read or written.
  */
 export async function fire(ports: Ports, where: Focus, fired: Fired): Promise<Fire> {
   if (!where.item) return { judged: [], deliver: [], fresh: [], records: [], skipped: 0 };
-  const { records, skipped } = await ports.store.read(where.item);
-  const on = iterationFor(records, where.iteration);
   const connectors = once(ports.connectors);
   // The blueprint is read through vcs, so vcs is settled first: with it unmet, no row of it can be told apart.
   const vcs = await needs(connectors, ["vcs"]);
-  const f = vcs ? unread(`cannot check: ${vcs}`) : floor(await ports.artifacts.config());
+  const f = vcs ? unread(`cannot check: ${vcs}`) : floor(await ports.artifacts.config(), ports.styles);
   const a = fired.asked;
   const rows: Picked[] = [
     ...f.rows.map(row => ({ row: a?.with ? { ...row, with: { ...row.with, ...a.with } } : row, module: ports.modules.find(m => m.name === (a?.as ?? row.uses)) })),
     ...f.refused.map(r => ({ row: { name: r.name, uses: "check", on: CHECK_ON, mode: "enforce" as const }, refused: r.why })),
   ].filter(p => engages(p, fired, ports.actor));
-  const changed = rows.length && !vcs ? await ports.artifacts.changed() : [];
-  const out = await run(ports, { item: where.item, records, skipped, on, ...(f.hash !== undefined && { hash: f.hash }), fired, changed, connectors },
-    rows.filter(p => applies(p.row, changed)));
-  return { ...out, ...(vcs && { blind: true }) };
+  const changed = !rows.length || vcs ? [] : fired.on === "change" && fired.paths ? fired.paths : await ports.artifacts.changed();
+  // Each row waits its turn before the records are read, so it compares with what the run before it wrote.
+  const drops = !CORE_FIRES.includes(fired.on);
+  const turns = await Promise.all(rows.filter(p => applies(p.row, changed)).map(async p => {
+    const key = `${where.item}\n${where.iteration ?? ""}\n${p.row.name}`;
+    const ms = fired.on === "change" ? p.row.on.find(t => answers(t, fired))?.debounceMs : undefined;
+    if (ms && !(await settled(ports, key, ms))) return undefined;
+    const release = await turn(key, drops);
+    return release && { p, release };
+  }));
+  const going = turns.filter(t => t !== undefined);
+  try {
+    const { records, skipped } = await ports.store.read(where.item);
+    const on = iterationFor(records, where.iteration);
+    const out = await run(ports, { item: where.item, records, skipped, on, ...(f.hash !== undefined && { hash: f.hash }), fired, changed, connectors },
+      going.map(t => t.p));
+    return { ...out, deliver: deliveries(out.records, out.fresh), ...(vcs && { blind: true }) };
+  } finally {
+    for (const t of going) t.release();
+  }
 }
 
 type Run = { item: string; records: LkRecord[]; skipped: number; on: string; hash?: string; fired: Fired; changed: string[]; connectors: Ports["connectors"] };

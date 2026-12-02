@@ -1,4 +1,5 @@
 import type { Row, Trigger } from "./module";
+import { type Style } from "./style";
 /** The effective floor: its rows, each row refused alone with why, and the hash of the blueprint it was read from. */
 export type Floor = {
     rows: Row[];
@@ -17,12 +18,13 @@ export declare const CHECK_ON: Trigger[];
  * follow; one `review` row on close is implied unless a row has that name. The done-when review (the review module
  * with no `with.angle`, or the angle `review`) is that row's alone: another row doing it is refused, so one close never
  * asks it twice; a row with another angle (a watch) is its own. A malformed row is refused alone. Text that cannot be read at all refuses the floor as a whole, under FLOOR_ROW; no blueprint is the
- * implied review row alone.
+ * implied review row alone. Then each style the blueprint opts into is laid over the rows (style.ts), from `styles`,
+ * the styles known here.
  */
 export declare function floor(config: {
     text: string;
     hash: string;
-} | null): Floor;
+} | null, styles?: Style[]): Floor;
 /** Whether a row bears on this work: it has no `when`, or one of its patterns matches a changed path. */
 export declare const applies: (row: Pick<Row, "when">, changed: string[]) => boolean;
 /** The floor when the blueprint cannot be read (`why`): the implied review row, and the floor refused as a whole. */

@@ -123,6 +123,24 @@ export declare const decisionLine: (d: {
 export declare const agentDecision: (id: string, by: string, about: string, what: string) => string;
 /** The floor's config changed since its checks last ran, for Needs you, with the command that answers it. */
 export declare const FLOOR_CHANGED = "the floor changed; the owner answers with loopkit decide floor <what> --why <text>";
+/** A finding's weight as shown: nothing for important, else its word. */
+export declare const weight: (severity?: string) => string;
+/** What the worker is told when a row's findings change: the row, then each finding with its weight. */
+export declare const deliverFindings: (row: string, fs: {
+    text: string;
+    severity?: string;
+}[]) => string;
+/** What the worker and the orchestrator are told when a row with findings judges clean. */
+export declare const cleanAgain: (row: string) => string;
+/** What the worker is told when a row could not judge, for a reason not given last time. */
+export declare const deliverUnchecked: (row: string, why: string[]) => string;
+/** A finding the row's angle addresses to the person, with its tag. */
+export declare const deliverToPerson: (row: string, f: {
+    text: string;
+    tag?: string;
+}) => string;
+/** A trigger a row lists that no host in use fires, as doctor marks it. */
+export declare const NO_HOST = "fired by no host here";
 /** The same findings three judgements running, as off course says it. */
 export declare const sameFailure: (where: string, judge: string) => string;
 /** Where a thing sits in the work item, and how to open it: a record's id as a person sees it (paths.ts derives it). */

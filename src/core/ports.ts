@@ -1,4 +1,6 @@
+import type { Host } from "./host";
 import type { Finding, Module } from "./module";
+import type { Style } from "./style";
 import type { Actor, Evidence, Judgement, LkRecord } from "./records";
 import type { View } from "./view";
 
@@ -33,6 +35,8 @@ export type Ports = { store: Store; artifacts: Artifacts; proc: Proc; model: Mod
   readers: Record<string, Reader>;                            // one per check tool, from src/adapters/checks.ts
   connectors: Connector[];                                    // the registry, from src/registry.ts
   modules: Module[];                                          // what a floor row can use, from src/registry.ts
+  styles?: Style[];                                           // the styles a blueprint can opt into; none: no style is known
+  hosts?: Host[];                                             // the hosts in use, for doctor to mark a trigger none fires
   // A timer the runner bounds a module's run with (`cancel` when the run ends first); none: only the ports' own limits hold
   deadline?: (ms: number) => { expired: Promise<void>; cancel(): void };
   page?: (view: View) => string };                            // the report page drawn from the view; with none, a page is refused

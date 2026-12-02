@@ -1,6 +1,6 @@
 import type { On } from "claude-code";
-import { expect, test } from "claude-code/testing";
-import { BRAND, CORE_MODULES, createLoopkit, ERROR, gitArtifacts, gitRefsStore, readers, words, type Proc, type ProcResult } from "./core.js";
+import { expect, mock, test } from "claude-code/testing";
+import { BRAND, CORE_MODULES, createLoopkit, ERROR, gitArtifacts, gitRefsStore, readers, runCommand, words, type Proc, type ProcResult } from "./core.js";
 
 // The test kit runs no process: each test answers $.process.run from a fake git working folder at /repo, holding the
 // files given, its refs and objects in memory. Ids are not hex, so the store keeps no evidence tree.
@@ -10,12 +10,18 @@ const COMPOSE = { model: "m", promptModel: "m", surfaces: [], tools: [], outputS
 const TOKEN = "0f8a2c4e-1b3d-4e5f-9a7b-6c5d4e3f2a1b";   // the page server's token, as serve.ts prints it
 const PASS = " 1 pass\n 0 fail\n", FAIL = "(fail) adds two numbers [0.20ms]\n 0 pass\n 1 fail\n";
 
-function fakeRepo(files: Record<string, string> = {}) {
-  const objects = new Map<string, string>(), refs = new Map<string, string>();
+// `root`: the working folder's top. With `share`, a second worktree of that repo: the objects and refs are shared, the
+// focus (refs/worktree/*) and the files are its own.
+function fakeRepo(files: Record<string, string> = {}, root = "/repo", share?: { db: { objects: Map<string, string>; refs: Map<string, string>; n: number } }) {
+  const db = share?.db ?? { objects: new Map<string, string>(), refs: new Map<string, string>(), n: 0 }, objects = db.objects;
+  const own = new Map<string, string>(), mine = (r: string) => r.startsWith("refs/worktree/") ? own : db.refs;
+  const refs = { get: (r: string) => mine(r).get(r), set: (r: string, v: string) => mine(r).set(r, v), keys: () => db.refs.keys() };
+  const inside = (p: string) => p.slice(root.length + 1);   // a path under the top, from the top
   // costUsd: the session's whole cost. state: what the host holds for the session, kept through a reload of the mod.
-  const world = { tests: PASS, written: [] as string[], costUsd: 0.25, state: new Map<string, unknown>(), stateDown: false, setDown: false, session: "s1", served: true };
-  let n = 0;
-  const put = (text: string) => { const id = `o${++n}`; objects.set(id, text); return id; };
+  // agents: what $.agent.list answers.
+  const world = { tests: PASS, written: [] as string[], costUsd: 0.25, state: new Map<string, unknown>(), stateDown: false, setDown: false, session: "s1", served: true,
+    agents: [] as { id: string; cwd: string; status: string; parentId?: string }[] };
+  const put = (text: string) => { const id = `o${++db.n}`; objects.set(id, text); return id; };
   const out = (code: number, stdout = "", stderr = "") => ({ code, stdout, stderr, timedOut: false });
   const tree = (id: string) => Object.fromEntries(objects.get(id)!.split("\n").filter(Boolean).map(l => [l.split("\t")[1], l.split("\t")[0]!.split(" ")[2]]));
   const blob = (spec: string) => {
@@ -27,14 +33,14 @@ function fakeRepo(files: Record<string, string> = {}) {
     const c = a.join(" ");
     if (c === "--version") return out(0, "git version 2.54.0");
     if (c === "rev-parse --is-inside-work-tree") return out(0, "true");
-    if (c === "rev-parse --show-toplevel --show-prefix --absolute-git-dir") return out(0, "/repo\n\n/repo/.git");
-    if (c === "rev-parse --show-toplevel") return out(0, "/repo");
+    if (c === "rev-parse --show-toplevel --show-prefix --absolute-git-dir") return out(0, `${root}\n\n${root}/.git`);
+    if (c === "rev-parse --show-toplevel") return out(0, root);
     if (c === "rev-parse --path-format=absolute --git-common-dir") return out(0, "/repo/.git");
     if (c.startsWith("rev-parse -q --verify ")) { const r = refs.get(a[3]!.replace("^{commit}", "")); return r ? out(0, r) : out(1); }
     if (c.startsWith("cat-file blob ")) { const b = blob(a[2]!); return b === undefined ? out(128, "", "no such object") : out(0, b); }
     if (c === "hash-object -w --stdin") return out(0, put(input));
     if (c.startsWith("hash-object -t tree")) return out(0, h(""));
-    if (c.startsWith("hash-object")) return out(0, h(files[a.at(-1)!.slice(6)] ?? input));
+    if (c.startsWith("hash-object")) return out(0, h(files[inside(a.at(-1)!)] ?? input));
     if (c === "mktree") return out(0, put(input));
     if (a.includes("commit-tree")) { const i = a.indexOf("commit-tree"); return out(0, put(JSON.stringify({ tree: a[i + 2], parent: a[i + 4] }))); }
     if (c.startsWith("update-ref ")) { if (a[3] !== undefined && (refs.get(a[1]!) ?? "") !== a[3]) return out(1, "", "cannot lock ref"); refs.set(a[1]!, a[2]!); return out(0); }
@@ -51,27 +57,29 @@ function fakeRepo(files: Record<string, string> = {}) {
     const [cmd, ...a] = argv;
     if (cmd === "git") return git(a.filter((x, i) => x !== "-c" && a[i - 1] !== "-c"), opts.input ?? "");
     if (cmd === "env") return git(a.slice(a.indexOf("git") + 1), "");   // env VAR=value... git <args>
-    if (cmd === "test") return out(a[0] === "-e" && a[1]!.slice(6) in files ? 0 : 1);
-    if (cmd === "realpath") return out(0, a[0] === "." ? "/repo" : a[0]!);
-    if (cmd === "cat") return out(0, files[a[0]!.slice(6)] ?? "");
+    if (cmd === "test") return out(a[0] === "-e" && inside(a[1]!) in files ? 0 : 1);
+    if (cmd === "realpath") return out(0, a[0] === "." ? root : a[0]!);
+    if (cmd === "cat") return out(0, files[inside(a[0]!)] ?? "");
     if (cmd === "bun" && a[0]?.endsWith("/serve/serve.ts")) return world.served ? out(0, `4321 ${TOKEN}\n`) : out(1, "", "no server");   // the page server
     if (cmd === "bun") return a[0] === "--version" ? out(0, "1.3.0") : out(world.tests === PASS ? 0 : 1, world.tests);
     if (cmd === "sh" && a[3] !== undefined) {   // a page written to a path: one in the working folder becomes a file there
       world.written.push(a[3]);
-      if (!a[3].startsWith("/repo/.git/")) files[a[3].replace(/^\/repo\//, "")] = opts.input ?? "";
+      if (!a[3].startsWith("/repo/.git/")) files[inside(a[3])] = opts.input ?? "";
     }
     if (cmd === "sh" || cmd === "rm") return out(0);
     return out(127, "", `${cmd}: not found`);
   } };
-  return { files, world, proc, refs };
+  return { files, world, proc, refs, db, root };
 }
 
-// The engine beneath the mod: $.process.run answered by the fake, what the mod shows and submits kept.
-function engine(on: On, repo: ReturnType<typeof fakeRepo>) {
-  const seen = { status: [] as (string | undefined)[], submitted: [] as string[], runs: [] as string[][] };
+// The engine beneath the mod: $.process.run answered by the fake (by the worktree a cwd names, else `repo`), what the
+// mod shows and submits kept.
+function engine(on: On, repo: ReturnType<typeof fakeRepo>, { worktrees = [], clock = false }: { worktrees?: ReturnType<typeof fakeRepo>[]; clock?: boolean } = {}) {
+  const seen = { status: [] as (string | undefined)[], submitted: [] as string[], runs: [] as string[][], clock: clock ? mock.clock(on, { now: Date.now() }) : undefined };
   on("process.run", async (_, e) => {
     seen.runs.push([...e.argv]);
-    const r = await repo.proc.run([...e.argv], { input: e.init?.stdin, timeoutMs: e.init?.timeoutMs });
+    const at = worktrees.find(w => e.init?.cwd === w.root) ?? repo;
+    const r = await at.proc.run([...e.argv], { input: e.init?.stdin, timeoutMs: e.init?.timeoutMs });
     return { value: { exitCode: r.code, stdout: r.stdout, stderr: r.stderr, isStdoutTruncated: false, isStderrTruncated: false } };
   });
   on("ui.status", (_, e) => (seen.status.push(e.text), { value: undefined }));
@@ -93,12 +101,14 @@ function engine(on: On, repo: ReturnType<typeof fakeRepo>) {
   on("turn.complete", (_, e) => ({ text: e.answer }));
   on("session.start", (_, e) => ({ cwd: e.cwd }));
   on("ui.render", ($, e) => $.ui.resolve(e).Text({ children: "engine" }));
-  on("clock.now", () => ({ value: Date.now() }));
+  if (!clock) on("clock.now", () => ({ value: Date.now() }));
+  on("agent.list", () => ({ value: repo.world.agents as never }));
+  on("classic.PostToolUse", () => ({}));   // no settings hook beneath
   return seen;
 }
 // An item made outside the mod, as the CLI would: in the fake repo, by the actor given.
 const AGENT = { kind: "agent", name: "fixture-agent" } as const, PERSON = { kind: "person", name: "fixture" } as const;
-const OK = ["store", "vcs", "model", "process", "tool"].map(kind => ({ name: kind, kind, check: async () => ({ ok: true, detail: "" }) }));
+const OK = [...["store", "vcs", "model", "process", "tool"].map(kind => ({ name: kind, kind })), { name: "bun-test", kind: "tool" }].map(c => ({ ...c, check: async () => ({ ok: true, detail: "" }) }));
 const outside = (repo: ReturnType<typeof fakeRepo>, actor: { kind: "agent" | "person"; name: string; session?: string } = AGENT) => createLoopkit({ ...storeAndArtifacts(repo.proc),
   proc: repo.proc, actor, now: () => new Date(), readers, connectors: OK, modules: CORE_MODULES, model: { ask: async () => ({ text: "" }) } });
 const storeAndArtifacts = (proc: Proc) => ({ store: gitRefsStore(proc), artifacts: gitArtifacts(proc, async () => "unchecked" as const) });
@@ -119,74 +129,145 @@ test("mod: prompt.compose appends the brief of the focused work item", async ($,
   expect(brief?.text).toContain("d1");
 });
 
-test("mod: turn.complete submits findings from a failing test, and nothing once it passes", async ($, on) => {   // P1
+// A floor whose check row also runs on each change, with no wait: a firing settles on the mocked clock.
+const FLOOR_CHANGE = JSON.stringify({ floor: [{ name: "tests", uses: "check", when: ["src/**"], with: { tool: "bun-test", run: ["bun", "test"] },
+  on: ["turn-end", "close", "change"] }], model: { argv: [] } });
+// A tool call's end, as the engine raises it: by the session's own loop, or by an agent in its folder.
+const post = ($: { classic: { PostToolUse(e: never): Promise<{ additionalContext?: string[] }> } }, at: { agent?: string; cwd?: string; tool?: string; input?: Record<string, unknown> } = {}) =>
+  $.classic.PostToolUse({ tool_name: at.tool ?? "Read", tool_input: at.input ?? {}, tool_response: {}, tool_use_id: "u1", cwd: at.cwd ?? "/repo",
+    ...(at.agent && { agent_id: at.agent }) } as never).then(r => (r.additionalContext ?? []).join("\n"));
+const bunTests = (seen: { runs: string[][] }) => seen.runs.filter(r => r.join(" ") === "bun test").length;
+
+test("mod: the session's own failing test waits for its next tool result; no turn is submitted; fixed, clean again, once", async ($, on) => {   // P1
   const repo = fakeRepo({ ".loopkit/config.json": FLOOR, "src/a.ts": "1" });
-  const seen = engine(on, repo);
+  const seen = engine(on, repo, { clock: true }), appended = mock.session(on);
   await outside(repo).newItem("ask", ["one"]);
   repo.world.tests = FAIL;
   await $.turn.complete(turn);
-  expect(seen.submitted).toHaveLength(1);
-  expect(seen.submitted[0]).toContain("(fail) adds two numbers");
+  expect(seen.submitted).toEqual([]);
+  const told = await post($);
+  expect(told).toContain("loopkit: tests: not clean:");
+  expect(told).toContain("(fail) adds two numbers");
+  expect(await post($)).toBe("");   // carried once
   repo.world.tests = PASS; repo.files["src/a.ts"] = "fixed";
   await $.turn.complete(turn);
-  expect(seen.submitted).toHaveLength(1);
+  expect(await post($)).toBe("loopkit: tests: clean again");
+  expect(appended.appended()).toEqual([]);   // the session is its own orchestrator: no line to itself
+  expect(seen.submitted).toEqual([]);
 });
 
-test("mod: on an unchanged working state the findings are submitted once and the tests run once", async ($, on) => {
+test("mod: on an unchanged working state the tests run once and the findings are carried once", async ($, on) => {
   const repo = fakeRepo({ ".loopkit/config.json": FLOOR, "src/a.ts": "1" });
-  const seen = engine(on, repo);
+  const seen = engine(on, repo, { clock: true });
   await outside(repo).newItem("ask", ["one"]);
   repo.world.tests = FAIL;
   for (let i = 0; i < 3; i++) await $.turn.complete(turn);
-  expect(seen.submitted).toHaveLength(1);
-  expect(seen.runs.filter(r => r.join(" ") === "bun test")).toHaveLength(1);
+  expect([await post($), await post($)].filter(Boolean)).toHaveLength(1);
+  expect(bunTests(seen)).toBe(1);
 });
 
-test("mod: the same findings are not sent again in a session, though the work changed; the status line still moves", async ($, on) => {
+test("mod: the same findings on a moved working state are carried once; the status line still moves", async ($, on) => {
   const repo = fakeRepo({ ".loopkit/config.json": FLOOR, "src/a.ts": "1" });
-  const seen = engine(on, repo);
+  const seen = engine(on, repo, { clock: true });
   await outside(repo).newItem("ask", ["one"]);
   repo.world.tests = FAIL;
   await $.turn.complete(turn);
   repo.files["src/a.ts"] = "2";   // a new run, the same failure
   await $.turn.complete(turn);
-  expect(seen.submitted).toHaveLength(1);
-  expect(seen.runs.filter(r => r.join(" ") === "bun test")).toHaveLength(2);
+  expect([await post($), await post($)].filter(Boolean)).toHaveLength(1);
+  expect(bunTests(seen)).toBe(2);
   const ui = await $.ui.mount(STATUSLINE(160));
   expect(await texts(ui)).toContain(words.NOT_VERIFIED);
   await ui.unmount();
 });
 
-test("mod: a failure that comes back after the work turned clean is sent again", async ($, on) => {   // feedback delivery
+test("mod: a failure that comes back after the work turned clean is carried again", async ($, on) => {
   const repo = fakeRepo({ ".loopkit/config.json": FLOOR, "src/a.ts": "1" });
-  const seen = engine(on, repo);
+  engine(on, repo, { clock: true });
   await outside(repo).newItem("ask", ["one"]);
-  repo.world.tests = FAIL;
-  await $.turn.complete(turn);
-  repo.world.tests = PASS; repo.files["src/a.ts"] = "fixed";
-  await $.turn.complete(turn);
-  repo.world.tests = FAIL; repo.files["src/a.ts"] = "broken again";
-  await $.turn.complete(turn);
-  expect(seen.submitted).toHaveLength(2);
-  expect(seen.submitted[1]).toBe(seen.submitted[0]!);
+  const told: string[] = [];
+  for (const [tests, a] of [[FAIL, "1"], [PASS, "fixed"], [FAIL, "broken again"]] as const) {
+    repo.world.tests = tests; repo.files["src/a.ts"] = a;
+    await $.turn.complete(turn);
+    told.push(await post($));
+  }
+  expect(told[0]).toContain("(fail) adds two numbers");
+  expect(told).toEqual([told[0], "loopkit: tests: clean again", told[0]]);
 });
 
-test("mod: a failure that comes back after its tests passed, with the work not clean (a review finding), is sent again", async ($, on) => {
-  const repo = fakeRepo({ ".loopkit/config.json": FLOOR, "src/a.ts": "1" });
-  const seen = engine(on, repo);
+test("mod: a subagent breaks a test in its worktree: its next tool result says so; the session and the person get nothing; "
+  + "fixed: it hears clean, the session one line at its turn end; nothing twice", async ($, on) => {   // the case of 16b
+  const repo = fakeRepo({ ".loopkit/config.json": FLOOR_CHANGE, "src/a.ts": "1" });
+  const wt = fakeRepo({ ".loopkit/config.json": FLOOR_CHANGE, "src/a.ts": "1" }, "/wt", repo);
+  const seen = engine(on, repo, { worktrees: [wt], clock: true }), clock = seen.clock!, rows = mock.session(on);
   await outside(repo).newItem("ask", ["one"]);
+  await outside(wt).focus(await outside(repo).focus());
+  const part = await outside(wt).startIteration("the builder's part");   // the builder works a part, in its worktree
+  repo.world.agents = [{ id: "a1", cwd: "/wt", status: "running" }];
+  const edit = async (text: string) => {
+    wt.files["src/a.ts"] = text;
+    await post($, { agent: "a1", cwd: "/wt", tool: "Edit", input: { file_path: "/wt/src/a.ts", old_string: "x", new_string: text } });
+    await clock.settle();
+  };
+  wt.world.tests = FAIL;
+  await edit("broken");
+  const told = await post($, { agent: "a1", cwd: "/wt" });
+  expect(told).toContain("loopkit: tests: not clean:");
+  expect(told).toContain("(fail) adds two numbers");
+  expect(await post($)).toBe("");          // the session's own tool result: nothing
+  await $.turn.complete(turn);             // the session's turn ends meanwhile: its own folder is checked, clean
+  expect(seen.submitted).toEqual([]);
+  expect(rows.appended()).toEqual([]);
+  wt.world.tests = PASS;
+  await edit("fixed");
+  expect(await post($, { agent: "a1", cwd: "/wt" })).toBe("loopkit: tests: clean again");
+  await $.turn.complete({ ...turn, agentId: "a1" });
+  repo.world.agents = [];
+  await $.turn.complete(turn);
+  const lines = () => rows.appended().map(r => JSON.stringify(r.message.content));
+  expect(lines()).toHaveLength(1);
+  expect(lines()[0]).toContain("loopkit: tests: clean again");
+  // Nothing twice.
+  expect(await post($, { agent: "a1", cwd: "/wt" })).toBe("");
+  await $.turn.complete(turn);
+  expect(lines()).toHaveLength(1);
+  expect(seen.submitted).toEqual([]);
+  const judged = (await records(wt)).filter(r => r.kind === "judgement" && r.iteration === part.id);   // the session's own turn ends judged the root
+  expect(judged).toMatchObject([{ iteration: part.id, trigger: "change", status: "findings" }, { iteration: part.id, trigger: "change", status: "clean" }]);
+});
+
+test("mod: the session's turn end leaves a folder a live agent works to that agent; a worker that ended hears nothing more", async ($, on) => {
+  const repo = fakeRepo({ ".loopkit/config.json": FLOOR_CHANGE, "src/a.ts": "1" });
+  const seen = engine(on, repo, { clock: true }), clock = seen.clock!;
+  await outside(repo).newItem("ask", ["one"]);
+  repo.world.agents = [{ id: "a1", cwd: "/repo", status: "running" }];
   repo.world.tests = FAIL;
   await $.turn.complete(turn);
-  // A review finds something on the work: the focused work stays not clean while its tests pass.
-  const reviewer = createLoopkit({ ...storeAndArtifacts(repo.proc), proc: repo.proc, actor: AGENT, now: () => new Date(), readers, connectors: OK, modules: CORE_MODULES,
-    model: { ask: async () => ({ text: JSON.stringify({ lines: [], extras: [], findings: ["the docs are missing"] }) }) } });
-  await reviewer.addEvidence("src/a.ts");
-  expect((await reviewer.modelReview()).status).toBe("findings");
-  repo.world.tests = PASS; repo.files["src/a.ts"] = "fixed";
+  expect(bunTests(seen)).toBe(0);
+  repo.files["src/a.ts"] = "broken";
+  await post($, { agent: "a1", tool: "Write", input: { file_path: "/repo/src/a.ts", content: "broken" } });
+  await $.turn.complete({ ...turn, agentId: "a1" });   // it ends before its run is carried back
+  await clock.settle();
+  expect(bunTests(seen)).toBe(1);
+  expect(await post($, { agent: "a1" })).toBe("");
+  expect(await post($)).toBe("");
+});
+
+test("mod: loopkit fire turn-end from a plain shell writes the judgement the mod's turn end writes", async ($, on) => {   // P13
+  const files = { ".loopkit/config.json": FLOOR, "src/a.ts": "1" };
+  const byMod = fakeRepo({ ...files }), byShell = fakeRepo({ ...files });
+  engine(on, byMod);
+  for (const r of [byMod, byShell]) { await outside(r).newItem("ask", ["one"]); r.world.tests = FAIL; }
   await $.turn.complete(turn);
-  repo.world.tests = FAIL; repo.files["src/a.ts"] = "broken again";
-  await $.turn.complete(turn);
-  expect(seen.submitted.filter(t => t.includes("(fail) adds two numbers"))).toHaveLength(2);
+  expect((await runCommand(outside(byShell), ["fire", "turn-end"])).code).toBe(0);
+  const judged = async (r: ReturnType<typeof fakeRepo>) => {
+    const all = await records(r), j = all.findLast(x => x.kind === "judgement")! as Record<string, unknown> & { evidence: string[] };
+    const e = all.find(x => x.id === j.evidence[0]) as { what: string; hash: string };
+    const { id: _i, at: _a, ms: _m, evidence: _e, links: _l, iteration: _it, ...rest } = j;
+    return { ...rest, evidence: { what: e.what, hash: e.hash } };
+  };
+  expect(await judged(byMod)).toEqual(await judged(byShell));
+  expect(await judged(byShell)).toMatchObject({ trigger: "turn-end", status: "findings", judge: { name: "tests" } });
 });
 
 test("mod: a turn end leaves the working folder as it was; the page goes beside mod.log", async ($, on) => {
@@ -394,16 +475,15 @@ test("mod: a resumed session, a cleared one, or a state that cannot be written c
   expect(await usageOf(repo, item)).toEqual([0, 2, 0, 4, 0, 2, 0, 8.5]);   // the unkept turn's spend is charged once, at the next
 });
 
-test("mod: with no page server, the status line links to the page as a file", async ($, on) => {
+test("mod: with no page server, the status line draws no link: a file:// link does not open in every terminal", async ($, on) => {
   const repo = fakeRepo({ "spec.md": "v1" });
   engine(on, repo);
   repo.world.served = false;
   await outside(repo).newItem("ask", ["one"]);
   await $.turn.complete(turn);
   const ui = await $.ui.mount(STATUSLINE(160));
-  const hrefs = (await ui.findAll({ type: "Link" })).map(l => String(l.props.href));
-  expect(hrefs.length).toBeGreaterThan(0);
-  expect(hrefs.every(h => h.startsWith("file:///repo/.git/loopkit/report.html#"))).toBe(true);
+  expect(await ui.findAll({ type: "Link" })).toEqual([]);
+  expect(await texts(ui)).toContain(words.done(0, 1));
   await ui.unmount();
 });
 

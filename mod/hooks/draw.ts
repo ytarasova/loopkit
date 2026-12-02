@@ -1,5 +1,5 @@
 import { atom, read, update, type EngineInterface, type On } from "claude-code";
-import { ansi, BRAND, ERROR, fileUrl, render, statusLine, type Line, type Loopkit, type Proc, type Screen, type StatusFacts, type Style } from "./core.js";
+import { ansi, BRAND, ERROR, render, statusLine, type Line, type Loopkit, type Proc, type Screen, type StatusFacts, type Style } from "./core.js";
 import type { LoopkitShown } from "../types/index";
 
 // How loopkit draws in Claude Code: /loopkit's output row from its screen, and loopkit's own status line row, both with
@@ -10,7 +10,6 @@ type $ = EngineInterface;
 // into. Written on events, read while drawing.
 export type Shown = { status?: StatusFacts; error?: string; page?: string } | null;
 const STATUS = atom({ plugin: "loopkit-mod", key: "status" } as const, null as LoopkitShown);
-const SENT = atom({ plugin: "loopkit-mod", key: "lastSent" } as const, null as string | null);
 
 // Per load of the module: a reload starts them again.
 let charset: "unicode" | "ascii" = "unicode";            // the `charset` option
@@ -31,30 +30,16 @@ async function shown($: $) { return await read($, STATUS) as Shown; }
 
 // <git common dir>/loopkit: the mod's own files, outside the working folder, so a turn end changes nothing there.
 export const own = async (proc: Proc) => `${(await proc.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"])).stdout.trim()}/loopkit`;
-/** Writes the report page there; gives its URL for links into it: http on 127.0.0.1, else file:// (none where too long). */
+/** Writes the report page there; gives its URL for links into it, served on 127.0.0.1; none when no server answers. */
 export async function writePage($: $, lk: Loopkit, proc: Proc) {
   const dir = await own(proc), path = `${dir}/report.html`;
   await lk.report("html", path);
   // Over http on 127.0.0.1 where the mod's one-page server (serve/serve.ts) answers: most embedded terminals open only
   // http links. It starts one when none answers and reuses it across reloads; it prints its port and the token its
-  // path needs. Else the file:// URL.
+  // path needs. With no served page, no link: a file:// link does not open in every terminal.
   const r = await proc.run(["bun", `${$.plugin.root}/serve/serve.ts`, dir], { timeoutMs: 8000 });
   const m = r.code === 0 ? /^(\d{2,5}) ([0-9a-f-]{36})$/.exec(r.stdout.trim()) : null;
-  return m ? `http://127.0.0.1:${m[1]}/${m[2]}/report.html` : fileUrl(path);
-}
-/**
- * Feedback delivery, its one home: whether these findings differ from the last sent this session; when they do, they
- * become the last sent. With none (`undefined`: a check run found nothing), the last sent is forgotten, so a failure that
- * comes back is sent again.
- */
-export async function unsent($: $, text: string | undefined) {
-  if (text === undefined) return void await update($, SENT, () => null);
-  let h = 5381;
-  for (const c of text) h = (h * 33 + c.charCodeAt(0)) >>> 0;
-  const digest = `${text.length}:${h.toString(36)}`;
-  if ((await read($, SENT)) === digest) return false;
-  await update($, SENT, () => digest);
-  return true;
+  return m ? `http://127.0.0.1:${m[1]}/${m[2]}/report.html` : undefined;
 }
 
 // Theme keys where the theme has one, so the colors follow the person's theme.

@@ -1,7 +1,9 @@
 import { attribution } from "./evidence";
 import { floor, unread, type Floor } from "./floor";
-import type { Module } from "./module";
+import { CORE_FIRES, type Host } from "./host";
+import type { Module, Trigger } from "./module";
 import type { Connector, ConnectorCheck, Ports } from "./ports";
+import { NO_HOST } from "./words";
 
 /** A connector's check; a check that throws is unhealthy, with its message as the detail. */
 export async function checked(c: Connector): Promise<ConnectorCheck> {
@@ -40,9 +42,12 @@ const kindsOf = (m: Module) => m.needs({ name: m.name, uses: m.name, on: [], mod
 
 /**
  * Each connector (its kind, health and the modules using it), each module with its status, then each row of the floor
- * with its module, triggers, mode and health. Each check runs once.
+ * with its module, triggers, mode and health. With the hosts in use given, a trigger none of them fires, nor the core,
+ * is marked. Each check runs once.
  */
-export async function doctorRows(connectors: Connector[], modules: Module[], floor: Floor): Promise<Omit<Doctor, "authorship"> & { once: Connector[] }> {
+export async function doctorRows(connectors: Connector[], modules: Module[], floor: Floor, hosts?: Host[]): Promise<Omit<Doctor, "authorship"> & { once: Connector[] }> {
+  const fired = hosts && new Set([...CORE_FIRES, ...hosts.flatMap(h => h.fires)]);
+  const on = (t: Trigger) => fired && !fired.has(t.on) ? `${t.on} (${NO_HOST})` : t.on;
   const each = once(connectors);
   await Promise.all(each.map(c => c.check()));   // all at the same time, not one after another
   const rows: Doctor["connectors"] = [];
@@ -60,7 +65,7 @@ export async function doctorRows(connectors: Connector[], modules: Module[], flo
   for (const row of floor.rows) {
     const m = modules.find(x => x.name === row.uses);
     const why = !m ? `no module ${row.uses}` : m.refuse?.(row) ?? await needs(each, m.needs(row));
-    floorRows.push({ name: row.name, engaged: `${row.uses}, on ${row.on.map(t => t.on).join(", ")}, ${row.mode}`, ...(why && { why }) });
+    floorRows.push({ name: row.name, engaged: `${row.uses}, on ${row.on.map(on).join(", ")}, ${row.mode}`, ...(why && { why }) });
   }
   return { connectors: rows, modules: ms, rows: [...floorRows, ...floor.refused.map(r => ({ name: r.name, why: r.why }))], once: each };
 }
@@ -70,8 +75,8 @@ export async function doctorRows(connectors: Connector[], modules: Module[], flo
  * work item `item` gives. A blueprint that cannot be read is said on its row; a store that cannot be read, on authorship.
  */
 export async function doctor(ports: Ports, item: () => Promise<string | undefined>): Promise<Doctor> {
-  const f = await ports.artifacts.config().then(floor, (e: Error) => unread(`cannot read the floor: ${e.message}`));
-  const { once: each, ...rows } = await doctorRows(ports.connectors, ports.modules, f);
+  const f = await ports.artifacts.config().then(c => floor(c, ports.styles), (e: Error) => unread(`cannot read the floor: ${e.message}`));
+  const { once: each, ...rows } = await doctorRows(ports.connectors, ports.modules, f, ports.hosts);
   const authorship = async () => {
     const to = await item();
     if (!to) return "authorship: no work item";

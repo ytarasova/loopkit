@@ -1,7 +1,7 @@
 {
   "name": "loopkit-mod",
   "version": "0.1.0",
-  "description": "loopkit in Claude Code: the focused work item's brief at the start, its checks at each turn end with findings sent back, its status in the status line, and /loopkit.",
+  "description": "loopkit in Claude Code: the focused work item's brief at the start, its checks as each agent works, with findings carried to the agent whose work they judge, its status in the status line, and /loopkit.",
   "types": "./types/index.d.ts",
   "userConfig": {
     "folder": {

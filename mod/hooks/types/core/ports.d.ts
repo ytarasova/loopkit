@@ -1,4 +1,6 @@
+import type { Host } from "./host";
 import type { Finding, Module } from "./module";
+import type { Style } from "./style";
 import type { Actor, Evidence, Judgement, LkRecord } from "./records";
 import type { View } from "./view";
 export type ProcResult = {
@@ -80,6 +82,8 @@ export type Ports = {
     readers: Record<string, Reader>;
     connectors: Connector[];
     modules: Module[];
+    styles?: Style[];
+    hosts?: Host[];
     deadline?: (ms: number) => {
         expired: Promise<void>;
         cancel(): void;

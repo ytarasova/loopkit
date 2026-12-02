@@ -5,24 +5,29 @@ import { FLOOR, kit, PASS } from "../support/kit";
 
 const src = (k: ReturnType<typeof kit>) => { k.files.set(".loopkit/config.json", FLOOR); k.files.set("src/a.ts", "1"); };
 const FAIL = { code: 1, stdout: "(fail) adds two numbers", stderr: "", timedOut: false };
+// What a turn end delivers to the worker, as one text; undefined when nothing.
+const sent = (r: { deliver?: { to: string; text: string }[] }) => r.deliver?.filter(d => d.to === "worker").map(d => d.text).join("\n") || undefined;
 
-test("turnEnd: a failing test returns findings, and none once fixed", async () => {           // P1
+test("turnEnd: a failing test delivers its findings to the worker; once fixed, clean again to the worker and the orchestrator", async () => {   // P1
   const k = kit(); src(k);
   await k.lk.newItem("ask", ["one"]);
   k.world.run = FAIL;
-  expect((await k.lk.turnEnd()).send).toContain("adds two numbers");
+  expect(sent(await k.lk.turnEnd())).toContain("adds two numbers");
   k.world.run = PASS; k.files.set("src/a.ts", "fixed");
-  expect((await k.lk.turnEnd()).send).toBeUndefined();
+  expect((await k.lk.turnEnd()).deliver).toMatchObject([{ to: "worker", text: "tests: clean again" }, { to: "orchestrator", text: "tests: clean again" }]);
   const checks = (await k.records()).filter(r => r.kind === "judgement");
   expect(checks.map(j => j.status)).toEqual(["findings", "clean"]);
 });
-test("turnEnd: each new run's findings are given to the host, which decides what it already sent", async () => {
+test("turnEnd: the same findings on a moved working state are delivered once: the previous judgement is the memory", async () => {
   const k = kit(); src(k);
   await k.lk.newItem("ask", ["one"]);
   k.world.run = FAIL;
-  const sent = [];
-  for (const v of ["2", "3", "4"]) { k.files.set("src/a.ts", v); sent.push((await k.lk.turnEnd()).send !== undefined); }
-  expect(sent).toEqual([true, true, true]);
+  const delivered = [];
+  for (const v of ["2", "3", "4"]) { k.files.set("src/a.ts", v); delivered.push(sent(await k.lk.turnEnd()) !== undefined); }
+  expect(delivered).toEqual([true, false, false]);
+  expect((await k.records()).filter(r => r.kind === "judgement")).toHaveLength(3);   // each moved state is judged
+  k.world.run = { ...FAIL, stdout: "(fail) subtracts" }; k.files.set("src/a.ts", "5");
+  expect(sent(await k.lk.turnEnd())).toContain("subtracts");   // findings that differ go again
 });
 test("turnEnd: on an unchanged working state the check is not run again and nothing is written", async () => {
   const k = kit(); src(k);
@@ -31,10 +36,10 @@ test("turnEnd: on an unchanged working state the check is not run again and noth
   let runs = 0;
   const run = k.proc.run;
   k.proc.run = async (argv, opts) => (runs++, run(argv, opts));
-  expect((await k.lk.turnEnd()).send).toContain("adds two numbers");
+  expect(sent(await k.lk.turnEnd())).toContain("adds two numbers");
   const before = (await k.records()).length;
   const again = await k.lk.turnEnd();
-  expect(again.send).toBeUndefined();
+  expect(sent(again)).toBeUndefined();
   expect(again.status).toMatchObject({ delivered: 0, total: 1, check: { status: "findings" } });
   expect(runs).toBe(1);
   expect((await k.records()).length).toBe(before);
@@ -191,7 +196,7 @@ test("check: an unmet vcs need is unchecked with the reason before any artifact 
   vcsDown(k);
   let read = 0;
   for (const m of ["config", "changed", "whole"] as const) { const f = k.artifacts[m]; k.artifacts[m] = (async () => { read++; return f(); }) as never; }
-  expect((await k.lk.turnEnd()).send).toContain("cannot check: vcs: git: not in a work tree");
+  expect(sent(await k.lk.turnEnd())).toContain("cannot check: vcs: git: not in a work tree");
   expect(read).toBe(0);
 });
 test("check: with vcs missing or unhealthy, even with no config, one unchecked judgement stands; the same reason is not written again", async () => {
@@ -204,7 +209,7 @@ test("check: with vcs missing or unhealthy, even with no config, one unchecked j
     expect(first).toMatchObject({ status: "unchecked", findings: [reason] });
     expect((await k.lk.check())[0]!.id).toBe(first!.id);
     expect((await runCommand(k.lk, ["check"])).code).toBe(2);
-    expect((await k.lk.turnEnd()).send).toBeUndefined();   // sent when it was first written; it stands, so not again
+    expect(sent(await k.lk.turnEnd())).toBeUndefined();   // sent when it was first written; it stands, so not again
     expect((await k.records()).filter(r => r.kind === "judgement")).toHaveLength(1);
   }
 });
@@ -257,13 +262,13 @@ test("check: findings are capped at 50 lines plus how many more, each line cut a
   const k = kit(); src(k);
   await k.lk.newItem("ask", ["one"]);
   k.world.run = { code: 1, stdout: Array.from({ length: 60 }, (_, i) => `${i} ${"x".repeat(400)}`).join("\n"), stderr: "", timedOut: false };
-  const [j] = await k.lk.check();
+  const delivered = sent(await k.lk.turnEnd());   // the first judgement of the row: delivered, capped
+  const [j] = await k.lk.check();                 // the same state: the judgement stands
   expect(j!.findings).toHaveLength(51);
   expect(j!.findings.at(-1)).toBe("and 10 more");
   expect((j!.findings[0] as string).length).toBe(303);
   expect((await k.records()).find(r => r.id === j!.id)).toMatchObject({ findings: j!.findings });
-  k.files.set("src/a.ts", "2");
-  expect((await k.lk.turnEnd()).send!.split("\n").length).toBeLessThan(60);
+  expect(delivered!.split("\n").length).toBeLessThan(60);
 });
 test("check: a row's timeoutMs is the run's limit", async () => {
   const k = kit(); src(k);

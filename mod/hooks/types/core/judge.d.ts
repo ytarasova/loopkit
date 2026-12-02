@@ -14,6 +14,7 @@ export type Config = {
     };
     turnCostBoundUsd?: number;
     floor?: unknown[];
+    styles?: string[];
     refused?: {
         name: string;
         why: string;
@@ -41,11 +42,6 @@ export declare function matches(pattern: string, path: string): boolean;
  */
 export declare function verdict(row: Pick<CheckRow, "name" | "run" | "timeoutMs">, r: ProcResult, read: Reader): ReturnType<Reader>;
 export declare const same: (a: string[], b: string[]) => boolean;
-/**
- * The prompt for the agent at a turn's end: each judgement not clean, with its findings. Undefined when nothing is
- * sent. Whether the host already sent the same is the host's to decide (the mod's feedback delivery), not this.
- */
-export declare function prompt(judged: Judgement[]): string | undefined;
 export declare const REVIEW_CHARS = 120000;
 /**
  * What the model reviewer is asked: the ask, the done-when lines, the decisions recorded on this part, each evidence's

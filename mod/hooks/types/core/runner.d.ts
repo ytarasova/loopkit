@@ -1,13 +1,8 @@
+import { type Delivery } from "./deliver";
 import { type Fired } from "./module";
 import type { Focus, Ports } from "./ports";
 import { type Judgement, type LkRecord } from "./records";
-/** What a firing hands a host to carry (spec §5). deliveries() works these out from the records in Task 16b; none yet. */
-export type Delivery = {
-    to: "worker" | "orchestrator" | "person";
-    text: string;
-    row: string;
-    judgement: string;
-};
+export type { Delivery };
 /**
  * A firing: spec §5's `{ judged, deliver }`, and what a caller needs to go on without reading the store again. judged:
  * each engaged row's judgement now, one standing from before or new; fresh: those newly written; records: the item's
@@ -23,7 +18,8 @@ export type Fire = {
 };
 /**
  * The one entry: fires a trigger on the iteration `where` names. It reads the effective floor, picks the rows the
- * trigger engages whose `when` matches a changed path, runs each by the same rules, and writes what they returned in
- * one append. It holds no policy. No work item: nothing is read or written.
+ * trigger engages whose `when` matches a changed path (for `change`, a path it names), waits each row's turn
+ * (debounce, coalescing), runs each by the same rules, writes what they returned in one append, and works out what
+ * goes to whom (deliver.ts). It holds no policy. No work item: nothing is read or written.
  */
 export declare function fire(ports: Ports, where: Focus, fired: Fired): Promise<Fire>;

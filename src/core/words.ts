@@ -99,6 +99,20 @@ export const agentDecision = (id: string, by: string, about: string, what: strin
   `decision ${id} by ${by}${aboutPart(id, about)}, for the owner to confirm or overturn (loopkit decide ${id} confirm --why <text>): ${what}`;
 /** The floor's config changed since its checks last ran, for Needs you, with the command that answers it. */
 export const FLOOR_CHANGED = "the floor changed; the owner answers with loopkit decide floor <what> --why <text>";
+/** A finding's weight as shown: nothing for important, else its word. */
+export const weight = (severity?: string) => severity && severity !== "important" ? `${severity}: ` : "";
+/** What the worker is told when a row's findings change: the row, then each finding with its weight. */
+export const deliverFindings = (row: string, fs: { text: string; severity?: string }[]) =>
+  [`${row}: not clean:`, ...fs.map(f => `  ${weight(f.severity)}${f.text}`)].join("\n");
+/** What the worker and the orchestrator are told when a row with findings judges clean. */
+export const cleanAgain = (row: string) => `${row}: clean again`;
+/** What the worker is told when a row could not judge, for a reason not given last time. */
+export const deliverUnchecked = (row: string, why: string[]) => [`${row}: could not judge:`, ...why.map(w => `  ${w}`)].join("\n");
+/** A finding the row's angle addresses to the person, with its tag. */
+export const deliverToPerson = (row: string, f: { text: string; tag?: string }) => `${row}: ${f.tag ? `${f.tag}: ` : ""}${f.text}`;
+/** A trigger a row lists that no host in use fires, as doctor marks it. */
+export const NO_HOST = "fired by no host here";
+
 /** The same findings three judgements running, as off course says it. */
 export const sameFailure = (where: string, judge: string) => `${where}: ${judge}: same failure 3 turns in a row`;
 
