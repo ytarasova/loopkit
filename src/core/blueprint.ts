@@ -114,15 +114,16 @@ type BlueprintText = { text: string; hash: string } | null;
 /**
  * The blueprint that judges the work (spec §3, §7) and where it came from. accepted: the last blueprint a person
  * accepted by hash (`decide blueprint accept:<hash>`), in any work item of the repo, that can still be read. base: the
- * base's, when no blueprint was ever accepted (null when the base has none). work: neither is known, so none is in use
- * (config null): the working folder's is never the change's own judge (d14), only feedback. `differs`: the working blueprint when it is not the one used: its hash ("none" when the working folder has
- * none) and what it changes against the one used, in one line; `working`, its modules then, which run in observe
+ * base's, when no blueprint was ever accepted (null when the base has none). none: neither is known, so none is in use
+ * (config null): the working folder's is never the change's own judge (d14), only feedback. `differs`: the working
+ * blueprint when it is not the one used: its hash ("none" when the working folder has none) and what it changes against
+ * the one used, in one line; `working`, its modules then, which run in observe
  * (`feedback`). An agent's decision changes nothing.
  * accepted, when the blueprint in use is an accepted one: when and where it was accepted, the item and the decision's path.
  * lost: the newest accepted hash whose blueprint cannot be read, when one was passed over: never silent.
  * unread: each work item whose acceptances could not be read, with why (the others still count): never silent.
  */
-export type Used = { config: BlueprintText; from: "base" | "accepted" | "work"; differs?: { hash: string; what: string }; working?: Blueprint;
+export type Used = { config: BlueprintText; from: "base" | "accepted" | "none"; differs?: { hash: string; what: string }; working?: Blueprint;
   accepted?: Accepted & { item: string }; lost?: string; unread?: string[] };
 /** A person's acceptance of a blueprint: the hash, when, and the decision's path in its work item. */
 export type Accepted = { hash: string; at: string; path: string };
@@ -152,7 +153,7 @@ export async function used(artifacts: Pick<Artifacts, "config">, accepts: () => 
   const each = await accepts();
   const unread = each.flatMap(e => e.why !== undefined ? [`${e.item}: ${e.why}`] : []);
   const all = each.flatMap(e => (e.value ?? []).map(a => ({ ...a, item: e.item }))).sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
-  let inUse: BlueprintText | undefined, source: "base" | "accepted" | "work" = "accepted", lost: string | undefined, by: Used["accepted"];
+  let inUse: BlueprintText | undefined, source: "base" | "accepted" | "none" = "accepted", lost: string | undefined, by: Used["accepted"];
   for (const a of all) {
     inUse = a.hash === "none" ? null : await artifacts.config({ hash: a.hash });
     if (inUse !== undefined) { by = a; break; }
@@ -161,7 +162,7 @@ export async function used(artifacts: Pick<Artifacts, "config">, accepts: () => 
   if (inUse === undefined) {
     // No base known either: none is in use. The working file is the change's own, so it gives feedback only (d14).
     const base = await artifacts.config("base");
-    [inUse, source] = base === undefined ? [null, "work"] : [base, "base"];
+    [inUse, source] = base === undefined ? [null, "none"] : [base, "base"];
   }
   const said = { from: source, ...(by && { accepted: by }), ...(lost && { lost }), ...(unread.length && { unread }) };
   if (hash === (inUse?.hash ?? "none")) return { config: inUse, ...said };

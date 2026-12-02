@@ -221,7 +221,7 @@ export declare const blueprintDiffers: (what: string, hash: string, accepted?: {
 }) => string;
 /** Where the blueprint in use comes from, as doctor says it, with what the base is (`base`, the adapter's words). */
 export declare const blueprintFrom: (u: {
-    from: "base" | "accepted" | "work";
+    from: "base" | "accepted" | "none";
     config: {
         hash: string;
     } | null;

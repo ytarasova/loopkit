@@ -185,9 +185,9 @@ export const acceptedAt = (a: { item: string; path: string }) => `accepted in ${
 export const blueprintDiffers = (what: string, hash: string, accepted?: { item: string; path: string }) =>
   `the working blueprint differs from the blueprint in use; a person accepts it with loopkit decide ${SUBJECT} ${acceptBlueprint(hash)} --why <text>; until then its modules give feedback and count for nothing (${what}${accepted ? `; the one in use was ${acceptedAt(accepted)}` : ""})`;
 /** Where the blueprint in use comes from, as doctor says it, with what the base is (`base`, the adapter's words). */
-export const blueprintFrom = (u: { from: "base" | "accepted" | "work"; config: { hash: string } | null; differs?: { hash: string }; lost?: string;
+export const blueprintFrom = (u: { from: "base" | "accepted" | "none"; config: { hash: string } | null; differs?: { hash: string }; lost?: string;
   accepted?: { item: string; path: string }; unread?: string[] }, base?: string) =>
-  (u.from === "work" ? `none: no base is known and none was accepted${u.differs ? `; the working one (${u.differs.hash}) gives feedback only, until a person accepts it` : ""}`
+  (u.from === "none" ? `none: no base is known and none was accepted${u.differs ? `; the working one (${u.differs.hash}) gives feedback only, until a person accepts it` : ""}`
   : `${u.from === "accepted" ? `the blueprint a person accepted last, ${u.config?.hash ?? "none"}${u.accepted ? `, ${acceptedAt(u.accepted)}` : ""}${u.differs ? `; the working one (${u.differs.hash}) differs and is not accepted` : ""}`
     : `the base's blueprint ${u.config?.hash ?? "(none: the base has no blueprint)"}${u.differs ? `; the working one (${u.differs.hash}) differs and is not accepted` : ""}`}${base ? `; base: ${base}` : ""}`)
   + (u.lost ? `; the blueprint accepted last (${u.lost}) cannot be read` : "")

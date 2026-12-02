@@ -575,7 +575,7 @@ var blueprintChange = (added, dropped, changed) => [
 var blueprintLost = (hash, judges) => `the blueprint a person accepted last (hash ${hash}) cannot be read any more, so ${judges} judges; a person accepts the blueprint to use: loopkit decide ${SUBJECT} accept:<hash> --why <text>`;
 var acceptedAt = (a) => `accepted in ${a.item} as ${a.path}`;
 var blueprintDiffers = (what, hash, accepted) => `the working blueprint differs from the blueprint in use; a person accepts it with loopkit decide ${SUBJECT} ${acceptBlueprint(hash)} --why <text>; until then its modules give feedback and count for nothing (${what}${accepted ? `; the one in use was ${acceptedAt(accepted)}` : ""})`;
-var blueprintFrom = (u, base) => (u.from === "work" ? `none: no base is known and none was accepted${u.differs ? `; the working one (${u.differs.hash}) gives feedback only, until a person accepts it` : ""}` : `${u.from === "accepted" ? `the blueprint a person accepted last, ${u.config?.hash ?? "none"}${u.accepted ? `, ${acceptedAt(u.accepted)}` : ""}${u.differs ? `; the working one (${u.differs.hash}) differs and is not accepted` : ""}` : `the base's blueprint ${u.config?.hash ?? "(none: the base has no blueprint)"}${u.differs ? `; the working one (${u.differs.hash}) differs and is not accepted` : ""}`}${base ? `; base: ${base}` : ""}`) + (u.lost ? `; the blueprint accepted last (${u.lost}) cannot be read` : "") + (u.unread?.length ? `; work items not read for their acceptances: ${u.unread.join("; ")}` : "");
+var blueprintFrom = (u, base) => (u.from === "none" ? `none: no base is known and none was accepted${u.differs ? `; the working one (${u.differs.hash}) gives feedback only, until a person accepts it` : ""}` : `${u.from === "accepted" ? `the blueprint a person accepted last, ${u.config?.hash ?? "none"}${u.accepted ? `, ${acceptedAt(u.accepted)}` : ""}${u.differs ? `; the working one (${u.differs.hash}) differs and is not accepted` : ""}` : `the base's blueprint ${u.config?.hash ?? "(none: the base has no blueprint)"}${u.differs ? `; the working one (${u.differs.hash}) differs and is not accepted` : ""}`}${base ? `; base: ${base}` : ""}`) + (u.lost ? `; the blueprint accepted last (${u.lost}) cannot be read` : "") + (u.unread?.length ? `; work items not read for their acceptances: ${u.unread.join("; ")}` : "");
 var TERMS = {
   module: "one entry of the blueprint, by its own name (engine-tests, review): a kind of module, engaged, with its triggers and settings",
   kind: "what a module is and the code behind it: check runs a program, review asks a model, person-review takes a person's",
@@ -1955,7 +1955,7 @@ async function used2(artifacts, accepts, styles = []) {
   }
   if (inUse === undefined) {
     const base = await artifacts.config("base");
-    [inUse, source] = base === undefined ? [null, "work"] : [base, "base"];
+    [inUse, source] = base === undefined ? [null, "none"] : [base, "base"];
   }
   const said = { from: source, ...by && { accepted: by }, ...lost && { lost }, ...unread.length && { unread } };
   if (hash === (inUse?.hash ?? "none"))
