@@ -1,0 +1,39 @@
+mod/hooks/loopkit.test.ts
+  s_92506c86bcef8d::t_acda830f11f122 214,216
+  s_92506c86bcef8d::t_dba6bb9cf49518 212,221
+test/adapters/terminal.test.ts
+  s_92506c86bcef8d::t_8cedf214dd7670 75,80,83-87
+  s_f187997ea7e7ae::t_a6feaa30362d3e 49,67-68
+src/adapters/terminal.ts
+  s_92506c86bcef8d::t_c831777e69bc61 161-163,166-167,173-176,178-179,182,184-186
+  s_92506c86bcef8d::t_2bd63414b01edf 194-199
+  s_f187997ea7e7ae::t_a44a23c53961fb 20-21
+mod/hooks/core.js
+  s_92506c86bcef8d::t_797140c3b9f48a 1819-1820,1958-1959,1965-1968,1970,1977,1980-1981,1989,1993
+mod/hooks/types/adapters/terminal.d.ts
+  s_92506c86bcef8d::t_8f7561a587f6e2 48-50
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "9b9ff8fd4794a7352b8e227b965395a79247d3fd",
+  "prompts": {},
+  "sessions": {
+    "s_92506c86bcef8d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c6473c54-1d84-46bc-a39f-21c91d3abab8",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    },
+    "s_f187997ea7e7ae": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "be929b1b-c26b-41ac-b907-6fa5ce683986",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
