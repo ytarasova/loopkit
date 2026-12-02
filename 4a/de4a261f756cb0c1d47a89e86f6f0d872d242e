@@ -1,0 +1,45 @@
+CHANGELOG.md
+  s_92506c86bcef8d::t_7d5ecffcb9ea87 27,126
+README.md
+  s_92506c86bcef8d::t_2f9fb0f5001479 62,69
+mod/hooks/core.js
+  s_92506c86bcef8d::t_82be3c7d93634d 618,622,641,1823
+mod/hooks/loopkit.test.ts
+  s_92506c86bcef8d::t_3320537698a060 143,416,435
+mod/hooks/types/core/judge.d.ts
+  s_92506c86bcef8d::t_30cd4016287bb5 17
+src/core/blueprint.ts
+  s_92506c86bcef8d::t_9ee24a9609d891 94
+src/core/judge.ts
+  s_92506c86bcef8d::t_7d3be5faaf2941 11,29,32,34,46
+test/core/check.test.ts
+  s_92506c86bcef8d::t_09d08cf196f1af 159
+test/core/evidence.test.ts
+  s_92506c86bcef8d::t_b62fbfb6cd30d5 135
+test/core/module.test.ts
+  s_92506c86bcef8d::t_726411c5e2cea1 14
+test/core/review.test.ts
+  s_92506c86bcef8d::t_35d3f88d699685 72
+test/core/standing.test.ts
+  s_92506c86bcef8d::t_ca1ee66f476ea4 29,41,54,67,228,255,298,307,364,374
+test/core/trigger.test.ts
+  s_92506c86bcef8d::t_c4cd20d40a6a9b 60,67,113,158,202,230
+test/core/words-guard.test.ts
+  s_92506c86bcef8d::t_4aaf807e027635 54-60
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "4ade4a261f756cb0c1d47a89e86f6f0d872d242e",
+  "prompts": {},
+  "sessions": {
+    "s_92506c86bcef8d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c6473c54-1d84-46bc-a39f-21c91d3abab8",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
