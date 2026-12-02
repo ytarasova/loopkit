@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { removeTempRepos, tempRepo } from "../support/repo";
+import { CI_MARKERS } from "../../src/adapters/actor";
 
 afterAll(removeTempRepos);
 
@@ -10,7 +11,8 @@ const CLI = resolve("src/cli.ts");
 // Runs the CLI as a person at a terminal (a pty from script) with no LOOPKIT_NAME and no gh login, or with `set`.
 const asPerson = (cwd: string, args: string[], set: Record<string, string> = {}) => {
   const env: Record<string, string | undefined> = { ...process.env, GH_CONFIG_DIR: mkdtempSync(join(tmpdir(), "loopkit-gh-")) };
-  for (const k of ["CLAUDECODE", "LOOPKIT_NAME", "LOOPKIT_ACTOR", "GH_TOKEN", "GITHUB_TOKEN"]) delete env[k];
+  // A person at a terminal, wherever the suite runs: no CI marker of the runner reaches it (a test sets one to mean CI).
+  for (const k of ["CLAUDECODE", "LOOPKIT_NAME", "LOOPKIT_ACTOR", "GH_TOKEN", "GITHUB_TOKEN", ...CI_MARKERS]) delete env[k];
   Object.assign(env, set);
   const cmd = ["bun", CLI, ...args];
   const argv = process.platform === "darwin" ? ["script", "-q", "/dev/null", ...cmd]

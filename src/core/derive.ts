@@ -3,7 +3,7 @@ import { listed } from "./graph";
 import { capped, TURN_COST_BOUND_USD } from "./judge";
 import { current } from "./outcome";
 import { baselines, counts, findingsOf, rowName, STANDING, subjectOf, blueprintOf, unaccepted, type Close, type Decision, type Evidence, type Iteration, type Judgement, type Line, type LkRecord, type Outcome, type Usage } from "./records";
-import { agentDecision, approved, BLUEPRINT_CHANGED, blueprintDiffers, blueprintLost, blueprintToAccept, judgeName, LINE, overLimit, OVERTURN, plainReason, removesCharge, sameFailure, usd, VERIFIED, waitsOnPerson, weight } from "./words";
+import { agentDecision, approved, BLUEPRINT_CHANGED, blueprintDiffers, blueprintLost, LOST_JUDGES, blueprintToAccept, judgeName, LINE, overLimit, OVERTURN, plainReason, removesCharge, sameFailure, usd, VERIFIED, waitsOnPerson, weight } from "./words";
 
 export type Status = "clean" | "findings" | "stale" | "unchecked" | "not-yet";
 // by = the deciding judgement's id; speak = the model and person judgements that speak to it since its text was set,
@@ -35,7 +35,7 @@ export type Decided = { id: string; about: string; what: string; why?: string; b
 export type Now = { hashes: Map<string, string | null>;   // keyed by evidence record id: that evidence's hash now
   blueprint?: string; skipped: number; at: Date;
   differs?: { hash: string; what: string };   // the working blueprint, when it is not the blueprint in use (blueprint.ts used)
-  lost?: { hash: string; judges: "an earlier accepted blueprint" | "the base's blueprint" | "the working blueprint" };   // the newest accepted blueprint that cannot be read
+  lost?: { hash: string; judges: (typeof LOST_JUDGES)[keyof typeof LOST_JUDGES] };   // the newest accepted blueprint that cannot be read
   accepted?: { at: string; item: string; path: string };   // when and where the blueprint in use was accepted (blueprint.ts used)
   rows?: string[];               // the effective blueprint's row names: a judgement of a row not among them is history; absent: the blueprint is unread
   turnCostBoundUsd?: number };   // from the blueprint file; TURN_COST_BOUND_USD when it sets none

@@ -1,7 +1,7 @@
 // Task 17a: the blueprint comes from the base; decisions stand until a person answers them; findings carry a severity.
 import { afterAll, expect, test } from "bun:test";
 import { runCommand } from "../../src/core/commands";
-import { acceptBlueprint, blueprintChange, blueprintDiffers, blueprintLost, BLUEPRINT_CHANGED, OVERTURN, wouldRun } from "../../src/core/words";
+import { acceptBlueprint, blueprintChange, blueprintDiffers, blueprintLost, BLUEPRINT_CHANGED, LOST_JUDGES, OVERTURN, wouldRun } from "../../src/core/words";
 import { important } from "../../src/core/derive";
 import { findingsOf, type Judgement } from "../../src/core/records";
 import { AGENT, BLUEPRINT, kit, PERSON, says } from "../support/kit";
@@ -331,8 +331,20 @@ test("ruling: nothing ever accepted: the base's blueprint; an accept whose bluep
   await k.person.decide("blueprint", acceptBlueprint(b), "the owner read B");
   k.files.set(CONFIG, JSON.stringify({ modules: [lint], model: { argv: ["c"] } }));   // the work moves on to C
   k.blobs.delete(b);                                                     // and B's blueprint is gone (pruned, or never fetched here)
-  expect(await needs(k)).toContain(blueprintLost(b, "the base's blueprint"));   // passed over, never silently, naming what judges instead
+  expect(await needs(k)).toContain(blueprintLost(b, LOST_JUDGES.base));   // passed over, never silently, naming what judges instead
   expect([named(await k.lk.check()), ran]).toEqual([["tests", "lint (observe)"], "lint"]);   // the base's tests judge; C's lint gives feedback
+});
+
+test("19b round 3: an accepted blueprint that cannot be read, with no base known: Needs you says no blueprint judges", async () => {
+  const k = kit();
+  k.world.base = null;
+  k.files.set(CONFIG, JSON.stringify({ modules: [lint] }));
+  await k.lk.newItem("ask", ["one"]);
+  const b = await workHash(k);
+  await k.person.decide("blueprint", acceptBlueprint(b), "the owner read it");
+  k.files.set(CONFIG, BLUEPRINT); k.blobs.delete(b);
+  expect((await k.lk.state()).needsYou).toContain(blueprintLost(b, LOST_JUDGES.none));
+  expect(blueprintLost(b, LOST_JUDGES.none)).toContain("cannot be read any more, so no blueprint judges;");
 });
 
 test("ruling: the planted drop of a failing row is still judged by the accepted A", async () => {

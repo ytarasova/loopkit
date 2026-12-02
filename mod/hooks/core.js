@@ -456,6 +456,7 @@ __export(exports_words, {
   NEEDS_OWNER: () => NEEDS_OWNER,
   MODE: () => MODE,
   MARK: () => MARK,
+  LOST_JUDGES: () => LOST_JUDGES,
   LINE: () => LINE,
   KINDS: () => KINDS,
   KIND: () => KIND,
@@ -572,6 +573,7 @@ var blueprintChange = (added, dropped, changed) => [
   ...dropped.length ? [`drops ${dropped.join(", ")}`] : [],
   ...changed.length ? [`changes ${changed.join(", ")}`] : []
 ].join("; ") || "the modules are the same; other settings differ";
+var LOST_JUDGES = { accepted: "an earlier accepted blueprint", base: "the base's blueprint", none: "no blueprint" };
 var blueprintLost = (hash, judges) => `the blueprint a person accepted last (hash ${hash}) cannot be read any more, so ${judges} judges; a person accepts the blueprint to use: loopkit decide ${SUBJECT} accept:<hash> --why <text>`;
 var acceptedAt = (a) => `accepted in ${a.item} as ${a.path}`;
 var blueprintDiffers = (what, hash, accepted) => `the working blueprint differs from the blueprint in use; a person accepts it with loopkit decide ${SUBJECT} ${acceptBlueprint(hash)} --why <text>; until then its modules give feedback and count for nothing (${what}${accepted ? `; the one in use was ${acceptedAt(accepted)}` : ""})`;
@@ -2323,7 +2325,7 @@ async function stateOf(ports, records, skipped, blind, inUse) {
     ...f && { rows: names(f, changed2) },
     ...u?.differs && { differs: u.differs },
     ...u?.accepted && { accepted: u.accepted },
-    ...u?.lost && { lost: { hash: u.lost, judges: u.from === "accepted" ? "an earlier accepted blueprint" : u.from === "base" ? "the base's blueprint" : "the working blueprint" } },
+    ...u?.lost && { lost: { hash: u.lost, judges: LOST_JUDGES[u.from] } },
     ...bound !== undefined && { turnCostBoundUsd: bound },
     skipped,
     at: ports.now()

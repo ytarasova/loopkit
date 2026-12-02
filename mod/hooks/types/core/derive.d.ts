@@ -1,5 +1,5 @@
 import { type Close, type Decision, type Evidence, type Iteration, type Judgement, type Line, type LkRecord, type Outcome } from "./records";
-import { judgeName } from "./words";
+import { LOST_JUDGES, judgeName } from "./words";
 export type Status = "clean" | "findings" | "stale" | "unchecked" | "not-yet";
 export type LineState = {
     line: Line;
@@ -93,7 +93,7 @@ export type Now = {
     };
     lost?: {
         hash: string;
-        judges: "an earlier accepted blueprint" | "the base's blueprint" | "the working blueprint";
+        judges: (typeof LOST_JUDGES)[keyof typeof LOST_JUDGES];
     };
     accepted?: {
         at: string;

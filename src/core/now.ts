@@ -5,6 +5,7 @@ import { listed } from "./graph";
 import { parseConfig } from "./judge";
 import type { Ports } from "./ports";
 import { blueprintOf, type Judgement, type LkRecord } from "./records";
+import { LOST_JUDGES } from "./words";
 
 /**
  * The state of these records now: each evidence a judgement of an open iteration names is hashed again, once per
@@ -30,5 +31,5 @@ export async function stateOf(ports: Ports, records: LkRecord[], skipped: number
   const bound = parseConfig(u?.config?.text ?? null).turnCostBoundUsd;
   return derive(records, { hashes, ...(f?.hash !== undefined && { blueprint: f.hash }), ...(f && { rows: names(f, changed) }),
     ...(u?.differs && { differs: u.differs }), ...(u?.accepted && { accepted: u.accepted }),
-    ...(u?.lost && { lost: { hash: u.lost, judges: u.from === "accepted" ? "an earlier accepted blueprint" as const : u.from === "base" ? "the base's blueprint" as const : "the working blueprint" as const } }), ...(bound !== undefined && { turnCostBoundUsd: bound }), skipped, at: ports.now() });
+    ...(u?.lost && { lost: { hash: u.lost, judges: LOST_JUDGES[u.from] } }), ...(bound !== undefined && { turnCostBoundUsd: bound }), skipped, at: ports.now() });
 }

@@ -204,8 +204,17 @@ export declare const BLUEPRINT_CHANGED = "the blueprint changed; it takes effect
 export declare const acceptBlueprint: (hash: string) => string;
 /** What a working blueprint changes against the one in use, in one line. */
 export declare const blueprintChange: (added: string[], dropped: string[], changed: string[]) => string;
+/**
+ * What judges instead when the blueprint accepted last cannot be read, by where the blueprint in use comes from: with no
+ * base known, none does (the working blueprint gives feedback only).
+ */
+export declare const LOST_JUDGES: {
+    readonly accepted: "an earlier accepted blueprint";
+    readonly base: "the base's blueprint";
+    readonly none: "no blueprint";
+};
 /** An accepted blueprint that cannot be read any more, for Needs you: what judges instead, until a person accepts again. */
-export declare const blueprintLost: (hash: string, judges: string) => string;
+export declare const blueprintLost: (hash: string, judges: (typeof LOST_JUDGES)[keyof typeof LOST_JUDGES]) => string;
 /** Where the blueprint in use was accepted: its work item and the decision's path there. */
 export declare const acceptedAt: (a: {
     item: string;

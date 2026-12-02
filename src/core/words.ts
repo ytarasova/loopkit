@@ -173,8 +173,13 @@ export const acceptBlueprint = (hash: string) => `accept:${hash}`;
 export const blueprintChange = (added: string[], dropped: string[], changed: string[]) => [
   ...added.length ? [`adds ${added.join(", ")}`] : [], ...dropped.length ? [`drops ${dropped.join(", ")}`] : [],
   ...changed.length ? [`changes ${changed.join(", ")}`] : []].join("; ") || "the modules are the same; other settings differ";
+/**
+ * What judges instead when the blueprint accepted last cannot be read, by where the blueprint in use comes from: with no
+ * base known, none does (the working blueprint gives feedback only).
+ */
+export const LOST_JUDGES = { accepted: "an earlier accepted blueprint", base: "the base's blueprint", none: "no blueprint" } as const;
 /** An accepted blueprint that cannot be read any more, for Needs you: what judges instead, until a person accepts again. */
-export const blueprintLost = (hash: string, judges: string) =>
+export const blueprintLost = (hash: string, judges: (typeof LOST_JUDGES)[keyof typeof LOST_JUDGES]) =>
   `the blueprint a person accepted last (hash ${hash}) cannot be read any more, so ${judges} judges; a person accepts the blueprint to use: loopkit decide ${SUBJECT} accept:<hash> --why <text>`;
 /** Where the blueprint in use was accepted: its work item and the decision's path there. */
 export const acceptedAt = (a: { item: string; path: string }) => `accepted in ${a.item} as ${a.path}`;
