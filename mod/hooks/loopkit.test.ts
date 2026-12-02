@@ -242,6 +242,25 @@ test("mod: a subagent breaks a test in its worktree: its next tool result says s
   expect(judged).toMatchObject([{ iteration: part.id, trigger: "change", status: "findings" }, { iteration: part.id, trigger: "change", status: "clean" }]);
 });
 
+test("mod: a worker under a subagent: clean again reaches that subagent on its next tool result, not the session", async ($, on) => {
+  const repo = fakeRepo({ ".loopkit/config.json": FLOOR_CHANGE, "src/a.ts": "1" });
+  const wt = fakeRepo({ ".loopkit/config.json": FLOOR_CHANGE, "src/a.ts": "1" }, "/wt", repo);
+  const seen = engine(on, repo, { worktrees: [wt], clock: true }), clock = seen.clock!, rows = mock.session(on);
+  await outside(repo).newItem("ask", ["one"]);
+  await outside(wt).focus(await outside(repo).focus());
+  await outside(wt).startIteration("the builder's part");
+  repo.world.agents = [{ id: "lead", cwd: "/repo", status: "running" }, { id: "b1", cwd: "/wt", status: "running", parentId: "lead" }];
+  for (const [tests, text] of [[FAIL, "broken"], [PASS, "fixed"]] as const) {
+    wt.world.tests = tests; wt.files["src/a.ts"] = text;
+    await post($, { agent: "b1", cwd: "/wt", tool: "Edit", input: { file_path: "/wt/src/a.ts" } });
+    await clock.settle();
+  }
+  expect(await post($, { agent: "lead" })).toBe("loopkit: tests: clean again");
+  expect(await post($, { agent: "lead" })).toBe("");
+  await $.turn.complete(turn);
+  expect(rows.appended()).toEqual([]);
+});
+
 test("mod: a subagent with no worktree of its own, in a folder that is not a git folder, works the session's folder", async ($, on) => {
   const repo = fakeRepo({ ".loopkit/config.json": FLOOR_CHANGE, "src/a.ts": "1" });
   const seen = engine(on, repo, { clock: true }), clock = seen.clock!;

@@ -71,8 +71,9 @@ async function placeOf($: $, who: string): Promise<{ cwd?: string; parent?: stri
 }
 
 /**
- * Carries deliveries to the channels this host has: the worker's to its next tool result, the orchestrator's to its
- * turn's end (none when the worker is its own orchestrator). A worker that ended has no queue: its lines are dropped.
+ * Carries deliveries to the channels this host has: the worker's to its next tool result, the orchestrator's to the
+ * session's turn end, or a subagent orchestrator's next tool result (none when the worker is its own orchestrator).
+ * A worker that ended has no queue: its lines are dropped.
  * The person's channel is the status line, drawn again after the firing. Gives the count carried, for the log.
  */
 function carry(who: string, parent: string | undefined, deliver: Delivery[]) {
@@ -152,8 +153,10 @@ export function hostHooks(on: On) {
     // Not awaited: a run on a change takes as long as the tests; the agent works on meanwhile.
     $.clock.after(0, () => void placeOf($, who).then(p => report($, who, who === MAIN ? undefined : p.cwd ?? e.cwd, p.parent, fired),
       (x: Error) => log(procOf($), `error: ${x.message}`)));
-    if (!q.worker.length) return r;
-    return { ...r, additionalContext: [...r.additionalContext ?? [], ...q.worker.splice(0).map(t => `loopkit: ${t}`)] };
+    // A subagent's turn end is its end: its lines as orchestrator ride on its next tool result too.
+    const lines = [...q.worker.splice(0), ...who === MAIN ? [] : q.orchestrator.splice(0)];
+    if (!lines.length) return r;
+    return { ...r, additionalContext: [...r.additionalContext ?? [], ...lines.map(t => `loopkit: ${t}`)] };
   });
 }
 
