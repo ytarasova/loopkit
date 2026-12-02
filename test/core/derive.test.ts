@@ -136,7 +136,7 @@ test("state: a person's review outranks a model's, for the line and for the iter
   const s = await k.lk.state();
   expect(s.lines[0]!.status).toBe("delivered");
   expect(s.iterations[0]!.own).toBe("clean");
-  expect(s.offCourse.join("\n")).toContain("d1");                       // the disagreement stays visible
+  expect(s.offCourse.map(o => o.text).join("\n")).toContain("d1");                       // the disagreement stays visible
   await k.lk.modelReview();                                              // a later model review does not overrule the person
   expect((await k.lk.state()).lines[0]!.status).toBe("delivered");
   k.files.set("spec.md", "v2");                                          // but the person judged v1
@@ -200,15 +200,32 @@ test("state: a decision an agent recorded shows under Needs you until a person r
   await k.person.decide("d1", "agreed", "fine");
   expect((await k.lk.state()).needsYou.join("\n")).not.toContain("email first");
 });
+test("state: an agent's decision about an iteration leaves Needs you once that iteration closes; approval names the owner's command", async () => {
+  const k = kit();
+  await k.lk.newItem("Ship the thing", ["one"]);
+  const it = await k.lk.startIteration("part");
+  await k.lk.decide(it.id, "email first", "the sms vendor is slow");
+  const s = await k.lk.state();
+  expect(s.needsYou.join("\n")).toContain("email first; the owner may confirm or overturn it");
+  expect(s.needsYou[0]).toBe(`the outcome is not approved (version ${s.outcome.id}): the owner runs loopkit item approve --version ${s.outcome.id}; an agent cannot`);
+  await k.lk.closeIteration("not-used", "dropped");
+  expect((await k.lk.state()).needsYou.join("\n")).not.toContain("email first");
+});
+test("state: Off course is newest first", async () => {
+  const k = await item();
+  k.files.set("spec.md", "v1"); await k.lk.addEvidence("spec.md");
+  for (const x of ["older extra", "newer extra"]) { k.world.answer = says({}, { extras: [x] }); await k.lk.startIteration(x); k.files.set(`${x}.md`, "v1"); await k.lk.addEvidence(`${x}.md`); await k.lk.modelReview(); }
+  expect((await k.lk.state()).offCourse.map(o => o.text)).toEqual([expect.stringContaining("newer extra"), expect.stringContaining("older extra")]);
+});
 test("state: the same findings three times running show under Off course", async () => {
   const k = await item();
   k.files.set("spec.md", "v1"); await k.lk.addEvidence("spec.md");
   k.world.answer = says({}, { findings: ["the id format is wrong"] });
   for (let i = 0; i < 2; i++) await k.lk.modelReview();
   const id = (await root(k)).iteration.id;
-  expect((await k.lk.state()).offCourse.join("\n")).not.toContain(id);
+  expect((await k.lk.state()).offCourse.map(o => o.text).join("\n")).not.toContain(id);
   await k.lk.modelReview();
-  expect((await k.lk.state()).offCourse.join("\n")).toContain(id);
+  expect((await k.lk.state()).offCourse.map(o => o.text).join("\n")).toContain(id);
 });
 test("state: a later model review saying not-yet does not revoke an earlier delivered", async () => {
   const k = await item();

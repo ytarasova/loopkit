@@ -1,4 +1,5 @@
 import { afterAll, expect, test } from "bun:test";
+import { brief } from "../../src/core/brief";
 import { runCommand } from "../../src/core/commands";
 import { AGENT, kit, PERSON, says } from "../support/kit";
 import { removeTempRepos, tempRepo } from "../support/repo";
@@ -70,4 +71,73 @@ test("brief: open findings and unchecked judgements are newest first together", 
   await k.lk.check();
   const text = await k.lk.brief();
   expect(text.indexOf("cannot check: vcs")).toBeLessThan(text.indexOf("the older finding"));
+});
+
+test("brief: with only the root open, nothing is planned: the lines not delivered and how to start one", async () => {
+  const k = kit();
+  await k.lk.newItem("Ship the thing\nand more", ["one", "two"]);
+  const s = await k.lk.state(), root = s.iterations[0]!.iteration.id;
+  const text = await k.lk.brief();
+  expect(text.split("\n")[0]).toBe("# Ship the thing: not done");                        // the ask's first line, not the item id
+  expect(text).toContain(`Next: nothing planned in the records. Not-yet lines: d1, d2. Start one with \`loopkit iter start <title> --parent ${root}\`.`);
+  expect(text).toContain(`the owner runs loopkit item approve --version ${s.outcome.id}; an agent cannot`);
+  expect(text).toContain("loopkit report                          the whole picture (from Task 10)");
+});
+
+test("brief: a part closed under the focus still shows the open iterations above it, and recently closed shows the why", async () => {
+  const k = kit();
+  await k.lk.newItem("Ship the thing", ["one"]);
+  const mid = await k.lk.startIteration("mid");
+  const leaf = await k.lk.startIteration("leaf");
+  const item = (await k.lk.focus()).item!;
+  // A close the gate would refuse, written straight to the store: the walk goes past it to the root.
+  await k.store.append(item, [{ kind: "close", iteration: mid.id, as: "done", why: "mid built", id: "c-mid", at: "", by: { kind: "agent", name: "x" }, links: [mid.id] }]);
+  const text = await k.lk.brief();
+  expect(text).toContain(`Focused: ${leaf.id} leaf`);
+  expect(text).toMatch(/ {2}under: i-\S+ Ship the thing/);
+  expect(text).toContain(`## Recently closed, done\n- ${mid.id} mid: mid built`);
+});
+
+test("brief: stale evidence and work judged unpinned are listed to look at again", async () => {
+  const k = kit();
+  await k.lk.newItem("Ship the thing", ["one"]);
+  k.files.set("spec.md", "v1"); await k.lk.addEvidence("spec.md");
+  k.world.unpinned = "uncommitted changes";
+  await k.lk.modelReview();
+  k.files.set("spec.md", "v2");
+  const text = await k.lk.brief();
+  expect(text).toMatch(/: stale: evidence judged here changed since; add it again/);
+  expect(text).toContain("model review judged unpinned work (uncommitted changes)");
+});
+
+test("brief: a judgement id the records do not hold is left out, not thrown on", async () => {
+  const k = kit();
+  await k.lk.newItem("Ship the thing", ["one"]);
+  k.files.set("spec.md", "v1"); await k.lk.addEvidence("spec.md");
+  k.world.answer = says({}, { findings: ["a finding"] });
+  await k.lk.modelReview();
+  const s = await k.lk.state(), records = await k.records();
+  expect(() => brief(s, records.filter(r => r.kind !== "judgement"), s.iterations[0]!.iteration.id)).not.toThrow();
+});
+
+test("brief: every section full past its cap stays within 150 lines and keeps the commands", async () => {
+  const k = kit();
+  await k.lk.newItem(Array.from({ length: 12 }, (_, i) => `ask line ${i}`).join("\n"), Array.from({ length: 22 }, (_, i) => `line ${i}`));
+  for (let i = 0; i < 11; i++) await k.lk.decide(`thing ${i}`, "x", "y");
+  for (let i = 0; i < 9; i++) { await k.lk.startIteration(`dropped ${i}`); await k.lk.closeIteration("not-used", "no"); }
+  k.world.answer = says({});
+  for (let i = 0; i < 6; i++) {
+    await k.lk.startIteration(`done ${i}`); k.files.set(`done${i}.md`, "v1"); await k.lk.addEvidence(`done${i}.md`);
+    expect((await k.lk.closeIteration("done", "built")).closed).toBeDefined();
+  }
+  k.world.unpinned = "uncommitted changes";
+  for (let i = 0; i < 9; i++) {                                         // a chain, each under the last
+    await k.lk.startIteration(`deep ${i}`); k.files.set(`deep${i}.md`, "v1"); await k.lk.addEvidence(`deep${i}.md`);
+    k.world.answer = says({}, { findings: [`finding ${i}a`, `finding ${i}b`], extras: [`extra ${i}`] });
+    await k.lk.modelReview();
+  }
+  const text = await k.lk.brief();
+  expect(text.split("\n").length).toBeLessThanOrEqual(150);
+  for (const p of ["… (loopkit item show)", "- … 2 more: loopkit trace", "more across", "- … 3 more: loopkit report (from Task 10)",
+    "- … 1 more: loopkit iter list", "- … 1 more: loopkit trace", "loopkit iter close --done"]) expect(text).toContain(p);
 });

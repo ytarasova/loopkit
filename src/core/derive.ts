@@ -12,7 +12,8 @@ export type State = { outcome: Outcome; lines: LineState[]; iterations: IterStat
   decisions: Decision[];                                                  // oldest first, the author in `by`
   findings: { iteration: string; judgement: string; text: string }[];     // open findings of counted judgements, newest first
   notUsed: { iteration: Iteration; why: string }[];                       // closed not-used, with the close's why
-  done: boolean; offCourse: string[]; needsYou: string[];
+  done: boolean; offCourse: { iteration: string; text: string }[];         // newest first, by the judgement's position
+  needsYou: string[];
   numbers: { delivered: number; total: number; rework: { notUsed: number; findingRounds: number }; hours: number; costUsd: number } };
 export type Now = { hashes: Map<string, string | null>;   // keyed by evidence record id: that evidence's hash now
   floor?: string; skipped: number; at: Date };
@@ -115,26 +116,30 @@ export function derive(records: LkRecord[], now: Now): State {
   });
 
   const title = (id: string) => `${id} ${states.get(id)?.iteration.title ?? ""}`;
+  const off = (j: Judgement, text: string) => ({ at: at(j.id), iteration: j.iteration, text });
   const offCourse = [
-    ...counted.filter(j => j.judge.kind === "model").flatMap(j => j.extras.map(x => `${title(j.iteration)}: unasked: ${x}`)),
-    ...counted.flatMap(j => j.lines.filter(s => s.says === "contradicted").map(s => `${s.id} contradicted by ${judge(j)} on ${title(j.iteration)}`)),
+    ...counted.filter(j => j.judge.kind === "model").flatMap(j => j.extras.map(x => off(j, `${title(j.iteration)}: unasked: ${x}`))),
+    ...counted.flatMap(j => j.lines.filter(s => s.says === "contradicted").map(s => off(j, `${s.id} contradicted by ${judge(j)} on ${title(j.iteration)}`))),
     ...[...used].flatMap(id => {
       const by = new Map<string, Judgement[]>();
       for (const j of judgements) if (j.iteration === id) by.set(`${j.judge.kind}\n${j.judge.name}`, [...by.get(`${j.judge.kind}\n${j.judge.name}`) ?? [], j]);
       return [...by.values()].flatMap(js => {
         const three = js.slice(-3);
         const same = three.length === 3 && three[0]!.findings.length > 0 && three.every(j => j.findings.join("\n") === three[0]!.findings.join("\n"));
-        return same ? [`${title(id)}: ${judge(three[0]!)} gave the same findings three times running`] : [];
+        return same ? [off(three[2]!, `${title(id)}: ${judge(three[0]!)} gave the same findings three times running`)] : [];
       });
     }),
-  ];
+  ].sort((a, b) => b.at - a.at).map(({ iteration, text }) => ({ iteration, text }));
 
   const lastPerson = records.findLastIndex(r => r.by.kind === "person");
   const floorRun = records.findLast((r): r is Judgement => r.kind === "judgement" && r.judge.kind === "check" && r.floor !== undefined);
   const needsYou = [
-    ...(o.approved ? [] : [`the outcome is not approved (version ${o.id})`]),
-    ...decisions.filter(d => at(d.id) > lastPerson && d.by.kind === "agent")
-      .map(d => `decision ${d.id} by ${d.by.name} about ${d.about}: ${d.what}`),
+    ...(o.approved ? [] : [`the outcome is not approved (version ${o.id}): the owner runs loopkit item approve --version ${o.id}; an agent cannot`]),
+    // An agent's decision since a person last recorded anything, while the iteration it is about is open: the one it
+    // is about or links, else the root.
+    ...decisions.filter(d => at(d.id) > lastPerson && d.by.kind === "agent"
+      && open.has([d.about, ...d.links].find(x => states.has(x)) ?? iterations[0]?.iteration.id ?? ""))
+      .map(d => `decision ${d.id} by ${d.by.name} about ${d.about}: ${d.what}; the owner may confirm or overturn it`),
     ...(floorRun && floorRun.floor !== now.floor
       && !decisions.some(d => at(d.id) > at(floorRun.id) && d.about === "floor") ? ["the floor changed"] : []),
     ...(now.skipped ? [`${now.skipped} unreadable records`] : []),
