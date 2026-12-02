@@ -67,9 +67,9 @@ test("review: a person's second answer on the same state is taken, not skipped",
   const again = await k.person.personReview([], ["d1"]);
   expect(again).toMatchObject({ status: "clean", judge: { kind: "person", name: "review" } });
 });
-test("review: a person-review floor row is not run by a trigger, nor by an agent's ask", async () => {
+test("review: a person-review blueprint row is not run by a trigger, nor by an agent's ask", async () => {
   const { k } = await reviewed();
-  k.files.set(".loopkit/config.json", JSON.stringify({ floor: [{ name: "said", uses: "person-review", on: ["close"], with: { findings: [], delivered: [], contradicted: [] } }] }));
+  k.files.set(".loopkit/blueprint.json", JSON.stringify({ verification: [{ name: "said", uses: "person-review", on: ["close"], with: { findings: [], delivered: [], contradicted: [] } }] }));
   k.world.answer = says({ d1: "delivered" });
   expect(await k.lk.run("said")).toEqual([]);
   expect((await k.lk.closeIteration("done", "written")).closed).toBeDefined();
@@ -152,7 +152,7 @@ test("iter close: with no evidence a person's clean judgement does not close it"
 });
 test("iter close: a check in findings keeps it open whatever the reviews say", async () => {
   const { k } = await reviewed();
-  k.files.set(".loopkit/config.json", JSON.stringify({ checks: [{ name: "tests", tool: "fake", run: ["t"], when: ["src/**"] }], model: { argv: [] } }));
+  k.files.set(".loopkit/blueprint.json", JSON.stringify({ checks: [{ name: "tests", tool: "fake", run: ["t"], when: ["src/**"] }], model: { argv: [] } }));
   k.files.set("src/a.ts", "1");
   k.world.run = { code: 1, stdout: "(fail) adds", stderr: "", timedOut: false };
   await k.person.personReview([], ["d1"]);
@@ -225,7 +225,7 @@ test("agent-cli: codex exec --json events are read: the last agent message is th
 // Fix round 1.
 test("iter close: a person's judgement stands though the gate's check runs again on the same working state", async () => {   // R-P5
   const { k } = await reviewed();
-  k.files.set(".loopkit/config.json", JSON.stringify({ checks: [{ name: "tests", tool: "fake", run: ["t"], when: ["src/**"] }], model: { argv: [] } }));
+  k.files.set(".loopkit/blueprint.json", JSON.stringify({ checks: [{ name: "tests", tool: "fake", run: ["t"], when: ["src/**"] }], model: { argv: [] } }));
   k.files.set("src/a.ts", "1");
   await k.person.personReview([], ["d1"]);
   k.world.answer = says({ d1: "contradicted" });

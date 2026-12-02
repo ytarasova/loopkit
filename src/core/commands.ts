@@ -22,7 +22,7 @@ const USAGE = `loopkit commands. A <${PATH_WORD.word}> is ${PATH_WORD.means}:
   iter list
   evidence add <address> [--note <text>]
   check                        (exits 1 any findings, else 2 any unchecked, else 0)
-  run <row>                    (one floor row, asked for; exits as check does)
+  run <row>                    (one blueprint row, asked for; exits as check does)
   fire <trigger> [--paths <a,b>] [--steps <n>]   (what a host reports: turn-end, change, steps or any name; prints
                                the judgements and what goes to whom as JSON, { judged, deliver }; exits 0 once fired)
   review --model               (exits 1 findings, 2 unchecked, else 0)

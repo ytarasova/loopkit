@@ -11,11 +11,11 @@ const fake = (over: Partial<Module> = {}): Module => ({
   run: async (_ports, scope) => ({ status: "findings", findings: [{ text: `seen ${scope.fired.on}` }], evidence: [] }),
   ...over,
 });
-const blueprint = (rows: unknown[]) => JSON.stringify({ floor: rows });
+const blueprint = (rows: unknown[]) => JSON.stringify({ verification: rows });
 
 test("module: a fake module registered in a test runs through loopkit run, with no core edit", async () => {
   const k = kit({ modules: [...CORE_MODULES, fake()] });
-  k.files.set(".loopkit/config.json", blueprint([{ name: "faked", uses: "fake", on: ["close"] }]));
+  k.files.set(".loopkit/blueprint.json", blueprint([{ name: "faked", uses: "fake", on: ["close"] }]));
   await k.lk.newItem("ask", ["one"]);
   const r = await runCommand(k.lk, ["run", "faked"]);
   expect(r).toMatchObject({ code: 1, text: "faked: not verified\n  seen ask" });
@@ -32,7 +32,7 @@ test("module: a module that appends a record itself is refused; only the runner 
     await ports.store.append(scope.item, []);
     return { status: "clean", findings: [], evidence: [] };
   } })] });
-  k.files.set(".loopkit/config.json", blueprint([{ name: "sneaky", uses: "fake" }]));
+  k.files.set(".loopkit/blueprint.json", blueprint([{ name: "sneaky", uses: "fake" }]));
   await k.lk.newItem("ask", ["one"]);
   const before = (await k.records()).length;
   const [j] = await k.lk.run("sneaky");
@@ -52,7 +52,7 @@ test("module: the close gate fires the close trigger; the judgements it writes s
 // Derive rules 2 to 4 (fable-spec §8), each planted where the old rule gives the other answer.
 const watched = async () => {
   const k = kit();
-  k.files.set(".loopkit/config.json", blueprint([{ name: "watch", uses: "review", with: { angle: "watch" }, on: ["close"] }]));
+  k.files.set(".loopkit/blueprint.json", blueprint([{ name: "watch", uses: "review", with: { angle: "watch" }, on: ["close"] }]));
   await k.lk.newItem("ask", ["one"]);
   return k;
 };
@@ -87,7 +87,7 @@ test("derive rule 4: a row that judged the working state is not stale when evide
   const state: Module = fake({ name: "state", judge: "model", sees: tree,
     async run(ports) { return { status: "clean", findings: [], evidence: await tree(ports) }; } });
   const k = kit({ modules: [...CORE_MODULES, state] });
-  k.files.set(".loopkit/config.json", blueprint([{ name: "diff", uses: "state" }]));
+  k.files.set(".loopkit/blueprint.json", blueprint([{ name: "diff", uses: "state" }]));
   await k.lk.newItem("ask", ["one"]);
   const [j] = await k.lk.run("diff");
   k.files.set("notes.md", "n");                                // the working state moves: its judgement is stale
@@ -102,7 +102,7 @@ const checkRow = (name: string, when: string[]) => ({ name, tool: "fake", run: [
 test("runner: a triggered run and a hand run of one row write the same judgement, but for its trigger, id and time", async () => {   // d11
   const fixture = async () => {
     const k = kit();
-    k.files.set(".loopkit/config.json", JSON.stringify({ checks: [checkRow("tests", ["src/**"])] })); k.files.set("src/a.ts", "1");
+    k.files.set(".loopkit/blueprint.json", JSON.stringify({ checks: [checkRow("tests", ["src/**"])] })); k.files.set("src/a.ts", "1");
     k.world.run = { code: 1, stdout: "(fail) adds", stderr: "", timedOut: false };
     await k.lk.newItem("ask", ["one"]);
     return k;
@@ -119,9 +119,9 @@ test("runner: a triggered run and a hand run of one row write the same judgement
   expect((await byTrigger.records()).findLast(x => x.kind === "judgement")).toMatchObject({ trigger: "turn-end", judge: { name: "tests" }, status: "findings" });
 });
 
-test("floor: a malformed row stands turn after turn while the work moves: written once, never 'same failure'", async () => {   // review I2
+test("blueprint: a malformed row stands turn after turn while the work moves: written once, never 'same failure'", async () => {   // review I2
   const k = kit();
-  k.files.set(".loopkit/config.json", JSON.stringify({ checks: [checkRow("tests", ["src/**"]), { name: "lint", tool: "fake", run: [], when: [] }] }));
+  k.files.set(".loopkit/blueprint.json", JSON.stringify({ checks: [checkRow("tests", ["src/**"]), { name: "lint", tool: "fake", run: [], when: [] }] }));
   await k.lk.newItem("ask", ["one"]);
   const lint = async () => (await k.records()).filter(r => r.kind === "judgement" && r.judge.name === "lint").length;
   const counts = [];
@@ -130,9 +130,9 @@ test("floor: a malformed row stands turn after turn while the work moves: writte
   expect((await k.lk.state()).offCourse.map(o => o.text).join("\n")).not.toContain("same failure");
 });
 
-test("floor: a check row whose when stops matching is history: the close passes, as before", async () => {   // review I3
+test("blueprint: a check row whose when stops matching is history: the close passes, as before", async () => {   // review I3
   const k = kit();
-  k.files.set(".loopkit/config.json", JSON.stringify({ checks: [checkRow("unit", ["src/**"]), checkRow("docs", ["docs/**"])] }));
+  k.files.set(".loopkit/blueprint.json", JSON.stringify({ checks: [checkRow("unit", ["src/**"]), checkRow("docs", ["docs/**"])] }));
   k.files.set("src/a.ts", "1"); k.files.set("docs/a.md", "1");
   await k.lk.newItem("ask", ["one"]);
   await k.lk.startIteration("part");
@@ -143,10 +143,10 @@ test("floor: a check row whose when stops matching is history: the close passes,
   expect(await k.lk.closeIteration("done", "built")).toMatchObject({ findings: [] });
 });
 
-test("floor: one done-when review per close: the row named review; another row doing it is refused; a watch is its own", async () => {   // review M3
+test("blueprint: one done-when review per close: the row named review; another row doing it is refused; a watch is its own", async () => {   // review M3
   const reviews = async (rows: unknown[]) => {
     const k = kit();
-    k.files.set(".loopkit/config.json", blueprint(rows));
+    k.files.set(".loopkit/blueprint.json", blueprint(rows));
     await k.lk.newItem("ask", ["one"]);
     k.files.set("spec.md", "v1"); await k.lk.addEvidence("spec.md");
     await k.lk.closeIteration("done", "written");
@@ -165,7 +165,7 @@ test("floor: one done-when review per close: the row named review; another row d
 
 test("runner: a module past its time is unchecked with the reason; nothing hangs", async () => {   // review M10
   const k = kit({ modules: [...CORE_MODULES, fake({ run: () => new Promise(() => {}) })] });
-  k.files.set(".loopkit/config.json", blueprint([{ name: "slow", uses: "fake", with: { timeoutMs: 20 } }]));
+  k.files.set(".loopkit/blueprint.json", blueprint([{ name: "slow", uses: "fake", with: { timeoutMs: 20 } }]));
   await k.lk.newItem("ask", ["one"]);
   expect(await k.lk.run("slow")).toMatchObject([{ status: "unchecked", findings: ["slow: timed out after 20 ms"] }]);
 });

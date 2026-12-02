@@ -48,7 +48,7 @@ const resultJson: Reader = r => {
   return { status: x.status, findings: x.findings as (string | Finding)[] };
 };
 
-/** One reader per check tool, keyed by the name a floor row gives in `with.tool`. A second tool is one more key. */
+/** One reader per check tool, keyed by the name a blueprint row gives in `with.tool`. A second tool is one more key. */
 export const readers = { "bun-test": bunTest, "exit-code": exitCode, "result-json": resultJson } satisfies Record<string, Reader>;
 
 /**

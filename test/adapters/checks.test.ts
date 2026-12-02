@@ -37,8 +37,8 @@ test("bun-test: the tool connector is healthy where bun runs and says why where 
   const missing: Proc = { run: async () => ({ code: 127, stdout: "", stderr: "bun: not found", timedOut: false }) };
   expect(await toolConnectors(missing)[0]!.check()).toEqual({ ok: false, detail: "bun is not installed: bun: not found" });
 });
-test("loopkit's own floor: one bun-test row over the engine's paths, five minutes at most", async () => {
-  const c = parseConfig(await Bun.file(".loopkit/config.json").text());
+test("loopkit's own blueprint: one bun-test row over the engine's paths, five minutes at most", async () => {
+  const c = parseConfig(await Bun.file(".loopkit/blueprint.json").text());
   expect(c.unreadable).toBeUndefined();
   expect(c.checks).toEqual([{ name: "engine-tests", tool: "bun-test", run: ["bun", "test"], when: ["src/**", "test/**", "mod/**", "package.json"], timeoutMs: 300000 }]);
   expect(Object.keys(readers)).toContain(c.checks[0]!.tool);

@@ -11,7 +11,7 @@ export declare const PATH: RegExp;
 export declare function paths(records: LkRecord[]): Map<string, string>;
 /**
  * The stored id an input names: a stored id, a path, or a done-when line's id. Undefined when the input is not a path at
- * all (the caller decides: a decision may be about "floor"); a path that names nothing throws, naming the nearest
+ * all (the caller decides: a decision may be about "blueprint"); a path that names nothing throws, naming the nearest
  * prefix that exists.
  */
 export declare function resolve(records: LkRecord[], input: string): string | undefined;

@@ -37,15 +37,15 @@ export type Loopkit = {
   closeIteration(as: "done" | "not-used", why: string, id?: string): Promise<{ closed?: Close; findings: string[] }>;
   iterations(): Promise<{ iteration: Iteration; closed?: Close; used: boolean }[]>;   // oldest first
   addEvidence(address: string, note?: string): Promise<Evidence>;   // on the focused iteration; the note is stored in the record's why
-  doctor(): Promise<Doctor>;   // each connector, module and floor row's health, then the focused work item's authorship coverage
-  // Each check row of the floor whose `when` matches a changed path, judged on the whole working state. A check delivers
+  doctor(): Promise<Doctor>;   // each connector, module and blueprint row's health, then the focused work item's authorship coverage
+  // Each check row of the blueprint whose `when` matches a changed path, judged on the whole working state. A check delivers
   // no done-when line: it gates its iteration. No work item, no config, or no row to run gives [] and writes nothing.
   check(): Promise<Judgement[]>;
-  // One floor row by its name, asked for (the trigger `ask`), through the same call as every trigger. [] when none ran.
+  // One blueprint row by its name, asked for (the trigger `ask`), through the same call as every trigger. [] when none ran.
   run(row: string): Promise<Judgement[]>;
   // A trigger a host reports (turn-end, change, steps, or any name), on the focus: each engaged row's judgement now,
   // what goes to whom (deliver.ts), and whether any row ran now. None focused: nothing judged.
-  // unread: work items whose floor acceptances could not be read (each with why), for the host to log.
+  // unread: work items whose blueprint acceptances could not be read (each with why), for the host to log.
   fire(f: Omit<Fired, "at" | "asked">): Promise<{ judged: Judgement[]; deliver: Delivery[]; ran: boolean; unread?: string[] }>;
   // The orchestrator's lines when they are carried: of the orchestrator deliveries `told` (as fire gave them, in paths),
   // the latest state per (iteration, row), from the records now (deliver.ts forOrchestrator). [] with none focused.

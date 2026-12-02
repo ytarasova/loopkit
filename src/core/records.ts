@@ -13,21 +13,26 @@ export type Evidence = Base & { kind: "evidence"; iteration: string; what: strin
   version?: string; provenance?: { source: string; note: string; wrote?: "agent" | "human" } | "unchecked" };   // what, version, provenance are filled by the adapter; wrote is who the source says wrote it
 export type Says = { id: string; says: "delivered" | "not-yet" | "contradicted" };
 export type Judgement = Base & { kind: "judgement"; iteration: string;
-  judge: { kind: JudgeKind; name: string };   // name: the floor row's (old person reviews say "person review": rowName reads it)
+  judge: { kind: JudgeKind; name: string };   // name: the blueprint row's (old person reviews say "person review": rowName reads it)
   status: "clean" | "findings" | "unchecked";
   findings: (string | Finding)[];             // read through findingsOf; a finding with only its text is stored as the text
   evidence: string[];                         // evidence record ids
   lines: Says[]; extras: string[];
   unpinned?: string;      // the adapter's words when the evidence was not at a fixed version, e.g. "uncommitted changes"
-  floor?: string;         // hash of the floor config at the run
+  blueprint?: string;   // hash of the blueprint at the run (old records say `floor`: blueprintOf reads either)
+  floor?: string;          // the old name of `blueprint`; never written now
   startedBy?: "agent" | "person" | "loopkit";   // judgements loopkit records: the kind of actor who started the run
   trigger?: string;       // what started the run; absent reads as "ask"
   mode?: "observe";       // taken in observe; absent is enforce
   ms: number; costUsd?: number };
 /** A judgement's findings, each as a Finding: an old one, stored as text, is `{ text }`. */
 export const findingsOf = (j: Pick<Judgement, "findings">): Finding[] => j.findings.map(f => typeof f === "string" ? { text: f } : f);
-/** The floor row a judgement answers: its judge's name; a person's review recorded as "person review" answers "review". */
-export const rowName = (j: Pick<Judgement, "judge">) => j.judge.kind === "person" && j.judge.name === "person review" ? "review" : j.judge.name;
+/** The blueprint row a judgement answers: its judge's name; a person's review recorded as "person review" answers "review". */
+export const rowName = (j: Pick<Judgement, "judge">) => j.judge.kind === "person" && j.judge.name === "person review" ? "review" : j.judge.name === "floor" ? "blueprint" : j.judge.name;
+/** The hash of the blueprint a judgement ran under: new records say `blueprint`, old ones `floor`. */
+export const blueprintOf = (j: Pick<Judgement, "blueprint" | "floor">) => j.blueprint ?? j.floor;
+/** The subject of a decision as read: an old record about `floor` is about `blueprint`; records are never rewritten. */
+export const subjectOf = (about: string) => about === "floor" ? "blueprint" : about;
 /**
  * A judgement's status as it counts for status, the close and rework (spec §8 rule 6): findings of which none is
  * important count as clean. An old finding, with no severity, is important.
@@ -45,7 +50,7 @@ export function baselines(records: LkRecord[]): Set<string> {
  * The standing subjects (spec §8 rule 7): a decision about one by anyone but a person stays under Needs you until a
  * person's decision about the same subject follows it, whatever its iteration's state.
  */
-export const STANDING = ["floor", "store", "identity", "approval"];
+export const STANDING = ["blueprint", "store", "identity", "approval"];
 export type Decision = Base & { kind: "decision"; about: string; what: string };
 // corrects: a usage record of the same item whose costUsd this one withdraws (records are only added, so a wrong one
 // is never edited). A withdrawal says why: in its own `why`, or in a decision about either record.

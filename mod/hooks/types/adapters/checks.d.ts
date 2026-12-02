@@ -1,5 +1,5 @@
 import type { Connector, Proc, Reader } from "../core/ports";
-/** One reader per check tool, keyed by the name a floor row gives in `with.tool`. A second tool is one more key. */
+/** One reader per check tool, keyed by the name a blueprint row gives in `with.tool`. A second tool is one more key. */
 export declare const readers: {
     "bun-test": Reader;
     "exit-code": Reader;

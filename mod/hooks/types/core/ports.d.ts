@@ -56,6 +56,7 @@ export interface Artifacts {
     }): Promise<{
         text: string;
         hash: string;
+        note?: string;
     } | null | undefined>;
     base(): Promise<string | undefined>;
     text(path: string): Promise<string | null>;

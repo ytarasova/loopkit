@@ -14,17 +14,17 @@ calls those scripts keeps the 0.14 copy it has until then.
 - Done is derived: a line is delivered by a review that says so on evidence that has not moved since; a check gates
   its iteration and never delivers a line; your review outranks the model's on what you looked at; an iteration
   closes done only when its checks and review are clean; the root only with every line delivered.
-- `loopkit check` runs the floor's rows from `.loopkit/config.json` on the whole working state; `review --model` asks
+- `loopkit check` runs the blueprint's rows from `.loopkit/blueprint.json` on the whole working state; `review --model` asks
   an agent CLI to judge the evidence; `review --person` records yours. Anything unknown is unchecked, never clean.
-- Needs you lists what only the owner can settle: the outcome not approved, an agent's decision, the floor changed with
+- Needs you lists what only the owner can settle: the outcome not approved, an agent's decision, the blueprint changed with
   no decision (it holds through later checks until you decide), a turn charged over the cost bound, and (the scope
   guard) unasked work a review found on an open iteration, one question per iteration: add a done-when line or drop it.
 - `brief`, `trace` and `report` (Markdown, `--summary` for a PR body, `--json`, and `--html`: one page that loads
   nothing). The four numbers say what they count: time since the first record, cost recorded.
 - Git AI provenance: who wrote each commit added as evidence, an agent or a person; only derived facts are stored.
-- `loopkit doctor`: each connector and module's health, and each floor row with its module, triggers, mode and health.
-- Checks and reviews are floor rows of modules (`check`, `review`, `person-review`). `.loopkit/config.json` takes a
-  `floor` list of rows, `{ name, uses, when, on, mode, with }`; the old `checks` list still reads, as `check` rows on
+- `loopkit doctor`: each connector and module's health, and each blueprint row with its module, triggers, mode and health.
+- Checks and reviews are blueprint rows of modules (`check`, `review`, `person-review`). `.loopkit/blueprint.json` takes a
+  `verification` list of rows, `{ name, uses, when, on, mode, with }`; the old `checks` list still reads, as `check` rows on
   turn end and close, and a `review` row on close is implied unless a row has that name (the done-when review is that
   row's alone; a second row doing it is refused). One
   runner fires every row by the same rules: an unknown module, an unmet need, a throw or a run past its time is
@@ -38,8 +38,8 @@ calls those scripts keeps the 0.14 copy it has until then.
   standing; only the `review` row judges a join; a row that judged the working state is stale only when that state
   moved, not when evidence is added. Your review is recorded under the row it answers, `review`; reviews recorded as
   "person review" read the same.
-- Changed with the floor rows: a missing connector a row needs (a store, a process runner, the model) makes each row
-  unchecked with `<row>: <kind>: …`, where it was one `floor` judgement ("cannot check: …"), and the model review's
+- Changed with the blueprint rows: a missing connector a row needs (a store, a process runner, the model) makes each row
+  unchecked with `<row>: <kind>: …`, where it was one `blueprint` judgement ("cannot check: …"), and the model review's
   reason reads `review: model: …` (was "cannot review: model: …"); with no model connector the review says so before
   it says "nothing to review". `doctor` shows two more connectors, `tool exit-code` and `tool result-json` (always
   healthy: they read whatever program the row runs), and the `person-review` module.
@@ -53,7 +53,7 @@ calls those scripts keeps the 0.14 copy it has until then.
   `debounceMs`), `steps` (with `every`), `commit` or any name a host fires. `loopkit fire <trigger> [--paths a,b]
   [--steps n]` reports one and prints `{ judged, deliver }` as JSON. A row runs once at a time on an iteration (one
   worker, one folder, per iteration), within one process; triggers meanwhile fold into one more run after it; a
-  trigger no row lists runs no row and adds no record: to know the floor in use it reads the blueprints (git keeps the
+  trigger no row lists runs no row and adds no record: to know the blueprint in use it reads the blueprints (git keeps the
   working one's object), lists the work items (one `for-each-ref`), and reads the records only of items written since
   a firing last looked (a local cache under the git common dir). A trigger whose settings are not usable refuses its row alone. What goes to
   whom is worked out from the records: findings that changed go to the worker of that iteration; clean again (after
@@ -63,27 +63,27 @@ calls those scripts keeps the 0.14 copy it has until then.
   trigger to every check row; a style's own rows are read and refused as the blueprint's are; a style with nothing to
   apply to applies nothing. `doctor` lists the hosts in use and idle styles, shows each row's triggers and marks one
   none of them fires.
-- The floor a change cannot bend. **Changed:** the blueprint that judges a change is the last one a person accepted by
-  hash (`loopkit decide floor accept:<hash> --why <text>`), in any work item of the repo; the one at the work's base
-  (the merge-base with the default branch) only while none was ever accepted. The accepted floor lives in the records,
-  which a change does not edit, so editing `.loopkit/config.json` to drop or weaken a row changes nothing: the edit
-  shows as one Needs you row with what it changes, its hash and the command that accepts it, and the accepted floor
+- The blueprint a change cannot bend. **Changed:** the blueprint that judges a change is the last one a person accepted by
+  hash (`loopkit decide blueprint accept:<hash> --why <text>`), in any work item of the repo; the one at the work's base
+  (the merge-base with the default branch) only while none was ever accepted. The accepted blueprint lives in the records,
+  which a change does not edit, so editing `.loopkit/blueprint.json` to drop or weaken a row changes nothing: the edit
+  shows as one Needs you row with what it changes, its hash and the command that accepts it, and the accepted blueprint
   goes on judging (the model the review asks included). An agent's decision changes nothing. A new work item is judged
-  by the same accepted floor. With no `origin/HEAD` the base is the merge-base with `init.defaultBranch`, `main` or
+  by the same accepted blueprint. With no `origin/HEAD` the base is the merge-base with `init.defaultBranch`, `main` or
   `master` (never the branch the work is on); with none and nothing accepted, the working blueprint is used. `doctor`
-  says which. An accepted blueprint is kept under `refs/loopkit-local/floor/<hash>` from the moment the accept is
+  says which. An accepted blueprint is kept under `refs/loopkit-local/blueprint/<hash>` from the moment the accept is
   recorded (a hash no blueprint here has is refused); one that cannot be read is passed over, and Needs you says so and
-  what judges instead. doctor and the Needs you row name where the floor in use was accepted (`accepted in <item> as
-  <path>`). A work item whose records cannot be read is skipped, and doctor and `mod.log` name it. The old "floor
-  changed" flag clears on a person's decision about the floor, or an acceptance in any work item, after the change.
+  what judges instead. doctor and the Needs you row name where the blueprint in use was accepted (`accepted in <item> as
+  <path>`). A work item whose records cannot be read is skipped, and doctor and `mod.log` name it. The old "blueprint
+  changed" flag clears on a person's decision about the blueprint, or an acceptance in any work item, after the change.
 - Severity. A finding is important, a nit or pre-existing; one recorded before reads as important. Only important
   findings count for status, the close, rework and `check`'s exit code; nits and pre-existing findings are shown under
   their word in the brief, the report and the trace. A check row with findings is run once on the base tree (in a
   folder of its own, with the working folder's installed dependencies); a finding the base run has too is
   pre-existing (the same failure, by its text; an `exit-code` row names none, so its findings stay important). That base
-  run is recorded with the base tree as its evidence and is not run again for the same base and floor, even when it
+  run is recorded with the base tree as its evidence and is not run again for the same base and blueprint, even when it
   could not judge. The model review asks for a severity on each finding; "keeps failing" ignores nits and pre-existing.
-- Standing decisions. A decision about `floor`, `store`, `identity` or `approval` by anyone but a person stays under
+- Standing decisions. A decision about `blueprint`, `store`, `identity` or `approval` by anyone but a person stays under
   Needs you, whatever its iteration's state, until a person's decision about the same subject follows it. **Changed:**
   an agent's decision is answered only by a person's decision about that decision (for a standing subject, about the
   subject), no longer by any later record of a person's; a cost withdrawn by anyone but a person stays under Needs you
@@ -122,6 +122,12 @@ The report page, from the work before this release:
   course grouped by iteration. Search, a status filter, keyboard use, light and dark, phone width and print. Still one
   file that loads nothing; recorded text is drawn as text, never as markup.
 - `loopkit report --json` prints the view the page is drawn from.
+- The word "floor" is gone: the project's file is the blueprint, `.loopkit/blueprint.json`, and the judgement modules it
+  activates are the required verification (its list is `verification`). **Changed:** `loopkit decide blueprint
+  accept:<hash> --why <text>`; the old subject and list name still read, and the CLI takes the old subject as input.
+  A project with only `.loopkit/config.json` keeps working, and `doctor` suggests `git mv .loopkit/config.json
+  .loopkit/blueprint.json`; with both, `blueprint.json` wins and doctor says so. An accepted hash names content, so it
+  survives the rename. Records already written are never rewritten; they read as the same thing.
 
 ## 0.14.3
 

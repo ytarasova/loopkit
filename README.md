@@ -52,25 +52,27 @@ records should carry (never an email), or log in with `gh auth login` and your G
 | `item change --needs person <line> --why <text>` | Only your review delivers that line (`review --person --delivered <line>`); a model's "delivered" leaves it waiting on you, under Needs you, and it adds nothing to the ETA. `--needs any <line>` clears it, with a recorded decision about the line. |
 | `iter start <title>` / `iter close --done --why <text>` | Opens a part of the work; closing it runs its checks and a model review first, and refuses while either is not clean. |
 | `evidence add <address>` | Records what the work is: `commit:<rev>`, a file, a link, or `tree:` for the whole working state. |
-| `check`, `review --model`, `review --person` | The floor's checks, the model's review, your own review (which outranks the model's on what you looked at). |
-| `run <row>` | Asks for one row of the floor by its name, the same way a trigger runs it. |
+| `check`, `review --model`, `review --person` | The blueprint's checks, the model's review, your own review (which outranks the model's on what you looked at). |
+| `run <row>` | Asks for one row of the blueprint by its name, the same way a trigger runs it. |
 | `fire <trigger> [--paths a,b] [--steps n]` | Reports what happened, as a host does (`turn-end`, `change`, `steps`, or any name a row lists), and prints `{ judged, deliver }` as JSON: each row's judgement and what goes to whom. How a CI job, a cron line or another agent's hooks join. |
 | `brief`, `trace`, `report [--summary \| --json \| --html]` | What a fresh agent needs to continue; each line down to its evidence; the whole picture, for a PR body or as a page. |
 | `show <path>` | Opens one thing: what it is, the path up to its parent, and its parts, each by its path. |
-| `decide`, `focus`, `doctor` | Records a decision; moves the focus; shows each connector's, module's and floor row's health. |
+| `decide`, `focus`, `doctor` | Records a decision; moves the focus; shows each connector's, module's and blueprint row's health. |
 
-**The floor.** `.loopkit/config.json` is the project's blueprint. Its floor is a list of rows; each row engages a
+**The blueprint.** `.loopkit/blueprint.json` is the project's blueprint: the modules it activates, their evidence, their judgements and their triggers. Its `verification` list, the required verification, is a list of rows (an older blueprint may use the list's old name, which still reads); each row engages a
 module (`check` runs a program, `review` asks the model) and says when: `when` (path patterns), `on` (triggers:
 `close`, fired by loopkit itself; `turn-end`, `change` (with `debounceMs`), `steps` (with `every`) and `commit`, fired
 by a host such as the mod; any other name a host fires with `loopkit fire`; any row can be asked for with `run`),
 `mode`, and the module's settings in `with`:
 
 ```json
-{ "floor": [
+{ "verification": [
     { "name": "unit", "uses": "check", "when": ["src/**"], "on": ["turn-end", "close"],
       "with": { "tool": "bun-test", "run": ["bun", "test"], "timeoutMs": 300000 } },
     { "name": "review", "uses": "review", "on": ["close"] } ] }
 ```
+
+A project that still has `.loopkit/config.json` keeps working: it is read as before when `.loopkit/blueprint.json` does not exist, and `doctor` suggests `git mv .loopkit/config.json .loopkit/blueprint.json`. When both exist, `blueprint.json` is used, and doctor says so. A blueprint that was accepted keeps its hash through the rename, because the hash names the content. Decisions recorded under the old subject still read as decisions about the blueprint, and `loopkit decide` takes the old word as an alias.
 
 The older `checks` list still reads: each entry is a `check` row on `turn-end` and `close`. With no row named
 `review`, one is implied on `close`. The done-when review is that row's alone: the join of an iteration's parts,
@@ -89,32 +91,32 @@ refuses its row alone. `doctor` lists the hosts in use here (the CLI, and each h
 mod does at a session's start), shows each row's triggers, and marks one none of them fires. A style that finds nothing
 to apply to (tdd on a blueprint with no check rows) applies nothing; doctor says so: `style tdd: no check rows`.
 
-**The floor a change cannot bend.** The blueprint that judges your work is the last one a person accepted by its hash,
-`loopkit decide floor accept:<hash> --why <text>`, in any work item of this repo. That acceptance is a record, which
-your change does not edit. Editing `.loopkit/config.json`, to drop a failing row or to point the review at another
-model, changes nothing: the accepted floor goes on judging, and Needs you shows one row, `the working blueprint differs
-from the floor in use (drops engine-tests; hash 3f2a…)`, with the command that accepts it. Only a person's decision
-naming that hash makes it the floor (an agent's decision does not); a later edit is a new hash and asks again. A new
-work item is judged by the same accepted floor. Until a floor was ever accepted, the floor is the blueprint at your
+**The blueprint a change cannot bend.** The blueprint that judges your work is the last one a person accepted by its hash,
+`loopkit decide blueprint accept:<hash> --why <text>`, in any work item of this repo. That acceptance is a record, which
+your change does not edit. Editing `.loopkit/blueprint.json`, to drop a failing row or to point the review at another
+model, changes nothing: the accepted blueprint goes on judging, and Needs you shows one row, `the working blueprint differs
+from the blueprint in use (drops engine-tests; hash 3f2a…)`, with the command that accepts it. Only a person's decision
+naming that hash makes it the blueprint (an agent's decision does not); a later edit is a new hash and asks again. A new
+work item is judged by the same accepted blueprint. Until a blueprint was ever accepted, the one in use is the blueprint at your
 work's base: the merge-base with the default branch (`origin/HEAD`; with none, `init.defaultBranch`, else `main`, else
 `master`, never the branch your work is on). With no base either, the working blueprint is used. `doctor` says which
-on its `floor:` line. The model the review asks is the floor in use's too. An accepted blueprint is kept under
-`refs/loopkit-local/floor/<hash>` (never pushed) from the moment you accept it (a hash no blueprint here has is refused);
+on its `blueprint in use:` line. The model the review asks is the blueprint in use's too. An accepted blueprint is kept under
+`refs/loopkit-local/blueprint/<hash>` (never pushed) from the moment you accept it (a hash no blueprint here has is refused);
 one that cannot be read any more is passed over, and Needs you says so and what judges instead. doctor and the Needs
-you row say where the floor in use was accepted (`accepted in <item> as <path>`).
+you row say where the blueprint in use was accepted (`accepted in <item> as <path>`).
 
 **Important, nit, pre-existing.** Each finding has a weight. Only important ones block: they make a judgement count
 as findings for the status, the close, rework and `check`'s exit code. A nit, or a finding that was already there
 before your work, is shown under its word (`pre-existing: (fail) parses dates`) and blocks nothing. When a check row
 fails, loopkit runs the same row once on the base tree, in a folder of its own; a failure the base has too is
-pre-existing: the same failure, by its text. That base run is recorded and not repeated for the same base and floor,
+pre-existing: the same failure, by its text. That base run is recorded and not repeated for the same base and blueprint,
 even when it could not judge. An `exit-code` row names no failure (its findings are the code and the last lines), so
 its findings are always important and it gets no base run. The model review gives each
 finding its weight; a finding recorded before 0.15 reads as important.
 
-**Decisions that stand.** A decision about `floor`, `store`, `identity` or `approval` by an agent stays under Needs
-you, even after its iteration closes, until you record a decision about the same subject (to accept a floor an agent
-accepted, `loopkit decide floor accept:<hash>`). Any other decision an agent records waits there, while its iteration is
+**Decisions that stand.** A decision about `blueprint`, `store`, `identity` or `approval` by an agent stays under Needs
+you, even after its iteration closes, until you record a decision about the same subject (to accept a blueprint an agent
+accepted, `loopkit decide blueprint accept:<hash>`). Any other decision an agent records waits there, while its iteration is
 open, until you decide about that decision itself (`loopkit decide <its path> confirm --why <text>`); your other
 records, a decision about the same thing among them, do not answer it. A cost an agent withdraws waits there the same way.
 
@@ -198,7 +200,7 @@ GIT_AI_RELEASE_TAG=v1.7.7 bash install.sh
 
 `loopkit review --model`, and every `loopkit iter close --done`, asks a model to judge the iteration's evidence against
 the ask and the done-when lines. The model is an agent CLI run non-interactively, named by `model.argv` in
-`.loopkit/config.json`; the prompt is added as the last argument, or sent on stdin when it is over 100 KB. With no
+`.loopkit/blueprint.json`; the prompt is added as the last argument, or sent on stdin when it is over 100 KB. With no
 `model.argv`, every model review is `unchecked`.
 
 - **Claude Code**, with no tools and a spending cap per review:

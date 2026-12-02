@@ -128,8 +128,8 @@ const reachable = (repo: { sh: (c: string) => string }, glob: string) =>
 
 test("git-refs: after a check on untracked files, nothing reachable from refs/loopkit/* holds their content", async () => {
   const repo = await tempRepo();
-  repo.sh("git branch -m work");   // no default branch: no base, so the blueprint written here is the floor
-  repo.write(".loopkit/config.json", JSON.stringify({ checks: [{ name: "tests", tool: "bun-test", run: ["true"], when: ["src/**"] }], model: { argv: [] } }));
+  repo.sh("git branch -m work");   // no default branch: no base, so the blueprint written here is the blueprint
+  repo.write(".loopkit/blueprint.json", JSON.stringify({ checks: [{ name: "tests", tool: "bun-test", run: ["true"], when: ["src/**"] }], model: { argv: [] } }));
   repo.write("src/notes.txt", "an untracked scratch note\n");
   const lk = repoKit(repo.cwd);
   await lk.newItem("ask", ["one"]);

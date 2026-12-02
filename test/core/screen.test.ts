@@ -4,7 +4,7 @@ import { derive } from "../../src/core/derive";
 import type { LkRecord } from "../../src/core/records";
 import { ACTIVE_GAP_CAP_MS, briefScreen, eta, outcomeScreen, statusFacts, traceScreen, verification } from "../../src/core/screen";
 import * as W from "../../src/core/words";
-import { FLOOR, kit, PERSON, says } from "../support/kit";
+import { BLUEPRINT, kit, PERSON, says } from "../support/kit";
 import { removeTempRepos, tempRepo } from "../support/repo";
 import { repoKit } from "../support/repo-kit";
 
@@ -104,7 +104,7 @@ test("eta: none when every line left waits on a person, nothing is left, or fewe
 test("status: verified only from a check on the focused work's evidence now; else not verified", async () => {   // evidence identity
   const k = kit();
   await k.lk.newItem("ask", ["one"]);
-  k.files.set(".loopkit/config.json", FLOOR); k.files.set("src/a.ts", "1");
+  k.files.set(".loopkit/blueprint.json", BLUEPRINT); k.files.set("src/a.ts", "1");
   const said = async () => verification(await k.lk.status(), Date.parse("2026-12-01T01:00:00Z")).text;
   expect(await said()).toBe(W.NOT_VERIFIED);                                       // no check yet
   await k.lk.check();
@@ -122,10 +122,10 @@ test("status: verified only from a check on the focused work's evidence now; els
 
 test("status: a check run in another working copy counts as unchecked for this one", async () => {   // evidence identity
   const repo = await tempRepo();
-  repo.write(".loopkit/config.json", JSON.stringify({ checks: [{ name: "tests", tool: "bun-test",
+  repo.write(".loopkit/blueprint.json", JSON.stringify({ checks: [{ name: "tests", tool: "bun-test",
     run: ["sh", "-c", "echo ' 1 pass'; echo ' 0 fail'"], when: ["src/**"] }], model: { argv: [] } }));
   repo.write("src/a.ts", "1");
-  repo.sh("git add -A && git commit -q -m floor && git branch -m work");   // no default branch: no base, as this test is not about one
+  repo.sh("git add -A && git commit -q -m blueprint && git branch -m work");   // no default branch: no base, as this test is not about one
   const wt = `${repo.cwd}-wt`;
   repo.sh(`git worktree add -q ${wt} -b other`);
   const here = repoKit(repo.cwd), there = repoKit(wt);

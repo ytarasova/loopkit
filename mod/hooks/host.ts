@@ -175,7 +175,7 @@ async function fireIn($: $, who: string, parent: string | undefined, top: string
     const lk = loopkit(proc, await agent($));
     if (!(await lk.focus()).item) return void (quiet || await log(proc, `${at}: no work item is focused there; nothing judged`));
     const r = await lk.fire(x);
-    if (r.unread?.length) await log(proc, `${at}: work items not read for the floor in use: ${r.unread.join("; ")}`);
+    if (r.unread?.length) await log(proc, `${at}: work items not read for the blueprint in use: ${r.unread.join("; ")}`);
     if (quiet && !r.ran && !r.deliver.length) return;
     const n = await carry($, who, parent, top, r.deliver);
     const status = r.ran ? await redraw($) : "";

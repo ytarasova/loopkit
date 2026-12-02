@@ -1,7 +1,10 @@
 import type { Artifacts, Captured, Connector, Proc } from "../core/ports";
 
 type Found = Omit<Captured, "provenance">;
-const CONFIG = ".loopkit/config.json";
+const CONFIG = ".loopkit/blueprint.json", OLD_CONFIG = ".loopkit/config.json";
+// What doctor says of the two names (the new one wins when both exist; the rename is the person's to make).
+const RENAME = `the blueprint is read from ${OLD_CONFIG}; rename it: git mv ${OLD_CONFIG} ${CONFIG}`;
+const BOTH = `${CONFIG} and ${OLD_CONFIG} both exist; ${CONFIG} is used and ${OLD_CONFIG} is ignored; remove ${OLD_CONFIG}`;
 
 /** git as a connector: installed, the working folder is in a work tree, and realpath can resolve its paths. */
 export const gitConnector = (proc: Proc): Connector => ({ name: "git", kind: "vcs", async check() {
@@ -67,7 +70,7 @@ export function gitArtifacts(proc: Proc, provenance: (version: string) => Promis
   // The work's base: the merge-base of HEAD with the default branch, and which ref named it. The default branch is
   // origin/HEAD; with none, the first of init.defaultBranch, main and master that exists (origin's, else the local
   // one). The branch HEAD is on is never the base: it moves with the work, so a blueprint committed there would be its
-  // own floor. Undefined when none is known. Read once.
+  // own blueprint. Undefined when none is known. Read once.
   let found: Promise<{ rev: string; ref: string } | undefined> | undefined;
   const located = () => found ??= (async () => {
     const head = await proc.run(["git", "symbolic-ref", "-q", "refs/remotes/origin/HEAD"]);
@@ -91,7 +94,7 @@ export function gitArtifacts(proc: Proc, provenance: (version: string) => Promis
     return b.code === 0 ? { text: await git(["cat-file", "blob", b.stdout.trim()]), hash: b.stdout.trim() } : null;
   };
   // A file of the working folder by its path from the repo's top, as text; null when absent.
-  // `keep` writes its blob, so a floor accepted by this hash can be read back by it.
+  // `keep` writes its blob, so a blueprint accepted by this hash can be read back by it.
   const here = async (path: string, keep = false) => {
     const f = await find(path, false, keep);
     if (!f) return null;
@@ -163,16 +166,19 @@ export function gitArtifacts(proc: Proc, provenance: (version: string) => Promis
       const l = await located();
       return l && `the merge-base with ${l.ref} (${l.rev.slice(0, 7)})`;
     },
-    // The working blueprint's blob is written when read, so the floor accepted by its hash can be read back by it later.
-    // A blueprint read by its hash (an accepted floor) is kept under refs/loopkit-local/floor/<hash>, never pushed, so
-    // `git gc` cannot prune it once it has been the floor in use.
+    // The working blueprint's blob is written when read, so the blueprint accepted by its hash can be read back by it later.
+    // A blueprint read by its hash (an accepted blueprint) is kept under refs/loopkit-local/blueprint/<hash>, never pushed, so
+    // `git gc` cannot prune it once it has been the blueprint in use.
     async config(from) {
-      if (from === "work") return here(CONFIG, true);
+      if (from === "work") {
+        const fresh = await here(CONFIG, true), old = await here(OLD_CONFIG, !fresh);
+        return fresh ? { ...fresh, ...(old && { note: BOTH }) } : old ? { ...old, note: RENAME } : null;
+      }
       if (typeof from === "object") {
         if (!/^[0-9a-f]{40}([0-9a-f]{24})?$/.test(from.hash)) return undefined;
         // Kept already: the ref is read, never locked. Else the blob is checked and kept; firings at once can race for the
         // ref's lock, and a lost race (or a stale lock) fails only the keeping, never the read.
-        const pin = `refs/loopkit-local/floor/${from.hash}`;
+        const pin = `refs/loopkit-local/blueprint/${from.hash}`;
         if ((await proc.run(["git", "rev-parse", "-q", "--verify", pin])).stdout.trim() !== from.hash) {
           const t = await proc.run(["git", "cat-file", "-t", from.hash]);
           if (t.code !== 0 || t.stdout.trim() !== "blob") return undefined;
@@ -181,7 +187,7 @@ export function gitArtifacts(proc: Proc, provenance: (version: string) => Promis
         return { text: await git(["cat-file", "blob", from.hash]), hash: from.hash };
       }
       const b = await known();
-      return b === undefined ? undefined : at(b, CONFIG);
+      return b === undefined ? undefined : (await at(b, CONFIG)) ?? at(b, OLD_CONFIG);
     },
     async text(path) {
       const b = await known();

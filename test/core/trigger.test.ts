@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { runCommand } from "../../src/core/commands";
 import { deliveries } from "../../src/core/deliver";
 import type { Host } from "../../src/core/host";
-import { floor } from "../../src/core/floor";
+import { activeBlueprint } from "../../src/core/blueprint";
 import type { Judgement } from "../../src/core/records";
 import { CLI_HOST, hostsIn, STYLES } from "../../src/registry";
 import { kit, PASS } from "../support/kit";
@@ -47,30 +47,30 @@ test("deliver: a finding addressed to the person goes to the person, once; never
 
 test("styles: with none, no row has a change trigger; with tdd, each check row has one; a style not known is refused", () => {
   const cfg = (b: Record<string, unknown>) => ({ text: blueprint(b), hash: "h" });
-  const ons = (b: Record<string, unknown>) => floor(cfg(b), STYLES).rows.map(r => [r.name, r.on.map(t => t.on)]);
+  const ons = (b: Record<string, unknown>) => activeBlueprint(cfg(b), STYLES).rows.map(r => [r.name, r.on.map(t => t.on)]);
   const rows = { checks: [row("tests"), row("lint")] };
   expect(ons(rows)).toEqual([["tests", ["turn-end", "close"]], ["lint", ["turn-end", "close"]], ["review", ["close"]]]);
   expect(ons({ ...rows, styles: ["tdd"] })).toEqual([["tests", ["turn-end", "close", "change"]], ["lint", ["turn-end", "close", "change"]], ["review", ["close"]]]);
-  expect(floor(cfg({ ...rows, styles: ["tdd"] }), STYLES).rows[0]!.on.at(-1)).toEqual({ on: "change", debounceMs: 2000 });
-  expect(floor(cfg({ ...rows, styles: ["nope"] }), STYLES).refused).toEqual([{ name: "style nope", why: "style nope: no such style" }]);
+  expect(activeBlueprint(cfg({ ...rows, styles: ["tdd"] }), STYLES).rows[0]!.on.at(-1)).toEqual({ on: "change", debounceMs: 2000 });
+  expect(activeBlueprint(cfg({ ...rows, styles: ["nope"] }), STYLES).refused).toEqual([{ name: "style nope", why: "style nope: no such style" }]);
 });
 
 test("doctor: shows the triggers a style adds, and marks a trigger no host here fires", async () => {
   const k = kit();
-  k.files.set(".loopkit/config.json", blueprint({ checks: [row()], styles: ["tdd"], floor: [{ name: "deploy-smoke", uses: "check", with: { tool: "fake", run: ["x"] }, on: ["deploy"] }] }));
+  k.files.set(".loopkit/blueprint.json", blueprint({ checks: [row()], styles: ["tdd"], verification: [{ name: "deploy-smoke", uses: "check", with: { tool: "fake", run: ["x"] }, on: ["deploy"] }] }));
   await k.lk.newItem("ask", ["one"]);
   const rows = (await runCommand(k.lk, ["doctor"])).text.split("\n").filter(l => l.startsWith("row "));
   expect(rows).toEqual(["row tests: check, on turn-end, close, change, enforce: ok",
     "row deploy-smoke: check, on deploy (fired by no host here), change, enforce: ok", "row review: review, on close, enforce: ok"]);
 });
 test("styles: a style that finds nothing to apply to applies nothing and refuses nothing; doctor says so", async () => {
-  const text = blueprint({ floor: [{ name: "watch", uses: "review", with: { angle: "watch" } }], styles: ["tdd"] });   // no check rows
-  const f = floor({ text, hash: "h" }, STYLES);
+  const text = blueprint({ verification: [{ name: "watch", uses: "review", with: { angle: "watch" } }], styles: ["tdd"] });   // no check rows
+  const f = activeBlueprint({ text, hash: "h" }, STYLES);
   expect(f.refused).toEqual([]);
   expect(f.idle).toEqual(["tdd: no check rows"]);
   expect(f.rows.map(r => [r.name, r.on.map(t => t.on)])).toEqual([["watch", ["close"]], ["review", ["close"]]]);
   const k = kit();
-  k.files.set(".loopkit/config.json", text);
+  k.files.set(".loopkit/blueprint.json", text);
   await k.lk.newItem("ask", ["one"]);
   const lines = (await runCommand(k.lk, ["doctor"])).text.split("\n");
   expect(lines).toContain("style tdd: no check rows");
@@ -79,7 +79,7 @@ test("styles: a style that finds nothing to apply to applies nothing and refuses
 
 test("deliver: three red-then-clean cycles before the orchestrator's line is carried are one line naming whose work; red again since, none", async () => {
   const k = kit();
-  k.files.set(".loopkit/config.json", blueprint({ checks: [row()] })); k.files.set("src/a.ts", "1");
+  k.files.set(".loopkit/blueprint.json", blueprint({ checks: [row()] })); k.files.set("src/a.ts", "1");
   await k.lk.newItem("ask", ["one"]);
   await k.lk.startIteration("Task 16b");
   const told = [];
@@ -96,7 +96,7 @@ test("deliver: three red-then-clean cycles before the orchestrator's line is car
 
 test("doctor: lists the hosts in use; with the CLI alone, a trigger only the mod fires is marked", async () => {
   const k = kit({ hosts: async () => [CLI_HOST] });
-  k.files.set(".loopkit/config.json", blueprint({ checks: [row()] }));
+  k.files.set(".loopkit/blueprint.json", blueprint({ checks: [row()] }));
   await k.lk.newItem("ask", ["one"]);
   const text = (await runCommand(k.lk, ["doctor"])).text.split("\n");
   expect(text.filter(l => l.startsWith("host "))).toEqual(["host cli: fires nothing of its own (loopkit fire reports any trigger); carries to stdout"]);
@@ -109,8 +109,8 @@ test("hosts: the hosts in use are the CLI and each one registered in the repo; a
   expect(await hostsIn(proc)).toEqual([CLI_HOST, mod]);
 });
 
-test("floor: a trigger that is not usable refuses its row alone, naming it", () => {
-  const f = floor({ text: blueprint({ floor: [
+test("blueprint: a trigger that is not usable refuses its row alone, naming it", () => {
+  const f = activeBlueprint({ text: blueprint({ verification: [
     { name: "ok", uses: "check", with: { tool: "fake", run: ["t"] }, on: [{ on: "steps", every: 6 }] },
     { name: "text-count", uses: "check", on: [{ on: "steps", every: "6" }] },
     { name: "zero", uses: "check", on: [{ on: "steps", every: 0 }] },
@@ -126,8 +126,8 @@ test("floor: a trigger that is not usable refuses its row alone, naming it", () 
 test("styles: laid over the implied review row too; a style's new row is read and refused as the blueprint's are", () => {
   const s = (rows: Record<string, unknown>[]) => [{ name: "s", guidance: [], rows }] as never;
   const cfg = { text: blueprint({ checks: [row()], styles: ["s"] }), hash: "h" };
-  expect(floor(cfg, s([{ uses: "review", on: ["turn-end"] }])).rows.find(r => r.name === "review")!.on.map(t => t.on)).toEqual(["close", "turn-end"]);
-  const added = floor(cfg, s([{ name: "second", uses: "review" }, { name: "bad", uses: "check", on: [{ on: "steps", every: 0 }] },
+  expect(activeBlueprint(cfg, s([{ uses: "review", on: ["turn-end"] }])).rows.find(r => r.name === "review")!.on.map(t => t.on)).toEqual(["close", "turn-end"]);
+  const added = activeBlueprint(cfg, s([{ name: "second", uses: "review" }, { name: "bad", uses: "check", on: [{ on: "steps", every: 0 }] },
     { name: "watch", uses: "review", with: { angle: "watch" }, on: ["steps"] }, { on: ["change"] }, { uses: "check", on: [{ on: "change", debounceMs: -1 }] }]));
   expect(added.rows.map(r => [r.name, r.mode])).toEqual([["tests", "enforce"], ["review", "enforce"], ["watch", "observe"]]);
   expect(added.refused).toEqual([
@@ -155,7 +155,7 @@ const until = async (cond: () => boolean, n = 2000) => { for (let i = 0; i < n &
 // A fixture whose check row runs on change.
 const changing = async (debounceMs?: number) => {
   const c = clock(), k = kit({ deadline: c.deadline });
-  k.files.set(".loopkit/config.json", blueprint({ floor: [{ name: "tests", uses: "check", when: ["src/**"], with: { tool: "fake", run: ["fake-test"] },
+  k.files.set(".loopkit/blueprint.json", blueprint({ verification: [{ name: "tests", uses: "check", when: ["src/**"], with: { tool: "fake", run: ["fake-test"] },
     on: [{ on: "change", ...(debounceMs !== undefined && { debounceMs }) }] }] }));
   k.files.set("src/a.ts", "1");
   await k.lk.newItem("ask", ["one"]);
@@ -199,7 +199,7 @@ test("trigger: a change waits its debounceMs; ten inside it start one run", asyn
 test("trigger: two firings that want the same rows, one debounced, both finish: no firing holds a row the other waits for", async () => {
   const c = clock(), prog = gated(), k = kit({ deadline: c.deadline });
   const check = (name: string, change: Record<string, unknown>) => ({ name, uses: "check", with: { tool: "fake", run: ["t"] }, on: ["turn-end", { on: "change", ...change }] });
-  k.files.set(".loopkit/config.json", blueprint({ floor: [check("a", { debounceMs: 30 }), check("b", {})] }));
+  k.files.set(".loopkit/blueprint.json", blueprint({ verification: [check("a", { debounceMs: 30 }), check("b", {})] }));
   k.files.set("src/a.ts", "1");
   await k.lk.newItem("ask", ["one"]);
   k.proc.run = prog.run;
@@ -216,7 +216,7 @@ test("trigger: two firings that want the same rows, one debounced, both finish: 
   }
   expect(done).toBe(true);
 });
-test("trigger: a trigger no row lists reads no records (the floor's acceptances come from the store's kept picks: Task 17a)", async () => {
+test("trigger: a trigger no row lists reads no records (the blueprint's acceptances come from the store's kept picks: Task 17a)", async () => {
   const { k } = await changing();
   const read = k.store.read;
   let n = 0;
@@ -227,7 +227,7 @@ test("trigger: a trigger no row lists reads no records (the floor's acceptances 
 
 test("trigger: change matches when against the paths it names; steps fires a row on a multiple of its every", async () => {
   const k = kit();
-  k.files.set(".loopkit/config.json", blueprint({ floor: [
+  k.files.set(".loopkit/blueprint.json", blueprint({ verification: [
     { name: "tests", uses: "check", when: ["src/**"], with: { tool: "fake", run: ["t"] }, on: ["change"] },
     { name: "every3", uses: "check", with: { tool: "fake", run: ["t"] }, on: [{ on: "steps", every: 3 }] }] }));
   k.files.set("src/a.ts", "1");
@@ -240,7 +240,7 @@ test("trigger: change matches when against the paths it names; steps fires a row
 
 test("cli: fire prints the judgements and what goes to whom as JSON, in paths; ask and close are the core's", async () => {
   const k = kit();
-  k.files.set(".loopkit/config.json", blueprint({ checks: [row()] })); k.files.set("src/a.ts", "1");
+  k.files.set(".loopkit/blueprint.json", blueprint({ checks: [row()] })); k.files.set("src/a.ts", "1");
   await k.lk.newItem("ask", ["one"]);
   k.world.run = FAIL;
   const r = await runCommand(k.lk, ["fire", "turn-end"]);

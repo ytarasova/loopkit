@@ -65,7 +65,7 @@ export type Fired = {
         with?: Record<string, unknown>;
     };
 };
-/** One floor row: a module, engaged. `name` is the judge name on every record the row writes. */
+/** One blueprint row: a module, engaged. `name` is the judge name on every record the row writes. */
 export type Row = {
     name: string;
     uses: string;

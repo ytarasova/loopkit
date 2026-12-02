@@ -4,7 +4,7 @@ import { derive, lineWord, trace } from "../../src/core/derive";
 import { judgeName } from "../../src/core/words";
 import * as W from "../../src/core/words";
 import type { Evidence, LkRecord } from "../../src/core/records";
-import { FLOOR, kit, says } from "../support/kit";
+import { BLUEPRINT, kit, says } from "../support/kit";
 
 const item = async (lines = ["one"]) => {
   const k = kit();
@@ -83,7 +83,7 @@ test("state: a deleted evidence file makes the judgement stale and nothing throw
 });
 test("state: a source edit after a clean check makes that check stale", async () => {                // P16
   const k = await item();
-  k.files.set(".loopkit/config.json", FLOOR); k.files.set("src/a.ts", "1");
+  k.files.set(".loopkit/blueprint.json", BLUEPRINT); k.files.set("src/a.ts", "1");
   expect((await k.lk.check())[0]!.status).toBe("clean");
   expect((await root(k)).own).toBe("clean");
   k.files.set("src/a.ts", "2");
@@ -151,21 +151,21 @@ test("state: a reworded line loses the delivered it earned under the old text", 
   await k.lk.modelReview();
   expect((await k.lk.state()).lines[0]!.status).toBe("delivered");
 });
-test("state: a floor changed with no decision shows under Needs you", async () => {                  // P18
+test("state: a blueprint changed with no decision shows under Needs you", async () => {                  // P18
   const k = await item();
-  k.files.set(".loopkit/config.json", FLOOR); k.files.set("src/a.ts", "1");
+  k.files.set(".loopkit/blueprint.json", BLUEPRINT); k.files.set("src/a.ts", "1");
   await k.lk.check();
-  expect((await k.lk.state()).needsYou).not.toContain(W.FLOOR_CHANGED);
+  expect((await k.lk.state()).needsYou).not.toContain(W.BLUEPRINT_CHANGED);
   // Weakened to a row that always passes: the flag holds through the next check runs, until a decision.
-  k.files.set(".loopkit/config.json", JSON.stringify({ checks: [{ name: "tests", tool: "fake", run: ["true"], when: ["src/**"] }], model: { argv: [] } }));
-  expect((await k.lk.state()).needsYou).toContain(W.FLOOR_CHANGED);
+  k.files.set(".loopkit/blueprint.json", JSON.stringify({ checks: [{ name: "tests", tool: "fake", run: ["true"], when: ["src/**"] }], model: { argv: [] } }));
+  expect((await k.lk.state()).needsYou).toContain(W.BLUEPRINT_CHANGED);
   expect(await k.lk.check()).toMatchObject([{ status: "clean" }]);
   k.files.set("src/a.ts", "2"); await k.lk.check();
-  expect((await k.lk.state()).needsYou).toContain(W.FLOOR_CHANGED);
-  await k.person.decide("floor", "the tests row runs true", "they moved to CI");
-  expect((await k.lk.state()).needsYou).not.toContain(W.FLOOR_CHANGED);
+  expect((await k.lk.state()).needsYou).toContain(W.BLUEPRINT_CHANGED);
+  await k.person.decide("blueprint", "the tests row runs true", "they moved to CI");
+  expect((await k.lk.state()).needsYou).not.toContain(W.BLUEPRINT_CHANGED);
   await k.lk.check();
-  expect((await k.lk.state()).needsYou).not.toContain(W.FLOOR_CHANGED);
+  expect((await k.lk.state()).needsYou).not.toContain(W.BLUEPRINT_CHANGED);
 });
 test("state: a person's review outranks a model's, for the line and for the iteration", async () => {
   const k = await item();
@@ -345,9 +345,9 @@ test("cli: trace prints the walk and turnEnd counts delivered lines", async () =
   expect(r).toMatchObject({ code: 0, text: expect.stringContaining(`d1 one: ${lineWord("delivered")}`) });
   expect((await k.lk.turnEnd()).status).toMatchObject({ delivered: 1, total: 1 });
 });
-test("state: with the vcs need unmet nothing is read: a judged line is stale and the floor is not claimed changed", async () => {
+test("state: with the vcs need unmet nothing is read: a judged line is stale and the blueprint is not claimed changed", async () => {
   const k = await item();
-  k.files.set(".loopkit/config.json", FLOOR); k.files.set("src/a.ts", "1"); k.files.set("spec.md", "v1");
+  k.files.set(".loopkit/blueprint.json", BLUEPRINT); k.files.set("src/a.ts", "1"); k.files.set("spec.md", "v1");
   await k.lk.check();
   await k.lk.addEvidence("spec.md");
   k.world.answer = says({ d1: "delivered" });
@@ -357,7 +357,7 @@ test("state: with the vcs need unmet nothing is read: a judged line is stale and
   for (const m of ["config", "hash"] as const) { const f = k.artifacts[m]; k.artifacts[m] = (async (a: string) => { read++; return f(a as never); }) as never; }
   const s = await k.lk.state();
   expect(s.lines[0]!.status).toBe("stale");
-  expect(s.needsYou).not.toContain(W.FLOOR_CHANGED);
+  expect(s.needsYou).not.toContain(W.BLUEPRINT_CHANGED);
   expect(read).toBe(0);
 });
 test("state: a decision linking a close that lost to an earlier close of its iteration does not count", async () => {
@@ -375,32 +375,32 @@ test("state: a decision linking a close that lost to an earlier close of its ite
 });
 
 // Fix round: review findings at the close gate.
-test("state: only the latest check run counts, so a floor judgement from an unmet need ends once the rows run", async () => {
+test("state: only the latest check run counts, so a blueprint judgement from an unmet need ends once the rows run", async () => {
   const k = await item();
-  k.files.set(".loopkit/config.json", FLOOR); k.files.set("src/a.ts", "1");
+  k.files.set(".loopkit/blueprint.json", BLUEPRINT); k.files.set("src/a.ts", "1");
   const i = k.world.connectors.findIndex(c => c.kind === "vcs"), vcs = k.world.connectors[i]!;
   k.world.connectors.splice(i, 1, { name: "git", kind: "vcs", check: async () => ({ ok: false, detail: "not in a work tree" }) });
-  expect((await k.lk.check())[0]!.judge.name).toBe("floor");
+  expect((await k.lk.check())[0]!.judge.name).toBe("blueprint");
   k.world.connectors.splice(i, 1, vcs);
   expect((await k.lk.check())[0]!.status).toBe("clean");
   expect((await root(k)).own).toBe("clean");
 });
-test("state: a row dropped from the floor stops counting once the next run is written", async () => {
+test("state: a row dropped from the blueprint stops counting once the next run is written", async () => {
   const k = await item();
   const row = (name: string) => ({ name, tool: "fake", run: ["t"], when: ["src/**"] });
-  k.files.set(".loopkit/config.json", JSON.stringify({ checks: [row("unit"), row("lint")] })); k.files.set("src/a.ts", "1");
+  k.files.set(".loopkit/blueprint.json", JSON.stringify({ checks: [row("unit"), row("lint")] })); k.files.set("src/a.ts", "1");
   k.world.run = { code: 1, stdout: "(fail) lint", stderr: "", timedOut: false };
   await k.lk.check();
   expect((await root(k)).own).toBe("findings");
   k.world.run = { code: 0, stdout: "", stderr: "", timedOut: false };
-  k.files.set(".loopkit/config.json", JSON.stringify({ checks: [row("unit")] }));
+  k.files.set(".loopkit/blueprint.json", JSON.stringify({ checks: [row("unit")] }));
   await k.lk.check();
   expect((await root(k)).own).toBe("clean");
 });
 test("state: a check after the parts closed does not judge the join", async () => {
   const k = await item();
   await part(k, "the only part", "a.md", says({ d1: "delivered" }));
-  k.files.set(".loopkit/config.json", FLOOR); k.files.set("src/a.ts", "1");
+  k.files.set(".loopkit/blueprint.json", BLUEPRINT); k.files.set("src/a.ts", "1");
   expect((await k.lk.check())[0]!.status).toBe("clean");
   expect((await root(k)).status).toBe("not-yet");
 });
@@ -455,7 +455,7 @@ test("iter close: the root does not close done on a contradicted line a later no
 test("state: a second row's run, even stamped in the same millisecond, does not hide the first row's findings", async () => {
   const k = await item();
   const row = (name: string) => ({ name, tool: "fake", run: ["t"], when: ["src/**"] });
-  k.files.set(".loopkit/config.json", JSON.stringify({ checks: [row("unit"), row("lint")] })); k.files.set("src/a.ts", "1");
+  k.files.set(".loopkit/blueprint.json", JSON.stringify({ checks: [row("unit"), row("lint")] })); k.files.set("src/a.ts", "1");
   k.files.set("spec.md", "v1"); await k.lk.addEvidence("spec.md");
   k.world.run = { code: 1, stdout: "(fail) x", stderr: "", timedOut: false };
   const [unit] = await k.lk.check();
@@ -468,7 +468,7 @@ test("state: a second row's run, even stamped in the same millisecond, does not 
 test("state: one row asked for by name leaves the other rows' judgements standing", async () => {   // derive rule 1
   const k = await item();
   const row = (name: string) => ({ name, tool: "fake", run: ["t"], when: ["src/**"] });
-  k.files.set(".loopkit/config.json", JSON.stringify({ checks: [row("unit"), row("lint")] })); k.files.set("src/a.ts", "1");
+  k.files.set(".loopkit/blueprint.json", JSON.stringify({ checks: [row("unit"), row("lint")] })); k.files.set("src/a.ts", "1");
   k.world.run = { code: 1, stdout: "(fail) x", stderr: "", timedOut: false };
   await k.lk.check();
   k.world.run = { code: 0, stdout: "", stderr: "", timedOut: false }; k.files.set("src/a.ts", "2");

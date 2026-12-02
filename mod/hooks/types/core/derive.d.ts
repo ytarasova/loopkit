@@ -67,7 +67,7 @@ export type Withdrawal = {
 };
 export type Now = {
     hashes: Map<string, string | null>;
-    floor?: string;
+    blueprint?: string;
     skipped: number;
     at: Date;
     differs?: {
@@ -76,7 +76,7 @@ export type Now = {
     };
     lost?: {
         hash: string;
-        judges: "an earlier accepted floor" | "the base's floor" | "the working blueprint";
+        judges: "an earlier accepted blueprint" | "the base's blueprint" | "the working blueprint";
     };
     accepted?: {
         at: string;

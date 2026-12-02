@@ -68,6 +68,7 @@ export type Judgement = Base & {
     lines: Says[];
     extras: string[];
     unpinned?: string;
+    blueprint?: string;
     floor?: string;
     startedBy?: "agent" | "person" | "loopkit";
     trigger?: string;
@@ -77,8 +78,12 @@ export type Judgement = Base & {
 };
 /** A judgement's findings, each as a Finding: an old one, stored as text, is `{ text }`. */
 export declare const findingsOf: (j: Pick<Judgement, "findings">) => Finding[];
-/** The floor row a judgement answers: its judge's name; a person's review recorded as "person review" answers "review". */
+/** The blueprint row a judgement answers: its judge's name; a person's review recorded as "person review" answers "review". */
 export declare const rowName: (j: Pick<Judgement, "judge">) => string;
+/** The hash of the blueprint a judgement ran under: new records say `blueprint`, old ones `floor`. */
+export declare const blueprintOf: (j: Pick<Judgement, "blueprint" | "floor">) => string | undefined;
+/** The subject of a decision as read: an old record about `floor` is about `blueprint`; records are never rewritten. */
+export declare const subjectOf: (about: string) => string;
 /**
  * A judgement's status as it counts for status, the close and rework (spec §8 rule 6): findings of which none is
  * important count as clean. An old finding, with no severity, is important.

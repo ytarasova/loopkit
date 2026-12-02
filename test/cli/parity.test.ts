@@ -8,8 +8,8 @@ afterAll(removeTempRepos);
 
 test("cli: check from a terminal writes the same judgement the mod path writes", async () => {   // P13
   const repo = await tempRepo();
-  repo.sh("git branch -m work");   // no default branch: no base, so the blueprint written here is the floor
-  repo.write(".loopkit/config.json", JSON.stringify({ checks: [{ name: "tests", tool: "bun-test",
+  repo.sh("git branch -m work");   // no default branch: no base, so the blueprint written here is the blueprint
+  repo.write(".loopkit/blueprint.json", JSON.stringify({ checks: [{ name: "tests", tool: "bun-test",
     run: ["sh", "-c", "echo ' 1 pass'; echo ' 0 fail'"], when: ["src/**"] }], model: { argv: [] } }));
   repo.write("src/a.ts", "1");
   const cli = `LOOPKIT_ACTOR=agent bun ${import.meta.dir}/../../src/cli.ts`;
@@ -24,14 +24,14 @@ test("cli: check from a terminal writes the same judgement the mod path writes",
   const read = async () => (await store.read((await store.focus()).item!)).records;
   const before = await read();
   const fromCli = before.filter(r => r.kind === "judgement");
-  // The bundle computes the same working state and floor, so the terminal's judgement stands for it: no run, no record.
+  // The bundle computes the same working state and blueprint, so the terminal's judgement stands for it: no run, no record.
   expect(await lk.check()).toEqual(fromCli);
   expect(fromCli).toMatchObject([{ status: "clean" }]);
   expect(await read()).toEqual(before);
   // On a changed working state the bundle runs the check itself, and judges as the terminal did.
   repo.write("src/a.ts", "2");
   const [own] = await lk.check();
-  const fields = (j: typeof own) => ({ judge: j!.judge, status: j!.status, findings: j!.findings, lines: j!.lines, floor: j!.floor,
+  const fields = (j: typeof own) => ({ judge: j!.judge, status: j!.status, findings: j!.findings, lines: j!.lines, blueprint: j!.blueprint,
     unpinned: j!.unpinned, startedBy: j!.startedBy, iteration: j!.iteration });
   expect(own!.id).not.toBe(fromCli[0]!.id);
   expect(own!.evidence).not.toEqual(fromCli[0]!.evidence);   // a new working state, recorded as its own evidence

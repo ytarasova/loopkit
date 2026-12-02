@@ -15,14 +15,16 @@ var __export = (target, all) => {
 
 // src/core/records.ts
 var findingsOf = (j) => j.findings.map((f) => typeof f === "string" ? { text: f } : f);
-var rowName = (j) => j.judge.kind === "person" && j.judge.name === "person review" ? "review" : j.judge.name;
+var rowName = (j) => j.judge.kind === "person" && j.judge.name === "person review" ? "review" : j.judge.name === "floor" ? "blueprint" : j.judge.name;
+var blueprintOf = (j) => j.blueprint ?? j.floor;
+var subjectOf = (about) => about === "floor" ? "blueprint" : about;
 var counts = (j) => j.status === "findings" && !findingsOf(j).some((f) => (f.severity ?? "important") === "important") ? "clean" : j.status;
 var BASE = "base:";
 function baselines(records) {
   const base = new Set(records.flatMap((r) => r.kind === "evidence" && r.address === BASE ? [r.id] : []));
   return new Set(records.flatMap((r) => r.kind === "judgement" && r.evidence.some((e) => base.has(e)) ? [r.id] : []));
 }
-var STANDING = ["floor", "store", "identity", "approval"];
+var STANDING = ["blueprint", "store", "identity", "approval"];
 var kinds = ["outcome", "iteration", "close", "evidence", "judgement", "decision", "usage"];
 function isRecord(x) {
   const r = x;
@@ -399,10 +401,6 @@ __export(exports_words, {
   judgeName: () => judgeName,
   isDone: () => isDone,
   hostSays: () => hostSays,
-  floorLost: () => floorLost,
-  floorFrom: () => floorFrom,
-  floorDiffers: () => floorDiffers,
-  floorChange: () => floorChange,
   findings: () => findings,
   dur: () => dur,
   done: () => done,
@@ -413,17 +411,23 @@ __export(exports_words, {
   closedAs: () => closedAs,
   cleanAgainAt: () => cleanAgainAt,
   cleanAgain: () => cleanAgain,
+  blueprintLost: () => blueprintLost,
+  blueprintFrom: () => blueprintFrom,
+  blueprintDiffers: () => blueprintDiffers,
+  blueprintChange: () => blueprintChange,
   approved: () => approved,
   ago: () => ago,
   agentDecision: () => agentDecision,
   acceptedAt: () => acceptedAt,
-  acceptFloor: () => acceptFloor,
+  acceptBlueprint: () => acceptBlueprint,
   aboutPart: () => aboutPart,
   VOCABULARY: () => VOCABULARY,
   VERIFYING: () => VERIFYING,
   VERIFIED: () => VERIFIED,
   UNUSED: () => UNUSED,
   TITLE: () => TITLE,
+  TERMS: () => TERMS,
+  SUBJECT: () => SUBJECT,
   SHOW: () => SHOW,
   SEVERITY: () => SEVERITY,
   RECORDED: () => RECORDED,
@@ -436,10 +440,10 @@ __export(exports_words, {
   MARK: () => MARK,
   LINE: () => LINE,
   KIND: () => KIND,
-  FLOOR_CHANGED: () => FLOOR_CHANGED,
   ERROR: () => ERROR,
   COST_COUNTS: () => COST_COUNTS,
-  BRAND: () => BRAND
+  BRAND: () => BRAND,
+  BLUEPRINT_CHANGED: () => BLUEPRINT_CHANGED
 });
 var as = (word, mark, ascii) => ({ word, mark, ascii });
 var LINE = {
@@ -518,18 +522,27 @@ var overLimit = (charged, limit) => `A turn was charged ${usd(charged)} — more
 var unasked = (where, id, n) => `${where}: ${plural(n, "piece")} of unasked work (under Off course): add a done-when line or drop it; the owner answers with loopkit decide ${id} <what> --why <text>`;
 var aboutPart = (id, about) => id.startsWith(`${about}.`) ? "" : ` about ${about}`;
 var decisionLine = (d) => `${d.id}${aboutPart(d.id, d.about)}: ${d.what}; why: ${d.why ?? "(none given)"} (by ${d.by.name})`;
-var agentDecision = (id, by, about, what) => `decision ${id} by ${by}${aboutPart(id, about)}, for the owner to confirm or overturn (${about === "floor" && what.startsWith(acceptFloor("")) ? `loopkit decide floor ${what} --why <text>` : `loopkit decide ${id} confirm --why <text>`}): ${what}`;
-var FLOOR_CHANGED = "the floor changed; the owner answers with loopkit decide floor <what> --why <text>";
-var acceptFloor = (hash) => `accept:${hash}`;
-var floorChange = (added, dropped, changed) => [
+var agentDecision = (id, by, about, what) => `decision ${id} by ${by}${aboutPart(id, about)}, for the owner to confirm or overturn (${about === SUBJECT && what.startsWith(acceptBlueprint("")) ? `loopkit decide ${SUBJECT} ${what} --why <text>` : `loopkit decide ${id} confirm --why <text>`}): ${what}`;
+var SUBJECT = "blueprint";
+var BLUEPRINT_CHANGED = `the blueprint changed; it takes effect once a person accepts it: loopkit decide ${SUBJECT} <what> --why <text>`;
+var acceptBlueprint = (hash) => `accept:${hash}`;
+var blueprintChange = (added, dropped, changed) => [
   ...added.length ? [`adds ${added.join(", ")}`] : [],
   ...dropped.length ? [`drops ${dropped.join(", ")}`] : [],
   ...changed.length ? [`changes ${changed.join(", ")}`] : []
 ].join("; ") || "the rows are the same; other settings differ";
-var floorLost = (hash, judges) => `the floor a person accepted last (hash ${hash}) cannot be read any more, so ${judges} judges; a person accepts the floor to use: loopkit decide floor accept:<hash> --why <text>`;
+var blueprintLost = (hash, judges) => `the blueprint a person accepted last (hash ${hash}) cannot be read any more, so ${judges} judges; a person accepts the blueprint to use: loopkit decide ${SUBJECT} accept:<hash> --why <text>`;
 var acceptedAt = (a) => `accepted in ${a.item} as ${a.path}`;
-var floorDiffers = (what, hash, accepted) => `the working blueprint differs from the floor in use${accepted ? ` (${acceptedAt(accepted)})` : ""} (${what}; hash ${hash}); it judges nothing until a person accepts it: loopkit decide floor ${acceptFloor(hash)} --why <text>`;
-var floorFrom = (u, base) => (u.from === "work" ? `the working blueprint: no base is known, so a change can set its own floor` : `${u.from === "accepted" ? `the blueprint a person accepted last, ${u.config?.hash ?? "none"}${u.accepted ? `, ${acceptedAt(u.accepted)}` : ""}${u.differs ? `; the working one (${u.differs.hash}) differs and is not accepted` : ""}` : `the base's blueprint ${u.config?.hash ?? "(none: the base has no blueprint)"}${u.differs ? `; the working one (${u.differs.hash}) differs and is not accepted` : ""}`}${base ? `; base: ${base}` : ""}`) + (u.lost ? `; the floor accepted last (${u.lost}) cannot be read` : "") + (u.unread?.length ? `; work items not read for their acceptances: ${u.unread.join("; ")}` : "");
+var blueprintDiffers = (what, hash, accepted) => `the working blueprint differs from the blueprint in use${accepted ? ` (${acceptedAt(accepted)})` : ""} (${what}; hash ${hash}); it judges nothing until a person accepts it: loopkit decide ${SUBJECT} ${acceptBlueprint(hash)} --why <text>`;
+var blueprintFrom = (u, base) => (u.from === "work" ? `the working blueprint: no base is known, so a change can set its own blueprint` : `${u.from === "accepted" ? `the blueprint a person accepted last, ${u.config?.hash ?? "none"}${u.accepted ? `, ${acceptedAt(u.accepted)}` : ""}${u.differs ? `; the working one (${u.differs.hash}) differs and is not accepted` : ""}` : `the base's blueprint ${u.config?.hash ?? "(none: the base has no blueprint)"}${u.differs ? `; the working one (${u.differs.hash}) differs and is not accepted` : ""}`}${base ? `; base: ${base}` : ""}`) + (u.lost ? `; the blueprint accepted last (${u.lost}) cannot be read` : "") + (u.unread?.length ? `; work items not read for their acceptances: ${u.unread.join("; ")}` : "");
+var TERMS = {
+  blueprint: "the project's file of activated modules: their evidence, their judgements and their triggers; a change to it takes effect once a person accepts it",
+  "required verification": "the judgement modules the accepted blueprint activates: what every change must pass, with their limits",
+  verification: "what the judgements say about the work; it covers checks, model reviews, person reviews and proofs",
+  check: "a judgement a tool decides, pass or fail: a test run, a linter; a review is never a check",
+  "model review": "a model reads the work and judges it against what was asked",
+  "person review": "a person reads the work and judges it"
+};
 var SEVERITY = { important: "important", nit: "nit", "pre-existing": "pre-existing" };
 var weight = (severity) => severity && severity !== SEVERITY.important ? `${severity}: ` : "";
 var withdrawalToConfirm = (id, by, usd2, why) => `usage ${id} by ${by} removes a ${usd2} charge, for the owner to confirm or overturn (loopkit decide ${id} confirm --why <text>): ${why}`;
@@ -602,11 +615,11 @@ function parseConfig(text) {
   }
   if (typeof c !== "object" || c === null || Array.isArray(c))
     return none("not an object");
-  const checks = c.checks ?? [], argv = c.model?.argv ?? [];
+  const checks = c.checks ?? [], argv = c.model?.argv ?? [], rows = c.verification ?? c.floor;
   if (!Array.isArray(checks))
     return none("checks is not a list");
-  if (c.floor !== undefined && !Array.isArray(c.floor))
-    return none("floor is not a list");
+  if (rows !== undefined && !Array.isArray(rows))
+    return none("verification is not a list");
   if (c.styles !== undefined && !strings(c.styles))
     return none("styles is not a list of names");
   if (!strings(argv))
@@ -625,7 +638,7 @@ function parseConfig(text) {
     checks: good,
     model: { argv },
     ...bound !== undefined && { turnCostBoundUsd: bound },
-    ...c.floor !== undefined && { floor: c.floor },
+    ...rows !== undefined && { verification: rows },
     ...c.styles !== undefined && { styles: c.styles },
     ...refused.length && { refused }
   };
@@ -819,7 +832,7 @@ function derive(records, now) {
   const judgements = records.filter((r) => r.kind === "judgement" && used2.has(r.iteration) && !base.has(r.id));
   const counted = latest(judgements.filter((j) => !now.rows || now.rows.includes(rowName(j))), pos);
   const first = new Set(its.flatMap((i) => i.closed ? [i.closed.id] : []));
-  const decisions = records.filter((r) => r.kind === "decision" && !r.links.some((l) => byId.get(l)?.kind === "close" && !first.has(l)));
+  const decisions = records.filter((r) => r.kind === "decision" && !r.links.some((l) => byId.get(l)?.kind === "close" && !first.has(l))).map((d) => ({ ...d, about: subjectOf(d.about) }));
   const pair = (e) => `${e.address}
 ${e.hash}`;
   const under = new Map;
@@ -913,15 +926,15 @@ ${rowName(j)}`;
   const bound = now.turnCostBoundUsd ?? TURN_COST_BOUND_USD;
   const suspect = records.filter((r) => r.kind === "usage" && !withdrawn.has(r.id) && r.costUsd > bound);
   const answered = (id, also) => decisions.some((p) => p.by.kind === "person" && at(p.id) > at(id) && (p.about === id || p.about === also));
-  const floors = records.filter((r) => r.kind === "judgement" && r.judge.kind === "check" && r.floor !== undefined && !base.has(r.id));
-  const before = floors.at(-1) && floors.at(-1).floor !== now.floor ? floors.at(-1) : floors.findLast((j, i) => i + 1 < floors.length && floors[i + 1].floor !== j.floor);
+  const blueprints = records.filter((r) => r.kind === "judgement" && r.judge.kind === "check" && blueprintOf(r) !== undefined && !base.has(r.id));
+  const before = blueprints.at(-1) && blueprintOf(blueprints.at(-1)) !== now.blueprint ? blueprints.at(-1) : blueprints.findLast((j, i) => i + 1 < blueprints.length && blueprintOf(blueprints[i + 1]) !== blueprintOf(j));
   const needsYou = [
     ...o.approved ? [] : [`the outcome is not approved (version ${o.id}): the owner runs loopkit item approve --version ${o.id}; an agent cannot`],
     ...lines.filter((l) => l.waits === "person").map((l) => waitsOnPerson(l.line.id, l.line.text)),
     ...decisions.filter((d) => !answered(d.id, STANDING.includes(d.about) ? d.about : undefined) && (STANDING.includes(d.about) ? d.by.kind !== "person" : d.by.kind === "agent" && open.has([d.about, ...d.links].find((x) => states.has(x)) ?? iterations2[0]?.iteration.id ?? ""))).map((d) => agentDecision(d.id, d.by.name, d.about, d.what)),
     ...withdrawals.filter((w) => byId.get(w.id).by.kind !== "person" && !answered(w.id, w.corrects)).map((w) => withdrawalToConfirm(w.id, w.by, usd(w.usd), w.why)),
-    ...now.lost ? [floorLost(now.lost.hash, now.lost.judges)] : [],
-    ...now.differs ? [floorDiffers(now.differs.what, now.differs.hash, now.accepted)] : before && !decisions.some((d) => d.by.kind === "person" && at(d.id) > at(before.id) && d.about === "floor") && !(now.accepted && Date.parse(now.accepted.at) > Date.parse(before.at)) ? [FLOOR_CHANGED] : [],
+    ...now.lost ? [blueprintLost(now.lost.hash, now.lost.judges)] : [],
+    ...now.differs ? [blueprintDiffers(now.differs.what, now.differs.hash, now.accepted)] : before && !decisions.some((d) => d.by.kind === "person" && at(d.id) > at(before.id) && d.about === "blueprint") && !(now.accepted && Date.parse(now.accepted.at) > Date.parse(before.at)) ? [BLUEPRINT_CHANGED] : [],
     ...new Map(counted.filter((j) => j.judge.kind === "model" && j.extras.length && open.has(j.iteration) && !decisions.some((d) => d.by.kind === "person" && at(d.id) > at(j.id) && [d.about, ...d.links].includes(j.iteration))).map((j) => [j.iteration, unasked(title(j.iteration), j.iteration, j.extras.length)])).values(),
     ...now.skipped ? [`${now.skipped} unreadable records`] : [],
     ...suspect.map((u) => overLimit(u.costUsd, bound))
@@ -1072,7 +1085,7 @@ var BRIEF_ORDER = ["ask", "done", "needs", "offCourse", "where", "findings", "lo
 var BRIEF_CAPS = { ask: 10, done: 20, needs: 8, offCourse: 5, under: 5, also: 8, findings: 15, look: 8, decisions: 10, recent: 5, notUsed: 8 };
 var CONTINUE = [
   ["loopkit evidence add <address>", "the work, at a fixed version where it has one"],
-  ["loopkit check", "the floor's checks on the work as it is"],
+  ["loopkit check", "the blueprint's checks on the work as it is"],
   ["loopkit review --model", "the model's review of the focused iteration's evidence"],
   ["loopkit iter close --done --why <text>", "runs both; closes only when they are clean"],
   ["loopkit report", "the whole picture; loopkit trace for each line down to its evidence"]
@@ -1529,8 +1542,8 @@ function doctorScreen(d) {
       { title: "Modules", rows: d.modules.map((m) => ({ mark: m.why ? "unchecked" : "ok", cols: [m.name], text: m.why ? `unchecked: ${m.why}` : "ok" })) },
       ...d.hosts.length ? [{ title: "Hosts", rows: d.hosts.map((h) => ({ mark: "info", cols: [h.name], text: hostSays(h) })) }] : [],
       ...d.styles.length ? [{ title: "Styles", rows: d.styles.map((s) => ({ mark: "info", text: s })) }] : [],
-      { title: "Floor", rows: [{ mark: "info", text: d.floor }] },
-      { title: "Floor rows", rows: d.rows.map((r) => ({
+      { title: "Blueprint", rows: [{ mark: "info", text: d.blueprint }] },
+      { title: "Blueprint rows", rows: d.rows.map((r) => ({
         mark: r.why ? "unchecked" : "ok",
         cols: [r.name],
         text: r.engaged ?? "refused",
@@ -1727,8 +1740,8 @@ function report(state, records, format) {
   return format === "summary" ? summary(ss) : md(ss);
 }
 
-// src/core/floor.ts
-var FLOOR_ROW = "floor";
+// src/core/blueprint.ts
+var BLUEPRINT_ROW = "blueprint";
 var MODES = ["off", "observe", "enforce"];
 var CHECK_ON = [{ on: "turn-end" }, { on: "close" }];
 var REVIEW = { name: "review", uses: "review", on: [{ on: "close" }], mode: "enforce" };
@@ -1782,12 +1795,12 @@ function read(x, i, mode = "enforce") {
     ...r.with !== undefined && { with: r.with }
   };
 }
-function floor(config, styles = []) {
+function activeBlueprint(config, styles = []) {
   if (!config)
     return { rows: [REVIEW], refused: [] };
   const c = parseConfig(config.text);
   if (c.unreadable !== undefined)
-    return { rows: [REVIEW], refused: [{ name: FLOOR_ROW, why: `config unreadable: ${c.unreadable}` }], hash: config.hash };
+    return { rows: [REVIEW], refused: [{ name: BLUEPRINT_ROW, why: `config unreadable: ${c.unreadable}` }], hash: config.hash };
   let rows = c.checks.map((r) => ({
     name: r.name,
     uses: "check",
@@ -1807,7 +1820,7 @@ function floor(config, styles = []) {
     else
       rows.push(r);
   };
-  (c.floor ?? []).forEach((x, i) => admit(read(x, i)));
+  (c.verification ?? []).forEach((x, i) => admit(read(x, i)));
   if (!rows.some((r) => r.name === REVIEW.name))
     rows.push(REVIEW);
   const idle = [];
@@ -1834,11 +1847,11 @@ function floor(config, styles = []) {
   return { rows, refused, hash: config.hash, ...idle.length && { idle }, ...c.model.argv.length && { model: c.model } };
 }
 function acceptancesOf(records) {
-  const accepts = records.filter((r) => r.kind === "decision" && r.by.kind === "person" && r.about === "floor" && r.what.startsWith(acceptFloor("")));
+  const accepts = records.filter((r) => r.kind === "decision" && r.by.kind === "person" && subjectOf(r.about) === SUBJECT && r.what.startsWith(acceptBlueprint("")));
   const p = accepts.length ? paths(records) : new Map;
-  return accepts.map((d) => ({ hash: d.what.slice(acceptFloor("").length), at: d.at, path: p.get(d.id) ?? d.id }));
+  return accepts.map((d) => ({ hash: d.what.slice(acceptBlueprint("").length), at: d.at, path: p.get(d.id) ?? d.id }));
 }
-var acceptancesIn = (store) => () => store.each("floor-accepts", acceptancesOf);
+var acceptancesIn = (store) => () => store.each("blueprint-accepts", acceptancesOf);
 async function used2(artifacts, accepts, styles = []) {
   const work = await artifacts.config("work") ?? null, hash = work?.hash ?? "none";
   const each = await accepts();
@@ -1860,11 +1873,11 @@ async function used2(artifacts, accepts, styles = []) {
   const said = { from: source, ...by && { accepted: by }, ...lost && { lost }, ...unread.length && { unread } };
   if (hash === (inUse?.hash ?? "none"))
     return { config: inUse, ...said };
-  const a = floor(inUse, styles), b = floor(work, styles), names = (f) => f.rows.map((r) => r.name);
-  return { config: inUse, ...said, differs: { hash, what: floorChange(names(b).filter((n) => !names(a).includes(n)), names(a).filter((n) => !names(b).includes(n)), b.rows.filter((r) => a.rows.some((o) => o.name === r.name && JSON.stringify(o) !== JSON.stringify(r))).map((r) => r.name)) } };
+  const a = activeBlueprint(inUse, styles), b = activeBlueprint(work, styles), names = (f) => f.rows.map((r) => r.name);
+  return { config: inUse, ...said, differs: { hash, what: blueprintChange(names(b).filter((n) => !names(a).includes(n)), names(a).filter((n) => !names(b).includes(n)), b.rows.filter((r) => a.rows.some((o) => o.name === r.name && JSON.stringify(o) !== JSON.stringify(r))).map((r) => r.name)) } };
 }
 var applies = (row, changed2) => !row.when || row.when.some((p) => changed2.some((c) => matches(p, c)));
-var unread = (why) => ({ rows: [REVIEW], refused: [{ name: FLOOR_ROW, why }] });
+var unread = (why) => ({ rows: [REVIEW], refused: [{ name: BLUEPRINT_ROW, why }] });
 var names = (f, changed2) => [...f.rows.filter((r) => !changed2 || applies(r, changed2)), ...f.refused].map((r) => r.name);
 
 // src/core/host.ts
@@ -1896,10 +1909,10 @@ var once = (connectors) => connectors.map((c) => {
   return { ...c, check: () => r ??= checked(c) };
 });
 var kindsOf = (m) => m.needs({ name: m.name, uses: m.name, on: [], mode: "enforce" }).map((k) => typeof k === "string" ? k : k.kind);
-async function doctorRows(connectors, modules, floor2, hosts) {
+async function doctorRows(connectors, modules, blueprint, hosts) {
   const fired = hosts && new Set([...CORE_FIRES, ...hosts.flatMap((h) => h.fires)]);
   const on = (t) => fired && !fired.has(t.on) ? `${t.on} (${NO_HOST})` : t.on;
-  const each = once(boundTo(connectors, floor2));
+  const each = once(boundTo(connectors, blueprint));
   await Promise.all(each.map((c) => c.check()));
   const rows = [];
   for (const c of each) {
@@ -1918,17 +1931,17 @@ async function doctorRows(connectors, modules, floor2, hosts) {
     const why = await needs(each, kindsOf(m));
     ms.push({ name: m.name, ...why && { why } });
   }
-  const floorRows = [];
-  for (const row of floor2.rows) {
+  const blueprintRows = [];
+  for (const row of blueprint.rows) {
     const m = modules.find((x) => x.name === row.uses);
     const why = !m ? `no module ${row.uses}` : m.refuse?.(row) ?? await needs(each, m.needs(row));
-    floorRows.push({ name: row.name, engaged: `${row.uses}, on ${row.on.map(on).join(", ")}, ${row.mode}`, ...why && { why } });
+    blueprintRows.push({ name: row.name, engaged: `${row.uses}, on ${row.on.map(on).join(", ")}, ${row.mode}`, ...why && { why } });
   }
-  return { connectors: rows, modules: ms, hosts: hosts ?? [], styles: floor2.idle ?? [], rows: [...floorRows, ...floor2.refused.map((r) => ({ name: r.name, why: r.why }))], once: each };
+  return { connectors: rows, modules: ms, hosts: hosts ?? [], styles: blueprint.idle ?? [], rows: [...blueprintRows, ...blueprint.refused.map((r) => ({ name: r.name, why: r.why }))], once: each };
 }
 async function doctor(ports, item) {
   const u = await used2(ports.artifacts, acceptancesIn(ports.store), ports.styles).catch((e) => e);
-  const f = u instanceof Error ? unread(`cannot read the floor: ${u.message}`) : floor(u.config, ports.styles);
+  const f = u instanceof Error ? unread(`cannot read the blueprint: ${u.message}`) : activeBlueprint(u.config, ports.styles);
   const hosts = await ports.hosts?.().catch(() => {
     return;
   });
@@ -1941,11 +1954,14 @@ async function doctor(ports, item) {
     const c = attribution((await ports.store.read(to)).records);
     return why ? `authorship: unchecked: ${why}` : `authorship: agent ${c.agent}, human ${c.human}, conflict ${c.conflict}, none ${c.none}`;
   };
+  const note = (await ports.artifacts.config("work").catch(() => {
+    return;
+  }))?.note;
   return {
     ...rows,
-    floor: u instanceof Error ? `cannot read the floor: ${u.message}` : floorFrom(u, await ports.artifacts.base().catch(() => {
+    blueprint: (u instanceof Error ? `cannot read the blueprint: ${u.message}` : blueprintFrom(u, await ports.artifacts.base().catch(() => {
       return;
-    })),
+    }))) + (note ? `; ${note}` : ""),
     authorship: await authorship().catch((e) => `authorship: unchecked: ${e.message}`)
   };
 }
@@ -1954,7 +1970,7 @@ var doctorText = (d) => [
   ...d.modules.map((m) => `module ${m.name}: ${m.why ? `unchecked: ${m.why}` : "ok"}`),
   ...d.hosts.map((h) => `host ${h.name}: ${hostSays(h)}`),
   ...d.styles.map((s) => `style ${s}`),
-  `floor: ${d.floor}`,
+  `blueprint in use: ${d.blueprint}`,
   ...d.rows.map((r) => `row ${r.name}: ${r.engaged ? `${r.engaged}: ${r.why ? `unchecked: ${r.why}` : "ok"}` : `refused: ${r.why}`}`),
   d.authorship
 ].join(`
@@ -2123,8 +2139,8 @@ read it, then approve this version: loopkit item approve --version ${o.id}`);
     changeOutcome: (change, why, decision) => nextVersion((records, id) => changed(records, change, why, id, decision === undefined ? undefined : named(records, decision))),
     async decide(about, what, why) {
       const to = await item();
-      about = named((await store.read(to)).records, about);
-      const hash = about === "floor" && what.startsWith(acceptFloor("")) ? what.slice(acceptFloor("").length) : undefined;
+      about = subjectOf(named((await store.read(to)).records, about));
+      const hash = about === SUBJECT && what.startsWith(acceptBlueprint("")) ? what.slice(acceptBlueprint("").length) : undefined;
       if (hash !== undefined && hash !== "none" && !await ports.artifacts.config({ hash }).catch(() => {
         return;
       }))
@@ -2184,8 +2200,8 @@ function answering(actor, records, said) {
 // src/core/now.ts
 async function stateOf(ports, records, skipped, blind, inUse) {
   if (blind ?? !!await needs(ports.connectors, ["vcs"])) {
-    const floor2 = records.findLast((r) => r.kind === "judgement" && r.judge.kind === "check" && r.floor !== undefined)?.floor;
-    return derive(records, { hashes: new Map, ...floor2 !== undefined && { floor: floor2 }, skipped, at: ports.now() });
+    const last = records.findLast((r) => r.kind === "judgement" && r.judge.kind === "check" && blueprintOf(r) !== undefined), blueprint = last && blueprintOf(last);
+    return derive(records, { hashes: new Map, ...blueprint !== undefined && { blueprint }, skipped, at: ports.now() });
   }
   const open = new Set(listed(records).filter((i) => !i.closed).map((i) => i.iteration.id));
   const named = new Set(records.flatMap((r) => r.kind === "judgement" && open.has(r.iteration) ? r.evidence : []));
@@ -2199,18 +2215,18 @@ async function stateOf(ports, records, skipped, blind, inUse) {
   const u = inUse ?? await used2(ports.artifacts, acceptancesIn(ports.store), ports.styles).catch(() => {
     return;
   });
-  const f = u && floor(u.config, ports.styles);
+  const f = u && activeBlueprint(u.config, ports.styles);
   const changed2 = f?.rows.some((r) => r.when) ? await ports.artifacts.changed().catch(() => {
     return;
   }) : undefined;
   const bound = parseConfig(u?.config?.text ?? null).turnCostBoundUsd;
   return derive(records, {
     hashes,
-    ...f?.hash !== undefined && { floor: f.hash },
+    ...f?.hash !== undefined && { blueprint: f.hash },
     ...f && { rows: names(f, changed2) },
     ...u?.differs && { differs: u.differs },
     ...u?.accepted && { accepted: u.accepted },
-    ...u?.lost && { lost: { hash: u.lost, judges: u.from === "accepted" ? "an earlier accepted floor" : u.from === "base" ? "the base's floor" : "the working blueprint" } },
+    ...u?.lost && { lost: { hash: u.lost, judges: u.from === "accepted" ? "an earlier accepted blueprint" : u.from === "base" ? "the base's blueprint" : "the working blueprint" } },
     ...bound !== undefined && { turnCostBoundUsd: bound },
     skipped,
     at: ports.now()
@@ -2276,7 +2292,7 @@ async function fire(ports, where2, fired) {
     ...f2.refused.map((r) => ({ row: { name: r.name, uses: "check", on: CHECK_ON, mode: "enforce" }, refused: r.why }))
   ].filter((p) => engages(p, fired, ports.actor));
   const u = vcs ? undefined : await used2(ports.artifacts, acceptancesIn(ports.store), ports.styles);
-  const f = u ? floor(u.config, ports.styles) : unread(`cannot check: ${vcs}`);
+  const f = u ? activeBlueprint(u.config, ports.styles) : unread(`cannot check: ${vcs}`);
   const rows = picked(f);
   const changed2 = !rows.length || vcs ? [] : fired.on === "change" && fired.paths ? fired.paths : await ports.artifacts.changed();
   const drops = !CORE_FIRES.includes(fired.on), keyOf = (p) => `${where2.item}
@@ -2351,7 +2367,7 @@ async function run(ports, x, picked) {
     if (!b)
       return r;
     const tree = records.flatMap((e) => e.kind === "evidence" && e.address === BASE && e.hash === b.hash ? [e.id] : []);
-    const stood = records.findLast((j) => j.kind === "judgement" && base.has(j.id) && rowName(j) === row.name && j.floor === hash && j.evidence.some((e) => tree.includes(e)));
+    const stood = records.findLast((j) => j.kind === "judgement" && base.has(j.id) && rowName(j) === row.name && blueprintOf(j) === hash && j.evidence.some((e) => tree.includes(e)));
     let was = stood?.status === "findings" ? findingsOf(stood) : [];
     if (!stood) {
       const start = ports.now().getTime();
@@ -2374,7 +2390,7 @@ async function run(ports, x, picked) {
     const last = records.findLast((r) => r.kind === "judgement" && r.iteration === on && r.judge.kind === kind && rowName(r) === row.name && !base.has(r.id));
     const done2 = (result, ms = ports.now().getTime() - start) => results.push({ row, kind, result, ms });
     if (refused !== undefined) {
-      const ran = row.name === FLOOR_ROW && last && records.some((r) => r.kind === "judgement" && r.iteration === on && r.judge.kind === "check" && r.evidence.length > 0 && r.at > last.at);
+      const ran = row.name === BLUEPRINT_ROW && last && records.some((r) => r.kind === "judgement" && r.iteration === on && r.judge.kind === "check" && r.evidence.length > 0 && r.at > last.at);
       if (last?.status === "unchecked" && same(findingsOf(last).map((f) => f.text), capped([refused])) && !ran)
         standing.push(last);
       else
@@ -2390,7 +2406,7 @@ async function run(ports, x, picked) {
     try {
       const r = await bounded(row, async () => {
         const seen = await module.sees(guarded, scope, row);
-        const stands = !fired.asked?.with && seen.length > 0 && last && last.status !== "unchecked" && last.floor === hash && seen.every((s) => last.evidence.includes(known(s) ?? ""));
+        const stands = !fired.asked?.with && seen.length > 0 && last && last.status !== "unchecked" && blueprintOf(last) === hash && seen.every((s) => last.evidence.includes(known(s) ?? ""));
         return stands ? last : module.run(guarded, scope, row);
       });
       if ("kind" in r)
@@ -2444,7 +2460,7 @@ async function run(ports, x, picked) {
         lines: JUDGES[kind].delivers ? r.lines ?? [] : [],
         extras: r.extras ?? [],
         ...r.unpinned !== undefined && { unpinned: r.unpinned },
-        ...hash !== undefined && { floor: hash },
+        ...hash !== undefined && { blueprint: hash },
         ...by === LOOPKIT && { startedBy: ports.actor.kind },
         ...fired.on !== "ask" && { trigger: fired.on },
         ...row.mode === "observe" && { mode: "observe" },
@@ -3685,7 +3701,7 @@ var USAGE = `loopkit commands. A <${PATH_WORD.word}> is ${PATH_WORD.means}:
   iter list
   evidence add <address> [--note <text>]
   check                        (exits 1 any findings, else 2 any unchecked, else 0)
-  run <row>                    (one floor row, asked for; exits as check does)
+  run <row>                    (one blueprint row, asked for; exits as check does)
   fire <trigger> [--paths <a,b>] [--steps <n>]   (what a host reports: turn-end, change, steps or any name; prints
                                the judgements and what goes to whom as JSON, { judged, deliver }; exits 0 once fired)
   review --model               (exits 1 findings, 2 unchecked, else 0)
@@ -3923,7 +3939,10 @@ function actorFrom(env, isTerminal, name2) {
   return agent ? { kind: "agent", name: "agent" } : { kind: "person", name: name2 };
 }
 // src/adapters/git.ts
-var CONFIG = ".loopkit/config.json";
+var CONFIG = ".loopkit/blueprint.json";
+var OLD_CONFIG = ".loopkit/config.json";
+var RENAME = `the blueprint is read from ${OLD_CONFIG}; rename it: git mv ${OLD_CONFIG} ${CONFIG}`;
+var BOTH = `${CONFIG} and ${OLD_CONFIG} both exist; ${CONFIG} is used and ${OLD_CONFIG} is ignored; remove ${OLD_CONFIG}`;
 var gitConnector = (proc) => ({ name: "git", kind: "vcs", async check() {
   const v = await proc.run(["git", "--version"]);
   if (v.code !== 0)
@@ -4086,12 +4105,14 @@ ${untracked.join(`
       return l && `the merge-base with ${l.ref} (${l.rev.slice(0, 7)})`;
     },
     async config(from) {
-      if (from === "work")
-        return here(CONFIG, true);
+      if (from === "work") {
+        const fresh = await here(CONFIG, true), old = await here(OLD_CONFIG, !fresh);
+        return fresh ? { ...fresh, ...old && { note: BOTH } } : old ? { ...old, note: RENAME } : null;
+      }
       if (typeof from === "object") {
         if (!/^[0-9a-f]{40}([0-9a-f]{24})?$/.test(from.hash))
           return;
-        const pin = `refs/loopkit-local/floor/${from.hash}`;
+        const pin = `refs/loopkit-local/blueprint/${from.hash}`;
         if ((await proc.run(["git", "rev-parse", "-q", "--verify", pin])).stdout.trim() !== from.hash) {
           const t = await proc.run(["git", "cat-file", "-t", from.hash]);
           if (t.code !== 0 || t.stdout.trim() !== "blob")
@@ -4101,7 +4122,7 @@ ${untracked.join(`
         return { text: await git(["cat-file", "blob", from.hash]), hash: from.hash };
       }
       const b = await known();
-      return b === undefined ? undefined : at(b, CONFIG);
+      return b === undefined ? undefined : await at(b, CONFIG) ?? at(b, OLD_CONFIG);
     },
     async text(path) {
       const b = await known();
@@ -4464,6 +4485,7 @@ export {
   used,
   trace,
   toolConnectors,
+  subjectOf,
   statusLine,
   runCommand,
   rowName,
@@ -4496,6 +4518,7 @@ export {
   counts,
   clean,
   brief,
+  blueprintOf,
   baselines,
   append,
   ansi,

@@ -29,7 +29,7 @@ async function graph() {
   await k.lk.noteUsage({ tokens: 10, costUsd: 1 });                            // 1.u1
   const u = (await k.records()).findLast(r => r.kind === "usage")!;
   const ku = await k.lk.decide(u.id, "withdraw it", "a reload");               // 1.u1.k1
-  const kf = await k.lk.decide("floor", "the floor is right", "checked");      // 1.k1: about no record
+  const kf = await k.lk.decide("blueprint", "the blueprint is right", "checked");      // 1.k1: about no record
   const kl = await k.lk.decide("d2", "tighten d2", "too loose");               // d2.k1: about a done-when line
   const o2 = await k.lk.changeOutcome({ add: ["three"] }, "more");             // o2
   return { k, o, root, a, ea, ja, a1, a2, b, join, k1, k2, ko, u, ku, kf, kl, o2 };
@@ -70,7 +70,7 @@ test("resolve: every prefix of a deep path, and the stored id, name the same rec
   expect(resolve(records, "d2")).toBe("d2");                                   // a done-when line is its own path
   expect(() => resolve(records, "1.1.e9.k1")).toThrow("no 1.1.e9.k1 in this work item; the nearest that exists is 1.1");
   expect(() => resolve(records, "7.2")).toThrow("no 7.2 in this work item; the nearest that exists is none: the root is 1");
-  expect(resolve(records, "floor")).toBeUndefined();                           // not a path: the caller decides
+  expect(resolve(records, "blueprint")).toBeUndefined();                           // not a path: the caller decides
 });
 
 test("commands: every input that takes an id takes a path, and replies in paths", async () => {
@@ -123,13 +123,13 @@ test("show: a join is a part of every parent, by its one path; walking down from
 test("decisions: what one is about is said only where its path does not say it, in Needs you, the brief and the report", async () => {
   const g = await graph(), brief = (await runCommand(g.k.lk, ["brief"])).text, report = (await runCommand(g.k.lk, ["report"])).text;
   expect(brief).toContain("decision 1.1.e1.k1 by fixture-agent, for the owner to confirm or overturn (loopkit decide 1.1.e1.k1 confirm --why <text>)");
-  expect(brief).toContain("decision 1.k1 by fixture-agent about floor, for the owner");
+  expect(brief).toContain("decision 1.k1 by fixture-agent about blueprint, for the owner");
   for (const text of [brief, report]) {
     expect(text).toContain("- 1.1.e1.k1: replaces an earlier commit; why: amended (by fixture-agent)");
-    expect(text).toContain("- 1.k1 about floor: the floor is right; why: checked (by fixture-agent)");
+    expect(text).toContain("- 1.k1 about blueprint: the blueprint is right; why: checked (by fixture-agent)");
     expect(text).not.toMatch(/1\.1\.e1\.k1 about 1\.1\.e1|by fixture-agent about 1\.1\.e1\b/);
   }
-  expect(W.FLOOR_CHANGED).toContain("loopkit decide floor <what> --why <text>");   // Needs you names the command, as every row does
+  expect(W.BLUEPRINT_CHANGED).toContain("loopkit decide blueprint <what> --why <text>");   // Needs you names the command, as every row does
 });
 
 test("commands: output that names a record is never shown with its stored id; output that names none still goes out", async () => {

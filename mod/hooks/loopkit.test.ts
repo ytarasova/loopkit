@@ -5,7 +5,7 @@ import { BRAND, CORE_MODULES, createLoopkit, ERROR, gitArtifacts, gitRefsStore, 
 // The test kit runs no process: each test answers $.process.run from a fake git working folder at /repo, holding the
 // files given, its refs and objects in memory. Ids are not hex, so the store keeps no evidence tree.
 const h = (s: string) => { let n = 5381; for (const c of s) n = (n * 33 + c.charCodeAt(0)) >>> 0; return `h${n.toString(36)}`; };
-const FLOOR = JSON.stringify({ checks: [{ name: "tests", tool: "bun-test", run: ["bun", "test"], when: ["src/**"] }], model: { argv: [] } });
+const BLUEPRINT = JSON.stringify({ checks: [{ name: "tests", tool: "bun-test", run: ["bun", "test"], when: ["src/**"] }], model: { argv: [] } });
 const COMPOSE = { model: "m", promptModel: "m", surfaces: [], tools: [], outputStyle: null, traits: [] };
 const TOKEN = "0f8a2c4e-1b3d-4e5f-9a7b-6c5d4e3f2a1b";   // the page server's token, as serve.ts prints it
 const PASS = " 1 pass\n 0 fail\n", FAIL = "(fail) adds two numbers [0.20ms]\n 0 pass\n 1 fail\n";
@@ -63,8 +63,8 @@ function fakeRepo(files: Record<string, string> = {}, root = "/repo", share?: { 
     if (cmd === "cat") return out(0, files[inside(a[0]!)] ?? "");
     if (cmd === "bun" && a[0]?.endsWith("/serve/serve.ts")) return world.served ? out(0, `4321 ${TOKEN}\n`) : out(1, "", "no server");   // the page server
     if (cmd === "bun") return a[0] === "--version" ? out(0, "1.3.0") : out(world.tests === PASS ? 0 : 1, world.tests);
-    // The store's kept picks (Store.each, Task 17a): listed as no item with nothing kept; written nowhere. The floor's
-    // acceptances are the core's tests; these tests accept no floor.
+    // The store's kept picks (Store.each, Task 17a): listed as no item with nothing kept; written nowhere. The blueprint's
+    // acceptances are the core's tests; these tests accept no blueprint.
     if (cmd === "sh" && a[1]?.includes("/each-")) return out(0, "---\n");
     if (cmd === "sh" && a[3] !== undefined) {   // a page written to a path: one in the working folder becomes a file there
       world.written.push(a[3]);
@@ -139,8 +139,8 @@ test("mod: prompt.compose appends the brief of the focused work item", async ($,
   expect(brief?.text).toContain("d1");
 });
 
-// A floor whose check row also runs on each change, with no wait: a firing settles on the mocked clock.
-const FLOOR_CHANGE = JSON.stringify({ floor: [{ name: "tests", uses: "check", when: ["src/**"], with: { tool: "bun-test", run: ["bun", "test"] },
+// A blueprint whose check row also runs on each change, with no wait: a firing settles on the mocked clock.
+const BLUEPRINT_CHANGE = JSON.stringify({ verification: [{ name: "tests", uses: "check", when: ["src/**"], with: { tool: "bun-test", run: ["bun", "test"] },
   on: ["turn-end", "close", "change"] }], model: { argv: [] } });
 // A tool call's end, as the engine raises it: by the session's own loop, or by an agent in its folder.
 const post = ($: { classic: { PostToolUse(e: never): Promise<{ additionalContext?: string[] }> } }, at: { agent?: string; cwd?: string; tool?: string; input?: Record<string, unknown> } = {}) =>
@@ -149,7 +149,7 @@ const post = ($: { classic: { PostToolUse(e: never): Promise<{ additionalContext
 const bunTests = (seen: { runs: string[][] }) => seen.runs.filter(r => r.join(" ") === "bun test").length;
 
 test("mod: the session's own failing test waits for its next tool result; no turn is submitted; fixed, clean again, once", async ($, on) => {   // P1
-  const repo = fakeRepo({ ".loopkit/config.json": FLOOR, "src/a.ts": "1" });
+  const repo = fakeRepo({ ".loopkit/blueprint.json": BLUEPRINT, "src/a.ts": "1" });
   const seen = engine(on, repo, { clock: true }), appended = mock.session(on);
   await outside(repo).newItem("ask", ["one"]);
   repo.world.tests = FAIL;
@@ -169,7 +169,7 @@ test("mod: the session's own failing test waits for its next tool result; no tur
 });
 
 test("mod: on an unchanged working state the tests run once and the findings are carried once", async ($, on) => {
-  const repo = fakeRepo({ ".loopkit/config.json": FLOOR, "src/a.ts": "1" });
+  const repo = fakeRepo({ ".loopkit/blueprint.json": BLUEPRINT, "src/a.ts": "1" });
   const seen = engine(on, repo, { clock: true });
   await outside(repo).newItem("ask", ["one"]);
   repo.world.tests = FAIL;
@@ -179,7 +179,7 @@ test("mod: on an unchanged working state the tests run once and the findings are
 });
 
 test("mod: the same findings on a moved working state are carried once; the status line still moves", async ($, on) => {
-  const repo = fakeRepo({ ".loopkit/config.json": FLOOR, "src/a.ts": "1" });
+  const repo = fakeRepo({ ".loopkit/blueprint.json": BLUEPRINT, "src/a.ts": "1" });
   const seen = engine(on, repo, { clock: true });
   await outside(repo).newItem("ask", ["one"]);
   repo.world.tests = FAIL;
@@ -194,7 +194,7 @@ test("mod: the same findings on a moved working state are carried once; the stat
 });
 
 test("mod: a failure that comes back after the work turned clean is carried again", async ($, on) => {
-  const repo = fakeRepo({ ".loopkit/config.json": FLOOR, "src/a.ts": "1" });
+  const repo = fakeRepo({ ".loopkit/blueprint.json": BLUEPRINT, "src/a.ts": "1" });
   engine(on, repo, { clock: true });
   await outside(repo).newItem("ask", ["one"]);
   const told: string[] = [];
@@ -209,8 +209,8 @@ test("mod: a failure that comes back after the work turned clean is carried agai
 
 test("mod: a subagent breaks a test in its worktree: its next tool result says so; the session and the person get nothing; "
   + "fixed: it hears clean, the session one line at its turn end; nothing twice", async ($, on) => {   // the case of 16b
-  const repo = fakeRepo({ ".loopkit/config.json": FLOOR_CHANGE, "src/a.ts": "1" });
-  const wt = fakeRepo({ ".loopkit/config.json": FLOOR_CHANGE, "src/a.ts": "1" }, "/wt", repo);
+  const repo = fakeRepo({ ".loopkit/blueprint.json": BLUEPRINT_CHANGE, "src/a.ts": "1" });
+  const wt = fakeRepo({ ".loopkit/blueprint.json": BLUEPRINT_CHANGE, "src/a.ts": "1" }, "/wt", repo);
   const seen = engine(on, repo, { worktrees: [wt], clock: true }), clock = seen.clock!, rows = mock.session(on);
   await outside(repo).newItem("ask", ["one"]);
   await outside(wt).focus(await outside(repo).focus());
@@ -255,8 +255,8 @@ test("mod: a subagent breaks a test in its worktree: its next tool result says s
 });
 
 test("mod: three red-then-clean cycles of a builder before the session's turn end: one line to the session, naming whose work", async ($, on) => {
-  const repo = fakeRepo({ ".loopkit/config.json": FLOOR_CHANGE, "src/a.ts": "1" });
-  const wt = fakeRepo({ ".loopkit/config.json": FLOOR_CHANGE, "src/a.ts": "1" }, "/wt", repo);
+  const repo = fakeRepo({ ".loopkit/blueprint.json": BLUEPRINT_CHANGE, "src/a.ts": "1" });
+  const wt = fakeRepo({ ".loopkit/blueprint.json": BLUEPRINT_CHANGE, "src/a.ts": "1" }, "/wt", repo);
   const seen = engine(on, repo, { worktrees: [wt], clock: true }), clock = seen.clock!, rows = mock.session(on);
   await outside(repo).newItem("ask", ["one"]);
   await outside(wt).focus(await outside(repo).focus());
@@ -283,8 +283,8 @@ test("mod: three red-then-clean cycles of a builder before the session's turn en
 });
 
 test("mod: a worker under a subagent: clean again reaches that subagent on its next tool result, not the session", async ($, on) => {
-  const repo = fakeRepo({ ".loopkit/config.json": FLOOR_CHANGE, "src/a.ts": "1" });
-  const wt = fakeRepo({ ".loopkit/config.json": FLOOR_CHANGE, "src/a.ts": "1" }, "/wt", repo);
+  const repo = fakeRepo({ ".loopkit/blueprint.json": BLUEPRINT_CHANGE, "src/a.ts": "1" });
+  const wt = fakeRepo({ ".loopkit/blueprint.json": BLUEPRINT_CHANGE, "src/a.ts": "1" }, "/wt", repo);
   const seen = engine(on, repo, { worktrees: [wt], clock: true }), clock = seen.clock!, rows = mock.session(on);
   await outside(repo).newItem("ask", ["one"]);
   await outside(wt).focus(await outside(repo).focus());
@@ -321,7 +321,7 @@ test("mod: a worker under a subagent: clean again reaches that subagent on its n
 });
 
 test("mod: a subagent with no worktree of its own, in a folder that is not a git folder, works the session's folder", async ($, on) => {
-  const repo = fakeRepo({ ".loopkit/config.json": FLOOR_CHANGE, "src/a.ts": "1" });
+  const repo = fakeRepo({ ".loopkit/blueprint.json": BLUEPRINT_CHANGE, "src/a.ts": "1" });
   const seen = engine(on, repo, { clock: true }), clock = seen.clock!;
   await outside(repo).newItem("ask", ["one"]);
   repo.world.agents = [{ id: "a2", cwd: "/elsewhere", status: "running" }];
@@ -338,7 +338,7 @@ test("mod: a subagent with no worktree of its own, in a folder that is not a git
 });
 
 test("mod: the session's turn end leaves a folder to a live agent that wrote there; a worker that ended hears nothing more", async ($, on) => {
-  const repo = fakeRepo({ ".loopkit/config.json": FLOOR_CHANGE, "src/a.ts": "1" });
+  const repo = fakeRepo({ ".loopkit/blueprint.json": BLUEPRINT_CHANGE, "src/a.ts": "1" });
   const seen = engine(on, repo, { clock: true }), clock = seen.clock!;
   await outside(repo).newItem("ask", ["one"]);
   repo.world.agents = [{ id: "a1", cwd: "/repo", status: "running" }];
@@ -366,9 +366,9 @@ test("mod: the session's turn end leaves a folder to a live agent that wrote the
 });
 
 test("mod: builders in two worktrees, neither the folder option, each hear their own; a read-only agent holds no folder", { options: { folder: "/repo" } }, async ($, on) => {
-  const repo = fakeRepo({ ".loopkit/config.json": FLOOR_CHANGE, "src/a.ts": "1" });
-  const wt1 = fakeRepo({ ".loopkit/config.json": FLOOR_CHANGE, "src/a.ts": "1" }, "/wt1", repo);
-  const wt2 = fakeRepo({ ".loopkit/config.json": FLOOR_CHANGE, "src/a.ts": "1" }, "/wt2", repo);
+  const repo = fakeRepo({ ".loopkit/blueprint.json": BLUEPRINT_CHANGE, "src/a.ts": "1" });
+  const wt1 = fakeRepo({ ".loopkit/blueprint.json": BLUEPRINT_CHANGE, "src/a.ts": "1" }, "/wt1", repo);
+  const wt2 = fakeRepo({ ".loopkit/blueprint.json": BLUEPRINT_CHANGE, "src/a.ts": "1" }, "/wt2", repo);
   const seen = engine(on, repo, { worktrees: [wt1, wt2], clock: true }), clock = seen.clock!;
   await outside(repo).newItem("ask", ["one"]);
   for (const w of [wt1, wt2]) { await outside(w).focus(await outside(repo).focus()); await outside(w).startIteration(`part in ${w.root}`); }
@@ -399,8 +399,8 @@ test("mod: builders in two worktrees, neither the folder option, each hear their
 });
 
 test("mod: a file written through a link to the worktree (/tmp for /private/tmp) is named from the worktree's top", async ($, on) => {
-  const repo = fakeRepo({ ".loopkit/config.json": FLOOR_CHANGE, "src/a.ts": "1" });
-  const wt = fakeRepo({ ".loopkit/config.json": FLOOR_CHANGE, "src/a.ts": "1" }, "/private/wt", repo);
+  const repo = fakeRepo({ ".loopkit/blueprint.json": BLUEPRINT_CHANGE, "src/a.ts": "1" });
+  const wt = fakeRepo({ ".loopkit/blueprint.json": BLUEPRINT_CHANGE, "src/a.ts": "1" }, "/private/wt", repo);
   const seen = engine(on, repo, { worktrees: [wt], clock: true, links: { "/wt": "/private/wt" } }), clock = seen.clock!;
   await outside(repo).newItem("ask", ["one"]);
   await outside(wt).focus(await outside(repo).focus());
@@ -413,8 +413,8 @@ test("mod: a file written through a link to the worktree (/tmp for /private/tmp)
 });
 
 test("mod: a subagent that only reads fires no steps and hears nothing; the session's steps run in its own folder", async ($, on) => {
-  const floor = JSON.stringify({ floor: [{ name: "tests", uses: "check", with: { tool: "bun-test", run: ["bun", "test"] }, on: ["steps"] }], model: { argv: [] } });
-  const repo = fakeRepo({ ".loopkit/config.json": floor, "src/a.ts": "1" });
+  const blueprint = JSON.stringify({ verification: [{ name: "tests", uses: "check", with: { tool: "bun-test", run: ["bun", "test"] }, on: ["steps"] }], model: { argv: [] } });
+  const repo = fakeRepo({ ".loopkit/blueprint.json": blueprint, "src/a.ts": "1" });
   const seen = engine(on, repo, { clock: true }), clock = seen.clock!;
   await outside(repo).newItem("ask", ["one"]);
   repo.world.agents = [{ id: "reader", cwd: "/repo", status: "running" }];
@@ -432,8 +432,8 @@ test("mod: a subagent that only reads fires no steps and hears nothing; the sess
 });
 
 test("mod: a write outside every git folder is logged, not judged; only a real commit fires commit", async ($, on) => {
-  const floor = JSON.stringify({ floor: [{ name: "tests", uses: "check", with: { tool: "bun-test", run: ["bun", "test"] }, on: ["commit"] }], model: { argv: [] } });
-  const repo = fakeRepo({ ".loopkit/config.json": floor, "src/a.ts": "1" });
+  const blueprint = JSON.stringify({ verification: [{ name: "tests", uses: "check", with: { tool: "bun-test", run: ["bun", "test"] }, on: ["commit"] }], model: { argv: [] } });
+  const repo = fakeRepo({ ".loopkit/blueprint.json": blueprint, "src/a.ts": "1" });
   const seen = engine(on, repo, { clock: true }), clock = seen.clock!;
   await outside(repo).newItem("ask", ["one"]);
   await post($, { tool: "Write", input: { file_path: "/tmp-elsewhere/notes.md" } });
@@ -455,7 +455,7 @@ test("mod: a write outside every git folder is logged, not judged; only a real c
 });
 
 test("mod: loopkit fire turn-end from a plain shell writes the judgement the mod's turn end writes", async ($, on) => {   // P13
-  const files = { ".loopkit/config.json": FLOOR, "src/a.ts": "1" };
+  const files = { ".loopkit/blueprint.json": BLUEPRINT, "src/a.ts": "1" };
   const byMod = fakeRepo({ ...files }), byShell = fakeRepo({ ...files });
   engine(on, byMod);
   for (const r of [byMod, byShell]) { await outside(r).newItem("ask", ["one"]); r.world.tests = FAIL; }
@@ -472,7 +472,7 @@ test("mod: loopkit fire turn-end from a plain shell writes the judgement the mod
 });
 
 test("mod: a turn end leaves the working folder as it was; the page goes beside mod.log", async ($, on) => {
-  const repo = fakeRepo({ ".loopkit/config.json": FLOOR, "src/a.ts": "1" });   // nothing here ignores .loopkit/
+  const repo = fakeRepo({ ".loopkit/blueprint.json": BLUEPRINT, "src/a.ts": "1" });   // nothing here ignores .loopkit/
   engine(on, repo);
   await outside(repo).newItem("ask", ["one"]);
   const status = async () => (await repo.proc.run(["git", "status", "--porcelain", "-z"])).stdout;
@@ -483,7 +483,7 @@ test("mod: a turn end leaves the working folder as it was; the page goes beside 
 });
 
 test("mod: with no focused work item no hook runs a process or prints", async ($, on) => {   // Review Focus
-  const repo = fakeRepo({ ".loopkit/config.json": FLOOR, "src/a.ts": "1" });
+  const repo = fakeRepo({ ".loopkit/blueprint.json": BLUEPRINT, "src/a.ts": "1" });
   const seen = engine(on, repo);
   await $.session.start({ cwd: "/repo", surface: "terminal", isInteractive: true });
   const composed = await $.prompt.compose(COMPOSE);
@@ -497,7 +497,7 @@ test("mod: with no focused work item no hook runs a process or prints", async ($
 });
 
 test("mod: a subagent's turn end is ignored", async ($, on) => {
-  const repo = fakeRepo({ ".loopkit/config.json": FLOOR, "src/a.ts": "1" });
+  const repo = fakeRepo({ ".loopkit/blueprint.json": BLUEPRINT, "src/a.ts": "1" });
   const seen = engine(on, repo);
   await outside(repo).newItem("ask", ["one"]);
   const before = (await records(repo)).length;

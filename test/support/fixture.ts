@@ -1,5 +1,5 @@
 import type { Ports } from "../../src/core/ports";
-import { FLOOR, kit, says } from "./kit";
+import { BLUEPRINT, kit, says } from "./kit";
 
 const NOTE = (lines: string[], humans = 0) =>
   JSON.stringify({ sessions: [{ id: "s_a1", tool: "agent-x", model: "m-1" }], lines: lines.map(l => l.replace(" ", " s_a1::t_1 ")), humans });
@@ -18,7 +18,7 @@ export async function everyState(opts: { page?: Ports["page"] } = {}) {
     "the docs say how to turn resets off",
   ]);
   const root = (await k.lk.state()).iterations[0]!.iteration;
-  k.files.set(".loopkit/config.json", FLOOR);
+  k.files.set(".loopkit/blueprint.json", BLUEPRINT);
 
   await k.lk.startIteration("The reset form", { parents: [root.id] });
   k.world.note = NOTE(["src/reset/form.ts 1-80", "test/reset/form.test.ts 1-42"]); k.world.wrote = "agent";

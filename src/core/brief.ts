@@ -46,7 +46,7 @@ export const BRIEF_CAPS = { ask: 10, done: 20, needs: 8, offCourse: 5, under: 5,
 /** How to continue: each command and what it does. */
 export const CONTINUE: [string, string][] = [
   ["loopkit evidence add <address>", "the work, at a fixed version where it has one"],
-  ["loopkit check", "the floor's checks on the work as it is"],
+  ["loopkit check", "the blueprint's checks on the work as it is"],
   ["loopkit review --model", "the model's review of the focused iteration's evidence"],
   ["loopkit iter close --done --why <text>", "runs both; closes only when they are clean"],
   ["loopkit report", "the whole picture; loopkit trace for each line down to its evidence"]];

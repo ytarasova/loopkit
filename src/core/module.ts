@@ -1,4 +1,4 @@
-// The module contract: a module does one job and returns results; a floor row engages it. Types only; the core still
+// The module contract: a module does one job and returns results; a blueprint row engages it. Types only; the core still
 // imports no adapter.
 import type { Ports } from "./ports";
 import type { Judgement, LkRecord, Says } from "./records";
@@ -52,7 +52,7 @@ export type Fired = { on: string; paths?: string[]; steps?: number; at: Date;
   // row the trigger engages.
   asked?: { row?: string; uses?: string; as?: string; with?: Record<string, unknown> } };
 
-/** One floor row: a module, engaged. `name` is the judge name on every record the row writes. */
+/** One blueprint row: a module, engaged. `name` is the judge name on every record the row writes. */
 export type Row = {
   name: string;
   uses: string;                             // a Module's name

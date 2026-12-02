@@ -26,10 +26,10 @@ export interface Artifacts {
   read(address: string, maxChars: number): Promise<string>;   // text for a reviewer, cut at maxChars with a note saying so; a stored address
   changed(): Promise<string[]>;                               // paths this work has changed
   whole(): Promise<{ address: string; hash: string; unpinned?: string }>;   // the whole working state, as one piece of evidence
-  // The blueprint (the floor config): from the work's base, as the working folder has it now, or one by its hash (a floor a
+  // The blueprint (the blueprint config): from the work's base, as the working folder has it now, or one by its hash (a blueprint a
   // person accepted). Null when that side has none; undefined from the base when no base is known, and for a hash that
   // cannot be read.
-  config(from: "base" | "work" | { hash: string }): Promise<{ text: string; hash: string } | null | undefined>;
+  config(from: "base" | "work" | { hash: string }): Promise<{ text: string; hash: string; note?: string } | null | undefined>;   // note: the adapter's advice about the file it read (an old name, two files), which doctor says
   base(): Promise<string | undefined>;                        // what the base is, in the adapter's words (which ref named it); undefined when none is known
   text(path: string): Promise<string | null>;                 // a blueprint-side text file (an angle, a style), from the base (no base known: the working folder's); null when absent
   // A way to run programs on the base tree, for telling a pre-existing failure: hash names that tree; done() cleans up.
@@ -40,10 +40,10 @@ export interface Artifacts {
 // Every driven adapter is a connector: an external system or tool loopkit talks to. kind is open ("store", "vcs",
 // "provenance", "process", "model", ...). A module needing one that is missing or unhealthy is unchecked, never clean.
 export type ConnectorCheck = { ok: boolean; version?: string; detail: string };
-// check: a connector's health. A model connector is given the model setting of the floor in use (connectors.ts boundTo),
+// check: a connector's health. A model connector is given the model setting of the blueprint in use (connectors.ts boundTo),
 // so its health is that of the model the review will ask.
 export interface Connector { name: string; kind: string; check(model?: { argv: string[] }): Promise<ConnectorCheck> }
-// model: the setting of the floor in use (its blueprint's model), which the runner gives; absent: the adapter's own
+// model: the setting of the blueprint in use (its blueprint's model), which the runner gives; absent: the adapter's own
 export interface Model { ask(prompt: string, model?: { argv: string[] }): Promise<{ text: string; costUsd?: number }> }
 // unnamed: its findings speak of the run as a whole (an exit code and the last lines), not one failure each, so none can
 // be told pre-existing by comparing it with a base run.
@@ -51,7 +51,7 @@ export type Reader = ((r: ProcResult) => { status: Judgement["status"]; findings
 export type Ports = { store: Store; artifacts: Artifacts; proc: Proc; model: Model; now: () => Date; actor: Actor;
   readers: Record<string, Reader>;                            // one per check tool, from src/adapters/checks.ts
   connectors: Connector[];                                    // the registry, from src/registry.ts
-  modules: Module[];                                          // what a floor row can use, from src/registry.ts
+  modules: Module[];                                          // what a blueprint row can use, from src/registry.ts
   styles?: Style[];                                           // the styles a blueprint can opt into; none: no style is known
   hosts?: () => Promise<Host[]>;                              // the hosts in use here, for doctor; none: doctor marks no trigger
   // A timer the runner bounds a module's run with (`cancel` when the run ends first); none: only the ports' own limits hold

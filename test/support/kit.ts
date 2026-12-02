@@ -11,7 +11,7 @@ import { readers } from "../../src/adapters/checks";
 export const PERSON: Actor = { kind: "person", name: "fixture" };
 export const AGENT: Actor = { kind: "agent", name: "fixture-agent" };
 export const PASS: ProcResult = { code: 0, stdout: " 1 pass\n 0 fail\n", stderr: "", timedOut: false };
-export const FLOOR = JSON.stringify({ checks: [{ name: "tests", tool: "fake", run: ["fake-test"], when: ["src/**"] }], model: { argv: [] } });
+export const BLUEPRINT = JSON.stringify({ checks: [{ name: "tests", tool: "fake", run: ["fake-test"], when: ["src/**"] }], model: { argv: [] } });
 export const says = (lines: Record<string, "delivered" | "not-yet" | "contradicted">, more: { extras?: string[]; findings?: string[] } = {}) =>
   JSON.stringify({ lines: Object.entries(lines).map(([id, says]) => ({ id, says, note: "" })), extras: more.extras ?? [], findings: more.findings ?? [] });
 const h = (s: string) => Bun.hash(s).toString(36);
@@ -20,13 +20,13 @@ const healthy = (name: string, kind: string): Connector => ({ name, kind, check:
 export const FIXTURE_HOST: Host = { name: "fixture-host", fires: ["turn-end", "change", "steps", "commit"], channels: ["worker", "orchestrator"] };
 
 // An in-memory loopkit. files is the fake working folder; world is what the fake tools answer. page: the report page
-// renderer, given only where a test draws a page. modules: what a floor row can use (the core's, unless a test registers more).
+// renderer, given only where a test draws a page. modules: what a blueprint row can use (the core's, unless a test registers more).
 // deadline: the runner's timer (the registry's, unless a test drives the clock itself).
 export function kit(opts: { page?: Ports["page"]; modules?: Module[]; deadline?: Ports["deadline"]; hosts?: Ports["hosts"] } = {}) {
   const files = new Map<string, string>();
   const world = { unpinned: undefined as string | undefined, run: PASS, answer: says({}) as string | Error, note: undefined as string | undefined,
-    wrote: undefined as "agent" | "human" | undefined, written: new Map<string, string>(), prompts: [] as string[], models: [] as string[][],   // models: the argv each ask was given (the floor in use's)
-    // The work's base: its files (undefined: no base is known, so the working blueprint is the floor), what a run on it
+    wrote: undefined as "agent" | "human" | undefined, written: new Map<string, string>(), prompts: [] as string[], models: [] as string[][],   // models: the argv each ask was given (the blueprint in use's)
+    // The work's base: its files (undefined: no base is known, so the working blueprint is the blueprint), what a run on it
     // answers, and how many runs it has had.
     base: undefined as Map<string, string> | undefined, baseRun: PASS, baseRuns: 0, connectors: [memoryStoreConnector(), healthy("fake", "process"), healthy("fake", "vcs"), healthy("fake", "tool"), healthy("fake", "model")] as Connector[] };
   const store = memoryStore(), blobs = new Map<string, string>();
@@ -47,9 +47,10 @@ export function kit(opts: { page?: Ports["page"]; modules?: Module[]; deadline?:
     config: async from => {
       if (typeof from === "object") { const text = blobs.get(from.hash); return text === undefined ? undefined : { text, hash: from.hash }; }
       const at = from === "base" ? world.base : files;
-      const text = at?.get(".loopkit/config.json");
+      const fresh = at?.get(".loopkit/blueprint.json"), old = at?.get(".loopkit/config.json"), text = fresh ?? old;
+      const note = fresh !== undefined && old !== undefined ? "both files exist" : fresh === undefined && old !== undefined ? "old file name" : undefined;
       if (text !== undefined) blobs.set(h(text), text);
-      return at === undefined ? undefined : text === undefined ? null : { text, hash: h(text) };
+      return at === undefined ? undefined : text === undefined ? null : { text, hash: h(text), ...(note && { note }) };
     },
     base: async () => world.base && "the fixture base",
     text: async p => (world.base ?? files).get(p) ?? null,

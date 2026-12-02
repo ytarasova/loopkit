@@ -1,4 +1,4 @@
-// The registry: the one place that picks the connector for each need, and the modules a floor row can use. A config
+// The registry: the one place that picks the connector for each need, and the modules a blueprint row can use. A config
 // switch can pick another store here later; a module in TypeScript is one more entry in `modules`.
 import { toolConnectors } from "./adapters/checks";
 import { gitArtifacts, gitConnector } from "./adapters/git";
@@ -39,8 +39,8 @@ export const registerHost = (proc: Proc, h: Host) =>
   proc.run(["sh", "-c", `${HOSTS_AT}mkdir -p "$d" && cat > "$d/host-${h.name.replace(/[^a-z0-9-]/gi, "")}.json"`], { input: `${JSON.stringify(h)}\n` });
 
 /** The ports and connectors for a git working folder. `runner` is the connector of the Proc given. */
-// The model is the agent CLI the floor in use names: the core gives its model.argv with each ask and each health check
-// (core/floor.ts used, from the work item it fires on). The working blueprint's argv is the fallback for a caller that gives none.
+// The model is the agent CLI the blueprint in use names: the core gives its model.argv with each ask and each health check
+// (core/blueprint.ts used, from the work item it fires on). The working blueprint's argv is the fallback for a caller that gives none.
 export function registry(proc: Proc, runner: Connector): Pick<Ports, "store" | "artifacts" | "model" | "connectors" | "modules" | "styles" | "hosts" | "deadline"> & { page: NonNullable<Ports["page"]> } {
   const artifacts = gitArtifacts(proc, v => noteFor(proc, v)), store = gitRefsStore(proc);
   const model = agentCliModel(proc, async () => parseConfig((await artifacts.config("work"))?.text ?? null).model.argv);

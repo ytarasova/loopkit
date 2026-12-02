@@ -20,7 +20,7 @@ export { gitArtifacts, gitConnector } from "./adapters/git";
 export { gitAiConnector, noteFor } from "./adapters/git-ai";
 export { needs } from "./core/connectors";
 export { CORE_MODULES } from "./core/modules/index";
-export { JUDGES, type Module, type Finding, type Result, type Seen, type Scope, type Trigger, type Fired, type Severity, type JudgeKind, type Row as FloorRow } from "./core/module";
+export { JUDGES, type Module, type Finding, type Result, type Seen, type Scope, type Trigger, type Fired, type Severity, type JudgeKind, type Row as BlueprintRow } from "./core/module";
 export { registry, registerHost, STYLES, CLI_HOST } from "./registry";
 export { deliveries, forOrchestrator, type Delivery } from "./core/deliver";
 export type { Host } from "./core/host";

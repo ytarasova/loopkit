@@ -59,7 +59,7 @@ export const RECORDED = "recorded";
 export const COST_COUNTS = "model cost recorded; work without a recorded cost is not in it";
 export const ERROR = "error (see /loopkit report)";
 
-/** A judge's name: its floor row's name ("review" for the done-when review); a person's as theirs: "your review". */
+/** A judge's name: its row of the blueprint ("review" for the done-when review); a person's as theirs: "your review". */
 export const judgeName = (j: Pick<Judgement, "judge">) => j.judge.kind === "person" ? `your ${rowName(j)}` : rowName(j);
 
 /** A duration, coarse: "<1m", "12m", "1h40m", "3d4h". */
@@ -96,7 +96,7 @@ export const unasked = (where: string, id: string, n: number) =>
   `${where}: ${plural(n, "piece")} of unasked work (under Off course): add a done-when line or drop it; the owner answers with loopkit decide ${id} <what> --why <text>`;
 /**
  * What a decision is about, said only where its path does not already say it: "" for 1.12.e20.k1 about 1.12.e20,
- * " about floor" for 1.k1 about the floor. The one place a decision names what it is about.
+ * " about blueprint" for 1.k1 about the blueprint. The one place a decision names what it is about.
  */
 export const aboutPart = (id: string, about: string) => id.startsWith(`${about}.`) ? "" : ` about ${about}`;
 /** A decision as the brief and the report list it: its path, what it is about where the path does not say, why, by whom. */
@@ -104,38 +104,53 @@ export const decisionLine = (d: { id: string; about: string; what: string; why?:
   `${d.id}${aboutPart(d.id, d.about)}: ${d.what}; why: ${d.why ?? "(none given)"} (by ${d.by.name})`;
 /**
  * An agent's decision, for Needs you: the command the owner answers it with comes before its text, which may be cut.
- * One that accepts a floor is answered by the command that accepts it: confirming the decision would accept nothing.
+ * One that accepts the blueprint is answered by the command that accepts it: confirming the decision would accept nothing.
  */
 export const agentDecision = (id: string, by: string, about: string, what: string) =>
-  `decision ${id} by ${by}${aboutPart(id, about)}, for the owner to confirm or overturn (${about === "floor" && what.startsWith(acceptFloor(""))
-    ? `loopkit decide floor ${what} --why <text>` : `loopkit decide ${id} confirm --why <text>`}): ${what}`;
-/** The floor's config changed since its checks last ran, for Needs you, with the command that answers it. */
-export const FLOOR_CHANGED = "the floor changed; the owner answers with loopkit decide floor <what> --why <text>";
-/** What a person's decision about the floor says to accept a working blueprint: its hash, named. */
-export const acceptFloor = (hash: string) => `accept:${hash}`;
+  `decision ${id} by ${by}${aboutPart(id, about)}, for the owner to confirm or overturn (${about === SUBJECT && what.startsWith(acceptBlueprint(""))
+    ? `loopkit decide ${SUBJECT} ${what} --why <text>` : `loopkit decide ${id} confirm --why <text>`}): ${what}`;
+/** The subject a decision about the blueprint names; old records say "floor" (records.ts subjectOf reads it as this). */
+export const SUBJECT = "blueprint";
+/** The blueprint's file changed since its checks last ran, for Needs you, with the command that answers it. */
+export const BLUEPRINT_CHANGED = `the blueprint changed; it takes effect once a person accepts it: loopkit decide ${SUBJECT} <what> --why <text>`;
+/** What a person's decision about the blueprint says to accept a working blueprint: its hash, named. */
+export const acceptBlueprint = (hash: string) => `accept:${hash}`;
 /** What a working blueprint changes against the one in use, in one line. */
-export const floorChange = (added: string[], dropped: string[], changed: string[]) => [
+export const blueprintChange = (added: string[], dropped: string[], changed: string[]) => [
   ...added.length ? [`adds ${added.join(", ")}`] : [], ...dropped.length ? [`drops ${dropped.join(", ")}`] : [],
   ...changed.length ? [`changes ${changed.join(", ")}`] : []].join("; ") || "the rows are the same; other settings differ";
-/** An accepted floor that cannot be read any more, for Needs you: what judges instead, until a person accepts again. */
-export const floorLost = (hash: string, judges: string) =>
-  `the floor a person accepted last (hash ${hash}) cannot be read any more, so ${judges} judges; a person accepts the floor to use: loopkit decide floor accept:<hash> --why <text>`;
-/** Where a floor in use was accepted: its work item and the decision's path there. */
+/** An accepted blueprint that cannot be read any more, for Needs you: what judges instead, until a person accepts again. */
+export const blueprintLost = (hash: string, judges: string) =>
+  `the blueprint a person accepted last (hash ${hash}) cannot be read any more, so ${judges} judges; a person accepts the blueprint to use: loopkit decide ${SUBJECT} accept:<hash> --why <text>`;
+/** Where the blueprint in use was accepted: its work item and the decision's path there. */
 export const acceptedAt = (a: { item: string; path: string }) => `accepted in ${a.item} as ${a.path}`;
 /**
- * A working blueprint that is not the floor in use, for Needs you: where that floor was accepted, what the working one
+ * A working blueprint that is not the blueprint in use, for Needs you: where it was accepted, what the working one
  * changes, its hash, the command that accepts it.
  */
-export const floorDiffers = (what: string, hash: string, accepted?: { item: string; path: string }) =>
-  `the working blueprint differs from the floor in use${accepted ? ` (${acceptedAt(accepted)})` : ""} (${what}; hash ${hash}); it judges nothing until a person accepts it: loopkit decide floor ${acceptFloor(hash)} --why <text>`;
-/** Where the floor in use comes from, as doctor says it, with what the base is (`base`, the adapter's words). */
-export const floorFrom = (u: { from: "base" | "accepted" | "work"; config: { hash: string } | null; differs?: { hash: string }; lost?: string;
+export const blueprintDiffers = (what: string, hash: string, accepted?: { item: string; path: string }) =>
+  `the working blueprint differs from the blueprint in use${accepted ? ` (${acceptedAt(accepted)})` : ""} (${what}; hash ${hash}); it judges nothing until a person accepts it: loopkit decide ${SUBJECT} ${acceptBlueprint(hash)} --why <text>`;
+/** Where the blueprint in use comes from, as doctor says it, with what the base is (`base`, the adapter's words). */
+export const blueprintFrom = (u: { from: "base" | "accepted" | "work"; config: { hash: string } | null; differs?: { hash: string }; lost?: string;
   accepted?: { item: string; path: string }; unread?: string[] }, base?: string) =>
-  (u.from === "work" ? `the working blueprint: no base is known, so a change can set its own floor`
+  (u.from === "work" ? `the working blueprint: no base is known, so a change can set its own blueprint`
   : `${u.from === "accepted" ? `the blueprint a person accepted last, ${u.config?.hash ?? "none"}${u.accepted ? `, ${acceptedAt(u.accepted)}` : ""}${u.differs ? `; the working one (${u.differs.hash}) differs and is not accepted` : ""}`
     : `the base's blueprint ${u.config?.hash ?? "(none: the base has no blueprint)"}${u.differs ? `; the working one (${u.differs.hash}) differs and is not accepted` : ""}`}${base ? `; base: ${base}` : ""}`)
-  + (u.lost ? `; the floor accepted last (${u.lost}) cannot be read` : "")
+  + (u.lost ? `; the blueprint accepted last (${u.lost}) cannot be read` : "")
   + (u.unread?.length ? `; work items not read for their acceptances: ${u.unread.join("; ")}` : "");
+/**
+ * The terms the other words rest on, each one meaning. The blueprint is the project's file of activated modules; the
+ * required verification is the judgement modules it activates; a check is only the tool-decided kind of judgement,
+ * never a review.
+ */
+export const TERMS = {
+  blueprint: "the project's file of activated modules: their evidence, their judgements and their triggers; a change to it takes effect once a person accepts it",
+  "required verification": "the judgement modules the accepted blueprint activates: what every change must pass, with their limits",
+  verification: "what the judgements say about the work; it covers checks, model reviews, person reviews and proofs",
+  check: "a judgement a tool decides, pass or fail: a test run, a linter; a review is never a check",
+  "model review": "a model reads the work and judges it against what was asked",
+  "person review": "a person reads the work and judges it",
+} as const;
 /** A finding's weight (spec §10): important blocks; nit and pre-existing are shown under their word and block nothing. */
 export const SEVERITY = { important: "important", nit: "nit", "pre-existing": "pre-existing" } as const;
 /** A finding's weight as shown: nothing for important, else its word. */

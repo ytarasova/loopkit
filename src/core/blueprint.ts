@@ -1,20 +1,20 @@
 import { matches, parseConfig, strings } from "./judge";
-import { acceptFloor, floorChange, styleIdle } from "./words";
+import { acceptBlueprint, SUBJECT, blueprintChange, styleIdle } from "./words";
 import type { Row, Trigger } from "./module";
 import { paths } from "./paths";
 import type { Artifacts, Store } from "./ports";
-import type { Decision, LkRecord } from "./records";
+import { subjectOf, type Decision, type LkRecord } from "./records";
 import type { Style } from "./style";
 
 /**
- * The effective floor: its rows, each row refused alone with why, the hash of the blueprint it was read from, and what a
+ * The effective blueprint: its rows, each row refused alone with why, the hash of the blueprint it was read from, and what a
  * style opted into found nothing to apply to ("tdd: no check rows"): applied to nothing and refused nothing.
  */
 // model: the blueprint's model setting, which the review asks (absent: none is set, or the blueprint is unread).
-export type Floor = { rows: Row[]; refused: { name: string; why: string }[]; hash?: string; idle?: string[]; model?: { argv: string[] } };
+export type Blueprint = { rows: Row[]; refused: { name: string; why: string }[]; hash?: string; idle?: string[]; model?: { argv: string[] } };
 
-/** The name a judgement on the floor itself takes, when no row can be told apart: the blueprint unreadable or unread. */
-export const FLOOR_ROW = "floor";
+/** The name a judgement on the blueprint itself takes, when no row can be told apart: the blueprint unreadable or unread. */
+export const BLUEPRINT_ROW = "blueprint";
 const MODES = ["off", "observe", "enforce"];
 /** When a check row runs unless it says otherwise; a refused row is judged on the same. */
 export const CHECK_ON: Trigger[] = [{ on: "turn-end" }, { on: "close" }];
@@ -47,7 +47,7 @@ function triggers(on: unknown): Trigger[] | string {
   return typeof bad === "string" ? bad : ts as Trigger[];
 }
 
-/** One row of the blueprint's `floor` list (or a style's new row) as written, or why it is not one. */
+/** One row of the blueprint's `blueprint` list (or a style's new row) as written, or why it is not one. */
 function read(x: unknown, i: number, mode: Row["mode"] = "enforce"): Row | { name: string; why: string } {
   const r = (typeof x === "object" && x !== null && !Array.isArray(x) ? x : {}) as Record<string, unknown>;
   const name = typeof r.name === "string" && r.name ? r.name : `row ${i + 1}`;
@@ -65,20 +65,20 @@ function read(x: unknown, i: number, mode: Row["mode"] = "enforce"): Row | { nam
 }
 
 /**
- * The blueprint as rows. The old `checks` list reads as `check` rows on turn-end and close; the `floor` list's rows
+ * The blueprint as rows. The old `checks` list reads as `check` rows on turn-end and close; the `blueprint` list's rows
  * follow; one `review` row on close is implied unless a row has that name. The done-when review (the review module
  * with no `with.angle`, or the angle `review`) is that row's alone: another row doing it is refused, so one close never
  * asks it twice; a row with another angle (a watch) is its own. A malformed row, or one with a trigger that is not
- * usable, is refused alone. Text that cannot be read at all refuses the floor as a whole, under FLOOR_ROW; no
+ * usable, is refused alone. Text that cannot be read at all refuses the blueprint as a whole, under BLUEPRINT_ROW; no
  * blueprint is the implied review row alone. Then each style the blueprint opts into, from `styles` (the styles known
  * here), is laid over the rows, the implied review row among them: a style row naming a row adds its triggers to it;
  * one naming none adds them to every row of its module; any other is a new row, read and refused by the same rules as
  * the blueprint's own, in observe unless it says.
  */
-export function floor(config: { text: string; hash: string } | null, styles: Style[] = []): Floor {
+export function activeBlueprint(config: { text: string; hash: string } | null, styles: Style[] = []): Blueprint {
   if (!config) return { rows: [REVIEW], refused: [] };
   const c = parseConfig(config.text);
-  if (c.unreadable !== undefined) return { rows: [REVIEW], refused: [{ name: FLOOR_ROW, why: `config unreadable: ${c.unreadable}` }], hash: config.hash };
+  if (c.unreadable !== undefined) return { rows: [REVIEW], refused: [{ name: BLUEPRINT_ROW, why: `config unreadable: ${c.unreadable}` }], hash: config.hash };
   let rows: Row[] = c.checks.map(r => ({ name: r.name, uses: "check", when: r.when, on: CHECK_ON, mode: "enforce",
     with: { tool: r.tool, run: r.run, ...(r.timeoutMs !== undefined && { timeoutMs: r.timeoutMs }) } }));
   const refused = [...c.refused ?? []];
@@ -91,7 +91,7 @@ export function floor(config: { text: string; hash: string } | null, styles: Sty
       refused.push({ name: r.name, why: `${r.name}: the done-when review is the row named review; give this row another angle, or that name` });
     else rows.push(r);
   };
-  (c.floor ?? []).forEach((x, i) => admit(read(x, i)));
+  (c.verification ?? []).forEach((x, i) => admit(read(x, i)));
   if (!rows.some(r => r.name === REVIEW.name)) rows.push(REVIEW);
   const idle: string[] = [];
   for (const n of c.styles ?? []) {
@@ -110,39 +110,39 @@ export function floor(config: { text: string; hash: string } | null, styles: Sty
   return { rows, refused, hash: config.hash, ...(idle.length && { idle }), ...(c.model.argv.length && { model: c.model }) };
 }
 
-type Blueprint = { text: string; hash: string } | null;
+type BlueprintText = { text: string; hash: string } | null;
 /**
  * The blueprint that judges the work (spec §3, §7) and where it came from. accepted: the last blueprint a person
- * accepted by hash (`decide floor accept:<hash>`), in any work item of the repo, that can still be read. base: the
- * base's, when no floor was ever accepted (null when the base has none). work: the working folder's, when neither is
+ * accepted by hash (`decide blueprint accept:<hash>`), in any work item of the repo, that can still be read. base: the
+ * base's, when no blueprint was ever accepted (null when the base has none). work: the working folder's, when neither is
  * known. `differs`: the working blueprint when it is not the one used: its hash ("none" when the working folder has
  * none) and what it changes against the one used, in one line. An agent's decision changes nothing.
- * accepted, when the floor in use is an accepted one: when and where it was accepted, the item and the decision's path.
+ * accepted, when the blueprint in use is an accepted one: when and where it was accepted, the item and the decision's path.
  * lost: the newest accepted hash whose blueprint cannot be read, when one was passed over: never silent.
  * unread: each work item whose acceptances could not be read, with why (the others still count): never silent.
  */
-export type Used = { config: Blueprint; from: "base" | "accepted" | "work"; differs?: { hash: string; what: string };
+export type Used = { config: BlueprintText; from: "base" | "accepted" | "work"; differs?: { hash: string; what: string };
   accepted?: Accepted & { item: string }; lost?: string; unread?: string[] };
-/** A person's acceptance of a floor: the hash, when, and the decision's path in its work item. */
+/** A person's acceptance of a blueprint: the hash, when, and the decision's path in its work item. */
 export type Accepted = { hash: string; at: string; path: string };
 
-/** A work item's floor acceptances, oldest first: each person's decision about the floor saying accept:<hash>. */
+/** A work item's blueprint acceptances, oldest first: each person's decision about the blueprint saying accept:<hash>. */
 export function acceptancesOf(records: LkRecord[]): Accepted[] {
-  const accepts = records.filter((r): r is Decision => r.kind === "decision" && r.by.kind === "person" && r.about === "floor"
-    && r.what.startsWith(acceptFloor("")));
+  const accepts = records.filter((r): r is Decision => r.kind === "decision" && r.by.kind === "person" && subjectOf(r.about) === SUBJECT
+    && r.what.startsWith(acceptBlueprint("")));
   const p = accepts.length ? paths(records) : new Map<string, string>();
-  return accepts.map(d => ({ hash: d.what.slice(acceptFloor("").length), at: d.at, path: p.get(d.id) ?? d.id }));
+  return accepts.map(d => ({ hash: d.what.slice(acceptBlueprint("").length), at: d.at, path: p.get(d.id) ?? d.id }));
 }
 /**
- * The repo's floor acceptances, per work item: the store keeps each item's by its latest write, so a firing reads the
- * records only of the items written since (a trigger no row lists then reads no records). A floor accepted in one work
- * item is the floor of the others.
+ * The repo's blueprint acceptances, per work item: the store keeps each item's by its latest write, so a firing reads the
+ * records only of the items written since (a trigger no row lists then reads no records). A blueprint accepted in one work
+ * item is the blueprint of the others.
  */
-export const acceptancesIn = (store: Pick<Store, "each">) => () => store.each("floor-accepts", acceptancesOf);
+export const acceptancesIn = (store: Pick<Store, "each">) => () => store.each("blueprint-accepts", acceptancesOf);
 
 /**
  * The blueprint in use. `accepts` are the repo's acceptances (`acceptancesIn`), records a change cannot edit, so it
- * cannot move its own floor. An accepted hash whose blueprint cannot be read is passed over, and the newest such is said.
+ * cannot move its own blueprint. An accepted hash whose blueprint cannot be read is passed over, and the newest such is said.
  * Each accepted blueprint is read by its hash, so the adapter can keep it.
  */
 export async function used(artifacts: Pick<Artifacts, "config">, accepts: () => Promise<{ item: string; value?: Accepted[]; why?: string }[]>,
@@ -151,7 +151,7 @@ export async function used(artifacts: Pick<Artifacts, "config">, accepts: () => 
   const each = await accepts();
   const unread = each.flatMap(e => e.why !== undefined ? [`${e.item}: ${e.why}`] : []);
   const all = each.flatMap(e => (e.value ?? []).map(a => ({ ...a, item: e.item }))).sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
-  let inUse: Blueprint | undefined, source: "base" | "accepted" | "work" = "accepted", lost: string | undefined, by: Used["accepted"];
+  let inUse: BlueprintText | undefined, source: "base" | "accepted" | "work" = "accepted", lost: string | undefined, by: Used["accepted"];
   for (const a of all) {
     inUse = a.hash === "none" ? null : await artifacts.config({ hash: a.hash });
     if (inUse !== undefined) { by = a; break; }
@@ -163,8 +163,8 @@ export async function used(artifacts: Pick<Artifacts, "config">, accepts: () => 
   }
   const said = { from: source, ...(by && { accepted: by }), ...(lost && { lost }), ...(unread.length && { unread }) };
   if (hash === (inUse?.hash ?? "none")) return { config: inUse, ...said };
-  const a = floor(inUse, styles), b = floor(work, styles), names = (f: Floor) => f.rows.map(r => r.name);
-  return { config: inUse, ...said, differs: { hash, what: floorChange(
+  const a = activeBlueprint(inUse, styles), b = activeBlueprint(work, styles), names = (f: Blueprint) => f.rows.map(r => r.name);
+  return { config: inUse, ...said, differs: { hash, what: blueprintChange(
     names(b).filter(n => !names(a).includes(n)), names(a).filter(n => !names(b).includes(n)),
     b.rows.filter(r => a.rows.some(o => o.name === r.name && JSON.stringify(o) !== JSON.stringify(r))).map(r => r.name)) } };
 }
@@ -172,10 +172,10 @@ export async function used(artifacts: Pick<Artifacts, "config">, accepts: () => 
 /** Whether a row bears on this work: it has no `when`, or one of its patterns matches a changed path. */
 export const applies = (row: Pick<Row, "when">, changed: string[]) => !row.when || row.when.some(p => changed.some(c => matches(p, c)));
 
-/** The floor when the blueprint cannot be read (`why`): the implied review row, and the floor refused as a whole. */
-export const unread = (why: string): Floor => ({ rows: [REVIEW], refused: [{ name: FLOOR_ROW, why }] });
+/** The blueprint when the blueprint cannot be read (`why`): the implied review row, and the blueprint refused as a whole. */
+export const unread = (why: string): Blueprint => ({ rows: [REVIEW], refused: [{ name: BLUEPRINT_ROW, why }] });
 /**
- * The rows whose judgements count: every row of the floor that bears on the paths changed (all, when they cannot be
+ * The rows whose judgements count: every row of the blueprint that bears on the paths changed (all, when they cannot be
  * read), refused ones too. A row whose `when` stopped matching is history, as the runner no longer picks it.
  */
-export const names = (f: Floor, changed?: string[]) => [...f.rows.filter(r => !changed || applies(r, changed)), ...f.refused].map(r => r.name);
+export const names = (f: Blueprint, changed?: string[]) => [...f.rows.filter(r => !changed || applies(r, changed)), ...f.refused].map(r => r.name);

@@ -93,25 +93,25 @@ test("git: a commit read shows its patch, and an unknown commit is nothing", asy
   expect(await g.read("commit:HEAD", 100000)).toContain("README.md");
   expect(await g.capture("commit:nope")).toBeNull();
 });
-test("git: config reads .loopkit/config.json, and is null without one", async () => {
+test("git: config reads .loopkit/blueprint.json, and is null without one", async () => {
   const repo = await tempRepo();
   const g = gitArtifacts(bunProc(repo.cwd), async () => "unchecked");
   expect(await g.config("work")).toBeNull();
-  repo.write(".loopkit/config.json", "{}");
-  expect(await g.config("work")).toEqual({ text: "{}", hash: repo.sh("git hash-object .loopkit/config.json") });
+  repo.write(".loopkit/blueprint.json", "{}");
+  expect(await g.config("work")).toEqual({ text: "{}", hash: repo.sh("git hash-object .loopkit/blueprint.json") });
 });
 test("git: the base is the merge-base with origin/HEAD: config and text from it; none known gives undefined and the working folder's text", async () => {
   const repo = await tempRepo();
   repo.sh("git branch -m work");   // no default branch known
   const g = () => gitArtifacts(bunProc(repo.cwd), async () => "unchecked");
-  repo.write(".loopkit/config.json", "{}"); repo.write("angles/a.md", "work");
+  repo.write(".loopkit/blueprint.json", "{}"); repo.write("angles/a.md", "work");
   expect(await g().config("base")).toBeUndefined();
   expect(await g().text("angles/a.md")).toBe("work");
   repo.sh("git add -A && git commit -q -m base && git update-ref refs/remotes/origin/main HEAD && git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main");
   repo.sh("git checkout -q -b feature");
-  repo.write(".loopkit/config.json", '{"checks":[]}'); repo.write("angles/a.md", "changed"); repo.sh("git commit -qam change");
-  expect(await g().config("base")).toEqual({ text: "{}", hash: repo.sh("git rev-parse origin/main:.loopkit/config.json") });
-  expect(await g().config("work")).toEqual({ text: '{"checks":[]}', hash: repo.sh("git hash-object .loopkit/config.json") });
+  repo.write(".loopkit/blueprint.json", '{"checks":[]}'); repo.write("angles/a.md", "changed"); repo.sh("git commit -qam change");
+  expect(await g().config("base")).toEqual({ text: "{}", hash: repo.sh("git rev-parse origin/main:.loopkit/blueprint.json") });
+  expect(await g().config("work")).toEqual({ text: '{"checks":[]}', hash: repo.sh("git hash-object .loopkit/blueprint.json") });
   expect(await g().text("angles/a.md")).toBe("work");
   expect(await g().text("angles/none.md")).toBeNull();
 });
@@ -130,10 +130,10 @@ test("git: with no origin/HEAD the base falls back to init.defaultBranch, then m
   repo.sh("git symbolic-ref --delete refs/remotes/origin/HEAD && git branch -m feature work && git branch -D main master trunk && git config --unset init.defaultBranch");
   expect(await g().base()).toBeUndefined();
 });
-test("git: the branch HEAD is on is never the base: a blueprint committed on main is not its own floor", async () => {
+test("git: the branch HEAD is on is never the base: a blueprint committed on main is not its own blueprint", async () => {
   const repo = await tempRepo();
   const g = () => gitArtifacts(bunProc(repo.cwd), async () => "unchecked");
-  repo.sh("git branch -m main"); repo.write(".loopkit/config.json", "{}"); repo.sh("git add -A && git commit -qm blueprint");
+  repo.sh("git branch -m main"); repo.write(".loopkit/blueprint.json", "{}"); repo.sh("git add -A && git commit -qm blueprint");
   expect(await g().base()).toBeUndefined();   // on main itself: no base known, and doctor says so
   repo.sh("git checkout -q -b feature");
   expect(await g().base()).toBe(`the merge-base with main (${repo.sh("git rev-parse --short=7 main")})`);
@@ -275,32 +275,32 @@ test("git: a force-added ignored file counts in the whole-state hash, and the pr
   expect((await g.whole()).hash).not.toBe(before.hash);
   expect(repo.sh("ls .git").split("\n").filter(f => f.startsWith("loopkit-index"))).toEqual([]);
 });
-test("git: hash does not write the file's object; capture does; the working blueprint's is written, so an accepted floor reads back by hash", async () => {
+test("git: hash does not write the file's object; capture does; the working blueprint's is written, so an accepted blueprint reads back by hash", async () => {
   const repo = await tempRepo();
   const g = gitArtifacts(bunProc(repo.cwd), async () => "unchecked");
   repo.write("a.md", "only here");
-  repo.write(".loopkit/config.json", "{}");
+  repo.write(".loopkit/blueprint.json", "{}");
   const h = (await g.hash("a.md"))!;
   await g.config("work");
   const has = (x: string) => { try { repo.sh(`git cat-file -e ${x}`); return true; } catch { return false; } };
   expect(has(h)).toBe(false);
-  const blueprint = repo.sh("git hash-object .loopkit/config.json");
-  expect(has(blueprint)).toBe(true);   // Task 17a ruling: the floor a person accepts is read back by its hash
+  const blueprint = repo.sh("git hash-object .loopkit/blueprint.json");
+  expect(has(blueprint)).toBe(true);   // Task 17a ruling: the blueprint a person accepts is read back by its hash
   expect(await g.config({ hash: blueprint })).toEqual({ text: "{}", hash: blueprint });
-  repo.write(".loopkit/config.json", "{\"edited\":1}"); repo.sh("git gc -q --prune=now");   // read by its hash, it is kept
+  repo.write(".loopkit/blueprint.json", "{\"edited\":1}"); repo.sh("git gc -q --prune=now");   // read by its hash, it is kept
   expect(await g.config({ hash: blueprint })).toEqual({ text: "{}", hash: blueprint });
   expect(await g.config({ hash: "0".repeat(40) })).toBeUndefined();
   await g.capture("a.md");
   expect(has(h)).toBe(true);
 });
-test("git: reading an accepted floor never fails on the keeping ref's lock, and takes no lock once kept", async () => {
+test("git: reading an accepted blueprint never fails on the keeping ref's lock, and takes no lock once kept", async () => {
   const repo = await tempRepo();
   const proc = bunProc(repo.cwd), runs: string[] = [];
   const g = gitArtifacts({ run: (argv, o) => (runs.push(argv.join(" ")), proc.run(argv, o)) }, async () => "unchecked");
-  repo.write(".loopkit/config.json", "{}");
+  repo.write(".loopkit/blueprint.json", "{}");
   const hash = (await g.config("work"))!.hash;
-  const lock = `${repo.cwd}/.git/refs/loopkit-local/floor/${hash}.lock`;
-  repo.sh(`mkdir -p ${repo.cwd}/.git/refs/loopkit-local/floor && touch ${lock}`);   // a stale lock, or another firing's
+  const lock = `${repo.cwd}/.git/refs/loopkit-local/blueprint/${hash}.lock`;
+  repo.sh(`mkdir -p ${repo.cwd}/.git/refs/loopkit-local/blueprint && touch ${lock}`);   // a stale lock, or another firing's
   expect(await g.config({ hash })).toEqual({ text: "{}", hash });                      // read anyway; not kept yet
   repo.sh(`rm ${lock}`);
   expect(await g.config({ hash })).toEqual({ text: "{}", hash });                      // now kept
@@ -342,4 +342,35 @@ test("git: the connector says when realpath is missing, and paths are then refus
   const { gitConnector } = await import("../../src/adapters/git");
   expect(await gitConnector(noRealpath).check()).toMatchObject({ ok: false, detail: "in a work tree; realpath is not available, so paths cannot be resolved" });
   await expect(gitArtifacts(noRealpath, async () => "unchecked").capture("README.md")).rejects.toThrow("cannot resolve the repo's top folder with realpath");
+});
+test("git: only the old .loopkit/config.json is read as before, and doctor's note says to rename it; both files: blueprint.json wins, and the note says so", async () => {
+  const repo = await tempRepo();
+  const g = gitArtifacts(bunProc(repo.cwd), async () => "unchecked");
+  repo.write(".loopkit/config.json", '{"old":1}');
+  const old = await g.config("work");
+  expect(old).toEqual({ text: '{"old":1}', hash: repo.sh("git hash-object .loopkit/config.json"), note: expect.stringContaining("git mv .loopkit/config.json .loopkit/blueprint.json") });
+  repo.write(".loopkit/blueprint.json", '{"new":1}');
+  const both = await g.config("work");
+  expect(both?.text).toBe('{"new":1}');
+  expect(both?.note).toContain("both exist");
+  expect(both?.note).toContain(".loopkit/blueprint.json is used");
+});
+test("git: the base's old .loopkit/config.json is read when the base has no blueprint.json", async () => {
+  const repo = await tempRepo();
+  repo.sh("git branch -m work");
+  repo.write(".loopkit/config.json", '{"old":1}');
+  repo.sh("git add -A && git commit -q -m base && git update-ref refs/remotes/origin/main HEAD && git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main");
+  const g = gitArtifacts(bunProc(repo.cwd), async () => "unchecked");
+  expect((await g.config("base"))?.text).toBe('{"old":1}');
+});
+test("git: an accepted hash names content, so it still reads after the file is renamed", async () => {
+  const repo = await tempRepo();
+  const g = gitArtifacts(bunProc(repo.cwd), async () => "unchecked");
+  repo.write(".loopkit/config.json", '{"checks":[]}');
+  const hash = (await g.config("work"))!.hash;
+  repo.sh("mkdir -p .loopkit && mv .loopkit/config.json .loopkit/blueprint.json");   // what `git mv` leaves in the working folder
+  const renamed = await g.config("work");
+  expect(renamed?.hash).toBe(hash);
+  expect(renamed?.note).toBeUndefined();
+  expect(await g.config({ hash })).toEqual({ text: '{"checks":[]}', hash });
 });

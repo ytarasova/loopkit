@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test";
 import { runCommand } from "../../src/core/commands";
 import { matches, parseConfig } from "../../src/core/judge";
-import { FLOOR, kit, PASS } from "../support/kit";
+import { BLUEPRINT, kit, PASS } from "../support/kit";
 
-const src = (k: ReturnType<typeof kit>) => { k.files.set(".loopkit/config.json", FLOOR); k.files.set("src/a.ts", "1"); };
+const src = (k: ReturnType<typeof kit>) => { k.files.set(".loopkit/blueprint.json", BLUEPRINT); k.files.set("src/a.ts", "1"); };
 const FAIL = { code: 1, stdout: "(fail) adds two numbers", stderr: "", timedOut: false };
 // What a turn end delivers to the worker, as one text; undefined when nothing.
 const sent = (r: { deliver?: { to: string; text: string }[] }) => r.deliver?.filter(d => d.to === "worker").map(d => d.text).join("\n") || undefined;
@@ -53,7 +53,7 @@ test("turnEnd: the status counts delivered lines and verifies the focused work; 
   k.world.run = PASS; k.files.set("src/a.ts", "fixed");
   expect((await k.lk.turnEnd()).status).toMatchObject({ delivered: 0, total: 2, check: { status: "clean" } });
 });
-test("turnEnd: on an unchanged working state a changed floor runs the check again", async () => {
+test("turnEnd: on an unchanged working state a changed blueprint runs the check again", async () => {
   const k = kit(); src(k);
   await k.lk.newItem("ask", ["one"]);
   let runs = 0;
@@ -61,7 +61,7 @@ test("turnEnd: on an unchanged working state a changed floor runs the check agai
   k.proc.run = async (argv, opts) => (runs++, run(argv, opts));
   await k.lk.turnEnd();
   const config = k.artifacts.config;
-  k.artifacts.config = async from => from === "base" ? config(from) : ({ ...(await config(from))!, hash: "another floor" });   // the tree hash is unchanged
+  k.artifacts.config = async from => from === "base" ? config(from) : ({ ...(await config(from))!, hash: "another blueprint" });   // the tree hash is unchanged
   await k.lk.turnEnd();
   expect(runs).toBe(2);
 });
@@ -91,7 +91,7 @@ test("check: a check names the whole working state as its evidence and delivers 
   const e = (await k.records()).find(r => r.id === j!.evidence[0])!;
   expect(e).toMatchObject({ kind: "evidence", what: "tree", address: "tree:" });
   expect(j!.lines).toEqual([]);
-  expect(j!.floor).toBeDefined();
+  expect(j!.blueprint).toBeDefined();
   expect(j!.by).toEqual({ kind: "loopkit", name: "loopkit" });
   expect(j!.judge).toEqual({ kind: "check", name: "tests" });
 });
@@ -102,7 +102,7 @@ test("check: a tool that is not installed, times out, or has no reader is unchec
   expect((await k.lk.check())[0]).toMatchObject({ status: "unchecked", findings: [expect.stringContaining("not found")] });
   k.world.run = { code: 1, stdout: "", stderr: "", timedOut: true };
   expect((await k.lk.check())[0]).toMatchObject({ status: "unchecked", findings: [expect.stringContaining("timed out")] });
-  k.files.set(".loopkit/config.json", FLOOR.replace('"fake"', '"nope"'));
+  k.files.set(".loopkit/blueprint.json", BLUEPRINT.replace('"fake"', '"nope"'));
   k.world.run = PASS;
   expect((await k.lk.check())[0]).toMatchObject({ status: "unchecked", findings: [expect.stringContaining("nope")] });
 });
@@ -116,7 +116,7 @@ test("check: a missing or unhealthy connector the check needs makes it unchecked
 });
 test("check: a row whose when matches no changed path does not run", async () => {
   const k = kit();
-  k.files.set(".loopkit/config.json", FLOOR); k.files.set("docs/a.md", "1");
+  k.files.set(".loopkit/blueprint.json", BLUEPRINT); k.files.set("docs/a.md", "1");
   await k.lk.newItem("ask", ["one"]);
   expect(await k.lk.check()).toEqual([]);
 });
@@ -135,9 +135,9 @@ test("check: a second run on the same state reuses the evidence record", async (
   expect((await k.records()).filter(r => r.kind === "evidence").length).toBe(1);
 });
 test("config: parseConfig reads the rows and the model argv; null gives no checks and no model", () => {
-  expect(parseConfig(FLOOR).checks.length).toBe(1);
-  expect(parseConfig(FLOOR).model.argv).toEqual([]);
-  expect(parseConfig(FLOOR).unreadable).toBeUndefined();
+  expect(parseConfig(BLUEPRINT).checks.length).toBe(1);
+  expect(parseConfig(BLUEPRINT).model.argv).toEqual([]);
+  expect(parseConfig(BLUEPRINT).unreadable).toBeUndefined();
   expect(parseConfig(null)).toEqual({ checks: [], model: { argv: [] } });
   expect(parseConfig(JSON.stringify({ checks: [{ name: "x", tool: "t", run: ["x"], when: [], timeoutMs: 5 }] })).checks[0]!.timeoutMs).toBe(5);
 });
@@ -155,8 +155,8 @@ test("config: empty, unparseable or malformed text gives no checks and the reaso
 test("check: a blueprint with one malformed row runs the others; the bad one is one unchecked judgement naming it", async () => {
   const k = kit(); src(k);
   const good = { name: "tests", tool: "fake", run: ["t"], when: ["src/**"] };
-  k.files.set(".loopkit/config.json", JSON.stringify({ checks: [good, { name: "lint", tool: "fake", run: [], when: ["src/**"] }],
-    floor: [{ name: "odd", uses: "check", on: "close" }] }));
+  k.files.set(".loopkit/blueprint.json", JSON.stringify({ checks: [good, { name: "lint", tool: "fake", run: [], when: ["src/**"] }],
+    verification: [{ name: "odd", uses: "check", on: "close" }] }));
   await k.lk.newItem("ask", ["one"]);
   const js = await k.lk.check();
   expect(js.map(j => [j.judge.name, j.status])).toEqual([["tests", "clean"], ["lint", "unchecked"], ["odd", "unchecked"]]);
@@ -171,7 +171,7 @@ test("check: an unreadable config is one unchecked judgement, never no checks", 
   const k = kit(); src(k);
   await k.lk.newItem("ask", ["one"]);
   for (const text of ["", "{"]) {
-    k.files.set(".loopkit/config.json", text);
+    k.files.set(".loopkit/blueprint.json", text);
     const js = await k.lk.check();
     expect(js).toHaveLength(1);
     expect(js[0]).toMatchObject({ status: "unchecked", findings: [expect.stringMatching(/^config unreadable: /)] });
@@ -225,7 +225,7 @@ test("check: a changed reason, or one after other check judgements, is written a
   vcsDown(k, true);
   await k.lk.check();
   expect((await k.records()).filter(r => r.kind === "judgement").map(j => j.kind === "judgement" && j.judge.name))
-    .toEqual(["floor", "floor", "tests", "floor"]);
+    .toEqual(["blueprint", "blueprint", "tests", "blueprint"]);
 });
 test("check: with vcs healthy and no config, nothing is written", async () => {
   const k = kit(); k.files.set("src/a.ts", "1");
@@ -250,7 +250,7 @@ test("turnEnd: reads the store no more than the check it runs", async () => {
 });
 test("check: each connector is checked once per run, however many rows", async () => {
   const k = kit(); src(k);
-  k.files.set(".loopkit/config.json", JSON.stringify({ checks: [1, 2, 3].map(i => ({ name: `t${i}`, tool: "fake", run: ["x"], when: ["src/**"] })) }));
+  k.files.set(".loopkit/blueprint.json", JSON.stringify({ checks: [1, 2, 3].map(i => ({ name: `t${i}`, tool: "fake", run: ["x"], when: ["src/**"] })) }));
   await k.lk.newItem("ask", ["one"]);
   let n = 0;
   k.world.connectors.splice(k.world.connectors.findIndex(c => c.kind === "tool"), 1,
@@ -272,7 +272,7 @@ test("check: findings are capped at 50 lines plus how many more, each line cut a
 });
 test("check: a row's timeoutMs is the run's limit", async () => {
   const k = kit(); src(k);
-  k.files.set(".loopkit/config.json", JSON.stringify({ checks: [{ name: "tests", tool: "fake", run: ["x"], when: ["src/**"], timeoutMs: 5 }] }));
+  k.files.set(".loopkit/blueprint.json", JSON.stringify({ checks: [{ name: "tests", tool: "fake", run: ["x"], when: ["src/**"], timeoutMs: 5 }] }));
   await k.lk.newItem("ask", ["one"]);
   let limit: number | undefined;
   k.proc.run = async (_argv, opts) => { limit = opts?.timeoutMs; return { code: 1, stdout: "", stderr: "", timedOut: true }; };
@@ -307,7 +307,7 @@ test("cli: check exits 0 clean, 1 findings, 2 unchecked", async () => {
 test("cli: findings outrank unchecked: two rows, one in findings and one unchecked, exit 1", async () => {
   const k = kit(); src(k);
   const row = (name: string, tool: string) => ({ name, tool, run: ["x"], when: ["src/**"] });
-  k.files.set(".loopkit/config.json", JSON.stringify({ checks: [row("a", "fake"), row("b", "nope")] }));
+  k.files.set(".loopkit/blueprint.json", JSON.stringify({ checks: [row("a", "fake"), row("b", "nope")] }));
   await k.lk.newItem("ask", ["one"]);
   k.world.run = FAIL;
   expect((await runCommand(k.lk, ["check"])).code).toBe(1);
@@ -390,7 +390,7 @@ test("usage: a corrects that names no usage record of the item, or one withdrawn
   expect(s.withdrawals.map(w => w.why)).toEqual(["first"]);
   expect(s.offCourse[0]!.text).toContain(`corrects ${good.id}, which is already withdrawn: ignored`);
 });
-test("usage: one turn over the bound is counted and shown under Needs you; the floor config can set the bound", async () => {
+test("usage: one turn over the bound is counted and shown under Needs you; the blueprint config can set the bound", async () => {
   const k = kit();
   await k.lk.newItem("ask", ["one"]);
   await k.lk.noteUsage({ tokens: 10, costUsd: 24 });
@@ -399,7 +399,7 @@ test("usage: one turn over the bound is counted and shown under Needs you; the f
   const s = await k.lk.state();
   expect(s.numbers.costUsd).toBe(54);
   expect(s.needsYou).toContain("A turn was charged $30.00 — more than the $25.00 limit; check it");
-  k.files.set(".loopkit/config.json", JSON.stringify({ checks: [], turnCostBoundUsd: 50 }));
+  k.files.set(".loopkit/blueprint.json", JSON.stringify({ checks: [], turnCostBoundUsd: 50 }));
   expect((await k.lk.state()).needsYou.join("\n")).not.toContain("A turn was charged");
   expect(parseConfig(JSON.stringify({ turnCostBoundUsd: -1 })).unreadable).toBe("turnCostBoundUsd is not a positive number");
 });

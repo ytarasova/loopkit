@@ -5,10 +5,10 @@ import { type Decision, type Evidence, type Judgement, type Outcome } from "./re
 
 export type CheckRow = { name: string; tool: string; run: string[]; when: string[]; timeoutMs?: number };  // tool names a key of ports.readers
 // turnCostBoundUsd: one turn costing more than this is recorded but shown under Needs you (default TURN_COST_BOUND_USD).
-// floor: the blueprint's rows as written, read by floor(); refused: each check row not usable, refused alone.
+// blueprint: the blueprint's rows as written, read by activeBlueprint(); refused: each check row not usable, refused alone.
 // styles: the names of the styles the project opts into.
 export type Config = { checks: CheckRow[]; model: { argv: string[] }; turnCostBoundUsd?: number;
-  floor?: unknown[]; styles?: string[]; refused?: { name: string; why: string }[] };
+  verification?: unknown[]; styles?: string[]; refused?: { name: string; why: string }[] };
 export const TURN_COST_BOUND_USD = 25;
 
 export const TIMEOUT_MS = 600000;
@@ -18,7 +18,7 @@ const isRow = (r: Record<string, unknown>) => typeof r.name === "string" && type
   && strings(r.run, true) && strings(r.when) && (r.timeoutMs === undefined || (typeof r.timeoutMs === "number" && r.timeoutMs > 0));
 
 /**
- * The one reader of the floor config. Null (no config) gives no checks and no model. Empty or unparseable text, or a
+ * The one reader of the blueprint config. Null (no config) gives no checks and no model. Empty or unparseable text, or a
  * part that is not of its type, gives no checks, no model and `unreadable`, the reason, so the caller can judge it
  * unchecked. A malformed check row is refused alone: it is left out of `checks` and named in `refused`.
  */
@@ -26,12 +26,12 @@ export function parseConfig(text: string | null): Config & { unreadable?: string
   const none = (unreadable?: string) => ({ checks: [], model: { argv: [] }, ...(unreadable !== undefined && { unreadable }) });
   if (text === null) return none();
   if (!text.trim()) return none("empty");
-  let c: { checks?: unknown; floor?: unknown; styles?: unknown; model?: { argv?: unknown }; turnCostBoundUsd?: unknown };
+  let c: { checks?: unknown; verification?: unknown; floor?: unknown; styles?: unknown; model?: { argv?: unknown }; turnCostBoundUsd?: unknown };
   try { c = JSON.parse(text); } catch (e) { return none((e as Error).message); }
   if (typeof c !== "object" || c === null || Array.isArray(c)) return none("not an object");
-  const checks = c.checks ?? [], argv = c.model?.argv ?? [];
+  const checks = c.checks ?? [], argv = c.model?.argv ?? [], rows = c.verification ?? c.floor;   // `floor`: the old name of the list
   if (!Array.isArray(checks)) return none("checks is not a list");
-  if (c.floor !== undefined && !Array.isArray(c.floor)) return none("floor is not a list");
+  if (rows !== undefined && !Array.isArray(rows)) return none("verification is not a list");
   if (c.styles !== undefined && !strings(c.styles)) return none("styles is not a list of names");
   if (!strings(argv)) return none("model.argv is not a list of strings");
   const bound = c.turnCostBoundUsd;
@@ -43,7 +43,7 @@ export function parseConfig(text: string | null): Config & { unreadable?: string
     return [{ name, why: `${name} needs name, tool, a non-empty run, when, and a positive timeoutMs if any` }];
   });
   return { checks: good, model: { argv }, ...(bound !== undefined && { turnCostBoundUsd: bound }),
-    ...(c.floor !== undefined && { floor: c.floor as unknown[] }), ...(c.styles !== undefined && { styles: c.styles as string[] }),
+    ...(rows !== undefined && { verification: rows as unknown[] }), ...(c.styles !== undefined && { styles: c.styles as string[] }),
     ...(refused.length && { refused }) };
 }
 

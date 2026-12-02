@@ -2,8 +2,8 @@ import { authorOf, evidenceUnder, factsOf } from "./evidence";
 import { listed } from "./graph";
 import { capped, TURN_COST_BOUND_USD } from "./judge";
 import { current } from "./outcome";
-import { baselines, counts, findingsOf, rowName, STANDING, type Close, type Decision, type Evidence, type Iteration, type Judgement, type Line, type LkRecord, type Outcome, type Usage } from "./records";
-import { agentDecision, approved, FLOOR_CHANGED, floorDiffers, floorLost, judgeName, LINE, overLimit, sameFailure, unasked, usd, VERIFIED, waitsOnPerson, weight, withdrawalToConfirm } from "./words";
+import { baselines, counts, findingsOf, rowName, STANDING, subjectOf, blueprintOf, type Close, type Decision, type Evidence, type Iteration, type Judgement, type Line, type LkRecord, type Outcome, type Usage } from "./records";
+import { agentDecision, approved, BLUEPRINT_CHANGED, blueprintDiffers, blueprintLost, judgeName, LINE, overLimit, sameFailure, unasked, usd, VERIFIED, waitsOnPerson, weight, withdrawalToConfirm } from "./words";
 
 export type Status = "clean" | "findings" | "stale" | "unchecked" | "not-yet";
 // by = the deciding judgement's id; speak = the model and person judgements that speak to it since its text was set,
@@ -25,12 +25,12 @@ export type State = { outcome: Outcome; lines: LineState[]; iterations: IterStat
 /** A usage record's cost taken back: by the usage record `id`, of the record `corrects`, with who, why and when. */
 export type Withdrawal = { id: string; corrects: string; usd: number; by: string; why: string; at: string };
 export type Now = { hashes: Map<string, string | null>;   // keyed by evidence record id: that evidence's hash now
-  floor?: string; skipped: number; at: Date;
-  differs?: { hash: string; what: string };   // the working blueprint, when it is not the floor in use (floor.ts used)
-  lost?: { hash: string; judges: "an earlier accepted floor" | "the base's floor" | "the working blueprint" };   // the newest accepted floor that cannot be read
-  accepted?: { at: string; item: string; path: string };   // when and where the floor in use was accepted (floor.ts used)
-  rows?: string[];               // the effective floor's row names: a judgement of a row not among them is history; absent: the floor is unread
-  turnCostBoundUsd?: number };   // from the floor config; TURN_COST_BOUND_USD when it sets none
+  blueprint?: string; skipped: number; at: Date;
+  differs?: { hash: string; what: string };   // the working blueprint, when it is not the blueprint in use (blueprint.ts used)
+  lost?: { hash: string; judges: "an earlier accepted blueprint" | "the base's blueprint" | "the working blueprint" };   // the newest accepted blueprint that cannot be read
+  accepted?: { at: string; item: string; path: string };   // when and where the blueprint in use was accepted (blueprint.ts used)
+  rows?: string[];               // the effective blueprint's row names: a judgement of a row not among them is history; absent: the blueprint is unread
+  turnCostBoundUsd?: number };   // from the blueprint config; TURN_COST_BOUND_USD when it sets none
 
 const ORDER: Status[] = ["findings", "stale", "unchecked", "not-yet", "clean"];
 const worst = (ss: Status[]): Status => ORDER.find(s => ss.includes(s)) ?? "clean";
@@ -59,14 +59,14 @@ export function derive(records: LkRecord[], now: Now): State {
   // A baseline run judges the base, not the iteration it is recorded on: it is left out.
   const base = baselines(records);
   const judgements = records.filter((r): r is Judgement => r.kind === "judgement" && used.has(r.iteration) && !base.has(r.id));
-  // Counted: the latest judgement per iteration, judge kind and row, of the rows in the effective floor now. A row
-  // dropped from the floor, or a judgement on the floor itself once the floor reads again, is history; one row's run
+  // Counted: the latest judgement per iteration, judge kind and row, of the rows in the effective blueprint now. A row
+  // dropped from the blueprint, or a judgement on the blueprint itself once the blueprint reads again, is history; one row's run
   // leaves another row's judgement standing.
   const counted = latest(judgements.filter(j => !now.rows || now.rows.includes(rowName(j))), pos);
   // A decision linking a close counts only when that close is the first of its iteration; a later close is ignored.
   const first = new Set(its.flatMap(i => i.closed ? [i.closed.id] : []));
   const decisions = records.filter((r): r is Decision => r.kind === "decision"
-    && !r.links.some(l => byId.get(l)?.kind === "close" && !first.has(l)));
+    && !r.links.some(l => byId.get(l)?.kind === "close" && !first.has(l))).map(d => ({ ...d, about: subjectOf(d.about) }));
 
   // Stale, on an open iteration only (a closed one closed on a version and is not looked at again): an evidence it
   // names has another hash now or is gone, or a review did not see what is under its iteration now. Evidence at a
@@ -167,12 +167,12 @@ export function derive(records: LkRecord[], now: Now): State {
   // A record is answered by a person's decision after it about that record, or about `also` when given (a standing
   // subject; the record a withdrawal corrects): never by any other later record of a person's.
   const answered = (id: string, also?: string) => decisions.some(p => p.by.kind === "person" && at(p.id) > at(id) && (p.about === id || p.about === also));
-  // The floor changed: from the history, not the last run, since the next run records the new floor. The last change
-  // is where a check judgement's floor differs from the one before it, or the floor now from the last; it stands until
-  // a person's decision about the floor recorded after the last judgement on the old floor (which settles every earlier
-  // change). An agent's decision about the floor settles nothing.
-  const floors = records.filter((r): r is Judgement => r.kind === "judgement" && r.judge.kind === "check" && r.floor !== undefined && !base.has(r.id));
-  const before = floors.at(-1) && floors.at(-1)!.floor !== now.floor ? floors.at(-1) : floors.findLast((j, i) => i + 1 < floors.length && floors[i + 1]!.floor !== j.floor);
+  // The blueprint changed: from the history, not the last run, since the next run records the new blueprint. The last change
+  // is where a check judgement's blueprint differs from the one before it, or the blueprint now from the last; it stands until
+  // a person's decision about the blueprint recorded after the last judgement on the old blueprint (which settles every earlier
+  // change). An agent's decision about the blueprint settles nothing.
+  const blueprints = records.filter((r): r is Judgement => r.kind === "judgement" && r.judge.kind === "check" && blueprintOf(r) !== undefined && !base.has(r.id));
+  const before = blueprints.at(-1) && blueprintOf(blueprints.at(-1)!) !== now.blueprint ? blueprints.at(-1) : blueprints.findLast((j, i) => i + 1 < blueprints.length && blueprintOf(blueprints[i + 1]!) !== blueprintOf(j));
   const needsYou = [
     ...(o.approved ? [] : [`the outcome is not approved (version ${o.id}): the owner runs loopkit item approve --version ${o.id}; an agent cannot`]),
     // A line that waits on a person (rule 8): one row each, with the command that delivers it.
@@ -186,12 +186,12 @@ export function derive(records: LkRecord[], now: Now): State {
     // A cost withdrawn by anyone but a person, until a person answers it (rule 1: corrections add, never edit).
     ...withdrawals.filter(w => (byId.get(w.id) as Usage).by.kind !== "person" && !answered(w.id, w.corrects))
       .map(w => withdrawalToConfirm(w.id, w.by, usd(w.usd), w.why)),
-    // One floor change is one row: a working blueprint that differs says it (with its hash); else the history's flag.
-    ...(now.lost ? [floorLost(now.lost.hash, now.lost.judges)] : []),
-    ...(now.differs ? [floorDiffers(now.differs.what, now.differs.hash, now.accepted)]
-      // The history flag clears on a person's decision about the floor here, or an acceptance in any item, after the change.
-      : before && !decisions.some(d => d.by.kind === "person" && at(d.id) > at(before.id) && d.about === "floor")
-        && !(now.accepted && Date.parse(now.accepted.at) > Date.parse(before.at)) ? [FLOOR_CHANGED] : []),
+    // One blueprint change is one row: a working blueprint that differs says it (with its hash); else the history's flag.
+    ...(now.lost ? [blueprintLost(now.lost.hash, now.lost.judges)] : []),
+    ...(now.differs ? [blueprintDiffers(now.differs.what, now.differs.hash, now.accepted)]
+      // The history flag clears on a person's decision about the blueprint here, or an acceptance in any item, after the change.
+      : before && !decisions.some(d => d.by.kind === "person" && at(d.id) > at(before.id) && d.about === "blueprint")
+        && !(now.accepted && Date.parse(now.accepted.at) > Date.parse(before.at)) ? [BLUEPRINT_CHANGED] : []),
     // Scope guard: unasked work a counted review found on an open iteration puts one question per iteration to the owner,
     // until a person's decision about it is recorded after the review; once closed, it stays under Off course only. Keyed by iteration.
     ...new Map(counted.filter(j => j.judge.kind === "model" && j.extras.length && open.has(j.iteration) && !decisions.some(d => d.by.kind === "person"

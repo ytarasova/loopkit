@@ -40,7 +40,7 @@ test("brief: stays within 150 lines for an item with 200 records", async () => {
   expect(text).toContain("loopkit iter close --done");                 // the commands survive the cut
 });
 
-test("brief: status first, then what needs the owner, the next iteration under its open parents, a standing floor judgement and a provenance conflict", async () => {
+test("brief: status first, then what needs the owner, the next iteration under its open parents, a standing blueprint judgement and a provenance conflict", async () => {
   const k = kit();
   await k.lk.newItem("Ship the thing", ["one"]);
   const part = await k.lk.startIteration("build the part");
@@ -50,7 +50,7 @@ test("brief: status first, then what needs the owner, the next iteration under i
   await k.lk.addEvidence("commit:a1");                                 // an agent adds what the source says a person wrote
   k.world.connectors.splice(k.world.connectors.findIndex(c => c.kind === "vcs"), 1,
     { name: "git", kind: "vcs", check: async () => ({ ok: false, detail: "not in a work tree" }) });
-  await k.lk.check();                                                  // a manual check: the floor judgement stands
+  await k.lk.check();                                                  // a manual check: the blueprint judgement stands
   const text = await k.lk.brief();
   expect(text.split("\n")[0]).toContain("not done");
   const at = (s: string) => { const i = text.indexOf(s); expect(i).toBeGreaterThanOrEqual(0); return i; };
