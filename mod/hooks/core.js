@@ -41,6 +41,7 @@ function memoryStore() {
 var memoryStoreConnector = () => ({ name: "memory", kind: "store", check: async () => ({ ok: true, detail: "records held in this process only" }) });
 // src/adapters/store-git-refs.ts
 var PREFIX = "refs/loopkit/items/";
+var LOCAL = "refs/loopkit-local/evidence/";
 var FOCUS = "refs/worktree/loopkit/focus";
 var HEX = /^[0-9a-f]{40}([0-9a-f]{24})?$/;
 var AS = ["env", ...["AUTHOR", "COMMITTER"].flatMap((w) => [`GIT_${w}_NAME=loopkit`, `GIT_${w}_EMAIL=loopkit@example.invalid`])];
@@ -79,36 +80,35 @@ function gitRefsStore(proc) {
       return type === "blob" ? [`100644 blob ${hash}	${hash}`] : type === "tree" ? [`040000 tree ${hash}	${hash}`] : [];
     });
   };
-  const write = async (item, tip, records) => {
-    const text = await lines(tip) + records.map((r) => JSON.stringify(r) + `
-`).join("");
-    const blob = (await git(["hash-object", "-w", "--stdin"], text)).trim();
-    const kept = tip ? (await git(["ls-tree", tip, "evidence/"])).split(`
-`).filter(Boolean).map((l) => l.replace("\tevidence/", "\t")) : [];
-    const entries = [...new Set([...kept, ...await evidenceEntries(records)])];
-    const root = [`100644 blob ${blob}	records.jsonl`];
-    if (entries.length)
-      root.push(`040000 tree ${(await git(["mktree"], entries.join(`
-`) + `
-`)).trim()}	evidence`);
-    const tree = (await git(["mktree"], root.join(`
-`) + `
-`)).trim();
-    const commit = (await git(["commit-tree", "--no-gpg-sign", tree, ...tip ? ["-p", tip] : [], "-m", `loopkit: ${item}`], undefined, AS)).trim();
-    await git(["update-ref", ref(item), commit, tip]);
+  const swap = async (name, make) => {
+    for (let attempt = 0;; attempt++) {
+      const old = await resolve(name);
+      try {
+        return void await git(["update-ref", name, await make(old), old]);
+      } catch (e) {
+        if (attempt === 3 || await resolve(name) === old)
+          throw e;
+        await new Promise((r) => setTimeout(r, 10 + Math.random() * 40));
+      }
+    }
   };
+  const entries = async (tree) => tree ? (await git(["ls-tree", tree])).split(`
+`).filter(Boolean) : [];
   return {
     async append(item, records) {
-      for (let attempt = 0;; attempt++) {
-        const tip = await tipOf(item);
-        try {
-          return await write(item, tip, records);
-        } catch (e) {
-          if (attempt === 3 || await tipOf(item) === tip)
-            throw e;
-          await new Promise((r) => setTimeout(r, 10 + Math.random() * 40));
-        }
-      }
+      const name = ref(item), keep = await evidenceEntries(records);
+      if (keep.length)
+        await swap(name.replace(PREFIX, LOCAL), async (old) => (await git(["mktree"], [...new Set([...await entries(old), ...keep])].join(`
+`) + `
+`)).trim());
+      await swap(name, async (tip) => {
+        const text = await lines(tip) + records.map((r) => JSON.stringify(r) + `
+`).join("");
+        const blob = (await git(["hash-object", "-w", "--stdin"], text)).trim();
+        const tree = (await git(["mktree"], `100644 blob ${blob}	records.jsonl
+`)).trim();
+        return (await git(["commit-tree", "--no-gpg-sign", tree, ...tip ? ["-p", tip] : [], "-m", `loopkit: ${item}`], undefined, AS)).trim();
+      });
     },
     async read(item) {
       const records = [];

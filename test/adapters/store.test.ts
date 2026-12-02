@@ -2,8 +2,9 @@ import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { gitRefsStore } from "../../src/adapters/store-git-refs";
+import { gitRefsStore, moveSnapshots } from "../../src/adapters/store-git-refs";
 import { memoryStore } from "../../src/adapters/store-memory";
+import { repoKit } from "../support/repo-kit";
 import { bunProc } from "../../src/adapters/proc-bun";
 import type { Store } from "../../src/core/ports";
 import type { Evidence, LkRecord } from "../../src/core/records";
@@ -57,12 +58,12 @@ test("git-refs: two worktrees keep two focuses and share the records", async () 
   expect((await b.read("x")).records.map(r => r.id)).toEqual(["d-1"]);
 });
 
-test("git-refs: an evidence blob with no version is reachable from the ref", async () => {
+test("git-refs: an evidence blob with no version is reachable from the local evidence ref", async () => {
   const repo = await tempRepo();
   repo.write("a.md", "hello\n");
   const hash = repo.sh("git hash-object -w a.md");
   await gitRefsStore(bunProc(repo.cwd)).append("x", [evidence("e-1", "file", hash)]);
-  expect(repo.sh(`git cat-file -t refs/loopkit/items/x:evidence/${hash}`)).toBe("blob");
+  expect(repo.sh(`git cat-file -t refs/loopkit-local/evidence/x:${hash}`)).toBe("blob");
 });
 
 test("git-refs: a line that is not a record is skipped and counted", async () => {
@@ -76,11 +77,11 @@ test("git-refs: a line that is not a record is skipped and counted", async () =>
   expect(skipped).toBe(1);
 });
 
-test("git-refs: tree evidence is kept as a tree entry", async () => {
+test("git-refs: tree evidence is kept as a tree entry under the local evidence ref", async () => {
   const repo = await tempRepo();
   const hash = repo.sh("git write-tree");
   await gitRefsStore(bunProc(repo.cwd)).append("x", [evidence("e-1", "tree", hash)]);
-  expect(repo.sh(`git cat-file -t refs/loopkit/items/x:evidence/${hash}`)).toBe("tree");
+  expect(repo.sh(`git cat-file -t refs/loopkit-local/evidence/x:${hash}`)).toBe("tree");
 });
 
 test("git-refs: link evidence is skipped and the append succeeds", async () => {
@@ -88,8 +89,55 @@ test("git-refs: link evidence is skipped and the append succeeds", async () => {
   const hash = "0123456789abcdef0123456789abcdef01234567";   // names no object
   const s = gitRefsStore(bunProc(repo.cwd));
   await s.append("x", [evidence("e-1", "link", hash)]);
-  expect(repo.sh("git ls-tree refs/loopkit/items/x evidence/")).toBe("");
+  expect(repo.sh("git rev-parse -q --verify refs/loopkit-local/evidence/x || true")).toBe("");
   expect((await s.read("x")).records.map(r => r.id)).toEqual(["e-1"]);
+});
+
+// Every object reachable from a ref namespace, by id.
+const reachable = (repo: { sh: (c: string) => string }, glob: string) =>
+  new Set(repo.sh(`git rev-list --objects --glob=${glob}`).split("\n").map(l => l.split(" ")[0]));
+
+test("git-refs: after a check on untracked files, nothing reachable from refs/loopkit/* holds their content", async () => {
+  const repo = await tempRepo();
+  repo.write(".loopkit/config.json", JSON.stringify({ checks: [{ name: "tests", tool: "bun-test", run: ["true"], when: ["src/**"] }], model: { argv: [] } }));
+  repo.write("src/notes.txt", "an untracked scratch note\n");
+  const lk = repoKit(repo.cwd);
+  await lk.newItem("ask", ["one"]);
+  await lk.check();
+  const records = await gitRefsStore(bunProc(repo.cwd)).read((await lk.focus()).item!);
+  const tree = records.records.find((r): r is Evidence => r.kind === "evidence" && r.what === "tree")!;
+  const note = repo.sh("git hash-object src/notes.txt");
+  expect(repo.sh(`git ls-tree -r ${tree.hash}`)).toContain(note);                    // the judged state holds the note
+  const pushed = reachable(repo, "refs/loopkit");
+  expect(pushed.has(note)).toBe(false);
+  expect(pushed.has(tree.hash)).toBe(false);
+  expect(repo.sh("git ls-tree -r refs/loopkit/items/" + records.records[0]!.item)).not.toContain(note);
+  expect(reachable(repo, "refs/loopkit-local").has(note)).toBe(true);               // kept, locally
+  expect(tree.hash).toMatch(/^[0-9a-f]{40}$/);                                       // the record still names what it judged
+});
+
+test("git-refs: moveSnapshots rebuilds an old item ref with every record, its content moved to local refs", async () => {
+  const repo = await tempRepo();
+  repo.write("a.md", "hello\n");
+  const blob = repo.sh("git hash-object -w a.md");
+  // The old layout: each commit's tree holds records.jsonl and evidence/<hash>.
+  const commit = (lines: string, parent: string, date: string) => {
+    repo.write("records.jsonl", lines);
+    const r = repo.sh("git hash-object -w records.jsonl"), ev = repo.sh(`printf '100644 blob ${blob}\\t${blob}\\n' | git mktree`);
+    const t = repo.sh(`printf '100644 blob ${r}\\trecords.jsonl\\n040000 tree ${ev}\\tevidence\\n' | git mktree`);
+    return repo.sh(`GIT_AUTHOR_DATE=${date} GIT_COMMITTER_DATE=${date} git commit-tree ${t} ${parent ? `-p ${parent}` : ""} -m 'loopkit: x'`);
+  };
+  const one = `${JSON.stringify(evidence("e-1", "file", blob))}\n`, two = `${one}${JSON.stringify(decision("d-1"))}\n`;
+  const old = commit(two, commit(one, "", "2026-12-01T01:00:00Z"), "2026-12-01T02:00:00Z");
+  repo.sh(`git update-ref refs/loopkit/items/x ${old}`);
+  const proc = bunProc(repo.cwd);
+  expect(await moveSnapshots(proc)).toEqual(["x"]);
+  expect((await gitRefsStore(proc).read("x")).records.map(r => r.id)).toEqual(["e-1", "d-1"]);
+  expect(repo.sh("git log --format='%aI %an' refs/loopkit/items/x").split("\n")).toEqual(["2026-12-01T02:00:00Z loopkit", "2026-12-01T01:00:00Z loopkit"]);
+  expect(reachable(repo, "refs/loopkit").has(blob)).toBe(false);
+  expect(repo.sh(`git rev-parse refs/loopkit-local/backup/x-${old}`)).toBe(old);
+  expect(repo.sh(`git cat-file -t refs/loopkit-local/evidence/x:${blob}`)).toBe("blob");
+  expect(await moveSnapshots(proc)).toEqual([]);                                     // once is enough
 });
 
 test("proc: a program that is not found answers 127", async () => {

@@ -2,6 +2,10 @@ import type { Connector, Focus, Proc, Store } from "../core/ports";
 import { isRecord, type LkRecord } from "../core/records";
 
 const PREFIX = "refs/loopkit/items/";
+// Local only, never pushed: per item, a tree of the content of its unversioned evidence (a file's blob, the whole
+// working state's tree, untracked files included), so git keeps what a record's hash names. A push of refs/loopkit/*
+// carries records only: addresses and hashes, no file content.
+const LOCAL = "refs/loopkit-local/evidence/";
 const FOCUS = "refs/worktree/loopkit/focus";
 const HEX = /^[0-9a-f]{40}([0-9a-f]{24})?$/;
 // Store commits carry a fixed identity, so pushing these refs never publishes the owner's; the actor is in each record's
@@ -11,7 +15,7 @@ const AS = ["env", ...["AUTHOR", "COMMITTER"].flatMap(w => [`GIT_${w}_NAME=loopk
 
 /**
  * A Store in git refs, outside the working folder and the index. Each work item is a ref whose tip tree holds
- * records.jsonl and evidence/<hash> for unversioned evidence whose hash names a blob or tree in the repo.
+ * records.jsonl only. The content its unversioned evidence names (a blob or a tree in the repo) is kept under LOCAL.
  */
 export function gitRefsStore(proc: Proc): Store {
   const git = async (args: string[], input?: string, env: string[] = []) => {
@@ -44,29 +48,32 @@ export function gitRefsStore(proc: Proc): Store {
     });
   };
 
-  const write = async (item: string, tip: string, records: LkRecord[]) => {
-    const text = (await lines(tip)) + records.map(r => JSON.stringify(r) + "\n").join("");
-    const blob = (await git(["hash-object", "-w", "--stdin"], text)).trim();
-    const kept = tip ? (await git(["ls-tree", tip, "evidence/"])).split("\n").filter(Boolean).map(l => l.replace("\tevidence/", "\t")) : [];
-    const entries = [...new Set([...kept, ...(await evidenceEntries(records))])];
-    const root = [`100644 blob ${blob}\trecords.jsonl`];
-    if (entries.length) root.push(`040000 tree ${(await git(["mktree"], entries.join("\n") + "\n")).trim()}\tevidence`);
-    const tree = (await git(["mktree"], root.join("\n") + "\n")).trim();
-    const commit = (await git(["commit-tree", "--no-gpg-sign", tree, ...(tip ? ["-p", tip] : []), "-m", `loopkit: ${item}`], undefined, AS)).trim();
-    await git(["update-ref", ref(item), commit, tip]);
+  // Points `name` at make(its old value), compare-and-swap. Only a lost race moves the ref; anything else fails at once.
+  // A lost race is retried three times.
+  const swap = async (name: string, make: (old: string) => Promise<string>) => {
+    for (let attempt = 0; ; attempt++) {
+      const old = await resolve(name);
+      try { return void await git(["update-ref", name, await make(old), old]); }
+      catch (e) {
+        if (attempt === 3 || (await resolve(name)) === old) throw e;
+        await new Promise(r => setTimeout(r, 10 + Math.random() * 40));
+      }
+    }
   };
+  const entries = async (tree: string) => tree ? (await git(["ls-tree", tree])).split("\n").filter(Boolean) : [];
 
   return {
     async append(item, records) {
-      for (let attempt = 0; ; attempt++) {
-        const tip = await tipOf(item);
-        try { return await write(item, tip, records); }
-        catch (e) {
-          // Only a lost race moves the tip; anything else fails at once. Retry three times.
-          if (attempt === 3 || (await tipOf(item)) === tip) throw e;
-          await new Promise(r => setTimeout(r, 10 + Math.random() * 40));
-        }
-      }
+      const name = ref(item), keep = await evidenceEntries(records);
+      // The content first, under the local ref, so no record names a hash whose content git may prune.
+      if (keep.length) await swap(name.replace(PREFIX, LOCAL), async old =>
+        (await git(["mktree"], [...new Set([...await entries(old), ...keep])].join("\n") + "\n")).trim());
+      await swap(name, async tip => {
+        const text = (await lines(tip)) + records.map(r => JSON.stringify(r) + "\n").join("");
+        const blob = (await git(["hash-object", "-w", "--stdin"], text)).trim();
+        const tree = (await git(["mktree"], `100644 blob ${blob}\trecords.jsonl\n`)).trim();
+        return (await git(["commit-tree", "--no-gpg-sign", tree, ...(tip ? ["-p", tip] : []), "-m", `loopkit: ${item}`], undefined, AS)).trim();
+      });
     },
     async read(item) {
       const records: LkRecord[] = [];
@@ -94,6 +101,41 @@ export function gitRefsStore(proc: Proc): Store {
       await git(["update-ref", FOCUS, blob]);
     },
   };
+}
+
+/**
+ * One-off, for an item ref written before evidence content moved out (its commits' trees hold evidence/). Records are
+ * only added, never edited, so the ref is rebuilt, not edited: the same chain of records.jsonl, commit by commit, with
+ * each commit's dates and the loopkit identity, and no evidence/. The old tip is kept, never pushed, at
+ * refs/loopkit-local/backup/<item>-<old tip>; its evidence entries join the local evidence ref. A writer that moves the
+ * ref meanwhile makes it throw; run it again. Gives the items rebuilt.
+ */
+export async function moveSnapshots(proc: Proc): Promise<string[]> {
+  const git = async (args: string[], input?: string, env: string[] = []) => {
+    const r = await proc.run([...env, "git", ...args], { input });
+    if (r.code !== 0) throw new Error(`git ${args[0]}: ${r.stderr.trim()}`);
+    return r.stdout.trim();
+  };
+  const moved: string[] = [];
+  for (const item of (await git(["for-each-ref", "--format=%(refname:lstrip=3)", PREFIX])).split("\n").filter(Boolean)) {
+    const tip = await git(["rev-parse", `${PREFIX}${item}^{commit}`]);
+    if (!(await git(["rev-list", "-1", tip, "--", "evidence"]))) continue;
+    const local = await git(["rev-parse", "-q", "--verify", LOCAL + item]).catch(() => "");
+    const kept = [...new Set([...(local ? (await git(["ls-tree", local])).split("\n") : []),
+      ...(await git(["ls-tree", `${tip}:evidence`])).split("\n")].filter(Boolean))];
+    await git(["update-ref", `refs/loopkit-local/backup/${item}-${tip}`, tip, ""]);
+    await git(["update-ref", LOCAL + item, await git(["mktree"], kept.join("\n") + "\n"), local]);
+    let parent = "";
+    for (const line of (await git(["log", "--first-parent", "--reverse", "--format=%H %aI %cI", tip])).split("\n")) {
+      const [c, authored, committed] = line.split(" ");
+      const tree = await git(["mktree"], `100644 blob ${await git(["rev-parse", `${c}:records.jsonl`])}\trecords.jsonl\n`);
+      parent = await git(["commit-tree", "--no-gpg-sign", tree, ...(parent ? ["-p", parent] : []), "-m", `loopkit: ${item}`],
+        undefined, [...AS, `GIT_AUTHOR_DATE=${authored}`, `GIT_COMMITTER_DATE=${committed}`]);
+    }
+    await git(["update-ref", PREFIX + item, parent, tip]);
+    moved.push(item);
+  }
+  return moved;
 }
 
 /** The git refs store as a connector: its ref namespace reads and an object can be written. */
