@@ -57,6 +57,8 @@ export declare const PLACE: {
     readonly next: "next";
     readonly also: "also open";
 };
+/** An iteration left open under one closed not used: it no longer counts, but it is not closed. */
+export declare const UNUSED = "not used";
 /** loopkit's own mark and name: a loop. */
 export declare const BRAND: {
     readonly mark: "↻";

@@ -1,5 +1,5 @@
 import { attention, BRIEF_CAPS, BRIEF_ORDER, CONTINUE, placeOf } from "./brief";
-import { ago, approved, done, isDone, PLACE, TITLE, findings as findingsWord, LINE, MARK, needYou, NOT_VERIFIED, notVerified, removedCharge, VERIFIED, verified, VERIFYING } from "./words";
+import { ago, approved, done, isDone, PLACE, TITLE, UNUSED, findings as findingsWord, LINE, MARK, needYou, NOT_VERIFIED, notVerified, removedCharge, VERIFIED, verified, VERIFYING } from "./words";
 import type { Doctor } from "./connectors";
 import { facts, judge, unpinned, type IterState, type State, type Status } from "./derive";
 import { authorOf } from "./evidence";
@@ -86,7 +86,7 @@ export function progress(state: State): Row[] {
   const under = (id?: string) => state.iterations.filter(i => i.iteration.parents[0] === id);
   const walk = (i: IterState, depth: number): Row[] => [
     { mark: iterMark(i), cols: [i.iteration.id], text: i.iteration.title, depth,
-      note: [i.closed?.as === "not-used" ? `${MARK["not-used"].word}: ${i.closed.why ?? ""}` : where(i), ...(i.used || i.closed ? [] : [MARK["not-used"].word]),
+      note: [i.closed?.as === "not-used" ? `${MARK["not-used"].word}: ${i.closed.why ?? ""}` : where(i), ...(i.used || i.closed ? [] : [UNUSED]),
         ...(i.iteration.parents.length > 1 ? [`also under ${i.iteration.parents.slice(1).join(", ")}`] : [])].join(" · ") },
     ...under(i.iteration.id).flatMap(c => walk(c, depth + 1)),
   ];

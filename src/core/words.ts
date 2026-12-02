@@ -35,6 +35,9 @@ export const isDone = (yes: boolean) => yes ? "done" : "not done";
 /** Where an iteration sits, as "Where work is" says it. */
 export const PLACE = { focused: "focused", focusedNext: "focused, next", under: "under", next: "next", also: "also open" } as const;
 
+/** An iteration left open under one closed not used: it no longer counts, but it is not closed. */
+export const UNUSED = "not used";
+
 /** loopkit's own mark and name: a loop. */
 export const BRAND = { mark: "↻", ascii: "@", name: "loopkit" } as const;
 

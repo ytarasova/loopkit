@@ -531,6 +531,7 @@ __export(exports_words, {
   VOCABULARY: () => VOCABULARY,
   VERIFYING: () => VERIFYING,
   VERIFIED: () => VERIFIED,
+  UNUSED: () => UNUSED,
   TITLE: () => TITLE,
   RECORDED: () => RECORDED,
   PLACE: () => PLACE,
@@ -580,6 +581,7 @@ var TITLE = {
 var NEEDS_OWNER = "Needs the owner";
 var isDone = (yes) => yes ? "done" : "not done";
 var PLACE = { focused: "focused", focusedNext: "focused, next", under: "under", next: "next", also: "also open" };
+var UNUSED = "not used";
 var BRAND = { mark: "↻", ascii: "@", name: "loopkit" };
 var plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 var approved = (yes) => yes ? "approved" : "not approved";
@@ -1106,7 +1108,7 @@ function progress(state) {
       depth,
       note: [
         i.closed?.as === "not-used" ? `${MARK["not-used"].word}: ${i.closed.why ?? ""}` : where(i),
-        ...i.used || i.closed ? [] : [MARK["not-used"].word],
+        ...i.used || i.closed ? [] : [UNUSED],
         ...i.iteration.parents.length > 1 ? [`also under ${i.iteration.parents.slice(1).join(", ")}`] : []
       ].join(" · ")
     },
@@ -2991,7 +2993,7 @@ ${USAGE}`, code: 1 };
       }
       case "iter list":
         return {
-          text: (await here.iterations()).map(({ iteration: i, closed, used: used2 }) => `${i.id} ${closed?.as === "not-used" || !used2 ? MARK["not-used"].word : closed ? "closed" : "open"}: ${i.title}` + (i.parents.length ? ` (under ${i.parents.join(", ")}${i.alternativeTo ? `; alternative to ${i.alternativeTo}` : ""})` : "")).join(`
+          text: (await here.iterations()).map(({ iteration: i, closed, used: used2 }) => `${i.id} ${closed?.as === "not-used" ? MARK["not-used"].word : `${closed ? "closed" : "open"}${used2 ? "" : `, ${UNUSED}`}`}: ${i.title}` + (i.parents.length ? ` (under ${i.parents.join(", ")}${i.alternativeTo ? `; alternative to ${i.alternativeTo}` : ""})` : "")).join(`
 `),
           code: 0,
           screen: await here.screen("iterations")

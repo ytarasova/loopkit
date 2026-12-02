@@ -4,7 +4,7 @@ import { show } from "./outcome";
 import { doctorScreen, judgementsScreen, outcomeScreen, type Screen } from "./screen";
 import type { Judgement, Outcome } from "./records";
 import { saysWord } from "./derive";
-import { judgeName, MARK, VERIFIED } from "./words";
+import { judgeName, MARK, UNUSED, VERIFIED } from "./words";
 
 const USAGE = `loopkit commands:
   item new --ask <text> --done <text>... [--id <id>]
@@ -138,7 +138,7 @@ export async function runCommand(lk: Loopkit, argv: string[]): Promise<{ text: s
       }
       case "iter list":
         return { text: (await here.iterations()).map(({ iteration: i, closed, used }) =>
-          `${i.id} ${closed?.as === "not-used" || !used ? MARK["not-used"].word : closed ? "closed" : "open"}: ${i.title}`
+          `${i.id} ${closed?.as === "not-used" ? MARK["not-used"].word : `${closed ? "closed" : "open"}${used ? "" : `, ${UNUSED}`}`}: ${i.title}`
           + (i.parents.length ? ` (under ${i.parents.join(", ")}${i.alternativeTo ? `; alternative to ${i.alternativeTo}` : ""})` : "")).join("\n"), code: 0,
           screen: await here.screen("iterations") };
       case "evidence add": {

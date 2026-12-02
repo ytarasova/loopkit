@@ -99,6 +99,14 @@ test("cli: iter start, iter close and iter list", async () => {
   expect(list).toContain(`${a} open`);
   expect(list).toContain(`${b} closed, not used`);
   expect(list).toContain("with files");
+  // A part left open under one closed not used is not used: it says so, and never that it is closed.
+  const d = (await runCommand(k.lk, ["iter", "start", "with links", "--parent", root])).text.split(" ")[0]!;
+  const c = (await runCommand(k.lk, ["iter", "start", "under links", "--parent", d])).text.split(" ")[0]!;
+  expect((await runCommand(k.lk, ["iter", "close", d, "--not-used", "--why", "links rot"])).code).toBe(0);
+  const again = (await runCommand(k.lk, ["iter", "list"])).text;
+  expect(again).toContain(`${c} open, not used: under links`);
+  const progress = (await k.lk.screen("iterations")).blocks[0]!.rows.find(r => r.cols?.[0] === c)!;
+  expect(progress.note).not.toContain("closed");
 });
 test("graph: a root closed not-used leaves nothing used", async () => {
   const { k, root } = await started();
