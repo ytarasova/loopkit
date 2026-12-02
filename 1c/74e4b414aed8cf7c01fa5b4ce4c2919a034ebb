@@ -1,0 +1,186 @@
+test/core/check.test.ts
+  s_92506c86bcef8d::t_06c84cfd7e452a 140,145-163
+  s_f187997ea7e7ae::t_523d96b8989e63 263
+src/core/floor.ts
+  s_92506c86bcef8d::t_3eb713b56c92bf 1-60
+src/core/modules/review.ts
+  s_92506c86bcef8d::t_2a160856ec80fb 1-55
+src/adapters/checks.ts
+  s_92506c86bcef8d::t_7e54900609aa91 1,23-25,27-51,55-56
+test/core/module.test.ts
+  s_92506c86bcef8d::t_75e197f4722bf9 1-97
+src/core/judge.ts
+  s_92506c86bcef8d::t_4eb27f0de9f253 114
+  s_92506c86bcef8d::t_dba28bd730fb51 2,6-8,12,18-20,26,31,35,41-42
+  s_92506c86bcef8d::t_72934b9ac14587 128
+  s_92506c86bcef8d::t_da77542b497b83 62
+  s_92506c86bcef8d::t_9cb97baa5c4d85 36-40
+  s_92506c86bcef8d::t_27593b299fbf36 77
+  s_92506c86bcef8d::t_9bda6f394782b2 113
+src/core/runner.ts
+  s_92506c86bcef8d::t_742a37b6cf023e 106,108
+  s_92506c86bcef8d::t_a704191c059016 116
+  s_92506c86bcef8d::t_2e4af3c8868588 1-105,107,109-115,117-125
+src/core/index.ts
+  s_92506c86bcef8d::t_480207b604261f 11,15-17
+  s_92506c86bcef8d::t_b584bd994bf273 41-42,44-45
+  s_92506c86bcef8d::t_90ac5036e34e94 34-36,46,51-52,54,99-100,104,111,172-173,176,200,206-207,209-210,212,215-216,222
+  s_92506c86bcef8d::t_8d0cfac5c94e49 40
+  s_92506c86bcef8d::t_2891b543822b7c 6-8,10
+  s_92506c86bcef8d::t_360b57085e8307 211
+  s_92506c86bcef8d::t_dc2de016b8e780 205
+  s_92506c86bcef8d::t_06d258adfcc469 12
+  s_92506c86bcef8d::t_207398ef186cd4 175
+  s_92506c86bcef8d::t_0cad774c4387a2 224
+test/adapters/checks.test.ts
+  s_92506c86bcef8d::t_27c2af16766ec4 46-58
+src/core/words.ts
+  s_92506c86bcef8d::t_708c0fb29386be 62-63
+  s_92506c86bcef8d::t_35f84fbf52c318 4
+CHANGELOG.md
+  s_92506c86bcef8d::t_8db65aa6b35d30 25-36
+src/core/modules/person-review.ts
+  s_92506c86bcef8d::t_a115232924de91 1-42
+src/core/connectors.ts
+  s_92506c86bcef8d::t_7b403ee38d0c84 15
+  s_92506c86bcef8d::t_22d1c560224d07 1-2,4
+  s_92506c86bcef8d::t_d86bfceabba766 11-14,16-19,33-34,38-45,52-57,59-63,65,85,88-90
+  s_92506c86bcef8d::t_4701ab23dfe252 3
+  s_92506c86bcef8d::t_4847262186e807 68-82
+  s_f187997ea7e7ae::t_8df61029c14650 66-67
+src/core/modules/check.ts
+  s_92506c86bcef8d::t_8bc5c5472bda17 1-34
+src/core/ports.ts
+  s_92506c86bcef8d::t_99814d0fbc0deb 31,35
+  s_f187997ea7e7ae::t_d8460b27a4dec4 1
+src/core/commands.ts
+  s_92506c86bcef8d::t_89f2c627f1ab10 172-175
+  s_92506c86bcef8d::t_1bb9b63108af76 75-77
+  s_92506c86bcef8d::t_bb7326a470aed3 24
+  s_92506c86bcef8d::t_e2c84831ac09ec 49
+  s_f187997ea7e7ae::t_cb5dd97bd08e68 5,87
+test/core/evidence.test.ts
+  s_92506c86bcef8d::t_80c654ec6c6782 122,126-139
+  s_f187997ea7e7ae::t_6834de93cba7c9 65
+test/core/hexagon.test.ts
+  s_92506c86bcef8d::t_f2a76a25970cd1 20-21
+  s_92506c86bcef8d::t_9af82744c08085 2
+src/core/derive.ts
+  s_92506c86bcef8d::t_95a651d3a594be 90-91,99-100,102
+  s_92506c86bcef8d::t_31ae29f956a2bd 200-218
+  s_92506c86bcef8d::t_6484c3849364e7 5
+  s_92506c86bcef8d::t_8a75d70c38539b 78-82
+  s_92506c86bcef8d::t_82d4ac86c6fe0e 146
+  s_92506c86bcef8d::t_c74bb1127d9c79 56-59
+  s_92506c86bcef8d::t_0fb6943d96a1d7 92-94
+  s_92506c86bcef8d::t_792910f833e583 40,43
+  s_92506c86bcef8d::t_9f7e7ddbc77d30 68-70
+  s_92506c86bcef8d::t_5ed8aad3c89a6d 28
+  s_f187997ea7e7ae::t_0834e2c584b4bb 144,147,184
+src/core/module.ts
+  s_92506c86bcef8d::t_2a6bb1ecbe5b79 1-76
+src/core/records.ts
+  s_92506c86bcef8d::t_5b742c5d7df4bc 1-2
+  s_92506c86bcef8d::t_104fe9ac47e775 13-16,19-22,24-27
+src/core/screen.ts
+  s_92506c86bcef8d::t_23e35b90999a65 270-271
+  s_92506c86bcef8d::t_100fd66ca67c4e 7,243,279
+src/core/modules/index.ts
+  s_92506c86bcef8d::t_8c5280d6042e7b 1-20
+src/core/now.ts
+  s_92506c86bcef8d::t_92072b095fd6cb 1-31
+README.md
+  s_92506c86bcef8d::t_0912c8f6084ca2 58-74
+  s_92506c86bcef8d::t_fb89f4b2b463d4 106
+  s_92506c86bcef8d::t_c0a219330a0cde 55
+test/core/derive.test.ts
+  s_92506c86bcef8d::t_3534e6350c471a 449-451,462-474
+mod/hooks/core.js
+  s_92506c86bcef8d::t_59a6957996e3da 17-18,344-345,351-364,388,430,450,623,698,709,722-727,733-734,740,786-790,792-794,814,841-855,933,1076,1078,1365,1395-1400,1407,1572-1634,1644-1646,1648,1659-1660,1672,1675-1678,1680-1699,1704,1709-1780,1782-1917,1949,1952,1955-1957,2027,2029-2031,2053-2055,2057-2060,2064-2065,2071-2073,2112-2113,2117,2667,3230,3253,3280,3289,3385-3388,3661-3753,3769-3789,3793,3799,3848,3869,3881,3901,3910,3912
+mod/hooks/loopkit.test.ts
+  s_92506c86bcef8d::t_63089f04f32909 3,103,181
+mod/hooks/types/adapters/checks.d.ts
+  s_92506c86bcef8d::t_9132eb081ff1a2 2-12
+mod/hooks/types/core/brief.d.ts
+  s_92506c86bcef8d::t_2c85a17800f5b9 2
+mod/hooks/types/core/connectors.d.ts
+  s_92506c86bcef8d::t_18a8c0a4c3ac7c 1-3,6-10,26-30,33-37,40-45
+mod/hooks/types/core/derive.d.ts
+  s_92506c86bcef8d::t_2bebad16e8f306 1,71,82-88
+mod/hooks/types/core/floor.d.ts
+  s_92506c86bcef8d::t_d6fedbf3383da0 1-27
+mod/hooks/types/core/index.d.ts
+  s_92506c86bcef8d::t_d1f6a4815c9ae2 32
+mod/hooks/types/core/judge.d.ts
+  s_92506c86bcef8d::t_3084381fb1da64 2,16-20,24,26-28,42,62-64
+mod/hooks/types/core/module.d.ts
+  s_92506c86bcef8d::t_b33012af3c1086 1-89
+mod/hooks/types/core/modules/check.d.ts
+  s_92506c86bcef8d::t_4bf5ffe46bd662 1-6
+mod/hooks/types/core/modules/index.d.ts
+  s_92506c86bcef8d::t_b0971fa1b373b7 1-3
+mod/hooks/types/core/modules/person-review.d.ts
+  s_92506c86bcef8d::t_3ecd3f2444a8fd 1-18
+mod/hooks/types/core/modules/review.d.ts
+  s_92506c86bcef8d::t_38be72d6232b81 1-6
+mod/hooks/types/core/now.d.ts
+  s_92506c86bcef8d::t_f95155630fcde1 1-10
+mod/hooks/types/core/ports.d.ts
+  s_92506c86bcef8d::t_a96e238c9a28b4 1,71,82
+mod/hooks/types/core/records.d.ts
+  s_92506c86bcef8d::t_ecd1653d5ab73c 1,60,64,71-72,76-79
+mod/hooks/types/core/runner.d.ts
+  s_92506c86bcef8d::t_715f6a781d977f 1-19
+mod/hooks/types/core/screen.d.ts
+  s_92506c86bcef8d::t_e9e4dda8b6dda5 3
+mod/hooks/types/core/view.d.ts
+  s_92506c86bcef8d::t_18d80e68b54c17 3,38
+mod/hooks/types/core/words.d.ts
+  s_92506c86bcef8d::t_21c46f89fa88ed 1,85
+mod/hooks/types/mod-entry.d.ts
+  s_92506c86bcef8d::t_a1007c8baee96d 20-22
+mod/hooks/types/registry.d.ts
+  s_92506c86bcef8d::t_aecc3f14f18f67 1,3
+src/adapters/report-page.ts
+  s_92506c86bcef8d::t_5dc3e45bd84d16 352
+src/core/brief.ts
+  s_92506c86bcef8d::t_eb11959b8b6565 3,30
+src/core/view.ts
+  s_92506c86bcef8d::t_74e4fb650f0ac3 4-5,12,90-91
+src/mod-entry.ts
+  s_92506c86bcef8d::t_cb099770605853 21-23
+src/registry.ts
+  s_92506c86bcef8d::t_b9d94febce1672 1-2,10-11,15,23
+test/adapters/git.test.ts
+  s_92506c86bcef8d::t_bc92efd9483a5a 188
+test/core/review.test.ts
+  s_92506c86bcef8d::t_360600053c645f 91,253
+test/support/kit.ts
+  s_92506c86bcef8d::t_871ee6698ef374 5-6,18-19,41
+test/support/repo-kit.ts
+  s_92506c86bcef8d::t_95b6e39326b5a4 9,15
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "1c74e4b414aed8cf7c01fa5b4ce4c2919a034ebb",
+  "prompts": {},
+  "sessions": {
+    "s_92506c86bcef8d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c6473c54-1d84-46bc-a39f-21c91d3abab8",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    },
+    "s_f187997ea7e7ae": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "be929b1b-c26b-41ac-b907-6fa5ce683986",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
