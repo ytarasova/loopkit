@@ -101,13 +101,19 @@ async function carry($: $, who: string, parent: string | undefined, deliver: Del
 
 /** The top of the git working folder `dir` is in (the session's folder when none is given); undefined: in none. */
 async function topOf($: $, dir?: string): Promise<string | undefined> {
-  const r = await procOf($, dir).run(["git", "rev-parse", "--show-toplevel"]);
-  return r.code === 0 && r.stdout.trim() ? r.stdout.trim() : undefined;
+  return (await placeIn($, dir))?.top;
+}
+/**
+ * The top of the git working folder `dir` is in, and `dir`'s path from that top (git's own answer, so a folder reached
+ * through a link, /tmp for /private/tmp, still reads right); undefined: in none.
+ */
+async function placeIn($: $, dir?: string): Promise<{ top: string; prefix: string } | undefined> {
+  const r = await procOf($, dir).run(["git", "rev-parse", "--show-toplevel", "--show-prefix"]);
+  const [top, prefix = ""] = r.stdout.split("\n");
+  return r.code === 0 && top?.trim() ? { top: top.trim(), prefix: prefix.trim() } : undefined;
 }
 const dirOf = (path: string) => path.replace(/\/[^/]*$/, "") || "/";
 const join = (base: string | undefined, path: string) => path.startsWith("/") || !base ? path : `${base.replace(/\/$/, "")}/${path}`;
-/** A path as the work names it, from the top of its folder. */
-const relative = (path: string, top: string) => path.startsWith(`${top}/`) ? path.slice(top.length + 1) : path;
 
 /**
  * The folder a shell command commits in, when one of its commands is `git [options] commit`: its `-C` folder, after any
@@ -159,20 +165,21 @@ async function fireIn($: $, who: string, parent: string | undefined, top: string
 /**
  * Reports what one tool call of an agent did. A write (a file, a commit) is reported in the folder of what it wrote,
  * from the top of its git working folder, which the agent then works; one in no git folder is logged and judged
- * nowhere. A step is reported where the agent works: the folder it last wrote in, else its own folder, else the
- * session's. A read-only agent writes nowhere, so it is no worker and holds no folder.
+ * nowhere. A step is reported where the agent works: a subagent, the folder it last wrote in; the session, its own.
+ * A subagent that has written nothing (a read-only one) is no worker: it fires no step and holds no folder.
  */
 async function report($: $, who: string, call: { file?: string; commit?: string; steps: number; cwd: string }) {
   const p = await placeOf($, who);
   const writes: [Fire, string][] = [...call.file !== undefined ? [[{ on: "change", paths: [call.file] }, dirOf(call.file)] as [Fire, string]] : [],
     ...call.commit !== undefined ? [[{ on: "commit" }, call.commit] as [Fire, string]] : []];
   for (const [x, dir] of writes) {
-    const top = await topOf($, dir);
-    if (!top) { await log(procOf($), `${x.on} by ${named(who)}: ${x.paths?.[0] ?? dir} is in no git working folder; nothing judged`); continue; }
-    await onQueue($, who, q => ({ ...q, folder: top }), who !== MAIN);
-    await fireIn($, who, p.parent, top, x.paths ? { ...x, paths: x.paths.map(f => relative(f, top)) } : x);
+    const at = await placeIn($, dir);
+    if (!at) { await log(procOf($), `${x.on} by ${named(who)}: ${x.paths?.[0] ?? dir} is in no git working folder; nothing judged`); continue; }
+    await onQueue($, who, q => ({ ...q, folder: at.top }), who !== MAIN);
+    await fireIn($, who, p.parent, at.top, x.paths ? { ...x, paths: x.paths.map(f => `${at.prefix}${f.slice(dir.length + 1)}`) } : x);
   }
-  const top = (await read($, QUEUES) ?? {})[who]?.folder ?? (who === MAIN ? undefined : await topOf($, p.cwd ?? call.cwd)) ?? await topOf($);
+  // A subagent that has written nothing is no worker: its steps fire nowhere. The session's fire in its own folder.
+  const top = who === MAIN ? await topOf($) : (await read($, QUEUES) ?? {})[who]?.folder;
   if (top) await fireIn($, who, p.parent, top, { on: "steps", steps: call.steps }, true);
 }
 

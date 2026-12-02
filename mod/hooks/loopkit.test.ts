@@ -29,12 +29,13 @@ function fakeRepo(files: Record<string, string> = {}, root = "/repo", share?: { 
     const id = refs.get(rev!) ?? rev!;
     return path === undefined ? objects.get(id) : objects.get(tree(JSON.parse(objects.get(id)!).tree)[path]!);
   };
-  const git = (a: string[], input: string): ProcResult => {
+  const git = (a: string[], input: string, cwd?: string): ProcResult => {   // cwd: where in the folder it runs
     const c = a.join(" ");
     if (c === "--version") return out(0, "git version 2.54.0");
     if (c === "rev-parse --is-inside-work-tree") return out(0, "true");
     if (c === "rev-parse --show-toplevel --show-prefix --absolute-git-dir") return out(0, `${root}\n\n${root}/.git`);
     if (c === "rev-parse --show-toplevel") return out(0, root);
+    if (c === "rev-parse --show-toplevel --show-prefix") return out(0, `${root}\n${cwd && cwd !== root ? `${inside(cwd)}/` : ""}\n`);
     if (c === "rev-parse --path-format=absolute --git-common-dir") return out(0, "/repo/.git");
     if (c.startsWith("rev-parse -q --verify ")) { const r = refs.get(a[3]!.replace("^{commit}", "")); return r ? out(0, r) : out(1); }
     if (c.startsWith("cat-file blob ")) { const b = blob(a[2]!); return b === undefined ? out(128, "", "no such object") : out(0, b); }
@@ -55,7 +56,7 @@ function fakeRepo(files: Record<string, string> = {}, root = "/repo", share?: { 
   };
   const proc: Proc = { async run(argv, opts = {}) {
     const [cmd, ...a] = argv;
-    if (cmd === "git") return git(a.filter((x, i) => x !== "-c" && a[i - 1] !== "-c"), opts.input ?? "");
+    if (cmd === "git") return git(a.filter((x, i) => x !== "-c" && a[i - 1] !== "-c"), opts.input ?? "", (opts as { cwd?: string }).cwd);
     if (cmd === "env") return git(a.slice(a.indexOf("git") + 1), "");   // env VAR=value... git <args>
     if (cmd === "test") return out(a[0] === "-e" && inside(a[1]!) in files ? 0 : 1);
     if (cmd === "realpath") return out(0, a[0] === "." ? root : a[0]!);
@@ -74,15 +75,18 @@ function fakeRepo(files: Record<string, string> = {}, root = "/repo", share?: { 
 
 // The engine beneath the mod: $.process.run answered by the fake (by the worktree a cwd names, else `repo`), what the
 // mod shows and submits kept.
-function engine(on: On, repo: ReturnType<typeof fakeRepo>, { worktrees = [], clock = false }: { worktrees?: ReturnType<typeof fakeRepo>[]; clock?: boolean } = {}) {
+// links: another spelling of a folder (a symbolic link), as /tmp is of /private/tmp.
+function engine(on: On, repo: ReturnType<typeof fakeRepo>, { worktrees = [], clock = false, links = {} }: { worktrees?: ReturnType<typeof fakeRepo>[]; clock?: boolean; links?: Record<string, string> } = {}) {
   const seen = { status: [] as (string | undefined)[], submitted: [] as string[], runs: [] as string[][], clock: clock ? mock.clock(on, { now: Date.now() }) : undefined };
   on("process.run", async (_, e) => {
     seen.runs.push([...e.argv]);
-    const cwd = e.init?.cwd, within = (w: ReturnType<typeof fakeRepo>) => cwd === w.root || cwd!.startsWith(`${w.root}/`);
+    const link = Object.keys(links).find(l => e.init?.cwd === l || e.init?.cwd?.startsWith(`${l}/`));
+    const cwd = link ? `${links[link]}${e.init!.cwd!.slice(link.length)}` : e.init?.cwd;
+    const within = (w: ReturnType<typeof fakeRepo>) => cwd === w.root || cwd!.startsWith(`${w.root}/`);
     const at = cwd === undefined || within(repo) ? repo : worktrees.find(within);
     // A folder no fake repo holds is not a git working folder.
     if (!at) return { value: { exitCode: 128, stdout: "", stderr: "fatal: not a git repository", isStdoutTruncated: false, isStderrTruncated: false } };
-    const r = await at.proc.run([...e.argv], { input: e.init?.stdin, timeoutMs: e.init?.timeoutMs });
+    const r = await at.proc.run([...e.argv], { input: e.init?.stdin, timeoutMs: e.init?.timeoutMs, cwd } as never);
     return { value: { exitCode: r.code, stdout: r.stdout, stderr: r.stderr, isStdoutTruncated: false, isStderrTruncated: false } };
   });
   on("ui.status", (_, e) => (seen.status.push(e.text), { value: undefined }));
@@ -350,6 +354,39 @@ test("mod: builders in two worktrees, neither the folder option, each hear their
   repo.world.tests = FAIL;
   await $.turn.complete(turn);
   expect(bunTests(seen)).toBe(3);
+  expect(await post($)).toContain("loopkit: tests: not clean:");
+});
+
+test("mod: a file written through a link to the worktree (/tmp for /private/tmp) is named from the worktree's top", async ($, on) => {
+  const repo = fakeRepo({ ".loopkit/config.json": FLOOR_CHANGE, "src/a.ts": "1" });
+  const wt = fakeRepo({ ".loopkit/config.json": FLOOR_CHANGE, "src/a.ts": "1" }, "/private/wt", repo);
+  const seen = engine(on, repo, { worktrees: [wt], clock: true, links: { "/wt": "/private/wt" } }), clock = seen.clock!;
+  await outside(repo).newItem("ask", ["one"]);
+  await outside(wt).focus(await outside(repo).focus());
+  repo.world.agents = [{ id: "b1", cwd: "/session", status: "running" }];
+  wt.world.tests = FAIL; wt.files["src/a.ts"] = "broken";
+  await post($, { agent: "b1", cwd: "/session", tool: "Edit", input: { file_path: "/wt/src/a.ts" } });
+  await clock.settle();
+  expect(bunTests(seen)).toBe(1);   // `when: src/**` matched src/a.ts, not /wt/src/a.ts
+  expect(await post($, { agent: "b1", cwd: "/session" })).toContain("loopkit: tests: not clean:");
+});
+
+test("mod: a subagent that only reads fires no steps and hears nothing; the session's steps run in its own folder", async ($, on) => {
+  const floor = JSON.stringify({ floor: [{ name: "tests", uses: "check", with: { tool: "bun-test", run: ["bun", "test"] }, on: ["steps"] }], model: { argv: [] } });
+  const repo = fakeRepo({ ".loopkit/config.json": floor, "src/a.ts": "1" });
+  const seen = engine(on, repo, { clock: true }), clock = seen.clock!;
+  await outside(repo).newItem("ask", ["one"]);
+  repo.world.agents = [{ id: "reader", cwd: "/repo", status: "running" }];
+  repo.world.tests = FAIL;
+  await post($, { agent: "reader", tool: "Read", input: { file_path: "/repo/src/a.ts" } });
+  await clock.settle();
+  expect(bunTests(seen)).toBe(0);
+  expect(await post($, { agent: "reader" })).toBe("");
+  await clock.settle();
+  expect(bunTests(seen)).toBe(0);
+  await post($, { tool: "Read", input: { file_path: "/repo/src/a.ts" } });   // the session's own step
+  await clock.settle();
+  expect(bunTests(seen)).toBe(1);
   expect(await post($)).toContain("loopkit: tests: not clean:");
 });
 

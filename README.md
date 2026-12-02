@@ -107,9 +107,10 @@ part. The records keep their own stored ids, which every command still takes.
 **The mod.** At a session's start it writes the brief into the system prompt and says it is a host in use here. It is
 a host: after each tool call of any agent, the session's own or a subagent's, it reports, without holding the call,
 `change` for a file the call wrote and `commit` for a `git commit` it ran, each in the git working folder of what it
-wrote (a write outside every git folder is logged in `mod.log`, judged nowhere), and `steps` where the agent works: the
-folder it last wrote in, else its own, else the session's. At the session's turn end it reports `turn-end`. The
-session's own calls and turn end leave a folder to a live agent that wrote there; an agent that only reads holds none. What loopkit delivers to a worker rides on that agent's next tool result; the
+wrote (a write outside every git folder is logged in `mod.log`, judged nowhere), and `steps` where the agent works: a
+subagent, the folder it last wrote in; the session, its own. At the session's turn end it reports `turn-end`. The
+session's own calls and turn end leave a folder to a live agent that wrote there; an agent that only reads is no
+worker: it fires nothing and holds no folder. What loopkit delivers to a worker rides on that agent's next tool result; the
 orchestrator's line reaches the session at its turn end, read at its next request, and starts no turn of its own. It
 draws the status line: progress, time left, whether the focused work is verified, and how many things need you. Each
 part links into the report page, served on 127.0.0.1 behind a per-server token; with no server answering, it draws no
