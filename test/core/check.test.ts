@@ -48,6 +48,29 @@ test("turnEnd: the status counts delivered lines and open findings; none focused
   k.world.run = PASS; k.files.set("src/a.ts", "fixed");
   expect((await k.lk.turnEnd()).status).toBe("loopkit: 0/2 delivered · 0 findings");
 });
+test("turnEnd: on an unchanged working state a changed floor runs the check again", async () => {
+  const k = kit(); src(k);
+  await k.lk.newItem("ask", ["one"]);
+  let runs = 0;
+  const run = k.proc.run;
+  k.proc.run = async (argv, opts) => (runs++, run(argv, opts));
+  await k.lk.turnEnd();
+  const config = k.artifacts.config;
+  k.artifacts.config = async () => ({ ...(await config())!, hash: "another floor" });   // the tree hash is unchanged
+  await k.lk.turnEnd();
+  expect(runs).toBe(2);
+});
+test("turnEnd: on an unchanged working state an unchecked row runs again every turn", async () => {
+  const k = kit(); src(k);
+  await k.lk.newItem("ask", ["one"]);
+  k.world.run = { code: 1, stdout: "", stderr: "", timedOut: true };
+  let runs = 0;
+  const run = k.proc.run;
+  k.proc.run = async (argv, opts) => (runs++, run(argv, opts));
+  await k.lk.turnEnd(); await k.lk.turnEnd();
+  expect(runs).toBe(2);
+  expect((await k.records()).filter(r => r.kind === "judgement").map(j => j.status)).toEqual(["unchecked", "unchecked"]);
+});
 test("check: a judgement on unpinned changes says so", async () => {                          // P5
   const k = kit(); src(k);
   await k.lk.newItem("ask", ["one"]);
@@ -273,8 +296,10 @@ test("noteUsage: a turn's cost adds to the work item's numbers; none focused thr
   await expect(k.lk.noteUsage({ tokens: 10, costUsd: 0.5 })).rejects.toThrow("no work item");
   await k.lk.newItem("ask", ["one"]);
   const before = (await k.records()).length;
-  await k.lk.noteUsage({ tokens: 10, costUsd: 0 });
-  expect((await k.records()).length).toBe(before);   // a turn that cost nothing adds no record
+  await k.lk.noteUsage({ tokens: 0, costUsd: 0 });
+  expect((await k.records()).length).toBe(before);   // a turn that used nothing adds no record
+  await k.lk.noteUsage({ tokens: 7, costUsd: 0 });   // no cost known: the tokens are still kept
+  expect((await k.records()).at(-1)).toMatchObject({ kind: "usage", tokens: 7, costUsd: 0 });
   await k.lk.noteUsage({ tokens: 10, costUsd: 0.5 });
   expect((await k.records()).at(-1)).toMatchObject({ kind: "usage", tokens: 10, costUsd: 0.5 });
   expect((await k.lk.state()).numbers.costUsd).toBe(0.5);

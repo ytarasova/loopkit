@@ -27,6 +27,14 @@ test("cli: check from a terminal writes the same judgement the mod path writes",
   expect(await lk.check()).toEqual(fromCli);
   expect(fromCli).toMatchObject([{ status: "clean" }]);
   expect(await read()).toEqual(before);
+  // On a changed working state the bundle runs the check itself, and judges as the terminal did.
+  repo.write("src/a.ts", "2");
+  const [own] = await lk.check();
+  const fields = (j: typeof own) => ({ judge: j!.judge, status: j!.status, findings: j!.findings, lines: j!.lines, floor: j!.floor,
+    unpinned: j!.unpinned, startedBy: j!.startedBy, iteration: j!.iteration });
+  expect(own!.id).not.toBe(fromCli[0]!.id);
+  expect(own!.evidence).not.toEqual(fromCli[0]!.evidence);   // a new working state, recorded as its own evidence
+  expect(fields(own)).toEqual(fields(fromCli[0] as typeof own));
 });
 
 test("mod: neither the hook module nor the bundle uses a process global", () => {

@@ -29,6 +29,10 @@ The Claude Code mod is `/plugin install loopkit-mod@loopkit`. `/loopkit` acts as
 press Enter on it yourself. A link you click in the transcript counts as your own Enter too, so clicking a
 model-written `/loopkit item approve ...` approves as you: read the command before you click it.
 
+At each turn end the mod runs the checks whose files changed. A check already judged on the same working state and
+config is not run again. An unchecked one (its tool missing, or it timed out) runs again at every turn end until it is
+fixed.
+
 ## Git AI integration
 
 loopkit reads [Git AI](https://github.com/git-ai-project/git-ai) notes to say who wrote each commit added as evidence

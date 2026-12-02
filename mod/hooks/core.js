@@ -1282,7 +1282,7 @@ read it, then approve this version: loopkit item approve --version ${o.id}`);
     },
     async noteUsage(u) {
       const to = await item();
-      if (!(u.costUsd > 0))
+      if (!(u.tokens > 0) && !(u.costUsd > 0))
         return;
       await append(to, ["usage"], () => [{ kind: "usage", item: to, ...u }]);
     },
