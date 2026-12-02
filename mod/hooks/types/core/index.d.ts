@@ -47,6 +47,11 @@ export type Loopkit = {
     brief(): Promise<string>;
     report(format: ReportFormat | "html", to?: string): Promise<string>;
     screen(of: "item" | "brief" | "trace" | "report" | "iterations"): Promise<Screen>;
+    open(path: string): Promise<{
+        text: string;
+        screen: Screen;
+    }>;
+    shown<T>(x: T): Promise<T>;
     status(): Promise<StatusFacts>;
 };
 export declare function createLoopkit(ports: Ports, over?: Focus): Loopkit;

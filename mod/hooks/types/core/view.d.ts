@@ -60,6 +60,7 @@ export type ViewIteration = {
     own: Status;
     status: Status;
     closed?: {
+        id: string;
         as: "done" | "not-used";
         why?: string;
         at: string;

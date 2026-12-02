@@ -48,12 +48,22 @@ records should carry (never an email), or log in with `gh auth login` and your G
 
 | Command | Does |
 | --- | --- |
-| `item new --ask <text> --done <text>...` | Starts a work item: the ask and its done-when lines. You approve it with `item approve --version <id>`, from your own terminal. |
+| `item new --ask <text> --done <text>...` | Starts a work item: the ask and its done-when lines. You approve it with `item approve --version o1` (the version you read), from your own terminal. |
 | `iter start <title>` / `iter close --done --why <text>` | Opens a part of the work; closing it runs its checks and a model review first, and refuses while either is not clean. |
 | `evidence add <address>` | Records what the work is: `commit:<rev>`, a file, a link, or `tree:` for the whole working state. |
 | `check`, `review --model`, `review --person` | The floor's checks, the model's review, your own review (which outranks the model's on what you looked at). |
 | `brief`, `trace`, `report [--summary \| --json \| --html]` | What a fresh agent needs to continue; each line down to its evidence; the whole picture, for a PR body or as a page. |
+| `show <path>` | Opens one thing: what it is, the path up to its parent, and its parts, each by its path. |
 | `decide`, `focus`, `doctor` | Records a decision; moves the focus; shows each connector's health. |
+
+**Paths.** Everything in a work item is named by its path: where it sits, and how to open it. `1` is the root
+iteration, `1.12` its 12th part, `1.12.e20` the 20th evidence on that part, `1.12.j3` its 3rd judgement, `1.12.c1` its
+close, `1.12.e20.k1` the first decision about that evidence, `1.u12` the 12th usage record, `o1` the outcome's first
+version and `d7` a done-when line. Numbers count in the order things were recorded, so a path never changes. Every
+prefix of a path opens too: `loopkit show 1.12`, `loopkit decide 1.12.e20.k1 confirm --why <text>`,
+`loopkit item approve --version o1`, `iter start <title> --parent 1.12`. Every output, the report page and the
+status line speak in paths; in the page and at a terminal that draws links, each segment of a path links to that
+part. The records keep their own stored ids, which every command still takes.
 
 **The mod.** At a session's start it writes the brief into the system prompt. At each turn end it runs the checks
 whose files changed and sends the agent findings it has not been sent yet (the same findings again only after the

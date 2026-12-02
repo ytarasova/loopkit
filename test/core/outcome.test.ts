@@ -98,16 +98,17 @@ test("approve: binds to the version the person read; an outcome changed since ca
   await k.lk.newItem("ask", ["one"]);
   const read = (await runCommand(k.person, ["item", "show"])).text;
   const seen = (await latest(k)).id;
-  expect(read).toContain(seen);
+  expect(read).toContain("version o1");                              // the version by its path
   await k.lk.changeOutcome({ add: ["two"] }, "found late");
   const now = (await latest(k)).id;
   const stale = await runCommand(k.person, ["item", "approve", "--version", seen]);
   expect(stale.code).toBe(1);
-  expect(stale.text).toContain(now);
+  expect(stale.text).toContain("the current version is o2, not o1");
+  expect((await runCommand(k.person, ["item", "approve", "--version", "o1"])).text).toContain("the current version is o2, not o1");
   expect((await latest(k)).approved).toBe(false);
   const bare = await runCommand(k.person, ["item", "approve"]);
   expect(bare.code).toBe(1);
-  expect(bare.text).toContain(now);
+  expect(bare.text).toContain("loopkit item approve --version o2");
   expect(bare.text).toContain("d2 two");
   expect(bare.text).toContain("--version");
   expect((await latest(k)).approved).toBe(false);
@@ -155,7 +156,8 @@ test("cli: item change parses --add, --remove and --reword id=text, with --decis
   const d = await runCommand(k.person, ["decide", "d1 d2", "rework", "--why", "scope"]);
   expect(d.code).toBe(0);
   const id = d.text.split(":")[0]!;
-  expect((await k.records()).find(r => r.id === id)).toMatchObject({ kind: "decision", about: "d1 d2", what: "rework", why: "scope" });
+  expect(id).toBe("1.k1");                                              // about no one record: under the root
+  expect((await k.records()).at(-1)).toMatchObject({ kind: "decision", about: "d1 d2", what: "rework", why: "scope" });
   const r = await runCommand(k.lk, ["item", "change", "--reword", "d1=a=b", "--remove", "d2", "--add", "three", "--why", "w", "--decision", id]);
   expect(r.code).toBe(0);
   expect((await latest(k)).lines.map(l => `${l.id} ${l.text}`)).toEqual(["d1 a=b", "d3 three"]);
@@ -168,9 +170,10 @@ test("cli: focus sets and reads; --item acts elsewhere without moving it; a take
   await runCommand(k.lk, ["item", "new", "--ask", "second", "--done", "one", "--id", "second"]);
   const shown = await runCommand(k.lk, ["focus"]);
   expect(shown.text).toContain("second");
-  expect(shown.text).toContain((await latest(k)).id);
+  expect(shown.text).toBe("second 1\noutcome version o1");
   const d = await runCommand(k.lk, ["decide", "d1", "keep", "--why", "fine", "--item", "first"]);
-  expect((await k.store.read("first")).records.map(r => r.id)).toContain(d.text.split(":")[0]!);
+  expect(d.text).toBe("d1.k1: d1: keep");
+  expect((await k.store.read("first")).records.at(-1)).toMatchObject({ kind: "decision", about: "d1", what: "keep" });
   expect((await k.lk.focus()).item).toBe("second");
   expect((await runCommand(k.lk, ["focus", "first"])).text).toContain("first");
   expect((await k.lk.focus()).item).toBe("first");

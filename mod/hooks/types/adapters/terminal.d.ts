@@ -12,6 +12,7 @@ export type Opts = {
     width: number;
     now: number;
     charset?: Charset;
+    page?: string;
 };
 /** A mark's glyph and its style, in a charset. */
 export declare const glyph: (m: Mark, charset?: Charset) => {
@@ -34,7 +35,10 @@ export declare const fileUrl: (path: string) => string | undefined;
  * and the counts as the footer. Nothing is wider than `width`.
  */
 export declare function render(v: Screen, o: Opts): Line[];
-/** The lines as text: SGR styles when `color`, else none at all. */
+/**
+ * The lines as text: SGR styles when `color`, else none at all; with color, a span's link as an OSC 8 hyperlink (a
+ * terminal without them shows the text alone).
+ */
 export declare function ansi(lines: Line[], color: boolean): string;
 /**
  * The status line: two rows. The first, "↻ loopkit  ▰▰▰▰▱ 8/10 done · ~2h left · not verified · 1 needs you", drops

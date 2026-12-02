@@ -52,7 +52,7 @@ test("evidence: the command adds to the iteration --iter names, and refuses an u
   expect(r.code).toBe(0);
   const e = (await k.records()).at(-1)!;
   expect(e).toMatchObject({ kind: "evidence", iteration: root, address: "spec.md", why: "first draft" });
-  expect(r.text).toContain(e.id);
+  expect(r.text).toStartWith("1.e1: file spec.md");                   // the record by its path
   expect((await k.lk.focus()).iteration).toBe(other.id);
   expect(await runCommand(k.lk, ["evidence", "add", "spec.md", "--iter", "i-nope"])).toEqual({ text: "no iteration i-nope", code: 1 });
   expect((await runCommand(k.lk, ["evidence", "add", "spec.md", "--what", "x"])).code).toBe(1);

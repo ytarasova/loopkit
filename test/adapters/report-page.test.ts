@@ -89,3 +89,43 @@ test("page: the status line's anchors are there, and a link into the page opens 
   expect(page).toContain('addEventListener("hashchange", follow)');
   expect(JSON.parse(scripts(page)[0]!.body).words).toEqual(JSON.parse(JSON.stringify(VOCABULARY)));   // the labels' words
 });
+
+test.skipIf(!CHROME)("page: each segment of a deep path is a link that opens its own prefix, and every thing with a path has an anchor", async () => {
+  const k = await everyState({ page: reportPage });
+  await k.lk.decide("1.3.e1", "keep this commit", "it is the one reviewed");     // a decision about evidence: 1.3.e1.k1
+  const page = await k.lk.report("html");
+  // After the page draws, a script clicks each segment of the decision's path in turn and notes what each opened: the
+  // element scrolled to and the iteration selected in the panel.
+  const probe = `<script>(function () {
+    var log = [], scrolled = "";
+    Element.prototype.scrollIntoView = function () { scrolled = this.id; };
+    var code = document.querySelector('#decisions code.path[data-path="1.3.e1.k1"]');
+    code.querySelectorAll("a").forEach(function (a) {
+      a.click();
+      var cur = document.querySelector('[aria-current="true"]');
+      log.push([a.textContent, a.getAttribute("href"), location.hash, scrolled, cur ? cur.id : ""]);
+    });
+    var anchors = JSON.parse(document.getElementById("lk-data").textContent);
+    var ids = [].concat(anchors.iterations, anchors.judgements, anchors.evidence, anchors.decisions, anchors.lines).map(function (x) { return x.id; })
+      .concat(anchors.iterations.filter(function (i) { return i.closed; }).map(function (i) { return i.closed.id; }), [anchors.outcome.version]);
+    var missing = ids.filter(function (p) { history.replaceState(null, "", "#" + p); scrolled = ""; dispatchEvent(new HashChangeEvent("hashchange")); return !scrolled; });
+    document.body.setAttribute("data-probe", JSON.stringify({ log: log, missing: missing, opened: ids.length, text: code.textContent }));
+  })();</script>`;
+  const dir = mkdtempSync(join(tmpdir(), "loopkit-page-")), file = join(dir, "report.html");
+  writeFileSync(file, page.replace("</body>", `${probe}</body>`));
+  const r = Bun.spawnSync([CHROME!, "--headless", "--disable-gpu", "--no-first-run", "--enable-logging=stderr", "--v=0",
+    `--user-data-dir=${join(dir, "profile")}`, "--dump-dom", `file://${file}`], { timeout: 60000 });
+  rmSync(dir, { recursive: true, force: true });
+  const dom = r.stdout.toString();
+  const got = JSON.parse(/data-probe="([^"]*)"/.exec(dom)![1]!.replace(/&quot;/g, '"').replace(/&amp;/g, "&"));
+  expect(got.text).toBe("1.3.e1.k1");
+  expect(got.opened).toBeGreaterThan(20);
+  expect(got.missing).toEqual([]);                                    // every iteration, judgement, evidence, decision, line, close and the outcome opens
+  expect(got.log).toEqual([
+    ["1", "#1", "#1", "iterations", "lk-it-1"],                      // the root, in the iterations panel
+    ["3", "#1.3", "#1.3", "iterations", "lk-it-1_3"],                // the part
+    ["e1", "#1.3.e1", "#1.3.e1", "1.3.e1", "lk-it-1_3"],             // its evidence, in the part's panel
+    ["k1", "#1.3.e1.k1", "#1.3.e1.k1", "1.3.e1.k1", "lk-it-1_3"],   // the decision about it
+  ]);
+  expect(r.stderr.toString()).not.toMatch(/Uncaught|TypeError|ReferenceError/);
+}, 90000);

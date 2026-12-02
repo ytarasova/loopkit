@@ -67,6 +67,13 @@ export declare function traceScreen(state: State, records: LkRecord[]): Screen;
 export declare function iterationsScreen(state: State): Screen;
 /** The whole picture, nothing capped: the brief's sections, the iteration tree, the walk to the evidence, the numbers. */
 export declare function reportScreen(state: State, records: LkRecord[], focused?: string): Screen;
+/**
+ * One thing by its path, from records whose ids are paths: what it is, the path up to its parent, its details, and its
+ * parts (whatever sits directly under its path), each part's path in its own column so the person can walk down.
+ */
+export declare function pathScreen(state: State, records: LkRecord[], path: string): Screen;
+/** A screen as plain text, for a pipe: the title, the meta, each block with its rows; marks as their words are already in the text. */
+export declare function plain(s: Screen): string;
 /** Each connector as a table row, each module, then authorship. */
 export declare function doctorScreen(d: Doctor): Screen;
 /** Judgements as a check or a review prints them: one block each, its findings, what it says of each line, extras. */

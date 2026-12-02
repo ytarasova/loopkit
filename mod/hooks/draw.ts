@@ -106,13 +106,15 @@ export function failed($: $) { return publish($, { error: ERROR }); }
 export function drawHooks(on: On, options: Record<string, unknown>) {
   charset = options.charset === "ascii" ? "ascii" : "unicode";
 
-  // /loopkit's output row, drawn from its screen: colored, aligned, wrapped to the transcript's width. The text stays
-  // what the model reads. A row with no screen here (another command, or one from before a reload) draws as it was.
+  // /loopkit's output row, drawn from its screen: colored, aligned, wrapped to the transcript's width, each segment of a
+  // path a link into the report page where one is written. The text stays what the model reads. A row with no screen
+  // here (another command, or one from before a reload) draws as it was.
   on("ui.render", { component: "CommandOutput" }, async ($, e, next) => {
     const screen = e.props.command === "loopkit" ? screens.get(e.props.text) : undefined;
     if (!screen) return next(e);
     const { Box, Text, Link } = $.ui.resolve(e);
-    const lines = render(screen, { width: Math.max(40, (e.viewport?.columns ?? 100) - 6), now: await $.clock.now(), charset });
+    const page = (await shown($))?.page;
+    const lines = render(screen, { width: Math.max(40, (e.viewport?.columns ?? 100) - 6), now: await $.clock.now(), charset, ...(page && { page }) });
     return Box({ flexDirection: "column", children: draw(Text as never, Link as never, lines) as never });
   });
 

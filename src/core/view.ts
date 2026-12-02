@@ -15,7 +15,7 @@ export type ViewJudgement = { id: string; iteration: string; at: string; by: Who
   stale: boolean };
 export type ViewIteration = { id: string; title: string; at: string; by: Who; parents: string[]; alternativeTo?: string;
   alternatives: string[]; children: string[]; used: boolean; own: Status; status: Status;
-  closed?: { as: "done" | "not-used"; why?: string; at: string; by: Who };
+  closed?: { id: string; as: "done" | "not-used"; why?: string; at: string; by: Who };
   judgements: string[]; evidence: string[] };   // every one recorded on it, oldest first
 export type View = {
   outcome: { item: string; version: string; ask: string; approved: boolean; done: boolean; delivered: number; total: number };
@@ -80,7 +80,7 @@ export function view(state: State, records: LkRecord[]): View {
       id: i.id, title: i.title, at: i.at, by: who(i.by), parents: i.parents, ...(i.alternativeTo && { alternativeTo: i.alternativeTo }),
       alternatives: state.iterations.filter(x => x.iteration.alternativeTo === i.id).map(x => x.iteration.id),
       children, used, own, status,
-      ...(closed && { closed: { as: closed.as, ...(closed.why !== undefined && { why: closed.why }), at: closed.at, by: who(closed.by) } }),
+      ...(closed && { closed: { id: closed.id, as: closed.as, ...(closed.why !== undefined && { why: closed.why }), at: closed.at, by: who(closed.by) } }),
       judgements: judgements.filter(j => j.iteration === i.id).map(j => j.id),
       evidence: evidence.filter(e => e.iteration === i.id).map(e => e.id) })),
     judgements: judgements.map(j => ({ id: j.id, iteration: j.iteration, at: j.at, by: who(j.by), judge: { ...j.judge }, status: j.status,

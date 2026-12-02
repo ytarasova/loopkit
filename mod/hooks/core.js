@@ -528,6 +528,7 @@ __export(exports_words, {
   closedAs: () => closedAs,
   approved: () => approved,
   ago: () => ago,
+  agentDecision: () => agentDecision,
   VOCABULARY: () => VOCABULARY,
   VERIFYING: () => VERIFYING,
   VERIFIED: () => VERIFIED,
@@ -535,6 +536,7 @@ __export(exports_words, {
   TITLE: () => TITLE,
   RECORDED: () => RECORDED,
   PLACE: () => PLACE,
+  PATH_WORD: () => PATH_WORD,
   NOT_VERIFIED: () => NOT_VERIFIED,
   NEEDS_OWNER: () => NEEDS_OWNER,
   MARK: () => MARK,
@@ -616,8 +618,10 @@ var when = (at) => {
 var removedCharge = (w) => `Removed a ${usd(w.usd)} charge: ${w.why} — by ${w.by}, ${when(w.at)}`;
 var overLimit = (charged, limit) => `A turn was charged ${usd(charged)} — more than the ${usd(limit)} limit; check it`;
 var unasked = (where, id, n) => `${where}: ${plural(n, "piece")} of unasked work (under Off course): add a done-when line or drop it; the owner answers with loopkit decide ${id} <what> --why <text>`;
+var agentDecision = (id, by, about, what) => `decision ${id} by ${by} about ${about}, for the owner to confirm or overturn (loopkit decide ${id} confirm --why <text>): ${what}`;
 var sameFailure = (where, judge) => `${where}: ${judge}: same failure 3 turns in a row`;
-var VOCABULARY = { line: LINE, verified: VERIFIED, mark: MARK, judge: { model: "review", person: "your review" } };
+var PATH_WORD = { word: "path", means: "where a thing sits in the work item, and how to open it", shownAs: "1.12.e20" };
+var VOCABULARY = { line: LINE, verified: VERIFIED, mark: MARK, judge: { model: "review", person: "your review" }, path: PATH_WORD };
 
 // src/core/derive.ts
 var ORDER = ["findings", "stale", "unchecked", "not-yet", "clean"];
@@ -754,7 +758,7 @@ ${j.judge.name}`) ?? [], j]);
   const before = floors.at(-1) && floors.at(-1).floor !== now.floor ? floors.at(-1) : floors.findLast((j, i) => i + 1 < floors.length && floors[i + 1].floor !== j.floor);
   const needsYou = [
     ...o.approved ? [] : [`the outcome is not approved (version ${o.id}): the owner runs loopkit item approve --version ${o.id}; an agent cannot`],
-    ...decisions.filter((d) => at(d.id) > lastPerson && d.by.kind === "agent" && open.has([d.about, ...d.links].find((x) => states.has(x)) ?? iterations2[0]?.iteration.id ?? "")).map((d) => `decision ${d.id} by ${d.by.name} about ${d.about}: ${d.what}; the owner may confirm or overturn it`),
+    ...decisions.filter((d) => at(d.id) > lastPerson && d.by.kind === "agent" && open.has([d.about, ...d.links].find((x) => states.has(x)) ?? iterations2[0]?.iteration.id ?? "")).map((d) => agentDecision(d.id, d.by.name, d.about, d.what)),
     ...before && !decisions.some((d) => at(d.id) > at(before.id) && d.about === "floor") ? ["the floor changed"] : [],
     ...new Map(counted.filter((j) => j.judge.kind === "model" && j.extras.length && open.has(j.iteration) && !decisions.some((d) => d.by.kind === "person" && at(d.id) > at(j.id) && [d.about, ...d.links].includes(j.iteration))).map((j) => [j.iteration, unasked(title(j.iteration), j.iteration, j.extras.length)])).values(),
     ...now.skipped ? [`${now.skipped} unreadable records`] : [],
@@ -936,7 +940,7 @@ function brief(state, records, focused) {
     where: [`## ${TITLE.where}`, ...where],
     findings: [`## ${TITLE.findings}, newest first`, ...list(findings2, C.findings, REPORT)],
     look: ["## Evidence to look at again", ...list(look, C.look, REPORT)],
-    decisions: [`## ${TITLE.decisions}, newest first`, ...list([...withdrawn, ...[...state.decisions].reverse().map((d) => `${d.about}: ${d.what}; why: ${d.why ?? "(none given)"} (by ${d.by.name})`)], C.decisions, REPORT)],
+    decisions: [`## ${TITLE.decisions}, newest first`, ...list([...withdrawn, ...[...state.decisions].reverse().map((d) => `${d.id}${d.id.startsWith(`${d.about}.`) ? "" : ` about ${d.about}`}: ${d.what}; why: ${d.why ?? "(none given)"} (by ${d.by.name})`)], C.decisions, REPORT)],
     recent: [`## ${TITLE.recent}, done`, ...list(recent.map((i) => `${i.iteration.id} ${i.iteration.title}: ${i.closed.why ?? ""}`), C.recent, "loopkit iter list")],
     notUsed: [`## ${TITLE.notUsed}`, ...list(state.notUsed.map((n) => `${n.iteration.id} ${n.iteration.title}: ${n.why}`), C.notUsed, "loopkit trace")],
     continue: [`## ${TITLE.continue}`, ...CONTINUE.map(([c, t]) => `${c.padEnd(40)}${t}`)]
@@ -989,7 +993,7 @@ function view(state, records) {
       used: used2,
       own,
       status,
-      ...closed && { closed: { as: closed.as, ...closed.why !== undefined && { why: closed.why }, at: closed.at, by: who(closed.by) } },
+      ...closed && { closed: { id: closed.id, as: closed.as, ...closed.why !== undefined && { why: closed.why }, at: closed.at, by: who(closed.by) } },
       judgements: judgements.filter((j) => j.iteration === i.id).map((j) => j.id),
       evidence: evidence.filter((e) => e.iteration === i.id).map((e) => e.id)
     })),
@@ -1147,7 +1151,12 @@ function sections(state, records, focused, capped2) {
         at: pos.get(w.id) ?? -1,
         row: { mark: "info", text: one2(removedCharge(w)) }
       })),
-      ...state.decisions.map((d) => ({ at: pos.get(d.id) ?? -1, row: { mark: "info", cols: [d.about], text: one2(`${d.what}; why: ${d.why ?? "(none given)"}`), note: `${d.by.name} · ${d.id}` } }))
+      ...state.decisions.map((d) => ({ at: pos.get(d.id) ?? -1, row: {
+        mark: "info",
+        cols: [d.id],
+        text: one2(`${d.what}; why: ${d.why ?? "(none given)"}`),
+        note: [d.by.name, ...d.id.startsWith(`${d.about}.`) ? [] : [`about ${d.about}`]].join(" · ")
+      } }))
     ].sort((a, b) => b.at - a.at).map((x) => x.row), n("decisions"), more) }],
     recent: [{ title: TITLE.recent, rows: cap(recent.map((i) => ({ mark: "delivered", cols: [i.iteration.id], text: i.iteration.title, note: one2(i.closed.why ?? "") })), n("recent"), "loopkit iter list") }],
     notUsed: [{ title: TITLE.notUsed, rows: cap(state.notUsed.map((x) => ({ mark: "not-used", cols: [x.iteration.id], text: x.iteration.title, note: one2(x.why) })), n("notUsed"), "loopkit trace") }],
@@ -1192,9 +1201,10 @@ function traceScreen(state, records) {
         const says = j.lines.find((s) => s.id === line.id).says;
         rows.push({
           mark: says === "contradicted" ? "findings" : judgementMark(j),
+          cols: [j.id],
           text: judge(j),
           depth: 2,
-          note: [j.id, VERIFIED[j.status].word, `says ${LINE[says === "contradicted" ? "findings" : says].word}`, ...j.unpinned ? [`unpinned: ${j.unpinned}`] : []].join(" · ")
+          note: [VERIFIED[j.status].word, `says ${LINE[says === "contradicted" ? "findings" : says].word}`, ...j.unpinned ? [`unpinned: ${j.unpinned}`] : []].join(" · ")
         });
         for (const id of j.evidence) {
           const e = byId.get(id);
@@ -1209,7 +1219,7 @@ function traceScreen(state, records) {
     { title: `${TITLE.done}, down to the evidence`, rows, tree: true },
     { title: "Other iterations", tree: true, rows: other.flatMap((i) => [
       { mark: iterMark(i), cols: [i.iteration.id], text: i.iteration.title, note: where(i), depth: 0 },
-      ...i.judgements.map((id) => byId.get(id)).map((j) => ({ mark: judgementMark(j), text: judge(j), note: `${j.id} · ${VERIFIED[j.status].word}`, depth: 1 }))
+      ...i.judgements.map((id) => byId.get(id)).map((j) => ({ mark: judgementMark(j), cols: [j.id], text: judge(j), note: VERIFIED[j.status].word, depth: 1 }))
     ]) },
     { title: TITLE.notUsed, rows: state.notUsed.map((x) => ({ mark: "not-used", cols: [x.iteration.id], text: x.iteration.title, note: one2(x.why) })) }
   ] };
@@ -1225,6 +1235,68 @@ function reportScreen(state, records, focused) {
     ...trace2.blocks.filter((b) => b.tree && b.title !== "Other iterations"),
     { title: TITLE.numbers, rows: numberRows(state).map(([name2, text]) => ({ mark: "info", cols: [name2], text })) }
   ] };
+}
+function pathScreen(state, records, path) {
+  const its = new Map(state.iterations.map((i) => [i.iteration.id, i])), byId = new Map(records.map((r2) => [r2.id, r2]));
+  const line = (id) => state.lines.find((l2) => l2.line.id === id);
+  const row = (id) => {
+    const r2 = byId.get(id), l2 = line(id);
+    if (!r2)
+      return l2 ? { mark: STATUS[l2.status], cols: [id], text: l2.line.text, note: LINE[l2.status].word } : { cols: [id], text: "" };
+    switch (r2.kind) {
+      case "iteration": {
+        const i = its.get(id);
+        return { mark: iterMark(i), cols: [id], text: r2.title, note: where(i) };
+      }
+      case "judgement":
+        return { mark: judgementMark(r2), cols: [id], text: judge(r2), note: VERIFIED[r2.status].word };
+      case "close":
+        return { mark: r2.as === "done" ? "delivered" : "not-used", cols: [id], text: one2(r2.why ?? ""), note: closedAs(r2.as) };
+      case "outcome":
+        return { mark: r2.approved ? "delivered" : "needs-you", cols: [id], text: "outcome version", note: approved(r2.approved) };
+      case "evidence":
+        return { mark: "info", cols: [id], text: `${r2.what} ${r2.address}`, note: `${r2.by.name} · ${when(r2.at)}` };
+      case "decision":
+        return { mark: "info", cols: [id], text: one2(r2.what), note: `${r2.by.name} · ${when(r2.at)}` };
+      case "usage":
+        return { mark: "info", cols: [id], text: `${r2.tokens} tokens, ${usd(r2.costUsd)}`, note: `${r2.by.name} · ${when(r2.at)}` };
+    }
+  };
+  const r = byId.get(path), l = line(path);
+  if (!r && !l)
+    throw new Error(`no ${path} in this work item`);
+  const up = path.includes(".") ? path.slice(0, path.lastIndexOf(".")) : undefined;
+  const parts = records.filter((x) => x.id.startsWith(`${path}.`) && !x.id.slice(path.length + 1).includes(".")).map((x) => row(x.id));
+  const kv = (k, v) => v ? [{ cols: [k], text: one2(v) }] : [];
+  const ids = (k, xs) => xs.length ? [{ cols: [k], text: xs.join(", ") }] : [];
+  const details = !r ? kv("set by", l.line.set) : r.kind === "iteration" ? [
+    ...ids("under", r.parents),
+    ...kv("alternative to", r.alternativeTo),
+    ...kv("started", `${when(r.at)} by ${r.by.name}`)
+  ] : r.kind === "evidence" ? [
+    ...kv("address", r.address),
+    ...kv("hash", r.hash),
+    ...kv("version", r.version),
+    ...kv("note", r.why),
+    ...kv("provenance", r.provenance === undefined ? undefined : r.provenance === "unchecked" ? "unchecked" : r.provenance.source)
+  ] : r.kind === "judgement" ? [
+    ...r.findings.map((f) => ({ mark: r.status === "unchecked" ? "unchecked" : "findings", text: one2(f) })),
+    ...r.lines.map((s) => ({ cols: [s.id], text: saysWord(s.says) })),
+    ...r.extras.map((x) => ({ mark: "stale", cols: ["extra"], text: one2(x) })),
+    ...ids("evidence", r.evidence),
+    ...kv("by", `${r.by.name}, ${when(r.at)}`)
+  ] : r.kind === "decision" ? [...kv("about", r.about), ...kv("why", r.why), ...ids("links", r.links)] : r.kind === "close" ? [...kv("why", r.why), ...kv("by", `${r.by.name}, ${when(r.at)}`)] : r.kind === "usage" ? [...kv("corrects", r.corrects), ...kv("why", r.why), ...kv("by", r.by.name)] : [...kv("ask", r.ask), ...r.lines.map((x) => ({ cols: [x.id], text: one2(x.text) }))];
+  const self = row(path), mark = self.mark === "info" ? undefined : self.mark;
+  return {
+    title: `${path} ${self.text}`.trim(),
+    meta: [{ text: r?.kind ?? "done-when line" }, { ...mark && { mark }, text: self.note ?? "" }],
+    counts: [],
+    blocks: [{ title: "Up", rows: up ? [row(up)] : [] }, { title: "Details", rows: details }, { title: "Parts", rows: parts }]
+  };
+}
+function plain(s) {
+  return [s.title, s.meta.map((c) => c.text).join(" · "), ...s.blocks.filter((b) => b.rows.length).flatMap((b) => ["", b.title, ...b.rows.map((r) => `  ${[...r.cols ?? [], r.text].join(" ")}${r.note ? `  (${r.note})` : ""}`)])].filter((x, i) => i || x).join(`
+`);
 }
 function doctorScreen(d) {
   const bad = d.connectors.filter((c) => !c.ok).length, blocked = d.modules.filter((m) => m.why).length;
@@ -1290,6 +1362,61 @@ function verification(s, now) {
   return { text: NOT_VERIFIED, state: "not-verified" };
 }
 
+// src/core/paths.ts
+var STORED = /\b[oiecjdu]-[a-z0-9]+-\d+(?:-[a-z0-9]{2})?\b/g;
+var PATH = /^(?:\d+|[od]\d+)(?:\.(?:\d+|[ejcku]\d+))*$/;
+var LETTER = { evidence: "e", judgement: "j", close: "c", decision: "k", usage: "u" };
+var LINE2 = /^d\d+$/;
+function paths(records) {
+  const out = new Map, count = new Map;
+  const next = (key) => {
+    const n = (count.get(key) ?? 0) + 1;
+    count.set(key, n);
+    return n;
+  };
+  const rootId = records.find((r) => r.kind === "iteration" && !r.parents.length)?.id;
+  for (const r of records) {
+    if (r.kind === "outcome") {
+      out.set(r.id, `o${next("o")}`);
+      continue;
+    }
+    if (r.kind === "iteration" && !r.parents.length) {
+      out.set(r.id, String(next("")));
+      continue;
+    }
+    const up = r.kind === "iteration" ? out.get(r.parents[0]) : r.kind === "decision" ? out.get(r.about) ?? (LINE2.test(r.about) ? r.about : out.get(rootId ?? "")) : r.kind === "usage" ? out.get(rootId ?? "") : out.get(r.iteration);
+    if (up === undefined)
+      continue;
+    const letter = r.kind === "iteration" ? "" : LETTER[r.kind];
+    out.set(r.id, `${up}.${letter}${next(`${up}.${letter}`)}`);
+  }
+  return out;
+}
+function resolve(records, input) {
+  if (records.some((r) => r.id === input))
+    return input;
+  const map = paths(records);
+  for (const [id, path] of map)
+    if (path === input)
+      return id;
+  if (!PATH.test(input))
+    return;
+  const lines = new Set(records.flatMap((r) => r.kind === "outcome" ? r.lines.map((l) => l.id) : []));
+  if (lines.has(input))
+    return input;
+  const known = new Set([...map.values(), ...lines]), parts = input.split(".");
+  let near;
+  for (let n = parts.length - 1;n > 0 && !near; n--)
+    if (known.has(parts.slice(0, n).join(".")))
+      near = parts.slice(0, n).join(".");
+  const root = records.find((r) => r.kind === "iteration" && !r.parents.length);
+  throw new Error(`no ${input} in this work item; the nearest that exists is ${near ?? `none: the root is ${root ? map.get(root.id) : "not recorded"}`}`);
+}
+function pathed(x, map) {
+  const text = JSON.stringify(x, (_, v) => typeof v === "string" ? v.replace(STORED, (id) => map.get(id) ?? id) : v);
+  return text === undefined ? x : JSON.parse(text);
+}
+
 // src/core/report.ts
 var one3 = (text) => text.replace(/\s*\n\s*/g, " / ");
 var flat = (xs) => xs.map((text) => ({ text: one3(text), depth: 0 }));
@@ -1298,7 +1425,10 @@ function sections2(state, records) {
   const { outcome: o, numbers: n } = state, { findings: findings2, look } = attention(state, records);
   const pos = new Map(records.map((r, i) => [r.id, i]));
   const decided = [
-    ...state.decisions.map((d) => ({ id: d.id, text: `${d.about}: ${d.what}; why: ${d.why ?? "(none given)"} (by ${d.by.name}, ${d.id})` })),
+    ...state.decisions.map((d) => ({
+      id: d.id,
+      text: `${d.id}${d.id.startsWith(`${d.about}.`) ? "" : ` about ${d.about}`}: ${d.what}; why: ${d.why ?? "(none given)"} (by ${d.by.name})`
+    })),
     ...state.withdrawals.map((w) => ({ id: w.id, text: withdrew(w) }))
   ].sort((a, b) => pos.get(b.id) - pos.get(a.id));
   return [
@@ -1417,7 +1547,13 @@ var doctorText = (d) => [
 var LOOPKIT = { kind: "loopkit", name: "loopkit" };
 function createLoopkit(ports, over = {}) {
   const { store } = ports;
-  const where2 = async () => ({ ...await store.focus(), ...over });
+  const named = (records, x) => resolve(records, x) ?? x;
+  const where2 = async () => {
+    const f = { ...await store.focus(), ...over };
+    if (f.item && over.iteration !== undefined)
+      f.iteration = named((await store.read(f.item)).records, over.iteration);
+    return f;
+  };
   const item = async () => {
     const f = (await where2()).item;
     if (!f)
@@ -1552,10 +1688,10 @@ function createLoopkit(ports, over = {}) {
       return derive(records, { hashes: new Map, ...floor2 !== undefined && { floor: floor2 }, skipped, at: ports.now() });
     }
     const open = new Set(listed(records).filter((i) => !i.closed).map((i) => i.iteration.id));
-    const named = new Set(records.flatMap((r) => r.kind === "judgement" && open.has(r.iteration) ? r.evidence : []));
+    const named2 = new Set(records.flatMap((r) => r.kind === "judgement" && open.has(r.iteration) ? r.evidence : []));
     const byAddress = new Map, hashes = new Map;
     for (const r of records)
-      if (r.kind === "evidence" && named.has(r.id) && r.version === undefined) {
+      if (r.kind === "evidence" && named2.has(r.id) && r.version === undefined) {
         if (!byAddress.has(r.address))
           byAddress.set(r.address, ports.artifacts.hash(r.address).catch(() => null));
         hashes.set(r.id, await byAddress.get(r.address));
@@ -1567,6 +1703,11 @@ function createLoopkit(ports, over = {}) {
   const snapshot = async () => {
     const { records, skipped } = await store.read(await item());
     return { records, state: await stateOf(records, skipped) };
+  };
+  const shownSnapshot = async () => {
+    const f = await where2(), { records: stored, skipped } = await store.read(await item());
+    const map = paths(stored), records = pathed(stored, map);
+    return { records, state: await stateOf(records, skipped), focused: f.iteration ? map.get(f.iteration) : undefined };
   };
   return {
     async newItem(ask, lines, id) {
@@ -1590,6 +1731,7 @@ function createLoopkit(ports, over = {}) {
       if (version === undefined)
         throw new Error(`${show(o)}
 read it, then approve this version: loopkit item approve --version ${o.id}`);
+      version = named((await store.read(o.item)).records, version);
       if (version !== o.id)
         throw new Error(`the outcome changed: the current version is ${o.id}, not ${version}; read it with loopkit item show`);
       return o.approved ? o : nextVersion((records) => {
@@ -1598,9 +1740,11 @@ read it, then approve this version: loopkit item approve --version ${o.id}`);
         return { approved: true, links: [o.id] };
       });
     },
-    changeOutcome: (change, why, decision) => nextVersion((records, id) => changed(records, change, why, id, decision)),
+    changeOutcome: (change, why, decision) => nextVersion((records, id) => changed(records, change, why, id, decision === undefined ? undefined : named(records, decision))),
     async decide(about, what, why) {
-      const [d] = await append(await item(), ["decision"], () => [{ kind: "decision", about, what, why }]);
+      const to = await item();
+      about = named((await store.read(to)).records, about);
+      const [d] = await append(to, ["decision"], () => [{ kind: "decision", about, what, why }]);
       return d;
     },
     async focus(f) {
@@ -1608,6 +1752,9 @@ read it, then approve this version: loopkit item approve --version ${o.id}`);
         return where2();
       if (f.item && !(await store.items()).includes(f.item))
         throw new Error(`no work item ${f.item}`);
+      const on = f.item ?? (await store.focus()).item;
+      if (f.iteration !== undefined && on)
+        f = { ...f, iteration: named((await store.read(on)).records, f.iteration) };
       await store.setFocus(f);
       return f;
     },
@@ -1615,7 +1762,12 @@ read it, then approve this version: loopkit item approve --version ${o.id}`);
       if (!title.trim())
         throw new Error("an iteration needs a title");
       const to = await item();
-      const parents = parentsFor((await store.read(to)).records, opts, (await where2()).iteration);
+      const records = (await store.read(to)).records;
+      opts = {
+        ...opts.parents && { parents: opts.parents.map((p) => named(records, p)) },
+        ...opts.alternativeTo !== undefined && { alternativeTo: named(records, opts.alternativeTo) }
+      };
+      const parents = parentsFor(records, opts, (await where2()).iteration);
       const [it] = await append(to, ["iteration"], () => [{ kind: "iteration", item: to, title, parents, ...opts.alternativeTo && { alternativeTo: opts.alternativeTo } }]);
       await store.setFocus({ item: to, iteration: it.id });
       return it;
@@ -1623,7 +1775,7 @@ read it, then approve this version: loopkit item approve --version ${o.id}`);
     async closeIteration(as2, why, id) {
       const to = await item();
       const before = (await store.read(to)).records;
-      let { iteration, chose } = toClose(before, as2, why, id ?? (await where2()).iteration);
+      let { iteration, chose } = toClose(before, as2, why, id === undefined ? (await where2()).iteration : named(before, id));
       if (as2 === "done") {
         const here = createLoopkit(ports, { item: to, iteration: iteration.id });
         await here.check();
@@ -1762,10 +1914,10 @@ read it, then approve this version: loopkit item approve --version ${o.id}`);
       const f = await where2();
       if (!f.item)
         return {};
-      const { fresh, records, skipped, blind } = await run();
-      const send = prompt(fresh);
+      const { fresh, records: stored, skipped, blind } = await run();
+      const map = paths(stored), records = pathed(stored, map), send = prompt(pathed(fresh, map));
       const s = await stateOf(records, skipped, !!blind);
-      return { ...send !== undefined && { send }, ran: fresh.length > 0, status: statusFacts(s, records, f.iteration) };
+      return { ...send !== undefined && { send }, ran: fresh.length > 0, status: statusFacts(s, records, f.iteration ? map.get(f.iteration) : undefined) };
     },
     async noteUsage(u) {
       const to = await item();
@@ -1773,22 +1925,23 @@ read it, then approve this version: loopkit item approve --version ${o.id}`);
         throw new Error("a usage record that corrects another needs a why");
       if (!(u.tokens > 0) && !(u.costUsd > 0) && u.corrects === undefined)
         return;
-      await append(to, ["usage"], () => [{ kind: "usage", item: to, ...u }]);
+      const corrects = u.corrects === undefined ? {} : { corrects: named((await store.read(to)).records, u.corrects) };
+      await append(to, ["usage"], () => [{ kind: "usage", item: to, ...u, ...corrects }]);
     },
     state: async () => (await snapshot()).state,
     async trace() {
-      const { records, state } = await snapshot();
+      const { records, state } = await shownSnapshot();
       return trace(state, records);
     },
     async brief() {
       const f = await where2();
       if (!f.item)
         return "loopkit: no work item";
-      const { records, state } = await snapshot();
-      return brief(state, records, f.iteration);
+      const { records, state, focused } = await shownSnapshot();
+      return brief(state, records, focused);
     },
     async report(format, to) {
-      const { records, state } = await snapshot();
+      const { records, state } = await shownSnapshot();
       if (format === "html" && !ports.page)
         throw new Error("report --html: no page renderer is wired here");
       const text = format === "html" ? ports.page(view(state, records)) : report(state, records, format);
@@ -1797,13 +1950,26 @@ read it, then approve this version: loopkit item approve --version ${o.id}`);
       return text;
     },
     async screen(of) {
-      const { records, state } = await snapshot(), focused = (await where2()).iteration;
+      const { records, state, focused } = await shownSnapshot();
       const v = of === "item" ? outcomeScreen(state.outcome, state) : of === "brief" ? briefScreen(state, records, focused) : of === "trace" ? traceScreen(state, records) : of === "report" ? reportScreen(state, records, focused) : iterationsScreen(state);
       return { ...v, status: statusFacts(state, records, focused) };
     },
+    async open(path) {
+      const { records: stored } = await store.read(await item());
+      const id = resolve(stored, path);
+      if (id === undefined)
+        throw new Error(`${path} is not a path: try 1, 1.2, 1.2.e1, o1 or d1`);
+      const { records, state, focused } = await shownSnapshot();
+      const screen = pathScreen(state, records, paths(stored).get(id) ?? id);
+      return { text: plain(screen), screen: { ...screen, status: statusFacts(state, records, focused) } };
+    },
+    async shown(x) {
+      const f = await where2();
+      return f.item ? pathed(x, paths((await store.read(f.item)).records)) : x;
+    },
     async status() {
-      const { records, state } = await snapshot();
-      return statusFacts(state, records, (await where2()).iteration);
+      const { records, state, focused } = await shownSnapshot();
+      return statusFacts(state, records, focused);
     },
     at: (f) => createLoopkit(ports, { ...over, ...Object.fromEntries(Object.entries(f).filter(([, v]) => v !== undefined)) })
   };
@@ -1842,13 +2008,13 @@ var glyph = (m, charset = "unicode") => ({ glyph: charset === "ascii" ? SHOWN[m]
 var markOf = (m, c) => glyph(m, c).glyph;
 var width = (s) => [...s].length;
 var lineWidth = (l) => l.reduce((n, s) => n + width(s.text), 0);
-var pad = (s, n) => s + " ".repeat(Math.max(0, n - width(s)));
 var clean = (s) => s.replace(/\t/g, " ").replace(/[\x00-\x09\x0b-\x1f\x7f-\x9f]/g, "");
 var sp = (text, ...style) => style.length ? { text: clean(text), style } : { text: clean(text) };
 var fileUrl = (path) => {
   const u = `file://${clean(path).split("/").map(encodeURIComponent).join("/")}`;
   return u.length + 64 <= 2048 ? u : undefined;
 };
+var linked = (x, page, style) => !page || !PATH.test(x) ? [sp(x, ...style)] : x.split(".").flatMap((seg, i, all) => [...i ? [sp(".", ...style)] : [], { ...sp(seg, ...style), href: `${page}#${encodeURIComponent(all.slice(0, i + 1).join("."))}` }]);
 function wrap(words, room, first = room) {
   const out = [[]];
   let used2 = 0;
@@ -1903,7 +2069,7 @@ function guides(rows) {
     return { anc: open.slice(1, d), last };
   });
 }
-function block(b, w, c) {
+function block(b, w, c, page) {
   const ch = CHARS[c];
   const title = [sp(b.title, "bold"), sp(` ${ch.rule.repeat(Math.max(2, Math.min(w, RULE_MAX) - width(b.title) - 1))}`, "dim")];
   const marked = b.rows.some((r) => r.mark);
@@ -1926,9 +2092,8 @@ function block(b, w, c) {
       lead.push(r.mark ? sp(markOf(r.mark, c), ...STYLE[r.mark]) : sp(" "), sp(" "));
       cont.push(sp("  "));
     }
-    const cells = (r.cols ?? []).map((x, k) => b.tree ? `${x} ` : `${pad(x, cols[k])} `).join("");
-    if (cells)
-      lead.push(sp(cells, ...r.mark === "not-used" || !r.mark ? ["dim"] : []));
+    const cellStyle = r.mark === "not-used" || !r.mark ? ["dim"] : [];
+    (r.cols ?? []).forEach((x, k) => lead.push(...linked(x, page, cellStyle), sp(" ".repeat(b.tree ? 1 : Math.max(1, cols[k] - width(x) + 1)))));
     const at = lineWidth(lead), roomy = w - at >= 24, hang = roomy ? at : lineWidth(cont) + 2;
     const words = [sp(r.text, ...r.mark === "not-used" || !r.mark && b.tree ? ["dim"] : []), ...r.note ? [sp("  "), sp(r.note, "dim")] : []];
     const rows = wrap(words, Math.max(8, w - hang));
@@ -1944,7 +2109,7 @@ function render(v, o) {
     ...v.title ? wrap([sp(v.title, "bold")], w) : [],
     ...v.meta.length ? wrap(chips(v.meta, c), w) : []
   ];
-  const blocks = v.blocks.filter((b) => b.rows.length).map((b) => block(b, w, c));
+  const blocks = v.blocks.filter((b) => b.rows.length).map((b) => block(b, w, c, o.page));
   const foot = v.counts.length ? [[], ...wrap(chips(v.counts, c), w)] : [];
   return [...head2, ...blocks.flatMap((b, i) => [...i || head2.length ? [[]] : [], ...b]), ...foot];
 }
@@ -1957,7 +2122,8 @@ var trimEnd = (l) => {
   return out;
 };
 function ansi(lines, color) {
-  return lines.map(trimEnd).map((l) => l.map((s) => color && s.style?.length && s.text ? `\x1B[${s.style.map((x) => SGR[x]).join(";")}m${s.text}\x1B[0m` : s.text).join("").trimEnd()).join(`
+  const styled = (s) => color && s.style?.length && s.text ? `\x1B[${s.style.map((x) => SGR[x]).join(";")}m${s.text}\x1B[0m` : s.text;
+  return lines.map(trimEnd).map((l) => l.map((s) => color && s.href && s.text ? `\x1B]8;;${clean(s.href)}\x1B\\${styled(s)}\x1B]8;;\x1B\\` : styled(s)).join("").trimEnd()).join(`
 `);
 }
 var TONE = { verified: "green", verifying: "yellow", "not-verified": "red" };
@@ -2196,6 +2362,7 @@ summary:hover .txt{color:var(--accent)}
 .kv dd{margin:0;overflow-wrap:anywhere}
 .linkish{border:0;background:none;padding:0;color:var(--accent);cursor:pointer;text-align:left;font-size:inherit}
 .linkish:hover{text-decoration:underline}
+.path{font-family:var(--mono);color:var(--muted)}.path a{color:inherit;text-decoration:none}.path a:hover,.path a:focus-visible{color:var(--accent);text-decoration:underline}
 .glegend{display:flex;gap:14px;flex-wrap:wrap;padding:10px 18px;border-top:1px solid var(--rule-2);font-size:12px;color:var(--muted)}
 .glegend span{display:inline-flex;gap:6px;align-items:center}
 /* Tree */
@@ -2277,6 +2444,25 @@ function s(tag, attrs) {
 }
 function byId(xs) { var m = {}; xs.forEach(function (x) { m[x.id] = x; }); return m; }
 var J = byId(V.judgements), E = byId(V.evidence), I = byId(V.iterations), L = byId(V.lines);
+var C = byId(V.iterations.filter(function (i) { return i.closed; }).map(function (i) { return { id: i.closed.id, iteration: i.id }; }));
+// A path (1.12.e20) with each segment its own link to its prefix's anchor: 1 opens the root, 1.12 its part, 1.12.e20
+// the evidence. The dots are not links.
+function pathEl(p) {
+  var segs = String(p).split("."), kids = [];
+  segs.forEach(function (seg, k) {
+    var to = "#" + segs.slice(0, k + 1).join(".");
+    if (k) kids.push(".");
+    kids.push(h("a", { href: to, on: { click: function (ev) {
+      ev.preventDefault();
+      if (location.hash !== to) location.hash = to;   // the address says where; following now opens it at once, the same link twice too
+      follow();
+    } } }, seg));
+  });
+  return h("code", { "class": "path", "data-path": p, title: capital(V.words.path.word) + ": " + V.words.path.means }, kids);
+}
+// What a decision is about, or a link names: a path's segments as links, anything else as written.
+var PATH = new RegExp(${JSON.stringify(PATH.source)});
+function named(x) { return PATH.test(x) ? pathEl(x) : h("code", null, x); }
 function safe(id) { return "lk-" + String(id).replace(/[^A-Za-z0-9_-]/g, "_"); }
 function plural(n, w, ws) { return n + " " + (n === 1 ? w : (ws || w + "s")); }
 function short(x) { return String(x).slice(0, 7); }
@@ -2350,7 +2536,7 @@ function hero() {
     }));
   var counts = {};
   V.lines.forEach(function (l) { counts[l.status] = (counts[l.status] || 0) + 1; });
-  return h("header", { "class": "hero" }, h("div", { "class": "wrap" },
+  return h("header", { "class": "hero", id: "outcome" }, h("div", { "class": "wrap" },
     h("div", null,
       h("div", { "class": "brand" }, h("b", null, "loopkit"), h("span", { "class": "sep" }), h("span", null, "Work item report"), themeBtn),
       h("span", { "class": "verdict" + (o.done ? " done" : "") }, icon(o.done ? "check" : "ring"), o.done ? "Done" : "Not done"),
@@ -2358,7 +2544,7 @@ function hero() {
       lines.length ? h("p", { "class": "askmore" }, lines.join("\n")) : null,
       h("div", { "class": "meta" },
         h("span", null, "Item ", h("code", null, o.item)),
-        h("span", null, "Outcome version ", h("code", null, o.version)),
+        h("span", null, "Outcome version ", pathEl(o.version)),
         h("span", { "class": o.approved ? "t-ok" : "t-warn" }, o.approved ? "Approved by the owner" : "Not approved yet")),
       h("div", { "class": "strip-head" }, h("strong", null, V.numbers.outcome.label),
         h("span", null, "One block per done-when line. Select one to open it.")),
@@ -2370,8 +2556,10 @@ function hero() {
         needs.length ? "Needs you" : "Nothing needs you"),
       h("p", { "class": "sub" }, needs.length ? plural(needs.length, "thing") + " only the owner can settle." : "No approval, decision or change is waiting on the owner."),
       needs.length ? h("ol", null, needs.map(function (n) {
-        var cmd = /loopkit [a-z]+ [^;]*?--version [^\s;]+/.exec(n);
-        return h("li", null, n.replace(/: the owner runs .*$/, ""), cmd ? command(cmd[0]) : null);
+        // The owner's command, to copy: an approval, or a decision by its path; the text says the rest.
+        var cmd = /loopkit (?:[a-z]+ [^;]*?--version [^\s;]+|decide \S+ \S+ --why <text>)/.exec(n);
+        return h("li", null, n.replace(/: the owner runs .*$/, "").replace(/ \(loopkit decide [^)]*\)/, "").replace(/; the owner answers with loopkit .*$/, ""),
+          cmd ? command(cmd[0]) : null);
       })) : null)));
 }
 function command(text) {
@@ -2442,13 +2630,13 @@ function who(e) {
   return h("span", { "class": "who" }, e.author === "none" ? null : h("span", { "class": "tag " + (e.author === "human" ? "" : "acc") }, e.author === "human" ? "Person" : "Agent"),
     label + (p.humans ? ", " + plural(p.humans, "human") + " named" : "") + (sessions ? " (" + sessions + ")" : ""));
 }
-function evidenceItem(e) {
+function evidenceItem(e, anchor) {
   if (!e) return null;
   var p = e.provenance;
-  return h("div", { "class": "ev" },
+  return h("div", { "class": "ev", id: anchor ? e.id : null },
     h("div", { "class": "addr" }, e.address),
     h("div", { "class": "n mono", style: "color:var(--muted)" }, short(e.hash)),
-    h("div", { "class": "facts" }, h("span", { "class": "tag" }, e.what), e.version ? h("span", { "class": "tag" }, "at " + short(e.version)) : null,
+    h("div", { "class": "facts" }, pathEl(e.id), h("span", { "class": "tag" }, e.what), e.version ? h("span", { "class": "tag" }, "at " + short(e.version)) : null,
       e.unpinned ? h("span", { "class": "tag warn" }, "Unpinned: the address does not name the version") : null, who(e),
       e.note ? h("span", { style: "color:var(--muted);font-size:13px" }, e.note) : null),
     p && p.ranges && p.ranges.length ? h("details", { "class": "ranges" }, h("summary", null, "Line ranges in " + plural(p.ranges.length, "file")),
@@ -2464,8 +2652,8 @@ function judgement(j, opts) {
     !j.counted ? h("span", { "class": "tag" }, "History: a later one counts") : null,
     j.startedBy ? h("span", { "class": "tag" }, "Run started by " + j.startedBy) : null];
   var says = line ? j.lines.filter(function (x) { return x.id === line; }) : j.lines;
-  return h("div", { "class": "jd" + (opts.decides ? " decides" : "") + (j.counted ? "" : " hist") },
-    h("div", { "class": "jh" }, chip(jStatus(j)), h("span", { "class": "name" }, judgeName(j)), h("code", { style: "color:var(--muted)" }, j.id), flags,
+  return h("div", { "class": "jd" + (opts.decides ? " decides" : "") + (j.counted ? "" : " hist"), id: opts.anchor ? j.id : null },
+    h("div", { "class": "jh" }, chip(jStatus(j)), h("span", { "class": "name" }, judgeName(j)), pathEl(j.id), flags,
       h("span", { "class": "when" }, [when(j.at), j.costUsd !== undefined ? usd(j.costUsd) : null, j.ms ? (j.ms / 1000).toFixed(1) + " s" : null].filter(Boolean).join(", "))),
     h("div", { "class": "jb" },
       opts.showIt ? h("div", { style: "color:var(--muted);font-size:13px" }, "On ", h("button", { "class": "linkish", type: "button", on: { click: function () { selectIt(j.iteration, true); } } }, itTitle(j.iteration))) : null,
@@ -2521,7 +2709,7 @@ function openLine(id) {
 function attention() {
   var f = V.findings.map(function (x) {
     return mark(h("div", { "class": "fl" }, h("span", { "class": "t-bad" }, icon("alert", "ico")),
-      h("div", { "class": "t" }, x.text, h("small", null, itTitle(x.iteration) + ", ", h("code", null, x.judgement)))), ["attn"], x.text + " " + itTitle(x.iteration));
+      h("div", { "class": "t" }, x.text, h("small", null, itTitle(x.iteration) + ", ", pathEl(x.judgement)))), ["attn"], x.text + " " + itTitle(x.iteration));
   });
   var l = V.look.map(function (x) {
     return mark(h("div", { "class": "fl" }, h("span", { "class": "t-warn" }, icon("clock", "ico")), h("div", { "class": "t" }, x)), ["attn"], x);
@@ -2640,16 +2828,16 @@ function selectIt(id, scroll) {
   if (current && rowsEl[current]) rowsEl[current].removeAttribute("aria-current");
   current = id; rowsEl[id].setAttribute("aria-current", "true");
   var status = itStatus(i);
-  var link = function (x) { return I[x] ? h("button", { "class": "linkish", type: "button", on: { click: function () { selectIt(x, true); } } }, I[x].title) : h("code", null, x); };
+  var link = function (x) { return I[x] ? h("button", { "class": "linkish", type: "button", on: { click: function () { selectIt(x, true); } } }, I[x].title) : named(x); };
   var sep = function (xs) { return xs.length ? xs.map(function (x) { return h("div", null, link(x)); }) : "none"; };
   var js = i.judgements.map(function (x) { return J[x]; }).filter(Boolean).reverse();
   detailEl.textContent = "";
   detailTitle.textContent = i.title;
   add(detailEl, [
     h("div", { "class": "dh" }, chip(status, i.closed ? (i.closed.as === "done" ? "Closed done, " + st(status)[0].toLowerCase() : "Closed, not used") : "Open, " + st(status)[0].toLowerCase()),
-      detailTitle, h("code", { style: "color:var(--muted)" }, i.id)),
+      detailTitle, pathEl(i.id)),
     h("div", { "class": "db" },
-      i.closed ? [h("h4", null, i.closed.as === "done" ? "Why it closed" : "Why it was not used"), h("p", { style: "margin:0;overflow-wrap:anywhere" }, i.closed.why || "(no why given)")] : null,
+      i.closed ? [h("h4", { id: i.closed.id }, i.closed.as === "done" ? "Why it closed" : "Why it was not used"), h("p", { style: "margin:0;overflow-wrap:anywhere" }, i.closed.why || "(no why given)")] : null,
       h("h4", null, "Where it sits"),
       h("dl", { "class": "kv" },
         h("dt", null, "Started"), h("dd", null, when(i.at) + " by " + i.by.name + " (" + i.by.kind + ")"),
@@ -2660,9 +2848,9 @@ function selectIt(id, scroll) {
         i.alternatives.length ? [h("dt", null, "Alternatives"), h("dd", null, sep(i.alternatives))] : null,
         h("dt", null, "Own status"), h("dd", null, st(i.own)[0] + (i.children.length ? "; with its parts and their join: " + st(i.status)[0].toLowerCase() : ""))),
       h("h4", null, "Judgements, newest first (" + js.length + ")"),
-      js.length ? js.map(function (j) { return judgement(j); }) : h("p", { style: "margin:0;color:var(--muted)" }, "None yet."),
+      js.length ? js.map(function (j) { return judgement(j, { anchor: true }); }) : h("p", { style: "margin:0;color:var(--muted)" }, "None yet."),
       h("h4", null, "Evidence added here (" + i.evidence.length + ")"),
-      i.evidence.length ? i.evidence.map(function (x) { return evidenceItem(E[x]); }) : h("p", { style: "margin:0;color:var(--muted)" }, "None."))]);
+      i.evidence.length ? i.evidence.map(function (x) { return evidenceItem(E[x], true); }) : h("p", { style: "margin:0;color:var(--muted)" }, "None."))]);
   if (scroll) {
     rowsEl[id].scrollIntoView({ block: "nearest" });
     if (getComputedStyle(detailEl).position !== "sticky") detailEl.scrollIntoView({ block: "start", behavior: "smooth" });
@@ -2680,7 +2868,7 @@ function verification() {
       : i.judgements.map(function (x) { return J[x]; }).filter(function (j) { return j && j.counted; }));
     return node(false, [chip(itStatus(i)), h("span", { "class": "lbl" }, i.title)], js.map(function (j) {
       var says = line ? j.lines.filter(function (x) { return x.id === line; })[0] : null;
-      return node(false, [chip(jStatus(j)), h("span", { "class": "lbl" }, judgeName(j) + (says ? ", says " + says.says : "")), h("code", { style: "color:var(--muted)" }, j.id),
+      return node(false, [chip(jStatus(j)), h("span", { "class": "lbl" }, judgeName(j) + (says ? ", says " + says.says : "")), pathEl(j.id),
         j.unpinned ? h("span", { "class": "tag warn" }, "unpinned") : null],
         j.evidence.length ? j.evidence.map(function (x) { var e = E[x]; return h("div", { "class": "leaf" }, h("code", null, e ? e.address : x), e ? h("span", null, e.what + (e.version ? " at " + short(e.version) : "")) : "not readable",
           e && e.author === "conflict" ? h("span", { "class": "tag bad" }, "conflict") : e && e.author !== "none" ? h("span", { "class": "tag" }, e.author) : null); })
@@ -2692,7 +2880,7 @@ function verification() {
   add(t, node(true, [chip(o.done ? "delivered" : "not-yet", o.done ? "Done" : "Not done"), h("span", { "class": "lbl" }, o.ask.split("\n")[0])], [
     V.lines.map(function (l) {
       var its = V.iterations.filter(function (i) { return l.judgements.some(function (x) { return J[x] && J[x].iteration === i.id; }); });
-      return node(false, [chip(l.status), h("code", null, l.id), h("span", { "class": "lbl" }, l.text)],
+      return node(false, [chip(l.status), pathEl(l.id), h("span", { "class": "lbl" }, l.text)],
         its.length ? its.map(function (i) { return itNode(i, l.id); }) : h("div", { "class": "leaf" }, "No judgement speaks to it yet."));
     }),
     node(false, [h("span", { "class": "lbl", style: "font-weight:600" }, "Other used iterations")],
@@ -2732,16 +2920,16 @@ function evidence() {
 // ---------- Decisions ----------
 function decisions() {
   var ws = V.withdrawals.map(function (w) {
-    return { at: w.at, el: mark(h("div", { "class": "dec" }, h("span", { "class": "av", "aria-hidden": "true" }, "$"),
-      h("div", null, h("div", { "class": "m" }, h("span", null, "Charge removed"), h("span", { "class": "tag" }, "by " + w.by), h("span", null, when(w.at))),
+    return { at: w.at, el: mark(h("div", { "class": "dec", id: w.id }, h("span", { "class": "av", "aria-hidden": "true" }, "$"),
+      h("div", null, h("div", { "class": "m" }, h("span", null, "Charge removed"), h("span", { "class": "tag" }, "by " + w.by), h("span", null, when(w.at)), pathEl(w.id)),
         h("div", { "class": "what" }, "Removed a " + usd(w.usd) + " charge: " + w.why))), [""], "removed charge " + w.why + " " + w.by) };
   });
   var ds = V.decisions.map(function (d) {
     var person = d.by.kind === "person";
-    return mark(h("div", { "class": "dec" }, h("span", { "class": "av" + (person ? " person" : ""), "aria-hidden": "true" }, person ? "P" : d.by.kind === "agent" ? "A" : "L"),
-      h("div", null, h("div", { "class": "m" }, h("span", null, "About " + (I[d.about] ? I[d.about].title : d.about)), h("span", { "class": "tag " + (person ? "" : "acc") }, d.by.kind + ": " + d.by.name), h("span", null, when(d.at)), h("code", null, d.id)),
+    return mark(h("div", { "class": "dec", id: d.id }, h("span", { "class": "av" + (person ? " person" : ""), "aria-hidden": "true" }, person ? "P" : d.by.kind === "agent" ? "A" : "L"),
+      h("div", null, h("div", { "class": "m" }, h("span", null, "About ", I[d.about] ? I[d.about].title : named(d.about)), h("span", { "class": "tag " + (person ? "" : "acc") }, d.by.kind + ": " + d.by.name), h("span", null, when(d.at)), pathEl(d.id)),
         h("div", { "class": "what" }, d.what), h("div", { "class": "why" }, "Why: " + (d.why || "(none given)")),
-        d.links.length ? h("div", { "class": "m", style: "margin-top:4px" }, "Links: ", d.links.map(function (x) { return I[x] ? h("button", { "class": "linkish", type: "button", on: { click: function () { selectIt(x, true); doc.getElementById("iterations").scrollIntoView(); } } }, I[x].title) : h("code", null, x); })) : null)),
+        d.links.length ? h("div", { "class": "m", style: "margin-top:4px" }, "Links: ", d.links.map(function (x) { return I[x] ? h("button", { "class": "linkish", type: "button", on: { click: function () { selectIt(x, true); doc.getElementById("iterations").scrollIntoView(); } } }, I[x].title) : named(x); })) : null)),
       [V.needsYou.some(function (n) { return n.indexOf("decision " + d.id + " ") === 0; }) ? "attn" : ""], d.about + " " + d.what + " " + (d.why || "") + " " + d.by.name);
   });
   var rows = ds.map(function (el, k) { return { at: V.decisions[k].at, el: el }; }).concat(ws)
@@ -2812,13 +3000,20 @@ var firstOpen = order.filter(function (i) { return i.used && !i.closed && i.pare
 if (firstOpen) selectIt(firstOpen.id);
 var firstBad = V.lines.filter(function (l) { return l.status !== "delivered"; })[0];
 if (firstBad && doc.getElementById(safe("line-" + firstBad.id))) doc.getElementById(safe("line-" + firstBad.id)).open = true;
-// A link into the page (the status line's: #needs-you, #done-when, #attention, #numbers, #verification, or an
-// iteration's id) opens what it names: the iteration's panel, a closed details, or the section, scrolled to. The page
-// is drawn after the browser looked for the anchor, so it is looked for again here.
+// A link into the page (the status line's: #needs-you, #done-when, #attention, #numbers, #verification, or any path)
+// opens what it names, scrolled to: an iteration in its panel, and what is on it (its evidence, judgements, close) there;
+// a done-when line; the outcome; a decision or a removed charge; a section. A path that names nothing drawn opens the
+// nearest prefix that is. The page is drawn after the browser looked for the anchor, so it is looked for again here.
+function open(p) {
+  var on = I[p] ? p : (J[p] || E[p] || C[p] || {}).iteration;
+  if (I[on]) { selectIt(on); return (p !== on && doc.getElementById(p)) || doc.getElementById("iterations"); }
+  if (L[p]) return doc.getElementById(safe("line-" + p));
+  if (/^o\d+$/.test(p)) return doc.getElementById("outcome");
+  return doc.getElementById(p);
+}
 function follow() {
-  var want = decodeURIComponent(location.hash.slice(1)), el;
-  if (I[want]) { selectIt(want); el = doc.getElementById("iterations"); }
-  else el = want ? doc.getElementById(want) : null;
+  var want = decodeURIComponent(location.hash.slice(1)), el = null;
+  for (var p = want; p && !el; p = p.lastIndexOf(".") > 0 ? p.slice(0, p.lastIndexOf(".")) : "") el = open(p);
   if (!el) return;
   if (el.tagName === "DETAILS") el.open = true;
   el.scrollIntoView();
@@ -2854,15 +3049,17 @@ function reportPage(view2) {
 `);
 }
 // src/core/commands.ts
-var USAGE = `loopkit commands:
-  item new --ask <text> --done <text>... [--id <id>]
+var USAGE = `loopkit commands. A <${PATH_WORD.word}> is ${PATH_WORD.means}:
+1 the root, 1.2 a part, 1.2.e1 its evidence, o1 the outcome version, d1 a done-when line. Every prefix of a path opens.
+  show <path>                  (the thing, the path up to its parent, its parts)
+  item new --ask <text> --done <text>... [--id <item>]
   item show
-  item approve --version <outcome id>
-  item change [--add <text>]... [--remove <id>]... [--reword <id>=<text>]... --why <text> [--decision <id>]
-  decide <about> <what> --why <text>
-  focus [<item> [<iteration>]]
-  iter start <title> [--parent <id>]... [--alt-of <id>]
-  iter close [<id>] --done | --not-used --why <text>   (--done first runs check and review --model)
+  item approve --version <path>   (the outcome version, o1)
+  item change [--add <text>]... [--remove <d1>]... [--reword <d1>=<text>]... --why <text> [--decision <path>]
+  decide <path or subject> <what> --why <text>
+  focus [<item> [<path>]]
+  iter start <title> [--parent <path>]... [--alt-of <path>]
+  iter close [<path>] --done | --not-used --why <text>   (--done first runs check and review --model)
   iter list
   evidence add <address> [--note <text>]
   check                        (exits 1 any findings, else 2 any unchecked, else 0)
@@ -2874,7 +3071,7 @@ var USAGE = `loopkit commands:
                                .loopkit/report.html; --summary: the first three sections and the numbers; --json: the
                                view the page is drawn from)
   doctor                       (always exits 0)
-  any command: [--item <id>] [--iter <id>]`;
+  any command: [--item <item>] [--iter <path>]`;
 var COMMANDS = {
   "item new": { flags: ["ask", "done", "id"], words: [0, 0] },
   "item show": { flags: [], words: [0, 0] },
@@ -2882,6 +3079,7 @@ var COMMANDS = {
   "item change": { flags: ["add", "remove", "reword", "why", "decision"], words: [0, 0] },
   decide: { flags: ["why"], words: [2, 2] },
   focus: { flags: [], words: [0, 2] },
+  show: { flags: [], words: [1, 1] },
   "iter start": { flags: ["parent", "alt-of"], words: [1, 1] },
   "iter close": { flags: ["done", "not-used", "why"], words: [0, 1] },
   "iter list": { flags: [], words: [0, 0] },
@@ -2913,7 +3111,7 @@ the owner approves this version from their own terminal: loopkit item approve --
   screen: outcomeScreen(o)
 });
 var nameOf = (words) => ["item", "iter", "evidence"].includes(words[0]) ? `${words[0]} ${words[1] ?? ""}` : words[0] ?? "";
-var RECORDS_NOTHING = ["item show", "iter list", "focus", "doctor", "check", "trace", "brief", "report"];
+var RECORDS_NOTHING = ["item show", "iter list", "focus", "doctor", "check", "trace", "brief", "report", "show"];
 var recordsNothing = (argv) => {
   const { words, flags } = parse(argv);
   return RECORDS_NOTHING.includes(nameOf(words)) || nameOf(words) === "review" && !flags.person;
@@ -2931,6 +3129,12 @@ var judged = (js) => ({
   code: js.some((j) => j.status === "findings") ? 1 : js.some((j) => j.status === "unchecked") ? 2 : 0
 });
 async function runCommand(lk, argv) {
+  const { flags } = parse(argv);
+  const at = { ...flags.item && { item: flags.item.at(-1) }, ...flags.iter && { iteration: flags.iter.at(-1) } };
+  const out = await command(lk, argv);
+  return (Object.keys(at).length ? lk.at(at) : lk).shown(out).catch(() => lk.shown(out)).catch(() => out);
+}
+async function command(lk, argv) {
   const { words, flags } = parse(argv);
   const name2 = nameOf(words);
   const args = words.slice(name2.split(" ").length);
@@ -3019,6 +3223,8 @@ ${USAGE}`, code: 1 };
       }
       case "trace":
         return { text: await here.trace(), code: 0, screen: await here.screen("trace") };
+      case "show":
+        return { ...await here.open(args[0]), code: 0 };
       case "brief": {
         const text = await here.brief();
         return (await here.focus()).item ? { text, code: 0, screen: await here.screen("brief") } : { text, code: 0 };

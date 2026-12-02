@@ -244,9 +244,10 @@ test("state: an agent's decision about an iteration leaves Needs you once that i
   const k = kit();
   await k.lk.newItem("Ship the thing", ["one"]);
   const it = await k.lk.startIteration("part");
-  await k.lk.decide(it.id, "email first", "the sms vendor is slow");
+  const d = await k.lk.decide(it.id, "email first", "the sms vendor is slow");
   const s = await k.lk.state();
-  expect(s.needsYou.join("\n")).toContain("email first; the owner may confirm or overturn it");
+  expect(s.needsYou.join("\n")).toContain(`decision ${d.id} by fixture-agent about ${it.id}, for the owner to confirm or overturn (loopkit decide ${d.id} confirm --why <text>): email first`);
+  expect((await k.lk.brief())).toContain("decision 1.1.k1 by fixture-agent about 1.1, for the owner to confirm or overturn (loopkit decide 1.1.k1 confirm --why <text>): email first");
   expect(s.needsYou[0]).toBe(`the outcome is not approved (version ${s.outcome.id}): the owner runs loopkit item approve --version ${s.outcome.id}; an agent cannot`);
   await k.lk.closeIteration("not-used", "dropped");
   expect((await k.lk.state()).needsYou.join("\n")).not.toContain("email first");

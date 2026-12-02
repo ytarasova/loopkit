@@ -1,3 +1,4 @@
+import { PATH } from "../core/paths";
 import type { View } from "../core/view";
 
 // The report page: one file, nothing fetched. The view goes in as JSON in a data block, every "<" written < so no
@@ -197,6 +198,7 @@ summary:hover .txt{color:var(--accent)}
 .kv dd{margin:0;overflow-wrap:anywhere}
 .linkish{border:0;background:none;padding:0;color:var(--accent);cursor:pointer;text-align:left;font-size:inherit}
 .linkish:hover{text-decoration:underline}
+.path{font-family:var(--mono);color:var(--muted)}.path a{color:inherit;text-decoration:none}.path a:hover,.path a:focus-visible{color:var(--accent);text-decoration:underline}
 .glegend{display:flex;gap:14px;flex-wrap:wrap;padding:10px 18px;border-top:1px solid var(--rule-2);font-size:12px;color:var(--muted)}
 .glegend span{display:inline-flex;gap:6px;align-items:center}
 /* Tree */
@@ -247,7 +249,8 @@ footer{color:var(--muted);font-size:12.5px;padding:24px 0 40px;border-top:1px so
   section{break-inside:auto}.row,.jd,.tile,.dec,.fl,.ev,tr{break-inside:avoid}.sh{break-after:avoid}body{font-size:12px}a{color:inherit;text-decoration:none}}
 `;
 
-// The client: plain script, drawn from the data block with text nodes only. No backtick and no template in it.
+// The client: plain script, drawn from the data block with text nodes only. No backtick in it; its one interpolation is
+// the path pattern, from paths.ts.
 const JS = String.raw`
 (function () {
 "use strict";
@@ -280,6 +283,25 @@ function s(tag, attrs) {
 }
 function byId(xs) { var m = {}; xs.forEach(function (x) { m[x.id] = x; }); return m; }
 var J = byId(V.judgements), E = byId(V.evidence), I = byId(V.iterations), L = byId(V.lines);
+var C = byId(V.iterations.filter(function (i) { return i.closed; }).map(function (i) { return { id: i.closed.id, iteration: i.id }; }));
+// A path (1.12.e20) with each segment its own link to its prefix's anchor: 1 opens the root, 1.12 its part, 1.12.e20
+// the evidence. The dots are not links.
+function pathEl(p) {
+  var segs = String(p).split("."), kids = [];
+  segs.forEach(function (seg, k) {
+    var to = "#" + segs.slice(0, k + 1).join(".");
+    if (k) kids.push(".");
+    kids.push(h("a", { href: to, on: { click: function (ev) {
+      ev.preventDefault();
+      if (location.hash !== to) location.hash = to;   // the address says where; following now opens it at once, the same link twice too
+      follow();
+    } } }, seg));
+  });
+  return h("code", { "class": "path", "data-path": p, title: capital(V.words.path.word) + ": " + V.words.path.means }, kids);
+}
+// What a decision is about, or a link names: a path's segments as links, anything else as written.
+var PATH = new RegExp(${JSON.stringify(PATH.source)});
+function named(x) { return PATH.test(x) ? pathEl(x) : h("code", null, x); }
 function safe(id) { return "lk-" + String(id).replace(/[^A-Za-z0-9_-]/g, "_"); }
 function plural(n, w, ws) { return n + " " + (n === 1 ? w : (ws || w + "s")); }
 function short(x) { return String(x).slice(0, 7); }
@@ -353,7 +375,7 @@ function hero() {
     }));
   var counts = {};
   V.lines.forEach(function (l) { counts[l.status] = (counts[l.status] || 0) + 1; });
-  return h("header", { "class": "hero" }, h("div", { "class": "wrap" },
+  return h("header", { "class": "hero", id: "outcome" }, h("div", { "class": "wrap" },
     h("div", null,
       h("div", { "class": "brand" }, h("b", null, "loopkit"), h("span", { "class": "sep" }), h("span", null, "Work item report"), themeBtn),
       h("span", { "class": "verdict" + (o.done ? " done" : "") }, icon(o.done ? "check" : "ring"), o.done ? "Done" : "Not done"),
@@ -361,7 +383,7 @@ function hero() {
       lines.length ? h("p", { "class": "askmore" }, lines.join("\n")) : null,
       h("div", { "class": "meta" },
         h("span", null, "Item ", h("code", null, o.item)),
-        h("span", null, "Outcome version ", h("code", null, o.version)),
+        h("span", null, "Outcome version ", pathEl(o.version)),
         h("span", { "class": o.approved ? "t-ok" : "t-warn" }, o.approved ? "Approved by the owner" : "Not approved yet")),
       h("div", { "class": "strip-head" }, h("strong", null, V.numbers.outcome.label),
         h("span", null, "One block per done-when line. Select one to open it.")),
@@ -373,8 +395,10 @@ function hero() {
         needs.length ? "Needs you" : "Nothing needs you"),
       h("p", { "class": "sub" }, needs.length ? plural(needs.length, "thing") + " only the owner can settle." : "No approval, decision or change is waiting on the owner."),
       needs.length ? h("ol", null, needs.map(function (n) {
-        var cmd = /loopkit [a-z]+ [^;]*?--version [^\s;]+/.exec(n);
-        return h("li", null, n.replace(/: the owner runs .*$/, ""), cmd ? command(cmd[0]) : null);
+        // The owner's command, to copy: an approval, or a decision by its path; the text says the rest.
+        var cmd = /loopkit (?:[a-z]+ [^;]*?--version [^\s;]+|decide \S+ \S+ --why <text>)/.exec(n);
+        return h("li", null, n.replace(/: the owner runs .*$/, "").replace(/ \(loopkit decide [^)]*\)/, "").replace(/; the owner answers with loopkit .*$/, ""),
+          cmd ? command(cmd[0]) : null);
       })) : null)));
 }
 function command(text) {
@@ -445,13 +469,13 @@ function who(e) {
   return h("span", { "class": "who" }, e.author === "none" ? null : h("span", { "class": "tag " + (e.author === "human" ? "" : "acc") }, e.author === "human" ? "Person" : "Agent"),
     label + (p.humans ? ", " + plural(p.humans, "human") + " named" : "") + (sessions ? " (" + sessions + ")" : ""));
 }
-function evidenceItem(e) {
+function evidenceItem(e, anchor) {
   if (!e) return null;
   var p = e.provenance;
-  return h("div", { "class": "ev" },
+  return h("div", { "class": "ev", id: anchor ? e.id : null },
     h("div", { "class": "addr" }, e.address),
     h("div", { "class": "n mono", style: "color:var(--muted)" }, short(e.hash)),
-    h("div", { "class": "facts" }, h("span", { "class": "tag" }, e.what), e.version ? h("span", { "class": "tag" }, "at " + short(e.version)) : null,
+    h("div", { "class": "facts" }, pathEl(e.id), h("span", { "class": "tag" }, e.what), e.version ? h("span", { "class": "tag" }, "at " + short(e.version)) : null,
       e.unpinned ? h("span", { "class": "tag warn" }, "Unpinned: the address does not name the version") : null, who(e),
       e.note ? h("span", { style: "color:var(--muted);font-size:13px" }, e.note) : null),
     p && p.ranges && p.ranges.length ? h("details", { "class": "ranges" }, h("summary", null, "Line ranges in " + plural(p.ranges.length, "file")),
@@ -467,8 +491,8 @@ function judgement(j, opts) {
     !j.counted ? h("span", { "class": "tag" }, "History: a later one counts") : null,
     j.startedBy ? h("span", { "class": "tag" }, "Run started by " + j.startedBy) : null];
   var says = line ? j.lines.filter(function (x) { return x.id === line; }) : j.lines;
-  return h("div", { "class": "jd" + (opts.decides ? " decides" : "") + (j.counted ? "" : " hist") },
-    h("div", { "class": "jh" }, chip(jStatus(j)), h("span", { "class": "name" }, judgeName(j)), h("code", { style: "color:var(--muted)" }, j.id), flags,
+  return h("div", { "class": "jd" + (opts.decides ? " decides" : "") + (j.counted ? "" : " hist"), id: opts.anchor ? j.id : null },
+    h("div", { "class": "jh" }, chip(jStatus(j)), h("span", { "class": "name" }, judgeName(j)), pathEl(j.id), flags,
       h("span", { "class": "when" }, [when(j.at), j.costUsd !== undefined ? usd(j.costUsd) : null, j.ms ? (j.ms / 1000).toFixed(1) + " s" : null].filter(Boolean).join(", "))),
     h("div", { "class": "jb" },
       opts.showIt ? h("div", { style: "color:var(--muted);font-size:13px" }, "On ", h("button", { "class": "linkish", type: "button", on: { click: function () { selectIt(j.iteration, true); } } }, itTitle(j.iteration))) : null,
@@ -524,7 +548,7 @@ function openLine(id) {
 function attention() {
   var f = V.findings.map(function (x) {
     return mark(h("div", { "class": "fl" }, h("span", { "class": "t-bad" }, icon("alert", "ico")),
-      h("div", { "class": "t" }, x.text, h("small", null, itTitle(x.iteration) + ", ", h("code", null, x.judgement)))), ["attn"], x.text + " " + itTitle(x.iteration));
+      h("div", { "class": "t" }, x.text, h("small", null, itTitle(x.iteration) + ", ", pathEl(x.judgement)))), ["attn"], x.text + " " + itTitle(x.iteration));
   });
   var l = V.look.map(function (x) {
     return mark(h("div", { "class": "fl" }, h("span", { "class": "t-warn" }, icon("clock", "ico")), h("div", { "class": "t" }, x)), ["attn"], x);
@@ -643,16 +667,16 @@ function selectIt(id, scroll) {
   if (current && rowsEl[current]) rowsEl[current].removeAttribute("aria-current");
   current = id; rowsEl[id].setAttribute("aria-current", "true");
   var status = itStatus(i);
-  var link = function (x) { return I[x] ? h("button", { "class": "linkish", type: "button", on: { click: function () { selectIt(x, true); } } }, I[x].title) : h("code", null, x); };
+  var link = function (x) { return I[x] ? h("button", { "class": "linkish", type: "button", on: { click: function () { selectIt(x, true); } } }, I[x].title) : named(x); };
   var sep = function (xs) { return xs.length ? xs.map(function (x) { return h("div", null, link(x)); }) : "none"; };
   var js = i.judgements.map(function (x) { return J[x]; }).filter(Boolean).reverse();
   detailEl.textContent = "";
   detailTitle.textContent = i.title;
   add(detailEl, [
     h("div", { "class": "dh" }, chip(status, i.closed ? (i.closed.as === "done" ? "Closed done, " + st(status)[0].toLowerCase() : "Closed, not used") : "Open, " + st(status)[0].toLowerCase()),
-      detailTitle, h("code", { style: "color:var(--muted)" }, i.id)),
+      detailTitle, pathEl(i.id)),
     h("div", { "class": "db" },
-      i.closed ? [h("h4", null, i.closed.as === "done" ? "Why it closed" : "Why it was not used"), h("p", { style: "margin:0;overflow-wrap:anywhere" }, i.closed.why || "(no why given)")] : null,
+      i.closed ? [h("h4", { id: i.closed.id }, i.closed.as === "done" ? "Why it closed" : "Why it was not used"), h("p", { style: "margin:0;overflow-wrap:anywhere" }, i.closed.why || "(no why given)")] : null,
       h("h4", null, "Where it sits"),
       h("dl", { "class": "kv" },
         h("dt", null, "Started"), h("dd", null, when(i.at) + " by " + i.by.name + " (" + i.by.kind + ")"),
@@ -663,9 +687,9 @@ function selectIt(id, scroll) {
         i.alternatives.length ? [h("dt", null, "Alternatives"), h("dd", null, sep(i.alternatives))] : null,
         h("dt", null, "Own status"), h("dd", null, st(i.own)[0] + (i.children.length ? "; with its parts and their join: " + st(i.status)[0].toLowerCase() : ""))),
       h("h4", null, "Judgements, newest first (" + js.length + ")"),
-      js.length ? js.map(function (j) { return judgement(j); }) : h("p", { style: "margin:0;color:var(--muted)" }, "None yet."),
+      js.length ? js.map(function (j) { return judgement(j, { anchor: true }); }) : h("p", { style: "margin:0;color:var(--muted)" }, "None yet."),
       h("h4", null, "Evidence added here (" + i.evidence.length + ")"),
-      i.evidence.length ? i.evidence.map(function (x) { return evidenceItem(E[x]); }) : h("p", { style: "margin:0;color:var(--muted)" }, "None."))]);
+      i.evidence.length ? i.evidence.map(function (x) { return evidenceItem(E[x], true); }) : h("p", { style: "margin:0;color:var(--muted)" }, "None."))]);
   if (scroll) {
     rowsEl[id].scrollIntoView({ block: "nearest" });
     if (getComputedStyle(detailEl).position !== "sticky") detailEl.scrollIntoView({ block: "start", behavior: "smooth" });
@@ -683,7 +707,7 @@ function verification() {
       : i.judgements.map(function (x) { return J[x]; }).filter(function (j) { return j && j.counted; }));
     return node(false, [chip(itStatus(i)), h("span", { "class": "lbl" }, i.title)], js.map(function (j) {
       var says = line ? j.lines.filter(function (x) { return x.id === line; })[0] : null;
-      return node(false, [chip(jStatus(j)), h("span", { "class": "lbl" }, judgeName(j) + (says ? ", says " + says.says : "")), h("code", { style: "color:var(--muted)" }, j.id),
+      return node(false, [chip(jStatus(j)), h("span", { "class": "lbl" }, judgeName(j) + (says ? ", says " + says.says : "")), pathEl(j.id),
         j.unpinned ? h("span", { "class": "tag warn" }, "unpinned") : null],
         j.evidence.length ? j.evidence.map(function (x) { var e = E[x]; return h("div", { "class": "leaf" }, h("code", null, e ? e.address : x), e ? h("span", null, e.what + (e.version ? " at " + short(e.version) : "")) : "not readable",
           e && e.author === "conflict" ? h("span", { "class": "tag bad" }, "conflict") : e && e.author !== "none" ? h("span", { "class": "tag" }, e.author) : null); })
@@ -695,7 +719,7 @@ function verification() {
   add(t, node(true, [chip(o.done ? "delivered" : "not-yet", o.done ? "Done" : "Not done"), h("span", { "class": "lbl" }, o.ask.split("\n")[0])], [
     V.lines.map(function (l) {
       var its = V.iterations.filter(function (i) { return l.judgements.some(function (x) { return J[x] && J[x].iteration === i.id; }); });
-      return node(false, [chip(l.status), h("code", null, l.id), h("span", { "class": "lbl" }, l.text)],
+      return node(false, [chip(l.status), pathEl(l.id), h("span", { "class": "lbl" }, l.text)],
         its.length ? its.map(function (i) { return itNode(i, l.id); }) : h("div", { "class": "leaf" }, "No judgement speaks to it yet."));
     }),
     node(false, [h("span", { "class": "lbl", style: "font-weight:600" }, "Other used iterations")],
@@ -735,16 +759,16 @@ function evidence() {
 // ---------- Decisions ----------
 function decisions() {
   var ws = V.withdrawals.map(function (w) {
-    return { at: w.at, el: mark(h("div", { "class": "dec" }, h("span", { "class": "av", "aria-hidden": "true" }, "$"),
-      h("div", null, h("div", { "class": "m" }, h("span", null, "Charge removed"), h("span", { "class": "tag" }, "by " + w.by), h("span", null, when(w.at))),
+    return { at: w.at, el: mark(h("div", { "class": "dec", id: w.id }, h("span", { "class": "av", "aria-hidden": "true" }, "$"),
+      h("div", null, h("div", { "class": "m" }, h("span", null, "Charge removed"), h("span", { "class": "tag" }, "by " + w.by), h("span", null, when(w.at)), pathEl(w.id)),
         h("div", { "class": "what" }, "Removed a " + usd(w.usd) + " charge: " + w.why))), [""], "removed charge " + w.why + " " + w.by) };
   });
   var ds = V.decisions.map(function (d) {
     var person = d.by.kind === "person";
-    return mark(h("div", { "class": "dec" }, h("span", { "class": "av" + (person ? " person" : ""), "aria-hidden": "true" }, person ? "P" : d.by.kind === "agent" ? "A" : "L"),
-      h("div", null, h("div", { "class": "m" }, h("span", null, "About " + (I[d.about] ? I[d.about].title : d.about)), h("span", { "class": "tag " + (person ? "" : "acc") }, d.by.kind + ": " + d.by.name), h("span", null, when(d.at)), h("code", null, d.id)),
+    return mark(h("div", { "class": "dec", id: d.id }, h("span", { "class": "av" + (person ? " person" : ""), "aria-hidden": "true" }, person ? "P" : d.by.kind === "agent" ? "A" : "L"),
+      h("div", null, h("div", { "class": "m" }, h("span", null, "About ", I[d.about] ? I[d.about].title : named(d.about)), h("span", { "class": "tag " + (person ? "" : "acc") }, d.by.kind + ": " + d.by.name), h("span", null, when(d.at)), pathEl(d.id)),
         h("div", { "class": "what" }, d.what), h("div", { "class": "why" }, "Why: " + (d.why || "(none given)")),
-        d.links.length ? h("div", { "class": "m", style: "margin-top:4px" }, "Links: ", d.links.map(function (x) { return I[x] ? h("button", { "class": "linkish", type: "button", on: { click: function () { selectIt(x, true); doc.getElementById("iterations").scrollIntoView(); } } }, I[x].title) : h("code", null, x); })) : null)),
+        d.links.length ? h("div", { "class": "m", style: "margin-top:4px" }, "Links: ", d.links.map(function (x) { return I[x] ? h("button", { "class": "linkish", type: "button", on: { click: function () { selectIt(x, true); doc.getElementById("iterations").scrollIntoView(); } } }, I[x].title) : named(x); })) : null)),
       [V.needsYou.some(function (n) { return n.indexOf("decision " + d.id + " ") === 0; }) ? "attn" : ""], d.about + " " + d.what + " " + (d.why || "") + " " + d.by.name);
   });
   var rows = ds.map(function (el, k) { return { at: V.decisions[k].at, el: el }; }).concat(ws)
@@ -815,13 +839,20 @@ var firstOpen = order.filter(function (i) { return i.used && !i.closed && i.pare
 if (firstOpen) selectIt(firstOpen.id);
 var firstBad = V.lines.filter(function (l) { return l.status !== "delivered"; })[0];
 if (firstBad && doc.getElementById(safe("line-" + firstBad.id))) doc.getElementById(safe("line-" + firstBad.id)).open = true;
-// A link into the page (the status line's: #needs-you, #done-when, #attention, #numbers, #verification, or an
-// iteration's id) opens what it names: the iteration's panel, a closed details, or the section, scrolled to. The page
-// is drawn after the browser looked for the anchor, so it is looked for again here.
+// A link into the page (the status line's: #needs-you, #done-when, #attention, #numbers, #verification, or any path)
+// opens what it names, scrolled to: an iteration in its panel, and what is on it (its evidence, judgements, close) there;
+// a done-when line; the outcome; a decision or a removed charge; a section. A path that names nothing drawn opens the
+// nearest prefix that is. The page is drawn after the browser looked for the anchor, so it is looked for again here.
+function open(p) {
+  var on = I[p] ? p : (J[p] || E[p] || C[p] || {}).iteration;
+  if (I[on]) { selectIt(on); return (p !== on && doc.getElementById(p)) || doc.getElementById("iterations"); }
+  if (L[p]) return doc.getElementById(safe("line-" + p));
+  if (/^o\d+$/.test(p)) return doc.getElementById("outcome");
+  return doc.getElementById(p);
+}
 function follow() {
-  var want = decodeURIComponent(location.hash.slice(1)), el;
-  if (I[want]) { selectIt(want); el = doc.getElementById("iterations"); }
-  else el = want ? doc.getElementById(want) : null;
+  var want = decodeURIComponent(location.hash.slice(1)), el = null;
+  for (var p = want; p && !el; p = p.lastIndexOf(".") > 0 ? p.slice(0, p.lastIndexOf(".")) : "") el = open(p);
   if (!el) return;
   if (el.tagName === "DETAILS") el.open = true;
   el.scrollIntoView();

@@ -109,7 +109,8 @@ export function brief(state: State, records: LkRecord[], focused?: string): stri
     where: [`## ${TITLE.where}`, ...where],
     findings: [`## ${TITLE.findings}, newest first`, ...list(findings, C.findings, REPORT)],
     look: ["## Evidence to look at again", ...list(look, C.look, REPORT)],
-    decisions: [`## ${TITLE.decisions}, newest first`, ...list([...withdrawn, ...[...state.decisions].reverse().map(d => `${d.about}: ${d.what}; why: ${d.why ?? "(none given)"} (by ${d.by.name})`)], C.decisions, REPORT)],
+    decisions: [`## ${TITLE.decisions}, newest first`, ...list([...withdrawn, ...[...state.decisions].reverse().map(d =>
+      `${d.id}${d.id.startsWith(`${d.about}.`) ? "" : ` about ${d.about}`}: ${d.what}; why: ${d.why ?? "(none given)"} (by ${d.by.name})`)], C.decisions, REPORT)],
     recent: [`## ${TITLE.recent}, done`, ...list(recent.map(i => `${i.iteration.id} ${i.iteration.title}: ${i.closed!.why ?? ""}`), C.recent, "loopkit iter list")],
     notUsed: [`## ${TITLE.notUsed}`, ...list(state.notUsed.map(n => `${n.iteration.id} ${n.iteration.title}: ${n.why}`), C.notUsed, "loopkit trace")],
     continue: [`## ${TITLE.continue}`, ...CONTINUE.map(([c, t]) => `${c.padEnd(40)}${t}`)],

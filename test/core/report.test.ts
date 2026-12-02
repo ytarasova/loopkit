@@ -100,7 +100,8 @@ test("report: shows in full what the brief caps, and each result names its recor
   for (let i = 0; i < 12; i++) { expect(needs).toContain(`thing ${i}`); expect(decisions).toContain(`thing ${i}`); }
   for (let i = 0; i < 7; i++) expect(off).toContain(`extra ${i}`);
   for (let i = 0; i < 17; i++) expect(verification).toContain(`finding ${i}`);
-  expect(verification).toContain(j.id);
+  expect(j.id).not.toBe("1.1.j1");
+  expect(verification).toContain("review 1.1.j1:");                   // the judgement by its path
   expect(verification).toContain("commit:abc123");
   expect(text).not.toContain("more:");
 });
@@ -112,8 +113,8 @@ test("report: Progress is the iteration graph, indented, with not-used ones mark
   await k.lk.startIteration("leaf");
   await k.lk.closeIteration("not-used", "dropped");
   const progress = section(await k.lk.report("md"), "## Progress", "## Verification");
-  expect(progress).toMatch(/\n {2}- i-\S+ part a: open/);
-  expect(progress).toMatch(new RegExp(`\\n {4}- i-\\S+ leaf: ${W.MARK["not-used"].word}: dropped`));
+  expect(progress).toContain("\n  - 1.1 part a: open");
+  expect(progress).toContain(`\n    - 1.1.1 leaf: ${W.MARK["not-used"].word}: dropped`);
 });
 
 test("cli: report --html writes the page through the artifacts port", async () => {

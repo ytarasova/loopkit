@@ -4,13 +4,15 @@
 // core's words; color is never the only signal: every colored part has its word.
 import { verification, type Block, type Chip, type Mark, type Row, type Screen, type StatusFacts } from "../core/screen";
 import { BRAND, done, left, LINE, MARK, needYou, VERIFIED, type Shown } from "../core/words";
+import { PATH } from "../core/paths";
 
 export type Style = "bold" | "dim" | "green" | "red" | "yellow" | "magenta" | "cyan";
 export type Span = { text: string; style?: Style[]; href?: string };   // href: where the span links, where the surface draws links
 export type Line = Span[];
 /** unicode: box drawing and status glyphs, no private-use (font) code points. ascii: seven-bit only. */
 export type Charset = "unicode" | "ascii";
-export type Opts = { width: number; now: number; charset?: Charset };
+// page: the report page's URL, where the surface draws links (statusLine, and each segment of a path in a screen's columns)
+export type Opts = { width: number; now: number; charset?: Charset; page?: string };
 
 const SHOWN: Record<Mark, Shown> = { delivered: LINE.delivered, "not-yet": LINE["not-yet"], findings: LINE.findings, stale: LINE.stale,
   unchecked: VERIFIED.unchecked, "needs-you": MARK["needs-you"], "not-used": MARK["not-used"], ok: MARK.ok, info: MARK.info };
@@ -45,6 +47,12 @@ export const fileUrl = (path: string) => {
   const u = `file://${clean(path).split("/").map(encodeURIComponent).join("/")}`;
   return u.length + 64 <= 2048 ? u : undefined;   // 64: room for the anchor
 };
+/**
+ * A cell as spans; a path's segments each link to their own prefix's anchor on the page (1.12.e20: 1 to #1, 12 to
+ * #1.12, e20 to #1.12.e20), where there is a page. The dots between are not links.
+ */
+const linked = (x: string, page: string | undefined, style: Style[]): Span[] => !page || !PATH.test(x) ? [sp(x, ...style)]
+  : x.split(".").flatMap((seg, i, all) => [...(i ? [sp(".", ...style)] : []), { ...sp(seg, ...style), href: `${page}#${encodeURIComponent(all.slice(0, i + 1).join("."))}` }]);
 
 /** Words with their style, filled greedily into rows of `room` cells; the first row gets `first` cells. A word too long is cut. */
 function wrap(words: Span[], room: number, first = room): Line[] {
@@ -85,7 +93,7 @@ function guides(rows: Row[]): { anc: boolean[]; last: boolean }[] {
   });
 }
 
-function block(b: Block, w: number, c: Charset): Line[] {
+function block(b: Block, w: number, c: Charset, page?: string): Line[] {
   const ch = CHARS[c];
   const title = [sp(b.title, "bold"), sp(` ${ch.rule.repeat(Math.max(2, Math.min(w, RULE_MAX) - width(b.title) - 1))}`, "dim")];
   const marked = b.rows.some(r => r.mark);
@@ -104,8 +112,8 @@ function block(b: Block, w: number, c: Charset): Line[] {
       lead.push(r.mark ? sp(markOf(r.mark, c), ...STYLE[r.mark]) : sp(" "), sp(" "));
       cont.push(sp("  "));
     }
-    const cells = (r.cols ?? []).map((x, k) => b.tree ? `${x} ` : `${pad(x, cols[k]!)} `).join("");
-    if (cells) lead.push(sp(cells, ...(r.mark === "not-used" || !r.mark ? ["dim" as const] : [])));
+    const cellStyle: Style[] = r.mark === "not-used" || !r.mark ? ["dim"] : [];
+    (r.cols ?? []).forEach((x, k) => lead.push(...linked(x, page, cellStyle), sp(" ".repeat(b.tree ? 1 : Math.max(1, cols[k]! - width(x) + 1)))));
     // The text hangs under itself; with too little room left it starts on the next row, under the mark.
     const at = lineWidth(lead), roomy = w - at >= 24, hang = roomy ? at : lineWidth(cont) + 2;
     const words = [sp(r.text, ...(r.mark === "not-used" || (!r.mark && b.tree) ? ["dim" as const] : [])), ...(r.note ? [sp("  "), sp(r.note, "dim")] : [])];
@@ -127,7 +135,7 @@ export function render(v: Screen, o: Opts): Line[] {
     ...(v.title ? wrap([sp(v.title, "bold")], w) : []),
     ...(v.meta.length ? wrap(chips(v.meta, c), w) : []),
   ];
-  const blocks = v.blocks.filter(b => b.rows.length).map(b => block(b, w, c));
+  const blocks = v.blocks.filter(b => b.rows.length).map(b => block(b, w, c, o.page));
   const foot: Line[] = v.counts.length ? [[], ...wrap(chips(v.counts, c), w)] : [];
   return [...head, ...blocks.flatMap((b, i) => [...(i || head.length ? [[]] : []), ...b]), ...foot];
 }
@@ -140,9 +148,13 @@ const trimEnd = (l: Line): Line => {
   return out;
 };
 
-/** The lines as text: SGR styles when `color`, else none at all. */
+/**
+ * The lines as text: SGR styles when `color`, else none at all; with color, a span's link as an OSC 8 hyperlink (a
+ * terminal without them shows the text alone).
+ */
 export function ansi(lines: Line[], color: boolean): string {
-  return lines.map(trimEnd).map(l => l.map(s => color && s.style?.length && s.text ? `\x1b[${s.style.map(x => SGR[x]).join(";")}m${s.text}\x1b[0m` : s.text).join("").trimEnd()).join("\n");
+  const styled = (s: Span) => color && s.style?.length && s.text ? `\x1b[${s.style.map(x => SGR[x]).join(";")}m${s.text}\x1b[0m` : s.text;
+  return lines.map(trimEnd).map(l => l.map(s => color && s.href && s.text ? `\x1b]8;;${clean(s.href)}\x1b\\${styled(s)}\x1b]8;;\x1b\\` : styled(s)).join("").trimEnd()).join("\n");
 }
 
 const TONE: Record<ReturnType<typeof verification>["state"], Style> = { verified: "green", verifying: "yellow", "not-verified": "red" };

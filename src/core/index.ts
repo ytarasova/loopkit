@@ -1,5 +1,6 @@
 import { brief } from "./brief";
-import { briefScreen, iterationsScreen, outcomeScreen, reportScreen, statusFacts, traceScreen, type StatusFacts, type Screen } from "./screen";
+import { briefScreen, iterationsScreen, outcomeScreen, pathScreen, plain, reportScreen, statusFacts, traceScreen, type StatusFacts, type Screen } from "./screen";
+import { pathed, paths, resolve } from "./paths";
 import { report, type ReportFormat } from "./report";
 import { view } from "./view";
 import { derive, trace, type State } from "./derive";
@@ -17,7 +18,9 @@ type Draft<R extends LkRecord> = Omit<R, "id" | "at" | "by" | "links"> & { links
 const LOOPKIT: Actor = { kind: "loopkit", name: "loopkit" };
 
 export type Loopkit = {
-  // every method but newItem, focus and at acts on the focused work item; with none focused it throws "no work item"
+  // every method but newItem, focus and at acts on the focused work item; with none focused it throws "no work item".
+  // Everything shown to a person speaks in paths (paths.ts); records and state() keep stored ids. Every input that names
+  // a record takes either.
   newItem(ask: string, lines: string[], id?: string): Promise<Outcome>;   // also opens the root iteration and focuses both
   outcome(): Promise<Outcome>;                                            // the current version
   approve(version?: string): Promise<Outcome>;   // person only; version must be the current outcome id, the one the person read
@@ -53,12 +56,20 @@ export type Loopkit = {
   // html is the page the page port draws from the view; with `to`, also written there through the artifacts port
   report(format: ReportFormat | "html", to?: string): Promise<string>;
   screen(of: "item" | "brief" | "trace" | "report" | "iterations"): Promise<Screen>;   // what the command shows a person, as data
+  open(path: string): Promise<{ text: string; screen: Screen }>;   // one thing by its path or stored id: it, the path up, its parts
+  shown<T>(x: T): Promise<T>;       // x with every stored id of the focused work item as its path: what a person is shown
   status(): Promise<StatusFacts>;   // the status line's facts
 };
 
 export function createLoopkit(ports: Ports, over: Focus = {}): Loopkit {
   const { store } = ports;
-  const where = async (): Promise<Focus> => ({ ...(await store.focus()), ...over });
+  // An input that names a record takes its path or its stored id (paths.ts); what is not a path is passed on as given.
+  const named = (records: LkRecord[], x: string) => resolve(records, x) ?? x;
+  const where = async (): Promise<Focus> => {
+    const f = { ...(await store.focus()), ...over };
+    if (f.item && over.iteration !== undefined) f.iteration = named((await store.read(f.item)).records, over.iteration);
+    return f;
+  };
   const item = async () => {
     const f = (await where()).item;
     if (!f) throw new Error("no work item");
@@ -196,6 +207,13 @@ export function createLoopkit(ports: Ports, over: Focus = {}): Loopkit {
     const { records, skipped } = await store.read(await item());
     return { records, state: await stateOf(records, skipped) };
   };
+  // What a person is shown: the records with each stored id replaced by its path, the state derived from them, and the
+  // focused iteration's path.
+  const shownSnapshot = async () => {
+    const f = await where(), { records: stored, skipped } = await store.read(await item());
+    const map = paths(stored), records = pathed(stored, map);
+    return { records, state: await stateOf(records, skipped), focused: f.iteration ? map.get(f.iteration) : undefined };
+  };
 
   return {
     async newItem(ask, lines, id) {
@@ -215,27 +233,36 @@ export function createLoopkit(ports: Ports, over: Focus = {}): Loopkit {
       requirePerson(ports.actor);
       const o = await latest();
       if (version === undefined) throw new Error(`${show(o)}\nread it, then approve this version: loopkit item approve --version ${o.id}`);
+      version = named((await store.read(o.item)).records, version);
       if (version !== o.id) throw new Error(`the outcome changed: the current version is ${o.id}, not ${version}; read it with loopkit item show`);
       return o.approved ? o : nextVersion(records => {
         if (current(records).id !== o.id) throw new Error(`the outcome changed while approving; read it again with loopkit item show`);
         return { approved: true, links: [o.id] };
       });
     },
-    changeOutcome: (change, why, decision) => nextVersion((records, id) => changed(records, change, why, id, decision)),
+    changeOutcome: (change, why, decision) =>
+      nextVersion((records, id) => changed(records, change, why, id, decision === undefined ? undefined : named(records, decision))),
     async decide(about, what, why) {
-      const [d] = await append<Decision>(await item(), ["decision"], () => [{ kind: "decision", about, what, why }]);
+      const to = await item();
+      about = named((await store.read(to)).records, about);
+      const [d] = await append<Decision>(to, ["decision"], () => [{ kind: "decision", about, what, why }]);
       return d!;
     },
     async focus(f) {
       if (!f) return where();
       if (f.item && !(await store.items()).includes(f.item)) throw new Error(`no work item ${f.item}`);
+      const on = f.item ?? (await store.focus()).item;
+      if (f.iteration !== undefined && on) f = { ...f, iteration: named((await store.read(on)).records, f.iteration) };
       await store.setFocus(f);
       return f;
     },
     async startIteration(title, opts = {}) {
       if (!title.trim()) throw new Error("an iteration needs a title");
       const to = await item();
-      const parents = parentsFor((await store.read(to)).records, opts, (await where()).iteration);
+      const records = (await store.read(to)).records;
+      opts = { ...(opts.parents && { parents: opts.parents.map(p => named(records, p)) }),
+        ...(opts.alternativeTo !== undefined && { alternativeTo: named(records, opts.alternativeTo) }) };
+      const parents = parentsFor(records, opts, (await where()).iteration);
       const [it] = await append<Iteration>(to, ["iteration"], () =>
         [{ kind: "iteration", item: to, title, parents, ...(opts.alternativeTo && { alternativeTo: opts.alternativeTo }) }]);
       await store.setFocus({ item: to, iteration: it!.id });
@@ -244,7 +271,7 @@ export function createLoopkit(ports: Ports, over: Focus = {}): Loopkit {
     async closeIteration(as, why, id) {
       const to = await item();
       const before = (await store.read(to)).records;
-      let { iteration, chose } = toClose(before, as, why, id ?? (await where()).iteration);
+      let { iteration, chose } = toClose(before, as, why, id === undefined ? (await where()).iteration : named(before, id));
       if (as === "done") {
         const here = createLoopkit(ports, { item: to, iteration: iteration.id });
         await here.check();
@@ -371,44 +398,57 @@ export function createLoopkit(ports: Ports, over: Focus = {}): Loopkit {
       const f = await where();
       if (!f.item) return {};
       // A judgement that stood from an earlier run was sent then; only new ones are sent.
-      const { fresh, records, skipped, blind } = await run();
-      const send = prompt(fresh);
+      const { fresh, records: stored, skipped, blind } = await run();
+      const map = paths(stored), records = pathed(stored, map), send = prompt(pathed(fresh, map));
       const s = await stateOf(records, skipped, !!blind);
-      return { ...(send !== undefined && { send }), ran: fresh.length > 0, status: statusFacts(s, records, f.iteration) };
+      return { ...(send !== undefined && { send }), ran: fresh.length > 0, status: statusFacts(s, records, f.iteration ? map.get(f.iteration) : undefined) };
     },
     async noteUsage(u) {
       const to = await item();
       if (u.corrects !== undefined && !u.why?.trim()) throw new Error("a usage record that corrects another needs a why");
       if (!(u.tokens > 0) && !(u.costUsd > 0) && u.corrects === undefined) return;
-      await append<Usage>(to, ["usage"], () => [{ kind: "usage", item: to, ...u }]);
+      const corrects = u.corrects === undefined ? {} : { corrects: named((await store.read(to)).records, u.corrects) };
+      await append<Usage>(to, ["usage"], () => [{ kind: "usage", item: to, ...u, ...corrects }]);
     },
     state: async () => (await snapshot()).state,
     async trace() {
-      const { records, state } = await snapshot();
+      const { records, state } = await shownSnapshot();
       return trace(state, records);
     },
     async brief() {
       const f = await where();
       if (!f.item) return "loopkit: no work item";
-      const { records, state } = await snapshot();
-      return brief(state, records, f.iteration);
+      const { records, state, focused } = await shownSnapshot();
+      return brief(state, records, focused);
     },
     async report(format, to) {
-      const { records, state } = await snapshot();
+      const { records, state } = await shownSnapshot();
       if (format === "html" && !ports.page) throw new Error("report --html: no page renderer is wired here");
       const text = format === "html" ? ports.page!(view(state, records)) : report(state, records, format);
       if (to !== undefined) await ports.artifacts.write(to, text);
       return text;
     },
     async screen(of) {
-      const { records, state } = await snapshot(), focused = (await where()).iteration;
+      const { records, state, focused } = await shownSnapshot();
       const v = of === "item" ? outcomeScreen(state.outcome, state) : of === "brief" ? briefScreen(state, records, focused)
         : of === "trace" ? traceScreen(state, records) : of === "report" ? reportScreen(state, records, focused) : iterationsScreen(state);
       return { ...v, status: statusFacts(state, records, focused) };
     },
+    async open(path) {
+      const { records: stored } = await store.read(await item());
+      const id = resolve(stored, path);
+      if (id === undefined) throw new Error(`${path} is not a path: try 1, 1.2, 1.2.e1, o1 or d1`);
+      const { records, state, focused } = await shownSnapshot();
+      const screen = pathScreen(state, records, paths(stored).get(id) ?? id);
+      return { text: plain(screen), screen: { ...screen, status: statusFacts(state, records, focused) } };
+    },
+    async shown(x) {
+      const f = await where();
+      return f.item ? pathed(x, paths((await store.read(f.item)).records)) : x;
+    },
     async status() {
-      const { records, state } = await snapshot();
-      return statusFacts(state, records, (await where()).iteration);
+      const { records, state, focused } = await shownSnapshot();
+      return statusFacts(state, records, focused);
     },
     at: f => createLoopkit(ports, { ...over, ...Object.fromEntries(Object.entries(f).filter(([, v]) => v !== undefined)) }),
   };

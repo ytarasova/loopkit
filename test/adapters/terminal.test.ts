@@ -104,3 +104,14 @@ test("terminal: no control character in record text reaches the screen, color on
     expect(left).toContain("evil[2J]0;ownedtitle31m tab");
   }
 });
+
+test("terminal: with a page, each segment of a path links to its own prefix's anchor; the layout is the same; OSC 8 only with color", () => {
+  const page = "file:///repo/.git/loopkit/report.html";
+  const v = view({ blocks: [{ title: "Parts", rows: [{ mark: "info", cols: ["1.12.e20.k1"], text: "a decision" }, { mark: "info", cols: ["Time"], text: "4.2 hours" }] }] });
+  const lines = render(v, { width: 80, now: NOW, page });
+  const spans = lines.flat().filter(s => s.href);
+  expect(spans.map(s => [s.text, s.href])).toEqual([["1", `${page}#1`], ["12", `${page}#1.12`], ["e20", `${page}#1.12.e20`], ["k1", `${page}#1.12.e20.k1`]]);
+  expect(plain(lines)).toBe(plain(render(v, { width: 80, now: NOW })));   // a link changes no width
+  expect(ansi(lines, true)).toContain(`\x1b]8;;${page}#1.12\x1b\\12\x1b]8;;\x1b\\`);
+  expect(ansi(lines, false)).not.toContain("\x1b");
+});

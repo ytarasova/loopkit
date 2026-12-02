@@ -55,8 +55,8 @@ test("brief: status first, then what needs the owner, the next iteration under i
   expect(text.split("\n")[0]).toContain("not done");
   const at = (s: string) => { const i = text.indexOf(s); expect(i).toBeGreaterThanOrEqual(0); return i; };
   expect(at("Ship the thing")).toBeLessThan(at("the outcome is not approved"));
-  expect(at("the outcome is not approved")).toBeLessThan(at(`Focused: ${part.id} build the part`));
-  expect(text).toContain(`Next: ${leaf.id} the leaf`);
+  expect(at("the outcome is not approved")).toBeLessThan(at("Focused: 1.1 build the part"));
+  expect(text).toContain("Next: 1.1.1 the leaf");
   expect(text).toContain("cannot check: vcs: git: not in a work tree");
   expect(text).toContain("commit:a1: provenance conflict");
 });
@@ -77,11 +77,12 @@ test("brief: open findings and unchecked judgements are newest first together", 
 test("brief: with only the root open, nothing is planned: the lines not delivered and how to start one", async () => {
   const k = kit();
   await k.lk.newItem("Ship the thing\nand more", ["one", "two"]);
-  const s = await k.lk.state(), root = s.iterations[0]!.iteration.id;
+  const s = await k.lk.state();
   const text = await k.lk.brief();
   expect(text.split("\n")[0]).toBe("# Ship the thing: not done");                        // the ask's first line, not the item id
-  expect(text).toContain(`Next: nothing planned in the records. Lines not yet: d1, d2. Start one with \`loopkit iter start <title> --parent ${root}\`.`);
-  expect(text).toContain(`the owner runs loopkit item approve --version ${s.outcome.id}; an agent cannot`);
+  expect(text).toContain(`Next: nothing planned in the records. Lines not yet: d1, d2. Start one with \`loopkit iter start <title> --parent 1\`.`);
+  expect(text).toContain("the owner runs loopkit item approve --version o1; an agent cannot");
+  expect(s.outcome.id).not.toBe("o1");                                   // the stored id stays in the records
   expect(text).toContain("loopkit report                          the whole picture; loopkit trace");
 });
 
@@ -94,9 +95,9 @@ test("brief: a part closed under the focus still shows the open iterations above
   // A close the gate would refuse, written straight to the store: the walk goes past it to the root.
   await k.store.append(item, [{ kind: "close", iteration: mid.id, as: "done", why: "mid built", id: "c-mid", at: "", by: { kind: "agent", name: "x" }, links: [mid.id] }]);
   const text = await k.lk.brief();
-  expect(text).toContain(`Focused: ${leaf.id} leaf`);
-  expect(text).toMatch(/ {2}under: i-\S+ Ship the thing/);
-  expect(text).toContain(`## Recently closed, done\n- ${mid.id} mid: mid built`);
+  expect(text).toContain("Focused: 1.1.1 leaf");
+  expect(text).toContain("  under: 1 Ship the thing");
+  expect(text).toContain("## Recently closed, done\n- 1.1 mid: mid built");
 });
 
 test("brief: stale evidence and work judged unpinned are listed to look at again", async () => {
@@ -148,10 +149,10 @@ test("brief: a focused iteration closed not used, and the close itself, say so i
   await k.lk.newItem("ask", ["one"]);
   const it = await k.lk.startIteration("a try");
   const closed = await runCommand(k.lk, ["iter", "close", "--not-used", "--why", "went another way"]);
-  expect(closed.text).toBe(`${it.id} closed, not used`);
+  expect(closed.text).toBe("1.1 closed, not used");
   await k.lk.focus({ item: (await k.lk.focus()).item, iteration: it.id });
   const text = await k.lk.brief();
-  expect(text).toContain(`Focused: ${it.id} a try (`);
+  expect(text).toContain("Focused: 1.1 a try (");
   expect(text).toContain("), closed, not used");
   expect(text).not.toMatch(/(?<![-\w])not-used\b/);
 });

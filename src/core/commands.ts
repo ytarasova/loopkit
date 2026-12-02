@@ -4,17 +4,19 @@ import { show } from "./outcome";
 import { doctorScreen, judgementsScreen, outcomeScreen, type Screen } from "./screen";
 import type { Judgement, Outcome } from "./records";
 import { saysWord } from "./derive";
-import { closedAs, judgeName, UNUSED, VERIFIED } from "./words";
+import { closedAs, judgeName, PATH_WORD, UNUSED, VERIFIED } from "./words";
 
-const USAGE = `loopkit commands:
-  item new --ask <text> --done <text>... [--id <id>]
+const USAGE = `loopkit commands. A <${PATH_WORD.word}> is ${PATH_WORD.means}:
+1 the root, 1.2 a part, 1.2.e1 its evidence, o1 the outcome version, d1 a done-when line. Every prefix of a path opens.
+  show <path>                  (the thing, the path up to its parent, its parts)
+  item new --ask <text> --done <text>... [--id <item>]
   item show
-  item approve --version <outcome id>
-  item change [--add <text>]... [--remove <id>]... [--reword <id>=<text>]... --why <text> [--decision <id>]
-  decide <about> <what> --why <text>
-  focus [<item> [<iteration>]]
-  iter start <title> [--parent <id>]... [--alt-of <id>]
-  iter close [<id>] --done | --not-used --why <text>   (--done first runs check and review --model)
+  item approve --version <path>   (the outcome version, o1)
+  item change [--add <text>]... [--remove <d1>]... [--reword <d1>=<text>]... --why <text> [--decision <path>]
+  decide <path or subject> <what> --why <text>
+  focus [<item> [<path>]]
+  iter start <title> [--parent <path>]... [--alt-of <path>]
+  iter close [<path>] --done | --not-used --why <text>   (--done first runs check and review --model)
   iter list
   evidence add <address> [--note <text>]
   check                        (exits 1 any findings, else 2 any unchecked, else 0)
@@ -26,7 +28,7 @@ const USAGE = `loopkit commands:
                                .loopkit/report.html; --summary: the first three sections and the numbers; --json: the
                                view the page is drawn from)
   doctor                       (always exits 0)
-  any command: [--item <id>] [--iter <id>]`;
+  any command: [--item <item>] [--iter <path>]`;
 
 // Each command's flags, beside --item and --iter, and how many words it takes after its name.
 const COMMANDS: Record<string, { flags: string[]; words: [number, number] }> = {
@@ -36,6 +38,7 @@ const COMMANDS: Record<string, { flags: string[]; words: [number, number] }> = {
   "item change": { flags: ["add", "remove", "reword", "why", "decision"], words: [0, 0] },
   decide: { flags: ["why"], words: [2, 2] },
   focus: { flags: [], words: [0, 2] },
+  show: { flags: [], words: [1, 1] },
   "iter start": { flags: ["parent", "alt-of"], words: [1, 1] },
   "iter close": { flags: ["done", "not-used", "why"], words: [0, 1] },
   "iter list": { flags: [], words: [0, 0] },
@@ -68,7 +71,7 @@ const nameOf = (words: string[]) => ["item", "iter", "evidence"].includes(words[
 
 // Commands that add no record in the actor's name, so they never need to know the actor's name. check's records are
 // loopkit's; they keep only the kind of actor that started the run.
-const RECORDS_NOTHING = ["item show", "iter list", "focus", "doctor", "check", "trace", "brief", "report"];
+const RECORDS_NOTHING = ["item show", "iter list", "focus", "doctor", "check", "trace", "brief", "report", "show"];
 /** Whether argv names a command that adds no record in the actor's name: its run needs no actor's name. */
 // review --model's record is loopkit's too; review --person's is the person's.
 export const recordsNothing = (argv: string[]) => {
@@ -83,11 +86,21 @@ const judged = (js: Judgement[]) => ({ screen: judgementsScreen(js),
   code: js.some(j => j.status === "findings") ? 1 : js.some(j => j.status === "unchecked") ? 2 : 0,
 });
 
+type Out = { text: string; code: number; screen?: Screen };
+
 /**
  * The one command parser. 0 ok, 1 refused or findings, 2 unchecked. doctor diagnoses and never fails: always 0. `text`
  * is the plain output a program or an agent reads; `screen`, where a command has one, is the same for a person to read.
+ * Both name every record by its path, never its stored id.
  */
-export async function runCommand(lk: Loopkit, argv: string[]): Promise<{ text: string; code: number; screen?: Screen }> {
+export async function runCommand(lk: Loopkit, argv: string[]): Promise<Out> {
+  const { flags } = parse(argv);
+  const at = { ...(flags.item && { item: flags.item.at(-1) }), ...(flags.iter && { iteration: flags.iter.at(-1) }) };
+  const out = await command(lk, argv);
+  return (Object.keys(at).length ? lk.at(at) : lk).shown(out).catch(() => lk.shown(out)).catch(() => out);
+}
+
+async function command(lk: Loopkit, argv: string[]): Promise<Out> {
   const { words, flags } = parse(argv);
   const name = nameOf(words);
   const args = words.slice(name.split(" ").length);
@@ -158,6 +171,7 @@ export async function runCommand(lk: Loopkit, argv: string[]): Promise<{ text: s
         return judged([await here.personReview(flags.findings ?? [], ids("delivered"), ids("contradicted"))]);
       }
       case "trace": return { text: await here.trace(), code: 0, screen: await here.screen("trace") };
+      case "show": return { ...await here.open(args[0]!), code: 0 };
       case "brief": {
         const text = await here.brief();
         return (await here.focus()).item ? { text, code: 0, screen: await here.screen("brief") } : { text, code: 0 };

@@ -406,3 +406,21 @@ test("mod: with no page server, the status line links to the page as a file", as
   expect(hrefs.every(h => h.startsWith("file:///repo/.git/loopkit/report.html#"))).toBe(true);
   await ui.unmount();
 });
+
+test("mod: /loopkit speaks in paths; each segment of a path in its output row links to that prefix in the report page", async ($, on) => {
+  const repo = fakeRepo({ "spec.md": "v1" });
+  engine(on, repo);
+  await outside(repo).newItem("ask", ["one"]);
+  await outside(repo).startIteration("part");
+  await outside(repo).addEvidence("spec.md");
+  await $.turn.complete(turn);                                         // the page is written: links have somewhere to go
+  const r = await $.command.run({ command: "loopkit", args: "show 1.1", presentation: { isFullscreen: false, columns: 100 } } as never);
+  expect(r.text).toContain("1.1.e1 file spec.md");
+  expect(r.text).not.toMatch(/\b[oiecjdu]-[a-z0-9]+-\d+-[a-z0-9]{2}\b/);   // never a stored id
+  const ui = await $.ui.mount({ plugin: "loopkit-mod", component: "CommandOutput", requestId: "p1", surface: "terminal",
+    props: { command: "loopkit", args: "show 1.1", text: r.text!, isErrored: false } } as never);
+  const page = `http://127.0.0.1:4321/${TOKEN}/report.html`;
+  const hrefs = (await ui.findAll({ type: "Link" })).map(l => String(l.props.href));
+  for (const anchor of ["#1", "#1.1", "#1.1.e1"]) expect(hrefs).toContain(`${page}${anchor}`);
+  await ui.unmount();
+});

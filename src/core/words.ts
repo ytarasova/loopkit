@@ -86,8 +86,14 @@ export const overLimit = (charged: number, limit: number) => `A turn was charged
 /** Unasked work a review found on an iteration, for Needs you: one question an iteration, answered by the owner's decision. */
 export const unasked = (where: string, id: string, n: number) =>
   `${where}: ${plural(n, "piece")} of unasked work (under Off course): add a done-when line or drop it; the owner answers with loopkit decide ${id} <what> --why <text>`;
+/** An agent's decision, for Needs you: the command the owner answers it with comes before its text, which may be cut. */
+export const agentDecision = (id: string, by: string, about: string, what: string) =>
+  `decision ${id} by ${by} about ${about}, for the owner to confirm or overturn (loopkit decide ${id} confirm --why <text>): ${what}`;
 /** The same findings three judgements running, as off course says it. */
 export const sameFailure = (where: string, judge: string) => `${where}: ${judge}: same failure 3 turns in a row`;
 
+/** Where a thing sits in the work item, and how to open it: a record's id as a person sees it (paths.ts derives it). */
+export const PATH_WORD = { word: "path", means: "where a thing sits in the work item, and how to open it", shownAs: "1.12.e20" } as const;
+
 /** The status words the page draws its labels from, through the view. */
-export const VOCABULARY = { line: LINE, verified: VERIFIED, mark: MARK, judge: { model: "review", person: "your review" } } as const;
+export const VOCABULARY = { line: LINE, verified: VERIFIED, mark: MARK, judge: { model: "review", person: "your review" }, path: PATH_WORD } as const;

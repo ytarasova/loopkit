@@ -23,6 +23,12 @@ calls those scripts keeps the 0.14 copy it has until then.
   nothing). The four numbers say what they count: time since the first record, cost recorded.
 - Git AI provenance: who wrote each commit added as evidence, an agent or a person; only derived facts are stored.
 - `loopkit doctor`: each connector and module's health.
+- Paths: everything in a work item is named by where it sits (`1.12.e20.k1`: the first decision about the 20th
+  evidence on the root's 12th part; `o1` an outcome version; `d7` a done-when line), and every prefix of a path opens.
+  Every command that takes an id takes a path or a stored id; `loopkit show <path>` opens any of them with its parts;
+  every output shows paths, and in the report page and a terminal that draws links each segment links to its part.
+  Records keep their stored ids: paths are derived when read, so a recorded path never changes. An agent's decision
+  under Needs you carries the command that answers it (`loopkit decide 1.12.e20.k1 confirm --why <text>`).
 - The mod: the brief in the system prompt, the floor's checks at each turn end with new findings sent to the agent
   (the same ones again only after a run in which the checks passed, not every turn), a two-row status line in loopkit's words with each part linked
   into the report page, served on 127.0.0.1 behind a Host check, a per-server token and a content security policy,

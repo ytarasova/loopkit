@@ -104,8 +104,16 @@ export declare const removedCharge: (w: {
 export declare const overLimit: (charged: number, limit: number) => string;
 /** Unasked work a review found on an iteration, for Needs you: one question an iteration, answered by the owner's decision. */
 export declare const unasked: (where: string, id: string, n: number) => string;
+/** An agent's decision, for Needs you: the command the owner answers it with comes before its text, which may be cut. */
+export declare const agentDecision: (id: string, by: string, about: string, what: string) => string;
 /** The same findings three judgements running, as off course says it. */
 export declare const sameFailure: (where: string, judge: string) => string;
+/** Where a thing sits in the work item, and how to open it: a record's id as a person sees it (paths.ts derives it). */
+export declare const PATH_WORD: {
+    readonly word: "path";
+    readonly means: "where a thing sits in the work item, and how to open it";
+    readonly shownAs: "1.12.e20";
+};
 /** The status words the page draws its labels from, through the view. */
 export declare const VOCABULARY: {
     readonly line: {
@@ -130,5 +138,10 @@ export declare const VOCABULARY: {
     readonly judge: {
         readonly model: "review";
         readonly person: "your review";
+    };
+    readonly path: {
+        readonly word: "path";
+        readonly means: "where a thing sits in the work item, and how to open it";
+        readonly shownAs: "1.12.e20";
     };
 };

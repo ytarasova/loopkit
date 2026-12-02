@@ -1,8 +1,9 @@
 #!/usr/bin/env bun
+import { existsSync } from "node:fs";
 import { actorFrom } from "./adapters/actor";
 import { readers } from "./adapters/checks";
 import { bunProc, bunProcConnector } from "./adapters/proc-bun";
-import { ansi, clean, render } from "./adapters/terminal";
+import { ansi, clean, fileUrl, render } from "./adapters/terminal";
 import { recordsNothing, runCommand } from "./core/commands";
 import { createLoopkit } from "./core/index";
 import { registry } from "./registry";
@@ -36,7 +37,10 @@ try {
   const env = process.env;
   if (screen && process.stdout.isTTY) {
     const color = !env.NO_COLOR && !args.includes("--no-color") && env.TERM !== "dumb";
-    console.log(ansi(render(screen, { width: process.stdout.columns || 100, now: Date.now(),
+    // The report page the mod writes beside its log, where there is one: each segment of a path links into it.
+    const dir = color ? (await proc.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"])).stdout.trim() : "";
+    const page = dir && existsSync(`${dir}/loopkit/report.html`) ? fileUrl(`${dir}/loopkit/report.html`) : undefined;
+    console.log(ansi(render(screen, { width: process.stdout.columns || 100, now: Date.now(), ...(page && { page }),
       charset: env.LOOPKIT_CHARSET === "ascii" ? "ascii" : "unicode" }), color));
   } else console.log(process.stdout.isTTY ? clean(text) : text);
   process.exit(code);
