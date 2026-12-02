@@ -1,12 +1,12 @@
 {
   "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
   "name": "loopkit",
-  "description": "Constitution, intent and /goal kit for multi-day Claude sessions.",
+  "description": "Work items judged to done, for multi-day Claude sessions; a CLI and a Claude Code mod.",
   "owner": { "name": "ytarasova" },
   "plugins": [
     {
       "name": "loopkit",
-      "description": "Work items you approve, judged to done, kept in git; and the constitution, intent and /goal skills, adapted per repo.",
+      "description": "Work items you approve, judged to done, kept in git. Its constitution, intent and /goal skills are unavailable until their rewrite.",
       "source": "./",
       "category": "productivity"
     },

@@ -1,7 +1,7 @@
 {
   "name": "loopkit",
   "version": "0.15.0",
-  "description": "Work items you approve, judged to done: done-when lines, iterations, evidence and judgements kept in git, a CLI and a Claude Code mod. Plus the constitution, intent and /goal skills, adapted to each repo by adopt.",
+  "description": "Work items you approve, judged to done: done-when lines, iterations, evidence and judgements kept in git, a CLI and a Claude Code mod. The constitution, intent and /goal skills name scripts 0.15 removed and are unavailable until their rewrite.",
   "author": {
     "name": "ytarasova"
   }

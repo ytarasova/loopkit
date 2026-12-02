@@ -3,7 +3,8 @@
 How to run multi-day, unattended Claude Code sessions in a repo: work items
 you approve, judged to done (a CLI and a Claude Code mod, below), and a
 constitution, an intent interview and `/goal` files. The skills are generic;
-`adopt` fits them to each repo.
+`adopt` fits them to each repo. In 0.15 the skills are unavailable: they name
+scripts this release removed, until their rewrite (see the note under the table).
 
 | Skill | Does |
 | --- | --- |
