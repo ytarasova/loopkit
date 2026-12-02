@@ -1,7 +1,7 @@
 import { judge, lineWord, type IterState, type State } from "./derive";
 import { authorOf } from "./evidence";
 import type { Evidence, Judgement, LkRecord } from "./records";
-import { approved, done, findings as findingsWord, isDone, LINE, NEEDS_OWNER, removedCharge, TITLE, VERIFIED } from "./words";
+import { approved, closedAs, done, findings as findingsWord, isDone, LINE, NEEDS_OWNER, removedCharge, TITLE, VERIFIED } from "./words";
 
 /** One line, at most 240 characters. */
 const one = (s: string) => {
@@ -85,7 +85,7 @@ export function brief(state: State, records: LkRecord[], focused?: string): stri
   const { focused: f, above, next, root, also, short } = placeOf(state, focused);
   const C = BRIEF_CAPS;
   const where = [
-    ...(f ? [`Focused: ${label(f)}${f.closed ? `, closed ${f.closed.as}` : ""}`, ...above.slice(0, C.under).map(p => `  under: ${label(p)}`)]
+    ...(f ? [`Focused: ${label(f)}${f.closed ? `, ${closedAs(f.closed.as)}` : ""}`, ...above.slice(0, C.under).map(p => `  under: ${label(p)}`)]
       : ["Focused: no iteration"]),
     next ? `Next: ${label(next)}`
       : `Next: nothing planned in the records. Lines ${LINE["not-yet"].word}: ${short.join(", ") || "none"}. Start one with \`loopkit iter start <title> --parent ${root}\`.`,

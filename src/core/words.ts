@@ -37,6 +37,8 @@ export const PLACE = { focused: "focused", focusedNext: "focused, next", under: 
 
 /** An iteration left open under one closed not used: it no longer counts, but it is not closed. */
 export const UNUSED = "not used";
+/** How an iteration closed, in words: "closed done" or "closed, not used". */
+export const closedAs = (as: "done" | "not-used") => as === "done" ? "closed done" : MARK["not-used"].word;
 
 /** loopkit's own mark and name: a loop. */
 export const BRAND = { mark: "↻", ascii: "@", name: "loopkit" } as const;

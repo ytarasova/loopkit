@@ -142,3 +142,16 @@ test("brief: every section full past its cap stays within 150 lines and keeps th
   for (const p of ["… (loopkit item show)", "- … 2 more: loopkit trace", "more across", "- … 3 more: loopkit report\n",
     "- … 1 more: loopkit iter list", "- … 1 more: loopkit trace", "loopkit iter close --done"]) expect(text).toContain(p);
 });
+
+test("brief: a focused iteration closed not used, and the close itself, say so in words, never the raw close kind", async () => {
+  const k = kit();
+  await k.lk.newItem("ask", ["one"]);
+  const it = await k.lk.startIteration("a try");
+  const closed = await runCommand(k.lk, ["iter", "close", "--not-used", "--why", "went another way"]);
+  expect(closed.text).toBe(`${it.id} closed, not used`);
+  await k.lk.focus({ item: (await k.lk.focus()).item, iteration: it.id });
+  const text = await k.lk.brief();
+  expect(text).toContain(`Focused: ${it.id} a try (`);
+  expect(text).toContain("), closed, not used");
+  expect(text).not.toMatch(/(?<![-\w])not-used\b/);
+});

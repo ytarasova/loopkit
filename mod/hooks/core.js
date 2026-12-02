@@ -526,6 +526,7 @@ __export(exports_words, {
   findings: () => findings,
   dur: () => dur,
   done: () => done,
+  closedAs: () => closedAs,
   approved: () => approved,
   ago: () => ago,
   VOCABULARY: () => VOCABULARY,
@@ -582,6 +583,7 @@ var NEEDS_OWNER = "Needs the owner";
 var isDone = (yes) => yes ? "done" : "not done";
 var PLACE = { focused: "focused", focusedNext: "focused, next", under: "under", next: "next", also: "also open" };
 var UNUSED = "not used";
+var closedAs = (as2) => as2 === "done" ? "closed done" : MARK["not-used"].word;
 var BRAND = { mark: "↻", ascii: "@", name: "loopkit" };
 var plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 var approved = (yes) => yes ? "approved" : "not approved";
@@ -913,7 +915,7 @@ function brief(state, records, focused) {
   const { focused: f, above, next, root, also, short } = placeOf(state, focused);
   const C = BRIEF_CAPS;
   const where = [
-    ...f ? [`Focused: ${label(f)}${f.closed ? `, closed ${f.closed.as}` : ""}`, ...above.slice(0, C.under).map((p) => `  under: ${label(p)}`)] : ["Focused: no iteration"],
+    ...f ? [`Focused: ${label(f)}${f.closed ? `, ${closedAs(f.closed.as)}` : ""}`, ...above.slice(0, C.under).map((p) => `  under: ${label(p)}`)] : ["Focused: no iteration"],
     next ? `Next: ${label(next)}` : `Next: nothing planned in the records. Lines ${LINE["not-yet"].word}: ${short.join(", ") || "none"}. Start one with \`loopkit iter start <title> --parent ${root}\`.`,
     ...also.slice(0, C.also).map((i) => `Also open: ${label(i)}`)
   ];
@@ -2989,11 +2991,11 @@ ${USAGE}`, code: 1 };
         if (!closed)
           return { text: ["not closed:", ...findings2.map((f) => `  ${f}`)].join(`
 `), code: 1 };
-        return { text: `${closed.iteration} closed ${closed.as}`, code: 0 };
+        return { text: `${closed.iteration} ${closedAs(closed.as)}`, code: 0 };
       }
       case "iter list":
         return {
-          text: (await here.iterations()).map(({ iteration: i, closed, used: used2 }) => `${i.id} ${closed?.as === "not-used" ? MARK["not-used"].word : `${closed ? "closed done" : "open"}${used2 ? "" : `, ${UNUSED}`}`}: ${i.title}` + (i.parents.length ? ` (under ${i.parents.join(", ")}${i.alternativeTo ? `; alternative to ${i.alternativeTo}` : ""})` : "")).join(`
+          text: (await here.iterations()).map(({ iteration: i, closed, used: used2 }) => `${i.id} ${closed ? closedAs(closed.as) : "open"}${used2 || closed?.as === "not-used" ? "" : `, ${UNUSED}`}: ${i.title}` + (i.parents.length ? ` (under ${i.parents.join(", ")}${i.alternativeTo ? `; alternative to ${i.alternativeTo}` : ""})` : "")).join(`
 `),
           code: 0,
           screen: await here.screen("iterations")

@@ -59,6 +59,8 @@ export declare const PLACE: {
 };
 /** An iteration left open under one closed not used: it no longer counts, but it is not closed. */
 export declare const UNUSED = "not used";
+/** How an iteration closed, in words: "closed done" or "closed, not used". */
+export declare const closedAs: (as: "done" | "not-used") => string;
 /** loopkit's own mark and name: a loop. */
 export declare const BRAND: {
     readonly mark: "↻";
