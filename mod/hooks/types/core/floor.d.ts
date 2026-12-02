@@ -14,9 +14,9 @@ export declare const FLOOR_ROW = "floor";
 export declare const CHECK_ON: Trigger[];
 /**
  * The blueprint as rows. The old `checks` list reads as `check` rows on turn-end and close; the `floor` list's rows
- * follow; one `review` row on close is implied unless a row uses the review module for the done-when review (no
- * `with.angle`, or the angle `review`); a row with another angle (a watch) does not stand in for it. A malformed row is
- * refused alone. Text that cannot be read at all refuses the floor as a whole, under FLOOR_ROW; no blueprint is the
+ * follow; one `review` row on close is implied unless a row has that name. The done-when review (the review module
+ * with no `with.angle`, or the angle `review`) is that row's alone: another row doing it is refused, so one close never
+ * asks it twice; a row with another angle (a watch) is its own. A malformed row is refused alone. Text that cannot be read at all refuses the floor as a whole, under FLOOR_ROW; no blueprint is the
  * implied review row alone.
  */
 export declare function floor(config: {

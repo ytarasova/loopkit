@@ -22,6 +22,8 @@ test("module: a fake module registered in a test runs through loopkit run, with 
   const j = (await k.records()).at(-1)!;
   expect(j).toMatchObject({ kind: "judgement", judge: { kind: "check", name: "faked" }, by: { kind: "loopkit" }, findings: ["seen ask"] });
   expect(j).not.toHaveProperty("trigger");   // asked: the trigger absent reads as ask
+  const [again] = await k.lk.run("faked");   // it names nothing it sees: nothing to compare, so it runs each time
+  expect(again!.id).not.toBe(j.id);
   expect((await runCommand(k.lk, ["run", "nowhere"])).code).toBe(1);
 });
 
@@ -121,15 +123,24 @@ test("floor: a check row whose when stops matching is history: the close passes,
   expect(await k.lk.closeIteration("done", "built")).toMatchObject({ findings: [] });
 });
 
-test("floor: the review row is implied unless a row does the done-when review; a watch row does not stand in", async () => {   // review M3
+test("floor: one done-when review per close: the row named review; another row doing it is refused; a watch is its own", async () => {   // review M3
   const reviews = async (rows: unknown[]) => {
     const k = kit();
     k.files.set(".loopkit/config.json", blueprint(rows));
     await k.lk.newItem("ask", ["one"]);
-    return (await runCommand(k.lk, ["doctor"])).text.split("\n").filter(l => l.startsWith("row ")).map(l => l.split(":")[0]);
+    k.files.set("spec.md", "v1"); await k.lk.addEvidence("spec.md");
+    await k.lk.closeIteration("done", "written");
+    return { rows: (await runCommand(k.lk, ["doctor"])).text.split("\n").filter(l => l.startsWith("row ")),
+      asked: k.world.prompts.length };
   };
-  expect(await reviews([{ name: "done-review", uses: "review" }])).toEqual(["row done-review"]);
-  expect(await reviews([{ name: "watch", uses: "review", with: { angle: "watch" } }])).toEqual(["row watch", "row review"]);
+  const named = await reviews([{ name: "review", uses: "review", on: ["close"] }]);
+  expect(named).toEqual({ rows: ["row review: review, on close, enforce: ok"], asked: 1 });
+  const other = await reviews([{ name: "done-review", uses: "review", on: ["close"] }]);
+  expect(other.asked).toBe(1);                                  // the model asked once, by the implied review row
+  expect(other.rows).toEqual(["row review: review, on close, enforce: ok",
+    "row done-review: refused: done-review: the done-when review is the row named review; give this row another angle, or that name"]);
+  const watch = await reviews([{ name: "watch", uses: "review", with: { angle: "watch" }, on: ["close"] }]);
+  expect(watch.rows.map(l => l.split(":")[0])).toEqual(["row watch", "row review"]);
 });
 
 test("runner: a module past its time is unchecked with the reason; nothing hangs", async () => {   // review M10

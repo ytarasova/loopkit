@@ -1630,11 +1630,12 @@ function floor(config) {
       refused.push(r);
     else if (rows.some((o) => o.name === r.name))
       refused.push({ name: r.name, why: `${r.name}: an earlier row has this name` });
+    else if (r.uses === REVIEW.uses && r.name !== REVIEW.name && [undefined, "review"].includes(r.with?.angle))
+      refused.push({ name: r.name, why: `${r.name}: the done-when review is the row named review; give this row another angle, or that name` });
     else
       rows.push(r);
   });
-  const reviews = (r) => r.uses === REVIEW.uses && [undefined, "review"].includes(r.with?.angle);
-  if (!rows.some(reviews) && !rows.some((r) => r.name === REVIEW.name))
+  if (!rows.some((r) => r.name === REVIEW.name))
     rows.push(REVIEW);
   return { rows, refused, hash: config.hash };
 }
@@ -2013,7 +2014,7 @@ async function run(ports, x, picked) {
     try {
       const r = await bounded(row, async () => {
         const seen = await module.sees(guarded, scope, row);
-        const stands = !fired.asked?.with && last && last.status !== "unchecked" && last.floor === hash && seen.every((s) => last.evidence.includes(known(s) ?? ""));
+        const stands = !fired.asked?.with && seen.length > 0 && last && last.status !== "unchecked" && last.floor === hash && seen.every((s) => last.evidence.includes(known(s) ?? ""));
         return stands ? last : module.run(guarded, scope, row);
       });
       if ("kind" in r)

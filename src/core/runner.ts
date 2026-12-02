@@ -64,8 +64,8 @@ type Run = { item: string; records: LkRecord[]; skipped: number; on: string; has
 /**
  * The rules every row is run by, whatever its module. 1: an unknown module, a refused row, an unmet need, a throw or
  * a run past its time is unchecked with the reason, never clean. 2: a row whose latest judgement here saw what it
- * would see now, under the same floor, and was not unchecked, stands and is not run (unless the ask gave it settings
- * of its own: a person's answer is taken each time). 3: one judgement per row, recorded by loopkit (a person's by the
+ * would see now (something: an empty `sees` compares nothing), under the same floor, and was not unchecked, stands and
+ * is not run (unless the ask gave it settings of its own: a person's answer is taken each time). 3: one judgement per row, recorded by loopkit (a person's by the
  * person), with the floor's hash, the trigger and the time taken. The module gets ports whose store refuses to append.
  */
 async function run(ports: Ports, x: Run, picked: Picked[]): Promise<Fire> {
@@ -103,7 +103,9 @@ async function run(ports: Ports, x: Run, picked: Picked[]): Promise<Fire> {
     try {
       const r = await bounded(row, async () => {
         const seen = await module!.sees(guarded, scope, row);
-        const stands = !fired.asked?.with && last && last.status !== "unchecked" && last.floor === hash && seen.every(s => last.evidence.includes(known(s) ?? ""));
+        // A module that names nothing it sees gives nothing to compare: it runs each time (a clock row, an outside service).
+        const stands = !fired.asked?.with && seen.length > 0 && last && last.status !== "unchecked" && last.floor === hash
+          && seen.every(s => last.evidence.includes(known(s) ?? ""));
         return stands ? last : module!.run(guarded, scope, row);
       });
       if ("kind" in r) standing.push(r);

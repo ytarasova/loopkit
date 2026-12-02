@@ -34,9 +34,9 @@ function read(x: unknown, i: number): Row | { name: string; why: string } {
 
 /**
  * The blueprint as rows. The old `checks` list reads as `check` rows on turn-end and close; the `floor` list's rows
- * follow; one `review` row on close is implied unless a row uses the review module for the done-when review (no
- * `with.angle`, or the angle `review`); a row with another angle (a watch) does not stand in for it. A malformed row is
- * refused alone. Text that cannot be read at all refuses the floor as a whole, under FLOOR_ROW; no blueprint is the
+ * follow; one `review` row on close is implied unless a row has that name. The done-when review (the review module
+ * with no `with.angle`, or the angle `review`) is that row's alone: another row doing it is refused, so one close never
+ * asks it twice; a row with another angle (a watch) is its own. A malformed row is refused alone. Text that cannot be read at all refuses the floor as a whole, under FLOOR_ROW; no blueprint is the
  * implied review row alone.
  */
 export function floor(config: { text: string; hash: string } | null): Floor {
@@ -50,10 +50,13 @@ export function floor(config: { text: string; hash: string } | null): Floor {
     const r = read(x, i);
     if ("why" in r) refused.push(r);
     else if (rows.some(o => o.name === r.name)) refused.push({ name: r.name, why: `${r.name}: an earlier row has this name` });
+    // The join, review --model and a person's review answer the row named review: a second done-when review would
+    // judge beside it and answer to none of them.
+    else if (r.uses === REVIEW.uses && r.name !== REVIEW.name && [undefined, "review"].includes(r.with?.angle as string | undefined))
+      refused.push({ name: r.name, why: `${r.name}: the done-when review is the row named review; give this row another angle, or that name` });
     else rows.push(r);
   });
-  const reviews = (r: Row) => r.uses === REVIEW.uses && [undefined, "review"].includes(r.with?.angle as string | undefined);
-  if (!rows.some(reviews) && !rows.some(r => r.name === REVIEW.name)) rows.push(REVIEW);
+  if (!rows.some(r => r.name === REVIEW.name)) rows.push(REVIEW);
   return { rows, refused, hash: config.hash };
 }
 

@@ -25,7 +25,8 @@ calls those scripts keeps the 0.14 copy it has until then.
 - `loopkit doctor`: each connector and module's health, and each floor row with its module, triggers, mode and health.
 - Checks and reviews are floor rows of modules (`check`, `review`, `person-review`). `.loopkit/config.json` takes a
   `floor` list of rows, `{ name, uses, when, on, mode, with }`; the old `checks` list still reads, as `check` rows on
-  turn end and close, and a `review` row on close is implied unless a row already does the done-when review. One
+  turn end and close, and a `review` row on close is implied unless a row has that name (the done-when review is that
+  row's alone; a second row doing it is refused). One
   runner fires every row by the same rules: an unknown module, an unmet need, a throw or a run past its time is
   unchecked; a row that already judged what it would see now stands (the model review too: asking again on unchanged
   evidence, lines and decisions gives the judgement already there); a module returns a result and only loopkit writes
