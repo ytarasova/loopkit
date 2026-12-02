@@ -4,16 +4,18 @@ import { isRecord, type LkRecord } from "../core/records";
 const PREFIX = "refs/loopkit/items/";
 const FOCUS = "refs/worktree/loopkit/focus";
 const HEX = /^[0-9a-f]{40}([0-9a-f]{24})?$/;
-// Store commits carry a fixed identity, so pushing these refs never publishes the owner's; the actor is in each record's `by`.
-const AS = ["-c", "user.name=loopkit", "-c", "user.email=loopkit@example.invalid"];
+// Store commits carry a fixed identity, so pushing these refs never publishes the owner's; the actor is in each record's
+// `by`. It is set in the environment: git prefers GIT_AUTHOR_* and GIT_COMMITTER_* over any config, so a caller's
+// exported identity would otherwise win.
+const AS = ["env", ...["AUTHOR", "COMMITTER"].flatMap(w => [`GIT_${w}_NAME=loopkit`, `GIT_${w}_EMAIL=loopkit@example.invalid`])];
 
 /**
  * A Store in git refs, outside the working folder and the index. Each work item is a ref whose tip tree holds
  * records.jsonl and evidence/<hash> for unversioned evidence whose hash names a blob or tree in the repo.
  */
 export function gitRefsStore(proc: Proc): Store {
-  const git = async (args: string[], input?: string) => {
-    const r = await proc.run(["git", ...args], { input });
+  const git = async (args: string[], input?: string, env: string[] = []) => {
+    const r = await proc.run([...env, "git", ...args], { input });
     if (r.code !== 0) throw new Error(`git ${args.find(a => !a.startsWith("-") && !a.includes("="))}: ${r.stderr.trim()}`);
     return r.stdout;
   };
@@ -50,7 +52,7 @@ export function gitRefsStore(proc: Proc): Store {
     const root = [`100644 blob ${blob}\trecords.jsonl`];
     if (entries.length) root.push(`040000 tree ${(await git(["mktree"], entries.join("\n") + "\n")).trim()}\tevidence`);
     const tree = (await git(["mktree"], root.join("\n") + "\n")).trim();
-    const commit = (await git([...AS, "commit-tree", "--no-gpg-sign", tree, ...(tip ? ["-p", tip] : []), "-m", `loopkit: ${item}`])).trim();
+    const commit = (await git(["commit-tree", "--no-gpg-sign", tree, ...(tip ? ["-p", tip] : []), "-m", `loopkit: ${item}`], undefined, AS)).trim();
     await git(["update-ref", ref(item), commit, tip]);
   };
 

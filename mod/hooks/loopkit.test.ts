@@ -50,7 +50,7 @@ function fakeRepo(files: Record<string, string> = {}) {
   const proc: Proc = { async run(argv, opts = {}) {
     const [cmd, ...a] = argv;
     if (cmd === "git") return git(a.filter((x, i) => x !== "-c" && a[i - 1] !== "-c"), opts.input ?? "");
-    if (cmd === "env") return git(a.slice(2), "");
+    if (cmd === "env") return git(a.slice(a.indexOf("git") + 1), "");   // env VAR=value... git <args>
     if (cmd === "test") return out(a[0] === "-e" && a[1]!.slice(6) in files ? 0 : 1);
     if (cmd === "realpath") return out(0, a[0] === "." ? "/repo" : a[0]!);
     if (cmd === "cat") return out(0, files[a[0]!.slice(6)] ?? "");

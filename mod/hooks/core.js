@@ -43,10 +43,10 @@ var memoryStoreConnector = () => ({ name: "memory", kind: "store", check: async 
 var PREFIX = "refs/loopkit/items/";
 var FOCUS = "refs/worktree/loopkit/focus";
 var HEX = /^[0-9a-f]{40}([0-9a-f]{24})?$/;
-var AS = ["-c", "user.name=loopkit", "-c", "user.email=loopkit@example.invalid"];
+var AS = ["env", ...["AUTHOR", "COMMITTER"].flatMap((w) => [`GIT_${w}_NAME=loopkit`, `GIT_${w}_EMAIL=loopkit@example.invalid`])];
 function gitRefsStore(proc) {
-  const git = async (args, input) => {
-    const r = await proc.run(["git", ...args], { input });
+  const git = async (args, input, env = []) => {
+    const r = await proc.run([...env, "git", ...args], { input });
     if (r.code !== 0)
       throw new Error(`git ${args.find((a) => !a.startsWith("-") && !a.includes("="))}: ${r.stderr.trim()}`);
     return r.stdout;
@@ -94,7 +94,7 @@ function gitRefsStore(proc) {
     const tree = (await git(["mktree"], root.join(`
 `) + `
 `)).trim();
-    const commit = (await git([...AS, "commit-tree", "--no-gpg-sign", tree, ...tip ? ["-p", tip] : [], "-m", `loopkit: ${item}`])).trim();
+    const commit = (await git(["commit-tree", "--no-gpg-sign", tree, ...tip ? ["-p", tip] : [], "-m", `loopkit: ${item}`], undefined, AS)).trim();
     await git(["update-ref", ref(item), commit, tip]);
   };
   return {

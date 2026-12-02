@@ -126,6 +126,15 @@ test("git-refs: a store commit is by loopkit, not the repo's identity", async ()
   expect(repo.sh("git log -1 --format='%an <%ae>|%cn <%ce>' refs/loopkit/items/x")).toBe(`${LOOPKIT}|${LOOPKIT}`);
 });
 
+test("git-refs: a store commit is by loopkit even with GIT_AUTHOR_* and GIT_COMMITTER_* set", async () => {
+  const repo = await tempRepo();
+  const keys = ["GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL"] as const;
+  for (const k of keys) process.env[k] = k.endsWith("NAME") ? "Real Person" : "real@person.test";
+  try { await gitRefsStore(bunProc(repo.cwd)).append("x", [decision("d-1")]); }
+  finally { for (const k of keys) delete process.env[k]; }
+  expect(repo.sh("git log -1 --format='%an <%ae>|%cn <%ce>' refs/loopkit/items/x")).toBe(`${LOOPKIT}|${LOOPKIT}`);
+});
+
 test("git-refs: append works in a repo with no identity", async () => {
   const repo = await tempRepo();
   repo.sh("git config --unset user.name && git config --unset user.email && git config user.useConfigOnly true");
