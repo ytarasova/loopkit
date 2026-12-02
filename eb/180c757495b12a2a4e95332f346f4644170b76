@@ -1,0 +1,21 @@
+mod/hooks/loopkit.test.ts
+  s_92506c86bcef8d::t_696a55a11855fa 277-280
+mod/hooks/host.ts
+  s_92506c86bcef8d::t_617305f722af56 53-54
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "eb180c757495b12a2a4e95332f346f4644170b76",
+  "prompts": {},
+  "sessions": {
+    "s_92506c86bcef8d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c6473c54-1d84-46bc-a39f-21c91d3abab8",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
