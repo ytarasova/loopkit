@@ -126,8 +126,8 @@ model the accepted blueprint names, with its settings, never the model or settin
 cannot give the model tools or a budget no person granted. With no blueprint ever accepted, that review gives no verdict:
 `no blueprint accepted yet, so no model is set`. A module that runs a program (kind `check`) runs it only where a person
 drives loopkit: the Claude Code mod in your session, or `loopkit` at your terminal, each with no CI marker set (`CI`,
-`GITHUB_ACTIONS` and the like). Under `loopkit tick`, in CI, or through a call with no terminal (an agent's shell
-included), it is listed and not run: ``module lint (not yet accepted) would run `npm run lint`; accept the blueprint to
+`GITHUB_ACTIONS` and the like). Under `loopkit tick`, in CI, from an agent's shell (with a terminal or
+not), or through any call with no terminal, it is listed and not run: ``module lint (not yet accepted) would run `npm run lint`; accept the blueprint to
 run it``. A module whose program and settings are those of a module of the accepted blueprint runs everywhere: that program
 was accepted.
 

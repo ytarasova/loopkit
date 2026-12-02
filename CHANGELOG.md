@@ -113,7 +113,7 @@ calls those scripts keeps the 0.14 copy it has until then.
   accepted yet, so no model is set`). Nor does a caller that names no model fall back to the working file's. A module of
   the working blueprint that runs a program runs it only where a person drives loopkit (the mod in the owner's session, or a
   person's terminal, each with no CI marker set) or where the accepted blueprint runs the same program with the same settings; under
-  `loopkit tick`, CI or a call with no terminal it is listed, ``module lint (not yet accepted) would run `npm run lint`;
+  `loopkit tick`, CI, an agent's shell or a call with no terminal it is listed, ``module lint (not yet accepted) would run `npm run lint`;
   accept the blueprint to run it``, and counts for nothing.
 - Plain words. A reason an older loopkit stored with an internal name is shown in plain words
   (`model: agent-cli: no model configured` reads "no model is set"); the record is not rewritten. doctor's `lines
