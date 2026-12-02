@@ -1004,8 +1004,18 @@ function createLoopkit(ports, over = {}) {
     if (!rows.length)
       return none;
     const { whole, seen } = await wholeState(records, on);
-    const judged = [];
+    const standing = [], toRun = [];
     for (const row of rows) {
+      const last = seen && records.findLast((r) => r.kind === "judgement" && r.iteration === on && r.judge.kind === "check" && r.judge.name === row.name);
+      if (last && last.evidence.includes(seen.id) && last.floor === config.hash && last.status !== "unchecked")
+        standing.push(last);
+      else
+        toRun.push(row);
+    }
+    if (!toRun.length)
+      return { ...none, judged: standing };
+    const judged = [];
+    for (const row of toRun) {
       const start = ports.now().getTime();
       const read = ports.readers[row.tool];
       const why = read ? await needs(connectors.filter((c) => c.kind === "tool" && c.name === row.tool), ["tool"]) : undefined;
@@ -1035,14 +1045,14 @@ function createLoopkit(ports, over = {}) {
         ms: ports.now().getTime() - start
       });
     }
-    const kinds2 = [...seen ? [] : ["evidence"], ...rows.map(() => "judgement")];
+    const kinds2 = [...seen ? [] : ["evidence"], ...toRun.map(() => "judgement")];
     const out = await append(to, kinds2, (ids) => {
       const evidence = seen?.id ?? ids[0];
       const js = judged.map((j) => ({ ...j, evidence: [evidence], links: [evidence] }));
       return seen ? js : [{ kind: "evidence", iteration: on, what: "tree", address: whole.address, hash: whole.hash }, ...js];
     }, LOOPKIT);
     const fresh = out.filter((r) => r.kind === "judgement");
-    return { ...none, judged: fresh, fresh, records: [...records, ...out] };
+    return { ...none, judged: [...standing, ...fresh], fresh, records: [...records, ...out] };
   };
   const reviewing = async () => {
     const to = await item();
@@ -1272,6 +1282,8 @@ read it, then approve this version: loopkit item approve --version ${o.id}`);
     },
     async noteUsage(u) {
       const to = await item();
+      if (!(u.costUsd > 0))
+        return;
       await append(to, ["usage"], () => [{ kind: "usage", item: to, ...u }]);
     },
     state: async () => (await snapshot()).state,

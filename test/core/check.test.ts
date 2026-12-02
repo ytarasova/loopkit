@@ -16,12 +16,28 @@ test("turnEnd: a failing test returns findings, and none once fixed", async () =
   const checks = (await k.records()).filter(r => r.kind === "judgement");
   expect(checks.map(j => j.status)).toEqual(["findings", "clean"]);
 });
-test("turnEnd: the same findings are sent at most twice", async () => {
+test("turnEnd: the same findings on a changed working state are sent at most twice", async () => {
   const k = kit(); src(k);
   await k.lk.newItem("ask", ["one"]);
   k.world.run = FAIL;
-  const sent = [await k.lk.turnEnd(), await k.lk.turnEnd(), await k.lk.turnEnd()].map(r => r.send !== undefined);
+  const sent = [];
+  for (const v of ["2", "3", "4"]) { k.files.set("src/a.ts", v); sent.push((await k.lk.turnEnd()).send !== undefined); }
   expect(sent).toEqual([true, true, false]);
+});
+test("turnEnd: on an unchanged working state the check is not run again and nothing is written", async () => {
+  const k = kit(); src(k);
+  await k.lk.newItem("ask", ["one"]);
+  k.world.run = FAIL;
+  let runs = 0;
+  const run = k.proc.run;
+  k.proc.run = async (argv, opts) => (runs++, run(argv, opts));
+  expect((await k.lk.turnEnd()).send).toContain("adds two numbers");
+  const before = (await k.records()).length;
+  const again = await k.lk.turnEnd();
+  expect(again.send).toBeUndefined();
+  expect(again.status).toBe("loopkit: 0/1 delivered · 1 findings");
+  expect(runs).toBe(1);
+  expect((await k.records()).length).toBe(before);
 });
 test("turnEnd: the status counts delivered lines and open findings; none focused gives an empty status", async () => {
   const k = kit(); src(k);
@@ -29,7 +45,7 @@ test("turnEnd: the status counts delivered lines and open findings; none focused
   await k.lk.newItem("ask", ["one", "two"]);
   k.world.run = FAIL;
   expect((await k.lk.turnEnd()).status).toBe("loopkit: 0/2 delivered · 1 findings");
-  k.world.run = PASS;
+  k.world.run = PASS; k.files.set("src/a.ts", "fixed");
   expect((await k.lk.turnEnd()).status).toBe("loopkit: 0/2 delivered · 0 findings");
 });
 test("check: a judgement on unpinned changes says so", async () => {                          // P5
@@ -37,7 +53,7 @@ test("check: a judgement on unpinned changes says so", async () => {            
   await k.lk.newItem("ask", ["one"]);
   k.world.unpinned = "uncommitted changes";
   expect((await k.lk.check())[0]!.unpinned).toBe("uncommitted changes");
-  k.world.unpinned = undefined;
+  k.world.unpinned = undefined; k.files.set("src/a.ts", "committed");
   expect((await k.lk.check())[0]!.unpinned).toBeUndefined();
 });
 test("check: a check names the whole working state as its evidence and delivers no line", async () => {   // P16 groundwork
@@ -205,6 +221,7 @@ test("check: findings are capped at 50 lines plus how many more, each line cut a
   expect(j!.findings.at(-1)).toBe("and 10 more");
   expect(j!.findings[0]!.length).toBe(303);
   expect((await k.records()).find(r => r.id === j!.id)).toMatchObject({ findings: j!.findings });
+  k.files.set("src/a.ts", "2");
   expect((await k.lk.turnEnd()).send!.split("\n").length).toBeLessThan(60);
 });
 test("check: a row's timeoutMs is the run's limit", async () => {
@@ -220,6 +237,7 @@ test("check: the judgement keeps the kind of actor who started the run", async (
   const k = kit(); src(k);
   await k.lk.newItem("ask", ["one"]);
   expect((await k.lk.check())[0]!.startedBy).toBe("agent");
+  k.files.set("src/a.ts", "2");
   expect((await k.person.check())[0]!.startedBy).toBe("person");
 });
 test("config: when patterns: ** is any path, * any run without a slash", () => {
@@ -235,7 +253,7 @@ test("cli: check exits 0 clean, 1 findings, 2 unchecked", async () => {
   await k.lk.newItem("ask", ["one"]);
   const codes = [];
   for (const run of [PASS, FAIL, { code: 1, stdout: "", stderr: "", timedOut: true }]) {
-    k.world.run = run;
+    k.world.run = run; k.files.set("src/a.ts", String(codes.length));
     codes.push((await runCommand(k.lk, ["check"])).code);
   }
   expect(codes).toEqual([0, 1, 2]);
@@ -247,13 +265,16 @@ test("cli: findings outrank unchecked: two rows, one in findings and one uncheck
   await k.lk.newItem("ask", ["one"]);
   k.world.run = FAIL;
   expect((await runCommand(k.lk, ["check"])).code).toBe(1);
-  k.world.run = PASS;
+  k.world.run = PASS; k.files.set("src/a.ts", "fixed");
   expect((await runCommand(k.lk, ["check"])).code).toBe(2);
 });
 test("noteUsage: a turn's cost adds to the work item's numbers; none focused throws", async () => {
   const k = kit();
   await expect(k.lk.noteUsage({ tokens: 10, costUsd: 0.5 })).rejects.toThrow("no work item");
   await k.lk.newItem("ask", ["one"]);
+  const before = (await k.records()).length;
+  await k.lk.noteUsage({ tokens: 10, costUsd: 0 });
+  expect((await k.records()).length).toBe(before);   // a turn that cost nothing adds no record
   await k.lk.noteUsage({ tokens: 10, costUsd: 0.5 });
   expect((await k.records()).at(-1)).toMatchObject({ kind: "usage", tokens: 10, costUsd: 0.5 });
   expect((await k.lk.state()).numbers.costUsd).toBe(0.5);

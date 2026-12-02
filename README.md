@@ -25,6 +25,10 @@ and Bun. Repos with a UI also use `frontend-design`, `playwright` and
 /plugin install loopkit@loopkit
 ```
 
+The Claude Code mod is `/plugin install loopkit-mod@loopkit`. `/loopkit` acts as you, the person, only when you
+press Enter on it yourself. A link you click in the transcript counts as your own Enter too, so clicking a
+model-written `/loopkit item approve ...` approves as you: read the command before you click it.
+
 ## Git AI integration
 
 loopkit reads [Git AI](https://github.com/git-ai-project/git-ai) notes to say who wrote each commit added as evidence

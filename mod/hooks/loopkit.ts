@@ -19,13 +19,13 @@ const procOf = ($: $, cwd: string | undefined): Proc => ({
     }
   },
 });
-const runner = (proc: Proc): Connector => ({ name: "claude-code", kind: "process", async check() {
-  const r = await proc.run(["sh", "-c", "exit 0"]);
-  return r.code === 0 ? { ok: true, detail: "runs programs through the mod API" } : { ok: false, detail: `cannot run programs: ${r.stderr.trim()}` };
-} });
-// A line in <git common dir>/loopkit/mod.log: what the hooks did, for a mod that seems to do nothing. Never fails a hook.
-const log = (proc: Proc, line: string) => proc.run(["sh", "-c",
-  'd="$(git rev-parse --path-format=absolute --git-common-dir)/loopkit" && mkdir -p "$d" && cat >> "$d/mod.log"'],
+const runner = (proc: Proc): Connector => ({ name: "claude-code", kind: "process", check: async () => (r => r.code === 0
+  ? { ok: true, detail: "runs programs through the mod API" } : { ok: false, detail: `cannot run programs: ${r.stderr.trim()}` })(await proc.run(["sh", "-c", "exit 0"])) });
+// <git common dir>/loopkit: the mod's own files, outside the working folder, so a turn end changes nothing there.
+const own = async (proc: Proc) => `${(await proc.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"])).stdout.trim()}/loopkit`;
+// A line in mod.log there, its last 1000 lines kept: what the hooks did, for a mod that seems to do nothing. Never fails a hook.
+const log = (proc: Proc, line: string) => proc.run(["sh", "-c", 'd="$(git rev-parse --path-format=absolute --git-common-dir)/loopkit" && mkdir -p "$d" '
+  + '&& cat >> "$d/mod.log" && tail -n 1000 "$d/mod.log" > "$d/mod.log.tmp" && mv "$d/mod.log.tmp" "$d/mod.log"'],
   { input: `${new Date().toISOString()} ${line}\n` });
 // Splits /loopkit's argument text into words; "..." or '...' keeps spaces. ponytail: no escapes inside quotes.
 const words = (s: string) => [...s.matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)].map(m => m[1] ?? m[2] ?? m[3]!);
@@ -33,21 +33,25 @@ const words = (s: string) => [...s.matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)].map(m
 // Per load of the module: a reload starts them again.
 let folder: string | undefined;                         // the `folder` option: the git working folder, else the session's
 let brief: Promise<string | undefined> | undefined;     // the system prompt's brief, until the turn ends or /loopkit runs
-let spent: number | undefined;                          // the session's cost when last noted
 
 const loopkit = (proc: Proc, actor: Actor): Loopkit =>
   createLoopkit({ ...registry(proc, runner(proc)), proc, actor, now: () => new Date(), readers });
 const agent = async ($: $): Promise<Actor> => ({ kind: "agent", name: "claude-code", session: await $.session.id() });
-const cost = async ($: $) => (await $.session.usage()).cost?.usd;
-// Runs `work` only with a work item focused; anything it throws sets the error status and is logged. Not a git
-// folder is no work item.
-async function focused<T>($: $, work: (lk: Loopkit, proc: Proc) => Promise<T>): Promise<T | undefined> {
+// What this turn cost: the session's cost now, less what this session has noted on the item. Kept in the records, so a
+// reload loses nothing. ponytail: what the session spent before the item was focused, or on another item, lands here.
+async function turnCost($: $, proc: Proc, item: string) {
+  const session = await $.session.id(), now = (await $.session.usage()).cost?.usd ?? 0;
+  const { records } = await registry(proc, runner(proc)).store.read(item);
+  return Math.max(0, records.reduce((n, r) => n - (r.kind === "usage" && r.by.session === session ? r.costUsd : 0), now));
+}
+// Runs `work` only with a work item focused (not a git folder is none); what it throws sets the error status and is logged.
+async function focused<T>($: $, work: (lk: Loopkit, proc: Proc, item: string) => Promise<T>): Promise<T | undefined> {
   const proc = procOf($, folder);
-  const lk = loopkit(proc, await agent($));
   try {
+    const lk = loopkit(proc, await agent($));
     const f = await lk.focus().catch((e: Error) => /not a git repository/.test(e.message) ? {} as Focus : Promise.reject(e));
     if (!f.item) return undefined;
-    return await work(lk, proc);
+    return await work(lk, proc, f.item);
   } catch (e) {
     $.ui.status(ERROR);
     await log(proc, `error: ${(e as Error).message}`);
@@ -61,7 +65,6 @@ export const register: Register = (on, options) => {
   on("session.start", async ($, e, next) => {
     await $.command.register({ name: "loopkit", description: "loopkit commands on the focused work item (try: /loopkit brief)", argumentHint: "<command>" });
     await focused($, async (lk, proc) => {
-      spent = await cost($);
       const status = statusLine(await lk.state());
       $.ui.status(status);
       await log(proc, `session.start: core.js loaded; ${status}`);
@@ -83,17 +86,13 @@ export const register: Register = (on, options) => {
     const r = await next(e);
     if (e.agentId !== undefined) return r;   // a subagent's turn: its parent's turn end checks the work
     brief = undefined;
-    await focused($, async (lk, proc) => {
-      const start = Date.now();
-      if (e.usage) {
-        const u = e.usage, now = await cost($);
-        await lk.noteUsage({ tokens: u.input_tokens + u.output_tokens + u.cache_read_input_tokens + u.cache_creation_input_tokens,
-          costUsd: now !== undefined && spent !== undefined ? Math.max(0, now - spent) : 0 });
-        spent = now;
-      }
+    await focused($, async (lk, proc, item) => {
+      const start = Date.now(), u = e.usage;
+      if (u) await lk.noteUsage({ tokens: u.input_tokens + u.output_tokens + u.cache_read_input_tokens + u.cache_creation_input_tokens,
+        costUsd: await turnCost($, proc, item) });
       const { send, status } = await lk.turnEnd();
       if (send) $.prompt.submit({ text: send }).catch((x: Error) => log(proc, `prompt.submit refused: ${x.message}`));
-      await lk.report("html", ".loopkit/report.html");
+      await lk.report("html", `${await own(proc)}/report.html`);
       $.ui.status(status);
       await log(proc, `turn.complete: awaited ${Date.now() - start} ms; ${send ? "findings sent" : "nothing sent"}; ${status}`);
     });

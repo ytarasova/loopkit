@@ -20,12 +20,13 @@ test("cli: check from a terminal writes the same judgement the mod path writes",
   const lk = core.createLoopkit({ ...core.registry(proc, { name: "bun", kind: "process", check: async () => ({ ok: true, detail: "" }) }),
     store, proc, artifacts: core.gitArtifacts(proc, (v: string) => core.noteFor(proc, v)),
     model: { ask: async () => ({ text: "" }) }, now: () => new Date(), actor: AGENT, readers: core.readers });
-  await lk.check();
-  const all = (await store.read((await store.focus()).item!)).records;
-  const [a, b] = all.filter(r => r.kind === "judgement").map(j =>
-    ({ judge: j.judge, status: j.status, findings: j.findings, lines: j.lines, evidence: j.evidence, floor: j.floor, unpinned: j.unpinned }));
-  expect(a!.status).toBe("clean");
-  expect(b).toEqual(a);
+  const read = async () => (await store.read((await store.focus()).item!)).records;
+  const before = await read();
+  const fromCli = before.filter(r => r.kind === "judgement");
+  // The bundle computes the same working state and floor, so the terminal's judgement stands for it: no run, no record.
+  expect(await lk.check()).toEqual(fromCli);
+  expect(fromCli).toMatchObject([{ status: "clean" }]);
+  expect(await read()).toEqual(before);
 });
 
 test("mod: neither the hook module nor the bundle uses a process global", () => {

@@ -35,7 +35,7 @@ export type Loopkit = {
   // done-when line: it gates its iteration. No work item, no config, or no row to run gives [] and writes nothing.
   check(): Promise<Judgement[]>;
   turnEnd(): Promise<{ send?: string; status: string }>;   // runs check(); none focused: { status: "" }
-  noteUsage(u: { tokens: number; costUsd: number }): Promise<void>;   // what a turn of the agent cost, on the focused work item
+  noteUsage(u: { tokens: number; costUsd: number }): Promise<void>;   // what a turn of the agent cost, on the focused work item; nothing at no cost
   // The model's review of the evidence of the iteration and of every used iteration under it, judged against the ask
   // and the done-when lines. Nothing to review, no healthy model, a failed model or an answer not as asked: unchecked.
   modelReview(): Promise<Judgement>;
@@ -119,8 +119,18 @@ export function createLoopkit(ports: Ports, over: Focus = {}): Loopkit {
     const rows = parsed.checks.filter(r => r.when.some(p => changed.some(c => matches(p, c))));
     if (!rows.length) return none;
     const { whole, seen } = await wholeState(records, on);
-    const judged: Omit<Draft<Judgement>, "evidence">[] = [];
+    // A row already judged on this same working state under this same floor stands: it is not run again and nothing
+    // is written. An unchecked one runs again, since a tool installed or a timeout passed since can change it.
+    const standing: Judgement[] = [], toRun: typeof rows = [];
     for (const row of rows) {
+      const last = seen && records.findLast((r): r is Judgement => r.kind === "judgement" && r.iteration === on
+        && r.judge.kind === "check" && r.judge.name === row.name);
+      if (last && last.evidence.includes(seen.id) && last.floor === config.hash && last.status !== "unchecked") standing.push(last);
+      else toRun.push(row);
+    }
+    if (!toRun.length) return { ...none, judged: standing };
+    const judged: Omit<Draft<Judgement>, "evidence">[] = [];
+    for (const row of toRun) {
       const start = ports.now().getTime();
       const read = ports.readers[row.tool];
       // The tool connector is the one named as the row's tool.
@@ -139,14 +149,14 @@ export function createLoopkit(ports: Ports, over: Focus = {}): Loopkit {
         lines: [], extras: [], ...(whole.unpinned !== undefined && { unpinned: whole.unpinned }), floor: config.hash,
         startedBy: ports.actor.kind, ms: ports.now().getTime() - start });
     }
-    const kinds = [...(seen ? [] : ["evidence" as const]), ...rows.map(() => "judgement" as const)];
+    const kinds = [...(seen ? [] : ["evidence" as const]), ...toRun.map(() => "judgement" as const)];
     const out = await append<Evidence | Judgement>(to, kinds, ids => {
       const evidence = seen?.id ?? ids[0]!;
       const js = judged.map(j => ({ ...j, evidence: [evidence], links: [evidence] }));
       return seen ? js : [{ kind: "evidence", iteration: on, what: "tree", address: whole.address, hash: whole.hash }, ...js];
     }, LOOPKIT);
     const fresh = out.filter((r): r is Judgement => r.kind === "judgement");
-    return { ...none, judged: fresh, fresh, records: [...records, ...out] };
+    return { ...none, judged: [...standing, ...fresh], fresh, records: [...records, ...out] };
   };
 
   // The iteration acted on, the records, and the evidence a review of it reads.
@@ -360,6 +370,7 @@ export function createLoopkit(ports: Ports, over: Focus = {}): Loopkit {
     },
     async noteUsage(u) {
       const to = await item();
+      if (!(u.costUsd > 0)) return;   // a turn that cost nothing adds no record
       await append<Usage>(to, ["usage"], () => [{ kind: "usage", item: to, ...u }]);
     },
     state: async () => (await snapshot()).state,

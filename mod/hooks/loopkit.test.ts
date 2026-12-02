@@ -11,7 +11,7 @@ const PASS = " 1 pass\n 0 fail\n", FAIL = "(fail) adds two numbers [0.20ms]\n 0 
 
 function fakeRepo(files: Record<string, string> = {}) {
   const objects = new Map<string, string>(), refs = new Map<string, string>();
-  const world = { tests: PASS, calls: [] as string[][] };
+  const world = { tests: PASS, written: [] as string[] };
   let n = 0;
   const put = (text: string) => { const id = `o${++n}`; objects.set(id, text); return id; };
   const out = (code: number, stdout = "", stderr = "") => ({ code, stdout, stderr, timedOut: false });
@@ -27,6 +27,7 @@ function fakeRepo(files: Record<string, string> = {}) {
     if (c === "rev-parse --is-inside-work-tree") return out(0, "true");
     if (c === "rev-parse --show-toplevel --show-prefix --absolute-git-dir") return out(0, "/repo\n\n/repo/.git");
     if (c === "rev-parse --show-toplevel") return out(0, "/repo");
+    if (c === "rev-parse --path-format=absolute --git-common-dir") return out(0, "/repo/.git");
     if (c.startsWith("rev-parse -q --verify ")) { const r = refs.get(a[3]!.replace("^{commit}", "")); return r ? out(0, r) : out(1); }
     if (c.startsWith("cat-file blob ")) { const b = blob(a[2]!); return b === undefined ? out(128, "", "no such object") : out(0, b); }
     if (c === "hash-object -w --stdin") return out(0, put(input));
@@ -45,7 +46,6 @@ function fakeRepo(files: Record<string, string> = {}) {
     return out(1, "", `fake git: ${c}`);
   };
   const proc: Proc = { async run(argv, opts = {}) {
-    world.calls.push([...argv]);
     const [cmd, ...a] = argv;
     if (cmd === "git") return git(a.filter((x, i) => x !== "-c" && a[i - 1] !== "-c"), opts.input ?? "");
     if (cmd === "env") return git(a.slice(2), "");
@@ -53,6 +53,10 @@ function fakeRepo(files: Record<string, string> = {}) {
     if (cmd === "realpath") return out(0, a[0] === "." ? "/repo" : a[0]!);
     if (cmd === "cat") return out(0, files[a[0]!.slice(6)] ?? "");
     if (cmd === "bun") return a[0] === "--version" ? out(0, "1.3.0") : out(world.tests === PASS ? 0 : 1, world.tests);
+    if (cmd === "sh" && a[3] !== undefined) {   // a page written to a path: one in the working folder becomes a file there
+      world.written.push(a[3]);
+      if (!a[3].startsWith("/repo/.git/")) files[a[3].replace(/^\/repo\//, "")] = opts.input ?? "";
+    }
     if (cmd === "sh" || cmd === "rm") return out(0);
     return out(127, "", `${cmd}: not found`);
   } };
@@ -114,13 +118,25 @@ test("mod: turn.complete submits findings from a failing test, and nothing once 
   expect(seen.submitted).toHaveLength(1);
 });
 
-test("mod: the same findings are submitted at most twice", async ($, on) => {
+test("mod: on an unchanged working state the findings are submitted once and the tests run once", async ($, on) => {
   const repo = fakeRepo({ ".loopkit/config.json": FLOOR, "src/a.ts": "1" });
   const seen = engine(on, repo);
   await outside(repo).newItem("ask", ["one"]);
   repo.world.tests = FAIL;
   for (let i = 0; i < 3; i++) await $.turn.complete(turn);
-  expect(seen.submitted).toHaveLength(2);
+  expect(seen.submitted).toHaveLength(1);
+  expect(seen.runs.filter(r => r.join(" ") === "bun test")).toHaveLength(1);
+});
+
+test("mod: a turn end leaves the working folder as it was; the page goes beside mod.log", async ($, on) => {
+  const repo = fakeRepo({ ".loopkit/config.json": FLOOR, "src/a.ts": "1" });   // nothing here ignores .loopkit/
+  engine(on, repo);
+  await outside(repo).newItem("ask", ["one"]);
+  const status = async () => (await repo.proc.run(["git", "status", "--porcelain", "-z"])).stdout;
+  const before = await status();
+  await $.turn.complete(turn);
+  expect(await status()).toBe(before);
+  expect(repo.world.written).toEqual(["/repo/.git/loopkit/report.html"]);
 });
 
 test("mod: with no focused work item no hook runs a process or prints", async ($, on) => {   // Review Focus
@@ -155,7 +171,9 @@ test("mod: the status line shows delivered over total after each turn", async ($
   await outside(repo, PERSON).personReview([], ["d1"]);
   await $.turn.complete(turn);
   expect(seen.status.at(-1)).toBe("loopkit: 1/2 delivered · 0 findings");
-  expect((await records(repo)).find(r => r.kind === "usage")).toMatchObject({ tokens: 120 });
+  expect((await records(repo)).filter(r => r.kind === "usage")).toMatchObject([{ tokens: 120, costUsd: 0.25 }]);
+  await $.turn.complete(turn);   // the session's cost has not moved: this turn cost nothing and adds no usage
+  expect((await records(repo)).filter(r => r.kind === "usage")).toHaveLength(1);
 });
 
 test("mod: /loopkit from the owner is recorded as a person; anything else as an agent", async ($, on) => {
