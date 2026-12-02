@@ -18,7 +18,8 @@ export type ViewIteration = { id: string; title: string; at: string; by: Who; pa
   closed?: { id: string; as: "done" | "not-used"; why?: string; at: string; by: Who };
   judgements: string[]; evidence: string[] };   // every one recorded on it, oldest first
 export type View = {
-  outcome: { item: string; version: string; ask: string; approved: boolean; done: boolean; delivered: number; total: number };
+  outcome: { item: string; version: string; ask: string; approved: boolean; done: boolean; delivered: number; total: number;
+    versions: { id: string; at: string; by: Who; approved: boolean; why?: string }[] };   // every version, oldest first
   // per line, the latest model and person judgement per iteration that speak to it since its text was set; `by` decides
   lines: { id: string; text: string; status: State["lines"][number]["status"]; by?: string; judgements: string[] }[];
   iterations: ViewIteration[];          // oldest first; the first is the root
@@ -26,6 +27,7 @@ export type View = {
   evidence: ViewEvidence[];             // oldest first
   decisions: { id: string; at: string; by: Who; about: string; what: string; why?: string; links: string[] }[];   // oldest first
   withdrawals: State["withdrawals"];    // usage cost taken back, oldest first: by whom, how much, why, when
+  usage: { id: string; at: string; by: Who; tokens: number; costUsd: number; corrects?: string; why?: string; withdrawn: boolean }[];   // oldest first
   needsYou: string[]; offCourse: State["offCourse"]; findings: State["findings"];
   look: string[];                       // evidence to look at again: stale, judged unpinned, provenance in conflict
   numbers: {
@@ -74,7 +76,8 @@ export function view(state: State, records: LkRecord[]): View {
   let cost = 0;
   const withdrawn = new Set(state.withdrawals.map(w => w.corrects));
   return {
-    outcome: { item: o.item, version: o.id, ask: o.ask, approved: o.approved, done: state.done, delivered: n.delivered, total: n.total },
+    outcome: { item: o.item, version: o.id, ask: o.ask, approved: o.approved, done: state.done, delivered: n.delivered, total: n.total,
+      versions: records.flatMap(r => r.kind === "outcome" ? [{ id: r.id, at: r.at, by: who(r.by), approved: r.approved, ...(r.why !== undefined && { why: r.why }) }] : []) },
     lines: state.lines.map(l => ({ id: l.line.id, text: l.line.text, status: l.status, ...(l.by && { by: l.by }), judgements: l.speak })),
     iterations: state.iterations.map(({ iteration: i, closed, used, own, status, children }) => ({
       id: i.id, title: i.title, at: i.at, by: who(i.by), parents: i.parents, ...(i.alternativeTo && { alternativeTo: i.alternativeTo }),
@@ -95,6 +98,8 @@ export function view(state: State, records: LkRecord[]): View {
     }),
     decisions: state.decisions.map(d => ({ id: d.id, at: d.at, by: who(d.by), about: d.about, what: d.what, ...(d.why !== undefined && { why: d.why }), links: d.links })),
     withdrawals: state.withdrawals,
+    usage: records.flatMap(r => r.kind === "usage" ? [{ id: r.id, at: r.at, by: who(r.by), tokens: r.tokens, costUsd: r.costUsd,
+      ...(r.corrects !== undefined && { corrects: r.corrects }), ...(r.why !== undefined && { why: r.why }), withdrawn: withdrawn.has(r.id) }] : []),
     needsYou: state.needsYou, offCourse: state.offCourse, findings: state.findings, look,
     numbers: {
       outcome: { delivered: n.delivered, total: n.total, label: done(n.delivered, n.total) },

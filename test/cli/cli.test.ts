@@ -1,5 +1,5 @@
 import { afterAll, expect, test } from "bun:test";
-import { mkdtempSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { removeTempRepos, tempRepo } from "../support/repo";
@@ -56,4 +56,39 @@ test("cli: through a pipe, brief, report and report --summary print the plain te
       expect(out).not.toContain("\x1b");
       expect(out).toBe(`${(await runCommand(repoKit(repo.cwd), args)).text}\n`);
     }
+}, 60000);
+
+test("cli: at a terminal, paths and the status line link into the served page; no server, or a pipe, draws no link", async () => {
+  const repo = await tempRepo();
+  const env = { ...process.env, LOOPKIT_ACTOR: "agent", TERM: "xterm-256color" } as Record<string, string | undefined>;
+  delete env.NO_COLOR;
+  Bun.spawnSync(["bun", CLI, "item", "new", "--ask", "links", "--done", "one"], { cwd: repo.cwd, env });
+  Bun.spawnSync(["bun", CLI, "iter", "start", "part"], { cwd: repo.cwd, env });
+  // The CLI at a terminal (a pty from script), awaited so the page server below can answer it meanwhile.
+  const atTerminal = async () => {
+    const cmd = ["bun", CLI, "show", "1.1"];
+    const argv = process.platform === "darwin" ? ["script", "-q", "/dev/null", ...cmd] : ["script", "-qec", cmd.join(" "), "/dev/null"];
+    const p = Bun.spawn(argv, { cwd: repo.cwd, env, stdin: Bun.file("/dev/null"), stdout: "pipe" });
+    const out = await new Response(p.stdout).text();
+    await p.exited;
+    return out;
+  };
+  const OSC8 = "\x1b]8;;";
+  expect(await atTerminal()).not.toContain(OSC8);                       // no serve.json: plain text
+  const token = crypto.randomUUID();
+  const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: req =>
+    new URL(req.url).pathname === `/${token}/report.html` ? new Response("page") : new Response("no", { status: 404 }) });
+  mkdirSync(`${repo.cwd}/.git/loopkit`, { recursive: true });
+  writeFileSync(`${repo.cwd}/.git/loopkit/serve.json`, JSON.stringify({ port: server.port, token, pid: process.pid }));
+  try {
+    const page = `http://127.0.0.1:${server.port}/${token}/report.html`;
+    const out = await atTerminal();
+    expect(out).toContain(`${OSC8}${page}#1\x1b\\`);                   // the path of its parent, under Up
+    expect(out).toContain(`${OSC8}${page}#done-when\x1b\\`);           // the status line's part
+    expect(out).not.toContain("file://");
+    const piped = Bun.spawnSync(["bun", CLI, "show", "1.1"], { cwd: repo.cwd, env }).stdout.toString();
+    expect(piped).not.toContain("\x1b");                                 // not a terminal: no link, no escape
+    expect(piped).toStartWith("1.1 part");
+  } finally { server.stop(true); }
+  expect(await atTerminal()).not.toContain(OSC8);                       // serve.json left by a server that is gone: no link
 }, 60000);

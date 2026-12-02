@@ -11,7 +11,7 @@ import { capped, matches, parseConfig, prompt, readReview, REVIEW_CHARS, reviewP
 import { changed, current, firstLines, itemId, requirePerson, show, slug, type Change } from "./outcome";
 import type { Focus, Ports } from "./ports";
 import { newId, type Actor, type Close, type Decision, type Evidence, type Iteration, type Judgement, type LkRecord, type Outcome, type Usage } from "./records";
-import { judgeName, LINE, VERIFIED } from "./words";
+import { judgeName, LINE, notAPath, VERIFIED } from "./words";
 
 type Draft<R extends LkRecord> = Omit<R, "id" | "at" | "by" | "links"> & { links?: string[] };
 // Check and model judgements are recorded by loopkit, from what the judge returned.
@@ -437,7 +437,7 @@ export function createLoopkit(ports: Ports, over: Focus = {}): Loopkit {
     async open(path) {
       const { records: stored } = await store.read(await item());
       const id = resolve(stored, path);
-      if (id === undefined) throw new Error(`${path} is not a path: try 1, 1.2, 1.2.e1, o1 or d1`);
+      if (id === undefined) throw new Error(notAPath(path));
       const { records, state, focused } = await shownSnapshot();
       const screen = pathScreen(state, records, paths(stored).get(id) ?? id);
       return { text: plain(screen), screen: { ...screen, status: statusFacts(state, records, focused) } };

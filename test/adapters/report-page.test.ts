@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { reportPage } from "../../src/adapters/report-page";
 import { runCommand } from "../../src/core/commands";
+import { paths } from "../../src/core/paths";
 import { view } from "../../src/core/view";
 import { everyState } from "../support/fixture";
 import { kit, says } from "../support/kit";
@@ -76,7 +77,7 @@ test.skipIf(!CHROME)("page: the script runs in a browser and draws the outcome, 
   expect(dom).toContain('id="done-when"');
   expect(dom).toContain('id="numbers"');
   expect(dom).toContain('id="needs-you"');
-  expect(dom.match(/id="lk-line-d\d+"/g)?.length).toBe(JSON.parse(scripts(page)[0]!.body).lines.length);
+  expect(dom.match(/<details id="d\d+"/g)?.length).toBe(JSON.parse(scripts(page)[0]!.body).lines.length);   // each line by its path
   expect(log).not.toMatch(/Uncaught|TypeError|ReferenceError/);
 }, 90000);
 
@@ -90,42 +91,40 @@ test("page: the status line's anchors are there, and a link into the page opens 
   expect(JSON.parse(scripts(page)[0]!.body).words).toEqual(JSON.parse(JSON.stringify(VOCABULARY)));   // the labels' words
 });
 
-test.skipIf(!CHROME)("page: each segment of a deep path is a link that opens its own prefix, and every thing with a path has an anchor", async () => {
+test.skipIf(!CHROME)("page: every thing with a path opens from #<path> on its own element; each segment of a deep path opens exactly that prefix", async () => {
   const k = await everyState({ page: reportPage });
   await k.lk.decide("1.3.e1", "keep this commit", "it is the one reviewed");     // a decision about evidence: 1.3.e1.k1
+  await k.lk.noteUsage({ tokens: 10, costUsd: 1 });                              // usage records: 1.u1, 1.u2
+  await k.lk.noteUsage({ tokens: 0, costUsd: 0, corrects: "1.u1", why: "charged twice" });
+  await k.lk.modelReview();                                                      // 1.4's first review no longer counts
+  await k.lk.changeOutcome({ add: ["a fifth line"] }, "found late");             // a second outcome version: o2
+  const records = await k.records();
+  const all = [...paths(records).values(), ...(await k.lk.outcome()).lines.map(l => l.id)];
+  for (const kind of ["outcome", "iteration", "evidence", "judgement", "close", "decision", "usage"])   // every record kind is here
+    expect(records.some(r => r.kind === kind)).toBe(true);
   const page = await k.lk.report("html");
-  // After the page draws, a script clicks each segment of the decision's path in turn and notes what each opened: the
-  // element scrolled to and the iteration selected in the panel.
+  // After the page draws, a script opens each path and notes the element scrolled to; then clicks each segment of the
+  // decision's path in turn and notes the same.
   const probe = `<script>(function () {
-    var log = [], scrolled = "";
+    var scrolled = null;
     Element.prototype.scrollIntoView = function () { scrolled = this.id; };
-    var code = document.querySelector('#decisions code.path[data-path="1.3.e1.k1"]');
-    code.querySelectorAll("a").forEach(function (a) {
-      a.click();
-      var cur = document.querySelector('[aria-current="true"]');
-      log.push([a.textContent, a.getAttribute("href"), location.hash, scrolled, cur ? cur.id : ""]);
+    var opened = ${JSON.stringify(all)}.map(function (p) {
+      history.replaceState(null, "", "#" + p); scrolled = null; dispatchEvent(new HashChangeEvent("hashchange"));
+      return [p, scrolled];
     });
-    var anchors = JSON.parse(document.getElementById("lk-data").textContent);
-    var ids = [].concat(anchors.iterations, anchors.judgements, anchors.evidence, anchors.decisions, anchors.lines).map(function (x) { return x.id; })
-      .concat(anchors.iterations.filter(function (i) { return i.closed; }).map(function (i) { return i.closed.id; }), [anchors.outcome.version]);
-    var missing = ids.filter(function (p) { history.replaceState(null, "", "#" + p); scrolled = ""; dispatchEvent(new HashChangeEvent("hashchange")); return !scrolled; });
-    document.body.setAttribute("data-probe", JSON.stringify({ log: log, missing: missing, opened: ids.length, text: code.textContent }));
+    var code = document.querySelector('#decisions code.path[data-path="1.3.e1.k1"]'), clicked = [];
+    code.querySelectorAll("a").forEach(function (a) { scrolled = null; a.click(); clicked.push([a.textContent, location.hash, scrolled]); });
+    document.body.setAttribute("data-probe", JSON.stringify({ opened: opened, clicked: clicked, text: code.textContent }));
   })();</script>`;
   const dir = mkdtempSync(join(tmpdir(), "loopkit-page-")), file = join(dir, "report.html");
   writeFileSync(file, page.replace("</body>", `${probe}</body>`));
   const r = Bun.spawnSync([CHROME!, "--headless", "--disable-gpu", "--no-first-run", "--enable-logging=stderr", "--v=0",
     `--user-data-dir=${join(dir, "profile")}`, "--dump-dom", `file://${file}`], { timeout: 60000 });
   rmSync(dir, { recursive: true, force: true });
-  const dom = r.stdout.toString();
-  const got = JSON.parse(/data-probe="([^"]*)"/.exec(dom)![1]!.replace(/&quot;/g, '"').replace(/&amp;/g, "&"));
+  const got = JSON.parse(/data-probe="([^"]*)"/.exec(r.stdout.toString())![1]!.replace(/&quot;/g, '"').replace(/&amp;/g, "&"));
+  expect(all.length).toBeGreaterThan(25);
+  expect(got.opened).toEqual(all.map(p => [p, p]));                    // each lands on its own element, never a prefix
   expect(got.text).toBe("1.3.e1.k1");
-  expect(got.opened).toBeGreaterThan(20);
-  expect(got.missing).toEqual([]);                                    // every iteration, judgement, evidence, decision, line, close and the outcome opens
-  expect(got.log).toEqual([
-    ["1", "#1", "#1", "iterations", "lk-it-1"],                      // the root, in the iterations panel
-    ["3", "#1.3", "#1.3", "iterations", "lk-it-1_3"],                // the part
-    ["e1", "#1.3.e1", "#1.3.e1", "1.3.e1", "lk-it-1_3"],             // its evidence, in the part's panel
-    ["k1", "#1.3.e1.k1", "#1.3.e1.k1", "1.3.e1.k1", "lk-it-1_3"],   // the decision about it
-  ]);
+  expect(got.clicked).toEqual([["1", "#1", "1"], ["3", "#1.3", "1.3"], ["e1", "#1.3.e1", "1.3.e1"], ["k1", "#1.3.e1.k1", "1.3.e1.k1"]]);
   expect(r.stderr.toString()).not.toMatch(/Uncaught|TypeError|ReferenceError/);
 }, 90000);

@@ -416,7 +416,7 @@ test("mod: /loopkit speaks in paths; each segment of a path in its output row li
   await $.turn.complete(turn);                                         // the page is written: links have somewhere to go
   const r = await $.command.run({ command: "loopkit", args: "show 1.1", presentation: { isFullscreen: false, columns: 100 } } as never);
   expect(r.text).toContain("1.1.e1 file spec.md");
-  expect(r.text).not.toMatch(/\b[oiecjdu]-[a-z0-9]+-\d+-[a-z0-9]{2}\b/);   // never a stored id
+  expect(r.text).not.toMatch(/\b[oiecjdu]-[a-z0-9]+-\d+(?:-[a-z0-9]{2})?\b/);   // never a stored id: the core tests' STORED shape
   const ui = await $.ui.mount({ plugin: "loopkit-mod", component: "CommandOutput", requestId: "p1", surface: "terminal",
     props: { command: "loopkit", args: "show 1.1", text: r.text!, isErrored: false } } as never);
   const page = `http://127.0.0.1:4321/${TOKEN}/report.html`;

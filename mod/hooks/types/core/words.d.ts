@@ -104,8 +104,25 @@ export declare const removedCharge: (w: {
 export declare const overLimit: (charged: number, limit: number) => string;
 /** Unasked work a review found on an iteration, for Needs you: one question an iteration, answered by the owner's decision. */
 export declare const unasked: (where: string, id: string, n: number) => string;
+/**
+ * What a decision is about, said only where its path does not already say it: "" for 1.12.e20.k1 about 1.12.e20,
+ * " about floor" for 1.k1 about the floor. The one place a decision names what it is about.
+ */
+export declare const aboutPart: (id: string, about: string) => string;
+/** A decision as the brief and the report list it: its path, what it is about where the path does not say, why, by whom. */
+export declare const decisionLine: (d: {
+    id: string;
+    about: string;
+    what: string;
+    why?: string;
+    by: {
+        name: string;
+    };
+}) => string;
 /** An agent's decision, for Needs you: the command the owner answers it with comes before its text, which may be cut. */
 export declare const agentDecision: (id: string, by: string, about: string, what: string) => string;
+/** The floor's config changed since its checks last ran, for Needs you, with the command that answers it. */
+export declare const FLOOR_CHANGED = "the floor changed; the owner answers with loopkit decide floor <what> --why <text>";
 /** The same findings three judgements running, as off course says it. */
 export declare const sameFailure: (where: string, judge: string) => string;
 /** Where a thing sits in the work item, and how to open it: a record's id as a person sees it (paths.ts derives it). */
@@ -113,6 +130,46 @@ export declare const PATH_WORD: {
     readonly word: "path";
     readonly means: "where a thing sits in the work item, and how to open it";
     readonly shownAs: "1.12.e20";
+};
+/** A path that names nothing, with the nearest prefix that does (or the root when none does). */
+export declare const noPath: (path: string, near?: string, root?: string) => string;
+/** An input to `show` that is not a path at all. */
+export declare const notAPath: (x: string) => string;
+/** What a thing is, as `loopkit show` names it. */
+export declare const KIND: {
+    readonly outcome: "outcome version";
+    readonly iteration: "iteration";
+    readonly close: "close";
+    readonly evidence: "evidence";
+    readonly judgement: "judgement";
+    readonly decision: "decision";
+    readonly usage: "usage record";
+    readonly line: "done-when line";
+};
+/** `loopkit show`'s blocks, and the labels of a thing's details. */
+export declare const SHOW: {
+    readonly up: "Up";
+    readonly details: "Details";
+    readonly parts: "Parts";
+    readonly setBy: "set by";
+    readonly under: "under";
+    readonly alternativeTo: "alternative to";
+    readonly started: "started";
+    readonly address: "address";
+    readonly hash: "hash";
+    readonly version: "version";
+    readonly note: "note";
+    readonly provenance: "provenance";
+    readonly unchecked: "unchecked";
+    readonly extra: "extra";
+    readonly evidence: "evidence";
+    readonly by: "by";
+    readonly about: "about";
+    readonly why: "why";
+    readonly links: "links";
+    readonly corrects: "corrects";
+    readonly ask: "ask";
+    readonly token: "token";
 };
 /** The status words the page draws its labels from, through the view. */
 export declare const VOCABULARY: {

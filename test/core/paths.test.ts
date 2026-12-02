@@ -6,6 +6,7 @@ import { reportPage } from "../../src/adapters/report-page";
 import { ansi, render } from "../../src/adapters/terminal";
 import { everyState } from "../support/fixture";
 import { kit, says } from "../support/kit";
+import * as W from "../../src/core/words";
 
 /** A graph with a join, an alternative closed not used, evidence, judgements, closes and decisions about each kind. */
 async function graph() {
@@ -108,4 +109,32 @@ test("outputs: no command that prints records shows a stored id, as text, as a s
   outs.push(JSON.stringify(end), JSON.stringify(await k.lk.status()), k.world.written.get(".loopkit/report.html")!);
   expect(outs.join("\n")).toContain("1.3.e1");                        // the paths are there
   expect(outs.join("\n").match(STORED) ?? []).toEqual([]);
+});
+
+test("show: a join is a part of every parent, by its one path; walking down from either parent reaches it", async () => {
+  const g = await graph();
+  const parts = async (p: string) => (await runCommand(g.k.lk, ["show", p])).screen!.blocks.find(b => b.title === W.SHOW.parts)!.rows.map(r => r.cols![0]);
+  expect(await parts("1.1")).toContain("1.1.3");                       // under its first parent, where it is numbered
+  expect(await parts("1.2")).toContain("1.1.3");                       // and under its other parent, by the same path
+  const shown = (await runCommand(g.k.lk, ["show", "1.1.3"])).text;
+  expect(shown).toContain(`${W.SHOW.under} 1.1, 1.2`);
+});
+
+test("decisions: what one is about is said only where its path does not say it, in Needs you, the brief and the report", async () => {
+  const g = await graph(), brief = (await runCommand(g.k.lk, ["brief"])).text, report = (await runCommand(g.k.lk, ["report"])).text;
+  expect(brief).toContain("decision 1.1.e1.k1 by fixture-agent, for the owner to confirm or overturn (loopkit decide 1.1.e1.k1 confirm --why <text>)");
+  expect(brief).toContain("decision 1.k1 by fixture-agent about floor, for the owner");
+  for (const text of [brief, report]) {
+    expect(text).toContain("- 1.1.e1.k1: replaces an earlier commit; why: amended (by fixture-agent)");
+    expect(text).toContain("- 1.k1 about floor: the floor is right; why: checked (by fixture-agent)");
+    expect(text).not.toMatch(/1\.1\.e1\.k1 about 1\.1\.e1|by fixture-agent about 1\.1\.e1\b/);
+  }
+  expect(W.FLOOR_CHANGED).toContain("loopkit decide floor <what> --why <text>");   // Needs you names the command, as every row does
+});
+
+test("commands: output that names a record is never shown with its stored id; output that names none still goes out", async () => {
+  const g = await graph();
+  const broken = { ...g.k.lk, shown: () => Promise.reject(new Error("store unreadable")) } as typeof g.k.lk;
+  await expect(runCommand(broken, ["iter", "list"])).rejects.toThrow("store unreadable");
+  expect((await runCommand(broken, ["doctor"])).code).toBe(0);
 });

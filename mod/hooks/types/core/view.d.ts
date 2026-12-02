@@ -78,6 +78,13 @@ export type View = {
         done: boolean;
         delivered: number;
         total: number;
+        versions: {
+            id: string;
+            at: string;
+            by: Who;
+            approved: boolean;
+            why?: string;
+        }[];
     };
     lines: {
         id: string;
@@ -99,6 +106,16 @@ export type View = {
         links: string[];
     }[];
     withdrawals: State["withdrawals"];
+    usage: {
+        id: string;
+        at: string;
+        by: Who;
+        tokens: number;
+        costUsd: number;
+        corrects?: string;
+        why?: string;
+        withdrawn: boolean;
+    }[];
     needsYou: string[];
     offCourse: State["offCourse"];
     findings: State["findings"];

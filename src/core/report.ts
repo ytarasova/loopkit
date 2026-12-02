@@ -3,7 +3,7 @@ import { lineWord, trace, type State } from "./derive";
 import type { LkRecord } from "./records";
 import { progress } from "./screen";
 import { numberRows, view } from "./view";
-import { approved, done, TITLE } from "./words";
+import { approved, decisionLine, done, TITLE } from "./words";
 
 type Item = { text: string; depth: number };
 type Section = { title: string; quote?: string; items: Item[]; pre?: string };
@@ -18,9 +18,7 @@ const short = (t: string) => t.length > 240 ? `${t.slice(0, 239)}…` : t;
 function sections(state: State, records: LkRecord[]): Section[] {
   const o = state.outcome, n = state.numbers, { findings, look } = attention(state, records);
   const pos = new Map(records.map((r, i) => [r.id, i]));
-  // A decision's path names what it is about when that is a record or a line; else the text says.
-  const decided = [...state.decisions.map(d => ({ id: d.id,
-    text: `${d.id}${d.id.startsWith(`${d.about}.`) ? "" : ` about ${d.about}`}: ${d.what}; why: ${d.why ?? "(none given)"} (by ${d.by.name})` })),
+  const decided = [...state.decisions.map(d => ({ id: d.id, text: decisionLine(d) })),
     ...state.withdrawals.map(w => ({ id: w.id, text: withdrew(w) }))].sort((a, b) => pos.get(b.id)! - pos.get(a.id)!);
   return [
     { title: `Outcomes: ${done(n.delivered, n.total)}`, quote: o.ask,

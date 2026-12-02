@@ -69,7 +69,8 @@ export declare function iterationsScreen(state: State): Screen;
 export declare function reportScreen(state: State, records: LkRecord[], focused?: string): Screen;
 /**
  * One thing by its path, from records whose ids are paths: what it is, the path up to its parent, its details, and its
- * parts (whatever sits directly under its path), each part's path in its own column so the person can walk down.
+ * parts (whatever sits directly under its path, and a join of which it is a later parent, by the join's one path),
+ * each part's path in its own column so the person can walk down. Every word is the vocabulary's (words.ts).
  */
 export declare function pathScreen(state: State, records: LkRecord[], path: string): Screen;
 /** A screen as plain text, for a pipe: the title, the meta, each block with its rows; marks as their words are already in the text. */

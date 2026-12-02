@@ -3,6 +3,7 @@
 // <thing>.<letter><n>, an outcome version o<n>, a done-when line d<n>; n counts in record order, so an existing
 // record's path never changes as records are added.
 import type { LkRecord } from "./records";
+import { noPath } from "./words";
 
 /** A stored id: `${kind[0]}-${base36 ms}-${n}-${two random base36}` (records.ts); the first records had no random part. */
 export const STORED = /\b[oiecjdu]-[a-z0-9]+-\d+(?:-[a-z0-9]{2})?\b/g;
@@ -49,7 +50,7 @@ export function resolve(records: LkRecord[], input: string): string | undefined 
   let near: string | undefined;
   for (let n = parts.length - 1; n > 0 && !near; n--) if (known.has(parts.slice(0, n).join("."))) near = parts.slice(0, n).join(".");
   const root = records.find(r => r.kind === "iteration" && !r.parents.length);
-  throw new Error(`no ${input} in this work item; the nearest that exists is ${near ?? `none: the root is ${root ? map.get(root.id) : "not recorded"}`}`);
+  throw new Error(noPath(input, near, root && map.get(root.id)));
 }
 
 /** `x` (plain data) with every stored id these paths know replaced by its path, in any string value: a field or a text. */

@@ -1,9 +1,9 @@
 #!/usr/bin/env bun
-import { existsSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { actorFrom } from "./adapters/actor";
 import { readers } from "./adapters/checks";
 import { bunProc, bunProcConnector } from "./adapters/proc-bun";
-import { ansi, clean, fileUrl, render } from "./adapters/terminal";
+import { ansi, clean, render } from "./adapters/terminal";
 import { recordsNothing, runCommand } from "./core/commands";
 import { createLoopkit } from "./core/index";
 import { registry } from "./registry";
@@ -17,6 +17,22 @@ async function personName(proc: ReturnType<typeof bunProc>): Promise<string> {
   }
   if (!login || login.includes("@")) throw new Error("loopkit: set LOOPKIT_NAME to your name (not an email), or log in with `gh auth login`");
   return login;
+}
+
+/**
+ * The report page as the mod's server serves it on 127.0.0.1 (mod/serve/serve.ts writes its port and token to
+ * <git common dir>/loopkit/serve.json), when that server answers; else undefined.
+ */
+async function servedPage(proc: ReturnType<typeof bunProc>): Promise<string | undefined> {
+  try {
+    const dir = (await proc.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"])).stdout.trim();
+    const s = JSON.parse(readFileSync(`${dir}/loopkit/serve.json`, "utf8")) as { port: unknown; token: unknown };
+    if (!Number.isInteger(s.port) || typeof s.token !== "string" || !/^[0-9a-f-]{36}$/.test(s.token)) return undefined;
+    const url = `http://127.0.0.1:${s.port}/${s.token}/report.html`;
+    return (await fetch(url, { method: "HEAD", signal: AbortSignal.timeout(800) })).ok ? url : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 try {
@@ -37,9 +53,9 @@ try {
   const env = process.env;
   if (screen && process.stdout.isTTY) {
     const color = !env.NO_COLOR && !args.includes("--no-color") && env.TERM !== "dumb";
-    // The report page the mod writes beside its log, where there is one: each segment of a path links into it.
-    const dir = color ? (await proc.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"])).stdout.trim() : "";
-    const page = dir && existsSync(`${dir}/loopkit/report.html`) ? fileUrl(`${dir}/loopkit/report.html`) : undefined;
+    // Links (each segment of a path, each part of the status line) go into the served page only: escapes are drawn
+    // (color) and a server answers. Without one the screen is plain text: a file:// link does not open in every terminal.
+    const page = color ? await servedPage(proc) : undefined;
     console.log(ansi(render(screen, { width: process.stdout.columns || 100, now: Date.now(), ...(page && { page }),
       charset: env.LOOPKIT_CHARSET === "ascii" ? "ascii" : "unicode" }), color));
   } else console.log(process.stdout.isTTY ? clean(text) : text);

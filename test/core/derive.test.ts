@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { runCommand } from "../../src/core/commands";
 import { derive, lineWord, trace } from "../../src/core/derive";
 import { judgeName } from "../../src/core/words";
+import * as W from "../../src/core/words";
 import type { Evidence, LkRecord } from "../../src/core/records";
 import { FLOOR, kit, says } from "../support/kit";
 
@@ -154,17 +155,17 @@ test("state: a floor changed with no decision shows under Needs you", async () =
   const k = await item();
   k.files.set(".loopkit/config.json", FLOOR); k.files.set("src/a.ts", "1");
   await k.lk.check();
-  expect((await k.lk.state()).needsYou).not.toContain("the floor changed");
+  expect((await k.lk.state()).needsYou).not.toContain(W.FLOOR_CHANGED);
   // Weakened to a row that always passes: the flag holds through the next check runs, until a decision.
   k.files.set(".loopkit/config.json", JSON.stringify({ checks: [{ name: "tests", tool: "fake", run: ["true"], when: ["src/**"] }], model: { argv: [] } }));
-  expect((await k.lk.state()).needsYou).toContain("the floor changed");
+  expect((await k.lk.state()).needsYou).toContain(W.FLOOR_CHANGED);
   expect(await k.lk.check()).toMatchObject([{ status: "clean" }]);
   k.files.set("src/a.ts", "2"); await k.lk.check();
-  expect((await k.lk.state()).needsYou).toContain("the floor changed");
+  expect((await k.lk.state()).needsYou).toContain(W.FLOOR_CHANGED);
   await k.person.decide("floor", "the tests row runs true", "they moved to CI");
-  expect((await k.lk.state()).needsYou).not.toContain("the floor changed");
+  expect((await k.lk.state()).needsYou).not.toContain(W.FLOOR_CHANGED);
   await k.lk.check();
-  expect((await k.lk.state()).needsYou).not.toContain("the floor changed");
+  expect((await k.lk.state()).needsYou).not.toContain(W.FLOOR_CHANGED);
 });
 test("state: a person's review outranks a model's, for the line and for the iteration", async () => {
   const k = await item();
@@ -247,7 +248,8 @@ test("state: an agent's decision about an iteration leaves Needs you once that i
   const d = await k.lk.decide(it.id, "email first", "the sms vendor is slow");
   const s = await k.lk.state();
   expect(s.needsYou.join("\n")).toContain(`decision ${d.id} by fixture-agent about ${it.id}, for the owner to confirm or overturn (loopkit decide ${d.id} confirm --why <text>): email first`);
-  expect((await k.lk.brief())).toContain("decision 1.1.k1 by fixture-agent about 1.1, for the owner to confirm or overturn (loopkit decide 1.1.k1 confirm --why <text>): email first");
+  // In paths the decision's own path says what it is about: no "about 1.1".
+  expect((await k.lk.brief())).toContain("decision 1.1.k1 by fixture-agent, for the owner to confirm or overturn (loopkit decide 1.1.k1 confirm --why <text>): email first");
   expect(s.needsYou[0]).toBe(`the outcome is not approved (version ${s.outcome.id}): the owner runs loopkit item approve --version ${s.outcome.id}; an agent cannot`);
   await k.lk.closeIteration("not-used", "dropped");
   expect((await k.lk.state()).needsYou.join("\n")).not.toContain("email first");
@@ -351,7 +353,7 @@ test("state: with the vcs need unmet nothing is read: a judged line is stale and
   for (const m of ["config", "hash"] as const) { const f = k.artifacts[m]; k.artifacts[m] = (async (a: string) => { read++; return f(a); }) as never; }
   const s = await k.lk.state();
   expect(s.lines[0]!.status).toBe("stale");
-  expect(s.needsYou).not.toContain("the floor changed");
+  expect(s.needsYou).not.toContain(W.FLOOR_CHANGED);
   expect(read).toBe(0);
 });
 test("state: a decision linking a close that lost to an earlier close of its iteration does not count", async () => {

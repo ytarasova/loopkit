@@ -4,6 +4,7 @@ import { show } from "./outcome";
 import { doctorScreen, judgementsScreen, outcomeScreen, type Screen } from "./screen";
 import type { Judgement, Outcome } from "./records";
 import { saysWord } from "./derive";
+import { STORED } from "./paths";
 import { closedAs, judgeName, PATH_WORD, UNUSED, VERIFIED } from "./words";
 
 const USAGE = `loopkit commands. A <${PATH_WORD.word}> is ${PATH_WORD.means}:
@@ -97,7 +98,10 @@ export async function runCommand(lk: Loopkit, argv: string[]): Promise<Out> {
   const { flags } = parse(argv);
   const at = { ...(flags.item && { item: flags.item.at(-1) }), ...(flags.iter && { iteration: flags.iter.at(-1) }) };
   const out = await command(lk, argv);
-  return (Object.keys(at).length ? lk.at(at) : lk).shown(out).catch(() => lk.shown(out)).catch(() => out);
+  // An --iter that names nothing (the command said so) leaves the focused item's paths. Past that, output that names no
+  // record (doctor with the store unreadable) goes out as it is; output that does is never shown with stored ids.
+  const shown = Object.keys(at).length ? lk.at(at).shown(out).catch(() => lk.shown(out)) : lk.shown(out);
+  return shown.catch(e => { if (JSON.stringify(out).match(STORED)) throw e; return out; });
 }
 
 async function command(lk: Loopkit, argv: string[]): Promise<Out> {

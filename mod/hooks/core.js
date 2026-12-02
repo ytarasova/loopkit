@@ -518,6 +518,8 @@ __export(exports_words, {
   removedCharge: () => removedCharge,
   plural: () => plural,
   overLimit: () => overLimit,
+  notAPath: () => notAPath,
+  noPath: () => noPath,
   needYou: () => needYou,
   left: () => left,
   judgeName: () => judgeName,
@@ -525,15 +527,18 @@ __export(exports_words, {
   findings: () => findings,
   dur: () => dur,
   done: () => done,
+  decisionLine: () => decisionLine,
   closedAs: () => closedAs,
   approved: () => approved,
   ago: () => ago,
   agentDecision: () => agentDecision,
+  aboutPart: () => aboutPart,
   VOCABULARY: () => VOCABULARY,
   VERIFYING: () => VERIFYING,
   VERIFIED: () => VERIFIED,
   UNUSED: () => UNUSED,
   TITLE: () => TITLE,
+  SHOW: () => SHOW,
   RECORDED: () => RECORDED,
   PLACE: () => PLACE,
   PATH_WORD: () => PATH_WORD,
@@ -541,6 +546,8 @@ __export(exports_words, {
   NEEDS_OWNER: () => NEEDS_OWNER,
   MARK: () => MARK,
   LINE: () => LINE,
+  KIND: () => KIND,
+  FLOOR_CHANGED: () => FLOOR_CHANGED,
   ERROR: () => ERROR,
   COST_COUNTS: () => COST_COUNTS,
   BRAND: () => BRAND
@@ -618,9 +625,48 @@ var when = (at) => {
 var removedCharge = (w) => `Removed a ${usd(w.usd)} charge: ${w.why} — by ${w.by}, ${when(w.at)}`;
 var overLimit = (charged, limit) => `A turn was charged ${usd(charged)} — more than the ${usd(limit)} limit; check it`;
 var unasked = (where, id, n) => `${where}: ${plural(n, "piece")} of unasked work (under Off course): add a done-when line or drop it; the owner answers with loopkit decide ${id} <what> --why <text>`;
-var agentDecision = (id, by, about, what) => `decision ${id} by ${by} about ${about}, for the owner to confirm or overturn (loopkit decide ${id} confirm --why <text>): ${what}`;
+var aboutPart = (id, about) => id.startsWith(`${about}.`) ? "" : ` about ${about}`;
+var decisionLine = (d) => `${d.id}${aboutPart(d.id, d.about)}: ${d.what}; why: ${d.why ?? "(none given)"} (by ${d.by.name})`;
+var agentDecision = (id, by, about, what) => `decision ${id} by ${by}${aboutPart(id, about)}, for the owner to confirm or overturn (loopkit decide ${id} confirm --why <text>): ${what}`;
+var FLOOR_CHANGED = "the floor changed; the owner answers with loopkit decide floor <what> --why <text>";
 var sameFailure = (where, judge) => `${where}: ${judge}: same failure 3 turns in a row`;
 var PATH_WORD = { word: "path", means: "where a thing sits in the work item, and how to open it", shownAs: "1.12.e20" };
+var noPath = (path, near, root) => `no ${path} in this work item; the nearest that exists is ${near ?? `none: the root is ${root ?? "not recorded"}`}`;
+var notAPath = (x) => `${x} is not a ${PATH_WORD.word}: try 1, 1.2, 1.2.e1, o1 or d1`;
+var KIND = {
+  outcome: "outcome version",
+  iteration: "iteration",
+  close: "close",
+  evidence: "evidence",
+  judgement: "judgement",
+  decision: "decision",
+  usage: "usage record",
+  line: "done-when line"
+};
+var SHOW = {
+  up: "Up",
+  details: "Details",
+  parts: "Parts",
+  setBy: "set by",
+  under: "under",
+  alternativeTo: "alternative to",
+  started: "started",
+  address: "address",
+  hash: "hash",
+  version: "version",
+  note: "note",
+  provenance: "provenance",
+  unchecked: "unchecked",
+  extra: "extra",
+  evidence: "evidence",
+  by: "by",
+  about: "about",
+  why: "why",
+  links: "links",
+  corrects: "corrects",
+  ask: "ask",
+  token: "token"
+};
 var VOCABULARY = { line: LINE, verified: VERIFIED, mark: MARK, judge: { model: "review", person: "your review" }, path: PATH_WORD };
 
 // src/core/derive.ts
@@ -759,7 +805,7 @@ ${j.judge.name}`) ?? [], j]);
   const needsYou = [
     ...o.approved ? [] : [`the outcome is not approved (version ${o.id}): the owner runs loopkit item approve --version ${o.id}; an agent cannot`],
     ...decisions.filter((d) => at(d.id) > lastPerson && d.by.kind === "agent" && open.has([d.about, ...d.links].find((x) => states.has(x)) ?? iterations2[0]?.iteration.id ?? "")).map((d) => agentDecision(d.id, d.by.name, d.about, d.what)),
-    ...before && !decisions.some((d) => at(d.id) > at(before.id) && d.about === "floor") ? ["the floor changed"] : [],
+    ...before && !decisions.some((d) => at(d.id) > at(before.id) && d.about === "floor") ? [FLOOR_CHANGED] : [],
     ...new Map(counted.filter((j) => j.judge.kind === "model" && j.extras.length && open.has(j.iteration) && !decisions.some((d) => d.by.kind === "person" && at(d.id) > at(j.id) && [d.about, ...d.links].includes(j.iteration))).map((j) => [j.iteration, unasked(title(j.iteration), j.iteration, j.extras.length)])).values(),
     ...now.skipped ? [`${now.skipped} unreadable records`] : [],
     ...suspect.map((u) => overLimit(u.costUsd, bound))
@@ -940,7 +986,7 @@ function brief(state, records, focused) {
     where: [`## ${TITLE.where}`, ...where],
     findings: [`## ${TITLE.findings}, newest first`, ...list(findings2, C.findings, REPORT)],
     look: ["## Evidence to look at again", ...list(look, C.look, REPORT)],
-    decisions: [`## ${TITLE.decisions}, newest first`, ...list([...withdrawn, ...[...state.decisions].reverse().map((d) => `${d.id}${d.id.startsWith(`${d.about}.`) ? "" : ` about ${d.about}`}: ${d.what}; why: ${d.why ?? "(none given)"} (by ${d.by.name})`)], C.decisions, REPORT)],
+    decisions: [`## ${TITLE.decisions}, newest first`, ...list([...withdrawn, ...[...state.decisions].reverse().map(decisionLine)], C.decisions, REPORT)],
     recent: [`## ${TITLE.recent}, done`, ...list(recent.map((i) => `${i.iteration.id} ${i.iteration.title}: ${i.closed.why ?? ""}`), C.recent, "loopkit iter list")],
     notUsed: [`## ${TITLE.notUsed}`, ...list(state.notUsed.map((n) => `${n.iteration.id} ${n.iteration.title}: ${n.why}`), C.notUsed, "loopkit trace")],
     continue: [`## ${TITLE.continue}`, ...CONTINUE.map(([c, t]) => `${c.padEnd(40)}${t}`)]
@@ -979,7 +1025,16 @@ function view(state, records) {
   let cost = 0;
   const withdrawn = new Set(state.withdrawals.map((w) => w.corrects));
   return {
-    outcome: { item: o.item, version: o.id, ask: o.ask, approved: o.approved, done: state.done, delivered: n.delivered, total: n.total },
+    outcome: {
+      item: o.item,
+      version: o.id,
+      ask: o.ask,
+      approved: o.approved,
+      done: state.done,
+      delivered: n.delivered,
+      total: n.total,
+      versions: records.flatMap((r) => r.kind === "outcome" ? [{ id: r.id, at: r.at, by: who(r.by), approved: r.approved, ...r.why !== undefined && { why: r.why } }] : [])
+    },
     lines: state.lines.map((l) => ({ id: l.line.id, text: l.line.text, status: l.status, ...l.by && { by: l.by }, judgements: l.speak })),
     iterations: state.iterations.map(({ iteration: i, closed, used: used2, own, status, children }) => ({
       id: i.id,
@@ -1034,6 +1089,16 @@ function view(state, records) {
     }),
     decisions: state.decisions.map((d) => ({ id: d.id, at: d.at, by: who(d.by), about: d.about, what: d.what, ...d.why !== undefined && { why: d.why }, links: d.links })),
     withdrawals: state.withdrawals,
+    usage: records.flatMap((r) => r.kind === "usage" ? [{
+      id: r.id,
+      at: r.at,
+      by: who(r.by),
+      tokens: r.tokens,
+      costUsd: r.costUsd,
+      ...r.corrects !== undefined && { corrects: r.corrects },
+      ...r.why !== undefined && { why: r.why },
+      withdrawn: withdrawn.has(r.id)
+    }] : []),
     needsYou: state.needsYou,
     offCourse: state.offCourse,
     findings: state.findings,
@@ -1155,7 +1220,7 @@ function sections(state, records, focused, capped2) {
         mark: "info",
         cols: [d.id],
         text: one2(`${d.what}; why: ${d.why ?? "(none given)"}`),
-        note: [d.by.name, ...d.id.startsWith(`${d.about}.`) ? [] : [`about ${d.about}`]].join(" · ")
+        note: [d.by.name, aboutPart(d.id, d.about).trim()].filter(Boolean).join(" · ")
       } }))
     ].sort((a, b) => b.at - a.at).map((x) => x.row), n("decisions"), more) }],
     recent: [{ title: TITLE.recent, rows: cap(recent.map((i) => ({ mark: "delivered", cols: [i.iteration.id], text: i.iteration.title, note: one2(i.closed.why ?? "") })), n("recent"), "loopkit iter list") }],
@@ -1239,6 +1304,7 @@ function reportScreen(state, records, focused) {
 function pathScreen(state, records, path) {
   const its = new Map(state.iterations.map((i) => [i.iteration.id, i])), byId = new Map(records.map((r2) => [r2.id, r2]));
   const line = (id) => state.lines.find((l2) => l2.line.id === id);
+  const W = SHOW;
   const row = (id) => {
     const r2 = byId.get(id), l2 = line(id);
     if (!r2)
@@ -1253,45 +1319,45 @@ function pathScreen(state, records, path) {
       case "close":
         return { mark: r2.as === "done" ? "delivered" : "not-used", cols: [id], text: one2(r2.why ?? ""), note: closedAs(r2.as) };
       case "outcome":
-        return { mark: r2.approved ? "delivered" : "needs-you", cols: [id], text: "outcome version", note: approved(r2.approved) };
+        return { mark: r2.approved ? "delivered" : "needs-you", cols: [id], text: KIND.outcome, note: approved(r2.approved) };
       case "evidence":
         return { mark: "info", cols: [id], text: `${r2.what} ${r2.address}`, note: `${r2.by.name} · ${when(r2.at)}` };
       case "decision":
         return { mark: "info", cols: [id], text: one2(r2.what), note: `${r2.by.name} · ${when(r2.at)}` };
       case "usage":
-        return { mark: "info", cols: [id], text: `${r2.tokens} tokens, ${usd(r2.costUsd)}`, note: `${r2.by.name} · ${when(r2.at)}` };
+        return { mark: "info", cols: [id], text: `${plural(r2.tokens, W.token)}, ${usd(r2.costUsd)}`, note: `${r2.by.name} · ${when(r2.at)}` };
     }
   };
   const r = byId.get(path), l = line(path);
-  if (!r && !l)
-    throw new Error(`no ${path} in this work item`);
   const up = path.includes(".") ? path.slice(0, path.lastIndexOf(".")) : undefined;
-  const parts = records.filter((x) => x.id.startsWith(`${path}.`) && !x.id.slice(path.length + 1).includes(".")).map((x) => row(x.id));
+  if (!r && !l)
+    throw new Error(noPath(path, up, records.find((x) => x.kind === "iteration" && !x.parents.length)?.id));
+  const parts = records.filter((x) => x.id.startsWith(`${path}.`) && !x.id.slice(path.length + 1).includes(".") || x.kind === "iteration" && x.parents.slice(1).includes(path)).map((x) => row(x.id));
   const kv = (k, v) => v ? [{ cols: [k], text: one2(v) }] : [];
   const ids = (k, xs) => xs.length ? [{ cols: [k], text: xs.join(", ") }] : [];
-  const details = !r ? kv("set by", l.line.set) : r.kind === "iteration" ? [
-    ...ids("under", r.parents),
-    ...kv("alternative to", r.alternativeTo),
-    ...kv("started", `${when(r.at)} by ${r.by.name}`)
+  const details = !r ? kv(W.setBy, l.line.set) : r.kind === "iteration" ? [
+    ...ids(W.under, r.parents),
+    ...kv(W.alternativeTo, r.alternativeTo),
+    ...kv(W.started, `${when(r.at)}, ${r.by.name}`)
   ] : r.kind === "evidence" ? [
-    ...kv("address", r.address),
-    ...kv("hash", r.hash),
-    ...kv("version", r.version),
-    ...kv("note", r.why),
-    ...kv("provenance", r.provenance === undefined ? undefined : r.provenance === "unchecked" ? "unchecked" : r.provenance.source)
+    ...kv(W.address, r.address),
+    ...kv(W.hash, r.hash),
+    ...kv(W.version, r.version),
+    ...kv(W.note, r.why),
+    ...kv(W.provenance, r.provenance === undefined ? undefined : r.provenance === "unchecked" ? W.unchecked : r.provenance.source)
   ] : r.kind === "judgement" ? [
     ...r.findings.map((f) => ({ mark: r.status === "unchecked" ? "unchecked" : "findings", text: one2(f) })),
     ...r.lines.map((s) => ({ cols: [s.id], text: saysWord(s.says) })),
-    ...r.extras.map((x) => ({ mark: "stale", cols: ["extra"], text: one2(x) })),
-    ...ids("evidence", r.evidence),
-    ...kv("by", `${r.by.name}, ${when(r.at)}`)
-  ] : r.kind === "decision" ? [...kv("about", r.about), ...kv("why", r.why), ...ids("links", r.links)] : r.kind === "close" ? [...kv("why", r.why), ...kv("by", `${r.by.name}, ${when(r.at)}`)] : r.kind === "usage" ? [...kv("corrects", r.corrects), ...kv("why", r.why), ...kv("by", r.by.name)] : [...kv("ask", r.ask), ...r.lines.map((x) => ({ cols: [x.id], text: one2(x.text) }))];
+    ...r.extras.map((x) => ({ mark: "stale", cols: [W.extra], text: one2(x) })),
+    ...ids(W.evidence, r.evidence),
+    ...kv(W.by, `${r.by.name}, ${when(r.at)}`)
+  ] : r.kind === "decision" ? [...kv(W.about, r.about), ...kv(W.why, r.why), ...ids(W.links, r.links)] : r.kind === "close" ? [...kv(W.why, r.why), ...kv(W.by, `${r.by.name}, ${when(r.at)}`)] : r.kind === "usage" ? [...kv(W.corrects, r.corrects), ...kv(W.why, r.why), ...kv(W.by, r.by.name)] : [...kv(W.ask, r.ask), ...r.lines.map((x) => ({ cols: [x.id], text: one2(x.text) }))];
   const self = row(path), mark = self.mark === "info" ? undefined : self.mark;
   return {
     title: `${path} ${self.text}`.trim(),
-    meta: [{ text: r?.kind ?? "done-when line" }, { ...mark && { mark }, text: self.note ?? "" }],
+    meta: [{ text: KIND[r?.kind ?? "line"] }, { ...mark && { mark }, text: self.note ?? "" }],
     counts: [],
-    blocks: [{ title: "Up", rows: up ? [row(up)] : [] }, { title: "Details", rows: details }, { title: "Parts", rows: parts }]
+    blocks: [{ title: W.up, rows: up ? [row(up)] : [] }, { title: W.details, rows: details }, { title: W.parts, rows: parts }]
   };
 }
 function plain(s) {
@@ -1410,7 +1476,7 @@ function resolve(records, input) {
     if (known.has(parts.slice(0, n).join(".")))
       near = parts.slice(0, n).join(".");
   const root = records.find((r) => r.kind === "iteration" && !r.parents.length);
-  throw new Error(`no ${input} in this work item; the nearest that exists is ${near ?? `none: the root is ${root ? map.get(root.id) : "not recorded"}`}`);
+  throw new Error(noPath(input, near, root && map.get(root.id)));
 }
 function pathed(x, map) {
   const text = JSON.stringify(x, (_, v) => typeof v === "string" ? v.replace(STORED, (id) => map.get(id) ?? id) : v);
@@ -1425,10 +1491,7 @@ function sections2(state, records) {
   const { outcome: o, numbers: n } = state, { findings: findings2, look } = attention(state, records);
   const pos = new Map(records.map((r, i) => [r.id, i]));
   const decided = [
-    ...state.decisions.map((d) => ({
-      id: d.id,
-      text: `${d.id}${d.id.startsWith(`${d.about}.`) ? "" : ` about ${d.about}`}: ${d.what}; why: ${d.why ?? "(none given)"} (by ${d.by.name})`
-    })),
+    ...state.decisions.map((d) => ({ id: d.id, text: decisionLine(d) })),
     ...state.withdrawals.map((w) => ({ id: w.id, text: withdrew(w) }))
   ].sort((a, b) => pos.get(b.id) - pos.get(a.id));
   return [
@@ -1958,7 +2021,7 @@ read it, then approve this version: loopkit item approve --version ${o.id}`);
       const { records: stored } = await store.read(await item());
       const id = resolve(stored, path);
       if (id === undefined)
-        throw new Error(`${path} is not a path: try 1, 1.2, 1.2.e1, o1 or d1`);
+        throw new Error(notAPath(path));
       const { records, state, focused } = await shownSnapshot();
       const screen = pathScreen(state, records, paths(stored).get(id) ?? id);
       return { text: plain(screen), screen: { ...screen, status: statusFacts(state, records, focused) } };
@@ -2463,7 +2526,6 @@ function pathEl(p) {
 // What a decision is about, or a link names: a path's segments as links, anything else as written.
 var PATH = new RegExp(${JSON.stringify(PATH.source)});
 function named(x) { return PATH.test(x) ? pathEl(x) : h("code", null, x); }
-function safe(id) { return "lk-" + String(id).replace(/[^A-Za-z0-9_-]/g, "_"); }
 function plural(n, w, ws) { return n + " " + (n === 1 ? w : (ws || w + "s")); }
 function short(x) { return String(x).slice(0, 7); }
 
@@ -2544,7 +2606,12 @@ function hero() {
       lines.length ? h("p", { "class": "askmore" }, lines.join("\n")) : null,
       h("div", { "class": "meta" },
         h("span", null, "Item ", h("code", null, o.item)),
-        h("span", null, "Outcome version ", pathEl(o.version)),
+        // Each version opens from its path: the one shown, or with more than one, each in the list of versions.
+        h("span", { id: o.versions.length > 1 ? null : o.version }, "Outcome version ", pathEl(o.version)),
+        o.versions.length > 1 ? h("details", { "class": "ranges" }, h("summary", null, plural(o.versions.length, "version")),
+          h("table", null, h("tbody", null, o.versions.map(function (v) {
+            return h("tr", { id: v.id }, h("td", null, pathEl(v.id)), h("td", null, when(v.at) + ", " + v.by.name), h("td", null, (v.approved ? "approved" : "not approved") + (v.why ? ": " + v.why : "")));
+          })))) : null,
         h("span", { "class": o.approved ? "t-ok" : "t-warn" }, o.approved ? "Approved by the owner" : "Not approved yet")),
       h("div", { "class": "strip-head" }, h("strong", null, V.numbers.outcome.label),
         h("span", null, "One block per done-when line. Select one to open it.")),
@@ -2584,10 +2651,16 @@ function numbers() {
     s("path", { d: d + (d ? "V" + (chh - 2) + "H0Z" : ""), fill: "var(--accent-soft)", stroke: "none" }),
     s("path", { d: d, fill: "none", stroke: "var(--accent)", "stroke-width": 2, "vector-effect": "non-scaling-stroke", "stroke-linejoin": "round" }), dot);
   // Only the cost: a removed charge is told under Decisions, a turn over the limit under Needs you.
+  // Each usage record, by its path: a turn's tokens and cost; one taken back is marked so.
+  var turns = V.usage.length ? h("details", { "class": "ranges", id: "usage" }, h("summary", null, "Cost by turn: " + plural(V.usage.length, "usage record")),
+    h("table", null, h("tbody", null, V.usage.map(function (u) {
+      return h("tr", { id: u.id, title: u.tokens + " tokens, " + u.by.name + (u.why ? "; " + u.why : "") }, h("td", null, pathEl(u.id)), h("td", null, when(u.at)),
+        h("td", null, u.withdrawn ? "removed " + usd(u.costUsd) : u.corrects ? "removes " + u.corrects : usd(u.costUsd)));
+    })))) : null;
   var costTile = h("div", { "class": "tile" }, h("h3", null, "Cost"),
     h("div", { "class": "val" }, usd(n.cost.usd)),
     h("p", null, n.cost.label),
-    spark, tip);
+    spark, tip, turns);
   function move(ev) {
     if (!pts.length) return;
     var r = spark.getBoundingClientRect(), t = t0 + (ev.clientX - r.left) / r.width * (t1 - t0), best = pts[0];
@@ -2682,7 +2755,7 @@ function doneWhen() {
     js.sort(function (a, b) { return (b.id === l.by) - (a.id === l.by); });
     var by = l.by && J[l.by];
     var text = [l.id, l.text, l.status].concat(js.map(function (j) { return judgeName(j) + " " + j.id + " " + j.findings.join(" ") + " " + j.evidence.map(function (e) { return E[e] ? E[e].address : e; }).join(" "); })).join(" ");
-    var d = h("details", { id: safe("line-" + l.id) },
+    var d = h("details", { id: l.id },   // a line opens from its path, #d1
       h("summary", { "class": "row" }, icon("chev", "caret"), h("span", { "class": "id" }, l.id), h("span", { "class": "txt" }, l.text),
         h("span", { "class": "side" }, chip(l.status), " ")),
       h("div", { "class": "body" },
@@ -2699,7 +2772,7 @@ function expander(id, open) {
     doc.querySelectorAll("#" + id + " details").forEach(function (d) { d.open = open; }); } } }, open ? "Expand all" : "Collapse all");
 }
 function openLine(id) {
-  var d = doc.getElementById(safe("line-" + id));
+  var d = doc.getElementById(id);
   if (!d) return;
   d.open = true; d.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
   d.querySelector("summary").focus({ preventScroll: true });
@@ -2784,7 +2857,7 @@ function iterations() {
           : h("i", { "class": "mk", style: "left:" + pct(Date.parse(t.at)) + "%;background:" + tone(t.status === "clean" ? "clean" : t.status) });
       }));
     var njs = i.judgements.length, nev = i.evidence.length;
-    var b = h("button", { "class": "grow" + (status === "not-used" ? " notused" : ""), type: "button", style: "grid-template-columns:" + cols, id: safe("it-" + i.id),
+    var b = h("button", { "class": "grow" + (status === "not-used" ? " notused" : ""), type: "button", style: "grid-template-columns:" + cols, id: i.id,
         "aria-label": i.title + ", " + st(status)[0] + (i.closed ? ", closed " + i.closed.as : ", open"),
         on: { click: function () { selectIt(i.id); }, keydown: function (ev) {
           var step = ev.key === "ArrowDown" ? 1 : ev.key === "ArrowUp" ? -1 : 0;
@@ -2920,7 +2993,7 @@ function evidence() {
 // ---------- Decisions ----------
 function decisions() {
   var ws = V.withdrawals.map(function (w) {
-    return { at: w.at, el: mark(h("div", { "class": "dec", id: w.id }, h("span", { "class": "av", "aria-hidden": "true" }, "$"),
+    return { at: w.at, el: mark(h("div", { "class": "dec" }, h("span", { "class": "av", "aria-hidden": "true" }, "$"),
       h("div", null, h("div", { "class": "m" }, h("span", null, "Charge removed"), h("span", { "class": "tag" }, "by " + w.by), h("span", null, when(w.at)), pathEl(w.id)),
         h("div", { "class": "what" }, "Removed a " + usd(w.usd) + " charge: " + w.why))), [""], "removed charge " + w.why + " " + w.by) };
   });
@@ -2999,23 +3072,23 @@ addEventListener("resize", function () { cancelAnimationFrame(frame); frame = re
 var firstOpen = order.filter(function (i) { return i.used && !i.closed && i.parents.length; }).pop() || order[0];
 if (firstOpen) selectIt(firstOpen.id);
 var firstBad = V.lines.filter(function (l) { return l.status !== "delivered"; })[0];
-if (firstBad && doc.getElementById(safe("line-" + firstBad.id))) doc.getElementById(safe("line-" + firstBad.id)).open = true;
+if (firstBad && doc.getElementById(firstBad.id)) doc.getElementById(firstBad.id).open = true;
 // A link into the page (the status line's: #needs-you, #done-when, #attention, #numbers, #verification, or any path)
-// opens what it names, scrolled to: an iteration in its panel, and what is on it (its evidence, judgements, close) there;
-// a done-when line; the outcome; a decision or a removed charge; a section. A path that names nothing drawn opens the
-// nearest prefix that is. The page is drawn after the browser looked for the anchor, so it is looked for again here.
+// opens what it names, scrolled to. Every thing with a path is drawn with that path as its id: an iteration's row; its
+// evidence, judgements (those that no longer count too) and close in its panel, drawn when it is selected; a done-when
+// line; an outcome version; a decision; a usage record under Cost. A path that names nothing opens the nearest prefix
+// that does. The page is drawn after the browser looked for the anchor, so it is looked for again here.
 function open(p) {
-  var on = I[p] ? p : (J[p] || E[p] || C[p] || {}).iteration;
-  if (I[on]) { selectIt(on); return (p !== on && doc.getElementById(p)) || doc.getElementById("iterations"); }
-  if (L[p]) return doc.getElementById(safe("line-" + p));
-  if (/^o\d+$/.test(p)) return doc.getElementById("outcome");
+  var on = (J[p] || E[p] || C[p] || {}).iteration;
+  if (I[on]) selectIt(on);
+  else if (I[p]) selectIt(p);
   return doc.getElementById(p);
 }
 function follow() {
   var want = decodeURIComponent(location.hash.slice(1)), el = null;
   for (var p = want; p && !el; p = p.lastIndexOf(".") > 0 ? p.slice(0, p.lastIndexOf(".")) : "") el = open(p);
   if (!el) return;
-  if (el.tagName === "DETAILS") el.open = true;
+  for (var d = el; d; d = d.parentElement) if (d.tagName === "DETAILS") d.open = true;   // it and whatever holds it
   el.scrollIntoView();
 }
 follow();
@@ -3132,7 +3205,12 @@ async function runCommand(lk, argv) {
   const { flags } = parse(argv);
   const at = { ...flags.item && { item: flags.item.at(-1) }, ...flags.iter && { iteration: flags.iter.at(-1) } };
   const out = await command(lk, argv);
-  return (Object.keys(at).length ? lk.at(at) : lk).shown(out).catch(() => lk.shown(out)).catch(() => out);
+  const shown2 = Object.keys(at).length ? lk.at(at).shown(out).catch(() => lk.shown(out)) : lk.shown(out);
+  return shown2.catch((e) => {
+    if (JSON.stringify(out).match(STORED))
+      throw e;
+    return out;
+  });
 }
 async function command(lk, argv) {
   const { words, flags } = parse(argv);
