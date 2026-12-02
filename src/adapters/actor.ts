@@ -12,6 +12,13 @@ export function actorFrom(env: Record<string, string | undefined>, isTerminal: b
 /** What CI services set in the environment, one name each: any of them set, no person drives the run. The one table. */
 export const CI_MARKERS = ["CI", "GITHUB_ACTIONS", "GITLAB_CI", "BUILDKITE", "CIRCLECI", "JENKINS_URL", "TEAMCITY_VERSION",
   "TF_BUILD", "TRAVIS", "BITBUCKET_BUILD_NUMBER", "CODEBUILD_BUILD_ID", "DRONE", "APPVEYOR"];
+/**
+ * For a host that cannot read its environment by name (the mod): a program printing the value of each CI marker set,
+ * one `printenv` per name (the BSD printenv of macOS reads only its first), the names as arguments, never in the script.
+ * `ciIn` reads what it printed: a value, or a run that failed, is CI.
+ */
+export const CI_PROBE = ["sh", "-c", 'for k do printenv "$k"; done; exit 0', "sh", ...CI_MARKERS];
+export const ciIn = (r: { code: number; stdout: string }) => r.code !== 0 || r.stdout.split("\n").some(l => l.trim() !== "");
 /** Whether a CI marker is set in `env`. */
 export const inCI = (env: Record<string, string | undefined>) => CI_MARKERS.some(k => env[k]);
 /**

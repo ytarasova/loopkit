@@ -14,7 +14,7 @@ export { report, type ReportFormat } from "./core/report";
 export { view, type View } from "./core/view";
 export { reportPage } from "./adapters/report-page";
 export { recordsNothing, runCommand } from "./core/commands";
-export { actorFrom, CI_MARKERS } from "./adapters/actor";
+export { actorFrom, CI_PROBE, ciIn } from "./adapters/actor";
 export { gitArtifacts, gitConnector } from "./adapters/git";
 export { gitAiConnector, noteFor } from "./adapters/git-ai";
 export { needs } from "./core/connectors";

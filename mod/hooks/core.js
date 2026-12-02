@@ -4080,6 +4080,9 @@ var CI_MARKERS = [
   "DRONE",
   "APPVEYOR"
 ];
+var CI_PROBE = ["sh", "-c", 'for k do printenv "$k"; done; exit 0', "sh", ...CI_MARKERS];
+var ciIn = (r) => r.code !== 0 || r.stdout.split(`
+`).some((l) => l.trim() !== "");
 // src/adapters/git.ts
 var CONFIG = ".loopkit/blueprint.json";
 var OLD_CONFIG = ".loopkit/config.json";
@@ -4674,6 +4677,7 @@ export {
   createLoopkit,
   counts,
   clean,
+  ciIn,
   brief,
   blueprintOf,
   baselines,
@@ -4688,7 +4692,7 @@ export {
   ERROR,
   CORE_MODULES,
   CLI_HOST,
-  CI_MARKERS,
+  CI_PROBE,
   BRAND,
   BASE
 };

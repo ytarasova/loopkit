@@ -1,5 +1,5 @@
 import { atom, read, update, type EngineInterface, type On } from "claude-code";
-import { CI_MARKERS, createLoopkit, readers, registry, type Actor, type Connector, type Delivery, type Host, type Loopkit, type Proc } from "./core.js";
+import { CI_PROBE, ciIn, createLoopkit, readers, registry, type Actor, type Connector, type Delivery, type Host, type Loopkit, type Proc } from "./core.js";
 import { failed, publish, writePage } from "./draw";
 import type { LoopkitQueue, LoopkitQueues } from "../types/index";
 
@@ -36,12 +36,10 @@ export const log = (proc: Proc, line: string) => proc.run(["sh", "-c", 'd="$(git
   { input: `${new Date().toISOString()} ${line}\n` });
 /**
  * Whether a CI marker is set in the environment the session's programs inherit. $.env.get takes only names spelled out,
- * so the CLI's one table (CI_MARKERS) is read through `printenv`, one name at a time (the BSD printenv of macOS reads
- * only its first), which prints the value of each one set and nothing else. The names go in as arguments, never into
- * the script. Read once per load. The script not run: CI, for want of knowing.
+ * so the CLI's one table is read through a program that prints each marker set (CI_PROBE, read by ciIn). Read once per
+ * load. The program not run: CI, for want of knowing.
  */
-const inCI = (proc: Proc) => ci ??= proc.run(["sh", "-c", 'for k do printenv "$k"; done; exit 0', "sh", ...CI_MARKERS])
-  .then(r => r.code !== 0 || r.stdout.split("\n").some(l => l.trim() !== ""));
+const inCI = (proc: Proc) => ci ??= proc.run(CI_PROBE).then(ciIn);
 /**
  * Whether a person drives this session (Ports.interactive): it draws somewhere (a terminal, Desktop; a `-p` run or the
  * SDK draws nowhere, with no person present) and no CI marker is set.

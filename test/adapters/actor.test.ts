@@ -1,5 +1,15 @@
 import { expect, test } from "bun:test";
-import { actorFrom, CI_MARKERS, interactiveFrom } from "../../src/adapters/actor";
+import { actorFrom, CI_MARKERS, CI_PROBE, ciIn, interactiveFrom } from "../../src/adapters/actor";
+
+test("CI probe: on the real shell, any one marker set, the last among them included, reads as CI; none set does not", () => {   // Task 19b
+  const probe = (env: Record<string, string>) => {
+    const r = Bun.spawnSync(CI_PROBE, { env: { PATH: process.env.PATH ?? "/usr/bin:/bin", ...env } });
+    return ciIn({ code: r.exitCode, stdout: r.stdout.toString() });
+  };
+  expect(probe({})).toBe(false);
+  for (const k of [CI_MARKERS[0]!, "GITHUB_ACTIONS", CI_MARKERS.at(-1)!]) expect([k, probe({ [k]: "true" })]).toEqual([k, true]);
+  expect(ciIn({ code: 127, stdout: "" })).toBe(true);   // the probe could not run: CI, for want of knowing
+});
 
 test("interactive: a person drives loopkit only at a terminal, with no CI marker set, and never through tick", () => {   // Task 19b
   expect(interactiveFrom({}, true, "fire")).toBe(true);

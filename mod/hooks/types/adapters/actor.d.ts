@@ -6,6 +6,16 @@ import type { Actor } from "../core/records";
 export declare function actorFrom(env: Record<string, string | undefined>, isTerminal: boolean, name: string): Actor;
 /** What CI services set in the environment, one name each: any of them set, no person drives the run. The one table. */
 export declare const CI_MARKERS: string[];
+/**
+ * For a host that cannot read its environment by name (the mod): a program printing the value of each CI marker set,
+ * one `printenv` per name (the BSD printenv of macOS reads only its first), the names as arguments, never in the script.
+ * `ciIn` reads what it printed: a value, or a run that failed, is CI.
+ */
+export declare const CI_PROBE: string[];
+export declare const ciIn: (r: {
+    code: number;
+    stdout: string;
+}) => boolean;
 /** Whether a CI marker is set in `env`. */
 export declare const inCI: (env: Record<string, string | undefined>) => boolean;
 /**
