@@ -1,0 +1,34 @@
+mod/hooks/loopkit.test.ts
+  s_92506c86bcef8d::t_b5c5189ccc3a5b 150-151
+mod/types/index.d.ts
+  s_92506c86bcef8d::t_cc2c3fbad261b4 7-10
+  s_92506c86bcef8d::t_0dccbd4ff18014 14-15
+README.md
+  s_92506c86bcef8d::t_e0d62cd0d9a837 92-94
+mod/hooks/host.ts
+  s_92506c86bcef8d::t_f54566038af137 190-191
+  s_92506c86bcef8d::t_712ea7256c9a00 1,4
+  s_92506c86bcef8d::t_69e55e604ccdbc 89,92-96
+  s_92506c86bcef8d::t_6f12c864931d12 158-161,166,171
+  s_92506c86bcef8d::t_ce92ca5fbb2732 58-60,62-72
+  s_92506c86bcef8d::t_9b00e7a1407299 132
+  s_92506c86bcef8d::t_b85dd2e5494576 178-180
+mod/hooks/loopkit.ts
+  s_92506c86bcef8d::t_cd24bb78c88490 67
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "9ce04f388c6f39a35b48d97ee09b82195c77452d",
+  "prompts": {},
+  "sessions": {
+    "s_92506c86bcef8d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c6473c54-1d84-46bc-a39f-21c91d3abab8",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
