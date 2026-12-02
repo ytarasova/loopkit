@@ -1,0 +1,23 @@
+src/core/modules/review.ts
+  s_92506c86bcef8d::t_1a8320a66ae0f2 17-24
+test/core/review.test.ts
+  s_92506c86bcef8d::t_53216ca5f7f42c 60-62
+mod/hooks/core.js
+  s_92506c86bcef8d::t_bbe5011325a49f 3750-3754
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "3aa4bea7696c513311df9cc56c478d796433d00e",
+  "prompts": {},
+  "sessions": {
+    "s_92506c86bcef8d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c6473c54-1d84-46bc-a39f-21c91d3abab8",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
