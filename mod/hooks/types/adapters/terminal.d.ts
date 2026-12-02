@@ -45,8 +45,9 @@ export declare function verification(s: StatusFacts, now: number): {
  * The status line: two rows. The first, "↻ loopkit  ▰▰▰▰▱ 8/10 done · ~2h left · not verified · 1 needs you", drops
  * the verification first, then the time left, then the bar, when it does not fit; the time left shows only when known;
  * what needs the owner stays, and the row is cut, never wrapped.
- * The second is the focused iteration's title, whole, cut with an ellipsis only past the width. Each part links into
- * the report page with `page`; a link changes no width.
+ * The second is the focused iteration's title, dim plain text under the name, whole, cut with an ellipsis only past
+ * the width. With `page`, each part's words in the first row (only the words: no bar, separator or space) link into the
+ * report page; a link changes no width.
  */
 export declare function statusLine(s: StatusFacts, o: Opts & {
     page?: string;

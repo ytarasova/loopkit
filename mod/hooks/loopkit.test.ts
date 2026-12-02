@@ -209,15 +209,16 @@ test("mod: the status line is loopkit's two rows, the counts linking into the re
   const wide = await $.ui.mount(STATUSLINE(160));
   const row = await texts(wide);
   for (const part of [`${BRAND.mark} ${BRAND.name}`, words.done(1, 2), words.needYou(1)]) expect(row).toContain(part);
-  expect(shown(await wide.find({ type: "Text", text: /▸ ask/ }), await wide.findAll({ type: "Link" }))).toBe("  ▸ ask");   // the focus, its own row
+  expect((await wide.find({ type: "Text", text: /^  ask$/ }))?.text).toBe("  ask");   // the focus, plain text under the name
   const hrefs = (await wide.findAll({ type: "Link" })).map(l => String(l.props.href));
-  for (const anchor of ["#done-when", "#needs-you", "#verification", `#${(await outside(repo).focus()).iteration}`])
+  for (const anchor of ["#done-when", "#needs-you", "#verification"])
     expect(hrefs.some(h => h.startsWith("file:///repo/.git/loopkit/report.html") && h.endsWith(anchor))).toBe(true);
+  expect(hrefs).toHaveLength(3);   // the words of each part, nothing else: the focus row links nowhere
   expect(await wide.find({ type: "Text", text: /engine/ })).toBeDefined();
   await wide.unmount();
   const one = await $.ui.mount(STATUSLINE(160, 1));   // one row to spare: loopkit's first row alone
   expect(await texts(one)).toContain(words.done(1, 2));
-  expect(await one.find({ type: "Text", text: /engine|▸/ })).toBeUndefined();
+  expect(await one.find({ type: "Text", text: /engine|^  ask$/ })).toBeUndefined();
   await one.unmount();
   const narrow = await $.ui.mount(STATUSLINE(36));
   const cut = await texts(narrow);

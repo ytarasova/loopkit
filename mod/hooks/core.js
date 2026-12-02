@@ -1816,8 +1816,8 @@ var STYLE = {
   info: ["dim"]
 };
 var CHARS = {
-  unicode: { sep: " · ", ell: "…", rule: "─", tee: "├─ ", elbow: "└─ ", pipe: "│  ", full: "▰", empty: "▱", focus: "▸ ", brand: `${BRAND.mark} ` },
-  ascii: { sep: " | ", ell: "...", rule: "-", tee: "|- ", elbow: "`- ", pipe: "|  ", full: "#", empty: ".", focus: "> ", brand: `${BRAND.ascii} ` }
+  unicode: { sep: " · ", ell: "…", rule: "─", tee: "├─ ", elbow: "└─ ", pipe: "│  ", full: "▰", empty: "▱" },
+  ascii: { sep: " | ", ell: "...", rule: "-", tee: "|- ", elbow: "`- ", pipe: "|  ", full: "#", empty: "." }
 };
 var SGR = { bold: "1", dim: "2", green: "32", red: "31", yellow: "33", magenta: "35", cyan: "36" };
 var COL_MAX = 40;
@@ -1955,30 +1955,30 @@ function verification(s, now) {
   return k.status === "clean" ? { text: verified(ago(now - Date.parse(k.at))), style: ["green"] } : { text: notVerified("unchecked"), style: ["red"] };
 }
 function statusLine(s, o) {
-  const c = o.charset ?? "unicode", ch = CHARS[c];
-  const at = (anchor, spans) => o.page ? spans.map((x) => ({ ...x, href: `${o.page}#${encodeURIComponent(anchor)}` })) : spans;
+  const c = o.charset ?? "unicode", mark = c === "ascii" ? BRAND.ascii : BRAND.mark, sep = CHARS[c].sep;
+  const at = (anchor, x) => o.page ? { ...x, href: `${o.page}#${encodeURIComponent(anchor)}` } : x;
   let bar = true, verify = true, eta2 = s.etaMs !== undefined && s.delivered < s.total;
   const row = () => {
     const full = s.total ? Math.round(5 * s.delivered / s.total) : 0;
     const v = verification(s, o.now);
     const parts = [
-      at("done-when", [...bar ? [sp(ch.full.repeat(full), "green"), sp(ch.empty.repeat(5 - full), "dim"), sp(" ")] : [], sp(done(s.delivered, s.total), "bold")]),
-      ...eta2 ? [at("numbers", [sp(left(s.etaMs), "cyan")])] : [],
-      ...verify ? [at(s.findings ? "attention" : "verification", [sp(v.text, ...v.style)])] : [],
-      ...s.needsYou ? [at("needs-you", [sp(needYou(s.needsYou), "yellow")])] : []
+      [...bar ? [sp(CHARS[c].full.repeat(full), "green"), sp(CHARS[c].empty.repeat(5 - full), "dim"), sp(" ")] : [], at("done-when", sp(done(s.delivered, s.total), "bold"))],
+      ...eta2 ? [[at("numbers", sp(left(s.etaMs), "cyan"))]] : [],
+      ...verify ? [[at(s.findings ? "attention" : "verification", sp(v.text, ...v.style))]] : [],
+      ...s.needsYou ? [[at("needs-you", sp(needYou(s.needsYou), "yellow"))]] : []
     ];
-    return [sp(ch.brand, "bold"), sp(BRAND.name, "bold"), sp("  "), ...parts.flatMap((p, i) => [...i ? [sp(ch.sep, "dim")] : [], ...p])];
+    return [sp(mark, "bold"), sp(" "), sp(BRAND.name, "bold"), sp("  "), ...parts.flatMap((p, i) => [...i ? [sp(sep, "dim")] : [], ...p])];
   };
   for (const narrow of [() => verify = false, () => eta2 = false, () => bar = false]) {
     if (lineWidth(row()) <= o.width)
       break;
     narrow();
   }
-  const first = clip(row(), o.width, ch.ell);
+  const first = clip(row(), o.width, CHARS[c].ell);
   if (!s.focus)
     return [first];
-  const t = clean(s.focus.title).replace(/\s*\n\s*/g, " / "), lead = `  ${ch.focus}`;
-  return [first, clip(at(s.focus.id, [sp(`${lead}${t}`, "dim")]), o.width, ch.ell)];
+  const indent = " ".repeat(width(mark) + 1), t = clean(s.focus.title).replace(/\s*\n\s*/g, " / ");
+  return [first, clip([sp(indent), sp(t, "dim")], o.width, CHARS[c].ell)];
 }
 function clip(l, w, ell) {
   if (lineWidth(l) <= w)
@@ -1986,11 +1986,11 @@ function clip(l, w, ell) {
   const out = [];
   let left2 = Math.max(0, w - width(ell));
   for (const s of l) {
-    const t = [...s.text].slice(0, left2).join("").trimEnd();
+    const whole = width(s.text) <= left2, t = whole ? s.text : [...s.text].slice(0, left2).join("").trimEnd();
     if (t)
       out.push({ ...s, text: t });
     left2 -= width(t);
-    if (left2 <= 0)
+    if (!whole || left2 <= 0)
       break;
   }
   return [...out, sp(ell, "dim")];

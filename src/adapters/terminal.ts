@@ -17,8 +17,8 @@ const SHOWN: Record<Mark, Shown> = { delivered: LINE.delivered, "not-yet": LINE[
 const STYLE: Record<Mark, Style[]> = { delivered: ["green"], ok: ["green"], "not-yet": ["dim"], findings: ["red"], stale: ["yellow"],
   unchecked: ["magenta"], "needs-you": ["yellow", "bold"], "not-used": ["dim"], info: ["dim"] };
 const CHARS = {
-  unicode: { sep: " · ", ell: "…", rule: "─", tee: "├─ ", elbow: "└─ ", pipe: "│  ", full: "▰", empty: "▱", focus: "▸ ", brand: `${BRAND.mark} ` },
-  ascii: { sep: " | ", ell: "...", rule: "-", tee: "|- ", elbow: "`- ", pipe: "|  ", full: "#", empty: ".", focus: "> ", brand: `${BRAND.ascii} ` },
+  unicode: { sep: " · ", ell: "…", rule: "─", tee: "├─ ", elbow: "└─ ", pipe: "│  ", full: "▰", empty: "▱" },
+  ascii: { sep: " | ", ell: "...", rule: "-", tee: "|- ", elbow: "`- ", pipe: "|  ", full: "#", empty: "." },
 };
 const SGR: Record<Style, string> = { bold: "1", dim: "2", green: "32", red: "31", yellow: "33", magenta: "35", cyan: "36" };
 const COL_MAX = 40, RULE_MAX = 100;
@@ -158,29 +158,32 @@ export function verification(s: StatusFacts, now: number): { text: string; style
  * The status line: two rows. The first, "↻ loopkit  ▰▰▰▰▱ 8/10 done · ~2h left · not verified · 1 needs you", drops
  * the verification first, then the time left, then the bar, when it does not fit; the time left shows only when known;
  * what needs the owner stays, and the row is cut, never wrapped.
- * The second is the focused iteration's title, whole, cut with an ellipsis only past the width. Each part links into
- * the report page with `page`; a link changes no width.
+ * The second is the focused iteration's title, dim plain text under the name, whole, cut with an ellipsis only past
+ * the width. With `page`, each part's words in the first row (only the words: no bar, separator or space) link into the
+ * report page; a link changes no width.
  */
 export function statusLine(s: StatusFacts, o: Opts & { page?: string }): Line[] {
-  const c = o.charset ?? "unicode", ch = CHARS[c];
-  const at = (anchor: string, spans: Span[]): Span[] => o.page ? spans.map(x => ({ ...x, href: `${o.page}#${encodeURIComponent(anchor)}` })) : spans;
+  const c = o.charset ?? "unicode", mark = c === "ascii" ? BRAND.ascii : BRAND.mark, sep = CHARS[c].sep;
+  const at = (anchor: string, x: Span): Span => o.page ? { ...x, href: `${o.page}#${encodeURIComponent(anchor)}` } : x;
   let bar = true, verify = true, eta = s.etaMs !== undefined && s.delivered < s.total;
   const row = (): Line => {
     const full = s.total ? Math.round(5 * s.delivered / s.total) : 0;
     const v = verification(s, o.now);
     const parts: Span[][] = [
-      at("done-when", [...(bar ? [sp(ch.full.repeat(full), "green"), sp(ch.empty.repeat(5 - full), "dim"), sp(" ")] : []), sp(done(s.delivered, s.total), "bold")]),
-      ...(eta ? [at("numbers", [sp(left(s.etaMs!), "cyan")])] : []),
-      ...(verify ? [at(s.findings ? "attention" : "verification", [sp(v.text, ...v.style)])] : []),
-      ...(s.needsYou ? [at("needs-you", [sp(needYou(s.needsYou), "yellow")])] : []),
+      [...(bar ? [sp(CHARS[c].full.repeat(full), "green"), sp(CHARS[c].empty.repeat(5 - full), "dim"), sp(" ")] : []), at("done-when", sp(done(s.delivered, s.total), "bold"))],
+      ...(eta ? [[at("numbers", sp(left(s.etaMs!), "cyan"))]] : []),
+      ...(verify ? [[at(s.findings ? "attention" : "verification", sp(v.text, ...v.style))]] : []),
+      ...(s.needsYou ? [[at("needs-you", sp(needYou(s.needsYou), "yellow"))]] : []),
     ];
-    return [sp(ch.brand, "bold"), sp(BRAND.name, "bold"), sp("  "), ...parts.flatMap((p, i) => [...(i ? [sp(ch.sep, "dim")] : []), ...p])];
+    // The mark, a space of its own, the name: "↻ loopkit", the mark one column wide.
+    return [sp(mark, "bold"), sp(" "), sp(BRAND.name, "bold"), sp("  "), ...parts.flatMap((p, i) => [...(i ? [sp(sep, "dim")] : []), ...p])];
   };
   for (const narrow of [() => verify = false, () => eta = false, () => bar = false]) { if (lineWidth(row()) <= o.width) break; narrow(); }
-  const first = clip(row(), o.width, ch.ell);
+  const first = clip(row(), o.width, CHARS[c].ell);
   if (!s.focus) return [first];
-  const t = clean(s.focus.title).replace(/\s*\n\s*/g, " / "), lead = `  ${ch.focus}`;
-  return [first, clip(at(s.focus.id, [sp(`${lead}${t}`, "dim")]), o.width, ch.ell)];
+  // Under the name: indented by the mark and its space.
+  const indent = " ".repeat(width(mark) + 1), t = clean(s.focus.title).replace(/\s*\n\s*/g, " / ");
+  return [first, clip([sp(indent), sp(t, "dim")], o.width, CHARS[c].ell)];
 }
 
 /** The line cut to `w` cells, an ellipsis last where it was cut. */
@@ -188,6 +191,11 @@ function clip(l: Line, w: number, ell: string): Line {
   if (lineWidth(l) <= w) return l;
   const out: Line = [];
   let left = Math.max(0, w - width(ell));
-  for (const s of l) { const t = [...s.text].slice(0, left).join("").trimEnd(); if (t) out.push({ ...s, text: t }); left -= width(t); if (left <= 0) break; }
+  for (const s of l) {
+    const whole = width(s.text) <= left, t = whole ? s.text : [...s.text].slice(0, left).join("").trimEnd();   // no space before the ellipsis
+    if (t) out.push({ ...s, text: t });
+    left -= width(t);
+    if (!whole || left <= 0) break;
+  }
   return [...out, sp(ell, "dim")];
 }
