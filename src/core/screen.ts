@@ -86,7 +86,7 @@ export function progress(state: State): Row[] {
   const under = (id?: string) => state.iterations.filter(i => i.iteration.parents[0] === id);
   const walk = (i: IterState, depth: number): Row[] => [
     { mark: iterMark(i), cols: [i.iteration.id], text: i.iteration.title, depth,
-      note: [i.closed?.as === "not-used" ? `${MARK["not-used"].word}: ${i.closed.why ?? ""}` : where(i), ...(i.used || i.closed ? [] : [UNUSED]),
+      note: [i.closed?.as === "not-used" ? `${MARK["not-used"].word}: ${i.closed.why ?? ""}` : where(i), ...(i.used || i.closed?.as === "not-used" ? [] : [UNUSED]),
         ...(i.iteration.parents.length > 1 ? [`also under ${i.iteration.parents.slice(1).join(", ")}`] : [])].join(" · ") },
     ...under(i.iteration.id).flatMap(c => walk(c, depth + 1)),
   ];

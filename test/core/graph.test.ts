@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import * as W from "../../src/core/words";
 import { runCommand } from "../../src/core/commands";
 import { used } from "../../src/core/graph";
 import { kit, says } from "../support/kit";
@@ -101,12 +102,18 @@ test("cli: iter start, iter close and iter list", async () => {
   expect(list).toContain("with files");
   // A part left open under one closed not used is not used: it says so, and never that it is closed.
   const d = (await runCommand(k.lk, ["iter", "start", "with links", "--parent", root])).text.split(" ")[0]!;
+  const e = (await runCommand(k.lk, ["iter", "start", "done under links", "--parent", d])).text.split(" ")[0]!;
+  k.files.set("spec.md", "v1"); await k.lk.addEvidence("spec.md");
+  expect((await runCommand(k.lk, ["iter", "close", e, "--done", "--why", "built"])).code).toBe(0);
   const c = (await runCommand(k.lk, ["iter", "start", "under links", "--parent", d])).text.split(" ")[0]!;
   expect((await runCommand(k.lk, ["iter", "close", d, "--not-used", "--why", "links rot"])).code).toBe(0);
   const again = (await runCommand(k.lk, ["iter", "list"])).text;
   expect(again).toContain(`${c} open, not used: under links`);
-  const progress = (await k.lk.screen("iterations")).blocks[0]!.rows.find(r => r.cols?.[0] === c)!;
-  expect(progress.note).not.toContain("closed");
+  expect(again).toContain(`${e} closed done, not used: done under links`);   // never the same words as a close as not used
+  const rows = (await k.lk.screen("iterations")).blocks[0]!.rows, note = (id: string) => rows.find(r => r.cols?.[0] === id)!.note!;
+  expect(note(c)).not.toContain("closed");
+  expect(note(e)).toContain(W.UNUSED);
+  expect(note(e)).not.toContain(W.MARK["not-used"].word);
 });
 test("graph: a root closed not-used leaves nothing used", async () => {
   const { k, root } = await started();

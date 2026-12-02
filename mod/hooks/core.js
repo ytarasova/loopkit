@@ -1108,7 +1108,7 @@ function progress(state) {
       depth,
       note: [
         i.closed?.as === "not-used" ? `${MARK["not-used"].word}: ${i.closed.why ?? ""}` : where(i),
-        ...i.used || i.closed ? [] : [UNUSED],
+        ...i.used || i.closed?.as === "not-used" ? [] : [UNUSED],
         ...i.iteration.parents.length > 1 ? [`also under ${i.iteration.parents.slice(1).join(", ")}`] : []
       ].join(" · ")
     },
@@ -2993,7 +2993,7 @@ ${USAGE}`, code: 1 };
       }
       case "iter list":
         return {
-          text: (await here.iterations()).map(({ iteration: i, closed, used: used2 }) => `${i.id} ${closed?.as === "not-used" ? MARK["not-used"].word : `${closed ? "closed" : "open"}${used2 ? "" : `, ${UNUSED}`}`}: ${i.title}` + (i.parents.length ? ` (under ${i.parents.join(", ")}${i.alternativeTo ? `; alternative to ${i.alternativeTo}` : ""})` : "")).join(`
+          text: (await here.iterations()).map(({ iteration: i, closed, used: used2 }) => `${i.id} ${closed?.as === "not-used" ? MARK["not-used"].word : `${closed ? "closed done" : "open"}${used2 ? "" : `, ${UNUSED}`}`}: ${i.title}` + (i.parents.length ? ` (under ${i.parents.join(", ")}${i.alternativeTo ? `; alternative to ${i.alternativeTo}` : ""})` : "")).join(`
 `),
           code: 0,
           screen: await here.screen("iterations")

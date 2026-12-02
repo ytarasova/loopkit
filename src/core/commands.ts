@@ -138,7 +138,7 @@ export async function runCommand(lk: Loopkit, argv: string[]): Promise<{ text: s
       }
       case "iter list":
         return { text: (await here.iterations()).map(({ iteration: i, closed, used }) =>
-          `${i.id} ${closed?.as === "not-used" ? MARK["not-used"].word : `${closed ? "closed" : "open"}${used ? "" : `, ${UNUSED}`}`}: ${i.title}`
+          `${i.id} ${closed?.as === "not-used" ? MARK["not-used"].word : `${closed ? "closed done" : "open"}${used ? "" : `, ${UNUSED}`}`}: ${i.title}`
           + (i.parents.length ? ` (under ${i.parents.join(", ")}${i.alternativeTo ? `; alternative to ${i.alternativeTo}` : ""})` : "")).join("\n"), code: 0,
           screen: await here.screen("iterations") };
       case "evidence add": {
