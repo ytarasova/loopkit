@@ -6,7 +6,6 @@ import { gitAiConnector, noteFor } from "./adapters/git-ai";
 import { agentCliModel } from "./adapters/model-agent-cli";
 import { reportPage } from "./adapters/report-page";
 import { gitRefsConnector, gitRefsStore } from "./adapters/store-git-refs";
-import { parseConfig } from "./core/judge";
 import { CORE_MODULES } from "./core/modules/index";
 import type { Host } from "./core/host";
 import type { Connector, Ports, Proc } from "./core/ports";
@@ -39,11 +38,12 @@ export const registerHost = (proc: Proc, h: Host) =>
   proc.run(["sh", "-c", `${HOSTS_AT}mkdir -p "$d" && cat > "$d/host-${h.name.replace(/[^a-z0-9-]/gi, "")}.json"`], { input: `${JSON.stringify(h)}\n` });
 
 /** The ports and connectors for a git working folder. `runner` is the connector of the Proc given. */
-// The model is the agent CLI the blueprint in use names: the core gives its model.argv with each ask and each health check
-// (core/blueprint.ts used, from the work item it fires on). The working blueprint's argv is the fallback for a caller that gives none.
+// The model is the agent CLI the blueprint in use names (for a working blueprint's feedback, the accepted one's): the core
+// gives its model.argv with each ask and each health check (core/runner.ts). A caller that gives none gets none: the
+// working blueprint's argv is never a fallback, since a change could set it.
 export function registry(proc: Proc, runner: Connector): Pick<Ports, "store" | "artifacts" | "model" | "connectors" | "modules" | "styles" | "hosts" | "deadline"> & { page: NonNullable<Ports["page"]> } {
   const artifacts = gitArtifacts(proc, v => noteFor(proc, v)), store = gitRefsStore(proc);
-  const model = agentCliModel(proc, async () => parseConfig((await artifacts.config("work"))?.text ?? null).model.argv);
+  const model = agentCliModel(proc, async () => []);
   return {
     store,
     artifacts,

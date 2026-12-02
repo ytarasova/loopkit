@@ -6,7 +6,7 @@ import { CORE_FIRES } from "./host";
 import { capped, MAX_FINDINGS, same, TIMEOUT_MS } from "./judge";
 import { JUDGES, type Finding, type Fired, type JudgeKind, type Module, type Result, type Row, type Scope, type Seen, type Trigger } from "./module";
 import type { Focus, Ports } from "./ports";
-import { noKind } from "./words";
+import { NO_ACCEPTED_MODEL, noKind, wouldRun } from "./words";
 import { alike, append, BASE, baselines, findingsOf, rowName, blueprintOf, type Actor, type Draft, type Evidence, type Judgement, type LkRecord } from "./records";
 
 // Judgements are recorded by loopkit, from what the module returned; a person's, in the person's name.
@@ -98,9 +98,15 @@ export async function fire(ports: Ports, where: Focus, fired: Fired): Promise<Fi
   ].map(p => observe ? { ...p, observe } : p).filter(p => engages(p, fired, ports.actor) && !(p.observe && p.module?.judge === "person"));
   const u = vcs ? undefined : await used(ports.artifacts, acceptancesIn(ports.store), ports.styles);
   const f = u ? activeBlueprint(u.config, ports.styles) : unread(`cannot check: ${vcs}`);
-  // Feedback before acceptance (§8.15): a working blueprint no person has accepted runs its own modules beside, in observe.
-  const w = u?.working && feedback(f, u.working, r => !!ports.modules.find(m => m.name === r.uses)?.needs(r).includes("model"));
-  const rows = [...picked(f), ...(w ? picked(w, true) : [])];
+  // A change cannot bend what judges it. Feedback before acceptance (§8.15): a working blueprint no person has accepted
+  // runs its own modules beside, in observe. One that runs a program runs it only where a person drives this host, or
+  // where the accepted blueprint runs the same program with the same settings; else it is listed as what it would run.
+  const accepted = u?.from === "accepted" ? f : undefined;
+  const w = u?.working && feedback(f, u.working);
+  const held = (p: Picked): Picked => ports.interactive || p.refused !== undefined || !p.module?.needs(p.row).includes("process")
+    || accepted?.rows.some(o => o.uses === p.row.uses && JSON.stringify(o.with) === JSON.stringify(p.row.with))
+    ? p : { ...p, refused: wouldRun(p.row.name, [p.row.with?.run ?? []].flat().join(" ")) };
+  const rows = [...picked(f), ...(w ? picked(w, true).map(held) : [])];
   const changed = !rows.length || vcs ? [] : fired.on === "change" && fired.paths ? fired.paths : await ports.artifacts.changed();
   // Each row waits its turn before the records are read, so it compares with what the run before it wrote. The
   // debounces wait side by side; the turns are taken one row after another in the order of their names, so two
@@ -120,14 +126,17 @@ export async function fire(ports: Ports, where: Focus, fired: Fired): Promise<Fi
   try {
     const { records, skipped } = await ports.store.read(where.item);
     const on = iterationFor(records, where.iteration);
-    // Each blueprint's modules run under its hash and the model it names (connectors.ts boundTo); the others as checked above.
-    const under = (b: Blueprint) => ({ ...(b.hash !== undefined && { hash: b.hash }), ...(b.model && { model: b.model }),
-      connectors: connectors.map((c, i) => c.kind === "model" ? once(boundTo([ports.connectors[i]!], b))[0]! : c) });
+    // Each blueprint's modules run under its hash and a model (connectors.ts boundTo): the blueprint in use's own, for its
+    // modules; for the working blueprint's feedback, the accepted blueprint's alone, never the working file's, whose argv
+    // could give the model tools or a budget no person granted. None until a person accepts one. The other connectors as
+    // checked above.
+    const under = (b: Blueprint, m: Pick<Blueprint, "model">, why?: string) => ({ ...(b.hash !== undefined && { hash: b.hash }), ...(m.model && { model: m.model }),
+      connectors: connectors.map((c, i) => c.kind === "model" ? once(boundTo([ports.connectors[i]!], m, why))[0]! : c) });
     const x = { item: where.item, skipped, on, fired, changed };
-    let out = await run(ports, { ...x, records, ...under(f) }, going.filter(t => !t.p.observe).map(t => t.p));
+    let out = await run(ports, { ...x, records, ...under(f, f) }, going.filter(t => !t.p.observe).map(t => t.p));
     const theirs = going.filter(t => t.p.observe).map(t => t.p);
     if (w && theirs.length) {
-      const o = await run(ports, { ...x, records: out.records, ...under(w) }, theirs);
+      const o = await run(ports, { ...x, records: out.records, ...under(w, accepted ?? {}, accepted ? undefined : NO_ACCEPTED_MODEL) }, theirs);
       out = { ...o, judged: [...out.judged, ...o.judged], fresh: [...out.fresh, ...o.fresh] };
     }
     return { ...out, deliver: deliveries(out.records, out.fresh, f.hash), ...(vcs && { blind: true }), ...(u && { used: u }) };
@@ -150,7 +159,7 @@ async function run(ports: Ports, x: Run, picked: Picked[]): Promise<Fire> {
   const guarded: Ports = { ...ports, connectors: x.connectors,
     artifacts: { ...ports.artifacts, whole: () => whole ??= ports.artifacts.whole() },   // one working state per firing
     store: { ...ports.store, append: async () => { throw new Error("a module returns a result; loopkit writes the record"); } },
-    model: { ask: p => ports.model.ask(p, x.model ?? { argv: [] }) } };   // the model the blueprint in use names, none when it names none
+    model: { ask: p => ports.model.ask(p, x.model ?? { argv: [] }) } };   // the model the firing gave (`under`), none when it names none
   const scope: Scope = { item: x.item, iteration: on, records, changed: x.changed, fired };
   const known = (s: Seen) => typeof s === "string" ? s : records.find((r): r is Evidence => r.kind === "evidence" && r.iteration === on
     && r.what === s.what && r.address === s.address && r.hash === s.hash)?.id;

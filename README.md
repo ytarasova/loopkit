@@ -110,7 +110,7 @@ you item say where the blueprint in use was accepted (`accepted in <item> as <pa
 
 **Feedback before acceptance.** Checks give feedback; they land nothing and lock nothing. So while the working blueprint
 is not the accepted one (nothing accepted yet, or an edit not accepted yet), its own modules run too, beside the blueprint
-in use, in observe: the same triggers, its own model. What they find reaches the worker as any finding does, named
+in use, in observe, on the same triggers. What they find reaches the worker as any finding does, named
 `not yet accepted` (`engine-tests (not yet accepted): not clean: …`), and is recorded. It counts for nothing: no line is
 delivered by it, no close passes or fails on it. The brief lists it under "Feedback, not yet accepted", the report under
 Verification (`not yet accepted: 1.19: engine-tests: verified`), and the status line marks its verification
@@ -120,10 +120,21 @@ once, as the one in use's. A repo with no accepted blueprint still has its tests
 `loopkit run` name such a judgement `engine-tests (not yet accepted, counts for nothing)`, beside the module of the same
 name that counts, and their exit code says only what counts.
 
-What it costs: the feedback runs as often as the modules it feeds back on. Before you accept, a working blueprint with a
-model review runs that review too, with its own model, at each close and each `review --model` on evidence that moved: on
-loopkit's own blueprint, up to $1 a run. When the working blueprint differs from the accepted one only in its model, two
-reviews run at each close. Each run's cost is recorded and counted in the cost number.
+**What runs before acceptance, and where.** The working blueprint is a file any change can edit, so a change cannot use
+it to choose what loopkit runs. A model is always the accepted blueprint's: the working blueprint's model review asks the
+model the accepted blueprint names, with its settings, never the model or settings the working file names, so a change
+cannot give the model tools or a budget no person granted. With no blueprint ever accepted, that review gives no verdict:
+`no blueprint accepted yet, so no model is set`. A module that runs a program (kind `check`) runs it only where a person
+drives loopkit: the Claude Code mod in your session, or `loopkit` at a terminal with no CI marker set (`CI`,
+`GITHUB_ACTIONS` and the like). Under `loopkit tick`, in CI, or through a call with no terminal (an agent's shell
+included), it is listed and not run: ``module lint (not yet accepted) would run `npm run lint`; accept the blueprint to
+run it``. A module whose program and settings are those of a module of the accepted blueprint runs everywhere: that program
+was accepted.
+
+What it costs: the feedback runs as often as the modules it feeds back on. Before you accept, a working blueprint's own
+model review (one the accepted blueprint does not have) runs too, with the accepted blueprint's model, at each close and
+each `review --model` on evidence that moved: on loopkit's own blueprint, up to $1 a run. Each run's cost is recorded and
+counted in the cost number.
 
 **Important, nit, pre-existing.** Each finding has a weight. Only important ones block: they make a judgement count
 as findings for the status, the close, rework and `check`'s exit code. A nit, or a finding that was already there

@@ -80,6 +80,10 @@ export declare const NO_VERDICT = "no verdict";
 export declare const plainReason: (text: string) => string;
 /** A judgement of a working blueprint a person has not accepted: feedback that counts for nothing (§8.15). */
 export declare const NOT_ACCEPTED = "not yet accepted";
+/** Why a model module gives no verdict before any blueprint is accepted: the model is the accepted blueprint's alone. */
+export declare const NO_ACCEPTED_MODEL = "no blueprint accepted yet, so no model is set";
+/** A module of a working blueprint whose program no person accepted, listed and not run where no person drives loopkit. */
+export declare const wouldRun: (name: string, program: string) => string;
 /** What a person's decision about an agent's decision says to undo it. */
 export declare const OVERTURN = "overturn";
 /** A module whose judgement is feedback of a working blueprint not yet accepted, as `check` and `run` name it beside the one that counts. */

@@ -33,7 +33,8 @@ const runner = (proc: Proc): Connector => ({ name: "claude-code", kind: "process
 export const log = (proc: Proc, line: string) => proc.run(["sh", "-c", 'd="$(git rev-parse --path-format=absolute --git-common-dir)/loopkit" && mkdir -p "$d" '
   + '&& cat >> "$d/mod.log" && tail -n 1000 "$d/mod.log" > "$d/mod.log.tmp" && mv "$d/mod.log.tmp" "$d/mod.log"'],
   { input: `${new Date().toISOString()} ${line}\n` });
-export const loopkit = (proc: Proc, actor: Actor): Loopkit => createLoopkit({ ...registry(proc, runner(proc)), proc, actor, now: () => new Date(), readers });
+// The mod runs in the owner's session: a person drives it, so a working blueprint's programs give feedback here (runner.ts).
+export const loopkit = (proc: Proc, actor: Actor): Loopkit => createLoopkit({ ...registry(proc, runner(proc)), proc, actor, now: () => new Date(), readers, interactive: true });
 export async function agent($: $): Promise<Actor> { return { kind: "agent", name: "claude-code", session: await $.session.id() }; }
 /** The report page written and the status line drawn; gives the status line's text, for the log. */
 export async function show($: $, lk: Loopkit, proc: Proc) {

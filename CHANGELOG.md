@@ -101,13 +101,20 @@ calls those scripts keeps the 0.14 copy it has until then.
   the cost limit. Unasked work no longer asks the owner a question: it is under Off course. Edits to the blueprint still
   wait for a person: an agent's `decide blueprint accept:<hash>` stays under Needs you.
 - Feedback before acceptance (§8.15). **Changed:** while the working blueprint is not the accepted one, its own modules
-  run beside the blueprint in use, in observe, with its own model: their findings reach the worker, named `not yet
+  run beside the blueprint in use, in observe: their findings reach the worker, named `not yet
   accepted`, and are recorded, and count for nothing toward a line, done or a close. The brief lists them under
   "Feedback, not yet accepted", the report under Verification, and the status line marks its verification
   (`verified 2m ago, not yet accepted`) when no accepted check judged there. A close refused while the working blueprint
   waits names the command that accepts it. A module both blueprints share unchanged runs once. A judgement taken in
   observe counts for nothing anywhere: not a module's status, a line, rework, the time left or the blueprint-changed
-  flag. Before acceptance a working blueprint's model review runs too, with its own model: a real, recorded cost.
+  flag. Before acceptance a working blueprint's own model review runs too: a real, recorded cost.
+- Feedback no change can bend. **Security:** the working blueprint's modules never ask the model, or with the settings,
+  the working file names: always the accepted blueprint's, and with none ever accepted, no verdict (`no blueprint
+  accepted yet, so no model is set`). Nor does a caller that names no model fall back to the working file's. A module of
+  the working blueprint that runs a program runs it only where a person drives loopkit (the mod in the owner's session, or
+  a terminal with no CI marker) or where the accepted blueprint runs the same program with the same settings; under
+  `loopkit tick`, CI or a call with no terminal it is listed, ``module lint (not yet accepted) would run `npm run lint`;
+  accept the blueprint to run it``, and counts for nothing.
 - Plain words. A reason an older loopkit stored with an internal name is shown in plain words
   (`model: agent-cli: no model configured` reads "no model is set"); the record is not rewritten. doctor's `lines
   written` line names the provenance source and says what conflicting and unknown mean. When several connectors of one

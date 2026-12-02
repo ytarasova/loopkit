@@ -27,9 +27,12 @@ export async function needs(connectors: Connector[], kinds: ReturnType<Module["n
   return undefined;
 }
 
-/** The connectors as a blueprint uses them: a model connector checks the model that blueprint names (none: no model). */
-export const boundTo = (connectors: Connector[], f: Pick<Blueprint, "model">): Connector[] =>
-  connectors.map(c => c.kind === "model" ? { ...c, check: () => c.check(f.model ?? { argv: [] }) } : c);
+/**
+ * The connectors as a blueprint uses them: a model connector checks the model that blueprint names (none: no model).
+ * With `why` (no blueprint accepted, so no model is set), a model connector is unhealthy for it and checks nothing.
+ */
+export const boundTo = (connectors: Connector[], f: Pick<Blueprint, "model">, why?: string): Connector[] =>
+  connectors.map(c => c.kind !== "model" ? c : { ...c, check: () => why ? Promise.resolve({ ok: false, detail: why }) : c.check(f.model ?? { argv: [] }) });
 
 /** The connectors with each check run at most once, however many times it is asked. */
 export const once = (connectors: Connector[]): Connector[] =>

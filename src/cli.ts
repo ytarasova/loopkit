@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 import { readFileSync } from "node:fs";
-import { actorFrom } from "./adapters/actor";
+import { actorFrom, interactiveFrom } from "./adapters/actor";
 import { readers } from "./adapters/checks";
 import { bunProc, bunProcConnector } from "./adapters/proc-bun";
 import { ansi, clean, render } from "./adapters/terminal";
@@ -45,7 +45,8 @@ try {
   const argv = args.filter(a => a !== "--no-color").map(a => a === "--pr" ? "--summary" : a);
   const name = !recordsNothing(argv) && actorFrom(process.env, tty, "").kind === "person" ? await personName(proc) : "";
   const actor = actorFrom(process.env, tty, name);
-  const lk = createLoopkit({ ...registry(proc, bunProcConnector(proc)), proc, actor, now: () => new Date(), readers });
+  const interactive = interactiveFrom(process.env, tty, argv[0]);   // a person at this terminal, outside CI and tick
+  const lk = createLoopkit({ ...registry(proc, bunProcConnector(proc)), proc, actor, now: () => new Date(), readers, interactive });
   const { text, code, screen } = await runCommand(lk, argv);
   // A person at a terminal reads the screen, colored unless NO_COLOR, --no-color or a dumb terminal says not; a pipe
   // gets the plain text programs and agents read, as recorded. Text with no screen, and an error, reach a terminal with

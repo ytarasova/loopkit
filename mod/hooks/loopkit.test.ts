@@ -18,8 +18,8 @@ function fakeRepo(files: Record<string, string> = {}, root = "/repo", share?: { 
   const refs = { get: (r: string) => mine(r).get(r), set: (r: string, v: string) => mine(r).set(r, v), keys: () => db.refs.keys() };
   const inside = (p: string) => p.slice(root.length + 1);   // a path under the top, from the top
   // costUsd: the session's whole cost. state: what the host holds for the session, kept through a reload of the mod.
-  // agents: what $.agent.list answers.
-  const world = { tests: PASS, written: [] as string[], costUsd: 0.25, state: new Map<string, unknown>(), stateDown: false, setDown: false, session: "s1", served: true,
+  // agents: what $.agent.list answers. base: origin/main is known, its tree holds no file, so no blueprint was ever accepted.
+  const world = { tests: PASS, written: [] as string[], costUsd: 0.25, state: new Map<string, unknown>(), stateDown: false, setDown: false, session: "s1", served: true, base: false,
     agents: [] as { id: string; cwd: string; status: string; parentId?: string }[] };
   const put = (text: string) => { const id = `o${++db.n}`; objects.set(id, text); return id; };
   const out = (code: number, stdout = "", stderr = "") => ({ code, stdout, stderr, timedOut: false });
@@ -48,6 +48,7 @@ function fakeRepo(files: Record<string, string> = {}, root = "/repo", share?: { 
     if (c.startsWith("ls-tree ")) return out(0);
     if (c.startsWith("for-each-ref")) return out(0, [...refs.keys()].filter(r => r.startsWith("refs/loopkit/items/")).map(r => r.slice(19)).join("\n"));
     if (c === "symbolic-ref -q refs/remotes/origin/HEAD") return out(1);
+    if (c === "merge-base refs/remotes/origin/main HEAD" && world.base) return out(0, "base0");
     if (c.startsWith("diff --name-only")) return out(0);
     if (c.startsWith("status --porcelain")) return out(0, Object.keys(files).map(f => `?? ${f}\0`).join(""));
     if (c === "add -A") return out(0);
@@ -166,6 +167,18 @@ test("mod: the session's own failing test waits for its next tool result; no tur
   expect(await post($)).toBe("loopkit: tests: clean again");
   expect(appended.appended()).toEqual([]);   // the session is its own orchestrator: no line to itself
   expect(seen.submitted).toEqual([]);
+});
+
+test("mod: a person drives the mod, so a blueprint no person accepted yet runs its tests as feedback, to the worker", async ($, on) => {   // Task 19b
+  const repo = fakeRepo({ ".loopkit/blueprint.json": BLUEPRINT, "src/a.ts": "1" });
+  repo.world.base = true;
+  const seen = engine(on, repo, { clock: true });
+  await outside(repo).newItem("ask", ["one"]);
+  repo.world.tests = FAIL;
+  await $.turn.complete(turn);
+  expect(bunTests(seen)).toBe(1);
+  expect((await records(repo)).findLast(r => r.kind === "judgement")).toMatchObject({ judge: { name: "tests" }, mode: "observe", status: "findings" });
+  expect(await post($)).toContain("loopkit: tests (not yet accepted): not clean:");
 });
 
 test("mod: on an unchanged working state the tests run once and the findings are carried once", async ($, on) => {

@@ -172,12 +172,11 @@ export async function used(artifacts: Pick<Artifacts, "config">, accepts: () => 
 
 /**
  * Feedback before acceptance (§8.15): the working blueprint's modules that run beside the blueprint in use until a
- * person accepts it, each in observe (one that is off stays off). A module the blueprint in use has the same, with the
- * same model where it asks one (`asksModel`), and a refusal it has too, are its own and run once, as its.
+ * person accepts it, each in observe (one that is off stays off). A module the blueprint in use has the same, and a
+ * refusal it has too, are its own and run once, as its: the working blueprint's model is never asked (runner.ts).
  */
-export function feedback(inUse: Blueprint, working: Blueprint, asksModel: (r: Row) => boolean): Blueprint {
-  const same = (r: Row) => inUse.rows.some(o => JSON.stringify(o) === JSON.stringify(r))
-    && (!asksModel(r) || JSON.stringify(inUse.model) === JSON.stringify(working.model));
+export function feedback(inUse: Blueprint, working: Blueprint): Blueprint {
+  const same = (r: Row) => inUse.rows.some(o => JSON.stringify(o) === JSON.stringify(r));
   return { ...working, rows: working.rows.filter(r => !same(r)).map(r => r.mode === "off" ? r : { ...r, mode: "observe" }),
     refused: working.refused.filter(x => !inUse.refused.some(o => o.why === x.why)) };
 }

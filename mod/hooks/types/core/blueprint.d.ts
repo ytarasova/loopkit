@@ -96,10 +96,10 @@ export declare function used(artifacts: Pick<Artifacts, "config">, accepts: () =
 }[]>, styles?: Style[]): Promise<Used>;
 /**
  * Feedback before acceptance (§8.15): the working blueprint's modules that run beside the blueprint in use until a
- * person accepts it, each in observe (one that is off stays off). A module the blueprint in use has the same, with the
- * same model where it asks one (`asksModel`), and a refusal it has too, are its own and run once, as its.
+ * person accepts it, each in observe (one that is off stays off). A module the blueprint in use has the same, and a
+ * refusal it has too, are its own and run once, as its: the working blueprint's model is never asked (runner.ts).
  */
-export declare function feedback(inUse: Blueprint, working: Blueprint, asksModel: (r: Row) => boolean): Blueprint;
+export declare function feedback(inUse: Blueprint, working: Blueprint): Blueprint;
 /** Whether a row bears on this work: it has no `when`, or one of its patterns matches a changed path. */
 export declare const applies: (row: Pick<Row, "when">, changed: string[]) => boolean;
 /** The blueprint when the blueprint cannot be read (`why`): the implied review row, and the blueprint refused as a whole. */

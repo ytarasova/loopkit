@@ -1,10 +1,10 @@
 // Task 17a: the blueprint comes from the base; decisions stand until a person answers them; findings carry a severity.
 import { afterAll, expect, test } from "bun:test";
 import { runCommand } from "../../src/core/commands";
-import { acceptBlueprint, blueprintChange, blueprintDiffers, blueprintLost, BLUEPRINT_CHANGED, OVERTURN } from "../../src/core/words";
+import { acceptBlueprint, blueprintChange, blueprintDiffers, blueprintLost, BLUEPRINT_CHANGED, OVERTURN, wouldRun } from "../../src/core/words";
 import { important } from "../../src/core/derive";
-import type { Judgement } from "../../src/core/records";
-import { BLUEPRINT, kit, PERSON, says } from "../support/kit";
+import { findingsOf, type Judgement } from "../../src/core/records";
+import { AGENT, BLUEPRINT, kit, PERSON, says } from "../support/kit";
 import { repoKit } from "../support/repo-kit";
 import { removeTempRepos, tempRepo } from "../support/repo";
 
@@ -232,8 +232,10 @@ test("live shape: a branch adding a blueprint runs its modules in observe until 
   repo.sh("git add -A && git commit -q -m blueprint");
   const agent = repoKit(repo.cwd), person = repoKit(repo.cwd, PERSON);
   await agent.newItem("ask", ["one"]);
-  // The base has no blueprint: the branch's runs as feedback, counting for nothing (§8.15).
-  expect((await agent.check()).map(j => [j.judge.name, j.status, j.mode])).toEqual([["ok", "clean", "observe"]]);
+  // The base has no blueprint: the branch's is feedback, counting for nothing (§8.15). An agent's shell is no person
+  // driving loopkit, so its program is listed, not run (Task 19b); in the mod, or at a person's terminal, it runs.
+  expect((await agent.check()).map(j => [j.judge.name, j.status, j.mode, findingsOf(j)[0]?.text])).toEqual([["ok", "unchecked", "observe", wouldRun("ok", "sh -c exit 0")]]);
+  expect((await repoKit(repo.cwd, AGENT, says({}), true).check()).map(j => [j.judge.name, j.status, j.mode])).toEqual([["ok", "clean", "observe"]]);
   expect((await agent.state()).iterations[0]!.judgements).toEqual([]);
   const hash = repo.sh(`git rev-parse HEAD:${CONFIG}`);
   expect((await agent.state()).needsYou.join("\n")).toContain(`loopkit decide blueprint accept:${hash}`);

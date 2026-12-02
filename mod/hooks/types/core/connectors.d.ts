@@ -11,8 +11,11 @@ export declare function checked(c: Connector): Promise<ConnectorCheck>;
  * connectors by kind and name, so the reader can find the one to fix); a lone detail otherwise speaks for itself.
  */
 export declare function needs(connectors: Connector[], kinds: ReturnType<Module["needs"]>, named?: boolean): Promise<string | undefined>;
-/** The connectors as a blueprint uses them: a model connector checks the model that blueprint names (none: no model). */
-export declare const boundTo: (connectors: Connector[], f: Pick<Blueprint, "model">) => Connector[];
+/**
+ * The connectors as a blueprint uses them: a model connector checks the model that blueprint names (none: no model).
+ * With `why` (no blueprint accepted, so no model is set), a model connector is unhealthy for it and checks nothing.
+ */
+export declare const boundTo: (connectors: Connector[], f: Pick<Blueprint, "model">, why?: string) => Connector[];
 /** The connectors with each check run at most once, however many times it is asked. */
 export declare const once: (connectors: Connector[]) => Connector[];
 export type Doctor = {

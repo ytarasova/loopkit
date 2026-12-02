@@ -382,6 +382,7 @@ function evidenceUnder(records, iteration) {
 // src/core/words.ts
 var exports_words = {};
 __export(exports_words, {
+  wouldRun: () => wouldRun,
   when: () => when,
   weight: () => weight,
   waitsOnPerson: () => waitsOnPerson,
@@ -448,6 +449,7 @@ __export(exports_words, {
   OVERTURN: () => OVERTURN,
   NO_VERDICT: () => NO_VERDICT,
   NO_HOST: () => NO_HOST,
+  NO_ACCEPTED_MODEL: () => NO_ACCEPTED_MODEL,
   NOT_VERIFIED: () => NOT_VERIFIED,
   NOT_ACCEPTED: () => NOT_ACCEPTED,
   NEEDS_PERSON: () => NEEDS_PERSON,
@@ -515,6 +517,8 @@ var NO_VERDICT = "no verdict";
 var REASONS = [["model: agent-cli: no model configured", "no model is set"]];
 var plainReason = (text) => REASONS.reduce((t, [stored, plain]) => t.split(stored).join(plain), text);
 var NOT_ACCEPTED = "not yet accepted";
+var NO_ACCEPTED_MODEL = "no blueprint accepted yet, so no model is set";
+var wouldRun = (name, program) => `module ${name} (${NOT_ACCEPTED}) would run ${program ? `\`${program}\`` : "its program"}; accept the blueprint to run it`;
 var OVERTURN = "overturn";
 var asFeedback = (name) => `${name} (${NOT_ACCEPTED}, counts for nothing)`;
 var overturnDoes = (e) => typeof e === "object" ? "charge" in e ? `overturn charges ${usd(e.charge)} again` : `overturn puts ${plural(e.unasked, "piece")} of unasked work back under Off course` : "overturn records that you disagree; it undoes nothing";
@@ -1959,8 +1963,8 @@ async function used2(artifacts, accepts, styles = []) {
   const a = activeBlueprint(inUse, styles), b = activeBlueprint(work, styles), names = (f) => f.rows.map((r) => r.name);
   return { config: inUse, ...said, working: b, differs: { hash, what: blueprintChange(names(b).filter((n) => !names(a).includes(n)), names(a).filter((n) => !names(b).includes(n)), b.rows.filter((r) => a.rows.some((o) => o.name === r.name && JSON.stringify(o) !== JSON.stringify(r))).map((r) => r.name)) } };
 }
-function feedback(inUse, working, asksModel) {
-  const same2 = (r) => inUse.rows.some((o) => JSON.stringify(o) === JSON.stringify(r)) && (!asksModel(r) || JSON.stringify(inUse.model) === JSON.stringify(working.model));
+function feedback(inUse, working) {
+  const same2 = (r) => inUse.rows.some((o) => JSON.stringify(o) === JSON.stringify(r));
   return {
     ...working,
     rows: working.rows.filter((r) => !same2(r)).map((r) => r.mode === "off" ? r : { ...r, mode: "observe" }),
@@ -1994,7 +1998,7 @@ async function needs(connectors, kinds2, named = false) {
   }
   return;
 }
-var boundTo = (connectors, f) => connectors.map((c) => c.kind === "model" ? { ...c, check: () => c.check(f.model ?? { argv: [] }) } : c);
+var boundTo = (connectors, f, why) => connectors.map((c) => c.kind !== "model" ? c : { ...c, check: () => why ? Promise.resolve({ ok: false, detail: why }) : c.check(f.model ?? { argv: [] }) });
 var once = (connectors) => connectors.map((c) => {
   let r;
   return { ...c, check: () => r ??= checked(c) };
@@ -2386,8 +2390,10 @@ async function fire(ports, where2, fired) {
   ].map((p) => observe ? { ...p, observe } : p).filter((p) => engages(p, fired, ports.actor) && !(p.observe && p.module?.judge === "person"));
   const u = vcs ? undefined : await used2(ports.artifacts, acceptancesIn(ports.store), ports.styles);
   const f = u ? activeBlueprint(u.config, ports.styles) : unread(`cannot check: ${vcs}`);
-  const w = u?.working && feedback(f, u.working, (r) => !!ports.modules.find((m) => m.name === r.uses)?.needs(r).includes("model"));
-  const rows = [...picked(f), ...w ? picked(w, true) : []];
+  const accepted = u?.from === "accepted" ? f : undefined;
+  const w = u?.working && feedback(f, u.working);
+  const held = (p) => ports.interactive || p.refused !== undefined || !p.module?.needs(p.row).includes("process") || accepted?.rows.some((o) => o.uses === p.row.uses && JSON.stringify(o.with) === JSON.stringify(p.row.with)) ? p : { ...p, refused: wouldRun(p.row.name, [p.row.with?.run ?? []].flat().join(" ")) };
+  const rows = [...picked(f), ...w ? picked(w, true).map(held) : []];
   const changed2 = !rows.length || vcs ? [] : fired.on === "change" && fired.paths ? fired.paths : await ports.artifacts.changed();
   const drops = !CORE_FIRES.includes(fired.on), keyOf = (p) => `${where2.item}
 ${where2.iteration ?? ""}
@@ -2409,16 +2415,16 @@ observe` : ""}`;
   try {
     const { records, skipped } = await ports.store.read(where2.item);
     const on = iterationFor(records, where2.iteration);
-    const under = (b) => ({
+    const under = (b, m, why) => ({
       ...b.hash !== undefined && { hash: b.hash },
-      ...b.model && { model: b.model },
-      connectors: connectors.map((c, i) => c.kind === "model" ? once(boundTo([ports.connectors[i]], b))[0] : c)
+      ...m.model && { model: m.model },
+      connectors: connectors.map((c, i) => c.kind === "model" ? once(boundTo([ports.connectors[i]], m, why))[0] : c)
     });
     const x = { item: where2.item, skipped, on, fired, changed: changed2 };
-    let out = await run(ports, { ...x, records, ...under(f) }, going.filter((t) => !t.p.observe).map((t) => t.p));
+    let out = await run(ports, { ...x, records, ...under(f, f) }, going.filter((t) => !t.p.observe).map((t) => t.p));
     const theirs = going.filter((t) => t.p.observe).map((t) => t.p);
     if (w && theirs.length) {
-      const o = await run(ports, { ...x, records: out.records, ...under(w) }, theirs);
+      const o = await run(ports, { ...x, records: out.records, ...under(w, accepted ?? {}, accepted ? undefined : NO_ACCEPTED_MODEL) }, theirs);
       out = { ...o, judged: [...out.judged, ...o.judged], fresh: [...out.fresh, ...o.fresh] };
     }
     return { ...out, deliver: deliveries(out.records, out.fresh, f.hash), ...vcs && { blind: true }, ...u && { used: u } };
@@ -4597,7 +4603,7 @@ var registerHost = (proc, h) => proc.run(["sh", "-c", `${HOSTS_AT}mkdir -p "$d" 
 ` });
 function registry(proc, runner) {
   const artifacts = gitArtifacts(proc, (v) => noteFor(proc, v)), store = gitRefsStore(proc);
-  const model = agentCliModel(proc, async () => parseConfig((await artifacts.config("work"))?.text ?? null).model.argv);
+  const model = agentCliModel(proc, async () => []);
   return {
     store,
     artifacts,

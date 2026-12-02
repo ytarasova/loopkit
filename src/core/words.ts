@@ -59,6 +59,11 @@ const REASONS: [string, string][] = [["model: agent-cli: no model configured", "
 export const plainReason = (text: string) => REASONS.reduce((t, [stored, plain]) => t.split(stored).join(plain), text);
 /** A judgement of a working blueprint a person has not accepted: feedback that counts for nothing (§8.15). */
 export const NOT_ACCEPTED = "not yet accepted";
+/** Why a model module gives no verdict before any blueprint is accepted: the model is the accepted blueprint's alone. */
+export const NO_ACCEPTED_MODEL = "no blueprint accepted yet, so no model is set";
+/** A module of a working blueprint whose program no person accepted, listed and not run where no person drives loopkit. */
+export const wouldRun = (name: string, program: string) =>
+  `module ${name} (${NOT_ACCEPTED}) would run ${program ? `\`${program}\`` : "its program"}; accept the blueprint to run it`;
 /** What a person's decision about an agent's decision says to undo it. */
 export const OVERTURN = "overturn";
 /** A module whose judgement is feedback of a working blueprint not yet accepted, as `check` and `run` name it beside the one that counts. */

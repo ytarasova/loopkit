@@ -21,8 +21,9 @@ export const FIXTURE_HOST: Host = { name: "fixture-host", fires: ["turn-end", "c
 
 // An in-memory loopkit. files is the fake working folder; world is what the fake tools answer. page: the report page
 // renderer, given only where a test draws a page. modules: what a blueprint row can use (the core's, unless a test registers more).
-// deadline: the runner's timer (the registry's, unless a test drives the clock itself).
-export function kit(opts: { page?: Ports["page"]; modules?: Module[]; deadline?: Ports["deadline"]; hosts?: Ports["hosts"] } = {}) {
+// deadline: the runner's timer (the registry's, unless a test drives the clock itself). interactive: whether a person
+// drives this host, as the mod and a terminal do (the default here); false for loopkit tick or CI.
+export function kit(opts: { page?: Ports["page"]; modules?: Module[]; deadline?: Ports["deadline"]; hosts?: Ports["hosts"]; interactive?: boolean } = {}) {
   const files = new Map<string, string>();
   const world = { unpinned: undefined as string | undefined, run: PASS, answer: says({}) as string | Error, note: undefined as string | undefined,
     wrote: undefined as "agent" | "human" | undefined, written: new Map<string, string>(), prompts: [] as string[], models: [] as string[][],   // models: the argv each ask was given (the blueprint in use's)
@@ -59,7 +60,7 @@ export function kit(opts: { page?: Ports["page"]; modules?: Module[]; deadline?:
     write: async (p, text) => void world.written.set(p, text) };
   const proc: Proc = { run: async () => world.run };
   const ports = (actor: Actor): Ports => ({ store, artifacts, actor, now: () => new Date((t += 1000)), proc, model: { ask: async (prompt, model) => { world.prompts.push(prompt); world.models.push(model?.argv ?? []); if (world.answer instanceof Error) throw world.answer; return { text: world.answer, costUsd: 0.01 }; } },
-    connectors: world.connectors, modules: opts.modules ?? CORE_MODULES, styles: STYLES, hosts: opts.hosts ?? (async () => [CLI_HOST, FIXTURE_HOST]), deadline: opts.deadline ?? deadline, ...(opts.page && { page: opts.page }), readers: { fake: r => ({ status: r.code === 0 ? "clean" : "findings", findings: r.code === 0 ? [] : r.stdout.split("\n").filter(Boolean) }), "exit-code": readers["exit-code"] } });
+    connectors: world.connectors, modules: opts.modules ?? CORE_MODULES, interactive: opts.interactive ?? true, styles: STYLES, hosts: opts.hosts ?? (async () => [CLI_HOST, FIXTURE_HOST]), deadline: opts.deadline ?? deadline, ...(opts.page && { page: opts.page }), readers: { fake: r => ({ status: r.code === 0 ? "clean" : "findings", findings: r.code === 0 ? [] : r.stdout.split("\n").filter(Boolean) }), "exit-code": readers["exit-code"] } });
   const records = async (): Promise<LkRecord[]> => (await store.read((await store.focus()).item!)).records;
   return { lk: createLoopkit(ports(AGENT)), person: createLoopkit(ports(PERSON)), files, world, store, records, artifacts, proc, blobs };
 }

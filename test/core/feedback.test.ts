@@ -3,9 +3,10 @@
 import { expect, test } from "bun:test";
 import { runCommand } from "../../src/core/commands";
 import { ansi, statusLine } from "../../src/adapters/terminal";
-import type { Judgement } from "../../src/core/records";
-import { acceptBlueprint, blueprintToAccept } from "../../src/core/words";
-import { kit, says } from "../support/kit";
+import { findingsOf, type Judgement } from "../../src/core/records";
+import { interactiveFrom } from "../../src/adapters/actor";
+import { acceptBlueprint, blueprintToAccept, NO_ACCEPTED_MODEL, wouldRun } from "../../src/core/words";
+import { kit, PASS, says } from "../support/kit";
 
 const CONFIG = ".loopkit/blueprint.json";
 const FAIL = (...names: string[]) => ({ code: 1, stdout: names.join("\n"), stderr: "", timedOut: false });
@@ -35,13 +36,15 @@ test("nothing accepted: a failing test reaches the worker as feedback; the line 
   k.world.answer = says({ d1: "delivered" });
   const close = await k.lk.closeIteration("done", "built");
   expect(close.closed).toBeUndefined();
+  // The working review is the implied one, so it runs once, as the blueprint in use's (the base names no model). The
+  // working file's model-w is never asked (Task 19b).
   expect(close.findings).toEqual(["review (not verified: no verdict): review: no model is set", "d1: not yet", blueprintToAccept(hash)]);
-  expect(k.world.models).toEqual([["model-w"]]);   // the working blueprint's review ran, with its model, and said d1 is delivered
+  expect(k.world.models).toEqual([]);
   const s = await k.lk.state();
   expect([s.lines[0]!.status, s.done, s.findings, s.iterations[0]!.judgements.length]).toEqual(["not-yet", false, [], 1]);   // only the review in use counts
   // The brief, the report and the status line say what the feedback is, marked "not yet accepted".
   const brief = await k.lk.brief();
-  expect(brief).toContain("## Feedback, not yet accepted, newest first\n- 1: review: verified\n- 1: tests: not verified: (fail) adds\n");
+  expect(brief).toContain("## Feedback, not yet accepted, newest first\n- 1: tests: not verified: (fail) adds\n");
   expect(await k.lk.report("md")).toContain("- not yet accepted: 1: tests: not verified: (fail) adds");
   const status = await k.lk.status();
   expect(status.check).toMatchObject({ status: "findings", accepted: false });
@@ -94,4 +97,77 @@ test("feedback: a person's review answers the blueprint in use alone, and doctor
   expect([j.mode, (await k.records()).filter(r => r.kind === "judgement").length]).toEqual([undefined, 1]);
   expect((await k.lk.state()).needsYou.join("\n")).toContain(`accept:${hash} --why <text>; until then its modules give feedback and count for nothing (adds tests)`);
   expect(await runCommand(k.lk, ["check"])).toMatchObject({ text: "tests (not yet accepted, counts for nothing): verified", code: 0 });
+});
+
+// Task 19b: a change cannot bend what judges it. The model is the accepted blueprint's alone; a program no person accepted
+// runs only where a person drives loopkit (the mod, a terminal), or where the accepted blueprint runs the same program.
+const A = { checks: [tests(["tests-a"])], model: { argv: ["model-a"] } };
+const lint = { name: "lint", uses: "check", with: { tool: "fake", run: ["npm", "run", "lint"] } };
+/** A person accepted A; the working folder then holds `working`. Each program run is listed in `ran`. */
+const acceptedA = async (working: object, interactive = true) => {
+  const k = kit({ interactive }), ran: string[] = [];
+  k.world.base = new Map();
+  k.files.set(CONFIG, JSON.stringify(A)); k.files.set("src/a.ts", "1");
+  await k.lk.newItem("ask", ["one"]);
+  await k.person.approve((await k.person.outcome()).id);
+  await k.person.decide("blueprint", acceptBlueprint((await k.artifacts.config("work"))!.hash), "the owner read A");
+  k.files.set(CONFIG, JSON.stringify(working));
+  k.proc.run = async argv => (ran.push(argv.join(" ")), PASS);
+  return { k, ran };
+};
+
+test("19b: a working blueprint that changes the model argv: every model ask uses the accepted blueprint's", async () => {
+  const watch = { name: "watch", uses: "review", on: ["close"], with: { angle: "watch" } };
+  const { k } = await acceptedA({ ...A, modules: [watch], model: { argv: ["model-b", "--tools", "all"] } });
+  k.files.set("spec.md", "v1"); await k.lk.addEvidence("spec.md");
+  k.world.answer = says({ d1: "delivered" });
+  await k.lk.closeIteration("done", "built");
+  // The review in use, and the working blueprint's own watch (feedback, in observe): both asked model-a, never model-b.
+  expect(k.world.models).toEqual([["model-a"], ["model-a"]]);
+  expect(named((await k.records()).filter((r): r is Judgement => r.kind === "judgement" && r.judge.kind === "model"))).toEqual(["review", "watch (observe)"]);
+});
+
+test("19b: with nothing ever accepted, a model module gives the plain no-verdict line, and program feedback still flows", async () => {
+  const { k } = await unaccepted();
+  k.files.set(CONFIG, JSON.stringify({ checks: [tests(["fake-test"])], modules: [{ name: "watch", uses: "review", on: ["close"], with: { angle: "watch" } }], model: { argv: ["model-w"] } }));
+  k.files.set("spec.md", "v1"); await k.lk.addEvidence("spec.md");
+  await k.lk.closeIteration("done", "built");
+  expect(k.world.models).toEqual([]);
+  const brief = await k.lk.brief();
+  expect(brief).toContain(`## Feedback, not yet accepted, newest first\n- 1: watch: not verified: no verdict: ${NO_ACCEPTED_MODEL}\n- 1: tests: verified\n`);
+  expect(brief).toContain("## Open findings, newest first\n- 1: no verdict from the model review: no model is set\n");   // the review in use: the base names none
+});
+
+test("19b: an unaccepted program runs where a person drives loopkit; elsewhere it is listed as would run, not run, and counts for nothing", async () => {
+  const working = { ...A, modules: [lint] };
+  // The mod in the owner's session, or a person at a terminal.
+  const here = await acceptedA(working);
+  const mine = await here.k.lk.fire({ on: "turn-end" });
+  expect([named(mine.judged), here.ran]).toEqual([["tests", "lint (observe)"], ["tests-a", "npm run lint"]]);
+  // loopkit tick, which no person drives: lint is listed, never run.
+  const away = await acceptedA(working, false);
+  const fired = await away.k.lk.fire({ on: "turn-end" });
+  const said = wouldRun("lint", "npm run lint");
+  expect(said).toBe("module lint (not yet accepted) would run `npm run lint`; accept the blueprint to run it");
+  expect([named(fired.judged), away.ran]).toEqual([["tests", "lint (observe)"], ["tests-a"]]);
+  expect(fired.judged[1]).toMatchObject({ status: "unchecked", findings: [said] });
+  expect(fired.deliver).toEqual([{ to: "worker", text: `lint (not yet accepted): could not judge:\n  ${said}`, row: "lint", iteration: "1", judgement: fired.judged[1]!.id }]);
+  // It stands: the next firing writes and tells nothing. It counts for nothing.
+  const again = await away.k.lk.fire({ on: "turn-end" });
+  expect([again.ran, again.deliver, away.ran]).toEqual([false, [], ["tests-a"]]);
+  const s = await away.k.lk.state(), stored = await away.k.records();
+  expect([s.iterations[0]!.own, s.unaccepted.map(id => findingsOf(stored.find((r): r is Judgement => r.id === id)!)[0]?.text)]).toEqual(["clean", [said]]);
+  // `loopkit fire` with a CI marker set, at a terminal: no person drives it either.
+  const ci = await acceptedA(working, interactiveFrom({ CI: "true" }, true, "fire"));
+  expect((await runCommand(ci.k.lk, ["fire", "turn-end"])).code).toBe(0);
+  expect(ci.ran).toEqual(["tests-a"]);
+});
+
+test("19b: a module whose program and settings are the accepted blueprint's runs everywhere", async () => {
+  // The same program on another trigger: feedback, in observe, run with no person driving.
+  const twin = { name: "tests-on-change", uses: "check", on: ["turn-end", "change"], with: { tool: "fake", run: ["tests-a"] } };
+  const { k, ran } = await acceptedA({ ...A, modules: [twin] }, false);
+  const fired = await k.lk.fire({ on: "turn-end" });
+  expect([named(fired.judged), ran]).toEqual([["tests", "tests-on-change (observe)"], ["tests-a", "tests-a"]]);
+  expect(fired.judged.map(j => j.status)).toEqual(["clean", "clean"]);
 });
