@@ -1,5 +1,9 @@
 test/core/check.test.ts
   s_92506c86bcef8d::t_6b5620b03b2c91 44,47,49,166,212
+  s_92506c86bcef8d::t_227983818397bf 374,378,380
+  s_92506c86bcef8d::t_0c8e5abbe3b3b2 324,326
+  s_92506c86bcef8d::t_7a9f731c093bf6 38
+  s_92506c86bcef8d::t_cd56094926afed 320-321,325,330
 mod/hooks/types/core/derive.d.ts
   s_92506c86bcef8d::t_eaac6358fd4e63 74,77,80
 src/core/index.ts
@@ -15,6 +19,8 @@ test/core/screen.test.ts
 src/core/screen.ts
   s_92506c86bcef8d::t_b09c70b5433c5d 2,5-88,90-107,114-132,136-137,139-153,155-272
   s_92506c86bcef8d::t_2170ecfec2ad4c 273
+  s_92506c86bcef8d::t_910558d4526ebf 111
+  s_92506c86bcef8d::t_77a8dc5930f1a3 1
 mod/hooks/types/mod-entry.d.ts
   s_92506c86bcef8d::t_f53f5866d8d8fb 5,7
   s_92506c86bcef8d::t_5bc023b3bc086c 6
@@ -31,6 +37,7 @@ src/core/commands.ts
   s_92506c86bcef8d::t_8efa232cb25acb 4,62,78,86,88,108,111,141,158,161,167,174
 test/cli/cli.test.ts
   s_92506c86bcef8d::t_5af07ce6185ca0 30-43
+  s_92506c86bcef8d::t_d8a323951b8dd9 44
 mod/hooks/types/core/screen.d.ts
   s_92506c86bcef8d::t_8565cf3edc4a3a 25-91
   s_92506c86bcef8d::t_311841a5d3c845 1-24
@@ -39,6 +46,8 @@ mod/hooks/core.js
   s_92506c86bcef8d::t_364f61fa264af3 830,859,889-891,896-902,906-907,909,911-914,922-925,927-930,952,992,995-996,998,1009,1025,1036,1038,1040-1043,1045,1047,1049-1050,1052-1060,1068,1070-1071,1074,1190,1246,1661,1692,1694-1695,1699,1751-1752,1880,1884,1887,1894,1904,1906-1907,2822,2831,2869,2872,2908,2930,2933,2943,2950
 src/core/derive.ts
   s_92506c86bcef8d::t_59e4b173757824 33
+  s_92506c86bcef8d::t_10f3a14dc05b5f 174
+  s_92506c86bcef8d::t_d29e83a3531ef3 32
 test/adapters/terminal.test.ts
   s_92506c86bcef8d::t_d13bd9a21fd968 1-2,4-6,8-40,42,45-52,59-61,63-71,74-79
   s_92506c86bcef8d::t_6ac1e564a8a8c4 3,7,41,43-44,53-58,62,72-73,80-93
@@ -56,6 +65,8 @@ mod/hooks/types/core/commands.d.ts
 src/core/brief.ts
   s_92506c86bcef8d::t_29da8133b2dc3a 57-59,61,72-80,82-87,92
   s_92506c86bcef8d::t_e7111482a89f22 45-54,88,90,94,103-113,115-118,120,122
+  s_92506c86bcef8d::t_ef888589bcc5ce 1
+  s_92506c86bcef8d::t_ffae381dd714d1 11-15
 src/adapters/terminal.ts
   s_92506c86bcef8d::t_2ec24a5f608ec6 6,8-9,13,21,23-24,27-30,38-45,48-58,62-77,81-82,84-88,92-93,95-96,98-100,102-107,114,116,118,122-128,139,142-143,148,184,186
   s_92506c86bcef8d::t_777ff6a0df4fdf 129-131,161,175-176,182-183,185,187-190,193-205
@@ -68,9 +79,26 @@ mod/hooks/types/core/brief.d.ts
   s_92506c86bcef8d::t_a8adac7456c0f4 15-31
 mod/hooks/loopkit.ts
   s_92506c86bcef8d::t_ba008d312c4177 119
+  s_92506c86bcef8d::t_4b40ca1a642422 71
+  s_92506c86bcef8d::t_785b6e21a68839 3
+  s_92506c86bcef8d::t_57f099a46fbc68 57
+  s_92506c86bcef8d::t_8fed5fe1a531c7 94
 mod/hooks/types/adapters/terminal.d.ts
   s_92506c86bcef8d::t_773fdda35f1386 2-20,26-29,31-39,42
   s_92506c86bcef8d::t_9d3b55c6ac7086 1,21-25,30,40-41,43
+src/adapters/report-page.ts
+  s_92506c86bcef8d::t_c73acb1d13d77b 753-754
+  s_92506c86bcef8d::t_d4272bcc12ea7d 402,404-405
+  s_92506c86bcef8d::t_44504bca4a0bbe 740-741
+src/core/report.ts
+  s_92506c86bcef8d::t_22576c392dc281 28
+  s_92506c86bcef8d::t_3fe450365d58e8 46
+mod/hooks/draw.ts
+  s_92506c86bcef8d::t_b839a23e85e7ed 38
+  s_92506c86bcef8d::t_8936a994e13eed 41-44
+  s_92506c86bcef8d::t_46091d8c1d7fbd 26
+  s_92506c86bcef8d::t_4114df6555ecb4 25,51-57,84
+  s_92506c86bcef8d::t_4c071396fad9ba 58
 ---
 {
   "schema_version": "authorship/3.0.0",
