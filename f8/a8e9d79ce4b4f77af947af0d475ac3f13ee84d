@@ -1,0 +1,26 @@
+test/core/graph.test.ts
+  s_92506c86bcef8d::t_1d78602018c660 105-107,112-116
+  s_92506c86bcef8d::t_9f56599804d5c8 2
+mod/hooks/core.js
+  s_92506c86bcef8d::t_e6c948947bc92c 1111,2996
+src/core/commands.ts
+  s_92506c86bcef8d::t_57d31426c664aa 141
+src/core/screen.ts
+  s_92506c86bcef8d::t_2790825ea4b48d 89
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f8a8e9d79ce4b4f77af947af0d475ac3f13ee84d",
+  "prompts": {},
+  "sessions": {
+    "s_92506c86bcef8d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c6473c54-1d84-46bc-a39f-21c91d3abab8",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
