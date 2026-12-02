@@ -1,0 +1,21 @@
+test/adapters/store.test.ts
+  s_92506c86bcef8d::t_35b692e0dbda4d 186-199
+test/support/repo.ts
+  s_92506c86bcef8d::t_3f99c318edcd6a 10-16,19
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "95d8c3036af5838e6444bd902079564b76aba921",
+  "prompts": {},
+  "sessions": {
+    "s_92506c86bcef8d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c6473c54-1d84-46bc-a39f-21c91d3abab8",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
