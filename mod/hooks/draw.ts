@@ -36,10 +36,11 @@ export async function writePage($: $, lk: Loopkit, proc: Proc) {
   const dir = await own(proc), path = `${dir}/report.html`;
   await lk.report("html", path);
   // Over http on 127.0.0.1 where the mod's one-page server (serve/serve.ts) answers: most embedded terminals open only
-  // http links. It starts one when none answers and reuses it across reloads; else the file:// URL.
+  // http links. It starts one when none answers and reuses it across reloads; it prints its port and the token its
+  // path needs. Else the file:// URL.
   const r = await proc.run(["bun", `${$.plugin.root}/serve/serve.ts`, dir], { timeoutMs: 8000 });
-  const port = r.code === 0 ? r.stdout.trim() : "";
-  return /^\d{2,5}$/.test(port) ? `http://127.0.0.1:${port}/report.html` : fileUrl(path);
+  const m = r.code === 0 ? /^(\d{2,5}) ([0-9a-f-]{36})$/.exec(r.stdout.trim()) : null;
+  return m ? `http://127.0.0.1:${m[1]}/${m[2]}/report.html` : fileUrl(path);
 }
 /** Whether these findings differ from the last sent this session; when they do, they become the last sent. */
 export async function unsent($: $, text: string) {

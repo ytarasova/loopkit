@@ -363,7 +363,7 @@ function hero() {
         h("span", null, "Item ", h("code", null, o.item)),
         h("span", null, "Outcome version ", h("code", null, o.version)),
         h("span", { "class": o.approved ? "t-ok" : "t-warn" }, o.approved ? "Approved by the owner" : "Not approved yet")),
-      h("div", { "class": "strip-head" }, h("strong", null, o.delivered + " of " + o.total + " delivered"),
+      h("div", { "class": "strip-head" }, h("strong", null, V.numbers.outcome.label),
         h("span", null, "One block per done-when line. Select one to open it.")),
       strip,
       h("div", { "class": "legend" }, ["delivered", "findings", "stale", "not-yet"].filter(function (k) { return counts[k]; })
@@ -418,8 +418,8 @@ function numbers() {
   var segs = V.lines.map(function (l) { return h("i", { style: "flex:1;height:6px;border-radius:3px;background:var(--" + ({ ok: "ok", bad: "bad", warn: "warn", none: "rule" })[st(l.status)[1]] + ")" }); });
   return h("div", { id: "numbers", "class": "numbers", role: "group", "aria-label": "The four numbers" },
     h("div", { "class": "tile" }, h("h3", null, "Outcome"),
-      h("div", { "class": "val" }, String(n.outcome.delivered), h("small", null, "of " + n.outcome.total)),
-      h("p", null, n.outcome.label + (V.findings.length ? "; " + plural(V.findings.length, "finding") : "")),
+      h("div", { "class": "val" }, n.outcome.delivered + "/" + n.outcome.total, h("small", null, n.outcome.label.replace(/^[0-9/]+ /, ""))),
+      h("p", null, plural(V.findings.length, "finding")),
       h("div", { style: "display:flex;gap:3px;margin-top:14px" }, segs)),
     h("div", { "class": "tile" }, h("h3", null, "Time"), h("div", { "class": "val" }, dur(n.time.hours)),
       h("p", null, n.time.label), n.time.from ? h("p", { style: "margin-top:10px" }, when(n.time.from) + " to " + when(n.time.to)) : null),
@@ -473,7 +473,7 @@ function judgement(j, opts) {
     h("div", { "class": "jb" },
       opts.showIt ? h("div", { style: "color:var(--muted);font-size:13px" }, "On ", h("button", { "class": "linkish", type: "button", on: { click: function () { selectIt(j.iteration, true); } } }, itTitle(j.iteration))) : null,
       says.length ? [h("h4", null, line ? "Says" : "Says, per line"), h("div", { "class": "says" }, says.map(function (x) {
-        return chip(x.says === "delivered" ? "delivered" : x.says === "contradicted" ? "findings" : "not-yet", x.id + " " + x.says); }))] : null,
+        return chip(x.says === "delivered" ? "delivered" : x.says === "contradicted" ? "findings" : "not-yet", x.id + " " + WORDS.line[x.says === "contradicted" ? "findings" : x.says].word); }))] : null,
       j.findings.length ? [h("h4", null, j.status === "unchecked" ? "Why it is unchecked" : "Findings"), h("ul", null, j.findings.map(function (f) { return h("li", null, f); }))] : null,
       j.extras.length ? [h("h4", null, "Unasked work it saw"), h("ul", null, j.extras.map(function (f) { return h("li", null, f); }))] : null,
       j.evidence.length ? [h("h4", null, "Evidence it judged"), j.evidence.map(function (id) { return evidenceItem(E[id]) || h("div", { "class": "ev" }, id + ": not readable"); })] : null));
@@ -505,7 +505,7 @@ function doneWhen() {
         js.map(function (j) { return judgement(j, { line: l.id, decides: j.id === l.by, showIt: true }); })));
     return mark(d, [st(l.status)[3]], text);
   });
-  return section("done-when", "Done when", V.outcome.delivered + " of " + V.outcome.total + " delivered",
+  return section("done-when", "Done when", V.numbers.outcome.label,
     "Each line is done when the latest person's judgement, or else the latest model review, says it is delivered on evidence that has not moved since. Open a line for the judgements that speak to it and what they judged.",
     panel(rows, "No done-when lines."), [expander("done-when", true), expander("done-when", false)]);
 }

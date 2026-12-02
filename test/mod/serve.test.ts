@@ -1,5 +1,6 @@
 import { afterAll, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { serve } from "../../mod/serve/serve";
@@ -9,34 +10,46 @@ writeFileSync(join(dir, "report.html"), "<!doctype html><title>the page</title>"
 writeFileSync(join(dir, "secret.txt"), "not for the browser");
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
-test("serve: the one page over http on 127.0.0.1; any other path, method or file is refused", async () => {
-  const s = serve(dir);
+/** A raw request with the Host header given (fetch sets its own). */
+const get = (port: number, path: string, host = `127.0.0.1:${port}`, method = "GET") => new Promise<{ status: number; body: string }>((ok, fail) => {
+  const r = request({ host: "127.0.0.1", port, path, method, headers: { host } }, res => {
+    let body = "";
+    res.on("data", c => body += c).on("end", () => ok({ status: res.statusCode!, body }));
+  });
+  r.on("error", fail).end();
+});
+
+test("serve: the one page, behind the token, on 127.0.0.1; any other path, method, Host or file is refused", async () => {
+  const token = crypto.randomUUID(), s = serve(dir, token);
   try {
     expect(s.hostname).toBe("127.0.0.1");
-    const at = (path: string, init?: RequestInit) => fetch(`http://127.0.0.1:${s.port}${path}`, init);
-    for (const path of ["/", "/report.html", "/report.html?x=1#needs-you"]) {
-      const r = await at(path);
-      expect(r.status).toBe(200);
-      expect(r.headers.get("content-type")).toStartWith("text/html");
-      expect(await r.text()).toStartWith("<!doctype html>");
-    }
-    for (const path of ["/secret.txt", "/serve.json", "/../secret.txt", "/%2e%2e/secret.txt", "/etc/passwd", "/report.html/", "/index.html"])
-      expect((await at(path)).status).toBe(404);
-    // A path the URL normalizes to the page ("/./report.html") gets the page: the request's path is only ever compared
-    // with two fixed strings, so nothing else can come back.
-    expect(await (await at("/./report.html")).text()).toStartWith("<!doctype html>");
-    for (const method of ["POST", "PUT", "DELETE"]) expect((await at("/report.html", { method })).status).toBe(405);
+    for (const path of [`/${token}/report.html`, `/${token}/`, `/${token}/report.html?x=1`])
+      for (const host of [`127.0.0.1:${s.port}`, `localhost:${s.port}`]) {
+        const r = await get(s.port!, path, host);
+        expect(r.status).toBe(200);
+        expect(r.body).toStartWith("<!doctype html>");
+      }
+    // No token, a wrong token, other files, the way out of the folder: 404.
+    for (const path of ["/", "/report.html", `/${crypto.randomUUID()}/report.html`, `/${token}/secret.txt`, `/${token}/../secret.txt`,
+      `/${token}/serve.json`, "/secret.txt", "/../secret.txt", "/%2e%2e/secret.txt", "/etc/passwd", `/${token}`, `/${token}/report.html/`])
+      expect((await get(s.port!, path)).status).toBe(404);
+    // DNS rebinding: a page under another name resolved to 127.0.0.1 sends its own Host: 403, even with the token.
+    for (const host of [`evil.example:${s.port}`, "127.0.0.1", `127.0.0.1:${s.port! + 1}`, `localhost.evil.example:${s.port}`, ""])
+      expect((await get(s.port!, `/${token}/report.html`, host)).status).toBe(403);
+    for (const method of ["POST", "PUT", "DELETE"]) expect((await get(s.port!, `/${token}/report.html`, undefined, method)).status).toBe(405);
   } finally { s.stop(true); }
 });
 
-test("serve: the ensure mode starts one server, prints its port, and reuses it", async () => {
+test("serve: the ensure mode starts one server, prints its port and token, and reuses it; the token file is the user's alone", async () => {
   const run = () => Bun.spawnSync(["bun", resolve("mod/serve/serve.ts"), dir]);
   const a = run();
   expect(a.exitCode).toBe(0);
-  const port = Number(a.stdout.toString().trim());
+  const [port, token] = a.stdout.toString().trim().split(" ");
   try {
-    expect((await fetch(`http://127.0.0.1:${port}/report.html`)).status).toBe(200);
-    expect(Number(run().stdout.toString().trim())).toBe(port);   // the same server, not a second
+    expect(token).toMatch(/^[0-9a-f-]{36}$/);
+    expect((await get(Number(port), `/${token}/report.html`)).status).toBe(200);
+    expect(run().stdout.toString().trim()).toBe(`${port} ${token}`);   // the same server, not a second
+    expect(statSync(join(dir, "serve.json")).mode & 0o077).toBe(0);
   } finally {
     process.kill((JSON.parse(readFileSync(join(dir, "serve.json"), "utf8")) as { pid: number }).pid);
   }
