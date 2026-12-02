@@ -64,7 +64,7 @@ export const register: Register = (on, options) => {
 
   on("turn.complete", async ($, e, next) => {
     const r = await next(e);
-    if (e.agentId !== undefined) { ended(e.agentId); return r; }   // a subagent's turn: a worker that ended
+    if (e.agentId !== undefined) { await ended($, e.agentId); return r; }   // a subagent's turn: a worker that ended
     brief = undefined;
     const costUsd = await spent($).catch(() => 0);   // asked at every turn end: the cost goes to the item focused now, or to none
     await focused($, async (lk, proc) => {

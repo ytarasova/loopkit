@@ -1,6 +1,7 @@
-import type { EngineInterface, On } from "claude-code";
+import { atom, update, type EngineInterface, type On } from "claude-code";
 import { createLoopkit, readers, registry, type Actor, type Connector, type Delivery, type Loopkit, type Proc } from "./core.js";
 import { failed, publish, writePage } from "./draw";
+import type { LoopkitQueue, LoopkitQueues } from "../types/index";
 
 // The mod as a host (spec §6): it maps the session's events to triggers, and carries what the core delivers to the
 // channels it has. It holds no policy: what goes to whom, and when it changed, is the core's (deliveries()); what runs,
@@ -54,12 +55,21 @@ const COMMIT = /\bgit\b[^|;&\n]*\bcommit\b/;
 const LIVE = ["pending", "running", "waiting"];
 
 /**
- * One queue per agent: lines for its next tool result (worker); lines for its turn end (orchestrator); its tool calls
- * so far, which the `steps` trigger counts. A subagent's queue exists from its first tool call to its turn's end.
+ * One queue per agent, in the session's state so a reload keeps it: lines for its next tool result (worker); lines for
+ * its turn end (orchestrator); its tool calls so far, which the `steps` trigger counts. A subagent's queue exists from
+ * its first tool call to its turn's end.
  */
-type Queue = { worker: string[]; orchestrator: string[]; steps: number };
-const queues = new Map<string, Queue>();
-const queue = (who: string) => queues.get(who) ?? queues.set(who, { worker: [], orchestrator: [], steps: 0 }).get(who)!;
+const QUEUES = atom({ plugin: "loopkit-mod", key: "queues" } as const, {} as LoopkitQueues);
+const EMPTY: LoopkitQueue = { worker: [], orchestrator: [], steps: 0 };
+/** Changes the agent's queue (made when absent, unless `only`: an agent with no queue has ended); gives it as it was. */
+async function onQueue($: $, who: string, change: (q: LoopkitQueue) => LoopkitQueue, only = false): Promise<LoopkitQueue | undefined> {
+  let was: LoopkitQueue | undefined;
+  await update($, QUEUES, qs => {
+    was = qs[who] ?? (only ? undefined : EMPTY);
+    return was ? { ...qs, [who]: change(was) } : qs;
+  });
+  return was;
+}
 const named = (who: string) => who === MAIN ? "the session" : `agent ${who}`;
 type Fire = Parameters<Loopkit["fire"]>[0];
 
@@ -76,12 +86,14 @@ async function placeOf($: $, who: string): Promise<{ cwd?: string; parent?: stri
  * A worker that ended has no queue: its lines are dropped.
  * The person's channel is the status line, drawn again after the firing. Gives the count carried, for the log.
  */
-function carry(who: string, parent: string | undefined, deliver: Delivery[]) {
+async function carry($: $, who: string, parent: string | undefined, deliver: Delivery[]) {
   let n = 0;
   for (const d of deliver) {
-    const q = d.to === "worker" ? (who === MAIN ? queue(MAIN) : queues.get(who))
-      : d.to === "orchestrator" && parent !== undefined && parent !== who ? queue(parent) : undefined;
-    if (q) { (d.to === "worker" ? q.worker : q.orchestrator).push(d.text); n++; }
+    const to = d.to === "worker" ? who : d.to === "orchestrator" && parent !== undefined && parent !== who ? parent : undefined;
+    if (to === undefined) continue;
+    const kind = d.to === "worker" ? "worker" : "orchestrator";
+    // A worker that is a subagent with no queue has ended; the session and an orchestrator always take the line.
+    if (await onQueue($, to, q => ({ ...q, [kind]: [...q[kind], d.text] }), kind === "worker" && who !== MAIN)) n++;
   }
   return n;
 }
@@ -117,7 +129,7 @@ async function report($: $, who: string, at: string | undefined, parent: string 
     for (const x of fired) {
       const r = await lk.fire(x.paths ? { ...x, paths: x.paths.map(p => relative(p, [top, cwd])) } : x);
       if (!r.ran && !r.deliver.length) continue;
-      const n = carry(who, parent, r.deliver);
+      const n = await carry($, who, parent, r.deliver);
       await log(proc, `${x.on} by ${named(who)}${cwd ? ` in ${cwd}` : ""}: ${r.judged.map(j => `${j.judge.name} ${j.status}`).join(", ") || "nothing ran"}; `
         + `carried ${n} of ${r.deliver.length} (${r.deliver.map(d => d.to).join(", ") || "none"}); ${r.ran ? await redraw($) : ""}`);
     }
@@ -143,25 +155,29 @@ export function hostHooks(on: On) {
   // tool.call hook holds every call it may match, and turns off a call's move to the background.
   on("classic.PostToolUse", async ($, e, next) => {
     const r = await next(e);
-    const who = e.agent_id ?? MAIN, q = queue(who);
+    const who = e.agent_id ?? MAIN;
+    // Its lines are taken and its step counted in one change. A subagent's turn end is its end: its lines as
+    // orchestrator ride on its next tool result too.
+    const q = (await onQueue($, who, q => ({ worker: [], orchestrator: who === MAIN ? q.orchestrator : [], steps: q.steps + 1 })))!;
     const input = (typeof e.tool_input === "object" && e.tool_input ? e.tool_input : {}) as Record<string, unknown>;
     const file = input[WRITES[e.tool_name] ?? ""];
     const fired: Fire[] = [];
     if (typeof file === "string") fired.push({ on: "change", paths: [file] });
-    fired.push({ on: "steps", steps: ++q.steps });
+    fired.push({ on: "steps", steps: q.steps + 1 });
     if (e.tool_name === "Bash" && COMMIT.test(String(input.command ?? ""))) fired.push({ on: "commit" });
     // Not awaited: a run on a change takes as long as the tests; the agent works on meanwhile.
     $.clock.after(0, () => void placeOf($, who).then(p => report($, who, who === MAIN ? undefined : p.cwd ?? e.cwd, p.parent, fired),
       (x: Error) => log(procOf($), `error: ${x.message}`)));
-    // A subagent's turn end is its end: its lines as orchestrator ride on its next tool result too.
-    const lines = [...q.worker.splice(0), ...who === MAIN ? [] : q.orchestrator.splice(0)];
+    const lines = [...q.worker, ...who === MAIN ? [] : q.orchestrator];
     if (!lines.length) return r;
     return { ...r, additionalContext: [...r.additionalContext ?? [], ...lines.map(t => `loopkit: ${t}`)] };
   });
 }
 
 /** A subagent's turn ended: it is a worker that ended. Its queue goes; nothing fires for it. */
-export const ended = (agentId: string) => void queues.delete(agentId);
+export async function ended($: $, agentId: string) {
+  await update($, QUEUES, qs => Object.fromEntries(Object.entries(qs).filter(([k]) => k !== agentId)));
+}
 
 /**
  * The session's own turn ended: it fires turn-end in its folder, unless another live agent works that folder; its
@@ -171,8 +187,8 @@ export const ended = (agentId: string) => void queues.delete(agentId);
 export async function turnEnded($: $, lk: Loopkit, proc: Proc): Promise<string> {
   const by = await worked($, proc);
   const t = by ? undefined : await lk.turnEnd();
-  const n = t?.deliver ? carry(MAIN, undefined, t.deliver) : 0;
-  const lines = queue(MAIN).orchestrator.splice(0);
+  const n = t?.deliver ? await carry($, MAIN, undefined, t.deliver) : 0;
+  const lines = (await onQueue($, MAIN, q => ({ ...q, orchestrator: [] })))!.orchestrator;
   if (lines.length) await $.session.append({ message: { type: "user", content: [{ type: "text", text: lines.map(l => `loopkit: ${l}`).join("\n") }] } })
     .catch((x: Error) => log(proc, `session.append refused: ${x.message}`));
   return `${by ? `skipped, ${named(by)} works this folder` : `${t?.ran ? "rows ran" : "nothing ran"}, carried ${n} of ${t?.deliver?.length ?? 0}`}; `

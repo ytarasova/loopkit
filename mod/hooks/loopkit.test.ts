@@ -147,6 +147,8 @@ test("mod: the session's own failing test waits for its next tool result; no tur
   repo.world.tests = FAIL;
   await $.turn.complete(turn);
   expect(seen.submitted).toEqual([]);
+  // The line waits in the session's state, which a reload of the mod keeps.
+  expect((repo.world.state.get("queues") as Record<string, { worker: string[] }>)[""]!.worker[0]).toContain("tests: not clean:");
   const told = await post($);
   expect(told).toContain("loopkit: tests: not clean:");
   expect(told).toContain("(fail) adds two numbers");

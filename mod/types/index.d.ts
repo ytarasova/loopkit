@@ -4,9 +4,14 @@ export type LoopkitModCostSeen = { session: string; usd: number }
 // What the status line draws: loopkit's StatusFacts (core.js), opaque here since a contract imports nothing, or the
 // error a hook met, and the report page's URL its parts link into.
 export type LoopkitShown = { status?: object; error?: string; page?: string } | null;
+// One agent's queue in the host: lines for its next tool result (worker), lines for its turn end (orchestrator), and its
+// tool calls so far (the steps trigger's count).
+export type LoopkitQueue = { worker: string[]; orchestrator: string[]; steps: number };
+export type LoopkitQueues = Record<string, LoopkitQueue>;
 
 declare module 'claude-code' {
   interface PluginState {
-    'loopkit-mod': { costSeenUsd: LoopkitModCostSeen; status: LoopkitShown }
+    // queues: by agent id ("" for the session's own loop), what waits for that agent: the host's one queue per agent
+    'loopkit-mod': { costSeenUsd: LoopkitModCostSeen; status: LoopkitShown; queues: LoopkitQueues }
   }
 }
