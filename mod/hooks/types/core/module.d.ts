@@ -40,6 +40,7 @@ export type Result = {
     extras?: string[];
     unpinned?: string;
     costUsd?: number;
+    unnamed?: true;
 };
 /**
  * What starts a row. Names are open strings. The core fires ask and close; a host fires turn-end, change, steps and

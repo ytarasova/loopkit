@@ -148,7 +148,8 @@ export function derive(records: LkRecord[], now: Now): State {
       for (const j of judgements) if (j.iteration === id) { const k = `${j.judge.kind}\n${rowName(j)}`; by.set(k, [...by.get(k) ?? [], j]); }
       return [...by.values()].flatMap(js => {
         const three = js.slice(-3), text = (j: Judgement) => findingsOf(j).map(f => f.text).join("\n");
-        const same = three.length === 3 && three[0]!.findings.length > 0 && three.every(j => text(j) === text(three[0]!));
+        // Only findings that count: three judgements of nits or pre-existing findings alone are not a failure.
+        const same = three.length === 3 && three[0]!.findings.length > 0 && three.every(j => counts(j) !== "clean" && text(j) === text(three[0]!));
         return same ? [off(three[2]!, sameFailure(title(id), judge(three[0]!)))] : [];
       });
     }),
@@ -158,9 +159,9 @@ export function derive(records: LkRecord[], now: Now): State {
   const withdrawn = new Set(withdrawals.map(w => w.corrects));
   const bound = now.turnCostBoundUsd ?? TURN_COST_BOUND_USD;
   const suspect = records.filter((r): r is Usage => r.kind === "usage" && !withdrawn.has(r.id) && r.costUsd > bound);
-  // A record is answered by a person's decision after it, about that record or about what it is about: never by any
-  // other later record of a person's.
-  const answered = (id: string, about: string) => decisions.some(p => p.by.kind === "person" && at(p.id) > at(id) && (p.about === id || p.about === about));
+  // A record is answered by a person's decision after it about that record, or about `also` when given (a standing
+  // subject; the record a withdrawal corrects): never by any other later record of a person's.
+  const answered = (id: string, also?: string) => decisions.some(p => p.by.kind === "person" && at(p.id) > at(id) && (p.about === id || p.about === also));
   // The floor changed: from the history, not the last run, since the next run records the new floor. The last change
   // is where a check judgement's floor differs from the one before it, or the floor now from the last; it stands until
   // a person's decision about the floor recorded after the last judgement on the old floor (which settles every earlier
@@ -171,15 +172,16 @@ export function derive(records: LkRecord[], now: Now): State {
     ...(o.approved ? [] : [`the outcome is not approved (version ${o.id}): the owner runs loopkit item approve --version ${o.id}; an agent cannot`]),
     // A decision about a standing subject by anyone but a person, whatever its iteration's state (rule 7); an agent's
     // decision about anything else while the iteration it is about is open (the one it is about or links, else the
-    // root). Each until a person answers it.
-    ...decisions.filter(d => !answered(d.id, d.about) && (STANDING.includes(d.about) ? d.by.kind !== "person"
+    // root). Each until a person answers it: a decision about it, or, for a standing subject, about that subject.
+    ...decisions.filter(d => !answered(d.id, STANDING.includes(d.about) ? d.about : undefined) && (STANDING.includes(d.about) ? d.by.kind !== "person"
       : d.by.kind === "agent" && open.has([d.about, ...d.links].find(x => states.has(x)) ?? iterations[0]?.iteration.id ?? "")))
       .map(d => agentDecision(d.id, d.by.name, d.about, d.what)),
     // A cost withdrawn by anyone but a person, until a person answers it (rule 1: corrections add, never edit).
     ...withdrawals.filter(w => (byId.get(w.id) as Usage).by.kind !== "person" && !answered(w.id, w.corrects))
       .map(w => withdrawalToConfirm(w.id, w.by, usd(w.usd), w.why)),
-    ...(before && !decisions.some(d => d.by.kind === "person" && at(d.id) > at(before.id) && d.about === "floor") ? [FLOOR_CHANGED] : []),
-    ...(now.differs ? [floorDiffers(now.differs.what, now.differs.hash)] : []),
+    // One floor change is one row: a working blueprint that differs says it (with its hash); else the history's flag.
+    ...(now.differs ? [floorDiffers(now.differs.what, now.differs.hash)]
+      : before && !decisions.some(d => d.by.kind === "person" && at(d.id) > at(before.id) && d.about === "floor") ? [FLOOR_CHANGED] : []),
     // Scope guard: unasked work a counted review found on an open iteration puts one question per iteration to the owner,
     // until a person's decision about it is recorded after the review; once closed, it stays under Off course only. Keyed by iteration.
     ...new Map(counted.filter(j => j.judge.kind === "model" && j.extras.length && open.has(j.iteration) && !decisions.some(d => d.by.kind === "person"

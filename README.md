@@ -93,21 +93,24 @@ your branch with the default branch (`origin/HEAD`). Editing `.loopkit/config.js
 row or to point the review at another model, changes nothing yet: Needs you shows `the working blueprint differs from
 the floor in use (drops engine-tests; hash 3f2a…)` with the command that accepts it, `loopkit decide floor
 accept:<hash> --why <text>`. Only a person's decision naming that hash makes the working blueprint the floor (an
-agent's decision does not); a later edit is a new hash and asks again. With no base known (a repo with no
-`origin/HEAD`) the working blueprint is used, and `doctor` says so on its `floor:` line.
+agent's decision does not); a later edit is a new hash and asks again. The model the review asks is the floor in use's
+too. With no `origin/HEAD` the base is the merge-base with `init.defaultBranch`, else `main`, else `master`; with none of
+them the working blueprint is used. `doctor` says which on its `floor:` line.
 
 **Important, nit, pre-existing.** Each finding has a weight. Only important ones block: they make a judgement count
 as findings for the status, the close, rework and `check`'s exit code. A nit, or a finding that was already there
 before your work, is shown under its word (`pre-existing: (fail) parses dates`) and blocks nothing. When a check row
 fails, loopkit runs the same row once on the base tree, in a folder of its own; a failure the base has too is
-pre-existing. That base run is recorded and not repeated for the same base and floor. The model review gives each
+pre-existing: the same failure, by its text. That base run is recorded and not repeated for the same base and floor,
+even when it could not judge. An `exit-code` row names no failure (its findings are the code and the last lines), so
+its findings are always important and it gets no base run. The model review gives each
 finding its weight; a finding recorded before 0.15 reads as important.
 
 **Decisions that stand.** A decision about `floor`, `store`, `identity` or `approval` by an agent stays under Needs
-you, even after its iteration closes, until you record a decision about the same subject. Any other decision an agent
-records waits there, while its iteration is open, until you decide about it (`loopkit decide <its path> confirm --why
-<text>`) or about what it is about; your other records do not answer it. A cost an agent withdraws waits there the same
-way.
+you, even after its iteration closes, until you record a decision about the same subject (to accept a floor an agent
+accepted, `loopkit decide floor accept:<hash>`). Any other decision an agent records waits there, while its iteration is
+open, until you decide about that decision itself (`loopkit decide <its path> confirm --why <text>`); your other
+records, a decision about the same thing among them, do not answer it. A cost an agent withdraws waits there the same way.
 
 **Who hears what.** After each run loopkit compares a row's judgement with its previous one and says who to tell:
 findings that changed go to the worker (whoever works that iteration, in that folder); a row clean again goes to the

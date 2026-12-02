@@ -29,6 +29,6 @@ export const check: Module = {
     const v = !read ? { status: "unchecked" as const, findings: [`${row.name}: no reader for the tool ${s.tool}`] }
       : verdict(s, await ports.proc.run(s.run, { timeoutMs: s.timeoutMs ?? TIMEOUT_MS }), read);
     return { status: v.status, findings: findingsOf(v), evidence: [{ what: "tree", address: w.address, hash: w.hash }],
-      ...(w.unpinned !== undefined && { unpinned: w.unpinned }) };
+      ...(w.unpinned !== undefined && { unpinned: w.unpinned }), ...(read?.unnamed && { unnamed: true as const }) };
   },
 };

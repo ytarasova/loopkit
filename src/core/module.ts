@@ -32,6 +32,7 @@ export type Result = {
   extras?: string[];
   unpinned?: string;
   costUsd?: number;
+  unnamed?: true;                           // the findings speak of the run as a whole, not of each failure: none is pre-existing
 };
 
 /**

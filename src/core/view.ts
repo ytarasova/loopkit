@@ -1,7 +1,7 @@
 import { attention } from "./brief";
 import { important, unpinned, type State, type Status } from "./derive";
 import { authorOf, factsOf, type Author, type Facts } from "./evidence";
-import { counts, findingsOf, type Actor, type Evidence, type Judgement, type LkRecord, type Says } from "./records";
+import { baselines, counts, findingsOf, type Actor, type Evidence, type Judgement, type LkRecord, type Says } from "./records";
 import { COST_COUNTS, done, findings, judgeName, MARK, RECORDED, reworkRounds, sinceFirst, usd, VOCABULARY, weight } from "./words";
 
 type Who = { kind: Actor["kind"]; name: string };
@@ -71,7 +71,8 @@ function provenanceOf(p: Evidence["provenance"]): ViewProvenance | undefined {
 export function view(state: State, records: LkRecord[]): View {
   const o = state.outcome, n = state.numbers;
   const counted = new Set(state.iterations.flatMap(i => i.judgements)), stale = new Set(state.stale);
-  const judgements = records.filter((r): r is Judgement => r.kind === "judgement");
+  const base = baselines(records);   // a base run judged the base, not the work: left out
+  const judgements = records.filter((r): r is Judgement => r.kind === "judgement" && !base.has(r.id));
   const evidence = records.filter((r): r is Evidence => r.kind === "evidence");
   const { look } = attention(state, records);
   let cost = 0;
@@ -109,10 +110,10 @@ export function view(state: State, records: LkRecord[]): View {
       cost: { usd: n.costUsd, withdrawnUsd: state.withdrawals.reduce((x, w) => x + w.usd, 0), overBound: state.overBound,
         label: COST_COUNTS },
       rework: { findings: n.rework.findingRounds, notUsed: n.rework.notUsed, label: reworkRounds(n.rework.findingRounds) } },
-    timeline: records.map(r => {
+    timeline: records.filter(r => !base.has(r.id)).map(r => {
       cost += r.kind === "judgement" || (r.kind === "usage" && !withdrawn.has(r.id)) ? r.costUsd ?? 0 : 0;
       const iteration = r.kind === "iteration" ? r.id : "iteration" in r ? r.iteration : undefined;
-      const status = r.kind === "judgement" ? r.status : r.kind === "close" ? r.as : undefined;
+      const status = r.kind === "judgement" ? counts(r) : r.kind === "close" ? r.as : undefined;
       return { at: r.at, kind: r.kind, ...(iteration && { iteration }), costUsd: cost, ...(status && { status }) };
     }),
     words: VOCABULARY,

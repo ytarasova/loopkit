@@ -33,20 +33,21 @@ function answer(stdout: string): { text: string; costUsd?: number } {
 }
 
 /**
- * A model reached through an agent CLI run non-interactively: argv (from the config, read at each use) with the prompt
- * appended as the last argument, or on stdin when it is too long for one. Empty argv: no model configured. A connector of kind "model".
+ * A model reached through an agent CLI run non-interactively: the argv the ask gives (the floor in use's), else `argv`
+ * (read at each use), with the prompt appended as the last argument, or on stdin when it is too long for one. Empty
+ * argv: no model configured. A connector of kind "model": healthy when `argv`'s program runs.
  */
 export function agentCliModel(proc: Proc, argv: () => Promise<string[]>): Model & Connector {
-  const configured = async () => {
-    const a = await argv();
+  const configured = async (given?: string[]) => {
+    const a = given ?? await argv();
     if (!a.length) throw new Error("no model configured");
     return a;
   };
   return {
     name: "agent-cli",
     kind: "model",
-    async ask(prompt) {
-      const a = await configured(), big = new TextEncoder().encode(prompt).length > ARG_MAX;
+    async ask(prompt, model) {
+      const a = await configured(model?.argv), big = new TextEncoder().encode(prompt).length > ARG_MAX;
       const r = await proc.run(big ? a : [...a, prompt], { timeoutMs: TIMEOUT_MS, ...(big && { input: prompt }) });
       if (r.timedOut) throw new Error(`model timed out after ${TIMEOUT_MS} ms`);
       if (r.code !== 0 && !r.stdout.trim()) throw new Error(`model exited ${r.code}: ${short(r.stderr) || "(no output)"}`);

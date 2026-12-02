@@ -9,7 +9,8 @@ import type { Style } from "./style";
  * The effective floor: its rows, each row refused alone with why, the hash of the blueprint it was read from, and what a
  * style opted into found nothing to apply to ("tdd: no check rows"): applied to nothing and refused nothing.
  */
-export type Floor = { rows: Row[]; refused: { name: string; why: string }[]; hash?: string; idle?: string[] };
+// model: the blueprint's model setting, which the review asks (absent: none is set, or the blueprint is unread).
+export type Floor = { rows: Row[]; refused: { name: string; why: string }[]; hash?: string; idle?: string[]; model?: { argv: string[] } };
 
 /** The name a judgement on the floor itself takes, when no row can be told apart: the blueprint unreadable or unread. */
 export const FLOOR_ROW = "floor";
@@ -105,7 +106,7 @@ export function floor(config: { text: string; hash: string } | null, styles: Sty
       rows = rows.map(r => merged.includes(r) ? { ...r, on: [...r.on, ...on.filter(t => !r.on.some(o => o.on === t.on))] } : r);
     });
   }
-  return { rows, refused, hash: config.hash, ...(idle.length && { idle }) };
+  return { rows, refused, hash: config.hash, ...(idle.length && { idle }), ...(c.model.argv.length && { model: c.model }) };
 }
 
 type Blueprint = { text: string; hash: string } | null;
@@ -116,15 +117,21 @@ type Blueprint = { text: string; hash: string } | null;
  * when the working folder has none) and what it changes, in one line. An agent's decision changes nothing.
  */
 export type Used = { config: Blueprint; from: "base" | "accepted" | "work"; differs?: { hash: string; what: string } };
-/** The blueprint in use. `records` (the work item's) are read only when the working blueprint differs from the base's. */
-export async function used(artifacts: Pick<Artifacts, "config">, records: () => Promise<LkRecord[]>, styles: Style[] = []): Promise<Used> {
+/**
+ * The blueprint in use. `records` (the work item's) are read only when the working blueprint differs from the base's,
+ * and, with `wanted` given, only when it holds for the base's floor or the working one (a caller that would run no row
+ * of either needs no answer: it gets the base's, unread).
+ */
+export async function used(artifacts: Pick<Artifacts, "config">, records: () => Promise<LkRecord[]>, styles: Style[] = [],
+  wanted?: (f: Floor) => boolean): Promise<Used> {
   const base = await artifacts.config("base"), work = await artifacts.config("work");
   if (base === undefined) return { config: work ?? null, from: "work" };
   const hash = work?.hash ?? "none";
   if (hash === (base?.hash ?? "none")) return { config: base, from: "base" };
-  if ((await records()).some(r => r.kind === "decision" && r.by.kind === "person" && r.about === "floor" && r.what === acceptFloor(hash)))
-    return { config: work ?? null, from: "accepted" };
   const a = floor(base, styles), b = floor(work ?? null, styles), names = (f: Floor) => f.rows.map(r => r.name);
+  if ((!wanted || wanted(a) || wanted(b))
+    && (await records()).some(r => r.kind === "decision" && r.by.kind === "person" && r.about === "floor" && r.what === acceptFloor(hash)))
+    return { config: work ?? null, from: "accepted" };
   return { config: base, from: "base", differs: { hash, what: floorChange(
     names(b).filter(n => !names(a).includes(n)), names(a).filter(n => !names(b).includes(n)),
     b.rows.filter(r => a.rows.some(o => o.name === r.name && JSON.stringify(o) !== JSON.stringify(r))).map(r => r.name)) } };

@@ -94,9 +94,13 @@ export const aboutPart = (id: string, about: string) => id.startsWith(`${about}.
 /** A decision as the brief and the report list it: its path, what it is about where the path does not say, why, by whom. */
 export const decisionLine = (d: { id: string; about: string; what: string; why?: string; by: { name: string } }) =>
   `${d.id}${aboutPart(d.id, d.about)}: ${d.what}; why: ${d.why ?? "(none given)"} (by ${d.by.name})`;
-/** An agent's decision, for Needs you: the command the owner answers it with comes before its text, which may be cut. */
+/**
+ * An agent's decision, for Needs you: the command the owner answers it with comes before its text, which may be cut.
+ * One that accepts a floor is answered by the command that accepts it: confirming the decision would accept nothing.
+ */
 export const agentDecision = (id: string, by: string, about: string, what: string) =>
-  `decision ${id} by ${by}${aboutPart(id, about)}, for the owner to confirm or overturn (loopkit decide ${id} confirm --why <text>): ${what}`;
+  `decision ${id} by ${by}${aboutPart(id, about)}, for the owner to confirm or overturn (${about === "floor" && what.startsWith(acceptFloor(""))
+    ? `loopkit decide floor ${what} --why <text>` : `loopkit decide ${id} confirm --why <text>`}): ${what}`;
 /** The floor's config changed since its checks last ran, for Needs you, with the command that answers it. */
 export const FLOOR_CHANGED = "the floor changed; the owner answers with loopkit decide floor <what> --why <text>";
 /** What a person's decision about the floor says to accept a working blueprint: its hash, named. */
@@ -108,11 +112,11 @@ export const floorChange = (added: string[], dropped: string[], changed: string[
 /** A working blueprint that is not the floor in use, for Needs you: what it changes, its hash, the command that accepts it. */
 export const floorDiffers = (what: string, hash: string) =>
   `the working blueprint differs from the floor in use (${what}; hash ${hash}); it judges nothing until a person accepts it: loopkit decide floor ${acceptFloor(hash)} --why <text>`;
-/** Where the floor in use comes from, as doctor says it. */
-export const floorFrom = (u: { from: "base" | "accepted" | "work"; config: { hash: string } | null; differs?: { hash: string } }) =>
+/** Where the floor in use comes from, as doctor says it, with what the base is (`base`, the adapter's words). */
+export const floorFrom = (u: { from: "base" | "accepted" | "work"; config: { hash: string } | null; differs?: { hash: string } }, base?: string) =>
   u.from === "work" ? `the working blueprint: no base is known, so a change can set its own floor`
-  : u.from === "accepted" ? `the working blueprint ${u.config?.hash ?? "none"}, accepted by a person`
-  : `the base's blueprint ${u.config?.hash ?? "(none: the base has no blueprint)"}${u.differs ? `; the working one (${u.differs.hash}) differs and is not accepted` : ""}`;
+  : `${u.from === "accepted" ? `the working blueprint ${u.config?.hash ?? "none"}, accepted by a person`
+    : `the base's blueprint ${u.config?.hash ?? "(none: the base has no blueprint)"}${u.differs ? `; the working one (${u.differs.hash}) differs and is not accepted` : ""}`}${base ? `; base: ${base}` : ""}`;
 /** A finding's weight (spec §10): important blocks; nit and pre-existing are shown under their word and block nothing. */
 export const SEVERITY = { important: "important", nit: "nit", "pre-existing": "pre-existing" } as const;
 /** A finding's weight as shown: nothing for important, else its word. */

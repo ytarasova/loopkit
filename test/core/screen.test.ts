@@ -65,7 +65,7 @@ test("status: a check run in another working copy counts as unchecked for this o
   repo.write(".loopkit/config.json", JSON.stringify({ checks: [{ name: "tests", tool: "bun-test",
     run: ["sh", "-c", "echo ' 1 pass'; echo ' 0 fail'"], when: ["src/**"] }], model: { argv: [] } }));
   repo.write("src/a.ts", "1");
-  repo.sh("git add -A && git commit -q -m floor");
+  repo.sh("git add -A && git commit -q -m floor && git branch -m work");   // no default branch: no base, as this test is not about one
   const wt = `${repo.cwd}-wt`;
   repo.sh(`git worktree add -q ${wt} -b other`);
   const here = repoKit(repo.cwd), there = repoKit(wt);

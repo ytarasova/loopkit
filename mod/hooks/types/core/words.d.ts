@@ -119,7 +119,10 @@ export declare const decisionLine: (d: {
         name: string;
     };
 }) => string;
-/** An agent's decision, for Needs you: the command the owner answers it with comes before its text, which may be cut. */
+/**
+ * An agent's decision, for Needs you: the command the owner answers it with comes before its text, which may be cut.
+ * One that accepts a floor is answered by the command that accepts it: confirming the decision would accept nothing.
+ */
 export declare const agentDecision: (id: string, by: string, about: string, what: string) => string;
 /** The floor's config changed since its checks last ran, for Needs you, with the command that answers it. */
 export declare const FLOOR_CHANGED = "the floor changed; the owner answers with loopkit decide floor <what> --why <text>";
@@ -129,7 +132,7 @@ export declare const acceptFloor: (hash: string) => string;
 export declare const floorChange: (added: string[], dropped: string[], changed: string[]) => string;
 /** A working blueprint that is not the floor in use, for Needs you: what it changes, its hash, the command that accepts it. */
 export declare const floorDiffers: (what: string, hash: string) => string;
-/** Where the floor in use comes from, as doctor says it. */
+/** Where the floor in use comes from, as doctor says it, with what the base is (`base`, the adapter's words). */
 export declare const floorFrom: (u: {
     from: "base" | "accepted" | "work";
     config: {
@@ -138,7 +141,7 @@ export declare const floorFrom: (u: {
     differs?: {
         hash: string;
     };
-}) => string;
+}, base?: string) => string;
 /** A finding's weight (spec §10): important blocks; nit and pre-existing are shown under their word and block nothing. */
 export declare const SEVERITY: {
     readonly important: "important";

@@ -6,6 +6,7 @@ import type { Host } from "../../src/core/host";
 import type { Module } from "../../src/core/module";
 import { CORE_MODULES } from "../../src/core/modules/index";
 import { CLI_HOST, deadline, STYLES } from "../../src/registry";
+import { readers } from "../../src/adapters/checks";
 
 export const PERSON: Actor = { kind: "person", name: "fixture" };
 export const AGENT: Actor = { kind: "agent", name: "fixture-agent" };
@@ -24,7 +25,7 @@ export const FIXTURE_HOST: Host = { name: "fixture-host", fires: ["turn-end", "c
 export function kit(opts: { page?: Ports["page"]; modules?: Module[]; deadline?: Ports["deadline"]; hosts?: Ports["hosts"] } = {}) {
   const files = new Map<string, string>();
   const world = { unpinned: undefined as string | undefined, run: PASS, answer: says({}) as string | Error, note: undefined as string | undefined,
-    wrote: undefined as "agent" | "human" | undefined, written: new Map<string, string>(), prompts: [] as string[],
+    wrote: undefined as "agent" | "human" | undefined, written: new Map<string, string>(), prompts: [] as string[], models: [] as string[][],   // models: the argv each ask was given (the floor in use's)
     // The work's base: its files (undefined: no base is known, so the working blueprint is the floor), what a run on it
     // answers, and how many runs it has had.
     base: undefined as Map<string, string> | undefined, baseRun: PASS, baseRuns: 0, connectors: [memoryStoreConnector(), healthy("fake", "process"), healthy("fake", "vcs"), healthy("fake", "tool"), healthy("fake", "model")] as Connector[] };
@@ -47,13 +48,14 @@ export function kit(opts: { page?: Ports["page"]; modules?: Module[]; deadline?:
       const text = at?.get(".loopkit/config.json");
       return at === undefined ? undefined : text === undefined ? null : { text, hash: h(text) };
     },
+    base: async () => world.base && "the fixture base",
     text: async p => (world.base ?? files).get(p) ?? null,
     baseline: async () => world.base === undefined ? null : { hash: h([...world.base].sort().join("\n")), done: async () => {},
       proc: { run: async () => (world.baseRuns++, world.baseRun) } },
     write: async (p, text) => void world.written.set(p, text) };
   const proc: Proc = { run: async () => world.run };
-  const ports = (actor: Actor): Ports => ({ store, artifacts, actor, now: () => new Date((t += 1000)), proc, model: { ask: async prompt => { world.prompts.push(prompt); if (world.answer instanceof Error) throw world.answer; return { text: world.answer, costUsd: 0.01 }; } },
-    connectors: world.connectors, modules: opts.modules ?? CORE_MODULES, styles: STYLES, hosts: opts.hosts ?? (async () => [CLI_HOST, FIXTURE_HOST]), deadline: opts.deadline ?? deadline, ...(opts.page && { page: opts.page }), readers: { fake: r => ({ status: r.code === 0 ? "clean" : "findings", findings: r.code === 0 ? [] : r.stdout.split("\n").filter(Boolean) }) } });
+  const ports = (actor: Actor): Ports => ({ store, artifacts, actor, now: () => new Date((t += 1000)), proc, model: { ask: async (prompt, model) => { world.prompts.push(prompt); world.models.push(model?.argv ?? []); if (world.answer instanceof Error) throw world.answer; return { text: world.answer, costUsd: 0.01 }; } },
+    connectors: world.connectors, modules: opts.modules ?? CORE_MODULES, styles: STYLES, hosts: opts.hosts ?? (async () => [CLI_HOST, FIXTURE_HOST]), deadline: opts.deadline ?? deadline, ...(opts.page && { page: opts.page }), readers: { fake: r => ({ status: r.code === 0 ? "clean" : "findings", findings: r.code === 0 ? [] : r.stdout.split("\n").filter(Boolean) }), "exit-code": readers["exit-code"] } });
   const records = async (): Promise<LkRecord[]> => (await store.read((await store.focus()).item!)).records;
   return { lk: createLoopkit(ports(AGENT)), person: createLoopkit(ports(PERSON)), files, world, store, records, artifacts, proc };
 }

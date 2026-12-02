@@ -64,13 +64,22 @@ export function gitArtifacts(proc: Proc, provenance: (version: string) => Promis
       await proc.run(["rm", "-f", file]);
     }
   };
-  // The work's base: the merge-base with the default branch (origin/HEAD); undefined when none is known. Read once.
-  let mergeBase: Promise<string | undefined> | undefined;
-  const known = () => mergeBase ??= (async () => {
+  // The work's base: the merge-base of HEAD with the default branch, and which ref named it. The default branch is
+  // origin/HEAD; with none, the first of init.defaultBranch, main and master that exists (origin's, else the local
+  // one). Undefined when none is known. Read once.
+  let found: Promise<{ rev: string; ref: string } | undefined> | undefined;
+  const located = () => found ??= (async () => {
     const head = await proc.run(["git", "symbolic-ref", "-q", "refs/remotes/origin/HEAD"]);
-    const mb = head.code === 0 ? await proc.run(["git", "merge-base", head.stdout.trim(), "HEAD"]) : undefined;
-    return mb?.code === 0 ? mb.stdout.trim() : undefined;
+    const init = (await proc.run(["git", "config", "--get", "init.defaultBranch"])).stdout.trim();
+    const names = [...new Set([init, "main", "master"].filter(Boolean))];
+    const refs = [...head.code === 0 ? [head.stdout.trim()] : [], ...names.flatMap(n => [`refs/remotes/origin/${n}`, `refs/heads/${n}`])];
+    for (const ref of refs) {
+      const mb = await proc.run(["git", "merge-base", ref, "HEAD"]);
+      if (mb.code === 0) return { rev: mb.stdout.trim(), ref: ref.replace(/^refs\/(remotes\/|heads\/)/, "") };
+    }
+    return undefined;
   })();
+  const known = async () => (await located())?.rev;
   // The base to diff against: the merge-base, else the empty tree.
   const base = async () => (await known()) ?? (await git(["hash-object", "-t", "tree", "--stdin"], "")).trim();
   // A file as the commit `rev` holds it, by its path from the repo's top; null when absent.
@@ -145,6 +154,10 @@ export function gitArtifacts(proc: Proc, provenance: (version: string) => Promis
     async whole() {
       const hash = await tree();
       return { address: "tree:", hash, ...((await status()).length > 0 && { unpinned: "uncommitted changes" }) };
+    },
+    async base() {
+      const l = await located();
+      return l && `the merge-base with ${l.ref} (${l.rev.slice(0, 7)})`;
     },
     async config(from) {
       if (from === "work") return here(CONFIG);

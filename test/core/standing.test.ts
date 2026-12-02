@@ -116,10 +116,10 @@ test("severity: the base run is recorded before the row's judgement, on the base
   expect([base!.findings, work!.findings]).toEqual([["(fail) old"], [{ text: "(fail) old", severity: "pre-existing" }, "(fail) new"]]);
   const s = await k.lk.state();
   expect([s.findings.map(f => f.text), important(s), s.iterations[0]!.judgements]).toEqual([["pre-existing: (fail) old", "(fail) new"], 1, [work!.id]]);
-  // Two runs with only the old failure: with the base run they are three of the same text, but the base run is no turn.
+  // Three runs with only the old failure: no "three the same" (the base run is no turn; pre-existing alone counts for nothing).
   const o = await based();
   o.world.run = FAIL("(fail) old"); o.world.baseRun = FAIL("(fail) old");
-  for (const v of ["2", "3"]) { o.files.set("src/a.ts", v); await o.lk.fire({ on: "turn-end" }); }
+  for (const v of ["2", "3", "4"]) { o.files.set("src/a.ts", v); await o.lk.fire({ on: "turn-end" }); }
   expect([o.world.baseRuns, (await o.lk.state()).offCourse]).toEqual([1, []]);
 });
 
@@ -151,17 +151,22 @@ test("standing: an agent's decision about approval on a closed iteration still s
   expect(await needs(k)).not.toContain(d.id);
 });
 
-test("standing: an agent's decision is answered only by a person's decision about it or its subject, not by any later person record", async () => {
+test("standing: an agent's decision is answered only by a person's decision about it, not by one about the same subject nor any later person record", async () => {
   const k = kit();
   await k.lk.newItem("ask", ["one"]);
   const d = await k.lk.decide("d1", "email first", "vendor");
   k.files.set("spec.md", "v1"); await k.lk.addEvidence("spec.md");
   await k.person.approve((await k.person.outcome()).id);
   await k.person.personReview([], []);
+  await k.person.decide("d1", "unrelated", "another matter about the same line");   // the same subject, not a standing one
   await k.person.decide("1", "unrelated", "another matter");
   expect(await needs(k)).toContain(`decision ${d.id}`);
   await k.person.decide(d.id, "confirm", "agreed");
   expect(await needs(k)).not.toContain(`decision ${d.id}`);
+  // The review's case: an agent's decision about 1, then a person's unrelated decision about 1.
+  const e = await k.lk.decide("1", "split the work", "size");
+  await k.person.decide("1", "unrelated", "another matter");
+  expect(await needs(k)).toContain(`decision ${e.id}`);
 });
 
 test("standing: a cost withdrawal by an agent stays under Needs you until a person answers it; a person's own needs none", async () => {
@@ -203,4 +208,75 @@ test("live shape: a branch adding a blueprint runs nothing of it until a person 
   await person.decide("floor", acceptFloor(hash), "the owner read it");
   expect((await agent.check()).map(j => [j.judge.name, j.status])).toEqual([["ok", "clean"]]);
   expect((await agent.state()).needsYou.join("\n")).not.toContain("working blueprint differs");
+});
+
+// Fix round 1 (task-17a-review.md).
+test("base run: an unchecked base run stands for its base and floor too; nothing is pre-existing and it is not run again", async () => {
+  const k = await based();
+  k.world.run = FAIL("(fail) old"); k.world.baseRun = { code: 1, stdout: "", stderr: "", timedOut: true };
+  for (const v of ["2", "3"]) { k.files.set("src/a.ts", v); await k.lk.fire({ on: "turn-end" }); }
+  expect(k.world.baseRuns).toBe(1);
+  expect((await k.lk.state()).iterations[0]!.own).toBe("findings");   // the old failure stays important
+});
+
+test("base run: an exit-code row's new failure blocks, though the exit code and the last lines are those of the base", async () => {
+  const k = kit();
+  k.world.connectors.push({ name: "exit-code", kind: "tool", check: async () => ({ ok: true, detail: "fake" }) });
+  const types = JSON.stringify({ floor: [{ name: "types", uses: "check", on: ["turn-end", "close"], with: { tool: "exit-code", run: ["tsc"] } }] });
+  k.world.base = new Map([[CONFIG, types]]); k.files.set(CONFIG, types);
+  await k.lk.newItem("ask", ["one"]);
+  const tail = ["e1", "e2", "e3", "e4", "e5"];
+  k.world.run = FAIL("a new error in an early file", ...tail); k.world.baseRun = FAIL(...tail);
+  const [j] = (await k.lk.fire({ on: "turn-end" })).judged;
+  expect(j!.findings).toEqual(["exited 1", ...tail]);   // nothing marked pre-existing
+  expect([(await k.lk.state()).iterations[0]!.own, k.world.baseRuns]).toEqual(["findings", 0]);   // no failure to compare: no base run
+});
+
+test("floor: one floor change is one Needs you row; an agent's accept offers the person the command that accepts it", async () => {
+  const k = kit();
+  k.files.set(CONFIG, FLOOR); k.files.set("src/a.ts", "1");
+  await k.lk.newItem("ask", ["one"]);
+  await k.lk.check();                                       // judged on FLOOR, with no base known
+  k.world.base = new Map();                                 // a base with no blueprint: the floor in use moves, and the working one differs
+  const hash = await workHash(k), rows = (await k.lk.state()).needsYou.filter(n => n.includes("floor"));
+  expect(rows).toEqual([floorDiffers(floorChange(["tests"], [], []), hash)]);
+  const d = await k.lk.decide("floor", acceptFloor(hash), "the agent read it");
+  const row = (await k.lk.state()).needsYou.find(n => n.startsWith(`decision ${d.id}`))!;
+  expect(row).toContain(`loopkit decide floor accept:${hash} --why <text>`);
+  expect(row).not.toContain("confirm --why");
+});
+
+test("floor: while the blueprints differ, a trigger no row of either lists reads no records", async () => {
+  const k = await based();
+  k.files.set(CONFIG, JSON.stringify({ floor: [lint] }));
+  let reads = 0;
+  const read = k.store.read;
+  k.store.read = async item => (reads++, read(item));
+  await k.lk.fire({ on: "steps", steps: 1 });
+  expect(reads).toBe(0);
+  await k.lk.fire({ on: "turn-end" });
+  expect(reads).toBeGreaterThan(0);
+});
+
+test("floor: the review asks the model the floor in use names, read from the work item it runs on", async () => {
+  const k = kit();
+  const blueprint = (argv: string[]) => JSON.stringify({ model: { argv } });
+  k.world.base = new Map([[CONFIG, blueprint(["base-model"])]]); k.files.set(CONFIG, blueprint(["work-model"]));
+  k.files.set("spec.md", "v1");
+  await k.lk.newItem("other", ["one"], "other");
+  await k.lk.addEvidence("spec.md");
+  await k.lk.newItem("ask", ["one"], "mine");
+  await k.lk.addEvidence("spec.md");
+  await k.person.decide("floor", acceptFloor(await workHash(k)), "the owner read it");
+  await k.lk.modelReview();
+  await k.lk.at({ item: "other", iteration: "1" }).modelReview();
+  expect(k.world.models).toEqual([["work-model"], ["base-model"]]);
+});
+
+test("page: a base run is left out of the judgements and the timeline", async () => {
+  const k = await based();
+  k.world.run = FAIL("(fail) old"); k.world.baseRun = FAIL("(fail) old");
+  await k.lk.fire({ on: "turn-end" });
+  const v = JSON.parse(await k.lk.report("json")) as { judgements: unknown[]; timeline: { kind: string }[] };
+  expect([v.judgements.length, v.timeline.filter(t => t.kind === "judgement").length]).toEqual([1, 1]);
 });

@@ -14,6 +14,9 @@ export type Floor = {
     }[];
     hash?: string;
     idle?: string[];
+    model?: {
+        argv: string[];
+    };
 };
 /** The name a judgement on the floor itself takes, when no row can be told apart: the blueprint unreadable or unread. */
 export declare const FLOOR_ROW = "floor";
@@ -52,8 +55,12 @@ export type Used = {
         what: string;
     };
 };
-/** The blueprint in use. `records` (the work item's) are read only when the working blueprint differs from the base's. */
-export declare function used(artifacts: Pick<Artifacts, "config">, records: () => Promise<LkRecord[]>, styles?: Style[]): Promise<Used>;
+/**
+ * The blueprint in use. `records` (the work item's) are read only when the working blueprint differs from the base's,
+ * and, with `wanted` given, only when it holds for the base's floor or the working one (a caller that would run no row
+ * of either needs no answer: it gets the base's, unread).
+ */
+export declare function used(artifacts: Pick<Artifacts, "config">, records: () => Promise<LkRecord[]>, styles?: Style[], wanted?: (f: Floor) => boolean): Promise<Used>;
 /** Whether a row bears on this work: it has no `when`, or one of its patterns matches a changed path. */
 export declare const applies: (row: Pick<Row, "when">, changed: string[]) => boolean;
 /** The floor when the blueprint cannot be read (`why`): the implied review row, and the floor refused as a whole. */

@@ -91,7 +91,7 @@ export async function doctor(ports: Ports, item: () => Promise<string | undefine
     const c = attribution((await ports.store.read(to)).records);
     return why ? `authorship: unchecked: ${why}` : `authorship: agent ${c.agent}, human ${c.human}, conflict ${c.conflict}, none ${c.none}`;
   };
-  return { ...rows, floor: u instanceof Error ? `cannot read the floor: ${u.message}` : floorFrom(u),
+  return { ...rows, floor: u instanceof Error ? `cannot read the floor: ${u.message}` : floorFrom(u, await ports.artifacts.base().catch(() => undefined)),
     authorship: await authorship().catch((e: Error) => `authorship: unchecked: ${e.message}`) };
 }
 

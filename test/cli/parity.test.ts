@@ -8,6 +8,7 @@ afterAll(removeTempRepos);
 
 test("cli: check from a terminal writes the same judgement the mod path writes", async () => {   // P13
   const repo = await tempRepo();
+  repo.sh("git branch -m work");   // no default branch: no base, so the blueprint written here is the floor
   repo.write(".loopkit/config.json", JSON.stringify({ checks: [{ name: "tests", tool: "bun-test",
     run: ["sh", "-c", "echo ' 1 pass'; echo ' 0 fail'"], when: ["src/**"] }], model: { argv: [] } }));
   repo.write("src/a.ts", "1");

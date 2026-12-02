@@ -25,6 +25,7 @@ export interface Artifacts {
   // The blueprint (the floor config): from the work's base, or as the working folder has it now. Null when that side has
   // none; undefined from the base when no base is known.
   config(from: "base" | "work"): Promise<{ text: string; hash: string } | null | undefined>;
+  base(): Promise<string | undefined>;                        // what the base is, in the adapter's words (which ref named it); undefined when none is known
   text(path: string): Promise<string | null>;                 // a blueprint-side text file (an angle, a style), from the base (no base known: the working folder's); null when absent
   // A way to run programs on the base tree, for telling a pre-existing failure: hash names that tree; done() cleans up.
   // Null when there is no base.
@@ -35,8 +36,11 @@ export interface Artifacts {
 // "provenance", "process", "model", ...). A module needing one that is missing or unhealthy is unchecked, never clean.
 export type ConnectorCheck = { ok: boolean; version?: string; detail: string };
 export interface Connector { name: string; kind: string; check(): Promise<ConnectorCheck> }
-export interface Model { ask(prompt: string): Promise<{ text: string; costUsd?: number }> }
-export type Reader = (r: ProcResult) => { status: Judgement["status"]; findings: (string | Finding)[] };
+// model: the setting of the floor in use (its blueprint's model), which the runner gives; absent: the adapter's own
+export interface Model { ask(prompt: string, model?: { argv: string[] }): Promise<{ text: string; costUsd?: number }> }
+// unnamed: its findings speak of the run as a whole (an exit code and the last lines), not one failure each, so none can
+// be told pre-existing by comparing it with a base run.
+export type Reader = ((r: ProcResult) => { status: Judgement["status"]; findings: (string | Finding)[] }) & { unnamed?: true };
 export type Ports = { store: Store; artifacts: Artifacts; proc: Proc; model: Model; now: () => Date; actor: Actor;
   readers: Record<string, Reader>;                            // one per check tool, from src/adapters/checks.ts
   connectors: Connector[];                                    // the registry, from src/registry.ts

@@ -235,11 +235,11 @@ test("state: a later clean judgement by the same judge replaces its earlier find
   expect(s.iterations[0]!.own).toBe("clean");
   expect(s.numbers.rework.findingRounds).toBe(1);
 });
-test("state: a decision an agent recorded shows under Needs you until a person records something", async () => {
+test("state: a decision an agent recorded shows under Needs you until a person decides about it (owner rule 4, Task 17a)", async () => {
   const k = await item();
-  await k.lk.decide("d1", "email first", "the sms vendor is slow");
+  const d = await k.lk.decide("d1", "email first", "the sms vendor is slow");
   expect((await k.lk.state()).needsYou.join("\n")).toContain("email first");
-  await k.person.decide("d1", "agreed", "fine");
+  await k.person.decide(d.id, "agreed", "fine");
   expect((await k.lk.state()).needsYou.join("\n")).not.toContain("email first");
 });
 test("state: an agent's decision about an iteration leaves Needs you once that iteration closes; approval names the owner's command", async () => {

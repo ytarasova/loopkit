@@ -58,6 +58,7 @@ test("git: a link is hashed by its address and never changes", async () => {
 });
 test("git: a tree read lists untracked files, and falls back to the empty tree with no default branch", async () => {
   const repo = await tempRepo();
+  repo.sh("git branch -m work");   // neither origin/HEAD nor init.defaultBranch, main or master
   const g = gitArtifacts(bunProc(repo.cwd), async () => "unchecked");
   repo.write("new.txt", "hello\n");
   const text = await g.read("tree:", 200000);
@@ -101,22 +102,39 @@ test("git: config reads .loopkit/config.json, and is null without one", async ()
 });
 test("git: the base is the merge-base with origin/HEAD: config and text from it; none known gives undefined and the working folder's text", async () => {
   const repo = await tempRepo();
+  repo.sh("git branch -m work");   // no default branch known
   const g = () => gitArtifacts(bunProc(repo.cwd), async () => "unchecked");
   repo.write(".loopkit/config.json", "{}"); repo.write("angles/a.md", "work");
   expect(await g().config("base")).toBeUndefined();
   expect(await g().text("angles/a.md")).toBe("work");
   repo.sh("git add -A && git commit -q -m base && git update-ref refs/remotes/origin/main HEAD && git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main");
-  repo.sh("git checkout -q -b work");
+  repo.sh("git checkout -q -b feature");
   repo.write(".loopkit/config.json", '{"checks":[]}'); repo.write("angles/a.md", "changed"); repo.sh("git commit -qam change");
   expect(await g().config("base")).toEqual({ text: "{}", hash: repo.sh("git rev-parse origin/main:.loopkit/config.json") });
   expect(await g().config("work")).toEqual({ text: '{"checks":[]}', hash: repo.sh("git hash-object .loopkit/config.json") });
   expect(await g().text("angles/a.md")).toBe("work");
   expect(await g().text("angles/none.md")).toBeNull();
 });
+test("git: with no origin/HEAD the base falls back to init.defaultBranch, then main, then master; base() says which", async () => {
+  const repo = await tempRepo();
+  const g = () => gitArtifacts(bunProc(repo.cwd), async () => "unchecked");
+  const first = repo.sh("git rev-parse --short=7 HEAD");
+  repo.sh("git branch -m master && git checkout -q -b feature"); repo.write("x.md", "x"); repo.sh("git add -A && git commit -qm x");
+  expect(await g().base()).toBe(`the merge-base with master (${first})`);
+  repo.sh("git branch main master && git commit -q --allow-empty -m y");
+  expect(await g().base()).toBe(`the merge-base with main (${first})`);   // main before master
+  repo.sh("git branch trunk HEAD~1 && git config init.defaultBranch trunk");
+  expect(await g().base()).toBe(`the merge-base with trunk (${repo.sh("git rev-parse --short=7 HEAD~1")})`);
+  repo.sh("git update-ref refs/remotes/origin/dev HEAD && git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/dev");
+  expect(await g().base()).toBe(`the merge-base with origin/dev (${repo.sh("git rev-parse --short=7 HEAD")})`);   // origin/HEAD first
+  repo.sh("git symbolic-ref --delete refs/remotes/origin/HEAD && git branch -m feature work && git branch -D main master trunk && git config --unset init.defaultBranch");
+  expect(await g().base()).toBeUndefined();
+});
 test("git: baseline runs programs on the base tree in a folder of its own, made at the first run and removed by done", async () => {
   const repo = await tempRepo();
+  repo.sh("git branch -m work");   // no default branch known
   expect(await gitArtifacts(bunProc(repo.cwd), async () => "unchecked").baseline()).toBeNull();
-  repo.sh("git update-ref refs/remotes/origin/main HEAD && git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main && git checkout -q -b work");
+  repo.sh("git update-ref refs/remotes/origin/main HEAD && git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main && git checkout -q -b feature");
   repo.write("README.md", "changed\n"); repo.sh("git commit -qam change");
   const b = (await gitArtifacts(bunProc(repo.cwd), async () => "unchecked").baseline())!;
   expect(b.hash).toBe(repo.sh("git rev-parse origin/main^{tree}"));

@@ -65,19 +65,22 @@ calls those scripts keeps the 0.14 copy it has until then.
   merge-base with the default branch), so a change cannot drop or weaken the rows that judge it. A working blueprint
   that differs shows under Needs you with what it changes, its hash and the command a person accepts it with
   (`loopkit decide floor accept:<hash> --why <text>`); once a person's decision names that hash, the working blueprint
-  is the floor, model included; an agent's decision changes nothing; a later edit is a new hash and shows again. With
-  no base known (no `origin/HEAD`) the working blueprint is used and `doctor` says so. The old "floor changed" flag
+  is the floor, the model the review asks included; an agent's decision changes nothing; a later edit is a new hash and
+  shows again (one Needs you row per change). With no `origin/HEAD` the base is the merge-base with `init.defaultBranch`,
+  `main` or `master`; with none, the working blueprint is used. `doctor` says which. The old "floor changed" flag
   now clears only on a person's decision.
 - Severity. A finding is important, a nit or pre-existing; one recorded before reads as important. Only important
   findings count for status, the close, rework and `check`'s exit code; nits and pre-existing findings are shown under
   their word in the brief, the report and the trace. A check row with findings is run once on the base tree (in a
   folder of its own, with the working folder's installed dependencies); a finding the base run has too is
-  pre-existing. That base run is recorded with the base tree as its evidence and is not run again for the same base
-  and floor. The model review asks for a severity on each finding.
+  pre-existing (the same failure, by its text; an `exit-code` row names none, so its findings stay important). That base
+  run is recorded with the base tree as its evidence and is not run again for the same base and floor, even when it
+  could not judge. The model review asks for a severity on each finding; "keeps failing" ignores nits and pre-existing.
 - Standing decisions. A decision about `floor`, `store`, `identity` or `approval` by anyone but a person stays under
   Needs you, whatever its iteration's state, until a person's decision about the same subject follows it. **Changed:**
-  an agent's decision is answered only by a person's decision about it (or about what it is about), no longer by any
-  later record of a person's; a cost withdrawn by anyone but a person stays under Needs you until a person answers it.
+  an agent's decision is answered only by a person's decision about that decision (for a standing subject, about the
+  subject), no longer by any later record of a person's; a cost withdrawn by anyone but a person stays under Needs you
+  until a person answers it.
 - The mod: the brief in the system prompt; as a host, after each tool call of the session or a subagent it reports
   `change` (a file written) and `commit` (a `git commit` run) in the git working folder of what was written, `steps`
   where the agent works, and at the session's turn end `turn-end` (skipped when a live agent that wrote in that folder

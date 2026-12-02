@@ -50,6 +50,7 @@ export interface Artifacts {
         text: string;
         hash: string;
     } | null | undefined>;
+    base(): Promise<string | undefined>;
     text(path: string): Promise<string | null>;
     baseline(): Promise<{
         proc: Proc;
@@ -69,14 +70,18 @@ export interface Connector {
     check(): Promise<ConnectorCheck>;
 }
 export interface Model {
-    ask(prompt: string): Promise<{
+    ask(prompt: string, model?: {
+        argv: string[];
+    }): Promise<{
         text: string;
         costUsd?: number;
     }>;
 }
-export type Reader = (r: ProcResult) => {
+export type Reader = ((r: ProcResult) => {
     status: Judgement["status"];
     findings: (string | Finding)[];
+}) & {
+    unnamed?: true;
 };
 export type Ports = {
     store: Store;

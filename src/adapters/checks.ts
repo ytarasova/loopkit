@@ -1,5 +1,5 @@
 import type { Finding } from "../core/module";
-import type { Connector, Proc, Reader } from "../core/ports";
+import type { Connector, Proc, ProcResult, Reader } from "../core/ports";
 
 /**
  * bun test's report, read from stdout and stderr together. No test collected (a "0 pass" with no fail, or "No tests
@@ -20,9 +20,13 @@ const bunTest: Reader = r => {
   return { status: "unchecked", findings: [`bun test exited ${r.code} with no (fail) line`, ...lines.slice(-5)] };
 };
 
-/** Any program: exit 0 is clean; any other code is a finding saying so, with the last lines it printed. */
-const exitCode: Reader = r => r.code === 0 ? { status: "clean", findings: [] }
-  : { status: "findings", findings: [`exited ${r.code}`, ...`${r.stdout}\n${r.stderr}`.split("\n").map(l => l.trim()).filter(Boolean).slice(-5)] };
+/**
+ * Any program: exit 0 is clean; any other code is a finding saying so, with the last lines it printed. Those lines are
+ * context, not one failure each (unnamed): a new failure can leave the code and the tail as they were on the base.
+ */
+const exitCode: Reader = Object.assign((r: ProcResult) => r.code === 0 ? { status: "clean" as const, findings: [] }
+  : { status: "findings" as const, findings: [`exited ${r.code}`, ...`${r.stdout}\n${r.stderr}`.split("\n").map(l => l.trim()).filter(Boolean).slice(-5)] },
+  { unnamed: true as const });
 
 // Each key a finding may carry, with the values it takes (any string where none are listed).
 const FINDING: Record<string, string[] | undefined> = { text: undefined, tag: undefined, about: undefined,
