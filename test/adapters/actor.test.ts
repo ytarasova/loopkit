@@ -5,6 +5,8 @@ test("interactive: a person drives loopkit only at a terminal, with no CI marker
   expect(interactiveFrom({}, true, "fire")).toBe(true);
   expect(interactiveFrom({}, false, "fire")).toBe(false);
   expect(interactiveFrom({}, true, "tick")).toBe(false);
+  expect(interactiveFrom({ CLAUDECODE: "1" }, true, "check")).toBe(false);   // an agent's shell with a terminal (review nit)
+  expect(interactiveFrom({ LOOPKIT_ACTOR: "agent" }, true, "check")).toBe(false);
   for (const k of CI_MARKERS) expect(interactiveFrom({ [k]: "1" }, true, "check")).toBe(false);
   expect(interactiveFrom({ CI: "" }, true, "check")).toBe(true);   // set but empty marks nothing
   expect(CI_MARKERS).toEqual(expect.arrayContaining(["CI", "GITHUB_ACTIONS"]));

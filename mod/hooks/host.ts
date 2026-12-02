@@ -1,5 +1,5 @@
 import { atom, read, update, type EngineInterface, type On } from "claude-code";
-import { createLoopkit, readers, registry, type Actor, type Connector, type Delivery, type Host, type Loopkit, type Proc } from "./core.js";
+import { createLoopkit, inCI, readers, registry, type Actor, type Connector, type Delivery, type Host, type Loopkit, type Proc } from "./core.js";
 import { failed, publish, writePage } from "./draw";
 import type { LoopkitQueue, LoopkitQueues } from "../types/index";
 
@@ -10,7 +10,8 @@ type $ = EngineInterface;
 
 // Per load of the module: a reload starts it again.
 let folder: string | undefined;   // the `folder` option: the git working folder, else the session's
-export const setFolder = (f: string | undefined) => { folder = f; };
+let driven: Promise<boolean> | undefined;   // whether a person drives the session (personDrives), read once
+export const setFolder = (f: string | undefined) => { folder = f; driven = undefined; };   // at each load (register)
 
 /** $.process.run as loopkit's Proc, in `cwd` (else the `folder` option, else the session's folder). Its rejection (cannot start, or past timeoutMs) answers 127. */
 export function procOf($: $, cwd = folder): Proc {
@@ -33,8 +34,16 @@ const runner = (proc: Proc): Connector => ({ name: "claude-code", kind: "process
 export const log = (proc: Proc, line: string) => proc.run(["sh", "-c", 'd="$(git rev-parse --path-format=absolute --git-common-dir)/loopkit" && mkdir -p "$d" '
   + '&& cat >> "$d/mod.log" && tail -n 1000 "$d/mod.log" > "$d/mod.log.tmp" && mv "$d/mod.log.tmp" "$d/mod.log"'],
   { input: `${new Date().toISOString()} ${line}\n` });
-// The mod runs in the owner's session: a person drives it, so a working blueprint's programs give feedback here (runner.ts).
-export const loopkit = (proc: Proc, actor: Actor): Loopkit => createLoopkit({ ...registry(proc, runner(proc)), proc, actor, now: () => new Date(), readers, interactive: true });
+/**
+ * Whether a person drives this session (Ports.interactive): the mod runs in the owner's session, unless a CI marker is
+ * set in the environment its programs inherit (a session headless in CI). The markers are the CLI's one table (inCI);
+ * $.env.get takes only names spelled out, so the environment is read once through `env`. Unreadable: no person.
+ */
+const personDrives = (proc: Proc) => driven ??= proc.run(["env"]).then(r => r.code === 0
+  && !inCI(Object.fromEntries(r.stdout.split("\n").map(l => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1)]))));
+// Where a person drives the session, a working blueprint's programs give feedback here (runner.ts asks only then).
+export const loopkit = (proc: Proc, actor: Actor): Loopkit =>
+  createLoopkit({ ...registry(proc, runner(proc)), proc, actor, now: () => new Date(), readers, interactive: () => personDrives(proc) });
 export async function agent($: $): Promise<Actor> { return { kind: "agent", name: "claude-code", session: await $.session.id() }; }
 /** The report page written and the status line drawn; gives the status line's text, for the log. */
 export async function show($: $, lk: Loopkit, proc: Proc) {

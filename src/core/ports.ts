@@ -56,7 +56,8 @@ export type Ports = { store: Store; artifacts: Artifacts; proc: Proc; model: Mod
   hosts?: () => Promise<Host[]>;                              // the hosts in use here, for doctor; none: doctor marks no trigger
   // A timer the runner bounds a module's run with (`cancel` when the run ends first); none: only the ports' own limits hold
   deadline?: (ms: number) => { expired: Promise<void>; cancel(): void };
-  // A person drives this host: the mod in the owner's session, the CLI at a terminal with no CI marker. Absent: no person
-  // does (loopkit tick, CI, a pipe), so a working blueprint's program no person accepted is not run (runner.ts).
-  interactive?: boolean;
+  // Whether a person drives this host: the mod in the owner's session, the CLI at a terminal, each with no CI marker set.
+  // Asked only when it matters. Absent or false: no person does (loopkit tick, CI, a pipe), so a working blueprint's
+  // program no person accepted is not run (runner.ts).
+  interactive?: () => Promise<boolean>;
   page?: (view: View) => string };                            // the report page drawn from the view; with none, a page is refused

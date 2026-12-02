@@ -12,7 +12,7 @@ import { CORE_MODULES } from "../../src/core/modules/index";
 // person drives it, as an agent's shell or CI; `interactive`: the mod in the owner's session, or a person at a terminal.
 export function repoKit(cwd: string, actor: Actor = AGENT, answer = says({}), interactive = false): Loopkit {
   const proc = bunProc(cwd);
-  return createLoopkit({ store: gitRefsStore(proc), artifacts: gitArtifacts(proc, v => noteFor(proc, v)), proc, actor, interactive,
+  return createLoopkit({ store: gitRefsStore(proc), artifacts: gitArtifacts(proc, v => noteFor(proc, v)), proc, actor, interactive: async () => interactive,
     now: () => new Date(), model: { ask: async () => ({ text: answer }) }, readers, modules: CORE_MODULES,
     connectors: [gitRefsConnector(proc), gitConnector(proc), bunProcConnector(proc), ...toolConnectors(proc), { name: "stub", kind: "model", check: async () => ({ ok: true, detail: "stub" }) }] });
 }

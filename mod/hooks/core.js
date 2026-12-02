@@ -2392,8 +2392,10 @@ async function fire(ports, where2, fired) {
   const f = u ? activeBlueprint(u.config, ports.styles) : unread(`cannot check: ${vcs}`);
   const accepted = u?.from === "accepted" ? f : undefined;
   const w = u?.working && feedback(f, u.working);
-  const held = (p) => ports.interactive || p.refused !== undefined || !p.module?.needs(p.row).includes("process") || accepted?.rows.some((o) => o.uses === p.row.uses && JSON.stringify(o.with) === JSON.stringify(p.row.with)) ? p : { ...p, refused: wouldRun(p.row.name, [p.row.with?.run ?? []].flat().join(" ")) };
-  const rows = [...picked(f), ...w ? picked(w, true).map(held) : []];
+  const held = (p) => p.refused === undefined && !!p.module?.needs(p.row).includes("process") && !accepted?.rows.some((o) => o.uses === p.row.uses && JSON.stringify(o.with) === JSON.stringify(p.row.with));
+  const fed = w ? picked(w, true) : [];
+  const person = fed.some(held) && await ports.interactive?.().catch(() => false);
+  const rows = [...picked(f), ...fed.map((p) => person || !held(p) ? p : { ...p, refused: wouldRun(p.row.name, [p.row.with?.run ?? []].flat().join(" ")) })];
   const changed2 = !rows.length || vcs ? [] : fired.on === "change" && fired.paths ? fired.paths : await ports.artifacts.changed();
   const drops = !CORE_FIRES.includes(fired.on), keyOf = (p) => `${where2.item}
 ${where2.iteration ?? ""}
@@ -4061,6 +4063,22 @@ function actorFrom(env, isTerminal, name) {
   const agent = env.CLAUDECODE !== undefined || env.LOOPKIT_ACTOR === "agent" || !isTerminal;
   return agent ? { kind: "agent", name: "agent" } : { kind: "person", name };
 }
+var CI_MARKERS = [
+  "CI",
+  "GITHUB_ACTIONS",
+  "GITLAB_CI",
+  "BUILDKITE",
+  "CIRCLECI",
+  "JENKINS_URL",
+  "TEAMCITY_VERSION",
+  "TF_BUILD",
+  "TRAVIS",
+  "BITBUCKET_BUILD_NUMBER",
+  "CODEBUILD_BUILD_ID",
+  "DRONE",
+  "APPVEYOR"
+];
+var inCI = (env) => CI_MARKERS.some((k) => env[k]);
 // src/adapters/git.ts
 var CONFIG = ".loopkit/blueprint.json";
 var OLD_CONFIG = ".loopkit/config.json";
@@ -4641,6 +4659,7 @@ export {
   memoryStoreConnector,
   memoryStore,
   isRecord,
+  inCI,
   glyph,
   gitRefsStore,
   gitRefsConnector,

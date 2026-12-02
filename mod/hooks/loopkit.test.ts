@@ -19,7 +19,8 @@ function fakeRepo(files: Record<string, string> = {}, root = "/repo", share?: { 
   const inside = (p: string) => p.slice(root.length + 1);   // a path under the top, from the top
   // costUsd: the session's whole cost. state: what the host holds for the session, kept through a reload of the mod.
   // agents: what $.agent.list answers. base: origin/main is known, its tree holds no file, so no blueprint was ever accepted.
-  const world = { tests: PASS, written: [] as string[], costUsd: 0.25, state: new Map<string, unknown>(), stateDown: false, setDown: false, session: "s1", served: true, base: false,
+  // ci: a CI marker is set in the environment the session's programs inherit.
+  const world = { tests: PASS, written: [] as string[], costUsd: 0.25, state: new Map<string, unknown>(), stateDown: false, setDown: false, session: "s1", served: true, base: false, ci: false,
     agents: [] as { id: string; cwd: string; status: string; parentId?: string }[] };
   const put = (text: string) => { const id = `o${++db.n}`; objects.set(id, text); return id; };
   const out = (code: number, stdout = "", stderr = "") => ({ code, stdout, stderr, timedOut: false });
@@ -58,6 +59,7 @@ function fakeRepo(files: Record<string, string> = {}, root = "/repo", share?: { 
   const proc: Proc = { async run(argv, opts = {}) {
     const [cmd, ...a] = argv;
     if (cmd === "git") return git(a.filter((x, i) => x !== "-c" && a[i - 1] !== "-c"), opts.input ?? "", (opts as { cwd?: string }).cwd);
+    if (cmd === "env" && !a.length) return out(0, `PATH=/bin\n${world.ci ? "GITHUB_ACTIONS=true\n" : ""}`);   // the environment programs inherit
     if (cmd === "env") return git(a.slice(a.indexOf("git") + 1), "");   // env VAR=value... git <args>
     if (cmd === "test") return out(a[0] === "-e" && inside(a[1]!) in files ? 0 : 1);
     if (cmd === "realpath") return out(0, a[0] === "." ? root : a[0]!);
@@ -179,6 +181,17 @@ test("mod: a person drives the mod, so a blueprint no person accepted yet runs i
   expect(bunTests(seen)).toBe(1);
   expect((await records(repo)).findLast(r => r.kind === "judgement")).toMatchObject({ judge: { name: "tests" }, mode: "observe", status: "findings" });
   expect(await post($)).toContain("loopkit: tests (not yet accepted): not clean:");
+});
+
+test("mod: in a session headless in CI no person drives it, so a blueprint no person accepted is listed, not run", async ($, on) => {   // Task 19b, review
+  const repo = fakeRepo({ ".loopkit/blueprint.json": BLUEPRINT, "src/a.ts": "1" });
+  repo.world.base = true; repo.world.ci = true;
+  const seen = engine(on, repo, { clock: true });
+  await outside(repo).newItem("ask", ["one"]);
+  await $.turn.complete(turn);
+  expect(bunTests(seen)).toBe(0);
+  expect((await records(repo)).findLast(r => r.kind === "judgement")).toMatchObject({ judge: { name: "tests" }, mode: "observe", status: "unchecked",
+    findings: [words.wouldRun("tests", "bun test")] });
 });
 
 test("mod: on an unchanged working state the tests run once and the findings are carried once", async ($, on) => {

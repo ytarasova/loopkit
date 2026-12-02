@@ -103,10 +103,12 @@ export async function fire(ports: Ports, where: Focus, fired: Fired): Promise<Fi
   // where the accepted blueprint runs the same program with the same settings; else it is listed as what it would run.
   const accepted = u?.from === "accepted" ? f : undefined;
   const w = u?.working && feedback(f, u.working);
-  const held = (p: Picked): Picked => ports.interactive || p.refused !== undefined || !p.module?.needs(p.row).includes("process")
-    || accepted?.rows.some(o => o.uses === p.row.uses && JSON.stringify(o.with) === JSON.stringify(p.row.with))
-    ? p : { ...p, refused: wouldRun(p.row.name, [p.row.with?.run ?? []].flat().join(" ")) };
-  const rows = [...picked(f), ...(w ? picked(w, true).map(held) : [])];
+  const held = (p: Picked) => p.refused === undefined && !!p.module?.needs(p.row).includes("process")
+    && !accepted?.rows.some(o => o.uses === p.row.uses && JSON.stringify(o.with) === JSON.stringify(p.row.with));
+  const fed = w ? picked(w, true) : [];
+  const person = fed.some(held) && await ports.interactive?.().catch(() => false);   // asked only when it matters
+  const rows = [...picked(f), ...fed.map((p): Picked => person || !held(p) ? p
+    : { ...p, refused: wouldRun(p.row.name, [p.row.with?.run ?? []].flat().join(" ")) })];
   const changed = !rows.length || vcs ? [] : fired.on === "change" && fired.paths ? fired.paths : await ports.artifacts.changed();
   // Each row waits its turn before the records are read, so it compares with what the run before it wrote. The
   // debounces wait side by side; the turns are taken one row after another in the order of their names, so two

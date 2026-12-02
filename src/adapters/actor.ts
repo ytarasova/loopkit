@@ -12,9 +12,11 @@ export function actorFrom(env: Record<string, string | undefined>, isTerminal: b
 /** What CI services set in the environment, one name each: any of them set, no person drives the run. The one table. */
 export const CI_MARKERS = ["CI", "GITHUB_ACTIONS", "GITLAB_CI", "BUILDKITE", "CIRCLECI", "JENKINS_URL", "TEAMCITY_VERSION",
   "TF_BUILD", "TRAVIS", "BITBUCKET_BUILD_NUMBER", "CODEBUILD_BUILD_ID", "DRONE", "APPVEYOR"];
+/** Whether a CI marker is set in `env`. */
+export const inCI = (env: Record<string, string | undefined>) => CI_MARKERS.some(k => env[k]);
 /**
- * Whether a person drives this run of the CLI (Ports.interactive): a terminal, no CI marker set, and never `tick`, which
- * an outside schedule calls.
+ * Whether a person drives this run of the CLI (Ports.interactive): a person at a terminal as actorFrom tells one (an
+ * agent's shell never is, a terminal or not), no CI marker set, and never `tick`, which an outside schedule calls.
  */
 export const interactiveFrom = (env: Record<string, string | undefined>, isTerminal: boolean, command: string | undefined) =>
-  isTerminal && command !== "tick" && !CI_MARKERS.some(k => env[k]);
+  actorFrom(env, isTerminal, "").kind === "person" && command !== "tick" && !inCI(env);

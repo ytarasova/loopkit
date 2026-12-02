@@ -6,8 +6,10 @@ import type { Actor } from "../core/records";
 export declare function actorFrom(env: Record<string, string | undefined>, isTerminal: boolean, name: string): Actor;
 /** What CI services set in the environment, one name each: any of them set, no person drives the run. The one table. */
 export declare const CI_MARKERS: string[];
+/** Whether a CI marker is set in `env`. */
+export declare const inCI: (env: Record<string, string | undefined>) => boolean;
 /**
- * Whether a person drives this run of the CLI (Ports.interactive): a terminal, no CI marker set, and never `tick`, which
- * an outside schedule calls.
+ * Whether a person drives this run of the CLI (Ports.interactive): a person at a terminal as actorFrom tells one (an
+ * agent's shell never is, a terminal or not), no CI marker set, and never `tick`, which an outside schedule calls.
  */
 export declare const interactiveFrom: (env: Record<string, string | undefined>, isTerminal: boolean, command: string | undefined) => boolean;

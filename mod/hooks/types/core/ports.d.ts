@@ -109,6 +109,6 @@ export type Ports = {
         expired: Promise<void>;
         cancel(): void;
     };
-    interactive?: boolean;
+    interactive?: () => Promise<boolean>;
     page?: (view: View) => string;
 };
