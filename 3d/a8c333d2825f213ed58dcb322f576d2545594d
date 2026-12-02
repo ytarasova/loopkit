@@ -1,0 +1,83 @@
+src/core/connectors.ts
+  s_92506c86bcef8d::t_8d05ab8e29183a 30-35
+src/core/words.ts
+  s_92506c86bcef8d::t_1ada726ce69e59 62-66
+test/adapters/actor.test.ts
+  s_92506c86bcef8d::t_dfd21353005322 2-11
+src/registry.ts
+  s_92506c86bcef8d::t_41c1187c9d4368 41-43
+  s_92506c86bcef8d::t_64b36662c31f30 46
+test/support/repo-kit.ts
+  s_92506c86bcef8d::t_fd2a52523e3d4b 11-13,15
+mod/hooks/loopkit.test.ts
+  s_92506c86bcef8d::t_eb461f0c284350 172-183
+  s_92506c86bcef8d::t_8220af2de4f7e5 21-22
+  s_92506c86bcef8d::t_9aa733c1058b1e 51
+src/core/runner.ts
+  s_92506c86bcef8d::t_95ef863bc073eb 129-134,136,139
+  s_92506c86bcef8d::t_5e4f4dbcd1400e 9
+  s_92506c86bcef8d::t_9d1bc2fd2bc5a1 101-109
+  s_92506c86bcef8d::t_de8ee3b18a0b99 162
+CHANGELOG.md
+  s_92506c86bcef8d::t_f4f6d8ef18f339 110-115
+  s_92506c86bcef8d::t_aa8b018e6d4c18 104
+  s_92506c86bcef8d::t_168a2fc400d4b8 116-117
+test/core/standing.test.ts
+  s_92506c86bcef8d::t_bac4c0d913d38e 235-238
+  s_92506c86bcef8d::t_b9a5e57acd5409 4,6-7
+test/support/kit.ts
+  s_92506c86bcef8d::t_2a5143c3035ffa 24-26
+  s_92506c86bcef8d::t_1df7392227f10b 63
+test/core/feedback.test.ts
+  s_92506c86bcef8d::t_77272fea2a0ecb 137
+  s_92506c86bcef8d::t_5889bc5285065a 6
+  s_92506c86bcef8d::t_760557effad716 138
+  s_92506c86bcef8d::t_3186e8adeca82b 39-40
+  s_92506c86bcef8d::t_9b741c88e3a7f5 42,47
+  s_92506c86bcef8d::t_41c7a48b3439ed 7-9
+  s_92506c86bcef8d::t_e9627ecbdab82c 158-159
+  s_92506c86bcef8d::t_64b49aeccc77e4 101-136,139-157,160-173
+src/cli.ts
+  s_92506c86bcef8d::t_ee4bffbfd86a0e 3
+  s_92506c86bcef8d::t_5acfa371930468 48-49
+src/core/ports.ts
+  s_92506c86bcef8d::t_cb078cb0df23b4 59-61
+src/adapters/actor.ts
+  s_92506c86bcef8d::t_bf8d4db8edbf23 11-20
+src/core/blueprint.ts
+  s_92506c86bcef8d::t_20b1af7a10b33c 175-176,178-179
+README.md
+  s_92506c86bcef8d::t_a2a8693adbe58b 123-129,132-137
+  s_92506c86bcef8d::t_557fd83211c9bc 130-131
+  s_92506c86bcef8d::t_2ab8289e8c4b6f 113
+mod/hooks/host.ts
+  s_92506c86bcef8d::t_378963197f10de 36-37
+mod/hooks/core.js
+  s_92506c86bcef8d::t_a5b47fd32ae3e1 385,452,520-521,1966-1967,2001,2393-2396,2418,2420-2421,2424,2427,4606
+mod/hooks/types/adapters/actor.d.ts
+  s_92506c86bcef8d::t_8b68431ac0c345 7-13
+mod/hooks/types/core/blueprint.d.ts
+  s_92506c86bcef8d::t_8865efc4446d63 99-100,102
+mod/hooks/types/core/connectors.d.ts
+  s_92506c86bcef8d::t_4cb6c289a3d84f 14-18
+mod/hooks/types/core/ports.d.ts
+  s_92506c86bcef8d::t_d3ac0887b19f46 112
+mod/hooks/types/core/words.d.ts
+  s_92506c86bcef8d::t_af09271bf7c254 83-86
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "3da8c333d2825f213ed58dcb322f576d2545594d",
+  "prompts": {},
+  "sessions": {
+    "s_92506c86bcef8d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c6473c54-1d84-46bc-a39f-21c91d3abab8",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
