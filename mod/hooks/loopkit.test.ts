@@ -18,11 +18,11 @@ function fakeRepo(files: Record<string, string> = {}, root = "/repo", share?: { 
   const refs = { get: (r: string) => mine(r).get(r), set: (r: string, v: string) => mine(r).set(r, v), keys: () => db.refs.keys() };
   const inside = (p: string) => p.slice(root.length + 1);   // a path under the top, from the top
   // costUsd: the session's whole cost. state: what the host holds for the session, kept through a reload of the mod.
-  // agents: what $.agent.list answers. base: origin/main is known (none is ever accepted here); its tree holds no blueprint,
-  // or, given as text, that blueprint. ci: a CI marker is set in the environment the session's programs inherit.
-  // surfaces: where the session draws (none: -p).
+  // agents: what $.agent.list answers. base: the blueprint origin/main holds (none is ever accepted here): by default the
+  // working folder's, as when it was merged; given as text, that one; null, none. ci: a CI marker is set in the environment
+  // the session's programs inherit. surfaces: where the session draws (none: -p).
   const world = { tests: PASS, written: [] as string[], costUsd: 0.25, state: new Map<string, unknown>(), stateDown: false, setDown: false, session: "s1", served: true,
-    base: false as boolean | string, ci: false,
+    base: undefined as string | null | undefined, ci: false,
     surfaces: ["terminal"] as string[],
     agents: [] as { id: string; cwd: string; status: string; parentId?: string }[] };
   const put = (text: string) => { const id = `o${++db.n}`; objects.set(id, text); return id; };
@@ -41,9 +41,10 @@ function fakeRepo(files: Record<string, string> = {}, root = "/repo", share?: { 
     if (c === "rev-parse --show-toplevel") return out(0, root);
     if (c === "rev-parse --show-toplevel --show-prefix") return out(0, `${root}\n${cwd && cwd !== root ? `${inside(cwd)}/` : ""}\n`);
     if (c === "rev-parse --path-format=absolute --git-common-dir") return out(0, "/repo/.git");
-    if (c === "rev-parse -q --verify base0:.loopkit/blueprint.json" && typeof world.base === "string") {
-      const id = h(world.base);   // by its content, as git names a blob: the same blueprint has one hash in every repo
-      objects.set(id, world.base);
+    const based = world.base === undefined ? files[".loopkit/blueprint.json"] : world.base;
+    if (c === "rev-parse -q --verify base0:.loopkit/blueprint.json" && based) {
+      const id = h(based);   // by its content, as git names a blob: the same blueprint has one hash in every repo
+      objects.set(id, based);
       return out(0, id);
     }
     if (c.startsWith("rev-parse -q --verify ")) { const r = refs.get(a[3]!.replace("^{commit}", "")); return r ? out(0, r) : out(1); }
@@ -57,7 +58,7 @@ function fakeRepo(files: Record<string, string> = {}, root = "/repo", share?: { 
     if (c.startsWith("ls-tree ")) return out(0);
     if (c.startsWith("for-each-ref")) return out(0, [...refs.keys()].filter(r => r.startsWith("refs/loopkit/items/")).map(r => r.slice(19)).join("\n"));
     if (c === "symbolic-ref -q refs/remotes/origin/HEAD") return out(1);
-    if (c === "merge-base refs/remotes/origin/main HEAD" && world.base) return out(0, "base0");
+    if (c === "merge-base refs/remotes/origin/main HEAD") return out(0, "base0");
     if (c.startsWith("diff --name-only")) return out(0);
     if (c.startsWith("status --porcelain")) return out(0, Object.keys(files).map(f => `?? ${f}\0`).join(""));
     if (c === "add -A") return out(0);
@@ -182,7 +183,7 @@ test("mod: the session's own failing test waits for its next tool result; no tur
 
 test("mod: a person drives the mod, so a blueprint no person accepted yet runs its tests as feedback, to the worker", async ($, on) => {   // Task 19b
   const repo = fakeRepo({ ".loopkit/blueprint.json": BLUEPRINT, "src/a.ts": "1" });
-  repo.world.base = true;
+  repo.world.base = null;
   const seen = engine(on, repo, { clock: true });
   await outside(repo).newItem("ask", ["one"]);
   repo.world.tests = FAIL;
@@ -194,7 +195,7 @@ test("mod: a person drives the mod, so a blueprint no person accepted yet runs i
 
 test("mod: in a session headless in CI no person drives it, so a blueprint no person accepted is listed, not run", async ($, on) => {   // Task 19b, review
   const repo = fakeRepo({ ".loopkit/blueprint.json": BLUEPRINT, "src/a.ts": "1" });
-  repo.world.base = true; repo.world.ci = true;
+  repo.world.base = null; repo.world.ci = true;
   const seen = engine(on, repo, { clock: true });
   await outside(repo).newItem("ask", ["one"]);
   await $.turn.complete(turn);
@@ -205,7 +206,7 @@ test("mod: in a session headless in CI no person drives it, so a blueprint no pe
 
 test("mod: a headless -p run draws nowhere, so no person drives it: a blueprint no person accepted is listed, not run", async ($, on) => {   // Task 19b review
   const repo = fakeRepo({ ".loopkit/blueprint.json": BLUEPRINT, "src/a.ts": "1" });
-  repo.world.base = true; repo.world.surfaces = [];
+  repo.world.base = null; repo.world.surfaces = [];
   const seen = engine(on, repo, { clock: true });
   await outside(repo).newItem("ask", ["one"]);
   await $.turn.complete(turn);
@@ -504,8 +505,8 @@ test("mod: loopkit fire turn-end from a plain shell writes the judgement the mod
   const files = { ".loopkit/blueprint.json": BLUEPRINT, "src/a.ts": "1" };
   const byMod = fakeRepo({ ...files }), byShell = fakeRepo({ ...files });
   engine(on, byMod);
-  // The blueprint is the base's, so it judges wherever no person drives: an agent's plain shell here.
-  for (const r of [byMod, byShell]) { r.world.base = BLUEPRINT; await outside(r).newItem("ask", ["one"]); r.world.tests = FAIL; }
+  // The blueprint is the base's (the fake's default), so it judges wherever no person drives: an agent's plain shell here.
+  for (const r of [byMod, byShell]) { await outside(r).newItem("ask", ["one"]); r.world.tests = FAIL; }
   await $.turn.complete(turn);
   expect((await runCommand(outside(byShell), ["fire", "turn-end"])).code).toBe(0);
   const judged = async (r: ReturnType<typeof fakeRepo>) => {

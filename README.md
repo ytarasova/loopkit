@@ -102,10 +102,10 @@ modules give feedback and count for nothing (drops engine-tests)`. Only a person
 naming that hash makes it the blueprint (an agent's decision does not); a later edit is a new hash and asks again. A new
 work item is judged by the same accepted blueprint. Until a blueprint was ever accepted, the one in use is the blueprint at your
 work's base: the merge-base with the default branch (`origin/HEAD`; with none, `init.defaultBranch`, else `main`, else
-`master`, never the branch your work is on). With no base either, the working blueprint is used, but
-trusted no more than any working file: it names no model, and its programs run only where a person drives loopkit (see
-below). A default CI checkout of a pull request has no base. `doctor` says which on its `blueprint in use:` line. The
-model the review asks is the blueprint in use's too, never a working file's. An accepted blueprint is kept under
+`master`, never the branch your work is on). With no base either, no blueprint is in use: the change's
+own file never judges the change, so the working blueprint gives feedback only (below) and counts for nothing, and a close
+is refused until a person accepts it. A default CI checkout of a pull request has no base. `doctor` says which on its
+`blueprint in use:` line. The model the review asks is the blueprint in use's too, never a working file's. An accepted blueprint is kept under
 `refs/loopkit-local/blueprint/<hash>` (never pushed) from the moment you accept it (a hash no blueprint here has is refused);
 one that cannot be read any more is passed over, and Needs you says so and what judges instead. doctor and the Needs
 you item say where the blueprint in use was accepted (`accepted in <item> as <path>`).
@@ -132,7 +132,9 @@ terminal, each with no CI marker set (`CI`, `GITHUB_ACTIONS` and the like). Unde
 `claude -p` run, from an agent's shell (with a terminal or not), or through any call with no terminal, it is listed and
 not run: ``module lint (not yet accepted) would run `npm run lint`; accept the blueprint to
 run it``. A module whose program and settings are those of a module of the accepted blueprint runs everywhere: that program
-was accepted.
+was accepted. In your own interactive session, a program an agent wrote into the working blueprint may run as feedback:
+the agent there already has a shell and could run the same command itself, so holding it would protect nothing, and
+loopkit does not promise protection against an agent set out to cheat.
 
 What it costs: the feedback runs as often as the modules it feeds back on. Before you accept, a working blueprint's own
 model review (one the accepted blueprint does not have) runs too, with the accepted blueprint's model, at each close and

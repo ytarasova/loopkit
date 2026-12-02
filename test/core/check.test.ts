@@ -61,7 +61,7 @@ test("turnEnd: on an unchanged working state a changed blueprint runs the check 
   k.proc.run = async (argv, opts) => (runs++, run(argv, opts));
   await k.lk.turnEnd();
   const config = k.artifacts.config;
-  k.artifacts.config = async from => from === "base" ? config(from) : ({ ...(await config(from))!, hash: "another blueprint" });   // the tree hash is unchanged
+  k.artifacts.config = async from => ({ ...(await config(from))!, hash: "another blueprint" });   // merged to the base too; the tree hash is unchanged
   await k.lk.turnEnd();
   expect(runs).toBe(2);
 });

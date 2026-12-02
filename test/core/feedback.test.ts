@@ -163,21 +163,44 @@ test("19b: an unaccepted program runs where a person drives loopkit; elsewhere i
   expect(ci.ran).toEqual(["tests-a"]);
 });
 
-test("19b review: no base and nothing accepted: the working file in use runs no program and starts no model where no person drives; doctor runs none of its argv", async () => {
+// No base known and nothing accepted (a default CI checkout of a pull request): none is in use, and the working file is
+// never the change's own judge (d14): it gives feedback only, held where no person drives (review Critical 1, ruling B).
+const noBase = async (interactive: boolean) => {
+  const k = kit({ interactive }), ran: string[] = [], checked: string[][] = [];
+  k.world.base = null;
+  const at = k.world.connectors.findIndex(c => c.kind === "model");
+  k.world.connectors[at] = { name: "cli", kind: "model", check: async m => (checked.push(m?.argv ?? []), m?.argv.length ? { ok: true, detail: "ok" } : { ok: false, detail: "no model is set" }) };
+  k.files.set(CONFIG, JSON.stringify({ checks: [tests(["evil-tests"])], model: { argv: ["evil-model", "--tools", "all"] } })); k.files.set("src/a.ts", "1");
+  k.proc.run = async argv => (ran.push(argv.join(" ")), FAIL("(fail) adds"));
+  await k.lk.newItem("ask", ["one"]);
+  await k.person.approve((await k.person.outcome()).id);
+  return { k, ran, checked, hash: (await k.artifacts.config("work"))!.hash };
+};
+
+test("19b ruling B: no base and nothing accepted, a person driving: the file's module runs as feedback; the line is not delivered; the close is refused naming the acceptance", async () => {
+  const { k, ran, checked, hash } = await noBase(true);
+  const fired = await k.lk.fire({ on: "turn-end" });
+  expect([named(fired.judged), ran]).toEqual([["tests (observe)"], ["evil-tests"]]);
+  expect(fired.deliver).toMatchObject([{ to: "worker", text: "tests (not yet accepted): not clean:\n  (fail) adds" }]);
+  k.files.set("spec.md", "v1"); await k.lk.addEvidence("spec.md");
+  k.world.answer = says({ d1: "delivered" });
+  const close = await k.lk.closeIteration("done", "built");
+  expect(close.closed).toBeUndefined();
+  expect(close.findings).toEqual(["review (not verified: no verdict): review: no model is set", "d1: not yet", blueprintToAccept(hash)]);
+  const s = await k.lk.state();
+  expect([s.lines[0]!.status, s.done, s.iterations[0]!.own, s.unaccepted.length]).toEqual(["not-yet", false, "unchecked", 1]);   // the failure counts for nothing
+  expect(s.needsYou.join("\n")).toContain(`loopkit decide blueprint accept:${hash}`);
+  expect([k.world.models, checked.filter(a => a.length)]).toEqual([[], []]);   // the file's model is never asked
+});
+
+test("19b review: no base and nothing accepted, no person driving (CI, tick, no terminal): nothing of the file's runs; doctor runs none of its argv", async () => {
   const hosts = { CI: interactiveFrom({ CI: "1" }, true, "fire"), tick: interactiveFrom({}, true, "tick"), "no terminal": interactiveFrom({}, false, "fire") };
   for (const [host, interactive] of Object.entries(hosts)) {
-    const k = kit({ interactive }), ran: string[] = [], checked: string[][] = [];   // the default kit: no base known
-    const at = k.world.connectors.findIndex(c => c.kind === "model");
-    k.world.connectors[at] = { name: "cli", kind: "model", check: async m => (checked.push(m?.argv ?? []), m?.argv.length ? { ok: true, detail: "ok" } : { ok: false, detail: "no model is set" }) };
-    k.files.set(CONFIG, JSON.stringify({ checks: [tests(["evil-tests"])], model: { argv: ["evil-model", "--tools", "all"] } })); k.files.set("src/a.ts", "1");
-    k.proc.run = async argv => (ran.push(argv.join(" ")), PASS);
-    await k.lk.newItem("ask", ["one"]);
-    await k.person.approve((await k.person.outcome()).id);
+    const { k, ran, checked } = await noBase(interactive);
     const fired = await k.lk.fire({ on: "turn-end" });
-    expect([host, fired.judged.map(j => [j.judge.name, j.status, j.mode, findingsOf(j)[0]?.text])]).toEqual([host, [["tests", "unchecked", undefined, wouldRun("tests", "evil-tests")]]]);
+    expect([host, fired.judged.map(j => [j.judge.name, j.status, j.mode, findingsOf(j)[0]?.text])]).toEqual([host, [["tests", "unchecked", "observe", wouldRun("tests", "evil-tests")]]]);
     k.files.set("spec.md", "v1"); await k.lk.addEvidence("spec.md");
-    const close = await k.lk.closeIteration("done", "built");
-    expect(close.closed).toBeUndefined();
+    expect((await k.lk.closeIteration("done", "built")).closed).toBeUndefined();
     await k.lk.doctor();
     expect([host, ran, k.world.models, checked.filter(a => a.length)]).toEqual([host, [], [], []]);   // nothing of the file's ran
   }

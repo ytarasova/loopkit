@@ -27,9 +27,10 @@ export function kit(opts: { page?: Ports["page"]; modules?: Module[]; deadline?:
   const files = new Map<string, string>();
   const world = { unpinned: undefined as string | undefined, run: PASS, answer: says({}) as string | Error, note: undefined as string | undefined,
     wrote: undefined as "agent" | "human" | undefined, written: new Map<string, string>(), prompts: [] as string[], models: [] as string[][],   // models: the argv each ask was given (the blueprint in use's)
-    // The work's base: its files (undefined: no base is known, so the working blueprint is the one in use), what a run on it
-    // answers, and how many runs it has had.
-    base: undefined as Map<string, string> | undefined, baseRun: PASS, baseRuns: 0, connectors: [memoryStoreConnector(), healthy("fake", "process"), healthy("fake", "vcs"), healthy("fake", "tool"), healthy("fake", "model")] as Connector[] };
+    // The work's base: its files (undefined: its blueprint is the working folder's, as when the blueprint was merged, and no
+    // run on it is made; null: no base is known, so none is in use and the working blueprint gives feedback only), what a
+    // run on it answers, and how many runs it has had.
+    base: undefined as Map<string, string> | undefined | null, baseRun: PASS, baseRuns: 0, connectors: [memoryStoreConnector(), healthy("fake", "process"), healthy("fake", "vcs"), healthy("fake", "tool"), healthy("fake", "model")] as Connector[] };
   const store = memoryStore(), blobs = new Map<string, string>();
   let t = Date.parse("2026-12-01T00:00:00Z");
   const whole = () => h([...files].sort().join("\n"));
@@ -47,15 +48,15 @@ export function kit(opts: { page?: Ports["page"]; modules?: Module[]; deadline?:
     // By hash: any blueprint read before (git keeps the blob of the working one it reads).
     config: async from => {
       if (typeof from === "object") { const text = blobs.get(from.hash); return text === undefined ? undefined : { text, hash: from.hash }; }
-      const at = from === "base" ? world.base : files;
+      const at = from === "base" ? world.base === undefined ? files : world.base ?? undefined : files;
       const fresh = at?.get(".loopkit/blueprint.json"), old = at?.get(".loopkit/config.json"), text = fresh ?? old;
       const note = fresh !== undefined && old !== undefined ? "both files exist" : fresh === undefined && old !== undefined ? "old file name" : undefined;
       if (text !== undefined) blobs.set(h(text), text);
       return at === undefined ? undefined : text === undefined ? null : { text, hash: h(text), ...(note && { note }) };
     },
-    base: async () => world.base && "the fixture base",
+    base: async () => world.base ? "the fixture base" : undefined,
     text: async p => (world.base ?? files).get(p) ?? null,
-    baseline: async () => world.base === undefined ? null : { hash: h([...world.base].sort().join("\n")), done: async () => {},
+    baseline: async () => !world.base ? null : { hash: h([...world.base].sort().join("\n")), done: async () => {},
       proc: { run: async () => (world.baseRuns++, world.baseRun) } },
     write: async (p, text) => void world.written.set(p, text) };
   const proc: Proc = { run: async () => world.run };

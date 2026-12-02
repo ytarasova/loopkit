@@ -101,17 +101,14 @@ export async function fire(ports: Ports, where: Focus, fired: Fired): Promise<Fi
   // A change cannot bend what judges it. Feedback before acceptance (§8.15): a working blueprint no person has accepted
   // runs its own modules beside, in observe. One that runs a program runs it only where a person drives this host, or
   // where the accepted blueprint runs the same program with the same settings; else it is listed as what it would run.
-  // With no base known and nothing accepted, the working file is the blueprint in use (`from: "work"`): it counts, but it is
-  // no more trusted than any working file, so its modules are held the same way and it names no model.
-  const accepted = u?.from === "accepted" ? f : undefined, trusted = u?.from !== "work";
+  const accepted = u?.from === "accepted" ? f : undefined;
   const w = u?.working && feedback(f, u.working);
   const held = (p: Picked) => p.refused === undefined && !!p.module?.needs(p.row).includes("process")
     && !accepted?.rows.some(o => o.uses === p.row.uses && JSON.stringify(o.with) === JSON.stringify(p.row.with));
-  const own = picked(f), fed = w ? picked(w, true) : [], gated = trusted ? fed : [...own, ...fed];
-  const person = gated.some(held) && await ports.interactive?.().catch(() => false);   // asked only when it matters
-  const hold = (p: Picked): Picked => person || !gated.includes(p) || !held(p) ? p
-    : { ...p, refused: wouldRun(p.row.name, [p.row.with?.run ?? []].flat().join(" ")) };
-  const rows = [...own, ...fed].map(hold);
+  const fed = w ? picked(w, true) : [];
+  const person = fed.some(held) && await ports.interactive?.().catch(() => false);   // asked only when it matters
+  const rows = [...picked(f), ...fed.map((p): Picked => person || !held(p) ? p
+    : { ...p, refused: wouldRun(p.row.name, [p.row.with?.run ?? []].flat().join(" ")) })];
   const changed = !rows.length || vcs ? [] : fired.on === "change" && fired.paths ? fired.paths : await ports.artifacts.changed();
   // Each row waits its turn before the records are read, so it compares with what the run before it wrote. The
   // debounces wait side by side; the turns are taken one row after another in the order of their names, so two
@@ -131,14 +128,14 @@ export async function fire(ports: Ports, where: Focus, fired: Fired): Promise<Fi
   try {
     const { records, skipped } = await ports.store.read(where.item);
     const on = iterationFor(records, where.iteration);
-    // Each blueprint's modules run under its hash and a model (connectors.ts boundTo): the blueprint in use's own (none when
-    // it is the working file), for its modules; for the working blueprint's feedback, the accepted blueprint's alone, never
-    // the working file's, whose argv could give the model tools or a budget no person granted. None until a person accepts
-    // one. The other connectors as checked above.
+    // Each blueprint's modules run under its hash and a model (connectors.ts boundTo): the blueprint in use's own (accepted,
+    // or the base's: never a working file), for its modules; for the working blueprint's feedback, the accepted blueprint's
+    // alone, never the working file's, whose argv could give the model tools or a budget no person granted. None until a
+    // person accepts one. The other connectors as checked above.
     const under = (b: Blueprint, m: Pick<Blueprint, "model">, why?: string) => ({ ...(b.hash !== undefined && { hash: b.hash }), ...(m.model && { model: m.model }),
       connectors: connectors.map((c, i) => c.kind === "model" ? once(boundTo([ports.connectors[i]!], m, why))[0]! : c) });
     const x = { item: where.item, skipped, on, fired, changed };
-    let out = await run(ports, { ...x, records, ...under(f, trusted ? f : {}) }, going.filter(t => !t.p.observe).map(t => t.p));
+    let out = await run(ports, { ...x, records, ...under(f, f) }, going.filter(t => !t.p.observe).map(t => t.p));
     const theirs = going.filter(t => t.p.observe).map(t => t.p);
     if (w && theirs.length) {
       const o = await run(ports, { ...x, records: out.records, ...under(w, accepted ?? {}, accepted ? undefined : NO_ACCEPTED_MODEL) }, theirs);

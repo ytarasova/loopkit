@@ -44,8 +44,8 @@ type BlueprintText = {
 /**
  * The blueprint that judges the work (spec §3, §7) and where it came from. accepted: the last blueprint a person
  * accepted by hash (`decide blueprint accept:<hash>`), in any work item of the repo, that can still be read. base: the
- * base's, when no blueprint was ever accepted (null when the base has none). work: the working folder's, when neither is
- * known. `differs`: the working blueprint when it is not the one used: its hash ("none" when the working folder has
+ * base's, when no blueprint was ever accepted (null when the base has none). work: neither is known, so none is in use
+ * (config null): the working folder's is never the change's own judge (d14), only feedback. `differs`: the working blueprint when it is not the one used: its hash ("none" when the working folder has
  * none) and what it changes against the one used, in one line; `working`, its modules then, which run in observe
  * (`feedback`). An agent's decision changes nothing.
  * accepted, when the blueprint in use is an accepted one: when and where it was accepted, the item and the decision's path.

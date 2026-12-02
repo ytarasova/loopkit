@@ -115,8 +115,11 @@ calls those scripts keeps the 0.14 copy it has until then.
   somewhere, or a person's terminal, each with no CI marker set) or where the accepted blueprint runs the same program with
   the same settings; under `loopkit tick`, CI, a headless `claude -p` run, an agent's shell or a call with no terminal it
   is listed, ``module lint (not yet accepted) would run `npm run lint`; accept the blueprint to run it``, and counts for
-  nothing. The same holds for a working file used as the blueprint in use for want of a base and an acceptance (a default
-  CI checkout of a pull request): it names no model, its programs are held the same way, and doctor runs none of its argv.
+  nothing. **Changed:** with no base known and nothing accepted (a default CI checkout of a pull request), no blueprint is
+  in use: the working file was the blueprint in use, and now it gives feedback only, `not yet accepted`, counts for
+  nothing, names no model, and a close is refused until a person accepts it (d14: never the change's own). doctor says
+  `blueprint in use: none: no base is known and none was accepted; the working one (<hash>) gives feedback only, until a
+  person accepts it`.
 - Plain words. A reason an older loopkit stored with an internal name is shown in plain words
   (`model: agent-cli: no model configured` reads "no model is set"); the record is not rewritten. doctor's `lines
   written` line names the provenance source and says what conflicting and unknown mean. When several connectors of one

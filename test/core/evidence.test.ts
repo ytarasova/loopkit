@@ -123,12 +123,12 @@ test("doctor: one line per connector with the modules using it, each module's st
     "  person-review: ok",
     "host cli: fires nothing of its own (loopkit fire reports any trigger); carries to stdout",   // the hosts in use (Task 16b)
     "host fixture-host: fires turn-end, change, steps, commit; carries to worker, orchestrator",
-    "blueprint in use: the working blueprint: no base is known, so a change can set its own blueprint",   // where the blueprint comes from (Task 17a)
+    "blueprint in use: the base's blueprint (none: the base has no blueprint)",   // where the blueprint comes from (Task 17a)
     "module review (kind review), on close, blocks done: ok",   // no blueprint: the review row it implies (Task 16a)
     "lines written: not known: provenance (git-ai): not installed",
   ]);
   k.world.connectors.splice(6, 1, connector("git-ai", "provenance", true));
-  expect((await runCommand(k.lk, ["doctor"])).text).toEndWith("  evidence: ok\n  check: ok\n  review: ok\n  person-review: ok\nhost cli: fires nothing of its own (loopkit fire reports any trigger); carries to stdout\nhost fixture-host: fires turn-end, change, steps, commit; carries to worker, orchestrator\nblueprint in use: the working blueprint: no base is known, so a change can set its own blueprint\nmodule review (kind review), on close, blocks done: ok\nlines written: by agents 0, by people 0; conflicting 0 (git-ai says a person wrote them, loopkit's records say an agent); unknown 0 (no author recorded)");
+  expect((await runCommand(k.lk, ["doctor"])).text).toEndWith("  evidence: ok\n  check: ok\n  review: ok\n  person-review: ok\nhost cli: fires nothing of its own (loopkit fire reports any trigger); carries to stdout\nhost fixture-host: fires turn-end, change, steps, commit; carries to worker, orchestrator\nblueprint in use: the base's blueprint (none: the base has no blueprint)\nmodule review (kind review), on close, blocks done: ok\nlines written: by agents 0, by people 0; conflicting 0 (git-ai says a person wrote them, loopkit's records say an agent); unknown 0 (no author recorded)");
 });
 test("doctor: one line per blueprint row: its name, module, triggers, mode and health; a refused row says why", async () => {
   const k = await started();

@@ -575,7 +575,7 @@ var blueprintChange = (added, dropped, changed) => [
 var blueprintLost = (hash, judges) => `the blueprint a person accepted last (hash ${hash}) cannot be read any more, so ${judges} judges; a person accepts the blueprint to use: loopkit decide ${SUBJECT} accept:<hash> --why <text>`;
 var acceptedAt = (a) => `accepted in ${a.item} as ${a.path}`;
 var blueprintDiffers = (what, hash, accepted) => `the working blueprint differs from the blueprint in use; a person accepts it with loopkit decide ${SUBJECT} ${acceptBlueprint(hash)} --why <text>; until then its modules give feedback and count for nothing (${what}${accepted ? `; the one in use was ${acceptedAt(accepted)}` : ""})`;
-var blueprintFrom = (u, base) => (u.from === "work" ? `the working blueprint: no base is known, so a change can set its own blueprint` : `${u.from === "accepted" ? `the blueprint a person accepted last, ${u.config?.hash ?? "none"}${u.accepted ? `, ${acceptedAt(u.accepted)}` : ""}${u.differs ? `; the working one (${u.differs.hash}) differs and is not accepted` : ""}` : `the base's blueprint ${u.config?.hash ?? "(none: the base has no blueprint)"}${u.differs ? `; the working one (${u.differs.hash}) differs and is not accepted` : ""}`}${base ? `; base: ${base}` : ""}`) + (u.lost ? `; the blueprint accepted last (${u.lost}) cannot be read` : "") + (u.unread?.length ? `; work items not read for their acceptances: ${u.unread.join("; ")}` : "");
+var blueprintFrom = (u, base) => (u.from === "work" ? `none: no base is known and none was accepted${u.differs ? `; the working one (${u.differs.hash}) gives feedback only, until a person accepts it` : ""}` : `${u.from === "accepted" ? `the blueprint a person accepted last, ${u.config?.hash ?? "none"}${u.accepted ? `, ${acceptedAt(u.accepted)}` : ""}${u.differs ? `; the working one (${u.differs.hash}) differs and is not accepted` : ""}` : `the base's blueprint ${u.config?.hash ?? "(none: the base has no blueprint)"}${u.differs ? `; the working one (${u.differs.hash}) differs and is not accepted` : ""}`}${base ? `; base: ${base}` : ""}`) + (u.lost ? `; the blueprint accepted last (${u.lost}) cannot be read` : "") + (u.unread?.length ? `; work items not read for their acceptances: ${u.unread.join("; ")}` : "");
 var TERMS = {
   module: "one entry of the blueprint, by its own name (engine-tests, review): a kind of module, engaged, with its triggers and settings",
   kind: "what a module is and the code behind it: check runs a program, review asks a model, person-review takes a person's",
@@ -1955,7 +1955,7 @@ async function used2(artifacts, accepts, styles = []) {
   }
   if (inUse === undefined) {
     const base = await artifacts.config("base");
-    [inUse, source] = base === undefined ? [work, "work"] : [base, "base"];
+    [inUse, source] = base === undefined ? [null, "work"] : [base, "base"];
   }
   const said = { from: source, ...by && { accepted: by }, ...lost && { lost }, ...unread.length && { unread } };
   if (hash === (inUse?.hash ?? "none"))
@@ -2041,8 +2041,7 @@ async function doctor(ports, item) {
   const hosts = await ports.hosts?.().catch(() => {
     return;
   });
-  const { model: _, ...bare } = f;
-  const { once: each, ...rows } = await doctorRows(ports.connectors, ports.modules, !(u instanceof Error) && u.from === "work" ? bare : f, hosts);
+  const { once: each, ...rows } = await doctorRows(ports.connectors, ports.modules, f, hosts);
   const authorship2 = async () => {
     const to = await item();
     if (!to)
@@ -2391,13 +2390,12 @@ async function fire(ports, where2, fired) {
   ].map((p) => observe ? { ...p, observe } : p).filter((p) => engages(p, fired, ports.actor) && !(p.observe && p.module?.judge === "person"));
   const u = vcs ? undefined : await used2(ports.artifacts, acceptancesIn(ports.store), ports.styles);
   const f = u ? activeBlueprint(u.config, ports.styles) : unread(`cannot check: ${vcs}`);
-  const accepted = u?.from === "accepted" ? f : undefined, trusted = u?.from !== "work";
+  const accepted = u?.from === "accepted" ? f : undefined;
   const w = u?.working && feedback(f, u.working);
   const held = (p) => p.refused === undefined && !!p.module?.needs(p.row).includes("process") && !accepted?.rows.some((o) => o.uses === p.row.uses && JSON.stringify(o.with) === JSON.stringify(p.row.with));
-  const own = picked(f), fed = w ? picked(w, true) : [], gated = trusted ? fed : [...own, ...fed];
-  const person = gated.some(held) && await ports.interactive?.().catch(() => false);
-  const hold = (p) => person || !gated.includes(p) || !held(p) ? p : { ...p, refused: wouldRun(p.row.name, [p.row.with?.run ?? []].flat().join(" ")) };
-  const rows = [...own, ...fed].map(hold);
+  const fed = w ? picked(w, true) : [];
+  const person = fed.some(held) && await ports.interactive?.().catch(() => false);
+  const rows = [...picked(f), ...fed.map((p) => person || !held(p) ? p : { ...p, refused: wouldRun(p.row.name, [p.row.with?.run ?? []].flat().join(" ")) })];
   const changed2 = !rows.length || vcs ? [] : fired.on === "change" && fired.paths ? fired.paths : await ports.artifacts.changed();
   const drops = !CORE_FIRES.includes(fired.on), keyOf = (p) => `${where2.item}
 ${where2.iteration ?? ""}
@@ -2425,7 +2423,7 @@ observe` : ""}`;
       connectors: connectors.map((c, i) => c.kind === "model" ? once(boundTo([ports.connectors[i]], m, why))[0] : c)
     });
     const x = { item: where2.item, skipped, on, fired, changed: changed2 };
-    let out = await run(ports, { ...x, records, ...under(f, trusted ? f : {}) }, going.filter((t) => !t.p.observe).map((t) => t.p));
+    let out = await run(ports, { ...x, records, ...under(f, f) }, going.filter((t) => !t.p.observe).map((t) => t.p));
     const theirs = going.filter((t) => t.p.observe).map((t) => t.p);
     if (w && theirs.length) {
       const o = await run(ports, { ...x, records: out.records, ...under(w, accepted ?? {}, accepted ? undefined : NO_ACCEPTED_MODEL) }, theirs);

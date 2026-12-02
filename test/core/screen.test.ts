@@ -4,7 +4,7 @@ import { derive } from "../../src/core/derive";
 import type { LkRecord } from "../../src/core/records";
 import { ACTIVE_GAP_CAP_MS, briefScreen, eta, outcomeScreen, statusFacts, traceScreen, verification } from "../../src/core/screen";
 import * as W from "../../src/core/words";
-import { AGENT, BLUEPRINT, kit, PERSON, says } from "../support/kit";
+import { BLUEPRINT, kit, PERSON, says } from "../support/kit";
 import { removeTempRepos, tempRepo } from "../support/repo";
 import { repoKit } from "../support/repo-kit";
 
@@ -131,12 +131,14 @@ test("status: a check run in another working copy counts as unchecked for this o
   const repo = await tempRepo();
   repo.write(".loopkit/blueprint.json", JSON.stringify({ checks: [{ name: "tests", tool: "bun-test",
     run: ["sh", "-c", "echo ' 1 pass'; echo ' 0 fail'"], when: ["src/**"] }], model: { argv: [] } }));
+  // The blueprint is the base's (origin/main has it), as this test is not about one: it judges in both copies. The work
+  // (src/a.ts) comes after the base.
+  repo.sh("git add -A && git commit -q -m blueprint && git update-ref refs/remotes/origin/main HEAD && git branch -m work");
   repo.write("src/a.ts", "1");
-  repo.sh("git add -A && git commit -q -m blueprint && git branch -m work");   // no default branch: no base, as this test is not about one
+  repo.sh("git add -A && git commit -q -m work");
   const wt = `${repo.cwd}-wt`;
   repo.sh(`git worktree add -q ${wt} -b other`);
-  // A person drives both: with no base, the file is the blueprint in use, and its check runs only where one does.
-  const here = repoKit(repo.cwd, AGENT, says({}), true), there = repoKit(wt, AGENT, says({}), true);
+  const here = repoKit(repo.cwd), there = repoKit(wt);
   await here.newItem("ask", ["one"]);
   await there.focus(await here.focus());
   writeFileSync(`${wt}/src/a.ts`, "2");                                           // the other copy's work differs

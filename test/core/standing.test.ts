@@ -63,11 +63,12 @@ test("blueprint: an agent's decide blueprint leaves it; a person's naming the ha
   expect(s.iterations[0]!.judgements.flatMap(id => named([rs.find(r => r.id === id) as Judgement]))).toEqual(["lint"]);   // only the accepted counts
 });
 
-test("blueprint: with no base known the working blueprint is used and doctor says so; with one, doctor names it", async () => {
+test("blueprint: with no base known none is in use and the working one gives feedback only, and doctor says so; with one, doctor names it", async () => {
   const k = kit();
+  k.world.base = null;
   k.files.set(CONFIG, BLUEPRINT);
   await k.lk.newItem("ask", ["one"]);
-  expect((await runCommand(k.lk, ["doctor"])).text).toContain("blueprint in use: the working blueprint: no base is known");
+  expect((await runCommand(k.lk, ["doctor"])).text).toContain(`blueprint in use: none: no base is known and none was accepted; the working one (${await workHash(k)}) gives feedback only, until a person accepts it`);
   k.world.base = new Map([[CONFIG, BLUEPRINT]]);
   expect((await runCommand(k.lk, ["doctor"])).text).toContain(`blueprint in use: the base's blueprint ${await workHash(k)}`);
   k.files.set(CONFIG, JSON.stringify({ modules: [lint] }));
