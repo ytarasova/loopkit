@@ -1,0 +1,29 @@
+README.md
+  s_92506c86bcef8d::t_c8256d5172f0e4 98-99
+src/core/words.ts
+  s_92506c86bcef8d::t_678ad8f38cfd1a 154-155,158
+mod/hooks/core.js
+  s_92506c86bcef8d::t_3fec47658ad458 556
+mod/hooks/types/core/words.d.ts
+  s_92506c86bcef8d::t_a1caf0b15c2c77 187-188
+test/core/feedback.test.ts
+  s_92506c86bcef8d::t_585c464d793aa8 87
+test/core/standing.test.ts
+  s_92506c86bcef8d::t_22cd833e04ab9a 47,50,294
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "628d06a3e6292f2f3cb8d3581a598f8f92bdeee1",
+  "prompts": {},
+  "sessions": {
+    "s_92506c86bcef8d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c6473c54-1d84-46bc-a39f-21c91d3abab8",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
