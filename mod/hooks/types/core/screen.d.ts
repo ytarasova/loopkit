@@ -83,8 +83,8 @@ export declare function judgementsScreen(js: Judgement[]): Screen;
 export declare const ACTIVE_GAP_CAP_MS: number;
 /**
  * Time left: only the work an agent can do now, priced from this item's own records.
- * - A line that waits on a person costs nothing, and so does every line while the outcome is not approved: they wait
- *   on the owner, not on the work.
+ * - A line that waits on a person (derive's `waits`) costs nothing: it waits on the owner, not on the work. An outcome
+ *   not approved is its own Needs you item; work goes on under it, so its lines count as any others.
  * - A line delivered before and not now costs one judging run: the median time a model's run took on this item (an
  *   unchecked one is not a run). With fewer than two runs, the median wait from the evidence a judgement saw to it.
  * - A line never delivered costs the median gap between deliveries, the item's start counted as the first (lines

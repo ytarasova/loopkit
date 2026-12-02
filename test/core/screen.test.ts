@@ -78,7 +78,18 @@ test("eta: a mix: never delivered, delivered before, waiting on a person, delive
   expect(etaOf(r)).toBe(2.5 * M + 2 * 10 * M);
 });
 
-test("eta: none when every line left waits on a person, nothing is left, fewer than two deliveries, or the outcome is not approved; never ~0m", () => {
+test("eta: an outcome not approved still shows the agent's time left; the approval is one Needs you item, counted", () => {   // controller's ruling, 2026-12-02
+  const r = item([{ lines: ["d1"], min: 10 }, { lines: ["d2"], min: 20 }], 4, { approved: false });
+  const s = stateOf(r);
+  expect(eta(s, r)).toBe(2 * 10 * M);                                  // d3, d4: never delivered, 10m each
+  expect(s.lines.some(l => l.waits)).toBe(false);                      // approval makes no line wait
+  expect(s.needsYou.filter(n => n.startsWith("the outcome is not approved"))).toHaveLength(1);
+  const f = statusFacts(s, r, "i-1");
+  expect(f.etaMs).toBe(2 * 10 * M);
+  expect(f.needsYou).toBe(s.needsYou.length);
+});
+
+test("eta: none when every line left waits on a person, nothing is left, or fewer than two deliveries; never ~0m", () => {
   const waiting = item([{ lines: ["d1"], min: 10 }, { lines: ["d2", "d3"], min: 20 }], 3, { needs: ["d2", "d3"] });
   expect(etaOf(waiting)).toBeUndefined();
   const all = item([{ lines: ["d1"], min: 10 }, { lines: ["d2"], min: 20 }], 2);
@@ -86,8 +97,6 @@ test("eta: none when every line left waits on a person, nothing is left, fewer t
   const once = item([{ lines: ["d1", "d2"], min: 10 }]);
   expect(etaOf(once)).toBeUndefined();                                  // one delivery, of two lines
   expect(etaOf(item([]))).toBeUndefined();
-  const unapproved = item([{ lines: ["d1"], min: 10 }, { lines: ["d2"], min: 20 }], 4, { approved: false });
-  expect(etaOf(unapproved)).toBeUndefined();                            // every line waits on the owner's approval
   expect(statusFacts(stateOf(once), once, "i-1").etaMs).toBeUndefined();
   expect(W.left(1000)).toBe("ETA ~5m");                                // the least it says
 });

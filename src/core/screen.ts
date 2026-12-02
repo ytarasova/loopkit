@@ -298,8 +298,8 @@ const median = (xs: number[]) => { const s = [...xs].sort((a, b) => a - b), m = 
 
 /**
  * Time left: only the work an agent can do now, priced from this item's own records.
- * - A line that waits on a person costs nothing, and so does every line while the outcome is not approved: they wait
- *   on the owner, not on the work.
+ * - A line that waits on a person (derive's `waits`) costs nothing: it waits on the owner, not on the work. An outcome
+ *   not approved is its own Needs you item; work goes on under it, so its lines count as any others.
  * - A line delivered before and not now costs one judging run: the median time a model's run took on this item (an
  *   unchecked one is not a run). With fewer than two runs, the median wait from the evidence a judgement saw to it.
  * - A line never delivered costs the median gap between deliveries, the item's start counted as the first (lines
@@ -308,7 +308,6 @@ const median = (xs: number[]) => { const s = [...xs].sort((a, b) => a - b), m = 
  * Undefined when nothing is left, when every line left waits on a person, or with fewer than two deliveries: never 0.
  */
 export function eta(state: State, records: LkRecord[]): number | undefined {
-  if (!state.outcome.approved) return undefined;
   const pos = new Map(records.map((r, i) => [r.id, i])), byId = new Map(records.map(r => [r.id, r]));
   // The active clock at each record: the gaps before it, each capped.
   const active = new Map<string, number>();

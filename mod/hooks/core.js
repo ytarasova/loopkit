@@ -1558,8 +1558,6 @@ var median = (xs) => {
   return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
 };
 function eta(state, records) {
-  if (!state.outcome.approved)
-    return;
   const pos = new Map(records.map((r, i) => [r.id, i])), byId = new Map(records.map((r) => [r.id, r]));
   const active = new Map;
   records.reduce((clock2, r, i) => {
