@@ -22,7 +22,13 @@ export interface Artifacts {
   read(address: string, maxChars: number): Promise<string>;   // text for a reviewer, cut at maxChars with a note saying so; a stored address
   changed(): Promise<string[]>;                               // paths this work has changed
   whole(): Promise<{ address: string; hash: string; unpinned?: string }>;   // the whole working state, as one piece of evidence
-  config(): Promise<{ text: string; hash: string } | null>;   // the floor config
+  // The blueprint (the floor config): from the work's base, or as the working folder has it now. Null when that side has
+  // none; undefined from the base when no base is known.
+  config(from: "base" | "work"): Promise<{ text: string; hash: string } | null | undefined>;
+  text(path: string): Promise<string | null>;                 // a blueprint-side text file (an angle, a style), from the base (no base known: the working folder's); null when absent
+  // A way to run programs on the base tree, for telling a pre-existing failure: hash names that tree; done() cleans up.
+  // Null when there is no base.
+  baseline(): Promise<{ proc: Proc; hash: string; done(): Promise<void> } | null>;
   write(path: string, text: string): Promise<void>;           // the report page
 }
 // Every driven adapter is a connector: an external system or tool loopkit talks to. kind is open ("store", "vcs",

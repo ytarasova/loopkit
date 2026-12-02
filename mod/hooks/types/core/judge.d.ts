@@ -1,3 +1,4 @@
+import type { Finding } from "./module";
 import type { ProcResult, Reader } from "./ports";
 import { type Decision, type Evidence, type Judgement, type Outcome } from "./records";
 export type CheckRow = {
@@ -53,8 +54,8 @@ export declare function reviewPrompt(o: Outcome, title: string, decisions: Decis
 }[]): string;
 /**
  * The model's answer read as the review asked for it, or the reason it cannot be: not that JSON, or a line id the
- * outcome does not have. One surrounding code fence is allowed.
+ * outcome does not have. One surrounding code fence is allowed. A finding given as text alone is important.
  */
 export declare function readReview(text: string, o: Outcome): Pick<Judgement, "status" | "lines" | "extras"> & {
-    findings: string[];
+    findings: Finding[];
 };

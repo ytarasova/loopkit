@@ -99,8 +99,27 @@ export const agentDecision = (id: string, by: string, about: string, what: strin
   `decision ${id} by ${by}${aboutPart(id, about)}, for the owner to confirm or overturn (loopkit decide ${id} confirm --why <text>): ${what}`;
 /** The floor's config changed since its checks last ran, for Needs you, with the command that answers it. */
 export const FLOOR_CHANGED = "the floor changed; the owner answers with loopkit decide floor <what> --why <text>";
+/** What a person's decision about the floor says to accept a working blueprint: its hash, named. */
+export const acceptFloor = (hash: string) => `accept:${hash}`;
+/** What a working blueprint changes against the one in use, in one line. */
+export const floorChange = (added: string[], dropped: string[], changed: string[]) => [
+  ...added.length ? [`adds ${added.join(", ")}`] : [], ...dropped.length ? [`drops ${dropped.join(", ")}`] : [],
+  ...changed.length ? [`changes ${changed.join(", ")}`] : []].join("; ") || "the rows are the same; other settings differ";
+/** A working blueprint that is not the floor in use, for Needs you: what it changes, its hash, the command that accepts it. */
+export const floorDiffers = (what: string, hash: string) =>
+  `the working blueprint differs from the floor in use (${what}; hash ${hash}); it judges nothing until a person accepts it: loopkit decide floor ${acceptFloor(hash)} --why <text>`;
+/** Where the floor in use comes from, as doctor says it. */
+export const floorFrom = (u: { from: "base" | "accepted" | "work"; config: { hash: string } | null; differs?: { hash: string } }) =>
+  u.from === "work" ? `the working blueprint: no base is known, so a change can set its own floor`
+  : u.from === "accepted" ? `the working blueprint ${u.config?.hash ?? "none"}, accepted by a person`
+  : `the base's blueprint ${u.config?.hash ?? "(none: the base has no blueprint)"}${u.differs ? `; the working one (${u.differs.hash}) differs and is not accepted` : ""}`;
+/** A finding's weight (spec §10): important blocks; nit and pre-existing are shown under their word and block nothing. */
+export const SEVERITY = { important: "important", nit: "nit", "pre-existing": "pre-existing" } as const;
 /** A finding's weight as shown: nothing for important, else its word. */
-export const weight = (severity?: string) => severity && severity !== "important" ? `${severity}: ` : "";
+export const weight = (severity?: string) => severity && severity !== SEVERITY.important ? `${severity}: ` : "";
+/** A cost withdrawal by anyone but a person, for Needs you until a person answers it. */
+export const withdrawalToConfirm = (id: string, by: string, usd: string, why: string) =>
+  `usage ${id} by ${by} removes a ${usd} charge, for the owner to confirm or overturn (loopkit decide ${id} confirm --why <text>): ${why}`;
 /** What the worker is told when a row's findings change: the row, then each finding with its weight. */
 export const deliverFindings = (row: string, fs: { text: string; severity?: string }[]) =>
   [`${row}: not clean:`, ...fs.map(f => `  ${weight(f.severity)}${f.text}`)].join("\n");

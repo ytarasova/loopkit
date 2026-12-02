@@ -1,0 +1,186 @@
+// Task 17a: the floor comes from the base; decisions stand until a person answers them; findings carry a severity.
+import { afterAll, expect, test } from "bun:test";
+import { runCommand } from "../../src/core/commands";
+import { acceptFloor, floorChange, floorDiffers, FLOOR_CHANGED, withdrawalToConfirm } from "../../src/core/words";
+import type { Judgement } from "../../src/core/records";
+import { FLOOR, kit, PERSON, says } from "../support/kit";
+import { repoKit } from "../support/repo-kit";
+import { removeTempRepos, tempRepo } from "../support/repo";
+
+afterAll(removeTempRepos);
+const CONFIG = ".loopkit/config.json";
+const FAIL = (...names: string[]) => ({ code: 1, stdout: names.join("\n"), stderr: "", timedOut: false });
+const lint = { name: "lint", uses: "check", with: { tool: "fake", run: ["lint"] } };
+// A kit whose base holds FLOOR (one check row, tests); the working folder starts the same.
+const based = async () => {
+  const k = kit();
+  k.world.base = new Map([[CONFIG, FLOOR]]);
+  k.files.set(CONFIG, FLOOR); k.files.set("src/a.ts", "1");
+  await k.lk.newItem("ask", ["one"]);
+  return k;
+};
+const workHash = async (k: ReturnType<typeof kit>) => (await k.artifacts.config("work"))!.hash;
+const needs = async (k: ReturnType<typeof kit>) => (await k.lk.state()).needsYou.join("\n");
+
+test("floor: a change that drops a failing row from the working blueprint is still judged by it; Needs you shows the change with its hash", async () => {
+  const k = await based();
+  k.world.run = FAIL("(fail) adds");
+  k.files.set(CONFIG, JSON.stringify({ floor: [lint], model: { argv: [] } }));   // tests dropped, lint added
+  const js = await k.lk.check();
+  expect(js.map(j => [j.judge.name, j.status])).toEqual([["tests", "findings"]]);
+  const hash = await workHash(k);
+  expect(await needs(k)).toContain(floorDiffers(floorChange(["lint"], ["tests"], []), hash));
+  expect(await needs(k)).toContain(`loopkit decide floor accept:${hash} --why <text>`);
+  expect((await k.lk.state()).iterations[0]!.own).toBe("findings");
+});
+
+test("floor: an agent's decide floor leaves it; a person's naming the hash clears it and the working blueprint takes effect; a later edit shows again", async () => {
+  const k = await based();
+  k.world.run = FAIL("(fail) adds");
+  k.files.set(CONFIG, JSON.stringify({ floor: [lint], model: { argv: [] } }));
+  const hash = await workHash(k);
+  await k.lk.decide("floor", acceptFloor(hash), "the agent would like it");
+  expect(await needs(k)).toContain(`hash ${hash}`);
+  expect((await k.lk.check()).map(j => j.judge.name)).toEqual(["tests"]);
+  await k.person.decide("floor", `accept:${"0".repeat(8)}`, "another hash accepts nothing");
+  expect(await needs(k)).toContain(`hash ${hash}`);
+  await k.person.decide("floor", acceptFloor(hash), "lint replaces the tests here");
+  expect(await needs(k)).not.toContain("working blueprint differs");
+  expect((await k.lk.check()).map(j => j.judge.name)).toEqual(["lint"]);
+  // A later edit is a new hash: it shows again, and the floor goes back to the base's.
+  k.files.set(CONFIG, JSON.stringify({ floor: [{ ...lint, with: { tool: "fake", run: ["true"] } }], model: { argv: [] } }));
+  const next = await workHash(k);
+  expect(await needs(k)).toContain(floorDiffers(floorChange(["lint"], ["tests"], []), next));
+  expect((await k.lk.check()).map(j => j.judge.name)).toEqual(["tests"]);
+});
+
+test("floor: with no base known the working blueprint is used and doctor says so; with one, doctor names it", async () => {
+  const k = kit();
+  k.files.set(CONFIG, FLOOR);
+  await k.lk.newItem("ask", ["one"]);
+  expect((await runCommand(k.lk, ["doctor"])).text).toContain("floor: the working blueprint: no base is known");
+  k.world.base = new Map([[CONFIG, FLOOR]]);
+  expect((await runCommand(k.lk, ["doctor"])).text).toContain(`floor: the base's blueprint ${await workHash(k)}`);
+  k.files.set(CONFIG, JSON.stringify({ floor: [lint] }));
+  expect((await runCommand(k.lk, ["doctor"])).text).toContain(`; the working one (${await workHash(k)}) differs and is not accepted`);
+});
+
+test("floor: the old flag clears only on a person's decision about the floor, never an agent's", async () => {
+  const k = kit();
+  k.files.set(CONFIG, FLOOR); k.files.set("src/a.ts", "1");
+  await k.lk.newItem("ask", ["one"]);
+  await k.lk.check();
+  k.files.set(CONFIG, JSON.stringify({ checks: [{ name: "tests", tool: "fake", run: ["true"], when: ["src/**"] }] }));
+  expect(await needs(k)).toContain(FLOOR_CHANGED);
+  await k.lk.decide("floor", "fine", "an agent says so");
+  expect(await needs(k)).toContain(FLOOR_CHANGED);
+  await k.person.decide("floor", "fine", "the owner says so");
+  expect(await needs(k)).not.toContain(FLOOR_CHANGED);
+});
+
+test("severity: a test failing on base and branch is pre-existing and does not block the close; a new failure is important and blocks; the base run happens once", async () => {
+  const k = await based();
+  const close = async (title: string) => {
+    await k.lk.startIteration(title);
+    k.files.set(`${title}.md`, "v1"); await k.lk.addEvidence(`${title}.md`);
+    k.world.answer = says({ d1: "delivered" });
+    return k.lk.closeIteration("done", "finished");
+  };
+  k.world.run = FAIL("(fail) old"); k.world.baseRun = FAIL("(fail) old");
+  const first = await close("p1");
+  expect(first.closed).toBeDefined();
+  expect(k.world.baseRuns).toBe(1);
+  const checks = (await k.records()).filter((r): r is Judgement => r.kind === "judgement" && r.judge.kind === "check");
+  expect(checks.map(j => [j.evidence.length, j.findings])).toEqual([[1, ["(fail) old"]], [1, [{ text: "(fail) old", severity: "pre-existing" }]]]);
+  expect((await k.lk.brief())).toContain("pre-existing: (fail) old");
+  expect((await k.lk.trace())).toContain(", 1 pre-existing");
+  k.world.run = FAIL("(fail) old", "(fail) new"); k.files.set("src/a.ts", "2");
+  const second = await close("p2");
+  expect(second.closed).toBeUndefined();
+  expect(second.findings).toContain("tests (not verified): (fail) new");
+  expect(k.world.baseRuns).toBe(1);   // the base run stands for that base and floor
+  const r = await runCommand(k.lk, ["check"]);
+  expect(r).toMatchObject({ code: 1, text: expect.stringContaining("  pre-existing: (fail) old\n  (fail) new") });
+});
+
+test("severity: a review's nit counts for nothing; old findings read as important", async () => {
+  const k = kit();
+  await k.lk.newItem("ask", ["one"]);
+  k.files.set("spec.md", "v1"); await k.lk.addEvidence("spec.md");
+  k.world.answer = JSON.stringify({ lines: [{ id: "d1", says: "delivered" }], extras: [], findings: [{ text: "a typo", severity: "nit" }] });
+  const j = await k.lk.modelReview();
+  expect(j).toMatchObject({ status: "findings", findings: [{ text: "a typo", severity: "nit" }] });
+  expect(k.world.prompts.at(-1)).toContain('"severity": "important | nit | pre-existing"');
+  const s = await k.lk.state();
+  expect([s.lines[0]!.status, s.iterations[0]!.own, s.findings.map(f => f.text)]).toEqual(["delivered", "clean", ["nit: a typo"]]);
+  k.files.set("spec.md", "v2"); await k.lk.addEvidence("spec.md");
+  k.world.answer = says({ d1: "delivered" }, { findings: ["a real defect"] });   // text alone: important
+  await k.lk.modelReview();
+  expect((await k.lk.state()).iterations[0]!.own).toBe("findings");
+});
+
+test("standing: an agent's decision about approval on a closed iteration still shows; a person's decision about approval removes it", async () => {
+  const k = kit();
+  await k.lk.newItem("ask", ["one"]);
+  const d = await k.lk.decide("approval", "the reviewer agent may approve parts", "speed");
+  const other = await k.lk.decide("d1", "email first", "vendor");
+  await k.lk.closeIteration("not-used", "dropped");
+  expect(await needs(k)).toContain(`decision ${d.id} by fixture-agent about approval`);
+  expect(await needs(k)).not.toContain(other.id);   // not a standing subject: it left with its iteration
+  await k.person.decide("approval", "no: a person approves", "the owner's call");
+  expect(await needs(k)).not.toContain(d.id);
+});
+
+test("standing: an agent's decision is answered only by a person's decision about it or its subject, not by any later person record", async () => {
+  const k = kit();
+  await k.lk.newItem("ask", ["one"]);
+  const d = await k.lk.decide("d1", "email first", "vendor");
+  k.files.set("spec.md", "v1"); await k.lk.addEvidence("spec.md");
+  await k.person.approve((await k.person.outcome()).id);
+  await k.person.personReview([], []);
+  await k.person.decide("1", "unrelated", "another matter");
+  expect(await needs(k)).toContain(`decision ${d.id}`);
+  await k.person.decide(d.id, "confirm", "agreed");
+  expect(await needs(k)).not.toContain(`decision ${d.id}`);
+});
+
+test("standing: a cost withdrawal by an agent stays under Needs you until a person answers it; a person's own needs none", async () => {
+  const k = kit();
+  await k.lk.newItem("ask", ["one"]);
+  await k.lk.noteUsage({ tokens: 10, costUsd: 3 });
+  const u = (await k.records()).at(-1)!.id;
+  await k.lk.noteUsage({ tokens: 0, costUsd: 0, corrects: u, why: "counted twice" });
+  const w = (await k.records()).at(-1)!.id;
+  expect(await needs(k)).toContain(withdrawalToConfirm(w, "fixture-agent", "$3.00", "counted twice"));
+  await k.person.approve((await k.person.outcome()).id);
+  expect(await needs(k)).toContain(`usage ${w}`);
+  await k.person.decide(w, "confirm", "it was counted twice");
+  expect(await needs(k)).not.toContain(`usage ${w}`);
+  await k.person.noteUsage({ tokens: 10, costUsd: 2 });
+  const v = (await k.records()).at(-1)!.id;
+  await k.person.noteUsage({ tokens: 0, costUsd: 0, corrects: v, why: "mine, wrong" });
+  expect(await needs(k)).not.toContain("removes a $2.00 charge");
+});
+
+test("decide: identity and approval are subjects as floor is", async () => {
+  const k = kit();
+  await k.lk.newItem("ask", ["one"]);
+  for (const s of ["floor", "identity", "approval"])
+    expect(await runCommand(k.lk, ["decide", s, "x", "--why", "y"])).toMatchObject({ code: 0, text: expect.stringContaining(`: ${s}: x`) });
+});
+
+test("live shape: a branch adding a blueprint runs nothing of it until a person accepts its hash; then its row runs", async () => {
+  const repo = await tempRepo();
+  repo.sh("git update-ref refs/remotes/origin/main HEAD && git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main && git checkout -q -b work");
+  repo.write(CONFIG, JSON.stringify({ checks: [{ name: "ok", tool: "exit-code", run: ["sh", "-c", "exit 0"], when: ["**"] }], model: { argv: [] } }));
+  repo.sh("git add -A && git commit -q -m blueprint");
+  const agent = repoKit(repo.cwd), person = repoKit(repo.cwd, PERSON);
+  await agent.newItem("ask", ["one"]);
+  expect(await agent.check()).toEqual([]);   // the base has no blueprint: nothing of the branch's runs
+  const hash = repo.sh(`git rev-parse HEAD:${CONFIG}`);
+  expect((await agent.state()).needsYou.join("\n")).toContain(`loopkit decide floor accept:${hash}`);
+  expect((await runCommand(agent, ["doctor"])).text).toContain("floor: the base's blueprint (none: the base has no blueprint); the working one");
+  await person.decide("floor", acceptFloor(hash), "the owner read it");
+  expect((await agent.check()).map(j => [j.judge.name, j.status])).toEqual([["ok", "clean"]]);
+  expect((await agent.state()).needsYou.join("\n")).not.toContain("working blueprint differs");
+});

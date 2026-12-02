@@ -1,4 +1,4 @@
-import { type Close, type Decision, type Evidence, type Iteration, type Line, type LkRecord, type Outcome } from "./records";
+import { type Close, type Decision, type Evidence, type Iteration, type Judgement, type Line, type LkRecord, type Outcome } from "./records";
 import { judgeName } from "./words";
 export type Status = "clean" | "findings" | "stale" | "unchecked" | "not-yet";
 export type LineState = {
@@ -25,6 +25,7 @@ export type State = {
         iteration: string;
         judgement: string;
         text: string;
+        severity?: "nit" | "pre-existing";
     }[];
     notUsed: {
         iteration: Iteration;
@@ -68,6 +69,10 @@ export type Now = {
     floor?: string;
     skipped: number;
     at: Date;
+    differs?: {
+        hash: string;
+        what: string;
+    };
     rows?: string[];
     turnCostBoundUsd?: number;
 };
@@ -93,6 +98,10 @@ export declare function facts(note: string): string[];
  * whole or by a prefix after its last colon.
  */
 export declare function unpinned(e: Evidence): boolean;
+/** How many open findings count: the important ones (a nit or a pre-existing one is listed and counts for nothing). */
+export declare const important: (s: Pick<State, "findings">) => number;
+/** A judgement's nits and pre-existing findings, counted under their words: ", 2 pre-existing, 1 nit"; "" when none. */
+export declare const minor: (j: Judgement) => string;
 /**
  * Top down: whether the item is done and why not; the ask; each line, the iterations and judgements that speak to it,
  * their evidence; then the used iterations that speak to no line, and what was closed not used.

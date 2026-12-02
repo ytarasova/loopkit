@@ -95,9 +95,39 @@ test("git: a commit read shows its patch, and an unknown commit is nothing", asy
 test("git: config reads .loopkit/config.json, and is null without one", async () => {
   const repo = await tempRepo();
   const g = gitArtifacts(bunProc(repo.cwd), async () => "unchecked");
-  expect(await g.config()).toBeNull();
+  expect(await g.config("work")).toBeNull();
   repo.write(".loopkit/config.json", "{}");
-  expect(await g.config()).toEqual({ text: "{}", hash: repo.sh("git hash-object .loopkit/config.json") });
+  expect(await g.config("work")).toEqual({ text: "{}", hash: repo.sh("git hash-object .loopkit/config.json") });
+});
+test("git: the base is the merge-base with origin/HEAD: config and text from it; none known gives undefined and the working folder's text", async () => {
+  const repo = await tempRepo();
+  const g = () => gitArtifacts(bunProc(repo.cwd), async () => "unchecked");
+  repo.write(".loopkit/config.json", "{}"); repo.write("angles/a.md", "work");
+  expect(await g().config("base")).toBeUndefined();
+  expect(await g().text("angles/a.md")).toBe("work");
+  repo.sh("git add -A && git commit -q -m base && git update-ref refs/remotes/origin/main HEAD && git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main");
+  repo.sh("git checkout -q -b work");
+  repo.write(".loopkit/config.json", '{"checks":[]}'); repo.write("angles/a.md", "changed"); repo.sh("git commit -qam change");
+  expect(await g().config("base")).toEqual({ text: "{}", hash: repo.sh("git rev-parse origin/main:.loopkit/config.json") });
+  expect(await g().config("work")).toEqual({ text: '{"checks":[]}', hash: repo.sh("git hash-object .loopkit/config.json") });
+  expect(await g().text("angles/a.md")).toBe("work");
+  expect(await g().text("angles/none.md")).toBeNull();
+});
+test("git: baseline runs programs on the base tree in a folder of its own, made at the first run and removed by done", async () => {
+  const repo = await tempRepo();
+  expect(await gitArtifacts(bunProc(repo.cwd), async () => "unchecked").baseline()).toBeNull();
+  repo.sh("git update-ref refs/remotes/origin/main HEAD && git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main && git checkout -q -b work");
+  repo.write("README.md", "changed\n"); repo.sh("git commit -qam change");
+  const b = (await gitArtifacts(bunProc(repo.cwd), async () => "unchecked").baseline())!;
+  expect(b.hash).toBe(repo.sh("git rev-parse origin/main^{tree}"));
+  expect(repo.sh("git worktree list")).not.toContain("base");   // nothing made until a run
+  const r = await b.proc.run(["sh", "-c", "cat README.md; pwd"]);
+  expect(r.stdout.split("\n")[0]).toBe("fixture");
+  const dir = r.stdout.split("\n")[1]!;
+  expect(repo.sh("git worktree list")).toContain(dir);
+  await b.done();
+  expect(repo.sh("git worktree list")).not.toContain(dir);
+  expect(repo.sh(`test -e ${dir} && echo there || echo gone`)).toBe("gone");
 });
 // The spike's notes (Git AI 1.7.7), with a name and an email where it had <redacted>.
 const AGENT_NOTE = `agent.txt
@@ -225,7 +255,7 @@ test("git: hash and config do not write the file's object; capture does", async 
   repo.write("a.md", "only here");
   repo.write(".loopkit/config.json", "{}");
   const h = (await g.hash("a.md"))!;
-  await g.config();
+  await g.config("work");
   const has = (x: string) => { try { repo.sh(`git cat-file -e ${x}`); return true; } catch { return false; } };
   expect(has(h)).toBe(false);
   expect(has(repo.sh("git hash-object .loopkit/config.json"))).toBe(false);

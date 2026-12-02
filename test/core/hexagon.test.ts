@@ -21,6 +21,11 @@ test("core: no file names git, a code word, a process word or a technology, and 
     for (const i of imports(text)) expect(i.startsWith(".") && join(dirname(f), i).startsWith("src/core/")).toBe(true);
   }
 });
+test("core: no file names a branch, a merge-base or the default ref; the adapter owns what the base is (Task 17a)", () => {
+  const named = (t: string) => /\bbranch|merge[- ]?base|\borigin\b/i.test(t) || /\bHEAD\b/.test(t);
+  for (const w of ["a branch", "merge-base", "mergebase", "merge base", "origin/main", "HEAD"]) expect(named(w)).toBe(true);   // the scan sees each form
+  for (const f of files("src/core/**/*.ts")) expect([f, named(sh(`cat ${f}`))]).toEqual([f, false]);
+});
 test("adapters: none but proc-bun uses bun or node, and each imports only the core", () => {
   const adapters = files("src/adapters/*.ts").filter(f => !f.endsWith("proc-bun.ts"));
   expect(adapters.length).toBeGreaterThan(0);

@@ -2,10 +2,10 @@ import { doctorText } from "./connectors";
 import type { Loopkit } from "./index";
 import { show } from "./outcome";
 import { doctorScreen, judgementsScreen, outcomeScreen, type Screen } from "./screen";
-import { findingsOf, type Judgement, type Outcome } from "./records";
+import { counts, findingsOf, type Judgement, type Outcome } from "./records";
 import { saysWord } from "./derive";
 import { STORED } from "./paths";
-import { closedAs, judgeName, PATH_WORD, UNUSED, VERIFIED } from "./words";
+import { closedAs, judgeName, PATH_WORD, UNUSED, VERIFIED, weight } from "./words";
 
 const USAGE = `loopkit commands. A <${PATH_WORD.word}> is ${PATH_WORD.means}:
 1 the root, 1.2 a part, 1.2.e1 its evidence, o1 the outcome version, d1 a done-when line. Every prefix of a path opens.
@@ -85,11 +85,14 @@ export const recordsNothing = (argv: string[]) => {
   return RECORDS_NOTHING.includes(nameOf(words)) || (nameOf(words) === "review" && !flags.person);
 };
 
-/** A judgement as the commands print it, and its exit code: 1 findings, 2 unchecked, else 0. */
+/**
+ * A judgement as the commands print it, and its exit code: 1 findings, 2 unchecked, else 0. Only important findings
+ * count; a nit or a pre-existing one is printed under its word.
+ */
 const judged = (js: Judgement[]) => ({ screen: judgementsScreen(js),
-  text: js.map(j => [`${judgeName(j)}: ${VERIFIED[j.status].word}${j.unpinned ? ` (on ${j.unpinned})` : ""}`, ...findingsOf(j).map(f => `  ${f.text}`),
+  text: js.map(j => [`${judgeName(j)}: ${VERIFIED[counts(j)].word}${j.unpinned ? ` (on ${j.unpinned})` : ""}`, ...findingsOf(j).map(f => `  ${weight(f.severity)}${f.text}`),
     ...j.lines.map(l => `  ${l.id} ${saysWord(l.says)}`), ...j.extras.map(x => `  extra: ${x}`)].join("\n")).join("\n"),
-  code: js.some(j => j.status === "findings") ? 1 : js.some(j => j.status === "unchecked") ? 2 : 0,
+  code: js.some(j => counts(j) === "findings") ? 1 : js.some(j => j.status === "unchecked") ? 2 : 0,
 });
 
 type Out = { text: string; code: number; screen?: Screen };

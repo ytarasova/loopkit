@@ -55,7 +55,7 @@ export const review: Module = {
         const decisions = records.filter((r): r is Decision => r.kind === "decision" && [r.about, ...r.links].some(x => parts.has(x)));
         const a = await ports.model.ask(reviewPrompt(o, title, decisions, texts));
         const r = readReview(a.text, o);
-        v = { ...r, findings: r.findings.map(text => ({ text })), ...(a.costUsd !== undefined && { costUsd: a.costUsd }) };
+        v = { ...r, ...(a.costUsd !== undefined && { costUsd: a.costUsd }) };
       } catch (e) {
         v = unchecked((e as Error).message);
       }

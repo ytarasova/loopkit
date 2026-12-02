@@ -1,6 +1,7 @@
 import type { Artifacts, Captured, Connector, Proc } from "../core/ports";
 
 type Found = Omit<Captured, "provenance">;
+const CONFIG = ".loopkit/config.json";
 
 /** git as a connector: installed, the working folder is in a work tree, and realpath can resolve its paths. */
 export const gitConnector = (proc: Proc): Connector => ({ name: "git", kind: "vcs", async check() {
@@ -63,11 +64,27 @@ export function gitArtifacts(proc: Proc, provenance: (version: string) => Promis
       await proc.run(["rm", "-f", file]);
     }
   };
-  // The merge-base with the default branch (origin/HEAD), else the empty tree.
-  const base = async () => {
+  // The work's base: the merge-base with the default branch (origin/HEAD); undefined when none is known. Read once.
+  let mergeBase: Promise<string | undefined> | undefined;
+  const known = () => mergeBase ??= (async () => {
     const head = await proc.run(["git", "symbolic-ref", "-q", "refs/remotes/origin/HEAD"]);
     const mb = head.code === 0 ? await proc.run(["git", "merge-base", head.stdout.trim(), "HEAD"]) : undefined;
-    return mb?.code === 0 ? mb.stdout.trim() : (await git(["hash-object", "-t", "tree", "--stdin"], "")).trim();
+    return mb?.code === 0 ? mb.stdout.trim() : undefined;
+  })();
+  // The base to diff against: the merge-base, else the empty tree.
+  const base = async () => (await known()) ?? (await git(["hash-object", "-t", "tree", "--stdin"], "")).trim();
+  // A file as the commit `rev` holds it, by its path from the repo's top; null when absent.
+  const at = async (rev: string, path: string) => {
+    const b = await proc.run(["git", "rev-parse", "-q", "--verify", `${rev}:${path}`]);
+    return b.code === 0 ? { text: await git(["cat-file", "blob", b.stdout.trim()]), hash: b.stdout.trim() } : null;
+  };
+  // A file of the working folder by its path from the repo's top, as text; null when absent.
+  const here = async (path: string) => {
+    const f = await find(path, false, false);
+    if (!f) return null;
+    const r = await proc.run(["cat", `${(await where()).top}/${path}`]);
+    if (r.code !== 0) throw new Error(`cannot read ${path}: ${r.stderr.trim()}`);
+    return { text: r.stdout, hash: f.hash };
   };
   // The paths `git status` names. In -z form a rename or copy entry ("R  new") is followed by its old path alone.
   const status = async () => {
@@ -129,12 +146,40 @@ export function gitArtifacts(proc: Proc, provenance: (version: string) => Promis
       const hash = await tree();
       return { address: "tree:", hash, ...((await status()).length > 0 && { unpinned: "uncommitted changes" }) };
     },
-    async config() {
-      const f = await find(".loopkit/config.json", false, false);
-      if (!f) return null;
-      const r = await proc.run(["cat", `${(await where()).top}/.loopkit/config.json`]);
-      if (r.code !== 0) throw new Error(`cannot read .loopkit/config.json: ${r.stderr.trim()}`);
-      return { text: r.stdout, hash: f.hash };
+    async config(from) {
+      if (from === "work") return here(CONFIG);
+      const b = await known();
+      return b === undefined ? undefined : at(b, CONFIG);
+    },
+    async text(path) {
+      const b = await known();
+      return (await (b === undefined ? here(path) : at(b, path)))?.text ?? null;
+    },
+    // The base checked out in a folder of its own, made at the first run and removed by done(). Programs run there
+    // through `sh`, so any Proc can run them.
+    async baseline() {
+      const b = await known();
+      if (b === undefined) return null;
+      const hash = (await git(["rev-parse", `${b}^{tree}`])).trim();
+      let made: Promise<{ tmp: string; dir: string }> | undefined;
+      const folder = () => made ??= (async () => {
+        const t = await proc.run(["mktemp", "-d"]);
+        if (t.code !== 0) throw new Error(`cannot make a folder for the base: ${t.stderr.trim()}`);
+        const tmp = t.stdout.trim(), dir = `${tmp}/base`;
+        await git(["worktree", "add", "--detach", dir, b]);
+        // ponytail: the base runs with the working folder's installed dependencies (node_modules linked), not its own;
+        // install per base if a dependency change makes a base run fail.
+        await proc.run(["sh", "-c", '[ -d "$1/node_modules" ] && [ ! -e "$2/node_modules" ] && ln -s "$1/node_modules" "$2/node_modules"; true', "sh", (await where()).top, dir]);
+        return { tmp, dir };
+      })();
+      return { hash,
+        proc: { run: async (argv, opts) => proc.run(["sh", "-c", 'cd "$0" && exec "$@"', (await folder()).dir, ...argv], opts) },
+        async done() {
+          const m = await made?.catch(() => undefined);
+          if (!m) return;
+          await proc.run(["git", "worktree", "remove", "--force", m.dir]);
+          await proc.run(["rm", "-rf", m.tmp]);
+        } };
     },
     async write(path, text) {
       const r = await proc.run(["sh", "-c", 'mkdir -p "$(dirname "$1")" && cat > "$1"', "sh", path], { input: text });

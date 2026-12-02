@@ -1,4 +1,4 @@
-import { judge, lineWord, type IterState, type State } from "./derive";
+import { important, judge, lineWord, type IterState, type State } from "./derive";
 import { authorOf } from "./evidence";
 import { findingsOf, type Evidence, type Judgement, type LkRecord } from "./records";
 import { approved, closedAs, decisionLine, done, findings as findingsWord, isDone, LINE, NEEDS_OWNER, removedCharge, TITLE, VERIFIED } from "./words";
@@ -116,7 +116,7 @@ export function brief(state: State, records: LkRecord[], focused?: string): stri
   };
   return [
     `# ${one(asked[0]!)}: ${isDone(state.done)}`,
-    `item ${o.item}, outcome version ${o.id}, ${approved(o.approved)}; ${done(state.numbers.delivered, state.numbers.total)}, ${findingsWord(state.findings.length)}`,
+    `item ${o.item}, outcome version ${o.id}, ${approved(o.approved)}; ${done(state.numbers.delivered, state.numbers.total)}, ${findingsWord(important(state))}`,
     ...BRIEF_ORDER.flatMap(k => ["", ...sections[k]]),
   ].join("\n");
 }

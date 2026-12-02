@@ -1,8 +1,8 @@
 import { attention } from "./brief";
-import { unpinned, type State, type Status } from "./derive";
+import { important, unpinned, type State, type Status } from "./derive";
 import { authorOf, factsOf, type Author, type Facts } from "./evidence";
-import { findingsOf, type Actor, type Evidence, type Judgement, type LkRecord, type Says } from "./records";
-import { COST_COUNTS, done, findings, judgeName, MARK, RECORDED, reworkRounds, sinceFirst, usd, VOCABULARY } from "./words";
+import { counts, findingsOf, type Actor, type Evidence, type Judgement, type LkRecord, type Says } from "./records";
+import { COST_COUNTS, done, findings, judgeName, MARK, RECORDED, reworkRounds, sinceFirst, usd, VOCABULARY, weight } from "./words";
 
 type Who = { kind: Actor["kind"]; name: string };
 export type ViewProvenance = ({ source: string } & Facts) | { source: string; note: string } | "unchecked";
@@ -49,7 +49,7 @@ const who = (a: Actor): Who => ({ kind: a.kind, name: a.name });
 export function numberRows(state: State): [string, string][] {
   const n = state.numbers;
   return [
-    ["Outcome", `${done(n.delivered, n.total)}, ${findings(state.findings.length)}`],
+    ["Outcome", `${done(n.delivered, n.total)}, ${findings(important(state))}`],
     ["Rework", `${reworkRounds(n.rework.findingRounds)}, ${n.rework.notUsed} ${MARK["not-used"].word}`],
     ["Time", `${n.hours.toFixed(1)} hours ${sinceFirst(state.done)}`],
     ["Cost", `${usd(n.costUsd)} ${RECORDED}`],
@@ -87,8 +87,8 @@ export function view(state: State, records: LkRecord[]): View {
       ...(closed && { closed: { id: closed.id, as: closed.as, ...(closed.why !== undefined && { why: closed.why }), at: closed.at, by: who(closed.by) } }),
       judgements: judgements.filter(j => j.iteration === i.id).map(j => j.id),
       evidence: evidence.filter(e => e.iteration === i.id).map(e => e.id) })),
-    judgements: judgements.map(j => ({ id: j.id, iteration: j.iteration, at: j.at, by: who(j.by), judge: { ...j.judge }, name: judgeName(j), status: j.status,
-      findings: findingsOf(j).map(f => f.text), extras: j.extras, lines: j.lines, evidence: j.evidence, ms: j.ms,
+    judgements: judgements.map(j => ({ id: j.id, iteration: j.iteration, at: j.at, by: who(j.by), judge: { ...j.judge }, name: judgeName(j), status: counts(j),
+      findings: findingsOf(j).map(f => `${weight(f.severity)}${f.text}`), extras: j.extras, lines: j.lines, evidence: j.evidence, ms: j.ms,
       ...(j.costUsd !== undefined && { costUsd: j.costUsd }), ...(j.unpinned && { unpinned: j.unpinned }), ...(j.startedBy && { startedBy: j.startedBy }),
       counted: counted.has(j.id), stale: stale.has(j.id) })),
     evidence: evidence.map(e => {

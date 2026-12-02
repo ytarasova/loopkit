@@ -24,7 +24,10 @@ export const FIXTURE_HOST: Host = { name: "fixture-host", fires: ["turn-end", "c
 export function kit(opts: { page?: Ports["page"]; modules?: Module[]; deadline?: Ports["deadline"]; hosts?: Ports["hosts"] } = {}) {
   const files = new Map<string, string>();
   const world = { unpinned: undefined as string | undefined, run: PASS, answer: says({}) as string | Error, note: undefined as string | undefined,
-    wrote: undefined as "agent" | "human" | undefined, written: new Map<string, string>(), prompts: [] as string[], connectors: [memoryStoreConnector(), healthy("fake", "process"), healthy("fake", "vcs"), healthy("fake", "tool"), healthy("fake", "model")] as Connector[] };
+    wrote: undefined as "agent" | "human" | undefined, written: new Map<string, string>(), prompts: [] as string[],
+    // The work's base: its files (undefined: no base is known, so the working blueprint is the floor), what a run on it
+    // answers, and how many runs it has had.
+    base: undefined as Map<string, string> | undefined, baseRun: PASS, baseRuns: 0, connectors: [memoryStoreConnector(), healthy("fake", "process"), healthy("fake", "vcs"), healthy("fake", "tool"), healthy("fake", "model")] as Connector[] };
   const store = memoryStore();
   let t = Date.parse("2026-12-01T00:00:00Z");
   const whole = () => h([...files].sort().join("\n"));
@@ -39,7 +42,14 @@ export function kit(opts: { page?: Ports["page"]; modules?: Module[]; deadline?:
     read: async (a, max) => (files.get(a) ?? a).slice(0, max),
     changed: async () => [...files.keys()],
     whole: async () => ({ address: "tree:", hash: whole(), unpinned: world.unpinned }),
-    config: async () => { const text = files.get(".loopkit/config.json"); return text === undefined ? null : { text, hash: h(text) }; },
+    config: async from => {
+      const at = from === "base" ? world.base : files;
+      const text = at?.get(".loopkit/config.json");
+      return at === undefined ? undefined : text === undefined ? null : { text, hash: h(text) };
+    },
+    text: async p => (world.base ?? files).get(p) ?? null,
+    baseline: async () => world.base === undefined ? null : { hash: h([...world.base].sort().join("\n")), done: async () => {},
+      proc: { run: async () => (world.baseRuns++, world.baseRun) } },
     write: async (p, text) => void world.written.set(p, text) };
   const proc: Proc = { run: async () => world.run };
   const ports = (actor: Actor): Ports => ({ store, artifacts, actor, now: () => new Date((t += 1000)), proc, model: { ask: async prompt => { world.prompts.push(prompt); if (world.answer instanceof Error) throw world.answer; return { text: world.answer, costUsd: 0.01 }; } },

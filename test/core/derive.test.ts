@@ -354,7 +354,7 @@ test("state: with the vcs need unmet nothing is read: a judged line is stale and
   await k.lk.modelReview();
   k.world.connectors.splice(k.world.connectors.findIndex(c => c.kind === "vcs"), 1);
   let read = 0;
-  for (const m of ["config", "hash"] as const) { const f = k.artifacts[m]; k.artifacts[m] = (async (a: string) => { read++; return f(a); }) as never; }
+  for (const m of ["config", "hash"] as const) { const f = k.artifacts[m]; k.artifacts[m] = (async (a: string) => { read++; return f(a as never); }) as never; }
   const s = await k.lk.state();
   expect(s.lines[0]!.status).toBe("stale");
   expect(s.needsYou).not.toContain(W.FLOOR_CHANGED);

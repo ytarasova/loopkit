@@ -1,6 +1,8 @@
 import { matches, parseConfig, strings } from "./judge";
-import { styleIdle } from "./words";
+import { acceptFloor, floorChange, styleIdle } from "./words";
 import type { Row, Trigger } from "./module";
+import type { Artifacts } from "./ports";
+import type { LkRecord } from "./records";
 import type { Style } from "./style";
 
 /**
@@ -55,7 +57,7 @@ function read(x: unknown, i: number, mode: Row["mode"] = "enforce"): Row | { nam
   if (r.when !== undefined && !strings(r.when)) return bad("when is not a list of path patterns");
   if (r.mode !== undefined && !MODES.includes(r.mode as string)) return bad("mode is off, observe or enforce");
   if (r.with !== undefined && (typeof r.with !== "object" || r.with === null || Array.isArray(r.with))) return bad("with is not an object");
-  // ponytail: a row with no mode is enforce; reading the base blueprint (a new row starts in observe) comes with it.
+  // ponytail: a row with no mode is enforce; "a new row starts in observe" (spec §7) comes with the modes (16c).
   return { name: r.name, uses: r.uses, on, mode: (r.mode as Row["mode"] | undefined) ?? mode,
     ...(r.when !== undefined && { when: r.when as string[] }), ...(r.with !== undefined && { with: r.with as Record<string, unknown> }) };
 }
@@ -104,6 +106,28 @@ export function floor(config: { text: string; hash: string } | null, styles: Sty
     });
   }
   return { rows, refused, hash: config.hash, ...(idle.length && { idle }) };
+}
+
+type Blueprint = { text: string; hash: string } | null;
+/**
+ * The blueprint that judges the work (spec §7) and where it came from. base: the base's (null when the base has none).
+ * accepted: the working folder's, whose hash a person's decision about the floor names (`accept:<hash>`). work: the
+ * working folder's, as no base is known. `differs`: the working blueprint when it is not the one used: its hash ("none"
+ * when the working folder has none) and what it changes, in one line. An agent's decision changes nothing.
+ */
+export type Used = { config: Blueprint; from: "base" | "accepted" | "work"; differs?: { hash: string; what: string } };
+/** The blueprint in use. `records` (the work item's) are read only when the working blueprint differs from the base's. */
+export async function used(artifacts: Pick<Artifacts, "config">, records: () => Promise<LkRecord[]>, styles: Style[] = []): Promise<Used> {
+  const base = await artifacts.config("base"), work = await artifacts.config("work");
+  if (base === undefined) return { config: work ?? null, from: "work" };
+  const hash = work?.hash ?? "none";
+  if (hash === (base?.hash ?? "none")) return { config: base, from: "base" };
+  if ((await records()).some(r => r.kind === "decision" && r.by.kind === "person" && r.about === "floor" && r.what === acceptFloor(hash)))
+    return { config: work ?? null, from: "accepted" };
+  const a = floor(base, styles), b = floor(work ?? null, styles), names = (f: Floor) => f.rows.map(r => r.name);
+  return { config: base, from: "base", differs: { hash, what: floorChange(
+    names(b).filter(n => !names(a).includes(n)), names(a).filter(n => !names(b).includes(n)),
+    b.rows.filter(r => a.rows.some(o => o.name === r.name && JSON.stringify(o) !== JSON.stringify(r))).map(r => r.name)) } };
 }
 
 /** Whether a row bears on this work: it has no `when`, or one of its patterns matches a changed path. */

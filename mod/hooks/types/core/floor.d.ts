@@ -1,4 +1,6 @@
 import type { Row, Trigger } from "./module";
+import type { Artifacts } from "./ports";
+import type { LkRecord } from "./records";
 import type { Style } from "./style";
 /**
  * The effective floor: its rows, each row refused alone with why, the hash of the blueprint it was read from, and what a
@@ -32,6 +34,26 @@ export declare function floor(config: {
     text: string;
     hash: string;
 } | null, styles?: Style[]): Floor;
+type Blueprint = {
+    text: string;
+    hash: string;
+} | null;
+/**
+ * The blueprint that judges the work (spec §7) and where it came from. base: the base's (null when the base has none).
+ * accepted: the working folder's, whose hash a person's decision about the floor names (`accept:<hash>`). work: the
+ * working folder's, as no base is known. `differs`: the working blueprint when it is not the one used: its hash ("none"
+ * when the working folder has none) and what it changes, in one line. An agent's decision changes nothing.
+ */
+export type Used = {
+    config: Blueprint;
+    from: "base" | "accepted" | "work";
+    differs?: {
+        hash: string;
+        what: string;
+    };
+};
+/** The blueprint in use. `records` (the work item's) are read only when the working blueprint differs from the base's. */
+export declare function used(artifacts: Pick<Artifacts, "config">, records: () => Promise<LkRecord[]>, styles?: Style[]): Promise<Used>;
 /** Whether a row bears on this work: it has no `when`, or one of its patterns matches a changed path. */
 export declare const applies: (row: Pick<Row, "when">, changed: string[]) => boolean;
 /** The floor when the blueprint cannot be read (`why`): the implied review row, and the floor refused as a whole. */
@@ -41,3 +63,4 @@ export declare const unread: (why: string) => Floor;
  * read), refused ones too. A row whose `when` stopped matching is history, as the runner no longer picks it.
  */
 export declare const names: (f: Floor, changed?: string[]) => string[];
+export {};

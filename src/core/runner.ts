@@ -1,12 +1,12 @@
 import { needs, once } from "./connectors";
 import { deliveries, type Delivery } from "./deliver";
 import { iterationFor } from "./evidence";
-import { applies, CHECK_ON, floor, FLOOR_ROW, unread } from "./floor";
+import { applies, CHECK_ON, floor, FLOOR_ROW, unread, used } from "./floor";
 import { CORE_FIRES } from "./host";
 import { capped, MAX_FINDINGS, same, TIMEOUT_MS } from "./judge";
 import { JUDGES, type Finding, type Fired, type JudgeKind, type Module, type Result, type Row, type Scope, type Seen, type Trigger } from "./module";
 import type { Focus, Ports } from "./ports";
-import { append, findingsOf, rowName, type Actor, type Draft, type Evidence, type Judgement, type LkRecord } from "./records";
+import { append, BASE, baselines, findingsOf, rowName, type Actor, type Draft, type Evidence, type Judgement, type LkRecord } from "./records";
 
 // Judgements are recorded by loopkit, from what the module returned; a person's, in the person's name.
 const LOOPKIT: Actor = { kind: "loopkit", name: "loopkit" };
@@ -83,9 +83,13 @@ const unchecked = (text: string): Result => ({ status: "unchecked", findings: [{
 export async function fire(ports: Ports, where: Focus, fired: Fired): Promise<Fire> {
   if (!where.item) return { judged: [], deliver: [], fresh: [], records: [], skipped: 0 };
   const connectors = once(ports.connectors);
-  // The blueprint is read through vcs, so vcs is settled first: with it unmet, no row of it can be told apart.
+  // The blueprint is read through vcs, so vcs is settled first: with it unmet, no row of it can be told apart. It is the
+  // floor in use (floor.ts used): the base's, unless a person accepted the working one; the store is read for that
+  // only when the two differ.
   const vcs = await needs(connectors, ["vcs"]);
-  const f = vcs ? unread(`cannot check: ${vcs}`) : floor(await ports.artifacts.config(), ports.styles);
+  const item = where.item;
+  const f = vcs ? unread(`cannot check: ${vcs}`)
+    : floor((await used(ports.artifacts, async () => (await ports.store.read(item)).records, ports.styles)).config, ports.styles);
   const a = fired.asked;
   const rows: Picked[] = [
     ...f.rows.map(row => ({ row: a?.with ? { ...row, with: { ...row.with, ...a.with } } : row, module: ports.modules.find(m => m.name === (a?.as ?? row.uses)) })),
@@ -141,11 +145,34 @@ async function run(ports: Ports, x: Run, picked: Picked[]): Promise<Fire> {
     if (!d) return work();
     try { return await Promise.race([work(), d.expired.then((): never => { throw new Error(`timed out after ${ms} ms`); })]); } finally { d.cancel(); }
   };
-  const standing: Judgement[] = [], results: { row: Row; kind: JudgeKind; result: Result; ms: number }[] = [];
+  const standing: Judgement[] = [], results: { row: Row; kind: JudgeKind; result: Result; ms: number; base?: true }[] = [];
+  const base = baselines(records);
+  // A check row with findings is run once on the base, and a finding the base run has too is pre-existing (spec §8
+  // rule 6). The base run is recorded before the row's judgement, with the base tree as its evidence; it stands for that
+  // base and floor and is not run again. The base is opened at most once a firing.
+  let opened: ReturnType<Ports["artifacts"]["baseline"]> | undefined;
+  const onBase = async (row: Row, module: Module, r: Result): Promise<Result> => {
+    const b = await (opened ??= ports.artifacts.baseline().catch(() => null));
+    if (!b) return r;
+    const tree = records.flatMap(e => e.kind === "evidence" && e.address === BASE && e.hash === b.hash ? [e.id] : []);
+    const stood = records.findLast((j): j is Judgement => j.kind === "judgement" && base.has(j.id) && rowName(j) === row.name
+      && j.floor === hash && j.status !== "unchecked" && j.evidence.some(e => tree.includes(e)));
+    let was = stood ? findingsOf(stood) : [];
+    if (!stood) {
+      const start = ports.now().getTime();
+      const there: Ports = { ...guarded, proc: b.proc, artifacts: { ...guarded.artifacts, whole: async () => ({ address: BASE, hash: b.hash }) } };
+      const br = await bounded(row, () => module.run(there, scope, row)).catch((e: Error) => unchecked(`${row.name}: on the base: ${e.message}`));
+      results.push({ row, kind: "check", result: { ...br, evidence: [{ what: "tree", address: BASE, hash: b.hash, version: b.hash }] },
+        ms: ports.now().getTime() - start, base: true });
+      was = br.status === "findings" ? br.findings : [];
+    }
+    const texts = new Set(capped(was.map(f => f.text)));
+    return { ...r, findings: r.findings.map(f => texts.has(capped([f.text])[0]!) ? { ...f, severity: "pre-existing" as const } : f) };
+  };
   for (const { row, module, refused } of picked) {
     const kind = module?.judge ?? "check", start = ports.now().getTime();
-    const last = records.findLast((r): r is Judgement => r.kind === "judgement" && r.iteration === on && r.judge.kind === kind && rowName(r) === row.name);
-    const done = (result: Result) => results.push({ row, kind, result, ms: ports.now().getTime() - start });
+    const last = records.findLast((r): r is Judgement => r.kind === "judgement" && r.iteration === on && r.judge.kind === kind && rowName(r) === row.name && !base.has(r.id));
+    const done = (result: Result, ms = ports.now().getTime() - start) => results.push({ row, kind, result, ms });
     if (refused !== undefined) {
       // A refusal stands while the row's latest judgement says the same. The whole floor's (FLOOR_ROW) is written again
       // after a row has run since, so it is again the iteration's latest word on the floor.
@@ -167,11 +194,13 @@ async function run(ports: Ports, x: Run, picked: Picked[]): Promise<Fire> {
         return stands ? last : module!.run(guarded, scope, row);
       });
       if ("kind" in r) standing.push(r);
+      else if (kind === "check" && r.status === "findings") { const ms = ports.now().getTime() - start; done(await onBase(row, module!, r), ms); }
       else done(r);
     } catch (e) {
       done(unchecked(`${row.name}: ${(e as Error).message}`));
     }
   }
+  await (await opened)?.done().catch(() => undefined);   // each row's run is caught above, so this is reached
   if (!results.length) return { judged: standing, deliver: [], fresh: [], records, skipped: x.skipped };
   // Evidence a result names that is not stored yet is stored once, before the judgements; a judgement names it by its
   // index among the new ones until the ids are given.
@@ -197,6 +226,7 @@ async function run(ports: Ports, x: Run, picked: Picked[]): Promise<Fire> {
         ...(row.mode === "observe" && { mode: "observe" as const }), ms, ...(r.costUsd !== undefined && { costUsd: r.costUsd }), by };
     }),
   ], LOOPKIT);
-  const fresh = out.filter((r): r is Judgement => r.kind === "judgement");
+  // A base run is in the records only: it judges no iteration, so it is neither judged here nor delivered.
+  const fresh = out.filter((r): r is Judgement => r.kind === "judgement").filter((_, k) => !results[k]!.base);
   return { judged: [...standing, ...fresh], deliver: [], fresh, records: [...records, ...out], skipped: x.skipped };
 }

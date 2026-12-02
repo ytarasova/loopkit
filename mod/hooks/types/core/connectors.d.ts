@@ -31,6 +31,7 @@ export type Doctor = {
         engaged?: string;
         why?: string;
     }[];
+    floor: string;
     authorship: string;
 };
 /**
@@ -38,7 +39,7 @@ export type Doctor = {
  * row of the floor with its module, triggers, mode and health. With the hosts in use given, a trigger none of them
  * fires, nor the core, is marked. Each check runs once.
  */
-export declare function doctorRows(connectors: Connector[], modules: Module[], floor: Floor, hosts?: Host[]): Promise<Omit<Doctor, "authorship"> & {
+export declare function doctorRows(connectors: Connector[], modules: Module[], floor: Floor, hosts?: Host[]): Promise<Omit<Doctor, "authorship" | "floor"> & {
     once: Connector[];
 }>;
 /**
@@ -46,5 +47,5 @@ export declare function doctorRows(connectors: Connector[], modules: Module[], f
  * work item `item` gives. A blueprint that cannot be read is said on its row; a store that cannot be read, on authorship.
  */
 export declare function doctor(ports: Ports, item: () => Promise<string | undefined>): Promise<Doctor>;
-/** One line per connector, then one per module, one per host in use, one per floor row, then the authorship counts. */
+/** One line per connector, then one per module, one per host in use, where the floor comes from, one per floor row, then the authorship counts. */
 export declare const doctorText: (d: Doctor) => string;

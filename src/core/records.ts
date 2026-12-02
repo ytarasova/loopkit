@@ -26,6 +26,24 @@ export type Judgement = Base & { kind: "judgement"; iteration: string;
 export const findingsOf = (j: Pick<Judgement, "findings">): Finding[] => j.findings.map(f => typeof f === "string" ? { text: f } : f);
 /** The floor row a judgement answers: its judge's name; a person's review recorded as "person review" answers "review". */
 export const rowName = (j: Pick<Judgement, "judge">) => j.judge.kind === "person" && j.judge.name === "person review" ? "review" : j.judge.name;
+/**
+ * A judgement's status as it counts for status, the close and rework (spec §8 rule 6): findings of which none is
+ * important count as clean. An old finding, with no severity, is important.
+ */
+export const counts = (j: Pick<Judgement, "status" | "findings">): Judgement["status"] =>
+  j.status === "findings" && !findingsOf(j).some(f => (f.severity ?? "important") === "important") ? "clean" : j.status;
+/** The address of the base tree: the evidence of a baseline run, a row run once on the base to tell a pre-existing finding. */
+export const BASE = "base:";
+/** The ids of the baseline runs among these records: judgements of the base tree. They judge no iteration and reach no one. */
+export function baselines(records: LkRecord[]): Set<string> {
+  const base = new Set(records.flatMap(r => r.kind === "evidence" && r.address === BASE ? [r.id] : []));
+  return new Set(records.flatMap(r => r.kind === "judgement" && r.evidence.some(e => base.has(e)) ? [r.id] : []));
+}
+/**
+ * The standing subjects (spec §8 rule 7): a decision about one by anyone but a person stays under Needs you until a
+ * person's decision about the same subject follows it, whatever its iteration's state.
+ */
+export const STANDING = ["floor", "store", "identity", "approval"];
 export type Decision = Base & { kind: "decision"; about: string; what: string };
 // corrects: a usage record of the same item whose costUsd this one withdraws (records are only added, so a wrong one
 // is never edited). A withdrawal says why: in its own `why`, or in a decision about either record.

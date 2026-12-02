@@ -88,6 +88,27 @@ refuses its row alone. `doctor` lists the hosts in use here (the CLI, and each h
 mod does at a session's start), shows each row's triggers, and marks one none of them fires. A style that finds nothing
 to apply to (tdd on a blueprint with no check rows) applies nothing; doctor says so: `style tdd: no check rows`.
 
+**The floor a change cannot bend.** The blueprint that judges your work is the one at its base: the merge-base of
+your branch with the default branch (`origin/HEAD`). Editing `.loopkit/config.json` on the branch, to drop a failing
+row or to point the review at another model, changes nothing yet: Needs you shows `the working blueprint differs from
+the floor in use (drops engine-tests; hash 3f2a…)` with the command that accepts it, `loopkit decide floor
+accept:<hash> --why <text>`. Only a person's decision naming that hash makes the working blueprint the floor (an
+agent's decision does not); a later edit is a new hash and asks again. With no base known (a repo with no
+`origin/HEAD`) the working blueprint is used, and `doctor` says so on its `floor:` line.
+
+**Important, nit, pre-existing.** Each finding has a weight. Only important ones block: they make a judgement count
+as findings for the status, the close, rework and `check`'s exit code. A nit, or a finding that was already there
+before your work, is shown under its word (`pre-existing: (fail) parses dates`) and blocks nothing. When a check row
+fails, loopkit runs the same row once on the base tree, in a folder of its own; a failure the base has too is
+pre-existing. That base run is recorded and not repeated for the same base and floor. The model review gives each
+finding its weight; a finding recorded before 0.15 reads as important.
+
+**Decisions that stand.** A decision about `floor`, `store`, `identity` or `approval` by an agent stays under Needs
+you, even after its iteration closes, until you record a decision about the same subject. Any other decision an agent
+records waits there, while its iteration is open, until you decide about it (`loopkit decide <its path> confirm --why
+<text>`) or about what it is about; your other records do not answer it. A cost an agent withdraws waits there the same
+way.
+
 **Who hears what.** After each run loopkit compares a row's judgement with its previous one and says who to tell:
 findings that changed go to the worker (whoever works that iteration, in that folder); a row clean again goes to the
 worker and to the orchestrator (whoever works the iteration above, when that is someone else); the same findings again

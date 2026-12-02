@@ -1,6 +1,6 @@
 // What goes to whom after a firing, worked out from the records alone (spec §6). A host only carries it.
 import type { Finding } from "./module";
-import { findingsOf, rowName, type Iteration, type Judgement, type LkRecord } from "./records";
+import { baselines, findingsOf, rowName, type Iteration, type Judgement, type LkRecord } from "./records";
 import { cleanAgain, cleanAgainAt, deliverFindings, deliverToPerson, deliverUnchecked } from "./words";
 
 /**
@@ -11,8 +11,10 @@ import { cleanAgain, cleanAgainAt, deliverFindings, deliverToPerson, deliverUnch
 export type Delivery = { to: "worker" | "orchestrator" | "person"; text: string; row: string; iteration: string; judgement: string };
 
 const key = (fs: Finding[]) => JSON.stringify(fs.map(f => [f.text, f.severity ?? "important"]));
-const latestOf = (records: LkRecord[], iteration: string, row: string) =>
-  records.findLast((r): r is Judgement => r.kind === "judgement" && r.iteration === iteration && rowName(r) === row);
+const latestOf = (records: LkRecord[], iteration: string, row: string) => {
+  const base = baselines(records);
+  return records.findLast((r): r is Judgement => r.kind === "judgement" && r.iteration === iteration && rowName(r) === row && !base.has(r.id));
+};
 /** The orchestrator's line: whose work (the iteration's id and title) and which row is clean again. */
 const toOrchestrator = (records: LkRecord[], iteration: string, row: string) =>
   cleanAgainAt(iteration, records.find((r): r is Iteration => r.kind === "iteration" && r.id === iteration)?.title ?? "", row);
@@ -25,10 +27,11 @@ const toOrchestrator = (records: LkRecord[], iteration: string, row: string) =>
  * is in the records. `judged` holds only judgements new now; one that stood from before was delivered then.
  */
 export function deliveries(records: LkRecord[], judged: Judgement[]): Delivery[] {
+  const base = baselines(records);   // a base run is no previous judgement: it judged the base
   return judged.flatMap(j => {
     const at = records.findIndex(r => r.id === j.id), row = rowName(j);
     const prev = (at < 0 ? records : records.slice(0, at)).findLast((r): r is Judgement => r.kind === "judgement"
-      && r.iteration === j.iteration && r.judge.kind === j.judge.kind && rowName(r) === row);
+      && r.iteration === j.iteration && r.judge.kind === j.judge.kind && rowName(r) === row && !base.has(r.id));
     const say = (to: Delivery["to"], text: string): Delivery => ({ to, text, row, iteration: j.iteration, judgement: j.id });
     const fs = findingsOf(j), was = prev ? findingsOf(prev) : [];
     if (j.status === "unchecked") return prev?.status === "unchecked" && key(was) === key(fs) ? [] : [say("worker", deliverUnchecked(row, fs.map(f => f.text)))];

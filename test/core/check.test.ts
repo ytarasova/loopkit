@@ -61,7 +61,7 @@ test("turnEnd: on an unchanged working state a changed floor runs the check agai
   k.proc.run = async (argv, opts) => (runs++, run(argv, opts));
   await k.lk.turnEnd();
   const config = k.artifacts.config;
-  k.artifacts.config = async () => ({ ...(await config())!, hash: "another floor" });   // the tree hash is unchanged
+  k.artifacts.config = async from => from === "base" ? config(from) : ({ ...(await config(from))!, hash: "another floor" });   // the tree hash is unchanged
   await k.lk.turnEnd();
   expect(runs).toBe(2);
 });
@@ -195,7 +195,7 @@ test("check: an unmet vcs need is unchecked with the reason before any artifact 
   await k.lk.newItem("ask", ["one"]);
   vcsDown(k);
   let read = 0;
-  for (const m of ["config", "changed", "whole"] as const) { const f = k.artifacts[m]; k.artifacts[m] = (async () => { read++; return f(); }) as never; }
+  for (const m of ["config", "changed", "whole"] as const) { const f = k.artifacts[m]; k.artifacts[m] = (async (a: never) => { read++; return f(a); }) as never; }
   expect(sent(await k.lk.turnEnd())).toContain("cannot check: vcs: git: not in a work tree");
   expect(read).toBe(0);
 });

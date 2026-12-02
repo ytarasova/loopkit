@@ -6,6 +6,7 @@ import { gitAiConnector, noteFor } from "./adapters/git-ai";
 import { agentCliModel } from "./adapters/model-agent-cli";
 import { reportPage } from "./adapters/report-page";
 import { gitRefsConnector, gitRefsStore } from "./adapters/store-git-refs";
+import { used } from "./core/floor";
 import { parseConfig } from "./core/judge";
 import { CORE_MODULES } from "./core/modules/index";
 import type { Host } from "./core/host";
@@ -39,12 +40,14 @@ export const registerHost = (proc: Proc, h: Host) =>
   proc.run(["sh", "-c", `${HOSTS_AT}mkdir -p "$d" && cat > "$d/host-${h.name.replace(/[^a-z0-9-]/gi, "")}.json"`], { input: `${JSON.stringify(h)}\n` });
 
 /** The ports and connectors for a git working folder. `runner` is the connector of the Proc given. */
-// The model is the agent CLI the floor config's model.argv names, read at each use.
+// The model is the agent CLI the model.argv of the floor in use names (the base's blueprint, unless a person accepted
+// the working one: core/floor.ts used, from the focused work item's records), read at each use.
 export function registry(proc: Proc, runner: Connector): Pick<Ports, "store" | "artifacts" | "model" | "connectors" | "modules" | "styles" | "hosts" | "deadline"> & { page: NonNullable<Ports["page"]> } {
-  const artifacts = gitArtifacts(proc, v => noteFor(proc, v));
-  const model = agentCliModel(proc, async () => parseConfig((await artifacts.config())?.text ?? null).model.argv);
+  const artifacts = gitArtifacts(proc, v => noteFor(proc, v)), store = gitRefsStore(proc);
+  const focused = async () => { const f = await store.focus(); return f.item ? (await store.read(f.item)).records : []; };
+  const model = agentCliModel(proc, async () => parseConfig((await used(artifacts, focused)).config?.text ?? null).model.argv);
   return {
-    store: gitRefsStore(proc),
+    store,
     artifacts,
     model,
     connectors: [gitRefsConnector(proc), gitConnector(proc), gitAiConnector(proc), runner, ...toolConnectors(proc), model],

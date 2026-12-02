@@ -123,8 +123,32 @@ export declare const decisionLine: (d: {
 export declare const agentDecision: (id: string, by: string, about: string, what: string) => string;
 /** The floor's config changed since its checks last ran, for Needs you, with the command that answers it. */
 export declare const FLOOR_CHANGED = "the floor changed; the owner answers with loopkit decide floor <what> --why <text>";
+/** What a person's decision about the floor says to accept a working blueprint: its hash, named. */
+export declare const acceptFloor: (hash: string) => string;
+/** What a working blueprint changes against the one in use, in one line. */
+export declare const floorChange: (added: string[], dropped: string[], changed: string[]) => string;
+/** A working blueprint that is not the floor in use, for Needs you: what it changes, its hash, the command that accepts it. */
+export declare const floorDiffers: (what: string, hash: string) => string;
+/** Where the floor in use comes from, as doctor says it. */
+export declare const floorFrom: (u: {
+    from: "base" | "accepted" | "work";
+    config: {
+        hash: string;
+    } | null;
+    differs?: {
+        hash: string;
+    };
+}) => string;
+/** A finding's weight (spec §10): important blocks; nit and pre-existing are shown under their word and block nothing. */
+export declare const SEVERITY: {
+    readonly important: "important";
+    readonly nit: "nit";
+    readonly "pre-existing": "pre-existing";
+};
 /** A finding's weight as shown: nothing for important, else its word. */
 export declare const weight: (severity?: string) => string;
+/** A cost withdrawal by anyone but a person, for Needs you until a person answers it. */
+export declare const withdrawalToConfirm: (id: string, by: string, usd: string, why: string) => string;
 /** What the worker is told when a row's findings change: the row, then each finding with its weight. */
 export declare const deliverFindings: (row: string, fs: {
     text: string;

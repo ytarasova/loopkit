@@ -78,6 +78,20 @@ export type Judgement = Base & {
 export declare const findingsOf: (j: Pick<Judgement, "findings">) => Finding[];
 /** The floor row a judgement answers: its judge's name; a person's review recorded as "person review" answers "review". */
 export declare const rowName: (j: Pick<Judgement, "judge">) => string;
+/**
+ * A judgement's status as it counts for status, the close and rework (spec §8 rule 6): findings of which none is
+ * important count as clean. An old finding, with no severity, is important.
+ */
+export declare const counts: (j: Pick<Judgement, "status" | "findings">) => Judgement["status"];
+/** The address of the base tree: the evidence of a baseline run, a row run once on the base to tell a pre-existing finding. */
+export declare const BASE = "base:";
+/** The ids of the baseline runs among these records: judgements of the base tree. They judge no iteration and reach no one. */
+export declare function baselines(records: LkRecord[]): Set<string>;
+/**
+ * The standing subjects (spec §8 rule 7): a decision about one by anyone but a person stays under Needs you until a
+ * person's decision about the same subject follows it, whatever its iteration's state.
+ */
+export declare const STANDING: string[];
 export type Decision = Base & {
     kind: "decision";
     about: string;
