@@ -325,7 +325,7 @@ function dur(hours) {
   if (hours < 48) return (Math.round(hours * 10) / 10) + " h";
   return (Math.round(hours / 2.4) / 10) + " days";
 }
-function usd(n) { return "$" + (n >= 100 ? Math.round(n).toLocaleString() : n.toFixed(2)); }
+function usd(n) { return "$" + n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
 function judgeName(j) {
   var n = j.judge.name.indexOf(j.judge.kind) === 0 ? j.judge.name : j.judge.kind + " " + j.judge.name;
   return j.judge.kind === "person" ? "person review by " + j.by.name : n;
@@ -399,7 +399,12 @@ function numbers() {
     s("line", { x1: 0, x2: W, y1: H - 2, y2: H - 2, stroke: "var(--rule)", "stroke-width": 1, "vector-effect": "non-scaling-stroke" }),
     s("path", { d: d + (d ? "V" + (H - 2) + "H0Z" : ""), fill: "var(--accent-soft)", stroke: "none" }),
     s("path", { d: d, fill: "none", stroke: "var(--accent)", "stroke-width": 2, "vector-effect": "non-scaling-stroke", "stroke-linejoin": "round" }), dot);
-  var costTile = h("div", { "class": "tile" }, h("h3", null, "Cost"), h("div", { "class": "val" }, usd(n.cost.usd)), h("p", null, n.cost.label), spark, tip);
+  var over = n.cost.overBound;
+  var costTile = h("div", { "class": "tile" }, h("h3", null, "Cost"),
+    h("div", { "class": "val" }, usd(n.cost.usd), n.cost.withdrawnUsd ? h("small", null, "; " + usd(n.cost.withdrawnUsd) + " withdrawn") : null),
+    h("p", null, n.cost.label + (V.withdrawals.length ? "; " + plural(V.withdrawals.length, "withdrawal") + " under Decisions" : "")),
+    over.length ? h("p", { style: "margin-top:6px" }, h("span", { "class": "tag warn" }, plural(over.length, "turn") + " over the " + usd(over[0].bound) + " bound, under Needs you")) : null,
+    spark, tip);
   function move(ev) {
     if (!pts.length) return;
     var r = spark.getBoundingClientRect(), t = t0 + (ev.clientX - r.left) / r.width * (t1 - t0), best = pts[0];
@@ -641,7 +646,7 @@ function selectIt(id, scroll) {
   current = id; rowsEl[id].setAttribute("aria-current", "true");
   var status = itStatus(i);
   var link = function (x) { return I[x] ? h("button", { "class": "linkish", type: "button", on: { click: function () { selectIt(x, true); } } }, I[x].title) : h("code", null, x); };
-  var sep = function (xs) { var out = []; xs.forEach(function (x, k) { if (k) out.push(", "); out.push(link(x)); }); return out.length ? out : "none"; };
+  var sep = function (xs) { return xs.length ? xs.map(function (x) { return h("div", null, link(x)); }) : "none"; };
   var js = i.judgements.map(function (x) { return J[x]; }).filter(Boolean).reverse();
   detailEl.textContent = "";
   detailTitle.textContent = i.title;
@@ -731,7 +736,13 @@ function evidence() {
 
 // ---------- Decisions ----------
 function decisions() {
-  var rows = V.decisions.slice().reverse().map(function (d) {
+  var ws = V.withdrawals.map(function (w) {
+    return { at: w.at, el: mark(h("div", { "class": "dec" }, h("span", { "class": "av", "aria-hidden": "true" }, "$"),
+      h("div", null, h("div", { "class": "m" }, h("span", null, "Cost withdrawn"), h("span", { "class": "tag" }, "by " + w.by), h("span", null, when(w.at)), h("code", null, w.id)),
+        h("div", { "class": "what" }, "Withdrew " + usd(w.usd) + " of usage ", h("code", null, w.corrects)),
+        h("div", { "class": "why" }, "Why: " + w.why))), [""], "withdrew " + w.corrects + " " + w.why + " " + w.by) };
+  });
+  var ds = V.decisions.map(function (d) {
     var person = d.by.kind === "person";
     return mark(h("div", { "class": "dec" }, h("span", { "class": "av" + (person ? " person" : ""), "aria-hidden": "true" }, person ? "P" : d.by.kind === "agent" ? "A" : "L"),
       h("div", null, h("div", { "class": "m" }, h("span", null, "About " + (I[d.about] ? I[d.about].title : d.about)), h("span", { "class": "tag " + (person ? "" : "acc") }, d.by.kind + ": " + d.by.name), h("span", null, when(d.at)), h("code", null, d.id)),
@@ -739,8 +750,10 @@ function decisions() {
         d.links.length ? h("div", { "class": "m", style: "margin-top:4px" }, "Links: ", d.links.map(function (x) { return I[x] ? h("button", { "class": "linkish", type: "button", on: { click: function () { selectIt(x, true); doc.getElementById("iterations").scrollIntoView(); } } }, I[x].title) : h("code", null, x); })) : null)),
       [V.needsYou.some(function (n) { return n.indexOf("decision " + d.id + " ") === 0; }) ? "attn" : ""], d.about + " " + d.what + " " + (d.why || "") + " " + d.by.name);
   });
-  return section("decisions", "Decisions", plural(V.decisions.length, "decision") + ", newest first",
-    "An agent's decision while its iteration is open waits under Needs you for the owner to confirm or overturn.", panel(rows, "No decisions recorded."));
+  var rows = ds.map(function (el, k) { return { at: V.decisions[k].at, el: el }; }).concat(ws)
+    .sort(function (a, b) { return Date.parse(b.at) - Date.parse(a.at); }).map(function (x) { return x.el; });
+  return section("decisions", "Decisions", plural(V.decisions.length, "decision") + (V.withdrawals.length ? ", " + plural(V.withdrawals.length, "cost withdrawal") : "") + ", newest first",
+    "An agent's decision while its iteration is open waits under Needs you for the owner to confirm or overturn. A cost withdrawal takes a usage record's cost out of the total, with who and why.", panel(rows, "No decisions recorded."));
 }
 
 // ---------- Off course ----------
@@ -774,7 +787,7 @@ function apply() {
 function bar() {
   var tocs = [["done-when", "Done when", V.outcome.delivered + "/" + V.outcome.total],
     ["attention", "Findings", V.findings.length, V.findings.length > 0], ["iterations", "Iterations", V.iterations.length],
-    ["verification", "Verification", ""], ["evidence", "Evidence", null], ["decisions", "Decisions", V.decisions.length],
+    ["verification", "Verification", ""], ["evidence", "Evidence", null], ["decisions", "Decisions", V.decisions.length + V.withdrawals.length],
     ["off-course", "Off course", V.offCourse.length]];
   var input = h("input", { "class": "search", type: "search", placeholder: "Search  ( / )", "aria-label": "Search the report",
     on: { input: function () { query = input.value.trim().toLowerCase(); apply(); } } });

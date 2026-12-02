@@ -1,9 +1,10 @@
-import type { Close, Decision, Iteration, Line, LkRecord, Outcome } from "./records";
+import type { Close, Decision, Evidence, Iteration, Line, LkRecord, Outcome } from "./records";
 export type Status = "clean" | "findings" | "stale" | "unchecked" | "not-yet";
 export type LineState = {
     line: Line;
     status: "delivered" | "findings" | "stale" | "not-yet";
     by?: string;
+    speak: string[];
 };
 export type IterState = {
     iteration: Iteration;
@@ -29,12 +30,18 @@ export type State = {
         why: string;
     }[];
     withdrawals: Withdrawal[];
+    overBound: {
+        id: string;
+        usd: number;
+        bound: number;
+    }[];
     done: boolean;
     offCourse: {
         iteration: string;
         text: string;
     }[];
     needsYou: string[];
+    stale: string[];
     numbers: {
         delivered: number;
         total: number;
@@ -64,6 +71,11 @@ export type Now = {
 };
 /** Done, composed bottom up from the records and what the artifacts hold now. Order is position in the store. */
 export declare function derive(records: LkRecord[], now: Now): State;
+/**
+ * Recorded under a moving name before addresses were resolved: fixed at capture, but the address does not name it,
+ * whole or by a prefix after its last colon.
+ */
+export declare function unpinned(e: Evidence): boolean;
 /**
  * Top down: whether the item is done and why not; the ask; each line, the iterations and judgements that speak to it,
  * their evidence; then the used iterations that speak to no line, and what was closed not used.

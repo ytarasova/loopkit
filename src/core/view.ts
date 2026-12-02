@@ -24,14 +24,15 @@ export type View = {
   judgements: ViewJudgement[];          // oldest first
   evidence: ViewEvidence[];             // oldest first
   decisions: { id: string; at: string; by: Who; about: string; what: string; why?: string; links: string[] }[];   // oldest first
+  withdrawals: State["withdrawals"];    // usage cost taken back, oldest first: by whom, how much, why, when
   needsYou: string[]; offCourse: State["offCourse"]; findings: State["findings"];
   look: string[];                       // evidence to look at again: stale, judged unpinned, provenance in conflict
   numbers: {
     outcome: { delivered: number; total: number; label: string };
     time: { hours: number; from?: string; to?: string; label: string };
-    cost: { usd: number; label: string };
+    cost: { usd: number; withdrawnUsd: number; overBound: State["overBound"]; label: string };
     rework: { findings: number; notUsed: number; label: string } };
-  timeline: { at: string; kind: LkRecord["kind"]; iteration?: string; costUsd: number; status?: string }[];   // per record; costUsd adds up
+  timeline: { at: string; kind: LkRecord["kind"]; iteration?: string; costUsd: number; status?: string }[];   // per record; costUsd adds up, withdrawn usage left out
 };
 
 const who = (a: Actor): Who => ({ kind: a.kind, name: a.name });
@@ -55,6 +56,7 @@ export function view(state: State, records: LkRecord[]): View {
   const evidence = records.filter((r): r is Evidence => r.kind === "evidence");
   const { look } = attention(state, records);
   let cost = 0;
+  const withdrawn = new Set(state.withdrawals.map(w => w.corrects));
   return {
     outcome: { item: o.item, version: o.id, ask: o.ask, approved: o.approved, done: state.done, delivered: n.delivered, total: n.total },
     lines: state.lines.map(l => ({ id: l.line.id, text: l.line.text, status: l.status, ...(l.by && { by: l.by }), judgements: l.speak })),
@@ -76,15 +78,17 @@ export function view(state: State, records: LkRecord[]): View {
         author: authorOf(records, e), unpinned: unpinned(e), ...(p !== undefined && { provenance: p }) };
     }),
     decisions: state.decisions.map(d => ({ id: d.id, at: d.at, by: who(d.by), about: d.about, what: d.what, ...(d.why !== undefined && { why: d.why }), links: d.links })),
+    withdrawals: state.withdrawals,
     needsYou: state.needsYou, offCourse: state.offCourse, findings: state.findings, look,
     numbers: {
       outcome: { delivered: n.delivered, total: n.total, label: "done-when lines delivered" },
       time: { hours: n.hours, ...(records.length && { from: records[0]!.at, to: new Date(Date.parse(records[0]!.at) + n.hours * 3600000).toISOString() }),
         label: state.done ? "from the first record to done" : "since the first record" },
-      cost: { usd: n.costUsd, label: "model cost recorded; work without a recorded cost is not in it" },
+      cost: { usd: n.costUsd, withdrawnUsd: state.withdrawals.reduce((x, w) => x + w.usd, 0), overBound: state.overBound,
+        label: "model cost recorded; work without a recorded cost is not in it" },
       rework: { findings: n.rework.findingRounds, notUsed: n.rework.notUsed, label: "judgements with findings" } },
     timeline: records.map(r => {
-      cost += r.kind === "judgement" || r.kind === "usage" ? r.costUsd ?? 0 : 0;
+      cost += r.kind === "judgement" || (r.kind === "usage" && !withdrawn.has(r.id)) ? r.costUsd ?? 0 : 0;
       const iteration = r.kind === "iteration" ? r.id : "iteration" in r ? r.iteration : undefined;
       const status = r.kind === "judgement" ? r.status : r.kind === "close" ? r.as : undefined;
       return { at: r.at, kind: r.kind, ...(iteration && { iteration }), costUsd: cost, ...(status && { status }) };

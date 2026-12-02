@@ -8,6 +8,22 @@ export declare function iterationFor(records: LkRecord[], id: string | undefined
  */
 export declare function evidenceFor(iteration: string, address: string, c: Captured | null, note?: string): Omit<Evidence, "id" | "at" | "by" | "links">;
 export type Author = "agent" | "human" | "conflict" | "none";
+export type Facts = {
+    sessions: {
+        id: string;
+        tool?: string;
+        model?: string;
+    }[];
+    ranges: {
+        file: string;
+        session: string;
+        ranges: string;
+        count: number;
+    }[];
+    humans: number;
+};
+/** The provenance note parsed, when it is the facts shape (sessions, lines, humans); otherwise undefined. */
+export declare function factsOf(note: string): Facts | undefined;
 /**
  * Who wrote this evidence, by its source and loopkit's own records. A source saying a human wrote it counts as human
  * only when its iteration's records were made by a person and no agent; otherwise it is a conflict.

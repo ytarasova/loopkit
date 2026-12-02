@@ -110,3 +110,18 @@ test("report: json is the view, whole", async () => {
   const state = await k.lk.state(), records = await k.records();
   expect(JSON.parse(report(state, records, "json"))).toEqual(JSON.parse(JSON.stringify(view(state, records))));
 });
+
+test("view: a withdrawal of usage cost, and a turn over the cost bound, with the timeline left without what was withdrawn", async () => {
+  const k = kit();
+  await k.lk.newItem("ask", ["one"]);
+  await k.lk.noteUsage({ tokens: 10, costUsd: 2 });
+  await k.lk.noteUsage({ tokens: 20, costUsd: 1302.32 });
+  await k.lk.noteUsage({ tokens: 30, costUsd: 40 });
+  const [, bad, high] = (await k.records()).filter(r => r.kind === "usage");
+  await k.lk.noteUsage({ tokens: 0, costUsd: 0, corrects: bad!.id, why: "charged the session's earlier spend" });
+  const state = await k.lk.state(), v = view(state, await k.records());
+  expect(v.withdrawals).toEqual(state.withdrawals);
+  expect(v.withdrawals[0]).toMatchObject({ corrects: bad!.id, usd: 1302.32, by: "fixture-agent", why: "charged the session's earlier spend" });
+  expect(v.numbers.cost).toMatchObject({ usd: 42, withdrawnUsd: 1302.32, overBound: [{ id: high!.id, usd: 40, bound: 25 }] });
+  expect(v.timeline.at(-1)!.costUsd).toBeCloseTo(42);
+});

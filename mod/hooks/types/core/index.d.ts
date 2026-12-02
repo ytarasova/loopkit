@@ -42,7 +42,7 @@ export type Loopkit = {
     state(): Promise<State>;
     trace(): Promise<string>;
     brief(): Promise<string>;
-    report(format: ReportFormat, to?: string): Promise<string>;
+    report(format: ReportFormat | "html", to?: string): Promise<string>;
 };
 /** The status line: delivered lines over all lines, and open findings. */
 export declare const statusLine: (s: State) => string;

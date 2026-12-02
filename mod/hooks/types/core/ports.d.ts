@@ -1,4 +1,5 @@
 import type { Actor, Evidence, Judgement, LkRecord } from "./records";
+import type { View } from "./view";
 export type ProcResult = {
     code: number;
     stdout: string;
@@ -77,4 +78,5 @@ export type Ports = {
     actor: Actor;
     readers: Record<string, Reader>;
     connectors: Connector[];
+    page?: (view: View) => string;
 };

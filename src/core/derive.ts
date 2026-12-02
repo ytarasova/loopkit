@@ -15,6 +15,7 @@ export type State = { outcome: Outcome; lines: LineState[]; iterations: IterStat
   findings: { iteration: string; judgement: string; text: string }[];     // open findings of counted judgements, newest first
   notUsed: { iteration: Iteration; why: string }[];                       // closed not-used, with the close's why
   withdrawals: Withdrawal[];                                              // oldest first
+  overBound: { id: string; usd: number; bound: number }[];                // usage over the turn-cost bound, not withdrawn
   done: boolean; offCourse: { iteration: string; text: string }[];         // newest first, by the judgement's position
   needsYou: string[];
   stale: string[];                                                        // judgements stale now: on an open iteration, evidence moved or went unseen
@@ -180,7 +181,7 @@ export function derive(records: LkRecord[], now: Now): State {
   const time = (r?: LkRecord) => r ? Date.parse(r.at) : now.at.getTime();
   return {
     outcome: o, lines, iterations, findings, done, offCourse, needsYou,
-    decisions, withdrawals, stale: judgements.filter(stale).map(j => j.id),
+    decisions, withdrawals, overBound: suspect.map(u => ({ id: u.id, usd: u.costUsd, bound })), stale: judgements.filter(stale).map(j => j.id),
     notUsed: iterations.filter(i => i.closed?.as === "not-used").map(i => ({ iteration: i.iteration, why: i.closed!.why ?? "" })),
     numbers: {
       delivered: lines.filter(l => l.status === "delivered").length, total: lines.length,
