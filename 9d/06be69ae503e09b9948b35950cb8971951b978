@@ -1,0 +1,51 @@
+mod/hooks/core.js
+  s_92506c86bcef8d::t_cd60d679ac41fc 248-269,688,690,693,754-755,770-771,773-778,783,805,828-927,994-995,997,1423-1425,1433-2273,2291-2293,2311,2432-2435,2437,2614,2651,2775-2776,2780,2786
+mod/hooks/loopkit.js
+  s_92506c86bcef8d::t_71ac09453fe57b 1-118
+mod/hooks/loopkit.test.js
+  s_92506c86bcef8d::t_890c2101895488 1-308
+mod/hooks/types/adapters/report-page.d.ts
+  s_92506c86bcef8d::t_f713f8355e0292 1-3
+mod/hooks/types/core/derive.d.ts
+  s_92506c86bcef8d::t_083111ce636556 1,7,33-37,44,74-78
+mod/hooks/types/core/evidence.d.ts
+  s_92506c86bcef8d::t_9cccbb58b6549c 11-26
+mod/hooks/types/core/index.d.ts
+  s_92506c86bcef8d::t_fff7f50c2f6c3b 45
+mod/hooks/types/core/ports.d.ts
+  s_92506c86bcef8d::t_d63ac7a7fd5b79 2,81
+mod/hooks/types/core/report.d.ts
+  s_92506c86bcef8d::t_f3159c718a328b 3,7-8
+mod/hooks/types/core/view.d.ts
+  s_92506c86bcef8d::t_4c065b781d68e9 1-142
+mod/hooks/types/mod-entry.d.ts
+  s_92506c86bcef8d::t_c695cd429d53be 10-11
+mod/hooks/types/registry.d.ts
+  s_92506c86bcef8d::t_5fc874b2be2d74 1,8
+src/adapters/report-page.ts
+  s_92506c86bcef8d::t_02a70d5b433e9f 328,402-407,739-745,753-756,790
+src/core/derive.ts
+  s_92506c86bcef8d::t_7c189e39f9c0ac 18,184
+src/core/view.ts
+  s_92506c86bcef8d::t_1f57df844a9d81 27,33,35,59,81,87-88,91
+test/core/check.test.ts
+  s_92506c86bcef8d::t_37208be9008537 326
+test/core/view.test.ts
+  s_92506c86bcef8d::t_5ce95100aeb692 113-127
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "9d06be69ae503e09b9948b35950cb8971951b978",
+  "prompts": {},
+  "sessions": {
+    "s_92506c86bcef8d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c6473c54-1d84-46bc-a39f-21c91d3abab8",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
