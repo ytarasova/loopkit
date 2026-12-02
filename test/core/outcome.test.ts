@@ -204,6 +204,10 @@ test("outcome: --needs person on a line is a tightening: a why, no decision, app
   expect(cleared.code).toBe(0);
   expect((await latest(k)).lines[1]).not.toHaveProperty("needs");
   expect((await latest(k)).approved).toBe(false);                       // a weakening, as a reword is
+  // A need the line has already changes nothing: refused, and no version is written (Task 17 gate, fixed in Task 19).
+  const before = (await latest(k)).id;
+  expect(await runCommand(k.lk, ["item", "change", "--needs", "any", "d2", "--why", "again", "--decision", d.text.split(":")[0]!])).toEqual({ text: "nothing to change", code: 1 });
+  expect((await latest(k)).id).toBe(before);
   for (const argv of [["item", "change", "--needs", "someone", "d1", "--why", "x"], ["item", "change", "--needs", "person", "--why", "x"],
     ["item", "change", "--needs", "person", "d9", "--why", "x"], ["item", "change", "--needs", "person", "d1", "extra", "--why", "x"]])
     expect((await runCommand(k.lk, argv)).code).toBe(1);

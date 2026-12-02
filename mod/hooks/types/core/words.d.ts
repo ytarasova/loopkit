@@ -82,9 +82,18 @@ export declare const plainReason: (text: string) => string;
 export declare const NOT_ACCEPTED = "not yet accepted";
 /** What a person's decision about an agent's decision says to undo it. */
 export declare const OVERTURN = "overturn";
+/** A module whose judgement is feedback of a working blueprint not yet accepted, as `check` and `run` name it beside the one that counts. */
+export declare const asFeedback: (name: string) => string;
+/** What a person's overturn of an agent's decision undoes (derive's Decided effect), never more than it does. */
+export type Undoes = {
+    charge: number;
+} | {
+    unasked: number;
+} | "line" | "none";
+export declare const overturnDoes: (e: Undoes) => string;
 /**
  * An agent's decision as Decided by agents lists it: its path, what it is about where the path does not say, who,
- * when, and the one command that overturns it, before what was decided and why, which may be cut.
+ * when, what an overturn does and the command, before what was decided and why, which may be cut.
  */
 export declare const decidedByAgent: (d: {
     id: string;
@@ -93,18 +102,21 @@ export declare const decidedByAgent: (d: {
     why?: string;
     by: string;
     at: string;
+    effect: Undoes;
 }) => string;
+/** The one command that overturns a decision, or a cost taken back. */
+export declare const overturnCommand: (id: string) => string;
 /** A cost an agent took back, as Decided by agents says what was decided. */
 export declare const removesCharge: (usd: string) => string;
-/** Why a close waits when the working blueprint is not accepted: its modules judged nothing, and the command that accepts it. */
+/** Why a close waits when the working blueprint is not accepted: its modules gave feedback only, and the command that accepts it. */
 export declare const blueprintToAccept: (hash: string) => string;
-/** Who wrote the work, as doctor says it: each count, and what conflicting and unknown mean. */
+/** Who wrote the work, as doctor says it: each count, what conflicting and unknown mean, and the provenance source it read (`source`). */
 export declare const authorship: (c: {
     agent: number;
     human: number;
     conflict: number;
     none: number;
-}) => string;
+}, source?: string) => string;
 /** What a module's mode means to a person: enforce stops a done, observe only reports. */
 export declare const MODE: {
     readonly enforce: "blocks done";

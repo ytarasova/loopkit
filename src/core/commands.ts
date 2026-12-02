@@ -5,7 +5,7 @@ import { doctorScreen, judgementsScreen, outcomeScreen, type Screen } from "./sc
 import { counts, findingsOf, type Judgement, type Outcome } from "./records";
 import { saysWord } from "./derive";
 import { STORED } from "./paths";
-import { closedAs, judgeName, PATH_WORD, UNUSED, VERIFIED, weight } from "./words";
+import { asFeedback, closedAs, judgeName, PATH_WORD, UNUSED, VERIFIED, weight } from "./words";
 
 const USAGE = `loopkit commands. A <${PATH_WORD.word}> is ${PATH_WORD.means}:
 1 the root, 1.2 a part, 1.2.e1 its evidence, o1 the outcome version, d1 a done-when line. Every prefix of a path opens.
@@ -88,13 +88,23 @@ export const recordsNothing = (argv: string[]) => {
 
 /**
  * A judgement as the commands print it, and its exit code: 1 findings, 2 unchecked, else 0. Only important findings
- * count; a nit or a pre-existing one is printed under its word.
+ * count; a nit or a pre-existing one is printed under its word. `fed`: the judgements that are feedback of a working
+ * blueprint not yet accepted (derive's `unaccepted`): named so, beside the module of the same name that counts, and
+ * left out of the exit code, which says only what counts.
  */
-const judged = (js: Judgement[]) => ({ screen: judgementsScreen(js),
-  text: js.map(j => [`${judgeName(j)}: ${VERIFIED[counts(j)].word}${j.unpinned ? ` (on ${j.unpinned})` : ""}`, ...findingsOf(j).map(f => `  ${weight(f.severity)}${f.text}`),
-    ...j.lines.map(l => `  ${l.id} ${saysWord(l.says)}`), ...j.extras.map(x => `  extra: ${x}`)].join("\n")).join("\n"),
-  code: js.some(j => counts(j) === "findings") ? 1 : js.some(j => j.status === "unchecked") ? 2 : 0,
-});
+const judged = (js: Judgement[], fed: Set<string> = new Set()) => {
+  const counting = js.filter(j => !fed.has(j.id));
+  return { screen: judgementsScreen(js, fed),
+    text: js.map(j => [`${fed.has(j.id) ? asFeedback(judgeName(j)) : judgeName(j)}: ${VERIFIED[counts(j)].word}${j.unpinned ? ` (on ${j.unpinned})` : ""}`, ...findingsOf(j).map(f => `  ${weight(f.severity)}${f.text}`),
+      ...j.lines.map(l => `  ${l.id} ${saysWord(l.says)}`), ...j.extras.map(x => `  extra: ${x}`)].join("\n")).join("\n"),
+    code: counting.some(j => counts(j) === "findings") ? 1 : counting.some(j => j.status === "unchecked") ? 2 : 0,
+  };
+};
+/** The judgements of `js` that are feedback of a working blueprint not yet accepted, from the state after the run. */
+const feedbackIn = async (lk: Loopkit, js: Judgement[]) => {
+  const fed = new Set((await lk.state()).unaccepted);
+  return new Set(js.filter(j => fed.has(j.id)).map(j => j.id));
+};
 
 type Out = { text: string; code: number; screen?: Screen };
 
@@ -180,11 +190,11 @@ async function command(lk: Loopkit, argv: string[]): Promise<Out> {
       }
       case "check": {
         const js = await here.check();
-        return js.length ? judged(js) : { text: "no check to run", code: 0 };
+        return js.length ? judged(js, await feedbackIn(here, js)) : { text: "no check to run", code: 0 };
       }
       case "run": {
         const js = await here.run(args[0]!);
-        return js.length ? judged(js) : { text: `no module ${args[0]} ran: none has that name, it is off, or its when matches no changed path`, code: 1 };
+        return js.length ? judged(js, await feedbackIn(here, js)) : { text: `no module ${args[0]} ran: none has that name, it is off, or its when matches no changed path`, code: 1 };
       }
       case "fire": {
         const on = args[0]!, steps = flags.steps?.at(-1);

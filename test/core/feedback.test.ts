@@ -73,6 +73,14 @@ test("accepted A, working B: B's modules run in observe beside A's, a module of 
   expect([second.ran, ran.length]).toEqual([false, 2]);
   const s = await k.lk.state();
   expect([s.iterations[0]!.own, s.unaccepted.length]).toEqual(["findings", 1]);   // A's failure counts; B's pass is feedback
+  // check names the feedback beside the module that counts, and exits on what counts alone (review I4).
+  k.files.set("src/a.ts", "1b");
+  expect(await runCommand(k.lk, ["check"])).toEqual(expect.objectContaining({ code: 1,
+    text: "tests: not verified\n  (fail) a\ntests (not yet accepted, counts for nothing): verified" }));
+  k.proc.run = async argv => argv[0] === "tests-b" ? FAIL("(fail) b") : { code: 0, stdout: "", stderr: "", timedOut: false };
+  k.files.set("src/a.ts", "1c");
+  expect(await runCommand(k.lk, ["check"])).toEqual(expect.objectContaining({ code: 0,
+    text: "tests: verified\ntests (not yet accepted, counts for nothing): not verified\n  (fail) b" }));   // B's failure is feedback: exit 0
   // A module B shares with A unchanged runs once, as A's.
   k.files.set(CONFIG, JSON.stringify({ checks: [tests(["tests-a"])], model: { argv: [] }, styles: [] }));
   k.files.set("src/a.ts", "2");
@@ -85,5 +93,5 @@ test("feedback: a person's review answers the blueprint in use alone, and doctor
   const j = await k.person.personReview([], ["d1"]);
   expect([j.mode, (await k.records()).filter(r => r.kind === "judgement").length]).toEqual([undefined, 1]);
   expect((await k.lk.state()).needsYou.join("\n")).toContain(`accept:${hash} --why <text>; until then its modules give feedback and count for nothing (adds tests)`);
-  expect((await runCommand(k.lk, ["check"])).text).toBe("tests: verified");
+  expect(await runCommand(k.lk, ["check"])).toMatchObject({ text: "tests (not yet accepted, counts for nothing): verified", code: 0 });
 });

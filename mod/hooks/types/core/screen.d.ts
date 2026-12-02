@@ -79,18 +79,20 @@ export declare function plain(s: Screen): string;
 /** Each connector as a table row, each module, then authorship. */
 export declare function doctorScreen(d: Doctor): Screen;
 /** Judgements as a check or a review prints them: one block each, its findings, what it says of each line, extras. */
-export declare function judgementsScreen(js: Judgement[]): Screen;
+export declare function judgementsScreen(js: Judgement[], fed?: Set<string>): Screen;
 /** The longest gap between two records of an item that counts as work; a longer one counts this much. */
 export declare const ACTIVE_GAP_CAP_MS: number;
 /**
  * Time left: only the work an agent can do now, priced from this item's own records.
  * - A line that waits on a person (derive's `waits`) costs nothing: it waits on the owner, not on the work. An outcome
  *   not approved is its own Needs you item; work goes on under it, so its lines count as any others.
- * - A line delivered before and not now costs one judging run: the median time a model's run took on this item (an
- *   unchecked one is not a run). With fewer than two runs, the median wait from the evidence a judgement saw to it.
- * - A line never delivered costs the median gap between deliveries, the item's start counted as the first (lines
- *   delivered together are one delivery), in active time: each gap between two records counts at most 30 minutes, so
- *   a night away is not work.
+ * - A line delivered before and not now (stale) costs one judging run: the median time a model's run took on this item
+ *   (an unchecked one is not a run). With fewer than two runs, the median wait, in active time, from the evidence a
+ *   model's judgement saw to it: a person's review is a person's time, not the agent's.
+ * - A line never delivered, or contradicted (it needs rework before it can be judged again), costs the median gap
+ *   between deliveries, the item's start counted as the first (lines delivered together are one delivery), in active
+ *   time: each gap between two records counts at most 30 minutes, so a night away is not work.
+ * - Only judgements that count: one taken in observe delivers nothing.
  * Undefined when nothing is left, when every line left waits on a person, or with fewer than two deliveries: never 0.
  */
 export declare function eta(state: State, records: LkRecord[]): number | undefined;

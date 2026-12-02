@@ -2,7 +2,7 @@ import { attention } from "./brief";
 import { important, unpinned, type State, type Status } from "./derive";
 import { authorOf, factsOf, type Author, type Facts } from "./evidence";
 import { baselines, counts, findingsOf, type Actor, type Evidence, type Judgement, type LkRecord, type Says } from "./records";
-import { COST_COUNTS, done, findings, judgeName, MARK, OVERTURN, plainReason, RECORDED, reworkRounds, sinceFirst, usd, VOCABULARY, weight } from "./words";
+import { COST_COUNTS, done, findings, judgeName, MARK, overturnCommand, overturnDoes, plainReason, RECORDED, reworkRounds, sinceFirst, usd, VOCABULARY, weight } from "./words";
 
 type Who = { kind: Actor["kind"]; name: string };
 export type ViewProvenance = ({ source: string } & Facts) | { source: string; note: string } | "unchecked";
@@ -31,7 +31,7 @@ export type View = {
   withdrawals: State["withdrawals"];    // usage cost taken back, oldest first: by whom, how much, why, when
   usage: { id: string; at: string; by: Who; tokens: number; costUsd: number; corrects?: string; why?: string; withdrawn: boolean }[];   // oldest first
   needsYou: string[]; offCourse: State["offCourse"]; findings: State["findings"];
-  agents: (State["agents"][number] & { overturn: string })[];   // Decided by agents, newest first, each with the command that overturns it
+  agents: (State["agents"][number] & { overturn: string; does: string })[];   // Decided by agents, newest first, each with the command that overturns it and what that undoes
   look: string[];                      // evidence to look at again: stale, judged unpinned, provenance in conflict
   numbers: {
     outcome: { delivered: number; total: number; label: string };
@@ -105,7 +105,7 @@ export function view(state: State, records: LkRecord[]): View {
     usage: records.flatMap(r => r.kind === "usage" ? [{ id: r.id, at: r.at, by: who(r.by), tokens: r.tokens, costUsd: r.costUsd,
       ...(r.corrects !== undefined && { corrects: r.corrects }), ...(r.why !== undefined && { why: r.why }), withdrawn: withdrawn.has(r.id) }] : []),
     needsYou: state.needsYou, offCourse: state.offCourse, findings: state.findings, look,
-    agents: state.agents.map(d => ({ ...d, overturn: `loopkit decide ${d.id} ${OVERTURN} --why <text>` })),
+    agents: state.agents.map(d => ({ ...d, overturn: overturnCommand(d.id), does: overturnDoes(d.effect) })),
     numbers: {
       outcome: { delivered: n.delivered, total: n.total, label: done(n.delivered, n.total) },
       time: { hours: n.hours, ...(records.length && { from: records[0]!.at, to: new Date(Date.parse(records[0]!.at) + n.hours * 3600000).toISOString() }),

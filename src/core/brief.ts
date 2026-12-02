@@ -35,19 +35,21 @@ export const agentLines = (state: State) => state.agents.map(decidedByAgent);
 /** The ids listed under Decided by agents: the decisions section leaves them out, so each shows once. */
 export const decidedIds = (state: State) => new Set(state.agents.map(d => d.id));
 
+/** One open finding as shown, and whether it is a judgement that gave no verdict (a screen marks it so, never by its text). */
+export type Attention = { text: string; noVerdict: boolean };
 /**
  * What asks for attention on the open iterations: the open findings and what is unchecked, newest judgement first; and
  * evidence to look at again: stale judgements, work judged unpinned, and provenance that conflicts with the records.
  */
-export function attention(state: State, records: LkRecord[]): { findings: string[]; look: string[] } {
+export function attention(state: State, records: LkRecord[]): { findings: Attention[]; look: string[] } {
   const byId = new Map(records.map(r => [r.id, r])), pos = new Map(records.map((r, i) => [r.id, i]));
   const open = state.iterations.filter(i => i.used && !i.closed);
   // A judgement id these records do not hold is left out.
   const counted = open.flatMap(i => i.judgements.flatMap(id => { const j = byId.get(id); return j?.kind === "judgement" ? [j] : []; }));
   const findings = [
-    ...state.findings.map(x => ({ at: pos.get(x.judgement) ?? -1, text: `${x.iteration}: ${x.text}` })),
-    ...counted.filter(j => j.status === "unchecked").flatMap(j => findingsOf(j).map(f => ({ at: pos.get(j.id) ?? -1, text: noVerdict(j, f.text) }))),
-  ].sort((a, b) => b.at - a.at).map(x => x.text);
+    ...state.findings.map(x => ({ at: pos.get(x.judgement) ?? -1, text: `${x.iteration}: ${x.text}`, noVerdict: false })),
+    ...counted.filter(j => j.status === "unchecked").flatMap(j => findingsOf(j).map(f => ({ at: pos.get(j.id) ?? -1, text: noVerdict(j, f.text), noVerdict: true }))),
+  ].sort((a, b) => b.at - a.at).map(({ text, noVerdict }) => ({ text, noVerdict }));
   const latest = new Map<string, Evidence>();
   for (const r of records) if (r.kind === "evidence") latest.set(r.address, r);
   const look = [
@@ -127,7 +129,7 @@ export function brief(state: State, records: LkRecord[], focused?: string): stri
     offCourse: [`## ${TITLE.offCourse}, newest first`, ...list(state.offCourse.slice(0, C.offCourse).map(x => x.text), C.offCourse, REPORT),
       ...(offIts ? [`- … ${state.offCourse.length - C.offCourse} more across ${offIts} iterations: ${REPORT}`] : [])],
     where: [`## ${TITLE.where}`, ...where],
-    findings: [`## ${TITLE.findings}, newest first`, ...list(findings, C.findings, REPORT)],
+    findings: [`## ${TITLE.findings}, newest first`, ...list(findings.map(f => f.text), C.findings, REPORT)],
     unaccepted: [`## ${TITLE.unaccepted}, newest first`, ...list(feedbackLines(state, records), C.unaccepted, REPORT)],
     look: ["## Evidence to look at again", ...list(look, C.look, REPORT)],
     decisions: [`## ${TITLE.decisions}, newest first`, ...list([...withdrawn, ...[...state.decisions].reverse().filter(d => !listed.has(d.id)).map(decisionLine)], C.decisions, REPORT)],

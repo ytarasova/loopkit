@@ -76,6 +76,11 @@ export type Decided = {
     why?: string;
     by: string;
     at: string;
+    effect: {
+        charge: number;
+    } | {
+        unasked: number;
+    } | "line" | "none";
 };
 export type Now = {
     hashes: Map<string, string | null>;

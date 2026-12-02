@@ -28,7 +28,10 @@ export type State = { outcome: Outcome; lines: LineState[]; iterations: IterStat
 /** A usage record's cost taken back: by the usage record `id`, of the record `corrects`, with who, why and when. */
 export type Withdrawal = { id: string; corrects: string; usd: number; by: string; why: string; at: string };
 /** What an agent decided, as Decided by agents lists it: the record (a decision, or a usage record taking a cost back), what it is about, what, why, who, when. */
-export type Decided = { id: string; about: string; what: string; why?: string; by: string; at: string };
+// effect: what a person's overturn undoes: a charge (charged again), unasked work kept (back under Off course), or nothing:
+// "line" when it is about a done-when line (the person changes the line back), "none" otherwise.
+export type Decided = { id: string; about: string; what: string; why?: string; by: string; at: string;
+  effect: { charge: number } | { unasked: number } | "line" | "none" };
 export type Now = { hashes: Map<string, string | null>;   // keyed by evidence record id: that evidence's hash now
   blueprint?: string; skipped: number; at: Date;
   differs?: { hash: string; what: string };   // the working blueprint, when it is not the blueprint in use (blueprint.ts used)
@@ -142,16 +145,16 @@ export function derive(records: LkRecord[], now: Now): State {
   const title = (id: string) => `${id} ${states.get(id)?.iteration.title ?? ""}`;
   const off = (j: Judgement, text: string) => ({ at: at(j.id), iteration: j.iteration, text });
   // A record is answered by a person's decision after it about that record, or about `also` when given (a standing
-  // subject; the record a withdrawal corrects): never by any other later record of a person's. Overturned: a person's
-  // decision about it says overturn, which undoes it.
+  // subject; the record a withdrawal corrects): never by any other later record of a person's. Overturned: such a
+  // decision says overturn, which undoes it; a confirm leaves it as it is.
   const answered = (id: string, also?: string) => decisions.some(p => p.by.kind === "person" && at(p.id) > at(id) && (p.about === id || p.about === also));
-  const overturned = (id: string) => decisions.some(p => p.by.kind === "person" && at(p.id) > at(id) && p.about === id && p.what === OVERTURN);
+  const overturned = (id: string, also?: string) => decisions.some(p => p.by.kind === "person" && at(p.id) > at(id) && (p.about === id || p.about === also) && p.what === OVERTURN);
   // A usage record that corrects another withdraws its cost, when it names a usage record of this item not yet
   // withdrawn and says why (its own why, else a decision about either record), unless a person overturned it: then the
   // charge stands again. Any other is ignored and shown.
   const withdrawals: Withdrawal[] = [], ignored: { at: number; iteration: string; text: string }[] = [];
   for (const r of records) {
-    if (r.kind !== "usage" || r.corrects === undefined || overturned(r.id)) continue;
+    if (r.kind !== "usage" || r.corrects === undefined || overturned(r.id, r.corrects)) continue;
     const target = byId.get(r.corrects);
     const why = r.why?.trim() || decisions.find(d => d.about === r.corrects || d.about === r.id)?.why?.trim();
     const bad = target?.kind !== "usage" || target.item !== r.item ? "names no usage record of this item"
@@ -161,19 +164,22 @@ export function derive(records: LkRecord[], now: Now): State {
   }
   // Promise 3 (owner, 2026-12-02): an agent's decision counts once recorded, its author shown, and waits on no one; until a
   // person confirms or overturns it, it is listed under Decided by agents. Not a decision about a standing subject: that
-  // one waits under Needs you. A cost an agent took back is decided the same way.
-  const decidedNow = decisions.filter(d => d.by.kind === "agent" && !STANDING.includes(d.about) && !answered(d.id));
+  // one waits under Needs you. A cost an agent took back is decided the same way. Each says what its overturn undoes:
+  // a charge, unasked work kept, or nothing (it only records that the person disagrees).
+  // Unasked work is kept by an agent's decision about the review that found it (that judgement's path), until a person
+  // overturns that decision: then it is back under Off course. A confirm keeps it kept. No other decision hides it.
+  const keeps = (d: Decision) => { const j = byId.get(d.about); return d.by.kind === "agent" && j?.kind === "judgement" && j.extras.length > 0 ? j : undefined; };
+  const kept = (j: Judgement) => decisions.some(d => d.about === j.id && keeps(d) && !overturned(d.id));
+  const effect = (d: Decision): Decided["effect"] => keeps(d) ? { unasked: keeps(d)!.extras.length } : o.lines.some(l => l.id === d.about) ? "line" : "none";
   const agents: Decided[] = [
-    ...decidedNow.map(d => ({ id: d.id, about: d.about, what: d.what, ...(d.why !== undefined && { why: d.why }), by: d.by.name, at: d.at })),
+    ...decisions.filter(d => d.by.kind === "agent" && !STANDING.includes(d.about) && !answered(d.id))
+      .map(d => ({ id: d.id, about: d.about, what: d.what, ...(d.why !== undefined && { why: d.why }), by: d.by.name, at: d.at, effect: effect(d) })),
     ...withdrawals.filter(w => (byId.get(w.id) as Usage).by.kind !== "person" && !answered(w.id, w.corrects))
-      .map(w => ({ id: w.id, about: w.corrects, what: removesCharge(usd(w.usd)), why: w.why, by: w.by, at: w.at })),
+      .map(w => ({ id: w.id, about: w.corrects, what: removesCharge(usd(w.usd)), why: w.why, by: w.by, at: w.at, effect: { charge: w.usd } })),
   ].sort((a, b) => at(b.id) - at(a.id));
-  // Unasked work an agent kept, by its decision about the iteration after the review, leaves Off course while that
-  // decision is listed under Decided by agents; once a person answers the decision (an overturn above all), it is back.
-  const kept = (j: Judgement) => decidedNow.some(d => at(d.id) > at(j.id) && [d.about, ...d.links].includes(j.iteration));
   const offCourse = [
     ...ignored,
-    ...counted.filter(j => j.judge.kind === "model" && !kept(j)).flatMap(j => j.extras.map(x => off(j, `${title(j.iteration)}: unasked: ${x}`))),
+    ...counted.filter(j => j.judge.kind === "model" && !kept(j)).flatMap(j => j.extras.map(x => off(j, `${title(j.iteration)}: unasked (${judge(j)} ${j.id}): ${x}`))),
     ...counted.flatMap(j => j.lines.filter(s => s.says === "contradicted").map(s => off(j, `${s.id} contradicted by ${judge(j)} on ${title(j.iteration)}`))),
     ...[...used].flatMap(id => {
       const by = new Map<string, Judgement[]>();

@@ -12,15 +12,17 @@ export async function checked(c: Connector): Promise<ConnectorCheck> {
 
 /**
  * Why a module needing these connectors cannot run: the first need with no healthy connector. A need is a kind, or a
- * kind and the one connector of it by name. Undefined when all have one.
+ * kind and the one connector of it by name. Undefined when all have one. The connector a detail belongs to is named,
+ * "model (cli): not installed", when several of the kind are unhealthy, or when `named` (doctor, which lists the
+ * connectors by kind and name, so the reader can find the one to fix); a lone detail otherwise speaks for itself.
  */
-export async function needs(connectors: Connector[], kinds: ReturnType<Module["needs"]>): Promise<string | undefined> {
+export async function needs(connectors: Connector[], kinds: ReturnType<Module["needs"]>, named = false): Promise<string | undefined> {
   for (const k of kinds) {
     const kind = typeof k === "string" ? k : k.kind;
     const of = connectors.filter(c => c.kind === kind && (typeof k === "string" || c.name === k.name));
     if (!of.length) return typeof k === "string" ? `no ${kind} is set up` : `no ${kind} named ${k.name} is set up`;
     const results = await Promise.all(of.map(checked));
-    if (!results.some(r => r.ok)) return of.map((_, i) => results[i]!.detail).join("; ");
+    if (!results.some(r => r.ok)) return of.map((c, i) => named || of.length > 1 ? `${kind} (${c.name}): ${results[i]!.detail}` : results[i]!.detail).join("; ");
   }
   return undefined;
 }
@@ -65,13 +67,13 @@ export async function doctorRows(connectors: Connector[], modules: Module[], blu
   }
   const ms: Doctor["modules"] = [];
   for (const m of modules) {
-    const why = await needs(each, kindsOf(m));
+    const why = await needs(each, kindsOf(m), true);
     ms.push({ name: m.name, ...(why && { why }) });
   }
   const blueprintRows: Doctor["rows"] = [];
   for (const row of blueprint.rows) {
     const m = modules.find(x => x.name === row.uses);
-    const own = !m ? `no module ${row.uses}` : m.refuse?.(row) ?? await needs(each, m.needs(row));
+    const own = !m ? `no module ${row.uses}` : m.refuse?.(row) ?? await needs(each, m.needs(row), true);
     const why = own !== undefined && own === ms.find(x => x.name === row.uses)?.why ? `the same as module ${row.uses} above` : own;
     blueprintRows.push({ name: row.name, engaged: `${row.uses}, on ${row.on.map(on).join(", ")}, ${MODE[row.mode]}`, ...(why && { why }) });
   }
@@ -92,9 +94,9 @@ export async function doctor(ports: Ports, item: () => Promise<string | undefine
   const authorship = async () => {
     const to = await item();
     if (!to) return "lines written: no work item";
-    const why = await needs(each, ["provenance"]);
+    const why = await needs(each, ["provenance"], true);
     const c = attribution((await ports.store.read(to)).records);
-    return why ? `lines written: not known: ${why}` : written(c);
+    return why ? `lines written: not known: ${why}` : written(c, each.filter(x => x.kind === "provenance").map(x => x.name).join(", ") || undefined);
   };
   const note = (await ports.artifacts.config("work").catch(() => undefined))?.note;   // the adapter's advice on the working file: an old name, two files
   return { ...rows, blueprint: (u instanceof Error ? `cannot read the blueprint: ${u.message}` : blueprintFrom(u, await ports.artifacts.base().catch(() => undefined))) + (note ? `; ${note}` : ""),

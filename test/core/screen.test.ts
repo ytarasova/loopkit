@@ -48,13 +48,20 @@ test("eta: a line delivered before and not now costs the median time a judging r
   const r = item([{ lines: ["d1"], min: 10, ms: M }, { lines: ["d2"], min: 20, ms: 3 * M }, { lines: [], min: 25, ms: 2 * M }, { lines: [], min: 26, ms: 10, status: "unchecked" }]);
   expect(stateOf(r, true).lines.map(l => l.status)).toEqual(["stale", "stale", "not-yet", "not-yet"]);
   expect(etaOf(r, true)).toBe(2 * 2 * M + 2 * 10 * M);
-  // A contradicted line that a review once delivered is delivered before too.
+  // A contradicted line needs rework before it is judged again: it costs a delivery gap (10m), not a judging run (Task 19 fix).
   const c = item([{ lines: ["d1"], min: 10, ms: M }, { lines: ["d2"], min: 20, ms: 3 * M }, { lines: ["d1"], min: 30, ms: 2 * M, says: "contradicted" }]);
   expect(stateOf(c).lines.map(l => l.status)).toEqual(["findings", "delivered", "not-yet", "not-yet"]);
-  expect(etaOf(c)).toBe(2 * M + 2 * 10 * M);
-  // Person's reviews only: no judging runs, so the wait from the evidence (at the start) to each judgement: 10m, 20m.
+  expect(etaOf(c)).toBe(3 * 10 * M);
+  // Person's reviews only: no model ran, so nothing to price a run by; the person's own time is not the agent's.
   const p = item([{ lines: ["d1"], min: 10, kind: "person", ms: 0 }, { lines: ["d2"], min: 20, kind: "person", ms: 0 }]);
-  expect(etaOf(p, true)).toBe(2 * 15 * M + 2 * 10 * M);
+  expect(etaOf(p, true)).toBe(2 * 10 * M);
+});
+
+test("eta: with fewer than two model runs, the wait from evidence to a model's judgement, in active time; a person's review is left out", () => {
+  // A model's review at 10m (one run), a person's 12h later. Waits: the model's 10m only (the person's 12h10m is left
+  // out). Gaps between deliveries, active: 10m and 30m, median 20m. d1, d2 stale: 10m each; d3, d4 never: 20m each.
+  const r = item([{ lines: ["d1"], min: 10, ms: M }, { lines: ["d2"], min: 10 + 12 * 60, kind: "person", ms: 0 }]);
+  expect(etaOf(r, true)).toBe(2 * 10 * M + 2 * 20 * M);
 });
 
 test("eta: a line that needs a person, delivered by a model, waits on the person and costs nothing", () => {
@@ -74,8 +81,8 @@ test("eta: a mix: never delivered, delivered before, waiting on a person, delive
   const r = item([{ lines: ["d1"], min: 10, ms: M }, { lines: ["d2"], min: 20, ms: 3 * M }, { lines: ["d3"], min: 30, ms: 2 * M },
     { lines: ["d3"], min: 40, ms: 4 * M, says: "contradicted" }], 5, { needs: ["d2"] });
   expect(stateOf(r).lines.map(l => [l.status, l.waits])).toEqual([["delivered", undefined], ["not-yet", "person"], ["findings", undefined], ["not-yet", undefined], ["not-yet", undefined]]);
-  // Deliveries at 10m, 20m, 30m: gaps 10m each. Runs 1m, 3m, 2m, 4m: median 2.5m.
-  expect(etaOf(r)).toBe(2.5 * M + 2 * 10 * M);
+  // Deliveries at 10m, 20m, 30m: gaps 10m each. d3 contradicted is rework: 10m, as d4 and d5 are.
+  expect(etaOf(r)).toBe(3 * 10 * M);
 });
 
 test("eta: an outcome not approved still shows the agent's time left; the approval is one Needs you item, counted", () => {   // controller's ruling, 2026-12-02
@@ -152,4 +159,15 @@ test("screens: the outcome, the brief and the trace as data, what needs the owne
   const tree = t.blocks.find(x => x.tree)!;
   expect(tree.rows.map(r => r.depth)).toEqual([0, 1, 2, 3, 0, 1, 2, 3]);
   expect((await k.lk.screen("item")).status).toMatchObject({ delivered: 0, total: 2, needsYou: 1 });
+});
+
+test("brief screen: a judgement with no verdict is marked so from its flag, not from its text (the old /no verdict, / match missed the line)", async () => {
+  const k = kit();
+  await k.lk.newItem("ask", ["one"]);
+  k.files.set("spec.md", "v1"); await k.lk.addEvidence("spec.md");
+  k.world.answer = new Error("model timed out");
+  await k.lk.modelReview();
+  const rows = (await k.lk.screen("brief")).blocks.find(b => b.title === W.TITLE.findings)!.rows;
+  expect(rows).toEqual([{ mark: "unchecked", cols: ["1"], text: "no verdict from the model review: model timed out" }]);
+  expect(rows[0]!.text).not.toMatch(new RegExp(`^\\S+: ${W.NO_VERDICT}, `));   // the old match, on the full line, fails
 });

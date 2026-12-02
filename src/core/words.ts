@@ -61,20 +61,31 @@ export const plainReason = (text: string) => REASONS.reduce((t, [stored, plain])
 export const NOT_ACCEPTED = "not yet accepted";
 /** What a person's decision about an agent's decision says to undo it. */
 export const OVERTURN = "overturn";
+/** A module whose judgement is feedback of a working blueprint not yet accepted, as `check` and `run` name it beside the one that counts. */
+export const asFeedback = (name: string) => `${name} (${NOT_ACCEPTED}, counts for nothing)`;
+/** What a person's overturn of an agent's decision undoes (derive's Decided effect), never more than it does. */
+export type Undoes = { charge: number } | { unasked: number } | "line" | "none";
+export const overturnDoes = (e: Undoes) => typeof e === "object"
+  ? "charge" in e ? `overturn charges ${usd(e.charge)} again` : `overturn puts ${plural(e.unasked, "piece")} of unasked work back under Off course`
+  : "overturn records that you disagree; it undoes nothing";
+/** What a person does instead when an overturn undoes nothing, said after the command. */
+const instead = (e: Undoes) => e === "line" ? "; to undo it, change the line back with loopkit item change" : "";
 /**
  * An agent's decision as Decided by agents lists it: its path, what it is about where the path does not say, who,
- * when, and the one command that overturns it, before what was decided and why, which may be cut.
+ * when, what an overturn does and the command, before what was decided and why, which may be cut.
  */
-export const decidedByAgent = (d: { id: string; about: string; what: string; why?: string; by: string; at: string }) =>
-  `${d.id}${aboutPart(d.id, d.about)} by ${d.by}, ${when(d.at)} (to overturn: loopkit decide ${d.id} ${OVERTURN} --why <text>): ${d.what}; why: ${d.why ?? "(none given)"}`;
+export const decidedByAgent = (d: { id: string; about: string; what: string; why?: string; by: string; at: string; effect: Undoes }) =>
+  `${d.id}${aboutPart(d.id, d.about)} by ${d.by}, ${when(d.at)} (${overturnDoes(d.effect)}: ${overturnCommand(d.id)}${instead(d.effect)}): ${d.what}; why: ${d.why ?? "(none given)"}`;
+/** The one command that overturns a decision, or a cost taken back. */
+export const overturnCommand = (id: string) => `loopkit decide ${id} ${OVERTURN} --why <text>`;
 /** A cost an agent took back, as Decided by agents says what was decided. */
 export const removesCharge = (usd: string) => `removes a ${usd} charge`;
-/** Why a close waits when the working blueprint is not accepted: its modules judged nothing, and the command that accepts it. */
+/** Why a close waits when the working blueprint is not accepted: its modules gave feedback only, and the command that accepts it. */
 export const blueprintToAccept = (hash: string) =>
-  `the working blueprint is ${NOT_ACCEPTED}, so its modules judged nothing here; a person accepts it: loopkit decide ${SUBJECT} ${acceptBlueprint(hash)} --why <text>`;
-/** Who wrote the work, as doctor says it: each count, and what conflicting and unknown mean. */
-export const authorship = (c: { agent: number; human: number; conflict: number; none: number }) =>
-  `lines written: by agents ${c.agent}, by people ${c.human}; conflicting ${c.conflict} (the source says a person wrote them, loopkit's records say an agent); unknown ${c.none} (no author recorded)`;
+  `the working blueprint is ${NOT_ACCEPTED}, so its modules gave feedback that counts for nothing here; a person accepts it: loopkit decide ${SUBJECT} ${acceptBlueprint(hash)} --why <text>`;
+/** Who wrote the work, as doctor says it: each count, what conflicting and unknown mean, and the provenance source it read (`source`). */
+export const authorship = (c: { agent: number; human: number; conflict: number; none: number }, source = "the provenance source") =>
+  `lines written: by agents ${c.agent}, by people ${c.human}; conflicting ${c.conflict} (${source} says a person wrote them, loopkit's records say an agent); unknown ${c.none} (no author recorded)`;
 /** What a module's mode means to a person: enforce stops a done, observe only reports. */
 export const MODE = { enforce: "blocks done", observe: "reports only", off: "off" } as const;
 export const verified = (when: string) => `verified ${when}`;

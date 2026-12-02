@@ -31,7 +31,7 @@ function sections(state: State, records: LkRecord[]): Section[] {
     { title: TITLE.progress, items: progress(state).map(r => ({ text: one(`${r.cols![0]} ${r.text}: ${r.note}`), depth: r.depth ?? 0 })) },
     // Each result down to its record and the addresses of its evidence; open findings, the feedback of a working
     // blueprint not yet accepted, and what to look at again first.
-    { title: "Verification", items: flat([...findings.map(f => `open finding: ${f}`), ...feedbackLines(state, records).map(f => `${NOT_ACCEPTED}: ${f}`),
+    { title: "Verification", items: flat([...findings.map(f => `open finding: ${f.text}`), ...feedbackLines(state, records).map(f => `${NOT_ACCEPTED}: ${f}`),
       ...look.map(l => `look again: ${l}`)]), pre: trace(state, records) },
     { title: `${TITLE.decisions}, newest first`, items: flat(decided.map(d => d.text)) },
     { title: TITLE.numbers, items: flat(numberRows(state).map(([name, text]) => `${name}: ${text}`)) },

@@ -179,7 +179,7 @@ async function fireIn($: $, who: string, parent: string | undefined, top: string
     if (quiet && !r.ran && !r.deliver.length) return;
     const n = await carry($, who, parent, top, r.deliver);
     const status = r.ran ? await redraw($) : "";
-    const judged = r.judged.map(j => `${j.judge.name} ${j.status}`).join(", ") || `no row on ${x.on}${x.paths ? ` matches ${x.paths.join(", ")}` : ""}`;
+    const judged = r.judged.map(j => `${j.judge.name} ${j.status}`).join(", ") || `no module on ${x.on}${x.paths ? ` matches ${x.paths.join(", ")}` : ""}`;
     await log(proc, `${at}: ${judged}; carried ${n} of ${r.deliver.length} (${r.deliver.map(d => d.to).join(", ") || "none"})${status && `; ${status}`}`);
   } catch (e) {
     await failed($);
@@ -249,6 +249,6 @@ export async function turnEnded($: $, lk: Loopkit, proc: Proc): Promise<string> 
   const lines = await orchestrated($, MAIN, (await onQueue($, MAIN, q => ({ ...q, orchestrator: [] }), true))?.orchestrator ?? []);
   if (lines.length) await $.session.append({ message: { type: "user", content: [{ type: "text", text: lines.map(l => `loopkit: ${l}`).join("\n") }] } })
     .catch((x: Error) => log(proc, `session.append refused: ${x.message}`));
-  return `${by ? `skipped, ${named(by)} works this folder` : `${t?.ran ? "rows ran" : "nothing ran"}, carried ${n} of ${t?.deliver?.length ?? 0}`}; `
+  return `${by ? `skipped, ${named(by)} works this folder` : `${t?.ran ? "modules ran" : "nothing ran"}, carried ${n} of ${t?.deliver?.length ?? 0}`}; `
     + `${lines.length} line${lines.length === 1 ? "" : "s"} to the session as orchestrator`;
 }

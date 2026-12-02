@@ -342,7 +342,7 @@ test("usage: a withdrawal takes a cost back and is shown with who, why and when"
   expect(s.withdrawals).toEqual([{ id: w.id, corrects: bad.id, usd: 1302.32, by: "fixture-agent", why: "charged the session's earlier spend", at: w.at }]);
   expect(s.needsYou.join("\n")).not.toContain("A turn was charged");
   // An agent took it back: it counts at once and is listed under Decided by agents, with the command that overturns it.
-  const decided = "1.u3 about 1.u2 by fixture-agent, 1 Dec 00:00 (to overturn: loopkit decide 1.u3 overturn --why <text>): removes a $1,302.32 charge; why: charged the session's earlier spend";
+  const decided = "1.u3 about 1.u2 by fixture-agent, 1 Dec 00:00 (overturn charges $1,302.32 again: loopkit decide 1.u3 overturn --why <text>): removes a $1,302.32 charge; why: charged the session's earlier spend";
   let md = await k.lk.report("md");
   expect(md.slice(md.indexOf("## Decided by agents"), md.indexOf("## Off course"))).toContain(decided);
   expect(md.slice(md.indexOf("## Decisions"), md.indexOf("## Numbers"))).toContain("(none)");   // shown once

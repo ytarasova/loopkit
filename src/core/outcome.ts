@@ -58,6 +58,9 @@ export function changed(records: LkRecord[], change: Change, why: string, id: st
   for (const [, n] of needs) if (n !== "person" && n !== "any") throw new Error(`--needs takes person or any, not ${n}`);
   for (const l of [...remove, ...reword.map(([l]) => l), ...needs.map(([l]) => l)])
     if (!prev.lines.some(x => x.id === l)) throw new Error(`no done-when line ${l}`);
+  // A need a line has already (person on a line that needs a person, any on one that does not) changes nothing.
+  if (!remove.length && !reword.length && !add.length && needs.every(([l, n]) => (prev.lines.find(x => x.id === l)!.needs === "person") === (n === "person")))
+    throw new Error("nothing to change");
   // Setting what a line needs tightens it; clearing it is a weakening, decided as a removal or a reword is.
   const cleared = needs.filter(([l, n]) => n === "any" && prev.lines.find(x => x.id === l)?.needs).map(([l]) => l);
   const touched = [...remove, ...reword.map(([l]) => l), ...cleared];

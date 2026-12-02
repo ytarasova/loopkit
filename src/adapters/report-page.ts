@@ -793,10 +793,10 @@ function agents() {
     return mark(h("div", { "class": "dec" }, h("span", { "class": "av", "aria-hidden": "true" }, "A"),
       h("div", null, h("div", { "class": "m" }, h("span", { "class": "tag acc" }, "by " + d.by), h("span", null, when(d.at)), pathEl(d.id)),
         h("div", { "class": "what" }, d.what), h("div", { "class": "why" }, "Why: " + (d.why || "(none given)")),
-        h("div", { "class": "m", style: "margin-top:4px" }, "To overturn: ", h("code", null, d.overturn)))), ["attn"], d.what + " " + (d.why || "") + " " + d.by);
+        h("div", { "class": "m", style: "margin-top:4px" }, capital(d.does) + ": ", h("code", null, d.overturn)))), [""], d.what + " " + (d.why || "") + " " + d.by);
   });
   return section("agents", WORDS.agents, plural(V.agents.length, "decision") + ", newest first",
-    "Each counts already. The owner confirms or overturns it with one command; overturning undoes it: a removed charge is charged again, unasked work an agent kept is off course again.",
+    "Each counts already; none waits on you. Each says what its overturn does: a removed charge is charged again, unasked work an agent kept is off course again; for any other, an overturn records that you disagree and undoes nothing.",
     panel(rows, "No agent decisions to look at."));
 }
 
@@ -829,7 +829,7 @@ function apply() {
   drawGutter();
 }
 function bar() {
-  var tocs = [["done-when", "Done when", V.outcome.delivered + "/" + V.outcome.total], ["agents", WORDS.agents, V.agents.length, V.agents.length > 0],
+  var tocs = [["done-when", "Done when", V.outcome.delivered + "/" + V.outcome.total], ["agents", WORDS.agents, V.agents.length],
     ["attention", "Findings", V.findings.length, V.findings.length > 0], ["iterations", "Iterations", V.iterations.length],
     ["verification", "Verification", ""], ["evidence", "Evidence", null], ["decisions", "Decisions", V.decisions.length + V.withdrawals.length],
     ["off-course", "Off course", V.offCourse.length]];

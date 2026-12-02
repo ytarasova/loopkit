@@ -114,7 +114,14 @@ delivered by it, no close passes or fails on it. The brief lists it under "Feedb
 Verification (`not yet accepted: 1.19: engine-tests: verified`), and the status line marks its verification
 (`verified 2m ago, not yet accepted`) when no accepted check has judged there. A close refused while the working blueprint
 waits says so, with the command that accepts it. A module the working blueprint shares with the one in use, unchanged, runs
-once, as the one in use's. A repo with no accepted blueprint still has its tests run and reported.
+once, as the one in use's. A repo with no accepted blueprint still has its tests run and reported. `loopkit check` and
+`loopkit run` name such a judgement `engine-tests (not yet accepted, counts for nothing)`, beside the module of the same
+name that counts, and their exit code says only what counts.
+
+What it costs: the feedback runs as often as the modules it feeds back on. Before you accept, a working blueprint with a
+model review runs that review too, with its own model, at each close and each `review --model` on evidence that moved: on
+loopkit's own blueprint, up to $1 a run. When the working blueprint differs from the accepted one only in its model, two
+reviews run at each close. Each run's cost is recorded and counted in the cost number.
 
 **Important, nit, pre-existing.** Each finding has a weight. Only important ones block: they make a judgement count
 as findings for the status, the close, rework and `check`'s exit code. A nit, or a finding that was already there
@@ -127,12 +134,18 @@ finding its weight; a finding recorded before 0.15 reads as important.
 
 **Decided by agents.** An agent's decision counts once it is recorded, with its author shown: keeping unasked work,
 rewording a line with its decision, taking back a cost charged twice. None of these waits on you. Each is listed under
-"Decided by agents", newest first, with what was decided, why, by which agent, when, and the one command that undoes it:
-`loopkit decide <its path> overturn --why <text>`. Overturning a withdrawn cost charges it again; overturning kept
-unasked work puts it back under Off course. `loopkit decide <its path> confirm --why <text>` agrees with it. Either way it
-leaves the list and stays under Decisions. Only your decision about that decision answers it; your other records do not.
-Unasked work a review finds is listed under Off course and asks you nothing; an agent's decision about that iteration,
-recorded after the review, keeps it, and it shows under Decided by agents instead until you answer.
+"Decided by agents", newest first, with what was decided, why, by which agent, when, and what
+`loopkit decide <its path> overturn --why <text>` does to it. Each entry says it, and never more than it does:
+`overturn charges $3.00 again` for a withdrawn cost; `overturn puts 2 pieces of unasked work back under Off course` for
+kept unasked work; for anything else, `overturn records that you disagree; it undoes nothing`, with what you do instead
+where there is one (for a line: change it back with `loopkit item change`). `loopkit decide <its path> confirm --why
+<text>` agrees with it and changes nothing. Either way it leaves the list and stays under Decisions. Only your decision
+about that decision answers it; your other records do not.
+
+Unasked work a review finds is listed under Off course, with the review's path (`unasked (review 1.4.j2): …`), and asks
+you nothing. An agent keeps it with a decision about that review, `loopkit decide 1.4.j2 keep --why <text>`: the work
+leaves Off course and the decision is listed under Decided by agents. No other decision hides it, a reword or a deferral
+about the same iteration included.
 
 **What needs you.** Needs you holds only what a person alone can do: approve the outcome, deliver a line that needs a
 person, accept an edit to the blueprint, and answer a decision that cannot be undone. A decision about `blueprint`,

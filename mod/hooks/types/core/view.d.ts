@@ -123,6 +123,7 @@ export type View = {
     findings: State["findings"];
     agents: (State["agents"][number] & {
         overturn: string;
+        does: string;
     })[];
     look: string[];
     numbers: {

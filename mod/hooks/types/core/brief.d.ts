@@ -16,12 +16,17 @@ export declare const feedbackLines: (state: State, records: LkRecord[]) => strin
 export declare const agentLines: (state: State) => string[];
 /** The ids listed under Decided by agents: the decisions section leaves them out, so each shows once. */
 export declare const decidedIds: (state: State) => Set<string>;
+/** One open finding as shown, and whether it is a judgement that gave no verdict (a screen marks it so, never by its text). */
+export type Attention = {
+    text: string;
+    noVerdict: boolean;
+};
 /**
  * What asks for attention on the open iterations: the open findings and what is unchecked, newest judgement first; and
  * evidence to look at again: stale judgements, work judged unpinned, and provenance that conflicts with the records.
  */
 export declare function attention(state: State, records: LkRecord[]): {
-    findings: string[];
+    findings: Attention[];
     look: string[];
 };
 /** The brief's sections in order, and each list's cap: the brief and the brief's screen both read them. */

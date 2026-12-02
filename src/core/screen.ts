@@ -1,5 +1,5 @@
 import { attention, BRIEF_CAPS, BRIEF_ORDER, CONTINUE, decidedIds, feedbackOf, placeOf } from "./brief";
-import { NO_VERDICT, NOT_ACCEPTED, OVERTURN, aboutPart, ago, hostSays, approved, closedAs, done, isDone, KIND, noPath, PLACE, plural, SHOW, TITLE, UNUSED, findings as findingsWord, LINE, MARK, needYou, NOT_VERIFIED, removedCharge, usd, VERIFIED, verified, VERIFYING, weight, when } from "./words";
+import { NO_VERDICT, NOT_ACCEPTED, aboutPart, asFeedback, overturnCommand, overturnDoes, ago, hostSays, approved, closedAs, done, isDone, KIND, noPath, PLACE, plural, SHOW, TITLE, UNUSED, findings as findingsWord, LINE, MARK, needYou, NOT_VERIFIED, removedCharge, usd, VERIFIED, verified, VERIFYING, weight, when } from "./words";
 import type { Doctor } from "./connectors";
 import { facts, important, judge, minor, saysWord, unpinned, type IterState, type LineState, type State, type Status } from "./derive";
 import { JUDGES } from "./module";
@@ -112,7 +112,7 @@ function sections(state: State, records: LkRecord[], focused: string | undefined
     done: [{ title: TITLE.done, rows: cap(doneWhen(state).rows, n("done"), "loopkit trace") }],
     needs: [needsBlock(state, n("needs"))],
     agents: [{ title: TITLE.agents, rows: cap(state.agents.map(d => ({ mark: "info" as const, cols: [d.id], text: one(`${d.what}; why: ${d.why ?? "(none given)"}`),
-      note: [d.by, aboutPart(d.id, d.about).trim(), when(d.at), `loopkit decide ${d.id} ${OVERTURN} --why <text>`].filter(Boolean).join(" · ") })), n("agents"), more) }],
+      note: [d.by, aboutPart(d.id, d.about).trim(), when(d.at), `${overturnDoes(d.effect)}: ${overturnCommand(d.id)}`].filter(Boolean).join(" · ") })), n("agents"), more) }],
     offCourse: [{ title: TITLE.offCourse, rows: cap(state.offCourse.map(x => ({ mark: "findings", cols: [x.iteration],
       text: one(x.text.startsWith(`${x.iteration} `) ? x.text.slice(x.iteration.length + 1) : x.text) })), n("offCourse"), more) }],
     where: [{ title: TITLE.where, rows: [
@@ -121,7 +121,7 @@ function sections(state: State, records: LkRecord[], focused: string | undefined
       ...(place.next === place.focused && place.next ? [] : [place.next ? iter(place.next, PLACE.next)
         : { mark: "info" as const, text: `nothing planned; ${LINE["not-yet"].word}: ${place.short.join(", ") || "none"}`, note: `loopkit iter start <title> --parent ${place.root}` }]),
       ...cap(place.also.map(i => iter(i, PLACE.also)), n("also"), more)] }],
-    findings: [{ title: TITLE.findings, rows: cap(findings.map(f => split(f, new RegExp(`^\\S+: ${NO_VERDICT}, `).test(f) ? "unchecked" : "findings")), n("findings"), more) }],
+    findings: [{ title: TITLE.findings, rows: cap(findings.map(f => split(f.text, f.noVerdict ? "unchecked" : "findings")), n("findings"), more) }],
     unaccepted: [{ title: TITLE.unaccepted, rows: cap(feedbackOf(state, records).map(f => split(f.text, judgementMark(f.judgement))), n("unaccepted"), more) }],
     look: [{ title: TITLE.look, rows: cap(look.map(l => split(l, "stale")), n("look"), more) }],
     decisions: [{ title: TITLE.decisions, rows: cap([
@@ -285,8 +285,8 @@ export function doctorScreen(d: Doctor): Screen {
 }
 
 /** Judgements as a check or a review prints them: one block each, its findings, what it says of each line, extras. */
-export function judgementsScreen(js: Judgement[]): Screen {
-  return { title: "", meta: [], counts: [], blocks: js.map(j => ({ title: `${judge(j)}: ${VERIFIED[counts(j)].word}${j.unpinned ? ` (on ${j.unpinned})` : ""}`, rows: [
+export function judgementsScreen(js: Judgement[], fed: Set<string> = new Set()): Screen {
+  return { title: "", meta: [], counts: [], blocks: js.map(j => ({ title: `${fed.has(j.id) ? asFeedback(judge(j)) : judge(j)}: ${VERIFIED[counts(j)].word}${j.unpinned ? ` (on ${j.unpinned})` : ""}`, rows: [
     ...findingsOf(j).map(f => ({ mark: j.status === "unchecked" ? "unchecked" as const : weight(f.severity) ? "info" as const : "findings" as const, text: one(`${weight(f.severity)}${f.text}`) })),
     ...j.lines.map(l => ({ mark: l.says === "delivered" ? "delivered" as const : l.says === "contradicted" ? "findings" as const : "not-yet" as const, cols: [l.id],
       text: LINE[l.says === "contradicted" ? "findings" : l.says].word })),
@@ -304,20 +304,22 @@ const median = (xs: number[]) => { const s = [...xs].sort((a, b) => a - b), m = 
  * Time left: only the work an agent can do now, priced from this item's own records.
  * - A line that waits on a person (derive's `waits`) costs nothing: it waits on the owner, not on the work. An outcome
  *   not approved is its own Needs you item; work goes on under it, so its lines count as any others.
- * - A line delivered before and not now costs one judging run: the median time a model's run took on this item (an
- *   unchecked one is not a run). With fewer than two runs, the median wait from the evidence a judgement saw to it.
- * - A line never delivered costs the median gap between deliveries, the item's start counted as the first (lines
- *   delivered together are one delivery), in active time: each gap between two records counts at most 30 minutes, so
- *   a night away is not work.
+ * - A line delivered before and not now (stale) costs one judging run: the median time a model's run took on this item
+ *   (an unchecked one is not a run). With fewer than two runs, the median wait, in active time, from the evidence a
+ *   model's judgement saw to it: a person's review is a person's time, not the agent's.
+ * - A line never delivered, or contradicted (it needs rework before it can be judged again), costs the median gap
+ *   between deliveries, the item's start counted as the first (lines delivered together are one delivery), in active
+ *   time: each gap between two records counts at most 30 minutes, so a night away is not work.
+ * - Only judgements that count: one taken in observe delivers nothing.
  * Undefined when nothing is left, when every line left waits on a person, or with fewer than two deliveries: never 0.
  */
 export function eta(state: State, records: LkRecord[]): number | undefined {
-  const pos = new Map(records.map((r, i) => [r.id, i])), byId = new Map(records.map(r => [r.id, r]));
+  const pos = new Map(records.map((r, i) => [r.id, i]));
   // The active clock at each record: the gaps before it, each capped.
   const active = new Map<string, number>();
   records.reduce((clock, r, i) => { const t = i ? clock + Math.min(ACTIVE_GAP_CAP_MS, Math.max(0, Date.parse(r.at) - Date.parse(records[i - 1]!.at))) : 0;
     active.set(r.id, t); return t; }, 0);
-  const judgements = records.filter((r): r is Judgement => r.kind === "judgement" && !!JUDGES[r.judge.kind]?.delivers);
+  const judgements = records.filter((r): r is Judgement => r.kind === "judgement" && !!JUDGES[r.judge.kind]?.delivers && r.mode !== "observe");
   // A line's deliveries: clean judgements that said it is delivered since its text was set.
   const deliveries = (l: LineState) => judgements.filter(j => pos.get(j.id)! > (pos.get(l.line.set) ?? -1) && counts(j) === "clean"
     && j.lines.some(s => s.id === l.line.id && s.says === "delivered"));
@@ -327,10 +329,11 @@ export function eta(state: State, records: LkRecord[]): number | undefined {
   const clock = [0, ...firsts.map(id => active.get(id)!)];
   const between = median(clock.slice(1).map((t, i) => t - clock[i]!));
   const runs = judgements.filter(j => j.judge.kind !== "person" && j.status !== "unchecked").map(j => j.ms);
-  const waits = judgements.flatMap(j => { const seen = j.evidence.flatMap(id => byId.get(id)?.at ?? []).map(Date.parse);
-    return seen.length ? [Date.parse(j.at) - Math.max(...seen)] : []; });
+  const waits = judgements.filter(j => j.judge.kind !== "person").flatMap(j => {
+    const seen = j.evidence.flatMap(id => active.get(id) ?? []);
+    return seen.length ? [active.get(j.id)! - Math.max(...seen)] : []; });
   const judging = runs.length >= 2 ? median(runs) : waits.length ? median(waits) : 0;
-  const again = left.filter(l => deliveries(l).length).length;
+  const again = left.filter(l => l.status !== "findings" && deliveries(l).length).length;
   const total = again * judging + (left.length - again) * between;
   return total > 0 ? total : undefined;
 }

@@ -116,7 +116,7 @@ test("doctor: one line per connector with the modules using it, each module's st
     "process bun: ok: fine; used by check",
     "module outcome: ok",
     "module graph: ok",
-    "module evidence: no verdict: not installed",
+    "module evidence: no verdict: provenance (git-ai): not installed",   // doctor names the connector to fix
     "module check: ok",
     "module review: ok",
     "module person-review: ok",
@@ -124,10 +124,10 @@ test("doctor: one line per connector with the modules using it, each module's st
     "host fixture-host: fires turn-end, change, steps, commit; carries to worker, orchestrator",
     "blueprint in use: the working blueprint: no base is known, so a change can set its own blueprint",   // where the blueprint comes from (Task 17a)
     "blueprint module review: review, on close, blocks done: ok",   // no blueprint: the review row it implies (Task 16a)
-    "lines written: not known: not installed",
+    "lines written: not known: provenance (git-ai): not installed",
   ]);
   k.world.connectors.splice(6, 1, connector("git-ai", "provenance", true));
-  expect((await runCommand(k.lk, ["doctor"])).text).toEndWith("module evidence: ok\nmodule check: ok\nmodule review: ok\nmodule person-review: ok\nhost cli: fires nothing of its own (loopkit fire reports any trigger); carries to stdout\nhost fixture-host: fires turn-end, change, steps, commit; carries to worker, orchestrator\nblueprint in use: the working blueprint: no base is known, so a change can set its own blueprint\nblueprint module review: review, on close, blocks done: ok\nlines written: by agents 0, by people 0; conflicting 0 (the source says a person wrote them, loopkit's records say an agent); unknown 0 (no author recorded)");
+  expect((await runCommand(k.lk, ["doctor"])).text).toEndWith("module evidence: ok\nmodule check: ok\nmodule review: ok\nmodule person-review: ok\nhost cli: fires nothing of its own (loopkit fire reports any trigger); carries to stdout\nhost fixture-host: fires turn-end, change, steps, commit; carries to worker, orchestrator\nblueprint in use: the working blueprint: no base is known, so a change can set its own blueprint\nblueprint module review: review, on close, blocks done: ok\nlines written: by agents 0, by people 0; conflicting 0 (git-ai says a person wrote them, loopkit's records say an agent); unknown 0 (no author recorded)");
 });
 test("doctor: one line per blueprint row: its name, module, triggers, mode and health; a refused row says why", async () => {
   const k = await started();
@@ -159,4 +159,12 @@ test("doctor: exits 0 whatever the connectors report, and when the store cannot 
   expect(failed.code).toBe(0);
   expect(failed.text).toStartWith("store memory: ok");
   expect(failed.text).toEndWith("lines written: not known: store unreadable");
+});
+
+test("needs: with several unhealthy connectors of one kind, each detail names its connector; a lone one speaks for itself", async () => {
+  expect(await needs([connector("a", "model", false, "not installed"), connector("b", "model", false, "no model is set")], ["model"]))
+    .toBe("model (a): not installed; model (b): no model is set");
+  expect(await needs([connector("a", "model", false, "not installed")], ["model"])).toBe("not installed");
+  expect(await needs([connector("a", "model", false, "not installed")], ["model"], true)).toBe("model (a): not installed");   // doctor's form
+  expect(await needs([connector("a", "model", false, "not installed"), connector("b", "model", true)], ["model"])).toBeUndefined();
 });

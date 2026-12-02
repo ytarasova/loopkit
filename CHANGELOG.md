@@ -90,9 +90,13 @@ calls those scripts keeps the 0.14 copy it has until then.
 - Decided by agents (promise 3, as the owner ruled). **Changed:** an agent's decision counts once recorded, its author
   shown, and no longer waits under Needs you: keeping unasked work, a line reworded with its decision, a cost taken back.
   Each is listed under a new section, "Decided by agents" (the brief, the report, the summary, the terminal and the
-  page), newest first, with what, why, which agent, when and `loopkit decide <path> overturn --why <text>`. A person's
-  overturn undoes it: a withdrawn cost is charged again; kept unasked work is back under Off course. A person's confirm
-  or overturn takes it off the list; it stays under Decisions. Needs you now holds only the outcome's approval, a line
+  page), newest first, with what, why, which agent, when and what `loopkit decide <path> overturn --why <text>` does,
+  never more than it does: a withdrawn cost is charged again (overturning the withdrawal or the charge it corrected);
+  unasked work kept is back under Off course; anything else, it records that you disagree and undoes nothing (for a
+  line, change it back with `item change`). Unasked work is kept only by an agent's decision about the review that found
+  it (Off course names that review's path); a person's confirm keeps it kept. A person's confirm or overturn takes it off
+  the list; it stays under Decisions. `check` and `run` name feedback `(not yet accepted, counts for nothing)` beside the
+  module that counts, and exit on what counts alone. Needs you now holds only the outcome's approval, a line
   that needs a person, an edit to the blueprint, a decision about a standing subject, unreadable records and a turn over
   the cost limit. Unasked work no longer asks the owner a question: it is under Off course. Edits to the blueprint still
   wait for a person: an agent's `decide blueprint accept:<hash>` stays under Needs you.
@@ -102,10 +106,13 @@ calls those scripts keeps the 0.14 copy it has until then.
   "Feedback, not yet accepted", the report under Verification, and the status line marks its verification
   (`verified 2m ago, not yet accepted`) when no accepted check judged there. A close refused while the working blueprint
   waits names the command that accepts it. A module both blueprints share unchanged runs once. A judgement taken in
-  observe counts for nothing anywhere: not a module's status, a line, rework or the blueprint-changed flag.
+  observe counts for nothing anywhere: not a module's status, a line, rework, the time left or the blueprint-changed
+  flag. Before acceptance a working blueprint's model review runs too, with its own model: a real, recorded cost.
 - Plain words. A reason an older loopkit stored with an internal name is shown in plain words
   (`model: agent-cli: no model configured` reads "no model is set"); the record is not rewritten. doctor's `lines
-  written` line says what conflicting and unknown mean.
+  written` line names the provenance source and says what conflicting and unknown mean. When several connectors of one
+  kind are unhealthy, each reason names its connector (`model (cli): not installed`); doctor always does. The brief's
+  screen marks a judgement with no verdict from a flag, not its text.
 - The mod: the brief in the system prompt; as a host, after each tool call of the session or a subagent it reports
   `change` (a file written) and `commit` (a `git commit` run) in the git working folder of what was written, `steps`
   where the agent works, and at the session's turn end `turn-end` (skipped when a live agent that wrote in that folder
@@ -117,9 +124,11 @@ calls those scripts keeps the 0.14 copy it has until then.
 - The status line says "verified" only from a check on the focused work's evidence as it is now; a check run in another
   working copy reads "not verified" for this one.
 - Time left reads `ETA ~40m` and counts only work an agent can do now, in active time (a gap between records counts
-  at most 30m): a line delivered before costs one judging run, one never delivered the median gap between deliveries,
-  and a line that waits on you nothing (`item change --needs person <line>`: only your review delivers it, and Needs
-  you says so; `--needs any` clears it, with a decision).
+  at most 30m): a line delivered before costs one judging run (with fewer than two model runs, the median active-time
+  wait from evidence to a model's judgement; a person's review is not agent time), one never delivered or contradicted
+  (it needs rework) the median gap between deliveries, and a line that waits on you nothing (`item change --needs
+  person <line>`: only your review delivers it, and Needs you says so; `--needs any` clears it, with a decision; a need
+  the line has already is refused, "nothing to change").
 - A push of `refs/loopkit/*` carries records only: addresses and hashes. Evidence content (untracked files included)
   is kept under `refs/loopkit-local/*`, never pushed. Store commits carry a fixed `loopkit` identity whatever
   `GIT_AUTHOR_*` or `GIT_COMMITTER_*` say.

@@ -94,12 +94,14 @@ const literals = (file: string) => {
   return [...t.matchAll(/"(?:[^"\\\n]|\\.)*"|`(?:[^`\\]|\\.)*`/g)].map(m => m[0]);
 };
 
-// Every source file of the core and the adapters: a file added later is guarded without being listed.
-const SOURCES = ["src/core", "src/adapters"].flatMap(d => readdirSync(d, { recursive: true }).map(String).filter(f => f.endsWith(".ts")).map(f => `${d}/${f}`));
+// Every source file of the core, the adapters and the mod's own hooks and page server: a file added later is guarded
+// without being listed. The mod's built bundle, its declarations and its tests are not sources.
+const SOURCES = ["src/core", "src/adapters", "mod/hooks", "mod/serve"].flatMap(d => readdirSync(d, { recursive: true }).map(String)
+  .filter(f => f.endsWith(".ts") && !f.endsWith(".d.ts") && !f.endsWith(".test.ts")).map(f => `${d}/${f}`));
 
-test("words: no user-facing string in any core or adapter file says row (a person reads module); a module whose own name contains row would be allowed, as its name", () => {
-  expect(SOURCES).toContain("src/core/modules/review.ts");
-  expect(SOURCES).toContain("src/adapters/report-page.ts");
+test("words: no user-facing string in any core, adapter or mod source says row (a person reads module); a module whose own name contains row would be allowed, as its name", () => {
+  for (const f of ["src/core/modules/review.ts", "src/adapters/report-page.ts", "src/adapters/git-ai.ts", "mod/hooks/loopkit.ts", "mod/hooks/host.ts", "mod/hooks/draw.ts", "mod/serve/serve.ts"])
+    expect(SOURCES).toContain(f);
   for (const f of SOURCES) for (const s of literals(f)) expect([f, s.replace(/in a row/g, "").match(row)?.[0]]).toEqual([f, undefined]);   // "in a row" is the idiom
   for (const v of Object.values(words)) if (typeof v === "string") expect(v.replace(/in a row/g, "")).not.toMatch(row);
 });

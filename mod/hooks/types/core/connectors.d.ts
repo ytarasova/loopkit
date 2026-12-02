@@ -6,9 +6,11 @@ import type { Connector, ConnectorCheck, Ports } from "./ports";
 export declare function checked(c: Connector): Promise<ConnectorCheck>;
 /**
  * Why a module needing these connectors cannot run: the first need with no healthy connector. A need is a kind, or a
- * kind and the one connector of it by name. Undefined when all have one.
+ * kind and the one connector of it by name. Undefined when all have one. The connector a detail belongs to is named,
+ * "model (cli): not installed", when several of the kind are unhealthy, or when `named` (doctor, which lists the
+ * connectors by kind and name, so the reader can find the one to fix); a lone detail otherwise speaks for itself.
  */
-export declare function needs(connectors: Connector[], kinds: ReturnType<Module["needs"]>): Promise<string | undefined>;
+export declare function needs(connectors: Connector[], kinds: ReturnType<Module["needs"]>, named?: boolean): Promise<string | undefined>;
 /** The connectors as a blueprint uses them: a model connector checks the model that blueprint names (none: no model). */
 export declare const boundTo: (connectors: Connector[], f: Pick<Blueprint, "model">) => Connector[];
 /** The connectors with each check run at most once, however many times it is asked. */

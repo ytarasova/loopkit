@@ -395,6 +395,8 @@ __export(exports_words, {
   removedCharge: () => removedCharge,
   plural: () => plural,
   plainReason: () => plainReason,
+  overturnDoes: () => overturnDoes,
+  overturnCommand: () => overturnCommand,
   overLimit: () => overLimit,
   notAPath: () => notAPath,
   noPath: () => noPath,
@@ -420,6 +422,7 @@ __export(exports_words, {
   blueprintDiffers: () => blueprintDiffers,
   blueprintChange: () => blueprintChange,
   authorship: () => authorship,
+  asFeedback: () => asFeedback,
   approved: () => approved,
   ago: () => ago,
   agentDecision: () => agentDecision,
@@ -508,10 +511,14 @@ var REASONS = [["model: agent-cli: no model configured", "no model is set"]];
 var plainReason = (text) => REASONS.reduce((t, [stored, plain]) => t.split(stored).join(plain), text);
 var NOT_ACCEPTED = "not yet accepted";
 var OVERTURN = "overturn";
-var decidedByAgent = (d) => `${d.id}${aboutPart(d.id, d.about)} by ${d.by}, ${when(d.at)} (to overturn: loopkit decide ${d.id} ${OVERTURN} --why <text>): ${d.what}; why: ${d.why ?? "(none given)"}`;
+var asFeedback = (name) => `${name} (${NOT_ACCEPTED}, counts for nothing)`;
+var overturnDoes = (e) => typeof e === "object" ? "charge" in e ? `overturn charges ${usd(e.charge)} again` : `overturn puts ${plural(e.unasked, "piece")} of unasked work back under Off course` : "overturn records that you disagree; it undoes nothing";
+var instead = (e) => e === "line" ? "; to undo it, change the line back with loopkit item change" : "";
+var decidedByAgent = (d) => `${d.id}${aboutPart(d.id, d.about)} by ${d.by}, ${when(d.at)} (${overturnDoes(d.effect)}: ${overturnCommand(d.id)}${instead(d.effect)}): ${d.what}; why: ${d.why ?? "(none given)"}`;
+var overturnCommand = (id) => `loopkit decide ${id} ${OVERTURN} --why <text>`;
 var removesCharge = (usd) => `removes a ${usd} charge`;
-var blueprintToAccept = (hash) => `the working blueprint is ${NOT_ACCEPTED}, so its modules judged nothing here; a person accepts it: loopkit decide ${SUBJECT} ${acceptBlueprint(hash)} --why <text>`;
-var authorship = (c) => `lines written: by agents ${c.agent}, by people ${c.human}; conflicting ${c.conflict} (the source says a person wrote them, loopkit's records say an agent); unknown ${c.none} (no author recorded)`;
+var blueprintToAccept = (hash) => `the working blueprint is ${NOT_ACCEPTED}, so its modules gave feedback that counts for nothing here; a person accepts it: loopkit decide ${SUBJECT} ${acceptBlueprint(hash)} --why <text>`;
+var authorship = (c, source = "the provenance source") => `lines written: by agents ${c.agent}, by people ${c.human}; conflicting ${c.conflict} (${source} says a person wrote them, loopkit's records say an agent); unknown ${c.none} (no author recorded)`;
 var MODE = { enforce: "blocks done", observe: "reports only", off: "off" };
 var verified = (when) => `verified ${when}`;
 var VERIFYING = "verifying…";
@@ -807,6 +814,8 @@ function changed(records, change, why, id, decision) {
   for (const l of [...remove, ...reword.map(([l2]) => l2), ...needs.map(([l2]) => l2)])
     if (!prev.lines.some((x) => x.id === l))
       throw new Error(`no done-when line ${l}`);
+  if (!remove.length && !reword.length && !add.length && needs.every(([l, n2]) => prev.lines.find((x) => x.id === l).needs === "person" === (n2 === "person")))
+    throw new Error("nothing to change");
   const cleared = needs.filter(([l, n2]) => n2 === "any" && prev.lines.find((x) => x.id === l)?.needs).map(([l]) => l);
   const touched = [...remove, ...reword.map(([l]) => l), ...cleared];
   const weakens = touched.length > 0;
@@ -912,10 +921,10 @@ ${e.hash}`;
   const title = (id) => `${id} ${states.get(id)?.iteration.title ?? ""}`;
   const off = (j, text) => ({ at: at(j.id), iteration: j.iteration, text });
   const answered = (id, also) => decisions.some((p) => p.by.kind === "person" && at(p.id) > at(id) && (p.about === id || p.about === also));
-  const overturned = (id) => decisions.some((p) => p.by.kind === "person" && at(p.id) > at(id) && p.about === id && p.what === OVERTURN);
+  const overturned = (id, also) => decisions.some((p) => p.by.kind === "person" && at(p.id) > at(id) && (p.about === id || p.about === also) && p.what === OVERTURN);
   const withdrawals = [], ignored = [];
   for (const r of records) {
-    if (r.kind !== "usage" || r.corrects === undefined || overturned(r.id))
+    if (r.kind !== "usage" || r.corrects === undefined || overturned(r.id, r.corrects))
       continue;
     const target = byId.get(r.corrects);
     const why = r.why?.trim() || decisions.find((d) => d.about === r.corrects || d.about === r.id)?.why?.trim();
@@ -925,15 +934,19 @@ ${e.hash}`;
     else
       withdrawals.push({ id: r.id, corrects: r.corrects, usd: target.costUsd, by: r.by.name, why, at: r.at });
   }
-  const decidedNow = decisions.filter((d) => d.by.kind === "agent" && !STANDING.includes(d.about) && !answered(d.id));
+  const keeps = (d) => {
+    const j = byId.get(d.about);
+    return d.by.kind === "agent" && j?.kind === "judgement" && j.extras.length > 0 ? j : undefined;
+  };
+  const kept = (j) => decisions.some((d) => d.about === j.id && keeps(d) && !overturned(d.id));
+  const effect = (d) => keeps(d) ? { unasked: keeps(d).extras.length } : o.lines.some((l) => l.id === d.about) ? "line" : "none";
   const agents = [
-    ...decidedNow.map((d) => ({ id: d.id, about: d.about, what: d.what, ...d.why !== undefined && { why: d.why }, by: d.by.name, at: d.at })),
-    ...withdrawals.filter((w) => byId.get(w.id).by.kind !== "person" && !answered(w.id, w.corrects)).map((w) => ({ id: w.id, about: w.corrects, what: removesCharge(usd(w.usd)), why: w.why, by: w.by, at: w.at }))
+    ...decisions.filter((d) => d.by.kind === "agent" && !STANDING.includes(d.about) && !answered(d.id)).map((d) => ({ id: d.id, about: d.about, what: d.what, ...d.why !== undefined && { why: d.why }, by: d.by.name, at: d.at, effect: effect(d) })),
+    ...withdrawals.filter((w) => byId.get(w.id).by.kind !== "person" && !answered(w.id, w.corrects)).map((w) => ({ id: w.id, about: w.corrects, what: removesCharge(usd(w.usd)), why: w.why, by: w.by, at: w.at, effect: { charge: w.usd } }))
   ].sort((a, b) => at(b.id) - at(a.id));
-  const kept = (j) => decidedNow.some((d) => at(d.id) > at(j.id) && [d.about, ...d.links].includes(j.iteration));
   const offCourse = [
     ...ignored,
-    ...counted.filter((j) => j.judge.kind === "model" && !kept(j)).flatMap((j) => j.extras.map((x) => off(j, `${title(j.iteration)}: unasked: ${x}`))),
+    ...counted.filter((j) => j.judge.kind === "model" && !kept(j)).flatMap((j) => j.extras.map((x) => off(j, `${title(j.iteration)}: unasked (${judge(j)} ${j.id}): ${x}`))),
     ...counted.flatMap((j) => j.lines.filter((s) => s.says === "contradicted").map((s) => off(j, `${s.id} contradicted by ${judge(j)} on ${title(j.iteration)}`))),
     ...[...used2].flatMap((id) => {
       const by = new Map;
@@ -1108,9 +1121,9 @@ function attention(state, records) {
     return j?.kind === "judgement" ? [j] : [];
   }));
   const findings2 = [
-    ...state.findings.map((x) => ({ at: pos.get(x.judgement) ?? -1, text: `${x.iteration}: ${x.text}` })),
-    ...counted.filter((j) => j.status === "unchecked").flatMap((j) => findingsOf(j).map((f) => ({ at: pos.get(j.id) ?? -1, text: noVerdict(j, f.text) })))
-  ].sort((a, b) => b.at - a.at).map((x) => x.text);
+    ...state.findings.map((x) => ({ at: pos.get(x.judgement) ?? -1, text: `${x.iteration}: ${x.text}`, noVerdict: false })),
+    ...counted.filter((j) => j.status === "unchecked").flatMap((j) => findingsOf(j).map((f) => ({ at: pos.get(j.id) ?? -1, text: noVerdict(j, f.text), noVerdict: true })))
+  ].sort((a, b) => b.at - a.at).map(({ text, noVerdict: noVerdict2 }) => ({ text, noVerdict: noVerdict2 }));
   const latest2 = new Map;
   for (const r of records)
     if (r.kind === "evidence")
@@ -1179,7 +1192,7 @@ function brief(state, records, focused) {
       ...offIts ? [`- … ${state.offCourse.length - C.offCourse} more across ${offIts} iterations: ${REPORT}`] : []
     ],
     where: [`## ${TITLE.where}`, ...where],
-    findings: [`## ${TITLE.findings}, newest first`, ...list(findings2, C.findings, REPORT)],
+    findings: [`## ${TITLE.findings}, newest first`, ...list(findings2.map((f2) => f2.text), C.findings, REPORT)],
     unaccepted: [`## ${TITLE.unaccepted}, newest first`, ...list(feedbackLines(state, records), C.unaccepted, REPORT)],
     look: ["## Evidence to look at again", ...list(look, C.look, REPORT)],
     decisions: [`## ${TITLE.decisions}, newest first`, ...list([...withdrawn, ...[...state.decisions].reverse().filter((d) => !listed2.has(d.id)).map(decisionLine)], C.decisions, REPORT)],
@@ -1309,7 +1322,7 @@ function view(state, records) {
     offCourse: state.offCourse,
     findings: state.findings,
     look,
-    agents: state.agents.map((d) => ({ ...d, overturn: `loopkit decide ${d.id} ${OVERTURN} --why <text>` })),
+    agents: state.agents.map((d) => ({ ...d, overturn: overturnCommand(d.id), does: overturnDoes(d.effect) })),
     numbers: {
       outcome: { delivered: n.delivered, total: n.total, label: done(n.delivered, n.total) },
       time: {
@@ -1409,7 +1422,7 @@ function sections(state, records, focused, capped2) {
       mark: "info",
       cols: [d.id],
       text: one2(`${d.what}; why: ${d.why ?? "(none given)"}`),
-      note: [d.by, aboutPart(d.id, d.about).trim(), when(d.at), `loopkit decide ${d.id} ${OVERTURN} --why <text>`].filter(Boolean).join(" · ")
+      note: [d.by, aboutPart(d.id, d.about).trim(), when(d.at), `${overturnDoes(d.effect)}: ${overturnCommand(d.id)}`].filter(Boolean).join(" · ")
     })), n("agents"), more) }],
     offCourse: [{ title: TITLE.offCourse, rows: cap(state.offCourse.map((x) => ({
       mark: "findings",
@@ -1422,7 +1435,7 @@ function sections(state, records, focused, capped2) {
       ...place.next === place.focused && place.next ? [] : [place.next ? iter(place.next, PLACE.next) : { mark: "info", text: `nothing planned; ${LINE["not-yet"].word}: ${place.short.join(", ") || "none"}`, note: `loopkit iter start <title> --parent ${place.root}` }],
       ...cap(place.also.map((i) => iter(i, PLACE.also)), n("also"), more)
     ] }],
-    findings: [{ title: TITLE.findings, rows: cap(findings2.map((f) => split(f, new RegExp(`^\\S+: ${NO_VERDICT}, `).test(f) ? "unchecked" : "findings")), n("findings"), more) }],
+    findings: [{ title: TITLE.findings, rows: cap(findings2.map((f) => split(f.text, f.noVerdict ? "unchecked" : "findings")), n("findings"), more) }],
     unaccepted: [{ title: TITLE.unaccepted, rows: cap(feedbackOf(state, records).map((f) => split(f.text, judgementMark(f.judgement))), n("unaccepted"), more) }],
     look: [{ title: TITLE.look, rows: cap(look.map((l) => split(l, "stale")), n("look"), more) }],
     decisions: [{ title: TITLE.decisions, rows: cap([
@@ -1605,8 +1618,8 @@ function doctorScreen(d) {
     ]
   };
 }
-function judgementsScreen(js) {
-  return { title: "", meta: [], counts: [], blocks: js.map((j) => ({ title: `${judge(j)}: ${VERIFIED[counts(j)].word}${j.unpinned ? ` (on ${j.unpinned})` : ""}`, rows: [
+function judgementsScreen(js, fed = new Set) {
+  return { title: "", meta: [], counts: [], blocks: js.map((j) => ({ title: `${fed.has(j.id) ? asFeedback(judge(j)) : judge(j)}: ${VERIFIED[counts(j)].word}${j.unpinned ? ` (on ${j.unpinned})` : ""}`, rows: [
     ...findingsOf(j).map((f) => ({ mark: j.status === "unchecked" ? "unchecked" : weight(f.severity) ? "info" : "findings", text: one2(`${weight(f.severity)}${f.text}`) })),
     ...j.lines.map((l) => ({
       mark: l.says === "delivered" ? "delivered" : l.says === "contradicted" ? "findings" : "not-yet",
@@ -1623,14 +1636,14 @@ var median = (xs) => {
   return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
 };
 function eta(state, records) {
-  const pos = new Map(records.map((r, i) => [r.id, i])), byId = new Map(records.map((r) => [r.id, r]));
+  const pos = new Map(records.map((r, i) => [r.id, i]));
   const active = new Map;
   records.reduce((clock2, r, i) => {
     const t = i ? clock2 + Math.min(ACTIVE_GAP_CAP_MS, Math.max(0, Date.parse(r.at) - Date.parse(records[i - 1].at))) : 0;
     active.set(r.id, t);
     return t;
   }, 0);
-  const judgements = records.filter((r) => r.kind === "judgement" && !!JUDGES[r.judge.kind]?.delivers);
+  const judgements = records.filter((r) => r.kind === "judgement" && !!JUDGES[r.judge.kind]?.delivers && r.mode !== "observe");
   const deliveries = (l) => judgements.filter((j) => pos.get(j.id) > (pos.get(l.line.set) ?? -1) && counts(j) === "clean" && j.lines.some((s) => s.id === l.line.id && s.says === "delivered"));
   const firsts = [...new Set(state.lines.flatMap((l) => deliveries(l).slice(0, 1).map((j) => j.id)))].sort((a, b) => pos.get(a) - pos.get(b));
   const left2 = state.lines.filter((l) => l.status !== "delivered" && l.waits !== "person");
@@ -1639,12 +1652,12 @@ function eta(state, records) {
   const clock = [0, ...firsts.map((id) => active.get(id))];
   const between = median(clock.slice(1).map((t, i) => t - clock[i]));
   const runs = judgements.filter((j) => j.judge.kind !== "person" && j.status !== "unchecked").map((j) => j.ms);
-  const waits = judgements.flatMap((j) => {
-    const seen = j.evidence.flatMap((id) => byId.get(id)?.at ?? []).map(Date.parse);
-    return seen.length ? [Date.parse(j.at) - Math.max(...seen)] : [];
+  const waits = judgements.filter((j) => j.judge.kind !== "person").flatMap((j) => {
+    const seen = j.evidence.flatMap((id) => active.get(id) ?? []);
+    return seen.length ? [active.get(j.id) - Math.max(...seen)] : [];
   });
   const judging = runs.length >= 2 ? median(runs) : waits.length ? median(waits) : 0;
-  const again = left2.filter((l) => deliveries(l).length).length;
+  const again = left2.filter((l) => l.status !== "findings" && deliveries(l).length).length;
   const total = again * judging + (left2.length - again) * between;
   return total > 0 ? total : undefined;
 }
@@ -1754,7 +1767,7 @@ function sections2(state, records) {
     { title: `${TITLE.offCourse}, newest first`, items: flat(state.offCourse.map((x) => x.text)) },
     { title: TITLE.progress, items: progress(state).map((r) => ({ text: one3(`${r.cols[0]} ${r.text}: ${r.note}`), depth: r.depth ?? 0 })) },
     { title: "Verification", items: flat([
-      ...findings2.map((f) => `open finding: ${f}`),
+      ...findings2.map((f) => `open finding: ${f.text}`),
       ...feedbackLines(state, records).map((f) => `${NOT_ACCEPTED}: ${f}`),
       ...look.map((l) => `look again: ${l}`)
     ]), pre: trace(state, records) },
@@ -1953,7 +1966,7 @@ async function checked(c) {
     return { ok: false, detail: e.message };
   }
 }
-async function needs(connectors, kinds2) {
+async function needs(connectors, kinds2, named = false) {
   for (const k of kinds2) {
     const kind = typeof k === "string" ? k : k.kind;
     const of = connectors.filter((c) => c.kind === kind && (typeof k === "string" || c.name === k.name));
@@ -1961,7 +1974,7 @@ async function needs(connectors, kinds2) {
       return typeof k === "string" ? `no ${kind} is set up` : `no ${kind} named ${k.name} is set up`;
     const results = await Promise.all(of.map(checked));
     if (!results.some((r) => r.ok))
-      return of.map((_, i) => results[i].detail).join("; ");
+      return of.map((c, i) => named || of.length > 1 ? `${kind} (${c.name}): ${results[i].detail}` : results[i].detail).join("; ");
   }
   return;
 }
@@ -1990,13 +2003,13 @@ async function doctorRows(connectors, modules, blueprint, hosts) {
   }
   const ms = [];
   for (const m of modules) {
-    const why = await needs(each, kindsOf(m));
+    const why = await needs(each, kindsOf(m), true);
     ms.push({ name: m.name, ...why && { why } });
   }
   const blueprintRows = [];
   for (const row of blueprint.rows) {
     const m = modules.find((x) => x.name === row.uses);
-    const own = !m ? `no module ${row.uses}` : m.refuse?.(row) ?? await needs(each, m.needs(row));
+    const own = !m ? `no module ${row.uses}` : m.refuse?.(row) ?? await needs(each, m.needs(row), true);
     const why = own !== undefined && own === ms.find((x) => x.name === row.uses)?.why ? `the same as module ${row.uses} above` : own;
     blueprintRows.push({ name: row.name, engaged: `${row.uses}, on ${row.on.map(on).join(", ")}, ${MODE[row.mode]}`, ...why && { why } });
   }
@@ -2013,9 +2026,9 @@ async function doctor(ports, item) {
     const to = await item();
     if (!to)
       return "lines written: no work item";
-    const why = await needs(each, ["provenance"]);
+    const why = await needs(each, ["provenance"], true);
     const c = attribution((await ports.store.read(to)).records);
-    return why ? `lines written: not known: ${why}` : authorship(c);
+    return why ? `lines written: not known: ${why}` : authorship(c, each.filter((x) => x.kind === "provenance").map((x) => x.name).join(", ") || undefined);
   };
   const note = (await ports.artifacts.config("work").catch(() => {
     return;
@@ -3648,10 +3661,10 @@ function agents() {
     return mark(h("div", { "class": "dec" }, h("span", { "class": "av", "aria-hidden": "true" }, "A"),
       h("div", null, h("div", { "class": "m" }, h("span", { "class": "tag acc" }, "by " + d.by), h("span", null, when(d.at)), pathEl(d.id)),
         h("div", { "class": "what" }, d.what), h("div", { "class": "why" }, "Why: " + (d.why || "(none given)")),
-        h("div", { "class": "m", style: "margin-top:4px" }, "To overturn: ", h("code", null, d.overturn)))), ["attn"], d.what + " " + (d.why || "") + " " + d.by);
+        h("div", { "class": "m", style: "margin-top:4px" }, capital(d.does) + ": ", h("code", null, d.overturn)))), [""], d.what + " " + (d.why || "") + " " + d.by);
   });
   return section("agents", WORDS.agents, plural(V.agents.length, "decision") + ", newest first",
-    "Each counts already. The owner confirms or overturns it with one command; overturning undoes it: a removed charge is charged again, unasked work an agent kept is off course again.",
+    "Each counts already; none waits on you. Each says what its overturn does: a removed charge is charged again, unasked work an agent kept is off course again; for any other, an overturn records that you disagree and undoes nothing.",
     panel(rows, "No agent decisions to look at."));
 }
 
@@ -3684,7 +3697,7 @@ function apply() {
   drawGutter();
 }
 function bar() {
-  var tocs = [["done-when", "Done when", V.outcome.delivered + "/" + V.outcome.total], ["agents", WORDS.agents, V.agents.length, V.agents.length > 0],
+  var tocs = [["done-when", "Done when", V.outcome.delivered + "/" + V.outcome.total], ["agents", WORDS.agents, V.agents.length],
     ["attention", "Findings", V.findings.length, V.findings.length > 0], ["iterations", "Iterations", V.iterations.length],
     ["verification", "Verification", ""], ["evidence", "Evidence", null], ["decisions", "Decisions", V.decisions.length + V.withdrawals.length],
     ["off-course", "Off course", V.offCourse.length]];
@@ -3839,18 +3852,25 @@ var recordsNothing = (argv) => {
   const { words, flags } = parse(argv);
   return RECORDS_NOTHING.includes(nameOf(words)) || nameOf(words) === "review" && !flags.person;
 };
-var judged = (js) => ({
-  screen: judgementsScreen(js),
-  text: js.map((j) => [
-    `${judgeName(j)}: ${VERIFIED[counts(j)].word}${j.unpinned ? ` (on ${j.unpinned})` : ""}`,
-    ...findingsOf(j).map((f) => `  ${weight(f.severity)}${f.text}`),
-    ...j.lines.map((l) => `  ${l.id} ${saysWord(l.says)}`),
-    ...j.extras.map((x) => `  extra: ${x}`)
-  ].join(`
+var judged = (js, fed = new Set) => {
+  const counting = js.filter((j) => !fed.has(j.id));
+  return {
+    screen: judgementsScreen(js, fed),
+    text: js.map((j) => [
+      `${fed.has(j.id) ? asFeedback(judgeName(j)) : judgeName(j)}: ${VERIFIED[counts(j)].word}${j.unpinned ? ` (on ${j.unpinned})` : ""}`,
+      ...findingsOf(j).map((f) => `  ${weight(f.severity)}${f.text}`),
+      ...j.lines.map((l) => `  ${l.id} ${saysWord(l.says)}`),
+      ...j.extras.map((x) => `  extra: ${x}`)
+    ].join(`
 `)).join(`
 `),
-  code: js.some((j) => counts(j) === "findings") ? 1 : js.some((j) => j.status === "unchecked") ? 2 : 0
-});
+    code: counting.some((j) => counts(j) === "findings") ? 1 : counting.some((j) => j.status === "unchecked") ? 2 : 0
+  };
+};
+var feedbackIn = async (lk, js) => {
+  const fed = new Set((await lk.state()).unaccepted);
+  return new Set(js.filter((j) => fed.has(j.id)).map((j) => j.id));
+};
 async function runCommand(lk, argv) {
   const { flags } = parse(argv);
   const at = { ...flags.item && { item: flags.item.at(-1) }, ...flags.iter && { iteration: flags.iter.at(-1) } };
@@ -3950,11 +3970,11 @@ ${USAGE}`, code: 1 };
       }
       case "check": {
         const js = await here.check();
-        return js.length ? judged(js) : { text: "no check to run", code: 0 };
+        return js.length ? judged(js, await feedbackIn(here, js)) : { text: "no check to run", code: 0 };
       }
       case "run": {
         const js = await here.run(args[0]);
-        return js.length ? judged(js) : { text: `no module ${args[0]} ran: none has that name, it is off, or its when matches no changed path`, code: 1 };
+        return js.length ? judged(js, await feedbackIn(here, js)) : { text: `no module ${args[0]} ran: none has that name, it is off, or its when matches no changed path`, code: 1 };
       }
       case "fire": {
         const on = args[0], steps = flags.steps?.at(-1);
