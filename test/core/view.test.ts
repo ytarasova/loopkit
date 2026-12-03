@@ -123,7 +123,7 @@ test("view: the four numbers say what they count, and the timeline adds up the c
   const { k, v } = await fixture();
   const records = await k.records();
   expect(v.numbers.outcome).toMatchObject({ delivered: 1, total: 4 });
-  expect(v.numbers.time.label).toBe("since the first record");
+  expect(v.numbers.time.label).toBe("since work started");
   expect(v.numbers.time.from).toBe(records[0]!.at);
   expect(v.numbers.cost.usd).toBeCloseTo(0.03);             // three model reviews, the close's among them
   expect(v.numbers.cost.label).toBe("model cost recorded");

@@ -403,6 +403,7 @@ __export(exports_words, {
   overturnDoes: () => overturnDoes,
   overturnCommand: () => overturnCommand,
   overLimit: () => overLimit,
+  outcomeName: () => outcomeName,
   outOfDateBecause: () => outOfDateBecause,
   notAPath: () => notAPath,
   noPath: () => noPath,
@@ -525,6 +526,7 @@ var TITLE = {
 };
 var NEEDS_OWNER = "Needs the owner";
 var isDone = (yes) => yes ? "done" : "not done";
+var outcomeName = (id) => `outcome version ${/^o\d+$/.test(id) ? id.slice(1) : id}`;
 var PLACE = { focused: "focused", focusedNext: "focused, next", under: "under", next: "next", also: "also open" };
 var UNUSED = "not used";
 var closedAs = (as2) => as2 === "done" ? "closed done" : MARK["not-used"].word;
@@ -558,9 +560,16 @@ var sameKind = (kind) => `the same as ${kindOf(kind)} above`;
 var engagedAs = (kind, on, mode) => `(${kindOf(kind)}), on ${on.join(", ")}, ${MODE[mode]}`;
 var verified = (when) => `verified ${when}`;
 var VERIFYING = "verifying…";
-var reworkSaid = (rounds, notUsed) => `${plural(rounds, "round")} of findings sent back; ${plural(notUsed, "approach", "approaches")} dropped`;
-var sinceFirst = (isDone2) => isDone2 ? "from the first record to done" : "since the first record";
-var costSaid = (takenBack) => takenBack ? `model cost recorded, not counting ${usd(takenBack)} taken back` : "model cost recorded";
+var reworkSaid = (rounds, notUsed) => [
+  ...rounds ? [`${plural(rounds, "round")} of findings sent back`] : [],
+  ...notUsed ? [`${plural(notUsed, "approach", "approaches")} dropped`] : []
+].join("; ") || "none";
+var sinceFirst = (isDone2) => isDone2 ? "from the start of work to done" : "since work started";
+var costSaid = (ws) => {
+  const total = ws.reduce((x, w) => x + w.usd, 0), you = ws.some((w) => w.byKind === "person"), them = ws.filter((w) => w.byKind !== "person").length;
+  const by = you && them ? `${them > 1 ? "agents" : "an agent"} and you` : you ? "you" : them > 1 ? "agents" : "an agent";
+  return total ? `model cost recorded, not counting ${usd(total)} taken back by ${by}` : "model cost recorded";
+};
 var ERROR = "error (see /loopkit report)";
 var judgeName = (j) => j.judge.kind === "person" ? `your ${rowName(j)}` : rowName(j);
 var dur = (ms) => {
@@ -664,7 +673,7 @@ var shortHash = (h) => h.length > 12 ? `${h.slice(0, 4)}…${h.slice(-4)}` : h;
 var NEED = {
   approve: (version) => ({
     kind: "approve",
-    what: `Approve outcome version ${version}`,
+    what: `Approve ${outcomeName(version)}`,
     command: `loopkit item approve --version ${version}`,
     why: "done is judged against an approved outcome; only a person approves it, an agent cannot",
     path: version,
@@ -734,18 +743,19 @@ var PAGE = {
   skip: "Skip to the done-when lines",
   updated: "Updated {when} UTC",
   brand: BRAND.name,
+  noscript: "This page draws the report with its script, which is off here. The same report as text: loopkit report",
   done: isDone(true),
   notDone: isDone(false),
   approved: approved(true),
   notApproved: approved(false),
   theme: { label: "Switch light or dark", title: "Theme: {theme}. Select to change.", system: "Auto", light: "Light", dark: "Dark" },
-  outcome: "Outcome {version}, {approved}",
+  outcome: "{version}, {approved}",
   workingOn: "Working on {path} {title}",
   etaTitle: "Time left for the work agents can do now",
   meter: "Done-when lines by state",
   filterLines: "Show lines by state",
   all: "All",
-  noJudgement: "no judgement yet",
+  noJudgement: "not judged yet",
   noLines: "No done-when lines yet.",
   judgedBy: "{judge}, {when}",
   needsSub: "Copy the command that answers each item. Open an item to see why.",
@@ -758,7 +768,7 @@ var PAGE = {
   cost: "Cost",
   time: "Time",
   rework: "Rework",
-  agentsSub: "These already count. Overturn any of them with one command.",
+  agentsSub: "These already count toward done. Overturn any of them with one command.",
   noAgents: "No agent decision is waiting to be looked at.",
   overturn: "Overturn",
   decidedBy: "By {by}, {when}",
@@ -1226,7 +1236,7 @@ ${e.hash}`;
     if (bad)
       ignored.push({ at: at(r.id), iteration: its[0]?.iteration.id ?? "", text: `usage ${r.id} by ${r.by.name} corrects ${r.corrects}, which ${bad}: ignored` });
     else
-      withdrawals.push({ id: r.id, corrects: r.corrects, usd: target.costUsd, by: r.by.name, why: why2, at: r.at });
+      withdrawals.push({ id: r.id, corrects: r.corrects, usd: target.costUsd, by: r.by.name, byKind: r.by.kind, why: why2, at: r.at });
   }
   const keeps = (d) => {
     const j = byId.get(d.about);
@@ -1521,7 +1531,7 @@ function numberRows(state) {
     ["Outcome", `${done(n.delivered, n.total)}, ${findings(important(state))}`],
     ["Rework", reworkSaid(n.rework.findingRounds, n.rework.notUsed)],
     ["Time", `${n.hours.toFixed(1)} hours ${sinceFirst(state.done)}`],
-    ["Cost", `${usd(n.costUsd)}, ${costSaid(state.withdrawals.reduce((x, w) => x + w.usd, 0))}`]
+    ["Cost", `${usd(n.costUsd)}, ${costSaid(state.withdrawals)}`]
   ];
 }
 var STATUS = { clean: "delivered", delivered: "delivered", findings: "findings", stale: "stale", unchecked: "unchecked", "not-yet": "not-yet" };
@@ -1938,6 +1948,7 @@ function view(state, records) {
     outcome: {
       item: o.item,
       version: o.id,
+      name: outcomeName(o.id),
       ask: o.ask,
       approved: o.approved,
       done: state.done,
@@ -2030,7 +2041,7 @@ function view(state, records) {
         usd: n.costUsd,
         withdrawnUsd: state.withdrawals.reduce((x, w) => x + w.usd, 0),
         overBound: state.overBound,
-        label: costSaid(state.withdrawals.reduce((x, w) => x + w.usd, 0))
+        label: costSaid(state.withdrawals)
       },
       rework: { findings: n.rework.findingRounds, notUsed: n.rework.notUsed, label: reworkSaid(n.rework.findingRounds, n.rework.notUsed) },
       ...ms !== undefined && { eta: left(ms) }
@@ -3295,7 +3306,7 @@ main{padding-bottom:var(--s4)}
 .st-not-used{color:var(--ink3);background:transparent;box-shadow:inset 0 0 0 1px var(--line2)}
 /* done when */
 .list{list-style:none;margin:0;padding:0}
-.ln{display:grid;grid-template-columns:30px minmax(0,1fr) 124px;gap:var(--s3);align-items:start;padding:4px var(--s4);border-top:1px solid var(--line);color:inherit;font-size:var(--f-sm);line-height:17px}
+.ln{display:grid;grid-template-columns:30px minmax(0,1fr) 152px;gap:var(--s3);align-items:start;padding:4px var(--s4);border-top:1px solid var(--line);color:inherit;font-size:var(--f-sm);line-height:17px}
 .ln .state{line-height:16px}
 .ln:hover{background:var(--hover);text-decoration:none}
 .lid{font-weight:600;color:var(--ink2)}
@@ -3549,6 +3560,11 @@ function pathEl(p) {
 var TERM = {};
 ["check", "model", "person"].forEach(function (k) { TERM[k] = Object.keys(W.terms).filter(function (t) { return t === k || t === k + " review"; })[0] || k; });
 // A judge as a person reads it: its name, and its kind where the name does not already say it ("tests check", "model review").
+// A judge in plain text, named: "model review", "your review", "tests (check)".
+function judgeText(j) {
+  var term = TERM[j.judge.kind] || j.judge.kind;
+  return j.judge.kind === "person" ? j.name : j.name === "review" ? term : j.name + " (" + term + ")";
+}
 function judgeLabel(j) {
   var term = TERM[j.judge.kind] || j.judge.kind;
   return j.judge.kind === "person" ? j.name : j.name === "review" ? term : [j.name + " ", h("span", { "class": "muted" }, term)];
@@ -3645,7 +3661,7 @@ var asked = o.ask.split("\n"), first = asked.shift();
 var hero = h("section", { "class": "hero", id: "outcome", "aria-labelledby": "ask" },
   h("div", { "class": "badges" },
     h("span", { "class": "badge " + (o.done ? "isdone" : "notdone") }, h("span", { "class": "dot" }), cap(o.done ? P.done : P.notDone)),
-    h("a", { "class": "badge", href: "#" + o.version }, fill(P.outcome, { version: o.version, approved: o.approved ? P.approved : P.notApproved })),
+    h("a", { "class": "badge", href: "#" + o.version }, fill(P.outcome, { version: cap(o.name), approved: o.approved ? P.approved : P.notApproved })),
     n.eta ? h("a", { "class": "badge eta", href: "#numbers", title: P.etaTitle }, n.eta) : null,
     openIts.length ? h("a", { "class": "badge work", href: "#" + openIts[0].id, title: openIts[0].id + " " + openIts[0].title },
       fill(P.workingOn, { path: openIts[0].id, title: openIts[0].title })) : null),
@@ -3674,7 +3690,7 @@ function drawLines() {
         h("span", { "class": "lid" }, l.id),
         h("span", null, h("span", { "class": l.cause ? "clamp1" : "clamp2", title: l.text }, l.text),
           l.cause ? h("span", { "class": "cause clamp1", title: W.line.stale.word + ": " + l.cause }, W.line.stale.word + ": " + l.cause) : null),
-        h("span", { "class": "lmeta" }, lineState(l), h("span", { "class": "judge" }, j ? fill(P.judgedBy, { judge: j.name, when: when(j.at) }) : P.noJudgement))));
+        h("span", { "class": "lmeta" }, lineState(l), h("span", { "class": "judge" }, j ? fill(P.judgedBy, { judge: judgeText(j), when: when(j.at) }) : P.noJudgement))));
     })) : h("p", { "class": "empty" }, P.noLines));
   doneWhen.textContent = "";
   while (c.firstChild) doneWhen.appendChild(c.firstChild);
@@ -3735,7 +3751,7 @@ function whereCard() {
   };
   var its = openIts.slice(0, 4).map(function (i) {
     var j = latest(i);
-    return item(P.open, i, j ? fill(P.lastJudged, { status: cap(iterWord(i)), judge: j.name, said: jSaid(j) }) : fill(P.notJudged, { status: cap(iterWord(i)) }));
+    return item(P.open, i, j ? fill(P.lastJudged, { status: cap(iterWord(i)), judge: judgeText(j), said: jSaid(j) }) : fill(P.notJudged, { status: cap(iterWord(i)) }));
   });
   if (closed) its.push(item(P.lastClosed, closed, fill(P.closedDone, { when: when(closed.closed.at), why: closed.closed.why || "" })));
   return card("where", W.title.where, null, openIts.length > 4 ? fill(P.moreOpen, { n: openIts.length - 4 }) : null, null,
@@ -4061,7 +4077,7 @@ function reportPage(view2) {
     `<style>${CSS}</style>`,
     "</head>",
     "<body>",
-    `<div id="app"><noscript><p style="padding:24px">This page draws the report with its inline script. The same report, as text: loopkit report</p></noscript></div>`,
+    `<div id="app"><noscript><p style="padding:24px">${esc(view2.words.page.noscript)}</p></noscript></div>`,
     `<script type="application/json" id="lk-data">${data(view2)}</script>`,
     `<script>${JS}</script>`,
     "</body>",

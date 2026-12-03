@@ -3,7 +3,7 @@ import { statusCause, unpinned, type State, type Status } from "./derive";
 import { authorOf, factsOf, type Author, type Facts } from "./evidence";
 import { baselines, counts, findingsOf, type Actor, type Evidence, type Judgement, type LkRecord, type Says } from "./records";
 import { eta } from "./screen";
-import { costSaid, done, judgeName, left, overturnCommand, overturnDoes, plainReason, reworkSaid, sinceFirst, VOCABULARY, weight, type Need } from "./words";
+import { costSaid, done, outcomeName, judgeName, left, overturnCommand, overturnDoes, plainReason, reworkSaid, sinceFirst, VOCABULARY, weight, type Need } from "./words";
 
 type Who = { kind: Actor["kind"]; name: string };
 export type ViewProvenance = ({ source: string } & Facts) | { source: string; note: string } | "unchecked";
@@ -22,7 +22,8 @@ export type ViewIteration = { id: string; title: string; at: string; by: Who; pa
   judgements: string[]; evidence: string[];   // every one recorded on it, oldest first
   cause?: string };                     // why its status is out of date, in words
 export type View = {
-  outcome: { item: string; version: string; ask: string; approved: boolean; done: boolean; delivered: number; total: number;
+  outcome: { item: string; version: string; name: string; ask: string;   // name: the version as a person reads it, "outcome version 5"
+    approved: boolean; done: boolean; delivered: number; total: number;
     versions: { id: string; at: string; by: Who; approved: boolean; why?: string }[] };   // every version, oldest first
   // per line, the latest model and person judgement per iteration that speak to it since its text was set; `by` decides
   lines: { id: string; text: string; status: State["lines"][number]["status"]; by?: string; judgements: string[]; cause?: string }[];
@@ -71,7 +72,7 @@ export function view(state: State, records: LkRecord[]): View {
   let cost = 0;
   const withdrawn = new Set(state.withdrawals.map(w => w.corrects));
   return {
-    outcome: { item: o.item, version: o.id, ask: o.ask, approved: o.approved, done: state.done, delivered: n.delivered, total: n.total,
+    outcome: { item: o.item, version: o.id, name: outcomeName(o.id), ask: o.ask, approved: o.approved, done: state.done, delivered: n.delivered, total: n.total,
       versions: records.flatMap(r => r.kind === "outcome" ? [{ id: r.id, at: r.at, by: who(r.by), approved: r.approved, ...(r.why !== undefined && { why: r.why }) }] : []) },
     lines: state.lines.map(l => ({ id: l.line.id, text: l.line.text, status: l.status, ...(l.by && { by: l.by }), judgements: l.speak, ...(l.cause && { cause: l.cause }) })),
     iterations: state.iterations.map(it => ({ ...it, i: it.iteration, cause: statusCause(it) })).map(({ i, closed, used, own, status, children, cause }) => ({
@@ -102,7 +103,7 @@ export function view(state: State, records: LkRecord[]): View {
       time: { hours: n.hours, ...(records.length && { from: records[0]!.at, to: new Date(Date.parse(records[0]!.at) + n.hours * 3600000).toISOString() }),
         label: sinceFirst(state.done) },
       cost: { usd: n.costUsd, withdrawnUsd: state.withdrawals.reduce((x, w) => x + w.usd, 0), overBound: state.overBound,
-        label: costSaid(state.withdrawals.reduce((x, w) => x + w.usd, 0)) },
+        label: costSaid(state.withdrawals) },
       rework: { findings: n.rework.findingRounds, notUsed: n.rework.notUsed, label: reworkSaid(n.rework.findingRounds, n.rework.notUsed) },
       ...(ms !== undefined && { eta: left(ms) }) },
     timeline: records.filter(r => !base.has(r.id)).map(r => {

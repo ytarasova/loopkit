@@ -1,4 +1,4 @@
-import { type Close, type Decision, type Evidence, type Iteration, type Judgement, type Line, type LkRecord, type Outcome } from "./records";
+import { type Close, type Decision, type Evidence, type Iteration, type Judgement, type Line, type LkRecord, type Outcome, type Usage } from "./records";
 import { LOST_JUDGES, judgeName, type Need } from "./words";
 export type Status = "clean" | "findings" | "stale" | "unchecked" | "not-yet";
 export type LineState = {
@@ -79,6 +79,7 @@ export type Withdrawal = {
     corrects: string;
     usd: number;
     by: string;
+    byKind: Usage["by"]["kind"];
     why: string;
     at: string;
 };

@@ -339,16 +339,16 @@ test("usage: a withdrawal takes a cost back and is shown with who, why and when"
   const w = (await k.records()).at(-1)!;
   const s = await k.lk.state();
   expect(s.numbers.costUsd).toBeCloseTo(2);
-  expect(s.withdrawals).toEqual([{ id: w.id, corrects: bad.id, usd: 1302.32, by: "fixture-agent", why: "charged the session's earlier spend", at: w.at }]);
+  expect(s.withdrawals).toEqual([{ id: w.id, corrects: bad.id, usd: 1302.32, by: "fixture-agent", byKind: "agent", why: "charged the session's earlier spend", at: w.at }]);
   expect(s.needsYou.join("\n")).not.toContain("A turn was charged");
   // An agent took it back: it counts at once and is listed under Decided by agents, with the command that overturns it.
   const decided = "removes a $1,302.32 charge; why: charged the session's earlier spend; by fixture-agent, 1 Dec 00:00 (1.u3 about 1.u2); loopkit decide 1.u3 overturn --why <text>: overturning it charges $1,302.32 again";
   let md = await k.lk.report("md");
   expect(md.slice(md.indexOf("## Decided by agents"), md.indexOf("## Off course"))).toContain(decided);
   expect(md.slice(md.indexOf("## Decisions"), md.indexOf("## Numbers"))).toContain("(none)");   // shown once
-  expect(md).toEndWith("- Cost: $2.00, model cost recorded, not counting $1,302.32 taken back");   // the removed charge is listed above
+  expect(md).toEndWith("- Cost: $2.00, model cost recorded, not counting $1,302.32 taken back by an agent");   // the removed charge is listed above
   expect(md).not.toContain("withdrawn");
-  expect(await k.lk.report("summary")).toEndWith("- Cost: $2.00, model cost recorded, not counting $1,302.32 taken back");
+  expect(await k.lk.report("summary")).toEndWith("- Cost: $2.00, model cost recorded, not counting $1,302.32 taken back by an agent");
   expect(JSON.parse(await k.lk.report("json")).withdrawals).toEqual(s.withdrawals.map(x => ({ ...x, id: "1.u3", corrects: "1.u2" })));   // the view the page is drawn from, in paths
   expect(await k.lk.brief()).toContain(`- ${decided}`);
   // A person confirms it: it is a decision like any other, under Decisions in the report; no longer recent in the brief.

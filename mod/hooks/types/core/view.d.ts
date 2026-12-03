@@ -77,6 +77,7 @@ export type View = {
     outcome: {
         item: string;
         version: string;
+        name: string;
         ask: string;
         approved: boolean;
         done: boolean;

@@ -62,7 +62,7 @@ test("report: the numbers say what they count, the same in the md report, the su
   const terminal = (await k.lk.screen("report")).blocks.find(b => b.title === "Numbers")!.rows.map(r => `${r.cols![0]}: ${r.text}`);
   for (const text of [await k.lk.report("md"), await k.lk.report("summary"), terminal.join("\n")]) {
     expect(text).toContain(`hours ${W.sinceFirst(false)}`);
-    expect(text).toContain(`Cost: $0.01, ${W.costSaid(0)}`);   // the same words as the page
+    expect(text).toContain(`Cost: $0.01, ${W.costSaid([])}`);   // the same words as the page
     expect(text).not.toContain("so far");
   }
 });

@@ -216,12 +216,20 @@ test.skipIf(!CHROME)("page: visual verification of the worst case: 15 long lines
 
 // Every sentence and label the page shows comes from words.ts (through the view): its script holds no English string
 // of more than two words, and what it draws never says floor, row or stale (Task 10c review).
-test("page: the script writes no sentence of its own: no string literal of three or more words", () => {
+// What a string literal of three or more words looks like, in double quotes, single quotes or backticks.
+const SENTENCE = /[A-Za-z]+ +[A-Za-z]+ +[A-Za-z]+/;
+const LITERALS = /"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\]|\\.)*`/g;
+// Code without its comments ("//" after a space or at the start of a line, and /* */), and without class lists.
+const code = (t: string) => t.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|\s)\/\/.*$/gm, "$1").replace(/"class":\s*"[^"]*"/g, "");
+test("page: the page writes no sentence of its own: no literal of three or more words in its script or its HTML shell", () => {
   const src = readFileSync(join(import.meta.dir, "../../src/adapters/report-page.ts"), "utf8");
-  const js = src.slice(src.indexOf("const JS = String.raw`"), src.indexOf("\n`;", src.indexOf("const JS = String.raw`")));
-  const strings = [...js.replace(/"class":\s*"[^"]*"/g, "").matchAll(/"(?:[^"\\\n]|\\.)*"/g)].map(m => m[0]);   // a class list is not words
-  expect(strings.length).toBeGreaterThan(100);
-  expect(strings.filter(x => /[A-Za-z]{2,} +[A-Za-z]{2,} +[A-Za-z]{2,}/.test(x))).toEqual([]);
+  const css = /const CSS = String\.raw`[\s\S]*?\n`;/.exec(src)![0], js = /const JS = String\.raw`([\s\S]*?)\n`;/.exec(src)!;
+  const shell = src.replace(css, "").replace(js[0], "");                // the module's own code: the HTML shell, the escaping
+  const found = [code(js[1]!), code(shell)].flatMap(t => [...t.matchAll(LITERALS)].map(m => m[0]));
+  expect(found.length).toBeGreaterThan(100);
+  expect(found.filter(x => SENTENCE.test(x))).toEqual([]);
+  // The guard sees each kind of literal and one-letter words: a planted sentence in each is caught.
+  for (const planted of [`"a planted sentence"`, `'a planted sentence'`, "`a planted sentence`"]) expect([...code(`x = ${planted};`).matchAll(LITERALS)].some(m => SENTENCE.test(m[0]))).toBe(true);
 });
 test.skipIf(!CHROME)("page: what it draws for the worst case never says floor, row or stale", async () => {
   const k = await worstCase({ page: reportPage });

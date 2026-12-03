@@ -48,6 +48,8 @@ export const TITLE = { ask: "Ask", done: "Done when", needs: "Needs you", agents
 export const NEEDS_OWNER = "Needs the owner";
 /** Whether the work item is done. */
 export const isDone = (yes: boolean) => yes ? "done" : "not done";
+/** An outcome version as a person names it: "outcome version 5" for the path o5; any other id as it is. */
+export const outcomeName = (id: string) => `outcome version ${/^o\d+$/.test(id) ? id.slice(1) : id}`;
 /** Where an iteration sits, as "Where work is" says it. */
 export const PLACE = { focused: "focused", focusedNext: "focused, next", under: "under", next: "next", also: "also open" } as const;
 
@@ -125,11 +127,16 @@ export const engagedAs = (kind: string, on: string[], mode: keyof typeof MODE) =
 export const verified = (when: string) => `verified ${when}`;
 export const VERIFYING = "verifying…";
 /** Rework as the page says it, in words (owner, 2026-12-02): "88 rounds of findings sent back; 1 approach dropped". */
-export const reworkSaid = (rounds: number, notUsed: number) => `${plural(rounds, "round")} of findings sent back; ${plural(notUsed, "approach", "approaches")} dropped`;
+export const reworkSaid = (rounds: number, notUsed: number) => [...rounds ? [`${plural(rounds, "round")} of findings sent back`] : [],
+  ...notUsed ? [`${plural(notUsed, "approach", "approaches")} dropped`] : []].join("; ") || "none";
 /** What the time counts: from the first record, to done or to now. */
-export const sinceFirst = (isDone: boolean) => isDone ? "from the first record to done" : "since the first record";
+export const sinceFirst = (isDone: boolean) => isDone ? "from the start of work to done" : "since work started";
 /** The cost as the page says it: the model cost recorded, and what was taken back and is not counted. */
-export const costSaid = (takenBack: number) => takenBack ? `model cost recorded, not counting ${usd(takenBack)} taken back` : "model cost recorded";
+export const costSaid = (ws: { usd: number; byKind: string }[]) => {
+  const total = ws.reduce((x, w) => x + w.usd, 0), you = ws.some(w => w.byKind === "person"), them = ws.filter(w => w.byKind !== "person").length;
+  const by = you && them ? `${them > 1 ? "agents" : "an agent"} and you` : you ? "you" : them > 1 ? "agents" : "an agent";
+  return total ? `model cost recorded, not counting ${usd(total)} taken back by ${by}` : "model cost recorded";
+};
 export const ERROR = "error (see /loopkit report)";
 
 /** A judge's name: its row of the blueprint ("review" for the done-when review); a person's as theirs: "your review". */
@@ -283,7 +290,7 @@ const ACCEPT = (hash: string) => `loopkit decide ${SUBJECT} ${acceptBlueprint(ha
 export const shortHash = (h: string) => h.length > 12 ? `${h.slice(0, 4)}…${h.slice(-4)}` : h;
 /** Each kind of Needs you row, in fields and as its sentence. */
 export const NEED = {
-  approve: (version: string): Need => ({ kind: "approve", what: `Approve outcome version ${version}`, command: `loopkit item approve --version ${version}`,
+  approve: (version: string): Need => ({ kind: "approve", what: `Approve ${outcomeName(version)}`, command: `loopkit item approve --version ${version}`,
     why: "done is judged against an approved outcome; only a person approves it, an agent cannot", path: version,
     text: `the outcome is not approved (version ${version}): the owner runs loopkit item approve --version ${version}; an agent cannot` }),
   person: (line: string, text: string): Need => ({ kind: "review", what: `Review ${line} yourself: ${text}`, command: `loopkit review --person --delivered ${line}`,
@@ -327,15 +334,16 @@ export const authorInDoubt = (address: string) => `${address}: who wrote it is i
  */
 export const PAGE = {
   skip: "Skip to the done-when lines", updated: "Updated {when} UTC", brand: BRAND.name,
+  noscript: "This page draws the report with its script, which is off here. The same report as text: loopkit report",
   done: isDone(true), notDone: isDone(false), approved: approved(true), notApproved: approved(false),
   theme: { label: "Switch light or dark", title: "Theme: {theme}. Select to change.", system: "Auto", light: "Light", dark: "Dark" },
-  outcome: "Outcome {version}, {approved}", workingOn: "Working on {path} {title}", etaTitle: "Time left for the work agents can do now",
-  meter: "Done-when lines by state", filterLines: "Show lines by state", all: "All", noJudgement: "no judgement yet", noLines: "No done-when lines yet.",
+  outcome: "{version}, {approved}", workingOn: "Working on {path} {title}", etaTitle: "Time left for the work agents can do now",
+  meter: "Done-when lines by state", filterLines: "Show lines by state", all: "All", noJudgement: "not judged yet", noLines: "No done-when lines yet.",
   judgedBy: "{judge}, {when}",
   needsSub: "Copy the command that answers each item. Open an item to see why.", nothingNeeds: "Nothing needs you",
   nothingNeedsSub: "No approval, decision or change is waiting on you.", opens: "Opens {path}",
   timeLeft: "Time left", etaSub: "For the work agents can do now", noEta: "No estimate yet", cost: "Cost", time: "Time", rework: "Rework",
-  agentsSub: "These already count. Overturn any of them with one command.", noAgents: "No agent decision is waiting to be looked at.",
+  agentsSub: "These already count toward done. Overturn any of them with one command.", noAgents: "No agent decision is waiting to be looked at.",
   overturn: "Overturn", decidedBy: "By {by}, {when}", about: "about {about}", why: "Why: {why}",
   open: "Open", lastClosed: "Last closed", lastJudged: "{status}. Last: {judge}, {said}", notJudged: "{status}. No judgement yet",
   closedDone: "Closed done {when}: {why}", moreOpen: "{n} more open iterations are under What happened.", onlyRoot: "Only the work item itself is open.",

@@ -118,7 +118,7 @@ main{padding-bottom:var(--s4)}
 .st-not-used{color:var(--ink3);background:transparent;box-shadow:inset 0 0 0 1px var(--line2)}
 /* done when */
 .list{list-style:none;margin:0;padding:0}
-.ln{display:grid;grid-template-columns:30px minmax(0,1fr) 124px;gap:var(--s3);align-items:start;padding:4px var(--s4);border-top:1px solid var(--line);color:inherit;font-size:var(--f-sm);line-height:17px}
+.ln{display:grid;grid-template-columns:30px minmax(0,1fr) 152px;gap:var(--s3);align-items:start;padding:4px var(--s4);border-top:1px solid var(--line);color:inherit;font-size:var(--f-sm);line-height:17px}
 .ln .state{line-height:16px}
 .ln:hover{background:var(--hover);text-decoration:none}
 .lid{font-weight:600;color:var(--ink2)}
@@ -376,6 +376,11 @@ function pathEl(p) {
 var TERM = {};
 ["check", "model", "person"].forEach(function (k) { TERM[k] = Object.keys(W.terms).filter(function (t) { return t === k || t === k + " review"; })[0] || k; });
 // A judge as a person reads it: its name, and its kind where the name does not already say it ("tests check", "model review").
+// A judge in plain text, named: "model review", "your review", "tests (check)".
+function judgeText(j) {
+  var term = TERM[j.judge.kind] || j.judge.kind;
+  return j.judge.kind === "person" ? j.name : j.name === "review" ? term : j.name + " (" + term + ")";
+}
 function judgeLabel(j) {
   var term = TERM[j.judge.kind] || j.judge.kind;
   return j.judge.kind === "person" ? j.name : j.name === "review" ? term : [j.name + " ", h("span", { "class": "muted" }, term)];
@@ -472,7 +477,7 @@ var asked = o.ask.split("\n"), first = asked.shift();
 var hero = h("section", { "class": "hero", id: "outcome", "aria-labelledby": "ask" },
   h("div", { "class": "badges" },
     h("span", { "class": "badge " + (o.done ? "isdone" : "notdone") }, h("span", { "class": "dot" }), cap(o.done ? P.done : P.notDone)),
-    h("a", { "class": "badge", href: "#" + o.version }, fill(P.outcome, { version: o.version, approved: o.approved ? P.approved : P.notApproved })),
+    h("a", { "class": "badge", href: "#" + o.version }, fill(P.outcome, { version: cap(o.name), approved: o.approved ? P.approved : P.notApproved })),
     n.eta ? h("a", { "class": "badge eta", href: "#numbers", title: P.etaTitle }, n.eta) : null,
     openIts.length ? h("a", { "class": "badge work", href: "#" + openIts[0].id, title: openIts[0].id + " " + openIts[0].title },
       fill(P.workingOn, { path: openIts[0].id, title: openIts[0].title })) : null),
@@ -501,7 +506,7 @@ function drawLines() {
         h("span", { "class": "lid" }, l.id),
         h("span", null, h("span", { "class": l.cause ? "clamp1" : "clamp2", title: l.text }, l.text),
           l.cause ? h("span", { "class": "cause clamp1", title: W.line.stale.word + ": " + l.cause }, W.line.stale.word + ": " + l.cause) : null),
-        h("span", { "class": "lmeta" }, lineState(l), h("span", { "class": "judge" }, j ? fill(P.judgedBy, { judge: j.name, when: when(j.at) }) : P.noJudgement))));
+        h("span", { "class": "lmeta" }, lineState(l), h("span", { "class": "judge" }, j ? fill(P.judgedBy, { judge: judgeText(j), when: when(j.at) }) : P.noJudgement))));
     })) : h("p", { "class": "empty" }, P.noLines));
   doneWhen.textContent = "";
   while (c.firstChild) doneWhen.appendChild(c.firstChild);
@@ -562,7 +567,7 @@ function whereCard() {
   };
   var its = openIts.slice(0, 4).map(function (i) {
     var j = latest(i);
-    return item(P.open, i, j ? fill(P.lastJudged, { status: cap(iterWord(i)), judge: j.name, said: jSaid(j) }) : fill(P.notJudged, { status: cap(iterWord(i)) }));
+    return item(P.open, i, j ? fill(P.lastJudged, { status: cap(iterWord(i)), judge: judgeText(j), said: jSaid(j) }) : fill(P.notJudged, { status: cap(iterWord(i)) }));
   });
   if (closed) its.push(item(P.lastClosed, closed, fill(P.closedDone, { when: when(closed.closed.at), why: closed.closed.why || "" })));
   return card("where", W.title.where, null, openIts.length > 4 ? fill(P.moreOpen, { n: openIts.length - 4 }) : null, null,
@@ -881,7 +886,7 @@ export function reportPage(view: View): string {
   return ["<!doctype html>", '<html lang="en">', "<head>", '<meta charset="utf-8">',
     '<meta name="viewport" content="width=device-width, initial-scale=1">', '<meta name="color-scheme" content="light dark">',
     `<title>${esc(title)}</title>`, `<style>${CSS}</style>`, "</head>", "<body>",
-    `<div id="app"><noscript><p style="padding:24px">This page draws the report with its inline script. The same report, as text: loopkit report</p></noscript></div>`,
+    `<div id="app"><noscript><p style="padding:24px">${esc(view.words.page.noscript)}</p></noscript></div>`,
     `<script type="application/json" id="lk-data">${data(view)}</script>`,
     `<script>${JS}</script>`, "</body>", "</html>", ""].join("\n");
 }

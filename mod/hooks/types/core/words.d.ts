@@ -63,6 +63,8 @@ export declare const TITLE: {
 export declare const NEEDS_OWNER = "Needs the owner";
 /** Whether the work item is done. */
 export declare const isDone: (yes: boolean) => "done" | "not done";
+/** An outcome version as a person names it: "outcome version 5" for the path o5; any other id as it is. */
+export declare const outcomeName: (id: string) => string;
 /** Where an iteration sits, as "Where work is" says it. */
 export declare const PLACE: {
     readonly focused: "focused";
@@ -157,9 +159,12 @@ export declare const VERIFYING = "verifying\u2026";
 /** Rework as the page says it, in words (owner, 2026-12-02): "88 rounds of findings sent back; 1 approach dropped". */
 export declare const reworkSaid: (rounds: number, notUsed: number) => string;
 /** What the time counts: from the first record, to done or to now. */
-export declare const sinceFirst: (isDone: boolean) => "from the first record to done" | "since the first record";
+export declare const sinceFirst: (isDone: boolean) => "from the start of work to done" | "since work started";
 /** The cost as the page says it: the model cost recorded, and what was taken back and is not counted. */
-export declare const costSaid: (takenBack: number) => string;
+export declare const costSaid: (ws: {
+    usd: number;
+    byKind: string;
+}[]) => string;
 export declare const ERROR = "error (see /loopkit report)";
 /** A judge's name: its row of the blueprint ("review" for the done-when review); a person's as theirs: "your review". */
 export declare const judgeName: (j: Pick<Judgement, "judge">) => string;
@@ -410,6 +415,7 @@ export declare const PAGE: {
     readonly skip: "Skip to the done-when lines";
     readonly updated: "Updated {when} UTC";
     readonly brand: "loopkit";
+    readonly noscript: "This page draws the report with its script, which is off here. The same report as text: loopkit report";
     readonly done: "done" | "not done";
     readonly notDone: "done" | "not done";
     readonly approved: "approved" | "not approved";
@@ -421,13 +427,13 @@ export declare const PAGE: {
         readonly light: "Light";
         readonly dark: "Dark";
     };
-    readonly outcome: "Outcome {version}, {approved}";
+    readonly outcome: "{version}, {approved}";
     readonly workingOn: "Working on {path} {title}";
     readonly etaTitle: "Time left for the work agents can do now";
     readonly meter: "Done-when lines by state";
     readonly filterLines: "Show lines by state";
     readonly all: "All";
-    readonly noJudgement: "no judgement yet";
+    readonly noJudgement: "not judged yet";
     readonly noLines: "No done-when lines yet.";
     readonly judgedBy: "{judge}, {when}";
     readonly needsSub: "Copy the command that answers each item. Open an item to see why.";
@@ -440,7 +446,7 @@ export declare const PAGE: {
     readonly cost: "Cost";
     readonly time: "Time";
     readonly rework: "Rework";
-    readonly agentsSub: "These already count. Overturn any of them with one command.";
+    readonly agentsSub: "These already count toward done. Overturn any of them with one command.";
     readonly noAgents: "No agent decision is waiting to be looked at.";
     readonly overturn: "Overturn";
     readonly decidedBy: "By {by}, {when}";
@@ -654,6 +660,7 @@ export declare const VOCABULARY: {
         readonly skip: "Skip to the done-when lines";
         readonly updated: "Updated {when} UTC";
         readonly brand: "loopkit";
+        readonly noscript: "This page draws the report with its script, which is off here. The same report as text: loopkit report";
         readonly done: "done" | "not done";
         readonly notDone: "done" | "not done";
         readonly approved: "approved" | "not approved";
@@ -665,13 +672,13 @@ export declare const VOCABULARY: {
             readonly light: "Light";
             readonly dark: "Dark";
         };
-        readonly outcome: "Outcome {version}, {approved}";
+        readonly outcome: "{version}, {approved}";
         readonly workingOn: "Working on {path} {title}";
         readonly etaTitle: "Time left for the work agents can do now";
         readonly meter: "Done-when lines by state";
         readonly filterLines: "Show lines by state";
         readonly all: "All";
-        readonly noJudgement: "no judgement yet";
+        readonly noJudgement: "not judged yet";
         readonly noLines: "No done-when lines yet.";
         readonly judgedBy: "{judge}, {when}";
         readonly needsSub: "Copy the command that answers each item. Open an item to see why.";
@@ -684,7 +691,7 @@ export declare const VOCABULARY: {
         readonly cost: "Cost";
         readonly time: "Time";
         readonly rework: "Rework";
-        readonly agentsSub: "These already count. Overturn any of them with one command.";
+        readonly agentsSub: "These already count toward done. Overturn any of them with one command.";
         readonly noAgents: "No agent decision is waiting to be looked at.";
         readonly overturn: "Overturn";
         readonly decidedBy: "By {by}, {when}";

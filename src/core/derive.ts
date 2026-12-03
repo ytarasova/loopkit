@@ -34,7 +34,7 @@ export type State = { outcome: Outcome; lines: LineState[]; iterations: IterStat
  */
 export type OffCourse = { iteration: string; text: string; unasked?: { what: string; found: string; judgement: string } };
 /** A usage record's cost taken back: by the usage record `id`, of the record `corrects`, with who, why and when. */
-export type Withdrawal = { id: string; corrects: string; usd: number; by: string; why: string; at: string };
+export type Withdrawal = { id: string; corrects: string; usd: number; by: string; byKind: Usage["by"]["kind"]; why: string; at: string };
 /** What an agent decided, as Decided by agents lists it: the record (a decision, or a usage record taking a cost back), what it is about, what, why, who, when. */
 // effect: what a person's overturn undoes: a charge (charged again), unasked work kept (back under Off course), or nothing:
 // "line" when it is about a done-when line (the person changes the line back), "none" otherwise.
@@ -184,7 +184,7 @@ export function derive(records: LkRecord[], now: Now): State {
     const bad = target?.kind !== "usage" || target.item !== r.item ? "names no usage record of this item"
       : withdrawals.some(w => w.corrects === target.id) ? "is already withdrawn" : !why ? "has no why" : undefined;
     if (bad) ignored.push({ at: at(r.id), iteration: its[0]?.iteration.id ?? "", text: `usage ${r.id} by ${r.by.name} corrects ${r.corrects}, which ${bad}: ignored` });
-    else withdrawals.push({ id: r.id, corrects: r.corrects, usd: (target as Usage).costUsd, by: r.by.name, why: why!, at: r.at });
+    else withdrawals.push({ id: r.id, corrects: r.corrects, usd: (target as Usage).costUsd, by: r.by.name, byKind: r.by.kind, why: why!, at: r.at });
   }
   // Promise 3 (owner, 2026-12-02): an agent's decision counts once recorded, its author shown, and waits on no one; until a
   // person confirms or overturns it, it is listed under Decided by agents. Not a decision about a standing subject: that
