@@ -1,0 +1,33 @@
+mod/hooks/core.js
+  s_8ed3c9cd94088a::t_4845aadc1398c4 2330,2336,2435,3015,3640,3643-3646
+mod/hooks/loopkit.test.ts
+  s_8ed3c9cd94088a::t_4428444b88f62b 632-638
+mod/hooks/types/core/view.d.ts
+  s_8ed3c9cd94088a::t_f3a93785f17f10 179
+src/core/behalf.ts
+  s_8ed3c9cd94088a::t_2899b651ee0a1b 115-116
+src/core/index.ts
+  s_8ed3c9cd94088a::t_4b5db0e823c9c8 192,194-195
+src/core/view.ts
+  s_8ed3c9cd94088a::t_0faf1b562dbb24 71-72,78,114
+test/core/behalf.test.ts
+  s_8ed3c9cd94088a::t_7cb8dfdf6bb204 89-90,99
+test/core/screen.test.ts
+  s_8ed3c9cd94088a::t_e1f71959cc31c1 8,115
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "132de3791f67fcb5be4e631f36d4adf5c62fa1ba",
+  "prompts": {},
+  "sessions": {
+    "s_8ed3c9cd94088a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a434349741c4389fe",
+        "model": "unknown"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
