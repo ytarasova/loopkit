@@ -67,7 +67,7 @@ export function activeClock(ts: number[]): number[] {
 /** Where the time went: blocks along the time axis (ISO times), and each bucket's total in milliseconds. */
 export type Spending = { blocks: { kind: Spent; from: string; to: string }[]; totals: Record<Spent, number> };
 /**
- * Where the time went, from the records alone (owner, Task 10d), from the first record to done, or to now:
+ * Where the time went, from the records alone (owner, Task 10d), from the earliest record to the latest when done, or to now, whatever the file order:
  * each span in this order (the owner's ruling: waiting means the work was held up on the owner, and work goes on while an
  * outcome waits for approval, Concepts §6):
  * 1. working: a gap between two records, or from the last one to now, of at most 30 minutes (the rule the time left

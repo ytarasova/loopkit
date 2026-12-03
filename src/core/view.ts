@@ -41,7 +41,7 @@ export type View = {
   look: string[];                      // evidence to look at again: stale, judged unpinned, provenance in conflict
   numbers: {
     outcome: { delivered: number; total: number; label: string };
-    time: { hours: number; from?: string; to?: string };   // the wall clock alone, from the first record to done or now
+    time: { hours: number; from?: string; to?: string };   // the wall clock alone, from the earliest record to the latest when done, or to now
     cost: { usd: number; withdrawnUsd: number; overBound: State["overBound"] };   // usd: what counts, each withdrawn charge left out; shown alone, as "Cost"
     rework: { findings: number; notUsed: number; label: string };
     eta?: string };                     // time left as the status line says it ("ETA ~1h50m"); none when unknown or all delivered

@@ -189,8 +189,9 @@ The report page, from the work before this release:
   Markdown report, the brief and the summary, so no link,
   image or markup in a PR body comes from it, and in quotes inside a sentence on the page. Control, bidi and other
   invisible characters are taken out everywhere, output piped to a program included; `report --json` and the view hold plain,
-  cleaned strings, record text in a sentence in quotes. The type checker holds it: record text has a type
-  that only its escaper prints. A record whose author is not an agent, a person or loopkit, or whose name is not a name
+  cleaned strings, record text in a sentence in quotes. Record text has its own type, so the type checker
+  refuses it where a plain string is wanted; `String()`, `JSON.stringify` and `join` can still turn it into one, and
+  a lint rule that refuses them is planned for the next iteration. A record whose author is not an agent, a person or loopkit, or whose name is not a name
   (letters, digits, spaces and `- ' . _`, at most 64), is unreadable; `decide` refuses a subject the reader would refuse,
   saying why, and a `LOOPKIT_NAME` of another shape is refused before anything is recorded.
   The reader checks every field of every kind against one schema: each value of a closed set (a status, a severity,
