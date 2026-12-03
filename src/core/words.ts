@@ -337,7 +337,7 @@ const ACCEPT = (hash: string) => SAFE.hash(hash) ? run`loopkit decide blueprint 
 /** The same command with the hash left for the person to fill, said in a why, never copied. */
 const ACCEPT_ANY = run`loopkit decide blueprint accept:<hash> --why <text>`;
 /** A Needs you item's command, only when every token in it checked out; else its why says so. */
-const withCommand = (n: Omit<Need, "command">, command: string | undefined): Need =>
+const withCommand = (n: Omit<Need, "command">, command: string | undefined): Need => command === "" ? n :   // "": none to give, nothing wrong
   command ? { ...n, command } : { ...n, why: `${n.why}; ${MALFORMED}` };
 /** A long hash as one plain line names it, shortened in the middle: "8d68…f344"; the command carries it whole. */
 export const shortHash = (h: string) => h.length > 12 ? `${h.slice(0, 4)}…${h.slice(-4)}` : h;
@@ -367,7 +367,7 @@ export const NEED = {
     why: `the working blueprint differs from the blueprint in use (${what}); until a person accepts it, its modules give feedback that counts for nothing${accepted ? `; the one in use was ${acceptedAt(accepted)}` : ""}`,
     text: blueprintDiffers(what, hash, accepted) }, ACCEPT(hash)),
   changed: (hash?: string): Need => withCommand({ kind: "blueprint", what: `Accept the changed blueprint${hash ? ` (hash ${shortHash(hash)})` : ""}`,
-    why: "the blueprint changed; it takes effect once a person accepts it", text: BLUEPRINT_CHANGED }, hash === undefined ? undefined : ACCEPT(hash)),
+    why: "the blueprint changed; it takes effect once a person accepts it", text: BLUEPRINT_CHANGED }, hash === undefined ? "" : ACCEPT(hash)),   // no hash known: no command, and nothing malformed
   unreadable: (n: number): Need => ({ kind: "records", what: `${plural(n, "record")} cannot be read`, why: "they are in a shape this loopkit cannot read, so it leaves them out of everything it shows",
     text: `${n} unreadable records` }),
   charge: (id: string, charged: number, limit: number): Need => ({ kind: "charge", what: `Check a turn charged ${usd(charged)}`, why: `more than the ${usd(limit)} limit a turn may cost`,

@@ -72,7 +72,7 @@ const kinds = ["outcome", "iteration", "close", "evidence", "judgement", "decisi
 /** A stored id as newId makes it, whole; the first records had no random part. */
 export const ID = /^[oiecjdu]-[a-z0-9]+-\d+(?:-[a-z0-9]{2})?$/;
 /** A done-when line's id, and a work item's id (slug(ask)-<4 base36>, or a slug given with --id). */
-const LINE_ID = /^d\d+$/, ITEM = /^[a-z0-9][a-z0-9-]{0,63}$/;
+const LINE_ID = /^d\d+$/, ITEM = /^[\w-][\w.-]*$/;   // the same rule the store adapter keeps an item by
 /** What a decision may be about besides a record or a line: a subject in words, with no shell or control character. */
 const SUBJECT_WORDS = /^[A-Za-z0-9][A-Za-z0-9 ._'-]{0,79}$/;
 /** A reference to a record: its stored id, a path, or a done-when line. */

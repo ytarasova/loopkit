@@ -31,7 +31,7 @@ var STANDING = ["blueprint", "store", "identity", "approval"];
 var kinds = ["outcome", "iteration", "close", "evidence", "judgement", "decision", "usage"];
 var ID = /^[oiecjdu]-[a-z0-9]+-\d+(?:-[a-z0-9]{2})?$/;
 var LINE_ID = /^d\d+$/;
-var ITEM = /^[a-z0-9][a-z0-9-]{0,63}$/;
+var ITEM = /^[\w-][\w.-]*$/;
 var SUBJECT_WORDS = /^[A-Za-z0-9][A-Za-z0-9 ._'-]{0,79}$/;
 var ref = (x) => typeof x === "string" && (ID.test(x) || PATH.test(x) || LINE_ID.test(x));
 var refs = (x) => Array.isArray(x) && x.every(ref);
@@ -733,7 +733,7 @@ var SAFE = {
 var MALFORMED = "its text is malformed, so there is no command to copy; read it, then answer it from your own terminal";
 var ACCEPT = (hash) => SAFE.hash(hash) ? run`loopkit decide blueprint accept:${hash} --why <text>` : undefined;
 var ACCEPT_ANY = run`loopkit decide blueprint accept:<hash> --why <text>`;
-var withCommand = (n, command) => command ? { ...n, command } : { ...n, why: `${n.why}; ${MALFORMED}` };
+var withCommand = (n, command) => command === "" ? n : command ? { ...n, command } : { ...n, why: `${n.why}; ${MALFORMED}` };
 var shortHash = (h) => h.length > 12 ? `${h.slice(0, 4)}…${h.slice(-4)}` : h;
 var NEED = {
   approve: (version) => {
@@ -786,7 +786,7 @@ var NEED = {
     what: `Accept the changed blueprint${hash ? ` (hash ${shortHash(hash)})` : ""}`,
     why: "the blueprint changed; it takes effect once a person accepts it",
     text: BLUEPRINT_CHANGED
-  }, hash === undefined ? undefined : ACCEPT(hash)),
+  }, hash === undefined ? "" : ACCEPT(hash)),
   unreadable: (n) => ({
     kind: "records",
     what: `${plural(n, "record")} cannot be read`,
