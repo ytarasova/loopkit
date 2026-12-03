@@ -36,7 +36,7 @@ test("said: fit cuts a line to its length as Markdown shows it, the code span cl
   expect(fit("short", 240)).toBe("short");
 });
 
-const FLAGS ="--ignoreConfig --noEmit --strict --noUncheckedIndexedAccess --target ESNext --module ESNext --moduleResolution bundler --types bun --skipLibCheck";
+const FLAGS = "--ignoreConfig --noEmit --strict --noUncheckedIndexedAccess --target ESNext --module ESNext --moduleResolution bundler --types bun --skipLibCheck";
 const tsc = (file: string) => Bun.spawnSync(["sh", "-c", `node_modules/.bin/tsc ${FLAGS} ${file}`]);
 test("said: passing a Said where a plain string is wanted does not compile (test/core/said-types.ts)", () => {
   // Every expect-error line of the fixture fails to compile, so the fixture compiles clean.

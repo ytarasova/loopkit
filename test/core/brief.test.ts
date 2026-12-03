@@ -158,6 +158,14 @@ test("brief: a focused iteration closed not used, and the close itself, say so i
   expect(text).not.toMatch(/(?<![-\w])not-used\b/);
 });
 
+test("brief: every line of record text is at most 240 characters as Markdown shows it, the heading's ask included", async () => {
+  const k = kit();
+  await k.lk.newItem(`${"a".repeat(400)} \`x\`\n${"b".repeat(400)}`, [`${"c".repeat(400)} \`y\``]);
+  const [heading, ...rest] = (await k.lk.brief()).split("\n");
+  expect(heading!.length).toBeLessThanOrEqual("# ".length + 240 + ": not done".length);   // the ask's first line, cut, under its mark and before its status
+  expect(rest.filter(l => l.length > "- ".length + 240)).toEqual([]);   // a list mark, then the item cut to 240
+});
+
 test("brief: a blank line of the ask shows as a blank line, never an empty quote, as item show and the report show it", async () => {
   const k = kit();
   await k.lk.newItem("Ship the thing\n\nand more", ["one"]);

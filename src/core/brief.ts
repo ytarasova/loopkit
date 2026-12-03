@@ -122,7 +122,7 @@ export function brief(state: State, records: LkRecord[], focused?: string): stri
   const offIts = new Set(state.offCourse.slice(C.offCourse).map(x => x.iteration)).size;
   const asked = linesOf(o.ask);
   const sections: Record<typeof BRIEF_ORDER[number], string[]> = {
-    ask: [`## ${TITLE.ask}`, ...asked.slice(0, C.ask).map(l => blank(l) ? "" : quoted(reword(l, s => s.slice(0, 240)))), ...(asked.length > C.ask ? ["… (loopkit item show)"] : [])],
+    ask: [`## ${TITLE.ask}`, ...asked.slice(0, C.ask).map(l => blank(l) ? "" : one(quoted(l))), ...(asked.length > C.ask ? ["… (loopkit item show)"] : [])],
     done: [`## ${TITLE.done}`, ...list(state.lines.map(l => `${l.line.id} ${quoted(l.line.text)}: ${lineWord(l.status, l.cause)}`), C.done, "loopkit trace")],
     needs: [`## ${NEEDS_OWNER}`, ...nestedList(state.needsYou, C.needs, REPORT)],
     agents: [`## ${TITLE.agents}, newest first`, ...nestedList(agentLines(state), C.agents, REPORT)],
@@ -138,7 +138,7 @@ export function brief(state: State, records: LkRecord[], focused?: string): stri
     continue: [`## ${TITLE.continue}`, ...CONTINUE.map(([c, t]) => `${c.padEnd(40)}${t}`)],
   };
   return inMarkdown([
-    `# ${quoted(asked[0]!)}: ${isDone(state.done)}`,
+    `# ${one(quoted(asked[0]!))}: ${isDone(state.done)}`,
     `item ${o.item}, outcome version ${o.id}, ${approved(o.approved)}; ${done(state.numbers.delivered, state.numbers.total)}, ${findingsWord(important(state))}`,
     ...BRIEF_ORDER.flatMap(k => ["", ...sections[k]]),
   ].join("\n"));
