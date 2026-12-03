@@ -3,7 +3,7 @@ import { lineWord, trace, type State } from "./derive";
 import type { LkRecord } from "./records";
 import { numberRows, progress } from "./screen";
 import { view } from "./view";
-import { blank, inMarkdown, lines as linesOf, plain, quoted } from "./said";
+import { blank, fit, inMarkdown, lines as linesOf, plain, quoted } from "./said";
 import { approved, decisionLine, done, NOT_ACCEPTED, TITLE } from "./words";
 
 type Item = { text: string; depth: number };
@@ -14,16 +14,8 @@ const one = (text: string) => text.replace(/\s*\n\s*/g, " / ");
 const flat = (xs: string[]): Item[] => xs.map(text => ({ text: one(text), depth: 0 }));
 /** Items whose second line (a command, or text quoted from a record) goes on its own line, under the first. */
 const nested = (xs: string[]): Item[] => xs.flatMap(text => text.split("\n").map((t, k) => ({ text: one(t), depth: k ? 1 : 0 })));
-/**
- * At most 240 characters as the summary prints each line, its record text in code spans: a line cut inside record text
- * still closes its span (said.ts), so the cut is measured after the spans are drawn.
- */
-const short = (t: string) => {
-  let n = 239;
-  if (inMarkdown(t).length <= 240) return t;
-  while (n > 0 && inMarkdown(`${t.slice(0, n)}…`).length > 240) n--;
-  return `${t.slice(0, n)}…`;
-};
+/** At most 240 characters, as the summary prints each line, its record text drawn (said.ts fit). */
+const short = (t: string) => fit(t, 240);
 
 /** Every section, in full, in its fixed order. */
 function sections(state: State, records: LkRecord[]): Section[] {

@@ -31,6 +31,11 @@ export declare const plain: (text: string) => string;
  * backtick longer than the longest run inside, padded with a space where the text starts or ends with one.
  */
 export declare const inMarkdown: (text: string) => string;
+/**
+ * A line of loopkit's words at most `n` characters once its record text is drawn as Markdown: a cut inside record text
+ * still closes its code span, so the cut is measured after the spans are drawn.
+ */
+export declare const fit: (t: string, n: number) => string;
 /** Record text read where it is matched, parsed or counted, never shown: the string as read. */
 export declare const raw: (x: Said) => string;
 /** Record text, each line its own (an ask in lines). */

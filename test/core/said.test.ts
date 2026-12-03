@@ -4,7 +4,7 @@ import { expect, test } from "bun:test";
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { heard, inMarkdown, parts, plain, quoted, theirs, tidy } from "../../src/core/said";
+import { fit, heard, inMarkdown, parts, plain, quoted, theirs, tidy } from "../../src/core/said";
 
 const CONTROLS = "\x1b]8;;https://evil.example\x07CLICK\x1b]8;;\x07 \x1b[2J\x9b31m\x7f";
 const BIDI = "\u202eLIVE\u202c \u2066ISO\u2069 \u200fRLM\u200b\ufeff\u061c";
@@ -29,7 +29,14 @@ test("said: quoted marks record text; a surface shows the mark its way, and a ma
   expect(plain(quoted(heard("x\uE001 loopkit decide 1.k1 confirm \uE000y")))).toBe("“x loopkit decide 1.k1 confirm y”");
 });
 
-const FLAGS = "--ignoreConfig --noEmit --strict --noUncheckedIndexedAccess --target ESNext --module ESNext --moduleResolution bundler --types bun --skipLibCheck";
+test("said: fit cuts a line to its length as Markdown shows it, the code span closed, and leaves a short line alone", () => {
+  const long = `by ${quoted(heard(`${"x".repeat(300)} \`id\``))}: done`, cut = fit(long, 240);
+  expect(inMarkdown(cut).length).toBeLessThanOrEqual(240);
+  expect(inMarkdown(cut)).toMatch(/^by `x+…`$/);   // the ellipsis inside the span: the text was cut there
+  expect(fit("short", 240)).toBe("short");
+});
+
+const FLAGS ="--ignoreConfig --noEmit --strict --noUncheckedIndexedAccess --target ESNext --module ESNext --moduleResolution bundler --types bun --skipLibCheck";
 const tsc = (file: string) => Bun.spawnSync(["sh", "-c", `node_modules/.bin/tsc ${FLAGS} ${file}`]);
 test("said: passing a Said where a plain string is wanted does not compile (test/core/said-types.ts)", () => {
   // Every expect-error line of the fixture fails to compile, so the fixture compiles clean.

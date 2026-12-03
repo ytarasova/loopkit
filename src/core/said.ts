@@ -42,6 +42,17 @@ export const inMarkdown = (text: string) => theirs(text, t => {
   return `${fence}${pad}${t}${pad}${fence}`;
 });
 
+/**
+ * A line of loopkit's words at most `n` characters once its record text is drawn as Markdown: a cut inside record text
+ * still closes its code span, so the cut is measured after the spans are drawn.
+ */
+export const fit = (t: string, n: number) => {
+  if (inMarkdown(t).length <= n) return t;
+  let k = n - 1;
+  while (k > 0 && inMarkdown(`${t.slice(0, k)}…`).length > n) k--;
+  return `${t.slice(0, k)}…`;
+};
+
 /** Record text read where it is matched, parsed or counted, never shown: the string as read. */
 export const raw = (x: Said): string => x as unknown as string;
 /** Record text, each line its own (an ask in lines). */

@@ -1,14 +1,11 @@
 import { important, iterWord, judge, lineWord, type IterState, type State } from "./derive";
 import { authorOf } from "./evidence";
-import { blank, inMarkdown, lines as linesOf, quoted, reword, type Said } from "./said";
+import { blank, fit, inMarkdown, lines as linesOf, quoted, reword, type Said } from "./said";
 import { counts, findingsOf, rowName, type Evidence, type Judgement, type LkRecord } from "./records";
 import { NO_VERDICT, iterStartCommand, said, approved, closedAs, decidedByAgent, decisionLine, done, findings as findingsWord, isDone, LINE, NEEDS_OWNER, plainReason, removedCharge, TITLE, VERIFIED, weight, withCause, judgedMoving, authorInDoubt } from "./words";
 
-/** One line, at most 240 characters. */
-const one = (s: string) => {
-  const t = s.replace(/\s*\n\s*/g, " / ").trim();
-  return t.length > 240 ? `${t.slice(0, 239)}…` : t;
-};
+/** One line, at most 240 characters with its record text drawn (said.ts fit). */
+const one = (s: string) => fit(s.replace(/\s*\n\s*/g, " / ").trim(), 240);
 const REPORT = "loopkit report";
 /** A withdrawal as the report, the brief and the terminal show it: a removed charge. */
 export const withdrew = removedCharge;

@@ -27,6 +27,14 @@ var inMarkdown = (text) => theirs(text, (t) => {
   const fence = "`".repeat(Math.max(0, ...(t.match(/`+/g) ?? []).map((r) => r.length)) + 1), pad = /^`|`$/.test(t) ? " " : "";
   return `${fence}${pad}${t}${pad}${fence}`;
 });
+var fit = (t, n) => {
+  if (inMarkdown(t).length <= n)
+    return t;
+  let k = n - 1;
+  while (k > 0 && inMarkdown(`${t.slice(0, k)}…`).length > n)
+    k--;
+  return `${t.slice(0, k)}…`;
+};
 var raw = (x) => x;
 var lines = (x) => raw(x).split(`
 `);
@@ -1527,10 +1535,7 @@ function trace(state, records) {
 }
 
 // src/core/brief.ts
-var one = (s) => {
-  const t = s.replace(/\s*\n\s*/g, " / ").trim();
-  return t.length > 240 ? `${t.slice(0, 239)}…` : t;
-};
+var one = (s) => fit(s.replace(/\s*\n\s*/g, " / ").trim(), 240);
 var REPORT = "loopkit report";
 var withdrew = removedCharge;
 var list = (items, n, more) => !items.length ? ["(none)"] : [...items.slice(0, n).map((i) => `- ${one(i)}`), ...items.length > n ? [`- … ${items.length - n} more: ${more}`] : []];
@@ -2188,14 +2193,7 @@ var one3 = (text2) => text2.replace(/\s*\n\s*/g, " / ");
 var flat = (xs) => xs.map((text2) => ({ text: one3(text2), depth: 0 }));
 var nested = (xs) => xs.flatMap((text2) => text2.split(`
 `).map((t, k) => ({ text: one3(t), depth: k ? 1 : 0 })));
-var short = (t) => {
-  let n = 239;
-  if (inMarkdown(t).length <= 240)
-    return t;
-  while (n > 0 && inMarkdown(`${t.slice(0, n)}…`).length > 240)
-    n--;
-  return `${t.slice(0, n)}…`;
-};
+var short = (t) => fit(t, 240);
 function sections2(state, records) {
   const { outcome: o, numbers: n } = state, { findings: findings2, look } = attention(state, records);
   const pos = new Map(records.map((r, i) => [r.id, i])), listed2 = decidedIds(state);
