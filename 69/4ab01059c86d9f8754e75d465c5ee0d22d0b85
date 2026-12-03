@@ -1,0 +1,123 @@
+test/core/behalf.test.ts
+  s_92506c86bcef8d::t_091f5de8a52bfa 87-89,91
+  s_92506c86bcef8d::t_299e71deb45cbc 109-113,115-116,118-119
+  s_92506c86bcef8d::t_44700230a95144 347-348
+  s_92506c86bcef8d::t_27b1ab3e11b4c2 82-86,90,92-108
+  s_92506c86bcef8d::t_f4e64715bb4b13 114
+  s_92506c86bcef8d::t_ee08bdea06e513 117
+  s_92506c86bcef8d::t_6453802cf37ed9 165
+src/core/behalf.ts
+  s_92506c86bcef8d::t_bb5deeb1afbcdd 10-11
+  s_92506c86bcef8d::t_7c8ce5520f828c 130-131
+  s_92506c86bcef8d::t_69c9ec1f4975c9 150-159,162
+  s_92506c86bcef8d::t_3647b1933bc63f 110-117
+  s_92506c86bcef8d::t_092ab83531e9b3 120-122
+  s_92506c86bcef8d::t_78f39b5a7ec5c4 237-238
+  s_92506c86bcef8d::t_a6726540a3fc70 129
+  s_92506c86bcef8d::t_3baec9cb4d692a 161,165-167,169
+  s_f187997ea7e7ae::t_369699eb826e6d 109
+mod/types/index.d.ts
+  s_92506c86bcef8d::t_a129a0f64ce0e2 15-17,23-24
+src/core/blueprint.ts
+  s_92506c86bcef8d::t_02c0f8a23409fd 2
+  s_92506c86bcef8d::t_3aef2ee046b596 191-192
+  s_92506c86bcef8d::t_f3527819d78525 133
+  s_92506c86bcef8d::t_70da97bd6d6e26 185-186,188-190,193
+test/adapters/terminal.test.ts
+  s_92506c86bcef8d::t_6d9c23ae64f7fd 76-103
+  s_108aef20073ee5::t_c858a3699c97f1 75
+README.md
+  s_92506c86bcef8d::t_fac13725bcbbba 233-238,242-248
+  s_108aef20073ee5::t_7a1c6430c1abe1 249
+src/core/screen.ts
+  s_92506c86bcef8d::t_230f2ffde7557e 10
+  s_92506c86bcef8d::t_5166129b77244c 391-394
+  s_92506c86bcef8d::t_792d44a92eb74a 331-334,336-337,339-340
+  s_92506c86bcef8d::t_acd038c6ac0cd6 45-46
+  s_92506c86bcef8d::t_f05fb9733bcce8 251
+  s_92506c86bcef8d::t_e42857e9cbfca8 348-381
+  s_92506c86bcef8d::t_d21b3e49ebdf83 400,403,405
+CHANGELOG.md
+  s_92506c86bcef8d::t_ac45be601f9502 8-22
+mod/hooks/loopkit.test.ts
+  s_92506c86bcef8d::t_de6c13e42825c4 604-687
+  s_92506c86bcef8d::t_e48b7b9738eba2 93-95
+  s_92506c86bcef8d::t_b16b5e24d24ca5 102
+src/core/view.ts
+  s_92506c86bcef8d::t_58e8d2cb4feccd 77
+src/core/derive.ts
+  s_92506c86bcef8d::t_14b7db825b2c15 30-31
+  s_92506c86bcef8d::t_a3a084b2c1ac6f 51
+  s_92506c86bcef8d::t_da1ab150bd164e 365
+src/adapters/terminal.ts
+  s_92506c86bcef8d::t_9cbe074cbd8e06 171-172
+  s_92506c86bcef8d::t_e35fa0f91a5c93 178-181,185-187
+  s_92506c86bcef8d::t_31d65232769f3b 198-200
+  s_92506c86bcef8d::t_49aad0fc8b5c46 207-213
+test/core/screen.test.ts
+  s_92506c86bcef8d::t_bbdefb106de122 5-7
+  s_92506c86bcef8d::t_db5500a345f10b 38
+  s_92506c86bcef8d::t_0d5a2e4b36591c 102-141
+  s_92506c86bcef8d::t_affddf4aa109ff 94
+src/core/index.ts
+  s_92506c86bcef8d::t_4c7c3569da4ca5 2
+  s_92506c86bcef8d::t_262b8d1f0fa121 131
+  s_92506c86bcef8d::t_ff0e21a3faaa4a 199,202
+  s_92506c86bcef8d::t_28bebdebe100dd 208,210
+  s_92506c86bcef8d::t_571c854ae27860 108-110
+  s_92506c86bcef8d::t_3b34bdc8d8e7ac 217-218
+src/core/words.ts
+  s_92506c86bcef8d::t_b5a4baad313f93 185-194
+  s_92506c86bcef8d::t_6c9718f34c289d 421-441
+  s_92506c86bcef8d::t_6b00d0878a4336 181,183,195-196
+mod/hooks/host.ts
+  s_92506c86bcef8d::t_f5a937edd7d8e5 2,4,77,79,83-130,242-256,274,294-297,326,328,348
+mod/hooks/loopkit.ts
+  s_92506c86bcef8d::t_1ea68c83112914 2,4,25-26,28,44,47-50,129
+mod/hooks/core.js
+  s_92506c86bcef8d::t_ba863263277800 548,584,587,596,598,620,622,755,757,759-764,899-914,1688,2116,2207-2208,2210,2212,2221-2239,2241-2243,2248,2253,2255,2336,2661,2663-2681,3015-3016,3022-3023,3039-3043,3045-3046,3050-3054,3056,3112-3117,3284,3289,3358,3552-3554,3576,3649,3651,3658,3660,3667-3668,3830-3831,3835-3840,3853,3858-3863
+mod/hooks/types/adapters/terminal.d.ts
+  s_92506c86bcef8d::t_5cbc5aa845d418 49-50
+mod/hooks/types/core/behalf.d.ts
+  s_92506c86bcef8d::t_0259a628b20896 4,27-29,40-41,49
+mod/hooks/types/core/blueprint.d.ts
+  s_92506c86bcef8d::t_a4fce2573f200b 62
+mod/hooks/types/core/derive.d.ts
+  s_92506c86bcef8d::t_4b4deed47bf478 52,113
+mod/hooks/types/core/screen.d.ts
+  s_92506c86bcef8d::t_c10697001ebd48 5,59,103-106,108-117,125
+mod/hooks/types/core/words.d.ts
+  s_92506c86bcef8d::t_1aa55757945154 199-210,483-501
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "694ab01059c86d9f8754e75d465c5ee0d22d0b85",
+  "prompts": {},
+  "sessions": {
+    "s_108aef20073ee5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e6a4afed-1ffe-45b1-9f96-072c77ca7841",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    },
+    "s_92506c86bcef8d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c6473c54-1d84-46bc-a39f-21c91d3abab8",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    },
+    "s_f187997ea7e7ae": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "be929b1b-c26b-41ac-b907-6fa5ce683986",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
