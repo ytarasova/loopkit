@@ -302,7 +302,8 @@ the evidence with who wrote it, the decisions, what went off course, and four nu
   address or note, the ask) is shown as theirs, never as loopkit's own words: dim and in quotes at the terminal and on
   the status line, in a code span in the Markdown report, the brief and the summary (so nothing in it becomes a link,
   an image or markup in a PR body), and in quotes inside a sentence on the page. Control, bidi and other invisible
-  characters are taken out of it everywhere, a pipe included. A command to run or copy never holds it.
+  characters are taken out of it everywhere, output piped to a program included (`--json` shows it in quotes there).
+  A command to run or copy never holds it.
 - "Out of date" means what a judgement judged moved since, and it always says why: "out of date: the work changed
   since it was reviewed", "new work was added since it was reviewed", "evidence it reviewed is gone".
 - The numbers say what they count: Time is since work started (to done, once done); Cost is the model cost

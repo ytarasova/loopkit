@@ -187,7 +187,7 @@ The report page, from the work before this release:
   who acted, findings, evidence addresses and notes, the ask) is shown as theirs on every surface: dim and in quotes at
   the terminal and on the status line, in a code span in the Markdown report, the brief and the summary, so no link,
   image or markup in a PR body comes from it, and in quotes inside a sentence on the page. Control, bidi and other
-  invisible characters are taken out everywhere, a pipe included. The type checker holds it: record text has a type
+  invisible characters are taken out everywhere, output piped to a program included. The type checker holds it: record text has a type
   that only its escaper prints. A record whose author is not an agent, a person or loopkit, or whose name is not a name
   (letters, digits, spaces and `- ' . _`, at most 64), is unreadable; `decide` refuses a subject the reader would refuse,
   saying why, and a `LOOPKIT_NAME` of another shape is refused before anything is recorded.
