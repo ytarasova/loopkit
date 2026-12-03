@@ -130,8 +130,8 @@ export const reworkSaid = (rounds: number, notUsed: number) => `${plural(rounds,
 export const sinceFirst = (isDone: boolean) => isDone ? "from the first record to done" : "since the first record";
 /** Said beside the cost: it is what was recorded; costSaid says so in full where there is room. */
 export const RECORDED = "recorded";
-/** The cost as the page says it: the model cost so far, and what was taken back and is not counted. */
-export const costSaid = (takenBack: number) => takenBack ? `model cost so far, not counting ${usd(takenBack)} taken back` : "model cost so far";
+/** The cost as the page says it: the model cost recorded, and what was taken back and is not counted. */
+export const costSaid = (takenBack: number) => takenBack ? `model cost recorded, not counting ${usd(takenBack)} taken back` : "model cost recorded";
 export const ERROR = "error (see /loopkit report)";
 
 /** A judge's name: its row of the blueprint ("review" for the done-when review); a person's as theirs: "your review". */

@@ -126,7 +126,7 @@ test("view: the four numbers say what they count, and the timeline adds up the c
   expect(v.numbers.time.label).toBe("since the first record");
   expect(v.numbers.time.from).toBe(records[0]!.at);
   expect(v.numbers.cost.usd).toBeCloseTo(0.03);             // three model reviews, the close's among them
-  expect(v.numbers.cost.label).toBe("model cost so far");
+  expect(v.numbers.cost.label).toBe("model cost recorded");
   expect(v.numbers.rework).toMatchObject({ findings: 1, notUsed: 1, label: reworkSaid(1, 1) });
   expect(reworkSaid(88, 1)).toBe("88 rounds of findings sent back; 1 approach dropped");
   expect(v.timeline.length).toBe(records.length);

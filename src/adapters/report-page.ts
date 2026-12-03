@@ -378,7 +378,7 @@ var TERM = {};
 // A judge as a person reads it: its name, and its kind where the name does not already say it ("tests check", "model review").
 function judgeLabel(j) {
   var term = TERM[j.judge.kind] || j.judge.kind;
-  return j.name.indexOf("review") >= 0 ? (j.judge.kind === "person" ? j.name : term) : [j.name + " ", h("span", { "class": "muted" }, term)];
+  return j.judge.kind === "person" ? j.name : j.name === "review" ? term : [j.name + " ", h("span", { "class": "muted" }, term)];
 }
 function lineState(l) {
   return h("span", { "class": "state st-" + l.status, title: l.cause ? W.line[l.status].word + ": " + l.cause : null }, W.line[l.status].mark + " " + W.line[l.status].word);

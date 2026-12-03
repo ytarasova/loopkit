@@ -562,7 +562,7 @@ var VERIFYING = "verifying…";
 var reworkSaid = (rounds, notUsed) => `${plural(rounds, "round")} of findings sent back; ${plural(notUsed, "approach", "approaches")} dropped`;
 var sinceFirst = (isDone2) => isDone2 ? "from the first record to done" : "since the first record";
 var RECORDED = "recorded";
-var costSaid = (takenBack) => takenBack ? `model cost so far, not counting ${usd(takenBack)} taken back` : "model cost so far";
+var costSaid = (takenBack) => takenBack ? `model cost recorded, not counting ${usd(takenBack)} taken back` : "model cost recorded";
 var ERROR = "error (see /loopkit report)";
 var judgeName = (j) => j.judge.kind === "person" ? `your ${rowName(j)}` : rowName(j);
 var dur = (ms) => {
@@ -1523,7 +1523,7 @@ function numberRows(state) {
     ["Outcome", `${done(n.delivered, n.total)}, ${findings(important(state))}`],
     ["Rework", reworkSaid(n.rework.findingRounds, n.rework.notUsed)],
     ["Time", `${n.hours.toFixed(1)} hours ${sinceFirst(state.done)}`],
-    ["Cost", `${usd(n.costUsd)} ${RECORDED}`]
+    ["Cost", `${usd(n.costUsd)}, ${costSaid(state.withdrawals.reduce((x, w) => x + w.usd, 0))}`]
   ];
 }
 var STATUS = { clean: "delivered", delivered: "delivered", findings: "findings", stale: "stale", unchecked: "unchecked", "not-yet": "not-yet" };
@@ -3553,7 +3553,7 @@ var TERM = {};
 // A judge as a person reads it: its name, and its kind where the name does not already say it ("tests check", "model review").
 function judgeLabel(j) {
   var term = TERM[j.judge.kind] || j.judge.kind;
-  return j.name.indexOf("review") >= 0 ? (j.judge.kind === "person" ? j.name : term) : [j.name + " ", h("span", { "class": "muted" }, term)];
+  return j.judge.kind === "person" ? j.name : j.name === "review" ? term : [j.name + " ", h("span", { "class": "muted" }, term)];
 }
 function lineState(l) {
   return h("span", { "class": "state st-" + l.status, title: l.cause ? W.line[l.status].word + ": " + l.cause : null }, W.line[l.status].mark + " " + W.line[l.status].word);

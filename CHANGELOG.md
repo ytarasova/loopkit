@@ -176,7 +176,7 @@ The report page, from the work before this release:
   is a timeline with the cost; records are tabs that show their first rows and "Show all"; any path opens its trace in
   a side panel. No horizontal overflow from 360 to 1920 wide, light and dark, and the first screen holds 15 long lines
   with five out of date, checked by a test in the suite. Every sentence the page shows comes from the vocabulary in
-  plain words ("Model cost so far, not counting $1,302.32 taken back"; "Overturning it only notes that you disagree;
+  plain words ("Model cost recorded, not counting $1,302.32 taken back"; "Overturning it only notes that you disagree;
   nothing is undone").
 - **Changed:** "out of date" replaces "stale" in everything a person reads, always with its cause ("out of date: the
   work changed since it was reviewed"); stored statuses read as before. Rework reads in words ("88 rounds of findings

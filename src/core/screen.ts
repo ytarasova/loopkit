@@ -1,5 +1,5 @@
 import { attention, BRIEF_CAPS, BRIEF_ORDER, CONTINUE, decidedIds, feedbackOf, placeOf } from "./brief";
-import { NO_VERDICT, NOT_ACCEPTED, KINDS, aboutPart, asFeedback, overturnCommand, overturnDoes, ago, hostSays, approved, closedAs, done, isDone, KIND, noPath, PLACE, plural, SHOW, TITLE, UNUSED, findings as findingsWord, LINE, MARK, needYou, NOT_VERIFIED, removedCharge, usd, VERIFIED, verified, VERIFYING, weight, when, withCause, reworkSaid, sinceFirst, RECORDED } from "./words";
+import { NO_VERDICT, NOT_ACCEPTED, KINDS, aboutPart, asFeedback, overturnCommand, overturnDoes, ago, hostSays, approved, closedAs, done, isDone, KIND, noPath, PLACE, plural, SHOW, TITLE, UNUSED, findings as findingsWord, LINE, MARK, needYou, NOT_VERIFIED, removedCharge, usd, VERIFIED, verified, VERIFYING, weight, when, withCause, reworkSaid, sinceFirst, costSaid } from "./words";
 import type { Doctor } from "./connectors";
 import { facts, important, iterWord, judge, minor, saysWord, unpinned, type IterState, type LineState, type State, type Status } from "./derive";
 import { JUDGES } from "./module";
@@ -16,7 +16,7 @@ export function numberRows(state: State): [string, string][] {
     ["Outcome", `${done(n.delivered, n.total)}, ${findingsWord(important(state))}`],
     ["Rework", reworkSaid(n.rework.findingRounds, n.rework.notUsed)],
     ["Time", `${n.hours.toFixed(1)} hours ${sinceFirst(state.done)}`],
-    ["Cost", `${usd(n.costUsd)} ${RECORDED}`],
+    ["Cost", `${usd(n.costUsd)}, ${costSaid(state.withdrawals.reduce((x, w) => x + w.usd, 0))}`],
   ];
 }
 

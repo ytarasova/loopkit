@@ -160,7 +160,7 @@ export declare const reworkSaid: (rounds: number, notUsed: number) => string;
 export declare const sinceFirst: (isDone: boolean) => "from the first record to done" | "since the first record";
 /** Said beside the cost: it is what was recorded; costSaid says so in full where there is room. */
 export declare const RECORDED = "recorded";
-/** The cost as the page says it: the model cost so far, and what was taken back and is not counted. */
+/** The cost as the page says it: the model cost recorded, and what was taken back and is not counted. */
 export declare const costSaid: (takenBack: number) => string;
 export declare const ERROR = "error (see /loopkit report)";
 /** A judge's name: its row of the blueprint ("review" for the done-when review); a person's as theirs: "your review". */
