@@ -1,0 +1,67 @@
+test/core/behalf.test.ts
+  s_92506c86bcef8d::t_9cb1a0ca5d049d 215-216,218
+  s_92506c86bcef8d::t_32926bf43f5867 207-214,217,219-248
+  s_92506c86bcef8d::t_6e7239da08a8e3 42-43
+  s_92506c86bcef8d::t_de947db1f32c75 173
+  s_92506c86bcef8d::t_8682c480618028 144
+test/core/standing.test.ts
+  s_92506c86bcef8d::t_ff32921a67d59f 37
+  s_92506c86bcef8d::t_d438e4c6ab49fb 309
+  s_92506c86bcef8d::t_3617f951d77a08 280
+src/core/behalf.ts
+  s_92506c86bcef8d::t_252b5d2f25dc61 11
+  s_92506c86bcef8d::t_ac58b3acb75cec 95
+  s_92506c86bcef8d::t_bbc06ef0eceabb 105-106,109
+  s_92506c86bcef8d::t_c6fc1c37b8b30a 194
+  s_92506c86bcef8d::t_2c07a42cb47071 73
+  s_92506c86bcef8d::t_0ea42becd30b8b 74-77
+  s_92506c86bcef8d::t_5745d37a346425 187-188
+  s_92506c86bcef8d::t_5f5671e3126393 149,153
+test/core/feedback.test.ts
+  s_92506c86bcef8d::t_88dc353b96b040 99
+src/core/index.ts
+  s_92506c86bcef8d::t_ad3a5375b9f786 175
+CHANGELOG.md
+  s_92506c86bcef8d::t_3e30c53b8f3f45 11-12
+  s_92506c86bcef8d::t_5dc386cf117e61 19-20
+src/core/records.ts
+  s_92506c86bcef8d::t_61a5c0076b0073 186
+  s_92506c86bcef8d::t_d84f53a191f217 190,192
+  s_92506c86bcef8d::t_113e5ab4eb6c4d 200-202
+  s_92506c86bcef8d::t_d6df51a9290e13 195-196
+README.md
+  s_92506c86bcef8d::t_76a9930e5682f9 69-70
+  s_92506c86bcef8d::t_cab03bb6061af1 77-79
+src/core/words.ts
+  s_92506c86bcef8d::t_c69ab04c73eb84 249-253,255-257,259-261,266
+  s_92506c86bcef8d::t_a5bd7113914984 429-433
+  s_92506c86bcef8d::t_31b4d374ba08c4 409-410
+src/core/blueprint.ts
+  s_92506c86bcef8d::t_4f644425ad7eec 204-205
+  s_92506c86bcef8d::t_389593606fb175 2
+  s_92506c86bcef8d::t_dcec066b1fe254 178-184,186,189-190,193-197,199-201,203,206-218
+mod/hooks/core.js
+  s_92506c86bcef8d::t_cced2baba5482f 157-166,544,566,785-786,788,793-794,886-890,906-908,2613-2618,2623-2625,2628-2629,2631-2646,2922-2925,2954,2957-2958,2961,2994,2999,3031,3545
+mod/hooks/types/core/behalf.d.ts
+  s_92506c86bcef8d::t_e2cab883cfeb52 28,58-59
+mod/hooks/types/core/records.d.ts
+  s_92506c86bcef8d::t_b6e0c6b69291f9 195,200,209
+mod/hooks/types/core/words.d.ts
+  s_92506c86bcef8d::t_9c210afdb0a97a 253-255,257-259,264-265,472-473,492-495
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "de0287768870338eed981b95b3405317a389f367",
+  "prompts": {},
+  "sessions": {
+    "s_92506c86bcef8d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c6473c54-1d84-46bc-a39f-21c91d3abab8",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
