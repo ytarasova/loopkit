@@ -20,5 +20,10 @@ export const toTerminal = clean(r.title);
 export const toWords = withCause("out of date", said);
 // @ts-expect-error not as a subject shown bare
 export const bare = aboutPart("1.k1", said);
+// @ts-expect-error not through toString()
+export const asText = said.toString();
+// @ts-expect-error nor through a finding's toString()
+export const viaFinding = `${(r as unknown as { findings: Said[] }).findings[0]!.toString()}`;
+// String(), JSON.stringify and join() take anything, so the type cannot refuse them: said.test.ts's guard does.
 // The one way in: marked as theirs.
 export const marked: string = quoted(r.title);

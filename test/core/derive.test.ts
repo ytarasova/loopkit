@@ -372,10 +372,10 @@ test("state: a decision linking a close that lost to an earlier close of its ite
   const k = await item();
   const a = await k.lk.startIteration("with refs");
   const b = await k.lk.startIteration("with files", { alternativeTo: a.id });
-  await k.store.append((await k.lk.focus()).item!, stored<LkRecord[]>([{ kind: "close", iteration: b.id, as: "done", id: "c-first-0", at: "", by: { kind: "agent", name: "other" }, links: [] }]));
+  await k.store.append((await k.lk.focus()).item!, stored<LkRecord[]>([{ kind: "close", iteration: b.id, as: "done", id: "c-first-0", at: "2026-12-01T05:00:00.000Z", by: { kind: "agent", name: "other" }, links: [] }]));
   await k.store.append((await k.lk.focus()).item!, stored<LkRecord[]>([
-    { kind: "close", iteration: b.id, as: "not-used", id: "c-late-0", at: "", by: { kind: "agent", name: "x" }, why: "late", links: [b.id] },
-    { kind: "decision", about: b.id, what: "chose with refs", id: "d-late-0", at: "", by: { kind: "agent", name: "x" }, why: "late", links: [a.id, b.id, "c-late-0"] },
+    { kind: "close", iteration: b.id, as: "not-used", id: "c-late-0", at: "2026-12-01T05:00:00.000Z", by: { kind: "agent", name: "x" }, why: "late", links: [b.id] },
+    { kind: "decision", about: b.id, what: "chose with refs", id: "d-late-0", at: "2026-12-01T05:00:00.000Z", by: { kind: "agent", name: "x" }, why: "late", links: [a.id, b.id, "c-late-0"] },
   ]));
   const s = await k.lk.state();
   expect(s.decisions.map(d => d.id)).not.toContain("d-late-0");
@@ -511,12 +511,12 @@ test("state: a model's delivered on a line that needs a person leaves it not yet
   expect(s.lines.map(l => [l.line.id, l.status, l.waits])).toEqual([["d1", "delivered", undefined], ["d2", "not-yet", "person"]]);
   const row = W.waitsOnPerson("d2", heard("two"));
   expect(row).toContain("loopkit review --person --delivered d2");
-  expect(s.needsYou.filter(n => n === row)).toHaveLength(1);
+  expect(s.needsYou.filter(n => n === plain(row))).toHaveLength(1);   // state() is data: record text in quotes
   // The count equals the list: the status line's facts, the brief and the view.
   expect((await k.lk.status()).needsYou).toBe(s.needsYou.length);
   const brief = await k.lk.brief(), v = JSON.parse(await k.lk.report("json")) as { needsYou: string[] };
-  expect(v.needsYou).toEqual(s.needsYou.map(plain));   // as data: record text in quotes, no mark
-  for (const n of s.needsYou) for (const part of n.split("\n")) expect(brief).toContain(inMarkdown(part));   // a second line (quoted text) sits under the first
+  expect(v.needsYou).toEqual(s.needsYou);   // both data: record text in quotes, no mark
+  for (const part of row.split("\n")) expect(brief).toContain(inMarkdown(part));   // a second line (quoted text) sits under the first
   await k.person.personReview([], ["d2"]);
   const after = await k.lk.state();
   expect(after.lines.map(l => [l.line.id, l.status, l.waits])).toEqual([["d1", "delivered", undefined], ["d2", "delivered", undefined]]);

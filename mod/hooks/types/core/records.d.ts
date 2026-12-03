@@ -140,11 +140,30 @@ export declare const NAME: RegExp;
 /** A judge's name: a blueprint module's (blueprint.ts refuses a module named otherwise), or an old "person review". */
 export declare const MODULE_NAME: RegExp;
 /**
- * Why a record cannot be read, or undefined when it can. It has an id of newId's shape, at, links[], a known kind, and
- * an author of a known kind and a name of NAME's shape; every field that names another record names it by a known id
- * shape, a path or a line (a decision's `about` may also be a subject in words), so no text an agent forged into an id
- * reaches any surface (security review, Task 10c); and its text fields are text. A record that fails is unreadable:
- * skipped and counted, which Needs you shows. `append` refuses to write one.
+ * One field of a record as the reader checks it: whether a value is of its shape, values that are not (a forgery for
+ * each way the field can be wrong, which the schema's test writes into a record to see it refused), and its own fields
+ * or its elements' where it holds more.
+ */
+export type Field = {
+    ok: (x: unknown) => boolean;
+    forged: unknown[];
+    fields?: Record<string, Field>;
+    each?: Field;
+    optional?: true;
+};
+/** The fields every record has, whatever its kind. */
+export declare const COMMON: Record<string, Field>;
+/**
+ * Every field of every kind, each checked (Task 10d, security review): not only ids and text, but every value whose
+ * type is a closed set (a status, a severity, what a judgement says of a line, a kind of actor), every time and every
+ * number, so no forged value reaches a surface as loopkit's own word and none crashes one. A field not listed (an old
+ * record's `baselineUsd`) is ignored; a record whose listed field fails is unreadable.
+ */
+export declare const SCHEMA: Record<LkRecord["kind"], Record<string, Field>>;
+/**
+ * Why a record cannot be read, or undefined when it can: the first field, of its kind's schema and the fields every
+ * record has, that is not of its shape. A record that fails is unreadable: skipped and counted, which Needs you shows.
+ * `append` refuses to write one.
  */
 export declare function unreadable(x: unknown): string | undefined;
 export declare const isRecord: (x: unknown) => x is LkRecord;

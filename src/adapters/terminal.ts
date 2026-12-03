@@ -194,7 +194,7 @@ export function statusLine(s: StatusFacts, o: Opts & { page?: string }): Line[] 
   const indent = " ".repeat(width(mark) + 1);
   // The title alone on its row, on no command line: dim plain text, no quotes (status-line spec), every control, bidi and
   // invisible character taken out as the terminal takes them out (`clean`, through `sp`).
-  return [first, clip([sp(indent), sp(parts(s.focus.title).map(p => p.text).join("").replace(/\s*\n\s*/g, " / "), "dim")], o.width, CHARS[c].ell)];
+  return [first, clip([sp(indent), sp(s.focus.title.replace(/\s*\n\s*/g, " / "), "dim")], o.width, CHARS[c].ell)];
 }
 
 /** The line cut to `w` cells, an ellipsis last where it was cut. */

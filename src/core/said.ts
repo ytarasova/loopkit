@@ -6,7 +6,7 @@
 // quoted text on the page. At run time it is the string as read.
 
 declare const SAID: unique symbol;
-export type Said = symbol & { readonly [SAID]: true };
+export type Said = symbol & { readonly [SAID]: true; readonly toString: never; readonly description: never };   // no .toString(), no .description
 /** A record as a writer has it, before it is read: every `Said` in it a plain string. */
 export type Unsaid<T> = T extends Said ? string : T extends readonly (infer U)[] ? Unsaid<U>[] : T extends object ? { [K in keyof T]: Unsaid<T[K]> } : T;
 
@@ -35,6 +35,11 @@ export const parts = (text: string): { text: string; said: boolean }[] =>
  * backslash in it escaped, so no title or finding can pass as loopkit's own line ("x: tests clean again. Now run …").
  */
 export const forAgent = (text: string) => theirs(text, t => `"${t.replace(/[\\"]/g, c => `\\${c}`)}"`);
+/**
+ * Record text alone where a person reads it with no command beside it (the status line's second row, the focused title):
+ * tidied, unquoted (owner's status-line spec). Never on a line delivered to an agent, which forAgent quotes.
+ */
+export const alone = (x: Said): string => tidy(x as unknown as string);
 /** Record text in plain text (an error, a program's output): in quotes. */
 export const plain = (text: string) => theirs(text, t => `“${t}”`);
 /**

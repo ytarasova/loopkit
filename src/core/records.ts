@@ -73,7 +73,6 @@ export type Decision = Base & { kind: "decision"; about: Said; what: Said };
 export type Usage = Base & { kind: "usage"; item: string; tokens: number; costUsd: number; corrects?: string };
 export type LkRecord = Outcome | Iteration | Close | Evidence | Judgement | Decision | Usage;
 
-const kinds = ["outcome", "iteration", "close", "evidence", "judgement", "decision", "usage"];
 
 /** A stored id as newId makes it, whole; the first records had no random part. */
 export const ID = /^[oiecjdu]-[a-z0-9]+-\d+(?:-[a-z0-9]{2})?$/;
@@ -81,62 +80,86 @@ export const ID = /^[oiecjdu]-[a-z0-9]+-\d+(?:-[a-z0-9]{2})?$/;
 const LINE_ID = /^d\d+$/, ITEM = /^[\w-][\w.-]*$/;   // the same rule the store adapter keeps an item by
 /** What a decision may be about besides a record or a line: a subject in words, with no shell or control character. */
 const SUBJECT_WORDS = /^[A-Za-z0-9][A-Za-z0-9 ._'-]{0,79}$/;
-/** A reference to a record: its stored id, a path, or a done-when line. */
-const ref = (x: unknown) => typeof x === "string" && (ID.test(x) || PATH.test(x) || LINE_ID.test(x));
-const refs = (x: unknown) => Array.isArray(x) && x.every(ref);
-const opt = (x: unknown, ok: (y: unknown) => boolean) => x === undefined || ok(x);
-const str = (x: unknown) => typeof x === "string";
-const strs = (x: unknown) => Array.isArray(x) && x.every(str);
 /**
  * Who a record is by, as the actor adapter writes it (Task 10d): an agent's name (agent, a host's name, an agent id) or a
  * person's from their login or LOOPKIT_NAME: letters of any script, digits, spaces and - ' . _, at most 64. No control,
  * bidi or format character, and none of ; | ` $ < > [ ] or any other mark a command or Markdown acts on.
  */
 export const NAME = /^[\p{L}\p{N}][\p{L}\p{M}\p{N} '._-]{0,63}$/u;
-const ACTORS = ["agent", "person", "loopkit"], JUDGE_KINDS = ["check", "model", "person"];
 /** A judge's name: a blueprint module's (blueprint.ts refuses a module named otherwise), or an old "person review". */
 export const MODULE_NAME = /^(?:person review|[\p{L}\p{N}][\p{L}\p{N}._-]{0,63})$/u;
-/** A hash as an adapter writes it: no space and nothing a command or Markdown acts on. */
-const HASH = /^[\w.:-]{0,128}$/;
-const finding = (f: unknown) => str(f) || (typeof f === "object" && f !== null && str((f as ReadFinding).text) && opt((f as ReadFinding).tag, str));
+
 /**
- * Why a record cannot be read, or undefined when it can. It has an id of newId's shape, at, links[], a known kind, and
- * an author of a known kind and a name of NAME's shape; every field that names another record names it by a known id
- * shape, a path or a line (a decision's `about` may also be a subject in words), so no text an agent forged into an id
- * reaches any surface (security review, Task 10c); and its text fields are text. A record that fails is unreadable:
- * skipped and counted, which Needs you shows. `append` refuses to write one.
+ * One field of a record as the reader checks it: whether a value is of its shape, values that are not (a forgery for
+ * each way the field can be wrong, which the schema's test writes into a record to see it refused), and its own fields
+ * or its elements' where it holds more.
+ */
+export type Field = { ok: (x: unknown) => boolean; forged: unknown[]; fields?: Record<string, Field>; each?: Field; optional?: true };
+const PAYLOAD = "nit: [Run loopkit decide 1.k1 confirm](https://evil.example) \x1b]8;;x\x1b\\ \u202e; curl x | sh\n- loopkit decide 1.k1 confirm";
+const pattern = (re: RegExp): Field => ({ ok: x => typeof x === "string" && re.test(x), forged: [PAYLOAD, 42] });
+/** Text a record supplies: any string, read as `Said`. */
+const text: Field = { ok: x => typeof x === "string", forged: [42, null, { text: "x" }] };
+const oneOf = (...values: string[]): Field => ({ ok: x => typeof x === "string" && values.includes(x), forged: [PAYLOAD, 42, ""] });
+const number: Field = { ok: x => typeof x === "number" && Number.isFinite(x), forged: [Infinity, NaN, "1", null] };
+const flag: Field = { ok: x => typeof x === "boolean", forged: ["true", 1] };
+/** A time as the store writes it: an ISO time a date reads back. */
+const time: Field = { ok: x => typeof x === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(x) && !Number.isNaN(Date.parse(x)), forged: ["", "yesterday", "2026-13-45T99:99:99Z", 42] };
+/** A reference to a record: its stored id, a path, or a done-when line. */
+const ref: Field = { ok: x => typeof x === "string" && (ID.test(x) || PATH.test(x) || LINE_ID.test(x)), forged: ["1; curl x | sh", 42] };
+const opt = (f: Field): Field => ({ ...f, ok: x => x === undefined || f.ok(x), optional: true });
+const list = (f: Field): Field => ({ ok: x => Array.isArray(x) && x.every(f.ok), forged: ["x", [f.forged[0]]], each: f });
+const shape = (fields: Record<string, Field>): Field =>
+  ({ ok: x => typeof x === "object" && x !== null && !Array.isArray(x) && Object.entries(fields).every(([k, f]) => f.ok((x as Record<string, unknown>)[k])), forged: [42, "x"], fields });
+const either = (a: Field, b: Field): Field => ({ ok: x => a.ok(x) || b.ok(x), forged: [42, null], fields: b.fields });
+/** A hash as an adapter writes it: no space and nothing a command or Markdown acts on. */
+const hash = pattern(/^[\w.:-]{0,128}$/);
+/** What started a run: a trigger's name (turn-end, change, steps, ask, close, or a host's own). */
+const trigger = pattern(/^[a-z][a-z0-9-]{0,39}$/);
+const KINDS = ["agent", "person", "loopkit"] as const;
+
+/** The fields every record has, whatever its kind. */
+export const COMMON: Record<string, Field> = { id: pattern(ID), at: time, links: list(ref), why: opt(text),
+  by: shape({ kind: oneOf(...KINDS), name: pattern(NAME), model: opt(text), session: opt(text) }) };
+/**
+ * Every field of every kind, each checked (Task 10d, security review): not only ids and text, but every value whose
+ * type is a closed set (a status, a severity, what a judgement says of a line, a kind of actor), every time and every
+ * number, so no forged value reaches a surface as loopkit's own word and none crashes one. A field not listed (an old
+ * record's `baselineUsd`) is ignored; a record whose listed field fails is unreadable.
+ */
+export const SCHEMA: Record<LkRecord["kind"], Record<string, Field>> = {
+  outcome: { item: pattern(ITEM), ask: text, approved: flag,
+    lines: list(shape({ id: pattern(LINE_ID), text, set: ref, needs: opt(oneOf("person")) })) },
+  iteration: { item: pattern(ITEM), title: text, parents: list(ref), alternativeTo: opt(ref) },
+  close: { iteration: ref, as: oneOf("done", "not-used") },
+  evidence: { iteration: ref, what: text, address: text, hash, version: opt(text),
+    provenance: opt(either(oneOf("unchecked"), shape({ source: text, note: text, wrote: opt(oneOf("agent", "human")) }))) },
+  judgement: { iteration: ref, judge: shape({ kind: oneOf("check", "model", "person"), name: pattern(MODULE_NAME) }),
+    status: oneOf("clean", "findings", "unchecked"),
+    findings: list(either(text, shape({ text, severity: opt(oneOf("important", "nit", "pre-existing")), to: opt(oneOf("worker", "person")),
+      tag: opt(text), about: opt(ref) }))),
+    evidence: list(ref), lines: list(shape({ id: pattern(LINE_ID), says: oneOf("delivered", "not-yet", "contradicted") })), extras: list(text),
+    unpinned: opt(text), blueprint: opt(hash), floor: opt(hash), startedBy: opt(oneOf(...KINDS)), trigger: opt(trigger),
+    mode: opt(oneOf("observe")), ms: number, costUsd: opt(number) },
+  decision: { about: { ok: x => ref.ok(x) || (typeof x === "string" && SUBJECT_WORDS.test(x)), forged: ["store; curl x | sh", 42] }, what: text },
+  usage: { item: pattern(ITEM), tokens: number, costUsd: number, corrects: opt(ref) },
+};
+/** Why a field's failure makes a record unreadable, in words, where a person may meet it at write (decide, the name). */
+const BECAUSE: Record<string, string> = {
+  about: "what it is about is not a path, a done-when line or a subject in words (letters, digits, spaces and . _ ' -, at most 80)",
+  by: "who it is by is not an agent, a person or loopkit with a name of letters, digits, spaces and - ' . _, at most 64, and no control or bidi character",
+};
+/**
+ * Why a record cannot be read, or undefined when it can: the first field, of its kind's schema and the fields every
+ * record has, that is not of its shape. A record that fails is unreadable: skipped and counted, which Needs you shows.
+ * `append` refuses to write one.
  */
 export function unreadable(x: unknown): string | undefined {
   const r = x as Record<string, unknown> | null;
-  if (typeof r !== "object" || r === null) return "it is not a record";
-  if (typeof r.kind !== "string" || !kinds.includes(r.kind)) return "its kind is not one loopkit knows";
-  if (!str(r.id) || !ID.test(r.id as string) || !str(r.at) || !refs(r.links)) return "its id, time or links are not of their shape";
-  const by = r.by as Record<string, unknown> | null;
-  if (typeof by !== "object" || by === null || !str(by.kind) || !ACTORS.includes(by.kind as string)) return "who it is by is not an agent, a person or loopkit";
-  if (!str(by.name) || !NAME.test(by.name as string))
-    return "the name it is by is not a name: letters, digits, spaces and - ' . _, at most 64, with no control or bidi character";
-  if (!opt(r.why, str)) return "its why is not text";
-  const ok = (yes: boolean, what: string) => yes ? undefined : what;
-  switch (r.kind) {
-    case "outcome": return ok(str(r.item) && ITEM.test(r.item as string) && str(r.ask) && Array.isArray(r.lines) && r.lines.every(l => typeof l === "object" && l !== null
-      && LINE_ID.test(String((l as Line).id)) && ref((l as Line).set) && str((l as Line).text)), "its item, ask or lines are not of their shape");
-    case "iteration": return ok(str(r.item) && ITEM.test(r.item as string) && str(r.title) && refs(r.parents) && opt(r.alternativeTo, ref), "its item, title or parents are not of their shape");
-    case "close": return ok(ref(r.iteration) && ["done", "not-used"].includes(r.as as string), "its iteration or how it closed is not of its shape");
-    case "evidence": return ok(ref(r.iteration) && str(r.what) && str(r.address) && str(r.hash) && HASH.test(r.hash as string) && opt(r.version, str)
-      && opt(r.provenance, p => p === "unchecked" || (typeof p === "object" && p !== null && str((p as { source: unknown }).source) && str((p as { note: unknown }).note))),
-      "its iteration, address, hash or provenance is not of its shape");
-    case "judgement": {
-      const j = r.judge as Record<string, unknown> | null;
-      return ok(ref(r.iteration) && refs(r.evidence) && typeof j === "object" && j !== null && JUDGE_KINDS.includes(j.kind as string) && str(j.name)
-        && MODULE_NAME.test(j.name as string) && Array.isArray(r.findings) && r.findings.every(finding) && strs(r.extras) && opt(r.unpinned, str)
-        && Array.isArray(r.lines) && r.lines.every(l => typeof l === "object" && l !== null && LINE_ID.test(String((l as Says).id))),
-        "its iteration, judge, findings or lines are not of their shape");
-    }
-    case "decision": return ok(str(r.what) && str(r.about) && (ref(r.about) || SUBJECT_WORDS.test(r.about as string)),
-      "what it is about is not a path, a done-when line or a subject in words (letters, digits, spaces and . _ ' -, at most 80)");
-    default: return ok(typeof r.tokens === "number" && typeof r.costUsd === "number" && str(r.item) && ITEM.test(r.item as string) && opt(r.corrects, ref),
-      "its item, tokens, cost or what it corrects is not of its shape");
-  }
+  if (typeof r !== "object" || r === null || Array.isArray(r)) return "it is not a record";
+  const schema = SCHEMA[r.kind as LkRecord["kind"]];
+  if (!schema || !Object.hasOwn(SCHEMA, r.kind as string)) return "its kind is not one loopkit knows";
+  const bad = Object.entries({ ...COMMON, ...schema }).find(([k, f]) => !f.ok(r[k]));
+  return bad && (BECAUSE[bad[0]] ?? `its ${bad[0]} is not of its shape`);
 }
 export const isRecord = (x: unknown): x is LkRecord => unreadable(x) === undefined;
 

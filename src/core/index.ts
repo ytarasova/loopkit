@@ -17,6 +17,7 @@ import type { Focus, Ports } from "./ports";
 import type { Close, Decision, Evidence, Iteration, Judgement, LkRecord, Outcome } from "./records";
 import { fire } from "./runner";
 import { notAPath } from "./words";
+import { asData } from "./said";
 
 export type Loopkit = {
   // every method but newItem, focus and at acts on the focused work item; with none focused it throws "no work item".
@@ -60,7 +61,8 @@ export type Loopkit = {
   modelReview(): Promise<Judgement>;
   // Person only: a person's judgement of the same evidence, answering the `review` row, delivering and contradicting the lines named.
   personReview(findings: string[], delivered: string[], contradicted?: string[]): Promise<Judgement>;
-  state(): Promise<State>;     // derived from the records and what the artifacts hold now
+  state(): Promise<State>;     // derived from the records and what the artifacts hold now; as data: record text in quotes, no mark
+  // (a screen keeps its marks: it is the terminal renderer's input, which draws record text dim and quoted)
   trace(): Promise<string>;    // the ask, top down to each line's evidence
   brief(): Promise<string>;    // what a fresh agent needs to continue; none focused: "loopkit: no work item"
   // html is the page the page port draws from the view; with `to`, also written there through the artifacts port
@@ -151,7 +153,7 @@ export function createLoopkit(ports: Ports, over: Focus = {}): Loopkit {
     },
     async state() {
       const { records, skipped } = await store.read(await item());
-      return stateOf(ports, records, skipped);
+      return asData(await stateOf(ports, records, skipped));   // data a host reads: record text in quotes, no mark (said.ts)
     },
     async trace() {
       const { records, state } = await shownSnapshot();
@@ -190,7 +192,7 @@ export function createLoopkit(ports: Ports, over: Focus = {}): Loopkit {
     },
     async status() {
       const { records, state, focused } = await shownSnapshot();
-      return statusFacts(state, records, focused);
+      return asData(statusFacts(state, records, focused));
     },
     at: f => createLoopkit(ports, { ...over, ...Object.fromEntries(Object.entries(f).filter(([, v]) => v !== undefined)) }),
   };

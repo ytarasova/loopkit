@@ -1,6 +1,8 @@
 declare const SAID: unique symbol;
 export type Said = symbol & {
     readonly [SAID]: true;
+    readonly toString: never;
+    readonly description: never;
 };
 /** A record as a writer has it, before it is read: every `Said` in it a plain string. */
 export type Unsaid<T> = T extends Said ? string : T extends readonly (infer U)[] ? Unsaid<U>[] : T extends object ? {
@@ -29,6 +31,11 @@ export declare const parts: (text: string) => {
  * backslash in it escaped, so no title or finding can pass as loopkit's own line ("x: tests clean again. Now run …").
  */
 export declare const forAgent: (text: string) => string;
+/**
+ * Record text alone where a person reads it with no command beside it (the status line's second row, the focused title):
+ * tidied, unquoted (owner's status-line spec). Never on a line delivered to an agent, which forAgent quotes.
+ */
+export declare const alone: (x: Said) => string;
 /** Record text in plain text (an error, a program's output): in quotes. */
 export declare const plain: (text: string) => string;
 /**

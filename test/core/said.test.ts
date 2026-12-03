@@ -77,6 +77,26 @@ test("said: passing a Said where a plain string is wanted does not compile (test
 // renderer takes one only through quoted(), never as the string underneath (raw()).
 const sources = (dir: string): string[] => readdirSync(dir, { withFileTypes: true })
   .flatMap(e => e.isDirectory() ? sources(join(dir, e.name)) : e.name.endsWith(".ts") ? [join(dir, e.name)] : []);
+// What the type cannot refuse (String(), JSON.stringify, join take anything): no source passes record text through
+// them. Each call on a record field is listed here with why it is not record text, so a new one fails until read.
+const STRINGIFY = /String\([^)]*\.(title|text|ask|what|why|about|address|version|note|source|unpinned|tag|extras|findings|name)\b|JSON\.stringify\([^)]*\.(title|text|ask|what|why|about|address|version|note|source|unpinned|tag|extras|findings)\b|\b(extras|findings|parents|lines)\.join\(|\.(title|text|ask|what|why|about|address|version|note|source|unpinned|tag|name)\)?\.join\(|\.map\([^()]*=>[^()]*\.(title|text|ask|what|why|about|address|version|note|source|unpinned|tag|name)\)\.join\(/;
+const NOT_RECORD_TEXT = [
+  ["src/core/commands.ts", "i.parents.join"],                     // ids, checked on read
+  ["src/core/deliver.ts", "JSON.stringify(fs.map(f => [raw(f.text)"],   // compared, never shown
+  ["src/core/screen.ts", "s.meta.map(c => c.text).join"],         // a chip's text: loopkit's words, marks drawn by the renderer
+  
+  ["src/core/connectors.ts", "map(x => x.name).join"],             // connectors' names, the registry's
+  ["src/adapters/report-page.ts", "JSON.stringify(PATH.source)"],   // the path pattern's source
+];
+test("said: no source turns record text into a string with String(), JSON.stringify or join", () => {
+  const code = (f: string) => readFileSync(f, "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|\s)\/\/.*$/gm, "$1");
+  const found = sources("src").flatMap(f => code(f).split("\n").filter(l => STRINGIFY.test(l)).map(l => [f, l] as const))
+    .filter(([f, l]) => !NOT_RECORD_TEXT.some(([g, s]) => f === g && l.includes(s!)));
+  expect(found).toEqual([]);
+  // The guard sees each shape: a planted one of each is caught.
+  for (const planted of ["String(r.title)", "JSON.stringify(d.what)", "j.extras.join(\", \")", "xs.map(x => x.text).join(\"\")"]) expect(STRINGIFY.test(planted)).toBe(true);
+});
+
 test("said: only the reader makes a Said, and no renderer reads one raw", () => {
   const code = (f: string) => readFileSync(f, "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|\s)\/\/.*$/gm, "$1");
   const makers = sources("src").filter(f => /\bheard\(|as (unknown as )?Said\b/.test(code(f)));

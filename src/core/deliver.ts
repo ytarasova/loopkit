@@ -12,7 +12,7 @@ import { cleanAgain, cleanAgainAt, deliverFindings, deliverToPerson, deliverUnch
 export type Delivery = { to: "worker" | "orchestrator" | "person"; text: string; row: string;   // text: record text in it in ASCII quotes (said.ts forAgent)
   iteration: string; judgement: string };
 
-const key = (fs: ReadFinding[]) => JSON.stringify(fs.map(f => [f.text, f.severity ?? "important"]));
+const key = (fs: ReadFinding[]) => JSON.stringify(fs.map(f => [raw(f.text), f.severity ?? "important"]));   // compared, never shown
 const latestOf = (records: LkRecord[], iteration: string, row: string) => {
   const base = baselines(records);
   return records.findLast((r): r is Judgement => r.kind === "judgement" && r.iteration === iteration && rowName(r) === row && !base.has(r.id));

@@ -1,7 +1,7 @@
 import { attention, BRIEF_CAPS, BRIEF_ORDER, CONTINUE, decidedIds, feedbackOf, placeOf } from "./brief";
 import { approveCommand, iterStartCommand, quoted, said, subject, NO_VERDICT, NOT_ACCEPTED, KINDS, aboutPart, asFeedback, overturnCommand, overturnDoes, ago, hostSays, approved, closedAs, done, isDone, KIND, noPath, PLACE, plural, SHOW, TITLE, UNUSED, findings as findingsWord, LINE, MARK, needYou, NOT_VERIFIED, removedCharge, usd, VERIFIED, verified, VERIFYING, weight, when, withCause, reworkSaid, dur, spentSaid } from "./words";
 import type { Doctor } from "./connectors";
-import { blank, lines as linesOf, type Said } from "./said";
+import { alone, blank, lines as linesOf, type Said } from "./said";
 import { activeClock, facts, important, spent, iterWord, judge, minor, saysWord, unpinned, type IterState, type LineState, type State, type Status } from "./derive";
 export { ACTIVE_GAP_CAP_MS } from "./derive";
 import { JUDGES } from "./module";
@@ -367,7 +367,7 @@ export function statusFacts(state: State, records: LkRecord[], focused: string |
   const n = state.numbers, left = eta(state, records);
   return {
     delivered: n.delivered, total: n.total, needsYou: state.needsYou.length,
-    ...(f && { focus: { id: f.iteration.id, title: quoted(f.iteration.title) } }),
+    ...(f && { focus: { id: f.iteration.id, title: alone(f.iteration.title) } }),
     ...(checks.length && { check: { status, at: checks.map(j => j.at).sort().at(-1)!, ...(!counted.length && { accepted: false as const }) } }),
     ...(left !== undefined && { etaMs: left }), done: state.done,
   };

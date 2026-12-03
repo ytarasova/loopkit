@@ -193,6 +193,9 @@ The report page, from the work before this release:
   that only its escaper prints. A record whose author is not an agent, a person or loopkit, or whose name is not a name
   (letters, digits, spaces and `- ' . _`, at most 64), is unreadable; `decide` refuses a subject the reader would refuse,
   saying why, and a `LOOPKIT_NAME` of another shape is refused before anything is recorded.
+  The reader checks every field of every kind against one schema: each value of a closed set (a status, a severity,
+  what a judgement says of a line, who started a run), every time and every number, so a forged one makes its record
+  unreadable rather than reaching a surface as loopkit's own word or stopping the report.
 - **Changed:** the Markdown report and the brief show record text in code spans; `item show`, `iter list` and the
   other plain outputs show it in quotes; every line delivered to an agent or the person (worker, orchestrator, person) carries
   record text in plain ASCII double quotes, cleaned, its own quotes escaped: `1.22 "Task 10d: …": engine-tests clean again`.
