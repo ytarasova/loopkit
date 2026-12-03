@@ -1,0 +1,51 @@
+CHANGELOG.md
+  s_8ed3c9cd94088a::t_6ebd1f06b431e1 8-16
+README.md
+  s_8ed3c9cd94088a::t_7807687c7d2bac 62,73-94,104-108,262
+mod/hooks/core.js
+  s_8ed3c9cd94088a::t_4a24b10099b993 536,587,592,595-596,598,616,828,835-842,845-848,853-858,861,863-892,894-896,901,903,984,986-1003,1019-1022,1052-1053,1059,1062,1065,1074,1077-1078,1615-1616,1773,1798-1799,1809,1950,1954,2298,2303,2538,2592,2751,2768,2777-2782,2944,2946,3032,3037,3047,3050,3074,3126-3127,3139,3154-3156,3179-3180,3183-3185,3187,3189,3211,3220-3221,3225,3237,3337,3340,3348,3570,3609,3721,3759-3760,3849,3855,3985,3989-3990,4926,5159,5632-5634,5671,5679,5681,5701,5719,5727
+mod/hooks/loopkit.test.ts
+  s_8ed3c9cd94088a::t_7e13f2059ad8f1 12-13,639,772,818,873
+mod/hooks/types/core/behalf.d.ts
+  s_8ed3c9cd94088a::t_dda81645e09472 37-39
+mod/hooks/types/core/blueprint.d.ts
+  s_8ed3c9cd94088a::t_009b02c27eb0e5 50,63,100-104
+mod/hooks/types/core/derive.d.ts
+  s_8ed3c9cd94088a::t_2b13a5474ab36d 52,113
+mod/hooks/types/core/index.d.ts
+  s_8ed3c9cd94088a::t_e37aed88ea3cd2 40
+mod/hooks/types/core/words.d.ts
+  s_8ed3c9cd94088a::t_87ae39f724ddef 281-285,298-301,310-323,522-523,525-527,529-531,533,536-547,550-552,572,574
+src/core/behalf.ts
+  s_8ed3c9cd94088a::t_07f61c63886dbe 11,14-15,49,170-172,175-178,206-207,211-214,216,218-219,262-264,267,275
+src/core/blueprint.ts
+  s_8ed3c9cd94088a::t_baf83c79b76c60 2,127,134,188-189,195,214-223
+src/core/commands.ts
+  s_8ed3c9cd94088a::t_0e3f571b1a1ab0 14,228
+src/core/derive.ts
+  s_8ed3c9cd94088a::t_c19067d8ac9486 30,51,365
+src/core/index.ts
+  s_8ed3c9cd94088a::t_aaafedebfeb146 8,56,157
+src/core/words.ts
+  s_8ed3c9cd94088a::t_5f8124f7946147 285-289,308,313-318,322-330,332-335,339-344,346-347,349-350,352-387,522-523,525-530,532-534,536-556,558-560,578-582
+test/core/behalf.test.ts
+  s_8ed3c9cd94088a::t_73b62622b2fe4b 9,22-34,56,63,105,156,163,180,184-187,190,233-235,239-240,260,289-291,301,312-320,331-333,336-337,340-349,362-371,374-376,387-388,457,460,464-465,467-473,483-484,495-514,518,550
+test/core/words-guard.test.ts
+  s_8ed3c9cd94088a::t_4426c336d906ea 8,179-235,248-274
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f0f4afadf9d9bf579e804a75592bd8cd1726ceed",
+  "prompts": {},
+  "sessions": {
+    "s_8ed3c9cd94088a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a434349741c4389fe",
+        "model": "unknown"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
