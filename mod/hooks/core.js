@@ -1336,7 +1336,7 @@ function spent(state, records) {
     const cuts = [...new Set([a, b, ...[...waiting, ...blocked].flat().filter((t) => t > a && t < b)])].sort((x, y) => x - y);
     cuts.slice(1).forEach((d, j) => {
       const c = cuts[j], mid = (c + d) / 2;
-      pieces.push({ kind: inside(waiting, mid) ? "waiting" : inside(blocked, mid) ? "blocked" : "idle", from: c, to: d });
+      pieces.push({ kind: inside(blocked, mid) ? "blocked" : inside(waiting, mid) ? "waiting" : "idle", from: c, to: d });
     });
   });
   const merged = [];
