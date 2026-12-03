@@ -1,0 +1,23 @@
+src/core/words.ts
+  s_92506c86bcef8d::t_1f1a3adf4264f3 240-244,246-247
+test/core/behalf.test.ts
+  s_92506c86bcef8d::t_31a91ad382cb73 192,194-195
+mod/hooks/core.js
+  s_92506c86bcef8d::t_ba2812c4eddd89 774
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "5746f268da4bb0c27eeea45de03261117945d561",
+  "prompts": {},
+  "sessions": {
+    "s_92506c86bcef8d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c6473c54-1d84-46bc-a39f-21c91d3abab8",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
