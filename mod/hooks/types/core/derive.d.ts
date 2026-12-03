@@ -58,6 +58,7 @@ export type State = {
             findingRounds: number;
         };
         hours: number;
+        activeHours: number;
         costUsd: number;
     };
 };
@@ -119,6 +120,13 @@ export type Now = {
     rows?: string[];
     turnCostBoundUsd?: number;
 };
+/** The longest gap between two records of an item that counts as work; a longer one counts this much. */
+export declare const ACTIVE_GAP_CAP_MS: number;
+/**
+ * Active time at each of these times (ms, in order): the gaps before it, each counted at most ACTIVE_GAP_CAP_MS, so a
+ * night away is not work. The one rule for active time: the time left (screen.ts eta) and the time worked (numbers).
+ */
+export declare function activeClock(ts: number[]): number[];
 export declare const judge: typeof judgeName;
 /** A line's status, a judgement's or an iteration's, as the plain text says it: its mark and its word. */
 export declare const lineWord: (s: LineState["status"], cause?: string) => string;

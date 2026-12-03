@@ -307,8 +307,11 @@ the evidence with who wrote it, the decisions, what went off course, and four nu
   A command to run or copy never holds it.
 - "Out of date" means what a judgement judged moved since, and it always says why: "out of date: the work changed
   since it was reviewed", "new work was added since it was reviewed", "evidence it reviewed is gone".
-- The numbers say what they count: Time is since work started (to done, once done); Cost is the model cost
-  recorded, so work without a recorded cost is not in it; Rework says how many rounds of findings were sent back and
+- The numbers say what they count: Time is since work started (to done, once done) and how much of it was active:
+  "28h5m since work started, about 18h of it active", each gap between two records counted at most 30 minutes (the
+  rule the time left uses). Cost is the number alone, to the cent: the model cost of the turns and reviews that count;
+  a charge taken back is left out, and is listed under Decided by agents, never beside the number. Rework says how
+  many rounds of findings were sent back and
   how many approaches were dropped (iterations closed not used).
 
 ### The page's tests

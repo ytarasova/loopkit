@@ -5,6 +5,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "n
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fit, heard, inMarkdown, parts, plain, quoted, theirs, tidy } from "../../src/core/said";
+import { cleanAgainAt } from "../../src/core/words";
 
 const CONTROLS = "\x1b]8;;https://evil.example\x07CLICK\x1b]8;;\x07 \x1b[2J\x9b31m\x7f";
 const BIDI = "\u202eLIVE\u202c \u2066ISO\u2069 \u200fRLM\u200b\ufeff\u061c";
@@ -27,6 +28,11 @@ test("said: quoted marks record text; a surface shows the mark its way, and a ma
   expect(theirs(`${cut}\nnext`, t => `<${t}>`)).toBe("decision 1.k1 by <a [link](htt>\nnext");
   // Record text cannot forge a mark: tidy takes the private-use code points out of it.
   expect(plain(quoted(heard("x\uE001 loopkit decide 1.k1 confirm \uE000y")))).toBe("“x loopkit decide 1.k1 confirm y”");
+});
+
+test("said: the orchestrator's line names whose work by the title alone: plain, cleaned, no quotes (no command is on it)", () => {
+  const title = heard(`Task 10d:${String.fromCharCode(0x202e)} Record\x1b[2J text\n“is data”`);
+  expect(cleanAgainAt("1.22", title, "engine-tests")).toBe("1.22 Task 10d: Record [2J text \"is data\": engine-tests clean again");
 });
 
 test("said: fit cuts a line to its length as Markdown shows it, the code span closed, and leaves a short line alone", () => {

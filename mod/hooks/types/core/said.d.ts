@@ -24,6 +24,11 @@ export declare const parts: (text: string) => {
     text: string;
     said: boolean;
 }[];
+/**
+ * Record text where it stands alone, with no command on its line (an iteration's title naming whose work, the status
+ * line's second row): tidied, unquoted.
+ */
+export declare const bare: (x: Said) => string;
 /** Record text in plain text (an error, a program's output): in quotes. */
 export declare const plain: (text: string) => string;
 /**

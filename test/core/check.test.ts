@@ -15,7 +15,7 @@ test("turnEnd: a failing test delivers its findings to the worker; once fixed, c
   k.world.run = FAIL;
   expect(sent(await k.lk.turnEnd())).toContain("adds two numbers");
   k.world.run = PASS; k.files.set("src/a.ts", "fixed");
-  expect((await k.lk.turnEnd()).deliver).toMatchObject([{ to: "worker", text: "tests: clean again" }, { to: "orchestrator", text: "1 “ask”: tests clean again", iteration: "1" }]);
+  expect((await k.lk.turnEnd()).deliver).toMatchObject([{ to: "worker", text: "tests: clean again" }, { to: "orchestrator", text: "1 ask: tests clean again", iteration: "1" }]);
   const checks = (await k.records()).filter(r => r.kind === "judgement");
   expect(checks.map(j => j.status)).toEqual(["findings", "clean"]);
 });
@@ -347,9 +347,9 @@ test("usage: a withdrawal takes a cost back and is shown with who, why and when"
   let md = await k.lk.report("md");
   expect(md.slice(md.indexOf("## Decided by agents"), md.indexOf("## Off course"))).toContain(decided);
   expect(md.slice(md.indexOf("## Decisions"), md.indexOf("## Numbers"))).toContain("(none)");   // shown once
-  expect(md).toEndWith("- Cost: $2.00, model cost recorded, not counting $1,302.32 taken back by an agent");   // the removed charge is listed above
+  expect(md).toEndWith("- Cost: $2.00");   // the number alone: the removed charge is listed above, under Decided by agents
   expect(md).not.toContain("withdrawn");
-  expect(await k.lk.report("summary")).toEndWith("- Cost: $2.00, model cost recorded, not counting $1,302.32 taken back by an agent");
+  expect(await k.lk.report("summary")).toEndWith("- Cost: $2.00");
   expect(JSON.parse(await k.lk.report("json")).withdrawals).toEqual(s.withdrawals.map(x => ({ ...x, id: "1.u3", corrects: "1.u2" })));   // the view the page is drawn from, in paths
   expect(await k.lk.brief()).toContain(`- ${decided.replace("\n  - ", "\n  ")}`);   // the brief indents the command without a dash
   // A person confirms it: it is a decision like any other, under Decisions in the report; no longer recent in the brief.

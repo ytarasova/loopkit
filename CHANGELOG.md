@@ -197,6 +197,9 @@ The report page, from the work before this release:
   other plain outputs show it in quotes; deliveries to an agent quote the findings they carry.
 - **Changed:** a blueprint module whose name has a space or a mark (`unit tests`) is refused, with the reason under
   `blueprint`: a module's name is letters, digits and `- . _`, at most 64.
+- **Changed:** Time says both clocks, "28h5m since work started, about 18h of it active", wherever it shows; Cost
+  shows the number alone ("Cost $439.02"), with no word on what was taken back; the orchestrator's line names whose
+  work by the title alone, unquoted.
 - **Changed:** "out of date" replaces "stale" in everything a person reads, always with its cause ("out of date: the
   work changed since it was reviewed"); stored statuses read as before. Rework reads in words ("88 rounds of findings
   sent back; 1 approach dropped") on the page, in the report and at the terminal. Decided by agents says what was

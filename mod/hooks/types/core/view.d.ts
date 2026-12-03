@@ -141,15 +141,16 @@ export type View = {
         };
         time: {
             hours: number;
+            activeHours: number;
             from?: string;
             to?: string;
             label: string;
+            said: string;
         };
         cost: {
             usd: number;
             withdrawnUsd: number;
             overBound: State["overBound"];
-            label: string;
         };
         rework: {
             findings: number;

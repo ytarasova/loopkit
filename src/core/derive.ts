@@ -28,7 +28,8 @@ export type State = { outcome: Outcome; lines: LineState[]; iterations: IterStat
   pending?: string;            // the working blueprint's hash, when a person has not accepted it
   stale: string[];                                                        // judgements stale now: on an open iteration, evidence moved or went unseen
   outOfDate: Record<string, string>;                                      // each of those, by id: why, in words
-  numbers: { delivered: number; total: number; rework: { notUsed: number; findingRounds: number }; hours: number; costUsd: number } };
+  numbers: { delivered: number; total: number; rework: { notUsed: number; findingRounds: number };
+    hours: number; activeHours: number; costUsd: number } };   // hours on the wall clock; activeHours, each gap capped (activeClock)
 /**
  * One thing off course, on `iteration`, as one line (`text`). Unasked work also says what it was and who found it, in
  * words, with the finding judgement's path, so a page links it.
@@ -49,6 +50,19 @@ export type Now = { hashes: Map<string, string | null>;   // keyed by evidence r
   accepted?: { at: string; item: string; path: string };   // when and where the blueprint in use was accepted (blueprint.ts used)
   rows?: string[];               // the effective blueprint's row names: a judgement of a row not among them is history; absent: the blueprint is unread
   turnCostBoundUsd?: number };   // from the blueprint file; TURN_COST_BOUND_USD when it sets none
+
+/** The longest gap between two records of an item that counts as work; a longer one counts this much. */
+// ponytail: one cap for every gap, so a 2h build with no record counts 30m; a host's own measure of time at work if that bites.
+export const ACTIVE_GAP_CAP_MS = 30 * 60000;
+/**
+ * Active time at each of these times (ms, in order): the gaps before it, each counted at most ACTIVE_GAP_CAP_MS, so a
+ * night away is not work. The one rule for active time: the time left (screen.ts eta) and the time worked (numbers).
+ */
+export function activeClock(ts: number[]): number[] {
+  const out: number[] = [];
+  ts.forEach((t, i) => out.push(i ? out[i - 1]! + Math.min(ACTIVE_GAP_CAP_MS, Math.max(0, t - ts[i - 1]!)) : 0));
+  return out;
+}
 
 const ORDER: Status[] = ["findings", "stale", "unchecked", "not-yet", "clean"];
 const worst = (ss: Status[]): Status => ORDER.find(s => ss.includes(s)) ?? "clean";
@@ -271,6 +285,7 @@ export function derive(records: LkRecord[], now: Now): State {
       rework: { notUsed: iterations.filter(i => i.closed?.as === "not-used").length,
         findingRounds: records.filter(r => r.kind === "judgement" && !base.has(r.id) && r.mode !== "observe" && counts(r) === "findings").length },
       hours: (time(done ? records.at(-1) : undefined) - time(records[0])) / 3600000,
+      activeHours: (activeClock([...records.map(r => Date.parse(r.at)), ...(done || !records.length ? [] : [now.at.getTime()])]).at(-1) ?? 0) / 3600000,
       costUsd: records.reduce((n, r) => n + (r.kind === "judgement" || (r.kind === "usage" && !withdrawn.has(r.id)) ? r.costUsd ?? 0 : 0), 0),
     },
   };

@@ -3,7 +3,7 @@
 // mod read them here and nowhere else. A status is always a word with its mark beside it, never a mark alone.
 
 import { ID, PATH, rowName, STANDING, subjectOf, type Judgement } from "./records";
-import { quoted, raw, reword, type Said } from "./said";
+import { bare, quoted, raw, reword, type Said } from "./said";
 export { quoted } from "./said";
 
 /**
@@ -155,14 +155,15 @@ export const reworkSaid = (rounds: number, notUsed: number) => [...rounds ? [`${
 /** What the time counts: from the first record, to done or to now. */
 export const sinceFirst = (isDone: boolean) => isDone ? "from the start of work to done" : "since work started";
 /**
- * The cost as the page says it: the model cost recorded, and what was taken back, by whom, and is not counted. The page
- * is the owner's and says "you"; the md report and the summary are read by others and say "a person", never a name.
+ * The time worked, in plain words: the wall clock from the first record (to done, once done) and how much of it was
+ * active, each gap between two records counted at most 30 minutes (derive.ts activeClock, the rule the time left
+ * uses), so a night away is not work: "28h5m since work started, about 18h of it active". `activeSaid` is the part
+ * after the wall clock, for a surface that shows that number on its own (the page's Time). Active time is said roughly:
+ * to the hour from two hours, else to 5 minutes.
  */
-export const costSaid = (ws: { usd: number; by: Said; byKind: string }[], person = "you") => {
-  const total = ws.reduce((x, w) => x + w.usd, 0), you = ws.some(w => w.byKind === "person"), them = new Set(ws.filter(w => w.byKind !== "person").map(w => w.by)).size;
-  const by = you && them ? `${them > 1 ? "agents" : "an agent"} and ${person}` : you ? person : them > 1 ? "agents" : "an agent";
-  return total ? `model cost recorded, not counting ${usd(total)} taken back by ${by}` : "model cost recorded";
-};
+export const activeSaid = (activeMs: number, isDone: boolean) =>
+  `${sinceFirst(isDone)}, about ${dur(activeMs >= 7200000 ? Math.round(activeMs / 3600000) * 3600000 : Math.round(activeMs / 300000) * 300000)} of it active`;
+export const timeSaid = (wallMs: number, activeMs: number, isDone: boolean) => `${dur(wallMs)} ${activeSaid(activeMs, isDone)}`;
 export const ERROR = "error (see /loopkit report)";
 
 /** A judge's name: its row of the blueprint ("review" for the done-when review); a person's as theirs: "your review". */
@@ -292,8 +293,8 @@ export const deliverFindings = (row: string, fs: { text: Said; severity?: string
   [`${row}: not clean:`, ...fs.map(f => `  ${weight(f.severity)}${quoted(f.text)}`)].join("\n");
 /** What the worker is told when a row with findings judges clean. */
 export const cleanAgain = (row: string) => `${row}: clean again`;
-/** What the orchestrator is told: whose work (the iteration, by its path and title) and which row is clean again. */
-export const cleanAgainAt = (iteration: string, title: Said | undefined, row: string) => `${iteration}${title === undefined ? "" : ` ${quoted(title)}`}: ${row} clean again`;
+/** What the orchestrator is told: whose work (the iteration, by its path and title, alone on no command line: bare) and which row is clean again. */
+export const cleanAgainAt = (iteration: string, title: Said | undefined, row: string) => `${iteration}${title === undefined ? "" : ` ${bare(title)}`}: ${row} clean again`;
 /** What the worker is told when a row could not judge, for a reason not given last time. */
 export const deliverUnchecked = (row: string, why: Said[]) => [`${row}: could not judge:`, ...why.map(w => `  ${quoted(w)}`)].join("\n");
 /** A finding the row's angle addresses to the person, with its tag. */
@@ -422,7 +423,7 @@ export const PAGE = {
   overturn: "Overturn", decidedBy: "By {by}, {when}", about: "about {about}", why: "Why: {why}",
   open: "Open", lastClosed: "Last closed", lastJudged: "{status}. Last: {judge}, {said}", notJudged: "{status}. Not judged yet",
   closedDone: "Closed done {when}: {why}", moreOpen: "{n} more open iterations are under What happened.", onlyRoot: "Only the work item itself is open.",
-  happened: "What happened", happenedSub: "{iterations} over {time}; {judgements}, {sent} of them sent work back.",
+  happened: "What happened", happenedSub: "{iterations}, {time}; {judgements}, {sent} of them sent work back.",
   legendIteration: "Iteration, open to closed", legendClean: "Verified ({n})", legendFindings: "With findings ({n})", legendCost: "Model cost, running total",
   costRising: "Model cost rising to {usd}", total: "total", openNow: "open", doneAt: "done {time}", noIterations: "No iteration below the work item yet.",
   records: "Records", filter: "Filter", nothingHere: "Nothing here yet.", noFindings: "No findings", workingTree: "working tree", removed: "removed", removes: "removes {path}",
@@ -435,7 +436,7 @@ export const PAGE = {
       head: ["Path", "Kind", "Address", "Version", "Note", "When"] },
     decisions: { label: "Decisions", intro: "Choices made along the way, newest first, with who made them.", head: ["Path", "Decision", "By", "When"] },
     offCourse: { label: "Off course", intro: "Work nobody asked for, lines a review contradicted, and the same findings three times running; by iteration, newest first." },
-    cost: { label: "Cost", head: ["Path", "By", "Tokens", "Cost", "When"] },
+    cost: { label: "Cost", intro: "Each turn's model cost, newest first.", head: ["Path", "By", "Tokens", "Cost", "When"] },
   },
   kv: { state: "State", decidedBy: "Decided by", status: "Status", opened: "Opened", closed: "Closed", why: "Why", partOf: "Part of", parts: "Parts",
     alternatives: "Alternatives", judge: "Judge", result: "Result", iteration: "Iteration", when: "When", took: "Took", cost: "Cost", startedBy: "Started by",

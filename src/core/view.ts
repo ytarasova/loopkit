@@ -4,7 +4,7 @@ import { authorOf, factsOf, type Author, type Facts } from "./evidence";
 import { baselines, counts, findingsOf, type Actor, type Evidence, type Judgement, type LkRecord, type Says } from "./records";
 import { eta } from "./screen";
 import { asData, quoted, type Said } from "./said";
-import { costSaid, done, outcomeName, SAFE, judgeName, left, overturnCommand, overturnDoes, plainReason, reworkSaid, sinceFirst, VOCABULARY, weight, type Need } from "./words";
+import { done, outcomeName, SAFE, judgeName, left, overturnCommand, overturnDoes, plainReason, reworkSaid, activeSaid, timeSaid, VOCABULARY, weight, type Need } from "./words";
 
 type Who = { kind: Actor["kind"]; name: Said };
 export type ViewProvenance = ({ source: Said } & Facts) | { source: Said; note: Said } | "unchecked";
@@ -41,8 +41,8 @@ export type View = {
   look: string[];                      // evidence to look at again: stale, judged unpinned, provenance in conflict
   numbers: {
     outcome: { delivered: number; total: number; label: string };
-    time: { hours: number; from?: string; to?: string; label: string };
-    cost: { usd: number; withdrawnUsd: number; overBound: State["overBound"]; label: string };
+    time: { hours: number; activeHours: number; from?: string; to?: string; label: string; said: string };   // label: after the hours shown; said: the whole
+    cost: { usd: number; withdrawnUsd: number; overBound: State["overBound"] };   // usd: what counts, each withdrawn charge left out; shown alone, as "Cost"
     rework: { findings: number; notUsed: number; label: string };
     eta?: string };                     // time left as the status line says it ("ETA ~1h50m"); none when unknown or all delivered
   timeline: { at: string; kind: LkRecord["kind"]; iteration?: string; costUsd: number; status?: string }[];   // per record; costUsd adds up, withdrawn usage left out
@@ -104,10 +104,9 @@ export function view(state: State, records: LkRecord[]): View {
     agents: state.agents.map(d => { const overturn = overturnCommand(d.id); return { ...d, ...(overturn && { overturn }), does: overturnDoes(d.effect) }; }),   // a command only from checked tokens
     numbers: {
       outcome: { delivered: n.delivered, total: n.total, label: done(n.delivered, n.total) },
-      time: { hours: n.hours, ...(records.length && { from: records[0]!.at, to: new Date(Date.parse(records[0]!.at) + n.hours * 3600000).toISOString() }),
-        label: sinceFirst(state.done) },
-      cost: { usd: n.costUsd, withdrawnUsd: state.withdrawals.reduce((x, w) => x + w.usd, 0), overBound: state.overBound,
-        label: costSaid(state.withdrawals) },
+      time: { hours: n.hours, activeHours: n.activeHours, ...(records.length && { from: records[0]!.at, to: new Date(Date.parse(records[0]!.at) + n.hours * 3600000).toISOString() }),
+        label: activeSaid(n.activeHours * 3600000, state.done), said: timeSaid(n.hours * 3600000, n.activeHours * 3600000, state.done) },
+      cost: { usd: n.costUsd, withdrawnUsd: state.withdrawals.reduce((x, w) => x + w.usd, 0), overBound: state.overBound },
       rework: { findings: n.rework.findingRounds, notUsed: n.rework.notUsed, label: reworkSaid(n.rework.findingRounds, n.rework.notUsed) },
       ...(ms !== undefined && { eta: left(ms) }) },
     timeline: records.filter(r => !base.has(r.id)).map(r => {

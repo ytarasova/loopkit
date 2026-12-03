@@ -1,8 +1,9 @@
 import { attention, BRIEF_CAPS, BRIEF_ORDER, CONTINUE, decidedIds, feedbackOf, placeOf } from "./brief";
-import { approveCommand, iterStartCommand, quoted, said, subject, NO_VERDICT, NOT_ACCEPTED, KINDS, aboutPart, asFeedback, overturnCommand, overturnDoes, ago, hostSays, approved, closedAs, done, isDone, KIND, noPath, PLACE, plural, SHOW, TITLE, UNUSED, findings as findingsWord, LINE, MARK, needYou, NOT_VERIFIED, removedCharge, usd, VERIFIED, verified, VERIFYING, weight, when, withCause, reworkSaid, sinceFirst, costSaid } from "./words";
+import { approveCommand, iterStartCommand, quoted, said, subject, NO_VERDICT, NOT_ACCEPTED, KINDS, aboutPart, asFeedback, overturnCommand, overturnDoes, ago, hostSays, approved, closedAs, done, isDone, KIND, noPath, PLACE, plural, SHOW, TITLE, UNUSED, findings as findingsWord, LINE, MARK, needYou, NOT_VERIFIED, removedCharge, usd, VERIFIED, verified, VERIFYING, weight, when, withCause, reworkSaid, timeSaid } from "./words";
 import type { Doctor } from "./connectors";
 import { blank, lines as linesOf, type Said } from "./said";
-import { facts, important, iterWord, judge, minor, saysWord, unpinned, type IterState, type LineState, type State, type Status } from "./derive";
+import { activeClock, facts, important, iterWord, judge, minor, saysWord, unpinned, type IterState, type LineState, type State, type Status } from "./derive";
+export { ACTIVE_GAP_CAP_MS } from "./derive";
 import { JUDGES } from "./module";
 import { authorOf } from "./evidence";
 import { counts, findingsOf, type Evidence, type Judgement, type LkRecord, type Outcome } from "./records";
@@ -16,8 +17,8 @@ export function numberRows(state: State): [string, string][] {
   return [
     ["Outcome", `${done(n.delivered, n.total)}, ${findingsWord(important(state))}`],
     ["Rework", reworkSaid(n.rework.findingRounds, n.rework.notUsed)],
-    ["Time", `${n.hours.toFixed(1)} hours ${sinceFirst(state.done)}`],
-    ["Cost", `${usd(n.costUsd)}, ${costSaid(state.withdrawals, "a person")}`],   // read by others too: never "you"
+    ["Time", timeSaid(n.hours * 3600000, n.activeHours * 3600000, state.done)],
+    ["Cost", usd(n.costUsd)],   // the number alone: a charge taken back is under Decided by agents, never beside it
   ];
 }
 
@@ -310,9 +311,6 @@ export function judgementsScreen(js: Judgement[], fed: Set<string> = new Set()):
   ] })) };
 }
 
-/** The longest gap between two records of an item that counts as work; a longer one counts this much. */
-// ponytail: one cap for every gap, so a 2h build with no record counts 30m; a host's own measure of time at work if that bites.
-export const ACTIVE_GAP_CAP_MS = 30 * 60000;
 const median = (xs: number[]) => { const s = [...xs].sort((a, b) => a - b), m = s.length >> 1; return s.length % 2 ? s[m]! : (s[m - 1]! + s[m]!) / 2; };
 
 /**
@@ -330,10 +328,8 @@ const median = (xs: number[]) => { const s = [...xs].sort((a, b) => a - b), m = 
  */
 export function eta(state: State, records: LkRecord[]): number | undefined {
   const pos = new Map(records.map((r, i) => [r.id, i]));
-  // The active clock at each record: the gaps before it, each capped.
-  const active = new Map<string, number>();
-  records.reduce((clock, r, i) => { const t = i ? clock + Math.min(ACTIVE_GAP_CAP_MS, Math.max(0, Date.parse(r.at) - Date.parse(records[i - 1]!.at))) : 0;
-    active.set(r.id, t); return t; }, 0);
+  // The active clock at each record: the gaps before it, each capped (derive.ts activeClock).
+  const clocked = activeClock(records.map(r => Date.parse(r.at))), active = new Map(records.map((r, i) => [r.id, clocked[i]!]));
   const judgements = records.filter((r): r is Judgement => r.kind === "judgement" && !!JUDGES[r.judge.kind]?.delivers && r.mode !== "observe");
   // A line's deliveries: clean judgements that said it is delivered since its text was set.
   const deliveries = (l: LineState) => judgements.filter(j => pos.get(j.id)! > (pos.get(l.line.set) ?? -1) && counts(j) === "clean"

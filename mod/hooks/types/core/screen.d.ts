@@ -1,5 +1,6 @@
 import type { Doctor } from "./connectors";
 import { type State } from "./derive";
+export { ACTIVE_GAP_CAP_MS } from "./derive";
 import { type Judgement, type LkRecord, type Outcome } from "./records";
 /**
  * The four numbers as named rows, each saying what it counts: the md report, the summary and the terminal draw these;
@@ -85,8 +86,6 @@ export declare function plain(s: Screen): string;
 export declare function doctorScreen(d: Doctor): Screen;
 /** Judgements as a check or a review prints them: one block each, its findings, what it says of each line, extras. */
 export declare function judgementsScreen(js: Judgement[], fed?: Set<string>): Screen;
-/** The longest gap between two records of an item that counts as work; a longer one counts this much. */
-export declare const ACTIVE_GAP_CAP_MS: number;
 /**
  * Time left: only the work an agent can do now, priced from this item's own records.
  * - A line that waits on a person (derive's `waits`) costs nothing: it waits on the owner, not on the work. An outcome

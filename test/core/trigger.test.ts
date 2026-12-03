@@ -89,7 +89,7 @@ test("deliver: three red-then-clean cycles before the orchestrator's line is car
     told.push(...((await k.lk.turnEnd()).deliver ?? []).filter(d => d.to === "orchestrator"));
   }
   expect(told).toHaveLength(3);   // one per cycle, as each happened
-  expect(await k.lk.orchestrate(told)).toEqual(["1.1 “Task 16b”: tests clean again"]);   // carried: the latest state, once
+  expect(await k.lk.orchestrate(told)).toEqual(["1.1 Task 16b: tests clean again"]);   // carried: the latest state, once
   k.world.run = FAIL; k.files.set("src/a.ts", "red again");
   await k.lk.turnEnd();
   expect(await k.lk.orchestrate(told)).toEqual([]);   // failed again since: the orchestrator hears no green

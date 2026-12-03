@@ -20,6 +20,7 @@ var tidy = (s) => s.replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, " ").replace(/[\p{Cf}\p{C
 var quoted = (x) => `${OPEN}${tidy(x)}${CLOSE}`;
 var theirs = (text, show) => text.replace(/\uE000([^\uE000\uE001\n]*)\uE001?/g, (_, t) => show(t)).replace(/[\uE000\uE001]/g, "");
 var parts = (text) => text.split(/(\uE000[^\uE000\uE001\n]*\uE001?)/).filter(Boolean).map((p) => p.startsWith(OPEN) ? { text: p.slice(1).replace(CLOSE, ""), said: true } : { text: p.replace(/[\uE000\uE001]/g, ""), said: false });
+var bare = (x) => tidy(x);
 var plain = (text) => theirs(text, (t) => `“${t}”`);
 var asData = (x) => JSON.parse(JSON.stringify(x, (_, v) => typeof v === "string" ? plain(v).replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\p{Cf}\p{Co}]/gu, "") : v));
 var inMarkdown = (text) => theirs(text, (t) => {
@@ -474,6 +475,7 @@ __export(exports_words, {
   waitsOnPerson: () => waitsOnPerson,
   verified: () => verified,
   usd: () => usd,
+  timeSaid: () => timeSaid,
   subject: () => subject,
   styleIdle: () => styleIdle,
   sinceFirst: () => sinceFirst,
@@ -515,7 +517,6 @@ __export(exports_words, {
   deliverFindings: () => deliverFindings,
   decisionLine: () => decisionLine,
   decidedByAgent: () => decidedByAgent,
-  costSaid: () => costSaid,
   closedAs: () => closedAs,
   cleanAgainAt: () => cleanAgainAt,
   cleanAgain: () => cleanAgain,
@@ -531,6 +532,7 @@ __export(exports_words, {
   approveCommand: () => approveCommand,
   ago: () => ago,
   agentDecision: () => agentDecision,
+  activeSaid: () => activeSaid,
   acceptedAt: () => acceptedAt,
   acceptBlueprint: () => acceptBlueprint,
   aboutPart: () => aboutPart,
@@ -666,11 +668,8 @@ var reworkSaid = (rounds, notUsed) => [
   ...notUsed ? [`${plural(notUsed, "approach", "approaches")} dropped`] : []
 ].join("; ") || "none";
 var sinceFirst = (isDone2) => isDone2 ? "from the start of work to done" : "since work started";
-var costSaid = (ws, person = "you") => {
-  const total = ws.reduce((x, w) => x + w.usd, 0), you = ws.some((w) => w.byKind === "person"), them = new Set(ws.filter((w) => w.byKind !== "person").map((w) => w.by)).size;
-  const by = you && them ? `${them > 1 ? "agents" : "an agent"} and ${person}` : you ? person : them > 1 ? "agents" : "an agent";
-  return total ? `model cost recorded, not counting ${usd(total)} taken back by ${by}` : "model cost recorded";
-};
+var activeSaid = (activeMs, isDone2) => `${sinceFirst(isDone2)}, about ${dur(activeMs >= 7200000 ? Math.round(activeMs / 3600000) * 3600000 : Math.round(activeMs / 300000) * 300000)} of it active`;
+var timeSaid = (wallMs, activeMs, isDone2) => `${dur(wallMs)} ${activeSaid(activeMs, isDone2)}`;
 var ERROR = "error (see /loopkit report)";
 var judgeName = (j) => j.judge.kind === "person" ? `your ${rowName(j)}` : rowName(j);
 var dur = (ms) => {
@@ -742,7 +741,7 @@ var weight = (severity) => severity && severity !== SEVERITY.important ? `${seve
 var deliverFindings = (row, fs) => [`${row}: not clean:`, ...fs.map((f) => `  ${weight(f.severity)}${quoted(f.text)}`)].join(`
 `);
 var cleanAgain = (row) => `${row}: clean again`;
-var cleanAgainAt = (iteration, title, row) => `${iteration}${title === undefined ? "" : ` ${quoted(title)}`}: ${row} clean again`;
+var cleanAgainAt = (iteration, title, row) => `${iteration}${title === undefined ? "" : ` ${bare(title)}`}: ${row} clean again`;
 var deliverUnchecked = (row, why) => [`${row}: could not judge:`, ...why.map((w) => `  ${quoted(w)}`)].join(`
 `);
 var deliverToPerson = (row, f) => `${row}: ${f.tag === undefined ? "" : `${quoted(f.tag)}: `}${quoted(f.text)}`;
@@ -914,7 +913,7 @@ var PAGE = {
   moreOpen: "{n} more open iterations are under What happened.",
   onlyRoot: "Only the work item itself is open.",
   happened: "What happened",
-  happenedSub: "{iterations} over {time}; {judgements}, {sent} of them sent work back.",
+  happenedSub: "{iterations}, {time}; {judgements}, {sent} of them sent work back.",
   legendIteration: "Iteration, open to closed",
   legendClean: "Verified ({n})",
   legendFindings: "With findings ({n})",
@@ -953,7 +952,7 @@ var PAGE = {
     },
     decisions: { label: "Decisions", intro: "Choices made along the way, newest first, with who made them.", head: ["Path", "Decision", "By", "When"] },
     offCourse: { label: "Off course", intro: "Work nobody asked for, lines a review contradicted, and the same findings three times running; by iteration, newest first." },
-    cost: { label: "Cost", head: ["Path", "By", "Tokens", "Cost", "When"] }
+    cost: { label: "Cost", intro: "Each turn's model cost, newest first.", head: ["Path", "By", "Tokens", "Cost", "When"] }
   },
   kv: {
     state: "State",
@@ -1243,13 +1242,19 @@ function changed(records, change, why, id, decision) {
   const lines2 = again(prev.lines).filter((l) => !remove.includes(l.id)).map((l) => words.has(l.id) ? { ...l, text: words.get(l.id), set: id } : l).map((l) => {
     if (!want.has(l.id))
       return l;
-    const { needs: _, ...bare } = l;
-    return want.get(l.id) === "person" ? { ...bare, needs: "person" } : bare;
+    const { needs: _, ...bare2 } = l;
+    return want.get(l.id) === "person" ? { ...bare2, needs: "person" } : bare2;
   }).concat(add.map((text2) => ({ id: `d${++n}`, text: text2, set: id })));
   return { lines: lines2, approved: weakens ? false : prev.approved, why, links: weakens ? [prev.id, decision] : [prev.id] };
 }
 
 // src/core/derive.ts
+var ACTIVE_GAP_CAP_MS = 30 * 60000;
+function activeClock(ts) {
+  const out = [];
+  ts.forEach((t, i) => out.push(i ? out[i - 1] + Math.min(ACTIVE_GAP_CAP_MS, Math.max(0, t - ts[i - 1])) : 0));
+  return out;
+}
 var ORDER = ["findings", "stale", "unchecked", "not-yet", "clean"];
 var worst = (ss) => ORDER.find((s) => ss.includes(s)) ?? "clean";
 var judge = judgeName;
@@ -1453,6 +1458,7 @@ ${rowName(j)}`;
         findingRounds: records.filter((r) => r.kind === "judgement" && !base.has(r.id) && r.mode !== "observe" && counts(r) === "findings").length
       },
       hours: (time(done2 ? records.at(-1) : undefined) - time(records[0])) / 3600000,
+      activeHours: (activeClock([...records.map((r) => Date.parse(r.at)), ...done2 || !records.length ? [] : [now.at.getTime()]]).at(-1) ?? 0) / 3600000,
       costUsd: records.reduce((n, r) => n + (r.kind === "judgement" || r.kind === "usage" && !withdrawn.has(r.id) ? r.costUsd ?? 0 : 0), 0)
     }
   };
@@ -1647,7 +1653,6 @@ function brief(state, records, focused) {
   ].join(`
 `));
 }
-
 // src/core/module.ts
 var JUDGES = {
   check: { delivers: false, rank: 0 },
@@ -1661,8 +1666,8 @@ function numberRows(state) {
   return [
     ["Outcome", `${done(n.delivered, n.total)}, ${findings(important(state))}`],
     ["Rework", reworkSaid(n.rework.findingRounds, n.rework.notUsed)],
-    ["Time", `${n.hours.toFixed(1)} hours ${sinceFirst(state.done)}`],
-    ["Cost", `${usd(n.costUsd)}, ${costSaid(state.withdrawals, "a person")}`]
+    ["Time", timeSaid(n.hours * 3600000, n.activeHours * 3600000, state.done)],
+    ["Cost", usd(n.costUsd)]
   ];
 }
 var STATUS = { clean: "delivered", delivered: "delivered", findings: "findings", stale: "stale", unchecked: "unchecked", "not-yet": "not-yet" };
@@ -1946,19 +1951,13 @@ function judgementsScreen(js, fed = new Set) {
     ...!j.findings.length && !j.lines.length && !j.extras.length ? [{ mark: judgementMark(j), text: VERIFIED[j.status].word }] : []
   ] })) };
 }
-var ACTIVE_GAP_CAP_MS = 30 * 60000;
 var median = (xs) => {
   const s = [...xs].sort((a, b) => a - b), m = s.length >> 1;
   return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
 };
 function eta(state, records) {
   const pos = new Map(records.map((r, i) => [r.id, i]));
-  const active = new Map;
-  records.reduce((clock2, r, i) => {
-    const t = i ? clock2 + Math.min(ACTIVE_GAP_CAP_MS, Math.max(0, Date.parse(r.at) - Date.parse(records[i - 1].at))) : 0;
-    active.set(r.id, t);
-    return t;
-  }, 0);
+  const clocked = activeClock(records.map((r) => Date.parse(r.at))), active = new Map(records.map((r, i) => [r.id, clocked[i]]));
   const judgements = records.filter((r) => r.kind === "judgement" && !!JUDGES[r.judge.kind]?.delivers && r.mode !== "observe");
   const deliveries = (l) => judgements.filter((j) => pos.get(j.id) > (pos.get(l.line.set) ?? -1) && counts(j) === "clean" && j.lines.some((s) => s.id === l.line.id && s.says === "delivered"));
   const firsts = [...new Set(state.lines.flatMap((l) => deliveries(l).slice(0, 1).map((j) => j.id)))].sort((a, b) => pos.get(a) - pos.get(b));
@@ -2167,15 +2166,12 @@ function view(state, records) {
       outcome: { delivered: n.delivered, total: n.total, label: done(n.delivered, n.total) },
       time: {
         hours: n.hours,
+        activeHours: n.activeHours,
         ...records.length && { from: records[0].at, to: new Date(Date.parse(records[0].at) + n.hours * 3600000).toISOString() },
-        label: sinceFirst(state.done)
+        label: activeSaid(n.activeHours * 3600000, state.done),
+        said: timeSaid(n.hours * 3600000, n.activeHours * 3600000, state.done)
       },
-      cost: {
-        usd: n.costUsd,
-        withdrawnUsd: state.withdrawals.reduce((x, w) => x + w.usd, 0),
-        overBound: state.overBound,
-        label: costSaid(state.withdrawals)
-      },
+      cost: { usd: n.costUsd, withdrawnUsd: state.withdrawals.reduce((x, w) => x + w.usd, 0), overBound: state.overBound },
       rework: { findings: n.rework.findingRounds, notUsed: n.rework.notUsed, label: reworkSaid(n.rework.findingRounds, n.rework.notUsed) },
       ...ms !== undefined && { eta: left(ms) }
     },
@@ -3870,7 +3866,7 @@ function numbersCard() {
   var fact = function (label, value, sub, cls, ddcls) { return h("div", { "class": "fact " + (cls || "") }, h("dt", null, label), h("dd", { "class": ddcls || null }, value, sub ? h("span", { "class": "sub" }, sub) : null)); };
   return card("numbers", W.title.numbers, null, null, null, h("dl", { "class": "facts" },
     fact(P.timeLeft, o.done ? cap(P.done) : n.eta || P.noEta, n.eta ? P.etaSub : null, "want"),
-    fact(P.cost, usd(n.cost.usd), cap(n.cost.label)),
+    fact(P.cost, usd(n.cost.usd)),
     fact(P.time, dur(n.time.hours * 3600000), cap(n.time.label)),
     fact(P.rework, cap(n.rework.label), null, null, "words")));
 }
@@ -3940,7 +3936,7 @@ function happenedCard() {
       h("div", { "class": "tl-it" }, h("span", { "class": "spacer" }), h("div", { "class": "axis" }, h("span", { "class": "first", style: "left:0" }, when(new Date(t0).toISOString())), ticks), h("span")));
   });
   return card("iterations", P.happened, null,
-    fill(P.happenedSub, { iterations: plural(its.length, "iteration"), time: dur(t1 - t0), judgements: plural(V.judgements.length, "judgement"), sent: nF }),
+    fill(P.happenedSub, { iterations: plural(its.length, "iteration"), time: n.time.said, judgements: plural(V.judgements.length, "judgement"), sent: nF }),
     h("div", { "class": "legend" }, h("span", null, h("i", { "class": "lg-bar" }), P.legendIteration),
       h("span", null, h("i", { "class": "lg-tick", style: "background:var(--ok)" }), fill(P.legendClean, { n: nOk })),
       h("span", null, h("i", { "class": "lg-tick", style: "background:var(--bad)" }), fill(P.legendFindings, { n: nF })),
@@ -3998,7 +3994,7 @@ var TABS = [
       return [r.first ? h("div", { "class": "group" }, link(x.iteration), " " + (I[x.iteration] ? I[x.iteration].title : ""), h("span", { "class": "muted" }, " (" + r.of + ")")) : null,
         trow(null, this.cols, this.sm, u ? h("span", null, clamp(cap(u.what), 2), h("span", { "class": "muted" }, cap(u.found) + " ", link(u.judgement))) : clamp(offText(x), 2))];
     } },
-  { key: "cost", label: T_.cost.label, rows: V.usage.slice().sort(newest), intro: cap(n.cost.label) + ".",
+  { key: "cost", label: T_.cost.label, rows: V.usage.slice().sort(newest), intro: T_.cost.intro,
     filters: [["all", P.all], ["removed", cap(P.removed)]], match: function (u, f) { return f === "all" || u.withdrawn || !!u.corrects; },
     cols: "76px minmax(0,1fr) 100px 110px 92px", sm: "64px minmax(0,1fr) auto", head: T_.cost.head, nums: [2, 3],
     row: function (u) {

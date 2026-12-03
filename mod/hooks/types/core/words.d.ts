@@ -175,14 +175,14 @@ export declare const reworkSaid: (rounds: number, notUsed: number) => string;
 /** What the time counts: from the first record, to done or to now. */
 export declare const sinceFirst: (isDone: boolean) => "from the start of work to done" | "since work started";
 /**
- * The cost as the page says it: the model cost recorded, and what was taken back, by whom, and is not counted. The page
- * is the owner's and says "you"; the md report and the summary are read by others and say "a person", never a name.
+ * The time worked, in plain words: the wall clock from the first record (to done, once done) and how much of it was
+ * active, each gap between two records counted at most 30 minutes (derive.ts activeClock, the rule the time left
+ * uses), so a night away is not work: "28h5m since work started, about 18h of it active". `activeSaid` is the part
+ * after the wall clock, for a surface that shows that number on its own (the page's Time). Active time is said roughly:
+ * to the hour from two hours, else to 5 minutes.
  */
-export declare const costSaid: (ws: {
-    usd: number;
-    by: Said;
-    byKind: string;
-}[], person?: string) => string;
+export declare const activeSaid: (activeMs: number, isDone: boolean) => string;
+export declare const timeSaid: (wallMs: number, activeMs: number, isDone: boolean) => string;
 export declare const ERROR = "error (see /loopkit report)";
 /** A judge's name: its row of the blueprint ("review" for the done-when review); a person's as theirs: "your review". */
 export declare const judgeName: (j: Pick<Judgement, "judge">) => string;
@@ -315,7 +315,7 @@ export declare const deliverFindings: (row: string, fs: {
 }[]) => string;
 /** What the worker is told when a row with findings judges clean. */
 export declare const cleanAgain: (row: string) => string;
-/** What the orchestrator is told: whose work (the iteration, by its path and title) and which row is clean again. */
+/** What the orchestrator is told: whose work (the iteration, by its path and title, alone on no command line: bare) and which row is clean again. */
 export declare const cleanAgainAt: (iteration: string, title: Said | undefined, row: string) => string;
 /** What the worker is told when a row could not judge, for a reason not given last time. */
 export declare const deliverUnchecked: (row: string, why: Said[]) => string;
@@ -499,7 +499,7 @@ export declare const PAGE: {
     readonly moreOpen: "{n} more open iterations are under What happened.";
     readonly onlyRoot: "Only the work item itself is open.";
     readonly happened: "What happened";
-    readonly happenedSub: "{iterations} over {time}; {judgements}, {sent} of them sent work back.";
+    readonly happenedSub: "{iterations}, {time}; {judgements}, {sent} of them sent work back.";
     readonly legendIteration: "Iteration, open to closed";
     readonly legendClean: "Verified ({n})";
     readonly legendFindings: "With findings ({n})";
@@ -551,6 +551,7 @@ export declare const PAGE: {
         };
         readonly cost: {
             readonly label: "Cost";
+            readonly intro: "Each turn's model cost, newest first.";
             readonly head: readonly ["Path", "By", "Tokens", "Cost", "When"];
         };
     };
@@ -744,7 +745,7 @@ export declare const VOCABULARY: {
         readonly moreOpen: "{n} more open iterations are under What happened.";
         readonly onlyRoot: "Only the work item itself is open.";
         readonly happened: "What happened";
-        readonly happenedSub: "{iterations} over {time}; {judgements}, {sent} of them sent work back.";
+        readonly happenedSub: "{iterations}, {time}; {judgements}, {sent} of them sent work back.";
         readonly legendIteration: "Iteration, open to closed";
         readonly legendClean: "Verified ({n})";
         readonly legendFindings: "With findings ({n})";
@@ -796,6 +797,7 @@ export declare const VOCABULARY: {
             };
             readonly cost: {
                 readonly label: "Cost";
+                readonly intro: "Each turn's model cost, newest first.";
                 readonly head: readonly ["Path", "By", "Tokens", "Cost", "When"];
             };
         };

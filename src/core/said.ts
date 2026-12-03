@@ -30,6 +30,11 @@ export const theirs = (text: string, show: (said: string) => string) =>
 export const parts = (text: string): { text: string; said: boolean }[] =>
   text.split(/(\uE000[^\uE000\uE001\n]*\uE001?)/).filter(Boolean).map(p => p.startsWith(OPEN)
     ? { text: p.slice(1).replace(CLOSE, ""), said: true } : { text: p.replace(/[\uE000\uE001]/g, ""), said: false });
+/**
+ * Record text where it stands alone, with no command on its line (an iteration's title naming whose work, the status
+ * line's second row): tidied, unquoted.
+ */
+export const bare = (x: Said): string => tidy(x as unknown as string);
 /** Record text in plain text (an error, a program's output): in quotes. */
 export const plain = (text: string) => theirs(text, t => `“${t}”`);
 /**

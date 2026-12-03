@@ -541,7 +541,7 @@ function numbersCard() {
   var fact = function (label, value, sub, cls, ddcls) { return h("div", { "class": "fact " + (cls || "") }, h("dt", null, label), h("dd", { "class": ddcls || null }, value, sub ? h("span", { "class": "sub" }, sub) : null)); };
   return card("numbers", W.title.numbers, null, null, null, h("dl", { "class": "facts" },
     fact(P.timeLeft, o.done ? cap(P.done) : n.eta || P.noEta, n.eta ? P.etaSub : null, "want"),
-    fact(P.cost, usd(n.cost.usd), cap(n.cost.label)),
+    fact(P.cost, usd(n.cost.usd)),
     fact(P.time, dur(n.time.hours * 3600000), cap(n.time.label)),
     fact(P.rework, cap(n.rework.label), null, null, "words")));
 }
@@ -611,7 +611,7 @@ function happenedCard() {
       h("div", { "class": "tl-it" }, h("span", { "class": "spacer" }), h("div", { "class": "axis" }, h("span", { "class": "first", style: "left:0" }, when(new Date(t0).toISOString())), ticks), h("span")));
   });
   return card("iterations", P.happened, null,
-    fill(P.happenedSub, { iterations: plural(its.length, "iteration"), time: dur(t1 - t0), judgements: plural(V.judgements.length, "judgement"), sent: nF }),
+    fill(P.happenedSub, { iterations: plural(its.length, "iteration"), time: n.time.said, judgements: plural(V.judgements.length, "judgement"), sent: nF }),
     h("div", { "class": "legend" }, h("span", null, h("i", { "class": "lg-bar" }), P.legendIteration),
       h("span", null, h("i", { "class": "lg-tick", style: "background:var(--ok)" }), fill(P.legendClean, { n: nOk })),
       h("span", null, h("i", { "class": "lg-tick", style: "background:var(--bad)" }), fill(P.legendFindings, { n: nF })),
@@ -669,7 +669,7 @@ var TABS = [
       return [r.first ? h("div", { "class": "group" }, link(x.iteration), " " + (I[x.iteration] ? I[x.iteration].title : ""), h("span", { "class": "muted" }, " (" + r.of + ")")) : null,
         trow(null, this.cols, this.sm, u ? h("span", null, clamp(cap(u.what), 2), h("span", { "class": "muted" }, cap(u.found) + " ", link(u.judgement))) : clamp(offText(x), 2))];
     } },
-  { key: "cost", label: T_.cost.label, rows: V.usage.slice().sort(newest), intro: cap(n.cost.label) + ".",
+  { key: "cost", label: T_.cost.label, rows: V.usage.slice().sort(newest), intro: T_.cost.intro,
     filters: [["all", P.all], ["removed", cap(P.removed)]], match: function (u, f) { return f === "all" || u.withdrawn || !!u.corrects; },
     cols: "76px minmax(0,1fr) 100px 110px 92px", sm: "64px minmax(0,1fr) auto", head: T_.cost.head, nums: [2, 3],
     row: function (u) {

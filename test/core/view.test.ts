@@ -6,6 +6,7 @@ import { kit, says } from "../support/kit";
 import { reworkSaid } from "../../src/core/words";
 import * as W from "../../src/core/words";
 import { statusLine } from "../../src/adapters/terminal";
+import { activeClock, ACTIVE_GAP_CAP_MS } from "../../src/core/derive";
 import { heard as S, plain } from "../../src/core/said";
 import { plainly, unsaid } from "../support/kit";
 
@@ -151,18 +152,32 @@ test("view: a line, a judgement and an iteration out of date say why; the time l
   expect(await k.lk.brief()).toContain("d3 `the reset is logged for audit`: ⟳ out of date: the work changed since it was reviewed");
 });
 
-test("view: a charge a person took back reads 'by you' on the owner's page, 'by a person' in the md report and the PR summary, never a name", async () => {
+test("view: the cost is the number alone, the usage and judgements that count; a charge taken back is left out and never mentioned beside it", async () => {
   const k = kit();
   await k.lk.newItem("ask", ["one"]);
   await k.lk.noteUsage({ tokens: 10, costUsd: 3 });
   const u = (await k.records()).at(-1)!.id;
+  await k.lk.noteUsage({ tokens: 10, costUsd: 439.02 });
   await k.person.noteUsage({ tokens: 0, costUsd: 0, corrects: u, why: "counted twice" });
-  const v = view(await k.lk.state(), await k.records());
-  expect(v.numbers.cost.label).toBe("model cost recorded, not counting $3.00 taken back by you");
+  k.files.set("spec.md", "v1"); await k.lk.addEvidence("spec.md");
+  await k.lk.modelReview();                                            // a model review's own cost: $0.01
+  const records = await k.records(), withdrawn = new Set((await k.lk.state()).withdrawals.map(w => w.corrects));
+  const counted = records.reduce((n, r) => n + (r.kind === "judgement" || (r.kind === "usage" && !withdrawn.has(r.id)) ? r.costUsd ?? 0 : 0), 0);
+  const v = view(await k.lk.state(), records);
+  expect([v.numbers.cost.usd, counted]).toEqual([439.03, 439.03]);
+  expect(Object.keys(v.numbers.cost)).not.toContain("label");
   for (const text of [await k.lk.report("md"), await k.lk.report("summary")]) {
-    expect(text).toContain("- Cost: $0.00, model cost recorded, not counting $3.00 taken back by a person");
-    expect(text).not.toMatch(/taken back by you|taken back by fixture/);
+    expect(text).toMatch(/^- Cost: \$439\.03$/m);                    // to the cent, nothing after it
+    expect(text).not.toMatch(/taken back|not counting|cost recorded/);
   }
+});
+
+test("time: a 10h gap counts 30m of active time, the rule the time left uses; the time worked says both clocks in words", () => {
+  const H = 3600000;
+  expect(activeClock([0, H, 11 * H, 11 * H + 600000])).toEqual([0, 0.5 * H, H, H + 600000]);   // 1h: 30m; 10h: 30m; 10m: 10m
+  expect(ACTIVE_GAP_CAP_MS).toBe(30 * 60000);
+  expect(W.timeSaid(28 * H + 5 * 60000, 18.1 * H, false)).toBe("28h5m since work started, about 18h of it active");
+  expect(W.timeSaid(3 * H, 50 * 60000, true)).toBe("3h from the start of work to done, about 50m of it active");
 });
 
 test("view: no time left is shown once every line is delivered", async () => {
@@ -180,16 +195,12 @@ test("view: the four numbers say what they count, and the timeline adds up the c
   const { k, v } = await fixture();
   const records = await k.records();
   expect(v.numbers.outcome).toMatchObject({ delivered: 1, total: 4 });
-  expect(v.numbers.time.label).toBe("since work started");
+  expect(v.numbers.time.label).toMatch(/^since work started, about \S+ of it active$/);   // the page shows the hours beside it
   expect(v.numbers.time.from).toBe(records[0]!.at);
   expect(v.numbers.cost.usd).toBeCloseTo(0.03);             // three model reviews, the close's among them
-  expect(v.numbers.cost.label).toBe("model cost recorded");
   expect(v.numbers.rework).toMatchObject({ findings: 1, notUsed: 1, label: reworkSaid(1, 1) });
   expect(reworkSaid(88, 1)).toBe("88 rounds of findings sent back; 1 approach dropped");
   expect([reworkSaid(0, 0), reworkSaid(0, 2)]).toEqual(["none", "2 approaches dropped"]);
-  const back = (by: string, byKind: string) => ({ usd: 1, by: S(by), byKind });   // who took a charge back, counted by who, not by charge
-  expect([W.costSaid([back("a", "agent"), back("a", "agent")]), W.costSaid([back("a", "agent"), back("b", "agent"), back("me", "person")])])
-    .toEqual(["model cost recorded, not counting $2.00 taken back by an agent", "model cost recorded, not counting $3.00 taken back by agents and you"]);
   expect(v.timeline.length).toBe(records.length);
   expect(v.timeline.at(-1)!.costUsd).toBeCloseTo(v.numbers.cost.usd);
   expect(v.timeline.map(t => t.costUsd)).toEqual([...v.timeline.map(t => t.costUsd)].sort((a, b) => a - b));
