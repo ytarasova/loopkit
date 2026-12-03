@@ -1,0 +1,59 @@
+src/adapters/report-page.ts
+  s_92506c86bcef8d::t_c8d55e70d286ae 625,629-632
+  s_92506c86bcef8d::t_da607d83a07610 167,198-202,277,550,559,586,607-611,624
+src/core/derive.ts
+  s_92506c86bcef8d::t_9880fb3daaa5f3 67-126
+  s_92506c86bcef8d::t_a553bfec69780d 6,32,59
+test/core/view.test.ts
+  s_92506c86bcef8d::t_8b9505d11e5b1b 176,180-212
+  s_92506c86bcef8d::t_7dfc1151e0c89a 9-10,12,230-231
+src/core/words.ts
+  s_92506c86bcef8d::t_f76c8dcc7438fc 156-158,160-164
+  s_92506c86bcef8d::t_37a8a525ff330e 423-424,456
+CHANGELOG.md
+  s_92506c86bcef8d::t_957fc2be8efb01 201
+README.md
+  s_92506c86bcef8d::t_a02ae3f95b76d0 295,310-317
+mod/hooks/core.js
+  s_f187997ea7e7ae::t_6045c5beb5a5a3 480,544,669-670,911,913-915,1032-1033,1258-1316,1722,1727-1728,1909,2133,2227,2232,2276,3551,3582-3586,3661,3930,3939,3966,3987-3991,4004-4005,4009-4012
+mod/hooks/types/core/derive.d.ts
+  s_f187997ea7e7ae::t_4e94fa089d3606 2,126,129-152
+mod/hooks/types/core/screen.d.ts
+  s_f187997ea7e7ae::t_23e1178edc03ff 9
+mod/hooks/types/core/view.d.ts
+  s_f187997ea7e7ae::t_b7dc2cf7817b70 1,159-161
+mod/hooks/types/core/words.d.ts
+  s_f187997ea7e7ae::t_03399b67651a7c 176-178,180-188,502,504-506,749,751-753,876-881
+src/core/report.ts
+  s_92506c86bcef8d::t_01d0eb9f5219f8 40
+src/core/screen.ts
+  s_92506c86bcef8d::t_b7d16fb6b2da61 2,5,15,20-21,229
+src/core/view.ts
+  s_92506c86bcef8d::t_2825375da8904c 2,7,44,48,78,109,113
+test/core/report.test.ts
+  s_92506c86bcef8d::t_cc9871d16dfef1 64-66
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "4cce02e66808a773994ff11b9bd5071d16870fff",
+  "prompts": {},
+  "sessions": {
+    "s_92506c86bcef8d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c6473c54-1d84-46bc-a39f-21c91d3abab8",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    },
+    "s_f187997ea7e7ae": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "be929b1b-c26b-41ac-b907-6fa5ce683986",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
