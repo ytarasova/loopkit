@@ -1185,7 +1185,7 @@ function current(records) {
 function show(o) {
   return [
     `${o.item} version ${o.id}`,
-    ...lines(o.ask).map((l) => `  ${quoted(l)}`),
+    ...lines(o.ask).map((l) => blank(l) ? "" : `  ${quoted(l)}`),
     ...o.lines.map((l) => `${l.id} ${quoted(l.text)}${l.needs ? ` (${NEEDS_PERSON})` : ""}`),
     o.approved ? "approved" : "not approved"
   ].join(`
@@ -1616,7 +1616,7 @@ function brief(state, records, focused) {
   const offIts = new Set(state.offCourse.slice(C.offCourse).map((x) => x.iteration)).size;
   const asked = lines(o.ask);
   const sections = {
-    ask: [`## ${TITLE.ask}`, ...asked.slice(0, C.ask).map((l) => quoted(reword(l, (s) => s.slice(0, 240)))), ...asked.length > C.ask ? ["… (loopkit item show)"] : []],
+    ask: [`## ${TITLE.ask}`, ...asked.slice(0, C.ask).map((l) => blank(l) ? "" : quoted(reword(l, (s) => s.slice(0, 240)))), ...asked.length > C.ask ? ["… (loopkit item show)"] : []],
     done: [`## ${TITLE.done}`, ...list(state.lines.map((l) => `${l.line.id} ${quoted(l.line.text)}: ${lineWord(l.status, l.cause)}`), C.done, "loopkit trace")],
     needs: [`## ${NEEDS_OWNER}`, ...nestedList(state.needsYou, C.needs, REPORT)],
     agents: [`## ${TITLE.agents}, newest first`, ...nestedList(agentLines(state), C.agents, REPORT)],

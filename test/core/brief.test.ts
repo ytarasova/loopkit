@@ -157,3 +157,12 @@ test("brief: a focused iteration closed not used, and the close itself, say so i
   expect(text).toContain("), closed, not used");
   expect(text).not.toMatch(/(?<![-\w])not-used\b/);
 });
+
+test("brief: a blank line of the ask shows as a blank line, never an empty quote, as item show and the report show it", async () => {
+  const k = kit();
+  await k.lk.newItem("Ship the thing\n\nand more", ["one"]);
+  const brief = await k.lk.brief(), show = (await runCommand(k.lk, ["item", "show"])).text;
+  expect(brief).toContain("## Ask\n`Ship the thing`\n\n`and more`\n");
+  expect(show).toContain("  “Ship the thing”\n\n  “and more”\n");
+  for (const t of [brief, show, await k.lk.report("md")]) expect(t).not.toMatch(/“”|(?<!`)``(?!`)/);   // an empty quote or code span; a fence is three
+});

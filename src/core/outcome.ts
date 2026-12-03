@@ -1,5 +1,5 @@
 import type { LkRecord, Line, Outcome, Writer } from "./records";
-import { again, lines as linesOf, quoted, raw, type Unsaid } from "./said";
+import { again, blank, lines as linesOf, quoted, raw, type Unsaid } from "./said";
 import { NEEDS_PERSON } from "./words";
 
 // needs: per line, "person" (only a person's judgement delivers it) or "any" (clears that)
@@ -28,7 +28,7 @@ export function current(records: LkRecord[]): Outcome {
 
 /** The outcome as a person reads it before approving: the version id, the ask, every line, approval. */
 export function show(o: Outcome): string {
-  return [`${o.item} version ${o.id}`, ...linesOf(o.ask).map(l => `  ${quoted(l)}`), ...o.lines.map(l => `${l.id} ${quoted(l.text)}${l.needs ? ` (${NEEDS_PERSON})` : ""}`),
+  return [`${o.item} version ${o.id}`, ...linesOf(o.ask).map(l => blank(l) ? "" : `  ${quoted(l)}`), ...o.lines.map(l => `${l.id} ${quoted(l.text)}${l.needs ? ` (${NEEDS_PERSON})` : ""}`),
     o.approved ? "approved" : "not approved"].join("\n");
 }
 

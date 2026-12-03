@@ -1,6 +1,6 @@
 import { important, iterWord, judge, lineWord, type IterState, type State } from "./derive";
 import { authorOf } from "./evidence";
-import { inMarkdown, lines as linesOf, quoted, reword, type Said } from "./said";
+import { blank, inMarkdown, lines as linesOf, quoted, reword, type Said } from "./said";
 import { counts, findingsOf, rowName, type Evidence, type Judgement, type LkRecord } from "./records";
 import { NO_VERDICT, iterStartCommand, said, approved, closedAs, decidedByAgent, decisionLine, done, findings as findingsWord, isDone, LINE, NEEDS_OWNER, plainReason, removedCharge, TITLE, VERIFIED, weight, withCause, judgedMoving, authorInDoubt } from "./words";
 
@@ -125,7 +125,7 @@ export function brief(state: State, records: LkRecord[], focused?: string): stri
   const offIts = new Set(state.offCourse.slice(C.offCourse).map(x => x.iteration)).size;
   const asked = linesOf(o.ask);
   const sections: Record<typeof BRIEF_ORDER[number], string[]> = {
-    ask: [`## ${TITLE.ask}`, ...asked.slice(0, C.ask).map(l => quoted(reword(l, s => s.slice(0, 240)))), ...(asked.length > C.ask ? ["… (loopkit item show)"] : [])],
+    ask: [`## ${TITLE.ask}`, ...asked.slice(0, C.ask).map(l => blank(l) ? "" : quoted(reword(l, s => s.slice(0, 240)))), ...(asked.length > C.ask ? ["… (loopkit item show)"] : [])],
     done: [`## ${TITLE.done}`, ...list(state.lines.map(l => `${l.line.id} ${quoted(l.line.text)}: ${lineWord(l.status, l.cause)}`), C.done, "loopkit trace")],
     needs: [`## ${NEEDS_OWNER}`, ...nestedList(state.needsYou, C.needs, REPORT)],
     agents: [`## ${TITLE.agents}, newest first`, ...nestedList(agentLines(state), C.agents, REPORT)],
