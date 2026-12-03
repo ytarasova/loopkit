@@ -131,10 +131,13 @@ export const reworkSaid = (rounds: number, notUsed: number) => [...rounds ? [`${
   ...notUsed ? [`${plural(notUsed, "approach", "approaches")} dropped`] : []].join("; ") || "none";
 /** What the time counts: from the first record, to done or to now. */
 export const sinceFirst = (isDone: boolean) => isDone ? "from the start of work to done" : "since work started";
-/** The cost as the page says it: the model cost recorded, and what was taken back and is not counted. */
-export const costSaid = (ws: { usd: number; by: string; byKind: string }[]) => {
+/**
+ * The cost as the page says it: the model cost recorded, and what was taken back, by whom, and is not counted. The page
+ * is the owner's and says "you"; the md report and the summary are read by others and say "a person", never a name.
+ */
+export const costSaid = (ws: { usd: number; by: string; byKind: string }[], person = "you") => {
   const total = ws.reduce((x, w) => x + w.usd, 0), you = ws.some(w => w.byKind === "person"), them = new Set(ws.filter(w => w.byKind !== "person").map(w => w.by)).size;
-  const by = you && them ? `${them > 1 ? "agents" : "an agent"} and you` : you ? "you" : them > 1 ? "agents" : "an agent";
+  const by = you && them ? `${them > 1 ? "agents" : "an agent"} and ${person}` : you ? person : them > 1 ? "agents" : "an agent";
   return total ? `model cost recorded, not counting ${usd(total)} taken back by ${by}` : "model cost recorded";
 };
 export const ERROR = "error (see /loopkit report)";

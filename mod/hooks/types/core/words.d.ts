@@ -160,12 +160,15 @@ export declare const VERIFYING = "verifying\u2026";
 export declare const reworkSaid: (rounds: number, notUsed: number) => string;
 /** What the time counts: from the first record, to done or to now. */
 export declare const sinceFirst: (isDone: boolean) => "from the start of work to done" | "since work started";
-/** The cost as the page says it: the model cost recorded, and what was taken back and is not counted. */
+/**
+ * The cost as the page says it: the model cost recorded, and what was taken back, by whom, and is not counted. The page
+ * is the owner's and says "you"; the md report and the summary are read by others and say "a person", never a name.
+ */
 export declare const costSaid: (ws: {
     usd: number;
     by: string;
     byKind: string;
-}[]) => string;
+}[], person?: string) => string;
 export declare const ERROR = "error (see /loopkit report)";
 /** A judge's name: its row of the blueprint ("review" for the done-when review); a person's as theirs: "your review". */
 export declare const judgeName: (j: Pick<Judgement, "judge">) => string;

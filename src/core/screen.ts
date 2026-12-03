@@ -16,7 +16,7 @@ export function numberRows(state: State): [string, string][] {
     ["Outcome", `${done(n.delivered, n.total)}, ${findingsWord(important(state))}`],
     ["Rework", reworkSaid(n.rework.findingRounds, n.rework.notUsed)],
     ["Time", `${n.hours.toFixed(1)} hours ${sinceFirst(state.done)}`],
-    ["Cost", `${usd(n.costUsd)}, ${costSaid(state.withdrawals)}`],
+    ["Cost", `${usd(n.costUsd)}, ${costSaid(state.withdrawals, "a person")}`],   // read by others too: never "you"
   ];
 }
 

@@ -565,9 +565,9 @@ var reworkSaid = (rounds, notUsed) => [
   ...notUsed ? [`${plural(notUsed, "approach", "approaches")} dropped`] : []
 ].join("; ") || "none";
 var sinceFirst = (isDone2) => isDone2 ? "from the start of work to done" : "since work started";
-var costSaid = (ws) => {
+var costSaid = (ws, person = "you") => {
   const total = ws.reduce((x, w) => x + w.usd, 0), you = ws.some((w) => w.byKind === "person"), them = new Set(ws.filter((w) => w.byKind !== "person").map((w) => w.by)).size;
-  const by = you && them ? `${them > 1 ? "agents" : "an agent"} and you` : you ? "you" : them > 1 ? "agents" : "an agent";
+  const by = you && them ? `${them > 1 ? "agents" : "an agent"} and ${person}` : you ? person : them > 1 ? "agents" : "an agent";
   return total ? `model cost recorded, not counting ${usd(total)} taken back by ${by}` : "model cost recorded";
 };
 var ERROR = "error (see /loopkit report)";
@@ -1531,7 +1531,7 @@ function numberRows(state) {
     ["Outcome", `${done(n.delivered, n.total)}, ${findings(important(state))}`],
     ["Rework", reworkSaid(n.rework.findingRounds, n.rework.notUsed)],
     ["Time", `${n.hours.toFixed(1)} hours ${sinceFirst(state.done)}`],
-    ["Cost", `${usd(n.costUsd)}, ${costSaid(state.withdrawals)}`]
+    ["Cost", `${usd(n.costUsd)}, ${costSaid(state.withdrawals, "a person")}`]
   ];
 }
 var STATUS = { clean: "delivered", delivered: "delivered", findings: "findings", stale: "stale", unchecked: "unchecked", "not-yet": "not-yet" };

@@ -108,6 +108,20 @@ test("view: a line, a judgement and an iteration out of date say why; the time l
   expect(await k.lk.brief()).toContain("d3 the reset is logged for audit: ⟳ out of date: the work changed since it was reviewed");
 });
 
+test("view: a charge a person took back reads 'by you' on the owner's page, 'by a person' in the md report and the PR summary, never a name", async () => {
+  const k = kit();
+  await k.lk.newItem("ask", ["one"]);
+  await k.lk.noteUsage({ tokens: 10, costUsd: 3 });
+  const u = (await k.records()).at(-1)!.id;
+  await k.person.noteUsage({ tokens: 0, costUsd: 0, corrects: u, why: "counted twice" });
+  const v = view(await k.lk.state(), await k.records());
+  expect(v.numbers.cost.label).toBe("model cost recorded, not counting $3.00 taken back by you");
+  for (const text of [await k.lk.report("md"), await k.lk.report("summary")]) {
+    expect(text).toContain("- Cost: $0.00, model cost recorded, not counting $3.00 taken back by a person");
+    expect(text).not.toMatch(/taken back by you|taken back by fixture/);
+  }
+});
+
 test("view: no time left is shown once every line is delivered", async () => {
   const k = kit();
   await k.lk.newItem("ask", ["one"]);
