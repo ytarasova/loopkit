@@ -315,7 +315,7 @@ export declare const deliverFindings: (row: string, fs: {
 }[]) => string;
 /** What the worker is told when a row with findings judges clean. */
 export declare const cleanAgain: (row: string) => string;
-/** What the orchestrator is told: whose work (the iteration, by its path and title, alone on no command line: bare) and which row is clean again. */
+/** What the orchestrator is told: whose work (the iteration, by its path and title, quoted as theirs: it reaches an agent) and which row is clean again. */
 export declare const cleanAgainAt: (iteration: string, title: Said | undefined, row: string) => string;
 /** What the worker is told when a row could not judge, for a reason not given last time. */
 export declare const deliverUnchecked: (row: string, why: Said[]) => string;

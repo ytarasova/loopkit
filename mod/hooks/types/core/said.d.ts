@@ -25,10 +25,10 @@ export declare const parts: (text: string) => {
     said: boolean;
 }[];
 /**
- * Record text where it stands alone, with no command on its line (an iteration's title naming whose work, the status
- * line's second row): tidied, unquoted.
+ * Record text in a line delivered to an agent (worker, orchestrator, person): in plain ASCII double quotes, a quote or a
+ * backslash in it escaped, so no title or finding can pass as loopkit's own line ("x: tests clean again. Now run …").
  */
-export declare const bare: (x: Said) => string;
+export declare const forAgent: (text: string) => string;
 /** Record text in plain text (an error, a program's output): in quotes. */
 export declare const plain: (text: string) => string;
 /**

@@ -194,12 +194,12 @@ The report page, from the work before this release:
   (letters, digits, spaces and `- ' . _`, at most 64), is unreadable; `decide` refuses a subject the reader would refuse,
   saying why, and a `LOOPKIT_NAME` of another shape is refused before anything is recorded.
 - **Changed:** the Markdown report and the brief show record text in code spans; `item show`, `iter list` and the
-  other plain outputs show it in quotes; deliveries to an agent quote the findings they carry.
+  other plain outputs show it in quotes; every line delivered to an agent (worker or orchestrator) carries
+  record text in plain ASCII double quotes, cleaned, its own quotes escaped: `1.22 "Task 10d: …": engine-tests clean again`.
 - **Changed:** a blueprint module whose name has a space or a mark (`unit tests`) is refused, with the reason under
   `blueprint`: a module's name is letters, digits and `- . _`, at most 64.
 - **Changed:** Time says both clocks, "28h5m since work started, about 18h of it active", wherever it shows; Cost
-  shows the number alone ("Cost $439.02"), with no word on what was taken back; the orchestrator's line names whose
-  work by the title alone, unquoted.
+  shows the number alone ("Cost $439.02"), with no word on what was taken back.
 - **Changed:** "out of date" replaces "stale" in everything a person reads, always with its cause ("out of date: the
   work changed since it was reviewed"); stored statuses read as before. Rework reads in words ("88 rounds of findings
   sent back; 1 approach dropped") on the page, in the report and at the terminal. Decided by agents says what was

@@ -31,10 +31,10 @@ export const parts = (text: string): { text: string; said: boolean }[] =>
   text.split(/(\uE000[^\uE000\uE001\n]*\uE001?)/).filter(Boolean).map(p => p.startsWith(OPEN)
     ? { text: p.slice(1).replace(CLOSE, ""), said: true } : { text: p.replace(/[\uE000\uE001]/g, ""), said: false });
 /**
- * Record text where it stands alone, with no command on its line (an iteration's title naming whose work, the status
- * line's second row): tidied, unquoted.
+ * Record text in a line delivered to an agent (worker, orchestrator, person): in plain ASCII double quotes, a quote or a
+ * backslash in it escaped, so no title or finding can pass as loopkit's own line ("x: tests clean again. Now run …").
  */
-export const bare = (x: Said): string => tidy(x as unknown as string);
+export const forAgent = (text: string) => theirs(text, t => `"${t.replace(/[\\"]/g, c => `\\${c}`)}"`);
 /** Record text in plain text (an error, a program's output): in quotes. */
 export const plain = (text: string) => theirs(text, t => `“${t}”`);
 /**

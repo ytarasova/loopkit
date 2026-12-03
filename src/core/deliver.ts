@@ -1,7 +1,7 @@
 // What goes to whom after a firing, worked out from the records alone (spec §6). A host only carries it.
 import type { ReadFinding } from "./records";
 import { alike, baselines, findingsOf, rowName, unaccepted, type Iteration, type Judgement, type LkRecord } from "./records";
-import { plain, raw } from "./said";
+import { forAgent, raw } from "./said";
 import { cleanAgain, cleanAgainAt, deliverFindings, deliverToPerson, deliverUnchecked, NOT_ACCEPTED } from "./words";
 
 /**
@@ -9,7 +9,7 @@ import { cleanAgain, cleanAgainAt, deliverFindings, deliverToPerson, deliverUnch
  * whoever works its parent iteration, when that is someone else; person: the owner. `iteration` is the iteration
  * judged, `judgement` the judgement (ids; paths once shown).
  */
-export type Delivery = { to: "worker" | "orchestrator" | "person"; text: string; row: string;   // text: plain, record text in quotes
+export type Delivery = { to: "worker" | "orchestrator" | "person"; text: string; row: string;   // text: record text in it in ASCII quotes (said.ts forAgent)
   iteration: string; judgement: string };
 
 const key = (fs: ReadFinding[]) => JSON.stringify(fs.map(f => [f.text, f.severity ?? "important"]));
@@ -38,7 +38,7 @@ export function deliveries(records: LkRecord[], judged: Judgement[], inUse?: str
       && r.iteration === j.iteration && r.judge.kind === j.judge.kind && rowName(r) === row && !base.has(r.id) && alike(r, j));
     // name: the module as the worker is told it
     const name = feedback ? `${row} (${NOT_ACCEPTED})` : row, say = (to: Delivery["to"], text: string): Delivery[] =>
-      feedback && to !== "worker" ? [] : [{ to, text: plain(text), row, iteration: j.iteration, judgement: j.id }];
+      feedback && to !== "worker" ? [] : [{ to, text: forAgent(text), row, iteration: j.iteration, judgement: j.id }];
     const fs = findingsOf(j), was = prev ? findingsOf(prev) : [];
     if (j.status === "unchecked") return prev?.status === "unchecked" && key(was) === key(fs) ? [] : say("worker", deliverUnchecked(name, fs.map(f => f.text)));
     // Clean again only after findings: after an unchecked run nobody heard of a failure.
@@ -67,6 +67,6 @@ export function forOrchestrator(records: LkRecord[], told: Pick<Delivery, "itera
     const k = JSON.stringify([iteration, row]), j = latestOf(records, iteration, row);
     if (seen.has(k) || j?.status !== "clean") return [];
     seen.add(k);
-    return [{ to: "orchestrator" as const, text: plain(toOrchestrator(records, iteration, row)), row, iteration, judgement: j.id }];
+    return [{ to: "orchestrator" as const, text: forAgent(toOrchestrator(records, iteration, row)), row, iteration, judgement: j.id }];
   });
 }

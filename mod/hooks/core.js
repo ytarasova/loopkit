@@ -20,7 +20,7 @@ var tidy = (s) => s.replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, " ").replace(/[\p{Cf}\p{C
 var quoted = (x) => `${OPEN}${tidy(x)}${CLOSE}`;
 var theirs = (text, show) => text.replace(/\uE000([^\uE000\uE001\n]*)\uE001?/g, (_, t) => show(t)).replace(/[\uE000\uE001]/g, "");
 var parts = (text) => text.split(/(\uE000[^\uE000\uE001\n]*\uE001?)/).filter(Boolean).map((p) => p.startsWith(OPEN) ? { text: p.slice(1).replace(CLOSE, ""), said: true } : { text: p.replace(/[\uE000\uE001]/g, ""), said: false });
-var bare = (x) => tidy(x);
+var forAgent = (text) => theirs(text, (t) => `"${t.replace(/[\\"]/g, (c) => `\\${c}`)}"`);
 var plain = (text) => theirs(text, (t) => `“${t}”`);
 var asData = (x) => JSON.parse(JSON.stringify(x, (_, v) => typeof v === "string" ? plain(v).replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\p{Cf}\p{Co}]/gu, "") : v));
 var inMarkdown = (text) => theirs(text, (t) => {
@@ -741,7 +741,7 @@ var weight = (severity) => severity && severity !== SEVERITY.important ? `${seve
 var deliverFindings = (row, fs) => [`${row}: not clean:`, ...fs.map((f) => `  ${weight(f.severity)}${quoted(f.text)}`)].join(`
 `);
 var cleanAgain = (row) => `${row}: clean again`;
-var cleanAgainAt = (iteration, title, row) => `${iteration}${title === undefined ? "" : ` ${bare(title)}`}: ${row} clean again`;
+var cleanAgainAt = (iteration, title, row) => `${iteration}${title === undefined ? "" : ` ${quoted(title)}`}: ${row} clean again`;
 var deliverUnchecked = (row, why) => [`${row}: could not judge:`, ...why.map((w) => `  ${quoted(w)}`)].join(`
 `);
 var deliverToPerson = (row, f) => `${row}: ${f.tag === undefined ? "" : `${quoted(f.tag)}: `}${quoted(f.text)}`;
@@ -1242,8 +1242,8 @@ function changed(records, change, why, id, decision) {
   const lines2 = again(prev.lines).filter((l) => !remove.includes(l.id)).map((l) => words.has(l.id) ? { ...l, text: words.get(l.id), set: id } : l).map((l) => {
     if (!want.has(l.id))
       return l;
-    const { needs: _, ...bare2 } = l;
-    return want.get(l.id) === "person" ? { ...bare2, needs: "person" } : bare2;
+    const { needs: _, ...bare } = l;
+    return want.get(l.id) === "person" ? { ...bare, needs: "person" } : bare;
   }).concat(add.map((text2) => ({ id: `d${++n}`, text: text2, set: id })));
   return { lines: lines2, approved: weakens ? false : prev.approved, why, links: weakens ? [prev.id, decision] : [prev.id] };
 }
@@ -2516,7 +2516,7 @@ function deliveries(records, judged, inUse) {
   return judged.flatMap((j) => {
     const at = records.findIndex((r) => r.id === j.id), row = rowName(j), feedback2 = unaccepted(j, inUse);
     const prev = (at < 0 ? records : records.slice(0, at)).findLast((r) => r.kind === "judgement" && r.iteration === j.iteration && r.judge.kind === j.judge.kind && rowName(r) === row && !base.has(r.id) && alike(r, j));
-    const name = feedback2 ? `${row} (${NOT_ACCEPTED})` : row, say = (to, text2) => feedback2 && to !== "worker" ? [] : [{ to, text: plain(text2), row, iteration: j.iteration, judgement: j.id }];
+    const name = feedback2 ? `${row} (${NOT_ACCEPTED})` : row, say = (to, text2) => feedback2 && to !== "worker" ? [] : [{ to, text: forAgent(text2), row, iteration: j.iteration, judgement: j.id }];
     const fs = findingsOf(j), was = prev ? findingsOf(prev) : [];
     if (j.status === "unchecked")
       return prev?.status === "unchecked" && key(was) === key(fs) ? [] : say("worker", deliverUnchecked(name, fs.map((f) => f.text)));
@@ -2537,7 +2537,7 @@ function forOrchestrator(records, told) {
     if (seen.has(k) || j?.status !== "clean")
       return [];
     seen.add(k);
-    return [{ to: "orchestrator", text: plain(toOrchestrator(records, iteration, row)), row, iteration, judgement: j.id }];
+    return [{ to: "orchestrator", text: forAgent(toOrchestrator(records, iteration, row)), row, iteration, judgement: j.id }];
   });
 }
 

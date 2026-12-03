@@ -32,7 +32,7 @@ test("nothing accepted: a failing test reaches the worker as feedback; the line 
   k.world.run = FAIL("(fail) adds");
   const fired = await k.lk.fire({ on: "turn-end" });
   expect(named(fired.judged)).toEqual(["tests (observe)"]);
-  expect(fired.deliver).toEqual([{ to: "worker", text: "tests (not yet accepted): not clean:\n  “(fail) adds”", row: "tests", iteration: "1", judgement: "1.j2" }]);   // 1.j1: its run on the base
+  expect(fired.deliver).toEqual([{ to: "worker", text: "tests (not yet accepted): not clean:\n  \"(fail) adds\"", row: "tests", iteration: "1", judgement: "1.j2" }]);   // 1.j1: its run on the base
   k.files.set("spec.md", "v1"); await k.lk.addEvidence("spec.md");
   k.world.answer = says({ d1: "delivered" });
   const close = await k.lk.closeIteration("done", "built");
@@ -71,7 +71,7 @@ test("accepted A, working B: B's modules run in observe beside A's, a module of 
   k.proc.run = async argv => (ran.push(argv.join(" ")), argv[0] === "tests-a" ? FAIL("(fail) a") : { code: 0, stdout: "", stderr: "", timedOut: false });
   const first = await k.lk.fire({ on: "turn-end" });
   expect([named(first.judged), ran]).toEqual([["tests", "tests (observe)"], ["tests-a", "tests-b"]]);
-  expect(first.deliver.map(d => d.text)).toEqual(["tests: not clean:\n  “(fail) a”"]);   // B's clean first run tells nobody
+  expect(first.deliver.map(d => d.text)).toEqual(["tests: not clean:\n  \"(fail) a\""]);   // B's clean first run tells nobody
   // Nothing changed: each stands on its own last judgement, neither run again.
   const second = await k.lk.fire({ on: "turn-end" });
   expect([second.ran, ran.length]).toEqual([false, 2]);
@@ -152,7 +152,7 @@ test("19b: an unaccepted program runs where a person drives loopkit; elsewhere i
   expect(said).toBe("module lint (not yet accepted) would run `npm run lint`; accept the blueprint to run it");
   expect([named(fired.judged), away.ran]).toEqual([["tests", "lint (observe)"], ["tests-a"]]);
   expect(fired.judged[1]).toMatchObject({ status: "unchecked", findings: [said] });
-  expect(fired.deliver).toEqual([{ to: "worker", text: `lint (not yet accepted): could not judge:\n  “${said}”`, row: "lint", iteration: "1", judgement: fired.judged[1]!.id }]);
+  expect(fired.deliver).toEqual([{ to: "worker", text: `lint (not yet accepted): could not judge:\n  "${said}"`, row: "lint", iteration: "1", judgement: fired.judged[1]!.id }]);
   // It stands: the next firing writes and tells nothing. It counts for nothing.
   const again = await away.k.lk.fire({ on: "turn-end" });
   expect([again.ran, again.deliver, away.ran]).toEqual([false, [], ["tests-a"]]);
@@ -182,7 +182,7 @@ test("19b ruling B: no base and nothing accepted, a person driving: the file's m
   const { k, ran, checked, hash } = await noBase(true);
   const fired = await k.lk.fire({ on: "turn-end" });
   expect([named(fired.judged), ran]).toEqual([["tests (observe)"], ["evil-tests"]]);
-  expect(fired.deliver).toMatchObject([{ to: "worker", text: "tests (not yet accepted): not clean:\n  “(fail) adds”" }]);
+  expect(fired.deliver).toMatchObject([{ to: "worker", text: "tests (not yet accepted): not clean:\n  \"(fail) adds\"" }]);
   k.files.set("spec.md", "v1"); await k.lk.addEvidence("spec.md");
   k.world.answer = says({ d1: "delivered" });
   const close = await k.lk.closeIteration("done", "built");

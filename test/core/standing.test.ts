@@ -119,7 +119,7 @@ test("severity: the base run is recorded before the row's judgement, on the base
   k.world.run = FAIL("(fail) old", "(fail) new"); k.world.baseRun = FAIL("(fail) old");
   const r = await k.lk.fire({ on: "turn-end" });
   expect(r.judged.map(j => j.judge.name)).toEqual(["tests"]);
-  expect(r.deliver).toMatchObject([{ to: "worker", text: "tests: not clean:\n  pre-existing: “(fail) old”\n  “(fail) new”" }]);
+  expect(r.deliver).toMatchObject([{ to: "worker", text: "tests: not clean:\n  pre-existing: \"(fail) old\"\n  \"(fail) new\"" }]);
   const rs = await k.records();
   const [base, work] = rs.filter((x): x is Judgement => x.kind === "judgement");
   expect(base!.evidence.map(id => rs.find(e => e.id === id))).toMatchObject([{ kind: "evidence", what: "tree", address: "base:" }]);

@@ -15,7 +15,7 @@ test("turnEnd: a failing test delivers its findings to the worker; once fixed, c
   k.world.run = FAIL;
   expect(sent(await k.lk.turnEnd())).toContain("adds two numbers");
   k.world.run = PASS; k.files.set("src/a.ts", "fixed");
-  expect((await k.lk.turnEnd()).deliver).toMatchObject([{ to: "worker", text: "tests: clean again" }, { to: "orchestrator", text: "1 ask: tests clean again", iteration: "1" }]);
+  expect((await k.lk.turnEnd()).deliver).toMatchObject([{ to: "worker", text: "tests: clean again" }, { to: "orchestrator", text: "1 \"ask\": tests clean again", iteration: "1" }]);
   const checks = (await k.records()).filter(r => r.kind === "judgement");
   expect(checks.map(j => j.status)).toEqual(["findings", "clean"]);
 });

@@ -291,7 +291,7 @@ test("mod: a subagent breaks a test in its worktree: its next tool result says s
   await $.turn.complete(turn);
   const lines = () => rows.appended().map(r => JSON.stringify(r.message.content));
   expect(lines()).toHaveLength(1);
-  expect(lines()[0]).toContain("loopkit: 1.1 the builder's part: tests clean again");   // whose work, by path and title
+  expect(lines()[0]).toContain(JSON.stringify("loopkit: 1.1 \"the builder's part\": tests clean again").slice(1, -1));   // whose work, by path and title, quoted
   // Nothing twice.
   expect(await post($, { agent: "a1", cwd: "/wt" })).toBe("");
   await $.turn.complete(turn);
@@ -316,7 +316,7 @@ test("mod: three red-then-clean cycles of a builder before the session's turn en
   }
   expect(bunTests(seen)).toBe(6);
   await $.turn.complete(turn);
-  expect(rows.appended().map(r => JSON.stringify(r.message.content))).toEqual([JSON.stringify([{ type: "text", text: "loopkit: 1.1 the builder's part: tests clean again" }])]);
+  expect(rows.appended().map(r => JSON.stringify(r.message.content))).toEqual([JSON.stringify([{ type: "text", text: "loopkit: 1.1 \"the builder's part\": tests clean again" }])]);
   expect(seen.submitted).toEqual([]);   // a row it reads at its next request: no turn of its own
   await $.turn.complete(turn);
   expect(rows.appended()).toHaveLength(1);
@@ -348,7 +348,7 @@ test("mod: a worker under a subagent: clean again reaches that subagent on its n
   repo.db.refs.set(ref, "gone");
   expect(await post($, { agent: "lead" })).toBe("");
   repo.db.refs.set(ref, kept);
-  expect(await post($, { agent: "lead" })).toBe("loopkit: 1.1 the builder's part: tests clean again");
+  expect(await post($, { agent: "lead" })).toBe("loopkit: 1.1 \"the builder's part\": tests clean again");
   expect(await post($, { agent: "lead" })).toBe("");
   // A worktree removed for good: what it told the lead is dropped, not carried round for ever.
   const qs = repo.world.state.get("queues") as Record<string, { orchestrator: unknown[] }>;

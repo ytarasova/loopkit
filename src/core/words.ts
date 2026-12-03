@@ -3,7 +3,7 @@
 // mod read them here and nowhere else. A status is always a word with its mark beside it, never a mark alone.
 
 import { ID, PATH, rowName, STANDING, subjectOf, type Judgement } from "./records";
-import { bare, quoted, raw, reword, type Said } from "./said";
+import { quoted, raw, reword, type Said } from "./said";
 export { quoted } from "./said";
 
 /**
@@ -293,8 +293,8 @@ export const deliverFindings = (row: string, fs: { text: Said; severity?: string
   [`${row}: not clean:`, ...fs.map(f => `  ${weight(f.severity)}${quoted(f.text)}`)].join("\n");
 /** What the worker is told when a row with findings judges clean. */
 export const cleanAgain = (row: string) => `${row}: clean again`;
-/** What the orchestrator is told: whose work (the iteration, by its path and title, alone on no command line: bare) and which row is clean again. */
-export const cleanAgainAt = (iteration: string, title: Said | undefined, row: string) => `${iteration}${title === undefined ? "" : ` ${bare(title)}`}: ${row} clean again`;
+/** What the orchestrator is told: whose work (the iteration, by its path and title, quoted as theirs: it reaches an agent) and which row is clean again. */
+export const cleanAgainAt = (iteration: string, title: Said | undefined, row: string) => `${iteration}${title === undefined ? "" : ` ${quoted(title)}`}: ${row} clean again`;
 /** What the worker is told when a row could not judge, for a reason not given last time. */
 export const deliverUnchecked = (row: string, why: Said[]) => [`${row}: could not judge:`, ...why.map(w => `  ${quoted(w)}`)].join("\n");
 /** A finding the row's angle addresses to the person, with its tag. */
