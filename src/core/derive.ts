@@ -68,16 +68,18 @@ export function activeClock(ts: number[]): number[] {
 export type Spending = { blocks: { kind: Spent; from: string; to: string }[]; totals: Record<Spent, number> };
 /**
  * Where the time went, from the records alone (owner, Task 10d), from the first record to done, or to now:
- * - working: a gap between two records, or from the last one to now, of at most 30 minutes (the rule the time left
- *   uses): agents at work;
- * - inside a longer gap, waiting on you while a Needs you item waits on a person: an outcome version not approved
- *   (until the next version), an agent's decision about a standing subject (until a person's decision about it or its
- *   subject), a line a model says is delivered that only a person delivers (until a person's judgement of it), a turn
- *   charged over the limit and not withdrawn (until now);
- * - else blocked: a judge that gave no verdict (until that judge's next verdict on that iteration), a close refused (its
- *   judgement not clean, until the iteration closes or a close's judgement is clean), a blueprint not accepted (a
- *   judgement in observe, until a person's decision about the blueprint);
- * - else idle. Waiting and blocked take precedence over idle, never over working.
+ * each span in this order (the owner's ruling: waiting means the work was held up on the owner, and work goes on while an
+ * outcome waits for approval, Concepts §6):
+ * 1. working: a gap between two records, or from the last one to now, of at most 30 minutes (the rule the time left
+ *    uses): agents at work. It wins over everything else;
+ * 2. blocked, inside a longer gap: a judge that gave no verdict (until that judge's next verdict on that iteration), a
+ *    close refused (its judgement not clean, until the iteration closes or a close's judgement is clean), a blueprint
+ *    not accepted (a judgement in observe, until a person's decision about the blueprint);
+ * 3. waiting on you, inside a longer gap and not blocked, while a Needs you item waits on a person: an outcome version
+ *    not approved (until the next version), an agent's decision about a standing subject (until a person's decision
+ *    about it or its subject), a line a model says is delivered that only a person delivers (until a person's
+ *    judgement of it), a turn charged over the limit and not withdrawn (until now);
+ * 4. idle: the rest.
  * The blocks cover the time once, so the totals add up to the hours (numbers.hours).
  */
 export function spent(state: State, records: LkRecord[]): Spending {
@@ -112,7 +114,7 @@ export function spent(state: State, records: LkRecord[]): Spending {
     const cuts = [...new Set([a, b, ...[...waiting, ...blocked].flat().filter(t => t > a && t < b)])].sort((x, y) => x - y);
     cuts.slice(1).forEach((d, j) => {
       const c = cuts[j]!, mid = (c + d) / 2;
-      pieces.push({ kind: inside(waiting, mid) ? "waiting" : inside(blocked, mid) ? "blocked" : "idle", from: c, to: d });
+      pieces.push({ kind: inside(blocked, mid) ? "blocked" : inside(waiting, mid) ? "waiting" : "idle", from: c, to: d });
     });
   });
   const merged: typeof pieces = [];

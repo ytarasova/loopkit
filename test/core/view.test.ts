@@ -205,6 +205,16 @@ test("timeline: each bucket's total from records; an overnight gap is idle, not 
   expect(s.blocks.map(b => b.kind)).toEqual(["working", "waiting", "working", "blocked", "idle", "working"]);
   expect(W.spentSaid(s.totals)).toBe("working 35m · waiting on you 2h · blocked 1h · idle 10h");
 });
+test("timeline: an approval open while agents work for 2h, then 3h with nothing: working 2h and waiting 3h, not waiting 5h", () => {
+  const work = Array.from({ length: 9 }, (_, i) => ({ ...base(`e-${i}-0`, 15 * i), kind: "evidence", iteration: "i-1-0", what: "file", address: `${i}.md`, hash: "h" }));
+  const { s, wall } = spentAt([outcome(0, false), iteration(0), ...work], 300);   // records every 15m to 2h; now at 5h
+  expect(s.totals).toEqual({ working: 120 * MIN, waiting: 180 * MIN, blocked: 0, idle: 0 });
+  expect(Object.values(s.totals).reduce((a, b) => a + b, 0)).toBe(wall);
+});
+test("timeline: blocked wins over waiting on you when both hold in a gap; working wins over both", () => {
+  const { s } = spentAt([outcome(0, false), iteration(10), check("j-1-0", 20, "unchecked"), check("j-2-0", 140, "clean")], 150);
+  expect(s.totals).toEqual({ working: 30 * MIN, waiting: 0, blocked: 120 * MIN, idle: 0 });   // the outcome waits all along: blocked holds the gap
+});
 test("timeline: an open Needs you item counts as waiting until now", () => {
   const { s, wall } = spentAt([outcome(0, false), iteration(5)], 180);   // the outcome is not approved: waiting on you
   expect(s.totals).toEqual({ working: 5 * MIN, waiting: 175 * MIN, blocked: 0, idle: 0 });

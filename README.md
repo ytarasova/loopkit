@@ -312,9 +312,11 @@ the evidence with who wrote it, the decisions, what went off course, and four nu
   and is listed under Decided by agents, never beside the number. Rework says how many rounds of findings were sent
   back and how many approaches were dropped (iterations closed not used).
 - The Timeline shows where the time went, as blocks along the time axis and a total for each: working (records
-  arriving with no gap over 30 minutes), waiting on you (a Needs you item until a person answers it), blocked (a
-  refused close, a judge with no verdict, a blueprint not accepted, until resolved) and idle (any other gap over 30
-  minutes): "working 15h20m · waiting on you 2h10m · blocked 40m · idle 10h". The md report says the same under Numbers.
+  arriving with no gap over 30 minutes), blocked (in a longer gap: a refused close, a judge with no verdict, a blueprint
+  not accepted, until resolved), waiting on you (in a longer gap and not blocked: a Needs you item until a person
+  answers it) and idle (any other gap over 30 minutes). Each span goes to the first of these that holds, so work done
+  while an approval is open counts as working: "working 15h20m · waiting on you 2h10m · blocked 40m · idle 10h". The md
+  report says the same under Numbers.
 
 ### The page's tests
 
