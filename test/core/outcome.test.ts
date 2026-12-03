@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { runCommand } from "../../src/core/commands";
 import type { Outcome } from "../../src/core/records";
 import * as W from "../../src/core/words";
-import { kit } from "../support/kit";
+import { kit, unsaid } from "../support/kit";
 
 const latest = async (k: ReturnType<typeof kit>) => (await k.records()).filter((r): r is Outcome => r.kind === "outcome").at(-1)!;
 
@@ -35,7 +35,7 @@ test("outcome: an ask with slashes, quotes and newlines gets a safe id and reads
   const k = kit(), ask = "fix \"a/b\"\n  and c's";
   const o = await k.lk.newItem(ask, ["one"]);
   expect(o.item).toMatch(/^[a-z0-9-]{1,45}$/);
-  expect((await latest(k)).ask).toBe(ask);
+  expect(unsaid((await latest(k)).ask)).toBe(ask);
   expect((await k.lk.newItem(ask, ["one"])).item).not.toBe(o.item);
 });
 test("outcome: a new item is unapproved, with lines d1..dn, a root iteration, and both focused", async () => {
@@ -56,7 +56,7 @@ test("outcome: an add keeps approval, continues the ids and links the previous v
   expect(o.approved).toBe(true);
   expect(o.lines.at(-1)!.id).toBe("d3");
   expect(o.links).toContain(prev.id);
-  expect(o.why).toBe("found late");
+  expect(unsaid(o.why)).toBe("found late");
 });
 test("outcome: a reword or a removal clears approval until the owner approves again", async () => {
   const k = kit();
@@ -65,7 +65,7 @@ test("outcome: a reword or a removal clears approval until the owner approves ag
   const d = await k.person.decide("d1", "say it plainer", "clearer");
   const reworded = await k.lk.changeOutcome({ reword: { d1: "uno" } }, "clearer", d.id);
   expect(reworded.approved).toBe(false);
-  expect(reworded.lines[0]).toEqual({ id: "d1", text: "uno", set: reworded.id });
+  expect(unsaid(reworded.lines[0])).toEqual({ id: "d1", text: "uno", set: reworded.id });
   expect((await k.person.approve(reworded.id)).approved).toBe(true);
   const d2 = await k.person.decide("d2", "drop it", "out of scope");
   expect((await k.lk.changeOutcome({ remove: ["d2"] }, "out of scope", d2.id)).approved).toBe(false);
@@ -92,7 +92,7 @@ test("cli: item new prints the id and the lines", async () => {
   const r = await runCommand(k.lk, ["item", "new", "--ask", "a", "--done", "one"]);
   expect(r.code).toBe(0);
   expect(r.text).toContain((await k.lk.focus()).item!);
-  expect(r.text).toContain("d1 one");
+  expect(r.text).toContain("d1 “one”");
 });
 test("approve: binds to the version the person read; an outcome changed since cannot be approved with the old id", async () => {
   const k = kit();
@@ -110,7 +110,7 @@ test("approve: binds to the version the person read; an outcome changed since ca
   const bare = await runCommand(k.person, ["item", "approve"]);
   expect(bare.code).toBe(1);
   expect(bare.text).toContain("loopkit item approve --version o2");
-  expect(bare.text).toContain("d2 two");
+  expect(bare.text).toContain("d2 “two”");
   expect(bare.text).toContain("--version");
   expect((await latest(k)).approved).toBe(false);
   expect((await runCommand(k.person, ["item", "approve", "--version", now])).code).toBe(0);
@@ -131,7 +131,7 @@ test("outcome: a decision must name each line it rewords or removes; one id cann
   await expect(k.lk.changeOutcome({ remove: ["d2"] }, "x", d1.id)).rejects.toThrow("needs a recorded decision");
   const both = await k.person.decide("d1 d2", "rework", "scope");
   await expect(k.lk.changeOutcome({ remove: ["d1"], reword: { d1: "uno" } }, "x", both.id)).rejects.toThrow("both removed and reworded");
-  expect((await k.lk.changeOutcome({ remove: ["d2"], reword: { d1: "uno" } }, "x", both.id)).lines).toEqual([{ id: "d1", text: "uno", set: (await latest(k)).id }]);
+  expect(unsaid((await k.lk.changeOutcome({ remove: ["d2"], reword: { d1: "uno" } }, "x", both.id)).lines)).toEqual([{ id: "d1", text: "uno", set: (await latest(k)).id }]);
 });
 test("at: an iteration alone keeps the focused item", async () => {
   const k = kit();
@@ -161,7 +161,7 @@ test("cli: item change parses --add, --remove and --reword id=text, with --decis
   expect((await k.records()).at(-1)).toMatchObject({ kind: "decision", about: "d1 d2", what: "rework", why: "scope" });
   const r = await runCommand(k.lk, ["item", "change", "--reword", "d1=a=b", "--remove", "d2", "--add", "three", "--why", "w", "--decision", id]);
   expect(r.code).toBe(0);
-  expect((await latest(k)).lines.map(l => `${l.id} ${l.text}`)).toEqual(["d1 a=b", "d3 three"]);
+  expect(unsaid((await latest(k)).lines).map(l => `${l.id} ${l.text}`)).toEqual(["d1 a=b", "d3 three"]);
   expect((await runCommand(k.lk, ["item", "change", "--reword", "d1", "--why", "w"])).text).toContain("<id>=<text>");
   expect((await runCommand(k.lk, ["decide", "d1", "x"])).code).toBe(1);   // no --why
 });
@@ -173,7 +173,7 @@ test("cli: focus sets and reads; --item acts elsewhere without moving it; a take
   expect(shown.text).toContain("second");
   expect(shown.text).toBe("second 1\noutcome version o1");
   const d = await runCommand(k.lk, ["decide", "d1", "keep", "--why", "fine", "--item", "first"]);
-  expect(d.text).toBe("d1.k1: d1: keep");
+  expect(d.text).toBe("d1.k1: d1: “keep”");
   expect((await k.store.read("first")).records.at(-1)).toMatchObject({ kind: "decision", about: "d1", what: "keep" });
   expect((await k.lk.focus()).item).toBe("second");
   expect((await runCommand(k.lk, ["focus", "first"])).text).toContain("first");
@@ -191,9 +191,9 @@ test("outcome: --needs person on a line is a tightening: a why, no decision, app
   expect(set.code).toBe(0);
   const o = await latest(k);
   expect(o.approved).toBe(true);
-  expect(o.lines[1]).toEqual({ id: "d2", text: "two", set: o.lines[1]!.set, needs: "person" });
+  expect(unsaid(o.lines[1])).toEqual({ id: "d2", text: "two", set: o.lines[1]!.set, needs: "person" });
   expect(o.lines[1]!.set).not.toBe(o.id);                              // the text did not change: judgements of it stand
-  expect(set.text).toContain(`d2 two (${W.NEEDS_PERSON})`);            // the person reads it before approving
+  expect(set.text).toContain(`d2 “two” (${W.NEEDS_PERSON})`);            // the person reads it before approving
   const refused = await runCommand(k.lk, ["item", "change", "--needs", "any", "d2", "--why", "a model can judge it"]);
   expect(refused.code).toBe(1);
   expect(refused.text).toContain("needs a recorded decision about d2");

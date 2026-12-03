@@ -1,6 +1,6 @@
 import type { Fired, Module } from "../module";
-import type { Actor, LkRecord } from "../records";
-type Said = {
+import type { LkRecord, Writer } from "../records";
+type Answer = {
     findings: string[];
     delivered: string[];
     contradicted: string[];
@@ -14,5 +14,5 @@ export declare const personReview: Module;
  * What a person said, as the ask that answers the `review` row through this module. Throws when it cannot be
  * recorded: not a person, a line the outcome does not have, or one line both delivered and contradicted.
  */
-export declare function answering(actor: Actor, records: LkRecord[], said: Said): NonNullable<Fired["asked"]>;
+export declare function answering(actor: Writer, records: LkRecord[], said: Answer): NonNullable<Fired["asked"]>;
 export {};

@@ -3,6 +3,7 @@ import { runCommand } from "../../src/core/commands";
 import type { Module } from "../../src/core/module";
 import { CORE_MODULES } from "../../src/core/modules/index";
 import { kit, says } from "../support/kit";
+import { plain } from "../../src/core/said";
 
 // A module registered by a test alone: nothing under src/core/ names it.
 const fake = (over: Partial<Module> = {}): Module => ({
@@ -18,7 +19,7 @@ test("module: a fake module registered in a test runs through loopkit run, with 
   k.files.set(".loopkit/blueprint.json", blueprint([{ name: "faked", uses: "fake", on: ["close"] }]));
   await k.lk.newItem("ask", ["one"]);
   const r = await runCommand(k.lk, ["run", "faked"]);
-  expect(r).toMatchObject({ code: 1, text: "faked: not verified\n  seen ask" });
+  expect(r).toMatchObject({ code: 1, text: "faked: not verified\n  “seen ask”" });
   const j = (await k.records()).at(-1)!;
   expect(j).toMatchObject({ kind: "judgement", judge: { kind: "check", name: "faked" }, by: { kind: "loopkit" }, findings: ["seen ask"] });
   expect(j).not.toHaveProperty("trigger");   // asked: the trigger absent reads as ask
@@ -65,7 +66,7 @@ test("derive rule 2: a person's review leaves another model row's findings stand
   await k.person.personReview([], ["d1"]);
   const s = await k.lk.state();
   expect(s.iterations[0]!.own).toBe("findings");
-  expect(s.findings.map(f => f.text)).toEqual(["the watch saw a scope slip"]);
+  expect(s.findings.map(f => plain(f.text))).toEqual(["“the watch saw a scope slip”"]);
 });
 
 test("derive rule 3: a model judgement of a row other than review does not make the join", async () => {
@@ -113,7 +114,7 @@ test("runner: a triggered run and a hand run of one row write the same judgement
   const judged = async (k: ReturnType<typeof kit>) => {
     const r = await k.records(), j = r.findLast(x => x.kind === "judgement")!, e = r.find(x => x.id === (j as { evidence: string[] }).evidence[0]);
     const { id: _i, at: _a, ms: _m, trigger: _t, evidence: _e, links: _l, iteration: _it, ...rest } = j as Record<string, unknown>;
-    return { ...rest, evidence: e && { what: (e as { what: string }).what, hash: (e as { hash: string }).hash } };
+    return { ...rest, evidence: e && { what: (e as unknown as { what: string }).what, hash: (e as { hash: string }).hash } };
   };
   expect(await judged(byTrigger)).toEqual(await judged(byHand));
   expect((await byTrigger.records()).findLast(x => x.kind === "judgement")).toMatchObject({ trigger: "turn-end", judge: { name: "tests" }, status: "findings" });

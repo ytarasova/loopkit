@@ -5,7 +5,8 @@ import { doctorScreen, judgementsScreen, outcomeScreen, type Screen } from "./sc
 import { counts, findingsOf, type Judgement, type Outcome } from "./records";
 import { saysWord } from "./derive";
 import { STORED } from "./paths";
-import { approveCommand, said, asFeedback, closedAs, judgeName, PATH_WORD, UNUSED, VERIFIED, weight } from "./words";
+import { plain } from "./said";
+import { approveCommand, quoted, said, subject, asFeedback, closedAs, judgeName, PATH_WORD, UNUSED, VERIFIED, weight } from "./words";
 
 const USAGE = `loopkit commands. A <${PATH_WORD.word}> is ${PATH_WORD.means}:
 1 the root, 1.2 a part, 1.2.e1 its evidence, o1 the outcome version, d1 a done-when line. Every prefix of a path opens.
@@ -95,8 +96,8 @@ export const recordsNothing = (argv: string[]) => {
 const judged = (js: Judgement[], fed: Set<string> = new Set()) => {
   const counting = js.filter(j => !fed.has(j.id));
   return { screen: judgementsScreen(js, fed),
-    text: js.map(j => [`${fed.has(j.id) ? asFeedback(judgeName(j)) : judgeName(j)}: ${VERIFIED[counts(j)].word}${j.unpinned ? ` (on ${j.unpinned})` : ""}`, ...findingsOf(j).map(f => `  ${weight(f.severity)}${f.text}`),
-      ...j.lines.map(l => `  ${l.id} ${saysWord(l.says)}`), ...j.extras.map(x => `  extra: ${x}`)].join("\n")).join("\n"),
+    text: js.map(j => [`${fed.has(j.id) ? asFeedback(judgeName(j)) : judgeName(j)}: ${VERIFIED[counts(j)].word}${j.unpinned ? ` (on ${quoted(j.unpinned)})` : ""}`, ...findingsOf(j).map(f => `  ${weight(f.severity)}${quoted(f.text)}`),
+      ...j.lines.map(l => `  ${l.id} ${saysWord(l.says)}`), ...j.extras.map(x => `  extra: ${quoted(x)}`)].join("\n")).join("\n"),
     code: counting.some(j => counts(j) === "findings") ? 1 : counting.some(j => j.status === "unchecked") ? 2 : 0,
   };
 };
@@ -120,7 +121,8 @@ export async function runCommand(lk: Loopkit, argv: string[]): Promise<Out> {
   // An --iter that names nothing (the command said so) leaves the focused item's paths. Past that, output that names no
   // record (doctor with the store unreadable) goes out as it is; output that does is never shown with stored ids.
   const shown = Object.keys(at).length ? lk.at(at).shown(out).catch(() => lk.shown(out)) : lk.shown(out);
-  return shown.catch(e => { if (JSON.stringify(out).match(STORED)) throw e; return out; });
+  const o = await shown.catch(e => { if (JSON.stringify(out).match(STORED)) throw e; return out; });
+  return { ...o, text: plain(o.text) };   // the plain text: record text in quotes; the screen keeps it marked for its renderer
 }
 
 async function command(lk: Loopkit, argv: string[]): Promise<Out> {
@@ -164,11 +166,11 @@ async function command(lk: Loopkit, argv: string[]): Promise<Out> {
       }
       case "decide": {
         const d = await here.decide(args[0]!, args[1]!, one("why"));
-        return { text: `${d.id}: ${d.about}: ${d.what}`, code: 0 };
+        return { text: `${d.id}: ${subject(d.about)}: ${quoted(d.what)}`, code: 0 };
       }
       case "iter start": {
         const it = await here.startIteration(args[0]!, { parents: flags.parent, alternativeTo: flags["alt-of"]?.at(-1) });
-        return { text: `${it.id} ${it.title}`, code: 0 };
+        return { text: `${it.id} ${quoted(it.title)}`, code: 0 };
       }
       case "iter close": {
         const as = [flags.done && "done" as const, flags["not-used"] && "not-used" as const].filter(x => !!x);
@@ -180,13 +182,13 @@ async function command(lk: Loopkit, argv: string[]): Promise<Out> {
       }
       case "iter list":
         return { text: (await here.iterations()).map(({ iteration: i, closed, used }) =>
-          `${i.id} ${closed ? closedAs(closed.as) : "open"}${used || closed?.as === "not-used" ? "" : `, ${UNUSED}`}: ${i.title}`
+          `${i.id} ${closed ? closedAs(closed.as) : "open"}${used || closed?.as === "not-used" ? "" : `, ${UNUSED}`}: ${quoted(i.title)}`
           + (i.parents.length ? ` (under ${i.parents.join(", ")}${i.alternativeTo ? `; alternative to ${i.alternativeTo}` : ""})` : "")).join("\n"), code: 0,
           screen: await here.screen("iterations") };
       case "evidence add": {
         const e = await here.addEvidence(args[0]!, flags.note && one("note"));
-        const from = e.provenance === undefined ? "" : `; provenance ${e.provenance === "unchecked" ? "unchecked" : e.provenance.source}`;
-        return { text: `${e.id}: ${e.what} ${e.address} at ${e.version ?? e.hash}${from}`, code: 0 };
+        const from = e.provenance === undefined ? "" : `; provenance ${e.provenance === "unchecked" ? "unchecked" : quoted(e.provenance.source)}`;
+        return { text: `${e.id}: ${quoted(e.what)} ${quoted(e.address)} at ${e.version === undefined ? e.hash : quoted(e.version)}${from}`, code: 0 };
       }
       case "check": {
         const js = await here.check();

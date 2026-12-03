@@ -276,7 +276,7 @@ test("mod: a subagent breaks a test in its worktree: its next tool result says s
   expect(told).toContain("(fail) adds two numbers");
   expect(await post($)).toBe("");          // the session's own tool result: nothing
   const ui = await $.ui.mount(STATUSLINE(160));   // the status line is the session's: its focus, not the builder's part
-  expect(await ui.find({ type: "Text", text: /^  ask$/ })).toBeDefined();
+  expect(await ui.find({ type: "Text", text: /^  “ask”$/ })).toBeDefined();
   expect(await ui.find({ type: "Text", text: /builder's part/ })).toBeUndefined();
   await ui.unmount();
   await $.turn.complete(turn);             // the session's turn ends meanwhile: its own folder is checked, clean
@@ -291,7 +291,7 @@ test("mod: a subagent breaks a test in its worktree: its next tool result says s
   await $.turn.complete(turn);
   const lines = () => rows.appended().map(r => JSON.stringify(r.message.content));
   expect(lines()).toHaveLength(1);
-  expect(lines()[0]).toContain("loopkit: 1.1 the builder's part: tests clean again");   // whose work, by path and title
+  expect(lines()[0]).toContain("loopkit: 1.1 “the builder's part”: tests clean again");   // whose work, by path and title
   // Nothing twice.
   expect(await post($, { agent: "a1", cwd: "/wt" })).toBe("");
   await $.turn.complete(turn);
@@ -316,7 +316,7 @@ test("mod: three red-then-clean cycles of a builder before the session's turn en
   }
   expect(bunTests(seen)).toBe(6);
   await $.turn.complete(turn);
-  expect(rows.appended().map(r => JSON.stringify(r.message.content))).toEqual([JSON.stringify([{ type: "text", text: "loopkit: 1.1 the builder's part: tests clean again" }])]);
+  expect(rows.appended().map(r => JSON.stringify(r.message.content))).toEqual([JSON.stringify([{ type: "text", text: "loopkit: 1.1 “the builder's part”: tests clean again" }])]);
   expect(seen.submitted).toEqual([]);   // a row it reads at its next request: no turn of its own
   await $.turn.complete(turn);
   expect(rows.appended()).toHaveLength(1);
@@ -348,7 +348,7 @@ test("mod: a worker under a subagent: clean again reaches that subagent on its n
   repo.db.refs.set(ref, "gone");
   expect(await post($, { agent: "lead" })).toBe("");
   repo.db.refs.set(ref, kept);
-  expect(await post($, { agent: "lead" })).toBe("loopkit: 1.1 the builder's part: tests clean again");
+  expect(await post($, { agent: "lead" })).toBe("loopkit: 1.1 “the builder's part”: tests clean again");
   expect(await post($, { agent: "lead" })).toBe("");
   // A worktree removed for good: what it told the lead is dropped, not carried round for ever.
   const qs = repo.world.state.get("queues") as Record<string, { orchestrator: unknown[] }>;
@@ -511,7 +511,7 @@ test("mod: loopkit fire turn-end from a plain shell writes the judgement the mod
   expect((await runCommand(outside(byShell), ["fire", "turn-end"])).code).toBe(0);
   const judged = async (r: ReturnType<typeof fakeRepo>) => {
     const all = await records(r), j = all.findLast(x => x.kind === "judgement")! as Record<string, unknown> & { evidence: string[] };
-    const e = all.find(x => x.id === j.evidence[0]) as { what: string; hash: string };
+    const e = all.find(x => x.id === j.evidence[0]) as unknown as { what: string; hash: string };
     const { id: _i, at: _a, ms: _m, evidence: _e, links: _l, iteration: _it, ...rest } = j;   // two fresh items: their ids differ
     return { ...rest, evidence: { what: e.what, hash: e.hash } };
   };
@@ -573,7 +573,7 @@ test("mod: the status line is loopkit's two rows, the counts linking into the re
   const wide = await $.ui.mount(STATUSLINE(160));
   const row = await texts(wide);
   for (const part of [`${BRAND.mark} ${BRAND.name}`, words.done(1, 2), words.needYou(1)]) expect(row).toContain(part);
-  expect((await wide.find({ type: "Text", text: /^  ask$/ }))?.text).toBe("  ask");   // the focus, plain text under the name
+  expect((await wide.find({ type: "Text", text: /^  “ask”$/ }))?.text).toBe("  “ask”");   // the focus under the name: record text, in quotes
   const hrefs = (await wide.findAll({ type: "Link" })).map(l => String(l.props.href));
   for (const anchor of ["#done-when", "#needs-you", "#verification"])
     expect(hrefs.some(h => h === `http://127.0.0.1:4321/${TOKEN}/report.html${anchor}`)).toBe(true);   // served on 127.0.0.1, behind the token
@@ -616,12 +616,12 @@ test("mod: /loopkit's output row is drawn from its view; the text the model read
   engine(on, repo);
   await outside(repo).newItem("make the fixture", ["one", "two"]);
   const r = await $.command.run({ command: "loopkit", args: "item show", presentation: { isFullscreen: false, columns: 80 } } as never);
-  expect(r.text).toContain("d1 one");
+  expect(r.text).toContain("d1 “one”");
   expect(r.text).not.toContain("\x1b[");
   const ui = await $.ui.mount({ plugin: "loopkit-mod", component: "CommandOutput", requestId: "m1", surface: "terminal",
     props: { command: "loopkit", args: "item show", text: r.text!, isErrored: false } } as never);
   expect(await ui.find({ type: "Text", text: /Done when/ })).toBeDefined();
-  expect(await ui.find({ type: "Text", text: /○ d1\s+one/ })).toBeDefined();
+  expect(await ui.find({ type: "Text", text: /○ d1\s+“one”/ })).toBeDefined();
   expect(await ui.find({ type: "Text", text: /engine/ })).toBeUndefined();
   await ui.unmount();
 });
@@ -744,7 +744,7 @@ test("mod: /loopkit speaks in paths; each segment of a path in its output row li
   await outside(repo).addEvidence("spec.md");
   await $.turn.complete(turn);                                         // the page is written: links have somewhere to go
   const r = await $.command.run({ command: "loopkit", args: "show 1.1", presentation: { isFullscreen: false, columns: 100 } } as never);
-  expect(r.text).toContain("1.1.e1 file spec.md");
+  expect(r.text).toContain("1.1.e1 “file” “spec.md”");
   expect(r.text).not.toMatch(/\b[oiecjdu]-[a-z0-9]+-\d+(?:-[a-z0-9]{2})?\b/);   // never a stored id: the core tests' STORED shape
   const ui = await $.ui.mount({ plugin: "loopkit-mod", component: "CommandOutput", requestId: "p1", surface: "terminal",
     props: { command: "loopkit", args: "show 1.1", text: r.text!, isErrored: false } } as never);

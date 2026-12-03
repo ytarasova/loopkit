@@ -1,5 +1,5 @@
 import { atom, read, update, type EngineInterface, type On } from "claude-code";
-import { CI_PROBE, ciIn, createLoopkit, readers, registry, type Actor, type Connector, type Delivery, type Host, type Loopkit, type Proc } from "./core.js";
+import { CI_PROBE, ciIn, createLoopkit, readers, registry, type Connector, type Delivery, type Host, type Loopkit, type Proc, type Writer } from "./core.js";
 import { failed, publish, writePage } from "./draw";
 import type { LoopkitQueue, LoopkitQueues } from "../types/index";
 
@@ -48,10 +48,10 @@ async function personDrives($: $, proc: Proc): Promise<boolean> {
   return (await $.session.surfaces().catch(() => [])).length > 0 && !await inCI(proc);
 }
 // Where a person drives the session, a working blueprint's programs give feedback here (runner.ts asks only then).
-export function loopkit($: $, proc: Proc, actor: Actor): Loopkit {
+export function loopkit($: $, proc: Proc, actor: Writer): Loopkit {
   return createLoopkit({ ...registry(proc, runner(proc)), proc, actor, now: () => new Date(), readers, interactive: () => personDrives($, proc) });
 }
-export async function agent($: $): Promise<Actor> { return { kind: "agent", name: "claude-code", session: await $.session.id() }; }
+export async function agent($: $): Promise<Writer> { return { kind: "agent", name: "claude-code", session: await $.session.id() }; }
 /** The report page written and the status line drawn; gives the status line's text, for the log. */
 export async function show($: $, lk: Loopkit, proc: Proc) {
   const page = await writePage($, lk, proc);

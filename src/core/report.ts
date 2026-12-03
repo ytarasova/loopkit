@@ -3,6 +3,7 @@ import { lineWord, trace, type State } from "./derive";
 import type { LkRecord } from "./records";
 import { numberRows, progress } from "./screen";
 import { view } from "./view";
+import { blank, inMarkdown, lines as linesOf, plain, quoted } from "./said";
 import { approved, decisionLine, done, NOT_ACCEPTED, TITLE } from "./words";
 
 type Item = { text: string; depth: number };
@@ -13,8 +14,16 @@ const one = (text: string) => text.replace(/\s*\n\s*/g, " / ");
 const flat = (xs: string[]): Item[] => xs.map(text => ({ text: one(text), depth: 0 }));
 /** Items whose second line (a command, or text quoted from a record) goes on its own line, under the first. */
 const nested = (xs: string[]): Item[] => xs.flatMap(text => text.split("\n").map((t, k) => ({ text: one(t), depth: k ? 1 : 0 })));
-/** At most 240 characters, as the summary prints each line. */
-const short = (t: string) => t.length > 240 ? `${t.slice(0, 239)}…` : t;
+/**
+ * At most 240 characters as the summary prints each line, its record text in code spans: a line cut inside record text
+ * still closes its span (said.ts), so the cut is measured after the spans are drawn.
+ */
+const short = (t: string) => {
+  let n = 239;
+  if (inMarkdown(t).length <= 240) return t;
+  while (n > 0 && inMarkdown(`${t.slice(0, n)}…`).length > 240) n--;
+  return `${t.slice(0, n)}…`;
+};
 
 /** Every section, in full, in its fixed order. */
 function sections(state: State, records: LkRecord[]): Section[] {
@@ -24,9 +33,9 @@ function sections(state: State, records: LkRecord[]): Section[] {
   const decided = [...state.decisions.map(d => ({ id: d.id, text: decisionLine(d) })),
     ...state.withdrawals.map(w => ({ id: w.id, text: withdrew(w) }))].filter(d => !listed.has(d.id)).sort((a, b) => pos.get(b.id)! - pos.get(a.id)!);
   return [
-    { title: `Outcomes: ${done(n.delivered, n.total)}`, quote: o.ask,
+    { title: `Outcomes: ${done(n.delivered, n.total)}`, quote: linesOf(o.ask).map(l => blank(l) ? "" : quoted(l)).join("\n"),
       items: flat([`item ${o.item}, outcome version ${o.id}, ${approved(o.approved)}`,
-        ...state.lines.map(l => `${l.line.id} ${l.line.text}: ${lineWord(l.status, l.cause)}`)]) },
+        ...state.lines.map(l => `${l.line.id} ${quoted(l.line.text)}: ${lineWord(l.status, l.cause)}`)]) },
     { title: TITLE.needs, items: nested(state.needsYou) },
     { title: `${TITLE.agents}, newest first`, items: nested(agentLines(state)) },
     { title: `${TITLE.offCourse}, newest first`, items: flat(state.offCourse.map(x => x.text)) },
@@ -42,13 +51,15 @@ function sections(state: State, records: LkRecord[]): Section[] {
 
 function md(ss: Section[]): string {
   return ss.flatMap((s, i) => {
-    // A fence one backtick longer than the longest run in the text, so nothing in it closes the fence.
-    const fence = s.pre === undefined ? "" : "`".repeat(Math.max(3, ...(s.pre.match(/`+/g) ?? []).map(r => r.length + 1)));
+    // Record text in the block is in quotes (a fence shows no code span); the fence is one backtick longer than the
+    // longest run in the text, so nothing in it closes the fence.
+    const pre = s.pre === undefined ? undefined : plain(s.pre);
+    const fence = pre === undefined ? "" : "`".repeat(Math.max(3, ...(pre.match(/`+/g) ?? []).map(r => r.length + 1)));
     return [
       ...(i ? [""] : []), `${i ? "##" : "#"} ${s.title}`,
       ...(s.quote !== undefined ? [...s.quote.split("\n").map(l => `> ${l}`), ""] : []),
       ...(s.items.length ? s.items.map(x => `${"  ".repeat(x.depth)}- ${x.text}`) : s.pre === undefined ? ["(none)"] : []),
-      ...(s.pre !== undefined ? ["", fence, s.pre, fence] : []),
+      ...(pre !== undefined ? ["", fence, pre, fence] : []),
     ];
   }).join("\n");
 }
@@ -72,5 +83,5 @@ function summary(ss: Section[]): string {
 export function report(state: State, records: LkRecord[], format: ReportFormat): string {
   if (format === "json") return JSON.stringify(view(state, records));
   const ss = sections(state, records);
-  return format === "summary" ? summary(ss) : md(ss);
+  return inMarkdown(format === "summary" ? summary(ss) : md(ss));   // record text in code spans: no link, image or markup from it
 }

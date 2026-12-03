@@ -1,5 +1,6 @@
 import { type Close, type Decision, type Evidence, type Iteration, type Judgement, type Line, type LkRecord, type Outcome, type Usage } from "./records";
 import { LOST_JUDGES, judgeName, type Need } from "./words";
+import { type Said } from "./said";
 export type Status = "clean" | "findings" | "stale" | "unchecked" | "not-yet";
 export type LineState = {
     line: Line;
@@ -32,7 +33,7 @@ export type State = {
     }[];
     notUsed: {
         iteration: Iteration;
-        why: string;
+        why?: Said;
     }[];
     withdrawals: Withdrawal[];
     overBound: {
@@ -68,7 +69,7 @@ export type OffCourse = {
     iteration: string;
     text: string;
     unasked?: {
-        what: string;
+        what: Said;
         found: string;
         judgement: string;
     };
@@ -78,9 +79,9 @@ export type Withdrawal = {
     id: string;
     corrects: string;
     usd: number;
-    by: string;
+    by: Said;
     byKind: Usage["by"]["kind"];
-    why: string;
+    why: Said;
     at: string;
 };
 /** What an agent decided, as Decided by agents lists it: the record (a decision, or a usage record taking a cost back), what it is about, what, why, who, when. */
@@ -139,7 +140,7 @@ export declare function derive(records: LkRecord[], now: Now): State;
  */
 export declare function refusal(s: State, records: LkRecord[], id: string): string[];
 /** Provenance facts, one a line, when the note is the facts shape; otherwise the note as written, capped. Both traces list these. */
-export declare function facts(note: string): string[];
+export declare function facts(note: Said): string[];
 /**
  * Recorded under a moving name before addresses were resolved: fixed at capture, but the address does not name it,
  * whole or by a prefix after its last colon.

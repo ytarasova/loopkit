@@ -1,9 +1,10 @@
 import { evidenceUnder } from "../evidence";
 import type { Fired, Module } from "../module";
 import { current, requirePerson } from "../outcome";
-import type { Actor, LkRecord } from "../records";
+import type { LkRecord, Writer } from "../records";
+import { raw } from "../said";
 
-type Said = { findings: string[]; delivered: string[]; contradicted: string[] };
+type Answer = { findings: string[]; delivered: string[]; contradicted: string[] };
 
 /**
  * A person's judgement of the same evidence a review reads, and of the working state as it is now (recorded as a
@@ -19,10 +20,10 @@ export const personReview: Module = {
   // settings, and the runner takes it each time it is given.)
   async sees(ports, { records, iteration }) {
     const whole = await ports.artifacts.whole();
-    return [...evidenceUnder(records, iteration).filter(e => e.what !== "tree").map(e => e.id), { what: "tree", address: whole.address, hash: whole.hash }];
+    return [...evidenceUnder(records, iteration).filter(e => raw(e.what) !== "tree").map(e => e.id), { what: "tree", address: whole.address, hash: whole.hash }];
   },
   async run(ports, scope, row) {
-    const { findings, delivered, contradicted } = row.with as Said;
+    const { findings, delivered, contradicted } = row.with as Answer;
     const found = [...findings.filter(f => f.trim()), ...contradicted.map(l => `${l} contradicted`)];
     const whole = await ports.artifacts.whole();
     return { status: found.length ? "findings" : "clean", findings: found.map(text => ({ text })),
@@ -36,7 +37,7 @@ export const personReview: Module = {
  * What a person said, as the ask that answers the `review` row through this module. Throws when it cannot be
  * recorded: not a person, a line the outcome does not have, or one line both delivered and contradicted.
  */
-export function answering(actor: Actor, records: LkRecord[], said: Said): NonNullable<Fired["asked"]> {
+export function answering(actor: Writer, records: LkRecord[], said: Answer): NonNullable<Fired["asked"]> {
   requirePerson(actor);
   const o = current(records);
   for (const l of [...said.delivered, ...said.contradicted]) if (!o.lines.some(x => x.id === l)) throw new Error(`no done-when line ${l}`);

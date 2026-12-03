@@ -2,7 +2,8 @@ import { afterAll, expect, test } from "bun:test";
 import { brief } from "../../src/core/brief";
 import { done, judgeName, LINE } from "../../src/core/words";
 import { runCommand } from "../../src/core/commands";
-import { AGENT, kit, PERSON, says } from "../support/kit";
+import { AGENT, kit, PERSON, says, stored } from "../support/kit";
+import type { LkRecord } from "../../src/core/records";
 import { removeTempRepos, tempRepo } from "../support/repo";
 import { repoKit } from "../support/repo-kit";
 
@@ -20,7 +21,7 @@ test("brief: a new process with only the repo gets the ask, line status, open fi
   repo.write("spec.md", "v1"); await a.addEvidence("spec.md");
   await repoKit(repo.cwd, AGENT, says({ d1: "delivered", d2: "contradicted" }, { findings: ["no email is sent"] })).modelReview();
   const text = await repoKit(repo.cwd).brief();                        // nothing carried over but the repo
-  for (const p of [ask, "d1", done(0, 2), `d2 an email is sent: ${LINE.findings.mark} ${LINE.findings.word}`, "no email is sent", "use refs", "they travel with the repo", "fixture-agent",
+  for (const p of ["`Reset a password`\n`from the login page`", "d1", done(0, 2), `d2 \`an email is sent\`: ${LINE.findings.mark} ${LINE.findings.word}`, "no email is sent", "use refs", "they travel with the repo", "fixture-agent",
     "try plain files", "refs are simpler", "loopkit iter close --done"]) expect(text).toContain(p);
 });
 
@@ -55,10 +56,10 @@ test("brief: status first, then what needs the owner, the next iteration under i
   expect(text.split("\n")[0]).toContain("not done");
   const at = (s: string) => { const i = text.indexOf(s); expect(i).toBeGreaterThanOrEqual(0); return i; };
   expect(at("Ship the thing")).toBeLessThan(at("the outcome is not approved"));
-  expect(at("the outcome is not approved")).toBeLessThan(at("Focused: 1.1 build the part"));
-  expect(text).toContain("Next: 1.1.1 the leaf");
+  expect(at("the outcome is not approved")).toBeLessThan(at("Focused: 1.1 `build the part`"));
+  expect(text).toContain("Next: 1.1.1 `the leaf`");
   expect(text).toContain("cannot check: not in a work tree");
-  expect(text).toContain("commit:a1: who wrote it is in doubt");
+  expect(text).toContain("`commit:a1`: who wrote it is in doubt");
 });
 
 test("brief: open findings and unchecked judgements are newest first together", async () => {
@@ -79,7 +80,7 @@ test("brief: with only the root open, nothing is planned: the lines not delivere
   await k.lk.newItem("Ship the thing\nand more", ["one", "two"]);
   const s = await k.lk.state();
   const text = await k.lk.brief();
-  expect(text.split("\n")[0]).toBe("# Ship the thing: not done");                        // the ask's first line, not the item id
+  expect(text.split("\n")[0]).toBe("# `Ship the thing`: not done");                        // the ask's first line, not the item id
   expect(text).toContain(`Next: nothing planned in the records. Lines not yet: d1, d2. Start one with \`loopkit iter start <title> --parent 1\`.`);
   expect(text).toContain("the owner runs loopkit item approve --version o1; an agent cannot");
   expect(s.outcome.id).not.toBe("o1");                                   // the stored id stays in the records
@@ -93,11 +94,11 @@ test("brief: a part closed under the focus still shows the open iterations above
   const leaf = await k.lk.startIteration("leaf");
   const item = (await k.lk.focus()).item!;
   // A close the gate would refuse, written straight to the store: the walk goes past it to the root.
-  await k.store.append(item, [{ kind: "close", iteration: mid.id, as: "done", why: "mid built", id: "c-mid-0", at: "", by: { kind: "agent", name: "x" }, links: [mid.id] }]);
+  await k.store.append(item, stored<LkRecord[]>([{ kind: "close", iteration: mid.id, as: "done", why: "mid built", id: "c-mid-0", at: "", by: { kind: "agent", name: "x" }, links: [mid.id] }]));
   const text = await k.lk.brief();
-  expect(text).toContain("Focused: 1.1.1 leaf");
-  expect(text).toContain("  under: 1 Ship the thing");
-  expect(text).toContain("## Recently closed, done\n- 1.1 mid: mid built");
+  expect(text).toContain("Focused: 1.1.1 `leaf`");
+  expect(text).toContain("  under: 1 `Ship the thing`");
+  expect(text).toContain("## Recently closed, done\n- 1.1 `mid`: `mid built`");
 });
 
 test("brief: stale evidence and work judged unpinned are listed to look at again", async () => {
@@ -109,7 +110,7 @@ test("brief: stale evidence and work judged unpinned are listed to look at again
   k.files.set("spec.md", "v2");
   const text = await k.lk.brief();
   expect(text).toMatch(/: out of date: the work changed since it was reviewed; add the evidence again/);   // the cause, always (owner, 2026-12-02)
-  expect(text).toContain(`${judgeName({ judge: { kind: "model", name: "review" } })} judged work that could still change (uncommitted changes)`);
+  expect(text).toContain(`${judgeName({ judge: { kind: "model", name: "review" } })} judged work that could still change (\`uncommitted changes\`)`);
 });
 
 test("brief: a judgement id the records do not hold is left out, not thrown on", async () => {
@@ -152,7 +153,7 @@ test("brief: a focused iteration closed not used, and the close itself, say so i
   expect(closed.text).toBe("1.1 closed, not used");
   await k.lk.focus({ item: (await k.lk.focus()).item, iteration: it.id });
   const text = await k.lk.brief();
-  expect(text).toContain("Focused: 1.1 a try (");
+  expect(text).toContain("Focused: 1.1 `a try` (");
   expect(text).toContain("), closed, not used");
   expect(text).not.toMatch(/(?<![-\w])not-used\b/);
 });

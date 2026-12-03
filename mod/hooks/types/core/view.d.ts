@@ -1,27 +1,28 @@
 import { type State, type Status } from "./derive";
 import { type Author, type Facts } from "./evidence";
 import { type Actor, type Judgement, type LkRecord, type Says } from "./records";
+import { type Said } from "./said";
 import { VOCABULARY, type Need } from "./words";
 type Who = {
     kind: Actor["kind"];
-    name: string;
+    name: Said;
 };
 export type ViewProvenance = ({
-    source: string;
+    source: Said;
 } & Facts) | {
-    source: string;
-    note: string;
+    source: Said;
+    note: Said;
 } | "unchecked";
 export type ViewEvidence = {
     id: string;
     iteration: string;
     at: string;
     by: Who;
-    what: string;
-    address: string;
+    what: Said;
+    address: Said;
     hash: string;
-    version?: string;
-    note?: string;
+    version?: Said;
+    note?: Said;
     author: Author;
     unpinned: boolean;
     provenance?: ViewProvenance;
@@ -39,12 +40,12 @@ export type ViewJudgement = {
     name: string;
     status: Judgement["status"];
     findings: string[];
-    extras: string[];
+    extras: Said[];
     lines: Says[];
     evidence: string[];
     ms: number;
     costUsd?: number;
-    unpinned?: string;
+    unpinned?: Said;
     startedBy?: Judgement["startedBy"];
     counted: boolean;
     unaccepted: boolean;
@@ -53,7 +54,7 @@ export type ViewJudgement = {
 };
 export type ViewIteration = {
     id: string;
-    title: string;
+    title: Said;
     at: string;
     by: Who;
     parents: string[];
@@ -66,7 +67,7 @@ export type ViewIteration = {
     closed?: {
         id: string;
         as: "done" | "not-used";
-        why?: string;
+        why?: Said;
         at: string;
         by: Who;
     };
@@ -79,7 +80,7 @@ export type View = {
         item: string;
         version: string;
         name: string;
-        ask: string;
+        ask: Said;
         approved: boolean;
         done: boolean;
         delivered: number;
@@ -89,12 +90,12 @@ export type View = {
             at: string;
             by: Who;
             approved: boolean;
-            why?: string;
+            why?: Said;
         }[];
     };
     lines: {
         id: string;
-        text: string;
+        text: Said;
         status: State["lines"][number]["status"];
         by?: string;
         judgements: string[];
@@ -107,9 +108,9 @@ export type View = {
         id: string;
         at: string;
         by: Who;
-        about: string;
-        what: string;
-        why?: string;
+        about: Said;
+        what: Said;
+        why?: Said;
         links: string[];
     }[];
     withdrawals: State["withdrawals"];
@@ -120,7 +121,7 @@ export type View = {
         tokens: number;
         costUsd: number;
         corrects?: string;
-        why?: string;
+        why?: Said;
         withdrawn: boolean;
     }[];
     needsYou: string[];

@@ -1,5 +1,5 @@
 import type { EngineInterface, Register } from "claude-code";
-import { clean, recordsNothing, registerHost, runCommand, type Focus, type Loopkit, type Proc } from "./core.js";
+import { clean, NAME, recordsNothing, registerHost, runCommand, type Focus, type Loopkit, type Proc } from "./core.js";
 import { checking, drawHooks, failed, publish, remember, writePage } from "./draw";
 import { agent, ended, HOST, hostHooks, log, loopkit, procOf, setFolder, show, turnEnded } from "./host";
 
@@ -87,7 +87,7 @@ export const register: Register = (on, options) => {
     let actor = await agent($);
     if (owner) {
       const login = (await $.env.get("LOOPKIT_NAME")) ?? (await proc.run(["gh", "api", "user", "--jq", ".login"], { timeoutMs: 15000 })).stdout.trim();
-      if (!login || login.includes("@")) return { text: "loopkit: set LOOPKIT_NAME to your name (not an email), or log in with `gh auth login`" };
+      if (!login || !NAME.test(login)) return { text: "loopkit: set LOOPKIT_NAME to your name (not an email: letters, digits, spaces and - ' . _, at most 64), or log in with `gh auth login`" };
       actor = { kind: "person", name: login };
     }
     const { text, screen } = await runCommand(loopkit($, proc, actor), argv.length ? argv : ["brief"]);

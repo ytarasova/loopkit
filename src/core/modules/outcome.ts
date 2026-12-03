@@ -3,6 +3,7 @@ import { changed, current, firstLines, itemId, requirePerson, show, slug } from 
 import { append, subjectOf, type Decision, type Iteration, type LkRecord, type Outcome, type Usage } from "../records";
 import { acceptBlueprint, approveCommand, said, SUBJECT } from "../words";
 import { listed } from "./listed";
+import { again, type Unsaid } from "../said";
 
 export const outcome = listed("outcome", "keeps the ask and its done-when lines, version by version", ["store"]);
 
@@ -10,12 +11,12 @@ export const outcome = listed("outcome", "keeps the ask and its done-when lines,
 export function outcomeOps(h: Here): Pick<Loopkit, "newItem" | "outcome" | "approve" | "changeOutcome" | "decide" | "noteUsage"> {
   const { ports, item, named } = h, { store } = ports;
   const latest = async () => current((await store.read(await item())).records);
-  const nextVersion = async (fields: (records: LkRecord[], id: string) => Partial<Outcome>) => {
+  const nextVersion = async (fields: (records: LkRecord[], id: string) => Partial<Unsaid<Outcome>>) => {
     const to = await item();
     const { records } = await store.read(to);
     const prev = current(records);
     const [o] = await append<Outcome>(ports, to, ["outcome"], ([id]) =>
-      [{ kind: "outcome", item: to, ask: prev.ask, lines: prev.lines, approved: prev.approved, ...fields(records, id!) }]);
+      [{ kind: "outcome", item: to, ask: again(prev.ask), lines: again(prev.lines), approved: prev.approved, ...fields(records, id!) }]);
     return o!;
   };
   return {

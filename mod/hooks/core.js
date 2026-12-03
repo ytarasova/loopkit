@@ -13,18 +13,40 @@ var __export = (target, all) => {
     });
 };
 
+// src/core/said.ts
+var OPEN = "";
+var CLOSE = "";
+var tidy = (s) => s.replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, " ").replace(/[\p{Cf}\p{Co}\p{Cs}]/gu, "").replace(/[“”]/g, '"').replace(/\s+/g, " ").trim();
+var quoted = (x) => `${OPEN}${tidy(x)}${CLOSE}`;
+var theirs = (text, show) => text.replace(/\uE000([^\uE000\uE001\n]*)\uE001?/g, (_, t) => show(t)).replace(/[\uE000\uE001]/g, "");
+var parts = (text) => text.split(/(\uE000[^\uE000\uE001\n]*\uE001?)/).filter(Boolean).map((p) => p.startsWith(OPEN) ? { text: p.slice(1).replace(CLOSE, ""), said: true } : { text: p.replace(/[\uE000\uE001]/g, ""), said: false });
+var plain = (text) => theirs(text, (t) => `“${t}”`);
+var inMarkdown = (text) => theirs(text, (t) => {
+  if (!t)
+    return "“”";
+  const fence = "`".repeat(Math.max(0, ...(t.match(/`+/g) ?? []).map((r) => r.length)) + 1), pad = /^`|`$/.test(t) ? " " : "";
+  return `${fence}${pad}${t}${pad}${fence}`;
+});
+var raw = (x) => x;
+var lines = (x) => raw(x).split(`
+`);
+var reword = (x, f) => f(raw(x));
+var again = (x) => x;
+var blank = (x) => x === undefined || !tidy(raw(x));
+var heard = (s) => s;
+
 // src/core/records.ts
 var PATH = /^(?:\d+|[od]\d+)(?:\.(?:\d+|[ejcku]\d+))*$/;
-var findingsOf = (j) => j.findings.map((f) => typeof f === "string" ? { text: f } : f);
+var findingsOf = (j) => j.findings.map((f) => typeof f === "object" && f !== null && ("text" in f) ? f : { text: f });
 var rowName = (j) => j.judge.kind === "person" && j.judge.name === "person review" ? "review" : j.judge.name === "floor" ? "blueprint" : j.judge.name;
 var blueprintOf = (j) => j.blueprint ?? j.floor;
 var alike = (a, b) => a.mode === "observe" === (b.mode === "observe") && (a.mode !== "observe" || blueprintOf(a) === blueprintOf(b));
 var unaccepted = (j, inUse) => j.mode === "observe" && blueprintOf(j) !== inUse;
-var subjectOf = (about) => about === "floor" ? "blueprint" : about;
+var subjectOf = (about) => raw(about) === "floor" ? "blueprint" : raw(about);
 var counts = (j) => j.status === "findings" && !findingsOf(j).some((f) => (f.severity ?? "important") === "important") ? "clean" : j.status;
 var BASE = "base:";
 function baselines(records) {
-  const base = new Set(records.flatMap((r) => r.kind === "evidence" && r.address === BASE ? [r.id] : []));
+  const base = new Set(records.flatMap((r) => r.kind === "evidence" && raw(r.address) === BASE ? [r.id] : []));
   return new Set(records.flatMap((r) => r.kind === "judgement" && r.evidence.some((e) => base.has(e)) ? [r.id] : []));
 }
 var STANDING = ["blueprint", "store", "identity", "approval"];
@@ -36,30 +58,50 @@ var SUBJECT_WORDS = /^[A-Za-z0-9][A-Za-z0-9 ._'-]{0,79}$/;
 var ref = (x) => typeof x === "string" && (ID.test(x) || PATH.test(x) || LINE_ID.test(x));
 var refs = (x) => Array.isArray(x) && x.every(ref);
 var opt = (x, ok) => x === undefined || ok(x);
-function isRecord(x) {
+var str = (x) => typeof x === "string";
+var strs = (x) => Array.isArray(x) && x.every(str);
+var NAME = /^[\p{L}\p{N}][\p{L}\p{M}\p{N} '._-]{0,63}$/u;
+var ACTORS = ["agent", "person", "loopkit"];
+var JUDGE_KINDS = ["check", "model", "person"];
+var MODULE_NAME = /^(?:person review|[\p{L}\p{N}][\p{L}\p{N}._-]{0,63})$/u;
+var HASH = /^[\w.:-]{0,128}$/;
+var finding = (f) => str(f) || typeof f === "object" && f !== null && str(f.text) && opt(f.tag, str);
+function unreadable(x) {
   const r = x;
   if (typeof r !== "object" || r === null)
-    return false;
+    return "it is not a record";
+  if (typeof r.kind !== "string" || !kinds.includes(r.kind))
+    return "its kind is not one loopkit knows";
+  if (!str(r.id) || !ID.test(r.id) || !str(r.at) || !refs(r.links))
+    return "its id, time or links are not of their shape";
   const by = r.by;
-  const base = typeof r.id === "string" && ID.test(r.id) && typeof r.at === "string" && refs(r.links) && typeof by === "object" && by !== null && typeof by.name === "string" && typeof r.kind === "string" && kinds.includes(r.kind);
-  if (!base)
-    return false;
+  if (typeof by !== "object" || by === null || !str(by.kind) || !ACTORS.includes(by.kind))
+    return "who it is by is not an agent, a person or loopkit";
+  if (!str(by.name) || !NAME.test(by.name))
+    return "the name it is by is not a name: letters, digits, spaces and - ' . _, at most 64, with no control or bidi character";
+  if (!opt(r.why, str))
+    return "its why is not text";
+  const ok = (yes, what) => yes ? undefined : what;
   switch (r.kind) {
     case "outcome":
-      return typeof r.item === "string" && ITEM.test(r.item) && Array.isArray(r.lines) && r.lines.every((l) => typeof l === "object" && l !== null && LINE_ID.test(String(l.id)) && ref(l.set));
+      return ok(str(r.item) && ITEM.test(r.item) && str(r.ask) && Array.isArray(r.lines) && r.lines.every((l) => typeof l === "object" && l !== null && LINE_ID.test(String(l.id)) && ref(l.set) && str(l.text)), "its item, ask or lines are not of their shape");
     case "iteration":
-      return typeof r.item === "string" && ITEM.test(r.item) && refs(r.parents) && opt(r.alternativeTo, ref);
+      return ok(str(r.item) && ITEM.test(r.item) && str(r.title) && refs(r.parents) && opt(r.alternativeTo, ref), "its item, title or parents are not of their shape");
     case "close":
+      return ok(ref(r.iteration) && ["done", "not-used"].includes(r.as), "its iteration or how it closed is not of its shape");
     case "evidence":
-      return ref(r.iteration);
-    case "judgement":
-      return ref(r.iteration) && refs(r.evidence) && Array.isArray(r.lines) && r.lines.every((l) => typeof l === "object" && l !== null && LINE_ID.test(String(l.id)));
+      return ok(ref(r.iteration) && str(r.what) && str(r.address) && str(r.hash) && HASH.test(r.hash) && opt(r.version, str) && opt(r.provenance, (p) => p === "unchecked" || typeof p === "object" && p !== null && str(p.source) && str(p.note)), "its iteration, address, hash or provenance is not of its shape");
+    case "judgement": {
+      const j = r.judge;
+      return ok(ref(r.iteration) && refs(r.evidence) && typeof j === "object" && j !== null && JUDGE_KINDS.includes(j.kind) && str(j.name) && MODULE_NAME.test(j.name) && Array.isArray(r.findings) && r.findings.every(finding) && strs(r.extras) && opt(r.unpinned, str) && Array.isArray(r.lines) && r.lines.every((l) => typeof l === "object" && l !== null && LINE_ID.test(String(l.id))), "its iteration, judge, findings or lines are not of their shape");
+    }
     case "decision":
-      return typeof r.about === "string" && (ref(r.about) || SUBJECT_WORDS.test(r.about));
+      return ok(str(r.what) && str(r.about) && (ref(r.about) || SUBJECT_WORDS.test(r.about)), "what it is about is not a path, a done-when line or a subject in words (letters, digits, spaces and . _ ' -, at most 80)");
     default:
-      return typeof r.tokens === "number" && typeof r.costUsd === "number" && typeof r.item === "string" && ITEM.test(r.item) && opt(r.corrects, ref) && ["undefined", "string"].includes(typeof r.why);
+      return ok(typeof r.tokens === "number" && typeof r.costUsd === "number" && str(r.item) && ITEM.test(r.item) && opt(r.corrects, ref), "its item, tokens, cost or what it corrects is not of its shape");
   }
 }
+var isRecord = (x) => unreadable(x) === undefined;
 function newId(kind, now, n) {
   const random = Math.floor(Math.random() * 36 ** 2).toString(36).padStart(2, "0");
   return `${kind[0]}-${now.getTime().toString(36)}-${n}-${random}`;
@@ -69,6 +111,11 @@ async function append(ports, to, kinds2, make, by = ports.actor) {
   const now = ports.now();
   const ids = kinds2.map((k, i) => newId(k, now, records.length + skipped + i));
   const out = make(ids).map((d, i) => ({ ...d, links: d.links ?? [], id: ids[i], at: now.toISOString(), by: d.by ?? by }));
+  for (const r of out) {
+    const why = unreadable(r);
+    if (why)
+      throw new Error(`loopkit cannot record this ${r.kind}: ${why}`);
+  }
   await ports.store.append(to, out);
   return out;
 }
@@ -117,7 +164,7 @@ function gitRefsStore(proc) {
     return PREFIX + item;
   };
   const tipOf = (item) => resolve(`${ref2(item)}^{commit}`);
-  const lines = async (tip) => tip ? await git(["cat-file", "blob", `${tip}:records.jsonl`]) : "";
+  const lines2 = async (tip) => tip ? await git(["cat-file", "blob", `${tip}:records.jsonl`]) : "";
   const parse = (text) => {
     const records = [];
     let skipped = 0;
@@ -173,7 +220,7 @@ function gitRefsStore(proc) {
 `) + `
 `)).trim());
       await swap(name, async (tip) => {
-        const text = await lines(tip) + records.map((r) => JSON.stringify(r) + `
+        const text = await lines2(tip) + records.map((r) => JSON.stringify(r) + `
 `).join("");
         const blob = (await git(["hash-object", "-w", "--stdin"], text)).trim();
         const tree = (await git(["mktree"], `100644 blob ${blob}	records.jsonl
@@ -181,7 +228,7 @@ function gitRefsStore(proc) {
         return (await git(["commit-tree", "--no-gpg-sign", tree, ...tip ? ["-p", tip] : [], "-m", `loopkit: ${item}`], undefined, AS)).trim();
       });
     },
-    read: async (item) => parse(await lines(await tipOf(item))),
+    read: async (item) => parse(await lines2(await tipOf(item))),
     async items() {
       return (await git(["for-each-ref", "--format=%(refname:lstrip=3)", PREFIX])).split(`
 `).filter(Boolean);
@@ -207,7 +254,7 @@ function gitRefsStore(proc) {
         if (kept[item]?.tip === tip)
           return { item, value: kept[item].value };
         try {
-          const value = pick(parse(await lines(tip)).records);
+          const value = pick(parse(await lines2(tip)).records);
           kept[item] = { tip, value };
           moved = true;
           return { item, value };
@@ -350,10 +397,11 @@ function evidenceFor(iteration, address, c, note) {
     ...note !== undefined && { why: note }
   };
 }
+var text = (x) => heard(typeof x === "string" ? x : JSON.stringify(x));
 function factsOf(note) {
   let f;
   try {
-    f = JSON.parse(note);
+    f = JSON.parse(raw(note));
   } catch {
     return;
   }
@@ -365,10 +413,10 @@ function factsOf(note) {
   }, 0);
   return {
     humans: f.humans,
-    sessions: f.sessions.map((x) => ({ id: x.id ?? "?", ...x.tool && { tool: x.tool }, ...x.model && { model: x.model } })),
-    ranges: f.lines.map((l) => {
-      const m = /^(.*) (\S+)::\S+ (\S+)$/.exec(l);
-      return m ? { file: m[1], session: m[2], ranges: m[3], count: count(m[3]) } : { file: l, session: "", ranges: "", count: 0 };
+    sessions: f.sessions.map((x) => ({ id: text(x?.id ?? "?"), ...x?.tool ? { tool: text(x.tool) } : {}, ...x?.model ? { model: text(x.model) } : {} })),
+    ranges: f.lines.map((x) => {
+      const l = typeof x === "string" ? x : JSON.stringify(x), m = /^(.*) (\S+)::\S+ (\S+)$/.exec(l);
+      return m ? { file: heard(m[1]), session: heard(m[2]), ranges: heard(m[3]), count: count(m[3]) } : { file: heard(l), session: heard(""), ranges: heard(""), count: 0 };
     })
   };
 }
@@ -417,6 +465,7 @@ __export(exports_words, {
   waitsOnPerson: () => waitsOnPerson,
   verified: () => verified,
   usd: () => usd,
+  subject: () => subject,
   styleIdle: () => styleIdle,
   sinceFirst: () => sinceFirst,
   shortTitle: () => shortTitle,
@@ -513,7 +562,6 @@ __export(exports_words, {
 });
 var run = (words, ...values) => values.every((v) => ID.test(v) || PATH.test(v) || /^o\d+$/.test(v) || /^[0-9a-f]{40}$|^[0-9a-f]{64}$/.test(v)) ? words.reduce((out, w, i) => out + w + (values[i] ?? ""), "") : undefined;
 var said = (command) => command ?? MALFORMED;
-var quoted = (text) => `“${text.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, " ").replace(/\s+/g, " ").trim()}”`;
 var as = (word, mark, ascii) => ({ word, mark, ascii });
 var OUT_OF_DATE = "out of date";
 var LINE = {
@@ -577,7 +625,7 @@ var findings = (n) => plural(n, "finding");
 var NOT_VERIFIED = "not verified";
 var NO_VERDICT = "no verdict";
 var REASONS = [["model: agent-cli: no model configured", "no model is set"]];
-var plainReason = (text) => REASONS.reduce((t, [stored, plain]) => t.split(stored).join(plain), text);
+var plainReason = (text2) => reword(text2, (s) => REASONS.reduce((t, [stored, plain2]) => t.split(stored).join(plain2), s));
 var NOT_ACCEPTED = "not yet accepted";
 var NO_ACCEPTED_MODEL = "no blueprint accepted yet, so no model is set";
 var wouldRun = (name, program) => `module ${name} (${NOT_ACCEPTED}) would run ${program ? `\`${program}\`` : "its program"}; accept the blueprint to run it`;
@@ -585,7 +633,7 @@ var OVERTURN = "overturn";
 var asFeedback = (name) => `${name} (${NOT_ACCEPTED}, counts for nothing)`;
 var overturnDoes = (e) => typeof e === "object" ? "charge" in e ? `overturning it charges ${usd(e.charge)} again` : `overturning it puts ${plural(e.unasked, "piece")} of unasked work back under Off course` : "overturning it only notes that you disagree; nothing is undone";
 var instead = (e) => e === "line" ? "; to undo it, change the line back with loopkit item change" : "";
-var decidedByAgent = (d) => `by ${d.by}: ${quoted(d.what)}; why: ${d.why === undefined ? "(none given)" : quoted(d.why)}; ${when(d.at)} (${d.id}${aboutPart(d.id, d.about)})
+var decidedByAgent = (d) => `by ${d.by}: ${d.what}; why: ${d.why ?? "(none given)"}; ${when(d.at)} (${d.id}${aboutPart(d.id, d.about)})
 ` + `${said(overturnCommand(d.id))}: ${overturnDoes(d.effect)}${instead(d.effect)}`;
 var overturnCommand = (id) => run`loopkit decide ${id} overturn --why <text>`;
 var approveCommand = (version) => run`loopkit item approve --version ${version}`;
@@ -626,10 +674,10 @@ var left = (ms) => {
   return `ETA ~${dur(Math.max(step, Math.round(ms / step) * step))}`;
 };
 var NEEDS_PERSON = "needs a person";
-var waitsOnPerson = (line, text) => {
+var waitsOnPerson = (line, text2) => {
   const deliver = run`loopkit review --person --delivered ${line}`;
   return `${line} waits on a person: a model's review says delivered, and only a person's delivers it: ${said(deliver)}
-${line} reads: ${quoted(text)}`;
+${line} reads: ${quoted(text2)}`;
 };
 var usd = (n) => `$${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -637,15 +685,21 @@ var when = (at) => {
   const d = new Date(at);
   return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.toISOString().slice(11, 16)}`;
 };
-var removedCharge = (w) => `Removed a ${usd(w.usd)} charge: ${quoted(w.why)} — by ${w.by}, ${when(w.at)}`;
+var removedCharge = (w) => `Removed a ${usd(w.usd)} charge: ${quoted(w.why)} — by ${quoted(w.by)}, ${when(w.at)}`;
 var overLimit = (charged, limit) => `A turn was charged ${usd(charged)} — more than the ${usd(limit)} limit; check it`;
 var aboutPart = (id, about) => id.startsWith(`${about}.`) ? "" : ` about ${about}`;
-var decisionLine = (d) => `${d.id}${aboutPart(d.id, d.about)}: ${quoted(d.what)}; why: ${d.why === undefined ? "(none given)" : quoted(d.why)} (by ${d.by.name})`;
+var subject = (about) => {
+  const s = subjectOf(about);
+  return ID.test(s) || PATH.test(s) || STANDING.includes(s) ? s : quoted(about);
+};
+var decisionLine = (d) => `${d.id}${aboutPart(d.id, subject(d.about))}: ${quoted(d.what)}; why: ${d.why === undefined ? "(none given)" : quoted(d.why)} (by ${quoted(d.by.name)})`;
+var accepts = (about, what) => subjectOf(about) === SUBJECT && raw(what).startsWith(acceptBlueprint("")) ? reword(what, (w) => w.slice(acceptBlueprint("").length)) : undefined;
+var hashShown = (hash) => SAFE.hash(raw(hash)) ? shortHash(raw(hash)) : quoted(hash);
 var agentDecision = (id, by, about, what) => {
-  const hash = about === SUBJECT && what.startsWith(acceptBlueprint("")) ? what.slice(acceptBlueprint("").length) : undefined;
-  const answer = (hash !== undefined ? run`loopkit decide blueprint accept:${hash} --why <text>` : undefined) ?? run`loopkit decide ${id} confirm --why <text>`;
-  return `decision ${id} by ${by}${aboutPart(id, about)}, for the owner to confirm or overturn: ${said(answer)}
-by ${by}: ${quoted(what)}`;
+  const hash = accepts(about, what);
+  const answer = (hash !== undefined ? run`loopkit decide blueprint accept:${raw(hash)} --why <text>` : undefined) ?? run`loopkit decide ${id} confirm --why <text>`;
+  return `decision ${id}${aboutPart(id, subject(about))}, for the owner to confirm or overturn: ${said(answer)}
+by ${quoted(by)}: ${quoted(what)}`;
 };
 var SUBJECT = "blueprint";
 var ACCEPT_WHAT = run`loopkit decide blueprint <what> --why <text>`;
@@ -676,13 +730,13 @@ var TERMS = {
 };
 var SEVERITY = { important: "important", nit: "nit", "pre-existing": "pre-existing" };
 var weight = (severity) => severity && severity !== SEVERITY.important ? `${severity}: ` : "";
-var deliverFindings = (row, fs) => [`${row}: not clean:`, ...fs.map((f) => `  ${weight(f.severity)}${f.text}`)].join(`
+var deliverFindings = (row, fs) => [`${row}: not clean:`, ...fs.map((f) => `  ${weight(f.severity)}${quoted(f.text)}`)].join(`
 `);
 var cleanAgain = (row) => `${row}: clean again`;
-var cleanAgainAt = (iteration, title, row) => `${iteration}${title ? ` ${title}` : ""}: ${row} clean again`;
-var deliverUnchecked = (row, why) => [`${row}: could not judge:`, ...why.map((w) => `  ${w}`)].join(`
+var cleanAgainAt = (iteration, title, row) => `${iteration}${title === undefined ? "" : ` ${quoted(title)}`}: ${row} clean again`;
+var deliverUnchecked = (row, why) => [`${row}: could not judge:`, ...why.map((w) => `  ${quoted(w)}`)].join(`
 `);
-var deliverToPerson = (row, f) => `${row}: ${f.tag ? `${f.tag}: ` : ""}${f.text}`;
+var deliverToPerson = (row, f) => `${row}: ${f.tag === undefined ? "" : `${quoted(f.tag)}: `}${quoted(f.text)}`;
 var NO_HOST = "fired by no host here";
 var styleIdle = (style, uses) => `${style}: no modules of ${kindOf(uses)}`;
 var hostSays = (h) => `fires ${h.fires.join(", ") || "nothing of its own (loopkit fire reports any trigger)"}; carries to ${h.channels.join(", ") || "stdout"}`;
@@ -746,25 +800,25 @@ var NEED = {
       text: `the outcome is not approved (version ${version}): the owner runs ${said(approve)}; an agent cannot`
     }, approve);
   },
-  person: (line, text) => withCommand({
+  person: (line, text2) => withCommand({
     kind: "review",
-    what: `Review ${line} yourself: ${quoted(text)}`,
+    what: `Review ${line} yourself: ${quoted(text2)}`,
     why: "a model's review says it is delivered; only a person's review delivers this line",
     path: line,
-    text: waitsOnPerson(line, text)
+    text: waitsOnPerson(line, text2)
   }, run`loopkit review --person --delivered ${line}`),
   decision: (id, by, about, what) => {
-    const hash = about === SUBJECT && what.startsWith(acceptBlueprint("")) ? what.slice(acceptBlueprint("").length) : undefined;
+    const hash = accepts(about, what);
     return hash !== undefined ? withCommand({
       kind: "blueprint",
-      what: `Accept the blueprint (hash ${shortHash(hash)})`,
-      why: `${by} decided to accept it (${id}); only a person accepts the blueprint`,
+      what: `Accept the blueprint (hash ${hashShown(hash)})`,
+      why: `${quoted(by)} decided to accept it (${id}); only a person accepts the blueprint`,
       path: id,
       text: agentDecision(id, by, about, what)
-    }, run`${id}` && ACCEPT(hash)) : withCommand({
+    }, run`${id}` && ACCEPT(raw(hash))) : withCommand({
       kind: "decision",
-      what: `Confirm or overturn ${by}'s decision about ${about}: ${quoted(what)}`,
-      why: `a decision about the ${about} waits on a person; one by ${by} decides nothing there`,
+      what: `Confirm or overturn a decision about ${subject(about)} by ${quoted(by)}: ${quoted(what)}`,
+      why: `a decision about the ${subject(about)} waits on a person; one by ${quoted(by)} decides nothing there`,
       path: id,
       text: agentDecision(id, by, about, what)
     }, run`loopkit decide ${id} confirm --why <text>`);
@@ -801,13 +855,13 @@ var NEED = {
     text: overLimit(charged, limit)
   })
 };
-var shortTitle = (title) => {
-  const head = title.split(": ")[0];
-  return head.length <= 24 ? head : title;
-};
-var foundBy = (j, iterationTitle) => `found by ${j.judge.kind === "person" ? `your ${rowName(j)}` : `the model review${rowName(j) === "review" ? "" : ` ${rowName(j)}`}`} of ${shortTitle(iterationTitle)}`;
-var judgedMoving = (judge, why) => `${judge} judged work that could still change (${why})`;
-var authorInDoubt = (address) => `${address}: who wrote it is in doubt: its history says a person, loopkit's records say an agent`;
+var shortTitle = (title) => reword(title, (t) => {
+  const head = t.split(": ")[0];
+  return head.length <= 24 ? head : t;
+});
+var foundBy = (j, iterationTitle) => `found by ${j.judge.kind === "person" ? `your ${rowName(j)}` : `the model review${rowName(j) === "review" ? "" : ` ${rowName(j)}`}`} of ${iterationTitle === undefined ? j.iteration : quoted(shortTitle(iterationTitle))}`;
+var judgedMoving = (judge, why) => `${judge} judged work that could still change (${quoted(why)})`;
+var authorInDoubt = (address) => `${quoted(address)}: who wrote it is in doubt: its history says a person, loopkit's records say an agent`;
 var PAGE = {
   skip: "Skip to the done-when lines",
   updated: "Updated {when} UTC",
@@ -976,15 +1030,15 @@ var TURN_COST_BOUND_USD = 25;
 var TIMEOUT_MS = 600000;
 var strings = (x, nonEmpty = false) => Array.isArray(x) && x.every((s) => typeof s === "string") && (!nonEmpty || x.length > 0);
 var isRow = (r) => typeof r.name === "string" && typeof r.tool === "string" && strings(r.run, true) && strings(r.when) && (r.timeoutMs === undefined || typeof r.timeoutMs === "number" && r.timeoutMs > 0);
-function parseConfig(text) {
-  const none = (unreadable) => ({ checks: [], model: { argv: [] }, ...unreadable !== undefined && { unreadable } });
-  if (text === null)
+function parseConfig(text2) {
+  const none = (unreadable2) => ({ checks: [], model: { argv: [] }, ...unreadable2 !== undefined && { unreadable: unreadable2 } });
+  if (text2 === null)
     return none();
-  if (!text.trim())
+  if (!text2.trim())
     return none("empty");
   let c;
   try {
-    c = JSON.parse(text);
+    c = JSON.parse(text2);
   } catch (e) {
     return none(e.message);
   }
@@ -1043,9 +1097,9 @@ var ANSWER = [
 ];
 var SAYS = ["delivered", "not-yet", "contradicted"];
 var SEVERITIES = Object.values(SEVERITY);
-var finding = (f) => typeof f === "string" || typeof f === "object" && f !== null && typeof f.text === "string" && [undefined, ...SEVERITIES].includes(f.severity);
+var finding2 = (f) => typeof f === "string" || typeof f === "object" && f !== null && typeof f.text === "string" && [undefined, ...SEVERITIES].includes(f.severity);
 function reviewPrompt(o, title, decisions, evidence) {
-  const cut = evidence.filter((x) => x.cut).map((x) => x.e.address);
+  const cut = evidence.filter((x) => x.cut).map((x) => raw(x.e.address));
   return [
     "You review one part of a piece of work against what was asked.",
     ...ANSWER,
@@ -1060,13 +1114,13 @@ function reviewPrompt(o, title, decisions, evidence) {
     "below makes it. A deferral stated only in this part's own evidence is still a finding.",
     "",
     `The ask:
-${o.ask}`,
+${raw(o.ask)}`,
     "",
     "Done-when lines:",
-    ...o.lines.map((l) => `${l.id} ${l.text}`),
+    ...o.lines.map((l) => `${l.id} ${raw(l.text)}`),
     "",
     "Recorded decisions:",
-    ...decisions.length ? decisions.map((d) => `${d.id} about ${d.about}: ${d.what}${d.why ? ` (why: ${d.why})` : ""}`) : ["(none)"],
+    ...decisions.length ? decisions.map((d) => `${d.id} about ${raw(d.about)}: ${raw(d.what)}${d.why ? ` (why: ${raw(d.why)})` : ""}`) : ["(none)"],
     "",
     `This part: ${title}`,
     "",
@@ -1076,44 +1130,44 @@ ${o.ask}`,
       "it changes. Judge what you see; what was cut is not missing work, and its absence is not a finding."
     ] : [],
     "Evidence:",
-    ...evidence.flatMap(({ e, text }) => [`--- ${e.what} ${e.address}${e.why ? ` (${e.why})` : ""}`, text]),
+    ...evidence.flatMap(({ e, text: text2 }) => [`--- ${raw(e.what)} ${raw(e.address)}${e.why ? ` (${raw(e.why)})` : ""}`, text2]),
     "--- end of evidence",
     "",
     ...ANSWER
   ].join(`
 `);
 }
-function readReview(text, o) {
-  const bad = (why) => ({ status: "unchecked", findings: [{ text: `${why}: ${text.trim().slice(0, 200)}` }], lines: [], extras: [] });
+function readReview(text2, o) {
+  const bad = (why) => ({ status: "unchecked", findings: [{ text: `${why}: ${text2.trim().slice(0, 200)}` }], lines: [], extras: [] });
   let a;
   try {
-    a = JSON.parse(text.trim().replace(/^```(?:json)?\s*\n([\s\S]*)\n```$/, "$1"));
+    a = JSON.parse(text2.trim().replace(/^```(?:json)?\s*\n([\s\S]*)\n```$/, "$1"));
   } catch {
     return bad("the model's answer is not the JSON asked for");
   }
-  const lines = a?.lines;
-  if (typeof a !== "object" || a === null || !Array.isArray(lines) || !strings(a.extras) || !Array.isArray(a.findings) || !a.findings.every(finding) || !lines.every((l) => typeof l === "object" && l !== null && typeof l.id === "string" && SAYS.includes(l.says) && (l.note === undefined || typeof l.note === "string")))
+  const lines2 = a?.lines;
+  if (typeof a !== "object" || a === null || !Array.isArray(lines2) || !strings(a.extras) || !Array.isArray(a.findings) || !a.findings.every(finding2) || !lines2.every((l) => typeof l === "object" && l !== null && typeof l.id === "string" && SAYS.includes(l.says) && (l.note === undefined || typeof l.note === "string")))
     return bad("the model's answer is not the JSON asked for");
-  const unknown = lines.find((l) => !o.lines.some((x) => x.id === l.id));
+  const unknown = lines2.find((l) => !o.lines.some((x) => x.id === l.id));
   if (unknown)
     return bad(`the model's answer names no done-when line ${unknown.id}`);
-  const twice = lines.find((l, i) => lines.findIndex((x) => x.id === l.id) !== i);
+  const twice = lines2.find((l, i) => lines2.findIndex((x) => x.id === l.id) !== i);
   if (twice)
     return bad(`the model's answer names ${twice.id} more than once`);
-  const against = lines.filter((l) => l.says === "contradicted").map((l) => ({ text: `${l.id} contradicted${l.note ? `: ${l.note}` : ""}` }));
+  const against = lines2.filter((l) => l.says === "contradicted").map((l) => ({ text: `${l.id} contradicted${l.note ? `: ${l.note}` : ""}` }));
   const given = a.findings.map((f) => typeof f === "string" ? { text: f } : { text: f.text, ...f.severity && f.severity !== "important" && { severity: f.severity } });
   const findings2 = [...given.filter((f) => f.text.trim()), ...against];
   return {
     status: findings2.length ? "findings" : "clean",
     findings: findings2,
-    lines: lines.map((l) => ({ id: l.id, says: l.says })),
+    lines: lines2.map((l) => ({ id: l.id, says: l.says })),
     extras: a.extras.filter((x) => x.trim())
   };
 }
 
 // src/core/outcome.ts
-function slug(text) {
-  return text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+/, "").slice(0, 40).replace(/-+$/, "") || "item";
+function slug(text2) {
+  return text2.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+/, "").slice(0, 40).replace(/-+$/, "") || "item";
 }
 function itemId(ask, now, taken) {
   for (let t = now.getTime();; t++) {
@@ -1131,10 +1185,8 @@ function current(records) {
 function show(o) {
   return [
     `${o.item} version ${o.id}`,
-    `  ${o.ask.split(`
-`).join(`
-  `)}`,
-    ...o.lines.map((l) => `${l.id} ${l.text}${l.needs ? ` (${NEEDS_PERSON})` : ""}`),
+    ...lines(o.ask).map((l) => `  ${quoted(l)}`),
+    ...o.lines.map((l) => `${l.id} ${quoted(l.text)}${l.needs ? ` (${NEEDS_PERSON})` : ""}`),
     o.approved ? "approved" : "not approved"
   ].join(`
 `);
@@ -1148,44 +1200,44 @@ function firstLines(texts, id) {
     throw new Error("a work item needs at least one done-when line");
   if (texts.some((t) => !t.trim()))
     throw new Error("a done-when line cannot be empty");
-  return texts.map((text, i) => ({ id: `d${i + 1}`, text, set: id }));
+  return texts.map((text2, i) => ({ id: `d${i + 1}`, text: text2, set: id }));
 }
 function changed(records, change, why, id, decision) {
   const prev = current(records);
-  const remove = change.remove ?? [], reword = Object.entries(change.reword ?? {}), add = change.add ?? [], needs = Object.entries(change.needs ?? {});
+  const remove = change.remove ?? [], reword2 = Object.entries(change.reword ?? {}), add = change.add ?? [], needs = Object.entries(change.needs ?? {});
   if (!why.trim())
     throw new Error("a change needs a why");
-  if (!remove.length && !reword.length && !add.length && !needs.length)
+  if (!remove.length && !reword2.length && !add.length && !needs.length)
     throw new Error("nothing to change");
-  if ([...add, ...reword.map(([, t]) => t)].some((t) => !t.trim()))
+  if ([...add, ...reword2.map(([, t]) => t)].some((t) => !t.trim()))
     throw new Error("a done-when line cannot be empty");
-  for (const [l] of reword)
+  for (const [l] of reword2)
     if (remove.includes(l))
       throw new Error(`${l} cannot be both removed and reworded`);
   for (const [, n2] of needs)
     if (n2 !== "person" && n2 !== "any")
       throw new Error(`--needs takes person or any, not ${n2}`);
-  for (const l of [...remove, ...reword.map(([l2]) => l2), ...needs.map(([l2]) => l2)])
+  for (const l of [...remove, ...reword2.map(([l2]) => l2), ...needs.map(([l2]) => l2)])
     if (!prev.lines.some((x) => x.id === l))
       throw new Error(`no done-when line ${l}`);
-  if (!remove.length && !reword.length && !add.length && needs.every(([l, n2]) => prev.lines.find((x) => x.id === l).needs === "person" === (n2 === "person")))
+  if (!remove.length && !reword2.length && !add.length && needs.every(([l, n2]) => prev.lines.find((x) => x.id === l).needs === "person" === (n2 === "person")))
     throw new Error("nothing to change");
   const cleared = needs.filter(([l, n2]) => n2 === "any" && prev.lines.find((x) => x.id === l)?.needs).map(([l]) => l);
-  const touched = [...remove, ...reword.map(([l]) => l), ...cleared];
+  const touched = [...remove, ...reword2.map(([l]) => l), ...cleared];
   const weakens = touched.length > 0;
   const d = records.find((r) => r.kind === "decision" && r.id === decision);
-  const unnamed = touched.filter((l) => !(d?.kind === "decision" && d.about.split(/[^a-z0-9]+/i).includes(l)));
+  const unnamed = touched.filter((l) => !(d?.kind === "decision" && raw(d.about).split(/[^a-z0-9]+/i).includes(l)));
   if (unnamed.length)
     throw new Error(`changing or removing a done-when line needs a recorded decision about ${unnamed.join(", ")}`);
   let n = Math.max(0, ...records.flatMap((r) => r.kind === "outcome" ? r.lines.map((l) => Number(l.id.slice(1))) : []));
-  const words = new Map(reword), want = new Map(needs);
-  const lines = prev.lines.filter((l) => !remove.includes(l.id)).map((l) => words.has(l.id) ? { ...l, text: words.get(l.id), set: id } : l).map((l) => {
+  const words = new Map(reword2), want = new Map(needs);
+  const lines2 = again(prev.lines).filter((l) => !remove.includes(l.id)).map((l) => words.has(l.id) ? { ...l, text: words.get(l.id), set: id } : l).map((l) => {
     if (!want.has(l.id))
       return l;
     const { needs: _, ...bare } = l;
     return want.get(l.id) === "person" ? { ...bare, needs: "person" } : bare;
-  }).concat(add.map((text) => ({ id: `d${++n}`, text, set: id })));
-  return { lines, approved: weakens ? false : prev.approved, why, links: weakens ? [prev.id, decision] : [prev.id] };
+  }).concat(add.map((text2) => ({ id: `d${++n}`, text: text2, set: id })));
+  return { lines: lines2, approved: weakens ? false : prev.approved, why, links: weakens ? [prev.id, decision] : [prev.id] };
 }
 
 // src/core/derive.ts
@@ -1218,11 +1270,11 @@ function derive(records, now) {
   const fed = latest(all.filter((j) => unaccepted(j, now.blueprint)), pos);
   const counted = latest(judgements.filter((j) => !now.rows || now.rows.includes(rowName(j))), pos);
   const first = new Set(its.flatMap((i) => i.closed ? [i.closed.id] : []));
-  const decisions = records.filter((r) => r.kind === "decision" && !r.links.some((l) => byId.get(l)?.kind === "close" && !first.has(l))).map((d) => ({ ...d, about: subjectOf(d.about) }));
-  const pair = (e) => `${e.address}
+  const decisions = records.filter((r) => r.kind === "decision" && !r.links.some((l) => byId.get(l)?.kind === "close" && !first.has(l))).map((d) => ({ ...d, about: reword(d.about, subjectOf) }));
+  const pair = (e) => `${raw(e.address)}
 ${e.hash}`;
   const under = new Map;
-  const underOf = (it) => under.get(it) ?? under.set(it, evidenceUnder(records, it).filter((e) => e.what !== "tree")).get(it);
+  const underOf = (it) => under.get(it) ?? under.set(it, evidenceUnder(records, it).filter((e) => raw(e.what) !== "tree")).get(it);
   const why = new Map;
   const staleWhy = (j) => {
     if (why.has(j.id))
@@ -1243,7 +1295,7 @@ ${e.hash}`;
     const unseen = under2.some((e) => at(e.id) > at(j.id) && !saw.has(pair(e)));
     if (j.judge.kind === "person")
       return because(!under2.length ? "nothing" : unseen ? "added" : undefined);
-    const ofState = j.judge.kind === "check" || named.length > 0 && named.every((e) => e.what === "tree");
+    const ofState = j.judge.kind === "check" || named.length > 0 && named.every((e) => raw(e.what) === "tree");
     return because(!ofState && unseen ? "added" : undefined);
   };
   const stale = (j) => staleWhy(j) !== undefined;
@@ -1274,7 +1326,7 @@ ${e.hash}`;
     });
   }
   const iterations2 = its.map((i) => states.get(i.iteration.id));
-  const lines = o.lines.map((line) => {
+  const lines2 = o.lines.map((line) => {
     const speak = latest(judgements.filter((j) => j.judge.kind !== "check" && at(j.id) > at(line.set) && j.lines.some((s) => s.id === line.id && s.says !== "not-yet")), pos);
     const p = speak.filter((j) => j.judge.kind === "person").at(-1), m = speak.filter((j) => j.judge.kind === "model").at(-1);
     const d = p && !(stale(p) && m && at(m.id) > at(p.id) && !stale(m)) ? p : speak.at(-1);
@@ -1287,35 +1339,38 @@ ${e.hash}`;
       return { line, status: "not-yet", waits: "person", by: d.id, speak: ids };
     return { line, status, by: d.id, speak: ids, ...status === "stale" && { cause: staleWhy(d) } };
   });
-  const title = (id) => `${id} ${states.get(id)?.iteration.title ?? ""}`;
-  const off = (j, text, unasked2) => ({ at: at(j.id), iteration: j.iteration, text, ...unasked2 && { unasked: unasked2 } });
-  const unasked = (j, x) => {
-    const found = foundBy(j, states.get(j.iteration)?.iteration.title ?? j.iteration);
-    return off(j, `${title(j.iteration)}: unasked: ${x}; ${found} (${j.id})`, { what: x, found, judgement: j.id });
+  const title = (id) => {
+    const t = states.get(id)?.iteration.title;
+    return t === undefined ? id : `${id} ${quoted(t)}`;
   };
-  const answered = (id, also) => decisions.some((p) => p.by.kind === "person" && at(p.id) > at(id) && (p.about === id || p.about === also));
-  const overturned = (id, also) => decisions.some((p) => p.by.kind === "person" && at(p.id) > at(id) && (p.about === id || p.about === also) && p.what === OVERTURN);
+  const off = (j, text2, unasked2) => ({ at: at(j.id), iteration: j.iteration, text: text2, ...unasked2 && { unasked: unasked2 } });
+  const unasked = (j, x) => {
+    const found = foundBy(j, states.get(j.iteration)?.iteration.title);
+    return off(j, `${title(j.iteration)}: unasked: ${quoted(x)}; ${found} (${j.id})`, { what: x, found, judgement: j.id });
+  };
+  const answered = (id, also) => decisions.some((p) => p.by.kind === "person" && at(p.id) > at(id) && (raw(p.about) === id || raw(p.about) === also));
+  const overturned = (id, also) => decisions.some((p) => p.by.kind === "person" && at(p.id) > at(id) && (raw(p.about) === id || raw(p.about) === also) && raw(p.what) === OVERTURN);
   const withdrawals = [], ignored = [];
   for (const r of records) {
     if (r.kind !== "usage" || r.corrects === undefined || overturned(r.id, r.corrects))
       continue;
     const target = byId.get(r.corrects);
-    const why2 = r.why?.trim() || decisions.find((d) => d.about === r.corrects || d.about === r.id)?.why?.trim();
+    const why2 = [r.why, ...decisions.filter((d) => raw(d.about) === r.corrects || raw(d.about) === r.id).slice(0, 1).map((d) => d.why)].find((w) => !blank(w));
     const bad = target?.kind !== "usage" || target.item !== r.item ? "names no usage record of this item" : withdrawals.some((w) => w.corrects === target.id) ? "is already withdrawn" : !why2 ? "has no why" : undefined;
     if (bad)
-      ignored.push({ at: at(r.id), iteration: its[0]?.iteration.id ?? "", text: `usage ${r.id} by ${r.by.name} corrects ${r.corrects}, which ${bad}: ignored` });
+      ignored.push({ at: at(r.id), iteration: its[0]?.iteration.id ?? "", text: `usage ${r.id} by ${quoted(r.by.name)} corrects ${r.corrects}, which ${bad}: ignored` });
     else
       withdrawals.push({ id: r.id, corrects: r.corrects, usd: target.costUsd, by: r.by.name, byKind: r.by.kind, why: why2, at: r.at });
   }
   const keeps = (d) => {
-    const j = byId.get(d.about);
+    const j = byId.get(raw(d.about));
     return d.by.kind === "agent" && j?.kind === "judgement" && j.extras.length > 0 ? j : undefined;
   };
-  const kept = (j) => decisions.some((d) => d.about === j.id && keeps(d) && !overturned(d.id));
-  const effect = (d) => keeps(d) ? { unasked: keeps(d).extras.length } : o.lines.some((l) => l.id === d.about) ? "line" : "none";
+  const kept = (j) => decisions.some((d) => raw(d.about) === j.id && keeps(d) && !overturned(d.id));
+  const effect = (d) => keeps(d) ? { unasked: keeps(d).extras.length } : o.lines.some((l) => l.id === raw(d.about)) ? "line" : "none";
   const agents = [
-    ...decisions.filter((d) => d.by.kind === "agent" && !STANDING.includes(d.about) && !answered(d.id)).map((d) => ({ id: d.id, about: d.about, what: d.what, ...d.why !== undefined && { why: d.why }, by: d.by.name, at: d.at, effect: effect(d) })),
-    ...withdrawals.filter((w) => byId.get(w.id).by.kind !== "person" && !answered(w.id, w.corrects)).map((w) => ({ id: w.id, about: w.corrects, what: removesCharge(usd(w.usd)), why: w.why, by: w.by, at: w.at, effect: { charge: w.usd } }))
+    ...decisions.filter((d) => d.by.kind === "agent" && !STANDING.includes(raw(d.about)) && !answered(d.id)).map((d) => ({ id: d.id, about: subject(d.about), what: quoted(d.what), ...d.why !== undefined && { why: quoted(d.why) }, by: quoted(d.by.name), at: d.at, effect: effect(d) })),
+    ...withdrawals.filter((w) => byId.get(w.id).by.kind !== "person" && !answered(w.id, w.corrects)).map((w) => ({ id: w.id, about: w.corrects, what: removesCharge(usd(w.usd)), why: quoted(w.why), by: quoted(w.by), at: w.at, effect: { charge: w.usd } }))
   ].sort((a, b) => at(b.id) - at(a.id));
   const offCourse = [
     ...ignored,
@@ -1330,9 +1385,9 @@ ${rowName(j)}`;
           by.set(k, [...by.get(k) ?? [], j]);
         }
       return [...by.values()].flatMap((js) => {
-        const three = js.slice(-3), text = (j) => findingsOf(j).map((f) => f.text).join(`
+        const three = js.slice(-3), text2 = (j) => findingsOf(j).map((f) => raw(f.text)).join(`
 `);
-        const same2 = three.length === 3 && three[0].findings.length > 0 && three.every((j) => counts(j) !== "clean" && text(j) === text(three[0]));
+        const same2 = three.length === 3 && three[0].findings.length > 0 && three.every((j) => counts(j) !== "clean" && text2(j) === text2(three[0]));
         return same2 ? [off(three[2], sameFailure(title(id), judge(three[0])))] : [];
       });
     })
@@ -1344,25 +1399,25 @@ ${rowName(j)}`;
   const before = blueprints.at(-1) && blueprintOf(blueprints.at(-1)) !== now.blueprint ? blueprints.at(-1) : blueprints.findLast((j, i) => i + 1 < blueprints.length && blueprintOf(blueprints[i + 1]) !== blueprintOf(j));
   const needs = [
     ...o.approved ? [] : [NEED.approve(o.id)],
-    ...lines.filter((l) => l.waits === "person").map((l) => NEED.person(l.line.id, l.line.text)),
-    ...decisions.filter((d) => STANDING.includes(d.about) && d.by.kind !== "person" && !answered(d.id, d.about)).map((d) => NEED.decision(d.id, d.by.name, d.about, d.what)),
+    ...lines2.filter((l) => l.waits === "person").map((l) => NEED.person(l.line.id, l.line.text)),
+    ...decisions.filter((d) => STANDING.includes(raw(d.about)) && d.by.kind !== "person" && !answered(d.id, raw(d.about))).map((d) => NEED.decision(d.id, d.by.name, d.about, d.what)),
     ...now.lost ? [NEED.lost(now.lost.hash, now.lost.judges)] : [],
-    ...now.differs ? [NEED.differs(now.differs.what, now.differs.hash, now.accepted)] : before && !decisions.some((d) => d.by.kind === "person" && at(d.id) > at(before.id) && d.about === "blueprint") && !(now.accepted && Date.parse(now.accepted.at) > Date.parse(before.at)) ? [NEED.changed(now.blueprint)] : [],
+    ...now.differs ? [NEED.differs(now.differs.what, now.differs.hash, now.accepted)] : before && !decisions.some((d) => d.by.kind === "person" && at(d.id) > at(before.id) && raw(d.about) === "blueprint") && !(now.accepted && Date.parse(now.accepted.at) > Date.parse(before.at)) ? [NEED.changed(now.blueprint)] : [],
     ...now.skipped ? [NEED.unreadable(now.skipped)] : [],
     ...suspect.map((u) => NEED.charge(u.id, u.costUsd, bound))
   ];
   const needsYou = needs.map((n) => n.text);
-  const done2 = o.approved && lines.every((l) => l.status === "delivered") && iterations2.every((i) => !i.used || i.closed?.as === "done" && i.status === "clean");
+  const done2 = o.approved && lines2.every((l) => l.status === "delivered") && iterations2.every((i) => !i.used || i.closed?.as === "done" && i.status === "clean");
   const findings2 = iterations2.filter((i) => i.used).flatMap((i) => i.judgements).map((id) => records[at(id)]).filter((j) => j.status === "findings").sort((a, b) => at(b.id) - at(a.id)).flatMap((j) => findingsOf(j).map((f) => ({
     iteration: j.iteration,
     judgement: j.id,
-    text: `${weight(f.severity)}${plainReason(f.text)}`,
+    text: `${weight(f.severity)}${quoted(plainReason(f.text))}`,
     ...f.severity && f.severity !== "important" && { severity: f.severity }
   })));
   const time = (r) => r ? Date.parse(r.at) : now.at.getTime();
   return {
     outcome: o,
-    lines,
+    lines: lines2,
     iterations: iterations2,
     findings: findings2,
     done: done2,
@@ -1380,10 +1435,10 @@ ${rowName(j)}`;
       const c = staleWhy(j);
       return c ? [[j.id, c]] : [];
     })),
-    notUsed: iterations2.filter((i) => i.closed?.as === "not-used").map((i) => ({ iteration: i.iteration, why: i.closed.why ?? "" })),
+    notUsed: iterations2.filter((i) => i.closed?.as === "not-used").map((i) => ({ iteration: i.iteration, ...i.closed.why !== undefined && { why: i.closed.why } })),
     numbers: {
-      delivered: lines.filter((l) => l.status === "delivered").length,
-      total: lines.length,
+      delivered: lines2.filter((l) => l.status === "delivered").length,
+      total: lines2.length,
       rework: {
         notUsed: iterations2.filter((i) => i.closed?.as === "not-used").length,
         findingRounds: records.filter((r) => r.kind === "judgement" && !base.has(r.id) && r.mode !== "observe" && counts(r) === "findings").length
@@ -1399,11 +1454,11 @@ function refusal(s, records, id) {
   if (it.status === "clean" && !short.length)
     return [];
   const counted = records.filter((r) => r.kind === "judgement" && it.judgements.includes(r.id));
-  const findings2 = counted.filter((j) => counts(j) !== "clean").flatMap((j) => findingsOf(j).map((f) => `${judge(j)} (${VERIFIED[counts(j)].word}): ${weight(f.severity)}${plainReason(f.text)}`));
+  const findings2 = counted.filter((j) => counts(j) !== "clean").flatMap((j) => findingsOf(j).map((f) => `${judge(j)} (${VERIFIED[counts(j)].word}): ${weight(f.severity)}${quoted(plainReason(f.text))}`));
   if (it.own === "stale")
     findings2.push(`${withCause(VERIFIED.stale.word, it.cause)}; add the evidence again`);
   for (const c of s.iterations.filter((c2) => it.children.includes(c2.iteration.id) && c2.status !== "clean"))
-    findings2.push(`part ${c.iteration.id} ${c.iteration.title}: ${withCause(VERIFIED[c.status].word, statusCause(c))}`);
+    findings2.push(`part ${c.iteration.id} ${quoted(c.iteration.title)}: ${withCause(VERIFIED[c.status].word, statusCause(c))}`);
   if (it.status !== "clean" && !findings2.length)
     findings2.push(`the iteration is ${withCause(VERIFIED[it.status].word, statusCause(it))}`);
   return [...findings2, ...short, ...s.pending !== undefined ? [blueprintToAccept(s.pending)] : []];
@@ -1411,20 +1466,20 @@ function refusal(s, records, id) {
 function facts(note) {
   const f = factsOf(note);
   if (!f)
-    return [capped([note])[0]];
-  const sessions = f.sessions.map((x) => `${x.id} (${[x.tool, x.model].filter(Boolean).join(" ")})`);
-  return [`sessions: ${sessions.join(", ") || "none"}`, ...f.ranges.map((r) => r.ranges ? `${r.file} ${r.ranges}` : r.file), `humans: ${f.humans}`];
+    return [quoted(reword(note, (n) => capped([n])[0]))];
+  const sessions = f.sessions.map((x) => `${quoted(x.id)} (${[x.tool, x.model].flatMap((t) => t === undefined ? [] : [quoted(t)]).join(" ")})`);
+  return [`sessions: ${sessions.join(", ") || "none"}`, ...f.ranges.map((r) => blank(r.ranges) ? quoted(r.file) : `${quoted(r.file)} ${quoted(r.ranges)}`), `humans: ${f.humans}`];
 }
 function unpinned(e) {
-  const tail = e.address.slice(e.address.lastIndexOf(":") + 1);
-  return e.version !== undefined && !e.address.includes(e.version) && !(tail && e.version.startsWith(tail));
+  const address = raw(e.address), version = e.version === undefined ? undefined : raw(e.version), tail = address.slice(address.lastIndexOf(":") + 1);
+  return version !== undefined && !address.includes(version) && !(tail && version.startsWith(tail));
 }
 function shown(records, e) {
   const p = e.provenance, who = authorOf(records, e);
-  const from = p === undefined ? "" : p === "unchecked" ? "; provenance unchecked" : `; ${p.source}${who === "conflict" ? " (conflict: the source says a person wrote it; an agent made records here)" : who === "none" ? "" : ` (wrote: ${who})`}`;
+  const from = p === undefined ? "" : p === "unchecked" ? "; provenance unchecked" : `; ${quoted(p.source)}${who === "conflict" ? " (conflict: the source says a person wrote it; an agent made records here)" : who === "none" ? "" : ` (wrote: ${who})`}`;
   const moving = unpinned(e) ? "; unpinned evidence" : "";
   return [
-    `${e.address} ${e.hash.slice(0, 7)} ${e.what}${e.version !== undefined ? ` at ${e.version}` : ""}${from}${moving}`,
+    `${quoted(e.address)} ${e.hash.slice(0, 7)} ${quoted(e.what)}${e.version !== undefined ? ` at ${quoted(e.version)}` : ""}${from}${moving}`,
     ...typeof p === "object" ? facts(p.note).map((f) => `  ${f}`) : []
   ];
 }
@@ -1440,20 +1495,20 @@ function trace(state, records) {
   ];
   const out = [
     state.done ? "Done" : `Not done: ${why.join("; ")}`,
-    state.outcome.ask,
+    quoted(state.outcome.ask),
     `  version ${state.outcome.id}, ${approved(state.outcome.approved)}`
   ];
   const spoke = new Set;
   for (const { line, status, cause } of state.lines) {
-    out.push(`  ${line.id} ${line.text}: ${lineWord(status, cause)}`);
+    out.push(`  ${line.id} ${quoted(line.text)}: ${lineWord(status, cause)}`);
     const speak = state.lines.find((l) => l.line === line).speak.map((id) => byId.get(id));
     for (const it of state.iterations.filter((i) => i.used && speak.some((j) => j.iteration === i.iteration.id))) {
       spoke.add(it.iteration.id);
-      out.push(`    ${it.iteration.id} ${it.iteration.title}: ${where(it)}`);
+      out.push(`    ${it.iteration.id} ${quoted(it.iteration.title)}: ${where(it)}`);
       for (const j of it.judgements.map((id) => byId.get(id)).filter((j2) => minor(j2) && !speak.includes(j2)))
         out.push(`      ${judge(j)} ${j.id}: ${verifiedWord(counts(j))}${minor(j)}`);
       for (const j of speak.filter((j2) => j2.iteration === it.iteration.id)) {
-        out.push(`      ${judge(j)} ${j.id}: ${verifiedWord(counts(j))}${minor(j)}, says ${saysWord(j.lines.find((s) => s.id === line.id).says)}${j.unpinned ? `, unpinned: ${j.unpinned}` : ""}`);
+        out.push(`      ${judge(j)} ${j.id}: ${verifiedWord(counts(j))}${minor(j)}, says ${saysWord(j.lines.find((s) => s.id === line.id).says)}${j.unpinned ? `, unpinned: ${quoted(j.unpinned)}` : ""}`);
         for (const id of j.evidence) {
           const e = byId.get(id);
           out.push(...(e?.kind === "evidence" ? shown(records, e) : [`${id}: not readable`]).map((l) => `        ${l}`));
@@ -1463,10 +1518,10 @@ function trace(state, records) {
   }
   const other = state.iterations.filter((i) => i.used && !spoke.has(i.iteration.id));
   out.push("Other iterations", ...other.length ? other.flatMap((i) => [
-    `  ${i.iteration.id} ${i.iteration.title}: ${where(i)}`,
+    `  ${i.iteration.id} ${quoted(i.iteration.title)}: ${where(i)}`,
     ...i.judgements.map((id) => byId.get(id)).map((j) => `    ${judge(j)} ${j.id}: ${verifiedWord(counts(j))}${minor(j)}`)
   ]) : ["  (none)"]);
-  out.push("Closed, not used", ...state.notUsed.length ? state.notUsed.map((n) => `  ${n.iteration.id} ${n.iteration.title}: ${n.why}`) : ["  (none)"]);
+  out.push("Closed, not used", ...state.notUsed.length ? state.notUsed.map((n) => `  ${n.iteration.id} ${quoted(n.iteration.title)}: ${n.why === undefined ? "" : quoted(n.why)}`) : ["  (none)"]);
   return out.join(`
 `);
 }
@@ -1481,14 +1536,14 @@ var withdrew = removedCharge;
 var list = (items, n, more) => !items.length ? ["(none)"] : [...items.slice(0, n).map((i) => `- ${one(i)}`), ...items.length > n ? [`- … ${items.length - n} more: ${more}`] : []];
 var nestedList = (items, n, more) => !items.length ? ["(none)"] : [...items.slice(0, n).flatMap((i) => i.split(`
 `).map((s, k) => `${k ? "  " : "- "}${one(s)}`)), ...items.length > n ? [`- … ${items.length - n} more: ${more}`] : []];
-var noVerdict = (j, why) => `${j.iteration}: ${NO_VERDICT} from ${j.judge.kind === "model" ? rowName(j) === "review" ? "the model review" : `the model review ${rowName(j)}` : j.judge.kind === "person" ? `your ${rowName(j)}` : `check ${rowName(j)}`}: ${reason(j, why)}`;
-var reason = (j, why) => plainReason(why.startsWith(`${rowName(j)}: `) ? why.slice(rowName(j).length + 2) : why);
+var noVerdict = (j, why) => `${j.iteration}: ${NO_VERDICT} from ${j.judge.kind === "model" ? rowName(j) === "review" ? "the model review" : `the model review ${rowName(j)}` : j.judge.kind === "person" ? `your ${rowName(j)}` : `check ${rowName(j)}`}: ${quoted(reason(j, why))}`;
+var reason = (j, why) => plainReason(reword(why, (w) => w.startsWith(`${rowName(j)}: `) ? w.slice(rowName(j).length + 2) : w));
 function feedbackOf(state, records) {
   const byId = new Map(records.map((r) => [r.id, r])), open = new Set(state.iterations.filter((i) => i.used && !i.closed).map((i) => i.iteration.id));
   return state.unaccepted.flatMap((id) => {
     const j = byId.get(id);
     return j?.kind === "judgement" && open.has(j.iteration) ? [j] : [];
-  }).reverse().map((j) => ({ judgement: j, text: `${j.iteration}: ${judge(j)}: ${VERIFIED[counts(j)].word}${j.findings.length ? `: ${findingsOf(j).map((f) => `${weight(f.severity)}${reason(j, f.text)}`).join("; ")}` : ""}` }));
+  }).reverse().map((j) => ({ judgement: j, text: `${j.iteration}: ${judge(j)}: ${VERIFIED[counts(j)].word}${j.findings.length ? `: ${findingsOf(j).map((f) => `${weight(f.severity)}${quoted(reason(j, f.text))}`).join("; ")}` : ""}` }));
 }
 var feedbackLines = (state, records) => feedbackOf(state, records).map((f) => f.text);
 var agentLines = (state) => state.agents.map(decidedByAgent);
@@ -1503,7 +1558,7 @@ function attention(state, records) {
   const findings2 = [
     ...state.findings.map((x) => ({ at: pos.get(x.judgement) ?? -1, text: `${x.iteration}: ${x.text}`, noVerdict: false })),
     ...counted.filter((j) => j.status === "unchecked").flatMap((j) => findingsOf(j).map((f) => ({ at: pos.get(j.id) ?? -1, text: noVerdict(j, f.text), noVerdict: true })))
-  ].sort((a, b) => b.at - a.at).map(({ text, noVerdict: noVerdict2 }) => ({ text, noVerdict: noVerdict2 }));
+  ].sort((a, b) => b.at - a.at).map(({ text: text2, noVerdict: noVerdict2 }) => ({ text: text2, noVerdict: noVerdict2 }));
   const latest2 = new Map;
   for (const r of records)
     if (r.kind === "evidence")
@@ -1546,7 +1601,7 @@ function placeOf(state, focused) {
 }
 function brief(state, records, focused) {
   const o = state.outcome, pos = new Map(records.map((r, i) => [r.id, i]));
-  const label = (i) => `${i.iteration.id} ${i.iteration.title} (${iterWord(i)})`;
+  const label = (i) => `${i.iteration.id} ${quoted(i.iteration.title)} (${iterWord(i)})`;
   const { focused: f, above, next, root, also, short } = placeOf(state, focused);
   const C = BRIEF_CAPS;
   const where = [
@@ -1559,11 +1614,10 @@ function brief(state, records, focused) {
   const seen = records.findLastIndex((r) => r.by.kind === "person"), listed2 = decidedIds(state);
   const withdrawn = state.withdrawals.filter((w) => (pos.get(w.id) ?? -1) > seen && !listed2.has(w.id)).reverse().map(withdrew);
   const offIts = new Set(state.offCourse.slice(C.offCourse).map((x) => x.iteration)).size;
-  const asked = o.ask.split(`
-`);
+  const asked = lines(o.ask);
   const sections = {
-    ask: [`## ${TITLE.ask}`, ...asked.slice(0, C.ask).map((l) => l.slice(0, 240)), ...asked.length > C.ask ? ["… (loopkit item show)"] : []],
-    done: [`## ${TITLE.done}`, ...list(state.lines.map((l) => `${l.line.id} ${l.line.text}: ${lineWord(l.status, l.cause)}`), C.done, "loopkit trace")],
+    ask: [`## ${TITLE.ask}`, ...asked.slice(0, C.ask).map((l) => quoted(reword(l, (s) => s.slice(0, 240)))), ...asked.length > C.ask ? ["… (loopkit item show)"] : []],
+    done: [`## ${TITLE.done}`, ...list(state.lines.map((l) => `${l.line.id} ${quoted(l.line.text)}: ${lineWord(l.status, l.cause)}`), C.done, "loopkit trace")],
     needs: [`## ${NEEDS_OWNER}`, ...nestedList(state.needsYou, C.needs, REPORT)],
     agents: [`## ${TITLE.agents}, newest first`, ...nestedList(agentLines(state), C.agents, REPORT)],
     offCourse: [
@@ -1576,16 +1630,16 @@ function brief(state, records, focused) {
     unaccepted: [`## ${TITLE.unaccepted}, newest first`, ...list(feedbackLines(state, records), C.unaccepted, REPORT)],
     look: ["## Evidence to look at again", ...list(look, C.look, REPORT)],
     decisions: [`## ${TITLE.decisions}, newest first`, ...list([...withdrawn, ...[...state.decisions].reverse().filter((d) => !listed2.has(d.id)).map(decisionLine)], C.decisions, REPORT)],
-    recent: [`## ${TITLE.recent}, done`, ...list(recent.map((i) => `${i.iteration.id} ${i.iteration.title}: ${i.closed.why ?? ""}`), C.recent, "loopkit iter list")],
-    notUsed: [`## ${TITLE.notUsed}`, ...list(state.notUsed.map((n) => `${n.iteration.id} ${n.iteration.title}: ${n.why}`), C.notUsed, "loopkit trace")],
+    recent: [`## ${TITLE.recent}, done`, ...list(recent.map((i) => `${i.iteration.id} ${quoted(i.iteration.title)}: ${i.closed.why === undefined ? "" : quoted(i.closed.why)}`), C.recent, "loopkit iter list")],
+    notUsed: [`## ${TITLE.notUsed}`, ...list(state.notUsed.map((n) => `${n.iteration.id} ${quoted(n.iteration.title)}: ${n.why === undefined ? "" : quoted(n.why)}`), C.notUsed, "loopkit trace")],
     continue: [`## ${TITLE.continue}`, ...CONTINUE.map(([c, t]) => `${c.padEnd(40)}${t}`)]
   };
-  return [
-    `# ${one(asked[0])}: ${isDone(state.done)}`,
+  return inMarkdown([
+    `# ${quoted(asked[0])}: ${isDone(state.done)}`,
     `item ${o.item}, outcome version ${o.id}, ${approved(o.approved)}; ${done(state.numbers.delivered, state.numbers.total)}, ${findings(important(state))}`,
     ...BRIEF_ORDER.flatMap((k) => ["", ...sections[k]])
   ].join(`
-`);
+`));
 }
 
 // src/core/module.ts
@@ -1612,14 +1666,13 @@ var where = (i) => i.closed?.as === "not-used" ? MARK["not-used"].word : `${i.cl
 var cap = (rows, n, more) => n === undefined || rows.length <= n ? rows : [...rows.slice(0, n), { mark: "info", text: `… ${rows.length - n} more`, note: more }];
 var split = (s, mark) => {
   const at = s.indexOf(": ");
-  return at > 0 && !s.slice(0, at).includes(" ") ? { mark, cols: [s.slice(0, at)], text: one2(s.slice(at + 2)) } : { mark, text: one2(s) };
+  return at > 0 && /^[\w.-]+$/.test(s.slice(0, at)) ? { mark, cols: [s.slice(0, at)], text: one2(s.slice(at + 2)) } : { mark, text: one2(s) };
 };
 var meta = (o) => [{ text: o.item }, { text: `version ${o.id}` }, o.approved ? { mark: "delivered", text: approved(true) } : { mark: "needs-you", text: approved(false) }];
 function head(state) {
   const { outcome: o, numbers: n } = state;
   return {
-    title: one2(o.ask.split(`
-`)[0]),
+    title: quoted(lines(o.ask)[0]),
     meta: meta(o),
     counts: [
       { mark: n.delivered === n.total ? "delivered" : "not-yet", text: done(n.delivered, n.total) },
@@ -1629,20 +1682,20 @@ function head(state) {
     ]
   };
 }
-var askRest = (o) => o.ask.includes(`
-`) ? [{ title: TITLE.ask, rows: o.ask.split(`
-`).slice(1).filter(Boolean).map((text) => ({ text })) }] : [];
-var doneWhen = (state) => ({ title: TITLE.done, rows: state.lines.map((l) => ({ mark: STATUS[l.status], cols: [l.line.id], text: l.line.text })) });
+var askRest = (o) => {
+  const rest = lines(o.ask).slice(1).filter((l) => !blank(l));
+  return rest.length ? [{ title: TITLE.ask, rows: rest.map((l) => ({ text: quoted(l) })) }] : [];
+};
+var doneWhen = (state) => ({ title: TITLE.done, rows: state.lines.map((l) => ({ mark: STATUS[l.status], cols: [l.line.id], text: quoted(l.line.text) })) });
 function outcomeScreen(o, state) {
   const approve = said(approveCommand(o.id));
   const needs = state ? [needsBlock(state, undefined)] : o.approved ? [] : [{ title: TITLE.needs, rows: [{ mark: "needs-you", text: "the owner approves this version from their own terminal", note: approve }] }];
   return {
-    ...state ? head(state) : { title: one2(o.ask.split(`
-`)[0]), counts: [], meta: meta(o) },
-    blocks: [...needs, ...askRest(o), state ? doneWhen(state) : { title: TITLE.done, rows: o.lines.map((l) => ({ cols: [l.id], text: l.text })) }]
+    ...state ? head(state) : { title: quoted(lines(o.ask)[0]), counts: [], meta: meta(o) },
+    blocks: [...needs, ...askRest(o), state ? doneWhen(state) : { title: TITLE.done, rows: o.lines.map((l) => ({ cols: [l.id], text: quoted(l.text) })) }]
   };
 }
-var needsBlock = (state, n) => ({ title: TITLE.needs, rows: cap(state.needsYou.flatMap((text) => text.split(`
+var needsBlock = (state, n) => ({ title: TITLE.needs, rows: cap(state.needsYou.flatMap((text2) => text2.split(`
 `).map((t, k) => k ? { mark: "info", text: one2(t), depth: 1 } : { mark: "needs-you", text: one2(t) })), n, "loopkit report") });
 function progress(state) {
   const under = (id) => state.iterations.filter((i) => i.iteration.parents[0] === id);
@@ -1650,10 +1703,10 @@ function progress(state) {
     {
       mark: iterMark(i),
       cols: [i.iteration.id],
-      text: i.iteration.title,
+      text: quoted(i.iteration.title),
       depth,
       note: [
-        i.closed?.as === "not-used" ? `${MARK["not-used"].word}: ${i.closed.why ?? ""}` : where(i),
+        i.closed?.as === "not-used" ? `${MARK["not-used"].word}: ${i.closed.why === undefined ? "" : quoted(i.closed.why)}` : where(i),
         ...i.used || i.closed?.as === "not-used" ? [] : [UNUSED],
         ...i.iteration.parents.length > 1 ? [`also under ${i.iteration.parents.slice(1).join(", ")}`] : []
       ].join(" · ")
@@ -1667,18 +1720,17 @@ function sections(state, records, focused, capped2) {
   const n = (k) => capped2 ? C[k] : undefined;
   const pos = new Map(records.map((r, i) => [r.id, i])), seen = records.findLastIndex((r) => r.by.kind === "person"), listed2 = decidedIds(state);
   const place = placeOf(state, focused);
-  const iter = (i, label) => ({ mark: iterMark(i), cols: [i.iteration.id], text: i.iteration.title, note: `${label} · ${where(i)}` });
+  const iter = (i, label) => ({ mark: iterMark(i), cols: [i.iteration.id], text: quoted(i.iteration.title), note: `${label} · ${where(i)}` });
   const recent = state.iterations.filter((i) => i.closed?.as === "done").sort((a, b) => (pos.get(b.closed.id) ?? -1) - (pos.get(a.closed.id) ?? -1));
-  const asked = state.outcome.ask.split(`
-`).slice(1).filter(Boolean);
+  const asked = lines(state.outcome.ask).slice(1).filter((l) => !blank(l));
   return {
-    ask: asked.length ? [{ title: TITLE.ask, rows: cap(asked.map((text) => ({ text })), n("ask"), "loopkit item show") }] : [],
+    ask: asked.length ? [{ title: TITLE.ask, rows: cap(asked.map((l) => ({ text: quoted(l) })), n("ask"), "loopkit item show") }] : [],
     done: [{ title: TITLE.done, rows: cap(doneWhen(state).rows, n("done"), "loopkit trace") }],
     needs: [needsBlock(state, n("needs"))],
     agents: [{ title: TITLE.agents, rows: cap(state.agents.flatMap((d) => [{
       mark: "info",
       cols: [d.id],
-      text: one2(`by ${d.by}: ${quoted(d.what)}; why: ${d.why === undefined ? "(none given)" : quoted(d.why)}`),
+      text: one2(`by ${d.by}: ${d.what}; why: ${d.why ?? "(none given)"}`),
       note: [when(d.at), aboutPart(d.id, d.about).trim()].filter(Boolean).join(" · ")
     }, { mark: "info", text: `${said(overturnCommand(d.id))}: ${overturnDoes(d.effect)}`, depth: 1 }]), n("agents"), more) }],
     offCourse: [{ title: TITLE.offCourse, rows: cap(state.offCourse.map((x) => ({
@@ -1704,11 +1756,11 @@ function sections(state, records, focused, capped2) {
         mark: "info",
         cols: [d.id],
         text: one2(`${quoted(d.what)}; why: ${d.why === undefined ? "(none given)" : quoted(d.why)}`),
-        note: [d.by.name, aboutPart(d.id, d.about).trim()].filter(Boolean).join(" · ")
+        note: [quoted(d.by.name), aboutPart(d.id, subject(d.about)).trim()].filter(Boolean).join(" · ")
       } }))
     ].sort((a, b) => b.at - a.at).map((x) => x.row), n("decisions"), more) }],
-    recent: [{ title: TITLE.recent, rows: cap(recent.map((i) => ({ mark: "delivered", cols: [i.iteration.id], text: i.iteration.title, note: one2(i.closed.why ?? "") })), n("recent"), "loopkit iter list") }],
-    notUsed: [{ title: TITLE.notUsed, rows: cap(state.notUsed.map((x) => ({ mark: "not-used", cols: [x.iteration.id], text: x.iteration.title, note: one2(x.why) })), n("notUsed"), "loopkit trace") }],
+    recent: [{ title: TITLE.recent, rows: cap(recent.map((i) => ({ mark: "delivered", cols: [i.iteration.id], text: quoted(i.iteration.title), note: i.closed.why === undefined ? "" : quoted(i.closed.why) })), n("recent"), "loopkit iter list") }],
+    notUsed: [{ title: TITLE.notUsed, rows: cap(state.notUsed.map((x) => ({ mark: "not-used", cols: [x.iteration.id], text: quoted(x.iteration.title), note: x.why === undefined ? "" : quoted(x.why) })), n("notUsed"), "loopkit trace") }],
     continue: capped2 ? [{ title: TITLE.continue, rows: CONTINUE.map(([c, t]) => ({ cols: [c], text: t })) }] : []
   };
 }
@@ -1719,16 +1771,16 @@ function briefScreen(state, records, focused) {
 }
 function evidenceRows(records, e, depth) {
   const p = e.provenance, who = authorOf(records, e);
-  const from = p === undefined ? [] : p === "unchecked" ? ["provenance unchecked"] : [`${p.source}${who === "conflict" ? " conflict: the source says a person wrote it; an agent made records here" : who === "none" ? "" : ` (wrote: ${who})`}`];
-  const moving = unpinned(e), lines = typeof p === "object" ? facts(p.note) : [];
+  const from = p === undefined ? [] : p === "unchecked" ? ["provenance unchecked"] : [`${quoted(p.source)}${who === "conflict" ? " conflict: the source says a person wrote it; an agent made records here" : who === "none" ? "" : ` (wrote: ${who})`}`];
+  const moving = unpinned(e), lines2 = typeof p === "object" ? facts(p.note) : [];
   return [
     {
       mark: who === "conflict" || moving ? "stale" : "info",
-      text: e.address,
+      text: quoted(e.address),
       depth,
-      note: [e.hash.slice(0, 7), e.what, ...from, ...moving ? ["unpinned evidence"] : []].join(" · ")
+      note: [e.hash.slice(0, 7), quoted(e.what), ...from, ...moving ? ["unpinned evidence"] : []].join(" · ")
     },
-    ...cap(lines.map((text) => ({ text, depth: depth + 1 })), 3, "loopkit trace | cat prints all").map((r) => ({ ...r, depth: depth + 1 }))
+    ...cap(lines2.map((text2) => ({ text: text2, depth: depth + 1 })), 3, "loopkit trace | cat prints all").map((r) => ({ ...r, depth: depth + 1 }))
   ];
 }
 var judgementMark = (j) => counts(j) === "clean" ? "delivered" : counts(j) === "findings" ? "findings" : "unchecked";
@@ -1741,11 +1793,11 @@ function traceScreen(state, records) {
   ];
   const rows = [], spoke = new Set;
   for (const { line, status } of state.lines) {
-    rows.push({ mark: STATUS[status], cols: [line.id], text: line.text, depth: 0 });
+    rows.push({ mark: STATUS[status], cols: [line.id], text: quoted(line.text), depth: 0 });
     const speak = state.lines.find((l) => l.line === line).speak.map((id) => byId.get(id));
     for (const it of state.iterations.filter((i) => i.used && speak.some((j) => j.iteration === i.iteration.id))) {
       spoke.add(it.iteration.id);
-      rows.push({ mark: iterMark(it), cols: [it.iteration.id], text: it.iteration.title, note: where(it), depth: 1 });
+      rows.push({ mark: iterMark(it), cols: [it.iteration.id], text: quoted(it.iteration.title), note: where(it), depth: 1 });
       for (const j of it.judgements.map((id) => byId.get(id)).filter((j2) => minor(j2) && !speak.includes(j2)))
         rows.push({ mark: judgementMark(j), cols: [j.id], text: judge(j), depth: 2, note: `${VERIFIED[counts(j)].word}${minor(j)}` });
       for (const j of speak.filter((j2) => j2.iteration === it.iteration.id)) {
@@ -1755,7 +1807,7 @@ function traceScreen(state, records) {
           cols: [j.id],
           text: judge(j),
           depth: 2,
-          note: [`${VERIFIED[counts(j)].word}${minor(j)}`, `says ${LINE[says === "contradicted" ? "findings" : says].word}`, ...j.unpinned ? [`unpinned: ${j.unpinned}`] : []].join(" · ")
+          note: [`${VERIFIED[counts(j)].word}${minor(j)}`, `says ${LINE[says === "contradicted" ? "findings" : says].word}`, ...j.unpinned ? [`unpinned: ${quoted(j.unpinned)}`] : []].join(" · ")
         });
         for (const id of j.evidence) {
           const e = byId.get(id);
@@ -1769,10 +1821,10 @@ function traceScreen(state, records) {
     ...state.done ? [] : [{ title: "Not done because", rows: why }],
     { title: `${TITLE.done}, down to the evidence`, rows, tree: true },
     { title: "Other iterations", tree: true, rows: other.flatMap((i) => [
-      { mark: iterMark(i), cols: [i.iteration.id], text: i.iteration.title, note: where(i), depth: 0 },
+      { mark: iterMark(i), cols: [i.iteration.id], text: quoted(i.iteration.title), note: where(i), depth: 0 },
       ...i.judgements.map((id) => byId.get(id)).map((j) => ({ mark: judgementMark(j), cols: [j.id], text: judge(j), note: `${VERIFIED[counts(j)].word}${minor(j)}`, depth: 1 }))
     ]) },
-    { title: TITLE.notUsed, rows: state.notUsed.map((x) => ({ mark: "not-used", cols: [x.iteration.id], text: x.iteration.title, note: one2(x.why) })) }
+    { title: TITLE.notUsed, rows: state.notUsed.map((x) => ({ mark: "not-used", cols: [x.iteration.id], text: quoted(x.iteration.title), note: x.why === undefined ? "" : quoted(x.why) })) }
   ] };
 }
 function iterationsScreen(state) {
@@ -1784,7 +1836,7 @@ function reportScreen(state, records, focused) {
     ...ORDER2.flatMap((k) => ss[k]),
     { title: TITLE.progress, rows: progress(state), tree: true },
     ...trace2.blocks.filter((b) => b.tree && b.title !== "Other iterations"),
-    { title: TITLE.numbers, rows: numberRows(state).map(([name, text]) => ({ mark: "info", cols: [name], text })) }
+    { title: TITLE.numbers, rows: numberRows(state).map(([name, text2]) => ({ mark: "info", cols: [name], text: text2 })) }
   ] };
 }
 function pathScreen(state, records, path) {
@@ -1794,59 +1846,60 @@ function pathScreen(state, records, path) {
   const row = (id) => {
     const r2 = byId.get(id), l2 = line(id);
     if (!r2)
-      return l2 ? { mark: STATUS[l2.status], cols: [id], text: l2.line.text, note: withCause(LINE[l2.status].word, l2.cause) } : { cols: [id], text: "" };
+      return l2 ? { mark: STATUS[l2.status], cols: [id], text: quoted(l2.line.text), note: withCause(LINE[l2.status].word, l2.cause) } : { cols: [id], text: "" };
     switch (r2.kind) {
       case "iteration": {
         const i = its.get(id);
-        return { mark: iterMark(i), cols: [id], text: r2.title, note: where(i) };
+        return { mark: iterMark(i), cols: [id], text: quoted(r2.title), note: where(i) };
       }
       case "judgement":
         return { mark: judgementMark(r2), cols: [id], text: judge(r2), note: VERIFIED[r2.status].word };
       case "close":
-        return { mark: r2.as === "done" ? "delivered" : "not-used", cols: [id], text: one2(r2.why ?? ""), note: closedAs(r2.as) };
+        return { mark: r2.as === "done" ? "delivered" : "not-used", cols: [id], text: r2.why === undefined ? "" : quoted(r2.why), note: closedAs(r2.as) };
       case "outcome":
         return { mark: r2.approved ? "delivered" : "needs-you", cols: [id], text: KIND.outcome, note: approved(r2.approved) };
       case "evidence":
-        return { mark: "info", cols: [id], text: `${r2.what} ${r2.address}`, note: `${r2.by.name} · ${when(r2.at)}` };
+        return { mark: "info", cols: [id], text: `${quoted(r2.what)} ${quoted(r2.address)}`, note: `${quoted(r2.by.name)} · ${when(r2.at)}` };
       case "decision":
-        return { mark: "info", cols: [id], text: one2(r2.what), note: `${r2.by.name} · ${when(r2.at)}` };
+        return { mark: "info", cols: [id], text: quoted(r2.what), note: `${quoted(r2.by.name)} · ${when(r2.at)}` };
       case "usage":
-        return { mark: "info", cols: [id], text: `${plural(r2.tokens, W.token)}, ${usd(r2.costUsd)}`, note: `${r2.by.name} · ${when(r2.at)}` };
+        return { mark: "info", cols: [id], text: `${plural(r2.tokens, W.token)}, ${usd(r2.costUsd)}`, note: `${quoted(r2.by.name)} · ${when(r2.at)}` };
     }
   };
   const r = byId.get(path), l = line(path);
   const up = path.includes(".") ? path.slice(0, path.lastIndexOf(".")) : undefined;
   if (!r && !l)
     throw new Error(noPath(path, up, records.find((x) => x.kind === "iteration" && !x.parents.length)?.id));
-  const parts = records.filter((x) => x.id.startsWith(`${path}.`) && !x.id.slice(path.length + 1).includes(".") || x.kind === "iteration" && x.parents.slice(1).includes(path)).map((x) => row(x.id));
+  const parts2 = records.filter((x) => x.id.startsWith(`${path}.`) && !x.id.slice(path.length + 1).includes(".") || x.kind === "iteration" && x.parents.slice(1).includes(path)).map((x) => row(x.id));
   const kv = (k, v) => v ? [{ cols: [k], text: one2(v) }] : [];
   const ids = (k, xs) => xs.length ? [{ cols: [k], text: xs.join(", ") }] : [];
+  const theirs2 = (k, v) => blank(v) ? [] : [{ cols: [k], text: quoted(v) }];
   const details = !r ? kv(W.setBy, l.line.set) : r.kind === "iteration" ? [
     ...ids(W.under, r.parents),
     ...kv(W.alternativeTo, r.alternativeTo),
-    ...kv(W.started, `${when(r.at)}, ${r.by.name}`)
+    ...kv(W.started, `${when(r.at)}, ${quoted(r.by.name)}`)
   ] : r.kind === "evidence" ? [
-    ...kv(W.address, r.address),
+    ...theirs2(W.address, r.address),
     ...kv(W.hash, r.hash),
-    ...kv(W.version, r.version),
-    ...kv(W.note, r.why),
-    ...kv(W.provenance, r.provenance === undefined ? undefined : r.provenance === "unchecked" ? W.unchecked : r.provenance.source)
+    ...theirs2(W.version, r.version),
+    ...theirs2(W.note, r.why),
+    ...r.provenance === "unchecked" ? kv(W.provenance, W.unchecked) : theirs2(W.provenance, r.provenance?.source)
   ] : r.kind === "judgement" ? [
-    ...findingsOf(r).map((f) => ({ mark: r.status === "unchecked" ? "unchecked" : weight(f.severity) ? "info" : "findings", text: one2(`${weight(f.severity)}${f.text}`) })),
+    ...findingsOf(r).map((f) => ({ mark: r.status === "unchecked" ? "unchecked" : weight(f.severity) ? "info" : "findings", text: `${weight(f.severity)}${quoted(f.text)}` })),
     ...r.lines.map((s) => ({ cols: [s.id], text: saysWord(s.says) })),
-    ...r.extras.map((x) => ({ mark: "stale", cols: [W.extra], text: one2(x) })),
+    ...r.extras.map((x) => ({ mark: "stale", cols: [W.extra], text: quoted(x) })),
     ...ids(W.evidence, r.evidence),
-    ...kv(W.by, `${r.by.name}, ${when(r.at)}`)
-  ] : r.kind === "decision" ? [...kv(W.about, r.about), ...kv(W.why, r.why), ...ids(W.links, r.links)] : r.kind === "close" ? [...kv(W.why, r.why), ...kv(W.by, `${r.by.name}, ${when(r.at)}`)] : r.kind === "usage" ? [...kv(W.corrects, r.corrects), ...kv(W.why, r.why), ...kv(W.by, r.by.name)] : [...kv(W.ask, r.ask), ...r.lines.map((x) => ({ cols: [x.id], text: one2(x.text) }))];
+    ...kv(W.by, `${quoted(r.by.name)}, ${when(r.at)}`)
+  ] : r.kind === "decision" ? [...kv(W.about, subject(r.about)), ...theirs2(W.why, r.why), ...ids(W.links, r.links)] : r.kind === "close" ? [...theirs2(W.why, r.why), ...kv(W.by, `${quoted(r.by.name)}, ${when(r.at)}`)] : r.kind === "usage" ? [...kv(W.corrects, r.corrects), ...theirs2(W.why, r.why), ...kv(W.by, quoted(r.by.name))] : [...theirs2(W.ask, r.ask), ...r.lines.map((x) => ({ cols: [x.id], text: quoted(x.text) }))];
   const self = row(path), mark = self.mark === "info" ? undefined : self.mark;
   return {
     title: `${path} ${self.text}`.trim(),
     meta: [{ text: KIND[r?.kind ?? "line"] }, { ...mark && { mark }, text: self.note ?? "" }],
     counts: [],
-    blocks: [{ title: W.up, rows: up ? [row(up)] : [] }, { title: W.details, rows: details }, { title: W.parts, rows: parts }]
+    blocks: [{ title: W.up, rows: up ? [row(up)] : [] }, { title: W.details, rows: details }, { title: W.parts, rows: parts2 }]
   };
 }
-function plain(s) {
+function plain2(s) {
   return [s.title, s.meta.map((c) => c.text).join(" · "), ...s.blocks.filter((b) => b.rows.length).flatMap((b) => ["", b.title, ...b.rows.map((r) => `  ${[...r.cols ?? [], r.text].join(" ")}${r.note ? `  (${r.note})` : ""}`)])].filter((x, i) => i || x).join(`
 `);
 }
@@ -1876,14 +1929,14 @@ function doctorScreen(d) {
   };
 }
 function judgementsScreen(js, fed = new Set) {
-  return { title: "", meta: [], counts: [], blocks: js.map((j) => ({ title: `${fed.has(j.id) ? asFeedback(judge(j)) : judge(j)}: ${VERIFIED[counts(j)].word}${j.unpinned ? ` (on ${j.unpinned})` : ""}`, rows: [
-    ...findingsOf(j).map((f) => ({ mark: j.status === "unchecked" ? "unchecked" : weight(f.severity) ? "info" : "findings", text: one2(`${weight(f.severity)}${f.text}`) })),
+  return { title: "", meta: [], counts: [], blocks: js.map((j) => ({ title: `${fed.has(j.id) ? asFeedback(judge(j)) : judge(j)}: ${VERIFIED[counts(j)].word}${j.unpinned ? ` (on ${quoted(j.unpinned)})` : ""}`, rows: [
+    ...findingsOf(j).map((f) => ({ mark: j.status === "unchecked" ? "unchecked" : weight(f.severity) ? "info" : "findings", text: `${weight(f.severity)}${quoted(f.text)}` })),
     ...j.lines.map((l) => ({
       mark: l.says === "delivered" ? "delivered" : l.says === "contradicted" ? "findings" : "not-yet",
       cols: [l.id],
       text: LINE[l.says === "contradicted" ? "findings" : l.says].word
     })),
-    ...j.extras.map((x) => ({ mark: "stale", cols: ["extra"], text: one2(x) })),
+    ...j.extras.map((x) => ({ mark: "stale", cols: ["extra"], text: quoted(x) })),
     ...!j.findings.length && !j.lines.length && !j.extras.length ? [{ mark: judgementMark(j), text: VERIFIED[j.status].word }] : []
   ] })) };
 }
@@ -1914,8 +1967,8 @@ function eta(state, records) {
     return seen.length ? [active.get(j.id) - Math.max(...seen)] : [];
   });
   const judging = runs.length >= 2 ? median(runs) : waits.length ? median(waits) : 0;
-  const again = left2.filter((l) => l.status !== "findings" && deliveries(l).length).length;
-  const total = again * judging + (left2.length - again) * between;
+  const again2 = left2.filter((l) => l.status !== "findings" && deliveries(l).length).length;
+  const total = again2 * judging + (left2.length - again2) * between;
   return total > 0 ? total : undefined;
 }
 function statusFacts(state, records, focused) {
@@ -1929,7 +1982,7 @@ function statusFacts(state, records, focused) {
     delivered: n.delivered,
     total: n.total,
     needsYou: state.needsYou.length,
-    ...f && { focus: { id: f.iteration.id, title: f.iteration.title } },
+    ...f && { focus: { id: f.iteration.id, title: quoted(f.iteration.title) } },
     ...checks.length && { check: { status, at: checks.map((j) => j.at).sort().at(-1), ...!counted.length && { accepted: false } } },
     ...left2 !== undefined && { etaMs: left2 },
     done: state.done
@@ -1964,7 +2017,7 @@ function paths(records) {
       out.set(r.id, String(next("")));
       continue;
     }
-    const up = r.kind === "iteration" ? out.get(r.parents[0]) : r.kind === "decision" ? out.get(r.about) ?? (LINE2.test(r.about) ? r.about : out.get(rootId ?? "")) : r.kind === "usage" ? out.get(rootId ?? "") : out.get(r.iteration);
+    const up = r.kind === "iteration" ? out.get(r.parents[0]) : r.kind === "decision" ? out.get(raw(r.about)) ?? (LINE2.test(raw(r.about)) ? raw(r.about) : out.get(rootId ?? "")) : r.kind === "usage" ? out.get(rootId ?? "") : out.get(r.iteration);
     if (up === undefined)
       continue;
     const letter = r.kind === "iteration" ? "" : LETTER[r.kind];
@@ -1981,20 +2034,20 @@ function resolve(records, input) {
       return id;
   if (!PATH.test(input))
     return;
-  const lines = new Set(records.flatMap((r) => r.kind === "outcome" ? r.lines.map((l) => l.id) : []));
-  if (lines.has(input))
+  const lines2 = new Set(records.flatMap((r) => r.kind === "outcome" ? r.lines.map((l) => l.id) : []));
+  if (lines2.has(input))
     return input;
-  const known = new Set([...map.values(), ...lines]), parts = input.split(".");
+  const known = new Set([...map.values(), ...lines2]), parts2 = input.split(".");
   let near;
-  for (let n = parts.length - 1;n > 0 && !near; n--)
-    if (known.has(parts.slice(0, n).join(".")))
-      near = parts.slice(0, n).join(".");
+  for (let n = parts2.length - 1;n > 0 && !near; n--)
+    if (known.has(parts2.slice(0, n).join(".")))
+      near = parts2.slice(0, n).join(".");
   const root = records.find((r) => r.kind === "iteration" && !r.parents.length);
   throw new Error(noPath(input, near, root && map.get(root.id)));
 }
 function pathed(x, map) {
-  const text = JSON.stringify(x, (_, v) => typeof v === "string" ? v.replace(STORED, (id) => map.get(id) ?? id) : v);
-  return text === undefined ? x : JSON.parse(text);
+  const text2 = JSON.stringify(x, (_, v) => typeof v === "string" ? v.replace(STORED, (id) => map.get(id) ?? id) : v);
+  return text2 === undefined ? x : JSON.parse(text2);
 }
 
 // src/core/view.ts
@@ -2052,7 +2105,7 @@ function view(state, records) {
       judge: { ...j.judge },
       name: judgeName(j),
       status: counts(j),
-      findings: findingsOf(j).map((f) => `${weight(f.severity)}${plainReason(f.text)}`),
+      findings: findingsOf(j).map((f) => `${weight(f.severity)}${quoted(plainReason(f.text))}`),
       extras: j.extras,
       lines: j.lines,
       evidence: j.evidence,
@@ -2131,11 +2184,18 @@ function view(state, records) {
 }
 
 // src/core/report.ts
-var one3 = (text) => text.replace(/\s*\n\s*/g, " / ");
-var flat = (xs) => xs.map((text) => ({ text: one3(text), depth: 0 }));
-var nested = (xs) => xs.flatMap((text) => text.split(`
+var one3 = (text2) => text2.replace(/\s*\n\s*/g, " / ");
+var flat = (xs) => xs.map((text2) => ({ text: one3(text2), depth: 0 }));
+var nested = (xs) => xs.flatMap((text2) => text2.split(`
 `).map((t, k) => ({ text: one3(t), depth: k ? 1 : 0 })));
-var short = (t) => t.length > 240 ? `${t.slice(0, 239)}…` : t;
+var short = (t) => {
+  let n = 239;
+  if (inMarkdown(t).length <= 240)
+    return t;
+  while (n > 0 && inMarkdown(`${t.slice(0, n)}…`).length > 240)
+    n--;
+  return `${t.slice(0, n)}…`;
+};
 function sections2(state, records) {
   const { outcome: o, numbers: n } = state, { findings: findings2, look } = attention(state, records);
   const pos = new Map(records.map((r, i) => [r.id, i])), listed2 = decidedIds(state);
@@ -2146,10 +2206,11 @@ function sections2(state, records) {
   return [
     {
       title: `Outcomes: ${done(n.delivered, n.total)}`,
-      quote: o.ask,
+      quote: lines(o.ask).map((l) => blank(l) ? "" : quoted(l)).join(`
+`),
       items: flat([
         `item ${o.item}, outcome version ${o.id}, ${approved(o.approved)}`,
-        ...state.lines.map((l) => `${l.line.id} ${l.line.text}: ${lineWord(l.status, l.cause)}`)
+        ...state.lines.map((l) => `${l.line.id} ${quoted(l.line.text)}: ${lineWord(l.status, l.cause)}`)
       ])
     },
     { title: TITLE.needs, items: nested(state.needsYou) },
@@ -2162,19 +2223,20 @@ function sections2(state, records) {
       ...look.map((l) => `look again: ${l}`)
     ]), pre: trace(state, records) },
     { title: `${TITLE.decisions}, newest first`, items: flat(decided.map((d) => d.text)) },
-    { title: TITLE.numbers, items: flat(numberRows(state).map(([name, text]) => `${name}: ${text}`)) }
+    { title: TITLE.numbers, items: flat(numberRows(state).map(([name, text2]) => `${name}: ${text2}`)) }
   ];
 }
 function md(ss) {
   return ss.flatMap((s, i) => {
-    const fence = s.pre === undefined ? "" : "`".repeat(Math.max(3, ...(s.pre.match(/`+/g) ?? []).map((r) => r.length + 1)));
+    const pre = s.pre === undefined ? undefined : plain(s.pre);
+    const fence = pre === undefined ? "" : "`".repeat(Math.max(3, ...(pre.match(/`+/g) ?? []).map((r) => r.length + 1)));
     return [
       ...i ? [""] : [],
       `${i ? "##" : "#"} ${s.title}`,
       ...s.quote !== undefined ? [...s.quote.split(`
 `).map((l) => `> ${l}`), ""] : [],
       ...s.items.length ? s.items.map((x) => `${"  ".repeat(x.depth)}- ${x.text}`) : s.pre === undefined ? ["(none)"] : [],
-      ...s.pre !== undefined ? ["", fence, s.pre, fence] : []
+      ...pre !== undefined ? ["", fence, pre, fence] : []
     ];
   }).join(`
 `);
@@ -2194,11 +2256,12 @@ function report(state, records, format) {
   if (format === "json")
     return JSON.stringify(view(state, records));
   const ss = sections2(state, records);
-  return format === "summary" ? summary(ss) : md(ss);
+  return inMarkdown(format === "summary" ? summary(ss) : md(ss));
 }
 
 // src/core/blueprint.ts
 var BLUEPRINT_ROW = "blueprint";
+var NAMED = "a module's name is letters, digits and - . _, at most 64";
 var MODES = ["off", "observe", "enforce"];
 var CHECK_ON = [{ on: "turn-end" }, { on: "close" }];
 var REVIEW = { name: "review", uses: "review", on: [{ on: "close" }], mode: "enforce" };
@@ -2301,17 +2364,20 @@ function activeBlueprint(config, styles = []) {
       rows = rows.map((r) => merged.includes(r) ? { ...r, on: [...r.on, ...on.filter((t) => !r.on.some((o) => o.on === t.on))] } : r);
     });
   }
+  for (const r of rows.filter((r2) => !MODULE_NAME.test(r2.name)))
+    refused.push({ name: r.name, why: `${r.name}: ${NAMED}` });
+  rows = rows.filter((r) => MODULE_NAME.test(r.name));
   return { rows, refused, hash: config.hash, ...idle.length && { idle }, ...c.model.argv.length && { model: c.model } };
 }
 function acceptancesOf(records) {
-  const accepts = records.filter((r) => r.kind === "decision" && r.by.kind === "person" && subjectOf(r.about) === SUBJECT && r.what.startsWith(acceptBlueprint("")));
-  const p = accepts.length ? paths(records) : new Map;
-  return accepts.map((d) => ({ hash: d.what.slice(acceptBlueprint("").length), at: d.at, path: p.get(d.id) ?? d.id }));
+  const accepts2 = records.filter((r) => r.kind === "decision" && r.by.kind === "person" && subjectOf(r.about) === SUBJECT && raw(r.what).startsWith(acceptBlueprint("")));
+  const p = accepts2.length ? paths(records) : new Map;
+  return accepts2.map((d) => ({ hash: raw(d.what).slice(acceptBlueprint("").length), at: d.at, path: p.get(d.id) ?? d.id }));
 }
 var acceptancesIn = (store) => () => store.each("blueprint-accepts", acceptancesOf);
-async function used2(artifacts, accepts, styles = []) {
+async function used2(artifacts, accepts2, styles = []) {
   const work = await artifacts.config("work") ?? null, hash = work?.hash ?? "none";
-  const each = await accepts();
+  const each = await accepts2();
   const unread = each.flatMap((e) => e.why !== undefined ? [`${e.item}: ${e.why}`] : []);
   const all = each.flatMap((e) => (e.value ?? []).map((a2) => ({ ...a2, item: e.item }))).sort((a2, b2) => Date.parse(b2.at) - Date.parse(a2.at));
   let inUse, source = "accepted", lost, by;
@@ -2449,13 +2515,13 @@ var latestOf = (records, iteration, row) => {
   const base = baselines(records);
   return records.findLast((r) => r.kind === "judgement" && r.iteration === iteration && rowName(r) === row && !base.has(r.id));
 };
-var toOrchestrator = (records, iteration, row) => cleanAgainAt(iteration, records.find((r) => r.kind === "iteration" && r.id === iteration)?.title ?? "", row);
+var toOrchestrator = (records, iteration, row) => cleanAgainAt(iteration, records.find((r) => r.kind === "iteration" && r.id === iteration)?.title, row);
 function deliveries(records, judged, inUse) {
   const base = baselines(records);
   return judged.flatMap((j) => {
     const at = records.findIndex((r) => r.id === j.id), row = rowName(j), feedback2 = unaccepted(j, inUse);
     const prev = (at < 0 ? records : records.slice(0, at)).findLast((r) => r.kind === "judgement" && r.iteration === j.iteration && r.judge.kind === j.judge.kind && rowName(r) === row && !base.has(r.id) && alike(r, j));
-    const name = feedback2 ? `${row} (${NOT_ACCEPTED})` : row, say = (to, text) => feedback2 && to !== "worker" ? [] : [{ to, text, row, iteration: j.iteration, judgement: j.id }];
+    const name = feedback2 ? `${row} (${NOT_ACCEPTED})` : row, say = (to, text2) => feedback2 && to !== "worker" ? [] : [{ to, text: plain(text2), row, iteration: j.iteration, judgement: j.id }];
     const fs = findingsOf(j), was = prev ? findingsOf(prev) : [];
     if (j.status === "unchecked")
       return prev?.status === "unchecked" && key(was) === key(fs) ? [] : say("worker", deliverUnchecked(name, fs.map((f) => f.text)));
@@ -2465,7 +2531,7 @@ function deliveries(records, judged, inUse) {
     const mine = fs.filter((f) => !forPerson(f)), wasMine = prev?.status === "findings" ? was.filter((f) => !forPerson(f)) : undefined;
     return [
       ...mine.length && (!wasMine || key(wasMine) !== key(mine)) ? say("worker", deliverFindings(name, mine)) : [],
-      ...fs.filter((f) => forPerson(f) && !(prev?.status === "findings" && was.some((w) => forPerson(w) && w.text === f.text))).flatMap((f) => say("person", deliverToPerson(row, f)))
+      ...fs.filter((f) => forPerson(f) && !(prev?.status === "findings" && was.some((w) => forPerson(w) && raw(w.text) === raw(f.text)))).flatMap((f) => say("person", deliverToPerson(row, f)))
     ];
   });
 }
@@ -2476,7 +2542,7 @@ function forOrchestrator(records, told) {
     if (seen.has(k) || j?.status !== "clean")
       return [];
     seen.add(k);
-    return [{ to: "orchestrator", text: toOrchestrator(records, iteration, row), row, iteration, judgement: j.id }];
+    return [{ to: "orchestrator", text: plain(toOrchestrator(records, iteration, row)), row, iteration, judgement: j.id }];
   });
 }
 
@@ -2547,7 +2613,7 @@ function graphOps({ ports, where: where2, item, named }, gate) {
         ({ iteration, chose } = toClose((await store.read(to)).records, as2, why, iteration.id));
       }
       const close = { kind: "close", iteration: iteration.id, as: as2, why, links: [iteration.id] };
-      const [closed] = await append(ports, to, chose ? ["close", "decision"] : ["close"], ([cid]) => chose ? [close, { kind: "decision", about: iteration.id, what: `chose ${chose.title}`, why, links: [chose.id, iteration.id, cid] }] : [close]);
+      const [closed] = await append(ports, to, chose ? ["close", "decision"] : ["close"], ([cid]) => chose ? [close, { kind: "decision", about: iteration.id, what: `chose ${raw(chose.title)}`, why, links: [chose.id, iteration.id, cid] }] : [close]);
       const now = (await store.read(to)).records;
       if (listed(now).find((i) => i.iteration.id === iteration.id).closed.id !== closed.id)
         throw new Error(`iteration ${iteration.id} is already closed`);
@@ -2569,11 +2635,11 @@ function outcomeOps(h) {
     const to = await item();
     const { records } = await store.read(to);
     const prev = current(records);
-    const [o] = await append(ports, to, ["outcome"], ([id]) => [{ kind: "outcome", item: to, ask: prev.ask, lines: prev.lines, approved: prev.approved, ...fields(records, id) }]);
+    const [o] = await append(ports, to, ["outcome"], ([id]) => [{ kind: "outcome", item: to, ask: again(prev.ask), lines: again(prev.lines), approved: prev.approved, ...fields(records, id) }]);
     return o;
   };
   return {
-    async newItem(ask, lines, id) {
+    async newItem(ask, lines2, id) {
       if (!ask.trim())
         throw new Error("a work item needs an ask");
       const taken = await store.items();
@@ -2581,7 +2647,7 @@ function outcomeOps(h) {
       if (taken.includes(to))
         throw new Error(`work item ${to} already exists`);
       const [o, root] = await append(ports, to, ["outcome", "iteration"], ([oid]) => [
-        { kind: "outcome", item: to, ask, lines: firstLines(lines, oid), approved: false },
+        { kind: "outcome", item: to, ask, lines: firstLines(lines2, oid), approved: false },
         { kind: "iteration", item: to, title: ask.slice(0, 60), parents: [] }
       ]);
       await store.setFocus({ item: to, iteration: root.id });
@@ -2636,7 +2702,7 @@ var personReview = {
   needs: () => ["store", "vcs"],
   async sees(ports, { records, iteration }) {
     const whole = await ports.artifacts.whole();
-    return [...evidenceUnder(records, iteration).filter((e) => e.what !== "tree").map((e) => e.id), { what: "tree", address: whole.address, hash: whole.hash }];
+    return [...evidenceUnder(records, iteration).filter((e) => raw(e.what) !== "tree").map((e) => e.id), { what: "tree", address: whole.address, hash: whole.hash }];
   },
   async run(ports, scope, row) {
     const { findings: findings2, delivered, contradicted } = row.with;
@@ -2644,7 +2710,7 @@ var personReview = {
     const whole = await ports.artifacts.whole();
     return {
       status: found.length ? "findings" : "clean",
-      findings: found.map((text) => ({ text })),
+      findings: found.map((text2) => ({ text: text2 })),
       evidence: await personReview.sees(ports, scope, row),
       extras: [],
       lines: [...delivered.map((id) => ({ id, says: "delivered" })), ...contradicted.map((id) => ({ id, says: "contradicted" }))],
@@ -2675,9 +2741,10 @@ async function stateOf(ports, records, skipped, blind, inUse) {
   const byAddress = new Map, hashes = new Map;
   for (const r of records)
     if (r.kind === "evidence" && named.has(r.id) && r.version === undefined) {
-      if (!byAddress.has(r.address))
-        byAddress.set(r.address, ports.artifacts.hash(r.address).catch(() => null));
-      hashes.set(r.id, await byAddress.get(r.address));
+      const address = raw(r.address);
+      if (!byAddress.has(address))
+        byAddress.set(address, ports.artifacts.hash(address).catch(() => null));
+      hashes.set(r.id, await byAddress.get(address));
     }
   const u = inUse ?? await used2(ports.artifacts, acceptancesIn(ports.store), ports.styles).catch(() => {
     return;
@@ -2743,20 +2810,24 @@ async function settled(ports, key2, ms) {
   settling.delete(key2);
   return true;
 }
-var stored = (fs) => capped(fs.map((f) => f.text)).map((text, i) => {
+var stored = (fs) => capped(fs.map((f) => f.text)).map((text2, i) => {
   const f = i < MAX_FINDINGS ? fs[i] : undefined;
-  return f && Object.keys(f).some((k) => k !== "text") ? { ...f, text } : text;
+  return f && Object.keys(f).some((k) => k !== "text") ? { ...f, text: text2 } : text2;
 });
-var unchecked = (text) => ({ status: "unchecked", findings: [{ text }], evidence: [] });
+var unchecked = (text2) => ({ status: "unchecked", findings: [{ text: text2 }], evidence: [] });
 async function fire(ports, where2, fired) {
   if (!where2.item)
     return { judged: [], deliver: [], fresh: [], records: [], skipped: 0 };
   const connectors = once(ports.connectors);
   const vcs = await needs(connectors, ["vcs"]);
   const a = fired.asked;
+  const refusals = (f2) => [...f2.refused.reduce((m, r) => {
+    const n = MODULE_NAME.test(r.name) ? r.name : BLUEPRINT_ROW;
+    return m.set(n, m.has(n) ? `${m.get(n)}; ${r.why}` : r.why);
+  }, new Map)];
   const picked = (f2, observe) => [
     ...f2.rows.map((row) => ({ row: a?.with ? { ...row, with: { ...row.with, ...a.with } } : row, module: ports.modules.find((m) => m.name === (a?.as ?? row.uses)) })),
-    ...f2.refused.map((r) => ({ row: { name: r.name, uses: "check", on: CHECK_ON, mode: observe ? "observe" : "enforce" }, refused: r.why }))
+    ...refusals(f2).map(([name, why]) => ({ row: { name, uses: "check", on: CHECK_ON, mode: observe ? "observe" : "enforce" }, refused: why }))
   ].map((p) => observe ? { ...p, observe } : p).filter((p) => engages(p, fired, ports.actor) && !(p.observe && p.module?.judge === "person"));
   const u = vcs ? undefined : await used2(ports.artifacts, acceptancesIn(ports.store), ports.styles);
   const f = u ? activeBlueprint(u.config, ports.styles) : unread(`cannot check: ${vcs}`);
@@ -2794,9 +2865,9 @@ observe` : ""}`;
     });
     const x = { item: where2.item, skipped, on, fired, changed: changed2 };
     let out = await run2(ports, { ...x, records, ...under(f, f) }, going.filter((t) => !t.p.observe).map((t) => t.p));
-    const theirs = going.filter((t) => t.p.observe).map((t) => t.p);
-    if (w && theirs.length) {
-      const o = await run2(ports, { ...x, records: out.records, ...under(w, accepted ?? {}, accepted ? undefined : NO_ACCEPTED_MODEL) }, theirs);
+    const theirs2 = going.filter((t) => t.p.observe).map((t) => t.p);
+    if (w && theirs2.length) {
+      const o = await run2(ports, { ...x, records: out.records, ...under(w, accepted ?? {}, accepted ? undefined : NO_ACCEPTED_MODEL) }, theirs2);
       out = { ...o, judged: [...out.judged, ...o.judged], fresh: [...out.fresh, ...o.fresh] };
     }
     return { ...out, deliver: deliveries(out.records, out.fresh, f.hash), ...vcs && { blind: true }, ...u && { used: u } };
@@ -2818,7 +2889,7 @@ async function run2(ports, x, picked) {
     model: { ask: (p) => ports.model.ask(p, x.model ?? { argv: [] }) }
   };
   const scope = { item: x.item, iteration: on, records, changed: x.changed, fired };
-  const known = (s) => typeof s === "string" ? s : records.find((r) => r.kind === "evidence" && r.iteration === on && r.what === s.what && r.address === s.address && r.hash === s.hash)?.id;
+  const known = (s) => typeof s === "string" ? s : records.find((r) => r.kind === "evidence" && r.iteration === on && raw(r.what) === s.what && raw(r.address) === s.address && r.hash === s.hash)?.id;
   const bounded = async (row, work) => {
     const ms = typeof row.with?.timeoutMs === "number" ? row.with.timeoutMs : TIMEOUT_MS, d = ports.deadline?.(ms);
     if (!d)
@@ -2840,9 +2911,9 @@ async function run2(ports, x, picked) {
     const b = await (opened ??= ports.artifacts.baseline().catch(() => null));
     if (!b)
       return r;
-    const tree = records.flatMap((e) => e.kind === "evidence" && e.address === BASE && e.hash === b.hash ? [e.id] : []);
+    const tree = records.flatMap((e) => e.kind === "evidence" && raw(e.address) === BASE && e.hash === b.hash ? [e.id] : []);
     const stood = records.findLast((j) => j.kind === "judgement" && base.has(j.id) && rowName(j) === row.name && blueprintOf(j) === hash && j.evidence.some((e) => tree.includes(e)));
-    let was = stood?.status === "findings" ? findingsOf(stood) : [];
+    let was = stood?.status === "findings" ? findingsOf(stood).map((f) => raw(f.text)) : [];
     if (!stood) {
       const start = ports.now().getTime();
       const there = { ...guarded, proc: b.proc, artifacts: { ...guarded.artifacts, whole: async () => ({ address: BASE, hash: b.hash }) } };
@@ -2854,9 +2925,9 @@ async function run2(ports, x, picked) {
         ms: ports.now().getTime() - start,
         base: true
       });
-      was = br.status === "findings" ? br.findings : [];
+      was = br.status === "findings" ? br.findings.map((f) => f.text) : [];
     }
-    const texts = new Set(capped(was.map((f) => f.text)));
+    const texts = new Set(capped(was));
     return { ...r, findings: r.findings.map((f) => texts.has(capped([f.text])[0]) ? { ...f, severity: "pre-existing" } : f) };
   };
   for (const { row, module, refused } of picked) {
@@ -2866,7 +2937,7 @@ async function run2(ports, x, picked) {
     const done2 = (result, ms = ports.now().getTime() - start) => results.push({ row, kind, result, ms });
     if (refused !== undefined) {
       const ran = row.name === BLUEPRINT_ROW && last && records.some((r) => r.kind === "judgement" && r.iteration === on && r.judge.kind === "check" && r.evidence.length > 0 && r.at > last.at);
-      if (last?.status === "unchecked" && same(findingsOf(last).map((f) => f.text), capped([refused])) && !ran)
+      if (last?.status === "unchecked" && same(findingsOf(last).map((f) => raw(f.text)), capped([refused])) && !ran)
         standing.push(last);
       else
         done2(unchecked(refused));
@@ -3046,10 +3117,10 @@ function createLoopkit(ports, over = {}) {
       const { records, state } = await shownSnapshot();
       if (format === "html" && !ports.page)
         throw new Error("report --html: no page renderer is wired here");
-      const text = format === "html" ? ports.page(view(state, records)) : report(state, records, format);
+      const text2 = format === "html" ? ports.page(view(state, records)) : report(state, records, format);
       if (to !== undefined)
-        await ports.artifacts.write(to, text);
-      return text;
+        await ports.artifacts.write(to, text2);
+      return text2;
     },
     async screen(of) {
       const { records, state, focused } = await shownSnapshot();
@@ -3063,7 +3134,7 @@ function createLoopkit(ports, over = {}) {
         throw new Error(notAPath(path));
       const { records, state, focused } = await shownSnapshot();
       const screen = pathScreen(state, records, paths(stored2).get(id) ?? id);
-      return { text: plain(screen), screen: { ...screen, status: statusFacts(state, records, focused) } };
+      return { text: plain2(screen), screen: { ...screen, status: statusFacts(state, records, focused) } };
     },
     async shown(x) {
       const f = await where2();
@@ -3110,8 +3181,9 @@ var glyph = (m, charset = "unicode") => ({ glyph: charset === "ascii" ? SHOWN[m]
 var markOf = (m, c) => glyph(m, c).glyph;
 var width = (s) => [...s].length;
 var lineWidth = (l) => l.reduce((n, s) => n + width(s.text), 0);
-var clean = (s) => s.replace(/\t/g, " ").replace(/[\x00-\x09\x0b-\x1f\x7f-\x9f]/g, "");
-var sp = (text, ...style) => style.length ? { text: clean(text), style } : { text: clean(text) };
+var clean = (s) => plain(s).replace(/\t/g, " ").replace(/[\x00-\x09\x0b-\x1f\x7f-\x9f\p{Cf}]/gu, "");
+var sp = (text2, ...style) => style.length ? { text: clean(text2), style } : { text: clean(text2) };
+var say = (text2, ...style) => parts(text2).map((p) => p.said ? sp(`“${p.text}”`, "dim") : sp(p.text, ...style));
 var fileUrl = (path) => {
   const u = `file://${clean(path).split("/").map(encodeURIComponent).join("/")}`;
   return u.length + 64 <= 2048 ? u : undefined;
@@ -3149,7 +3221,7 @@ function wrap(words, room, first = room) {
 var chips = (cs, c) => cs.flatMap((x, i) => [
   ...i ? [sp(CHARS[c].sep, "dim")] : [],
   ...x.mark && x.mark !== "info" && x.mark !== "not-yet" ? [sp(markOf(x.mark, c), ...STYLE[x.mark]), sp(" ")] : [],
-  sp(x.text, ...x.mark === "findings" || x.mark === "needs-you" || x.mark === "stale" ? STYLE[x.mark] : !x.mark || x.mark === "info" ? ["dim"] : [])
+  ...say(x.text, ...x.mark === "findings" || x.mark === "needs-you" || x.mark === "stale" ? STYLE[x.mark] : !x.mark || x.mark === "info" ? ["dim"] : [])
 ]);
 function guides(rows) {
   const lastAt = (i) => {
@@ -3197,7 +3269,7 @@ function block(b, w, c, page) {
     const cellStyle = r.mark === "not-used" || !r.mark ? ["dim"] : [];
     (r.cols ?? []).forEach((x, k) => lead.push(...linked(x, page, cellStyle), sp(" ".repeat(b.tree ? 1 : Math.max(1, cols[k] - width(x) + 1)))));
     const at = lineWidth(lead), roomy = w - at >= 24, hang = roomy ? at : lineWidth(cont) + 2;
-    const words = [sp(r.text, ...r.mark === "not-used" || !r.mark && b.tree ? ["dim"] : []), ...r.note ? [sp("  "), sp(r.note, "dim")] : []];
+    const words = [...say(r.text, ...r.mark === "not-used" || !r.mark && b.tree ? ["dim"] : []), ...r.note ? [sp("  "), ...say(r.note, "dim")] : []];
     const rows = wrap(words, Math.max(8, w - hang));
     const under = (l) => [...cont, sp(" ".repeat(Math.max(0, hang - lineWidth(cont)))), ...l];
     out.push(...roomy ? [[...lead, ...rows[0]], ...rows.slice(1).map(under)] : [lead, ...rows.map(under)]);
@@ -3208,7 +3280,7 @@ function render(v, o) {
   const w = Math.max(30, o.width), c = o.charset ?? "unicode";
   const head2 = [
     ...v.status ? [...statusLine(v.status, o), []] : [],
-    ...v.title ? wrap([sp(v.title, "bold")], w) : [],
+    ...v.title ? wrap(say(v.title, "bold"), w) : [],
     ...v.meta.length ? wrap(chips(v.meta, c), w) : []
   ];
   const blocks = v.blocks.filter((b) => b.rows.length).map((b) => block(b, w, c, o.page));
@@ -3223,9 +3295,9 @@ var trimEnd = (l) => {
     out[out.length - 1] = { ...out.at(-1), text: out.at(-1).text.trimEnd() };
   return out;
 };
-function ansi(lines, color) {
+function ansi(lines2, color) {
   const styled = (s) => color && s.style?.length && s.text ? `\x1B[${s.style.map((x) => SGR[x]).join(";")}m${s.text}\x1B[0m` : s.text;
-  return lines.map(trimEnd).map((l) => l.map((s) => color && s.href && s.text ? `\x1B]8;;${clean(s.href)}\x1B\\${styled(s)}\x1B]8;;\x1B\\` : styled(s)).join("").trimEnd()).join(`
+  return lines2.map(trimEnd).map((l) => l.map((s) => color && s.href && s.text ? `\x1B]8;;${clean(s.href)}\x1B\\${styled(s)}\x1B]8;;\x1B\\` : styled(s)).join("").trimEnd()).join(`
 `);
 }
 var TONE = { verified: "green", verifying: "yellow", "not-verified": "red" };
@@ -3236,13 +3308,13 @@ function statusLine(s, o) {
   const row = () => {
     const full = s.total ? Math.round(5 * s.delivered / s.total) : 0;
     const v = verification(s, o.now);
-    const parts = [
+    const parts2 = [
       [...bar ? [sp(CHARS[c].full.repeat(full), "green"), sp(CHARS[c].empty.repeat(5 - full), "dim"), sp(" ")] : [], at("done-when", sp(done(s.delivered, s.total), "bold"))],
       ...eta2 ? [[at("numbers", sp(left(s.etaMs), "cyan"))]] : [],
       ...verify ? [[at(s.check?.status === "findings" ? "attention" : "verification", sp(v.text, TONE[v.state]))]] : [],
       ...s.needsYou ? [[at("needs-you", sp(needYou(s.needsYou), "yellow"))]] : []
     ];
-    return [sp(mark, "bold"), sp(" "), sp(BRAND.name, "bold"), sp("  "), ...parts.flatMap((p, i) => [...i ? [sp(sep, "dim")] : [], ...p])];
+    return [sp(mark, "bold"), sp(" "), sp(BRAND.name, "bold"), sp("  "), ...parts2.flatMap((p, i) => [...i ? [sp(sep, "dim")] : [], ...p])];
   };
   for (const narrow of [() => verify = false, () => eta2 = false, () => bar = false]) {
     if (lineWidth(row()) <= o.width)
@@ -3252,8 +3324,8 @@ function statusLine(s, o) {
   const first = clip(row(), o.width, CHARS[c].ell);
   if (!s.focus)
     return [first];
-  const indent = " ".repeat(width(mark) + 1), t = clean(s.focus.title).replace(/\s*\n\s*/g, " / ");
-  return [first, clip([sp(indent), sp(t, "dim")], o.width, CHARS[c].ell)];
+  const indent = " ".repeat(width(mark) + 1);
+  return [first, clip([sp(indent), ...say(s.focus.title.replace(/\s*\n\s*/g, " / "), "dim")], o.width, CHARS[c].ell)];
 }
 function clip(l, w, ell) {
   if (lineWidth(l) <= w)
@@ -3273,7 +3345,7 @@ function clip(l, w, ell) {
 // src/adapters/report-page.ts
 var ESC = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 var esc = (s) => s.replace(/[&<>"']/g, (c) => ESC[c]);
-var data = (v) => JSON.stringify(v).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
+var data = (v) => JSON.stringify(v, (_, x) => typeof x === "string" ? x.replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\p{Cf}]/gu, "") : x).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
 var CSS = String.raw`
 :root{color-scheme:light;
   --bg:#F4F5F8;--surface:#FFFFFF;--sunken:#EFF1F5;--hover:#F6F7FA;
@@ -3558,7 +3630,7 @@ var SVGNS = "http://www.w3.org/2000/svg";
 function add(el, kids) {
   (Array.isArray(kids) ? kids : [kids]).forEach(function (c) {
     if (c === undefined || c === null || c === false || c === "") return;
-    if (Array.isArray(c)) add(el, c); else el.appendChild(typeof c === "string" || typeof c === "number" ? doc.createTextNode(String(c)) : c);
+    if (Array.isArray(c)) add(el, c); else el.appendChild(typeof c === "string" || typeof c === "number" ? doc.createTextNode(T(c)) : c);
   });
 }
 function h(tag, attrs) {
@@ -3567,7 +3639,7 @@ function h(tag, attrs) {
     var v = attrs[k];
     if (v === undefined || v === null || v === false) continue;
     if (k === "class") el.className = v; else if (k === "on") { for (var ev in v) el.addEventListener(ev, v[ev]); }
-    else el.setAttribute(k, v === true ? "" : v);
+    else el.setAttribute(k, v === true ? "" : T(v));
   }
   add(el, kids);
   return el;
@@ -3589,6 +3661,8 @@ function icon(name, cls) {
   return g;
 }
 function byId(xs) { var m = {}; xs.forEach(function (x) { m[x.id] = x; }); return m; }
+// Record text in a sentence of the view is marked as theirs (said.ts): shown in quotes, never as the page's own words.
+function T(x) { return String(x).replace(/\uE000/g, "\u201C").replace(/\uE001/g, "\u201D"); }
 function cap(x) { x = String(x || ""); return x.charAt(0).toUpperCase() + x.slice(1); }
 // A template of words.ts with its values put in: fill gives text; say gives nodes, so a value may be a link.
 function say(t, o) {
@@ -3597,7 +3671,7 @@ function say(t, o) {
     return m && o && o[m[1]] !== undefined ? o[m[1]] : part;
   });
 }
-function fill(t, o) { return say(t, o).map(function (x) { return typeof x === "object" ? x.textContent : String(x); }).join(""); }
+function fill(t, o) { return say(t, o).map(function (x) { return typeof x === "object" ? x.textContent : T(x); }).join(""); }
 function plural(n, w, ws) { return n + " " + (n === 1 ? w : (ws || w + "s")); }
 var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 function when(at) { var d = new Date(at); return d.getUTCDate() + " " + MONTHS[d.getUTCMonth()] + " " + d.toISOString().slice(11, 16); }
@@ -3685,7 +3759,7 @@ function copyBtn(text, label) {
 function clamp(text, n, attrs) {
   var el = h("span", attrs || null, text);
   el.className = ((attrs && attrs["class"]) || "") + " clamp" + n;
-  el.title = text;
+  el.title = T(text);
   el.addEventListener("click", function (ev) { if (ev.target === el) { ev.preventDefault(); ev.stopPropagation(); el.classList.toggle("open"); relayout(); } });
   return el;
 }
@@ -4072,7 +4146,7 @@ function openPath(p) {
   var v = view(p);
   if (!v) return false;
   drKind.textContent = ""; add(drKind, [v.kind + " ", pathEl(p)]);
-  drTitle.textContent = v.title;
+  drTitle.textContent = T(v.title);
   drBody.textContent = "";
   var at = h("div", { id: p }, v.body);
   add(drBody, at); drBody.scrollTop = 0;
@@ -4140,8 +4214,7 @@ follow();
 })();
 `;
 function reportPage(view2) {
-  const title = `${view2.outcome.ask.split(`
-`)[0].slice(0, 120)}: loopkit report`;
+  const title = `${tidy(raw(lines(view2.outcome.ask)[0])).slice(0, 120)}: loopkit report`;
   return [
     "<!doctype html>",
     '<html lang="en">',
@@ -4241,10 +4314,10 @@ var judged = (js, fed = new Set) => {
   return {
     screen: judgementsScreen(js, fed),
     text: js.map((j) => [
-      `${fed.has(j.id) ? asFeedback(judgeName(j)) : judgeName(j)}: ${VERIFIED[counts(j)].word}${j.unpinned ? ` (on ${j.unpinned})` : ""}`,
-      ...findingsOf(j).map((f) => `  ${weight(f.severity)}${f.text}`),
+      `${fed.has(j.id) ? asFeedback(judgeName(j)) : judgeName(j)}: ${VERIFIED[counts(j)].word}${j.unpinned ? ` (on ${quoted(j.unpinned)})` : ""}`,
+      ...findingsOf(j).map((f) => `  ${weight(f.severity)}${quoted(f.text)}`),
       ...j.lines.map((l) => `  ${l.id} ${saysWord(l.says)}`),
-      ...j.extras.map((x) => `  extra: ${x}`)
+      ...j.extras.map((x) => `  extra: ${quoted(x)}`)
     ].join(`
 `)).join(`
 `),
@@ -4260,11 +4333,12 @@ async function runCommand(lk, argv) {
   const at = { ...flags.item && { item: flags.item.at(-1) }, ...flags.iter && { iteration: flags.iter.at(-1) } };
   const out = await command(lk, argv);
   const shown2 = Object.keys(at).length ? lk.at(at).shown(out).catch(() => lk.shown(out)) : lk.shown(out);
-  return shown2.catch((e) => {
+  const o = await shown2.catch((e) => {
     if (JSON.stringify(out).match(STORED))
       throw e;
     return out;
   });
+  return { ...o, text: plain(o.text) };
 }
 async function command(lk, argv) {
   const { words, flags } = parse(argv);
@@ -4299,7 +4373,7 @@ ${USAGE}`, code: 1 };
         return { text: show(o), code: 0, screen: outcomeScreen(o) };
       }
       case "item change": {
-        const reword = Object.fromEntries((flags.reword ?? []).map((r) => {
+        const reword2 = Object.fromEntries((flags.reword ?? []).map((r) => {
           const eq = r.indexOf("=");
           if (eq < 1)
             throw new Error(`--reword takes <id>=<text>, not ${r}`);
@@ -4316,17 +4390,17 @@ ${USAGE}`, code: 1 };
         return pending(await here.changeOutcome({
           add: flags.add,
           remove: flags.remove,
-          reword,
+          reword: reword2,
           ...needs2.length && { needs: Object.fromEntries(needs2) }
         }, one4("why"), flags.decision?.at(-1)));
       }
       case "decide": {
         const d = await here.decide(args[0], args[1], one4("why"));
-        return { text: `${d.id}: ${d.about}: ${d.what}`, code: 0 };
+        return { text: `${d.id}: ${subject(d.about)}: ${quoted(d.what)}`, code: 0 };
       }
       case "iter start": {
         const it = await here.startIteration(args[0], { parents: flags.parent, alternativeTo: flags["alt-of"]?.at(-1) });
-        return { text: `${it.id} ${it.title}`, code: 0 };
+        return { text: `${it.id} ${quoted(it.title)}`, code: 0 };
       }
       case "iter close": {
         const as2 = [flags.done && "done", flags["not-used"] && "not-used"].filter((x) => !!x);
@@ -4342,15 +4416,15 @@ ${USAGE}`, code: 1 };
       }
       case "iter list":
         return {
-          text: (await here.iterations()).map(({ iteration: i, closed, used: used3 }) => `${i.id} ${closed ? closedAs(closed.as) : "open"}${used3 || closed?.as === "not-used" ? "" : `, ${UNUSED}`}: ${i.title}` + (i.parents.length ? ` (under ${i.parents.join(", ")}${i.alternativeTo ? `; alternative to ${i.alternativeTo}` : ""})` : "")).join(`
+          text: (await here.iterations()).map(({ iteration: i, closed, used: used3 }) => `${i.id} ${closed ? closedAs(closed.as) : "open"}${used3 || closed?.as === "not-used" ? "" : `, ${UNUSED}`}: ${quoted(i.title)}` + (i.parents.length ? ` (under ${i.parents.join(", ")}${i.alternativeTo ? `; alternative to ${i.alternativeTo}` : ""})` : "")).join(`
 `),
           code: 0,
           screen: await here.screen("iterations")
         };
       case "evidence add": {
         const e = await here.addEvidence(args[0], flags.note && one4("note"));
-        const from = e.provenance === undefined ? "" : `; provenance ${e.provenance === "unchecked" ? "unchecked" : e.provenance.source}`;
-        return { text: `${e.id}: ${e.what} ${e.address} at ${e.version ?? e.hash}${from}`, code: 0 };
+        const from = e.provenance === undefined ? "" : `; provenance ${e.provenance === "unchecked" ? "unchecked" : quoted(e.provenance.source)}`;
+        return { text: `${e.id}: ${quoted(e.what)} ${quoted(e.address)} at ${e.version === undefined ? e.hash : quoted(e.version)}${from}`, code: 0 };
       }
       case "check": {
         const js = await here.check();
@@ -4385,8 +4459,8 @@ ${USAGE}`, code: 1 };
       case "show":
         return { ...await here.open(args[0]), code: 0 };
       case "brief": {
-        const text = await here.brief();
-        return (await here.focus()).item ? { text, code: 0, screen: await here.screen("brief") } : { text, code: 0 };
+        const text2 = await here.brief();
+        return (await here.focus()).item ? { text: text2, code: 0, screen: await here.screen("brief") } : { text: text2, code: 0 };
       }
       case "report": {
         if ([flags.html, flags.summary, flags.json].filter(Boolean).length > 1)
@@ -4464,7 +4538,7 @@ function gitArtifacts(proc, provenance) {
       throw new Error(`git ${args.find((a) => !a.startsWith("-") && !a.includes("="))}: ${r.stderr.trim()}`);
     return r.stdout;
   };
-  const lines = (z) => z.split("\x00").filter(Boolean);
+  const lines2 = (z) => z.split("\x00").filter(Boolean);
   let repo;
   const where2 = () => repo ??= (async () => {
     const [top, prefix, dir] = (await git(["rev-parse", "--show-toplevel", "--show-prefix", "--absolute-git-dir"])).split(`
@@ -4475,16 +4549,16 @@ function gitArtifacts(proc, provenance) {
     return { top: real.stdout.trim(), prefix, dir };
   })();
   const fromTop = (prefix, path) => {
-    const parts = [];
+    const parts2 = [];
     for (const p of (prefix + path).split("/")) {
       if (!p || p === ".")
         continue;
       if (p !== "..")
-        parts.push(p);
-      else if (!parts.pop())
+        parts2.push(p);
+      else if (!parts2.pop())
         throw new Error(`${path} is outside the worktree`);
     }
-    return parts.join("/");
+    return parts2.join("/");
   };
   const tree = async () => {
     const file = `${(await where2()).dir}/loopkit-index-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
@@ -4533,7 +4607,7 @@ function gitArtifacts(proc, provenance) {
     return { text: r.stdout, hash: f.hash };
   };
   const status = async () => {
-    const out = [], entries = lines(await git(["status", "--porcelain", "-z", "--untracked-files=all"]));
+    const out = [], entries = lines2(await git(["status", "--porcelain", "-z", "--untracked-files=all"]));
     for (let i = 0;i < entries.length; i++) {
       out.push(entries[i].slice(3));
       if (/[RC]/.test(entries[i].slice(0, 2)) && i + 1 < entries.length)
@@ -4566,14 +4640,14 @@ function gitArtifacts(proc, provenance) {
       throw new Error(`${address} is a folder; name a file, or use tree:`);
     return { what: "file", hash: (await git(["hash-object", ...keep ? ["-w"] : [], "--", abs])).trim(), address: path };
   };
-  const text = async (address, f) => {
+  const text2 = async (address, f) => {
     if (f.what === "commit")
       return git(["show", "--stat", "--patch", f.hash]);
     if (f.what === "link")
       return address;
     if (f.what === "file")
       return git(["cat-file", "blob", f.hash]);
-    const untracked = lines(await git(["ls-files", "-z", "--others", "--exclude-standard", "--full-name", ":/"]));
+    const untracked = lines2(await git(["ls-files", "-z", "--others", "--exclude-standard", "--full-name", ":/"]));
     return await git(["diff", "--stat", "--patch", await base(), f.hash]) + (untracked.length ? `
 untracked files:
 ${untracked.join(`
@@ -4590,12 +4664,12 @@ ${untracked.join(`
       const f = await find(address, false, true);
       if (!f)
         throw new Error(`nothing at ${address}`);
-      const t = await text(address, f);
+      const t = await text2(address, f);
       return t.length <= maxChars ? t : `${t.slice(0, maxChars)}
 [cut at ${maxChars} of ${t.length} characters]`;
     },
     async changed() {
-      const since = lines(await git(["diff", "--name-only", "-z", await base(), "HEAD"]));
+      const since = lines2(await git(["diff", "--name-only", "-z", await base(), "HEAD"]));
       return [...new Set([...await status(), ...since])].sort();
     },
     async whole() {
@@ -4659,8 +4733,8 @@ ${untracked.join(`
         }
       };
     },
-    async write(path, text2) {
-      const r = await proc.run(["sh", "-c", 'mkdir -p "$(dirname "$1")" && cat > "$1"', "sh", path], { input: text2 });
+    async write(path, text3) {
+      const r = await proc.run(["sh", "-c", 'mkdir -p "$(dirname "$1")" && cat > "$1"', "sh", path], { input: text3 });
       if (r.code !== 0)
         throw new Error(`cannot write ${path}: ${r.stderr.trim()}`);
     }
@@ -4687,7 +4761,7 @@ function factsOf2(note) {
     const a = s?.agent_id;
     return { id, ...typeof a?.tool === "string" && { tool: a.tool }, ...typeof a?.model === "string" && { model: a.model } };
   });
-  const lines = [];
+  const lines2 = [];
   let file = "";
   for (const l of cut < 0 ? [] : all.slice(0, cut)) {
     if (!l.startsWith(" ")) {
@@ -4696,11 +4770,11 @@ function factsOf2(note) {
     }
     const [id, ...ranges] = l.trim().split(/\s+/);
     if (id?.includes("::"))
-      lines.push(`${file} ${id} ${ranges.join(" ")}`);
+      lines2.push(`${file} ${id} ${ranges.join(" ")}`);
   }
   const humans = Object.keys(obj(json.humans)).length;
-  const wrote = sessions.length || lines.length ? "agent" : humans ? "human" : undefined;
-  return wrote && { note: JSON.stringify({ sessions, lines, humans }), wrote };
+  const wrote = sessions.length || lines2.length ? "agent" : humans ? "human" : undefined;
+  return wrote && { note: JSON.stringify({ sessions, lines: lines2, humans }), wrote };
 }
 async function noteFor(proc, commit, wait = (ms) => new Promise((r) => setTimeout(r, ms)), now = () => Date.now()) {
   for (let tries = 0;; tries++) {
@@ -4757,7 +4831,7 @@ var check = {
     const v = !read2 ? { status: "unchecked", findings: [`${row.name}: no reader for the tool ${s.tool}`] } : verdict(s, await ports.proc.run(s.run, { timeoutMs: s.timeoutMs ?? TIMEOUT_MS }), read2);
     return {
       status: v.status,
-      findings: findingsOf(v),
+      findings: v.findings.map((f) => typeof f === "string" ? { text: f } : f),
       evidence: [{ what: "tree", address: w.address, hash: w.hash }],
       ...w.unpinned !== undefined && { unpinned: w.unpinned },
       ...read2?.unnamed && { unnamed: true }
@@ -4790,27 +4864,27 @@ var review = {
   judge: "model",
   needs: () => ["store", "vcs", "model"],
   async sees(ports, { records, iteration: on }, row) {
-    const ids = await Promise.all(evidenceUnder(records, on).filter((e) => e.what !== "tree").map(async (e) => {
-      const now = e.version === undefined ? await ports.artifacts.hash(e.address).catch(() => null) : e.hash;
-      return now === e.hash ? e.id : { what: e.what, address: e.address, hash: now ?? "" };
+    const ids = await Promise.all(evidenceUnder(records, on).filter((e) => raw(e.what) !== "tree").map(async (e) => {
+      const now = e.version === undefined ? await ports.artifacts.hash(raw(e.address)).catch(() => null) : e.hash;
+      return now === e.hash ? e.id : { what: raw(e.what), address: raw(e.address), hash: now ?? "" };
     }));
     const last = records.findLastIndex((r) => r.kind === "judgement" && r.iteration === on && r.judge.kind === "model" && rowName(r) === row.name);
-    const o = current(records), parts = partsOf(records, on), at = (id) => records.findIndex((r) => r.id === id);
-    const newer = last >= 0 && (o.lines.some((l) => at(l.set) > last) || records.slice(last + 1).some((r) => r.kind === "decision" && [r.about, ...r.links].some((x) => parts.has(x))));
+    const o = current(records), parts2 = partsOf(records, on), at = (id) => records.findIndex((r) => r.id === id);
+    const newer = last >= 0 && (o.lines.some((l) => at(l.set) > last) || records.slice(last + 1).some((r) => r.kind === "decision" && [raw(r.about), ...r.links].some((x) => parts2.has(x))));
     return newer ? [...ids, o.id] : ids;
   },
   async run(ports, { records, iteration: on }) {
     const o = current(records);
     const pos = new Map(records.map((r, i) => [r.id, i]));
-    const evidence2 = evidenceUnder(records, on).filter((e) => e.what !== "tree").sort((a, b) => Number(b.version !== undefined) - Number(a.version !== undefined) || pos.get(b.id) - pos.get(a.id));
+    const evidence2 = evidenceUnder(records, on).filter((e) => raw(e.what) !== "tree").sort((a, b) => Number(b.version !== undefined) - Number(a.version !== undefined) || pos.get(b.id) - pos.get(a.id));
     const sent = [];
-    const unchecked2 = (text) => ({ status: "unchecked", findings: [{ text }] });
+    const unchecked2 = (text2) => ({ status: "unchecked", findings: [{ text: text2 }] });
     let v;
     if (!evidence2.length)
       v = unchecked2("nothing to review");
     else {
       try {
-        const read2 = await Promise.all(evidence2.map((e) => ports.artifacts.read(e.address, REVIEW_CHARS).catch((x) => `(cannot be read: ${x.message})`)));
+        const read2 = await Promise.all(evidence2.map((e) => ports.artifacts.read(raw(e.address), REVIEW_CHARS).catch((x) => `(cannot be read: ${x.message})`)));
         const sizes = shares(read2, REVIEW_CHARS);
         const texts = evidence2.map((e, i) => ({
           e,
@@ -4820,9 +4894,9 @@ ${cutNote(sizes[i], read2[i].length)}` : read2[i],
         }));
         sent.push(...evidence2.map((e) => e.id));
         const title = records.find((r2) => r2.kind === "iteration" && r2.id === on).title;
-        const parts = partsOf(records, on);
-        const decisions = records.filter((r2) => r2.kind === "decision" && [r2.about, ...r2.links].some((x) => parts.has(x)));
-        const a = await ports.model.ask(reviewPrompt(o, title, decisions, texts));
+        const parts2 = partsOf(records, on);
+        const decisions = records.filter((r2) => r2.kind === "decision" && [raw(r2.about), ...r2.links].some((x) => parts2.has(x)));
+        const a = await ports.model.ask(reviewPrompt(o, raw(title), decisions, texts));
         const r = readReview(a.text, o);
         v = { ...r, ...a.costUsd !== undefined && { costUsd: a.costUsd } };
       } catch (e) {
@@ -4844,12 +4918,12 @@ ${r.stderr}`;
     return { status: "unchecked", findings: ["bun test collected no tests"] };
   if (r.code === 0)
     return /^\s*[1-9]\d* pass/m.test(out) ? { status: "clean", findings: [] } : { status: "unchecked", findings: ["bun test exited 0 with no passing test reported"] };
-  const lines = out.split(`
+  const lines2 = out.split(`
 `).map((l) => l.trim()).filter(Boolean);
-  const fails = [...new Set(lines.filter((l) => l.startsWith("(fail)")).map((l) => l.replace(/\s*\[[\d.]+m?s\]$/, "")))];
+  const fails = [...new Set(lines2.filter((l) => l.startsWith("(fail)")).map((l) => l.replace(/\s*\[[\d.]+m?s\]$/, "")))];
   if (fails.length)
     return { status: "findings", findings: fails };
-  return { status: "unchecked", findings: [`bun test exited ${r.code} with no (fail) line`, ...lines.slice(-5)] };
+  return { status: "unchecked", findings: [`bun test exited ${r.code} with no (fail) line`, ...lines2.slice(-5)] };
 };
 var exitCode = Object.assign((r) => r.code === 0 ? { status: "clean", findings: [] } : { status: "findings", findings: [`exited ${r.code}`, ...`${r.stdout}
 ${r.stderr}`.split(`
@@ -4899,7 +4973,7 @@ function answer(stdout) {
       throw new Error(`model output has no result: ${short2(stdout)}`);
     return { text: one4.result, ...typeof one4.total_cost_usd === "number" && { costUsd: one4.total_cost_usd } };
   }
-  let text;
+  let text2;
   for (const line of stdout.split(`
 `)) {
     let e;
@@ -4913,11 +4987,11 @@ function answer(stdout) {
     if (e.type === "turn.failed" || e.type === "error")
       throw new Error(`model error: ${e.error?.message ?? e.message ?? e.type}`);
     if (e.type === "item.completed" && e.item?.type === "agent_message" && typeof e.item.text === "string")
-      text = e.item.text;
+      text2 = e.item.text;
   }
-  if (text === undefined)
+  if (text2 === undefined)
     throw new Error(`model output is not the JSON expected: ${short2(stdout) || "(empty)"}`);
-  return { text };
+  return { text: text2 };
 }
 function agentCliModel(proc, argv) {
   const configured = async (given) => {
@@ -4999,6 +5073,7 @@ export {
   exports_words as words,
   view,
   used,
+  unreadable,
   unaccepted,
   trace,
   toolConnectors,
@@ -5046,6 +5121,8 @@ export {
   STYLES,
   STANDING,
   PATH,
+  NAME,
+  MODULE_NAME,
   JUDGES,
   ID,
   ERROR,

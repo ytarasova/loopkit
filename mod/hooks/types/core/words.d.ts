@@ -1,4 +1,6 @@
 import { type Judgement } from "./records";
+import { type Said } from "./said";
+export { quoted } from "./said";
 /**
  * The one builder of every `loopkit …` command a person may run or copy, on any surface (security review, Task 10c).
  * Its words are code; each value put in it must be a checked token (a stored id, a path, a line's id, an outcome
@@ -8,11 +10,6 @@ import { type Judgement } from "./records";
 export declare const run: (words: TemplateStringsArray, ...values: string[]) => string | undefined;
 /** A command in a sentence: the command, or the words that say its record text is malformed and there is none. */
 export declare const said: (command: string | undefined) => string;
-/**
- * Text an agent or a person wrote, as loopkit shows it: in quotes, so it never reads as loopkit's own words, with
- * control characters and line breaks made spaces. It is always shown on its own line, never beside a command.
- */
-export declare const quoted: (text: string) => string;
 /** A status as shown: its word and its mark (with an ascii mark for terminals without the glyphs). */
 export type Shown = {
     word: string;
@@ -105,7 +102,7 @@ export declare const findings: (n: number) => string;
 export declare const NOT_VERIFIED = "not verified";
 /** What a judgement says when it could not judge (its tool missing, the model failing, nothing to read): a word that fits every judge, a review included. The stored status stays `unchecked`. */
 export declare const NO_VERDICT = "no verdict";
-export declare const plainReason: (text: string) => string;
+export declare const plainReason: (text: Said) => Said;
 /** A judgement of a working blueprint a person has not accepted: feedback that counts for nothing (§8.15). */
 export declare const NOT_ACCEPTED = "not yet accepted";
 /** Why a model module gives no verdict before any blueprint is accepted: the model is the accepted blueprint's alone. */
@@ -183,7 +180,7 @@ export declare const sinceFirst: (isDone: boolean) => "from the start of work to
  */
 export declare const costSaid: (ws: {
     usd: number;
-    by: string;
+    by: Said;
     byKind: string;
 }[], person?: string) => string;
 export declare const ERROR = "error (see /loopkit report)";
@@ -200,7 +197,7 @@ export declare const left: (ms: number) => string;
 /** A done-when line only a person's judgement delivers, as the outcome shows it. */
 export declare const NEEDS_PERSON = "needs a person";
 /** A line a model says is delivered that only a person's judgement delivers, for Needs you, with the command that answers it. */
-export declare const waitsOnPerson: (line: string, text: string) => string;
+export declare const waitsOnPerson: (line: string, text: Said) => string;
 /** Dollars as a person reads them: "$1,302.32". */
 export declare const usd: (n: number) => string;
 /** A record's time as a person reads it, in UTC: "2 Dec 01:31". */
@@ -208,8 +205,8 @@ export declare const when: (at: string) => string;
 /** A removed charge in plain words: the charge, why, by whom, when. */
 export declare const removedCharge: (w: {
     usd: number;
-    why: string;
-    by: string;
+    why: Said;
+    by: Said;
     at: string;
 }) => string;
 /** A turn charged over the limit, for Needs you. */
@@ -219,22 +216,28 @@ export declare const overLimit: (charged: number, limit: number) => string;
  * " about blueprint" for 1.k1 about the blueprint. The one place a decision names what it is about.
  */
 export declare const aboutPart: (id: string, about: string) => string;
+/**
+ * What a decision is about, as shown: a record, a path, a line or a standing subject as it is (each a checked token);
+ * a subject in words, quoted as theirs.
+ */
+export declare const subject: (about: Said) => string;
 /** A decision as the brief and the report list it: its path, what it is about where the path does not say, why, by whom. */
 export declare const decisionLine: (d: {
     id: string;
-    about: string;
-    what: string;
-    why?: string;
+    about: Said;
+    what: Said;
+    why?: Said;
     by: {
-        name: string;
+        name: Said;
     };
 }) => string;
 /**
  * A decision about a standing subject (the blueprint, the store, who is a person, who approves) by anyone but a person,
- * for Needs you: the command the owner answers it with comes before its text, which may be cut. One that accepts the
- * blueprint is answered by the command that accepts it: confirming the decision would accept nothing.
+ * for Needs you: the command the owner answers it with comes first, alone on its line, since the line may be cut; who
+ * decided and what, quoted as theirs, on the line under it. One that accepts the blueprint is answered by the command
+ * that accepts it: confirming the decision would accept nothing.
  */
-export declare const agentDecision: (id: string, by: string, about: string, what: string) => string;
+export declare const agentDecision: (id: string, by: Said, about: Said, what: Said) => string;
 /** The subject a decision about the blueprint names; old records say "floor" (records.ts subjectOf reads it as this). */
 export declare const SUBJECT = "blueprint";
 export declare const BLUEPRINT_CHANGED: string;
@@ -307,19 +310,19 @@ export declare const SEVERITY: {
 export declare const weight: (severity?: string) => string;
 /** What the worker is told when a row's findings change: the row, then each finding with its weight. */
 export declare const deliverFindings: (row: string, fs: {
-    text: string;
+    text: Said;
     severity?: string;
 }[]) => string;
 /** What the worker is told when a row with findings judges clean. */
 export declare const cleanAgain: (row: string) => string;
 /** What the orchestrator is told: whose work (the iteration, by its path and title) and which row is clean again. */
-export declare const cleanAgainAt: (iteration: string, title: string, row: string) => string;
+export declare const cleanAgainAt: (iteration: string, title: Said | undefined, row: string) => string;
 /** What the worker is told when a row could not judge, for a reason not given last time. */
-export declare const deliverUnchecked: (row: string, why: string[]) => string;
+export declare const deliverUnchecked: (row: string, why: Said[]) => string;
 /** A finding the row's angle addresses to the person, with its tag. */
 export declare const deliverToPerson: (row: string, f: {
-    text: string;
-    tag?: string;
+    text: Said;
+    tag?: Said;
 }) => string;
 /** A trigger a row lists that no host in use fires, as doctor marks it. */
 export declare const NO_HOST = "fired by no host here";
@@ -418,8 +421,8 @@ export declare const shortHash: (h: string) => string;
 /** Each kind of Needs you item, in fields and as its sentence. */
 export declare const NEED: {
     approve: (version: string) => Need;
-    person: (line: string, text: string) => Need;
-    decision: (id: string, by: string, about: string, what: string) => Need;
+    person: (line: string, text: Said) => Need;
+    decision: (id: string, by: Said, about: Said, what: Said) => Need;
     lost: (hash: string, judges: (typeof LOST_JUDGES)[keyof typeof LOST_JUDGES]) => Need;
     differs: (what: string, hash: string, accepted?: {
         item: string;
@@ -433,13 +436,16 @@ export declare const NEED: {
  * An iteration's title as a phrase names it: the part before its first ": " ("Task 18" of "Task 18: 'required
  * checks' replaces ..."), or the whole title when it has none or that part is long.
  */
-export declare const shortTitle: (title: string) => string;
-/** Who found a piece of unasked work, in words, for Off course: "found by the model review of Task 18" (owner, Task 19). */
-export declare const foundBy: (j: Pick<Judgement, "judge">, iterationTitle: string) => string;
+export declare const shortTitle: (title: Said) => Said;
+/**
+ * Who found a piece of unasked work, in words, for Off course: "found by the model review of Task 18" (owner, Task 19),
+ * the iteration by its short title, quoted, or by its path when it has none.
+ */
+export declare const foundBy: (j: Pick<Judgement, "judge" | "iteration">, iterationTitle?: Said) => string;
 /** Work judged while it could still change (uncommitted, say), for Look again. */
-export declare const judgedMoving: (judge: string, why: string) => string;
+export declare const judgedMoving: (judge: string, why: Said) => string;
 /** Evidence whose author is in doubt, for Look again. */
-export declare const authorInDoubt: (address: string) => string;
+export declare const authorInDoubt: (address: Said) => string;
 /**
  * Every sentence and label the report page shows of its own, so the page writes none (Task 10c review). `{x}` marks
  * where the page puts a value.

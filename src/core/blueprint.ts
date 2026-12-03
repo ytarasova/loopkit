@@ -3,7 +3,8 @@ import { acceptBlueprint, SUBJECT, blueprintChange, styleIdle } from "./words";
 import type { Row, Trigger } from "./module";
 import { paths } from "./paths";
 import type { Artifacts, Store } from "./ports";
-import { subjectOf, type Decision, type LkRecord } from "./records";
+import { MODULE_NAME, subjectOf, type Decision, type LkRecord } from "./records";
+import { raw } from "./said";
 import type { Style } from "./style";
 
 /**
@@ -15,6 +16,8 @@ export type Blueprint = { rows: Row[]; refused: { name: string; why: string }[];
 
 /** The name a judgement on the blueprint itself takes, when no row can be told apart: the blueprint unreadable or unread. */
 export const BLUEPRINT_ROW = "blueprint";
+/** Why a module of another name is refused. */
+const NAMED = "a module's name is letters, digits and - . _, at most 64";
 const MODES = ["off", "observe", "enforce"];
 /** When a check row runs unless it says otherwise; a refused row is judged on the same. */
 export const CHECK_ON: Trigger[] = [{ on: "turn-end" }, { on: "close" }];
@@ -107,6 +110,10 @@ export function activeBlueprint(config: { text: string; hash: string } | null, s
       rows = rows.map(r => merged.includes(r) ? { ...r, on: [...r.on, ...on.filter(t => !r.on.some(o => o.on === t.on))] } : r);
     });
   }
+  // A judgement carries its module's name, which is shown as loopkit's word, so a name of another shape (a space, a mark
+  // a command or Markdown acts on) is refused, never recorded (Task 10d; records.ts MODULE_NAME reads it so).
+  for (const r of rows.filter(r => !MODULE_NAME.test(r.name))) refused.push({ name: r.name, why: `${r.name}: ${NAMED}` });
+  rows = rows.filter(r => MODULE_NAME.test(r.name));
   return { rows, refused, hash: config.hash, ...(idle.length && { idle }), ...(c.model.argv.length && { model: c.model }) };
 }
 
@@ -131,9 +138,9 @@ export type Accepted = { hash: string; at: string; path: string };
 /** A work item's blueprint acceptances, oldest first: each person's decision about the blueprint saying accept:<hash>. */
 export function acceptancesOf(records: LkRecord[]): Accepted[] {
   const accepts = records.filter((r): r is Decision => r.kind === "decision" && r.by.kind === "person" && subjectOf(r.about) === SUBJECT
-    && r.what.startsWith(acceptBlueprint("")));
+    && raw(r.what).startsWith(acceptBlueprint("")));
   const p = accepts.length ? paths(records) : new Map<string, string>();
-  return accepts.map(d => ({ hash: d.what.slice(acceptBlueprint("").length), at: d.at, path: p.get(d.id) ?? d.id }));
+  return accepts.map(d => ({ hash: raw(d.what).slice(acceptBlueprint("").length), at: d.at, path: p.get(d.id) ?? d.id }));
 }
 /**
  * The repo's blueprint acceptances, per work item: the store keeps each item's by its latest write, so a firing reads the

@@ -7,10 +7,11 @@ import { capped, MAX_FINDINGS, same, TIMEOUT_MS } from "./judge";
 import { JUDGES, type Finding, type Fired, type JudgeKind, type Module, type Result, type Row, type Scope, type Seen, type Trigger } from "./module";
 import type { Focus, Ports } from "./ports";
 import { NO_ACCEPTED_MODEL, noKind, wouldRun } from "./words";
-import { alike, append, BASE, baselines, findingsOf, rowName, blueprintOf, type Actor, type Draft, type Evidence, type Judgement, type LkRecord } from "./records";
+import { raw } from "./said";
+import { alike, append, BASE, baselines, findingsOf, MODULE_NAME, rowName, blueprintOf, type Writer, type Draft, type Evidence, type Judgement, type LkRecord } from "./records";
 
 // Judgements are recorded by loopkit, from what the module returned; a person's, in the person's name.
-const LOOPKIT: Actor = { kind: "loopkit", name: "loopkit" };
+const LOOPKIT: Writer = { kind: "loopkit", name: "loopkit" };
 
 export type { Delivery };
 /**
@@ -31,7 +32,7 @@ const answers = (t: Trigger, fired: Fired) => t.on === fired.on
  * Whether a fired trigger engages a row: it is not off; a row judged as a person runs only when a person asks for it;
  * `ask` takes the rows asked for (all, when it names none); any other trigger, the rows whose triggers answer it.
  */
-function engages({ row, module }: Picked, fired: Fired, actor: Actor): boolean {
+function engages({ row, module }: Picked, fired: Fired, actor: Writer): boolean {
   if (row.mode === "off" || (module?.judge === "person" && !(fired.on === "ask" && actor.kind === "person"))) return false;
   if (fired.on !== "ask") return row.on.some(t => answers(t, fired));
   const a = fired.asked;
@@ -92,9 +93,13 @@ export async function fire(ports: Ports, where: Focus, fired: Fired): Promise<Fi
   const vcs = await needs(connectors, ["vcs"]);
   const a = fired.asked;
   // A working blueprint's module (observe) is never one a person answers: a person's review answers the blueprint in use.
+  // Refusals, one a name: a name a judgement cannot carry (records.ts MODULE_NAME) is refused under the blueprint's own, and
+  // two refusals of one name are one, their reasons joined: one run of a name a firing (`turn`).
+  const refusals = (f: Blueprint) => [...f.refused.reduce((m, r) => { const n = MODULE_NAME.test(r.name) ? r.name : BLUEPRINT_ROW;
+    return m.set(n, m.has(n) ? `${m.get(n)}; ${r.why}` : r.why); }, new Map<string, string>())];
   const picked = (f: Blueprint, observe?: true): Picked[] => [
     ...f.rows.map((row): Picked => ({ row: a?.with ? { ...row, with: { ...row.with, ...a.with } } : row, module: ports.modules.find(m => m.name === (a?.as ?? row.uses)) })),
-    ...f.refused.map((r): Picked => ({ row: { name: r.name, uses: "check", on: CHECK_ON, mode: observe ? "observe" : "enforce" }, refused: r.why })),
+    ...refusals(f).map(([name, why]): Picked => ({ row: { name, uses: "check", on: CHECK_ON, mode: observe ? "observe" : "enforce" }, refused: why })),
   ].map(p => observe ? { ...p, observe } : p).filter(p => engages(p, fired, ports.actor) && !(p.observe && p.module?.judge === "person"));
   const u = vcs ? undefined : await used(ports.artifacts, acceptancesIn(ports.store), ports.styles);
   const f = u ? activeBlueprint(u.config, ports.styles) : unread(`cannot check: ${vcs}`);
@@ -164,7 +169,7 @@ async function run(ports: Ports, x: Run, picked: Picked[]): Promise<Fire> {
     model: { ask: p => ports.model.ask(p, x.model ?? { argv: [] }) } };   // the model the firing gave (`under`), none when it names none
   const scope: Scope = { item: x.item, iteration: on, records, changed: x.changed, fired };
   const known = (s: Seen) => typeof s === "string" ? s : records.find((r): r is Evidence => r.kind === "evidence" && r.iteration === on
-    && r.what === s.what && r.address === s.address && r.hash === s.hash)?.id;
+    && raw(r.what) === s.what && raw(r.address) === s.address && r.hash === s.hash)?.id;
   // A module's sees and run, together, bounded by the row's timeoutMs (else TIMEOUT_MS) when the ports give a timer.
   const bounded = async <T>(row: Row, work: () => Promise<T>): Promise<T> => {
     const ms = typeof row.with?.timeoutMs === "number" ? row.with.timeoutMs : TIMEOUT_MS, d = ports.deadline?.(ms);
@@ -183,19 +188,19 @@ async function run(ports: Ports, x: Run, picked: Picked[]): Promise<Fire> {
     if (r.unnamed) return r;
     const b = await (opened ??= ports.artifacts.baseline().catch(() => null));
     if (!b) return r;
-    const tree = records.flatMap(e => e.kind === "evidence" && e.address === BASE && e.hash === b.hash ? [e.id] : []);
+    const tree = records.flatMap(e => e.kind === "evidence" && raw(e.address) === BASE && e.hash === b.hash ? [e.id] : []);
     const stood = records.findLast((j): j is Judgement => j.kind === "judgement" && base.has(j.id) && rowName(j) === row.name
       && blueprintOf(j) === hash && j.evidence.some(e => tree.includes(e)));
-    let was = stood?.status === "findings" ? findingsOf(stood) : [];
+    let was = stood?.status === "findings" ? findingsOf(stood).map(f => raw(f.text)) : [];
     if (!stood) {
       const start = ports.now().getTime();
       const there: Ports = { ...guarded, proc: b.proc, artifacts: { ...guarded.artifacts, whole: async () => ({ address: BASE, hash: b.hash }) } };
       const br = await bounded(row, () => module.run(there, scope, row)).catch((e: Error) => unchecked(`${row.name}: on the base: ${e.message}`));
       results.push({ row, kind: "check", result: { ...br, evidence: [{ what: "tree", address: BASE, hash: b.hash, version: b.hash }] },
         ms: ports.now().getTime() - start, base: true });
-      was = br.status === "findings" ? br.findings : [];
+      was = br.status === "findings" ? br.findings.map(f => f.text) : [];
     }
-    const texts = new Set(capped(was.map(f => f.text)));
+    const texts = new Set(capped(was));
     return { ...r, findings: r.findings.map(f => texts.has(capped([f.text])[0]!) ? { ...f, severity: "pre-existing" as const } : f) };
   };
   for (const { row, module, refused } of picked) {
@@ -209,7 +214,7 @@ async function run(ports: Ports, x: Run, picked: Picked[]): Promise<Fire> {
       // after a row has run since, so it is again the iteration's latest word on the blueprint.
       const ran = row.name === BLUEPRINT_ROW && last && records.some(r => r.kind === "judgement" && r.iteration === on && r.judge.kind === "check"
         && r.evidence.length > 0 && r.at > last.at);
-      if (last?.status === "unchecked" && same(findingsOf(last).map(f => f.text), capped([refused])) && !ran) standing.push(last);
+      if (last?.status === "unchecked" && same(findingsOf(last).map(f => raw(f.text)), capped([refused])) && !ran) standing.push(last);
       else done(unchecked(refused));
       continue;
     }
@@ -236,7 +241,7 @@ async function run(ports: Ports, x: Run, picked: Picked[]): Promise<Fire> {
   // Evidence a result names that is not stored yet is stored once, before the judgements; a judgement names it by its
   // index among the new ones until the ids are given.
   const byOf = (kind: JudgeKind) => kind === "person" ? ports.actor : LOOPKIT;
-  const news: { key: string; seen: Exclude<Seen, string>; by: Actor }[] = [];
+  const news: { key: string; seen: Exclude<Seen, string>; by: Writer }[] = [];
   const refs = results.map(({ kind, result }) => result.evidence.map(s => {
     if (typeof s === "string") return s;
     const id = known(s), key = JSON.stringify(s);

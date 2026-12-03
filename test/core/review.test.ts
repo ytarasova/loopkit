@@ -2,7 +2,8 @@ import { expect, test } from "bun:test";
 import { agentCliModel } from "../../src/adapters/model-agent-cli";
 import { runCommand } from "../../src/core/commands";
 import type { Proc, ProcResult } from "../../src/core/ports";
-import { kit, says } from "../support/kit";
+import { kit, says, unsaid } from "../support/kit";
+import { heard as S, plain } from "../../src/core/said";
 
 const reviewed = async (lines = ["one"]) => {
   const k = kit();
@@ -20,7 +21,7 @@ test("modelReview: a contradicted line and unasked work become findings and extr
   const j = await k.lk.modelReview();
   expect(j.status).toBe("findings");
   expect(j.findings.join("\n")).toContain("d2");
-  expect(j.extras).toEqual(["a dark mode"]);
+  expect(unsaid(j.extras)).toEqual(["a dark mode"]);
   expect(j.by.kind).toBe("loopkit");
 });
 test("modelReview: an answer that is not the JSON asked for, or names an unknown line, is unchecked", async () => {   // Review Focus
@@ -148,7 +149,7 @@ test("iter close: with no evidence a person's clean judgement does not close it"
   const r = await k.lk.closeIteration("done", "x");
   expect(r.closed).toBeUndefined();
   // The root also names each line not delivered (Task 8): the person's judged nothing, so d1 is out of date.
-  expect(r.findings).toEqual(["review (not verified: no verdict): nothing to review", "d1: out of date: the review saw no evidence"]);
+  expect(r.findings.map(plain)).toEqual(["review (not verified: no verdict): “nothing to review”", "d1: out of date: the review saw no evidence"]);
 });
 test("iter close: a check in findings keeps it open whatever the reviews say", async () => {
   const { k } = await reviewed();
@@ -164,8 +165,8 @@ test("iter close: a check in findings keeps it open whatever the reviews say", a
 test("review: a model and a person judgement on uncommitted changes say so", async () => {
   const { k } = await reviewed();
   k.world.unpinned = "uncommitted changes";
-  expect((await k.lk.modelReview()).unpinned).toBe("uncommitted changes");
-  expect((await k.person.personReview([], ["d1"])).unpinned).toBe("uncommitted changes");
+  expect(unsaid((await k.lk.modelReview()).unpinned)).toBe("uncommitted changes");
+  expect(unsaid((await k.person.personReview([], ["d1"])).unpinned)).toBe("uncommitted changes");
 });
 test("iter close: closing as not-used runs no judge", async () => {
   const { k } = await reviewed();
@@ -300,7 +301,7 @@ test("iter close: a close that loses a race with a second writer is refused, and
   const { createLoopkit } = await import("../../src/core/index");
   const racing = { ...k.store, async append(item: string, rs: Parameters<typeof k.store.append>[1]) {
     const c = rs.find(r => r.kind === "close");
-    if (c) await k.store.append(item, [{ ...c, id: "c-first-0", why: "the other writer" }]);
+    if (c) await k.store.append(item, [{ ...c, id: "c-first-0", why: S("the other writer") }]);
     return k.store.append(item, rs);
   } };
   const lk = createLoopkit({ store: racing, artifacts: k.artifacts, proc: k.proc, model: { ask: async () => ({ text: "" }) },

@@ -1,37 +1,40 @@
 import type { Finding, JudgeKind } from "./module";
 import type { Ports } from "./ports";
+import { type Said, type Unsaid } from "./said";
 /** A path: 1, 1.12, 1.12.e20.k1, o1, o1.k1, d7, d7.k1 (paths.ts derives them; defined here, where records are checked). */
 export declare const PATH: RegExp;
 export type Actor = {
     kind: "agent" | "person" | "loopkit";
-    name: string;
+    name: Said;
     model?: string;
     session?: string;
 };
+/** Who writes a record, as the CLI and the mod know them: an actor before it is read. */
+export type Writer = Unsaid<Actor>;
 type Base = {
     id: string;
     at: string;
     by: Actor;
-    why?: string;
+    why?: Said;
     links: string[];
 };
 export type Line = {
     id: string;
-    text: string;
+    text: Said;
     set: string;
     needs?: "person";
 };
 export type Outcome = Base & {
     kind: "outcome";
     item: string;
-    ask: string;
+    ask: Said;
     lines: Line[];
     approved: boolean;
 };
 export type Iteration = Base & {
     kind: "iteration";
     item: string;
-    title: string;
+    title: Said;
     parents: string[];
     alternativeTo?: string;
 };
@@ -43,19 +46,24 @@ export type Close = Base & {
 export type Evidence = Base & {
     kind: "evidence";
     iteration: string;
-    what: string;
-    address: string;
+    what: Said;
+    address: Said;
     hash: string;
-    version?: string;
+    version?: Said;
     provenance?: {
-        source: string;
-        note: string;
+        source: Said;
+        note: Said;
         wrote?: "agent" | "human";
     } | "unchecked";
 };
 export type Says = {
     id: string;
     says: "delivered" | "not-yet" | "contradicted";
+};
+/** A finding as read: its text and tag are theirs. */
+export type ReadFinding = Omit<Finding, "text" | "tag"> & {
+    text: Said;
+    tag?: Said;
 };
 export type Judgement = Base & {
     kind: "judgement";
@@ -65,11 +73,11 @@ export type Judgement = Base & {
         name: string;
     };
     status: "clean" | "findings" | "unchecked";
-    findings: (string | Finding)[];
+    findings: (Said | ReadFinding)[];
     evidence: string[];
     lines: Says[];
-    extras: string[];
-    unpinned?: string;
+    extras: Said[];
+    unpinned?: Said;
     blueprint?: string;
     floor?: string;
     startedBy?: "agent" | "person" | "loopkit";
@@ -79,7 +87,7 @@ export type Judgement = Base & {
     costUsd?: number;
 };
 /** A judgement's findings, each as a Finding: an old one, stored as text, is `{ text }`. */
-export declare const findingsOf: (j: Pick<Judgement, "findings">) => Finding[];
+export declare const findingsOf: (j: Pick<Judgement, "findings">) => ReadFinding[];
 /** The blueprint row a judgement answers: its judge's name; a person's review recorded as "person review" answers "review". */
 export declare const rowName: (j: Pick<Judgement, "judge">) => string;
 /** The hash of the blueprint a judgement ran under: new records say `blueprint`, old ones `floor`. */
@@ -93,7 +101,7 @@ export declare const alike: (a: Taken, b: Taken) => boolean;
 /** A judgement of a working blueprint no person has accepted (§8.15): taken in observe under a blueprint not the one in use. */
 export declare const unaccepted: (j: Taken, inUse?: string) => boolean;
 /** The subject of a decision as read: an old record about `floor` is about `blueprint`; records are never rewritten. */
-export declare const subjectOf: (about: string) => string;
+export declare const subjectOf: (about: Said | string) => string;
 /**
  * A judgement's status as it counts for status, the close and rework (spec §8 rule 6): findings of which none is
  * important count as clean. An old finding, with no severity, is important.
@@ -110,8 +118,8 @@ export declare function baselines(records: LkRecord[]): Set<string>;
 export declare const STANDING: string[];
 export type Decision = Base & {
     kind: "decision";
-    about: string;
-    what: string;
+    about: Said;
+    what: Said;
 };
 export type Usage = Base & {
     kind: "usage";
@@ -124,25 +132,36 @@ export type LkRecord = Outcome | Iteration | Close | Evidence | Judgement | Deci
 /** A stored id as newId makes it, whole; the first records had no random part. */
 export declare const ID: RegExp;
 /**
- * Has an id of newId's shape, at, by, links[] and a known kind, and every field that names another record names it by
- * a known id shape, a path or a line (a decision's `about` may also be a subject in words): no text an agent forged
- * into an id reaches any surface (security review, Task 10c). A usage record's tokens, costUsd, corrects and why are of
- * their types. A record that fails is unreadable: skipped and counted, which Needs you shows.
+ * Who a record is by, as the actor adapter writes it (Task 10d): an agent's name (agent, a host's name, an agent id) or a
+ * person's from their login or LOOPKIT_NAME: letters of any script, digits, spaces and - ' . _, at most 64. No control,
+ * bidi or format character, and none of ; | ` $ < > [ ] or any other mark a command or Markdown acts on.
  */
-export declare function isRecord(x: unknown): x is LkRecord;
+export declare const NAME: RegExp;
+/** A judge's name: a blueprint module's (blueprint.ts refuses a module named otherwise), or an old "person review". */
+export declare const MODULE_NAME: RegExp;
+/**
+ * Why a record cannot be read, or undefined when it can. It has an id of newId's shape, at, links[], a known kind, and
+ * an author of a known kind and a name of NAME's shape; every field that names another record names it by a known id
+ * shape, a path or a line (a decision's `about` may also be a subject in words), so no text an agent forged into an id
+ * reaches any surface (security review, Task 10c); and its text fields are text. A record that fails is unreadable:
+ * skipped and counted, which Needs you shows. `append` refuses to write one.
+ */
+export declare function unreadable(x: unknown): string | undefined;
+export declare const isRecord: (x: unknown) => x is LkRecord;
 /**
  * `${kind[0]}-${base36 ms}-${n}-${two random base36}`; n = records already in the store + the record's index in its batch.
  * The random part keeps two writers in the same instant (two items, same n) from sharing an id.
  */
 export declare function newId(kind: LkRecord["kind"], now: Date, n: number): string;
 /** A record as written before it is stamped: no id, time or links yet; `by` only when not the batch's. */
-export type Draft<R extends LkRecord> = R extends LkRecord ? Omit<R, "id" | "at" | "by" | "links"> & {
+export type Draft<R extends LkRecord> = R extends LkRecord ? Unsaid<Omit<R, "id" | "at" | "by" | "links">> & {
     links?: string[];
-    by?: Actor;
+    by?: Writer;
 } : never;
 /**
  * The one place records are stamped and appended: one batch, its ids numbered from the store as it is now, one time.
  * `make` gets the new ids first, for records that name each other. Each record is by `by`, unless its draft names one.
+ * A record the reader would refuse is never written: the batch is refused, saying why.
  */
-export declare function append<R extends LkRecord>(ports: Pick<Ports, "store" | "now" | "actor">, to: string, kinds: R["kind"][], make: (ids: string[]) => Draft<R>[], by?: Actor): Promise<R[]>;
+export declare function append<R extends LkRecord>(ports: Pick<Ports, "store" | "now" | "actor">, to: string, kinds: R["kind"][], make: (ids: string[]) => Draft<R>[], by?: Writer): Promise<R[]>;
 export {};

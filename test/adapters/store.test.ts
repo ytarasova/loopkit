@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { gitRefsStore, moveSnapshots } from "../../src/adapters/store-git-refs";
 import { memoryStore } from "../../src/adapters/store-memory";
 import { repoKit } from "../support/repo-kit";
-import { AGENT, says } from "../support/kit";
+import { AGENT, says, stored, unsaid } from "../support/kit";
 import { bunProc } from "../../src/adapters/proc-bun";
 import type { Store } from "../../src/core/ports";
 import type { Evidence, LkRecord } from "../../src/core/records";
@@ -15,8 +15,8 @@ import { removeTempRepos, tempRepo } from "../support/repo";
 afterAll(removeTempRepos);
 
 const by = { kind: "agent", name: "fixture-agent" } as const;
-const decision = (id: string): LkRecord => ({ id, at: "2026-12-01T00:00:00Z", by, links: [], kind: "decision", about: "x", what: "y" });
-const evidence = (id: string, what: string, hash: string): Evidence =>
+const decision = (id: string): LkRecord => stored<LkRecord>({ id, at: "2026-12-01T00:00:00Z", by, links: [], kind: "decision", about: "x", what: "y" });
+const evidence = (id: string, what: string, hash: string): Evidence => stored<Evidence>
   ({ id, at: "2026-12-01T00:00:00Z", by, links: [], kind: "evidence", iteration: "i-1-0", what, address: what, hash });
 
 describe("memory", () => {
@@ -84,7 +84,7 @@ test("git-refs: two worktrees keep two focuses and share the records", async () 
   await b.setFocus({ item: "x", iteration: "i-2" });
   expect(await a.focus()).toEqual({ item: "x", iteration: "i-1" });
   expect(await b.focus()).toEqual({ item: "x", iteration: "i-2" });
-  await a.append("x", [{ id: "d-1-0", at: "2026-12-01T00:00:00Z", by: { kind: "agent", name: "fixture-agent" }, links: [], kind: "decision", about: "x", what: "y" }]);
+  await a.append("x", stored<LkRecord[]>([{ id: "d-1-0", at: "2026-12-01T00:00:00Z", by: { kind: "agent", name: "fixture-agent" }, links: [], kind: "decision", about: "x", what: "y" }]));
   expect((await b.read("x")).records.map(r => r.id)).toEqual(["d-1-0"]);
 });
 
@@ -136,7 +136,7 @@ test("git-refs: after a check on untracked files, nothing reachable from refs/lo
   await lk.newItem("ask", ["one"]);
   await lk.check();
   const records = await gitRefsStore(bunProc(repo.cwd)).read((await lk.focus()).item!);
-  const tree = records.records.find((r): r is Evidence => r.kind === "evidence" && r.what === "tree")!;
+  const tree = records.records.find((r): r is Evidence => r.kind === "evidence" && unsaid(r.what) === "tree")!;
   const note = repo.sh("git hash-object src/notes.txt");
   expect(repo.sh(`git ls-tree -r ${tree.hash}`)).toContain(note);                    // the judged state holds the note
   const pushed = reachable(repo, "refs/loopkit");

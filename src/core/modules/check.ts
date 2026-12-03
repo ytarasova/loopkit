@@ -1,6 +1,5 @@
 import { strings, TIMEOUT_MS, verdict } from "../judge";
 import type { Module, Row } from "../module";
-import { findingsOf } from "../records";
 
 /** The row's settings as this module reads them; undefined when they are not usable. */
 const settings = (row: Row) => {
@@ -28,7 +27,7 @@ export const check: Module = {
     const s = settings(row)!, w = await ports.artifacts.whole(), read = ports.readers[s.tool];
     const v = !read ? { status: "unchecked" as const, findings: [`${row.name}: no reader for the tool ${s.tool}`] }
       : verdict(s, await ports.proc.run(s.run, { timeoutMs: s.timeoutMs ?? TIMEOUT_MS }), read);
-    return { status: v.status, findings: findingsOf(v), evidence: [{ what: "tree", address: w.address, hash: w.hash }],
+    return { status: v.status, findings: v.findings.map(f => typeof f === "string" ? { text: f } : f), evidence: [{ what: "tree", address: w.address, hash: w.hash }],
       ...(w.unpinned !== undefined && { unpinned: w.unpinned }), ...(read?.unnamed && { unnamed: true as const }) };
   },
 };

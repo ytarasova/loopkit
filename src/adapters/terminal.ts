@@ -5,6 +5,7 @@
 import { verification, type Block, type Chip, type Mark, type Row, type Screen, type StatusFacts } from "../core/screen";
 import { BRAND, done, left, LINE, MARK, needYou, VERIFIED, type Shown } from "../core/words";
 import { PATH } from "../core/paths";
+import { parts, plain } from "../core/said";
 
 export type Style = "bold" | "dim" | "green" | "red" | "yellow" | "magenta" | "cyan";
 export type Span = { text: string; style?: Style[]; href?: string };   // href: where the span links, where the surface draws links
@@ -33,12 +34,15 @@ export const width = (s: string) => [...s].length;
 const lineWidth = (l: Line) => l.reduce((n, s) => n + width(s.text), 0);
 const pad = (s: string, n: number) => s + " ".repeat(Math.max(0, n - width(s)));
 /**
- * Record text made safe for a terminal: tabs as spaces, every other control character (C0 but the newline, DEL, C1)
- * dropped, so no escape sequence or bell in an ask, a finding or a note reaches the screen. Newlines stay for wrap.
+ * Text made safe for a terminal: record text in it in quotes (said.ts), tabs as spaces, every other control character
+ * (C0 but the newline, DEL, C1) and every bidi, zero-width or other format character dropped, so no escape sequence,
+ * bell or reordering in an ask, a finding or a note reaches the screen. Newlines stay for wrap.
  */
-export const clean = (s: string) => s.replace(/\t/g, " ").replace(/[\x00-\x09\x0b-\x1f\x7f-\x9f]/g, "");
+export const clean = (s: string) => plain(s).replace(/\t/g, " ").replace(/[\x00-\x09\x0b-\x1f\x7f-\x9f\p{Cf}]/gu, "");
 /** A span: every span is made here, so every text is cleaned before it is measured. */
 const sp = (text: string, ...style: Style[]): Span => style.length ? { text: clean(text), style } : { text: clean(text) };
+/** Text as spans: loopkit's own words in `style`; record text in it (said.ts) dim, in quotes, so it never reads as loopkit's. */
+const say = (text: string, ...style: Style[]): Span[] => parts(text).map(p => p.said ? sp(`“${p.text}”`, "dim") : sp(p.text, ...style));
 /**
  * A local file as a file:// URL, each path segment percent-encoded (spaces, brackets, '#', '?'); undefined past the
  * 2048 characters a terminal link takes.
@@ -76,7 +80,7 @@ function wrap(words: Span[], room: number, first = room): Line[] {
 
 const chips = (cs: Chip[], c: Charset): Line => cs.flatMap((x, i) => [...(i ? [sp(CHARS[c].sep, "dim")] : []),
   ...(x.mark && x.mark !== "info" && x.mark !== "not-yet" ? [sp(markOf(x.mark, c), ...STYLE[x.mark]), sp(" ")] : []),
-  sp(x.text, ...(x.mark === "findings" || x.mark === "needs-you" || x.mark === "stale" ? STYLE[x.mark] : !x.mark || x.mark === "info" ? ["dim" as const] : []))]);
+  ...say(x.text, ...(x.mark === "findings" || x.mark === "needs-you" || x.mark === "stale" ? STYLE[x.mark] : !x.mark || x.mark === "info" ? ["dim" as const] : []))]);
 
 /** Tree guides per row: for each ancestor level whether a later sibling follows, and whether the row is its parent's last. */
 function guides(rows: Row[]): { anc: boolean[]; last: boolean }[] {
@@ -116,7 +120,7 @@ function block(b: Block, w: number, c: Charset, page?: string): Line[] {
     (r.cols ?? []).forEach((x, k) => lead.push(...linked(x, page, cellStyle), sp(" ".repeat(b.tree ? 1 : Math.max(1, cols[k]! - width(x) + 1)))));
     // The text hangs under itself; with too little room left it starts on the next row, under the mark.
     const at = lineWidth(lead), roomy = w - at >= 24, hang = roomy ? at : lineWidth(cont) + 2;
-    const words = [sp(r.text, ...(r.mark === "not-used" || (!r.mark && b.tree) ? ["dim" as const] : [])), ...(r.note ? [sp("  "), sp(r.note, "dim")] : [])];
+    const words = [...say(r.text, ...(r.mark === "not-used" || (!r.mark && b.tree) ? ["dim" as const] : [])), ...(r.note ? [sp("  "), ...say(r.note, "dim")] : [])];
     const rows = wrap(words, Math.max(8, w - hang));
     const under = (l: Line) => [...cont, sp(" ".repeat(Math.max(0, hang - lineWidth(cont)))), ...l];
     out.push(...roomy ? [[...lead, ...rows[0]!], ...rows.slice(1).map(under)] : [lead, ...rows.map(under)]);
@@ -132,7 +136,7 @@ export function render(v: Screen, o: Opts): Line[] {
   const w = Math.max(30, o.width), c = o.charset ?? "unicode";
   const head: Line[] = [
     ...(v.status ? [...statusLine(v.status, o), []] : []),
-    ...(v.title ? wrap([sp(v.title, "bold")], w) : []),
+    ...(v.title ? wrap(say(v.title, "bold"), w) : []),
     ...(v.meta.length ? wrap(chips(v.meta, c), w) : []),
   ];
   const blocks = v.blocks.filter(b => b.rows.length).map(b => block(b, w, c, o.page));
@@ -163,7 +167,7 @@ const TONE: Record<ReturnType<typeof verification>["state"], Style> = { verified
  * The status line: two rows. The first, "↻ loopkit  ▰▰▰▰▱ 8/10 done · ETA ~2h · not verified · 1 needs you", drops
  * the verification first, then the time left, then the bar, when it does not fit; the time left shows only when known;
  * what needs the owner stays, and the row is cut, never wrapped.
- * The second is the focused iteration's title, dim plain text under the name, whole, cut with an ellipsis only past
+ * The second is the focused iteration's title, dim, in quotes as record text is (Task 10d), under the name, whole, cut with an ellipsis only past
  * the width. With `page`, each part's words in the first row (only the words: no bar, separator or space) link into the
  * report page; a link changes no width.
  */
@@ -187,8 +191,8 @@ export function statusLine(s: StatusFacts, o: Opts & { page?: string }): Line[] 
   const first = clip(row(), o.width, CHARS[c].ell);
   if (!s.focus) return [first];
   // Under the name: indented by the mark and its space.
-  const indent = " ".repeat(width(mark) + 1), t = clean(s.focus.title).replace(/\s*\n\s*/g, " / ");
-  return [first, clip([sp(indent), sp(t, "dim")], o.width, CHARS[c].ell)];
+  const indent = " ".repeat(width(mark) + 1);
+  return [first, clip([sp(indent), ...say(s.focus.title.replace(/\s*\n\s*/g, " / "), "dim")], o.width, CHARS[c].ell)];   // the title is record text: dim, in quotes (Task 10d)
 }
 
 /** The line cut to `w` cells, an ellipsis last where it was cut. */

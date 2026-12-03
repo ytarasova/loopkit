@@ -2,6 +2,7 @@ import { listed as iterationsOf, parentsFor, toClose, used } from "../graph";
 import type { Here, Loopkit } from "../index";
 import { append, type Close, type Decision, type Draft, type Iteration } from "../records";
 import { listed } from "./listed";
+import { raw } from "../said";
 
 export const graph = listed("graph", "keeps the iterations: what is part of what, what replaced what, how each closed", ["store"]);
 
@@ -45,7 +46,7 @@ export function graphOps({ ports, where, item, named }: Here, gate: (item: strin
       // The close and its decision land together; the decision links the close it belongs to.
       const close: Draft<Close> = { kind: "close", iteration: iteration.id, as, why, links: [iteration.id] };
       const [closed] = await append<Close | Decision>(ports, to, chose ? ["close", "decision"] : ["close"], ([cid]) => chose
-        ? [close, { kind: "decision", about: iteration.id, what: `chose ${chose.title}`, why, links: [chose.id, iteration.id, cid!] }]
+        ? [close, { kind: "decision", about: iteration.id, what: `chose ${raw(chose.title)}`, why, links: [chose.id, iteration.id, cid!] }]
         : [close]);
       // A second writer closing it at the same time: the first close stands; this one, and a decision linking it, are ignored.
       // ponytail: the store has no conditional append, so a check made before an append can race a second writer (a

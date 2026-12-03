@@ -1,6 +1,7 @@
 // What goes to whom after a firing, worked out from the records alone (spec §6). A host only carries it.
-import type { Finding } from "./module";
+import type { ReadFinding } from "./records";
 import { alike, baselines, findingsOf, rowName, unaccepted, type Iteration, type Judgement, type LkRecord } from "./records";
+import { plain, raw } from "./said";
 import { cleanAgain, cleanAgainAt, deliverFindings, deliverToPerson, deliverUnchecked, NOT_ACCEPTED } from "./words";
 
 /**
@@ -8,16 +9,17 @@ import { cleanAgain, cleanAgainAt, deliverFindings, deliverToPerson, deliverUnch
  * whoever works its parent iteration, when that is someone else; person: the owner. `iteration` is the iteration
  * judged, `judgement` the judgement (ids; paths once shown).
  */
-export type Delivery = { to: "worker" | "orchestrator" | "person"; text: string; row: string; iteration: string; judgement: string };
+export type Delivery = { to: "worker" | "orchestrator" | "person"; text: string; row: string;   // text: plain, record text in quotes
+  iteration: string; judgement: string };
 
-const key = (fs: Finding[]) => JSON.stringify(fs.map(f => [f.text, f.severity ?? "important"]));
+const key = (fs: ReadFinding[]) => JSON.stringify(fs.map(f => [f.text, f.severity ?? "important"]));
 const latestOf = (records: LkRecord[], iteration: string, row: string) => {
   const base = baselines(records);
   return records.findLast((r): r is Judgement => r.kind === "judgement" && r.iteration === iteration && rowName(r) === row && !base.has(r.id));
 };
 /** The orchestrator's line: whose work (the iteration's id and title) and which row is clean again. */
 const toOrchestrator = (records: LkRecord[], iteration: string, row: string) =>
-  cleanAgainAt(iteration, records.find((r): r is Iteration => r.kind === "iteration" && r.id === iteration)?.title ?? "", row);
+  cleanAgainAt(iteration, records.find((r): r is Iteration => r.kind === "iteration" && r.id === iteration)?.title, row);
 
 /**
  * Each new judgement against the same row's previous one on its iteration (spec §6): findings that differ go to the
@@ -36,18 +38,18 @@ export function deliveries(records: LkRecord[], judged: Judgement[], inUse?: str
       && r.iteration === j.iteration && r.judge.kind === j.judge.kind && rowName(r) === row && !base.has(r.id) && alike(r, j));
     // name: the module as the worker is told it
     const name = feedback ? `${row} (${NOT_ACCEPTED})` : row, say = (to: Delivery["to"], text: string): Delivery[] =>
-      feedback && to !== "worker" ? [] : [{ to, text, row, iteration: j.iteration, judgement: j.id }];
+      feedback && to !== "worker" ? [] : [{ to, text: plain(text), row, iteration: j.iteration, judgement: j.id }];
     const fs = findingsOf(j), was = prev ? findingsOf(prev) : [];
     if (j.status === "unchecked") return prev?.status === "unchecked" && key(was) === key(fs) ? [] : say("worker", deliverUnchecked(name, fs.map(f => f.text)));
     // Clean again only after findings: after an unchecked run nobody heard of a failure.
     if (j.status === "clean") return prev?.status === "findings"
       ? [...say("worker", cleanAgain(name)), ...say("orchestrator", toOrchestrator(records, j.iteration, row))] : [];
     // Check failures never go to the person: a check's findings are all the worker's.
-    const forPerson = (f: Finding) => f.to === "person" && j.judge.kind !== "check";
+    const forPerson = (f: ReadFinding) => f.to === "person" && j.judge.kind !== "check";
     const mine = fs.filter(f => !forPerson(f)), wasMine = prev?.status === "findings" ? was.filter(f => !forPerson(f)) : undefined;
     return [
       ...mine.length && (!wasMine || key(wasMine) !== key(mine)) ? say("worker", deliverFindings(name, mine)) : [],
-      ...fs.filter(f => forPerson(f) && !(prev?.status === "findings" && was.some(w => forPerson(w) && w.text === f.text)))
+      ...fs.filter(f => forPerson(f) && !(prev?.status === "findings" && was.some(w => forPerson(w) && raw(w.text) === raw(f.text))))
         .flatMap(f => say("person", deliverToPerson(row, f))),
     ];
   });
@@ -65,6 +67,6 @@ export function forOrchestrator(records: LkRecord[], told: Pick<Delivery, "itera
     const k = JSON.stringify([iteration, row]), j = latestOf(records, iteration, row);
     if (seen.has(k) || j?.status !== "clean") return [];
     seen.add(k);
-    return [{ to: "orchestrator" as const, text: toOrchestrator(records, iteration, row), row, iteration, judgement: j.id }];
+    return [{ to: "orchestrator" as const, text: plain(toOrchestrator(records, iteration, row)), row, iteration, judgement: j.id }];
   });
 }

@@ -1,6 +1,7 @@
 import { attention, BRIEF_CAPS, BRIEF_ORDER, CONTINUE, decidedIds, feedbackOf, placeOf } from "./brief";
-import { approveCommand, iterStartCommand, quoted, said, NO_VERDICT, NOT_ACCEPTED, KINDS, aboutPart, asFeedback, overturnCommand, overturnDoes, ago, hostSays, approved, closedAs, done, isDone, KIND, noPath, PLACE, plural, SHOW, TITLE, UNUSED, findings as findingsWord, LINE, MARK, needYou, NOT_VERIFIED, removedCharge, usd, VERIFIED, verified, VERIFYING, weight, when, withCause, reworkSaid, sinceFirst, costSaid } from "./words";
+import { approveCommand, iterStartCommand, quoted, said, subject, NO_VERDICT, NOT_ACCEPTED, KINDS, aboutPart, asFeedback, overturnCommand, overturnDoes, ago, hostSays, approved, closedAs, done, isDone, KIND, noPath, PLACE, plural, SHOW, TITLE, UNUSED, findings as findingsWord, LINE, MARK, needYou, NOT_VERIFIED, removedCharge, usd, VERIFIED, verified, VERIFYING, weight, when, withCause, reworkSaid, sinceFirst, costSaid } from "./words";
 import type { Doctor } from "./connectors";
+import { blank, lines as linesOf, type Said } from "./said";
 import { facts, important, iterWord, judge, minor, saysWord, unpinned, type IterState, type LineState, type State, type Status } from "./derive";
 import { JUDGES } from "./module";
 import { authorOf } from "./evidence";
@@ -51,7 +52,7 @@ const cap = (rows: Row[], n: number | undefined, more: string): Row[] => n === u
 /** "<iteration>: text" as a row with the iteration in its own column. */
 const split = (s: string, mark: Mark): Row => {
   const at = s.indexOf(": ");
-  return at > 0 && !s.slice(0, at).includes(" ") ? { mark, cols: [s.slice(0, at)], text: one(s.slice(at + 2)) } : { mark, text: one(s) };
+  return at > 0 && /^[\w.-]+$/.test(s.slice(0, at)) ? { mark, cols: [s.slice(0, at)], text: one(s.slice(at + 2)) } : { mark, text: one(s) };   // a path, never record text
 };
 
 /** The outcome's chips: its item, its version, whether it is approved. */
@@ -61,7 +62,7 @@ const meta = (o: Outcome): Chip[] =>
 function head(state: State): Pick<Screen, "title" | "meta" | "counts"> {
   const o = state.outcome, n = state.numbers;
   return {
-    title: one(o.ask.split("\n")[0]!),
+    title: quoted(linesOf(o.ask)[0]!),
     meta: meta(o),
     counts: [
       { mark: n.delivered === n.total ? "delivered" : "not-yet", text: done(n.delivered, n.total) },
@@ -72,8 +73,8 @@ function head(state: State): Pick<Screen, "title" | "meta" | "counts"> {
   };
 }
 
-const askRest = (o: Outcome): Block[] => o.ask.includes("\n") ? [{ title: TITLE.ask, rows: o.ask.split("\n").slice(1).filter(Boolean).map(text => ({ text })) }] : [];
-const doneWhen = (state: State): Block => ({ title: TITLE.done, rows: state.lines.map(l => ({ mark: STATUS[l.status], cols: [l.line.id], text: l.line.text })) });
+const askRest = (o: Outcome): Block[] => { const rest = linesOf(o.ask).slice(1).filter(l => !blank(l)); return rest.length ? [{ title: TITLE.ask, rows: rest.map(l => ({ text: quoted(l) })) }] : []; };
+const doneWhen = (state: State): Block => ({ title: TITLE.done, rows: state.lines.map(l => ({ mark: STATUS[l.status], cols: [l.line.id], text: quoted(l.line.text) })) });
 
 /**
  * The outcome as a person reads it before approving. With a state, each line's status too, and what needs the owner
@@ -84,8 +85,8 @@ export function outcomeScreen(o: Outcome, state?: State): Screen {
   const needs: Block[] = state ? [needsBlock(state, undefined)]
     : o.approved ? [] : [{ title: TITLE.needs, rows: [{ mark: "needs-you", text: "the owner approves this version from their own terminal", note: approve }] }];
   return {
-    ...(state ? head(state) : { title: one(o.ask.split("\n")[0]!), counts: [], meta: meta(o) }),
-    blocks: [...needs, ...askRest(o), state ? doneWhen(state) : { title: TITLE.done, rows: o.lines.map(l => ({ cols: [l.id], text: l.text })) }],
+    ...(state ? head(state) : { title: quoted(linesOf(o.ask)[0]!), counts: [], meta: meta(o) }),
+    blocks: [...needs, ...askRest(o), state ? doneWhen(state) : { title: TITLE.done, rows: o.lines.map(l => ({ cols: [l.id], text: quoted(l.text) })) }],
   };
 }
 /** What needs the owner: the state's list, every Needs you shows, capped at `n`. */
@@ -99,8 +100,8 @@ const needsBlock = (state: State, n: number | undefined): Block =>
 export function progress(state: State): Row[] {
   const under = (id?: string) => state.iterations.filter(i => i.iteration.parents[0] === id);
   const walk = (i: IterState, depth: number): Row[] => [
-    { mark: iterMark(i), cols: [i.iteration.id], text: i.iteration.title, depth,
-      note: [i.closed?.as === "not-used" ? `${MARK["not-used"].word}: ${i.closed.why ?? ""}` : where(i), ...(i.used || i.closed?.as === "not-used" ? [] : [UNUSED]),
+    { mark: iterMark(i), cols: [i.iteration.id], text: quoted(i.iteration.title), depth,
+      note: [i.closed?.as === "not-used" ? `${MARK["not-used"].word}: ${i.closed.why === undefined ? "" : quoted(i.closed.why)}` : where(i), ...(i.used || i.closed?.as === "not-used" ? [] : [UNUSED]),
         ...(i.iteration.parents.length > 1 ? [`also under ${i.iteration.parents.slice(1).join(", ")}`] : [])].join(" · ") },
     ...under(i.iteration.id).flatMap(c => walk(c, depth + 1)),
   ];
@@ -117,14 +118,14 @@ function sections(state: State, records: LkRecord[], focused: string | undefined
   const n = (k: keyof typeof BRIEF_CAPS) => capped ? C[k] : undefined;
   const pos = new Map(records.map((r, i) => [r.id, i])), seen = records.findLastIndex(r => r.by.kind === "person"), listed = decidedIds(state);
   const place = placeOf(state, focused);
-  const iter = (i: IterState, label: string): Row => ({ mark: iterMark(i), cols: [i.iteration.id], text: i.iteration.title, note: `${label} · ${where(i)}` });
+  const iter = (i: IterState, label: string): Row => ({ mark: iterMark(i), cols: [i.iteration.id], text: quoted(i.iteration.title), note: `${label} · ${where(i)}` });
   const recent = state.iterations.filter(i => i.closed?.as === "done").sort((a, b) => (pos.get(b.closed!.id) ?? -1) - (pos.get(a.closed!.id) ?? -1));
-  const asked = state.outcome.ask.split("\n").slice(1).filter(Boolean);
+  const asked = linesOf(state.outcome.ask).slice(1).filter(l => !blank(l));
   return {
-    ask: asked.length ? [{ title: TITLE.ask, rows: cap(asked.map(text => ({ text })), n("ask"), "loopkit item show") }] : [],
+    ask: asked.length ? [{ title: TITLE.ask, rows: cap(asked.map(l => ({ text: quoted(l) })), n("ask"), "loopkit item show") }] : [],
     done: [{ title: TITLE.done, rows: cap(doneWhen(state).rows, n("done"), "loopkit trace") }],
     needs: [needsBlock(state, n("needs"))],
-    agents: [{ title: TITLE.agents, rows: cap(state.agents.flatMap((d): Row[] => [{ mark: "info", cols: [d.id], text: one(`by ${d.by}: ${quoted(d.what)}; why: ${d.why === undefined ? "(none given)" : quoted(d.why)}`),
+    agents: [{ title: TITLE.agents, rows: cap(state.agents.flatMap((d): Row[] => [{ mark: "info", cols: [d.id], text: one(`by ${d.by}: ${d.what}; why: ${d.why ?? "(none given)"}`),
       note: [when(d.at), aboutPart(d.id, d.about).trim()].filter(Boolean).join(" · ") }, { mark: "info", text: `${said(overturnCommand(d.id))}: ${overturnDoes(d.effect)}`, depth: 1 }]), n("agents"), more) }],   // the command alone on its own row
     offCourse: [{ title: TITLE.offCourse, rows: cap(state.offCourse.map(x => ({ mark: "findings", cols: [x.iteration],
       text: one(x.text.startsWith(`${x.iteration} `) ? x.text.slice(x.iteration.length + 1) : x.text) })), n("offCourse"), more) }],
@@ -144,10 +145,10 @@ function sections(state: State, records: LkRecord[], focused: string | undefined
         row: { mark: "info" as const, text: one(removedCharge(w)) } })),
       // The decision's path names what it is about when that is a record or a line; else the note says (aboutPart).
       ...state.decisions.filter(d => !listed.has(d.id)).map(d => ({ at: pos.get(d.id) ?? -1, row: { mark: "info" as const, cols: [d.id], text: one(`${quoted(d.what)}; why: ${d.why === undefined ? "(none given)" : quoted(d.why)}`),
-        note: [d.by.name, aboutPart(d.id, d.about).trim()].filter(Boolean).join(" · ") } })),
+        note: [quoted(d.by.name), aboutPart(d.id, subject(d.about)).trim()].filter(Boolean).join(" · ") } })),
     ].sort((a, b) => b.at - a.at).map(x => x.row), n("decisions"), more) }],
-    recent: [{ title: TITLE.recent, rows: cap(recent.map(i => ({ mark: "delivered", cols: [i.iteration.id], text: i.iteration.title, note: one(i.closed!.why ?? "") })), n("recent"), "loopkit iter list") }],
-    notUsed: [{ title: TITLE.notUsed, rows: cap(state.notUsed.map(x => ({ mark: "not-used", cols: [x.iteration.id], text: x.iteration.title, note: one(x.why) })), n("notUsed"), "loopkit trace") }],
+    recent: [{ title: TITLE.recent, rows: cap(recent.map(i => ({ mark: "delivered", cols: [i.iteration.id], text: quoted(i.iteration.title), note: i.closed!.why === undefined ? "" : quoted(i.closed!.why) })), n("recent"), "loopkit iter list") }],
+    notUsed: [{ title: TITLE.notUsed, rows: cap(state.notUsed.map(x => ({ mark: "not-used", cols: [x.iteration.id], text: quoted(x.iteration.title), note: x.why === undefined ? "" : quoted(x.why) })), n("notUsed"), "loopkit trace") }],
     continue: capped ? [{ title: TITLE.continue, rows: CONTINUE.map(([c, t]) => ({ cols: [c], text: t })) }] : [],
   };
 }
@@ -164,10 +165,10 @@ export function briefScreen(state: State, records: LkRecord[], focused?: string)
 function evidenceRows(records: LkRecord[], e: Evidence, depth: number): Row[] {
   const p = e.provenance, who = authorOf(records, e);
   const from = p === undefined ? [] : p === "unchecked" ? ["provenance unchecked"]
-    : [`${p.source}${who === "conflict" ? " conflict: the source says a person wrote it; an agent made records here" : who === "none" ? "" : ` (wrote: ${who})`}`];
+    : [`${quoted(p.source)}${who === "conflict" ? " conflict: the source says a person wrote it; an agent made records here" : who === "none" ? "" : ` (wrote: ${who})`}`];
   const moving = unpinned(e), lines = typeof p === "object" ? facts(p.note) : [];
-  return [{ mark: who === "conflict" || moving ? "stale" : "info", text: e.address, depth,
-    note: [e.hash.slice(0, 7), e.what, ...from, ...(moving ? ["unpinned evidence"] : [])].join(" · ") },
+  return [{ mark: who === "conflict" || moving ? "stale" : "info", text: quoted(e.address), depth,
+    note: [e.hash.slice(0, 7), quoted(e.what), ...from, ...(moving ? ["unpinned evidence"] : [])].join(" · ") },
   ...cap(lines.map(text => ({ text, depth: depth + 1 })), 3, "loopkit trace | cat prints all").map(r => ({ ...r, depth: depth + 1 }))];
 }
 
@@ -183,18 +184,18 @@ export function traceScreen(state: State, records: LkRecord[]): Screen {
   ];
   const rows: Row[] = [], spoke = new Set<string>();
   for (const { line, status } of state.lines) {
-    rows.push({ mark: STATUS[status], cols: [line.id], text: line.text, depth: 0 });
+    rows.push({ mark: STATUS[status], cols: [line.id], text: quoted(line.text), depth: 0 });
     const speak = state.lines.find(l => l.line === line)!.speak.map(id => byId.get(id) as Judgement);
     for (const it of state.iterations.filter(i => i.used && speak.some(j => j.iteration === i.iteration.id))) {
       spoke.add(it.iteration.id);
-      rows.push({ mark: iterMark(it), cols: [it.iteration.id], text: it.iteration.title, note: where(it), depth: 1 });
+      rows.push({ mark: iterMark(it), cols: [it.iteration.id], text: quoted(it.iteration.title), note: where(it), depth: 1 });
       // Its counted judgements with nits or pre-existing findings, under their words (a check speaks to no line).
       for (const j of it.judgements.map(id => byId.get(id) as Judgement).filter(j => minor(j) && !speak.includes(j)))
         rows.push({ mark: judgementMark(j), cols: [j.id], text: judge(j), depth: 2, note: `${VERIFIED[counts(j)].word}${minor(j)}` });
       for (const j of speak.filter(j => j.iteration === it.iteration.id)) {
         const says = j.lines.find(s => s.id === line.id)!.says;
         rows.push({ mark: says === "contradicted" ? "findings" : judgementMark(j), cols: [j.id], text: judge(j), depth: 2,
-          note: [`${VERIFIED[counts(j)].word}${minor(j)}`, `says ${LINE[says === "contradicted" ? "findings" : says].word}`, ...(j.unpinned ? [`unpinned: ${j.unpinned}`] : [])].join(" · ") });
+          note: [`${VERIFIED[counts(j)].word}${minor(j)}`, `says ${LINE[says === "contradicted" ? "findings" : says].word}`, ...(j.unpinned ? [`unpinned: ${quoted(j.unpinned)}`] : [])].join(" · ") });
         for (const id of j.evidence) {
           const e = byId.get(id);
           rows.push(...(e?.kind === "evidence" ? evidenceRows(records, e, 3) : [{ mark: "unchecked" as const, text: `${id}: not readable`, depth: 3 }]));
@@ -206,9 +207,9 @@ export function traceScreen(state: State, records: LkRecord[]): Screen {
   return { ...head(state), blocks: [
     ...(state.done ? [] : [{ title: "Not done because", rows: why }]),
     { title: `${TITLE.done}, down to the evidence`, rows, tree: true },
-    { title: "Other iterations", tree: true, rows: other.flatMap(i => [{ mark: iterMark(i), cols: [i.iteration.id], text: i.iteration.title, note: where(i), depth: 0 },
+    { title: "Other iterations", tree: true, rows: other.flatMap(i => [{ mark: iterMark(i), cols: [i.iteration.id], text: quoted(i.iteration.title), note: where(i), depth: 0 },
       ...i.judgements.map(id => byId.get(id) as Judgement).map(j => ({ mark: judgementMark(j), cols: [j.id], text: judge(j), note: `${VERIFIED[counts(j)].word}${minor(j)}`, depth: 1 }))]) },
-    { title: TITLE.notUsed, rows: state.notUsed.map(x => ({ mark: "not-used" as const, cols: [x.iteration.id], text: x.iteration.title, note: one(x.why) })) },
+    { title: TITLE.notUsed, rows: state.notUsed.map(x => ({ mark: "not-used" as const, cols: [x.iteration.id], text: quoted(x.iteration.title), note: x.why === undefined ? "" : quoted(x.why) })) },
   ] };
 }
 
@@ -239,15 +240,15 @@ export function pathScreen(state: State, records: LkRecord[], path: string): Scr
   // A thing as one row: its path, what it says, and its status in words where it has one (else who and when).
   const row = (id: string): Row => {
     const r = byId.get(id), l = line(id);
-    if (!r) return l ? { mark: STATUS[l.status], cols: [id], text: l.line.text, note: withCause(LINE[l.status].word, l.cause) } : { cols: [id], text: "" };
+    if (!r) return l ? { mark: STATUS[l.status], cols: [id], text: quoted(l.line.text), note: withCause(LINE[l.status].word, l.cause) } : { cols: [id], text: "" };
     switch (r.kind) {
-      case "iteration": { const i = its.get(id)!; return { mark: iterMark(i), cols: [id], text: r.title, note: where(i) }; }
+      case "iteration": { const i = its.get(id)!; return { mark: iterMark(i), cols: [id], text: quoted(r.title), note: where(i) }; }
       case "judgement": return { mark: judgementMark(r), cols: [id], text: judge(r), note: VERIFIED[r.status].word };
-      case "close": return { mark: r.as === "done" ? "delivered" : "not-used", cols: [id], text: one(r.why ?? ""), note: closedAs(r.as) };
+      case "close": return { mark: r.as === "done" ? "delivered" : "not-used", cols: [id], text: r.why === undefined ? "" : quoted(r.why), note: closedAs(r.as) };
       case "outcome": return { mark: r.approved ? "delivered" : "needs-you", cols: [id], text: KIND.outcome, note: approved(r.approved) };
-      case "evidence": return { mark: "info", cols: [id], text: `${r.what} ${r.address}`, note: `${r.by.name} · ${when(r.at)}` };
-      case "decision": return { mark: "info", cols: [id], text: one(r.what), note: `${r.by.name} · ${when(r.at)}` };
-      case "usage": return { mark: "info", cols: [id], text: `${plural(r.tokens, W.token)}, ${usd(r.costUsd)}`, note: `${r.by.name} · ${when(r.at)}` };
+      case "evidence": return { mark: "info", cols: [id], text: `${quoted(r.what)} ${quoted(r.address)}`, note: `${quoted(r.by.name)} · ${when(r.at)}` };
+      case "decision": return { mark: "info", cols: [id], text: quoted(r.what), note: `${quoted(r.by.name)} · ${when(r.at)}` };
+      case "usage": return { mark: "info", cols: [id], text: `${plural(r.tokens, W.token)}, ${usd(r.costUsd)}`, note: `${quoted(r.by.name)} · ${when(r.at)}` };
     }
   };
   const r = byId.get(path), l = line(path);
@@ -257,17 +258,18 @@ export function pathScreen(state: State, records: LkRecord[], path: string): Scr
     || (x.kind === "iteration" && x.parents.slice(1).includes(path))).map(x => row(x.id));
   const kv = (k: string, v: string | undefined): Row[] => v ? [{ cols: [k], text: one(v) }] : [];
   const ids = (k: string, xs: string[]): Row[] => xs.length ? [{ cols: [k], text: xs.join(", ") }] : [];
+  const theirs = (k: string, v: Said | undefined): Row[] => blank(v) ? [] : [{ cols: [k], text: quoted(v!) }];
   const details: Row[] = !r ? kv(W.setBy, l!.line.set) : r.kind === "iteration" ? [
-    ...ids(W.under, r.parents), ...kv(W.alternativeTo, r.alternativeTo), ...kv(W.started, `${when(r.at)}, ${r.by.name}`)]
-    : r.kind === "evidence" ? [...kv(W.address, r.address), ...kv(W.hash, r.hash), ...kv(W.version, r.version), ...kv(W.note, r.why),
-      ...kv(W.provenance, r.provenance === undefined ? undefined : r.provenance === "unchecked" ? W.unchecked : r.provenance.source)]
-    : r.kind === "judgement" ? [...findingsOf(r).map(f => ({ mark: r.status === "unchecked" ? "unchecked" as const : weight(f.severity) ? "info" as const : "findings" as const, text: one(`${weight(f.severity)}${f.text}`) })),
-      ...r.lines.map(s => ({ cols: [s.id], text: saysWord(s.says) })), ...r.extras.map(x => ({ mark: "stale" as const, cols: [W.extra], text: one(x) })),
-      ...ids(W.evidence, r.evidence), ...kv(W.by, `${r.by.name}, ${when(r.at)}`)]
-    : r.kind === "decision" ? [...kv(W.about, r.about), ...kv(W.why, r.why), ...ids(W.links, r.links)]
-    : r.kind === "close" ? [...kv(W.why, r.why), ...kv(W.by, `${r.by.name}, ${when(r.at)}`)]
-    : r.kind === "usage" ? [...kv(W.corrects, r.corrects), ...kv(W.why, r.why), ...kv(W.by, r.by.name)]
-    : [...kv(W.ask, r.ask), ...r.lines.map(x => ({ cols: [x.id], text: one(x.text) }))];
+    ...ids(W.under, r.parents), ...kv(W.alternativeTo, r.alternativeTo), ...kv(W.started, `${when(r.at)}, ${quoted(r.by.name)}`)]
+    : r.kind === "evidence" ? [...theirs(W.address, r.address), ...kv(W.hash, r.hash), ...theirs(W.version, r.version), ...theirs(W.note, r.why),
+      ...r.provenance === "unchecked" ? kv(W.provenance, W.unchecked) : theirs(W.provenance, r.provenance?.source)]
+    : r.kind === "judgement" ? [...findingsOf(r).map(f => ({ mark: r.status === "unchecked" ? "unchecked" as const : weight(f.severity) ? "info" as const : "findings" as const, text: `${weight(f.severity)}${quoted(f.text)}` })),
+      ...r.lines.map(s => ({ cols: [s.id], text: saysWord(s.says) })), ...r.extras.map(x => ({ mark: "stale" as const, cols: [W.extra], text: quoted(x) })),
+      ...ids(W.evidence, r.evidence), ...kv(W.by, `${quoted(r.by.name)}, ${when(r.at)}`)]
+    : r.kind === "decision" ? [...kv(W.about, subject(r.about)), ...theirs(W.why, r.why), ...ids(W.links, r.links)]
+    : r.kind === "close" ? [...theirs(W.why, r.why), ...kv(W.by, `${quoted(r.by.name)}, ${when(r.at)}`)]
+    : r.kind === "usage" ? [...kv(W.corrects, r.corrects), ...theirs(W.why, r.why), ...kv(W.by, quoted(r.by.name))]
+    : [...theirs(W.ask, r.ask), ...r.lines.map(x => ({ cols: [x.id], text: quoted(x.text) }))];
   const self = row(path), mark = self.mark === "info" ? undefined : self.mark;
   return { title: `${path} ${self.text}`.trim(), meta: [{ text: KIND[r?.kind ?? "line"] }, { ...(mark && { mark }), text: self.note ?? "" }], counts: [],
     blocks: [{ title: W.up, rows: up ? [row(up)] : [] }, { title: W.details, rows: details }, { title: W.parts, rows: parts }] };
@@ -299,11 +301,11 @@ export function doctorScreen(d: Doctor): Screen {
 
 /** Judgements as a check or a review prints them: one block each, its findings, what it says of each line, extras. */
 export function judgementsScreen(js: Judgement[], fed: Set<string> = new Set()): Screen {
-  return { title: "", meta: [], counts: [], blocks: js.map(j => ({ title: `${fed.has(j.id) ? asFeedback(judge(j)) : judge(j)}: ${VERIFIED[counts(j)].word}${j.unpinned ? ` (on ${j.unpinned})` : ""}`, rows: [
-    ...findingsOf(j).map(f => ({ mark: j.status === "unchecked" ? "unchecked" as const : weight(f.severity) ? "info" as const : "findings" as const, text: one(`${weight(f.severity)}${f.text}`) })),
+  return { title: "", meta: [], counts: [], blocks: js.map(j => ({ title: `${fed.has(j.id) ? asFeedback(judge(j)) : judge(j)}: ${VERIFIED[counts(j)].word}${j.unpinned ? ` (on ${quoted(j.unpinned)})` : ""}`, rows: [
+    ...findingsOf(j).map(f => ({ mark: j.status === "unchecked" ? "unchecked" as const : weight(f.severity) ? "info" as const : "findings" as const, text: `${weight(f.severity)}${quoted(f.text)}` })),
     ...j.lines.map(l => ({ mark: l.says === "delivered" ? "delivered" as const : l.says === "contradicted" ? "findings" as const : "not-yet" as const, cols: [l.id],
       text: LINE[l.says === "contradicted" ? "findings" : l.says].word })),
-    ...j.extras.map(x => ({ mark: "stale" as const, cols: ["extra"], text: one(x) })),
+    ...j.extras.map(x => ({ mark: "stale" as const, cols: ["extra"], text: quoted(x) })),
     ...(!j.findings.length && !j.lines.length && !j.extras.length ? [{ mark: judgementMark(j), text: VERIFIED[j.status].word }] : []),
   ] })) };
 }
@@ -368,7 +370,7 @@ export function statusFacts(state: State, records: LkRecord[], focused: string |
   const n = state.numbers, left = eta(state, records);
   return {
     delivered: n.delivered, total: n.total, needsYou: state.needsYou.length,
-    ...(f && { focus: { id: f.iteration.id, title: f.iteration.title } }),
+    ...(f && { focus: { id: f.iteration.id, title: quoted(f.iteration.title) } }),
     ...(checks.length && { check: { status, at: checks.map(j => j.at).sort().at(-1)!, ...(!counted.length && { accepted: false as const }) } }),
     ...(left !== undefined && { etaMs: left }), done: state.done,
   };

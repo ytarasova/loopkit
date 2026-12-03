@@ -42,7 +42,9 @@ evidence and judgements, kept as records in git, and the checks and reviews that
 
 **Install.** In a clone of this repo, `bun install`, then run `bun src/cli.ts <command>` (or link it as `loopkit`:
 `bun link`). In Claude Code, `/plugin install loopkit-mod@loopkit` adds the mod. Set `LOOPKIT_NAME` to the name your
-records should carry (never an email), or log in with `gh auth login` and your GitHub login is used.
+records should carry (never an email), or log in with `gh auth login` and your GitHub login is used. A name is letters
+of any script, digits, spaces and `- ' . _`, at most 64 characters; loopkit refuses to record under any other, and reads
+a record whose author's name is otherwise as unreadable.
 
 **The commands.** `loopkit` with no command prints them all.
 
@@ -296,6 +298,11 @@ the evidence with who wrote it, the decisions, what went off course, and four nu
   opens that record, `#needs-you` or `#verification` that section. A long hash is shortened in the middle; hover it
   for the whole, and Copy copies the whole. It follows the system's light or dark setting (the switch at the top
   cycles auto, light and dark), fits a phone in one column, and prints with every card open.
+- Text an agent or a person wrote (a title, a done-when line, a decision and its why, a name, a finding, an evidence
+  address or note, the ask) is shown as theirs, never as loopkit's own words: dim and in quotes at the terminal and on
+  the status line, in a code span in the Markdown report, the brief and the summary (so nothing in it becomes a link,
+  an image or markup in a PR body), and in quotes inside a sentence on the page. Control, bidi and other invisible
+  characters are taken out of it everywhere, a pipe included. A command to run or copy never holds it.
 - "Out of date" means what a judgement judged moved since, and it always says why: "out of date: the work changed
   since it was reviewed", "new work was added since it was reviewed", "evidence it reviewed is gone".
 - The numbers say what they count: Time is since work started (to done, once done); Cost is the model cost

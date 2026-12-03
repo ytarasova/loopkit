@@ -4,6 +4,7 @@ import { factsOf, gitAiConnector, noteFor } from "../../src/adapters/git-ai";
 import { bunProc } from "../../src/adapters/proc-bun";
 import { memoryStore } from "../../src/adapters/store-memory";
 import { createLoopkit } from "../../src/core/index";
+import { raw } from "../../src/core/said";
 import type { Proc, ProcResult } from "../../src/core/ports";
 import { removeTempRepos, tempRepo } from "../support/repo";
 
@@ -245,14 +246,14 @@ test("evidence: a commit is stored by its full id and a path from the repo's top
   await lk.newItem("ask", ["one"]);
   const sha = repo.sh("git rev-parse HEAD");
   const c = await lk.addEvidence("commit:HEAD");
-  expect(c.address).toBe(`commit:${sha}`);
-  expect((await lk.addEvidence(`commit:${sha.slice(0, 7)}`)).address).toBe(`commit:${sha}`);
+  expect(raw(c.address)).toBe(`commit:${sha}`);
+  expect(raw((await lk.addEvidence(`commit:${sha.slice(0, 7)}`)).address)).toBe(`commit:${sha}`);
   const f = await lk.addEvidence("x.md");
-  expect(f.address).toBe("sub/x.md");
+  expect(raw(f.address)).toBe("sub/x.md");
   repo.sh("git add -A && git commit -q -m next");
-  expect(await g.hash(c.address)).toBe(c.hash);
-  expect(await g.hash(f.address)).toBe(f.hash);
-  expect(await g.read(f.address, 100)).toBe("x");
+  expect(await g.hash(raw(c.address))).toBe(c.hash);
+  expect(await g.hash(raw(f.address))).toBe(f.hash);
+  expect(await g.read(raw(f.address), 100)).toBe("x");
 });
 test("git: a folder and a path outside the worktree are refused", async () => {
   const repo = await tempRepo();

@@ -4,7 +4,8 @@ import { readdirSync, readFileSync } from "node:fs";
 import { runCommand } from "../../src/core/commands";
 import { rowName, STANDING, subjectOf, blueprintOf } from "../../src/core/records";
 import * as words from "../../src/core/words";
-import { BLUEPRINT, kit, says } from "../support/kit";
+import { BLUEPRINT, kit, plainly, says } from "../support/kit";
+import { heard } from "../../src/core/said";
 
 const floor = /\bfloor\b/i, row = /\brows?\b/i;   // "row" is internal; a person reads "module"
 // Source text without comments and without Math.floor: what is left is strings and code.
@@ -76,7 +77,7 @@ test("words: loopkit's own words in live brief, doctor, item show and report (re
     }
   };
   await check();
-  expect((await live())[0]).toContain("no verdict from the model review: model timed out");   // one plain line: no doubled review, no connector name
+  expect((await live())[0]).toContain("no verdict from the model review: `model timed out`");   // one plain line: no doubled review, no connector name
   expect((await live())[1]).toContain("blocks done");
   expect((await live())[1]).toContain("lines written:");   // the counts line is tested in evidence.test.ts
   k.world.connectors.splice(k.world.connectors.findIndex(c => c.kind === "model"), 1);   // no model: the review module cannot run
@@ -157,7 +158,7 @@ test("words: a person never reads stale: words.ts, the README and live brief, do
   const out = (await Promise.all([["brief"], ["doctor"], ["item", "show"], ["trace"], ["iter", "list"], ["report"], ["report", "--summary"], ["--help"]]
     .map(a => runCommand(k.lk, a)))).map(r => r.text);
   for (const t of out) expect(t.match(stale)?.[0]).toBeUndefined();
-  expect(out[0]).toContain("d1 a line: ⟳ out of date: the work changed since it was reviewed");
+  expect(out[0]).toContain("d1 `a line`: ⟳ out of date: the work changed since it was reviewed");
   expect(out[3]).toContain("out of date: the work changed since it was reviewed");
 });
 
@@ -168,9 +169,9 @@ test("words: a reason an older loopkit stored with an internal name is shown in 
   const old = "review: model: agent-cli: no model configured";
   await k.store.append(item, [{ kind: "judgement", iteration: root, judge: { kind: "model", name: "review" }, status: "unchecked", findings: [old],
     evidence: [], lines: [], extras: [], ms: 0, id: "j-old-0", at: "2026-12-01T01:00:00.000Z", by: { kind: "loopkit", name: "loopkit" }, links: [] } as never]);
-  expect(words.plainReason(old)).toBe("review: no model is set");
-  expect(await k.lk.brief()).toContain("- 1: no verdict from the model review: no model is set");
-  expect(await k.lk.report("md")).toContain("open finding: 1: no verdict from the model review: no model is set");
-  expect(JSON.parse(await k.lk.report("json")).judgements[0].findings).toEqual(["review: no model is set"]);
+  expect(words.plainReason(heard(old))).toBe(heard("review: no model is set"));
+  expect(await k.lk.brief()).toContain("- 1: no verdict from the model review: `no model is set`");
+  expect(await k.lk.report("md")).toContain("open finding: 1: no verdict from the model review: `no model is set`");
+  expect(plainly(JSON.parse(await k.lk.report("json")).judgements[0].findings)).toEqual(["“review: no model is set”"]);
   expect((await k.records()).find(r => r.id === "j-old-0")).toMatchObject({ findings: [old] });   // never rewritten
 });

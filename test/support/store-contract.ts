@@ -1,8 +1,9 @@
 import { expect, test } from "bun:test";
 import type { Store } from "../../src/core/ports";
 import type { LkRecord } from "../../src/core/records";
+import { stored } from "./kit";
 
-const rec = (id: string): LkRecord =>
+const rec = (id: string): LkRecord => stored<LkRecord>
   ({ id, at: "2026-12-01T00:00:00Z", by: { kind: "agent", name: "fixture-agent" }, links: [], kind: "decision", about: "x", what: id });
 
 /** The behaviour every Store keeps. make() gives a new instance over the same backing within one test. */

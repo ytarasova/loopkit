@@ -21,8 +21,9 @@ export declare const glyph: (m: Mark, charset?: Charset) => {
 };
 export declare const width: (s: string) => number;
 /**
- * Record text made safe for a terminal: tabs as spaces, every other control character (C0 but the newline, DEL, C1)
- * dropped, so no escape sequence or bell in an ask, a finding or a note reaches the screen. Newlines stay for wrap.
+ * Text made safe for a terminal: record text in it in quotes (said.ts), tabs as spaces, every other control character
+ * (C0 but the newline, DEL, C1) and every bidi, zero-width or other format character dropped, so no escape sequence,
+ * bell or reordering in an ask, a finding or a note reaches the screen. Newlines stay for wrap.
  */
 export declare const clean: (s: string) => string;
 /**
@@ -44,7 +45,7 @@ export declare function ansi(lines: Line[], color: boolean): string;
  * The status line: two rows. The first, "↻ loopkit  ▰▰▰▰▱ 8/10 done · ETA ~2h · not verified · 1 needs you", drops
  * the verification first, then the time left, then the bar, when it does not fit; the time left shows only when known;
  * what needs the owner stays, and the row is cut, never wrapped.
- * The second is the focused iteration's title, dim plain text under the name, whole, cut with an ellipsis only past
+ * The second is the focused iteration's title, dim, in quotes as record text is (Task 10d), under the name, whole, cut with an ellipsis only past
  * the width. With `page`, each part's words in the first row (only the words: no bar, separator or space) link into the
  * report page; a link changes no width.
  */

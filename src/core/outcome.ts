@@ -1,9 +1,10 @@
-import type { Actor, LkRecord, Line, Outcome } from "./records";
+import type { LkRecord, Line, Outcome, Writer } from "./records";
+import { again, lines as linesOf, quoted, raw, type Unsaid } from "./said";
 import { NEEDS_PERSON } from "./words";
 
 // needs: per line, "person" (only a person's judgement delivers it) or "any" (clears that)
 export type Change = { add?: string[]; remove?: string[]; reword?: Record<string, string>; needs?: Record<string, "person" | "any"> };
-type Fields = Pick<Outcome, "lines" | "approved" | "links" | "why">;
+type Fields = Unsaid<Pick<Outcome, "lines" | "approved" | "links" | "why">>;
 
 /** The ask reduced to [a-z0-9-], at most 40 characters; "item" when nothing is left. */
 export function slug(text: string): string {
@@ -27,16 +28,16 @@ export function current(records: LkRecord[]): Outcome {
 
 /** The outcome as a person reads it before approving: the version id, the ask, every line, approval. */
 export function show(o: Outcome): string {
-  return [`${o.item} version ${o.id}`, `  ${o.ask.split("\n").join("\n  ")}`, ...o.lines.map(l => `${l.id} ${l.text}${l.needs ? ` (${NEEDS_PERSON})` : ""}`),
+  return [`${o.item} version ${o.id}`, ...linesOf(o.ask).map(l => `  ${quoted(l)}`), ...o.lines.map(l => `${l.id} ${quoted(l.text)}${l.needs ? ` (${NEEDS_PERSON})` : ""}`),
     o.approved ? "approved" : "not approved"].join("\n");
 }
 
-export function requirePerson(actor: Actor) {
+export function requirePerson(actor: Writer) {
   if (actor.kind !== "person") throw new Error("only a person can do this");
 }
 
 /** Lines d1..dn for a new outcome, each set by `id`. */
-export function firstLines(texts: string[], id: string): Line[] {
+export function firstLines(texts: string[], id: string): Unsaid<Line>[] {
   if (!texts.length) throw new Error("a work item needs at least one done-when line");
   if (texts.some(t => !t.trim())) throw new Error("a done-when line cannot be empty");
   return texts.map((text, i) => ({ id: `d${i + 1}`, text, set: id }));
@@ -66,12 +67,12 @@ export function changed(records: LkRecord[], change: Change, why: string, id: st
   const touched = [...remove, ...reword.map(([l]) => l), ...cleared];
   const weakens = touched.length > 0;
   const d = records.find(r => r.kind === "decision" && r.id === decision);
-  const unnamed = touched.filter(l => !(d?.kind === "decision" && d.about.split(/[^a-z0-9]+/i).includes(l)));
+  const unnamed = touched.filter(l => !(d?.kind === "decision" && raw(d.about).split(/[^a-z0-9]+/i).includes(l)));
   if (unnamed.length)
     throw new Error(`changing or removing a done-when line needs a recorded decision about ${unnamed.join(", ")}`);
   let n = Math.max(0, ...records.flatMap(r => r.kind === "outcome" ? r.lines.map(l => Number(l.id.slice(1))) : []));
   const words = new Map(reword), want = new Map(needs);
-  const lines = prev.lines.filter(l => !remove.includes(l.id))
+  const lines = again(prev.lines).filter(l => !remove.includes(l.id))
     .map(l => words.has(l.id) ? { ...l, text: words.get(l.id)!, set: id } : l)
     .map(l => { if (!want.has(l.id)) return l; const { needs: _, ...bare } = l; return want.get(l.id) === "person" ? { ...bare, needs: "person" as const } : bare; })
     .concat(add.map(text => ({ id: `d${++n}`, text, set: id })));

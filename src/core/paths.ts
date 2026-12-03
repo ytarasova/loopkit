@@ -4,6 +4,7 @@
 // record's path never changes as records are added.
 import type { LkRecord } from "./records";
 import { noPath } from "./words";
+import { raw } from "./said";
 
 /** A stored id: `${kind[0]}-${base36 ms}-${n}-${two random base36}` (records.ts); the first records had no random part. */
 export const STORED = /\b[oiecjdu]-[a-z0-9]+-\d+(?:-[a-z0-9]{2})?\b/g;
@@ -26,7 +27,7 @@ export function paths(records: LkRecord[]): Map<string, string> {
     if (r.kind === "outcome") { out.set(r.id, `o${next("o")}`); continue; }
     if (r.kind === "iteration" && !r.parents.length) { out.set(r.id, String(next(""))); continue; }
     const up = r.kind === "iteration" ? out.get(r.parents[0]!)
-      : r.kind === "decision" ? out.get(r.about) ?? (LINE.test(r.about) ? r.about : out.get(rootId ?? ""))
+      : r.kind === "decision" ? out.get(raw(r.about)) ?? (LINE.test(raw(r.about)) ? raw(r.about) : out.get(rootId ?? ""))
       : r.kind === "usage" ? out.get(rootId ?? "") : out.get(r.iteration);
     if (up === undefined) continue;
     const letter = r.kind === "iteration" ? "" : LETTER[r.kind];

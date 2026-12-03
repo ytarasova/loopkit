@@ -4,7 +4,7 @@ import { needs } from "../../src/core/connectors";
 import { attribution } from "../../src/core/evidence";
 import { createLoopkit } from "../../src/core/index";
 import type { Artifacts, Connector } from "../../src/core/ports";
-import { AGENT, kit, PASS } from "../support/kit";
+import { AGENT, kit, PASS, unsaid } from "../support/kit";
 
 const connector = (name: string, kind: string, ok: boolean, detail = "fine"): Connector =>
   ({ name, kind, check: async () => ({ ok, detail }) });
@@ -19,7 +19,7 @@ test("evidence: a Markdown spec is captured by path and hash, with no version", 
   const k = await started();
   k.files.set("spec.md", "v1");
   const e = await k.lk.addEvidence("spec.md");
-  expect(e.what).toBe("file");
+  expect(unsaid(e.what)).toBe("file");
   expect(e.hash).toBeTruthy();
   expect(e.version).toBeUndefined();
   expect(e.iteration).toBe((await k.lk.focus()).iteration!);
@@ -29,8 +29,8 @@ test("evidence: a commit is captured with its version and its note", async () =>
   const k = await started();
   k.world.note = "agent wrote 12 lines";
   const e = await k.lk.addEvidence("commit:abc123");
-  expect(e.version).toBe("abc123");
-  expect(e.provenance).toEqual({ source: "git-ai", note: "agent wrote 12 lines" });
+  expect(unsaid(e.version)).toBe("abc123");
+  expect(unsaid(e.provenance)).toEqual({ source: "git-ai", note: "agent wrote 12 lines" });
 });
 test("evidence: nothing at the address is refused", async () => {
   const k = await started();
@@ -40,8 +40,8 @@ test("evidence: a note is stored in why and what stays adapter-set", async () =>
   const k = await started();
   k.files.set("spec.md", "v1");
   const e = await k.lk.addEvidence("spec.md", "first draft");
-  expect(e.why).toBe("first draft");
-  expect(e.what).toBe("file");
+  expect(unsaid(e.why)).toBe("first draft");
+  expect(unsaid(e.what)).toBe("file");
 });
 test("evidence: the command adds to the iteration --iter names, and refuses an unknown one", async () => {
   const k = await started();
@@ -52,7 +52,7 @@ test("evidence: the command adds to the iteration --iter names, and refuses an u
   expect(r.code).toBe(0);
   const e = (await k.records()).at(-1)!;
   expect(e).toMatchObject({ kind: "evidence", iteration: root, address: "spec.md", why: "first draft" });
-  expect(r.text).toStartWith("1.e1: file spec.md");                   // the record by its path
+  expect(r.text).toStartWith("1.e1: “file” “spec.md”");                   // the record by its path
   expect((await k.lk.focus()).iteration).toBe(other.id);
   expect(await runCommand(k.lk, ["evidence", "add", "spec.md", "--iter", "i-nope"])).toEqual({ text: "no iteration i-nope", code: 1 });
   expect((await runCommand(k.lk, ["evidence", "add", "spec.md", "--what", "x"])).code).toBe(1);

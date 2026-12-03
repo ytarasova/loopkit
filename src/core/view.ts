@@ -3,37 +3,38 @@ import { statusCause, unpinned, type State, type Status } from "./derive";
 import { authorOf, factsOf, type Author, type Facts } from "./evidence";
 import { baselines, counts, findingsOf, type Actor, type Evidence, type Judgement, type LkRecord, type Says } from "./records";
 import { eta } from "./screen";
+import { quoted, type Said } from "./said";
 import { costSaid, done, outcomeName, SAFE, judgeName, left, overturnCommand, overturnDoes, plainReason, reworkSaid, sinceFirst, VOCABULARY, weight, type Need } from "./words";
 
-type Who = { kind: Actor["kind"]; name: string };
-export type ViewProvenance = ({ source: string } & Facts) | { source: string; note: string } | "unchecked";
-export type ViewEvidence = { id: string; iteration: string; at: string; by: Who; what: string; address: string; hash: string;
-  version?: string; note?: string; author: Author; unpinned: boolean; provenance?: ViewProvenance;
+type Who = { kind: Actor["kind"]; name: Said };
+export type ViewProvenance = ({ source: Said } & Facts) | { source: Said; note: Said } | "unchecked";
+export type ViewEvidence = { id: string; iteration: string; at: string; by: Who; what: Said; address: Said; hash: string;
+  version?: Said; note?: Said; author: Author; unpinned: boolean; provenance?: ViewProvenance;
   copyable: boolean };   // the hash is a full object id, so a person may copy it
 export type ViewJudgement = { id: string; iteration: string; at: string; by: Who; judge: { kind: Judgement["judge"]["kind"]; name: string };
   name: string;       // the judge as a person reads it (words.ts judgeName)
-  status: Judgement["status"]; findings: string[]; extras: string[]; lines: Says[]; evidence: string[]; ms: number;
-  costUsd?: number; unpinned?: string; startedBy?: Judgement["startedBy"];
+  status: Judgement["status"]; findings: string[]; extras: Said[]; lines: Says[]; evidence: string[]; ms: number;   // findings as shown: record text quoted
+  costUsd?: number; unpinned?: Said; startedBy?: Judgement["startedBy"];
   counted: boolean;   // one its iteration's status is made of; the others are history
   unaccepted: boolean;   // feedback of a working blueprint not yet accepted: it counts for nothing
   stale: boolean; cause?: string };   // cause: why it is out of date, in words
-export type ViewIteration = { id: string; title: string; at: string; by: Who; parents: string[]; alternativeTo?: string;
+export type ViewIteration = { id: string; title: Said; at: string; by: Who; parents: string[]; alternativeTo?: string;
   alternatives: string[]; children: string[]; used: boolean; own: Status; status: Status;
-  closed?: { id: string; as: "done" | "not-used"; why?: string; at: string; by: Who };
+  closed?: { id: string; as: "done" | "not-used"; why?: Said; at: string; by: Who };
   judgements: string[]; evidence: string[];   // every one recorded on it, oldest first
   cause?: string };                     // why its status is out of date, in words
 export type View = {
-  outcome: { item: string; version: string; name: string; ask: string;   // name: the version as a person reads it, "outcome version 5"
+  outcome: { item: string; version: string; name: string; ask: Said;   // name: the version as a person reads it, "outcome version 5"
     approved: boolean; done: boolean; delivered: number; total: number;
-    versions: { id: string; at: string; by: Who; approved: boolean; why?: string }[] };   // every version, oldest first
+    versions: { id: string; at: string; by: Who; approved: boolean; why?: Said }[] };   // every version, oldest first
   // per line, the latest model and person judgement per iteration that speak to it since its text was set; `by` decides
-  lines: { id: string; text: string; status: State["lines"][number]["status"]; by?: string; judgements: string[]; cause?: string }[];
+  lines: { id: string; text: Said; status: State["lines"][number]["status"]; by?: string; judgements: string[]; cause?: string }[];
   iterations: ViewIteration[];          // oldest first; the first is the root
   judgements: ViewJudgement[];          // oldest first
   evidence: ViewEvidence[];             // oldest first
-  decisions: { id: string; at: string; by: Who; about: string; what: string; why?: string; links: string[] }[];   // oldest first
+  decisions: { id: string; at: string; by: Who; about: Said; what: Said; why?: Said; links: string[] }[];   // oldest first
   withdrawals: State["withdrawals"];    // usage cost taken back, oldest first: by whom, how much, why, when
-  usage: { id: string; at: string; by: Who; tokens: number; costUsd: number; corrects?: string; why?: string; withdrawn: boolean }[];   // oldest first
+  usage: { id: string; at: string; by: Who; tokens: number; costUsd: number; corrects?: string; why?: Said; withdrawn: boolean }[];   // oldest first
   needsYou: string[]; needs: Need[];   // Needs you, as sentences and as fields (kind, what, command, why, path): the page draws the fields
   offCourse: State["offCourse"]; findings: State["findings"];
   agents: (State["agents"][number] & { overturn?: string; does: string })[];   // Decided by agents, newest first, each with the command that overturns it and what that undoes
@@ -84,7 +85,7 @@ export function view(state: State, records: LkRecord[]): View {
       judgements: judgements.filter(j => j.iteration === i.id).map(j => j.id),
       evidence: evidence.filter(e => e.iteration === i.id).map(e => e.id), ...(cause && { cause }) })),
     judgements: judgements.map(j => ({ id: j.id, iteration: j.iteration, at: j.at, by: who(j.by), judge: { ...j.judge }, name: judgeName(j), status: counts(j),
-      findings: findingsOf(j).map(f => `${weight(f.severity)}${plainReason(f.text)}`), extras: j.extras, lines: j.lines, evidence: j.evidence, ms: j.ms,
+      findings: findingsOf(j).map(f => `${weight(f.severity)}${quoted(plainReason(f.text))}`), extras: j.extras, lines: j.lines, evidence: j.evidence, ms: j.ms,
       ...(j.costUsd !== undefined && { costUsd: j.costUsd }), ...(j.unpinned && { unpinned: j.unpinned }), ...(j.startedBy && { startedBy: j.startedBy }),
       counted: counted.has(j.id), unaccepted: fed.has(j.id), stale: stale.has(j.id), ...(state.outOfDate[j.id] && { cause: state.outOfDate[j.id] }) })),
     evidence: evidence.map(e => {

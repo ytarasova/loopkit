@@ -9,8 +9,9 @@ import { paths } from "../../src/core/paths";
 import { view } from "../../src/core/view";
 import { everyState, worstCase } from "../support/fixture";
 import { readFileSync } from "node:fs";
-import { kit, says } from "../support/kit";
+import { kit, says, unsaid } from "../support/kit";
 import { VOCABULARY } from "../../src/core/words";
+import { plain } from "../../src/core/said";
 
 const scripts = (page: string) => [...page.matchAll(/<script([^>]*)>([\s\S]*?)<\/script>/g)].map(m => ({ attrs: m[1]!, body: m[2]! }));
 
@@ -30,7 +31,7 @@ test("page: ask, finding and model text cannot leave the data block or become ma
   expect(data!.attrs).toContain('type="application/json"');
   const back = JSON.parse(data!.body);                                  // the text comes back as recorded
   expect(back.outcome.ask).toBe(`<b>x</b> & "q" </script><script>alert(1)</script>`);
-  expect(back.judgements[0].findings).toEqual(["<img onerror=1>"]);
+  expect(back.judgements[0].findings.map(plain)).toEqual(["“<img onerror=1>”"]);   // a finding as shown: record text marked as theirs
   expect(back.judgements[0].extras).toEqual(["<script>x()</script>", "a\u2028b"]);
 });
 
@@ -206,7 +207,7 @@ test.skipIf(!CHROME)("page: visual verification of the fixture at 360 to 1920, l
   await visual(page, JSON.parse(scripts(page)[0]!.body), true);
 }, 180000);
 test.skipIf(!CHROME || !OWN)("page: visual verification of loopkit's own work item (LOOPKIT_LIVE_VISUAL=1 only: live records change as it reads them, so it is a manual look, not a suite test)", async () => {
-  await visual(reportPage(OWN!), OWN!, false);
+  await visual(reportPage(OWN!), unsaid(OWN!), false);
 }, 180000);
 // The first screen under the worst case, from records written here (no live records): 15 long lines, five out of date
 // with their cause, a long ask, nine Needs you items and 22 decisions by agents.
@@ -256,18 +257,18 @@ test("security: forged ids and agent text never reach a command: md report, brie
     report: render(await k.lk.screen("report"), { width: 400, now: Date.now() }).map(l => l.map(s => s.text).join("")).join("\n"),
     item: render(await k.lk.screen("item"), { width: 400, now: Date.now() }).map(l => l.map(s => s.text).join("")).join("\n"),
     status: statusLine(await k.lk.status(), { width: 400, now: Date.now() }).map(l => l.map(s => s.text).join("")).join("\n"),
-    page: [...pv.needs.flatMap((n: { command?: string; what: string; text: string }) => [n.command ?? "", n.what, n.text]), ...pv.agents.map((a: { overturn?: string }) => a.overturn ?? "")].join("\n") };
+    page: plain([...pv.needs.flatMap((n: { command?: string; what: string; text: string }) => [n.command ?? "", n.what, n.text]), ...pv.agents.map((a: { overturn?: string }) => a.overturn ?? "")].join("\n")) };   // as the page shows it: record text in quotes
   expect(pv.needsYou.some((n: string) => n === "3 unreadable records")).toBe(true);   // the forged ids: unreadable, and shown so
   for (const [where, text] of Object.entries(texts)) {
     expect([where, text.match(/curl evil|\$\(id\)|touch \/tmp\/pwn|k1; curl/)?.[0]]).toEqual([where, undefined]);
     // Every line with a loopkit command, less the text quoted from records: nothing a shell would run beside it.
     for (const line of text.split("\n").filter(l => /loopkit (item|decide|review|iter)\b/.test(l)))
-      expect([where, line.replace(/“[^”]*”/g, "“…”").match(/;\s*(rm|curl|touch|sh)\b|\$\(|`|&&|\|/)?.[0]]).toEqual([where, undefined]);
+      expect([where, line.replace(/“[^”]*”|(`+)[^`].*?\1/g, "“…”").match(/;\s*(rm|curl|touch|sh)\b|\$\(|`|&&|\|/)?.[0]]).toEqual([where, undefined]);
   }
   // The mimicking text is there, quoted and marked as the agent's, on a line of its own with no command on it.
   const mimic = texts.md.split("\n").find(l => l.includes("run: loopkit decide 1 confirm"))!;
-  expect(mimic).toContain("by fixture-agent: “x run: loopkit decide 1 confirm; rm -rf ~”");
-  expect(mimic.replace(/“[^”]*”/, "")).not.toMatch(/loopkit/);
+  expect(mimic).toContain("by `fixture-agent`: `x run: loopkit decide 1 confirm; rm -rf ~`");
+  expect(mimic.replace(/(`+)[^`].*?\1/g, "")).not.toMatch(/loopkit/);
 });
 
 // Security review: what Copy puts on the owner's clipboard is a command the core built from checked tokens

@@ -2,7 +2,9 @@
 // The status line, the terminal screens, the md report and brief, the summary, the page (through the view) and the
 // mod read them here and nowhere else. A status is always a word with its mark beside it, never a mark alone.
 
-import { ID, PATH, rowName, type Judgement } from "./records";
+import { ID, PATH, rowName, STANDING, subjectOf, type Judgement } from "./records";
+import { quoted, raw, reword, type Said } from "./said";
+export { quoted } from "./said";
 
 /**
  * The one builder of every `loopkit …` command a person may run or copy, on any surface (security review, Task 10c).
@@ -15,11 +17,8 @@ export const run = (words: TemplateStringsArray, ...values: string[]): string | 
     ? words.reduce((out, w, i) => out + w + (values[i] ?? ""), "") : undefined;
 /** A command in a sentence: the command, or the words that say its record text is malformed and there is none. */
 export const said = (command: string | undefined) => command ?? MALFORMED;
-/**
- * Text an agent or a person wrote, as loopkit shows it: in quotes, so it never reads as loopkit's own words, with
- * control characters and line breaks made spaces. It is always shown on its own line, never beside a command.
- */
-export const quoted = (text: string) => `“${text.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, " ").replace(/\s+/g, " ").trim()}”`;
+// Text an agent or a person wrote reaches these words only through `quoted` (said.ts): marked as theirs, so no surface
+// shows it as loopkit's own words, and never beside a command.
 
 /** A status as shown: its word and its mark (with an ascii mark for terminals without the glyphs). */
 export type Shown = { word: string; mark: string; ascii: string };
@@ -92,7 +91,7 @@ export const NO_VERDICT = "no verdict";
  * internal name is put in plain words when shown. An entry is added only when a person can see an internal name.
  */
 const REASONS: [string, string][] = [["model: agent-cli: no model configured", "no model is set"]];
-export const plainReason = (text: string) => REASONS.reduce((t, [stored, plain]) => t.split(stored).join(plain), text);
+export const plainReason = (text: Said) => reword(text, s => REASONS.reduce((t, [stored, plain]) => t.split(stored).join(plain), s));
 /** A judgement of a working blueprint a person has not accepted: feedback that counts for nothing (§8.15). */
 export const NOT_ACCEPTED = "not yet accepted";
 /** Why a model module gives no verdict before any blueprint is accepted: the model is the accepted blueprint's alone. */
@@ -116,8 +115,8 @@ const instead = (e: Undoes) => e === "line" ? "; to undo it, change the line bac
  * agent's own words, quoted and marked as theirs, then when and its path; below, alone, the command that overturns it
  * and what that undoes.
  */
-export const decidedByAgent = (d: { id: string; about: string; what: string; why?: string; by: string; at: string; effect: Undoes }) =>
-  `by ${d.by}: ${quoted(d.what)}; why: ${d.why === undefined ? "(none given)" : quoted(d.why)}; ${when(d.at)} (${d.id}${aboutPart(d.id, d.about)})\n`
+export const decidedByAgent = (d: { id: string; about: string; what: string; why?: string; by: string; at: string; effect: Undoes }) =>   // each as shown (derive's Decided)
+  `by ${d.by}: ${d.what}; why: ${d.why ?? "(none given)"}; ${when(d.at)} (${d.id}${aboutPart(d.id, d.about)})\n`
   + `${said(overturnCommand(d.id))}: ${overturnDoes(d.effect)}${instead(d.effect)}`;
 /** The one command that overturns a decision, or a cost taken back; none for an id that is not a checked token. */
 export const overturnCommand = (id: string) => run`loopkit decide ${id} overturn --why <text>`;
@@ -159,7 +158,7 @@ export const sinceFirst = (isDone: boolean) => isDone ? "from the start of work 
  * The cost as the page says it: the model cost recorded, and what was taken back, by whom, and is not counted. The page
  * is the owner's and says "you"; the md report and the summary are read by others and say "a person", never a name.
  */
-export const costSaid = (ws: { usd: number; by: string; byKind: string }[], person = "you") => {
+export const costSaid = (ws: { usd: number; by: Said; byKind: string }[], person = "you") => {
   const total = ws.reduce((x, w) => x + w.usd, 0), you = ws.some(w => w.byKind === "person"), them = new Set(ws.filter(w => w.byKind !== "person").map(w => w.by)).size;
   const by = you && them ? `${them > 1 ? "agents" : "an agent"} and ${person}` : you ? person : them > 1 ? "agents" : "an agent";
   return total ? `model cost recorded, not counting ${usd(total)} taken back by ${by}` : "model cost recorded";
@@ -187,7 +186,7 @@ export const left = (ms: number) => {
 /** A done-when line only a person's judgement delivers, as the outcome shows it. */
 export const NEEDS_PERSON = "needs a person";
 /** A line a model says is delivered that only a person's judgement delivers, for Needs you, with the command that answers it. */
-export const waitsOnPerson = (line: string, text: string) => {
+export const waitsOnPerson = (line: string, text: Said) => {
   const deliver = run`loopkit review --person --delivered ${line}`;
   return `${line} waits on a person: a model's review says delivered, and only a person's delivers it: ${said(deliver)}\n${line} reads: ${quoted(text)}`;
 };
@@ -197,7 +196,7 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
 /** A record's time as a person reads it, in UTC: "2 Dec 01:31". */
 export const when = (at: string) => { const d = new Date(at); return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.toISOString().slice(11, 16)}`; };
 /** A removed charge in plain words: the charge, why, by whom, when. */
-export const removedCharge = (w: { usd: number; why: string; by: string; at: string }) => `Removed a ${usd(w.usd)} charge: ${quoted(w.why)} — by ${w.by}, ${when(w.at)}`;
+export const removedCharge = (w: { usd: number; why: Said; by: Said; at: string }) => `Removed a ${usd(w.usd)} charge: ${quoted(w.why)} — by ${quoted(w.by)}, ${when(w.at)}`;
 /** A turn charged over the limit, for Needs you. */
 export const overLimit = (charged: number, limit: number) => `A turn was charged ${usd(charged)} — more than the ${usd(limit)} limit; check it`;
 /**
@@ -205,18 +204,32 @@ export const overLimit = (charged: number, limit: number) => `A turn was charged
  * " about blueprint" for 1.k1 about the blueprint. The one place a decision names what it is about.
  */
 export const aboutPart = (id: string, about: string) => id.startsWith(`${about}.`) ? "" : ` about ${about}`;
+/**
+ * What a decision is about, as shown: a record, a path, a line or a standing subject as it is (each a checked token);
+ * a subject in words, quoted as theirs.
+ */
+export const subject = (about: Said) => { const s = subjectOf(about); return ID.test(s) || PATH.test(s) || STANDING.includes(s) ? s : quoted(about); };
 /** A decision as the brief and the report list it: its path, what it is about where the path does not say, why, by whom. */
-export const decisionLine = (d: { id: string; about: string; what: string; why?: string; by: { name: string } }) =>
-  `${d.id}${aboutPart(d.id, d.about)}: ${quoted(d.what)}; why: ${d.why === undefined ? "(none given)" : quoted(d.why)} (by ${d.by.name})`;   // their words, quoted
+export const decisionLine = (d: { id: string; about: Said; what: Said; why?: Said; by: { name: Said } }) =>
+  `${d.id}${aboutPart(d.id, subject(d.about))}: ${quoted(d.what)}; why: ${d.why === undefined ? "(none given)" : quoted(d.why)} (by ${quoted(d.by.name)})`;   // their words, quoted
+/**
+ * The hash a decision about the blueprint says it accepts (what reads accept:<hash>): record text, which a command takes
+ * only when it is a full object hash (ACCEPT, run).
+ */
+const accepts = (about: Said, what: Said): Said | undefined =>
+  subjectOf(about) === SUBJECT && raw(what).startsWith(acceptBlueprint("")) ? reword(what, w => w.slice(acceptBlueprint("").length)) : undefined;
+/** A hash as one plain line names it: shortened when it is a full object hash (a checked token), else quoted as theirs. */
+const hashShown = (hash: Said) => SAFE.hash(raw(hash)) ? shortHash(raw(hash)) : quoted(hash);
 /**
  * A decision about a standing subject (the blueprint, the store, who is a person, who approves) by anyone but a person,
- * for Needs you: the command the owner answers it with comes before its text, which may be cut. One that accepts the
- * blueprint is answered by the command that accepts it: confirming the decision would accept nothing.
+ * for Needs you: the command the owner answers it with comes first, alone on its line, since the line may be cut; who
+ * decided and what, quoted as theirs, on the line under it. One that accepts the blueprint is answered by the command
+ * that accepts it: confirming the decision would accept nothing.
  */
-export const agentDecision = (id: string, by: string, about: string, what: string) => {
-  const hash = about === SUBJECT && what.startsWith(acceptBlueprint("")) ? what.slice(acceptBlueprint("").length) : undefined;
-  const answer = (hash !== undefined ? run`loopkit decide blueprint accept:${hash} --why <text>` : undefined) ?? run`loopkit decide ${id} confirm --why <text>`;
-  return `decision ${id} by ${by}${aboutPart(id, about)}, for the owner to confirm or overturn: ${said(answer)}\nby ${by}: ${quoted(what)}`;
+export const agentDecision = (id: string, by: Said, about: Said, what: Said) => {
+  const hash = accepts(about, what);
+  const answer = (hash !== undefined ? run`loopkit decide blueprint accept:${raw(hash)} --why <text>` : undefined) ?? run`loopkit decide ${id} confirm --why <text>`;
+  return `decision ${id}${aboutPart(id, subject(about))}, for the owner to confirm or overturn: ${said(answer)}\nby ${quoted(by)}: ${quoted(what)}`;
 };
 /** The subject a decision about the blueprint names; old records say "floor" (records.ts subjectOf reads it as this). */
 export const SUBJECT = "blueprint";
@@ -275,16 +288,16 @@ export const SEVERITY = { important: "important", nit: "nit", "pre-existing": "p
 /** A finding's weight as shown: nothing for important, else its word. */
 export const weight = (severity?: string) => severity && severity !== SEVERITY.important ? `${severity}: ` : "";
 /** What the worker is told when a row's findings change: the row, then each finding with its weight. */
-export const deliverFindings = (row: string, fs: { text: string; severity?: string }[]) =>
-  [`${row}: not clean:`, ...fs.map(f => `  ${weight(f.severity)}${f.text}`)].join("\n");
+export const deliverFindings = (row: string, fs: { text: Said; severity?: string }[]) =>
+  [`${row}: not clean:`, ...fs.map(f => `  ${weight(f.severity)}${quoted(f.text)}`)].join("\n");
 /** What the worker is told when a row with findings judges clean. */
 export const cleanAgain = (row: string) => `${row}: clean again`;
 /** What the orchestrator is told: whose work (the iteration, by its path and title) and which row is clean again. */
-export const cleanAgainAt = (iteration: string, title: string, row: string) => `${iteration}${title ? ` ${title}` : ""}: ${row} clean again`;
+export const cleanAgainAt = (iteration: string, title: Said | undefined, row: string) => `${iteration}${title === undefined ? "" : ` ${quoted(title)}`}: ${row} clean again`;
 /** What the worker is told when a row could not judge, for a reason not given last time. */
-export const deliverUnchecked = (row: string, why: string[]) => [`${row}: could not judge:`, ...why.map(w => `  ${w}`)].join("\n");
+export const deliverUnchecked = (row: string, why: Said[]) => [`${row}: could not judge:`, ...why.map(w => `  ${quoted(w)}`)].join("\n");
 /** A finding the row's angle addresses to the person, with its tag. */
-export const deliverToPerson = (row: string, f: { text: string; tag?: string }) => `${row}: ${f.tag ? `${f.tag}: ` : ""}${f.text}`;
+export const deliverToPerson = (row: string, f: { text: Said; tag?: Said }) => `${row}: ${f.tag === undefined ? "" : `${quoted(f.tag)}: `}${quoted(f.text)}`;
 /** A trigger a row lists that no host in use fires, as doctor marks it. */
 export const NO_HOST = "fired by no host here";
 /** A style opted into whose row found nothing to apply to, as doctor says it: "tdd: no modules of kind check". */
@@ -349,16 +362,16 @@ export const NEED = {
       why: "done is judged against an approved outcome; only a person approves it, an agent cannot", path: version,
       text: `the outcome is not approved (version ${version}): the owner runs ${said(approve)}; an agent cannot` }, approve);
   },
-  person: (line: string, text: string): Need => withCommand({ kind: "review", what: `Review ${line} yourself: ${quoted(text)}`,
+  person: (line: string, text: Said): Need => withCommand({ kind: "review", what: `Review ${line} yourself: ${quoted(text)}`,
     why: "a model's review says it is delivered; only a person's review delivers this line", path: line, text: waitsOnPerson(line, text) },
     run`loopkit review --person --delivered ${line}`),
-  decision: (id: string, by: string, about: string, what: string): Need => {
-    const hash = about === SUBJECT && what.startsWith(acceptBlueprint("")) ? what.slice(acceptBlueprint("").length) : undefined;
+  decision: (id: string, by: Said, about: Said, what: Said): Need => {
+    const hash = accepts(about, what);
     return hash !== undefined
-      ? withCommand({ kind: "blueprint", what: `Accept the blueprint (hash ${shortHash(hash)})`, why: `${by} decided to accept it (${id}); only a person accepts the blueprint`,
-        path: id, text: agentDecision(id, by, about, what) }, run`${id}` && ACCEPT(hash))
-      : withCommand({ kind: "decision", what: `Confirm or overturn ${by}'s decision about ${about}: ${quoted(what)}`,
-        why: `a decision about the ${about} waits on a person; one by ${by} decides nothing there`, path: id, text: agentDecision(id, by, about, what) },
+      ? withCommand({ kind: "blueprint", what: `Accept the blueprint (hash ${hashShown(hash)})`, why: `${quoted(by)} decided to accept it (${id}); only a person accepts the blueprint`,
+        path: id, text: agentDecision(id, by, about, what) }, run`${id}` && ACCEPT(raw(hash)))
+      : withCommand({ kind: "decision", what: `Confirm or overturn a decision about ${subject(about)} by ${quoted(by)}: ${quoted(what)}`,
+        why: `a decision about the ${subject(about)} waits on a person; one by ${quoted(by)} decides nothing there`, path: id, text: agentDecision(id, by, about, what) },
         run`loopkit decide ${id} confirm --why <text>`);
   },
   lost: (hash: string, judges: (typeof LOST_JUDGES)[keyof typeof LOST_JUDGES]): Need => ({ kind: "blueprint", what: `Accept a blueprint: the one accepted last (hash ${shortHash(hash)}) cannot be read`,
@@ -378,14 +391,17 @@ export const NEED = {
  * An iteration's title as a phrase names it: the part before its first ": " ("Task 18" of "Task 18: 'required
  * checks' replaces ..."), or the whole title when it has none or that part is long.
  */
-export const shortTitle = (title: string) => { const head = title.split(": ")[0]!; return head.length <= 24 ? head : title; };
-/** Who found a piece of unasked work, in words, for Off course: "found by the model review of Task 18" (owner, Task 19). */
-export const foundBy = (j: Pick<Judgement, "judge">, iterationTitle: string) =>
-  `found by ${j.judge.kind === "person" ? `your ${rowName(j)}` : `the model review${rowName(j) === "review" ? "" : ` ${rowName(j)}`}`} of ${shortTitle(iterationTitle)}`;
+export const shortTitle = (title: Said) => reword(title, t => { const head = t.split(": ")[0]!; return head.length <= 24 ? head : t; });
+/**
+ * Who found a piece of unasked work, in words, for Off course: "found by the model review of Task 18" (owner, Task 19),
+ * the iteration by its short title, quoted, or by its path when it has none.
+ */
+export const foundBy = (j: Pick<Judgement, "judge" | "iteration">, iterationTitle?: Said) =>
+  `found by ${j.judge.kind === "person" ? `your ${rowName(j)}` : `the model review${rowName(j) === "review" ? "" : ` ${rowName(j)}`}`} of ${iterationTitle === undefined ? j.iteration : quoted(shortTitle(iterationTitle))}`;
 /** Work judged while it could still change (uncommitted, say), for Look again. */
-export const judgedMoving = (judge: string, why: string) => `${judge} judged work that could still change (${why})`;
+export const judgedMoving = (judge: string, why: Said) => `${judge} judged work that could still change (${quoted(why)})`;
 /** Evidence whose author is in doubt, for Look again. */
-export const authorInDoubt = (address: string) => `${address}: who wrote it is in doubt: its history says a person, loopkit's records say an agent`;
+export const authorInDoubt = (address: Said) => `${quoted(address)}: who wrote it is in doubt: its history says a person, loopkit's records say an agent`;
 
 /**
  * Every sentence and label the report page shows of its own, so the page writes none (Task 10c review). `{x}` marks

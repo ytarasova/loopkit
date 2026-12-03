@@ -7,6 +7,7 @@ import * as W from "../../src/core/words";
 import { BLUEPRINT, kit, PERSON, says } from "../support/kit";
 import { removeTempRepos, tempRepo } from "../support/repo";
 import { repoKit } from "../support/repo-kit";
+import { plainly } from "../support/kit";
 
 afterAll(removeTempRepos);
 
@@ -171,6 +172,6 @@ test("brief screen: a judgement with no verdict is marked so from its flag, not 
   k.world.answer = new Error("model timed out");
   await k.lk.modelReview();
   const rows = (await k.lk.screen("brief")).blocks.find(b => b.title === W.TITLE.findings)!.rows;
-  expect(rows).toEqual([{ mark: "unchecked", cols: ["1"], text: "no verdict from the model review: model timed out" }]);
+  expect(plainly(rows)).toEqual([{ mark: "unchecked", cols: ["1"], text: "no verdict from the model review: “model timed out”" }]);
   expect(rows[0]!.text).not.toMatch(new RegExp(`^\\S+: ${W.NO_VERDICT}, `));   // the old match, on the full line, fails
 });

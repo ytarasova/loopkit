@@ -6,7 +6,8 @@ import { ansi, statusLine } from "../../src/adapters/terminal";
 import { findingsOf, type Judgement } from "../../src/core/records";
 import { interactiveFrom } from "../../src/adapters/actor";
 import { acceptBlueprint, blueprintToAccept, NO_ACCEPTED_MODEL, wouldRun } from "../../src/core/words";
-import { kit, PASS, says } from "../support/kit";
+import { kit, PASS, says, unsaid } from "../support/kit";
+import { plain } from "../../src/core/said";
 
 const CONFIG = ".loopkit/blueprint.json";
 const FAIL = (...names: string[]) => ({ code: 1, stdout: names.join("\n"), stderr: "", timedOut: false });
@@ -31,21 +32,21 @@ test("nothing accepted: a failing test reaches the worker as feedback; the line 
   k.world.run = FAIL("(fail) adds");
   const fired = await k.lk.fire({ on: "turn-end" });
   expect(named(fired.judged)).toEqual(["tests (observe)"]);
-  expect(fired.deliver).toEqual([{ to: "worker", text: "tests (not yet accepted): not clean:\n  (fail) adds", row: "tests", iteration: "1", judgement: "1.j2" }]);   // 1.j1: its run on the base
+  expect(fired.deliver).toEqual([{ to: "worker", text: "tests (not yet accepted): not clean:\n  “(fail) adds”", row: "tests", iteration: "1", judgement: "1.j2" }]);   // 1.j1: its run on the base
   k.files.set("spec.md", "v1"); await k.lk.addEvidence("spec.md");
   k.world.answer = says({ d1: "delivered" });
   const close = await k.lk.closeIteration("done", "built");
   expect(close.closed).toBeUndefined();
   // The working review is the implied one, so it runs once, as the blueprint in use's (the base names no model). The
   // working file's model-w is never asked (Task 19b).
-  expect(close.findings).toEqual(["review (not verified: no verdict): review: no model is set", "d1: not yet", blueprintToAccept(hash)]);
+  expect(close.findings.map(plain)).toEqual(["review (not verified: no verdict): “review: no model is set”", "d1: not yet", blueprintToAccept(hash)]);
   expect(k.world.models).toEqual([]);
   const s = await k.lk.state();
   expect([s.lines[0]!.status, s.done, s.findings, s.iterations[0]!.judgements.length]).toEqual(["not-yet", false, [], 1]);   // only the review in use counts
   // The brief, the report and the status line say what the feedback is, marked "not yet accepted".
   const brief = await k.lk.brief();
-  expect(brief).toContain("## Feedback, not yet accepted, newest first\n- 1: tests: not verified: (fail) adds\n");
-  expect(await k.lk.report("md")).toContain("- not yet accepted: 1: tests: not verified: (fail) adds");
+  expect(brief).toContain("## Feedback, not yet accepted, newest first\n- 1: tests: not verified: `(fail) adds`\n");
+  expect(await k.lk.report("md")).toContain("- not yet accepted: 1: tests: not verified: `(fail) adds`");
   const status = await k.lk.status();
   expect(status.check).toMatchObject({ status: "findings", accepted: false });
   expect(ansi(statusLine(status, { width: 200, now: Date.parse(status.check!.at) }), false)).toContain("not verified, not yet accepted");
@@ -70,7 +71,7 @@ test("accepted A, working B: B's modules run in observe beside A's, a module of 
   k.proc.run = async argv => (ran.push(argv.join(" ")), argv[0] === "tests-a" ? FAIL("(fail) a") : { code: 0, stdout: "", stderr: "", timedOut: false });
   const first = await k.lk.fire({ on: "turn-end" });
   expect([named(first.judged), ran]).toEqual([["tests", "tests (observe)"], ["tests-a", "tests-b"]]);
-  expect(first.deliver.map(d => d.text)).toEqual(["tests: not clean:\n  (fail) a"]);   // B's clean first run tells nobody
+  expect(first.deliver.map(d => d.text)).toEqual(["tests: not clean:\n  “(fail) a”"]);   // B's clean first run tells nobody
   // Nothing changed: each stands on its own last judgement, neither run again.
   const second = await k.lk.fire({ on: "turn-end" });
   expect([second.ran, ran.length]).toEqual([false, 2]);
@@ -79,11 +80,11 @@ test("accepted A, working B: B's modules run in observe beside A's, a module of 
   // check names the feedback beside the module that counts, and exits on what counts alone (review I4).
   k.files.set("src/a.ts", "1b");
   expect(await runCommand(k.lk, ["check"])).toEqual(expect.objectContaining({ code: 1,
-    text: "tests: not verified\n  (fail) a\ntests (not yet accepted, counts for nothing): verified" }));
+    text: "tests: not verified\n  “(fail) a”\ntests (not yet accepted, counts for nothing): verified" }));
   k.proc.run = async argv => argv[0] === "tests-b" ? FAIL("(fail) b") : { code: 0, stdout: "", stderr: "", timedOut: false };
   k.files.set("src/a.ts", "1c");
   expect(await runCommand(k.lk, ["check"])).toEqual(expect.objectContaining({ code: 0,
-    text: "tests: verified\ntests (not yet accepted, counts for nothing): not verified\n  (fail) b" }));   // B's failure is feedback: exit 0
+    text: "tests: verified\ntests (not yet accepted, counts for nothing): not verified\n  “(fail) b”" }));   // B's failure is feedback: exit 0
   // A module B shares with A unchanged runs once, as A's.
   k.files.set(CONFIG, JSON.stringify({ checks: [tests(["tests-a"])], model: { argv: [] }, styles: [] }));
   k.files.set("src/a.ts", "2");
@@ -134,8 +135,8 @@ test("19b: with nothing ever accepted, a model module gives the plain no-verdict
   await k.lk.closeIteration("done", "built");
   expect(k.world.models).toEqual([]);
   const brief = await k.lk.brief();
-  expect(brief).toContain(`## Feedback, not yet accepted, newest first\n- 1: watch: not verified: no verdict: ${NO_ACCEPTED_MODEL}\n- 1: tests: verified\n`);
-  expect(brief).toContain("## Open findings, newest first\n- 1: no verdict from the model review: no model is set\n");   // the review in use: the base names none
+  expect(brief).toContain(`## Feedback, not yet accepted, newest first\n- 1: watch: not verified: no verdict: \`${NO_ACCEPTED_MODEL}\`\n- 1: tests: verified\n`);
+  expect(brief).toContain("## Open findings, newest first\n- 1: no verdict from the model review: `no model is set`\n");   // the review in use: the base names none
 });
 
 test("19b: an unaccepted program runs where a person drives loopkit; elsewhere it is listed as would run, not run, and counts for nothing", async () => {
@@ -151,12 +152,12 @@ test("19b: an unaccepted program runs where a person drives loopkit; elsewhere i
   expect(said).toBe("module lint (not yet accepted) would run `npm run lint`; accept the blueprint to run it");
   expect([named(fired.judged), away.ran]).toEqual([["tests", "lint (observe)"], ["tests-a"]]);
   expect(fired.judged[1]).toMatchObject({ status: "unchecked", findings: [said] });
-  expect(fired.deliver).toEqual([{ to: "worker", text: `lint (not yet accepted): could not judge:\n  ${said}`, row: "lint", iteration: "1", judgement: fired.judged[1]!.id }]);
+  expect(fired.deliver).toEqual([{ to: "worker", text: `lint (not yet accepted): could not judge:\n  “${said}”`, row: "lint", iteration: "1", judgement: fired.judged[1]!.id }]);
   // It stands: the next firing writes and tells nothing. It counts for nothing.
   const again = await away.k.lk.fire({ on: "turn-end" });
   expect([again.ran, again.deliver, away.ran]).toEqual([false, [], ["tests-a"]]);
   const s = await away.k.lk.state(), stored = await away.k.records();
-  expect([s.iterations[0]!.own, s.unaccepted.map(id => findingsOf(stored.find((r): r is Judgement => r.id === id)!)[0]?.text)]).toEqual(["clean", [said]]);
+  expect(unsaid([s.iterations[0]!.own, s.unaccepted.map(id => findingsOf(stored.find((r): r is Judgement => r.id === id)!)[0]?.text)])).toEqual(["clean", [said]]);
   // `loopkit fire` with a CI marker set, at a terminal: no person drives it either.
   const ci = await acceptedA(working, interactiveFrom({ CI: "true" }, true, "fire"));
   expect((await runCommand(ci.k.lk, ["fire", "turn-end"])).code).toBe(0);
@@ -181,12 +182,12 @@ test("19b ruling B: no base and nothing accepted, a person driving: the file's m
   const { k, ran, checked, hash } = await noBase(true);
   const fired = await k.lk.fire({ on: "turn-end" });
   expect([named(fired.judged), ran]).toEqual([["tests (observe)"], ["evil-tests"]]);
-  expect(fired.deliver).toMatchObject([{ to: "worker", text: "tests (not yet accepted): not clean:\n  (fail) adds" }]);
+  expect(fired.deliver).toMatchObject([{ to: "worker", text: "tests (not yet accepted): not clean:\n  “(fail) adds”" }]);
   k.files.set("spec.md", "v1"); await k.lk.addEvidence("spec.md");
   k.world.answer = says({ d1: "delivered" });
   const close = await k.lk.closeIteration("done", "built");
   expect(close.closed).toBeUndefined();
-  expect(close.findings).toEqual(["review (not verified: no verdict): review: no model is set", "d1: not yet", blueprintToAccept(hash)]);
+  expect(close.findings.map(plain)).toEqual(["review (not verified: no verdict): “review: no model is set”", "d1: not yet", blueprintToAccept(hash)]);
   const s = await k.lk.state();
   expect([s.lines[0]!.status, s.done, s.iterations[0]!.own, s.unaccepted.length]).toEqual(["not-yet", false, "unchecked", 1]);   // the failure counts for nothing
   expect(s.needsYou.join("\n")).toContain(`loopkit decide blueprint accept:${hash}`);

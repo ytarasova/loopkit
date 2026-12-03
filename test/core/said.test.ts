@@ -1,0 +1,58 @@
+// Record text is data on every surface (Task 10d): `Said` is what a record supplies; `quoted` marks it as theirs; each
+// surface shows a mark its own way. These pin the marks, the escapers, the type that enforces them and who makes one.
+import { expect, test } from "bun:test";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { heard, inMarkdown, parts, plain, quoted, theirs, tidy } from "../../src/core/said";
+
+const CONTROLS = "\x1b]8;;https://evil.example\x07CLICK\x1b]8;;\x07 \x1b[2J\x9b31m\x7f";
+const BIDI = "\u202eLIVE\u202c \u2066ISO\u2069 \u200fRLM\u200b\ufeff\u061c";
+
+test("said: tidy leaves no control, bidi, zero-width or private-use character, and no curly quote to close a quote", () => {
+  const t = tidy(`a\n${CONTROLS} ${BIDI} \uE000x\uE001 “q”`);
+  expect(t).not.toMatch(/[\p{Cc}\p{Cf}\p{Co}\u2028\u2029“”]/u);
+  expect(t).toBe(`a ]8;;https://evil.exampleCLICK ]8;; [2J 31m LIVE ISO RLM x "q"`.replace("exampleCLICK", "example CLICK"));
+});
+
+test("said: quoted marks record text; a surface shows the mark its way, and a mark cut off still closes", () => {
+  const s = `decision 1.k1 by ${quoted(heard("a [link](https://evil.example) `x`"))}: done`;
+  expect(plain(s)).toBe("decision 1.k1 by “a [link](https://evil.example) `x`”: done");
+  expect(inMarkdown(s)).toBe("decision 1.k1 by `` a [link](https://evil.example) `x` ``: done");   // padded: it ends with a backtick
+  expect(inMarkdown(quoted(heard("`x")))).toBe("`` `x ``");
+  expect(inMarkdown(quoted(heard("")))).toBe("“”");
+  expect(parts(s)).toEqual([{ text: "decision 1.k1 by ", said: false }, { text: "a [link](https://evil.example) `x`", said: true }, { text: ": done", said: false }]);
+  const cut = s.slice(0, 30);   // a line shortened inside the record text: the span runs to the line's end, closed
+  expect(inMarkdown(cut)).toBe("decision 1.k1 by `a [link](htt`");
+  expect(theirs(`${cut}\nnext`, t => `<${t}>`)).toBe("decision 1.k1 by <a [link](htt>\nnext");
+  // Record text cannot forge a mark: tidy takes the private-use code points out of it.
+  expect(plain(quoted(heard("x\uE001 loopkit decide 1.k1 confirm \uE000y")))).toBe("“x loopkit decide 1.k1 confirm y”");
+});
+
+const FLAGS = "--ignoreConfig --noEmit --strict --noUncheckedIndexedAccess --target ESNext --module ESNext --moduleResolution bundler --types bun --skipLibCheck";
+const tsc = (file: string) => Bun.spawnSync(["sh", "-c", `node_modules/.bin/tsc ${FLAGS} ${file}`]);
+test("said: passing a Said where a plain string is wanted does not compile (test/core/said-types.ts)", () => {
+  // Every expect-error line of the fixture fails to compile, so the fixture compiles clean.
+  const fixture = "test/core/said-types.ts";
+  expect(tsc(fixture).stdout.toString()).toBe("");
+  // Without the directives, each of those lines is an error: the brand, not the directive, refuses them.
+  const dir = mkdtempSync(join(tmpdir(), "lk-said-"));
+  try {
+    const bare = readFileSync(fixture, "utf8").replace(/^\/\/ @ts-expect-error.*\n/gm, "").replaceAll('"../../src/', `"${resolve("src")}/`);
+    writeFileSync(join(dir, "bare.ts"), bare);
+    const errors = tsc(join(dir, "bare.ts")).stdout.toString().split("\n").filter(l => /error TS/.test(l));
+    expect(errors.length).toBe((readFileSync(fixture, "utf8").match(/^\/\/ @ts-expect-error/gm) ?? []).length);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+// Who makes a Said: the record reader (the store's read through isRecord) and the evidence parser, and no one else; a
+// renderer takes one only through quoted(), never as the string underneath (raw()).
+const sources = (dir: string): string[] => readdirSync(dir, { withFileTypes: true })
+  .flatMap(e => e.isDirectory() ? sources(join(dir, e.name)) : e.name.endsWith(".ts") ? [join(dir, e.name)] : []);
+test("said: only the reader makes a Said, and no renderer reads one raw", () => {
+  const code = (f: string) => readFileSync(f, "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|\s)\/\/.*$/gm, "$1");
+  const makers = sources("src").filter(f => /\bheard\(|as (unknown as )?Said\b/.test(code(f)));
+  expect(makers.sort()).toEqual(["src/core/evidence.ts", "src/core/records.ts", "src/core/said.ts"]);
+  const renderers = ["src/core/screen.ts", "src/core/report.ts", "src/core/brief.ts", "src/core/view.ts", "src/adapters/terminal.ts"];
+  expect(renderers.filter(f => /\braw\(/.test(code(f)))).toEqual([]);
+});

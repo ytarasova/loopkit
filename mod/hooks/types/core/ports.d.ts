@@ -1,8 +1,9 @@
 import type { Host } from "./host";
 import type { Finding, Module } from "./module";
 import type { Style } from "./style";
-import type { Actor, Evidence, Judgement, LkRecord } from "./records";
+import type { Evidence, Judgement, LkRecord, Writer } from "./records";
 import type { View } from "./view";
+import type { Unsaid } from "./said";
 export type ProcResult = {
     code: number;
     stdout: string;
@@ -39,7 +40,7 @@ export type Captured = {
     hash: string;
     address?: string;
     version?: string;
-    provenance?: Evidence["provenance"];
+    provenance?: Unsaid<Evidence["provenance"]>;
 };
 export interface Artifacts {
     capture(address: string): Promise<Captured | null>;
@@ -99,7 +100,7 @@ export type Ports = {
     proc: Proc;
     model: Model;
     now: () => Date;
-    actor: Actor;
+    actor: Writer;
     readers: Record<string, Reader>;
     connectors: Connector[];
     modules: Module[];

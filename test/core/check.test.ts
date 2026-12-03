@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
 import { runCommand } from "../../src/core/commands";
 import { matches, parseConfig } from "../../src/core/judge";
-import { BLUEPRINT, kit, PASS } from "../support/kit";
+import { BLUEPRINT, kit, PASS, unsaid } from "../support/kit";
+import { plain } from "../../src/core/said";
 
 const src = (k: ReturnType<typeof kit>) => { k.files.set(".loopkit/blueprint.json", BLUEPRINT); k.files.set("src/a.ts", "1"); };
 const FAIL = { code: 1, stdout: "(fail) adds two numbers", stderr: "", timedOut: false };
@@ -14,7 +15,7 @@ test("turnEnd: a failing test delivers its findings to the worker; once fixed, c
   k.world.run = FAIL;
   expect(sent(await k.lk.turnEnd())).toContain("adds two numbers");
   k.world.run = PASS; k.files.set("src/a.ts", "fixed");
-  expect((await k.lk.turnEnd()).deliver).toMatchObject([{ to: "worker", text: "tests: clean again" }, { to: "orchestrator", text: "1 ask: tests clean again", iteration: "1" }]);
+  expect((await k.lk.turnEnd()).deliver).toMatchObject([{ to: "worker", text: "tests: clean again" }, { to: "orchestrator", text: "1 “ask”: tests clean again", iteration: "1" }]);
   const checks = (await k.records()).filter(r => r.kind === "judgement");
   expect(checks.map(j => j.status)).toEqual(["findings", "clean"]);
 });
@@ -80,7 +81,7 @@ test("check: a judgement on unpinned changes says so", async () => {            
   const k = kit(); src(k);
   await k.lk.newItem("ask", ["one"]);
   k.world.unpinned = "uncommitted changes";
-  expect((await k.lk.check())[0]!.unpinned).toBe("uncommitted changes");
+  expect(unsaid((await k.lk.check())[0]!.unpinned)).toBe("uncommitted changes");
   k.world.unpinned = undefined; k.files.set("src/a.ts", "committed");
   expect((await k.lk.check())[0]!.unpinned).toBeUndefined();
 });
@@ -92,7 +93,7 @@ test("check: a check names the whole working state as its evidence and delivers 
   expect(e).toMatchObject({ kind: "evidence", what: "tree", address: "tree:" });
   expect(j!.lines).toEqual([]);
   expect(j!.blueprint).toBeDefined();
-  expect(j!.by).toEqual({ kind: "loopkit", name: "loopkit" });
+  expect(unsaid(j!.by)).toEqual({ kind: "loopkit", name: "loopkit" });
   expect(j!.judge).toEqual({ kind: "check", name: "tests" });
 });
 test("check: a tool that is not installed, times out, or has no reader is unchecked with the reason", async () => {   // Review Focus
@@ -160,8 +161,8 @@ test("check: a blueprint with one malformed row runs the others; the bad one is 
   await k.lk.newItem("ask", ["one"]);
   const js = await k.lk.check();
   expect(js.map(j => [j.judge.name, j.status])).toEqual([["tests", "clean"], ["lint", "unchecked"], ["odd", "unchecked"]]);
-  expect(js[1]!.findings).toEqual(["lint needs name, tool, a non-empty run, when, and a positive timeoutMs if any"]);
-  expect(js[2]!.findings).toEqual(["odd: on is a list of triggers, each a name or { on: <name> }"]);
+  expect(unsaid(js[1]!.findings)).toEqual(["lint needs name, tool, a non-empty run, when, and a positive timeoutMs if any"]);
+  expect(unsaid(js[2]!.findings)).toEqual(["odd: on is a list of triggers, each a name or { on: <name> }"]);
   const before = (await k.records()).length;
   expect((await k.lk.check()).map(j => j.status)).toEqual(["clean", "unchecked", "unchecked"]);   // all stand: nothing new
   expect((await k.records()).length).toBe(before);
@@ -265,8 +266,8 @@ test("check: findings are capped at 50 lines plus how many more, each line cut a
   const delivered = sent(await k.lk.turnEnd());   // the first judgement of the row: delivered, capped
   const [j] = await k.lk.check();                 // the same state: the judgement stands
   expect(j!.findings).toHaveLength(51);
-  expect(j!.findings.at(-1)).toBe("and 10 more");
-  expect((j!.findings[0] as string).length).toBe(303);
+  expect(unsaid(j!.findings.at(-1))).toBe("and 10 more");
+  expect((unsaid(j!.findings)[0] as string).length).toBe(303);
   expect((await k.records()).find(r => r.id === j!.id)).toMatchObject({ findings: j!.findings });
   expect(delivered!.split("\n").length).toBeLessThan(60);
 });
@@ -276,7 +277,7 @@ test("check: a row's timeoutMs is the run's limit", async () => {
   await k.lk.newItem("ask", ["one"]);
   let limit: number | undefined;
   k.proc.run = async (_argv, opts) => { limit = opts?.timeoutMs; return { code: 1, stdout: "", stderr: "", timedOut: true }; };
-  expect((await k.lk.check())[0]!.findings).toEqual(["tests: timed out after 5 ms"]);
+  expect(unsaid((await k.lk.check())[0]!.findings)).toEqual(["tests: timed out after 5 ms"]);
   expect(limit).toBe(5);
 });
 test("check: the judgement keeps the kind of actor who started the run", async () => {
@@ -339,10 +340,10 @@ test("usage: a withdrawal takes a cost back and is shown with who, why and when"
   const w = (await k.records()).at(-1)!;
   const s = await k.lk.state();
   expect(s.numbers.costUsd).toBeCloseTo(2);
-  expect(s.withdrawals).toEqual([{ id: w.id, corrects: bad.id, usd: 1302.32, by: "fixture-agent", byKind: "agent", why: "charged the session's earlier spend", at: w.at }]);
+  expect(unsaid(s.withdrawals)).toEqual([{ id: w.id, corrects: bad.id, usd: 1302.32, by: "fixture-agent", byKind: "agent", why: "charged the session's earlier spend", at: w.at }]);
   expect(s.needsYou.join("\n")).not.toContain("A turn was charged");
   // An agent took it back: it counts at once and is listed under Decided by agents, with the command that overturns it.
-  const decided = "by fixture-agent: “removes a $1,302.32 charge”; why: “charged the session's earlier spend”; 1 Dec 00:00 (1.u3 about 1.u2)\n  - loopkit decide 1.u3 overturn --why <text>: overturning it charges $1,302.32 again";
+  const decided = "by `fixture-agent`: removes a $1,302.32 charge; why: `charged the session's earlier spend`; 1 Dec 00:00 (1.u3 about 1.u2)\n  - loopkit decide 1.u3 overturn --why <text>: overturning it charges $1,302.32 again";
   let md = await k.lk.report("md");
   expect(md.slice(md.indexOf("## Decided by agents"), md.indexOf("## Off course"))).toContain(decided);
   expect(md.slice(md.indexOf("## Decisions"), md.indexOf("## Numbers"))).toContain("(none)");   // shown once
@@ -353,7 +354,7 @@ test("usage: a withdrawal takes a cost back and is shown with who, why and when"
   expect(await k.lk.brief()).toContain(`- ${decided.replace("\n  - ", "\n  ")}`);   // the brief indents the command without a dash
   // A person confirms it: it is a decision like any other, under Decisions in the report; no longer recent in the brief.
   await k.person.decide(w.id, "confirm", "read it");
-  const line = "Removed a $1,302.32 charge: “charged the session's earlier spend” — by fixture-agent, 1 Dec 00:00";
+  const line = "Removed a $1,302.32 charge: `charged the session's earlier spend` — by `fixture-agent`, 1 Dec 00:00";
   expect(await k.lk.brief()).not.toContain("$1,302.32");
   md = await k.lk.report("md");
   expect(md.slice(md.indexOf("## Decisions"), md.indexOf("## Numbers"))).toContain(line);
@@ -368,7 +369,7 @@ test("usage: a withdrawal as recorded before `why` takes the why of a decision a
   // As the record of the first correction is stored: a baselineUsd no code reads now, and no why.
   await k.store.append(item, [{ kind: "usage", item, tokens: 0, costUsd: 0, baselineUsd: 30, corrects: bad.id, id: "u-old-0", at: "2026-12-01T01:00:00.000Z", by: { kind: "agent", name: "other", session: "s2" }, links: [] } as never]);
   expect((await k.lk.state()).numbers.costUsd).toBe(30);   // no why yet: ignored
-  expect((await k.lk.state()).offCourse.map(o => o.text)).toContain(`usage u-old-0 by other corrects ${bad.id}, which has no why: ignored`);
+  expect((await k.lk.state()).offCourse.map(o => plain(o.text))).toContain(`usage u-old-0 by “other” corrects ${bad.id}, which has no why: ignored`);
   await k.lk.decide(bad.id, "withdrawn by a correcting usage record", "charged twice");
   const s = await k.lk.state();
   expect(s.numbers.costUsd).toBe(0);
@@ -393,7 +394,7 @@ test("usage: a corrects that names no usage record of the item, or one withdrawn
   await k.lk.noteUsage({ tokens: 0, costUsd: 0, corrects: good.id, why: "second" });
   s = await k.lk.state();
   expect(s.numbers.costUsd).toBe(7);
-  expect(s.withdrawals.map(w => w.why)).toEqual(["first"]);
+  expect(unsaid(s.withdrawals.map(w => w.why))).toEqual(["first"]);
   expect(s.offCourse[0]!.text).toContain(`corrects ${good.id}, which is already withdrawn: ignored`);
 });
 test("usage: one turn over the bound is counted and shown under Needs you; the blueprint config can set the bound", async () => {

@@ -1,14 +1,16 @@
 import { PATH } from "../core/paths";
 import type { View } from "../core/view";
+import { lines, raw, tidy } from "../core/said";
 
 // The report page, as the owner approved it (Task 10c): one file, nothing fetched. The view goes in as JSON in a data
 // block, every "<" escaped, so no recorded text can close it; the inline script draws the page from it with text
 // nodes only, never parsed markup. Every word a person reads comes from the view (words.ts through `words`, and the
-// core's own fields); the page parses no sentence.
+// core's own fields); the page parses no sentence. Record text (Task 10d) reaches the page with its control, bidi and
+// format characters taken out (`data`), and record text inside one of loopkit's sentences shows in quotes (`T`).
 
 const ESC: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 const esc = (s: string) => s.replace(/[&<>"']/g, c => ESC[c]!);
-const data = (v: View) => JSON.stringify(v).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
+const data = (v: View) => JSON.stringify(v, (_, x) => typeof x === "string" ? x.replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\p{Cf}]/gu, "") : x).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
 
 const CSS = String.raw`
 :root{color-scheme:light;
@@ -298,7 +300,7 @@ var SVGNS = "http://www.w3.org/2000/svg";
 function add(el, kids) {
   (Array.isArray(kids) ? kids : [kids]).forEach(function (c) {
     if (c === undefined || c === null || c === false || c === "") return;
-    if (Array.isArray(c)) add(el, c); else el.appendChild(typeof c === "string" || typeof c === "number" ? doc.createTextNode(String(c)) : c);
+    if (Array.isArray(c)) add(el, c); else el.appendChild(typeof c === "string" || typeof c === "number" ? doc.createTextNode(T(c)) : c);
   });
 }
 function h(tag, attrs) {
@@ -307,7 +309,7 @@ function h(tag, attrs) {
     var v = attrs[k];
     if (v === undefined || v === null || v === false) continue;
     if (k === "class") el.className = v; else if (k === "on") { for (var ev in v) el.addEventListener(ev, v[ev]); }
-    else el.setAttribute(k, v === true ? "" : v);
+    else el.setAttribute(k, v === true ? "" : T(v));
   }
   add(el, kids);
   return el;
@@ -329,6 +331,8 @@ function icon(name, cls) {
   return g;
 }
 function byId(xs) { var m = {}; xs.forEach(function (x) { m[x.id] = x; }); return m; }
+// Record text in a sentence of the view is marked as theirs (said.ts): shown in quotes, never as the page's own words.
+function T(x) { return String(x).replace(/\uE000/g, "\u201C").replace(/\uE001/g, "\u201D"); }
 function cap(x) { x = String(x || ""); return x.charAt(0).toUpperCase() + x.slice(1); }
 // A template of words.ts with its values put in: fill gives text; say gives nodes, so a value may be a link.
 function say(t, o) {
@@ -337,7 +341,7 @@ function say(t, o) {
     return m && o && o[m[1]] !== undefined ? o[m[1]] : part;
   });
 }
-function fill(t, o) { return say(t, o).map(function (x) { return typeof x === "object" ? x.textContent : String(x); }).join(""); }
+function fill(t, o) { return say(t, o).map(function (x) { return typeof x === "object" ? x.textContent : T(x); }).join(""); }
 function plural(n, w, ws) { return n + " " + (n === 1 ? w : (ws || w + "s")); }
 var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 function when(at) { var d = new Date(at); return d.getUTCDate() + " " + MONTHS[d.getUTCMonth()] + " " + d.toISOString().slice(11, 16); }
@@ -425,7 +429,7 @@ function copyBtn(text, label) {
 function clamp(text, n, attrs) {
   var el = h("span", attrs || null, text);
   el.className = ((attrs && attrs["class"]) || "") + " clamp" + n;
-  el.title = text;
+  el.title = T(text);
   el.addEventListener("click", function (ev) { if (ev.target === el) { ev.preventDefault(); ev.stopPropagation(); el.classList.toggle("open"); relayout(); } });
   return el;
 }
@@ -812,7 +816,7 @@ function openPath(p) {
   var v = view(p);
   if (!v) return false;
   drKind.textContent = ""; add(drKind, [v.kind + " ", pathEl(p)]);
-  drTitle.textContent = v.title;
+  drTitle.textContent = T(v.title);
   drBody.textContent = "";
   var at = h("div", { id: p }, v.body);
   add(drBody, at); drBody.scrollTop = 0;
@@ -882,7 +886,7 @@ follow();
 
 /** The report page: one self-contained file, drawn in the browser from the view embedded in it. */
 export function reportPage(view: View): string {
-  const title = `${view.outcome.ask.split("\n")[0]!.slice(0, 120)}: loopkit report`;
+  const title = `${tidy(raw(lines(view.outcome.ask)[0]!)).slice(0, 120)}: loopkit report`;
   return ["<!doctype html>", '<html lang="en">', "<head>", '<meta charset="utf-8">',
     '<meta name="viewport" content="width=device-width, initial-scale=1">', '<meta name="color-scheme" content="light dark">',
     `<title>${esc(title)}</title>`, `<style>${CSS}</style>`, "</head>", "<body>",

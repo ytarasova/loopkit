@@ -6,6 +6,7 @@ import { bunProc, bunProcConnector } from "./adapters/proc-bun";
 import { ansi, clean, render } from "./adapters/terminal";
 import { recordsNothing, runCommand } from "./core/commands";
 import { createLoopkit } from "./core/index";
+import { NAME } from "./core/records";
 import { registry } from "./registry";
 
 /** The person's name: LOOPKIT_NAME, else the GitHub login. Never an email, never the git user.name. */
@@ -15,7 +16,7 @@ async function personName(proc: ReturnType<typeof bunProc>): Promise<string> {
     const r = await proc.run(["gh", "api", "user", "--jq", ".login"], { timeoutMs: 15000 });
     login = r.code === 0 ? r.stdout.trim() : "";
   }
-  if (!login || login.includes("@")) throw new Error("loopkit: set LOOPKIT_NAME to your name (not an email), or log in with `gh auth login`");
+  if (!login || !NAME.test(login)) throw new Error("loopkit: set LOOPKIT_NAME to your name (not an email: letters, digits, spaces and - ' . _, at most 64), or log in with `gh auth login`");
   return login;
 }
 

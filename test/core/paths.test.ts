@@ -5,7 +5,7 @@ import type { LkRecord } from "../../src/core/records";
 import { reportPage } from "../../src/adapters/report-page";
 import { ansi, render } from "../../src/adapters/terminal";
 import { everyState } from "../support/fixture";
-import { kit, says } from "../support/kit";
+import { kit, says, unsaid } from "../support/kit";
 import * as W from "../../src/core/words";
 
 /** A graph with a join, an alternative closed not used, evidence, judgements, closes and decisions about each kind. */
@@ -37,7 +37,7 @@ async function graph() {
 
 test("paths: each record's path, from the root down, numbered in record order", async () => {
   const g = await graph(), records = await g.k.records(), p = paths(records);
-  const close = records.find(r => r.kind === "close")!, chose = records.find(r => r.kind === "decision" && r.what === "chose A1")!;
+  const close = records.find(r => r.kind === "close")!, chose = records.find(r => r.kind === "decision" && unsaid(r.what) === "chose A1")!;
   expect(Object.fromEntries([
     ["o", g.o], ["root", g.root], ["a", g.a], ["ea", g.ea], ["ja", g.ja], ["a1", g.a1], ["a2", g.a2], ["close", close], ["chose", chose],
     ["b", g.b], ["join", g.join], ["k1", g.k1], ["k2", g.k2], ["ko", g.ko], ["u", g.u], ["ku", g.ku], ["kf", g.kf], ["kl", g.kl], ["o2", g.o2],
@@ -76,12 +76,12 @@ test("resolve: every prefix of a deep path, and the stored id, name the same rec
 test("commands: every input that takes an id takes a path, and replies in paths", async () => {
   const g = await graph(), lk = g.k.lk;
   const run = async (...argv: string[]) => (await runCommand(lk, argv)).text;
-  expect(await run("decide", "1.1.e1.k1", "confirm", "--why", "seen")).toBe("1.1.e1.k1.k2: 1.1.e1.k1: confirm");
-  expect(await run("iter", "start", "C", "--parent", "1.2")).toBe("1.2.1 C");
-  expect(await run("iter", "start", "C2", "--alt-of", "1.2.1")).toBe("1.2.2 C2");
+  expect(await run("decide", "1.1.e1.k1", "confirm", "--why", "seen")).toBe("1.1.e1.k1.k2: 1.1.e1.k1: “confirm”");
+  expect(await run("iter", "start", "C", "--parent", "1.2")).toBe("1.2.1 “C”");
+  expect(await run("iter", "start", "C2", "--alt-of", "1.2.1")).toBe("1.2.2 “C2”");
   expect(await run("iter", "close", "1.2.2", "--not-used", "--why", "C kept")).toBe("1.2.2 closed, not used");
   expect(await run("focus", (await lk.focus()).item!, "1.1")).toContain(" 1.1\noutcome version o2");
-  expect(await run("evidence", "add", "a.md", "--iter", "1.2")).toStartWith("1.2.e1: file a.md");
+  expect(await run("evidence", "add", "a.md", "--iter", "1.2")).toStartWith("1.2.e1: “file” “a.md”");
   expect(await run("decide", "1.1.e9", "x", "--why", "y")).toBe("no 1.1.e9 in this work item; the nearest that exists is 1.1");
   expect(await run("iter", "start", "D", "--parent", "1.9")).toBe("no 1.9 in this work item; the nearest that exists is 1");
   expect(await run("item", "change", "--remove", "d2", "--why", "w", "--decision", "d2.k1")).toContain("version o3");
@@ -122,11 +122,11 @@ test("show: a join is a part of every parent, by its one path; walking down from
 
 test("decisions: what one is about is said only where its path does not say it, in Needs you, Decided by agents, the brief and the report", async () => {
   const g = await graph(), brief = (await runCommand(g.k.lk, ["brief"])).text, report = (await runCommand(g.k.lk, ["report"])).text;
-  expect(brief).toContain("decision 1.k1 by fixture-agent about blueprint, for the owner");   // a standing subject: Needs you
+  expect(brief).toContain("decision 1.k1 about blueprint, for the owner");   // a standing subject: Needs you
   for (const text of [brief, report]) {
     expect(text).toMatch(/\(1\.1\.e1\.k1\)\n  (- )?loopkit decide 1\.1\.e1\.k1 overturn --why <text>/);   // Decided by agents: no "about 1.1.e1"; the command on its own line
-    expect(text).toContain("- by fixture-agent: “replaces an earlier commit”; why: “amended”; ");
-    expect(text).toContain("- 1.k1 about blueprint: “the blueprint is right”; why: “checked” (by fixture-agent)");
+    expect(text).toContain("- by `fixture-agent`: `replaces an earlier commit`; why: `amended`; ");
+    expect(text).toContain("- 1.k1 about blueprint: `the blueprint is right`; why: `checked` (by `fixture-agent`)");
     expect(text).not.toMatch(/1\.1\.e1\.k1 about 1\.1\.e1|by fixture-agent about 1\.1\.e1\b/);
   }
   expect(W.BLUEPRINT_CHANGED).toContain("loopkit decide blueprint <what> --why <text>");   // Needs you names the command, as every row does

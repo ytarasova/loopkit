@@ -3,6 +3,7 @@ import { readReview, REVIEW_CHARS, reviewPrompt } from "../judge";
 import type { Module, Result } from "../module";
 import { current } from "../outcome";
 import { rowName, type Decision, type Iteration } from "../records";
+import { raw } from "../said";
 
 /**
  * How much of each text fits a shared budget of `budget` characters. Each first gets its head: for a change shown as a
@@ -39,14 +40,14 @@ export const review: Module = {
   // holds now (moved, so the review runs again). It reads the done-when lines and the decisions on its parts too; one
   // set or recorded since the row's last judgement adds the outcome version, which no judgement's evidence names.
   async sees(ports, { records, iteration: on }, row) {
-    const ids = await Promise.all(evidenceUnder(records, on).filter(e => e.what !== "tree").map(async e => {
-      const now = e.version === undefined ? await ports.artifacts.hash(e.address).catch(() => null) : e.hash;
-      return now === e.hash ? e.id : { what: e.what, address: e.address, hash: now ?? "" };
+    const ids = await Promise.all(evidenceUnder(records, on).filter(e => raw(e.what) !== "tree").map(async e => {
+      const now = e.version === undefined ? await ports.artifacts.hash(raw(e.address)).catch(() => null) : e.hash;
+      return now === e.hash ? e.id : { what: raw(e.what), address: raw(e.address), hash: now ?? "" };
     }));
     const last = records.findLastIndex(r => r.kind === "judgement" && r.iteration === on && r.judge.kind === "model" && rowName(r) === row.name);
     const o = current(records), parts = partsOf(records, on), at = (id: string) => records.findIndex(r => r.id === id);
     const newer = last >= 0 && (o.lines.some(l => at(l.set) > last)
-      || records.slice(last + 1).some(r => r.kind === "decision" && [r.about, ...r.links].some(x => parts.has(x))));
+      || records.slice(last + 1).some(r => r.kind === "decision" && [raw(r.about), ...r.links].some(x => parts.has(x))));
     return newer ? [...ids, o.id] : ids;
   },
   async run(ports, { records, iteration: on }) {
@@ -54,7 +55,7 @@ export const review: Module = {
     // The whole working state is left out: the parts' own evidence is what is judged. Evidence at a fixed version
     // comes first, then the rest, newest first in each; the budget is shared (`shares`), so every piece is sent.
     const pos = new Map(records.map((r, i) => [r.id, i]));
-    const evidence = evidenceUnder(records, on).filter(e => e.what !== "tree")
+    const evidence = evidenceUnder(records, on).filter(e => raw(e.what) !== "tree")
       .sort((a, b) => Number(b.version !== undefined) - Number(a.version !== undefined) || pos.get(b.id)! - pos.get(a.id)!);
     const sent: string[] = [];
     const unchecked = (text: string) => ({ status: "unchecked" as const, findings: [{ text }] });
@@ -62,15 +63,15 @@ export const review: Module = {
     if (!evidence.length) v = unchecked("nothing to review");
     else {
       try {
-        const read = await Promise.all(evidence.map(e => ports.artifacts.read(e.address, REVIEW_CHARS).catch((x: Error) => `(cannot be read: ${x.message})`)));
+        const read = await Promise.all(evidence.map(e => ports.artifacts.read(raw(e.address), REVIEW_CHARS).catch((x: Error) => `(cannot be read: ${x.message})`)));
         const sizes = shares(read, REVIEW_CHARS);
         const texts = evidence.map((e, i) => ({ e, text: sizes[i]! < read[i]!.length ? `${read[i]!.slice(0, sizes[i])}\n${cutNote(sizes[i]!, read[i]!.length)}` : read[i]!,
           cut: sizes[i]! < read[i]!.length }));
         sent.push(...evidence.map(e => e.id));   // every piece is sent, its head at least; a cut one is named so in the prompt
         const title = records.find((r): r is Iteration => r.kind === "iteration" && r.id === on)!.title;
         const parts = partsOf(records, on);
-        const decisions = records.filter((r): r is Decision => r.kind === "decision" && [r.about, ...r.links].some(x => parts.has(x)));
-        const a = await ports.model.ask(reviewPrompt(o, title, decisions, texts));
+        const decisions = records.filter((r): r is Decision => r.kind === "decision" && [raw(r.about), ...r.links].some(x => parts.has(x)));
+        const a = await ports.model.ask(reviewPrompt(o, raw(title), decisions, texts));
         const r = readReview(a.text, o);
         v = { ...r, ...(a.costUsd !== undefined && { costUsd: a.costUsd }) };
       } catch (e) {

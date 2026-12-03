@@ -1,5 +1,6 @@
 import { important, iterWord, judge, lineWord, type IterState, type State } from "./derive";
 import { authorOf } from "./evidence";
+import { inMarkdown, lines as linesOf, quoted, reword, type Said } from "./said";
 import { counts, findingsOf, rowName, type Evidence, type Judgement, type LkRecord } from "./records";
 import { NO_VERDICT, iterStartCommand, said, approved, closedAs, decidedByAgent, decisionLine, done, findings as findingsWord, isDone, LINE, NEEDS_OWNER, plainReason, removedCharge, TITLE, VERIFIED, weight, withCause, judgedMoving, authorInDoubt } from "./words";
 
@@ -18,9 +19,9 @@ const list = (items: string[], n: number, more: string) => !items.length ? ["(no
 const nestedList = (items: string[], n: number, more: string) => !items.length ? ["(none)"]
   : [...items.slice(0, n).flatMap(i => i.split("\n").map((s, k) => `${k ? "  " : "- "}${one(s)}`)), ...(items.length > n ? [`- … ${items.length - n} more: ${more}`] : [])];
 /** One plain line for a judgement that gave no verdict: who, and why without the module's own name in front. */
-const noVerdict = (j: Judgement, why: string) => `${j.iteration}: ${NO_VERDICT} from ${j.judge.kind === "model" ? (rowName(j) === "review" ? "the model review" : `the model review ${rowName(j)}`) : j.judge.kind === "person" ? `your ${rowName(j)}` : `check ${rowName(j)}`}: ${reason(j, why)}`;
+const noVerdict = (j: Judgement, why: Said) => `${j.iteration}: ${NO_VERDICT} from ${j.judge.kind === "model" ? (rowName(j) === "review" ? "the model review" : `the model review ${rowName(j)}`) : j.judge.kind === "person" ? `your ${rowName(j)}` : `check ${rowName(j)}`}: ${quoted(reason(j, why))}`;
 /** A judgement's finding as shown: in plain words, without the module's own name in front. */
-const reason = (j: Judgement, why: string) => plainReason(why.startsWith(`${rowName(j)}: `) ? why.slice(rowName(j).length + 2) : why);
+const reason = (j: Judgement, why: Said) => plainReason(reword(why, w => w.startsWith(`${rowName(j)}: `) ? w.slice(rowName(j).length + 2) : w));
 
 /**
  * Feedback before acceptance (§8.15): each judgement of the working blueprint no person has accepted, on the open
@@ -29,7 +30,7 @@ const reason = (j: Judgement, why: string) => plainReason(why.startsWith(`${rowN
 export function feedbackOf(state: State, records: LkRecord[]): { judgement: Judgement; text: string }[] {
   const byId = new Map(records.map(r => [r.id, r])), open = new Set(state.iterations.filter(i => i.used && !i.closed).map(i => i.iteration.id));
   return state.unaccepted.flatMap(id => { const j = byId.get(id); return j?.kind === "judgement" && open.has(j.iteration) ? [j] : []; }).reverse()
-    .map(j => ({ judgement: j, text: `${j.iteration}: ${judge(j)}: ${VERIFIED[counts(j)].word}${j.findings.length ? `: ${findingsOf(j).map(f => `${weight(f.severity)}${reason(j, f.text)}`).join("; ")}` : ""}` }));
+    .map(j => ({ judgement: j, text: `${j.iteration}: ${judge(j)}: ${VERIFIED[counts(j)].word}${j.findings.length ? `: ${findingsOf(j).map(f => `${weight(f.severity)}${quoted(reason(j, f.text))}`).join("; ")}` : ""}` }));
 }
 export const feedbackLines = (state: State, records: LkRecord[]) => feedbackOf(state, records).map(f => f.text);
 /** Decided by agents, as the brief and the report list it: each decision with the one command that overturns it. */
@@ -52,7 +53,7 @@ export function attention(state: State, records: LkRecord[]): { findings: Attent
     ...state.findings.map(x => ({ at: pos.get(x.judgement) ?? -1, text: `${x.iteration}: ${x.text}`, noVerdict: false })),
     ...counted.filter(j => j.status === "unchecked").flatMap(j => findingsOf(j).map(f => ({ at: pos.get(j.id) ?? -1, text: noVerdict(j, f.text), noVerdict: true }))),
   ].sort((a, b) => b.at - a.at).map(({ text, noVerdict }) => ({ text, noVerdict }));
-  const latest = new Map<string, Evidence>();
+  const latest = new Map<Said, Evidence>();
   for (const r of records) if (r.kind === "evidence") latest.set(r.address, r);
   const look = [
     ...open.filter(i => i.own === "stale").map(i => `${i.iteration.id}: ${withCause(VERIFIED.stale.word, i.cause)}; add the evidence again`),
@@ -104,7 +105,7 @@ export function placeOf(state: State, focused?: string) {
  */
 export function brief(state: State, records: LkRecord[], focused?: string): string {
   const o = state.outcome, pos = new Map(records.map((r, i) => [r.id, i]));
-  const label = (i: IterState) => `${i.iteration.id} ${i.iteration.title} (${iterWord(i)})`;
+  const label = (i: IterState) => `${i.iteration.id} ${quoted(i.iteration.title)} (${iterWord(i)})`;
   const { focused: f, above, next, root, also, short } = placeOf(state, focused);
   const C = BRIEF_CAPS;
   const where = [
@@ -122,10 +123,10 @@ export function brief(state: State, records: LkRecord[], focused?: string): stri
   const seen = records.findLastIndex(r => r.by.kind === "person"), listed = decidedIds(state);
   const withdrawn = state.withdrawals.filter(w => (pos.get(w.id) ?? -1) > seen && !listed.has(w.id)).reverse().map(withdrew);
   const offIts = new Set(state.offCourse.slice(C.offCourse).map(x => x.iteration)).size;
-  const asked = o.ask.split("\n");
+  const asked = linesOf(o.ask);
   const sections: Record<typeof BRIEF_ORDER[number], string[]> = {
-    ask: [`## ${TITLE.ask}`, ...asked.slice(0, C.ask).map(l => l.slice(0, 240)), ...(asked.length > C.ask ? ["… (loopkit item show)"] : [])],
-    done: [`## ${TITLE.done}`, ...list(state.lines.map(l => `${l.line.id} ${l.line.text}: ${lineWord(l.status, l.cause)}`), C.done, "loopkit trace")],
+    ask: [`## ${TITLE.ask}`, ...asked.slice(0, C.ask).map(l => quoted(reword(l, s => s.slice(0, 240)))), ...(asked.length > C.ask ? ["… (loopkit item show)"] : [])],
+    done: [`## ${TITLE.done}`, ...list(state.lines.map(l => `${l.line.id} ${quoted(l.line.text)}: ${lineWord(l.status, l.cause)}`), C.done, "loopkit trace")],
     needs: [`## ${NEEDS_OWNER}`, ...nestedList(state.needsYou, C.needs, REPORT)],
     agents: [`## ${TITLE.agents}, newest first`, ...nestedList(agentLines(state), C.agents, REPORT)],
     offCourse: [`## ${TITLE.offCourse}, newest first`, ...list(state.offCourse.slice(0, C.offCourse).map(x => x.text), C.offCourse, REPORT),
@@ -135,13 +136,13 @@ export function brief(state: State, records: LkRecord[], focused?: string): stri
     unaccepted: [`## ${TITLE.unaccepted}, newest first`, ...list(feedbackLines(state, records), C.unaccepted, REPORT)],
     look: ["## Evidence to look at again", ...list(look, C.look, REPORT)],
     decisions: [`## ${TITLE.decisions}, newest first`, ...list([...withdrawn, ...[...state.decisions].reverse().filter(d => !listed.has(d.id)).map(decisionLine)], C.decisions, REPORT)],
-    recent: [`## ${TITLE.recent}, done`, ...list(recent.map(i => `${i.iteration.id} ${i.iteration.title}: ${i.closed!.why ?? ""}`), C.recent, "loopkit iter list")],
-    notUsed: [`## ${TITLE.notUsed}`, ...list(state.notUsed.map(n => `${n.iteration.id} ${n.iteration.title}: ${n.why}`), C.notUsed, "loopkit trace")],
+    recent: [`## ${TITLE.recent}, done`, ...list(recent.map(i => `${i.iteration.id} ${quoted(i.iteration.title)}: ${i.closed!.why === undefined ? "" : quoted(i.closed!.why)}`), C.recent, "loopkit iter list")],
+    notUsed: [`## ${TITLE.notUsed}`, ...list(state.notUsed.map(n => `${n.iteration.id} ${quoted(n.iteration.title)}: ${n.why === undefined ? "" : quoted(n.why)}`), C.notUsed, "loopkit trace")],
     continue: [`## ${TITLE.continue}`, ...CONTINUE.map(([c, t]) => `${c.padEnd(40)}${t}`)],
   };
-  return [
-    `# ${one(asked[0]!)}: ${isDone(state.done)}`,
+  return inMarkdown([
+    `# ${quoted(asked[0]!)}: ${isDone(state.done)}`,
     `item ${o.item}, outcome version ${o.id}, ${approved(o.approved)}; ${done(state.numbers.delivered, state.numbers.total)}, ${findingsWord(important(state))}`,
     ...BRIEF_ORDER.flatMap(k => ["", ...sections[k]]),
-  ].join("\n");
+  ].join("\n"));
 }

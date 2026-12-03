@@ -4,7 +4,8 @@ import { derive, lineWord, trace } from "../../src/core/derive";
 import { judgeName, OVERTURN } from "../../src/core/words";
 import * as W from "../../src/core/words";
 import type { Evidence, LkRecord } from "../../src/core/records";
-import { BLUEPRINT, kit, says } from "../support/kit";
+import { BLUEPRINT, kit, plainly, says, stored, unsaid } from "../support/kit";
+import { heard, inMarkdown, plain } from "../../src/core/said";
 
 const item = async (lines = ["one"]) => {
   const k = kit();
@@ -26,17 +27,18 @@ test("state: unasked work asks the owner nothing: it is under Off course; an age
   k.files.set("spec.md", "v1"); await k.lk.addEvidence("spec.md");
   k.world.answer = says({ d1: "delivered" }, { extras: ["a billing module", "a dark mode"] });
   const j = await k.lk.modelReview();
-  const off = async () => (await k.lk.state()).offCourse.map(o => o.text).filter(t => t.includes("unasked"));
-  const both = [`${it.id} build it: unasked: a billing module; found by the model review of build it (${j.id})`, `${it.id} build it: unasked: a dark mode; found by the model review of build it (${j.id})`];
-  expect((await k.lk.state()).offCourse[0]!.unasked).toEqual({ what: "a billing module", found: "found by the model review of build it", judgement: j.id });   // the page links the path
-  expect(W.shortTitle("Task 18: 'required checks' replaces the old word")).toBe("Task 18");   // the owner's "found by the model review of Task 18"
+  const off = async () => (await k.lk.state()).offCourse.map(o => plain(o.text)).filter(t => t.includes("unasked"));
+  const both = [`${it.id} “build it”: unasked: “a billing module”; found by the model review of “build it” (${j.id})`, `${it.id} “build it”: unasked: “a dark mode”; found by the model review of “build it” (${j.id})`];
+  const u = (await k.lk.state()).offCourse[0]!.unasked!;
+  expect(unsaid({ ...u, found: plain(u.found) })).toEqual({ what: "a billing module", found: "found by the model review of “build it”", judgement: j.id });   // the page links the path
+  expect(W.shortTitle(heard("Task 18: 'required checks' replaces the old word"))).toBe(heard("Task 18"));   // the owner's "found by the model review of Task 18"
   expect([(await k.lk.state()).needsYou.filter(n => n.includes("unasked")), await off()]).toEqual([[], both]);
   // Another agent decision about the same iteration (a deferral, a reword's) hides nothing (review I3).
   await k.lk.decide(it.id, "defer the docs", "later part");
   expect(await off()).toEqual(both);
   const d = await k.lk.decide(j.id, "keep both", "the owner asked for them in chat");   // about the review: it keeps the work at once
   expect([await off(), (await k.lk.state()).agents.find(a => a.id === d.id)!.effect]).toEqual([[], { unasked: 2 }]);
-  expect(await k.lk.brief()).toContain("- by fixture-agent: “keep both”; why: “the owner asked for them in chat”; 1 Dec 00:00 (1.1.j1.k1)\n  loopkit decide 1.1.j1.k1 overturn --why <text>: overturning it puts 2 pieces of unasked work back under Off course");
+  expect(await k.lk.brief()).toContain("- by `fixture-agent`: `keep both`; why: `the owner asked for them in chat`; 1 Dec 00:00 (1.1.j1.k1)\n  loopkit decide 1.1.j1.k1 overturn --why <text>: overturning it puts 2 pieces of unasked work back under Off course");
   await k.person.decide(d.id, OVERTURN, "only reset was asked");                   // the owner overturns it: off course again
   expect([await off(), (await k.lk.state()).agents.map(a => a.id)]).toEqual([both, [expect.not.stringMatching(d.id)]]);
   // A person's confirm keeps it kept (review I2): it leaves the list and the work stays out of Off course.
@@ -242,11 +244,11 @@ test("state: an agent's decision counts at once: listed under Decided by agents,
   const d = await k.lk.decide("d1", "email first", "the sms vendor is slow");
   let s = await k.lk.state();
   expect(s.needsYou.join("\n")).not.toContain("email first");
-  expect(s.agents).toEqual([{ id: d.id, about: "d1", what: "email first", why: "the sms vendor is slow", by: "fixture-agent", at: d.at, effect: "line" }]);
-  expect(await k.lk.brief()).toContain("- by fixture-agent: “email first”; why: “the sms vendor is slow”; 1 Dec 00:00 (d1.k1)\n  loopkit decide d1.k1 overturn --why <text>: overturning it only notes that you disagree; nothing is undone; to undo it, change the line back with loopkit item change");   // the command alone on its own line
+  expect(plainly(s.agents)).toEqual([{ id: d.id, about: "d1", what: "“email first”", why: "“the sms vendor is slow”", by: "“fixture-agent”", at: d.at, effect: "line" }]);
+  expect(await k.lk.brief()).toContain("- by `fixture-agent`: `email first`; why: `the sms vendor is slow`; 1 Dec 00:00 (d1.k1)\n  loopkit decide d1.k1 overturn --why <text>: overturning it only notes that you disagree; nothing is undone; to undo it, change the line back with loopkit item change");   // the command alone on its own line
   await k.person.decide(d.id, "confirm", "fine");
   s = await k.lk.state();
-  expect([s.agents, s.decisions.map(x => x.what)]).toEqual([[], ["email first", "confirm"]]);
+  expect(unsaid([s.agents, s.decisions.map(x => x.what)])).toEqual([[], ["email first", "confirm"]]);
 });
 test("state: an agent's decision about an open iteration is listed with the one command that overturns it; approval names the owner's command", async () => {
   const k = kit();
@@ -256,10 +258,10 @@ test("state: an agent's decision about an open iteration is listed with the one 
   const s = await k.lk.state();
   expect(s.needsYou).toEqual([`the outcome is not approved (version ${s.outcome.id}): the owner runs loopkit item approve --version ${s.outcome.id}; an agent cannot`]);
   const brief = await k.lk.brief();
-  expect(brief).toContain("## Decided by agents, newest first\n- by fixture-agent: “email first”; why: “the sms vendor is slow”; 1 Dec 00:00 (1.1.k1)\n  loopkit decide 1.1.k1 overturn --why <text>: overturning it only notes that you disagree; nothing is undone");
+  expect(brief).toContain("## Decided by agents, newest first\n- by `fixture-agent`: `email first`; why: `the sms vendor is slow`; 1 Dec 00:00 (1.1.k1)\n  loopkit decide 1.1.k1 overturn --why <text>: overturning it only notes that you disagree; nothing is undone");
   expect(brief.slice(brief.indexOf("## Decisions"))).not.toContain("email first");   // shown once
   await k.lk.closeIteration("not-used", "dropped");
-  expect((await k.lk.state()).agents.map(a => a.what)).toEqual(["email first"]);   // still the owner's to look at: it counted
+  expect((await k.lk.state()).agents.map(a => plain(a.what))).toEqual(["“email first”"]);   // still the owner's to look at: it counted
 });
 test("state: Off course is newest first", async () => {
   const k = await item();
@@ -295,7 +297,7 @@ test("state: findings lists open findings only", async () => {
   k.files.set("spec.md", "v1"); await k.lk.addEvidence("spec.md");
   k.world.answer = says({}, { findings: ["the id format is wrong"] });
   await k.lk.modelReview();
-  expect((await k.lk.state()).findings.map(f => f.text)).toEqual(["the id format is wrong"]);
+  expect((await k.lk.state()).findings.map(f => plain(f.text))).toEqual(["“the id format is wrong”"]);
   k.files.set("spec.md", "v2"); await k.lk.addEvidence("spec.md");   // the fix: on unchanged evidence the review stands (rule 2)
   k.world.answer = says({});
   await k.lk.modelReview();
@@ -315,13 +317,13 @@ test("state: evidence at a fixed version never goes stale; one under a moving na
   k.world.answer = says({ d1: "delivered" });
   await k.lk.modelReview();
   // As recorded before addresses were resolved: the moving name kept, its version fixed at capture.
-  const records: LkRecord[] = (await k.records()).map(r => r.kind === "evidence" ? { ...r, address: "commit:HEAD" } : r);
+  const records: LkRecord[] = (await k.records()).map(r => r.kind === "evidence" ? { ...r, address: heard("commit:HEAD") } : r);
   const e = records.find(r => r.kind === "evidence")!;
   const s = derive(records, { hashes: new Map([[e.id, "moved"]]), skipped: 0, at: new Date() });
   expect(s.lines[0]!.status).toBe("delivered");
   expect(trace(s, records)).toContain("unpinned evidence");
   expect(trace(await k.lk.state(), await k.records())).not.toContain("unpinned evidence");
-  const short = records.map(r => r.kind === "evidence" ? { ...r, address: "commit:abc1" } : r);   // a prefix of its version is fixed
+  const short = records.map(r => r.kind === "evidence" ? { ...r, address: heard("commit:abc1") } : r);   // a prefix of its version is fixed
   expect(trace(derive(short, { hashes: new Map(), skipped: 0, at: new Date() }), short)).not.toContain("unpinned evidence");
 });
 test("state: a check never speaks to a line, and a line with only not-yet stays not-yet", async () => {
@@ -348,7 +350,7 @@ test("cli: trace prints the walk and turnEnd counts delivered lines", async () =
   k.world.answer = says({ d1: "delivered" });
   await k.lk.modelReview();
   const r = await runCommand(k.lk, ["trace"]);
-  expect(r).toMatchObject({ code: 0, text: expect.stringContaining(`d1 one: ${lineWord("delivered")}`) });
+  expect(r).toMatchObject({ code: 0, text: expect.stringContaining(`d1 “one”: ${lineWord("delivered")}`) });
   expect((await k.lk.turnEnd()).status).toMatchObject({ delivered: 1, total: 1 });
 });
 test("state: with the vcs need unmet nothing is read: a judged line is stale and the blueprint is not claimed changed", async () => {
@@ -370,11 +372,11 @@ test("state: a decision linking a close that lost to an earlier close of its ite
   const k = await item();
   const a = await k.lk.startIteration("with refs");
   const b = await k.lk.startIteration("with files", { alternativeTo: a.id });
-  await k.store.append((await k.lk.focus()).item!, [{ kind: "close", iteration: b.id, as: "done", id: "c-first-0", at: "", by: { kind: "agent", name: "other" }, links: [] }]);
-  await k.store.append((await k.lk.focus()).item!, [
+  await k.store.append((await k.lk.focus()).item!, stored<LkRecord[]>([{ kind: "close", iteration: b.id, as: "done", id: "c-first-0", at: "", by: { kind: "agent", name: "other" }, links: [] }]));
+  await k.store.append((await k.lk.focus()).item!, stored<LkRecord[]>([
     { kind: "close", iteration: b.id, as: "not-used", id: "c-late-0", at: "", by: { kind: "agent", name: "x" }, why: "late", links: [b.id] },
     { kind: "decision", about: b.id, what: "chose with refs", id: "d-late-0", at: "", by: { kind: "agent", name: "x" }, why: "late", links: [a.id, b.id, "c-late-0"] },
-  ]);
+  ]));
   const s = await k.lk.state();
   expect(s.decisions.map(d => d.id)).not.toContain("d-late-0");
   expect(s.needsYou.join("\n")).not.toContain("chose with refs");
@@ -481,7 +483,7 @@ test("state: one row asked for by name leaves the other rows' judgements standin
   expect((await runCommand(k.lk, ["run", "unit"])).code).toBe(0);
   const s = await k.lk.state();
   expect(s.iterations[0]!.own).toBe("findings");
-  expect(s.findings.map(f => f.text)).toEqual(["(fail) x"]);   // lint's, still counted
+  expect(s.findings.map(f => plain(f.text))).toEqual(["“(fail) x”"]);   // lint's, still counted
 });
 test("trace: starts with whether the item is done and why, shows provenance facts as fields, and lists iterations that speak to no line", async () => {
   const k = await item();
@@ -491,10 +493,10 @@ test("trace: starts with whether the item is done and why, shows provenance fact
   k.world.answer = says({ d1: "delivered" });
   await k.lk.modelReview();
   await k.lk.startIteration("tidy up");
-  const t = await k.lk.trace();
+  const t = plain(await k.lk.trace());
   expect(t.split("\n")[0]).toMatch(/^Not done: .*(open|not clean)/);
-  expect(t).toContain("sessions: s1 (agent-x m1)");
-  expect(t).toContain("src/a.ts 1-5,9");
+  expect(t).toContain("sessions: “s1” (“agent-x” “m1”)");
+  expect(t).toContain("“src/a.ts” “1-5,9”");
   expect(t).toContain("humans: 0");
   expect(t).not.toContain('{"sessions"');
   expect(t.slice(t.indexOf("Other iterations"))).toContain("tidy up");
@@ -507,14 +509,14 @@ test("state: a model's delivered on a line that needs a person leaves it not yet
   await k.lk.modelReview();
   const s = await k.lk.state();
   expect(s.lines.map(l => [l.line.id, l.status, l.waits])).toEqual([["d1", "delivered", undefined], ["d2", "not-yet", "person"]]);
-  const row = W.waitsOnPerson("d2", "two");
+  const row = W.waitsOnPerson("d2", heard("two"));
   expect(row).toContain("loopkit review --person --delivered d2");
   expect(s.needsYou.filter(n => n === row)).toHaveLength(1);
   // The count equals the list: the status line's facts, the brief and the view.
   expect((await k.lk.status()).needsYou).toBe(s.needsYou.length);
   const brief = await k.lk.brief(), v = JSON.parse(await k.lk.report("json")) as { needsYou: string[] };
   expect(v.needsYou).toEqual(s.needsYou);
-  for (const n of s.needsYou) for (const part of n.split("\n")) expect(brief).toContain(part);   // a second line (quoted text) sits under the first
+  for (const n of s.needsYou) for (const part of n.split("\n")) expect(brief).toContain(inMarkdown(part));   // a second line (quoted text) sits under the first
   await k.person.personReview([], ["d2"]);
   const after = await k.lk.state();
   expect(after.lines.map(l => [l.line.id, l.status, l.waits])).toEqual([["d1", "delivered", undefined], ["d2", "delivered", undefined]]);

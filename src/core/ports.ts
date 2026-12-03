@@ -1,8 +1,9 @@
 import type { Host } from "./host";
 import type { Finding, Module } from "./module";
 import type { Style } from "./style";
-import type { Actor, Evidence, Judgement, LkRecord } from "./records";
+import type { Evidence, Judgement, LkRecord, Writer } from "./records";
 import type { View } from "./view";
+import type { Unsaid } from "./said";
 
 export type ProcResult = { code: number; stdout: string; stderr: string; timedOut: boolean };
 export interface Proc { run(argv: string[], opts?: { input?: string; timeoutMs?: number }): Promise<ProcResult> }   // bound to one working folder
@@ -19,7 +20,7 @@ export interface Store {
   setFocus(f: Focus): Promise<void>;
 }
 // address: the address resolved to a fixed one (a version for a moving name, a path from the repo's top), when it differs
-export type Captured = { what: string; hash: string; address?: string; version?: string; provenance?: Evidence["provenance"] };
+export type Captured = { what: string; hash: string; address?: string; version?: string; provenance?: Unsaid<Evidence["provenance"]> };
 export interface Artifacts {
   capture(address: string): Promise<Captured | null>;         // null: nothing is at that address
   hash(address: string): Promise<string | null>;              // its hash now, for an address as capture stored it; null when gone
@@ -48,7 +49,7 @@ export interface Model { ask(prompt: string, model?: { argv: string[] }): Promis
 // unnamed: its findings speak of the run as a whole (an exit code and the last lines), not one failure each, so none can
 // be told pre-existing by comparing it with a base run.
 export type Reader = ((r: ProcResult) => { status: Judgement["status"]; findings: (string | Finding)[] }) & { unnamed?: true };
-export type Ports = { store: Store; artifacts: Artifacts; proc: Proc; model: Model; now: () => Date; actor: Actor;
+export type Ports = { store: Store; artifacts: Artifacts; proc: Proc; model: Model; now: () => Date; actor: Writer;
   readers: Record<string, Reader>;                            // one per check tool, from src/adapters/checks.ts
   connectors: Connector[];                                    // the registry, from src/registry.ts
   modules: Module[];                                          // what a blueprint row can use, from src/registry.ts

@@ -1,10 +1,11 @@
 import { expect, test } from "bun:test";
 import { isRecord, newId, type LkRecord } from "../../src/core/records";
 import { sh } from "../support/repo";
+import { stored } from "../support/kit";
 
 const by = { kind: "agent", name: "a" } as const;
 const base = { id: "d-x-1", at: "2026-12-01T00:00:00Z", by, links: [] };
-const each: LkRecord[] = [
+const each: LkRecord[] = stored<LkRecord[]>([
   { ...base, kind: "outcome", item: "i", ask: "a", lines: [], approved: false },
   { ...base, kind: "iteration", item: "i", title: "t", parents: [] },
   { ...base, kind: "close", iteration: "i-x-1", as: "done" },
@@ -12,7 +13,7 @@ const each: LkRecord[] = [
   { ...base, kind: "judgement", iteration: "i-x-1", judge: { kind: "model", name: "review" }, status: "clean", findings: [], evidence: [], lines: [], extras: [], ms: 1 },
   { ...base, kind: "decision", about: "x", what: "y" },
   { ...base, kind: "usage", item: "i", tokens: 1, costUsd: 0 },
-];
+]);
 test("records: isRecord accepts each kind and rejects a missing id, by, links or an unknown kind", () => {
   for (const r of each) expect(isRecord(r)).toBe(true);
   for (const k of ["id", "by", "links"]) { const r: any = { ...each[0] }; delete r[k]; expect(isRecord(r)).toBe(false); }

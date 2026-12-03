@@ -1,5 +1,5 @@
 import { createLoopkit } from "../../src/core/index";
-import type { Actor, LkRecord } from "../../src/core/records";
+import type { LkRecord, Writer } from "../../src/core/records";
 import type { Artifacts, Captured, Connector, Ports, Proc, ProcResult } from "../../src/core/ports";
 import { memoryStore, memoryStoreConnector } from "../../src/adapters/store-memory";
 import type { Host } from "../../src/core/host";
@@ -7,9 +7,17 @@ import type { Module } from "../../src/core/module";
 import { CORE_MODULES } from "../../src/core/modules/index";
 import { CLI_HOST, deadline, STYLES } from "../../src/registry";
 import { readers } from "../../src/adapters/checks";
+import { plain, type Unsaid } from "../../src/core/said";
 
-export const PERSON: Actor = { kind: "person", name: "fixture" };
-export const AGENT: Actor = { kind: "agent", name: "fixture-agent" };
+/** Any value as plain text shows it: record text in it in quotes (said.ts). */
+export const plainly = <T>(x: T): T => JSON.parse(plain(JSON.stringify(x)));
+/** A record as a test writes it straight to a store or hands it to the core, as the reader would hand it on. */
+export const stored = <T>(x: Unsaid<T>): T => x as unknown as T;
+/** Record text as a test compares it with a literal: the plain strings the record holds. */
+export const unsaid = <T>(x: T): Unsaid<T> => x as unknown as Unsaid<T>;
+
+export const PERSON: Writer = { kind: "person", name: "fixture" };
+export const AGENT: Writer = { kind: "agent", name: "fixture-agent" };
 export const PASS: ProcResult = { code: 0, stdout: " 1 pass\n 0 fail\n", stderr: "", timedOut: false };
 export const BLUEPRINT = JSON.stringify({ checks: [{ name: "tests", tool: "fake", run: ["fake-test"], when: ["src/**"] }], model: { argv: [] } });
 export const says = (lines: Record<string, "delivered" | "not-yet" | "contradicted">, more: { extras?: string[]; findings?: string[] } = {}) =>
@@ -60,7 +68,7 @@ export function kit(opts: { page?: Ports["page"]; modules?: Module[]; deadline?:
       proc: { run: async () => (world.baseRuns++, world.baseRun) } },
     write: async (p, text) => void world.written.set(p, text) };
   const proc: Proc = { run: async () => world.run };
-  const ports = (actor: Actor): Ports => ({ store, artifacts, actor, now: () => new Date((t += 1000)), proc, model: { ask: async (prompt, model) => { world.prompts.push(prompt); world.models.push(model?.argv ?? []); if (world.answer instanceof Error) throw world.answer; return { text: world.answer, costUsd: 0.01 }; } },
+  const ports = (actor: Writer): Ports => ({ store, artifacts, actor, now: () => new Date((t += 1000)), proc, model: { ask: async (prompt, model) => { world.prompts.push(prompt); world.models.push(model?.argv ?? []); if (world.answer instanceof Error) throw world.answer; return { text: world.answer, costUsd: 0.01 }; } },
     connectors: world.connectors, modules: opts.modules ?? CORE_MODULES, interactive: async () => opts.interactive ?? true, styles: STYLES, hosts: opts.hosts ?? (async () => [CLI_HOST, FIXTURE_HOST]), deadline: opts.deadline ?? deadline, ...(opts.page && { page: opts.page }), readers: { fake: r => ({ status: r.code === 0 ? "clean" : "findings", findings: r.code === 0 ? [] : r.stdout.split("\n").filter(Boolean) }), "exit-code": readers["exit-code"] } });
   const records = async (): Promise<LkRecord[]> => (await store.read((await store.focus()).item!)).records;
   return { lk: createLoopkit(ports(AGENT)), person: createLoopkit(ports(PERSON)), files, world, store, records, artifacts, proc, blobs };

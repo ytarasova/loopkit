@@ -5,6 +5,7 @@ import { listed } from "./graph";
 import { parseConfig } from "./judge";
 import type { Ports } from "./ports";
 import { blueprintOf, type Judgement, type LkRecord } from "./records";
+import { raw } from "./said";
 import { LOST_JUDGES } from "./words";
 
 /**
@@ -22,8 +23,9 @@ export async function stateOf(ports: Ports, records: LkRecord[], skipped: number
   const named = new Set(records.flatMap(r => r.kind === "judgement" && open.has(r.iteration) ? r.evidence : []));
   const byAddress = new Map<string, Promise<string | null>>(), hashes = new Map<string, string | null>();
   for (const r of records) if (r.kind === "evidence" && named.has(r.id) && r.version === undefined) {
-    if (!byAddress.has(r.address)) byAddress.set(r.address, ports.artifacts.hash(r.address).catch(() => null));
-    hashes.set(r.id, await byAddress.get(r.address)!);
+    const address = raw(r.address);
+    if (!byAddress.has(address)) byAddress.set(address, ports.artifacts.hash(address).catch(() => null));
+    hashes.set(r.id, await byAddress.get(address)!);
   }
   const u = inUse ?? await used(ports.artifacts, acceptancesIn(ports.store), ports.styles).catch(() => undefined);
   const f = u && activeBlueprint(u.config, ports.styles);

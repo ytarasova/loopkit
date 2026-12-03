@@ -36,13 +36,15 @@ test("cli: at a terminal, a command with no screen and a refusal print no contro
   const evil = "evil \x1b]0;pwned\x07 \x1b[2J title";
   const as = { LOOPKIT_NAME: "fixture", NO_COLOR: "1" };
   expect(asPerson(repo.cwd, ["item", "new", "--ask", evil, "--done", "one"], as).code).toBe(0);
-  const outs = [asPerson(repo.cwd, ["iter", "start", evil], as), asPerson(repo.cwd, ["item", "approve"], as), asPerson(repo.cwd, ["decide", evil, evil, "--why", evil], as)];
+  const outs = [asPerson(repo.cwd, ["iter", "start", evil], as), asPerson(repo.cwd, ["item", "approve"], as), asPerson(repo.cwd, ["decide", "store", evil, "--why", evil], as)];
   for (const { out } of outs) {
     expect(out).toContain("evil ]0;pwned [2J title");
     expect(out).not.toMatch(/\x1b\]|\x07|\x1b\[2J/);
   }
   const piped = Bun.spawnSync(["bun", CLI, "item", "show"], { cwd: repo.cwd, env: { ...process.env, LOOPKIT_ACTOR: "agent" } }).stdout.toString();
-  expect(piped).toContain(evil);                                                  // a pipe gets the text as recorded
+  expect([piped.includes("“evil ]0;pwned [2J title”"), piped.includes("\x1b")]).toEqual([true, false]);   // a pipe too: record text in quotes, no control character (Task 10d)
+  // What a decision is about is refused at write when the reader would refuse it, saying why (Task 10d).
+  expect(asPerson(repo.cwd, ["decide", evil, "x", "--why", "y"], as).out).toContain("cannot record this decision: what it is about is not a path");
 });
 
 test("cli: through a pipe, brief, report and report --summary print the plain text, whatever the color settings", async () => {
@@ -90,7 +92,7 @@ test("cli: at a terminal, paths and the status line link into the served page; n
     expect(out).not.toContain("file://");
     const piped = Bun.spawnSync(["bun", CLI, "show", "1.1"], { cwd: repo.cwd, env }).stdout.toString();
     expect(piped).not.toContain("\x1b");                                 // not a terminal: no link, no escape
-    expect(piped).toStartWith("1.1 part");
+    expect(piped).toStartWith("1.1 “part”");
   } finally { server.stop(true); }
   expect(await atTerminal()).not.toContain(OSC8);                       // serve.json left by a server that is gone: no link
 }, 60000);
