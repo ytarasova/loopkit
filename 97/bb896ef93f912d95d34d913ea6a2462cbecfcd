@@ -1,0 +1,43 @@
+test/adapters/report-page.test.ts
+  s_92506c86bcef8d::t_da06a5ae62dfbd 219-224,226-232
+mod/hooks/core.js
+  s_92506c86bcef8d::t_1e8b12ffc475e3 406,529,563-572,676,746,752,758,771,1239,1534,1951,2044,3309,3563-3567,3664,3693,3754,4080
+mod/hooks/types/core/derive.d.ts
+  s_92506c86bcef8d::t_742e236bfc0207 1,82
+mod/hooks/types/core/view.d.ts
+  s_92506c86bcef8d::t_7cd7308bb5d9e9 80
+mod/hooks/types/core/words.d.ts
+  s_92506c86bcef8d::t_4b316d95e85978 66-67,162,164-167,418,430,436,449,663,675,681,694
+src/adapters/report-page.ts
+  s_92506c86bcef8d::t_b0b594fcff9d4b 121,379-383,480,509,570,889
+src/core/derive.ts
+  s_92506c86bcef8d::t_1b47a5e5fc099d 37,187
+src/core/screen.ts
+  s_92506c86bcef8d::t_5f56378f52e0e7 19
+src/core/view.ts
+  s_92506c86bcef8d::t_4949fa0e454ac8 6,25-26,75,106
+src/core/words.ts
+  s_92506c86bcef8d::t_f9312167e99bfe 51-52,130-131,133,135-139,293,337,340-341,346
+test/core/check.test.ts
+  s_92506c86bcef8d::t_1bb9bda1ca10d6 342,349,351
+test/core/report.test.ts
+  s_92506c86bcef8d::t_3333a3e94a96b2 65
+test/core/view.test.ts
+  s_92506c86bcef8d::t_72a621bf706ac6 126
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "97bb896ef93f912d95d34d913ea6a2462cbecfcd",
+  "prompts": {},
+  "sessions": {
+    "s_92506c86bcef8d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c6473c54-1d84-46bc-a39f-21c91d3abab8",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
