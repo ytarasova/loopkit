@@ -158,9 +158,10 @@ export declare const VERIFYING = "verifying\u2026";
 export declare const reworkSaid: (rounds: number, notUsed: number) => string;
 /** What the time counts: from the first record, to done or to now. */
 export declare const sinceFirst: (isDone: boolean) => "from the first record to done" | "since the first record";
-/** Said beside the cost: it is what was recorded; COST_COUNTS says so in full where there is room. */
+/** Said beside the cost: it is what was recorded; costSaid says so in full where there is room. */
 export declare const RECORDED = "recorded";
-export declare const COST_COUNTS = "model cost recorded; work without a recorded cost is not in it";
+/** The cost as the page says it: the model cost so far, and what was taken back and is not counted. */
+export declare const costSaid: (takenBack: number) => string;
 export declare const ERROR = "error (see /loopkit report)";
 /** A judge's name: its row of the blueprint ("review" for the done-when review); a person's as theirs: "your review". */
 export declare const judgeName: (j: Pick<Judgement, "judge">) => string;
@@ -355,7 +356,7 @@ export declare const SHOW: {
     readonly token: "token";
 };
 /**
- * A Needs you row as fields (Task 10c): what it is about (its kind, a chip), one plain line of what to do, the one
+ * A Needs you item as fields (Task 10c): what it is about (its kind, a chip), one plain line of what to do, the one
  * command that answers it, why, and the path it opens. `text` is the same row as one sentence, for the brief, the md
  * report and the terminal, and is what the status line counts.
  */
@@ -367,7 +368,7 @@ export type Need = {
     path?: string;
     text: string;
 };
-/** The chip a Needs you row wears. */
+/** The chip a Needs you item wears. */
 export declare const NEED_KIND: {
     readonly approve: "approve";
     readonly review: "review";
@@ -392,8 +393,191 @@ export declare const NEED: {
     unreadable: (n: number) => Need;
     charge: (id: string, charged: number, limit: number) => Need;
 };
-/** Who found a piece of unasked work, in words, for Off course: "found by the model review". */
-export declare const foundBy: (j: Pick<Judgement, "judge">) => string;
+/**
+ * An iteration's title as a phrase names it: the part before its first ": " ("Task 18" of "Task 18: 'required
+ * checks' replaces ..."), or the whole title when it has none or that part is long.
+ */
+export declare const shortTitle: (title: string) => string;
+/** Who found a piece of unasked work, in words, for Off course: "found by the model review of Task 18" (owner, Task 19). */
+export declare const foundBy: (j: Pick<Judgement, "judge">, iterationTitle: string) => string;
+/** Work judged while it could still change (uncommitted, say), for Look again. */
+export declare const judgedMoving: (judge: string, why: string) => string;
+/** Evidence whose author is in doubt, for Look again. */
+export declare const authorInDoubt: (address: string) => string;
+/**
+ * Every sentence and label the report page shows of its own, so the page writes none (Task 10c review). `{x}` marks
+ * where the page puts a value.
+ */
+export declare const PAGE: {
+    readonly skip: "Skip to the done-when lines";
+    readonly updated: "Updated {when} UTC";
+    readonly brand: "loopkit";
+    readonly done: "done" | "not done";
+    readonly notDone: "done" | "not done";
+    readonly approved: "approved" | "not approved";
+    readonly notApproved: "approved" | "not approved";
+    readonly theme: {
+        readonly label: "Switch light or dark";
+        readonly title: "Theme: {theme}. Select to change.";
+        readonly system: "Auto";
+        readonly light: "Light";
+        readonly dark: "Dark";
+    };
+    readonly outcome: "Outcome {version}, {approved}";
+    readonly workingOn: "Working on {path} {title}";
+    readonly etaTitle: "Time left for the work agents can do now";
+    readonly meter: "Done-when lines by state";
+    readonly filterLines: "Show lines by state";
+    readonly all: "All";
+    readonly noJudgement: "no judgement yet";
+    readonly noLines: "No done-when lines yet.";
+    readonly judgedBy: "{judge}, {when}";
+    readonly needsSub: "Copy the command that answers each item. Open an item to see why.";
+    readonly nothingNeeds: "Nothing needs you";
+    readonly nothingNeedsSub: "No approval, decision or change is waiting on you.";
+    readonly opens: "Opens {path}";
+    readonly timeLeft: "Time left";
+    readonly etaSub: "For the work agents can do now";
+    readonly noEta: "No estimate yet";
+    readonly cost: "Cost";
+    readonly time: "Time";
+    readonly rework: "Rework";
+    readonly agentsSub: "These already count. Overturn any of them with one command.";
+    readonly noAgents: "No agent decision is waiting to be looked at.";
+    readonly overturn: "Overturn";
+    readonly decidedBy: "By {by}, {when}";
+    readonly about: "about {about}";
+    readonly why: "Why: {why}";
+    readonly open: "Open";
+    readonly lastClosed: "Last closed";
+    readonly lastJudged: "{status}. Last: {judge}, {said}";
+    readonly notJudged: "{status}. No judgement yet";
+    readonly closedDone: "Closed done {when}: {why}";
+    readonly moreOpen: "{n} more open iterations are under What happened.";
+    readonly onlyRoot: "Only the work item itself is open.";
+    readonly happened: "What happened";
+    readonly happenedSub: "{iterations} over {time}; {judgements}, {sent} of them sent work back.";
+    readonly legendIteration: "Iteration, open to closed";
+    readonly legendClean: "Verified ({n})";
+    readonly legendFindings: "With findings ({n})";
+    readonly legendCost: "Model cost, running total";
+    readonly costRising: "Model cost rising to {usd}";
+    readonly total: "total";
+    readonly openNow: "open";
+    readonly doneAt: "done {time}";
+    readonly noIterations: "No iteration below the work item yet.";
+    readonly records: "Records";
+    readonly filter: "Filter";
+    readonly nothingHere: "Nothing here yet.";
+    readonly noFindings: "No findings";
+    readonly workingTree: "working tree";
+    readonly removed: "removed";
+    readonly removes: "removes {path}";
+    readonly showAll: "Show all ({n})";
+    readonly showFewer: "Show fewer";
+    readonly copy: "Copy";
+    readonly copied: "Copied";
+    readonly copyFailed: "Select and copy";
+    readonly copyAria: "Copy: {text}";
+    readonly close: "Close";
+    readonly tabs: {
+        readonly attention: {
+            readonly label: "Open findings";
+            readonly intro: "Findings still open, newest first; then what to look at again.";
+            readonly head: readonly ["Iteration", "Finding", "Judgement"];
+        };
+        readonly verification: {
+            readonly label: "Verification";
+            readonly intro: "Every judgement, newest first: a check, a model review or a person review, and what it said.";
+            readonly head: readonly ["Path", "Judge", "Result", "What it said", "When"];
+            readonly findings: "With findings";
+        };
+        readonly evidence: {
+            readonly label: "Evidence";
+            readonly intro: "What was handed in to be judged, each at a fixed version where it has one.";
+            readonly head: readonly ["Path", "Kind", "Address", "Version", "Note", "When"];
+        };
+        readonly decisions: {
+            readonly label: "Decisions";
+            readonly intro: "Choices made along the way, newest first, with who made them.";
+            readonly head: readonly ["Path", "Decision", "By", "When"];
+        };
+        readonly offCourse: {
+            readonly label: "Off course";
+            readonly intro: "Work nobody asked for, lines a review contradicted, and the same findings three times running; by iteration, newest first.";
+        };
+        readonly cost: {
+            readonly label: "Cost";
+            readonly head: readonly ["Path", "By", "Tokens", "Cost", "When"];
+        };
+    };
+    readonly kv: {
+        readonly state: "State";
+        readonly decidedBy: "Decided by";
+        readonly status: "Status";
+        readonly opened: "Opened";
+        readonly closed: "Closed";
+        readonly why: "Why";
+        readonly partOf: "Part of";
+        readonly parts: "Parts";
+        readonly alternatives: "Alternatives";
+        readonly judge: "Judge";
+        readonly result: "Result";
+        readonly iteration: "Iteration";
+        readonly when: "When";
+        readonly took: "Took";
+        readonly cost: "Cost";
+        readonly startedBy: "Started by";
+        readonly moving: "Could still change";
+        readonly says: "Says";
+        readonly kind: "Kind";
+        readonly address: "Address";
+        readonly version: "Version";
+        readonly added: "Added";
+        readonly note: "Note";
+        readonly wrote: "Who wrote it";
+        readonly provenance: "Lines written";
+        readonly tokens: "Tokens";
+        readonly removedBy: "Taken back by";
+        readonly removes: "Takes back";
+        readonly approved: "Approved";
+        readonly written: "Written";
+    };
+    readonly kinds: {
+        readonly root: "The work item";
+        readonly close: "Close of iteration";
+    };
+    readonly trace: {
+        readonly onLine: "Judgements on this line ({n})";
+        readonly seen: "Evidence these judgements saw ({n})";
+        readonly judgements: "Judgements ({n})";
+        readonly evidence: "Evidence ({n})";
+        readonly findings: "Findings ({n})";
+        readonly unasked: "Unasked work it saw ({n})";
+        readonly judged: "Evidence it judged ({n})";
+        readonly byFile: "Lines written, by file";
+        readonly judgedBy: "Judged by ({n})";
+        readonly versions: "All versions";
+        readonly noneYet: "None yet.";
+        readonly lineNoneYet: "None yet. A line is judged once evidence for it is handed in.";
+        readonly older: "{n} older ones are under Records.";
+        readonly unseen: "No judgement saw this evidence.";
+        readonly unreadable: "{path}: cannot be read";
+        readonly history: "no longer counts";
+        readonly says: "says {line} {word}";
+        readonly inIteration: "{judge} in {path}, {when}";
+        readonly openedBy: "{when} by {who}";
+        readonly closedAs: "{when}, {as} ({path})";
+        readonly linesBy: "{agent} in agent sessions, {people} named";
+        readonly yes: "yes";
+        readonly notYet: "not yet";
+        readonly noneGiven: "(none given)";
+        readonly authorConflict: "in doubt: its history says a person, loopkit's records say an agent";
+        readonly movingWhy: "the address does not name the version";
+        readonly takenBack: "yes, by {path}: {why}";
+    };
+    readonly footer: "Drawn from the work item's records by loopkit report. Every path opens its record, for example {path}.";
+};
 /** The status words the page draws its labels from, through the view. */
 export declare const VOCABULARY: {
     readonly line: {
@@ -458,4 +642,184 @@ export declare const VOCABULARY: {
         readonly "person review": "a person reads the work and judges it";
     };
     readonly noVerdict: "no verdict";
+    readonly kind: {
+        readonly outcome: "outcome version";
+        readonly iteration: "iteration";
+        readonly close: "close";
+        readonly evidence: "evidence";
+        readonly judgement: "judgement";
+        readonly decision: "decision";
+        readonly usage: "usage record";
+        readonly line: "done-when line";
+    };
+    readonly page: {
+        readonly skip: "Skip to the done-when lines";
+        readonly updated: "Updated {when} UTC";
+        readonly brand: "loopkit";
+        readonly done: "done" | "not done";
+        readonly notDone: "done" | "not done";
+        readonly approved: "approved" | "not approved";
+        readonly notApproved: "approved" | "not approved";
+        readonly theme: {
+            readonly label: "Switch light or dark";
+            readonly title: "Theme: {theme}. Select to change.";
+            readonly system: "Auto";
+            readonly light: "Light";
+            readonly dark: "Dark";
+        };
+        readonly outcome: "Outcome {version}, {approved}";
+        readonly workingOn: "Working on {path} {title}";
+        readonly etaTitle: "Time left for the work agents can do now";
+        readonly meter: "Done-when lines by state";
+        readonly filterLines: "Show lines by state";
+        readonly all: "All";
+        readonly noJudgement: "no judgement yet";
+        readonly noLines: "No done-when lines yet.";
+        readonly judgedBy: "{judge}, {when}";
+        readonly needsSub: "Copy the command that answers each item. Open an item to see why.";
+        readonly nothingNeeds: "Nothing needs you";
+        readonly nothingNeedsSub: "No approval, decision or change is waiting on you.";
+        readonly opens: "Opens {path}";
+        readonly timeLeft: "Time left";
+        readonly etaSub: "For the work agents can do now";
+        readonly noEta: "No estimate yet";
+        readonly cost: "Cost";
+        readonly time: "Time";
+        readonly rework: "Rework";
+        readonly agentsSub: "These already count. Overturn any of them with one command.";
+        readonly noAgents: "No agent decision is waiting to be looked at.";
+        readonly overturn: "Overturn";
+        readonly decidedBy: "By {by}, {when}";
+        readonly about: "about {about}";
+        readonly why: "Why: {why}";
+        readonly open: "Open";
+        readonly lastClosed: "Last closed";
+        readonly lastJudged: "{status}. Last: {judge}, {said}";
+        readonly notJudged: "{status}. No judgement yet";
+        readonly closedDone: "Closed done {when}: {why}";
+        readonly moreOpen: "{n} more open iterations are under What happened.";
+        readonly onlyRoot: "Only the work item itself is open.";
+        readonly happened: "What happened";
+        readonly happenedSub: "{iterations} over {time}; {judgements}, {sent} of them sent work back.";
+        readonly legendIteration: "Iteration, open to closed";
+        readonly legendClean: "Verified ({n})";
+        readonly legendFindings: "With findings ({n})";
+        readonly legendCost: "Model cost, running total";
+        readonly costRising: "Model cost rising to {usd}";
+        readonly total: "total";
+        readonly openNow: "open";
+        readonly doneAt: "done {time}";
+        readonly noIterations: "No iteration below the work item yet.";
+        readonly records: "Records";
+        readonly filter: "Filter";
+        readonly nothingHere: "Nothing here yet.";
+        readonly noFindings: "No findings";
+        readonly workingTree: "working tree";
+        readonly removed: "removed";
+        readonly removes: "removes {path}";
+        readonly showAll: "Show all ({n})";
+        readonly showFewer: "Show fewer";
+        readonly copy: "Copy";
+        readonly copied: "Copied";
+        readonly copyFailed: "Select and copy";
+        readonly copyAria: "Copy: {text}";
+        readonly close: "Close";
+        readonly tabs: {
+            readonly attention: {
+                readonly label: "Open findings";
+                readonly intro: "Findings still open, newest first; then what to look at again.";
+                readonly head: readonly ["Iteration", "Finding", "Judgement"];
+            };
+            readonly verification: {
+                readonly label: "Verification";
+                readonly intro: "Every judgement, newest first: a check, a model review or a person review, and what it said.";
+                readonly head: readonly ["Path", "Judge", "Result", "What it said", "When"];
+                readonly findings: "With findings";
+            };
+            readonly evidence: {
+                readonly label: "Evidence";
+                readonly intro: "What was handed in to be judged, each at a fixed version where it has one.";
+                readonly head: readonly ["Path", "Kind", "Address", "Version", "Note", "When"];
+            };
+            readonly decisions: {
+                readonly label: "Decisions";
+                readonly intro: "Choices made along the way, newest first, with who made them.";
+                readonly head: readonly ["Path", "Decision", "By", "When"];
+            };
+            readonly offCourse: {
+                readonly label: "Off course";
+                readonly intro: "Work nobody asked for, lines a review contradicted, and the same findings three times running; by iteration, newest first.";
+            };
+            readonly cost: {
+                readonly label: "Cost";
+                readonly head: readonly ["Path", "By", "Tokens", "Cost", "When"];
+            };
+        };
+        readonly kv: {
+            readonly state: "State";
+            readonly decidedBy: "Decided by";
+            readonly status: "Status";
+            readonly opened: "Opened";
+            readonly closed: "Closed";
+            readonly why: "Why";
+            readonly partOf: "Part of";
+            readonly parts: "Parts";
+            readonly alternatives: "Alternatives";
+            readonly judge: "Judge";
+            readonly result: "Result";
+            readonly iteration: "Iteration";
+            readonly when: "When";
+            readonly took: "Took";
+            readonly cost: "Cost";
+            readonly startedBy: "Started by";
+            readonly moving: "Could still change";
+            readonly says: "Says";
+            readonly kind: "Kind";
+            readonly address: "Address";
+            readonly version: "Version";
+            readonly added: "Added";
+            readonly note: "Note";
+            readonly wrote: "Who wrote it";
+            readonly provenance: "Lines written";
+            readonly tokens: "Tokens";
+            readonly removedBy: "Taken back by";
+            readonly removes: "Takes back";
+            readonly approved: "Approved";
+            readonly written: "Written";
+        };
+        readonly kinds: {
+            readonly root: "The work item";
+            readonly close: "Close of iteration";
+        };
+        readonly trace: {
+            readonly onLine: "Judgements on this line ({n})";
+            readonly seen: "Evidence these judgements saw ({n})";
+            readonly judgements: "Judgements ({n})";
+            readonly evidence: "Evidence ({n})";
+            readonly findings: "Findings ({n})";
+            readonly unasked: "Unasked work it saw ({n})";
+            readonly judged: "Evidence it judged ({n})";
+            readonly byFile: "Lines written, by file";
+            readonly judgedBy: "Judged by ({n})";
+            readonly versions: "All versions";
+            readonly noneYet: "None yet.";
+            readonly lineNoneYet: "None yet. A line is judged once evidence for it is handed in.";
+            readonly older: "{n} older ones are under Records.";
+            readonly unseen: "No judgement saw this evidence.";
+            readonly unreadable: "{path}: cannot be read";
+            readonly history: "no longer counts";
+            readonly says: "says {line} {word}";
+            readonly inIteration: "{judge} in {path}, {when}";
+            readonly openedBy: "{when} by {who}";
+            readonly closedAs: "{when}, {as} ({path})";
+            readonly linesBy: "{agent} in agent sessions, {people} named";
+            readonly yes: "yes";
+            readonly notYet: "not yet";
+            readonly noneGiven: "(none given)";
+            readonly authorConflict: "in doubt: its history says a person, loopkit's records say an agent";
+            readonly movingWhy: "the address does not name the version";
+            readonly takenBack: "yes, by {path}: {why}";
+        };
+        readonly footer: "Drawn from the work item's records by loopkit report. Every path opens its record, for example {path}.";
+    };
 };

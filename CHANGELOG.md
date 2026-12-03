@@ -174,7 +174,10 @@ The report page, from the work before this release:
   Copy button for the command that answers it and the why on demand (the core now gives each item as fields: kind,
   what, command, why, path); Decided by agents lists each decision with a Copy button for its overturn; what happened
   is a timeline with the cost; records are tabs that show their first rows and "Show all"; any path opens its trace in
-  a side panel. No horizontal overflow from 360 to 1920 wide, light and dark, checked by a test in the suite.
+  a side panel. No horizontal overflow from 360 to 1920 wide, light and dark, and the first screen holds 15 long lines
+  with five out of date, checked by a test in the suite. Every sentence the page shows comes from the vocabulary in
+  plain words ("Model cost so far, not counting $1,302.32 taken back"; "Overturning it only notes that you disagree;
+  nothing is undone").
 - **Changed:** "out of date" replaces "stale" in everything a person reads, always with its cause ("out of date: the
   work changed since it was reviewed"); stored statuses read as before. Rework reads in words ("88 rounds of findings
   sent back; 1 approach dropped") on the page, in the report and at the terminal. Decided by agents says what was

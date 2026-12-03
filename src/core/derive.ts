@@ -166,7 +166,8 @@ export function derive(records: LkRecord[], now: Now): State {
   const title = (id: string) => `${id} ${states.get(id)?.iteration.title ?? ""}`;
   const off = (j: Judgement, text: string, unasked?: OffCourse["unasked"]) => ({ at: at(j.id), iteration: j.iteration, text, ...(unasked && { unasked }) });
   // Unasked work names the review that found it in words, then its path (owner, Task 19 leftovers).
-  const unasked = (j: Judgement, x: string) => off(j, `${title(j.iteration)}: unasked: ${x}; ${foundBy(j)} (${j.id})`, { what: x, found: foundBy(j), judgement: j.id });
+  const unasked = (j: Judgement, x: string) => { const found = foundBy(j, states.get(j.iteration)?.iteration.title ?? j.iteration);
+    return off(j, `${title(j.iteration)}: unasked: ${x}; ${found} (${j.id})`, { what: x, found, judgement: j.id }); };
   // A record is answered by a person's decision after it about that record, or about `also` when given (a standing
   // subject; the record a withdrawal corrects): never by any other later record of a person's. Overturned: such a
   // decision says overturn, which undoes it; a confirm leaves it as it is.

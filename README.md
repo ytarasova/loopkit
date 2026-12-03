@@ -154,8 +154,8 @@ finding its weight; a finding recorded before 0.15 reads as important.
 rewording a line with its decision, taking back a cost charged twice. None of these waits on you. Each is listed under
 "Decided by agents", newest first, with what was decided, why, by which agent, when, and what
 `loopkit decide <its path> overturn --why <text>` does to it. Each entry says it, and never more than it does:
-`overturn charges $3.00 again` for a withdrawn cost; `overturn puts 2 pieces of unasked work back under Off course` for
-kept unasked work; for anything else, `overturn records that you disagree; it undoes nothing`, with what you do instead
+"overturning it charges $3.00 again" for a withdrawn cost; "overturning it puts 2 pieces of unasked work back under Off course" for
+kept unasked work; for anything else, "overturning it only notes that you disagree; nothing is undone", with what you do instead
 where there is one (for a line: change it back with `loopkit item change`). `loopkit decide <its path> confirm --why
 <text>` agrees with it and changes nothing. Either way it leaves the list and stays under Decisions. Only your decision
 about that decision answers it; your other records do not.
@@ -291,8 +291,8 @@ the evidence with who wrote it, the decisions, what went off course, and four nu
   limit or a lost blueprint has none: its why says what to do), and the why when you open the item. Decided by agents lists what an
   agent decided, who and when, and a Copy button for the command that overturns it, with what that undoes. Below:
   where work is, what happened (iterations on a time axis, with the cost), and Records in tabs (open findings,
-  verification, evidence, decisions, off course, cost), each showing its first rows and "Show all". Select any line,
-  row or path to open its trace in a side panel: the judgements, the evidence, the commits. `#<path>` in the address
+  verification, evidence, decisions, off course, cost), each showing its first entries and "Show all". Select any line,
+  entry or path to open its trace in a side panel: the judgements, the evidence, the commits. `#<path>` in the address
   opens that record, `#needs-you` or `#verification` that section. A long hash is shortened in the middle; hover it
   for the whole, and Copy copies the whole. It follows the system's light or dark setting (the switch at the top
   cycles auto, light and dark), fits a phone in one column, and prints with every card open.

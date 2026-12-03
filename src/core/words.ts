@@ -87,8 +87,8 @@ export const asFeedback = (name: string) => `${name} (${NOT_ACCEPTED}, counts fo
 /** What a person's overturn of an agent's decision undoes (derive's Decided effect), never more than it does. */
 export type Undoes = { charge: number } | { unasked: number } | "line" | "none";
 export const overturnDoes = (e: Undoes) => typeof e === "object"
-  ? "charge" in e ? `overturn charges ${usd(e.charge)} again` : `overturn puts ${plural(e.unasked, "piece")} of unasked work back under Off course`
-  : "overturn records that you disagree; it undoes nothing";
+  ? "charge" in e ? `overturning it charges ${usd(e.charge)} again` : `overturning it puts ${plural(e.unasked, "piece")} of unasked work back under Off course`
+  : "overturning it only notes that you disagree; nothing is undone";
 /** What a person does instead when an overturn undoes nothing, said after the command. */
 const instead = (e: Undoes) => e === "line" ? "; to undo it, change the line back with loopkit item change" : "";
 /**
@@ -128,9 +128,10 @@ export const VERIFYING = "verifying…";
 export const reworkSaid = (rounds: number, notUsed: number) => `${plural(rounds, "round")} of findings sent back; ${plural(notUsed, "approach", "approaches")} dropped`;
 /** What the time counts: from the first record, to done or to now. */
 export const sinceFirst = (isDone: boolean) => isDone ? "from the first record to done" : "since the first record";
-/** Said beside the cost: it is what was recorded; COST_COUNTS says so in full where there is room. */
+/** Said beside the cost: it is what was recorded; costSaid says so in full where there is room. */
 export const RECORDED = "recorded";
-export const COST_COUNTS = "model cost recorded; work without a recorded cost is not in it";
+/** The cost as the page says it: the model cost so far, and what was taken back and is not counted. */
+export const costSaid = (takenBack: number) => takenBack ? `model cost so far, not counting ${usd(takenBack)} taken back` : "model cost so far";
 export const ERROR = "error (see /loopkit report)";
 
 /** A judge's name: its row of the blueprint ("review" for the done-when review); a person's as theirs: "your review". */
@@ -254,7 +255,7 @@ export const hostSays = (h: { fires: string[]; channels: string[] }) =>
   `fires ${h.fires.join(", ") || "nothing of its own (loopkit fire reports any trigger)"}; carries to ${h.channels.join(", ") || "stdout"}`;
 
 /** The same findings three judgements running, as off course says it. */
-export const sameFailure = (where: string, judge: string) => `${where}: ${judge}: same failure 3 turns in a row`;
+export const sameFailure = (where: string, judge: string) => `${where}: ${judge}: the same findings three times running`;
 
 /** Where a thing sits in the work item, and how to open it: a record's id as a person sees it (paths.ts derives it). */
 export const PATH_WORD = { word: "path", means: "where a thing sits in the work item, and how to open it", shownAs: "1.12.e20" } as const;
@@ -272,12 +273,12 @@ export const SHOW = { up: "Up", details: "Details", parts: "Parts", setBy: "set 
   extra: "extra", evidence: "evidence", by: "by", about: "about", why: "why", links: "links", corrects: "corrects", ask: "ask", token: "token" } as const;
 
 /**
- * A Needs you row as fields (Task 10c): what it is about (its kind, a chip), one plain line of what to do, the one
+ * A Needs you item as fields (Task 10c): what it is about (its kind, a chip), one plain line of what to do, the one
  * command that answers it, why, and the path it opens. `text` is the same row as one sentence, for the brief, the md
  * report and the terminal, and is what the status line counts.
  */
 export type Need = { kind: keyof typeof NEED_KIND; what: string; command?: string; why: string; path?: string; text: string };
-/** The chip a Needs you row wears. */
+/** The chip a Needs you item wears. */
 export const NEED_KIND = { approve: "approve", review: "review", decision: "decision", blueprint: "blueprint", records: "records", charge: "charge" } as const;
 const ACCEPT = (hash: string) => `loopkit decide ${SUBJECT} ${acceptBlueprint(hash)} --why <text>`;
 /** A long hash as one plain line names it, shortened in the middle: "8d68…f344"; the command carries it whole. */
@@ -303,16 +304,73 @@ export const NEED = {
     text: blueprintDiffers(what, hash, accepted) }),
   changed: (hash?: string): Need => ({ kind: "blueprint", what: `Accept the changed blueprint${hash ? ` (hash ${shortHash(hash)})` : ""}`, command: ACCEPT(hash ?? "<hash>"),
     why: "the blueprint changed; it takes effect once a person accepts it", text: BLUEPRINT_CHANGED }),
-  unreadable: (n: number): Need => ({ kind: "records", what: `${plural(n, "record")} cannot be read`, why: "loopkit leaves them out of everything it shows; look at the store",
+  unreadable: (n: number): Need => ({ kind: "records", what: `${plural(n, "record")} cannot be read`, why: "they are in a shape this loopkit cannot read, so it leaves them out of everything it shows",
     text: `${n} unreadable records` }),
   charge: (id: string, charged: number, limit: number): Need => ({ kind: "charge", what: `Check a turn charged ${usd(charged)}`, why: `more than the ${usd(limit)} limit a turn may cost`,
     path: id, text: overLimit(charged, limit) }),
 };
 
-/** Who found a piece of unasked work, in words, for Off course: "found by the model review". */
-export const foundBy = (j: Pick<Judgement, "judge">) =>
-  `found by ${j.judge.kind === "person" ? `your ${rowName(j)}` : `the model review${rowName(j) === "review" ? "" : ` ${rowName(j)}`}`}`;
+/**
+ * An iteration's title as a phrase names it: the part before its first ": " ("Task 18" of "Task 18: 'required
+ * checks' replaces ..."), or the whole title when it has none or that part is long.
+ */
+export const shortTitle = (title: string) => { const head = title.split(": ")[0]!; return head.length <= 24 ? head : title; };
+/** Who found a piece of unasked work, in words, for Off course: "found by the model review of Task 18" (owner, Task 19). */
+export const foundBy = (j: Pick<Judgement, "judge">, iterationTitle: string) =>
+  `found by ${j.judge.kind === "person" ? `your ${rowName(j)}` : `the model review${rowName(j) === "review" ? "" : ` ${rowName(j)}`}`} of ${shortTitle(iterationTitle)}`;
+/** Work judged while it could still change (uncommitted, say), for Look again. */
+export const judgedMoving = (judge: string, why: string) => `${judge} judged work that could still change (${why})`;
+/** Evidence whose author is in doubt, for Look again. */
+export const authorInDoubt = (address: string) => `${address}: who wrote it is in doubt: its history says a person, loopkit's records say an agent`;
+
+/**
+ * Every sentence and label the report page shows of its own, so the page writes none (Task 10c review). `{x}` marks
+ * where the page puts a value.
+ */
+export const PAGE = {
+  skip: "Skip to the done-when lines", updated: "Updated {when} UTC", brand: BRAND.name,
+  done: isDone(true), notDone: isDone(false), approved: approved(true), notApproved: approved(false),
+  theme: { label: "Switch light or dark", title: "Theme: {theme}. Select to change.", system: "Auto", light: "Light", dark: "Dark" },
+  outcome: "Outcome {version}, {approved}", workingOn: "Working on {path} {title}", etaTitle: "Time left for the work agents can do now",
+  meter: "Done-when lines by state", filterLines: "Show lines by state", all: "All", noJudgement: "no judgement yet", noLines: "No done-when lines yet.",
+  judgedBy: "{judge}, {when}",
+  needsSub: "Copy the command that answers each item. Open an item to see why.", nothingNeeds: "Nothing needs you",
+  nothingNeedsSub: "No approval, decision or change is waiting on you.", opens: "Opens {path}",
+  timeLeft: "Time left", etaSub: "For the work agents can do now", noEta: "No estimate yet", cost: "Cost", time: "Time", rework: "Rework",
+  agentsSub: "These already count. Overturn any of them with one command.", noAgents: "No agent decision is waiting to be looked at.",
+  overturn: "Overturn", decidedBy: "By {by}, {when}", about: "about {about}", why: "Why: {why}",
+  open: "Open", lastClosed: "Last closed", lastJudged: "{status}. Last: {judge}, {said}", notJudged: "{status}. No judgement yet",
+  closedDone: "Closed done {when}: {why}", moreOpen: "{n} more open iterations are under What happened.", onlyRoot: "Only the work item itself is open.",
+  happened: "What happened", happenedSub: "{iterations} over {time}; {judgements}, {sent} of them sent work back.",
+  legendIteration: "Iteration, open to closed", legendClean: "Verified ({n})", legendFindings: "With findings ({n})", legendCost: "Model cost, running total",
+  costRising: "Model cost rising to {usd}", total: "total", openNow: "open", doneAt: "done {time}", noIterations: "No iteration below the work item yet.",
+  records: "Records", filter: "Filter", nothingHere: "Nothing here yet.", noFindings: "No findings", workingTree: "working tree", removed: "removed", removes: "removes {path}",
+  showAll: "Show all ({n})", showFewer: "Show fewer", copy: "Copy", copied: "Copied", copyFailed: "Select and copy", copyAria: "Copy: {text}", close: "Close",
+  tabs: {
+    attention: { label: "Open findings", intro: "Findings still open, newest first; then what to look at again.", head: ["Iteration", "Finding", "Judgement"] },
+    verification: { label: "Verification", intro: "Every judgement, newest first: a check, a model review or a person review, and what it said.",
+      head: ["Path", "Judge", "Result", "What it said", "When"], findings: "With findings" },
+    evidence: { label: "Evidence", intro: "What was handed in to be judged, each at a fixed version where it has one.",
+      head: ["Path", "Kind", "Address", "Version", "Note", "When"] },
+    decisions: { label: "Decisions", intro: "Choices made along the way, newest first, with who made them.", head: ["Path", "Decision", "By", "When"] },
+    offCourse: { label: "Off course", intro: "Work nobody asked for, lines a review contradicted, and the same findings three times running; by iteration, newest first." },
+    cost: { label: "Cost", head: ["Path", "By", "Tokens", "Cost", "When"] },
+  },
+  kv: { state: "State", decidedBy: "Decided by", status: "Status", opened: "Opened", closed: "Closed", why: "Why", partOf: "Part of", parts: "Parts",
+    alternatives: "Alternatives", judge: "Judge", result: "Result", iteration: "Iteration", when: "When", took: "Took", cost: "Cost", startedBy: "Started by",
+    moving: "Could still change", says: "Says", kind: "Kind", address: "Address", version: "Version", added: "Added", note: "Note", wrote: "Who wrote it",
+    provenance: "Lines written", tokens: "Tokens", removedBy: "Taken back by", removes: "Takes back", approved: "Approved", written: "Written" },
+  kinds: { root: "The work item", close: "Close of iteration" },
+  trace: { onLine: "Judgements on this line ({n})", seen: "Evidence these judgements saw ({n})", judgements: "Judgements ({n})", evidence: "Evidence ({n})",
+    findings: "Findings ({n})", unasked: "Unasked work it saw ({n})", judged: "Evidence it judged ({n})", byFile: "Lines written, by file", judgedBy: "Judged by ({n})",
+    versions: "All versions", noneYet: "None yet.", lineNoneYet: "None yet. A line is judged once evidence for it is handed in.",
+    older: "{n} older ones are under Records.", unseen: "No judgement saw this evidence.", unreadable: "{path}: cannot be read", history: "no longer counts",
+    says: "says {line} {word}", inIteration: "{judge} in {path}, {when}", openedBy: "{when} by {who}", closedAs: "{when}, {as} ({path})",
+    linesBy: "{agent} in agent sessions, {people} named", yes: "yes", notYet: "not yet", noneGiven: "(none given)", authorConflict: "in doubt: its history says a person, loopkit's records say an agent",
+    movingWhy: "the address does not name the version", takenBack: "yes, by {path}: {why}" },
+  footer: "Drawn from the work item's records by loopkit report. Every path opens its record, for example {path}.",
+} as const;
 
 /** The status words the page draws its labels from, through the view. */
 export const VOCABULARY = { line: LINE, verified: VERIFIED, mark: MARK, path: PATH_WORD, notAccepted: NOT_ACCEPTED, agents: TITLE.agents,
-  title: TITLE, needKind: NEED_KIND, terms: TERMS, noVerdict: NO_VERDICT } as const;
+  title: TITLE, needKind: NEED_KIND, terms: TERMS, noVerdict: NO_VERDICT, kind: KIND, page: PAGE } as const;

@@ -391,6 +391,7 @@ __export(exports_words, {
   usd: () => usd,
   styleIdle: () => styleIdle,
   sinceFirst: () => sinceFirst,
+  shortTitle: () => shortTitle,
   shortHash: () => shortHash,
   sameKind: () => sameKind,
   sameFailure: () => sameFailure,
@@ -409,6 +410,7 @@ __export(exports_words, {
   needYou: () => needYou,
   left: () => left,
   kindOf: () => kindOf,
+  judgedMoving: () => judgedMoving,
   judgeName: () => judgeName,
   isDone: () => isDone,
   hostSays: () => hostSays,
@@ -422,6 +424,7 @@ __export(exports_words, {
   deliverFindings: () => deliverFindings,
   decisionLine: () => decisionLine,
   decidedByAgent: () => decidedByAgent,
+  costSaid: () => costSaid,
   closedAs: () => closedAs,
   cleanAgainAt: () => cleanAgainAt,
   cleanAgain: () => cleanAgain,
@@ -431,6 +434,7 @@ __export(exports_words, {
   blueprintDiffers: () => blueprintDiffers,
   blueprintChange: () => blueprintChange,
   authorship: () => authorship,
+  authorInDoubt: () => authorInDoubt,
   asFeedback: () => asFeedback,
   approved: () => approved,
   ago: () => ago,
@@ -450,6 +454,7 @@ __export(exports_words, {
   RECORDED: () => RECORDED,
   PLACE: () => PLACE,
   PATH_WORD: () => PATH_WORD,
+  PAGE: () => PAGE,
   OVERTURN: () => OVERTURN,
   OUT_OF_DATE: () => OUT_OF_DATE,
   NO_VERDICT: () => NO_VERDICT,
@@ -468,7 +473,6 @@ __export(exports_words, {
   KINDS: () => KINDS,
   KIND: () => KIND,
   ERROR: () => ERROR,
-  COST_COUNTS: () => COST_COUNTS,
   BRAND: () => BRAND,
   BLUEPRINT_CHANGED: () => BLUEPRINT_CHANGED
 });
@@ -540,7 +544,7 @@ var NO_ACCEPTED_MODEL = "no blueprint accepted yet, so no model is set";
 var wouldRun = (name, program) => `module ${name} (${NOT_ACCEPTED}) would run ${program ? `\`${program}\`` : "its program"}; accept the blueprint to run it`;
 var OVERTURN = "overturn";
 var asFeedback = (name) => `${name} (${NOT_ACCEPTED}, counts for nothing)`;
-var overturnDoes = (e) => typeof e === "object" ? "charge" in e ? `overturn charges ${usd(e.charge)} again` : `overturn puts ${plural(e.unasked, "piece")} of unasked work back under Off course` : "overturn records that you disagree; it undoes nothing";
+var overturnDoes = (e) => typeof e === "object" ? "charge" in e ? `overturning it charges ${usd(e.charge)} again` : `overturning it puts ${plural(e.unasked, "piece")} of unasked work back under Off course` : "overturning it only notes that you disagree; nothing is undone";
 var instead = (e) => e === "line" ? "; to undo it, change the line back with loopkit item change" : "";
 var decidedByAgent = (d) => `${d.what}; why: ${d.why ?? "(none given)"}; by ${d.by}, ${when(d.at)} (${d.id}${aboutPart(d.id, d.about)}); ${overturnCommand(d.id)}: ${overturnDoes(d.effect)}${instead(d.effect)}`;
 var overturnCommand = (id) => `loopkit decide ${id} ${OVERTURN} --why <text>`;
@@ -558,7 +562,7 @@ var VERIFYING = "verifying…";
 var reworkSaid = (rounds, notUsed) => `${plural(rounds, "round")} of findings sent back; ${plural(notUsed, "approach", "approaches")} dropped`;
 var sinceFirst = (isDone2) => isDone2 ? "from the first record to done" : "since the first record";
 var RECORDED = "recorded";
-var COST_COUNTS = "model cost recorded; work without a recorded cost is not in it";
+var costSaid = (takenBack) => takenBack ? `model cost so far, not counting ${usd(takenBack)} taken back` : "model cost so far";
 var ERROR = "error (see /loopkit report)";
 var judgeName = (j) => j.judge.kind === "person" ? `your ${rowName(j)}` : rowName(j);
 var dur = (ms) => {
@@ -618,7 +622,7 @@ var deliverToPerson = (row, f) => `${row}: ${f.tag ? `${f.tag}: ` : ""}${f.text}
 var NO_HOST = "fired by no host here";
 var styleIdle = (style, uses) => `${style}: no modules of ${kindOf(uses)}`;
 var hostSays = (h) => `fires ${h.fires.join(", ") || "nothing of its own (loopkit fire reports any trigger)"}; carries to ${h.channels.join(", ") || "stdout"}`;
-var sameFailure = (where, judge) => `${where}: ${judge}: same failure 3 turns in a row`;
+var sameFailure = (where, judge) => `${where}: ${judge}: the same findings three times running`;
 var PATH_WORD = { word: "path", means: "where a thing sits in the work item, and how to open it", shownAs: "1.12.e20" };
 var noPath = (path, near, root) => `no ${path} in this work item; the nearest that exists is ${near ?? `none: the root is ${root ?? "not recorded"}`}`;
 var notAPath = (x) => `${x} is not a ${PATH_WORD.word}: try 1, 1.2, 1.2.e1, o1 or d1`;
@@ -710,7 +714,7 @@ var NEED = {
   unreadable: (n) => ({
     kind: "records",
     what: `${plural(n, "record")} cannot be read`,
-    why: "loopkit leaves them out of everything it shows; look at the store",
+    why: "they are in a shape this loopkit cannot read, so it leaves them out of everything it shows",
     text: `${n} unreadable records`
   }),
   charge: (id, charged, limit) => ({
@@ -721,7 +725,160 @@ var NEED = {
     text: overLimit(charged, limit)
   })
 };
-var foundBy = (j) => `found by ${j.judge.kind === "person" ? `your ${rowName(j)}` : `the model review${rowName(j) === "review" ? "" : ` ${rowName(j)}`}`}`;
+var shortTitle = (title) => {
+  const head = title.split(": ")[0];
+  return head.length <= 24 ? head : title;
+};
+var foundBy = (j, iterationTitle) => `found by ${j.judge.kind === "person" ? `your ${rowName(j)}` : `the model review${rowName(j) === "review" ? "" : ` ${rowName(j)}`}`} of ${shortTitle(iterationTitle)}`;
+var judgedMoving = (judge, why) => `${judge} judged work that could still change (${why})`;
+var authorInDoubt = (address) => `${address}: who wrote it is in doubt: its history says a person, loopkit's records say an agent`;
+var PAGE = {
+  skip: "Skip to the done-when lines",
+  updated: "Updated {when} UTC",
+  brand: BRAND.name,
+  done: isDone(true),
+  notDone: isDone(false),
+  approved: approved(true),
+  notApproved: approved(false),
+  theme: { label: "Switch light or dark", title: "Theme: {theme}. Select to change.", system: "Auto", light: "Light", dark: "Dark" },
+  outcome: "Outcome {version}, {approved}",
+  workingOn: "Working on {path} {title}",
+  etaTitle: "Time left for the work agents can do now",
+  meter: "Done-when lines by state",
+  filterLines: "Show lines by state",
+  all: "All",
+  noJudgement: "no judgement yet",
+  noLines: "No done-when lines yet.",
+  judgedBy: "{judge}, {when}",
+  needsSub: "Copy the command that answers each item. Open an item to see why.",
+  nothingNeeds: "Nothing needs you",
+  nothingNeedsSub: "No approval, decision or change is waiting on you.",
+  opens: "Opens {path}",
+  timeLeft: "Time left",
+  etaSub: "For the work agents can do now",
+  noEta: "No estimate yet",
+  cost: "Cost",
+  time: "Time",
+  rework: "Rework",
+  agentsSub: "These already count. Overturn any of them with one command.",
+  noAgents: "No agent decision is waiting to be looked at.",
+  overturn: "Overturn",
+  decidedBy: "By {by}, {when}",
+  about: "about {about}",
+  why: "Why: {why}",
+  open: "Open",
+  lastClosed: "Last closed",
+  lastJudged: "{status}. Last: {judge}, {said}",
+  notJudged: "{status}. No judgement yet",
+  closedDone: "Closed done {when}: {why}",
+  moreOpen: "{n} more open iterations are under What happened.",
+  onlyRoot: "Only the work item itself is open.",
+  happened: "What happened",
+  happenedSub: "{iterations} over {time}; {judgements}, {sent} of them sent work back.",
+  legendIteration: "Iteration, open to closed",
+  legendClean: "Verified ({n})",
+  legendFindings: "With findings ({n})",
+  legendCost: "Model cost, running total",
+  costRising: "Model cost rising to {usd}",
+  total: "total",
+  openNow: "open",
+  doneAt: "done {time}",
+  noIterations: "No iteration below the work item yet.",
+  records: "Records",
+  filter: "Filter",
+  nothingHere: "Nothing here yet.",
+  noFindings: "No findings",
+  workingTree: "working tree",
+  removed: "removed",
+  removes: "removes {path}",
+  showAll: "Show all ({n})",
+  showFewer: "Show fewer",
+  copy: "Copy",
+  copied: "Copied",
+  copyFailed: "Select and copy",
+  copyAria: "Copy: {text}",
+  close: "Close",
+  tabs: {
+    attention: { label: "Open findings", intro: "Findings still open, newest first; then what to look at again.", head: ["Iteration", "Finding", "Judgement"] },
+    verification: {
+      label: "Verification",
+      intro: "Every judgement, newest first: a check, a model review or a person review, and what it said.",
+      head: ["Path", "Judge", "Result", "What it said", "When"],
+      findings: "With findings"
+    },
+    evidence: {
+      label: "Evidence",
+      intro: "What was handed in to be judged, each at a fixed version where it has one.",
+      head: ["Path", "Kind", "Address", "Version", "Note", "When"]
+    },
+    decisions: { label: "Decisions", intro: "Choices made along the way, newest first, with who made them.", head: ["Path", "Decision", "By", "When"] },
+    offCourse: { label: "Off course", intro: "Work nobody asked for, lines a review contradicted, and the same findings three times running; by iteration, newest first." },
+    cost: { label: "Cost", head: ["Path", "By", "Tokens", "Cost", "When"] }
+  },
+  kv: {
+    state: "State",
+    decidedBy: "Decided by",
+    status: "Status",
+    opened: "Opened",
+    closed: "Closed",
+    why: "Why",
+    partOf: "Part of",
+    parts: "Parts",
+    alternatives: "Alternatives",
+    judge: "Judge",
+    result: "Result",
+    iteration: "Iteration",
+    when: "When",
+    took: "Took",
+    cost: "Cost",
+    startedBy: "Started by",
+    moving: "Could still change",
+    says: "Says",
+    kind: "Kind",
+    address: "Address",
+    version: "Version",
+    added: "Added",
+    note: "Note",
+    wrote: "Who wrote it",
+    provenance: "Lines written",
+    tokens: "Tokens",
+    removedBy: "Taken back by",
+    removes: "Takes back",
+    approved: "Approved",
+    written: "Written"
+  },
+  kinds: { root: "The work item", close: "Close of iteration" },
+  trace: {
+    onLine: "Judgements on this line ({n})",
+    seen: "Evidence these judgements saw ({n})",
+    judgements: "Judgements ({n})",
+    evidence: "Evidence ({n})",
+    findings: "Findings ({n})",
+    unasked: "Unasked work it saw ({n})",
+    judged: "Evidence it judged ({n})",
+    byFile: "Lines written, by file",
+    judgedBy: "Judged by ({n})",
+    versions: "All versions",
+    noneYet: "None yet.",
+    lineNoneYet: "None yet. A line is judged once evidence for it is handed in.",
+    older: "{n} older ones are under Records.",
+    unseen: "No judgement saw this evidence.",
+    unreadable: "{path}: cannot be read",
+    history: "no longer counts",
+    says: "says {line} {word}",
+    inIteration: "{judge} in {path}, {when}",
+    openedBy: "{when} by {who}",
+    closedAs: "{when}, {as} ({path})",
+    linesBy: "{agent} in agent sessions, {people} named",
+    yes: "yes",
+    notYet: "not yet",
+    noneGiven: "(none given)",
+    authorConflict: "in doubt: its history says a person, loopkit's records say an agent",
+    movingWhy: "the address does not name the version",
+    takenBack: "yes, by {path}: {why}"
+  },
+  footer: "Drawn from the work item's records by loopkit report. Every path opens its record, for example {path}."
+};
 var VOCABULARY = {
   line: LINE,
   verified: VERIFIED,
@@ -732,7 +889,9 @@ var VOCABULARY = {
   title: TITLE,
   needKind: NEED_KIND,
   terms: TERMS,
-  noVerdict: NO_VERDICT
+  noVerdict: NO_VERDICT,
+  kind: KIND,
+  page: PAGE
 };
 
 // src/core/judge.ts
@@ -1053,7 +1212,10 @@ ${e.hash}`;
   });
   const title = (id) => `${id} ${states.get(id)?.iteration.title ?? ""}`;
   const off = (j, text, unasked2) => ({ at: at(j.id), iteration: j.iteration, text, ...unasked2 && { unasked: unasked2 } });
-  const unasked = (j, x) => off(j, `${title(j.iteration)}: unasked: ${x}; ${foundBy(j)} (${j.id})`, { what: x, found: foundBy(j), judgement: j.id });
+  const unasked = (j, x) => {
+    const found = foundBy(j, states.get(j.iteration)?.iteration.title ?? j.iteration);
+    return off(j, `${title(j.iteration)}: unasked: ${x}; ${found} (${j.id})`, { what: x, found, judgement: j.id });
+  };
   const answered = (id, also) => decisions.some((p) => p.by.kind === "person" && at(p.id) > at(id) && (p.about === id || p.about === also));
   const overturned = (id, also) => decisions.some((p) => p.by.kind === "person" && at(p.id) > at(id) && (p.about === id || p.about === also) && p.what === OVERTURN);
   const withdrawals = [], ignored = [];
@@ -1269,8 +1431,8 @@ function attention(state, records) {
       latest2.set(r.address, r);
   const look = [
     ...open.filter((i) => i.own === "stale").map((i) => `${i.iteration.id}: ${withCause(VERIFIED.stale.word, i.cause)}; add the evidence again`),
-    ...counted.filter((j) => j.unpinned).map((j) => `${j.iteration}: ${judge(j)} judged unpinned work (${j.unpinned})`),
-    ...[...latest2.values()].filter((e) => authorOf(records, e) === "conflict").map((e) => `${e.address}: provenance conflict: the source says a person wrote it; an agent made records here`)
+    ...counted.filter((j) => j.unpinned).map((j) => `${j.iteration}: ${judgedMoving(judge(j), j.unpinned)}`),
+    ...[...latest2.values()].filter((e) => authorOf(records, e) === "conflict").map((e) => authorInDoubt(e.address))
   ];
   return { findings: findings2, look };
 }
@@ -1870,7 +2032,7 @@ function view(state, records) {
         usd: n.costUsd,
         withdrawnUsd: state.withdrawals.reduce((x, w) => x + w.usd, 0),
         overBound: state.overBound,
-        label: COST_COUNTS
+        label: costSaid(state.withdrawals.reduce((x, w) => x + w.usd, 0))
       },
       rework: { findings: n.rework.findingRounds, notUsed: n.rework.notUsed, label: reworkSaid(n.rework.findingRounds, n.rework.notUsed) },
       ...ms !== undefined && { eta: left(ms) }
@@ -3096,6 +3258,8 @@ code,.mono{font-family:var(--mono);font-size:.92em}
 .badge.eta{background:var(--accent-soft);color:var(--accent)}
 a.badge:hover{text-decoration:none;color:var(--ink)}
 h1{font-size:var(--f-2xl);line-height:1.25;max-width:70ch}
+.ask{cursor:pointer;font-size:var(--f-2xl);font-weight:600;line-height:30px;letter-spacing:-.01em;max-width:70ch}
+.badge.work{display:inline-block;line-height:24px;max-width:min(460px,100%);overflow:hidden;text-overflow:ellipsis}
 .askmore{margin:4px 0 0;color:var(--ink2);max-width:90ch;cursor:pointer;white-space:pre-line}
 .meter{display:flex;gap:3px;margin-top:12px}
 .seg{flex:1 1 0;min-width:0;display:flex;flex-direction:column;gap:4px;align-items:stretch;color:inherit}
@@ -3133,11 +3297,11 @@ main{padding-bottom:var(--s4)}
 .st-not-used{color:var(--ink3);background:transparent;box-shadow:inset 0 0 0 1px var(--line2)}
 /* done when */
 .list{list-style:none;margin:0;padding:0}
-.ln{display:grid;grid-template-columns:30px minmax(0,1fr) 124px;gap:var(--s3);align-items:start;padding:4px var(--s4);border-top:1px solid var(--line);color:inherit;font-size:var(--f-sm);line-height:1.35}
+.ln{display:grid;grid-template-columns:30px minmax(0,1fr) 124px;gap:var(--s3);align-items:start;padding:4px var(--s4);border-top:1px solid var(--line);color:inherit;font-size:var(--f-sm);line-height:17px}
 .ln .state{line-height:16px}
 .ln:hover{background:var(--hover);text-decoration:none}
 .lid{font-weight:600;color:var(--ink2)}
-.cause{display:block;color:var(--stale);font-size:var(--f-xs)}
+.cause{display:block;color:var(--stale);font-size:var(--f-xs);line-height:17px}
 .lmeta{display:flex;flex-direction:column;align-items:flex-end;gap:0;text-align:right}
 .judge{font-size:11px;line-height:14px;color:var(--ink3);white-space:nowrap}
 /* needs you, decided by agents */
@@ -3263,10 +3427,11 @@ footer{padding:var(--s5) 0 var(--s7);font-size:var(--f-xs);color:var(--ink3)}
 @media (max-width:900px){
   .c-8,.c-4,.c-12,.stack>.card{grid-column:1/-1}
   .stack{display:contents}
-  #needs-you{order:1}#done-when{order:2}#numbers{order:3}#agents{order:4}#where{order:5}#iterations{order:6}#records{order:7}}
+  #needs-you{order:1}#done-when{order:2}#numbers{order:3}#agents{order:4}#where{order:5}#iterations{order:6}#records{order:7}
+  .ask.clamp1{-webkit-line-clamp:3}}
 @media (max-width:640px){
   .wrap{padding:0 var(--s4)}
-  h1{font-size:20px}
+  .ask{font-size:20px;line-height:26px}
   .stamp,.crumb{display:none}
   .seg-id{font-size:9px}
   .meter{gap:2px}
@@ -3301,7 +3466,7 @@ var JS = String.raw`
 (function () {
 "use strict";
 var V = JSON.parse(document.getElementById("lk-data").textContent);
-var doc = document, R = doc.documentElement, W = V.words;
+var doc = document, R = doc.documentElement, W = V.words, P = W.page;
 var SVGNS = "http://www.w3.org/2000/svg";
 
 // ---------- building blocks ----------
@@ -3340,6 +3505,14 @@ function icon(name, cls) {
 }
 function byId(xs) { var m = {}; xs.forEach(function (x) { m[x.id] = x; }); return m; }
 function cap(x) { x = String(x || ""); return x.charAt(0).toUpperCase() + x.slice(1); }
+// A template of words.ts with its values put in: fill gives text; say gives nodes, so a value may be a link.
+function say(t, o) {
+  return String(t).split(/(\{\w+\})/).filter(Boolean).map(function (part) {
+    var m = /^\{(\w+)\}$/.exec(part);
+    return m && o && o[m[1]] !== undefined ? o[m[1]] : part;
+  });
+}
+function fill(t, o) { return say(t, o).map(function (x) { return typeof x === "object" ? x.textContent : String(x); }).join(""); }
 function plural(n, w, ws) { return n + " " + (n === 1 ? w : (ws || w + "s")); }
 var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 function when(at) { var d = new Date(at); return d.getUTCDate() + " " + MONTHS[d.getUTCMonth()] + " " + d.toISOString().slice(11, 16); }
@@ -3364,7 +3537,7 @@ var root = V.iterations[0];
 var PATH = new RegExp(${JSON.stringify(PATH.source)});
 
 // A link to a path: it opens that record's trace.
-function link(p, label) { return h("a", { href: "#" + p, title: W.path.word + " " + p }, label || p); }
+function link(p, label) { return h("a", { href: "#" + p, title: cap(W.path.word) + " " + p }, label || p); }
 function named(x) { return PATH.test(x) || L[x] || O[x] ? link(x) : h("span", null, x); }
 // A path with each segment its own link to its prefix (1.12.e20: 1, 1.12, 1.12.e20); the dots are not links.
 function pathEl(p) {
@@ -3374,13 +3547,21 @@ function pathEl(p) {
 }
 
 // ---------- the words of a status ----------
-var KINDWORD = { check: "check", model: "model review", person: "person review" };   // the terms of words.ts
+// A judge's kind as the vocabulary's terms name it: check, model review, person review.
+var TERM = {};
+["check", "model", "person"].forEach(function (k) { TERM[k] = Object.keys(W.terms).filter(function (t) { return t === k || t === k + " review"; })[0] || k; });
+// A judge as a person reads it: its name, and its kind where the name does not already say it ("tests check", "model review").
+function judgeLabel(j) {
+  var term = TERM[j.judge.kind] || j.judge.kind;
+  return j.name.indexOf("review") >= 0 ? (j.judge.kind === "person" ? j.name : term) : [j.name + " ", h("span", { "class": "muted" }, term)];
+}
 function lineState(l) {
   return h("span", { "class": "state st-" + l.status, title: l.cause ? W.line[l.status].word + ": " + l.cause : null }, W.line[l.status].mark + " " + W.line[l.status].word);
 }
 function jWord(j) {
   return j.stale ? W.line.stale.word : j.status === "findings" ? plural(j.findings.length, "finding") : j.status === "unchecked" ? W.noVerdict : W.verified.clean.word;
 }
+function jSaid(j) { return jWord(j) + (j.cause ? ": " + j.cause : ""); }
 function jState(j) {
   return h("span", { "class": "state st-" + (j.stale ? "stale" : j.status), title: j.cause ? W.line.stale.word + ": " + j.cause : null }, jWord(j));
 }
@@ -3391,19 +3572,22 @@ function notAccepted(j) { return j.unaccepted ? h("span", { "class": "label", ti
 
 // ---------- copy ----------
 function copyBtn(text, label) {
-  var lbl = h("span", { "class": "lbl" }, label || "Copy");
-  var b = h("button", { "class": "btn", type: "button", title: text, "aria-label": "Copy: " + text }, icon("copy"), lbl);
+  label = label || P.copy;
+  var lbl = h("span", { "class": "lbl" }, label);
+  var b = h("button", { "class": "btn", type: "button", title: text, "aria-label": fill(P.copyAria, { text: text }) }, icon("copy"), lbl);
+  var show = function (word, ok) {
+    b.classList.toggle("done", ok); lbl.textContent = word;
+    setTimeout(function () { b.classList.remove("done"); lbl.textContent = label; }, 1400);
+  };
   b.addEventListener("click", function (ev) {
     ev.preventDefault(); ev.stopPropagation();
-    var done = function () {
-      b.classList.add("done"); lbl.textContent = "Copied";
-      setTimeout(function () { b.classList.remove("done"); lbl.textContent = label || "Copy"; }, 1400);
-    };
     var fallback = function () {
-      var t = h("textarea", { style: "position:fixed;opacity:0" }); t.value = text; doc.body.appendChild(t); t.select();
-      try { doc.execCommand("copy"); } catch (e) {} t.remove(); done();
+      var t = h("textarea", { style: "position:fixed;opacity:0" }), ok = false;
+      t.value = text; doc.body.appendChild(t); t.select();
+      try { ok = doc.execCommand("copy"); } catch (e) { ok = false; }
+      t.remove(); show(ok ? P.copied : P.copyFailed, ok);
     };
-    if (navigator.clipboard) navigator.clipboard.writeText(text).then(done, fallback); else fallback();
+    if (navigator.clipboard) navigator.clipboard.writeText(text).then(function () { show(P.copied, true); }, fallback); else fallback();
   });
   return b;
 }
@@ -3412,7 +3596,7 @@ function clamp(text, n, attrs) {
   var el = h("span", attrs || null, text);
   el.className = ((attrs && attrs["class"]) || "") + " clamp" + n;
   el.title = text;
-  el.addEventListener("click", function (ev) { if (ev.target === el) { ev.preventDefault(); ev.stopPropagation(); el.classList.toggle("open"); } });
+  el.addEventListener("click", function (ev) { if (ev.target === el) { ev.preventDefault(); ev.stopPropagation(); el.classList.toggle("open"); relayout(); } });
   return el;
 }
 // A card's list: the first n, and "Show all (N)".
@@ -3422,7 +3606,7 @@ function more(all, n, draw) {
     box.textContent = "";
     add(box, draw(open ? all : all.slice(0, n)));
     if (all.length > n) add(box, h("div", { "class": "more" }, h("button", { type: "button", "aria-expanded": open ? "true" : "false",
-      on: { click: function () { open = !open; render(); } } }, open ? "Show fewer" : "Show all (" + all.length + ")")));
+      on: { click: function () { open = !open; render(); relayout(); } } }, open ? P.showFewer : fill(P.showAll, { n: all.length }))));
   }
   render();
   return box;
@@ -3435,64 +3619,69 @@ function card(id, title, count, sub, tools, body, cls) {
 }
 function filters(label, opts, current, pick) {
   return h("div", { "class": "filter", role: "group", "aria-label": label }, opts.map(function (o) {
-    return h("button", { type: "button", "aria-pressed": o[0] === current ? "true" : "false", on: { click: function () { pick(o[0]); } } }, o[1], h("b", null, String(o[2])));
+    return h("button", { type: "button", "aria-pressed": o[0] === current ? "true" : "false", on: { click: function () { pick(o[0]); relayout(); } } }, o[1], h("b", null, String(o[2])));
   }));
 }
 
 // ---------- top bar ----------
 var o = V.outcome, n = V.numbers;
-var themeBtn = h("button", { "class": "btn btn-quiet", type: "button", "aria-label": "Switch light or dark" });
+var themeBtn = h("button", { "class": "btn btn-quiet", type: "button", "aria-label": P.theme.label });
 var THEMES = ["system", "light", "dark"], theme = "system";
 try { theme = localStorage.getItem("lk-theme") || "system"; } catch (e) {}
 function applyTheme() {
   if (theme === "system") R.removeAttribute("data-theme"); else R.setAttribute("data-theme", theme);
   themeBtn.textContent = "";
-  add(themeBtn, [icon(theme === "light" ? "sun" : theme === "dark" ? "moon" : "auto"), h("span", null, { system: "Auto", light: "Light", dark: "Dark" }[theme])]);
-  themeBtn.title = "Theme: " + theme + ". Select to change.";
+  add(themeBtn, [icon(theme === "light" ? "sun" : theme === "dark" ? "moon" : "auto"), h("span", null, P.theme[theme])]);
+  themeBtn.title = fill(P.theme.title, { theme: P.theme[theme] });
 }
 themeBtn.addEventListener("click", function () { theme = THEMES[(THEMES.indexOf(theme) + 1) % 3]; try { localStorage.setItem("lk-theme", theme); } catch (e) {} applyTheme(); });
 applyTheme();
 var top = h("header", { "class": "top" }, h("div", { "class": "wrap" },
-  h("span", { "class": "brand" }, h("span", { "class": "brand-mark", "aria-hidden": "true" }, "↻"), "loopkit"),
+  h("span", { "class": "brand" }, h("span", { "class": "brand-mark", "aria-hidden": "true" }, "↻"), P.brand),
   h("span", { "class": "crumb", title: o.item }, mid(o.item, 22, 4)),
-  h("span", { "class": "top-right" }, n.time.to ? h("span", { "class": "stamp" }, "Updated " + when(n.time.to) + " UTC") : null, themeBtn)));
+  h("span", { "class": "top-right" }, n.time.to ? h("span", { "class": "stamp" }, fill(P.updated, { when: when(n.time.to) })) : null, themeBtn)));
 
-// ---------- hero: is it done, the ask, the lines at a glance, the time left ----------
+// ---------- hero: is it done, what is being worked on, the time left, the ask, the lines at a glance ----------
+var openIts = V.iterations.filter(function (i) { return i.used && !i.closed && i.id !== root.id; }).sort(function (a, b) { return Date.parse(b.at) - Date.parse(a.at); });
 var asked = o.ask.split("\n"), first = asked.shift();
 var hero = h("section", { "class": "hero", id: "outcome", "aria-labelledby": "ask" },
   h("div", { "class": "badges" },
-    h("span", { "class": "badge " + (o.done ? "isdone" : "notdone") }, h("span", { "class": "dot" }), cap(o.done ? "done" : "not done")),
-    h("a", { "class": "badge", href: "#" + o.version }, "Outcome " + o.version + ", " + (o.approved ? "approved" : "not approved")),
-    h("span", { "class": "badge" }, n.outcome.label),
-    n.eta ? h("a", { "class": "badge eta", href: "#numbers", title: "Time left: only the work an agent can do now" }, n.eta) : null),
-  h("h1", { id: "ask" }, first),
+    h("span", { "class": "badge " + (o.done ? "isdone" : "notdone") }, h("span", { "class": "dot" }), cap(o.done ? P.done : P.notDone)),
+    h("a", { "class": "badge", href: "#" + o.version }, fill(P.outcome, { version: o.version, approved: o.approved ? P.approved : P.notApproved })),
+    n.eta ? h("a", { "class": "badge eta", href: "#numbers", title: P.etaTitle }, n.eta) : null,
+    openIts.length ? h("a", { "class": "badge work", href: "#" + openIts[0].id, title: openIts[0].id + " " + openIts[0].title },
+      fill(P.workingOn, { path: openIts[0].id, title: openIts[0].title })) : null),
+  clamp(first, 1, { "class": "ask", id: "ask", role: "heading", "aria-level": "1" }),
   asked.join("").trim() ? clamp(asked.join("\n").trim(), 2, { "class": "askmore" }) : null,
-  h("div", { "class": "meter", role: "list", "aria-label": "Done-when lines by state" }, V.lines.map(function (l) {
+  h("div", { "class": "meter", role: "list", "aria-label": P.meter }, V.lines.map(function (l) {
     return h("a", { "class": "seg " + l.status, role: "listitem", href: "#" + l.id, title: l.id + " " + W.line[l.status].word + (l.cause ? ": " + l.cause : "") + ": " + l.text },
       h("span", { "class": "seg-bar" }), h("span", { "class": "seg-id" }, l.id));
   })));
 
 // ---------- Done when: every line, its words, its state, the judge that decided it ----------
+// Each line is at most two text lines high, so all of them fit the first screen: its words take two, or one when it
+// is out of date, and its cause the other.
 var lineFilter = "all";
-var linesBox = h("div");
+var doneWhen = h("section", { "class": "card", id: "done-when", "aria-labelledby": "h-done-when" });
 function drawLines() {
   var count = function (st) { return V.lines.filter(function (l) { return l.status === st; }).length; };
-  var opts = [["all", "All", V.lines.length]].concat([["delivered", cap(W.line.delivered.word)], ["stale", cap(W.line.stale.word)], ["not-yet", cap(W.line["not-yet"].word)], ["findings", cap(W.line.findings.word)]]
-    .map(function (x) { return [x[0], x[1], count(x[0])]; }).filter(function (x) { return x[2]; }));
+  var opts = [["all", P.all, V.lines.length]].concat(["delivered", "stale", "not-yet", "findings"]
+    .map(function (k) { return [k, cap(W.line[k].word), count(k)]; }).filter(function (x) { return x[2]; }));
   var shown = V.lines.filter(function (l) { return lineFilter === "all" || l.status === lineFilter; });
-  linesBox.textContent = "";
-  add(linesBox, card("done-when", W.title.done, h("span", { "class": "count" }, n.outcome.label), null,
-    opts.length > 2 ? filters("Show lines by state", opts, lineFilter, function (k) { lineFilter = k; drawLines(); }) : null,
+  var c = card("done-when", W.title.done, h("span", { "class": "count" }, n.outcome.label), null,
+    opts.length > 2 ? filters(P.filterLines, opts, lineFilter, function (k) { lineFilter = k; drawLines(); }) : null,
     shown.length ? h("ul", { "class": "list" }, shown.map(function (l) {
       var j = J[l.by];
       return h("li", null, h("a", { "class": "ln", href: "#" + l.id },
         h("span", { "class": "lid" }, l.id),
-        h("span", null, h("span", { "class": "clamp2", title: l.text }, l.text), l.cause ? h("span", { "class": "cause" }, W.line.stale.word + ": " + l.cause) : null),
-        h("span", { "class": "lmeta" }, lineState(l), h("span", { "class": "judge" }, j ? j.name + ", " + when(j.at) : "no judgement yet"))));
-    })) : h("p", { "class": "empty" }, "No done-when lines.")));
+        h("span", null, h("span", { "class": l.cause ? "clamp1" : "clamp2", title: l.text }, l.text),
+          l.cause ? h("span", { "class": "cause clamp1", title: W.line.stale.word + ": " + l.cause }, W.line.stale.word + ": " + l.cause) : null),
+        h("span", { "class": "lmeta" }, lineState(l), h("span", { "class": "judge" }, j ? fill(P.judgedBy, { judge: j.name, when: when(j.at) }) : P.noJudgement))));
+    })) : h("p", { "class": "empty" }, P.noLines));
+  doneWhen.textContent = "";
+  while (c.firstChild) doneWhen.appendChild(c.firstChild);
 }
 drawLines();
-var doneWhen = linesBox.firstChild;
 
 // ---------- Needs you: what only you can do, one line each, the command to copy, the why on demand ----------
 function needsCard() {
@@ -3501,30 +3690,26 @@ function needsCard() {
       var li = h("li", { "class": "need" });
       var why = h("div", { "class": "need-why", id: "why-" + k },
         h("p", null, cap(x.why) + "."), x.command ? h("code", { "class": "cmd" }, x.command) : null,
-        x.path ? h("div", { "class": "links" }, "Opens ", link(x.path)) : null);
+        x.path ? h("div", { "class": "links" }, say(P.opens, { path: link(x.path) })) : null);
       var main = h("button", { "class": "need-main", type: "button", "aria-expanded": "false", "aria-controls": "why-" + k },
         h("span", { "class": "kind k-" + x.kind }, cap(W.needKind[x.kind])), h("span", { "class": "need-what", title: x.what }, x.what), icon("chev", "chev"));
-      main.addEventListener("click", function () { var on = li.classList.toggle("open"); main.setAttribute("aria-expanded", on ? "true" : "false"); });
+      main.addEventListener("click", function () { var on = li.classList.toggle("open"); main.setAttribute("aria-expanded", on ? "true" : "false"); relayout(); });
       add(li, [h("div", { "class": "need-top" }, main, x.command ? copyBtn(x.command) : null), why]);
       return li;
     }));
   });
-  return card("needs-you", V.needs.length ? W.title.needs : "Nothing needs you", V.needs.length ? h("span", { "class": "count hot" }, String(V.needs.length)) : null,
-    V.needs.length ? "Copy the command that answers each. Open one for the why." : "No approval, decision or change is waiting on you.", null, V.needs.length ? list : null);
+  return card("needs-you", V.needs.length ? W.title.needs : P.nothingNeeds, V.needs.length ? h("span", { "class": "count hot" }, String(V.needs.length)) : null,
+    V.needs.length ? P.needsSub : P.nothingNeedsSub, null, V.needs.length ? list : null);
 }
 
 // ---------- the numbers ----------
 function numbersCard() {
-  var by = function (st) { return V.lines.filter(function (l) { return l.status === st; }).length; };
-  var parts = [["delivered", by("delivered")], ["stale", by("stale")], ["not-yet", by("not-yet")], ["findings", by("findings")]]
-    .filter(function (x) { return x[1]; }).map(function (x) { return x[1] + " " + W.line[x[0]].word; }).join(", ");
   var fact = function (label, value, sub, cls, ddcls) { return h("div", { "class": "fact " + (cls || "") }, h("dt", null, label), h("dd", { "class": ddcls || null }, value, sub ? h("span", { "class": "sub" }, sub) : null)); };
   return card("numbers", W.title.numbers, null, null, null, h("dl", { "class": "facts" },
-    fact(W.title.done, n.outcome.label, parts),
-    fact("Time left", o.done ? cap("done") : n.eta || "No ETA yet", n.eta ? "only the work an agent can do now" : o.done ? null : "too little delivered yet to tell", "want"),
-    fact("Cost", usd(n.cost.usd), cap(n.cost.label) + (n.cost.withdrawnUsd ? "; " + usd(n.cost.withdrawnUsd) + " removed" : "")),
-    fact("Time", dur(n.time.hours * 3600000), cap(n.time.label)),
-    fact("Rework", cap(n.rework.label), null, null, "words")));
+    fact(P.timeLeft, o.done ? cap(P.done) : n.eta || P.noEta, n.eta ? P.etaSub : null, "want"),
+    fact(P.cost, usd(n.cost.usd), cap(n.cost.label)),
+    fact(P.time, dur(n.time.hours * 3600000), cap(n.time.label)),
+    fact(P.rework, cap(n.rework.label), null, null, "words")));
 }
 
 // ---------- Decided by agents: what was decided, who and when, the one command that overturns it ----------
@@ -3532,31 +3717,31 @@ function agentsCard() {
   var list = more(V.agents, 2, function (xs) {
     return xs.map(function (a) {
       return h("div", { "class": "agent" },
-        clamp(cap(a.what), 2, { "class": "what" }), a.why ? clamp("Why: " + a.why, 2, { "class": "why" }) : null,
-        h("div", { "class": "meta" }, "by " + a.by + ", " + when(a.at) + ", ", link(a.id), a.about && a.id.indexOf(a.about + ".") !== 0 ? [", about ", named(a.about)] : null),
-        h("div", { "class": "overturn" }, copyBtn(a.overturn, "Overturn"), h("span", { "class": "does" }, cap(a.does) + ".")));
+        clamp(cap(a.what), 2, { "class": "what" }), a.why ? clamp(fill(P.why, { why: a.why }), 2, { "class": "why" }) : null,
+        h("div", { "class": "meta" }, fill(P.decidedBy, { by: a.by, when: when(a.at) }) + ", ", link(a.id),
+          a.about && a.id.indexOf(a.about + ".") !== 0 ? [", ", say(P.about, { about: named(a.about) })] : null),
+        h("div", { "class": "overturn" }, copyBtn(a.overturn, P.overturn), h("span", { "class": "does" }, cap(a.does) + ".")));
     });
   });
   return card("agents", W.agents, h("span", { "class": "count" }, String(V.agents.length)),
-    V.agents.length ? "Each counts already and waits on no one. Overturn one with its command." : "No agent decision is left to look at.", null, V.agents.length ? list : null);
+    V.agents.length ? P.agentsSub : P.noAgents, null, V.agents.length ? list : null);
 }
 
 // ---------- Where work is: the open iterations and the last one closed ----------
 function whereCard() {
-  var open = V.iterations.filter(function (i) { return i.used && !i.closed && i.id !== root.id; }).sort(function (a, b) { return Date.parse(b.at) - Date.parse(a.at); });
   var closed = V.iterations.filter(function (i) { return i.closed && i.closed.as === "done" && i.id !== root.id; }).sort(function (a, b) { return Date.parse(b.closed.at) - Date.parse(a.closed.at); })[0];
   var latest = function (i) { var js = i.judgements.map(function (x) { return J[x]; }).filter(Boolean); return js[js.length - 1]; };
   var item = function (w, i, sub) {
     return h("li", null, h("a", { "class": "where", href: "#" + i.id }, h("span", { "class": "w" }, w),
       h("span", null, h("span", { "class": "clamp1" }, h("b", null, i.id), " " + i.title), h("span", { "class": "sub clamp1" }, sub))));
   };
-  var its = open.slice(0, 4).map(function (i) {
+  var its = openIts.slice(0, 4).map(function (i) {
     var j = latest(i);
-    return item("Open", i, cap(iterWord(i)) + (j ? "; last " + j.name + ": " + jWord(j) + (j.cause ? ": " + j.cause : "") : "; no judgement yet"));
+    return item(P.open, i, j ? fill(P.lastJudged, { status: cap(iterWord(i)), judge: j.name, said: jSaid(j) }) : fill(P.notJudged, { status: cap(iterWord(i)) }));
   });
-  if (closed) its.push(item("Last closed", closed, "Closed done " + when(closed.closed.at) + (closed.closed.why ? ": " + closed.closed.why : "")));
-  return card("where", W.title.where, null, open.length > 4 ? plural(open.length - 4, "more open iteration") + " under What happened." : null, null,
-    its.length ? h("ul", { "class": "list" }, its) : h("p", { "class": "empty" }, "Only the work item itself is open."));
+  if (closed) its.push(item(P.lastClosed, closed, fill(P.closedDone, { when: when(closed.closed.at), why: closed.closed.why || "" })));
+  return card("where", W.title.where, null, openIts.length > 4 ? fill(P.moreOpen, { n: openIts.length - 4 }) : null, null,
+    its.length ? h("ul", { "class": "list" }, its) : h("p", { "class": "empty" }, P.onlyRoot));
 }
 
 // ---------- What happened: iterations on a time axis, judgements as ticks, the cost above ----------
@@ -3577,9 +3762,9 @@ function happenedCard() {
   var list = more(its, 8, function (xs) {
     return h("div", { "class": "tl" },
       h("div", { "class": "tl-it", style: "border-top:0" }, h("span", { "class": "spacer" }),
-        h("div", { "class": "cost-chart", role: "img", "aria-label": "Model cost rising to " + usd(n.cost.usd) },
+        h("div", { "class": "cost-chart", role: "img", "aria-label": fill(P.costRising, { usd: usd(n.cost.usd) }) },
           s("svg", { viewBox: "0 0 1000 56", preserveAspectRatio: "none", "aria-hidden": "true" }, s("path", { "class": "cost-area", d: area }), s("path", { "class": "cost-line", d: line, "vector-effect": "non-scaling-stroke" }))),
-        h("span", { "class": "cost-cap" }, h("b", null, usd(n.cost.usd)), "total")),
+        h("span", { "class": "cost-cap" }, h("b", null, usd(n.cost.usd)), P.total)),
       xs.map(function (i) {
         var end = i.closed ? Date.parse(i.closed.at) : t1, a = pct(Date.parse(i.at)), b = pct(Math.max(end, Date.parse(i.at)));
         var cls = i.closed && i.closed.as === "not-used" ? "not-used" : i.status;
@@ -3587,16 +3772,17 @@ function happenedCard() {
           h("span", { "class": "tl-label" + (i.parents[0] !== root.id ? " alt" : "") }, h("span", { "class": "pid" }, i.id), h("span", { "class": "t" }, i.title)),
           h("span", { "class": "track" }, h("span", { "class": "bar " + cls, style: "left:" + a.toFixed(2) + "%;width:" + Math.max(0.4, b - a).toFixed(2) + "%" }),
             i.judgements.map(function (x) { var j = J[x]; return j ? h("span", { "class": "tick " + j.status, style: "left:" + pct(Date.parse(j.at)).toFixed(2) + "%" }) : null; })),
-          h("span", { "class": "tl-end" }, i.closed ? (i.closed.as === "not-used" ? W.mark["not-used"].word : "done " + hhmm(Date.parse(i.closed.at))) : h("span", { "class": "state st-" + i.status }, "open")));
+          h("span", { "class": "tl-end" }, i.closed ? (i.closed.as === "not-used" ? W.mark["not-used"].word : fill(P.doneAt, { time: hhmm(Date.parse(i.closed.at)) })) : h("span", { "class": "state st-" + i.status }, P.openNow)));
       }),
       h("div", { "class": "tl-it" }, h("span", { "class": "spacer" }), h("div", { "class": "axis" }, h("span", { "class": "first", style: "left:0" }, when(new Date(t0).toISOString())), ticks), h("span")));
   });
-  return card("iterations", "What happened", null, plural(its.length, "iteration") + " over " + dur(t1 - t0) + "; " + plural(V.judgements.length, "judgement") + ", " + nF + " of them sent work back.",
-    h("div", { "class": "legend" }, h("span", null, h("i", { "class": "lg-bar" }), "Iteration, open to closed"),
-      h("span", null, h("i", { "class": "lg-tick", style: "background:var(--ok)" }), "Verified (" + nOk + ")"),
-      h("span", null, h("i", { "class": "lg-tick", style: "background:var(--bad)" }), "With findings (" + nF + ")"),
-      h("span", null, h("i", { "class": "lg-line" }), "Model cost, running total")),
-    its.length ? list : h("p", { "class": "empty" }, "No iteration below the work item yet."), "c-12");
+  return card("iterations", P.happened, null,
+    fill(P.happenedSub, { iterations: plural(its.length, "iteration"), time: dur(t1 - t0), judgements: plural(V.judgements.length, "judgement"), sent: nF }),
+    h("div", { "class": "legend" }, h("span", null, h("i", { "class": "lg-bar" }), P.legendIteration),
+      h("span", null, h("i", { "class": "lg-tick", style: "background:var(--ok)" }), fill(P.legendClean, { n: nOk })),
+      h("span", null, h("i", { "class": "lg-tick", style: "background:var(--bad)" }), fill(P.legendFindings, { n: nF })),
+      h("span", null, h("i", { "class": "lg-line" }), P.legendCost)),
+    its.length ? list : h("p", { "class": "empty" }, P.noIterations), "c-12");
 }
 
 // ---------- Records: one tab each, compact tables ----------
@@ -3610,53 +3796,50 @@ function offText(x) {
   var pre = x.iteration + " " + (I[x.iteration] ? I[x.iteration].title : "") + ": ";
   return x.text.indexOf(pre) === 0 ? x.text.slice(pre.length) : x.text;
 }
-var attention = V.findings.map(function (f) { return { f: f }; }).concat(V.look.map(function (l) { return { look: l }; }));
+var kinds = []; V.evidence.forEach(function (e) { if (kinds.indexOf(e.what) < 0) kinds.push(e.what); });
+var T_ = P.tabs;
 var TABS = [
-  { key: "attention", label: W.title.findings, rows: attention, intro: "Findings of the judgements that count on used iterations, newest first; then what to look at again.",
-    cols: "92px minmax(0,1fr) 92px", sm: "minmax(0,1fr)", head: ["Iteration", "Finding", "Judgement"],
+  { key: "attention", label: T_.attention.label, rows: V.findings.map(function (f) { return { f: f }; }).concat(V.look.map(function (l) { return { look: l }; })),
+    intro: T_.attention.intro, cols: "92px minmax(0,1fr) 92px", sm: "minmax(0,1fr)", head: T_.attention.head,
     row: function (r) {
       return r.f ? trow(null, this.cols, this.sm, [link(r.f.iteration), clamp(r.f.text, 2), h("span", { "class": "x-sm" }, link(r.f.judgement))])
         : trow(null, this.cols, this.sm, [h("span", { "class": "muted" }, W.title.look), clamp(r.look, 2), h("span", { "class": "x-sm" })]);
     } },
-  { key: "verification", label: "Verification", rows: V.judgements.slice().sort(newest),
-    intro: "Every judgement, newest first: a check, a model review or a person review, and what it said.",
-    filters: [["all", "All"], ["findings", "With findings"], ["clean", cap(W.verified.clean.word)], ["unchecked", cap(W.noVerdict)], ["stale", cap(W.line.stale.word)], ["unaccepted", cap(W.notAccepted)]],
+  { key: "verification", label: T_.verification.label, rows: V.judgements.slice().sort(newest), intro: T_.verification.intro,
+    filters: [["all", P.all], ["findings", T_.verification.findings], ["clean", cap(W.verified.clean.word)], ["unchecked", cap(W.noVerdict)], ["stale", cap(W.line.stale.word)], ["unaccepted", cap(W.notAccepted)]],
     match: function (j, f) { return f === "all" || (f === "stale" ? j.stale : f === "unaccepted" ? j.unaccepted : j.status === f); },
-    cols: "76px minmax(0,1.1fr) 112px minmax(0,2.4fr) 92px", sm: "64px minmax(0,1fr) auto", head: ["Path", "Judge", "Result", "What it said", "When"],
+    cols: "76px minmax(0,1.1fr) 112px minmax(0,2.4fr) 92px", sm: "64px minmax(0,1fr) auto", head: T_.verification.head,
     row: function (j) {
-      return trow(j.id, this.cols, this.sm, [h("span", { "class": "p" }, j.id),
-        h("span", null, j.name + " ", h("span", { "class": "muted" }, KINDWORD[j.judge.kind] || j.judge.kind), " ", notAccepted(j)),
-        h("span", null, jState(j)),
-        h("span", { "class": "x-sm clamp2" }, j.findings.length ? j.findings[0] : j.lines.length ? j.lines.map(function (x) { return x.id + " " + W.line[x.says === "contradicted" ? "findings" : x.says].word; }).join(", ") : h("span", { "class": "muted" }, "No findings")),
+      return trow(j.id, this.cols, this.sm, [h("span", { "class": "p" }, j.id), h("span", null, judgeLabel(j), " ", notAccepted(j)), h("span", null, jState(j)),
+        h("span", { "class": "x-sm clamp2" }, j.findings.length ? j.findings[0] : j.lines.length ? j.lines.map(function (x) { return x.id + " " + W.line[x.says === "contradicted" ? "findings" : x.says].word; }).join(", ") : h("span", { "class": "muted" }, P.noFindings)),
         h("span", { "class": "x-sm muted" }, when(j.at))]);
     } },
-  { key: "evidence", label: "Evidence", rows: V.evidence.slice().sort(newest), intro: "What was handed in to be judged: commits, trees and files, each at a fixed version.",
-    filters: [["all", "All"], ["commit", "Commits"], ["tree", "Trees"], ["file", "Files"]], match: function (e, f) { return f === "all" || e.what === f; },
-    cols: "84px 64px minmax(0,1.3fr) 112px minmax(0,2fr) 92px", sm: "72px minmax(0,1fr) auto", head: ["Path", "Kind", "Address", "Version", "Note", "When"],
+  { key: "evidence", label: T_.evidence.label, rows: V.evidence.slice().sort(newest), intro: T_.evidence.intro,
+    filters: [["all", P.all]].concat(kinds.map(function (k) { return [k, cap(k)]; })), match: function (e, f) { return f === "all" || e.what === f; },
+    cols: "84px 64px minmax(0,1.3fr) 112px minmax(0,2fr) 92px", sm: "72px minmax(0,1fr) auto", head: T_.evidence.head,
     row: function (e) {
       return trow(e.id, this.cols, this.sm, [h("span", { "class": "p" }, e.id), h("span", { "class": "x-sm muted" }, e.what),
-        h("span", { "class": "clamp1", title: e.address }, e.what === "tree" ? "working tree" : mid(e.address, 16, 14)),
+        h("span", { "class": "clamp1", title: e.address }, e.what === "tree" ? P.workingTree : mid(e.address, 16, 14)),
         token(e.hash), h("span", { "class": "x-sm clamp1 muted" }, e.note || ""), h("span", { "class": "x-sm muted" }, when(e.at))]);
     } },
-  { key: "decisions", label: W.title.decisions, rows: V.decisions.slice().sort(newest), intro: "Choices made along the way, newest first, with who made them.",
-    filters: [["all", "All"], ["needs", W.title.needs], ["agents", W.agents]], match: function (d, f) { return f === "all" || (f === "needs" ? !!NEEDS[d.id] : !!AGENTS[d.id]); },
-    cols: "100px minmax(0,3fr) 120px 92px", sm: "84px minmax(0,1fr)", head: ["Path", "Decision", "By", "When"],
+  { key: "decisions", label: T_.decisions.label, rows: V.decisions.slice().sort(newest), intro: T_.decisions.intro,
+    filters: [["all", P.all], ["needs", W.title.needs], ["agents", W.agents]], match: function (d, f) { return f === "all" || (f === "needs" ? !!NEEDS[d.id] : !!AGENTS[d.id]); },
+    cols: "100px minmax(0,3fr) 120px 92px", sm: "84px minmax(0,1fr)", head: T_.decisions.head,
     row: function (d) {
       return trow(d.id, this.cols, this.sm, [h("span", { "class": "p" }, d.id), clamp(cap(d.what), 2),
         h("span", { "class": "x-sm" }, NEEDS[d.id] ? h("span", { "class": "flag" }, W.title.needs) : h("span", { "class": "muted" }, d.by.kind + ": " + d.by.name)), h("span", { "class": "x-sm muted" }, when(d.at))]);
     } },
-  { key: "off-course", label: W.title.offCourse, rows: offRows, intro: "Unasked work a model review saw, lines a judgement contradicted, and the same findings three times running; by iteration, newest first.",
-    cols: "minmax(0,1fr)", sm: "minmax(0,1fr)",
+  { key: "off-course", label: T_.offCourse.label, rows: offRows, intro: T_.offCourse.intro, cols: "minmax(0,1fr)", sm: "minmax(0,1fr)",
     row: function (r) {
       var x = r.x, u = x.unasked;
       return [r.first ? h("div", { "class": "group" }, link(x.iteration), " " + (I[x.iteration] ? I[x.iteration].title : ""), h("span", { "class": "muted" }, " (" + r.of + ")")) : null,
         trow(null, this.cols, this.sm, u ? h("span", null, clamp(cap(u.what), 2), h("span", { "class": "muted" }, cap(u.found) + " ", link(u.judgement))) : clamp(offText(x), 2))];
     } },
-  { key: "cost", label: "Cost", rows: V.usage.slice().sort(newest), intro: cap(n.cost.label) + ".",
-    filters: [["all", "All"], ["removed", "Removed"]], match: function (u, f) { return f === "all" || u.withdrawn || !!u.corrects; },
-    cols: "76px minmax(0,1fr) 100px 110px 92px", sm: "64px minmax(0,1fr) auto", head: ["Path", "By", "Tokens", "Cost", "When"],
+  { key: "cost", label: T_.cost.label, rows: V.usage.slice().sort(newest), intro: cap(n.cost.label) + ".",
+    filters: [["all", P.all], ["removed", cap(P.removed)]], match: function (u, f) { return f === "all" || u.withdrawn || !!u.corrects; },
+    cols: "76px minmax(0,1fr) 100px 110px 92px", sm: "64px minmax(0,1fr) auto", head: T_.cost.head, nums: [2, 3],
     row: function (u) {
-      return trow(u.id, this.cols, this.sm, [h("span", { "class": "p" }, u.id), h("span", null, u.by.name + " ", u.withdrawn ? h("span", { "class": "state st-not-used" }, "removed") : u.corrects ? h("span", { "class": "muted" }, "removes " + u.corrects) : null),
+      return trow(u.id, this.cols, this.sm, [h("span", { "class": "p" }, u.id), h("span", null, u.by.name + " ", u.withdrawn ? h("span", { "class": "state st-not-used" }, P.removed) : u.corrects ? h("span", { "class": "muted" }, fill(P.removes, { path: u.corrects })) : null),
         h("span", { "class": "x-sm num muted" }, tokens(u.tokens)), h("span", { "class": "num" }, u.withdrawn ? h("s", { "class": "muted" }, usd(u.costUsd)) : usd(u.costUsd)), h("span", { "class": "x-sm muted" }, when(u.at))]);
     } }];
 var TAB = {}; TABS.forEach(function (t) { TAB[t.key] = t; t.f = "all"; t.all = false; });
@@ -3665,23 +3848,24 @@ var records = h("section", { "class": "card c-12", id: "records", "aria-labelled
 function drawRecords() {
   var T = TAB[tab], rows = T.rows.filter(function (r) { return !T.match || T.match(r, T.f); }), shown = T.all ? rows : rows.slice(0, 8);
   records.textContent = "";
-  add(records, [h("div", { "class": "card-head", style: "padding-bottom:4px" }, h("h2", { id: "h-records" }, "Records")),
+  add(records, [h("div", { "class": "card-head", style: "padding-bottom:4px" }, h("h2", { id: "h-records" }, P.records)),
     h("div", { "class": "tabs", role: "tablist", "aria-labelledby": "h-records" }, TABS.map(function (t) {
       return h("button", { "class": "tab", type: "button", role: "tab", "aria-selected": t.key === tab ? "true" : "false", "data-tab": t.key,
         on: { click: function () { selectTab(t.key); records.querySelector("[data-tab=" + t.key + "]").focus(); } } }, t.label, h("span", { "class": "count" }, String(t.rows.length)));
     })),
     h("div", { role: "tabpanel" },
       h("div", { "class": "panel-tools", id: tab }, h("p", null, T.intro),
-        T.filters ? filters("Filter", T.filters.map(function (f) { return [f[0], f[1], T.rows.filter(function (r) { return T.match(r, f[0]); }).length]; }), T.f,
+        T.filters ? filters(P.filter, T.filters.map(function (f) { return [f[0], f[1], T.rows.filter(function (r) { return T.match(r, f[0]); }).length]; }), T.f,
           function (k) { T.f = k; T.all = false; drawRecords(); }) : null),
-      T.head && shown.length ? h("div", { "class": "thead", style: "--cols:" + T.cols }, T.head.map(function (x) { return h("span", { "class": /Tokens|Cost/.test(x) ? "num" : null }, x); })) : null,
-      shown.length ? shown.map(function (r) { return T.row(r); }) : h("p", { "class": "empty" }, "Nothing here.")),
-    rows.length > 8 ? h("div", { "class": "more" }, h("button", { type: "button", on: { click: function () { T.all = !T.all; drawRecords(); } } }, T.all ? "Show fewer" : "Show all (" + rows.length + ")")) : null]);
+      T.head && shown.length ? h("div", { "class": "thead", style: "--cols:" + T.cols }, T.head.map(function (x, k) { return h("span", { "class": T.nums && T.nums.indexOf(k) >= 0 ? "num" : null }, x); })) : null,
+      shown.length ? shown.map(function (r) { return T.row(r); }) : h("p", { "class": "empty" }, P.nothingHere)),
+    rows.length > 8 ? h("div", { "class": "more" }, h("button", { type: "button", on: { click: function () { T.all = !T.all; drawRecords(); } } }, T.all ? P.showFewer : fill(P.showAll, { n: rows.length }))) : null]);
 }
 function selectTab(k) { tab = k; drawRecords(); }
 drawRecords();
 
 // ---------- the trace: one record in the side panel ----------
+var K = P.kv, X = P.trace;
 function kv(pairs) {
   return h("dl", { "class": "kv" }, pairs.filter(function (p) { return p[1] !== undefined && p[1] !== null && p[1] !== "" && !(Array.isArray(p[1]) && !p[1].length); })
     .map(function (p) { return [h("dt", null, p[0]), h("dd", null, p[1])]; }));
@@ -3690,14 +3874,14 @@ function sep(xs) { return xs.reduce(function (acc, x, k) { return acc.concat(k ?
 function evItem(e) {
   return h("div", { "class": "ev" }, h("div", { style: "min-width:0" },
     h("div", { "class": "inline" }, link(e.id), h("span", { "class": "muted" }, e.what), token(e.hash)),
-    h("div", { "class": "note clamp1" }, e.what === "commit" ? e.note || e.address : e.what === "file" ? e.address : e.note || "working tree")), copyBtn(e.hash));
+    h("div", { "class": "note clamp1" }, e.what === "tree" ? e.note || P.workingTree : e.note || e.address)), copyBtn(e.hash));
 }
 function jCard(j, line) {
   var says = line ? j.lines.filter(function (x) { return x.id === line; })[0] : null;
   return h("div", { "class": "jcard" },
-    h("div", { "class": "jcard-head" }, link(j.id), h("b", null, j.name), h("span", { "class": "muted" }, KINDWORD[j.judge.kind] || j.judge.kind), jState(j),
-      says ? h("span", { "class": "chip" }, "says " + line + " " + W.line[says.says === "contradicted" ? "findings" : says.says].word) : null,
-      notAccepted(j), j.counted ? null : h("span", { "class": "label" }, "history"),
+    h("div", { "class": "jcard-head" }, link(j.id), h("b", null, judgeLabel(j)), jState(j),
+      says ? h("span", { "class": "chip" }, fill(X.says, { line: line, word: W.line[says.says === "contradicted" ? "findings" : says.says].word })) : null,
+      notAccepted(j), j.counted ? null : h("span", { "class": "label" }, X.history),
       h("span", { "class": "when" }, [when(j.at), j.ms ? took(j.ms) : null, j.costUsd ? usd(j.costUsd) : null].filter(Boolean).join(", "))),
     j.cause ? h("div", { "class": "cause" }, W.line.stale.word + ": " + j.cause) : null,
     j.findings.length ? h("ul", null, j.findings.map(function (f) { return h("li", null, clamp(f, 2)); })) : null,
@@ -3706,80 +3890,87 @@ function jCard(j, line) {
 function answer(p) {
   var x = NEEDS[p], a = AGENTS[p];
   return [x ? [h("h4", null, W.title.needs), h("p", { style: "margin:0 0 8px" }, cap(x.what) + ". " + cap(x.why) + "."), x.command ? h("div", { "class": "inline" }, h("code", { "class": "cmd", style: "flex:1" }, x.command), copyBtn(x.command)) : null] : null,
-    a ? [h("h4", null, W.agents), h("p", { style: "margin:0 0 8px" }, cap(a.does) + "."), h("div", { "class": "inline" }, h("code", { "class": "cmd", style: "flex:1" }, a.overturn), copyBtn(a.overturn, "Overturn"))] : null];
+    a ? [h("h4", null, W.agents), h("p", { style: "margin:0 0 8px" }, cap(a.does) + "."), h("div", { "class": "inline" }, h("code", { "class": "cmd", style: "flex:1" }, a.overturn), copyBtn(a.overturn, P.overturn))] : null];
+}
+// Lines written, by file: a file written in several sessions is one entry, its lines added up.
+function byFile(ranges) {
+  var m = {}, order = [];
+  ranges.forEach(function (r) { if (!(r.file in m)) { m[r.file] = 0; order.push(r.file); } m[r.file] += r.count; });
+  return order.map(function (f) { return [f, m[f]]; });
 }
 var VIEW = {
   line: function (l) {
     var js = l.judgements.map(function (x) { return J[x]; }).filter(Boolean).reverse(), seen = {};
-    var evs = []; js.forEach(function (j) { j.evidence.forEach(function (x) { if (!seen[x] && E[x] && E[x].what === "commit") { seen[x] = 1; evs.push(E[x]); } }); });
+    var evs = []; js.forEach(function (j) { j.evidence.forEach(function (x) { if (!seen[x] && E[x] && E[x].what !== "tree") { seen[x] = 1; evs.push(E[x]); } }); });
     var by = J[l.by];
-    return { kind: "Done-when line", title: l.text, body: [kv([["State", [lineState(l), l.cause ? h("span", { "class": "cause" }, l.cause) : null]],
-        ["Decided by", by ? [by.name + " in ", link(by.id), ", " + when(by.at)] : "no judgement yet"]]),
+    return { kind: cap(W.kind.line), title: l.text, body: [kv([[K.state, [lineState(l), l.cause ? h("span", { "class": "cause" }, l.cause) : null]],
+        [K.decidedBy, by ? say(X.inIteration, { judge: by.name, path: link(by.id), when: when(by.at) }) : P.noJudgement]]),
       answer(l.id),
-      h("h4", null, "Judgements on this line (" + js.length + ")"), js.length ? js.map(function (j) { return jCard(j, l.id); }) : h("p", { "class": "muted" }, "None yet. A line is judged once evidence for it is handed in."),
-      evs.length ? [h("h4", null, "Commits these judgements saw (" + evs.length + ")"), evs.map(evItem)] : null] };
+      h("h4", null, fill(X.onLine, { n: js.length })), js.length ? js.map(function (j) { return jCard(j, l.id); }) : h("p", { "class": "muted" }, X.lineNoneYet),
+      evs.length ? [h("h4", null, fill(X.seen, { n: evs.length })), evs.map(evItem)] : null] };
   },
-  iteration: function (i, p) {
+  iteration: function (i) {
     var js = i.judgements.map(function (x) { return J[x]; }).filter(Boolean).reverse(), es = i.evidence.map(function (x) { return E[x]; }).filter(Boolean).reverse();
-    return { kind: i.id === root.id ? "The work item" : "Iteration", title: i.title, body: [kv([
-        ["Status", h("span", { "class": "state st-" + (i.closed && i.closed.as === "not-used" ? "not-used" : i.status) }, iterWord(i))],
-        ["Opened", when(i.at) + " by " + i.by.name], ["Closed", i.closed ? [when(i.closed.at) + ", " + (i.closed.as === "done" ? "done" : W.mark["not-used"].word) + " (", link(i.closed.id), ")"] : "open"],
-        ["Why", i.closed && i.closed.why ? i.closed.why : ""], ["Part of", sep(i.parents)], ["Parts", sep(i.children)],
-        ["Alternatives", sep(i.alternatives.concat(i.alternativeTo ? [i.alternativeTo] : []))]]),
+    return { kind: i.id === root.id ? P.kinds.root : cap(W.kind.iteration), title: i.title, body: [kv([
+        [K.status, h("span", { "class": "state st-" + (i.closed && i.closed.as === "not-used" ? "not-used" : i.status) }, iterWord(i))],
+        [K.opened, fill(X.openedBy, { when: when(i.at), who: i.by.name })],
+        [K.closed, i.closed ? say(X.closedAs, { when: when(i.closed.at), as: i.closed.as === "done" ? P.done : W.mark["not-used"].word, path: link(i.closed.id) }) : P.openNow],
+        [K.why, i.closed && i.closed.why ? i.closed.why : ""], [K.partOf, sep(i.parents)], [K.parts, sep(i.children)],
+        [K.alternatives, sep(i.alternatives.concat(i.alternativeTo ? [i.alternativeTo] : []))]]),
       answer(i.id),
-      h("h4", null, "Judgements (" + js.length + ")"), js.length ? js.slice(0, 12).map(function (j) { return jCard(j); }) : h("p", { "class": "muted" }, "None yet."),
-      js.length > 12 ? h("p", { "class": "muted" }, (js.length - 12) + " older judgements are in Records, Verification.") : null,
-      h("h4", null, "Evidence (" + es.length + ")"), es.length ? es.slice(0, 12).map(evItem) : h("p", { "class": "muted" }, "None yet."),
-      es.length > 12 ? h("p", { "class": "muted" }, (es.length - 12) + " older pieces are in Records, Evidence.") : null] };
+      h("h4", null, fill(X.judgements, { n: js.length })), js.length ? js.slice(0, 12).map(function (j) { return jCard(j); }) : h("p", { "class": "muted" }, X.noneYet),
+      js.length > 12 ? h("p", { "class": "muted" }, fill(X.older, { n: js.length - 12 })) : null,
+      h("h4", null, fill(X.evidence, { n: es.length })), es.length ? es.slice(0, 12).map(evItem) : h("p", { "class": "muted" }, X.noneYet),
+      es.length > 12 ? h("p", { "class": "muted" }, fill(X.older, { n: es.length - 12 })) : null] };
   },
   judgement: function (j) {
-    return { kind: "Judgement", title: j.name + ": " + jWord(j) + (j.cause ? ": " + j.cause : ""), body: [kv([["Judge", j.name + " (" + (KINDWORD[j.judge.kind] || j.judge.kind) + ")"],
-        ["Result", [jState(j), " ", notAccepted(j), j.cause ? h("span", { "class": "cause" }, j.cause) : null]],
-        ["Iteration", [link(j.iteration), " " + (I[j.iteration] ? I[j.iteration].title : "")]], ["When", when(j.at)], ["Took", j.ms ? took(j.ms) : ""],
-        ["Cost", j.costUsd ? usd(j.costUsd) : ""], ["Started by", j.startedBy || ""], ["Unpinned", j.unpinned || ""],
-        ["Says", j.lines.map(function (x, k) { return [k ? ", " : "", link(x.id), " " + W.line[x.says === "contradicted" ? "findings" : x.says].word]; })]]),
+    return { kind: cap(W.kind.judgement), title: j.name + ": " + jSaid(j), body: [kv([[K.judge, judgeLabel(j)],
+        [K.result, [jState(j), " ", notAccepted(j), j.cause ? h("span", { "class": "cause" }, j.cause) : null]],
+        [K.iteration, [link(j.iteration), " " + (I[j.iteration] ? I[j.iteration].title : "")]], [K.when, when(j.at)], [K.took, j.ms ? took(j.ms) : ""],
+        [K.cost, j.costUsd ? usd(j.costUsd) : ""], [K.startedBy, j.startedBy || ""], [K.moving, j.unpinned || ""],
+        [K.says, j.lines.map(function (x, k) { return [k ? ", " : "", link(x.id), " " + W.line[x.says === "contradicted" ? "findings" : x.says].word]; })]]),
       answer(j.id),
-      j.findings.length ? [h("h4", null, "Findings (" + j.findings.length + ")"), h("div", { "class": "jcard" }, h("ul", { style: "margin:0" }, j.findings.map(function (f) { return h("li", null, f); })))] : null,
-      j.extras.length ? [h("h4", null, "Unasked work it saw (" + j.extras.length + ")"), h("div", { "class": "jcard" }, h("ul", { style: "margin:0" }, j.extras.map(function (f) { return h("li", null, f); })))] : null,
-      h("h4", null, "Evidence it judged (" + j.evidence.length + ")"), j.evidence.map(function (x) { return E[x] ? evItem(E[x]) : h("p", { "class": "muted" }, x + ": not readable"); })] };
+      j.findings.length ? [h("h4", null, fill(X.findings, { n: j.findings.length })), h("div", { "class": "jcard" }, h("ul", { style: "margin:0" }, j.findings.map(function (f) { return h("li", null, f); })))] : null,
+      j.extras.length ? [h("h4", null, fill(X.unasked, { n: j.extras.length })), h("div", { "class": "jcard" }, h("ul", { style: "margin:0" }, j.extras.map(function (f) { return h("li", null, f); })))] : null,
+      h("h4", null, fill(X.judged, { n: j.evidence.length })), j.evidence.map(function (x) { return E[x] ? evItem(E[x]) : h("p", { "class": "muted" }, fill(X.unreadable, { path: x })); })] };
   },
   evidence: function (e) {
     var p = e.provenance, by = V.judgements.filter(function (j) { return j.evidence.indexOf(e.id) >= 0; });
-    var prov = !p ? "" : p === "unchecked" ? "unchecked" : p.ranges ? p.source + ": " + plural(p.ranges.reduce(function (a, r) { return a + r.count; }, 0), "line") + " in agent sessions, " + plural(p.humans, "person", "people") + " named" : p.source + ": " + p.note;
-    return { kind: "Evidence", title: e.what === "tree" ? "Working tree" : e.what === "commit" ? "Commit " + mid(e.version || e.hash) + (e.note ? ": " + e.note : "") : e.address,
-      body: [kv([["Kind", e.what], ["Address", h("span", { title: e.address }, e.what === "tree" ? "working tree" : e.address)],
-        ["Version", h("span", { "class": "inline" }, token(e.hash), copyBtn(e.hash))], ["Iteration", [link(e.iteration), " " + (I[e.iteration] ? I[e.iteration].title : "")]],
-        ["Added", when(e.at) + " by " + e.by.name], ["Note", e.note || ""], ["Who wrote it", e.author === "conflict" ? "conflict: the source says a person wrote it; an agent made records here" : e.author === "none" ? "" : e.author],
-        ["Provenance", prov], ["Unpinned", e.unpinned ? "the address does not name the version" : ""]]),
-      p && p.ranges && p.ranges.length ? [h("h4", null, "Lines by file"), p.ranges.map(function (r) { return h("div", { "class": "ev" }, h("span", { "class": "clamp1", title: r.file }, r.file), h("span", { "class": "muted" }, plural(r.count, "line"))); })] : null,
-      h("h4", null, "Judged by (" + by.length + ")"), by.length ? by.map(function (j) { return jCard(j); }) : h("p", { "class": "muted" }, "No judgement saw this evidence.")] };
+    var prov = !p || p === "unchecked" ? "" : p.ranges ? p.source + ": " + fill(X.linesBy, { agent: plural(p.ranges.reduce(function (a, r) { return a + r.count; }, 0), "line"), people: plural(p.humans, "person", "people") }) : p.source + ": " + p.note;
+    return { kind: cap(W.kind.evidence), title: e.note || (e.what === "tree" ? P.workingTree : e.address),
+      body: [kv([[K.kind, e.what], [K.address, h("span", { title: e.address }, e.what === "tree" ? P.workingTree : e.address)],
+        [K.version, h("span", { "class": "inline" }, token(e.hash), copyBtn(e.hash))], [K.iteration, [link(e.iteration), " " + (I[e.iteration] ? I[e.iteration].title : "")]],
+        [K.added, fill(X.openedBy, { when: when(e.at), who: e.by.name })], [K.note, e.note || ""],
+        [K.wrote, e.author === "conflict" ? X.authorConflict : e.author === "none" ? "" : e.author], [K.provenance, prov], [K.moving, e.unpinned ? X.movingWhy : ""]]),
+      p && p.ranges && p.ranges.length ? [h("h4", null, X.byFile), byFile(p.ranges).map(function (r) { return h("div", { "class": "ev" }, h("span", { "class": "clamp1", title: r[0] }, r[0]), h("span", { "class": "muted" }, plural(r[1], "line"))); })] : null,
+      h("h4", null, fill(X.judgedBy, { n: by.length })), by.length ? by.map(function (j) { return jCard(j); }) : h("p", { "class": "muted" }, X.unseen)] };
   },
   decision: function (d) {
-    return { kind: "Decision", title: cap(d.what), body: [kv([["Why", d.why ? cap(d.why) : "(none given)"], ["About", named(d.about)], ["By", d.by.kind + ": " + d.by.name + ", " + when(d.at)], ["Links", sep(d.links)]]), answer(d.id)] };
+    return { kind: cap(W.kind.decision), title: cap(d.what), body: [kv([[K.why, d.why ? cap(d.why) : X.noneGiven], [K.partOf, named(d.about)], [K.decidedBy, d.by.kind + ": " + d.by.name + ", " + when(d.at)], [K.parts, sep(d.links)]]), answer(d.id)] };
   },
   usage: function (u) {
     var w = V.withdrawals.filter(function (x) { return x.corrects === u.id; })[0];
-    return { kind: "Usage record", title: usd(u.costUsd) + " by " + u.by.name, body: [kv([["Tokens", u.tokens ? tokens(u.tokens) : ""], ["When", when(u.at)],
-      ["Removed", w ? ["yes, by ", link(w.id), ": " + w.why] : ""], ["Removes", u.corrects ? [link(u.corrects), u.why ? ": " + u.why : ""] : ""]]), answer(u.id)] };
+    return { kind: cap(W.kind.usage), title: usd(u.costUsd) + ", " + u.by.name, body: [kv([[K.tokens, u.tokens ? tokens(u.tokens) : ""], [K.when, when(u.at)],
+      [K.removedBy, w ? say(X.takenBack, { path: link(w.id), why: w.why }) : ""], [K.removes, u.corrects ? [link(u.corrects), u.why ? ": " + u.why : ""] : ""]]), answer(u.id)] };
   },
   version: function (v) {
-    return { kind: "Outcome version", title: o.ask, body: [kv([["Approved", v.approved ? "yes" : "not yet"], ["Written", when(v.at) + " by " + v.by.name], ["Why", v.why ? cap(v.why) : ""]]),
+    return { kind: cap(W.kind.outcome), title: o.ask, body: [kv([[K.approved, v.approved ? X.yes : X.notYet], [K.written, fill(X.openedBy, { when: when(v.at), who: v.by.name })], [K.why, v.why ? cap(v.why) : ""]]),
       answer(v.id),
-      h("h4", null, "All versions"), o.versions.map(function (x) { return h("div", { "class": "ev" }, h("span", null, link(x.id), h("span", { "class": "muted" }, " " + when(x.at))),
-        h("span", { "class": "state " + (x.approved ? "st-clean" : "st-not-yet") }, x.approved ? "approved" : "not approved")); })] };
+      h("h4", null, X.versions), o.versions.map(function (x) { return h("div", { "class": "ev" }, h("span", null, link(x.id), h("span", { "class": "muted" }, " " + when(x.at))),
+        h("span", { "class": "state " + (x.approved ? "st-clean" : "st-not-yet") }, x.approved ? P.approved : P.notApproved)); })] };
   }
 };
 var drawer = h("aside", { "class": "drawer", id: "drawer", role: "dialog", "aria-modal": "true", "aria-labelledby": "dr-title", hidden: true });
 var scrim = h("div", { "class": "scrim", hidden: true });
 var drKind = h("div", { "class": "k" }), drTitle = h("h3", { id: "dr-title" }), drBody = h("div", { "class": "dr-body" });
-var drClose = h("button", { "class": "btn", type: "button" }, "Close");
+var drClose = h("button", { "class": "btn", type: "button" }, P.close);
 add(drawer, [h("div", { "class": "dr-head" }, h("div", { style: "min-width:0" }, drKind, drTitle), drClose), drBody]);
 var lastFocus = null;
 // What a path opens: the record it names, drawn in the side panel on an element whose id is that path.
 function view(p) {
   if (L[p]) return VIEW.line(L[p]);
   if (I[p]) return VIEW.iteration(I[p]);
-  if (C[p]) { var v = VIEW.iteration(I[C[p]]); v.kind = "Close of iteration"; return v; }
+  if (C[p]) { var v = VIEW.iteration(I[C[p]]); v.kind = P.kinds.close; return v; }
   if (J[p]) return VIEW.judgement(J[p]);
   if (E[p]) return VIEW.evidence(E[p]);
   if (D[p]) return VIEW.decision(D[p]);
@@ -3816,14 +4007,10 @@ var agents = agentsCard(), right = h("div", { "class": "c-4 stack" }, needsCard(
 var left = h("div", { "class": "c-8 stack" }, doneWhen, whereCard());
 var app = doc.getElementById("app");
 app.textContent = "";
-add(app, [h("a", { "class": "skip", href: "#done-when" }, "Skip to the done-when lines"), top,
+add(app, [h("a", { "class": "skip", href: "#done-when" }, P.skip), top,
   h("div", { "class": "wrap" }, hero, h("main", { "class": "grid", id: "main" }, left, right, happenedCard(), records),
-    h("footer", null, "Drawn from the work item's records by loopkit report. Every path opens its record, for example ", link(V.lines.length ? V.lines[0].id : o.version),
-      ". " + cap(W.path.word) + ": " + W.path.means + ".")),
+    h("footer", null, say(P.footer, { path: link(V.lines.length ? V.lines[0].id : o.version) }), " " + cap(W.path.word) + ": " + W.path.means + ".")),
   scrim, drawer]);
-// drawLines draws a fresh card on each filter: keep it in its place.
-var drawLinesOnce = drawLines;
-drawLines = function () { var was = doc.getElementById("done-when"); drawLinesOnce(); if (was && linesBox.firstChild !== was) was.replaceWith(linesBox.firstChild); };
 
 // A link into the page opens what it names: a section of the page (the status line's #done-when, #needs-you, #numbers,
 // #attention, #verification), a tab of Records, or any path, in the side panel. A path that names nothing opens the
@@ -3847,13 +4034,15 @@ doc.addEventListener("click", function (ev) {
 });
 addEventListener("hashchange", follow);
 addEventListener("popstate", follow);
-// No empty column: Decided by agents goes under whichever column is shorter without it (two columns only).
+// No empty column: Decided by agents goes under whichever column is shorter without it (two columns only), again
+// whenever a card opens or closes something.
 function balance() {
-  if (getComputedStyle(left).display === "contents") return;
+  if (!left || getComputedStyle(left).display === "contents") return;
   agents.remove();
   var end = function (col) { return col.lastElementChild.getBoundingClientRect().bottom; };   // a column stretches to its row: its last card ends where its content does
   (end(left) < end(right) ? left : right).appendChild(agents);
 }
+function relayout() { if (agents && agents.parentNode) balance(); }
 balance();
 var resized;
 addEventListener("resize", function () { cancelAnimationFrame(resized); resized = requestAnimationFrame(balance); });

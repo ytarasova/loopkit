@@ -6,7 +6,8 @@ import { reportPage } from "../../src/adapters/report-page";
 import { runCommand } from "../../src/core/commands";
 import { paths } from "../../src/core/paths";
 import { view } from "../../src/core/view";
-import { everyState } from "../support/fixture";
+import { everyState, worstCase } from "../support/fixture";
+import { readFileSync } from "node:fs";
 import { kit, says } from "../support/kit";
 import { VOCABULARY } from "../../src/core/words";
 
@@ -162,18 +163,18 @@ const MEASURE = `(function () {
     var at = function (sel) { var e = document.querySelector(sel); return e ? [e.textContent, Math.round(e.getBoundingClientRect().bottom + scrollY)] : null; };
     out.themes[t] = { over: over.slice(0, 10), scroll: scroll.slice(0, 10), docWidth: document.documentElement.scrollWidth, height: document.documentElement.scrollHeight,
       cards: Math.round(Math.min.apply(null, [].map.call(document.querySelectorAll(".card"), function (c) { return c.getBoundingClientRect().width; }))),
-      bg: getComputedStyle(document.body).backgroundColor, status: at(".badges .badge"), eta: at(".badge.eta"), needs: at("#needs-you .count") || at("#h-needs-you"),
+      bg: getComputedStyle(document.body).backgroundColor, status: at(".badges .badge"), eta: at(".badge.eta"), needs: at("#needs-you .count") || at("#h-needs-you"), action: at("#needs-you .need-what"), copy: at("#needs-you .need .btn"),
       lines: [].map.call(document.querySelectorAll("#done-when .ln"), function (a) {
-        return [a.getAttribute("href").slice(1), a.querySelector(".clamp2").textContent, Math.round(a.getBoundingClientRect().bottom + scrollY)]; }) };
+        return [a.getAttribute("href").slice(1), a.children[1].firstChild.textContent, Math.round(a.getBoundingClientRect().bottom + scrollY)]; }) };
   });
   (${PROBE_OUT})(JSON.stringify(out));
 })();`;
-// loopkit's own work item, where this repo has one (a clone without loopkit's refs, as in CI, has none: skipped).
-const OWN = (() => {
+// loopkit's own work item, where this repo has one and Chrome is here (a clone without loopkit's refs, as in CI, has none: skipped).
+const OWN = !CHROME ? undefined : (() => {
   const r = Bun.spawnSync(["bun", "src/cli.ts", "report", "--json"], { cwd: join(import.meta.dir, "../.."), env: { ...process.env, NO_COLOR: "1" } });
   try { return r.exitCode === 0 ? JSON.parse(r.stdout.toString()) as Parameters<typeof reportPage>[0] : undefined; } catch { return undefined; }
 })();
-async function visual(page: string, v: { lines: { id: string; text: string }[]; needs: unknown[]; numbers: { eta?: string }; outcome: { done: boolean } }, fixture: boolean) {
+async function visual(page: string, v: { lines: { id: string; text: string }[]; needs: { what: string }[]; numbers: { eta?: string }; outcome: { done: boolean }; words: { page: { nothingNeeds: string } } }, fixture: boolean) {
   for (const width of WIDTHS) {
     const { got, log } = chrome(page, MEASURE, width, 900);
     expect([width, log.match(ERRORS)?.[0]]).toEqual([width, undefined]);
@@ -190,7 +191,8 @@ async function visual(page: string, v: { lines: { id: string; text: string }[]; 
       expect(m.lines.map((l: [string, string, number]) => [l[0], l[1]])).toEqual(v.lines.map(l => [l.id, l.text]));
       for (const l of m.lines) expect([l[0], l[2] <= 900]).toEqual([l[0], true]);
       if (v.numbers.eta) expect([m.eta[0], m.eta[1] <= 900]).toEqual([v.numbers.eta, true]);
-      expect([m.needs[0], m.needs[1] <= 900]).toEqual([v.needs.length ? String(v.needs.length) : "Nothing needs you", true]);
+      expect([m.needs[0], m.needs[1] <= 900]).toEqual([v.needs.length ? String(v.needs.length) : v.words.page.nothingNeeds, true]);
+      if (v.needs.length) expect([m.action[0], m.action[1] <= 900, !m.copy || m.copy[1] <= 900]).toEqual([v.needs[0]!.what, true, true]);   // its top action, with Copy
     }
   }
 }
@@ -202,4 +204,37 @@ test.skipIf(!CHROME)("page: visual verification of the fixture at 360 to 1920, l
 test.skipIf(!CHROME || !OWN)("page: visual verification of loopkit's own work item at 360 to 1920, light and dark", async () => {
   await visual(reportPage(OWN!), OWN!, false);
 }, 180000);
+// The first screen under the worst case, from records written here (no live records): 15 long lines, five out of date
+// with their cause, a long ask, nine Needs you items and 22 decisions by agents.
+test.skipIf(!CHROME)("page: visual verification of the worst case: 15 long lines, five out of date, nine Needs you items, all inside 1440x900", async () => {
+  const k = await worstCase({ page: reportPage });
+  const page = await k.lk.report("html"), v = JSON.parse(scripts(page)[0]!.body);
+  expect([v.lines.length, v.lines.filter((l: { status: string; cause?: string }) => l.status === "stale" && l.cause).length, v.needs.length, v.agents.length]).toEqual([15, 5, 9, 22]);
+  expect(Math.min(...v.lines.map((l: { text: string }) => l.text.length))).toBeGreaterThan(150);   // each wraps at 1440
+  await visual(page, v, false);
+}, 180000);
+
+// Every sentence and label the page shows comes from words.ts (through the view): its script holds no English string
+// of more than two words, and what it draws never says floor, row or stale (Task 10c review).
+test("page: the script writes no sentence of its own: no string literal of three or more words", () => {
+  const src = readFileSync(join(import.meta.dir, "../../src/adapters/report-page.ts"), "utf8");
+  const js = src.slice(src.indexOf("const JS = String.raw`"), src.indexOf("\n`;", src.indexOf("const JS = String.raw`")));
+  const strings = [...js.replace(/"class":\s*"[^"]*"/g, "").matchAll(/"(?:[^"\\\n]|\\.)*"/g)].map(m => m[0]);   // a class list is not words
+  expect(strings.length).toBeGreaterThan(100);
+  expect(strings.filter(x => /[A-Za-z]{2,} +[A-Za-z]{2,} +[A-Za-z]{2,}/.test(x))).toEqual([]);
+});
+test.skipIf(!CHROME)("page: what it draws for the worst case never says floor, row or stale", async () => {
+  const k = await worstCase({ page: reportPage });
+  await k.lk.modelReview();                                            // a judgement that finds the work moved: no new words
+  const { got, log } = chrome(await k.lk.report("html"), `(function () {
+    var parts = [document.body.innerText];
+    ["d1", "1.1", "1.1.j1", "1.1.e1", "1.1.k1", "verification", "off-course", "decisions", "cost", "evidence"].forEach(function (p) {
+      history.replaceState(null, "", "#" + p); dispatchEvent(new HashChangeEvent("hashchange")); parts.push(document.body.innerText);
+    });
+    document.body.setAttribute("data-probe", JSON.stringify({ text: parts.join("\\n") }));
+  })();`);
+  expect(log).not.toMatch(ERRORS);
+  expect(got.text).toContain("out of date: the work changed since it was reviewed");
+  expect(got.text.match(/\bfloor\b|\brows?\b|\bstale\b/gi)).toBeNull();
+}, 90000);
 

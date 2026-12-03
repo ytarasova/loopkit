@@ -27,15 +27,16 @@ test("state: unasked work asks the owner nothing: it is under Off course; an age
   k.world.answer = says({ d1: "delivered" }, { extras: ["a billing module", "a dark mode"] });
   const j = await k.lk.modelReview();
   const off = async () => (await k.lk.state()).offCourse.map(o => o.text).filter(t => t.includes("unasked"));
-  const both = [`${it.id} build it: unasked: a billing module; found by the model review (${j.id})`, `${it.id} build it: unasked: a dark mode; found by the model review (${j.id})`];
-  expect((await k.lk.state()).offCourse[0]!.unasked).toEqual({ what: "a billing module", found: "found by the model review", judgement: j.id });   // the page links the path
+  const both = [`${it.id} build it: unasked: a billing module; found by the model review of build it (${j.id})`, `${it.id} build it: unasked: a dark mode; found by the model review of build it (${j.id})`];
+  expect((await k.lk.state()).offCourse[0]!.unasked).toEqual({ what: "a billing module", found: "found by the model review of build it", judgement: j.id });   // the page links the path
+  expect(W.shortTitle("Task 18: 'required checks' replaces the old word")).toBe("Task 18");   // the owner's "found by the model review of Task 18"
   expect([(await k.lk.state()).needsYou.filter(n => n.includes("unasked")), await off()]).toEqual([[], both]);
   // Another agent decision about the same iteration (a deferral, a reword's) hides nothing (review I3).
   await k.lk.decide(it.id, "defer the docs", "later part");
   expect(await off()).toEqual(both);
   const d = await k.lk.decide(j.id, "keep both", "the owner asked for them in chat");   // about the review: it keeps the work at once
   expect([await off(), (await k.lk.state()).agents.find(a => a.id === d.id)!.effect]).toEqual([[], { unasked: 2 }]);
-  expect(await k.lk.brief()).toContain("- keep both; why: the owner asked for them in chat; by fixture-agent, 1 Dec 00:00 (1.1.j1.k1); loopkit decide 1.1.j1.k1 overturn --why <text>: overturn puts 2 pieces of unasked work back under Off course");
+  expect(await k.lk.brief()).toContain("- keep both; why: the owner asked for them in chat; by fixture-agent, 1 Dec 00:00 (1.1.j1.k1); loopkit decide 1.1.j1.k1 overturn --why <text>: overturning it puts 2 pieces of unasked work back under Off course");
   await k.person.decide(d.id, OVERTURN, "only reset was asked");                   // the owner overturns it: off course again
   expect([await off(), (await k.lk.state()).agents.map(a => a.id)]).toEqual([both, [expect.not.stringMatching(d.id)]]);
   // A person's confirm keeps it kept (review I2): it leaves the list and the work stays out of Off course.
@@ -242,7 +243,7 @@ test("state: an agent's decision counts at once: listed under Decided by agents,
   let s = await k.lk.state();
   expect(s.needsYou.join("\n")).not.toContain("email first");
   expect(s.agents).toEqual([{ id: d.id, about: "d1", what: "email first", why: "the sms vendor is slow", by: "fixture-agent", at: d.at, effect: "line" }]);
-  expect(await k.lk.brief()).toContain("- email first; why: the sms vendor is slow; by fixture-agent, 1 Dec 00:00 (d1.k1); loopkit decide d1.k1 overturn --why <text>: overturn records that you disagree; it undoes nothing; to undo it, change the line back with loopkit item change");
+  expect(await k.lk.brief()).toContain("- email first; why: the sms vendor is slow; by fixture-agent, 1 Dec 00:00 (d1.k1); loopkit decide d1.k1 overturn --why <text>: overturning it only notes that you disagree; nothing is undone; to undo it, change the line back with loopkit item");   // the brief cuts each line at 240 characters
   await k.person.decide(d.id, "confirm", "fine");
   s = await k.lk.state();
   expect([s.agents, s.decisions.map(x => x.what)]).toEqual([[], ["email first", "confirm"]]);
@@ -255,7 +256,7 @@ test("state: an agent's decision about an open iteration is listed with the one 
   const s = await k.lk.state();
   expect(s.needsYou).toEqual([`the outcome is not approved (version ${s.outcome.id}): the owner runs loopkit item approve --version ${s.outcome.id}; an agent cannot`]);
   const brief = await k.lk.brief();
-  expect(brief).toContain("## Decided by agents, newest first\n- email first; why: the sms vendor is slow; by fixture-agent, 1 Dec 00:00 (1.1.k1); loopkit decide 1.1.k1 overturn --why <text>: overturn records that you disagree; it undoes nothing");
+  expect(brief).toContain("## Decided by agents, newest first\n- email first; why: the sms vendor is slow; by fixture-agent, 1 Dec 00:00 (1.1.k1); loopkit decide 1.1.k1 overturn --why <text>: overturning it only notes that you disagree; nothing is undone");
   expect(brief.slice(brief.indexOf("## Decisions"))).not.toContain("email first");   // shown once
   await k.lk.closeIteration("not-used", "dropped");
   expect((await k.lk.state()).agents.map(a => a.what)).toEqual(["email first"]);   // still the owner's to look at: it counted

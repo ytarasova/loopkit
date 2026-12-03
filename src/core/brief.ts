@@ -1,7 +1,7 @@
 import { important, iterWord, judge, lineWord, type IterState, type State } from "./derive";
 import { authorOf } from "./evidence";
 import { counts, findingsOf, rowName, type Evidence, type Judgement, type LkRecord } from "./records";
-import { NO_VERDICT, approved, closedAs, decidedByAgent, decisionLine, done, findings as findingsWord, isDone, LINE, NEEDS_OWNER, plainReason, removedCharge, TITLE, VERIFIED, weight, withCause } from "./words";
+import { NO_VERDICT, approved, closedAs, decidedByAgent, decisionLine, done, findings as findingsWord, isDone, LINE, NEEDS_OWNER, plainReason, removedCharge, TITLE, VERIFIED, weight, withCause, judgedMoving, authorInDoubt } from "./words";
 
 /** One line, at most 240 characters. */
 const one = (s: string) => {
@@ -53,9 +53,9 @@ export function attention(state: State, records: LkRecord[]): { findings: Attent
   for (const r of records) if (r.kind === "evidence") latest.set(r.address, r);
   const look = [
     ...open.filter(i => i.own === "stale").map(i => `${i.iteration.id}: ${withCause(VERIFIED.stale.word, i.cause)}; add the evidence again`),
-    ...counted.filter(j => j.unpinned).map(j => `${j.iteration}: ${judge(j)} judged unpinned work (${j.unpinned})`),
+    ...counted.filter(j => j.unpinned).map(j => `${j.iteration}: ${judgedMoving(judge(j), j.unpinned!)}`),
     ...[...latest.values()].filter(e => authorOf(records, e) === "conflict")
-      .map(e => `${e.address}: provenance conflict: the source says a person wrote it; an agent made records here`),
+      .map(e => authorInDoubt(e.address)),
   ];
   return { findings, look };
 }

@@ -58,7 +58,7 @@ test("brief: status first, then what needs the owner, the next iteration under i
   expect(at("the outcome is not approved")).toBeLessThan(at("Focused: 1.1 build the part"));
   expect(text).toContain("Next: 1.1.1 the leaf");
   expect(text).toContain("cannot check: not in a work tree");
-  expect(text).toContain("commit:a1: provenance conflict");
+  expect(text).toContain("commit:a1: who wrote it is in doubt");
 });
 
 test("brief: open findings and unchecked judgements are newest first together", async () => {
@@ -109,7 +109,7 @@ test("brief: stale evidence and work judged unpinned are listed to look at again
   k.files.set("spec.md", "v2");
   const text = await k.lk.brief();
   expect(text).toMatch(/: out of date: the work changed since it was reviewed; add the evidence again/);   // the cause, always (owner, 2026-12-02)
-  expect(text).toContain(`${judgeName({ judge: { kind: "model", name: "review" } })} judged unpinned work (uncommitted changes)`);
+  expect(text).toContain(`${judgeName({ judge: { kind: "model", name: "review" } })} judged work that could still change (uncommitted changes)`);
 });
 
 test("brief: a judgement id the records do not hold is left out, not thrown on", async () => {
