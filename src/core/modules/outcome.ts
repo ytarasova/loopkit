@@ -1,6 +1,6 @@
 import type { Here, Loopkit } from "../index";
 import { changed, current, firstLines, itemId, requirePerson, show, slug } from "../outcome";
-import { append, subjectOf, type Decision, type Iteration, type LkRecord, type Outcome, type Usage } from "../records";
+import { append, SCHEMA, subjectOf, USD_MAX, type Decision, type Iteration, type LkRecord, type Outcome, type Usage } from "../records";
 import { acceptBlueprint, approveCommand, said, SUBJECT } from "../words";
 import { listed } from "./listed";
 import { again, type Unsaid } from "../said";
@@ -60,6 +60,8 @@ export function outcomeOps(h: Here): Pick<Loopkit, "newItem" | "outcome" | "appr
     async noteUsage(u) {
       const to = await item();
       if (u.corrects !== undefined && !u.why?.trim()) throw new Error("a usage record that corrects another needs a why");
+      if (!SCHEMA.usage.tokens!.ok(u.tokens) || !SCHEMA.usage.costUsd!.ok(u.costUsd))
+        throw new Error(`a turn's tokens are a whole number from 0, and its cost is from $0 to $${USD_MAX.toLocaleString("en-US")}; a cost is taken back only by withdrawing its record (corrects, with a why)`);
       if (!(u.tokens > 0) && !(u.costUsd > 0) && u.corrects === undefined) return;
       const corrects = u.corrects === undefined ? {} : { corrects: named((await store.read(to)).records, u.corrects) };
       await append<Usage>(ports, to, ["usage"], () => [{ kind: "usage", item: to, ...u, ...corrects }]);

@@ -106,7 +106,7 @@ export function view(state: State, records: LkRecord[]): View {
     agents: state.agents.map(d => { const overturn = overturnCommand(d.id); return { ...d, ...(overturn && { overturn }), does: overturnDoes(d.effect) }; }),   // a command only from checked tokens
     numbers: {
       outcome: { delivered: n.delivered, total: n.total, label: done(n.delivered, n.total) },
-      time: { hours: n.hours, ...(records.length && { from: records[0]!.at, to: new Date(Date.parse(records[0]!.at) + n.hours * 3600000).toISOString() }) },
+      time: { hours: n.hours, ...(records.length && { from: n.from, to: new Date(Date.parse(n.from) + n.hours * 3600000).toISOString() }) },
       cost: { usd: n.costUsd, withdrawnUsd: state.withdrawals.reduce((x, w) => x + w.usd, 0), overBound: state.overBound },
       rework: { findings: n.rework.findingRounds, notUsed: n.rework.notUsed, label: reworkSaid(n.rework.findingRounds, n.rework.notUsed) },
       ...(ms !== undefined && { eta: left(ms) }) },

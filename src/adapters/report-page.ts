@@ -351,7 +351,7 @@ function plural(n, w, ws) { return n + " " + (n === 1 ? w : (ws || w + "s")); }
 var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 function when(at) { var d = new Date(at); return d.getUTCDate() + " " + MONTHS[d.getUTCMonth()] + " " + d.toISOString().slice(11, 16); }
 function hhmm(t) { return new Date(t).toISOString().slice(11, 16); }
-function usd(n) { return "$" + n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+function usd(n) { return typeof n !== "number" || !isFinite(n) ? "—" : "$" + n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
 function dur(ms) {
   var m = Math.round(ms / 60000);
   return m < 1 ? "<1m" : m < 60 ? m + "m" : m < 2880 ? Math.floor(m / 60) + "h" + (m % 60 ? m % 60 + "m" : "")

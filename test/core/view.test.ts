@@ -215,6 +215,24 @@ test("timeline: blocked wins over waiting on you when both hold in a gap; workin
   const { s } = spentAt([outcome(0, false), iteration(10), check("j-1-0", 20, "unchecked"), check("j-2-0", 140, "clean")], 150);
   expect(s.totals).toEqual({ working: 30 * MIN, waiting: 0, blocked: 120 * MIN, idle: 0 });   // the outcome waits all along: blocked holds the gap
 });
+const evidence = (n: number, m: number) => ({ ...base(`e-${n}-0`, m), kind: "evidence", iteration: "i-1-0", what: "file", address: `${n}.md`, hash: "h" });
+test("timeline: records out of time order: the wall clock runs from the earliest to the latest, and the totals add up to it", () => {
+  const { s, wall } = spentAt([outcome(120, true), iteration(0), evidence(1, 30)], 150);   // the file's first record is not the earliest
+  expect([wall, s.totals]).toEqual([150 * MIN, { working: 60 * MIN, waiting: 0, blocked: 0, idle: 90 * MIN }]);
+});
+test("timeline: a record dated in the future counts at now; the time is never negative and the totals add up to it", () => {
+  const later = spentAt([outcome(0, true), iteration(10), evidence(1, 100_000)], 60);
+  expect([later.wall, later.s.totals]).toEqual([60 * MIN, { working: 10 * MIN, waiting: 0, blocked: 0, idle: 50 * MIN }]);
+  const first = spentAt([outcome(100_000, true), iteration(10)], 60);   // the file's first record is in the future
+  expect([first.wall, first.s.totals]).toEqual([50 * MIN, { working: 0, waiting: 0, blocked: 0, idle: 50 * MIN }]);
+});
+test("timeline: spent() is linear: 10,000 records, each judge waiting on its next verdict, in under 100 ms", () => {
+  const rs = [outcome(0, true), iteration(0), ...Array.from({ length: 10_000 }, (_, i) => check(`j-${i}-0`, 31 * (i + 1), i % 2 ? "clean" : "unchecked"))];
+  const typed = stored<LkRecord[]>(rs as never), state = derive(typed, { hashes: new Map(), skipped: 0, at: new Date(T0 + 31 * 10_001 * MIN) });
+  const t = performance.now(), s = spent(state, typed), ms = performance.now() - t;
+  expect(ms).toBeLessThan(100);
+  expect([s.totals.blocked, Object.values(s.totals).reduce((a, b) => a + b, 0)]).toEqual([5000 * 31 * MIN, state.numbers.hours * 3600000]);
+});
 test("timeline: an open Needs you item counts as waiting until now", () => {
   const { s, wall } = spentAt([outcome(0, false), iteration(5)], 180);   // the outcome is not approved: waiting on you
   expect(s.totals).toEqual({ working: 5 * MIN, waiting: 175 * MIN, blocked: 0, idle: 0 });

@@ -29,7 +29,7 @@ export type State = { outcome: Outcome; lines: LineState[]; iterations: IterStat
   stale: string[];                                                        // judgements stale now: on an open iteration, evidence moved or went unseen
   outOfDate: Record<string, string>;                                      // each of those, by id: why, in words
   numbers: { delivered: number; total: number; rework: { notUsed: number; findingRounds: number };
-    hours: number; costUsd: number } };   // hours on the wall clock, from the first record to done or now
+    from: string; hours: number; costUsd: number } };   // hours on the wall clock, from the earliest record (from) to done or now
 /**
  * One thing off course, on `iteration`, as one line (`text`). Unasked work also says what it was and who found it, in
  * words, with the finding judgement's path, so a page links it.
@@ -85,36 +85,54 @@ export type Spending = { blocks: { kind: Spent; from: string; to: string }[]; to
 export function spent(state: State, records: LkRecord[]): Spending {
   const totals: Record<Spent, number> = { working: 0, waiting: 0, blocked: 0, idle: 0 };
   if (!records.length) return { blocks: [], totals };
-  const at = (r: LkRecord) => Date.parse(r.at), start = at(records[0]!), end = start + state.numbers.hours * 3600000;
+  const at = (r: LkRecord) => Date.parse(r.at), start = Date.parse(state.numbers.from), end = start + state.numbers.hours * 3600000;
   const waiting: [number, number][] = [], blocked: [number, number][] = [];
   const person = new Set(state.outcome.lines.filter(l => l.needs === "person").map(l => l.id)), over = new Set(state.overBound.map(u => u.id));
-  records.forEach((r, i) => {
-    const until = (f: (x: LkRecord) => boolean): [number, number] => { const x = records.slice(i + 1).find(f); return [at(r), x ? at(x) : end]; };
-    if (r.kind === "outcome" && !r.approved) waiting.push(until(x => x.kind === "outcome"));
+  // Each wait ends at the first later record in the file that answers it. One pass from the end keeps, for each kind
+  // of answer, the index of the first one after the record at hand, so the pass is linear (re-review: it was O(n²)).
+  let outcome: number | undefined;
+  const byAbout = new Map<string, number>(), bySubject = new Map<string, number>(), byLine = new Map<string, number>();
+  const verdict = new Map<string, number>(), cleanClose = new Map<string, number>(), closed = new Map<string, number>();
+  const until = (...xs: (number | undefined)[]) => { const i = Math.min(...xs.map(x => x ?? Infinity)); return i === Infinity ? end : at(records[i]!); };
+  for (let i = records.length - 1; i >= 0; i--) {
+    const r = records[i]!, from = at(r);
+    if (r.kind === "outcome") { if (!r.approved) waiting.push([from, until(outcome)]); outcome = i; }
     if (r.kind === "decision" && r.by.kind !== "person" && STANDING.includes(subjectOf(r.about)))
-      waiting.push(until(x => x.kind === "decision" && x.by.kind === "person" && (raw(x.about) === r.id || subjectOf(x.about) === subjectOf(r.about))));
-    if (r.kind === "usage" && over.has(r.id)) waiting.push([at(r), end]);
-    if (r.kind !== "judgement") return;
+      waiting.push([from, until(byAbout.get(r.id), bySubject.get(subjectOf(r.about)))]);
+    if (r.kind === "decision" && r.by.kind === "person") { byAbout.set(raw(r.about), i); bySubject.set(subjectOf(r.about), i); }
+    if (r.kind === "usage" && over.has(r.id)) waiting.push([from, end]);
+    if (r.kind === "close") closed.set(r.iteration, i);
+    if (r.kind !== "judgement") continue;
     const lines = r.lines.filter(s => s.says === "delivered" && person.has(s.id)).map(s => s.id);
-    if (r.judge.kind === "model" && counts(r) === "clean" && lines.length)
-      waiting.push(until(x => x.kind === "judgement" && x.judge.kind === "person" && x.lines.some(s => lines.includes(s.id))));
-    const same = (x: LkRecord): x is Judgement => x.kind === "judgement" && x.iteration === r.iteration && x.judge.kind === r.judge.kind && rowName(x) === rowName(r);
-    if (r.status === "unchecked") blocked.push(until(x => same(x) && x.status !== "unchecked"));
-    if (r.trigger === "close" && counts(r) !== "clean")
-      blocked.push(until(x => (x.kind === "close" && x.iteration === r.iteration) || (same(x) && x.trigger === "close" && counts(x) === "clean")));
-    if (r.mode === "observe") blocked.push(until(x => x.kind === "decision" && x.by.kind === "person" && subjectOf(x.about) === "blueprint"));
-  });
-  const inside = (xs: [number, number][], t: number) => xs.some(([a, b]) => a <= t && t < b);
+    if (r.judge.kind === "model" && counts(r) === "clean" && lines.length) waiting.push([from, until(...lines.map(l => byLine.get(l)))]);
+    const same = `${r.iteration}\n${r.judge.kind}\n${rowName(r)}`;   // the same judge on the same iteration
+    if (r.status === "unchecked") blocked.push([from, until(verdict.get(same))]);
+    if (r.trigger === "close" && counts(r) !== "clean") blocked.push([from, until(closed.get(r.iteration), cleanClose.get(same))]);
+    if (r.mode === "observe") blocked.push([from, until(bySubject.get("blueprint"))]);
+    if (r.status !== "unchecked") verdict.set(same, i);
+    if (r.trigger === "close" && counts(r) === "clean") cleanClose.set(same, i);
+    if (r.judge.kind === "person") for (const s of r.lines) byLine.set(s.id, i);
+  }
+  // One sweep along the time axis: the edges of every wait cut the long gaps, and a count of the waits and blocks open
+  // at each piece's middle gives its kind.
+  const events = [...waiting.map(w => [w, 0] as const), ...blocked.map(w => [w, 1] as const)].filter(([[a, b]]) => b > a)
+    .flatMap(([[a, b], k]) => [{ t: a, k, d: 1 }, { t: b, k, d: -1 }]).sort((x, y) => x.t - y.t);
+  const open: [number, number] = [0, 0];
+  let e = 0, c = 0;
   const pieces: { kind: Spent; from: number; to: number }[] = [];
   const ts = [...records.map(r => Math.min(end, Math.max(start, at(r)))).sort((a, b) => a - b), end];
   ts.slice(1).forEach((b, k) => {
     const a = ts[k]!;
     if (b <= a) return;
     if (b - a <= ACTIVE_GAP_CAP_MS) { pieces.push({ kind: "working", from: a, to: b }); return; }
-    const cuts = [...new Set([a, b, ...[...waiting, ...blocked].flat().filter(t => t > a && t < b)])].sort((x, y) => x - y);
+    while (c < events.length && events[c]!.t <= a) c++;
+    const cuts = [a];
+    for (; c < events.length && events[c]!.t < b; c++) if (events[c]!.t !== cuts.at(-1)) cuts.push(events[c]!.t);
+    cuts.push(b);
     cuts.slice(1).forEach((d, j) => {
-      const c = cuts[j]!, mid = (c + d) / 2;
-      pieces.push({ kind: inside(blocked, mid) ? "blocked" : inside(waiting, mid) ? "waiting" : "idle", from: c, to: d });
+      const from = cuts[j]!, mid = (from + d) / 2;
+      for (; e < events.length && events[e]!.t <= mid; e++) open[events[e]!.k] += events[e]!.d;
+      pieces.push({ kind: open[1] ? "blocked" : open[0] ? "waiting" : "idle", from, to: d });
     });
   });
   const merged: typeof pieces = [];
@@ -336,7 +354,10 @@ export function derive(records: LkRecord[], now: Now): State {
     .sort((a, b) => at(b.id) - at(a.id))
     .flatMap(j => findingsOf(j).map(f => ({ iteration: j.iteration, judgement: j.id, text: `${weight(f.severity)}${quoted(plainReason(f.text))}`,
       ...(f.severity && f.severity !== "important" && { severity: f.severity }) })));
-  const time = (r?: LkRecord) => r ? Date.parse(r.at) : now.at.getTime();
+  // The wall clock runs from the earliest record to the latest when done, else to now, whatever the order of the file;
+  // a record dated after now counts at now, so the time is never negative.
+  const clock = records.map(r => Math.min(Date.parse(r.at), now.at.getTime()));
+  const from = clock.reduce((a, b) => Math.min(a, b), now.at.getTime()), to = done ? clock.reduce((a, b) => Math.max(a, b), from) : now.at.getTime();
   return {
     outcome: o, lines, iterations, findings, done, offCourse, needsYou, needs, agents, unaccepted: fed.map(j => j.id), ...(now.differs && { pending: now.differs.hash }),
     decisions, withdrawals, overBound: suspect.map(u => ({ id: u.id, usd: u.costUsd, bound })), stale: judgements.filter(stale).map(j => j.id),
@@ -346,7 +367,7 @@ export function derive(records: LkRecord[], now: Now): State {
       delivered: lines.filter(l => l.status === "delivered").length, total: lines.length,
       rework: { notUsed: iterations.filter(i => i.closed?.as === "not-used").length,
         findingRounds: records.filter(r => r.kind === "judgement" && !base.has(r.id) && r.mode !== "observe" && counts(r) === "findings").length },
-      hours: (time(done ? records.at(-1) : undefined) - time(records[0])) / 3600000,
+      from: new Date(from).toISOString(), hours: (to - from) / 3600000,
       costUsd: records.reduce((n, r) => n + (r.kind === "judgement" || (r.kind === "usage" && !withdrawn.has(r.id)) ? r.costUsd ?? 0 : 0), 0),
     },
   };

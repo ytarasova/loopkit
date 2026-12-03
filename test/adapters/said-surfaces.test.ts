@@ -158,6 +158,36 @@ test("review: a forged severity, status, says, startedBy or time is unreadable; 
   for (const x of [await k.lk.state(), await k.lk.status()]) expect(JSON.stringify(x)).not.toMatch(/[]/);
 });
 
+test("re-review: a huge, negative or fractional number is unreadable; the cost stays finite and the page's usd never throws", async () => {
+  const k = await worstCase({ page: reportPage });
+  const item = (await k.store.focus()).item!, before = (await k.lk.state()).numbers.costUsd;
+  await k.lk.modelReview();
+  const j = (await k.records()).findLast(r => r.kind === "judgement")!, cost = (await k.lk.state()).numbers.costUsd;
+  const usage = (n: number, f: Record<string, unknown>) =>
+    ({ kind: "usage", item, tokens: 1, costUsd: 1, links: [], id: `u-forge-${n}`, at: `2026-12-01T03:00:0${n}.000Z`, by: { kind: "agent", name: "fixture-agent" }, ...f });
+  await k.store.append(item, stored<LkRecord[]>([
+    usage(1, { costUsd: 1.7e308 }), usage(2, { costUsd: 1.7e308 }),   // two that would sum to Infinity
+    usage(3, { costUsd: -1e9 }), usage(4, { tokens: -5 }), usage(5, { tokens: 0.5 }), usage(6, { costUsd: 10_000.01 }),
+    { ...j, id: "j-forge-7", costUsd: -5e-324 }, { ...j, id: "j-forge-8", ms: -1e300 },
+  ] as never));
+  const s = await k.lk.state(), pv = JSON.parse(await k.lk.report("json"));
+  expect([Number.isFinite(s.numbers.costUsd), s.numbers.costUsd, pv.numbers.cost.usd, before <= cost]).toEqual([true, cost, cost, true]);
+  expect(pv.needsYou).toContain("8 unreadable records");
+  for (const text of [await k.lk.report("md"), await k.lk.report("summary"), ansi(render(await k.lk.screen("report"), { width: 4000, now: Date.now(), page: PAGE }), true)]) expect(text).not.toMatch(/\$-|\$∞|NaN/);
+  const page = await k.lk.report("html");
+  const usd = new Function(`${page.match(/function usd\(n\) \{[^\n]*\}/)![0]}; return usd;`)() as (n: unknown) => string;
+  expect([usd(undefined), usd(null), usd(Infinity), usd(NaN), usd(1234.5)]).toEqual(["—", "—", "—", "—", "$1,234.50"]);
+});
+test("re-review: noteUsage refuses a negative, fractional or out-of-range number, and writes nothing", async () => {
+  const k = kit();
+  await k.lk.newItem("ask", ["one"]);
+  const before = (await k.records()).length;
+  for (const u of [{ tokens: 1, costUsd: -500 }, { tokens: -5, costUsd: 1 }, { tokens: 0.5, costUsd: 1 }, { tokens: 1, costUsd: 1.7e308 }, { tokens: 1, costUsd: 10_001 }, { tokens: 1, costUsd: NaN }])
+    await expect(k.lk.noteUsage(u)).rejects.toThrow("a cost is taken back only by withdrawing its record");
+  expect((await k.records()).length).toBe(before);
+  await k.lk.noteUsage({ tokens: 1, costUsd: 10_000 });   // the bound itself is a cost
+  expect((await k.lk.state()).numbers.costUsd).toBe(10_000);
+});
 test("security r3: a blueprint module named like a sentence or a link is refused, never recorded; the other modules still run", async () => {
   const k = kit();
   await k.lk.newItem("ask", ["one"]);

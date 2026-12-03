@@ -70,7 +70,8 @@ export const register: Register = (on, options) => {
     const costUsd = await spent($).catch(() => 0);   // asked at every turn end: the cost goes to the item focused now, or to none
     await focused($, async (lk, proc) => {
       const start = Date.now(), u = e.usage;
-      if (u) await lk.noteUsage({ tokens: u.input_tokens + u.output_tokens + u.cache_read_input_tokens + u.cache_creation_input_tokens, costUsd });
+      if (u) await lk.noteUsage({ tokens: u.input_tokens + u.output_tokens + u.cache_read_input_tokens + u.cache_creation_input_tokens, costUsd })
+        .catch(async (err: unknown) => log(proc, `turn.complete: usage not noted: ${err instanceof Error ? err.message : "refused"}`));   // a refused cost never stops the check
       await checking($);
       const did = await turnEnded($, lk, proc);
       await log(proc, `turn.complete: awaited ${Date.now() - start} ms; ${did}; ${await show($, lk, proc)}`);

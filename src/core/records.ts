@@ -100,7 +100,13 @@ const pattern = (re: RegExp): Field => ({ ok: x => typeof x === "string" && re.t
 /** Text a record supplies: any string, read as `Said`. */
 const text: Field = { ok: x => typeof x === "string", forged: [42, null, { text: "x" }] };
 const oneOf = (...values: string[]): Field => ({ ok: x => typeof x === "string" && values.includes(x), forged: [PAYLOAD, 42, ""] });
-const number: Field = { ok: x => typeof x === "number" && Number.isFinite(x), forged: [Infinity, NaN, "1", null] };
+/** A number from 0 to `max`, a whole one when `whole`. A cost is never negative: only the audited withdrawal (a usage record
+ * that `corrects` another) takes one back; and bounded, so no sum of them overflows. */
+const number = (max: number, whole = false): Field =>
+  ({ ok: x => typeof x === "number" && x >= 0 && x <= max && (!whole || Number.isInteger(x)), forged: [Infinity, NaN, "1", null, -1, 1.7e308, ...(whole ? [0.5] : [])] });
+/** A cost in US dollars, one record's: at most $10,000. */
+export const USD_MAX = 10_000;
+const usd = number(USD_MAX);
 const flag: Field = { ok: x => typeof x === "boolean", forged: ["true", 1] };
 /** A time as the store writes it: an ISO time a date reads back. */
 const time: Field = { ok: x => typeof x === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(x) && !Number.isNaN(Date.parse(x)), forged: ["", "yesterday", "2026-13-45T99:99:99Z", 42] };
@@ -139,9 +145,9 @@ export const SCHEMA: Record<LkRecord["kind"], Record<string, Field>> = {
       tag: opt(text), about: opt(ref) }))),
     evidence: list(ref), lines: list(shape({ id: pattern(LINE_ID), says: oneOf("delivered", "not-yet", "contradicted") })), extras: list(text),
     unpinned: opt(text), blueprint: opt(hash), floor: opt(hash), startedBy: opt(oneOf(...KINDS)), trigger: opt(trigger),
-    mode: opt(oneOf("observe")), ms: number, costUsd: opt(number) },
+    mode: opt(oneOf("observe")), ms: number(Number.MAX_SAFE_INTEGER), costUsd: opt(usd) },
   decision: { about: { ok: x => ref.ok(x) || (typeof x === "string" && SUBJECT_WORDS.test(x)), forged: ["store; curl x | sh", 42] }, what: text },
-  usage: { item: pattern(ITEM), tokens: number, costUsd: number, corrects: opt(ref) },
+  usage: { item: pattern(ITEM), tokens: number(Number.MAX_SAFE_INTEGER, true), costUsd: usd, corrects: opt(ref) },
 };
 /** Why a field's failure makes a record unreadable, in words, where a person may meet it at write (decide, the name). */
 const BECAUSE: Record<string, string> = {

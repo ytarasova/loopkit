@@ -203,6 +203,12 @@ The report page, from the work before this release:
   `blueprint`: a module's name is letters, digits and `- . _`, at most 64.
 - **Changed:** Time is the time alone. "What happened" is now the Timeline: blocks of working, waiting on you, blocked and idle along the time axis, with a total for each. Each span goes to the first that holds: working (no gap over 30 minutes), then blocked, then waiting on you, then idle, so work done while an approval is open counts as working. Cost
   shows the number alone ("Cost $439.02"), with no word on what was taken back.
+- **Changed:** the time runs from the earliest record to the latest (or to now), whatever the order of the records
+  file, and a record dated after now counts at now, so the time and the Timeline's totals are never negative and
+  always add up. The Timeline is worked out in one pass, so a long-running item draws as fast as a short one.
+- **Changed:** a record's numbers have bounds: a cost is from $0 to $10,000 per record, tokens and milliseconds are
+  from 0, and tokens are whole. A record outside them is unreadable, so the total cost is always a number. A cost is
+  taken back only by withdrawing its record; `noteUsage` refuses a negative cost, as it does any number out of range.
 - **Changed:** "out of date" replaces "stale" in everything a person reads, always with its cause ("out of date: the
   work changed since it was reviewed"); stored statuses read as before. Rework reads in words ("88 rounds of findings
   sent back; 1 approach dropped") on the page, in the report and at the terminal. Decided by agents says what was
