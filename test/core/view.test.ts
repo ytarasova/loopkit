@@ -178,6 +178,7 @@ test("time: a 10h gap counts 30m of active time, the rule the time left uses; th
   expect(ACTIVE_GAP_CAP_MS).toBe(30 * 60000);
   expect(W.timeSaid(28 * H + 5 * 60000, 18.1 * H, false)).toBe("28h5m since work started, about 18h of it active");
   expect(W.timeSaid(3 * H, 50 * 60000, true)).toBe("3h from the start of work to done, about 50m of it active");
+  expect(W.timeSaid(2 * H + 40 * 60000, 2 * H + 40 * 60000, false)).toBe("2h40m since work started, about 2h of it active");   // never more than the wall clock
 });
 
 test("view: no time left is shown once every line is delivered", async () => {

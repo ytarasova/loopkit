@@ -158,11 +158,11 @@ export const sinceFirst = (isDone: boolean) => isDone ? "from the start of work 
  * The time worked, in plain words: the wall clock from the first record (to done, once done) and how much of it was
  * active, each gap between two records counted at most 30 minutes (derive.ts activeClock, the rule the time left
  * uses), so a night away is not work: "28h5m since work started, about 18h of it active". `activeSaid` is the part
- * after the wall clock, for a surface that shows that number on its own (the page's Time). Active time is said roughly:
- * to the hour from two hours, else to 5 minutes.
+ * after the wall clock, for a surface that shows that number on its own (the page's Time). Active time is said roughly,
+ * cut down to the hour from two hours, else to 5 minutes, so it never reads more than the wall clock beside it.
  */
 export const activeSaid = (activeMs: number, isDone: boolean) =>
-  `${sinceFirst(isDone)}, about ${dur(activeMs >= 7200000 ? Math.round(activeMs / 3600000) * 3600000 : Math.round(activeMs / 300000) * 300000)} of it active`;
+  `${sinceFirst(isDone)}, about ${dur(activeMs >= 7200000 ? Math.floor(activeMs / 3600000) * 3600000 : Math.floor(activeMs / 300000) * 300000)} of it active`;
 export const timeSaid = (wallMs: number, activeMs: number, isDone: boolean) => `${dur(wallMs)} ${activeSaid(activeMs, isDone)}`;
 export const ERROR = "error (see /loopkit report)";
 

@@ -668,7 +668,7 @@ var reworkSaid = (rounds, notUsed) => [
   ...notUsed ? [`${plural(notUsed, "approach", "approaches")} dropped`] : []
 ].join("; ") || "none";
 var sinceFirst = (isDone2) => isDone2 ? "from the start of work to done" : "since work started";
-var activeSaid = (activeMs, isDone2) => `${sinceFirst(isDone2)}, about ${dur(activeMs >= 7200000 ? Math.round(activeMs / 3600000) * 3600000 : Math.round(activeMs / 300000) * 300000)} of it active`;
+var activeSaid = (activeMs, isDone2) => `${sinceFirst(isDone2)}, about ${dur(activeMs >= 7200000 ? Math.floor(activeMs / 3600000) * 3600000 : Math.floor(activeMs / 300000) * 300000)} of it active`;
 var timeSaid = (wallMs, activeMs, isDone2) => `${dur(wallMs)} ${activeSaid(activeMs, isDone2)}`;
 var ERROR = "error (see /loopkit report)";
 var judgeName = (j) => j.judge.kind === "person" ? `your ${rowName(j)}` : rowName(j);

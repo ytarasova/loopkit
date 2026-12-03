@@ -194,7 +194,7 @@ The report page, from the work before this release:
   (letters, digits, spaces and `- ' . _`, at most 64), is unreadable; `decide` refuses a subject the reader would refuse,
   saying why, and a `LOOPKIT_NAME` of another shape is refused before anything is recorded.
 - **Changed:** the Markdown report and the brief show record text in code spans; `item show`, `iter list` and the
-  other plain outputs show it in quotes; every line delivered to an agent (worker or orchestrator) carries
+  other plain outputs show it in quotes; every line delivered to an agent or the person (worker, orchestrator, person) carries
   record text in plain ASCII double quotes, cleaned, its own quotes escaped: `1.22 "Task 10d: …": engine-tests clean again`.
 - **Changed:** a blueprint module whose name has a space or a mark (`unit tests`) is refused, with the reason under
   `blueprint`: a module's name is letters, digits and `- . _`, at most 64.
