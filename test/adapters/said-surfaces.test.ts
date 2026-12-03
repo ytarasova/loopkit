@@ -9,6 +9,8 @@ import { ansi, render, statusLine } from "../../src/adapters/terminal";
 import { gitRefsStore } from "../../src/adapters/store-git-refs";
 import { bunProc } from "../../src/adapters/proc-bun";
 import { plain } from "../../src/core/said";
+import { runCommand } from "../../src/core/commands";
+import { view } from "../../src/core/view";
 import type { LkRecord } from "../../src/core/records";
 import { worstCase } from "../support/fixture";
 import { kit, says, stored, unsaid } from "../support/kit";
@@ -94,12 +96,17 @@ test("security r3: on every surface, record text is data: no live link or image,
   const page = PAGE.replace(/[.\/]/g, "\\$&");
   const screens = await Promise.all((["report", "item", "brief", "trace"] as const).map(async s => [s, ansi(render(await k.lk.screen(s), { width: 4000, now: Date.now(), page: PAGE }), true)] as const));
   const status = ansi(statusLine(await k.lk.status(), { width: 4000, now: Date.now(), page: PAGE }), true);
-  for (const [where, text] of [...screens, ["status line", status] as const]) {
-    const own = text.replace(/\x1b\[[0-9;]*m/g, "").replace(new RegExp(`\\x1b\\]8;;(${page}#[0-9a-z.%-]+)?\\x1b\\\\`, "g"), "");
+  // The status line's second row is the focused title alone, on no command line: dim plain text (status-line spec),
+  // cleaned like all terminal text; the first row, loopkit's own words, holds no record text at all.
+  const [first, second] = status.split("\n");
+  for (const [where, text] of [...screens, ["status line", first!] as const, ["status line, second row", second!] as const]) {
+    // A screen drawn with the status line as its header carries the same second row: checked once, below.
+    const own = (where === "status line, second row" ? text : text.split("\n").filter(l => l !== second).join("\n")).replace(/\x1b\[[0-9;]*m/g, "").replace(new RegExp(`\\x1b\\]8;;(${page}#[0-9a-z.%-]+)?\\x1b\\\\`, "g"), "");
     expect([where, own.replace(/\n/g, "").match(HIDDEN)?.[0]]).toEqual([where, undefined]);
-    expect([where, outsideQuotes(own).match(COMMAND)?.[0]]).toEqual([where, undefined]);
+    if (where !== "status line, second row") expect([where, outsideQuotes(own).match(COMMAND)?.[0]]).toEqual([where, undefined]);
   }
-  expect(status.split("\n")[1]).toMatch(/^ {2}\x1b\[2m“TITLE /);   // the title, dim and quoted, under the name
+  expect(second).toMatch(/^ {2}\x1b\[2mTITLE /);   // the title, dim plain text, under the name
+  expect(second).not.toMatch(/\x1b\]8;;|“/);       // no link, no quote marks
   // The page: the data block has no control or bidi character; a sentence shows record text in quotes.
   const html = await k.lk.report("html");
   const data = /<script type="application\/json" id="lk-data">([\s\S]*?)<\/script>/.exec(html)![1]!;
@@ -113,6 +120,20 @@ test("security r3: on every surface, record text is data: no live link or image,
   // The forged author's name and kind are unreadable records, counted under Needs you.
   expect(pv.needsYou).toContain("2 unreadable records");
   expect(recorded).not.toContain("BYNAME");
+});
+
+test("data a program reads (lk.report json, the view, report --json) holds plain, cleaned strings: no mark, no invisible character", async () => {
+  const k = await attacked();
+  const leaves = (x: unknown): string[] => typeof x === "string" ? [x] : x && typeof x === "object" ? Object.values(x).flatMap(leaves) : [];
+  const INVISIBLE = /[\p{Cf}\p{Co}\x00-\x08\x0b-\x1f\x7f-\x9f]/u;   // a mark (private use), U+2060 and the other format characters, controls
+  const datas = { api: await k.lk.report("json"), cli: (await runCommand(k.lk, ["report", "--json"])).text,
+    view: JSON.stringify(view(await k.lk.state(), await k.records())) };
+  for (const [where, json] of Object.entries(datas)) {
+    expect([where, json.match(INVISIBLE)?.[0]]).toEqual([where, undefined]);
+    expect([where, leaves(JSON.parse(json)).filter(s => INVISIBLE.test(s))]).toEqual([where, []]);
+  }
+  const pv = JSON.parse(datas.api);
+  expect(pv.needs.some((n: { what: string }) => /“WHAT /.test(n.what))).toBe(true);   // record text in a sentence: in quotes
 });
 
 test("security r3: a blueprint module named like a sentence or a link is refused, never recorded; the other modules still run", async () => {

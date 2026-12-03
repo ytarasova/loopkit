@@ -185,14 +185,18 @@ The report page, from the work before this release:
   beside a command. Copy copies a hash only when it is a full object id.
 - **Security, record text is data:** everything a record supplies (titles, done-when lines, decisions, the names of
   who acted, findings, evidence addresses and notes, the ask) is shown as theirs on every surface: dim and in quotes at
-  the terminal and on the status line, in a code span in the Markdown report, the brief and the summary, so no link,
+  the terminal (the status line's second line, the focused title alone, stays dim plain text), in a code span in the
+  Markdown report, the brief and the summary, so no link,
   image or markup in a PR body comes from it, and in quotes inside a sentence on the page. Control, bidi and other
-  invisible characters are taken out everywhere, output piped to a program included. The type checker holds it: record text has a type
+  invisible characters are taken out everywhere, output piped to a program included; `report --json` and the view hold plain,
+  cleaned strings, record text in a sentence in quotes. The type checker holds it: record text has a type
   that only its escaper prints. A record whose author is not an agent, a person or loopkit, or whose name is not a name
   (letters, digits, spaces and `- ' . _`, at most 64), is unreadable; `decide` refuses a subject the reader would refuse,
   saying why, and a `LOOPKIT_NAME` of another shape is refused before anything is recorded.
 - **Changed:** the Markdown report and the brief show record text in code spans; `item show`, `iter list` and the
   other plain outputs show it in quotes; deliveries to an agent quote the findings they carry.
+- **Changed:** a blueprint module whose name has a space or a mark (`unit tests`) is refused, with the reason under
+  `blueprint`: a module's name is letters, digits and `- . _`, at most 64.
 - **Changed:** "out of date" replaces "stale" in everything a person reads, always with its cause ("out of date: the
   work changed since it was reviewed"); stored statuses read as before. Rework reads in words ("88 rounds of findings
   sent back; 1 approach dropped") on the page, in the report and at the terminal. Decided by agents says what was

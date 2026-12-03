@@ -33,6 +33,12 @@ export const parts = (text: string): { text: string; said: boolean }[] =>
 /** Record text in plain text (an error, a program's output): in quotes. */
 export const plain = (text: string) => theirs(text, t => `“${t}”`);
 /**
+ * A value as data a program reads (the view, report --json): every string in it plain, its record text in quotes, and
+ * no mark, control (but a line break or a tab), bidi, format or private-use character left in it.
+ */
+export const asData = <T>(x: T): T =>
+  JSON.parse(JSON.stringify(x, (_, v) => typeof v === "string" ? plain(v).replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\p{Cf}\p{Co}]/gu, "") : v));
+/**
  * Record text in Markdown: a code span, so nothing in it is a link, an image, emphasis or markup. The fence is one
  * backtick longer than the longest run inside, padded with a space where the text starts or ends with one.
  */

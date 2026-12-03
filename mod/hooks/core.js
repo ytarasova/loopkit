@@ -21,6 +21,7 @@ var quoted = (x) => `${OPEN}${tidy(x)}${CLOSE}`;
 var theirs = (text, show) => text.replace(/\uE000([^\uE000\uE001\n]*)\uE001?/g, (_, t) => show(t)).replace(/[\uE000\uE001]/g, "");
 var parts = (text) => text.split(/(\uE000[^\uE000\uE001\n]*\uE001?)/).filter(Boolean).map((p) => p.startsWith(OPEN) ? { text: p.slice(1).replace(CLOSE, ""), said: true } : { text: p.replace(/[\uE000\uE001]/g, ""), said: false });
 var plain = (text) => theirs(text, (t) => `“${t}”`);
+var asData = (x) => JSON.parse(JSON.stringify(x, (_, v) => typeof v === "string" ? plain(v).replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\p{Cf}\p{Co}]/gu, "") : v));
 var inMarkdown = (text) => theirs(text, (t) => {
   if (!t)
     return "“”";
@@ -2072,7 +2073,7 @@ function view(state, records) {
   const { look } = attention(state, records), ms = n.delivered < n.total ? eta(state, records) : undefined;
   let cost = 0;
   const withdrawn = new Set(state.withdrawals.map((w) => w.corrects));
-  return {
+  return asData({
     outcome: {
       item: o.item,
       version: o.id,
@@ -2185,7 +2186,7 @@ function view(state, records) {
       return { at: r.at, kind: r.kind, ...iteration && { iteration }, costUsd: cost, ...status && { status } };
     }),
     words: VOCABULARY
-  };
+  });
 }
 
 // src/core/report.ts
@@ -3323,7 +3324,7 @@ function statusLine(s, o) {
   if (!s.focus)
     return [first];
   const indent = " ".repeat(width(mark) + 1);
-  return [first, clip([sp(indent), ...say(s.focus.title.replace(/\s*\n\s*/g, " / "), "dim")], o.width, CHARS[c].ell)];
+  return [first, clip([sp(indent), sp(parts(s.focus.title).map((p) => p.text).join("").replace(/\s*\n\s*/g, " / "), "dim")], o.width, CHARS[c].ell)];
 }
 function clip(l, w, ell) {
   if (lineWidth(l) <= w)

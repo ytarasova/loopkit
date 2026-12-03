@@ -167,7 +167,7 @@ const TONE: Record<ReturnType<typeof verification>["state"], Style> = { verified
  * The status line: two rows. The first, "↻ loopkit  ▰▰▰▰▱ 8/10 done · ETA ~2h · not verified · 1 needs you", drops
  * the verification first, then the time left, then the bar, when it does not fit; the time left shows only when known;
  * what needs the owner stays, and the row is cut, never wrapped.
- * The second is the focused iteration's title, dim, in quotes as record text is (Task 10d), under the name, whole, cut with an ellipsis only past
+ * The second is the focused iteration's title, dim plain text under the name, whole, cut with an ellipsis only past
  * the width. With `page`, each part's words in the first row (only the words: no bar, separator or space) link into the
  * report page; a link changes no width.
  */
@@ -192,7 +192,9 @@ export function statusLine(s: StatusFacts, o: Opts & { page?: string }): Line[] 
   if (!s.focus) return [first];
   // Under the name: indented by the mark and its space.
   const indent = " ".repeat(width(mark) + 1);
-  return [first, clip([sp(indent), ...say(s.focus.title.replace(/\s*\n\s*/g, " / "), "dim")], o.width, CHARS[c].ell)];   // the title is record text: dim, in quotes (Task 10d)
+  // The title alone on its row, on no command line: dim plain text, no quotes (status-line spec), every control, bidi and
+  // invisible character taken out as the terminal takes them out (`clean`, through `sp`).
+  return [first, clip([sp(indent), sp(parts(s.focus.title).map(p => p.text).join("").replace(/\s*\n\s*/g, " / "), "dim")], o.width, CHARS[c].ell)];
 }
 
 /** The line cut to `w` cells, an ellipsis last where it was cut. */

@@ -515,7 +515,7 @@ test("state: a model's delivered on a line that needs a person leaves it not yet
   // The count equals the list: the status line's facts, the brief and the view.
   expect((await k.lk.status()).needsYou).toBe(s.needsYou.length);
   const brief = await k.lk.brief(), v = JSON.parse(await k.lk.report("json")) as { needsYou: string[] };
-  expect(v.needsYou).toEqual(s.needsYou);
+  expect(v.needsYou).toEqual(s.needsYou.map(plain));   // as data: record text in quotes, no mark
   for (const n of s.needsYou) for (const part of n.split("\n")) expect(brief).toContain(inMarkdown(part));   // a second line (quoted text) sits under the first
   await k.person.personReview([], ["d2"]);
   const after = await k.lk.state();

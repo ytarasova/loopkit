@@ -276,7 +276,7 @@ test("mod: a subagent breaks a test in its worktree: its next tool result says s
   expect(told).toContain("(fail) adds two numbers");
   expect(await post($)).toBe("");          // the session's own tool result: nothing
   const ui = await $.ui.mount(STATUSLINE(160));   // the status line is the session's: its focus, not the builder's part
-  expect(await ui.find({ type: "Text", text: /^  “ask”$/ })).toBeDefined();
+  expect(await ui.find({ type: "Text", text: /^  ask$/ })).toBeDefined();
   expect(await ui.find({ type: "Text", text: /builder's part/ })).toBeUndefined();
   await ui.unmount();
   await $.turn.complete(turn);             // the session's turn ends meanwhile: its own folder is checked, clean
@@ -573,7 +573,7 @@ test("mod: the status line is loopkit's two rows, the counts linking into the re
   const wide = await $.ui.mount(STATUSLINE(160));
   const row = await texts(wide);
   for (const part of [`${BRAND.mark} ${BRAND.name}`, words.done(1, 2), words.needYou(1)]) expect(row).toContain(part);
-  expect((await wide.find({ type: "Text", text: /^  “ask”$/ }))?.text).toBe("  “ask”");   // the focus under the name: record text, in quotes
+  expect((await wide.find({ type: "Text", text: /^  ask$/ }))?.text).toBe("  ask");   // the focus, plain text under the name
   const hrefs = (await wide.findAll({ type: "Link" })).map(l => String(l.props.href));
   for (const anchor of ["#done-when", "#needs-you", "#verification"])
     expect(hrefs.some(h => h === `http://127.0.0.1:4321/${TOKEN}/report.html${anchor}`)).toBe(true);   // served on 127.0.0.1, behind the token

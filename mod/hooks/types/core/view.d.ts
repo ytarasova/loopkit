@@ -170,7 +170,9 @@ export type View = {
 /**
  * Everything the report shows, as data: the outcome, each line and the judgements that decide it, the iteration graph,
  * every judgement and evidence with its provenance, decisions, what needs the owner, what went off course, open
- * findings, what to look at again, the four numbers with what each counts, and a timeline of the records.
+ * findings, what to look at again, the four numbers with what each counts, and a timeline of the records. It is data a
+ * program reads (report --json, the page): every string in it is plain and cleaned (said.ts `asData`), record text in a
+ * sentence in quotes; the brand lives in its types and in the renderers, never as a mark in the data.
  */
 export declare function view(state: State, records: LkRecord[]): View;
 export {};

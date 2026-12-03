@@ -3,7 +3,7 @@ import { statusCause, unpinned, type State, type Status } from "./derive";
 import { authorOf, factsOf, type Author, type Facts } from "./evidence";
 import { baselines, counts, findingsOf, type Actor, type Evidence, type Judgement, type LkRecord, type Says } from "./records";
 import { eta } from "./screen";
-import { quoted, type Said } from "./said";
+import { asData, quoted, type Said } from "./said";
 import { costSaid, done, outcomeName, SAFE, judgeName, left, overturnCommand, overturnDoes, plainReason, reworkSaid, sinceFirst, VOCABULARY, weight, type Need } from "./words";
 
 type Who = { kind: Actor["kind"]; name: Said };
@@ -62,7 +62,9 @@ function provenanceOf(p: Evidence["provenance"]): ViewProvenance | undefined {
 /**
  * Everything the report shows, as data: the outcome, each line and the judgements that decide it, the iteration graph,
  * every judgement and evidence with its provenance, decisions, what needs the owner, what went off course, open
- * findings, what to look at again, the four numbers with what each counts, and a timeline of the records.
+ * findings, what to look at again, the four numbers with what each counts, and a timeline of the records. It is data a
+ * program reads (report --json, the page): every string in it is plain and cleaned (said.ts `asData`), record text in a
+ * sentence in quotes; the brand lives in its types and in the renderers, never as a mark in the data.
  */
 export function view(state: State, records: LkRecord[]): View {
   const o = state.outcome, n = state.numbers;
@@ -73,7 +75,7 @@ export function view(state: State, records: LkRecord[]): View {
   const { look } = attention(state, records), ms = n.delivered < n.total ? eta(state, records) : undefined;
   let cost = 0;
   const withdrawn = new Set(state.withdrawals.map(w => w.corrects));
-  return {
+  return asData({
     outcome: { item: o.item, version: o.id, name: outcomeName(o.id), ask: o.ask, approved: o.approved, done: state.done, delivered: n.delivered, total: n.total,
       versions: records.flatMap(r => r.kind === "outcome" ? [{ id: r.id, at: r.at, by: who(r.by), approved: r.approved, ...(r.why !== undefined && { why: r.why }) }] : []) },
     lines: state.lines.map(l => ({ id: l.line.id, text: l.line.text, status: l.status, ...(l.by && { by: l.by }), judgements: l.speak, ...(l.cause && { cause: l.cause }) })),
@@ -115,5 +117,5 @@ export function view(state: State, records: LkRecord[]): View {
       return { at: r.at, kind: r.kind, ...(iteration && { iteration }), costUsd: cost, ...(status && { status }) };
     }),
     words: VOCABULARY,
-  };
+  });
 }

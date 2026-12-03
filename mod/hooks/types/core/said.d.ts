@@ -27,6 +27,11 @@ export declare const parts: (text: string) => {
 /** Record text in plain text (an error, a program's output): in quotes. */
 export declare const plain: (text: string) => string;
 /**
+ * A value as data a program reads (the view, report --json): every string in it plain, its record text in quotes, and
+ * no mark, control (but a line break or a tab), bidi, format or private-use character left in it.
+ */
+export declare const asData: <T>(x: T) => T;
+/**
  * Record text in Markdown: a code span, so nothing in it is a link, an image, emphasis or markup. The fence is one
  * backtick longer than the longest run inside, padded with a space where the text starts or ends with one.
  */
