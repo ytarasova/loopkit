@@ -1,0 +1,34 @@
+test/core/behalf.test.ts
+  s_92506c86bcef8d::t_cbecad42114e11 296-307,309-310,315-329,335-336
+  s_92506c86bcef8d::t_ba5e6dfe017e6c 330
+  s_92506c86bcef8d::t_51e52c3c8b358a 308,311-313
+  s_92506c86bcef8d::t_f52b95ac5aec45 13
+  s_92506c86bcef8d::t_cc4a2ddfc0824d 331-334
+  s_92506c86bcef8d::t_b7ded56922f4ae 314
+README.md
+  s_92506c86bcef8d::t_b52b77180b7609 78-79
+CHANGELOG.md
+  s_92506c86bcef8d::t_0f7a8e450f58e4 20-21
+mod/hooks/core.js
+  s_92506c86bcef8d::t_d13b68cf25674d 3031,3033-3036,3039,3041-3044,3046
+mod/hooks/types/core/behalf.d.ts
+  s_92506c86bcef8d::t_49bcbf7a31febf 60-62
+src/core/behalf.ts
+  s_92506c86bcef8d::t_35395ca4d56f5a 196-198,202-205,207,209-211,213
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "74428d814791512d09d158f7cd617ee2c80b1740",
+  "prompts": {},
+  "sessions": {
+    "s_92506c86bcef8d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c6473c54-1d84-46bc-a39f-21c91d3abab8",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
