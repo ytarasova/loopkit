@@ -1,0 +1,39 @@
+CHANGELOG.md
+  s_92506c86bcef8d::t_60f027ddc6a79b 29-32
+README.md
+  s_92506c86bcef8d::t_16cb5056b282db 67,70-71
+mod/hooks/loopkit.test.ts
+  s_92506c86bcef8d::t_0c83b1f81aa403 735-736
+  s_92506c86bcef8d::t_0b884a9f0a2edb 705-706
+  s_92506c86bcef8d::t_38d94329b10bf2 744-745,749-753,756-762,764-771
+  s_92506c86bcef8d::t_de0482f7c4892f 754-755
+  s_92506c86bcef8d::t_8d24a622a2abac 691-693
+  s_92506c86bcef8d::t_2c3f848999f098 763
+  s_108aef20073ee5::t_169d57ce94fcbe 772-773
+mod/hooks/loopkit.ts
+  s_92506c86bcef8d::t_c13382c1e8cbe0 53-54,75,77,81-85,148-151,153,157
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "950dfc76804423def03c952cf761a66e3d81c5a1",
+  "prompts": {},
+  "sessions": {
+    "s_108aef20073ee5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e6a4afed-1ffe-45b1-9f96-072c77ca7841",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    },
+    "s_92506c86bcef8d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c6473c54-1d84-46bc-a39f-21c91d3abab8",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
