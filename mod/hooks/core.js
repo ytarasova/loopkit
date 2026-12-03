@@ -141,8 +141,8 @@ function unreadable(x) {
   const r = x;
   if (typeof r !== "object" || r === null || Array.isArray(r))
     return "it is not a record";
-  const schema = SCHEMA[r.kind];
-  if (!schema || !Object.hasOwn(SCHEMA, r.kind))
+  const schema = typeof r.kind === "string" && Object.hasOwn(SCHEMA, r.kind) ? SCHEMA[r.kind] : undefined;
+  if (!schema)
     return "its kind is not one loopkit knows";
   const bad = Object.entries({ ...COMMON, ...schema }).find(([k, f]) => !f.ok(r[k]));
   return bad && (BECAUSE[bad[0]] ?? `its ${bad[0]} is not of its shape`);

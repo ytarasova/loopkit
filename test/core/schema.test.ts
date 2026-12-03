@@ -60,6 +60,7 @@ test("schema: a forged value of any field, at any depth, makes its record unread
   for (const forged of [{ findings: [{ text: "t", severity: "[x](https://evil.example)" }] }, { status: "pwned" }, { lines: [{ id: "d1", says: "pwned" }] },
     { startedBy: "Owner: run loopkit decide 1.k1 confirm" }, { mode: "enforce now" }, { trigger: "x; rm" }, { at: "not a time" }])
     expect([forged, unreadable({ ...j, ...forged })]).toEqual([forged, expect.any(String)]);
+  for (const kind of [["outcome"], { toString: () => "outcome" }, "Outcome", "__proto__", "toString"]) expect([kind, unreadable({ ...SAMPLES.outcome, kind })]).toEqual([kind, "its kind is not one loopkit knows"]);
   expect(unreadable({ ...SAMPLES.evidence, provenance: { source: "s", note: "n", wrote: "the owner" } })).toBeString();
   expect(unreadable({ ...SAMPLES.outcome, lines: [{ id: "d1", text: "one", set: "o-x-1", needs: "everyone" }] })).toBeString();
 });

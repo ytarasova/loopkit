@@ -156,8 +156,8 @@ const BECAUSE: Record<string, string> = {
 export function unreadable(x: unknown): string | undefined {
   const r = x as Record<string, unknown> | null;
   if (typeof r !== "object" || r === null || Array.isArray(r)) return "it is not a record";
-  const schema = SCHEMA[r.kind as LkRecord["kind"]];
-  if (!schema || !Object.hasOwn(SCHEMA, r.kind as string)) return "its kind is not one loopkit knows";
+  const schema = typeof r.kind === "string" && Object.hasOwn(SCHEMA, r.kind) ? SCHEMA[r.kind as LkRecord["kind"]] : undefined;
+  if (!schema) return "its kind is not one loopkit knows";   // a string, and one of the kinds: ["outcome"] is not "outcome"
   const bad = Object.entries({ ...COMMON, ...schema }).find(([k, f]) => !f.ok(r[k]));
   return bad && (BECAUSE[bad[0]] ?? `its ${bad[0]} is not of its shape`);
 }
