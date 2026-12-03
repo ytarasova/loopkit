@@ -1,0 +1,31 @@
+CHANGELOG.md
+  s_92506c86bcef8d::t_9d973a590ad127 8-10
+README.md
+  s_92506c86bcef8d::t_a012f9a7c70868 285
+src/adapters/model-agent-cli.ts
+  s_92506c86bcef8d::t_d3074df4d421d4 49
+  s_92506c86bcef8d::t_7f56eb60b77855 35-37
+test/core/review.test.ts
+  s_92506c86bcef8d::t_c3cf325a3ece0c 192-193
+  s_92506c86bcef8d::t_26c9c9e117dcf8 194,196-208
+mod/hooks/core.js
+  s_92506c86bcef8d::t_d211dffcb7310c 5496
+mod/hooks/types/adapters/model-agent-cli.d.ts
+  s_92506c86bcef8d::t_7f3940b25448d3 4-6
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "e55055bb07a778bd1e649a61760f68d967d8c39f",
+  "prompts": {},
+  "sessions": {
+    "s_92506c86bcef8d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c6473c54-1d84-46bc-a39f-21c91d3abab8",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
