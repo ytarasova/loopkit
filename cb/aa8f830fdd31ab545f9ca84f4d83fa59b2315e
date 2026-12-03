@@ -1,0 +1,52 @@
+test/core/said.test.ts
+  s_92506c86bcef8d::t_29d9f3c5bfa7b2 88-89
+  s_92506c86bcef8d::t_3fc535dc53e036 80-87,90-99
+test/core/said-types.ts
+  s_92506c86bcef8d::t_cfc6ee867675f9 23-27
+test/core/schema.test.ts
+  s_92506c86bcef8d::t_41bea82b001c9f 1-65
+test/adapters/said-surfaces.test.ts
+  s_92506c86bcef8d::t_110ede448cebda 139-160
+CHANGELOG.md
+  s_92506c86bcef8d::t_46486bd55a2a87 196-198
+mod/hooks/core.js
+  s_92506c86bcef8d::t_0a7d09f52c7ba9 24,70-139,142,144-145,147-148,155,158,189,214,217,243-244,269,271,284,289,296,317,323,326,339-341,345,446,462,475-476,603,674,688-689,695,719,722,739,741-742,749,756,758-759,830,845,847,850,853-854,856,860,868,870,872,874,876,878-880,882,885,1077,1079,1081,1085,1125-1126,1144,1177,1184-1185,1188,1193,1213-1214,1247,1283,1455,1497,1499,1526,1555,1642,1667,1726,1731,1735-1740,1804,1889,1945,2019,2085,2149-2150,2280-2282,2312,2355,2375,2465,2483,2486,2511-2512,2588,2599,2610,2762-2763,2766,2799,2899,2901,2903,2966,3001,3021,3041,3062,3071-3072,3083,3095,3189,3206,3208-3209,3231,3271-3272,3414,4562-4563,4686-4687,4743,4767,4776-4777,4811,4823,4836-4837,4981,5076,5090,5092,5094,5223,5231
+mod/hooks/types/core/records.d.ts
+  s_92506c86bcef8d::t_d118869458f245 143-166
+mod/hooks/types/core/said.d.ts
+  s_92506c86bcef8d::t_f03cfca7e0d810 4-5,34-38
+src/adapters/terminal.ts
+  s_92506c86bcef8d::t_25ce3698ce9a39 197
+src/core/deliver.ts
+  s_92506c86bcef8d::t_dd9489705724a9 15
+src/core/index.ts
+  s_92506c86bcef8d::t_c0cc63a57e6799 20,64-65,156,195
+src/core/records.ts
+  s_92506c86bcef8d::t_255c2b93d81f55 91-113,115-150,152-154,158-162
+src/core/said.ts
+  s_92506c86bcef8d::t_5301dddee97dfb 9,38-42
+src/core/screen.ts
+  s_92506c86bcef8d::t_c375963168bd60 4,370
+test/core/brief.test.ts
+  s_92506c86bcef8d::t_45aeafab295f33 97
+test/core/check.test.ts
+  s_92506c86bcef8d::t_9de15ec439b4c7 65
+test/core/derive.test.ts
+  s_92506c86bcef8d::t_c776cdef8795d1 375,377-378,514,518-519
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "cbaa8f830fdd31ab545f9ca84f4d83fa59b2315e",
+  "prompts": {},
+  "sessions": {
+    "s_92506c86bcef8d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c6473c54-1d84-46bc-a39f-21c91d3abab8",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
