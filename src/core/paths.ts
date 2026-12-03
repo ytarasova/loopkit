@@ -7,8 +7,9 @@ import { noPath } from "./words";
 
 /** A stored id: `${kind[0]}-${base36 ms}-${n}-${two random base36}` (records.ts); the first records had no random part. */
 export const STORED = /\b[oiecjdu]-[a-z0-9]+-\d+(?:-[a-z0-9]{2})?\b/g;
-/** A path: 1, 1.12, 1.12.e20.k1, o1, o1.k1, d7, d7.k1. */
-export const PATH = /^(?:\d+|[od]\d+)(?:\.(?:\d+|[ejcku]\d+))*$/;
+/** A path: 1, 1.12, 1.12.e20.k1, o1, o1.k1, d7, d7.k1 (defined in records.ts, which checks references by it). */
+export { PATH } from "./records";
+import { PATH } from "./records";
 const LETTER = { evidence: "e", judgement: "j", close: "c", decision: "k", usage: "u" } as const;
 const LINE = /^d\d+$/;
 

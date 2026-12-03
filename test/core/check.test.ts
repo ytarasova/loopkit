@@ -342,7 +342,7 @@ test("usage: a withdrawal takes a cost back and is shown with who, why and when"
   expect(s.withdrawals).toEqual([{ id: w.id, corrects: bad.id, usd: 1302.32, by: "fixture-agent", byKind: "agent", why: "charged the session's earlier spend", at: w.at }]);
   expect(s.needsYou.join("\n")).not.toContain("A turn was charged");
   // An agent took it back: it counts at once and is listed under Decided by agents, with the command that overturns it.
-  const decided = "removes a $1,302.32 charge; why: charged the session's earlier spend; by fixture-agent, 1 Dec 00:00 (1.u3 about 1.u2); loopkit decide 1.u3 overturn --why <text>: overturning it charges $1,302.32 again";
+  const decided = "by fixture-agent: “removes a $1,302.32 charge”; why: “charged the session's earlier spend”; 1 Dec 00:00 (1.u3 about 1.u2)\n  - loopkit decide 1.u3 overturn --why <text>: overturning it charges $1,302.32 again";
   let md = await k.lk.report("md");
   expect(md.slice(md.indexOf("## Decided by agents"), md.indexOf("## Off course"))).toContain(decided);
   expect(md.slice(md.indexOf("## Decisions"), md.indexOf("## Numbers"))).toContain("(none)");   // shown once
@@ -350,10 +350,10 @@ test("usage: a withdrawal takes a cost back and is shown with who, why and when"
   expect(md).not.toContain("withdrawn");
   expect(await k.lk.report("summary")).toEndWith("- Cost: $2.00, model cost recorded, not counting $1,302.32 taken back by an agent");
   expect(JSON.parse(await k.lk.report("json")).withdrawals).toEqual(s.withdrawals.map(x => ({ ...x, id: "1.u3", corrects: "1.u2" })));   // the view the page is drawn from, in paths
-  expect(await k.lk.brief()).toContain(`- ${decided}`);
+  expect(await k.lk.brief()).toContain(`- ${decided.replace("\n  - ", "\n  ")}`);   // the brief indents the command without a dash
   // A person confirms it: it is a decision like any other, under Decisions in the report; no longer recent in the brief.
   await k.person.decide(w.id, "confirm", "read it");
-  const line = "Removed a $1,302.32 charge: charged the session's earlier spend — by fixture-agent, 1 Dec 00:00";
+  const line = "Removed a $1,302.32 charge: “charged the session's earlier spend” — by fixture-agent, 1 Dec 00:00";
   expect(await k.lk.brief()).not.toContain("$1,302.32");
   md = await k.lk.report("md");
   expect(md.slice(md.indexOf("## Decisions"), md.indexOf("## Numbers"))).toContain(line);
@@ -366,14 +366,14 @@ test("usage: a withdrawal as recorded before `why` takes the why of a decision a
   const bad = (await k.records()).at(-1)!;
   const item = (await k.store.focus()).item!;
   // As the record of the first correction is stored: a baselineUsd no code reads now, and no why.
-  await k.store.append(item, [{ kind: "usage", item, tokens: 0, costUsd: 0, baselineUsd: 30, corrects: bad.id, id: "u-old", at: "2026-12-01T01:00:00.000Z", by: { kind: "agent", name: "other", session: "s2" }, links: [] } as never]);
+  await k.store.append(item, [{ kind: "usage", item, tokens: 0, costUsd: 0, baselineUsd: 30, corrects: bad.id, id: "u-old-0", at: "2026-12-01T01:00:00.000Z", by: { kind: "agent", name: "other", session: "s2" }, links: [] } as never]);
   expect((await k.lk.state()).numbers.costUsd).toBe(30);   // no why yet: ignored
-  expect((await k.lk.state()).offCourse.map(o => o.text)).toContain(`usage u-old by other corrects ${bad.id}, which has no why: ignored`);
+  expect((await k.lk.state()).offCourse.map(o => o.text)).toContain(`usage u-old-0 by other corrects ${bad.id}, which has no why: ignored`);
   await k.lk.decide(bad.id, "withdrawn by a correcting usage record", "charged twice");
   const s = await k.lk.state();
   expect(s.numbers.costUsd).toBe(0);
-  expect(s.withdrawals).toMatchObject([{ id: "u-old", usd: 30, by: "other", why: "charged twice" }]);
-  expect(s.offCourse.map(o => o.text).join("\n")).not.toContain("u-old");
+  expect(s.withdrawals).toMatchObject([{ id: "u-old-0", usd: 30, by: "other", why: "charged twice" }]);
+  expect(s.offCourse.map(o => o.text).join("\n")).not.toContain("u-old-0");
 });
 test("usage: a corrects that names no usage record of the item, or one withdrawn already, is ignored and shown off course", async () => {
   const k = kit();
@@ -381,14 +381,14 @@ test("usage: a corrects that names no usage record of the item, or one withdrawn
   await k.lk.noteUsage({ tokens: 10, costUsd: 5 });
   const good = (await k.records()).at(-1)!;
   const item = (await k.store.focus()).item!;
-  await k.store.append(item, [{ kind: "usage", item: "another", tokens: 1, costUsd: 7, id: "u-far", at: "2026-12-01T01:00:00.000Z", by: { kind: "agent", name: "other" }, links: [] } as never]);
-  for (const corrects of ["u-nowhere", o.id, "u-far"]) await k.lk.noteUsage({ tokens: 0, costUsd: 0, corrects, why: "erase it" });
+  await k.store.append(item, [{ kind: "usage", item: "another", tokens: 1, costUsd: 7, id: "u-far-0", at: "2026-12-01T01:00:00.000Z", by: { kind: "agent", name: "other" }, links: [] } as never]);
+  for (const corrects of ["u-nowhere-0", o.id, "u-far-0"]) await k.lk.noteUsage({ tokens: 0, costUsd: 0, corrects, why: "erase it" });
   let s = await k.lk.state();
   expect(s.numbers.costUsd).toBe(12);
   expect(s.withdrawals).toEqual([]);
-  for (const id of ["u-nowhere", o.id, "u-far"])
+  for (const id of ["u-nowhere-0", o.id, "u-far-0"])
     expect(s.offCourse.map(x => x.text).filter(t => t.includes(`corrects ${id}, which names no usage record of this item: ignored`)).length).toBe(1);
-  expect(await k.lk.report("md")).toContain("corrects u-nowhere, which names no usage record of this item: ignored");
+  expect(await k.lk.report("md")).toContain("corrects u-nowhere-0, which names no usage record of this item: ignored");
   await k.lk.noteUsage({ tokens: 0, costUsd: 0, corrects: good.id, why: "first" });
   await k.lk.noteUsage({ tokens: 0, costUsd: 0, corrects: good.id, why: "second" });
   s = await k.lk.state();

@@ -93,7 +93,7 @@ test("brief: a part closed under the focus still shows the open iterations above
   const leaf = await k.lk.startIteration("leaf");
   const item = (await k.lk.focus()).item!;
   // A close the gate would refuse, written straight to the store: the walk goes past it to the root.
-  await k.store.append(item, [{ kind: "close", iteration: mid.id, as: "done", why: "mid built", id: "c-mid", at: "", by: { kind: "agent", name: "x" }, links: [mid.id] }]);
+  await k.store.append(item, [{ kind: "close", iteration: mid.id, as: "done", why: "mid built", id: "c-mid-0", at: "", by: { kind: "agent", name: "x" }, links: [mid.id] }]);
   const text = await k.lk.brief();
   expect(text).toContain("Focused: 1.1.1 leaf");
   expect(text).toContain("  under: 1 Ship the thing");

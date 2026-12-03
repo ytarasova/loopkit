@@ -1,4 +1,18 @@
 import { type Judgement } from "./records";
+/**
+ * The one builder of every `loopkit …` command a person may run or copy, on any surface (security review, Task 10c).
+ * Its words are code; each value put in it must be a checked token (a stored id, a path, a line's id, an outcome
+ * version o<n>, a full object hash), or there is no command: undefined. Record text never stands in a command; the
+ * `--why <text>` placeholder is never filled from records.
+ */
+export declare const run: (words: TemplateStringsArray, ...values: string[]) => string | undefined;
+/** A command in a sentence: the command, or the words that say its record text is malformed and there is none. */
+export declare const said: (command: string | undefined) => string;
+/**
+ * Text an agent or a person wrote, as loopkit shows it: in quotes, so it never reads as loopkit's own words, with
+ * control characters and line breaks made spaces. It is always shown on its own line, never beside a command.
+ */
+export declare const quoted: (text: string) => string;
 /** A status as shown: its word and its mark (with an ascii mark for terminals without the glyphs). */
 export type Shown = {
     word: string;
@@ -110,9 +124,9 @@ export type Undoes = {
 } | "line" | "none";
 export declare const overturnDoes: (e: Undoes) => string;
 /**
- * An agent's decision as Decided by agents lists it (owner, 2026-12-02): what was decided and why first; then who,
- * when and its path, with what it is about where the path does not say; then the command that overturns it and what
- * that undoes.
+ * An agent's decision as Decided by agents lists it (owner, 2026-12-02), on two lines: what was decided and why, in the
+ * agent's own words, quoted and marked as theirs, then when and its path; below, alone, the command that overturns it
+ * and what that undoes.
  */
 export declare const decidedByAgent: (d: {
     id: string;
@@ -123,8 +137,11 @@ export declare const decidedByAgent: (d: {
     at: string;
     effect: Undoes;
 }) => string;
-/** The one command that overturns a decision, or a cost taken back. */
-export declare const overturnCommand: (id: string) => string;
+/** The one command that overturns a decision, or a cost taken back; none for an id that is not a checked token. */
+export declare const overturnCommand: (id: string) => string | undefined;
+/** The command that approves an outcome version, and the one that starts an iteration under the root. */
+export declare const approveCommand: (version: string) => string | undefined;
+export declare const iterStartCommand: (root: string) => string | undefined;
 /** A cost an agent took back, as Decided by agents says what was decided. */
 export declare const removesCharge: (usd: string) => string;
 /** Why a close waits when the working blueprint is not accepted: its modules gave feedback only, and the command that accepts it. */
@@ -220,8 +237,7 @@ export declare const decisionLine: (d: {
 export declare const agentDecision: (id: string, by: string, about: string, what: string) => string;
 /** The subject a decision about the blueprint names; old records say "floor" (records.ts subjectOf reads it as this). */
 export declare const SUBJECT = "blueprint";
-/** The blueprint file changed since its modules last judged, for Needs you, with the command that answers it. */
-export declare const BLUEPRINT_CHANGED = "the blueprint changed; it takes effect once a person accepts it: loopkit decide blueprint <what> --why <text>";
+export declare const BLUEPRINT_CHANGED: string;
 /** What a person's decision about the blueprint says to accept a working blueprint: its hash, named. */
 export declare const acceptBlueprint: (hash: string) => string;
 /** What a working blueprint changes against the one in use, in one line. */
@@ -472,7 +488,7 @@ export declare const PAGE: {
     readonly open: "Open";
     readonly lastClosed: "Last closed";
     readonly lastJudged: "{status}. Last: {judge}, {said}";
-    readonly notJudged: "{status}. No judgement yet";
+    readonly notJudged: "{status}. Not judged yet";
     readonly closedDone: "Closed done {when}: {why}";
     readonly moreOpen: "{n} more open iterations are under What happened.";
     readonly onlyRoot: "Only the work item itself is open.";
@@ -717,7 +733,7 @@ export declare const VOCABULARY: {
         readonly open: "Open";
         readonly lastClosed: "Last closed";
         readonly lastJudged: "{status}. Last: {judge}, {said}";
-        readonly notJudged: "{status}. No judgement yet";
+        readonly notJudged: "{status}. Not judged yet";
         readonly closedDone: "Closed done {when}: {why}";
         readonly moreOpen: "{n} more open iterations are under What happened.";
         readonly onlyRoot: "Only the work item itself is open.";

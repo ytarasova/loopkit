@@ -1,5 +1,5 @@
 import { attention, BRIEF_CAPS, BRIEF_ORDER, CONTINUE, decidedIds, feedbackOf, placeOf } from "./brief";
-import { NO_VERDICT, NOT_ACCEPTED, KINDS, aboutPart, asFeedback, overturnCommand, overturnDoes, ago, hostSays, approved, closedAs, done, isDone, KIND, noPath, PLACE, plural, SHOW, TITLE, UNUSED, findings as findingsWord, LINE, MARK, needYou, NOT_VERIFIED, removedCharge, usd, VERIFIED, verified, VERIFYING, weight, when, withCause, reworkSaid, sinceFirst, costSaid } from "./words";
+import { approveCommand, iterStartCommand, quoted, said, NO_VERDICT, NOT_ACCEPTED, KINDS, aboutPart, asFeedback, overturnCommand, overturnDoes, ago, hostSays, approved, closedAs, done, isDone, KIND, noPath, PLACE, plural, SHOW, TITLE, UNUSED, findings as findingsWord, LINE, MARK, needYou, NOT_VERIFIED, removedCharge, usd, VERIFIED, verified, VERIFYING, weight, when, withCause, reworkSaid, sinceFirst, costSaid } from "./words";
 import type { Doctor } from "./connectors";
 import { facts, important, iterWord, judge, minor, saysWord, unpinned, type IterState, type LineState, type State, type Status } from "./derive";
 import { JUDGES } from "./module";
@@ -80,7 +80,7 @@ const doneWhen = (state: State): Block => ({ title: TITLE.done, rows: state.line
  * is the state's list, the one the status line counts; without one, only the approval.
  */
 export function outcomeScreen(o: Outcome, state?: State): Screen {
-  const approve = `loopkit item approve --version ${o.id}`;
+  const approve = said(approveCommand(o.id));
   const needs: Block[] = state ? [needsBlock(state, undefined)]
     : o.approved ? [] : [{ title: TITLE.needs, rows: [{ mark: "needs-you", text: "the owner approves this version from their own terminal", note: approve }] }];
   return {
@@ -90,7 +90,7 @@ export function outcomeScreen(o: Outcome, state?: State): Screen {
 }
 /** What needs the owner: the state's list, every Needs you shows, capped at `n`. */
 const needsBlock = (state: State, n: number | undefined): Block =>
-  ({ title: TITLE.needs, rows: cap(state.needsYou.map(text => ({ mark: "needs-you", text: one(text) })), n, "loopkit report") });
+  ({ title: TITLE.needs, rows: cap(state.needsYou.flatMap(text => text.split("\n").map((t, k): Row => k ? { mark: "info", text: one(t), depth: 1 } : { mark: "needs-you", text: one(t) })), n, "loopkit report") });
 
 /**
  * The iteration graph from the root down, each under its first parent; the others it is under named. The one walk: the
@@ -124,15 +124,15 @@ function sections(state: State, records: LkRecord[], focused: string | undefined
     ask: asked.length ? [{ title: TITLE.ask, rows: cap(asked.map(text => ({ text })), n("ask"), "loopkit item show") }] : [],
     done: [{ title: TITLE.done, rows: cap(doneWhen(state).rows, n("done"), "loopkit trace") }],
     needs: [needsBlock(state, n("needs"))],
-    agents: [{ title: TITLE.agents, rows: cap(state.agents.map(d => ({ mark: "info" as const, cols: [d.id], text: one(`${d.what}; why: ${d.why ?? "(none given)"}`),
-      note: [d.by, when(d.at), aboutPart(d.id, d.about).trim(), `${overturnCommand(d.id)}: ${overturnDoes(d.effect)}`].filter(Boolean).join(" · ") })), n("agents"), more) }],
+    agents: [{ title: TITLE.agents, rows: cap(state.agents.flatMap((d): Row[] => [{ mark: "info", cols: [d.id], text: one(`by ${d.by}: ${quoted(d.what)}; why: ${d.why === undefined ? "(none given)" : quoted(d.why)}`),
+      note: [when(d.at), aboutPart(d.id, d.about).trim()].filter(Boolean).join(" · ") }, { mark: "info", text: `${said(overturnCommand(d.id))}: ${overturnDoes(d.effect)}`, depth: 1 }]), n("agents"), more) }],   // the command alone on its own row
     offCourse: [{ title: TITLE.offCourse, rows: cap(state.offCourse.map(x => ({ mark: "findings", cols: [x.iteration],
       text: one(x.text.startsWith(`${x.iteration} `) ? x.text.slice(x.iteration.length + 1) : x.text) })), n("offCourse"), more) }],
     where: [{ title: TITLE.where, rows: [
       place.focused ? iter(place.focused, place.next === place.focused ? PLACE.focusedNext : PLACE.focused) : { mark: "info", text: "no iteration focused" },
       ...place.above.slice(0, n("under")).map(p => iter(p, PLACE.under)),
       ...(place.next === place.focused && place.next ? [] : [place.next ? iter(place.next, PLACE.next)
-        : { mark: "info" as const, text: `nothing planned; ${LINE["not-yet"].word}: ${place.short.join(", ") || "none"}`, note: `loopkit iter start <title> --parent ${place.root}` }]),
+        : { mark: "info" as const, text: `nothing planned; ${LINE["not-yet"].word}: ${place.short.join(", ") || "none"}`, note: said(iterStartCommand(place.root)) }]),
       ...cap(place.also.map(i => iter(i, PLACE.also)), n("also"), more)] }],
     findings: [{ title: TITLE.findings, rows: cap(findings.map(f => split(f.text, f.noVerdict ? "unchecked" : "findings")), n("findings"), more) }],
     unaccepted: [{ title: TITLE.unaccepted, rows: cap(feedbackOf(state, records).map(f => split(f.text, judgementMark(f.judgement))), n("unaccepted"), more) }],
@@ -143,7 +143,7 @@ function sections(state: State, records: LkRecord[], focused: string | undefined
       ...state.withdrawals.filter(w => (!capped || (pos.get(w.id) ?? -1) > seen) && !listed.has(w.id)).map(w => ({ at: pos.get(w.id) ?? -1,
         row: { mark: "info" as const, text: one(removedCharge(w)) } })),
       // The decision's path names what it is about when that is a record or a line; else the note says (aboutPart).
-      ...state.decisions.filter(d => !listed.has(d.id)).map(d => ({ at: pos.get(d.id) ?? -1, row: { mark: "info" as const, cols: [d.id], text: one(`${d.what}; why: ${d.why ?? "(none given)"}`),
+      ...state.decisions.filter(d => !listed.has(d.id)).map(d => ({ at: pos.get(d.id) ?? -1, row: { mark: "info" as const, cols: [d.id], text: one(`${quoted(d.what)}; why: ${d.why === undefined ? "(none given)" : quoted(d.why)}`),
         note: [d.by.name, aboutPart(d.id, d.about).trim()].filter(Boolean).join(" · ") } })),
     ].sort((a, b) => b.at - a.at).map(x => x.row), n("decisions"), more) }],
     recent: [{ title: TITLE.recent, rows: cap(recent.map(i => ({ mark: "delivered", cols: [i.iteration.id], text: i.iteration.title, note: one(i.closed!.why ?? "") })), n("recent"), "loopkit iter list") }],

@@ -96,7 +96,7 @@ test("report: shows in full what the brief caps, and each result names its recor
   const text = await k.lk.report("md");
   const agents = section(text, "## Decided by agents", "## Off course"), off = section(text, "## Off course", "## Progress");
   const verification = section(text, "## Verification", "## Decisions");
-  for (let i = 0; i < 12; i++) expect(agents).toContain(`(1.k${i + 1} about thing ${i});`);   // each shown once, there
+  for (let i = 0; i < 12; i++) expect(agents).toContain(`(1.k${i + 1} about thing ${i})\n`);   // each shown once, there
   for (let i = 0; i < 7; i++) expect(off).toContain(`extra ${i}`);
   for (let i = 0; i < 17; i++) expect(verification).toContain(`finding ${i}`);
   expect(j.id).not.toBe("1.1.j1");

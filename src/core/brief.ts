@@ -1,7 +1,7 @@
 import { important, iterWord, judge, lineWord, type IterState, type State } from "./derive";
 import { authorOf } from "./evidence";
 import { counts, findingsOf, rowName, type Evidence, type Judgement, type LkRecord } from "./records";
-import { NO_VERDICT, approved, closedAs, decidedByAgent, decisionLine, done, findings as findingsWord, isDone, LINE, NEEDS_OWNER, plainReason, removedCharge, TITLE, VERIFIED, weight, withCause, judgedMoving, authorInDoubt } from "./words";
+import { NO_VERDICT, iterStartCommand, said, approved, closedAs, decidedByAgent, decisionLine, done, findings as findingsWord, isDone, LINE, NEEDS_OWNER, plainReason, removedCharge, TITLE, VERIFIED, weight, withCause, judgedMoving, authorInDoubt } from "./words";
 
 /** One line, at most 240 characters. */
 const one = (s: string) => {
@@ -14,6 +14,9 @@ export const withdrew = removedCharge;
 /** The first n items as list lines, then how many more there are and the command that shows them. */
 const list = (items: string[], n: number, more: string) => !items.length ? ["(none)"]
   : [...items.slice(0, n).map(i => `- ${one(i)}`), ...(items.length > n ? [`- … ${items.length - n} more: ${more}`] : [])];
+/** The same, each item's second line (a command, or text quoted from a record) on its own line under it. */
+const nestedList = (items: string[], n: number, more: string) => !items.length ? ["(none)"]
+  : [...items.slice(0, n).flatMap(i => i.split("\n").map((s, k) => `${k ? "  " : "- "}${one(s)}`)), ...(items.length > n ? [`- … ${items.length - n} more: ${more}`] : [])];
 /** One plain line for a judgement that gave no verdict: who, and why without the module's own name in front. */
 const noVerdict = (j: Judgement, why: string) => `${j.iteration}: ${NO_VERDICT} from ${j.judge.kind === "model" ? (rowName(j) === "review" ? "the model review" : `the model review ${rowName(j)}`) : j.judge.kind === "person" ? `your ${rowName(j)}` : `check ${rowName(j)}`}: ${reason(j, why)}`;
 /** A judgement's finding as shown: in plain words, without the module's own name in front. */
@@ -108,7 +111,7 @@ export function brief(state: State, records: LkRecord[], focused?: string): stri
     ...(f ? [`Focused: ${label(f)}${f.closed ? `, ${closedAs(f.closed.as)}` : ""}`, ...above.slice(0, C.under).map(p => `  under: ${label(p)}`)]
       : ["Focused: no iteration"]),
     next ? `Next: ${label(next)}`
-      : `Next: nothing planned in the records. Lines ${LINE["not-yet"].word}: ${short.join(", ") || "none"}. Start one with \`loopkit iter start <title> --parent ${root}\`.`,
+      : `Next: nothing planned in the records. Lines ${LINE["not-yet"].word}: ${short.join(", ") || "none"}. Start one with \`${said(iterStartCommand(root))}\`.`,
     ...also.slice(0, C.also).map(i => `Also open: ${label(i)}`),
   ];
 
@@ -123,8 +126,8 @@ export function brief(state: State, records: LkRecord[], focused?: string): stri
   const sections: Record<typeof BRIEF_ORDER[number], string[]> = {
     ask: [`## ${TITLE.ask}`, ...asked.slice(0, C.ask).map(l => l.slice(0, 240)), ...(asked.length > C.ask ? ["… (loopkit item show)"] : [])],
     done: [`## ${TITLE.done}`, ...list(state.lines.map(l => `${l.line.id} ${l.line.text}: ${lineWord(l.status, l.cause)}`), C.done, "loopkit trace")],
-    needs: [`## ${NEEDS_OWNER}`, ...list(state.needsYou, C.needs, REPORT)],
-    agents: [`## ${TITLE.agents}, newest first`, ...list(agentLines(state), C.agents, REPORT)],
+    needs: [`## ${NEEDS_OWNER}`, ...nestedList(state.needsYou, C.needs, REPORT)],
+    agents: [`## ${TITLE.agents}, newest first`, ...nestedList(agentLines(state), C.agents, REPORT)],
     offCourse: [`## ${TITLE.offCourse}, newest first`, ...list(state.offCourse.slice(0, C.offCourse).map(x => x.text), C.offCourse, REPORT),
       ...(offIts ? [`- … ${state.offCourse.length - C.offCourse} more across ${offIts} iterations: ${REPORT}`] : [])],
     where: [`## ${TITLE.where}`, ...where],

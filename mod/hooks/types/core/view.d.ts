@@ -25,6 +25,7 @@ export type ViewEvidence = {
     author: Author;
     unpinned: boolean;
     provenance?: ViewProvenance;
+    copyable: boolean;
 };
 export type ViewJudgement = {
     id: string;

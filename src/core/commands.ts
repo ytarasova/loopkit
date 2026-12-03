@@ -5,7 +5,7 @@ import { doctorScreen, judgementsScreen, outcomeScreen, type Screen } from "./sc
 import { counts, findingsOf, type Judgement, type Outcome } from "./records";
 import { saysWord } from "./derive";
 import { STORED } from "./paths";
-import { asFeedback, closedAs, judgeName, PATH_WORD, UNUSED, VERIFIED, weight } from "./words";
+import { approveCommand, said, asFeedback, closedAs, judgeName, PATH_WORD, UNUSED, VERIFIED, weight } from "./words";
 
 const USAGE = `loopkit commands. A <${PATH_WORD.word}> is ${PATH_WORD.means}:
 1 the root, 1.2 a part, 1.2.e1 its evidence, o1 the outcome version, d1 a done-when line. Every prefix of a path opens.
@@ -70,7 +70,7 @@ function parse(argv: string[]) {
   return { words, flags };
 }
 
-const pending = (o: Outcome) => ({ text: show(o) + (o.approved ? "" : `\nthe owner approves this version from their own terminal: loopkit item approve --version ${o.id}`),
+const pending = (o: Outcome) => ({ text: show(o) + (o.approved ? "" : `\nthe owner approves this version from their own terminal: ${said(approveCommand(o.id))}`),
   code: 0, screen: outcomeScreen(o) });
 
 /** The command's name: one word, or two for item, iter and evidence. */

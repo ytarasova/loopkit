@@ -1,7 +1,7 @@
 import type { Here, Loopkit } from "../index";
 import { changed, current, firstLines, itemId, requirePerson, show, slug } from "../outcome";
 import { append, subjectOf, type Decision, type Iteration, type LkRecord, type Outcome, type Usage } from "../records";
-import { acceptBlueprint, SUBJECT } from "../words";
+import { acceptBlueprint, approveCommand, said, SUBJECT } from "../words";
 import { listed } from "./listed";
 
 export const outcome = listed("outcome", "keeps the ask and its done-when lines, version by version", ["store"]);
@@ -35,7 +35,7 @@ export function outcomeOps(h: Here): Pick<Loopkit, "newItem" | "outcome" | "appr
     async approve(version) {
       requirePerson(ports.actor);
       const o = await latest();
-      if (version === undefined) throw new Error(`${show(o)}\nread it, then approve this version: loopkit item approve --version ${o.id}`);
+      if (version === undefined) throw new Error(`${show(o)}\nread it, then approve this version: ${said(approveCommand(o.id))}`);
       version = named((await store.read(o.item)).records, version);
       if (version !== o.id) throw new Error(`the outcome changed: the current version is ${o.id}, not ${version}; read it with loopkit item show`);
       return o.approved ? o : nextVersion(records => {

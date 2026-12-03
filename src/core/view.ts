@@ -8,7 +8,8 @@ import { costSaid, done, outcomeName, SAFE, judgeName, left, overturnCommand, ov
 type Who = { kind: Actor["kind"]; name: string };
 export type ViewProvenance = ({ source: string } & Facts) | { source: string; note: string } | "unchecked";
 export type ViewEvidence = { id: string; iteration: string; at: string; by: Who; what: string; address: string; hash: string;
-  version?: string; note?: string; author: Author; unpinned: boolean; provenance?: ViewProvenance };
+  version?: string; note?: string; author: Author; unpinned: boolean; provenance?: ViewProvenance;
+  copyable: boolean };   // the hash is a full object id, so a person may copy it
 export type ViewJudgement = { id: string; iteration: string; at: string; by: Who; judge: { kind: Judgement["judge"]["kind"]; name: string };
   name: string;       // the judge as a person reads it (words.ts judgeName)
   status: Judgement["status"]; findings: string[]; extras: string[]; lines: Says[]; evidence: string[]; ms: number;
@@ -90,14 +91,14 @@ export function view(state: State, records: LkRecord[]): View {
       const p = provenanceOf(e.provenance);
       return { id: e.id, iteration: e.iteration, at: e.at, by: who(e.by), what: e.what, address: e.address, hash: e.hash,
         ...(e.version !== undefined && { version: e.version }), ...(e.why !== undefined && { note: e.why }),
-        author: authorOf(records, e), unpinned: unpinned(e), ...(p !== undefined && { provenance: p }) };
+        author: authorOf(records, e), unpinned: unpinned(e), ...(p !== undefined && { provenance: p }), copyable: SAFE.hash(e.hash) };
     }),
     decisions: state.decisions.map(d => ({ id: d.id, at: d.at, by: who(d.by), about: d.about, what: d.what, ...(d.why !== undefined && { why: d.why }), links: d.links })),
     withdrawals: state.withdrawals,
     usage: records.flatMap(r => r.kind === "usage" ? [{ id: r.id, at: r.at, by: who(r.by), tokens: r.tokens, costUsd: r.costUsd,
       ...(r.corrects !== undefined && { corrects: r.corrects }), ...(r.why !== undefined && { why: r.why }), withdrawn: withdrawn.has(r.id) }] : []),
     needsYou: state.needsYou, needs: state.needs, offCourse: state.offCourse, findings: state.findings, look,
-    agents: state.agents.map(d => ({ ...d, ...(SAFE.path(d.id) && { overturn: overturnCommand(d.id) }), does: overturnDoes(d.effect) })),   // a command only from a checked path
+    agents: state.agents.map(d => { const overturn = overturnCommand(d.id); return { ...d, ...(overturn && { overturn }), does: overturnDoes(d.effect) }; }),   // a command only from checked tokens
     numbers: {
       outcome: { delivered: n.delivered, total: n.total, label: done(n.delivered, n.total) },
       time: { hours: n.hours, ...(records.length && { from: records[0]!.at, to: new Date(Date.parse(records[0]!.at) + n.hours * 3600000).toISOString() }),

@@ -17,7 +17,7 @@ afterAll(removeTempRepos);
 const by = { kind: "agent", name: "fixture-agent" } as const;
 const decision = (id: string): LkRecord => ({ id, at: "2026-12-01T00:00:00Z", by, links: [], kind: "decision", about: "x", what: "y" });
 const evidence = (id: string, what: string, hash: string): Evidence =>
-  ({ id, at: "2026-12-01T00:00:00Z", by, links: [], kind: "evidence", iteration: "i-1", what, address: what, hash });
+  ({ id, at: "2026-12-01T00:00:00Z", by, links: [], kind: "evidence", iteration: "i-1-0", what, address: what, hash });
 
 describe("memory", () => {
   let s: Store;
@@ -36,24 +36,24 @@ test("git-refs: each reads only the items written since: a second call with no n
   const proc = bunProc(repo.cwd), reads: string[] = [];
   const counted = { run: (argv: string[], o?: { input?: string; timeoutMs?: number }) => (argv.join(" ").includes(":records.jsonl") && reads.push(argv.join(" ")), proc.run(argv, o)) };
   const s = gitRefsStore(counted);
-  await s.append("x", [decision("d-1")]); await s.append("y", [decision("d-2")]);
+  await s.append("x", [decision("d-1-0")]); await s.append("y", [decision("d-2-0")]);
   const ids = (rs: LkRecord[]) => rs.map(r => r.id);
   reads.length = 0;
-  expect(await s.each("k", ids)).toEqual([{ item: "x", value: ["d-1"] }, { item: "y", value: ["d-2"] }]);
+  expect(await s.each("k", ids)).toEqual([{ item: "x", value: ["d-1-0"] }, { item: "y", value: ["d-2-0"] }]);
   expect(reads.length).toBe(2);
   reads.length = 0;
-  expect(await gitRefsStore(counted).each("k", ids)).toEqual([{ item: "x", value: ["d-1"] }, { item: "y", value: ["d-2"] }]);   // a new instance: kept on disk
+  expect(await gitRefsStore(counted).each("k", ids)).toEqual([{ item: "x", value: ["d-1-0"] }, { item: "y", value: ["d-2-0"] }]);   // a new instance: kept on disk
   expect(reads).toEqual([]);
-  await s.append("y", [decision("d-3")]);
+  await s.append("y", [decision("d-3-0")]);
   reads.length = 0;
-  expect(await s.each("k", ids)).toEqual([{ item: "x", value: ["d-1"] }, { item: "y", value: ["d-2", "d-3"] }]);
+  expect(await s.each("k", ids)).toEqual([{ item: "x", value: ["d-1-0"] }, { item: "y", value: ["d-2-0", "d-3-0"] }]);
   expect(reads.length).toBe(1);   // y only
 });
 
 test("git-refs: each gives an item that cannot be read with why; the others still are", async () => {
   const repo = await tempRepo();
   const s = gitRefsStore(bunProc(repo.cwd));
-  await s.append("x", [decision("d-1")]);
+  await s.append("x", [decision("d-1-0")]);
   repo.sh("git update-ref refs/loopkit/items/broken HEAD");   // a commit with no records.jsonl
   const out = await s.each("k", rs => rs.length);
   expect(out.find(e => e.item === "x")).toEqual({ item: "x", value: 1 });
@@ -62,7 +62,7 @@ test("git-refs: each gives an item that cannot be read with why; the others stil
 
 test("git-refs: the working folder and the index are untouched by a write", async () => {
   const repo = await tempRepo();
-  await gitRefsStore(bunProc(repo.cwd)).append("x", [decision("d-1")]);
+  await gitRefsStore(bunProc(repo.cwd)).append("x", [decision("d-1-0")]);
   expect(repo.sh("git status --porcelain")).toBe("");
 });
 
@@ -71,8 +71,8 @@ test("git-refs: two writers at once both land", async () => {
   const wt = `${repo.cwd}-wt`;
   repo.sh(`git worktree add -q ${wt} -b other`);
   const a = gitRefsStore(bunProc(repo.cwd)), b = gitRefsStore(bunProc(wt));
-  await Promise.all([a.append("x", [decision("d-1")]), b.append("x", [decision("d-2")])]);
-  expect((await a.read("x")).records.map(r => r.id).sort()).toEqual(["d-1", "d-2"]);
+  await Promise.all([a.append("x", [decision("d-1-0")]), b.append("x", [decision("d-2-0")])]);
+  expect((await a.read("x")).records.map(r => r.id).sort()).toEqual(["d-1-0", "d-2-0"]);
 });
 
 test("git-refs: two worktrees keep two focuses and share the records", async () => {      // P19
@@ -84,21 +84,21 @@ test("git-refs: two worktrees keep two focuses and share the records", async () 
   await b.setFocus({ item: "x", iteration: "i-2" });
   expect(await a.focus()).toEqual({ item: "x", iteration: "i-1" });
   expect(await b.focus()).toEqual({ item: "x", iteration: "i-2" });
-  await a.append("x", [{ id: "d-1", at: "2026-12-01T00:00:00Z", by: { kind: "agent", name: "fixture-agent" }, links: [], kind: "decision", about: "x", what: "y" }]);
-  expect((await b.read("x")).records.map(r => r.id)).toEqual(["d-1"]);
+  await a.append("x", [{ id: "d-1-0", at: "2026-12-01T00:00:00Z", by: { kind: "agent", name: "fixture-agent" }, links: [], kind: "decision", about: "x", what: "y" }]);
+  expect((await b.read("x")).records.map(r => r.id)).toEqual(["d-1-0"]);
 });
 
 test("git-refs: an evidence blob with no version is reachable from the local evidence ref", async () => {
   const repo = await tempRepo();
   repo.write("a.md", "hello\n");
   const hash = repo.sh("git hash-object -w a.md");
-  await gitRefsStore(bunProc(repo.cwd)).append("x", [evidence("e-1", "file", hash)]);
+  await gitRefsStore(bunProc(repo.cwd)).append("x", [evidence("e-1-0", "file", hash)]);
   expect(repo.sh(`git cat-file -t refs/loopkit-local/evidence/x:${hash}`)).toBe("blob");
 });
 
 test("git-refs: a line that is not a record is skipped and counted", async () => {
   const repo = await tempRepo();
-  repo.write("records.jsonl", `${JSON.stringify(decision("d-1"))}\n{}\n`);
+  repo.write("records.jsonl", `${JSON.stringify(decision("d-1-0"))}\n{}\n`);
   const blob = repo.sh("git hash-object -w records.jsonl");
   const tree = repo.sh(`printf '100644 blob ${blob}\\trecords.jsonl\\n' | git mktree`);
   repo.sh(`git update-ref refs/loopkit/items/x $(git commit-tree ${tree} -m t)`);
@@ -110,7 +110,7 @@ test("git-refs: a line that is not a record is skipped and counted", async () =>
 test("git-refs: tree evidence is kept as a tree entry under the local evidence ref", async () => {
   const repo = await tempRepo();
   const hash = repo.sh("git write-tree");
-  await gitRefsStore(bunProc(repo.cwd)).append("x", [evidence("e-1", "tree", hash)]);
+  await gitRefsStore(bunProc(repo.cwd)).append("x", [evidence("e-1-0", "tree", hash)]);
   expect(repo.sh(`git cat-file -t refs/loopkit-local/evidence/x:${hash}`)).toBe("tree");
 });
 
@@ -118,9 +118,9 @@ test("git-refs: link evidence is skipped and the append succeeds", async () => {
   const repo = await tempRepo();
   const hash = "0123456789abcdef0123456789abcdef01234567";   // names no object
   const s = gitRefsStore(bunProc(repo.cwd));
-  await s.append("x", [evidence("e-1", "link", hash)]);
+  await s.append("x", [evidence("e-1-0", "link", hash)]);
   expect(repo.sh("git rev-parse -q --verify refs/loopkit-local/evidence/x || true")).toBe("");
-  expect((await s.read("x")).records.map(r => r.id)).toEqual(["e-1"]);
+  expect((await s.read("x")).records.map(r => r.id)).toEqual(["e-1-0"]);
 });
 
 // Every object reachable from a ref namespace, by id.
@@ -158,12 +158,12 @@ test("git-refs: moveSnapshots rebuilds an old item ref with every record, its co
     const t = repo.sh(`printf '100644 blob ${r}\\trecords.jsonl\\n040000 tree ${ev}\\tevidence\\n' | git mktree`);
     return repo.sh(`GIT_AUTHOR_DATE=${date} GIT_COMMITTER_DATE=${date} git commit-tree ${t} ${parent ? `-p ${parent}` : ""} -m 'loopkit: x'`);
   };
-  const one = `${JSON.stringify(evidence("e-1", "file", blob))}\n`, two = `${one}${JSON.stringify(decision("d-1"))}\n`;
+  const one = `${JSON.stringify(evidence("e-1-0", "file", blob))}\n`, two = `${one}${JSON.stringify(decision("d-1-0"))}\n`;
   const old = commit(two, commit(one, "", "2026-12-01T01:00:00Z"), "2026-12-01T02:00:00Z");
   repo.sh(`git update-ref refs/loopkit/items/x ${old}`);
   const proc = bunProc(repo.cwd);
   expect(await moveSnapshots(proc)).toEqual(["x"]);
-  expect((await gitRefsStore(proc).read("x")).records.map(r => r.id)).toEqual(["e-1", "d-1"]);
+  expect((await gitRefsStore(proc).read("x")).records.map(r => r.id)).toEqual(["e-1-0", "d-1-0"]);
   expect(repo.sh("git log --format='%aI %an' refs/loopkit/items/x").split("\n")).toEqual(["2026-12-01T02:00:00Z loopkit", "2026-12-01T01:00:00Z loopkit"]);
   expect(reachable(repo, "refs/loopkit").has(blob)).toBe(false);
   expect(repo.sh(`git rev-parse refs/loopkit-local/backup/x-${old}`)).toBe(old);
@@ -201,7 +201,7 @@ test("proc: a child that ignores TERM does not outlast the timeout", async () =>
 const LOOPKIT = "loopkit <loopkit@example.invalid>";
 test("git-refs: a store commit is by loopkit, not the repo's identity", async () => {
   const repo = await tempRepo();
-  await gitRefsStore(bunProc(repo.cwd)).append("x", [decision("d-1")]);
+  await gitRefsStore(bunProc(repo.cwd)).append("x", [decision("d-1-0")]);
   expect(repo.sh("git log -1 --format='%an <%ae>|%cn <%ce>' refs/loopkit/items/x")).toBe(`${LOOPKIT}|${LOOPKIT}`);
 });
 
@@ -209,7 +209,7 @@ test("git-refs: a store commit is by loopkit even with GIT_AUTHOR_* and GIT_COMM
   const repo = await tempRepo();
   const keys = ["GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL"] as const;
   for (const k of keys) process.env[k] = k.endsWith("NAME") ? "Real Person" : "real@person.test";
-  try { await gitRefsStore(bunProc(repo.cwd)).append("x", [decision("d-1")]); }
+  try { await gitRefsStore(bunProc(repo.cwd)).append("x", [decision("d-1-0")]); }
   finally { for (const k of keys) delete process.env[k]; }
   expect(repo.sh("git log -1 --format='%an <%ae>|%cn <%ce>' refs/loopkit/items/x")).toBe(`${LOOPKIT}|${LOOPKIT}`);
 });
@@ -233,8 +233,8 @@ test("git-refs: append works in a repo with no identity", async () => {
   repo.sh("git config --unset user.name && git config --unset user.email && git config user.useConfigOnly true");
   expect(() => repo.sh("git commit-tree $(git write-tree) -m t 2>/dev/null")).toThrow();   // the repo really has none
   const s = gitRefsStore(bunProc(repo.cwd));
-  await s.append("x", [decision("d-1")]);
-  expect((await s.read("x")).records.map(r => r.id)).toEqual(["d-1"]);
+  await s.append("x", [decision("d-1-0")]);
+  expect((await s.read("x")).records.map(r => r.id)).toEqual(["d-1-0"]);
 });
 
 test("git-refs: read and focus in a folder that is not a repo throw", async () => {

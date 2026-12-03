@@ -1,8 +1,25 @@
 // The words loopkit shows a person, in one place: the vocabulary of the concepts' Words table, its "Shown as" column.
 // The status line, the terminal screens, the md report and brief, the summary, the page (through the view) and the
 // mod read them here and nowhere else. A status is always a word with its mark beside it, never a mark alone.
-import { PATH } from "./paths";
-import { rowName, type Judgement } from "./records";
+
+import { ID, PATH, rowName, type Judgement } from "./records";
+
+/**
+ * The one builder of every `loopkit …` command a person may run or copy, on any surface (security review, Task 10c).
+ * Its words are code; each value put in it must be a checked token (a stored id, a path, a line's id, an outcome
+ * version o<n>, a full object hash), or there is no command: undefined. Record text never stands in a command; the
+ * `--why <text>` placeholder is never filled from records.
+ */
+export const run = (words: TemplateStringsArray, ...values: string[]): string | undefined =>
+  values.every(v => ID.test(v) || PATH.test(v) || /^o\d+$/.test(v) || /^[0-9a-f]{40}$|^[0-9a-f]{64}$/.test(v))
+    ? words.reduce((out, w, i) => out + w + (values[i] ?? ""), "") : undefined;
+/** A command in a sentence: the command, or the words that say its record text is malformed and there is none. */
+export const said = (command: string | undefined) => command ?? MALFORMED;
+/**
+ * Text an agent or a person wrote, as loopkit shows it: in quotes, so it never reads as loopkit's own words, with
+ * control characters and line breaks made spaces. It is always shown on its own line, never beside a command.
+ */
+export const quoted = (text: string) => `“${text.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, " ").replace(/\s+/g, " ").trim()}”`;
 
 /** A status as shown: its word and its mark (with an ascii mark for terminals without the glyphs). */
 export type Shown = { word: string; mark: string; ascii: string };
@@ -95,19 +112,25 @@ export const overturnDoes = (e: Undoes) => typeof e === "object"
 /** What a person does instead when an overturn undoes nothing, said after the command. */
 const instead = (e: Undoes) => e === "line" ? "; to undo it, change the line back with loopkit item change" : "";
 /**
- * An agent's decision as Decided by agents lists it (owner, 2026-12-02): what was decided and why first; then who,
- * when and its path, with what it is about where the path does not say; then the command that overturns it and what
- * that undoes.
+ * An agent's decision as Decided by agents lists it (owner, 2026-12-02), on two lines: what was decided and why, in the
+ * agent's own words, quoted and marked as theirs, then when and its path; below, alone, the command that overturns it
+ * and what that undoes.
  */
 export const decidedByAgent = (d: { id: string; about: string; what: string; why?: string; by: string; at: string; effect: Undoes }) =>
-  `${d.what}; why: ${d.why ?? "(none given)"}; by ${d.by}, ${when(d.at)} (${d.id}${aboutPart(d.id, d.about)}); ${overturnCommand(d.id)}: ${overturnDoes(d.effect)}${instead(d.effect)}`;
-/** The one command that overturns a decision, or a cost taken back. */
-export const overturnCommand = (id: string) => `loopkit decide ${id} ${OVERTURN} --why <text>`;
+  `by ${d.by}: ${quoted(d.what)}; why: ${d.why === undefined ? "(none given)" : quoted(d.why)}; ${when(d.at)} (${d.id}${aboutPart(d.id, d.about)})\n`
+  + `${said(overturnCommand(d.id))}: ${overturnDoes(d.effect)}${instead(d.effect)}`;
+/** The one command that overturns a decision, or a cost taken back; none for an id that is not a checked token. */
+export const overturnCommand = (id: string) => run`loopkit decide ${id} overturn --why <text>`;
+/** The command that approves an outcome version, and the one that starts an iteration under the root. */
+export const approveCommand = (version: string) => run`loopkit item approve --version ${version}`;
+export const iterStartCommand = (root: string) => run`loopkit iter start <title> --parent ${root}`;
 /** A cost an agent took back, as Decided by agents says what was decided. */
 export const removesCharge = (usd: string) => `removes a ${usd} charge`;
 /** Why a close waits when the working blueprint is not accepted: its modules gave feedback only, and the command that accepts it. */
-export const blueprintToAccept = (hash: string) =>
-  `the working blueprint is ${NOT_ACCEPTED}, so its modules gave feedback that counts for nothing here; a person accepts it: loopkit decide ${SUBJECT} ${acceptBlueprint(hash)} --why <text>`;
+export const blueprintToAccept = (hash: string) => {
+  const accept = run`loopkit decide blueprint accept:${hash} --why <text>`;
+  return `the working blueprint is ${NOT_ACCEPTED}, so its modules gave feedback that counts for nothing here; a person accepts it: ${said(accept)}`;
+};
 /** Who wrote the work, as doctor says it: each count, what conflicting and unknown mean, and the provenance source it read (`source`). */
 export const authorship = (c: { agent: number; human: number; conflict: number; none: number }, source = "the provenance source") =>
   `lines written: by agents ${c.agent}, by people ${c.human}; conflicting ${c.conflict} (${source} says a person wrote them, loopkit's records say an agent); unknown ${c.none} (no author recorded)`;
@@ -164,15 +187,17 @@ export const left = (ms: number) => {
 /** A done-when line only a person's judgement delivers, as the outcome shows it. */
 export const NEEDS_PERSON = "needs a person";
 /** A line a model says is delivered that only a person's judgement delivers, for Needs you, with the command that answers it. */
-export const waitsOnPerson = (line: string, text: string) =>
-  `${line} waits on a person: a model's review says delivered, and only a person's delivers it (loopkit review --person --delivered ${line}): ${text}`;
+export const waitsOnPerson = (line: string, text: string) => {
+  const deliver = run`loopkit review --person --delivered ${line}`;
+  return `${line} waits on a person: a model's review says delivered, and only a person's delivers it: ${said(deliver)}\n${line} reads: ${quoted(text)}`;
+};
 /** Dollars as a person reads them: "$1,302.32". */
 export const usd = (n: number) => `$${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 /** A record's time as a person reads it, in UTC: "2 Dec 01:31". */
 export const when = (at: string) => { const d = new Date(at); return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.toISOString().slice(11, 16)}`; };
 /** A removed charge in plain words: the charge, why, by whom, when. */
-export const removedCharge = (w: { usd: number; why: string; by: string; at: string }) => `Removed a ${usd(w.usd)} charge: ${w.why} — by ${w.by}, ${when(w.at)}`;
+export const removedCharge = (w: { usd: number; why: string; by: string; at: string }) => `Removed a ${usd(w.usd)} charge: ${quoted(w.why)} — by ${w.by}, ${when(w.at)}`;
 /** A turn charged over the limit, for Needs you. */
 export const overLimit = (charged: number, limit: number) => `A turn was charged ${usd(charged)} — more than the ${usd(limit)} limit; check it`;
 /**
@@ -182,19 +207,22 @@ export const overLimit = (charged: number, limit: number) => `A turn was charged
 export const aboutPart = (id: string, about: string) => id.startsWith(`${about}.`) ? "" : ` about ${about}`;
 /** A decision as the brief and the report list it: its path, what it is about where the path does not say, why, by whom. */
 export const decisionLine = (d: { id: string; about: string; what: string; why?: string; by: { name: string } }) =>
-  `${d.id}${aboutPart(d.id, d.about)}: ${d.what}; why: ${d.why ?? "(none given)"} (by ${d.by.name})`;
+  `${d.id}${aboutPart(d.id, d.about)}: ${quoted(d.what)}; why: ${d.why === undefined ? "(none given)" : quoted(d.why)} (by ${d.by.name})`;   // their words, quoted
 /**
  * A decision about a standing subject (the blueprint, the store, who is a person, who approves) by anyone but a person,
  * for Needs you: the command the owner answers it with comes before its text, which may be cut. One that accepts the
  * blueprint is answered by the command that accepts it: confirming the decision would accept nothing.
  */
-export const agentDecision = (id: string, by: string, about: string, what: string) =>
-  `decision ${id} by ${by}${aboutPart(id, about)}, for the owner to confirm or overturn (${about === SUBJECT && what.startsWith(acceptBlueprint("")) && SAFE.hash(what.slice(acceptBlueprint("").length))
-    ? `loopkit decide ${SUBJECT} ${what} --why <text>` : SAFE.path(id) ? `loopkit decide ${id} confirm --why <text>` : MALFORMED}): ${what}`;
+export const agentDecision = (id: string, by: string, about: string, what: string) => {
+  const hash = about === SUBJECT && what.startsWith(acceptBlueprint("")) ? what.slice(acceptBlueprint("").length) : undefined;
+  const answer = (hash !== undefined ? run`loopkit decide blueprint accept:${hash} --why <text>` : undefined) ?? run`loopkit decide ${id} confirm --why <text>`;
+  return `decision ${id} by ${by}${aboutPart(id, about)}, for the owner to confirm or overturn: ${said(answer)}\nby ${by}: ${quoted(what)}`;
+};
 /** The subject a decision about the blueprint names; old records say "floor" (records.ts subjectOf reads it as this). */
 export const SUBJECT = "blueprint";
 /** The blueprint file changed since its modules last judged, for Needs you, with the command that answers it. */
-export const BLUEPRINT_CHANGED = `the blueprint changed; it takes effect once a person accepts it: loopkit decide ${SUBJECT} <what> --why <text>`;
+const ACCEPT_WHAT = run`loopkit decide blueprint <what> --why <text>`;
+export const BLUEPRINT_CHANGED = `the blueprint changed; it takes effect once a person accepts it: ${ACCEPT_WHAT}`;
 /** What a person's decision about the blueprint says to accept a working blueprint: its hash, named. */
 export const acceptBlueprint = (hash: string) => `accept:${hash}`;
 /** What a working blueprint changes against the one in use, in one line. */
@@ -208,15 +236,17 @@ export const blueprintChange = (added: string[], dropped: string[], changed: str
 export const LOST_JUDGES = { accepted: "an earlier accepted blueprint", base: "the base's blueprint", none: "no blueprint" } as const;
 /** An accepted blueprint that cannot be read any more, for Needs you: what judges instead, until a person accepts again. */
 export const blueprintLost = (hash: string, judges: (typeof LOST_JUDGES)[keyof typeof LOST_JUDGES]) =>
-  `the blueprint a person accepted last (hash ${hash}) cannot be read any more, so ${judges} judges; a person accepts the blueprint to use: loopkit decide ${SUBJECT} accept:<hash> --why <text>`;
+  `the blueprint a person accepted last (hash ${hash}) cannot be read any more, so ${judges} judges; a person accepts the blueprint to use: ${ACCEPT_ANY}`;
 /** Where the blueprint in use was accepted: its work item and the decision's path there. */
 export const acceptedAt = (a: { item: string; path: string }) => `accepted in ${a.item} as ${a.path}`;
 /**
  * A working blueprint that is not the blueprint in use, for Needs you: the command that accepts it (by its hash) first,
  * since a line may be cut; then what its modules do until then, what it changes, and where the one in use was accepted.
  */
-export const blueprintDiffers = (what: string, hash: string, accepted?: { item: string; path: string }) =>
-  `the working blueprint differs from the blueprint in use; a person accepts it with loopkit decide ${SUBJECT} ${acceptBlueprint(hash)} --why <text>; until then its modules give feedback and count for nothing (${what}${accepted ? `; the one in use was ${acceptedAt(accepted)}` : ""})`;
+export const blueprintDiffers = (what: string, hash: string, accepted?: { item: string; path: string }) => {
+  const accept = run`loopkit decide blueprint accept:${hash} --why <text>`;
+  return `the working blueprint differs from the blueprint in use; a person accepts it with ${said(accept)}; until then its modules give feedback and count for nothing (${what}${accepted ? `; the one in use was ${acceptedAt(accepted)}` : ""})`;
+};
 /** Where the blueprint in use comes from, as doctor says it, with what the base is (`base`, the adapter's words). */
 export const blueprintFrom = (u: { from: "base" | "accepted" | "none"; config: { hash: string } | null; differs?: { hash: string }; lost?: string;
   accepted?: { item: string; path: string }; unread?: string[] }, base?: string) =>
@@ -303,9 +333,9 @@ export const SAFE = {
 /** Said of a Needs you item whose record text fails those checks: it has no command, and why. */
 export const MALFORMED = "its text is malformed, so there is no command to copy; read it, then answer it from your own terminal";
 /** The command that accepts a blueprint by its hash; none for a hash that is not a full object id. */
-const ACCEPT = (hash: string) => SAFE.hash(hash) ? `loopkit decide ${SUBJECT} ${acceptBlueprint(hash)} --why <text>` : undefined;
+const ACCEPT = (hash: string) => SAFE.hash(hash) ? run`loopkit decide blueprint accept:${hash} --why <text>` : undefined;
 /** The same command with the hash left for the person to fill, said in a why, never copied. */
-const ACCEPT_ANY = `loopkit decide ${SUBJECT} ${acceptBlueprint("<hash>")} --why <text>`;
+const ACCEPT_ANY = run`loopkit decide blueprint accept:<hash> --why <text>`;
 /** A Needs you item's command, only when every token in it checked out; else its why says so. */
 const withCommand = (n: Omit<Need, "command">, command: string | undefined): Need =>
   command ? { ...n, command } : { ...n, why: `${n.why}; ${MALFORMED}` };
@@ -313,21 +343,23 @@ const withCommand = (n: Omit<Need, "command">, command: string | undefined): Nee
 export const shortHash = (h: string) => h.length > 12 ? `${h.slice(0, 4)}…${h.slice(-4)}` : h;
 /** Each kind of Needs you item, in fields and as its sentence. */
 export const NEED = {
-  approve: (version: string): Need => withCommand({ kind: "approve", what: `Approve ${outcomeName(version)}`,
-    why: "done is judged against an approved outcome; only a person approves it, an agent cannot", path: version,
-    text: `the outcome is not approved (version ${version}): the owner runs loopkit item approve --version ${version}; an agent cannot` },
-    SAFE.version(version) ? `loopkit item approve --version ${version}` : undefined),
-  person: (line: string, text: string): Need => withCommand({ kind: "review", what: `Review ${line} yourself: ${text}`,
+  approve: (version: string): Need => {
+    const approve = run`loopkit item approve --version ${version}`;
+    return withCommand({ kind: "approve", what: `Approve ${outcomeName(version)}`,
+      why: "done is judged against an approved outcome; only a person approves it, an agent cannot", path: version,
+      text: `the outcome is not approved (version ${version}): the owner runs ${said(approve)}; an agent cannot` }, approve);
+  },
+  person: (line: string, text: string): Need => withCommand({ kind: "review", what: `Review ${line} yourself: ${quoted(text)}`,
     why: "a model's review says it is delivered; only a person's review delivers this line", path: line, text: waitsOnPerson(line, text) },
-    SAFE.path(line) ? `loopkit review --person --delivered ${line}` : undefined),
+    run`loopkit review --person --delivered ${line}`),
   decision: (id: string, by: string, about: string, what: string): Need => {
     const hash = about === SUBJECT && what.startsWith(acceptBlueprint("")) ? what.slice(acceptBlueprint("").length) : undefined;
     return hash !== undefined
       ? withCommand({ kind: "blueprint", what: `Accept the blueprint (hash ${shortHash(hash)})`, why: `${by} decided to accept it (${id}); only a person accepts the blueprint`,
-        path: id, text: agentDecision(id, by, about, what) }, SAFE.path(id) ? ACCEPT(hash) : undefined)
-      : withCommand({ kind: "decision", what: `Confirm or overturn ${by}'s decision about ${about}: ${what}`,
+        path: id, text: agentDecision(id, by, about, what) }, run`${id}` && ACCEPT(hash))
+      : withCommand({ kind: "decision", what: `Confirm or overturn ${by}'s decision about ${about}: ${quoted(what)}`,
         why: `a decision about the ${about} waits on a person; one by ${by} decides nothing there`, path: id, text: agentDecision(id, by, about, what) },
-        SAFE.path(id) ? `loopkit decide ${id} confirm --why <text>` : undefined);
+        run`loopkit decide ${id} confirm --why <text>`);
   },
   lost: (hash: string, judges: (typeof LOST_JUDGES)[keyof typeof LOST_JUDGES]): Need => ({ kind: "blueprint", what: `Accept a blueprint: the one accepted last (hash ${shortHash(hash)}) cannot be read`,
     why: `until a person accepts one, ${judges} judges; accept the blueprint to use by its hash: ${ACCEPT_ANY}`, text: blueprintLost(hash, judges) }),
@@ -372,7 +404,7 @@ export const PAGE = {
   timeLeft: "Time left", etaSub: "For the work agents can do now", noEta: "No estimate yet", cost: "Cost", time: "Time", rework: "Rework",
   agentsSub: "These already count toward done. Overturn any of them with one command.", noAgents: "No agent decision is waiting to be looked at.",
   overturn: "Overturn", decidedBy: "By {by}, {when}", about: "about {about}", why: "Why: {why}",
-  open: "Open", lastClosed: "Last closed", lastJudged: "{status}. Last: {judge}, {said}", notJudged: "{status}. No judgement yet",
+  open: "Open", lastClosed: "Last closed", lastJudged: "{status}. Last: {judge}, {said}", notJudged: "{status}. Not judged yet",
   closedDone: "Closed done {when}: {why}", moreOpen: "{n} more open iterations are under What happened.", onlyRoot: "Only the work item itself is open.",
   happened: "What happened", happenedSub: "{iterations} over {time}; {judgements}, {sent} of them sent work back.",
   legendIteration: "Iteration, open to closed", legendClean: "Verified ({n})", legendFindings: "With findings ({n})", legendCost: "Model cost, running total",

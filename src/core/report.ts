@@ -11,6 +11,8 @@ export type ReportFormat = "md" | "summary" | "json";
 
 const one = (text: string) => text.replace(/\s*\n\s*/g, " / ");
 const flat = (xs: string[]): Item[] => xs.map(text => ({ text: one(text), depth: 0 }));
+/** Items whose second line (a command, or text quoted from a record) goes on its own line, under the first. */
+const nested = (xs: string[]): Item[] => xs.flatMap(text => text.split("\n").map((t, k) => ({ text: one(t), depth: k ? 1 : 0 })));
 /** At most 240 characters, as the summary prints each line. */
 const short = (t: string) => t.length > 240 ? `${t.slice(0, 239)}…` : t;
 
@@ -25,8 +27,8 @@ function sections(state: State, records: LkRecord[]): Section[] {
     { title: `Outcomes: ${done(n.delivered, n.total)}`, quote: o.ask,
       items: flat([`item ${o.item}, outcome version ${o.id}, ${approved(o.approved)}`,
         ...state.lines.map(l => `${l.line.id} ${l.line.text}: ${lineWord(l.status, l.cause)}`)]) },
-    { title: TITLE.needs, items: flat(state.needsYou) },
-    { title: `${TITLE.agents}, newest first`, items: flat(agentLines(state)) },
+    { title: TITLE.needs, items: nested(state.needsYou) },
+    { title: `${TITLE.agents}, newest first`, items: nested(agentLines(state)) },
     { title: `${TITLE.offCourse}, newest first`, items: flat(state.offCourse.map(x => x.text)) },
     { title: TITLE.progress, items: progress(state).map(r => ({ text: one(`${r.cols![0]} ${r.text}: ${r.note}`), depth: r.depth ?? 0 })) },
     // Each result down to its record and the addresses of its evidence; open findings, the feedback of a working

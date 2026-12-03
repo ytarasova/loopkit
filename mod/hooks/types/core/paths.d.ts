@@ -1,8 +1,8 @@
 import type { LkRecord } from "./records";
 /** A stored id: `${kind[0]}-${base36 ms}-${n}-${two random base36}` (records.ts); the first records had no random part. */
 export declare const STORED: RegExp;
-/** A path: 1, 1.12, 1.12.e20.k1, o1, o1.k1, d7, d7.k1. */
-export declare const PATH: RegExp;
+/** A path: 1, 1.12, 1.12.e20.k1, o1, o1.k1, d7, d7.k1 (defined in records.ts, which checks references by it). */
+export { PATH } from "./records";
 /**
  * Each record's path, by its stored id. A join is numbered under its first parent; a decision under what its `about`
  * names (a record or a done-when line), else under the root; usage under the root. A record whose parent has no path

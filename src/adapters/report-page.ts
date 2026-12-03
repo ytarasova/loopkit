@@ -547,7 +547,7 @@ function agentsCard() {
   var list = more(V.agents, 2, function (xs) {
     return xs.map(function (a) {
       return h("div", { "class": "agent" },
-        clamp(cap(a.what), 2, { "class": "what" }), a.why ? clamp(fill(P.why, { why: a.why }), 2, { "class": "why" }) : null,
+        clamp("\u201c" + a.what + "\u201d", 2, { "class": "what" }), a.why ? clamp(fill(P.why, { why: "\u201c" + a.why + "\u201d" }), 2, { "class": "why" }) : null,   // the agent's own words, quoted
         h("div", { "class": "meta" }, fill(P.decidedBy, { by: a.by, when: when(a.at) }) + ", ", link(a.id),
           a.about && a.id.indexOf(a.about + ".") !== 0 ? [", ", say(P.about, { about: named(a.about) })] : null),
         h("div", { "class": "overturn" }, a.overturn ? copyBtn(a.overturn, P.overturn) : null, h("span", { "class": "does" }, cap(a.does) + ".")));
@@ -704,7 +704,7 @@ function sep(xs) { return xs.reduce(function (acc, x, k) { return acc.concat(k ?
 function evItem(e) {
   return h("div", { "class": "ev" }, h("div", { style: "min-width:0" },
     h("div", { "class": "inline" }, link(e.id), h("span", { "class": "muted" }, e.what), token(e.hash)),
-    h("div", { "class": "note clamp1" }, e.what === "tree" ? e.note || P.workingTree : e.note || e.address)), copyBtn(e.hash));
+    h("div", { "class": "note clamp1" }, e.what === "tree" ? e.note || P.workingTree : e.note || e.address)), e.copyable ? copyBtn(e.hash) : null);
 }
 function jCard(j, line) {
   var says = line ? j.lines.filter(function (x) { return x.id === line; })[0] : null;
@@ -769,7 +769,7 @@ var VIEW = {
     var prov = !p || p === "unchecked" ? "" : p.ranges ? p.source + ": " + fill(X.linesBy, { agent: plural(p.ranges.reduce(function (a, r) { return a + r.count; }, 0), "line"), people: plural(p.humans, "person", "people") }) : p.source + ": " + p.note;
     return { kind: cap(W.kind.evidence), title: e.note || (e.what === "tree" ? P.workingTree : e.address),
       body: [kv([[K.kind, e.what], [K.address, h("span", { title: e.address }, e.what === "tree" ? P.workingTree : e.address)],
-        [K.version, h("span", { "class": "inline" }, token(e.hash), copyBtn(e.hash))], [K.iteration, [link(e.iteration), " " + (I[e.iteration] ? I[e.iteration].title : "")]],
+        [K.version, h("span", { "class": "inline" }, token(e.hash), e.copyable ? copyBtn(e.hash) : null)], [K.iteration, [link(e.iteration), " " + (I[e.iteration] ? I[e.iteration].title : "")]],
         [K.added, fill(X.openedBy, { when: when(e.at), who: e.by.name })], [K.note, e.note || ""],
         [K.wrote, e.author === "conflict" ? X.authorConflict : e.author === "none" ? "" : e.author], [K.provenance, prov], [K.moving, e.unpinned ? X.movingWhy : ""]]),
       p && p.ranges && p.ranges.length ? [h("h4", null, X.byFile), byFile(p.ranges).map(function (r) { return h("div", { "class": "ev" }, h("span", { "class": "clamp1", title: r[0] }, r[0]), h("span", { "class": "muted" }, plural(r[1], "line"))); })] : null,

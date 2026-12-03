@@ -1,5 +1,7 @@
 import type { Finding, JudgeKind } from "./module";
 import type { Ports } from "./ports";
+/** A path: 1, 1.12, 1.12.e20.k1, o1, o1.k1, d7, d7.k1 (paths.ts derives them; defined here, where records are checked). */
+export const PATH = /^(?:\d+|[od]\d+)(?:\.(?:\d+|[ejcku]\d+))*$/;
 
 export type Actor = { kind: "agent" | "person" | "loopkit"; name: string; model?: string; session?: string };
 type Base = { id: string; at: string; by: Actor; why?: string; links: string[] };
@@ -67,16 +69,40 @@ export type LkRecord = Outcome | Iteration | Close | Evidence | Judgement | Deci
 
 const kinds = ["outcome", "iteration", "close", "evidence", "judgement", "decision", "usage"];
 
-/** Has id, at, by, links[] and a known kind; a usage record's tokens, costUsd, corrects and why are of their types. */
+/** A stored id as newId makes it, whole; the first records had no random part. */
+export const ID = /^[oiecjdu]-[a-z0-9]+-\d+(?:-[a-z0-9]{2})?$/;
+/** A done-when line's id, and a work item's id (slug(ask)-<4 base36>, or a slug given with --id). */
+const LINE_ID = /^d\d+$/, ITEM = /^[a-z0-9][a-z0-9-]{0,63}$/;
+/** What a decision may be about besides a record or a line: a subject in words, with no shell or control character. */
+const SUBJECT_WORDS = /^[A-Za-z0-9][A-Za-z0-9 ._'-]{0,79}$/;
+/** A reference to a record: its stored id, a path, or a done-when line. */
+const ref = (x: unknown) => typeof x === "string" && (ID.test(x) || PATH.test(x) || LINE_ID.test(x));
+const refs = (x: unknown) => Array.isArray(x) && x.every(ref);
+const opt = (x: unknown, ok: (y: unknown) => boolean) => x === undefined || ok(x);
+/**
+ * Has an id of newId's shape, at, by, links[] and a known kind, and every field that names another record names it by
+ * a known id shape, a path or a line (a decision's `about` may also be a subject in words): no text an agent forged
+ * into an id reaches any surface (security review, Task 10c). A usage record's tokens, costUsd, corrects and why are of
+ * their types. A record that fails is unreadable: skipped and counted, which Needs you shows.
+ */
 export function isRecord(x: unknown): x is LkRecord {
   const r = x as Record<string, unknown> | null;
   if (typeof r !== "object" || r === null) return false;
   const by = r.by as Record<string, unknown> | null;
-  return typeof r.id === "string" && typeof r.at === "string" && Array.isArray(r.links)
+  const base = typeof r.id === "string" && ID.test(r.id) && typeof r.at === "string" && refs(r.links)
     && typeof by === "object" && by !== null && typeof by.name === "string"
-    && typeof r.kind === "string" && kinds.includes(r.kind)
-    && (r.kind !== "usage" || (typeof r.tokens === "number" && typeof r.costUsd === "number"
-      && ["undefined", "string"].includes(typeof r.corrects) && ["undefined", "string"].includes(typeof r.why)));
+    && typeof r.kind === "string" && kinds.includes(r.kind);
+  if (!base) return false;
+  switch (r.kind) {
+    case "outcome": return typeof r.item === "string" && ITEM.test(r.item) && Array.isArray(r.lines)
+      && r.lines.every(l => typeof l === "object" && l !== null && LINE_ID.test(String((l as Line).id)) && ref((l as Line).set));
+    case "iteration": return typeof r.item === "string" && ITEM.test(r.item) && refs(r.parents) && opt(r.alternativeTo, ref);
+    case "close": case "evidence": return ref(r.iteration);
+    case "judgement": return ref(r.iteration) && refs(r.evidence) && Array.isArray(r.lines) && r.lines.every(l => typeof l === "object" && l !== null && LINE_ID.test(String((l as Says).id)));
+    case "decision": return typeof r.about === "string" && (ref(r.about) || SUBJECT_WORDS.test(r.about));
+    default: return typeof r.tokens === "number" && typeof r.costUsd === "number" && typeof r.item === "string" && ITEM.test(r.item)
+      && opt(r.corrects, ref) && ["undefined", "string"].includes(typeof r.why);
+  }
 }
 
 /**

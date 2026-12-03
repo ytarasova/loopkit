@@ -300,13 +300,13 @@ test("iter close: a close that loses a race with a second writer is refused, and
   const { createLoopkit } = await import("../../src/core/index");
   const racing = { ...k.store, async append(item: string, rs: Parameters<typeof k.store.append>[1]) {
     const c = rs.find(r => r.kind === "close");
-    if (c) await k.store.append(item, [{ ...c, id: "c-first", why: "the other writer" }]);
+    if (c) await k.store.append(item, [{ ...c, id: "c-first-0", why: "the other writer" }]);
     return k.store.append(item, rs);
   } };
   const lk = createLoopkit({ store: racing, artifacts: k.artifacts, proc: k.proc, model: { ask: async () => ({ text: "" }) },
     now: () => new Date(), actor: { kind: "agent", name: "a" }, readers: {}, connectors: k.world.connectors, modules: [] });
   await expect(lk.closeIteration("not-used", "dropped", a.id)).rejects.toThrow("already closed");
-  expect((await k.lk.iterations()).find(i => i.iteration.id === a.id)!.closed!.id).toBe("c-first");
+  expect((await k.lk.iterations()).find(i => i.iteration.id === a.id)!.closed!.id).toBe("c-first-0");
 });
 test("agent-cli: a prompt too long for one argument goes on stdin", async () => {
   let seen: { argv: string[]; input?: string } | undefined;

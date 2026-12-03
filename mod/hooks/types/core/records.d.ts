@@ -1,5 +1,7 @@
 import type { Finding, JudgeKind } from "./module";
 import type { Ports } from "./ports";
+/** A path: 1, 1.12, 1.12.e20.k1, o1, o1.k1, d7, d7.k1 (paths.ts derives them; defined here, where records are checked). */
+export declare const PATH: RegExp;
 export type Actor = {
     kind: "agent" | "person" | "loopkit";
     name: string;
@@ -119,7 +121,14 @@ export type Usage = Base & {
     corrects?: string;
 };
 export type LkRecord = Outcome | Iteration | Close | Evidence | Judgement | Decision | Usage;
-/** Has id, at, by, links[] and a known kind; a usage record's tokens, costUsd, corrects and why are of their types. */
+/** A stored id as newId makes it, whole; the first records had no random part. */
+export declare const ID: RegExp;
+/**
+ * Has an id of newId's shape, at, by, links[] and a known kind, and every field that names another record names it by
+ * a known id shape, a path or a line (a decision's `about` may also be a subject in words): no text an agent forged
+ * into an id reaches any surface (security review, Task 10c). A usage record's tokens, costUsd, corrects and why are of
+ * their types. A record that fails is unreadable: skipped and counted, which Needs you shows.
+ */
 export declare function isRecord(x: unknown): x is LkRecord;
 /**
  * `${kind[0]}-${base36 ms}-${n}-${two random base36}`; n = records already in the store + the record's index in its batch.

@@ -121,6 +121,22 @@ test("words: live help, doctor, brief, item show and report say module, never ro
   }
 });
 
+// Security review (Task 10c): every `loopkit …` command that carries a value is built by words.ts `run`, which takes
+// checked tokens only. A template literal anywhere in the sources that names a loopkit command and puts a value in it
+// must be `run`-tagged. The CLI's usage text names no record and is the one exception.
+test("words: every loopkit command with a value in it is built by run, the one builder; no hand-built command anywhere", () => {
+  const found: string[] = [];
+  for (const f of [...SOURCES, ...readdirSync("src").filter(f => f.endsWith(".ts")).map(f => `src/${f}`)]) {   // the CLI too
+    const t = readFileSync(f, "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+    for (const m of t.matchAll(/(\w*)`((?:[^`\\]|\\.)*)`/g))
+      if (/loopkit (item|decide|review|iter|evidence|check|run|fire|trace|brief|report|doctor|show|focus)\b[^`]*\$\{/.test(m[2]!) && m[1] !== "run" && !m[2]!.startsWith("loopkit commands. A <")) found.push(`${f}: ${m[0].slice(0, 80)}`);
+  }
+  expect(found).toEqual([]);
+  // The builder refuses any value that is not a checked token, and keeps placeholders that are its own words.
+  expect(words.run`loopkit decide ${"1.k1"} confirm --why <text>`).toBe("loopkit decide 1.k1 confirm --why <text>");
+  for (const bad of ["1.k1; rm -rf ~", "$(id)", "`id`", "d1 && x", "a | b", "o1\nrm", "accept:abc"]) expect(words.run`loopkit decide ${bad} confirm`).toBeUndefined();
+});
+
 // "out of date" replaces "stale" in everything a person reads, always with its cause (owner, 2026-12-02); the stored
 // status stays `stale`, so code compares that word and this guard reads only what is shown.
 const stale = /\bstale\b/i;
@@ -151,10 +167,10 @@ test("words: a reason an older loopkit stored with an internal name is shown in 
   const item = (await k.store.focus()).item!, root = (await k.records())[1]!.id;
   const old = "review: model: agent-cli: no model configured";
   await k.store.append(item, [{ kind: "judgement", iteration: root, judge: { kind: "model", name: "review" }, status: "unchecked", findings: [old],
-    evidence: [], lines: [], extras: [], ms: 0, id: "j-old", at: "2026-12-01T01:00:00.000Z", by: { kind: "loopkit", name: "loopkit" }, links: [] } as never]);
+    evidence: [], lines: [], extras: [], ms: 0, id: "j-old-0", at: "2026-12-01T01:00:00.000Z", by: { kind: "loopkit", name: "loopkit" }, links: [] } as never]);
   expect(words.plainReason(old)).toBe("review: no model is set");
   expect(await k.lk.brief()).toContain("- 1: no verdict from the model review: no model is set");
   expect(await k.lk.report("md")).toContain("open finding: 1: no verdict from the model review: no model is set");
   expect(JSON.parse(await k.lk.report("json")).judgements[0].findings).toEqual(["review: no model is set"]);
-  expect((await k.records()).find(r => r.id === "j-old")).toMatchObject({ findings: [old] });   // never rewritten
+  expect((await k.records()).find(r => r.id === "j-old-0")).toMatchObject({ findings: [old] });   // never rewritten
 });

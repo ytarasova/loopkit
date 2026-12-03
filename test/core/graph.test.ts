@@ -128,7 +128,7 @@ test("graph: a second close of one iteration, as from a second writer at once, i
   await k.lk.closeIteration("done", "x", a.id);
   const item = (await k.lk.focus()).item!;
   const first = (await k.records()).find(r => r.kind === "close")!;
-  await k.store.append(item, [{ ...first, id: "c-late", as: "not-used" } as typeof first]);
+  await k.store.append(item, [{ ...first, id: "c-late-0", as: "not-used" } as typeof first]);
   expect((await k.lk.iterations()).find(i => i.iteration.id === a.id)!.closed!.id).toBe(first.id);
   expect(used(await k.records()).has(a.id)).toBe(true);
 });

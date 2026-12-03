@@ -178,6 +178,11 @@ The report page, from the work before this release:
   with five out of date, checked by a test in the suite. Every sentence the page shows comes from the vocabulary in
   plain words ("Model cost recorded, not counting $1,302.32 taken back by an agent"; "Overturning it only notes that you disagree;
   nothing is undone").
+- **Security:** a record whose id, or any reference to another record, is not of the shape loopkit writes is
+  unreadable (listed under Needs you), so forged text never reaches a surface. Every `loopkit …` command on every
+  surface is built from checked tokens by one builder; a value that fails gives no command and the item says its text
+  is malformed. Text an agent wrote (a decision, a why) is shown quoted and marked as theirs, on its own line, never
+  beside a command. Copy copies a hash only when it is a full object id.
 - **Changed:** "out of date" replaces "stale" in everything a person reads, always with its cause ("out of date: the
   work changed since it was reviewed"); stored statuses read as before. Rework reads in words ("88 rounds of findings
   sent back; 1 approach dropped") on the page, in the report and at the terminal. Decided by agents says what was

@@ -7,7 +7,7 @@ const rec = (id: string): LkRecord =>
 
 /** The behaviour every Store keeps. make() gives a new instance over the same backing within one test. */
 export function storeContract(make: () => Promise<Store>) {
-  const a = rec("d-a"), b = rec("d-b");
+  const a = rec("d-a-0"), b = rec("d-b-0");
   test("storeContract: append then read returns the records oldest first", async () => {
     const s = await make();
     await s.append("x", [a, b]);

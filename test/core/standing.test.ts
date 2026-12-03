@@ -191,7 +191,7 @@ test("promise 3: an agent's withdrawal counts at once, listed under Decided by a
   const w = (await k.records()).at(-1)!.id;
   let s = await k.lk.state();
   expect([s.numbers.costUsd, await decided(k), s.needsYou.join("\n")]).toEqual([0, [w], expect.not.stringContaining("charge")]);
-  expect((await k.lk.brief())).toContain(`## Decided by agents, newest first\n- removes a $3.00 charge; why: counted twice; by fixture-agent, 1 Dec 00:00 (1.u2 about 1.u1); loopkit decide 1.u2 ${OVERTURN} --why <text>: overturning it charges $3.00 again`);
+  expect((await k.lk.brief())).toContain(`## Decided by agents, newest first\n- by fixture-agent: “removes a $3.00 charge”; why: “counted twice”; 1 Dec 00:00 (1.u2 about 1.u1)\n  loopkit decide 1.u2 ${OVERTURN} --why <text>: overturning it charges $3.00 again`);
   // The count equals the list, on every surface: state, the status line's facts, the brief's screen and the brief.
   const count = async () => [(await k.lk.state()).needsYou.length, (await k.lk.status()).needsYou,
     (await k.lk.screen("brief")).counts.find(c => c.text.includes("need"))!.text, (await k.lk.brief()).split("## Needs the owner\n")[1]!.split("\n\n")[0]!.split("\n").length];
@@ -411,7 +411,7 @@ test("blueprint: a record written under the old subject `floor` still accepts; `
   const hash = await workHash(k);
   const item = (await k.store.focus()).item!;
   // A person's decision as an older loopkit wrote it: never rewritten, so about stays `floor`.
-  await k.store.append(item, [{ kind: "decision", about: "floor", what: acceptBlueprint(hash), id: "d-old", at: "2020-01-01T00:00:00.000Z",
+  await k.store.append(item, [{ kind: "decision", about: "floor", what: acceptBlueprint(hash), id: "d-old-0", at: "2020-01-01T00:00:00.000Z",
     by: { kind: "person", name: "owner" }, links: [] } as never]);
   expect(await needs(k)).not.toContain("working blueprint differs");
   expect((await k.lk.check()).map(j => j.judge.name)).toEqual(["lint"]);   // the accepted one is in use
@@ -428,9 +428,9 @@ test("blueprint: a record written under the old subject `floor` still accepts; `
 test("blueprint: an agent's old-subject decision about `floor` still waits on a person, who answers it under the new subject", async () => {
   const k = await based();
   const item = (await k.store.focus()).item!;
-  await k.store.append(item, [{ kind: "decision", about: "floor", what: "drop tests", id: "d-agent", at: "2026-12-01T01:00:00.000Z",
+  await k.store.append(item, [{ kind: "decision", about: "floor", what: "drop tests", id: "d-agent-0", at: "2026-12-01T01:00:00.000Z",
     by: { kind: "agent", name: "worker" }, links: [] } as never]);
-  expect(await needs(k)).toContain("d-agent");
+  expect(await needs(k)).toContain("d-agent-0");
   await k.person.decide("blueprint", "seen", "fine");
-  expect(await needs(k)).not.toContain("d-agent");
+  expect(await needs(k)).not.toContain("d-agent-0");
 });
