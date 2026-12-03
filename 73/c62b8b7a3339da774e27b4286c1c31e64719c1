@@ -1,0 +1,31 @@
+CHANGELOG.md
+  s_8ed3c9cd94088a::t_2fa3847baabc14 18-19,24
+README.md
+  s_8ed3c9cd94088a::t_54334d2405aa63 178-179
+mod/hooks/core.js
+  s_8ed3c9cd94088a::t_8aea1ec5d9b4b3 190,2941,2949
+src/core/modules/review.ts
+  s_8ed3c9cd94088a::t_7ca6aaaec6bf5a 50,60-62
+src/core/ports.ts
+  s_8ed3c9cd94088a::t_0cb2dd33c3802b 27
+test/core/run.test.ts
+  s_8ed3c9cd94088a::t_d265b74d9d16d2 153-160
+test/support/store-contract.ts
+  s_8ed3c9cd94088a::t_9a858cf5b0ff02 46
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "73c62b8b7a3339da774e27b4286c1c31e64719c1",
+  "prompts": {},
+  "sessions": {
+    "s_8ed3c9cd94088a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a434349741c4389fe",
+        "model": "unknown"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
