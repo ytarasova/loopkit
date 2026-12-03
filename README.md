@@ -302,6 +302,16 @@ the evidence with who wrote it, the decisions, what went off course, and four nu
   recorded, so work without a recorded cost is not in it; Rework says how many rounds of findings were sent back and
   how many approaches were dropped (iterations closed not used).
 
+### The page's tests
+
+`bun test` draws the page in headless Chrome (skipped where Chrome is not installed) at 360, 390, 768, 1024, 1440 and
+1920 wide, light and dark. It checks that nothing runs past the right edge, that a phone shows one column, and that
+the first screen at 1440x900 holds the status, every done-when line, the time left and Needs you. It runs on fixtures
+whose records the test writes itself, a worst case among them (15 long lines, five out of date, nine Needs you items),
+so every run gives the same answer. The same check on your own work item is a manual look:
+`LOOPKIT_LIVE_VISUAL=1 bun test test/adapters/report-page.test.ts`. It is left out of the suite because live records
+change while an agent works, so a run can read them half written and fail for no fault in the page.
+
 ## The loop
 
 1. `/loopkit:adopt` once per repo.

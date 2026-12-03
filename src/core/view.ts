@@ -3,7 +3,7 @@ import { statusCause, unpinned, type State, type Status } from "./derive";
 import { authorOf, factsOf, type Author, type Facts } from "./evidence";
 import { baselines, counts, findingsOf, type Actor, type Evidence, type Judgement, type LkRecord, type Says } from "./records";
 import { eta } from "./screen";
-import { costSaid, done, outcomeName, judgeName, left, overturnCommand, overturnDoes, plainReason, reworkSaid, sinceFirst, VOCABULARY, weight, type Need } from "./words";
+import { costSaid, done, outcomeName, SAFE, judgeName, left, overturnCommand, overturnDoes, plainReason, reworkSaid, sinceFirst, VOCABULARY, weight, type Need } from "./words";
 
 type Who = { kind: Actor["kind"]; name: string };
 export type ViewProvenance = ({ source: string } & Facts) | { source: string; note: string } | "unchecked";
@@ -35,7 +35,7 @@ export type View = {
   usage: { id: string; at: string; by: Who; tokens: number; costUsd: number; corrects?: string; why?: string; withdrawn: boolean }[];   // oldest first
   needsYou: string[]; needs: Need[];   // Needs you, as sentences and as fields (kind, what, command, why, path): the page draws the fields
   offCourse: State["offCourse"]; findings: State["findings"];
-  agents: (State["agents"][number] & { overturn: string; does: string })[];   // Decided by agents, newest first, each with the command that overturns it and what that undoes
+  agents: (State["agents"][number] & { overturn?: string; does: string })[];   // Decided by agents, newest first, each with the command that overturns it and what that undoes
   look: string[];                      // evidence to look at again: stale, judged unpinned, provenance in conflict
   numbers: {
     outcome: { delivered: number; total: number; label: string };
@@ -97,7 +97,7 @@ export function view(state: State, records: LkRecord[]): View {
     usage: records.flatMap(r => r.kind === "usage" ? [{ id: r.id, at: r.at, by: who(r.by), tokens: r.tokens, costUsd: r.costUsd,
       ...(r.corrects !== undefined && { corrects: r.corrects }), ...(r.why !== undefined && { why: r.why }), withdrawn: withdrawn.has(r.id) }] : []),
     needsYou: state.needsYou, needs: state.needs, offCourse: state.offCourse, findings: state.findings, look,
-    agents: state.agents.map(d => ({ ...d, overturn: overturnCommand(d.id), does: overturnDoes(d.effect) })),
+    agents: state.agents.map(d => ({ ...d, ...(SAFE.path(d.id) && { overturn: overturnCommand(d.id) }), does: overturnDoes(d.effect) })),   // a command only from a checked path
     numbers: {
       outcome: { delivered: n.delivered, total: n.total, label: done(n.delivered, n.total) },
       time: { hours: n.hours, ...(records.length && { from: records[0]!.at, to: new Date(Date.parse(records[0]!.at) + n.hours * 3600000).toISOString() }),

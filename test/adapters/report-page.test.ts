@@ -169,8 +169,11 @@ const MEASURE = `(function () {
   });
   (${PROBE_OUT})(JSON.stringify(out));
 })();`;
-// loopkit's own work item, where this repo has one and Chrome is here (a clone without loopkit's refs, as in CI, has none: skipped).
-const OWN = !CHROME ? undefined : (() => {
+// loopkit's own work item, only when LOOPKIT_LIVE_VISUAL=1: a manual look, not part of the suite. Its records change
+// while an agent works (a turn end writes them as the test reads), so the result is not repeatable; the worst-case
+// fixture below holds the first-screen guarantee deterministically.
+const LIVE = process.env.LOOPKIT_LIVE_VISUAL === "1";
+const OWN = !CHROME || !LIVE ? undefined : (() => {
   const r = Bun.spawnSync(["bun", "src/cli.ts", "report", "--json"], { cwd: join(import.meta.dir, "../.."), env: { ...process.env, NO_COLOR: "1" } });
   try { return r.exitCode === 0 ? JSON.parse(r.stdout.toString()) as Parameters<typeof reportPage>[0] : undefined; } catch { return undefined; }
 })();
@@ -201,7 +204,7 @@ test.skipIf(!CHROME)("page: visual verification of the fixture at 360 to 1920, l
   const page = await k.lk.report("html");
   await visual(page, JSON.parse(scripts(page)[0]!.body), true);
 }, 180000);
-test.skipIf(!CHROME || !OWN)("page: visual verification of loopkit's own work item at 360 to 1920, light and dark", async () => {
+test.skipIf(!CHROME || !OWN)("page: visual verification of loopkit's own work item (LOOPKIT_LIVE_VISUAL=1 only: live records change as it reads them, so it is a manual look, not a suite test)", async () => {
   await visual(reportPage(OWN!), OWN!, false);
 }, 180000);
 // The first screen under the worst case, from records written here (no live records): 15 long lines, five out of date
@@ -230,6 +233,16 @@ test("page: the page writes no sentence of its own: no literal of three or more 
   expect(found.filter(x => SENTENCE.test(x))).toEqual([]);
   // The guard sees each kind of literal and one-letter words: a planted sentence in each is caught.
   for (const planted of [`"a planted sentence"`, `'a planted sentence'`, "`a planted sentence`"]) expect([...code(`x = ${planted};`).matchAll(LITERALS)].some(m => SENTENCE.test(m[0]))).toBe(true);
+});
+// Security review: what Copy puts on the owner's clipboard is a command the core built from checked tokens
+// (`need.command`, an agent decision's `overturn`) or a recorded hash as a value; the page never assembles one.
+test("page: Copy copies only the core's commands (need.command, overturn) and evidence hashes; the page builds no command", () => {
+  const src = readFileSync(join(import.meta.dir, "../../src/adapters/report-page.ts"), "utf8");
+  const js = /const JS = String\.raw`([\s\S]*?)\n`;/.exec(src)![1]!;
+  const copied = [...js.matchAll(/copyBtn\(([^,)]+)[,)]/g)].map(m => m[1]!.trim()).filter(a => a !== "text");   // `text` is copyBtn's own parameter
+  expect(copied.length).toBeGreaterThanOrEqual(4);
+  expect([...new Set(copied)].sort()).toEqual(["a.overturn", "e.hash", "x.command"]);
+  expect(js).not.toMatch(/"loopkit /);                                 // no command text of its own
 });
 test.skipIf(!CHROME)("page: what it draws for the worst case never says floor, row or stale", async () => {
   const k = await worstCase({ page: reportPage });

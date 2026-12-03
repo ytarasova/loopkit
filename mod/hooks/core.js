@@ -452,6 +452,7 @@ __export(exports_words, {
   SUBJECT: () => SUBJECT,
   SHOW: () => SHOW,
   SEVERITY: () => SEVERITY,
+  SAFE: () => SAFE,
   PLACE: () => PLACE,
   PATH_WORD: () => PATH_WORD,
   PAGE: () => PAGE,
@@ -468,17 +469,75 @@ __export(exports_words, {
   NEED: () => NEED,
   MODE: () => MODE,
   MARK: () => MARK,
+  MALFORMED: () => MALFORMED,
   LOST_JUDGES: () => LOST_JUDGES,
-  LINE: () => LINE,
+  LINE: () => LINE2,
   KINDS: () => KINDS,
   KIND: () => KIND,
   ERROR: () => ERROR,
   BRAND: () => BRAND,
   BLUEPRINT_CHANGED: () => BLUEPRINT_CHANGED
 });
+
+// src/core/paths.ts
+var STORED = /\b[oiecjdu]-[a-z0-9]+-\d+(?:-[a-z0-9]{2})?\b/g;
+var PATH = /^(?:\d+|[od]\d+)(?:\.(?:\d+|[ejcku]\d+))*$/;
+var LETTER = { evidence: "e", judgement: "j", close: "c", decision: "k", usage: "u" };
+var LINE = /^d\d+$/;
+function paths(records) {
+  const out = new Map, count = new Map;
+  const next = (key) => {
+    const n = (count.get(key) ?? 0) + 1;
+    count.set(key, n);
+    return n;
+  };
+  const rootId = records.find((r) => r.kind === "iteration" && !r.parents.length)?.id;
+  for (const r of records) {
+    if (r.kind === "outcome") {
+      out.set(r.id, `o${next("o")}`);
+      continue;
+    }
+    if (r.kind === "iteration" && !r.parents.length) {
+      out.set(r.id, String(next("")));
+      continue;
+    }
+    const up = r.kind === "iteration" ? out.get(r.parents[0]) : r.kind === "decision" ? out.get(r.about) ?? (LINE.test(r.about) ? r.about : out.get(rootId ?? "")) : r.kind === "usage" ? out.get(rootId ?? "") : out.get(r.iteration);
+    if (up === undefined)
+      continue;
+    const letter = r.kind === "iteration" ? "" : LETTER[r.kind];
+    out.set(r.id, `${up}.${letter}${next(`${up}.${letter}`)}`);
+  }
+  return out;
+}
+function resolve(records, input) {
+  if (records.some((r) => r.id === input))
+    return input;
+  const map = paths(records);
+  for (const [id, path] of map)
+    if (path === input)
+      return id;
+  if (!PATH.test(input))
+    return;
+  const lines = new Set(records.flatMap((r) => r.kind === "outcome" ? r.lines.map((l) => l.id) : []));
+  if (lines.has(input))
+    return input;
+  const known = new Set([...map.values(), ...lines]), parts = input.split(".");
+  let near;
+  for (let n = parts.length - 1;n > 0 && !near; n--)
+    if (known.has(parts.slice(0, n).join(".")))
+      near = parts.slice(0, n).join(".");
+  const root = records.find((r) => r.kind === "iteration" && !r.parents.length);
+  throw new Error(noPath(input, near, root && map.get(root.id)));
+}
+function pathed(x, map) {
+  const text = JSON.stringify(x, (_, v) => typeof v === "string" ? v.replace(STORED, (id) => map.get(id) ?? id) : v);
+  return text === undefined ? x : JSON.parse(text);
+}
+
+// src/core/words.ts
 var as = (word, mark, ascii) => ({ word, mark, ascii });
 var OUT_OF_DATE = "out of date";
-var LINE = {
+var LINE2 = {
   delivered: as("delivered", "✓", "+"),
   "not-yet": as("not yet", "○", "o"),
   findings: as("contradicted", "✗", "x"),
@@ -593,7 +652,7 @@ var removedCharge = (w) => `Removed a ${usd(w.usd)} charge: ${w.why} — by ${w.
 var overLimit = (charged, limit) => `A turn was charged ${usd(charged)} — more than the ${usd(limit)} limit; check it`;
 var aboutPart = (id, about) => id.startsWith(`${about}.`) ? "" : ` about ${about}`;
 var decisionLine = (d) => `${d.id}${aboutPart(d.id, d.about)}: ${d.what}; why: ${d.why ?? "(none given)"} (by ${d.by.name})`;
-var agentDecision = (id, by, about, what) => `decision ${id} by ${by}${aboutPart(id, about)}, for the owner to confirm or overturn (${about === SUBJECT && what.startsWith(acceptBlueprint("")) ? `loopkit decide ${SUBJECT} ${what} --why <text>` : `loopkit decide ${id} confirm --why <text>`}): ${what}`;
+var agentDecision = (id, by, about, what) => `decision ${id} by ${by}${aboutPart(id, about)}, for the owner to confirm or overturn (${about === SUBJECT && what.startsWith(acceptBlueprint("")) && SAFE.hash(what.slice(acceptBlueprint("").length)) ? `loopkit decide ${SUBJECT} ${what} --why <text>` : SAFE.path(id) ? `loopkit decide ${id} confirm --why <text>` : MALFORMED}): ${what}`;
 var SUBJECT = "blueprint";
 var BLUEPRINT_CHANGED = `the blueprint changed; it takes effect once a person accepts it: loopkit decide ${SUBJECT} <what> --why <text>`;
 var acceptBlueprint = (hash) => `accept:${hash}`;
@@ -668,56 +727,65 @@ var SHOW = {
   token: "token"
 };
 var NEED_KIND = { approve: "approve", review: "review", decision: "decision", blueprint: "blueprint", records: "records", charge: "charge" };
-var ACCEPT = (hash) => `loopkit decide ${SUBJECT} ${acceptBlueprint(hash)} --why <text>`;
+var SAFE = {
+  hash: (x) => /^[0-9a-f]{40}$|^[0-9a-f]{64}$/.test(x),
+  path: (x) => PATH.test(x),
+  version: (x) => /^o\d+$/.test(x)
+};
+var MALFORMED = "its text is malformed, so there is no command to copy; read it, then answer it from your own terminal";
+var ACCEPT = (hash) => SAFE.hash(hash) ? `loopkit decide ${SUBJECT} ${acceptBlueprint(hash)} --why <text>` : undefined;
+var ACCEPT_ANY = `loopkit decide ${SUBJECT} ${acceptBlueprint("<hash>")} --why <text>`;
+var withCommand = (n, command) => command ? { ...n, command } : { ...n, why: `${n.why}; ${MALFORMED}` };
 var shortHash = (h) => h.length > 12 ? `${h.slice(0, 4)}…${h.slice(-4)}` : h;
 var NEED = {
-  approve: (version) => ({
+  approve: (version) => withCommand({
     kind: "approve",
     what: `Approve ${outcomeName(version)}`,
-    command: `loopkit item approve --version ${version}`,
     why: "done is judged against an approved outcome; only a person approves it, an agent cannot",
     path: version,
     text: `the outcome is not approved (version ${version}): the owner runs loopkit item approve --version ${version}; an agent cannot`
-  }),
-  person: (line, text) => ({
+  }, SAFE.version(version) ? `loopkit item approve --version ${version}` : undefined),
+  person: (line, text) => withCommand({
     kind: "review",
     what: `Review ${line} yourself: ${text}`,
-    command: `loopkit review --person --delivered ${line}`,
     why: "a model's review says it is delivered; only a person's review delivers this line",
     path: line,
     text: waitsOnPerson(line, text)
-  }),
+  }, SAFE.path(line) ? `loopkit review --person --delivered ${line}` : undefined),
   decision: (id, by, about, what) => {
     const hash = about === SUBJECT && what.startsWith(acceptBlueprint("")) ? what.slice(acceptBlueprint("").length) : undefined;
-    return hash !== undefined ? { kind: "blueprint", what: `Accept the blueprint (hash ${shortHash(hash)})`, command: ACCEPT(hash), why: `${by} decided to accept it (${id}); only a person accepts the blueprint`, path: id, text: agentDecision(id, by, about, what) } : {
+    return hash !== undefined ? withCommand({
+      kind: "blueprint",
+      what: `Accept the blueprint (hash ${shortHash(hash)})`,
+      why: `${by} decided to accept it (${id}); only a person accepts the blueprint`,
+      path: id,
+      text: agentDecision(id, by, about, what)
+    }, SAFE.path(id) ? ACCEPT(hash) : undefined) : withCommand({
       kind: "decision",
       what: `Confirm or overturn ${by}'s decision about ${about}: ${what}`,
-      command: `loopkit decide ${id} confirm --why <text>`,
       why: `a decision about the ${about} waits on a person; one by ${by} decides nothing there`,
       path: id,
       text: agentDecision(id, by, about, what)
-    };
+    }, SAFE.path(id) ? `loopkit decide ${id} confirm --why <text>` : undefined);
   },
   lost: (hash, judges) => ({
     kind: "blueprint",
     what: `Accept a blueprint: the one accepted last (hash ${shortHash(hash)}) cannot be read`,
-    why: `until a person accepts one, ${judges} judges; accept the blueprint to use by its hash: ${ACCEPT("<hash>")}`,
+    why: `until a person accepts one, ${judges} judges; accept the blueprint to use by its hash: ${ACCEPT_ANY}`,
     text: blueprintLost(hash, judges)
   }),
-  differs: (what, hash, accepted) => ({
+  differs: (what, hash, accepted) => withCommand({
     kind: "blueprint",
     what: `Accept the blueprint (hash ${shortHash(hash)})`,
-    command: ACCEPT(hash),
     why: `the working blueprint differs from the blueprint in use (${what}); until a person accepts it, its modules give feedback that counts for nothing${accepted ? `; the one in use was ${acceptedAt(accepted)}` : ""}`,
     text: blueprintDiffers(what, hash, accepted)
-  }),
-  changed: (hash) => ({
+  }, ACCEPT(hash)),
+  changed: (hash) => withCommand({
     kind: "blueprint",
     what: `Accept the changed blueprint${hash ? ` (hash ${shortHash(hash)})` : ""}`,
-    command: ACCEPT(hash ?? "<hash>"),
     why: "the blueprint changed; it takes effect once a person accepts it",
     text: BLUEPRINT_CHANGED
-  }),
+  }, hash === undefined ? undefined : ACCEPT(hash)),
   unreadable: (n) => ({
     kind: "records",
     what: `${plural(n, "record")} cannot be read`,
@@ -888,7 +956,7 @@ var PAGE = {
   footer: "Drawn from the work item's records by loopkit report. Every path opens its record, for example {path}."
 };
 var VOCABULARY = {
-  line: LINE,
+  line: LINE2,
   verified: VERIFIED,
   mark: MARK,
   path: PATH_WORD,
@@ -1123,11 +1191,11 @@ function changed(records, change, why, id, decision) {
 var ORDER = ["findings", "stale", "unchecked", "not-yet", "clean"];
 var worst = (ss) => ORDER.find((s) => ss.includes(s)) ?? "clean";
 var judge = judgeName;
-var lineWord = (s, cause) => `${LINE[s].mark} ${withCause(LINE[s].word, cause)}`;
+var lineWord = (s, cause) => `${LINE2[s].mark} ${withCause(LINE2[s].word, cause)}`;
 var verifiedWord = (s, cause) => `${VERIFIED[s].mark} ${withCause(VERIFIED[s].word, cause)}`;
 var statusCause = (i) => i.status === "stale" ? i.cause : undefined;
 var iterWord = (i) => withCause(VERIFIED[i.status].word, statusCause(i));
-var saysWord = (s) => LINE[s === "contradicted" ? "findings" : s].word;
+var saysWord = (s) => LINE2[s === "contradicted" ? "findings" : s].word;
 function latest(js, pos) {
   const m = new Map;
   for (const j of js)
@@ -1326,7 +1394,7 @@ ${rowName(j)}`;
 }
 function refusal(s, records, id) {
   const it = s.iterations.find((i) => i.iteration.id === id);
-  const short = it.iteration.parents.length ? [] : s.lines.filter((l) => l.status !== "delivered").map((l) => `${l.line.id}: ${withCause(LINE[l.status].word, l.cause)}`);
+  const short = it.iteration.parents.length ? [] : s.lines.filter((l) => l.status !== "delivered").map((l) => `${l.line.id}: ${withCause(LINE2[l.status].word, l.cause)}`);
   if (it.status === "clean" && !short.length)
     return [];
   const counted = records.filter((r) => r.kind === "judgement" && it.judgements.includes(r.id));
@@ -1480,7 +1548,7 @@ function brief(state, records, focused) {
   const C = BRIEF_CAPS;
   const where = [
     ...f ? [`Focused: ${label(f)}${f.closed ? `, ${closedAs(f.closed.as)}` : ""}`, ...above.slice(0, C.under).map((p) => `  under: ${label(p)}`)] : ["Focused: no iteration"],
-    next ? `Next: ${label(next)}` : `Next: nothing planned in the records. Lines ${LINE["not-yet"].word}: ${short.join(", ") || "none"}. Start one with \`loopkit iter start <title> --parent ${root}\`.`,
+    next ? `Next: ${label(next)}` : `Next: nothing planned in the records. Lines ${LINE2["not-yet"].word}: ${short.join(", ") || "none"}. Start one with \`loopkit iter start <title> --parent ${root}\`.`,
     ...also.slice(0, C.also).map((i) => `Also open: ${label(i)}`)
   ];
   const { findings: findings2, look } = attention(state, records);
@@ -1617,7 +1685,7 @@ function sections(state, records, focused, capped2) {
     where: [{ title: TITLE.where, rows: [
       place.focused ? iter(place.focused, place.next === place.focused ? PLACE.focusedNext : PLACE.focused) : { mark: "info", text: "no iteration focused" },
       ...place.above.slice(0, n("under")).map((p) => iter(p, PLACE.under)),
-      ...place.next === place.focused && place.next ? [] : [place.next ? iter(place.next, PLACE.next) : { mark: "info", text: `nothing planned; ${LINE["not-yet"].word}: ${place.short.join(", ") || "none"}`, note: `loopkit iter start <title> --parent ${place.root}` }],
+      ...place.next === place.focused && place.next ? [] : [place.next ? iter(place.next, PLACE.next) : { mark: "info", text: `nothing planned; ${LINE2["not-yet"].word}: ${place.short.join(", ") || "none"}`, note: `loopkit iter start <title> --parent ${place.root}` }],
       ...cap(place.also.map((i) => iter(i, PLACE.also)), n("also"), more)
     ] }],
     findings: [{ title: TITLE.findings, rows: cap(findings2.map((f) => split(f.text, f.noVerdict ? "unchecked" : "findings")), n("findings"), more) }],
@@ -1664,7 +1732,7 @@ function traceScreen(state, records) {
   const pos = new Map(records.map((r, i) => [r.id, i])), byId = new Map(records.map((r) => [r.id, r]));
   const why = [
     ...state.outcome.approved ? [] : [{ mark: "needs-you", text: `the outcome is ${approved(false)}` }],
-    ...state.lines.filter((l) => l.status !== "delivered").map((l) => ({ mark: STATUS[l.status], cols: [l.line.id], text: withCause(LINE[l.status].word, l.cause) })),
+    ...state.lines.filter((l) => l.status !== "delivered").map((l) => ({ mark: STATUS[l.status], cols: [l.line.id], text: withCause(LINE2[l.status].word, l.cause) })),
     ...state.iterations.filter((i) => i.used && !(i.closed?.as === "done" && i.status === "clean")).map((i) => ({ mark: iterMark(i), cols: [i.iteration.id], text: where(i) }))
   ];
   const rows = [], spoke = new Set;
@@ -1683,7 +1751,7 @@ function traceScreen(state, records) {
           cols: [j.id],
           text: judge(j),
           depth: 2,
-          note: [`${VERIFIED[counts(j)].word}${minor(j)}`, `says ${LINE[says === "contradicted" ? "findings" : says].word}`, ...j.unpinned ? [`unpinned: ${j.unpinned}`] : []].join(" · ")
+          note: [`${VERIFIED[counts(j)].word}${minor(j)}`, `says ${LINE2[says === "contradicted" ? "findings" : says].word}`, ...j.unpinned ? [`unpinned: ${j.unpinned}`] : []].join(" · ")
         });
         for (const id of j.evidence) {
           const e = byId.get(id);
@@ -1722,7 +1790,7 @@ function pathScreen(state, records, path) {
   const row = (id) => {
     const r2 = byId.get(id), l2 = line(id);
     if (!r2)
-      return l2 ? { mark: STATUS[l2.status], cols: [id], text: l2.line.text, note: withCause(LINE[l2.status].word, l2.cause) } : { cols: [id], text: "" };
+      return l2 ? { mark: STATUS[l2.status], cols: [id], text: l2.line.text, note: withCause(LINE2[l2.status].word, l2.cause) } : { cols: [id], text: "" };
     switch (r2.kind) {
       case "iteration": {
         const i = its.get(id);
@@ -1809,7 +1877,7 @@ function judgementsScreen(js, fed = new Set) {
     ...j.lines.map((l) => ({
       mark: l.says === "delivered" ? "delivered" : l.says === "contradicted" ? "findings" : "not-yet",
       cols: [l.id],
-      text: LINE[l.says === "contradicted" ? "findings" : l.says].word
+      text: LINE2[l.says === "contradicted" ? "findings" : l.says].word
     })),
     ...j.extras.map((x) => ({ mark: "stale", cols: ["extra"], text: one2(x) })),
     ...!j.findings.length && !j.lines.length && !j.extras.length ? [{ mark: judgementMark(j), text: VERIFIED[j.status].word }] : []
@@ -1870,61 +1938,6 @@ function verification(s, now) {
   if (k?.status === "clean")
     return { text: `${verified(ago(now - Date.parse(k.at)))}${mark}`, state: "verified" };
   return { text: `${NOT_VERIFIED}${mark}`, state: "not-verified" };
-}
-
-// src/core/paths.ts
-var STORED = /\b[oiecjdu]-[a-z0-9]+-\d+(?:-[a-z0-9]{2})?\b/g;
-var PATH = /^(?:\d+|[od]\d+)(?:\.(?:\d+|[ejcku]\d+))*$/;
-var LETTER = { evidence: "e", judgement: "j", close: "c", decision: "k", usage: "u" };
-var LINE2 = /^d\d+$/;
-function paths(records) {
-  const out = new Map, count = new Map;
-  const next = (key) => {
-    const n = (count.get(key) ?? 0) + 1;
-    count.set(key, n);
-    return n;
-  };
-  const rootId = records.find((r) => r.kind === "iteration" && !r.parents.length)?.id;
-  for (const r of records) {
-    if (r.kind === "outcome") {
-      out.set(r.id, `o${next("o")}`);
-      continue;
-    }
-    if (r.kind === "iteration" && !r.parents.length) {
-      out.set(r.id, String(next("")));
-      continue;
-    }
-    const up = r.kind === "iteration" ? out.get(r.parents[0]) : r.kind === "decision" ? out.get(r.about) ?? (LINE2.test(r.about) ? r.about : out.get(rootId ?? "")) : r.kind === "usage" ? out.get(rootId ?? "") : out.get(r.iteration);
-    if (up === undefined)
-      continue;
-    const letter = r.kind === "iteration" ? "" : LETTER[r.kind];
-    out.set(r.id, `${up}.${letter}${next(`${up}.${letter}`)}`);
-  }
-  return out;
-}
-function resolve(records, input) {
-  if (records.some((r) => r.id === input))
-    return input;
-  const map = paths(records);
-  for (const [id, path] of map)
-    if (path === input)
-      return id;
-  if (!PATH.test(input))
-    return;
-  const lines = new Set(records.flatMap((r) => r.kind === "outcome" ? r.lines.map((l) => l.id) : []));
-  if (lines.has(input))
-    return input;
-  const known = new Set([...map.values(), ...lines]), parts = input.split(".");
-  let near;
-  for (let n = parts.length - 1;n > 0 && !near; n--)
-    if (known.has(parts.slice(0, n).join(".")))
-      near = parts.slice(0, n).join(".");
-  const root = records.find((r) => r.kind === "iteration" && !r.parents.length);
-  throw new Error(noPath(input, near, root && map.get(root.id)));
-}
-function pathed(x, map) {
-  const text = JSON.stringify(x, (_, v) => typeof v === "string" ? v.replace(STORED, (id) => map.get(id) ?? id) : v);
-  return text === undefined ? x : JSON.parse(text);
 }
 
 // src/core/view.ts
@@ -2029,7 +2042,7 @@ function view(state, records) {
     offCourse: state.offCourse,
     findings: state.findings,
     look,
-    agents: state.agents.map((d) => ({ ...d, overturn: overturnCommand(d.id), does: overturnDoes(d.effect) })),
+    agents: state.agents.map((d) => ({ ...d, ...SAFE.path(d.id) && { overturn: overturnCommand(d.id) }, does: overturnDoes(d.effect) })),
     numbers: {
       outcome: { delivered: n.delivered, total: n.total, label: done(n.delivered, n.total) },
       time: {
@@ -3002,10 +3015,10 @@ function createLoopkit(ports, over = {}) {
 }
 // src/adapters/terminal.ts
 var SHOWN = {
-  delivered: LINE.delivered,
-  "not-yet": LINE["not-yet"],
-  findings: LINE.findings,
-  stale: LINE.stale,
+  delivered: LINE2.delivered,
+  "not-yet": LINE2["not-yet"],
+  findings: LINE2.findings,
+  stale: LINE2.stale,
   unchecked: VERIFIED.unchecked,
   "needs-you": MARK["needs-you"],
   "not-used": MARK["not-used"],
@@ -3734,7 +3747,7 @@ function agentsCard() {
         clamp(cap(a.what), 2, { "class": "what" }), a.why ? clamp(fill(P.why, { why: a.why }), 2, { "class": "why" }) : null,
         h("div", { "class": "meta" }, fill(P.decidedBy, { by: a.by, when: when(a.at) }) + ", ", link(a.id),
           a.about && a.id.indexOf(a.about + ".") !== 0 ? [", ", say(P.about, { about: named(a.about) })] : null),
-        h("div", { "class": "overturn" }, copyBtn(a.overturn, P.overturn), h("span", { "class": "does" }, cap(a.does) + ".")));
+        h("div", { "class": "overturn" }, a.overturn ? copyBtn(a.overturn, P.overturn) : null, h("span", { "class": "does" }, cap(a.does) + ".")));
     });
   });
   return card("agents", W.agents, h("span", { "class": "count" }, String(V.agents.length)),
@@ -3904,7 +3917,7 @@ function jCard(j, line) {
 function answer(p) {
   var x = NEEDS[p], a = AGENTS[p];
   return [x ? [h("h4", null, W.title.needs), h("p", { style: "margin:0 0 8px" }, cap(x.what) + ". " + cap(x.why) + "."), x.command ? h("div", { "class": "inline" }, h("code", { "class": "cmd", style: "flex:1" }, x.command), copyBtn(x.command)) : null] : null,
-    a ? [h("h4", null, W.agents), h("p", { style: "margin:0 0 8px" }, cap(a.does) + "."), h("div", { "class": "inline" }, h("code", { "class": "cmd", style: "flex:1" }, a.overturn), copyBtn(a.overturn, P.overturn))] : null];
+    a ? [h("h4", null, W.agents), h("p", { style: "margin:0 0 8px" }, cap(a.does) + "."), a.overturn ? h("div", { "class": "inline" }, h("code", { "class": "cmd", style: "flex:1" }, a.overturn), copyBtn(a.overturn, P.overturn)) : null] : null];
 }
 // Lines written, by file: a file written in several sessions is one entry, its lines added up.
 function byFile(ranges) {

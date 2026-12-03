@@ -14,7 +14,7 @@ export const PASS: ProcResult = { code: 0, stdout: " 1 pass\n 0 fail\n", stderr:
 export const BLUEPRINT = JSON.stringify({ checks: [{ name: "tests", tool: "fake", run: ["fake-test"], when: ["src/**"] }], model: { argv: [] } });
 export const says = (lines: Record<string, "delivered" | "not-yet" | "contradicted">, more: { extras?: string[]; findings?: string[] } = {}) =>
   JSON.stringify({ lines: Object.entries(lines).map(([id, says]) => ({ id, says, note: "" })), extras: more.extras ?? [], findings: more.findings ?? [] });
-const h = (s: string) => Bun.hash(s).toString(36);
+const h = (s: string) => new Bun.CryptoHasher("sha1").update(s).digest("hex");   // a full object id, as git gives
 const healthy = (name: string, kind: string): Connector => ({ name, kind, check: async () => ({ ok: true, detail: "fake" }) });
 /** A host in use beside the CLI in these tests: it fires what the mod fires. */
 export const FIXTURE_HOST: Host = { name: "fixture-host", fires: ["turn-end", "change", "steps", "commit"], channels: ["worker", "orchestrator"] };

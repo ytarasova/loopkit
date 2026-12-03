@@ -550,7 +550,7 @@ function agentsCard() {
         clamp(cap(a.what), 2, { "class": "what" }), a.why ? clamp(fill(P.why, { why: a.why }), 2, { "class": "why" }) : null,
         h("div", { "class": "meta" }, fill(P.decidedBy, { by: a.by, when: when(a.at) }) + ", ", link(a.id),
           a.about && a.id.indexOf(a.about + ".") !== 0 ? [", ", say(P.about, { about: named(a.about) })] : null),
-        h("div", { "class": "overturn" }, copyBtn(a.overturn, P.overturn), h("span", { "class": "does" }, cap(a.does) + ".")));
+        h("div", { "class": "overturn" }, a.overturn ? copyBtn(a.overturn, P.overturn) : null, h("span", { "class": "does" }, cap(a.does) + ".")));
     });
   });
   return card("agents", W.agents, h("span", { "class": "count" }, String(V.agents.length)),
@@ -720,7 +720,7 @@ function jCard(j, line) {
 function answer(p) {
   var x = NEEDS[p], a = AGENTS[p];
   return [x ? [h("h4", null, W.title.needs), h("p", { style: "margin:0 0 8px" }, cap(x.what) + ". " + cap(x.why) + "."), x.command ? h("div", { "class": "inline" }, h("code", { "class": "cmd", style: "flex:1" }, x.command), copyBtn(x.command)) : null] : null,
-    a ? [h("h4", null, W.agents), h("p", { style: "margin:0 0 8px" }, cap(a.does) + "."), h("div", { "class": "inline" }, h("code", { "class": "cmd", style: "flex:1" }, a.overturn), copyBtn(a.overturn, P.overturn))] : null];
+    a ? [h("h4", null, W.agents), h("p", { style: "margin:0 0 8px" }, cap(a.does) + "."), a.overturn ? h("div", { "class": "inline" }, h("code", { "class": "cmd", style: "flex:1" }, a.overturn), copyBtn(a.overturn, P.overturn)) : null] : null];
 }
 // Lines written, by file: a file written in several sessions is one entry, its lines added up.
 function byFile(ranges) {

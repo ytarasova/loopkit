@@ -384,9 +384,22 @@ export declare const NEED_KIND: {
     readonly records: "records";
     readonly charge: "charge";
 };
+/**
+ * The tokens a command a person copies may carry, each checked (security review, Task 10c): an agent writes decision
+ * text, and the owner trusts Copy, so a command is never built from text that fails these. A hash is a full object id;
+ * a path is the path grammar (paths.ts); an outcome version is o<n>. Anything else may only stand in the `--why <text>`
+ * placeholder, which is never filled from records.
+ */
+export declare const SAFE: {
+    hash: (x: string) => boolean;
+    path: (x: string) => boolean;
+    version: (x: string) => boolean;
+};
+/** Said of a Needs you item whose record text fails those checks: it has no command, and why. */
+export declare const MALFORMED = "its text is malformed, so there is no command to copy; read it, then answer it from your own terminal";
 /** A long hash as one plain line names it, shortened in the middle: "8d68…f344"; the command carries it whole. */
 export declare const shortHash: (h: string) => string;
-/** Each kind of Needs you row, in fields and as its sentence. */
+/** Each kind of Needs you item, in fields and as its sentence. */
 export declare const NEED: {
     approve: (version: string) => Need;
     person: (line: string, text: string) => Need;

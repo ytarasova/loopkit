@@ -127,7 +127,7 @@ export type View = {
     offCourse: State["offCourse"];
     findings: State["findings"];
     agents: (State["agents"][number] & {
-        overturn: string;
+        overturn?: string;
         does: string;
     })[];
     look: string[];
