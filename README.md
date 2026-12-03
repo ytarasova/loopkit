@@ -284,14 +284,22 @@ the evidence with who wrote it, the decisions, what went off course, and four nu
 - `loopkit report`: the same as Markdown, in the terminal. `--summary` (`--pr` at the terminal): the first sections and
   the numbers, short enough for a PR body. `--json`: the view the page is drawn from.
 - `loopkit report --html [<path>]` writes one page, by default `.loopkit/report.html` (git-ignored). Open it in a
-  browser: it needs no network and loads nothing. "Needs you" sits at the top. Select a block of the done-when strip
-  to open that line; select an iteration in the graph for its judgements, evidence and why it closed (arrow keys move
-  between them). `/` focuses the search; the status filter shows what needs attention, what is done or what is not
-  yet. It follows the system's light or dark setting (the switch at the top overrides it), fits a phone, and prints
-  with every section open.
+  browser: it needs no network and loads nothing. The first screen answers "is it done, and what is left": the
+  status, the time left (`ETA ~1h50m`, the status line's), every done-when line with its words, its state and the
+  judge that decided it, and Needs you. Needs you is one plain line per item ("Approve outcome version o5"), a Copy
+  button for the one command that answers it, and the why when you open the item. Decided by agents lists what an
+  agent decided, who and when, and a Copy button for the command that overturns it, with what that undoes. Below:
+  where work is, what happened (iterations on a time axis, with the cost), and Records in tabs (open findings,
+  verification, evidence, decisions, off course, cost), each showing its first rows and "Show all". Select any line,
+  row or path to open its trace in a side panel: the judgements, the evidence, the commits. `#<path>` in the address
+  opens that record, `#needs-you` or `#verification` that section. A long hash is shortened in the middle; hover it
+  for the whole, and Copy copies the whole. It follows the system's light or dark setting (the switch at the top
+  cycles auto, light and dark), fits a phone in one column, and prints with every card open.
+- "Out of date" means what a judgement judged moved since, and it always says why: "out of date: the work changed
+  since it was reviewed", "new work was added since it was reviewed", "evidence it reviewed is gone".
 - The numbers say what they count: Time is since the first record (to done, once done); Cost is the model cost
-  recorded, so work without a recorded cost is not in it; Rework counts judgements with findings and iterations
-  closed not used.
+  recorded, so work without a recorded cost is not in it; Rework says how many rounds of findings were sent back and
+  how many approaches were dropped (iterations closed not used).
 
 ## The loop
 

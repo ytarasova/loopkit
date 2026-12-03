@@ -1,5 +1,5 @@
 import { type Close, type Decision, type Evidence, type Iteration, type Judgement, type Line, type LkRecord, type Outcome } from "./records";
-import { LOST_JUDGES, judgeName } from "./words";
+import { LOST_JUDGES, judgeName, type Need } from "./words";
 export type Status = "clean" | "findings" | "stale" | "unchecked" | "not-yet";
 export type LineState = {
     line: Line;
@@ -7,6 +7,7 @@ export type LineState = {
     waits?: "person";
     by?: string;
     speak: string[];
+    cause?: string;
 };
 export type IterState = {
     iteration: Iteration;
@@ -16,6 +17,7 @@ export type IterState = {
     status: Status;
     children: string[];
     judgements: string[];
+    cause?: string;
 };
 export type State = {
     outcome: Outcome;
@@ -39,15 +41,14 @@ export type State = {
         bound: number;
     }[];
     done: boolean;
-    offCourse: {
-        iteration: string;
-        text: string;
-    }[];
+    offCourse: OffCourse[];
     needsYou: string[];
+    needs: Need[];
     agents: Decided[];
     unaccepted: string[];
     pending?: string;
     stale: string[];
+    outOfDate: Record<string, string>;
     numbers: {
         delivered: number;
         total: number;
@@ -57,6 +58,19 @@ export type State = {
         };
         hours: number;
         costUsd: number;
+    };
+};
+/**
+ * One thing off course, on `iteration`, as one line (`text`). Unasked work also says what it was and who found it, in
+ * words, with the finding judgement's path, so a page links it.
+ */
+export type OffCourse = {
+    iteration: string;
+    text: string;
+    unasked?: {
+        what: string;
+        found: string;
+        judgement: string;
     };
 };
 /** A usage record's cost taken back: by the usage record `id`, of the record `corrects`, with who, why and when. */
@@ -105,8 +119,12 @@ export type Now = {
 };
 export declare const judge: typeof judgeName;
 /** A line's status, a judgement's or an iteration's, as the plain text says it: its mark and its word. */
-export declare const lineWord: (s: LineState["status"]) => string;
-export declare const verifiedWord: (s: Status) => string;
+export declare const lineWord: (s: LineState["status"], cause?: string) => string;
+export declare const verifiedWord: (s: Status, cause?: string) => string;
+/** Why an iteration's status is out of date; none when its status is another. */
+export declare const statusCause: (i: IterState) => string | undefined;
+/** An iteration's status in words, with its cause when it is out of date. */
+export declare const iterWord: (i: IterState) => string;
 /** What a judgement says of a line, in the line's words: delivered, contradicted, not yet. */
 export declare const saysWord: (s: "delivered" | "not-yet" | "contradicted") => string;
 /** Done, composed bottom up from the records and what the artifacts hold now. Order is position in the store. */

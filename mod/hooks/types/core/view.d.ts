@@ -1,7 +1,7 @@
 import { type State, type Status } from "./derive";
 import { type Author, type Facts } from "./evidence";
 import { type Actor, type Judgement, type LkRecord, type Says } from "./records";
-import { VOCABULARY } from "./words";
+import { VOCABULARY, type Need } from "./words";
 type Who = {
     kind: Actor["kind"];
     name: string;
@@ -48,6 +48,7 @@ export type ViewJudgement = {
     counted: boolean;
     unaccepted: boolean;
     stale: boolean;
+    cause?: string;
 };
 export type ViewIteration = {
     id: string;
@@ -70,6 +71,7 @@ export type ViewIteration = {
     };
     judgements: string[];
     evidence: string[];
+    cause?: string;
 };
 export type View = {
     outcome: {
@@ -94,6 +96,7 @@ export type View = {
         status: State["lines"][number]["status"];
         by?: string;
         judgements: string[];
+        cause?: string;
     }[];
     iterations: ViewIteration[];
     judgements: ViewJudgement[];
@@ -119,6 +122,7 @@ export type View = {
         withdrawn: boolean;
     }[];
     needsYou: string[];
+    needs: Need[];
     offCourse: State["offCourse"];
     findings: State["findings"];
     agents: (State["agents"][number] & {
@@ -149,6 +153,7 @@ export type View = {
             notUsed: number;
             label: string;
         };
+        eta?: string;
     };
     timeline: {
         at: string;
@@ -159,11 +164,6 @@ export type View = {
     }[];
     words: typeof VOCABULARY;
 };
-/**
- * The four numbers as named rows, each saying what it counts: the md report, the summary and the terminal draw these;
- * the page draws `numbers` below, labelled from the same words.
- */
-export declare function numberRows(state: State): [string, string][];
 /**
  * Everything the report shows, as data: the outcome, each line and the judgements that decide it, the iteration graph,
  * every judgement and evidence with its provenance, decisions, what needs the owner, what went off course, open

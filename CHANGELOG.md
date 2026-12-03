@@ -169,6 +169,17 @@ The report page, from the work before this release:
   course grouped by iteration. Search, a status filter, keyboard use, light and dark, phone width and print. Still one
   file that loads nothing; recorded text is drawn as text, never as markup.
 - `loopkit report --json` prints the view the page is drawn from.
+- The report page is redesigned as the owner approved it: the status, the time left and every done-when line with its
+  words, state and judge fit the first screen at 1440x900; Needs you is a compact list of one plain line each with a
+  Copy button for the command that answers it and the why on demand (the core now gives each item as fields: kind,
+  what, command, why, path); Decided by agents lists each decision with a Copy button for its overturn; what happened
+  is a timeline with the cost; records are tabs that show their first rows and "Show all"; any path opens its trace in
+  a side panel. No horizontal overflow from 360 to 1920 wide, light and dark, checked by a test in the suite.
+- **Changed:** "out of date" replaces "stale" in everything a person reads, always with its cause ("out of date: the
+  work changed since it was reviewed"); stored statuses read as before. Rework reads in words ("88 rounds of findings
+  sent back; 1 approach dropped") on the page, in the report and at the terminal. Decided by agents says what was
+  decided first, then who and when, then the command that overturns it and what that undoes. Unasked work under Off
+  course names the review that found it ("found by the model review") before its path.
 - The old word for this ("floor") is gone from what people read (the optimize skill's held-out score floor is a different thing and unchanged): the project's file is the blueprint, `.loopkit/blueprint.json`, and the judgement modules it
   activates are the required verification (its list is `modules`). **Changed:** `loopkit decide blueprint
   accept:<hash> --why <text>`; the old subject and list name still read, and the CLI takes the old subject as input.

@@ -61,37 +61,54 @@ test("page: with no page port, a page is refused", async () => {
   expect(await k.lk.report("md")).toStartWith("# Outcomes");
 });
 
-// The page's script run, not only parsed: headless Chrome draws the page and the DOM it leaves is read back. Skipped
-// where Chrome is not installed.
-const CHROME = ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/usr/bin/google-chrome", "/usr/bin/chromium"].find(p => existsSync(p));
-test.skipIf(!CHROME)("page: the script runs in a browser and draws the outcome, the done-when lines and the numbers, with no error", async () => {
+test("page: CSP-safe (no inline event handler, nothing fetched), and the status line's anchors and the vocabulary are drawn from the view", async () => {
   const k = await everyState({ page: reportPage });
   const page = await k.lk.report("html");
-  const dir = mkdtempSync(join(tmpdir(), "loopkit-page-")), file = join(dir, "report.html");
-  writeFileSync(file, page);
-  const r = Bun.spawnSync([CHROME!, "--headless", "--disable-gpu", "--no-first-run", "--enable-logging=stderr", "--v=0",
-    `--user-data-dir=${join(dir, "profile")}`, "--dump-dom", `file://${file}`], { timeout: 60000 });
-  rmSync(dir, { recursive: true, force: true });
-  const dom = r.stdout.toString(), log = r.stderr.toString();
-  expect(dom).toContain('<h1 class="ask">');
-  expect(dom).toContain('id="done-when"');
-  expect(dom).toContain('id="numbers"');
-  expect(dom).toContain('id="needs-you"');
-  expect(dom.match(/<details id="d\d+"/g)?.length).toBe(JSON.parse(scripts(page)[0]!.body).lines.length);   // each line by its path
-  expect(log).not.toMatch(/Uncaught|TypeError|ReferenceError/);
-}, 90000);
-
-test("page: the status line's anchors are there, and a link into the page opens what it names", async () => {
-  const k = kit({ page: reportPage });
-  await k.lk.newItem("ask", ["one"]);
-  const page = await k.lk.report("html");
-  for (const id of ["needs-you", "numbers"]) expect(page).toContain(`id: "${id}"`);
-  for (const id of ["done-when", "attention", "verification", "iterations"]) expect(page).toContain(`section("${id}"`);
+  expect(page).not.toMatch(/<[a-z]+[^>]*\son[a-z]+=/i);                // mod/serve/serve.ts: script-src 'unsafe-inline' only, no handler attributes needed
+  for (const id of ["needs-you", "numbers", "done-when", "agents", "iterations"]) expect(page).toContain(`card("${id}"`);
+  for (const key of ["attention", "verification", "evidence", "decisions", "off-course", "cost"]) expect(page).toContain(`key: "${key}"`);
   expect(page).toContain('addEventListener("hashchange", follow)');
   expect(JSON.parse(scripts(page)[0]!.body).words).toEqual(JSON.parse(JSON.stringify(VOCABULARY)));   // the labels' words
+  // The judge kinds the page names are the vocabulary's terms.
+  for (const t of ["check", "model review", "person review"]) expect(Object.keys(VOCABULARY.terms)).toContain(t);
 });
 
-test.skipIf(!CHROME)("page: every thing with a path opens from #<path> on its own element; each segment of a deep path opens exactly that prefix", async () => {
+// The page's script run, not only parsed: headless Chrome draws the page, a probe script added after it reads the DOM
+// back, and the probe's JSON comes back on the body. With a width, the page is drawn in a frame that wide (a headless
+// window is never narrower than 500 px) and the probe posts its JSON up to the frame's host. Skipped where Chrome is
+// not installed.
+const CHROME = ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/usr/bin/google-chrome", "/usr/bin/chromium"].find(p => existsSync(p));
+const PROBE_OUT = `function (s) { if (window.parent !== window) parent.postMessage(s, "*"); else document.body.setAttribute("data-probe", s); }`;
+function chrome(page: string, probe: string, width?: number, height = 900) {
+  const dir = mkdtempSync(join(tmpdir(), "loopkit-page-")), file = join(dir, "report.html"), host = join(dir, "host.html");
+  writeFileSync(file, page.replace("</body>", `<script>${probe}</script></body>`));
+  writeFileSync(host, `<!doctype html><body style="margin:0"><iframe src="report.html" style="border:0;width:${width}px;height:${height}px"></iframe>`
+    + `<script>addEventListener("message", function (e) { document.body.setAttribute("data-probe", e.data); });</script></body>`);
+  const r = Bun.spawnSync([CHROME!, "--headless", "--disable-gpu", "--no-first-run", "--hide-scrollbars", "--enable-logging=stderr", "--v=0",
+    "--virtual-time-budget=3000", `--window-size=${(width ?? 1440) + 40},${height + 40}`, `--user-data-dir=${join(dir, "profile")}`, "--dump-dom",
+    `file://${width ? host : file}`], { timeout: 60000 });
+  rmSync(dir, { recursive: true, force: true });
+  const dom = r.stdout.toString(), m = /data-probe="([^"]*)"/.exec(dom);
+  const got = m ? JSON.parse(m[1]!.replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&")) : undefined;
+  return { dom, log: r.stderr.toString(), got };
+}
+const ERRORS = /Uncaught|TypeError|ReferenceError|SyntaxError/;
+
+test.skipIf(!CHROME)("page: the script runs in a browser and draws the outcome, every done-when line by its path, Needs you and the numbers, with no error", async () => {
+  const k = await everyState({ page: reportPage });
+  const page = await k.lk.report("html"), v = JSON.parse(scripts(page)[0]!.body);
+  const { dom, log, got } = chrome(page, `document.body.setAttribute("data-probe", JSON.stringify({ text: document.body.innerText }));`);
+  for (const id of ['id="ask"', 'id="done-when"', 'id="numbers"', 'id="needs-you"', 'id="agents"', 'id="iterations"', 'id="records"']) expect(dom).toContain(id);
+  expect(dom.match(/class="ln" href="#d\d+"/g)?.length).toBe(v.lines.length);   // each line, linking its path
+  expect(log).not.toMatch(ERRORS);
+  // "out of date" with its cause, never "stale"; Needs you's own line, never the sentence it was parsed from.
+  expect(got.text).not.toMatch(/\bstale\b/i);
+  expect(got.text).toContain("out of date: the work changed since it was reviewed");
+  expect(got.text).toContain(v.needs[0].what);
+  expect(got.text).not.toContain(v.needs[0].text);
+}, 90000);
+
+test.skipIf(!CHROME)("page: every thing with a path opens from #<path> on its own element; each segment of a deep path opens exactly that prefix; the status line's anchors open their section", async () => {
   const k = await everyState({ page: reportPage });
   await k.lk.decide("1.3.e1", "keep this commit", "it is the one reviewed");     // a decision about evidence: 1.3.e1.k1
   await k.lk.noteUsage({ tokens: 10, costUsd: 1 });                              // usage records: 1.u1, 1.u2
@@ -102,29 +119,87 @@ test.skipIf(!CHROME)("page: every thing with a path opens from #<path> on its ow
   const all = [...paths(records).values(), ...(await k.lk.outcome()).lines.map(l => l.id)];
   for (const kind of ["outcome", "iteration", "evidence", "judgement", "close", "decision", "usage"])   // every record kind is here
     expect(records.some(r => r.kind === kind)).toBe(true);
+  const anchors = ["done-when", "needs-you", "numbers", "attention", "verification", "agents", "iterations"];
   const page = await k.lk.report("html");
-  // After the page draws, a script opens each path and notes the element scrolled to; then clicks each segment of the
-  // decision's path in turn and notes the same.
-  const probe = `<script>(function () {
+  // After the page draws, the probe opens each path and notes the element scrolled to; then opens the decision, clicks
+  // each segment of its path in turn and notes the same; then each anchor the status line links.
+  const { got, log } = chrome(page, `(function () {
     var scrolled = null;
     Element.prototype.scrollIntoView = function () { scrolled = this.id; };
-    var opened = ${JSON.stringify(all)}.map(function (p) {
-      history.replaceState(null, "", "#" + p); scrolled = null; dispatchEvent(new HashChangeEvent("hashchange"));
-      return [p, scrolled];
-    });
-    var code = document.querySelector('#decisions code.path[data-path="1.3.e1.k1"]'), clicked = [];
+    var go = function (p) { history.replaceState(null, "", "#" + p); scrolled = null; dispatchEvent(new HashChangeEvent("hashchange")); return [p, scrolled]; };
+    var opened = ${JSON.stringify(all)}.map(go);
+    go("1.3.e1.k1");
+    var code = document.querySelector('#drawer code.path[data-path="1.3.e1.k1"]'), clicked = [];
     code.querySelectorAll("a").forEach(function (a) { scrolled = null; a.click(); clicked.push([a.textContent, location.hash, scrolled]); });
-    document.body.setAttribute("data-probe", JSON.stringify({ opened: opened, clicked: clicked, text: code.textContent }));
-  })();</script>`;
-  const dir = mkdtempSync(join(tmpdir(), "loopkit-page-")), file = join(dir, "report.html");
-  writeFileSync(file, page.replace("</body>", `${probe}</body>`));
-  const r = Bun.spawnSync([CHROME!, "--headless", "--disable-gpu", "--no-first-run", "--enable-logging=stderr", "--v=0",
-    `--user-data-dir=${join(dir, "profile")}`, "--dump-dom", `file://${file}`], { timeout: 60000 });
-  rmSync(dir, { recursive: true, force: true });
-  const got = JSON.parse(/data-probe="([^"]*)"/.exec(r.stdout.toString())![1]!.replace(/&quot;/g, '"').replace(/&amp;/g, "&"));
+    var sections = ${JSON.stringify(anchors)}.map(go);
+    document.body.setAttribute("data-probe", JSON.stringify({ opened: opened, clicked: clicked, text: code.textContent, sections: sections,
+      drawer: document.getElementById("drawer").hidden }));
+  })();`);
   expect(all.length).toBeGreaterThan(25);
   expect(got.opened).toEqual(all.map(p => [p, p]));                    // each lands on its own element, never a prefix
   expect(got.text).toBe("1.3.e1.k1");
   expect(got.clicked).toEqual([["1", "#1", "1"], ["3", "#1.3", "1.3"], ["e1", "#1.3.e1", "1.3.e1"], ["k1", "#1.3.e1.k1", "1.3.e1.k1"]]);
-  expect(r.stderr.toString()).not.toMatch(/Uncaught|TypeError|ReferenceError/);
+  expect(got.sections).toEqual(anchors.map(a => [a, a]));               // a section closes the side panel and is scrolled to
+  expect(got.drawer).toBe(true);
+  expect(log).not.toMatch(ERRORS);
 }, 90000);
+
+// Visual verification (gap 49, the method the owner asked for): the page at each width, light and dark, read back from
+// the browser. Nothing past the right edge and nothing scrolling sideways; the fixture under 3,000 px at 1440; and the
+// first screen at 1440x900 holds the status, every done-when line's words, the time left and the Needs you count.
+const WIDTHS = [360, 390, 768, 1024, 1440, 1920];
+const MEASURE = `(function () {
+  var out = { width: innerWidth, themes: {} };
+  ["light", "dark"].forEach(function (t) {
+    document.documentElement.setAttribute("data-theme", t);
+    var over = [], scroll = [];
+    document.querySelectorAll("body *").forEach(function (e) {
+      var r = e.getBoundingClientRect(), name = e.tagName + "." + String(e.className && e.className.baseVal !== undefined ? e.className.baseVal : e.className);
+      if (r.width && r.right > innerWidth + 0.5) over.push(name);
+      var ox = getComputedStyle(e).overflowX;
+      if ((ox === "auto" || ox === "scroll") && e.scrollWidth > e.clientWidth + 1) scroll.push(name);
+    });
+    var at = function (sel) { var e = document.querySelector(sel); return e ? [e.textContent, Math.round(e.getBoundingClientRect().bottom + scrollY)] : null; };
+    out.themes[t] = { over: over.slice(0, 10), scroll: scroll.slice(0, 10), docWidth: document.documentElement.scrollWidth, height: document.documentElement.scrollHeight,
+      cards: Math.round(Math.min.apply(null, [].map.call(document.querySelectorAll(".card"), function (c) { return c.getBoundingClientRect().width; }))),
+      bg: getComputedStyle(document.body).backgroundColor, status: at(".badges .badge"), eta: at(".badge.eta"), needs: at("#needs-you .count") || at("#h-needs-you"),
+      lines: [].map.call(document.querySelectorAll("#done-when .ln"), function (a) {
+        return [a.getAttribute("href").slice(1), a.querySelector(".clamp2").textContent, Math.round(a.getBoundingClientRect().bottom + scrollY)]; }) };
+  });
+  (${PROBE_OUT})(JSON.stringify(out));
+})();`;
+// loopkit's own work item, where this repo has one (a clone without loopkit's refs, as in CI, has none: skipped).
+const OWN = (() => {
+  const r = Bun.spawnSync(["bun", "src/cli.ts", "report", "--json"], { cwd: join(import.meta.dir, "../.."), env: { ...process.env, NO_COLOR: "1" } });
+  try { return r.exitCode === 0 ? JSON.parse(r.stdout.toString()) as Parameters<typeof reportPage>[0] : undefined; } catch { return undefined; }
+})();
+async function visual(page: string, v: { lines: { id: string; text: string }[]; needs: unknown[]; numbers: { eta?: string }; outcome: { done: boolean } }, fixture: boolean) {
+  for (const width of WIDTHS) {
+    const { got, log } = chrome(page, MEASURE, width, 900);
+    expect([width, log.match(ERRORS)?.[0]]).toEqual([width, undefined]);
+    expect(got.width).toBe(width);
+    expect(got.themes.light.bg).not.toBe(got.themes.dark.bg);           // the dark theme is drawn
+    for (const t of ["light", "dark"]) {
+      const m = got.themes[t];
+      expect([width, t, m.over, m.scroll, m.docWidth]).toEqual([width, t, [], [], width]);
+      if (fixture && width === 1440) expect(m.height).toBeLessThan(3000);
+      if (width <= 900) expect([width, m.cards]).toEqual([width, width - (width <= 640 ? 32 : 48)]);   // one column: every card the full width
+      if (width !== 1440) continue;
+      expect(m.status[0]).toBe(v.outcome.done ? "Done" : "Not done");
+      expect(m.status[1]).toBeLessThanOrEqual(900);
+      expect(m.lines.map((l: [string, string, number]) => [l[0], l[1]])).toEqual(v.lines.map(l => [l.id, l.text]));
+      for (const l of m.lines) expect([l[0], l[2] <= 900]).toEqual([l[0], true]);
+      if (v.numbers.eta) expect([m.eta[0], m.eta[1] <= 900]).toEqual([v.numbers.eta, true]);
+      expect([m.needs[0], m.needs[1] <= 900]).toEqual([v.needs.length ? String(v.needs.length) : "Nothing needs you", true]);
+    }
+  }
+}
+test.skipIf(!CHROME)("page: visual verification of the fixture at 360 to 1920, light and dark: no overflow, under 3,000 px, the first screen holds the status, every line, the ETA and Needs you", async () => {
+  const k = await everyState({ page: reportPage });
+  const page = await k.lk.report("html");
+  await visual(page, JSON.parse(scripts(page)[0]!.body), true);
+}, 180000);
+test.skipIf(!CHROME || !OWN)("page: visual verification of loopkit's own work item at 360 to 1920, light and dark", async () => {
+  await visual(reportPage(OWN!), OWN!, false);
+}, 180000);
+

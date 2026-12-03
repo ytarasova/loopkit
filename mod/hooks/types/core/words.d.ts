@@ -5,6 +5,11 @@ export type Shown = {
     mark: string;
     ascii: string;
 };
+/**
+ * What a judgement judged moved since: "out of date" (owner, 2026-12-02), always with its cause. The stored status
+ * stays `stale`; a person never reads that word.
+ */
+export declare const OUT_OF_DATE = "out of date";
 /** A done-when line's status. */
 export declare const LINE: {
     readonly delivered: Shown;
@@ -20,6 +25,13 @@ export declare const VERIFIED: {
     readonly unchecked: Shown;
     readonly "not-yet": Shown;
 };
+/**
+ * Why a judgement is out of date, said after the word: what it judged changed, is gone, or new work came after it; a
+ * person's review that saw no evidence judged nothing. A check was checked, any other judgement reviewed.
+ */
+export declare const outOfDateBecause: (why: "changed" | "gone" | "added" | "nothing", check: boolean) => string;
+/** A status word with its cause where it has one: "out of date: the work changed since it was reviewed". */
+export declare const withCause: (word: string, cause?: string) => string;
 /** Other marks a screen draws beside a word. */
 export declare const MARK: {
     readonly "needs-you": Shown;
@@ -96,8 +108,9 @@ export type Undoes = {
 } | "line" | "none";
 export declare const overturnDoes: (e: Undoes) => string;
 /**
- * An agent's decision as Decided by agents lists it: its path, what it is about where the path does not say, who,
- * when, what an overturn does and the command, before what was decided and why, which may be cut.
+ * An agent's decision as Decided by agents lists it (owner, 2026-12-02): what was decided and why first; then who,
+ * when and its path, with what it is about where the path does not say; then the command that overturns it and what
+ * that undoes.
  */
 export declare const decidedByAgent: (d: {
     id: string;
@@ -141,7 +154,8 @@ export declare const sameKind: (kind: string) => string;
 export declare const engagedAs: (kind: string, on: string[], mode: keyof typeof MODE) => string;
 export declare const verified: (when: string) => string;
 export declare const VERIFYING = "verifying\u2026";
-export declare const reworkRounds: (n: number) => string;
+/** Rework as the page says it, in words (owner, 2026-12-02): "88 rounds of findings sent back; 1 approach dropped". */
+export declare const reworkSaid: (rounds: number, notUsed: number) => string;
 /** What the time counts: from the first record, to done or to now. */
 export declare const sinceFirst: (isDone: boolean) => "from the first record to done" | "since the first record";
 /** Said beside the cost: it is what was recorded; COST_COUNTS says so in full where there is room. */
@@ -340,6 +354,46 @@ export declare const SHOW: {
     readonly ask: "ask";
     readonly token: "token";
 };
+/**
+ * A Needs you row as fields (Task 10c): what it is about (its kind, a chip), one plain line of what to do, the one
+ * command that answers it, why, and the path it opens. `text` is the same row as one sentence, for the brief, the md
+ * report and the terminal, and is what the status line counts.
+ */
+export type Need = {
+    kind: keyof typeof NEED_KIND;
+    what: string;
+    command?: string;
+    why: string;
+    path?: string;
+    text: string;
+};
+/** The chip a Needs you row wears. */
+export declare const NEED_KIND: {
+    readonly approve: "approve";
+    readonly review: "review";
+    readonly decision: "decision";
+    readonly blueprint: "blueprint";
+    readonly records: "records";
+    readonly charge: "charge";
+};
+/** A long hash as one plain line names it, shortened in the middle: "8d68…f344"; the command carries it whole. */
+export declare const shortHash: (h: string) => string;
+/** Each kind of Needs you row, in fields and as its sentence. */
+export declare const NEED: {
+    approve: (version: string) => Need;
+    person: (line: string, text: string) => Need;
+    decision: (id: string, by: string, about: string, what: string) => Need;
+    lost: (hash: string, judges: (typeof LOST_JUDGES)[keyof typeof LOST_JUDGES]) => Need;
+    differs: (what: string, hash: string, accepted?: {
+        item: string;
+        path: string;
+    }) => Need;
+    changed: (hash?: string) => Need;
+    unreadable: (n: number) => Need;
+    charge: (id: string, charged: number, limit: number) => Need;
+};
+/** Who found a piece of unasked work, in words, for Off course: "found by the model review". */
+export declare const foundBy: (j: Pick<Judgement, "judge">) => string;
 /** The status words the page draws its labels from, through the view. */
 export declare const VOCABULARY: {
     readonly line: {
@@ -368,4 +422,40 @@ export declare const VOCABULARY: {
     };
     readonly notAccepted: "not yet accepted";
     readonly agents: "Decided by agents";
+    readonly title: {
+        readonly ask: "Ask";
+        readonly done: "Done when";
+        readonly needs: "Needs you";
+        readonly agents: "Decided by agents";
+        readonly offCourse: "Off course";
+        readonly where: "Where work is";
+        readonly findings: "Open findings";
+        readonly unaccepted: "Feedback, not yet accepted";
+        readonly look: "Look again";
+        readonly decisions: "Decisions";
+        readonly recent: "Recently closed";
+        readonly notUsed: "Closed, not used";
+        readonly progress: "Progress";
+        readonly numbers: "Numbers";
+        readonly continue: "To continue";
+    };
+    readonly needKind: {
+        readonly approve: "approve";
+        readonly review: "review";
+        readonly decision: "decision";
+        readonly blueprint: "blueprint";
+        readonly records: "records";
+        readonly charge: "charge";
+    };
+    readonly terms: {
+        readonly module: "one entry of the blueprint, by its own name (engine-tests, review): a kind of module, engaged, with its triggers and settings";
+        readonly kind: "what a module is and the code behind it: check runs a program, review asks a model, person-review takes a person's";
+        readonly blueprint: "the project's file of activated modules: their evidence, their judgements and their triggers; a change to it takes effect once a person accepts it";
+        readonly "required verification": "the judgement modules the accepted blueprint activates: what every change must pass, with their limits";
+        readonly verification: "what the judgements say about the work; it covers checks, model reviews, person reviews and proofs";
+        readonly check: "a judgement a tool decides, pass or fail: a test run, a linter; a review is never a check";
+        readonly "model review": "a model reads the work and judges it against what was asked";
+        readonly "person review": "a person reads the work and judges it";
+    };
+    readonly noVerdict: "no verdict";
 };
