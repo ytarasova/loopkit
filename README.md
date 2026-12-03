@@ -288,7 +288,7 @@ the evidence with who wrote it, the decisions, what went off course, and four nu
   status, the time left (`ETA ~1h50m`, the status line's), every done-when line with its words, its state and the
   judge that decided it, and Needs you. Needs you is one plain line per item ("Approve outcome version o5"), a Copy
   button for the one command that answers it where one does (a record that cannot be read, a turn over the cost
-  limit or a lost blueprint has none: its why says what to do), and the why when you open the item. Decided by agents lists what an
+  limit or a lost blueprint has none: its why explains it, and a lost blueprint's names the command), and the why when you open the item. Decided by agents lists what an
   agent decided, who and when, and a Copy button for the command that overturns it, with what that undoes. Below:
   where work is, what happened (iterations on a time axis, with the cost), and Records in tabs (open findings,
   verification, evidence, decisions, off course, cost), each showing its first entries and "Show all". Select any line,

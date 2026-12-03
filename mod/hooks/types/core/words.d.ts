@@ -158,8 +158,6 @@ export declare const VERIFYING = "verifying\u2026";
 export declare const reworkSaid: (rounds: number, notUsed: number) => string;
 /** What the time counts: from the first record, to done or to now. */
 export declare const sinceFirst: (isDone: boolean) => "from the first record to done" | "since the first record";
-/** Said beside the cost: it is what was recorded; costSaid says so in full where there is room. */
-export declare const RECORDED = "recorded";
 /** The cost as the page says it: the model cost recorded, and what was taken back and is not counted. */
 export declare const costSaid: (takenBack: number) => string;
 export declare const ERROR = "error (see /loopkit report)";

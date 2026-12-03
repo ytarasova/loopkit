@@ -128,8 +128,6 @@ export const VERIFYING = "verifying…";
 export const reworkSaid = (rounds: number, notUsed: number) => `${plural(rounds, "round")} of findings sent back; ${plural(notUsed, "approach", "approaches")} dropped`;
 /** What the time counts: from the first record, to done or to now. */
 export const sinceFirst = (isDone: boolean) => isDone ? "from the first record to done" : "since the first record";
-/** Said beside the cost: it is what was recorded; costSaid says so in full where there is room. */
-export const RECORDED = "recorded";
 /** The cost as the page says it: the model cost recorded, and what was taken back and is not counted. */
 export const costSaid = (takenBack: number) => takenBack ? `model cost recorded, not counting ${usd(takenBack)} taken back` : "model cost recorded";
 export const ERROR = "error (see /loopkit report)";

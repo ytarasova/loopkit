@@ -451,7 +451,6 @@ __export(exports_words, {
   SUBJECT: () => SUBJECT,
   SHOW: () => SHOW,
   SEVERITY: () => SEVERITY,
-  RECORDED: () => RECORDED,
   PLACE: () => PLACE,
   PATH_WORD: () => PATH_WORD,
   PAGE: () => PAGE,
@@ -561,7 +560,6 @@ var verified = (when) => `verified ${when}`;
 var VERIFYING = "verifying…";
 var reworkSaid = (rounds, notUsed) => `${plural(rounds, "round")} of findings sent back; ${plural(notUsed, "approach", "approaches")} dropped`;
 var sinceFirst = (isDone2) => isDone2 ? "from the first record to done" : "since the first record";
-var RECORDED = "recorded";
 var costSaid = (takenBack) => takenBack ? `model cost recorded, not counting ${usd(takenBack)} taken back` : "model cost recorded";
 var ERROR = "error (see /loopkit report)";
 var judgeName = (j) => j.judge.kind === "person" ? `your ${rowName(j)}` : rowName(j);
