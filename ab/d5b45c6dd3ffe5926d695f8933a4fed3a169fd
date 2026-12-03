@@ -1,0 +1,35 @@
+CHANGELOG.md
+  s_92506c86bcef8d::t_34ea07de41d8d4 197
+mod/hooks/core.js
+  s_f187997ea7e7ae::t_b52fb06f24ead0 671
+mod/hooks/types/core/words.d.ts
+  s_f187997ea7e7ae::t_eec5f6ac8fd993 181-182
+src/core/words.ts
+  s_92506c86bcef8d::t_1f8e89a0cd0931 161-162,165
+test/core/view.test.ts
+  s_92506c86bcef8d::t_45a9cd19b77e28 181
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "abd5b45c6dd3ffe5926d695f8933a4fed3a169fd",
+  "prompts": {},
+  "sessions": {
+    "s_92506c86bcef8d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c6473c54-1d84-46bc-a39f-21c91d3abab8",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    },
+    "s_f187997ea7e7ae": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "be929b1b-c26b-41ac-b907-6fa5ce683986",
+        "model": "unknown"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
