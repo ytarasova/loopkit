@@ -1,0 +1,137 @@
+mod/hooks/core.js
+  s_8ed3c9cd94088a::t_bfb969ac6c4f4e 70,114-116,132,189-191,194,196-201,211-213,293-297,329,331,337-338,341,348,350,354,372-384,549,775,877,904,913,923,1006,1494-1500,1592,1623,1629,1676-1688,1721-1731,1743-1744,1746,1760-1762,2706-2967,2972-2973,2975-2977,3002-3006,3012,3014-3020,3031,3034-3035,3040,3048,3050,3065,3069,3077,3079,3083,3101,3122,3157-3166,3196-3208,3210-3213,3217,3246,3268-3281,3286-3287,3344,3362,3366,3368,3629-3630,3653-3663,3666,3672,3675,3680-3686,3691,3723,3731,3791-3797,3800,3802,3804,3841,3852-3861,3863-3868,3873-3875,3877-3884,3886,3898-3901,3906-3907,3910-3913,3924-3927,3940-4029,4032,4035-4047,4049-4051,4053-4059,4061,4063-4065,4068-4074,4077-4084,4086-4103,4107-4120,4127,4129-4132,4134-4148,4150-4154,4456,4458,5751,5773,5820,5835,5860,5882,5886,5956,5974,5983,5986-5987,5993,6010-6011,6024,6026-6028,6033,6035-6036,6038,6040-6042,6044-6046,6051,6119-6120
+mod/hooks/loopkit.test.ts
+  s_8ed3c9cd94088a::t_1bfb81d41f9b6e 22,87-92
+mod/hooks/types/adapters/checks.d.ts
+  s_8ed3c9cd94088a::t_e4b4d2786e9a0d 2,9,11
+mod/hooks/types/adapters/store-git-refs.d.ts
+  s_8ed3c9cd94088a::t_b7315378d1b3c6 1
+mod/hooks/types/adapters/store-memory.d.ts
+  s_8ed3c9cd94088a::t_259017c8f3de33 1
+mod/hooks/types/core/blueprint.d.ts
+  s_8ed3c9cd94088a::t_eee7ddc5f0d61b 1,23-26,41,102,114-125
+mod/hooks/types/core/deliver.d.ts
+  s_8ed3c9cd94088a::t_2ddc48c7b185bf 22
+mod/hooks/types/core/derive.d.ts
+  s_8ed3c9cd94088a::t_3232b1197b25b0 1-2,129-134,169-187
+mod/hooks/types/core/evidence.d.ts
+  s_8ed3c9cd94088a::t_25c43963311245 37-40
+mod/hooks/types/core/host.d.ts
+  s_8ed3c9cd94088a::t_0dc4e71df99d2f 10-11
+mod/hooks/types/core/module.d.ts
+  s_8ed3c9cd94088a::t_aee1b7d518f5ed 2,27,31,35-55,59,63-64,72-73,84-86,89-92,105-106,110-111,116,118-143,145-146
+mod/hooks/types/core/modules/check.d.ts
+  s_8ed3c9cd94088a::t_1ee66f4b63dc77 1,3-5,7
+mod/hooks/types/core/modules/graph.d.ts
+  s_8ed3c9cd94088a::t_ab07a7f5a149d0 2
+mod/hooks/types/core/modules/index.d.ts
+  s_8ed3c9cd94088a::t_adc6627a69d67a 2
+mod/hooks/types/core/modules/listed.d.ts
+  s_8ed3c9cd94088a::t_3f2deb1df0ad83 1-3
+mod/hooks/types/core/modules/outcome.d.ts
+  s_8ed3c9cd94088a::t_6c42a0d737767f 2
+mod/hooks/types/core/modules/person-review.d.ts
+  s_8ed3c9cd94088a::t_903ede57d52f3f 1,9-10,12
+mod/hooks/types/core/modules/pointed.d.ts
+  s_8ed3c9cd94088a::t_a566c1d501e387 2-12
+mod/hooks/types/core/modules/review.d.ts
+  s_8ed3c9cd94088a::t_0947e001f552ab 1,11-12,14
+mod/hooks/types/core/modules/run.d.ts
+  s_8ed3c9cd94088a::t_b69217f3ac2651 1-32
+mod/hooks/types/core/modules/tree.d.ts
+  s_8ed3c9cd94088a::t_7459772cf31efb 1-8
+mod/hooks/types/core/ports.d.ts
+  s_8ed3c9cd94088a::t_d3da2e32e24edb 2,4,37-38,40-41,104
+mod/hooks/types/core/records.d.ts
+  s_8ed3c9cd94088a::t_992c947f777f2b 68-69,92
+mod/hooks/types/core/runner.d.ts
+  s_8ed3c9cd94088a::t_296659ddec42e4 24-27
+mod/hooks/types/core/words.d.ts
+  s_8ed3c9cd94088a::t_076d97efb1745a 169-176,295-296,408
+mod/hooks/types/mod-entry.d.ts
+  s_8ed3c9cd94088a::t_6917ce98a74825 22
+src/adapters/checks.ts
+  s_8ed3c9cd94088a::t_8138a72507b1e3 1,4-6,9-11,16-17,21-22,26-27,29,32-33,35,37,41,43,48
+src/core/blueprint.ts
+  s_8ed3c9cd94088a::t_bb510bd8ed41c4 3-9,27-29,32-40,68-76,78,83-87,93-94,109,113,125,128-129,134-135,137,189,207,238-240,276-297,305-308
+src/core/connectors.ts
+  s_8ed3c9cd94088a::t_165142aa9d6265 2-3,61,77-88,99,101
+src/core/deliver.ts
+  s_8ed3c9cd94088a::t_e7ba9da3c226c5 32,52
+src/core/derive.ts
+  s_8ed3c9cd94088a::t_77ee20cc7118e4 4,6,57-60,157-181,233-240,247-249,264-268
+src/core/evidence.ts
+  s_8ed3c9cd94088a::t_f533321818c252 76-79,83
+src/core/host.ts
+  s_8ed3c9cd94088a::t_9f4b13b21c80a2 10-11
+src/core/index.ts
+  s_8ed3c9cd94088a::t_7b13c6377514a8 11
+src/core/module.ts
+  s_8ed3c9cd94088a::t_96c007d2b974d6 1-2,4,8,11,23,26-27,31-49,54,57-59,65,71-74,77-80,82-83,94-95,99-100,102,104-127,129-133
+src/core/modules/check.ts
+  s_8ed3c9cd94088a::t_f7a57e2dfeb892 1-3,5-7,10-12,14-15,18-39
+src/core/modules/index.ts
+  s_8ed3c9cd94088a::t_ea92741154b007 6,8-9,11-12
+src/core/modules/listed.ts
+  s_8ed3c9cd94088a::t_de679fd5a38453 1,3-5
+src/core/modules/person-review.ts
+  s_8ed3c9cd94088a::t_f1ace06a71e15e 1,4-5,10-11,13-14,19-20,22,25-26
+src/core/modules/pointed.ts
+  s_8ed3c9cd94088a::t_43d22980ee8f82 1,3-6,8-27
+src/core/modules/review.ts
+  s_8ed3c9cd94088a::t_a6e63205815cbf 1,3,5,7-8,32-33,35-36,41-43,45-48,50,52-53,55,58-70
+src/core/modules/run.ts
+  s_8ed3c9cd94088a::t_71f498c8cca7e6 1-109
+src/core/modules/tree.ts
+  s_8ed3c9cd94088a::t_bfcf5a8c9283db 1-22
+src/core/now.ts
+  s_8ed3c9cd94088a::t_0941e764492718 3,23,25-28,30,35-36,39-42
+src/core/ports.ts
+  s_8ed3c9cd94088a::t_18bbcf58b671fc 2,4,61-63
+src/core/records.ts
+  s_8ed3c9cd94088a::t_9aca3b86d4ae20 24-26,36-37,99-100,155-156,161
+src/core/runner.ts
+  s_8ed3c9cd94088a::t_8a91b7c3075e5e 4,7-10,16,18,29-34,36-37,39-41,43-55,57,59,64-65,99,102-105,120-130,134,137-142,147-149,151-155,157,169-172,177,182-186,188-202,204-208,214-216,222-287,289,291,293-301,303-310,312,314-319,323-329,332-338,340-356,360-369,371,373-374,376-384,386-387
+src/core/words.ts
+  s_8ed3c9cd94088a::t_5be9794f5a1033 148-153,295,331-335,371,380,391,502-503
+src/mod-entry.ts
+  s_8ed3c9cd94088a::t_9c46526f31a197 23
+styles/tdd.json
+  s_8ed3c9cd94088a::t_0333d08f4254b1 4-5
+test/adapters/checks.test.ts
+  s_8ed3c9cd94088a::t_7752ee75075e15 7-8,10-13,15,17,19-20,22,25,27-32,50,52-53,55,57-64
+test/core/check.test.ts
+  s_8ed3c9cd94088a::t_87c6d91e772160 88,92-94,132,137
+test/core/evidence.test.ts
+  s_8ed3c9cd94088a::t_4284f9afd20c3e 109-113,115-117,121-123,130,134,136,141-145,147
+test/core/module.test.ts
+  s_8ed3c9cd94088a::t_e12d4d3134b824 3,8-12,34,87,156-157,160,163
+test/core/run.test.ts
+  s_8ed3c9cd94088a::t_29ab48730ad8ab 1-155
+test/core/schema.test.ts
+  s_8ed3c9cd94088a::t_51db9851c9f3b9 18,21
+test/core/standing.test.ts
+  s_8ed3c9cd94088a::t_62638488a136f1 117,125
+test/core/trigger.test.ts
+  s_8ed3c9cd94088a::t_6d5d67581fbbe6 64-69,72,75,81,108
+test/core/words-guard.test.ts
+  s_8ed3c9cd94088a::t_886a6456eaa4ea 87
+test/support/kit.ts
+  s_8ed3c9cd94088a::t_4f47647260e067 34-35,76
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "9cb82a1c952ab769a449e965f05a711a0cae0f05",
+  "prompts": {},
+  "sessions": {
+    "s_8ed3c9cd94088a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a434349741c4389fe",
+        "model": "unknown"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
