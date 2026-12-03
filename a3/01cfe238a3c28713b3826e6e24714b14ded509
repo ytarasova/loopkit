@@ -1,0 +1,25 @@
+src/adapters/store-git-refs.ts
+  s_8ed3c9cd94088a::t_0234e3868ae10c 1,78-82,139-149
+src/adapters/store-memory.ts
+  s_8ed3c9cd94088a::t_541c28de6f3697 1,6,8,18-19
+src/core/ports.ts
+  s_8ed3c9cd94088a::t_8ae04a1005a810 21-24,26-27
+test/support/store-contract.ts
+  s_8ed3c9cd94088a::t_bab0d268467277 40-48
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "a301cfe238a3c28713b3826e6e24714b14ded509",
+  "prompts": {},
+  "sessions": {
+    "s_8ed3c9cd94088a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a434349741c4389fe",
+        "model": "unknown"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
