@@ -1,8 +1,8 @@
 import { attention, BRIEF_CAPS, BRIEF_ORDER, CONTINUE, decidedIds, feedbackOf, placeOf } from "./brief";
-import { approveCommand, iterStartCommand, quoted, said, subject, NO_VERDICT, NOT_ACCEPTED, KINDS, aboutPart, asFeedback, overturnCommand, overturnDoes, ago, hostSays, approved, closedAs, done, isDone, KIND, noPath, PLACE, plural, SHOW, TITLE, UNUSED, findings as findingsWord, LINE, MARK, needYou, NOT_VERIFIED, removedCharge, usd, VERIFIED, verified, VERIFYING, weight, when, withCause, reworkSaid, timeSaid } from "./words";
+import { approveCommand, iterStartCommand, quoted, said, subject, NO_VERDICT, NOT_ACCEPTED, KINDS, aboutPart, asFeedback, overturnCommand, overturnDoes, ago, hostSays, approved, closedAs, done, isDone, KIND, noPath, PLACE, plural, SHOW, TITLE, UNUSED, findings as findingsWord, LINE, MARK, needYou, NOT_VERIFIED, removedCharge, usd, VERIFIED, verified, VERIFYING, weight, when, withCause, reworkSaid, dur, spentSaid } from "./words";
 import type { Doctor } from "./connectors";
 import { blank, lines as linesOf, type Said } from "./said";
-import { activeClock, facts, important, iterWord, judge, minor, saysWord, unpinned, type IterState, type LineState, type State, type Status } from "./derive";
+import { activeClock, facts, important, spent, iterWord, judge, minor, saysWord, unpinned, type IterState, type LineState, type State, type Status } from "./derive";
 export { ACTIVE_GAP_CAP_MS } from "./derive";
 import { JUDGES } from "./module";
 import { authorOf } from "./evidence";
@@ -12,12 +12,13 @@ import { counts, findingsOf, type Evidence, type Judgement, type LkRecord, type 
  * The four numbers as named rows, each saying what it counts: the md report, the summary and the terminal draw these;
  * the page draws the view's `numbers`, labelled from the same words.
  */
-export function numberRows(state: State): [string, string][] {
+export function numberRows(state: State, records: LkRecord[]): [string, string][] {
   const n = state.numbers;
   return [
     ["Outcome", `${done(n.delivered, n.total)}, ${findingsWord(important(state))}`],
     ["Rework", reworkSaid(n.rework.findingRounds, n.rework.notUsed)],
-    ["Time", timeSaid(n.hours * 3600000, n.activeHours * 3600000, state.done)],
+    ["Time", dur(n.hours * 3600000)],
+    ["Timeline", spentSaid(spent(state, records).totals)],
     ["Cost", usd(n.costUsd)],   // the number alone: a charge taken back is under Decided by agents, never beside it
   ];
 }
@@ -225,7 +226,7 @@ export function reportScreen(state: State, records: LkRecord[], focused?: string
   return { ...head(state), blocks: [...ORDER.flatMap(k => ss[k]),
     { title: TITLE.progress, rows: progress(state), tree: true },
     ...trace.blocks.filter(b => b.tree && b.title !== "Other iterations"),
-    { title: TITLE.numbers, rows: numberRows(state).map(([name, text]) => ({ mark: "info" as const, cols: [name], text })) },
+    { title: TITLE.numbers, rows: numberRows(state, records).map(([name, text]) => ({ mark: "info" as const, cols: [name], text })) },
   ] };
 }
 

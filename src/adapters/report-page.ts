@@ -164,7 +164,7 @@ main{padding-bottom:var(--s4)}
 .where:hover{background:var(--hover);text-decoration:none}
 .where .w{color:var(--ink3)}
 .where .sub{color:var(--ink3);font-size:var(--f-xs);margin-top:2px}
-/* what happened */
+/* timeline */
 .tl{padding:0 var(--s4) var(--s2)}
 .tl-it{display:grid;grid-template-columns:minmax(0,300px) minmax(0,1fr) 104px;gap:var(--s3);align-items:center;padding:5px 0;border-top:1px solid var(--line);color:inherit}
 a.tl-it:hover{background:var(--hover);text-decoration:none}
@@ -195,6 +195,11 @@ a.tl-it:hover{background:var(--hover);text-decoration:none}
 .legend i{display:inline-block;vertical-align:middle;margin-right:5px}
 .lg-bar{width:14px;height:8px;border-radius:2px;background:color-mix(in srgb,var(--ok) 30%,transparent);box-shadow:inset 0 0 0 1px var(--ok)}
 .lg-tick{width:2px;height:11px;border-radius:1px}
+.spent-band{position:relative;height:10px;border-radius:3px;overflow:hidden;background:var(--line)}
+.spent-band span{position:absolute;top:0;bottom:0}
+.lg-spent{width:10px;height:10px;border-radius:2px}
+.sp-working{background:var(--ok)}.sp-waiting{background:var(--accent)}.sp-blocked{background:var(--bad)}.sp-idle{background:var(--todo)}
+.spent-legend{margin-top:var(--s2)}
 .lg-line{width:14px;height:2px;background:var(--accent)}
 /* records: tabs and tables */
 .tabs{display:flex;gap:2px;flex-wrap:wrap;padding:0 var(--s3);border-bottom:1px solid var(--line)}
@@ -269,7 +274,7 @@ footer{padding:var(--s5) 0 var(--s7);font-size:var(--f-xs);color:var(--ink3)}
   .fact dd{font-size:18px}
   .tl{padding:0 var(--s3) var(--s2)}
   .tl-it{grid-template-columns:minmax(0,1fr) auto;row-gap:4px}
-  .tl-it .track,.tl-it .axis,.tl-it .cost-chart{grid-column:1/-1}
+  .tl-it .track,.tl-it .axis,.tl-it .cost-chart,.tl-it .spent-band{grid-column:1/-1}
   .tl-it .spacer,.axis .first{display:none}
   .tl-it .tl-end,.tl-it .cost-cap{grid-row:1;grid-column:2}
   .thead{display:none}
@@ -542,7 +547,7 @@ function numbersCard() {
   return card("numbers", W.title.numbers, null, null, null, h("dl", { "class": "facts" },
     fact(P.timeLeft, o.done ? cap(P.done) : n.eta || P.noEta, n.eta ? P.etaSub : null, "want"),
     fact(P.cost, usd(n.cost.usd)),
-    fact(P.time, dur(n.time.hours * 3600000), cap(n.time.label)),
+    fact(P.time, dur(n.time.hours * 3600000)),
     fact(P.rework, cap(n.rework.label), null, null, "words")));
 }
 
@@ -551,7 +556,7 @@ function agentsCard() {
   var list = more(V.agents, 2, function (xs) {
     return xs.map(function (a) {
       return h("div", { "class": "agent" },
-        clamp("\u201c" + a.what + "\u201d", 2, { "class": "what" }), a.why ? clamp(fill(P.why, { why: "\u201c" + a.why + "\u201d" }), 2, { "class": "why" }) : null,   // the agent's own words, quoted
+        clamp(a.what, 2, { "class": "what" }), a.why ? clamp(fill(P.why, { why: a.why }), 2, { "class": "why" }) : null,   // the agent's own words, quoted in the view
         h("div", { "class": "meta" }, fill(P.decidedBy, { by: a.by, when: when(a.at) }) + ", ", link(a.id),
           a.about && a.id.indexOf(a.about + ".") !== 0 ? [", ", say(P.about, { about: named(a.about) })] : null),
         h("div", { "class": "overturn" }, a.overturn ? copyBtn(a.overturn, P.overturn) : null, h("span", { "class": "does" }, cap(a.does) + ".")));
@@ -578,7 +583,7 @@ function whereCard() {
     its.length ? h("ul", { "class": "list" }, its) : h("p", { "class": "empty" }, P.onlyRoot));
 }
 
-// ---------- What happened: iterations on a time axis, judgements as ticks, the cost above ----------
+// ---------- Timeline: where the time went, iterations on a time axis, judgements as ticks, the cost above ----------
 var t0 = n.time.from ? Date.parse(n.time.from) : Date.now(), t1 = n.time.to ? Date.parse(n.time.to) : t0;
 if (t1 - t0 < 60000) t1 = t0 + 60000;
 function pct(t) { return Math.max(0, Math.min(100, (t - t0) / (t1 - t0) * 100)); }
@@ -599,6 +604,11 @@ function happenedCard() {
         h("div", { "class": "cost-chart", role: "img", "aria-label": fill(P.costRising, { usd: usd(n.cost.usd) }) },
           s("svg", { viewBox: "0 0 1000 56", preserveAspectRatio: "none", "aria-hidden": "true" }, s("path", { "class": "cost-area", d: area }), s("path", { "class": "cost-line", d: line, "vector-effect": "non-scaling-stroke" }))),
         h("span", { "class": "cost-cap" }, h("b", null, usd(n.cost.usd)), P.total)),
+      h("div", { "class": "tl-it" }, h("span", { "class": "tl-label" }, h("span", { "class": "t" }, P.legendSpent)),
+        h("div", { "class": "spent-band", role: "img", "aria-label": V.spent.said }, V.spent.blocks.map(function (b) {
+          var a = pct(Date.parse(b.from)), z = pct(Date.parse(b.to));
+          return h("span", { "class": "sp-" + b.kind, title: W.spent[b.kind], style: "left:" + a.toFixed(2) + "%;width:" + Math.max(0.2, z - a).toFixed(2) + "%" });
+        })), h("span")),
       xs.map(function (i) {
         var end = i.closed ? Date.parse(i.closed.at) : t1, a = pct(Date.parse(i.at)), b = pct(Math.max(end, Date.parse(i.at)));
         var cls = i.closed && i.closed.as === "not-used" ? "not-used" : i.status;
@@ -611,11 +621,15 @@ function happenedCard() {
       h("div", { "class": "tl-it" }, h("span", { "class": "spacer" }), h("div", { "class": "axis" }, h("span", { "class": "first", style: "left:0" }, when(new Date(t0).toISOString())), ticks), h("span")));
   });
   return card("iterations", P.happened, null,
-    fill(P.happenedSub, { iterations: plural(its.length, "iteration"), time: n.time.said, judgements: plural(V.judgements.length, "judgement"), sent: nF }),
-    h("div", { "class": "legend" }, h("span", null, h("i", { "class": "lg-bar" }), P.legendIteration),
+    fill(P.happenedSub, { iterations: plural(its.length, "iteration"), judgements: plural(V.judgements.length, "judgement"), sent: nF }),
+    [h("div", { "class": "legend" }, h("span", null, h("i", { "class": "lg-bar" }), P.legendIteration),
       h("span", null, h("i", { "class": "lg-tick", style: "background:var(--ok)" }), fill(P.legendClean, { n: nOk })),
       h("span", null, h("i", { "class": "lg-tick", style: "background:var(--bad)" }), fill(P.legendFindings, { n: nF })),
       h("span", null, h("i", { "class": "lg-line" }), P.legendCost)),
+    // Where the time went: each bucket's total, the band's colours (derive.ts spent, words.ts SPENT).
+    h("div", { "class": "legend spent-legend" }, Object.keys(W.spent).filter(function (k) { return V.spent.totals[k] > 0; }).map(function (k) {
+      return h("span", null, h("i", { "class": "lg-spent sp-" + k }), W.spent[k] + " " + dur(V.spent.totals[k]));
+    }))],
     its.length ? list : h("p", { "class": "empty" }, P.noIterations), "c-12");
 }
 

@@ -198,7 +198,7 @@ The report page, from the work before this release:
   record text in plain ASCII double quotes, cleaned, its own quotes escaped: `1.22 "Task 10d: …": engine-tests clean again`.
 - **Changed:** a blueprint module whose name has a space or a mark (`unit tests`) is refused, with the reason under
   `blueprint`: a module's name is letters, digits and `- . _`, at most 64.
-- **Changed:** Time says both clocks, "28h5m since work started, about 18h of it active", wherever it shows; Cost
+- **Changed:** Time is the time alone. "What happened" is now the Timeline: blocks of working, waiting on you, blocked and idle along the time axis, with a total for each. Cost
   shows the number alone ("Cost $439.02"), with no word on what was taken back.
 - **Changed:** "out of date" replaces "stale" in everything a person reads, always with its cause ("out of date: the
   work changed since it was reviewed"); stored statuses read as before. Rework reads in words ("88 rounds of findings

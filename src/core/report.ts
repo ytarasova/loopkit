@@ -37,7 +37,7 @@ function sections(state: State, records: LkRecord[]): Section[] {
     { title: "Verification", items: flat([...findings.map(f => `open finding: ${f.text}`), ...feedbackLines(state, records).map(f => `${NOT_ACCEPTED}: ${f}`),
       ...look.map(l => `look again: ${l}`)]), pre: trace(state, records) },
     { title: `${TITLE.decisions}, newest first`, items: flat(decided.map(d => d.text)) },
-    { title: TITLE.numbers, items: flat(numberRows(state).map(([name, text]) => `${name}: ${text}`)) },
+    { title: TITLE.numbers, items: flat(numberRows(state, records).map(([name, text]) => `${name}: ${text}`)) },
   ];
 }
 

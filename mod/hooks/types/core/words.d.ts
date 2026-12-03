@@ -172,17 +172,20 @@ export declare const verified: (when: string) => string;
 export declare const VERIFYING = "verifying\u2026";
 /** Rework as the page says it, in words (owner, 2026-12-02): "88 rounds of findings sent back; 1 approach dropped". */
 export declare const reworkSaid: (rounds: number, notUsed: number) => string;
-/** What the time counts: from the first record, to done or to now. */
-export declare const sinceFirst: (isDone: boolean) => "from the start of work to done" | "since work started";
 /**
- * The time worked, in plain words: the wall clock from the first record (to done, once done) and how much of it was
- * active, each gap between two records counted at most 30 minutes (derive.ts activeClock, the rule the time left
- * uses), so a night away is not work: "28h5m since work started, about 18h of it active". `activeSaid` is the part
- * after the wall clock, for a surface that shows that number on its own (the page's Time). Active time is said roughly,
- * cut down to the hour from two hours, else to 5 minutes, so it never reads more than the wall clock beside it.
+ * Where the time went, the Timeline's blocks (owner, Task 10d): agents working; waiting on you, from a Needs you item
+ * to a person's answer; blocked, a refused close, a judge with no verdict or a blueprint not accepted until resolved;
+ * idle, a gap with no records longer than 30 minutes outside those.
  */
-export declare const activeSaid: (activeMs: number, isDone: boolean) => string;
-export declare const timeSaid: (wallMs: number, activeMs: number, isDone: boolean) => string;
+export declare const SPENT: {
+    readonly working: "working";
+    readonly waiting: "waiting on you";
+    readonly blocked: "blocked";
+    readonly idle: "idle";
+};
+export type Spent = keyof typeof SPENT;
+/** The Timeline's totals, each bucket that holds any time: "working 15h20m · waiting on you 2h10m · blocked 40m · idle 10h". */
+export declare const spentSaid: (totals: Record<Spent, number>) => string;
 export declare const ERROR = "error (see /loopkit report)";
 /** A judge's name: its row of the blueprint ("review" for the done-when review); a person's as theirs: "your review". */
 export declare const judgeName: (j: Pick<Judgement, "judge">) => string;
@@ -496,10 +499,11 @@ export declare const PAGE: {
     readonly lastJudged: "{status}. Last: {judge}, {said}";
     readonly notJudged: "{status}. Not judged yet";
     readonly closedDone: "Closed done {when}: {why}";
-    readonly moreOpen: "{n} more open iterations are under What happened.";
+    readonly moreOpen: "{n} more open iterations are under Timeline.";
     readonly onlyRoot: "Only the work item itself is open.";
-    readonly happened: "What happened";
-    readonly happenedSub: "{iterations}, {time}; {judgements}, {sent} of them sent work back.";
+    readonly happened: "Timeline";
+    readonly happenedSub: "{iterations}; {judgements}, {sent} of them sent work back.";
+    readonly legendSpent: "Where the time went";
     readonly legendIteration: "Iteration, open to closed";
     readonly legendClean: "Verified ({n})";
     readonly legendFindings: "With findings ({n})";
@@ -742,10 +746,11 @@ export declare const VOCABULARY: {
         readonly lastJudged: "{status}. Last: {judge}, {said}";
         readonly notJudged: "{status}. Not judged yet";
         readonly closedDone: "Closed done {when}: {why}";
-        readonly moreOpen: "{n} more open iterations are under What happened.";
+        readonly moreOpen: "{n} more open iterations are under Timeline.";
         readonly onlyRoot: "Only the work item itself is open.";
-        readonly happened: "What happened";
-        readonly happenedSub: "{iterations}, {time}; {judgements}, {sent} of them sent work back.";
+        readonly happened: "Timeline";
+        readonly happenedSub: "{iterations}; {judgements}, {sent} of them sent work back.";
+        readonly legendSpent: "Where the time went";
         readonly legendIteration: "Iteration, open to closed";
         readonly legendClean: "Verified ({n})";
         readonly legendFindings: "With findings ({n})";
@@ -867,5 +872,11 @@ export declare const VOCABULARY: {
             readonly takenBack: "yes, by {path}: {why}";
         };
         readonly footer: "Drawn from the work item's records by loopkit report. Every path opens its record, for example {path}.";
+    };
+    readonly spent: {
+        readonly working: "working";
+        readonly waiting: "waiting on you";
+        readonly blocked: "blocked";
+        readonly idle: "idle";
     };
 };

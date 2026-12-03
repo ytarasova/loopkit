@@ -3,7 +3,7 @@ import { listed } from "./graph";
 import { capped, TURN_COST_BOUND_USD } from "./judge";
 import { current } from "./outcome";
 import { baselines, counts, findingsOf, rowName, STANDING, subjectOf, blueprintOf, unaccepted, type Close, type Decision, type Evidence, type Iteration, type Judgement, type Line, type LkRecord, type Outcome, type Usage } from "./records";
-import { approved, LOST_JUDGES, blueprintToAccept, foundBy, subject, judgeName, LINE, NEED, OVERTURN, outOfDateBecause, plainReason, removesCharge, sameFailure, usd, VERIFIED, weight, withCause, type Need } from "./words";
+import { approved, LOST_JUDGES, blueprintToAccept, foundBy, subject, judgeName, LINE, NEED, OVERTURN, outOfDateBecause, plainReason, removesCharge, sameFailure, usd, VERIFIED, weight, withCause, type Need, type Spent } from "./words";
 import { blank, quoted, raw, reword, type Said } from "./said";
 
 export type Status = "clean" | "findings" | "stale" | "unchecked" | "not-yet";
@@ -29,7 +29,7 @@ export type State = { outcome: Outcome; lines: LineState[]; iterations: IterStat
   stale: string[];                                                        // judgements stale now: on an open iteration, evidence moved or went unseen
   outOfDate: Record<string, string>;                                      // each of those, by id: why, in words
   numbers: { delivered: number; total: number; rework: { notUsed: number; findingRounds: number };
-    hours: number; activeHours: number; costUsd: number } };   // hours on the wall clock; activeHours, each gap capped (activeClock)
+    hours: number; costUsd: number } };   // hours on the wall clock, from the first record to done or now
 /**
  * One thing off course, on `iteration`, as one line (`text`). Unasked work also says what it was and who found it, in
  * words, with the finding judgement's path, so a page links it.
@@ -56,12 +56,72 @@ export type Now = { hashes: Map<string, string | null>;   // keyed by evidence r
 export const ACTIVE_GAP_CAP_MS = 30 * 60000;
 /**
  * Active time at each of these times (ms, in order): the gaps before it, each counted at most ACTIVE_GAP_CAP_MS, so a
- * night away is not work. The one rule for active time: the time left (screen.ts eta) and the time worked (numbers).
+ * night away is not work. The rule the time left (screen.ts eta) uses; the Timeline (spent) uses the same 30 minutes.
  */
 export function activeClock(ts: number[]): number[] {
   const out: number[] = [];
   ts.forEach((t, i) => out.push(i ? out[i - 1]! + Math.min(ACTIVE_GAP_CAP_MS, Math.max(0, t - ts[i - 1]!)) : 0));
   return out;
+}
+
+/** Where the time went: blocks along the time axis (ISO times), and each bucket's total in milliseconds. */
+export type Spending = { blocks: { kind: Spent; from: string; to: string }[]; totals: Record<Spent, number> };
+/**
+ * Where the time went, from the records alone (owner, Task 10d), from the first record to done, or to now:
+ * - working: a gap between two records, or from the last one to now, of at most 30 minutes (the rule the time left
+ *   uses): agents at work;
+ * - inside a longer gap, waiting on you while a Needs you item waits on a person: an outcome version not approved
+ *   (until the next version), an agent's decision about a standing subject (until a person's decision about it or its
+ *   subject), a line a model says is delivered that only a person delivers (until a person's judgement of it), a turn
+ *   charged over the limit and not withdrawn (until now);
+ * - else blocked: a judge that gave no verdict (until that judge's next verdict on that iteration), a close refused (its
+ *   judgement not clean, until the iteration closes or a close's judgement is clean), a blueprint not accepted (a
+ *   judgement in observe, until a person's decision about the blueprint);
+ * - else idle. Waiting and blocked take precedence over idle, never over working.
+ * The blocks cover the time once, so the totals add up to the hours (numbers.hours).
+ */
+export function spent(state: State, records: LkRecord[]): Spending {
+  const totals: Record<Spent, number> = { working: 0, waiting: 0, blocked: 0, idle: 0 };
+  if (!records.length) return { blocks: [], totals };
+  const at = (r: LkRecord) => Date.parse(r.at), start = at(records[0]!), end = start + state.numbers.hours * 3600000;
+  const waiting: [number, number][] = [], blocked: [number, number][] = [];
+  const person = new Set(state.outcome.lines.filter(l => l.needs === "person").map(l => l.id)), over = new Set(state.overBound.map(u => u.id));
+  records.forEach((r, i) => {
+    const until = (f: (x: LkRecord) => boolean): [number, number] => { const x = records.slice(i + 1).find(f); return [at(r), x ? at(x) : end]; };
+    if (r.kind === "outcome" && !r.approved) waiting.push(until(x => x.kind === "outcome"));
+    if (r.kind === "decision" && r.by.kind !== "person" && STANDING.includes(subjectOf(r.about)))
+      waiting.push(until(x => x.kind === "decision" && x.by.kind === "person" && (raw(x.about) === r.id || subjectOf(x.about) === subjectOf(r.about))));
+    if (r.kind === "usage" && over.has(r.id)) waiting.push([at(r), end]);
+    if (r.kind !== "judgement") return;
+    const lines = r.lines.filter(s => s.says === "delivered" && person.has(s.id)).map(s => s.id);
+    if (r.judge.kind === "model" && counts(r) === "clean" && lines.length)
+      waiting.push(until(x => x.kind === "judgement" && x.judge.kind === "person" && x.lines.some(s => lines.includes(s.id))));
+    const same = (x: LkRecord): x is Judgement => x.kind === "judgement" && x.iteration === r.iteration && x.judge.kind === r.judge.kind && rowName(x) === rowName(r);
+    if (r.status === "unchecked") blocked.push(until(x => same(x) && x.status !== "unchecked"));
+    if (r.trigger === "close" && counts(r) !== "clean")
+      blocked.push(until(x => (x.kind === "close" && x.iteration === r.iteration) || (same(x) && x.trigger === "close" && counts(x) === "clean")));
+    if (r.mode === "observe") blocked.push(until(x => x.kind === "decision" && x.by.kind === "person" && subjectOf(x.about) === "blueprint"));
+  });
+  const inside = (xs: [number, number][], t: number) => xs.some(([a, b]) => a <= t && t < b);
+  const pieces: { kind: Spent; from: number; to: number }[] = [];
+  const ts = [...records.map(r => Math.min(end, Math.max(start, at(r)))).sort((a, b) => a - b), end];
+  ts.slice(1).forEach((b, k) => {
+    const a = ts[k]!;
+    if (b <= a) return;
+    if (b - a <= ACTIVE_GAP_CAP_MS) { pieces.push({ kind: "working", from: a, to: b }); return; }
+    const cuts = [...new Set([a, b, ...[...waiting, ...blocked].flat().filter(t => t > a && t < b)])].sort((x, y) => x - y);
+    cuts.slice(1).forEach((d, j) => {
+      const c = cuts[j]!, mid = (c + d) / 2;
+      pieces.push({ kind: inside(waiting, mid) ? "waiting" : inside(blocked, mid) ? "blocked" : "idle", from: c, to: d });
+    });
+  });
+  const merged: typeof pieces = [];
+  for (const p of pieces) {
+    totals[p.kind] += p.to - p.from;
+    const last = merged.at(-1);
+    if (last && last.kind === p.kind && last.to === p.from) last.to = p.to; else merged.push({ ...p });
+  }
+  return { blocks: merged.map(p => ({ kind: p.kind, from: new Date(p.from).toISOString(), to: new Date(p.to).toISOString() })), totals };
 }
 
 const ORDER: Status[] = ["findings", "stale", "unchecked", "not-yet", "clean"];
@@ -285,7 +345,6 @@ export function derive(records: LkRecord[], now: Now): State {
       rework: { notUsed: iterations.filter(i => i.closed?.as === "not-used").length,
         findingRounds: records.filter(r => r.kind === "judgement" && !base.has(r.id) && r.mode !== "observe" && counts(r) === "findings").length },
       hours: (time(done ? records.at(-1) : undefined) - time(records[0])) / 3600000,
-      activeHours: (activeClock([...records.map(r => Date.parse(r.at)), ...(done || !records.length ? [] : [now.at.getTime()])]).at(-1) ?? 0) / 3600000,
       costUsd: records.reduce((n, r) => n + (r.kind === "judgement" || (r.kind === "usage" && !withdrawn.has(r.id)) ? r.costUsd ?? 0 : 0), 0),
     },
   };

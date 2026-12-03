@@ -6,7 +6,7 @@ import { type Judgement, type LkRecord, type Outcome } from "./records";
  * The four numbers as named rows, each saying what it counts: the md report, the summary and the terminal draw these;
  * the page draws the view's `numbers`, labelled from the same words.
  */
-export declare function numberRows(state: State): [string, string][];
+export declare function numberRows(state: State, records: LkRecord[]): [string, string][];
 /**
  * What a command shows a person, as data: no styling, no width. A renderer turns a mark into its glyph and color, lines
  * up `cols` within a block, wraps `text` and draws a tree block's guides from each row's depth.

@@ -6,9 +6,10 @@ import { kit, says } from "../support/kit";
 import { reworkSaid } from "../../src/core/words";
 import * as W from "../../src/core/words";
 import { statusLine } from "../../src/adapters/terminal";
-import { activeClock, ACTIVE_GAP_CAP_MS } from "../../src/core/derive";
+import { activeClock, ACTIVE_GAP_CAP_MS, derive, spent } from "../../src/core/derive";
+import type { LkRecord } from "../../src/core/records";
 import { heard as S, plain } from "../../src/core/said";
-import { plainly, unsaid } from "../support/kit";
+import { plainly, stored, unsaid } from "../support/kit";
 
 const fixture = async () => {
   const k = await everyState();
@@ -172,13 +173,43 @@ test("view: the cost is the number alone, the usage and judgements that count; a
   }
 });
 
-test("time: a 10h gap counts 30m of active time, the rule the time left uses; the time worked says both clocks in words", () => {
+test("time: a 10h gap counts 30m of active time for the time left", () => {
   const H = 3600000;
   expect(activeClock([0, H, 11 * H, 11 * H + 600000])).toEqual([0, 0.5 * H, H, H + 600000]);   // 1h: 30m; 10h: 30m; 10m: 10m
   expect(ACTIVE_GAP_CAP_MS).toBe(30 * 60000);
-  expect(W.timeSaid(28 * H + 5 * 60000, 18.1 * H, false)).toBe("28h5m since work started, about 18h of it active");
-  expect(W.timeSaid(3 * H, 50 * 60000, true)).toBe("3h from the start of work to done, about 50m of it active");
-  expect(W.timeSaid(2 * H + 40 * 60000, 2 * H + 40 * 60000, false)).toBe("2h40m since work started, about 2h of it active");   // never more than the wall clock
+});
+
+// The Timeline's blocks, from records written here at known times (minutes from T0).
+const T0 = Date.parse("2026-12-01T00:00:00.000Z"), MIN = 60000;
+const at = (m: number) => new Date(T0 + m * MIN).toISOString();
+const by = { kind: "agent", name: "fixture-agent" } as const, owner = { kind: "person", name: "fixture" } as const;
+const base = (id: string, m: number, who: { kind: "agent" | "person"; name: string } = by) => ({ id, at: at(m), by: who, links: [] });
+const outcome = (m: number, approved: boolean) => ({ ...base(`o-${m}-0`, m, owner), kind: "outcome", item: "it", ask: "ask", lines: [{ id: "d1", text: "one", set: `o-${m}-0` }], approved });
+const iteration = (m: number) => ({ ...base("i-1-0", m), kind: "iteration", item: "it", title: "part", parents: [] });
+const check = (id: string, m: number, status: "clean" | "unchecked") => ({ ...base(id, m), kind: "judgement", iteration: "i-1-0",
+  judge: { kind: "check", name: "tests" }, status, findings: status === "clean" ? [] : ["tests: timed out"], evidence: [], lines: [], extras: [], ms: 1 });
+const spentAt = (records: unknown[], now: number) => {
+  const rs = stored<LkRecord[]>(records as never), state = derive(rs, { hashes: new Map(), skipped: 0, at: new Date(T0 + now * MIN) });
+  return { s: spent(state, rs), wall: state.numbers.hours * 3600000 };
+};
+test("timeline: each bucket's total from records; an overnight gap is idle, not working; the totals add up to the wall time", () => {
+  const { s, wall } = spentAt([
+    outcome(0, true), iteration(10),
+    { ...base("d-1-0", 20), kind: "decision", about: "store", what: "keep refs" },               // waiting on you from here...
+    { ...base("d-2-0", 140, owner), kind: "decision", about: "store", what: "yes" },              // ...to the person's answer: 2h
+    check("j-1-0", 150, "unchecked"), check("j-2-0", 210, "clean"),                              // no verdict until the next: blocked 1h
+    { ...base("e-1-0", 810), kind: "evidence", iteration: "i-1-0", what: "file", address: "a.md", hash: "h" },   // 10h overnight: idle
+  ], 815);
+  expect(s.totals).toEqual({ working: 35 * MIN, waiting: 120 * MIN, blocked: 60 * MIN, idle: 600 * MIN });
+  expect(Object.values(s.totals).reduce((a, b) => a + b, 0)).toBe(wall);
+  expect(s.blocks.map(b => b.kind)).toEqual(["working", "waiting", "working", "blocked", "idle", "working"]);
+  expect(W.spentSaid(s.totals)).toBe("working 35m · waiting on you 2h · blocked 1h · idle 10h");
+});
+test("timeline: an open Needs you item counts as waiting until now", () => {
+  const { s, wall } = spentAt([outcome(0, false), iteration(5)], 180);   // the outcome is not approved: waiting on you
+  expect(s.totals).toEqual({ working: 5 * MIN, waiting: 175 * MIN, blocked: 0, idle: 0 });
+  expect(Object.values(s.totals).reduce((a, b) => a + b, 0)).toBe(wall);
+  expect(s.blocks.at(-1)).toEqual({ kind: "waiting", from: at(5), to: at(180) });
 });
 
 test("view: no time left is shown once every line is delivered", async () => {
@@ -196,7 +227,8 @@ test("view: the four numbers say what they count, and the timeline adds up the c
   const { k, v } = await fixture();
   const records = await k.records();
   expect(v.numbers.outcome).toMatchObject({ delivered: 1, total: 4 });
-  expect(v.numbers.time.label).toMatch(/^since work started, about \S+ of it active$/);   // the page shows the hours beside it
+  expect(Object.keys(v.numbers.time)).not.toContain("label");   // the time alone (owner, Task 10d)
+  expect(v.spent.said).toMatch(/^working \S+/);
   expect(v.numbers.time.from).toBe(records[0]!.at);
   expect(v.numbers.cost.usd).toBeCloseTo(0.03);             // three model reviews, the close's among them
   expect(v.numbers.rework).toMatchObject({ findings: 1, notUsed: 1, label: reworkSaid(1, 1) });

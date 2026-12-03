@@ -152,18 +152,16 @@ export const VERIFYING = "verifying…";
 /** Rework as the page says it, in words (owner, 2026-12-02): "88 rounds of findings sent back; 1 approach dropped". */
 export const reworkSaid = (rounds: number, notUsed: number) => [...rounds ? [`${plural(rounds, "round")} of findings sent back`] : [],
   ...notUsed ? [`${plural(notUsed, "approach", "approaches")} dropped`] : []].join("; ") || "none";
-/** What the time counts: from the first record, to done or to now. */
-export const sinceFirst = (isDone: boolean) => isDone ? "from the start of work to done" : "since work started";
 /**
- * The time worked, in plain words: the wall clock from the first record (to done, once done) and how much of it was
- * active, each gap between two records counted at most 30 minutes (derive.ts activeClock, the rule the time left
- * uses), so a night away is not work: "28h5m since work started, about 18h of it active". `activeSaid` is the part
- * after the wall clock, for a surface that shows that number on its own (the page's Time). Active time is said roughly,
- * cut down to the hour from two hours, else to 5 minutes, so it never reads more than the wall clock beside it.
+ * Where the time went, the Timeline's blocks (owner, Task 10d): agents working; waiting on you, from a Needs you item
+ * to a person's answer; blocked, a refused close, a judge with no verdict or a blueprint not accepted until resolved;
+ * idle, a gap with no records longer than 30 minutes outside those.
  */
-export const activeSaid = (activeMs: number, isDone: boolean) =>
-  `${sinceFirst(isDone)}, about ${dur(activeMs >= 7200000 ? Math.floor(activeMs / 3600000) * 3600000 : Math.floor(activeMs / 300000) * 300000)} of it active`;
-export const timeSaid = (wallMs: number, activeMs: number, isDone: boolean) => `${dur(wallMs)} ${activeSaid(activeMs, isDone)}`;
+export const SPENT = { working: "working", waiting: "waiting on you", blocked: "blocked", idle: "idle" } as const;
+export type Spent = keyof typeof SPENT;
+/** The Timeline's totals, each bucket that holds any time: "working 15h20m · waiting on you 2h10m · blocked 40m · idle 10h". */
+export const spentSaid = (totals: Record<Spent, number>) =>
+  (Object.keys(SPENT) as Spent[]).filter(k => totals[k] > 0).map(k => `${SPENT[k]} ${dur(totals[k])}`).join(" · ") || "no time recorded";
 export const ERROR = "error (see /loopkit report)";
 
 /** A judge's name: its row of the blueprint ("review" for the done-when review); a person's as theirs: "your review". */
@@ -422,8 +420,8 @@ export const PAGE = {
   agentsSub: "These already count toward done. Overturn any of them with one command.", noAgents: "No agent decision is waiting to be looked at.",
   overturn: "Overturn", decidedBy: "By {by}, {when}", about: "about {about}", why: "Why: {why}",
   open: "Open", lastClosed: "Last closed", lastJudged: "{status}. Last: {judge}, {said}", notJudged: "{status}. Not judged yet",
-  closedDone: "Closed done {when}: {why}", moreOpen: "{n} more open iterations are under What happened.", onlyRoot: "Only the work item itself is open.",
-  happened: "What happened", happenedSub: "{iterations}, {time}; {judgements}, {sent} of them sent work back.",
+  closedDone: "Closed done {when}: {why}", moreOpen: "{n} more open iterations are under Timeline.", onlyRoot: "Only the work item itself is open.",
+  happened: "Timeline", happenedSub: "{iterations}; {judgements}, {sent} of them sent work back.", legendSpent: "Where the time went",
   legendIteration: "Iteration, open to closed", legendClean: "Verified ({n})", legendFindings: "With findings ({n})", legendCost: "Model cost, running total",
   costRising: "Model cost rising to {usd}", total: "total", openNow: "open", doneAt: "done {time}", noIterations: "No iteration below the work item yet.",
   records: "Records", filter: "Filter", nothingHere: "Nothing here yet.", noFindings: "No findings", workingTree: "working tree", removed: "removed", removes: "removes {path}",
@@ -455,4 +453,4 @@ export const PAGE = {
 
 /** The status words the page draws its labels from, through the view. */
 export const VOCABULARY = { line: LINE, verified: VERIFIED, mark: MARK, path: PATH_WORD, notAccepted: NOT_ACCEPTED, agents: TITLE.agents,
-  title: TITLE, needKind: NEED_KIND, terms: TERMS, noVerdict: NO_VERDICT, kind: KIND, page: PAGE } as const;
+  title: TITLE, needKind: NEED_KIND, terms: TERMS, noVerdict: NO_VERDICT, kind: KIND, page: PAGE, spent: SPENT } as const;

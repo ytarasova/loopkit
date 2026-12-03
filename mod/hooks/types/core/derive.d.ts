@@ -1,5 +1,5 @@
 import { type Close, type Decision, type Evidence, type Iteration, type Judgement, type Line, type LkRecord, type Outcome, type Usage } from "./records";
-import { LOST_JUDGES, judgeName, type Need } from "./words";
+import { LOST_JUDGES, judgeName, type Need, type Spent } from "./words";
 import { type Said } from "./said";
 export type Status = "clean" | "findings" | "stale" | "unchecked" | "not-yet";
 export type LineState = {
@@ -58,7 +58,6 @@ export type State = {
             findingRounds: number;
         };
         hours: number;
-        activeHours: number;
         costUsd: number;
     };
 };
@@ -124,9 +123,33 @@ export type Now = {
 export declare const ACTIVE_GAP_CAP_MS: number;
 /**
  * Active time at each of these times (ms, in order): the gaps before it, each counted at most ACTIVE_GAP_CAP_MS, so a
- * night away is not work. The one rule for active time: the time left (screen.ts eta) and the time worked (numbers).
+ * night away is not work. The rule the time left (screen.ts eta) uses; the Timeline (spent) uses the same 30 minutes.
  */
 export declare function activeClock(ts: number[]): number[];
+/** Where the time went: blocks along the time axis (ISO times), and each bucket's total in milliseconds. */
+export type Spending = {
+    blocks: {
+        kind: Spent;
+        from: string;
+        to: string;
+    }[];
+    totals: Record<Spent, number>;
+};
+/**
+ * Where the time went, from the records alone (owner, Task 10d), from the first record to done, or to now:
+ * - working: a gap between two records, or from the last one to now, of at most 30 minutes (the rule the time left
+ *   uses): agents at work;
+ * - inside a longer gap, waiting on you while a Needs you item waits on a person: an outcome version not approved
+ *   (until the next version), an agent's decision about a standing subject (until a person's decision about it or its
+ *   subject), a line a model says is delivered that only a person delivers (until a person's judgement of it), a turn
+ *   charged over the limit and not withdrawn (until now);
+ * - else blocked: a judge that gave no verdict (until that judge's next verdict on that iteration), a close refused (its
+ *   judgement not clean, until the iteration closes or a close's judgement is clean), a blueprint not accepted (a
+ *   judgement in observe, until a person's decision about the blueprint);
+ * - else idle. Waiting and blocked take precedence over idle, never over working.
+ * The blocks cover the time once, so the totals add up to the hours (numbers.hours).
+ */
+export declare function spent(state: State, records: LkRecord[]): Spending;
 export declare const judge: typeof judgeName;
 /** A line's status, a judgement's or an iteration's, as the plain text says it: its mark and its word. */
 export declare const lineWord: (s: LineState["status"], cause?: string) => string;

@@ -475,10 +475,9 @@ __export(exports_words, {
   waitsOnPerson: () => waitsOnPerson,
   verified: () => verified,
   usd: () => usd,
-  timeSaid: () => timeSaid,
   subject: () => subject,
   styleIdle: () => styleIdle,
-  sinceFirst: () => sinceFirst,
+  spentSaid: () => spentSaid,
   shortTitle: () => shortTitle,
   shortHash: () => shortHash,
   sameKind: () => sameKind,
@@ -532,7 +531,6 @@ __export(exports_words, {
   approveCommand: () => approveCommand,
   ago: () => ago,
   agentDecision: () => agentDecision,
-  activeSaid: () => activeSaid,
   acceptedAt: () => acceptedAt,
   acceptBlueprint: () => acceptBlueprint,
   aboutPart: () => aboutPart,
@@ -543,6 +541,7 @@ __export(exports_words, {
   TITLE: () => TITLE,
   TERMS: () => TERMS,
   SUBJECT: () => SUBJECT,
+  SPENT: () => SPENT,
   SHOW: () => SHOW,
   SEVERITY: () => SEVERITY,
   SAFE: () => SAFE,
@@ -667,9 +666,8 @@ var reworkSaid = (rounds, notUsed) => [
   ...rounds ? [`${plural(rounds, "round")} of findings sent back`] : [],
   ...notUsed ? [`${plural(notUsed, "approach", "approaches")} dropped`] : []
 ].join("; ") || "none";
-var sinceFirst = (isDone2) => isDone2 ? "from the start of work to done" : "since work started";
-var activeSaid = (activeMs, isDone2) => `${sinceFirst(isDone2)}, about ${dur(activeMs >= 7200000 ? Math.floor(activeMs / 3600000) * 3600000 : Math.floor(activeMs / 300000) * 300000)} of it active`;
-var timeSaid = (wallMs, activeMs, isDone2) => `${dur(wallMs)} ${activeSaid(activeMs, isDone2)}`;
+var SPENT = { working: "working", waiting: "waiting on you", blocked: "blocked", idle: "idle" };
+var spentSaid = (totals) => Object.keys(SPENT).filter((k) => totals[k] > 0).map((k) => `${SPENT[k]} ${dur(totals[k])}`).join(" · ") || "no time recorded";
 var ERROR = "error (see /loopkit report)";
 var judgeName = (j) => j.judge.kind === "person" ? `your ${rowName(j)}` : rowName(j);
 var dur = (ms) => {
@@ -910,10 +908,11 @@ var PAGE = {
   lastJudged: "{status}. Last: {judge}, {said}",
   notJudged: "{status}. Not judged yet",
   closedDone: "Closed done {when}: {why}",
-  moreOpen: "{n} more open iterations are under What happened.",
+  moreOpen: "{n} more open iterations are under Timeline.",
   onlyRoot: "Only the work item itself is open.",
-  happened: "What happened",
-  happenedSub: "{iterations}, {time}; {judgements}, {sent} of them sent work back.",
+  happened: "Timeline",
+  happenedSub: "{iterations}; {judgements}, {sent} of them sent work back.",
+  legendSpent: "Where the time went",
   legendIteration: "Iteration, open to closed",
   legendClean: "Verified ({n})",
   legendFindings: "With findings ({n})",
@@ -1030,7 +1029,8 @@ var VOCABULARY = {
   terms: TERMS,
   noVerdict: NO_VERDICT,
   kind: KIND,
-  page: PAGE
+  page: PAGE,
+  spent: SPENT
 };
 
 // src/core/judge.ts
@@ -1255,6 +1255,65 @@ function activeClock(ts) {
   ts.forEach((t, i) => out.push(i ? out[i - 1] + Math.min(ACTIVE_GAP_CAP_MS, Math.max(0, t - ts[i - 1])) : 0));
   return out;
 }
+function spent(state, records) {
+  const totals = { working: 0, waiting: 0, blocked: 0, idle: 0 };
+  if (!records.length)
+    return { blocks: [], totals };
+  const at = (r) => Date.parse(r.at), start = at(records[0]), end = start + state.numbers.hours * 3600000;
+  const waiting = [], blocked = [];
+  const person = new Set(state.outcome.lines.filter((l) => l.needs === "person").map((l) => l.id)), over = new Set(state.overBound.map((u) => u.id));
+  records.forEach((r, i) => {
+    const until = (f) => {
+      const x = records.slice(i + 1).find(f);
+      return [at(r), x ? at(x) : end];
+    };
+    if (r.kind === "outcome" && !r.approved)
+      waiting.push(until((x) => x.kind === "outcome"));
+    if (r.kind === "decision" && r.by.kind !== "person" && STANDING.includes(subjectOf(r.about)))
+      waiting.push(until((x) => x.kind === "decision" && x.by.kind === "person" && (raw(x.about) === r.id || subjectOf(x.about) === subjectOf(r.about))));
+    if (r.kind === "usage" && over.has(r.id))
+      waiting.push([at(r), end]);
+    if (r.kind !== "judgement")
+      return;
+    const lines2 = r.lines.filter((s) => s.says === "delivered" && person.has(s.id)).map((s) => s.id);
+    if (r.judge.kind === "model" && counts(r) === "clean" && lines2.length)
+      waiting.push(until((x) => x.kind === "judgement" && x.judge.kind === "person" && x.lines.some((s) => lines2.includes(s.id))));
+    const same2 = (x) => x.kind === "judgement" && x.iteration === r.iteration && x.judge.kind === r.judge.kind && rowName(x) === rowName(r);
+    if (r.status === "unchecked")
+      blocked.push(until((x) => same2(x) && x.status !== "unchecked"));
+    if (r.trigger === "close" && counts(r) !== "clean")
+      blocked.push(until((x) => x.kind === "close" && x.iteration === r.iteration || same2(x) && x.trigger === "close" && counts(x) === "clean"));
+    if (r.mode === "observe")
+      blocked.push(until((x) => x.kind === "decision" && x.by.kind === "person" && subjectOf(x.about) === "blueprint"));
+  });
+  const inside = (xs, t) => xs.some(([a, b]) => a <= t && t < b);
+  const pieces = [];
+  const ts = [...records.map((r) => Math.min(end, Math.max(start, at(r)))).sort((a, b) => a - b), end];
+  ts.slice(1).forEach((b, k) => {
+    const a = ts[k];
+    if (b <= a)
+      return;
+    if (b - a <= ACTIVE_GAP_CAP_MS) {
+      pieces.push({ kind: "working", from: a, to: b });
+      return;
+    }
+    const cuts = [...new Set([a, b, ...[...waiting, ...blocked].flat().filter((t) => t > a && t < b)])].sort((x, y) => x - y);
+    cuts.slice(1).forEach((d, j) => {
+      const c = cuts[j], mid = (c + d) / 2;
+      pieces.push({ kind: inside(waiting, mid) ? "waiting" : inside(blocked, mid) ? "blocked" : "idle", from: c, to: d });
+    });
+  });
+  const merged = [];
+  for (const p of pieces) {
+    totals[p.kind] += p.to - p.from;
+    const last = merged.at(-1);
+    if (last && last.kind === p.kind && last.to === p.from)
+      last.to = p.to;
+    else
+      merged.push({ ...p });
+  }
+  return { blocks: merged.map((p) => ({ kind: p.kind, from: new Date(p.from).toISOString(), to: new Date(p.to).toISOString() })), totals };
+}
 var ORDER = ["findings", "stale", "unchecked", "not-yet", "clean"];
 var worst = (ss) => ORDER.find((s) => ss.includes(s)) ?? "clean";
 var judge = judgeName;
@@ -1458,7 +1517,6 @@ ${rowName(j)}`;
         findingRounds: records.filter((r) => r.kind === "judgement" && !base.has(r.id) && r.mode !== "observe" && counts(r) === "findings").length
       },
       hours: (time(done2 ? records.at(-1) : undefined) - time(records[0])) / 3600000,
-      activeHours: (activeClock([...records.map((r) => Date.parse(r.at)), ...done2 || !records.length ? [] : [now.at.getTime()]]).at(-1) ?? 0) / 3600000,
       costUsd: records.reduce((n, r) => n + (r.kind === "judgement" || r.kind === "usage" && !withdrawn.has(r.id) ? r.costUsd ?? 0 : 0), 0)
     }
   };
@@ -1661,12 +1719,13 @@ var JUDGES = {
 };
 
 // src/core/screen.ts
-function numberRows(state) {
+function numberRows(state, records) {
   const n = state.numbers;
   return [
     ["Outcome", `${done(n.delivered, n.total)}, ${findings(important(state))}`],
     ["Rework", reworkSaid(n.rework.findingRounds, n.rework.notUsed)],
-    ["Time", timeSaid(n.hours * 3600000, n.activeHours * 3600000, state.done)],
+    ["Time", dur(n.hours * 3600000)],
+    ["Timeline", spentSaid(spent(state, records).totals)],
     ["Cost", usd(n.costUsd)]
   ];
 }
@@ -1847,7 +1906,7 @@ function reportScreen(state, records, focused) {
     ...ORDER2.flatMap((k) => ss[k]),
     { title: TITLE.progress, rows: progress(state), tree: true },
     ...trace2.blocks.filter((b) => b.tree && b.title !== "Other iterations"),
-    { title: TITLE.numbers, rows: numberRows(state).map(([name, text2]) => ({ mark: "info", cols: [name], text: text2 })) }
+    { title: TITLE.numbers, rows: numberRows(state, records).map(([name, text2]) => ({ mark: "info", cols: [name], text: text2 })) }
   ] };
 }
 function pathScreen(state, records, path) {
@@ -2071,6 +2130,7 @@ function view(state, records) {
   const evidence = records.filter((r) => r.kind === "evidence");
   const { look } = attention(state, records), ms = n.delivered < n.total ? eta(state, records) : undefined;
   let cost = 0;
+  const where2 = spent(state, records);
   const withdrawn = new Set(state.withdrawals.map((w) => w.corrects));
   return asData({
     outcome: {
@@ -2164,17 +2224,12 @@ function view(state, records) {
     }),
     numbers: {
       outcome: { delivered: n.delivered, total: n.total, label: done(n.delivered, n.total) },
-      time: {
-        hours: n.hours,
-        activeHours: n.activeHours,
-        ...records.length && { from: records[0].at, to: new Date(Date.parse(records[0].at) + n.hours * 3600000).toISOString() },
-        label: activeSaid(n.activeHours * 3600000, state.done),
-        said: timeSaid(n.hours * 3600000, n.activeHours * 3600000, state.done)
-      },
+      time: { hours: n.hours, ...records.length && { from: records[0].at, to: new Date(Date.parse(records[0].at) + n.hours * 3600000).toISOString() } },
       cost: { usd: n.costUsd, withdrawnUsd: state.withdrawals.reduce((x, w) => x + w.usd, 0), overBound: state.overBound },
       rework: { findings: n.rework.findingRounds, notUsed: n.rework.notUsed, label: reworkSaid(n.rework.findingRounds, n.rework.notUsed) },
       ...ms !== undefined && { eta: left(ms) }
     },
+    spent: { ...where2, said: spentSaid(where2.totals) },
     timeline: records.filter((r) => !base.has(r.id)).map((r) => {
       cost += r.kind === "judgement" || r.kind === "usage" && !withdrawn.has(r.id) ? r.costUsd ?? 0 : 0;
       const iteration = r.kind === "iteration" ? r.id : ("iteration" in r) ? r.iteration : undefined;
@@ -2218,7 +2273,7 @@ function sections2(state, records) {
       ...look.map((l) => `look again: ${l}`)
     ]), pre: trace(state, records) },
     { title: `${TITLE.decisions}, newest first`, items: flat(decided.map((d) => d.text)) },
-    { title: TITLE.numbers, items: flat(numberRows(state).map(([name, text2]) => `${name}: ${text2}`)) }
+    { title: TITLE.numbers, items: flat(numberRows(state, records).map(([name, text2]) => `${name}: ${text2}`)) }
   ];
 }
 function md(ss) {
@@ -3493,7 +3548,7 @@ main{padding-bottom:var(--s4)}
 .where:hover{background:var(--hover);text-decoration:none}
 .where .w{color:var(--ink3)}
 .where .sub{color:var(--ink3);font-size:var(--f-xs);margin-top:2px}
-/* what happened */
+/* timeline */
 .tl{padding:0 var(--s4) var(--s2)}
 .tl-it{display:grid;grid-template-columns:minmax(0,300px) minmax(0,1fr) 104px;gap:var(--s3);align-items:center;padding:5px 0;border-top:1px solid var(--line);color:inherit}
 a.tl-it:hover{background:var(--hover);text-decoration:none}
@@ -3524,6 +3579,11 @@ a.tl-it:hover{background:var(--hover);text-decoration:none}
 .legend i{display:inline-block;vertical-align:middle;margin-right:5px}
 .lg-bar{width:14px;height:8px;border-radius:2px;background:color-mix(in srgb,var(--ok) 30%,transparent);box-shadow:inset 0 0 0 1px var(--ok)}
 .lg-tick{width:2px;height:11px;border-radius:1px}
+.spent-band{position:relative;height:10px;border-radius:3px;overflow:hidden;background:var(--line)}
+.spent-band span{position:absolute;top:0;bottom:0}
+.lg-spent{width:10px;height:10px;border-radius:2px}
+.sp-working{background:var(--ok)}.sp-waiting{background:var(--accent)}.sp-blocked{background:var(--bad)}.sp-idle{background:var(--todo)}
+.spent-legend{margin-top:var(--s2)}
 .lg-line{width:14px;height:2px;background:var(--accent)}
 /* records: tabs and tables */
 .tabs{display:flex;gap:2px;flex-wrap:wrap;padding:0 var(--s3);border-bottom:1px solid var(--line)}
@@ -3598,7 +3658,7 @@ footer{padding:var(--s5) 0 var(--s7);font-size:var(--f-xs);color:var(--ink3)}
   .fact dd{font-size:18px}
   .tl{padding:0 var(--s3) var(--s2)}
   .tl-it{grid-template-columns:minmax(0,1fr) auto;row-gap:4px}
-  .tl-it .track,.tl-it .axis,.tl-it .cost-chart{grid-column:1/-1}
+  .tl-it .track,.tl-it .axis,.tl-it .cost-chart,.tl-it .spent-band{grid-column:1/-1}
   .tl-it .spacer,.axis .first{display:none}
   .tl-it .tl-end,.tl-it .cost-cap{grid-row:1;grid-column:2}
   .thead{display:none}
@@ -3867,7 +3927,7 @@ function numbersCard() {
   return card("numbers", W.title.numbers, null, null, null, h("dl", { "class": "facts" },
     fact(P.timeLeft, o.done ? cap(P.done) : n.eta || P.noEta, n.eta ? P.etaSub : null, "want"),
     fact(P.cost, usd(n.cost.usd)),
-    fact(P.time, dur(n.time.hours * 3600000), cap(n.time.label)),
+    fact(P.time, dur(n.time.hours * 3600000)),
     fact(P.rework, cap(n.rework.label), null, null, "words")));
 }
 
@@ -3876,7 +3936,7 @@ function agentsCard() {
   var list = more(V.agents, 2, function (xs) {
     return xs.map(function (a) {
       return h("div", { "class": "agent" },
-        clamp("\u201c" + a.what + "\u201d", 2, { "class": "what" }), a.why ? clamp(fill(P.why, { why: "\u201c" + a.why + "\u201d" }), 2, { "class": "why" }) : null,   // the agent's own words, quoted
+        clamp(a.what, 2, { "class": "what" }), a.why ? clamp(fill(P.why, { why: a.why }), 2, { "class": "why" }) : null,   // the agent's own words, quoted in the view
         h("div", { "class": "meta" }, fill(P.decidedBy, { by: a.by, when: when(a.at) }) + ", ", link(a.id),
           a.about && a.id.indexOf(a.about + ".") !== 0 ? [", ", say(P.about, { about: named(a.about) })] : null),
         h("div", { "class": "overturn" }, a.overturn ? copyBtn(a.overturn, P.overturn) : null, h("span", { "class": "does" }, cap(a.does) + ".")));
@@ -3903,7 +3963,7 @@ function whereCard() {
     its.length ? h("ul", { "class": "list" }, its) : h("p", { "class": "empty" }, P.onlyRoot));
 }
 
-// ---------- What happened: iterations on a time axis, judgements as ticks, the cost above ----------
+// ---------- Timeline: where the time went, iterations on a time axis, judgements as ticks, the cost above ----------
 var t0 = n.time.from ? Date.parse(n.time.from) : Date.now(), t1 = n.time.to ? Date.parse(n.time.to) : t0;
 if (t1 - t0 < 60000) t1 = t0 + 60000;
 function pct(t) { return Math.max(0, Math.min(100, (t - t0) / (t1 - t0) * 100)); }
@@ -3924,6 +3984,11 @@ function happenedCard() {
         h("div", { "class": "cost-chart", role: "img", "aria-label": fill(P.costRising, { usd: usd(n.cost.usd) }) },
           s("svg", { viewBox: "0 0 1000 56", preserveAspectRatio: "none", "aria-hidden": "true" }, s("path", { "class": "cost-area", d: area }), s("path", { "class": "cost-line", d: line, "vector-effect": "non-scaling-stroke" }))),
         h("span", { "class": "cost-cap" }, h("b", null, usd(n.cost.usd)), P.total)),
+      h("div", { "class": "tl-it" }, h("span", { "class": "tl-label" }, h("span", { "class": "t" }, P.legendSpent)),
+        h("div", { "class": "spent-band", role: "img", "aria-label": V.spent.said }, V.spent.blocks.map(function (b) {
+          var a = pct(Date.parse(b.from)), z = pct(Date.parse(b.to));
+          return h("span", { "class": "sp-" + b.kind, title: W.spent[b.kind], style: "left:" + a.toFixed(2) + "%;width:" + Math.max(0.2, z - a).toFixed(2) + "%" });
+        })), h("span")),
       xs.map(function (i) {
         var end = i.closed ? Date.parse(i.closed.at) : t1, a = pct(Date.parse(i.at)), b = pct(Math.max(end, Date.parse(i.at)));
         var cls = i.closed && i.closed.as === "not-used" ? "not-used" : i.status;
@@ -3936,11 +4001,15 @@ function happenedCard() {
       h("div", { "class": "tl-it" }, h("span", { "class": "spacer" }), h("div", { "class": "axis" }, h("span", { "class": "first", style: "left:0" }, when(new Date(t0).toISOString())), ticks), h("span")));
   });
   return card("iterations", P.happened, null,
-    fill(P.happenedSub, { iterations: plural(its.length, "iteration"), time: n.time.said, judgements: plural(V.judgements.length, "judgement"), sent: nF }),
-    h("div", { "class": "legend" }, h("span", null, h("i", { "class": "lg-bar" }), P.legendIteration),
+    fill(P.happenedSub, { iterations: plural(its.length, "iteration"), judgements: plural(V.judgements.length, "judgement"), sent: nF }),
+    [h("div", { "class": "legend" }, h("span", null, h("i", { "class": "lg-bar" }), P.legendIteration),
       h("span", null, h("i", { "class": "lg-tick", style: "background:var(--ok)" }), fill(P.legendClean, { n: nOk })),
       h("span", null, h("i", { "class": "lg-tick", style: "background:var(--bad)" }), fill(P.legendFindings, { n: nF })),
       h("span", null, h("i", { "class": "lg-line" }), P.legendCost)),
+    // Where the time went: each bucket's total, the band's colours (derive.ts spent, words.ts SPENT).
+    h("div", { "class": "legend spent-legend" }, Object.keys(W.spent).filter(function (k) { return V.spent.totals[k] > 0; }).map(function (k) {
+      return h("span", null, h("i", { "class": "lg-spent sp-" + k }), W.spent[k] + " " + dur(V.spent.totals[k]));
+    }))],
     its.length ? list : h("p", { "class": "empty" }, P.noIterations), "c-12");
 }
 

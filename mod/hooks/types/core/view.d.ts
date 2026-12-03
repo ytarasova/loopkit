@@ -1,4 +1,4 @@
-import { type State, type Status } from "./derive";
+import { type Spending, type State, type Status } from "./derive";
 import { type Author, type Facts } from "./evidence";
 import { type Actor, type Judgement, type LkRecord, type Says } from "./records";
 import { type Said } from "./said";
@@ -141,11 +141,8 @@ export type View = {
         };
         time: {
             hours: number;
-            activeHours: number;
             from?: string;
             to?: string;
-            label: string;
-            said: string;
         };
         cost: {
             usd: number;
@@ -158,6 +155,9 @@ export type View = {
             label: string;
         };
         eta?: string;
+    };
+    spent: Spending & {
+        said: string;
     };
     timeline: {
         at: string;

@@ -292,7 +292,7 @@ the evidence with who wrote it, the decisions, what went off course, and four nu
   button for the one command that answers it where one does (a record that cannot be read, a turn over the cost
   limit or a lost blueprint has none: its why explains it, and a lost blueprint's names the command), and the why when you open the item. Decided by agents lists what an
   agent decided, who and when, and a Copy button for the command that overturns it, with what that undoes. Below:
-  where work is, what happened (iterations on a time axis, with the cost), and Records in tabs (open findings,
+  where work is, the Timeline (where the time went, iterations on a time axis, with the cost), and Records in tabs (open findings,
   verification, evidence, decisions, off course, cost), each showing its first entries and "Show all". Select any line,
   entry or path to open its trace in a side panel: the judgements, the evidence, the commits. `#<path>` in the address
   opens that record, `#needs-you` or `#verification` that section. A long hash is shortened in the middle; hover it
@@ -307,12 +307,14 @@ the evidence with who wrote it, the decisions, what went off course, and four nu
   A command to run or copy never holds it.
 - "Out of date" means what a judgement judged moved since, and it always says why: "out of date: the work changed
   since it was reviewed", "new work was added since it was reviewed", "evidence it reviewed is gone".
-- The numbers say what they count: Time is since work started (to done, once done) and how much of it was active:
-  "28h5m since work started, about 18h of it active", each gap between two records counted at most 30 minutes (the
-  rule the time left uses). Cost is the number alone, to the cent: the model cost of the turns and reviews that count;
-  a charge taken back is left out, and is listed under Decided by agents, never beside the number. Rework says how
-  many rounds of findings were sent back and
-  how many approaches were dropped (iterations closed not used).
+- The numbers say what they count: Time is the time itself, from the first record to done (or now). Cost is the
+  number alone, to the cent: the model cost of the turns and reviews that count; a charge taken back is left out,
+  and is listed under Decided by agents, never beside the number. Rework says how many rounds of findings were sent
+  back and how many approaches were dropped (iterations closed not used).
+- The Timeline shows where the time went, as blocks along the time axis and a total for each: working (records
+  arriving with no gap over 30 minutes), waiting on you (a Needs you item until a person answers it), blocked (a
+  refused close, a judge with no verdict, a blueprint not accepted, until resolved) and idle (any other gap over 30
+  minutes): "working 15h20m · waiting on you 2h10m · blocked 40m · idle 10h". The md report says the same under Numbers.
 
 ### The page's tests
 
