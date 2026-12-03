@@ -1,0 +1,27 @@
+mod/hooks/core.js
+  s_8ed3c9cd94088a::t_aeb28b07b8ae17 2944,3089,3091-3092,3094,3564,3581-3590
+mod/hooks/loopkit.test.ts
+  s_8ed3c9cd94088a::t_3ad6a36cade53e 686-687
+src/core/behalf.ts
+  s_8ed3c9cd94088a::t_0e5e1c4c89ea34 40,210,212-215
+src/core/index.ts
+  s_8ed3c9cd94088a::t_cecef6e25a45e2 92-94,112-117
+test/core/behalf.test.ts
+  s_8ed3c9cd94088a::t_2e8dfcdd532832 148-154
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "39462aadd02e87988a9ac7953622fd8efc2df8ac",
+  "prompts": {},
+  "sessions": {
+    "s_8ed3c9cd94088a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a434349741c4389fe",
+        "model": "unknown"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
