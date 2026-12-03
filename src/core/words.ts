@@ -132,8 +132,8 @@ export const reworkSaid = (rounds: number, notUsed: number) => [...rounds ? [`${
 /** What the time counts: from the first record, to done or to now. */
 export const sinceFirst = (isDone: boolean) => isDone ? "from the start of work to done" : "since work started";
 /** The cost as the page says it: the model cost recorded, and what was taken back and is not counted. */
-export const costSaid = (ws: { usd: number; byKind: string }[]) => {
-  const total = ws.reduce((x, w) => x + w.usd, 0), you = ws.some(w => w.byKind === "person"), them = ws.filter(w => w.byKind !== "person").length;
+export const costSaid = (ws: { usd: number; by: string; byKind: string }[]) => {
+  const total = ws.reduce((x, w) => x + w.usd, 0), you = ws.some(w => w.byKind === "person"), them = new Set(ws.filter(w => w.byKind !== "person").map(w => w.by)).size;
   const by = you && them ? `${them > 1 ? "agents" : "an agent"} and you` : you ? "you" : them > 1 ? "agents" : "an agent";
   return total ? `model cost recorded, not counting ${usd(total)} taken back by ${by}` : "model cost recorded";
 };

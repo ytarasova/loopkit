@@ -129,6 +129,10 @@ test("view: the four numbers say what they count, and the timeline adds up the c
   expect(v.numbers.cost.label).toBe("model cost recorded");
   expect(v.numbers.rework).toMatchObject({ findings: 1, notUsed: 1, label: reworkSaid(1, 1) });
   expect(reworkSaid(88, 1)).toBe("88 rounds of findings sent back; 1 approach dropped");
+  expect([reworkSaid(0, 0), reworkSaid(0, 2)]).toEqual(["none", "2 approaches dropped"]);
+  const back = (by: string, byKind: string) => ({ usd: 1, by, byKind });   // who took a charge back, counted by who, not by charge
+  expect([W.costSaid([back("a", "agent"), back("a", "agent")]), W.costSaid([back("a", "agent"), back("b", "agent"), back("me", "person")])])
+    .toEqual(["model cost recorded, not counting $2.00 taken back by an agent", "model cost recorded, not counting $3.00 taken back by agents and you"]);
   expect(v.timeline.length).toBe(records.length);
   expect(v.timeline.at(-1)!.costUsd).toBeCloseTo(v.numbers.cost.usd);
   expect(v.timeline.map(t => t.costUsd)).toEqual([...v.timeline.map(t => t.costUsd)].sort((a, b) => a - b));

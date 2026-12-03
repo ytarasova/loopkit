@@ -163,6 +163,7 @@ export declare const sinceFirst: (isDone: boolean) => "from the start of work to
 /** The cost as the page says it: the model cost recorded, and what was taken back and is not counted. */
 export declare const costSaid: (ws: {
     usd: number;
+    by: string;
     byKind: string;
 }[]) => string;
 export declare const ERROR = "error (see /loopkit report)";
