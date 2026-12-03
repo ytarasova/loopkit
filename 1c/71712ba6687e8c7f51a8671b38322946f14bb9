@@ -1,0 +1,53 @@
+test/adapters/said-surfaces.test.ts
+  s_92506c86bcef8d::t_720040167c3517 99-102,106,108-109
+  s_92506c86bcef8d::t_93ff1013f9c030 125-138
+  s_92506c86bcef8d::t_93c5939e5cee17 103-104
+  s_92506c86bcef8d::t_cf88a003e214b3 12-13
+src/core/said.ts
+  s_92506c86bcef8d::t_eba18705378745 36-40
+  s_f187997ea7e7ae::t_8a638c3924257c 35
+CHANGELOG.md
+  s_92506c86bcef8d::t_0cc6c6588e2eba 188-189,191-192,198-199
+README.md
+  s_92506c86bcef8d::t_e265d846f4d530 302-303,305-306
+mod/hooks/core.js
+  s_92506c86bcef8d::t_91fa2e7998d6b1 24,2076,2189,3327
+mod/hooks/loopkit.test.ts
+  s_92506c86bcef8d::t_a9332330feb8da 279,576
+mod/hooks/types/adapters/terminal.d.ts
+  s_92506c86bcef8d::t_54e9332f605688 48
+mod/hooks/types/core/said.d.ts
+  s_92506c86bcef8d::t_a17e7661968c86 29-33
+mod/hooks/types/core/view.d.ts
+  s_92506c86bcef8d::t_d51fa8c4faa067 173-175
+src/adapters/terminal.ts
+  s_92506c86bcef8d::t_38179c1f72245c 170,195-197
+src/core/view.ts
+  s_92506c86bcef8d::t_4e458d9101181d 6,65-67,78,120
+test/core/derive.test.ts
+  s_92506c86bcef8d::t_f909ef5e321352 518
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "1c71712ba6687e8c7f51a8671b38322946f14bb9",
+  "prompts": {},
+  "sessions": {
+    "s_92506c86bcef8d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c6473c54-1d84-46bc-a39f-21c91d3abab8",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    },
+    "s_f187997ea7e7ae": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "be929b1b-c26b-41ac-b907-6fa5ce683986",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
