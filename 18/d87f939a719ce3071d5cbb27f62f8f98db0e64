@@ -1,0 +1,194 @@
+mod/hooks/loopkit.ts
+  s_92506c86bcef8d::t_d0a6da8dd4fa18 2
+  s_92506c86bcef8d::t_d0a6e9050caa24 102-103
+  s_92506c86bcef8d::t_e04de9df7a4728 66-77
+src/core/modules/outcome.ts
+  s_92506c86bcef8d::t_28e6e6d30d5ee6 5
+  s_92506c86bcef8d::t_14a9215b17729a 17,22,25-31
+  s_92506c86bcef8d::t_660143c857a36e 32
+  s_92506c86bcef8d::t_aa5cf62f6a72d9 48-49,54-56,58-61
+  s_92506c86bcef8d::t_f8b3aa18fcdda4 2-4,6-7
+  s_92506c86bcef8d::t_d109a975307d61 65,71-72,75-77
+  s_f187997ea7e7ae::t_bcaf2e21c89f90 33
+src/core/ports.ts
+  s_92506c86bcef8d::t_d33829b2356ffc 68-69
+  s_92506c86bcef8d::t_94f754225799d5 21-24
+docs/superpowers/plans/2026-12-01-iteration-1.md
+  s_92506c86bcef8d::t_3a6a1e54c86b08 61
+src/core/records.ts
+  s_92506c86bcef8d::t_3cdab9e9ae268a 15-20,181
+  s_92506c86bcef8d::t_c8fd78369f3bda 130-133
+  s_92506c86bcef8d::t_98bad03a68d876 146
+  s_92506c86bcef8d::t_67e7565d4ecac6 3
+  s_92506c86bcef8d::t_c351f905fd3227 183-184,186,191-192
+  s_92506c86bcef8d::t_8b4df0c4ca1e05 182,185,187-190,193
+  s_92506c86bcef8d::t_45dd70efbd08f4 158
+  s_92506c86bcef8d::t_d5e1e7fbe459ec 75
+src/adapters/store-git-refs.ts
+  s_92506c86bcef8d::t_f43f247347916c 134-143
+README.md
+  s_92506c86bcef8d::t_32244fa22ee871 64-75
+test/support/repo-kit.ts
+  s_92506c86bcef8d::t_7bd87bfa87eae4 16
+src/mod-entry.ts
+  s_92506c86bcef8d::t_1f26f6aa07fb7b 18
+CHANGELOG.md
+  s_92506c86bcef8d::t_ad14a587a008dc 3-24
+mod/hooks/loopkit.test.ts
+  s_92506c86bcef8d::t_96f7308a87e414 94
+  s_92506c86bcef8d::t_4e5b8450484b56 29
+  s_92506c86bcef8d::t_73317cccaaf7cd 652-672
+  s_92506c86bcef8d::t_fd7525175b0adf 82-86
+test/support/kit.ts
+  s_92506c86bcef8d::t_f0f6ca6699ad1f 72
+test/core/derive.test.ts
+  s_92506c86bcef8d::t_46025c1be72872 259
+  s_92506c86bcef8d::t_915578dbac0191 162,170,172,368
+  s_92506c86bcef8d::t_e4e6e4c530fbec 165,168
+test/core/feedback.test.ts
+  s_92506c86bcef8d::t_81397bc67d1f81 99
+src/core/index.ts
+  s_92506c86bcef8d::t_327799c228cb76 37
+  s_92506c86bcef8d::t_5a809872ef672b 23-24
+  s_92506c86bcef8d::t_c84b7a558063d3 125
+  s_92506c86bcef8d::t_5c49c38d00ea4c 31-32,34-36,40
+  s_92506c86bcef8d::t_e54f1f86c2d4e5 170-171,173,175
+  s_92506c86bcef8d::t_4e52bac8424a5d 132
+  s_92506c86bcef8d::t_cf0438adc3288a 21
+  s_92506c86bcef8d::t_1ecd264d8c1304 38-39
+  s_92506c86bcef8d::t_17cfa6868cbbf7 172,174,176
+test/core/standing.test.ts
+  s_92506c86bcef8d::t_f38b05bdaa6902 308-309
+  s_92506c86bcef8d::t_8673c4e2420d5a 4
+  s_92506c86bcef8d::t_fcab54c7e4d9b5 280
+  s_92506c86bcef8d::t_950b9f86793282 198
+src/core/view.ts
+  s_92506c86bcef8d::t_40cba33d929baf 9
+  s_92506c86bcef8d::t_6db96cd0b57fb4 53-54
+  s_92506c86bcef8d::t_a8fc1ac61e3dc5 83
+  s_92506c86bcef8d::t_68ea4e1ad0ef87 102
+src/core/words.ts
+  s_92506c86bcef8d::t_13c03dc4b6d363 381-394
+  s_92506c86bcef8d::t_61eb7993b1da1f 476
+  s_92506c86bcef8d::t_e52e92ba335459 439,441-442
+  s_92506c86bcef8d::t_b76c86c8fac9b9 362-380,395-403,405-414,420-421
+  s_92506c86bcef8d::t_30d5af5a6147a1 247
+  s_92506c86bcef8d::t_603c507bc208c1 430
+  s_92506c86bcef8d::t_d2707256cba8bf 242
+  s_92506c86bcef8d::t_ed1bdda9bbf99a 212-213
+  s_92506c86bcef8d::t_163f65f9d65e8c 240-241,243-244,246,248-249
+  s_92506c86bcef8d::t_b04b760afdc1d7 404
+test/core/brief.test.ts
+  s_92506c86bcef8d::t_6240e7fe511368 85
+test/support/store-contract.ts
+  s_92506c86bcef8d::t_3b8f5bbbe991ce 44-50
+src/core/behalf.ts
+  s_92506c86bcef8d::t_d44cfa415fa163 5-7,9,11-12,14,17,20-24,29-47,52-56,62-64,66-69,76-81,84,86,89-90,111-112,119-125,127-145
+  s_92506c86bcef8d::t_8a57d2c26330b1 1-4,8,10,13,15-16,18-19,25-28,48-51,57-61,65,70-75,82-83,85,87-88,91-110,113-118,126,150,152-162
+  s_92506c86bcef8d::t_1fcb661b4012b8 146-149,151,163
+src/core/derive.ts
+  s_92506c86bcef8d::t_cd251066509ca1 6
+  s_92506c86bcef8d::t_595dd5a8f71bfe 435
+  s_92506c86bcef8d::t_56fb57c0b23f6b 29-30
+  s_92506c86bcef8d::t_2a1ad019b73008 468-470
+  s_92506c86bcef8d::t_6e03cf1e35e0fb 364
+src/core/screen.ts
+  s_92506c86bcef8d::t_72b5f36b68e2f4 251
+  s_92506c86bcef8d::t_15078998e94eed 151
+  s_92506c86bcef8d::t_fa1623ff319499 253
+  s_92506c86bcef8d::t_d00000af54745c 4
+  s_92506c86bcef8d::t_aba80397ce9a83 373
+  s_92506c86bcef8d::t_09125dc34f1113 44
+  s_92506c86bcef8d::t_9ed676d6b8ed50 2
+mod/hooks/host.ts
+  s_92506c86bcef8d::t_93f2547bc7f336 51,53-54
+  s_92506c86bcef8d::t_ce8d8c022c2cbd 2
+src/core/blueprint.ts
+  s_92506c86bcef8d::t_6ec5fe80a5961c 177,180-182
+test/core/schema.test.ts
+  s_92506c86bcef8d::t_dc2a6ecb1c3b80 14
+  s_92506c86bcef8d::t_0563b12f23748e 11
+  s_92506c86bcef8d::t_200ac9de65e087 22
+src/adapters/report-page.ts
+  s_92506c86bcef8d::t_8cb57aae48d3b2 350-351
+  s_92506c86bcef8d::t_49c6d9d0767bcc 799
+  s_92506c86bcef8d::t_34ed3b6ba61469 807
+  s_92506c86bcef8d::t_89969bca52933f 680
+src/core/commands.ts
+  s_92506c86bcef8d::t_6b8fd2496ba559 218
+  s_92506c86bcef8d::t_0c8beadea172f1 16
+  s_92506c86bcef8d::t_f552b4584146f0 46
+  s_92506c86bcef8d::t_573e4e97b7f3e8 19-22
+  s_92506c86bcef8d::t_78d5e252977ec9 59
+  s_92506c86bcef8d::t_2df44ab669d83f 9
+  s_92506c86bcef8d::t_4e3b7292f97e6e 48-49
+  s_92506c86bcef8d::t_86663352f9b587 149,151,156-158,160
+  s_92506c86bcef8d::t_7ec4fe4c600145 176-177
+  s_92506c86bcef8d::t_0a0ca36747c5a1 86
+src/adapters/actor.ts
+  s_92506c86bcef8d::t_9ede017d1521ce 1-16
+src/adapters/terminal.ts
+  s_92506c86bcef8d::t_accaeca690b099 194-196,199
+test/core/view.test.ts
+  s_92506c86bcef8d::t_5e2a4e3054f868 102
+test/core/behalf.test.ts
+  s_92506c86bcef8d::t_bd8e6e84c73010 120
+  s_92506c86bcef8d::t_1d55307db440ae 1-7,9-46,50-119,121-159,161-166
+  s_92506c86bcef8d::t_2c7ac55c9adfad 160
+  s_92506c86bcef8d::t_12130b4231a980 49
+  s_92506c86bcef8d::t_3f55310bf541d7 8
+  s_92506c86bcef8d::t_5572d1e7e88a42 48
+  s_92506c86bcef8d::t_3db30093a22d8e 47
+src/cli.ts
+  s_92506c86bcef8d::t_427ef54bb29a62 36-37,40-41
+  s_92506c86bcef8d::t_58596f6dcee9b2 3
+src/adapters/store-memory.ts
+  s_92506c86bcef8d::t_1a31a2e4a9c7fd 18-19
+  s_92506c86bcef8d::t_79fae5757506a1 8
+mod/hooks/core.js
+  s_92506c86bcef8d::t_7440193fe37538 88-89,102-103,138,156-157,179,189-191,345-357,530,538,544,563,565,574,579,588,596-599,624,629,644-645,775,788,791-793,874-906,913,915-916,933-934,953-954,960-961,1003,1153-1154,1174,1176,1271,1649,1709,1746-1748,1980,2081,2085,2203-2204,2270,2297,2356,2505,2602-2606,2835-3012,3016,3018,3022,3025-3033,3035-3036,3039,3043-3044,3050-3052,3057,3060-3063,3066-3069,3071-3072,3074,3076-3077,3082-3084,3095,3394,3398,3407,3429,3435,3463,3475-3482,3701-3704,4056-4057,4386,4505,4513,4636,4639-4642,4664,4666-4667,4677,4703,4761,4763-4764,4771-4773,4775-4776,4800-4802,4851-4852,4900-4909,5015-5016,5033,5056,5231,5507,5514,5547
+mod/hooks/types/adapters/actor.d.ts
+  s_92506c86bcef8d::t_de8a60e86905c1 1-7
+mod/hooks/types/core/behalf.d.ts
+  s_92506c86bcef8d::t_5d2b062a759852 1-49
+mod/hooks/types/core/derive.d.ts
+  s_92506c86bcef8d::t_0c29056b7b6209 51-52,193
+mod/hooks/types/core/index.d.ts
+  s_92506c86bcef8d::t_907fca3ca00b71 10-13,17,19-21
+mod/hooks/types/core/ports.d.ts
+  s_92506c86bcef8d::t_daea1c760d20b2 37-38,116
+mod/hooks/types/core/records.d.ts
+  s_92506c86bcef8d::t_e188ef9ffad7a4 27-35,42,133,167-168,185-199
+mod/hooks/types/core/screen.d.ts
+  s_92506c86bcef8d::t_1b662c8db6440d 58
+mod/hooks/types/core/view.d.ts
+  s_92506c86bcef8d::t_36a5731953ba78 9
+mod/hooks/types/core/words.d.ts
+  s_92506c86bcef8d::t_c2bd4493994adc 236-238,252-259,433-487,545,793
+mod/hooks/types/mod-entry.d.ts
+  s_92506c86bcef8d::t_c31f2ae5414587 17
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "18d87f939a719ce3071d5cbb27f62f8f98db0e64",
+  "prompts": {},
+  "sessions": {
+    "s_92506c86bcef8d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c6473c54-1d84-46bc-a39f-21c91d3abab8",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    },
+    "s_f187997ea7e7ae": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "be929b1b-c26b-41ac-b907-6fa5ce683986",
+        "model": "unknown"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
