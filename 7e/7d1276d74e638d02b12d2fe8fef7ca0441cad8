@@ -1,0 +1,27 @@
+CHANGELOG.md
+  s_8ed3c9cd94088a::t_981eb1e7b297d7 39-45
+README.md
+  s_8ed3c9cd94088a::t_d442b9a626c23b 36-38
+mod/hooks/host.ts
+  s_8ed3c9cd94088a::t_1b4a7507c74821 356-364
+mod/hooks/loopkit.test.ts
+  s_8ed3c9cd94088a::t_0c9d278e93071a 23,27,96-104,109,111,120,187,196,208,219,230,241,251,253,268,275-325,351,358,360,366,387,390,394,427,430,448,469,473,477,512,579,597,607,621,641,666-667,688,702,712,715,728,738,749-750,837,853,882,929,937,949,964,980,984,992,994,998,1009,1029,1042
+mod/hooks/loopkit.ts
+  s_8ed3c9cd94088a::t_e38d462561f869 4,54-61,114-117,146,153,156-161,189-197
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "7e7d1276d74e638d02b12d2fe8fef7ca0441cad8",
+  "prompts": {},
+  "sessions": {
+    "s_8ed3c9cd94088a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a434349741c4389fe",
+        "model": "unknown"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
