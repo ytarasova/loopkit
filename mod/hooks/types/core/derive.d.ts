@@ -57,6 +57,7 @@ export type State = {
             notUsed: number;
             findingRounds: number;
         };
+        from: string;
         hours: number;
         costUsd: number;
     };

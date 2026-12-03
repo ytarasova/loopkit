@@ -151,6 +151,8 @@ export type Field = {
     each?: Field;
     optional?: true;
 };
+/** A cost in US dollars, one record's: at most $10,000. */
+export declare const USD_MAX = 10000;
 /** The fields every record has, whatever its kind. */
 export declare const COMMON: Record<string, Field>;
 /**
