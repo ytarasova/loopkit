@@ -1,0 +1,45 @@
+CHANGELOG.md
+  s_8ed3c9cd94088a::t_671fccde977331 8-13
+README.md
+  s_8ed3c9cd94088a::t_c1814d83c90778 72-79,245-246
+mod/hooks/core.js
+  s_8ed3c9cd94088a::t_67946486d5f68e 539,590,800-802,814-890,977-981,987,1017,1326,1478-1479,1495,1500,1503,1506,1531,1537,1548,1600,1610-1611,1633,1645,1650-1651,1668,1670,1684,1689-1690,1699,1712,1743,1749,1768,1793-1794,1804,1945,1949,2008-2009,2293,2298,2416,2515,2533,2587,2746-2754,2763-2764,2906-2907,2934,2936,3016,3022,3027,3064,3070,3079,3114,3120,3135,3138-3139,3144-3147,3149-3150,3152,3171,3176,3207-3208,3837,3843,3916,3951,3959,3962-3964,3973,3977-3978,5010,5012,5040-5041,5292,5397,5401,5484-5485,5527,5541,5543,5568-5569,5619-5621,5658,5666,5668,5688,5706,5714
+mod/hooks/loopkit.test.ts
+  s_8ed3c9cd94088a::t_64153888bc61dd 770,816
+mod/hooks/types/core/behalf.d.ts
+  s_8ed3c9cd94088a::t_eeed4dfd1b4ce3 37-40,43
+mod/hooks/types/core/blueprint.d.ts
+  s_8ed3c9cd94088a::t_4a1198a24ef44a 50-51,63
+mod/hooks/types/core/derive.d.ts
+  s_8ed3c9cd94088a::t_bb8856209ab71f 52,114
+mod/hooks/types/core/words.d.ts
+  s_8ed3c9cd94088a::t_85604e4a3f63f5 263-264,280-307,506-508,510,512-514,518,526
+src/core/behalf.ts
+  s_8ed3c9cd94088a::t_9f945edb12770f 173-176,179-183,185,187,189-191,194
+src/core/blueprint.ts
+  s_8ed3c9cd94088a::t_c38358e85d73eb 2,127-128,134,188-190,195
+src/core/derive.ts
+  s_8ed3c9cd94088a::t_1696ec336c98bc 30-31,52,366
+src/core/words.ts
+  s_8ed3c9cd94088a::t_b19829c9f5fa85 257-262,283-369,503-505,507-516,520,527,562
+test/core/behalf.test.ts
+  s_8ed3c9cd94088a::t_e74ee93afabba4 47-49,55,186,229-230,284-285,295-316,322-328,336,350-353,357-358,369-371,440,478,510
+test/core/words-guard.test.ts
+  s_8ed3c9cd94088a::t_24d0c678f0dc50 178-223
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "c83d770fbe5e0d68bc9fa92860ce0c45536f1cb4",
+  "prompts": {},
+  "sessions": {
+    "s_8ed3c9cd94088a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a434349741c4389fe",
+        "model": "unknown"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
