@@ -1,0 +1,35 @@
+README.md
+  s_8ed3c9cd94088a::t_bcb983575114a9 314
+mod/hooks/core.js
+  s_8ed3c9cd94088a::t_381b6880243b0a 1438,1441,1447,1464,1973,3168-3176,3182,4461-4464
+mod/hooks/types/core/deliver.d.ts
+  s_8ed3c9cd94088a::t_2a13e85238ff34 38-41,43
+src/core/deliver.ts
+  s_8ed3c9cd94088a::t_5a72c801129404 46-49,51,53,59,94
+src/core/derive.ts
+  s_8ed3c9cd94088a::t_48545aec654f25 3,365,368
+src/core/index.ts
+  s_8ed3c9cd94088a::t_078b9833c229cd 180-183
+src/core/modules/review.ts
+  s_8ed3c9cd94088a::t_fef335df8596b5 87-97,99
+test/cli/enforce.test.ts
+  s_8ed3c9cd94088a::t_790a9c9ffc3276 1-32
+test/core/watch.test.ts
+  s_8ed3c9cd94088a::t_93016d183ad010 70-80
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "6fe34b25fb153346cc99ddcb7e6603e07dd8ef72",
+  "prompts": {},
+  "sessions": {
+    "s_8ed3c9cd94088a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a434349741c4389fe",
+        "model": "unknown"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
