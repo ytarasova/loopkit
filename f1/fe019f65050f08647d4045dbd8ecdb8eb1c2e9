@@ -1,0 +1,75 @@
+CHANGELOG.md
+  s_8ed3c9cd94088a::t_9ab4ede022b322 17-23
+README.md
+  s_8ed3c9cd94088a::t_f6ebb2c23db810 97-98,352-356
+mod/hooks/core.js
+  s_8ed3c9cd94088a::t_6adf4a70dec30f 225,251,375-379,382,393,443,499-500,515,682-683,718-721,724,801,896-897,920,930,1776,2178,2187,2229,2233,2240,2247,2250,2253,2265,2272,2285,2293-2294,2330,2334,2346,2359-2360,2387-2388,2408,2414,2424,2442,2451,2457,2476,2481-2482,2510-2511,2515,2519,2521,2526,2543-2544,2546,2568,2572,2575,2577,2579,2581,2583,2585,2608,2612,2615,2622-2625,2660,2749,2960,2966,6404-6408
+mod/hooks/loopkit.test.ts
+  s_8ed3c9cd94088a::t_27aa5b31a42941 13,814,819,1068-1069,1094
+mod/hooks/types/core/outcome.d.ts
+  s_8ed3c9cd94088a::t_56a6ce28dd8fee 16
+mod/hooks/types/core/screen.d.ts
+  s_8ed3c9cd94088a::t_edaa1faa03ab73 25
+mod/hooks/types/core/words.d.ts
+  s_8ed3c9cd94088a::t_a588f4e608faff 13-22,260,397,417,492-493
+src/adapters/terminal.ts
+  s_8ed3c9cd94088a::t_c597f18f60c9a6 123-125
+src/core/brief.ts
+  s_8ed3c9cd94088a::t_71010929538957 5,18-19,30,50,56-57,105,109,126,136-137
+src/core/derive.ts
+  s_8ed3c9cd94088a::t_571ae9550bf509 8,468,475,529,533,541,547,549,552
+src/core/outcome.ts
+  s_8ed3c9cd94088a::t_67440ad175bdfd 3,29,31
+src/core/report.ts
+  s_8ed3c9cd94088a::t_29f26eafda1e4d 7,30,34
+src/core/screen.ts
+  s_8ed3c9cd94088a::t_95948ae1f1f9f8 2,33-34,60-61,82,94,108,126,133,135,152,155-156,187-188,192,196,199,202,215-217,248,250-256,272,277,279,286-287,314,453
+src/core/words.ts
+  s_8ed3c9cd94088a::t_729ad5a05464b6 23-33,43-44,53,103,226,247,249,534-535,548,607-611,617,713-714,799,810,816-817
+test/cli/cli.test.ts
+  s_8ed3c9cd94088a::t_6c90e024377090 95
+test/core/behalf.test.ts
+  s_8ed3c9cd94088a::t_c4344ad4024292 25,73,325,338,387
+test/core/brief.test.ts
+  s_8ed3c9cd94088a::t_bfabad40fc0752 24,59-60,99-101,112,156
+test/core/derive.test.ts
+  s_8ed3c9cd94088a::t_d31d819085f14b 317,389,485,495
+test/core/feedback.test.ts
+  s_8ed3c9cd94088a::t_350701d36c0143 43,50-51,102,142-143,194
+test/core/graph.test.ts
+  s_8ed3c9cd94088a::t_6e9cfcb693f0cc 113
+test/core/outcome.test.ts
+  s_8ed3c9cd94088a::t_594ce29064ffd7 95,113,196
+test/core/paths.test.ts
+  s_8ed3c9cd94088a::t_84a0690f6a5f23 116,129
+test/core/report.test.ts
+  s_8ed3c9cd94088a::t_22b6d40d5133f2 117-118
+test/core/review.test.ts
+  s_8ed3c9cd94088a::t_65e1d05a8fce56 217
+test/core/screen.test.ts
+  s_8ed3c9cd94088a::t_c8775d0a1f4622 283,297
+test/core/standing.test.ts
+  s_8ed3c9cd94088a::t_486764c027d667 310
+test/core/view.test.ts
+  s_8ed3c9cd94088a::t_0a1871cd7427b6 154
+test/core/watch.test.ts
+  s_8ed3c9cd94088a::t_176422573e1d4c 41,268
+test/core/words-guard.test.ts
+  s_8ed3c9cd94088a::t_9174c96712e4ce 5,9-10,171,183-184,284,289,354-411
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f1fe019f65050f08647d4045dbd8ecdb8eb1c2e9",
+  "prompts": {},
+  "sessions": {
+    "s_8ed3c9cd94088a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a434349741c4389fe",
+        "model": "unknown"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
