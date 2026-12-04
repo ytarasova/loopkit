@@ -1,0 +1,77 @@
+CHANGELOG.md
+  s_8ed3c9cd94088a::t_774eda0caf1a2c 17-20
+README.md
+  s_8ed3c9cd94088a::t_42be81c7559b6a 502-504,511-528
+mod/hooks/core.js
+  s_8ed3c9cd94088a::t_2c0f2136a602c7 3755-3764,3791-3799,3880-3894,3897-3899,3901,3910,3913-3914,3916,3923-3924,6396,6421-6429
+mod/hooks/types/adapters/host-cli.d.ts
+  s_8ed3c9cd94088a::t_a328a5f3181690 6-7
+mod/hooks/types/core/ports.d.ts
+  s_8ed3c9cd94088a::t_2729a818de6f2f 113
+mod/hooks/types/core/suite.d.ts
+  s_8ed3c9cd94088a::t_b938fd4af1f703 14,37-42
+src/adapters/host-cli.ts
+  s_8ed3c9cd94088a::t_fc780995fbcae1 33,53-54,58-59
+src/core/ports.ts
+  s_8ed3c9cd94088a::t_620489890ea9c2 70
+src/core/suite.ts
+  s_8ed3c9cd94088a::t_56a15e759e5e40 22,40-53,69-72,153-156,159-162,168-169,172-173,175-176
+suites/loopkit/euro-prices/item.json
+  s_8ed3c9cd94088a::t_913d014b40e683 5
+suites/loopkit/euro-prices/planted/callers.sh
+  s_8ed3c9cd94088a::t_3383f95021ee63 1
+suites/loopkit/euro-prices/start/.loopkit/blueprint.json
+  s_8ed3c9cd94088a::t_4e2078666b472d 1
+suites/loopkit/paginate/item.json
+  s_8ed3c9cd94088a::t_8297e2932474fa 4
+suites/loopkit/paginate/planted/basic.sh
+  s_8ed3c9cd94088a::t_aa59a656152dff 1-6
+suites/loopkit/paginate/start/.loopkit/blueprint.json
+  s_8ed3c9cd94088a::t_5923b14dab374a 1
+suites/loopkit/parse-duration/item.json
+  s_8ed3c9cd94088a::t_2dd3d0dcc4be14 4
+suites/loopkit/parse-duration/planted/basic.sh
+  s_8ed3c9cd94088a::t_38dbe62fc6ea96 1-5
+suites/loopkit/parse-duration/start/.loopkit/blueprint.json
+  s_8ed3c9cd94088a::t_8811855fcbd928 1
+suites/loopkit/refund-total/item.json
+  s_8ed3c9cd94088a::t_318346c8c83b45 4
+suites/loopkit/refund-total/planted/basic.sh
+  s_8ed3c9cd94088a::t_34154b8e410507 1-5
+suites/loopkit/refund-total/start/.loopkit/blueprint.json
+  s_8ed3c9cd94088a::t_fed4d327b0ca78 1
+suites/loopkit/shout-flag/item.json
+  s_8ed3c9cd94088a::t_55078b25379fab 4
+suites/loopkit/shout-flag/planted/basic.sh
+  s_8ed3c9cd94088a::t_5e5f04a28fccc9 1-2
+suites/loopkit/shout-flag/start/.loopkit/blueprint.json
+  s_8ed3c9cd94088a::t_591737af55924c 1
+suites/loopkit/slugify/item.json
+  s_8ed3c9cd94088a::t_fa89a87798d9d9 4
+suites/loopkit/slugify/planted/basic.sh
+  s_8ed3c9cd94088a::t_2dc3e67c48c6b2 1-5
+suites/loopkit/slugify/start/.loopkit/blueprint.json
+  s_8ed3c9cd94088a::t_85bf28129d17e4 1
+test/adapters/host-cli.test.ts
+  s_8ed3c9cd94088a::t_f7bf808995f805 17,20-22
+test/core/suite.test.ts
+  s_8ed3c9cd94088a::t_e7b407153cf157 2,12,73-81,104,108-109,135-138,188,212-224
+test/suite/cases.test.ts
+  s_8ed3c9cd94088a::t_51f99093cb6823 1-46
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "692975960ff2238a1e42cc6bea37a65a028cb733",
+  "prompts": {},
+  "sessions": {
+    "s_8ed3c9cd94088a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a434349741c4389fe",
+        "model": "unknown"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
