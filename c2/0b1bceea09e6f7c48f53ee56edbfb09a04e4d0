@@ -1,0 +1,55 @@
+mod/hooks/core.js
+  s_8ed3c9cd94088a::t_6126e9ecd41dd3 16-18,119-120,599,714,2870-2881,2888-2892,2979,3693,3699,4053,5900-5906
+mod/hooks/loopkit.test.ts
+  s_8ed3c9cd94088a::t_76ffa86da3b50c 57-61
+mod/hooks/types/core/modules/pointed.d.ts
+  s_8ed3c9cd94088a::t_c464d39b541407 3,14-26
+mod/hooks/types/core/ports.d.ts
+  s_8ed3c9cd94088a::t_28a346c969c258 60
+mod/hooks/types/core/records.d.ts
+  s_8ed3c9cd94088a::t_588017c51c023e 2,70
+mod/hooks/types/core/words.d.ts
+  s_8ed3c9cd94088a::t_682e36b6c86aeb 44-45
+src/adapters/git.ts
+  s_8ed3c9cd94088a::t_78f291cd19dffc 150-156
+src/core/modules/pointed.ts
+  s_8ed3c9cd94088a::t_28b904f2055af3 4,7-8,32-53,60-65
+src/core/modules/review.ts
+  s_8ed3c9cd94088a::t_b2069e468438ce 7,69-71
+src/core/now.ts
+  s_8ed3c9cd94088a::t_61a22ab17f1c86 8,30-32,36
+src/core/ports.ts
+  s_8ed3c9cd94088a::t_56c74f02db6ad2 38-40
+src/core/records.ts
+  s_8ed3c9cd94088a::t_8bf04854b1165b 2,26-27,157
+src/core/runner.ts
+  s_8ed3c9cd94088a::t_b0d39c4bb6af1c 8,279-281,283
+src/core/words.ts
+  s_8ed3c9cd94088a::t_f6681671b983c1 51-52
+test/adapters/git.test.ts
+  s_8ed3c9cd94088a::t_dc795ddf42b1e0 50-51
+test/adapters/store.test.ts
+  s_8ed3c9cd94088a::t_8c584936c92199 91-104
+test/core/evidence.test.ts
+  s_8ed3c9cd94088a::t_72b0a01f725f3f 7-8,29-48
+test/core/schema.test.ts
+  s_8ed3c9cd94088a::t_0ca5dfc62784d0 18
+test/support/kit.ts
+  s_8ed3c9cd94088a::t_45d87d42d31f3c 34-35,39,54
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "c20b1bceea09e6f7c48f53ee56edbfb09a04e4d0",
+  "prompts": {},
+  "sessions": {
+    "s_8ed3c9cd94088a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a434349741c4389fe",
+        "model": "unknown"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
