@@ -1,0 +1,73 @@
+CHANGELOG.md
+  s_8ed3c9cd94088a::t_7f043437511a7b 7-19,26-37,41
+README.md
+  s_8ed3c9cd94088a::t_1a0f167aa93686 637,641-644,648-657,674-702,704-707,711-714
+bun.lock
+  s_8ed3c9cd94088a::t_5d037ae582f3ac 7-9,17-20,67-70,75-76
+mod/hooks/core.js
+  s_8ed3c9cd94088a::t_e3bec1f70e221f 882-885,4105,4108,4110-4111,4344-4351,4502-4512,6243-6334,6337,6339,6345-6351,7680-7684,7726,7896-7897
+mod/hooks/host.ts
+  s_8ed3c9cd94088a::t_ec551849e53fac 71-78,330
+mod/hooks/loopkit.test.ts
+  s_8ed3c9cd94088a::t_547eef32330ddd 31,159-160,222-244
+mod/hooks/loopkit.ts
+  s_8ed3c9cd94088a::t_fd2bba30f7bf28 4,107,109,137,152,161
+mod/hooks/types/adapters/host-cli.d.ts
+  s_8ed3c9cd94088a::t_5ba1e686757ad8 1,13,17-71
+mod/hooks/types/core/engine.d.ts
+  s_8ed3c9cd94088a::t_de670f110a3302 41
+mod/hooks/types/core/ports.d.ts
+  s_8ed3c9cd94088a::t_feebb058de2dc7 124-133,143,154,174,179,184
+mod/hooks/types/core/words.d.ts
+  s_8ed3c9cd94088a::t_aad6c086855998 605-612
+package.json
+  s_8ed3c9cd94088a::t_248cb6e1130fb6 14-16
+src/adapters/host-cli.ts
+  s_8ed3c9cd94088a::t_3c651252a495aa 1-2,80,84,86-165,170-177
+src/adapters/parts.ts
+  s_8ed3c9cd94088a::t_2903d21eacaa78 5,10-15,36-37,43-44,96-97,99-101,105,119-121,125,130,150,196,198
+src/adapters/proc-bun.ts
+  s_8ed3c9cd94088a::t_11275579ec3051 31-42
+src/adapters/sandbox.ts
+  s_8ed3c9cd94088a::t_e98e93949f66d2 1-147
+src/adapters/suites.ts
+  s_8ed3c9cd94088a::t_9eb211715c1212 37-38,41
+src/cli.ts
+  s_8ed3c9cd94088a::t_7038428c2bd2cc 7,12-13,60-63,65-69
+src/core/commands.ts
+  s_8ed3c9cd94088a::t_9904fae520e222 31-35,79,234
+src/core/connectors.ts
+  s_8ed3c9cd94088a::t_4f47c0cdea1edc 145-146,148-153
+src/core/engine.ts
+  s_8ed3c9cd94088a::t_42f19cf8843aa9 107,155-162,164,281-282
+src/core/ports.ts
+  s_8ed3c9cd94088a::t_0a9372d99159f9 90-95,102,108-110,119,124-125,129-130,132,135-136
+src/core/words.ts
+  s_8ed3c9cd94088a::t_4d3065d254615d 714-723
+test/adapters/host-cli.test.ts
+  s_8ed3c9cd94088a::t_ceb87eaef6f24c 6-7,14,31-87
+test/adapters/parts.test.ts
+  s_8ed3c9cd94088a::t_228bdd19da00b0 1,11-12,15,21,23,31,43-45,63,98-99,120,122-131,184
+test/adapters/work-folders.test.ts
+  s_8ed3c9cd94088a::t_1044e800149a83 1-4,6-13,21-77,80-85,88-189
+test/core/engine.test.ts
+  s_8ed3c9cd94088a::t_1e988491b992f2 11-12,25-26,40,70-71,73,155-156,158-159,161-164,167-178,416-420
+test/support/sandbox.ts
+  s_8ed3c9cd94088a::t_5743afec92a35d 1-11
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "fd77de70c02a88f4a1de1b4d1ebd2dd229885781",
+  "prompts": {},
+  "sessions": {
+    "s_8ed3c9cd94088a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a434349741c4389fe",
+        "model": "unknown"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
