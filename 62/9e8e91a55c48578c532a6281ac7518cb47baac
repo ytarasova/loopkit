@@ -1,0 +1,21 @@
+test/core/trigger.test.ts
+  s_8ed3c9cd94088a::t_82de4581c75cb5 72
+test/core/words-guard.test.ts
+  s_8ed3c9cd94088a::t_e54c2265ac3c3a 249
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "629e8e91a55c48578c532a6281ac7518cb47baac",
+  "prompts": {},
+  "sessions": {
+    "s_8ed3c9cd94088a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a434349741c4389fe",
+        "model": "unknown"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
