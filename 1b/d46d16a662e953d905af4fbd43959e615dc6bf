@@ -1,0 +1,29 @@
+CHANGELOG.md
+  s_8ed3c9cd94088a::t_65a9fad1602a51 8-10
+README.md
+  s_8ed3c9cd94088a::t_4912d21aa30aa7 341-344
+mod/hooks/core.js
+  s_8ed3c9cd94088a::t_34d95d529d1d0a 1538,3936-3938
+src/core/judge.ts
+  s_8ed3c9cd94088a::t_5760f0eb0ffc70 98
+src/core/modules/outcome.ts
+  s_8ed3c9cd94088a::t_734e21c569dae6 94-96
+test/core/review.test.ts
+  s_8ed3c9cd94088a::t_20f5ae41d0a88b 28
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "1bd46d16a662e953d905af4fbd43959e615dc6bf",
+  "prompts": {},
+  "sessions": {
+    "s_8ed3c9cd94088a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a434349741c4389fe",
+        "model": "unknown"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
