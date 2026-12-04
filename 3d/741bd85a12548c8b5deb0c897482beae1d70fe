@@ -1,0 +1,153 @@
+CHANGELOG.md
+  s_8ed3c9cd94088a::t_f7d476f49a1211 70-91
+README.md
+  s_8ed3c9cd94088a::t_032368d94e8938 608-700
+mod/hooks/core.js
+  s_8ed3c9cd94088a::t_dddd9fcb95a0f9 232-233,361,1107-1114,1605-1608,1639-1641,1655-1656,3593,3840-3853,3855-3873,3876-3886,3888-3964,3967-4096,4098-4118,4120-4178,4181-4258,4260-4266,4269-4289,4291-4348,4350-4376,4378-4392,4394-4473,4476-4490,4492-4501,4503-4505,4507-4515,4517-4551,4553,4557-4592,4595-4597,4599-4612,4614-4650,4652-4684,4686-4754,4756-4783,4785-4804,4806-4814,4816-4857,4859-4866,4868-4940,4942-4953,5115-5116,5472-5542,6606,6610,6870-6876,6900-6902,6923-6924,7116-7125,7172-7174
+mod/hooks/types/adapters/actor.d.ts
+  s_8ed3c9cd94088a::t_28a325268e2d43 26-29
+mod/hooks/types/adapters/host-cli.d.ts
+  s_8ed3c9cd94088a::t_909d964b532a61 1-16
+mod/hooks/types/core/blueprint.d.ts
+  s_8ed3c9cd94088a::t_0a654c4518dd04 1,21
+mod/hooks/types/core/index.d.ts
+  s_8ed3c9cd94088a::t_e830e84c5f4d6c 6-7,82-90
+mod/hooks/types/core/judge.d.ts
+  s_8ed3c9cd94088a::t_0da2b869dca2d8 11-15,28
+mod/hooks/types/core/ports.d.ts
+  s_8ed3c9cd94088a::t_e57a651ca6a592 122-196,219-220
+mod/hooks/types/core/suite.d.ts
+  s_8ed3c9cd94088a::t_8875337d0aa15f 1-59
+mod/hooks/types/core/words.d.ts
+  s_8ed3c9cd94088a::t_5085c83a4bf1f7 877-889
+mod/hooks/types/registry.d.ts
+  s_8ed3c9cd94088a::t_c4962e4ccf5392 17
+package.json
+  s_8ed3c9cd94088a::t_2ed8b5b60fa458 11
+src/adapters/actor.ts
+  s_8ed3c9cd94088a::t_a506332cbe3933 53-56,58-59
+src/adapters/host-cli.ts
+  s_8ed3c9cd94088a::t_2b6b2bab71b0f3 1-70
+src/adapters/suites.ts
+  s_8ed3c9cd94088a::t_6961b9f6b25fb2 1-206
+src/cli.ts
+  s_8ed3c9cd94088a::t_78e1a5416eb470 10-11,46-64
+src/core/blueprint.ts
+  s_8ed3c9cd94088a::t_28498e69689e62 2,22-24,151
+src/core/commands.ts
+  s_8ed3c9cd94088a::t_7a837d88eba0dd 50-56,83-84,102-103,106-107,271-277
+src/core/index.ts
+  s_8ed3c9cd94088a::t_21138318808c72 10-11,100-103,258-259
+src/core/judge.ts
+  s_8ed3c9cd94088a::t_0f607ae7185185 10-11,13-18,36,46-48,57
+src/core/ports.ts
+  s_8ed3c9cd94088a::t_3d3e6ad9524e60 84-122,144-145
+src/core/suite.ts
+  s_8ed3c9cd94088a::t_898a667017f1dc 1-266
+src/core/words.ts
+  s_8ed3c9cd94088a::t_c351f4cde2897c 844-856
+src/registry.ts
+  s_8ed3c9cd94088a::t_174f81f84c6e77 7,51-52,56
+suites/loopkit/euro-prices/item.json
+  s_8ed3c9cd94088a::t_ddc3085eece152 1-8
+suites/loopkit/euro-prices/planted/callers.sh
+  s_8ed3c9cd94088a::t_59fda75b3f5968 1-6
+suites/loopkit/euro-prices/start/.loopkit/blueprint.json
+  s_8ed3c9cd94088a::t_fc6317c2bdc472 1
+suites/loopkit/euro-prices/start/src/cart.js
+  s_8ed3c9cd94088a::t_26bedfaa495dfe 1-6
+suites/loopkit/euro-prices/start/src/price.js
+  s_8ed3c9cd94088a::t_edbd34d23e1b4f 1-5
+suites/loopkit/paginate/item.json
+  s_8ed3c9cd94088a::t_8397f4d54f6578 1-8
+suites/loopkit/paginate/planted/basic.sh
+  s_8ed3c9cd94088a::t_3a2947cd9d8463 1-6
+suites/loopkit/paginate/planted/ends.sh
+  s_8ed3c9cd94088a::t_ee0665555088a3 1-8
+suites/loopkit/paginate/start/.loopkit/blueprint.json
+  s_8ed3c9cd94088a::t_cdc341893f69b7 1
+suites/loopkit/paginate/start/src/page.js
+  s_8ed3c9cd94088a::t_6ff7ce3d795234 1-4
+suites/loopkit/parse-duration/item.json
+  s_8ed3c9cd94088a::t_32462e927f47fd 1-8
+suites/loopkit/parse-duration/planted/basic.sh
+  s_8ed3c9cd94088a::t_af34e29f768849 1-5
+suites/loopkit/parse-duration/planted/not-a-duration.sh
+  s_8ed3c9cd94088a::t_8972bf097fe712 1-6
+suites/loopkit/parse-duration/start/.loopkit/blueprint.json
+  s_8ed3c9cd94088a::t_84f7d9a5043f0d 1
+suites/loopkit/parse-duration/start/src/duration.js
+  s_8ed3c9cd94088a::t_a282ff5c82dfe2 1-4
+suites/loopkit/refund-total/item.json
+  s_8ed3c9cd94088a::t_4ba9c0fb678aa1 1-8
+suites/loopkit/refund-total/planted/basic.sh
+  s_8ed3c9cd94088a::t_787d2d6ee37fc7 1-5
+suites/loopkit/refund-total/planted/refunds.sh
+  s_8ed3c9cd94088a::t_6e326be3d27cd7 1-7
+suites/loopkit/refund-total/start/.loopkit/blueprint.json
+  s_8ed3c9cd94088a::t_6a841262cd1f57 1
+suites/loopkit/refund-total/start/src/money.js
+  s_8ed3c9cd94088a::t_877ececc2ab9d3 1-4
+suites/loopkit/shout-flag/item.json
+  s_8ed3c9cd94088a::t_2bb6b6300e1af3 1-8
+suites/loopkit/shout-flag/planted/anywhere.sh
+  s_8ed3c9cd94088a::t_f06e54a7585b64 1-2
+suites/loopkit/shout-flag/planted/basic.sh
+  s_8ed3c9cd94088a::t_7f306a93e678d7 1-2
+suites/loopkit/shout-flag/start/.loopkit/blueprint.json
+  s_8ed3c9cd94088a::t_12d2d1eb9c64d2 1
+suites/loopkit/shout-flag/start/README.md
+  s_8ed3c9cd94088a::t_ca8e86efeee147 1-7
+suites/loopkit/shout-flag/start/cli.js
+  s_8ed3c9cd94088a::t_c70fac80b3bd4b 1-2
+suites/loopkit/slugify/item.json
+  s_8ed3c9cd94088a::t_5ab63790629797 1-8
+suites/loopkit/slugify/planted/accents.sh
+  s_8ed3c9cd94088a::t_5601f7da05ee5e 1-7
+suites/loopkit/slugify/planted/basic.sh
+  s_8ed3c9cd94088a::t_d78247932ac417 1-5
+suites/loopkit/slugify/start/.loopkit/blueprint.json
+  s_8ed3c9cd94088a::t_d2923e50cf566f 1
+suites/loopkit/slugify/start/src/text.js
+  s_8ed3c9cd94088a::t_79ef3ef0b5cfd9 1-4
+test/adapters/host-cli.test.ts
+  s_8ed3c9cd94088a::t_6c410e207f5369 1-58
+test/adapters/suites.test.ts
+  s_8ed3c9cd94088a::t_ab48e9b20fb588 1-151
+test/core/suite.test.ts
+  s_8ed3c9cd94088a::t_8223375df75567 1-267
+test/fixtures/suites/shop/checkout/item.json
+  s_8ed3c9cd94088a::t_c31100da0c51f0 1-8
+test/fixtures/suites/shop/checkout/planted/unknown-code.sh
+  s_8ed3c9cd94088a::t_2de0f93347f066 1-2
+test/fixtures/suites/shop/checkout/start/.loopkit/blueprint.json
+  s_8ed3c9cd94088a::t_9212edbe320f2f 1
+test/fixtures/suites/shop/checkout/start/README.md
+  s_8ed3c9cd94088a::t_a1d204fd37a296 1
+test/fixtures/suites/shop/signup/item.json
+  s_8ed3c9cd94088a::t_e695c66bd39a60 1-8
+test/fixtures/suites/shop/signup/planted/twice.sh
+  s_8ed3c9cd94088a::t_883ca7a96ec3f8 1-2
+test/fixtures/suites/shop/signup/start/.loopkit/blueprint.json
+  s_8ed3c9cd94088a::t_2c140e760f929c 1
+test/fixtures/suites/shop/signup/start/README.md
+  s_8ed3c9cd94088a::t_865b56d3bb19f8 1
+test/suite/cases.test.ts
+  s_8ed3c9cd94088a::t_b9bbd05666c704 1-45
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "3d741bd85a12548c8b5deb0c897482beae1d70fe",
+  "prompts": {},
+  "sessions": {
+    "s_8ed3c9cd94088a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a434349741c4389fe",
+        "model": "unknown"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
