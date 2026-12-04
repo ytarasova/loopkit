@@ -1,0 +1,21 @@
+src/adapters/host-cli.ts
+  s_8ed3c9cd94088a::t_bac81da9ebe4d4 1,13-33,39-40,42-44,53,61-64,67,71,92
+test/adapters/host-cli.test.ts
+  s_8ed3c9cd94088a::t_4155b6323b9904 49-71
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "365495e3cc46587067892243e9357cf29d31e2df",
+  "prompts": {},
+  "sessions": {
+    "s_8ed3c9cd94088a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a434349741c4389fe",
+        "model": "unknown"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
