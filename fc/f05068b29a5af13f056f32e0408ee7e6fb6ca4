@@ -1,0 +1,21 @@
+CHANGELOG.md
+  s_8ed3c9cd94088a::t_31709f31fcea0c 32-38
+src/core/ports.ts
+  s_8ed3c9cd94088a::t_025c539f572865 48-49
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "fcf05068b29a5af13f056f32e0408ee7e6fb6ca4",
+  "prompts": {},
+  "sessions": {
+    "s_8ed3c9cd94088a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a434349741c4389fe",
+        "model": "unknown"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
