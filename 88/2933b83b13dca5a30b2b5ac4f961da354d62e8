@@ -1,0 +1,21 @@
+CHANGELOG.md
+  s_8ed3c9cd94088a::t_186bdd47484c71 3-14
+README.md
+  s_8ed3c9cd94088a::t_f6b54587acb31d 417-420
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "882933b83b13dca5a30b2b5ac4f961da354d62e8",
+  "prompts": {},
+  "sessions": {
+    "s_8ed3c9cd94088a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a434349741c4389fe",
+        "model": "unknown"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
