@@ -1,0 +1,53 @@
+CHANGELOG.md
+  s_8ed3c9cd94088a::t_f75fb60ad3d14b 8-9,13-23
+README.md
+  s_8ed3c9cd94088a::t_238518c330c824 495-497,509-529,533-534,537-543,545,548,550,553-557,563-564
+mod/hooks/core.js
+  s_8ed3c9cd94088a::t_5c531c3cd3a451 3780-3782,3857,3871,3886,3919,3921,3948,3951-3957,3971,3976,5734-5738,5763,5970-5972,6406,6411
+mod/hooks/types/adapters/host-cli.d.ts
+  s_8ed3c9cd94088a::t_cf1a4ad3dfb1e9 5-14
+mod/hooks/types/core/index.d.ts
+  s_8ed3c9cd94088a::t_a2a62873416a2f 78
+mod/hooks/types/core/ports.d.ts
+  s_8ed3c9cd94088a::t_2f506fad21b789 137-138,150-164,170-173
+mod/hooks/types/core/suite.d.ts
+  s_8ed3c9cd94088a::t_1623553eccff1a 55
+package.json
+  s_8ed3c9cd94088a::t_8aa3045072a200 11
+src/adapters/host-cli.ts
+  s_8ed3c9cd94088a::t_e37e01f5081df2 52-62,66
+src/adapters/suites.ts
+  s_8ed3c9cd94088a::t_778b2c2f78b994 1,6-23,27-36,38-42,46,49-62,64,72-101,103,105-131
+src/cli.ts
+  s_8ed3c9cd94088a::t_cae6178e8f4019 11,46-57
+src/core/commands.ts
+  s_8ed3c9cd94088a::t_2be6404ad25ab5 42-46,73,254-255
+src/core/index.ts
+  s_8ed3c9cd94088a::t_7086ef7cef9ca6 92
+src/core/ports.ts
+  s_8ed3c9cd94088a::t_36bcf008ff8252 70,82-83,88-99
+src/core/suite.ts
+  s_8ed3c9cd94088a::t_14ef3ba79d2cfd 10,54-56,134,138,149-150,166,176-178,180-181,200,210-211,214-219,228,234
+test/adapters/host-cli.test.ts
+  s_8ed3c9cd94088a::t_ec2154c32c251a 17,20-22
+test/adapters/suites.test.ts
+  s_8ed3c9cd94088a::t_0a3a262d501687 1-61
+test/core/suite.test.ts
+  s_8ed3c9cd94088a::t_b209f4de9a9798 6,10,12,73-76,84,88-90,95-96,102-103,110-111,114-116,133-134,163-168,224,230-251
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "4db76f329f6e11316cd0793a530688de58270fe9",
+  "prompts": {},
+  "sessions": {
+    "s_8ed3c9cd94088a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a434349741c4389fe",
+        "model": "unknown"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
