@@ -1,0 +1,31 @@
+CHANGELOG.md
+  s_8ed3c9cd94088a::t_6d6d05bd9cb0df 12-13
+README.md
+  s_8ed3c9cd94088a::t_28dfd9fb66f36e 681-685,715-717
+src/adapters/proc-bun.ts
+  s_8ed3c9cd94088a::t_c242f257a01067 1,59-69
+src/adapters/sandbox.ts
+  s_8ed3c9cd94088a::t_58d09a6a319933 33-34,36,62-71,81,127
+src/cli.ts
+  s_8ed3c9cd94088a::t_8c0bb671add5ea 7,68
+test/adapters/work-folders.test.ts
+  s_8ed3c9cd94088a::t_f49ae45d629f85 7,9,19-20,23,62-69,106-109,133,136,172,202,240-286
+test/support/sandbox.ts
+  s_8ed3c9cd94088a::t_d2bef3c61cd629 1,15-16
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "813202d2155d0a64b5e00ee632873afc08c825f1",
+  "prompts": {},
+  "sessions": {
+    "s_8ed3c9cd94088a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a434349741c4389fe",
+        "model": "unknown"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
