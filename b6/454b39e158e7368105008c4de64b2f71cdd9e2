@@ -1,0 +1,23 @@
+src/adapters/proc-bun.ts
+  s_8ed3c9cd94088a::t_877df2c89acc9e 64,66-68
+src/adapters/sandbox.ts
+  s_8ed3c9cd94088a::t_3cfb10aa358352 66-69
+test/adapters/work-folders.test.ts
+  s_8ed3c9cd94088a::t_67e0601e6cc720 17,35,184-202,275-290
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "b6454b39e158e7368105008c4de64b2f71cdd9e2",
+  "prompts": {},
+  "sessions": {
+    "s_8ed3c9cd94088a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a434349741c4389fe",
+        "model": "unknown"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
