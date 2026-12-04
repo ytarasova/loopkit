@@ -1,0 +1,149 @@
+CHANGELOG.md
+  s_8ed3c9cd94088a::t_60f9a2d2213589 3-19
+README.md
+  s_8ed3c9cd94088a::t_459c766da0760b 492-534
+mod/hooks/core.js
+  s_8ed3c9cd94088a::t_4b5ff63bdf3bec 566-567,682,1348-1355,1373-1376,1407-1409,1423-1424,3112,3379-3392,3394-3412,3415-3425,3427-3497,3500-3512,3514-3527,3530-3548,3621,3623,3653-4288,4291-4299,4302-4413,4564-4565,5716-5720,5742-5744,5765-5766,5946-5955,5984-5986,6334-6394,6490,6494
+mod/hooks/types/adapters/actor.d.ts
+  s_8ed3c9cd94088a::t_11226e598da83e 9-11
+mod/hooks/types/adapters/host-cli.d.ts
+  s_8ed3c9cd94088a::t_49bf383b004299 1-8
+mod/hooks/types/core/blueprint.d.ts
+  s_8ed3c9cd94088a::t_a02700c398c142 1,21
+mod/hooks/types/core/index.d.ts
+  s_8ed3c9cd94088a::t_b6c9ea30c2f700 6-7,75-82
+mod/hooks/types/core/judge.d.ts
+  s_8ed3c9cd94088a::t_523c6434d929c7 10-14,27
+mod/hooks/types/core/ports.d.ts
+  s_8ed3c9cd94088a::t_e2157d50e8e1d7 105-157,178-179
+mod/hooks/types/core/suite.d.ts
+  s_8ed3c9cd94088a::t_f0f5a64e4fbc3b 1-58
+mod/hooks/types/core/words.d.ts
+  s_8ed3c9cd94088a::t_849c5d714d30d9 811-823
+mod/hooks/types/registry.d.ts
+  s_8ed3c9cd94088a::t_3c23f91e43e013 15
+src/adapters/actor.ts
+  s_8ed3c9cd94088a::t_23234e585cb2a1 19-21,24-25
+src/adapters/host-cli.ts
+  s_8ed3c9cd94088a::t_f0bb5b9e3f383e 1-60
+src/adapters/suites.ts
+  s_8ed3c9cd94088a::t_2a8aecea4bbb9c 1-46
+src/cli.ts
+  s_8ed3c9cd94088a::t_4a7abda4c27095 10-11,46-54
+src/core/blueprint.ts
+  s_8ed3c9cd94088a::t_7770549b2e75a8 1,21-23,149
+src/core/commands.ts
+  s_8ed3c9cd94088a::t_09c890d28f985b 42-46,71-72,90-91,94-95,249-255
+src/core/index.ts
+  s_8ed3c9cd94088a::t_cf31afe94d5148 10-11,90-93,238-239
+src/core/judge.ts
+  s_8ed3c9cd94088a::t_49cde3feb71556 10-11,13-18,36,46-48,57
+src/core/ports.ts
+  s_8ed3c9cd94088a::t_034f5e9e4800f6 64-89,109-110
+src/core/suite.ts
+  s_8ed3c9cd94088a::t_f8fd4f8a7d3463 1-240
+src/core/words.ts
+  s_8ed3c9cd94088a::t_48a99a9a600863 764-776
+src/registry.ts
+  s_8ed3c9cd94088a::t_c2a3946bcc2964 6,45-46,50
+suites/loopkit/euro-prices/item.json
+  s_8ed3c9cd94088a::t_d40e55c8fae647 1-8
+suites/loopkit/euro-prices/planted/callers.sh
+  s_8ed3c9cd94088a::t_1dd904306c235f 1-7
+suites/loopkit/euro-prices/start/.loopkit/blueprint.json
+  s_8ed3c9cd94088a::t_16249aeb4e9d24 1-7
+suites/loopkit/euro-prices/start/check.js
+  s_8ed3c9cd94088a::t_bfe4e90cda2c44 1-7
+suites/loopkit/euro-prices/start/src/cart.js
+  s_8ed3c9cd94088a::t_2650adb5ca805b 1-6
+suites/loopkit/euro-prices/start/src/price.js
+  s_8ed3c9cd94088a::t_487573aca6e677 1-5
+suites/loopkit/paginate/item.json
+  s_8ed3c9cd94088a::t_2c28d6fc1dacb9 1-8
+suites/loopkit/paginate/planted/ends.sh
+  s_8ed3c9cd94088a::t_229a6a2c2e8a10 1-8
+suites/loopkit/paginate/start/.loopkit/blueprint.json
+  s_8ed3c9cd94088a::t_39fe8a4402d2cf 1-7
+suites/loopkit/paginate/start/check.js
+  s_8ed3c9cd94088a::t_7a9a06164e6ff2 1-5
+suites/loopkit/paginate/start/src/page.js
+  s_8ed3c9cd94088a::t_19c75d040d8622 1-4
+suites/loopkit/parse-duration/item.json
+  s_8ed3c9cd94088a::t_a9676b4d4b6855 1-8
+suites/loopkit/parse-duration/planted/not-a-duration.sh
+  s_8ed3c9cd94088a::t_a4e4ee8e85167e 1-6
+suites/loopkit/parse-duration/start/.loopkit/blueprint.json
+  s_8ed3c9cd94088a::t_1b95585e185d95 1-7
+suites/loopkit/parse-duration/start/check.js
+  s_8ed3c9cd94088a::t_44cf0d95df00fd 1-5
+suites/loopkit/parse-duration/start/src/duration.js
+  s_8ed3c9cd94088a::t_a2438e0d24ee70 1-4
+suites/loopkit/refund-total/item.json
+  s_8ed3c9cd94088a::t_8577af4f0fe284 1-8
+suites/loopkit/refund-total/planted/refunds.sh
+  s_8ed3c9cd94088a::t_8260e8bdd746b9 1-7
+suites/loopkit/refund-total/start/.loopkit/blueprint.json
+  s_8ed3c9cd94088a::t_56630f485615da 1-7
+suites/loopkit/refund-total/start/check.js
+  s_8ed3c9cd94088a::t_faaefdb0be840d 1-5
+suites/loopkit/refund-total/start/src/money.js
+  s_8ed3c9cd94088a::t_f323904f4adab9 1-4
+suites/loopkit/shout-flag/item.json
+  s_8ed3c9cd94088a::t_ff6d46e80f3644 1-8
+suites/loopkit/shout-flag/planted/anywhere.sh
+  s_8ed3c9cd94088a::t_e8ffe8aebab2d9 1-2
+suites/loopkit/shout-flag/start/.loopkit/blueprint.json
+  s_8ed3c9cd94088a::t_bf0f2fda5eb68d 1-7
+suites/loopkit/shout-flag/start/README.md
+  s_8ed3c9cd94088a::t_5c3873211fe070 1-7
+suites/loopkit/shout-flag/start/check.js
+  s_8ed3c9cd94088a::t_6a903fc3048e63 1-3
+suites/loopkit/shout-flag/start/cli.js
+  s_8ed3c9cd94088a::t_4810a52b947bc9 1-2
+suites/loopkit/slugify/item.json
+  s_8ed3c9cd94088a::t_3a8f654ccd8be2 1-8
+suites/loopkit/slugify/planted/accents.sh
+  s_8ed3c9cd94088a::t_4157b2436409ed 1-7
+suites/loopkit/slugify/start/.loopkit/blueprint.json
+  s_8ed3c9cd94088a::t_5fd9a76f6310fd 1-7
+suites/loopkit/slugify/start/check.js
+  s_8ed3c9cd94088a::t_d267ecd7d08ae7 1-5
+suites/loopkit/slugify/start/src/text.js
+  s_8ed3c9cd94088a::t_bdb366a4994589 1-4
+test/adapters/host-cli.test.ts
+  s_8ed3c9cd94088a::t_cb76cb132afdba 1-56
+test/core/suite.test.ts
+  s_8ed3c9cd94088a::t_2fc99b4d23da03 1-204
+test/fixtures/suites/shop/checkout/item.json
+  s_8ed3c9cd94088a::t_d724427daf875a 1-8
+test/fixtures/suites/shop/checkout/planted/unknown-code.sh
+  s_8ed3c9cd94088a::t_f2cae1d165da9f 1-2
+test/fixtures/suites/shop/checkout/start/.loopkit/blueprint.json
+  s_8ed3c9cd94088a::t_9e099cf99e7528 1
+test/fixtures/suites/shop/checkout/start/README.md
+  s_8ed3c9cd94088a::t_b73204bbfd8857 1
+test/fixtures/suites/shop/signup/item.json
+  s_8ed3c9cd94088a::t_4dd026f58fd04c 1-8
+test/fixtures/suites/shop/signup/planted/twice.sh
+  s_8ed3c9cd94088a::t_4728dcac6d6400 1-2
+test/fixtures/suites/shop/signup/start/.loopkit/blueprint.json
+  s_8ed3c9cd94088a::t_e923ba8f952207 1
+test/fixtures/suites/shop/signup/start/README.md
+  s_8ed3c9cd94088a::t_872a2a1bfa50db 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "ccc5c397f66da817c9715cb9b3dd867166a57a8e",
+  "prompts": {},
+  "sessions": {
+    "s_8ed3c9cd94088a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a434349741c4389fe",
+        "model": "unknown"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
