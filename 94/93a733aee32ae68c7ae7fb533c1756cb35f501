@@ -1,0 +1,55 @@
+mod/hooks/core.js
+  s_8ed3c9cd94088a::t_1f71f0c4ef0ee4 53-61,75,99,118-129,199,350,358,390-392,459-461,591-592,797-798,822-870,881-882,1039-1048,1728-1731,1769-1770,1785-1786,2108,2250,2253-2254,2274-2277,2520-2528,2744-2750,2764-2766,2768-2774,2931-2932,3757,3998-4005,4013-4014,4025,4032-4110,4112-4326,4470,4473,4475,4497-4498,4669,4685,4692,4699,4701,4798,4835,4918,4955,4993-4997,5003-5012,5554-5562,5615-5663,5984-5999,6001,6012,6023-6026,6030,6034-6035,6053,7095-7108,7117,7139,7381-7386,7426-7428,7464,7488,7571-7577,7596-7604,7626,7629,7632,7784,7813,7817
+mod/hooks/host.ts
+  s_8ed3c9cd94088a::t_ffcb44c981f8e6 385-394
+mod/hooks/loopkit.test.ts
+  s_8ed3c9cd94088a::t_b740d599c23309 628-643
+mod/hooks/loopkit.ts
+  s_8ed3c9cd94088a::t_75540ed49ba86a 4,123-127
+mod/hooks/types/adapters/git.d.ts
+  s_8ed3c9cd94088a::t_862c2e3f47d3d9 1,4-9
+mod/hooks/types/adapters/host-cli.d.ts
+  s_8ed3c9cd94088a::t_a57f5391984122 1,4-9
+mod/hooks/types/core/blueprint.d.ts
+  s_8ed3c9cd94088a::t_fc062a3f17914f 1,23
+mod/hooks/types/core/brief.d.ts
+  s_8ed3c9cd94088a::t_6803f09c6cc614 71-75
+mod/hooks/types/core/connectors.d.ts
+  s_8ed3c9cd94088a::t_a131fc2c66a698 53-56
+mod/hooks/types/core/engine.d.ts
+  s_8ed3c9cd94088a::t_f9e5d437928da4 1-52
+mod/hooks/types/core/index.d.ts
+  s_8ed3c9cd94088a::t_e2aa03f46e1c79 5,31-33,35-38
+mod/hooks/types/core/judge.d.ts
+  s_8ed3c9cd94088a::t_a9c6e50814982c 16-20,34
+mod/hooks/types/core/modules/host-verdict.d.ts
+  s_8ed3c9cd94088a::t_74c0c74b007518 1-11
+mod/hooks/types/core/paths.d.ts
+  s_8ed3c9cd94088a::t_540dc8c7f02f21 4
+mod/hooks/types/core/ports.d.ts
+  s_8ed3c9cd94088a::t_783b83a42edd64 152-168,237-238
+mod/hooks/types/core/records.d.ts
+  s_8ed3c9cd94088a::t_f36150bb705082 4,50-52,54-80,177-178,202-203
+mod/hooks/types/core/words.d.ts
+  s_8ed3c9cd94088a::t_e160448b10436b 85-86,547,573-639,665,793,1047-1048,1060,1082
+mod/hooks/types/registry.d.ts
+  s_8ed3c9cd94088a::t_0f6522b2fe17ae 8-11,20
+test/adapters/host-cli.test.ts
+  s_8ed3c9cd94088a::t_bb95c52fa048b6 52-55,57,59-60
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "9493a733aee32ae68c7ae7fb533c1756cb35f501",
+  "prompts": {},
+  "sessions": {
+    "s_8ed3c9cd94088a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a434349741c4389fe",
+        "model": "unknown"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
