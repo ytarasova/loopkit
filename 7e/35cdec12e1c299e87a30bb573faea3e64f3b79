@@ -1,0 +1,23 @@
+src/core/judge.ts
+  s_8ed3c9cd94088a::t_8e32c55f6a8918 4,79-80,95-98
+src/core/modules/review.ts
+  s_8ed3c9cd94088a::t_3f22df95c56549 5-6,28-57,99-100
+test/core/review.test.ts
+  s_8ed3c9cd94088a::t_ae5c5beab2d258 4,17-36
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "7e35cdec12e1c299e87a30bb573faea3e64f3b79",
+  "prompts": {},
+  "sessions": {
+    "s_8ed3c9cd94088a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a434349741c4389fe",
+        "model": "unknown"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
