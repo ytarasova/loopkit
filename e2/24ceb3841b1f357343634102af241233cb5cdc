@@ -1,0 +1,25 @@
+CHANGELOG.md
+  s_8ed3c9cd94088a::t_3126c4b0370a13 10-12
+mod/hooks/core.js
+  s_8ed3c9cd94088a::t_1c4a337eab89e0 630-639,645,649,655,659,664
+src/core/words.ts
+  s_8ed3c9cd94088a::t_ae08540f195ff1 452-460,466-467,472,482
+test/core/words-guard.test.ts
+  s_8ed3c9cd94088a::t_83be5591d613e8 231-249
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "e224ceb3841b1f357343634102af241233cb5cdc",
+  "prompts": {},
+  "sessions": {
+    "s_8ed3c9cd94088a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a434349741c4389fe",
+        "model": "unknown"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
