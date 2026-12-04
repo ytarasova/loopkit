@@ -1,0 +1,23 @@
+src/adapters/parts.ts
+  s_8ed3c9cd94088a::t_0024ff39271aaa 199
+src/adapters/sandbox.ts
+  s_8ed3c9cd94088a::t_6cdf02bbdea97a 177-178
+test/adapters/work-folders.test.ts
+  s_8ed3c9cd94088a::t_4b0a774e10bcf3 114,268-273
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "952889e6b832e696bf44eedb7c4b5dc95cd54291",
+  "prompts": {},
+  "sessions": {
+    "s_8ed3c9cd94088a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a434349741c4389fe",
+        "model": "unknown"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
