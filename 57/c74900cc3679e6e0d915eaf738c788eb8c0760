@@ -1,0 +1,29 @@
+CHANGELOG.md
+  s_8ed3c9cd94088a::t_4383449f8b021d 12
+README.md
+  s_8ed3c9cd94088a::t_5d82e9f0b33524 682-684,716-719
+src/adapters/sandbox.ts
+  s_8ed3c9cd94088a::t_2bcf5644ab0aa2 66-72,75,85,131
+src/cli.ts
+  s_8ed3c9cd94088a::t_efdb886d83969b 67-69
+test/adapters/work-folders.test.ts
+  s_8ed3c9cd94088a::t_b8b2aba5fd39c2 26,29,70-74,77-79,81-84,196-222,225-226,229,231-235,309-314,316,318,326,329-334
+test/support/sandbox.ts
+  s_8ed3c9cd94088a::t_a94fb4fefd780c 15-16
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "57c74900cc3679e6e0d915eaf738c788eb8c0760",
+  "prompts": {},
+  "sessions": {
+    "s_8ed3c9cd94088a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a434349741c4389fe",
+        "model": "unknown"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
