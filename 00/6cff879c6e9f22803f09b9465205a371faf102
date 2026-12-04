@@ -1,0 +1,21 @@
+mod/hooks/hygiene.ts
+  s_8ed3c9cd94088a::t_74ce27f80d054b 119-120,124,144-154
+mod/hooks/loopkit.test.ts
+  s_8ed3c9cd94088a::t_e3ce58b3369486 1132
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "006cff879c6e9f22803f09b9465205a371faf102",
+  "prompts": {},
+  "sessions": {
+    "s_8ed3c9cd94088a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a434349741c4389fe",
+        "model": "unknown"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
