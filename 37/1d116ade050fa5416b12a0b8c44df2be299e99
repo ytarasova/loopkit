@@ -1,0 +1,23 @@
+mod/hooks/core.js
+  s_8ed3c9cd94088a::t_d9b5df1fa3f280 3965-3966
+src/core/suite.ts
+  s_8ed3c9cd94088a::t_699aee8fcc3878 223-225
+test/core/suite.test.ts
+  s_8ed3c9cd94088a::t_90a2fb60d4deda 182-189
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "371d116ade050fa5416b12a0b8c44df2be299e99",
+  "prompts": {},
+  "sessions": {
+    "s_8ed3c9cd94088a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a434349741c4389fe",
+        "model": "unknown"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
