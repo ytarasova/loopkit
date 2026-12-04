@@ -1,0 +1,21 @@
+.loopkit/blueprint.json
+  s_8ed3c9cd94088a::t_da43bbba379963 1
+test/core/run.test.ts
+  s_8ed3c9cd94088a::t_1b0638ddfb38cb 209-217
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "653bad40973947ed002dabdbcfd6adb68ca71546",
+  "prompts": {},
+  "sessions": {
+    "s_8ed3c9cd94088a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a434349741c4389fe",
+        "model": "unknown"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
