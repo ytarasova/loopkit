@@ -1,0 +1,43 @@
+CHANGELOG.md
+  s_8ed3c9cd94088a::t_4a5352946cf105 17-21
+mod/hooks/core.js
+  s_8ed3c9cd94088a::t_536aad020cb0d7 1209-1210,1359,1362,1372,1416-1418,1423-1424,1427-1431,4154,6746-6747
+mod/hooks/types/adapters/store-git-refs.d.ts
+  s_8ed3c9cd94088a::t_90e1e3c02b0fa3 6-8
+mod/hooks/types/core/ports.d.ts
+  s_8ed3c9cd94088a::t_9028a2b23ad355 54
+mod/hooks/types/registry.d.ts
+  s_8ed3c9cd94088a::t_c3a7cb7c6bd144 17
+src/adapters/store-git-refs.ts
+  s_8ed3c9cd94088a::t_0f8299fc9ba1ce 42-43,209-217,220-223,226-228,231-232,235-236,238-239
+src/cli.ts
+  s_8ed3c9cd94088a::t_6e27642db7f6ab 57-65
+src/core/ports.ts
+  s_8ed3c9cd94088a::t_70db6390a9a76c 38-39
+src/core/runner.ts
+  s_8ed3c9cd94088a::t_3c0e056774dd7b 280-281
+src/registry.ts
+  s_8ed3c9cd94088a::t_08301551952ca3 52-55
+test/adapters/store.test.ts
+  s_8ed3c9cd94088a::t_f69311eb98228b 58-82
+test/cli/cli.test.ts
+  s_8ed3c9cd94088a::t_4893fc79f57337 2,100-120
+test/core/run.test.ts
+  s_8ed3c9cd94088a::t_e6961ab205cfe9 8,84-86,91
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "ce9f083992caf69ee740e008784ba8f96c67efdf",
+  "prompts": {},
+  "sessions": {
+    "s_8ed3c9cd94088a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a434349741c4389fe",
+        "model": "unknown"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
