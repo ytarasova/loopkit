@@ -1,0 +1,25 @@
+README.md
+  s_8ed3c9cd94088a::t_315750c88809ee 321-323,330-331,334-335
+mod/.claude-plugin/plugin.json
+  s_8ed3c9cd94088a::t_44e6cc9cdae281 22
+mod/hooks/hygiene.ts
+  s_8ed3c9cd94088a::t_580e3c0788cb54 161-162,221-223,226
+mod/hooks/loopkit.test.ts
+  s_8ed3c9cd94088a::t_7a9af0196473ca 3,1120-1121,1133-1136,1139-1141,1177
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "356db4afe0629ee1f7e150e75aa11c15527928aa",
+  "prompts": {},
+  "sessions": {
+    "s_8ed3c9cd94088a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a434349741c4389fe",
+        "model": "unknown"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
