@@ -1,0 +1,25 @@
+CHANGELOG.md
+  s_8ed3c9cd94088a::t_5d9ef24e85fd04 30-31
+README.md
+  s_8ed3c9cd94088a::t_cc39cb25d7fe67 320-322,326,328
+mod/hooks/hygiene.ts
+  s_8ed3c9cd94088a::t_0bbe925d916c7e 110,154
+mod/hooks/loopkit.test.ts
+  s_8ed3c9cd94088a::t_31d941599b981c 3,1125,1142-1143
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "ba590bff509cba8a7669d0d621b801b4a00cbda2",
+  "prompts": {},
+  "sessions": {
+    "s_8ed3c9cd94088a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a434349741c4389fe",
+        "model": "unknown"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
