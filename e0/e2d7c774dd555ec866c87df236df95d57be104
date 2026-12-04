@@ -1,0 +1,25 @@
+mod/hooks/core.js
+  s_8ed3c9cd94088a::t_20067391c93b1e 2416-2418,2420-2425,2427-2431,2443-2449
+mod/hooks/types/core/screen.d.ts
+  s_8ed3c9cd94088a::t_b6c1410e229d75 108-109
+src/core/screen.ts
+  s_8ed3c9cd94088a::t_bc7588df941766 336-337,358-359,361-363,365-367,369-379,390-393,404-410
+test/core/screen.test.ts
+  s_8ed3c9cd94088a::t_530f973fd7b616 155-198
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "e0e2d7c774dd555ec866c87df236df95d57be104",
+  "prompts": {},
+  "sessions": {
+    "s_8ed3c9cd94088a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a434349741c4389fe",
+        "model": "unknown"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
