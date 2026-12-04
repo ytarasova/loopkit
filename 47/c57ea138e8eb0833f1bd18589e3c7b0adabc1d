@@ -1,0 +1,29 @@
+CHANGELOG.md
+  s_8ed3c9cd94088a::t_246690f6bbf303 8-9
+README.md
+  s_8ed3c9cd94088a::t_2eb66871447a14 237
+mod/hooks/core.js
+  s_8ed3c9cd94088a::t_f9c51fc290c5e1 3542,3566,3576-3578,3627
+mod/hooks/types/core/blueprint.d.ts
+  s_8ed3c9cd94088a::t_d9128776bb7472 38
+src/core/blueprint.ts
+  s_8ed3c9cd94088a::t_86d957dcc2e972 80-82,100,103-104,115,149
+test/core/trigger.test.ts
+  s_8ed3c9cd94088a::t_f4abe89daee038 63-72,78,83
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "47c57ea138e8eb0833f1bd18589e3c7b0adabc1d",
+  "prompts": {},
+  "sessions": {
+    "s_8ed3c9cd94088a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a434349741c4389fe",
+        "model": "unknown"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
