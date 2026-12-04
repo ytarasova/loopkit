@@ -1,0 +1,55 @@
+CHANGELOG.md
+  s_8ed3c9cd94088a::t_ffab1194358184 15-19,22,29
+README.md
+  s_8ed3c9cd94088a::t_746e5e060f086a 165-166,169,183-184,305-306
+mod/hooks/core.js
+  s_8ed3c9cd94088a::t_d00730de0546d7 687,1031,1426-1441,1443,1473,1854,1899-1900,1915-1918,3167-3170,3174-3175,3177,3850,3854,3856,3868,4263,4310,4331,4360,4388,4549-4567,4569-4620,4622-4638,4641-4651,4653-4675,4677-4803,4805-4810,4812-4818,4820-4840,4842-4854,4857-4954,5849-5857,5859-5933,5935-5936,5938-5942,5944-5953,5955-5967,5969-5978,5980-6025,6028-6043,6045-6070,6072-6133,6135-6140,6142-6159,6161,6163-6236,6238-6262,6264-6276,6278-6299,6301-6315,6317-6442,6445-6446,6449-6454,6456-6458,6460-6462,6464-6481,6483-6484,6524
+mod/hooks/types/core/deliver.d.ts
+  s_8ed3c9cd94088a::t_5e92dff9c6f7c3 18-24,26-30,32,41-42,53-54
+mod/hooks/types/core/ports.d.ts
+  s_8ed3c9cd94088a::t_04ce2fd4d3f7dd 77
+mod/hooks/types/core/words.d.ts
+  s_8ed3c9cd94088a::t_0cd944c4c6dd57 442-443
+mod/hooks/types/mod-entry.d.ts
+  s_8ed3c9cd94088a::t_e38ea278bcdf21 5-12
+src/adapters/git.ts
+  s_8ed3c9cd94088a::t_a367273276e806 195,198
+src/core/deliver.ts
+  s_8ed3c9cd94088a::t_b7241e6e45170b 22-29,31-35,37-44,48-50,74-75,103
+src/core/derive.ts
+  s_8ed3c9cd94088a::t_f561723323d7f6 3,8,230-232,237,276-280,302-306
+src/core/modules/review.ts
+  s_8ed3c9cd94088a::t_0344a064f9d897 75-78,82-83
+src/core/ports.ts
+  s_8ed3c9cd94088a::t_905f715b31e4e6 48-50
+src/core/words.ts
+  s_8ed3c9cd94088a::t_e6b5a6e8629bf3 533-534
+src/mod-entry.ts
+  s_8ed3c9cd94088a::t_a56a7cac1732bb 6-14
+test/adapters/git.test.ts
+  s_8ed3c9cd94088a::t_618f647e02199a 104,110
+test/cli/enforce.test.ts
+  s_8ed3c9cd94088a::t_9a4522dee54ab7 25-28
+test/cli/parity.test.ts
+  s_8ed3c9cd94088a::t_e39810728fff91 40
+test/core/watch.test.ts
+  s_8ed3c9cd94088a::t_3171d16bf120d8 9-10,82-159,184-185,192,196,199,207
+test/support/kit.ts
+  s_8ed3c9cd94088a::t_8a0bbf188822ba 74
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "bfc2d2158adaed2907c51b5202175ef9c7e86c1d",
+  "prompts": {},
+  "sessions": {
+    "s_8ed3c9cd94088a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a434349741c4389fe",
+        "model": "unknown"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
