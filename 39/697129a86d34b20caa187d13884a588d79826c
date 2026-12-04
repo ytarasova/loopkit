@@ -1,0 +1,47 @@
+mod/hooks/core.js
+  s_8ed3c9cd94088a::t_9256ff0b46bbb6 5642
+mod/hooks/types/core/said.d.ts
+  s_8ed3c9cd94088a::t_7d0d53aaf9d5c0 11-36
+src/adapters/report-page.ts
+  s_8ed3c9cd94088a::t_84a888e215f199 13
+src/adapters/store-git-refs.ts
+  s_8ed3c9cd94088a::t_7e003f1e844f86 91
+src/core/commands.ts
+  s_8ed3c9cd94088a::t_1edec60fe89e74 8,217
+src/core/paths.ts
+  s_8ed3c9cd94088a::t_156614b893321f 60
+src/core/report.ts
+  s_8ed3c9cd94088a::t_2ac6a04d5e6cff 76
+src/core/said.ts
+  s_8ed3c9cd94088a::t_094b3343a69f78 13-31,69
+test/adapters/said-surfaces.test.ts
+  s_8ed3c9cd94088a::t_36bd06665b266c 84,130
+test/adapters/store.test.ts
+  s_8ed3c9cd94088a::t_d0089233854cbd 101,161
+test/core/review.test.ts
+  s_8ed3c9cd94088a::t_88a7bb93cbfdea 23
+test/core/said-types.ts
+  s_8ed3c9cd94088a::t_0ec88a33a7716a 27-41
+test/core/said.test.ts
+  s_8ed3c9cd94088a::t_2665e00752172e 80-90,92,94-95,97
+test/core/view.test.ts
+  s_8ed3c9cd94088a::t_c30b6ae6559c30 285
+test/support/kit.ts
+  s_8ed3c9cd94088a::t_8d161ac0bbcc16 13
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "39697129a86d34b20caa187d13884a588d79826c",
+  "prompts": {},
+  "sessions": {
+    "s_8ed3c9cd94088a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a434349741c4389fe",
+        "model": "unknown"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
