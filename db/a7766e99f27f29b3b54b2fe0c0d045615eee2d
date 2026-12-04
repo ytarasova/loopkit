@@ -1,0 +1,23 @@
+README.md
+  s_8ed3c9cd94088a::t_962b3b0ccad269 325-343,350-365
+test/adapters/terminal.test.ts
+  s_8ed3c9cd94088a::t_33a82f12d8fc74 5,124-191
+test/core/words-guard.test.ts
+  s_8ed3c9cd94088a::t_74d21a338c1897 47-54
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "dba7766e99f27f29b3b54b2fe0c0d045615eee2d",
+  "prompts": {},
+  "sessions": {
+    "s_8ed3c9cd94088a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a434349741c4389fe",
+        "model": "unknown"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
