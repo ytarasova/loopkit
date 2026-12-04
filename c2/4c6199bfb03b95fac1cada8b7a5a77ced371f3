@@ -1,0 +1,19 @@
+mod/hooks/loopkit.test.ts
+  s_8ed3c9cd94088a::t_a6ebc2e6a2bbb5 23,99-104
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "c24c6199bfb03b95fac1cada8b7a5a77ced371f3",
+  "prompts": {},
+  "sessions": {
+    "s_8ed3c9cd94088a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a434349741c4389fe",
+        "model": "unknown"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
