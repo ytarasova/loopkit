@@ -5,7 +5,7 @@ Tracking: https://claude.ai/artifact/XAPzKMCpw8AADsVFppehTN (slug f442054d-db91-
 Where the run is. The master plan holds the facts, this file holds the state. Updated at every state change, then
 committed and pushed, and the tracking page republished from it.
 
-**Now (2026-12-16 23:09 UTC):** PR #50 fixes pushed (fa63444), confirmation review running; PR #49 ready, held for step 2; step 2 building.
+**Now (2026-12-16 23:10 UTC):** PR #50 review CLEAN at fa63444; waiting on CI to merge. PR #49 ready, held for step 2; step 2 building.
 
 ## Waiting on the owner
 
@@ -55,3 +55,4 @@ committed and pushed, and the tracking page republished from it.
 - 2026-12-16 23:05 UTC: PR #49 review CLEAN at 2871fd2 (round 3), CI green, mergeable; held until step 2 merges so main never documents a missing command
 - 2026-12-16 23:08 UTC: PR #50 review NOT CLEAN: serve path broken by the fold ($.plugin.root is the repo root now), test layout not the shipped one, mod manifest version; fixes sent to sonnet builder. Root version bump left to plan 2's release (told kit-agent-levels)
 - 2026-12-16 23:09 UTC: PR #50 review fixes pushed (fa63444, sonnet): serve path, shipped-layout test (old path now fails 2 tests), mod manifest 0.2.0; confirmation review dispatched
+- 2026-12-16 23:10 UTC: PR #50 round-2 review CLEAN at fa63444; evidence and review in the PR body; CI running
