@@ -10,9 +10,8 @@ check on a PR, which holds every PR.
 - Every goal publishes a tracking page: a claude-artifacts page, private to its owner, published before the run's first
   push and republished at every push of the progress file. Its link and the run's ETA are the progress template's
   first line, `Tracking: <link> ETA: 2026-12-17 14:00 EST`: the ETA from measured durations, in the owner's local
-  time with its zone as `date +%Z` prints it (a name or an offset, `-03`), never UTC unless that is the owner's own
-  zone. `check-goal.py` fails a progress file with no such line, an ETA in UTC on a machine that is not, or one
-  earlier than the Now line. The page shows the ETA and each open plan's, Now, each plan and step
+  time with its zone as `date +%Z` prints it (a name or an offset, `-03`), never UTC (GMT only from a machine on GMT).
+  `check-goal.py` fails a progress file with no such line, an ETA in UTC, or one earlier than the Now line. The page shows the ETA and each open plan's, Now, each plan and step
   with its state, every PR with its CI and merge state, the gates with baseline and last reading, Waiting on, the
   rulings, and each step's and PR's evidence on the page. The run ends with one self-contained evidence report page.
   A stopgap on the 0.14 line until a repo takes 0.15's `loopkit report --html`. The owner: "how come there is not

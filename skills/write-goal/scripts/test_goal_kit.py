@@ -526,10 +526,12 @@ def main() -> None:
         assert "Tracking line has no ETA" in check(progress=pp.replace(f"09:00 {zone}", "09:00", 1))
         for utc in ("UTC", "GMT", "Z"):
             assert "ETA is in UTC" in check(progress=pp.replace(f"09:00 {zone}", f"09:00 {utc}", 1)), utc
+        on = lambda tz: subprocess.run([sys.executable, os.path.join(HERE, "check-goal.py"), "t"], cwd=repo, capture_output=True,
+                                       text=True, env={**os.environ, "TZ": tz}).stdout
         check(progress=pp.replace(f"09:00 {zone}", "09:00 UTC", 1))
-        on_utc = subprocess.run([sys.executable, os.path.join(HERE, "check-goal.py"), "t"], cwd=repo, capture_output=True,
-                                text=True, env={**os.environ, "TZ": "UTC"}).stdout
-        assert "ETA is in UTC" not in on_utc, on_utc  # an owner whose machine is on UTC reads UTC
+        assert "ETA is in UTC" in on("UTC"), on("UTC")  # a cloud session's clock is not the owner's zone
+        check(progress=pp.replace(f"09:00 {zone}", "09:00 GMT", 1))
+        assert "ETA is in UTC" not in on("Europe/London"), on("Europe/London")  # an owner in London in winter
         assert f"ETA (2020-01-01 09:00 {zone}) is before the Now line" in check(progress=pp.replace("ETA: 2999-01-01", "ETA: 2020-01-01", 1))
         assert "before the Now line" not in check(progress=pp.replace(f"ETA: 2999-01-01 09:00 {zone}", "ETA: 2020-01-01 09:00 XYZ", 1))
         for offset in ("-03", "+04", "+0530"):  # what date +%Z prints in Sao Paulo, Dubai, a custom zone
@@ -672,7 +674,9 @@ def main() -> None:
         for run_ in ("$ make tests\n12 passed", "$ pytest -q tests/test_export.py\n3 passed in 0.4s",
                      "$ bun test web/export.test.ts\n 4 pass\n 0 fail", "$ go test ./export/...\nok  \texport\t0.3s",
                      "$ python3 -m unittest\nRan 4 tests in 0.1s\nOK", "Ran 4 tests in 0.1s\n\nOK", "=== 12 passed in 1.2s ===",
-                     "$ npx playwright test export.spec.ts\n  2 passed (3s)", "$ cargo test export\ntest result: ok. 3 passed"):
+                     "$ npx playwright test export.spec.ts\n  2 passed (3s)", "$ cargo test export\ntest result: ok. 3 passed",
+                     "$ npm run test:ci\n3 passed", "$ pnpm test:watch\n3 passed", "$ yarn test:coverage\n3 passed",
+                     "$ npm run test-unit\n3 passed"):
             only = pr(good.replace(live, "```\n" + run_ + "\n```"))
             assert "UC1 is proven only by test-runner output" in only, (run_, only)
             for kind in ("cli", "service", "ui", ""):

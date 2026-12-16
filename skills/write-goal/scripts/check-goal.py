@@ -301,7 +301,9 @@ def check(goal: str, master: str, prog: str, cfg: dict, evidence: str = "") -> t
         elif not eta:
             fails.append('the Tracking line has no ETA: end it "ETA: YYYY-MM-DD HH:MM <zone>", the run\'s finish from measured '
                          "durations in the owner's local time and zone (date +%Z), restated at every republish")
-        elif re.fullmatch(r"(?:UTC|GMT|Z)(?:[+-]0+(?::?00)?)?", eta.group(2), re.I) and eta.group(2) not in time.tzname:
+        # UTC is never the owner's zone (a cloud session's clock is UTC); GMT is, from a machine on GMT (London in winter).
+        elif (re.fullmatch(r"(?:UTC|Z)(?:[+-]0+(?::?00)?)?", eta.group(2), re.I)
+              or eta.group(2).upper() == "GMT" and "GMT" not in time.tzname):
             fails.append(f"the ETA is in UTC ({eta.group(1)} {eta.group(2)}): the owner reads it in their local time, "
                          "labelled with its zone as date +%Z prints it on their machine")
         stamp_at = r"(\d{4}-\d\d-\d\d \d\d:\d\d)(?::\d\d)? UTC"
