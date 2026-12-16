@@ -35,10 +35,10 @@ Tracking: https://claude.ai/artifact/BBVuFsrT3Lc7uUTmbotEu3 (slug 5272a299-b6d3-
 
 ## Rules in force (from the owner, through the parent)
 
-- Heavy checks, machine-wide: one at a time across all repos (full suites, tsc, eslint, mutation, builds, e2e). Take
-  `mkdir ~/.local/state/ark-heavy.lock` (retry while it fails), write `<session> <what> since <UTC>` to its `owner`,
-  run, then `rm -rf ~/.local/state/ark-heavy.lock`, also on failure. One test file or a few-file lint needs no lock. A
-  stale owner (over 30 min, process gone) goes to the parent, never deleted. Every subagent prompt carries this rule.
+- Heavy checks, machine-wide, one at a time (full suites, tsc, eslint, mutation, builds, e2e): run them as
+  `heavy <who> <command...>` (`~/.local/bin/heavy`; `heavy status` shows the holder), e.g. `heavy kit-agent-levels
+  bun run check`. Never mkdir the lock by hand. One test file or a few-file lint needs no lock. Every subagent prompt
+  carries this rule.
 - Merges: any PR, a constitution or `CLAUDE.md` change included, merges when CI is green, a fresh-context review is
   clean, no conflict, no open finding at its head, and the evidence is in the PR; it waits on the owner only when the
   evidence is insufficient, naming what is missing.
