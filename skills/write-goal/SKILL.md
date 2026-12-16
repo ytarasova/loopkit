@@ -367,8 +367,8 @@ with the screens in its scratchpad has shown nothing.
    ruling the run made; and a link to each page the owner reads (the
    evidence report, the tracking page, the live view when there is one) at its current version.
 
-**Landing the stack**, when the intent's Grants name merging or the owner
-says to. **Unavailable until iteration 2:** the stack lander is removed, so land by hand, lowest PR first. What follows describes the removed tool, whose rules are the ones to keep. It printed what it would do for `<bottom PR> ... <top PR>`; `--run` landed the lowest open PR and stopped. It landed only a PR
+**Landing the stack**, as each PR's evidence allows (§VII.3), or as the
+Grants or the owner say. **Unavailable until iteration 2:** the stack lander is removed, so land by hand, lowest PR first. What follows describes the removed tool, whose rules are the ones to keep. It printed what it would do for `<bottom PR> ... <top PR>`; `--run` landed the lowest open PR and stopped. It landed only a PR
 from this repo, based on main and holding it, with its checks complete and
 green (`--allow-no-checks` for a repo without CI), the PR check passing (unavailable until iteration 2), nothing
 else stacked on its branch, and the next PR holding every non-merge commit of it (a fix

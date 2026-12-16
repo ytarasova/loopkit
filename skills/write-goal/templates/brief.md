@@ -20,7 +20,7 @@ it, then CONSTITUTION.md and CLAUDE.md.
   a use case's proof, except a line a document, a setting or the tests themselves show (a guide section, a flaky test
   fixed, a claim that something is unchanged); the model review holds any line only a run can show not-yet when
   test-runner output alone shows it.
-- Granted, in the owner's words: {{FILL: each permission with its command, e.g. "merge each PR with `gh pr merge --squash --admin` once its pre-merge checks pass, RFCs included", or "none"}}.
+- Granted, in the owner's words: {{FILL: each permission with its command, e.g. "merge each PR with `gh pr merge --squash --admin` once its pre-merge checks pass, RFCs included", or "none beyond §VII.3: each PR merges on its evidence"}}.
 - A step you refuse or cannot take goes to the owner under Waiting on as a command they can run; never to another
   session.
 - Before a PR is marked ready or put to review: it does not conflict and no change request is open at its head (`gh pr view <PR> --json mergeable,reviewDecision`).
