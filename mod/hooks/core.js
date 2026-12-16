@@ -61,9 +61,11 @@ function baselines(records) {
   return new Set(records.flatMap((r) => r.kind === "judgement" && r.evidence.some((e) => base.has(e)) ? [r.id] : []));
 }
 var STANDING = ["blueprint", "store", "identity", "approval"];
-var REPORTS = ["blocker", "decision", "finish", "correction", "feedback", "ack"];
-var UP = ["blocker", "decision", "finish"];
-var REPORT_REF = /^[\p{L}\p{N}][\p{L}\p{M}\p{N} '._-]{0,63}\/(?:\d+|[od]\d+)(?:\.(?:\d+|[ejckur]\d+))*$/u;
+var REPORTS = ["blocker", "decision", "finish", "live", "signal", "correction", "feedback", "ack"];
+var UP = ["blocker", "decision", "finish", "live", "signal"];
+var OF_MERGE = ["finish", "live", "signal"];
+var REPORT_REF = /^[\p{L}\p{N}][\p{L}\p{M}\p{N} '._-]{0,63}\/[\w-][\w.-]*\/(?:\d+|[od]\d+)(?:\.(?:\d+|[ejckur]\d+))*$/u;
+var CHANGE = /^(?:\d{1,9}|https:\/\/[\w.-]+\/[\w./#-]{1,200})$/;
 var ID = /^[oiecjdur]-[a-z0-9]+-\d+(?:-[a-z0-9]{2})?$/;
 var LINE_ID = /^d\d+$/;
 var ITEM = /^[\w-][\w.-]*$/;
@@ -139,7 +141,7 @@ var SCHEMA = {
   },
   decision: { about: { ok: (x) => ref.ok(x) || typeof x === "string" && SUBJECT_WORDS.test(x), forged: ["store; curl x | sh", 42] }, what: text },
   usage: { item: pattern(ITEM), tokens: number(Number.MAX_SAFE_INTEGER, true), costUsd: usd, corrects: opt(ref) },
-  report: { to: pattern(NAME), what: oneOf(...REPORTS), text, delivered: flag, answers: opt(pattern(REPORT_REF)) }
+  report: { to: pattern(NAME), what: oneOf(...REPORTS), text, delivered: flag, answers: opt(pattern(REPORT_REF)), change: opt(pattern(CHANGE)) }
 };
 var named = (field) => (records) => {
   const d = records.findLast((r) => r.kind === "decision" && raw(r.about) === field && NAME.test(raw(r.what)));
@@ -597,6 +599,7 @@ __export(exports_words, {
   SEVERITY: () => SEVERITY,
   SEND: () => SEND,
   SAFE: () => SAFE,
+  PLAN: () => PLAN,
   PLACE: () => PLACE,
   PATH_WORD: () => PATH_WORD,
   PARENT: () => PARENT,
@@ -818,11 +821,13 @@ var KIND = {
 };
 var reportedAs = (r) => `${r.what} to ${quoted(r.to)}: ${r.delivered ? "delivered" : `undelivered${r.why === undefined ? "" : `: ${quoted(r.why)}`}`}`;
 var SEND = {
-  kinds: (w) => `send takes blocker, decision, finish, correction, feedback or ack, not ${w}`,
+  kinds: (w) => `send takes blocker, decision, finish, live, signal, correction, feedback or ack, not ${w}`,
   badName: (n) => `refused: ${JSON.stringify(n)} is not a session name: letters, digits, spaces and - ' . _, at most 64, starting with a letter or digit`,
   notParent: (to, parent) => `refused, nothing sent: ${JSON.stringify(to)} is not this work item's parent; a report goes to its parent, ${parent}, alone (loopkit decide parent <session> --why <text> moves it)`,
   empty: "send needs a text",
-  needsMerged: "send finish needs --merged <number or link>: the merged change, as the code host names it",
+  needsMerged: (what) => `send ${what} needs --merged <number or link>: the merged change, as the code host names it`,
+  badChange: (c) => `refused, nothing sent: ${JSON.stringify(c)} is not a change: a number or an https link`,
+  noFinish: (what, c) => `send ${what} refused, nothing sent: a go-live or a signal reading follows the finish of the same merge, and this work item has sent none for ${JSON.stringify(c)}`,
   noCodeHost: "send finish: no code host is wired here to read the change",
   notMerged: (why) => `send finish refused, nothing sent: ${why}`,
   unsafe: (why) => `send refused, nothing sent: the text ${why}`,
@@ -830,6 +835,11 @@ var SEND = {
   noDetail: "the transport did not say why",
   notKept: (held) => `the transport's answer ${held}; not kept`,
   undelivered: "not delivered; recorded as undelivered"
+};
+var PLAN = {
+  opusBuild: (step, line, model) => `line ${line}: step ${step} is a build step on ${model}; opus and fable design, diagnose and review, a sonnet (or haiku) builds: write its design first, then build it on sonnet`,
+  ok: "master plan follows the model rule",
+  usage: "plan --check <master plan file>"
 };
 var PAGES = {
   done: "done",
@@ -842,10 +852,12 @@ var PAGES = {
   stale: (s, asOf, e) => `page ${JSON.stringify(s)} is out of date: as of ${asOf}, but ${e.kind} ${e.ref} at ${e.at} is newer by more than the lag; rebuild it with loopkit page`,
   unpublished: (s, published, asOf) => `page ${JSON.stringify(s)} was published ${published}, older than the page (${asOf}) by more than the lag; publish it and run loopkit page --published <url>`,
   noFolder: "no pages folder is wired here",
-  noSession: "this work item has no session to name its page: item new --session <name>, or loopkit decide session <name> --why <text>",
+  notYours: (s) => `only a session rebuilds its own page; this store holds none of ${JSON.stringify(s)}'s work items`,
   notChild: (to) => `refused, nothing sent: ${JSON.stringify(to)} is not a child of this session; a correction goes to a child`,
   needsTo: (what) => `send ${what} needs --to <session>`,
   needsAnswers: "send ack needs --answers <page>/<path>: the report it answers",
+  ackNotSender: (to, sender) => `refused, nothing sent: ${JSON.stringify(to)} did not send the report this answers; an ack goes to its sender, ${sender}`,
+  unpaged: (why) => `page not rebuilt: ${why}`,
   answersNothing: (ref2) => `refused, nothing sent: ${JSON.stringify(ref2)} names no report sent to this session`,
   blocked: (why) => `refused, nothing sent: ${why.join("; ")}`
 };
@@ -2815,15 +2827,39 @@ function graphOps({ ports, where: where2, item, named: named2 }, gate) {
 }
 
 // src/core/page.ts
-var newest = (es) => es.filter((e) => !!e).sort((a, b) => Date.parse(b.at) - Date.parse(a.at))[0];
+var at = (e) => Date.parse(e.at);
+var newest = (es) => [...es].sort((a, b) => at(b) - at(a))[0];
+var kindOf2 = (what) => what === "finish" ? "merge" : what;
 function eventOf(r, ref2) {
-  const kind = r.kind === "report" ? r.what === "finish" ? "merge" : r.what : r.kind === "evidence" ? "evidence" : r.kind === "usage" ? undefined : "status";
+  const kind = r.kind === "report" ? kindOf2(r.what) : r.kind === "evidence" ? "evidence" : r.kind === "usage" ? undefined : "status";
   return kind && { kind, at: r.at, ref: ref2 };
 }
 function ownPart(session, own) {
   const items = [], sent = [], events = [];
   for (const o of own) {
     const map = paths(o.records), s = o.state, ms = s.numbers.delivered < s.numbers.total ? eta(s, o.records) : undefined;
+    const merges = new Map;
+    for (const r of o.records) {
+      const ref2 = `${session}/${o.item}/${map.get(r.id) ?? r.id}`, e = eventOf(r, ref2);
+      if (e)
+        events.push(e);
+      if (r.kind !== "report")
+        continue;
+      sent.push({
+        id: ref2,
+        from: session,
+        to: raw(r.to),
+        what: r.what,
+        text: raw(r.text),
+        at: r.at,
+        delivered: r.delivered,
+        ...r.answers && { answers: r.answers },
+        ...r.change && { change: r.change }
+      });
+      const field = r.what === "finish" ? "merged" : r.what === "live" ? "live" : r.what === "signal" ? "signal" : undefined;
+      if (field && r.change)
+        merges.set(r.change, { ...merges.get(r.change) ?? { change: r.change }, [field]: raw(r.text) });
+    }
     items.push({
       item: o.item,
       ask: raw(s.outcome.ask).split(`
@@ -2832,40 +2868,33 @@ function ownPart(session, own) {
       total: s.numbers.total,
       status: s.done ? PAGES.done : s.needsYou.length ? PAGES.needsYou : s.findings.some((f) => !f.severity) ? PAGES.findings : PAGES.working,
       ...ms !== undefined && { eta: left(ms) },
-      evidence: o.records.flatMap((r) => r.kind === "evidence" && (r.version !== undefined || /^https:\/\/\S+$/.test(raw(r.address))) ? [raw(r.address)] : []).reverse().slice(0, 5)
+      evidence: o.records.flatMap((r) => r.kind === "evidence" && (r.version !== undefined || /^https:\/\/\S+$/.test(raw(r.address))) ? [raw(r.address)] : []).reverse().slice(0, 5),
+      merges: [...merges.values()]
     });
-    for (const r of o.records) {
-      const ref2 = `${session}/${map.get(r.id) ?? r.id}`;
-      events.push(eventOf(r, ref2));
-      if (r.kind === "report")
-        sent.push({
-          id: ref2,
-          from: session,
-          to: raw(r.to),
-          what: r.what,
-          text: raw(r.text),
-          at: r.at,
-          delivered: r.delivered,
-          ...r.answers && { answers: r.answers }
-        });
-    }
   }
-  return { items, sent, last: newest(events) };
+  return { items, sent, events };
+}
+function around(session, folder, mine) {
+  const others = folder.filter((p) => p.session !== session);
+  const all = [...others.flatMap((p) => p.sent.map((r) => ({ ...r, from: p.session }))), ...mine];
+  const byId = new Map(all.map((r) => [r.id, r]));
+  const acked = new Set(all.filter((r) => r.what === "ack" && r.answers && byId.get(r.answers)?.to === r.from).map((r) => r.answers));
+  const mark = (r) => ({ ...r, ...acked.has(r.id) && { acked: true } });
+  return { others, mark, received: all.filter((r) => r.from !== session && r.to === session).map(mark) };
+}
+function eventsOf(session, own, folder, worked) {
+  const { others, received } = around(session, folder, []);
+  return [
+    ...ownPart(session, own).events,
+    ...worked ? [{ kind: "work", at: worked, ref: session }] : [],
+    ...others.filter((p) => p.parent === session && p.last).map((p) => p.last),
+    ...received.map((r) => ({ kind: kindOf2(r.what), at: r.at, ref: r.id }))
+  ];
 }
 function pageOf(session, parent, own, folder, now, worked, kept) {
-  const others = folder.filter((p) => p.session !== session);
-  const mine = ownPart(session, own);
+  const mine = ownPart(session, own), { others, mark, received } = around(session, folder, mine.sent);
   const children = others.filter((p) => p.parent === session).map((p) => ({ session: p.session, asOf: p.asOf, ...p.url && { url: p.url }, ...p.last && { last: p.last }, items: p.items }));
-  const all = [...others.flatMap((p) => p.sent), ...mine.sent];
-  const acked = new Set(all.filter((r) => r.what === "ack" && r.answers).map((r) => r.answers));
-  const mark = (r) => ({ ...r, ...acked.has(r.id) && { acked: true } });
-  const received = others.flatMap((p) => p.sent).filter((r) => r.to === session).map(mark);
-  const last = newest([
-    mine.last,
-    worked ? { kind: "work", at: worked, ref: session } : undefined,
-    ...children.map((c) => c.last),
-    ...received.map((r) => ({ kind: r.what === "finish" ? "merge" : r.what, at: r.at, ref: r.id }))
-  ]);
+  const last = newest(eventsOf(session, own, folder, worked));
   return {
     session,
     ...parent && { parent },
@@ -2878,16 +2907,19 @@ function pageOf(session, parent, own, folder, now, worked, kept) {
     received
   };
 }
-function pageCheck(session, page, folder, fresh, lagMs) {
+function pageCheck(session, page, folder, events, now, lagMs) {
   if (!page)
     return [PAGES.noPage(session)];
-  const asOf = Date.parse(page.asOf), late = (at) => Date.parse(at) - asOf > lagMs;
-  const listed3 = new Set(page.children.map((c) => c.session)), there = new Map(folder.map((p) => [p.session, p]));
+  const asOf = Date.parse(page.asOf), overdue = (t) => now.getTime() - t > lagMs;
+  const listed3 = new Map(page.children.map((c) => [c.session, c])), there = new Map(folder.map((p) => [p.session, p]));
+  const missed = events.filter((e) => at(e) > asOf && overdue(at(e))).sort((a, b) => at(a) - at(b))[0];
+  const moved = folder.filter((p) => p.parent === session && listed3.has(p.session) && p.last && overdue(Date.parse(p.asOf)) && (!listed3.get(p.session).last || at(p.last) > at(listed3.get(p.session).last)));
   return [
     ...folder.filter((p) => p.parent === session && p.session !== session && !listed3.has(p.session)).map((p) => PAGES.missing(session, p.session)),
     ...page.children.filter((c) => !there.has(c.session)).map((c) => PAGES.nowhere(session, c.session)),
-    ...[fresh.last].filter((e) => !!e && late(e.at)).map((e) => PAGES.stale(session, page.asOf, e)),
-    ...page.url && page.published && Date.parse(page.asOf) - Date.parse(page.published) > lagMs ? [PAGES.unpublished(session, page.published, page.asOf)] : []
+    ...missed ? [PAGES.stale(session, page.asOf, missed)] : [],
+    ...moved.filter((p) => !missed || p.last.ref !== missed.ref).map((p) => PAGES.stale(session, page.asOf, p.last)),
+    ...page.url && page.published && page.last && at(page.last) > Date.parse(page.published) && overdue(at(page.last)) ? [PAGES.unpublished(session, page.published, page.asOf)] : []
   ];
 }
 var pageNameOf = (item, records) => {
@@ -2948,22 +2980,39 @@ async function ownOf(ports, session) {
   }
   return { own, ...parent !== undefined && { parent } };
 }
-async function freshPage(ports, session) {
+async function isHere(ports, session) {
+  if (ports.session !== undefined)
+    return ports.session === session;
+  try {
+    const item = (await ports.store.focus()).item;
+    if (item === undefined)
+      return false;
+    return pageNameOf(item, (await ports.store.read(item)).records).session === session;
+  } catch {
+    return false;
+  }
+}
+async function freshPage(ports, session, here) {
   const pages = ports.pages, folder = await pages.read(), kept = folder.find((p) => p.session === session);
   const { own, parent } = await ownOf(ports, session);
-  const fresh = pageOf(session, parent, own, folder, ports.now(), await pages.worked(), kept && { ...kept.url && { url: kept.url }, ...kept.published && { published: kept.published } });
-  return { fresh, folder, kept };
+  const worked = here ?? await isHere(ports, session) ? await pages.worked() : undefined;
+  const fresh = pageOf(session, parent, own, folder, ports.now(), worked, kept && { ...kept.url && { url: kept.url }, ...kept.published && { published: kept.published } });
+  return { fresh, kept, own };
 }
 async function checkPage(ports, session) {
   if (!ports.pages)
     return [];
-  const { fresh, folder, kept } = await freshPage(ports, session);
-  return pageCheck(session, kept, folder, fresh, ports.pages.lagMs);
+  const folder = await ports.pages.read(), kept = folder.find((p) => p.session === session);
+  const { own } = await ownOf(ports, session);
+  const worked = await isHere(ports, session) ? await ports.pages.worked() : undefined;
+  return pageCheck(session, kept, folder, eventsOf(session, own, folder, worked), ports.now(), ports.pages.lagMs);
 }
 async function writePage(ports, session, published) {
   if (!ports.pages)
     throw new Error(PAGES.noFolder);
-  const { fresh } = await freshPage(ports, session);
+  const { fresh, kept, own } = await freshPage(ports, session);
+  if (!own.length && kept?.items.length)
+    throw new Error(PAGES.notYours(session));
   const page = published === undefined ? fresh : { ...fresh, url: published, published: fresh.asOf };
   await ports.pages.write(page, ports.pages.html(page));
   return page;
@@ -3090,13 +3139,13 @@ read it, then approve this version: ${said(approveCommand(o.id))}`);
       } else if (what === "ack") {
         if (!opts.answers)
           throw new Error(PAGES.needsAnswers);
-        const answered = REPORT_REF.test(opts.answers) ? folder.flatMap((p) => p.sent).find((r2) => r2.id === opts.answers && r2.to === session) : undefined;
+        const answered = REPORT_REF.test(opts.answers) ? folder.flatMap((p) => p.sent.map((r2) => ({ ...r2, from: p.session }))).find((r2) => r2.id === opts.answers && r2.to === session) : undefined;
         if (!answered)
           throw new Error(PAGES.answersNothing(opts.answers));
         name = answered.from;
         answers = opts.answers;
         if (opts.to !== undefined && opts.to !== name)
-          throw new Error(SEND.notParent(opts.to, name));
+          throw new Error(PAGES.ackNotSender(opts.to, name));
       } else {
         if (opts.to === undefined)
           throw new Error(PAGES.needsTo(what));
@@ -3109,12 +3158,19 @@ read it, then approve this version: ${said(approveCommand(o.id))}`);
       let body = text3.trim();
       if (!body)
         throw new Error(SEND.empty);
+      const ofMerge = OF_MERGE.includes(what);
+      if (ofMerge) {
+        if (!opts.merged)
+          throw new Error(SEND.needsMerged(what));
+        if (!CHANGE.test(opts.merged))
+          throw new Error(SEND.badChange(opts.merged));
+        if (what !== "finish" && !records.some((r2) => r2.kind === "report" && r2.what === "finish" && r2.change === opts.merged))
+          throw new Error(SEND.noFinish(what, opts.merged));
+      }
       if (what === "finish") {
         const stale = [...await checkPage(ports, session), ...await checkPage(ports, name)];
         if (stale.length)
           throw new Error(PAGES.blocked(stale));
-        if (!opts.merged)
-          throw new Error(SEND.needsMerged);
         if (!ports.merged)
           throw new Error(SEND.noCodeHost);
         const m = await ports.merged(opts.merged);
@@ -3135,10 +3191,15 @@ ${m.text}`;
         text: message,
         delivered: r.ok,
         ...answers && { answers },
+        ...ofMerge && { change: opts.merged },
         ...!r.ok && { why: held ? SEND.notKept(held) : said2 || SEND.noDetail }
       }]);
       if (ports.pages)
-        await writePage(ports, session);
+        try {
+          await writePage(ports, session);
+        } catch (e) {
+          return { ...rec, unpaged: e.message };
+        }
       return rec;
     },
     async noteUsage(u) {
@@ -3695,7 +3756,7 @@ function block(b, w, c, page) {
     }
     const cellStyle = r.mark === "not-used" || !r.mark ? ["dim"] : [];
     (r.cols ?? []).forEach((x, k) => lead.push(...linked(x, page, cellStyle), sp(" ".repeat(b.tree ? 1 : Math.max(1, cols[k] - width(x) + 1)))));
-    const at = lineWidth(lead), roomy = w - at >= 24, hang = roomy ? at : lineWidth(cont) + 2;
+    const at2 = lineWidth(lead), roomy = w - at2 >= 24, hang = roomy ? at2 : lineWidth(cont) + 2;
     const words = [...say(r.text, ...r.mark === "not-used" || !r.mark && b.tree ? ["dim"] : []), ...r.note ? [sp("  "), ...say(r.note, "dim")] : []];
     const rows = wrap(words, Math.max(8, w - hang));
     const under = (l) => [...cont, sp(" ".repeat(Math.max(0, hang - lineWidth(cont)))), ...l];
@@ -3730,16 +3791,16 @@ function ansi(lines2, color) {
 var TONE = { verified: "green", verifying: "yellow", "not-verified": "red" };
 function statusLine(s, o) {
   const c = o.charset ?? "unicode", mark = c === "ascii" ? BRAND.ascii : BRAND.mark, sep = CHARS[c].sep;
-  const at = (anchor, x) => o.page ? { ...x, href: `${o.page}#${encodeURIComponent(anchor)}` } : x;
+  const at2 = (anchor, x) => o.page ? { ...x, href: `${o.page}#${encodeURIComponent(anchor)}` } : x;
   let bar = true, verify = true, eta2 = s.etaMs !== undefined && s.delivered < s.total;
   const row = () => {
     const full = s.total ? Math.round(5 * s.delivered / s.total) : 0;
     const v = verification(s, o.now);
     const parts2 = [
-      [...bar ? [sp(CHARS[c].full.repeat(full), "green"), sp(CHARS[c].empty.repeat(5 - full), "dim"), sp(" ")] : [], at("done-when", sp(done(s.delivered, s.total), "bold"))],
-      ...eta2 ? [[at("numbers", sp(left(s.etaMs), "cyan"))]] : [],
-      ...verify ? [[at(s.check?.status === "findings" ? "attention" : "verification", sp(v.text, TONE[v.state]))]] : [],
-      ...s.needsYou ? [[at("needs-you", sp(needYou(s.needsYou), "yellow"))]] : []
+      [...bar ? [sp(CHARS[c].full.repeat(full), "green"), sp(CHARS[c].empty.repeat(5 - full), "dim"), sp(" ")] : [], at2("done-when", sp(done(s.delivered, s.total), "bold"))],
+      ...eta2 ? [[at2("numbers", sp(left(s.etaMs), "cyan"))]] : [],
+      ...verify ? [[at2(s.check?.status === "findings" ? "attention" : "verification", sp(v.text, TONE[v.state]))]] : [],
+      ...s.needsYou ? [[at2("needs-you", sp(needYou(s.needsYou), "yellow"))]] : []
     ];
     return [sp(mark, "bold"), sp(" "), sp(BRAND.name, "bold"), sp("  "), ...parts2.flatMap((p, i) => [...i ? [sp(sep, "dim")] : [], ...p])];
   };
@@ -4686,12 +4747,14 @@ var USAGE = `loopkit commands. A <${PATH_WORD.word}> is ${PATH_WORD.means}:
   item change [--add <text>]... [--remove <d1>]... [--reword <d1>=<text>]... [--needs person|any <d1>]... --why <text> [--decision <path>]
                                (--needs person: only a person's review delivers the line; --needs any clears it, with a decision)
   decide <path or subject> <what> --why <text>   (decide parent <session>: moves the parent)
-  send blocker|decision|finish <text> [--to <session>] [--merged <n>]   (to the parent, through the host's
-                               transport; finish needs --merged, the change landed; exits 1 refused or undelivered)
+  send blocker|decision|finish|live|signal <text> [--to <session>] [--merged <n>]   (to the parent, through the host's
+                               transport; finish, live and signal need --merged, the change landed; live and signal
+                               follow the finish of the same change; exits 1 refused or undelivered)
   send correction|feedback <text> --to <session>   (a correction to a child, feedback to anyone)
-  send ack <text> --answers <page>/<path>          (to the sender of the report it answers)
+  send ack <text> --answers <page>/<item>/<path>   (to the sender of the report it answers)
   page [<session>] [--published <url>] [--check]   (builds the session's page in the pages folder, rolled up from
                                its children, then checks it is whole and current; --check only checks; exits 1 on a failure)
+  plan --check <master plan file>   (exits 1 naming each build step whose Model is opus or fable)
   focus [<item> [<path>]]
   iter start <title> [--parent <path>]... [--alt-of <path>]
   iter close [<path>] --done | --not-used --why <text>   (--done first runs check and review --model)
@@ -4779,9 +4842,9 @@ var feedbackIn = async (lk, js) => {
 };
 async function runCommand(lk, argv) {
   const { flags } = parse(argv);
-  const at = { ...flags.item && { item: flags.item.at(-1) }, ...flags.iter && { iteration: flags.iter.at(-1) } };
+  const at2 = { ...flags.item && { item: flags.item.at(-1) }, ...flags.iter && { iteration: flags.iter.at(-1) } };
   const out = await command(lk, argv);
-  const shown2 = Object.keys(at).length ? lk.at(at).shown(out).catch(() => lk.shown(out)) : lk.shown(out);
+  const shown2 = Object.keys(at2).length ? lk.at(at2).shown(out).catch(() => lk.shown(out)) : lk.shown(out);
   const o = await shown2.catch((e) => {
     if (JSON.stringify(out).match(STORED))
       throw e;
@@ -4809,8 +4872,8 @@ ${USAGE}`, code: 1 };
       throw new Error(`--${f} <text> is needed`);
     return v;
   };
-  const at = { ...flags.item && { item: flags.item.at(-1) }, ...flags.iter && { iteration: flags.iter.at(-1) } };
-  const here = Object.keys(at).length ? lk.at(at) : lk;
+  const at2 = { ...flags.item && { item: flags.item.at(-1) }, ...flags.iter && { iteration: flags.iter.at(-1) } };
+  const here = Object.keys(at2).length ? lk.at(at2) : lk;
   try {
     switch (name) {
       case "item new":
@@ -4849,7 +4912,8 @@ ${USAGE}`, code: 1 };
       }
       case "send": {
         const r = await here.send(args[0], args[1], { ...flags.to && { to: one4("to") }, ...flags.merged && { merged: one4("merged") }, ...flags.answers && { answers: one4("answers") } });
-        return { text: `${r.id} ${reportedAs(r)}`, code: r.delivered ? 0 : 1 };
+        return { text: [`${r.id} ${reportedAs(r)}`, ...r.unpaged ? [PAGES.unpaged(r.unpaged)] : []].join(`
+`), code: r.delivered ? 0 : 1 };
       }
       case "page": {
         if (flags.check) {
@@ -5059,7 +5123,7 @@ function gitArtifacts(proc, provenance) {
   })();
   const known = async () => (await located())?.rev;
   const base = async () => await known() ?? (await git(["hash-object", "-t", "tree", "--stdin"], "")).trim();
-  const at = async (rev, path) => {
+  const at2 = async (rev, path) => {
     const b = await proc.run(["git", "rev-parse", "-q", "--verify", `${rev}:${path}`]);
     return b.code === 0 ? { text: await git(["cat-file", "blob", b.stdout.trim()]), hash: b.stdout.trim() } : null;
   };
@@ -5164,11 +5228,11 @@ ${untracked.join(`
         return { text: await git(["cat-file", "blob", from.hash]), hash: from.hash };
       }
       const b = await known();
-      return b === undefined ? undefined : await at(b, CONFIG) ?? at(b, OLD_CONFIG);
+      return b === undefined ? undefined : await at2(b, CONFIG) ?? at2(b, OLD_CONFIG);
     },
     async text(path) {
       const b = await known();
-      return (await (b === undefined ? here(path) : at(b, path)))?.text ?? null;
+      return (await (b === undefined ? here(path) : at2(b, path)))?.text ?? null;
     },
     async baseline() {
       const b = await known();
@@ -5251,8 +5315,8 @@ async function noteFor(proc, commit, wait = (ms) => new Promise((r) => setTimeou
     }
     if ((await proc.run(["git", "rev-parse", "-q", "--verify", "refs/notes/ai"])).code !== 0)
       return "unchecked";
-    const at = await proc.run(["git", "log", "-1", "--format=%ct", commit]);
-    if (at.code !== 0 || now() - Number(at.stdout.trim()) * 1000 >= 1e4 || tries === 10)
+    const at2 = await proc.run(["git", "log", "-1", "--format=%ct", commit]);
+    if (at2.code !== 0 || now() - Number(at2.stdout.trim()) * 1000 >= 1e4 || tries === 10)
       return "unchecked";
     await wait(1000);
   }
@@ -5308,9 +5372,9 @@ var check = {
 // src/core/modules/review.ts
 function shares(texts, budget) {
   const head2 = texts.map((t) => {
-    const at = t.indexOf(`
+    const at2 = t.indexOf(`
 diff `);
-    return at < 0 ? 0 : at + 1;
+    return at2 < 0 ? 0 : at2 + 1;
   });
   const sizes = [...head2];
   let left2 = budget - head2.reduce((n, h) => n + h, 0);
@@ -5335,8 +5399,8 @@ var review = {
       return now === e.hash ? e.id : { what: raw(e.what), address: raw(e.address), hash: now ?? "" };
     }));
     const last = records.findLastIndex((r) => r.kind === "judgement" && r.iteration === on && r.judge.kind === "model" && rowName(r) === row.name);
-    const o = current(records), parts2 = partsOf(records, on), at = (id) => records.findIndex((r) => r.id === id);
-    const newer = last >= 0 && (o.lines.some((l) => at(l.set) > last) || records.slice(last + 1).some((r) => r.kind === "decision" && [raw(r.about), ...r.links].some((x) => parts2.has(x))));
+    const o = current(records), parts2 = partsOf(records, on), at2 = (id) => records.findIndex((r) => r.id === id);
+    const newer = last >= 0 && (o.lines.some((l) => at2(l.set) > last) || records.slice(last + 1).some((r) => r.kind === "decision" && [raw(r.about), ...r.links].some((x) => parts2.has(x))));
     return newer ? [...ids, o.id] : ids;
   },
   async run(ports, { records, iteration: on }) {
@@ -5594,6 +5658,7 @@ export {
   REPORT_REF,
   REPORTS,
   PATH,
+  OF_MERGE,
   NAME,
   MODULE_NAME,
   JUDGES,
@@ -5603,6 +5668,7 @@ export {
   COMMON,
   CLI_HOST,
   CI_PROBE,
+  CHANGE,
   BRAND,
   BASE
 };

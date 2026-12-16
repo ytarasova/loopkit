@@ -6,7 +6,7 @@ import { counts, findingsOf, type Judgement, type Outcome } from "./records";
 import { saysWord } from "./derive";
 import { STORED } from "./paths";
 import { plain } from "./said";
-import { reportedAs, approveCommand, quoted, said, subject, asFeedback, closedAs, judgeName, PATH_WORD, UNUSED, VERIFIED, weight } from "./words";
+import { PAGES, reportedAs, approveCommand, quoted, said, subject, asFeedback, closedAs, judgeName, PATH_WORD, UNUSED, VERIFIED, weight } from "./words";
 
 const USAGE = `loopkit commands. A <${PATH_WORD.word}> is ${PATH_WORD.means}:
 1 the root, 1.2 a part, 1.2.e1 its evidence, o1 the outcome version, d1 a done-when line. Every prefix of a path opens.
@@ -17,12 +17,14 @@ const USAGE = `loopkit commands. A <${PATH_WORD.word}> is ${PATH_WORD.means}:
   item change [--add <text>]... [--remove <d1>]... [--reword <d1>=<text>]... [--needs person|any <d1>]... --why <text> [--decision <path>]
                                (--needs person: only a person's review delivers the line; --needs any clears it, with a decision)
   decide <path or subject> <what> --why <text>   (decide parent <session>: moves the parent)
-  send blocker|decision|finish <text> [--to <session>] [--merged <n>]   (to the parent, through the host's
-                               transport; finish needs --merged, the change landed; exits 1 refused or undelivered)
+  send blocker|decision|finish|live|signal <text> [--to <session>] [--merged <n>]   (to the parent, through the host's
+                               transport; finish, live and signal need --merged, the change landed; live and signal
+                               follow the finish of the same change; exits 1 refused or undelivered)
   send correction|feedback <text> --to <session>   (a correction to a child, feedback to anyone)
-  send ack <text> --answers <page>/<path>          (to the sender of the report it answers)
+  send ack <text> --answers <page>/<item>/<path>   (to the sender of the report it answers)
   page [<session>] [--published <url>] [--check]   (builds the session's page in the pages folder, rolled up from
                                its children, then checks it is whole and current; --check only checks; exits 1 on a failure)
+  plan --check <master plan file>   (exits 1 naming each build step whose Model is opus or fable)
   focus [<item> [<path>]]
   iter start <title> [--parent <path>]... [--alt-of <path>]
   iter close [<path>] --done | --not-used --why <text>   (--done first runs check and review --model)
@@ -178,7 +180,7 @@ async function command(lk: Loopkit, argv: string[]): Promise<Out> {
       }
       case "send": {
         const r = await here.send(args[0]!, args[1]!, { ...(flags.to && { to: one("to") }), ...(flags.merged && { merged: one("merged") }), ...(flags.answers && { answers: one("answers") }) });
-        return { text: `${r.id} ${reportedAs(r)}`, code: r.delivered ? 0 : 1 };
+        return { text: [`${r.id} ${reportedAs(r)}`, ...r.unpaged ? [PAGES.unpaged(r.unpaged)] : []].join("\n"), code: r.delivered ? 0 : 1 };
       }
       case "page": {
         if (flags.check) {   // the parser reads `--check <session>` as the flag's value: it is the session

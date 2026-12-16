@@ -37,7 +37,14 @@ The L3 reports with one command, to its parent and no one else:
 loopkit send blocker  "<what blocks, what you do meanwhile>"
 loopkit send decision "<one sentence of context; your recommendation; what you do until the owner answers>"
 loopkit send finish   "<what shipped>" --merged <pull request number or link>
+loopkit send live     "<where it went live: the deployed sha>" --merged <the same change>
+loopkit send signal   "<the signal read over its window, and its source>" --merged <the same change>
 ```
+
+Every merge carries the chain: its finish, its go-live, and its named Success/Failure signal read over its window from
+its source. A merge that has not gone live and read its signal is not done. `live` and `signal` go to the parent alone,
+need `--merged <change>`, and are refused before a finish of the same change; each page shows each merge with them. For
+loopkit itself, go live is the merge commit on `main`, which the marketplace serves to `/plugin install`.
 
 - The transport is a host setting, not part of loopkit: the CLI reads `LOOPKIT_SEND`, a JSON list of words, and runs it
   with the parent and the text as two more words, never through a shell. For ade sessions:
@@ -64,7 +71,7 @@ made it. Each page carries its as-of time and the last event it reflects.
 
 - `loopkit send correction <text> --to <child>` (down, to a child alone) and `loopkit send feedback <text> --to
   <session>` (any direction) show on the sender's page at once and on the receiver's when it is rebuilt; the receiver
-  answers with `loopkit send ack <text> --answers <page>/<path>`, and both pages then mark it acknowledged.
+  answers with `loopkit send ack <text> --answers <page>/<item>/<path>`, and both pages then mark it acknowledged.
 - `loopkit page --check [<session>]` fails when a child page is missing from its parent, a child it lists has no page,
   or the page is more than the lag (`LOOPKIT_PAGE_LAG` minutes, default 30) behind its own records and work, a child
   page's last event, or a report sent to it; or its published copy (`loopkit page --published <url>` after each upload)

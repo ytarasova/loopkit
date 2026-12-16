@@ -1,0 +1,22 @@
+// The model rule: a master plan with a build step on opus or fable fails the check.
+import { expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { planCheck } from "../../src/core/plan";
+
+const plan = (...steps: string[]) => `# Plan\n\n**Steps**\n\n${steps.join("\n")}\n\n**Gates**\n\n1. Model: opus build, outside the steps.\n`;
+
+test("a build step on opus fails, naming the step; on fable too", () => {
+  const why = planCheck(plan("1. Core: the parser. Model: sonnet.", "2. Adapter and CLI,\n   wired in. Model: opus.", "3a. Docs. Model: fable."));
+  expect(why).toHaveLength(2);
+  expect(why[0]).toContain("step 2 is a build step on opus");
+  expect(why[1]).toContain("step 3a is a build step on fable");
+});
+
+test("a sonnet or haiku build step, and a design, review or diagnosis step on opus, pass", () => {
+  expect(planCheck(plan("1. Build it. Model: sonnet.", "2. Rename. Model: haiku.", "3. Design the data model. Model: opus.",
+    "4. Fresh-context review of the diff. Model: opus.", "5. Diagnose the failed gate. Model: fable.", "6. Built earlier. Built on: opus (before the rule)."))).toEqual([]);
+});
+
+test("this repo's own master plan passes", () => {
+  expect(planCheck(readFileSync("docs/superpowers/plans/2026-12-16-agent-levels-master.md", "utf8"))).toEqual([]);
+});

@@ -1,11 +1,11 @@
 import type { Here, Loopkit } from "../index";
-import { type Page } from "../page";
+import { type Own, type Page } from "../page";
 import type { Ports } from "../ports";
-/** The page of `session` as it would be built now, and the folder it was built from. */
-export declare function freshPage(ports: Ports, session: string): Promise<{
+/** The page of `session` as it would be built now, and the folder it was built from. The working folder's work time counts only for the session this host works for. */
+export declare function freshPage(ports: Ports, session: string, here?: boolean): Promise<{
     fresh: Page;
-    folder: Page[];
     kept: Page | undefined;
+    own: Own[];
 }>;
 /** Why `session`'s page is not whole or not current (page.ts pageCheck); none with no pages folder wired. */
 export declare function checkPage(ports: Ports, session: string): Promise<string[]>;

@@ -24,22 +24,23 @@ Otherwise recommend **Opus 5.5**: the plans are clear, the steps are well specif
 
 ## A model per step
 
-The master plan writes `Model: <haiku | sonnet | opus>` on every step, with its reason in a few words. The orchestrator
-dispatches each subagent on that model.
+The master plan writes `Model: <haiku | sonnet>` on every build step, with its reason in a few words. Opus (or fable) is
+not a build model: it orchestrates, designs before a build, diagnoses a failed gate, and reviews. The orchestrator dispatches
+each subagent on that model. `loopkit plan --check <master plan>` fails a build step whose `Model:` is opus or fable.
 
 | Model | For | Not for |
 | --- | --- | --- |
-| haiku | Mechanical work with an output a script can check: a rename across files, a grep sweep, an inventory, collecting command output, rendering CLI pictures, running the checkers | Anything that decides, designs or reviews |
-| sonnet | A step the plan specifies fully: a function and its tests, a screen from a design, a spec, docs, an evidence walkthrough, most correctness reviews | Open design, a cross-module change, a failure nobody understands yet |
-| opus | Design inside a step, a change across modules, concurrency, data integrity, a migration, a failed gate's diagnosis, a whole-branch review, the UX review, the security review, a review of a high-risk path | Work a smaller model does as well |
+| haiku | Mechanical build work with an output a script can check: a rename across files, a grep sweep, an inventory, collecting command output, rendering CLI pictures, running the checkers | Anything that decides, designs or reviews |
+| sonnet | Every build step the plan specifies: a function and its tests, a screen from a design, a spec, docs, an evidence walkthrough, most correctness reviews | Open design, a failure nobody understands yet |
+| opus | Design written before a build (a change across modules, concurrency, data integrity, a migration each get a design step on opus, then a sonnet build), a failed gate's diagnosis, a whole-branch review, the UX review, the security review, a review of a high-risk path | Writing or changing code |
 
-Fable is for the orchestrator. A step that needs it is a step the plan has not split or specified yet; split it, or write
-the design down first.
+Fable is for the orchestrator. A build step that seems to need opus or fable is a step the plan has not split or specified
+yet; write its design first (opus may), then build it on sonnet.
 
 ## Reviewers and escalation
 
 - A reviewer runs on at least the implementer's model, and on opus for a high-risk path (auth, data, money, migrations,
   concurrency) and for the UX review.
 - A step whose review fails twice, or whose gate still fails after one fix, moves up one model for its next attempt (haiku to
-  sonnet, sonnet to opus), recorded as a `Ruling:` with its cost. It never moves down mid-step.
+  sonnet; a sonnet build that still fails goes back to a design step on opus, then a sonnet build), recorded as a `Ruling:` with its cost. It never moves down mid-step.
 - A step the plan put on a larger model than it needed is a finding in the plan's review; the next plan sizes it down.

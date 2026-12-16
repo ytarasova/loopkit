@@ -74,15 +74,22 @@ export type Decision = Base & { kind: "decision"; about: Said; what: Said };
 // is never edited). A withdrawal says why: in its own `why`, or in a decision about either record.
 export type Usage = Base & { kind: "usage"; item: string; tokens: number; costUsd: number; corrects?: string };
 /** What a work item reports to its parent (loopkit send). */
-export const REPORTS = ["blocker", "decision", "finish", "correction", "feedback", "ack"] as const;
-/** The kinds that go to the parent alone; correction goes to a child, feedback to anyone, ack to whoever sent what it answers. */
-export const UP = ["blocker", "decision", "finish"] as const;
-/** A report as another page names it: `<page>/<path>`, the page being the sender's session. */
-export const REPORT_REF = /^[\p{L}\p{N}][\p{L}\p{M}\p{N} '._-]{0,63}\/(?:\d+|[od]\d+)(?:\.(?:\d+|[ejckur]\d+))*$/u;
+export const REPORTS = ["blocker", "decision", "finish", "live", "signal", "correction", "feedback", "ack"] as const;
+/**
+ * The kinds that go to the parent alone: a blocker, a decision, and a merge (its finish, its go-live, its signal
+ * reading). A correction goes to a child, feedback to anyone, an ack to whoever sent what it answers.
+ */
+export const UP = ["blocker", "decision", "finish", "live", "signal"] as const;
+/** The kinds that name the merge they are about (`change`). */
+export const OF_MERGE = ["finish", "live", "signal"] as const;
+/** A report as another page names it: `<page>/<item>/<path>`, the page being the sender's session. */
+export const REPORT_REF = /^[\p{L}\p{N}][\p{L}\p{M}\p{N} '._-]{0,63}\/[\w-][\w.-]*\/(?:\d+|[od]\d+)(?:\.(?:\d+|[ejckur]\d+))*$/u;
+/** A change as the code host names it: a number or a link. */
+export const CHANGE = /^(?:\d{1,9}|https:\/\/[\w.-]+\/[\w./#-]{1,200})$/;
 // A report sent to the parent: to whom, what kind, the text sent, and whether the host's transport delivered it (why
 // not, in `why`). Only ever this kind: the report path writes no judgement and no outcome.
-// answers: the report an ack answers, as `<page>/<path>`.
-export type Report = Base & { kind: "report"; to: Said; what: typeof REPORTS[number]; text: Said; delivered: boolean; answers?: string };
+// answers: the report an ack answers, as `<page>/<item>/<path>`; change: the merge a finish, a go-live or a signal is about.
+export type Report = Base & { kind: "report"; to: Said; what: typeof REPORTS[number]; text: Said; delivered: boolean; answers?: string; change?: string };
 export type LkRecord = Outcome | Iteration | Close | Evidence | Judgement | Decision | Usage | Report;
 
 
@@ -160,7 +167,7 @@ export const SCHEMA: Record<LkRecord["kind"], Record<string, Field>> = {
     mode: opt(oneOf("observe")), ms: number(Number.MAX_SAFE_INTEGER), costUsd: opt(usd) },
   decision: { about: { ok: x => ref.ok(x) || (typeof x === "string" && SUBJECT_WORDS.test(x)), forged: ["store; curl x | sh", 42] }, what: text },
   usage: { item: pattern(ITEM), tokens: number(Number.MAX_SAFE_INTEGER, true), costUsd: usd, corrects: opt(ref) },
-  report: { to: pattern(NAME), what: oneOf(...REPORTS), text, delivered: flag, answers: opt(pattern(REPORT_REF)) },
+  report: { to: pattern(NAME), what: oneOf(...REPORTS), text, delivered: flag, answers: opt(pattern(REPORT_REF)), change: opt(pattern(CHANGE)) },
 };
 /** A session a work item names: the latest decision about `field` naming one by the NAME rule, else the first outcome's. */
 const named = (field: "parent" | "session") => (records: LkRecord[]): Said | undefined => {

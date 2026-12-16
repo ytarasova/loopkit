@@ -8,7 +8,9 @@ import { pagesFrom } from "./adapters/pages";
 import { ansi, clean, render } from "./adapters/terminal";
 import { recordsNothing, runCommand } from "./core/commands";
 import { createLoopkit } from "./core/index";
+import { planCheck } from "./core/plan";
 import { NAME } from "./core/records";
+import { PLAN } from "./core/words";
 import { registry } from "./registry";
 
 /** The person's name: LOOPKIT_NAME, else the GitHub login. Never an email, never the git user.name. */
@@ -39,6 +41,14 @@ async function servedPage(proc: ReturnType<typeof bunProc>): Promise<string | un
 }
 
 try {
+  // `plan --check <file>`: the core checks the text; this reads the file.
+  if (process.argv[2] === "plan") {
+    const file = process.argv[3] === "--check" ? process.argv[4] : undefined;
+    if (!file) throw new Error(`usage: loopkit ${PLAN.usage}`);
+    const why = planCheck(readFileSync(file, "utf8"));
+    console.log(why.length ? why.join("\n") : PLAN.ok);
+    process.exit(why.length ? 1 : 0);
+  }
   const proc = bunProc(process.cwd());
   const tty = process.stdin.isTTY === true;
   // The name is looked up only where actorFrom would answer a person and the command adds a record: never for an

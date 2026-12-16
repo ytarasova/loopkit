@@ -13,6 +13,12 @@
   a child missing from its parent, a link to no page, or a page behind what it reflects by more than the lag; a step's
   close and a finish are refused while the page fails it. New settings: `LOOPKIT_SESSION`, `LOOPKIT_PAGES`,
   `LOOPKIT_PAGE_LAG`.
+- Per-merge chain: `loopkit send live|signal <text> --merged <change>` after a `send finish`, to the parent alone;
+  refused without `--merged` or before a finish of the same change. Each page shows each merge with its finish,
+  go-live and signal. A page speaks only for its own session; pages are cooperative, not authenticated. A send whose
+  page rebuild fails still records, and prints `page not rebuilt: <why>`.
+- The model rule: opus is not a build model. `skills/write-goal/models.md` gives opus design, diagnosis and review;
+  `loopkit plan --check <master plan>` exits 1 on a build step labelled `Model: opus` or `fable`.
 - The `orchestrate` skill: the project orchestrator's role (L2), and the four levels, also in the README.
 - The constitution's §VII.3 default: any PR, user-facing or architectural, a constitution or `CLAUDE.md` change
   included, merges once CI is green, a fresh-context review is clean, it does not conflict, no finding is open at its

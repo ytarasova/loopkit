@@ -1,6 +1,6 @@
 import type { Here, Loopkit } from "../index";
 import { changed, current, firstLines, itemId, requirePerson, show, slug } from "../outcome";
-import { append, NAME, parentOf, REPORT_REF, REPORTS, SCHEMA, UP, subjectOf, USD_MAX, type Decision, type Iteration, type LkRecord, type Outcome, type Report, type Usage } from "../records";
+import { append, CHANGE, OF_MERGE, NAME, parentOf, REPORT_REF, REPORTS, SCHEMA, UP, subjectOf, USD_MAX, type Decision, type Iteration, type LkRecord, type Outcome, type Report, type Usage } from "../records";
 import { acceptBlueprint, approveCommand, PAGES, PARENT, said, SEND, SUBJECT } from "../words";
 import { pageNameOf } from "../page";
 import { checkPage, writePage } from "./pages";
@@ -101,11 +101,11 @@ export function outcomeOps(h: Here): Pick<Loopkit, "newItem" | "outcome" | "appr
       } else if (what === "ack") {
         // Back to whoever sent the report it answers, which must be one sent to this session.
         if (!opts.answers) throw new Error(PAGES.needsAnswers);
-        const answered = REPORT_REF.test(opts.answers) ? folder.flatMap(p => p.sent).find(r => r.id === opts.answers && r.to === session) : undefined;
+        const answered = REPORT_REF.test(opts.answers) ? folder.flatMap(p => p.sent.map(r => ({ ...r, from: p.session }))).find(r => r.id === opts.answers && r.to === session) : undefined;
         if (!answered) throw new Error(PAGES.answersNothing(opts.answers));
         name = answered.from;
         answers = opts.answers;
-        if (opts.to !== undefined && opts.to !== name) throw new Error(SEND.notParent(opts.to, name));
+        if (opts.to !== undefined && opts.to !== name) throw new Error(PAGES.ackNotSender(opts.to, name));
       } else {
         // A correction down, to a child of this session; feedback to any session.
         if (opts.to === undefined) throw new Error(PAGES.needsTo(what));
@@ -116,13 +116,19 @@ export function outcomeOps(h: Here): Pick<Loopkit, "newItem" | "outcome" | "appr
       }
       let body = text.trim();
       if (!body) throw new Error(SEND.empty);
+      const ofMerge = (OF_MERGE as readonly string[]).includes(what);
+      if (ofMerge) {
+        if (!opts.merged) throw new Error(SEND.needsMerged(what));
+        if (!CHANGE.test(opts.merged)) throw new Error(SEND.badChange(opts.merged));
+        if (what !== "finish" && !records.some(r => r.kind === "report" && r.what === "finish" && r.change === opts.merged))
+          throw new Error(SEND.noFinish(what, opts.merged));
+      }
       if (what === "finish") {
         // A finish closes the goal: its own page and its parent's page must be whole and current first.
         const stale = [...await checkPage(ports, session), ...await checkPage(ports, name)];
         if (stale.length) throw new Error(PAGES.blocked(stale));
-        if (!opts.merged) throw new Error(SEND.needsMerged);
         if (!ports.merged) throw new Error(SEND.noCodeHost);
-        const m = await ports.merged(opts.merged);
+        const m = await ports.merged(opts.merged!);
         if ("why" in m) throw new Error(SEND.notMerged(m.why));
         body += `\n${m.text}`;
       }
@@ -132,9 +138,10 @@ export function outcomeOps(h: Here): Pick<Loopkit, "newItem" | "outcome" | "appr
       // The transport's own words are kept only when they are safe to push: else what they held, never the value.
       const said = r.detail.slice(0, 500), held = unsafe(said);
       const [rec] = await append<Report>(ports, to, ["report"], () => [{ kind: "report", to: name, what: what as Report["what"], text: message,
-        delivered: r.ok, ...(answers && { answers }), ...(!r.ok && { why: held ? SEND.notKept(held) : said || SEND.noDetail }) }]);
+        delivered: r.ok, ...(answers && { answers }), ...(ofMerge && { change: opts.merged }), ...(!r.ok && { why: held ? SEND.notKept(held) : said || SEND.noDetail }) }]);
       // On the sender's page at once; the receiver's page is stale until it is rebuilt with it (page.ts pageCheck).
-      if (ports.pages) await writePage(ports, session);
+      // A page that cannot be rebuilt does not undo a report that was sent and recorded.
+      if (ports.pages) try { await writePage(ports, session); } catch (e) { return { ...rec!, unpaged: (e as Error).message }; }
       return rec!;
     },
     async noteUsage(u) {

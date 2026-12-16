@@ -32,10 +32,10 @@ export type Loopkit = {
   approve(version?: string): Promise<Outcome>;   // person only; version must be the current outcome id, the one the person read
   changeOutcome(change: Change, why: string, decision?: string): Promise<Outcome>;
   decide(about: string, what: string, why: string): Promise<Decision>;   // about "parent": what is the new parent, a NAME
-  // A report to the parent (blocker, decision, finish), through the host's transport, recorded delivered or not. `to`,
-  // when given, must be the parent; a finish needs `merged`, the change the code host calls merged.
+  // A report to the parent (blocker, decision, finish, live, signal), through the host's transport, recorded delivered or not. `to`,
+  // when given, must be the parent; a finish, live and signal need `merged`, the change the code host calls merged.
   // A correction goes to a child, feedback to anyone (`to`), an ack to the sender of the report it `answers`.
-  send(what: string, text: string, opts?: { to?: string; merged?: string; answers?: string }): Promise<Report>;
+  send(what: string, text: string, opts?: { to?: string; merged?: string; answers?: string }): Promise<Report & { unpaged?: string }>;
   // A session's page (default: the focused work item's session), built and kept in the pages folder, then checked;
   // `published`: the link its copy was just published at.
   page(opts?: { session?: string; published?: string }): Promise<{ page: Page; failures: string[] }>;

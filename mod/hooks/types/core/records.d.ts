@@ -131,11 +131,18 @@ export type Usage = Base & {
     corrects?: string;
 };
 /** What a work item reports to its parent (loopkit send). */
-export declare const REPORTS: readonly ["blocker", "decision", "finish", "correction", "feedback", "ack"];
-/** The kinds that go to the parent alone; correction goes to a child, feedback to anyone, ack to whoever sent what it answers. */
-export declare const UP: readonly ["blocker", "decision", "finish"];
-/** A report as another page names it: `<page>/<path>`, the page being the sender's session. */
+export declare const REPORTS: readonly ["blocker", "decision", "finish", "live", "signal", "correction", "feedback", "ack"];
+/**
+ * The kinds that go to the parent alone: a blocker, a decision, and a merge (its finish, its go-live, its signal
+ * reading). A correction goes to a child, feedback to anyone, an ack to whoever sent what it answers.
+ */
+export declare const UP: readonly ["blocker", "decision", "finish", "live", "signal"];
+/** The kinds that name the merge they are about (`change`). */
+export declare const OF_MERGE: readonly ["finish", "live", "signal"];
+/** A report as another page names it: `<page>/<item>/<path>`, the page being the sender's session. */
 export declare const REPORT_REF: RegExp;
+/** A change as the code host names it: a number or a link. */
+export declare const CHANGE: RegExp;
 export type Report = Base & {
     kind: "report";
     to: Said;
@@ -143,6 +150,7 @@ export type Report = Base & {
     text: Said;
     delivered: boolean;
     answers?: string;
+    change?: string;
 };
 export type LkRecord = Outcome | Iteration | Close | Evidence | Judgement | Decision | Usage | Report;
 /** A stored id as newId makes it, whole; the first records had no random part. */

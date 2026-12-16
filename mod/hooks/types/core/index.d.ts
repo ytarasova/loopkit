@@ -18,7 +18,9 @@ export type Loopkit = {
         to?: string;
         merged?: string;
         answers?: string;
-    }): Promise<Report>;
+    }): Promise<Report & {
+        unpaged?: string;
+    }>;
     page(opts?: {
         session?: string;
         published?: string;

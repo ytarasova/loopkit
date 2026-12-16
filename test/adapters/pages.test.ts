@@ -28,7 +28,7 @@ test("pages: written and read back by session; a file that is not a page, or nam
 
 test("pages: the HTML escapes every text and links only https evidence", () => {
   const html = pageHtml(page("orch", { children: [{ session: "goal-a", asOf: "t", items: [{ item: "a", ask: "<script>x</script>", delivered: 0, total: 1, status: "working",
-    evidence: ["https://example.test/pr/1", "javascript:alert(1)"] }] }], sent: [{ id: "orch/1.r1", from: "orch", to: "goal-a", what: "correction", text: "<b>split</b>", at: "t", delivered: true, acked: true }] }));
+    evidence: ["https://example.test/pr/1", "javascript:alert(1)"], merges: [] }] }], sent: [{ id: "orch/a/1.r1", from: "orch", to: "goal-a", what: "correction", text: "<b>split</b>", at: "t", delivered: true, acked: true }] }));
   expect(html).not.toContain("<script>x");
   expect(html).not.toContain("<b>split");
   expect(html).toContain('<a href="https://example.test/pr/1">');
@@ -55,3 +55,30 @@ test("cli: loopkit page builds L2 and two L3 pages in the shared folder; page --
   Bun.spawnSync(["rm", join(dir, "goal-b.json")]);
   expect(cli(["page", "--check", "orch"])).toEqual({ code: 1, out: 'page "orch" links its child "goal-b", which has no page\n' });
 }, 60000);
+
+test("pages: a page with a malformed entry is left out", async () => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "loopkit-pages-")));
+  const pages = pagesFrom({ LOOPKIT_PAGES: dir }, bunProc(tmpdir()));
+  const item = { item: "a", ask: "x", status: "working", delivered: 0, total: 1, evidence: [], merges: [] };
+  await pages.write(page("good", { items: [item] }), "");
+  await pages.write(page("noMerges", { items: [{ ...item, merges: undefined } as never] }), "");
+  await pages.write(page("badSent", { sent: [{ id: 1 } as never] }), "");
+  await pages.write(page("badChild", { children: [{ session: "x", asOf: "t" } as never] }), "");
+  expect((await pages.read()).map(p => p.session)).toEqual(["good"]);
+});
+
+test("pages: no git repository and no LOOPKIT_PAGES is an error that says so", async () => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "loopkit-nogit-")));
+  await expect(pagesFrom({}, bunProc(dir)).read()).rejects.toThrow("no pages folder: not in a git repository; set LOOPKIT_PAGES");
+});
+
+test("pages: the child link is double-encoded, and each merge renders with its go-live and signal or their absence", () => {
+  const merges = [{ change: "47", merged: "merged: https://example.test/47", live: "live at abc1234" }, { change: "48" }];
+  const html = pageHtml(page("orch", { children: [{ session: "goal a's", asOf: "t", items: [{ item: "a", ask: "x", delivered: 0, total: 1, status: "working", evidence: [], merges }] }],
+    items: [{ item: "o", ask: "y", delivered: 0, total: 1, status: "working", evidence: [], merges }] }));
+  expect(html).toContain('href="goal%2520a%2527s.html"');
+  expect(html).toContain("live at abc1234");
+  expect(html).toContain("no signal read yet");
+  expect(html).toContain("not live yet");
+  expect(html).toContain("not merged");
+});

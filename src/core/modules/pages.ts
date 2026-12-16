@@ -1,6 +1,6 @@
 import type { Here, Loopkit } from "../index";
 import { stateOf } from "../now";
-import { pageCheck, pageNameOf, pageOf, type Own, type Page } from "../page";
+import { eventsOf, pageCheck, pageNameOf, pageOf, type Own, type Page } from "../page";
 import type { Ports } from "../ports";
 import { NAME } from "../records";
 import { PAGES, SEND } from "../words";
@@ -20,26 +20,40 @@ async function ownOf(ports: Ports, session: string): Promise<{ own: Own[]; paren
   return { own, ...(parent !== undefined && { parent }) };
 }
 
-/** The page of `session` as it would be built now, and the folder it was built from. */
-export async function freshPage(ports: Ports, session: string) {
+/** Whether this host works for `session`: the one it names, else the focused work item's. */
+async function isHere(ports: Ports, session: string): Promise<boolean> {
+  if (ports.session !== undefined) return ports.session === session;
+  try {
+    const item = (await ports.store.focus()).item;
+    if (item === undefined) return false;
+    return pageNameOf(item, (await ports.store.read(item)).records).session === session;
+  } catch { return false; }
+}
+
+/** The page of `session` as it would be built now, and the folder it was built from. The working folder's work time counts only for the session this host works for. */
+export async function freshPage(ports: Ports, session: string, here?: boolean) {
   const pages = ports.pages!, folder = await pages.read(), kept = folder.find(p => p.session === session);
   const { own, parent } = await ownOf(ports, session);
-  const fresh = pageOf(session, parent, own, folder, ports.now(), await pages.worked(),
+  const worked = (here ?? await isHere(ports, session)) ? await pages.worked() : undefined;
+  const fresh = pageOf(session, parent, own, folder, ports.now(), worked,
     kept && { ...(kept.url && { url: kept.url }), ...(kept.published && { published: kept.published }) });
-  return { fresh, folder, kept };
+  return { fresh, kept, own };
 }
 
 /** Why `session`'s page is not whole or not current (page.ts pageCheck); none with no pages folder wired. */
 export async function checkPage(ports: Ports, session: string): Promise<string[]> {
   if (!ports.pages) return [];
-  const { fresh, folder, kept } = await freshPage(ports, session);
-  return pageCheck(session, kept, folder, fresh, ports.pages.lagMs);
+  const folder = await ports.pages.read(), kept = folder.find(p => p.session === session);
+  const { own } = await ownOf(ports, session);
+  const worked = await isHere(ports, session) ? await ports.pages.worked() : undefined;
+  return pageCheck(session, kept, folder, eventsOf(session, own, folder, worked), ports.now(), ports.pages.lagMs);
 }
 
 /** Builds and keeps `session`'s page; `published`, the link its copy was just published at. */
 export async function writePage(ports: Ports, session: string, published?: string): Promise<Page> {
   if (!ports.pages) throw new Error(PAGES.noFolder);
-  const { fresh } = await freshPage(ports, session);
+  const { fresh, kept, own } = await freshPage(ports, session);
+  if (!own.length && kept?.items.length) throw new Error(PAGES.notYours(session));
   const page = published === undefined ? fresh : { ...fresh, url: published, published: fresh.asOf };
   await ports.pages.write(page, ports.pages.html(page));
   return page;

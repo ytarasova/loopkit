@@ -103,13 +103,13 @@ records and its asks came into this goal; a separate goal would repeat plan 1's 
 
 1. Core: the parent and the `report` record (records, paths, schema), `newItem` with a parent, `decide parent` checked,
    `send` in the outcome module with its refusals, the state's `parent` and `reported`, brief and report lines, and the
-   command. Tests first. Proves UC1-UC8, UC10, UC11. Model: opus.
+   command. Tests first. Proves UC1-UC8, UC10, UC11. Built on: opus (before the 2026-12-16 model rule).
 2. Adapters and CLI: `src/adapters/send.ts` (`LOOPKIT_SEND` argv transport, `gh` merge check), wired in `src/cli.ts`.
-   Tests: argv spawned as given (no shell), a failing program is undelivered with its exit. Proves UC3-UC6. Model: opus.
-3. Docs: `skills/orchestrate/SKILL.md`, README four levels and `send`, CHANGELOG. Proves UC9. Model: opus.
-4. `bun run build:mod`, `bun run check`. Model: opus.
+   Tests: argv spawned as given (no shell), a failing program is undelivered with its exit. Proves UC3-UC6. Built on: opus (before the 2026-12-16 model rule).
+3. Docs: `skills/orchestrate/SKILL.md`, README four levels and `send`, CHANGELOG. Proves UC9. Built on: opus (before the 2026-12-16 model rule).
+4. `bun run build:mod`, `bun run check`. Built on: opus (before the 2026-12-16 model rule).
 5. End to end: a scratch repo, `item new --parent loopkit-orchestrator`, `LOOPKIT_SEND='["ade","send"]' loopkit send
-   decision ...`; the record says delivered. Proves UC3, UC7 live. Model: opus.
+   decision ...`; the record says delivered. Proves UC3, UC7 live. Built on: opus (before the 2026-12-16 model rule).
 6. Fresh-context review of the whole diff; fixes back to step 1-3. Model: opus.
 7. PR, CI green, merge, `gh pr view --json state,mergeCommit`, `loopkit send finish`. Proves UC5 live.
 
@@ -196,10 +196,10 @@ report kinds, two host settings (`LOOPKIT_PAGES`, `LOOPKIT_SESSION`). No new rec
 **Steps**
 
 1. Core: `session` on the outcome, report kinds and `answers`, the send rules per kind, the page data from records
-   plus child pages, the check. Tests first. Proves UC13-UC17. Model: opus (written before the 2026-12-16 model rule).
+   plus child pages, the check. Tests first. Proves UC13-UC17. Built on: opus (before the 2026-12-16 model rule).
 2. Adapter and CLI: the pages folder (read and write, names from NAME), `loopkit page [--check]`, the HTML's Children
-   and Feedback sections. Model: opus (written before the 2026-12-16 model rule).
-3. Docs: the skill (each level's page, adopting it), README, CHANGELOG. Model: opus (before the rule).
+   and Feedback sections. Built on: opus (before the 2026-12-16 model rule).
+3. Docs: the skill (each level's page, adopting it), README, CHANGELOG. Built on: opus (before the 2026-12-16 model rule).
 3a. Review fixes and the per-merge chain (live and signal reports, merges on the page), from the written spec
    `2026-12-16-agent-levels-plan2-fixes.md`. Model: sonnet (the owner's rule: build on sonnet, opus designs and reviews).
 4. `bun run build:mod`, `bun run check`; fresh-context review; PR; merge on auto-ship.

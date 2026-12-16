@@ -15,28 +15,36 @@ const link = (s: string) => /^https:\/\/\S+$/.test(s) ? `<a href="${esc(s)}">${e
 export function pageHtml(p: Page): string {
   const table = (head: string[], rows: string[][]) => rows.length
     ? `<table><tr>${head.map(h => `<th>${h}</th>`).join("")}</tr>${rows.map(r => `<tr>${r.map(c => `<td>${c}</td>`).join("")}</tr>`).join("")}</table>` : "<p>none</p>";
-  const items = (is: Page["items"]) => is.map(i => [esc(i.item), esc(i.ask), `${i.delivered}/${i.total}`, esc(i.status), esc(i.eta ?? ""), i.evidence.map(link).join("<br>")]);
+  const merges = (i: Page["items"][number]) => i.merges.map(m => `${link(m.change)}: ${esc(m.merged ?? "not merged")}; ${esc(m.live ?? "not live yet")}; ${esc(m.signal ?? "no signal read yet")}`).join("<br>");
+  const items = (is: Page["items"]) => is.map(i => [esc(i.item), esc(i.ask), `${i.delivered}/${i.total}`, esc(i.status), esc(i.eta ?? ""), i.evidence.map(link).join("<br>"), merges(i)]);
   const reports = (rs: PageReport[], who: (r: PageReport) => string) => rs.map(r => [esc(r.at), esc(r.what), esc(who(r)), esc(r.text), r.delivered ? "delivered" : "undelivered",
     r.what === "ack" ? esc(r.answers ?? "") : r.acked ? "acknowledged" : "not acknowledged", esc(r.id)]);
-  const kids = p.children.map(c => [c.url ? link(c.url) : `<a href="${esc(fileOf(c.session))}.html">${esc(c.session)}</a>`, esc(c.asOf),
+  const kids = p.children.map(c => [c.url ? link(c.url) : `<a href="${esc(encodeURIComponent(fileOf(c.session)))}.html">${esc(c.session)}</a>`, esc(c.asOf),
     c.last ? esc(`${c.last.kind} ${c.last.ref} at ${c.last.at}`) : "", c.items.map(i => esc(`${i.item}: ${i.status}, ${i.delivered}/${i.total}${i.eta ? `, ${i.eta}` : ""}`)).join("<br>"),
-    c.items.flatMap(i => i.evidence).slice(0, 5).map(link).join("<br>")]);
+    c.items.flatMap(i => i.evidence).slice(0, 5).map(link).join("<br>"), c.items.map(merges).filter(Boolean).join("<br>")]);
   return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${esc(p.session)}: loopkit page</title><style>body{font:15px/1.5 system-ui,sans-serif;margin:16px;max-width:1240px}table{border-collapse:collapse;width:100%}
 th,td{border-bottom:1px solid #ccc;padding:4px 6px;text-align:start;vertical-align:top}code{overflow-wrap:anywhere}</style></head><body>
 <h1>${esc(p.session)}</h1><p>As of ${esc(p.asOf)}${p.parent ? `; reports to ${esc(p.parent)}` : ""}${p.last ? `; last event: ${esc(`${p.last.kind} ${p.last.ref} at ${p.last.at}`)}` : ""}${p.url ? `; published ${esc(p.published ?? "")} at ${link(p.url)}` : ""}</p>
-<h2>Own work</h2>${table(["Item", "Ask", "Done", "Status", "ETA", "Evidence"], items(p.items))}
-<h2>Children</h2>${table(["Page", "As of", "Last event", "Items", "Latest evidence"], kids)}
+<h2>Own work</h2>${table(["Item", "Ask", "Done", "Status", "ETA", "Evidence", "Merges: finish; go-live; signal"], items(p.items))}
+<h2>Children</h2>${table(["Page", "As of", "Last event", "Items", "Latest evidence", "Merges: finish; go-live; signal"], kids)}
 <h2>Sent: reviews, corrections, feedback, reports</h2>${table(["When", "Kind", "To", "Text", "Delivery", "Acknowledged", "Ref"], reports(p.sent, r => r.to))}
 <h2>Received</h2>${table(["When", "Kind", "From", "Text", "Delivery", "Acknowledged", "Ref"], reports(p.received, r => r.from))}
 </body></html>`;
 }
 
+const str = (...v: unknown[]) => v.every(x => typeof x === "string");
+const arr = (x: unknown, ok: (e: Record<string, unknown>) => boolean) =>
+  Array.isArray(x) && x.every(e => typeof e === "object" && e !== null && ok(e as Record<string, unknown>));
+const report = (e: Record<string, unknown>) => str(e.id, e.from, e.to, e.what, e.text, e.at) && typeof e.delivered === "boolean";
+const item = (e: Record<string, unknown>) => str(e.item, e.ask, e.status) && typeof e.delivered === "number" && typeof e.total === "number"
+  && Array.isArray(e.evidence) && e.evidence.every(x => typeof x === "string") && Array.isArray(e.merges);
 const isPage = (x: unknown): x is Page => {
   const p = x as Page;
   return typeof p === "object" && p !== null && typeof p.session === "string" && NAME.test(p.session) && typeof p.asOf === "string"
     && !Number.isNaN(Date.parse(p.asOf)) && (p.parent === undefined || (typeof p.parent === "string" && NAME.test(p.parent)))
-    && [p.items, p.children, p.sent, p.received].every(Array.isArray);
+    && arr(p.items, item) && arr(p.sent, report) && arr(p.received, report)
+    && arr(p.children, c => typeof c.session === "string" && NAME.test(c.session) && typeof c.asOf === "string" && arr(c.items, item));
 };
 
 /**
@@ -45,7 +53,13 @@ const isPage = (x: unknown): x is Page => {
  */
 export function pagesFrom(env: Record<string, string | undefined>, proc: Proc): NonNullable<Ports["pages"]> {
   let dir: string | undefined;
-  const where = async () => dir ??= env.LOOPKIT_PAGES || `${(await proc.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"])).stdout.trim()}/loopkit/pages`;
+  const where = async () => {
+    if (dir) return dir;
+    if (env.LOOPKIT_PAGES) return dir = env.LOOPKIT_PAGES;
+    const g = await proc.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"]);
+    if (g.code !== 0) throw new Error("no pages folder: not in a git repository; set LOOPKIT_PAGES");
+    return dir = `${g.stdout.trim()}/loopkit/pages`;
+  };
   const lag = Number(env.LOOPKIT_PAGE_LAG ?? LAG_MINUTES);
   if (!(lag >= 0)) throw new Error(`LOOPKIT_PAGE_LAG is minutes, 0 or more, not ${JSON.stringify(env.LOOPKIT_PAGE_LAG)}`);
   return {

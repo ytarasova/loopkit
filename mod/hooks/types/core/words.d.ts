@@ -374,7 +374,9 @@ export declare const SEND: {
     readonly badName: (n: string) => string;
     readonly notParent: (to: string, parent: string) => string;
     readonly empty: "send needs a text";
-    readonly needsMerged: "send finish needs --merged <number or link>: the merged change, as the code host names it";
+    readonly needsMerged: (what: string) => string;
+    readonly badChange: (c: string) => string;
+    readonly noFinish: (what: string, c: string) => string;
     readonly noCodeHost: "send finish: no code host is wired here to read the change";
     readonly notMerged: (why: string) => string;
     readonly unsafe: (why: string) => string;
@@ -382,6 +384,12 @@ export declare const SEND: {
     readonly noDetail: "the transport did not say why";
     readonly notKept: (held: string) => string;
     readonly undelivered: "not delivered; recorded as undelivered";
+};
+/** The master plan check: a build step on a model that does not build. */
+export declare const PLAN: {
+    readonly opusBuild: (step: string, line: number, model: string) => string;
+    readonly ok: "master plan follows the model rule";
+    readonly usage: "plan --check <master plan file>";
 };
 /** A session's page, and why its check fails. */
 export declare const PAGES: {
@@ -399,10 +407,12 @@ export declare const PAGES: {
     }) => string;
     readonly unpublished: (s: string, published: string, asOf: string) => string;
     readonly noFolder: "no pages folder is wired here";
-    readonly noSession: "this work item has no session to name its page: item new --session <name>, or loopkit decide session <name> --why <text>";
+    readonly notYours: (s: string) => string;
     readonly notChild: (to: string) => string;
     readonly needsTo: (what: string) => string;
     readonly needsAnswers: "send ack needs --answers <page>/<path>: the report it answers";
+    readonly ackNotSender: (to: string, sender: string) => string;
+    readonly unpaged: (why: string) => string;
     readonly answersNothing: (ref: string) => string;
     readonly blocked: (why: string[]) => string;
 };
