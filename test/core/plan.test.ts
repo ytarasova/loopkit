@@ -32,7 +32,19 @@ test("exemption is by the step's leading words only, and the model is read throu
 
 test("round 3: only a heading or a wholly bold line ends Steps; a review-titled build step is a build step", () => {
   expect(planCheck("## Steps\n\n1. Build it.\n**Model:** opus\n")).toHaveLength(1);
-  expect(planCheck("## Steps\n\n1. Build it.\n**Model: opus**\n")).toEqual([]);   // wholly bold: a heading line, ends Steps
   expect(planCheck(plan("1. Review fixes: build the adapter. Model: opus."))).toHaveLength(1);
   expect(planCheck(plan("1. Design and implement the hook. Model: opus.", "2. Review and port the check. Model: opus.", "3. Review of the diff. Model: opus."))).toHaveLength(2);
+});
+
+test("round 4: a design, review or diagnosis step is exempt unless it carries a second, build verb", () => {
+  for (const t of ["Diagnose the failing build", "Design the build pipeline", "Review the fix", "Design the port for pages"])
+    expect(planCheck(plan(`1. ${t}. Model: opus.`))).toEqual([]);
+  for (const t of ["Review fixes: build the adapter", "Design and build the adapter", "Review, then fix the findings", "Design; implement it", "Review and port the check"])
+    expect(planCheck(plan(`1. ${t}. Model: opus.`))).toHaveLength(1);
+});
+
+test("round 4: a wholly bold line with a colon belongs to the step above; a bold line without one ends Steps", () => {
+  expect(planCheck("## Steps\n\n1. Build X.\n**Model: opus**\n")).toHaveLength(1);
+  // a `**Note**` line ends Steps, so the opus step 2 after it is outside Steps and passes
+  expect(planCheck("## Steps\n\n1. Build X. Model: sonnet.\n**Note**\n2. Build Y. Model: opus.\n")).toEqual([]);
 });

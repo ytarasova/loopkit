@@ -152,3 +152,21 @@ Tests first, each seen failing before the fix.
 
 Done when: tsc clean; `bun test test/core test/adapters/pages.test.ts test/adapters/send.test.ts` pass but for 5 s
 timeouts; `bun run build:mod` run; nothing committed.
+
+## Round 4 (the re-review at b8b8edd): `src/core/plan.ts` only
+
+1. **False fails (important).** A build word anywhere in the head makes a design, review or diagnosis step a build
+   step, so "Diagnose the failing build", "Design the build pipeline", "Review the fix", "Design the port for pages"
+   (each `Model: opus`) fail. Rule instead: a step whose head starts (after the optional prefixes) with design,
+   review, diagnose/diagnosis or orchestrate is exempt, unless the head also carries a second, build verb: the exempt
+   word followed directly by `fixes`, `and` or `then` (`Review fixes: ...`, `Design and build ...`), or `fix`,
+   `build`, `implement`, `port` (any inflection) right after `,`, `;`, `and`, `then` or `, then`. Tests: the four
+   phrasings above pass; "Review fixes: build the adapter", "Design and build the adapter", "Review, then fix the
+   findings" (each `Model: opus`) fail; every existing plan test still passes, and so does this repo's master plan.
+2. **Bold lines (nit).** Inside Steps, a wholly bold line holding `Model:` belongs to the step above it (its model is
+   read); only a `#` heading or a wholly bold line without `:` ends Steps. Tests: `1. Build X.` then `**Model: opus**`
+   fails; `1. Build X. Model: sonnet.` then `**Note**` then `2. Build Y. Model: opus.` still fails on step 2 only if
+   it is under Steps: write the test to pin whichever the rule gives (a `**Note**` line ends Steps), and name it.
+
+Done when: tsc clean; `bun test test/core/plan.test.ts test/core/hexagon.test.ts` pass; `bun run build:mod` run;
+nothing committed.

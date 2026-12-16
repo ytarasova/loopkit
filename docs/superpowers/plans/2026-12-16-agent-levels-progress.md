@@ -2,7 +2,7 @@
 
 Tracking: https://claude.ai/artifact/BBVuFsrT3Lc7uUTmbotEu3 (slug 5272a299-b6d3-4866-82e2-b4c78bf12bb6)
 
-**Now (2026-12-16 22:48 UTC):** plan 1 merged and live, signal read (Success). Plan 2 (PR #48, branch `kit/agent-levels-pages`, worktree `/Users/ytarasova/Projects/loopkit.worktrees/kit/agent-levels`) is in its review-fix build step, run by a sonnet subagent from `2026-12-16-agent-levels-plan2-fixes.md`; nothing of it is committed yet. Next action: when the subagent reports, read its report, run `bunx tsc --noEmit` and `bun test test/core test/adapters test/cli`, `bun run build:mod`, commit and push, then a fresh-context opus review of `origin/main..HEAD`, CI on #48, update the PR body (assurance, evidence, signal, review), merge under §VII.3, record #48's go-live and signal, then the release.
+**Now (2026-12-16 23:14 UTC, as of; last event: round 4 built, uncommitted):** plan 1 merged, live, signal Success. Plan 2, PR #48: fix rounds built on sonnet from `2026-12-16-agent-levels-plan2-fixes.md`: round 1 `50666d2`, merge of main `28a93ad`, round 2 `f00c047`, round 3 `b8b8edd` (CI green). The re-review at `b8b8edd` closed every round-2 finding and found 1 important: `plan --check` failed design and diagnosis steps that name a build word. Round 4 (that fix, `src/core/plan.ts` only) is built and being verified. Next: commit, re-review, CI, merge #48, its go-live and signal, then the release from 0.15.1 (`kit-levels-mod` bumps to 0.15.1; #50 merged `7cacf65`).
 
 ## Resume here (for a fresh context)
 
@@ -28,12 +28,17 @@ Tracking: https://claude.ai/artifact/BBVuFsrT3Lc7uUTmbotEu3 (slug 5272a299-b6d3-
   close gate for a merge with no go-live or signal (A19). Answer `kit-levels-mod`'s questions when it asks.
 - Release note from `kit-levels-mod` (PR #50 folds the mod into the root plugin; `$.plugin.root` is the repo root):
   installs pick the mod up only on a new version, so the release must bump the root `.claude-plugin/plugin.json`;
-  #50 bumps only `mod/.claude-plugin` to 0.2.0. Release after #48 and #50 both merge.
+  #50 merged (`7cacf65`). `kit-levels-mod` bumps the root plugin to 0.15.1 (PR `kit/levels-bump`, CHANGELOG 0.15.1);
+  this goal's release bumps from 0.15.1 after #48 merges; rebase #48's CHANGELOG "Unreleased" on its 0.15.1 section.
 - Then the release: version bump (`package.json`, `.claude-plugin/plugin.json`), CHANGELOG section, tag, GitHub
   release (haiku step); send the parent the PR links, merge commits and the tag.
 
 ## Rules in force (from the owner, through the parent)
 
+- Heavy checks, machine-wide: one at a time across all repos (full suites, tsc, eslint, mutation, builds, e2e). Take
+  `mkdir ~/.local/state/ark-heavy.lock` (retry while it fails), write `<session> <what> since <UTC>` to its `owner`,
+  run, then `rm -rf ~/.local/state/ark-heavy.lock`, also on failure. One test file or a few-file lint needs no lock. A
+  stale owner (over 30 min, process gone) goes to the parent, never deleted. Every subagent prompt carries this rule.
 - Merges: any PR, a constitution or `CLAUDE.md` change included, merges when CI is green, a fresh-context review is
   clean, no conflict, no open finding at its head, and the evidence is in the PR; it waits on the owner only when the
   evidence is insufficient, naming what is missing.
@@ -61,8 +66,7 @@ Tracking: https://claude.ai/artifact/BBVuFsrT3Lc7uUTmbotEu3 (slug 5272a299-b6d3-
 
 ## In flight (live)
 
-- Plan 2 step 3a, review fixes + chain + model-rule check: sonnet subagent, this worktree, from
-  `2026-12-16-agent-levels-plan2-fixes.md`; started 2026-12-16 22:50 UTC; 30m left.
+- Plan 2 round 4 (`plan --check` false fails): built on sonnet, verification by this session; then the fresh re-review (opus).
 
 ## Waiting on the owner
 
@@ -132,3 +136,4 @@ Tracking: https://claude.ai/artifact/BBVuFsrT3Lc7uUTmbotEu3 (slug 5272a299-b6d3-
 - 2026-12-16 22:35 UTC: plan 2 core, adapter, CLI, docs written on `kit/agent-levels-pages`; page and send tests green; plan 3 recorded in the master plan.
 - 2026-12-16 22:42 UTC: PR #47 go-live verified (`91d24d6` holds `dc8f38a`) and its Success signal read: a report from main's code reached the parent, confirmed.
 - 2026-12-16 22:48 UTC: plan 2 fix step dispatched on sonnet; plan 3 split: most to `kit-levels-mod`; resume state written here.
+- 2026-12-16 23:14 UTC: #48 rounds 2 and 3 pushed (`f00c047`, `b8b8edd`, CI green); final review found 2 important (ack routing, malformed pages), fixed in round 3; re-review found 1 important (plan --check false fails), round 4 built.
