@@ -32,7 +32,7 @@ loopkit work item (`levels-mod`, session kit-levels-mod, parent loopkit-orchestr
 ## Next
 
 1. Step 2 (branch kit/levels-loops): when the builder reports, PR, fresh review, merge, signal.
-2. PR #49 (L1 skill, cd2d167): fresh review after its rebase, merge after step 2.
+2. PR #49 (L1 skill, 7151f55): review CLEAN; merge after step 2.
 3. Steps 3, 5, 6 as planned. Every subagent prompt carries the rules in force.
 
 ## What is left
@@ -95,3 +95,5 @@ loopkit work item (`levels-mod`, session kit-levels-mod, parent loopkit-orchestr
   the mod's hooks. The update gap is closed.
 - 2026-12-16 23:42 UTC: PR #49 review after its rebase NOT CLEAN (CHANGELOG conflicts with main after #51; two job
   numbers; the sweep lost main's page and plan checks; tracker send form); fixes sent (sonnet).
+- 2026-12-16 23:45 UTC: PR #49 fixed (e868c43, 9e9ff16, sonnet; evidence counts 7151f55 by this session); review CLEAN
+  at 7151f55, no conflict with main. Held for step 2.
