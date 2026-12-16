@@ -201,10 +201,11 @@ check that the stack lander (unavailable until iteration 2) would not land:
   CLI, the command run and its console output. Write each command as
   `$ <command>` in its fenced block. Each is taken on a running
   stack as its user meets it. Tests are Assurance, never a use case's proof:
-  the model review (`review`) holds a done-when line not-yet when the
-  evidence shows it by test-runner output alone, except a line about the
-  tests themselves or a claim that something is unchanged, which the tests
-  that pin it prove (below). Images go at an https URL a reviewer can
+  the model review (`review`) marks each done-when line that only the work
+  running can show, and holds it not-yet when the evidence shows it by
+  test-runner output alone. A line a document, a setting or the tests
+  themselves show (a guide section, a flaky test fixed, a claim that
+  something is unchanged, pinned by its tests, below) is not held. Images go at an https URL a reviewer can
   open: commit them to an `evidence/<slug>` branch and link
   `https://github.com/<org>/<repo>/blob/evidence/<slug>/<file>?raw=true`. A
   path in a scratchpad, `/tmp` or a git-ignored folder renders for nobody. A

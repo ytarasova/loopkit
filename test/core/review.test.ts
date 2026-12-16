@@ -4,7 +4,7 @@ import { runCommand } from "../../src/core/commands";
 import type { Proc, ProcResult } from "../../src/core/ports";
 import { kit, says, unsaid } from "../support/kit";
 import { heard as S, plain } from "../../src/core/said";
-import { onEvidence, reviewPrompt } from "../../src/core/judge";
+import { onEvidence, readReview, reviewPrompt } from "../../src/core/judge";
 import { proofOf, testRunOnly } from "../../src/adapters/checks";
 import { registry } from "../../src/registry";
 
@@ -406,27 +406,18 @@ test("registry: the review is given the test-run reader, so the CLI and the mod 
 test("onEvidence: a change at a fixed version is not a run of it; a live run beside the tests delivers", () => {
   const r: Parameters<typeof onEvidence>[0] = { status: "clean", lines: [{ id: "d1", says: "delivered" }], findings: [] };
   const ev = (text: string, version?: string, address = "x") => ({ e: { address: S(address), what: S("y"), ...(version && { version }) } as never, text });
-  expect(onEvidence(r, [ev("diff --git a/x b/x\n+ok", "abc123"), ev("$ make test\n1 passed")], proofOf).status).toBe("findings");
-  expect(onEvidence(r, [ev("$ curl -s /x\n200"), ev("$ make test\n1 passed")], proofOf).status).toBe("clean");
-  expect(onEvidence(r, [ev("diff --git a/x b/x\n+ok", "abc123")], proofOf).status).toBe("clean");   // no test run: the prompt judges it
-  expect(onEvidence(r, [ev("(cannot be read: gone)"), ev("$ make test\n1 passed")], proofOf).status).toBe("findings");   // unread is no run
+  expect(onEvidence(r, [ev("diff --git a/x b/x\n+ok", "abc123"), ev("$ make test\n1 passed")], proofOf, ["d1"]).status).toBe("findings");
+  expect(onEvidence(r, [ev("$ curl -s /x\n200"), ev("$ make test\n1 passed")], proofOf, ["d1"]).status).toBe("clean");
+  expect(onEvidence(r, [ev("diff --git a/x b/x\n+ok", "abc123")], proofOf, ["d1"]).status).toBe("clean");   // no test run: the prompt judges it
+  expect(onEvidence(r, [ev("(cannot be read: gone)"), ev("$ make test\n1 passed")], proofOf, ["d1"]).status).toBe("findings");   // unread is no run
   for (const other of [ev("https://example.com/o/r/pull/45"), ev("# plan\nstep 1, then step 2"), ev("diff --git a/x b/x\n+ok", undefined, "x.patch")])
-    expect(onEvidence(r, [other, ev("$ make test\n1 passed")], proofOf).status).toBe("findings");   // a link, notes or a patch is no run
-  expect(onEvidence(r, [ev("\u0089PNG...", undefined, "shots/export.png"), ev("$ make test\n1 passed")], proofOf).status).toBe("clean");
-  expect(onEvidence(r, [ev("https://x.y/export.png"), ev("$ make test\n1 passed")], proofOf).status).toBe("clean");
-  expect(onEvidence(r, [ev("$ ./bin/export 7\nwrote 7.csv", "abc123"), ev("$ make test\n1 passed")], proofOf).status).toBe("findings");   // a change, not a run
-  const about = (text: string) => onEvidence(r, [ev("$ make test\n1 passed")], proofOf, [{ id: "d1", text }]);
-  expect(about("the flaky export test passes 50 runs in a row").status).toBe("clean");   // a line about the tests is shown by them
-  expect(about("mutation kills 9 of 10 mutants").status).toBe("clean");
-  expect(about("the export spec is stable").status).toBe("clean");
-  expect(about("coverage of the export module is at 90%").status).toBe("clean");
-  expect(about("an admin exports a report as a CSV").status).toBe("findings");
-  expect(about("an admin sees test results on the dashboard").status).toBe("findings");
-  expect(about("the quote page shows insurance coverage").status).toBe("findings");
-  expect(about("existing exports are unchanged").status).toBe("clean");   // a claim of no change is pinned by its tests
-  expect(about("the createOrder mutation returns the new order").status).toBe("findings");
-  expect(about("uploads resume on a flaky connection").status).toBe("findings");
-  expect(about("mutation score above 80%").status).toBe("clean");
+    expect(onEvidence(r, [other, ev("$ make test\n1 passed")], proofOf, ["d1"]).status).toBe("findings");   // a link, notes or a patch is no run
+  expect(onEvidence(r, [ev("\u0089PNG...", undefined, "shots/export.png"), ev("$ make test\n1 passed")], proofOf, ["d1"]).status).toBe("clean");
+  expect(onEvidence(r, [ev("https://x.y/export.png"), ev("$ make test\n1 passed")], proofOf, ["d1"]).status).toBe("clean");
+  expect(onEvidence(r, [ev("$ ./bin/export 7\nwrote 7.csv", "abc123"), ev("$ make test\n1 passed")], proofOf, ["d1"]).status).toBe("findings");   // a change, not a run
+  const held = (runs: string[]) => onEvidence(r, [ev("$ make test\n1 passed")], proofOf, runs).status;
+  expect(held(["d1"])).toBe("findings");   // a line only a run can show
+  expect(held([])).toBe("clean");          // the model marked it run: false (a guide section, a test fixed, a claim of no change)
 });
 test("modelReview: a live run past the prompt's cut still counts; the piece is classified whole as read", async () => {
   const k = kit();
@@ -438,4 +429,21 @@ test("modelReview: a live run past the prompt's cut still counts; the piece is c
   const j = await k.lk.modelReview();
   expect(k.world.prompts.at(-1)).not.toContain("./bin/export 7");   // the run is past the cut
   expect(j.status).toBe("clean");
+});
+test("readReview: run marks the lines only a run can show; a line not marked is held to a run", () => {
+  const o = { id: "o", ask: S("ask"), lines: [{ id: "d1", text: S("one"), set: "x" }, { id: "d2", text: S("two"), set: "x" }] } as never;
+  const answer = (lines: unknown[]) => JSON.stringify({ lines, extras: [], findings: [] });
+  expect(readReview(answer([{ id: "d1", says: "delivered", run: true }, { id: "d2", says: "delivered", run: false }]), o).runs).toEqual(["d1"]);
+  expect(readReview(answer([{ id: "d1", says: "delivered" }]), o).runs).toEqual(["d1"]);
+  expect(readReview(answer([{ id: "d1", says: "delivered", run: "yes" }]), o).status).toBe("unchecked");
+  expect(readReview(answer([{ id: "d1", says: "delivered", run: false }]), o).lines).toEqual([{ id: "d1", says: "delivered" }]);   // run is not stored
+});
+test("modelReview: a line the model marks run: false (a guide section) is delivered by a document beside the tests", async () => {
+  const k = kit();
+  await k.lk.newItem("ask", ["the guide documents the export"]);
+  k.files.set("tests.txt", "$ bun test\n 4 pass");
+  k.files.set("docs/guide.md", "## Export a report\nOpen Reports, choose Export.");
+  await k.lk.addEvidence("tests.txt"); await k.lk.addEvidence("docs/guide.md");
+  k.world.answer = JSON.stringify({ lines: [{ id: "d1", says: "delivered", run: false, note: "" }], extras: [], findings: [] });
+  expect((await k.lk.modelReview()).status).toBe("clean");
 });

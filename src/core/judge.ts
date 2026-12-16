@@ -73,19 +73,16 @@ export function verdict(row: Pick<CheckRow, "name" | "run" | "timeoutMs">, r: Pr
 
 /**
  * A review as the evidence allows it: with a test run among the evidence and no live run (as `proof` tells; a piece at
- * a fixed version is a change, not a run of it), no line is delivered: tests are
- * assurance, not proof. Each line the model said delivered, unless it is about the tests, is not-yet, with an important finding.
+ * a fixed version is a change, not a run of it), no line that only a run can show (`runs`, as the model marked them) is
+ * delivered: tests are assurance, not proof. Each such line the model said delivered is not-yet, with an important finding.
  */
 export function onEvidence<R extends { status: Judgement["status"]; lines: Judgement["lines"]; findings: Finding[] }>(
-  r: R, evidence: { e: Evidence; text: string }[], proof: (text: string, address: string) => "live" | "tests" | "other",
-  lines: { id: string; text: string }[] = []): R {
+  r: R, evidence: { e: Evidence; text: string }[], proof: (text: string, address: string) => "live" | "tests" | "other", runs: string[]): R {
   const shown = evidence.filter(({ e }) => e.version === undefined)
     .map(({ e, text }) => ({ address: raw(e.address), says: proof(text, raw(e.address)) }));
   const live = shown.some(x => x.says === "live");
   const tested = shown.filter(x => x.says === "tests").map(x => x.address);
-  // A line about the tests themselves (a flaky one fixed, a mutation score), or a claim that something is unchanged, is shown by them.
-  const ofTests = new Set(lines.filter(l => ABOUT_TESTS.test(l.text)).map(l => l.id));
-  const delivered = r.lines.filter(l => l.says === "delivered" && !ofTests.has(l.id));
+  const delivered = r.lines.filter(l => l.says === "delivered" && runs.includes(l.id));
   if (live || !tested.length || !delivered.length) return r;
   const findings = [...r.findings, ...delivered.map(l => ({ text: `${l.id} rests on test-runner output alone (${tested.join(", ")}): `
     + "tests are assurance; show it working on a running stack (an HTTP request and its response, the command and its console output, screenshots)" }))];
@@ -93,14 +90,12 @@ export function onEvidence<R extends { status: Judgement["status"]; lines: Judge
   return { ...r, status: "findings", findings, lines: r.lines.map(l => held.has(l.id) ? { ...l, says: "not-yet" as const } : l) };
 }
 
-// A done-when line whose subject is the tests: they pass, stay green, are no longer flaky; a mutation score; coverage at a number.
-const ABOUT_TESTS = /\bmutation\s+(?:score|testing|tests?|runs?|results?)\b|\bmutants?\b|\b\d+\s+of\s+\d+\s+killed\b|\bflaky\s+(?:tests?|specs?|suites?)\b|\bflakiness\b|\bunchanged\b|\bno\s+(?:behaviou?r|user-visible)\s+change\b|\b(?:tests?|specs?|suites?)\b[^.]{0,40}\b(?:pass(?:es)?|green|stable|fail(?:s|ing)?)\b|\bcoverage\b[^.]{0,30}\d+\s*%/i;
 export const same = (a: string[], b: string[]) => a.length === b.length && a.every((x, i) => x === b[i]);
 
 // The evidence text sent to the model, shared by every record of one review.
 export const REVIEW_CHARS = 120000;
 const ANSWER = ["Answer with only this JSON, no other text:",
-  '{ "lines": [{ "id": "d1", "says": "delivered | not-yet | contradicted", "note": "" }], "extras": [""], "findings": [{ "text": "", "severity": "important | nit | pre-existing" }] }'];
+  '{ "lines": [{ "id": "d1", "says": "delivered | not-yet | contradicted", "run": true, "note": "" }], "extras": [""], "findings": [{ "text": "", "severity": "important | nit | pre-existing" }] }'];
 const SAYS = ["delivered", "not-yet", "contradicted"];
 const SEVERITIES: string[] = Object.values(SEVERITY);
 /** A finding as a reviewer may give it: its text, or its text and severity. */
@@ -122,11 +117,11 @@ export function reviewPrompt(o: Outcome, title: string, decisions: Decision[], e
     "done: a defect, or a claim its evidence does not back. nit: small, worth fixing, does not block. pre-existing: was",
     "already wrong before this part's work and is not caused by it; does not block.",
     "Empty when nothing is wrong. A remote edge case is not a finding; a matter of taste is at most a nit.",
-    "A line about what a person or system can do is delivered only by evidence of it working on a running stack:",
-    "an HTTP request and its response, the command and its console output, screenshots.",
-    "A line shown by test-runner output alone is not-yet: tests are assurance, not proof. The exception is a line",
-    "about the tests themselves (a flaky test fixed, a mutation score, coverage at a number), or a claim that something",
-    "is unchanged, which the tests that pin it show.",
+    "run: true when only the work running can show the line: what a person or system can do. Such a line is delivered",
+    "only by evidence of it working on a running stack: an HTTP request and its response, the command and its console",
+    "output, screenshots. Shown by test-runner output alone, it is not-yet: tests are assurance, not proof. false when",
+    "a document, a setting or the tests themselves show it: a guide section, a flaky test fixed, a mutation score, a",
+    "claim that something is unchanged, pinned by its tests.",
     "Judge this part only. A deferral to a later part counts only when the ask, a done-when line or a recorded decision",
     "below makes it. A deferral stated only in this part's own evidence is still a finding.",
     "", `The ask:\n${raw(o.ask)}`, "", "Done-when lines:", ...o.lines.map(l => `${l.id} ${raw(l.text)}`),
@@ -145,14 +140,14 @@ export function reviewPrompt(o: Outcome, title: string, decisions: Decision[], e
  * The model's answer read as the review asked for it, or the reason it cannot be: not that JSON, or a line id the
  * outcome does not have. One surrounding code fence is allowed. A finding given as text alone is important.
  */
-export function readReview(text: string, o: Outcome): Pick<Judgement, "status" | "lines"> & { extras: string[]; findings: Finding[] } {
-  const bad = (why: string) => ({ status: "unchecked" as const, findings: [{ text: `${why}: ${text.trim().slice(0, 200)}` }], lines: [], extras: [] });
+export function readReview(text: string, o: Outcome): Pick<Judgement, "status" | "lines"> & { extras: string[]; findings: Finding[]; runs: string[] } {
+  const bad = (why: string) => ({ status: "unchecked" as const, findings: [{ text: `${why}: ${text.trim().slice(0, 200)}` }], lines: [], extras: [], runs: [] });
   let a: { lines?: unknown; extras?: unknown; findings?: unknown };
   try { a = JSON.parse(text.trim().replace(/^```(?:json)?\s*\n([\s\S]*)\n```$/, "$1")); } catch { return bad("the model's answer is not the JSON asked for"); }
   const lines = (a as { lines?: unknown })?.lines;
   if (typeof a !== "object" || a === null || !Array.isArray(lines) || !strings(a.extras) || !Array.isArray(a.findings) || !a.findings.every(finding)
     || !lines.every(l => typeof l === "object" && l !== null && typeof l.id === "string" && SAYS.includes(l.says)
-      && (l.note === undefined || typeof l.note === "string")))
+      && (l.note === undefined || typeof l.note === "string") && (l.run === undefined || typeof l.run === "boolean")))
     return bad("the model's answer is not the JSON asked for");
   const unknown = lines.find(l => !o.lines.some(x => x.id === l.id));
   if (unknown) return bad(`the model's answer names no done-when line ${unknown.id}`);
@@ -162,5 +157,6 @@ export function readReview(text: string, o: Outcome): Pick<Judgement, "status" |
   const given = (a.findings as (string | Finding)[]).map(f => typeof f === "string" ? { text: f } : { text: f.text, ...(f.severity && f.severity !== "important" && { severity: f.severity }) });
   const findings: Finding[] = [...given.filter(f => f.text.trim()), ...against];
   return { status: findings.length ? "findings" : "clean", findings,
-    lines: lines.map(l => ({ id: l.id, says: l.says })), extras: a.extras.filter(x => x.trim()) };
+    lines: lines.map(l => ({ id: l.id, says: l.says })), extras: a.extras.filter(x => x.trim()),
+    runs: lines.filter(l => l.run !== false).map(l => l.id) };   // a line not marked is held to a run
 }

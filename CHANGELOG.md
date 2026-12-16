@@ -5,9 +5,10 @@
 The owner's feedback on goals run on 0.14.3 (PTL-191 "loopkit 0.14.4: every goal publishes a tracking page with its
 evidence"), as 0.14.4 carries it on the 0.14 line.
 
-- The model review (`review`) holds a done-when line not-yet when the evidence shows it by test-runner output alone (a
-  runner's command, or with no command what runners print) and no live run: it adds an important finding naming the
-  line, and its prompt asks for proof on a running stack (an HTTP request and its response, the command and its
+- The model review (`review`) marks each done-when line only the work running can show (`run` in its answer) and holds
+  one not-yet when the evidence shows it by test-runner output alone and no piece shows a live run (as the checks
+  adapter reads each piece, `ports.proof`): it adds an important finding naming the line, and its prompt asks for proof
+  on a running stack (an HTTP request and its response, the command and its
   console output, screenshots). The owner: "did you actually asked for evidence?" and "it is only tests; I don't see
   anything that proves that it actually worked: screenshots, console output, etc".
 - `write-goal`: every goal publishes a tracking page (claude-artifacts, private to its owner) before its first push and

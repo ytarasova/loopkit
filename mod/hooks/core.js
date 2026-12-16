@@ -1135,24 +1135,22 @@ function verdict(row, r, read) {
     return { status: "unchecked", findings: [`${row.name}: ${r.stderr.trim() || `${row.run[0]}: not found`}`] };
   return read(r);
 }
-function onEvidence(r, evidence, proof, lines2 = []) {
+function onEvidence(r, evidence, proof, runs) {
   const shown = evidence.filter(({ e }) => e.version === undefined).map(({ e, text: text3 }) => ({ address: raw(e.address), says: proof(text3, raw(e.address)) }));
   const live = shown.some((x) => x.says === "live");
   const tested = shown.filter((x) => x.says === "tests").map((x) => x.address);
-  const ofTests = new Set(lines2.filter((l) => ABOUT_TESTS.test(l.text)).map((l) => l.id));
-  const delivered = r.lines.filter((l) => l.says === "delivered" && !ofTests.has(l.id));
+  const delivered = r.lines.filter((l) => l.says === "delivered" && runs.includes(l.id));
   if (live || !tested.length || !delivered.length)
     return r;
   const findings2 = [...r.findings, ...delivered.map((l) => ({ text: `${l.id} rests on test-runner output alone (${tested.join(", ")}): ` + "tests are assurance; show it working on a running stack (an HTTP request and its response, the command and its console output, screenshots)" }))];
   const held = new Set(delivered.map((l) => l.id));
   return { ...r, status: "findings", findings: findings2, lines: r.lines.map((l) => held.has(l.id) ? { ...l, says: "not-yet" } : l) };
 }
-var ABOUT_TESTS = /\bmutation\s+(?:score|testing|tests?|runs?|results?)\b|\bmutants?\b|\b\d+\s+of\s+\d+\s+killed\b|\bflaky\s+(?:tests?|specs?|suites?)\b|\bflakiness\b|\bunchanged\b|\bno\s+(?:behaviou?r|user-visible)\s+change\b|\b(?:tests?|specs?|suites?)\b[^.]{0,40}\b(?:pass(?:es)?|green|stable|fail(?:s|ing)?)\b|\bcoverage\b[^.]{0,30}\d+\s*%/i;
 var same = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
 var REVIEW_CHARS = 120000;
 var ANSWER = [
   "Answer with only this JSON, no other text:",
-  '{ "lines": [{ "id": "d1", "says": "delivered | not-yet | contradicted", "note": "" }], "extras": [""], "findings": [{ "text": "", "severity": "important | nit | pre-existing" }] }'
+  '{ "lines": [{ "id": "d1", "says": "delivered | not-yet | contradicted", "run": true, "note": "" }], "extras": [""], "findings": [{ "text": "", "severity": "important | nit | pre-existing" }] }'
 ];
 var SAYS = ["delivered", "not-yet", "contradicted"];
 var SEVERITIES = Object.values(SEVERITY);
@@ -1169,11 +1167,11 @@ function reviewPrompt(o, title, decisions, evidence) {
     "done: a defect, or a claim its evidence does not back. nit: small, worth fixing, does not block. pre-existing: was",
     "already wrong before this part's work and is not caused by it; does not block.",
     "Empty when nothing is wrong. A remote edge case is not a finding; a matter of taste is at most a nit.",
-    "A line about what a person or system can do is delivered only by evidence of it working on a running stack:",
-    "an HTTP request and its response, the command and its console output, screenshots.",
-    "A line shown by test-runner output alone is not-yet: tests are assurance, not proof. The exception is a line",
-    "about the tests themselves (a flaky test fixed, a mutation score, coverage at a number), or a claim that something",
-    "is unchanged, which the tests that pin it show.",
+    "run: true when only the work running can show the line: what a person or system can do. Such a line is delivered",
+    "only by evidence of it working on a running stack: an HTTP request and its response, the command and its console",
+    "output, screenshots. Shown by test-runner output alone, it is not-yet: tests are assurance, not proof. false when",
+    "a document, a setting or the tests themselves show it: a guide section, a flaky test fixed, a mutation score, a",
+    "claim that something is unchanged, pinned by its tests.",
     "Judge this part only. A deferral to a later part counts only when the ask, a done-when line or a recorded decision",
     "below makes it. A deferral stated only in this part's own evidence is still a finding.",
     "",
@@ -1202,7 +1200,7 @@ ${raw(o.ask)}`,
 `);
 }
 function readReview(text3, o) {
-  const bad = (why) => ({ status: "unchecked", findings: [{ text: `${why}: ${text3.trim().slice(0, 200)}` }], lines: [], extras: [] });
+  const bad = (why) => ({ status: "unchecked", findings: [{ text: `${why}: ${text3.trim().slice(0, 200)}` }], lines: [], extras: [], runs: [] });
   let a;
   try {
     a = JSON.parse(text3.trim().replace(/^```(?:json)?\s*\n([\s\S]*)\n```$/, "$1"));
@@ -1210,7 +1208,7 @@ function readReview(text3, o) {
     return bad("the model's answer is not the JSON asked for");
   }
   const lines2 = a?.lines;
-  if (typeof a !== "object" || a === null || !Array.isArray(lines2) || !strings(a.extras) || !Array.isArray(a.findings) || !a.findings.every(finding) || !lines2.every((l) => typeof l === "object" && l !== null && typeof l.id === "string" && SAYS.includes(l.says) && (l.note === undefined || typeof l.note === "string")))
+  if (typeof a !== "object" || a === null || !Array.isArray(lines2) || !strings(a.extras) || !Array.isArray(a.findings) || !a.findings.every(finding) || !lines2.every((l) => typeof l === "object" && l !== null && typeof l.id === "string" && SAYS.includes(l.says) && (l.note === undefined || typeof l.note === "string") && (l.run === undefined || typeof l.run === "boolean")))
     return bad("the model's answer is not the JSON asked for");
   const unknown = lines2.find((l) => !o.lines.some((x) => x.id === l.id));
   if (unknown)
@@ -1225,7 +1223,8 @@ function readReview(text3, o) {
     status: findings2.length ? "findings" : "clean",
     findings: findings2,
     lines: lines2.map((l) => ({ id: l.id, says: l.says })),
-    extras: a.extras.filter((x) => x.trim())
+    extras: a.extras.filter((x) => x.trim()),
+    runs: lines2.filter((l) => l.run !== false).map((l) => l.id)
   };
 }
 
@@ -5053,7 +5052,8 @@ ${cutNote(sizes[i], read2[i].length)}` : read2[i],
         const parts2 = partsOf(records, on);
         const decisions = records.filter((r2) => r2.kind === "decision" && [raw(r2.about), ...r2.links].some((x) => parts2.has(x)));
         const a = await ports.model.ask(reviewPrompt(o, raw(title), decisions, texts));
-        const r = onEvidence(readReview(a.text, o), evidence2.map((e, i) => ({ e, text: read2[i] })), ports.proof ?? (() => "other"), o.lines.map((l) => ({ id: l.id, text: raw(l.text) })));
+        const { runs, ...said2 } = readReview(a.text, o);
+        const r = onEvidence(said2, evidence2.map((e, i) => ({ e, text: read2[i] })), ports.proof ?? (() => "other"), runs);
         v = { ...r, ...a.costUsd !== undefined && { costUsd: a.costUsd } };
       } catch (e) {
         v = unchecked2(e.message);
