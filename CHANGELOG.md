@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Agent levels, release fixes. `send finish` joins its parts on one line with `; ` and says where the goal works
+  (`the worktree <path> on branch <branch>`): handed to the parent to remove only when the work item is done, else it
+  stays with the goal. A page is built only by its own session: refused when the store holds work and none is the
+  session's, and, inside tmux, when the session is not the terminal session's name. Known ceiling: outside tmux the
+  host's session name is unknown, so an empty store can still claim another session's name; pages stay cooperative.
+  The orchestrate skill says to start sessions with `ade new` and to put the file-tool and `heavy` rules in every
+  subagent prompt.
 - The mod ships inside the loopkit plugin: `/plugin install loopkit@loopkit` gives the skills and the mod. An installed
   loopkit gets it with the release that carries it (`/plugin update loopkit@loopkit` then). An existing `loopkit-mod`
   install (now 0.2.0, a manifest only) loads nothing; move off it with `/plugin uninstall loopkit-mod@loopkit` and

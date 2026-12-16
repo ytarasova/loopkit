@@ -2,11 +2,11 @@
 import { expect, test } from "bun:test";
 import { runCommand } from "../../src/core/commands";
 import { unreadable, type Report } from "../../src/core/records";
-import { kit } from "../support/kit";
+import { kit, says } from "../support/kit";
 
 const PARENT = "loopkit-orchestrator";
 /** A kit whose transport records every send and answers `ok`; its code host answers `merged`. */
-const wired = (ok = true, merged: Awaited<ReturnType<NonNullable<Parameters<typeof kit>[0]>["merged"] & {}>> = { text: "merged: https://example.test/o/r/7 at abc1234; the worktree on branch kit/x is yours to remove" }) => {
+const wired = (ok = true, merged: Awaited<ReturnType<NonNullable<Parameters<typeof kit>[0]>["merged"] & {}>> = { text: "merged: https://example.test/o/r/7 at abc1234", place: "the worktree /w/x on branch kit/x" }) => {
   const sent: [string, string][] = [];
   const k = kit({ send: async (to, text) => (sent.push([to, text]), { ok, detail: ok ? "sent" : "ade: no session named loopkit-orchestrator" }), merged: async () => merged });
   return { ...k, sent };
@@ -74,13 +74,29 @@ test("UC4: a failed transport, or none set, exits 1 and the record says undelive
   }
 });
 
-test("UC5: send finish sends the merge (link, commit) and hands the worktree's branch to the parent", async () => {
+test("UC5: send finish sends the merge (link, commit) on one line; while the goal goes on, the place stays with it", async () => {
   const k = wired();
   await k.lk.newItem("a", ["b"], "goal-x", PARENT);
   expect((await runCommand(k.lk, ["send", "finish", "done"])).text).toContain("needs --merged");
   const out = await runCommand(k.lk, ["send", "finish", "done", "--merged", "7"]);
   expect(out.code).toBe(0);
-  expect(k.sent[0]![1]).toBe("[goal-x] finish: done\nmerged: https://example.test/o/r/7 at abc1234; the worktree on branch kit/x is yours to remove");
+  expect(k.sent[0]![1]).toBe("[goal-x] finish: done; merged: https://example.test/o/r/7 at abc1234; the worktree /w/x on branch kit/x stays with this goal: it goes on");
+  expect(k.sent[0]![1]).not.toContain("\n");
+  expect(k.sent[0]![1]).not.toContain("yours to remove");
+});
+
+test("UC5b: send finish from a done work item hands the place to the parent", async () => {
+  const k = wired();
+  await k.lk.newItem("a", ["b"], "goal-x", PARENT);
+  await k.person.approve((await k.lk.outcome()).id);
+  await k.lk.startIteration("the part");
+  k.files.set("a.md", "v1"); await k.lk.addEvidence("a.md");
+  k.world.answer = says({ d1: "delivered" });
+  await k.lk.closeIteration("done", "built");
+  await k.lk.closeIteration("done", "whole");
+  expect((await k.lk.state()).done).toBe(true);
+  expect((await runCommand(k.lk, ["send", "finish", "done", "--merged", "7"])).code).toBe(0);
+  expect(k.sent[0]![1]).toBe("[goal-x] finish: done; merged: https://example.test/o/r/7 at abc1234; the worktree /w/x on branch kit/x is yours to remove");
 });
 
 test("UC6: send finish on a pull request that is not merged, or with no code host, is refused and sends and records nothing", async () => {

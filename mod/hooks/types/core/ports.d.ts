@@ -120,6 +120,7 @@ export type Ports = {
     }>;
     merged?: (change: string) => Promise<{
         text: string;
+        place: string;
     } | {
         why: string;
     }>;
@@ -131,4 +132,5 @@ export type Ports = {
         html(page: Page): string;
     };
     session?: string;
+    host?: string;
 };

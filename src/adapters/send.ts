@@ -44,9 +44,13 @@ export const ghMerged = (proc: Proc): NonNullable<Ports["merged"]> => async pr =
     if (typeof commit !== "string" || !/^[0-9a-f]{7,64}$/.test(commit) || typeof v.url !== "string" || typeof v.headRefName !== "string")
       return { why: `gh pr view ${pr} gave no merge commit, link or branch` };
     // Only this goal's own pull request: one from its own branch, so a typo never hands the parent another goal's worktree.
-    const here = (await proc.run(["git", "rev-parse", "--abbrev-ref", "HEAD"])).stdout.trim();
+    const head = await proc.run(["git", "rev-parse", "--abbrev-ref", "HEAD"]), here = head.stdout.trim();
+    if (head.code !== 0 || !here) return { why: "git rev-parse --abbrev-ref HEAD did not name this worktree's branch" };
     if (v.headRefName !== here) return { why: `pull request ${pr} is from branch ${v.headRefName}, not this worktree's branch ${here || "(none)"}` };
-    return { text: `merged: ${v.url} at ${commit}; the worktree on branch ${v.headRefName} is yours to remove` };
+    // Where this goal works is the folder and branch it is in, never the pull request's head branch by name alone.
+    const top = await proc.run(["git", "rev-parse", "--show-toplevel"]);
+    if (top.code !== 0 || !top.stdout.trim()) return { why: "git rev-parse --show-toplevel did not name this worktree" };
+    return { text: `merged: ${v.url} at ${commit}`, place: `the worktree ${top.stdout.trim()} on branch ${here}` };
   } catch {
     return { why: `gh pr view ${pr} did not answer JSON` };
   }

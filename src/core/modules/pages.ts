@@ -53,8 +53,11 @@ export async function checkPage(ports: Ports, session: string): Promise<string[]
 export async function writePage(ports: Ports, session: string, published?: string): Promise<Page> {
   if (!ports.pages) throw new Error(PAGES.noFolder);
   if (ports.session !== undefined && ports.session !== session) throw new Error(PAGES.notThisSession(session, ports.session));
+  if (ports.host !== undefined && ports.host !== session) throw new Error(PAGES.notHost(session, ports.host));
   const { fresh, kept, own } = await freshPage(ports, session);
   if (!own.length && kept?.items.length) throw new Error(PAGES.notYours(session));
+  // A store that holds work, none of it this session's, is another session's: refuse (an empty store is a session with none of its own).
+  if (!own.length && (await ports.store.items()).length) throw new Error(PAGES.notOwnStore(session));
   const page = published === undefined ? fresh : { ...fresh, url: published, published: fresh.asOf };
   await ports.pages.write(page, ports.pages.html(page));
   return page;

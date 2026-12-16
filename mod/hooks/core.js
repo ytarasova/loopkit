@@ -833,6 +833,8 @@ var SEND = {
   noCodeHost: "send finish: no code host is wired here to read the change",
   notMerged: (why) => `send finish refused, nothing sent: ${why}`,
   unsafe: (why) => `send refused, nothing sent: the text ${why}`,
+  handedOff: (place) => `${place} is yours to remove`,
+  stays: (place) => `${place} stays with this goal: it goes on`,
   noTransport: 'no transport is set here: the CLI reads LOOPKIT_SEND, a JSON list of words such as ["ade","send"]',
   noDetail: "the transport did not say why",
   notKept: (held) => `the transport's answer ${held}; not kept`,
@@ -855,6 +857,8 @@ var PAGES = {
   unpublished: (s, published, asOf) => `page ${JSON.stringify(s)} was published ${published}, older than the page (${asOf}) by more than the lag; publish it and run loopkit page --published <url>`,
   noFolder: "no pages folder is wired here",
   notYours: (s) => `only a session rebuilds its own page; this store holds none of ${JSON.stringify(s)}'s work items`,
+  notOwnStore: (s) => `a page is built only by its own session, from a store holding its work, or by a session with no work items of its own in a store that holds none: this store holds work, none of it ${JSON.stringify(s)}'s`,
+  notHost: (s, host) => `only a session builds its own page; ${JSON.stringify(s)} is not the terminal session ${JSON.stringify(host)}`,
   notThisSession: (s, mine) => `only a session rebuilds its own page; ${JSON.stringify(s)} is not this session's (${JSON.stringify(mine)})`,
   notChild: (to) => `refused, nothing sent: ${JSON.stringify(to)} is not a child of this session; a correction goes to a child`,
   needsTo: (what) => `send ${what} needs --to <session>`,
@@ -3032,9 +3036,13 @@ async function writePage(ports, session, published) {
     throw new Error(PAGES.noFolder);
   if (ports.session !== undefined && ports.session !== session)
     throw new Error(PAGES.notThisSession(session, ports.session));
+  if (ports.host !== undefined && ports.host !== session)
+    throw new Error(PAGES.notHost(session, ports.host));
   const { fresh, kept, own } = await freshPage(ports, session);
   if (!own.length && kept?.items.length)
     throw new Error(PAGES.notYours(session));
+  if (!own.length && (await ports.store.items()).length)
+    throw new Error(PAGES.notOwnStore(session));
   const page = published === undefined ? fresh : { ...fresh, url: published, published: fresh.asOf };
   await ports.pages.write(page, ports.pages.html(page));
   return page;
@@ -3203,8 +3211,8 @@ read it, then approve this version: ${said(approveCommand(o.id))}`);
         const m = await ports.merged(opts.merged);
         if ("why" in m)
           throw new Error(SEND.notMerged(m.why));
-        body += `
-${m.text}`;
+        const read2 = await store.read(to), done2 = (await stateOf(ports, read2.records, read2.skipped)).done;
+        body += `; ${m.text}; ${(done2 ? SEND.handedOff : SEND.stays)(m.place)}`;
       }
       const message = `[${to}] ${what}: ${body}`, bad = unsafe(message);
       if (bad)

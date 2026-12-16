@@ -247,7 +247,9 @@ shows each merge with its finish, go-live and signal, or "not live yet" / "no si
 
 *Trust.* Pages are cooperative, not authenticated. A page speaks only for its own session, but any process that can write
 the pages folder or claim a session (`--session`, `LOOPKIT_SESSION`) can write one. The check catches pages that are
-missing or behind, not forged ones.
+missing or behind, not forged ones. Inside tmux, loopkit builds a page only for the terminal session it runs in
+(`tmux display-message -p '#S'`), and never for a session whose work the store does not hold. Known ceiling: outside
+tmux the host's session name is unknown, so an empty store can still claim another session's name.
 
 *The model rule.* `loopkit plan --check <master plan file>` exits 1, naming each build step (a numbered step under
 `**Steps**`) whose `Model:` is opus or fable, unless the step is a design, review, diagnosis or orchestration. Opus and

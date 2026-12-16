@@ -95,7 +95,11 @@ L3 push and each sweep, and publish the HTML as the tracking page with `loopkit 
 3. Dispatch each new piece of work as a loopkit goal (the goal, its master plan, its progress file with its tracking
    page, as write-goal describes them; its scripts are unavailable in 0.15, so the files are written by hand) in its own
    worktree session, with you as its parent (`--parent <your session name>`). A new worktree
-   may stop at the agent's folder-trust prompt: that is the owner's to answer; tell L1.
+   may stop at the agent's folder-trust prompt: that is the owner's to answer; tell L1. Start every session with
+   `ade new`, which runs `claude --dangerously-skip-permissions` through `ADE_AGENT`; never start one without it.
+   Every subagent prompt carries two rules: files are read and changed with the Read, Edit and Write tools only, never
+   `sed -i`, python or node file writes, heredocs, `>`, `>>` or `tee` into files (Bash runs programs); and heavy checks
+   run one at a time machine-wide as `heavy <who> <command...>`.
 4. A goal's brief answers six things: the goal, and how done is checked by something outside the implementer;
    observability; data security; access control, with a test that a refused caller is refused; audit; the check after
    deploy. A gap is stated with its reason.

@@ -2,7 +2,7 @@
 
 Tracking: https://claude.ai/artifact/BBVuFsrT3Lc7uUTmbotEu3 (slug 5272a299-b6d3-4866-82e2-b4c78bf12bb6)
 
-**Now (2026-12-16 23:35 UTC, as of; last event: release fix step dispatched):** plan 1 merged, live, signal Success. Plan 2 merged: PR #48 at `b76a301` (23:17:52 UTC), live on `main`, signal read 23:31 UTC: **Success**, confirmed by the parent. This goal's page is in the shared pages folder (item `agent-levels`). Branch `kit/agent-levels-release` off `main`. In flight: one sonnet step from `2026-12-16-agent-levels-release-fixes.md` (finish separator, finish hand-off naming the worktree and keeping it while the goal goes on, a page built while claiming another session, two `skills/orchestrate` lines). **Next step:** (1) verify that step, commit, PR, fresh review, CI, merge, its chain. (2) The release from 0.15.1 once #51 (`kit-levels-mod`, 0.15.1) merges: haiku step, bump root `.claude-plugin/plugin.json` and `package.json`, CHANGELOG section from Unreleased (keep #48's 3 bullets out of 0.15.1), tag, GitHub release; through a PR under the merge rule, heavy checks via `heavy kit-agent-levels <cmd>`. (3) Plan 3 parts kept here (out-of-date page hook, status-line page items, the close gate for a merge with no go-live/signal) and follow-up F1, on sonnet from a written design.
+**Now (2026-12-16 23:35 UTC, as of; last event: release fix step dispatched):** plan 1 merged, live, signal Success. Plan 2 merged: PR #48 at `b76a301` (23:17:52 UTC), live on `main`, signal read 23:31 UTC: **Success**, confirmed by the parent. This goal's page is in the shared pages folder (item `agent-levels`). Branch `kit/agent-levels-release` off `main`. In flight: one sonnet step from `2026-12-16-agent-levels-release-fixes.md` (finish separator, finish hand-off naming the worktree and keeping it while the goal goes on, a page built while claiming another session, two `skills/orchestrate` lines). **Next step:** (1) verify that step, commit, PR, fresh review, CI, merge, its chain. (2) Released: `v0.15.1` tagged on #51's merge commit `fef475f337295e78eb8282c3e55bf65caeb860d7` (root plugin 0.15.1, CHANGELOG 0.15.1 holding plans 1 and 2 and the mod fold), GitHub release "loopkit 0.15.1", Latest, 2026-12-16 23:39:37 UTC: https://github.com/ytarasova/loopkit/releases/tag/v0.15.1. The release-branch fixes go out as 0.15.2: bump root `.claude-plugin/plugin.json` and `package.json`, CHANGELOG 0.15.2, tag, GitHub release; through a PR under the merge rule (haiku step), heavy checks via `heavy kit-agent-levels <cmd>`. (3) Plan 3 parts kept here (out-of-date page hook, status-line page items, the close gate for a merge with no go-live/signal) and follow-up F1, on sonnet from a written design.
 
 ## Resume here (for a fresh context)
 
@@ -39,10 +39,10 @@ Tracking: https://claude.ai/artifact/BBVuFsrT3Lc7uUTmbotEu3 (slug 5272a299-b6d3-
   `~/.zshenv`); never start one without it.
 - Files are read and changed with the Read, Edit and Write tools only: never `sed -i`, python or node file writes,
   heredocs, `>`, `>>` or `tee` into files. Bash runs programs. Every subagent prompt carries this rule and the heavy rule.
-- Heavy checks, machine-wide, one at a time (full suites, tsc, eslint, mutation, builds, e2e): run them as
-  `heavy <who> <command...>` (`~/.local/bin/heavy`; `heavy status` shows the holder), e.g. `heavy kit-agent-levels
-  bun run check`. Never mkdir the lock by hand. One test file or a few-file lint needs no lock. Every subagent prompt
-  carries this rule.
+- Heavy checks (changed 2026-12-16 23:45 UTC): loopkit's checks are not heavy: bun tsc, bun tests, `build:mod`,
+  python tests and mutant batches run directly, without `heavy`. `heavy <who> <command...>` stays for Ark only
+  (typed-lint, eslint, monorepo tsc, pre-queue, e2e). Never mkdir the lock by hand. Every subagent prompt carries this
+  rule.
 - Merges: any PR, a constitution or `CLAUDE.md` change included, merges when CI is green, a fresh-context review is
   clean, no conflict, no open finding at its head, and the evidence is in the PR; it waits on the owner only when the
   evidence is insufficient, naming what is missing.

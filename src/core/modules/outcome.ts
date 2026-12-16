@@ -3,6 +3,7 @@ import { changed, current, firstLines, itemId, requirePerson, show, slug } from 
 import { append, CHANGE, OF_MERGE, NAME, parentOf, REPORT_REF, REPORTS, SCHEMA, UP, subjectOf, USD_MAX, type Decision, type Iteration, type LkRecord, type Outcome, type Report, type Usage } from "../records";
 import { acceptBlueprint, approveCommand, PAGES, PARENT, said, SEND, SUBJECT } from "../words";
 import { pageNameOf } from "../page";
+import { stateOf } from "../now";
 import { checkPage, writePage } from "./pages";
 import { listed } from "./listed";
 import { again, raw, type Unsaid } from "../said";
@@ -134,7 +135,8 @@ export function outcomeOps(h: Here): Pick<Loopkit, "newItem" | "outcome" | "appr
         if (!ports.merged) throw new Error(SEND.noCodeHost);
         const m = await ports.merged(opts.merged!);
         if ("why" in m) throw new Error(SEND.notMerged(m.why));
-        body += `\n${m.text}`;
+        const read = await store.read(to), done = (await stateOf(ports, read.records, read.skipped)).done;
+        body += `; ${m.text}; ${(done ? SEND.handedOff : SEND.stays)(m.place)}`;
       }
       const message = `[${to}] ${what}: ${body}`, bad = unsafe(message);
       if (bad) throw new Error(SEND.unsafe(bad));

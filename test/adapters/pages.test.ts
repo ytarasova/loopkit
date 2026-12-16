@@ -4,8 +4,9 @@ import { existsSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } fr
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { bunProc } from "../../src/adapters/proc-bun";
-import { pageHtml, pagesFrom } from "../../src/adapters/pages";
+import { hostSession, pageHtml, pagesFrom } from "../../src/adapters/pages";
 import type { Page } from "../../src/core/page";
+import type { Proc } from "../../src/core/ports";
 import { removeTempRepos, tempRepo } from "../support/repo";
 
 afterAll(removeTempRepos);
@@ -39,7 +40,7 @@ test("pages: the HTML escapes every text and links only https evidence", () => {
 test("cli: loopkit page builds L2 and two L3 pages in the shared folder; page --check passes, and fails with a child's page removed", async () => {
   const repo = await tempRepo(), dir = realpathSync(mkdtempSync(join(tmpdir(), "loopkit-pages-")));
   const cli = (args: string[], env: Record<string, string> = {}) => {
-    const r = Bun.spawnSync(["bun", resolve("src/cli.ts"), ...args], { cwd: repo.cwd, env: { ...process.env, CLAUDECODE: "1", LOOPKIT_PAGES: dir, ...env }, stdin: "ignore" });
+    const r = Bun.spawnSync(["bun", resolve("src/cli.ts"), ...args], { cwd: repo.cwd, env: { ...process.env, CLAUDECODE: "1", TMUX: "", LOOPKIT_PAGES: dir, ...env }, stdin: "ignore" });
     return { code: r.exitCode, out: r.stdout.toString() + r.stderr.toString() };
   };
   expect(cli(["item", "new", "--ask", "orchestrate", "--done", "x", "--id", "l2", "--parent", "chief"], { LOOPKIT_SESSION: "orch" }).code).toBe(0);
@@ -69,6 +70,16 @@ test("pages: a page with a malformed entry is left out", async () => {
   await pages.write(page("badLast", { last: { kind: "work", at: 5 } as never }), "");
   await pages.write(page("goodLast", { last: { kind: "work", at: "2026-12-01T00:00:00Z", ref: "r" }, url: "https://x.test/a", published: "2026-12-01T00:00:00Z" }), "");
   expect((await pages.read()).map(p => p.session).sort()).toEqual(["good", "goodLast"]);
+});
+
+test("hostSession: the tmux session name when TMUX is set, through argv; nothing when it is unset, fails or prints nothing", async () => {
+  const seen: string[][] = [];
+  const proc = (code: number, stdout: string): Proc => ({ run: async argv => (seen.push(argv), { code, stdout, stderr: "", timedOut: false }) });
+  expect(await hostSession({ TMUX: "/tmp/x,1,0" }, proc(0, "goal-a\n"))).toBe("goal-a");
+  expect(seen).toEqual([["tmux", "display-message", "-p", "#S"]]);
+  expect(await hostSession({}, proc(0, "goal-a\n"))).toBeUndefined();
+  expect(await hostSession({ TMUX: "x" }, proc(1, "goal-a\n"))).toBeUndefined();
+  expect(await hostSession({ TMUX: "x" }, proc(0, "\n"))).toBeUndefined();
 });
 
 test("pages: no git repository and no LOOPKIT_PAGES is an error that says so", async () => {

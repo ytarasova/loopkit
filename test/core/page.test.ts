@@ -19,7 +19,7 @@ const folder = () => {
 async function hierarchy(deliver = () => true) {
   const f = folder(), sent: [string, string][] = [];
   const k = kit({ pages: f.pages, send: async (to, text) => (sent.push([to, text]), { ok: deliver(), detail: "" }),
-    merged: async () => ({ text: "merged: https://example.test/7 at abc1234; the worktree on branch kit/a is yours to remove" }) });
+    merged: async () => ({ text: "merged: https://example.test/7 at abc1234", place: "the worktree /w/a on branch kit/a" }) });
   await k.lk.newItem("supervise every L2", ["each L2 page is current"], "l1", undefined, "chief");
   await k.lk.newItem("orchestrate the repo", ["each goal page is current"], "l2", "chief", "orch");
   await k.lk.newItem("goal a", ["a ships"], "a", "orch", "goal-a");
@@ -236,7 +236,7 @@ test("a failing page write after a send still records the report, and the output
 
 test("only a session rebuilds its own page: a store with none of its items will not build it over a kept page with some", async () => {
   const h = await hierarchy();
-  await expect(h.lk.page({ session: "somebody-else" })).resolves.toBeDefined();   // no kept page: builds an empty one
+  await expect(h.lk.page({ session: "somebody-else" })).rejects.toThrow("only by its own session");   // the store holds work, none of it theirs
   await expect(h.lk.page({ session: "goal-a" })).resolves.toBeDefined();
   const k = kit({ pages: h.pages });
   await expect(k.lk.page({ session: "goal-a" })).rejects.toThrow("only a session rebuilds its own page");
@@ -298,4 +298,19 @@ test("round 3: an ack goes to the session named by the answered id's page, and o
   // orch's page no longer holds it: refused, though goal-b's copy remains.
   orch.sent = []; h.files.set("orch", orch);
   expect((await runCommand(a, ["send", "ack", "ok", "--answers", "orch/l2/1.r1"])).text).toContain("names no report sent to this session");
+});
+
+test("a page is built only by its own session: a store holding only another session's work refuses; an empty store builds", async () => {
+  const f = folder(), k = kit({ pages: f.pages, session: "orch" });
+  await k.lk.newItem("goal a", ["a ships"], "a", "orch", "goal-a");
+  await expect(k.lk.page({ session: "orch" })).rejects.toThrow("only by its own session");
+  const empty = kit({ pages: folder().pages, session: "orch" });   // an L2 with no work items of its own
+  expect((await empty.lk.page({ session: "orch" })).page.session).toBe("orch");
+});
+
+test("a host that knows its terminal session builds only that session's page, whatever the store holds", async () => {
+  const wrong = kit({ pages: folder().pages, session: "orch", host: "goal-a" });
+  await expect(wrong.lk.page({ session: "orch" })).rejects.toThrow('is not the terminal session "goal-a"');
+  const right = kit({ pages: folder().pages, session: "orch", host: "orch" });
+  expect((await right.lk.page({ session: "orch" })).page.session).toBe("orch");
 });
