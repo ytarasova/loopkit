@@ -242,7 +242,7 @@ repo's refs can write them.
 **Not in 0.15.** Sync of records between machines beyond a push, comments as input, posting to CI, a check that
 delivers a line by itself, styles a repo adds under `.loopkit/styles/`, and a style's guidance in the brief. The five skills above still
 name the removed Python scripts and wait for the toolkit rewrite (iteration 2). The mod's own tests run with
-`claude plugin test` in `mod/`, not in CI.
+`bun run test:mod`, not in CI.
 
 ## Git AI integration
 
