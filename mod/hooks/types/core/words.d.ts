@@ -383,6 +383,29 @@ export declare const SEND: {
     readonly notKept: (held: string) => string;
     readonly undelivered: "not delivered; recorded as undelivered";
 };
+/** A session's page, and why its check fails. */
+export declare const PAGES: {
+    readonly done: "done";
+    readonly needsYou: "needs you";
+    readonly findings: "findings";
+    readonly working: "working";
+    readonly noPage: (s: string) => string;
+    readonly missing: (s: string, child: string) => string;
+    readonly nowhere: (s: string, child: string) => string;
+    readonly stale: (s: string, asOf: string, e: {
+        kind: string;
+        at: string;
+        ref: string;
+    }) => string;
+    readonly unpublished: (s: string, published: string, asOf: string) => string;
+    readonly noFolder: "no pages folder is wired here";
+    readonly noSession: "this work item has no session to name its page: item new --session <name>, or loopkit decide session <name> --why <text>";
+    readonly notChild: (to: string) => string;
+    readonly needsTo: (what: string) => string;
+    readonly needsAnswers: "send ack needs --answers <page>/<path>: the report it answers";
+    readonly answersNothing: (ref: string) => string;
+    readonly blocked: (why: string[]) => string;
+};
 /** The parent and the last report, as the brief and the report show them. */
 export declare const PARENT: {
     parent: string;

@@ -323,7 +323,7 @@ export const reportedAs = (r: { what: string; to: Said; delivered: boolean; why?
   `${r.what} to ${quoted(r.to)}: ${r.delivered ? "delivered" : `undelivered${r.why === undefined ? "" : `: ${quoted(r.why)}`}`}`;
 /** What loopkit send says when it refuses, and what it sends at a finish. */
 export const SEND = {
-  kinds: (w: string) => `send takes blocker, decision or finish, not ${w}`,
+  kinds: (w: string) => `send takes blocker, decision, finish, correction, feedback or ack, not ${w}`,
   badName: (n: string) => `refused: ${JSON.stringify(n)} is not a session name: letters, digits, spaces and - ' . _, at most 64, starting with a letter or digit`,
   notParent: (to: string, parent: string) => `refused, nothing sent: ${JSON.stringify(to)} is not this work item's parent; a report goes to its parent, ${parent}, alone (loopkit decide parent <session> --why <text> moves it)`,
   empty: "send needs a text",
@@ -335,6 +335,24 @@ export const SEND = {
   noDetail: "the transport did not say why",
   notKept: (held: string) => `the transport's answer ${held}; not kept`,
   undelivered: "not delivered; recorded as undelivered",
+} as const;
+/** A session's page, and why its check fails. */
+export const PAGES = {
+  done: "done", needsYou: "needs you", findings: "findings", working: "working",
+  noPage: (s: string) => `page ${JSON.stringify(s)} is missing: build it with loopkit page`,
+  missing: (s: string, child: string) => `page ${JSON.stringify(s)} does not list its child ${JSON.stringify(child)}: rebuild it with loopkit page`,
+  nowhere: (s: string, child: string) => `page ${JSON.stringify(s)} links its child ${JSON.stringify(child)}, which has no page`,
+  stale: (s: string, asOf: string, e: { kind: string; at: string; ref: string }) =>
+    `page ${JSON.stringify(s)} is stale: as of ${asOf}, but ${e.kind} ${e.ref} at ${e.at} is newer by more than the lag; rebuild it with loopkit page`,
+  unpublished: (s: string, published: string, asOf: string) =>
+    `page ${JSON.stringify(s)} was published ${published}, older than the page (${asOf}) by more than the lag; publish it and run loopkit page --published <url>`,
+  noFolder: "no pages folder is wired here",
+  noSession: "this work item has no session to name its page: item new --session <name>, or loopkit decide session <name> --why <text>",
+  notChild: (to: string) => `refused, nothing sent: ${JSON.stringify(to)} is not a child of this session; a correction goes to a child`,
+  needsTo: (what: string) => `send ${what} needs --to <session>`,
+  needsAnswers: "send ack needs --answers <page>/<path>: the report it answers",
+  answersNothing: (ref: string) => `refused, nothing sent: ${JSON.stringify(ref)} names no report sent to this session`,
+  blocked: (why: string[]) => `refused, nothing sent: ${why.join("; ")}`,
 } as const;
 /** The parent and the last report, as the brief and the report show them. */
 export const PARENT = { parent: "parent", last: "last report", none: "no parent: set one with loopkit decide parent <session> --why <text>", never: "none sent" };

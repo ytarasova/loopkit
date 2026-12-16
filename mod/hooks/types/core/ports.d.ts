@@ -3,6 +3,7 @@ import type { Finding, Module } from "./module";
 import type { Style } from "./style";
 import type { Evidence, Judgement, LkRecord, Writer } from "./records";
 import type { View } from "./view";
+import type { Page } from "./page";
 import type { Unsaid } from "./said";
 export type ProcResult = {
     code: number;
@@ -121,4 +122,12 @@ export type Ports = {
     } | {
         why: string;
     }>;
+    pages?: {
+        read(): Promise<Page[]>;
+        write(page: Page, html: string): Promise<void>;
+        worked(): Promise<string | undefined>;
+        lagMs: number;
+        html(page: Page): string;
+    };
+    session?: string;
 };

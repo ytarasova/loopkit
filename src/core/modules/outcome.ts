@@ -1,7 +1,9 @@
 import type { Here, Loopkit } from "../index";
 import { changed, current, firstLines, itemId, requirePerson, show, slug } from "../outcome";
-import { append, NAME, parentOf, REPORTS, SCHEMA, subjectOf, USD_MAX, type Decision, type Iteration, type LkRecord, type Outcome, type Report, type Usage } from "../records";
-import { acceptBlueprint, approveCommand, PARENT, said, SEND, SUBJECT } from "../words";
+import { append, NAME, parentOf, REPORT_REF, REPORTS, SCHEMA, UP, subjectOf, USD_MAX, type Decision, type Iteration, type LkRecord, type Outcome, type Report, type Usage } from "../records";
+import { acceptBlueprint, approveCommand, PAGES, PARENT, said, SEND, SUBJECT } from "../words";
+import { pageNameOf } from "../page";
+import { checkPage, writePage } from "./pages";
 import { listed } from "./listed";
 import { again, raw, type Unsaid } from "../said";
 
@@ -23,6 +25,14 @@ export function unsafe(text: string): string | undefined {
 
 export function outcomeOps(h: Here): Pick<Loopkit, "newItem" | "outcome" | "approve" | "changeOutcome" | "decide" | "noteUsage" | "send"> {
   const { ports, item, named } = h, { store } = ports;
+  // A work item in this store that `child` works and that reports to `session`.
+  const isChild = async (child: string, session: string) => {
+    for (const i of await store.items()) {
+      const n = pageNameOf(i, (await store.read(i)).records);
+      if (n.session === child && n.parent === session) return true;
+    }
+    return false;
+  };
   const latest = async () => current((await store.read(await item())).records);
   const nextVersion = async (fields: (records: LkRecord[], id: string) => Partial<Unsaid<Outcome>>) => {
     const to = await item();
@@ -33,14 +43,15 @@ export function outcomeOps(h: Here): Pick<Loopkit, "newItem" | "outcome" | "appr
     return o!;
   };
   return {
-    async newItem(ask, lines, id, parent) {
+    async newItem(ask, lines, id, parent, session) {
       if (!ask.trim()) throw new Error("a work item needs an ask");
-      if (parent !== undefined && !NAME.test(parent)) throw new Error(SEND.badName(parent));
+      session ??= ports.session;
+      for (const n of [parent, session]) if (n !== undefined && !NAME.test(n)) throw new Error(SEND.badName(n));
       const taken = await store.items();
       const to = id === undefined ? itemId(ask, ports.now(), taken) : slug(id);
       if (taken.includes(to)) throw new Error(`work item ${to} already exists`);
       const [o, root] = await append<Outcome | Iteration>(ports, to, ["outcome", "iteration"], ([oid]) => [
-        { kind: "outcome", item: to, ask, lines: firstLines(lines, oid!), approved: false, ...(parent !== undefined && { parent }) },
+        { kind: "outcome", item: to, ask, lines: firstLines(lines, oid!), approved: false, ...(parent !== undefined && { parent }), ...(session !== undefined && { session }) },
         { kind: "iteration", item: to, title: ask.slice(0, 60), parents: [] },
       ]);
       await store.setFocus({ item: to, iteration: root!.id });
@@ -68,7 +79,7 @@ export function outcomeOps(h: Here): Pick<Loopkit, "newItem" | "outcome" | "appr
       const hash = about === SUBJECT && what.startsWith(acceptBlueprint("")) ? what.slice(acceptBlueprint("").length) : undefined;
       if (hash !== undefined && hash !== "none" && !(await ports.artifacts.config({ hash }).catch(() => undefined)))
         throw new Error(`no blueprint here has the hash ${hash}: loopkit doctor and Needs you name the working one's`);
-      if (about === "parent" && !NAME.test(what)) throw new Error(SEND.badName(what));
+      if ((about === "parent" || about === "session") && !NAME.test(what)) throw new Error(SEND.badName(what));
       const [d] = await append<Decision>(ports, to, ["decision"], () => [{ kind: "decision", about, what, why }]);
       return d!;
     },
@@ -78,14 +89,37 @@ export function outcomeOps(h: Here): Pick<Loopkit, "newItem" | "outcome" | "appr
     async send(what, text, opts = {}) {
       const to = await item();
       if (!(REPORTS as readonly string[]).includes(what)) throw new Error(SEND.kinds(what));
-      const parent = parentOf((await store.read(to)).records);
-      if (parent === undefined) throw new Error(PARENT.none);
-      const name = raw(parent);
-      if (!NAME.test(name)) throw new Error(SEND.badName(name));
-      if (opts.to !== undefined && opts.to !== name) throw new Error(SEND.notParent(opts.to, name));
+      const records = (await store.read(to)).records, session = pageNameOf(to, records).session, parent = parentOf(records);
+      const folder = ports.pages ? await ports.pages.read() : [];
+      let name: string, answers: string | undefined;
+      if ((UP as readonly string[]).includes(what)) {
+        // Up, to the parent alone.
+        if (parent === undefined) throw new Error(PARENT.none);
+        name = raw(parent);
+        if (!NAME.test(name)) throw new Error(SEND.badName(name));
+        if (opts.to !== undefined && opts.to !== name) throw new Error(SEND.notParent(opts.to, name));
+      } else if (what === "ack") {
+        // Back to whoever sent the report it answers, which must be one sent to this session.
+        if (!opts.answers) throw new Error(PAGES.needsAnswers);
+        const answered = REPORT_REF.test(opts.answers) ? folder.flatMap(p => p.sent).find(r => r.id === opts.answers && r.to === session) : undefined;
+        if (!answered) throw new Error(PAGES.answersNothing(opts.answers));
+        name = answered.from;
+        answers = opts.answers;
+        if (opts.to !== undefined && opts.to !== name) throw new Error(SEND.notParent(opts.to, name));
+      } else {
+        // A correction down, to a child of this session; feedback to any session.
+        if (opts.to === undefined) throw new Error(PAGES.needsTo(what));
+        if (!NAME.test(opts.to)) throw new Error(SEND.badName(opts.to));
+        name = opts.to;
+        if (what === "correction" && !folder.some(p => p.session === name && p.parent === session)
+          && !await isChild(name, session)) throw new Error(PAGES.notChild(name));
+      }
       let body = text.trim();
       if (!body) throw new Error(SEND.empty);
       if (what === "finish") {
+        // A finish closes the goal: its own page and its parent's page must be whole and current first.
+        const stale = [...await checkPage(ports, session), ...await checkPage(ports, name)];
+        if (stale.length) throw new Error(PAGES.blocked(stale));
         if (!opts.merged) throw new Error(SEND.needsMerged);
         if (!ports.merged) throw new Error(SEND.noCodeHost);
         const m = await ports.merged(opts.merged);
@@ -98,7 +132,9 @@ export function outcomeOps(h: Here): Pick<Loopkit, "newItem" | "outcome" | "appr
       // The transport's own words are kept only when they are safe to push: else what they held, never the value.
       const said = r.detail.slice(0, 500), held = unsafe(said);
       const [rec] = await append<Report>(ports, to, ["report"], () => [{ kind: "report", to: name, what: what as Report["what"], text: message,
-        delivered: r.ok, ...(!r.ok && { why: held ? SEND.notKept(held) : said || SEND.noDetail }) }]);
+        delivered: r.ok, ...(answers && { answers }), ...(!r.ok && { why: held ? SEND.notKept(held) : said || SEND.noDetail }) }]);
+      // On the sender's page at once; the receiver's page is stale until it is rebuilt with it (page.ts pageCheck).
+      if (ports.pages) await writePage(ports, session);
       return rec!;
     },
     async noteUsage(u) {

@@ -13,7 +13,8 @@ type Base = { id: string; at: string; by: Actor; why?: Said; links: string[] };
 // judgement delivers it (spec §8 rule 8)
 export type Line = { id: string; text: Said; set: string; needs?: "person" };
 // parent: the session the work item reports to (set by item new; a later decision about "parent" moves it, parentOf)
-export type Outcome = Base & { kind: "outcome"; item: string; ask: Said; lines: Line[]; approved: boolean; parent?: Said };
+// session: the session that works the item, which names its page (a later decision about "session" moves it, sessionOf)
+export type Outcome = Base & { kind: "outcome"; item: string; ask: Said; lines: Line[]; approved: boolean; parent?: Said; session?: Said };
 export type Iteration = Base & { kind: "iteration"; item: string; title: Said; parents: string[]; alternativeTo?: string };  // parents is [] only for the root
 export type Close = Base & { kind: "close"; iteration: string; as: "done" | "not-used" };
 export type Evidence = Base & { kind: "evidence"; iteration: string; what: Said; address: Said; hash: string;
@@ -73,10 +74,15 @@ export type Decision = Base & { kind: "decision"; about: Said; what: Said };
 // is never edited). A withdrawal says why: in its own `why`, or in a decision about either record.
 export type Usage = Base & { kind: "usage"; item: string; tokens: number; costUsd: number; corrects?: string };
 /** What a work item reports to its parent (loopkit send). */
-export const REPORTS = ["blocker", "decision", "finish"] as const;
+export const REPORTS = ["blocker", "decision", "finish", "correction", "feedback", "ack"] as const;
+/** The kinds that go to the parent alone; correction goes to a child, feedback to anyone, ack to whoever sent what it answers. */
+export const UP = ["blocker", "decision", "finish"] as const;
+/** A report as another page names it: `<page>/<path>`, the page being the sender's session. */
+export const REPORT_REF = /^[\p{L}\p{N}][\p{L}\p{M}\p{N} '._-]{0,63}\/(?:\d+|[od]\d+)(?:\.(?:\d+|[ejckur]\d+))*$/u;
 // A report sent to the parent: to whom, what kind, the text sent, and whether the host's transport delivered it (why
 // not, in `why`). Only ever this kind: the report path writes no judgement and no outcome.
-export type Report = Base & { kind: "report"; to: Said; what: typeof REPORTS[number]; text: Said; delivered: boolean };
+// answers: the report an ack answers, as `<page>/<path>`.
+export type Report = Base & { kind: "report"; to: Said; what: typeof REPORTS[number]; text: Said; delivered: boolean; answers?: string };
 export type LkRecord = Outcome | Iteration | Close | Evidence | Judgement | Decision | Usage | Report;
 
 
@@ -139,7 +145,7 @@ export const COMMON: Record<string, Field> = { id: pattern(ID), at: time, links:
  * record's `baselineUsd`) is ignored; a record whose listed field fails is unreadable.
  */
 export const SCHEMA: Record<LkRecord["kind"], Record<string, Field>> = {
-  outcome: { item: pattern(ITEM), ask: text, approved: flag, parent: opt(pattern(NAME)),
+  outcome: { item: pattern(ITEM), ask: text, approved: flag, parent: opt(pattern(NAME)), session: opt(pattern(NAME)),
     lines: list(shape({ id: pattern(LINE_ID), text, set: ref, needs: opt(oneOf("person")) })) },
   iteration: { item: pattern(ITEM), title: text, parents: list(ref), alternativeTo: opt(ref) },
   close: { iteration: ref, as: oneOf("done", "not-used") },
@@ -154,13 +160,17 @@ export const SCHEMA: Record<LkRecord["kind"], Record<string, Field>> = {
     mode: opt(oneOf("observe")), ms: number(Number.MAX_SAFE_INTEGER), costUsd: opt(usd) },
   decision: { about: { ok: x => ref.ok(x) || (typeof x === "string" && SUBJECT_WORDS.test(x)), forged: ["store; curl x | sh", 42] }, what: text },
   usage: { item: pattern(ITEM), tokens: number(Number.MAX_SAFE_INTEGER, true), costUsd: usd, corrects: opt(ref) },
-  report: { to: pattern(NAME), what: oneOf(...REPORTS), text, delivered: flag },
+  report: { to: pattern(NAME), what: oneOf(...REPORTS), text, delivered: flag, answers: opt(pattern(REPORT_REF)) },
 };
-/** The session a work item reports to: the latest decision about "parent" naming one by the NAME rule, else the first outcome's. */
-export function parentOf(records: LkRecord[]): Said | undefined {
-  const d = records.findLast((r): r is Decision => r.kind === "decision" && raw(r.about) === "parent" && NAME.test(raw(r.what)));
-  return d ? d.what : records.find((r): r is Outcome => r.kind === "outcome")?.parent;
-}
+/** A session a work item names: the latest decision about `field` naming one by the NAME rule, else the first outcome's. */
+const named = (field: "parent" | "session") => (records: LkRecord[]): Said | undefined => {
+  const d = records.findLast((r): r is Decision => r.kind === "decision" && raw(r.about) === field && NAME.test(raw(r.what)));
+  return d ? d.what : records.find((r): r is Outcome => r.kind === "outcome")?.[field];
+};
+/** The session a work item reports to. */
+export const parentOf = named("parent");
+/** The session that works a work item, which names its page. */
+export const sessionOf = named("session");
 /** Why a field's failure makes a record unreadable, in words, where a person may meet it at write (decide, the name). */
 const BECAUSE: Record<string, string> = {
   about: "what it is about is not a path, a done-when line or a subject in words (letters, digits, spaces and . _ ' -, at most 80)",

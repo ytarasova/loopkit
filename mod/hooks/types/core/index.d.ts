@@ -5,10 +5,11 @@ import { type Doctor } from "./connectors";
 import { type Delivery } from "./deliver";
 import type { Fired } from "./module";
 import type { Change } from "./outcome";
+import { type Page } from "./page";
 import type { Focus, Ports } from "./ports";
 import type { Close, Decision, Evidence, Iteration, Judgement, LkRecord, Outcome, Report } from "./records";
 export type Loopkit = {
-    newItem(ask: string, lines: string[], id?: string, parent?: string): Promise<Outcome>;
+    newItem(ask: string, lines: string[], id?: string, parent?: string, session?: string): Promise<Outcome>;
     outcome(): Promise<Outcome>;
     approve(version?: string): Promise<Outcome>;
     changeOutcome(change: Change, why: string, decision?: string): Promise<Outcome>;
@@ -16,7 +17,16 @@ export type Loopkit = {
     send(what: string, text: string, opts?: {
         to?: string;
         merged?: string;
+        answers?: string;
     }): Promise<Report>;
+    page(opts?: {
+        session?: string;
+        published?: string;
+    }): Promise<{
+        page: Page;
+        failures: string[];
+    }>;
+    pageCheck(session?: string): Promise<string[]>;
     focus(f?: Focus): Promise<Focus>;
     at(f: Focus): Loopkit;
     startIteration(title: string, opts?: {

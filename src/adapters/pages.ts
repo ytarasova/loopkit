@@ -1,0 +1,77 @@
+// The pages folder: every session's page, `<session>.json` (what a parent reads) and `<session>.html` (what a person
+// reads), shared by the sessions of a hierarchy (core/ports.ts pages). Local; never pushed: pages hold record text.
+import type { Page, PageReport } from "../core/page";
+import type { Ports, Proc } from "../core/ports";
+import { NAME } from "../core/records";
+
+/** How far a page may trail what it reflects, by default: 30 minutes. */
+export const LAG_MINUTES = 30;
+/** A page file's name: the session, with every character but letters, digits, `.`, `_` and `-` encoded. */
+const fileOf = (session: string) => encodeURIComponent(session).replace(/'/g, "%27");
+const esc = (s: string) => s.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const link = (s: string) => /^https:\/\/\S+$/.test(s) ? `<a href="${esc(s)}">${esc(s)}</a>` : `<code>${esc(s)}</code>`;
+
+/** One page as a person reads it: its as-of and last event, its own items, its children, what it sent and received. */
+export function pageHtml(p: Page): string {
+  const table = (head: string[], rows: string[][]) => rows.length
+    ? `<table><tr>${head.map(h => `<th>${h}</th>`).join("")}</tr>${rows.map(r => `<tr>${r.map(c => `<td>${c}</td>`).join("")}</tr>`).join("")}</table>` : "<p>none</p>";
+  const items = (is: Page["items"]) => is.map(i => [esc(i.item), esc(i.ask), `${i.delivered}/${i.total}`, esc(i.status), esc(i.eta ?? ""), i.evidence.map(link).join("<br>")]);
+  const reports = (rs: PageReport[], who: (r: PageReport) => string) => rs.map(r => [esc(r.at), esc(r.what), esc(who(r)), esc(r.text), r.delivered ? "delivered" : "undelivered",
+    r.what === "ack" ? esc(r.answers ?? "") : r.acked ? "acknowledged" : "not acknowledged", esc(r.id)]);
+  const kids = p.children.map(c => [c.url ? link(c.url) : `<a href="${esc(fileOf(c.session))}.html">${esc(c.session)}</a>`, esc(c.asOf),
+    c.last ? esc(`${c.last.kind} ${c.last.ref} at ${c.last.at}`) : "", c.items.map(i => esc(`${i.item}: ${i.status}, ${i.delivered}/${i.total}${i.eta ? `, ${i.eta}` : ""}`)).join("<br>"),
+    c.items.flatMap(i => i.evidence).slice(0, 5).map(link).join("<br>")]);
+  return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${esc(p.session)}: loopkit page</title><style>body{font:15px/1.5 system-ui,sans-serif;margin:16px;max-width:1240px}table{border-collapse:collapse;width:100%}
+th,td{border-bottom:1px solid #ccc;padding:4px 6px;text-align:start;vertical-align:top}code{overflow-wrap:anywhere}</style></head><body>
+<h1>${esc(p.session)}</h1><p>As of ${esc(p.asOf)}${p.parent ? `; reports to ${esc(p.parent)}` : ""}${p.last ? `; last event: ${esc(`${p.last.kind} ${p.last.ref} at ${p.last.at}`)}` : ""}${p.url ? `; published ${esc(p.published ?? "")} at ${link(p.url)}` : ""}</p>
+<h2>Own work</h2>${table(["Item", "Ask", "Done", "Status", "ETA", "Evidence"], items(p.items))}
+<h2>Children</h2>${table(["Page", "As of", "Last event", "Items", "Latest evidence"], kids)}
+<h2>Sent: reviews, corrections, feedback, reports</h2>${table(["When", "Kind", "To", "Text", "Delivery", "Acknowledged", "Ref"], reports(p.sent, r => r.to))}
+<h2>Received</h2>${table(["When", "Kind", "From", "Text", "Delivery", "Acknowledged", "Ref"], reports(p.received, r => r.from))}
+</body></html>`;
+}
+
+const isPage = (x: unknown): x is Page => {
+  const p = x as Page;
+  return typeof p === "object" && p !== null && typeof p.session === "string" && NAME.test(p.session) && typeof p.asOf === "string"
+    && !Number.isNaN(Date.parse(p.asOf)) && (p.parent === undefined || (typeof p.parent === "string" && NAME.test(p.parent)))
+    && [p.items, p.children, p.sent, p.received].every(Array.isArray);
+};
+
+/**
+ * The folder LOOPKIT_PAGES names, else `<git common dir>/loopkit/pages` (shared by a repo's worktrees), read and written
+ * through argv only; the lag is LOOPKIT_PAGE_LAG minutes (default 30). A page that does not read as one is left out.
+ */
+export function pagesFrom(env: Record<string, string | undefined>, proc: Proc): NonNullable<Ports["pages"]> {
+  let dir: string | undefined;
+  const where = async () => dir ??= env.LOOPKIT_PAGES || `${(await proc.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"])).stdout.trim()}/loopkit/pages`;
+  const lag = Number(env.LOOPKIT_PAGE_LAG ?? LAG_MINUTES);
+  if (!(lag >= 0)) throw new Error(`LOOPKIT_PAGE_LAG is minutes, 0 or more, not ${JSON.stringify(env.LOOPKIT_PAGE_LAG)}`);
+  return {
+    lagMs: lag * 60_000,
+    html: pageHtml,
+    async read() {
+      const d = await where();
+      const ls = await proc.run(["sh", "-c", 'cd "$1" 2>/dev/null && for f in *.json; do [ -f "$f" ] && printf "%s\\n" "$f"; done; true', "sh", d]);
+      const out: Page[] = [];
+      for (const f of ls.stdout.split("\n").filter(Boolean)) {
+        const r = await proc.run(["cat", `${d}/${f}`]);
+        try { const p = JSON.parse(r.stdout) as unknown; if (isPage(p) && `${fileOf(p.session)}.json` === f) out.push(p); } catch { /* not a page: left out */ }
+      }
+      return out;
+    },
+    async write(page, html) {
+      const d = await where(), base = `${d}/${fileOf(page.session)}`;
+      for (const [file, text] of [[`${base}.json`, JSON.stringify(page, null, 1)], [`${base}.html`, html]] as const) {
+        const r = await proc.run(["sh", "-c", 'mkdir -p "$(dirname "$1")" && cat > "$1"', "sh", file], { input: text });
+        if (r.code !== 0) throw new Error(`cannot write ${file}: ${r.stderr.trim()}`);
+      }
+    },
+    async worked() {
+      const r = await proc.run(["git", "log", "-1", "--format=%cI"]);
+      const at = r.stdout.trim();
+      return r.code === 0 && !Number.isNaN(Date.parse(at)) ? new Date(at).toISOString() : undefined;
+    },
+  };
+}

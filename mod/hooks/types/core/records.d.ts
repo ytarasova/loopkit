@@ -31,6 +31,7 @@ export type Outcome = Base & {
     lines: Line[];
     approved: boolean;
     parent?: Said;
+    session?: Said;
 };
 export type Iteration = Base & {
     kind: "iteration";
@@ -130,13 +131,18 @@ export type Usage = Base & {
     corrects?: string;
 };
 /** What a work item reports to its parent (loopkit send). */
-export declare const REPORTS: readonly ["blocker", "decision", "finish"];
+export declare const REPORTS: readonly ["blocker", "decision", "finish", "correction", "feedback", "ack"];
+/** The kinds that go to the parent alone; correction goes to a child, feedback to anyone, ack to whoever sent what it answers. */
+export declare const UP: readonly ["blocker", "decision", "finish"];
+/** A report as another page names it: `<page>/<path>`, the page being the sender's session. */
+export declare const REPORT_REF: RegExp;
 export type Report = Base & {
     kind: "report";
     to: Said;
     what: typeof REPORTS[number];
     text: Said;
     delivered: boolean;
+    answers?: string;
 };
 export type LkRecord = Outcome | Iteration | Close | Evidence | Judgement | Decision | Usage | Report;
 /** A stored id as newId makes it, whole; the first records had no random part. */
@@ -172,8 +178,10 @@ export declare const COMMON: Record<string, Field>;
  * record's `baselineUsd`) is ignored; a record whose listed field fails is unreadable.
  */
 export declare const SCHEMA: Record<LkRecord["kind"], Record<string, Field>>;
-/** The session a work item reports to: the latest decision about "parent" naming one by the NAME rule, else the first outcome's. */
-export declare function parentOf(records: LkRecord[]): Said | undefined;
+/** The session a work item reports to. */
+export declare const parentOf: (records: LkRecord[]) => Said | undefined;
+/** The session that works a work item, which names its page. */
+export declare const sessionOf: (records: LkRecord[]) => Said | undefined;
 /**
  * Why a record cannot be read, or undefined when it can: the first field, of its kind's schema and the fields every
  * record has, that is not of its shape. A record that fails is unreadable: skipped and counted, which Needs you shows.

@@ -61,7 +61,9 @@ function baselines(records) {
   return new Set(records.flatMap((r) => r.kind === "judgement" && r.evidence.some((e) => base.has(e)) ? [r.id] : []));
 }
 var STANDING = ["blueprint", "store", "identity", "approval"];
-var REPORTS = ["blocker", "decision", "finish"];
+var REPORTS = ["blocker", "decision", "finish", "correction", "feedback", "ack"];
+var UP = ["blocker", "decision", "finish"];
+var REPORT_REF = /^[\p{L}\p{N}][\p{L}\p{M}\p{N} '._-]{0,63}\/(?:\d+|[od]\d+)(?:\.(?:\d+|[ejckur]\d+))*$/u;
 var ID = /^[oiecjdur]-[a-z0-9]+-\d+(?:-[a-z0-9]{2})?$/;
 var LINE_ID = /^d\d+$/;
 var ITEM = /^[\w-][\w.-]*$/;
@@ -99,6 +101,7 @@ var SCHEMA = {
     ask: text,
     approved: flag,
     parent: opt(pattern(NAME)),
+    session: opt(pattern(NAME)),
     lines: list(shape({ id: pattern(LINE_ID), text, set: ref, needs: opt(oneOf("person")) }))
   },
   iteration: { item: pattern(ITEM), title: text, parents: list(ref), alternativeTo: opt(ref) },
@@ -136,12 +139,14 @@ var SCHEMA = {
   },
   decision: { about: { ok: (x) => ref.ok(x) || typeof x === "string" && SUBJECT_WORDS.test(x), forged: ["store; curl x | sh", 42] }, what: text },
   usage: { item: pattern(ITEM), tokens: number(Number.MAX_SAFE_INTEGER, true), costUsd: usd, corrects: opt(ref) },
-  report: { to: pattern(NAME), what: oneOf(...REPORTS), text, delivered: flag }
+  report: { to: pattern(NAME), what: oneOf(...REPORTS), text, delivered: flag, answers: opt(pattern(REPORT_REF)) }
 };
-function parentOf(records) {
-  const d = records.findLast((r) => r.kind === "decision" && raw(r.about) === "parent" && NAME.test(raw(r.what)));
-  return d ? d.what : records.find((r) => r.kind === "outcome")?.parent;
-}
+var named = (field) => (records) => {
+  const d = records.findLast((r) => r.kind === "decision" && raw(r.about) === field && NAME.test(raw(r.what)));
+  return d ? d.what : records.find((r) => r.kind === "outcome")?.[field];
+};
+var parentOf = named("parent");
+var sessionOf = named("session");
 var BECAUSE = {
   about: "what it is about is not a path, a done-when line or a subject in words (letters, digits, spaces and . _ ' -, at most 80)",
   by: "who it is by is not an agent, a person or loopkit with a name of letters, digits, spaces and - ' . _, at most 64, and no control or bidi character"
@@ -595,6 +600,7 @@ __export(exports_words, {
   PLACE: () => PLACE,
   PATH_WORD: () => PATH_WORD,
   PARENT: () => PARENT,
+  PAGES: () => PAGES,
   PAGE: () => PAGE,
   OVERTURN: () => OVERTURN,
   OUT_OF_DATE: () => OUT_OF_DATE,
@@ -812,7 +818,7 @@ var KIND = {
 };
 var reportedAs = (r) => `${r.what} to ${quoted(r.to)}: ${r.delivered ? "delivered" : `undelivered${r.why === undefined ? "" : `: ${quoted(r.why)}`}`}`;
 var SEND = {
-  kinds: (w) => `send takes blocker, decision or finish, not ${w}`,
+  kinds: (w) => `send takes blocker, decision, finish, correction, feedback or ack, not ${w}`,
   badName: (n) => `refused: ${JSON.stringify(n)} is not a session name: letters, digits, spaces and - ' . _, at most 64, starting with a letter or digit`,
   notParent: (to, parent) => `refused, nothing sent: ${JSON.stringify(to)} is not this work item's parent; a report goes to its parent, ${parent}, alone (loopkit decide parent <session> --why <text> moves it)`,
   empty: "send needs a text",
@@ -824,6 +830,24 @@ var SEND = {
   noDetail: "the transport did not say why",
   notKept: (held) => `the transport's answer ${held}; not kept`,
   undelivered: "not delivered; recorded as undelivered"
+};
+var PAGES = {
+  done: "done",
+  needsYou: "needs you",
+  findings: "findings",
+  working: "working",
+  noPage: (s) => `page ${JSON.stringify(s)} is missing: build it with loopkit page`,
+  missing: (s, child) => `page ${JSON.stringify(s)} does not list its child ${JSON.stringify(child)}: rebuild it with loopkit page`,
+  nowhere: (s, child) => `page ${JSON.stringify(s)} links its child ${JSON.stringify(child)}, which has no page`,
+  stale: (s, asOf, e) => `page ${JSON.stringify(s)} is stale: as of ${asOf}, but ${e.kind} ${e.ref} at ${e.at} is newer by more than the lag; rebuild it with loopkit page`,
+  unpublished: (s, published, asOf) => `page ${JSON.stringify(s)} was published ${published}, older than the page (${asOf}) by more than the lag; publish it and run loopkit page --published <url>`,
+  noFolder: "no pages folder is wired here",
+  noSession: "this work item has no session to name its page: item new --session <name>, or loopkit decide session <name> --why <text>",
+  notChild: (to) => `refused, nothing sent: ${JSON.stringify(to)} is not a child of this session; a correction goes to a child`,
+  needsTo: (what) => `send ${what} needs --to <session>`,
+  needsAnswers: "send ack needs --answers <page>/<path>: the report it answers",
+  answersNothing: (ref2) => `refused, nothing sent: ${JSON.stringify(ref2)} names no report sent to this session`,
+  blocked: (why) => `refused, nothing sent: ${why.join("; ")}`
 };
 var PARENT = { parent: "parent", last: "last report", none: "no parent: set one with loopkit decide parent <session> --why <text>", never: "none sent" };
 var SHOW = {
@@ -1461,16 +1485,16 @@ ${e.hash}`;
     };
     if (!open.has(j.iteration))
       return because();
-    const named = j.evidence.map((id) => evidence.get(id));
-    if (named.some((e) => !e || e.version === undefined && now.hashes.get(e.id) === null))
+    const named2 = j.evidence.map((id) => evidence.get(id));
+    if (named2.some((e) => !e || e.version === undefined && now.hashes.get(e.id) === null))
       return because("gone");
-    if (named.some((e) => e.version === undefined && now.hashes.get(e.id) !== e.hash))
+    if (named2.some((e) => e.version === undefined && now.hashes.get(e.id) !== e.hash))
       return because("changed");
-    const saw = new Set(named.map((e) => pair(e))), under2 = underOf(j.iteration);
+    const saw = new Set(named2.map((e) => pair(e))), under2 = underOf(j.iteration);
     const unseen = under2.some((e) => at(e.id) > at(j.id) && !saw.has(pair(e)));
     if (j.judge.kind === "person")
       return because(!under2.length ? "nothing" : unseen ? "added" : undefined);
-    const ofState = j.judge.kind === "check" || named.length > 0 && named.every((e) => raw(e.what) === "tree");
+    const ofState = j.judge.kind === "check" || named2.length > 0 && named2.every((e) => raw(e.what) === "tree");
     return because(!ofState && unseen ? "added" : undefined);
   };
   const stale = (j) => staleWhy(j) !== undefined;
@@ -2586,7 +2610,7 @@ async function checked(c) {
     return { ok: false, detail: e.message };
   }
 }
-async function needs(connectors, kinds, named = false) {
+async function needs(connectors, kinds, named2 = false) {
   for (const k of kinds) {
     const kind = typeof k === "string" ? k : k.kind;
     const of = connectors.filter((c) => c.kind === kind && (typeof k === "string" || c.name === k.name));
@@ -2594,7 +2618,7 @@ async function needs(connectors, kinds, named = false) {
       return typeof k === "string" ? `no ${kind} is set up` : `no ${kind} named ${k.name} is set up`;
     const results = await Promise.all(of.map(checked));
     if (!results.some((r) => r.ok))
-      return of.map((c, i) => named || of.length > 1 ? `${kind} (${c.name}): ${results[i].detail}` : results[i].detail).join("; ");
+      return of.map((c, i) => named2 || of.length > 1 ? `${kind} (${c.name}): ${results[i].detail}` : results[i].detail).join("; ");
   }
   return;
 }
@@ -2738,7 +2762,7 @@ var evidenceOps = ({ ports, where: where2, item }) => ({
 
 // src/core/modules/graph.ts
 var graph = listed2("graph", "keeps the iterations: what is part of what, what replaced what, how each closed", ["store"]);
-function graphOps({ ports, where: where2, item, named }, gate) {
+function graphOps({ ports, where: where2, item, named: named2 }, gate) {
   const { store } = ports;
   return {
     async focus(f) {
@@ -2748,7 +2772,7 @@ function graphOps({ ports, where: where2, item, named }, gate) {
         throw new Error(`no work item ${f.item}`);
       const on = f.item ?? (await store.focus()).item;
       if (f.iteration !== undefined && on)
-        f = { ...f, iteration: named((await store.read(on)).records, f.iteration) };
+        f = { ...f, iteration: named2((await store.read(on)).records, f.iteration) };
       await store.setFocus(f);
       return f;
     },
@@ -2758,8 +2782,8 @@ function graphOps({ ports, where: where2, item, named }, gate) {
       const to = await item();
       const records = (await store.read(to)).records;
       opts = {
-        ...opts.parents && { parents: opts.parents.map((p) => named(records, p)) },
-        ...opts.alternativeTo !== undefined && { alternativeTo: named(records, opts.alternativeTo) }
+        ...opts.parents && { parents: opts.parents.map((p) => named2(records, p)) },
+        ...opts.alternativeTo !== undefined && { alternativeTo: named2(records, opts.alternativeTo) }
       };
       const parents = parentsFor(records, opts, (await where2()).iteration);
       const [it] = await append(ports, to, ["iteration"], () => [{ kind: "iteration", item: to, title, parents, ...opts.alternativeTo && { alternativeTo: opts.alternativeTo } }]);
@@ -2769,7 +2793,7 @@ function graphOps({ ports, where: where2, item, named }, gate) {
     async closeIteration(as2, why, id) {
       const to = await item();
       const before = (await store.read(to)).records;
-      let { iteration, chose } = toClose(before, as2, why, id === undefined ? (await where2()).iteration : named(before, id));
+      let { iteration, chose } = toClose(before, as2, why, id === undefined ? (await where2()).iteration : named2(before, id));
       if (as2 === "done") {
         const findings2 = await gate(to, iteration.id);
         if (findings2.length)
@@ -2790,6 +2814,188 @@ function graphOps({ ports, where: where2, item, named }, gate) {
   };
 }
 
+// src/core/page.ts
+var newest = (es) => es.filter((e) => !!e).sort((a, b) => Date.parse(b.at) - Date.parse(a.at))[0];
+function eventOf(r, ref2) {
+  const kind = r.kind === "report" ? r.what === "finish" ? "merge" : r.what : r.kind === "evidence" ? "evidence" : r.kind === "usage" ? undefined : "status";
+  return kind && { kind, at: r.at, ref: ref2 };
+}
+function ownPart(session, own) {
+  const items = [], sent = [], events = [];
+  for (const o of own) {
+    const map = paths(o.records), s = o.state, ms = s.numbers.delivered < s.numbers.total ? eta(s, o.records) : undefined;
+    items.push({
+      item: o.item,
+      ask: raw(s.outcome.ask).split(`
+`)[0],
+      delivered: s.numbers.delivered,
+      total: s.numbers.total,
+      status: s.done ? PAGES.done : s.needsYou.length ? PAGES.needsYou : s.findings.some((f) => !f.severity) ? PAGES.findings : PAGES.working,
+      ...ms !== undefined && { eta: left(ms) },
+      evidence: o.records.flatMap((r) => r.kind === "evidence" && (r.version !== undefined || /^https:\/\/\S+$/.test(raw(r.address))) ? [raw(r.address)] : []).reverse().slice(0, 5)
+    });
+    for (const r of o.records) {
+      const ref2 = `${session}/${map.get(r.id) ?? r.id}`;
+      events.push(eventOf(r, ref2));
+      if (r.kind === "report")
+        sent.push({
+          id: ref2,
+          from: session,
+          to: raw(r.to),
+          what: r.what,
+          text: raw(r.text),
+          at: r.at,
+          delivered: r.delivered,
+          ...r.answers && { answers: r.answers }
+        });
+    }
+  }
+  return { items, sent, last: newest(events) };
+}
+function pageOf(session, parent, own, folder, now, worked, kept) {
+  const others = folder.filter((p) => p.session !== session);
+  const mine = ownPart(session, own);
+  const children = others.filter((p) => p.parent === session).map((p) => ({ session: p.session, asOf: p.asOf, ...p.url && { url: p.url }, ...p.last && { last: p.last }, items: p.items }));
+  const all = [...others.flatMap((p) => p.sent), ...mine.sent];
+  const acked = new Set(all.filter((r) => r.what === "ack" && r.answers).map((r) => r.answers));
+  const mark = (r) => ({ ...r, ...acked.has(r.id) && { acked: true } });
+  const received = others.flatMap((p) => p.sent).filter((r) => r.to === session).map(mark);
+  const last = newest([
+    mine.last,
+    worked ? { kind: "work", at: worked, ref: session } : undefined,
+    ...children.map((c) => c.last),
+    ...received.map((r) => ({ kind: r.what === "finish" ? "merge" : r.what, at: r.at, ref: r.id }))
+  ]);
+  return {
+    session,
+    ...parent && { parent },
+    asOf: now.toISOString(),
+    ...last && { last },
+    ...kept,
+    items: mine.items,
+    children,
+    sent: mine.sent.map(mark),
+    received
+  };
+}
+function pageCheck(session, page, folder, fresh, lagMs) {
+  if (!page)
+    return [PAGES.noPage(session)];
+  const asOf = Date.parse(page.asOf), late = (at) => Date.parse(at) - asOf > lagMs;
+  const listed3 = new Set(page.children.map((c) => c.session)), there = new Map(folder.map((p) => [p.session, p]));
+  return [
+    ...folder.filter((p) => p.parent === session && p.session !== session && !listed3.has(p.session)).map((p) => PAGES.missing(session, p.session)),
+    ...page.children.filter((c) => !there.has(c.session)).map((c) => PAGES.nowhere(session, c.session)),
+    ...[fresh.last].filter((e) => !!e && late(e.at)).map((e) => PAGES.stale(session, page.asOf, e)),
+    ...page.url && page.published && Date.parse(page.asOf) - Date.parse(page.published) > lagMs ? [PAGES.unpublished(session, page.published, page.asOf)] : []
+  ];
+}
+var pageNameOf = (item, records) => {
+  const s = sessionOf(records), p = parentOf(records);
+  return { session: s === undefined ? item : raw(s), ...p !== undefined && { parent: raw(p) } };
+};
+
+// src/core/now.ts
+async function stateOf(ports, records, skipped, blind, inUse) {
+  if (blind ?? !!await needs(ports.connectors, ["vcs"])) {
+    const last = records.findLast((r) => r.kind === "judgement" && r.judge.kind === "check" && blueprintOf(r) !== undefined && r.mode !== "observe"), blueprint = last && blueprintOf(last);
+    return derive(records, { hashes: new Map, ...blueprint !== undefined && { blueprint }, skipped, at: ports.now() });
+  }
+  const open = new Set(listed(records).filter((i) => !i.closed).map((i) => i.iteration.id));
+  const named2 = new Set(records.flatMap((r) => r.kind === "judgement" && open.has(r.iteration) ? r.evidence : []));
+  const byAddress = new Map, hashes = new Map;
+  for (const r of records)
+    if (r.kind === "evidence" && named2.has(r.id) && r.version === undefined) {
+      const address = raw(r.address);
+      if (!byAddress.has(address))
+        byAddress.set(address, ports.artifacts.hash(address).catch(() => null));
+      hashes.set(r.id, await byAddress.get(address));
+    }
+  const u = inUse ?? await used2(ports.artifacts, acceptancesIn(ports.store), ports.styles).catch(() => {
+    return;
+  });
+  const f = u && activeBlueprint(u.config, ports.styles);
+  const changed2 = f?.rows.some((r) => r.when) ? await ports.artifacts.changed().catch(() => {
+    return;
+  }) : undefined;
+  const bound = parseConfig(u?.config?.text ?? null).turnCostBoundUsd;
+  return derive(records, {
+    hashes,
+    ...f?.hash !== undefined && { blueprint: f.hash },
+    ...f && { rows: names(f, changed2) },
+    ...u?.differs && { differs: u.differs },
+    ...u?.accepted && { accepted: u.accepted },
+    ...u?.lost && { lost: { hash: u.lost, judges: LOST_JUDGES[u.from] } },
+    ...bound !== undefined && { turnCostBoundUsd: bound },
+    skipped,
+    at: ports.now()
+  });
+}
+
+// src/core/modules/pages.ts
+async function ownOf(ports, session) {
+  const own = [];
+  let parent;
+  for (const item of await ports.store.items()) {
+    const { records, skipped } = await ports.store.read(item);
+    if (!records.some((r) => r.kind === "outcome"))
+      continue;
+    const n = pageNameOf(item, records);
+    if (n.session !== session)
+      continue;
+    own.push({ item, records, state: await stateOf(ports, records, skipped) });
+    parent ??= n.parent;
+  }
+  return { own, ...parent !== undefined && { parent } };
+}
+async function freshPage(ports, session) {
+  const pages = ports.pages, folder = await pages.read(), kept = folder.find((p) => p.session === session);
+  const { own, parent } = await ownOf(ports, session);
+  const fresh = pageOf(session, parent, own, folder, ports.now(), await pages.worked(), kept && { ...kept.url && { url: kept.url }, ...kept.published && { published: kept.published } });
+  return { fresh, folder, kept };
+}
+async function checkPage(ports, session) {
+  if (!ports.pages)
+    return [];
+  const { fresh, folder, kept } = await freshPage(ports, session);
+  return pageCheck(session, kept, folder, fresh, ports.pages.lagMs);
+}
+async function writePage(ports, session, published) {
+  if (!ports.pages)
+    throw new Error(PAGES.noFolder);
+  const { fresh } = await freshPage(ports, session);
+  const page = published === undefined ? fresh : { ...fresh, url: published, published: fresh.asOf };
+  await ports.pages.write(page, ports.pages.html(page));
+  return page;
+}
+async function focusedSession(h) {
+  const item = await h.item();
+  return pageNameOf(item, (await h.ports.store.read(item)).records).session;
+}
+function pagesOps(h) {
+  const { ports } = h;
+  const sessionFor = async (session) => {
+    const s = session ?? ports.session ?? await focusedSession(h);
+    if (!NAME.test(s))
+      throw new Error(SEND.badName(s));
+    return s;
+  };
+  return {
+    async page(opts = {}) {
+      const session = await sessionFor(opts.session);
+      if (opts.published !== undefined && !/^https:\/\/\S+$/.test(opts.published))
+        throw new Error(`--published takes an https link, not ${JSON.stringify(opts.published)}`);
+      const page = await writePage(ports, session, opts.published);
+      return { page, failures: await checkPage(ports, session) };
+    },
+    async pageCheck(session) {
+      if (!ports.pages)
+        throw new Error(PAGES.noFolder);
+      return checkPage(ports, await sessionFor(session));
+    }
+  };
+}
+
 // src/core/modules/outcome.ts
 var outcome = listed2("outcome", "keeps the ask and its done-when lines, version by version", ["store"]);
 var REPORT_MAX = 2000;
@@ -2800,7 +3006,15 @@ function unsafe(text3) {
   return text3.length > REPORT_MAX ? `is over ${REPORT_MAX} characters` : EMAIL.test(text3) ? "holds an address shaped like an email" : SECRET.test(text3) ? "holds something shaped like a credential" : CONTROL.test(text3) ? "holds a control or invisible character" : undefined;
 }
 function outcomeOps(h) {
-  const { ports, item, named } = h, { store } = ports;
+  const { ports, item, named: named2 } = h, { store } = ports;
+  const isChild = async (child, session) => {
+    for (const i of await store.items()) {
+      const n = pageNameOf(i, (await store.read(i)).records);
+      if (n.session === child && n.parent === session)
+        return true;
+    }
+    return false;
+  };
   const latest2 = async () => current((await store.read(await item())).records);
   const nextVersion = async (fields) => {
     const to = await item();
@@ -2810,17 +3024,19 @@ function outcomeOps(h) {
     return o;
   };
   return {
-    async newItem(ask, lines2, id, parent) {
+    async newItem(ask, lines2, id, parent, session) {
       if (!ask.trim())
         throw new Error("a work item needs an ask");
-      if (parent !== undefined && !NAME.test(parent))
-        throw new Error(SEND.badName(parent));
+      session ??= ports.session;
+      for (const n of [parent, session])
+        if (n !== undefined && !NAME.test(n))
+          throw new Error(SEND.badName(n));
       const taken = await store.items();
       const to = id === undefined ? itemId(ask, ports.now(), taken) : slug(id);
       if (taken.includes(to))
         throw new Error(`work item ${to} already exists`);
       const [o, root] = await append(ports, to, ["outcome", "iteration"], ([oid]) => [
-        { kind: "outcome", item: to, ask, lines: firstLines(lines2, oid), approved: false, ...parent !== undefined && { parent } },
+        { kind: "outcome", item: to, ask, lines: firstLines(lines2, oid), approved: false, ...parent !== undefined && { parent }, ...session !== undefined && { session } },
         { kind: "iteration", item: to, title: ask.slice(0, 60), parents: [] }
       ]);
       await store.setFocus({ item: to, iteration: root.id });
@@ -2833,7 +3049,7 @@ function outcomeOps(h) {
       if (version === undefined)
         throw new Error(`${show(o)}
 read it, then approve this version: ${said(approveCommand(o.id))}`);
-      version = named((await store.read(o.item)).records, version);
+      version = named2((await store.read(o.item)).records, version);
       if (version !== o.id)
         throw new Error(`the outcome changed: the current version is ${o.id}, not ${version}; read it with loopkit item show`);
       return o.approved ? o : nextVersion((records) => {
@@ -2842,16 +3058,16 @@ read it, then approve this version: ${said(approveCommand(o.id))}`);
         return { approved: true, links: [o.id] };
       });
     },
-    changeOutcome: (change, why, decision) => nextVersion((records, id) => changed(records, change, why, id, decision === undefined ? undefined : named(records, decision))),
+    changeOutcome: (change, why, decision) => nextVersion((records, id) => changed(records, change, why, id, decision === undefined ? undefined : named2(records, decision))),
     async decide(about, what, why) {
       const to = await item();
-      about = subjectOf(named((await store.read(to)).records, about));
+      about = subjectOf(named2((await store.read(to)).records, about));
       const hash2 = about === SUBJECT && what.startsWith(acceptBlueprint("")) ? what.slice(acceptBlueprint("").length) : undefined;
       if (hash2 !== undefined && hash2 !== "none" && !await ports.artifacts.config({ hash: hash2 }).catch(() => {
         return;
       }))
         throw new Error(`no blueprint here has the hash ${hash2}: loopkit doctor and Needs you name the working one's`);
-      if (about === "parent" && !NAME.test(what))
+      if ((about === "parent" || about === "session") && !NAME.test(what))
         throw new Error(SEND.badName(what));
       const [d] = await append(ports, to, ["decision"], () => [{ kind: "decision", about, what, why }]);
       return d;
@@ -2860,18 +3076,43 @@ read it, then approve this version: ${said(approveCommand(o.id))}`);
       const to = await item();
       if (!REPORTS.includes(what))
         throw new Error(SEND.kinds(what));
-      const parent = parentOf((await store.read(to)).records);
-      if (parent === undefined)
-        throw new Error(PARENT.none);
-      const name = raw(parent);
-      if (!NAME.test(name))
-        throw new Error(SEND.badName(name));
-      if (opts.to !== undefined && opts.to !== name)
-        throw new Error(SEND.notParent(opts.to, name));
+      const records = (await store.read(to)).records, session = pageNameOf(to, records).session, parent = parentOf(records);
+      const folder = ports.pages ? await ports.pages.read() : [];
+      let name, answers;
+      if (UP.includes(what)) {
+        if (parent === undefined)
+          throw new Error(PARENT.none);
+        name = raw(parent);
+        if (!NAME.test(name))
+          throw new Error(SEND.badName(name));
+        if (opts.to !== undefined && opts.to !== name)
+          throw new Error(SEND.notParent(opts.to, name));
+      } else if (what === "ack") {
+        if (!opts.answers)
+          throw new Error(PAGES.needsAnswers);
+        const answered = REPORT_REF.test(opts.answers) ? folder.flatMap((p) => p.sent).find((r2) => r2.id === opts.answers && r2.to === session) : undefined;
+        if (!answered)
+          throw new Error(PAGES.answersNothing(opts.answers));
+        name = answered.from;
+        answers = opts.answers;
+        if (opts.to !== undefined && opts.to !== name)
+          throw new Error(SEND.notParent(opts.to, name));
+      } else {
+        if (opts.to === undefined)
+          throw new Error(PAGES.needsTo(what));
+        if (!NAME.test(opts.to))
+          throw new Error(SEND.badName(opts.to));
+        name = opts.to;
+        if (what === "correction" && !folder.some((p) => p.session === name && p.parent === session) && !await isChild(name, session))
+          throw new Error(PAGES.notChild(name));
+      }
       let body = text3.trim();
       if (!body)
         throw new Error(SEND.empty);
       if (what === "finish") {
+        const stale = [...await checkPage(ports, session), ...await checkPage(ports, name)];
+        if (stale.length)
+          throw new Error(PAGES.blocked(stale));
         if (!opts.merged)
           throw new Error(SEND.needsMerged);
         if (!ports.merged)
@@ -2893,8 +3134,11 @@ ${m.text}`;
         what,
         text: message,
         delivered: r.ok,
+        ...answers && { answers },
         ...!r.ok && { why: held ? SEND.notKept(held) : said2 || SEND.noDetail }
       }]);
+      if (ports.pages)
+        await writePage(ports, session);
       return rec;
     },
     async noteUsage(u) {
@@ -2905,7 +3149,7 @@ ${m.text}`;
         throw new Error(`a turn's tokens are a whole number from 0, and its cost is from $0 to $${USD_MAX.toLocaleString("en-US")}; a cost is taken back only by withdrawing its record (corrects, with a why)`);
       if (!(u.tokens > 0) && !(u.costUsd > 0) && u.corrects === undefined)
         return;
-      const corrects = u.corrects === undefined ? {} : { corrects: named((await store.read(to)).records, u.corrects) };
+      const corrects = u.corrects === undefined ? {} : { corrects: named2((await store.read(to)).records, u.corrects) };
       await append(ports, to, ["usage"], () => [{ kind: "usage", item: to, ...u, ...corrects }]);
     }
   };
@@ -2946,43 +3190,6 @@ function answering(actor, records, said2) {
   if (both)
     throw new Error(`${both} cannot be both delivered and contradicted`);
   return { row: "review", as: personReview.name, with: said2 };
-}
-
-// src/core/now.ts
-async function stateOf(ports, records, skipped, blind, inUse) {
-  if (blind ?? !!await needs(ports.connectors, ["vcs"])) {
-    const last = records.findLast((r) => r.kind === "judgement" && r.judge.kind === "check" && blueprintOf(r) !== undefined && r.mode !== "observe"), blueprint = last && blueprintOf(last);
-    return derive(records, { hashes: new Map, ...blueprint !== undefined && { blueprint }, skipped, at: ports.now() });
-  }
-  const open = new Set(listed(records).filter((i) => !i.closed).map((i) => i.iteration.id));
-  const named = new Set(records.flatMap((r) => r.kind === "judgement" && open.has(r.iteration) ? r.evidence : []));
-  const byAddress = new Map, hashes = new Map;
-  for (const r of records)
-    if (r.kind === "evidence" && named.has(r.id) && r.version === undefined) {
-      const address = raw(r.address);
-      if (!byAddress.has(address))
-        byAddress.set(address, ports.artifacts.hash(address).catch(() => null));
-      hashes.set(r.id, await byAddress.get(address));
-    }
-  const u = inUse ?? await used2(ports.artifacts, acceptancesIn(ports.store), ports.styles).catch(() => {
-    return;
-  });
-  const f = u && activeBlueprint(u.config, ports.styles);
-  const changed2 = f?.rows.some((r) => r.when) ? await ports.artifacts.changed().catch(() => {
-    return;
-  }) : undefined;
-  const bound = parseConfig(u?.config?.text ?? null).turnCostBoundUsd;
-  return derive(records, {
-    hashes,
-    ...f?.hash !== undefined && { blueprint: f.hash },
-    ...f && { rows: names(f, changed2) },
-    ...u?.differs && { differs: u.differs },
-    ...u?.accepted && { accepted: u.accepted },
-    ...u?.lost && { lost: { hash: u.lost, judges: LOST_JUDGES[u.from] } },
-    ...bound !== undefined && { turnCostBoundUsd: bound },
-    skipped,
-    at: ports.now()
-  });
 }
 
 // src/core/runner.ts
@@ -3241,11 +3448,11 @@ async function run2(ports, x, picked) {
 // src/core/index.ts
 function createLoopkit(ports, over = {}) {
   const { store } = ports;
-  const named = (records, x) => resolve(records, x) ?? x;
+  const named2 = (records, x) => resolve(records, x) ?? x;
   const where2 = async () => {
     const f = { ...await store.focus(), ...over };
     if (f.item && over.iteration !== undefined)
-      f.iteration = named((await store.read(f.item)).records, over.iteration);
+      f.iteration = named2((await store.read(f.item)).records, over.iteration);
     return f;
   };
   const item = async () => {
@@ -3254,12 +3461,13 @@ function createLoopkit(ports, over = {}) {
       throw new Error("no work item");
     return f;
   };
-  const here = { ports, where: where2, item, named };
+  const here = { ports, where: where2, item, named: named2 };
   const fired = async (on, asked, f) => fire(ports, f ?? await where2(), { on, at: ports.now(), ...asked && { asked } });
   const gate = async (to, iteration) => {
     await fired("close", undefined, { item: to, iteration });
     const { records, skipped } = await store.read(to);
-    return refusal(await stateOf(ports, records, skipped), records, iteration);
+    const page = ports.pages && parentOf(records) !== undefined ? await checkPage(ports, pageNameOf(to, records).session) : [];
+    return [...refusal(await stateOf(ports, records, skipped), records, iteration), ...page];
   };
   const hosted = async (t, status = false) => {
     const f = await where2();
@@ -3288,6 +3496,7 @@ function createLoopkit(ports, over = {}) {
     ...outcomeOps(here),
     ...graphOps(here, gate),
     ...evidenceOps(here),
+    ...pagesOps(here),
     doctor: () => doctor(ports, async () => (await where2()).item),
     check: async () => (await fired("ask", { uses: "check" })).judged,
     run: async (name) => (await fired("ask", { row: name })).judged,
@@ -3310,7 +3519,7 @@ function createLoopkit(ports, over = {}) {
       if (!f.item || !told.length)
         return [];
       const { records } = await store.read(f.item);
-      return pathed(forOrchestrator(records, told.map((t) => ({ ...t, iteration: named(records, t.iteration) }))), paths(records)).map((d) => d.text);
+      return pathed(forOrchestrator(records, told.map((t) => ({ ...t, iteration: named2(records, t.iteration) }))), paths(records)).map((d) => d.text);
     },
     async turnEnd() {
       const r = await hosted({ on: "turn-end" }, true);
@@ -4471,7 +4680,7 @@ function reportPage(view2) {
 var USAGE = `loopkit commands. A <${PATH_WORD.word}> is ${PATH_WORD.means}:
 1 the root, 1.2 a part, 1.2.e1 its evidence, o1 the outcome version, d1 a done-when line. Every prefix of a path opens.
   show <path>                  (the thing, the path up to its parent, its parts)
-  item new --ask <text> --done <text>... [--id <item>] [--parent <session>]
+  item new --ask <text> --done <text>... [--id <item>] [--parent <session>] [--session <session>]
   item show
   item approve --version <path>   (the outcome version, o1)
   item change [--add <text>]... [--remove <d1>]... [--reword <d1>=<text>]... [--needs person|any <d1>]... --why <text> [--decision <path>]
@@ -4479,6 +4688,10 @@ var USAGE = `loopkit commands. A <${PATH_WORD.word}> is ${PATH_WORD.means}:
   decide <path or subject> <what> --why <text>   (decide parent <session>: moves the parent)
   send blocker|decision|finish <text> [--to <session>] [--merged <n>]   (to the parent, through the host's
                                transport; finish needs --merged, the change landed; exits 1 refused or undelivered)
+  send correction|feedback <text> --to <session>   (a correction to a child, feedback to anyone)
+  send ack <text> --answers <page>/<path>          (to the sender of the report it answers)
+  page [<session>] [--published <url>] [--check]   (builds the session's page in the pages folder, rolled up from
+                               its children, then checks it is whole and current; --check only checks; exits 1 on a failure)
   focus [<item> [<path>]]
   iter start <title> [--parent <path>]... [--alt-of <path>]
   iter close [<path>] --done | --not-used --why <text>   (--done first runs check and review --model)
@@ -4498,12 +4711,13 @@ var USAGE = `loopkit commands. A <${PATH_WORD.word}> is ${PATH_WORD.means}:
   doctor                       (always exits 0)
   any command: [--item <item>] [--iter <path>]`;
 var COMMANDS = {
-  "item new": { flags: ["ask", "done", "id", "parent"], words: [0, 0] },
+  "item new": { flags: ["ask", "done", "id", "parent", "session"], words: [0, 0] },
   "item show": { flags: [], words: [0, 0] },
   "item approve": { flags: ["version"], words: [0, 0] },
   "item change": { flags: ["add", "remove", "reword", "why", "decision", "needs"], words: [0, Infinity] },
   decide: { flags: ["why"], words: [2, 2] },
-  send: { flags: ["to", "merged"], words: [2, 2] },
+  send: { flags: ["to", "merged", "answers"], words: [2, 2] },
+  page: { flags: ["published", "check"], words: [0, 1] },
   focus: { flags: [], words: [0, 2] },
   show: { flags: [], words: [1, 1] },
   "iter start": { flags: ["parent", "alt-of"], words: [1, 1] },
@@ -4539,7 +4753,7 @@ the owner approves this version from their own terminal: ${said(approveCommand(o
   screen: outcomeScreen(o)
 });
 var nameOf = (words) => ["item", "iter", "evidence"].includes(words[0]) ? `${words[0]} ${words[1] ?? ""}` : words[0] ?? "";
-var RECORDS_NOTHING = ["item show", "iter list", "focus", "doctor", "check", "run", "fire", "trace", "brief", "report", "show"];
+var RECORDS_NOTHING = ["item show", "iter list", "focus", "doctor", "check", "run", "fire", "trace", "brief", "report", "show", "page"];
 var recordsNothing = (argv) => {
   const { words, flags } = parse(argv);
   return RECORDS_NOTHING.includes(nameOf(words)) || nameOf(words) === "review" && !flags.person;
@@ -4600,7 +4814,7 @@ ${USAGE}`, code: 1 };
   try {
     switch (name) {
       case "item new":
-        return pending(await here.newItem(one4("ask"), flags.done ?? [], flags.id?.at(-1), flags.parent && one4("parent")));
+        return pending(await here.newItem(one4("ask"), flags.done ?? [], flags.id?.at(-1), flags.parent && one4("parent"), flags.session && one4("session")));
       case "item show":
         return { ...pending(await here.outcome()), screen: await here.screen("item") };
       case "item approve": {
@@ -4634,8 +4848,21 @@ ${USAGE}`, code: 1 };
         return { text: `${d.id}: ${subject(d.about)}: ${quoted(d.what)}`, code: 0 };
       }
       case "send": {
-        const r = await here.send(args[0], args[1], { ...flags.to && { to: one4("to") }, ...flags.merged && { merged: one4("merged") } });
+        const r = await here.send(args[0], args[1], { ...flags.to && { to: one4("to") }, ...flags.merged && { merged: one4("merged") }, ...flags.answers && { answers: one4("answers") } });
         return { text: `${r.id} ${reportedAs(r)}`, code: r.delivered ? 0 : 1 };
+      }
+      case "page": {
+        if (flags.check) {
+          const failures2 = await here.pageCheck(args[0] ?? (flags.check.at(-1) || undefined));
+          return { text: failures2.length ? failures2.join(`
+`) : "page whole and current", code: failures2.length ? 1 : 0 };
+        }
+        const { page, failures } = await here.page({ ...args[0] && { session: args[0] }, ...flags.published && { published: one4("published") } });
+        return {
+          text: [`page ${page.session} as of ${page.asOf}${page.last ? `, last ${page.last.kind} ${page.last.ref} at ${page.last.at}` : ""}: ${page.items.length} own, ${page.children.length} children`, ...failures].join(`
+`),
+          code: failures.length ? 1 : 0
+        };
       }
       case "iter start": {
         const it = await here.startIteration(args[0], { parents: flags.parent, alternativeTo: flags["alt-of"]?.at(-1) });
@@ -5318,6 +5545,7 @@ export {
   toolConnectors,
   subjectOf,
   statusLine,
+  sessionOf,
   runCommand,
   rowName,
   reportPage,
@@ -5359,9 +5587,11 @@ export {
   agentCliModel,
   actorFrom,
   USD_MAX,
+  UP,
   STYLES,
   STANDING,
   SCHEMA,
+  REPORT_REF,
   REPORTS,
   PATH,
   NAME,

@@ -22,6 +22,7 @@ The facts. State lives in `2026-12-16-agent-levels-progress.md`; this file does 
 | A14 | "Feedback in any direction (up, down, sideways) is recorded on both pages it touches." | UC16 |
 | A15 | "A check fails on a child page missing from its parent, or a parent link that goes nowhere." Done: "a parent page built from two sample goals passes the check, and fails with one removed." | UC17 |
 | A17 | The owner (via the parent, 2026-12-16): "good now ensure these are kept up to date" and "ensure loopkit enforces it": every page carries an as-of time and the last event it reflects; a check fails when a child's last event is newer than the page's as-of by more than a lag (default 30 min), for a goal page behind its own commits or PRs and a parent page behind a child page; the goal loop runs it at every step and at finish, a stale page blocks the step, a finish cannot close a goal whose own or parent page is stale; `send` puts the message on both pages. Done: a sample hierarchy (L1 > L2 > two L3s) passes fresh and fails at each level when one page is made stale. The L2 skill says the same. | UC19, UC20, UC21 |
+| A18 | The owner (via the parent): "yes, build a claude mod for this", and "should be part of loopkit": loopkit's mod runs the levels: a session declares its level and parent; the mod schedules the L1 roll call and the L2 sweep every 10 min, off :00 and :30, surviving restarts with no session cron; the status line shows stale pages, decisions waiting on the owner and finished worktrees not cleaned up; hooks refuse `send finish` and `iter close` on a stale page, and an issue-tracker write without the L0 hand-off, quoting the rule; the L1 and L2 roles ship as skills; the mod ships inside loopkit, one install, an existing loopkit-mod install kept working or its move described. Done: a sandbox with one L1, one L2 and one L3 shows, after a restart, each loop firing, the status line flagging a stale page, and the hooks refusing; a fresh-context review is clean. The mod logs each fire and refusal; hooks read only loopkit state and pages; the tracker hook blocks and never writes. | UC22-UC26 (plan 3) |
 | A16 | The owner, 2026-12-16: "please dispatch, implement and deploy across": plan 2 builds now; plans 1 and 2 ship under auto-ship; then a loopkit release (version, CHANGELOG, tag, GitHub release). | UC18 |
 
 ## Models
@@ -62,6 +63,8 @@ subagent on opus, at least the implementer's model, since the change is an autho
 | --- | --- | --- | --- |
 | 1 | The parent, `loopkit send`, the `report` record, brief/report lines, the transport and code-host adapters, the orchestrator skill, the README's four levels | nothing | `src/core/{records,paths,derive,brief,report,screen,words,commands,ports,index}.ts`, `src/core/modules/outcome.ts`, `src/adapters/send.ts` (new), `src/cli.ts`, `skills/orchestrate/SKILL.md` (new), README, CHANGELOG, `mod/hooks` (rebuilt) |
 | 2 | Hierarchical pages: `loopkit page`, the roll-up and its check, review/correction/feedback/ack reports, then the release | nothing | `src/core/{records,commands,words,index}.ts`, `src/core/page.ts` (new), `src/adapters/pages.ts` (new), `src/cli.ts`, the skill, README, CHANGELOG, `package.json`/plugin version |
+
+| 3 | The levels mod: level and parent declared, the scheduled loops, the status line, the refusing hooks, the L1 role skill, the mod folded into the loopkit install; ships in the same release | nothing | `mod/`, `.claude-plugin/`, `skills/` (L1 role), README, CHANGELOG |
 
 Plan 2 is its own PR off main after plan 1 merges (one goal, two PRs, as the parent and L1 agreed): it shares plan 1's
 records and its asks came into this goal; a separate goal would repeat plan 1's context for no gain.
@@ -168,7 +171,8 @@ kinds): from its own items' records, its branch's head commit time (the adapter 
 `last` and every report addressed to it. The check, run by `loopkit page --check` and inside every `loopkit page`,
 fails on a stale page: a goal page whose own newest record or head commit is newer than its `asOf` by more than the lag,
 and a parent page whose child page's `last`, or a report addressed to it, is newer than its `asOf` by more than the
-lag. The lag is `LOOPKIT_PAGE_LAG` minutes, default 30. The goal loop runs it where loopkit already gates: `iter close`
+lag. The lag is `LOOPKIT_PAGE_LAG` minutes, default 30. Only a session rebuilds its own page: a finish blocked by its
+parent's stale page sends a blocker and waits for the parent's sweep. The goal loop runs it where loopkit already gates: `iter close`
 (the end of every step) refuses while the item's own page is stale, beside its checks and review; `send finish`
 refuses while the goal's own page or its parent's page is stale. A refusal names the page, its as-of, the newer event
 and the command that refreshes it (`loopkit page`). `send` rebuilds the sender's page right after recording, so a
@@ -201,3 +205,10 @@ report kinds, two host settings (`LOOPKIT_PAGES`, `LOOPKIT_SESSION`). No new rec
 
 **Rollback**: revert the merge; pages are local files, nothing pushed. **Human steps**: none; a merge waits only on
 insufficient evidence.
+
+## Plan 3: the levels mod
+
+Its design is written here before it is built, after plan 2 merges, and sent to the parent: the mod's hooks and
+schedule from the mods doc and the existing `mod/`, how a session declares its level, how the loop survives a restart,
+the status line's three counts, the refusing hooks, the L1 role skill, and how the mod folds into the one loopkit
+install. It ships in the same release as plans 1 and 2.

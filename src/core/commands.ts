@@ -11,7 +11,7 @@ import { reportedAs, approveCommand, quoted, said, subject, asFeedback, closedAs
 const USAGE = `loopkit commands. A <${PATH_WORD.word}> is ${PATH_WORD.means}:
 1 the root, 1.2 a part, 1.2.e1 its evidence, o1 the outcome version, d1 a done-when line. Every prefix of a path opens.
   show <path>                  (the thing, the path up to its parent, its parts)
-  item new --ask <text> --done <text>... [--id <item>] [--parent <session>]
+  item new --ask <text> --done <text>... [--id <item>] [--parent <session>] [--session <session>]
   item show
   item approve --version <path>   (the outcome version, o1)
   item change [--add <text>]... [--remove <d1>]... [--reword <d1>=<text>]... [--needs person|any <d1>]... --why <text> [--decision <path>]
@@ -19,6 +19,10 @@ const USAGE = `loopkit commands. A <${PATH_WORD.word}> is ${PATH_WORD.means}:
   decide <path or subject> <what> --why <text>   (decide parent <session>: moves the parent)
   send blocker|decision|finish <text> [--to <session>] [--merged <n>]   (to the parent, through the host's
                                transport; finish needs --merged, the change landed; exits 1 refused or undelivered)
+  send correction|feedback <text> --to <session>   (a correction to a child, feedback to anyone)
+  send ack <text> --answers <page>/<path>          (to the sender of the report it answers)
+  page [<session>] [--published <url>] [--check]   (builds the session's page in the pages folder, rolled up from
+                               its children, then checks it is whole and current; --check only checks; exits 1 on a failure)
   focus [<item> [<path>]]
   iter start <title> [--parent <path>]... [--alt-of <path>]
   iter close [<path>] --done | --not-used --why <text>   (--done first runs check and review --model)
@@ -40,12 +44,13 @@ const USAGE = `loopkit commands. A <${PATH_WORD.word}> is ${PATH_WORD.means}:
 
 // Each command's flags, beside --item and --iter, and how many words it takes after its name.
 const COMMANDS: Record<string, { flags: string[]; words: [number, number] }> = {
-  "item new": { flags: ["ask", "done", "id", "parent"], words: [0, 0] },
+  "item new": { flags: ["ask", "done", "id", "parent", "session"], words: [0, 0] },
   "item show": { flags: [], words: [0, 0] },
   "item approve": { flags: ["version"], words: [0, 0] },
   "item change": { flags: ["add", "remove", "reword", "why", "decision", "needs"], words: [0, Infinity] },   // the words: --needs's lines
   decide: { flags: ["why"], words: [2, 2] },
-  send: { flags: ["to", "merged"], words: [2, 2] },
+  send: { flags: ["to", "merged", "answers"], words: [2, 2] },
+  page: { flags: ["published", "check"], words: [0, 1] },
   focus: { flags: [], words: [0, 2] },
   show: { flags: [], words: [1, 1] },
   "iter start": { flags: ["parent", "alt-of"], words: [1, 1] },
@@ -82,7 +87,7 @@ const nameOf = (words: string[]) => ["item", "iter", "evidence"].includes(words[
 
 // Commands that add no record in the actor's name, so they never need to know the actor's name. check's and run's
 // records are loopkit's; they keep only the kind of actor that started the run.
-const RECORDS_NOTHING = ["item show", "iter list", "focus", "doctor", "check", "run", "fire", "trace", "brief", "report", "show"];
+const RECORDS_NOTHING = ["item show", "iter list", "focus", "doctor", "check", "run", "fire", "trace", "brief", "report", "show", "page"];
 /** Whether argv names a command that adds no record in the actor's name: its run needs no actor's name. */
 // review --model's record is loopkit's too; review --person's is the person's.
 export const recordsNothing = (argv: string[]) => {
@@ -147,7 +152,7 @@ async function command(lk: Loopkit, argv: string[]): Promise<Out> {
   const here = Object.keys(at).length ? lk.at(at) : lk;
   try {
     switch (name) {
-      case "item new": return pending(await here.newItem(one("ask"), flags.done ?? [], flags.id?.at(-1), flags.parent && one("parent")));
+      case "item new": return pending(await here.newItem(one("ask"), flags.done ?? [], flags.id?.at(-1), flags.parent && one("parent"), flags.session && one("session")));
       case "item show": return { ...pending(await here.outcome()), screen: await here.screen("item") };
       case "item approve": {
         const o = await here.approve(flags.version?.at(-1));
@@ -172,8 +177,17 @@ async function command(lk: Loopkit, argv: string[]): Promise<Out> {
         return { text: `${d.id}: ${subject(d.about)}: ${quoted(d.what)}`, code: 0 };
       }
       case "send": {
-        const r = await here.send(args[0]!, args[1]!, { ...(flags.to && { to: one("to") }), ...(flags.merged && { merged: one("merged") }) });
+        const r = await here.send(args[0]!, args[1]!, { ...(flags.to && { to: one("to") }), ...(flags.merged && { merged: one("merged") }), ...(flags.answers && { answers: one("answers") }) });
         return { text: `${r.id} ${reportedAs(r)}`, code: r.delivered ? 0 : 1 };
+      }
+      case "page": {
+        if (flags.check) {   // the parser reads `--check <session>` as the flag's value: it is the session
+          const failures = await here.pageCheck(args[0] ?? (flags.check.at(-1) || undefined));
+          return { text: failures.length ? failures.join("\n") : "page whole and current", code: failures.length ? 1 : 0 };
+        }
+        const { page, failures } = await here.page({ ...(args[0] && { session: args[0] }), ...(flags.published && { published: one("published") }) });
+        return { text: [`page ${page.session} as of ${page.asOf}${page.last ? `, last ${page.last.kind} ${page.last.ref} at ${page.last.at}` : ""}: ${page.items.length} own, ${page.children.length} children`, ...failures].join("\n"),
+          code: failures.length ? 1 : 0 };
       }
       case "iter start": {
         const it = await here.startIteration(args[0]!, { parents: flags.parent, alternativeTo: flags["alt-of"]?.at(-1) });

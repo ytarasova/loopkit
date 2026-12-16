@@ -1,0 +1,73 @@
+import type { Here, Loopkit } from "../index";
+import { stateOf } from "../now";
+import { pageCheck, pageNameOf, pageOf, type Own, type Page } from "../page";
+import type { Ports } from "../ports";
+import { NAME } from "../records";
+import { PAGES, SEND } from "../words";
+
+/** The work items of the store that `session` works, each with its state. */
+async function ownOf(ports: Ports, session: string): Promise<{ own: Own[]; parent?: string }> {
+  const own: Own[] = [];
+  let parent: string | undefined;
+  for (const item of await ports.store.items()) {
+    const { records, skipped } = await ports.store.read(item);
+    if (!records.some(r => r.kind === "outcome")) continue;
+    const n = pageNameOf(item, records);
+    if (n.session !== session) continue;
+    own.push({ item, records, state: await stateOf(ports, records, skipped) });
+    parent ??= n.parent;
+  }
+  return { own, ...(parent !== undefined && { parent }) };
+}
+
+/** The page of `session` as it would be built now, and the folder it was built from. */
+export async function freshPage(ports: Ports, session: string) {
+  const pages = ports.pages!, folder = await pages.read(), kept = folder.find(p => p.session === session);
+  const { own, parent } = await ownOf(ports, session);
+  const fresh = pageOf(session, parent, own, folder, ports.now(), await pages.worked(),
+    kept && { ...(kept.url && { url: kept.url }), ...(kept.published && { published: kept.published }) });
+  return { fresh, folder, kept };
+}
+
+/** Why `session`'s page is not whole or not current (page.ts pageCheck); none with no pages folder wired. */
+export async function checkPage(ports: Ports, session: string): Promise<string[]> {
+  if (!ports.pages) return [];
+  const { fresh, folder, kept } = await freshPage(ports, session);
+  return pageCheck(session, kept, folder, fresh, ports.pages.lagMs);
+}
+
+/** Builds and keeps `session`'s page; `published`, the link its copy was just published at. */
+export async function writePage(ports: Ports, session: string, published?: string): Promise<Page> {
+  if (!ports.pages) throw new Error(PAGES.noFolder);
+  const { fresh } = await freshPage(ports, session);
+  const page = published === undefined ? fresh : { ...fresh, url: published, published: fresh.asOf };
+  await ports.pages.write(page, ports.pages.html(page));
+  return page;
+}
+
+/** The session that names the focused work item's page. */
+export async function focusedSession(h: Here): Promise<string> {
+  const item = await h.item();
+  return pageNameOf(item, (await h.ports.store.read(item)).records).session;
+}
+
+export function pagesOps(h: Here): Pick<Loopkit, "page" | "pageCheck"> {
+  const { ports } = h;
+  const sessionFor = async (session?: string) => {
+    const s = session ?? ports.session ?? await focusedSession(h);
+    if (!NAME.test(s)) throw new Error(SEND.badName(s));
+    return s;
+  };
+  return {
+    async page(opts = {}) {
+      const session = await sessionFor(opts.session);
+      if (opts.published !== undefined && !/^https:\/\/\S+$/.test(opts.published)) throw new Error(`--published takes an https link, not ${JSON.stringify(opts.published)}`);
+      const page = await writePage(ports, session, opts.published);
+      return { page, failures: await checkPage(ports, session) };
+    },
+    async pageCheck(session) {
+      if (!ports.pages) throw new Error(PAGES.noFolder);
+      return checkPage(ports, await sessionFor(session));
+    },
+  };
+}
