@@ -23,9 +23,15 @@ The facts. State lives in `2026-12-16-agent-levels-progress.md`; this file does 
 | A15 | "A check fails on a child page missing from its parent, or a parent link that goes nowhere." Done: "a parent page built from two sample goals passes the check, and fails with one removed." | UC17 |
 | A17 | The owner (via the parent, 2026-12-16): "good now ensure these are kept up to date" and "ensure loopkit enforces it": every page carries an as-of time and the last event it reflects; a check fails when a child's last event is newer than the page's as-of by more than a lag (default 30 min), for a goal page behind its own commits or PRs and a parent page behind a child page; the goal loop runs it at every step and at finish, a stale page blocks the step, a finish cannot close a goal whose own or parent page is stale; `send` puts the message on both pages. Done: a sample hierarchy (L1 > L2 > two L3s) passes fresh and fails at each level when one page is made stale. The L2 skill says the same. | UC19, UC20, UC21 |
 | A18 | The owner (via the parent): "yes, build a claude mod for this", and "should be part of loopkit": loopkit's mod runs the levels: a session declares its level and parent; the mod schedules the L1 roll call and the L2 sweep every 10 min, off :00 and :30, surviving restarts with no session cron; the status line shows stale pages, decisions waiting on the owner and finished worktrees not cleaned up; hooks refuse `send finish` and `iter close` on a stale page, and an issue-tracker write without the L0 hand-off, quoting the rule; the L1 and L2 roles ship as skills; the mod ships inside loopkit, one install, an existing loopkit-mod install kept working or its move described. Done: a sandbox with one L1, one L2 and one L3 shows, after a restart, each loop firing, the status line flagging a stale page, and the hooks refusing; a fresh-context review is clean. The mod logs each fire and refusal; hooks read only loopkit state and pages; the tracker hook blocks and never writes. | UC22-UC26 (plan 3) |
+| A19 | The owner, 2026-12-16: "okay, each merge follows loopkit? evidence, proof of work, go live, signal verification etc?": every merge carries the chain (the evidence as the PR body, proof of work, go-live with the deployed sha, its Success/Failure signal read over its window from its source, written back to the page); a merge not live with its signal read is not done. Plan 2: the page shows each merged PR's evidence, deployed sha and signal reading. Plan 3: the mod refuses to close a step whose merge has no go-live and signal reading. For loopkit: go-live of a merge to main is the merge commit on `main`, which the marketplace serves to `/plugin install`. | UC22 |
+| A20 | The owner, 2026-12-16: "can we make sure we don't use opus models for actual buildin" and "that should be part of loopkit": a step that writes or changes code runs on sonnet (haiku when mechanical); opus or fable orchestrate, design before a build, diagnose a failed gate and review; an L3 (and L2) session writes no code itself, review fixes included. (a) `models.md`: opus is not a build model. (b) A check that reads the master plan refuses a build step labelled opus or fable: `loopkit plan --check <master plan>`, in the CLI until the goal check returns; tested with an opus build step failing. (c) Plan 3: the mod logs each subagent's model into the step's evidence; a PreToolUse hook refuses Edit, Write and NotebookEdit on code files in an L2 or L3 session's own thread (subagents, plan, progress, evidence and page files allowed), and an Agent dispatch for a build step on opus or fable, quoting the owner's words; a sandbox test shows both refusals and an allowed sonnet subagent edit. | UC23, UC24 |
 | A16 | The owner, 2026-12-16: "please dispatch, implement and deploy across": plan 2 builds now; plans 1 and 2 ship under auto-ship; then a loopkit release (version, CHANGELOG, tag, GitHub release). | UC18 |
 
 ## Models
+
+Rule from the owner, 2026-12-16: a step that writes or changes code runs on sonnet, or haiku when mechanical; opus
+(or Fable) orchestrates, writes the design before a build, diagnoses a failed gate and reviews. Every build step from
+plan 2's review fixes on is sonnet or haiku.
 
 Orchestrator: Opus 5.5, this session: one plan, one core path, and the owner's six questions need one context holding
 all of them. Steps: written in this session (Model: opus, the same context that read the code). Review: a fresh-context
@@ -55,6 +61,9 @@ subagent on opus, at least the implementer's model, since the change is an autho
 | UC19 | Every page shows its as-of time and the last event it reflects (kind, when, where). | cli |
 | UC20 | `loopkit page --check` fails, naming the page and the event, when a goal page is older than its own newest record or commit by more than the lag, or a parent page is older than a child page's last event, or than a report addressed to it, by more than the lag. A sample L1 > L2 > two L3s passes fresh and fails at each level made stale. | cli |
 | UC21 | `iter close` refuses while the work item's own page is stale, and `send finish` refuses while its own page or its parent's page is stale, saying which and how to refresh it. | cli |
+| UC22 | A goal reports each merge's chain: `send finish --merged <n>`, then `send live <sha> --merged <n>` once it is live, then `send signal <reading> --merged <n>` after the window; its page shows each merge with its go-live and signal, or "not live yet" / "no signal read yet". | cli |
+| UC23 | `loopkit plan --check <master plan>` exits 1 naming each build step labelled `Model: opus` or fable; a design, review or diagnosis step on opus passes. | cli |
+| UC24 | In an L2 or L3 session with the mod, an Edit or Write of a code file on the main thread is refused, a sonnet subagent's is allowed, and an Agent dispatch of a build step on opus is refused, quoting the owner's words. | mod (plan 3) |
 | UC18 | The owner installs the released loopkit and every level's page rolls up. | release (after deploy) |
 
 ## Order
@@ -187,12 +196,15 @@ report kinds, two host settings (`LOOPKIT_PAGES`, `LOOPKIT_SESSION`). No new rec
 **Steps**
 
 1. Core: `session` on the outcome, report kinds and `answers`, the send rules per kind, the page data from records
-   plus child pages, the check. Tests first. Proves UC13-UC17. Model: opus.
+   plus child pages, the check. Tests first. Proves UC13-UC17. Model: opus (written before the 2026-12-16 model rule).
 2. Adapter and CLI: the pages folder (read and write, names from NAME), `loopkit page [--check]`, the HTML's Children
-   and Feedback sections. Model: opus.
-3. Docs: the skill (each level's page, adopting it), README, CHANGELOG. Model: opus.
+   and Feedback sections. Model: opus (written before the 2026-12-16 model rule).
+3. Docs: the skill (each level's page, adopting it), README, CHANGELOG. Model: opus (before the rule).
+3a. Review fixes and the per-merge chain (live and signal reports, merges on the page), from the written spec
+   `2026-12-16-agent-levels-plan2-fixes.md`. Model: sonnet (the owner's rule: build on sonnet, opus designs and reviews).
 4. `bun run build:mod`, `bun run check`; fresh-context review; PR; merge on auto-ship.
-5. Release: version bump (package.json, plugin.json), CHANGELOG section, tag, GitHub release. Proves UC18.
+5. Release: version bump (package.json, plugin.json), CHANGELOG section, tag, GitHub release. Proves UC18. Model: haiku
+   (mechanical).
 
 **Gates**
 
@@ -211,4 +223,15 @@ insufficient evidence.
 Its design is written here before it is built, after plan 2 merges, and sent to the parent: the mod's hooks and
 schedule from the mods doc and the existing `mod/`, how a session declares its level, how the loop survives a restart,
 the status line's three counts, the refusing hooks, the L1 role skill, and how the mod folds into the one loopkit
-install. It ships in the same release as plans 1 and 2.
+install. It ships in the same release as plans 1 and 2. Design: opus (this session). Build steps: Model: sonnet, one
+per part (fold the mod into the install; level and schedule; status line; hooks; L1 role skill); the sandbox check:
+sonnet; review: opus, fresh context.
+
+**Plan 3 additions (design inputs, 2026-12-16).** The PreToolUse hook is the mod's `tool.call` hook: its input carries
+`agentId` inside a subagent's or teammate's loop and none on the main loop (the mods API's `AgentLoop`), so the main
+thread is told from a subagent exactly; no proxy check is needed. Refused on the main thread of an L2 or L3 session:
+`Edit`, `Write`, `NotebookEdit` on a path outside the allowed set (the goal's plan, progress and evidence files under the
+plans folder, and page files). Refused anywhere: an `Agent` call whose prompt is a build step and whose `model` is opus
+or fable (or omitted while the session itself runs on opus). The mod logs every fire and refusal, and each subagent's
+model at its `turn.complete`, into the step's evidence. Refusals quote the owner's words. A step's close is refused while
+a merge it reported has no go-live or signal reading.
