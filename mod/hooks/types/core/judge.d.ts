@@ -42,6 +42,19 @@ export declare function matches(pattern: string, path: string): boolean;
  * unchecked with the reason. The tool's reader reads every other run.
  */
 export declare function verdict(row: Pick<CheckRow, "name" | "run" | "timeoutMs">, r: ProcResult, read: Reader): ReturnType<Reader>;
+/**
+ * A review as the evidence allows it: with a test run among the evidence and no live run (as `proof` tells; a piece at
+ * a fixed version is a change, not a run of it), no line that only a run can show (`runs`, as the model marked them) is
+ * delivered: tests are assurance, not proof. Each such line the model said delivered is not-yet, with an important finding.
+ */
+export declare function onEvidence<R extends {
+    status: Judgement["status"];
+    lines: Judgement["lines"];
+    findings: Finding[];
+}>(r: R, evidence: {
+    e: Evidence;
+    text: string;
+}[], proof: (text: string, address: string) => "live" | "tests" | "other", runs: string[]): R;
 export declare const same: (a: string[], b: string[]) => boolean;
 export declare const REVIEW_CHARS = 120000;
 /**
@@ -60,4 +73,5 @@ export declare function reviewPrompt(o: Outcome, title: string, decisions: Decis
 export declare function readReview(text: string, o: Outcome): Pick<Judgement, "status" | "lines"> & {
     extras: string[];
     findings: Finding[];
+    runs: string[];
 };

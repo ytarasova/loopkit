@@ -4,6 +4,9 @@ import { runCommand } from "../../src/core/commands";
 import type { Proc, ProcResult } from "../../src/core/ports";
 import { kit, says, unsaid } from "../support/kit";
 import { heard as S, plain } from "../../src/core/said";
+import { onEvidence, readReview, reviewPrompt } from "../../src/core/judge";
+import { proofOf, testRunOnly } from "../../src/adapters/checks";
+import { registry } from "../../src/registry";
 
 const reviewed = async (lines = ["one"]) => {
   const k = kit();
@@ -319,4 +322,128 @@ test("agent-cli: a prompt too long for one argument goes on stdin", async () => 
 test("agent-cli: output that parses to something other than an object is an error, not a crash", async () => {
   await expect(agentCliModel(stub({ stdout: "null" }).proc, async () => ARGV).ask("p")).rejects.toThrow("not the JSON expected");
   await expect(agentCliModel(stub({ stdout: "null\n2\n\"s\"" }).proc, async () => ARGV).ask("p")).rejects.toThrow("not the JSON expected");
+});
+test("modelReview: a line delivered on test-runner output alone is refused; a live run delivers it", async () => {   // PTL-191 row 2
+  const k = kit();
+  await k.lk.newItem("ask", ["an admin exports a report as a CSV"]);
+  k.files.set("tests.txt", "$ bun test test/export.test.ts\n 4 pass\n 0 fail\nRan 4 tests across 1 file.");
+  await k.lk.addEvidence("tests.txt");
+  k.world.answer = says({ d1: "delivered" });
+  const tested = await k.lk.modelReview();
+  expect(tested.status).toBe("findings");
+  expect(tested.lines).toEqual([{ id: "d1", says: "not-yet" }]);
+  expect(tested.findings.join("\n")).toContain("d1 rests on test-runner output alone");
+  k.files.set("run.txt", "$ curl -s localhost:3000/reports/7.csv\nid,total\n7,42");
+  await k.lk.addEvidence("run.txt");
+  const live = await k.lk.modelReview();
+  expect(live.status).toBe("clean");
+  expect(live.lines).toEqual([{ id: "d1", says: "delivered" }]);
+});
+test("testRunOnly: a runner's commands, or with none what runners print; any other command is a live run", () => {
+  for (const t of ["$ make test\n12 passed", "$ pytest -q\n3 passed in 0.4s", "$ bun test x.test.ts\n 4 pass", "$ go test ./...\nok  \tpkg\t0.3s",
+    "Ran 4 tests in 0.1s\nOK", "=== 12 passed in 1.2s ===", "$ npx playwright test a.spec.ts\n 2 passed"])
+    expect(testRunOnly(t)).toBe(true);
+  for (const t of ["$ npm run test:e2e\n 2 passed", "$ CI=1 npx vitest run\n 3 passed", "$ python3 -m pytest -q\n3 passed",
+    "PASS src/export.test.ts", "https://ci.example.com/o/r/actions/runs/123", "$ cd web && npm test\n 2 passed",
+    "$ bun test 2>&1 | tail -5\n 4 pass", "$ pytest | tee out.txt\n3 passed", "$ npx tsc --noEmit\n$ npx eslint .\n$ gitleaks detect\nno leaks found",
+    "$ npx stryker run\n9 of 10 killed", "$ npm audit\nfound 0 vulnerabilities"])
+    expect(testRunOnly(t)).toBe(true);
+  for (const t of ["$ curl -s /x\n200", "$ make test\n12 passed\n$ ./bin/export 7\nwrote 7.csv", "a spec, v1", "![shot](https://x.y/1.png)",
+    "$ make test && curl -s localhost:3000/x\n200", "$ npm test; ./bin/export 7\nwrote 7.csv", "$ curl -s '/users?name=ava'\n200",
+    "$ cat src/a.test.ts\nexpect(x)", "$ make test-server\nlistening on 3000", "PASS UC1: the admin got the CSV", "https://x.y/shot.png",
+    "$ python scripts/latest_export.py\nwrote 7.csv", "$ bun test\n 4 pass\n\n![the export page](https://x.y/1.png?raw=true)",
+    "$ bun test\n 4 pass\n<img src=\"https://x.y/2.png\">", "$ bun test\n 4 pass\n$ time ./bin/export 7\nwrote 7.csv",
+    "## Assurance\n```\nbun test\n 4 pass\n```\n### UC1\n```\ncurl -s localhost:3000/x\nHTTP/1.1 200 OK\n```"])
+    expect(testRunOnly(t)).toBe(false);
+  expect(proofOf("$ curl -s /x\n200", "run.txt")).toBe("live");
+  expect(proofOf("```\ncurl -s localhost:3000/x\n{\"ok\":true}\n```", "run.md")).toBe("live");
+  expect(proofOf("$ sudo env A=1 time ./bin/export 7\nwrote", "run.txt")).toBe("live");
+  expect(proofOf("https://x.y/o/r/pull/45", "https://x.y/o/r/pull/45")).toBe("other");
+  expect(proofOf("a spec, v1", "spec.md")).toBe("other");
+  expect(proofOf("$ cat notes.md\nsome notes", "notes.txt")).toBe("other");
+  expect(proofOf("binary", "shots/1.PNG")).toBe("live");
+  expect(proofOf("HTTP/1.1 200 OK\ncontent-type: text/csv", "response.txt")).toBe("live");
+  expect(proofOf("$ npm test || ./bin/export 7\nwrote", "run.txt")).toBe("live");
+  expect(proofOf("## Assurance\n```\nbun test\n 4 pass\n```\n### UC1\n```\n./bin/export 7\nwrote 7.csv\n```", "1.1.md")).toBe("live");
+  expect(proofOf("```\n./bin/export 7\nwrote 7.csv\n```", "run.md")).toBe("live");
+  expect(proofOf("curl -s localhost:3000/x\n{\"ok\":true}", "run.txt")).toBe("live");   // an HTTP client line, unfenced
+  // Everything under "## Assurance" is assurance, whatever runs it; a step file is live only by what it shows outside it.
+  const step = (assurance: string, evidence = "") => proofOf(`## Assurance\n\n${assurance}\n\n## Evidence\n\n### UC1 x\n\n${evidence}\n`, "1.1.md");
+  expect(step("```\n$ bun test\n 4 pass\n$ bun run typecheck\n$ npm run lint\n$ go vet ./...\n```")).toBe("tests");
+  expect(step("- tests, `bun test`:\n```\n 42 pass\n```\n- lint:\n```\n0 problems\n```")).toBe("tests");   // output-only blocks
+  expect(step("```\n$ bun test\n 4 pass\n```", "```\n$ ./bin/export 7\nwrote 7.csv\n```")).toBe("live");
+  expect(step("```\n$ bun test\n 4 pass\n```", "the export works, see the tests above")).toBe("tests");
+  for (const t of ["$ npm run lint\n0 problems", "$ make lint\nok", "$ cargo clippy\nok", "$ golangci-lint run\nok", "$ coverage run -m pytest\n3 passed"])
+    expect(proofOf(t, "t.txt")).toBe("tests");
+  expect(proofOf("```\n 42 pass\n```\n```\n=== test session starts ===\n```", "t.txt")).toBe("tests");   // output is no command
+  expect(proofOf("```\nRan 4 tests in 0.1s\nOK\n```", "t.txt")).toBe("tests");
+  expect(proofOf("```\n$ bun test\n 4 pass\n```\nrelease notes follow\n", "t.txt")).toBe("tests");   // a closing fence opens nothing
+  expect(step("```\n$ ./scripts/check-docs.sh\nall links resolve\n```")).toBe("tests");   // the repo's own check, under Assurance
+  expect(step("```\n$ bun test\n 4 pass\n```", "1. The admin asks:\n   ```\n   $ curl -si localhost:3000/x\n   HTTP/1.1 200 OK\n   ```")).toBe("live");
+  expect(step("```\n$ bun test\n 4 pass\n```", "1. The admin runs:\n   ```\n   ./bin/export 7\n   wrote 7.csv\n   ```")).toBe("live");
+  expect(step("```\n$ bun test\n 4 pass\n```", "1. The admin runs:\n   ```\n   $ ./bin/export 7\n   wrote 7.csv\n   ```")).toBe("live");
+  const shot = "https://github.com/o/r/blob/evidence/x/1.png?raw=true";
+  expect(step("```\n$ bun test\n 4 pass\n```", `[step 1](${shot})\n\n## Signal\n\nnot-applicable`)).toBe("live");   // a linked screenshot
+  expect(step("```\n$ bun test\n 4 pass\n```", `the page after export: ${shot}\n\n## Review\n\n- clean`)).toBe("live");
+  expect(step(`\`\`\`\n$ bun test\n 4 pass\n\`\`\`\ncoverage report: ${shot}`)).toBe("tests");   // an image under Assurance is assurance
+  expect(step("```\n$ bun test\n 4 pass\n```", "1. The service answers:\n\n    HTTP/1.1 200 OK\n    content-type: text/csv")).toBe("live");
+  for (const t of ["$ bin/rails test test/integration/export_test.rb\n3 runs", "$ rails test\nok", "$ node --test\nok",
+    "$ php artisan test\nok", "$ flutter test\nok", "$ dart test\nok"])
+    expect(proofOf(t, "t.txt")).toBe("tests");
+  for (const t of ["$ uv run pytest -q\n3 passed", "$ bundle exec rspec\n3 examples", "$ yarn jest\n 2 passed", "$ pnpm vitest run\n 2 passed",
+    "$ poetry run pytest\n1 passed", "```\nbun test\n 4 pass\n```"])
+    expect(proofOf(t, "t.txt")).toBe("tests");
+});
+test("reviewPrompt: asks for proof on a running stack and counts tests as assurance only", () => {
+  const p = reviewPrompt({ id: "o", ask: S("ask"), lines: [{ id: "d1", text: S("one"), set: "x" }] } as never, "part", [], []);
+  expect(p).toContain("running stack");
+  expect(p).toContain("test-runner output alone");
+});
+test("registry: the review is given the test-run reader, so the CLI and the mod refuse tests alone", () => {
+  const proc = { run: async () => ({ code: 0, stdout: "", stderr: "", timedOut: false }) };
+  expect(registry(proc, { name: "proc", kind: "runner", check: async () => ({ ok: true }) } as never).proof).toBe(proofOf);
+});
+test("onEvidence: a change at a fixed version is not a run of it; a live run beside the tests delivers", () => {
+  const r: Parameters<typeof onEvidence>[0] = { status: "clean", lines: [{ id: "d1", says: "delivered" }], findings: [] };
+  const ev = (text: string, version?: string, address = "x") => ({ e: { address: S(address), what: S("y"), ...(version && { version }) } as never, text });
+  expect(onEvidence(r, [ev("diff --git a/x b/x\n+ok", "abc123"), ev("$ make test\n1 passed")], proofOf, ["d1"]).status).toBe("findings");
+  expect(onEvidence(r, [ev("$ curl -s /x\n200"), ev("$ make test\n1 passed")], proofOf, ["d1"]).status).toBe("clean");
+  expect(onEvidence(r, [ev("diff --git a/x b/x\n+ok", "abc123")], proofOf, ["d1"]).status).toBe("clean");   // no test run: the prompt judges it
+  expect(onEvidence(r, [ev("(cannot be read: gone)"), ev("$ make test\n1 passed")], proofOf, ["d1"]).status).toBe("findings");   // unread is no run
+  for (const other of [ev("https://example.com/o/r/pull/45"), ev("# plan\nstep 1, then step 2"), ev("diff --git a/x b/x\n+ok", undefined, "x.patch")])
+    expect(onEvidence(r, [other, ev("$ make test\n1 passed")], proofOf, ["d1"]).status).toBe("findings");   // a link, notes or a patch is no run
+  expect(onEvidence(r, [ev("\u0089PNG...", undefined, "shots/export.png"), ev("$ make test\n1 passed")], proofOf, ["d1"]).status).toBe("clean");
+  expect(onEvidence(r, [ev("https://x.y/export.png"), ev("$ make test\n1 passed")], proofOf, ["d1"]).status).toBe("clean");
+  expect(onEvidence(r, [ev("$ ./bin/export 7\nwrote 7.csv", "abc123"), ev("$ make test\n1 passed")], proofOf, ["d1"]).status).toBe("findings");   // a change, not a run
+  const held = (runs: string[]) => onEvidence(r, [ev("$ make test\n1 passed")], proofOf, runs).status;
+  expect(held(["d1"])).toBe("findings");   // a line only a run can show
+  expect(held([])).toBe("clean");          // the model marked it run: false (a guide section, a test fixed, a claim of no change)
+});
+test("modelReview: a live run past the prompt's cut still counts; the piece is classified whole as read", async () => {
+  const k = kit();
+  await k.lk.newItem("ask", ["an admin exports a report as a CSV"]);
+  k.files.set("tests.txt", "$ bun test test/export.test.ts\n 4 pass\n" + "x".repeat(40000));
+  k.files.set("run.txt", "notes\n".repeat(17000) + "$ ./bin/export 7\nwrote 7.csv");
+  await k.lk.addEvidence("tests.txt"); await k.lk.addEvidence("run.txt");
+  k.world.answer = says({ d1: "delivered" });
+  const j = await k.lk.modelReview();
+  expect(k.world.prompts.at(-1)).not.toContain("./bin/export 7");   // the run is past the cut
+  expect(j.status).toBe("clean");
+});
+test("readReview: run marks the lines only a run can show; a line not marked is held to a run", () => {
+  const o = { id: "o", ask: S("ask"), lines: [{ id: "d1", text: S("one"), set: "x" }, { id: "d2", text: S("two"), set: "x" }] } as never;
+  const answer = (lines: unknown[]) => JSON.stringify({ lines, extras: [], findings: [] });
+  expect(readReview(answer([{ id: "d1", says: "delivered", run: true }, { id: "d2", says: "delivered", run: false }]), o).runs).toEqual(["d1"]);
+  expect(readReview(answer([{ id: "d1", says: "delivered" }]), o).runs).toEqual(["d1"]);
+  expect(readReview(answer([{ id: "d1", says: "delivered", run: "yes" }]), o).status).toBe("unchecked");
+  expect(readReview(answer([{ id: "d1", says: "delivered", run: false }]), o).lines).toEqual([{ id: "d1", says: "delivered" }]);   // run is not stored
+});
+test("modelReview: a line the model marks run: false (a guide section) is delivered by a document beside the tests", async () => {
+  const k = kit();
+  await k.lk.newItem("ask", ["the guide documents the export"]);
+  k.files.set("tests.txt", "$ bun test\n 4 pass");
+  k.files.set("docs/guide.md", "## Export a report\nOpen Reports, choose Export.");
+  await k.lk.addEvidence("tests.txt"); await k.lk.addEvidence("docs/guide.md");
+  k.world.answer = JSON.stringify({ lines: [{ id: "d1", says: "delivered", run: false, note: "" }], extras: [], findings: [] });
+  expect((await k.lk.modelReview()).status).toBe("clean");
 });

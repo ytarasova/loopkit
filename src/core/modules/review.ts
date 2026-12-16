@@ -1,5 +1,5 @@
 import { evidenceUnder, partsOf } from "../evidence";
-import { readReview, REVIEW_CHARS, reviewPrompt } from "../judge";
+import { onEvidence, readReview, REVIEW_CHARS, reviewPrompt } from "../judge";
 import type { Module, Result } from "../module";
 import { current } from "../outcome";
 import { rowName, type Decision, type Iteration } from "../records";
@@ -72,7 +72,9 @@ export const review: Module = {
         const parts = partsOf(records, on);
         const decisions = records.filter((r): r is Decision => r.kind === "decision" && [raw(r.about), ...r.links].some(x => parts.has(x)));
         const a = await ports.model.ask(reviewPrompt(o, raw(title), decisions, texts));
-        const r = readReview(a.text, o);
+        // Each piece is classified whole as read, not as cut for the prompt: a run past the cut still counts.
+        const { runs, ...said } = readReview(a.text, o);
+        const r = onEvidence(said, evidence.map((e, i) => ({ e, text: read[i]! })), ports.proof ?? (() => "other"), runs);
         v = { ...r, ...(a.costUsd !== undefined && { costUsd: a.costUsd }) };
       } catch (e) {
         v = unchecked((e as Error).message);
