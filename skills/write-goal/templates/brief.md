@@ -17,7 +17,8 @@ it, then CONSTITUTION.md and CLAUDE.md.
   (`date +%Z`). Republish it at every push of that file, the ETA restated from measured durations.
 - Proof that it works: every use case shown on a running stack, as its user meets it: the curl request and the
   response it got, the CLI command and its console output, UI screenshots at an https URL. Tests are Assurance, never
-  a use case's proof; the model review holds a done-when line not-yet when test-runner output alone shows it.
+  a use case's proof, except a line about the tests themselves or a claim that something is unchanged, which the tests
+  that pin it prove; the model review holds any other done-when line not-yet when test-runner output alone shows it.
 - Granted, in the owner's words: {{FILL: each permission with its command, e.g. "merge each PR with `gh pr merge --squash --admin` once its pre-merge checks pass, RFCs included", or "none"}}.
 - A step you refuse or cannot take goes to the owner under Waiting on as a command they can run; never to another
   session.
