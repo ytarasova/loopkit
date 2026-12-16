@@ -168,3 +168,25 @@ test("records: a report or an outcome whose parent breaks the name rule is unrea
   expect(unreadable({ ...base, kind: "report", to: PARENT, what: "approve", text: "t", delivered: true })).toContain("what");
   expect(unreadable({ ...base, id: "o-x-1", kind: "outcome", item: "i", ask: "a", lines: [], approved: false, parent: "-rf" })).toContain("parent");
 });
+
+test("round 3: --merged is refused on blocker, decision, correction, feedback and ack; --answers on any kind but ack", async () => {
+  const k = wired();
+  await runCommand(k.lk, ["item", "new", "--ask", "a", "--done", "b", "--parent", PARENT]);
+  for (const w of ["blocker", "decision", "correction", "feedback", "ack"]) {
+    const r = await runCommand(k.lk, ["send", w, "x", "--merged", "7", "--to", "someone", "--answers", "o/i/1.r1"]);
+    expect(r.code).toBe(1);
+    expect(r.text).toContain("--merged");
+  }
+  for (const w of ["blocker", "decision", "correction", "feedback"]) {
+    const r = await runCommand(k.lk, ["send", w, "x", "--to", "someone", "--answers", "o/i/1.r1"]);
+    expect(r.code).toBe(1);
+    expect(r.text).toContain("--answers");
+  }
+  for (const w of ["finish", "live", "signal"]) {
+    const r = await runCommand(k.lk, ["send", w, "x", "--merged", "7", "--answers", "o/i/1.r1"]);
+    expect(r.code).toBe(1);
+    expect(r.text).toContain("--answers");
+  }
+  expect(await reports(k)).toEqual([]);
+  expect(k.sent).toEqual([]);
+});

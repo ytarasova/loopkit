@@ -3,6 +3,7 @@ import { PLAN } from "./words";
 
 const PREFIX = /^(?:(?:fresh-context|whole-\w+|final|ux|security)\s+)*/i;
 const NOT_BUILD = /^(?:design|review|diagnose|diagnosis|orchestrate)\b/i;
+const BUILDS = /\b(?:fix(?:es|ed|ing)?|build(?:s|ing)?|implement(?:s|ed|ing)?|port(?:s|ed|ing)?)\b/i;
 const MODEL = /\bModel:\s*(?:[a-z]+-)?(opus|fable)\b/i;
 
 /** Why `text` (a master plan) breaks the rule, one line per step: a build step, in a Steps list, whose `Model:` is opus or fable. */
@@ -12,14 +13,15 @@ export function planCheck(text: string): string[] {
   const close = () => {
     if (step) {
       const plain = step.text.replace(/\*\*|`/g, ""), model = MODEL.exec(plain)?.[1];
-      const title = plain.split(/[:.]/)[0]!.trim().replace(PREFIX, "");
-      if (model && !NOT_BUILD.test(title)) out.push(PLAN.opusBuild(step.n, step.line, model.toLowerCase()));
+      const head = plain.split(/[:.;]/)[0]!.trim(), title = head.replace(PREFIX, "");
+      // A step is a build step unless it opens as design or review and has no fixing, building, implementing or porting.
+      if (model && (!NOT_BUILD.test(title) || BUILDS.test(head))) out.push(PLAN.opusBuild(step.n, step.line, model.toLowerCase()));
     }
     step = undefined;
   };
   text.split("\n").forEach((l, i) => {
     const heading = /^#{1,6}\s+(.*?)\s*#*$/.exec(l)?.[1] ?? /^\*\*(.+?)\*\*\s*$/.exec(l)?.[1];
-    if (heading !== undefined || /^\*\*\S/.test(l)) { close(); inSteps = heading !== undefined && /^steps$/i.test(heading.trim()); return; }
+    if (heading !== undefined) { close(); inSteps = heading !== undefined && /^steps$/i.test(heading.trim()); return; }
     if (!inSteps) return;
     const m = /^(?:(\d+[a-z]?)\.|-)\s+(.*)$/.exec(l);
     if (m) { close(); step = { n: m[1] ?? String(i + 1), line: i + 1, text: m[2]! }; } else if (step) step.text += `\n${l}`;

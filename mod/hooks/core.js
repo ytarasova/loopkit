@@ -827,6 +827,8 @@ var SEND = {
   empty: "send needs a text",
   needsMerged: (what) => `send ${what} needs --merged <number or link>: the merged change, as the code host names it`,
   badChange: (c) => `refused, nothing sent: ${JSON.stringify(c)} is not a change: a number or an https link`,
+  notAMerge: (what) => `send ${what} takes no --merged: only finish, live and signal name a merged change`,
+  notAnAck: (what) => `send ${what} takes no --answers: only ack answers a report`,
   noFinish: (what, c) => `send ${what} refused, nothing sent: a go-live or a signal reading follows the finish of the same merge, and this work item has sent none for ${JSON.stringify(c)}`,
   noCodeHost: "send finish: no code host is wired here to read the change",
   notMerged: (why) => `send finish refused, nothing sent: ${why}`,
@@ -3145,6 +3147,10 @@ read it, then approve this version: ${said(approveCommand(o.id))}`);
       const to = await item();
       if (!REPORTS.includes(what))
         throw new Error(SEND.kinds(what));
+      if (opts.merged !== undefined && !OF_MERGE.includes(what))
+        throw new Error(SEND.notAMerge(what));
+      if (opts.answers !== undefined && what !== "ack")
+        throw new Error(SEND.notAnAck(what));
       const records = (await store.read(to)).records, session = pageNameOf(to, records).session, parent = parentOf(records);
       const folder = ports.pages ? await ports.pages.read() : [];
       let name, answers;
@@ -3159,10 +3165,11 @@ read it, then approve this version: ${said(approveCommand(o.id))}`);
       } else if (what === "ack") {
         if (!opts.answers)
           throw new Error(PAGES.needsAnswers);
-        const answered = REPORT_REF.test(opts.answers) ? folder.flatMap((p) => p.sent.map((r2) => ({ ...r2, from: p.session }))).find((r2) => r2.id === opts.answers && r2.to === session) : undefined;
+        const owner = REPORT_REF.test(opts.answers) ? opts.answers.split("/")[0] : undefined;
+        const answered = owner === undefined ? undefined : folder.find((p) => p.session === owner)?.sent.find((r2) => r2.id === opts.answers && r2.to === session);
         if (!answered)
           throw new Error(PAGES.answersNothing(opts.answers));
-        name = answered.from;
+        name = owner;
         answers = opts.answers;
         if (opts.to !== undefined && opts.to !== name)
           throw new Error(PAGES.ackNotSender(opts.to, name));

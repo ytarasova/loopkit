@@ -29,3 +29,10 @@ test("exemption is by the step's leading words only, and the model is read throu
   expect(planCheck("## Steps\n\n- Build it. Model: Opus 5.5.\n")).toHaveLength(1);
   expect(planCheck(plan("1. Fresh-context review of the branch. Model: opus.", "2. Design the hook API. Model: opus.", "3. Whole-tree review. Model: fable.", "4. Diagnosis of the red gate. Model: opus."))).toEqual([]);
 });
+
+test("round 3: only a heading or a wholly bold line ends Steps; a review-titled build step is a build step", () => {
+  expect(planCheck("## Steps\n\n1. Build it.\n**Model:** opus\n")).toHaveLength(1);
+  expect(planCheck("## Steps\n\n1. Build it.\n**Model: opus**\n")).toEqual([]);   // wholly bold: a heading line, ends Steps
+  expect(planCheck(plan("1. Review fixes: build the adapter. Model: opus."))).toHaveLength(1);
+  expect(planCheck(plan("1. Design and implement the hook. Model: opus.", "2. Review and port the check. Model: opus.", "3. Review of the diff. Model: opus."))).toHaveLength(2);
+});

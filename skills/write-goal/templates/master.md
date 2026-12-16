@@ -53,7 +53,7 @@ An unanswered decision stops the run. An answer longer than a row is a decision 
 
 **Steps**
 
-1. {{FILL: step, with the exact command}} Proves UC1. Model: {{FILL: haiku, sonnet or opus, and why}}.
+1. {{FILL: step, with the exact command}} Proves UC1. Model: {{FILL: haiku or sonnet, and why}}.
 
 **Gates**
 

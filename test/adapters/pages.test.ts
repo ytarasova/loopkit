@@ -86,3 +86,29 @@ test("pages: the child link is double-encoded, and each merge renders with its g
   expect(html).toContain("not live yet");
   expect(html).toContain("not merged");
 });
+
+test("round 3: a malformed merge, child url or last, and a bad date, leave the page out; the parent still builds", async () => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "loopkit-pages-")));
+  const pages = pagesFrom({ LOOPKIT_PAGES: dir }, bunProc(tmpdir()));
+  const item = { item: "a", ask: "x", status: "working", delivered: 0, total: 1, evidence: [], merges: [] };
+  const rep = { id: "p/a/1.r1", from: "p", to: "q", what: "feedback", text: "t", at: "2026-12-01T00:00:00Z", delivered: true };
+  const child = { session: "c", asOf: "2026-12-01T00:00:00Z", items: [item] };
+  await pages.write(page("good", { items: [{ ...item, merges: [{ change: "7", merged: "m" }] }], sent: [rep as never], children: [child] }), "");
+  await pages.write(page("badMerge", { items: [{ ...item, merges: [{ change: 7 }] }] as never }), "");
+  await pages.write(page("badMergeField", { items: [{ ...item, merges: [{ change: "7", live: 1 }] }] as never }), "");
+  await pages.write(page("badChildUrl", { children: [{ ...child, url: 1 }] as never }), "");
+  await pages.write(page("badChildLast", { children: [{ ...child, last: { kind: "w", at: "garbage", ref: "r" } }] as never }), "");
+  await pages.write(page("badChildAsOf", { children: [{ ...child, asOf: "garbage" }] as never }), "");
+  await pages.write(page("badLastAt", { last: { kind: "work", at: "garbage", ref: "r" } }), "");
+  await pages.write(page("badPublishedAt", { url: "https://x.test/a", published: "garbage" }), "");
+  await pages.write(page("badRepAt", { sent: [{ ...rep, at: "garbage" }] as never }), "");
+  await pages.write(page("badAnswers", { sent: [{ ...rep, answers: 5 }] as never }), "");
+  await pages.write(page("badChange", { sent: [{ ...rep, change: 5 }] as never }), "");
+  await pages.write(page("badAcked", { sent: [{ ...rep, acked: "yes" }] as never }), "");
+  expect((await pages.read()).map(p => p.session)).toEqual(["good"]);
+  expect(() => pageHtml(page("x", { items: [{ ...item, ask: 5, merges: [{ change: 7 }] }] as never, children: [{ session: "c", asOf: 5, url: 1, items: [] }] as never }))).not.toThrow();
+});
+
+test("round 3: an empty LOOPKIT_PAGE_LAG is an error like any non-number", () => {
+  expect(() => pagesFrom({ LOOPKIT_PAGE_LAG: "" }, bunProc(tmpdir()))).toThrow("LOOPKIT_PAGE_LAG is minutes");
+});

@@ -8,7 +8,7 @@ import { NAME } from "../core/records";
 export const LAG_MINUTES = 30;
 /** A page file's name: the session, with every character but letters, digits, `.`, `_` and `-` encoded. */
 const fileOf = (session: string) => encodeURIComponent(session).replace(/'/g, "%27");
-const esc = (s: string) => s.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const esc = (s: unknown) => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const link = (s: string) => /^https:\/\/\S+$/.test(s) ? `<a href="${esc(s)}">${esc(s)}</a>` : `<code>${esc(s)}</code>`;
 
 /** One page as a person reads it: its as-of and last event, its own items, its children, what it sent and received. */
@@ -34,19 +34,23 @@ th,td{border-bottom:1px solid #ccc;padding:4px 6px;text-align:start;vertical-ali
 }
 
 const str = (...v: unknown[]) => v.every(x => typeof x === "string");
+const date = (x: unknown) => typeof x === "string" && !Number.isNaN(Date.parse(x));
+const opt = (x: unknown) => x === undefined || typeof x === "string";
 const arr = (x: unknown, ok: (e: Record<string, unknown>) => boolean) =>
   Array.isArray(x) && x.every(e => typeof e === "object" && e !== null && ok(e as Record<string, unknown>));
-const report = (e: Record<string, unknown>) => str(e.id, e.from, e.to, e.what, e.text, e.at) && typeof e.delivered === "boolean";
+const event = (x: unknown) => typeof x === "object" && x !== null && str((x as Record<string, unknown>).kind, (x as Record<string, unknown>).ref) && date((x as Record<string, unknown>).at);
+const report = (e: Record<string, unknown>) => str(e.id, e.from, e.to, e.what, e.text) && date(e.at) && typeof e.delivered === "boolean"
+  && opt(e.answers) && opt(e.change) && (e.acked === undefined || typeof e.acked === "boolean");
+const merge = (e: Record<string, unknown>) => typeof e.change === "string" && opt(e.merged) && opt(e.live) && opt(e.signal);
 const item = (e: Record<string, unknown>) => str(e.item, e.ask, e.status) && typeof e.delivered === "number" && typeof e.total === "number"
-  && Array.isArray(e.evidence) && e.evidence.every(x => typeof x === "string") && Array.isArray(e.merges);
+  && Array.isArray(e.evidence) && e.evidence.every(x => typeof x === "string") && arr(e.merges, merge);
 const isPage = (x: unknown): x is Page => {
   const p = x as Page;
-  return typeof p === "object" && p !== null && typeof p.session === "string" && NAME.test(p.session) && typeof p.asOf === "string"
-    && !Number.isNaN(Date.parse(p.asOf)) && (p.parent === undefined || (typeof p.parent === "string" && NAME.test(p.parent)))
-    && (p.url === undefined || typeof p.url === "string") && (p.published === undefined || typeof p.published === "string")
-    && (p.last === undefined || (typeof p.last === "object" && p.last !== null && str(p.last.kind, p.last.at, p.last.ref)))
+  return typeof p === "object" && p !== null && typeof p.session === "string" && NAME.test(p.session) && date(p.asOf)
+    && (p.parent === undefined || (typeof p.parent === "string" && NAME.test(p.parent)))
+    && opt(p.url) && (p.published === undefined || date(p.published)) && (p.last === undefined || event(p.last))
     && arr(p.items, item) && arr(p.sent, report) && arr(p.received, report)
-    && arr(p.children, c => typeof c.session === "string" && NAME.test(c.session) && typeof c.asOf === "string" && arr(c.items, item));
+    && arr(p.children, c => typeof c.session === "string" && NAME.test(c.session) && date(c.asOf) && opt(c.url) && (c.last === undefined || event(c.last)) && arr(c.items, item));
 };
 
 /**
@@ -63,7 +67,7 @@ export function pagesFrom(env: Record<string, string | undefined>, proc: Proc): 
     return dir = `${g.stdout.trim()}/loopkit/pages`;
   };
   const lag = Number(env.LOOPKIT_PAGE_LAG ?? LAG_MINUTES);
-  if (!(lag >= 0)) throw new Error(`LOOPKIT_PAGE_LAG is minutes, 0 or more, not ${JSON.stringify(env.LOOPKIT_PAGE_LAG)}`);
+  if (env.LOOPKIT_PAGE_LAG === "" || !(lag >= 0)) throw new Error(`LOOPKIT_PAGE_LAG is minutes, 0 or more, not ${JSON.stringify(env.LOOPKIT_PAGE_LAG)}`);
   return {
     lagMs: lag * 60_000,
     html: pageHtml,

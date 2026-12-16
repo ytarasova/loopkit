@@ -26,6 +26,9 @@ Tracking: https://claude.ai/artifact/BBVuFsrT3Lc7uUTmbotEu3 (slug 5272a299-b6d3-
   loops, the status line, the L1 skill, folding `mod/` into the install, the code-edit and opus-dispatch hooks. Kept
   here: the out-of-date page hook and the status line's page items (build after #48 merges, sonnet), and the core
   close gate for a merge with no go-live or signal (A19). Answer `kit-levels-mod`'s questions when it asks.
+- Release note from `kit-levels-mod` (PR #50 folds the mod into the root plugin; `$.plugin.root` is the repo root):
+  installs pick the mod up only on a new version, so the release must bump the root `.claude-plugin/plugin.json`;
+  #50 bumps only `mod/.claude-plugin` to 0.2.0. Release after #48 and #50 both merge.
 - Then the release: version bump (`package.json`, `.claude-plugin/plugin.json`), CHANGELOG section, tag, GitHub
   release (haiku step); send the parent the PR links, merge commits and the tag.
 
@@ -49,7 +52,10 @@ Tracking: https://claude.ai/artifact/BBVuFsrT3Lc7uUTmbotEu3 (slug 5272a299-b6d3-
   and on their parent; no top-level issue from a session (bugs, test fixes, faults, findings are sub-issues under the
   parent by kind, else the issue the work came from); one Track label; follow-ups into the goal's plan first.
 - Track: work on our own tooling and process (loopkit, constitutions, CLAUDE.md, rules, goal kits) is maintenance:
-  the Reliability track, never Agents & Standards, in every `linear:` hand-off.
+  the Reliability track, never Agents & Standards, in every `linear:` hand-off; its issues go under PTL-23 (Foundry
+  housekeeping), never top level.
+- Local tests, dev loop vs CI and delivery waits: under PTL-23 too (not PTL-192, itself now under PTL-23), linked to
+  PTL-192 as related.
 - Issue tracker (Linear): never written from here; any write goes to `chief-of-staff` first (`linear: <what, which
   issue, why, source>`), born under its top-level parent with one Track label; small follow-ups go into the goal's plan.
 

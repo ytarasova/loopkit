@@ -283,3 +283,19 @@ test("a session whose ports name another session may not rebuild this session's 
   await expect(h.as("goal-b").page({ session: "goal-a" })).rejects.toThrow("is not this session's");
   await expect(h.as("goal-b").page({ session: "goal-b" })).resolves.toBeDefined();
 });
+
+test("round 3: an ack goes to the session named by the answered id's page, and only when that page holds the report", async () => {
+  const h = await hierarchy();
+  const l2 = h.lk.at({ item: "l2", iteration: "1" }), a = h.lk.at({ item: "a", iteration: "1" });
+  expect((await runCommand(l2, ["send", "correction", "split", "--to", "goal-a"])).code).toBe(0);
+  // goal-b's page carries a copy of orch's report, addressed to goal-a; it comes first in the folder.
+  const orch = h.files.get("orch")!, goalB = h.files.get("goal-b")!;
+  goalB.sent.push({ ...orch.sent[0]!, from: "goal-b" });
+  h.files.delete("goal-b"); h.files.set("goal-b", goalB);
+  const sentBefore = h.sent.length;
+  expect((await runCommand(a, ["send", "ack", "ok", "--answers", "orch/l2/1.r1"])).code).toBe(0);
+  expect(h.sent.slice(sentBefore).map(s => s[0])).toEqual(["orch"]);
+  // orch's page no longer holds it: refused, though goal-b's copy remains.
+  orch.sent = []; h.files.set("orch", orch);
+  expect((await runCommand(a, ["send", "ack", "ok", "--answers", "orch/l2/1.r1"])).text).toContain("names no report sent to this session");
+});

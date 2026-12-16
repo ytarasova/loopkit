@@ -329,6 +329,8 @@ export const SEND = {
   empty: "send needs a text",
   needsMerged: (what: string) => `send ${what} needs --merged <number or link>: the merged change, as the code host names it`,
   badChange: (c: string) => `refused, nothing sent: ${JSON.stringify(c)} is not a change: a number or an https link`,
+  notAMerge: (what: string) => `send ${what} takes no --merged: only finish, live and signal name a merged change`,
+  notAnAck: (what: string) => `send ${what} takes no --answers: only ack answers a report`,
   noFinish: (what: string, c: string) => `send ${what} refused, nothing sent: a go-live or a signal reading follows the finish of the same merge, and this work item has sent none for ${JSON.stringify(c)}`,
   noCodeHost: "send finish: no code host is wired here to read the change",
   notMerged: (why: string) => `send finish refused, nothing sent: ${why}`,

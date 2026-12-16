@@ -376,6 +376,8 @@ export declare const SEND: {
     readonly empty: "send needs a text";
     readonly needsMerged: (what: string) => string;
     readonly badChange: (c: string) => string;
+    readonly notAMerge: (what: string) => string;
+    readonly notAnAck: (what: string) => string;
     readonly noFinish: (what: string, c: string) => string;
     readonly noCodeHost: "send finish: no code host is wired here to read the change";
     readonly notMerged: (why: string) => string;

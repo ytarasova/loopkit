@@ -89,6 +89,8 @@ export function outcomeOps(h: Here): Pick<Loopkit, "newItem" | "outcome" | "appr
     async send(what, text, opts = {}) {
       const to = await item();
       if (!(REPORTS as readonly string[]).includes(what)) throw new Error(SEND.kinds(what));
+      if (opts.merged !== undefined && !(OF_MERGE as readonly string[]).includes(what)) throw new Error(SEND.notAMerge(what));
+      if (opts.answers !== undefined && what !== "ack") throw new Error(SEND.notAnAck(what));
       const records = (await store.read(to)).records, session = pageNameOf(to, records).session, parent = parentOf(records);
       const folder = ports.pages ? await ports.pages.read() : [];
       let name: string, answers: string | undefined;
@@ -101,9 +103,11 @@ export function outcomeOps(h: Here): Pick<Loopkit, "newItem" | "outcome" | "appr
       } else if (what === "ack") {
         // Back to whoever sent the report it answers, which must be one sent to this session.
         if (!opts.answers) throw new Error(PAGES.needsAnswers);
-        const answered = REPORT_REF.test(opts.answers) ? folder.flatMap(p => p.sent.map(r => ({ ...r, from: p.session }))).find(r => r.id === opts.answers && r.to === session) : undefined;
+        // The sender is the page the id names (`<page>/...`), and that page alone must hold the report, sent to this session.
+        const owner = REPORT_REF.test(opts.answers) ? opts.answers.split("/")[0]! : undefined;
+        const answered = owner === undefined ? undefined : folder.find(p => p.session === owner)?.sent.find(r => r.id === opts.answers && r.to === session);
         if (!answered) throw new Error(PAGES.answersNothing(opts.answers));
-        name = answered.from;
+        name = owner!;
         answers = opts.answers;
         if (opts.to !== undefined && opts.to !== name) throw new Error(PAGES.ackNotSender(opts.to, name));
       } else {

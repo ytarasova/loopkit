@@ -126,3 +126,29 @@ each test, run it against the current code to see it fail, then fix.
 
 Done when: tsc clean; `bun test test/core test/adapters/pages.test.ts test/adapters/send.test.ts` pass but for 5 s
 timeouts also seen on main; `bun run build:mod` run; nothing committed.
+
+## Round 3 (the fresh review at f00c047)
+
+Tests first, each seen failing before the fix.
+
+1. **Ack delivered to the wrong session (important), `send ack` in `src/core/modules/outcome.ts`.** The recipient of an
+   ack is the session named by the answered id's `<page>/` prefix; the ack is refused unless the page of that session
+   holds a sent report with that id and `to` equal to this session. Never look the report up on other pages. Test: a
+   page `goal-b` carrying a copy of `orch/l2/1.r1` with `to: goal-a`; goal-a's `send ack --answers orch/l2/1.r1`
+   goes to `orch`, and only when orch's page holds it.
+2. **A malformed page breaks its parent (important), `isPage` in `src/adapters/pages.ts`.** Check every field the
+   HTML or the checks read: each merge `{ change: string; merged?, live?, signal?: string }`; a child's `url`
+   (string) and `last` (as a page's `last`); a report's `answers` and `change` (strings) and `acked` (boolean). Every
+   time (`asOf`, `published`, `last.at`, a report's `at`, a child's `asOf`) must parse as a date. Also make `esc` turn
+   any value into a string first, so no page can throw in the HTML. Tests: `merges: [{ change: 7 }]`, a child `url: 1`,
+   `last.at: "garbage"` are each left out; the parent still builds.
+3. **Nits.** (a) `src/core/plan.ts`: only a line that is a heading (`#`) or wholly bold (`**...**` alone) ends Steps;
+   a step whose title holds fix, build, implement or port is a build step even when it begins with review or design;
+   tests: `**Model:** opus` on the next line fails, "Review fixes: build the adapter. Model: opus" fails.
+   (b) `skills/write-goal/templates/master.md`: the line saying `Model: haiku, sonnet or opus` becomes `Model: haiku or
+   sonnet` for build steps (opus designs and reviews), as models.md says; change no other line there.
+   (c) `send`: refuse `--merged` on blocker, decision, correction, feedback and ack, and `--answers` on any kind but
+   ack (words in `SEND`); test both. (d) `LOOPKIT_PAGE_LAG=""` is an error like any non-number; test it.
+
+Done when: tsc clean; `bun test test/core test/adapters/pages.test.ts test/adapters/send.test.ts` pass but for 5 s
+timeouts; `bun run build:mod` run; nothing committed.
