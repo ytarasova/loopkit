@@ -5,7 +5,7 @@ Tracking: https://claude.ai/artifact/XAPzKMCpw8AADsVFppehTN (slug f442054d-db91-
 Where the run is. The master plan holds the facts, this file holds the state. Updated at every state change, then
 committed and pushed, and the tracking page republished from it.
 
-**Now (2026-12-16 23:15 UTC):** PR #51 (0.15.1 bump) open, review running; PR #49 ready, held for step 2; step 2 building.
+**Now (2026-12-16 23:16 UTC):** PR #51 review NOT CLEAN (CHANGELOG: 0.15.1 must carry what was Unreleased); haiku fixing. PR #49 held for step 2; step 2 building.
 
 ## Waiting on the owner
 
@@ -58,3 +58,4 @@ committed and pushed, and the tracking page republished from it.
 - 2026-12-16 23:10 UTC: PR #50 round-2 review CLEAN at fa63444; evidence and review in the PR body; CI running
 - 2026-12-16 23:12 UTC: PR #50 merged, 7cacf65 on main 23:11 UTC (go-live); signal window opened
 - 2026-12-16 23:15 UTC: PR #51 opened: loopkit 0.15.1 (haiku); sandbox reproduced the update gap on main and showed 0.15.1 fixes it. Heavy-check lock rule acked and passed to builders
+- 2026-12-16 23:16 UTC: PR #51 review NOT CLEAN: version bump correct, CHANGELOG placement wrong (Unreleased content ships in 0.15.1); fix sent (haiku); kit-agent-levels told where #48's bullets go. Heavy-lock rule now the heavy command, passed on
