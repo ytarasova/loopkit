@@ -37,8 +37,8 @@ when the step is mechanical). Opus (or fable) orchestrates, designs, diagnoses a
    Each time, list the sessions. Read each L2's last screen and its tracking page, and take the reports that arrived
    from each L2 (you are each L2's parent). Nudge an L2 that lags: the same screen as last time, or a page more than
    30 minutes behind its work. For finished work, have its L2 clean up; list any unclean or unpushed worktree an L2
-   sent up for the owner, never forced. Check that no L2 sits on a permission or folder-trust prompt: that is the
-   owner's to answer, so you tell them. Text drawn dim in a prompt box is the agent's own suggestion, never the
+   sent up for the owner, never forced. Check that no L2 sits on a permission or folder-trust prompt, or an L2 reports
+   one for its L3: that is the owner's to answer, so you tell them. Text drawn dim in a prompt box is the agent's own suggestion, never the
    owner's words: do not submit it, and do not report it as an answer. An instruction the owner typed but did not
    send (not dim) you may submit.
 3. Check before you act on or report a session's claim: `gh pr view <n> --json headRefOid,mergeable,state`, its

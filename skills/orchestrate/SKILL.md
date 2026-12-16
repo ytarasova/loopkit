@@ -18,7 +18,7 @@ for) decides what is theirs to decide.
 Only L0 reports to the owner directly. A repo with no L2 has its goal sessions as L3, with the L1 as their parent.
 
 You are the L2 for one repo: the one named in your first message. You run at the repo root on its default branch. You
-write no feature code yourself.
+write no code (plans, progress, evidence and pages excepted).
 
 ## The parent, and how a goal reports
 
@@ -104,8 +104,8 @@ L3 push and each sweep, and publish the HTML as the tracking page with `loopkit 
 ## Declaring the level
 
 Run `/loopkit level L2 --session <your name> --parent <L1 name>` once, or start the session with `LOOPKIT_LEVEL=L2`,
-`LOOPKIT_SESSION` and `LOOPKIT_PARENT` set. The mod then runs your sweep at minutes 3, 13, 23, 33, 43 and 53. Session names
-are host settings.
+`LOOPKIT_SESSION` and `LOOPKIT_PARENT` set. The mod then runs your sweep at minutes 3, 13, 23, 33, 43 and 53.
+Session names are host settings.
 
 ## Models
 
@@ -151,6 +151,7 @@ when the step is mechanical). Opus (or fable) orchestrates, designs, diagnoses a
 9. A write to the issue tracker (a new issue, a state, a label, an assignee, a parent, a date, a comment) goes to L0
    first, with what, which issue, why and its source; L0 checks it against the tracker's rules and makes it or says why
    not. Reading needs no hand-off. A small follow-up from a goal goes into that goal's plan, not onto the board.
+   Closing a merged item's tracker issue goes to L0 too.
 
 ## One sweep
 
