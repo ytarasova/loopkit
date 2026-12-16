@@ -44,9 +44,10 @@ would accept it. Every rule below is a case of that.
 1. Write the three files from the templates by hand (the goal scaffold that did this is unavailable until iteration 2). Every blank reads `{{FILL: ...}}`.
 2. Measure the baselines (section 1), then fill the master plan (section 2),
    the progress file's first rows (section 3) and the goal (section 4).
+   Publish the tracking page (The tracking page, below) and fill its line,
+   link and ETA, at the top of the progress file.
 3. Read section 5 against the files: no blank may be left. (The goal check that enforced this is unavailable until iteration 2.)
-4. Preflight, so nothing blocks at 2am: run each gate command once, publish
-   the tracking page and fill its line in the progress file, push the
+4. Preflight, so nothing blocks at 2am: run each gate command once, push the
    branch the state lives on (`state/<slug>`, in its own worktree), and run the PR command in a dry form (`gh pr list`). A
    permission prompt here is one the run would hit unattended; list each
    for the owner with the allow rule that would clear it. State the
