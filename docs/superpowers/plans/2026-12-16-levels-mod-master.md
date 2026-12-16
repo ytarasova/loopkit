@@ -19,6 +19,7 @@ Parent: `loopkit-orchestrator` (L2). Sibling: `kit-agent-levels` (plan 2, PR #48
 | B7 | A Linear write without the chief-of-staff hand-off refused, quoting the rule's words ("tell chief-of-agents to coordinate with you on linear changes!"). It blocks and never writes. | UC-M10 |
 | B8 | The mod logs each fire, each refusal, and the model each subagent ran on (into the step evidence). | UC-M11 |
 | B9 | The owner, 2026-12-16 (via chief-of-agents): "this is SOP! not a one off ask", "if needed enforce in loop kit": agents edit files with the Read, Edit and Write tools only. A PreToolUse hook on Bash refuses a command that writes a file through the shell (`sed -i`, `perl -i`, a heredoc or `>`/`>>`/`tee` into a file, `python -c`/`node -e` opening a file for writing), naming Read/Edit/Write and quoting "this is SOP! not a one off ask". A program's own output file (a test report, a build artifact, a tool's `-o`) is allowed. | UC-M12 |
+| B10 | The owner, 2026-12-16 (via chief-of-agents): "yes" to adding the heavy-check lock (slots) to loopkit. `loopkit heavy <who> <command...>` replaces `~/.local/bin/heavy` (the reference): N slots (per repo or machine, default 2), a free slot taken, the command run, the slot always released on exit, kill or failure, a dead owner's slot taken over, the exit code passed, `loopkit heavy status` lists every slot, the owner name carries the worktree. The repo setting names its heavy checks and the slot count (Ark: typed-lint, monorepo eslint, tsc, pre-queue, e2e). The mod refuses a named heavy check run on Bash without `loopkit heavy`. Test: two checks at once and a third waits; a dead owner's slot taken over; released on kill; exit code passed. | UC-M13, UC-M14 |
 | Q | The six questions: observability (each fire and refusal logged); data security (hooks read only loopkit state and pages; no secrets or emails in logs); access control (each refusal tested; a refused caller is refused); audit (refusals and fires are records with time and session); check after deploy (Ark and loopkit sessions run the released mod; the L2 retires its session cron). | all |
 
 Not this goal's (kit-agent-levels keeps them, the parent 2026-12-16): the stale-page hook, the status line's page
@@ -40,6 +41,8 @@ items, the core close gate for a merge with no go-live or signal reading.
 | UC-M10 | An L1-L3 session's call to a Linear write tool is refused, quoting the rule and naming the hand-off command; a Linear read passes; an L0 session's write passes. | mod |
 | UC-M11 | Each fire, skip and refusal is a JSON line (time, session, level, kind, what; never prompt text, emails or secrets); each subagent's model at its turn end is logged and noted on the focused item's usage. | mod |
 | UC-M12 | In a session with a level, main thread or subagent, `Bash` running `sed -i s/a/b/ f`, `cat > f <<EOF`, `echo x >> f`, `tee f`, or `python3 -c "open('f','w')"` is refused, naming Read/Edit/Write and quoting the owner; `bun test --reporter=junit --reporter-outfile=r.xml`, `bun build ... --outfile x`, `cmd 2>/dev/null`, `cmd 2>&1` and `git commit -F- <<EOF` pass. | mod |
+| UC-M13 | Two sessions run `loopkit heavy a <cmd>` and `loopkit heavy b <cmd>` with 2 slots: both run; a third `loopkit heavy c <cmd>` waits until one ends, then runs. A slot whose owner pid is dead is taken over. Killing a holder releases its slot. `loopkit heavy` exits with its command's code. `loopkit heavy status` lists each slot and its owner (`<who>:<worktree> <pid> <start> <command>`). | cli |
+| UC-M14 | In a repo whose settings name `make pre-queue` a heavy check, a session's Bash `make pre-queue` is refused, naming `loopkit heavy <who> make pre-queue`; `loopkit heavy <who> make pre-queue` passes. A repo with no heavy checks named is untouched. | mod |
 
 ## Design (opus, before the build)
 
@@ -79,6 +82,20 @@ The plan 3 design file is the base. Where this plan differs, this plan rules (ea
    heredoc into a program's stdin passes (`git commit -F- <<EOF`); into a file it is a redirection and refused. A
    program's own output flag (`-o`, `--output`, `--outfile`, `--reporter-outfile`) passes. Gap: a script file that
    writes files when run is not read (a program is a program).
+10. **`loopkit heavy`.** A CLI command (`src/cli.ts` with a small adapter, no core change), the reference script's
+   behaviour in TypeScript. Slots are machine-wide folders made with an atomic `mkdir`, at the script's own paths
+   (`~/.local/state/ark-heavy.lock`, then `.2`, `.3`...; `HEAVY_LOCK` moves the base), so the script and `loopkit
+   heavy` share slots while Ark moves over. Owner file: `<who>:<worktree> <pid> <start UTC> <command>` (the worktree:
+   the git top folder's name). Stale: the pid is dead, or no pid and over 60 minutes. Released by a `finally` and on
+   SIGINT, SIGTERM and SIGHUP (the child is killed first). Waits 60 s between tries, printing the holders. The slot
+   count: `LOOPKIT_HEAVY_SLOTS` (the machine) wins, else the repo setting, else 2. The repo setting: main has no
+   settings file beyond the blueprint (the 0.14 `.claude/loopkit.json` is not read by 0.15; adopt says the settings
+   path is decided in iteration 2), so it is a top-level `heavy` key in `.loopkit/blueprint.json`:
+   `{ "heavy": { "slots": 2, "checks": [ { "name": "pre-queue", "run": "make pre-queue" }, ... ] } }`, where `run` is
+   a command prefix matched against each part of a Bash command. It is read from the blueprint in use (the accepted
+   one, so a change cannot drop a heavy check to dodge the lock); with none accepted, the working file. The mod's guard
+   (beside design 9): any session, `Bash` whose command runs a named check not under `loopkit heavy` is refused with
+   the command to use; a repo naming none is untouched. Ark reads it when it moves to main's line.
 
 ## Models
 
@@ -95,6 +112,9 @@ Each step is its own PR to main, with its evidence file as the PR body.
 4. The L1 skill `skills/supervise` and the sweep section of `skills/orchestrate` (B4); sessions start through the host's
    launcher (`ade new`, whose agent command runs `--dangerously-skip-permissions`), never another way. Model: sonnet.
 5. Status line counts (design 4), after #48 merges. Model: sonnet.
+7. `loopkit heavy` and its guard (B10, design 10): the CLI command and its tests now (src only, beside steps 2 and 3);
+   the guard added once step 3's `guards.ts` is on main; its own PR. Model: sonnet. Order: #53 (step 2), #49, step 3,
+   step 7, step 5, step 6 (the sandbox covers the heavy guard too).
 6. Sandbox: L1, L2, L3 sessions with the plugin, a restart, each loop firing, each hook refusing, a sonnet subagent's
    edit allowed; evidence written. Model: sonnet. Review of each PR: opus, fresh context.
 

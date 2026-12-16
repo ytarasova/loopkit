@@ -1,6 +1,6 @@
 # The levels mod: progress
 
-Tracking: https://claude.ai/artifact/XAPzKMCpw8AADsVFppehTN (slug f442054d-db91-4b0b-977b-328a072c5d31) ETA: 2026-12-17 00:30 EST
+Tracking: https://claude.ai/artifact/XAPzKMCpw8AADsVFppehTN (slug f442054d-db91-4b0b-977b-328a072c5d31) ETA: 2026-12-17 01:30 EST
 
 Where the run is. The master plan holds the facts, this file holds the state. Updated at every state change, then
 committed and pushed, and the tracking page republished from it.
@@ -28,7 +28,9 @@ loopkit work item (`levels-mod`, session kit-levels-mod, parent loopkit-orchestr
 
 ## In flight
 
-- Step 2 from WIP 0cad0f0 rebased on main, branch kit/levels-loops, Model: sonnet, 1h.
+- PR #53 (step 2) review, Model: opus, 15m.
+- Step 3 guards, branch kit/levels-hooks, worktree loopkit.worktrees/kit/levels-hooks, Model: sonnet, 1h.
+- Step 7 `loopkit heavy` CLI, branch kit/levels-heavy, worktree loopkit.worktrees/kit/levels-heavy, Model: sonnet, 1h.
 
 ## Next
 
@@ -40,9 +42,10 @@ loopkit work item (`levels-mod`, session kit-levels-mod, parent loopkit-orchestr
 
 | Step | Waits on | Time left |
 | --- | --- | --- |
-| 2 Levels and loops (PR) | builder | 1h |
-| 4 L1 skill and sweep (PR #49) | re-review; merges after 2 | 20m |
-| 3 Hooks, shell file-write hook and model log (PR) | 2 | 1h 30m |
+| 2 Levels and loops (PR #53) | review | 30m |
+| 4 L1 skill and sweep (PR #49) | merges after #53 | 10m |
+| 3 Hooks, shell file-write hook and model log (PR) | building; #53 | 1h 15m |
+| 7 `loopkit heavy` and its guard (PR) | CLI building; guard after 3 | 1h 30m |
 | 5 Status line counts (PR) | 3, #48 merged | 45m |
 | 6 Sandbox check, finish | 5 | 1h |
 
@@ -54,6 +57,7 @@ loopkit work item (`levels-mod`, session kit-levels-mod, parent loopkit-orchestr
 - [ ] Plan step 4: L1 skill and the sweep. Model: sonnet.
 - [ ] Plan step 5: status line counts. Model: sonnet.
 - [ ] Plan step 6: sandbox. Model: sonnet.
+- [ ] Plan step 7: `loopkit heavy` and its guard. Model: sonnet.
 - [ ] G1 tests, G2 plugin, G3 review, G4 merged and live, G5 sandbox
 
 ## Merges
@@ -102,3 +106,6 @@ loopkit work item (`levels-mod`, session kit-levels-mod, parent loopkit-orchestr
   validate passed. Ruling: the loop fires with `$.prompt.submit` of text that does not begin with "/" (the host refuses
   a "/" text from a plugin; `$.command.run` may not wait for an idle session); fix sent to the builder. One `sed -i`
   slip by the builder on CHANGELOG.md, rewritten with Edit; noted in its evidence.
+- 2026-12-16 23:58 UTC: step 2 fire path fixed (c3433ed), PR #53 opened, review dispatched (opus). Step 3 dispatched
+  (sonnet, branch kit/levels-hooks off kit/levels-loops). Scope added by the parent: step 7, `loopkit heavy` and its
+  guard (B10, UC-M13, UC-M14, design 10); its CLI part dispatched (sonnet, branch kit/levels-heavy off main).
