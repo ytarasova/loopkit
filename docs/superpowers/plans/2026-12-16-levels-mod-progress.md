@@ -5,7 +5,7 @@ Tracking: https://claude.ai/artifact/XAPzKMCpw8AADsVFppehTN (slug f442054d-db91-
 Where the run is. The master plan holds the facts, this file holds the state. Updated at every state change, then
 committed and pushed, and the tracking page republished from it.
 
-**Now (2026-12-16 23:02 UTC):** PR #49 fixes pushed (8af1eda), re-review running; step 1 building.
+**Now (2026-12-16 23:03 UTC):** step 1 built (86124fc, preferred path: mod/ in place, root hooks/hooks.json); adding a test:mod entry; PR #49 re-review running.
 
 ## Waiting on the owner
 
@@ -50,3 +50,4 @@ committed and pushed, and the tracking page republished from it.
 - 2026-12-16 22:59 UTC: step 4 built (sha 3f5f3f5, sonnet), PR #49 opened, review dispatched (opus). Local check: only 5 s timeouts under load (5 and 6, varying); CI is the gate.
 - 2026-12-16 23:01 UTC: PR #49 review NOT CLEAN (6 important, 13 nits: L1 as L2 where none, roll call takes L2 reports, tracker hand-off in both skills, claim checks, routing via L0); all sent back to the sonnet builder
 - 2026-12-16 23:02 UTC: PR #49 review fixes pushed (8af1eda, sonnet); re-review dispatched (opus)
+- 2026-12-16 23:03 UTC: step 1 built (86124fc, sonnet): validate clean, build:mod unchanged, check green but load timeouts; mod tests lost their runner, test:mod entry being added
