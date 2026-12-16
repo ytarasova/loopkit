@@ -9,7 +9,7 @@ import type { Unsaid } from "../../src/core/said";
 type Full<K extends LkRecord["kind"]> = Required<Unsaid<Extract<LkRecord, { kind: K }>>>;
 const at = "2026-12-01T00:00:00.000Z", links = ["1"], why = "w", by = { kind: "agent" as const, name: "a", model: "m", session: "s" };
 const SAMPLES: { [K in LkRecord["kind"]]: Full<K> } = {
-  outcome: { kind: "outcome", id: "o-x-1", at, links, why, by, item: "it", ask: "ask", approved: false, parent: "loopkit-orchestrator",
+  outcome: { kind: "outcome", id: "o-x-1", at, links, why, by, item: "it", ask: "ask", approved: false, parent: "loopkit-orchestrator", session: "kit-x",
     lines: [{ id: "d1", text: "one", set: "o-x-1", needs: "person" }] },
   iteration: { kind: "iteration", id: "i-x-1", at, links, why, by, item: "it", title: "t", parents: ["1"], alternativeTo: "1.1" },
   close: { kind: "close", id: "c-x-1", at, links, why, by, iteration: "1", as: "done" },
@@ -20,7 +20,7 @@ const SAMPLES: { [K in LkRecord["kind"]]: Full<K> } = {
     extras: ["x"], unpinned: "u", blueprint: "abc", floor: "abc", startedBy: "agent", trigger: "turn-end", mode: "observe", ms: 1, costUsd: 0.5 },
   decision: { kind: "decision", id: "d-x-1", at, links, why, by, about: "store", what: "w" },
   usage: { kind: "usage", id: "u-x-1", at, links, why, by, item: "it", tokens: 1, costUsd: 1, corrects: "u-x-0" },
-  report: { kind: "report", id: "r-x-1", at, links, why, by, to: "loopkit-orchestrator", what: "finish", text: "t", delivered: false },
+  report: { kind: "report", id: "r-x-1", at, links, why, by, to: "loopkit-orchestrator", what: "finish", text: "t", delivered: false, answers: "loopkit-orchestrator/l2/1.r1", change: "47" },
 };
 
 /** Every record made from `value` with one field, at any depth, set to one of that field's forgeries: [path, record]. */

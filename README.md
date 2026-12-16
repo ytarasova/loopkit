@@ -61,7 +61,8 @@ a record whose author's name is otherwise as unreadable.
 | `brief`, `trace`, `report [--summary \| --json \| --html]` | What a fresh agent needs to continue; each line down to its evidence; the whole picture, for a PR body or as a page. |
 | `show <path>` | Opens one thing: what it is, the path up to its parent, and its parts, each by its path. |
 | `decide`, `focus`, `doctor` | Records a decision; moves the focus; shows the health of each connector, each kind of module and each module of the blueprint. |
-| `send blocker\|decision\|finish <text> [--to <session>] [--merged <n>]` | Reports to the work item's parent through the host's transport, and records it, delivered or not (Agent levels, below). |
+| `send blocker\|decision\|finish\|live\|signal <text> [--to <session>] [--merged <n>]` | Reports to the work item's parent through the host's transport, and records it, delivered or not (Agent levels, below). A merge's chain: `finish`, then `live` and `signal` with the same `--merged`. |
+| `send correction\|feedback\|ack <text> [--to <session>] [--answers <page>/<item>/<path>]`, `plan --check <master plan>`, `page [<session>] [--check] [--published <url>]` | Reviews and feedback between levels, a master plan checked against the model rule (opus designs and reviews, sonnet builds), and each session's page, rolled up from its children and checked whole and current (Pages, below). |
 
 **The blueprint.** `.loopkit/blueprint.json` is the project's blueprint: the modules it activates, their evidence, their judgements and their triggers. Its `modules` list holds them, the required verification (an older blueprint may use the list's old names, `verification` or the earliest, which still read). Each module has its own name (`engine-tests`, `review`) and a kind, in `uses`:
 `check` runs a program, `review` asks the model, `person-review` takes yours. It says when: `when` (path patterns), `on` (triggers:
@@ -224,6 +225,33 @@ a non-zero exit, `send` exits 1 and the record says undelivered, with why. `send
 (`gh pr view <n> --json state,mergeCommit,url,headRefName`); unless the pull request is merged it is refused and sends
 nothing, and so is one from another branch than the worktree's own. Merged, it sends the link, the merge commit and the branch whose worktree is now the parent's to remove; the
 goal session never removes its own. `brief` and `report` show the parent and the last report.
+
+**Pages, one per session.** `loopkit page [<session>]` builds a session's page (default `LOOPKIT_SESSION`, else the
+focused item's session) into the pages folder (`LOOPKIT_PAGES`, else `<git common dir>/loopkit/pages`): `<session>.json`
+for a parent to read and `<session>.html` for a person. It holds the session's own work items (`item new --session
+<name>`, or `decide session`), each with done/total, status, ETA and its latest evidence links; every child page (a
+page in the folder whose parent is this session), read from the child, never copied; and the reports it sent and
+received, each marked acknowledged once answered. `loopkit send correction <text> --to <child>` goes down to a child
+alone, `send feedback <text> --to <session>` any direction, and `send ack <text> --answers <page>/<item>/<path>` back to the
+sender of what it answers. Every page carries its as-of time and the last event it reflects. `loopkit page --check
+[<session>]` exits 1 when a child page is missing from its parent, a listed child has no page, or the page is behind
+what it reflects (its records and work, a child's last event, a report sent to it, its published copy) by more than
+the lag (`LOOPKIT_PAGE_LAG` minutes, default 30). A work item with a parent cannot close a step while its page fails
+the check, and its finish is refused while its own or its parent's page fails it. The pages folder is local, never
+pushed.
+
+*The chain per merge.* After `send finish <text> --merged <change>`, the same change gets `send live <text> --merged
+<change>` (where it went live, such as the deployed sha) and `send signal <text> --merged <change>` (the signal read over
+its window, from its source). Both go to the parent alone, are refused before a finish of the same change, and each page
+shows each merge with its finish, go-live and signal, or "not live yet" / "no signal read yet".
+
+*Trust.* Pages are cooperative, not authenticated. A page speaks only for its own session, but any process that can write
+the pages folder or claim a session (`--session`, `LOOPKIT_SESSION`) can write one. The check catches pages that are
+missing or behind, not forged ones.
+
+*The model rule.* `loopkit plan --check <master plan file>` exits 1, naming each build step (a numbered step under
+`**Steps**`) whose `Model:` is opus or fable, unless the step is a design, review, diagnosis or orchestration. Opus and
+fable orchestrate, design before a build, diagnose a failed gate and review; sonnet (haiku for mechanical work) builds.
 
 **What a push publishes.** The records live under `refs/loopkit/items/<item>`, outside your branches. A push of
 `refs/loopkit/*` carries the records only: addresses and hashes, the names of who acted (your `LOOPKIT_NAME` or GitHub

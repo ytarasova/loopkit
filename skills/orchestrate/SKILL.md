@@ -37,7 +37,14 @@ The L3 reports with one command, to its parent and no one else:
 loopkit send blocker  "<what blocks, what you do meanwhile>"
 loopkit send decision "<one sentence of context; your recommendation; what you do until the owner answers>"
 loopkit send finish   "<what shipped>" --merged <pull request number or link>
+loopkit send live     "<where it went live: the deployed sha>" --merged <the same change>
+loopkit send signal   "<the signal read over its window, and its source>" --merged <the same change>
 ```
+
+Every merge carries the chain: its finish, its go-live, and its named Success/Failure signal read over its window from
+its source. A merge that has not gone live and read its signal is not done. `live` and `signal` go to the parent alone,
+need `--merged <change>`, and are refused before a finish of the same change; each page shows each merge with them. For
+loopkit itself, go live is the merge commit on `main`, which the marketplace serves to `/plugin install`.
 
 - The transport is a host setting, not part of loopkit: the CLI reads `LOOPKIT_SEND`, a JSON list of words, and runs it
   with the parent and the text as two more words, never through a shell. For ade sessions:
@@ -52,6 +59,32 @@ loopkit send finish   "<what shipped>" --merged <pull request number or link>
   worktree's branch. The text it sends carries the link, the merge commit and the branch whose worktree is now yours to
   remove. The L3 stops there and never removes its own worktree: it merges without `--delete-branch` and leaves the
   branch to you.
+
+## Pages: each level's tracking page
+
+Every session has a page: `<session>.json` and `<session>.html` in the pages folder (`LOOPKIT_PAGES`; unset, the
+repo's `<git common dir>/loopkit/pages`, which its worktrees share; an L1 over several repos sets one folder for all).
+`loopkit page` builds the page of the session this shell works for (`LOOPKIT_SESSION`), from its own work items (those
+made with `--session <it>`) and every child page in the folder (pages whose parent is it): each child's status, ETA,
+as-of, last event and latest evidence links, read from the child's page, never copied. Evidence stays on the page that
+made it. Each page carries its as-of time and the last event it reflects.
+
+- `loopkit send correction <text> --to <child>` (down, to a child alone) and `loopkit send feedback <text> --to
+  <session>` (any direction) show on the sender's page at once and on the receiver's when it is rebuilt; the receiver
+  answers with `loopkit send ack <text> --answers <page>/<item>/<path>`, and both pages then mark it acknowledged.
+- `loopkit page --check [<session>]` fails when a child page is missing from its parent, a child it lists has no page,
+  or the page is more than the lag (`LOOPKIT_PAGE_LAG` minutes, default 30) behind its own records and work, a child
+  page's last event, or a report sent to it; or its published copy (`loopkit page --published <url>` after each upload)
+  is older than the page by more than the lag.
+- Enforced: a work item with a parent cannot close a step (`iter close`) while its own page fails the check, and
+  `send finish` is refused while its own page or its parent's page fails it. Only a session rebuilds its own page: a
+  finish blocked by its parent's page sends a blocker and waits for the parent's sweep.
+- An L2 with no work item of its own makes one standing item once, so its page has a parent and its reviews a home:
+  `loopkit item new --ask "orchestrate <repo>" --done "every goal page current" --session <you> --parent <L1>`.
+
+To adopt it in a project: install the release; set `LOOPKIT_SESSION` and `LOOPKIT_SEND` in each session's environment;
+make the L2's standing item; dispatch each L3 with `--session <its session> --parent <you>`; run `loopkit page` at each
+L3 push and each sweep, and publish the HTML as the tracking page with `loopkit page --published <url>`.
 
 ## Your job
 
@@ -78,6 +111,15 @@ loopkit send finish   "<what shipped>" --merged <pull request number or link>
 7. Report to L1: merges (link, merge commit), blockers, finished and cleaned-up work, and every decision for the owner
    with one sentence of context, your recommendation, and what happens until they answer. Check the owner has not
    already answered on the L3's screen first.
+8. Keep the pages current, every level's: loopkit checks it, prose does not. Your page is rebuilt in the same turn as
+   any change below you (a merge, a status, an ETA, evidence, a correction, feedback) and at every sweep; each L3
+   rebuilds its own at every progress push. A page more than the lag (30 minutes by default) behind what it reflects
+   fails `loopkit page --check`; at each sweep, run it for yourself and each L3, and nudge the L3 that lags. L1 does
+   the same for your page. At each sweep also run `loopkit plan --check <master plan>` on each goal's master plan (the
+   L3 runs it before dispatching each build step): a build step on opus or fable fails.
+9. A write to the issue tracker (a new issue, a state, a label, an assignee, a parent, a date, a comment) goes to L0
+   first, with what, which issue, why and its source; L0 checks it against the tracker's rules and makes it or says why
+   not. Reading needs no hand-off. A small follow-up from a goal goes into that goal's plan, not onto the board.
 
 ## Never
 

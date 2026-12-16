@@ -4,10 +4,13 @@ import { actorFrom, interactiveFrom } from "./adapters/actor";
 import { readers } from "./adapters/checks";
 import { bunProc, bunProcConnector } from "./adapters/proc-bun";
 import { ghMerged, sendFrom } from "./adapters/send";
+import { pagesFrom } from "./adapters/pages";
 import { ansi, clean, render } from "./adapters/terminal";
 import { recordsNothing, runCommand } from "./core/commands";
 import { createLoopkit } from "./core/index";
+import { planCheck } from "./core/plan";
 import { NAME } from "./core/records";
+import { PLAN } from "./core/words";
 import { registry } from "./registry";
 
 /** The person's name: LOOPKIT_NAME, else the GitHub login. Never an email, never the git user.name. */
@@ -38,6 +41,14 @@ async function servedPage(proc: ReturnType<typeof bunProc>): Promise<string | un
 }
 
 try {
+  // `plan --check <file>`: the core checks the text; this reads the file.
+  if (process.argv[2] === "plan") {
+    const file = process.argv[3] === "--check" ? process.argv[4] : undefined;
+    if (!file) throw new Error(`usage: loopkit ${PLAN.usage}`);
+    const why = planCheck(readFileSync(file, "utf8"));
+    console.log(why.length ? why.join("\n") : PLAN.ok);
+    process.exit(why.length ? 1 : 0);
+  }
   const proc = bunProc(process.cwd());
   const tty = process.stdin.isTTY === true;
   // The name is looked up only where actorFrom would answer a person and the command adds a record: never for an
@@ -50,7 +61,8 @@ try {
   const person = interactiveFrom(process.env, tty, argv[0]);   // a person at this terminal, outside CI and tick
   const send = sendFrom(process.env, proc);   // the transport to a parent: a host setting, LOOPKIT_SEND
   const lk = createLoopkit({ ...registry(proc, bunProcConnector(proc)), proc, actor, now: () => new Date(), readers, interactive: async () => person,
-    ...(send && { send }), merged: ghMerged(proc) });
+    ...(send && { send }), merged: ghMerged(proc), pages: pagesFrom(process.env, proc),
+    ...(process.env.LOOPKIT_SESSION && { session: process.env.LOOPKIT_SESSION }) });   // the session this shell works for
   const { text, code, screen } = await runCommand(lk, argv);
   // A person at a terminal reads the screen, colored unless NO_COLOR, --no-color or a dumb terminal says not; a pipe
   // gets the plain text programs and agents read, as recorded. Text with no screen, and an error, reach a terminal with
