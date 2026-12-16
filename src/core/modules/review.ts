@@ -1,5 +1,5 @@
 import { evidenceUnder, partsOf } from "../evidence";
-import { onEvidence, readReview, REVIEW_CHARS, reviewPrompt } from "../judge";
+import { onEvidence, readReview, REVIEW_CHARS, reviewPrompt, UNREAD } from "../judge";
 import type { Module, Result } from "../module";
 import { current } from "../outcome";
 import { rowName, type Decision, type Iteration } from "../records";
@@ -63,7 +63,7 @@ export const review: Module = {
     if (!evidence.length) v = unchecked("nothing to review");
     else {
       try {
-        const read = await Promise.all(evidence.map(e => ports.artifacts.read(raw(e.address), REVIEW_CHARS).catch((x: Error) => `(cannot be read: ${x.message})`)));
+        const read = await Promise.all(evidence.map(e => ports.artifacts.read(raw(e.address), REVIEW_CHARS).catch((x: Error) => `${UNREAD}${x.message})`)));
         const sizes = shares(read, REVIEW_CHARS);
         const texts = evidence.map((e, i) => ({ e, text: sizes[i]! < read[i]!.length ? `${read[i]!.slice(0, sizes[i])}\n${cutNote(sizes[i]!, read[i]!.length)}` : read[i]!,
           cut: sizes[i]! < read[i]!.length }));
@@ -72,7 +72,8 @@ export const review: Module = {
         const parts = partsOf(records, on);
         const decisions = records.filter((r): r is Decision => r.kind === "decision" && [raw(r.about), ...r.links].some(x => parts.has(x)));
         const a = await ports.model.ask(reviewPrompt(o, raw(title), decisions, texts));
-        const r = onEvidence(readReview(a.text, o), texts, ports.testRun ?? (() => false));   // a line no live run shows is not delivered
+        const r = onEvidence(readReview(a.text, o), texts, ports.testRun ?? (() => false),
+          o.lines.map(l => ({ id: l.id, text: raw(l.text) })));   // a line no live run shows is not delivered
         v = { ...r, ...(a.costUsd !== undefined && { costUsd: a.costUsd }) };
       } catch (e) {
         v = unchecked((e as Error).message);

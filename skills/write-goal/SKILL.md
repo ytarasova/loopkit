@@ -118,8 +118,9 @@ in the owner's local time and labelled with its zone as `date +%Z` prints it
 on their machine, never UTC; restate it at every republish. At every push of
 the progress file, republish the page from the files as pushed
 (`get_artifact` on the link gives its slug and live version, then
-`publish_version`), so it is never behind the branch. It shows, read at that
-push:
+`publish_version`), so it is never behind the branch. Every time on the page
+is in the owner's zone, labelled with it, though the progress file stamps UTC.
+It shows, read at that push:
 
 - the run's ETA and each open plan's, in the owner's local time;
 - Now, Waiting on and In flight, with the push's time;
@@ -134,7 +135,7 @@ push:
   curl exchanges, the deployed sha, gate readings.
 
 The run ends with one self-contained evidence report: a new page, private to
-the owner, built from `evidence/goal.md` and the PR bodies, that a reader
+the owner, built from `<plans_dir>/<date>-<slug>-evidence/goal.md` and the PR bodies, that a reader
 follows without the repo. Its screenshots are images in the page
 (`publish_files`), never links into a branch.
 

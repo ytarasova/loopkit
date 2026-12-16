@@ -77,15 +77,21 @@ export function verdict(row: Pick<CheckRow, "name" | "run" | "timeoutMs">, r: Pr
  * are assurance, not proof. Each line the model said delivered is not-yet, with an important finding.
  */
 export function onEvidence<R extends { status: Judgement["status"]; lines: Judgement["lines"]; findings: Finding[] }>(
-  r: R, evidence: { e: Evidence; text: string }[], testRun: (text: string) => boolean): R {
-  const live = evidence.some(({ e, text }) => e.version === undefined && !testRun(text));
+  r: R, evidence: { e: Evidence; text: string }[], testRun: (text: string) => boolean, lines: { id: string; text: string }[] = []): R {
+  const live = evidence.some(({ e, text }) => e.version === undefined && !text.startsWith(UNREAD) && !testRun(text));
   const tested = evidence.filter(({ text }) => testRun(text)).map(({ e }) => raw(e.address));
-  const delivered = r.lines.filter(l => l.says === "delivered");
+  // A line about the tests themselves (a flaky one fixed, a mutation score) is shown by them.
+  const ofTests = new Set(lines.filter(l => /\btests?\b|\bmutants?\b|\bmutation\b|\bcoverage\b/i.test(l.text)).map(l => l.id));
+  const delivered = r.lines.filter(l => l.says === "delivered" && !ofTests.has(l.id));
   if (live || !tested.length || !delivered.length) return r;
   const findings = [...r.findings, ...delivered.map(l => ({ text: `${l.id} rests on test-runner output alone (${tested.join(", ")}): `
-    + "tests are assurance; show it working on a running stack (the curl request and its response, the command and its console output, screenshots)" }))];
-  return { ...r, status: "findings", findings, lines: r.lines.map(l => l.says === "delivered" ? { ...l, says: "not-yet" as const } : l) };
+    + "tests are assurance; show it working on a running stack (an HTTP request and its response, the command and its console output, screenshots)" }))];
+  const held = new Set(delivered.map(l => l.id));
+  return { ...r, status: "findings", findings, lines: r.lines.map(l => held.has(l.id) ? { ...l, says: "not-yet" as const } : l) };
 }
+
+/** What a piece of evidence that could not be read is sent as. */
+export const UNREAD = "(cannot be read: ";
 
 export const same = (a: string[], b: string[]) => a.length === b.length && a.every((x, i) => x === b[i]);
 
@@ -115,7 +121,7 @@ export function reviewPrompt(o: Outcome, title: string, decisions: Decision[], e
     "already wrong before this part's work and is not caused by it; does not block.",
     "Empty when nothing is wrong. A remote edge case is not a finding; a matter of taste is at most a nit.",
     "A line about what a person or system can do is delivered only by evidence of it working on a running stack:",
-    "the curl request and its response, the command and its console output, screenshots.",
+    "an HTTP request and its response, the command and its console output, screenshots.",
     "A line shown by test-runner output alone is not-yet: tests are assurance, not proof.",
     "Judge this part only. A deferral to a later part counts only when the ask, a done-when line or a recorded decision",
     "below makes it. A deferral stated only in this part's own evidence is still a finding.",

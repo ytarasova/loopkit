@@ -20,16 +20,19 @@ const bunTest: Reader = r => {
   return { status: "unchecked", findings: [`bun test exited ${r.code} with no (fail) line`, ...lines.slice(-5)] };
 };
 
-// A test run is assurance, never proof that a done-when line works: a runner's command, or, with no command, what
-// runners print. Any other "$ " command in the text (a curl, the product's own CLI) is a live run.
-const TEST_COMMAND = new RegExp(String.raw`\b(?:pytest|py\.test|jest|vitest|mocha|jasmine|karma|ava|rspec|phpunit|unittest|nose2?|tox|nox|ctest)\b`
-  + String.raw`|\b(?:playwright|cypress|go|cargo|bun|deno|dotnet|mvn|gradle|gradlew|swift|mix|npm|yarn|pnpm|make|just|rake)\s+(?:run\s+)?(?:\S*:)?tests?\b`
-  + String.raw`|\btest_\w+\.py\b|\.(?:test|spec)\.[cm]?[jt]sx?\b`, "i");
-const TEST_OUTPUT = /^[ \t=]*\d+ (?:passed|passing|pass)\b|^Ran \d+ tests?\b|^test result: |^(?:PASS|FAIL)\s+\S|^Tests?:?\s+\d+ passed|^ok\s+\S+\s+[\d.]+m?s\b/im;
+// A test run is assurance, never proof that a done-when line works: every program it runs a test runner, or, with no
+// command, what runners print, or a link to a CI run. Any other program in it (a curl, the product's own CLI) is a live run.
+// Each program is read where it starts, after env assignments and a launcher (npx, bunx, uvx, python -m), never in its arguments.
+const RUNNER = new RegExp(String.raw`^(?:(?:pytest|py\.test|jest|vitest|mocha|jasmine|karma|ava|rspec|phpunit|unittest|nose2?|tox|nox|ctest)(?=\s|$)`
+  + String.raw`|(?:playwright|cypress|go|cargo|bun|deno|dotnet|mvn|gradle|\./gradlew|gradlew|swift|mix|npm|yarn|pnpm|make|just|rake)\s+(?:run\s+)?tests?(?=\s|$|:)`
+  + String.raw`|(?:python3?\s+)?\S*test_\w+\.py(?=\s|$))`, "i");
+const LAUNCHER = /^(?:\w+=\S*\s+)*(?:(?:npx|bunx|uvx|pnpm\s+exec|python3?\s+-m)\s+)?/;
+const TEST_OUTPUT = /^[ \t=]*\d+ (?:passed|passing|pass)\b|^Ran \d+ tests?\b|^test result: |^(?:PASS|FAIL)\s+\S+\.(?:test|spec)\.\w+|^Tests?:?\s+\d+ passed|^ok\s+\S+\s+[\d.]+m?s\b/im;
+const CI_RUN = /^\s*https?:\/\/\S+\/(?:actions\/runs|jobs?|builds?|pipelines)\/\d+\S*\s*$/;
 /** Whether a piece of evidence is only a test run. */
 export function testRunOnly(text: string): boolean {
-  const commands = [...text.matchAll(/^\$ (.*)$/gm)].map(m => m[1]!);
-  return commands.length ? commands.every(c => TEST_COMMAND.test(c)) : TEST_OUTPUT.test(text);
+  const programs = [...text.matchAll(/^\$ (.*)$/gm)].flatMap(m => m[1]!.split(/&&|\|\||;|\|/)).map(p => p.trim().replace(LAUNCHER, "")).filter(Boolean);
+  return programs.length ? programs.every(p => RUNNER.test(p)) : TEST_OUTPUT.test(text) || CI_RUN.test(text);
 }
 
 /**

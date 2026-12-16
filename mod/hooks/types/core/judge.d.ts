@@ -54,7 +54,12 @@ export declare function onEvidence<R extends {
 }>(r: R, evidence: {
     e: Evidence;
     text: string;
-}[], testRun: (text: string) => boolean): R;
+}[], testRun: (text: string) => boolean, lines?: {
+    id: string;
+    text: string;
+}[]): R;
+/** What a piece of evidence that could not be read is sent as. */
+export declare const UNREAD = "(cannot be read: ";
 export declare const same: (a: string[], b: string[]) => boolean;
 export declare const REVIEW_CHARS = 120000;
 /**
