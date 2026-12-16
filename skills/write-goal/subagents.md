@@ -11,6 +11,12 @@ the commands for each check in `assurance`; its evidence file's path and the
 rerun. A reviewer's prompt carries the diff range and the spec, never the
 implementer's account of them.
 
+Every prompt also carries the file-edit rule, in these words: change files only
+with the Read, Edit and Write tools; no `sed -i`, no python or node file
+writes, no heredocs, `>` or `>>` or `tee` into files; Bash runs programs only;
+a program's own output file (a test report, a build artifact) is fine. The
+owner's standing rule: every subagent works this way, not one in a while.
+
 Every prompt also carries this run's Owner corrections rows, so a correction
 given mid-run reaches each later dispatch.
 
@@ -22,9 +28,10 @@ deadline on every run it starts, in the test and under `timeout`, since a
 runner can hang on a signal it handles without exiting.
 
 **A silent subagent is stalled, not busy.** Read each dispatched subagent's
-transcript as it runs. After 15 minutes with no tool call, stop it with the
-harness's own stop (`TaskStop`) and confirm it stopped, commit its tree as
-wip, and dispatch the replacement from there. A subagent that ended its turn
+transcript as it runs. A worker silent for 10 minutes (no commit, no file
+change, no process) is replaced: stop it with the harness's own stop
+(`TaskStop`) and confirm it stopped, commit its tree as wip, and dispatch the
+replacement from there. A subagent that ended its turn
 while its own background run continues is not finished: stopping that run
 wakes it, and it starts again beside its replacement, in the same worktree.
 

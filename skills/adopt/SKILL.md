@@ -54,6 +54,7 @@ things:
 | `ban_em_dash` | Fail any goal file with an em-dash. |
 | `lessons` | The repo's lessons file (default `.claude/loopkit/lessons.md`). `check-goal.py` treats it as a kit file, so a lesson left only on a run's branch fails. |
 | `not_code` | Regexes on changed paths that never make a PR's assurance stale (default: Markdown). Narrow it where Markdown runs: prompts, agent definitions, skills. |
+| `tracker` | Only for a repo with an issue tracker: `{"parents": {"<kind>": "<issue id>"}, "week_label": "<label>", "handoff": "<how a tracker write is made>", "maintenance_track": "<the track for the repo's own tooling and process>", "maintenance_parent": "<the parent issue it goes under>"}`. With it, each master plan names the parent issue it tracks (`Issue: <ID> <title>`), and the brief carries the parents by kind (constitution §VII.8). Leave the key out when there is no tracker. |
 
 Changing a model or the subagent count later is an edit to
 `.claude/loopkit.json` alone; the next `new-goal.py` picks it up. Changing
@@ -78,7 +79,8 @@ absolute paths before running anything from the target repo.
 2. **Ask the frontier in one round,** numbered, each with your recommended
    answer: `owner`; `ends_at`; the four model knobs (recommend the defaults
    above); what is hands-off beyond the constitution's list (paid calls,
-   deployed environments, another team's repo); who merges what. Nothing a
+   deployed environments, another team's repo); who merges what; whether the repo has an issue tracker, and if so its parent
+   issues by kind, its week label, how a tracker write is made, and the parent issue and track for work on the repo's own tooling and process, which also takes dev-loop, local-test-versus-CI and delivery-wait issues (each may carry a related link to the goal that owns the theme, never sit under it). Nothing a
    grep could answer.
 3. **Write `.claude/loopkit.json`.** Only keys that differ from the defaults
    in `write-goal/scripts/config.py` need to be there; write them all anyway,
@@ -91,7 +93,7 @@ absolute paths before running anything from the target repo.
      lacks: fresh-context review with "PASS is a claim" (template §VI.3),
      "Ask before anything you cannot take back" with the reversibility test
      (§VIII.2), causes before symptoms (§III), no pre-existing failures
-     (§V.2), pass-or-fail verification (§VI.7), stacked PRs (§VII.7). Then note the
+     (§V.2), pass-or-fail verification (§VI.7), the delivery ladder (§VII.7). Then note the
      repo's own numbers for those six; step 5 needs them.
 5. **The goal template.** Copy `<base>/../write-goal/templates/goal-<ends_at>.md`
    to `.claude/loopkit/goal.md`. Fill each `{{PROJECT: ...}}` with this
