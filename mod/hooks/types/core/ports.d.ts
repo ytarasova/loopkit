@@ -103,6 +103,7 @@ export type Ports = {
     now: () => Date;
     actor: Writer;
     readers: Record<string, Reader>;
+    proof?: (text: string, address: string) => "live" | "tests" | "other";
     connectors: Connector[];
     modules: Module[];
     styles?: Style[];

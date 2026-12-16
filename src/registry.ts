@@ -1,6 +1,6 @@
 // The registry: the one place that picks the connector for each need, and the modules a blueprint row can use. A config
 // switch can pick another store here later; a module in TypeScript is one more entry in `modules`.
-import { toolConnectors } from "./adapters/checks";
+import { proofOf, toolConnectors } from "./adapters/checks";
 import { gitArtifacts, gitConnector } from "./adapters/git";
 import { gitAiConnector, noteFor } from "./adapters/git-ai";
 import { agentCliModel } from "./adapters/model-agent-cli";
@@ -41,7 +41,7 @@ export const registerHost = (proc: Proc, h: Host) =>
 // The model is the agent CLI the blueprint in use names (for a working blueprint's feedback, the accepted one's): the core
 // gives its model.argv with each ask and each health check (core/runner.ts). A caller that gives none gets none: the
 // working blueprint's argv is never a fallback, since a change could set it.
-export function registry(proc: Proc, runner: Connector): Pick<Ports, "store" | "artifacts" | "model" | "connectors" | "modules" | "styles" | "hosts" | "deadline"> & { page: NonNullable<Ports["page"]> } {
+export function registry(proc: Proc, runner: Connector): Pick<Ports, "store" | "artifacts" | "model" | "connectors" | "modules" | "styles" | "hosts" | "deadline" | "proof"> & { page: NonNullable<Ports["page"]> } {
   const artifacts = gitArtifacts(proc, v => noteFor(proc, v)), store = gitRefsStore(proc);
   const model = agentCliModel(proc, async () => []);
   return {
@@ -53,6 +53,7 @@ export function registry(proc: Proc, runner: Connector): Pick<Ports, "store" | "
     styles: STYLES,
     hosts: () => hostsIn(proc),
     deadline,
+    proof: proofOf,
     page: reportPage,
   };
 }

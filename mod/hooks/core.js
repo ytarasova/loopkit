@@ -1199,11 +1199,22 @@ function verdict(row, r, read) {
     return { status: "unchecked", findings: [`${row.name}: ${r.stderr.trim() || `${row.run[0]}: not found`}`] };
   return read(r);
 }
+function onEvidence(r, evidence, proof, runs) {
+  const shown = evidence.filter(({ e }) => e.version === undefined).map(({ e, text: text3 }) => ({ address: raw(e.address), says: proof(text3, raw(e.address)) }));
+  const live = shown.some((x) => x.says === "live");
+  const tested = shown.filter((x) => x.says === "tests").map((x) => x.address);
+  const delivered = r.lines.filter((l) => l.says === "delivered" && runs.includes(l.id));
+  if (live || !tested.length || !delivered.length)
+    return r;
+  const findings2 = [...r.findings, ...delivered.map((l) => ({ text: `${l.id} rests on test-runner output alone (${tested.join(", ")}): ` + "tests are assurance; show it working on a running stack (an HTTP request and its response, the command and its console output, screenshots)" }))];
+  const held = new Set(delivered.map((l) => l.id));
+  return { ...r, status: "findings", findings: findings2, lines: r.lines.map((l) => held.has(l.id) ? { ...l, says: "not-yet" } : l) };
+}
 var same = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
 var REVIEW_CHARS = 120000;
 var ANSWER = [
   "Answer with only this JSON, no other text:",
-  '{ "lines": [{ "id": "d1", "says": "delivered | not-yet | contradicted", "note": "" }], "extras": [""], "findings": [{ "text": "", "severity": "important | nit | pre-existing" }] }'
+  '{ "lines": [{ "id": "d1", "says": "delivered | not-yet | contradicted", "run": true, "note": "" }], "extras": [""], "findings": [{ "text": "", "severity": "important | nit | pre-existing" }] }'
 ];
 var SAYS = ["delivered", "not-yet", "contradicted"];
 var SEVERITIES = Object.values(SEVERITY);
@@ -1220,6 +1231,11 @@ function reviewPrompt(o, title, decisions, evidence) {
     "done: a defect, or a claim its evidence does not back. nit: small, worth fixing, does not block. pre-existing: was",
     "already wrong before this part's work and is not caused by it; does not block.",
     "Empty when nothing is wrong. A remote edge case is not a finding; a matter of taste is at most a nit.",
+    "run: true when only the work running can show the line: what a person or system can do. Such a line is delivered",
+    "only by evidence of it working on a running stack: an HTTP request and its response, the command and its console",
+    "output, screenshots. Shown by test-runner output alone, it is not-yet: tests are assurance, not proof. false when",
+    "a document, a setting or the tests themselves show it: a guide section, a flaky test fixed, a mutation score, a",
+    "claim that something is unchanged, pinned by its tests.",
     "Judge this part only. A deferral to a later part counts only when the ask, a done-when line or a recorded decision",
     "below makes it. A deferral stated only in this part's own evidence is still a finding.",
     "",
@@ -1248,7 +1264,7 @@ ${raw(o.ask)}`,
 `);
 }
 function readReview(text3, o) {
-  const bad = (why) => ({ status: "unchecked", findings: [{ text: `${why}: ${text3.trim().slice(0, 200)}` }], lines: [], extras: [] });
+  const bad = (why) => ({ status: "unchecked", findings: [{ text: `${why}: ${text3.trim().slice(0, 200)}` }], lines: [], extras: [], runs: [] });
   let a;
   try {
     a = JSON.parse(text3.trim().replace(/^```(?:json)?\s*\n([\s\S]*)\n```$/, "$1"));
@@ -1256,7 +1272,7 @@ function readReview(text3, o) {
     return bad("the model's answer is not the JSON asked for");
   }
   const lines2 = a?.lines;
-  if (typeof a !== "object" || a === null || !Array.isArray(lines2) || !strings(a.extras) || !Array.isArray(a.findings) || !a.findings.every(finding) || !lines2.every((l) => typeof l === "object" && l !== null && typeof l.id === "string" && SAYS.includes(l.says) && (l.note === undefined || typeof l.note === "string")))
+  if (typeof a !== "object" || a === null || !Array.isArray(lines2) || !strings(a.extras) || !Array.isArray(a.findings) || !a.findings.every(finding) || !lines2.every((l) => typeof l === "object" && l !== null && typeof l.id === "string" && SAYS.includes(l.says) && (l.note === undefined || typeof l.note === "string") && (l.run === undefined || typeof l.run === "boolean")))
     return bad("the model's answer is not the JSON asked for");
   const unknown = lines2.find((l) => !o.lines.some((x) => x.id === l.id));
   if (unknown)
@@ -1271,7 +1287,8 @@ function readReview(text3, o) {
     status: findings2.length ? "findings" : "clean",
     findings: findings2,
     lines: lines2.map((l) => ({ id: l.id, says: l.says })),
-    extras: a.extras.filter((x) => x.trim())
+    extras: a.extras.filter((x) => x.trim()),
+    runs: lines2.filter((l) => l.run !== false).map((l) => l.id)
   };
 }
 
@@ -5427,7 +5444,8 @@ ${cutNote(sizes[i], read2[i].length)}` : read2[i],
         const parts2 = partsOf(records, on);
         const decisions = records.filter((r2) => r2.kind === "decision" && [raw(r2.about), ...r2.links].some((x) => parts2.has(x)));
         const a = await ports.model.ask(reviewPrompt(o, raw(title), decisions, texts));
-        const r = readReview(a.text, o);
+        const { runs, ...said2 } = readReview(a.text, o);
+        const r = onEvidence(said2, evidence2.map((e, i) => ({ e, text: read2[i] })), ports.proof ?? (() => "other"), runs);
         v = { ...r, ...a.costUsd !== undefined && { costUsd: a.costUsd } };
       } catch (e) {
         v = unchecked2(e.message);
@@ -5455,6 +5473,41 @@ ${r.stderr}`;
     return { status: "findings", findings: fails };
   return { status: "unchecked", findings: [`bun test exited ${r.code} with no (fail) line`, ...lines2.slice(-5)] };
 };
+var RUNNER = new RegExp(String.raw`^(?:(?:(?:yarn|pnpm|bun)\s+(?:run\s+)?)?(?:pytest|py\.test|jest|vitest|mocha|jasmine|karma|ava|rspec|phpunit|unittest|nose2?|tox|nox|ctest)(?=\s|$)` + String.raw`|(?:playwright|cypress|go|cargo|bun|deno|dotnet|mvn|gradle|\./gradlew|gradlew|swift|mix|npm|yarn|pnpm|make|just|rake)\s+(?:run\s+)?tests?(?=\s|$|:)` + String.raw`|(?:python3?\s+)?(?:\S*\/)?test_\w+\.py(?=\s|$)|(?:bin\/)?rails\s+test(?=\s|$)|node\s+--test(?=\s|$)` + String.raw`|php\s+artisan\s+test(?=\s|$)|(?:flutter|dart)\s+test(?=\s|$)` + String.raw`|(?:tsc|eslint|biome|prettier|ruff|mypy|pyright|gitleaks|trufflehog|semgrep|bandit|stryker|mutmut|mutant)(?=\s|$)` + String.raw`|(?:npm|bun|pnpm|yarn|make|just)\s+(?:run\s+)?(?:lint|typecheck|type-check|check|format|coverage|audit)(?=\s|$|:)` + String.raw`|go\s+vet(?=\s|$)|golangci-lint(?=\s|$)|cargo\s+(?:clippy|fmt|audit)(?=\s|$)|coverage(?=\s|$)|pip-audit(?=\s|$))`, "i");
+var PLUMBING = /^(?:cd|tail|head|tee|grep|cat|echo|ls|sort|wc|sed|awk|true|export|source|set)(?=\s|$)/;
+var LAUNCHER = /^(?:(?:\w+=\S*|time|env|sudo|nohup)\s+)*(?:(?:npx|bunx|uvx|(?:pnpm|npm)\s+exec|(?:uv|poetry|pipenv)\s+run|bundle\s+exec|python3?\s+-m)\s+)?/;
+var COMMAND = /^[ \t]*(?:\$ (.*)|((?:curl|wget|http|https|httpie|xh)\s.*))$/gm;
+var IMAGE = /!\[[^\]\n]*\]\(\s*https?:\/\/|<img\s[^>]*src=["']https?:\/\/|https?:\/\/[^\s)>"']+\.(?:png|jpe?g|gif|webp|svg)(?:[?#][^\s)>"']*)?(?=[\s)>"']|$)/i;
+var IMAGE_FILE = /\.(?:png|jpe?g|gif|webp|svg)(?:[?#]\S*)?$/i;
+var HTTP_RESPONSE = /^[ \t]*HTTP\/[\d.]+ \d{3}\b/m;
+var TEST_OUTPUT = /^[ \t=]*\d+ (?:passed|passing|pass)\b|^Ran \d+ tests?\b|^test result: |^(?:PASS|FAIL)\s+\S+\.(?:test|spec)\.\w+|^Tests?:?\s+\d+ passed|^ok\s+\S+\s+[\d.]+m?s\b/im;
+var CI_RUN = /^\s*https?:\/\/\S+\/(?:actions\/runs|jobs?|builds?|pipelines)\/\d+\S*\s*$/;
+function proofOf(text3, address = "") {
+  if (IMAGE_FILE.test(address) || IMAGE_FILE.test(text3.trim()))
+    return "live";
+  const assurance = ASSURANCE.exec(text3)?.[0] ?? "", shown2 = text3.replace(assurance, "");
+  if (IMAGE.test(shown2) || HTTP_RESPONSE.test(shown2))
+    return "live";
+  const programs = commands(shown2).flatMap((c) => c.split(/&&|\|\||;|\|/)).map((p) => p.trim().replace(LAUNCHER, "")).filter((p) => p && !PLUMBING.test(p));
+  if (programs.some((p) => !RUNNER.test(p)))
+    return "live";
+  return assurance.trim() || programs.length || TEST_OUTPUT.test(shown2) || CI_RUN.test(shown2) ? "tests" : "other";
+}
+var ASSURANCE = /^##\s+Assurance\b[^\n]*\n[\s\S]*?(?=^##\s|^###\s+UC\d|(?![\s\S]))/im;
+function commands(text3) {
+  const out = [...text3.matchAll(COMMAND)].map((m) => m[1] ?? m[2]);
+  let open = false;
+  text3.split(`
+`).forEach((line, i, lines2) => {
+    if (!line.trimStart().startsWith("```"))
+      return;
+    open = !open;
+    const first = lines2[i + 1]?.trim();
+    if (open && first && !first.startsWith("```") && !first.startsWith("$ ") && !TEST_OUTPUT.test(first) && !/^[ \t=]*(?:=+|-+)\s|^\s*\d+\s+\w+\s*$/.test(first))
+      out.push(first);
+  });
+  return out;
+}
 var exitCode = Object.assign((r) => r.code === 0 ? { status: "clean", findings: [] } : { status: "findings", findings: [`exited ${r.code}`, ...`${r.stdout}
 ${r.stderr}`.split(`
 `).map((l) => l.trim()).filter(Boolean).slice(-5)] }, { unnamed: true });
@@ -5596,6 +5649,7 @@ function registry(proc, runner) {
     styles: STYLES,
     hosts: () => hostsIn(proc),
     deadline,
+    proof: proofOf,
     page: reportPage
   };
 }

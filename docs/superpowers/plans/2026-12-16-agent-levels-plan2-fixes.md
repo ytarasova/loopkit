@@ -95,3 +95,34 @@ Done when: `bunx tsc --noEmit` is clean; `bun test test/core test/adapters/pages
 test/cli` pass (a 5 s timeout on a live-shape or cli terminal test that also fails on main is not yours); `bun run
 build:mod` was run; nothing is committed (the orchestrator commits). Report: what changed per section, the test
 output, and anything in this design you found wrong.
+
+## Round 2 (the fresh re-review at 50666d2)
+
+Two important findings and six nits, each confirmed by a script against the code. Build all of them, tests first: write
+each test, run it against the current code to see it fail, then fix.
+
+1. **Child roll-up (important), `pageCheck` in `src/core/page.ts`.** The child-moved rule waits for the child page's
+   as-of to be older than the lag, so a child that rebuilds every 10 minutes is never caught. Rule instead: fail when a
+   listed child's page has a `last` newer than the `last` the parent lists for it, and that child event (`p.last.at`)
+   is older than the lag. Test: parent built at T from the child's page; the child records an event at T+1 min and
+   rebuilds its page every 10 minutes; the parent check passes at T+20 min and fails at T+35 min.
+2. **`plan --check` false passes (important), `src/core/plan.ts`.** Exempt a step only by its leading words: the
+   step's title (its text up to the first `:` or `.`) whose first word, after optional `fresh-context`, `whole-branch`,
+   `final`, `UX`, `security`, is one of design, review, diagnose, diagnosis, orchestrate (case ignored). Match the model
+   after stripping `**` and backticks, case ignored: `opus`, `fable`, `claude-opus-*`, `claude-fable-*`, `Opus 5.5`.
+   Steps are numbered lines (`1.`) and `- ` bullets under a heading whose text is Steps (`**Steps**`, `### Steps`,
+   `## Steps`), until the next heading. Tests (each fails today unless noted): "Implement the review module per the
+   design doc. Model: opus." fails; `Model: **opus**`, `` Model: `opus` ``, `Model: claude-opus-5-5`, a `- ` bullet,
+   and a `### Steps` heading each fail; "Fresh-context review of the branch. Model: opus." and "Design the hook API.
+   Model: opus." pass; this repo's master plan still passes.
+3. **Nits.** (a) `around` in `page.ts`: drop a page's sent entries whose id does not start with `${p.session}/`, so a
+   page cannot forge another session's report or ack; test it. (b) `send live|signal` in `outcome.ts`: the finish of
+   the same change must be `delivered`; test it. (c) `isPage` in `src/adapters/pages.ts`: `url`, `published` must be
+   strings when present, `last` an object with string `kind`, `at`, `ref`; test a non-string `url`. (d) `words.ts`
+   `needsAnswers`: say `<page>/<item>/<path>`. (e) `writePage`: refuse a rebuild of another session's page when
+   `ports.session` is set and differs from the session (words in `PAGES`), keeping today's refusal too; test it.
+   (f) `skills/write-goal/models.md` and `skills/orchestrate/SKILL.md`: say where `plan --check` runs: the L3 runs it
+   before dispatching each build step, and the L2's sweep runs it on each goal's master plan.
+
+Done when: tsc clean; `bun test test/core test/adapters/pages.test.ts test/adapters/send.test.ts` pass but for 5 s
+timeouts also seen on main; `bun run build:mod` run; nothing committed.

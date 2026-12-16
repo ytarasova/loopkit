@@ -27,6 +27,30 @@
 - Upgrading: a repo that pushes records read by an older loopkit sees `report` records as unreadable (counted under
   Needs you there); nothing else changes.
 
+The owner's feedback on goals run on 0.14.3 (PTL-191 "loopkit 0.14.4: every goal publishes a tracking page with its
+evidence"), as 0.14.4 carries it on the 0.14 line.
+
+- The model review (`review`) marks each done-when line only the work running can show (`run` in its answer) and holds
+  one not-yet when the evidence shows it by test-runner output alone and no piece shows a live run (as the checks
+  adapter reads each piece, `ports.proof`): it adds an important finding naming the line, and its prompt asks for proof
+  on a running stack (an HTTP request and its response, the command and its
+  console output, screenshots). The owner: "did you actually asked for evidence?" and "it is only tests; I don't see
+  anything that proves that it actually worked: screenshots, console output, etc".
+- `write-goal`: every goal publishes a tracking page (claude-artifacts, private to its owner) before its first push and
+  republishes it at every push of the progress file, its link and the run's ETA at the top of the progress file, the
+  ETA in the owner's local time with its zone (`date +%Z`), never UTC; the run ends with one self-contained evidence
+  report page. The owner: "how come there is not tracking artifact in either of these sessions?", "it should be
+  there!", "a tracking page also include ETA!!!!", "ETA is in the local time!!!".
+- `write-goal/templates/brief.md`, the brief a supervisor sends to start a goal session as its first argument (a long
+  `/goal` typed into a running session never arms; read for "Goal set"), and `templates/report.md`, the shape of every
+  report: two or three lines of summary, then Waiting on, Blocked, In flight and Idle holders, each decision with what
+  it is and where it came from, a recommendation and what happens until the owner answers, never asked twice.
+- `write-goal`: an owner's answer is relayed as their quoted words and the option they picked; text drawn dim in a
+  prompt box is Claude Code's suggestion, never the owner's words; a PR goes to review only with no conflict and no
+  open change request at its head; a refused step goes to the owner as a command, never to another session; a merge
+  grant is written in the owner's words with its command; a ticket id carries its title; no em-dashes; no file grows
+  forever (past 80 KB, history goes to a dated summary).
+
 ## 0.15.0
 
 loopkit becomes a TypeScript package and a Claude Code mod. How to use it: README, "Using loopkit 0.15".
