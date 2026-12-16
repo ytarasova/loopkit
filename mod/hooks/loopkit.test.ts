@@ -119,7 +119,7 @@ function engine(on: On, repo: ReturnType<typeof fakeRepo>, { worktrees = [], clo
     repo.world.state.set(e.key, e.value);
     return { value: { isSet: true, version: 1 } };
   });
-  on("env.get", () => ({ value: "fixture" }));
+  on("env.get", (_, e) => ({ value: e.name === "LOOPKIT_NAME" ? "fixture" : undefined }));
   on("prompt.compose", () => ({ sections: [{ id: "intro", text: "engine", scope: "shared" }] }));
   on("turn.complete", (_, e) => ({ text: e.answer }));
   on("session.start", (_, e) => ({ cwd: e.cwd }));

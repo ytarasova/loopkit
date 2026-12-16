@@ -1,6 +1,7 @@
 import type { EngineInterface, Register } from "claude-code";
 import { clean, NAME, recordsNothing, registerHost, runCommand, type Focus, type Loopkit, type Proc } from "./core.js";
 import { checking, drawHooks, failed, publish, remember, writePage } from "./draw";
+import { levelCommand, ran, setHere, startLevel } from "./levels";
 import { agent, ended, HOST, hostHooks, log, loopkit, procOf, setFolder, show, turnEnded } from "./host";
 
 // The mod is loop control only: every judgement is the library's. It runs in the mod sandbox, which has no process
@@ -38,11 +39,14 @@ async function focused<T>($: $, work: (lk: Loopkit, proc: Proc) => Promise<T>): 
 }
 
 export const register: Register = (on, options) => {
-  setFolder(typeof options.folder === "string" && options.folder ? options.folder : undefined);
+  const folder = typeof options.folder === "string" && options.folder ? options.folder : undefined;
+  setFolder(folder);
+  setHere(folder);
   drawHooks(on, options);   // the status line and /loopkit's output row, drawn
   hostHooks(on);            // a tool call reports what the agent did, and carries what the core delivered to it
 
   on("session.start", async ($, e, next) => {
+    if (!folder) setHere(e.cwd);
     await $.command.register({ name: "loopkit", description: "loopkit commands on the focused work item (try: /loopkit brief)", argumentHint: "<command>" });
     await spent($, true).catch(() => undefined);   // keeps the cost now unless one is kept: a start after a reload swallows no turn
     await focused($, async (lk, proc) => {
@@ -50,6 +54,7 @@ export const register: Register = (on, options) => {
       const page = await writePage($, lk, proc);   // written now, so the status line's links have somewhere to go
       await log(proc, `session.start: core.js loaded; ${await publish($, { status: await lk.status(), ...(page && { page }) }, e.surface)}`);
     });
+    await startLevel($);   // the level's loop starts again here: a reload or restart is how it survives
     return next(e);
   });
 
@@ -67,6 +72,7 @@ export const register: Register = (on, options) => {
     const r = await next(e);
     if (e.agentId !== undefined) { await ended($, e.agentId); return r; }   // a subagent's turn: a worker that ended
     brief = undefined;
+    await ran($);
     const costUsd = await spent($).catch(() => 0);   // asked at every turn end: the cost goes to the item focused now, or to none
     await focused($, async (lk, proc) => {
       const start = Date.now(), u = e.usage;
@@ -83,6 +89,7 @@ export const register: Register = (on, options) => {
     brief = undefined;
     const proc = procOf($);
     const argv = words(e.args).map(a => a === "--pr" ? "--summary" : a);
+    if (argv[0] === "level") return { text: await levelCommand($, argv.slice(1)) };
     // Only the owner's own Enter at the terminal is the person; any other origin, or none, is the agent.
     const owner = e.origin?.kind === "composer" && !recordsNothing(argv);
     let actor = await agent($);
