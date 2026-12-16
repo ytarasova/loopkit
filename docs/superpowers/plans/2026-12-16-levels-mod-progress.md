@@ -5,8 +5,10 @@ Tracking: https://claude.ai/artifact/XAPzKMCpw8AADsVFppehTN (slug f442054d-db91-
 Where the run is. The master plan holds the facts, this file holds the state. Updated at every state change, then
 committed and pushed, and the tracking page republished from it.
 
-**Now (2026-12-16 23:33 UTC):** resumed after the laptop restart; #48 merged meanwhile; PR #51 rebasing on it, step 2
-builder restarting, PR #49 gaining the launcher line; step 3 grows by the shell file-write hook (B9).
+**Now (2026-12-16 23:38 UTC):** PR #51 rebased on #48 (91af935), confirmation review running; step 2 builder running
+(sonnet); PR #49 rebased (cd2d167) with the launcher and file-edit lines, needs a fresh review before its merge; this
+goal now has a loopkit work item (`levels-mod`, session kit-levels-mod, parent loopkit-orchestrator) and a page in the
+shared pages folder.
 
 ## Rules in force
 
@@ -26,9 +28,8 @@ builder restarting, PR #49 gaining the launcher line; step 3 grows by the shell 
 
 ## In flight
 
-- PR #51 rebase on main (#48's bullets under a new Unreleased), Model: haiku, 10m.
-- Step 2 restart from WIP 0cad0f0, branch kit/levels-loops, Model: sonnet, 1h.
-- PR #49 launcher line, branch kit/levels-supervise, Model: sonnet, 10m.
+- PR #51 confirmation review at 91af935, Model: opus, 10m.
+- Step 2 from WIP 0cad0f0 rebased on main, branch kit/levels-loops, Model: sonnet, 1h.
 
 ## Resume here (after the restart)
 
@@ -92,3 +93,8 @@ builder restarting, PR #49 gaining the launcher line; step 3 grows by the shell 
 - 2026-12-16 23:30 UTC: resumed after the laptop restart. #48 merged meanwhile. Rules in force recorded (Read/Edit/Write
   only, heavy lock, ade new). Scope: step 3 gains the shell file-write hook (B9, UC-M12, design 9); PR #49 gains the
   launcher line.
+- 2026-12-16 23:38 UTC: PR #51 rebased on main by haiku (91af935: #48's bullets under Unreleased, the rest under
+  0.15.1), review dispatched (opus). Step 2 builder restarted (sonnet). PR #49 rebased on main (cd2d167, sonnet):
+  conflicts kept both sides, its tracker job folded into main's job 9; launcher and Read/Edit/Write lines added; to be
+  re-reviewed. Work item `levels-mod` made (not approved: the owner approves from their own terminal) and
+  `loopkit page` built in the shared pages folder.
