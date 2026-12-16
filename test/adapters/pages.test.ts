@@ -75,11 +75,17 @@ test("pages: a page with a malformed entry is left out", async () => {
 test("hostSession: the tmux session name when TMUX is set, through argv; nothing when it is unset, fails or prints nothing", async () => {
   const seen: string[][] = [];
   const proc = (code: number, stdout: string): Proc => ({ run: async argv => (seen.push(argv), { code, stdout, stderr: "", timedOut: false }) });
-  expect(await hostSession({ TMUX: "/tmp/x,1,0" }, proc(0, "goal-a\n"))).toBe("goal-a");
-  expect(seen).toEqual([["tmux", "display-message", "-p", "#S"]]);
+  const env = { TMUX: "/tmp/x,1,0", TMUX_PANE: "%3" };
+  expect(await hostSession(env, proc(0, "goal-a\n"))).toBe("goal-a");
+  expect(seen).toEqual([["tmux", "display-message", "-t", "%3", "-p", "#S"]]);
   expect(await hostSession({}, proc(0, "goal-a\n"))).toBeUndefined();
-  expect(await hostSession({ TMUX: "x" }, proc(1, "goal-a\n"))).toBeUndefined();
-  expect(await hostSession({ TMUX: "x" }, proc(0, "\n"))).toBeUndefined();
+  expect(await hostSession({ TMUX: "x" }, proc(0, "goal-a\n"))).toBeUndefined();   // no pane: tmux would name the most recent session
+  expect(await hostSession({ TMUX_PANE: "%3" }, proc(0, "goal-a\n"))).toBeUndefined();
+  expect(await hostSession({ ...env, TMUX: "x" }, proc(1, "goal-a\n"))).toBeUndefined();
+  expect(await hostSession(env, proc(0, "\n"))).toBeUndefined();
+  const timed: Proc = { run: async argv => (seen.push(argv), { code: 0, stdout: "goal-a\n", stderr: "", timedOut: true }) };
+  expect(await hostSession(env, timed)).toBeUndefined();
+  expect(seen.at(-1)).toEqual(["tmux", "display-message", "-t", "%3", "-p", "#S"]);
 });
 
 test("pages: no git repository and no LOOPKIT_PAGES is an error that says so", async () => {

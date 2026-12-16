@@ -61,4 +61,47 @@ host's own session name, when the host knows it:
 - `CHANGELOG.md` (Unreleased) and README's trust note: the known ceiling: outside tmux the host's session name is
   unknown, so an empty store can still claim another session's name; pages stay cooperative.
 
-Write the failing test first for 1, 2, 4 and 5, see each fail, then fix. Then `bun run build:mod`.
+Write the failing test first for 1, 2, 4 and 5, see each fail, then fix.
+
+## Round 2 (the fresh review of PR #52 at 89e91b5)
+
+Tests first, each seen failing before the fix.
+
+1. **A goal's own page refused inside tmux (important).** The host check applies only when this store holds none of
+   the session's work items: a store holding the session's items builds its page whatever the terminal is called (a
+   goal named by its item id, a subagent in the goal's tmux session). An empty store, or one holding only other
+   sessions' items, building a session that differs from the host is refused, as now. `loopkit page` exits 1 when it
+   refuses. Tests: with host `kit-agent-levels`, a store holding item `goal-x` (no session set) builds page `goal-x`;
+   an empty store building `orch` with host `goal-a` is refused, exit 1 through the CLI with `TMUX` set (fake `Proc`
+   or a fake host in the kit).
+2. **tmux names another session (important), `hostSession` in `src/adapters/pages.ts`.** Run `tmux display-message -t
+   <TMUX_PANE> -p '#S'`; no host name when `TMUX` or `TMUX_PANE` is unset. Test with a fake `Proc` that the argv holds
+   `-t` and the pane.
+3. **The tmux call can hang every command (important).** `Ports.host` becomes a function `() => Promise<string |
+   undefined>`, called only when a page is built; the adapter call has `{ timeoutMs: 2000 }` and gives `undefined` on
+   a timeout or a non-zero exit. Test: a command that builds no page never calls it; a timeout gives no host name.
+4. **The hand-off comes only with the finish (important).** Split where the goal works out of `Ports.merged`:
+   `Ports.place?: () => Promise<{ text } | { why }>` (the adapter's `the worktree <path> on branch <branch>`).
+   `finish`, `live` and `signal` each end with the place line: `<place> is yours to remove` when the work item is
+   done, else `<place> stays with this goal: it goes on`. The skill says the parent removes a worktree only on a
+   report that says it is its to remove, and that a goal's last report of its last merge carries it. Tests: a
+   `signal` from a done item hands off; a `live` from an item not done says it stays.
+5. **Docs (important).** `skills/orchestrate/SKILL.md` and `README.md`: the finish names the worktree path and branch,
+   and hands the worktree off only when the work item is done; a session's name is its ade (tmux) session's name.
+   The `notHost` words say the same and the `notOwnStore` words add "make your standing item first".
+6. **Nits.** `test/adapters/send.test.ts`: the `other` case asserts the place's path, not the pull request's branch,
+   or is dropped. `outcome.ts`: read the store once for the finish. `CHANGELOG.md` 0.15.2: rewrap to the file's width
+   and say the new behaviour in one paragraph.
+
+7. **Seeding a claimed session (the parent, 2026-12-16).** Item 1 lets a store holding the session's items build its
+   page, so a child could seed one with `item new --session <parent>`. Apply the host check where a session is set:
+   `item new --session <s>` and `decide session <s>` are refused when the host name is known and differs from `<s>`
+   (words in `PAGES` or `PARENT`, naming the terminal session). Not `decide parent`: a parent is who the goal reports
+   to and always differs from its own terminal. With no host name known (outside tmux, or `TMUX_PANE` unset) both are
+   allowed: the stated ceiling, in README and CHANGELOG. Tests: with host `kit-agent-levels`, `item new --session
+   loopkit-orchestrator` is refused and `--session kit-agent-levels` is made; `decide session loopkit-orchestrator` is
+   refused; with no host, both are allowed.
+
+Done when: `bunx tsc --noEmit` clean; `bun test test/core/send.test.ts test/core/page.test.ts test/adapters/send.test.ts
+test/adapters/pages.test.ts test/core/hexagon.test.ts` and the test file holding item 7's tests pass; `bun run
+build:mod` run; nothing committed. Then `bun run build:mod`.

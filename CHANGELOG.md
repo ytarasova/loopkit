@@ -4,12 +4,13 @@
 
 ## 0.15.2
 
-- Agent levels, release fixes. `send finish` joins its parts on one line with `; ` and says where the goal works
-  (`the worktree <path> on branch <branch>`): handed to the parent to remove only when the work item is done, else it
-  stays with the goal. A page is built only by its own session: refused when the store holds work and none is the
-  session's, and, inside tmux, when the session is not the terminal session's name. Known ceiling: outside tmux the
-  host's session name is unknown, so an empty store can still claim another session's name; pages stay cooperative.
-  The orchestrate skill says to start sessions with `ade new` and to put the file-tool rule, and `heavy` for Ark checks only (loopkit's checks run directly), in every
+- Agent levels, release fixes. `send finish`, `live` and `signal` join their parts on one line with `; ` and end
+  with where the goal works (`the worktree <path> on branch <branch>`), handed to the parent to remove only when the
+  work item is done, else it stays with the goal. A page is built only by its own session: from a store holding its
+  work, or, with none, only as the tmux session loopkit runs in (asked of tmux for the pane, only then); `item new
+  --session` and `decide session` refuse any other name. Known ceiling: outside tmux the host's session name is
+  unknown, so an empty store can still claim another session's name; pages stay cooperative. The orchestrate skill
+  says to start sessions with `ade new` and to put the file-tool rule, and `heavy` for Ark checks only, in every
   subagent prompt.
 
 ## 0.15.1

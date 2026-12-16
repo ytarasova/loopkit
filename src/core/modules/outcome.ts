@@ -4,7 +4,7 @@ import { append, CHANGE, OF_MERGE, NAME, parentOf, REPORT_REF, REPORTS, SCHEMA, 
 import { acceptBlueprint, approveCommand, PAGES, PARENT, said, SEND, SUBJECT } from "../words";
 import { pageNameOf } from "../page";
 import { stateOf } from "../now";
-import { checkPage, writePage } from "./pages";
+import { checkPage, requireHost, writePage } from "./pages";
 import { listed } from "./listed";
 import { again, raw, type Unsaid } from "../said";
 
@@ -46,8 +46,10 @@ export function outcomeOps(h: Here): Pick<Loopkit, "newItem" | "outcome" | "appr
   return {
     async newItem(ask, lines, id, parent, session) {
       if (!ask.trim()) throw new Error("a work item needs an ask");
-      session ??= ports.session;
       for (const n of [parent, session]) if (n !== undefined && !NAME.test(n)) throw new Error(SEND.badName(n));
+      session ??= ports.session;
+      if (session !== undefined && !NAME.test(session)) throw new Error(SEND.badName(session));
+      if (session !== undefined) await requireHost(ports, session);   // a session recorded here, named or from LOOPKIT_SESSION, is the terminal's own
       const taken = await store.items();
       const to = id === undefined ? itemId(ask, ports.now(), taken) : slug(id);
       if (taken.includes(to)) throw new Error(`work item ${to} already exists`);
@@ -81,6 +83,7 @@ export function outcomeOps(h: Here): Pick<Loopkit, "newItem" | "outcome" | "appr
       if (hash !== undefined && hash !== "none" && !(await ports.artifacts.config({ hash }).catch(() => undefined)))
         throw new Error(`no blueprint here has the hash ${hash}: loopkit doctor and Needs you name the working one's`);
       if ((about === "parent" || about === "session") && !NAME.test(what)) throw new Error(SEND.badName(what));
+      if (about === "session") await requireHost(ports, what);
       const [d] = await append<Decision>(ports, to, ["decision"], () => [{ kind: "decision", about, what, why }]);
       return d!;
     },
@@ -92,7 +95,7 @@ export function outcomeOps(h: Here): Pick<Loopkit, "newItem" | "outcome" | "appr
       if (!(REPORTS as readonly string[]).includes(what)) throw new Error(SEND.kinds(what));
       if (opts.merged !== undefined && !(OF_MERGE as readonly string[]).includes(what)) throw new Error(SEND.notAMerge(what));
       if (opts.answers !== undefined && what !== "ack") throw new Error(SEND.notAnAck(what));
-      const records = (await store.read(to)).records, session = pageNameOf(to, records).session, parent = parentOf(records);
+      const read = await store.read(to), records = read.records, session = pageNameOf(to, records).session, parent = parentOf(records);
       const folder = ports.pages ? await ports.pages.read() : [];
       let name: string, answers: string | undefined;
       if ((UP as readonly string[]).includes(what)) {
@@ -135,8 +138,13 @@ export function outcomeOps(h: Here): Pick<Loopkit, "newItem" | "outcome" | "appr
         if (!ports.merged) throw new Error(SEND.noCodeHost);
         const m = await ports.merged(opts.merged!);
         if ("why" in m) throw new Error(SEND.notMerged(m.why));
-        const read = await store.read(to), done = (await stateOf(ports, read.records, read.skipped)).done;
-        body += `; ${m.text}; ${(done ? SEND.handedOff : SEND.stays)(m.place)}`;
+        body += `; ${m.text}`;
+      }
+      // A finish, a go-live and a signal end with where the goal works: the parent's to remove only when the work item is done.
+      if (ofMerge && ports.place) {
+        const p = await ports.place();
+        if ("why" in p) throw new Error(SEND.noPlace(what, p.why));
+        body += `; ${((await stateOf(ports, read.records, read.skipped)).done ? SEND.handedOff : SEND.stays)(p.text)}`;
       }
       const message = `[${to}] ${what}: ${body}`, bad = unsafe(message);
       if (bad) throw new Error(SEND.unsafe(bad));

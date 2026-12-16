@@ -19,7 +19,7 @@ const folder = () => {
 async function hierarchy(deliver = () => true) {
   const f = folder(), sent: [string, string][] = [];
   const k = kit({ pages: f.pages, send: async (to, text) => (sent.push([to, text]), { ok: deliver(), detail: "" }),
-    merged: async () => ({ text: "merged: https://example.test/7 at abc1234", place: "the worktree /w/a on branch kit/a" }) });
+    merged: async () => ({ text: "merged: https://example.test/7 at abc1234" }), place: async () => ({ text: "the worktree /w/a on branch kit/a" }) });
   await k.lk.newItem("supervise every L2", ["each L2 page is current"], "l1", undefined, "chief");
   await k.lk.newItem("orchestrate the repo", ["each goal page is current"], "l2", "chief", "orch");
   await k.lk.newItem("goal a", ["a ships"], "a", "orch", "goal-a");
@@ -220,7 +220,7 @@ test("live and signal show on the page under their merge, and are refused withou
   expect((await runCommand(a, ["send", "live", "sha abc1234", "--merged", "7"])).code).toBe(0);
   const m = h.files.get("goal-a")!.items[0]!.merges;
   expect(m).toHaveLength(1);
-  expect(m[0]).toMatchObject({ change: "7", live: "[a] live: sha abc1234", signal: "[a] signal: ok" });
+  expect(m[0]).toMatchObject({ change: "7", live: expect.stringContaining("[a] live: sha abc1234; the worktree"), signal: expect.stringContaining("[a] signal: ok; the worktree") });
   expect(m[0]!.merged).toContain("shipped");
   expect(h.sent.at(-1)![0]).toBe("orch");
 });
@@ -308,9 +308,55 @@ test("a page is built only by its own session: a store holding only another sess
   expect((await empty.lk.page({ session: "orch" })).page.session).toBe("orch");
 });
 
-test("a host that knows its terminal session builds only that session's page, whatever the store holds", async () => {
-  const wrong = kit({ pages: folder().pages, session: "orch", host: "goal-a" });
+test("a host naming its terminal session refuses a page for another session when the store holds none of that session's work", async () => {
+  const wrong = kit({ pages: folder().pages, session: "orch", host: async () => "goal-a" });
   await expect(wrong.lk.page({ session: "orch" })).rejects.toThrow('is not the terminal session "goal-a"');
-  const right = kit({ pages: folder().pages, session: "orch", host: "orch" });
+  const cli = await runCommand(wrong.lk, ["page", "orch"]);
+  expect(cli.code).toBe(1);
+  expect(cli.text).toContain("is not the terminal session");
+  const right = kit({ pages: folder().pages, session: "orch", host: async () => "orch" });
   expect((await right.lk.page({ session: "orch" })).page.session).toBe("orch");
+});
+
+test("item new with no --session takes ports.session, and the host check applies to it", async () => {
+  const host = async () => "kit-agent-levels";
+  const bad = kit({ host, session: "loopkit-orchestrator" });
+  const r = await runCommand(bad.lk, ["item", "new", "--ask", "a", "--done", "b"]);
+  expect(r.code).toBe(1);
+  expect(r.text).toContain('"loopkit-orchestrator" is not the terminal session');
+  expect(await bad.store.items()).toEqual([]);
+  const ok = kit({ host, session: "kit-agent-levels" });
+  expect((await runCommand(ok.lk, ["item", "new", "--ask", "a", "--done", "b"])).code).toBe(0);
+});
+
+test("a goal's own page is built inside a terminal named otherwise, when the store holds its work", async () => {
+  const k = kit({ pages: folder().pages, host: async () => "kit-agent-levels" });
+  await k.lk.newItem("goal x", ["x ships"], "goal-x");
+  expect((await k.lk.page({ session: "goal-x" })).page.session).toBe("goal-x");
+});
+
+test("the host is asked only when a page is built, and none known allows it", async () => {
+  let asked = 0;
+  const k = kit({ pages: folder().pages, host: async () => (asked++, undefined) });
+  await k.lk.newItem("goal x", ["x ships"], "goal-x");
+  await k.lk.page({ session: "goal-x" });   // its own work: no terminal name needed
+  expect(asked).toBe(0);
+  const empty = kit({ pages: folder().pages, host: async () => (asked++, undefined) });
+  await empty.lk.page({ session: "orch" });
+  expect(asked).toBe(1);
+});
+
+test("item new --session and decide session are refused when the host names another session; allowed with no host name; decide parent never is", async () => {
+  const k = kit({ host: async () => "kit-agent-levels" });
+  const bad = await runCommand(k.lk, ["item", "new", "--ask", "a", "--done", "b", "--session", "loopkit-orchestrator"]);
+  expect(bad.code).toBe(1);
+  expect(bad.text).toContain('"kit-agent-levels"');
+  expect(await k.store.items()).toEqual([]);
+  expect((await runCommand(k.lk, ["item", "new", "--ask", "a", "--done", "b", "--session", "kit-agent-levels"])).code).toBe(0);
+  expect((await runCommand(k.lk, ["decide", "session", "loopkit-orchestrator", "--why", "x"])).code).toBe(1);
+  expect((await runCommand(k.lk, ["decide", "session", "kit-agent-levels", "--why", "x"])).code).toBe(0);
+  expect((await runCommand(k.lk, ["decide", "parent", "loopkit-orchestrator", "--why", "x"])).code).toBe(0);
+  const none = kit({ host: async () => undefined });
+  expect((await runCommand(none.lk, ["item", "new", "--ask", "a", "--done", "b", "--session", "loopkit-orchestrator"])).code).toBe(0);
+  expect((await runCommand(none.lk, ["decide", "session", "other", "--why", "x"])).code).toBe(0);
 });

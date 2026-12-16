@@ -833,6 +833,7 @@ var SEND = {
   noCodeHost: "send finish: no code host is wired here to read the change",
   notMerged: (why) => `send finish refused, nothing sent: ${why}`,
   unsafe: (why) => `send refused, nothing sent: the text ${why}`,
+  noPlace: (what, why) => `send ${what} refused, nothing sent: ${why}`,
   handedOff: (place) => `${place} is yours to remove`,
   stays: (place) => `${place} stays with this goal: it goes on`,
   noTransport: 'no transport is set here: the CLI reads LOOPKIT_SEND, a JSON list of words such as ["ade","send"]',
@@ -857,8 +858,8 @@ var PAGES = {
   unpublished: (s, published, asOf) => `page ${JSON.stringify(s)} was published ${published}, older than the page (${asOf}) by more than the lag; publish it and run loopkit page --published <url>`,
   noFolder: "no pages folder is wired here",
   notYours: (s) => `only a session rebuilds its own page; this store holds none of ${JSON.stringify(s)}'s work items`,
-  notOwnStore: (s) => `a page is built only by its own session, from a store holding its work, or by a session with no work items of its own in a store that holds none: this store holds work, none of it ${JSON.stringify(s)}'s`,
-  notHost: (s, host) => `only a session builds its own page; ${JSON.stringify(s)} is not the terminal session ${JSON.stringify(host)}`,
+  notOwnStore: (s) => `a page is built only by its own session, from a store holding its work, or by a session with no work items of its own in a store that holds none: this store holds work, none of it ${JSON.stringify(s)}'s; make your standing item first`,
+  notHost: (s, host) => `refused: ${JSON.stringify(s)} is not the terminal session ${JSON.stringify(host)}; a session's name is its ade (tmux) session's name, and only that session builds its page or is set on a work item`,
   notThisSession: (s, mine) => `only a session rebuilds its own page; ${JSON.stringify(s)} is not this session's (${JSON.stringify(mine)})`,
   notChild: (to) => `refused, nothing sent: ${JSON.stringify(to)} is not a child of this session; a correction goes to a child`,
   needsTo: (what) => `send ${what} needs --to <session>`,
@@ -3031,14 +3032,19 @@ async function checkPage(ports, session) {
   const worked = await isHere(ports, session) ? await ports.pages.worked() : undefined;
   return pageCheck(session, kept, folder, eventsOf(session, own, folder, worked), ports.now(), ports.pages.lagMs);
 }
+async function requireHost(ports, session) {
+  const host = await ports.host?.();
+  if (host !== undefined && host !== session)
+    throw new Error(PAGES.notHost(session, host));
+}
 async function writePage(ports, session, published) {
   if (!ports.pages)
     throw new Error(PAGES.noFolder);
   if (ports.session !== undefined && ports.session !== session)
     throw new Error(PAGES.notThisSession(session, ports.session));
-  if (ports.host !== undefined && ports.host !== session)
-    throw new Error(PAGES.notHost(session, ports.host));
   const { fresh, kept, own } = await freshPage(ports, session);
+  if (!own.length)
+    await requireHost(ports, session);
   if (!own.length && kept?.items.length)
     throw new Error(PAGES.notYours(session));
   if (!own.length && (await ports.store.items()).length)
@@ -3106,10 +3112,14 @@ function outcomeOps(h) {
     async newItem(ask, lines2, id, parent, session) {
       if (!ask.trim())
         throw new Error("a work item needs an ask");
-      session ??= ports.session;
       for (const n of [parent, session])
         if (n !== undefined && !NAME.test(n))
           throw new Error(SEND.badName(n));
+      session ??= ports.session;
+      if (session !== undefined && !NAME.test(session))
+        throw new Error(SEND.badName(session));
+      if (session !== undefined)
+        await requireHost(ports, session);
       const taken = await store.items();
       const to = id === undefined ? itemId(ask, ports.now(), taken) : slug(id);
       if (taken.includes(to))
@@ -3148,6 +3158,8 @@ read it, then approve this version: ${said(approveCommand(o.id))}`);
         throw new Error(`no blueprint here has the hash ${hash2}: loopkit doctor and Needs you name the working one's`);
       if ((about === "parent" || about === "session") && !NAME.test(what))
         throw new Error(SEND.badName(what));
+      if (about === "session")
+        await requireHost(ports, what);
       const [d] = await append(ports, to, ["decision"], () => [{ kind: "decision", about, what, why }]);
       return d;
     },
@@ -3159,7 +3171,7 @@ read it, then approve this version: ${said(approveCommand(o.id))}`);
         throw new Error(SEND.notAMerge(what));
       if (opts.answers !== undefined && what !== "ack")
         throw new Error(SEND.notAnAck(what));
-      const records = (await store.read(to)).records, session = pageNameOf(to, records).session, parent = parentOf(records);
+      const read2 = await store.read(to), records = read2.records, session = pageNameOf(to, records).session, parent = parentOf(records);
       const folder = ports.pages ? await ports.pages.read() : [];
       let name, answers;
       if (UP.includes(what)) {
@@ -3211,8 +3223,13 @@ read it, then approve this version: ${said(approveCommand(o.id))}`);
         const m = await ports.merged(opts.merged);
         if ("why" in m)
           throw new Error(SEND.notMerged(m.why));
-        const read2 = await store.read(to), done2 = (await stateOf(ports, read2.records, read2.skipped)).done;
-        body += `; ${m.text}; ${(done2 ? SEND.handedOff : SEND.stays)(m.place)}`;
+        body += `; ${m.text}`;
+      }
+      if (ofMerge && ports.place) {
+        const p = await ports.place();
+        if ("why" in p)
+          throw new Error(SEND.noPlace(what, p.why));
+        body += `; ${((await stateOf(ports, read2.records, read2.skipped)).done ? SEND.handedOff : SEND.stays)(p.text)}`;
       }
       const message = `[${to}] ${what}: ${body}`, bad = unsafe(message);
       if (bad)

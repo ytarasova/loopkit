@@ -56,9 +56,14 @@ loopkit itself, go live is the merge commit on `main`, which the marketplace ser
   review: it is only ever a report.
 - A text shaped like an email or a credential is refused before anything is sent. Name people by role ("the owner").
 - `send finish` asks the code host first: the pull request must be merged. It must be the goal's own pull request, from the
-  worktree's branch. The text it sends carries the link, the merge commit and the branch whose worktree is now yours to
-  remove. The L3 stops there and never removes its own worktree: it merges without `--delete-branch` and leaves the
-  branch to you.
+  worktree's branch. The text it sends carries the link and the merge commit. A finish, a go-live and a signal each end
+  with where the goal works (`the worktree <path> on branch <branch>`): `... is yours to remove` only when the goal's
+  work item is done, else `... stays with this goal: it goes on`. You remove a worktree only on a report that says it
+  is yours to remove; a goal's last report of its last merge carries it. The L3 never removes its own worktree: it
+  merges without `--delete-branch` and leaves the branch to you.
+- A session's name is its ade (tmux) session's name. Make your standing item first (`item new --session <your
+  session>`); a page is built from a store holding its session's work, and `--session` and `decide session` refuse a
+  name that is not the terminal session's.
 
 ## Pages: each level's tracking page
 
@@ -107,7 +112,8 @@ L3 push and each sweep, and publish the HTML as the tracking page with `loopkit 
    `CONSTITUTION.md` or `CLAUDE.md` included. A merge waits on the owner only when the evidence is insufficient: then
    the L3 does not merge, and reports which evidence is missing (`loopkit send blocker`). Before you report a merge,
    verify it with `gh pr view <n> --json state,mergeCommit`.
-6. Clean up as work completes: when an L3's finish report arrives and its merge is verified, end its session and remove
+6. Clean up as work completes: when an L3's report says its worktree is yours to remove (its finish, go-live or signal
+   of its last merge, from a done work item) and its merge is verified, end its session and remove
    its worktree by its exact path, never a folder that holds others. Only when the tree is clean, nothing is unpushed,
    and no live goal still uses it. The branch stays. Anything with uncommitted or unpushed work, or an open pull request,
    goes to L1, never forced.

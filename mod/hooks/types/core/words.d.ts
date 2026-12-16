@@ -382,6 +382,7 @@ export declare const SEND: {
     readonly noCodeHost: "send finish: no code host is wired here to read the change";
     readonly notMerged: (why: string) => string;
     readonly unsafe: (why: string) => string;
+    readonly noPlace: (what: string, why: string) => string;
     readonly handedOff: (place: string) => string;
     readonly stays: (place: string) => string;
     readonly noTransport: "no transport is set here: the CLI reads LOOPKIT_SEND, a JSON list of words such as [\"ade\",\"send\"]";

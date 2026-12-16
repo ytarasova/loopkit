@@ -67,10 +67,12 @@ export type Ports = { store: Store; artifacts: Artifacts; proc: Proc; model: Mod
   // The host's transport to a work item's parent: delivers `text` to the session `to` (a NAME), as argv, never a shell
   // string. ok false says why it did not. Absent: no transport is set here, and a report is recorded undelivered.
   send?: (to: string, text: string) => Promise<{ ok: boolean; detail: string }>;
-  // The code host's word on a change it holds: merged, said in `text` (where it landed, and the working folder that is now
-  // the parent's to remove); else why not. `text` says where the change landed; `place` is where this goal works, as the
-  // adapter says it. Absent: no code host is wired here, and a finish is refused.
-  merged?: (change: string) => Promise<{ text: string; place: string } | { why: string }>;
+  // The code host's word on a change it holds: merged, said in `text` (where it landed); else why not. Absent: no code
+  // host is wired here, and a finish is refused.
+  merged?: (change: string) => Promise<{ text: string } | { why: string }>;
+  // Where this goal works, as the adapter says it in `text`; else why not. A finish, a go-live and a signal end with it
+  // (handed to the parent only when the work item is done). Absent: no place is said.
+  place?: () => Promise<{ text: string } | { why: string }>;
   // The pages folder, where every session's page is kept, shared by the sessions of a hierarchy: read gives every page
   // in it (one that cannot be read is left out); write keeps one session's page and its HTML. worked: when the
   // working folder's work last moved (a goal page is behind its own work when that is newer). lagMs: how far a page may
@@ -78,4 +80,6 @@ export type Ports = { store: Store; artifacts: Artifacts; proc: Proc; model: Mod
   pages?: { read(): Promise<Page[]>; write(page: Page, html: string): Promise<void>; worked(): Promise<string | undefined>; lagMs: number;
     html(page: Page): string };
   session?: string;   // the session this host works for (a NAME): a new work item's, and the page built when none is named
-  host?: string };    // the name of the terminal session this process runs in, when the host knows it: a page is built only for it
+  // The name of the terminal session this process runs in, when the host knows it; asked only when it matters (a page
+  // built from a store without the session's work, a session set on a work item), never at start.
+  host?: () => Promise<string | undefined> };

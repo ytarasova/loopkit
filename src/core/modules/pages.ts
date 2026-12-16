@@ -49,12 +49,19 @@ export async function checkPage(ports: Ports, session: string): Promise<string[]
   return pageCheck(session, kept, folder, eventsOf(session, own, folder, worked), ports.now(), ports.pages.lagMs);
 }
 
+/** Refuses a session that is not the terminal session this process runs in, when the host names it; none known allows it. */
+export async function requireHost(ports: Ports, session: string): Promise<void> {
+  const host = await ports.host?.();
+  if (host !== undefined && host !== session) throw new Error(PAGES.notHost(session, host));
+}
+
 /** Builds and keeps `session`'s page; `published`, the link its copy was just published at. */
 export async function writePage(ports: Ports, session: string, published?: string): Promise<Page> {
   if (!ports.pages) throw new Error(PAGES.noFolder);
   if (ports.session !== undefined && ports.session !== session) throw new Error(PAGES.notThisSession(session, ports.session));
-  if (ports.host !== undefined && ports.host !== session) throw new Error(PAGES.notHost(session, ports.host));
   const { fresh, kept, own } = await freshPage(ports, session);
+  // A store holding the session's work builds its page whatever the terminal is called; one that holds none must be the terminal's own session.
+  if (!own.length) await requireHost(ports, session);
   if (!own.length && kept?.items.length) throw new Error(PAGES.notYours(session));
   // A store that holds work, none of it this session's, is another session's: refuse (an empty store is a session with none of its own).
   if (!own.length && (await ports.store.items()).length) throw new Error(PAGES.notOwnStore(session));

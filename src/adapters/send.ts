@@ -47,11 +47,17 @@ export const ghMerged = (proc: Proc): NonNullable<Ports["merged"]> => async pr =
     const head = await proc.run(["git", "rev-parse", "--abbrev-ref", "HEAD"]), here = head.stdout.trim();
     if (head.code !== 0 || !here) return { why: "git rev-parse --abbrev-ref HEAD did not name this worktree's branch" };
     if (v.headRefName !== here) return { why: `pull request ${pr} is from branch ${v.headRefName}, not this worktree's branch ${here || "(none)"}` };
-    // Where this goal works is the folder and branch it is in, never the pull request's head branch by name alone.
-    const top = await proc.run(["git", "rev-parse", "--show-toplevel"]);
-    if (top.code !== 0 || !top.stdout.trim()) return { why: "git rev-parse --show-toplevel did not name this worktree" };
-    return { text: `merged: ${v.url} at ${commit}`, place: `the worktree ${top.stdout.trim()} on branch ${here}` };
+    return { text: `merged: ${v.url} at ${commit}` };
   } catch {
     return { why: `gh pr view ${pr} did not answer JSON` };
   }
+};
+
+/** Where this goal works: the folder and branch it is in, never a pull request's head branch by name alone. */
+export const gitPlace = (proc: Proc): NonNullable<Ports["place"]> => async () => {
+  const top = await proc.run(["git", "rev-parse", "--show-toplevel"]);
+  if (top.code !== 0 || !top.stdout.trim()) return { why: "git rev-parse --show-toplevel did not name this worktree" };
+  const head = await proc.run(["git", "rev-parse", "--abbrev-ref", "HEAD"]);
+  if (head.code !== 0 || !head.stdout.trim()) return { why: "git rev-parse --abbrev-ref HEAD did not name this worktree's branch" };
+  return { text: `the worktree ${top.stdout.trim()} on branch ${head.stdout.trim()}` };
 };
