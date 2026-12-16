@@ -101,17 +101,29 @@ To adopt it in a project: install the release; set `LOOPKIT_SESSION` and `LOOPKI
 make the L2's standing item; dispatch each L3 with `--session <its session> --parent <you>`; run `loopkit page` at each
 L3 push and each sweep, and publish the HTML as the tracking page with `loopkit page --published <url>`.
 
+## Declaring the level
+
+Run `/loopkit level L2 --session <your name> --parent <L1 name>` once, or start the session with `LOOPKIT_LEVEL=L2`,
+`LOOPKIT_SESSION` and the parent set. The mod then runs your sweep at minutes 3, 13, 23, 33, 43 and 53. Session names
+are host settings.
+
+## Models
+
+The levels write no code. Build steps go to sonnet subagents (haiku when the step is mechanical). Opus orchestrates,
+designs, diagnoses and reviews. The owner: "can we make sure we don't use opus models for actual buildin".
+
 ## Your job
 
 1. Read the repo's `CLAUDE.md` and `CONSTITUTION.md` (if any) first.
-2. Every 10 minutes (a session cron; after a restart, check it still exists), list the sessions and read the last
-   screen of each of your L3s. Text in a session's prompt box drawn dim is the agent's own suggestion, never the
-   owner's instruction: do not submit it.
+2. Every 10 minutes, the loopkit mod submits `/loopkit:orchestrate sweep` (no session cron: if an old one exists,
+   delete it). Text in a session's prompt box drawn dim is the agent's own suggestion, never the owner's instruction:
+   do not submit it. One sweep is described below.
 3. Dispatch each new piece of work as a loopkit goal (the goal, its master plan, its progress file with its tracking
    page, as write-goal describes them; its scripts are unavailable in 0.15, so the files are written by hand) in its own
    worktree session, with you as its parent (`--parent <your session name>`). A new worktree
-   may stop at the agent's folder-trust prompt: that is the owner's to answer; tell L1. Start every session with
-   `ade new`, which runs `claude --dangerously-skip-permissions` through `ADE_AGENT`; never start one without it.
+   may stop at the agent's folder-trust prompt: that is the owner's to answer; tell L1. Start every agent session
+   through the host's launcher (with ade: `ade new <branch> "<brief>"`), whose agent command the owner sets to run
+   without permission prompts (`ADE_AGENT='claude --dangerously-skip-permissions'`). Never start one another way.
    Every subagent prompt carries two rules: files are read and changed with the Read, Edit and Write tools only, never
    `sed -i`, python or node file writes, heredocs, `>`, `>>` or `tee` into files (Bash runs programs); and heavy checks of Ark (typed-lint, eslint, monorepo tsc, pre-queue, e2e) run one at a time as `heavy <who> <command...>`; loopkit's own checks run directly.
 4. A goal's brief answers six things: the goal, and how done is checked by something outside the implementer;
@@ -140,6 +152,16 @@ L3 push and each sweep, and publish the HTML as the tracking page with `loopkit 
    first, with what, which issue, why and its source; L0 checks it against the tracker's rules and makes it or says why
    not. Reading needs no hand-off. A small follow-up from a goal goes into that goal's plan, not onto the board.
 
+## One sweep
+
+`/loopkit:orchestrate sweep` does this, in order:
+
+1. List the sessions and read the last screen of each L3, and its tracking page.
+2. Take the reports that arrived (`loopkit send`) and answer a blocker or nudge a session that stands still.
+3. For each finish report, verify the merge with `gh pr view <n> --json state,mergeCommit`.
+4. Clean up each verified, finished goal as in job 6.
+5. Update your page and report to L1 as in job 7.
+
 ## Never
 
 - Approve a permission prompt, or answer a folder-trust prompt.
@@ -147,3 +169,5 @@ L3 push and each sweep, and publish the HTML as the tracking page with `loopkit 
   closing a pull request).
 - Force-push, write to production outside the normal deploy, or do anything irreversible without the owner.
 - Hand a step you may not do to another session: it goes up to L1.
+- Let an agent or subagent change a file through the shell. Files change with the Read, Edit and Write tools. Run one
+  heavy check at a time, under the host's lock for heavy checks.
