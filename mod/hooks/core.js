@@ -1135,9 +1135,10 @@ function verdict(row, r, read) {
     return { status: "unchecked", findings: [`${row.name}: ${r.stderr.trim() || `${row.run[0]}: not found`}`] };
   return read(r);
 }
-function onEvidence(r, evidence, testRun, lines2 = []) {
-  const live = evidence.some(({ e, text: text3 }) => e.version === undefined && !text3.startsWith(UNREAD) && !testRun(text3));
-  const tested = evidence.filter(({ text: text3 }) => testRun(text3)).map(({ e }) => raw(e.address));
+function onEvidence(r, evidence, proof, lines2 = []) {
+  const shown = evidence.filter(({ e }) => e.version === undefined).map(({ e, text: text3 }) => ({ address: raw(e.address), says: proof(text3, raw(e.address)) }));
+  const live = shown.some((x) => x.says === "live");
+  const tested = shown.filter((x) => x.says === "tests").map((x) => x.address);
   const ofTests = new Set(lines2.filter((l) => ABOUT_TESTS.test(l.text)).map((l) => l.id));
   const delivered = r.lines.filter((l) => l.says === "delivered" && !ofTests.has(l.id));
   if (live || !tested.length || !delivered.length)
@@ -1147,7 +1148,6 @@ function onEvidence(r, evidence, testRun, lines2 = []) {
   return { ...r, status: "findings", findings: findings2, lines: r.lines.map((l) => held.has(l.id) ? { ...l, says: "not-yet" } : l) };
 }
 var ABOUT_TESTS = /\bmutation\b|\bmutants?\b|\bflak(?:y|e|iness)\b|\b(?:tests?|specs?|suites?)\b[^.]{0,40}\b(?:pass(?:es)?|green|stable|fail(?:s|ing)?)\b|\bcoverage\b[^.]{0,30}\d+\s*%/i;
-var UNREAD = "(cannot be read: ";
 var same = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
 var REVIEW_CHARS = 120000;
 var ANSWER = [
@@ -5038,7 +5038,7 @@ var review = {
       v = unchecked2("nothing to review");
     else {
       try {
-        const read2 = await Promise.all(evidence2.map((e) => ports.artifacts.read(raw(e.address), REVIEW_CHARS).catch((x) => `${UNREAD}${x.message})`)));
+        const read2 = await Promise.all(evidence2.map((e) => ports.artifacts.read(raw(e.address), REVIEW_CHARS).catch((x) => `(cannot be read: ${x.message})`)));
         const sizes = shares(read2, REVIEW_CHARS);
         const texts = evidence2.map((e, i) => ({
           e,
@@ -5051,7 +5051,7 @@ ${cutNote(sizes[i], read2[i].length)}` : read2[i],
         const parts2 = partsOf(records, on);
         const decisions = records.filter((r2) => r2.kind === "decision" && [raw(r2.about), ...r2.links].some((x) => parts2.has(x)));
         const a = await ports.model.ask(reviewPrompt(o, raw(title), decisions, texts));
-        const r = onEvidence(readReview(a.text, o), texts, ports.testRun ?? (() => false), o.lines.map((l) => ({ id: l.id, text: raw(l.text) })));
+        const r = onEvidence(readReview(a.text, o), evidence2.map((e, i) => ({ e, text: read2[i] })), ports.proof ?? (() => "other"), o.lines.map((l) => ({ id: l.id, text: raw(l.text) })));
         v = { ...r, ...a.costUsd !== undefined && { costUsd: a.costUsd } };
       } catch (e) {
         v = unchecked2(e.message);
@@ -5079,17 +5079,22 @@ ${r.stderr}`;
     return { status: "findings", findings: fails };
   return { status: "unchecked", findings: [`bun test exited ${r.code} with no (fail) line`, ...lines2.slice(-5)] };
 };
-var RUNNER = new RegExp(String.raw`^(?:(?:pytest|py\.test|jest|vitest|mocha|jasmine|karma|ava|rspec|phpunit|unittest|nose2?|tox|nox|ctest)(?=\s|$)` + String.raw`|(?:playwright|cypress|go|cargo|bun|deno|dotnet|mvn|gradle|\./gradlew|gradlew|swift|mix|npm|yarn|pnpm|make|just|rake)\s+(?:run\s+)?tests?(?=\s|$|:)` + String.raw`|(?:python3?\s+)?(?:\S*\/)?test_\w+\.py(?=\s|$)` + String.raw`|(?:tsc|eslint|biome|prettier|ruff|mypy|pyright|gitleaks|trufflehog|semgrep|bandit|stryker|mutmut|mutant)(?=\s|$)` + String.raw`|(?:npm|bun|pnpm|yarn|pip-audit|cargo)\s+audit(?=\s|$)|pip-audit(?=\s|$))`, "i");
-var PLUMBING = /^(?:cd|tail|head|tee|grep|cat|echo|ls|sort|wc|sed|awk|true|export|source|set|time)(?=\s|$)/;
+var RUNNER = new RegExp(String.raw`^(?:(?:pytest|py\.test|jest|vitest|mocha|jasmine|karma|ava|rspec|phpunit|unittest|nose2?|tox|nox|ctest)(?=\s|$)` + String.raw`|(?:playwright|cypress|go|cargo|bun|deno|dotnet|mvn|gradle|\./gradlew|gradlew|swift|mix|npm|yarn|pnpm|make|just|rake)\s+(?:run\s+)?tests?(?=\s|$|:)` + String.raw`|(?:python3?\s+)?(?:\S*\/)?test_\w+\.py(?=\s|$)` + String.raw`|(?:tsc|eslint|biome|prettier|ruff|mypy|pyright|gitleaks|trufflehog|semgrep|bandit|stryker|mutmut|mutant)(?=\s|$)` + String.raw`|(?:npm|bun|pnpm|yarn|cargo)\s+audit(?=\s|$)|pip-audit(?=\s|$))`, "i");
+var PLUMBING = /^(?:cd|tail|head|tee|grep|cat|echo|ls|sort|wc|sed|awk|true|export|source|set)(?=\s|$)/;
+var LAUNCHER = /^(?:(?:\w+=\S*|time|env|sudo|nohup)\s+)*(?:(?:npx|bunx|uvx|pnpm\s+exec|python3?\s+-m)\s+)?/;
+var COMMAND = /^(?:\$ (.*)|((?:curl|wget|http|https|httpie|xh)\s.*))$/gm;
 var IMAGE = /!\[[^\]\n]*\]\(\s*https?:\/\/|<img\s[^>]*src=["']https?:\/\//i;
-var LAUNCHER = /^(?:\w+=\S*\s+)*(?:(?:npx|bunx|uvx|pnpm\s+exec|python3?\s+-m)\s+)?/;
+var IMAGE_FILE = /\.(?:png|jpe?g|gif|webp|svg)(?:[?#]\S*)?$/i;
+var HTTP_RESPONSE = /^HTTP\/[\d.]+ \d{3}\b/m;
 var TEST_OUTPUT = /^[ \t=]*\d+ (?:passed|passing|pass)\b|^Ran \d+ tests?\b|^test result: |^(?:PASS|FAIL)\s+\S+\.(?:test|spec)\.\w+|^Tests?:?\s+\d+ passed|^ok\s+\S+\s+[\d.]+m?s\b/im;
 var CI_RUN = /^\s*https?:\/\/\S+\/(?:actions\/runs|jobs?|builds?|pipelines)\/\d+\S*\s*$/;
-function testRunOnly(text3) {
-  if (IMAGE.test(text3))
-    return false;
-  const programs = [...text3.matchAll(/^\$ (.*)$/gm)].flatMap((m) => m[1].split(/&&|\|\||;|\|/)).map((p) => p.trim().replace(LAUNCHER, "")).filter((p) => p && !PLUMBING.test(p));
-  return programs.length ? programs.every((p) => RUNNER.test(p)) : TEST_OUTPUT.test(text3) || CI_RUN.test(text3);
+function proofOf(text3, address = "") {
+  if (IMAGE_FILE.test(address) || IMAGE_FILE.test(text3.trim()) || IMAGE.test(text3) || HTTP_RESPONSE.test(text3))
+    return "live";
+  const programs = [...text3.matchAll(COMMAND)].flatMap((m) => (m[1] ?? m[2]).split(/&&|\|\||;|\|/)).map((p) => p.trim().replace(LAUNCHER, "")).filter((p) => p && !PLUMBING.test(p));
+  if (programs.some((p) => !RUNNER.test(p)))
+    return "live";
+  return programs.length || TEST_OUTPUT.test(text3) || CI_RUN.test(text3) ? "tests" : "other";
 }
 var exitCode = Object.assign((r) => r.code === 0 ? { status: "clean", findings: [] } : { status: "findings", findings: [`exited ${r.code}`, ...`${r.stdout}
 ${r.stderr}`.split(`
@@ -5232,7 +5237,7 @@ function registry(proc, runner) {
     styles: STYLES,
     hosts: () => hostsIn(proc),
     deadline,
-    testRun: testRunOnly,
+    proof: proofOf,
     page: reportPage
   };
 }

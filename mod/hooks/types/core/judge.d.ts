@@ -43,9 +43,9 @@ export declare function matches(pattern: string, path: string): boolean;
  */
 export declare function verdict(row: Pick<CheckRow, "name" | "run" | "timeoutMs">, r: ProcResult, read: Reader): ReturnType<Reader>;
 /**
- * A review as the evidence allows it: with no live run among the evidence (every piece either at a fixed version, a
- * change and not a run of it, or a test run, as `testRun` tells) and a test run among it, no line is delivered: tests
- * are assurance, not proof. Each line the model said delivered is not-yet, with an important finding.
+ * A review as the evidence allows it: with a test run among the evidence and no live run (as `proof` tells; a piece at
+ * a fixed version is a change, not a run of it), no line is delivered: tests are
+ * assurance, not proof. Each line the model said delivered, unless it is about the tests, is not-yet, with an important finding.
  */
 export declare function onEvidence<R extends {
     status: Judgement["status"];
@@ -54,12 +54,10 @@ export declare function onEvidence<R extends {
 }>(r: R, evidence: {
     e: Evidence;
     text: string;
-}[], testRun: (text: string) => boolean, lines?: {
+}[], proof: (text: string, address: string) => "live" | "tests" | "other", lines?: {
     id: string;
     text: string;
 }[]): R;
-/** What a piece of evidence that could not be read is sent as. */
-export declare const UNREAD = "(cannot be read: ";
 export declare const same: (a: string[], b: string[]) => boolean;
 export declare const REVIEW_CHARS = 120000;
 /**

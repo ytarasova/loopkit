@@ -51,7 +51,7 @@ export interface Model { ask(prompt: string, model?: { argv: string[] }): Promis
 export type Reader = ((r: ProcResult) => { status: Judgement["status"]; findings: (string | Finding)[] }) & { unnamed?: true };
 export type Ports = { store: Store; artifacts: Artifacts; proc: Proc; model: Model; now: () => Date; actor: Writer;
   readers: Record<string, Reader>;                            // one per check tool, from src/adapters/checks.ts
-  testRun?: (text: string) => boolean;                        // whether a piece of evidence is only a test runner's run, from src/adapters/checks.ts; none: none is
+  proof?: (text: string, address: string) => "live" | "tests" | "other";   // what a piece of evidence shows, from src/adapters/checks.ts; none: no review is held
   connectors: Connector[];                                    // the registry, from src/registry.ts
   modules: Module[];                                          // what a blueprint row can use, from src/registry.ts
   styles?: Style[];                                           // the styles a blueprint can opt into; none: no style is known

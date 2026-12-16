@@ -72,14 +72,17 @@ export function verdict(row: Pick<CheckRow, "name" | "run" | "timeoutMs">, r: Pr
 }
 
 /**
- * A review as the evidence allows it: with no live run among the evidence (every piece either at a fixed version, a
- * change and not a run of it, or a test run, as `testRun` tells) and a test run among it, no line is delivered: tests
- * are assurance, not proof. Each line the model said delivered is not-yet, with an important finding.
+ * A review as the evidence allows it: with a test run among the evidence and no live run (as `proof` tells; a piece at
+ * a fixed version is a change, not a run of it), no line is delivered: tests are
+ * assurance, not proof. Each line the model said delivered, unless it is about the tests, is not-yet, with an important finding.
  */
 export function onEvidence<R extends { status: Judgement["status"]; lines: Judgement["lines"]; findings: Finding[] }>(
-  r: R, evidence: { e: Evidence; text: string }[], testRun: (text: string) => boolean, lines: { id: string; text: string }[] = []): R {
-  const live = evidence.some(({ e, text }) => e.version === undefined && !text.startsWith(UNREAD) && !testRun(text));
-  const tested = evidence.filter(({ text }) => testRun(text)).map(({ e }) => raw(e.address));
+  r: R, evidence: { e: Evidence; text: string }[], proof: (text: string, address: string) => "live" | "tests" | "other",
+  lines: { id: string; text: string }[] = []): R {
+  const shown = evidence.filter(({ e }) => e.version === undefined)
+    .map(({ e, text }) => ({ address: raw(e.address), says: proof(text, raw(e.address)) }));
+  const live = shown.some(x => x.says === "live");
+  const tested = shown.filter(x => x.says === "tests").map(x => x.address);
   // A line about the tests themselves (a flaky one fixed, a mutation score) is shown by them.
   const ofTests = new Set(lines.filter(l => ABOUT_TESTS.test(l.text)).map(l => l.id));
   const delivered = r.lines.filter(l => l.says === "delivered" && !ofTests.has(l.id));
@@ -92,9 +95,6 @@ export function onEvidence<R extends { status: Judgement["status"]; lines: Judge
 
 // A done-when line whose subject is the tests: they pass, stay green, are no longer flaky; a mutation score; coverage at a number.
 const ABOUT_TESTS = /\bmutation\b|\bmutants?\b|\bflak(?:y|e|iness)\b|\b(?:tests?|specs?|suites?)\b[^.]{0,40}\b(?:pass(?:es)?|green|stable|fail(?:s|ing)?)\b|\bcoverage\b[^.]{0,30}\d+\s*%/i;
-/** What a piece of evidence that could not be read is sent as. */
-export const UNREAD = "(cannot be read: ";
-
 export const same = (a: string[], b: string[]) => a.length === b.length && a.every((x, i) => x === b[i]);
 
 // The evidence text sent to the model, shared by every record of one review.

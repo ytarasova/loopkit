@@ -5,7 +5,7 @@ import type { Proc, ProcResult } from "../../src/core/ports";
 import { kit, says, unsaid } from "../support/kit";
 import { heard as S, plain } from "../../src/core/said";
 import { onEvidence, reviewPrompt } from "../../src/core/judge";
-import { testRunOnly } from "../../src/adapters/checks";
+import { proofOf, testRunOnly } from "../../src/adapters/checks";
 import { registry } from "../../src/registry";
 
 const reviewed = async (lines = ["one"]) => {
@@ -352,8 +352,18 @@ test("testRunOnly: a runner's commands, or with none what runners print; any oth
     "$ make test && curl -s localhost:3000/x\n200", "$ npm test; ./bin/export 7\nwrote 7.csv", "$ curl -s '/users?name=ava'\n200",
     "$ cat src/a.test.ts\nexpect(x)", "$ make test-server\nlistening on 3000", "PASS UC1: the admin got the CSV", "https://x.y/shot.png",
     "$ python scripts/latest_export.py\nwrote 7.csv", "$ bun test\n 4 pass\n\n![the export page](https://x.y/1.png?raw=true)",
-    "$ bun test\n 4 pass\n<img src=\"https://x.y/2.png\">"])
+    "$ bun test\n 4 pass\n<img src=\"https://x.y/2.png\">", "$ bun test\n 4 pass\n$ time ./bin/export 7\nwrote 7.csv",
+    "## Assurance\n```\nbun test\n 4 pass\n```\n### UC1\n```\ncurl -s localhost:3000/x\nHTTP/1.1 200 OK\n```"])
     expect(testRunOnly(t)).toBe(false);
+  expect(proofOf("$ curl -s /x\n200", "run.txt")).toBe("live");
+  expect(proofOf("```\ncurl -s localhost:3000/x\n{\"ok\":true}\n```", "run.md")).toBe("live");
+  expect(proofOf("$ sudo env A=1 time ./bin/export 7\nwrote", "run.txt")).toBe("live");
+  expect(proofOf("https://x.y/o/r/pull/45", "https://x.y/o/r/pull/45")).toBe("other");
+  expect(proofOf("a spec, v1", "spec.md")).toBe("other");
+  expect(proofOf("$ cat notes.md\nsome notes", "notes.txt")).toBe("other");
+  expect(proofOf("binary", "shots/1.PNG")).toBe("live");
+  expect(proofOf("HTTP/1.1 200 OK\ncontent-type: text/csv", "response.txt")).toBe("live");
+  expect(proofOf("$ npm test || ./bin/export 7\nwrote", "run.txt")).toBe("live");
 });
 test("reviewPrompt: asks for proof on a running stack and counts tests as assurance only", () => {
   const p = reviewPrompt({ id: "o", ask: S("ask"), lines: [{ id: "d1", text: S("one"), set: "x" }] } as never, "part", [], []);
@@ -362,16 +372,21 @@ test("reviewPrompt: asks for proof on a running stack and counts tests as assura
 });
 test("registry: the review is given the test-run reader, so the CLI and the mod refuse tests alone", () => {
   const proc = { run: async () => ({ code: 0, stdout: "", stderr: "", timedOut: false }) };
-  expect(registry(proc, { name: "proc", kind: "runner", check: async () => ({ ok: true }) } as never).testRun).toBe(testRunOnly);
+  expect(registry(proc, { name: "proc", kind: "runner", check: async () => ({ ok: true }) } as never).proof).toBe(proofOf);
 });
 test("onEvidence: a change at a fixed version is not a run of it; a live run beside the tests delivers", () => {
   const r: Parameters<typeof onEvidence>[0] = { status: "clean", lines: [{ id: "d1", says: "delivered" }], findings: [] };
-  const ev = (text: string, version?: string) => ({ e: { address: S("x"), what: S("y"), ...(version && { version }) } as never, text });
-  expect(onEvidence(r, [ev("diff --git a/x b/x\n+ok", "abc123"), ev("$ make test\n1 passed")], testRunOnly).status).toBe("findings");
-  expect(onEvidence(r, [ev("$ curl -s /x\n200"), ev("$ make test\n1 passed")], testRunOnly).status).toBe("clean");
-  expect(onEvidence(r, [ev("diff --git a/x b/x\n+ok", "abc123")], testRunOnly).status).toBe("clean");   // no test run: the prompt judges it
-  expect(onEvidence(r, [ev("(cannot be read: gone)"), ev("$ make test\n1 passed")], testRunOnly).status).toBe("findings");   // unread is no run
-  const about = (text: string) => onEvidence(r, [ev("$ make test\n1 passed")], testRunOnly, [{ id: "d1", text }]);
+  const ev = (text: string, version?: string, address = "x") => ({ e: { address: S(address), what: S("y"), ...(version && { version }) } as never, text });
+  expect(onEvidence(r, [ev("diff --git a/x b/x\n+ok", "abc123"), ev("$ make test\n1 passed")], proofOf).status).toBe("findings");
+  expect(onEvidence(r, [ev("$ curl -s /x\n200"), ev("$ make test\n1 passed")], proofOf).status).toBe("clean");
+  expect(onEvidence(r, [ev("diff --git a/x b/x\n+ok", "abc123")], proofOf).status).toBe("clean");   // no test run: the prompt judges it
+  expect(onEvidence(r, [ev("(cannot be read: gone)"), ev("$ make test\n1 passed")], proofOf).status).toBe("findings");   // unread is no run
+  for (const other of [ev("https://example.com/o/r/pull/45"), ev("# plan\nstep 1, then step 2"), ev("diff --git a/x b/x\n+ok", undefined, "x.patch")])
+    expect(onEvidence(r, [other, ev("$ make test\n1 passed")], proofOf).status).toBe("findings");   // a link, notes or a patch is no run
+  expect(onEvidence(r, [ev("\u0089PNG...", undefined, "shots/export.png"), ev("$ make test\n1 passed")], proofOf).status).toBe("clean");
+  expect(onEvidence(r, [ev("https://x.y/export.png"), ev("$ make test\n1 passed")], proofOf).status).toBe("clean");
+  expect(onEvidence(r, [ev("$ ./bin/export 7\nwrote 7.csv", "abc123"), ev("$ make test\n1 passed")], proofOf).status).toBe("findings");   // a change, not a run
+  const about = (text: string) => onEvidence(r, [ev("$ make test\n1 passed")], proofOf, [{ id: "d1", text }]);
   expect(about("the flaky export test passes 50 runs in a row").status).toBe("clean");   // a line about the tests is shown by them
   expect(about("mutation kills 9 of 10 mutants").status).toBe("clean");
   expect(about("the export spec is stable").status).toBe("clean");
@@ -379,4 +394,15 @@ test("onEvidence: a change at a fixed version is not a run of it; a live run bes
   expect(about("an admin exports a report as a CSV").status).toBe("findings");
   expect(about("an admin sees test results on the dashboard").status).toBe("findings");
   expect(about("the quote page shows insurance coverage").status).toBe("findings");
+});
+test("modelReview: a live run past the prompt's cut still counts; the piece is classified whole as read", async () => {
+  const k = kit();
+  await k.lk.newItem("ask", ["an admin exports a report as a CSV"]);
+  k.files.set("tests.txt", "$ bun test test/export.test.ts\n 4 pass\n" + "x".repeat(40000));
+  k.files.set("run.txt", "notes\n".repeat(17000) + "$ ./bin/export 7\nwrote 7.csv");
+  await k.lk.addEvidence("tests.txt"); await k.lk.addEvidence("run.txt");
+  k.world.answer = says({ d1: "delivered" });
+  const j = await k.lk.modelReview();
+  expect(k.world.prompts.at(-1)).not.toContain("./bin/export 7");   // the run is past the cut
+  expect(j.status).toBe("clean");
 });

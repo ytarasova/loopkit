@@ -1,6 +1,8 @@
 import type { Connector, Proc, Reader } from "../core/ports";
+/** What the piece of evidence at `address`, holding `text`, shows: a live run, only tests, or neither. */
+export declare function proofOf(text: string, address?: string): "live" | "tests" | "other";
 /** Whether a piece of evidence is only a test run. */
-export declare function testRunOnly(text: string): boolean;
+export declare const testRunOnly: (text: string, address?: string) => boolean;
 /** One reader per check tool, keyed by the name a blueprint row gives in `with.tool`. A second tool is one more key. */
 export declare const readers: {
     "bun-test": Reader;
