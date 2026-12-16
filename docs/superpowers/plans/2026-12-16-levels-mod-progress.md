@@ -5,7 +5,7 @@ Tracking: https://claude.ai/artifact/XAPzKMCpw8AADsVFppehTN (slug f442054d-db91-
 Where the run is. The master plan holds the facts, this file holds the state. Updated at every state change, then
 committed and pushed, and the tracking page republished from it.
 
-**Now (2026-12-16 23:16 UTC):** PR #51 review NOT CLEAN (CHANGELOG: 0.15.1 must carry what was Unreleased); haiku fixing. PR #49 held for step 2; step 2 building.
+**Now (2026-12-16 23:17 UTC):** stopped for the laptop restart; all work pushed; next: the Resume here list below.
 
 ## Waiting on the owner
 
@@ -13,8 +13,21 @@ committed and pushed, and the tracking page republished from it.
 
 ## In flight
 
-- Step 1 fold: branch kit/levels-mod, this worktree, Model: sonnet, 40m.
-- Step 4 review of PR #49: fresh-context, Model: opus, 15m.
+- Nothing: stopped for a laptop restart (2026-12-16 ~23:20 UTC). Subagents stopped; all worktrees pushed.
+
+## Resume here (after the restart)
+
+1. PR #51 (loopkit 0.15.1, branch kit/levels-bump, head 10fafe7): re-run the confirmation review (opus, fresh context:
+   CHANGELOG now renames Unreleased to 0.15.1 with a new empty Unreleased). If #48 merged first: rebase #51 on main, keep
+   #48's three bullets (Pages, Per-merge chain, The model rule) under a new `## Unreleased` above `## 0.15.1`. Then CI,
+   merge, go-live, signal: the sandbox update (scratchpad cfg2 recipe: install at 91d24d6, update to main) shows loopkit
+   0.15.1 with the mod's hooks. Report merge to the parent and kit-agent-levels.
+2. Step 2 (branch kit/levels-loops, worktree loopkit.worktrees/kit/levels-loops, head 0cad0f0 WIP, UNREVIEWED, built on
+   the old kit/levels-mod base, 4 commits behind): new sonnet builder: rebase on origin/main, finish mod/hooks/levels.ts
+   and levels.test.ts per master Design 2, 3, 8, run `bun run test:mod`, heavy checks via `heavy <who> <cmd>`, evidence
+   2.1.md; then PR, review, merge.
+3. PR #49 (L1 skill): review CLEAN, CI green; merge after step 2 merges.
+4. Steps 3, 5, 6 as planned. Every subagent prompt carries the heavy-lock rule.
 
 ## What is left
 
@@ -59,3 +72,4 @@ committed and pushed, and the tracking page republished from it.
 - 2026-12-16 23:12 UTC: PR #50 merged, 7cacf65 on main 23:11 UTC (go-live); signal window opened
 - 2026-12-16 23:15 UTC: PR #51 opened: loopkit 0.15.1 (haiku); sandbox reproduced the update gap on main and showed 0.15.1 fixes it. Heavy-check lock rule acked and passed to builders
 - 2026-12-16 23:16 UTC: PR #51 review NOT CLEAN: version bump correct, CHANGELOG placement wrong (Unreleased content ships in 0.15.1); fix sent (haiku); kit-agent-levels told where #48's bullets go. Heavy-lock rule now the heavy command, passed on
+- 2026-12-16 23:17 UTC: stopped for laptop restart: subagents stopped (step 2 builder, PR #51 reviewer); step 2 WIP pushed (0cad0f0); PR #51 at 10fafe7 awaits its confirmation review
