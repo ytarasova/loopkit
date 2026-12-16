@@ -37,7 +37,9 @@ it is ported into that copy. Run these steps in order. A step starts only when t
    - Read its PR body against the evidence sections. (Running the PR check and diffing it and its workflow against loopkit's are unavailable until iteration 2.)
    - Read its mutation list and its character counts.
    - Check for files clobbered by another port.
-7. **Land each port by its repo's rule:** merge the PR, push to main, or fast-forward local main. Where that is
+7. **Land each port by its repo's rule:** merge the PR, push to main, or fast-forward local main. A port merges on
+   its evidence like any PR (constitution §VII.3), a constitution change included; it waits on the owner only when the
+   evidence is insufficient, naming what is missing. Where that is
    a stack lander (unavailable until iteration 2), run the repo's own copy: it judges the PR with the repo's checker and settings, and loopkit's copy
    would judge a repo with no loopkit settings file (one that keeps its settings as constants in its own
    scripts) by loopkit's defaults.

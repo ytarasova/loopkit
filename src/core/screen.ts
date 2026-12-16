@@ -1,5 +1,5 @@
-import { attention, BRIEF_CAPS, BRIEF_ORDER, CONTINUE, decidedIds, feedbackOf, placeOf } from "./brief";
-import { approveCommand, iterStartCommand, quoted, said, subject, NO_VERDICT, NOT_ACCEPTED, KINDS, aboutPart, asFeedback, overturnCommand, overturnDoes, ago, hostSays, approved, closedAs, done, isDone, KIND, noPath, PLACE, plural, SHOW, TITLE, UNUSED, findings as findingsWord, LINE, MARK, needYou, NOT_VERIFIED, removedCharge, usd, VERIFIED, verified, VERIFYING, weight, when, withCause, reworkSaid, dur, spentSaid } from "./words";
+import { parentLines, attention, BRIEF_CAPS, BRIEF_ORDER, CONTINUE, decidedIds, feedbackOf, placeOf } from "./brief";
+import { reportedAs, approveCommand, iterStartCommand, quoted, said, subject, NO_VERDICT, NOT_ACCEPTED, KINDS, aboutPart, asFeedback, overturnCommand, overturnDoes, ago, hostSays, approved, closedAs, done, isDone, KIND, noPath, PLACE, plural, SHOW, TITLE, UNUSED, findings as findingsWord, LINE, MARK, needYou, NOT_VERIFIED, removedCharge, usd, VERIFIED, verified, VERIFYING, weight, when, withCause, reworkSaid, dur, spentSaid } from "./words";
 import type { Doctor } from "./connectors";
 import { alone, blank, lines as linesOf, type Said } from "./said";
 import { activeClock, facts, important, spent, iterWord, judge, minor, saysWord, unpinned, type IterState, type LineState, type State, type Status } from "./derive";
@@ -137,6 +137,7 @@ function sections(state: State, records: LkRecord[], focused: string | undefined
       ...(place.next === place.focused && place.next ? [] : [place.next ? iter(place.next, PLACE.next)
         : { mark: "info" as const, text: `nothing planned; ${LINE["not-yet"].word}: ${place.short.join(", ") || "none"}`, note: said(iterStartCommand(place.root)) }]),
       ...cap(place.also.map(i => iter(i, PLACE.also)), n("also"), more)] }],
+    reports: parentLines(state).length === 0 ? [] : [{ title: TITLE.reports, rows: parentLines(state).map((text, k) => ({ mark: !k && state.parent === undefined || k && state.reported?.delivered === false ? "findings" as const : "info" as const, text: one(text) })) }],
     findings: [{ title: TITLE.findings, rows: cap(findings.map(f => split(f.text, f.noVerdict ? "unchecked" : "findings")), n("findings"), more) }],
     unaccepted: [{ title: TITLE.unaccepted, rows: cap(feedbackOf(state, records).map(f => split(f.text, judgementMark(f.judgement))), n("unaccepted"), more) }],
     look: [{ title: TITLE.look, rows: cap(look.map(l => split(l, "stale")), n("look"), more) }],
@@ -251,6 +252,7 @@ export function pathScreen(state: State, records: LkRecord[], path: string): Scr
       case "evidence": return { mark: "info", cols: [id], text: `${quoted(r.what)} ${quoted(r.address)}`, note: `${quoted(r.by.name)} · ${when(r.at)}` };
       case "decision": return { mark: "info", cols: [id], text: quoted(r.what), note: `${quoted(r.by.name)} · ${when(r.at)}` };
       case "usage": return { mark: "info", cols: [id], text: `${plural(r.tokens, W.token)}, ${usd(r.costUsd)}`, note: `${quoted(r.by.name)} · ${when(r.at)}` };
+      case "report": return { mark: r.delivered ? "info" : "findings", cols: [id], text: reportedAs(r), note: `${quoted(r.by.name)} · ${when(r.at)}` };
     }
   };
   const r = byId.get(path), l = line(path);
@@ -271,6 +273,7 @@ export function pathScreen(state: State, records: LkRecord[], path: string): Scr
     : r.kind === "decision" ? [...kv(W.about, subject(r.about)), ...theirs(W.why, r.why), ...ids(W.links, r.links)]
     : r.kind === "close" ? [...theirs(W.why, r.why), ...kv(W.by, `${quoted(r.by.name)}, ${when(r.at)}`)]
     : r.kind === "usage" ? [...kv(W.corrects, r.corrects), ...theirs(W.why, r.why), ...kv(W.by, quoted(r.by.name))]
+    : r.kind === "report" ? [...theirs(W.note, r.text), ...kv(W.by, `${quoted(r.by.name)}, ${when(r.at)}`)]
     : [...theirs(W.ask, r.ask), ...r.lines.map(x => ({ cols: [x.id], text: quoted(x.text) }))];
   const self = row(path), mark = self.mark === "info" ? undefined : self.mark;
   return { title: `${path} ${self.text}`.trim(), meta: [{ text: KIND[r?.kind ?? "line"] }, { ...(mark && { mark }), text: self.note ?? "" }], counts: [],

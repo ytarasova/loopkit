@@ -61,7 +61,7 @@ export const MARK = {
  */
 export const TITLE = { ask: "Ask", done: "Done when", needs: "Needs you", agents: "Decided by agents", offCourse: "Off course", where: "Where work is",
   findings: "Open findings", unaccepted: "Feedback, not yet accepted", look: "Look again", decisions: "Decisions", recent: "Recently closed", notUsed: "Closed, not used",
-  progress: "Progress", numbers: "Numbers", continue: "To continue" } as const;
+  progress: "Progress", numbers: "Numbers", continue: "To continue", reports: "Reports to the parent" } as const;
 export const NEEDS_OWNER = "Needs the owner";
 /** Whether the work item is done. */
 export const isDone = (yes: boolean) => yes ? "done" : "not done";
@@ -317,7 +317,27 @@ export const noPath = (path: string, near?: string, root?: string) =>
 export const notAPath = (x: string) => `${x} is not a ${PATH_WORD.word}: try 1, 1.2, 1.2.e1, o1 or d1`;
 /** What a thing is, as `loopkit show` names it. */
 export const KIND = { outcome: "outcome version", iteration: "iteration", close: "close", evidence: "evidence", judgement: "judgement",
-  decision: "decision", usage: "usage record", line: "done-when line" } as const;
+  decision: "decision", usage: "usage record", report: "report", line: "done-when line" } as const;
+/** A report to the parent as every surface says it: what kind, to whom, when, and delivered or why not. */
+export const reportedAs = (r: { what: string; to: Said; delivered: boolean; why?: Said }) =>
+  `${r.what} to ${quoted(r.to)}: ${r.delivered ? "delivered" : `undelivered${r.why === undefined ? "" : `: ${quoted(r.why)}`}`}`;
+/** What loopkit send says when it refuses, and what it sends at a finish. */
+export const SEND = {
+  kinds: (w: string) => `send takes blocker, decision or finish, not ${w}`,
+  badName: (n: string) => `refused: ${JSON.stringify(n)} is not a session name: letters, digits, spaces and - ' . _, at most 64, starting with a letter or digit`,
+  notParent: (to: string, parent: string) => `refused, nothing sent: ${JSON.stringify(to)} is not this work item's parent; a report goes to its parent, ${parent}, alone (loopkit decide parent <session> --why <text> moves it)`,
+  empty: "send needs a text",
+  needsMerged: "send finish needs --merged <number or link>: the merged change, as the code host names it",
+  noCodeHost: "send finish: no code host is wired here to read the change",
+  notMerged: (why: string) => `send finish refused, nothing sent: ${why}`,
+  unsafe: (why: string) => `send refused, nothing sent: the text ${why}`,
+  noTransport: "no transport is set here: the CLI reads LOOPKIT_SEND, a JSON list of words such as [\"ade\",\"send\"]",
+  noDetail: "the transport did not say why",
+  notKept: (held: string) => `the transport's answer ${held}; not kept`,
+  undelivered: "not delivered; recorded as undelivered",
+} as const;
+/** The parent and the last report, as the brief and the report show them. */
+export const PARENT = { parent: "parent", last: "last report", none: "no parent: set one with loopkit decide parent <session> --why <text>", never: "none sent" };
 /** `loopkit show`'s blocks, and the labels of a thing's details. */
 export const SHOW = { up: "Up", details: "Details", parts: "Parts", setBy: "set by", under: "under", alternativeTo: "alternative to",
   started: "started", address: "address", hash: "hash", version: "version", note: "note", provenance: "provenance", unchecked: "unchecked",

@@ -62,4 +62,10 @@ export type Ports = { store: Store; artifacts: Artifacts; proc: Proc; model: Mod
   // Asked only when it matters. Absent or false: no person does (loopkit tick, CI, a pipe), so a working blueprint's
   // program no person accepted is not run (runner.ts).
   interactive?: () => Promise<boolean>;
-  page?: (view: View) => string };                            // the report page drawn from the view; with none, a page is refused
+  page?: (view: View) => string;                              // the report page drawn from the view; with none, a page is refused
+  // The host's transport to a work item's parent: delivers `text` to the session `to` (a NAME), as argv, never a shell
+  // string. ok false says why it did not. Absent: no transport is set here, and a report is recorded undelivered.
+  send?: (to: string, text: string) => Promise<{ ok: boolean; detail: string }>;
+  // The code host's word on a change it holds: merged, said in `text` (where it landed, and the working folder that is now
+  // the parent's to remove); else why not. Absent: no code host is wired here, and a finish is refused.
+  merged?: (change: string) => Promise<{ text: string } | { why: string }> };

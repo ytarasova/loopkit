@@ -2,7 +2,7 @@ import { authorOf, evidenceUnder, factsOf } from "./evidence";
 import { listed } from "./graph";
 import { capped, TURN_COST_BOUND_USD } from "./judge";
 import { current } from "./outcome";
-import { baselines, counts, findingsOf, rowName, STANDING, subjectOf, blueprintOf, unaccepted, type Close, type Decision, type Evidence, type Iteration, type Judgement, type Line, type LkRecord, type Outcome, type Usage } from "./records";
+import { parentOf, baselines, counts, findingsOf, rowName, STANDING, subjectOf, blueprintOf, unaccepted, type Close, type Decision, type Evidence, type Iteration, type Judgement, type Line, type LkRecord, type Outcome, type Report, type Usage } from "./records";
 import { approved, LOST_JUDGES, blueprintToAccept, foundBy, subject, judgeName, LINE, NEED, OVERTURN, outOfDateBecause, plainReason, removesCharge, sameFailure, usd, VERIFIED, weight, withCause, type Need, type Spent } from "./words";
 import { blank, quoted, raw, reword, type Said } from "./said";
 
@@ -26,6 +26,8 @@ export type State = { outcome: Outcome; lines: LineState[]; iterations: IterStat
   agents: Decided[];           // Decided by agents, newest first: each counts already; a person may confirm or overturn it
   unaccepted: string[];        // judgements of a working blueprint not accepted: the latest per iteration, judge and module, in store order; they count for nothing
   pending?: string;            // the working blueprint's hash, when a person has not accepted it
+  parent?: Said;               // the session the work item reports to (records.ts parentOf)
+  reported?: Report;           // the last report sent to a parent
   stale: string[];                                                        // judgements stale now: on an open iteration, evidence moved or went unseen
   outOfDate: Record<string, string>;                                      // each of those, by id: why, in words
   numbers: { delivered: number; total: number; rework: { notUsed: number; findingRounds: number };
@@ -163,6 +165,12 @@ function latest(js: Judgement[], pos: Map<string, number>): Judgement[] {
   for (const j of js) m.set(`${j.iteration}\n${j.judge.kind}\n${rowName(j)}`, j);
   return [...m.values()].sort((a, b) => pos.get(a.id)! - pos.get(b.id)!);
 }
+
+/** The parent and the last report, where there are. */
+const withParent = (records: LkRecord[]) => {
+  const parent = parentOf(records), reported = records.findLast((r): r is Report => r.kind === "report");
+  return { ...(parent !== undefined && { parent }), ...(reported && { reported }) };
+};
 
 /** Done, composed bottom up from the records and what the artifacts hold now. Order is position in the store. */
 export function derive(records: LkRecord[], now: Now): State {
@@ -360,6 +368,7 @@ export function derive(records: LkRecord[], now: Now): State {
   const from = clock.reduce((a, b) => Math.min(a, b), now.at.getTime()), to = done ? clock.reduce((a, b) => Math.max(a, b), from) : now.at.getTime();
   return {
     outcome: o, lines, iterations, findings, done, offCourse, needsYou, needs, agents, unaccepted: fed.map(j => j.id), ...(now.differs && { pending: now.differs.hash }),
+    ...withParent(records),
     decisions, withdrawals, overBound: suspect.map(u => ({ id: u.id, usd: u.costUsd, bound })), stale: judgements.filter(stale).map(j => j.id),
     outOfDate: Object.fromEntries(judgements.flatMap(j => { const c = staleWhy(j); return c ? [[j.id, c]] : []; })),
     notUsed: iterations.filter(i => i.closed?.as === "not-used").map(i => ({ iteration: i.iteration, ...(i.closed!.why !== undefined && { why: i.closed!.why }) })),

@@ -6,13 +6,17 @@ import { type Delivery } from "./deliver";
 import type { Fired } from "./module";
 import type { Change } from "./outcome";
 import type { Focus, Ports } from "./ports";
-import type { Close, Decision, Evidence, Iteration, Judgement, LkRecord, Outcome } from "./records";
+import type { Close, Decision, Evidence, Iteration, Judgement, LkRecord, Outcome, Report } from "./records";
 export type Loopkit = {
-    newItem(ask: string, lines: string[], id?: string): Promise<Outcome>;
+    newItem(ask: string, lines: string[], id?: string, parent?: string): Promise<Outcome>;
     outcome(): Promise<Outcome>;
     approve(version?: string): Promise<Outcome>;
     changeOutcome(change: Change, why: string, decision?: string): Promise<Outcome>;
     decide(about: string, what: string, why: string): Promise<Decision>;
+    send(what: string, text: string, opts?: {
+        to?: string;
+        merged?: string;
+    }): Promise<Report>;
     focus(f?: Focus): Promise<Focus>;
     at(f: Focus): Loopkit;
     startIteration(title: string, opts?: {

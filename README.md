@@ -13,8 +13,9 @@ scripts this release removed, until their rewrite (see the note under the table)
 | `loopkit:write-goal` | Turns an intent or spec into three files (goal, master plan, progress) and checks them before you run `/goal`. |
 | `loopkit:analysis-synthesis` | Takes any big piece of work apart into pieces that each verify alone, and puts it back together verifying every join, with a lead per subtree when one context is not enough. |
 | `loopkit:optimize` | Sets up a score over many of a system's users' tasks and the loop that raises it, with evo doing the search: cases, a scorer, gates against a false gain, and one PR per run. |
+| `loopkit:orchestrate` | The project orchestrator's role (L2, below): dispatch goals with their parent, watch them, take their reports, clean up after each merge. Available in 0.15: it names no removed script (its goals are written by hand while `write-goal`'s scripts are unavailable). |
 
-> **Unavailable for now:** all five skills name scripts that are removed: `write-goal` and `adopt` lose the goal scaffold, goal check, PR check, progress stamp and stack lander; `intent` loses the goal scaffold; `analysis-synthesis` and `optimize` lose the PR check. They are not available until loopkit's TypeScript replaces them (iteration 2). The prose still reads; the commands are gone.
+> **Unavailable for now:** the first five skills name scripts that are removed: `write-goal` and `adopt` lose the goal scaffold, goal check, PR check, progress stamp and stack lander; `intent` loses the goal scaffold; `analysis-synthesis` and `optimize` lose the PR check. They are not available until loopkit's TypeScript replaces them (iteration 2). The prose still reads; the commands are gone.
 
 ## Install
 
@@ -50,7 +51,7 @@ a record whose author's name is otherwise as unreadable.
 
 | Command | Does |
 | --- | --- |
-| `item new --ask <text> --done <text>...` | Starts a work item: the ask and its done-when lines. You approve it with `item approve --version o1` (the version you read), from your own terminal. |
+| `item new --ask <text> --done <text>... [--parent <session>]` | Starts a work item: the ask and its done-when lines. You approve it with `item approve --version o1` (the version you read), from your own terminal. `--parent` names the session it reports to (Agent levels, below). |
 | `item change --needs person <line> --why <text>` | Only your review delivers that line (`review --person --delivered <line>`); a model's "delivered" leaves it waiting on you, under Needs you, and it adds nothing to the ETA. `--needs any <line>` clears it, with a recorded decision about the line. |
 | `iter start <title>` / `iter close --done --why <text>` | Opens a part of the work; closing it runs its checks and a model review first, and refuses while either is not clean. |
 | `evidence add <address>` | Records what the work is: `commit:<rev>`, a file, a link, or `tree:` for the whole working state. |
@@ -60,6 +61,7 @@ a record whose author's name is otherwise as unreadable.
 | `brief`, `trace`, `report [--summary \| --json \| --html]` | What a fresh agent needs to continue; each line down to its evidence; the whole picture, for a PR body or as a page. |
 | `show <path>` | Opens one thing: what it is, the path up to its parent, and its parts, each by its path. |
 | `decide`, `focus`, `doctor` | Records a decision; moves the focus; shows the health of each connector, each kind of module and each module of the blueprint. |
+| `send blocker\|decision\|finish <text> [--to <session>] [--merged <n>]` | Reports to the work item's parent through the host's transport, and records it, delivered or not (Agent levels, below). |
 
 **The blueprint.** `.loopkit/blueprint.json` is the project's blueprint: the modules it activates, their evidence, their judgements and their triggers. Its `modules` list holds them, the required verification (an older blueprint may use the list's old names, `verification` or the earliest, which still read). Each module has its own name (`engine-tests`, `review`) and a kind, in `uses`:
 `check` runs a program, `review` asks the model, `person-review` takes yours. It says when: `when` (path patterns), `on` (triggers:
@@ -205,6 +207,23 @@ draws the status line: progress, time left (`ETA ~40m`: only the work an agent c
 when unknown or when what is left waits on you), whether the focused work is verified, and how many things need you. Each
 part links into the report page, served on 127.0.0.1 behind a per-server token; with no server answering, it draws no
 link. `/loopkit <command>` runs any command; it acts as you only when you press Enter on it yourself.
+
+**Agent levels.** Agents run in four levels, each reporting to the one above it: L0, the chief of staff (people and
+admin); L1, the chief of agents (supervises every L2); L2, the project orchestrator (one per repo: dispatches goals,
+writes no feature code; the `orchestrate` skill); L3, a goal session (one loopkit goal, in its own worktree). A goal's
+parent is the session it reports to: `item new --parent <session>` records it, and `decide parent <session> --why
+<text>` moves it, as a decision with its author and time; one an agent made shows under Decided by agents, and a
+person moves it back with their own `decide parent`. A session name follows `LOOPKIT_NAME`'s rule; any other is
+refused before it reaches a command. `loopkit send blocker|decision|finish <text>` reports to the parent and no one
+else (`--to` naming another session is refused), and is recorded as a `report` (path `1.r<n>`): to whom, what kind,
+when, by whom, delivered or not. A report is only ever a report: it never approves an outcome or records a review. A
+text shaped like an email or a credential, or holding a control character, is refused before anything is sent. The
+transport is a host setting: the CLI reads `LOOPKIT_SEND`, a JSON list of words such as `["ade","send"]`, and runs it
+with the parent and the text as two more argv words, never through a shell, for at most 30 seconds. With none set, or
+a non-zero exit, `send` exits 1 and the record says undelivered, with why. `send finish --merged <n>` first asks GitHub
+(`gh pr view <n> --json state,mergeCommit,url,headRefName`); unless the pull request is merged it is refused and sends
+nothing, and so is one from another branch than the worktree's own. Merged, it sends the link, the merge commit and the branch whose worktree is now the parent's to remove; the
+goal session never removes its own. `brief` and `report` show the parent and the last report.
 
 **What a push publishes.** The records live under `refs/loopkit/items/<item>`, outside your branches. A push of
 `refs/loopkit/*` carries the records only: addresses and hashes, the names of who acted (your `LOOPKIT_NAME` or GitHub

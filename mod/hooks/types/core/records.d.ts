@@ -30,6 +30,7 @@ export type Outcome = Base & {
     ask: Said;
     lines: Line[];
     approved: boolean;
+    parent?: Said;
 };
 export type Iteration = Base & {
     kind: "iteration";
@@ -128,7 +129,16 @@ export type Usage = Base & {
     costUsd: number;
     corrects?: string;
 };
-export type LkRecord = Outcome | Iteration | Close | Evidence | Judgement | Decision | Usage;
+/** What a work item reports to its parent (loopkit send). */
+export declare const REPORTS: readonly ["blocker", "decision", "finish"];
+export type Report = Base & {
+    kind: "report";
+    to: Said;
+    what: typeof REPORTS[number];
+    text: Said;
+    delivered: boolean;
+};
+export type LkRecord = Outcome | Iteration | Close | Evidence | Judgement | Decision | Usage | Report;
 /** A stored id as newId makes it, whole; the first records had no random part. */
 export declare const ID: RegExp;
 /**
@@ -162,6 +172,8 @@ export declare const COMMON: Record<string, Field>;
  * record's `baselineUsd`) is ignored; a record whose listed field fails is unreadable.
  */
 export declare const SCHEMA: Record<LkRecord["kind"], Record<string, Field>>;
+/** The session a work item reports to: the latest decision about "parent" naming one by the NAME rule, else the first outcome's. */
+export declare function parentOf(records: LkRecord[]): Said | undefined;
 /**
  * Why a record cannot be read, or undefined when it can: the first field, of its kind's schema and the fields every
  * record has, that is not of its shape. A record that fails is unreadable: skipped and counted, which Needs you shows.

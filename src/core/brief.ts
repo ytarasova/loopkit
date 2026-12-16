@@ -2,7 +2,7 @@ import { important, iterWord, judge, lineWord, type IterState, type State } from
 import { authorOf } from "./evidence";
 import { blank, fit, inMarkdown, lines as linesOf, quoted, reword, type Said } from "./said";
 import { counts, findingsOf, rowName, type Evidence, type Judgement, type LkRecord } from "./records";
-import { NO_VERDICT, iterStartCommand, said, approved, closedAs, decidedByAgent, decisionLine, done, findings as findingsWord, isDone, LINE, NEEDS_OWNER, plainReason, removedCharge, TITLE, VERIFIED, weight, withCause, judgedMoving, authorInDoubt } from "./words";
+import { PARENT, reportedAs, NO_VERDICT, iterStartCommand, said, approved, closedAs, decidedByAgent, decisionLine, done, findings as findingsWord, isDone, LINE, NEEDS_OWNER, plainReason, removedCharge, TITLE, VERIFIED, weight, withCause, judgedMoving, authorInDoubt } from "./words";
 
 /** One line, at most 240 characters with its record text drawn (said.ts fit). */
 const one = (s: string) => fit(s.replace(/\s*\n\s*/g, " / ").trim(), 240);
@@ -61,8 +61,16 @@ export function attention(state: State, records: LkRecord[]): { findings: Attent
   return { findings, look };
 }
 
+/**
+ * The parent and the last report, one line each: the brief, the report and their screens show these. A work item that
+ * never had a parent and never reported shows none.
+ */
+export const parentLines = (state: State): string[] => state.parent === undefined && !state.reported ? [] : [
+  state.parent === undefined ? PARENT.none : `${PARENT.parent}: ${quoted(state.parent)}`,
+  `${PARENT.last}: ${state.reported ? `${state.reported.id} ${reportedAs(state.reported)}, at ${state.reported.at}, by ${quoted(state.reported.by.name)}` : PARENT.never}`];
+
 /** The brief's sections in order, and each list's cap: the brief and the brief's screen both read them. */
-export const BRIEF_ORDER = ["ask", "done", "needs", "agents", "offCourse", "where", "findings", "unaccepted", "look", "decisions", "recent", "notUsed", "continue"] as const;
+export const BRIEF_ORDER = ["ask", "done", "needs", "agents", "offCourse", "where", "reports", "findings", "unaccepted", "look", "decisions", "recent", "notUsed", "continue"] as const;
 export const BRIEF_CAPS = { ask: 10, done: 20, needs: 8, agents: 8, offCourse: 5, under: 5, also: 8, findings: 15, unaccepted: 8, look: 8, decisions: 10, recent: 5, notUsed: 8 };
 /** How to continue: each command and what it does. */
 export const CONTINUE: [string, string][] = [
@@ -129,6 +137,7 @@ export function brief(state: State, records: LkRecord[], focused?: string): stri
     offCourse: [`## ${TITLE.offCourse}, newest first`, ...list(state.offCourse.slice(0, C.offCourse).map(x => x.text), C.offCourse, REPORT),
       ...(offIts ? [`- … ${state.offCourse.length - C.offCourse} more across ${offIts} iterations: ${REPORT}`] : [])],
     where: [`## ${TITLE.where}`, ...where],
+    reports: parentLines(state).length ? [`## ${TITLE.reports}`, ...parentLines(state).map(l => `- ${one(l)}`)] : [],
     findings: [`## ${TITLE.findings}, newest first`, ...list(findings.map(f => f.text), C.findings, REPORT)],
     unaccepted: [`## ${TITLE.unaccepted}, newest first`, ...list(feedbackLines(state, records), C.unaccepted, REPORT)],
     look: ["## Evidence to look at again", ...list(look, C.look, REPORT)],
@@ -140,6 +149,6 @@ export function brief(state: State, records: LkRecord[], focused?: string): stri
   return inMarkdown([
     `# ${one(quoted(asked[0]!))}: ${isDone(state.done)}`,
     `item ${o.item}, outcome version ${o.id}, ${approved(o.approved)}; ${done(state.numbers.delivered, state.numbers.total)}, ${findingsWord(important(state))}`,
-    ...BRIEF_ORDER.flatMap(k => ["", ...sections[k]]),
+    ...BRIEF_ORDER.flatMap(k => sections[k].length ? ["", ...sections[k]] : []),
   ].join("\n"));
 }
