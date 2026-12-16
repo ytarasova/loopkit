@@ -1171,7 +1171,8 @@ function reviewPrompt(o, title, decisions, evidence) {
     "Empty when nothing is wrong. A remote edge case is not a finding; a matter of taste is at most a nit.",
     "A line about what a person or system can do is delivered only by evidence of it working on a running stack:",
     "an HTTP request and its response, the command and its console output, screenshots.",
-    "A line shown by test-runner output alone is not-yet: tests are assurance, not proof.",
+    "A line shown by test-runner output alone is not-yet: tests are assurance, not proof. The exception is a line",
+    "about the tests themselves (a flaky test fixed, a mutation score, coverage at a number), which its tests show.",
     "Judge this part only. A deferral to a later part counts only when the ask, a done-when line or a recorded decision",
     "below makes it. A deferral stated only in this part's own evidence is still a finding.",
     "",
@@ -5079,9 +5080,9 @@ ${r.stderr}`;
     return { status: "findings", findings: fails };
   return { status: "unchecked", findings: [`bun test exited ${r.code} with no (fail) line`, ...lines2.slice(-5)] };
 };
-var RUNNER = new RegExp(String.raw`^(?:(?:pytest|py\.test|jest|vitest|mocha|jasmine|karma|ava|rspec|phpunit|unittest|nose2?|tox|nox|ctest)(?=\s|$)` + String.raw`|(?:playwright|cypress|go|cargo|bun|deno|dotnet|mvn|gradle|\./gradlew|gradlew|swift|mix|npm|yarn|pnpm|make|just|rake)\s+(?:run\s+)?tests?(?=\s|$|:)` + String.raw`|(?:python3?\s+)?(?:\S*\/)?test_\w+\.py(?=\s|$)` + String.raw`|(?:tsc|eslint|biome|prettier|ruff|mypy|pyright|gitleaks|trufflehog|semgrep|bandit|stryker|mutmut|mutant)(?=\s|$)` + String.raw`|(?:npm|bun|pnpm|yarn|cargo)\s+audit(?=\s|$)|pip-audit(?=\s|$))`, "i");
+var RUNNER = new RegExp(String.raw`^(?:(?:(?:yarn|pnpm|bun)\s+(?:run\s+)?)?(?:pytest|py\.test|jest|vitest|mocha|jasmine|karma|ava|rspec|phpunit|unittest|nose2?|tox|nox|ctest)(?=\s|$)` + String.raw`|(?:playwright|cypress|go|cargo|bun|deno|dotnet|mvn|gradle|\./gradlew|gradlew|swift|mix|npm|yarn|pnpm|make|just|rake)\s+(?:run\s+)?tests?(?=\s|$|:)` + String.raw`|(?:python3?\s+)?(?:\S*\/)?test_\w+\.py(?=\s|$)` + String.raw`|(?:tsc|eslint|biome|prettier|ruff|mypy|pyright|gitleaks|trufflehog|semgrep|bandit|stryker|mutmut|mutant)(?=\s|$)` + String.raw`|(?:npm|bun|pnpm|yarn|cargo)\s+audit(?=\s|$)|pip-audit(?=\s|$))`, "i");
 var PLUMBING = /^(?:cd|tail|head|tee|grep|cat|echo|ls|sort|wc|sed|awk|true|export|source|set)(?=\s|$)/;
-var LAUNCHER = /^(?:(?:\w+=\S*|time|env|sudo|nohup)\s+)*(?:(?:npx|bunx|uvx|pnpm\s+exec|python3?\s+-m)\s+)?/;
+var LAUNCHER = /^(?:(?:\w+=\S*|time|env|sudo|nohup)\s+)*(?:(?:npx|bunx|uvx|(?:pnpm|npm)\s+exec|(?:uv|poetry|pipenv)\s+run|bundle\s+exec|python3?\s+-m)\s+)?/;
 var COMMAND = /^(?:\$ (.*)|((?:curl|wget|http|https|httpie|xh)\s.*))$/gm;
 var IMAGE = /!\[[^\]\n]*\]\(\s*https?:\/\/|<img\s[^>]*src=["']https?:\/\//i;
 var IMAGE_FILE = /\.(?:png|jpe?g|gif|webp|svg)(?:[?#]\S*)?$/i;
@@ -5091,7 +5092,8 @@ var CI_RUN = /^\s*https?:\/\/\S+\/(?:actions\/runs|jobs?|builds?|pipelines)\/\d+
 function proofOf(text3, address = "") {
   if (IMAGE_FILE.test(address) || IMAGE_FILE.test(text3.trim()) || IMAGE.test(text3) || HTTP_RESPONSE.test(text3))
     return "live";
-  const programs = [...text3.matchAll(COMMAND)].flatMap((m) => (m[1] ?? m[2]).split(/&&|\|\||;|\|/)).map((p) => p.trim().replace(LAUNCHER, "")).filter((p) => p && !PLUMBING.test(p));
+  const fenced = [...text3.matchAll(/^```[^\n]*\n(?!\$ )([^\n]+)/gm)].map((m) => m[1]);
+  const programs = [...[...text3.matchAll(COMMAND)].map((m) => m[1] ?? m[2]), ...fenced].flatMap((c) => c.split(/&&|\|\||;|\|/)).map((p) => p.trim().replace(LAUNCHER, "")).filter((p) => p && !PLUMBING.test(p));
   if (programs.some((p) => !RUNNER.test(p)))
     return "live";
   return programs.length || TEST_OUTPUT.test(text3) || CI_RUN.test(text3) ? "tests" : "other";

@@ -364,6 +364,12 @@ test("testRunOnly: a runner's commands, or with none what runners print; any oth
   expect(proofOf("binary", "shots/1.PNG")).toBe("live");
   expect(proofOf("HTTP/1.1 200 OK\ncontent-type: text/csv", "response.txt")).toBe("live");
   expect(proofOf("$ npm test || ./bin/export 7\nwrote", "run.txt")).toBe("live");
+  expect(proofOf("## Assurance\n```\nbun test\n 4 pass\n```\n### UC1\n```\n./bin/export 7\nwrote 7.csv\n```", "1.1.md")).toBe("live");
+  expect(proofOf("```\n./bin/export 7\nwrote 7.csv\n```", "run.md")).toBe("live");
+  expect(proofOf("curl -s localhost:3000/x\n{\"ok\":true}", "run.txt")).toBe("live");   // an HTTP client line, unfenced
+  for (const t of ["$ uv run pytest -q\n3 passed", "$ bundle exec rspec\n3 examples", "$ yarn jest\n 2 passed", "$ pnpm vitest run\n 2 passed",
+    "$ poetry run pytest\n1 passed", "```\nbun test\n 4 pass\n```"])
+    expect(proofOf(t, "t.txt")).toBe("tests");
 });
 test("reviewPrompt: asks for proof on a running stack and counts tests as assurance only", () => {
   const p = reviewPrompt({ id: "o", ask: S("ask"), lines: [{ id: "d1", text: S("one"), set: "x" }] } as never, "part", [], []);

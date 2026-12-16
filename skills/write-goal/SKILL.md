@@ -20,8 +20,9 @@ never live in the goal itself.
 | `<plans_dir>/<date>-<slug>-master.md` | The facts: order, decisions answered, one section per plan with its measured facts, steps and gates. |
 | `<plans_dir>/<date>-<slug>-progress.md` | The state: the tracking page's link and ETA, Now, waiting on the owner, a checkbox per step and gate, rulings, the log. |
 
-The owner reads none of them: they read the tracking page the run publishes
-from them, and at the end its evidence report (The tracking page, below).
+The owner reads the master plan and the goal at intake, and follows the run on
+none of them: they follow it on the tracking page the run publishes from them,
+and at the end its evidence report (The tracking page, below).
 
 Settings come from the repo's loopkit settings file and templates from `.claude/loopkit/`
 in the repo; both are written by the `adopt` skill. If either is missing, run
@@ -196,7 +197,8 @@ check that the stack lander (unavailable until iteration 2) would not land:
   with its proof for the surface the master plan gives it (the goal check checked
   the table, and its `--master <file>` flag did for a PR; both are unavailable until iteration 2): UI, a screenshot per step taken after the
   last change to its screen; service, the curl request and the response it got;
-  CLI, the command run and its console output. Each is taken on a running
+  CLI, the command run and its console output. Write each command as
+  `$ <command>` in its fenced block. Each is taken on a running
   stack as its user meets it. Tests are Assurance, never a use case's proof:
   the model review (`review`) holds a done-when line not-yet when the
   evidence shows it by test-runner output alone. Images go at an https URL a reviewer can
