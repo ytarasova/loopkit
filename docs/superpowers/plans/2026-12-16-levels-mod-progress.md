@@ -1,12 +1,11 @@
 # The levels mod: progress
 
-Tracking: (link added at first publish) ETA: 2026-12-17 00:30 EST
+Tracking: https://claude.ai/artifact/XAPzKMCpw8AADsVFppehTN (slug f442054d-db91-4b0b-977b-328a072c5d31) ETA: 2026-12-17 00:30 EST
 
 Where the run is. The master plan holds the facts, this file holds the state. Updated at every state change, then
 committed and pushed, and the tracking page republished from it.
 
-**Now (2026-12-16 22:55 UTC):** goal, master plan and this file written; step 1 (fold) and step 4 (L1 skill) about to be
-dispatched to sonnet subagents.
+**Now (2026-12-16 22:52 UTC):** steps 1 (fold) and 4 (L1 skill) building on sonnet subagents; tracking page up.
 
 ## Waiting on the owner
 
@@ -14,7 +13,8 @@ dispatched to sonnet subagents.
 
 ## In flight
 
-- Nothing.
+- Step 1 fold: branch kit/levels-mod, this worktree, Model: sonnet, 40m.
+- Step 4 L1 skill: branch kit/levels-supervise, worktree loopkit.worktrees/kit/levels-supervise, Model: sonnet, 40m.
 
 ## What is left
 
@@ -44,4 +44,6 @@ dispatched to sonnet subagents.
 
 ## Log
 
-- 2026-12-16 22:55 UTC: goal, master plan, progress written; spec and design read.
+- 2026-12-16 22:40 UTC: goal, master plan, progress written; spec and design read.
+- 2026-12-16 22:50 UTC: steps 1 and 4 dispatched (sonnet). kit-agent-levels answered the page JSON shape for step 5 (Page.received[], what, acked; pagesFrom, checkPage).
+- 2026-12-16 22:52 UTC: tracking page created.
