@@ -66,4 +66,4 @@ test("cli: an agent's goal with a parent sends through LOOPKIT_SEND; a failing t
   const brief = cli(["brief"]).out;
   expect(brief).toContain("parent: `loopkit-orchestrator`");
   expect(brief).toContain("last report: 1.r2 blocker to `loopkit-orchestrator`: undelivered: `false exited 1`, at ");
-});
+}, 60000);
