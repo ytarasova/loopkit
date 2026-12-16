@@ -67,14 +67,14 @@ test("UC19, UC20: a page made stale fails at each level, a goal behind its own w
   await h.at("a").addEvidence("https://example.test/pr/2");
   const a = await h.check("goal-a");
   expect(a).toHaveLength(1);
-  expect(a[0]).toMatch(/^page "goal-a" is stale: as of .*, but evidence goal-a\/1\.e2 at .* is newer by more than the lag/);
+  expect(a[0]).toMatch(/^page "goal-a" is out of date: as of .*, but evidence goal-a\/1\.e2 at .* is newer by more than the lag/);
   expect(await h.check("orch")).toEqual([]);   // its child's page has not moved yet
   await h.lk.page({ session: "goal-a" });
   expect(await h.check("goal-a")).toEqual([]);
-  expect((await h.check("orch"))[0]).toMatch(/^page "orch" is stale: .* evidence goal-a\/1\.e2/);
+  expect((await h.check("orch"))[0]).toMatch(/^page "orch" is out of date: .* evidence goal-a\/1\.e2/);
   await h.lk.page({ session: "orch" });
   expect(await h.check("orch")).toEqual([]);
-  expect((await h.check("chief"))[0]).toMatch(/^page "chief" is stale/);
+  expect((await h.check("chief"))[0]).toMatch(/^page "chief" is out of date/);
   await h.lk.page({ session: "chief" });
   expect(await h.check("chief")).toEqual([]);
   // Within the lag, a newer event is not stale.
@@ -83,19 +83,19 @@ test("UC19, UC20: a page made stale fails at each level, a goal behind its own w
   expect(await h.check("goal-b")).toEqual([]);
 });
 
-test("UC21: a stale page blocks a step's close and a finish; a page published longer ago than the lag is stale too", async () => {
+test("UC21: a stale page blocks a step's close and a finish; a page published longer ago than the lag is out of date too", async () => {
   const h = await hierarchy();
   h.advance(LAG + 60_000);
   await h.at("a").addEvidence("https://example.test/pr/2");
   const { closed, findings } = await h.at("a").closeIteration("done", "step done");
   expect(closed).toBeUndefined();
-  expect(findings.some(f => f.startsWith('page "goal-a" is stale'))).toBe(true);
+  expect(findings.some(f => f.startsWith('page "goal-a" is out of date'))).toBe(true);
   const fin = await runCommand(h.lk.at({ item: "a", iteration: "1" }), ["send", "finish", "shipped", "--merged", "7"]);
   expect(fin.code).toBe(1);
-  expect(fin.text).toContain('refused, nothing sent: page "goal-a" is stale');
+  expect(fin.text).toContain('refused, nothing sent: page "goal-a" is out of date');
   await h.lk.page({ session: "goal-a" });
   const parentStale = await runCommand(h.lk.at({ item: "a", iteration: "1" }), ["send", "finish", "shipped", "--merged", "7"]);
-  expect(parentStale.text).toContain('page "orch" is stale');   // its parent's page trails it
+  expect(parentStale.text).toContain('page "orch" is out of date');   // its parent's page trails it
   await h.lk.page({ session: "orch" });
   expect((await runCommand(h.lk.at({ item: "a", iteration: "1" }), ["send", "finish", "shipped", "--merged", "7"])).code).toBe(0);
   expect(h.sent.at(-1)![0]).toBe("orch");
@@ -127,7 +127,7 @@ test("UC15: a correction goes to a child alone; both pages show it, and whether 
   expect(h.files.get("orch")!.received).toMatchObject([{ from: "goal-a", what: "ack", answers: "orch/1.r1" }]);
 });
 
-test("UC16: feedback goes any direction, sideways included, and shows on both pages; the receiver's page is stale until it shows it", async () => {
+test("UC16: feedback goes any direction, sideways included, and shows on both pages; the receiver's page is out of date until it shows it", async () => {
   const h = await hierarchy();
   const a = h.lk.at({ item: "a", iteration: "1" });
   h.advance(LAG + 60_000);
@@ -135,7 +135,7 @@ test("UC16: feedback goes any direction, sideways included, and shows on both pa
   expect((await runCommand(a, ["send", "feedback", "your tests are slow", "--to", "goal-b"])).code).toBe(0);
   expect(h.files.get("goal-a")!.sent.map(r => r.to)).toEqual(["goal-b"]);   // on the sender's page at once
   expect(await h.check("goal-a")).toEqual([]);
-  expect((await h.check("goal-b"))[0]).toMatch(/^page "goal-b" is stale: .* feedback goal-a\/1\.r1/);
+  expect((await h.check("goal-b"))[0]).toMatch(/^page "goal-b" is out of date: .* feedback goal-a\/1\.r1/);
   await h.lk.page({ session: "goal-b" });
   expect(h.files.get("goal-b")!.received.map(r => r.text)).toEqual(["[a] feedback: your tests are slow"]);
   expect((await runCommand(h.lk.at({ item: "l1", iteration: "1" }), ["send", "feedback", "good pace", "--to", "orch"])).code).toBe(0);   // down, two levels

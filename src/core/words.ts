@@ -343,7 +343,7 @@ export const PAGES = {
   missing: (s: string, child: string) => `page ${JSON.stringify(s)} does not list its child ${JSON.stringify(child)}: rebuild it with loopkit page`,
   nowhere: (s: string, child: string) => `page ${JSON.stringify(s)} links its child ${JSON.stringify(child)}, which has no page`,
   stale: (s: string, asOf: string, e: { kind: string; at: string; ref: string }) =>
-    `page ${JSON.stringify(s)} is stale: as of ${asOf}, but ${e.kind} ${e.ref} at ${e.at} is newer by more than the lag; rebuild it with loopkit page`,
+    `page ${JSON.stringify(s)} is out of date: as of ${asOf}, but ${e.kind} ${e.ref} at ${e.at} is newer by more than the lag; rebuild it with loopkit page`,
   unpublished: (s: string, published: string, asOf: string) =>
     `page ${JSON.stringify(s)} was published ${published}, older than the page (${asOf}) by more than the lag; publish it and run loopkit page --published <url>`,
   noFolder: "no pages folder is wired here",

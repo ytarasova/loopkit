@@ -839,7 +839,7 @@ var PAGES = {
   noPage: (s) => `page ${JSON.stringify(s)} is missing: build it with loopkit page`,
   missing: (s, child) => `page ${JSON.stringify(s)} does not list its child ${JSON.stringify(child)}: rebuild it with loopkit page`,
   nowhere: (s, child) => `page ${JSON.stringify(s)} links its child ${JSON.stringify(child)}, which has no page`,
-  stale: (s, asOf, e) => `page ${JSON.stringify(s)} is stale: as of ${asOf}, but ${e.kind} ${e.ref} at ${e.at} is newer by more than the lag; rebuild it with loopkit page`,
+  stale: (s, asOf, e) => `page ${JSON.stringify(s)} is out of date: as of ${asOf}, but ${e.kind} ${e.ref} at ${e.at} is newer by more than the lag; rebuild it with loopkit page`,
   unpublished: (s, published, asOf) => `page ${JSON.stringify(s)} was published ${published}, older than the page (${asOf}) by more than the lag; publish it and run loopkit page --published <url>`,
   noFolder: "no pages folder is wired here",
   noSession: "this work item has no session to name its page: item new --session <name>, or loopkit decide session <name> --why <text>",
