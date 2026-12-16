@@ -235,3 +235,10 @@ plans folder, and page files). Refused anywhere: an `Agent` call whose prompt is
 or fable (or omitted while the session itself runs on opus). The mod logs every fire and refusal, and each subagent's
 model at its `turn.complete`, into the step's evidence. Refusals quote the owner's words. A step's close is refused while
 a merge it reported has no go-live or signal reading.
+
+## Follow-ups
+
+- F1 (`plan --check`, from the fifth review of PR #48, nits): read build verbs in the whole step text before `Model:`,
+  not only its title; require a build verb after `and`/`then`; end Steps on any bold line that is not a model line.
+  Ruling 2026-12-16 (this session): not blocking; the check is a guard on step labels, and each nit needs a deliberate
+  phrasing. Build on sonnet with plan 3's remaining items.
