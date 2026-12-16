@@ -104,13 +104,13 @@ L3 push and each sweep, and publish the HTML as the tracking page with `loopkit 
 ## Declaring the level
 
 Run `/loopkit level L2 --session <your name> --parent <L1 name>` once, or start the session with `LOOPKIT_LEVEL=L2`,
-`LOOPKIT_SESSION` and the parent set. The mod then runs your sweep at minutes 3, 13, 23, 33, 43 and 53. Session names
+`LOOPKIT_SESSION` and `LOOPKIT_PARENT` set. The mod then runs your sweep at minutes 3, 13, 23, 33, 43 and 53. Session names
 are host settings.
 
 ## Models
 
-The levels write no code. Build steps go to sonnet subagents (haiku when the step is mechanical). Opus orchestrates,
-designs, diagnoses and reviews. The owner: "can we make sure we don't use opus models for actual buildin".
+The levels write no code (plans, progress, evidence and pages excepted). Build steps go to sonnet subagents (haiku
+when the step is mechanical). Opus (or fable) orchestrates, designs, diagnoses and reviews.
 
 ## Your job
 
@@ -156,7 +156,8 @@ designs, diagnoses and reviews. The owner: "can we make sure we don't use opus m
 
 `/loopkit:orchestrate sweep` does this, in order:
 
-1. List the sessions and read the last screen of each L3, and its tracking page.
+1. List the sessions and read the last screen of each L3, and its tracking page. Spot an L3 stuck on a permission or
+   folder-trust prompt (tell L1) and an L3 page out of date (nudge it).
 2. Take the reports that arrived (`loopkit send`) and answer a blocker or nudge a session that stands still.
 3. For each finish report, verify the merge with `gh pr view <n> --json state,mergeCommit`.
 4. Clean up each verified, finished goal as in job 6.
@@ -165,8 +166,9 @@ designs, diagnoses and reviews. The owner: "can we make sure we don't use opus m
 ## Never
 
 - Approve a permission prompt, or answer a folder-trust prompt.
-- Take one of the owner's decisions: scope, and anything outward (the issue tracker, chat, mail, a client's question,
-  closing a pull request).
+- Take one of the owner's decisions: scope, and anything outward (chat, mail, a client's question, closing a pull
+  request).
+- Decide an issue-tracker change yourself: it goes to the L0 (job 8).
 - Force-push, write to production outside the normal deploy, or do anything irreversible without the owner.
 - Hand a step you may not do to another session: it goes up to L1.
 - Let an agent or subagent change a file through the shell. Files change with the Read, Edit and Write tools. Run one
