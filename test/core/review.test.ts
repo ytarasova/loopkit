@@ -379,6 +379,13 @@ test("testRunOnly: a runner's commands, or with none what runners print; any oth
   expect(proofOf("```\nRan 4 tests in 0.1s\nOK\n```", "t.txt")).toBe("tests");
   expect(proofOf("```\n$ bun test\n 4 pass\n```\nrelease notes follow\n", "t.txt")).toBe("tests");   // a closing fence opens nothing
   expect(step("```\n$ ./scripts/check-docs.sh\nall links resolve\n```")).toBe("tests");   // the repo's own check, under Assurance
+  expect(step("```\n$ bun test\n 4 pass\n```", "1. The admin asks:\n   ```\n   $ curl -si localhost:3000/x\n   HTTP/1.1 200 OK\n   ```")).toBe("live");
+  expect(step("```\n$ bun test\n 4 pass\n```", "1. The admin runs:\n   ```\n   ./bin/export 7\n   wrote 7.csv\n   ```")).toBe("live");
+  expect(step("```\n$ bun test\n 4 pass\n```", "1. The admin runs:\n   ```\n   $ ./bin/export 7\n   wrote 7.csv\n   ```")).toBe("live");
+  expect(step("```\n$ bun test\n 4 pass\n```", "1. The service answers:\n\n    HTTP/1.1 200 OK\n    content-type: text/csv")).toBe("live");
+  for (const t of ["$ bin/rails test test/integration/export_test.rb\n3 runs", "$ rails test\nok", "$ node --test\nok",
+    "$ php artisan test\nok", "$ flutter test\nok", "$ dart test\nok"])
+    expect(proofOf(t, "t.txt")).toBe("tests");
   for (const t of ["$ uv run pytest -q\n3 passed", "$ bundle exec rspec\n3 examples", "$ yarn jest\n 2 passed", "$ pnpm vitest run\n 2 passed",
     "$ poetry run pytest\n1 passed", "```\nbun test\n 4 pass\n```"])
     expect(proofOf(t, "t.txt")).toBe("tests");
@@ -412,6 +419,10 @@ test("onEvidence: a change at a fixed version is not a run of it; a live run bes
   expect(about("an admin exports a report as a CSV").status).toBe("findings");
   expect(about("an admin sees test results on the dashboard").status).toBe("findings");
   expect(about("the quote page shows insurance coverage").status).toBe("findings");
+  expect(about("existing exports are unchanged").status).toBe("clean");   // a claim of no change is pinned by its tests
+  expect(about("the createOrder mutation returns the new order").status).toBe("findings");
+  expect(about("uploads resume on a flaky connection").status).toBe("findings");
+  expect(about("mutation score above 80%").status).toBe("clean");
 });
 test("modelReview: a live run past the prompt's cut still counts; the piece is classified whole as read", async () => {
   const k = kit();

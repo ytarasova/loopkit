@@ -28,16 +28,17 @@ const bunTest: Reader = r => {
 // assignments and launchers (time, env, sudo, npx, bunx, uvx, python -m), and shell plumbing (cd, tail, tee) is set aside.
 const RUNNER = new RegExp(String.raw`^(?:(?:(?:yarn|pnpm|bun)\s+(?:run\s+)?)?(?:pytest|py\.test|jest|vitest|mocha|jasmine|karma|ava|rspec|phpunit|unittest|nose2?|tox|nox|ctest)(?=\s|$)`
   + String.raw`|(?:playwright|cypress|go|cargo|bun|deno|dotnet|mvn|gradle|\./gradlew|gradlew|swift|mix|npm|yarn|pnpm|make|just|rake)\s+(?:run\s+)?tests?(?=\s|$|:)`
-  + String.raw`|(?:python3?\s+)?(?:\S*\/)?test_\w+\.py(?=\s|$)`
+  + String.raw`|(?:python3?\s+)?(?:\S*\/)?test_\w+\.py(?=\s|$)|(?:bin\/)?rails\s+test(?=\s|$)|node\s+--test(?=\s|$)`
+  + String.raw`|php\s+artisan\s+test(?=\s|$)|(?:flutter|dart)\s+test(?=\s|$)`
   + String.raw`|(?:tsc|eslint|biome|prettier|ruff|mypy|pyright|gitleaks|trufflehog|semgrep|bandit|stryker|mutmut|mutant)(?=\s|$)`
   + String.raw`|(?:npm|bun|pnpm|yarn|make|just)\s+(?:run\s+)?(?:lint|typecheck|type-check|check|format|coverage|audit)(?=\s|$|:)`
   + String.raw`|go\s+vet(?=\s|$)|golangci-lint(?=\s|$)|cargo\s+(?:clippy|fmt|audit)(?=\s|$)|coverage(?=\s|$)|pip-audit(?=\s|$))`, "i");
 const PLUMBING = /^(?:cd|tail|head|tee|grep|cat|echo|ls|sort|wc|sed|awk|true|export|source|set)(?=\s|$)/;
 const LAUNCHER = /^(?:(?:\w+=\S*|time|env|sudo|nohup)\s+)*(?:(?:npx|bunx|uvx|(?:pnpm|npm)\s+exec|(?:uv|poetry|pipenv)\s+run|bundle\s+exec|python3?\s+-m)\s+)?/;
-const COMMAND = /^(?:\$ (.*)|((?:curl|wget|http|https|httpie|xh)\s.*))$/gm;
+const COMMAND = /^[ \t]*(?:\$ (.*)|((?:curl|wget|http|https|httpie|xh)\s.*))$/gm;   // indented too, as under a numbered step
 const IMAGE = /!\[[^\]\n]*\]\(\s*https?:\/\/|<img\s[^>]*src=["']https?:\/\//i;
 const IMAGE_FILE = /\.(?:png|jpe?g|gif|webp|svg)(?:[?#]\S*)?$/i;
-const HTTP_RESPONSE = /^HTTP\/[\d.]+ \d{3}\b/m;
+const HTTP_RESPONSE = /^[ \t]*HTTP\/[\d.]+ \d{3}\b/m;
 const TEST_OUTPUT = /^[ \t=]*\d+ (?:passed|passing|pass)\b|^Ran \d+ tests?\b|^test result: |^(?:PASS|FAIL)\s+\S+\.(?:test|spec)\.\w+|^Tests?:?\s+\d+ passed|^ok\s+\S+\s+[\d.]+m?s\b/im;
 const CI_RUN = /^\s*https?:\/\/\S+\/(?:actions\/runs|jobs?|builds?|pipelines)\/\d+\S*\s*$/;
 /** What the piece of evidence at `address`, holding `text`, shows: a live run, only tests, or neither. */
@@ -61,10 +62,10 @@ function commands(text: string): string[] {
   const out = [...text.matchAll(COMMAND)].map(m => m[1] ?? m[2]!);
   let open = false;
   text.split("\n").forEach((line, i, lines) => {
-    if (!line.startsWith("```")) return;
+    if (!line.trimStart().startsWith("```")) return;
     open = !open;
-    const first = lines[i + 1];
-    if (open && first !== undefined && !first.startsWith("```") && !first.startsWith("$ ") && !TEST_OUTPUT.test(first)
+    const first = lines[i + 1]?.trim();
+    if (open && first && !first.startsWith("```") && !first.startsWith("$ ") && !TEST_OUTPUT.test(first)
       && !/^[ \t=]*(?:=+|-+)\s|^\s*\d+\s+\w+\s*$/.test(first)) out.push(first);
   });
   return out;

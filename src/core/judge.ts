@@ -83,7 +83,7 @@ export function onEvidence<R extends { status: Judgement["status"]; lines: Judge
     .map(({ e, text }) => ({ address: raw(e.address), says: proof(text, raw(e.address)) }));
   const live = shown.some(x => x.says === "live");
   const tested = shown.filter(x => x.says === "tests").map(x => x.address);
-  // A line about the tests themselves (a flaky one fixed, a mutation score) is shown by them.
+  // A line about the tests themselves (a flaky one fixed, a mutation score), or a claim that something is unchanged, is shown by them.
   const ofTests = new Set(lines.filter(l => ABOUT_TESTS.test(l.text)).map(l => l.id));
   const delivered = r.lines.filter(l => l.says === "delivered" && !ofTests.has(l.id));
   if (live || !tested.length || !delivered.length) return r;
@@ -94,7 +94,7 @@ export function onEvidence<R extends { status: Judgement["status"]; lines: Judge
 }
 
 // A done-when line whose subject is the tests: they pass, stay green, are no longer flaky; a mutation score; coverage at a number.
-const ABOUT_TESTS = /\bmutation\b|\bmutants?\b|\bflak(?:y|e|iness)\b|\b(?:tests?|specs?|suites?)\b[^.]{0,40}\b(?:pass(?:es)?|green|stable|fail(?:s|ing)?)\b|\bcoverage\b[^.]{0,30}\d+\s*%/i;
+const ABOUT_TESTS = /\bmutation\s+(?:score|testing|tests?|runs?|results?)\b|\bmutants?\b|\b\d+\s+of\s+\d+\s+killed\b|\bflaky\s+(?:tests?|specs?|suites?)\b|\bflakiness\b|\bunchanged\b|\bno\s+(?:behaviou?r|user-visible)\s+change\b|\b(?:tests?|specs?|suites?)\b[^.]{0,40}\b(?:pass(?:es)?|green|stable|fail(?:s|ing)?)\b|\bcoverage\b[^.]{0,30}\d+\s*%/i;
 export const same = (a: string[], b: string[]) => a.length === b.length && a.every((x, i) => x === b[i]);
 
 // The evidence text sent to the model, shared by every record of one review.
@@ -125,7 +125,8 @@ export function reviewPrompt(o: Outcome, title: string, decisions: Decision[], e
     "A line about what a person or system can do is delivered only by evidence of it working on a running stack:",
     "an HTTP request and its response, the command and its console output, screenshots.",
     "A line shown by test-runner output alone is not-yet: tests are assurance, not proof. The exception is a line",
-    "about the tests themselves (a flaky test fixed, a mutation score, coverage at a number), which its tests show.",
+    "about the tests themselves (a flaky test fixed, a mutation score, coverage at a number), or a claim that something",
+    "is unchanged, which the tests that pin it show.",
     "Judge this part only. A deferral to a later part counts only when the ask, a done-when line or a recorded decision",
     "below makes it. A deferral stated only in this part's own evidence is still a finding.",
     "", `The ask:\n${raw(o.ask)}`, "", "Done-when lines:", ...o.lines.map(l => `${l.id} ${raw(l.text)}`),

@@ -1147,7 +1147,7 @@ function onEvidence(r, evidence, proof, lines2 = []) {
   const held = new Set(delivered.map((l) => l.id));
   return { ...r, status: "findings", findings: findings2, lines: r.lines.map((l) => held.has(l.id) ? { ...l, says: "not-yet" } : l) };
 }
-var ABOUT_TESTS = /\bmutation\b|\bmutants?\b|\bflak(?:y|e|iness)\b|\b(?:tests?|specs?|suites?)\b[^.]{0,40}\b(?:pass(?:es)?|green|stable|fail(?:s|ing)?)\b|\bcoverage\b[^.]{0,30}\d+\s*%/i;
+var ABOUT_TESTS = /\bmutation\s+(?:score|testing|tests?|runs?|results?)\b|\bmutants?\b|\b\d+\s+of\s+\d+\s+killed\b|\bflaky\s+(?:tests?|specs?|suites?)\b|\bflakiness\b|\bunchanged\b|\bno\s+(?:behaviou?r|user-visible)\s+change\b|\b(?:tests?|specs?|suites?)\b[^.]{0,40}\b(?:pass(?:es)?|green|stable|fail(?:s|ing)?)\b|\bcoverage\b[^.]{0,30}\d+\s*%/i;
 var same = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
 var REVIEW_CHARS = 120000;
 var ANSWER = [
@@ -1172,7 +1172,8 @@ function reviewPrompt(o, title, decisions, evidence) {
     "A line about what a person or system can do is delivered only by evidence of it working on a running stack:",
     "an HTTP request and its response, the command and its console output, screenshots.",
     "A line shown by test-runner output alone is not-yet: tests are assurance, not proof. The exception is a line",
-    "about the tests themselves (a flaky test fixed, a mutation score, coverage at a number), which its tests show.",
+    "about the tests themselves (a flaky test fixed, a mutation score, coverage at a number), or a claim that something",
+    "is unchanged, which the tests that pin it show.",
     "Judge this part only. A deferral to a later part counts only when the ask, a done-when line or a recorded decision",
     "below makes it. A deferral stated only in this part's own evidence is still a finding.",
     "",
@@ -5080,13 +5081,13 @@ ${r.stderr}`;
     return { status: "findings", findings: fails };
   return { status: "unchecked", findings: [`bun test exited ${r.code} with no (fail) line`, ...lines2.slice(-5)] };
 };
-var RUNNER = new RegExp(String.raw`^(?:(?:(?:yarn|pnpm|bun)\s+(?:run\s+)?)?(?:pytest|py\.test|jest|vitest|mocha|jasmine|karma|ava|rspec|phpunit|unittest|nose2?|tox|nox|ctest)(?=\s|$)` + String.raw`|(?:playwright|cypress|go|cargo|bun|deno|dotnet|mvn|gradle|\./gradlew|gradlew|swift|mix|npm|yarn|pnpm|make|just|rake)\s+(?:run\s+)?tests?(?=\s|$|:)` + String.raw`|(?:python3?\s+)?(?:\S*\/)?test_\w+\.py(?=\s|$)` + String.raw`|(?:tsc|eslint|biome|prettier|ruff|mypy|pyright|gitleaks|trufflehog|semgrep|bandit|stryker|mutmut|mutant)(?=\s|$)` + String.raw`|(?:npm|bun|pnpm|yarn|make|just)\s+(?:run\s+)?(?:lint|typecheck|type-check|check|format|coverage|audit)(?=\s|$|:)` + String.raw`|go\s+vet(?=\s|$)|golangci-lint(?=\s|$)|cargo\s+(?:clippy|fmt|audit)(?=\s|$)|coverage(?=\s|$)|pip-audit(?=\s|$))`, "i");
+var RUNNER = new RegExp(String.raw`^(?:(?:(?:yarn|pnpm|bun)\s+(?:run\s+)?)?(?:pytest|py\.test|jest|vitest|mocha|jasmine|karma|ava|rspec|phpunit|unittest|nose2?|tox|nox|ctest)(?=\s|$)` + String.raw`|(?:playwright|cypress|go|cargo|bun|deno|dotnet|mvn|gradle|\./gradlew|gradlew|swift|mix|npm|yarn|pnpm|make|just|rake)\s+(?:run\s+)?tests?(?=\s|$|:)` + String.raw`|(?:python3?\s+)?(?:\S*\/)?test_\w+\.py(?=\s|$)|(?:bin\/)?rails\s+test(?=\s|$)|node\s+--test(?=\s|$)` + String.raw`|php\s+artisan\s+test(?=\s|$)|(?:flutter|dart)\s+test(?=\s|$)` + String.raw`|(?:tsc|eslint|biome|prettier|ruff|mypy|pyright|gitleaks|trufflehog|semgrep|bandit|stryker|mutmut|mutant)(?=\s|$)` + String.raw`|(?:npm|bun|pnpm|yarn|make|just)\s+(?:run\s+)?(?:lint|typecheck|type-check|check|format|coverage|audit)(?=\s|$|:)` + String.raw`|go\s+vet(?=\s|$)|golangci-lint(?=\s|$)|cargo\s+(?:clippy|fmt|audit)(?=\s|$)|coverage(?=\s|$)|pip-audit(?=\s|$))`, "i");
 var PLUMBING = /^(?:cd|tail|head|tee|grep|cat|echo|ls|sort|wc|sed|awk|true|export|source|set)(?=\s|$)/;
 var LAUNCHER = /^(?:(?:\w+=\S*|time|env|sudo|nohup)\s+)*(?:(?:npx|bunx|uvx|(?:pnpm|npm)\s+exec|(?:uv|poetry|pipenv)\s+run|bundle\s+exec|python3?\s+-m)\s+)?/;
-var COMMAND = /^(?:\$ (.*)|((?:curl|wget|http|https|httpie|xh)\s.*))$/gm;
+var COMMAND = /^[ \t]*(?:\$ (.*)|((?:curl|wget|http|https|httpie|xh)\s.*))$/gm;
 var IMAGE = /!\[[^\]\n]*\]\(\s*https?:\/\/|<img\s[^>]*src=["']https?:\/\//i;
 var IMAGE_FILE = /\.(?:png|jpe?g|gif|webp|svg)(?:[?#]\S*)?$/i;
-var HTTP_RESPONSE = /^HTTP\/[\d.]+ \d{3}\b/m;
+var HTTP_RESPONSE = /^[ \t]*HTTP\/[\d.]+ \d{3}\b/m;
 var TEST_OUTPUT = /^[ \t=]*\d+ (?:passed|passing|pass)\b|^Ran \d+ tests?\b|^test result: |^(?:PASS|FAIL)\s+\S+\.(?:test|spec)\.\w+|^Tests?:?\s+\d+ passed|^ok\s+\S+\s+[\d.]+m?s\b/im;
 var CI_RUN = /^\s*https?:\/\/\S+\/(?:actions\/runs|jobs?|builds?|pipelines)\/\d+\S*\s*$/;
 function proofOf(text3, address = "") {
@@ -5106,11 +5107,11 @@ function commands(text3) {
   let open = false;
   text3.split(`
 `).forEach((line, i, lines2) => {
-    if (!line.startsWith("```"))
+    if (!line.trimStart().startsWith("```"))
       return;
     open = !open;
-    const first = lines2[i + 1];
-    if (open && first !== undefined && !first.startsWith("```") && !first.startsWith("$ ") && !TEST_OUTPUT.test(first) && !/^[ \t=]*(?:=+|-+)\s|^\s*\d+\s+\w+\s*$/.test(first))
+    const first = lines2[i + 1]?.trim();
+    if (open && first && !first.startsWith("```") && !first.startsWith("$ ") && !TEST_OUTPUT.test(first) && !/^[ \t=]*(?:=+|-+)\s|^\s*\d+\s+\w+\s*$/.test(first))
       out.push(first);
   });
   return out;
