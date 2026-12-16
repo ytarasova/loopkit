@@ -63,7 +63,7 @@ SPAN = re.compile(r"`[^`\n]+`")
 TEST_COMMAND = re.compile(
     r"\b(?:pytest|py\.test|jest|vitest|mocha|jasmine|karma|ava|rspec|phpunit|unittest|nose2?|tox|nox|ctest)\b"
     r"|\b(?:playwright|cypress|go|cargo|bun|deno|dotnet|mvn|gradle|gradlew|swift|mix|npm|yarn|pnpm|make|just|rake|bundle exec rake)"
-    r"\s+(?:run\s+)?(?:\S*:)?tests?\b|\btest_\w+\.py\b|\.(?:test|spec)\.[cm]?[jt]sx?\b", re.I)
+    r"\s+(?:run\s+)?(?:tests?|test:(?:unit|e2e|integration))(?=\s|$)|\btest_\w+\.py\b|\.(?:test|spec)\.[cm]?[jt]sx?\b", re.I)
 TEST_OUTPUT = re.compile(
     r"^[ \t=]*\d+ (?:passed|passing|pass)\b|^Ran \d+ tests?\b|^test result: |^(?:PASS|FAIL)\s+\S|^Tests?:?\s+\d+ passed"
     r"|^ok\s+\S+\s+[\d.]+m?s\b", re.M | re.I)

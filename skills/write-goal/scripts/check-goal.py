@@ -77,9 +77,12 @@ CORE_RULES = {
 PROVES = r"\bProves\s+(UC\d+(?:\s*(?:,\s*(?:and\s+)?|and|&)\s*UC\d+)*)"
 UNIT = r"(s|sec|mins?|minutes?|m|h|hrs?|hours?|d|days?)\b"
 # An issue key, "PTL-191", that is not a standard's name or the kit's own ids.
-TICKET = re.compile(r"(?<![\w-])((?!(?:UTF|SHA|ISO|RFC|TLS|CVE|HTTP|IEEE|ECMA|UC|G)-)[A-Z][A-Z0-9]{1,9}-\d+)\b")
-# PTL-191 "title", PTL-191 (title), PTL-191: title, or a link's slug (.../PTL-191/tracking-pages)
-TITLED = re.compile(r"""\]?\s?(?:"|\(|: |\u201c)\S|[/-][a-z]""")
+# An issue key, "PTL-191": letters only before the dash, so K8S-1 and MD5-1 are not keys, and not a standard's name.
+TICKET = re.compile(r"(?<![\w-])((?!(?:UTF|SHA|AES|RSA|ISO|RFC|TLS|SSL|CVE|HTTP|IEEE|ECMA|ES|PEP|PR|US|COVID|UC|G)-)[A-Z]{2,10}-\d+)\b(?!-)")
+# PTL-191 "title", PTL-191 (title), PTL-191: title, **PTL-191** "title", [PTL-191](url) (title)
+TITLED = re.compile(r"""[*\]]{0,2}\s?(?:"|\(|: |\u201c)\S""")
+SLUG = re.compile(r"https?://\S*?/([A-Z]{2,10}-\d+)/[a-z]")  # a link whose slug titles it: .../PTL-191/tracking-pages
+HIDDEN = re.compile(r"^```.*?^```|`[^`\n]+`|\]\([^)\s]*\)|https?://\S+", re.M | re.S)  # code, output and links are not prose
 GROWS = 80_000  # bytes: past this a file is history, not state
 PLAN_PARTS = [
     "**Measured facts",
@@ -144,9 +147,10 @@ def check(goal: str, master: str, prog: str, cfg: dict, evidence: str = "") -> t
         if cfg["ban_em_dash"] and EM_DASH in body:
             fails.append(f"{name} has {body.count(EM_DASH)} em-dash(es)")
         if new:  # the reader sees what the ticket is, never a bare id to look up
-            seen = set()
-            for m in TICKET.finditer(body):
-                if m.group(1) not in seen and not TITLED.match(body, m.end()):
+            seen = set(SLUG.findall(body))
+            prose = HIDDEN.sub(lambda m: "]" if m.group().startswith("]") else " ", body)
+            for m in TICKET.finditer(prose):
+                if m.group(1) not in seen and not TITLED.match(prose, m.end()):
                     t = m.group(1)
                     fails.append(f'{name}: {t} is named without its title (at its first mention: {t} "<title>", {t}: <title> or {t} (<title>))')
                 seen.add(m.group(1))
@@ -170,8 +174,10 @@ def check(goal: str, master: str, prog: str, cfg: dict, evidence: str = "") -> t
             if not re.search(rf"{re.escape(cfg['plans_dir'])}/\S+-{kind}\.md", goal):
                 fails.append(f"goal does not name the {kind} file")
 
-    grant = re.search(r"\b(?:Granted|Authority)[^:\n]{0,40}:\s*(.*?)(?:\.(?=\s|$)|\n)", goal)
-    if new and grant and re.search(r"\bmerg", grant.group(1), re.I) and not re.match(r"none\b", grant.group(1), re.I):
+    grant = re.search(r"\b(?:Granted|Authority)[^:\n]{0,40}:\s*(.*?)(?:\.(?=\s+[A-Z]|\s*$)|\n)", goal)
+    # A clause that names merging only to withhold it ("never merge", "no merging", "merge conflicts") grants none.
+    granted = grant and re.sub(r"\b(?:never|not|no)\s+(?:\w+\s+){0,2}?merg\w*|\bmerge\s+conflicts?\b", "", grant.group(1), flags=re.I)
+    if new and granted and re.search(r"\bmerg", granted, re.I) and not re.match(r"none\b", granted, re.I):
         if not re.search(r"`[^`\n]*\bmerge\b[^`\n]*`", grant.group(1)):
             fails.append("a merge grant names its command (`gh pr merge --squash --admin`, a merge train's), in the owner's "
                          "terms: a run refuses a merge the goal names only by a process")
@@ -287,7 +293,7 @@ def check(goal: str, master: str, prog: str, cfg: dict, evidence: str = "") -> t
     if prog:
         psecs = sections(prog)
         tracking = re.search(r"^(?:\*\*)?Tracking:(?:\*\*)? https://\S+(.*)$", prog.split("\n## ", 1)[0], re.M)
-        eta = tracking and re.fullmatch(r"\s+ETA: (\d{4}-\d\d-\d\d \d\d:\d\d) ([A-Za-z][\w+:-]{0,9})\s*", tracking.group(1))
+        eta = tracking and re.fullmatch(r"\s+ETA: (\d{4}-\d\d-\d\d \d\d:\d\d) ([A-Za-z+-][\w+:-]{0,9})\s*", tracking.group(1))
         if not tracking:
             fails.append('progress file has no tracking page: a "Tracking: https://... ETA: YYYY-MM-DD HH:MM <zone>" line above '
                          "its first section, the page the goal publishes at its first push and republishes at every push "
@@ -295,7 +301,7 @@ def check(goal: str, master: str, prog: str, cfg: dict, evidence: str = "") -> t
         elif not eta:
             fails.append('the Tracking line has no ETA: end it "ETA: YYYY-MM-DD HH:MM <zone>", the run\'s finish from measured '
                          "durations in the owner's local time and zone (date +%Z), restated at every republish")
-        elif re.fullmatch(r"(?:UTC|GMT|Z)(?:[+-]0+(?::?00)?)?", eta.group(2), re.I):
+        elif re.fullmatch(r"(?:UTC|GMT|Z)(?:[+-]0+(?::?00)?)?", eta.group(2), re.I) and eta.group(2) not in time.tzname:
             fails.append(f"the ETA is in UTC ({eta.group(1)} {eta.group(2)}): the owner reads it in their local time, "
                          "labelled with its zone as date +%Z prints it on their machine")
         stamp_at = r"(\d{4}-\d\d-\d\d \d\d:\d\d)(?::\d\d)? UTC"

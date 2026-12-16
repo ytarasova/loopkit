@@ -450,6 +450,8 @@ def templates_test() -> None:
 
 
 def main() -> None:
+    os.environ["TZ"] = "America/New_York"  # the owner's zone, wherever the suite runs: a UTC runner is a UTC owner
+    __import__("time").tzset()
     templates_test()
     with tempfile.TemporaryDirectory() as repo:
         subprocess.run(["git", "init", "-q", repo], check=True)
@@ -524,8 +526,14 @@ def main() -> None:
         assert "Tracking line has no ETA" in check(progress=pp.replace(f"09:00 {zone}", "09:00", 1))
         for utc in ("UTC", "GMT", "Z"):
             assert "ETA is in UTC" in check(progress=pp.replace(f"09:00 {zone}", f"09:00 {utc}", 1)), utc
+        check(progress=pp.replace(f"09:00 {zone}", "09:00 UTC", 1))
+        on_utc = subprocess.run([sys.executable, os.path.join(HERE, "check-goal.py"), "t"], cwd=repo, capture_output=True,
+                                text=True, env={**os.environ, "TZ": "UTC"}).stdout
+        assert "ETA is in UTC" not in on_utc, on_utc  # an owner whose machine is on UTC reads UTC
         assert f"ETA (2020-01-01 09:00 {zone}) is before the Now line" in check(progress=pp.replace("ETA: 2999-01-01", "ETA: 2020-01-01", 1))
         assert "before the Now line" not in check(progress=pp.replace(f"ETA: 2999-01-01 09:00 {zone}", "ETA: 2020-01-01 09:00 XYZ", 1))
+        for offset in ("-03", "+04", "+0530"):  # what date +%Z prints in Sao Paulo, Dubai, a custom zone
+            assert "ETA" not in check(progress=pp.replace(f"09:00 {zone}", f"09:00 {offset}", 1)), offset
         assert "ETA" not in check(), check()
         # Kit 0.14.4 rules, for goals started on it: a ticket id carries its title, evidence has no em-dash,
         # no file grows forever, a merge grant names its command.
@@ -534,6 +542,13 @@ def main() -> None:
                        "https://linear.app/x/issue/PTL-191/tracking-pages", "SHA-256 and UTF-8"):
             assert "without its title" not in check(progress=pp.replace("- Nothing yet.", f"- {titled}" + (", then PTL-191 again" if "PTL" in titled else ""))), titled
         assert "without its title" not in check(master=old_kit, progress=pp.replace("- Nothing yet.", "- PTL-191 needs a ruling"))
+        for not_ticket in ("ES-2015, PR-12, K8S-1, AES-256, P95-500, H2-2, MD5-1, COVID-19, ARM64-8, US-1 and SHA-256",
+                           "`PTL-9` in code", "output:\n\n```\nPTL-9 in output\n```", "see https://x.atlassian.net/browse/PTL-9 now"):
+            said = check(progress=pp.replace("- Nothing yet.", f"- {not_ticket}"))
+            assert "without its title" not in said, (not_ticket, said)
+        for titled in ('**PTL-191** "Tracking pages"', "[PTL-191](https://linear.app/x/issue/PTL-191) (Tracking pages)"):
+            assert "without its title" not in check(progress=pp.replace("- Nothing yet.", f"- {titled}")), titled
+        assert "PTL-191 is named without" in check(progress=pp.replace("- Nothing yet.", '- `PTL-191` in code, then PTL-191 bare'))
         big = pp.replace("## Log\n", "## Log\n" + "- 2026-01-01 09:00 UTC: an old line of history\n" * 2000, 1)
         assert "FAIL: progress file is" in check(progress=big) and "keeps current state" in check(progress=big)
         assert "FAIL: progress file is" not in check(master=old_kit, progress=big)  # a warning on an older kit
@@ -547,6 +562,10 @@ def main() -> None:
         assert "merge grant" not in check(goal=grant.replace("once its checks", "with `gh pr merge --squash --admin` once its checks"))
         assert "merge grant" not in check(goal=texts["goal"].replace("Granted: filled", "Granted: none, Sam merges"))
         assert "merge grant" not in check(goal=grant, master=old_kit)
+        for not_a_merge in ("Granted: push and resolve merge conflicts; never merge.", "Granted: no merging, opening PRs only."):
+            assert "merge grant" not in check(goal=texts["goal"].replace("Granted: filled.", not_a_merge)), not_a_merge
+        eg = texts["goal"].replace("Granted: filled.", "Granted: merge, e.g. `gh pr merge --squash` once green.")
+        assert "merge grant" not in check(goal=eg), check(goal=eg)
         flight = lambda item: check(progress=pp.replace("- Nothing.", item))
         assert "does not end with its time left" in flight("- Plan 1 step 1, sonnet, wt-1")
         assert "does not end with its time left" in flight("- Plan 1 step 1, branch feat/2d-chart, sonnet")
@@ -660,6 +679,8 @@ def main() -> None:
                 said = cpr.problems(good.replace(live, "```\n" + run_ + "\n```"), [], {}, ["tests", "lint"], {"UC1": kind} if kind else {})
                 assert any("only by test-runner output" in x for x in said), (kind, run_, said)
         for real in (live, "```\n$ ark export --report 7\nwrote report-7.csv (3 rows)\n```",
+                     "```\n$ make test-db-seed\nseeded 3 reports\n$ just test-api\nGET /export 200\n```",
+                     "```\n$ pnpm run test:live\nGET /export 200 a,b\n```",
                      "```\n$ make tests\n12 passed\n$ ./bin/export --report 7\nwrote report-7.csv\n```"):
             assert pr(good.replace(live, real)).strip() == "ok", (real, pr(good.replace(live, real)))
         shots = "![lands](https://x.y/1.png)\n![exported](https://x.y/2.png)"
