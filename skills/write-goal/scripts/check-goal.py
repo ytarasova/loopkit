@@ -40,6 +40,12 @@ Fails (exit 1) on what would break or mislead the run; warns on what a person sh
   kit 0.14.4  for a goal whose master plan says "Kit: 0.14.4" or later: each ticket id (PTL-191) carries its title at
               its first mention in each file; evidence files have no em-dash; a Granted or Authority clause that
               grants merging names its command in backticks; the lessons file stays under 80 KB
+  kit 0.14.5  for a goal whose master plan says "Kit: 0.14.5" or later: the goal carries "ladder"; each plan step names
+              "Lands: main", "Lands: set <name>: <reason>" or "Lands: plan PR: <reason>", and none on opus or fable
+              unless its reason names design, review, diagnosis or orchestration; a ticked step names
+              "landed: main|set <name>|plan PR", never above its plan's rung, and a lower one only with a
+              "Ruling:" line naming "Plan N step M"; its evidence file passes check-pr.py --closed (Live and Signal
+              reading); with a "tracker" setting, the master plan has an "Issue: <ID-123> <title>" line
   repo        .superpowers/ is git-ignored when it exists; on a branch other than main, no kit file
               (CONSTITUTION.md, .claude/, the lessons file) changes unless the master plan says it touches one
 Settings: .claude/loopkit.json (see the write-goal skill).
@@ -70,7 +76,7 @@ CORE_RULES = {
     "after a compaction": "the goal and the progress file are re-read after a compaction",
     "In flight": "a dispatch or unsafe step is recorded before it runs",
     "Waiting on": "a human step is recorded, pushed and ends the run",
-    "stacked PRs": "plans ship as stacked PRs, one per plan",
+    "ladder": "each step lands as the smallest unit main can hold (the delivery ladder)",
     "check-pr.py": "every changeset carries its complete evidence, checked",
 }
 # "Proves UC1, UC2 and UC3": the ids right after "Proves", and nothing after the first other word ("supports UC4").
@@ -84,6 +90,7 @@ TITLED = re.compile(r"""[*\]]{0,2}\s?(?:"|\(|: |\u201c)\S""")
 SLUG = re.compile(r"https?://\S*?/([A-Z]{2,10}-\d+)/[a-z]")  # a link whose slug titles it: .../PTL-191/tracking-pages
 HIDDEN = re.compile(r"^```.*?^```|`[^`\n]+`|\]\([^)\s]*\)|https?://\S+", re.M | re.S)  # code, output and links are not prose
 GROWS = 80_000  # bytes: past this a file is history, not state
+RUNGS = {"mai": 1, "set": 2, "pla": 3}  # the delivery ladder: main, a merge set, one plan PR (by their first three letters)
 PLAN_PARTS = [
     "**Measured facts",
     "**Steps**",
@@ -120,6 +127,7 @@ def check(goal: str, master: str, prog: str, cfg: dict, evidence: str = "") -> t
     warns: list[str] = []
     owner = check_pr.owner_rules(master)  # a goal started before 0.14 finishes on its own kit's rules
     new = check_pr.owner_rules(master, check_pr.LIVE)  # and one started before 0.14.4 on those
+    ladder = check_pr.owner_rules(master, check_pr.LADDER)  # and one started before 0.14.5 on those
     if master and not owner:
         warns.append('the master plan has no "Kit: <version>" line, so this goal started before kit 0.14: '
                      "the Owner read and the watch are not checked")
@@ -168,6 +176,8 @@ def check(goal: str, master: str, prog: str, cfg: dict, evidence: str = "") -> t
         for needle, rule in {**CORE_RULES, **cfg["goal_rules"]}.items():
             # Section names are matched as written: "in flight" also means a CI run in progress.
             exact = needle in ("In flight", "Waiting on")
+            if needle == "ladder" and not ladder and "stacked prs" in goal.lower():
+                continue  # a goal on a kit before 0.14.5 may carry either
             if (needle not in goal) if exact else (needle.lower() not in goal.lower()):
                 fails.append(f'goal lost a rule: {rule} (no "{needle}")')
         for kind in ("master", "progress"):
@@ -192,6 +202,7 @@ def check(goal: str, master: str, prog: str, cfg: dict, evidence: str = "") -> t
 
     cases: list[str] = []
     step_proves: dict[tuple[str, str], set[str]] = {}
+    lands: dict[tuple[str, str], tuple[int, str]] = {}  # (plan, step) -> the rung its Lands line plans, and its name
     if master:
         for s in ("Asks", "Use cases", "Models", "Order", "Decisions, answered"):
             if s not in secs:
@@ -232,6 +243,20 @@ def check(goal: str, master: str, prog: str, cfg: dict, evidence: str = "") -> t
                 claim = re.search(PROVES, line)
                 if n and claim:
                     step_proves[(n.group(1), m)] = set(re.findall(r"\bUC\d+\b", claim.group(1)))
+                if ladder and n:
+                    land = re.search(r"\bLands: (main\b|set [\w.-]+\b|plan PR\b)(?::[ \t]*(\S))?", line)
+                    if not land:
+                        fails.append(f'"{head}" step {m} has no landing ("Lands: main", "Lands: set <name>: <reason>" or "Lands: plan PR: <reason>")')
+                    else:
+                        lands[(n.group(1), m)] = RUNGS[land.group(1)[:3]], land.group(1)
+                        if land.group(1) != "main" and not land.group(2):
+                            fails.append(f'"{head}" step {m} landing has no reason: a set or a plan PR says why a PR to main cannot hold it')
+                    big = re.search(r"\bModel:\s*(opus|fable)\b([^.]*)", line, re.I)
+                    if big and not re.search(r"\b(design|review|diagnos\w*|orchestrat\w*)", big.group(2), re.I):
+                        fails.append(f'"{head}" step {m} is on {big.group(1).lower()} and names no design, review, diagnosis or orchestration: '
+                                     "a step that writes code runs on sonnet, or haiku for mechanical work")
+        if ladder and "tracker" in cfg and not re.search(r"^Issue: [A-Z][A-Z0-9]{1,9}-\d+\b[: \t]+\S", master, re.M):
+            fails.append('master plan has no "Issue: <ID-123> <title>" line: the parent issue this goal tracks, with its title')
         claims = re.findall(PROVES, "\n".join(plans.values()))
         proven = set(re.findall(r"\bUC\d+\b", "\n".join(claims)))
         for uc in cases:
@@ -396,7 +421,22 @@ def check(goal: str, master: str, prog: str, cfg: dict, evidence: str = "") -> t
                 elif not os.path.isfile(path):
                     fails.append(f"ticked step's evidence file does not exist: {path}")
                 else:
-                    shown = check_pr.use_cases(check_pr.section(proven(path), "Evidence"))
+                    body = proven(path)
+                    if ladder:  # a step closes on its deployed sha and its signal's reading
+                        shut, notes = check_pr.closed(body)
+                        fails.extend(f"{path}: {p}" for p in shut)
+                        warns.extend(f"{path}: {p}" for p in notes)
+                        landed = re.search(r"\blanded: (main\b|set [\w.-]+\b|plan PR\b)", line)
+                        plan = lands.get((step.group(1), step.group(2)))
+                        at = f"Plan {step.group(1)} step {step.group(2)}"
+                        if not landed:
+                            fails.append(f'ticked step names no landed rung ("landed: main", "landed: set <name>" or "landed: plan PR"): {line[:60]}')
+                        elif plan and RUNGS[landed.group(1)[:3]] < plan[0]:
+                            fails.append(f"{at} landed on {landed.group(1)}, up the ladder from its plan ({plan[1]}): a step only moves down it, to a bigger unit")
+                        elif plan and RUNGS[landed.group(1)[:3]] > plan[0] and not re.search(rf"Ruling:.*\b{at}\b", prog):
+                            fails.append(f"{at} landed on {landed.group(1)} but the plan says {plan[1]}: the landed rung differs from the plan, "
+                                         f'so a "Ruling: {at} ..." line is needed')
+                    shown = check_pr.use_cases(check_pr.section(body, "Evidence"))
                     fails.extend(f"{path} has no \"### {uc}\": Plan {step.group(1)} step {step.group(2)} proves it, "
                                  f"so \"Supports {uc}\" does not stand in for its proof"
                                  for uc in sorted(step_proves.get((step.group(1), step.group(2)), ())) if uc not in shown)

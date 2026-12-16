@@ -1,0 +1,8 @@
+Traceback (most recent call last):
+  File "<string>", line 4, in <module>
+    import test_goal_kit as t; t.closed_test(); print('PASS closed_test')
+                               ~~~~~~~~~~~~~^^
+  File "/Users/ytarasova/Projects/loopkit.worktrees/kit/0.14.5-ladder/skills/write-goal/scripts/test_goal_kit.py", line 582, in closed_test
+    assert shut("\nLive: abc1234\nSignal reading: 99.9% over 1 h\n").strip() == "ok"
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError

@@ -1,0 +1,76 @@
+Traceback (most recent call last):
+  File "<string>", line 4, in <module>
+    import test_goal_kit as t; t.ladder_lands_test(); print('PASS ladder_lands_test')
+                               ~~~~~~~~~~~~~~~~~~~^^
+  File "/Users/ytarasova/Projects/loopkit.worktrees/kit/0.14.5-ladder/skills/write-goal/scripts/test_goal_kit.py", line 524, in ladder_lands_test
+    assert "Lands: main." in m, m
+           ^^^^^^^^^^^^^^^^^^^
+AssertionError: # T: master plan
+
+Written 2026-12-16 22:51 UTC. Kit: 0.14.5. Ends at: pr. Spec: filled.
+State lives in [2026-01-01-t-progress.md](2026-01-01-t-progress.md); the goal text is
+[2026-01-01-t-goal.md](2026-01-01-t-goal.md). Baselines below were read at the time above. A fact not read from its
+source is marked `(unconfirmed)`, and a step reads it before anything depends on it.
+
+## Asks
+
+Everything the owner asked for, in their words, numbered, each mapped to the use cases that prove it. An ask stated in chat goes
+here the same turn. An ask is built and proven, or dropped by the owner by name and date; never parked.
+
+| Ask | The owner's words | Proven by |
+| --- | --- | --- |
+| A1 | filled | UC1 |
+
+## Use cases
+
+What a person or system can do when the goal is done, failure cases included. They are the spine of the evidence: every step
+names the use cases it proves, and every changeset's evidence is told by them.
+
+| UC | Who does what, and what they end up with | Surface (ui, service, cli) |
+| --- | --- | --- |
+| UC1 | filled | filled |
+
+## Models
+
+Orchestrator: Opus 5.5, because filled. Each step below names its
+subagent's model (haiku, sonnet or opus) and why; reviewers run on at least that model.
+
+## Order
+
+| # | Plan | Delivers | Deletes | Touches |
+| --- | --- | --- | --- | --- |
+| 1 | filled | filled | filled | filled |
+
+Each plan is one PR, stacked on the plan it needs (plan 1 on main); plans that need nothing from each other share a base and run side by side. filled
+
+## Decisions, answered
+
+An unanswered decision stops the run. An answer longer than a row is a decision doc, linked here.
+
+| Decision | Answer the run uses |
+| --- | --- |
+| filled | filled |
+
+## Plan 1: filled
+
+**Measured facts (each with its source and when it was read, from `date -u`)**
+
+- filled
+- filled
+
+**Steps**
+
+1. filled Proves UC1. Model: sonnet, a specified function.
+
+**Gates**
+
+- **G1 filled.** filled within 10 min of the deploy. Baseline: 404 at 09:10. Source: filled.
+
+**Failures.** filled
+
+**Coverage.** filled
+
+**Rollback.** filled
+
+**Human steps.** filled
+

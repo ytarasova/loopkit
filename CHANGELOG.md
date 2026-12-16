@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.14.5
+
+The owner's feedback on how work lands (PTL-192 "loopkit 0.14.5: the delivery ladder"). A goal finishes on its own kit's
+rules, so every check below holds goals whose master plan says `Kit: 0.14.5` or later; a goal on an earlier kit may carry
+the old "stacked PRs" needle in its goal text. The owner: "a lot of small merge commits when possible, then fall back to
+merge sets in GitHub, and if that is not possible, then one big PR", and "okay, each merge follows loopkit? evidence,
+proof of work, go live, signal verification etc?".
+
+| Change | Where |
+| --- | --- |
+| The delivery ladder replaces "stacked PRs, one per plan": each step lands as the smallest unit main can hold, its own PR to main (rung 1, the default), else a merge set landed together (rung 2), else one plan PR (rung 3), and rungs 2 and 3 carry their reason. `land-stack.py` still lands rung 2 and 3 stacks. | SKILL.md, the goal and master templates, constitution §VII.7, adopt |
+| C1: the goal text carries "ladder" (a goal on an earlier kit may carry "stacked PRs" instead). | `check-goal.py` |
+| C2: every master plan step carries `Lands: main`, `Lands: set <name>: <reason>` or `Lands: plan PR: <reason>`; none, or a set or plan PR with no reason, fails. | `check-goal.py`, `master.md` |
+| C3: a ticked step names `landed: main\|set <name>\|plan PR`; one missing, one above the plan's rung, and one that differs with no `Ruling: ... Plan N step M` line fail. A step only moves down the ladder, by a ruling. | `check-goal.py`, `progress.md` |
+| C4: a step closes only with its deployed sha and its signal read over its window. `check-pr.py --closed` wants `Live: <7 to 40 hex>` and `Signal reading: <text with a number>` (or `not-applicable: <why>`, printed as a note so a reviewer sees it); `check-goal.py` runs it on every ticked step's evidence file. A step waiting on its signal does not hold the next step. | `check-pr.py`, `check-goal.py` |
+| C5: a command line chaining a runner with a non-runner (`make test && curl ...`, `pytest; ./bin/x`, `pytest \| tee out`) is a live run; only a line whose every segment is a runner is a test run. | `check-pr.py` |
+| C6: a fenced block with no `$ ` line whose first line is a runner (`pytest -q`, then `3 passed`) is a test run. | `check-pr.py` |
+| C7: a markdown link or a bare https URL ending in .png, .jpg, .jpeg, .gif or .webp counts as a screenshot. | `check-pr.py` |
+| C8: code-writing steps run on sonnet, or haiku for mechanical work; opus or fable only for orchestration, design, diagnosis and review. A build step failing twice goes back to its design, then is rebuilt on sonnet, never up to opus. `check-goal.py` fails a step on opus or fable that names none of those. The owner: "can we make sure we don't use opus models for actual buildin". | `check-goal.py`, `models.md`, SKILL.md, goal templates |
+| C9: a repo with a `tracker` setting gets an `Issue: <ID-123> <title>` line in each master plan, and `check-goal.py` fails one without it. A goal tracks one parent issue, files sub-issues of a named parent, puts follow-ups into the plan first, labels issues worked this week, takes work on the repo's own tooling and process to the maintenance track, and writes to the tracker through the hand-off the repo names. New setting `tracker` (`parents`, `week_label`, `handoff`, `maintenance_track`), asked by `adopt`. | `config.py`, `master.md`, `brief.md`, SKILL.md, constitution §VII.8 |
+| Review and run rules: sequence steps 6 to 8 start together on one head with one fix batch (a risky path keeps correctness before quality); a second finding of one class changes the check, a third open round sends the step back to planning; a worker silent 10 minutes (no commit, no file change, no process) is replaced; a red on main is fixed first as its own PR ahead of the run's steps; a rung 1 step opens its PR to main when its sequence passes, its body its evidence file. | SKILL.md, `subagents.md` |
+| Setup publishes the tracking page and fills its link and ETA in step 2, before step 3's check; `brief.md` carries the line that starts the goal. | SKILL.md, `brief.md` |
+
 ## 0.14.4
 
 The owner's feedback on two goals running on 0.14.3 (PTL-191 "loopkit 0.14.4: every goal publishes a tracking page with

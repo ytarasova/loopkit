@@ -22,9 +22,10 @@ deadline on every run it starts, in the test and under `timeout`, since a
 runner can hang on a signal it handles without exiting.
 
 **A silent subagent is stalled, not busy.** Read each dispatched subagent's
-transcript as it runs. After 15 minutes with no tool call, stop it with the
-harness's own stop (`TaskStop`) and confirm it stopped, commit its tree as
-wip, and dispatch the replacement from there. A subagent that ended its turn
+transcript as it runs. A worker silent for 10 minutes (no commit, no file
+change, no process) is replaced: stop it with the harness's own stop
+(`TaskStop`) and confirm it stopped, commit its tree as wip, and dispatch the
+replacement from there. A subagent that ended its turn
 while its own background run continues is not finished: stopping that run
 wakes it, and it starts again beside its replacement, in the same worktree.
 

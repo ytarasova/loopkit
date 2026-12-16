@@ -1,0 +1,8 @@
+Traceback (most recent call last):
+  File "<string>", line 4, in <module>
+    import test_goal_kit as t; t.runs_test(); print('PASS runs_test')
+                               ~~~~~~~~~~~^^
+  File "/Users/ytarasova/Projects/loopkit.worktrees/kit/0.14.5-ladder/skills/write-goal/scripts/test_goal_kit.py", line 622, in runs_test
+    assert not cpr.test_run(fence(f"$ {chained}", "200 a,b", "12 passed")), chained
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: make test && curl -s /export

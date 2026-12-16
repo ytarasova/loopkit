@@ -1,0 +1,8 @@
+Traceback (most recent call last):
+  File "<string>", line 4, in <module>
+    import test_goal_kit as t; t.opus_build_test(); print('PASS opus_build_test')
+                               ~~~~~~~~~~~~~~~~~^^
+  File "/Users/ytarasova/Projects/loopkit.worktrees/kit/0.14.5-ladder/skills/write-goal/scripts/test_goal_kit.py", line 668, in opus_build_test
+    assert said in step(built), built
+           ^^^^^^^^^^^^^^^^^^^
+AssertionError: Model: opus, a change across modules.

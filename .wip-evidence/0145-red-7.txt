@@ -1,0 +1,17 @@
+Traceback (most recent call last):
+  File "<string>", line 4, in <module>
+    import test_goal_kit as t; t.issue_test(); print('PASS')
+                               ~~~~~~~~~~~~^^
+  File "/Users/ytarasova/Projects/loopkit.worktrees/kit/0.14.5-ladder/skills/write-goal/scripts/test_goal_kit.py", line 694, in issue_test
+    assert line and re.match(r"Issue: [A-Z]+-\d+\b", line.group(0)), m[:400]
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: # T: master plan
+
+Written 2026-12-16 22:52 UTC. Kit: 0.14.5. Ends at: pr. Spec: filled.
+State lives in [2026-01-01-t-progress.md](2026-01-01-t-progress.md); the goal text is
+[2026-01-01-t-goal.md](2026-01-01-t-goal.md). Baselines below were read at the time above. A fact not read from its
+source is marked `(unconfirmed)`, and a step reads it before anything depends on it.
+
+## Asks
+
+Everything the 

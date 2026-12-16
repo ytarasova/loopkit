@@ -1,7 +1,8 @@
 # Goal brief
 
 What a supervisor sends to start a goal session (write-goal, Starting the run). Fill every blank, then send it as the
-session's first argument, never typed into a running session.
+session's first argument, never typed into a running session. The line that starts the goal is
+`/goal <the goal text>` as that first argument, or a short pointer goal naming the goal file and carrying its `Done means:` line.
 
 You own {{FILL: the ticket id with its title, e.g. PTL-191 "Tracking pages"}} for {{FILL: the owner}}. Your goal file is
 `{{FILL: <plans_dir>/<date>-<slug>-goal.md}}` on `state/{{FILL: slug}}`; read it, the master plan and the progress file beside
@@ -10,6 +11,10 @@ it, then CONSTITUTION.md and CLAUDE.md.
 - The tracking page: before your first push, publish it (claude-artifacts, private to the owner) and write
   `Tracking: <link> ETA: <YYYY-MM-DD HH:MM> <zone>` at the top of the progress file, the ETA in the owner's local time
   (`date +%Z`). Republish it at every push of that file, the ETA restated from measured durations.
+- The tracker, when the repo has one (`tracker` in `.claude/loopkit.json`): the goal tracks the master plan's `Issue:`;
+  issues you file are sub-issues of a named parent, never top level: {{FILL: the parents by kind from `tracker.parents`, e.g. security: ABC-57, or "none"}};
+  follow-ups go into the plan first; issues worked this week carry {{FILL: `tracker.week_label`}}; work on the repo's own tooling and
+  process goes under {{FILL: `tracker.maintenance_parent`}} on {{FILL: `tracker.maintenance_track`}}, never top level, and so do dev-loop, local-test-versus-CI and delivery-wait issues (each may carry a related link to the goal that owns the theme, never sit under it); a tracker write goes through {{FILL: `tracker.handoff`}}.
 - Proof that it works: every use case shown on a running stack, as its user meets it: the curl request and the
   response it got, the CLI command and its console output, UI screenshots at an https URL. Tests are Assurance, never
   a use case's proof; `check-pr.py` refuses a use case proven only by test-runner output.

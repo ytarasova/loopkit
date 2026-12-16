@@ -1,0 +1,46 @@
+killed    C1 ladder needle disabled
+killed    C1 gate: old needle accepted on 0.14.5
+killed    C2 missing Lands not failed
+killed    C2 set/plan reason not required
+killed    C2 rung table: set -> 1
+killed    C2/C8 gate: old kit held
+killed    C3 missing landed not failed
+killed    C3 up the ladder not failed
+killed    C3 down without ruling not failed
+killed    C3 ruling matches another step
+killed    C3 ruling anywhere
+killed    C3/C4 gate: old kit held
+killed    C4 Live sha upper bound
+killed    C4 Live sha lower bound
+killed    C4 Signal reading number not required
+killed    C4 not-applicable empty reason passes
+killed    C4 not-applicable note not printed
+killed    C4 --closed not run
+killed    C4 check-goal ignores closed failures
+killed    C4 check-goal drops notes
+killed    C4 comments not hidden
+killed    C5 no chain split
+killed    C5 pipe not a separator
+killed    C5 semicolon not a separator
+killed    C5 and not a separator
+killed    C6 runner first line ignored
+killed    C6 first non-empty line only
+killed    C7 link/bare url not counted
+killed    C7 image counted twice
+killed    C7 webp dropped
+killed    C7 http accepted
+killed    C8 opus build not failed
+killed    C8 fable not checked
+killed    C8 review not a design word
+killed    C8 diagnosis not a design word
+killed    C8 orchestration not a design word
+killed    C9 Issue line not required
+killed    C9 required without a tracker
+killed    C9 title not required
+killed    C9 gate: old kit held
+killed    C9 Issue line kept without a tracker
+killed    C9 tracker setting unvalidated
+killed    C9 tracker unknown key allowed
+killed    C9 maintenance_parent unchecked
+killed    gate: LADDER kit version
+45 of 45 killed

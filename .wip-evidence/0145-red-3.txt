@@ -1,0 +1,10 @@
+Traceback (most recent call last):
+  File "<string>", line 4, in <module>
+    import test_goal_kit as t; t.ladder_landed_test(); print('PASS ladder_landed_test')
+                               ~~~~~~~~~~~~~~~~~~~~^^
+  File "/Users/ytarasova/Projects/loopkit.worktrees/kit/0.14.5-ladder/skills/write-goal/scripts/test_goal_kit.py", line 547, in ladder_landed_test
+    assert "names no landed rung" in tick(""), tick("")
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: warn: goal is 3133 characters; keep it under 3,000 so a revision has room
+ok
+

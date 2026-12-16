@@ -1,0 +1,2 @@
+goal kit ok
+exit 0

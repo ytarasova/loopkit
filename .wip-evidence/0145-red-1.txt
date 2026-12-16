@@ -1,0 +1,19 @@
+Traceback (most recent call last):
+  File "<string>", line 4, in <module>
+    import test_goal_kit as t; t.ladder_goal_test(); print('PASS ladder_goal_test')
+                               ~~~~~~~~~~~~~~~~~~^^
+  File "/Users/ytarasova/Projects/loopkit.worktrees/kit/0.14.5-ladder/skills/write-goal/scripts/test_goal_kit.py", line 508, in ladder_goal_test
+    assert "ladder" in goal.lower() and "smallest unit main can hold" in goal, goal
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: T. Facts: `docs/plans/2026-01-01-t-master.md`. State: `docs/plans/2026-01-01-t-progress.md` on branch `state/t` in its own worktree, never main or a plan branch. Spec: filled. It ends at stacked PRs open for Sam, or merged bottom up when Granted names merging; nothing is deployed. Read CONSTITUTION.md and CLAUDE.md first; after a compaction, re-read this goal and the progress file. Run the plans in the master plan's Order. Resume from the progress file, `git log`, `git worktree list` and open PRs: never redo a ticked step; check In flight items' real state first.
+
+How work runs: stacked PRs, one per plan, each branch cut from the plan it needs (plan 1 from main) with its PR targeting it; a fix below is merged up. Deletions in their own commit, every commit pushed. This Opus 5.5 session orchestrates; subagents code with `superpowers:subagent-driven-development`, up to 5 at once (overriding its one-implementer rule), each on the model its step names, on files that do not overlap, in its own worktree off the plan branch. `make test`. Each task runs the write-goal sequence, nothing skipped, reviewed by a fresh subagent that did not write it, on at least its model; you rerun the assurance and `check-pr.py`, then merge and tick. A step failing twice moves up one model. A PASS is a claim. Fix causes (§III, §V.2). Every command goes through `make`.
+
+Gates, off each plan branch with its base merged in: `make test`.
+
+Human steps, where the run stops: anything you cannot take back (§VIII.2) that is not Granted; `make test`. Granted: filled. On a human step, finish every plan that does not depend on it, record it under Waiting on as a command Sam can run, push, state it and end; never fake, skip, wait or hand it to another session. A gate failing after three different fixes (§III.4), or a plan where every path is a guess, is sent back, not stopped on. A choice about people or their data found late takes the option that changes least for them, as a ruling under Waiting on (§VIII.4). Decide the rest as `Ruling: <what>; <why>; <cost if wrong>`.
+
+Before each dispatch, write it under In flight and push; after every state change, update the progress file (times only via `progress.py`), push, and republish the tracking page it links. When building shows the plan wrong, revise its unbuilt part as a ruling and go on (send back, write-goal). Open each plan's PR with `make test`; merge one only when Granted names merging or on Sam's word. Every changeset (task, fix, PR) carries its complete evidence (tests, lint; §II.4 to §II.9), written once by whoever produced it and gathered, not rebuilt; showing it is never a human step. End with the evidence report page and one message (write-goal, At the end), linking each page Sam reads at its current version.
+
+Done means: every plan's PR is open (or merged, when Granted), current with its branch and passes `check-pr.py`; `check-goal.py` is ok; G1 hold; or a human step is recorded under Waiting on in the pushed progress file and stated in the last message; or Sam changed the ending, their words recorded under Rulings and the last message says what holds now.
+
