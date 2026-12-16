@@ -102,6 +102,7 @@ export type Ports = {
     now: () => Date;
     actor: Writer;
     readers: Record<string, Reader>;
+    testRun?: (text: string) => boolean;
     connectors: Connector[];
     modules: Module[];
     styles?: Style[];

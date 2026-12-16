@@ -20,6 +20,18 @@ const bunTest: Reader = r => {
   return { status: "unchecked", findings: [`bun test exited ${r.code} with no (fail) line`, ...lines.slice(-5)] };
 };
 
+// A test run is assurance, never proof that a done-when line works: a runner's command, or, with no command, what
+// runners print. Any other "$ " command in the text (a curl, the product's own CLI) is a live run.
+const TEST_COMMAND = new RegExp(String.raw`\b(?:pytest|py\.test|jest|vitest|mocha|jasmine|karma|ava|rspec|phpunit|unittest|nose2?|tox|nox|ctest)\b`
+  + String.raw`|\b(?:playwright|cypress|go|cargo|bun|deno|dotnet|mvn|gradle|gradlew|swift|mix|npm|yarn|pnpm|make|just|rake)\s+(?:run\s+)?(?:\S*:)?tests?\b`
+  + String.raw`|\btest_\w+\.py\b|\.(?:test|spec)\.[cm]?[jt]sx?\b`, "i");
+const TEST_OUTPUT = /^[ \t=]*\d+ (?:passed|passing|pass)\b|^Ran \d+ tests?\b|^test result: |^(?:PASS|FAIL)\s+\S|^Tests?:?\s+\d+ passed|^ok\s+\S+\s+[\d.]+m?s\b/im;
+/** Whether a piece of evidence is only a test run. */
+export function testRunOnly(text: string): boolean {
+  const commands = [...text.matchAll(/^\$ (.*)$/gm)].map(m => m[1]!);
+  return commands.length ? commands.every(c => TEST_COMMAND.test(c)) : TEST_OUTPUT.test(text);
+}
+
 /**
  * Any program: exit 0 is clean; any other code is a finding saying so, with the last lines it printed. Those lines are
  * context, not one failure each (unnamed): a new failure can leave the code and the tail as they were on the base.

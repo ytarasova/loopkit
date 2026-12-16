@@ -1,0 +1,21 @@
+# Goal brief
+
+What a supervisor sends to start a goal session (write-goal, Starting the run). Fill every blank, then send it as the
+session's first argument, never typed into a running session.
+
+You own {{FILL: the ticket id with its title, e.g. PTL-191 "Tracking pages"}} for {{FILL: the owner}}. Your goal file is
+`{{FILL: <plans_dir>/<date>-<slug>-goal.md}}` on `state/{{FILL: slug}}`; read it, the master plan and the progress file beside
+it, then CONSTITUTION.md and CLAUDE.md.
+
+- The tracking page: before your first push, publish it (claude-artifacts, private to the owner) and write
+  `Tracking: <link> ETA: <YYYY-MM-DD HH:MM> <zone>` at the top of the progress file, the ETA in the owner's local time
+  (`date +%Z`). Republish it at every push of that file, the ETA restated from measured durations.
+- Proof that it works: every use case shown on a running stack, as its user meets it: the curl request and the
+  response it got, the CLI command and its console output, UI screenshots at an https URL. Tests are Assurance, never
+  a use case's proof; the model review holds a done-when line not-yet when test-runner output alone shows it.
+- Granted, in the owner's words: {{FILL: each permission with its command, e.g. "merge each PR with `gh pr merge --squash --admin` once its pre-merge checks pass, RFCs included", or "none"}}.
+- A step you refuse or cannot take goes to the owner under Waiting on as a command they can run; never to another
+  session.
+- Before a PR is marked ready or put to review: it does not conflict and no change request is open at its head (`gh pr view <PR> --json mergeable,reviewDecision`).
+- Report in the shape of the report template (write-goal, templates/report.md), and end with the evidence report
+  page and one message (write-goal, At the end).

@@ -92,5 +92,20 @@ flight, the goal check (unavailable until iteration 2) failed a watch more than 
   login notifies nobody.
 - To the owner, "merged" means merged into main. A task combined into its
   plan branch is "in the plan branch".
+- The tracking page's link is in the first message of the run and in the
+  last, beside the evidence report's (`SKILL.md`, The tracking page).
+- Every report takes the shape of `templates/report.md`: two or three lines
+  of summary, then Waiting on, Blocked, In flight and Idle holders. Each
+  decision put to the owner says in one sentence what it is and where it came
+  from, the run's recommendation, and what happens until they answer. Before
+  asking, read their answers in the session, mail and Slack: never ask twice.
+  A ticket id carries its title; no em-dashes.
+- An owner's answer relayed to a run carries their words, quoted, and the
+  option they picked, and nothing that narrows it: "tenant secrets!" is not
+  "one operator tenant's secrets". A gloss goes beside the quote as the
+  relayer's reading, for the run to check against the words.
+- Reading a session's screen: only the transcript's user messages are the
+  owner's words. Text drawn dim in a prompt box is Claude Code's suggestion,
+  never the owner's instruction.
 - An "eta?" is answered with a time, and with what moved it since the last
   answer.

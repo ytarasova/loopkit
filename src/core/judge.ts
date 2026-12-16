@@ -71,6 +71,22 @@ export function verdict(row: Pick<CheckRow, "name" | "run" | "timeoutMs">, r: Pr
   return read(r);
 }
 
+/**
+ * A review as the evidence allows it: with no live run among the evidence (every piece either at a fixed version, a
+ * change and not a run of it, or a test run, as `testRun` tells) and a test run among it, no line is delivered: tests
+ * are assurance, not proof. Each line the model said delivered is not-yet, with an important finding.
+ */
+export function onEvidence<R extends { status: Judgement["status"]; lines: Judgement["lines"]; findings: Finding[] }>(
+  r: R, evidence: { e: Evidence; text: string }[], testRun: (text: string) => boolean): R {
+  const live = evidence.some(({ e, text }) => e.version === undefined && !testRun(text));
+  const tested = evidence.filter(({ text }) => testRun(text)).map(({ e }) => raw(e.address));
+  const delivered = r.lines.filter(l => l.says === "delivered");
+  if (live || !tested.length || !delivered.length) return r;
+  const findings = [...r.findings, ...delivered.map(l => ({ text: `${l.id} rests on test-runner output alone (${tested.join(", ")}): `
+    + "tests are assurance; show it working on a running stack (the curl request and its response, the command and its console output, screenshots)" }))];
+  return { ...r, status: "findings", findings, lines: r.lines.map(l => l.says === "delivered" ? { ...l, says: "not-yet" as const } : l) };
+}
+
 export const same = (a: string[], b: string[]) => a.length === b.length && a.every((x, i) => x === b[i]);
 
 // The evidence text sent to the model, shared by every record of one review.
@@ -98,6 +114,9 @@ export function reviewPrompt(o: Outcome, title: string, decisions: Decision[], e
     "done: a defect, or a claim its evidence does not back. nit: small, worth fixing, does not block. pre-existing: was",
     "already wrong before this part's work and is not caused by it; does not block.",
     "Empty when nothing is wrong. A remote edge case is not a finding; a matter of taste is at most a nit.",
+    "A line about what a person or system can do is delivered only by evidence of it working on a running stack:",
+    "the curl request and its response, the command and its console output, screenshots.",
+    "A line shown by test-runner output alone is not-yet: tests are assurance, not proof.",
     "Judge this part only. A deferral to a later part counts only when the ask, a done-when line or a recorded decision",
     "below makes it. A deferral stated only in this part's own evidence is still a finding.",
     "", `The ask:\n${raw(o.ask)}`, "", "Done-when lines:", ...o.lines.map(l => `${l.id} ${raw(l.text)}`),

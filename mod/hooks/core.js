@@ -1135,6 +1135,15 @@ function verdict(row, r, read) {
     return { status: "unchecked", findings: [`${row.name}: ${r.stderr.trim() || `${row.run[0]}: not found`}`] };
   return read(r);
 }
+function onEvidence(r, evidence, testRun) {
+  const live = evidence.some(({ e, text: text3 }) => e.version === undefined && !testRun(text3));
+  const tested = evidence.filter(({ text: text3 }) => testRun(text3)).map(({ e }) => raw(e.address));
+  const delivered = r.lines.filter((l) => l.says === "delivered");
+  if (live || !tested.length || !delivered.length)
+    return r;
+  const findings2 = [...r.findings, ...delivered.map((l) => ({ text: `${l.id} rests on test-runner output alone (${tested.join(", ")}): ` + "tests are assurance; show it working on a running stack (the curl request and its response, the command and its console output, screenshots)" }))];
+  return { ...r, status: "findings", findings: findings2, lines: r.lines.map((l) => l.says === "delivered" ? { ...l, says: "not-yet" } : l) };
+}
 var same = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
 var REVIEW_CHARS = 120000;
 var ANSWER = [
@@ -1156,6 +1165,9 @@ function reviewPrompt(o, title, decisions, evidence) {
     "done: a defect, or a claim its evidence does not back. nit: small, worth fixing, does not block. pre-existing: was",
     "already wrong before this part's work and is not caused by it; does not block.",
     "Empty when nothing is wrong. A remote edge case is not a finding; a matter of taste is at most a nit.",
+    "A line about what a person or system can do is delivered only by evidence of it working on a running stack:",
+    "the curl request and its response, the command and its console output, screenshots.",
+    "A line shown by test-runner output alone is not-yet: tests are assurance, not proof.",
     "Judge this part only. A deferral to a later part counts only when the ask, a done-when line or a recorded decision",
     "below makes it. A deferral stated only in this part's own evidence is still a finding.",
     "",
@@ -5035,7 +5047,7 @@ ${cutNote(sizes[i], read2[i].length)}` : read2[i],
         const parts2 = partsOf(records, on);
         const decisions = records.filter((r2) => r2.kind === "decision" && [raw(r2.about), ...r2.links].some((x) => parts2.has(x)));
         const a = await ports.model.ask(reviewPrompt(o, raw(title), decisions, texts));
-        const r = readReview(a.text, o);
+        const r = onEvidence(readReview(a.text, o), texts, ports.testRun ?? (() => false));
         v = { ...r, ...a.costUsd !== undefined && { costUsd: a.costUsd } };
       } catch (e) {
         v = unchecked2(e.message);
@@ -5063,6 +5075,12 @@ ${r.stderr}`;
     return { status: "findings", findings: fails };
   return { status: "unchecked", findings: [`bun test exited ${r.code} with no (fail) line`, ...lines2.slice(-5)] };
 };
+var TEST_COMMAND = new RegExp(String.raw`\b(?:pytest|py\.test|jest|vitest|mocha|jasmine|karma|ava|rspec|phpunit|unittest|nose2?|tox|nox|ctest)\b` + String.raw`|\b(?:playwright|cypress|go|cargo|bun|deno|dotnet|mvn|gradle|gradlew|swift|mix|npm|yarn|pnpm|make|just|rake)\s+(?:run\s+)?(?:\S*:)?tests?\b` + String.raw`|\btest_\w+\.py\b|\.(?:test|spec)\.[cm]?[jt]sx?\b`, "i");
+var TEST_OUTPUT = /^[ \t=]*\d+ (?:passed|passing|pass)\b|^Ran \d+ tests?\b|^test result: |^(?:PASS|FAIL)\s+\S|^Tests?:?\s+\d+ passed|^ok\s+\S+\s+[\d.]+m?s\b/im;
+function testRunOnly(text3) {
+  const commands = [...text3.matchAll(/^\$ (.*)$/gm)].map((m) => m[1]);
+  return commands.length ? commands.every((c) => TEST_COMMAND.test(c)) : TEST_OUTPUT.test(text3);
+}
 var exitCode = Object.assign((r) => r.code === 0 ? { status: "clean", findings: [] } : { status: "findings", findings: [`exited ${r.code}`, ...`${r.stdout}
 ${r.stderr}`.split(`
 `).map((l) => l.trim()).filter(Boolean).slice(-5)] }, { unnamed: true });
@@ -5204,6 +5222,7 @@ function registry(proc, runner) {
     styles: STYLES,
     hosts: () => hostsIn(proc),
     deadline,
+    testRun: testRunOnly,
     page: reportPage
   };
 }

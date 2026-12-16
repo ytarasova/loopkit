@@ -12,6 +12,6 @@ export declare function hostsIn(proc: Proc): Promise<Host[]>;
 /** Says a host is in use in this repo, for `doctor` (hostsIn). */
 export declare const registerHost: (proc: Proc, h: Host) => Promise<import("./mod-entry").ProcResult>;
 /** The ports and connectors for a git working folder. `runner` is the connector of the Proc given. */
-export declare function registry(proc: Proc, runner: Connector): Pick<Ports, "store" | "artifacts" | "model" | "connectors" | "modules" | "styles" | "hosts" | "deadline"> & {
+export declare function registry(proc: Proc, runner: Connector): Pick<Ports, "store" | "artifacts" | "model" | "connectors" | "modules" | "styles" | "hosts" | "deadline" | "testRun"> & {
     page: NonNullable<Ports["page"]>;
 };

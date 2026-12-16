@@ -4,6 +4,9 @@ import { runCommand } from "../../src/core/commands";
 import type { Proc, ProcResult } from "../../src/core/ports";
 import { kit, says, unsaid } from "../support/kit";
 import { heard as S, plain } from "../../src/core/said";
+import { onEvidence, reviewPrompt } from "../../src/core/judge";
+import { testRunOnly } from "../../src/adapters/checks";
+import { registry } from "../../src/registry";
 
 const reviewed = async (lines = ["one"]) => {
   const k = kit();
@@ -319,4 +322,43 @@ test("agent-cli: a prompt too long for one argument goes on stdin", async () => 
 test("agent-cli: output that parses to something other than an object is an error, not a crash", async () => {
   await expect(agentCliModel(stub({ stdout: "null" }).proc, async () => ARGV).ask("p")).rejects.toThrow("not the JSON expected");
   await expect(agentCliModel(stub({ stdout: "null\n2\n\"s\"" }).proc, async () => ARGV).ask("p")).rejects.toThrow("not the JSON expected");
+});
+test("modelReview: a line delivered on test-runner output alone is refused; a live run delivers it", async () => {   // PTL-191 row 2
+  const k = kit();
+  await k.lk.newItem("ask", ["an admin exports a report as a CSV"]);
+  k.files.set("tests.txt", "$ bun test test/export.test.ts\n 4 pass\n 0 fail\nRan 4 tests across 1 file.");
+  await k.lk.addEvidence("tests.txt");
+  k.world.answer = says({ d1: "delivered" });
+  const tested = await k.lk.modelReview();
+  expect(tested.status).toBe("findings");
+  expect(tested.lines).toEqual([{ id: "d1", says: "not-yet" }]);
+  expect(tested.findings.join("\n")).toContain("d1 rests on test-runner output alone");
+  k.files.set("run.txt", "$ curl -s localhost:3000/reports/7.csv\nid,total\n7,42");
+  await k.lk.addEvidence("run.txt");
+  const live = await k.lk.modelReview();
+  expect(live.status).toBe("clean");
+  expect(live.lines).toEqual([{ id: "d1", says: "delivered" }]);
+});
+test("testRunOnly: a runner's commands, or with none what runners print; any other command is a live run", () => {
+  for (const t of ["$ make test\n12 passed", "$ pytest -q\n3 passed in 0.4s", "$ bun test x.test.ts\n 4 pass", "$ go test ./...\nok  \tpkg\t0.3s",
+    "Ran 4 tests in 0.1s\nOK", "=== 12 passed in 1.2s ===", "$ npx playwright test a.spec.ts\n 2 passed"])
+    expect(testRunOnly(t)).toBe(true);
+  for (const t of ["$ curl -s /x\n200", "$ make test\n12 passed\n$ ./bin/export 7\nwrote 7.csv", "a spec, v1", "![shot](https://x.y/1.png)"])
+    expect(testRunOnly(t)).toBe(false);
+});
+test("reviewPrompt: asks for proof on a running stack and counts tests as assurance only", () => {
+  const p = reviewPrompt({ id: "o", ask: S("ask"), lines: [{ id: "d1", text: S("one"), set: "x" }] } as never, "part", [], []);
+  expect(p).toContain("running stack");
+  expect(p).toContain("test-runner output alone");
+});
+test("registry: the review is given the test-run reader, so the CLI and the mod refuse tests alone", () => {
+  const proc = { run: async () => ({ code: 0, stdout: "", stderr: "", timedOut: false }) };
+  expect(registry(proc, { name: "proc", kind: "runner", check: async () => ({ ok: true }) } as never).testRun).toBe(testRunOnly);
+});
+test("onEvidence: a change at a fixed version is not a run of it; a live run beside the tests delivers", () => {
+  const r: Parameters<typeof onEvidence>[0] = { status: "clean", lines: [{ id: "d1", says: "delivered" }], findings: [] };
+  const ev = (text: string, version?: string) => ({ e: { address: S("x"), what: S("y"), ...(version && { version }) } as never, text });
+  expect(onEvidence(r, [ev("diff --git a/x b/x\n+ok", "abc123"), ev("$ make test\n1 passed")], testRunOnly).status).toBe("findings");
+  expect(onEvidence(r, [ev("$ curl -s /x\n200"), ev("$ make test\n1 passed")], testRunOnly).status).toBe("clean");
+  expect(onEvidence(r, [ev("diff --git a/x b/x\n+ok", "abc123")], testRunOnly).status).toBe("clean");   // no test run: the prompt judges it
 });
