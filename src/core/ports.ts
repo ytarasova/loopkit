@@ -3,6 +3,7 @@ import type { Finding, Module } from "./module";
 import type { Style } from "./style";
 import type { Evidence, Judgement, LkRecord, Writer } from "./records";
 import type { View } from "./view";
+import type { Page } from "./page";
 import type { Unsaid } from "./said";
 
 export type ProcResult = { code: number; stdout: string; stderr: string; timedOut: boolean };
@@ -68,4 +69,11 @@ export type Ports = { store: Store; artifacts: Artifacts; proc: Proc; model: Mod
   send?: (to: string, text: string) => Promise<{ ok: boolean; detail: string }>;
   // The code host's word on a change it holds: merged, said in `text` (where it landed, and the working folder that is now
   // the parent's to remove); else why not. Absent: no code host is wired here, and a finish is refused.
-  merged?: (change: string) => Promise<{ text: string } | { why: string }> };
+  merged?: (change: string) => Promise<{ text: string } | { why: string }>;
+  // The pages folder, where every session's page is kept, shared by the sessions of a hierarchy: read gives every page
+  // in it (one that cannot be read is left out); write keeps one session's page and its HTML. worked: when the
+  // working folder's work last moved (a goal page is behind its own work when that is newer). lagMs: how far a page may
+  // trail what it reflects. Absent: no pages here; nothing is rolled up or checked.
+  pages?: { read(): Promise<Page[]>; write(page: Page, html: string): Promise<void>; worked(): Promise<string | undefined>; lagMs: number;
+    html(page: Page): string };
+  session?: string };   // the session this host works for (a NAME): a new work item's, and the page built when none is named

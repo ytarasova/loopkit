@@ -13,6 +13,9 @@ import { outcomeOps } from "./modules/outcome";
 import { answering } from "./modules/person-review";
 import { stateOf } from "./now";
 import type { Change } from "./outcome";
+import { pageNameOf, type Page } from "./page";
+import { checkPage, pagesOps } from "./modules/pages";
+import { parentOf } from "./records";
 import type { Focus, Ports } from "./ports";
 import type { Close, Decision, Evidence, Iteration, Judgement, LkRecord, Outcome, Report } from "./records";
 import { fire } from "./runner";
@@ -24,14 +27,19 @@ export type Loopkit = {
   // Everything shown to a person speaks in paths (paths.ts); records and state() keep stored ids. Every input that names
   // a record takes either.
   // also opens the root iteration and focuses both; parent: the session it reports to (a NAME)
-  newItem(ask: string, lines: string[], id?: string, parent?: string): Promise<Outcome>;
+  newItem(ask: string, lines: string[], id?: string, parent?: string, session?: string): Promise<Outcome>;
   outcome(): Promise<Outcome>;                                            // the current version
   approve(version?: string): Promise<Outcome>;   // person only; version must be the current outcome id, the one the person read
   changeOutcome(change: Change, why: string, decision?: string): Promise<Outcome>;
   decide(about: string, what: string, why: string): Promise<Decision>;   // about "parent": what is the new parent, a NAME
-  // A report to the parent (blocker, decision, finish), through the host's transport, recorded delivered or not. `to`,
-  // when given, must be the parent; a finish needs `merged`, the change the code host calls merged.
-  send(what: string, text: string, opts?: { to?: string; merged?: string }): Promise<Report>;
+  // A report to the parent (blocker, decision, finish, live, signal), through the host's transport, recorded delivered or not. `to`,
+  // when given, must be the parent; a finish, live and signal need `merged`, the change the code host calls merged.
+  // A correction goes to a child, feedback to anyone (`to`), an ack to the sender of the report it `answers`.
+  send(what: string, text: string, opts?: { to?: string; merged?: string; answers?: string }): Promise<Report & { unpaged?: string }>;
+  // A session's page (default: the focused work item's session), built and kept in the pages folder, then checked;
+  // `published`: the link its copy was just published at.
+  page(opts?: { session?: string; published?: string }): Promise<{ page: Page; failures: string[] }>;
+  pageCheck(session?: string): Promise<string[]>;   // why the page is not whole or not current; none when it is
   focus(f?: Focus): Promise<Focus>;                                       // reads, or sets when f is given
   at(f: Focus): Loopkit;                                                  // acts on the focus with f laid over it, without moving the focus
   // parents default to the focused iteration, else the root; an alternative takes the parents of the one it replaces. Takes the focus.
@@ -99,10 +107,12 @@ export function createLoopkit(ports: Ports, over: Focus = {}): Loopkit {
   // A trigger fired on the focus (or `f`): through the runner's one entry.
   const fired = async (on: string, asked?: Fired["asked"], f?: Focus) => fire(ports, f ?? await where(), { on, at: ports.now(), ...(asked && { asked }) });
   // The close gate: fire the close, derive, and give why it may not close (none when it may).
+  // A work item in a hierarchy (one with a parent) closes a step only while its own page is whole and current.
   const gate = async (to: string, iteration: string) => {
     await fired("close", undefined, { item: to, iteration });
     const { records, skipped } = await store.read(to);
-    return refusal(await stateOf(ports, records, skipped), records, iteration);
+    const page = ports.pages && parentOf(records) !== undefined ? await checkPage(ports, pageNameOf(to, records).session) : [];
+    return [...refusal(await stateOf(ports, records, skipped), records, iteration), ...page];
   };
   // A host's trigger on the focus, shown in paths, and the status after it when asked (it is derived: not on every
   // tool call); undefined with no work item focused.
@@ -130,6 +140,7 @@ export function createLoopkit(ports: Ports, over: Focus = {}): Loopkit {
     ...outcomeOps(here),
     ...graphOps(here, gate),
     ...evidenceOps(here),
+    ...pagesOps(here),
     doctor: () => doctor(ports, async () => (await where()).item),
     check: async () => (await fired("ask", { uses: "check" })).judged,
     run: async name => (await fired("ask", { row: name })).judged,

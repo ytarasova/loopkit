@@ -145,7 +145,8 @@ follows without the repo. Its screenshots are images in the page
 **Models.** The orchestrator and each step's subagent run on the models the
 master plan names, chosen by [`models.md`](models.md): Opus 5.5 or Fable 5.2 to
 orchestrate; haiku, sonnet or opus per step; reviewers on at least the
-implementer's model; a step that fails twice moves up one model. Tell the
+implementer's model; a build step that fails twice goes back to its design
+(opus may write it), then is rebuilt on sonnet, never moved up to opus. Tell the
 owner the orchestrator choice and its reason before the goal is handed over.
 
 **The sequence.** Every task runs these steps in this order. A step starts
@@ -434,7 +435,7 @@ step is that one read, named exactly, or it is a human step.
 | Section | Holds |
 | --- | --- |
 | Asks | `| A<n> | <the owner's words> | <UC ids> |`: every ask, numbered, mapped to the use cases that prove it, or `dropped by <owner> <date>`. An ask stated in chat goes here the same turn. |
-| Models | `Orchestrator: Opus 5.5` or `Fable 5.2`, and why, from [`models.md`](models.md), said to the owner as "This is best handled by ..."; the goal is written to match (the goal scaffold --orchestrator option is unavailable until iteration 2). Every step ends `Model: haiku, sonnet or opus` with its reason. |
+| Models | `Orchestrator: Opus 5.5` or `Fable 5.2`, and why, from [`models.md`](models.md), said to the owner as "This is best handled by ..."; the goal is written to match (the goal scaffold --orchestrator option is unavailable until iteration 2). Every build step ends `Model: haiku or sonnet` with its reason (opus designs and reviews; `loopkit plan --check <master plan>` refuses an opus or fable build step). |
 | Use cases | `UC<n>` rows: who does what, and what they end up with, failure cases included, and the surface (ui, service, cli). The spine of the evidence: every step names the use cases it proves (`Proves UC2.`), and a use case no step proves is a hole the checker fails. |
 | Order | One row per plan: what it delivers, what it deletes, what it touches. Each plan is one PR, stacked on the plan before it. Plans run in the order given unless the text under the table says two may run beside each other; those two share a base. |
 | Decisions, answered | Every open decision from the intent or spec, with the answer the run will use. An unanswered decision stops the run. An answer longer than a row is its own doc, linked from the row. |

@@ -11,6 +11,18 @@
   through the host's transport (`LOOPKIT_SEND`, a JSON argv list such as `["ade","send"]`) and records a `report`:
   to whom, what kind, when, by whom, delivered or not. A report to anyone else, an email- or credential-shaped text, and
   a finish whose pull request is not merged are refused. `brief` and `report` show the parent and the last report.
+- Pages, one per session: `loopkit page` builds a session's page in a shared pages folder, rolled up from its child
+  pages (status, ETA, latest evidence links, as-of and last event), with the corrections, feedback and acks it sent
+  and received. `loopkit send correction|feedback|ack` carry reviews in any direction. `loopkit page --check` fails on
+  a child missing from its parent, a link to no page, or a page behind what it reflects by more than the lag; a step's
+  close and a finish are refused while the page fails it. New settings: `LOOPKIT_SESSION`, `LOOPKIT_PAGES`,
+  `LOOPKIT_PAGE_LAG`.
+- Per-merge chain: `loopkit send live|signal <text> --merged <change>` after a `send finish`, to the parent alone;
+  refused without `--merged` or before a finish of the same change. Each page shows each merge with its finish,
+  go-live and signal. A page speaks only for its own session; pages are cooperative, not authenticated. A send whose
+  page rebuild fails still records, and prints `page not rebuilt: <why>`.
+- The model rule: opus is not a build model. `skills/write-goal/models.md` gives opus design, diagnosis and review;
+  `loopkit plan --check <master plan>` exits 1 on a build step labelled `Model: opus` or `fable`.
 - The `orchestrate` skill: the project orchestrator's role (L2), and the four levels, also in the README.
 - The constitution's §VII.3 default: any PR, user-facing or architectural, a constitution or `CLAUDE.md` change
   included, merges once CI is green, a fresh-context review is clean, it does not conflict, no finding is open at its

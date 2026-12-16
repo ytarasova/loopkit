@@ -323,11 +323,15 @@ export const reportedAs = (r: { what: string; to: Said; delivered: boolean; why?
   `${r.what} to ${quoted(r.to)}: ${r.delivered ? "delivered" : `undelivered${r.why === undefined ? "" : `: ${quoted(r.why)}`}`}`;
 /** What loopkit send says when it refuses, and what it sends at a finish. */
 export const SEND = {
-  kinds: (w: string) => `send takes blocker, decision or finish, not ${w}`,
+  kinds: (w: string) => `send takes blocker, decision, finish, live, signal, correction, feedback or ack, not ${w}`,
   badName: (n: string) => `refused: ${JSON.stringify(n)} is not a session name: letters, digits, spaces and - ' . _, at most 64, starting with a letter or digit`,
   notParent: (to: string, parent: string) => `refused, nothing sent: ${JSON.stringify(to)} is not this work item's parent; a report goes to its parent, ${parent}, alone (loopkit decide parent <session> --why <text> moves it)`,
   empty: "send needs a text",
-  needsMerged: "send finish needs --merged <number or link>: the merged change, as the code host names it",
+  needsMerged: (what: string) => `send ${what} needs --merged <number or link>: the merged change, as the code host names it`,
+  badChange: (c: string) => `refused, nothing sent: ${JSON.stringify(c)} is not a change: a number or an https link`,
+  notAMerge: (what: string) => `send ${what} takes no --merged: only finish, live and signal name a merged change`,
+  notAnAck: (what: string) => `send ${what} takes no --answers: only ack answers a report`,
+  noFinish: (what: string, c: string) => `send ${what} refused, nothing sent: a go-live or a signal reading follows the finish of the same merge, and this work item has sent none for ${JSON.stringify(c)}`,
   noCodeHost: "send finish: no code host is wired here to read the change",
   notMerged: (why: string) => `send finish refused, nothing sent: ${why}`,
   unsafe: (why: string) => `send refused, nothing sent: the text ${why}`,
@@ -335,6 +339,33 @@ export const SEND = {
   noDetail: "the transport did not say why",
   notKept: (held: string) => `the transport's answer ${held}; not kept`,
   undelivered: "not delivered; recorded as undelivered",
+} as const;
+/** The master plan check: a build step on a model that does not build. */
+export const PLAN = {
+  opusBuild: (step: string, line: number, model: string) => `line ${line}: step ${step} is a build step on ${model}; opus and fable design, diagnose and review, a sonnet (or haiku) builds: write its design first, then build it on sonnet`,
+  ok: "master plan follows the model rule",
+  usage: "plan --check <master plan file>",
+} as const;
+/** A session's page, and why its check fails. */
+export const PAGES = {
+  done: "done", needsYou: "needs you", findings: "findings", working: "working",
+  noPage: (s: string) => `page ${JSON.stringify(s)} is missing: build it with loopkit page`,
+  missing: (s: string, child: string) => `page ${JSON.stringify(s)} does not list its child ${JSON.stringify(child)}: rebuild it with loopkit page`,
+  nowhere: (s: string, child: string) => `page ${JSON.stringify(s)} links its child ${JSON.stringify(child)}, which has no page`,
+  stale: (s: string, asOf: string, e: { kind: string; at: string; ref: string }) =>
+    `page ${JSON.stringify(s)} is out of date: as of ${asOf}, but ${e.kind} ${e.ref} at ${e.at} is newer by more than the lag; rebuild it with loopkit page`,
+  unpublished: (s: string, published: string, asOf: string) =>
+    `page ${JSON.stringify(s)} was published ${published}, older than the page (${asOf}) by more than the lag; publish it and run loopkit page --published <url>`,
+  noFolder: "no pages folder is wired here",
+  notYours: (s: string) => `only a session rebuilds its own page; this store holds none of ${JSON.stringify(s)}'s work items`,
+  notThisSession: (s: string, mine: string) => `only a session rebuilds its own page; ${JSON.stringify(s)} is not this session's (${JSON.stringify(mine)})`,
+  notChild: (to: string) => `refused, nothing sent: ${JSON.stringify(to)} is not a child of this session; a correction goes to a child`,
+  needsTo: (what: string) => `send ${what} needs --to <session>`,
+  needsAnswers: "send ack needs --answers <page>/<item>/<path>: the report it answers",
+  ackNotSender: (to: string, sender: string) => `refused, nothing sent: ${JSON.stringify(to)} did not send the report this answers; an ack goes to its sender, ${sender}`,
+  unpaged: (why: string) => `page not rebuilt: ${why}`,
+  answersNothing: (ref: string) => `refused, nothing sent: ${JSON.stringify(ref)} names no report sent to this session`,
+  blocked: (why: string[]) => `refused, nothing sent: ${why.join("; ")}`,
 } as const;
 /** The parent and the last report, as the brief and the report show them. */
 export const PARENT = { parent: "parent", last: "last report", none: "no parent: set one with loopkit decide parent <session> --why <text>", never: "none sent" };

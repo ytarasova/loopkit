@@ -2,15 +2,75 @@
 
 Tracking: https://claude.ai/artifact/BBVuFsrT3Lc7uUTmbotEu3 (slug 5272a299-b6d3-4866-82e2-b4c78bf12bb6)
 
-**Now (2026-12-16 22:14 UTC):** steps 1 to 4 written (core, adapter, docs, mod rebuilt); the full `bun run check` is running on the branch.
+**Now (2026-12-16 23:14 UTC, as of; last event: round 4 built, uncommitted):** plan 1 merged, live, signal Success. Plan 2, PR #48: fix rounds built on sonnet from `2026-12-16-agent-levels-plan2-fixes.md`: round 1 `50666d2`, merge of main `28a93ad`, round 2 `f00c047`, round 3 `b8b8edd` (CI green). The re-review at `b8b8edd` closed every round-2 finding and found 1 important: `plan --check` failed design and diagnosis steps that name a build word. Round 4 (that fix, `src/core/plan.ts` only) is built and being verified. Next: commit, re-review, CI, merge #48, its go-live and signal, then the release from 0.15.1 (`kit-levels-mod` bumps to 0.15.1; #50 merged `7cacf65`).
+
+## Resume here (for a fresh context)
+
+- Goal files: `docs/superpowers/plans/2026-12-16-agent-levels-{goal,master,progress}.md`. Master plan at `1d6210f` is
+  the spec (also for the new L3 `kit-levels-mod`). Plan 2 fix design: `2026-12-16-agent-levels-plan2-fixes.md`. Plan 3
+  design: `2026-12-16-agent-levels-plan3-design.md`.
+- Parent: `loopkit-orchestrator` (`ade send loopkit-orchestrator "..."`). Tracking page:
+  https://claude.ai/artifact/BBVuFsrT3Lc7uUTmbotEu3 (slug `5272a299-b6d3-4866-82e2-b4c78bf12bb6`), rendered from this
+  file by `/private/tmp/claude-501/s/938955398012/scratchpad/track.ts` (scratchpad: may be gone; any Markdown-to-HTML
+  page will do) and republished with the claude-artifacts tools at every push.
+- PR #47 (plan 1): merged `dc8f38a`, live on main, signal Success (below).
+- PR #48 (plan 2): open, CI green on its first cut `76bef94`. The fresh review (opus) found 5 important findings, all in
+  the fix design: (1) `worked` counted for another session's page; (2) a parent rebuilt from a child's old page passed
+  forever; (3) the published check compared build time; (4) report ids collided across a session's items; (5) a page
+  rebuild failing after a send errored a sent report. Nits: `isPage` shapes, ack trust and `from`, rebuilding another
+  session's page, the close gate's own judgements, the child href encoding, `rev-parse`'s exit, unused
+  `PAGES.noSession`. `src/core/page.ts` was rewritten for (1)-(4) by this session before the model rule; the sonnet
+  step wires and tests it. The step also adds `send live|signal --merged <n>` (A19), merges on the page, and
+  `loopkit plan --check` with the `models.md` change (A20 a, b).
+- Plan 3: moved to the L3 `kit-levels-mod` (off main; rebases on #48 when it merges): levels and parent, the L1/L2
+  loops, the status line, the L1 skill, folding `mod/` into the install, the code-edit and opus-dispatch hooks. Kept
+  here: the out-of-date page hook and the status line's page items (build after #48 merges, sonnet), and the core
+  close gate for a merge with no go-live or signal (A19). Answer `kit-levels-mod`'s questions when it asks.
+- Release note from `kit-levels-mod` (PR #50 folds the mod into the root plugin; `$.plugin.root` is the repo root):
+  installs pick the mod up only on a new version, so the release must bump the root `.claude-plugin/plugin.json`;
+  #50 merged (`7cacf65`). `kit-levels-mod` bumps the root plugin to 0.15.1 (PR `kit/levels-bump`, CHANGELOG 0.15.1);
+  this goal's release bumps from 0.15.1 after #48 merges; rebase #48's CHANGELOG "Unreleased" on its 0.15.1 section.
+- Then the release: version bump (`package.json`, `.claude-plugin/plugin.json`), CHANGELOG section, tag, GitHub
+  release (haiku step); send the parent the PR links, merge commits and the tag.
+
+## Rules in force (from the owner, through the parent)
+
+- Heavy checks, machine-wide, one at a time (full suites, tsc, eslint, mutation, builds, e2e): run them as
+  `heavy <who> <command...>` (`~/.local/bin/heavy`; `heavy status` shows the holder), e.g. `heavy kit-agent-levels
+  bun run check`. Never mkdir the lock by hand. One test file or a few-file lint needs no lock. Every subagent prompt
+  carries this rule.
+- Merges: any PR, a constitution or `CLAUDE.md` change included, merges when CI is green, a fresh-context review is
+  clean, no conflict, no open finding at its head, and the evidence is in the PR; it waits on the owner only when the
+  evidence is insufficient, naming what is missing.
+- Models: code is written by sonnet subagents (haiku when mechanical); opus or fable only orchestrate, design before
+  a build, diagnose a failed gate and review. This L3 session writes no code itself, review fixes included.
+- Every merge carries the chain: evidence as the PR body, proof of work, go-live (the deployed sha; for loopkit, the
+  merge commit on `main`, which the marketplace serves), and its Success/Failure signal read over its window from its
+  source, written back to the page. A merge not live with its signal read is not done.
+- The ladder change (step PR, merge set, plan PR) in write-goal, its templates, constitution §VII.7 and adopt SKILL is
+  owned by `kit-0-14-4-tracking`: do not edit those lines; rebase when it lands. A19's record shape stays plain (it is
+  ported to Ark): a `report` with `what` finish|live|signal, `change`, `text`, `to`, `delivered`, author and time.
+- A build step that fails twice goes back to its design (opus may write it), then is rebuilt on sonnet, never up to
+  opus (write-goal SKILL.md and models.md, on PR #48; the same sentence in templates goal-pr.md and goal-production.md
+  belongs to `kit-0-14-4-tracking`).
+- Issue tracker (Linear): week label (W51) and Friday's due date on issues in progress, in review or picked for the week,
+  and on their parent; no top-level issue from a session (bugs, test fixes, faults, findings are sub-issues under the
+  parent by kind, else the issue the work came from); one Track label; follow-ups into the goal's plan first.
+- Track: work on our own tooling and process (loopkit, constitutions, CLAUDE.md, rules, goal kits) is maintenance:
+  the Reliability track, never Agents & Standards, in every `linear:` hand-off; its issues go under PTL-23 (Foundry
+  housekeeping), never top level.
+- Local tests, dev loop vs CI and delivery waits: under PTL-23 too (not PTL-192, itself now under PTL-23), linked to
+  PTL-192 as related.
+- Issue tracker (Linear): never written from here; any write goes to `chief-of-staff` first (`linear: <what, which
+  issue, why, source>`), born under its top-level parent with one Track label; small follow-ups go into the goal's plan.
+
+## In flight (live)
+
+- Plan 2 round 4 (`plan --check` false fails): built on sonnet, verification by this session; then the fresh re-review (opus).
 
 ## Waiting on the owner
 
 - Nothing yet.
-
-## In flight
-
-- Nothing.
 
 ## What is left
 
@@ -27,19 +87,36 @@ Tracking: https://claude.ai/artifact/BBVuFsrT3Lc7uUTmbotEu3 (slug 5272a299-b6d3-
 - [x] Plan 1 step 1: core (test/core/send.test.ts, 11 pass)
 - [x] Plan 1 step 2: adapters and CLI (test/adapters/send.test.ts, 4 pass)
 - [x] Plan 1 step 3: docs (skills/orchestrate/SKILL.md, README, CHANGELOG)
-- [ ] Plan 1 step 4: build:mod and check
+- [x] Plan 1 step 4: build:mod and check (CI on `97f26fa`: 446 pass, 1 skip, 0 fail)
 - [x] Plan 1 step 5: end to end (scratch repo item `e2e-agent-levels`, record `1.r1 decision to loopkit-orchestrator: delivered`)
-- [ ] Plan 1 step 6: fresh-context review
-- [ ] Plan 1 step 7: PR merged, finish reported
-- [ ] G1 tests
-- [ ] G2 review
+- [x] Plan 1 step 6: fresh-context review (4 passes; 3 important findings fixed; clean at `97f26fa`)
+- [x] Plan 1 step 7: PR merged (https://github.com/ytarasova/loopkit/pull/47, merge `dc8f38a040dbceaced5e3b3f694372b5b0f75cd5`), reported to the parent
+- [x] G1 tests: CI 446 pass, 0 fail on `97f26fa`
+- [x] G2 review: clean at `97f26fa`
 - [x] G3 live report: loopkit-orchestrator confirmed receipt in its own words
-- [ ] G4 merged
+- [x] G4 merged: `gh pr view 47` MERGED, `dc8f38a`
+
+- [x] Plan 2 step 1: core (test/core/page.test.ts, 6 pass)
+- [x] Plan 2 step 2: adapter and CLI (test/adapters/pages.test.ts, 3 pass)
+- [x] Plan 2 step 3: docs (skill pages section and items 8, 9; README Pages; CHANGELOG)
+- [ ] Plan 2 step 4: check, review, PR, merge
+- [ ] Plan 3: design, build, PR, merge
+- [ ] Release: version, CHANGELOG, tag, GitHub release
+- [ ] G5 tests  - [ ] G6 roll-up check  - [ ] G7 review  - [ ] G9 kept current  - [ ] G8 released
+
+## Merges: the chain
+
+- PR #47 (plan 1): evidence in the PR body; merged 2026-12-16 22:27 UTC as `dc8f38a040dbceaced5e3b3f694372b5b0f75cd5`. Go-live: the merge commit on `main`, which the marketplace serves to `/plugin install`; verified 22:42 UTC: `origin/main` at `91d24d6` holds `dc8f38a`. Signal Success ("the next goal dispatched with `--parent` sends its first report, and the parent receives it, within the first hour"): read 22:42 UTC from loopkit `main` `91d24d6`: a goal made with `--parent loopkit-orchestrator` sent `1.r1 decision ... delivered`, and the parent confirmed receipt at 22:42 UTC (source: the report record in the scratch repo, and the parent's reply). Reading: Success, within 15 minutes of the merge; no undelivered report (Failure line) in the window.
+- PR #48 (plan 2): open.
 
 ## Owner corrections
 
 | When | Their words | Kit change |
 | --- | --- | --- |
+| 2026-12-16 | "no merge waits on [the owner] = only if there is insufficent evidence" | general: constitution §VII.3, §VI.10, §VIII.3, adopt, orchestrate step 5 (PR #47) |
+| 2026-12-16 | "good now ensure these are kept up to date" / "ensure loopkit enforces it" | general: plan 2's page check, enforced at close and finish |
+| 2026-12-16 | issue-tracker writes go through L0; follow-ups into the plan, not the board | general: orchestrate step 9 (plan 2) |
+| 2026-12-16 | "should be part of loopkit" (the mod) | general: plan 3 folds the mod into the loopkit install |
 
 ## Rulings
 
@@ -55,3 +132,9 @@ Tracking: https://claude.ai/artifact/BBVuFsrT3Lc7uUTmbotEu3 (slug 5272a299-b6d3-
 - 2026-12-16 22:13 UTC: core, adapter, CLI wiring and their tests written; the flag is `--merged`, not `--pr` (the CLI maps `--pr` to `--summary`, and the core names no code host).
 - 2026-12-16 22:14 UTC: orchestrate skill, README agent levels, CHANGELOG written; mod rebuilt; full check started.
 - 2026-12-16 22:15 UTC: G3 outside check: loopkit-orchestrator replied "E2E check received. Your [e2e-agent-levels] decision report reached me through loopkit send, parent loopkit-orchestrator."
+- 2026-12-16 22:27 UTC: plan 1 merged, PR #47, `dc8f38a`; reported to the parent.
+- 2026-12-16 22:35 UTC: plan 2 core, adapter, CLI, docs written on `kit/agent-levels-pages`; page and send tests green; plan 3 recorded in the master plan.
+- 2026-12-16 22:42 UTC: PR #47 go-live verified (`91d24d6` holds `dc8f38a`) and its Success signal read: a report from main's code reached the parent, confirmed.
+- 2026-12-16 22:48 UTC: plan 2 fix step dispatched on sonnet; plan 3 split: most to `kit-levels-mod`; resume state written here.
+- 2026-12-16 23:14 UTC: #48 rounds 2 and 3 pushed (`f00c047`, `b8b8edd`, CI green); final review found 2 important (ack routing, malformed pages), fixed in round 3; re-review found 1 important (plan --check false fails), round 4 built.
+- 2026-12-16 23:2x UTC: round 4 `833adc7`; fifth review: no important open; 3 `plan --check` nits ruled follow-up F1.

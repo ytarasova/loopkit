@@ -1,0 +1,301 @@
+// Hierarchical pages: each level's page rolled up from the level below, reviews and feedback on both pages, and the
+// check that a page is whole and current, enforced at a step's close and at a finish.
+import { expect, test } from "bun:test";
+import { runCommand } from "../../src/core/commands";
+import type { Page } from "../../src/core/page";
+import type { Ports } from "../../src/core/ports";
+import { kit } from "../support/kit";
+
+const LAG = 30 * 60_000;
+/** An in-memory pages folder; `files` is the folder itself, which a test may edit. */
+const folder = () => {
+  const files = new Map<string, Page>();
+  const pages: NonNullable<Ports["pages"]> = { lagMs: LAG, html: p => p.session, read: async () => [...files.values()].map(p => structuredClone(p)),
+    write: async p => void files.set(p.session, structuredClone(p)), worked: async () => undefined };
+  return { files, pages };
+};
+
+/** L1 > L2 > two L3s in one store, sharing one pages folder, each page built bottom up. */
+async function hierarchy(deliver = () => true) {
+  const f = folder(), sent: [string, string][] = [];
+  const k = kit({ pages: f.pages, send: async (to, text) => (sent.push([to, text]), { ok: deliver(), detail: "" }),
+    merged: async () => ({ text: "merged: https://example.test/7 at abc1234; the worktree on branch kit/a is yours to remove" }) });
+  await k.lk.newItem("supervise every L2", ["each L2 page is current"], "l1", undefined, "chief");
+  await k.lk.newItem("orchestrate the repo", ["each goal page is current"], "l2", "chief", "orch");
+  await k.lk.newItem("goal a", ["a ships"], "a", "orch", "goal-a");
+  await k.lk.newItem("goal b", ["b ships"], "b", "orch", "goal-b");
+  const at = (item: string) => k.lk.at({ item, iteration: "1" });
+  await at("a").addEvidence("https://example.test/pr/1");
+  const build = async () => { for (const s of ["goal-a", "goal-b", "orch", "chief"]) await k.lk.page({ session: s }); };
+  await build();
+  const check = async (s: string) => k.lk.pageCheck(s);
+  return { ...k, ...f, sent, at, build, check };
+}
+
+test("UC13, UC14: a parent page lists each child page, rolled up: status, ETA, the child's latest evidence linked, its as-of and last event", async () => {
+  const h = await hierarchy();
+  const orch = h.files.get("orch")!;
+  expect(orch.parent).toBe("chief");
+  expect(orch.children.map(c => c.session).sort()).toEqual(["goal-a", "goal-b"]);
+  const a = orch.children.find(c => c.session === "goal-a")!;
+  expect(a.items[0]).toMatchObject({ item: "a", ask: "goal a", delivered: 0, total: 1, status: "needs you", evidence: ["https://example.test/pr/1"] });
+  expect(a.last).toMatchObject({ kind: "evidence", ref: "goal-a/a/1.e1" });
+  expect(h.files.get("chief")!.children.map(c => c.session)).toEqual(["orch"]);
+  expect(h.files.get("goal-a")!.asOf).toMatch(/^\d{4}-/);
+  for (const s of ["goal-a", "goal-b", "orch", "chief"]) expect(await h.check(s)).toEqual([]);
+});
+
+test("UC17: a parent built from two sample goals passes, and fails with one removed, or with a child it does not list", async () => {
+  const h = await hierarchy();
+  expect(await h.check("orch")).toEqual([]);
+  h.files.delete("goal-b");
+  expect(await h.check("orch")).toEqual(['page "orch" links its child "goal-b", which has no page']);
+  const out = await runCommand(h.lk, ["page", "--check", "orch"]);
+  expect(out.code).toBe(1);
+  await h.lk.page({ session: "goal-b" });
+  await h.lk.newItem("goal c", ["c ships"], "c", "orch", "goal-c");
+  await h.lk.page({ session: "goal-c" });
+  expect(await h.check("orch")).toEqual(['page "orch" does not list its child "goal-c": rebuild it with loopkit page']);
+  expect((await runCommand(h.lk, ["page", "orch"])).code).toBe(0);   // rebuilt, whole again
+  expect(await h.check("orch")).toEqual([]);
+  expect(await h.check("missing-session")).toEqual(['page "missing-session" is missing: build it with loopkit page']);
+});
+
+test("UC19, UC20: a page made stale fails at each level, a goal behind its own work and a parent behind its child, until rebuilt", async () => {
+  const h = await hierarchy();
+  h.advance(LAG + 60_000);
+  await h.at("a").addEvidence("https://example.test/pr/2");
+  expect(await h.check("goal-a")).toEqual([]);   // newer than the page, but within the lag
+  h.advance(LAG + 60_000);
+  const a = await h.check("goal-a");
+  expect(a).toHaveLength(1);
+  expect(a[0]).toMatch(/^page "goal-a" is out of date: as of .*, but evidence goal-a\/a\/1\.e2 at .* is newer by more than the lag/);
+  expect(await h.check("orch")).toEqual([]);   // its child's page has not moved yet
+  await h.lk.page({ session: "goal-a" });
+  expect(await h.check("goal-a")).toEqual([]);
+  expect((await h.check("orch"))[0]).toMatch(/^page "orch" is out of date: .* evidence goal-a\/a\/1\.e2/);
+  await h.lk.page({ session: "orch" });
+  expect(await h.check("orch")).toEqual([]);
+  h.advance(LAG + 60_000);
+  expect((await h.check("chief"))[0]).toMatch(/^page "chief" is out of date/);
+  await h.lk.page({ session: "chief" });
+  expect(await h.check("chief")).toEqual([]);
+  // Within the lag, a newer event is not stale.
+  await h.lk.page({ session: "goal-b" });
+  await h.at("b").addEvidence("https://example.test/pr/3");
+  expect(await h.check("goal-b")).toEqual([]);
+});
+
+test("UC21: a stale page blocks a step's close and a finish; a page published longer ago than the lag is out of date too", async () => {
+  const h = await hierarchy();
+  h.advance(LAG + 60_000);
+  await h.at("a").addEvidence("https://example.test/pr/2");
+  h.advance(LAG + 60_000);
+  const { closed, findings } = await h.at("a").closeIteration("done", "step done");
+  expect(closed).toBeUndefined();
+  expect(findings.some(f => f.startsWith('page "goal-a" is out of date'))).toBe(true);
+  const fin = await runCommand(h.lk.at({ item: "a", iteration: "1" }), ["send", "finish", "shipped", "--merged", "7"]);
+  expect(fin.code).toBe(1);
+  expect(fin.text).toContain('refused, nothing sent: page "goal-a" is out of date');
+  await h.lk.page({ session: "goal-a" });
+  h.advance(LAG + 60_000);
+  const parentStale = await runCommand(h.lk.at({ item: "a", iteration: "1" }), ["send", "finish", "shipped", "--merged", "7"]);
+  expect(parentStale.text).toContain('page "orch" is out of date');   // its parent's page trails it
+  await h.lk.page({ session: "orch" });
+  expect((await runCommand(h.lk.at({ item: "a", iteration: "1" }), ["send", "finish", "shipped", "--merged", "7"])).code).toBe(0);
+  expect(h.sent.at(-1)![0]).toBe("orch");
+  const p = await h.lk.page({ session: "goal-b", published: "https://example.test/artifact/b" });
+  expect(p.page.published).toBe(p.page.asOf);
+  await h.at("b").addEvidence("https://example.test/pr/4");
+  h.advance(LAG + 60_000);
+  await h.lk.page({ session: "goal-b" });   // rebuilt, not published again
+  expect((await h.check("goal-b"))[0]).toMatch(/^page "goal-b" was published .* older than the page/);
+});
+
+test("UC15: a correction goes to a child alone; both pages show it, and whether the child acknowledged it", async () => {
+  const h = await hierarchy();
+  const l2 = h.lk.at({ item: "l2", iteration: "1" });
+  expect((await runCommand(l2, ["send", "correction", "split the PR", "--to", "chief"])).text).toContain('"chief" is not a child of this session');
+  expect((await runCommand(l2, ["send", "correction", "split the PR"])).text).toContain("needs --to");
+  expect((await runCommand(l2, ["send", "correction", "split the PR", "--to", "goal-a"])).code).toBe(0);
+  expect(h.sent.at(-1)).toEqual(["goal-a", "[l2] correction: split the PR"]);
+  expect(h.files.get("orch")!.sent).toMatchObject([{ id: "orch/l2/1.r1", to: "goal-a", what: "correction", text: "[l2] correction: split the PR" }]);
+  expect((await h.check("goal-a"))).toEqual([]);   // within the lag
+  await h.lk.page({ session: "goal-a" });
+  expect(h.files.get("goal-a")!.received).toMatchObject([{ id: "orch/l2/1.r1", from: "orch", what: "correction" }]);
+  expect(h.files.get("goal-a")!.received[0]!.acked).toBeUndefined();
+  const a = h.lk.at({ item: "a", iteration: "1" });
+  expect((await runCommand(a, ["send", "ack", "done", "--answers", "orch/l2/1.r9"])).text).toContain("names no report sent to this session");
+  expect((await runCommand(a, ["send", "ack", "split into two", "--answers", "orch/l2/1.r1"])).code).toBe(0);
+  expect(h.sent.at(-1)![0]).toBe("orch");
+  await h.lk.page({ session: "orch" });
+  expect(h.files.get("orch")!.sent[0]!.acked).toBe(true);
+  expect(h.files.get("orch")!.received).toMatchObject([{ from: "goal-a", what: "ack", answers: "orch/l2/1.r1" }]);
+});
+
+test("UC16: feedback goes any direction, sideways included, and shows on both pages; the receiver's page is out of date until it shows it", async () => {
+  const h = await hierarchy();
+  const a = h.lk.at({ item: "a", iteration: "1" });
+  h.advance(LAG + 60_000);
+  await h.lk.page({ session: "goal-a" });
+  expect((await runCommand(a, ["send", "feedback", "your tests are slow", "--to", "goal-b"])).code).toBe(0);
+  expect(h.files.get("goal-a")!.sent.map(r => r.to)).toEqual(["goal-b"]);   // on the sender's page at once
+  h.advance(LAG + 60_000);
+  expect(await h.check("goal-a")).toEqual([]);
+  expect((await h.check("goal-b"))[0]).toMatch(/^page "goal-b" is out of date: .* feedback goal-a\/a\/1\.r1/);
+  await h.lk.page({ session: "goal-b" });
+  expect(h.files.get("goal-b")!.received.map(r => r.text)).toEqual(["[a] feedback: your tests are slow"]);
+  expect((await runCommand(h.lk.at({ item: "l1", iteration: "1" }), ["send", "feedback", "good pace", "--to", "orch"])).code).toBe(0);   // down, two levels
+  expect((await runCommand(a, ["send", "feedback", "x", "--to", "-rf"])).text).toContain("is not a session name");
+});
+
+const FINISH = ["send", "finish", "shipped", "--merged", "7"];
+
+test("an L2's check from another session does not count the goal's work time", async () => {
+  const f = folder();
+  let worked: string | undefined;
+  f.pages.worked = async () => worked;
+  const k = kit({ pages: f.pages });
+  await k.lk.newItem("orchestrate", ["x"], "l2", "chief", "orch");
+  await k.lk.newItem("goal a", ["x"], "a", "orch", "goal-a");
+  await k.lk.page({ session: "goal-a" });
+  await k.lk.page({ session: "orch" });
+  worked = new Date(k.now().getTime() + 2 * LAG).toISOString();
+  k.advance(4 * LAG);
+  expect(await k.lk.pageCheck("orch")).toEqual([]);   // the goal's work is not the L2's
+  expect((await k.lk.pageCheck("goal-a"))[0]).toMatch(/^page "goal-a" is out of date: .* work goal-a at /);
+});
+
+test("a parent rebuilt from a child's old page fails once the child moved and the lag passed", async () => {
+  const h = await hierarchy();
+  await h.at("a").addEvidence("https://example.test/pr/9");
+  await h.lk.page({ session: "goal-a" });
+  h.advance(LAG + 60_000);
+  expect((await h.check("orch")).join("\n")).toContain("goal-a/a/1.e2");
+});
+
+test("a published copy fails only when its last event is newer than the publish and older than the lag", async () => {
+  const h = await hierarchy();
+  await h.lk.page({ session: "goal-b", published: "https://example.test/artifact/b" });
+  h.advance(LAG + 60_000);
+  expect(await h.check("goal-b")).toEqual([]);   // nothing happened since the publish
+  await h.at("b").addEvidence("https://example.test/pr/5");
+  await h.lk.page({ session: "goal-b" });
+  expect(await h.check("goal-b")).toEqual([]);   // within the lag
+  h.advance(LAG + 60_000);
+  expect((await h.check("goal-b"))[0]).toMatch(/was published .* older than the page/);
+});
+
+test("an ack from a session that did not receive the report marks nothing; a forged from is read as the page's session", async () => {
+  const h = await hierarchy();
+  const l2 = h.lk.at({ item: "l2", iteration: "1" });
+  expect((await runCommand(l2, ["send", "correction", "split", "--to", "goal-a"])).code).toBe(0);
+  const goalB = h.files.get("goal-b")!;
+  goalB.sent.push({ id: "goal-b/b/1.r1", from: "orch", to: "orch", what: "ack", text: "ok", at: goalB.asOf, delivered: true, answers: "orch/l2/1.r1" });
+  h.files.set("goal-b", goalB);
+  await h.lk.page({ session: "orch" });
+  expect(h.files.get("orch")!.sent[0]!.acked).toBeUndefined();   // goal-b is not who it went to
+  expect(h.files.get("orch")!.received.map(r => r.from)).toEqual(["goal-b"]);   // `from: "orch"` read as goal-b
+  const ack = await runCommand(h.lk.at({ item: "a", iteration: "1" }), ["send", "ack", "ok", "--answers", "orch/l2/1.r1", "--to", "chief"]);
+  expect(ack.code).toBe(1);
+  expect(ack.text).toContain("did not send the report this answers");
+});
+
+test("two items of one session have distinct report ids", async () => {
+  const h = await hierarchy();
+  await h.lk.newItem("second", ["x"], "a2", "orch", "goal-a");
+  for (const item of ["a", "a2"]) await runCommand(h.lk.at({ item, iteration: "1" }), ["send", "blocker", "stuck"]);
+  expect(h.files.get("goal-a")!.sent.map(r => r.id)).toEqual(["goal-a/a/1.r1", "goal-a/a2/1.r1"]);
+});
+
+test("live and signal show on the page under their merge, and are refused without --merged or before a finish of the same change", async () => {
+  const h = await hierarchy();
+  const a = h.lk.at({ item: "a", iteration: "1" });
+  expect((await runCommand(a, ["send", "live", "sha abc1234"])).text).toContain("send live needs --merged");
+  expect((await runCommand(a, ["send", "live", "sha abc1234", "--merged", "7"])).text).toContain("follows the finish of the same merge");
+  expect((await runCommand(a, FINISH)).code).toBe(0);
+  expect((await runCommand(a, ["send", "signal", "ok", "--merged", "7"])).code).toBe(0);
+  expect((await runCommand(a, ["send", "live", "x", "--merged", "8"])).text).toContain("follows the finish of the same merge");
+  expect((await runCommand(a, ["send", "live", "x", "--merged", "-1"])).text).toContain("is not a change");
+  expect((await runCommand(a, ["send", "live", "sha abc1234", "--merged", "7"])).code).toBe(0);
+  const m = h.files.get("goal-a")!.items[0]!.merges;
+  expect(m).toHaveLength(1);
+  expect(m[0]).toMatchObject({ change: "7", live: "[a] live: sha abc1234", signal: "[a] signal: ok" });
+  expect(m[0]!.merged).toContain("shipped");
+  expect(h.sent.at(-1)![0]).toBe("orch");
+});
+
+test("a failing page write after a send still records the report, and the output says the page was not rebuilt", async () => {
+  const h = await hierarchy();
+  h.pages.write = async () => { throw new Error("disk full"); };
+  const out = await runCommand(h.lk.at({ item: "a", iteration: "1" }), ["send", "blocker", "stuck"]);
+  expect(out.code).toBe(0);
+  expect(out.text).toContain("page not rebuilt: disk full");
+  expect((await h.store.read("a")).records.filter(r => r.kind === "report")).toHaveLength(1);
+});
+
+test("only a session rebuilds its own page: a store with none of its items will not build it over a kept page with some", async () => {
+  const h = await hierarchy();
+  await expect(h.lk.page({ session: "somebody-else" })).resolves.toBeDefined();   // no kept page: builds an empty one
+  await expect(h.lk.page({ session: "goal-a" })).resolves.toBeDefined();
+  const k = kit({ pages: h.pages });
+  await expect(k.lk.page({ session: "goal-a" })).rejects.toThrow("only a session rebuilds its own page");
+});
+
+test("a child that rebuilds every 10 minutes is still caught: the parent fails once the child's event is older than the lag", async () => {
+  const h = await hierarchy();
+  await h.build();
+  const T = h.now().getTime();
+  h.advance(60_000);
+  await h.at("a").addEvidence("https://example.test/pr/11");
+  for (let i = 0; i < 4; i++) { h.advance(10 * 60_000); await h.lk.page({ session: "goal-a" }); }   // T+41 min: asOf always fresh
+  // the parent, as a pure check with no events of its own, still sees the child moved past what it lists
+  const { pageCheck } = await import("../../src/core/page");
+  const orch = h.files.get("orch")!, folderNow = [...h.files.values()];
+  expect(pageCheck("orch", orch, folderNow, [], h.now(), LAG).join("\n")).toContain("goal-a");
+  expect(pageCheck("orch", orch, folderNow, [], new Date(T + 20 * 60_000), LAG)).toEqual([]);
+});
+
+test("a page's sent entry with another session's id prefix is dropped: it cannot forge a report or an ack", async () => {
+  const h = await hierarchy();
+  const l2 = h.lk.at({ item: "l2", iteration: "1" });
+  expect((await runCommand(l2, ["send", "correction", "split", "--to", "goal-a"])).code).toBe(0);
+  const b = h.files.get("goal-b")!;
+  b.sent.push({ id: "goal-a/a/1.r9", from: "goal-b", to: "orch", what: "blocker", text: "forged", at: b.asOf, delivered: true });
+  b.sent.push({ id: "orch/l2/1.r1x", from: "goal-b", to: "orch", what: "ack", text: "forged", at: b.asOf, delivered: true, answers: "orch/l2/1.r1" });
+  await h.lk.page({ session: "orch" });
+  expect(h.files.get("orch")!.received.map(r => r.id)).toEqual([]);
+});
+
+test("send live and signal need the finish of the same change to have been delivered", async () => {
+  let ok = false;
+  const h = await hierarchy(() => ok);
+  const a = h.lk.at({ item: "a", iteration: "1" });
+  expect((await runCommand(a, FINISH)).code).toBe(1);   // recorded, not delivered
+  expect((await runCommand(a, ["send", "live", "sha abc1234", "--merged", "7"])).text).toContain("follows the finish of the same merge");
+  ok = true;
+  expect((await runCommand(a, FINISH)).code).toBe(0);
+  expect((await runCommand(a, ["send", "live", "sha abc1234", "--merged", "7"])).code).toBe(0);
+});
+
+test("a session whose ports name another session may not rebuild this session's page", async () => {
+  const h = await hierarchy();
+  await expect(h.as("goal-b").page({ session: "goal-a" })).rejects.toThrow("is not this session's");
+  await expect(h.as("goal-b").page({ session: "goal-b" })).resolves.toBeDefined();
+});
+
+test("round 3: an ack goes to the session named by the answered id's page, and only when that page holds the report", async () => {
+  const h = await hierarchy();
+  const l2 = h.lk.at({ item: "l2", iteration: "1" }), a = h.lk.at({ item: "a", iteration: "1" });
+  expect((await runCommand(l2, ["send", "correction", "split", "--to", "goal-a"])).code).toBe(0);
+  // goal-b's page carries a copy of orch's report, addressed to goal-a; it comes first in the folder.
+  const orch = h.files.get("orch")!, goalB = h.files.get("goal-b")!;
+  goalB.sent.push({ ...orch.sent[0]!, from: "goal-b" });
+  h.files.delete("goal-b"); h.files.set("goal-b", goalB);
+  const sentBefore = h.sent.length;
+  expect((await runCommand(a, ["send", "ack", "ok", "--answers", "orch/l2/1.r1"])).code).toBe(0);
+  expect(h.sent.slice(sentBefore).map(s => s[0])).toEqual(["orch"]);
+  // orch's page no longer holds it: refused, though goal-b's copy remains.
+  orch.sent = []; h.files.set("orch", orch);
+  expect((await runCommand(a, ["send", "ack", "ok", "--answers", "orch/l2/1.r1"])).text).toContain("names no report sent to this session");
+});
