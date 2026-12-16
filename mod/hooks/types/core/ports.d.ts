@@ -112,4 +112,13 @@ export type Ports = {
     };
     interactive?: () => Promise<boolean>;
     page?: (view: View) => string;
+    send?: (to: string, text: string) => Promise<{
+        ok: boolean;
+        detail: string;
+    }>;
+    merged?: (change: string) => Promise<{
+        text: string;
+    } | {
+        why: string;
+    }>;
 };

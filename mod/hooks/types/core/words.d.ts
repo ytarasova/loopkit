@@ -70,6 +70,7 @@ export declare const TITLE: {
     readonly progress: "Progress";
     readonly numbers: "Numbers";
     readonly continue: "To continue";
+    readonly reports: "Reports to the parent";
 };
 export declare const NEEDS_OWNER = "Needs the owner";
 /** Whether the work item is done. */
@@ -357,7 +358,37 @@ export declare const KIND: {
     readonly judgement: "judgement";
     readonly decision: "decision";
     readonly usage: "usage record";
+    readonly report: "report";
     readonly line: "done-when line";
+};
+/** A report to the parent as every surface says it: what kind, to whom, when, and delivered or why not. */
+export declare const reportedAs: (r: {
+    what: string;
+    to: Said;
+    delivered: boolean;
+    why?: Said;
+}) => string;
+/** What loopkit send says when it refuses, and what it sends at a finish. */
+export declare const SEND: {
+    readonly kinds: (w: string) => string;
+    readonly badName: (n: string) => string;
+    readonly notParent: (to: string, parent: string) => string;
+    readonly empty: "send needs a text";
+    readonly needsMerged: "send finish needs --merged <number or link>: the merged change, as the code host names it";
+    readonly noCodeHost: "send finish: no code host is wired here to read the change";
+    readonly notMerged: (why: string) => string;
+    readonly unsafe: (why: string) => string;
+    readonly noTransport: "no transport is set here: the CLI reads LOOPKIT_SEND, a JSON list of words such as [\"ade\",\"send\"]";
+    readonly noDetail: "the transport did not say why";
+    readonly notKept: (held: string) => string;
+    readonly undelivered: "not delivered; recorded as undelivered";
+};
+/** The parent and the last report, as the brief and the report show them. */
+export declare const PARENT: {
+    parent: string;
+    last: string;
+    none: string;
+    never: string;
 };
 /** `loopkit show`'s blocks, and the labels of a thing's details. */
 export declare const SHOW: {
@@ -670,6 +701,7 @@ export declare const VOCABULARY: {
         readonly progress: "Progress";
         readonly numbers: "Numbers";
         readonly continue: "To continue";
+        readonly reports: "Reports to the parent";
     };
     readonly needKind: {
         readonly approve: "approve";
@@ -698,6 +730,7 @@ export declare const VOCABULARY: {
         readonly judgement: "judgement";
         readonly decision: "decision";
         readonly usage: "usage record";
+        readonly report: "report";
         readonly line: "done-when line";
     };
     readonly page: {

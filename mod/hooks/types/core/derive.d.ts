@@ -1,4 +1,4 @@
-import { type Close, type Decision, type Evidence, type Iteration, type Judgement, type Line, type LkRecord, type Outcome, type Usage } from "./records";
+import { type Close, type Decision, type Evidence, type Iteration, type Judgement, type Line, type LkRecord, type Outcome, type Report, type Usage } from "./records";
 import { LOST_JUDGES, judgeName, type Need, type Spent } from "./words";
 import { type Said } from "./said";
 export type Status = "clean" | "findings" | "stale" | "unchecked" | "not-yet";
@@ -48,6 +48,8 @@ export type State = {
     agents: Decided[];
     unaccepted: string[];
     pending?: string;
+    parent?: Said;
+    reported?: Report;
     stale: string[];
     outOfDate: Record<string, string>;
     numbers: {
