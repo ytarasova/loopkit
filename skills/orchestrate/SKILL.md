@@ -98,8 +98,7 @@ L3 push and each sweep, and publish the HTML as the tracking page with `loopkit 
    may stop at the agent's folder-trust prompt: that is the owner's to answer; tell L1. Start every session with
    `ade new`, which runs `claude --dangerously-skip-permissions` through `ADE_AGENT`; never start one without it.
    Every subagent prompt carries two rules: files are read and changed with the Read, Edit and Write tools only, never
-   `sed -i`, python or node file writes, heredocs, `>`, `>>` or `tee` into files (Bash runs programs); and heavy checks
-   run one at a time machine-wide as `heavy <who> <command...>`.
+   `sed -i`, python or node file writes, heredocs, `>`, `>>` or `tee` into files (Bash runs programs); and heavy checks of Ark (typed-lint, eslint, monorepo tsc, pre-queue, e2e) run one at a time as `heavy <who> <command...>`; loopkit's own checks run directly.
 4. A goal's brief answers six things: the goal, and how done is checked by something outside the implementer;
    observability; data security; access control, with a test that a refused caller is refused; audit; the check after
    deploy. A gap is stated with its reason.
