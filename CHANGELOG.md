@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- Agent levels. A work item records its parent, the session it reports to: `loopkit item new --parent <session>`, moved
+  by `loopkit decide parent <session> --why <text>`. `loopkit send blocker|decision|finish <text>` reports to the parent
+  through the host's transport (`LOOPKIT_SEND`, a JSON argv list such as `["ade","send"]`) and records a `report`:
+  to whom, what kind, when, by whom, delivered or not. A report to anyone else, an email- or credential-shaped text, and
+  a finish whose pull request is not merged are refused. `brief` and `report` show the parent and the last report.
+- The `orchestrate` skill: the project orchestrator's role (L2), and the four levels, also in the README.
+- Upgrading: a repo that pushes records read by an older loopkit sees `report` records as unreadable (counted under
+  Needs you there); nothing else changes.
+
 ## 0.15.0
 
 loopkit becomes a TypeScript package and a Claude Code mod. How to use it: README, "Using loopkit 0.15".

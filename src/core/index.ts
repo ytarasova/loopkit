@@ -14,7 +14,7 @@ import { answering } from "./modules/person-review";
 import { stateOf } from "./now";
 import type { Change } from "./outcome";
 import type { Focus, Ports } from "./ports";
-import type { Close, Decision, Evidence, Iteration, Judgement, LkRecord, Outcome } from "./records";
+import type { Close, Decision, Evidence, Iteration, Judgement, LkRecord, Outcome, Report } from "./records";
 import { fire } from "./runner";
 import { notAPath } from "./words";
 import { asData } from "./said";
@@ -23,11 +23,15 @@ export type Loopkit = {
   // every method but newItem, focus and at acts on the focused work item; with none focused it throws "no work item".
   // Everything shown to a person speaks in paths (paths.ts); records and state() keep stored ids. Every input that names
   // a record takes either.
-  newItem(ask: string, lines: string[], id?: string): Promise<Outcome>;   // also opens the root iteration and focuses both
+  // also opens the root iteration and focuses both; parent: the session it reports to (a NAME)
+  newItem(ask: string, lines: string[], id?: string, parent?: string): Promise<Outcome>;
   outcome(): Promise<Outcome>;                                            // the current version
   approve(version?: string): Promise<Outcome>;   // person only; version must be the current outcome id, the one the person read
   changeOutcome(change: Change, why: string, decision?: string): Promise<Outcome>;
-  decide(about: string, what: string, why: string): Promise<Decision>;
+  decide(about: string, what: string, why: string): Promise<Decision>;   // about "parent": what is the new parent, a NAME
+  // A report to the parent (blocker, decision, finish), through the host's transport, recorded delivered or not. `to`,
+  // when given, must be the parent; a finish needs `merged`, the change the code host calls merged.
+  send(what: string, text: string, opts?: { to?: string; merged?: string }): Promise<Report>;
   focus(f?: Focus): Promise<Focus>;                                       // reads, or sets when f is given
   at(f: Focus): Loopkit;                                                  // acts on the focus with f laid over it, without moving the focus
   // parents default to the focused iteration, else the root; an alternative takes the parents of the one it replaces. Takes the focus.

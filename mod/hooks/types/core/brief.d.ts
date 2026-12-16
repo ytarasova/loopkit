@@ -29,8 +29,13 @@ export declare function attention(state: State, records: LkRecord[]): {
     findings: Attention[];
     look: string[];
 };
+/**
+ * The parent and the last report, one line each: the brief, the report and their screens show these. A work item that
+ * never had a parent and never reported shows none.
+ */
+export declare const parentLines: (state: State) => string[];
 /** The brief's sections in order, and each list's cap: the brief and the brief's screen both read them. */
-export declare const BRIEF_ORDER: readonly ["ask", "done", "needs", "agents", "offCourse", "where", "findings", "unaccepted", "look", "decisions", "recent", "notUsed", "continue"];
+export declare const BRIEF_ORDER: readonly ["ask", "done", "needs", "agents", "offCourse", "where", "reports", "findings", "unaccepted", "look", "decisions", "recent", "notUsed", "continue"];
 export declare const BRIEF_CAPS: {
     ask: number;
     done: number;

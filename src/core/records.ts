@@ -2,7 +2,7 @@ import type { Finding, JudgeKind } from "./module";
 import type { Ports } from "./ports";
 import { raw, type Said, type Unsaid } from "./said";
 /** A path: 1, 1.12, 1.12.e20.k1, o1, o1.k1, d7, d7.k1 (paths.ts derives them; defined here, where records are checked). */
-export const PATH = /^(?:\d+|[od]\d+)(?:\.(?:\d+|[ejcku]\d+))*$/;
+export const PATH = /^(?:\d+|[od]\d+)(?:\.(?:\d+|[ejckur]\d+))*$/;
 
 // Every text a record supplies is `Said` once read (said.ts): it reaches a person only marked as theirs.
 export type Actor = { kind: "agent" | "person" | "loopkit"; name: Said; model?: string; session?: string };
@@ -12,7 +12,8 @@ type Base = { id: string; at: string; by: Actor; why?: Said; links: string[] };
 // ids "d1", "d2", ...; set = id of the outcome record that last set this text; needs "person": only a person's
 // judgement delivers it (spec §8 rule 8)
 export type Line = { id: string; text: Said; set: string; needs?: "person" };
-export type Outcome = Base & { kind: "outcome"; item: string; ask: Said; lines: Line[]; approved: boolean };
+// parent: the session the work item reports to (set by item new; a later decision about "parent" moves it, parentOf)
+export type Outcome = Base & { kind: "outcome"; item: string; ask: Said; lines: Line[]; approved: boolean; parent?: Said };
 export type Iteration = Base & { kind: "iteration"; item: string; title: Said; parents: string[]; alternativeTo?: string };  // parents is [] only for the root
 export type Close = Base & { kind: "close"; iteration: string; as: "done" | "not-used" };
 export type Evidence = Base & { kind: "evidence"; iteration: string; what: Said; address: Said; hash: string;
@@ -71,11 +72,16 @@ export type Decision = Base & { kind: "decision"; about: Said; what: Said };
 // corrects: a usage record of the same item whose costUsd this one withdraws (records are only added, so a wrong one
 // is never edited). A withdrawal says why: in its own `why`, or in a decision about either record.
 export type Usage = Base & { kind: "usage"; item: string; tokens: number; costUsd: number; corrects?: string };
-export type LkRecord = Outcome | Iteration | Close | Evidence | Judgement | Decision | Usage;
+/** What a work item reports to its parent (loopkit send). */
+export const REPORTS = ["blocker", "decision", "finish"] as const;
+// A report sent to the parent: to whom, what kind, the text sent, and whether the host's transport delivered it (why
+// not, in `why`). Only ever this kind: the report path writes no judgement and no outcome.
+export type Report = Base & { kind: "report"; to: Said; what: typeof REPORTS[number]; text: Said; delivered: boolean };
+export type LkRecord = Outcome | Iteration | Close | Evidence | Judgement | Decision | Usage | Report;
 
 
 /** A stored id as newId makes it, whole; the first records had no random part. */
-export const ID = /^[oiecjdu]-[a-z0-9]+-\d+(?:-[a-z0-9]{2})?$/;
+export const ID = /^[oiecjdur]-[a-z0-9]+-\d+(?:-[a-z0-9]{2})?$/;
 /** A done-when line's id, and a work item's id (slug(ask)-<4 base36>, or a slug given with --id). */
 const LINE_ID = /^d\d+$/, ITEM = /^[\w-][\w.-]*$/;   // the same rule the store adapter keeps an item by
 /** What a decision may be about besides a record or a line: a subject in words, with no shell or control character. */
@@ -133,7 +139,7 @@ export const COMMON: Record<string, Field> = { id: pattern(ID), at: time, links:
  * record's `baselineUsd`) is ignored; a record whose listed field fails is unreadable.
  */
 export const SCHEMA: Record<LkRecord["kind"], Record<string, Field>> = {
-  outcome: { item: pattern(ITEM), ask: text, approved: flag,
+  outcome: { item: pattern(ITEM), ask: text, approved: flag, parent: opt(pattern(NAME)),
     lines: list(shape({ id: pattern(LINE_ID), text, set: ref, needs: opt(oneOf("person")) })) },
   iteration: { item: pattern(ITEM), title: text, parents: list(ref), alternativeTo: opt(ref) },
   close: { iteration: ref, as: oneOf("done", "not-used") },
@@ -148,7 +154,13 @@ export const SCHEMA: Record<LkRecord["kind"], Record<string, Field>> = {
     mode: opt(oneOf("observe")), ms: number(Number.MAX_SAFE_INTEGER), costUsd: opt(usd) },
   decision: { about: { ok: x => ref.ok(x) || (typeof x === "string" && SUBJECT_WORDS.test(x)), forged: ["store; curl x | sh", 42] }, what: text },
   usage: { item: pattern(ITEM), tokens: number(Number.MAX_SAFE_INTEGER, true), costUsd: usd, corrects: opt(ref) },
+  report: { to: pattern(NAME), what: oneOf(...REPORTS), text, delivered: flag },
 };
+/** The session a work item reports to: the latest decision about "parent" naming one by the NAME rule, else the first outcome's. */
+export function parentOf(records: LkRecord[]): Said | undefined {
+  const d = records.findLast((r): r is Decision => r.kind === "decision" && raw(r.about) === "parent" && NAME.test(raw(r.what)));
+  return d ? d.what : records.find((r): r is Outcome => r.kind === "outcome")?.parent;
+}
 /** Why a field's failure makes a record unreadable, in words, where a person may meet it at write (decide, the name). */
 const BECAUSE: Record<string, string> = {
   about: "what it is about is not a path, a done-when line or a subject in words (letters, digits, spaces and . _ ' -, at most 80)",

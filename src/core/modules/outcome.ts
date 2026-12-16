@@ -1,14 +1,27 @@
 import type { Here, Loopkit } from "../index";
 import { changed, current, firstLines, itemId, requirePerson, show, slug } from "../outcome";
-import { append, SCHEMA, subjectOf, USD_MAX, type Decision, type Iteration, type LkRecord, type Outcome, type Usage } from "../records";
-import { acceptBlueprint, approveCommand, said, SUBJECT } from "../words";
+import { append, NAME, parentOf, REPORTS, SCHEMA, subjectOf, USD_MAX, type Decision, type Iteration, type LkRecord, type Outcome, type Report, type Usage } from "../records";
+import { acceptBlueprint, approveCommand, PARENT, said, SEND, SUBJECT } from "../words";
 import { listed } from "./listed";
-import { again, type Unsaid } from "../said";
+import { again, raw, type Unsaid } from "../said";
 
 export const outcome = listed("outcome", "keeps the ask and its done-when lines, version by version", ["store"]);
 
 /** The work item's own records: its ask and lines version by version, its decisions, what its turns cost. */
-export function outcomeOps(h: Here): Pick<Loopkit, "newItem" | "outcome" | "approve" | "changeOutcome" | "decide" | "noteUsage"> {
+/** The longest report loopkit sends. */
+export const REPORT_MAX = 2000;
+// ponytail: shapes, not a secret scanner; a gitleaks-grade rule set if reports ever leave the machine unread.
+const EMAIL = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/;
+// [g]h: a token prefix, written so the core names no code host (hexagon.test.ts).
+const SECRET = /\b(?:[g]h[pousr]_[A-Za-z0-9]{20,}|github_pat_\w{20,}|sk-[\w-]{20,}|AKIA[0-9A-Z]{16}|xox[abprs]-[\w-]{10,}|eyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]+)|-----BEGIN [A-Z ]*PRIVATE KEY|\b(?:password|passwd|secret|token|api[_-]?key)\s*[:=]\s*\S/i;
+const CONTROL = /(?!\n)[\p{Cc}\p{Cf}\p{Co}\p{Zl}\p{Zp}]/u;
+/** Why a report's text may not be sent, or undefined when it may: what is in it, never the value. */
+export function unsafe(text: string): string | undefined {
+  return text.length > REPORT_MAX ? `is over ${REPORT_MAX} characters` : EMAIL.test(text) ? "holds an address shaped like an email"
+    : SECRET.test(text) ? "holds something shaped like a credential" : CONTROL.test(text) ? "holds a control or invisible character" : undefined;
+}
+
+export function outcomeOps(h: Here): Pick<Loopkit, "newItem" | "outcome" | "approve" | "changeOutcome" | "decide" | "noteUsage" | "send"> {
   const { ports, item, named } = h, { store } = ports;
   const latest = async () => current((await store.read(await item())).records);
   const nextVersion = async (fields: (records: LkRecord[], id: string) => Partial<Unsaid<Outcome>>) => {
@@ -20,13 +33,14 @@ export function outcomeOps(h: Here): Pick<Loopkit, "newItem" | "outcome" | "appr
     return o!;
   };
   return {
-    async newItem(ask, lines, id) {
+    async newItem(ask, lines, id, parent) {
       if (!ask.trim()) throw new Error("a work item needs an ask");
+      if (parent !== undefined && !NAME.test(parent)) throw new Error(SEND.badName(parent));
       const taken = await store.items();
       const to = id === undefined ? itemId(ask, ports.now(), taken) : slug(id);
       if (taken.includes(to)) throw new Error(`work item ${to} already exists`);
       const [o, root] = await append<Outcome | Iteration>(ports, to, ["outcome", "iteration"], ([oid]) => [
-        { kind: "outcome", item: to, ask, lines: firstLines(lines, oid!), approved: false },
+        { kind: "outcome", item: to, ask, lines: firstLines(lines, oid!), approved: false, ...(parent !== undefined && { parent }) },
         { kind: "iteration", item: to, title: ask.slice(0, 60), parents: [] },
       ]);
       await store.setFocus({ item: to, iteration: root!.id });
@@ -54,8 +68,36 @@ export function outcomeOps(h: Here): Pick<Loopkit, "newItem" | "outcome" | "appr
       const hash = about === SUBJECT && what.startsWith(acceptBlueprint("")) ? what.slice(acceptBlueprint("").length) : undefined;
       if (hash !== undefined && hash !== "none" && !(await ports.artifacts.config({ hash }).catch(() => undefined)))
         throw new Error(`no blueprint here has the hash ${hash}: loopkit doctor and Needs you name the working one's`);
+      if (about === "parent" && !NAME.test(what)) throw new Error(SEND.badName(what));
       const [d] = await append<Decision>(ports, to, ["decision"], () => [{ kind: "decision", about, what, why }]);
       return d!;
+    },
+    // A report to the work item's parent, through the host's transport. Refused, with nothing sent or recorded: a kind
+    // not known, a session named that is not the parent, no parent, unsafe text, a finish whose change the code host
+    // does not call merged. Otherwise sent and recorded, delivered or not; the record is a report and never anything else.
+    async send(what, text, opts = {}) {
+      const to = await item();
+      if (!(REPORTS as readonly string[]).includes(what)) throw new Error(SEND.kinds(what));
+      const parent = parentOf((await store.read(to)).records);
+      if (parent === undefined) throw new Error(PARENT.none);
+      const name = raw(parent);
+      if (!NAME.test(name)) throw new Error(SEND.badName(name));
+      if (opts.to !== undefined && opts.to !== name) throw new Error(SEND.notParent(opts.to, name));
+      let body = text.trim();
+      if (!body) throw new Error(SEND.empty);
+      if (what === "finish") {
+        if (!opts.merged) throw new Error(SEND.needsMerged);
+        if (!ports.merged) throw new Error(SEND.noCodeHost);
+        const m = await ports.merged(opts.merged);
+        if ("why" in m) throw new Error(SEND.notMerged(m.why));
+        body += `\n${m.text}`;
+      }
+      const message = `[${to}] ${what}: ${body}`, bad = unsafe(message);
+      if (bad) throw new Error(SEND.unsafe(bad));
+      const r = ports.send ? await ports.send(name, message).catch((e: Error) => ({ ok: false, detail: e.message })) : { ok: false, detail: SEND.noTransport };
+      const [rec] = await append<Report>(ports, to, ["report"], () => [{ kind: "report", to: name, what: what as Report["what"], text: message,
+        delivered: r.ok, ...(!r.ok && { why: r.detail.slice(0, 500) || SEND.noDetail }) }]);
+      return rec!;
     },
     async noteUsage(u) {
       const to = await item();

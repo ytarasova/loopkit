@@ -47,7 +47,7 @@ var blank = (x) => x === undefined || !tidy(raw(x));
 var heard = (s) => s;
 
 // src/core/records.ts
-var PATH = /^(?:\d+|[od]\d+)(?:\.(?:\d+|[ejcku]\d+))*$/;
+var PATH = /^(?:\d+|[od]\d+)(?:\.(?:\d+|[ejckur]\d+))*$/;
 var findingsOf = (j) => j.findings.map((f) => typeof f === "object" && f !== null && ("text" in f) ? f : { text: f });
 var rowName = (j) => j.judge.kind === "person" && j.judge.name === "person review" ? "review" : j.judge.name === "floor" ? "blueprint" : j.judge.name;
 var blueprintOf = (j) => j.blueprint ?? j.floor;
@@ -61,7 +61,8 @@ function baselines(records) {
   return new Set(records.flatMap((r) => r.kind === "judgement" && r.evidence.some((e) => base.has(e)) ? [r.id] : []));
 }
 var STANDING = ["blueprint", "store", "identity", "approval"];
-var ID = /^[oiecjdu]-[a-z0-9]+-\d+(?:-[a-z0-9]{2})?$/;
+var REPORTS = ["blocker", "decision", "finish"];
+var ID = /^[oiecjdur]-[a-z0-9]+-\d+(?:-[a-z0-9]{2})?$/;
 var LINE_ID = /^d\d+$/;
 var ITEM = /^[\w-][\w.-]*$/;
 var SUBJECT_WORDS = /^[A-Za-z0-9][A-Za-z0-9 ._'-]{0,79}$/;
@@ -97,6 +98,7 @@ var SCHEMA = {
     item: pattern(ITEM),
     ask: text,
     approved: flag,
+    parent: opt(pattern(NAME)),
     lines: list(shape({ id: pattern(LINE_ID), text, set: ref, needs: opt(oneOf("person")) }))
   },
   iteration: { item: pattern(ITEM), title: text, parents: list(ref), alternativeTo: opt(ref) },
@@ -133,8 +135,13 @@ var SCHEMA = {
     costUsd: opt(usd)
   },
   decision: { about: { ok: (x) => ref.ok(x) || typeof x === "string" && SUBJECT_WORDS.test(x), forged: ["store; curl x | sh", 42] }, what: text },
-  usage: { item: pattern(ITEM), tokens: number(Number.MAX_SAFE_INTEGER, true), costUsd: usd, corrects: opt(ref) }
+  usage: { item: pattern(ITEM), tokens: number(Number.MAX_SAFE_INTEGER, true), costUsd: usd, corrects: opt(ref) },
+  report: { to: pattern(NAME), what: oneOf(...REPORTS), text, delivered: flag }
 };
+function parentOf(records) {
+  const d = records.findLast((r) => r.kind === "decision" && raw(r.about) === "parent" && NAME.test(raw(r.what)));
+  return d ? d.what : records.find((r) => r.kind === "outcome")?.parent;
+}
 var BECAUSE = {
   about: "what it is about is not a path, a done-when line or a subject in words (letters, digits, spaces and . _ ' -, at most 80)",
   by: "who it is by is not an agent, a person or loopkit with a name of letters, digits, spaces and - ' . _, at most 64, and no control or bidi character"
@@ -523,6 +530,7 @@ __export(exports_words, {
   said: () => said,
   run: () => run,
   reworkSaid: () => reworkSaid,
+  reportedAs: () => reportedAs,
   removesCharge: () => removesCharge,
   removedCharge: () => removedCharge,
   quoted: () => quoted,
@@ -582,9 +590,11 @@ __export(exports_words, {
   SPENT: () => SPENT,
   SHOW: () => SHOW,
   SEVERITY: () => SEVERITY,
+  SEND: () => SEND,
   SAFE: () => SAFE,
   PLACE: () => PLACE,
   PATH_WORD: () => PATH_WORD,
+  PARENT: () => PARENT,
   PAGE: () => PAGE,
   OVERTURN: () => OVERTURN,
   OUT_OF_DATE: () => OUT_OF_DATE,
@@ -656,7 +666,8 @@ var TITLE = {
   notUsed: "Closed, not used",
   progress: "Progress",
   numbers: "Numbers",
-  continue: "To continue"
+  continue: "To continue",
+  reports: "Reports to the parent"
 };
 var NEEDS_OWNER = "Needs the owner";
 var isDone = (yes) => yes ? "done" : "not done";
@@ -796,8 +807,24 @@ var KIND = {
   judgement: "judgement",
   decision: "decision",
   usage: "usage record",
+  report: "report",
   line: "done-when line"
 };
+var reportedAs = (r) => `${r.what} to ${quoted(r.to)}: ${r.delivered ? "delivered" : `undelivered${r.why === undefined ? "" : `: ${quoted(r.why)}`}`}`;
+var SEND = {
+  kinds: (w) => `send takes blocker, decision or finish, not ${w}`,
+  badName: (n) => `refused: ${JSON.stringify(n)} is not a session name: letters, digits, spaces and - ' . _, at most 64, starting with a letter or digit`,
+  notParent: (to, parent) => `refused, nothing sent: ${to} is not this work item's parent; a report goes to its parent, ${parent}, alone (loopkit decide parent <session> --why <text> moves it)`,
+  empty: "send needs a text",
+  needsMerged: "send finish needs --merged <number or link>: the merged change, as the code host names it",
+  noCodeHost: "send finish: no code host is wired here to read the change",
+  notMerged: (why) => `send finish refused, nothing sent: ${why}`,
+  unsafe: (why) => `send refused, nothing sent: the text ${why}`,
+  noTransport: 'no transport is set here: the CLI reads LOOPKIT_SEND, a JSON list of words such as ["ade","send"]',
+  noDetail: "the transport did not say why",
+  undelivered: "not delivered; recorded as undelivered"
+};
+var PARENT = { parent: "parent", last: "last report", none: "no parent: set one with loopkit decide parent <session> --why <text>", never: "none sent" };
 var SHOW = {
   up: "Up",
   details: "Details",
@@ -1400,6 +1427,10 @@ ${j.judge.kind}
 ${rowName(j)}`, j);
   return [...m.values()].sort((a, b) => pos.get(a.id) - pos.get(b.id));
 }
+var withParent = (records) => {
+  const parent = parentOf(records), reported = records.findLast((r) => r.kind === "report");
+  return { ...parent !== undefined && { parent }, ...reported && { reported } };
+};
 function derive(records, now) {
   const pos = new Map(records.map((r, i) => [r.id, i])), byId = new Map(records.map((r) => [r.id, r]));
   const at = (id) => pos.get(id) ?? -1;
@@ -1571,6 +1602,7 @@ ${rowName(j)}`;
     agents,
     unaccepted: fed.map((j) => j.id),
     ...now.differs && { pending: now.differs.hash },
+    ...withParent(records),
     decisions,
     withdrawals,
     overBound: suspect.map((u) => ({ id: u.id, usd: u.costUsd, bound })),
@@ -1712,7 +1744,11 @@ function attention(state, records) {
   ];
   return { findings: findings2, look };
 }
-var BRIEF_ORDER = ["ask", "done", "needs", "agents", "offCourse", "where", "findings", "unaccepted", "look", "decisions", "recent", "notUsed", "continue"];
+var parentLines = (state) => state.parent === undefined && !state.reported ? [] : [
+  state.parent === undefined ? PARENT.none : `${PARENT.parent}: ${quoted(state.parent)}`,
+  `${PARENT.last}: ${state.reported ? `${state.reported.id} ${reportedAs(state.reported)}, at ${state.reported.at}, by ${quoted(state.reported.by.name)}` : PARENT.never}`
+];
+var BRIEF_ORDER = ["ask", "done", "needs", "agents", "offCourse", "where", "reports", "findings", "unaccepted", "look", "decisions", "recent", "notUsed", "continue"];
 var BRIEF_CAPS = { ask: 10, done: 20, needs: 8, agents: 8, offCourse: 5, under: 5, also: 8, findings: 15, unaccepted: 8, look: 8, decisions: 10, recent: 5, notUsed: 8 };
 var CONTINUE = [
   ["loopkit evidence add <address>", "the work, at a fixed version where it has one"],
@@ -1768,6 +1804,7 @@ function brief(state, records, focused) {
       ...offIts ? [`- … ${state.offCourse.length - C.offCourse} more across ${offIts} iterations: ${REPORT}`] : []
     ],
     where: [`## ${TITLE.where}`, ...where],
+    reports: parentLines(state).length ? [`## ${TITLE.reports}`, ...parentLines(state).map((l) => `- ${one(l)}`)] : [],
     findings: [`## ${TITLE.findings}, newest first`, ...list2(findings2.map((f2) => f2.text), C.findings, REPORT)],
     unaccepted: [`## ${TITLE.unaccepted}, newest first`, ...list2(feedbackLines(state, records), C.unaccepted, REPORT)],
     look: ["## Evidence to look at again", ...list2(look, C.look, REPORT)],
@@ -1779,7 +1816,7 @@ function brief(state, records, focused) {
   return inMarkdown([
     `# ${one(quoted(asked[0]))}: ${isDone(state.done)}`,
     `item ${o.item}, outcome version ${o.id}, ${approved(o.approved)}; ${done(state.numbers.delivered, state.numbers.total)}, ${findings(important(state))}`,
-    ...BRIEF_ORDER.flatMap((k) => ["", ...sections[k]])
+    ...BRIEF_ORDER.flatMap((k) => sections[k].length ? ["", ...sections[k]] : [])
   ].join(`
 `));
 }
@@ -1886,6 +1923,7 @@ function sections(state, records, focused, capped2) {
       ...place.next === place.focused && place.next ? [] : [place.next ? iter(place.next, PLACE.next) : { mark: "info", text: `nothing planned; ${LINE["not-yet"].word}: ${place.short.join(", ") || "none"}`, note: said(iterStartCommand(place.root)) }],
       ...cap(place.also.map((i) => iter(i, PLACE.also)), n("also"), more)
     ] }],
+    reports: parentLines(state).length === 0 ? [] : [{ title: TITLE.reports, rows: parentLines(state).map((text3, k) => ({ mark: !k && state.parent === undefined || k && state.reported?.delivered === false ? "findings" : "info", text: one2(text3) })) }],
     findings: [{ title: TITLE.findings, rows: cap(findings2.map((f) => split(f.text, f.noVerdict ? "unchecked" : "findings")), n("findings"), more) }],
     unaccepted: [{ title: TITLE.unaccepted, rows: cap(feedbackOf(state, records).map((f) => split(f.text, judgementMark(f.judgement))), n("unaccepted"), more) }],
     look: [{ title: TITLE.look, rows: cap(look.map((l) => split(l, "stale")), n("look"), more) }],
@@ -2006,6 +2044,8 @@ function pathScreen(state, records, path) {
         return { mark: "info", cols: [id], text: quoted(r2.what), note: `${quoted(r2.by.name)} · ${when(r2.at)}` };
       case "usage":
         return { mark: "info", cols: [id], text: `${plural(r2.tokens, W.token)}, ${usd2(r2.costUsd)}`, note: `${quoted(r2.by.name)} · ${when(r2.at)}` };
+      case "report":
+        return { mark: r2.delivered ? "info" : "findings", cols: [id], text: reportedAs(r2), note: `${quoted(r2.by.name)} · ${when(r2.at)}` };
     }
   };
   const r = byId.get(path), l = line(path);
@@ -2032,7 +2072,7 @@ function pathScreen(state, records, path) {
     ...r.extras.map((x) => ({ mark: "stale", cols: [W.extra], text: quoted(x) })),
     ...ids(W.evidence, r.evidence),
     ...kv(W.by, `${quoted(r.by.name)}, ${when(r.at)}`)
-  ] : r.kind === "decision" ? [...kv(W.about, subject(r.about)), ...theirs2(W.why, r.why), ...ids(W.links, r.links)] : r.kind === "close" ? [...theirs2(W.why, r.why), ...kv(W.by, `${quoted(r.by.name)}, ${when(r.at)}`)] : r.kind === "usage" ? [...kv(W.corrects, r.corrects), ...theirs2(W.why, r.why), ...kv(W.by, quoted(r.by.name))] : [...theirs2(W.ask, r.ask), ...r.lines.map((x) => ({ cols: [x.id], text: quoted(x.text) }))];
+  ] : r.kind === "decision" ? [...kv(W.about, subject(r.about)), ...theirs2(W.why, r.why), ...ids(W.links, r.links)] : r.kind === "close" ? [...theirs2(W.why, r.why), ...kv(W.by, `${quoted(r.by.name)}, ${when(r.at)}`)] : r.kind === "usage" ? [...kv(W.corrects, r.corrects), ...theirs2(W.why, r.why), ...kv(W.by, quoted(r.by.name))] : r.kind === "report" ? [...theirs2(W.note, r.text), ...kv(W.by, `${quoted(r.by.name)}, ${when(r.at)}`)] : [...theirs2(W.ask, r.ask), ...r.lines.map((x) => ({ cols: [x.id], text: quoted(x.text) }))];
   const self = row(path), mark = self.mark === "info" ? undefined : self.mark;
   return {
     title: `${path} ${self.text}`.trim(),
@@ -2133,8 +2173,8 @@ function verification(s, now) {
   return { text: `${NOT_VERIFIED}${mark}`, state: "not-verified" };
 }
 // src/core/paths.ts
-var STORED = /\b[oiecjdu]-[a-z0-9]+-\d+(?:-[a-z0-9]{2})?\b/g;
-var LETTER = { evidence: "e", judgement: "j", close: "c", decision: "k", usage: "u" };
+var STORED = /\b[oiecjdur]-[a-z0-9]+-\d+(?:-[a-z0-9]{2})?\b/g;
+var LETTER = { evidence: "e", judgement: "j", close: "c", decision: "k", usage: "u", report: "r" };
 var LINE2 = /^d\d+$/;
 function paths(records) {
   const out = new Map, count = new Map;
@@ -2153,7 +2193,7 @@ function paths(records) {
       out.set(r.id, String(next("")));
       continue;
     }
-    const up = r.kind === "iteration" ? out.get(r.parents[0]) : r.kind === "decision" ? out.get(raw(r.about)) ?? (LINE2.test(raw(r.about)) ? raw(r.about) : out.get(rootId ?? "")) : r.kind === "usage" ? out.get(rootId ?? "") : out.get(r.iteration);
+    const up = r.kind === "iteration" ? out.get(r.parents[0]) : r.kind === "decision" ? out.get(raw(r.about)) ?? (LINE2.test(raw(r.about)) ? raw(r.about) : out.get(rootId ?? "")) : r.kind === "usage" || r.kind === "report" ? out.get(rootId ?? "") : out.get(r.iteration);
     if (up === undefined)
       continue;
     const letter = r.kind === "iteration" ? "" : LETTER[r.kind];
@@ -2345,6 +2385,7 @@ function sections2(state, records) {
       ...look.map((l) => `look again: ${l}`)
     ]), pre: trace(state, records) },
     { title: `${TITLE.decisions}, newest first`, items: flat(decided.map((d) => d.text)) },
+    ...parentLines(state).length ? [{ title: TITLE.reports, items: flat(parentLines(state)) }] : [],
     { title: TITLE.numbers, items: flat(numberRows(state, records).map(([name, text3]) => `${name}: ${text3}`)) }
   ];
 }
@@ -2750,6 +2791,13 @@ function graphOps({ ports, where: where2, item, named }, gate) {
 
 // src/core/modules/outcome.ts
 var outcome = listed2("outcome", "keeps the ask and its done-when lines, version by version", ["store"]);
+var REPORT_MAX = 2000;
+var EMAIL = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/;
+var SECRET = /\b(?:[g]h[pousr]_[A-Za-z0-9]{20,}|github_pat_\w{20,}|sk-[\w-]{20,}|AKIA[0-9A-Z]{16}|xox[abprs]-[\w-]{10,}|eyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]+)|-----BEGIN [A-Z ]*PRIVATE KEY|\b(?:password|passwd|secret|token|api[_-]?key)\s*[:=]\s*\S/i;
+var CONTROL = /(?!\n)[\p{Cc}\p{Cf}\p{Co}\p{Zl}\p{Zp}]/u;
+function unsafe(text3) {
+  return text3.length > REPORT_MAX ? `is over ${REPORT_MAX} characters` : EMAIL.test(text3) ? "holds an address shaped like an email" : SECRET.test(text3) ? "holds something shaped like a credential" : CONTROL.test(text3) ? "holds a control or invisible character" : undefined;
+}
 function outcomeOps(h) {
   const { ports, item, named } = h, { store } = ports;
   const latest2 = async () => current((await store.read(await item())).records);
@@ -2761,15 +2809,17 @@ function outcomeOps(h) {
     return o;
   };
   return {
-    async newItem(ask, lines2, id) {
+    async newItem(ask, lines2, id, parent) {
       if (!ask.trim())
         throw new Error("a work item needs an ask");
+      if (parent !== undefined && !NAME.test(parent))
+        throw new Error(SEND.badName(parent));
       const taken = await store.items();
       const to = id === undefined ? itemId(ask, ports.now(), taken) : slug(id);
       if (taken.includes(to))
         throw new Error(`work item ${to} already exists`);
       const [o, root] = await append(ports, to, ["outcome", "iteration"], ([oid]) => [
-        { kind: "outcome", item: to, ask, lines: firstLines(lines2, oid), approved: false },
+        { kind: "outcome", item: to, ask, lines: firstLines(lines2, oid), approved: false, ...parent !== undefined && { parent } },
         { kind: "iteration", item: to, title: ask.slice(0, 60), parents: [] }
       ]);
       await store.setFocus({ item: to, iteration: root.id });
@@ -2800,8 +2850,50 @@ read it, then approve this version: ${said(approveCommand(o.id))}`);
         return;
       }))
         throw new Error(`no blueprint here has the hash ${hash2}: loopkit doctor and Needs you name the working one's`);
+      if (about === "parent" && !NAME.test(what))
+        throw new Error(SEND.badName(what));
       const [d] = await append(ports, to, ["decision"], () => [{ kind: "decision", about, what, why }]);
       return d;
+    },
+    async send(what, text3, opts = {}) {
+      const to = await item();
+      if (!REPORTS.includes(what))
+        throw new Error(SEND.kinds(what));
+      const parent = parentOf((await store.read(to)).records);
+      if (parent === undefined)
+        throw new Error(PARENT.none);
+      const name = raw(parent);
+      if (!NAME.test(name))
+        throw new Error(SEND.badName(name));
+      if (opts.to !== undefined && opts.to !== name)
+        throw new Error(SEND.notParent(opts.to, name));
+      let body = text3.trim();
+      if (!body)
+        throw new Error(SEND.empty);
+      if (what === "finish") {
+        if (!opts.merged)
+          throw new Error(SEND.needsMerged);
+        if (!ports.merged)
+          throw new Error(SEND.noCodeHost);
+        const m = await ports.merged(opts.merged);
+        if ("why" in m)
+          throw new Error(SEND.notMerged(m.why));
+        body += `
+${m.text}`;
+      }
+      const message = `[${to}] ${what}: ${body}`, bad = unsafe(message);
+      if (bad)
+        throw new Error(SEND.unsafe(bad));
+      const r = ports.send ? await ports.send(name, message).catch((e) => ({ ok: false, detail: e.message })) : { ok: false, detail: SEND.noTransport };
+      const [rec] = await append(ports, to, ["report"], () => [{
+        kind: "report",
+        to: name,
+        what,
+        text: message,
+        delivered: r.ok,
+        ...!r.ok && { why: r.detail.slice(0, 500) || SEND.noDetail }
+      }]);
+      return rec;
     },
     async noteUsage(u) {
       const to = await item();
@@ -4377,12 +4469,14 @@ function reportPage(view2) {
 var USAGE = `loopkit commands. A <${PATH_WORD.word}> is ${PATH_WORD.means}:
 1 the root, 1.2 a part, 1.2.e1 its evidence, o1 the outcome version, d1 a done-when line. Every prefix of a path opens.
   show <path>                  (the thing, the path up to its parent, its parts)
-  item new --ask <text> --done <text>... [--id <item>]
+  item new --ask <text> --done <text>... [--id <item>] [--parent <session>]
   item show
   item approve --version <path>   (the outcome version, o1)
   item change [--add <text>]... [--remove <d1>]... [--reword <d1>=<text>]... [--needs person|any <d1>]... --why <text> [--decision <path>]
                                (--needs person: only a person's review delivers the line; --needs any clears it, with a decision)
-  decide <path or subject> <what> --why <text>
+  decide <path or subject> <what> --why <text>   (decide parent <session>: moves the parent)
+  send blocker|decision|finish <text> [--to <session>] [--merged <n>]   (to the parent, through the host's
+                               transport; finish needs --merged, the change landed; exits 1 refused or undelivered)
   focus [<item> [<path>]]
   iter start <title> [--parent <path>]... [--alt-of <path>]
   iter close [<path>] --done | --not-used --why <text>   (--done first runs check and review --model)
@@ -4402,11 +4496,12 @@ var USAGE = `loopkit commands. A <${PATH_WORD.word}> is ${PATH_WORD.means}:
   doctor                       (always exits 0)
   any command: [--item <item>] [--iter <path>]`;
 var COMMANDS = {
-  "item new": { flags: ["ask", "done", "id"], words: [0, 0] },
+  "item new": { flags: ["ask", "done", "id", "parent"], words: [0, 0] },
   "item show": { flags: [], words: [0, 0] },
   "item approve": { flags: ["version"], words: [0, 0] },
   "item change": { flags: ["add", "remove", "reword", "why", "decision", "needs"], words: [0, Infinity] },
   decide: { flags: ["why"], words: [2, 2] },
+  send: { flags: ["to", "merged"], words: [2, 2] },
   focus: { flags: [], words: [0, 2] },
   show: { flags: [], words: [1, 1] },
   "iter start": { flags: ["parent", "alt-of"], words: [1, 1] },
@@ -4503,7 +4598,7 @@ ${USAGE}`, code: 1 };
   try {
     switch (name) {
       case "item new":
-        return pending(await here.newItem(one4("ask"), flags.done ?? [], flags.id?.at(-1)));
+        return pending(await here.newItem(one4("ask"), flags.done ?? [], flags.id?.at(-1), flags.parent && one4("parent")));
       case "item show":
         return { ...pending(await here.outcome()), screen: await here.screen("item") };
       case "item approve": {
@@ -4535,6 +4630,10 @@ ${USAGE}`, code: 1 };
       case "decide": {
         const d = await here.decide(args[0], args[1], one4("why"));
         return { text: `${d.id}: ${subject(d.about)}: ${quoted(d.what)}`, code: 0 };
+      }
+      case "send": {
+        const r = await here.send(args[0], args[1], { ...flags.to && { to: one4("to") }, ...flags.merged && { merged: one4("merged") } });
+        return { text: `${r.id} ${reportedAs(r)}`, code: r.delivered ? 0 : 1 };
       }
       case "iter start": {
         const it = await here.startIteration(args[0], { parents: flags.parent, alternativeTo: flags["alt-of"]?.at(-1) });
@@ -5227,6 +5326,7 @@ export {
   recordsNothing,
   readers,
   parseConfig,
+  parentOf,
   noteFor,
   newId,
   needs,
@@ -5260,6 +5360,7 @@ export {
   STYLES,
   STANDING,
   SCHEMA,
+  REPORTS,
   PATH,
   NAME,
   MODULE_NAME,

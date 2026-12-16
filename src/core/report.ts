@@ -1,4 +1,4 @@
-import { agentLines, attention, decidedIds, feedbackLines, withdrew } from "./brief";
+import { parentLines, agentLines, attention, decidedIds, feedbackLines, withdrew } from "./brief";
 import { lineWord, trace, type State } from "./derive";
 import type { LkRecord } from "./records";
 import { numberRows, progress } from "./screen";
@@ -37,6 +37,7 @@ function sections(state: State, records: LkRecord[]): Section[] {
     { title: "Verification", items: flat([...findings.map(f => `open finding: ${f.text}`), ...feedbackLines(state, records).map(f => `${NOT_ACCEPTED}: ${f}`),
       ...look.map(l => `look again: ${l}`)]), pre: trace(state, records) },
     { title: `${TITLE.decisions}, newest first`, items: flat(decided.map(d => d.text)) },
+    ...(parentLines(state).length ? [{ title: TITLE.reports, items: flat(parentLines(state)) }] : []),
     { title: TITLE.numbers, items: flat(numberRows(state, records).map(([name, text]) => `${name}: ${text}`)) },
   ];
 }
