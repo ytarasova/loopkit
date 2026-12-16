@@ -14,8 +14,9 @@ loopkit work item (`levels-mod`, session kit-levels-mod, parent loopkit-orchestr
 - Files are read and changed with the Read, Edit and Write tools only; never `sed -i`, python or node file writes,
   heredocs, `>`, `>>` or `tee` into files. Bash runs programs (the owner, 2026-12-16: "this is SOP! not a one off ask").
   Every subagent prompt carries it.
-- One heavy check at a time machine-wide: `heavy <who> <command...>` (full suites, typecheck, builds, e2e); `heavy
-  status` shows the holder. Every subagent prompt carries it.
+- loopkit checks (`bun run typecheck`, `bun run check`, `bun test`, `bun run test:mod`) run directly, without `heavy`
+  (chief-of-agents, 2026-12-16 ~23:50 UTC); `heavy <who> <command...>` is for Ark's heavy checks only. Every subagent
+  prompt says so.
 - Every agent session starts through `ade new` (ADE_AGENT runs `claude --dangerously-skip-permissions`); never another
   way.
 - This session writes no code: builds on sonnet (haiku when mechanical), opus orchestrates, designs and reviews.
