@@ -93,5 +93,5 @@ loopkit work item (`levels-mod`, session kit-levels-mod, parent loopkit-orchestr
   tags v0.15.1 on it.
 - 2026-12-16 23:40 UTC: PR #51 signal read: CI green at fef475f; a fresh install from GitHub gets loopkit 0.15.1 with
   the mod's hooks. The update gap is closed.
-- 2026-12-16 23:44 UTC: PR #49 review after its rebase NOT CLEAN (CHANGELOG conflicts with main after #51; two job
+- 2026-12-16 23:42 UTC: PR #49 review after its rebase NOT CLEAN (CHANGELOG conflicts with main after #51; two job
   numbers; the sweep lost main's page and plan checks; tracker send form); fixes sent (sonnet).
