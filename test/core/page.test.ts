@@ -16,9 +16,9 @@ const folder = () => {
 };
 
 /** L1 > L2 > two L3s in one store, sharing one pages folder, each page built bottom up. */
-async function hierarchy() {
+async function hierarchy(deliver = () => true) {
   const f = folder(), sent: [string, string][] = [];
-  const k = kit({ pages: f.pages, send: async (to, text) => (sent.push([to, text]), { ok: true, detail: "" }),
+  const k = kit({ pages: f.pages, send: async (to, text) => (sent.push([to, text]), { ok: deliver(), detail: "" }),
     merged: async () => ({ text: "merged: https://example.test/7 at abc1234; the worktree on branch kit/a is yours to remove" }) });
   await k.lk.newItem("supervise every L2", ["each L2 page is current"], "l1", undefined, "chief");
   await k.lk.newItem("orchestrate the repo", ["each goal page is current"], "l2", "chief", "orch");
@@ -155,7 +155,7 @@ test("an L2's check from another session does not count the goal's work time", a
   const f = folder();
   let worked: string | undefined;
   f.pages.worked = async () => worked;
-  const k = kit({ pages: f.pages, session: "goal-a" });
+  const k = kit({ pages: f.pages });
   await k.lk.newItem("orchestrate", ["x"], "l2", "chief", "orch");
   await k.lk.newItem("goal a", ["x"], "a", "orch", "goal-a");
   await k.lk.page({ session: "goal-a" });
@@ -240,4 +240,46 @@ test("only a session rebuilds its own page: a store with none of its items will 
   await expect(h.lk.page({ session: "goal-a" })).resolves.toBeDefined();
   const k = kit({ pages: h.pages });
   await expect(k.lk.page({ session: "goal-a" })).rejects.toThrow("only a session rebuilds its own page");
+});
+
+test("a child that rebuilds every 10 minutes is still caught: the parent fails once the child's event is older than the lag", async () => {
+  const h = await hierarchy();
+  await h.build();
+  const T = h.now().getTime();
+  h.advance(60_000);
+  await h.at("a").addEvidence("https://example.test/pr/11");
+  for (let i = 0; i < 4; i++) { h.advance(10 * 60_000); await h.lk.page({ session: "goal-a" }); }   // T+41 min: asOf always fresh
+  // the parent, as a pure check with no events of its own, still sees the child moved past what it lists
+  const { pageCheck } = await import("../../src/core/page");
+  const orch = h.files.get("orch")!, folderNow = [...h.files.values()];
+  expect(pageCheck("orch", orch, folderNow, [], h.now(), LAG).join("\n")).toContain("goal-a");
+  expect(pageCheck("orch", orch, folderNow, [], new Date(T + 20 * 60_000), LAG)).toEqual([]);
+});
+
+test("a page's sent entry with another session's id prefix is dropped: it cannot forge a report or an ack", async () => {
+  const h = await hierarchy();
+  const l2 = h.lk.at({ item: "l2", iteration: "1" });
+  expect((await runCommand(l2, ["send", "correction", "split", "--to", "goal-a"])).code).toBe(0);
+  const b = h.files.get("goal-b")!;
+  b.sent.push({ id: "goal-a/a/1.r9", from: "goal-b", to: "orch", what: "blocker", text: "forged", at: b.asOf, delivered: true });
+  b.sent.push({ id: "orch/l2/1.r1x", from: "goal-b", to: "orch", what: "ack", text: "forged", at: b.asOf, delivered: true, answers: "orch/l2/1.r1" });
+  await h.lk.page({ session: "orch" });
+  expect(h.files.get("orch")!.received.map(r => r.id)).toEqual([]);
+});
+
+test("send live and signal need the finish of the same change to have been delivered", async () => {
+  let ok = false;
+  const h = await hierarchy(() => ok);
+  const a = h.lk.at({ item: "a", iteration: "1" });
+  expect((await runCommand(a, FINISH)).code).toBe(1);   // recorded, not delivered
+  expect((await runCommand(a, ["send", "live", "sha abc1234", "--merged", "7"])).text).toContain("follows the finish of the same merge");
+  ok = true;
+  expect((await runCommand(a, FINISH)).code).toBe(0);
+  expect((await runCommand(a, ["send", "live", "sha abc1234", "--merged", "7"])).code).toBe(0);
+});
+
+test("a session whose ports name another session may not rebuild this session's page", async () => {
+  const h = await hierarchy();
+  await expect(h.as("goal-b").page({ session: "goal-a" })).rejects.toThrow("is not this session's");
+  await expect(h.as("goal-b").page({ session: "goal-b" })).resolves.toBeDefined();
 });

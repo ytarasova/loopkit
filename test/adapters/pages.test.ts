@@ -64,7 +64,11 @@ test("pages: a page with a malformed entry is left out", async () => {
   await pages.write(page("noMerges", { items: [{ ...item, merges: undefined } as never] }), "");
   await pages.write(page("badSent", { sent: [{ id: 1 } as never] }), "");
   await pages.write(page("badChild", { children: [{ session: "x", asOf: "t" } as never] }), "");
-  expect((await pages.read()).map(p => p.session)).toEqual(["good"]);
+  await pages.write(page("badUrl", { url: 5 as never }), "");
+  await pages.write(page("badPublished", { url: "https://x.test/a", published: 5 as never }), "");
+  await pages.write(page("badLast", { last: { kind: "work", at: 5 } as never }), "");
+  await pages.write(page("goodLast", { last: { kind: "work", at: "2026-12-01T00:00:00Z", ref: "r" }, url: "https://x.test/a", published: "2026-12-01T00:00:00Z" }), "");
+  expect((await pages.read()).map(p => p.session).sort()).toEqual(["good", "goodLast"]);
 });
 
 test("pages: no git repository and no LOOPKIT_PAGES is an error that says so", async () => {

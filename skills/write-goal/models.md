@@ -26,7 +26,7 @@ Otherwise recommend **Opus 5.5**: the plans are clear, the steps are well specif
 
 The master plan writes `Model: <haiku | sonnet>` on every build step, with its reason in a few words. Opus (or fable) is
 not a build model: it orchestrates, designs before a build, diagnoses a failed gate, and reviews. The orchestrator dispatches
-each subagent on that model. `loopkit plan --check <master plan>` fails a build step whose `Model:` is opus or fable.
+each subagent on that model. `loopkit plan --check <master plan>` fails a build step whose `Model:` is opus or fable. The L3 runs it before dispatching each build step, and the L2's sweep runs it on each goal's master plan.
 
 | Model | For | Not for |
 | --- | --- | --- |

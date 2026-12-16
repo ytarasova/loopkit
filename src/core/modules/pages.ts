@@ -52,6 +52,7 @@ export async function checkPage(ports: Ports, session: string): Promise<string[]
 /** Builds and keeps `session`'s page; `published`, the link its copy was just published at. */
 export async function writePage(ports: Ports, session: string, published?: string): Promise<Page> {
   if (!ports.pages) throw new Error(PAGES.noFolder);
+  if (ports.session !== undefined && ports.session !== session) throw new Error(PAGES.notThisSession(session, ports.session));
   const { fresh, kept, own } = await freshPage(ports, session);
   if (!own.length && kept?.items.length) throw new Error(PAGES.notYours(session));
   const page = published === undefined ? fresh : { ...fresh, url: published, published: fresh.asOf };

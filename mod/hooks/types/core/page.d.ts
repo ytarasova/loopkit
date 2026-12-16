@@ -80,8 +80,8 @@ export declare function pageOf(session: string, parent: string | undefined, own:
 /**
  * Why the page of `session` is not whole or not current, one line each; none when it is. Whole: every page in the
  * folder whose parent is this session is among its children, and every child it lists has a page. Current: no event it
- * reflects (`events`, as now) is newer than its as-of and older than `lagMs`; no child's page has moved past what it
- * lists for longer than `lagMs`; and its published copy has not trailed its last event for longer than `lagMs`.
+ * reflects (`events`, as now) is newer than its as-of and older than `lagMs`; no child has an event past what it
+ * lists for it that is older than `lagMs`; and its published copy has not trailed its last event for longer than `lagMs`.
  */
 export declare function pageCheck(session: string, page: Page | undefined, folder: Page[], events: PageEvent[], now: Date, lagMs: number): string[];
 /** The page name and parent of a work item's records: its session (else its id) and its parent. */

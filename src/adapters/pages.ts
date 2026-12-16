@@ -43,6 +43,8 @@ const isPage = (x: unknown): x is Page => {
   const p = x as Page;
   return typeof p === "object" && p !== null && typeof p.session === "string" && NAME.test(p.session) && typeof p.asOf === "string"
     && !Number.isNaN(Date.parse(p.asOf)) && (p.parent === undefined || (typeof p.parent === "string" && NAME.test(p.parent)))
+    && (p.url === undefined || typeof p.url === "string") && (p.published === undefined || typeof p.published === "string")
+    && (p.last === undefined || (typeof p.last === "object" && p.last !== null && str(p.last.kind, p.last.at, p.last.ref)))
     && arr(p.items, item) && arr(p.sent, report) && arr(p.received, report)
     && arr(p.children, c => typeof c.session === "string" && NAME.test(c.session) && typeof c.asOf === "string" && arr(c.items, item));
 };

@@ -120,7 +120,7 @@ export function outcomeOps(h: Here): Pick<Loopkit, "newItem" | "outcome" | "appr
       if (ofMerge) {
         if (!opts.merged) throw new Error(SEND.needsMerged(what));
         if (!CHANGE.test(opts.merged)) throw new Error(SEND.badChange(opts.merged));
-        if (what !== "finish" && !records.some(r => r.kind === "report" && r.what === "finish" && r.change === opts.merged))
+        if (what !== "finish" && !records.some(r => r.kind === "report" && r.what === "finish" && r.delivered && r.change === opts.merged))
           throw new Error(SEND.noFinish(what, opts.merged));
       }
       if (what === "finish") {

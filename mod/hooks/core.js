@@ -853,9 +853,10 @@ var PAGES = {
   unpublished: (s, published, asOf) => `page ${JSON.stringify(s)} was published ${published}, older than the page (${asOf}) by more than the lag; publish it and run loopkit page --published <url>`,
   noFolder: "no pages folder is wired here",
   notYours: (s) => `only a session rebuilds its own page; this store holds none of ${JSON.stringify(s)}'s work items`,
+  notThisSession: (s, mine) => `only a session rebuilds its own page; ${JSON.stringify(s)} is not this session's (${JSON.stringify(mine)})`,
   notChild: (to) => `refused, nothing sent: ${JSON.stringify(to)} is not a child of this session; a correction goes to a child`,
   needsTo: (what) => `send ${what} needs --to <session>`,
-  needsAnswers: "send ack needs --answers <page>/<path>: the report it answers",
+  needsAnswers: "send ack needs --answers <page>/<item>/<path>: the report it answers",
   ackNotSender: (to, sender) => `refused, nothing sent: ${JSON.stringify(to)} did not send the report this answers; an ack goes to its sender, ${sender}`,
   unpaged: (why) => `page not rebuilt: ${why}`,
   answersNothing: (ref2) => `refused, nothing sent: ${JSON.stringify(ref2)} names no report sent to this session`,
@@ -2893,7 +2894,7 @@ function ownPart(session, own) {
 }
 function around(session, folder, mine) {
   const others = folder.filter((p) => p.session !== session);
-  const all = [...others.flatMap((p) => p.sent.map((r) => ({ ...r, from: p.session }))), ...mine];
+  const all = [...others.flatMap((p) => p.sent.filter((r) => r.id.startsWith(`${p.session}/`)).map((r) => ({ ...r, from: p.session }))), ...mine];
   const byId = new Map(all.map((r) => [r.id, r]));
   const acked = new Set(all.filter((r) => r.what === "ack" && r.answers && byId.get(r.answers)?.to === r.from).map((r) => r.answers));
   const mark = (r) => ({ ...r, ...acked.has(r.id) && { acked: true } });
@@ -2930,7 +2931,7 @@ function pageCheck(session, page, folder, events, now, lagMs) {
   const asOf = Date.parse(page.asOf), overdue = (t) => now.getTime() - t > lagMs;
   const listed3 = new Map(page.children.map((c) => [c.session, c])), there = new Map(folder.map((p) => [p.session, p]));
   const missed = events.filter((e) => at(e) > asOf && overdue(at(e))).sort((a, b) => at(a) - at(b))[0];
-  const moved = folder.filter((p) => p.parent === session && listed3.has(p.session) && p.last && overdue(Date.parse(p.asOf)) && (!listed3.get(p.session).last || at(p.last) > at(listed3.get(p.session).last)));
+  const moved = folder.filter((p) => p.parent === session && listed3.has(p.session) && p.last && overdue(at(p.last)) && (!listed3.get(p.session).last || at(p.last) > at(listed3.get(p.session).last)));
   return [
     ...folder.filter((p) => p.parent === session && p.session !== session && !listed3.has(p.session)).map((p) => PAGES.missing(session, p.session)),
     ...page.children.filter((c) => !there.has(c.session)).map((c) => PAGES.nowhere(session, c.session)),
@@ -3027,6 +3028,8 @@ async function checkPage(ports, session) {
 async function writePage(ports, session, published) {
   if (!ports.pages)
     throw new Error(PAGES.noFolder);
+  if (ports.session !== undefined && ports.session !== session)
+    throw new Error(PAGES.notThisSession(session, ports.session));
   const { fresh, kept, own } = await freshPage(ports, session);
   if (!own.length && kept?.items.length)
     throw new Error(PAGES.notYours(session));
@@ -3181,7 +3184,7 @@ read it, then approve this version: ${said(approveCommand(o.id))}`);
           throw new Error(SEND.needsMerged(what));
         if (!CHANGE.test(opts.merged))
           throw new Error(SEND.badChange(opts.merged));
-        if (what !== "finish" && !records.some((r2) => r2.kind === "report" && r2.what === "finish" && r2.change === opts.merged))
+        if (what !== "finish" && !records.some((r2) => r2.kind === "report" && r2.what === "finish" && r2.delivered && r2.change === opts.merged))
           throw new Error(SEND.noFinish(what, opts.merged));
       }
       if (what === "finish") {

@@ -20,3 +20,12 @@ test("a sonnet or haiku build step, and a design, review or diagnosis step on op
 test("this repo's own master plan passes", () => {
   expect(planCheck(readFileSync("docs/superpowers/plans/2026-12-16-agent-levels-master.md", "utf8"))).toEqual([]);
 });
+
+test("exemption is by the step's leading words only, and the model is read through markdown, claude- names and any steps heading", () => {
+  for (const step of ["1. Implement the review module per the design doc. Model: opus.", "1. Build it. Model: **opus**.", "1. Build it. Model: `opus`.",
+    "1. Build it. Model: claude-opus-5-5.", "- Build it. Model: opus.", "1. Build it. Model: claude-fable-5-2."])
+    expect(planCheck(plan(step))).toHaveLength(1);
+  expect(planCheck("### Steps\n\n1. Build it. Model: opus.\n")).toHaveLength(1);
+  expect(planCheck("## Steps\n\n- Build it. Model: Opus 5.5.\n")).toHaveLength(1);
+  expect(planCheck(plan("1. Fresh-context review of the branch. Model: opus.", "2. Design the hook API. Model: opus.", "3. Whole-tree review. Model: fable.", "4. Diagnosis of the red gate. Model: opus."))).toEqual([]);
+});

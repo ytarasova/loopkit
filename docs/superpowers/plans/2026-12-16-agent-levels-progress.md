@@ -48,6 +48,8 @@ Tracking: https://claude.ai/artifact/BBVuFsrT3Lc7uUTmbotEu3 (slug 5272a299-b6d3-
 - Issue tracker (Linear): week label (W51) and Friday's due date on issues in progress, in review or picked for the week,
   and on their parent; no top-level issue from a session (bugs, test fixes, faults, findings are sub-issues under the
   parent by kind, else the issue the work came from); one Track label; follow-ups into the goal's plan first.
+- Track: work on our own tooling and process (loopkit, constitutions, CLAUDE.md, rules, goal kits) is maintenance:
+  the Reliability track, never Agents & Standards, in every `linear:` hand-off.
 - Issue tracker (Linear): never written from here; any write goes to `chief-of-staff` first (`linear: <what, which
   issue, why, source>`), born under its top-level parent with one Track label; small follow-ups go into the goal's plan.
 

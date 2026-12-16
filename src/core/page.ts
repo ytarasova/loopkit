@@ -69,7 +69,7 @@ function ownPart(session: string, own: Own[]) {
  */
 function around(session: string, folder: Page[], mine: PageReport[]) {
   const others = folder.filter(p => p.session !== session);
-  const all = [...others.flatMap(p => p.sent.map(r => ({ ...r, from: p.session }))), ...mine];
+  const all = [...others.flatMap(p => p.sent.filter(r => r.id.startsWith(`${p.session}/`)).map(r => ({ ...r, from: p.session }))), ...mine];
   const byId = new Map(all.map(r => [r.id, r]));
   const acked = new Set(all.filter(r => r.what === "ack" && r.answers && byId.get(r.answers)?.to === r.from).map(r => r.answers!));
   const mark = (r: PageReport): PageReport => ({ ...r, ...(acked.has(r.id) && { acked: true }) });
@@ -104,15 +104,15 @@ export function pageOf(session: string, parent: string | undefined, own: Own[], 
 /**
  * Why the page of `session` is not whole or not current, one line each; none when it is. Whole: every page in the
  * folder whose parent is this session is among its children, and every child it lists has a page. Current: no event it
- * reflects (`events`, as now) is newer than its as-of and older than `lagMs`; no child's page has moved past what it
- * lists for longer than `lagMs`; and its published copy has not trailed its last event for longer than `lagMs`.
+ * reflects (`events`, as now) is newer than its as-of and older than `lagMs`; no child has an event past what it
+ * lists for it that is older than `lagMs`; and its published copy has not trailed its last event for longer than `lagMs`.
  */
 export function pageCheck(session: string, page: Page | undefined, folder: Page[], events: PageEvent[], now: Date, lagMs: number): string[] {
   if (!page) return [PAGE.noPage(session)];
   const asOf = Date.parse(page.asOf), overdue = (t: number) => now.getTime() - t > lagMs;
   const listed = new Map(page.children.map(c => [c.session, c])), there = new Map(folder.map(p => [p.session, p]));
   const missed = events.filter(e => at(e) > asOf && overdue(at(e))).sort((a, b) => at(a) - at(b))[0];
-  const moved = folder.filter(p => p.parent === session && listed.has(p.session) && p.last && overdue(Date.parse(p.asOf))
+  const moved = folder.filter(p => p.parent === session && listed.has(p.session) && p.last && overdue(at(p.last))
     && (!listed.get(p.session)!.last || at(p.last) > at(listed.get(p.session)!.last!)));
   return [
     ...folder.filter(p => p.parent === session && p.session !== session && !listed.has(p.session)).map(p => PAGE.missing(session, p.session)),

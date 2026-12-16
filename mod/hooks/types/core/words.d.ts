@@ -408,9 +408,10 @@ export declare const PAGES: {
     readonly unpublished: (s: string, published: string, asOf: string) => string;
     readonly noFolder: "no pages folder is wired here";
     readonly notYours: (s: string) => string;
+    readonly notThisSession: (s: string, mine: string) => string;
     readonly notChild: (to: string) => string;
     readonly needsTo: (what: string) => string;
-    readonly needsAnswers: "send ack needs --answers <page>/<path>: the report it answers";
+    readonly needsAnswers: "send ack needs --answers <page>/<item>/<path>: the report it answers";
     readonly ackNotSender: (to: string, sender: string) => string;
     readonly unpaged: (why: string) => string;
     readonly answersNothing: (ref: string) => string;
