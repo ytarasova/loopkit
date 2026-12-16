@@ -5,7 +5,7 @@ Tracking: https://claude.ai/artifact/XAPzKMCpw8AADsVFppehTN (slug f442054d-db91-
 Where the run is. The master plan holds the facts, this file holds the state. Updated at every state change, then
 committed and pushed, and the tracking page republished from it.
 
-**Now (2026-12-16 22:52 UTC):** steps 1 (fold) and 4 (L1 skill) building on sonnet subagents; tracking page up.
+**Now (2026-12-16 22:59 UTC):** step 4 built (PR #49, review running; merges after step 2); step 1 building.
 
 ## Waiting on the owner
 
@@ -14,14 +14,14 @@ committed and pushed, and the tracking page republished from it.
 ## In flight
 
 - Step 1 fold: branch kit/levels-mod, this worktree, Model: sonnet, 40m.
-- Step 4 L1 skill: branch kit/levels-supervise, worktree loopkit.worktrees/kit/levels-supervise, Model: sonnet, 40m.
+- Step 4 review of PR #49: fresh-context, Model: opus, 15m.
 
 ## What is left
 
 | Step | Waits on | Time left |
 | --- | --- | --- |
 | 1 Fold the mod into loopkit (PR) | nothing | 45m |
-| 4 L1 skill and sweep (PR) | nothing (parallel with 1) | 45m |
+| 4 L1 skill and sweep (PR #49) | review; merges after 2 | 15m |
 | 2 Levels and loops (PR) | 1 | 1h 15m |
 | 3 Hooks and model log (PR) | 2 | 1h 15m |
 | 5 Status line counts (PR) | 3, #48 merged | 45m |
@@ -47,3 +47,4 @@ committed and pushed, and the tracking page republished from it.
 - 2026-12-16 22:40 UTC: goal, master plan, progress written; spec and design read.
 - 2026-12-16 22:50 UTC: steps 1 and 4 dispatched (sonnet). kit-agent-levels answered the page JSON shape for step 5 (Page.received[], what, acked; pagesFrom, checkPage).
 - 2026-12-16 22:52 UTC: tracking page created.
+- 2026-12-16 22:59 UTC: step 4 built (sha 3f5f3f5, sonnet), PR #49 opened, review dispatched (opus). Local check: only 5 s timeouts under load (5 and 6, varying); CI is the gate.
