@@ -21,6 +21,7 @@ The facts. State lives in `2026-12-16-agent-levels-progress.md`; this file does 
 | A13 | "Each page carries the reviews and course corrections its level made to the level below: what, why, child acknowledged or not." | UC15 |
 | A14 | "Feedback in any direction (up, down, sideways) is recorded on both pages it touches." | UC16 |
 | A15 | "A check fails on a child page missing from its parent, or a parent link that goes nowhere." Done: "a parent page built from two sample goals passes the check, and fails with one removed." | UC17 |
+| A17 | The owner (via the parent, 2026-12-16): "good now ensure these are kept up to date" and "ensure loopkit enforces it": every page carries an as-of time and the last event it reflects; a check fails when a child's last event is newer than the page's as-of by more than a lag (default 30 min), for a goal page behind its own commits or PRs and a parent page behind a child page; the goal loop runs it at every step and at finish, a stale page blocks the step, a finish cannot close a goal whose own or parent page is stale; `send` puts the message on both pages. Done: a sample hierarchy (L1 > L2 > two L3s) passes fresh and fails at each level when one page is made stale. The L2 skill says the same. | UC19, UC20, UC21 |
 | A16 | The owner, 2026-12-16: "please dispatch, implement and deploy across": plan 2 builds now; plans 1 and 2 ship under auto-ship; then a loopkit release (version, CHANGELOG, tag, GitHub release). | UC18 |
 
 ## Models
@@ -47,9 +48,12 @@ subagent on opus, at least the implementer's model, since the change is an autho
 | UC12 | After merge, the owner's next dispatched goal is created with `--parent`, and its first report reaches the owner's session. | cli (after deploy) |
 | UC13 | A goal session runs `loopkit page`: its page (HTML and JSON) is written to the pages folder, named by its session. | cli |
 | UC14 | An L2 runs `loopkit page` for its session: the page lists every child page whose parent is that session, each with status, ETA and the child's latest evidence links, read from the child's page file. | cli |
-| UC15 | An L2 records `loopkit send review|correction <text> --to <child>`; the child's page and the L2's page both show it, what and why, and whether the child acknowledged it (`loopkit send ack <text> --answers <session>/<path>`). | cli |
+| UC15 | An L2 records `loopkit send correction|feedback <text> --to <child>`; the child's page and the L2's page both show it, what and why, and whether the child acknowledged it (`loopkit send ack <text> --answers <session>/<path>`). | cli |
 | UC16 | Any session sends `loopkit send feedback <text> --to <session>` up, down or sideways; both sessions' pages show it. | cli |
 | UC17 | `loopkit page` exits 1, naming it, when a page in the folder names this session as parent and is missing from this page, or a child link on it points at no page; a parent built from two sample goals passes, and fails with one removed. | cli |
+| UC19 | Every page shows its as-of time and the last event it reflects (kind, when, where). | cli |
+| UC20 | `loopkit page --check` fails, naming the page and the event, when a goal page is older than its own newest record or commit by more than the lag, or a parent page is older than a child page's last event, or than a report addressed to it, by more than the lag. A sample L1 > L2 > two L3s passes fresh and fails at each level made stale. | cli |
+| UC21 | `iter close` refuses while the work item's own page is stale, and `send finish` refuses while its own page or its parent's page is stale, saying which and how to refresh it. | cli |
 | UC18 | The owner installs the released loopkit and every level's page rolls up. | release (after deploy) |
 
 ## Order
@@ -136,8 +140,9 @@ run. It runs at every progress push of an L3 (beside republishing its tracking p
 and its latest evidence (the newest links and commits, at most five), so evidence stays where it was made and the
 parent only links to it.
 
-*Reviews, corrections, feedback.* No new record kind: plan 1's `report` gains four kinds and one optional field.
-`review` and `correction` go down: `--to` must name a child (a page in the folder whose parent is the sender, or an
+*Reviews, corrections, feedback.* No new record kind: plan 1's `report` gains three kinds and one optional field;
+each is only ever a report, never a judgement (a person's review stays `review --person`). `correction` goes down (a
+review with nothing to change is `feedback` down): `--to` must name a child (a page in the folder whose parent is the sender, or an
 item in the store whose parent is the sender). `feedback` goes any direction: `--to` any session. `ack` answers one
 of them: `--answers <session>/<path>`, sent to that session. `answers` is the one new field (`<session>/<path>`). The
 plan 1 kinds, blocker, decision and finish, still go to the parent alone. Each report lives in the sender's item and
@@ -157,7 +162,22 @@ item once; dispatch L3s with `item new --session <l3> --parent <l2>`; run `loopk
 push; publish the HTML as the tracking page and record its link with `decide page`. The L1 sets `LOOPKIT_PAGES` to one
 folder shared by every repo's sessions.
 
-*Fewest new things.* One command (`page`), one outcome field (`session`), one report field (`answers`), four
+*Kept current, enforced.* Each page JSON carries `asOf` (when it was built) and `last`: the newest event it reflects,
+`{ kind, at, ref }`, where kind is one of merge, status, eta, evidence, correction, feedback (and the plan 1 report
+kinds): from its own items' records, its branch's head commit time (the adapter reads it), and every child page's own
+`last` and every report addressed to it. The check, run by `loopkit page --check` and inside every `loopkit page`,
+fails on a stale page: a goal page whose own newest record or head commit is newer than its `asOf` by more than the lag,
+and a parent page whose child page's `last`, or a report addressed to it, is newer than its `asOf` by more than the
+lag. The lag is `LOOPKIT_PAGE_LAG` minutes, default 30. The goal loop runs it where loopkit already gates: `iter close`
+(the end of every step) refuses while the item's own page is stale, beside its checks and review; `send finish`
+refuses while the goal's own page or its parent's page is stale. A refusal names the page, its as-of, the newer event
+and the command that refreshes it (`loopkit page`). `send` rebuilds the sender's page right after recording, so a
+message is on the sender's page at once and makes the receiver's page stale until it rebuilds: feedback cannot skip a
+page. A claude.ai artifact cannot be read by loopkit, so its freshness is recorded, not read: `loopkit page --published
+<url>` after each upload records a decision about `page` with the link, and the check also fails when the page file is
+newer than its last recorded publish by more than the lag. That is the gap: loopkit trusts the record of an upload.
+
+*Fewest new things.* One command (`page`), one outcome field (`session`), one report field (`answers`), three
 report kinds, two host settings (`LOOPKIT_PAGES`, `LOOPKIT_SESSION`). No new record kind.
 
 **Steps**
@@ -175,7 +195,9 @@ report kinds, two host settings (`LOOPKIT_PAGES`, `LOOPKIT_SESSION`). No new rec
 - **G5 tests.** `bun run check` exits 0 on the PR head (the two timeouts read on main excepted when they recur alone).
 - **G6 roll-up check.** The two-sample-goals test passes, and fails with one removed. Source: `test/core/page.test.ts`.
 - **G7 review.** The fresh-context review leaves no open finding.
+- **G9 kept current.** The sample hierarchy (L1 > L2 > two L3s) passes fresh and fails at each level made stale; `iter
+  close` and `send finish` refuse on a stale page. Source: `test/core/page.test.ts`.
 - **G8 released.** `gh release view <tag>` shows the release; `gh pr view` says both PRs MERGED.
 
-**Rollback**: revert the merge; pages are local files, nothing pushed. **Human steps**: none; a CONSTITUTION change
-would be one (none planned).
+**Rollback**: revert the merge; pages are local files, nothing pushed. **Human steps**: none; a merge waits only on
+insufficient evidence.

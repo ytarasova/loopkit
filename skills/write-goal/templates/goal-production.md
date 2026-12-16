@@ -6,7 +6,7 @@ Before merge, off the branch with `origin/main` merged in: {{PROJECT: the lint, 
 
 The next deploy starts only after {{PROJECT: the signal that a deploy finished}} and the plan's gate reads true, before against after, from every source named. An anomaly rolls back first, then the work is sent back (write-goal) and shipped again; phase by phase until every plan is live and green.
 
-Authority (§VII.3, §VIII.2): {{FILL: every permission granted in the intent's Grants, named exactly, or "none: the owner merges every PR"}}. Human steps: {{FILL: what that authority cannot do, or "none"}}. On one, finish every plan that does not depend on it, then record it under Waiting on, push, state it and end. Never fake, skip or wait. A choice about people or their data found late takes the option that changes least for them, as a ruling under Waiting on (§VIII.4).
+Authority (§VII.3, §VIII.2): {{FILL: every permission granted in the intent's Grants, named exactly, or "none beyond §VII.3: each PR merges on its evidence"}}. Human steps: {{FILL: what that authority cannot do, or "none"}}. On one, finish every plan that does not depend on it, then record it under Waiting on, push, state it and end. Never fake, skip or wait. A choice about people or their data found late takes the option that changes least for them, as a ruling under Waiting on (§VIII.4).
 
 Before each dispatch, deploy or other step unsafe to run twice, write it under In flight and push; after every state change, update the progress file (times from the clock, never typed) and push. When building shows the plan wrong, revise its unbuilt part as a ruling and go on (send back, write-goal). End with one message (write-goal, At the end), linking each page {{OWNER}} reads at its current version.
 
