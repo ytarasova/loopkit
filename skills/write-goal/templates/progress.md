@@ -1,7 +1,9 @@
 # {{TITLE}}: progress
 
+Tracking: {{FILL: the tracking page's link (claude-artifacts, private to its owner), published before the first push}} ETA: {{FILL: the run's finish from measured durations, in the owner's local time and its zone as date +%Z prints it: YYYY-MM-DD HH:MM EST}}
+
 Where the run is. The master plan holds the facts, this file holds the state, and the goal text carries neither. Updated at
-every state change, then committed and pushed.
+every state change, then committed and pushed, and the tracking page above republished from it (write-goal, The tracking page).
 
 **Now ({{NOW}} UTC):** the master plan, this file and the goal are written; no step has started.
 
@@ -11,7 +13,10 @@ this line, `log "<text>"` adds a Log line, `approve "<their words>"` records the
 
 ## Waiting on {{OWNER}}
 
-Human steps hit and open questions, most blocking first. One line each: the step, and what it unblocks.
+Human steps hit and open questions, most blocking first. One line each: what it is and where it came from, in one
+sentence; the run's recommendation; what happens until {{OWNER}} answers. A step the run refuses or cannot take is a
+command {{OWNER}} can run, never handed to another session. Before adding a line, read {{OWNER}}'s answers in the
+session, mail and Slack: one already answered is acted on, never asked twice.
 
 - Nothing yet.
 

@@ -1,6 +1,9 @@
 """Check that a changeset (a PR, or a goal step's evidence file) carries its complete evidence.
 
-    python3 check-pr.py <PR number or URL | evidence file> [--master <master plan>]
+    python3 check-pr.py <PR number or URL | evidence file> [--master <master plan>] [--ready]
+
+--ready, on a PR, before it is marked ready or put to anyone for review: it also fails while the PR conflicts with
+its base, or a reviewer's latest review requests changes (an open finding at its head).
 
 Fails (exit 1) unless the body has these four sections, and a deliverable two more (below):
   ## Assurance  each check in the repo's `assurance` list (tests, coverage, mutation, lint, typecheck, violations,
@@ -17,6 +20,9 @@ Fails (exit 1) unless the body has these four sections, and a deliverable two mo
                   service  a fenced block holding the curl request and the response it got
                   cli      a fenced block holding the run, "$ <command>" and its output
                   unknown  a fenced block or a screenshot
+                each on a running stack: a test run ("$ pytest", "$ make test", "12 passed", "Ran 4 tests") is
+                Assurance, never a use case's proof, so a use case shown only by test-runner output fails
+                (on a step of a goal whose master plan says "Kit:" earlier than 0.14.4, it is not checked)
                 A use case's surface comes from the master plan's Use cases table (--master, or check-goal);
                 a PR's changed files matching the repo's `surfaces` also require that kind of proof somewhere.
   ## Signal     a "Success: ..." line and a "Failure: ..." line, each with a threshold (a number) and a window to
@@ -53,6 +59,14 @@ import config
 FENCE = re.compile(r"^```.*?^```[^\n]*$", re.M | re.S)
 IMAGE = re.compile(r"!\[[^\]\n]{0,512}\]\(\s*([^)\s]+)|<img[^>]{0,1024}\ssrc=[\"']([^\"']+)", re.I)  # bounded: linear scan
 SPAN = re.compile(r"`[^`\n]+`")
+# A test run is Assurance, never a use case's proof: a runner's command, or, with no command, what runners print.
+TEST_COMMAND = re.compile(
+    r"\b(?:pytest|py\.test|jest|vitest|mocha|jasmine|karma|ava|rspec|phpunit|unittest|nose2?|tox|nox|ctest)\b"
+    r"|\b(?:playwright|cypress|go|cargo|bun|deno|dotnet|mvn|gradle|gradlew|swift|mix|npm|yarn|pnpm|make|just|rake|bundle exec rake)"
+    r"\s+(?:run\s+)?(?:\S*:)?tests?\b|\btest_\w+\.py\b|\.(?:test|spec)\.[cm]?[jt]sx?\b", re.I)
+TEST_OUTPUT = re.compile(
+    r"^[ \t=]*\d+ (?:passed|passing|pass)\b|^Ran \d+ tests?\b|^test result: |^(?:PASS|FAIL)\s+\S|^Tests?:?\s+\d+ passed"
+    r"|^ok\s+\S+\s+[\d.]+m?s\b", re.M | re.I)
 _N = r"(?<![\d,])(\d{1,7}(?:,\d{3}){0,3})"  # bounded: the scan stays linear on long digit runs
 KILLED = re.compile(rf"{_N}\s*(?:/|of|out\s+of)\s*(?:the\s+)?{_N}\s+(?:mutants?\s+)?(?:were\s+)?killed\b"
                     rf"|\bkilled\s+{_N}\s*(?:/|of|out\s+of)\s*{_N}\b", re.I)
@@ -113,6 +127,7 @@ def has_window(line: str) -> bool:
     return bool(bare and re.search(_THRESHOLD, line[:bare.start()] + line[bare.end():], re.I))
 
 
+LIVE = (0, 14, 4)  # the kit that made a use case's proof a live run
 NEED = {"ui": "the flow in screenshots (two or more: where the person lands, through to the outcome)", "service": "a curl request and its response", "cli": 'a "$ <command>" run and its output'}
 
 
@@ -159,8 +174,14 @@ def images(text: str) -> list[str]:
     return [a or b for a, b in IMAGE.findall(SPAN.sub("", FENCE.sub("", text)))]
 
 
-def proof(text: str, surface: str) -> bool:
-    fences = FENCE.findall(text)
+def test_run(fence: str) -> bool:
+    """Whether a fenced block is only a test run: every command in it a test runner, or no command and a runner's output."""
+    commands = re.findall(r"^\$ ([^\n]*)", fence, re.M)
+    return all(TEST_COMMAND.search(c) for c in commands) if commands else bool(TEST_OUTPUT.search(fence))
+
+
+def proof(text: str, surface: str, live: bool = False) -> bool:
+    fences = [f for f in FENCE.findall(text) if not (live and test_run(f))]
     if surface == "ui":
         return len(images(text)) >= 2  # a flow: where the person lands, through to what they end up with
     if surface == "service":
@@ -170,11 +191,12 @@ def proof(text: str, surface: str) -> bool:
     return bool(fences or images(text))
 
 
-def owner_rules(master: str) -> bool:
-    """Whether a goal started on a kit with the Owner read and the watch (0.14 and later). A master plan with no
-    "Kit: <version>" line was written before 0.14: its goal finishes on that kit's rules (adopt/rollout.md, rule 8)."""
-    v = re.search(r"\bKit: (\d+)\.(\d+)", master)
-    return bool(v) and (int(v.group(1)), int(v.group(2))) >= (0, 14)
+def owner_rules(master: str, since: tuple[int, ...] = (0, 14)) -> bool:
+    """Whether a goal started on a kit with the Owner read and the watch (0.14 and later), or with what came in `since`.
+    A master plan with no "Kit: <version>" line was written before 0.14: its goal finishes on that kit's rules
+    (adopt/rollout.md, rule 8)."""
+    v = re.search(r"\bKit: (\d+)\.(\d+)(?:\.(\d+))?", master)
+    return bool(v) and tuple(int(x or 0) for x in v.groups()) >= since
 
 
 def master_surfaces(master: str) -> dict[str, str]:
@@ -242,7 +264,8 @@ def notes_and_guide(body: str, files: list[str]) -> list[str]:
 
 
 def problems(body: str, files: list[str], surfaces: dict[str, list[str]], checks: list[str],
-             ucs: dict[str, str] | None = None, deliverable: bool = False, step: bool = False) -> list[str]:
+             ucs: dict[str, str] | None = None, deliverable: bool = False, step: bool = False,
+             live: bool = True) -> list[str]:
     out = []
     assurance, evidence, signal, review = (section(body, s) for s in ("Assurance", "Evidence", "Signal", "Review"))
 
@@ -275,14 +298,18 @@ def problems(body: str, files: list[str], surfaces: dict[str, list[str]], checks
         out.append('Evidence is not told by use case: no "### UC<n> <who does what>" heading')
     for uc, text in cases.items():
         kind = (ucs or {}).get(uc, "")  # "Supports UC<n>" is no key of ucs: plumbing shows its tests, not a surface
-        if not proof(text, kind):
+        if not proof(text, kind, live and not uc.startswith("Supports")):
             label = f"{uc} ({kind})" if kind else uc
-            out.append(f"{label} is not proven: it needs {NEED.get(kind, 'output or a screenshot')}; a link alone is not evidence")
+            if live and any(test_run(f) for f in FENCE.findall(text)):  # it shows tests where a live run belongs
+                out.append(f"{label} is proven only by test-runner output: tests are Assurance; show it working on a running stack, "
+                           f"{NEED.get(kind, 'its output or a screenshot')}")
+            else:
+                out.append(f"{label} is not proven: it needs {NEED.get(kind, 'output or a screenshot')}; a link alone is not evidence")
     for src in (s for s in images(evidence) if not s.startswith("https://")):
         shown = re.split(r"[?#]", re.sub(r"//[^/@]*@", "//", src))[0]  # never echo a URL's credentials, query or fragment
         out.append("image no reviewer can open (not an https URL)" + ("" if SECRET.search(shown) else f": {shown}"))
     hit = {kind for kind, pats in surfaces.items() for f in files if any(re.search(p, f) for p in pats)}
-    out += [f"changes {kind} files, so Evidence needs {NEED[kind]}" for kind in sorted(hit) if not proof(evidence, kind)]
+    out += [f"changes {kind} files, so Evidence needs {NEED[kind]}" for kind in sorted(hit) if not proof(evidence, kind, live)]
 
     found = {w: re.search(rf"^[^\w\n]*{w}\b[^\w\n]*\w", signal, re.M | re.I) for w in ("Success", "Failure")}
     if not signal:
@@ -329,8 +356,26 @@ def problems(body: str, files: list[str], surfaces: dict[str, list[str]], checks
     return out
 
 
+def ready(pr: dict) -> list[str]:
+    """What keeps a PR from review: a conflict with its base, or a change request its reviewer has not taken back."""
+    out = []
+    if pr.get("mergeable") == "CONFLICTING":
+        out.append("the PR conflicts with its base: merge the base in and rerun its assurance before it goes to review")
+    latest: dict[str, dict] = {}
+    for r in sorted(pr.get("reviews") or [], key=lambda r: r.get("submittedAt") or ""):
+        if r.get("state") in ("APPROVED", "CHANGES_REQUESTED", "DISMISSED"):  # a comment does not take a request back
+            latest[(r.get("author") or {}).get("login", "?")] = r
+    open_ = sorted(who for who, r in latest.items() if r["state"] == "CHANGES_REQUESTED")
+    if open_ or pr.get("reviewDecision") == "CHANGES_REQUESTED":
+        out.append(f"open change request by {', '.join(open_) or 'a reviewer'}: fix each finding at the head "
+                   f"{(pr.get('headRefOid') or '')[:9]} and get it re-reviewed before marking the PR ready")
+    return out
+
+
 def main() -> None:
     args = sys.argv[1:]
+    want_ready = "--ready" in args
+    args = [a for a in args if a != "--ready"]
     master = ""
     if "--master" in args:
         i = args.index("--master")
@@ -346,10 +391,13 @@ def main() -> None:
     ucs = master_surfaces(open(master).read()) if master else {}
     head = ""
     if os.path.isfile(arg):
+        if want_ready:
+            sys.exit("--ready needs a PR number or URL: a file has no conflicts or reviews")
         body, files = open(arg).read(), []
     elif re.fullmatch(r"\d+|https://\S+/pull/\d+", arg):
+        fields = "body,files,headRefOid" + (",mergeable,reviewDecision,reviews" if want_ready else "")
         try:
-            r = subprocess.run(["gh", "pr", "view", arg, "--json", "body,files,headRefOid"], capture_output=True, text=True)
+            r = subprocess.run(["gh", "pr", "view", arg, "--json", fields], capture_output=True, text=True)
         except FileNotFoundError:
             sys.exit("gh not found: install it, or pass the evidence file")
         if r.returncode:
@@ -370,8 +418,10 @@ def main() -> None:
         sibling = os.sep.join(parts[:ev] + [parts[ev][:-len("-evidence")] + "-master.md"])
         master = sibling if os.path.isfile(sibling) else ""
     owner = step and (owner_rules(open(master).read()) if master else True)
-    fails = (problems(body, files, cfg["surfaces"], cfg["assurance"], ucs, deliverable=not step, step=owner)
-             + (stale(body, head, git_changed, cfg["plans_dir"], tuple(cfg["not_code"])) if head else []))
+    live = owner_rules(open(master).read(), LIVE) if step and master else True  # a goal's steps finish on its own kit's rules
+    fails = (problems(body, files, cfg["surfaces"], cfg["assurance"], ucs, deliverable=not step, step=owner, live=live)
+             + (stale(body, head, git_changed, cfg["plans_dir"], tuple(cfg["not_code"])) if head else [])
+             + (ready(pr) if want_ready else []))
     for f in fails:
         print(f"FAIL {f}")
     print("ok" if not fails else f"{len(fails)} failure(s)")

@@ -2,6 +2,52 @@
 
 ## 0.14.4
 
+The owner's feedback on two goals running on 0.14.3 (PTL-191 "loopkit 0.14.4: every goal publishes a tracking page with
+its evidence"). A goal finishes on its own kit's rules, so the checks below hold goals whose master plan says
+`Kit: 0.14.4` or later, except two: the tracking line with its ETA, which every goal carries, and the live-proof
+check on a PR, which holds every PR.
+
+- Every goal publishes a tracking page: a claude-artifacts page, private to its owner, published before the run's first
+  push and republished at every push of the progress file. Its link and the run's ETA are the progress template's
+  first line, `Tracking: <link> ETA: 2026-12-17 14:00 EST`: the ETA from measured durations, in the owner's local
+  time with its zone as `date +%Z` prints it, never UTC. `check-goal.py` fails a progress file with no such line, an
+  ETA in UTC, or one earlier than the Now line. The page shows the ETA and each open plan's, Now, each plan and step
+  with its state, every PR with its CI and merge state, the gates with baseline and last reading, Waiting on, the
+  rulings, and each step's and PR's evidence on the page. The run ends with one self-contained evidence report page.
+  A stopgap on the 0.14 line until a repo takes 0.15's `loopkit report --html`. The owner: "how come there is not
+  tracking artifact in either of these sessions?", "it should be there!", "a tracking page also include ETA!!!!",
+  "ETA is in the local time!!!".
+- A use case is proven on a running stack: the curl request and its response, the CLI command and its console output,
+  UI screenshots at an https URL. Tests are Assurance only; `check-pr.py` fails a step or PR whose use case is shown
+  only by test-runner output (a runner's command, or with no command, what runners print), and a "Supports UC" section
+  never stands in for one. The owner: "did you actually asked for evidence?" and "it is only tests; I don't see
+  anything that proves that it actually worked: screenshots, console output, etc".
+- `templates/brief.md`, the brief a supervisor sends to start a goal session, asks for both, carries the owner's
+  grants with their commands, and is sent as the session's first argument. A long `/goal` typed into a running
+  session lands as pasted text and never arms: start it as the first argument, or as a short pointer goal carrying
+  its `Done means:` line, then read for "Goal set".
+- An owner's answer relayed to a run carries their quoted words and the option they picked, nothing that narrows it.
+  An orchestrator glossed "tenant secrets!" as one operator tenant's; the owner: "wait, not system tenant! we need per
+  tenant!".
+- `check-pr.py <PR> --ready`, run before a PR is marked ready or put to review, fails while the PR conflicts with its
+  base or a reviewer's change request is open at its head.
+- A step a run refuses or cannot take goes to the owner under Waiting on as a command they can run, never to another
+  session.
+- A merge grant names its command in the owner's words (`gh pr merge --squash --admin` once its pre-merge checks
+  pass, RFCs included, when that is their word); `check-goal.py` fails a Granted or Authority clause that grants
+  merging with no command. A run on 0.14.3 refused the owner's standing admin-merge because the goal named only the
+  merge train.
+- `templates/report.md`, the shape of every report to the owner: two or three lines of summary, then Waiting on,
+  Blocked, In flight and Idle holders. Each decision says what it is and where it came from, the run's recommendation,
+  and what happens until the owner answers; one already answered in the session, mail or Slack is never asked again.
+  The progress template's Waiting on says the same.
+- A ticket id carries its title at its first mention in each goal file (`PTL-191 "title"`), and evidence files carry
+  no em-dash; `check-goal.py` fails both.
+- No file grows forever: past 80 KB `check-goal.py` fails the progress file and the lessons file (it warned before);
+  history goes to a dated summary beside them.
+- `progress.py` ends each stamp by naming the tracking page to republish.
+- Only a transcript's user messages are the owner's words: text drawn dim in a session's prompt box is Claude Code's
+  suggestion, never the owner's instruction (`owner-reader.md`, The watch).
 - A repo keeps no `/ship` command or skill of its own. The built-in `/ship` opens a PR and watches it, `/steward`
   watches one; `adopt` writes into `CLAUDE.md`, which both read, how a PR is opened here (its evidence body, checked
   by `check-pr.py` before and after `gh pr create`) and what to watch after a merge, by name. A project `/ship` shadowed the built-in, and its
