@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- The mod runs a session's level loop: `/loopkit level L2 --session <name> --parent <name>` (or `LOOPKIT_LEVEL`,
+  `LOOPKIT_SESSION`, `LOOPKIT_PARENT`) makes an L2 submit a prompt asking for the `loopkit:orchestrate` sweep at minutes
+  3, 13, ..., 53 and an L1 one asking for the `loopkit:supervise` roll call at 7, 17, ..., 57, once a slot and not while
+  the last fire has not run (a main-loop turn that began after the submit, or an hour); a restart resumes it with no
+  cron, and `levels.log` records each fire and skip.
+
 ## 0.15.5
 
 - `loopkit page --check [<session>] [--html <file>]` also checks that the page renders: it reads `<session>.html` (or the

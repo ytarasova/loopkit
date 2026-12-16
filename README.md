@@ -312,6 +312,20 @@ are pushed only if you choose to push them.
 in a terminal without `CLAUDECODE` reads as a person. The records are only appended, but anyone who can write the
 repo's refs can write them.
 
+**Agent levels in the mod.** A session declares its level with `LOOPKIT_LEVEL` (L0 to L3), `LOOPKIT_SESSION` and
+`LOOPKIT_PARENT` (the environment wins, and `/loopkit level` then changes nothing), or with
+`/loopkit level L2 --session <name> [--parent <name>]`, which the mod keeps for the working folder, so a second session
+opened in the same folder shares it (one session per worktree is the expected setup). `/loopkit level` shows the level
+and where it came from, `/loopkit level off` clears it; names follow the `LOOPKIT_NAME` rule. An L2 session submits a
+prompt asking for the `loopkit:orchestrate` sweep at minutes 3, 13, 23, 33, 43 and 53, an L1 session one asking for the
+`loopkit:supervise` roll call at 7, 17, ..., 57; L0 and L3 have no loop. The text does not begin with a slash, which the
+host refuses in a submitted prompt. A one-minute clock in the mod fires each slot once (a tick up to two minutes late
+still fires it), and not while the last fire has not run: a main-loop turn that began after the submit, or an hour,
+ends the wait. A fire the host or a hook refuses frees its slot at once; one the owner removes from the queue (an Esc)
+is not seen, and its wait ends after the hour. There is no session cron: a restart runs the session's start, which
+starts the clock again. Each level, fire, skip and refusal is one JSON line in `<git common dir>/loopkit/levels.log`
+(else `~/.loopkit/levels.log`, the last 2000 lines kept), never prompt text.
+
 **Not in 0.15.** Sync of records between machines beyond a push, comments as input, posting to CI, a check that
 delivers a line by itself, styles a repo adds under `.loopkit/styles/`, and a style's guidance in the brief. The five skills above still
 name the removed Python scripts and wait for the toolkit rewrite (iteration 2). The mod's own tests run with
