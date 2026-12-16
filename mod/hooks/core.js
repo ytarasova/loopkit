@@ -5080,7 +5080,7 @@ ${r.stderr}`;
     return { status: "findings", findings: fails };
   return { status: "unchecked", findings: [`bun test exited ${r.code} with no (fail) line`, ...lines2.slice(-5)] };
 };
-var RUNNER = new RegExp(String.raw`^(?:(?:(?:yarn|pnpm|bun)\s+(?:run\s+)?)?(?:pytest|py\.test|jest|vitest|mocha|jasmine|karma|ava|rspec|phpunit|unittest|nose2?|tox|nox|ctest)(?=\s|$)` + String.raw`|(?:playwright|cypress|go|cargo|bun|deno|dotnet|mvn|gradle|\./gradlew|gradlew|swift|mix|npm|yarn|pnpm|make|just|rake)\s+(?:run\s+)?tests?(?=\s|$|:)` + String.raw`|(?:python3?\s+)?(?:\S*\/)?test_\w+\.py(?=\s|$)` + String.raw`|(?:tsc|eslint|biome|prettier|ruff|mypy|pyright|gitleaks|trufflehog|semgrep|bandit|stryker|mutmut|mutant)(?=\s|$)` + String.raw`|(?:npm|bun|pnpm|yarn|cargo)\s+audit(?=\s|$)|pip-audit(?=\s|$))`, "i");
+var RUNNER = new RegExp(String.raw`^(?:(?:(?:yarn|pnpm|bun)\s+(?:run\s+)?)?(?:pytest|py\.test|jest|vitest|mocha|jasmine|karma|ava|rspec|phpunit|unittest|nose2?|tox|nox|ctest)(?=\s|$)` + String.raw`|(?:playwright|cypress|go|cargo|bun|deno|dotnet|mvn|gradle|\./gradlew|gradlew|swift|mix|npm|yarn|pnpm|make|just|rake)\s+(?:run\s+)?tests?(?=\s|$|:)` + String.raw`|(?:python3?\s+)?(?:\S*\/)?test_\w+\.py(?=\s|$)` + String.raw`|(?:tsc|eslint|biome|prettier|ruff|mypy|pyright|gitleaks|trufflehog|semgrep|bandit|stryker|mutmut|mutant)(?=\s|$)` + String.raw`|(?:npm|bun|pnpm|yarn|make|just)\s+(?:run\s+)?(?:lint|typecheck|type-check|check|format|coverage|audit)(?=\s|$|:)` + String.raw`|go\s+vet(?=\s|$)|golangci-lint(?=\s|$)|cargo\s+(?:clippy|fmt|audit)(?=\s|$)|coverage(?=\s|$)|pip-audit(?=\s|$))`, "i");
 var PLUMBING = /^(?:cd|tail|head|tee|grep|cat|echo|ls|sort|wc|sed|awk|true|export|source|set)(?=\s|$)/;
 var LAUNCHER = /^(?:(?:\w+=\S*|time|env|sudo|nohup)\s+)*(?:(?:npx|bunx|uvx|(?:pnpm|npm)\s+exec|(?:uv|poetry|pipenv)\s+run|bundle\s+exec|python3?\s+-m)\s+)?/;
 var COMMAND = /^(?:\$ (.*)|((?:curl|wget|http|https|httpie|xh)\s.*))$/gm;
@@ -5090,13 +5090,30 @@ var HTTP_RESPONSE = /^HTTP\/[\d.]+ \d{3}\b/m;
 var TEST_OUTPUT = /^[ \t=]*\d+ (?:passed|passing|pass)\b|^Ran \d+ tests?\b|^test result: |^(?:PASS|FAIL)\s+\S+\.(?:test|spec)\.\w+|^Tests?:?\s+\d+ passed|^ok\s+\S+\s+[\d.]+m?s\b/im;
 var CI_RUN = /^\s*https?:\/\/\S+\/(?:actions\/runs|jobs?|builds?|pipelines)\/\d+\S*\s*$/;
 function proofOf(text3, address = "") {
-  if (IMAGE_FILE.test(address) || IMAGE_FILE.test(text3.trim()) || IMAGE.test(text3) || HTTP_RESPONSE.test(text3))
+  if (IMAGE_FILE.test(address) || IMAGE_FILE.test(text3.trim()))
     return "live";
-  const fenced = [...text3.matchAll(/^```[^\n]*\n(?!\$ )([^\n]+)/gm)].map((m) => m[1]);
-  const programs = [...[...text3.matchAll(COMMAND)].map((m) => m[1] ?? m[2]), ...fenced].flatMap((c) => c.split(/&&|\|\||;|\|/)).map((p) => p.trim().replace(LAUNCHER, "")).filter((p) => p && !PLUMBING.test(p));
+  const assurance = ASSURANCE.exec(text3)?.[0] ?? "", shown2 = text3.replace(assurance, "");
+  if (IMAGE.test(shown2) || HTTP_RESPONSE.test(shown2))
+    return "live";
+  const programs = commands(shown2).flatMap((c) => c.split(/&&|\|\||;|\|/)).map((p) => p.trim().replace(LAUNCHER, "")).filter((p) => p && !PLUMBING.test(p));
   if (programs.some((p) => !RUNNER.test(p)))
     return "live";
-  return programs.length || TEST_OUTPUT.test(text3) || CI_RUN.test(text3) ? "tests" : "other";
+  return assurance.trim() || programs.length || TEST_OUTPUT.test(shown2) || CI_RUN.test(shown2) ? "tests" : "other";
+}
+var ASSURANCE = /^##\s+Assurance\b[^\n]*\n[\s\S]*?(?=^##\s|^###\s+UC\d|(?![\s\S]))/im;
+function commands(text3) {
+  const out = [...text3.matchAll(COMMAND)].map((m) => m[1] ?? m[2]);
+  let open = false;
+  text3.split(`
+`).forEach((line, i, lines2) => {
+    if (!line.startsWith("```"))
+      return;
+    open = !open;
+    const first = lines2[i + 1];
+    if (open && first !== undefined && !first.startsWith("```") && !first.startsWith("$ ") && !TEST_OUTPUT.test(first) && !/^[ \t=]*(?:=+|-+)\s|^\s*\d+\s+\w+\s*$/.test(first))
+      out.push(first);
+  });
+  return out;
 }
 var exitCode = Object.assign((r) => r.code === 0 ? { status: "clean", findings: [] } : { status: "findings", findings: [`exited ${r.code}`, ...`${r.stdout}
 ${r.stderr}`.split(`

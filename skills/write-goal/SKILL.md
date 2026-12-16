@@ -184,7 +184,7 @@ also runs on every PR with the base branch's checker (adopt, step 8), so a body 
 check that the stack lander (unavailable until iteration 2) would not land:
 
 - `## Assurance`: every check in `assurance` (tests, coverage, mutation,
-  lint, typecheck, violations, security, by default), each with its command and the output it
+  lint, typecheck, violations, security, by default), each with its command (`$ <command>`) and the output it
   printed in a fenced block, naming the commit it ran on; on a PR, the head,
   or an earlier commit when only Markdown and the goal's own files changed
   since (the PR check, unavailable until iteration 2, checked). Evidence is written once, by whoever

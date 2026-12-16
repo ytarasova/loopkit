@@ -367,6 +367,18 @@ test("testRunOnly: a runner's commands, or with none what runners print; any oth
   expect(proofOf("## Assurance\n```\nbun test\n 4 pass\n```\n### UC1\n```\n./bin/export 7\nwrote 7.csv\n```", "1.1.md")).toBe("live");
   expect(proofOf("```\n./bin/export 7\nwrote 7.csv\n```", "run.md")).toBe("live");
   expect(proofOf("curl -s localhost:3000/x\n{\"ok\":true}", "run.txt")).toBe("live");   // an HTTP client line, unfenced
+  // Everything under "## Assurance" is assurance, whatever runs it; a step file is live only by what it shows outside it.
+  const step = (assurance: string, evidence = "") => proofOf(`## Assurance\n\n${assurance}\n\n## Evidence\n\n### UC1 x\n\n${evidence}\n`, "1.1.md");
+  expect(step("```\n$ bun test\n 4 pass\n$ bun run typecheck\n$ npm run lint\n$ go vet ./...\n```")).toBe("tests");
+  expect(step("- tests, `bun test`:\n```\n 42 pass\n```\n- lint:\n```\n0 problems\n```")).toBe("tests");   // output-only blocks
+  expect(step("```\n$ bun test\n 4 pass\n```", "```\n$ ./bin/export 7\nwrote 7.csv\n```")).toBe("live");
+  expect(step("```\n$ bun test\n 4 pass\n```", "the export works, see the tests above")).toBe("tests");
+  for (const t of ["$ npm run lint\n0 problems", "$ make lint\nok", "$ cargo clippy\nok", "$ golangci-lint run\nok", "$ coverage run -m pytest\n3 passed"])
+    expect(proofOf(t, "t.txt")).toBe("tests");
+  expect(proofOf("```\n 42 pass\n```\n```\n=== test session starts ===\n```", "t.txt")).toBe("tests");   // output is no command
+  expect(proofOf("```\nRan 4 tests in 0.1s\nOK\n```", "t.txt")).toBe("tests");
+  expect(proofOf("```\n$ bun test\n 4 pass\n```\nrelease notes follow\n", "t.txt")).toBe("tests");   // a closing fence opens nothing
+  expect(step("```\n$ ./scripts/check-docs.sh\nall links resolve\n```")).toBe("tests");   // the repo's own check, under Assurance
   for (const t of ["$ uv run pytest -q\n3 passed", "$ bundle exec rspec\n3 examples", "$ yarn jest\n 2 passed", "$ pnpm vitest run\n 2 passed",
     "$ poetry run pytest\n1 passed", "```\nbun test\n 4 pass\n```"])
     expect(proofOf(t, "t.txt")).toBe("tests");
