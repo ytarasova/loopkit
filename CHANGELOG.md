@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- The `supervise` skill: the chief of agents' role (L1), its roll call, and a "One sweep" section and level
+  declaration in `orchestrate`. The levels write no code: build steps go to sonnet subagents. The mod submits the L2
+  sweep and the L1 roll call; delete any old session cron. Sessions start through the host's launcher, which runs the
+  agent without permission prompts; agents change files with the Read, Edit and Write tools, and run one heavy check at
+  a time.
+
 ## 0.15.5
 
 - `loopkit page --check [<session>] [--html <file>]` also checks that the page renders: it reads `<session>.html` (or the

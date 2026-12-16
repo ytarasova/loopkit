@@ -150,7 +150,8 @@ when the step is mechanical). Opus (or fable) orchestrates, designs, diagnoses a
    L3 runs it before dispatching each build step): a build step on opus or fable fails.
 9. A write to the issue tracker (a new issue, a state, a label, an assignee, a parent, a date, a comment) goes to L0
    first, with what, which issue, why and its source; L0 checks it against the tracker's rules and makes it or says why
-   not. Reading needs no hand-off. A small follow-up from a goal goes into that goal's plan, not onto the board.
+   not. Send it with the host's transport: `<transport> <L0 session> "<tracker>: <what, which issue, why, source
+   link>"` (the prefix names the tracker). Reading needs no hand-off. A small follow-up from a goal goes into that goal's plan, not onto the board.
    Closing a merged item's tracker issue goes to L0 too.
 
 ## One sweep
@@ -162,14 +163,16 @@ when the step is mechanical). Opus (or fable) orchestrates, designs, diagnoses a
 2. Take the reports that arrived (`loopkit send`) and answer a blocker or nudge a session that stands still.
 3. For each finish report, verify the merge with `gh pr view <n> --json state,mergeCommit`.
 4. Clean up each verified, finished goal as in job 6.
-5. Update your page and report to L1 as in job 7.
+5. Run `loopkit page --check` for yourself and each L3, and `loopkit plan --check <master plan>` on each goal's master
+   plan (job 8). Nudge the L3 that lags.
+6. Update your page (job 8) and report to L1 (job 7).
 
 ## Never
 
 - Approve a permission prompt, or answer a folder-trust prompt.
 - Take one of the owner's decisions: scope, and anything outward (chat, mail, a client's question, closing a pull
   request).
-- Decide an issue-tracker change yourself: it goes to the L0 (job 8).
+- Decide an issue-tracker change yourself: it goes to the L0 (job 9).
 - Force-push, write to production outside the normal deploy, or do anything irreversible without the owner.
 - Hand a step you may not do to another session: it goes up to L1.
 - Let an agent or subagent change a file through the shell. Files change with the Read, Edit and Write tools. Run one

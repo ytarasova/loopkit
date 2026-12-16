@@ -58,13 +58,13 @@ when the step is mechanical). Opus (or fable) orchestrates, designs, diagnoses a
    they answer. Check the owner has not already answered (on the session's screen, or through the L0) before you ask.
    Never ask twice.
 7. The issue tracker. Every write goes through the L0 first, never directly, and the mod refuses a direct write. Send
-   it with the host's transport: `<transport> <L0 session> "linear: <what, which issue, why, source link>"` (the
-   prefix names your tracker). Reading the tracker is free. Sessions below you do the same. A result that touches
+   it with the host's transport: `<transport> <L0 session> "<tracker>: <what, which issue, why, source link>"`
+   (the prefix names your tracker). Reading the tracker is free. Sessions below you do the same. A result that touches
    people, mail, chat or the calendar, and closing a merged item's tracker issue, go to the L0 too.
 8. Keep your own tracking page. It is the parent of every L2's page: it links each with its status, ETA and evidence.
    Evidence stays on the page where it was made. Record the reviews and course corrections you made below you and the
    feedback you gave or got. Update it in the same turn as any change below, and at every roll call.
-8. Start every agent session through the host's launcher (with ade: `ade new <branch> "<brief>"`), whose agent command
+9. Start every agent session through the host's launcher (with ade: `ade new <branch> "<brief>"`), whose agent command
    the owner sets to run without permission prompts (`ADE_AGENT='claude --dangerously-skip-permissions'`). Never start
    one another way.
 
