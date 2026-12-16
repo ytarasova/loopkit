@@ -9,7 +9,7 @@ type $ = EngineInterface;
 // What the status line draws from: the last status, or the error a hook met, and the report page's URL its parts link
 // into. Written on events, read while drawing.
 export type Shown = { status?: StatusFacts; error?: string; page?: string } | null;
-const STATUS = atom({ plugin: "loopkit-mod", key: "status" } as const, null as LoopkitShown);
+const STATUS = atom({ plugin: "loopkit", key: "status" } as const, null as LoopkitShown);
 
 // Per load of the module: a reload starts them again.
 let charset: "unicode" | "ascii" = "unicode";            // the `charset` option
@@ -37,7 +37,7 @@ export async function writePage($: $, lk: Loopkit, proc: Proc) {
   // Over http on 127.0.0.1 where the mod's one-page server (serve/serve.ts) answers: most embedded terminals open only
   // http links. It starts one when none answers and reuses it across reloads; it prints its port and the token its
   // path needs. With no served page, no link: a file:// link does not open in every terminal.
-  const r = await proc.run(["bun", `${$.plugin.root}/serve/serve.ts`, dir], { timeoutMs: 8000 });
+  const r = await proc.run(["bun", `${$.plugin.root}/mod/serve/serve.ts`, dir], { timeoutMs: 8000 });
   const m = r.code === 0 ? /^(\d{2,5}) ([0-9a-f-]{36})$/.exec(r.stdout.trim()) : null;
   return m ? `http://127.0.0.1:${m[1]}/${m[2]}/report.html` : undefined;
 }

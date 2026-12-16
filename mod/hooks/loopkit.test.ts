@@ -73,7 +73,7 @@ function fakeRepo(files: Record<string, string> = {}, root = "/repo", share?: { 
     if (cmd === "test") return out(a[0] === "-e" && inside(a[1]!) in files ? 0 : 1);
     if (cmd === "realpath") return out(0, a[0] === "." ? root : a[0]!);
     if (cmd === "cat") return out(0, files[inside(a[0]!)] ?? "");
-    if (cmd === "bun" && a[0]?.endsWith("/serve/serve.ts")) return world.served ? out(0, `4321 ${TOKEN}\n`) : out(1, "", "no server");   // the page server
+    if (cmd === "bun" && a[0]?.endsWith("/mod/serve/serve.ts")) return world.served ? out(0, `4321 ${TOKEN}\n`) : out(1, "", "no server");   // the page server
     if (cmd === "bun") return a[0] === "--version" ? out(0, "1.3.0") : out(world.tests === PASS ? 0 : 1, world.tests);
     // The store's kept picks (Store.each, Task 17a): listed as no item with nothing kept; written nowhere. The blueprint's
     // acceptances are the core's tests; these tests accept no blueprint.
@@ -146,7 +146,7 @@ test("mod: prompt.compose appends the brief of the focused work item", async ($,
   engine(on, repo);
   await outside(repo).newItem("make the fixture", ["one", "two"]);
   const { sections } = await $.prompt.compose(COMPOSE);
-  const brief = sections.find(s => s.id === "loopkit-mod:brief");
+  const brief = sections.find(s => s.id === "loopkit:brief");
   expect(brief?.scope).toBe("session");
   expect(brief?.text).toContain("make the fixture");
   expect(brief?.text).toContain("d1");
@@ -555,7 +555,7 @@ test("mod: a subagent's turn end is ignored", async ($, on) => {
 });
 
 // The StatusLine as the terminal asks for it, `columns` wide.
-const STATUSLINE = (columns: number, maxRows = 3) => ({ plugin: "loopkit-mod", component: "StatusLine", requestId: "status", surface: "terminal",
+const STATUSLINE = (columns: number, maxRows = 3) => ({ plugin: "loopkit", component: "StatusLine", requestId: "status", surface: "terminal",
   props: { text: null, isManaged: false, isWorking: false, maxRows, columns } }) as const;
 type Found = { text?: string; props: Record<string, unknown> };
 type Mounted = { find(q: object): Promise<Found | undefined>; findAll(q: object): Promise<Found[]> };
@@ -618,7 +618,7 @@ test("mod: /loopkit's output row is drawn from its view; the text the model read
   const r = await $.command.run({ command: "loopkit", args: "item show", presentation: { isFullscreen: false, columns: 80 } } as never);
   expect(r.text).toContain("d1 “one”");
   expect(r.text).not.toContain("\x1b[");
-  const ui = await $.ui.mount({ plugin: "loopkit-mod", component: "CommandOutput", requestId: "m1", surface: "terminal",
+  const ui = await $.ui.mount({ plugin: "loopkit", component: "CommandOutput", requestId: "m1", surface: "terminal",
     props: { command: "loopkit", args: "item show", text: r.text!, isErrored: false } } as never);
   expect(await ui.find({ type: "Text", text: /Done when/ })).toBeDefined();
   expect(await ui.find({ type: "Text", text: /○ d1\s+“one”/ })).toBeDefined();
@@ -746,7 +746,7 @@ test("mod: /loopkit speaks in paths; each segment of a path in its output row li
   const r = await $.command.run({ command: "loopkit", args: "show 1.1", presentation: { isFullscreen: false, columns: 100 } } as never);
   expect(r.text).toContain("1.1.e1 “file” “spec.md”");
   expect(r.text).not.toMatch(/\b[oiecjdu]-[a-z0-9]+-\d+(?:-[a-z0-9]{2})?\b/);   // never a stored id: the core tests' STORED shape
-  const ui = await $.ui.mount({ plugin: "loopkit-mod", component: "CommandOutput", requestId: "p1", surface: "terminal",
+  const ui = await $.ui.mount({ plugin: "loopkit", component: "CommandOutput", requestId: "p1", surface: "terminal",
     props: { command: "loopkit", args: "show 1.1", text: r.text!, isErrored: false } } as never);
   const page = `http://127.0.0.1:4321/${TOKEN}/report.html`;
   const hrefs = (await ui.findAll({ type: "Link" })).map(l => String(l.props.href));
