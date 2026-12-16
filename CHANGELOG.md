@@ -8,6 +8,10 @@
   to whom, what kind, when, by whom, delivered or not. A report to anyone else, an email- or credential-shaped text, and
   a finish whose pull request is not merged are refused. `brief` and `report` show the parent and the last report.
 - The `orchestrate` skill: the project orchestrator's role (L2), and the four levels, also in the README.
+- The constitution's §VII.3 default: any PR, user-facing or architectural, a constitution or `CLAUDE.md` change
+  included, merges once CI is green, a fresh-context review is clean, it does not conflict, no finding is open at its
+  head and its evidence is in the PR; a merge waits on the owner only when the evidence is insufficient, and whoever
+  holds it names what is missing. `adopt` and its rollout say the same. A repo takes it when it ports this release.
 - Upgrading: a repo that pushes records read by an older loopkit sees `report` records as unreadable (counted under
   Needs you there); nothing else changes.
 

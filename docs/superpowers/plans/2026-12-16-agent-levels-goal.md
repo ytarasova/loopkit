@@ -4,7 +4,7 @@ How work runs: one plan, one PR off main. This Opus 5.5 session writes the code 
 
 Gates, on the PR's head: `bun run check` (typecheck and every test, the new ones included) green; `bun run build:mod` leaves `mod/hooks` current; the fresh-context review has no open finding; the end-to-end send from a scratch repo reaches `loopkit-orchestrator`.
 
-Human steps, where the run stops: a change to any CONSTITUTION; touching the open 0.14.4/0.15 tracking work (`kit/0.14.4-tracking`); anything irreversible not Granted. Granted: merge this PR when CI is green, the fresh-context review is clean, it does not conflict and no finding is open at its head; send reports to `loopkit-orchestrator` with `ade send`. On a human step, record it under Waiting on, report it to the parent, push and stop. Decide the rest as `Ruling: <what>; <why>; <cost if wrong>`.
+Human steps, where the run stops: a merge whose evidence is insufficient (the owner, 2026-12-16: "no merge waits on [the owner] = only if there is insufficent evidence"); touching the open 0.14.4/0.15 tracking work (`kit/0.14.4-tracking`); anything irreversible not Granted. Granted: merge this PR when CI is green, the fresh-context review is clean, it does not conflict and no finding is open at its head; send reports to `loopkit-orchestrator` with `ade send`. On a human step, record it under Waiting on, report it to the parent, push and stop. Decide the rest as `Ruling: <what>; <why>; <cost if wrong>`.
 
 After every state change, update the progress file and its tracking page (times from the clock) and push. Every changeset carries its evidence (assurance output, each use case's CLI run, signal, review) in the PR body.
 

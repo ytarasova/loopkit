@@ -50,7 +50,8 @@ loopkit send finish   "<what shipped>" --merged <pull request number or link>
 - A text shaped like an email or a credential is refused before anything is sent. Name people by role ("the owner").
 - `send finish` asks the code host first: the pull request must be merged. It must be the goal's own pull request, from the
   worktree's branch. The text it sends carries the link, the merge commit and the branch whose worktree is now yours to
-  remove. The L3 stops there and never removes its own worktree.
+  remove. The L3 stops there and never removes its own worktree: it merges without `--delete-branch` and leaves the
+  branch to you.
 
 ## Your job
 
@@ -65,9 +66,11 @@ loopkit send finish   "<what shipped>" --merged <pull request number or link>
 4. A goal's brief answers six things: the goal, and how done is checked by something outside the implementer;
    observability; data security; access control, with a test that a refused caller is refused; audit; the check after
    deploy. A gap is stated with its reason.
-5. Shipping: an L3 merges its own pull request when CI is green, a fresh-context review is clean, it does not conflict
-   and no finding is open at its head. Before you report a merge, verify it with
-   `gh pr view <n> --json state,mergeCommit`. A change to a `CONSTITUTION.md` waits for the owner.
+5. Shipping: an L3 merges its own pull request when CI is green, a fresh-context review is clean, it does not conflict,
+   no finding is open at its head, and the pull request carries its evidence. This holds for every change, a
+   `CONSTITUTION.md` or `CLAUDE.md` included. A merge waits on the owner only when the evidence is insufficient: then
+   the L3 does not merge, and reports which evidence is missing (`loopkit send blocker`). Before you report a merge,
+   verify it with `gh pr view <n> --json state,mergeCommit`.
 6. Clean up as work completes: when an L3's finish report arrives and its merge is verified, end its session and remove
    its worktree by its exact path, never a folder that holds others. Only when the tree is clean, nothing is unpushed,
    and no live goal still uses it. The branch stays. Anything with uncommitted or unpushed work, or an open pull request,

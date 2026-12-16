@@ -44,7 +44,7 @@ things:
 | Key | Means |
 | --- | --- |
 | `owner` | Who the run hands questions and the PR to. |
-| `ends_at` | `pr`: the goal ends at an open PR the owner merges. `production`: it ships and ends on gates read after deploy, and gates need a window. |
+| `ends_at` | `pr`: the goal ends at its PRs merged on their evidence (constitution §VII.3), or one held open naming the evidence it lacks. `production`: it ships and ends on gates read after deploy, and gates need a window. |
 | `orchestrator`, `max_parallel` | The default orchestrator model (a goal can take another: the intent recommends Opus 5.5 or Fable 5.2, `write-goal/models.md`), and up to `max_parallel` subagents at once, each on the model its step names and in its own worktree. |
 | `runner` | The one entry point for commands (`make`, `rake`, `just`, `./bin/dev`). Empty when the repo has none; then drop the runner sentence from the goal template. |
 | `bypass` | Backticked commands that skip the runner. The checker fails a goal or master plan that uses one. |
@@ -80,7 +80,9 @@ absolute paths before running anything from the target repo.
 2. **Ask the frontier in one round,** numbered, each with your recommended
    answer: `owner`; `ends_at`; the four model knobs (recommend the defaults
    above); what is hands-off beyond the constitution's list (paid calls,
-   deployed environments, another team's repo); who merges what. Nothing a
+   deployed environments, another team's repo); who merges what (recommend
+   §VII.3's default: any PR merges on its evidence, and waits on the owner
+   only when the evidence is insufficient). Nothing a
    grep could answer.
 3. **Write the repo's loopkit settings file.** Only keys that differ from the defaults listed above
    need to be there; write them all anyway,

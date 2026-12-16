@@ -68,7 +68,7 @@ This file sets principles. Its examples show a rule; they do not limit it. If a 
 
 1. **{{PROJECT: merge style, e.g. "Squash merge by default."}}**
 2. **On an owner-only branch a force-push needs no ask; elsewhere merge `origin/main` and push plainly.**
-3. **Tactical fixes may self-merge once CI is green.** Anything user-facing or architectural is the owner's merge unless they granted it.
+3. **A PR merges on its evidence.** Any PR, user-facing or architectural included, a change to this file or `CLAUDE.md` too, merges once CI is green, a fresh-context review is clean, it does not conflict, no finding is open at its head, and its evidence is in the PR (§II.4 to §II.9). A merge waits on the owner only when the evidence is insufficient; whoever holds it names the evidence that is missing. This is the default; an owner who keeps merges for themself says so here.
 4. **Every CI gate is green before merge.** {{PROJECT: name the required checks}}. A failing check is a bug to fix, not to bypass.
 5. **Never skip hooks or signing** unless the owner asks for it.
 6. **Pull before starting and again before merging.**
