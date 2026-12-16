@@ -41,6 +41,7 @@ yet; write its design first (opus may), then build it on sonnet.
 
 - A reviewer runs on at least the implementer's model, and on opus for a high-risk path (auth, data, money, migrations,
   concurrency) and for the UX review.
-- A step whose review fails twice, or whose gate still fails after one fix, moves up one model for its next attempt (haiku to
-  sonnet; a sonnet build that still fails goes back to a design step on opus, then a sonnet build), recorded as a `Ruling:` with its cost. It never moves down mid-step.
+- A build step whose review fails twice, or whose gate still fails after one fix, goes back to its design (opus may write
+  it), then is rebuilt on sonnet (a haiku step's rebuild may be sonnet); it never moves up to opus. Recorded as a `Ruling:`
+  with its cost. It never moves down mid-step.
 - A step the plan put on a larger model than it needed is a finding in the plan's review; the next plan sizes it down.

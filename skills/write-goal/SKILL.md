@@ -96,7 +96,8 @@ reminder, a "why did I have to") is a row of Owner corrections that turn.
 **Models.** The orchestrator and each step's subagent run on the models the
 master plan names, chosen by [`models.md`](models.md): Opus 5.5 or Fable 5.2 to
 orchestrate; haiku, sonnet or opus per step; reviewers on at least the
-implementer's model; a step that fails twice moves up one model. Tell the
+implementer's model; a build step that fails twice goes back to its design
+(opus may write it), then is rebuilt on sonnet, never moved up to opus. Tell the
 owner the orchestrator choice and its reason before the goal is handed over.
 
 **The sequence.** Every task runs these steps in this order. A step starts

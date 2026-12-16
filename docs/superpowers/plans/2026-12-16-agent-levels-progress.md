@@ -42,6 +42,12 @@ Tracking: https://claude.ai/artifact/BBVuFsrT3Lc7uUTmbotEu3 (slug 5272a299-b6d3-
 - The ladder change (step PR, merge set, plan PR) in write-goal, its templates, constitution §VII.7 and adopt SKILL is
   owned by `kit-0-14-4-tracking`: do not edit those lines; rebase when it lands. A19's record shape stays plain (it is
   ported to Ark): a `report` with `what` finish|live|signal, `change`, `text`, `to`, `delivered`, author and time.
+- A build step that fails twice goes back to its design (opus may write it), then is rebuilt on sonnet, never up to
+  opus (write-goal SKILL.md and models.md, on PR #48; the same sentence in templates goal-pr.md and goal-production.md
+  belongs to `kit-0-14-4-tracking`).
+- Issue tracker (Linear): week label (W51) and Friday's due date on issues in progress, in review or picked for the week,
+  and on their parent; no top-level issue from a session (bugs, test fixes, faults, findings are sub-issues under the
+  parent by kind, else the issue the work came from); one Track label; follow-ups into the goal's plan first.
 - Issue tracker (Linear): never written from here; any write goes to `chief-of-staff` first (`linear: <what, which
   issue, why, source>`), born under its top-level parent with one Track label; small follow-ups go into the goal's plan.
 
