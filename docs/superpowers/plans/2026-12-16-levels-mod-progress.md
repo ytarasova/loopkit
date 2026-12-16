@@ -98,3 +98,7 @@ loopkit work item (`levels-mod`, session kit-levels-mod, parent loopkit-orchestr
   numbers; the sweep lost main's page and plan checks; tracker send form); fixes sent (sonnet).
 - 2026-12-16 23:45 UTC: PR #49 fixed (e868c43, 9e9ff16, sonnet; evidence counts 7151f55 by this session); review CLEAN
   at 7151f55, no conflict with main. Held for step 2.
+- 2026-12-16 23:55 UTC: step 2 built (2bcf525, sonnet, on main fef475f): test:mod 44 pass, check 489 pass 0 fail,
+  validate passed. Ruling: the loop fires with `$.prompt.submit` of text that does not begin with "/" (the host refuses
+  a "/" text from a plugin; `$.command.run` may not wait for an idle session); fix sent to the builder. One `sed -i`
+  slip by the builder on CHANGELOG.md, rewritten with Edit; noted in its evidence.
