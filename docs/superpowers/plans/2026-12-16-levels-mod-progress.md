@@ -5,10 +5,9 @@ Tracking: https://claude.ai/artifact/XAPzKMCpw8AADsVFppehTN (slug f442054d-db91-
 Where the run is. The master plan holds the facts, this file holds the state. Updated at every state change, then
 committed and pushed, and the tracking page republished from it.
 
-**Now (2026-12-16 23:38 UTC):** PR #51 rebased on #48 (91af935), confirmation review running; step 2 builder running
-(sonnet); PR #49 rebased (cd2d167) with the launcher and file-edit lines, needs a fresh review before its merge; this
-goal now has a loopkit work item (`levels-mod`, session kit-levels-mod, parent loopkit-orchestrator) and a page in the
-shared pages folder.
+**Now (2026-12-16 23:40 UTC):** PR #51 merged (fef475f, loopkit 0.15.1), signal read: the gap is closed. Step 2
+builder running (sonnet). PR #49 rebased (cd2d167), needs a fresh review before its merge after step 2. This goal has a
+loopkit work item (`levels-mod`, session kit-levels-mod, parent loopkit-orchestrator) and a page in the shared folder.
 
 ## Rules in force
 
@@ -28,30 +27,20 @@ shared pages folder.
 
 ## In flight
 
-- PR #51 confirmation review at 91af935, Model: opus, 10m.
 - Step 2 from WIP 0cad0f0 rebased on main, branch kit/levels-loops, Model: sonnet, 1h.
 
-## Resume here (after the restart)
+## Next
 
-1. PR #51 (loopkit 0.15.1, branch kit/levels-bump, head 10fafe7): re-run the confirmation review (opus, fresh context:
-   CHANGELOG now renames Unreleased to 0.15.1 with a new empty Unreleased). If #48 merged first: rebase #51 on main, keep
-   #48's three bullets (Pages, Per-merge chain, The model rule) under a new `## Unreleased` above `## 0.15.1`. Then CI,
-   merge, go-live, signal: the sandbox update (scratchpad cfg2 recipe: install at 91d24d6, update to main) shows loopkit
-   0.15.1 with the mod's hooks. Report merge to the parent and kit-agent-levels.
-2. Step 2 (branch kit/levels-loops, worktree loopkit.worktrees/kit/levels-loops, head 0cad0f0 WIP, UNREVIEWED, built on
-   the old kit/levels-mod base, 4 commits behind): new sonnet builder: rebase on origin/main, finish mod/hooks/levels.ts
-   and levels.test.ts per master Design 2, 3, 8, run `bun run test:mod`, heavy checks via `heavy <who> <cmd>`, evidence
-   2.1.md; then PR, review, merge.
-3. PR #49 (L1 skill): review CLEAN, CI green; merge after step 2 merges.
-4. Steps 3, 5, 6 as planned. Every subagent prompt carries the heavy-lock rule.
+1. Step 2 (branch kit/levels-loops): when the builder reports, PR, fresh review, merge, signal.
+2. PR #49 (L1 skill, cd2d167): fresh review after its rebase, merge after step 2.
+3. Steps 3, 5, 6 as planned. Every subagent prompt carries the rules in force.
 
 ## What is left
 
 | Step | Waits on | Time left |
 | --- | --- | --- |
-| 4 L1 skill and sweep (PR #49) | review; merges after 2 | 15m |
-| 2 Levels and loops (PR) | 1 | 1h 15m |
-| 1b loopkit 0.15.1 (PR #51) | rebase, review | 30m |
+| 2 Levels and loops (PR) | builder | 1h |
+| 4 L1 skill and sweep (PR #49) | re-review; merges after 2 | 20m |
 | 3 Hooks, shell file-write hook and model log (PR) | 2 | 1h 30m |
 | 5 Status line counts (PR) | 3, #48 merged | 45m |
 | 6 Sandbox check, finish | 5 | 1h |
@@ -71,6 +60,7 @@ shared pages folder.
 | PR | Merge commit (go-live on main) | Signal | Read |
 | --- | --- | --- | --- |
 | #50 fold the mod into loopkit | 7cacf65 (main, 23:11 UTC) | CI on main at 7cacf65: success 23:11:54 UTC; plugin validate on main: passed. Failure found: an update keeps loopkit 0.15.0 without the mod (sandbox); fixed by PR #51 | read 23:15 UTC: CI green, update gap open until #51 |
+| #51 loopkit 0.15.1 | fef475f (main, 23:39 UTC) | CI on main at fef475f: success. Fresh install from GitHub `ytarasova/loopkit`: loopkit 0.15.1, `hooks/hooks.json` names `../mod/hooks/loopkit.ts`, validate lists the mod's hooks. Update path 0.15.0 to 0.15.1 shown before the merge on a local clone of the same tree | read 23:40 UTC: green, gap closed |
 
 ## Log
 
@@ -98,3 +88,8 @@ shared pages folder.
   conflicts kept both sides, its tracker job folded into main's job 9; launcher and Read/Edit/Write lines added; to be
   re-reviewed. Work item `levels-mod` made (not approved: the owner approves from their own terminal) and
   `loopkit page` built in the shared pages folder.
+- 2026-12-16 23:39 UTC: PR #51 review round 2 NOT CLEAN (#48's bullets ship in 0.15.1 too: the marketplace serves
+  main); fixed (8daf8d8, haiku; kit-agent-levels agreed); round 3 CLEAN; CI green; merged as fef475f. kit-agent-levels
+  tags v0.15.1 on it.
+- 2026-12-16 23:40 UTC: PR #51 signal read: CI green at fef475f; a fresh install from GitHub gets loopkit 0.15.1 with
+  the mod's hooks. The update gap is closed.
