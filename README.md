@@ -39,11 +39,13 @@ and Python 3.10 or newer (macOS's own `/usr/bin/python3` is 3.9 and fails). Repo
    did not write it, ships each plan as a PR stacked on the plan it needs,
    sends work back to the level that caused a failure,
    records each dispatch before it starts, and writes every state change to the progress file, so it can
-   resume after compaction or a restart.
+   resume after compaction or a restart. It publishes a tracking page (a claude-artifacts page, private
+   to you) at its first push, linked at the top of the progress file, and republishes it at every push:
+   where the run is, each plan, step, PR and gate, and each step's evidence.
 6. The run ends when the gates hold (merged or shipped, when granted), or
    when it hits a step only you can take: then it records it under "Waiting
-   on", pushes and stops. Read
-   "Waiting on" and "Rulings" in the progress file. No part is done without
+   on", pushes and stops. It ends with one self-contained evidence report page. Read
+   "Waiting on" and "Rulings" on the tracking page. No part is done without
    its complete evidence in its PR: tests and their output; screenshots
    (UI), curl request and response (service) or the command's run (CLI);
    success and failure signals for the rollout; simplify, self-review and

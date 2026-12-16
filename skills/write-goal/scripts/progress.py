@@ -8,7 +8,8 @@
 
 The time is read once, from the system clock in UTC. The file is replaced whole, or left as it was.
 Each stamp is a state change, so it then runs check-goal.py on the goal and prints each failure: a live view
-that lags, a progress file to archive, a ticked step with no evidence. The stamp stands either way.
+that lags, a progress file to archive, a ticked step with no evidence. The stamp stands either way. Last it names
+the tracking page to republish after the push.
 Settings: .claude/loopkit.json (see the write-goal skill).
 """
 
@@ -92,6 +93,9 @@ def main() -> None:
         fails = ["FAIL: check-goal did not finish: " + ((check.stderr or check.stdout).strip().splitlines() or [f"exit {check.returncode}"])[-1]]
     print(*fails, f"check-goal: {len(fails)} failing; fix each before the next step, or put it under Waiting on"
           if fails else "check-goal: ok", sep="\n")
+    link = re.search(r"^(?:\*\*)?Tracking:(?:\*\*)? (https://\S+)", new, re.M)
+    if link:  # a stamp is a state change: the push and the page follow it
+        print(f"then push, and republish the tracking page: {link.group(1)}")
 
 
 if __name__ == "__main__":

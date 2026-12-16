@@ -18,20 +18,28 @@ Fails (exit 1) on what would break or mislead the run; warns on what a person sh
               "Proves UC<n>." line (a use case no step proves is a hole)
   master      "## Models" with "Orchestrator: Opus 5.5" or "Fable 5.2" (and the goal naming the same model), and
               "Model: haiku|sonnet|opus" on every numbered step of every plan (write-goal's models.md)
+  progress    a "Tracking: https://... ETA: YYYY-MM-DD HH:MM <zone>" line above the first section: the tracking page the goal publishes at its
+              first push and republishes at every push of this file
   progress    a "**Now (YYYY-MM-DD HH:MM UTC):**" line no older than the last Log entry; no stamp (Now, Log,
               Approved by, the view) more than 5 minutes ahead of the clock (progress.py writes them);
               "Waiting on", "In flight" and "What is left"; each In flight item ends with its time left,
               and each "What is left" row has one in its last column;
               the live view (`view`) stamped no earlier than Now; while In flight lists anything, a
               "Watched:" stamp (progress.py watch, first with the first dispatch) at most 45 minutes old; Steps with a checkbox per gate; a Log;
-              warns over 80 KB
+              over 80 KB fails (warns on a goal started before kit 0.14.4): history goes to a dated summary;
+              the Tracking line's ETA in the owner's local time with its zone ("ETA: 2026-12-17 14:00 EST"), never
+              UTC, and, in this machine's zone, no earlier than the Now line
   evidence    every ticked step is "Plan N step M" and names its own evidence file,
               "(<plans_dir>/<date>-<slug>-evidence/<N>.<M>.md)", which exists, passes check-pr.py with each
-              use case proven for its surface, and has a "### UC<n>" for each use case its step proves;
+              use case proven for its surface on a running stack (from kit 0.14.4, never by test-runner output
+              alone), and has a "### UC<n>" for each use case its step proves;
               once every step is ticked, "<date>-<slug>-evidence/goal.md" passes check-pr.py as a deliverable
               (release notes and the user guide too) and has a "### UC<n>" for every use case in the master plan
   progress    "## Owner corrections": every correction the owner gave, each row ending with the kit change that
               encodes it (a commit, a PR or a ticket)
+  kit 0.14.4  for a goal whose master plan says "Kit: 0.14.4" or later: each ticket id (PTL-191) carries its title at
+              its first mention in each file; evidence files have no em-dash; a Granted or Authority clause that
+              grants merging names its command in backticks; the lessons file stays under 80 KB
   repo        .superpowers/ is git-ignored when it exists; on a branch other than main, no kit file
               (CONSTITUTION.md, .claude/, the lessons file) changes unless the master plan says it touches one
 Settings: .claude/loopkit.json (see the write-goal skill).
@@ -44,6 +52,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 
 import config
 
@@ -67,6 +76,14 @@ CORE_RULES = {
 # "Proves UC1, UC2 and UC3": the ids right after "Proves", and nothing after the first other word ("supports UC4").
 PROVES = r"\bProves\s+(UC\d+(?:\s*(?:,\s*(?:and\s+)?|and|&)\s*UC\d+)*)"
 UNIT = r"(s|sec|mins?|minutes?|m|h|hrs?|hours?|d|days?)\b"
+# An issue key, "PTL-191", that is not a standard's name or the kit's own ids.
+# An issue key, "PTL-191": letters only before the dash, so K8S-1 and MD5-1 are not keys, and not a standard's name.
+TICKET = re.compile(r"(?<![\w-])((?!(?:UTF|SHA|AES|RSA|ISO|RFC|TLS|SSL|CVE|HTTP|IEEE|ECMA|ES|PEP|PR|US|COVID|UC|G)-)[A-Z]{2,10}-\d+)\b(?!-)")
+# PTL-191 "title", PTL-191 (title), PTL-191: title, **PTL-191** "title", [PTL-191](url) (title)
+TITLED = re.compile(r"""[*\]]{0,2}\s?(?:"|\(|: |\u201c)\S""")
+SLUG = re.compile(r"https?://\S*?/([A-Z]{2,10}-\d+)/[a-z]")  # a link whose slug titles it: .../PTL-191/tracking-pages
+HIDDEN = re.compile(r"^```.*?^```|`[^`\n]+`|\]\([^)\s]*\)|https?://\S+", re.M | re.S)  # code, output and links are not prose
+GROWS = 80_000  # bytes: past this a file is history, not state
 PLAN_PARTS = [
     "**Measured facts",
     "**Steps**",
@@ -102,6 +119,7 @@ def check(goal: str, master: str, prog: str, cfg: dict, evidence: str = "") -> t
     fails: list[str] = []
     warns: list[str] = []
     owner = check_pr.owner_rules(master)  # a goal started before 0.14 finishes on its own kit's rules
+    new = check_pr.owner_rules(master, check_pr.LIVE)  # and one started before 0.14.4 on those
     if master and not owner:
         warns.append('the master plan has no "Kit: <version>" line, so this goal started before kit 0.14: '
                      "the Owner read and the watch are not checked")
@@ -128,6 +146,14 @@ def check(goal: str, master: str, prog: str, cfg: dict, evidence: str = "") -> t
             fails.append(f"{name} has {len(left)} unfilled placeholder(s), e.g. {left[0]}")
         if cfg["ban_em_dash"] and EM_DASH in body:
             fails.append(f"{name} has {body.count(EM_DASH)} em-dash(es)")
+        if new:  # the reader sees what the ticket is, never a bare id to look up
+            seen = set(SLUG.findall(body))
+            prose = HIDDEN.sub(lambda m: "]" if m.group().startswith("]") else " ", body)
+            for m in TICKET.finditer(prose):
+                if m.group(1) not in seen and not TITLED.match(prose, m.end()):
+                    t = m.group(1)
+                    fails.append(f'{name}: {t} is named without its title (at its first mention: {t} "<title>", {t}: <title> or {t} (<title>))')
+                seen.add(m.group(1))
 
     secs = sections(master)
     plans = {h: b for h, b in secs.items() if re.match(r"Plan \d+:", h)}
@@ -147,6 +173,14 @@ def check(goal: str, master: str, prog: str, cfg: dict, evidence: str = "") -> t
         for kind in ("master", "progress"):
             if not re.search(rf"{re.escape(cfg['plans_dir'])}/\S+-{kind}\.md", goal):
                 fails.append(f"goal does not name the {kind} file")
+
+    grant = re.search(r"\b(?:Granted|Authority)[^:\n]{0,40}:\s*(.*?)(?:\.(?=\s+[A-Z]|\s*$)|\n)", goal)
+    # A clause that names merging only to withhold it ("never merge", "no merging", "merge conflicts") grants none.
+    granted = grant and re.sub(r"\b(?:never|not|no)\s+(?:\w+\s+){0,2}?merg\w*|\bmerge\s+conflicts?\b", "", grant.group(1), flags=re.I)
+    if new and granted and re.search(r"\bmerg", granted, re.I) and not re.match(r"none\b", granted, re.I):
+        if not re.search(r"`[^`\n]*\bmerge\b[^`\n]*`", grant.group(1)):
+            fails.append("a merge grant names its command (`gh pr merge --squash --admin`, a merge train's), in the owner's "
+                         "terms: a run refuses a merge the goal names only by a process")
 
     if bypass:
         for name, body in (("goal", goal), ("master plan", master)):
@@ -258,6 +292,20 @@ def check(goal: str, master: str, prog: str, cfg: dict, evidence: str = "") -> t
 
     if prog:
         psecs = sections(prog)
+        tracking = re.search(r"^(?:\*\*)?Tracking:(?:\*\*)? https://\S+(.*)$", prog.split("\n## ", 1)[0], re.M)
+        eta = tracking and re.fullmatch(r"\s+ETA: (\d{4}-\d\d-\d\d \d\d:\d\d) ([A-Za-z+-][\w+:-]{0,9})\s*", tracking.group(1))
+        if not tracking:
+            fails.append('progress file has no tracking page: a "Tracking: https://... ETA: YYYY-MM-DD HH:MM <zone>" line above '
+                         "its first section, the page the goal publishes at its first push and republishes at every push "
+                         "(write-goal, The tracking page)")
+        elif not eta:
+            fails.append('the Tracking line has no ETA: end it "ETA: YYYY-MM-DD HH:MM <zone>", the run\'s finish from measured '
+                         "durations in the owner's local time and zone (date +%Z), restated at every republish")
+        # UTC is never the owner's zone (a cloud session's clock is UTC); GMT is, from a machine on GMT (London in winter).
+        elif (re.fullmatch(r"(?:UTC|Z)(?:[+-]0+(?::?00)?)?", eta.group(2), re.I)
+              or eta.group(2).upper() == "GMT" and "GMT" not in time.tzname):
+            fails.append(f"the ETA is in UTC ({eta.group(1)} {eta.group(2)}): the owner reads it in their local time, "
+                         "labelled with its zone as date +%Z prints it on their machine")
         stamp_at = r"(\d{4}-\d\d-\d\d \d\d:\d\d)(?::\d\d)? UTC"
         now_at = re.search(rf"^\*\*Now \({stamp_at}\):\*\*", prog, re.M)
         logged = re.findall(rf"^- {stamp_at}", section_of(psecs, "Log"), re.M)
@@ -274,6 +322,11 @@ def check(goal: str, master: str, prog: str, cfg: dict, evidence: str = "") -> t
         if not now_at:
             fails.append('progress file has no "**Now (YYYY-MM-DD HH:MM UTC):**" line (progress.py now "<text>" writes it)')
         else:
+            if eta and eta.group(2) in time.tzname:  # the owner's zone, read on their machine: comparable with the Now line
+                due = datetime.datetime.strptime(eta.group(1), "%Y-%m-%d %H:%M").astimezone(datetime.timezone.utc)
+                if due.strftime("%Y-%m-%d %H:%M") < now_at.group(1):
+                    fails.append(f"the ETA ({eta.group(1)} {eta.group(2)}) is before the Now line ({now_at.group(1)} UTC): "
+                                 "restate it from measured durations, on the line and the page")
             if logged and max(logged) > now_at.group(1):
                 fails.append(f"the Now line ({now_at.group(1)} UTC) is older than the last Log entry ({max(logged)} UTC): rewrite it at every state change")
             if cfg["view"] and (not view_at or view_at.group(1) < now_at.group(1)):
@@ -322,8 +375,11 @@ def check(goal: str, master: str, prog: str, cfg: dict, evidence: str = "") -> t
                     return ""
                 with open(path) as f:
                     body = f.read()
+                if new and cfg["ban_em_dash"] and EM_DASH in body:
+                    fails.append(f"{path} has {body.count(EM_DASH)} em-dash(es)")
                 fails.extend(f"{path}: {p}" for p in check_pr.problems(body, [], cfg["surfaces"], cfg["assurance"], ucs, deliverable,
-                                                                                    step=owner and not deliverable))
+                                                                                    step=owner and not deliverable,
+                                                                                    live=check_pr.owner_rules(master, check_pr.LIVE)))
                 return body
 
             ticked = re.findall(r"^- \[[xX]\] ([^\n]*)", steps, re.M)
@@ -355,8 +411,10 @@ def check(goal: str, master: str, prog: str, cfg: dict, evidence: str = "") -> t
         if not re.search(r"^- \S", psecs.get("Log", ""), re.M):
             fails.append('progress file has no "## Log" line')
         size = len(prog.encode())
-        if size > 80_000:
-            warns.append(f"progress file is {size // 1000} KB; a resume reads all of it")
+        if size > GROWS:
+            (fails if new else warns).append(
+                f"progress file is {size // 1000} KB: it keeps current state; move the Log's history to a dated summary "
+                f"beside it (<date>-<slug>-log-<YYYY-MM-DD>.md), so a resume reads what is true now")
 
     return fails, warns
 
@@ -392,6 +450,10 @@ def main() -> None:
         elif kit:
             fails.append(f"kit files changed on {branch} ({kit[0]}{' and more' if len(kit) > 1 else ''}): a kit fix ships as its "
                          "own PR off main, so the next run and the other repos get it (rollout.md)")
+    if os.path.isfile(cfg["lessons"]) and os.path.getsize(cfg["lessons"]) > GROWS:
+        kb = os.path.getsize(cfg["lessons"]) // 1000
+        (fails if check_pr.owner_rules(texts[1], check_pr.LIVE) else warns).append(
+            f"{cfg['lessons']} is {kb} KB: it keeps the lessons that hold now; move the rest to a dated summary beside it")
     ignored = subprocess.run(["git", "check-ignore", "-q", ".superpowers"]).returncode == 0
     if os.path.isdir(".superpowers") and not ignored:
         fails.append(".superpowers/ is not git-ignored: subagent ledgers will be committed (add it to .gitignore)")

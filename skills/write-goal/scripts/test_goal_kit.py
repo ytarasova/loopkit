@@ -23,6 +23,10 @@ TEMPLATES = os.path.join(os.path.dirname(HERE), "templates")
 
 def fill(m: re.Match) -> str:
     hint = m.group(1)
+    if "tracking page" in hint:
+        return "https://claude.ai/artifact/Y9izCC9Ru1TzoDgcAQK7PB"
+    if "the run's finish" in hint:
+        return "2999-01-01 09:00 " + __import__("time").strftime("%Z")
     if "e.g. 2h 30m" in hint:
         return "2h 30m"
     if "Opus 5.5 or Fable 5.2" in hint:
@@ -427,7 +431,28 @@ def assurance_carry_test() -> None:
         assert "code changed since" in pr(g("rev-parse", "HEAD")), "the repo's not_code is the list that counts"
 
 
+def templates_test() -> None:
+    """The brief a supervisor sends and the report the owner reads ask for what the owner asked for."""
+    with open(f"{TEMPLATES}/brief.md") as f:
+        brief = f.read()
+    for needle in ("Tracking: <link> ETA:", "date +%Z", "running stack", "test-runner output", "Granted, in the owner's words",
+                   "gh pr merge --squash --admin", "never to another", "--ready", "first argument"):
+        assert needle in brief, needle
+    with open(f"{TEMPLATES}/report.md") as f:
+        report = f.read()
+    order = [report.find(h) for h in ("two or three lines", "**Waiting on you.**", "**Blocked.**", "**In flight.**", "**Idle holders.**")]
+    assert -1 not in order and order == sorted(order), order
+    for needle in ("where it came from", "recommendation", "until you answer", "never asked twice", 'PTL-191 "', "No em-dashes"):
+        assert needle in report, needle
+    for name in os.listdir(TEMPLATES):
+        with open(f"{TEMPLATES}/{name}") as f:
+            assert "\N{EM DASH}" not in f.read(), name
+
+
 def main() -> None:
+    os.environ["TZ"] = "America/New_York"  # the owner's zone, wherever the suite runs: a UTC runner is a UTC owner
+    __import__("time").tzset()
+    templates_test()
     with tempfile.TemporaryDirectory() as repo:
         subprocess.run(["git", "init", "-q", repo], check=True)
         new = ("new-goal.py", "--slug", "t", "--title", "T", "--date", "2026-01-01")
@@ -484,6 +509,65 @@ def main() -> None:
         assert "write-goal sequence" in check(goal=texts["goal"].replace("nothing skipped", "mostly"))
         assert "In flight" in check(progress=texts["progress"].replace("## In flight", "## Later"))
         pp = texts["progress"]
+        # The tracking page: its link on a line of its own above the first section, or the run has skipped it.
+        assert re.search(r"^Tracking: https://\S+ ETA: ", pp.split("\n## ", 1)[0], re.M), pp[:400]
+        untracked = re.sub(r"^Tracking: [^\n]*\n", "", pp, flags=re.M)
+        assert "no tracking page" in check(progress=untracked), check(progress=untracked)
+        assert "no tracking page" in check(progress=pp.replace("Tracking: https://", "Tracking: see chat ", 1))
+        assert "no tracking page" in check(progress=untracked.replace("## Log\n", "## Log\n\nTracking: https://claude.ai/artifact/x\n", 1))
+        assert "no tracking page" not in check(), check()
+        assert "no tracking page" not in check(progress=pp.replace("Tracking: ", "**Tracking:** ", 1))  # bold, as Markdown shows it
+        # The ETA rides on the Tracking line in the owner's local time, labelled with its zone, restated at each
+        # republish: none, one in UTC, or one already passed, fails.
+        zone = __import__("time").strftime("%Z")
+        eta = re.search(r"^Tracking: \S+ ETA: (\S+ \S+ \S+)$", pp, re.M)
+        assert eta and eta.group(1) == f"2999-01-01 09:00 {zone}", pp[:300]
+        assert "Tracking line has no ETA" in check(progress=pp.replace(f" ETA: 2999-01-01 09:00 {zone}", "", 1))
+        assert "Tracking line has no ETA" in check(progress=pp.replace(f"09:00 {zone}", "09:00", 1))
+        for utc in ("UTC", "GMT", "Z"):
+            assert "ETA is in UTC" in check(progress=pp.replace(f"09:00 {zone}", f"09:00 {utc}", 1)), utc
+        on = lambda tz: subprocess.run([sys.executable, os.path.join(HERE, "check-goal.py"), "t"], cwd=repo, capture_output=True,
+                                       text=True, env={**os.environ, "TZ": tz}).stdout
+        check(progress=pp.replace(f"09:00 {zone}", "09:00 UTC", 1))
+        assert "ETA is in UTC" in on("UTC"), on("UTC")  # a cloud session's clock is not the owner's zone
+        check(progress=pp.replace(f"09:00 {zone}", "09:00 GMT", 1))
+        assert "ETA is in UTC" not in on("Europe/London"), on("Europe/London")  # an owner in London in winter
+        assert f"ETA (2020-01-01 09:00 {zone}) is before the Now line" in check(progress=pp.replace("ETA: 2999-01-01", "ETA: 2020-01-01", 1))
+        assert "before the Now line" not in check(progress=pp.replace(f"ETA: 2999-01-01 09:00 {zone}", "ETA: 2020-01-01 09:00 XYZ", 1))
+        for offset in ("-03", "+04", "+0530"):  # what date +%Z prints in Sao Paulo, Dubai, a custom zone
+            assert "ETA" not in check(progress=pp.replace(f"09:00 {zone}", f"09:00 {offset}", 1)), offset
+        assert "ETA" not in check(), check()
+        # Kit 0.14.4 rules, for goals started on it: a ticket id carries its title, evidence has no em-dash,
+        # no file grows forever, a merge grant names its command.
+        assert "PTL-191 is named without its title" in check(progress=pp.replace("- Nothing yet.", "- PTL-191 needs a ruling"))
+        for titled in ('PTL-191 "Tracking pages"', "PTL-191 (Tracking pages)", "PTL-191: Tracking pages",
+                       "https://linear.app/x/issue/PTL-191/tracking-pages", "SHA-256 and UTF-8"):
+            assert "without its title" not in check(progress=pp.replace("- Nothing yet.", f"- {titled}" + (", then PTL-191 again" if "PTL" in titled else ""))), titled
+        assert "without its title" not in check(master=old_kit, progress=pp.replace("- Nothing yet.", "- PTL-191 needs a ruling"))
+        for not_ticket in ("ES-2015, PR-12, K8S-1, AES-256, P95-500, H2-2, MD5-1, COVID-19, ARM64-8, US-1 and SHA-256",
+                           "`PTL-9` in code", "output:\n\n```\nPTL-9 in output\n```", "see https://x.atlassian.net/browse/PTL-9 now"):
+            said = check(progress=pp.replace("- Nothing yet.", f"- {not_ticket}"))
+            assert "without its title" not in said, (not_ticket, said)
+        for titled in ('**PTL-191** "Tracking pages"', "[PTL-191](https://linear.app/x/issue/PTL-191) (Tracking pages)"):
+            assert "without its title" not in check(progress=pp.replace("- Nothing yet.", f"- {titled}")), titled
+        assert "PTL-191 is named without" in check(progress=pp.replace("- Nothing yet.", '- `PTL-191` in code, then PTL-191 bare'))
+        big = pp.replace("## Log\n", "## Log\n" + "- 2026-01-01 09:00 UTC: an old line of history\n" * 2000, 1)
+        assert "FAIL: progress file is" in check(progress=big) and "keeps current state" in check(progress=big)
+        assert "FAIL: progress file is" not in check(master=old_kit, progress=big)  # a warning on an older kit
+        with open(f"{repo}/.claude/loopkit/lessons.md", "w") as f:
+            f.write("- an old lesson\n" * 6000)
+        assert "FAIL: .claude/loopkit/lessons.md is 96 KB" in check(), check()
+        assert "FAIL: .claude/loopkit/lessons.md" not in check(master=old_kit)  # a warning on an older kit
+        os.remove(f"{repo}/.claude/loopkit/lessons.md")
+        grant = texts["goal"].replace("Granted: filled", "Granted: merging each PR once its checks pass")
+        assert "a merge grant names its command" in check(goal=grant), check(goal=grant)
+        assert "merge grant" not in check(goal=grant.replace("once its checks", "with `gh pr merge --squash --admin` once its checks"))
+        assert "merge grant" not in check(goal=texts["goal"].replace("Granted: filled", "Granted: none, Sam merges"))
+        assert "merge grant" not in check(goal=grant, master=old_kit)
+        for not_a_merge in ("Granted: push and resolve merge conflicts; never merge.", "Granted: no merging, opening PRs only."):
+            assert "merge grant" not in check(goal=texts["goal"].replace("Granted: filled.", not_a_merge)), not_a_merge
+        eg = texts["goal"].replace("Granted: filled.", "Granted: merge, e.g. `gh pr merge --squash` once green.")
+        assert "merge grant" not in check(goal=eg), check(goal=eg)
         flight = lambda item: check(progress=pp.replace("- Nothing.", item))
         assert "does not end with its time left" in flight("- Plan 1 step 1, sonnet, wt-1")
         assert "does not end with its time left" in flight("- Plan 1 step 1, branch feat/2d-chart, sonnet")
@@ -573,6 +657,43 @@ def main() -> None:
             "\n## User guide\n\n`docs/guide/reports.md`, new section \"Export a report\".\n"
         )
         assert pr(good).strip() == "ok", pr(good)
+        # Before a PR is marked ready, or put to the owner for review: no conflict, no open change request at its head.
+        cpr = importlib.import_module("check-pr")
+        rv = lambda who, state, oid="h2": {"author": {"login": who}, "state": state, "commit": {"oid": oid}, "submittedAt": f"2026-01-0{len(who)}T00:00:00Z"}
+        assert cpr.ready({"mergeable": "MERGEABLE", "headRefOid": "h2", "reviews": [rv("a", "APPROVED")]}) == []
+        assert any("conflicts with its base" in x for x in cpr.ready({"mergeable": "CONFLICTING", "headRefOid": "h2", "reviews": []}))
+        assert any("open change request by bob" in x for x in cpr.ready({"mergeable": "MERGEABLE", "headRefOid": "h2",
+                                                                          "reviews": [rv("bob", "CHANGES_REQUESTED", "h1")]}))
+        assert cpr.ready({"mergeable": "MERGEABLE", "headRefOid": "h2",
+                          "reviews": [rv("bob", "CHANGES_REQUESTED", "h1"), dict(rv("bob", "APPROVED"), submittedAt="2026-01-09T00:00:00Z")]}) == []
+        assert any("open change request" in x for x in cpr.ready({"mergeable": "UNKNOWN", "headRefOid": "h2", "reviewDecision": "CHANGES_REQUESTED", "reviews": []}))
+        assert "--ready needs a PR" in run("check-pr.py", "body.md", "--ready", cwd=repo).stderr
+        # A use case is proven on a running stack; a test run is Assurance, never its proof.
+        live = "```\n$ curl -s /export\n200 a,b\n```"
+        cpr = importlib.import_module("check-pr")
+        for run_ in ("$ make tests\n12 passed", "$ pytest -q tests/test_export.py\n3 passed in 0.4s",
+                     "$ bun test web/export.test.ts\n 4 pass\n 0 fail", "$ go test ./export/...\nok  \texport\t0.3s",
+                     "$ python3 -m unittest\nRan 4 tests in 0.1s\nOK", "Ran 4 tests in 0.1s\n\nOK", "=== 12 passed in 1.2s ===",
+                     "$ npx playwright test export.spec.ts\n  2 passed (3s)", "$ cargo test export\ntest result: ok. 3 passed",
+                     "$ npm run test:ci\n3 passed", "$ pnpm test:watch\n3 passed", "$ yarn test:coverage\n3 passed",
+                     "$ npm run test-unit\n3 passed"):
+            only = pr(good.replace(live, "```\n" + run_ + "\n```"))
+            assert "UC1 is proven only by test-runner output" in only, (run_, only)
+            for kind in ("cli", "service", "ui", ""):
+                said = cpr.problems(good.replace(live, "```\n" + run_ + "\n```"), [], {}, ["tests", "lint"], {"UC1": kind} if kind else {})
+                assert any("only by test-runner output" in x for x in said), (kind, run_, said)
+        for real in (live, "```\n$ ark export --report 7\nwrote report-7.csv (3 rows)\n```",
+                     "```\n$ make test-db-seed\nseeded 3 reports\n$ just test-api\nGET /export 200\n```",
+                     "```\n$ pnpm run test:live\nGET /export 200 a,b\n```",
+                     "```\n$ make tests\n12 passed\n$ ./bin/export --report 7\nwrote report-7.csv\n```"):
+            assert pr(good.replace(live, real)).strip() == "ok", (real, pr(good.replace(live, real)))
+        shots = "![lands](https://x.y/1.png)\n![exported](https://x.y/2.png)"
+        said = cpr.problems(good.replace(live, shots), [], {}, ["tests", "lint"], {"UC1": "ui"})
+        assert not [x for x in said if "proven" in x], said  # screenshots are a live run
+        plumbing = good.replace(live, live + "\n\n### Supports UC1 the CSV writer\n\n```\n$ make tests\n4 passed\n```")
+        assert pr(plumbing).strip() == "ok", pr(plumbing)  # plumbing shows its tests beside a proven use case
+        tested = good.replace(live, "```\n$ make tests\n12 passed\n```")
+        assert not [x for x in cpr.problems(tested, [], {}, ["tests", "lint"], live=False) if "test-runner" in x]  # a goal on an older kit
         # A deliverable tells its users what changed and where the guide is; a step's evidence file is a piece of one.
         notes = "Admins can export any report as a CSV from the Reports page and open it in a spreadsheet."
         guide = '`docs/guide/reports.md`, new section "Export a report".'
@@ -629,6 +750,16 @@ def main() -> None:
             f.write("Kit: 0.14.2.\n")
         assert 'needs an "Owner read' in run("check-pr.py", "docs/y-evidence/1.1.md", cwd=repo).stdout
         assert 'needs an "Owner read' in run("check-pr.py", "docs/y-evidence/1.1.md", "--master", "docs/y-master.md", cwd=repo).stdout
+        with open(f"{repo}/docs/y-evidence/1.2.md", "w") as f:  # a step proven only by its tests
+            f.write(piece.replace(live, "```\n$ make tests\n12 passed\n```"))
+        assert "only by test-runner output" not in run("check-pr.py", "docs/y-evidence/1.2.md", cwd=repo).stdout  # Kit: 0.14.2
+        with open(f"{repo}/docs/y-master.md", "a") as f:
+            f.write("Kit: 0.14.4.\n")  # the last Kit line is not read: the first one is
+        with open(f"{repo}/docs/y-master.md") as f:
+            text = f.read()
+        with open(f"{repo}/docs/y-master.md", "w") as f:
+            f.write(text.replace("Kit: 0.14.2.\n", ""))
+        assert "only by test-runner output" in run("check-pr.py", "docs/y-evidence/1.2.md", cwd=repo).stdout
         for name, cut in (("Assurance", "## Assurance"), ("Evidence", "## Evidence"), ("Signal", "## Signal"), ("Review", "## Review")):
             assert f'no "## {name}"' in pr(good.replace(cut, "## Other")), name
         assert "does not show lint" in pr(good.replace("make lint\n0 errors", "x"))
@@ -839,6 +970,10 @@ def main() -> None:
         with open(f"{ev}/1.1.md", "w") as f:
             f.write(good.split("\n## Release notes")[0] + owner)
         assert check(progress=ticked).strip().endswith("ok"), check(progress=ticked)
+        with open(f"{ev}/1.1.md", "w") as f:  # evidence is read by people too: no em-dash, from kit 0.14.4
+            f.write(good.split("\n## Release notes")[0] + owner.replace("nothing the owner", "\N{EM DASH} nothing the owner"))
+        assert "1.1.md has 1 em-dash(es)" in check(progress=ticked), check(progress=ticked)
+        assert "em-dash" not in check(master=old_kit, progress=ticked)
         with open(f"{ev}/1.1.md", "w") as f:
             f.write(good.split("\n## Release notes")[0] + owner.replace(" sonnet", ""))
         assert "Owner read line names no model" in check(progress=ticked), check(progress=ticked)

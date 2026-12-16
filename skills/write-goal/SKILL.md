@@ -16,7 +16,10 @@ never live in the goal itself.
 | --- | --- |
 | `<plans_dir>/<date>-<slug>-goal.md` | The rules and pointers. Under 3,000 characters. |
 | `<plans_dir>/<date>-<slug>-master.md` | The facts: order, decisions answered, one section per plan with its measured facts, steps and gates. |
-| `<plans_dir>/<date>-<slug>-progress.md` | The state: Now, waiting on the owner, a checkbox per step and gate, rulings, the log. |
+| `<plans_dir>/<date>-<slug>-progress.md` | The state: the tracking page's link, Now, waiting on the owner, a checkbox per step and gate, rulings, the log. |
+
+The owner reads none of them: they read the tracking page the run publishes
+from them, and at the end its evidence report (The tracking page, below).
 
 Settings come from `.claude/loopkit.json` and templates from `.claude/loopkit/`
 in the repo; both are written by the `adopt` skill. If either is missing, run
@@ -46,7 +49,8 @@ would accept it. Every rule below is a case of that.
    the progress file's first rows (section 3) and the goal (section 4).
 3. `check-goal.py` must print `ok` (section 5). It fails while any blank is
    left.
-4. Preflight, so nothing blocks at 2am: run each gate command once, push the
+4. Preflight, so nothing blocks at 2am: run each gate command once, publish
+   the tracking page and fill its link in the progress file, push the
    branch the state lives on (`state/<slug>`, in its own worktree), and run the PR command in a dry form (`gh pr list`). A
    permission prompt here is one the run would hit unattended; list each
    for the owner with the allow rule that would clear it. State the
@@ -62,16 +66,26 @@ would accept it. Every rule below is a case of that.
    on `progress.py <slug> approve "<their words>"`; an objection sends the
    work back to the step it names.
 6. Commit the three files on that branch and hand the owner the goal file.
+7. Starting the run. A long `/goal` typed or pasted into a running session
+   lands as pasted text and never arms. Start the session with it as its first
+   argument (`claude "/goal <goal text>"`, `ade new <name> "/goal <goal text>"`),
+   or send a short pointer goal that names the goal file and carries its
+   `Done means:` line. Then read the session for "Goal set"; without it no goal
+   runs. A supervisor starting a goal for the owner sends
+   [`templates/brief.md`](templates/brief.md) filled in: it asks for the
+   tracking page and for live proof, and carries the owner's grants with
+   their commands.
 
 **While it runs**, the rules a long run drops first; `check-goal.py` fails the
-first three:
+first three, and a progress file with no tracking link:
 
 - Times come from the clock: `scripts/progress.py <slug> now|log|approve|view|watch`.
   Each stamp then runs `check-goal.py` and prints its failures. One printed is
   fixed before the next step, or goes under Waiting on with what blocks it.
 - Every In flight line and every "What is left" row (the steps after the last
   task too: reviews, lanes, PRs, the report) ends with its time left.
-- The live view, when the repo has one (`view`), is updated with the progress
+- The tracking page is republished at every push of the progress file. The
+  live view, when the repo has one (`view`), is updated with the progress
   file, then stamped with `progress.py <slug> view`.
 - An ask stated in chat goes into the master plan's Asks the same turn.
 - The owner's reader, the 30-minute watch, and what the owner is told (each
@@ -96,8 +110,44 @@ first three:
 **Before each dispatch, deploy or other step unsafe to run twice**: a line
 under In flight, pushed. **At every state change** (a task merged, a gate
 read, a deploy, a decision changed, a human step hit): update the progress
-file, then commit and push it. A correction from the owner (a "no", a
+file, commit and push it, then republish the tracking page. A correction from the owner (a "no", a
 reminder, a "why did I have to") is a row of Owner corrections that turn.
+
+**The tracking page.** The owner follows the run on one page, never by
+reading the state branch. Before the first push, publish it with the
+claude-artifacts tools (`publish_version`, a new artifact, private to its
+owner; sharing is the owner's choice) and write its link at the top of the
+progress file, `Tracking: https://claude.ai/artifact/... ETA: 2026-12-17 14:00 EST`,
+the template's first blank. The ETA is the run's finish from measured
+durations, in the owner's local time and labelled with its zone as `date +%Z`
+prints it on their machine, never UTC; restate it at every republish.
+`check-goal.py` fails a progress file without that line, an ETA in UTC, or
+one earlier than the Now line. At
+every push of the progress file, republish the page from the files as pushed
+(`get_artifact` on the link gives its slug and live version, then
+`publish_version`), so it is never behind the branch. It shows, read at that
+push:
+
+- the run's ETA and each open plan's, in the owner's local time, from
+  measured durations;
+- Now, Waiting on and In flight, with the push's time;
+- each plan and each of its steps with its state: to do, in flight, in the
+  plan branch, ticked;
+- every PR: its link, its CI state and its merge state (`gh pr view`);
+- every gate: its baseline, its last reading with its time and commit, and
+  whether it holds;
+- the rulings and the owner corrections;
+- each step's and each PR's evidence, from its evidence file or body, on the
+  page and not only linked: the commands and their output, test counts,
+  mutation results (`N of M killed`, each survivor), screenshots, curl
+  exchanges, the deployed sha, gate readings.
+
+The run ends with one self-contained evidence report: a new page, private to
+the owner, built from `evidence/goal.md` and the PR bodies, that a reader
+follows without the repo: every use case with its proof, every PR with its
+evidence, each gate's baseline and final reading, the rulings, and what was
+skipped and why. Its screenshots are images in the page (`publish_files`),
+never links into a branch.
 
 **Models.** The orchestrator and each step's subagent run on the models the
 master plan names, chosen by [`models.md`](models.md): Opus 5.5 or Fable 5.2 to
@@ -153,9 +203,12 @@ check that `land-stack.py` will not land:
 - `## Evidence`, told by use case: a `### UC<n> <who does what>` per use case
   from the master plan that the changeset proves, failure cases included, each
   with its proof for the surface the master plan gives it (check-goal passes
-  the table; `--master <file>` does for a PR): UI, a screenshot per step taken after the
+  the table; `--master <file>` does for a PR), taken on a running stack as its
+  user meets it: UI, a screenshot per step taken after the
   last change to its screen; service, the curl request and the response it got;
-  CLI, the command run and its output. Images go at an https URL a reviewer can
+  CLI, the command run and its console output. Tests are Assurance, never a
+  use case's proof: `check-pr.py` fails a use case shown only by test-runner
+  output (`$ pytest`, `$ make test`, "12 passed"). Images go at an https URL a reviewer can
   open: commit them to an `evidence/<slug>` branch and link
   `https://github.com/<org>/<repo>/blob/evidence/<slug>/<file>?raw=true`. A
   path in a scratchpad, `/tmp` or a git-ignored folder renders for nobody. A
@@ -264,7 +317,9 @@ What to show, and what not:
 - Screens show only the app the change touches, web and terminal apart,
   nothing cut off. A faulty capture is retaken, never captioned.
 - A step that proves no use case itself but enables one (a fake, a client,
-  plumbing) writes `### Supports UC<n> <how>` with its tests' output.
+  plumbing) writes `### Supports UC<n> <how>` with its tests' output, and a
+  live run of it (the client against the running stack) where one exists. It
+  never stands in for the use case: the step that delivers it proves it live.
 
 The script checks shape, not truth: that a screenshot is newer than its
 screen, that output came from the changeset's commit, and that failure cases
@@ -277,7 +332,9 @@ one that passes. A PR body gathers its plan's steps: their assurance (on the
 PR's head, or carried over while no code changed), every use case the plan
 proves, the signal and the review. Run
 `check-pr.py <PR>` after opening it; with the PR it also checks the changed
-files against `surfaces`. Once every step is ticked, the whole:
+files against `surfaces`. Before a PR is marked ready or put to anyone for
+review, `check-pr.py <PR> --ready` also fails while it conflicts with its
+base or a reviewer's change request is open at its head. Once every step is ticked, the whole:
 `<plans_dir>/<date>-<slug>-evidence/goal.md`, on the top of the stack after
 the last code commit, gathers every use case in the master plan: each one's
 proof from the step that gave it, carried over with its commit while the code
@@ -307,11 +364,13 @@ with the screens in its scratchpad has shown nothing.
    say one thing, and remove one only after `git grep` shows that what it
    names (a file, a command, a rule) is gone. A lesson another repo that uses
    the kit also holds is general: move it into loopkit and out of both.
-7. One short message: a row per plan (what shipped, its PR, each gate's
+7. The evidence report published (The tracking page), its link logged, and
+   the tracking page republished with the final state.
+8. One short message, in the shape of [`templates/report.md`](templates/report.md): a row per plan (what shipped, its PR, each gate's
    commands and output); what is merged, deployed, green and verified live,
    each yes or no; what was skipped, removed or left out and why; every
-   ruling the run made; and a link to each page the owner reads (the report,
-   the live view) at its current version.
+   ruling the run made; and a link to each page the owner reads (the
+   evidence report, the tracking page, the live view when there is one) at its current version.
 
 **Landing the stack**, when the intent's Grants name merging or the owner
 says to:
@@ -420,6 +479,9 @@ carry status, and the master plan's facts do not change because a step ran.
 
 Every time in it is stamped by `scripts/progress.py`, never typed.
 
+- **Tracking:** the tracking page's link and the run's ETA in the owner's
+  local time, on the file's first line under its title, written before the
+  first push and restated at each.
 - **Now:** one line, `progress.py <slug> now "<text>"`, rewritten at each
   state change; `log` moves its time too.
 - **Approved by:** the owner's words on the master plan, when they give
@@ -439,6 +501,14 @@ Every time in it is stamped by `scripts/progress.py`, never typed.
 - **Rulings:** each decision the run made alone, as `Ruling: <what>; <why>;
   <cost if wrong>`.
 - **Log:** one line per state change, `progress.py <slug> log "<text>"`.
+
+No file grows forever: the progress file and the lessons file keep what is
+true now. Past 80 KB `check-goal.py` fails (for a goal started on kit 0.14.4
+or later); move the Log's history to a dated summary beside it,
+`<date>-<slug>-log-<YYYY-MM-DD>.md`, and old lessons likewise. A ticket id
+carries its title at its first mention in each file (`PTL-191 "Tracking
+pages"`), and no file of the goal, its evidence included, has an em-dash;
+`check-goal.py` fails both.
 
 A resume reads the progress file, `git log`, `git worktree list` and the open
 PRs. It never redoes a ticked step, and it checks an In flight item's real
@@ -487,6 +557,11 @@ By hand:
 | A permission is not granted at intake | The run stops on a step it could have taken. |
 | A walk that edits data to pass | The flow works for the tester, not for the person. |
 | The owner's view left to the owner | They catch what the run should have, and relay it back. |
+| A use case proven by its tests alone | Everything is green and nobody has seen it work; the owner asks for a screenshot or a console run. |
+| A long `/goal` typed into a running session | It lands as pasted text, never arms, and the session idles; start it as the first argument and read for "Goal set". |
+| A grant written as a process ("through the merge train") | The run refuses the merge the owner meant; write the grant in the owner's words with its command. |
+| A refused step handed to another session | It runs without the owner's word, or bounces between sessions; it goes to the owner as a command. |
+| No tracking page, or one republished only now and then | The owner asks where the run is and whether evidence was taken, and reads markdown on a branch to find out. |
 | A grant written without the owner's words | The run takes a step the owner never allowed, and does not stop to ask. |
 | A human step is not listed | The run waits on it forever, or works around it. |
 | A failing check is answered in words (a caption, "a false alarm", "passes alone") | The fault ships under a description of it; retake, fix, or file it. |
