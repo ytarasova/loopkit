@@ -150,9 +150,11 @@ when the step is mechanical). Opus (or fable) orchestrates, designs, diagnoses a
    L3 runs it before dispatching each build step): a build step on opus or fable fails.
 9. A write to the issue tracker (a new issue, a state, a label, an assignee, a parent, a date, a comment) goes to L0
    first, with what, which issue, why and its source; L0 checks it against the tracker's rules and makes it or says why
-   not. Send it with the host's transport: `<transport> <L0 session> "<tracker>: <what, which issue, why, source
-   link>"` (the prefix names the tracker). Reading needs no hand-off. A small follow-up from a goal goes into that goal's plan, not onto the board.
-   Closing a merged item's tracker issue goes to L0 too.
+   not.
+   Send it with the host's transport: `<transport> <L0 session> "<tracker>: <what, which issue, why, source link>"`
+   (the prefix names the tracker).
+   Reading needs no hand-off. A small follow-up from a goal goes into that goal's plan, not onto the board. Closing a
+   merged item's tracker issue goes to L0 too.
 
 ## One sweep
 
