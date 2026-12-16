@@ -5,7 +5,7 @@ Tracking: https://claude.ai/artifact/XAPzKMCpw8AADsVFppehTN (slug f442054d-db91-
 Where the run is. The master plan holds the facts, this file holds the state. Updated at every state change, then
 committed and pushed, and the tracking page republished from it.
 
-**Now (2026-12-16 23:12 UTC):** PR #50 merged (7cacf65), signal window to 23:41 UTC; PR #49 ready, held for step 2; step 2 building.
+**Now (2026-12-16 23:15 UTC):** PR #51 (0.15.1 bump) open, review running; PR #49 ready, held for step 2; step 2 building.
 
 ## Waiting on the owner
 
@@ -40,7 +40,7 @@ committed and pushed, and the tracking page republished from it.
 
 | PR | Merge commit (go-live on main) | Signal | Read |
 | --- | --- | --- | --- |
-| #50 fold the mod into loopkit | 7cacf65 (main, 23:11 UTC) | CI on main at 7cacf65; plugin validate on main | reading, window to 23:41 UTC |
+| #50 fold the mod into loopkit | 7cacf65 (main, 23:11 UTC) | CI on main at 7cacf65: success 23:11:54 UTC; plugin validate on main: passed. Failure found: an update keeps loopkit 0.15.0 without the mod (sandbox); fixed by PR #51 | read 23:15 UTC: CI green, update gap open until #51 |
 
 ## Log
 
@@ -57,3 +57,4 @@ committed and pushed, and the tracking page republished from it.
 - 2026-12-16 23:09 UTC: PR #50 review fixes pushed (fa63444, sonnet): serve path, shipped-layout test (old path now fails 2 tests), mod manifest 0.2.0; confirmation review dispatched
 - 2026-12-16 23:10 UTC: PR #50 round-2 review CLEAN at fa63444; evidence and review in the PR body; CI running
 - 2026-12-16 23:12 UTC: PR #50 merged, 7cacf65 on main 23:11 UTC (go-live); signal window opened
+- 2026-12-16 23:15 UTC: PR #51 opened: loopkit 0.15.1 (haiku); sandbox reproduced the update gap on main and showed 0.15.1 fixes it. Heavy-check lock rule acked and passed to builders
