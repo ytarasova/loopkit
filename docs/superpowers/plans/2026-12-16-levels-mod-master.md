@@ -18,6 +18,7 @@ Parent: `loopkit-orchestrator` (L2). Sibling: `kit-agent-levels` (plan 2, PR #48
 | B6 | Two PreToolUse hooks quoting the owner's words ("can we make sure we don't use opus models for actual buildin", "that should be part of loopkit"): (a) Edit, Write and NotebookEdit of a code file on an L2 or L3 session's main thread refused; subagents, plan, progress, evidence and page files allowed. (b) An Agent dispatch for a build step on opus or fable, or with no model while the session runs on opus, refused. | UC-M7, UC-M8, UC-M9 |
 | B7 | A Linear write without the chief-of-staff hand-off refused, quoting the rule's words ("tell chief-of-agents to coordinate with you on linear changes!"). It blocks and never writes. | UC-M10 |
 | B8 | The mod logs each fire, each refusal, and the model each subagent ran on (into the step evidence). | UC-M11 |
+| B9 | The owner, 2026-12-16 (via chief-of-agents): "this is SOP! not a one off ask", "if needed enforce in loop kit": agents edit files with the Read, Edit and Write tools only. A PreToolUse hook on Bash refuses a command that writes a file through the shell (`sed -i`, `perl -i`, a heredoc or `>`/`>>`/`tee` into a file, `python -c`/`node -e` opening a file for writing), naming Read/Edit/Write and quoting "this is SOP! not a one off ask". A program's own output file (a test report, a build artifact, a tool's `-o`) is allowed. | UC-M12 |
 | Q | The six questions: observability (each fire and refusal logged); data security (hooks read only loopkit state and pages; no secrets or emails in logs); access control (each refusal tested; a refused caller is refused); audit (refusals and fires are records with time and session); check after deploy (Ark and loopkit sessions run the released mod; the L2 retires its session cron). | all |
 
 Not this goal's (kit-agent-levels keeps them, the parent 2026-12-16): the stale-page hook, the status line's page
@@ -38,6 +39,7 @@ items, the core close gate for a merge with no go-live or signal reading.
 | UC-M9 | An Agent call with `model: "opus"` (or no model on an opus session) and a build prompt is refused, quoting the owner; a review or design dispatch on opus passes; a sonnet build passes. | mod |
 | UC-M10 | An L1-L3 session's call to a Linear write tool is refused, quoting the rule and naming the hand-off command; a Linear read passes; an L0 session's write passes. | mod |
 | UC-M11 | Each fire, skip and refusal is a JSON line (time, session, level, kind, what; never prompt text, emails or secrets); each subagent's model at its turn end is logged and noted on the focused item's usage. | mod |
+| UC-M12 | In a session with a level, main thread or subagent, `Bash` running `sed -i s/a/b/ f`, `cat > f <<EOF`, `echo x >> f`, `tee f`, or `python3 -c "open('f','w')"` is refused, naming Read/Edit/Write and quoting the owner; `bun test --reporter=junit --reporter-outfile=r.xml`, `bun build ... --outfile x`, `cmd 2>/dev/null`, `cmd 2>&1` and `git commit -F- <<EOF` pass. | mod |
 
 ## Design (opus, before the build)
 
@@ -70,6 +72,13 @@ The plan 3 design file is the base. Where this plan differs, this plan rules (ea
 8. **Log.** One JSON line per fire, skip, refusal and subagent model in `<git common dir>/loopkit/levels.log`, else
    `$HOME/.loopkit/levels.log` (an L1 runs outside a repo). Fields: `at`, `session`, `level`, `kind`, `tool`, `path`
    (files only), `model`, `why`. Never prompt text.
+9. **Shell-write hook.** Any declared level, main thread and subagents. `Bash` commands with quoted strings blanked
+   first (so `--body "a > b"` passes): refused on `sed -i`/`sed --in-place`, `perl -i`, a redirection `>`, `>>`, `&>`
+   or `n>` whose target is not `/dev/null` or an fd (`>&1`, `2>&1`), `tee` with a file argument, and `python -c`/
+   `python3 -c`/`node -e` whose code opens a file for writing (`open(` with `w`/`a`, `writeFile`, `write_text`). A
+   heredoc into a program's stdin passes (`git commit -F- <<EOF`); into a file it is a redirection and refused. A
+   program's own output flag (`-o`, `--output`, `--outfile`, `--reporter-outfile`) passes. Gap: a script file that
+   writes files when run is not read (a program is a program).
 
 ## Models
 
@@ -82,8 +91,9 @@ Each step is its own PR to main, with its evidence file as the PR body.
 
 1. Fold the mod into the loopkit plugin (design 1), README install, CHANGELOG move note. Model: sonnet.
 2. Levels and loops: declaration, schedule, busy handling, the log (design 2, 3, 8). Model: sonnet.
-3. Hooks: code edit, dispatch, tracker, each subagent's model (design 5, 6, 7, 8). Model: sonnet.
-4. The L1 skill `skills/supervise` and the sweep section of `skills/orchestrate` (B4). Model: sonnet.
+3. Hooks: code edit, dispatch, tracker, shell file writes, each subagent's model (design 5, 6, 7, 8, 9). Model: sonnet.
+4. The L1 skill `skills/supervise` and the sweep section of `skills/orchestrate` (B4); sessions start through the host's
+   launcher (`ade new`, whose agent command runs `--dangerously-skip-permissions`), never another way. Model: sonnet.
 5. Status line counts (design 4), after #48 merges. Model: sonnet.
 6. Sandbox: L1, L2, L3 sessions with the plugin, a restart, each loop firing, each hook refusing, a sonnet subagent's
    edit allowed; evidence written. Model: sonnet. Review of each PR: opus, fresh context.

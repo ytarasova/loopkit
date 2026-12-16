@@ -5,7 +5,20 @@ Tracking: https://claude.ai/artifact/XAPzKMCpw8AADsVFppehTN (slug f442054d-db91-
 Where the run is. The master plan holds the facts, this file holds the state. Updated at every state change, then
 committed and pushed, and the tracking page republished from it.
 
-**Now (2026-12-16 23:17 UTC):** stopped for the laptop restart; all work pushed; next: the Resume here list below.
+**Now (2026-12-16 23:33 UTC):** resumed after the laptop restart; #48 merged meanwhile; PR #51 rebasing on it, step 2
+builder restarting, PR #49 gaining the launcher line; step 3 grows by the shell file-write hook (B9).
+
+## Rules in force
+
+- Files are read and changed with the Read, Edit and Write tools only; never `sed -i`, python or node file writes,
+  heredocs, `>`, `>>` or `tee` into files. Bash runs programs (the owner, 2026-12-16: "this is SOP! not a one off ask").
+  Every subagent prompt carries it.
+- One heavy check at a time machine-wide: `heavy <who> <command...>` (full suites, typecheck, builds, e2e); `heavy
+  status` shows the holder. Every subagent prompt carries it.
+- Every agent session starts through `ade new` (ADE_AGENT runs `claude --dangerously-skip-permissions`); never another
+  way.
+- This session writes no code: builds on sonnet (haiku when mechanical), opus orchestrates, designs and reviews.
+- Linear writes go to chief-of-staff first (sub-issues only, maintenance under PTL-23, Reliability track, week label).
 
 ## Waiting on the owner
 
@@ -13,7 +26,9 @@ committed and pushed, and the tracking page republished from it.
 
 ## In flight
 
-- Nothing: stopped for a laptop restart (2026-12-16 ~23:20 UTC). Subagents stopped; all worktrees pushed.
+- PR #51 rebase on main (#48's bullets under a new Unreleased), Model: haiku, 10m.
+- Step 2 restart from WIP 0cad0f0, branch kit/levels-loops, Model: sonnet, 1h.
+- PR #49 launcher line, branch kit/levels-supervise, Model: sonnet, 10m.
 
 ## Resume here (after the restart)
 
@@ -35,7 +50,8 @@ committed and pushed, and the tracking page republished from it.
 | --- | --- | --- |
 | 4 L1 skill and sweep (PR #49) | review; merges after 2 | 15m |
 | 2 Levels and loops (PR) | 1 | 1h 15m |
-| 3 Hooks and model log (PR) | 2 | 1h 15m |
+| 1b loopkit 0.15.1 (PR #51) | rebase, review | 30m |
+| 3 Hooks, shell file-write hook and model log (PR) | 2 | 1h 30m |
 | 5 Status line counts (PR) | 3, #48 merged | 45m |
 | 6 Sandbox check, finish | 5 | 1h |
 
@@ -73,3 +89,6 @@ committed and pushed, and the tracking page republished from it.
 - 2026-12-16 23:15 UTC: PR #51 opened: loopkit 0.15.1 (haiku); sandbox reproduced the update gap on main and showed 0.15.1 fixes it. Heavy-check lock rule acked and passed to builders
 - 2026-12-16 23:16 UTC: PR #51 review NOT CLEAN: version bump correct, CHANGELOG placement wrong (Unreleased content ships in 0.15.1); fix sent (haiku); kit-agent-levels told where #48's bullets go. Heavy-lock rule now the heavy command, passed on
 - 2026-12-16 23:17 UTC: stopped for laptop restart: subagents stopped (step 2 builder, PR #51 reviewer); step 2 WIP pushed (0cad0f0); PR #51 at 10fafe7 awaits its confirmation review
+- 2026-12-16 23:30 UTC: resumed after the laptop restart. #48 merged meanwhile. Rules in force recorded (Read/Edit/Write
+  only, heavy lock, ade new). Scope: step 3 gains the shell file-write hook (B9, UC-M12, design 9); PR #49 gains the
+  launcher line.
