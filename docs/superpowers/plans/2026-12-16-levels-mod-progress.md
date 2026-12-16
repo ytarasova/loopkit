@@ -5,7 +5,7 @@ Tracking: https://claude.ai/artifact/XAPzKMCpw8AADsVFppehTN (slug f442054d-db91-
 Where the run is. The master plan holds the facts, this file holds the state. Updated at every state change, then
 committed and pushed, and the tracking page republished from it.
 
-**Now (2026-12-16 23:10 UTC):** PR #50 review CLEAN at fa63444; waiting on CI to merge. PR #49 ready, held for step 2; step 2 building.
+**Now (2026-12-16 23:12 UTC):** PR #50 merged (7cacf65), signal window to 23:41 UTC; PR #49 ready, held for step 2; step 2 building.
 
 ## Waiting on the owner
 
@@ -20,7 +20,6 @@ committed and pushed, and the tracking page republished from it.
 
 | Step | Waits on | Time left |
 | --- | --- | --- |
-| 1 Fold the mod into loopkit (PR) | nothing | 45m |
 | 4 L1 skill and sweep (PR #49) | review; merges after 2 | 15m |
 | 2 Levels and loops (PR) | 1 | 1h 15m |
 | 3 Hooks and model log (PR) | 2 | 1h 15m |
@@ -29,7 +28,7 @@ committed and pushed, and the tracking page republished from it.
 
 ## Steps
 
-- [ ] Plan step 1: fold the mod into the loopkit plugin. Model: sonnet.
+- [x] Plan step 1: fold the mod into the loopkit plugin. Model: sonnet. (docs/superpowers/plans/2026-12-16-levels-mod-evidence/1.1.md, PR #50)
 - [ ] Plan step 2: levels and loops. Model: sonnet.
 - [ ] Plan step 3: hooks and each subagent's model. Model: sonnet.
 - [ ] Plan step 4: L1 skill and the sweep. Model: sonnet.
@@ -41,6 +40,7 @@ committed and pushed, and the tracking page republished from it.
 
 | PR | Merge commit (go-live on main) | Signal | Read |
 | --- | --- | --- | --- |
+| #50 fold the mod into loopkit | 7cacf65 (main, 23:11 UTC) | CI on main at 7cacf65; plugin validate on main | reading, window to 23:41 UTC |
 
 ## Log
 
@@ -56,3 +56,4 @@ committed and pushed, and the tracking page republished from it.
 - 2026-12-16 23:08 UTC: PR #50 review NOT CLEAN: serve path broken by the fold ($.plugin.root is the repo root now), test layout not the shipped one, mod manifest version; fixes sent to sonnet builder. Root version bump left to plan 2's release (told kit-agent-levels)
 - 2026-12-16 23:09 UTC: PR #50 review fixes pushed (fa63444, sonnet): serve path, shipped-layout test (old path now fails 2 tests), mod manifest 0.2.0; confirmation review dispatched
 - 2026-12-16 23:10 UTC: PR #50 round-2 review CLEAN at fa63444; evidence and review in the PR body; CI running
+- 2026-12-16 23:12 UTC: PR #50 merged, 7cacf65 on main 23:11 UTC (go-live); signal window opened
