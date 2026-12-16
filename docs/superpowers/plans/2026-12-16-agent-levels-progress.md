@@ -14,7 +14,7 @@ Tracking: https://claude.ai/artifact/BBVuFsrT3Lc7uUTmbotEu3 (slug 5272a299-b6d3-
   file by `/private/tmp/claude-501/s/938955398012/scratchpad/track.ts` (scratchpad: may be gone; any Markdown-to-HTML
   page will do) and republished with the claude-artifacts tools at every push.
 - PR #47 (plan 1): merged `dc8f38a`, live on main, signal Success (below).
-- PR #48 (plan 2): open, CI green on its first cut `76bef94`. The fresh review (opus) found 5 important findings, all in
+- PR #48 (plan 2): merged `b76a301` after five review rounds (history below). At its first cut `76bef94`, The fresh review (opus) found 5 important findings, all in
   the fix design: (1) `worked` counted for another session's page; (2) a parent rebuilt from a child's old page passed
   forever; (3) the published check compared build time; (4) report ids collided across a session's items; (5) a page
   rebuild failing after a send errored a sent report. Nits: `isPage` shapes, ack trust and `from`, rebuilding another
