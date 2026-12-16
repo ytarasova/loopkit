@@ -20,18 +20,26 @@ const bunTest: Reader = r => {
   return { status: "unchecked", findings: [`bun test exited ${r.code} with no (fail) line`, ...lines.slice(-5)] };
 };
 
-// A test run is assurance, never proof that a done-when line works: every program it runs a test runner, or, with no
-// command, what runners print, or a link to a CI run. Any other program in it (a curl, the product's own CLI) is a live run.
-// Each program is read where it starts, after env assignments and a launcher (npx, bunx, uvx, python -m), never in its arguments.
+// A test run is assurance, never proof that a done-when line works: every program it runs a test runner or another
+// assurance check (a linter, a typecheck, a scan, an audit, a mutation run), shell plumbing aside, or, with no such
+// command, what runners print, or a link to a CI run. Any other program (a curl, the product's own CLI) or an image in
+// it is a live run. Each program is read where it starts, after env assignments and a launcher (npx, bunx, uvx,
+// python -m), never in its arguments.
 const RUNNER = new RegExp(String.raw`^(?:(?:pytest|py\.test|jest|vitest|mocha|jasmine|karma|ava|rspec|phpunit|unittest|nose2?|tox|nox|ctest)(?=\s|$)`
   + String.raw`|(?:playwright|cypress|go|cargo|bun|deno|dotnet|mvn|gradle|\./gradlew|gradlew|swift|mix|npm|yarn|pnpm|make|just|rake)\s+(?:run\s+)?tests?(?=\s|$|:)`
-  + String.raw`|(?:python3?\s+)?\S*test_\w+\.py(?=\s|$))`, "i");
+  + String.raw`|(?:python3?\s+)?(?:\S*\/)?test_\w+\.py(?=\s|$)`
+  + String.raw`|(?:tsc|eslint|biome|prettier|ruff|mypy|pyright|gitleaks|trufflehog|semgrep|bandit|stryker|mutmut|mutant)(?=\s|$)`
+  + String.raw`|(?:npm|bun|pnpm|yarn|pip-audit|cargo)\s+audit(?=\s|$)|pip-audit(?=\s|$))`, "i");
+const PLUMBING = /^(?:cd|tail|head|tee|grep|cat|echo|ls|sort|wc|sed|awk|true|export|source|set|time)(?=\s|$)/;
+const IMAGE = /!\[[^\]\n]*\]\(\s*https?:\/\/|<img\s[^>]*src=["']https?:\/\//i;
 const LAUNCHER = /^(?:\w+=\S*\s+)*(?:(?:npx|bunx|uvx|pnpm\s+exec|python3?\s+-m)\s+)?/;
 const TEST_OUTPUT = /^[ \t=]*\d+ (?:passed|passing|pass)\b|^Ran \d+ tests?\b|^test result: |^(?:PASS|FAIL)\s+\S+\.(?:test|spec)\.\w+|^Tests?:?\s+\d+ passed|^ok\s+\S+\s+[\d.]+m?s\b/im;
 const CI_RUN = /^\s*https?:\/\/\S+\/(?:actions\/runs|jobs?|builds?|pipelines)\/\d+\S*\s*$/;
 /** Whether a piece of evidence is only a test run. */
 export function testRunOnly(text: string): boolean {
-  const programs = [...text.matchAll(/^\$ (.*)$/gm)].flatMap(m => m[1]!.split(/&&|\|\||;|\|/)).map(p => p.trim().replace(LAUNCHER, "")).filter(Boolean);
+  if (IMAGE.test(text)) return false;
+  const programs = [...text.matchAll(/^\$ (.*)$/gm)].flatMap(m => m[1]!.split(/&&|\|\||;|\|/))
+    .map(p => p.trim().replace(LAUNCHER, "")).filter(p => p && !PLUMBING.test(p));
   return programs.length ? programs.every(p => RUNNER.test(p)) : TEST_OUTPUT.test(text) || CI_RUN.test(text);
 }
 

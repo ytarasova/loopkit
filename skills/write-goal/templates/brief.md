@@ -1,7 +1,12 @@
 # Goal brief
 
-What a supervisor sends to start a goal session (write-goal, Starting the run). Fill every blank, then send it as the
-session's first argument, never typed into a running session.
+What a supervisor sends to start a goal session (write-goal, Starting the run). Start the session with the pointer
+goal as its first argument, never typed into a running session, read for "Goal set", then send the rest as its next
+message, every blank filled:
+
+```
+/goal Follow {{FILL: <plans_dir>/<date>-<slug>-goal.md}} on state/{{FILL: slug}}. Done means: {{FILL: the goal file's Done means line}}
+```
 
 You own {{FILL: the ticket id with its title, e.g. PTL-191 "Tracking pages"}} for {{FILL: the owner}}. Your goal file is
 `{{FILL: <plans_dir>/<date>-<slug>-goal.md}}` on `state/{{FILL: slug}}`; read it, the master plan and the progress file beside

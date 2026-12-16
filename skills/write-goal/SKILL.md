@@ -66,7 +66,8 @@ would accept it. Every rule below is a case of that.
    argument (`claude "/goal <goal text>"`), or send a short pointer goal that
    names the goal file and carries its `Done means:` line. Then read the
    session for "Goal set"; without it no goal runs. A supervisor starting a
-   goal for the owner sends [`templates/brief.md`](templates/brief.md) filled
+   goal for the owner starts the session with the pointer goal in
+   [`templates/brief.md`](templates/brief.md), then sends the brief filled
    in: it asks for the tracking page and for live proof, and carries the
    owner's grants with their commands.
 

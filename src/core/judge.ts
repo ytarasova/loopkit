@@ -81,7 +81,7 @@ export function onEvidence<R extends { status: Judgement["status"]; lines: Judge
   const live = evidence.some(({ e, text }) => e.version === undefined && !text.startsWith(UNREAD) && !testRun(text));
   const tested = evidence.filter(({ text }) => testRun(text)).map(({ e }) => raw(e.address));
   // A line about the tests themselves (a flaky one fixed, a mutation score) is shown by them.
-  const ofTests = new Set(lines.filter(l => /\btests?\b|\bmutants?\b|\bmutation\b|\bcoverage\b/i.test(l.text)).map(l => l.id));
+  const ofTests = new Set(lines.filter(l => ABOUT_TESTS.test(l.text)).map(l => l.id));
   const delivered = r.lines.filter(l => l.says === "delivered" && !ofTests.has(l.id));
   if (live || !tested.length || !delivered.length) return r;
   const findings = [...r.findings, ...delivered.map(l => ({ text: `${l.id} rests on test-runner output alone (${tested.join(", ")}): `
@@ -90,6 +90,8 @@ export function onEvidence<R extends { status: Judgement["status"]; lines: Judge
   return { ...r, status: "findings", findings, lines: r.lines.map(l => held.has(l.id) ? { ...l, says: "not-yet" as const } : l) };
 }
 
+// A done-when line whose subject is the tests: they pass, stay green, are no longer flaky; a mutation score; coverage at a number.
+const ABOUT_TESTS = /\bmutation\b|\bmutants?\b|\bflak(?:y|e|iness)\b|\b(?:tests?|specs?|suites?)\b[^.]{0,40}\b(?:pass(?:es)?|green|stable|fail(?:s|ing)?)\b|\bcoverage\b[^.]{0,30}\d+\s*%/i;
 /** What a piece of evidence that could not be read is sent as. */
 export const UNREAD = "(cannot be read: ";
 

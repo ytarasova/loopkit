@@ -344,11 +344,15 @@ test("testRunOnly: a runner's commands, or with none what runners print; any oth
     "Ran 4 tests in 0.1s\nOK", "=== 12 passed in 1.2s ===", "$ npx playwright test a.spec.ts\n 2 passed"])
     expect(testRunOnly(t)).toBe(true);
   for (const t of ["$ npm run test:e2e\n 2 passed", "$ CI=1 npx vitest run\n 3 passed", "$ python3 -m pytest -q\n3 passed",
-    "PASS src/export.test.ts", "https://ci.example.com/o/r/actions/runs/123"])
+    "PASS src/export.test.ts", "https://ci.example.com/o/r/actions/runs/123", "$ cd web && npm test\n 2 passed",
+    "$ bun test 2>&1 | tail -5\n 4 pass", "$ pytest | tee out.txt\n3 passed", "$ npx tsc --noEmit\n$ npx eslint .\n$ gitleaks detect\nno leaks found",
+    "$ npx stryker run\n9 of 10 killed", "$ npm audit\nfound 0 vulnerabilities"])
     expect(testRunOnly(t)).toBe(true);
   for (const t of ["$ curl -s /x\n200", "$ make test\n12 passed\n$ ./bin/export 7\nwrote 7.csv", "a spec, v1", "![shot](https://x.y/1.png)",
     "$ make test && curl -s localhost:3000/x\n200", "$ npm test; ./bin/export 7\nwrote 7.csv", "$ curl -s '/users?name=ava'\n200",
-    "$ cat src/a.test.ts\nexpect(x)", "$ make test-server\nlistening on 3000", "PASS UC1: the admin got the CSV", "https://x.y/shot.png"])
+    "$ cat src/a.test.ts\nexpect(x)", "$ make test-server\nlistening on 3000", "PASS UC1: the admin got the CSV", "https://x.y/shot.png",
+    "$ python scripts/latest_export.py\nwrote 7.csv", "$ bun test\n 4 pass\n\n![the export page](https://x.y/1.png?raw=true)",
+    "$ bun test\n 4 pass\n<img src=\"https://x.y/2.png\">"])
     expect(testRunOnly(t)).toBe(false);
 });
 test("reviewPrompt: asks for proof on a running stack and counts tests as assurance only", () => {
@@ -370,5 +374,9 @@ test("onEvidence: a change at a fixed version is not a run of it; a live run bes
   const about = (text: string) => onEvidence(r, [ev("$ make test\n1 passed")], testRunOnly, [{ id: "d1", text }]);
   expect(about("the flaky export test passes 50 runs in a row").status).toBe("clean");   // a line about the tests is shown by them
   expect(about("mutation kills 9 of 10 mutants").status).toBe("clean");
+  expect(about("the export spec is stable").status).toBe("clean");
+  expect(about("coverage of the export module is at 90%").status).toBe("clean");
   expect(about("an admin exports a report as a CSV").status).toBe("findings");
+  expect(about("an admin sees test results on the dashboard").status).toBe("findings");
+  expect(about("the quote page shows insurance coverage").status).toBe("findings");
 });
