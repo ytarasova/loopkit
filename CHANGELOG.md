@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.15.1
+
+- The mod ships inside the loopkit plugin: `/plugin install loopkit@loopkit` gives the skills and the mod, and this
+  version lets `/plugin update loopkit@loopkit` bring it to an installed loopkit. Then
+  `/plugin uninstall loopkit-mod@loopkit`: it is now 0.2.0, a manifest only, and loads nothing. Folder and charset
+  set under `loopkit-mod` must be set again under `loopkit`.
 - Pages, one per session: `loopkit page` builds a session's page in a shared pages folder, rolled up from its child
   pages (status, ETA, latest evidence links, as-of and last event), with the corrections, feedback and acks it sent
   and received. `loopkit send correction|feedback|ack` carry reviews in any direction. `loopkit page --check` fails on
@@ -14,16 +20,6 @@
   page rebuild fails still records, and prints `page not rebuilt: <why>`.
 - The model rule: opus is not a build model. `skills/write-goal/models.md` gives opus design, diagnosis and review;
   `loopkit plan --check <master plan>` exits 1 on a build step labelled `Model: opus` or `fable`.
-
-## 0.15.1
-
-- This version lets `/plugin update loopkit@loopkit` bring the mod (the `loopkit-mod` plugin is now a manifest with no
-  hooks): without it, an update took the hook-less `loopkit-mod` 0.2.0 and kept loopkit 0.15.0 without the mod. Then
-  `/plugin uninstall loopkit-mod@loopkit`.
-- The mod ships inside the loopkit plugin: `/plugin install loopkit@loopkit` gives the skills and the mod. An installed
-  loopkit gets it with `/plugin update loopkit@loopkit`. An existing `loopkit-mod` install (now 0.2.0, a manifest only)
-  loads nothing; move off it with `/plugin uninstall loopkit-mod@loopkit` and `/plugin install loopkit@loopkit`. Folder
-  and charset set under `loopkit-mod` must be set again under `loopkit`.
 - Agent levels. A work item records its parent, the session it reports to: `loopkit item new --parent <session>`, moved
   by `loopkit decide parent <session> --why <text>`. `loopkit send blocker|decision|finish <text>` reports to the parent
   through the host's transport (`LOOPKIT_SEND`, a JSON argv list such as `["ade","send"]`) and records a `report`:
@@ -34,8 +30,9 @@
   included, merges once CI is green, a fresh-context review is clean, it does not conflict, no finding is open at its
   head and its evidence is in the PR; a merge waits on the owner only when the evidence is insufficient, and whoever
   holds it names what is missing. `adopt` and its rollout say the same. A repo takes it when it ports this release.
-- Upgrading: a repo that pushes records read by an older loopkit sees `report` records as unreadable (counted under
-  Needs you there); nothing else changes.
+- Upgrading: a repo that pushes records read by an older loopkit sees `report` records, and the new report kinds
+  `correction`, `feedback`, `ack`, `live` and `signal`, as unreadable (counted under Needs you there); nothing else
+  changes.
 
 The owner's feedback on goals run on 0.14.3 (PTL-191 "loopkit 0.14.4: every goal publishes a tracking page with its
 evidence"), as 0.14.4 carries it on the 0.14 line.
