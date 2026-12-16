@@ -5,7 +5,7 @@ Tracking: https://claude.ai/artifact/XAPzKMCpw8AADsVFppehTN (slug f442054d-db91-
 Where the run is. The master plan holds the facts, this file holds the state. Updated at every state change, then
 committed and pushed, and the tracking page republished from it.
 
-**Now (2026-12-16 23:05 UTC):** PR #50 (step 1) open, review running; PR #49 second fixes pushed (2871fd2), confirmation review running; step 2 building (sonnet).
+**Now (2026-12-16 23:05 UTC):** PR #49 ready (CI green, review CLEAN at 2871fd2), merges after step 2; PR #50 review running; step 2 building.
 
 ## Waiting on the owner
 
@@ -52,3 +52,4 @@ committed and pushed, and the tracking page republished from it.
 - 2026-12-16 23:02 UTC: PR #49 review fixes pushed (8af1eda, sonnet); re-review dispatched (opus)
 - 2026-12-16 23:03 UTC: step 1 built (86124fc, sonnet): validate clean, build:mod unchanged, check green but load timeouts; mod tests lost their runner, test:mod entry being added
 - 2026-12-16 23:05 UTC: PR #50 opened for step 1 (b2d949b; test:mod 32 pass); step 2 dispatched (sonnet, branch kit/levels-loops); PR #49 second fixes 2871fd2
+- 2026-12-16 23:05 UTC: PR #49 review CLEAN at 2871fd2 (round 3), CI green, mergeable; held until step 2 merges so main never documents a missing command
