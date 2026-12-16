@@ -382,6 +382,10 @@ test("testRunOnly: a runner's commands, or with none what runners print; any oth
   expect(step("```\n$ bun test\n 4 pass\n```", "1. The admin asks:\n   ```\n   $ curl -si localhost:3000/x\n   HTTP/1.1 200 OK\n   ```")).toBe("live");
   expect(step("```\n$ bun test\n 4 pass\n```", "1. The admin runs:\n   ```\n   ./bin/export 7\n   wrote 7.csv\n   ```")).toBe("live");
   expect(step("```\n$ bun test\n 4 pass\n```", "1. The admin runs:\n   ```\n   $ ./bin/export 7\n   wrote 7.csv\n   ```")).toBe("live");
+  const shot = "https://github.com/o/r/blob/evidence/x/1.png?raw=true";
+  expect(step("```\n$ bun test\n 4 pass\n```", `[step 1](${shot})\n\n## Signal\n\nnot-applicable`)).toBe("live");   // a linked screenshot
+  expect(step("```\n$ bun test\n 4 pass\n```", `the page after export: ${shot}\n\n## Review\n\n- clean`)).toBe("live");
+  expect(step(`\`\`\`\n$ bun test\n 4 pass\n\`\`\`\ncoverage report: ${shot}`)).toBe("tests");   // an image under Assurance is assurance
   expect(step("```\n$ bun test\n 4 pass\n```", "1. The service answers:\n\n    HTTP/1.1 200 OK\n    content-type: text/csv")).toBe("live");
   for (const t of ["$ bin/rails test test/integration/export_test.rb\n3 runs", "$ rails test\nok", "$ node --test\nok",
     "$ php artisan test\nok", "$ flutter test\nok", "$ dart test\nok"])

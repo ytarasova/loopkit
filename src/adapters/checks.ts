@@ -36,7 +36,8 @@ const RUNNER = new RegExp(String.raw`^(?:(?:(?:yarn|pnpm|bun)\s+(?:run\s+)?)?(?:
 const PLUMBING = /^(?:cd|tail|head|tee|grep|cat|echo|ls|sort|wc|sed|awk|true|export|source|set)(?=\s|$)/;
 const LAUNCHER = /^(?:(?:\w+=\S*|time|env|sudo|nohup)\s+)*(?:(?:npx|bunx|uvx|(?:pnpm|npm)\s+exec|(?:uv|poetry|pipenv)\s+run|bundle\s+exec|python3?\s+-m)\s+)?/;
 const COMMAND = /^[ \t]*(?:\$ (.*)|((?:curl|wget|http|https|httpie|xh)\s.*))$/gm;   // indented too, as under a numbered step
-const IMAGE = /!\[[^\]\n]*\]\(\s*https?:\/\/|<img\s[^>]*src=["']https?:\/\//i;
+// An image shown: embedded, or an https URL to an image file anywhere in the text, linked or bare.
+const IMAGE = /!\[[^\]\n]*\]\(\s*https?:\/\/|<img\s[^>]*src=["']https?:\/\/|https?:\/\/[^\s)>"']+\.(?:png|jpe?g|gif|webp|svg)(?:[?#][^\s)>"']*)?(?=[\s)>"']|$)/i;
 const IMAGE_FILE = /\.(?:png|jpe?g|gif|webp|svg)(?:[?#]\S*)?$/i;
 const HTTP_RESPONSE = /^[ \t]*HTTP\/[\d.]+ \d{3}\b/m;
 const TEST_OUTPUT = /^[ \t=]*\d+ (?:passed|passing|pass)\b|^Ran \d+ tests?\b|^test result: |^(?:PASS|FAIL)\s+\S+\.(?:test|spec)\.\w+|^Tests?:?\s+\d+ passed|^ok\s+\S+\s+[\d.]+m?s\b/im;
