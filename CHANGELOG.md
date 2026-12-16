@@ -3,9 +3,9 @@
 ## Unreleased
 
 - The mod ships inside the loopkit plugin: `/plugin install loopkit@loopkit` gives the skills and the mod. An installed
-  loopkit gets it with the release that carries it (`/plugin update loopkit@loopkit` then). An existing `loopkit-mod`
-  install (now 0.2.0, a manifest only) loads nothing; move off it with `/plugin uninstall loopkit-mod@loopkit` and
-  `/plugin install loopkit@loopkit`. Folder and charset set under `loopkit-mod` must be set again under `loopkit`.
+  loopkit gets it with 0.15.1 (`/plugin update loopkit@loopkit` then). An existing `loopkit-mod` install (now 0.2.0, a
+  manifest only) loads nothing; move off it with `/plugin uninstall loopkit-mod@loopkit` and `/plugin install
+  loopkit@loopkit`. Folder and charset set under `loopkit-mod` must be set again under `loopkit`.
 - Agent levels. A work item records its parent, the session it reports to: `loopkit item new --parent <session>`, moved
   by `loopkit decide parent <session> --why <text>`. `loopkit send blocker|decision|finish <text>` reports to the parent
   through the host's transport (`LOOPKIT_SEND`, a JSON argv list such as `["ade","send"]`) and records a `report`:
@@ -54,6 +54,12 @@ evidence"), as 0.14.4 carries it on the 0.14 line.
   open change request at its head; a refused step goes to the owner as a command, never to another session; a merge
   grant is written in the owner's words with its command; a ticket id carries its title; no em-dashes; no file grows
   forever (past 80 KB, history goes to a dated summary).
+
+## 0.15.1
+
+- The loopkit plugin carries the Claude Code mod (the `loopkit-mod` plugin is now a manifest with no hooks). This
+  version lets `/plugin update loopkit@loopkit` fetch it, so one update gets both: without it, an update took the
+  hook-less `loopkit-mod` 0.2.0 and kept loopkit 0.15.0 without the mod. Then `/plugin uninstall loopkit-mod@loopkit`.
 
 ## 0.15.0
 
