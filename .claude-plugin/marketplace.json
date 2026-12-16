@@ -8,7 +8,7 @@
   "plugins": [
     {
       "name": "loopkit",
-      "description": "Work items you approve, judged to done, kept in git. Its constitution, intent and /goal skills are unavailable until their rewrite.",
+      "description": "Work items you approve, judged to done, kept in git, and the Claude Code mod. Its constitution, intent and /goal skills are unavailable until their rewrite.",
       "source": "./",
       "category": "productivity"
     },

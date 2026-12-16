@@ -73,7 +73,7 @@ function fakeRepo(files: Record<string, string> = {}, root = "/repo", share?: { 
     if (cmd === "test") return out(a[0] === "-e" && inside(a[1]!) in files ? 0 : 1);
     if (cmd === "realpath") return out(0, a[0] === "." ? root : a[0]!);
     if (cmd === "cat") return out(0, files[inside(a[0]!)] ?? "");
-    if (cmd === "bun" && a[0]?.endsWith("/serve/serve.ts")) return world.served ? out(0, `4321 ${TOKEN}\n`) : out(1, "", "no server");   // the page server
+    if (cmd === "bun" && a[0]?.endsWith("/mod/serve/serve.ts")) return world.served ? out(0, `4321 ${TOKEN}\n`) : out(1, "", "no server");   // the page server
     if (cmd === "bun") return a[0] === "--version" ? out(0, "1.3.0") : out(world.tests === PASS ? 0 : 1, world.tests);
     // The store's kept picks (Store.each, Task 17a): listed as no item with nothing kept; written nowhere. The blueprint's
     // acceptances are the core's tests; these tests accept no blueprint.

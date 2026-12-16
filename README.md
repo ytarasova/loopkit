@@ -28,8 +28,8 @@ and Bun. Repos with a UI also use `frontend-design`, `playwright` and
 /plugin install loopkit@loopkit
 ```
 
-`/plugin install loopkit@loopkit` installs the skills and the Claude Code mod. `/loopkit` acts as you, the person, only when you
-press Enter on it yourself. A link you click in the transcript counts as your own Enter too, so clicking a
+`/plugin install loopkit@loopkit` installs the skills and the Claude Code mod. `/loopkit` acts as you, the person,
+only when you press Enter on it yourself. A link you click in the transcript counts as your own Enter too, so clicking a
 model-written `/loopkit item approve ...` approves as you: read the command before you click it.
 
 At each turn end the mod runs the checks whose files changed. A check already judged on the same working state and
@@ -42,8 +42,8 @@ fixed.
 evidence and judgements, kept as records in git, and the checks and reviews that say when a line is delivered.
 
 **Install.** In a clone of this repo, `bun install`, then run `bun src/cli.ts <command>` (or link it as `loopkit`:
-`bun link`). In Claude Code, `/plugin install loopkit@loopkit` adds the skills and the mod. Set `LOOPKIT_NAME` to the name your
-records should carry (never an email), or log in with `gh auth login` and your GitHub login is used. A name is letters
+`bun link`). In Claude Code, `/plugin install loopkit@loopkit` adds the skills and the mod. Set `LOOPKIT_NAME` to the name
+your records should carry (never an email), or log in with `gh auth login` and your GitHub login is used. A name is letters
 of any script, digits, spaces and `- ' . _`, at most 64 characters; loopkit refuses to record under any other, and reads
 a record whose author's name is otherwise as unreadable.
 
