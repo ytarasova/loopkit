@@ -1,8 +1,23 @@
 {
   "name": "loopkit",
   "version": "0.15.0",
-  "description": "Work items you approve, judged to done: done-when lines, iterations, evidence and judgements kept in git, a CLI and a Claude Code mod. The constitution, intent and /goal skills name scripts 0.15 removed and are unavailable until their rewrite.",
+  "description": "Work items you approve, judged to done: done-when lines, iterations, evidence and judgements kept in git, a CLI, and the Claude Code mod (brief, checks, status line, /loopkit) in the same plugin. The constitution, intent and /goal skills name scripts 0.15 removed and are unavailable until their rewrite.",
   "author": {
     "name": "ytarasova"
+  },
+  "types": "./mod/types/index.d.ts",
+  "userConfig": {
+    "folder": {
+      "type": "string",
+      "title": "Working folder",
+      "description": "The git working folder loopkit acts on; empty for the session's own folder.",
+      "default": ""
+    },
+    "charset": {
+      "type": "string",
+      "title": "Characters",
+      "description": "unicode (the default) or ascii, for a terminal or font without the status glyphs.",
+      "default": "unicode"
+    }
   }
 }

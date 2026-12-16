@@ -1,20 +1,5 @@
 {
   "name": "loopkit-mod",
   "version": "0.1.0",
-  "description": "loopkit in Claude Code: the focused work item's brief at the start, its checks as each agent works, with findings carried to the agent whose work they judge, its status in the status line, and /loopkit.",
-  "types": "./types/index.d.ts",
-  "userConfig": {
-    "folder": {
-      "type": "string",
-      "title": "Working folder",
-      "description": "The git working folder loopkit acts on; empty for the session's own folder.",
-      "default": ""
-    },
-    "charset": {
-      "type": "string",
-      "title": "Characters",
-      "description": "unicode (the default) or ascii, for a terminal or font without the status glyphs.",
-      "default": "unicode"
-    }
-  }
+  "description": "Moved into the loopkit plugin: /plugin uninstall loopkit-mod@loopkit, then /plugin install loopkit@loopkit."
 }

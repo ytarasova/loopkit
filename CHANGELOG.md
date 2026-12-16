@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The mod ships inside the loopkit plugin: `/plugin install loopkit@loopkit` gives the skills and the mod. An existing `loopkit-mod` install now loads nothing; move off it with `/plugin uninstall loopkit-mod@loopkit` and `/plugin install loopkit@loopkit` (or `/plugin update loopkit@loopkit`).
 - Agent levels. A work item records its parent, the session it reports to: `loopkit item new --parent <session>`, moved
   by `loopkit decide parent <session> --why <text>`. `loopkit send blocker|decision|finish <text>` reports to the parent
   through the host's transport (`LOOPKIT_SEND`, a JSON argv list such as `["ade","send"]`) and records a `report`:

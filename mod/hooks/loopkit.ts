@@ -14,7 +14,7 @@ let brief: Promise<string | undefined> | undefined;     // the system prompt's b
 // What the session spent since this was last asked: its cumulative cost less the cost last seen, kept with the session's
 // id in the session's state, which a reload keeps. Never seen charges nothing: the mod's first sight of the session,
 // another session's cost (a resume), a cost above the one now (a clear), or a state that cannot be read or written.
-const SEEN = { plugin: "loopkit-mod", key: "costSeenUsd" } as const;
+const SEEN = { plugin: "loopkit", key: "costSeenUsd" } as const;
 async function spent($: $, start = false): Promise<number> {
   const session = await $.session.id(), now = (await $.session.usage()).cost?.usd ?? 0;
   const seen = (await $.state.get(SEEN).catch(() => undefined))?.value;

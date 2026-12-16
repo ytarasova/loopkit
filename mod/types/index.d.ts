@@ -13,6 +13,6 @@ export type LoopkitQueues = Record<string, LoopkitQueue>;
 declare module 'claude-code' {
   interface PluginState {
     // queues: by agent id ("" for the session's own loop), what waits for that agent: the host's one queue per agent
-    'loopkit-mod': { costSeenUsd: LoopkitModCostSeen; status: LoopkitShown; queues: LoopkitQueues }
+    'loopkit': { costSeenUsd: LoopkitModCostSeen; status: LoopkitShown; queues: LoopkitQueues }
   }
 }

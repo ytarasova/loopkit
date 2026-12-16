@@ -9,7 +9,7 @@ type $ = EngineInterface;
 // What the status line draws from: the last status, or the error a hook met, and the report page's URL its parts link
 // into. Written on events, read while drawing.
 export type Shown = { status?: StatusFacts; error?: string; page?: string } | null;
-const STATUS = atom({ plugin: "loopkit-mod", key: "status" } as const, null as LoopkitShown);
+const STATUS = atom({ plugin: "loopkit", key: "status" } as const, null as LoopkitShown);
 
 // Per load of the module: a reload starts them again.
 let charset: "unicode" | "ascii" = "unicode";            // the `charset` option

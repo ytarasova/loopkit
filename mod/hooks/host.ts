@@ -78,7 +78,7 @@ const LIVE = ["pending", "running", "waiting"];
  * its turn end (orchestrator); its tool calls so far, which the `steps` trigger counts; and the folder it last wrote
  * in, where it works. A subagent's queue exists from its first tool call to its turn's end.
  */
-const QUEUES = atom({ plugin: "loopkit-mod", key: "queues" } as const, {} as LoopkitQueues);
+const QUEUES = atom({ plugin: "loopkit", key: "queues" } as const, {} as LoopkitQueues);
 const EMPTY: LoopkitQueue = { worker: [], orchestrator: [], steps: 0 };
 /** Changes the agent's queue (made when absent, unless `only`: then an absent queue stays absent); gives it as it was. */
 async function onQueue($: $, who: string, change: (q: LoopkitQueue) => LoopkitQueue, only = false): Promise<LoopkitQueue | undefined> {
