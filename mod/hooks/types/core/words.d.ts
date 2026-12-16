@@ -380,6 +380,7 @@ export declare const SEND: {
     readonly unsafe: (why: string) => string;
     readonly noTransport: "no transport is set here: the CLI reads LOOPKIT_SEND, a JSON list of words such as [\"ade\",\"send\"]";
     readonly noDetail: "the transport did not say why";
+    readonly notKept: (held: string) => string;
     readonly undelivered: "not delivered; recorded as undelivered";
 };
 /** The parent and the last report, as the brief and the report show them. */

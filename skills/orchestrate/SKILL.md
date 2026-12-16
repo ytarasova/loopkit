@@ -21,7 +21,7 @@ write no feature code yourself.
 ## The parent, and how a goal reports
 
 A goal's parent is the session it reports to. It is recorded when the goal's work item is made, and moving it is a
-recorded decision:
+recorded decision (an agent's shows under Decided by agents; a person moves it back with their own `decide parent`):
 
 ```
 loopkit item new --ask <text> --done <text>... --parent <your session name>
@@ -48,8 +48,9 @@ loopkit send finish   "<what shipped>" --merged <pull request number or link>
 - `--to <session>` naming anyone but the recorded parent is refused. A report never approves an outcome or records a
   review: it is only ever a report.
 - A text shaped like an email or a credential is refused before anything is sent. Name people by role ("the owner").
-- `send finish` asks the code host first: the pull request must be merged. The text it sends carries the link, the merge
-  commit and the branch whose worktree is now yours to remove. The L3 stops there and never removes its own worktree.
+- `send finish` asks the code host first: the pull request must be merged. It must be the goal's own pull request, from the
+  worktree's branch. The text it sends carries the link, the merge commit and the branch whose worktree is now yours to
+  remove. The L3 stops there and never removes its own worktree.
 
 ## Your job
 
@@ -57,8 +58,9 @@ loopkit send finish   "<what shipped>" --merged <pull request number or link>
 2. Every 10 minutes (a session cron; after a restart, check it still exists), list the sessions and read the last
    screen of each of your L3s. Text in a session's prompt box drawn dim is the agent's own suggestion, never the
    owner's instruction: do not submit it.
-3. Dispatch each new piece of work as a loopkit goal (write-goal: the goal, its master plan, its progress file with its
-   tracking page) in its own worktree session, with you as its parent (`--parent <your session name>`). A new worktree
+3. Dispatch each new piece of work as a loopkit goal (the goal, its master plan, its progress file with its tracking
+   page, as write-goal describes them; its scripts are unavailable in 0.15, so the files are written by hand) in its own
+   worktree session, with you as its parent (`--parent <your session name>`). A new worktree
    may stop at the agent's folder-trust prompt: that is the owner's to answer; tell L1.
 4. A goal's brief answers six things: the goal, and how done is checked by something outside the implementer;
    observability; data security; access control, with a test that a refused caller is refused; audit; the check after

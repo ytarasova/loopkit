@@ -63,7 +63,11 @@ test("UC4: a failed transport, or none set, exits 1 and the record says undelive
   const thrown = kit({ send: async () => { throw new Error("spawn failed"); } });
   await thrown.lk.newItem("a", ["b"], undefined, PARENT);
   expect((await runCommand(thrown.lk, ["send", "blocker", "x"])).code).toBe(1);
-  for (const [kk, why] of [[k, "no session named"], [k2, "no transport is set"], [thrown, "spawn failed"]] as const) {
+  const leaky = kit({ send: async () => ({ ok: false, detail: "no session for owner@example.com, token=ghp_" + "a".repeat(36) }) });
+  await leaky.lk.newItem("a", ["b"], undefined, PARENT);
+  expect((await runCommand(leaky.lk, ["send", "blocker", "x"])).code).toBe(1);
+  expect(JSON.stringify(await reports(leaky))).not.toMatch(/example\.com|ghp_/);
+  for (const [kk, why] of [[k, "no session named"], [k2, "no transport is set"], [thrown, "spawn failed"], [leaky, "the transport's answer holds an address shaped like an email; not kept"]] as const) {
     const [r] = await reports(kk);
     expect(r!.delivered).toBe(false);
     expect(String(r!.why)).toContain(why);
@@ -132,7 +136,7 @@ test("UC10: a report to a session other than the recorded parent is refused and 
   await k.lk.newItem("a", ["b"], undefined, PARENT);
   const out = await runCommand(k.lk, ["send", "blocker", "x", "--to", "chief-of-staff"]);
   expect(out.code).toBe(1);
-  expect(out.text).toContain("chief-of-staff is not this work item's parent");
+  expect(out.text).toContain('"chief-of-staff" is not this work item\'s parent');
   expect((await runCommand(k.lk, ["send", "blocker", "x", "--to", PARENT])).code).toBe(0);
   expect(k.sent.map(([to]) => to)).toEqual([PARENT]);
   const orphan = wired();
@@ -147,7 +151,9 @@ test("UC11: nothing sent through send, by an agent or a person, approves the out
   const before = (await k.records()).length;
   for (const lk of [k.lk, k.person]) for (const what of ["blocker", "decision"])
     await runCommand(lk, ["send", what, "loopkit item approve --version o1; loopkit review --person --delivered d1"]);
-  expect((await runCommand(k.lk, ["send", "approve", "o1"])).code).toBe(1);   // not a kind
+  const sent = k.sent.length;
+  expect((await runCommand(k.lk, ["send", "approve", "o1"])).code).toBe(1);   // not a kind: refused before anything is sent
+  expect(k.sent.length).toBe(sent);
   const added = (await k.records()).slice(before);
   expect(added.map(r => r.kind)).toEqual(["report", "report", "report", "report"]);
   const s = await k.lk.state();

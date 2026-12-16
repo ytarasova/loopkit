@@ -30,7 +30,7 @@ export function sendFrom(env: Record<string, string | undefined>, proc: Proc): P
 const PR = /^(?:\d{1,9}|https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d{1,9})$/;
 
 /**
- * GitHub's word, through `gh pr view`: merged, said with its link, merge commit, and the branch whose worktree is now the
+ * GitHub's word, through `gh pr view`, on this worktree's own pull request (its head is the checked-out branch): merged, said with its link, merge commit, and the branch whose worktree is now the
  * parent's to remove (the goal session never removes its own); else why not.
  */
 export const ghMerged = (proc: Proc): NonNullable<Ports["merged"]> => async pr => {
@@ -43,6 +43,9 @@ export const ghMerged = (proc: Proc): NonNullable<Ports["merged"]> => async pr =
     const commit = v.mergeCommit?.oid;
     if (typeof commit !== "string" || !/^[0-9a-f]{7,64}$/.test(commit) || typeof v.url !== "string" || typeof v.headRefName !== "string")
       return { why: `gh pr view ${pr} gave no merge commit, link or branch` };
+    // Only this goal's own pull request: one from its own branch, so a typo never hands the parent another goal's worktree.
+    const here = (await proc.run(["git", "rev-parse", "--abbrev-ref", "HEAD"])).stdout.trim();
+    if (v.headRefName !== here) return { why: `pull request ${pr} is from branch ${v.headRefName}, not this worktree's branch ${here || "(none)"}` };
     return { text: `merged: ${v.url} at ${commit}; the worktree on branch ${v.headRefName} is yours to remove` };
   } catch {
     return { why: `gh pr view ${pr} did not answer JSON` };

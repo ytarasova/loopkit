@@ -814,7 +814,7 @@ var reportedAs = (r) => `${r.what} to ${quoted(r.to)}: ${r.delivered ? "delivere
 var SEND = {
   kinds: (w) => `send takes blocker, decision or finish, not ${w}`,
   badName: (n) => `refused: ${JSON.stringify(n)} is not a session name: letters, digits, spaces and - ' . _, at most 64, starting with a letter or digit`,
-  notParent: (to, parent) => `refused, nothing sent: ${to} is not this work item's parent; a report goes to its parent, ${parent}, alone (loopkit decide parent <session> --why <text> moves it)`,
+  notParent: (to, parent) => `refused, nothing sent: ${JSON.stringify(to)} is not this work item's parent; a report goes to its parent, ${parent}, alone (loopkit decide parent <session> --why <text> moves it)`,
   empty: "send needs a text",
   needsMerged: "send finish needs --merged <number or link>: the merged change, as the code host names it",
   noCodeHost: "send finish: no code host is wired here to read the change",
@@ -822,6 +822,7 @@ var SEND = {
   unsafe: (why) => `send refused, nothing sent: the text ${why}`,
   noTransport: 'no transport is set here: the CLI reads LOOPKIT_SEND, a JSON list of words such as ["ade","send"]',
   noDetail: "the transport did not say why",
+  notKept: (held) => `the transport's answer ${held}; not kept`,
   undelivered: "not delivered; recorded as undelivered"
 };
 var PARENT = { parent: "parent", last: "last report", none: "no parent: set one with loopkit decide parent <session> --why <text>", never: "none sent" };
@@ -2885,13 +2886,14 @@ ${m.text}`;
       if (bad)
         throw new Error(SEND.unsafe(bad));
       const r = ports.send ? await ports.send(name, message).catch((e) => ({ ok: false, detail: e.message })) : { ok: false, detail: SEND.noTransport };
+      const said2 = r.detail.slice(0, 500), held = unsafe(said2);
       const [rec] = await append(ports, to, ["report"], () => [{
         kind: "report",
         to: name,
         what,
         text: message,
         delivered: r.ok,
-        ...!r.ok && { why: r.detail.slice(0, 500) || SEND.noDetail }
+        ...!r.ok && { why: held ? SEND.notKept(held) : said2 || SEND.noDetail }
       }]);
       return rec;
     },

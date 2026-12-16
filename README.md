@@ -13,7 +13,7 @@ scripts this release removed, until their rewrite (see the note under the table)
 | `loopkit:write-goal` | Turns an intent or spec into three files (goal, master plan, progress) and checks them before you run `/goal`. |
 | `loopkit:analysis-synthesis` | Takes any big piece of work apart into pieces that each verify alone, and puts it back together verifying every join, with a lead per subtree when one context is not enough. |
 | `loopkit:optimize` | Sets up a score over many of a system's users' tasks and the loop that raises it, with evo doing the search: cases, a scorer, gates against a false gain, and one PR per run. |
-| `loopkit:orchestrate` | The project orchestrator's role (L2, below): dispatch goals with their parent, watch them, take their reports, clean up after each merge. Available in 0.15: it names only the 0.15 CLI. |
+| `loopkit:orchestrate` | The project orchestrator's role (L2, below): dispatch goals with their parent, watch them, take their reports, clean up after each merge. Available in 0.15: it names no removed script (its goals are written by hand while `write-goal`'s scripts are unavailable). |
 
 > **Unavailable for now:** the first five skills name scripts that are removed: `write-goal` and `adopt` lose the goal scaffold, goal check, PR check, progress stamp and stack lander; `intent` loses the goal scaffold; `analysis-synthesis` and `optimize` lose the PR check. They are not available until loopkit's TypeScript replaces them (iteration 2). The prose still reads; the commands are gone.
 
@@ -212,7 +212,8 @@ link. `/loopkit <command>` runs any command; it acts as you only when you press 
 admin); L1, the chief of agents (supervises every L2); L2, the project orchestrator (one per repo: dispatches goals,
 writes no feature code; the `orchestrate` skill); L3, a goal session (one loopkit goal, in its own worktree). A goal's
 parent is the session it reports to: `item new --parent <session>` records it, and `decide parent <session> --why
-<text>` moves it, as a decision with its author and time. A session name follows `LOOPKIT_NAME`'s rule; any other is
+<text>` moves it, as a decision with its author and time; one an agent made shows under Decided by agents, and a
+person moves it back with their own `decide parent`. A session name follows `LOOPKIT_NAME`'s rule; any other is
 refused before it reaches a command. `loopkit send blocker|decision|finish <text>` reports to the parent and no one
 else (`--to` naming another session is refused), and is recorded as a `report` (path `1.r<n>`): to whom, what kind,
 when, by whom, delivered or not. A report is only ever a report: it never approves an outcome or records a review. A
@@ -221,7 +222,7 @@ transport is a host setting: the CLI reads `LOOPKIT_SEND`, a JSON list of words 
 with the parent and the text as two more argv words, never through a shell, for at most 30 seconds. With none set, or
 a non-zero exit, `send` exits 1 and the record says undelivered, with why. `send finish --merged <n>` first asks GitHub
 (`gh pr view <n> --json state,mergeCommit,url,headRefName`); unless the pull request is merged it is refused and sends
-nothing. Merged, it sends the link, the merge commit and the branch whose worktree is now the parent's to remove; the
+nothing, and so is one from another branch than the worktree's own. Merged, it sends the link, the merge commit and the branch whose worktree is now the parent's to remove; the
 goal session never removes its own. `brief` and `report` show the parent and the last report.
 
 **What a push publishes.** The records live under `refs/loopkit/items/<item>`, outside your branches. A push of

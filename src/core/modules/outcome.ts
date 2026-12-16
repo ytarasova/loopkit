@@ -95,8 +95,10 @@ export function outcomeOps(h: Here): Pick<Loopkit, "newItem" | "outcome" | "appr
       const message = `[${to}] ${what}: ${body}`, bad = unsafe(message);
       if (bad) throw new Error(SEND.unsafe(bad));
       const r = ports.send ? await ports.send(name, message).catch((e: Error) => ({ ok: false, detail: e.message })) : { ok: false, detail: SEND.noTransport };
+      // The transport's own words are kept only when they are safe to push: else what they held, never the value.
+      const said = r.detail.slice(0, 500), held = unsafe(said);
       const [rec] = await append<Report>(ports, to, ["report"], () => [{ kind: "report", to: name, what: what as Report["what"], text: message,
-        delivered: r.ok, ...(!r.ok && { why: r.detail.slice(0, 500) || SEND.noDetail }) }]);
+        delivered: r.ok, ...(!r.ok && { why: held ? SEND.notKept(held) : said || SEND.noDetail }) }]);
       return rec!;
     },
     async noteUsage(u) {

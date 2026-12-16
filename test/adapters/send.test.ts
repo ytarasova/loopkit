@@ -30,13 +30,16 @@ test("send: unset is no transport; a bad setting, a failing or missing program i
     .toEqual({ ok: false, detail: "no-such-program-loopkit exited 127: no-such-program-loopkit: not found" });
 });
 
-const answering = (r: Partial<ProcResult>, seen: string[][] = []): Proc => ({ run: async argv => (seen.push(argv), { code: 0, stdout: "", stderr: "", timedOut: false, ...r }) });
+// gh answers r; git says the checked-out branch is `branch`.
+const answering = (r: Partial<ProcResult>, seen: string[][] = [], branch = "kit/x"): Proc => ({ run: async argv => (seen.push(argv),
+  argv[0] === "git" ? { code: 0, stdout: `${branch}\n`, stderr: "", timedOut: false } : { code: 0, stdout: "", stderr: "", timedOut: false, ...r }) });
 
 test("merged: gh pr view MERGED gives the link, the merge commit and the branch to hand over; anything else, why not", async () => {
   const seen: string[][] = [];
   const merged = JSON.stringify({ state: "MERGED", mergeCommit: { oid: "0123456789abcdef0123456789abcdef01234567" }, url: "https://github.com/o/r/pull/7", headRefName: "kit/x" });
   expect(await ghMerged(answering({ stdout: merged }, seen))("7")).toEqual({ text: "merged: https://github.com/o/r/pull/7 at 0123456789abcdef0123456789abcdef01234567; the worktree on branch kit/x is yours to remove" });
-  expect(seen).toEqual([["gh", "pr", "view", "7", "--json", "state,mergeCommit,url,headRefName"]]);
+  expect(seen).toEqual([["gh", "pr", "view", "7", "--json", "state,mergeCommit,url,headRefName"], ["git", "rev-parse", "--abbrev-ref", "HEAD"]]);
+  expect(await ghMerged(answering({ stdout: merged }, [], "kit/other"))("7")).toEqual({ why: "pull request 7 is from branch kit/x, not this worktree's branch kit/other" });
   expect(await ghMerged(answering({ stdout: JSON.stringify({ state: "OPEN", mergeCommit: null }) }))("7")).toEqual({ why: "pull request 7 is OPEN, not merged" });
   expect(await ghMerged(answering({ code: 1, stderr: "no pull requests found" }))("7")).toEqual({ why: "gh pr view 7 exited 1: no pull requests found" });
   expect(await ghMerged(answering({ stdout: "nope" }))("7")).toEqual({ why: "gh pr view 7 did not answer JSON" });
