@@ -5,10 +5,10 @@
 A PR body (not a step's evidence file) carries "Risk: R0|R1|R2 because <reason>". R0 or R1 is refused when a changed
 file matches a `risk_r2` glob, or a line of a changed hunk (git diff -W: context and changed lines, so the
 whole enclosing function; never the @@ header, and the +/-/space prefix is stripped so `^` anchors work) matches a
-`risk_r2_diff` regex; a change to `.claude/loopkit.json` (the repo's own settings) is always R2, built in; R0 also
+`risk_r2_diff` regex; a change to `.claude/loopkit.json` (the repo's own settings) is R2, built in (skipped for R1 with no lists when the changed names cannot be read); R0 also
 above 50 changed lines. R0 needs no mutation result and
 one Review line; R1 may write "mutation: not-applicable, <why>"; R2's Review names opus or fable. The diff is HEAD against
---base (origin/main) for a body file, or the PR's head against its base, fetched; unreadable, it fails.
+--base (origin/main) for a body file, or the PR's head against its base, fetched; unreadable, it fails (R1 with no lists only skips the settings check).
 
 --ready, on a PR, before it is marked ready or put to anyone for review: it also fails while the PR conflicts with
 its base, or a reviewer's latest review requests changes (an open finding at its head).
@@ -492,8 +492,7 @@ def parse_diff(text: str) -> tuple[dict[str, int], list[tuple[str, str]]]:
                 path = rest[2:2 + (len(rest) - 5) // 2]
             hunk = False
             counts.setdefault(path, 0)
-        elif ln.startswith("@@"):  # the header names the function BEFORE the change (-W): not matched;
-            # the enclosing def is a context line
+        elif ln.startswith("@@"):  # not matched: -W names the function before; the enclosing def is a context line
             hunk = True
         elif hunk and ln[:1] in ("+", "-", " "):
             counts[path] += ln[0] in "+-"
