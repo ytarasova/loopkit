@@ -117,3 +117,5 @@ loopkit work item (`levels-mod`, session kit-levels-mod, parent loopkit-orchestr
   (the known live-shape 5 s timeout, same on the step 2 branch). Ruling: the guards must not hold Bash and Agent calls
   (a `tool.call` hook turns off a call's move to the background), so they move to `classic.PreToolUse`; sent back.
   Gap kept: each subagent's model is in levels.log only (the core's usage record has no model field).
+- 2026-12-17 00:06 UTC: PR #53 review fixes pushed (721d856, sonnet): test:mod 50 pass, typecheck clean, validate
+  passed, check 487 pass with 2 load timeouts that pass alone at 60 s; confirmation review dispatched (opus).
