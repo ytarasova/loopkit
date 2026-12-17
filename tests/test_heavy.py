@@ -956,7 +956,8 @@ class HeavyTest(unittest.TestCase):
             Path(str(default) + ".log").unlink()
 
     def test_overlong_and_default_prefixed_names_fall_back_with_the_line(self):
-        for bad in ("a" * 201, "ark-heavy.lock.queue", "ark-heavy.lock.2"):
+        # capitals too: on a case-insensitive filesystem ARK-HEAVY.LOCK.queue IS the default lock's own .queue folder
+        for bad in ("a" * 201, "ark-heavy.lock.queue", "ark-heavy.lock.2", "ARK-HEAVY.LOCK.queue", "Kit-Heavy.lock"):
             app, default, kit = self.mapped(f"lock={bad}")
             r = self.run_default("n", "true", cwd=app)
             self.assertEqual(r.returncode, 0, bad)
@@ -966,6 +967,26 @@ class HeavyTest(unittest.TestCase):
         app, default, kit = self.mapped(f"lock={'a' * 200}")  # 200 is allowed
         self.assertEqual(self.run_default("n", "true", cwd=app).stderr, "")
         self.assertEqual(len(self.log_of(default.parent / ("a" * 200))), 1)
+
+    def test_a_bad_name_with_a_gone_stderr_reader_still_runs_the_check(self):
+        app, default, kit = self.mapped("lock=../x")
+        r_fd, w_fd = os.pipe()
+        os.close(r_fd)  # the read end is gone: writing the warning raises SIGPIPE
+        e = self.env()
+        del e["HEAVY_LOCK"]
+        e["HOME"] = str(self.dir / "home")
+        p = subprocess.Popen(["bash", HEAVY, "g", "true"], env=e, cwd=app, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                             stderr=w_fd, start_new_session=True)
+        os.close(w_fd)
+        try:
+            rc = p.wait(timeout=30)
+        finally:
+            try:
+                os.killpg(p.pid, signal.SIGKILL)
+            except OSError:
+                pass
+        self.assertEqual(rc, 0)
+        self.assertEqual(len(self.log_of(default)), 1)
 
     def test_a_worktree_of_the_repo_uses_its_lock_but_a_sibling_does_not(self):
         app, default, kit = self.mapped()
