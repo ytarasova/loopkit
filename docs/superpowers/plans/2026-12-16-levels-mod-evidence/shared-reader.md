@@ -127,6 +127,29 @@ The shapes the owner named, in the ark projects: `heavy <who> timeout <n>m make 
 above): no write-free refusal in any shape. The `eval "$(bash scripts/stack-env.sh | sed ...)"` startup line was not in
 the window (it had aged out); the same forms judged directly at L3 are allowed.
 
+## Round 2 delta review (final): two blockers and follow-ups, folded
+
+- B1: OpenSSH reads options after the host too and drops `--`, so `ssh h -t git push -f` and `ssh h -- git push -f` hid a
+  force-push; the options after the host and a `--` are skipped (refused in every session). F5: `-P` takes a value.
+- B2: an `eval` or `-c` text made only of substitutions is read through their bodies, except when a body's first command
+  is `curl` or `wget`: that is a download, refused at L2 and L3 with the download text (`eval "$(curl -s u)"`,
+  `sh -c "$(curl -fsSL u)"`); `eval "$(ssh-agent -s)"` and `bash -c "$(cat f)"` stay allowed (the eval-output limit is documented).
+- F1: a first word that starts with an expansion and has more after it is unknown (`eval "$(a)b"`, `bash -c "${PRE}${CMD}"`);
+  `$HOME/x.sh`, `${D}/run.sh`, `x=$1 make` are known. The masks are now two sentinel characters (U+2460, U+2461), so a command
+  named `Xvfb` or `Qt5` can never collide with a mask.
+- F3: a remote `ssh` chain past the depth limit is refused (as a force-push is), in every session.
+- Follow-ups, not built: F2 (`$'...'` decoded instead of masked) and F4 (ssh is stricter than the other readers on substitutions).
+
+Mutation, this round: 6 of 6 killed (ssh options after the host not skipped, `-P` not a value option, the fetch check off,
+the mixed-word rule off, the masks back to X and Q, the remote depth check off).
+
+Replay on this head against a5be7dd, the same transcripts, L3, every project and the ark projects:
+
+```
+every project: refused 3088 on both; new refusals 0; refusals dropped 0
+ark projects : refused 1893 on both; new refusals 0; refusals dropped 0
+```
+
 ## Owner note
 
 `eval "$(<script> | sed 's/^/export /')"` (loading a script's variables) is allowed: its body is read. `eval "$VAR"`,
