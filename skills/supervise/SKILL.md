@@ -33,7 +33,8 @@ its L2; they do not pass through you (job 7). A subagent reports in its
 final report and messages no other session.
 
 Send a message only when it changes what the receiver does next. Send a merge, a blocker, a decision for the owner, an owner's ruling,
-or a missed or moved ETA (new ETA and why). Every message names the ETA of each item still open. Batch merges as one line each
+or a missed or moved ETA (new ETA and why); report lines (blocker, decision, finish, live, signal) are such messages.
+Every message names the ETA of each item still open. Batch merges as one line each
 in one message. Send no acknowledgements, plans or progress notes: those go in the progress file. Take every time stamp from
 `date`, never from a guess. When two messages cross, the later one names which word is final. Tell the owner only what changes
 what the owner needs to do, and every report to the owner carries ETAs.

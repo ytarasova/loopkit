@@ -58,7 +58,8 @@ message by sending to its `from` address. Issue-tracker filings and fixed-by rep
 straight from the session that has them or through its L2, never through the L1. A subagent reports in its final report and messages no other session.
 
 Send a message only when it changes what the receiver does next. Send a merge, a blocker, a decision for the owner, an owner's ruling,
-or a missed or moved ETA (new ETA and why). Every message names the ETA of each item still open. Batch merges as one line each
+or a missed or moved ETA (new ETA and why); the report lines above (blocker, decision, finish, live, signal) are such messages.
+Every message names the ETA of each item still open. Batch merges as one line each
 in one message. Send no acknowledgements, plans or progress notes: those go in the progress file. Take every time stamp from
 `date`, never from a guess. When two messages cross, the later one names which word is final.
 
