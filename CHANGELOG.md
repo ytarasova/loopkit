@@ -14,6 +14,18 @@ The owner's ask: the shell guard works in the sessions already running, not only
 - `hooks/shell_guard.py`: `cmd 2>/dev/null|head` (a device redirect glued to a pipe, `;`, `&` or `)`) was read as a
   write to the file `/dev/null|head`; the target now ends at the first of `;&|)`.
 
+## 0.14.35
+
+Wording: a plan's landing instead of "rung" (a merge to main, a merge set, or one plan PR), in the skill, the templates, the constitution and `check-goal.py`'s comments and messages; the identifier `RUNGS` is `LANDINGS`. No check changes what it accepts: goal files still say `Lands:` and `landed:`. One message reads differently: a ticked step "names no landing". The word "rung" is banned in some repos' prose, so a repo can now copy the kit unchanged.
+
+| Change | Where |
+| --- | --- |
+| "rung" becomes "landing" (28 lines) | `skills/write-goal/SKILL.md`, `skills/write-goal/scripts/check-goal.py`, `skills/write-goal/scripts/test_goal_kit.py`, `skills/write-goal/templates/master.md`, `skills/write-goal/templates/progress.md`, `skills/adopt/CONSTITUTION.md` |
+
+### Upgrading from 0.14.34
+
+A repo with its own copy of the kit copies the six files above; nothing in a goal changes.
+
 ## 0.14.34
 
 The owner's ask: a level session's finish, merged, live and signal reports wait for a current page.
