@@ -222,3 +222,7 @@ loopkit work item (`levels-mod`, session kit-levels-mod, parent loopkit-orchestr
   checked). Main moved (#58, 0.15.5 at 3531f40), so #53 conflicts: rebase dispatched (sonnet) with a follow-ups section
   in 2.1.md (status line's level, F6; reload clock and captured `$` checked in step 6). The slot-count builder rebases
   and adds the 0.15.6 bump; #49's builder rebases onto #58's level table.
+- 2026-12-17 01:40 UTC: #49 rebased on 3531f40 (e5eaf0f, sonnet): supervise's level table equals main's orchestrate
+  table; main's table and README paragraph untouched; orchestrate line 21 back to main's text; check: 3 load timeouts
+  (pass alone at 60 s). Fresh review (opus) dispatched. kit-agent-levels will reword its table to "writes no code
+  (plans, progress, evidence and pages excepted)", matching the code-edit guard, with F6; supervise's copy follows.
