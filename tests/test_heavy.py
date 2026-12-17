@@ -327,7 +327,18 @@ class HeavyTest(unittest.TestCase):
 
     def test_status_shows_only_the_first_owner_line(self):
         self.hand_owner(f"old {DEAD} 2020-01-01T00:00:00Z x\n{os.getpid()}\n")
-        self.assertEqual(self.status(), [f"slot 1: old {DEAD} 2020-01-01T00:00:00Z x", "slot 2: free"])
+        self.assertEqual(self.status(), [f"slot 1: old {DEAD} 2020-01-01T00:00:00Z x [cleanup pending]", "slot 2: free"])
+
+    def test_status_says_cleanup_pending_only_when_the_check_is_dead_and_its_heavy_is_alive(self):
+        # Condition (stateless, so status can tell it): line 1's check pid is dead AND line 2's heavy is alive. Not "overdue":
+        # status cannot know how many polls a waiter has counted.
+        line1 = f"old {DEAD} 2020-01-01T00:00:00Z x"
+        for owner, pending in ((f"{line1}\n{os.getpid()}\n", True), (f"{line1}\n{DEAD}\n", False), (f"{line1}\n", False),
+                               (f"old {os.getpid()} 2020-01-01T00:00:00Z x\n{os.getpid()}\n", False)):
+            with self.subTest(owner=owner):
+                Path(self.lock).mkdir(exist_ok=True)
+                self.held().write_text(owner)
+                self.assertEqual(self.status()[0].endswith(" [cleanup pending]"), pending)
 
     def test_reference_waiter_waits_on_a_two_line_owner_whose_check_pid_is_alive(self):
         self.hand_owner(f"old {os.getpid()} 2020-01-01T00:00:00Z x\n{DEAD}\n")
@@ -422,17 +433,35 @@ class HeavyTest(unittest.TestCase):
         # The check is gone but its heavy is still inside its cleanup (a stalled rm of the owner file). Its own pid on owner line 2
         # keeps the slot, so no waiter clears it and the late rm cannot delete a new claim. The rm stand-in
         # (fixtures/gated-rm.sh) stalls until the test says go, so there is no timing to tune.
+        self.gated_cleanup({}, {})
+
+    def test_start_time_is_compared_in_one_timezone_and_locale(self):
+        # `ps -o lstart=` prints in the caller's TZ and locale (the REAL ps here, not the fake). The holder claims in New York
+        # time and, when the machine has it, a German locale; the waiter reads in UTC and the C locale. The slot must stay held.
+        holder = {"TZ": "America/New_York"}
+        if "de_DE.UTF-8" in subprocess.run(["locale", "-a"], capture_output=True, text=True).stdout.split():
+            holder["LC_ALL"] = "de_DE.UTF-8"
+        self.gated_cleanup(holder, {"TZ": "UTC", "LC_ALL": "C"})
+
+    def test_start_time_is_read_in_one_timezone_and_locale_by_the_waiter_too(self):
+        # The other end: the holder is in UTC and the C locale, the waiter reads in Tokyo time and, when available, German.
+        waiter = {"TZ": "Asia/Tokyo"}
+        if "de_DE.UTF-8" in subprocess.run(["locale", "-a"], capture_output=True, text=True).stdout.split():
+            waiter["LC_ALL"] = "de_DE.UTF-8"
+        self.gated_cleanup({"TZ": "UTC", "LC_ALL": "C"}, waiter)
+
+    def gated_cleanup(self, h1_env, h2_env):
         bindir = self.dir / "fakebin"
         bindir.mkdir()
         shutil.copy(HERE / "fixtures" / "gated-rm.sh", bindir / "rm")
         (bindir / "rm").chmod(0o755)
-        gated = self.env(HEAVY_SLOTS="1", GATE_DIR=str(self.dir))
+        gated = self.env(HEAVY_SLOTS="1", GATE_DIR=str(self.dir), **h1_env)
         gated["PATH"] = f"{bindir}:{gated['PATH']}"
         self.addCleanup((self.dir / "go").touch)  # never leave the stand-in waiting
         started2 = self.dir / "started2"
         h1 = self.start("h1", "true", env=gated)
         self.until((self.dir / "cleaning").exists)  # h1's check has run; its cleanup is stuck in rm
-        h2 = self.start("h2", "touch", str(started2), HEAVY_SLOTS="1")
+        h2 = self.start("h2", "touch", str(started2), HEAVY_SLOTS="1", **h2_env)
         self.until(lambda: len(self.queue()) == 1)
         self.dwell(4)  # several polls of h2 while h1 cleans up
         self.assertFalse(started2.exists())
