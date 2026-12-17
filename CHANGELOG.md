@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.14.28
+## Unreleased
 
 The owner's ask: a session never force-pushes, and a level session never changes a file through the shell.
 
@@ -30,6 +30,22 @@ Update the plugin and restart the session; `hooks/hooks.json` gains the second B
 A session that force-pushes on purpose now pushes a new branch, or asks the owner to run it. A level session that
 wrote files through the shell (`cat > f`, `sed -i`) uses the Edit and Write tools; a test report or build output
 written by the program itself is unaffected.
+
+## 0.14.27
+
+`bin/heavy` queue order and cleanup fixes (main's CI was red on `test_heavy.py` under Python 3.14).
+
+| Change | Where |
+| --- | --- |
+| The queue is ordered by start epoch, then by pid as numbers (it compared the whole ticket name as text on an epoch tie, so `E-10010` queued before `E-9990`). | `bin/heavy` |
+| Owner line 2 is heavy's own pid and start time, one field `<pid>@<ps -o lstart= without whitespace>`, once its check runs. A dead slot is cleared on the second poll that sees the same line; while the check pid is dead, line 2's heavy pid keeps the slot for at most 30 polls (`HEAVY_HOLD_POLLS`), and only while that pid is alive with the recorded start time, so a waiter cannot clear a slot while its holder cleans up and a reused pid does not hold it. Line 1 and field 2 (the check's pid) are unchanged; `heavy status` shows line 1 (plus ` [cleanup pending]`, below). A one-line owner keeps the two-poll rule. | `bin/heavy`, `README.md`, `tests/test_heavy.py` |
+| A holder whose check has ended keeps its slot for at most `HEAVY_HOLD_POLLS` polls (default 30, about 5 minutes at the default 10 s poll), so a stopped (Ctrl-Z) heavy cannot hold it forever. The start time is read with `LC_ALL=C TZ=UTC ps -o lstart=` at both ends, so a holder and a waiter in other time zones or locales compare the same string. `heavy status` appends ` [cleanup pending]` to a slot whose check pid is dead and whose line-2 heavy is alive (it cannot know how many polls a waiter has counted, so it does not say "overdue"). | `bin/heavy`, `README.md` |
+| Older copies' and the hand-made script's `status` print a `<pid>@<start>` line under a slot that the new kit holds (they print the whole owner file). A zombie still answers `kill -0` (it does on Linux), so a stopped heavy there may keep its slot while its ended check is an unreaped zombie, until the heavy runs again. | `bin/heavy` |
+| The reference copy used by the cross-tool tests sorts its queue the same way. | `tests/fixtures/heavy-reference.sh` |
+
+### Upgrading from 0.14.26
+
+Copy `bin/heavy`. A hand-made copy of the lock script should sort its queue with `sort -t- -k1,1n -k2,2n`.
 
 ## 0.14.26
 

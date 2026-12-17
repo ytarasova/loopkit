@@ -19,7 +19,7 @@ Q=$base.queue
 slot_dir() { if [ "$1" = 1 ]; then echo "$base"; else echo "$base.$1"; fi; }
 if [ "$1" = status ]; then
   for i in $(seq 1 "$n"); do d=$(slot_dir "$i"); echo "slot $i: $(cat "$d/owner" 2>/dev/null || { [ -d "$d" ] && echo "taken, no owner yet" || echo free; })"; done
-  for t in $(ls "$Q" 2>/dev/null | sort -n); do echo "queue: $(cat "$Q/$t" 2>/dev/null)"; done
+  for t in $(ls "$Q" 2>/dev/null | sort -t- -k1,1n -k2,2n); do echo "queue: $(cat "$Q/$t" 2>/dev/null)"; done
   exit 0
 fi
 [ $# -ge 2 ] || { echo "usage: heavy <who> <command...> | heavy status" >&2; exit 2; }
@@ -59,7 +59,7 @@ while [ -z "$L" ]; do
   for i in $(seq 1 "$n"); do d=$(slot_dir "$i"); [ -d "$d" ] && stale "$i" "$d"; [ -d "$d" ] || free=$((free + 1)); done
   # My place among live tickets, oldest first; a ticket whose pid died is removed.
   pos=0
-  for t in $(ls "$Q" | sort -n); do
+  for t in $(ls "$Q" | sort -t- -k1,1n -k2,2n); do
     [ "$Q/$t" = "$ticket" ] && break
     kill -0 "${t#*-}" 2>/dev/null && pos=$((pos + 1)) || rm -f "$Q/$t"
   done
