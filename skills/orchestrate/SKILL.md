@@ -92,8 +92,8 @@ done, the worktree is yours to remove (job 6).
    not. Reading needs no hand-off. A small follow-up from a goal goes into that goal's plan, not onto the board.
 10. An L2 or L3 rotates after `rotate_hours` (`.claude/loopkit.json`, default 4) or at the end of its goal, whichever
    comes first, at a boundary only (after a merge), never mid-step. Write the hand-over into your progress file and ask
-   your parent to rotate you; the L1 starts the fresh session from that file (supervise job 9 has the steps). Agents
-   never restart themselves. The rotate warning hook says when you are past the hours.
+   your parent to rotate you; the L1 clears your context in the same session (`/clear`) and your parent sends the resume
+   brief, which points at that file (supervise job 9 has the steps). Agents never restart themselves. The rotate warning hook says when you are past the hours.
 
 ## Risk and review rounds
 

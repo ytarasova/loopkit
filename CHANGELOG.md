@@ -6,7 +6,7 @@ A session-rotation warning: an L2 or L3 session past `rotate_hours` (default 4) 
 
 | Change | Where |
 | --- | --- |
-| `rotate_warning.py` (new): a UserPromptSubmit hook; reads only the transcript's first line; warns, never blocks. Setting `rotate_hours` in `.claude/loopkit.json`. | `hooks/rotate_warning.py`, `hooks/hooks.json` |
+| `rotate_warning.py` (new): a UserPromptSubmit hook; reads only the transcript's first 50 lines; warns, never blocks. Setting `rotate_hours` in `.claude/loopkit.json`. | `hooks/rotate_warning.py`, `hooks/hooks.json` |
 | The rotation rule and the L1's procedure (hand-over, tell the parent, `/clear`, resume brief). | `skills/supervise/SKILL.md`, `skills/orchestrate/SKILL.md` |
 
 ## 0.14.44

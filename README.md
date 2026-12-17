@@ -369,9 +369,9 @@ switches it off for every session started from that shell. Tests: `python3 -m un
 ### Rotate warning
 
 `hooks/rotate_warning.py`, with `hooks/level.py`; a UserPromptSubmit hook. In an L2 or L3 session whose transcript's first
-timestamp is more than `rotate_hours` ago (`.claude/loopkit.json`, default 4; a non-number or a value of 0 or less is the
+timestamp (the first of its first 50 lines that has one) is more than `rotate_hours` ago (`.claude/loopkit.json`, default 4; a non-number or a value of 0 or less is the
 default) it adds one line: `this session is past <N> h: at the next merge, write the hand-over and ask your parent to
-rotate you`. It never blocks, reads only the transcript's first line, and is silent with no level or no readable
+rotate you`. It never blocks, reads only the transcript's first 50 lines, and is silent with no level or no readable
 transcript. Tests: `python3 -m unittest tests/test_rotate_warning.py`.
 
 ## Customizing
