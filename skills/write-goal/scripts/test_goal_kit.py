@@ -447,7 +447,7 @@ def templates_test() -> None:
         report = f.read()
     order = [report.find(h) for h in ("two or three lines", "**Waiting on you.**", "**Blocked.**", "**In flight.**", "**Idle holders.**")]
     assert -1 not in order and order == sorted(order), order
-    for needle in ("where it came from", "recommendation", "until you answer", "never asked twice", 'PTL-191 "', "No em-dashes"):
+    for needle in ("where it came from", "recommendation", "until you answer", "never asked twice", 'ABC-123 "', "No em-dashes"):
         assert needle in report, needle
     for name in os.listdir(TEMPLATES):
         with open(f"{TEMPLATES}/{name}") as f:
@@ -1295,18 +1295,18 @@ def main() -> None:
         assert "ETA" not in check(), check()
         # Kit 0.14.4 rules, for goals started on it: a ticket id carries its title, evidence has no em-dash,
         # no file grows forever, a merge grant names its command.
-        assert "PTL-191 is named without its title" in check(progress=pp.replace("- Nothing yet.", "- PTL-191 needs a ruling"))
-        for titled in ('PTL-191 "Tracking pages"', "PTL-191 (Tracking pages)", "PTL-191: Tracking pages",
-                       "https://linear.app/x/issue/PTL-191/tracking-pages", "SHA-256 and UTF-8"):
-            assert "without its title" not in check(progress=pp.replace("- Nothing yet.", f"- {titled}" + (", then PTL-191 again" if "PTL" in titled else ""))), titled
-        assert "without its title" not in check(master=old_kit, progress=pp.replace("- Nothing yet.", "- PTL-191 needs a ruling"))
+        assert "ABC-123 is named without its title" in check(progress=pp.replace("- Nothing yet.", "- ABC-123 needs a ruling"))
+        for titled in ('ABC-123 "Tracking pages"', "ABC-123 (Tracking pages)", "ABC-123: Tracking pages",
+                       "https://linear.app/x/issue/ABC-123/tracking-pages", "SHA-256 and UTF-8"):
+            assert "without its title" not in check(progress=pp.replace("- Nothing yet.", f"- {titled}" + (", then ABC-123 again" if "ABC" in titled else ""))), titled
+        assert "without its title" not in check(master=old_kit, progress=pp.replace("- Nothing yet.", "- ABC-123 needs a ruling"))
         for not_ticket in ("ES-2015, PR-12, K8S-1, AES-256, P95-500, H2-2, MD5-1, COVID-19, ARM64-8, US-1 and SHA-256",
-                           "`PTL-9` in code", "output:\n\n```\nPTL-9 in output\n```", "see https://x.atlassian.net/browse/PTL-9 now"):
+                           "`ABC-9` in code", "output:\n\n```\nABC-9 in output\n```", "see https://x.atlassian.net/browse/ABC-9 now"):
             said = check(progress=pp.replace("- Nothing yet.", f"- {not_ticket}"))
             assert "without its title" not in said, (not_ticket, said)
-        for titled in ('**PTL-191** "Tracking pages"', "[PTL-191](https://linear.app/x/issue/PTL-191) (Tracking pages)"):
+        for titled in ('**ABC-123** "Tracking pages"', "[ABC-123](https://linear.app/x/issue/ABC-123) (Tracking pages)"):
             assert "without its title" not in check(progress=pp.replace("- Nothing yet.", f"- {titled}")), titled
-        assert "PTL-191 is named without" in check(progress=pp.replace("- Nothing yet.", '- `PTL-191` in code, then PTL-191 bare'))
+        assert "ABC-123 is named without" in check(progress=pp.replace("- Nothing yet.", '- `ABC-123` in code, then ABC-123 bare'))
         big = pp.replace("## Log\n", "## Log\n" + "- 2026-01-01 09:00 UTC: an old line of history\n" * 2000, 1)
         assert "FAIL: progress file is" in check(progress=big) and "keeps current state" in check(progress=big)
         assert "FAIL: progress file is" not in check(master=old_kit, progress=big)  # a warning on an older kit

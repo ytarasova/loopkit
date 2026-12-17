@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.14.14
+## 0.14.15
 
 `check-pr.py`'s screenshot count was slow on long PR bodies, since 0.14.5. Two causes in `images()`, both fixed. No goal or PR verdict changes: a body counts the same images as before, only faster.
 
@@ -10,9 +10,21 @@
 | `images()` reads the text once: one `IMAGE.finditer` collects each image and the text between images, where the bare-URL scan runs. Before, the bounded image pattern ran twice, which made main's image speed test fail on slow runners | `skills/write-goal/scripts/check-pr.py` |
 | The speed test gains `'https://' * 125_000` and `'https://a.png ' * 70_000` (3 s limit unchanged); new asserts keep two URLs joined by a comma counted as two, and `X.jpg:large`, `a.png!thumb`, `a.png;v=1`, `HTTPS://...` counted | `skills/write-goal/scripts/test_goal_kit.py` |
 
-### Upgrading from 0.14.13
+### Upgrading from 0.14.14
 
 A repo with its own copy of the kit (ade, bd, and any copy from 0.14.5 on) copies `skills/write-goal/scripts/check-pr.py`, or ports its `PICTURE_URL`, `HTTPS` and `images()`. Nothing else changes.
+
+## 0.14.14
+
+The kit's examples use neutral issue ids. No goal check changes: goals on any Kit print what they printed under 0.14.13.
+
+| Change | Where |
+| --- | --- |
+| Example and test issue ids are `ABC-123` (and `ABC-9` where a second is needed); CHANGELOG lines that quoted ticket titles describe the change instead. The ticket pattern is unchanged. | `skills/write-goal/SKILL.md`, `templates/brief.md`, `templates/report.md`, `scripts/check-goal.py`, `scripts/test_goal_kit.py`, `CHANGELOG.md` |
+
+### Upgrading from 0.14.13
+
+Nothing to copy.
 
 ## 0.14.13
 
@@ -177,7 +189,7 @@ goal still on `Kit: 0.14.5` gives the verdict it gave before.
 
 ## 0.14.5
 
-The owner's feedback on how work lands (PTL-192 "loopkit 0.14.5: the delivery ladder"). A goal finishes on its own kit's
+The owner's feedback on how work lands (the delivery ladder). A goal finishes on its own kit's
 rules, so every check below holds goals whose master plan says `Kit: 0.14.5` or later; a goal on an earlier kit may carry
 the old "stacked PRs" needle in its goal text. The owner: "a lot of small merge commits when possible, then fall back to
 merge sets in GitHub, and if that is not possible, then one big PR", and "okay, each merge follows loopkit? evidence,
@@ -236,8 +248,8 @@ A goal pinned to `Kit: 0.14.4` keeps its 0.14.4 rules until it bumps Kit.
 
 ## 0.14.4
 
-The owner's feedback on two goals running on 0.14.3 (PTL-191 "loopkit 0.14.4: every goal publishes a tracking page with
-its evidence"). A goal finishes on its own kit's rules, so the checks below hold goals whose master plan says
+The owner's feedback on two goals running on 0.14.3 (every goal publishes a tracking page with
+its evidence). A goal finishes on its own kit's rules, so the checks below hold goals whose master plan says
 `Kit: 0.14.4` or later, except two: the tracking line with its ETA, which every goal carries, and the live-proof
 check on a PR, which holds every PR.
 
@@ -275,7 +287,7 @@ check on a PR, which holds every PR.
   Blocked, In flight and Idle holders. Each decision says what it is and where it came from, the run's recommendation,
   and what happens until the owner answers; one already answered in the session, mail or Slack is never asked again.
   The progress template's Waiting on says the same.
-- A ticket id carries its title at its first mention in each goal file's prose (`PTL-191 "title"`; code, output and
+- A ticket id carries its title at its first mention in each goal file's prose (`ABC-123 "title"`; code, output and
   links are not read, and a link's slug titles it), and evidence files carry no em-dash; `check-goal.py` fails both.
 - No file grows forever: past 80 KB `check-goal.py` fails the progress file and the lessons file (it warned before);
   history goes to a dated summary beside them.
