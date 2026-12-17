@@ -125,10 +125,6 @@ def risk_pr_test() -> None:
         put("src/a.py", py)
         put("src/ops.sh", sh)
         put("src/big.txt", "".join(f"{i}\n" for i in range(100)))
-        fn = "cmd_new() {\n  echo one\n  socket=1\n  echo two\n}\n"
-        top = "socket=1\nrun_a\nrun_b\nrun_c\ntest_x\n"  # a top-level script: no function around a change
-        put("src/new.sh", fn)
-        put("src/top.sh", top)
         g("add", "src")
         g("commit", "-qm", "base")
         g("remote", "add", "origin", bare)
@@ -146,8 +142,9 @@ def risk_pr_test() -> None:
 
         def chk(risk: str | None, text: str = base, cfg: dict | None = None, where: str = repo) -> str:
             if where == repo:
-                # not_code "" matches every path: the older R0 checks below are not about which files R0 may touch
-                put(".claude/loopkit.json", json.dumps({"assurance": ["tests", "mutation"], "not_code": [""], **(cfg or {})}))
+                # not_code "" matches every path: the older R0 checks below are not about which files R0 may touch; None leaves config.py's default
+                conf = {"assurance": ["tests", "mutation"], "not_code": [""], **(cfg or {})}
+                put(".claude/loopkit.json", json.dumps({k: v for k, v in conf.items() if v is not None}))
             body = text if risk is None else f"{risk}\n\n{text}"
             with open(f"{where}/body.md", "w") as f:
                 f.write(body)
@@ -172,19 +169,20 @@ def risk_pr_test() -> None:
         assert "R0 changes 51 lines" in chk("Risk: R0 because a typo", quick)
         at(big_txt="".join(f"x{i}\n" for i in range(30)) + "".join(f"{i}\n" for i in range(30, 100)))
         assert "R0 changes 60 lines" in chk("Risk: R0 because a typo", quick)
-        # R0 is text, docs and config only: a changed file outside `not_code` (or the plans dir) is refused
+        # R0 is text and docs only: a changed file outside `not_code` (or the plans dir) is refused
         r0 = "Risk: R0 because docs"
         md = {"not_code": ["\\.md$"]}
+        dflt = {"not_code": None}  # config.py's own default, no list written
         at(extra={"README.md": "docs\n"})
-        assert chk(r0, quick, md).strip() == "ok"
+        assert chk(r0, quick, md).strip() == "ok" and chk(r0, quick, dflt).strip() == "ok"
         at(ops_sh=sh.replace("echo a", "echo A"))
         out = chk(r0, quick, md)
-        assert "R0 is text, docs and config only: src/ops.sh is code; claim R1 or R2" in out, out
+        assert "R0 is text and docs only (files matched by not_code): src/ops.sh is not; claim R1 or R2" in out, out
         at(a_py=py.replace("x = 1", "x = 2"), extra={"ops.sh": sh.replace("echo a", "echo A")})
         out = chk(r0, quick, md)
-        assert "src/a.py is code; claim R1 or R2 and 1 more" in out, out
+        assert "src/a.py is not; claim R1 or R2 and 1 more" in out, out
         at(extra={"x.json": "{}\n"})
-        assert "src/x.json is code" in chk(r0, quick, md)
+        assert "src/x.json is not" in chk(r0, quick, md) and "src/x.json is not" in chk(r0, quick, dflt)
         assert chk(r0, quick, {"not_code": ["\\.md$", "\\.json$"]}).strip() == "ok"
         assert chk(r0, quick, {"not_code": ["\\.md$"], "plans_dir": "src"}).strip() == "ok"  # under plans_dir
         assert chk("Risk: R1 because x", base, md).strip() == "ok"  # only R0 is held to it
@@ -202,25 +200,15 @@ def risk_pr_test() -> None:
         out = chk("Risk: R1 because x", base, {"risk_r2_diff": ["close_session"]})
         assert 'changes src/a.py, whose hunk holds "def close_session(s):" matching risk_r2_diff "close_session"' in out, out
         at(a_py=py.replace("y = 1", "y = 2"))
-        assert chk("Risk: R1 because x", base, {"risk_r2_diff": ["close_session"]}).strip() == "ok"  # only the @@ header names it
+        assert chk("Risk: R1 because x", base, {"risk_r2_diff": ["close_session"]}).count("risk_r2_diff") == 1  # the hunk header names it
         assert chk("Risk: R1 because x", base, {"risk_r2_diff": ["no_such_name"]}).strip() == "ok"
-        # the changed lines plus the first line of each hunk, never other context or the @@ header
-        rd = {"risk_r2_diff": ["socket"]}
-        at(new_sh=fn.replace("echo two", "echo 2"))  # inside cmd_new: the hunk opens with its definition; "socket" is context
-        assert 'matching risk_r2_diff "socket"' not in chk("Risk: R1 because x", base, rd)  # the def line has no "socket"
-        assert 'src/new.sh, whose hunk holds "cmd_new() {" matching risk_r2_diff "cmd_new"' in chk("Risk: R1 because x", base, {"risk_r2_diff": ["cmd_new"]})
-        at(top_sh=top.replace("test_x", "test_y"))  # "socket" is an unchanged line, the hunk's first line is it too
-        assert chk("Risk: R1 because x", base, {"risk_r2_diff": ["run_b"]}).strip() == "ok"  # context only
-        assert chk("Risk: R1 because x", base, {"risk_r2_diff": ["test_y"]}).count("risk_r2_diff") == 1  # a changed line
-        assert chk("Risk: R1 because x", base, {"risk_r2_diff": ["^@@"]}).strip() == "ok"  # never the header
         at(a_py=py.replace("y = 1", "y = 2\n    DROP_TABLE(users)"))
         out = chk("Risk: R0 because x", quick, {"risk_r2_diff": ["DROP_TABLE"]})
         assert "src/a.py" in out and "DROP_TABLE(users)" in out and 'risk_r2_diff "DROP_TABLE"' in out, out
         at(ops_sh=sh.replace("echo a", "echo A").replace("echo b", "echo B"))  # one hunk over both functions
-        out = chk("Risk: R1 because x", base, {"risk_r2_diff": [r"^cmd_a\(\)"]})  # the hunk's first line
-        assert "src/ops.sh" in out and "cmd_a() {" in out, out
-        assert chk("Risk: R1 because x", base, {"risk_r2_diff": [r"^cmd_b\(\)"]}).strip() == "ok"  # a context line mid-hunk
-        assert chk("Risk: R2 because x", base, {"risk_r2_diff": [r"^cmd_a\(\)"]}).strip() == "ok"
+        out = chk("Risk: R1 because x", base, {"risk_r2_diff": [r"^cmd_b\(\)"]})
+        assert "src/ops.sh" in out and "cmd_b() {" in out, out
+        assert chk("Risk: R2 because x", base, {"risk_r2_diff": [r"^cmd_b\(\)"]}).strip() == "ok"
         # a path git quotes (non-ASCII, tab, quote), one holding " b/", and a binary file are still read
         for name in ("0\u00e9.sh", 'q"t\tab.sh'):  # sorts before a.py: first in the diff
             at(a_py=py.replace("x = 1", "x = 2"), extra={name: "DROP_TABLE\n"})
