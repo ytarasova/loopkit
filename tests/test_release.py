@@ -122,8 +122,9 @@ class Env:
 class Fake:
     """The runner: real git, canned gh."""
 
-    def __init__(self, env, checks_rc=0, moves=0, ci="success", reject=0, no_checks=False, squash=None, lose_ack=0, tag_race=False, **pr):
+    def __init__(self, env, checks_rc=0, moves=0, ci="success", reject=0, no_checks=False, squash=None, lose_ack=0, tag_race=False, labels=(), **pr):
         self.env, self.checks_rc, self.moves, self.calls, self.squash = env, checks_rc, moves, [], squash
+        self.labels = labels  # label names, or "fail" | "timeout" | "garbage" for an unreadable answer
         self.timeouts = []
         self.ci, self.reject, self.no_checks, self.pending = ci, reject, no_checks, 1
         self.lose_ack, self.tag_race = lose_ack, tag_race
@@ -150,6 +151,14 @@ class Fake:
                 return 0, json.dumps({"headRefOid": self.env.feat})
             if fields == "mergeCommit":
                 return 0, json.dumps({"mergeCommit": {"oid": self.squash}})
+            if fields == "labels":
+                if self.labels == "fail":
+                    return 1, "gh: boom"
+                if self.labels == "timeout":
+                    return 124, "timed out"
+                if self.labels == "garbage":
+                    return 0, "not json"
+                return 0, json.dumps({"labels": [{"name": n} for n in self.labels]})
             return 0, json.dumps({"body": "x\n\n## Signal\n\nSuccess: the gate fires on a real repo\n\n## Other\n"})
         if what == ["pr", "checks"] and "--json" in cmd:
             return 0, "[]" if self.no_checks else '[{"name": "ci"}]'
@@ -519,6 +528,54 @@ class ReleaseTest(unittest.TestCase):
         self.assertNotIn("released loopkit", out)
         self.assertEqual(git(env.work, "branch", "--show-current"), "main")
         self.assertEqual(git(env.work, "status", "--porcelain"), "")
+
+    # --- the L2's hold label ---
+
+    def test_a_held_pr_is_refused_before_the_checks_the_merge_and_any_push(self):
+        env, fake, _, ok = self.go(labels=("bug", "hold"))
+        self.assertFalse(ok)
+        self.assertEqual(self.err, "PR #7 is on hold: ask the L2")
+        self.assertEqual(fake.watches(), [])
+        self.assertEqual(fake.gh("pr", "merge"), [])
+        self.assertEqual(fake.pushes(), [])
+        (call,) = fake.gh("pr", "view", "7", "--json", "labels")
+        self.assertEqual(call[call.index("--repo") + 1], REPO)
+
+    def test_an_unheld_pr_proceeds(self):
+        env, fake, _, ok = self.go(labels=("bug", "holdfast"))  # only the exact label counts
+        self.assertTrue(ok, getattr(self, "err", ""))
+        self.assertEqual(len(fake.gh("pr", "merge")), 1)
+        names = [c[1:3] + [c[c.index("--json") + 1] if "--json" in c else ""] for c in fake.calls if c[0] == "gh"]
+        self.assertLess(names.index(["pr", "view", "labels"]), names.index(["pr", "checks", ""]))
+        self.assert_repo_and_timeout(fake)
+
+    def test_unreadable_labels_refuse(self):
+        for how in ("fail", "timeout", "garbage"):
+            with self.subTest(how=how):
+                env, fake, _, ok = self.go(labels=how)
+                self.assertFalse(ok)
+                self.assertEqual(self.err, "PR #7: cannot read its labels, so it may be on hold: ask the L2")
+                self.assertEqual(fake.watches(), [])
+                self.assertEqual(fake.gh("pr", "merge"), [])
+                self.assertEqual(fake.pushes(), [])
+
+    def test_dry_run_prints_the_hold_line_and_goes_on(self):
+        for labels, word in (((), "no"), (("hold",), "yes"), ("fail", "unknown")):
+            with self.subTest(labels=labels):
+                env, fake, out, ok = self.go(dry=True, labels=labels)
+                self.assertTrue(ok, getattr(self, "err", ""))
+                self.assertIn(f"hold: {word}\n", out)
+                self.assertIn("gh pr merge 7 --squash", out)
+                self.assertEqual(fake.gh("pr", "merge"), [])
+
+    def test_post_merge_never_reads_labels(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        env = Env(tmp.name)
+        env.squash("feat (#11)")
+        sha, fake, ok = self.pm(env, Fake(env, labels=("hold",)))
+        self.assertTrue(ok, getattr(self, "err", ""))
+        self.assertEqual(fake.gh("pr", "view"), [])
 
     # --- the workflow's side: release.py --post-merge version | publish ---
 
