@@ -848,17 +848,17 @@ def ladder_lands_test() -> None:
 
 
 def ladder_landed_test() -> None:
-    """C3: a ticked step names the rung it landed on; it never lands higher than planned, and lower only by a ruling."""
+    """C3: a ticked step names the landing it used; it never lands higher than planned, and lower only by a ruling."""
     with tempfile.TemporaryDirectory() as tmp:
         repo, texts, check, tick = goal_fixture(tmp)
         m = texts["master"]
         ruled = lambda text, landed, master: tick(landed, master=master, ruling=text)
         assert tick("main").strip().endswith("ok"), tick("main")
-        assert "names no landed rung" in tick(""), tick("")
+        assert "names no landing" in tick(""), tick("")
         for bad in ("elsewhere", "set", "stack"):
-            assert "names no landed rung" in tick(bad), bad
+            assert "names no landing" in tick(bad), bad
         for good_ in ("main", "set shared-schema", "plan PR"):
-            assert "names no landed rung" not in tick(good_), good_
+            assert "names no landing" not in tick(good_), good_
         planned_set = m.replace("Lands: main.", "Lands: set s1: one migration.")
         up = tick("main", master=planned_set)
         assert "up the ladder" in up and "Plan 1 step 1" in up, up
@@ -1691,119 +1691,6 @@ def page_check_test() -> None:
         assert lines.index(next(l for l in lines if l.startswith("check-goal:"))) < lines.index(next(l for l in lines if "is out of date" in l)), lines
         os.remove(out)
         assert 'page "t"' not in run("progress.py", "t", "2026-01-01", "now", "again", cwd=repo).stdout
-
-
-def stale_release_test() -> None:
-    """A commit that is only version substitutions never stales the Assurance (judged by its lines, not its subject)."""
-    stale = __import__("importlib").import_module("check-pr").stale
-    head = "0123456789abcdef0123456789abcdef01234567"
-    body = "## Assurance\n\n12 passed on fedcba987\n"
-    code = lambda a, b: ["skills/write-goal/scripts/config.py", ".claude-plugin/plugin.json", "CHANGELOG.md"]
-    sc = "skills/write-goal/scripts"
-    bump = {".claude-plugin/plugin.json": ['-  "version": "0.14.3",', '+  "version": "0.14.4",'],
-            f"{sc}/config.py": ['-KIT = "0.14.3"  # this kit', '+KIT = "0.14.4"  # this kit'],
-            f"{sc}/check-pr.py": ["-GATE = (0, 14, 99)  # set at merge", "+GATE = (0, 14, 4)  # since 0.14.4"],
-            "CHANGELOG.md": ["-## Unreleased", "+## 0.14.4", "-### Upgrading from <prev>", "+### Upgrading from 0.14.3"]}
-    def with_(extra):
-        return {**bump, f"{sc}/config.py": bump[f"{sc}/config.py"] + extra}
-    assert stale(body, head, code, commits=lambda a, b: [(1, bump)]) == []  # only version substitutions
-    assert stale(body, head, code, commits=lambda a, b: [(1, bump), (1, {})]) == []
-    assert stale(body, head, code, commits=lambda a, b: [(1, with_(["+x = 1"]))]) != []  # one logic line: code
-    assert stale(body, head, code, commits=lambda a, b: [(1, with_(["-KIT = \"0.14.3\"  # this kit", "+KIT = \"0.14.4\"  # other"]))]) != []
-    assert stale(body, head, code, commits=lambda a, b: [(1, {"src/app.py": ["+x = 1"]}), (1, bump)]) != []  # a real code commit
-    assert stale(body, head, code, commits=lambda a, b: [(1, {f"{sc}/other.py": ["-KIT = \"0.14.3\"", "+KIT = \"0.14.4\""]})]) != []  # KIT is only config.py's
-    assert stale(body, head, code, commits=lambda a, b: [(1, {"src/app.py": ['-KIT = "0.14.3"', '+KIT = "0.14.4"']})]) != []  # the file list is closed
-    assert stale(body, head, lambda a, b: ["src/app.py"], commits=lambda a, b: [(2, {})]) != []  # a merge of main is not ignored
-    assert stale(body, head, code, commits=lambda a, b: None) != []  # commits not fetched
-
-
-def version_only_git_test() -> None:
-    """version_only on a real repo through the real git reader: paths from `-z`, one change per file, no empty, binary,
-    mode, add or delete change passes, a `# since` gate does not move."""
-    cp = __import__("importlib").import_module("check-pr")
-    sc = "skills/write-goal/scripts"
-    with tempfile.TemporaryDirectory() as d:
-        def git(*a):
-            return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *a], cwd=d, capture_output=True, text=True, check=True).stdout.strip()
-
-        def put(path, text, mode="w"):
-            os.makedirs(os.path.dirname(os.path.join(d, path)) or d, exist_ok=True)
-            with open(os.path.join(d, path), mode) as f:
-                f.write(text)
-
-        def seed():
-            put(".claude-plugin/plugin.json", '{\n  "name": "k",\n  "version": "0.14.3",\n  "x": 1\n}\n')
-            put(f"{sc}/config.py", 'KIT = "0.14.3"  # this kit\n')
-            put(f"{sc}/check-pr.py", "OLD = 1\nGATE = (0, 14, 99)  # set at merge\nSINCE = (0, 14, 2)  # since 0.14.2\n")
-            put("CHANGELOG.md", "# C\n\n## Unreleased\n\nx\n\n### Upgrading from <prev>\n\ny\n")
-
-        def bump(n="4"):
-            put(".claude-plugin/plugin.json", f'{{\n  "name": "k",\n  "version": "0.14.{n}",\n  "x": 1\n}}\n')
-            put(f"{sc}/config.py", f'KIT = "0.14.{n}"  # this kit\n')
-            put("CHANGELOG.md", f"# C\n\n## 0.14.{n}\n\nx\n\n### Upgrading from 0.14.3\n\ny\n")
-
-        def verdict(change):
-            base = git("rev-parse", "HEAD")
-            change()
-            git("add", "-A")
-            git("commit", "-q", "--allow-empty", "-m", "c")
-            (n, files), = cp.git_commits(base, "HEAD", d)
-            return n == 1 and cp.version_only(files), files
-
-        git("init", "-q", "-b", "main")
-        seed()
-        git("add", "-A")
-        git("commit", "-q", "-m", "seed")
-
-        def release():
-            bump()
-            put(f"{sc}/check-pr.py", "OLD = 1\nGATE = (0, 14, 4)  # since 0.14.4\nSINCE = (0, 14, 2)  # since 0.14.2\n")
-        ok, files = verdict(release)
-        assert ok, files  # the release script's own commit
-        git("reset", "-q", "--hard", "HEAD~1")
-        # 1. a logic change + a bump + an empty file named like a version file
-        def sneaky():
-            bump("5")
-            put(f"{sc}/check-pr.py", "OLD = 2\nGATE = (0, 14, 4)  # since 0.14.4\nSINCE = (0, 14, 2)  # since 0.14.2\n")
-            put(f"zz b/{sc}/check-pr.py", "")
-        ok, files = verdict(sneaky)
-        assert not ok, files
-        git("reset", "-q", "--hard", "HEAD~1")
-        # 2. no changed line (mode), binary, add, delete, rename
-        for what, change in (("mode", lambda: os.chmod(os.path.join(d, f"{sc}/config.py"), 0o755)),
-                             ("binary", lambda: put(".claude-plugin/plugin.json", b"\0\1\2", "wb")),
-                             ("add", lambda: put(f"{sc}/new.py", "")),
-                             ("delete", lambda: os.remove(os.path.join(d, f"{sc}/config.py"))),
-                             ("logic", lambda: put(f"{sc}/config.py", 'KIT = "0.14.3"  # this kit\nx = 1\n')),
-                             ("comment", lambda: put(f"{sc}/config.py", 'KIT = "0.14.4"  # that kit\n')),
-                             ("since gate moved", lambda: put(f"{sc}/check-pr.py", "OLD = 1\nGATE = (0, 14, 99)  # set at merge\nSINCE = (0, 14, 3)  # since 0.14.3\n")),
-                             ("since to set", lambda: put(f"{sc}/check-pr.py", "OLD = 1\nGATE = (0, 14, 99)  # set at merge\nSINCE = (0, 14, 99)  # set at merge\n")),
-                             ("mode with a bump", lambda: (bump(), os.chmod(os.path.join(d, f"{sc}/config.py"), 0o755))),
-                             ("symlink", lambda: (os.remove(os.path.join(d, f"{sc}/config.py")), os.symlink("x", os.path.join(d, f"{sc}/config.py")))),
-                             ("gate numbers differ", lambda: put(f"{sc}/check-pr.py", "OLD = 1\nGATE = (0, 14, 4)  # since 0.14.5\nSINCE = (0, 14, 2)  # since 0.14.2\n")),
-                             ("indent", lambda: put(".claude-plugin/plugin.json", '{\n  "name": "k",\n    "version": "0.14.4",\n  "x": 1\n}\n'))):
-            ok, files = verdict(change)
-            assert not ok, (what, files)
-            git("reset", "-q", "--hard", "HEAD~1")
-        # a non-ASCII or quoted path is no traceback, and is code
-        ok, files = verdict(lambda: (put("docs/é\"x.txt", "a\n"), put("docs/tab\tx.txt", "a\n")))
-        assert not ok and "docs/é\"x.txt" in files and "docs/tab\tx.txt" in files, files
-        git("reset", "-q", "--hard", "HEAD~1")
-        # the release commit passes; its revert (since back to set) is code, so a rerun restates the Assurance
-        ok, _ = verdict(release)
-        assert ok
-        git("revert", "--no-edit", "HEAD")
-        (n, files), = cp.git_commits("HEAD~1", "HEAD", d)
-        assert n == 1 and not cp.version_only(files), files
-        # a merge commit is counted by its parent count
-        git("checkout", "-q", "-b", "side", "HEAD~2")
-        put("side.txt", "s\n")
-        git("add", "-A")
-        git("commit", "-q", "-m", "side")
-        git("checkout", "-q", "main")
-        git("merge", "-q", "--no-ff", "-m", "m", "side")
-        assert cp.git_commits("HEAD~1", "HEAD", d)[-1][0] == 2
-        assert cp.git_commits("0" * 40, "HEAD", d) is None
 
 
 def person_words_test() -> None:
@@ -2946,7 +2833,7 @@ def main() -> None:
     land_stack_test()
     for t in (risk_pr_test, copy_without_plugin_test, cli_test, git_facts_test, git_fact_reset_test, ladder_goal_test,ladder_lands_test, ladder_landed_test, closed_test, runs_test, opus_build_test, issue_test, file_edit_test,
               goal_size_test, goal_warn_test, runner_plumbing_test, closed_markdown_test, test_run_anchor_test, opus_whole_line_test, issue_github_test,
-              template_rules_test, parse_and_warning_test, estimates_test, plan_total_test, shipping_test, gate_test, levels_test, new_goal_levels_test, reports_test, close_test, plan_eta_test, stale_release_test, version_only_git_test, lands_1a_test, step_model_1a_test, step_block_1a_test, page_test, page_check_test, person_words_test):
+              template_rules_test, parse_and_warning_test, estimates_test, plan_total_test, shipping_test, gate_test, levels_test, new_goal_levels_test, reports_test, close_test, plan_eta_test, lands_1a_test, step_model_1a_test, step_block_1a_test, page_test, page_check_test, person_words_test):
         t()
     print("goal kit ok")
 

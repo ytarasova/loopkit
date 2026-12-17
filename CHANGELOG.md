@@ -6,10 +6,21 @@ A release script: the version is picked at merge time, so parallel PRs stop renu
 
 | Change | Where |
 | --- | --- |
-| `scripts/release.py <pr> [--dry-run] [--repo <path>]` takes the next `v0.14.<n>` tag (the PR head must already contain `origin/main`; the script never merges it), sets the number in `plugin.json`, `config.py`, the `## Unreleased` heading (and its `### Upgrading from <prev>` line) and every `NAME = (0, 14, x)  # set at merge` constant (the marker becomes `# since 0.14.N`), commits and pushes, waits for the checks, squash-merges, pushes to `release/0.14` and creates the release. It refuses on a dirty tree, a head without `origin/main` (also if `main` moves during the checks), no `## Unreleased`, a `## 0.14.N` already there, or a failing check; a rerun reverts its own release commit first. `--dry-run` ends with `dry run: would release loopkit 0.14.N`. | `scripts/release.py` |
-| check-pr's stale Assurance ignores a commit that is only version substitutions (judged by its changed lines: the version in `plugin.json`, `KIT`, the CHANGELOG heading and `### Upgrading from` line, gate constants), so the release script's own commit does not make it stale; one other line, or a merge, still does. | `skills/write-goal/scripts/check-pr.py` |
+| `scripts/release.py <pr> [--dry-run] [--repo <path>]` releases a PR without touching it: it waits for the PR's checks on its unchanged head, squash-merges pinned to that head, then on `origin/main` writes the next `v0.14.<n>` into `plugin.json`, `config.py`, the `## Unreleased` heading (and its `### Upgrading from <prev>` line) and every `NAME = (0, 14, x)  # set at merge` constant (the marker becomes `# since 0.14.N`), commits `release: loopkit 0.14.N` and pushes it to `main` (plain; one redo if `main` moved), waits for `main`'s checks on that commit, fast-forwards `release/0.14` and creates the release. Red or no checks on `main` means no tag. It refuses on a dirty tree, a head without `origin/main`, no `## Unreleased`, or a `## 0.14.N` already there. Run again on a merged PR to resume. `--dry-run` ends with `dry run: would release loopkit 0.14.N`. | `scripts/release.py` |
 | Tests build a scratch repo with a bare origin and fake `gh` through the script's one runner function; CI runs them. | `tests/test_release.py`, `.github/workflows/ci.yml` |
 | A "Releasing" section tells PRs to write `## Unreleased` and mark new gate constants. | `README.md` |
+
+## 0.14.35
+
+Wording: a plan's landing instead of "rung" (a merge to main, a merge set, or one plan PR), in the skill, the templates, the constitution and `check-goal.py`'s comments and messages; the identifier `RUNGS` is `LANDINGS`. No check changes what it accepts: goal files still say `Lands:` and `landed:`. One message reads differently: a ticked step "names no landing". The word "rung" is banned in some repos' prose, so a repo can now copy the kit unchanged.
+
+| Change | Where |
+| --- | --- |
+| "rung" becomes "landing" (28 lines) | `skills/write-goal/SKILL.md`, `skills/write-goal/scripts/check-goal.py`, `skills/write-goal/scripts/test_goal_kit.py`, `skills/write-goal/templates/master.md`, `skills/write-goal/templates/progress.md`, `skills/adopt/CONSTITUTION.md` |
+
+### Upgrading from 0.14.34
+
+A repo with its own copy of the kit copies the six files above; nothing in a goal changes.
 
 ## 0.14.34
 
