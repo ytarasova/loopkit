@@ -42,6 +42,17 @@ Round 2 (new tests on the round-1 `bin/heavy`): `test_live_heavy_pid_with_the_re
 `test_backstop_clears_a_slot_whose_heavy_pid_cannot_be_checked` failed. The mismatched-start and `@` reference-waiter tests
 pass on both (they guard the new rule and the interop).
 
+Round 3 (new tests on the round-2 `bin/heavy`, the code of `9743e5b`): `test_start_time_is_compared_in_one_timezone_and_locale`
+(holder in New York time and a German LANG, waiter in UTC and `LC_ALL=C`, both using the real `ps`, the holder past its check
+and held in cleanup by the gated `rm`) failed with the waiter taking the slot; `test_status_says_cleanup_pending_...` and
+`test_status_shows_only_the_first_owner_line` failed (no status suffix yet). Why: `ps -o lstart=` prints in the caller's
+time zone and locale (`Thu 17 Dec 07:15:37 2026` in New York, `Thu 17 Dec 12:15:37 2026` in UTC, `Do. 17 Dez. 12:15:37 2026`
+with `LC_ALL=de_DE.UTF-8`), so a holder and a waiter read different strings. Fix: both ends run `LC_ALL=C TZ=UTC ps -o lstart=`.
+
+`heavy status` shows ` [cleanup pending]` when the slot's check pid is dead and line 2's heavy is alive. It cannot say
+"overdue": status is a separate process and does not know how many polls a waiter has counted, so the stateless condition is
+the true one.
+
 ## Live run, temp lock, gated cleanup holds the slot
 
 `HEAVY_LOCK` in a temp dir, 1 slot, poll 1 s, `tests/fixtures/gated-rm.sh` as `rm` on h1's PATH (it stalls on `*/owner` until
@@ -78,7 +89,13 @@ the queue-order line that the installed copy words as "(epoch, then pid, each as
 - Status of older copies: they print the whole owner file, so under a slot the new kit holds they show a `<pid>@<start>` line;
   noted in the CHANGELOG.
 
-## Mutation: 9 of 9 killed
+## Mutation: 14 of 14 killed (9 in round 2, 5 in round 3)
+
+Round 3 mutants: (a) the writer's `ps` without `LC_ALL=C TZ=UTC`, killed by the New-York-holder test; (b) the reader's `ps`
+without it, killed by the Tokyo-waiter test; (c) both, killed by both; (d) `status` suffix without the heavy-alive condition,
+(e) without the check-dead condition, both killed by `test_status_says_cleanup_pending_only_when_...`.
+
+### Round 2 table
 
 Each mutant is a copy of `bin/heavy` run with `HEAVY_BIN=<mutant> python3 tests/test_heavy.py`.
 
