@@ -150,6 +150,8 @@ def risk_pr_test() -> None:
         sh = "cmd_a() {\n  echo a\n}\ncmd_b() {\n  echo b\n}\n"
         put("src/a.py", py)
         put("src/ops.sh", sh)
+        doc = "## Danger zone\n\n- one: a\n- two: b\n- three: c\n"
+        put("src/d.md", doc)
         put("src/big.txt", "".join(f"{i}\n" for i in range(100)))
         g("add", "src")
         g("commit", "-qm", "base")
@@ -243,21 +245,30 @@ def risk_pr_test() -> None:
         os.makedirs(f"{repo}/.claude", exist_ok=True)
         # risk_r2_diff: every line of the hunk (git diff -W), so the enclosing function counts
         at(a_py=py.replace("x = 1", "x = 2"))
-        out = chk("Risk: R1 because x", base, {"risk_r2_diff": ["close_session"]})
+        mdc = {"not_code": ["\\.md$"]}  # chk's default not_code "" matches every file: a code file needs a real list
+        out = chk("Risk: R1 because x", base, {"risk_r2_diff": ["close_session"], **mdc})
         assert 'changes src/a.py, whose hunk holds "def close_session(s):" matching risk_r2_diff "close_session"' in out, out
         at(a_py=py.replace("y = 1", "y = 2"))
         # a change in `other` only: the -W hunk header names close_session, but the hunk's own lines do not: not R2
         assert chk("Risk: R1 because x", base, {"risk_r2_diff": ["close_session"]}).strip() == "ok"  # the @@ header is never matched
         assert chk("Risk: R1 because x", base, {"risk_r2_diff": ["no_such_name"]}).strip() == "ok"
         at(a_py=py.replace("x = 1", "x = 2"))  # the def line is a context line, its prefix stripped: `^` anchors
-        assert "matching risk_r2_diff" in chk("Risk: R1 because x", base, {"risk_r2_diff": ["^def close_session"]})
+        assert "matching risk_r2_diff" in chk("Risk: R1 because x", base, {"risk_r2_diff": ["^def close_session"], **mdc})
         at(a_py=py.replace("y = 1", "y = 2\n    DROP_TABLE(users)"))
         out = chk("Risk: R0 because x", quick, {"risk_r2_diff": ["DROP_TABLE"]})
         assert "src/a.py" in out and "DROP_TABLE(users)" in out and 'risk_r2_diff "DROP_TABLE"' in out, out
         at(ops_sh=sh.replace("echo a", "echo A").replace("echo b", "echo B"))  # one hunk over both functions
-        out = chk("Risk: R1 because x", base, {"risk_r2_diff": [r"^cmd_b\(\)"]})
+        out = chk("Risk: R1 because x", base, {"risk_r2_diff": [r"^cmd_b\(\)"], **mdc})
         assert "src/ops.sh" in out and "cmd_b() {" in out, out
         assert chk("Risk: R2 because x", base, {"risk_r2_diff": [r"^cmd_b\(\)"]}).strip() == "ok"
+        # a docs (not_code) file reads only its changed lines: an unchanged matching heading is context, not the change
+        dm = {"risk_r2_diff": ["Danger"], **mdc}
+        at(d_md=doc.replace("b\n", "B\n"))
+        assert chk("Risk: R1 because x", base, dm).strip() == "ok"
+        at(d_md=doc.replace("b\n", "Danger B\n"))  # its own changed line matches: still R2
+        assert "src/d.md" in chk("Risk: R1 because x", base, dm)
+        at(d_md=doc.replace("b\n", "B\n"))  # the same docs edit in a repo where .md is code: context counts again
+        assert "src/d.md" in chk("Risk: R1 because x", base, {"risk_r2_diff": ["Danger"], "not_code": ["\\.txt$"]})
         # a path git quotes (non-ASCII, tab, quote), one holding " b/", and a binary file are still read
         for name in ("0\u00e9.sh", 'q"t\tab.sh'):  # sorts before a.py: first in the diff
             at(a_py=py.replace("x = 1", "x = 2"), extra={name: "DROP_TABLE\n"})

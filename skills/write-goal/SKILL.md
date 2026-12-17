@@ -74,7 +74,7 @@ line as `Risk: R<n> because`; a reason on the next line, or a next field (`Lands
 
 `risk_r2` and `risk_r2_diff` are lists in the repo's `.claude/loopkit.json`: `risk_r2` holds fnmatch globs over the
 changed paths, `risk_r2_diff` regexes over the context and changed lines of each `git diff -W` hunk (never its `@@` header; the
-`+`/`-`/space prefix is stripped, so `^def name` works). A change to `.claude/loopkit.json` is R2, built in,
+`+`/`-`/space prefix is stripped, so `^def name` works; in a file matched by `not_code` or under `plans_dir` only the changed lines are read, not the context). A change to `.claude/loopkit.json` is R2, built in,
 whatever `risk_r2` says (R1 with no lists skips this check when the changed file names cannot be read). `check-pr.py` reads them to refuse
 R0 and R1 on a change they match. "The full evidence" below is what **Every changeset is done only with its complete
 evidence** (in The lifecycle, below) and **Mutation, on every changeset with logic** require.
