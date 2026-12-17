@@ -39,7 +39,7 @@ DEFAULTS = {
     "test_commands": [],  # regexes on a command line: repo test runners added to check-pr.py's own, e.g. ["make test-db"]
     "not_code": ["\\.md$"],  # regexes on changed paths that never stale assurance; narrow it where Markdown runs (prompts, agents)
     "risk_r2": [],  # fnmatch globs on changed paths: R0 or R1 touching one is refused, check-pr.py
-    "risk_r2_diff": [],  # regexes on every line of a changed hunk (git diff -W): R0 or R1 matching one is refused
+    "risk_r2_diff": [],  # regexes on the changed lines plus the first line of each hunk (git diff -W): R0 or R1 matching one is refused
     "clauses": {},  # {"<rule name>": "§<clause>"}: the repo's own numbers for CLAUSES, merged over them in load()
 }
 CLAUSES = {  # every constitution clause the kit cites, by stable name, at this kit's own numbering; the one place a number is written

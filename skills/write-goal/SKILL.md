@@ -73,12 +73,12 @@ Each step says `Risk: R<n> because <reason>`, and so does its PR body. From the 
 line as `Risk: R<n> because`; a reason on the next line, or a next field (`Lands: main`) in its place, is refused.
 
 `risk_r2` and `risk_r2_diff` are lists in the repo's `.claude/loopkit.json`: `risk_r2` holds fnmatch globs over the
-changed paths, `risk_r2_diff` regexes over every line of each `git diff -W` hunk. `check-pr.py` reads them to refuse
+changed paths, `risk_r2_diff` regexes over the changed lines plus the first line of each `git diff -W` hunk. `check-pr.py` reads them to refuse
 R0 and R1 on a change they match. "The full evidence" below is what **Every changeset is done only with its complete
 evidence** (in The lifecycle, below) and **Mutation, on every changeset with logic** require.
 
 - **R0**: small, outside every `risk_r2` path and `risk_r2_diff` pattern, at most 50 changed lines. One review line; no
-  mutation result.
+  mutation result. R0 is text, docs and config only: a changed file not matched by `not_code` is code, so R1 or R2.
 - **R1**: the full evidence; `mutation: not-applicable, <why>` is accepted where there is no logic.
 - **R2**: a path or pattern in `risk_r2` / `risk_r2_diff`, and guards, locks, privacy, auth and design. The full
   evidence, never loosened; reviewed on opus or fable.

@@ -3,8 +3,9 @@
     python3 check-pr.py <PR number or URL | evidence file> [--master <master plan>] [--ready] [--closed] [--base <ref>]
 
 A PR body (not a step's evidence file) carries "Risk: R0|R1|R2 because <reason>". R0 or R1 is refused when a changed
-file matches a `risk_r2` glob, or a line of a changed hunk (git diff -W: the @@ header, context and changed lines, so the
-whole enclosing function) matches a `risk_r2_diff` regex; R0 also above 50 changed lines. R0 needs no mutation result and
+file matches a `risk_r2` glob, or a line of a changed hunk (git diff -W: changed lines plus the first line of each hunk,
+the enclosing function's definition) matches a `risk_r2_diff` regex; R0 also above 50 changed lines, or when a changed file
+is code (not matched by `not_code`, not under plans_dir): R0 is text, docs and config only. R0 needs no mutation result and
 one Review line; R1 may write "mutation: not-applicable, <why>"; R2's Review names opus or fable. The diff is HEAD against
 --base (origin/main) for a body file, or the PR's head against its base, fetched; unreadable, it fails.
 
@@ -475,7 +476,7 @@ UNQUOTE = {"a": "\a", "b": "\b", "f": "\f", "n": "\n", "r": "\r", "t": "\t", "v"
 
 def parse_diff(text: str) -> tuple[dict[str, int], list[tuple[str, str]]]:
     """({path: changed lines (added plus removed)}, [(path, line)]): every line of every hunk (its @@ header, context
-    and changed lines, the +, - or space dropped), so a change carries the whole function it sits in (git diff -W)."""
+    and changed lines, the +, - or space kept), so a change carries the whole function it sits in (git diff -W)."""
     counts: dict[str, int] = {}
     lines: list[tuple[str, str]] = []
     path, hunk = "", False
@@ -494,7 +495,7 @@ def parse_diff(text: str) -> tuple[dict[str, int], list[tuple[str, str]]]:
             lines.append((path, ln))
         elif hunk and ln[:1] in ("+", "-", " "):
             counts[path] += ln[0] in "+-"
-            lines.append((path, ln[1:]))
+            lines.append((path, ln))  # the +, - or space stays: risk_problems tells changed from context
     return counts, lines
 
 
@@ -541,11 +542,21 @@ def risk_problems(level: str, diff, cfg: dict) -> list[str]:
     counts, lines = diff
     out = [f'{level} changes {f}, which matches risk_r2 "{g}": it is R2' for f in counts for g in cfg["risk_r2"] if fnmatch.fnmatch(f, g)]
     seen = set()
-    for f, text in lines:
+    after_header = False
+    for f, raw in lines:
+        first, after_header = after_header, raw.startswith("@@")
+        if after_header or not (first or raw[0] in "+-"):  # a header, or context that is not its hunk's first line
+            continue
+        text = raw[1:]
         for rx in cfg["risk_r2_diff"]:
             if (f, rx) not in seen and re.search(rx, text):
                 seen.add((f, rx))
                 out.append(f'{level} changes {f}, whose hunk holds "{text.strip()[:80]}" matching risk_r2_diff "{rx}": it is R2')
+    if level == "R0":  # text, docs and config only: the same not_code and plans_dir rule as stale()
+        plans = os.path.normpath(cfg["plans_dir"]) + "/"
+        code = [f for f in counts if not (f.startswith(plans) or any(re.search(r, f) for r in cfg["not_code"]))]
+        if code:
+            out.append(f"R0 is text, docs and config only: {code[0]} is code; claim R1 or R2" + (f" and {len(code) - 1} more" if len(code) > 1 else ""))
     if level == "R0" and sum(counts.values()) > 50:
         out.append(f"R0 changes {sum(counts.values())} lines (additions plus deletions); above 50 it is R1 at least")
     return out
