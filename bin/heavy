@@ -15,8 +15,8 @@
 # dead, line 2's heavy pid keeps the slot for at most HEAVY_HOLD_POLLS polls (default 30, about 5 minutes at the default
 # 10 s poll), and only while that pid is alive with the recorded start time (a reused pid has another one): heavy lives
 # until its cleanup ends, so no waiter clears a slot that is still being cleaned up. A one-line owner (an older copy) is
-# cleared at once on that second poll; a slot with no pid (taken by hand) is stale after 60 minutes. Slot and ticket are released on any exit, kill included; a slot whose owner file
-# no longer holds our line was taken over and is left alone. The command's exit code is passed through (a signal
+# cleared at once on that second poll; a slot with no pid (taken by hand) is stale after 60 minutes. Slot and ticket are
+# released on any exit, kill included; a slot whose owner file no longer holds our line was taken over and is left alone. The command's exit code is passed through (a signal
 # death is 128+n). The command runs in its own process group with our stdin (a terminal is not handed on: the command gets
 # /dev/null, as a background group reading the terminal would hang); once it runs, the owner line's pid is the command's, so
 # a SIGKILL to heavy alone leaves the slot held while the command lives. INT, HUP and TERM are passed to that whole
