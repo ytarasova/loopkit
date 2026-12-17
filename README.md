@@ -84,6 +84,56 @@ model per step (haiku, sonnet or opus), from `write-goal/models.md`.
 
 What changed in each version, and how to upgrade: [`CHANGELOG.md`](CHANGELOG.md).
 
+## Heavy checks
+
+`bin/heavy` keeps a machine's heavy checks (a linter, a type check, a test tier) from running all at once across
+sessions and worktrees. It is one bash file; the kit does not install it.
+
+```
+heavy <who> <command...>   # run the command in a free slot, waiting first come, first served
+heavy status               # each slot and its holder, then the queue in order
+```
+
+`<who>` is one word, no whitespace or control characters (name it after the worktree). The command's exit code is
+passed through (128+n when a signal ended it); the slot is released on any exit, kill included. The command runs in
+its own process group with heavy's stdin (`echo hi | heavy w cat` works). INT, HUP or TERM sent to heavy goes to that
+whole group, and heavy exits 130, 129 or 143 once the command has ended, so no child outlives its slot.
+
+- `HEAVY_LOCK`: the base path, default `~/.local/state/ark-heavy.lock`. Slot 1 is the folder `<base>`, slot n is
+  `<base>.n`, each with an `owner` file (`<who> <pid> <start UTC> <command>`).
+- `HEAVY_SLOTS`, else the number in `<base>.slots`, else 2: how many slots, read at every poll, so editing the file
+  changes it for every waiter at once. A value that is not a whole number from 1 to 999 falls through to the next.
+- `<base>.queue/`: one ticket per waiter, `<epoch>-<pid>`; only the oldest live tickets, as many as there are free
+  slots, may take one. A slot or ticket whose pid is gone is cleared; a slot with no pid is stale after 60 minutes.
+- `HEAVY_POLL`: seconds between polls, default 10 (the tests use 1).
+
+Install, from a clone of this repo kept at a stable path (`<clone>` below):
+
+```
+mkdir -p ~/.local/bin
+[ -e ~/.local/bin/heavy ] && mv ~/.local/bin/heavy ~/.local/bin/heavy.bak   # a hand-made copy, kept as a backup
+ln -s <clone>/bin/heavy ~/.local/bin/heavy
+```
+
+Do not link into the plugin cache (`~/.claude/plugins/cache/.../<version>/bin/heavy`): its path carries the version, so
+the link breaks at the next plugin update; if you link it anyway, link again after each upgrade. Whether Claude Code
+puts a plugin's `bin/` on the Bash tool's `PATH`: this build's plugin API types (`provides.bin`: "the folder joins
+`PATH` whole") say it does, so an installed loopkit may already offer `heavy` to sessions; that was read from the types,
+not run, and it does not reach a terminal outside Claude Code, so the link above stays the install. Any other copy of the
+script, or of a port that follows the same layout, shares the same slots and queue.
+
+Reference only, nothing reads it yet: the scoped checks list a guard planned for a later 0.14 release will use, the file
+`<HEAVY_LOCK>.checks`. A `[repo <path>]` header opens a section for one repo: the repo's main folder, the one whose
+`.git` is the git common dir, `~` expanded; a worktree counts as its repo. Under it, one command prefix per line,
+matched word by word. Blank lines and `#` lines are skipped; a line outside any section, or under a bad header, is ignored.
+
+```
+[repo ~/Projects/example]
+# a prefix matches a command that starts with those words
+npm run lint
+make pre-queue
+```
+
 ## Customizing
 
 - Per repo: edit `.claude/loopkit.json` (models, reviewer, subagent count, runner,
@@ -97,7 +147,7 @@ What changed in each version, and how to upgrade: [`CHANGELOG.md`](CHANGELOG.md)
   system's repo, in its adoption.
 
 From this repo, `python3 skills/write-goal/scripts/test_goal_kit.py` checks the
-scripts; CI runs it on Python 3.10 and 3.14 on every PR and push to main, and gitleaks over each PR's commits and each push to main.
+scripts and `python3 tests/test_heavy.py` the heavy-check lock; CI runs both on Python 3.10 and 3.14 on every PR and push to main, and gitleaks over each PR's commits and each push to main.
 
 The intent skill credits Matt Pocock's `grilling` and Switch Dimension's
 `molten-validate`, both MIT.

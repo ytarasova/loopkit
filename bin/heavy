@@ -1,0 +1,117 @@
+#!/bin/bash
+# heavy <who> <command...>: run a heavy check (eslint, tsc, a test tier, a pre-queue) in one of N machine-wide slots,
+# first come first served. N is HEAVY_SLOTS if set, else the number in ~/.local/state/ark-heavy.lock.slots, else 2;
+# a value that is not a whole number from 1 to 999 falls through to the next source. It is read again at every poll, so
+# changing that file changes the slots for every waiter at once. A slot is a directory (mkdir is atomic): slot 1 is
+# ~/.local/state/ark-heavy.lock (the name the one-slot version used), slot n>1 is ~/.local/state/ark-heavy.lock.<n>.
+# HEAVY_LOCK replaces that base path; HEAVY_POLL (whole seconds, default 10) is the wait between polls.
+# Waiters queue as ticket files in ~/.local/state/ark-heavy.lock.queue, named <start epoch>-<pid>: only the oldest
+# live tickets, as many as there are free slots, may take one, so a new arrival never passes a long waiter.
+# The owner file holds "<who> <pid> <start UTC> <command>" on one line (control characters turned into spaces, trailing
+# whitespace trimmed). A slot or ticket whose pid is no longer alive is stale and is cleared; a slot with no pid (taken
+# by hand) is stale after 60 minutes. Slot and ticket are released on any exit, kill included; a slot whose owner file
+# no longer holds our line was taken over and is left alone. The command's exit code is passed through (a signal
+# death is 128+n). The command runs in its own process group with our stdin; INT, HUP and TERM are passed to that whole
+# group, then heavy exits 130, 129 or 143 once the command has ended. <who> is one word without whitespace or control
+# characters; name it after the worktree.
+# heavy status: each slot and who holds it, then the queue in order.
+base=${HEAVY_LOCK:-~/.local/state/ark-heavy.lock}
+Q=$base.queue
+poll=${HEAVY_POLL:-10}; [[ $poll =~ ^[1-9][0-9]*$ ]] || poll=10
+
+# A slot count: a whole number from 1 to 999 (leading zeros allowed), else nothing.
+count() { [[ $1 =~ ^[0-9]{1,3}$ ]] && (($((10#$1)) >= 1)) && echo $((10#$1)); }
+slots() {
+  local v f=
+  { read -r f <"$base.slots"; } 2>/dev/null
+  v=$(count "${HEAVY_SLOTS-}"); [ -n "$v" ] || v=$(count "$f"); echo "${v:-2}"
+}
+slot_dir() { if [ "$1" = 1 ]; then echo "$base"; else echo "$base.$1"; fi; }
+# shellcheck disable=SC2012  # sort -n is the queue's order; ticket names are digits and a dash
+tickets() { ls "$Q" 2>/dev/null | sort -n; }
+
+if [ "$1" = status ]; then
+  for i in $(seq 1 "$(slots)"); do d=$(slot_dir "$i"); echo "slot $i: $(cat "$d/owner" 2>/dev/null || { [ -d "$d" ] && echo "taken, no owner yet" || echo free; })"; done
+  for t in $(tickets); do [ -f "$Q/$t" ] && echo "queue: $(cat "$Q/$t" 2>/dev/null)"; done
+  exit 0
+fi
+[ $# -ge 2 ] || { echo "usage: heavy <who> <command...> | heavy status" >&2; exit 2; }
+who=$1; shift
+if [[ -z $who || $who == *[[:space:][:cntrl:]]* ]]; then echo "heavy: <who> must be one word without whitespace or control characters" >&2; exit 2; fi
+line="$who $$ $(date -u +%FT%TZ) $*"
+line=${line//[[:cntrl:]]/ }; line=${line%"${line##*[![:space:]]}"}
+
+# Clear slot $1 when its holder is gone; returns 0 when it did.
+stale() {
+  local d=$1 owner pid
+  owner=$(cat "$d/owner" 2>/dev/null); pid=$(echo "$owner" | awk 'NR==1{print $2; exit}')
+  if [[ "$pid" =~ ^[0-9]+$ ]] && ! kill -0 "$pid" 2>/dev/null; then
+    echo "heavy: stale slot (pid $pid gone): $owner; taking it over" >&2
+  elif ! [[ "$pid" =~ ^[0-9]+$ ]] && [ -n "$(find "$d" -maxdepth 0 -mmin +60 2>/dev/null)" ]; then
+    echo "heavy: stale slot (no live pid, over 60 min): $owner; taking it over" >&2
+  else
+    return 1
+  fi
+  # ponytail: this re-check and the rm are not atomic; a takeover in between could lose a fresh slot's owner file. A lock around clearing if it is ever seen.
+  [ "$(cat "$d/owner" 2>/dev/null)" = "$owner" ] || return 1   # taken over meanwhile
+  rm -f "$d/owner"; rmdir "$d" 2>/dev/null
+}
+
+ticket='' L='' bg='' grp=''
+# Our ticket, and our slot while its owner file is ours or not yet written (a slot we made and died in); never one taken over.
+# shellcheck disable=SC2329  # run by the EXIT trap
+cleanup() {
+  local own
+  rm -f "$ticket"
+  [ -n "$L" ] || return 0
+  own=$(cat "$L/owner" 2>/dev/null)
+  if [ -z "$own" ] || [ "$own" = "$line" ]; then rm -f "$L/owner"; rmdir "$L" 2>/dev/null; fi
+}
+trap cleanup EXIT
+# bash runs a trap only between commands, so sleep and the check run as children we wait for. A signal goes to the check's
+# whole process group (or to the sleep), we wait for it to end, then exit 128+n.
+# shellcheck disable=SC2329  # run by the signal traps
+sig() {
+  if [ -n "$grp" ]; then kill "-$1" -- "-$grp" 2>/dev/null; elif [ -n "$bg" ]; then kill "-$1" "$bg" 2>/dev/null; fi
+  [ -n "$bg" ] && wait "$bg" 2>/dev/null
+  exit $((128 + $2))
+}
+trap 'sig TERM 15' TERM
+trap 'sig INT 2' INT
+trap 'sig HUP 1' HUP
+mkdir -p "$Q"
+ticket="$Q/$(date +%s)-$$"
+echo "$line" > "$ticket"
+said=
+while [ -z "$L" ]; do
+  # Free slots, after clearing any whose holder died.
+  n=$(slots); free=0
+  for i in $(seq 1 "$n"); do d=$(slot_dir "$i"); [ -d "$d" ] && stale "$d"; [ -d "$d" ] || free=$((free + 1)); done
+  # My place among live tickets, oldest first; a ticket whose pid died is removed, a non-file entry is skipped.
+  pos=0
+  for t in $(tickets); do
+    [ "$Q/$t" = "$ticket" ] && break
+    [ -f "$Q/$t" ] || continue
+    p=${t#*-}
+    if [[ $p =~ ^[0-9]+$ ]] && kill -0 "$p" 2>/dev/null; then pos=$((pos + 1)); else rm -f "$Q/$t"; fi
+  done
+  if [ "$pos" -lt "$free" ]; then
+    for i in $(seq 1 "$n"); do
+      d=$(slot_dir "$i")
+      if mkdir "$d" 2>/dev/null; then
+        L=$d
+        # The owner file goes in at once; a failed write gives the folder back.
+        echo "$line" > "$d/owner" || { rmdir "$d" 2>/dev/null; L=''; exit 1; }
+        break
+      fi
+    done
+  fi
+  [ -n "$L" ] && break
+  [ -z "$said" ] && { echo "heavy: waiting, place $((pos + 1)) in the queue; heavy status shows who holds the slots" >&2; said=1; }
+  sleep "$poll" & bg=$!; wait "$bg"; bg=''
+done
+rm -f "$ticket"
+# Own process group (set -m) so a signal reaches the check's children too; our stdin, which a background job would lose.
+set -m; "$@" <&0 & bg=$! grp=$!; set +m
+wait "$bg"; rc=$?; bg='' grp=''
+exit "$rc"

@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.14.8
+
+The owner's ask: the heavy-check lock with slots, in the kit, so any machine can have it and not only the one with a
+hand-made `~/.local/bin/heavy`.
+
+- `bin/heavy`, one short bash file: `heavy <who> <command...>` runs a heavy check (a linter, a type check, a test tier)
+  in one of N machine-wide slots, first come first served, and `heavy status` lists the slots and the queue. N is
+  `HEAVY_SLOTS`, else the number in `<lock>.slots`, else 2, read again at every poll; a value that is not a whole number
+  from 1 to 999 falls through to the next source. Slots, queue tickets, owner lines, stale-holder clearing and the
+  command's exit code (128+n on a signal) are those of the hand-made script, so the two share slots and queue.
+- Hardening over that script: `<who>` is refused (exit 2) when empty or holding whitespace or control characters; the
+  owner line has control characters turned into spaces and trailing whitespace trimmed; release removes a slot only
+  while its owner file still holds the run's own line, never one someone took over; a failed owner write releases the
+  folder; a non-file entry in the queue is skipped; a signal reaches a waiter at once, not after its sleep.
+- The check runs in its own process group with heavy's stdin: a piped check reads its pipe, and INT, HUP or TERM
+  reaches the check's children too (heavy exits 130, 129 or 143 after they end), so none outlives its slot.
+- `tests/test_heavy.py` (CI runs it in the `kit-tests` job): slots, queue order, stale slots and tickets, signals, exit
+  codes, the slot-count sources, and first come first served against a copy of the hand-made script
+  (`tests/fixtures/heavy-reference.sh`).
+- README, "Heavy checks": the commands, the environment and files, how to install it, and, as reference only, the
+  scoped checks-list format a guard planned for a later 0.14 release will read (nothing reads it yet).
+
+Upgrade: nothing changes until you install `bin/heavy`. Back up a hand-made copy, then link this one from a clone at a
+stable path (README, "Heavy checks": `mkdir -p ~/.local/bin`, `mv ~/.local/bin/heavy ~/.local/bin/heavy.bak`,
+`ln -s <clone>/bin/heavy ~/.local/bin/heavy`; not the versioned plugin cache, which breaks at the next update). The
+existing `~/.local/bin/heavy` shares the same lock, slots and queue, so both can run during a move. The hand-made script
+defaults to 3 slots and this one to 2: on a machine with no `~/.local/state/ark-heavy.lock.slots` file, installing this
+one drops the cap to 2, and during a move the two tools count slots differently. Write the number you want into that
+file (for example `echo 3 > ~/.local/state/ark-heavy.lock.slots`) so both agree and every waiter follows it at once.
+
 ## 0.14.7
 
 The agent levels on the 0.14 kit, as skills. No check changes: goals on any Kit print what they printed under 0.14.6.
