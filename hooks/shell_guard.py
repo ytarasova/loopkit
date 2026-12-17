@@ -195,7 +195,20 @@ def stdin_program(before):
     return None
 
 
-VAR = r"\$(?:(?!PPID\b)[A-Za-z_]\w*|\d|[@*]|\{(?!PPID\b)[A-Za-z_]\w*(?:\[[@*0-9]+\])?\})"  # not $PPID, not $$
+
+
+def pidfile(body):
+    """Whether a `$( )` body is `cat FILE` / `< FILE` of one plain file that a session can have written: not under /dev
+    or /proc (they read standard input: `cat /dev/stdin`, `/dev/fd/0`, `/proc/self/fd/0`), no `..`, not `-`."""
+    m = PIDFILE.fullmatch(body)
+    if not m:
+        return False
+    path = m.group(2)
+    norm = re.sub(r"^/+", "/", os.path.normpath(path))
+    return ".." not in path.split("/") and not re.match(r"/(?:dev|proc)(?:/|$)", norm)
+
+
+VAR = (r"\$(?:(?!(?:PPID|BASHPID)\b)[A-Za-z_]\w*|\d|[@*]|\{(?!(?:PPID|BASHPID)\b)[A-Za-z_]\w*(?:\[[@*0-9]+\])?\})")  # not $PPID, $BASHPID, $$
 TARGET = re.compile(rf'[2-9]|[1-9][0-9]+|\$!|%(?:\d+|[+%-])|{VAR}|"{VAR}"')
 
 
@@ -221,7 +234,7 @@ def kills(cmd, cwd):
         return KILL
     if any(base(w[0]) == "xargs" and any(base(a) == "kill" for a in w[1:]) for w, _ in walk(cmd, cwd, True)):
         return TARGET_TEXT
-    text, bodies = extract(prep(cmd), PIDFILE.fullmatch)
+    text, bodies = extract(prep(cmd), pidfile)
     try:  # the parser reads `\kill` and `k"ill"` as `kill`; text it cannot parse is read by the word splitter
         cmds = entries(text)
     except ValueError:

@@ -136,6 +136,10 @@ def fd_marked(text):
     while i < n:
         c = text[i]
         if q:
+            if c == "\\" and q == '"':  # `\"` inside double quotes does not close them
+                out.append(text[i:i + 2])
+                i += 2
+                continue
             q = None if c == q else q
         elif c == "\\":
             out.append(text[i:i + 2])

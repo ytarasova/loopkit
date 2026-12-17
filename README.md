@@ -238,8 +238,8 @@ option (`--mir`), or a refspec starting with `+` (`+HEAD:x`, `origin +main`). Th
 `kill your own pids only (kill <pid>); a pattern kill can stop other sessions' work`). `kill` (any spelling: `builtin
 kill`, `command kill`, `/bin/kill`) is allowed only when every target is a literal pid from 2, `$!`, a variable
 (`$pid`, `${pid}`, `$1`, `"$@"`, `${pids[@]}`), a job `%N`, or `$(cat <file>)` / `$(< <file>)` of one plain file (a pidfile
-the session wrote). Refused, with the reason `kill only the pid you started ... or use ade stop`: `0`, `-1` and any
-negative target, `$PPID`, `$$`, any other `$( )` or backtick (`$(pgrep x)`, `$(lsof ...)`, `$(cat f | grep x)`), and
+the session wrote; not `-`, not under `/dev` or `/proc`, which read standard input, and no `..`). Refused, with the reason `kill only the pid you started ... or use ade stop`: `0`, `-1` and any
+negative target, `$PPID`, `$BASHPID`, `$$`, any other `$( )` or backtick (`$(pgrep x)`, `$(lsof ...)`, `$(cat f | grep x)`), and
 `xargs kill`. `kill -l` passes only as the first argument; signal flags (`-9`, `-s TERM`) are fine. A redirection
 does not hide a target (`kill 0 >/dev/null` is refused). Allowed: `kill 123`, `kill -9 123`, `kill $!`, `kill $(cat
 app.pid)`, a bare `pgrep`, and the words in quotes (`echo "pkill x"`). **Known limit:** a pid in a variable cannot be
