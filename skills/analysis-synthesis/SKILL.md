@@ -18,6 +18,12 @@ again until each piece is one worker's job in one context, and has its own
 verification.
 The result is a tree: the ask at the root, pieces at the leaves.
 
+**Size a piece in time.** Aim for 1h, 4h at most; an item of several pieces takes at most 2 days; a piece ships as it
+finishes, never held for the rest. The owner: "for loopkit - I need each task to be shippable in pieces with a MAXIMUM!
+size of 4h! if we cannot deliver something in 4h it is too big!", "always keep shipping!", "ideal size is 1h or less!",
+"the item should not take more than 1-2d to build total", "anything larger will need to be split into smaller deliverable
+pieces". Epic (days to weeks) -> task (days) -> subtask (hours); the full rule is in write-goal's Size section.
+
 **A verification says, on its own, whether a piece is right.** A test, a
 benchmark number, a count, a script's output, a quote matched against its
 source, a page that renders. It is what lets a worker hill-climb alone and
