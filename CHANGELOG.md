@@ -11,9 +11,6 @@
   argument; signal flags (`-9`, `-TERM`, `-s TERM`, `-n 9`) are fine. The refusal says to kill the pid you started
   (`$!` or a pidfile) or use `ade stop`. Known limit: a pid in a variable cannot be checked, so `p=$(pgrep x); kill $p`
   passes. `pkill` and `killall` stay refused as before.
-- The shared reader (`hooks/heavy_guard.py`) dropped a number before a redirection as a file-descriptor digit even with
-  a space between them, so `kill 0 >/dev/null` read as a bare `kill`. It now drops the digit only when it touches the
-  operator (`2>&1`), and honours `\"` inside double quotes.
 
 ## 0.14.48
 

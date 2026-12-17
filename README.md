@@ -249,8 +249,8 @@ kill`, `command kill`, `/bin/kill`) is allowed only when every target is a liter
 (`$pid`, `${pid}`, `$1`, `"$@"`, `${pids[@]}`), a job `%N`, or `$(cat <file>)` / `$(< <file>)` of one plain file (a pidfile
 the session wrote; not `-`, not under `/dev` or `/proc`, which read standard input, and no `..`). Refused, with the reason `kill only the pid you started ... or use ade stop`: `0`, `-1` and any
 negative target, `$PPID`, `$BASHPID`, `$$`, any other `$( )` or backtick (`$(pgrep x)`, `$(lsof ...)`, `$(cat f | grep x)`), and
-`xargs kill`. `kill -l` passes only as the first argument; signal flags (`-9`, `-s TERM`) are fine. A redirection
-does not hide a target (`kill 0 >/dev/null` is refused). Allowed: `kill 123`, `kill -9 123`, `kill $!`, `kill $(cat
+`xargs kill`. `kill -l` passes only as the first argument; signal flags (`-9`, `-s TERM`) are fine. A command with `kill`
+and a number that is not a pid set before a redirection fails closed (`kill 0 >/dev/null` is refused). Allowed: `kill 123`, `kill -9 123`, `kill $!`, `kill $(cat
 app.pid)`, a bare `pgrep`, and the words in quotes (`echo "pkill x"`). **Known limit:** a pid in a variable cannot be
 checked, so `p=$(pgrep x); kill $p` passes. Not caught: `sudo pkill`, and `kill` behind `eval`, `sudo`, `trap`, `find -exec`,
 `parallel`, `watch`, `setsid`, `su -c` or `ssh`.

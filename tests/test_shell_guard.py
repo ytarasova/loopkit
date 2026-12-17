@@ -229,7 +229,7 @@ class Guard(unittest.TestCase):
                   "kill $(cat devstdin)", "kill $(cat ./dev/x.pid)", "kill $(cat my-proc.pid)",
                   "kill $1", "kill \"$@\"", "kill ${pids[@]}", "kill $@", "kill -9 \"${pids[@]}\"", "kill $PPIDX",
                   "kill 123 2>&1", "kill $pid 2>/dev/null", "kill 123 >/dev/null 2>&1", "kill 123 > /dev/null",
-                  "kill 123 &>/dev/null", "kill 123 >&2"):
+                  "kill 123 &>/dev/null", "kill 123 >&2", "kill $! 2>/dev/null", "kill 2 >/dev/null"):
             for env in (None, LEVEL):
                 self.allowed(c, env)
 
@@ -254,7 +254,8 @@ class Guard(unittest.TestCase):
                   "echo \"a\\\"b\"; kill 0 2>&1", "echo \"a\\\"b\"; kill 0 >/dev/null",
                   "kill $PPID", "kill -9 $PPID", "kill ${PPID}", 'kill "$PPID"', "kill $$", "kill -9 $$", 'kill "$$"',
                   "kill 0 >/dev/null 2>&1", "kill 0 &>/dev/null", "kill 1 > /dev/null", "kill 0 >&2", "kill -9 -1 > f",
-                  "kill 0 2>&1", "kill 0 >/dev/null", "kill 0 > /dev/null 2>&1", "kill 1 >> f", "kill 0 < f",
+                  "kill 0 2>&1", "kill 0 >/dev/null", "kill 0 > /dev/null 2>&1", "kill 123 0 >f", "kill 01 >f", "kill \u0660 >f",
+                  'echo "a\\"b"; kill 0 > f', "kill 1 >> f", "kill 0 < f",
                   "xargs kill $(cat f)","cat f | xargs kill", "kill $(pidof x; cat f)", "kill $(cat f) $(pgrep x)",
                   "kill 123 $(pgrep x)", "kill -- -$(ps -o pgid= -p $PID)",
                   "xargs kill", "xargs kill -9", "pgrep x | xargs kill", "pgrep x | xargs -r kill -9", "ps | xargs -n1 /bin/kill",

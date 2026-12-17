@@ -129,41 +129,9 @@ def unquoted(text):
     return "".join(out)
 
 
-def fd_marked(text):
-    """text with each file-descriptor digit that touches its redirection operator (`2>`, `3<`) outside quotes replaced
-    by \\x01; a number set apart (`kill 0 >f`) is an argument, not a descriptor."""
-    out, q, i, n = [], None, 0, len(text)
-    while i < n:
-        c = text[i]
-        if q:
-            if c == "\\" and q == '"':  # `\"` inside double quotes does not close them
-                out.append(text[i:i + 2])
-                i += 2
-                continue
-            q = None if c == q else q
-        elif c == "\\":
-            out.append(text[i:i + 2])
-            i += 2
-            continue
-        elif c in "'\"":
-            q = c
-        elif c.isdigit() and (i == 0 or text[i - 1] in " \t\n;&|()"):
-            j = i
-            while j < n and text[j].isdigit():
-                j += 1
-            if j < n and text[j] in "<>":
-                out.append("\x01")
-                i = j
-                continue
-        out.append(c)
-        i += 1
-    return "".join(out)
-
-
 def entries(text):
     """text as a list of simple commands (word lists), with "(" and ")" between them; raises ValueError when it does
-    not parse. A redirection is dropped with its target and its file-descriptor digit (`2>&1`, not `0 >f`)."""
-    text = fd_marked(text)
+    not parse. A redirection is dropped with its target and its file-descriptor digit (`2>&1`)."""
     lex = shlex.shlex(text, posix=True, punctuation_chars=PUNCT)
     lex.whitespace, lex.whitespace_split, lex.commenters = " \t\r", True, ""
     out, cur, skip = [], [], False
@@ -171,7 +139,7 @@ def entries(text):
         if set(tok) <= set(PUNCT):
             skip = False
             if set(tok) & set("<>") and not set(tok) & set("();\n"):
-                if cur and cur[-1] == "\x01":
+                if cur and cur[-1].isdigit():
                     cur.pop()
                 skip = True
                 continue

@@ -213,6 +213,11 @@ VAR = (r"\$(?:(?!(?:PPID|BASHPID)\b)[A-Za-z_]\w*|\d|[@*]|\{(?!(?:PPID|BASHPID)\b
 TARGET = re.compile(rf'[2-9]|[1-9][0-9]+|\$!|%(?:\d+|[+%-])|{VAR}|"{VAR}"')
 
 
+# The reader drops a number before a redirection (`2>&1`), even a spaced one (`kill 0 >f` reads as a bare `kill`): fail
+# closed on a number that is not a pid (0, 1, 01) set before an operator, anywhere in a command that runs `kill`.
+HIDDEN = re.compile(r"(?:^|[\s;&|()])(?![2-9]\s|[1-9][0-9]+\s)\d+\s+(?:[<>]|&>)")
+
+
 def bad_target(args):
     """Whether `kill args` has a target that is not a pid: after its one signal option (`-9`, `-TERM`, `-s TERM`) and
     an optional `--`, every word must be a number from 2, `$!`, `$name`, `${name}`, `%N`, or a double-quoted `"$name"`.
@@ -247,7 +252,7 @@ def kills(cmd, cwd):
                 w = strip(w[1:], True)
         except ValueError:
             continue
-        if w and base(w[0]) == "kill" and bad_target(w[1:]):
+        if w and base(w[0]) == "kill" and (bad_target(w[1:]) or HIDDEN.search(text)):
             return TARGET_TEXT
     return next(filter(None, [kills(s, cwd) for s in shell_strings(text)] + [kills(b, cwd) for b in bodies]), None)
 
