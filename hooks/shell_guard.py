@@ -317,8 +317,10 @@ def file_master(b, args, cwd):
     destination. cp, install, rsync, ln: only the destination (the link, for ln): an existing master, or a folder that is
     a plans folder or already holds a file named like a master being put in."""
     pos = positionals(args)
-    # cp, install, rsync, ln read their sources by name only: unread looks at the options and the destination
-    if unread(args if b not in PUTS or any(map(odd_option, args)) else pos[-1:], cwd):
+    # cp, install, rsync, ln: unread looks at the options and the destination, and at the sources only into a plans folder
+    dest = absolute(cwd, pos[-1]) if pos else cwd
+    into_plans = is_plans(dest) or any("/" + q + "/" in dest + "/" for q in PLANS)
+    if unread(args if b not in PUTS or into_plans or any(map(odd_option, args)) else pos[-1:], cwd):
         return True
     if b == "mv":
         return any(map(is_master, pos[:-1])) or bool(pos) and old_master(pos[-1], cwd)

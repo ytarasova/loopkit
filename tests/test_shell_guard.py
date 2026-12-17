@@ -801,6 +801,16 @@ class MasterGuard(unittest.TestCase):
                   "git restore -s main src ':!src/b'", "cd src && git restore .", "git -C src restore .", "rm -rf build"):
             self.ok(c, cwd=d)
 
+    def test_unread_sources_into_a_plans_folder(self):
+        d = self.folder("docs/plans/m-master.md", "docs/plans/a.md", "template.md", "src/a.py")
+        for c in ("cp /tmp/bk/* docs/plans/", "cp $F docs/plans/", "install /tmp/bk/* docs/plans/", "ln -sf /tmp/bk/* docs/plans/",
+                  "cd docs/plans && cp /tmp/bk/* .", "rsync -a /tmp/bk/* docs/plans/", "ln -sf $F docs/plans/",
+                  "mkdir -p fresh && cd fresh && cp /tmp/t docs/plans/new-master.md"):  # the last: no such folder yet, closed by design
+            self.no(c, cwd=d)
+        for c in ("cp docs/plans/*.md /tmp/bk/", "cp docs/plans/m-master.md /tmp/bk/", "cp template.md docs/plans/new-master.md",
+                  "cp README.md docs/plans/a.md", "cp /tmp/bk/* src/", "cp $F src/"):
+            self.ok(c, cwd=d)
+
     def test_cp_into_a_folder(self):
         M = "docs/plans/2026-01-01-x-master.md"
         holder = self.folder("keep/2026-01-01-x-master.md", "empty/a.txt")
