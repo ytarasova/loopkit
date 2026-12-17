@@ -9,6 +9,7 @@
   pins opus or fable, or a fork in an opus or fable session. A fork that meets the rule is now allowed (0.14.38 refused
   every fork). The no-model rule is unchanged and judged first. Sonnet and haiku dispatches pass with any description. The
   write-goal, orchestrate and supervise skills say the same in plain words.
+
 ## 0.14.39
 
 A `clauses` setting: the constitution clause numbers the kit cites come from settings, so a repo whose constitution numbers its rules differently can take the kit unchanged. Repos that do not set it see no change.
