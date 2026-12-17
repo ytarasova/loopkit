@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+The privacy checker drops redundant matching paths (the letters-only token prefix, the dash-run joining and the whole-token set); the substring scan already yields the same strings. Behaviour unchanged. A new test pins the scan's length and dash bounds with made-up words.
+
+### Upgrading from 0.14.23
+
+Copy `.github/privacy/check.py`.
+
 ## 0.14.23
 
 Pages piece 3: the checker. `check-page.py <slug> [<date>] [--html <file>]` (or `--html <file>` alone) judges a goal's page: it must render and be as current as the progress file. Nothing is published anywhere.
