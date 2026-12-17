@@ -682,7 +682,7 @@ def land_stack_test() -> None:
         real_git = shutil.which("git")
         for name, text in (("git", f'#!/bin/sh\n[ "$1" = fetch ] && echo "$(pwd -P) $*" >> "$SHIM_LOG"\n'
                                    f'[ "$1" = remote ] && [ "$SHIM_HANG" = git ] && exec sleep 30\n'
-                                   f'[ "$1" = diff ] && [ "$SHIM_HANG" = checkpr ] && exec sleep 30\nexec {real_git} "$@"\n'),
+                                   f'case " $* " in *" --verify "*) [ "$SHIM_HANG" = checkpr ] && exec sleep 30;; esac\nexec {real_git} "$@"\n'),
                            ("gh", f'#!/bin/sh\n[ "$SHIM_HANG" = gh ] && exec sleep 30\n'
                                   f'[ "$1 $2" = "pr merge" ] && [ "$SHIM_HANG" = ghwrite ] && exec sleep 30\nexec {gh} "$@"\n')):
             open(os.path.join(shim, name), "w").write(text); os.chmod(os.path.join(shim, name), 0o755)
@@ -713,7 +713,7 @@ def land_stack_test() -> None:
         began = __import__("time").time()
         checked = subprocess.run([sys.executable, os.path.join(HERE, "land-stack.py"), "71", "--run", "--allow-no-checks"], cwd=w,
                                  env={**slow, "LAND_STACK_CALL_SECONDS": "3", "SHIM_HANG": "checkpr"}, capture_output=True, text=True, timeout=40)
-        assert checked.returncode == 1 and "check-pr.py 71 timed out after 15s" in checked.stderr, checked.stderr
+        assert checked.returncode == 1 and "check-pr.py 71 timed out after 15s" in checked.stderr, (checked.returncode, checked.stdout, checked.stderr)
         assert __import__("time").time() - began < 35, "it waited for the hang"
         wrote = subprocess.run([sys.executable, os.path.join(HERE, "land-stack.py"), "72", "--run", "--allow-no-checks"], cwd=w,
                                env={**slow, "SHIM_HANG": "ghwrite"}, capture_output=True, text=True, timeout=40)

@@ -34,15 +34,25 @@ FIELDS = "number,state,baseRefName,headRefName,headRefOid,isCrossRepository,stat
 RED = ("FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE", "STALE", "ERROR")
 
 
-CALL_SECONDS = int(os.environ.get("LAND_STACK_CALL_SECONDS", "120"))  # one limit for every git and gh call
+def _call_seconds() -> int:
+    v = os.environ.get("LAND_STACK_CALL_SECONDS", "120")
+    if v.isascii() and v.isdigit() and int(v) > 0:
+        return int(v)
+    print(f"land-stack: LAND_STACK_CALL_SECONDS={v} is not a positive integer; using 120", file=sys.stderr)
+    return 120
+
+
+CALL_SECONDS = _call_seconds()  # one limit for every git and gh call
+WRITES = (("gh", "pr", "merge"), ("gh", "pr", "edit"), ("git", "push"))
 _fetched = False
 
 
-def run(*cmd: str, seconds: int | None = CALL_SECONDS) -> subprocess.CompletedProcess:
+def run(*cmd: str, seconds: int = CALL_SECONDS) -> subprocess.CompletedProcess:
     try:
         return subprocess.run(cmd, capture_output=True, text=True, timeout=seconds)
     except subprocess.TimeoutExpired:
-        sys.exit(f"land-stack: {' '.join(cmd)} timed out after {seconds}s")
+        effect = "; it may have taken effect: run land-stack again to see" if any(cmd[:len(w)] == w for w in WRITES) else ""
+        sys.exit(f"land-stack: {' '.join(cmd)} timed out after {seconds}s{effect}")
 
 
 def fetch() -> None:
@@ -184,7 +194,7 @@ def check(p: dict, nxt: dict | None, allow_no_checks: bool, method: str, steps: 
                      + (steps or "rebase it onto origin/main from the head it was stacked on, push it with a lease, "
                                  "re-run its assurance, then land it"))
         sys.exit(f"stopped: #{n}'s branch does not hold main: merge main up into it, re-run its assurance, then land it")
-    r = run(sys.executable, os.path.join(HERE, "check-pr.py"), str(n), seconds=None)  # its own git and gh calls are not this tool's
+    r = run(sys.executable, os.path.join(HERE, "check-pr.py"), str(n), seconds=5 * CALL_SECONDS)  # it makes its own git and gh calls
     if r.returncode:
         sys.exit(f"stopped: check-pr.py fails on #{n}:\n{(r.stdout + r.stderr).strip()}")
     others = [q for q in open_prs("--base", p["headRefName"]) if not nxt or q != str(nxt["number"])]

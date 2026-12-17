@@ -2,11 +2,11 @@
 
 ## Unreleased
 
-`land-stack.py` no longer hangs on a stuck git or gh call, and fetches origin once per run.
+Every git and gh call `land-stack.py` makes has a limit (check-pr.py's run: five times that), and it fetches origin once per run.
 
 | Change | Where |
 | --- | --- |
-| Every git and gh call has a 120 second limit (`LAND_STACK_CALL_SECONDS` overrides it); a call past it prints `land-stack: <command> timed out after <n>s` and exits 1. | `skills/write-goal/scripts/land-stack.py` |
+| Every git and gh call has a 120 second limit; check-pr.py's run gets five times that. `LAND_STACK_CALL_SECONDS` overrides it and must be a positive integer: anything else falls back to 120 with one stderr line. A call past the limit prints `land-stack: <command> timed out after <n>s` and exits 1; on a call that writes (`gh pr merge`, `gh pr edit`, `git push`) the line adds `; it may have taken effect: run land-stack again to see` (a re-run is safe). | `skills/write-goal/scripts/land-stack.py` |
 | One `git fetch origin` per run; later reads of `origin/*` in the same run reuse it. | `skills/write-goal/scripts/land-stack.py` |
 
 ## 0.14.50
