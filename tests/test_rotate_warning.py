@@ -102,6 +102,13 @@ class Rotate(unittest.TestCase):
         many = "\n".join(json.dumps({"type": "mode", "n": i}) for i in range(60))
         self.assertEqual(self.run_hook(self.transcript(many, self.ago(10) + "\n")), "")
 
+    def test_scan_limit_boundary(self):
+        def with_timestamp_on(n):
+            book = "\n".join(json.dumps({"type": "mode", "n": i}) for i in range(n - 1))
+            return self.transcript(book, self.ago(10) + "\n")
+        self.assertEqual(self.run_hook(with_timestamp_on(50)), line(4))
+        self.assertEqual(self.run_hook(with_timestamp_on(51)), "")
+
     def test_reads_only_the_head(self):
         path = self.transcript(self.ago(5), "x" * (300 * 1024 * 1024))  # one 300 MB line after the first
         t = time.monotonic()
