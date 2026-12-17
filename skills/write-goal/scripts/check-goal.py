@@ -66,23 +66,23 @@ import config
 check_pr = importlib.import_module("check-pr")  # the file keeps its CLI name
 
 EM_DASH = "\u2014"
-# C8, loopkit main's rule (src/core/plan.ts): a step on opus or fable is a build step unless its title starts with a
-# design word and names no second, build verb.
+# C8, loopkit main's rule (src/core/plan.ts, 48bc006): a step on opus or fable is a build step unless its title starts with a
+# design word and the whole step before `Model:` names no second, build verb.
 STEP_PREFIX = re.compile(r"^(?:(?:fresh-context|whole-\w+|final|ux|security)\s+)*", re.I)
 NOT_BUILD = re.compile(r"^(?:design|review|diagnose|diagnosis|orchestrate)\b", re.I)
-BUILDS = re.compile(r"^\w+\s+(?:fixes|and|then)\b|(?:[,;]|\band\b|\bthen\b)\s*(?:then\s+)?(?:fix(?!es)|build|implement|port)\w*\b", re.I)
+BUILDS = re.compile(r"^\w+\s+fixes\b|(?:[,;:.]|\band\b|\bthen\b)\s*(?:then\s+)?(?:fix(?!es)|build|implement|port)\w*\b", re.I)
 BIG_MODEL = re.compile(r"\bModel:\s*(?:[a-z]+-)?(opus|fable)\b", re.I)
 
 
 def plan_steps(body: str) -> list[tuple[str, str]]:
     """The steps of a plan's Steps section as main's planCheck reads them: a line starting `1.`, `1a.` or `- ` opens a step, the
-    lines after it join it, and only a `#` heading or a whole-line bold label without a colon ends the section."""
+    lines after it join it, and only a `#` heading or a wholly bold line (unless it has `Model:`) ends the section."""
     out: list[list[str]] = []
     inside, cur = False, None
     for i, ln in enumerate(body.split("\n"), 1):
-        h = re.match(r"^#{1,6}\s+(.*?)\s*#*$", ln) or re.match(r"^\*\*([^:]+?)\*\*\s*$", ln)
+        h = re.match(r"^#{1,6}\s+(.*?)\s*#*$", ln) or (None if re.search(r"\bModel:", ln, re.I) else re.match(r"^\*\*(.+?)\*\*\s*$", ln))
         if h:
-            inside, cur = h.group(1).strip().lower() == "steps", None
+            inside, cur = re.fullmatch(r"steps:?", h.group(1).strip(), re.I) is not None, None
         elif inside:
             s = re.match(r"^(?:(\d+[a-z]?)\.|-)\s+(.*)$", ln)
             if s:
@@ -286,7 +286,8 @@ def check(goal: str, master: str, prog: str, cfg: dict, evidence: str = "") -> t
                 plain = line.replace("**", "").replace("`", "")
                 big = BIG_MODEL.search(plain)
                 title = STEP_PREFIX.sub("", re.split(r"[:.]", plain, maxsplit=1)[0].strip(), count=1)  # the step's title, its first words
-                if big and (not NOT_BUILD.match(title) or BUILDS.search(title)):
+                before = STEP_PREFIX.sub("", plain[:big_at.start()] if (big_at := re.search(r"\bModel:", plain, re.I)) else plain, count=1)  # the whole step before its model line
+                if big and (not NOT_BUILD.match(title) or BUILDS.search(before)):
                     fails.append(f'"{head}" step {m} is on {big.group(1).lower()} and names no design, review, diagnosis or orchestration: '
                                  "a step that writes code runs on sonnet, or haiku for mechanical work")
         if ladder and "tracker" in cfg and not re.search(r"^Issue: (?:[A-Z][A-Z0-9]{1,9}-|#)\d+\b[: \t]+\S", master, re.M):

@@ -29,7 +29,7 @@ dispatches each subagent on that model. Code-writing subagents (implement, fix, 
 for mechanical work. Opus or fable is for orchestration, the design written before a build, the diagnosis of a failed gate,
 and reviews; the orchestrator session writes no code itself, review fixes included. `check-goal.py` fails a step on opus or
 fable (from kit 0.14.5) unless its title starts with design, review, diagnose or orchestrate (after fresh-context, whole-*,
-final, ux or security) and names no second build verb; a design word later in the line does not exempt it.
+final, ux or security) and the whole step before its `Model:` names no second build verb; a design word later in the line does not exempt it.
 
 | Model | For | Not for |
 | --- | --- | --- |

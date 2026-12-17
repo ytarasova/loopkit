@@ -688,6 +688,29 @@ def opus_build_test() -> None:
                       "Review and port the check. Model: opus.", "Design and build the adapter. Model: opus.", "Review, then fix the findings. Model: opus.",
                       "Design; implement it. Model: opus.", "Design; build the adapter. Model: opus.", "Review, then port the check. Model: opus."):
             assert said in whole(built), built
+        # every input of main's test/core/plan.test.ts (48bc006, "plan --check reads the whole step"), with main's count of findings;
+        # a step's text goes after "1. ", later steps and bold lines are on their own lines
+        for steps, want in (
+                ("Core: the parser. Model: sonnet.\n2. Adapter and CLI,\n   wired in. Model: opus.\n3a. Docs. Model: fable.", 2),
+                ("Build it.\n**Model:** opus", 1),
+                ("Design and implement the hook. Model: opus.\n2. Review and port the check. Model: opus.\n3. Review of the diff. Model: opus.", 2),
+                ("Review: build the adapter. Model: opus.", 1),
+                ("Review of the diff. Then implement the fixes. Model: opus.", 1),
+                ("Review and approve the PR. Model: opus.\n2. Review the diff, then sign off. Model: opus.", 0),
+                ("Diagnose and report the flake. Model: opus.", 0),
+                ("Build X. Model: sonnet.\n**Gates:**\n2. Build Y. Model: opus.", 0),
+                ("Build X.\n**Model: opus**\n**Gates:**", 1),
+                ("Build X.\n**Model: opus**", 1),
+                ("Build X. Model: sonnet.\n**Note**\n2. Build Y. Model: opus.", 0),
+                ("Review the parser. Then fix it. Model: opus.", 1),
+                ("Review the parser: then fix it. Model: opus.", 1),
+                ("Review the diff. Fix the findings. Model: opus.", 1),  # each separator alone: period, comma, then
+                ("Review the diff, fix the findings. Model: opus.", 1),
+                ("Review the diff then fix the findings. Model: opus.", 1),
+                ("Review the diff. model: opus. Then fix it.", 0),  # the model line is found without regard to case
+                ("Build X.\n**model: opus**\n**Gates:**", 1)):
+            got = sum(said in ln for ln in whole(steps).splitlines())
+            assert got == want, (steps, got, want)
         old = re.sub(r"Kit: [\d.]+\.", "Kit: 0.14.4.", m, count=1)
         assert said not in whole("Build it. Model: opus.", old), "before 0.14.5"
         assert said not in check(), check()
@@ -785,6 +808,14 @@ def parse_and_warning_test() -> None:
         assert said not in whole("Build X. Model: sonnet. Lands: main.\n**Note**\n2. Build Y. Model: opus."), "a bold label ends Steps"
         assert said in check(master=m.replace("**Steps**", "### Steps").replace("filled Proves UC1. Model: sonnet, a specified function.", "Build it. Model: opus."))
         assert said in whole("Core. Model: sonnet. Lands: main.\n3a. Docs. Model: fable.")
+        assert said not in whole("Build X. Model: sonnet. Lands: main.\n**Gates:**\n2. Build Y. Model: opus."), "a bold line with a colon but no Model: ends Steps"
+        build = "filled Proves UC1. Model: sonnet, a specified function."
+        for head, opens in (("**Steps:**", True), ("**STEPS**", True), ("### Steps:", True), ("**Steps for later**", False), ("**Steps and gates**", False)):
+            out = check(master=m.replace("**Steps**", head).replace(build, "Build it. Model: opus."))
+            assert (said in out) == opens, (head, opens)
+        # only the text before `Model:` is read for a second build verb, and the prefix is stripped from it
+        assert said not in whole("Review the diff. Model: opus. Then fix the findings. Lands: main."), "after Model: is not read"
+        assert said in whole("Security review fixes. Model: opus."), "a prefix word before the exempt word"
     for name in os.listdir(HERE):
         if name.endswith(".py"):
             with open(f"{HERE}/{name}") as f:
@@ -907,7 +938,7 @@ def opus_whole_line_test() -> None:
             assert said not in whole(fine), fine
         assert said not in whole("Review the branch, then add notes. Model: opus."), "add is not a build verb of the rule"
         for titled in ("Review the parser. Then fix it. Model: opus.", "Review the parser: then fix it. Model: opus."):
-            assert said not in whole(titled), titled  # the title ends at the first colon or period, as on main
+            assert said in whole(titled), titled  # the build verb is read in the whole step before Model:, as on main
         assert said in whole("Write a doc. Model: opus. Lands: set x: review of the whole set."), "the Lands reason is no design"
 
 
@@ -922,6 +953,24 @@ def issue_github_test() -> None:
             assert said not in check(master=m.replace(line, good_)), good_
         for bad in ("Issue: #42", "Issue: #x Checkout", "Issue: 42 Checkout", "Issue:#42 Checkout"):
             assert said in check(master=m.replace(line, bad)), bad
+
+
+def plugin_version_check(kit: str) -> None:
+    """config.KIT names the plugin's version; the check is for loopkit's own repo, a repo's copy of the kit has no plugin.json."""
+    path = os.path.join(HERE, "..", "..", "..", ".claude-plugin", "plugin.json")
+    if os.path.exists(path):
+        with open(path) as f:
+            assert json.load(f)["version"] == kit, "config.KIT and plugin.json name different versions"
+
+
+def copy_without_plugin_test() -> None:
+    """A repo's copy of the kit (skills/ with no .claude-plugin beside it) runs the version check without crashing."""
+    with tempfile.TemporaryDirectory() as tmp:
+        shutil.copytree(os.path.dirname(os.path.dirname(HERE)), f"{tmp}/skills", ignore=shutil.ignore_patterns("__pycache__"))
+        assert not os.path.exists(f"{tmp}/.claude-plugin")
+        code = "import sys; sys.path.insert(0, sys.argv[1]); import config, test_goal_kit as k; k.plugin_version_check(config.KIT); print('ok')"
+        out = subprocess.run([sys.executable, "-c", code, f"{tmp}/skills/write-goal/scripts"], capture_output=True, text=True)
+        assert out.stdout.strip() == "ok", out.stderr[-400:]
 
 
 def main() -> None:
@@ -970,8 +1019,7 @@ def main() -> None:
         m = texts["master"]
         kit = importlib.import_module("config").KIT
         assert re.search(rf"^Written .* Kit: {re.escape(kit)}\.", m, re.M), m[:300]
-        with open(os.path.join(HERE, "..", "..", "..", ".claude-plugin", "plugin.json")) as f:
-            assert json.load(f)["version"] == kit, "config.KIT and plugin.json name different versions"
+        plugin_version_check(kit)
         old_kit = m.replace(f" Kit: {kit}.", "", 1)  # a goal started before 0.14: no Kit line
         assert "Kit:" not in old_kit
         assert "G1 has no baseline" in check(master=m.replace("Baseline: 404 at 09:10", "Baseline: unknown"))
@@ -1644,7 +1692,7 @@ def main() -> None:
                     assert not re.search(rf"\b{re.escape(word)}\b", text, re.I), f"{name} names the kit's user ({word})"
     assurance_carry_test()
     land_stack_test()
-    for t in (ladder_goal_test, ladder_lands_test, ladder_landed_test, closed_test, runs_test, opus_build_test, issue_test, file_edit_test,
+    for t in (copy_without_plugin_test, ladder_goal_test,ladder_lands_test, ladder_landed_test, closed_test, runs_test, opus_build_test, issue_test, file_edit_test,
               goal_size_test, goal_warn_test, runner_plumbing_test, closed_markdown_test, test_run_anchor_test, opus_whole_line_test, issue_github_test,
               template_rules_test, parse_and_warning_test):
         t()
