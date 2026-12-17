@@ -1,13 +1,58 @@
 # Changelog
 
-## Unreleased
+<!-- scriv-insert-here -->
 
-`heavy` picks its lock per repo, so no session has to remember `HEAVY_LOCK`.
+## 0.14.68
+
+| `release.py <pr>` drops the "head must contain origin/main" refusal. It requires GitHub to call the PR `MERGEABLE` (`UNKNOWN` is asked again a few times, bounded) and its checks green on the unchanged head, then squashes pinned to that head. Main's CI on the combined tree, in the release workflow, is the batch check; a red main means reverting the PR at fault. | `scripts/release.py` |
+| The release workflow installs `uv` (`astral-sh/setup-uv`, pinned by sha) for the version step. Its `publish` job, with `statuses: write` for that job only, posts a `release/checks` commit status on the version commit linking the run (the called `ci.yml`'s check runs attach to the squash commit); a failed post fails the job. | `.github/workflows/release.yml` |
+| `changelog.d/*.md` counts as not-code, like `CHANGELOG.md`, so a docs-only PR with a fragment can still claim R0. | `.claude/loopkit.json` |
+| `CHANGELOG.md` gets a `<!-- scriv-end-here -->` line above `## Earlier` (scriv refuses the file without it); `collect` runs with `--no-add --no-edit`; the pinned scriv runs under `uvx --exclude-newer`, so its dependencies cannot move. The workflow's version step runs `release.py --post-merge version --no-push` with no write token (`persist-credentials: false`); a separate step with the token runs `--post-merge push --sha S`. README: "A red main after a version commit" | `CHANGELOG.md`, `scripts/release.py`, `.github/workflows/release.yml`, `README.md` |
+| The Releasing section says all of this; the tests run the real `scriv` for fragments, a mix with `## Unreleased`, two PRs squashed back to back, a head behind main, a conflicting PR and the diff self-check. | `README.md`, `tests/test_release.py` |
+
+### Upgrading from 0.14.67
+
+Write your change note as `changelog.d/<branch>.md` (`uvx scriv==1.8.2 create`, or by hand) instead of under `## Unreleased`. The `release` workflow runs `uvx`; the runner gets it from `setup-uv`. Keep the `<!-- scriv-insert-here -->` line under the title of `CHANGELOG.md`.
+## 0.14.67
+
+A copy of the kit vendored at any depth (for example under a vendor/ folder) runs its copy test.
 
 | Change | Where |
 | --- | --- |
-| `lock=<name>` on a `[repo <path>]` header of the default base's checks file (beside `cap=`, either order) gives that repo its own lock: slots, queue, log and checks (so caps) are `<dir of the default base>/<name>.*`. `HEAVY_LOCK` still wins; a name that is not a plain file name is ignored with one stderr line. | `bin/heavy`, `README.md`, `tests/test_heavy.py` |
-| The heavy guard ignores a trailing `lock=<name>` like `cap=<n>`. | `hooks/heavy_guard.py`, `tests/test_heavy_guard.py` |
+| The copy test copies the kit's own folder and imports from its `scripts`, so it no longer assumes the folder is named `write-goal` and sits one level under the copied folder. | `skills/write-goal/scripts/test_goal_kit.py` |
+
+### Upgrading from 0.14.66
+
+Nothing to change. A repo with its own copy of the kit copies test_goal_kit.py again.
+## 0.14.66
+
+The guards refuse a command too long to read instead of reading it slowly.
+
+| Change | Where |
+| --- | --- |
+| `hooks/heavy_guard.py`: a Bash command over 64 KB (UTF-8 bytes; the longest in a day of sessions was 26 KB), or with more than 100 `<<` (heredocs and here-strings), is refused unread with "command too long for the guard to read: split it", at L0 to L3 in the shell guard and the heavy guard and at L2 and L3 in the page gate; both checks run first, in constant time. With no level the heavy guard judges only the first 64 KB and lets the rest through (also when the cut leaves a heredoc open, or the text holds more than 100 `<<`). Reading a command is quadratic in its shell keywords and its here-strings: a 276 KB command of repeated `while` took 4.7 s in the shell guard, and `bash<<<b ` repeated 1,800 times (16 KB) took 14 s, past a hook's timeout, which lets the command run. A command whose `<<` count times its size is over 256 KB (4 here-strings at 64 KB, 100 at 2.6 KB) is refused too, and nested `find -exec` is read in linear time (30 of them took over a minute). Worst plain input at the cap (`{ xargs `): measured 2.8-3.4 s CPU in shell_guard; a test checks that CPU at 64 KB is under 4.5 times the CPU at 32 KB, so a machine's speed cancels out. | `hooks/heavy_guard.py`, `hooks/shell_guard.py`, `hooks/page_gate.py`, `tests/test_shell_guard.py`, `tests/test_heavy_guard.py`, `tests/test_page_gate.py` |
+
+### Upgrading from 0.14.65
+
+Nothing to change. A command over 64 KB must be split.
+
+## 0.14.65
+
+heavy's own stderr lines can no longer kill it when the reader is gone (a closed pipe left the slot held by a dead process).
+## 0.14.64
+
+Each merge reports its risk level, its target time and the actual time, so evidence is balanced against delivery speed.
+
+| Change | Where |
+| --- | --- |
+| `progress.py <slug> dispatch <plan>.<step>` stamps the Log with `dispatched Plan <plan> step <step>` when a step starts (per step, never per goal). | `skills/write-goal/scripts/progress.py` |
+| `report finish <n> --step <plan>.<step> "<text>"` ends the finish line with `level R<n>, target <t>m, actual <a>m`: the level from the step's `Risk:` line (check-goal's parser, now shared as `step_risk`), targets R0 15m, R1 45m, R2 120m as the named constant `TARGETS`, the actual from the step's latest dispatch stamp to the merge stamp. No stamp reads `actual unknown (no dispatch stamp)`, never a guess; past the target the line adds `over target`. | `skills/write-goal/scripts/progress.py`, `skills/write-goal/scripts/check-goal.py` |
+| The progress template and the write-goal skill describe the two. | `skills/write-goal/templates/progress.md`, `skills/write-goal/SKILL.md` |
+| A test for each level, within target, over target and no dispatch stamp. | `skills/write-goal/scripts/test_goal_kit.py` |
+
+### Upgrading from 0.14.63
+
+Nothing to change. Dispatch each step with `progress.py <slug> dispatch <plan>.<step>` and finish it with `--step`; a finish without `--step` reads as before.
 
 ## 0.14.63
 
@@ -1202,6 +1247,7 @@ repo may ship, create `.claude/loopkit/lessons.md` (move any repo-specific
 lessons into it), and refill `.claude/loopkit/goal.md` from the new template.
 A running goal needs nothing.
 
+<!-- scriv-end-here -->
 ## Earlier
 
 Upgrading from 0.9: every deliverable (a PR, a body file, a goal's

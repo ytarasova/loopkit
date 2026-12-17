@@ -583,22 +583,78 @@ class Guard(unittest.TestCase):
         self.allowed("eval " * 49 + "echo x", LEVEL)
         self.assertEqual(self.refused("eval " * 49 + "pkill x", LEVEL), KILL)
 
-    # the reader is linear
-    def test_a_280_kb_command_is_judged_in_under_a_second(self):
+    # a command over MAX_BYTES is refused unread (the reader is quadratic in shell keywords); one at the cap is read
+    CHILD = ("import sys, time, importlib; sys.path.insert(0, sys.argv[1]); m = importlib.import_module(sys.argv[2]); "
+             "m.level = lambda cwd: {'level': 'L3', 'session': 'x', 'parent': ''}; "
+             "cmds = [eval(e) for e in sys.argv[4].split('|')]; out = []\n"
+             "for cmd in cmds:\n"
+             "    t = time.process_time(); r = m.judge(cmd, sys.argv[3]); out.append((time.process_time() - t, r))\n"
+             "print(repr(out))")
+
+    def children(self, *exprs, mod="shell_guard"):
+        """[(CPU seconds, the reason or None)] of `mod`.judge at L3 for each Python expression (the command), in one child."""
+        env = {**os.environ, "HEAVY_LOCK": os.path.join(self.repo, "no-lock")}
+        p = subprocess.run([sys.executable, "-c", self.CHILD, os.path.dirname(GUARD), mod, self.repo, "|".join(exprs)],
+                           capture_output=True, text=True, timeout=120, env=env)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        return eval(p.stdout)
+
+    def child(self, expr, mod="shell_guard"):
+        return self.children(expr, mod=mod)[0]
+
+    LONG = "command too long for the guard to read: split it"
+    CAP = 64 * 1024
+
+    @staticmethod
+    def rep(unit, n):
+        return f"({unit!r} * {n})[:{n}]"  # unit repeated to n bytes
+
+    def test_a_command_over_the_cap_is_refused_at_once(self):
+        took, reason = self.child(self.rep("while ", self.CAP + 1))
+        self.assertEqual(reason, self.LONG)
+        self.assertLess(took, 0.05, f"refusal took {took:.2f}s")
+
+    def test_reading_at_the_cap_is_no_worse_than_quadratic(self):
+        # a RATIO, not a bound: CPU at 64 KB over CPU at 32 KB (4 for a quadratic reader), so a machine's speed cancels out.
+        # Measured worst on the dev laptop (`{ xargs `): 2.8-3.4 s CPU at the cap.
+        for unit in ("xargs ", "{ xargs ", "eval ", "$("):
+            (t32, _), (t64, _) = self.children(self.rep(unit, self.CAP // 2), self.rep(unit, self.CAP))
+            self.assertLess(t64 / max(t32, 0.001), 4.5, f"{unit!r}: {t32:.2f}s at 32 KB, {t64:.2f}s at 64 KB")
+
+    def test_more_than_100_heredoc_openers_are_refused_at_once_and_100_are_read(self):
+        took, reason = self.child("'bash<<<b ' * 101")
+        self.assertEqual(reason, self.LONG)
+        self.assertLess(took, 0.05, f"refusal took {took:.2f}s")
+        self.assertNotEqual(self.child("'cat <<<x; ' * 100")[1], self.LONG)  # 100 at 1 KB are read
+
+    def test_here_strings_after_a_long_line_are_refused_by_count_times_size(self):
+        for expr in ("'if ' * 15000 + 'bash<<<b ' * 100", self.rep("{ xargs ", self.CAP - 900) + " + 'bash<<<b ' * 100",
+                     "'x ' * 30000 + 'bash<<<b ' * 5"):
+            took, reason = self.child(expr)
+            self.assertEqual(reason, self.LONG, expr)
+            self.assertLess(took, 0.05, f"{expr[:30]}: refusal took {took:.3f}s")
+        self.assertNotEqual(self.child("'echo a; ' * 100 + 'cat <<<x; ' * 100")[1], self.LONG)  # 100 at 1.8 KB are read
+
+    def test_nested_find_exec_is_not_exponential_in_each_hook(self):
+        for mod in ("shell_guard", "heavy_guard", "page_gate"):
+            took, _ = self.child("'find -exec ' * 30", mod)
+            self.assertLess(took, 0.5, f"{mod}: 30 nested find -exec took {took:.2f}s")
+
+    def test_a_multibyte_command_over_the_cap_in_bytes_is_refused(self):
+        self.assertEqual(self.child("'\\u00e9' * 33000")[1], self.LONG)  # 66,000 bytes, 33,000 characters
+
+    def test_a_long_command_is_read_when_there_is_no_level(self):
         sys.dont_write_bytecode = True
         sys.path.insert(0, os.path.dirname(GUARD))
         import shell_guard
-        big = "echo a; " * 35000 + "cat <<'EOF'\nbody\nEOF\n"
-        self.assertGreater(len(big), 280000)
+        big = "echo a; " * 35000
+        self.assertGreater(len(big), 200000)
         real = shell_guard.level
-        shell_guard.level = lambda cwd: {"level": "L3", "session": "x", "parent": ""}
+        shell_guard.level = lambda cwd: None
         try:
-            t = time.process_time()  # CPU time: a loaded machine must not fail it
             self.assertIsNone(shell_guard.judge(big, self.repo))
-            took = time.process_time() - t
         finally:
             shell_guard.level = real
-        self.assertLess(took, 1.0, f"judge took {took:.2f}s")
 
     def test_arith_budget_100_spans_cannot_hide_a_write(self):
         # through the hook (JSON on stdin): 100 arithmetic spans, then a real `(( ))` whose `#` would cut off `> f`

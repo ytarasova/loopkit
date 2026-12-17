@@ -1025,6 +1025,88 @@ class HeavyTest(unittest.TestCase):
         app, default, kit = self.mapped("lock=kit-heavy.lock cap=1", mapped_checks="")
         self.assertEqual(self.run_default("c", "sleep", "3", cwd=app, HEAVY_KILL_GRACE="1").returncode, 0)
 
+    # --- a gone stderr reader (heavy w cmd 2>&1 | head -1) must not kill heavy: the read end is closed right after the start ---
+
+    def gone_reader(self, *args, **env):
+        w = self.start(*args, **env)
+        w.stderr.close()
+        return w
+
+    def test_a_waiter_whose_stderr_reader_is_gone_still_runs_its_check(self):
+        h = self.start("h", "sleep", "2", HEAVY_SLOTS="1")
+        self.until(lambda: self.owned())
+        mark = self.dir / "ran"
+        w = self.gone_reader("w", "touch", str(mark), HEAVY_SLOTS="1")
+        self.assertEqual(w.wait(timeout=CEILING), 0)
+        self.assertTrue(mark.exists())
+        self.assertEqual(h.wait(timeout=CEILING), 0)
+        self.assertFalse(self.held().exists())
+        self.assertEqual(self.queue(), [])
+        self.assertEqual(len([ln for ln in self.logs() if ln.startswith("w\t")]), 1)
+
+    def test_a_capped_check_whose_stderr_reader_is_gone_frees_its_slot(self):
+        w = self.gone_reader("w", "sleep", "30", HEAVY_SLOTS="1", HEAVY_MAX_HOLD="1", HEAVY_KILL_GRACE="1")
+        self.assertEqual(w.wait(timeout=CEILING), 124)
+        self.assertFalse(self.held().exists())
+        self.assertFalse(Path(self.lock).exists())
+        lines = self.logs()
+        self.assertEqual(len(lines), 1)
+        self.assertIn("\tcap-kill\t", lines[0])
+
+    def test_a_stale_takeover_whose_stderr_reader_is_gone_still_takes_the_slot(self):
+        Path(self.lock).mkdir()
+        self.held().write_text(f"old {DEAD} 2020-01-01T00:00:00Z make x\n")
+        w = self.gone_reader("w", "true", HEAVY_SLOTS="1")
+        self.assertEqual(w.wait(timeout=CEILING), 0)
+        self.assertFalse(Path(self.lock).exists())
+        self.assertEqual(self.queue(), [])
+        self.assertEqual(len(self.logs()), 1)
+
+    def test_the_real_head_1_pipe_form_over_a_stale_slot_exits_0_and_frees_the_slot(self):
+        # head leaves after the waiting line; the stale-takeover line that follows then meets a closed pipe
+        Path(self.lock).mkdir()
+        self.held().write_text(f"old {DEAD} 2020-01-01T00:00:00Z make x\n")
+        r = self.sh(["bash", "-c", f'bash "{HEAVY}" w true 2>&1 | head -1; echo "rc=${{PIPESTATUS[0]}}"'], env=self.env(HEAVY_SLOTS="1"))
+        self.assertEqual(r.stdout.splitlines()[-1], "rc=0")
+        self.assertIn("waiting, place 1", r.stdout)
+        self.assertFalse(Path(self.lock).exists())
+
+    def test_a_check_killed_by_a_signal_with_the_reader_gone_does_not_sigpipe_heavy(self):
+        # bash itself prints a job report ("Abort trap: 6") to stderr when the check dies of a signal; a closed pipe must not kill heavy
+        for _ in range(5):
+            w = self.gone_reader("w", "bash", "-c", "kill -ABRT $$", HEAVY_SLOTS="1")
+            self.assertEqual(w.wait(timeout=CEILING), 134)  # 128 + ABRT, not 141 (SIGPIPE)
+            self.assertFalse(self.held().exists())
+            self.assertFalse(Path(self.lock).exists())
+        self.assertEqual(len(self.logs()), 5)
+
+    PROBE = "yes | head -1 >/dev/null; echo ${PIPESTATUS[0]}"  # 141 = yes died of SIGPIPE; 1 = it inherited an ignore
+
+    def test_the_check_keeps_the_default_sigpipe(self):
+        # heavy ignores SIGPIPE for itself only: the check prints its own disposition, never head's output
+        r = self.run_heavy("w", "timeout", "10", "bash", "-c", self.PROBE, HEAVY_SLOTS="1", timeout=30)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stdout, "141\n")
+
+    def test_the_guard_catches_a_heavy_started_with_sigpipe_ignored(self):
+        wrapper = self.dir / "ignoring-heavy"
+        wrapper.write_text(f"trap '' PIPE\nexec bash \"{HEAVY}\" \"$@\"\n")
+        r = self.sh(["bash", str(wrapper), "w", "timeout", "10", "bash", "-c", self.PROBE], env=self.env(HEAVY_SLOTS="1"), timeout=30)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertNotEqual(r.stdout, "141\n")
+
+    def test_a_cap_line_with_the_reader_gone_does_not_leak_onto_stdout(self):
+        # bash 3.2: once SIGPIPE is ignored, a say whose reader is gone keeps its text and flushes it to stdout at exit
+        w = self.gone_reader("w", "sleep", "5", HEAVY_SLOTS="1", HEAVY_MAX_HOLD="1", HEAVY_KILL_GRACE="1")
+        self.assertEqual(w.wait(timeout=CEILING), 124)
+        self.assertNotIn("stopped after", w.stdout.read())
+
+    def test_a_cap_line_with_a_live_reader_still_reaches_stderr(self):
+        w = self.start("w", "sleep", "5", HEAVY_SLOTS="1", HEAVY_MAX_HOLD="1", HEAVY_KILL_GRACE="1")
+        self.assertEqual(w.wait(timeout=CEILING), 124)
+        self.assertIn("stopped after", w.stderr.read())
+        self.assertNotIn("stopped after", w.stdout.read())
+
     def test_reference_waiter_first_then_kit_waiter(self):
         self.cross(REFERENCE, HEAVY)
 
