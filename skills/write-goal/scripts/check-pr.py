@@ -8,7 +8,7 @@ whole enclosing function; never the @@ header, and the +/-/space prefix is strip
 `risk_r2_diff` regex; a change to `.claude/loopkit.json` (the repo's own settings) is R2, built in (skipped for R1 with no lists when the changed names cannot be read); R0 also
 above 50 changed lines, or when a changed file is not matched by `not_code` (nor under plans_dir): R0 is text and docs
 only. R0 needs no mutation result and
-one Review line; R1 may write "mutation: not-applicable, <why>"; R2's Review names opus or fable. The diff is HEAD against
+one Review line; R1 may write "mutation: not-applicable, <why>"; R2's Review names opus. The diff is HEAD against
 --base (origin/main) for a body file, or the PR's head against its base, fetched; unreadable, it fails (R1 with no lists only skips the settings check).
 
 --ready, on a PR, before it is marked ready or put to anyone for review: it also fails while the PR conflicts with
@@ -453,10 +453,10 @@ def problems(body: str, files: list[str], surfaces: dict[str, list[str]], checks
     else:
         out += [f"{review_name} has no line for {what} with its result" for what, pat in lay["review_lines"].items()
                 if not re.search(rf"^[^\w\n]*{pat}\b[^\w\n]*\w", review, re.M | re.I)]
-        if risk == "R2" and not re.search(r"\b(?:opus|fable)\b", review, re.I):
-            out.append(f"an R2 change needs a {review_name} line naming opus or fable, the model that reviewed it")
+        if risk == "R2" and not re.search(r"\bopus\b", review, re.I):
+            out.append(f"an R2 change needs a {review_name} line naming opus, the model that reviewed it")
         own = re.search(rf"^[^\w\n]*{lay['own_review']}\b[^\n]*", review, re.M | re.I)
-        if own and not re.search(r"\b(?:haiku|sonnet|opus|fable)\b", own.group(0), re.I):
+        if own and not re.search(r"\b(?:haiku|sonnet|opus)\b", own.group(0), re.I):
             what = "Self-review" if lay["own_review"] == PR_BODY["own_review"] else re.search(lay["own_review"], own.group(0), re.I).group(0).capitalize()
             out.append(f'the {what} line names no model: say which ran it, in a context that did not write the change ("{what}, by a fresh opus context: ...")')
         if step:  # a task's own evidence: the owner's reader judged it as the owner would (write-goal/owner-reader.md)
@@ -464,7 +464,7 @@ def problems(body: str, files: list[str], surfaces: dict[str, list[str]], checks
             if not read:
                 out.append('a step\'s evidence needs an "Owner read, by a fresh <model> context: <result>" line in ' + review_name + " "
                            "(write-goal/owner-reader.md)")
-            elif not re.search(r"\b(?:haiku|sonnet|opus|fable)\b", read.group(0), re.I):
+            elif not re.search(r"\b(?:haiku|sonnet|opus)\b", read.group(0), re.I):
                 out.append('the Owner read line names no model: say which fresh context read it ("Owner read, by a fresh sonnet context: ...")')
     if deliverable:
         out += notes_and_guide(body, files, lay)

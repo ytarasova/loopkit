@@ -94,9 +94,10 @@ done, the worktree is yours to remove (job 6).
    prompts; never start one another way. Every subagent prompt carries the rule: files are read and changed with the
    Read, Edit and Write tools only, never `sed -i`, python or node file writes, heredocs, `>`, `>>` or `tee` into files
    (Bash runs programs), and the rule that it reports in its final report and messages no other session. Add the host's rule
-   for heavy checks, if it has one. Every subagent dispatch names its model: builds use sonnet (haiku when mechanical);
-   an opus dispatch's description starts with review, design, diagnose, research, audit or verify; a fork runs on the
-   session's model, so never fork to build.
+   for heavy checks, if it has one. Every subagent dispatch names its model: every type names one, Explore, Plan and
+   general-purpose included, and only opus, sonnet or haiku are allowed: builds and reads use sonnet (haiku when
+   mechanical); an opus dispatch's description starts with review, design, diagnose, research, audit or verify; a fork
+   can't name its model and is refused, so never fork.
    Put this in each L3's brief and hold it to it at each sweep: the L3 fans its independent chunks out to sonnet
    builder subagents, 3 to 6 at once while chunks wait, never above `max_parallel` (default 5; raise it in
    `.claude/loopkit.json` for 6), within the host's heavy-check lock and memory. Each lane has its own worktree and
@@ -118,8 +119,7 @@ done, the worktree is yours to remove (job 6).
    with one sentence of context, your recommendation, and what happens until they answer. Check the owner has not
    already answered on the L3's screen first. Record your own reports the same way, in your own goal's progress file, if
    you run one.
-8. At each sweep run `check-goal.py <slug>` on each goal: it also catches a stamp that lags and a build step on opus or
-   fable. Nudge the L3 whose file lags.
+8. At each sweep run `check-goal.py <slug>` on each goal: it also catches a stamp that lags and a build step on opus. Nudge the L3 whose file lags.
 9. A write to the issue tracker (a new issue, a state, a label, an assignee, a parent, a date, a comment) goes to L0
    with SendMessage (yours, and any your L3s hand you; never through the L1), with what, which issue, why and its source;
    L0 checks it against the tracker's rules and makes it or says why not. Reading needs no hand-off.
@@ -133,7 +133,7 @@ done, the worktree is yours to remove (job 6).
 Each step and PR carries `Risk: R<n> because <reason>` (write-goal, Risk levels and run rules). You may raise a step's
 level, never lower it; the owner sets any depth. After 2 review rounds on a PR the reviewer splits blockers from
 follow-ups: you decide what blocks, and the follow-ups become issues. Hold your L3s to one lock trip per change, no
-stacked PRs, and opus or fable only for R2 and design.
+stacked PRs, and opus only for R2 and design.
 
 ## Never
 

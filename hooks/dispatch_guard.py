@@ -1,29 +1,25 @@
 #!/usr/bin/env python3
-"""loopkit dispatch guard: a PreToolUse hook (Agent, and Task on older builds): an opus session names its subagents' models,
-and a dispatch on opus says what it is for.
+"""loopkit dispatch guard: a PreToolUse hook (Agent, and Task on older builds): in a level session every dispatch names its
+model, the model is opus, sonnet or haiku, and a dispatch on opus says what it is for.
 
-Reads the hook JSON on stdin. In an L2 or L3 session (see level.py; main thread or subagent) whose own model is opus or
-fable, it refuses (exit 0 + a deny JSON on stdout) an Agent call that names no model, so a dispatch never inherits opus by
-default. Whatever the session's model, a dispatch ON OPUS or fable (an explicit `tool_input.model` of opus or fable, an
-unnamed one whose type's agent file pins opus or fable, or a fork in an opus or fable session) is refused unless its
-`tool_input.description` starts with review, design, diagnose, research, audit or verify (first word, case-insensitive,
-leading punctuation stripped). The prompt is never read.
-  session model    the last real (not `<synthetic>`) assistant `message.model` in the tail of `transcript_path` (200 KB,
-                   doubled up to 4 MB while it holds none); for a subagent's call (`agent_id`), its own transcript
-                   `<transcript_path without .jsonl>/subagents/agent-<id>.jsonl` when that file exists. Unknown or not
-                   opus or fable: allowed.
-  named            `tool_input.model` is set (any model: a deliberate choice), or, when it is empty, the agent definition's
-                   frontmatter `model:` is set and is not `inherit`, read by FILE name (`<type>.md`, not the frontmatter
-                   `name:`) from the first file found of `<repo>/.claude/agents/`, `~/.claude/agents/`, and for
-                   `plugin:name` the newest `~/.claude/plugins/cache/*/<plugin>/*/agents/<name>.md`; or the type has no
-                   pin and `CLAUDE_CODE_SUBAGENT_MODEL` is set to something other than `inherit`, opus or fable; or
-                   `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1` with that variable naming sonnet or haiku (any non-fork call).
-                   An `inherit` pin wins over the variable, unless it is forced.
-  exempt types     Explore, Plan, claude-code-guide, web-fetch and statusline-setup are allowed by design (read-only
-                   helpers; Plan and Explore may run on opus).
-  fork             `subagent_type: "fork"` runs on the session's model whatever it names: in an opus or fable session it
-                   is on opus, so it needs a description of the six words; in any other session it is allowed.
-L0, L1, no level, and any error (one line on stderr) are allowed. Writes nothing, not even a .pyc.
+Reads the hook JSON on stdin. In a level session (L0 to L3, see level.py; main thread or subagent), whatever the session's
+model, it refuses (exit 0 + a deny JSON on stdout):
+  0. a fork (below);
+  1. an Agent call that names no model, of any type (Explore, Plan, claude-code-guide, web-fetch, statusline-setup and
+     general-purpose included): pick sonnet or haiku for reads and builds, opus only for real design or review;
+  2. an effective model that is not opus, sonnet or haiku: "the owner allows opus, sonnet and haiku only; name one of them";
+  3. a dispatch on opus without a `tool_input.description` that starts with review, design, diagnose, research, audit or
+     verify (first word, case-insensitive, leading punctuation stripped). The prompt is never read.
+  effective model  the first of: `CLAUDE_CODE_SUBAGENT_MODEL` when `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1` ;
+                   `tool_input.model`; the agent definition's frontmatter `model:` (not `inherit`), read by FILE name
+                   (`<type>.md`, not the frontmatter `name:`) from the first file found of `<repo>/.claude/agents/`,
+                   `~/.claude/agents/`, and for `plugin:name` the newest `~/.claude/plugins/cache/*/<plugin>/*/agents/<name>.md`;
+                   `CLAUDE_CODE_SUBAGENT_MODEL` (not `inherit`; an `inherit` pin wins over it). Each of these counts as
+                   naming the model. A model is allowed when it is an alias (opus, sonnet, haiku) or claude-(opus|sonnet|haiku)-...,
+                   a dated id included, in any case.
+  fork             `subagent_type: "fork"` (any case) can't name a model: refused at every level with a level file, with
+                   "a fork can't name its model; dispatch a named subagent type with model set".
+No level (the owner's own sessions) and any error (one line on stderr) are allowed. Writes nothing, not even a .pyc.
 """
 
 import sys
@@ -39,10 +35,14 @@ import subprocess  # noqa: E402
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from level import GIT_SECONDS, level  # noqa: E402
 
-EXEMPT = ("explore", "plan", "claude-code-guide", "web-fetch", "statusline-setup")  # compared in lower case
-OPUSLIKE = re.compile(r"opus|fable", re.I)
+MODEL = r"(?:opus|sonnet|haiku|claude-(?:opus|sonnet|haiku)-[\w.-]+)(?:\[\w+\])?"  # an alias, or a full id (dated too)
+ALLOWED = re.compile(MODEL, re.I)
+OPUS = re.compile(r"(?:claude-)?opus\b", re.I)
 TAIL, CAP = 200_000, 4_000_000
-DENY = "name the model: model: \"sonnet\" for a build, \"opus\" for review, design or diagnosis"
+DENY = ('name the model: add model: "sonnet" or "haiku" (reads, builds), or model: "opus" with a description starting '
+        "Review/Design/Diagnose/Research/Audit/Verify")
+FORKED = "a fork can't name its model; dispatch a named subagent type with model set"
+NOT_ALLOWED = "the owner allows opus, sonnet and haiku only; name one of them"
 OPUS_WORDS = ("review", "design", "diagnose", "diagnosis", "research", "audit", "verify")
 DESC = ("start the description with review/design/diagnose/research/audit/verify, or use model: \"sonnet\" for a build "
         "(e.g. \"Review: owner read of <goal>\", \"Verify: UX walk of <flow>\")")
@@ -114,37 +114,37 @@ def described(ti):
     return bool(m) and m.group(1).lower() in OPUS_WORDS
 
 
+def effective(data, kind, cwd):
+    """The model the call runs on, or None when it names none: explicit, agent pin, env var.
+    CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1 puts the call on the env var, as Claude Code does."""
+    model = data["tool_input"].get("model")
+    env = os.environ.get("CLAUDE_CODE_SUBAGENT_MODEL", "")
+    pin = pinned(kind, cwd)
+    if os.environ.get("CLAUDE_CODE_SUBAGENT_MODEL_FORCE") == "1" and env.lower() not in ("", "inherit"):
+        return env
+    if model and isinstance(model, str):  # any other value counts as none
+        return model
+    if pin not in ("", "inherit"):
+        return pin
+    if pin == "" and env.lower() not in ("", "inherit"):  # an `inherit` pin wins over the variable
+        return env
+    return None
+
+
 def judge(data):
     """The refusal reason for an Agent call, or None."""
     ti = data["tool_input"]
     kind, cwd = str(ti.get("subagent_type") or ""), data.get("cwd") or os.getcwd()
-    fork, model = kind.lower() == "fork", ti.get("model")
-    if kind.lower() in EXEMPT:
+    if not level(cwd):  # L0 to L3 are judged alike; no level (the owner's own sessions) is untouched
         return None
-    lv = level(cwd)
-    if not lv or lv["level"] not in ("L2", "L3"):
-        return None
-    env_var = os.environ.get("CLAUDE_CODE_SUBAGENT_MODEL", "")
-    forced = not fork and os.environ.get("CLAUDE_CODE_SUBAGENT_MODEL_FORCE") == "1" and bool(OPUSLIKE.search(env_var))
-    if model and isinstance(model, str) and not fork:  # a fork ignores its model; any other value counts as none
-        return DESC if (forced or OPUSLIKE.search(model)) and not described(ti) else None
-    path, aid = data.get("transcript_path"), str(data.get("agent_id") or "")
-    if re.fullmatch(r"[\w-]+", aid) and isinstance(path, str):  # a subagent: its own transcript beside the parent's
-        own = os.path.join(os.path.splitext(path)[0], "subagents", f"agent-{aid}.jsonl")
-        path = own if os.path.exists(own) else path
-    opus = bool(OPUSLIKE.search(session_model(path) or ""))
-    if fork:  # runs on the session's model
-        return DESC if opus and not described(ti) else None
-    env, pin = env_var, pinned(kind, cwd)
-    if os.environ.get("CLAUDE_CODE_SUBAGENT_MODEL_FORCE") == "1" and re.search(r"sonnet|haiku", env, re.I):
-        return None  # the variable forces every subagent's model
-    if pin not in ("", "inherit"):  # a pin wins over the variable, and `inherit` is a pin
-        return DESC if (forced or OPUSLIKE.search(pin)) and not described(ti) else None
-    if not opus and (forced or (pin == "" and OPUSLIKE.search(env))):  # the variable puts it on opus; an opus session
-        return None if described(ti) else DESC  # is judged by the no-model rule below
-    if not opus or (pin == "" and env.lower() not in ("", "inherit") and not OPUSLIKE.search(env)):
-        return None
-    return DENY
+    if kind.lower() == "fork":  # it runs on the session's model and cannot name one
+        return FORKED
+    eff = effective(data, kind, cwd)
+    if eff is None:
+        return DENY
+    if not ALLOWED.fullmatch(eff.strip()):
+        return NOT_ALLOWED
+    return DESC if OPUS.match(eff.strip()) and not described(ti) else None
 
 
 def main():
