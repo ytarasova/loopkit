@@ -93,7 +93,8 @@ The plan 3 design file is the base. Where this plan differs, this plan rules (ea
    path is decided in iteration 2), so it is a top-level `heavy` key in `.loopkit/blueprint.json`:
    `{ "heavy": { "slots": 2, "checks": [ { "name": "pre-queue", "run": "make pre-queue" }, ... ] } }`, where `run` is
    a command prefix matched against each part of a Bash command. It is read from the blueprint in use (the accepted
-   one, so a change cannot drop a heavy check to dodge the lock); with none accepted, the working file. The mod's guard
+   one, so a change cannot drop a heavy check to dodge the lock; else the base's, as core `used` gives it); with
+   neither, the working file. The mod's guard
    (beside design 9): any session, `Bash` whose command runs a named check not under `loopkit heavy` is refused with
    the command to use; a repo naming none is untouched. Ark reads it when it moves to main's line.
 

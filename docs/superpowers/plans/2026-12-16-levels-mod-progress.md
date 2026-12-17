@@ -129,3 +129,8 @@ loopkit work item (`levels-mod`, session kit-levels-mod, parent loopkit-orchestr
 - 2026-12-17 00:10 UTC: step 7 CLI built (72fa88c, sonnet): heavy tests 8 pass (two hold, third waits; dead pid taken
   over; SIGTERM releases, 143; exit 7 passes; status; slot count; bad name), typecheck clean, validate passed; check one
   known 5 s timeout (passes alone). PR #54 opened (CLI part; the guard is a second PR after step 3); review dispatched.
+- 2026-12-17 00:13 UTC: PR #54 review NOT CLEAN: a worktree name with a space shifts the owner pid (a dead holder then
+  blocks 60 min, a live long check can be taken over); blueprint `heavy.slots` unchecked (0 loops forever); nits on
+  release ownership, takeover race, ownerless folder, guard matching holes, the hexagon exemption (heavy.ts moves to
+  src/), missing tests, README order. Sharing slots with the script both ways confirmed by the reviewer. Fixes sent
+  (sonnet). Master plan design 10 wording corrected (accepted, else the base's, else the working file).
