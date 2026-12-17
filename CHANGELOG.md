@@ -2,7 +2,7 @@
 
 ## 0.14.8
 
-Repo skills win: a hook in the plugin (until now skills only). In a repo that has its own `.claude/skills/<name>/SKILL.md`, the plugin's `loopkit:<name>` is refused, as a Skill call and as a typed `/loopkit:<name>`, and the message names the repo's own `<name>` to use. Outside such a repo nothing changes. It treats every session and subagent alike and never reads `LOOPKIT_LEVEL`. No check or kit-version change.
+Repo skills win: a hook in the plugin (until now skills only). In a repo that has its own `.claude/skills/<name>/SKILL.md`, the plugin's `loopkit:<name>` is refused, as a Skill call and as a typed `/loopkit:<name>`, and the message names the repo's own `<name>` to use. Outside such a repo nothing changes. It treats every session and subagent alike and never reads `LOOPKIT_LEVEL`. No check change.
 
 | Change | Where |
 | --- | --- |

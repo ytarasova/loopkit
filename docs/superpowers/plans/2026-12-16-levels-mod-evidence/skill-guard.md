@@ -1,6 +1,6 @@
 # Evidence: repo skills win (hooks/skill_guard.py)
 
-Code commit: see the PR body's Assurance (later commits change only docs).
+Code commit: the PR head named in the PR body's Assurance; the checks listed there ran on that commit.
 
 ## Hook format and the switch (docs read, Claude Code docs)
 

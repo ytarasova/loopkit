@@ -20,7 +20,7 @@ ROOT = None  # the realpath of the temp dir, set by setUpClass
 def isolated(root):
     """The environment with every GIT_* variable and the user's git config out: a repo here is only what the test made."""
     e = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
-    e.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1", HOME=root)
+    e.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1", HOME=root, GIT_CEILING_DIRECTORIES=root)
     return e
 
 
@@ -135,10 +135,13 @@ class Guard(unittest.TestCase):
     def test_switch_off_by_plugin_option(self):
         self.assertAllowed(run(self.skill("loopkit:write-goal"), env={"CLAUDE_PLUGIN_OPTION_REPOSKILLSWIN": "false"}))
 
-    def test_switch_off_by_empty_or_false_option(self):
-        for v in ("", "false"):
-            self.assertAllowed(run(self.skill("loopkit:write-goal"), env={"CLAUDE_PLUGIN_OPTION_REPOSKILLSWIN": v}))
-            self.assertAllowed(run(self.skill("loopkit:write-goal"), env={"LOOPKIT_REPO_SKILLS_WIN": v}))
+    def test_switch_off_by_false_option(self):
+        self.assertAllowed(run(self.skill("loopkit:write-goal"), env={"CLAUDE_PLUGIN_OPTION_REPOSKILLSWIN": "false"}))
+        self.assertAllowed(run(self.skill("loopkit:write-goal"), env={"LOOPKIT_REPO_SKILLS_WIN": "false"}))
+
+    def test_empty_value_does_not_switch_off(self):
+        for var in ("CLAUDE_PLUGIN_OPTION_REPOSKILLSWIN", "LOOPKIT_REPO_SKILLS_WIN"):
+            self.assertDenied(run(self.skill("loopkit:write-goal"), env={var: ""}))
 
     def test_skill_with_arguments_refused(self):
         self.assertDenied(run(self.skill("loopkit:write-goal foo bar")))

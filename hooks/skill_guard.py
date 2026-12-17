@@ -17,7 +17,7 @@ import re
 import subprocess
 import sys
 
-OFF = {"", "0", "false", "off", "no"}  # set to one of these: off. Unset: on. ("" because how Claude Code exports false is undocumented)
+OFF = {"0", "false", "off", "no"}  # set to one of these: off. Unset or empty: on. (An empty value never switches the guard off)
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*\Z")  # a skill folder name; never a path
 PREFIX = "loopkit:"
 GIT_SECONDS = 10  # a hung git must not hang the session; the timeout fails open
