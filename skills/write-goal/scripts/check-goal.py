@@ -152,7 +152,6 @@ CORE_RULES = {
     "PASS is a claim": "an implementer's PASS is rerun, not trusted",
     "nothing skipped": "each task runs the write-goal sequence in order",
     "the model its step names": "each subagent runs on the model its step names",
-    "§VIII.4": "a choice about what people see or where their data goes is asked, not ruled",
     "progress.py": "times in the progress file come from the clock",
     "after a compaction": "the goal and the progress file are re-read after a compaction",
     "In flight": "a dispatch or unsafe step is recorded before it runs",
@@ -273,7 +272,8 @@ def check(goal: str, master: str, prog: str, cfg: dict, evidence: str = "") -> t
             fails.append(f"goal is {n} characters; /goal refuses over 4,000")
         elif n > 3800:
             warns.append(f"goal is {n} characters; keep it under 3,800 so a revision has room")
-        for needle, rule in {**CORE_RULES, **cfg["goal_rules"]}.items():
+        people = {cfg["clauses"]["people_data"]: "a choice about what people see or where their data goes is asked, not ruled"}
+        for needle, rule in {**CORE_RULES, **people, **cfg["goal_rules"]}.items():
             # Section names are matched as written: "in flight" also means a CI run in progress.
             exact = needle in ("In flight", "Waiting on")
             if needle == "ladder" and not ladder and "stacked prs" in goal.lower():
@@ -563,7 +563,7 @@ def check(goal: str, master: str, prog: str, cfg: dict, evidence: str = "") -> t
         for row in re.findall(r"^\|(?! *(?:When|:?-+:?) *\|)[^\n]*\|[ \t]*$", section_of(psecs, "Owner corrections"), re.M):
             last = row.strip().strip("|").split("|")[-1]
             if not re.search(r"\b[0-9a-f]{7,40}\b|#\d+|https://\S+/pull/\d+|\b(?!(?:UTF|SHA|ISO|RFC|TLS|CVE)-)[A-Z][A-Z0-9]+-\d+\b", last):
-                fails.append(f"owner correction with no kit change: {row.strip()[:60]} (its commit, PR or ticket, §VI.10)")
+                fails.append(f"owner correction with no kit change: {row.strip()[:60]} (its commit, PR or ticket, {cfg['clauses']['owner_correction']})")
         for s in ("Waiting on", "In flight", "What is left", "Owner corrections"):
             if not any(h.startswith(s) for h in psecs):
                 fails.append(f'progress file has no "## {s}" section')

@@ -9,6 +9,19 @@
   pins opus or fable, or a fork in an opus or fable session. A fork that meets the rule is now allowed (0.14.38 refused
   every fork). The no-model rule is unchanged and judged first. Sonnet and haiku dispatches pass with any description. The
   write-goal, orchestrate and supervise skills say the same in plain words.
+## 0.14.39
+
+A `clauses` setting: the constitution clause numbers the kit cites come from settings, so a repo whose constitution numbers its rules differently can take the kit unchanged. Repos that do not set it see no change.
+
+| Change | Where |
+| --- | --- |
+| `clauses` in `.claude/loopkit.json`: `{"<rule name>": "§<clause>"}` over ten stable rule names; a partial map keeps the kit's own number for the rules it leaves out. The defaults, the kit's current numbers, live in one `CLAUSES` dict. `config.py` refuses a non-dict, an unknown name, a non-string value and a value that is not a clause number. | `skills/write-goal/scripts/config.py` |
+| `check-goal.py` requires the mapped number for the people-or-data rule and names the mapped clause in the owner-correction message; `new-goal.py` fills `{{CLAUSE:<name>}}` in the templates, which render as before with the defaults. | `skills/write-goal/scripts/check-goal.py`, `skills/write-goal/scripts/new-goal.py`, `skills/write-goal/templates/` |
+| The adopt skill lists the ten names and says to set `clauses` instead of rewriting the cites. | `skills/adopt/SKILL.md` |
+
+### Upgrading from 0.14.38
+
+Nothing to change. A repo with its own copy of the kit whose constitution numbers these rules differently sets `clauses` instead of editing the cites, and copies `config.py`, `check-goal.py`, `new-goal.py` and the templates.
 
 ## 0.14.38
 
