@@ -111,8 +111,9 @@ class Env:
 class Fake:
     """The runner: real git, canned gh."""
 
-    def __init__(self, env, checks_rc=0, moves=0, ci="success", reject=0, no_checks=False, squash=None, lose_ack=0, tag_race=False, **pr):
+    def __init__(self, env, checks_rc=0, moves=0, ci="success", reject=0, no_checks=False, squash=None, lose_ack=0, tag_race=False, next_go=None, **pr):
         self.env, self.checks_rc, self.moves, self.calls, self.squash = env, checks_rc, moves, [], squash
+        self.next_go = next_go  # the L2 writes the go for the next PR while this release runs
         self.ci, self.reject, self.no_checks, self.pending = ci, reject, no_checks, 1
         self.lose_ack, self.tag_race = lose_ack, tag_race
         self.pr = {"baseRefName": "main", "isCrossRepository": False, "isDraft": False, "state": "OPEN", **pr}
@@ -171,6 +172,8 @@ class Fake:
                 return 0, json.dumps({"name": "deploy", "status": "completed", "conclusion": "failure"})
             return 0, ""
         if what == ["release", "create"]:
+            if self.next_go:
+                put(self.env.work, ".git/loopkit-release-go", self.next_go)
             return 0, ""
         raise AssertionError(f"unexpected {cmd}")
 
@@ -523,6 +526,12 @@ class ReleaseTest(unittest.TestCase):
         self.assertTrue(ok, getattr(self, "err", ""))
         self.assertEqual(len(fake.gh("release", "create")), 1)
         self.assertFalse(os.path.lexists(env.gofile))
+
+    def test_a_go_the_l2_wrote_for_the_next_pr_during_the_run_survives(self):
+        env, _, _, ok = self.go(next_go="8\n")
+        self.assertTrue(ok, getattr(self, "err", ""))
+        with open(env.gofile) as f:
+            self.assertEqual(f.read(), "8\n")
 
     def test_a_run_that_stops_before_the_tag_keeps_the_go(self):
         for kw in ({"ci": "failure"}, {"checks_rc": 1}):

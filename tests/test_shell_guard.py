@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 GUARD = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hooks", "shell_guard.py")
 HOME = tempfile.mkdtemp()
@@ -368,7 +369,8 @@ class Guard(unittest.TestCase):
                   "cat .git/loopkit-release-go; rm .git/loopkit-release-go", "test -s .git/loopkit-release-go",
                   "cd .git && echo 7 > loopkit-release-go", "bash -c 'cp x .git/loopkit-release-go'",
                   "heavy w cp x .git/loopkit-release-go", "echo $(cat .git/loopkit-release-go)",
-                  "git hash-object -w .git/loopkit-release-go"):
+                  "git hash-object -w .git/loopkit-release-go", 'cp x .git/loopkit-release-"go"',
+                  "cp x .git/loopkit-release-g\\o", "cp x .git/loopkit-release-g''o", 'ln -s /tmp/n .git/loopkit-release-g"o"'):
             self.assertEqual(self.refused(c, LEVEL), GO, c)
             self.assertEqual(self.refused(c, LEVEL, extra={"agent_id": "agent-1"}), GO, c)
 
@@ -388,6 +390,19 @@ class Guard(unittest.TestCase):
         self.allowed(c)
         self.allowed("cp x .git/loopkit-release-go")
         self.allowed("rm .git/loopkit-release-go", {"LOOPKIT_LEVEL": "L3"})  # a level with no session is no level
+
+    def test_level_is_read_only_when_needed(self):
+        sys.path.insert(0, os.path.dirname(GUARD))
+        try:
+            import shell_guard
+        finally:
+            sys.path.pop(0)
+        with mock.patch.object(shell_guard, "level", side_effect=AssertionError("level called")):
+            self.assertIsNone(shell_guard.judge("echo hi; ls", self.repo))
+        with mock.patch.object(shell_guard, "level", return_value=None) as lv:
+            shell_guard.judge("cat .git/loopkit-release-go", self.repo)
+            shell_guard.judge("echo x > f", self.repo)
+        self.assertEqual(lv.call_count, 2)
 
     def test_the_release_go_rule_ranks_after_force_and_kill(self):
         self.assertEqual(self.refused("cp x .git/loopkit-release-go && git push -f", LEVEL), FORCE)
