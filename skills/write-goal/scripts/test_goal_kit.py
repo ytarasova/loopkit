@@ -594,9 +594,9 @@ def closed_test() -> None:
         assert run("check-pr.py", f"{tmp}/e.md", cwd=tmp).stdout.strip() == "ok"  # only a closed step needs them
         assert 'no "Live: <sha>" line' in shut("\nSignal reading: 99.9% over 1 h\n")
         assert 'no "Signal reading: <reading>" line' in shut("\nLive: abc1234\n")
-        for sha in ("abc123", "abcdefg", "ABC1234", "a" * 41, "HEAD", ""):
+        for sha in ("abc123", "abcdefg", "a" * 41, "HEAD", ""):
             assert 'no "Live: <sha>" line' in shut(f"\nLive: {sha}\nSignal reading: 99.9% over 1 h\n"), sha
-        for sha in ("abc1234", "a" * 40, "0123456789abcdef0123"):
+        for sha in ("abc1234", "a" * 40, "0123456789abcdef0123", "ABC1234"):
             assert 'no "Live: <sha>"' not in shut(f"\nLive: {sha}\nSignal reading: 99.9% over 1 h\n"), sha
         assert "holds no number" in shut("\nLive: abc1234\nSignal reading: looked fine\n")
         assert "holds no number" not in shut("\nLive: abc1234\nSignal reading: 0 errors\n")
@@ -625,10 +625,11 @@ def runs_test() -> None:
     cpr = importlib.import_module("check-pr")
     fence = lambda *lines: "```\n" + "\n".join(lines) + "\n```"
     # C5: a runner chained with anything else is a live run; only a line of runners alone is a test run
-    for chained in ("make test && curl -s /export", "pytest; ./bin/export --report 7", "pytest -q | tee out.log",
-                    "make test || ./bin/x", "cd web && npm test", "npm test && ./bin/x | head"):
+    for chained in ("make test && curl -s /export", "pytest; ./bin/export --report 7",
+                    "make test || ./bin/x", "npm test && ./bin/x | head"):
         assert not cpr.test_run(fence(f"$ {chained}", "200 a,b", "12 passed")), chained
-    for alone in ("make test", "pytest -q tests/", "make test && npm test", "pytest; go test ./...", "npm run test:ci | pytest"):
+    for alone in ("make test", "pytest -q tests/", "make test && npm test", "pytest; go test ./...", "npm run test:ci | pytest",
+                  "pytest -q | tee out.log", "cd web && npm test"):
         assert cpr.test_run(fence(f"$ {alone}", "12 passed")), alone
     # the chained line is proof of a live run, and the fence is no test-runner output for the failure
     for kind in ("service", "cli", ""):
@@ -679,7 +680,7 @@ def opus_build_test() -> None:
             assert said not in step(designed), designed
         wrapped = m.replace("Model: sonnet, a specified function.", "Model: opus,\n   a cross-module change.")
         assert said in check(master=wrapped), "a reason may wrap"
-        assert said in check(master=m.replace("Model: sonnet, a specified function.", "Model: opus, a cross-module change. Review follows."))  # the reason ends at its period
+        assert said not in check(master=m.replace("Model: sonnet, a specified function.", "Model: opus, a cross-module change. Review follows."))  # the whole line is read
         old = re.sub(r"Kit: [\d.]+\.", "Kit: 0.14.4.", m, count=1)
         assert said not in check(master=old.replace("Model: sonnet, a specified function.", "Model: opus, a change across modules.")), "before 0.14.5"
         assert said not in check(), check()
@@ -738,6 +739,111 @@ def file_edit_test() -> None:
         for name in ("goal-pr.md", "goal-production.md", "brief.md"):  # the templates carry it
             with open(f"{TEMPLATES}/{name}") as f:
                 assert "Read, Edit and Write" in f.read(), name
+
+
+def goal_size_test() -> None:
+    """A filled goal fits /goal's 4,000 characters: both templates, free-text blanks (title, FILL, PROJECT, assurance) at
+    60 characters, the short ones (owner, slug, date, dir, model, count, runner) at a realistic length."""
+    short = {"OWNER": "Sam", "SLUG": "checkout-v2", "DATE": "2026-12-16", "PLANS_DIR": "docs/plans", "ORCHESTRATOR": "Opus 5.5",
+             "MAX_PARALLEL": "3", "RUNNER": "make"}
+    for name in ("goal-pr.md", "goal-production.md"):
+        with open(f"{TEMPLATES}/{name}") as f:
+            text = f.read().rstrip("\n")
+        filled = re.sub(r"\{\{(\w+)[^}]*\}\}", lambda m: short.get(m.group(1), "x" * 60), text)
+        assert len(filled) <= 4000, (name, len(filled))
+
+
+def runner_plumbing_test() -> None:
+    """C5: only a runner chained with a live program is a live run; plumbing around a runner (cd, tee, tail, ...) is not."""
+    cpr = importlib.import_module("check-pr")
+    fence = lambda *lines: "```\n" + "\n".join(lines) + "\n```"
+    for plumbed in ("cd api && pytest tests/test_login.py", "pytest -q 2>&1 | tail -3", "make test | tee out.log", "pytest -q | tee out.log",
+                    "export CI=1 && make test", "CI=1 pytest -q", "pytest | grep -c passed", "make test | head -20", "pytest && echo done",
+                    "CI=1; make test", "true && make test", "cat in.txt | pytest"):
+        assert cpr.test_run(fence(f"$ {plumbed}", "3 passed")), plumbed
+    for none in ("cd api", "echo hi", "CI=1", "cat out.log | tail -3"):  # plumbing alone runs no test
+        assert not cpr.test_run(fence(f"$ {none}", "3 passed")), none
+    for live in ("make test && curl -s /export", "cd api && pytest && ./bin/export", "pytest | tee out.log && curl -s /x",
+                 "pytest | ./bin/export --report 7"):
+        assert not cpr.test_run(fence(f"$ {live}", "3 passed")), live
+    for c in ("cd api && pytest tests/test_login.py", "pytest -q 2>&1 | tail -3", "make test | tee out"):
+        only = GOOD.replace("$ curl -s /export\n200 a,b", f"$ {c}\n3 passed")
+        assert any("only by test-runner output" in x for x in cpr.problems(only, [], {}, ["tests", "lint"], {"UC1": "service"})), c
+
+
+def closed_markdown_test() -> None:
+    """C4: bold, backticks and letter case around the Live and Signal reading lines still close a step."""
+    cpr = importlib.import_module("check-pr")
+    for body in ("Live: `abc1234`\nSignal reading: 99.9% over 1 h", "**Live:** abc1234\n**Signal reading:** 99.9% over 1 h",
+                 "Live: ABC1234\nSignal reading: 0 errors", "- **Live:** `abc1234`\n- **Signal reading:** `99.9%`",
+                 "Live: abc1234\n**Signal reading:** not-applicable: no deploy",
+                 "Live: abc1234\nSignal reading: Not-applicable: docs only"):
+        assert cpr.closed(body)[0] == [], (body, cpr.closed(body))
+    assert cpr.closed("Live: abc1234\n**Signal reading:** not-applicable: no deploy")[1] == ["Signal reading not-applicable: no deploy"]
+    assert cpr.closed("Live: abc1234\nSignal reading: Not-applicable: docs only")[1] == ["Signal reading not-applicable: docs only"]
+    assert cpr.closed("Live: abc1234\n**Signal reading: not-applicable: no deploy**")[1] == ["Signal reading not-applicable: no deploy"]
+    assert any("no reason" in x for x in cpr.closed("Live: abc1234\n**Signal reading: not-applicable:**")[0])
+    for empty in ("**Signal reading:** not-applicable","Signal reading: Not-Applicable:", "Signal reading: `not-applicable`"):
+        assert any("no reason" in x for x in cpr.closed("Live: abc1234\n" + empty)[0]), empty
+    assert cpr.closed("**Live:** `zzz1234`\nSignal reading: 1 ok")[0]  # still hex
+    assert cpr.closed("Live: abc123\nSignal reading: 1 ok")[0]
+
+
+def test_run_anchor_test() -> None:
+    """C6: a runner counts only at the start of a fence's first line; and from kit 0.14.4's goals, not at all (unchanged)."""
+    cpr = importlib.import_module("check-pr")
+    fence = lambda *lines: "```\n" + "\n".join(lines) + "\n```"
+    for block in (("src/login.test.ts:3 unused import",), ("Running go test for pkg", "done"), ("see pytest output", "ok"),
+                  ("lint warning in test_login.py line 3",)):
+        assert not cpr.test_run(fence(*block)), block
+    for block in (("  pytest -q", "3 passed"), ("make test", "ok"), ("\tgo test ./...", "ok  \texport\t0.3s")):
+        assert cpr.test_run(fence(*block)), block
+    # a goal before 0.14.5 is not held to the first-line rule
+    assert not cpr.test_run(fence("pytest -q", ".......  [100%]"), ladder=False)
+    assert cpr.test_run(fence("pytest -q", "3 passed"), ladder=False)  # what runners print still counts
+    unprefixed = GOOD.replace("$ curl -s /export\n200 a,b", "pytest -q\n.......   [100%]")
+    assert any("only by test-runner output" in x for x in cpr.problems(unprefixed, [], {}, ["tests", "lint"], {"UC1": "cli"}))
+    assert not [x for x in cpr.problems(unprefixed, [], {}, ["tests", "lint"], {}, ladder=False) if "UC1" in x]
+    assert [x for x in cpr.problems(unprefixed, [], {}, ["tests", "lint"], {}) if "UC1" in x]  # held to it from 0.14.5
+    said = cpr.problems(unprefixed, [], {}, ["tests", "lint"], {"UC1": "service"}, ladder=False)  # no curl: not proven, and no test run
+    assert any("UC1 (service) is not proven" in x for x in said), said
+    # end to end: check-goal holds a 0.14.5 goal to it and a 0.14.4 goal not
+    with tempfile.TemporaryDirectory() as tmp:
+        repo, texts, check, tick = goal_fixture(tmp)
+        ev = unprefixed.split("\n## Release notes")[0] + OWNER_READ + LIVE_LINES
+        old = re.sub(r"Kit: [\d.]+\.", "Kit: 0.14.4.", texts["master"], count=1)
+        assert "only by test-runner output" in tick("main", evidence=ev), tick("main", evidence=ev)
+        before = tick("", evidence=ev, master=old)
+        assert "1.1.md: UC1" not in before, "a goal before 0.14.5 is not held to it: " + before
+        open(f"{repo}/docs/plans/2026-01-01-t-evidence/1.1.md", "w").write(ev)
+        gate = run("check-pr.py", f"{repo}/docs/plans/2026-01-01-t-evidence/1.1.md", cwd=repo).stdout  # check-pr alone, beside its master
+        assert "only by test-runner output" not in gate, gate  # the master on disk is 0.14.4
+
+
+def opus_whole_line_test() -> None:
+    """C8: the whole step line is read for design, review, diagnosis or orchestration, not up to the first period."""
+    with tempfile.TemporaryDirectory() as tmp:
+        repo, texts, check, tick = goal_fixture(tmp)
+        m, said = texts["master"], "no design, review, diagnosis or orchestration"
+        step = lambda model: check(master=m.replace("Model: sonnet, a specified function.", model))
+        for designed in ("Model: opus 5.5, design of the queue.", "Write the design doc. Model: opus, the concurrency is subtle.",
+                         "Model: opus. Review of the whole branch."):
+            assert said not in step(designed), designed
+        assert said in step("Implement the parser. Model: opus.")
+        assert said in step("Implement the parser. Model: opus, a cross-module change. Lands: main.")
+
+
+def issue_github_test() -> None:
+    """C9: a GitHub Issues tracker's "#42" is an issue id."""
+    with tempfile.TemporaryDirectory() as tmp:
+        repo, texts, check, tick = goal_fixture(tmp, tracker={})
+        m = texts["master"]
+        line = re.search(r"^Issue: [^\n]*$", m, re.M).group(0)
+        said = 'no "Issue: <ID-123> <title>" line'
+        for good_ in ("Issue: #42 Checkout v2", "Issue: #7: Checkout v2", 'Issue: #42 "Checkout v2"'):
+            assert said not in check(master=m.replace(line, good_)), good_
+        for bad in ("Issue: #42", "Issue: #x Checkout", "Issue: 42 Checkout", "Issue:#42 Checkout"):
+            assert said in check(master=m.replace(line, bad)), bad
 
 
 def main() -> None:
@@ -1460,7 +1566,8 @@ def main() -> None:
                     assert not re.search(rf"\b{re.escape(word)}\b", text, re.I), f"{name} names the kit's user ({word})"
     assurance_carry_test()
     land_stack_test()
-    for t in (ladder_goal_test, ladder_lands_test, ladder_landed_test, closed_test, runs_test, opus_build_test, issue_test, file_edit_test):
+    for t in (ladder_goal_test, ladder_lands_test, ladder_landed_test, closed_test, runs_test, opus_build_test, issue_test, file_edit_test,
+              goal_size_test, runner_plumbing_test, closed_markdown_test, test_run_anchor_test, opus_whole_line_test, issue_github_test):
         t()
     print("goal kit ok")
 

@@ -27,8 +27,9 @@ Fails (exit 1) unless the body has these four sections, and a deliverable two mo
                 each on a running stack: a test run ("$ pytest", "$ make test", "12 passed", "Ran 4 tests") is
                 Assurance, never a use case's proof, so a use case shown only by test-runner output fails
                 (on a step of a goal whose master plan says "Kit:" earlier than 0.14.4, it is not checked)
-                a command line chaining a runner with anything else (`make test && curl ...`, `pytest | tee`) is a live
-                run; a block with no "$ " line whose first line is a runner is a test run; a link or bare https URL
+                a command line chaining a runner with a live program (`make test && curl ...`) is a live run (cd,
+                export, VAR=value, tee, tail, head, grep, cat, true and echo are plumbing, not programs); a block with
+                no "$ " line that starts with a runner is a test run; a link or bare https URL
                 ending in .png, .jpg, .jpeg, .gif or .webp is a screenshot
                 A use case's surface comes from the master plan's Use cases table (--master, or check-goal);
                 a PR's changed files matching the repo's `surfaces` also require that kind of proof somewhere.
@@ -185,24 +186,30 @@ def images(text: str) -> list[str]:
     return [a or b for a, b in IMAGE.findall(text)] + PICTURE_URL.findall(IMAGE.sub(" ", text))
 
 
-def runner(command: str) -> bool:
-    """Whether a command line is only test runners: every segment of a chain (&&, ||, ;, |) is one, so
-    `make test && curl ...` and `pytest | tee out` are live runs."""
-    return all(TEST_COMMAND.search(c) for c in re.split(r"&&|\|\||;|\|", command))
+PLUMBING = re.compile(r"\s*(?:\w+=\S*\s*)*(?:(?:cd|export|tee|tail|head|grep|cat|true|echo)\b.*)?")  # no program of its own
 
 
-def test_run(fence: str) -> bool:
-    """Whether a fenced block is only a test run: every command in it a test runner; with no "$ " command, a runner on
-    its first line or what runners print."""
+def runner(command: str, anchored: bool = False) -> bool:
+    """Whether a command line is only test runners: every segment of a chain (&&, ||, ;, |) is one, apart from plumbing
+    (cd, export, VAR=value, tee, tail, head, grep, cat, true, echo), so `pytest | tee out` and `cd api && pytest` are
+    test runs and `make test && curl ...` is a live run. Anchored: a segment must start with its runner."""
+    segs = [c for c in re.split(r"&&|\|\||;|\|", command) if not PLUMBING.fullmatch(c)]
+    find = TEST_COMMAND.match if anchored else TEST_COMMAND.search
+    return bool(segs) and all(find(c.strip()) for c in segs)
+
+
+def test_run(fence: str, ladder: bool = True) -> bool:
+    """Whether a fenced block is only a test run: every command in it a test runner; with no "$ " command, what runners
+    print, or (kit 0.14.5) a runner at the start of its first line."""
     commands = re.findall(r"^\$ ([^\n]*)", fence, re.M)
     if commands:
         return all(runner(c) for c in commands)
     first = next((ln for ln in fence.splitlines()[1:-1] if ln.strip()), "")
-    return runner(first) or bool(TEST_OUTPUT.search(fence))
+    return (ladder and runner(first, anchored=True)) or bool(TEST_OUTPUT.search(fence))
 
 
-def proof(text: str, surface: str, live: bool = False) -> bool:
-    fences = [f for f in FENCE.findall(text) if not (live and test_run(f))]
+def proof(text: str, surface: str, live: bool = False, ladder: bool = True) -> bool:
+    fences = [f for f in FENCE.findall(text) if not (live and test_run(f, ladder))]
     if surface == "ui":
         return len(images(text)) >= 2  # a flow: where the person lands, through to what they end up with
     if surface == "service":
@@ -286,7 +293,7 @@ def notes_and_guide(body: str, files: list[str]) -> list[str]:
 
 def problems(body: str, files: list[str], surfaces: dict[str, list[str]], checks: list[str],
              ucs: dict[str, str] | None = None, deliverable: bool = False, step: bool = False,
-             live: bool = True) -> list[str]:
+             live: bool = True, ladder: bool = True) -> list[str]:
     out = []
     assurance, evidence, signal, review = (section(body, s) for s in ("Assurance", "Evidence", "Signal", "Review"))
 
@@ -319,9 +326,9 @@ def problems(body: str, files: list[str], surfaces: dict[str, list[str]], checks
         out.append('Evidence is not told by use case: no "### UC<n> <who does what>" heading')
     for uc, text in cases.items():
         kind = (ucs or {}).get(uc, "")  # "Supports UC<n>" is no key of ucs: plumbing shows its tests, not a surface
-        if not proof(text, kind, live and not uc.startswith("Supports")):
+        if not proof(text, kind, live and not uc.startswith("Supports"), ladder):
             label = f"{uc} ({kind})" if kind else uc
-            if live and any(test_run(f) for f in FENCE.findall(text)):  # it shows tests where a live run belongs
+            if live and any(test_run(f, ladder) for f in FENCE.findall(text)):  # it shows tests where a live run belongs
                 out.append(f"{label} is proven only by test-runner output: tests are Assurance; show it working on a running stack, "
                            f"{NEED.get(kind, 'its output or a screenshot')}")
             else:
@@ -330,7 +337,7 @@ def problems(body: str, files: list[str], surfaces: dict[str, list[str]], checks
         shown = re.split(r"[?#]", re.sub(r"//[^/@]*@", "//", src))[0]  # never echo a URL's credentials, query or fragment
         out.append("image no reviewer can open (not an https URL)" + ("" if SECRET.search(shown) else f": {shown}"))
     hit = {kind for kind, pats in surfaces.items() for f in files if any(re.search(p, f) for p in pats)}
-    out += [f"changes {kind} files, so Evidence needs {NEED[kind]}" for kind in sorted(hit) if not proof(evidence, kind, live)]
+    out += [f"changes {kind} files, so Evidence needs {NEED[kind]}" for kind in sorted(hit) if not proof(evidence, kind, live, ladder)]
 
     found = {w: re.search(rf"^[^\w\n]*{w}\b[^\w\n]*\w", signal, re.M | re.I) for w in ("Success", "Failure")}
     if not signal:
@@ -381,13 +388,13 @@ def closed(body: str) -> tuple[list[str], list[str]]:
     """What closes a step: the sha it went live as and its signal's reading, the shape of loopkit's
     `send live <sha>` and `send signal <reading>`. Returns (failures, notes): each not-applicable reason is noted."""
     text, out, notes = uncommented(body.replace("\r\n", "\n")), [], []
-    if not re.search(r"^[^\w\n]*Live:[ \t]*[0-9a-f]{7,40}\b", text, re.M):
+    if not re.search(r"^[^\w\n]*Live:[ \t*_`]*[0-9a-f]{7,40}\b", text, re.M | re.I):  # bold and backticks are markdown
         out.append('not closed: no "Live: <sha>" line (7 to 40 hex): the sha deployed, the merge commit on main for a kit')
-    reading = re.search(r"^[^\w\n]*Signal reading:[ \t]*([^\n]*)", text, re.M)
-    why = re.sub(r"^not-applicable[^\w\n]*", "", reading.group(1).strip()) if reading else ""
+    reading = re.search(r"^[^\w\n]*Signal reading:[ \t*_`]*([^\n]*)", text, re.M)
+    why = re.sub(r"^not-applicable[^\w\n]*", "", reading.group(1).strip(), flags=re.I).rstrip("*_` \t") if reading else ""
     if not reading:
         out.append('not closed: no "Signal reading: <reading>" line')
-    elif reading.group(1).strip().startswith("not-applicable"):
+    elif reading.group(1).strip().lower().startswith("not-applicable"):
         notes.append(f"Signal reading not-applicable: {why}")
         if not why:
             out.append('Signal reading is not-applicable with no reason: say why no signal applies ("not-applicable: no deploy")')
@@ -459,7 +466,8 @@ def main() -> None:
         master = sibling if os.path.isfile(sibling) else ""
     owner = step and (owner_rules(open(master).read()) if master else True)
     live = owner_rules(open(master).read(), LIVE) if step and master else True  # a goal's steps finish on its own kit's rules
-    fails = (problems(body, files, cfg["surfaces"], cfg["assurance"], ucs, deliverable=not step, step=owner, live=live)
+    ladder = owner_rules(open(master).read(), LADDER) if step and master else True
+    fails = (problems(body, files, cfg["surfaces"], cfg["assurance"], ucs, deliverable=not step, step=owner, live=live, ladder=ladder)
              + (stale(body, head, git_changed, cfg["plans_dir"], tuple(cfg["not_code"])) if head else [])
              + (ready(pr) if want_ready else []))
     if want_closed:

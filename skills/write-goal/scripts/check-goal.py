@@ -43,10 +43,10 @@ Fails (exit 1) on what would break or mislead the run; warns on what a person sh
   kit 0.14.5  for a goal whose master plan says "Kit: 0.14.5" or later: the goal carries "ladder" and "Read, Edit and
               Write" (files change only with those tools, never by shell scripting); each plan step names
               "Lands: main", "Lands: set <name>: <reason>" or "Lands: plan PR: <reason>", and none on opus or fable
-              unless its reason names design, review, diagnosis or orchestration; a ticked step names
+              unless its line names design, review, diagnosis or orchestration; a ticked step names
               "landed: main|set <name>|plan PR", never above its plan's rung, and a lower one only with a
               "Ruling:" line naming "Plan N step M"; its evidence file passes check-pr.py --closed (Live and Signal
-              reading); with a "tracker" setting, the master plan has an "Issue: <ID-123> <title>" line
+              reading); with a "tracker" setting, the master plan has an "Issue: <ID-123> <title>" line ("#42" for GitHub Issues)
   repo        .superpowers/ is git-ignored when it exists; on a branch other than main, no kit file
               (CONSTITUTION.md, .claude/, the lessons file) changes unless the master plan says it touches one
 Settings: .claude/loopkit.json (see the write-goal skill).
@@ -254,11 +254,11 @@ def check(goal: str, master: str, prog: str, cfg: dict, evidence: str = "") -> t
                         lands[(n.group(1), m)] = RUNGS[land.group(1)[:3]], land.group(1)
                         if land.group(1) != "main" and not land.group(2):
                             fails.append(f'"{head}" step {m} landing has no reason: a set or a plan PR says why a PR to main cannot hold it')
-                    big = re.search(r"\bModel:\s*(opus|fable)\b([^.]*)", line, re.I)
-                    if big and not re.search(r"\b(design|review|diagnos\w*|orchestrat\w*)", big.group(2), re.I):
+                    big = re.search(r"\bModel:\s*(opus|fable)\b", line, re.I)
+                    if big and not re.search(r"\b(design|review|diagnos\w*|orchestrat\w*)", line, re.I):
                         fails.append(f'"{head}" step {m} is on {big.group(1).lower()} and names no design, review, diagnosis or orchestration: '
                                      "a step that writes code runs on sonnet, or haiku for mechanical work")
-        if ladder and "tracker" in cfg and not re.search(r"^Issue: [A-Z][A-Z0-9]{1,9}-\d+\b[: \t]+\S", master, re.M):
+        if ladder and "tracker" in cfg and not re.search(r"^Issue: (?:[A-Z][A-Z0-9]{1,9}-|#)\d+\b[: \t]+\S", master, re.M):
             fails.append('master plan has no "Issue: <ID-123> <title>" line: the parent issue this goal tracks, with its title')
         claims = re.findall(PROVES, "\n".join(plans.values()))
         proven = set(re.findall(r"\bUC\d+\b", "\n".join(claims)))
@@ -407,7 +407,8 @@ def check(goal: str, master: str, prog: str, cfg: dict, evidence: str = "") -> t
                     fails.append(f"{path} has {body.count(EM_DASH)} em-dash(es)")
                 fails.extend(f"{path}: {p}" for p in check_pr.problems(body, [], cfg["surfaces"], cfg["assurance"], ucs, deliverable,
                                                                                     step=owner and not deliverable,
-                                                                                    live=check_pr.owner_rules(master, check_pr.LIVE)))
+                                                                                    live=check_pr.owner_rules(master, check_pr.LIVE),
+                                                                                    ladder=ladder))
                 return body
 
             ticked = re.findall(r"^- \[[xX]\] ([^\n]*)", steps, re.M)
