@@ -63,8 +63,9 @@ def git(*c):
 def fields(out):  # like gh: only what --json asked for
     want = a[a.index("--json") + 1].split(",")
     return {k: out[k] for k in want if k in out}
-def tip(branch):
-    return git("ls-remote", "origin", "refs/heads/" + branch).split()[:1]
+def tip(branch):  # read the bare origin directly: no fetch, no clone; an unreachable origin still fails
+    return subprocess.run(["git", "--git-dir", st["bare"], "for-each-ref", "--format=%(objectname)", "refs/heads/" + branch],
+                          capture_output=True, text=True, check=True).stdout.split()[:1]
 if a[:2] == ["repo", "view"]:
     print(st["repo"])
 elif a[:2] == ["pr", "view"]:
@@ -129,12 +130,16 @@ json.dump(st, open(state_path, "w"))
 def land_stack_test() -> None:
     """land-stack.py lands one PR per run, never merges main up itself, and stops before it could close a PR or lose a commit."""
     with tempfile.TemporaryDirectory() as tmp:
+        quiet = {"GIT_CONFIG_COUNT": "2", "GIT_CONFIG_KEY_0": "maintenance.auto", "GIT_CONFIG_VALUE_0": "false",  # no auto upkeep per commit
+                 "GIT_CONFIG_KEY_1": "gc.auto", "GIT_CONFIG_VALUE_1": "0"}
+
         def git(*c, cwd=tmp):
-            r = subprocess.run(["git", *c], cwd=cwd, capture_output=True, text=True)
+            r = subprocess.run(["git", *c], cwd=cwd, capture_output=True, text=True, env={**os.environ, **quiet})
             assert r.returncode == 0, f"git {' '.join(c)}: {r.stderr}"
             return r.stdout
         ident = ["-c", "user.email=t@t", "-c", "user.name=t"]
         git("init", "-q", "--bare", "-b", "main", "origin.git")
+        git("config", "receive.autogc", "false", cwd=os.path.join(tmp, "origin.git"))  # a push does not start upkeep in origin
         git("clone", "-q", "origin.git", "work"); w = os.path.join(tmp, "work")
         bare = os.path.join(tmp, "origin.git")
 
@@ -166,12 +171,13 @@ def land_stack_test() -> None:
         add = lambda base, branch, f: dict(state="OPEN", base=base, head=branch, files=[f], body=body(head(branch)))
         refresh = lambda n: (lambda st: (st["prs"][n].update(body=body(head(st["prs"][n]["head"]))), save(st)))(load())
         commit("b1", "main", "one.txt", "1\n"); commit("b2", "b1", "two.txt", "2\n"); commit("b3", "b2", "three.txt", "3\n")
-        save({"clone": os.path.join(tmp, "gh-clone"), "repo": os.path.basename(tmp) + "/origin",
+        save({"clone": os.path.join(tmp, "gh-clone"), "bare": bare, "repo": os.path.basename(tmp) + "/origin",
               "prs": {"1": add("main", "b1", "one.txt"), "2": add("b1", "b2", "two.txt"), "3": add("b2", "b3", "three.txt")}})
         os.makedirs(os.path.join(tmp, "bin")); gh = os.path.join(tmp, "bin", "gh")
         open(gh, "w").write(FAKE_GH); os.chmod(gh, 0o755)
         env = {**os.environ, "PATH": os.path.join(tmp, "bin") + os.pathsep + os.environ["PATH"], "FAKE_GH_STATE": state_file,
-               "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
+               **quiet,
+               "GIT_AUTHOR_NAME": "t","GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
         land = lambda *a: subprocess.run([sys.executable, os.path.join(HERE, "land-stack.py"), *a], cwd=w, env=env, capture_output=True, text=True)
         go = lambda *a: land(*a, "--run", "--allow-no-checks")
         gone = lambda b: not git("branch", "--list", b, cwd=bare).strip()
