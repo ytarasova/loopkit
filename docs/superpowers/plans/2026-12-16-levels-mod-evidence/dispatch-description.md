@@ -29,6 +29,11 @@ fork rule made to ignore the description; the pin path made to allow every pin; 
 mutation: 6 of 6 killed
 ```
 
+Follow-ups from the Opus review (type names in any case, a non-string model not named, `CLAUDE_CODE_SUBAGENT_MODEL` and
+`_FORCE` naming opus counting as opus) were tested first: 3 of 25 failed before their code. Mutation on them (4 of 4
+killed): the fork type compared in exact case; the exempt types compared in exact case; the unforced opus-variable rule
+removed; the forced-opus rule removed. All the hook test files: 273 tests, OK.
+
 ## Replay
 
 Every Agent/Task call of the last 24 hours in this machine's session transcripts (all projects), each judged as an L3
@@ -37,11 +42,11 @@ them). The rewrite prefixes the matching word (Review, Design, Diagnose, Researc
 dispatch whose description or prompt opening is such a task.
 
 ```
-files=976 dispatches=875
-(a) refused as written: 230
+files=1067 dispatches=970 (re-run at the final head; the 24 h window had moved)
+(a) refused as written: 228
       no-model rule (unchanged from 0.14.38): 69
-      description rule: 161 (explicit opus or an opus-pinned type 159, fork 2)
-(b) description-rule refusals that are real reviews/designs/audits: 132; still refused after the rewrite: 0
-    refused after the rewrite: 98 = 69 no-model + 29 description refusals that are not such a task
-      (owner-reader passes 18, implementers, UX walks, forks that own a build)
+      description rule: 159
+(b) description-rule refusals that are real reviews/designs/audits: 131; still refused after the rewrite: 0
+    refused after the rewrite: 97 = 69 no-model + 28 description refusals that are not such a task
+      (owner-reader passes, implementers, UX walks, forks that own a build)
 ```
