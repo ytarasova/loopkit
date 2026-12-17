@@ -96,8 +96,10 @@ def judge(cmd, cwd):
             if p.returncode != 0:
                 print(f"page_gate: check-page.py exit {p.returncode}, no page or no verdict; allowing", file=sys.stderr)
             continue
+        here = any(os.path.isfile(os.path.join(top, d, "skills", "write-goal", "scripts", "page.py")) for d in ("", ".claude"))
+        page = "page.py" if here else 'python3 "$CLAUDE_PLUGIN_ROOT/skills/write-goal/scripts/page.py"'  # literal, not expanded
         return ("loopkit: the goal's page is stale or broken, so this report is not recorded yet:\n" + "\n".join(lines[:10])
-                + f"\nrebuild it locally with page.py {slug}, then report again. Do not publish: pages stay local.")
+                + f"\nrebuild it locally with {page} {slug}, then report again. Do not publish: pages stay local.")
     return None
 
 

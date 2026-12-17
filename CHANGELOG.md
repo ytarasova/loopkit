@@ -18,7 +18,9 @@ The owner's ask: the level guards work in the sessions already running, not only
 - `hooks/shell_guard.py`: the shell-write refusal now ends "To change a file: use the Write/Edit tool; for long output
   use run_in_background or pipe to tail."
 - `hooks/page_gate.py`: the refusal ends "rebuild it locally with page.py <slug>, then report again. Do not publish:
-  pages stay local."
+  pages stay local." When the repo top has no `skills/write-goal/scripts/page.py` or `.claude/skills/write-goal/scripts/page.py`,
+  it names the plugin's copy, `python3 "$CLAUDE_PLUGIN_ROOT/skills/write-goal/scripts/page.py" <slug>`, written literally.
+  A repo with no page file, or no `check-page.py`, is allowed (a test).
 - `hooks/shell_guard.py`: `cmd 2>/dev/null|head` (a device redirect glued to a pipe, `;`, `&` or `)`) was read as a
   write to the file `/dev/null|head`; the target now ends at the first of `;&|)`.
 
