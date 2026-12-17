@@ -204,6 +204,13 @@ Versions on main by 03:30 EST: 0.14.15 (#73, levels P2 report lines: `progress.p
 
 ## Log
 
+- 2026-12-17 06:35 EST: loopkit 0.14.19 merged and released: the heavy guard decides the repo from the path first,
+  and a lone version or help flag is allowed (#74 squash 72f2255, tag v0.14.19 Latest, release/0.14 fast-forwarded).
+  Evidence: three fresh Opus 5.5 reviews, the last CLEAN; CI green. Signal from a fresh clone of the tag with the real
+  list, an Ark worktree as cwd and git made to hang: `tsc --version` allowed, `make pre-queue` refused (path decided),
+  `tsc -v -p x` and `bash scripts/pre-queue.sh -h` refused, `make --help` allowed. Follow-ups (low): `node tsc -v`
+  runs a local `./tsc`; `make -j8 lint` and `dash`/`ksh -c` are not caught.
+
 - 2026-12-17 02:50 EST: loopkit 0.14.12 merged and released: the heavy-check lock with slots in the kit (#59 squash
   e8a3332, tag v0.14.12 Latest, release/0.14 fast-forwarded). Evidence: three fresh reviews, the last CLEAN (its four
   low nits fixed); CI green; 30 tests; mutation 11 of 15, four survivors in one-instruction windows. Signal from a fresh
