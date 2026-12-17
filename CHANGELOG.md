@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+heavy's own stderr lines can no longer kill it when the reader is gone (a closed pipe left the slot held by a dead process).
+
 ## 0.14.57
 
 R0 is text and docs only: `check-pr.py` refuses an R0 claim when a changed file is not matched by the repo's `not_code` patterns and not under `plans_dir`.
