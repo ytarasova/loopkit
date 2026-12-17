@@ -255,7 +255,7 @@ gate, and reviews. The orchestrator session writes no code itself, review fixes
 included. A build step that fails twice goes back to its design (written on
 opus), then is rebuilt on sonnet, never up to opus; `check-goal.py` fails a plan
 step on opus or fable unless its title (its words before the first colon or
-period) starts with design, review, diagnose or orchestrate and the whole step
+period) starts with design, review, diagnose, research, audit or verify (orchestrate too, before the parsing kit) and the whole step
 before its `Model:` names no second build verb ("Design and implement ...",
 "Review. Then fix the findings." fail). Tell the owner the orchestrator choice and its reason before the
 goal is handed over.

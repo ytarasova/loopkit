@@ -962,7 +962,7 @@ def parsing_test() -> None:
     assert tuple(map(int, older.split("."))) < cpr.PARSING, "the older-kit fixture must sit below the gate"
     assert tuple(map(int, older.split("."))) >= cpr.RISK_STEPS, "and on the kit that has risk lines"
     zone = __import__("time").strftime("%Z")
-    assert set(cg.OPUS_WORDS) == {"review", "design", "diagnose", "diagnosis", "research", "audit", "verify"}, cg.OPUS_WORDS
+    assert cg.OPUS_WORDS == ("review", "design", "diagnose", "research", "audit", "verify"), cg.OPUS_WORDS  # the dispatch rule's words
     with tempfile.TemporaryDirectory() as tmp:
         repo, texts, check, tick = goal_fixture(tmp)
         m, pp = texts["master"], texts["progress"]

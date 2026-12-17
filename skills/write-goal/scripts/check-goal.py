@@ -43,7 +43,8 @@ Fails (exit 1) on what would break or mislead the run; warns on what a person sh
   kit 0.14.5  for a goal whose master plan says "Kit: 0.14.5" or later: the goal carries "ladder" and "Read, Edit and
               Write" (files change only with those tools, never by shell scripting); each plan step names
               "Lands: main", "Lands: set <name>: <reason>" or "Lands: plan PR: <reason>", and none on opus or fable
-              unless its line names design, review, diagnosis or orchestration; a ticked step names
+              unless its line names design, review, diagnosis or orchestration (from the PARSING kit its title starts with
+              review, design, diagnose, research, audit or verify, the dispatch rule's words); a ticked step names
               "landed: main|set <name>|plan PR", never above its plan's landing, and a lower one only with a
               "Ruling:" line naming "Plan N step M"; its evidence file passes check-pr.py --closed (Live and Signal
               reading); with a "tracker" setting, the master plan has an "Issue: ABC-12: <title>" line ("#42" for GitHub Issues)
@@ -56,8 +57,9 @@ Fails (exit 1) on what would break or mislead the run; warns on what a person sh
               and "Parent: <session>." (one token of letters, digits, ".", "_" and "-"); L1 to L3 need a parent, L0
               reports to the owner and says "Parent: none (L0 reports to the owner)."
   risk        for a goal whose master plan says the risk release's "Kit:" or later: each unticked step carries
-              "Risk: R0|R1|R2 because <reason>"
-  repo        .superpowers/ is git-ignored when it exists; on a branch other than main, no kit file
+              "Risk: R0|R1|R2 because <reason>" (from the PARSING kit: one Risk line per step, a reason has a word of
+              letters; an ETA's zone is 2 to 5 capitals or an offset, and a stampless "Plan N ETA" line counts as an ETA line)
+  repo       .superpowers/ is git-ignored when it exists; on a branch other than main, no kit file
               (CONSTITUTION.md, .claude/, the lessons file) changes unless the master plan says it touches one
 Settings: .claude/loopkit.json (see the write-goal skill).
 """
@@ -79,7 +81,16 @@ EM_DASH = "\u2014"
 # C8, loopkit main's rule (src/core/plan.ts, 48bc006): a step on opus or fable is a build step unless its title starts with a
 # design word and the whole step before `Model:` names no second, build verb.
 STEP_PREFIX = re.compile(r"^(?:(?:fresh-context|whole-\w+|final|ux|security)\s+)*", re.I)
-NOT_BUILD = re.compile(r"^(?:design|review|diagnose|diagnosis|orchestrate)\b", re.I)
+# The dispatch rule's words (an opus subagent's description starts with one; write-goal/models.md): one list for the step's title too.
+# hooks/dispatch_guard.py keeps no word list of its own, only the hint in its DENY text. "diagnosis" is a form of "diagnose"; "orchestrate" is
+# dropped from the PARSING kit on: no plan template or doc has a plan step that dispatches an orchestrator on opus (the orchestrator session is
+# the goal's own, named under ## Models).
+OPUS_WORDS = ("review", "design", "diagnose", "research", "audit", "verify")
+NOT_BUILD = re.compile(rf"^(?:{'|'.join(OPUS_WORDS)}|diagnosis)\b", re.I)
+OLD_NOT_BUILD = re.compile(r"^(?:design|review|diagnose|diagnosis|orchestrate)\b", re.I)  # a goal on a kit before PARSING
+# An ETA's zone: an abbreviation of 2 to 5 capitals (EST, CEST, UTC, optionally UTC+3), Z, or an offset (+03:00, -0500, +05).
+ZONE = r"(?:[A-Z]{2,5}(?:[+-]\d{1,2}(?::?\d\d)?)?|Z|[+-]\d{1,2}(?::?\d\d)?)"
+OLD_ZONE = r"[A-Za-z+-][\w+:-]{0,9}"  # any word: a goal on a kit before PARSING
 BUILDS = re.compile(r"^\w+\s+fixes\b|(?:[,;:.]|\band\b|\bthen\b)\s*(?:then\s+)?(?:fix(?!es)|build|implement|port)\w*\b", re.I)
 BIG_MODEL = re.compile(r"\bModel:\s*(?:[a-z]+-)?(opus|fable)\b", re.I)
 
@@ -226,6 +237,8 @@ def check(goal: str, master: str, prog: str, cfg: dict, evidence: str = "") -> t
     plan_eta = check_pr.owner_rules(master, check_pr.PLAN_ETA)  # and one started before plan ETAs on those
     lands_1a = check_pr.owner_rules(master, check_pr.LANDS_1A)  # and one started before the Lands check read 1a steps on those
     risk = check_pr.owner_rules(master, check_pr.RISK_STEPS)  # and one started before risk levels on those
+    strict = check_pr.owner_rules(master, check_pr.PARSING)  # and one started before the strict readings on those
+    zone_re = ZONE if strict else OLD_ZONE
     if master and not owner:
         warns.append('the master plan has no "Kit: <version>" line, so this goal started before kit 0.14: '
                      "the Owner read and the watch are not checked")
@@ -376,8 +389,9 @@ def check(goal: str, master: str, prog: str, cfg: dict, evidence: str = "") -> t
                 big = BIG_MODEL.search(plain)
                 title = STEP_PREFIX.sub("", re.split(r"[:.]", plain, maxsplit=1)[0].strip(), count=1)  # the step's title, its first words
                 before = STEP_PREFIX.sub("", plain[:big_at.start()] if (big_at := re.search(r"\bModel:", plain, re.I)) else plain, count=1)  # the whole step before its model line
-                if big and (not NOT_BUILD.match(title) or BUILDS.search(before)):
-                    fails.append(f'"{head}" step {m} is on {big.group(1).lower()} and names no design, review, diagnosis or orchestration: '
+                if big and (not (NOT_BUILD if strict else OLD_NOT_BUILD).match(title) or BUILDS.search(before)):
+                    said = f"its title starts with none of {', '.join(OPUS_WORDS)}" if strict else "names no design, review, diagnosis or orchestration"
+                    fails.append(f'"{head}" step {m} is on {big.group(1).lower()} and {said}: '
                                  "a step that writes code runs on sonnet, or haiku for mechanical work")
         for head, body in plans.items() if sizing else ():  # 0.14.6: pieces of 1h or less, at most 4h; a task at most 16h
             total = 0
@@ -400,12 +414,17 @@ def check(goal: str, master: str, prog: str, cfg: dict, evidence: str = "") -> t
             for m, line in plan_steps(body):
                 if (re.match(r"Plan (\d+)", head).group(1), m) in ticked:
                     continue
-                got = re.search(r"\bRisk:[ \t]*(\w*)(?:[ \t]+because[ \t]+(?!\w+:)(\S))?", line.replace("**", "").replace("`", ""))
-                if not got:
+                text = line.replace("**", "").replace("`", "")
+                got = re.search(r"\bRisk:[ \t]*(\w*)(?:[ \t]+because[ \t]+([^\n]*))?", text)
+                # the reason runs to the end of the line or the next field ("Lands: main"); from PARSING it needs a word of letters
+                why = re.split(r"\b(?:Lands|Estimate|Model|Risk):", got.group(2) or "")[0] if got else ""
+                if strict and len(re.findall(r"\bRisk:", text)) > 1:
+                    fails.append(f'"{head}" step {m} has two Risk lines: one Risk line per step.')
+                elif not got:
                     fails.append(f'"{head}" step {m} has no risk: add "Risk: R0|R1|R2 because <reason>" (write-goal, Risk levels).')
                 elif got.group(1) not in ("R0", "R1", "R2"):
                     fails.append(f'"{head}" step {m} has risk level "{got.group(1)}": it is R0, R1 or R2.')
-                elif not got.group(2):
+                elif not (re.search(r"[^\W\d_]", why) if strict else why.strip()):
                     fails.append(f'"{head}" step {m} has no reason for {got.group(1)}: "Risk: {got.group(1)} because <reason>".')
         if ladder and "tracker" in cfg and not re.search(r"^Issue: (?:[A-Z][A-Z0-9]{1,9}-|#)\d+\b[: \t]+\S", master, re.M):
             fails.append('master plan has no "Issue: ABC-12: <title>" line: the parent issue this goal tracks, with its title')
@@ -470,7 +489,7 @@ def check(goal: str, master: str, prog: str, cfg: dict, evidence: str = "") -> t
     if prog:
         psecs = sections(prog)
         tracking = re.search(r"^(?:\*\*)?Tracking:(?:\*\*)? https://\S+(.*)$", prog.split("\n## ", 1)[0], re.M)
-        stamp = r"\bETA:[ \t]+(\d{4}-\d\d-\d\d \d\d:\d\d) ([A-Za-z+-][\w+:-]{0,9})(?![\w+:-])"  # anywhere on the line, a word before, text after
+        stamp = rf"\bETA:[ \t]+(\d{{4}}-\d\d-\d\d \d\d:\d\d) ({zone_re})(?![\w+:-])"  # anywhere on the line, a word before, text after
         eta = tracking and re.search(stamp, tracking.group(1))
         under = next((c.split("\n", 1)[0] for c in re.split(r"^## ", prog, flags=re.M)[1:]
                       if re.search(r"^(?:\*\*)?Tracking:(?:\*\*)? https://", c, re.M)), None) if not tracking else None
@@ -497,8 +516,9 @@ def check(goal: str, master: str, prog: str, cfg: dict, evidence: str = "") -> t
             for n in (re.match(r"Plan (\d+):", h).group(1) for h in plans):
                 if all(m.lower() == "x" for m, p in steps if p == n) and any(p == n for _, p in steps):
                     continue  # finished: needs no ETA (one is allowed)
-                found = re.search(rf"^- Plan {n} ETA:[ \t]+(\d{{4}}-\d\d-\d\d \d\d:\d\d) ([A-Za-z+-][\w+:-]{{0,9}})(?![\w+:-])", left, re.M)
-                k = sum(len(re.findall(stamp, line)) for line in re.findall(rf"^- Plan {n} ETA:.*$", left, re.M))  # valid stamps, as on the Tracking line
+                found = re.search(rf"^- Plan {n} ETA:[ \t]+(\d{{4}}-\d\d-\d\d \d\d:\d\d) ({zone_re})(?![\w+:-])", left, re.M)
+                # valid stamps, as on the Tracking line; from PARSING a line with none (a bad ETA) is still an ETA line
+                k = sum(max(1 if strict else 0, len(re.findall(stamp, line))) for line in re.findall(rf"^- Plan {n} ETA:.*$", left, re.M))
                 if k > 1:
                     fails.append(f"Plan {n} has {k} ETA lines under ## What is left: keep one.")
                 if found:
