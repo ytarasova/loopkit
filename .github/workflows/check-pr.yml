@@ -36,7 +36,7 @@ jobs:
       # The PR's head, for the Risk check's diff: fetched with the job's read-only token (a private repo needs it),
       # sent as a one-time header and never stored in the clone. A private adopter copies this step too.
       - run: |
-          git -c http.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)" \
+          git -c http.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')" \
             fetch --no-tags origin "+refs/pull/$PR/head:refs/remotes/pr/head"
         env:
           PR: ${{ github.event.pull_request.number }}

@@ -460,12 +460,14 @@ def risk_level(body: str) -> tuple[str, list[str]]:
     word = re.match(r"[\w-]+", m.group(1))  # the whole word: "R0-ish" is not R0
     level = word.group(0).upper() if word else ""
     out = [] if level in ("R0", "R1", "R2") else [f"Risk level {level or m.group(1)[:20]!r} is not R0, R1 or R2"]
+    if len(re.findall(r"\bR\d\b", re.split(r"\bbecause\b", m.group(1), maxsplit=1, flags=re.I)[0], re.I)) > 1:
+        out.append("Risk line names more than one level: pick one (the higher, when unsure)")
     if not re.search(r"\bbecause\b[\s*_`:,-]*\w", m.group(1), re.I):
         out.append('Risk line has no reason: "Risk: R1 because <reason>"')
     return (level if not out else ""), out
 
 
-UNQUOTE = {"n": "\n", "t": "\t", '"': '"', "\\": "\\"}
+UNQUOTE = {"a": "\a", "b": "\b", "f": "\f", "n": "\n", "r": "\r", "t": "\t", "v": "\v", '"': '"', "\\": "\\"}
 
 
 def parse_diff(text: str) -> tuple[dict[str, int], list[tuple[str, str]]]:
@@ -474,7 +476,8 @@ def parse_diff(text: str) -> tuple[dict[str, int], list[tuple[str, str]]]:
     counts: dict[str, int] = {}
     lines: list[tuple[str, str]] = []
     path, hunk = "", False
-    for ln in text.split("\n"):
+    for ln in text.split("\n"):  # "\n" only: a lone "\r" is part of its line; one trailing "\r" (CRLF) is not
+        ln = ln[:-1] if ln.endswith("\r") else ln
         if ln.startswith("diff --git "):  # no renames: both sides name one path, so its length is known
             rest = ln[11:]
             if rest.startswith('"'):  # git quotes a path holding a tab, quote, backslash or newline
@@ -496,7 +499,9 @@ def read_diff(pr: dict | None = None, base: str = "origin/main"):
     """parse_diff of the change: a PR's head against its base (both fetched here, gh pr diff has no -W), or HEAD
     against `base`. (counts, lines), or an error string when it cannot be read."""
     def git(*a: str) -> subprocess.CompletedProcess:
-        return subprocess.run(["git", "-c", "core.quotePath=false", *a], capture_output=True, text=True)
+        r = subprocess.run(["git", "-c", "core.quotePath=false", *a], capture_output=True)  # bytes: a binary file or a lone CR is no decode error
+        r.stdout, r.stderr = (x.decode("utf-8", "surrogateescape") for x in (r.stdout, r.stderr))
+        return r
     try:
         if pr:
             n, b = pr["number"], pr["baseRefName"]

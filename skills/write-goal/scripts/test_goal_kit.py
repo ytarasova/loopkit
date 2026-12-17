@@ -111,8 +111,8 @@ def risk_pr_test() -> None:
         def g(*a: str) -> str:
             return subprocess.run(["git", "-C", repo, *a], check=True, capture_output=True, text=True).stdout.strip()
 
-        def put(name: str, text: str) -> None:
-            with open(f"{repo}/{name}", "w") as f:
+        def put(name: str, text: str | bytes) -> None:
+            with open(f"{repo}/{name}", "wb" if isinstance(text, bytes) else "w", **({} if isinstance(text, bytes) else {"newline": ""})) as f:
                 f.write(text)
         subprocess.run(["git", "init", "-q", "--bare", bare], check=True)
         g("init", "-q", "-b", "main")
@@ -204,6 +204,21 @@ def risk_pr_test() -> None:
         at(extra={"bin.dat": "\0" + "x\n" * 60})
         assert "R0 changes 60 lines" in chk("Risk: R0 because x", quick), "a binary file counts its lines"
         assert "not R0, R1 or R2" in chk("Risk: R0-ish because x", quick)
+        for two in ("Risk: R0/R1 because x", "Risk: R1 or R2 because x"):
+            assert "names more than one level" in chk(two), two
+        # raw bytes: a PNG is no traceback, a lone CR is no line break, a CRLF file still ends its lines
+        at(extra={"pic.png": b"\x89PNG\r\n\x1a\n\0\xff\xfe" * 3})
+        out = chk("Risk: R0 because x", quick)
+        assert out.strip() == "ok" and "Traceback" not in out, out
+        at(extra={"cr.txt": "safe\rDROP_TABLE\n"})
+        assert "changes src/cr.txt, whose hunk" in chk("Risk: R0 because x", quick, {"risk_r2_diff": ["DROP_TABLE"]})
+        at(extra={"cr.txt": "x\rdiff --git a/q b/q\n" * 80})
+        out = chk("Risk: R0 because x", quick)
+        assert "R0 changes 80 lines" in out, out
+        at(extra={"crlf.txt": "DROP_TABLE\r\nok\r\n"})
+        assert "changes src/crlf.txt" in chk("Risk: R0 because x", quick, {"risk_r2_diff": ["^DROP_TABLE$"]})
+        at(extra={"a\rb.sh": "x\n"})
+        assert "changes src/a\rb.sh, which matches" in chk("Risk: R0 because x", quick, {"risk_r2": ["src/a\rb.sh"]})
         # R2 names opus or fable in its Review
         assert "naming opus or fable" in chk("Risk: R2 because x", base.replace("opus", "sonnet"))
         assert chk("Risk: R2 because x", base.replace("opus", "fable")).strip() == "ok"
