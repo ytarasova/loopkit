@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+write-goal's SKILL.md is under 500 lines: the evidence, tracking and landing detail moved verbatim to `references/`, and SKILL.md keeps the always-required rules and says when to read each reference.
+
+| Change | Where |
+| --- | --- |
+| `references/evidence.md` (complete evidence, release notes and user guide, mutation, security), `references/tracking.md` (the tracking page, the tracker) and `references/landing.md` (the delivery ladder, landing, the after-merge watch, shipping in phases); SKILL.md keeps a short summary of each with a "Read references/<x>.md when ..." line. | `skills/write-goal/SKILL.md`, `skills/write-goal/references/` |
+| Tests that check SKILL.md's text read SKILL.md plus `references/*.md`; a new test keeps SKILL.md and each reference under 500 lines and every reference named in SKILL.md. | `skills/write-goal/scripts/test_goal_kit.py` |
+
+### Upgrading from <prev>
+
+Nothing to change. A repo with its own copy of the kit copies SKILL.md and the new `references/` folder.
+
 ## 0.14.44
 
 A flake quarantine: a flaky test is listed the day it is found, with an owner, an issue and a last day, and skipped in the open until then.
