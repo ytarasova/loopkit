@@ -14,9 +14,22 @@ The Linear guard knows a Linear server from a tool with "linear" in its name, an
 | A `curl`, `wget`, `http`, `https` or `xh` command that names `atlassian.net` or `api.linear.app` and holds something the guard does not plainly parse (a `$` or backtick in the URL, method or body, or an unknown option) is refused at L1-L3: it fails closed. | `hooks/shell_guard.py` |
 | The privacy gate refuses any tracker id shaped like `KEY-n` (capitals, a dash, digits) in an added line or path, not only the named prefixes; `UTF-8`, `SHA-256`, `ISO-8601`, `ABC-123` and the like pass. | `.github/privacy/patterns.txt`, `.github/privacy/test_check.py` |
 
-### Upgrading from 0.14.54
+### Upgrading from 0.14.55
 
 Nothing to change.
+
+## 0.14.55
+
+write-goal's SKILL.md is under 500 lines: the evidence, tracking and landing detail moved verbatim to `references/`, and SKILL.md keeps the always-required rules and says when to read each reference.
+
+| Change | Where |
+| --- | --- |
+| `references/evidence.md` (complete evidence, release notes and user guide, mutation, security), `references/tracking.md` (the tracking page, the tracker) and `references/landing.md` (the delivery ladder, landing, the after-merge watch, shipping in phases); SKILL.md keeps a short summary of each with a "Read references/<x>.md when ..." line. | `skills/write-goal/SKILL.md`, `skills/write-goal/references/` |
+| Tests that check SKILL.md's text read SKILL.md plus `references/*.md`; a new test keeps SKILL.md and each reference under 500 lines and every reference named in SKILL.md. | `skills/write-goal/scripts/test_goal_kit.py` |
+
+### Upgrading from 0.14.54
+
+Nothing to change. A repo with its own copy of the kit copies SKILL.md and the new `references/` folder.
 
 ## 0.14.54
 
