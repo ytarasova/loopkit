@@ -11,10 +11,13 @@ Reads the hook JSON on stdin. Refuses (exit 0 + a deny JSON on stdout) when
       `perl -i`, a `>` or `>>` redirection into a file, `tee FILE`, `python -c` or `node -e` code that writes a file, and
       a heredoc fed to python or node whose body does. `/dev/null`, `/dev/stderr`, `/dev/stdout`, `/dev/tty`,
       `/dev/fd/N`, fd dups (`2>&1`) and arithmetic (`(( a > b ))`) are not files.
-  (d) at L2 and L3 the command changes a goal master plan (`*-master.md`): cp, mv, rm, chmod, chown, ln, install, rsync or
-      truncate on one (cp, install and rsync only with the master as destination, or a folder destination that would receive
-      one); `git checkout [rev] -- path` or `git restore path` where the path is a master or a folder holding one; and
-      `git switch` or `git checkout <branch>` when the repo is on a `state/*` branch (a goal's state worktree).
+  (d) at L2 and L3 the command changes a goal master plan (`*-master.md`): rm, chmod, chown or truncate on one; mv with one
+      as a source or an existing one as destination; cp, install, rsync and ln only OVERWRITING one (an existing master as
+      the destination or link, or a folder that is a plans folder or already holds that name; a new master is allowed, and
+      so is copying or linking FROM one); `git checkout [rev] -- path`, `git checkout <existing path>` or `git restore path`
+      where the path is a master or a folder holding one (one level, plus the plans folders: docs/plans,
+      docs/superpowers/plans, plans_dir of .claude/loopkit.json); and `git switch`, `git checkout <branch>` or
+      `git checkout -b` when the repo is on a `state/*` branch (a goal's state worktree).
 A heredoc fed to bash, sh or zsh is read as commands: the refusals apply to its body. A command wrapped in `heavy <who>`
 or `loopkit heavy <who>` is read as the command it wraps.
 Anything else, and any internal error, is allowed (exit 0, one line on stderr). Never writes a file (no .pyc either). The
@@ -64,7 +67,8 @@ FILE_TAIL = " (cp, mv, rm, chmod, ln and the like on a *-master.md file; reading
 GIT_TAIL = " (a git checkout or restore of a path that is, or holds, a *-master.md file)"
 STATE_TAIL = " (this repo is on a state/ branch: switching it away loses the goal's live plan)"
 MASTER_CMDS = {"cp", "mv", "rm", "chmod", "chown", "ln", "install", "rsync", "truncate"}
-COPIES = {"cp", "install", "rsync"}  # only a master as the destination counts
+PUTS = {"cp", "install", "rsync", "ln"}  # only an existing master as the destination (the link) counts
+PLANS = ("docs/plans", "docs/superpowers/plans")  # plus plans_dir of .claude/loopkit.json
 STATE_CHECK = True  # the replay sets it False: no git call per historical command
 GIT_VALUE = ("-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env")  # git's own options that take a value
 DEVICE = r"/dev/(?:null|stderr|stdout|tty|fd/\d+)"  # not files
@@ -235,15 +239,33 @@ def names(folder):
         return []
 
 
+def plans_of(top):
+    """The plans folders of the repo at top: docs/plans, docs/superpowers/plans, and plans_dir of .claude/loopkit.json (read-only)."""
+    out = [os.path.join(top, p) for p in PLANS]
+    try:
+        with open(os.path.join(top, ".claude", "loopkit.json"), encoding="utf-8") as f:
+            p = json.load(f).get("plans_dir")
+        if isinstance(p, str) and p.strip("/ ."):
+            out.append(absolute(top, p))
+    except (OSError, ValueError, AttributeError):
+        pass
+    return out
+
+
+def is_plans(d, cwd):
+    """Whether the folder d (absolute) is a plans folder, by the repo at cwd or by its own name."""
+    return d in plans_of(cwd) or d.endswith(tuple("/" + p for p in PLANS))
+
+
 def covers(p, cwd):
-    """Whether the git path p is a master, or a folder holding one: 1 level deep in the folder, plus the plans folder
-    (docs/plans) when it is inside the folder. ponytail: the configured plans_dir is not read, add when a repo moves it."""
+    """Whether the git path p is a master, or a folder holding one: 1 level deep in the folder, plus the plans folders
+    that are inside it."""
     if masterish(p, cwd):
         return True
     d = absolute(cwd, p)
     if not os.path.isdir(d):
         return False
-    inside = [x for x in (os.path.join(d, "docs/plans"), os.path.join(cwd, "docs/plans")) if x.startswith(d.rstrip("/") + "/")]
+    inside = [x for r in (d, cwd) for x in plans_of(r) if x.startswith(d.rstrip("/") + "/")]
     return any(is_master(n) for x in [d] + inside for n in names(x))
 
 
@@ -266,14 +288,38 @@ def positionals(args, value=()):
     return pos, tdir
 
 
+def old_master(p, cwd):
+    """Whether p is a master that exists now (or a glob, which matches only what exists): overwriting it changes a goal."""
+    return masterish(p, cwd) and (os.path.lexists(absolute(cwd, p)) or re.search(r"[*?\[]", p) is not None)
+
+
 def file_master(b, args, cwd):
-    """Whether `b args` (cp, mv, rm, ...) changes a master: any argument for most; for cp, install and rsync only the
-    destination, or a folder destination that would receive a master."""
+    """Whether `b args` (cp, mv, rm, ...) changes a master. rm, chmod, chown, truncate: any argument. mv: a master as a
+    source, or an existing master as the destination. cp, install, rsync, ln: only the destination (the link, for ln):
+    an existing master, or a folder that is a plans folder or already holds a file named like a master being put in."""
     pos, tdir = positionals(args)
-    if b in COPIES:
-        dest, srcs = (tdir, pos) if tdir else (pos[-1], pos[:-1]) if pos else (None, [])
-        return dest is not None and (masterish(dest, cwd) or os.path.isdir(absolute(cwd, dest)) and any(masterish(s, cwd) for s in srcs))
-    return any(masterish(a, cwd) for a in pos + ([tdir] if tdir else []))
+    if b == "mv":
+        srcs, dest = (pos, tdir) if tdir else (pos[:-1], pos[-1] if pos else None)
+        return any(masterish(s, cwd) for s in srcs) or dest is not None and old_master(dest, cwd)
+    if b not in PUTS:
+        return any(masterish(a, cwd) for a in pos + ([tdir] if tdir else []))
+    if tdir:
+        dest, srcs = tdir, pos
+    elif len(pos) == 1 and b == "ln":
+        dest, srcs = ".", pos
+    elif pos:
+        dest, srcs = pos[-1], pos[:-1]
+    else:
+        return False
+    d = absolute(cwd, dest)
+    if os.path.isdir(d):
+        masters = [s for s in srcs if masterish(s, cwd)]
+        return bool(masters) and (is_plans(d, cwd) or any(os.path.lexists(os.path.join(d, base(s.rstrip("/")))) for s in masters))
+    return old_master(dest, cwd)
+
+
+def is_path(a, cwd):
+    return os.path.exists(absolute(cwd, a)) or masterish(a, cwd)
 
 
 def git_master(w, cwd):
@@ -285,8 +331,11 @@ def git_master(w, cwd):
             cwd = absolute(cwd, w[i + 1])
         i += 2 if w[i] in GIT_VALUE else 1
     sub, args = (w[i], w[i + 1:]) if i < len(w) else ("", [])
+    named = [a for a in args if not a.startswith("-")]
     if sub == "checkout" and "--" in args:
         paths = args[args.index("--") + 1:]
+    elif sub == "checkout" and named and not any(a.startswith(("-b", "-B")) for a in args) and is_path(named[0], cwd):
+        paths = named  # `git checkout <existing path>` restores it: it is not a branch switch
     elif sub == "restore":
         paths = positionals(args, ("-s", "--source", "--pathspec-from-file"))[0]
     else:

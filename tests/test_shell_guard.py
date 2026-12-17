@@ -685,23 +685,97 @@ class MasterGuard(unittest.TestCase):
         self.allowed(c, LEVELS[lv], extra={"cwd": cwd or self.repo})
 
     def test_files_refused(self):
-        for c in ("rm docs/plans/2026-01-01-x-master.md", "rm -rf -- /x/y-master.md", "mv docs/plans/a-master.md /tmp/z",
-                  "mv /tmp/z docs/plans/a-master.md", "chmod 444 docs/plans/a-master.md", "chown me a-master.md",
-                  "ln -s /tmp/z docs/plans/a-master.md", "truncate -s 0 a-master.md", "cp /tmp/z docs/plans/a-master.md",
-                  "install -m 644 /tmp/z docs/plans/a-master.md", "rsync -a /tmp/z docs/plans/a-master.md",
+        M = "docs/plans/2026-01-01-x-master.md"  # exists in the fixture
+        for c in (f"rm {M}", "rm -rf -- /x/y-master.md", "mv docs/plans/a-master.md /tmp/z",
+                  f"mv /tmp/z {M}", "chmod 444 docs/plans/a-master.md", "chown me a-master.md",
+                  f"ln -sf /tmp/z {M}", "truncate -s 0 a-master.md", f"cp /tmp/z {M}",
+                  f"install -m 644 /tmp/z {M}", f"rsync -a /tmp/z {M}",
                   "cp -t docs/plans /tmp/z-master.md", "rm docs/plans/*-master.md", "bash -c 'rm a-master.md'",
-                  "eval 'mv a-master.md b'", "cd docs && rm plans/*-master.md"):
+                  "eval 'mv a-master.md b'", "cd docs && rm plans/*-master.md", f"cd docs && cp /tmp/z plans/{os.path.basename(M)}"):
             self.no(c)
 
     def test_cp_only_the_destination_counts(self):
-        for c in ("cp docs/plans/2026-01-01-x-master.md /tmp/y-copy", "cat docs/plans/2026-01-01-x-master.md",
-                  "rsync a-master.md /tmp/y-copy", "install a-master.md /tmp/y-copy", "cp README.md docs/other.md",
-                  "mv README.md src/b.md", "rm docs/plans/*.txt", "chmod 644 README.md", "ls -l a-master.md", "grep x a-master.md"):
+        M = "docs/plans/2026-01-01-x-master.md"
+        for c in (f"cp {M} /tmp/y-copy", f"cat {M}", "rsync a-master.md /tmp/y-copy", "install a-master.md /tmp/y-copy",
+                  "cp README.md docs/other.md", "mv README.md src/b.md", "rm docs/plans/*.txt", "chmod 644 README.md",
+                  "ls -l a-master.md", "grep x a-master.md", f"cp {M} /tmp/", f"cp {M} docs", f"cp {M} src"):
             self.ok(c)
-        self.no("cp docs/plans/2026-01-01-x-master.md docs")  # a folder that would receive a master
-        self.no("cp README.md docs/plans/a-master.md")
+        self.no(f"cp README.md {M}")
         self.ok("cp README.md docs")  # a folder, but no master goes in
-        self.no("mv docs/plans/2026-01-01-x-master.md docs")  # a master as the source of mv counts
+        self.no(f"mv {M} docs")  # a master as the source of mv counts
+
+    def test_ln_only_the_link_counts(self):
+        M = "docs/plans/2026-01-01-x-master.md"
+        self.ok(f"ln -s {M} alias.md")  # a master as the target of a new link
+        self.ok(f"ln -sf ../{M} src/alias.md")
+        self.ok(f"ln -s {M}")  # one argument: a link named like it, in the cwd, where none exists
+        self.no(f"ln -sf /tmp/z {M}")  # the link replaces a master
+        self.no("ln -s -t docs/plans /tmp/z-master.md")  # -t: into a plans folder
+        self.ok("ln -s -t src /tmp/z-master.md")
+        self.ok(f"ln -s {M} -t src")
+
+    def folder(self, *files, config=None):
+        d = tempfile.mkdtemp(dir=self.repo)
+        self.addCleanup(shutil.rmtree, d, ignore_errors=True)
+        for rel in files:
+            os.makedirs(os.path.join(d, os.path.dirname(rel)), exist_ok=True)
+            with open(os.path.join(d, rel), "w", encoding="utf-8") as f:
+                f.write("x")
+        if config is not None:
+            os.makedirs(os.path.join(d, ".claude"), exist_ok=True)
+            with open(os.path.join(d, ".claude", "loopkit.json"), "w", encoding="utf-8") as f:
+                f.write(config)
+        return d
+
+    def test_plans_folders(self):
+        sp = self.folder("docs/superpowers/plans/m-master.md", "src/a.py")
+        plain = self.folder("docs/plans/m-master.md", "src/a.py")
+        cfg = self.folder("notes/goals/m-master.md", "src/a.py", config='{"plans_dir": "./notes/goals/"}')
+        nocfg = self.folder("notes/goals/m-master.md", "src/a.py")
+        bad = self.folder("notes/goals/m-master.md", config="{not json")
+        for d in (sp, plain, cfg):
+            self.no("git restore .", cwd=d)
+            self.ok("git restore src", cwd=d)
+        self.no("git restore docs", cwd=sp)
+        self.no("git restore notes", cwd=cfg)
+        self.no("cp /tmp/n-master.md notes/goals", cwd=cfg)  # into the configured plans folder
+        self.no("cp /tmp/n-master.md docs/superpowers/plans", cwd=sp)
+        self.no("cd docs/superpowers/plans && cp /tmp/n-master.md .", cwd=sp)
+        for d in (nocfg, bad):  # no config: notes/goals is no plans folder, and 2 levels down is not read
+            self.ok("git restore .", cwd=d)
+            self.ok("cp /tmp/n-master.md notes/goals", cwd=d)
+
+    def test_cp_into_a_folder(self):
+        M = "docs/plans/2026-01-01-x-master.md"
+        holder = self.folder("keep/2026-01-01-x-master.md", "empty/a.txt")
+        self.no(f"cp {self.repo}/{M} keep", cwd=holder)  # the folder already holds that name: an overwrite
+        self.no(f"rsync -a {self.repo}/{M} keep/", cwd=holder)
+        self.no(f"install {self.repo}/{M} keep", cwd=holder)
+        self.ok(f"cp {self.repo}/{M} empty", cwd=holder)
+        self.no("cp /tmp/n-master.md docs/plans")  # a plans folder
+        self.ok("cp /tmp/n-master.md src")
+
+    def test_overwrite_not_create(self):
+        for c in ("cp README.md docs/plans/new-master.md", "mv README.md docs/plans/new-master.md",
+                  "install README.md docs/plans/new-master.md", "rsync README.md docs/plans/new-master.md",
+                  "ln -s README.md docs/plans/new-master.md", "cp -t docs/plans/new-master.md README.md"):
+            self.ok(c)
+        M = "docs/plans/2026-01-01-x-master.md"
+        for c in (f"cp README.md {M}", f"mv README.md {M}", f"install README.md {M}", f"rsync README.md {M}",
+                  f"ln -sf README.md {M}", f"mv {M} /tmp/z", f"rm {M}", f"mv {M} docs/plans/new-master.md"):
+            self.no(c)
+
+    def test_checkout_of_a_path_is_a_restore(self):
+        self.no("git checkout .")
+        self.no("git checkout docs")
+        self.no("git checkout docs/plans/2026-01-01-x-master.md")
+        self.no("git checkout docs/plans/*-master.md")
+        self.ok("git checkout README.md")
+        self.ok("git checkout src")
+        self.ok("git checkout main")  # no such path: a branch, and this repo is not a state worktree
+        self.ok("git checkout .", cwd=self.state)  # a path, not a switch, and no master here
+        self.no("git checkout main", cwd=self.state)  # still a switch
+        self.no("git checkout -b .git", cwd=self.state)  # -b is a switch even if the name is a path
 
     def test_git_paths(self):
         for c in ("git checkout HEAD -- docs/plans/2026-01-01-x-master.md", "git checkout -- a-master.md", "git restore a-master.md",
