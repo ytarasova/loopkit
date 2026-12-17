@@ -31,10 +31,8 @@ the skill loads; run them by absolute path from the target repo:
 ```bash
 python3 <base>/scripts/new-goal.py --slug <slug> --title "<title>" --parent <session>   # --level L0|L1|L2|L3, default L3
 python3 <base>/scripts/check-goal.py <slug>    # must print "ok"
-python3 <base>/scripts/test_goal_kit.py        # checks the checker
+python3 <base>/scripts/test_goal_kit.py        # checks the checker; a repo that ships a mod first runs `claude plugin test .` and `claude plugin validate .`
 ```
-
-A repo that ships a mod (a `hooks.json` with `modules`) also runs `claude plugin test .` before its tests, and `claude plugin validate .` for its manifest.
 
 The master plan's header names the session's level and parent on one line, `Level: L3. Parent: <session>.`, from
 `new-goal.py --level` and `--parent` (`--parent` is required unless `--level L0`, which writes `Parent: none (L0 reports to the
