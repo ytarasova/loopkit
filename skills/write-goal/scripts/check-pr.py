@@ -67,7 +67,8 @@ import config
 
 FENCE = re.compile(r"^```.*?^```[^\n]*$", re.M | re.S)
 IMAGE = re.compile(r"!\[[^\]\n]{0,512}\]\(\s*([^)\s]+)|<img[^>]{0,1024}\ssrc=[\"']([^\"']+)", re.I)  # bounded: linear scan
-PICTURE_URL = re.compile(r"https://[^\s<>()\[\]\"'`]+?\.(?:png|jpe?g|gif|webp)(?=$|[?#\s)<>\]\"',;:!]|\.(?:\s|$))", re.I)
+URL = re.compile(r"https://[^\s<>()\[\]\"'`]+")  # greedy: one pass over the text, never a rescan from each start
+PICTURE_EXT = ('.png', '.jpg', '.jpeg', '.gif', '.webp')
 SPAN = re.compile(r"`[^`\n]+`")
 # A test run is Assurance, never a use case's proof: a runner's command, or, with no command, what runners print.
 TEST_COMMAND = re.compile(
@@ -184,8 +185,14 @@ def use_cases(evidence: str) -> dict[str, str]:
 
 def images(text: str) -> list[str]:
     """Every screenshot: an image, or a link or bare https URL ending in an image extension (each counted once)."""
-    text = SPAN.sub("", FENCE.sub("", text))
-    return [a or b for a, b in IMAGE.findall(text)] + PICTURE_URL.findall(IMAGE.sub(" ", text))
+    text = SPAN.sub('', FENCE.sub('', text))
+    shown, gaps, end = [], [], 0  # one pass: each image's source, and the text between images for the bare-URL scan
+    for hit in IMAGE.finditer(text):
+        shown.append(hit.group(1) or hit.group(2))
+        gaps.append(text[end:hit.start()])
+        end = hit.end()
+    bare = (u.rstrip('.,;:!').split('?', 1)[0].split('#', 1)[0] for u in URL.findall(' '.join(gaps + [text[end:]])))
+    return shown + [u for u in bare if u.lower().endswith(PICTURE_EXT)]
 
 
 PLUMBING = re.compile(r"\s*(?:\w+=\S*\s*)*(?:(?:(?:cd|export|source|tee|tail|head|grep|cat|sort|wc|sed|true|echo)\b|\.(?=\s)).*)?")  # no program of its own

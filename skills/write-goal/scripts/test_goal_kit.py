@@ -1534,7 +1534,7 @@ def main() -> None:
             began = time.time(); list(scan.finditer(adversarial))  # finditer, as check-pr does: every start, not the first match
             assert time.time() - began < 3, f"the scan is slow on {adversarial[:8]}..."
         images = __import__("importlib").import_module("check-pr").images
-        for adversarial in ("<img " * 100_000, "![" * 200_000):
+        for adversarial in ("<img " * 100_000, "![" * 200_000, "https://" * 125_000, "https://a.png " * 70_000):
             began = time.time(); images(adversarial)
             assert time.time() - began < 3, f"the image scan is slow on {adversarial[:6]}..."
         uncommented = __import__("importlib").import_module("check-pr").uncommented
