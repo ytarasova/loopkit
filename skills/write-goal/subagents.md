@@ -17,6 +17,11 @@ writes, no heredocs, `>` or `>>` or `tee` into files; Bash runs programs only;
 a program's own output file (a test report, a build artifact) is fine. The
 owner's standing rule: every subagent works this way, not one in a while.
 
+Every prompt also carries the load rule: no synthetic CPU burner or load
+generator; a timing or flaky reproduction runs as one job, under the repo's
+heavy-check lock if it has one, and the pressure comes from shrinking the
+budget inside the test.
+
 Every prompt also carries this run's Owner corrections rows, so a correction
 given mid-run reaches each later dispatch.
 

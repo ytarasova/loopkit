@@ -775,11 +775,12 @@ def parse_and_warning_test() -> None:
         repo, texts, check, tick = goal_fixture(tmp)
         m, said = texts["master"], "no design, review, diagnosis or orchestration"
         whole = lambda text, master=m: check(master=master.replace("filled Proves UC1. Model: sonnet, a specified function.", text))
-        assert said in whole("Core. Model: sonnet. Lands: main.\n1a. Docs. Model: opus."), "1a. is its own step"
+        assert said in whole("Design the core. Model: sonnet. Lands: main.\n1a. Docs. Model: opus."), "1a. is its own step"
+        assert said not in whole("Build X. Model: sonnet. Lands: main.\n**Steps**\nmore. Model: opus."), "a heading closes the step"
         assert said in whole("Core. Model: sonnet. Lands: main.\n- Build it. Model: Opus 5.5."), "a bullet is its own step"
         assert said not in whole("Build X. Model: sonnet. Lands: main.\n- Fresh-context review. Model: opus.")
         assert said in whole("Build it.\n**Model:** opus"), "a bold Model: line belongs to the step above"
-        assert said in whole("Build it.\n**Model: opus**"), "a bold line with a colon belongs to the step above"
+        assert said in whole("Build it.\n**Model: opus**\nLands: main."),"a bold line with a colon belongs to the step above"
         assert said in whole("Adapter and CLI,\n   wired in. Model: opus."), "continuation lines join"
         assert said not in whole("Build X. Model: sonnet. Lands: main.\n**Note**\n2. Build Y. Model: opus."), "a bold label ends Steps"
         assert said in check(master=m.replace("**Steps**", "### Steps").replace("filled Proves UC1. Model: sonnet, a specified function.", "Build it. Model: opus."))

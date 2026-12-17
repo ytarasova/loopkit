@@ -217,7 +217,10 @@ caught and replaced: [`subagents.md`](subagents.md), read before each dispatch.
 Every prompt carries the file-edit rule: files change only with the Read, Edit
 and Write tools, never with `sed -i`, a python or node file write, a heredoc, or
 `>`, `>>` or `tee` into a file; Bash runs programs only, and a program's own
-output file (a test report, a build artifact) is fine.
+output file (a test report, a build artifact) is fine. Every prompt also says:
+no session or subagent starts a synthetic CPU burner or load generator; a
+timing or flaky reproduction runs as one job, under the repo's heavy-check lock
+if it has one, and the pressure comes from shrinking the budget inside the test.
 
 **Every changeset is done only with its complete evidence** (constitution
 §II.4 to §II.7): a task merged to its plan branch, a fix, and each PR. Nothing is ticked,

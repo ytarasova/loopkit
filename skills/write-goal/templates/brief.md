@@ -22,6 +22,8 @@ it, then CONSTITUTION.md and CLAUDE.md.
 - Files: you and every subagent you start change files only with the Read, Edit and Write tools; no `sed -i`, no python or node
   file writes, no heredocs, `>` or `>>` or `tee` into files. Bash runs programs only; a program's own output file (a test
   report, a build artifact) is fine. Put this rule in every subagent prompt.
+- Load: neither you nor a subagent starts a synthetic CPU burner or load generator. A timing or flaky reproduction runs as
+  one job, under the repo's heavy-check lock if it has one; the pressure comes from shrinking the budget inside the test.
 - A step you refuse or cannot take goes to the owner under Waiting on as a command they can run; never to another
   session.
 - Before a PR is marked ready or put to review: `check-pr.py <PR> --ready` ok (no conflict, no open change request).
