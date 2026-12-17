@@ -149,6 +149,12 @@ refusal), P2, P3, then P5 after check-page.py.
 
 ## Log
 
+- 2026-12-17 02:45 EST: loopkit 0.14.11 merged and released: the heavy guard (#66 squash f7ae0a5, tag v0.14.11
+  Latest, release/0.14 fast-forwarded). Evidence: four fresh reviews, the last CLEAN; CI green (check-pr, kit-tests
+  3.10/3.14, privacy, secrets); 45 guard tests; a live headless session saw the deny. Signal from a fresh clone of the
+  tag with a synthetic list: `make pre-queue` refused, the `heavy` form allowed, a full-history gitleaks refused in any
+  repo, a branch-only gitleaks and a quoted commit message allowed. Both guards the 04:30 EST install needs are out.
+
 - 2026-12-17 01:10 EST: loopkit 0.14.8 merged and released (#65 squash 9eeb413, tag v0.14.8). Evidence: fresh review
   then fresh re-review (code clean; stale Assurance after the bump fixed in 6676369), CI green, 29 tests, mutation 14
   of 14. Signal: a fresh clone of v0.14.8 refuses `loopkit:write-goal` in a synthetic repo carrying its own
