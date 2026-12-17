@@ -600,6 +600,29 @@ class Guard(unittest.TestCase):
             shell_guard.level = real
         self.assertLess(took, 1.0, f"judge took {took:.2f}s")
 
+    def test_arith_budget_100_spans_cannot_hide_a_write(self):
+        # through the hook (JSON on stdin): 100 arithmetic spans, then a real `(( ))` whose `#` would cut off `> f`
+        self.assertEqual(self.refused("echo $((1)) " * 100 + "; (( ${x:+ #}1 )) && echo y > f", LEVEL), WRITE)
+
+    def test_arith_budget_5_quoted_unclosed_cannot_hide_a_write(self):
+        self.assertEqual(self.refused("echo '$(($(($(($(($((' ; (( ${x:+ #}1 )) && echo y > f", LEVEL), WRITE)
+
+    def test_an_exhausted_arithmetic_budget_fails_closed(self):
+        # five quoted, unclosed `$((` use up the budget; the real `(( ... ))` after them is never masked, and its `#` would
+        # hide the write: when the budget runs out with a span start still ahead, redirects() says "a write" (round 2 review)
+        u5 = "echo '" + "$((" * 5 + "' ; "
+        real = "(( ${x:+ #}1 )) && echo y > f"
+        for c in (u5 + real, "echo $((1)); " * 100 + real, "echo $((1)); " * 120 + real, "echo '" + "(( " * 6 + "' ; " + real,
+                  u5 + "echo $(( ${x:+ #}1 )) > f"):
+            self.assertEqual(self.refused(c, LEVEL), WRITE, c[:40])
+            self.allowed(c)  # no level
+        for c in ("for ((i=10;i>0;i--)); do echo $i; done", "echo $((a>b))", "(( a > b )) && echo y; echo $(( 3 > 2 )) $(( 1 > 0 ))",
+                  "echo $((1)); " * 50 + "(( a > b )) && echo y", "[[ $((x)) -gt 1 ]] && echo y"):
+            self.allowed(c, LEVEL)
+        for c in ("[[ $((x)) -gt 1 ]] && echo y > f", "for ((i=1;i>0;i--)); do echo x > f; done",
+                  "echo $((1)); " * 50 + "(( a > b )) && echo y > f"):
+            self.assertEqual(self.refused(c, LEVEL), WRITE, c[:40])
+
     def test_unclosed_arithmetic_spans_cost_bounded_work(self):
         sys.dont_write_bytecode = True
         sys.path.insert(0, os.path.dirname(GUARD))
