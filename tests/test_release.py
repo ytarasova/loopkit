@@ -83,6 +83,9 @@ class Env:
 
     def move_main(self):
         self.moved += 1
+        git(self.seed, "checkout", "-q", "main")
+        git(self.seed, "fetch", "-q", "origin")
+        git(self.seed, "reset", "-q", "--hard", "origin/main")  # main may have moved since (a squash, a version commit)
         put(self.seed, f"m{self.moved}.txt", "y\n")
         git(self.seed, "add", "-A")
         git(self.seed, "commit", "-q", "-m", f"m{self.moved}")
