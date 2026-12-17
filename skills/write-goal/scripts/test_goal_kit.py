@@ -1017,6 +1017,41 @@ def parsing_test() -> None:
         assert "names no design, review, diagnosis or orchestration" not in whole(older, "Orchestrate X. Model: opus.")
 
 
+def parsing_more_test() -> None:
+    """On the parsing kit: only a `Risk:` followed by a level is a Risk line (a step may name `Risk:` in prose); an offset zone is bounded
+    (hours 00 to 14, minutes 00, 30 or 45); a zero offset is UTC. An older kit prints what it did."""
+    cpr = importlib.import_module("check-pr")
+    gated = ".".join(map(str, cpr.PARSING))
+    older = "0.14.40"
+    zone = __import__("time").strftime("%Z")
+    with tempfile.TemporaryDirectory() as tmp:
+        repo, texts, check, tick = goal_fixture(tmp)
+        m, pp = texts["master"], texts["progress"]
+        kit = lambda v, text=m: re.sub(r"Kit: [\d.]+\.", f"Kit: {v}.", text, count=1)
+        step = "Estimate: 1h. Risk: R1 because filled. Lands: main."
+        risk = lambda v, r: kit(v, m.replace(step, f"Estimate: 1h.{r} Lands: main.", 1))
+        prose = " Fix the `Risk:` parser, the Risk: line reader. Risk: R2 because a rewrite."
+        got = check(master=risk(gated, prose))
+        assert "isk" not in got, got
+        got = check(master=risk(gated, " Risk: R1 because a. Risk: R2 because b."))
+        assert "step 1 has two Risk lines: one Risk line per step." in got, got
+        got = check(master=risk(gated, " Fix the `Risk:` parser."))
+        assert "step 1 has no risk" in got, got
+        track = lambda tail: re.sub(r"^(Tracking: \S+).*$", lambda x: x.group(1) + tail, pp, count=1, flags=re.M)
+        line = f"- Plan 1 ETA: 2999-01-01 09:00 {zone}"
+        for z in ("+99:99", "+15:00", "+05:10", "-1500", "+14:60"):
+            assert "the Tracking line has no ETA" in check(master=kit(gated), progress=track(f" ETA: 2999-01-01 14:00 {z}")), z
+            assert "Plan 1 is open and has no ETA" in check(master=kit(gated), progress=pp.replace(line, f"- Plan 1 ETA: 2999-01-01 14:00 {z}")), z
+        for z in ("+14:00", "+05:30", "+0545", "-12:00", "+9", "UTC+3"):
+            assert "ETA" not in check(master=kit(gated), progress=track(f" ETA: 2999-01-01 14:00 {z}")), z
+        for z in ("+00:00", "-00:00", "+0000", "-0000"):
+            got = check(master=kit(gated), progress=track(f" ETA: 2999-01-01 14:00 {z}"))
+            assert f"the ETA is in UTC (2999-01-01 14:00 {z})" in got, (z, got)
+            got = check(master=kit(gated), progress=pp.replace(line, f"- Plan 1 ETA: 2999-01-01 14:00 {z}"))
+            assert f"Plan 1's ETA is in UTC (2999-01-01 14:00 {z})" in got, (z, got)
+            assert "in UTC" not in check(master=kit(older), progress=track(f" ETA: 2999-01-01 14:00 {z}")), "an older kit prints what it did"
+
+
 def step_model_1a_test() -> None:
     """F8: from the 1a kit, a `1a.` step with no model fails like a plain step; an older kit prints what it did."""
     cpr = importlib.import_module("check-pr")
@@ -2490,7 +2525,7 @@ def quarantine_test() -> None:
 
 TESTS = (assurance_carry_test, land_stack_test, risk_pr_test, pr_body_ci_shape_test, copy_without_plugin_test, cli_test, git_facts_test, git_fact_reset_test, ladder_goal_test,ladder_lands_test, ladder_landed_test, closed_test, runs_test, opus_build_test, issue_test, file_edit_test,
          goal_size_test, goal_warn_test, runner_plumbing_test, test_commands_setting_test, push_state_test, tracking_wording_test, closed_markdown_test, test_run_anchor_test, opus_whole_line_test, issue_github_test,
-         template_rules_test, clause_map_test, parse_and_warning_test, estimates_test, plan_total_test, shipping_test, gate_test, levels_test, new_goal_levels_test, reports_test, close_test, plan_eta_test, lands_1a_test, risk_test, parsing_test, step_model_1a_test, step_block_1a_test, page_test, page_check_test, person_words_test, quarantine_test)
+         template_rules_test, clause_map_test, parse_and_warning_test, estimates_test, plan_total_test, shipping_test, gate_test, levels_test, new_goal_levels_test, reports_test, close_test, plan_eta_test, lands_1a_test, risk_test, parsing_test, parsing_more_test, step_model_1a_test, step_block_1a_test, page_test, page_check_test, person_words_test, quarantine_test)
 
 
 def quarantine_gate(names: list, root: str | None = None, today: datetime.date | None = None) -> dict:
