@@ -951,6 +951,63 @@ def risk_test() -> None:
         assert "step 1 has no risk" not in check(master=kit(gated, ""), progress=done), "a ticked step is not checked"
 
 
+def step_landing_test() -> None:
+    """From the step-landing kit, each open step says `PR: own` or `After: Plan N step M` (a real step, not itself, no loop);
+    two open steps on branches sharing unmerged commits need an After between them. A ticked step and an older kit are not held to it."""
+    cpr = importlib.import_module("check-pr")
+    gated = ".".join(map(str, cpr.STEP_LANDING))
+    older = "0.14.28"
+    assert tuple(map(int, older.split("."))) < cpr.STEP_LANDING, "the older-kit fixture must sit below the gate"
+    with tempfile.TemporaryDirectory() as tmp:
+        repo, texts, check, tick = goal_fixture(tmp)
+        m = texts["master"]
+        assert " Lands: main. PR: own." in m, "the template step carries its landing order"
+        two = lambda v, a="", b="", c="": re.sub(r"Kit: [\d.]+\.", f"Kit: {v}.", m.replace(
+            " Lands: main. PR: own.", f" Lands: main.{a}\n2. second Model: sonnet. Estimate: 1h. Risk: R1 because x. Lands: main.{b}\n"
+            f"3. third Model: sonnet. Estimate: 1h. Risk: R1 because x. Lands: main.{c}", 1), count=1)
+        ok = " PR: own."
+        out = check(master=two(gated, "", ok, ok))
+        assert 'Plan 1 step 1" has no landing order: add "PR: own"' in out and "Plan 1 step 2\" has no landing" not in out, out
+        assert "landing order" not in check(master=two(gated, ok, " After: Plan 1 step 1.", ok))
+        assert "landing order" not in check(master=two(gated, ok, " **After:** `Plan 1 step 1`.", ok))
+        assert "After: that names no step" in check(master=two(gated, ok, " After: soon.", ok))
+        assert '"Plan 1 step 2" is After itself' in check(master=two(gated, ok, " After: Plan 1 step 2.", ok))
+        assert "is After Plan 9 step 9, which the plan does not have" in check(master=two(gated, ok, " After: Plan 9 step 9.", ok))
+        out = check(master=two(gated, " After: Plan 1 step 2.", " After: Plan 1 step 3.", " After: Plan 1 step 1."))
+        assert all(f'"Plan 1 step {n}" waits on itself' in out for n in "123"), out
+        assert "waits on itself" not in check(master=two(gated, " After: Plan 1 step 2.", " After: Plan 1 step 3.", ok))
+        assert "landing order" not in check(master=two(older, "", "", "")) and check(master=two(older, "", "", "")) == check(master=two(older, ok, ok, ok))
+        done = texts["progress"].replace("- [ ] Plan 1 step 1: filled", "- [X] Plan 1 step 1: filled, landed: main (x.md)")
+        assert "Plan 1 step 1\" has no landing order" not in check(master=two(gated, "", ok, ok), progress=done), "a ticked step is not checked"
+
+        # branches: a real repo with origin/main, base <- top, base <- sib, and side and flat apart from them
+        g = lambda *a: subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *a], cwd=repo, check=True, capture_output=True)
+        base_branch = subprocess.run(["git", "branch", "--show-current"], cwd=repo, capture_output=True, text=True).stdout.strip()
+        g("commit", "-q", "--allow-empty", "-m", "c0")
+        g("update-ref", "refs/remotes/origin/main", "HEAD")
+        for name, parent in (("b-base", base_branch), ("b-top", "b-base"), ("b-sib", "b-base"), ("b-side", base_branch)):
+            g("checkout", "-q", "-b", name, parent)
+            g("commit", "-q", "--allow-empty", "-m", name)
+        g("branch", "b-flat", base_branch)
+        g("checkout", "-q", base_branch)
+        on = lambda x, y, a="", b="": check(master=two(gated, f" PR: own. Branch: {x}.{a}", f" PR: own. Branch: {y}.{b}", ok))
+        out = on("b-base", "b-top")
+        assert '"Plan 1 step 2" is stacked on Plan 1 step 1 (branches b-top and b-base share commits not on main) with no After' in out, out
+        out = on("b-top", "b-base")
+        assert '"Plan 1 step 1" is stacked on Plan 1 step 2' in out, out  # which step is on top comes from ancestry, not from order
+        assert "stacked" not in on("b-base", "b-top", "", " After: Plan 1 step 1.")
+        assert "stacked" not in on("b-top", "b-base", " After: Plan 1 step 2.", "")
+        assert "stacked on Plan 1 step 1" in on("b-base", "b-top", " After: Plan 1 step 2.", "")  # an After the wrong way round does not count
+        assert "stacked" in on("b-top", "b-sib") and "stacked" not in on("b-top", "b-sib", "", " After: Plan 1 step 1.")  # neither is an ancestor
+        assert "stacked" not in on("b-sib", "b-top", " After: Plan 1 step 2.", "")
+        for apart in (("b-base", "b-side"), ("b-base", "b-flat"), ("b-base", "no-such-branch"), ("b-base", "--all")):
+            assert "stacked" not in on(*apart) and "did not run" not in on(*apart), (apart, on(*apart))
+        g("update-ref", "-d", "refs/remotes/origin/main")
+        out = on("b-base", "b-top")
+        assert "warn: git cannot say whether the branches of the open steps are stacked" in out and "stacked on" not in out, out
+        assert "did not run" not in on("b-base", "no-such-branch"), "nothing to compare, nothing to warn"
+
+
 def step_model_1a_test() -> None:
     """F8: from the 1a kit, a `1a.` step with no model fails like a plain step; an older kit prints what it did."""
     cpr = importlib.import_module("check-pr")
@@ -2944,7 +3001,7 @@ def main() -> None:
     land_stack_test()
     for t in (risk_pr_test, copy_without_plugin_test, cli_test, git_facts_test, git_fact_reset_test, ladder_goal_test,ladder_lands_test, ladder_landed_test, closed_test, runs_test, opus_build_test, issue_test, file_edit_test,
               goal_size_test, goal_warn_test, runner_plumbing_test, test_commands_setting_test, closed_markdown_test, test_run_anchor_test, opus_whole_line_test, issue_github_test,
-              template_rules_test, clause_map_test, parse_and_warning_test, estimates_test, plan_total_test, shipping_test, gate_test, levels_test, new_goal_levels_test, reports_test, close_test, plan_eta_test, lands_1a_test, risk_test, step_model_1a_test, step_block_1a_test, page_test, page_check_test, person_words_test):
+              template_rules_test, clause_map_test, parse_and_warning_test, estimates_test, plan_total_test, shipping_test, gate_test, levels_test, new_goal_levels_test, reports_test, close_test, plan_eta_test, lands_1a_test, risk_test, step_landing_test, step_model_1a_test, step_block_1a_test, page_test, page_check_test, person_words_test):
         t()
     print("goal kit ok")
 

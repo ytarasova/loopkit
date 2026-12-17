@@ -66,6 +66,16 @@ top-level issue (the master plan's `Issue:` line), task = a sub-issue, subtasks 
 of their own; the write goes through the chief of staff, who is handed the sub-issue with its checklist. From `Kit: 0.14.6`
 `check-goal.py` fails a step with no estimate, one over 4h, a plan over 16h, and finished pieces left unshipped; it warns over 1h.
 
+## Step landing order
+
+`Lands:` says what unit a step joins; beside it each open step says how its branch is cut: `PR: own` (its own PR off main)
+or `After: Plan N step M` (it really needs that step first). From the step-landing kit (`STEP_LANDING` in `check-pr.py`)
+`check-goal.py` fails an open step with neither, an `After:` naming a step the plan lacks or the step itself, and a loop of
+`After:` lines. A step may name its branch, `Branch: <name>`: when two open steps name existing branches and one holds
+commits of the other that are not on origin/main (it is based on the other, or both share unmerged commits), the upper step
+needs an `After:` naming the other, or it fails as "stacked". A step with no `Branch:`, or a branch that does not exist,
+skips only that git check; with no origin/main to compare against it warns that the check did not run.
+
 ## Risk levels and run rules
 
 Each step says `Risk: R<n> because <reason>`, and so does its PR body. From the risk kit (`RISK_STEPS` in `check-pr.py`)

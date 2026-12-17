@@ -58,6 +58,10 @@ Fails (exit 1) on what would break or mislead the run; warns on what a person sh
               reports to the owner and says "Parent: none (L0 reports to the owner)."
   risk        for a goal whose master plan says the risk release's "Kit:" or later: each unticked step carries
               "Risk: R0|R1|R2 because <reason>"
+  step landing for a goal whose master plan says the step-landing release's "Kit:" or later: each unticked step carries
+              "PR: own" (its own PR off main) or "After: Plan N step M" (a step it needs; one that exists, not itself,
+              no loop); a step naming "Branch: <name>" beside another whose branch holds unmerged commits of its own
+              (one based on the other, or both sharing unmerged commits) needs an "After:" naming it, else "stacked"
   repo        .superpowers/ is git-ignored when it exists; on a branch other than main, no kit file
               (CONSTITUTION.md, .claude/, the lessons file) changes unless the master plan says it touches one
 Settings: .claude/loopkit.json (see the write-goal skill).
@@ -66,6 +70,7 @@ Settings: .claude/loopkit.json (see the write-goal skill).
 import datetime
 import glob
 import importlib
+import itertools
 import os
 import re
 import subprocess
@@ -214,6 +219,66 @@ def before_now(day: str, zone: str, now: str) -> bool:
     return datetime.datetime.strptime(day, "%Y-%m-%d %H:%M").astimezone(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M") < now
 
 
+def step_landings(plans: dict[str, str], ticked: set) -> tuple[list[str], list[str]]:
+    """Each open step says "PR: own" or "After: Plan N step M"; After names another step and never loops; two open steps whose
+    named branches share commits not on origin/main are stacked, and the one on top needs an After naming the other."""
+    fails: list[str] = []
+    warns: list[str] = []
+    steps = {(re.match(r"Plan (\d+)", h).group(1), m): line.replace("**", "").replace("`", "") for h, b in plans.items() for m, line in plan_steps(b)}
+    name = lambda k: f"Plan {k[0]} step {k[1]}"
+    after: dict[tuple, set] = {}
+    branches: dict[tuple, str] = {}
+    for k, line in steps.items():
+        if k in ticked:
+            continue
+        named = re.findall(r"\bAfter:[ \t]*(?:Plan (\d+) step (\d+[a-z]?)\b)?", line)
+        after[k] = set()
+        if not named and not re.search(r"\bPR:[ \t]*own\b", line):
+            fails.append(f'"{name(k)}" has no landing order: add "PR: own" (its own PR off main) or "After: Plan N step M" (a step it needs).')
+        for p, s in named:
+            if not p:
+                fails.append(f'"{name(k)}" has an After: that names no step: write "After: Plan N step M".')
+            elif (p, s) == k:
+                fails.append(f'"{name(k)}" is After itself: name the step it needs, or "PR: own".')
+            elif (p, s) not in steps:
+                fails.append(f'"{name(k)}" is After Plan {p} step {s}, which the plan does not have.')
+            else:
+                after[k].add((p, s))
+        if (b := re.search(r"\bBranch:[ \t]*([^\s,;]+)", line)) and not b.group(1).startswith("-"):
+            branches[k] = b.group(1).rstrip(".")
+    for k in after:  # a step that can reach itself through its After lines is in a loop
+        seen, todo = set(), list(after[k])
+        while todo:
+            x = todo.pop()
+            if x == k:
+                fails.append(f'"{name(k)}" waits on itself through its After lines: break the loop.')
+                break
+            if x not in seen:
+                seen.add(x)
+                todo += after.get(x, ())
+    git = lambda *a: subprocess.run(["git", *a], capture_output=True, text=True)  # argv list, no shell; refs are spelled in full, so none starts with "-"
+    refs = {}  # a branch that does not exist skips this check only
+    for k, b in branches.items():
+        refs[k] = next((r for r in (f"refs/heads/{b}", f"refs/remotes/origin/{b}") if git("rev-parse", "--verify", "--quiet", r).returncode == 0), "")
+    refs = {k: r for k, r in refs.items() if r}
+    for a, b in itertools.combinations(refs, 2):
+        unmerged = [git("rev-list", f"origin/main..{refs[k]}") for k in (a, b)]
+        up = [git("merge-base", "--is-ancestor", refs[x], refs[y]).returncode for x, y in ((a, b), (b, a))]  # 0: yes, 1: no
+        if any(r.returncode for r in unmerged) or any(c > 1 for c in up):
+            warns.append("git cannot say whether the branches of the open steps are stacked (no origin/main?): the stacked-branch check did not run")
+            break
+        if not set(unmerged[0].stdout.split()) & set(unmerged[1].stdout.split()):
+            continue
+        base_a, base_b = up[1] == 0 and up[0] != 0, up[0] == 0 and up[1] != 0  # a sits on b, or b on a
+        top = (a, b) if base_a else (b, a) if base_b else None
+        if (top and top[1] in after[top[0]]) or (not top and (b in after[a] or a in after[b])):
+            continue
+        low = (top or (a, b))[1]
+        fails.append(f'"{name((top or (a, b))[0])}" is stacked on {name(low)} (branches {branches[(top or (a, b))[0]]} and {branches[low]} share commits not on main) '
+                     f'with no After: add "After: {name(low)}" to the upper step, or give each its own branch off main.')
+    return fails, warns
+
+
 def check(goal: str, master: str, prog: str, cfg: dict, evidence: str = "") -> tuple[list[str], list[str]]:
     fails: list[str] = []
     warns: list[str] = []
@@ -227,6 +292,7 @@ def check(goal: str, master: str, prog: str, cfg: dict, evidence: str = "") -> t
     plan_eta = check_pr.owner_rules(master, check_pr.PLAN_ETA)  # and one started before plan ETAs on those
     lands_1a = check_pr.owner_rules(master, check_pr.LANDS_1A)  # and one started before the Lands check read 1a steps on those
     risk = check_pr.owner_rules(master, check_pr.RISK_STEPS)  # and one started before risk levels on those
+    step_landing = check_pr.owner_rules(master, check_pr.STEP_LANDING)  # and one started before step landing on those
     if master and not owner:
         warns.append('the master plan has no "Kit: <version>" line, so this goal started before kit 0.14: '
                      "the Owner read and the watch are not checked")
@@ -408,6 +474,10 @@ def check(goal: str, master: str, prog: str, cfg: dict, evidence: str = "") -> t
                     fails.append(f'"{head}" step {m} has risk level "{got.group(1)}": it is R0, R1 or R2.')
                 elif not got.group(2):
                     fails.append(f'"{head}" step {m} has no reason for {got.group(1)}: "Risk: {got.group(1)} because <reason>".')
+        if step_landing:  # each open step lands as its own PR off main or after a step it needs, and none is stacked unannounced
+            more_fails, more_warns = step_landings(plans, ticked)
+            fails += more_fails
+            warns += more_warns
         if ladder and "tracker" in cfg and not re.search(r"^Issue: (?:[A-Z][A-Z0-9]{1,9}-|#)\d+\b[: \t]+\S", master, re.M):
             fails.append('master plan has no "Issue: ABC-12: <title>" line: the parent issue this goal tracks, with its title')
         claims = re.findall(PROVES, "\n".join(plans.values()))
