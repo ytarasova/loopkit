@@ -15,9 +15,13 @@ Tracking: https://claude.ai/artifact/XAPzKMCpw8AADsVFppehTN (frozen, pages stay 
      Agreed (kit-agent-levels, 2026-12-17): the master plan `<plans_dir>/<date>-<slug>-master.md` (plans_dir from
      `.claude/loopkit.json`, default `docs/plans`) holds one header line, before the first `## `,
      `Level: L3. Parent: loopkit-orchestrator.`, read with `^Level: (L[0-3])\. Parent: (.+?)\.?$` (multiline); L0 writes
-     `Level: L0. Parent: none (L0 reports to the owner).` No other file, no env from it. Which master plan: the one
-     whose `<slug>` is LOOPKIT_SESSION's goal or the branch's last segment, only when exactly one matches; none, no
-     level and no guard. Files kit-agent-levels owns: skills/write-goal/scripts/*, skills/write-goal/templates/*,
+     `Level: L0. Parent: none (L0 reports to the owner).` No other file, no env from it. Which master plan: the slug
+     is the branch's last segment on a `state/<slug>` branch only (plan and step branches are named per plan), else
+     LOOPKIT_SESSION; resolved through the kit's own `config.goal_base`, which refuses when more than one date matches;
+     no match, no level and no guard.
+     Env spec (loopkit-orchestrator, as given to ade): LOOPKIT_LEVEL is `L0`..`L3`; LOOPKIT_SESSION is the tmux name;
+     LOOPKIT_PARENT is empty for L0, and empty and unset both mean no parent. Env first; the master header only when
+     LOOPKIT_LEVEL is unset; a level without a session is ignored. A test for each case. Files kit-agent-levels owns: skills/write-goal/scripts/*, skills/write-goal/templates/*,
      skills/write-goal/SKILL.md, skills/orchestrate/SKILL.md, skills/supervise/SKILL.md, README's skills list and levels
      paragraph. Mine: a new `hooks/` folder and plugin.json's `hooks` key. `check-page.py <slug> [<date>] [--html <file>]`:
      exit 0 prints `ok`, exit 1 one line per failure, run inside the repo.
