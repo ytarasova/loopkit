@@ -275,7 +275,9 @@ The prompt is never read.
 In an L2 or L3 session of any model, a dispatch that runs on opus or fable must say what it is for: its
 `tool_input.description` starts with `review`, `design`, `diagnose`, `research`, `audit` or `verify` (the first word,
 case-insensitive, leading punctuation stripped; `Reviewer notes` does not count). Otherwise it is refused with `start the
-description with review/design/diagnose/research/audit/verify, or use model: "sonnet" for a build`. A dispatch is on opus
+description with review/design/diagnose/research/audit/verify, or use model: "sonnet" for a build (e.g. "Review: owner
+read of <goal>", "Verify: UX walk of <flow>")`. The kit's owner-read dispatch uses the first, a UX walk the second;
+`read` is not one of the six. A dispatch is on opus
 or fable when its explicit `model` is opus or fable (alias or full id), when it names no model and its type's agent file
 pins opus or fable, or when it is a fork in an opus or fable session. A sonnet or haiku dispatch passes with any
 description. A dispatch that names no model, in an opus or fable session, is judged by the first rule (below) first.

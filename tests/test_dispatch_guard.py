@@ -18,7 +18,8 @@ GITENV = {**{k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "L
           "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1"}
 L3 = {"LOOPKIT_LEVEL": "L3", "LOOPKIT_SESSION": "x"}
 DENY = "name the model: model: \"sonnet\" for a build, \"opus\" for review, design or diagnosis"
-DESC = "start the description with review/design/diagnose/research/audit/verify, or use model: \"sonnet\" for a build"
+DESC = ("start the description with review/design/diagnose/research/audit/verify, or use model: \"sonnet\" for a build "
+        "(e.g. \"Review: owner read of <goal>\", \"Verify: UX walk of <flow>\")")
 OPUS, SONNET = "claude-opus-5-5", "claude-sonnet-5-5"
 
 
@@ -161,6 +162,12 @@ class Guard(unittest.TestCase):
         self.refused(DESC, model="opus", description="Fix, then review")
         self.refused(DESC, model="opus", description="build x", session=SONNET)  # any session model
         self.allowed(model="opus", description="Review the diff", session=SONNET)
+
+    def test_the_kits_own_descriptions_pass(self):
+        self.allowed(model="opus", description="Review: owner read of x")
+        self.allowed(model="opus", description="Verify: UX walk of y", subagent_type="walker")
+        self.refused(DESC, model="opus", description="Read x and implement y")  # `read` is not one of the six
+        self.refused(DESC, model="opus", description="Owner read of x")
 
     def test_opus_description_rule_scope(self):
         for lv in ("L1", "L0"):

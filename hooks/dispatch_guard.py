@@ -44,7 +44,8 @@ OPUSLIKE = re.compile(r"opus|fable", re.I)
 TAIL, CAP = 200_000, 4_000_000
 DENY = "name the model: model: \"sonnet\" for a build, \"opus\" for review, design or diagnosis"
 WORDS = ("review", "design", "diagnose", "research", "audit", "verify")
-DESC = "start the description with review/design/diagnose/research/audit/verify, or use model: \"sonnet\" for a build"
+DESC = ("start the description with review/design/diagnose/research/audit/verify, or use model: \"sonnet\" for a build "
+        "(e.g. \"Review: owner read of <goal>\", \"Verify: UX walk of <flow>\")")
 
 
 def session_model(path):
