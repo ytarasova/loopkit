@@ -2746,12 +2746,17 @@ def quarantine_test() -> None:
         assert run_cli("quarantine.py", "list", cwd=repo).stdout == "flaky_test\n", "a malformed line is never in force"
 
 
-def builder_setting_test() -> None:
-    """`builder` in .claude/loopkit.json defaults to "sonnet", accepts "sonnet" or "agy", and refuses any other value."""
+def subagents_setting_test() -> None:
+    """`subagents` and its companion settings in .claude/loopkit.json: defaults, valid combinations and every refusal."""
     if HERE not in sys.path:
         sys.path.insert(0, HERE)
     cfg = importlib.import_module("config")
-    assert cfg.DEFAULTS["builder"] == "sonnet"
+    assert "builder" not in cfg.DEFAULTS
+    assert cfg.DEFAULTS["subagents"] == "claude"
+    assert cfg.DEFAULTS["subagent_command"] == "agy --dangerously-skip-permissions -p"
+    assert cfg.DEFAULTS["subagent_models"] == {"build": "", "review": ""}
+    assert cfg.DEFAULTS["subagent_models_allowed"] == []
+    assert cfg.DEFAULTS["review_model_differs"] is False
     with tempfile.TemporaryDirectory() as repo:
         subprocess.run(["git", "init", "-q", repo], check=True)
         os.makedirs(f"{repo}/.claude")
@@ -2759,23 +2764,94 @@ def builder_setting_test() -> None:
         def load(setting: dict) -> subprocess.CompletedProcess:
             with open(f"{repo}/.claude/loopkit.json", "w") as f:
                 json.dump(setting, f)
+            code = ("import config, json; c = config.load(); "
+                    "print(json.dumps({k: c[k] for k in ('subagents', 'subagent_command', 'subagent_models', 'subagent_models_allowed', 'review_model_differs')}))")
             return subprocess.run(
-                [sys.executable, "-c", "import config; print(config.load()['builder'])"],
+                [sys.executable, "-c", code],
                 capture_output=True, text=True, cwd=repo, env={**os.environ, "PYTHONPATH": HERE},
             )
 
-        for setting, want in (({}, "sonnet"), ({"builder": "sonnet"}, "sonnet"), ({"builder": "agy"}, "agy")):
+        valid_cases = (
+            ({}, {"subagents": "claude", "subagent_command": "agy --dangerously-skip-permissions -p",
+                  "subagent_models": {"build": "", "review": ""}, "subagent_models_allowed": [], "review_model_differs": False}),
+            ({"subagents": "claude"}, {"subagents": "claude", "subagent_command": "agy --dangerously-skip-permissions -p",
+                                       "subagent_models": {"build": "", "review": ""}, "subagent_models_allowed": [], "review_model_differs": False}),
+            ({"subagents": "claude", "subagent_models_allowed": ["neon"], "review_model_differs": True},
+             {"subagents": "claude", "subagent_command": "agy --dangerously-skip-permissions -p",
+              "subagent_models": {"build": "", "review": ""}, "subagent_models_allowed": ["neon"], "review_model_differs": True}),
+            ({"subagents": "agy", "subagent_models": {"build": "gemini-4-neon-high", "review": "gemini-4-neon-xhigh"}},
+             {"subagents": "agy", "subagent_command": "agy --dangerously-skip-permissions -p",
+              "subagent_models": {"build": "gemini-4-neon-high", "review": "gemini-4-neon-xhigh"}, "subagent_models_allowed": [], "review_model_differs": False}),
+            ({"subagents": "agy", "subagent_models": {"build": "gemini-4-neon-high", "review": "gemini-4-neon-high"}},
+             {"subagents": "agy", "subagent_command": "agy --dangerously-skip-permissions -p",
+              "subagent_models": {"build": "gemini-4-neon-high", "review": "gemini-4-neon-high"}, "subagent_models_allowed": [], "review_model_differs": False}),
+            ({"subagents": "agy", "subagent_command": "agy --mode auto -p",
+              "subagent_models": {"build": "gemini-4-neon-high", "review": "gemini-4-neon-xhigh"},
+              "subagent_models_allowed": ["^claude-", "neon-(high|xhigh)$"], "review_model_differs": True},
+             {"subagents": "agy", "subagent_command": "agy --mode auto -p",
+              "subagent_models": {"build": "gemini-4-neon-high", "review": "gemini-4-neon-xhigh"},
+              "subagent_models_allowed": ["^claude-", "neon-(high|xhigh)$"], "review_model_differs": True}),
+        )
+        for setting, want in valid_cases:
             r = load(setting)
-            assert r.returncode == 0 and r.stdout.strip() == want, (setting, r.stdout, r.stderr)
-        for bad in ("codex", "", None, 123, True, ["agy"]):
-            r = load({"builder": bad})
-            assert (r.returncode == 1 and "builder" in r.stderr and '"sonnet"' in r.stderr
-                    and '"agy"' in r.stderr and "Traceback" not in r.stderr), (bad, r.stderr)
+            assert r.returncode == 0 and json.loads(r.stdout) == want, (setting, r.stdout, r.stderr)
+
+        refusal_cases = (
+            # Unknown or wrong-type subagents values.
+            ({"subagents": "sonnet"}, ("subagents", '"claude"', '"agy"')),
+            ({"subagents": "codex"}, ("subagents", '"claude"', '"agy"')),
+            ({"subagents": ""}, ("subagents", '"claude"', '"agy"')),
+            ({"subagents": None}, ("subagents", '"claude"', '"agy"')),
+            ({"subagents": 123}, ("subagents", '"claude"', '"agy"')),
+            ({"subagents": True}, ("subagents", '"claude"', '"agy"')),
+            ({"subagents": ["agy"]}, ("subagents", '"claude"', '"agy"')),
+            # Legacy builder key refused with a line saying it is now subagents.
+            ({"builder": "sonnet"}, ("builder", "subagents")),
+            ({"builder": "agy"}, ("builder", "subagents")),
+            ({"builder": "agy", "subagents": "agy", "subagent_models": {"build": "m1", "review": "m2"}}, ("builder", "subagents")),
+            # subagent_command must be a non-empty string.
+            ({"subagent_command": ""}, ("subagent_command",)),
+            ({"subagent_command": "   "}, ("subagent_command",)),
+            ({"subagent_command": None}, ("subagent_command",)),
+            ({"subagent_command": 42}, ("subagent_command",)),
+            ({"subagent_command": ["agy", "-p"]}, ("subagent_command",)),
+            # subagent_models shape and agy non-empty requirement.
+            ({"subagent_models": "gemini-4-neon-high"}, ("subagent_models",)),
+            ({"subagent_models": ["m1", "m2"]}, ("subagent_models",)),
+            ({"subagent_models": {"build": "m1", "review": "m2", "other": "m3"}}, ("subagent_models",)),
+            ({"subagent_models": {"build": 123, "review": "m2"}}, ("subagent_models",)),
+            ({"subagent_models": {"build": None, "review": "m2"}}, ("subagent_models",)),
+            ({"subagents": "agy"}, ("subagent_models", "build", "review")),
+            ({"subagents": "agy", "subagent_models": {"build": "", "review": "gemini-4-neon-xhigh"}}, ("subagent_models", "build")),
+            ({"subagents": "agy", "subagent_models": {"build": "   ", "review": "gemini-4-neon-xhigh"}}, ("subagent_models", "build")),
+            ({"subagents": "agy", "subagent_models": {"build": "gemini-4-neon-high", "review": ""}}, ("subagent_models", "review")),
+            ({"subagents": "agy", "subagent_models": {"build": "gemini-4-neon-high"}}, ("subagent_models", "review")),
+            # subagent_models_allowed type, regex validity, and model matching.
+            ({"subagent_models_allowed": "neon"}, ("subagent_models_allowed",)),
+            ({"subagent_models_allowed": [123]}, ("subagent_models_allowed",)),
+            ({"subagent_models_allowed": ["[unclosed"]}, ("subagent_models_allowed", "not a regex")),
+            ({"subagents": "agy", "subagent_models": {"build": "gemini-4-hydrogen-high", "review": "gemini-4-neon-xhigh"},
+              "subagent_models_allowed": ["neon"]}, ("subagent_models.build", "gemini-4-hydrogen-high", "subagent_models_allowed")),
+            ({"subagents": "agy", "subagent_models": {"build": "gemini-4-neon-high", "review": "gemini-4-hydrogen-xhigh"},
+              "subagent_models_allowed": ["neon"]}, ("subagent_models.review", "gemini-4-hydrogen-xhigh", "subagent_models_allowed")),
+            ({"subagents": "claude", "subagent_models": {"build": "gemini-4-hydrogen-high", "review": ""},
+              "subagent_models_allowed": ["neon"]}, ("subagent_models.build", "subagent_models_allowed")),
+            # review_model_differs type and equal build/review refusal.
+            ({"review_model_differs": "true"}, ("review_model_differs",)),
+            ({"review_model_differs": 1}, ("review_model_differs",)),
+            ({"subagents": "agy", "subagent_models": {"build": "gemini-4-neon-high", "review": "gemini-4-neon-high"},
+              "review_model_differs": True}, ("review_model_differs", "gemini-4-neon-high")),
+            ({"subagents": "claude", "subagent_models": {"build": "m1", "review": "m1"},
+              "review_model_differs": True}, ("review_model_differs", "m1")),
+        )
+        for bad, needles in refusal_cases:
+            r = load(bad)
+            assert r.returncode == 1 and "Traceback" not in r.stderr and all(n in r.stderr for n in needles), (bad, needles, r.stderr)
 
 
-def builder_model_test() -> None:
-    """check-goal.py enforces `builder` on step models: `Model: agy` only builds when builder is "agy", fails naming
-    the setting otherwise, and haiku/sonnet/opus keep their existing rules."""
+def subagents_model_test() -> None:
+    """check-goal.py enforces `subagents` on step models: `Model: agy` is accepted on any step when subagents is "agy",
+    refused naming `subagents` otherwise, and haiku/sonnet/opus keep every rule from main."""
     with tempfile.TemporaryDirectory() as tmp:
         repo, texts, check, tick = goal_fixture(tmp)
         check()  # write the initial goal files
@@ -2784,72 +2860,72 @@ def builder_model_test() -> None:
         m = texts["master"]
         step = "filled Proves UC1. Model: sonnet, a specified function."
         assert step in m, m
+        agy_models = {"build": "gemini-4-neon-high", "review": "gemini-4-neon-xhigh"}
 
-        def run_case(builder: str | None, model: str, title: str) -> subprocess.CompletedProcess:
+        def run_case(subagents: str | None, model: str, title: str, master_base: str = m) -> subprocess.CompletedProcess:
             conf = dict(base_cfg)
-            if builder is not None:
-                conf["builder"] = builder
+            if subagents is not None:
+                conf["subagents"] = subagents
+                if subagents == "agy":
+                    conf["subagent_models"] = agy_models
             with open(f"{repo}/.claude/loopkit.json", "w") as f:
                 json.dump(conf, f)
-            master = m.replace(step, f"{title} Proves UC1. Model: {model}, a reason.")
+            master = master_base.replace(step, f"{title} Proves UC1. Model: {model}, a reason.")
             with open(f"{repo}/docs/plans/2026-01-01-t-master.md", "w") as f:
                 f.write(master)
             return run("check-goal.py", "t", cwd=repo)
 
-        # Table over builder (unset, sonnet, agy, unknown) x model (agy, sonnet) x title (build, design).
+        # Table over subagents (unset, claude, agy, unknown) x model (agy, sonnet) x title (build, design, review, diagnosis, research).
         table = (
             (None, "agy", "Build the parser.", "setting"),
             (None, "agy", "Design the parser.", "setting"),
             (None, "sonnet", "Build the parser.", "ok"),
             (None, "sonnet", "Design the parser.", "ok"),
-            ("sonnet", "agy", "Build the parser.", "setting"),
-            ("sonnet", "agy", "Design the parser.", "setting"),
-            ("sonnet", "sonnet", "Build the parser.", "ok"),
-            ("sonnet", "sonnet", "Design the parser.", "ok"),
+            ("claude", "agy", "Build the parser.", "setting"),
+            ("claude", "agy", "Review the diff.", "setting"),
+            ("claude", "sonnet", "Build the parser.", "ok"),
+            ("claude", "sonnet", "Design the parser.", "ok"),
             ("agy", "agy", "Build the parser.", "ok"),
-            ("agy", "agy", "Design the parser.", "not_build"),
+            ("agy", "agy", "Design the parser.", "ok"),
+            ("agy", "agy", "Review the diff.", "ok"),
+            ("agy", "agy", "Fresh-context review of step 1.", "ok"),
+            ("agy", "agy", "Diagnose the failure.", "ok"),
+            ("agy", "agy", "Diagnosis of the gate.", "ok"),
+            ("agy", "agy", "Research the cache.", "ok"),
+            ("agy", "agy", "Orchestrate the rollout.", "ok"),
             ("agy", "sonnet", "Build the parser.", "ok"),
             ("agy", "sonnet", "Design the parser.", "ok"),
             ("codex", "agy", "Build the parser.", "bad_cfg"),
-            ("codex", "agy", "Design the parser.", "bad_cfg"),
             ("codex", "sonnet", "Build the parser.", "bad_cfg"),
-            ("codex", "sonnet", "Design the parser.", "bad_cfg"),
         )
-        for builder, model, title, expect in table:
-            r = run_case(builder, model, title)
+        for subagents, model, title, expect in table:
+            r = run_case(subagents, model, title)
             if expect == "ok":
-                assert r.returncode == 0 and r.stdout.strip().endswith("ok"), (builder, model, title, r.stdout, r.stderr)
+                assert r.returncode == 0 and r.stdout.strip().endswith("ok"), (subagents, model, title, r.stdout, r.stderr)
             elif expect == "setting":
-                assert (r.returncode == 1 and "builder" in r.stdout and ".claude/loopkit.json" in r.stdout
-                        and "names no model" not in r.stdout), (builder, model, title, r.stdout, r.stderr)
-            elif expect == "not_build":
-                assert (r.returncode == 1 and "agy" in r.stdout and "builds" in r.stdout
-                        and "opus" in r.stdout), (builder, model, title, r.stdout, r.stderr)
+                assert (r.returncode == 1 and "subagents" in r.stdout and ".claude/loopkit.json" in r.stdout
+                        and "names no model" not in r.stdout), (subagents, model, title, r.stdout, r.stderr)
             elif expect == "bad_cfg":
-                assert (r.returncode == 1 and "builder" in r.stderr and '"sonnet"' in r.stderr
-                        and '"agy"' in r.stderr), (builder, model, title, r.stdout, r.stderr)
+                assert (r.returncode == 1 and "subagents" in r.stderr and '"claude"' in r.stderr
+                        and '"agy"' in r.stderr), (subagents, model, title, r.stdout, r.stderr)
 
-        # Every NOT_BUILD title fails on Model: agy when builder is agy.
-        for title in ("Review the diff.", "Fresh-context review of step 1.", "Diagnose the failure.",
-                      "Diagnosis of the gate.", "Orchestrate the rollout."):
-            r = run_case("agy", "agy", title)
-            assert r.returncode == 1 and "agy" in r.stdout and "builds" in r.stdout and "opus" in r.stdout, (title, r.stdout)
-
-        # haiku, sonnet and opus keep their existing rules when builder is agy.
+        # haiku, sonnet and opus keep every rule from main (including opus build only under ladder).
         assert run_case("agy", "haiku", "Rename the file.").returncode == 0
         assert run_case("agy", "opus", "Design the parser.").returncode == 0
         r = run_case("agy", "opus", "Build the parser.")
         assert r.returncode == 1 and "no design, review, diagnosis or orchestration" in r.stdout, r.stdout
+        pre_ladder = re.sub(r"Kit: [\d.]+\.", "Kit: 0.14.4.", m, count=1)
+        assert run_case("agy", "opus", "Build the parser.", master_base=pre_ladder).returncode == 0
 
-        # master.md template notes Model: agy on build steps for a repo whose builder is agy.
+        # master.md template notes Model: agy for a repo whose subagents is agy, with no leftover builder wording.
         with open(f"{TEMPLATES}/master.md") as f:
             tpl = f.read()
-        assert "Model: agy" in tpl and "builder is agy" in tpl, tpl
+        assert "Model: agy" in tpl and "subagents" in tpl and "builder" not in tpl, tpl
 
 
 TESTS = (skill_split_test, assurance_carry_test,land_stack_test, risk_pr_test, pr_body_ci_shape_test, copy_without_plugin_test, cli_test, git_facts_test, git_fact_reset_test, ladder_goal_test,ladder_lands_test, ladder_landed_test, closed_test, runs_test, opus_build_test, issue_test, file_edit_test,
          goal_size_test, goal_warn_test, runner_plumbing_test, test_commands_setting_test, push_state_test, tracking_wording_test, closed_markdown_test, test_run_anchor_test, opus_whole_line_test, issue_github_test,
-         template_rules_test, clause_map_test, mutation_box_test, parse_and_warning_test, estimates_test, plan_total_test, shipping_test, gate_test, levels_test, new_goal_levels_test, reports_test, close_test, plan_eta_test, lands_1a_test, risk_test, level_actual_test, step_model_1a_test, step_block_1a_test, page_test, page_check_test, person_words_test, quarantine_test, builder_setting_test, builder_model_test)
+         template_rules_test, clause_map_test, mutation_box_test, parse_and_warning_test, estimates_test, plan_total_test, shipping_test, gate_test, levels_test, new_goal_levels_test, reports_test, close_test, plan_eta_test, lands_1a_test, risk_test, level_actual_test, step_model_1a_test, step_block_1a_test, page_test, page_check_test, person_words_test, quarantine_test, subagents_setting_test, subagents_model_test)
 
 
 def quarantine_gate(names: list, root: str | None = None, today: datetime.date | None = None) -> dict:
