@@ -2,6 +2,22 @@
 
 <!-- scriv-insert-here -->
 
+## 0.14.71
+
+A released section now holds the whole change note: it lost its first lines when a note quoted scriv's own marker, and ran into the next heading.
+
+| Change | Where |
+| --- | --- |
+| `release.py` hides scriv's marker text in a fragment while scriv collects (scriv cut the fragment at it), and leaves one blank line before the next `## ` heading. The `## 0.14.68` and later sections lost lines this way; they are restored from the squashed fragments. | `scripts/release.py`, `CHANGELOG.md`, `tests/test_release.py` |
+
+| Change | Where |
+| --- | --- |
+| A `[repo <path>]` header's `cap=` was lost whenever another header followed it in the checks file, so that repo's checks ran uncapped. The matching header's cap now survives later headers; with several matching headers the last one's cap wins, as before. | `bin/heavy`, `tests/test_heavy.py` |
+
+### Upgrading from 0.14.70
+
+Nothing to change.
+
 ## 0.14.70
 
 | Change | Where |
