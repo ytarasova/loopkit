@@ -50,6 +50,13 @@ test("F5: checkPage carries the render problems and pageNotes the notes; a page 
   expect(await h.check("orch")).toEqual(['page "orch" has no HTML']);
   expect((await runCommand(h.lk, ["page", "--check", "orch", "--html", "/y.html"])).code).toBe(1);
   expect(seen.at(-1)).toBe("/y.html");
+  render = { scripts: [], missing: [], unmarked: false, unchecked: [], empty: true };
+  expect(await h.check("orch")).toEqual(['page "orch" has an empty HTML.']);
+  render = { scripts: [], missing: [], unmarked: true, old: true, unchecked: [], skipped: [{ n: 2, type: "text/x-template" }, { n: 3 }] };
+  expect(await h.check("orch")).toEqual([]);
+  expect(await h.lk.pageNotes("orch")).toEqual([
+    'page "orch" has no data-loopkit marks, and was built before they existed: rebuild it with loopkit page',
+    'page "orch": script 2 of type text/x-template not checked', 'page "orch": script 3 not checked here']);
 });
 
 test("UC13, UC14: a parent page lists each child page, rolled up: status, ETA, the child's latest evidence linked, its as-of and last event", async () => {

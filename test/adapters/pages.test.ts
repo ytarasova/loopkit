@@ -172,6 +172,69 @@ test("F5 port: renders reads <session>.html or the file --html names; a missing 
   expect(await pages.renders!("nobody")).toMatchObject({ noHtml: true });
 });
 
+// Round 2 (the review of PR #58 at a7d8b8e)
+const marked = '<p data-loopkit="header"></p><div data-loopkit="own"></div><div data-loopkit="children"></div>';
+const rr = (s: string) => renders(marked + s, parseModule);
+
+test("F5 round 2: a script or a mark inside an HTML comment is not checked; a script holding `<!--` still is", () => {
+  expect(rr("<!-- old: <script>const rows = [1, 2 3];</script> -->").scripts).toEqual([]);
+  expect(renders('<!-- <div data-loopkit="children"></div> -->' + marked.replace(/<div data-loopkit="children"><\/div>/, "")).missing).toEqual(["children"]);
+  expect(rr('<script>const a = "<!--"; const b = [1 2];</script>').scripts).toMatchObject([{ n: 1 }]);
+});
+
+test("F5 round 2: src, type and id match as whole attribute names, not data-src or data-type", () => {
+  expect(rr('<script data-src="x">const a = [1 2];</script>').scripts).toMatchObject([{ n: 1 }]);
+  expect(rr('<script data-type="x">const a = [1 2];</script>').scripts).toMatchObject([{ n: 1 }]);
+  expect(rr('<script data-id="x" id="real">const a = [1 2];</script>').scripts).toMatchObject([{ id: "real" }]);
+  expect(rr('<script src="x.js">const a = [1 2];</script>').scripts).toEqual([]);
+});
+
+test("F5 round 2: JavaScript types are classic, importmap is JSON, any other type is noted, never silent", () => {
+  for (const t of ["application/javascript", "text/ecmascript", "application/ecmascript", "text/javascript;charset=utf-8"])
+    expect(rr(`<script type="${t}">const a = [1 2];</script>`).scripts).toMatchObject([{ n: 1 }]);
+  expect(rr('<script type="importmap">{"imports": {"a": "b" "c": "d"}}</script>').scripts).toMatchObject([{ n: 1 }]);
+  expect(rr('<script type="importmap">{"imports": {"a": "b"}}</script>').scripts).toEqual([]);
+  expect(rr('<script type="text/x-template">not js [</script>')).toMatchObject({ scripts: [], skipped: [{ n: 1, type: "text/x-template" }] });
+});
+
+test("F5 round 2: marks count only as an attribute of an element, not in text", () => {
+  const text = '<p>Mark sections with <code>data-loopkit="header"</code></p><script>const a = 1;</script>';
+  expect(renders(text, parseModule)).toMatchObject({ unmarked: true, missing: [] });
+  expect(renders(`<p title='x'>data-loopkit="header"</p>${marked}`, parseModule).missing).toEqual([]);
+});
+
+test("F5 round 2: a page of loopkit's own title with no marks (built before 0.15.5) is flagged old; another tool's page is not", () => {
+  expect(renders("<html><head><title>orch: loopkit page</title></head><body></body></html>")).toMatchObject({ unmarked: true, old: true });
+  expect(renders("<html><head><title>mine</title></head></html>").old).toBeUndefined();
+});
+
+test("F5 round 2: a compile error that is not a SyntaxError is a note, not a failure", () => {
+  const real = globalThis.Function;
+  (globalThis as Record<string, unknown>).Function = function () { throw new EvalError("code generation disallowed"); };
+  try { expect(rr("<script>const a = [1 2];</script>")).toMatchObject({ scripts: [], skipped: [{ n: 1 }] }); }
+  finally { (globalThis as Record<string, unknown>).Function = real; }
+});
+
+test("F5 round 2: the parser's message loses its BuildMessage prefix and names the line", () => {
+  const r = rr('<script type="module">const a = 1;\nconst d = [1, 2 3];</script>');
+  expect(r.scripts[0]!.error).toStartWith("Parse error on line 2: ");
+  expect(r.scripts[0]!.error).not.toContain("BuildMessage");
+  const odd = renders(marked + '<script type="module">x</script>', () => { throw new Error("BuildMessage: Expected x"); });
+  expect(odd.scripts[0]!.error).toBe("Expected x");
+});
+
+test("F5 round 2: --html - and --html -n name files that do not exist and fail; an empty or blank HTML fails", async () => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "loopkit-pages-")));
+  const pages = pagesFrom({ LOOPKIT_PAGES: dir }, bunProc(dir), parseModule);
+  expect(await pages.renders!("orch", "-")).toMatchObject({ noHtml: true });
+  expect(await pages.renders!("orch", "-n")).toMatchObject({ noHtml: true });
+  writeFileSync(join(dir, "-n"), pageHtml(page("orch")));   // a file named -n is read as a file, not as cat's flag
+  expect(await pages.renders!("orch", "-n")).toMatchObject({ scripts: [], missing: [] });
+  writeFileSync(join(dir, "empty.html"), "  \n");
+  expect(await pages.renders!("orch", join(dir, "empty.html"))).toMatchObject({ empty: true });
+  expect(renders("")).toMatchObject({ empty: true });
+});
+
 test("round 3: an empty LOOPKIT_PAGE_LAG is an error like any non-number", () => {
   expect(() => pagesFrom({ LOOPKIT_PAGE_LAG: "" }, bunProc(tmpdir()))).toThrow("LOOPKIT_PAGE_LAG is minutes");
 });

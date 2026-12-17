@@ -35,28 +35,45 @@ th,td{border-bottom:1px solid #ccc;padding:4px 6px;text-align:start;vertical-ali
 
 /** The marks `pageHtml` puts on its sections. */
 const MARKS = ["header", "own", "children"];
-const attr = (tag: string, name: string) => new RegExp(`\\b${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, "i").exec(tag)?.slice(1).find(x => x !== undefined);
+const attr = (tag: string, name: string) => new RegExp(`(?:^|\\s)${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, "i").exec(tag)?.slice(1).find(x => x !== undefined);
+const JS_TYPES = new Set(["", "text/javascript", "application/javascript", "text/ecmascript", "application/ecmascript", "application/x-javascript", "text/jscript", "text/livescript"]);
+/** An HTML comment, else a script (its attributes in 1, its text in 2): a comment is skipped, a script is read even if it holds `<!--`. */
+const SCAN = /<!--[\s\S]*?-->|<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi;
+/** A parser's message as a person reads it: Bun's AggregateError says "Parse error" and carries the line and the real message. */
+const why = (e: unknown) => {
+  const first = (e as { errors?: { message?: string; position?: { line?: number } }[] }).errors?.[0];
+  const strip = (s: string) => s.replace(/^BuildMessage: /, "");
+  const m = strip(e instanceof Error ? e.message : String(e));
+  return first?.message ? `${m}${first.position?.line ? ` on line ${first.position.line}` : ""}: ${strip(first.message)}` : m;
+};
 
 /**
- * What a page's HTML holds that stops it rendering: each inline script (no `src`) that does not parse, never run (classic:
- * `new Function`; JSON blocks: `JSON.parse`; module: `parseModule`, which throws on a syntax error, else listed in
- * `unchecked`), and each `data-loopkit` section mark it lacks (`unmarked`: it has none at all, a page another tool made).
+ * What a page's HTML holds that stops it rendering: each inline script (no `src`, not in a comment) that does not parse, never
+ * run (classic JavaScript types: `new Function`; JSON and importmap blocks: `JSON.parse`; module: `parseModule`, which throws
+ * on a syntax error, else listed in `unchecked`; any other type, or a compile that is not a SyntaxError: listed in `skipped`),
+ * and each `data-loopkit` section mark (an attribute of an element, not text) it lacks (`unmarked`: it has none at all, a page
+ * another tool made; `old`: and its title is loopkit's own, built before the marks).
  */
 export function renders(html: string, parseModule?: (text: string) => void): Render {
   const out: Render = { scripts: [], missing: [], unmarked: false, unchecked: [] };
+  if (!html.trim()) return { ...out, empty: true };
+  const skipped: NonNullable<Render["skipped"]> = [];
   let n = 0;
-  for (const m of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi)) {
-    if (attr(m[1]!, "src") !== undefined) continue;
+  for (const m of html.matchAll(SCAN)) {
+    if (m[1] === undefined || attr(m[1], "src") !== undefined) continue;
     n++;
-    const type = (attr(m[1]!, "type") ?? "").trim().toLowerCase(), text = m[2]!;
+    const type = (attr(m[1], "type") ?? "").split(";")[0]!.trim().toLowerCase(), text = m[2]!;
     try {
       if (type === "module") { if (parseModule) parseModule(text); else out.unchecked.push(n); }
-      else if (type === "application/json" || type === "application/ld+json") JSON.parse(text);
-      else if (type === "" || type === "text/javascript") new Function(text);
-    } catch (e) { const id = attr(m[1]!, "id"); out.scripts.push({ n, ...(id && { id }), error: e instanceof Error ? e.message : String(e) }); }
+      else if (["application/json", "application/ld+json", "importmap"].includes(type)) JSON.parse(text);
+      else if (JS_TYPES.has(type)) {
+        try { new Function(text); } catch (e) { if (e instanceof SyntaxError) throw e; skipped.push({ n }); }   // e.g. a sandbox that forbids it
+      } else skipped.push({ n, type });
+    } catch (e) { const id = attr(m[1], "id"); out.scripts.push({ n, ...(id && { id }), error: why(e) }); }
   }
-  const marks = new Set([...html.matchAll(/\bdata-loopkit\s*=\s*["']?([\w-]+)/gi)].map(m => m[1]));
-  if (!marks.size) out.unmarked = true;
+  if (skipped.length) out.skipped = skipped;
+  const marks = new Set([...html.replace(SCAN, "").matchAll(/<[a-z][^>]*?\sdata-loopkit\s*=\s*["']?([\w-]+)/gi)].map(m => m[1]));
+  if (!marks.size) { out.unmarked = true; if (/<title>[^<]*: loopkit page\s*<\/title>/i.test(html)) out.old = true; }
   else out.missing = MARKS.filter(k => !marks.has(k));
   return out;
 }
@@ -127,7 +144,7 @@ export function pagesFrom(env: Record<string, string | undefined>, proc: Proc, p
       }
     },
     async renders(session, file) {
-      const r = await proc.run(["cat", file ?? `${await where()}/${fileOf(session)}.html`]);
+      const r = await proc.run(["cat", "--", file === "-" ? "./-" : file ?? `${await where()}/${fileOf(session)}.html`]);   // cat reads stdin for a bare "-"
       return r.code === 0 ? renders(r.stdout, parseModule) : { scripts: [], missing: [], unmarked: false, unchecked: [], noHtml: true };
     },
     async worked() {

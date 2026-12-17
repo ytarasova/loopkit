@@ -51,6 +51,28 @@ The message: what is broken, at most two short sentences, for example `page "orc
   output); `--html` reads the named file; a missing `.html` fails.
 - `test/core/page.test.ts`: `checkPage` carries the render problems.
 
+## Round 2 (the fresh review of PR #58 at a7d8b8e)
+
+Tests first, each seen failing before the fix.
+
+1. **A commented-out script is checked (important).** Remove `<!-- ... -->` before scanning scripts and marks. Test: a
+   broken script inside a comment passes.
+2. **`--html -` reads nothing and passes (important).** Read with `["cat", "--", file]`; an empty or blank HTML fails
+   (`PAGES` words: the page's HTML is empty). Tests: `--html -` and `--html -n` (as file names that do not exist)
+   fail; an empty file fails.
+3. **Nits.**
+   - Attributes: match `src`, `type`, `id` only as whole attribute names (`(?:^|\s)src\s*=`), not `data-src`.
+   - Types: `application/javascript`, `text/ecmascript` (and other JavaScript types) are classic; `importmap` is
+     parsed as JSON; any other type is noted (`script <n> of type <t> not checked`), never silent.
+   - Marks only inside tags (an attribute of an element), not in text.
+   - A page whose `<title>` ends `: loopkit page` (loopkit's own, from before 0.15.5) with no marks gets the rebuild
+     hint (`loopkit page`), not the unmarked note.
+   - A compile error that is not a `SyntaxError` (an environment that forbids `new Function`, such as a sandbox) is a
+     note, `script <n> not checked here`, never a failure.
+   - Parser messages: strip a leading `BuildMessage: `; say "Parse error" with the line when Bun gives one; `noHtml`
+     ends with a period.
+   - The gate (`pageGate`, the mod) passes the notes on: the hook's allow line in the mod log carries them.
+
 ## Live and signal
 
 - Go-live: the merge commit on `main`, tagged `v0.15.5` with its GitHub release.

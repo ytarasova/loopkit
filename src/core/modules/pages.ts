@@ -50,14 +50,15 @@ export async function checkPage(ports: Ports, session: string, read?: Page[], ht
   const failed = pageCheck(session, kept, folder, eventsOf(session, own, folder, worked), ports.now(), ports.pages.lagMs);
   const r = kept && await ports.pages.renders?.(session, html);
   if (!r) return failed;
-  return [...failed, ...r.noHtml ? [PAGES.noHtml(session)] : [],
+  return [...failed, ...r.noHtml ? [PAGES.noHtml(session)] : [], ...r.empty ? [PAGES.emptyHtml(session)] : [],
     ...r.scripts.map(s => PAGES.unparsed(session, s.n, s.id, s.error.replace(/\.$/, ""))), ...r.missing.map(m => PAGES.lacks(session, m))];
 }
 
 /** What a page check passed over without failing: no marks to check sections by, module scripts nothing could parse. */
 export async function pageNotes(ports: Ports, session: string, html?: string): Promise<string[]> {
   const r = ports.pages && await ports.pages.renders?.(session, html);
-  return !r || r.noHtml ? [] : [...r.unmarked ? [PAGES.unmarked(session)] : [], ...r.unchecked.map(n => PAGES.moduleUnchecked(session, n))];
+  return !r || r.noHtml || r.empty ? [] : [...r.unmarked ? [r.old ? PAGES.oldPage(session) : PAGES.unmarked(session)] : [],
+    ...r.unchecked.map(n => PAGES.moduleUnchecked(session, n)), ...(r.skipped ?? []).map(s => s.type ? PAGES.otherType(session, s.n, s.type) : PAGES.notHere(session, s.n))];
 }
 
 /**
