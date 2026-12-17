@@ -11,6 +11,17 @@ A copy of the kit vendored at any depth (for example under a vendor/ folder) run
 ### Upgrading from <prev>
 
 Nothing to change. A repo with its own copy of the kit copies test_goal_kit.py again.
+## 0.14.66
+
+The guards refuse a command too long to read instead of reading it slowly.
+
+| Change | Where |
+| --- | --- |
+| `hooks/heavy_guard.py`: a Bash command over 64 KB (UTF-8 bytes; the longest in a day of sessions was 26 KB), or with more than 100 `<<` (heredocs and here-strings), is refused unread with "command too long for the guard to read: split it", at L0 to L3 in the shell guard and the heavy guard and at L2 and L3 in the page gate; both checks run first, in constant time. With no level the heavy guard judges only the first 64 KB and lets the rest through (also when the cut leaves a heredoc open, or the text holds more than 100 `<<`). Reading a command is quadratic in its shell keywords and its here-strings: a 276 KB command of repeated `while` took 4.7 s in the shell guard, and `bash<<<b ` repeated 1,800 times (16 KB) took 14 s, past a hook's timeout, which lets the command run. A command whose `<<` count times its size is over 256 KB (4 here-strings at 64 KB, 100 at 2.6 KB) is refused too, and nested `find -exec` is read in linear time (30 of them took over a minute). Worst plain input at the cap (`{ xargs `): measured 2.8-3.4 s CPU in shell_guard; a test checks that CPU at 64 KB is under 4.5 times the CPU at 32 KB, so a machine's speed cancels out. | `hooks/heavy_guard.py`, `hooks/shell_guard.py`, `hooks/page_gate.py`, `tests/test_shell_guard.py`, `tests/test_heavy_guard.py`, `tests/test_page_gate.py` |
+
+### Upgrading from 0.14.65
+
+Nothing to change. A command over 64 KB must be split.
 
 ## 0.14.65
 
