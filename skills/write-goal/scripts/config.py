@@ -7,7 +7,7 @@ import re
 import subprocess
 import sys
 
-KIT = "0.14.30"  # this kit's version; new-goal.py writes it into each master plan, and check-goal holds the goal to it
+KIT = "0.14.33"  # this kit's version; new-goal.py writes it into each master plan, and check-goal holds the goal to it
 
 
 def session_name(s: str) -> bool:
@@ -37,6 +37,8 @@ DEFAULTS = {
     "ban_em_dash": True,
     "lessons": ".claude/loopkit/lessons.md",  # the repo's lessons file; a row only on a run's branch is caught like a kit file
     "not_code": ["\\.md$"],  # regexes on changed paths that never stale assurance; narrow it where Markdown runs (prompts, agents)
+    "risk_r2": [],  # fnmatch globs on changed paths: R0 or R1 touching one is refused, check-pr.py
+    "risk_r2_diff": [],  # regexes on every line of a changed hunk (git diff -W): R0 or R1 matching one is refused
 }
 
 
@@ -64,6 +66,14 @@ def load() -> dict:
         bad.append('surfaces must be {"ui"|"service"|"cli": [regex, ...]}')
     if not isinstance(cfg["not_code"], list):
         bad.append("not_code must be a list of regexes")
+    for key in ("risk_r2", "risk_r2_diff"):
+        if not isinstance(cfg[key], list) or not all(isinstance(x, str) for x in cfg[key]):
+            bad.append(f"{key} must be a list of strings")
+    for rx in cfg["risk_r2_diff"] if isinstance(cfg["risk_r2_diff"], list) else []:
+        try:
+            re.compile(rx)
+        except (re.error, TypeError) as e:
+            bad.append(f"risk_r2_diff has {rx!r}, which is not a regex: {e}")
     if not isinstance(cfg["lessons"], str) or not cfg["lessons"].strip():
         bad.append("lessons must be a path")
     elif os.path.isabs(cfg["lessons"]) or ".." in cfg["lessons"].replace("\\", "/").split("/"):
