@@ -2589,8 +2589,8 @@ def mutate_test() -> None:
     if HERE not in sys.path:
         sys.path.insert(0, HERE)
     cpr = importlib.import_module("check-pr")
-    if not shutil.which("uvx") or not shutil.which("timeout"):
-        print("mutate_test: no uvx or timeout here, so mutate.py was not run")
+    if not shutil.which("uvx"):
+        print("mutate_test: no uvx here, so mutate.py was not run")
         return
     with tempfile.TemporaryDirectory() as repo:
         for args in (["init", "-q"], ["config", "user.email", "t@t"], ["config", "user.name", "t"]):

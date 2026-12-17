@@ -6,7 +6,7 @@
 Commit first: it tests HEAD, in a detached git worktree it removes on exit, so your files are never mutated. --test runs WITHOUT a
 shell (cosmic-ray splits it with shlex): no `VAR=x cmd`, no `&&`; wrap those in `python3 -c` or a script. cosmic-ray's own flow:
 baseline (the test passes unmutated, else the run stops), init, cr-filter-git (lines changed versus --base, default the merge-base
-with origin/main), exec (local distributor), dump. `exec` runs under `heavy` and `timeout`; the box (R1 10, R2 20 minutes)
+with origin/main), exec (local distributor), dump. `exec` runs under `heavy` and a Python timeout; the box (R1 10, R2 20 minutes)
 includes the wait for the lock. Prints a `Survivor:` line per mutant that lived (append why it stands) and `N of M killed`; a mutant
 the box did not reach or whose test could not start is `Not run:`, and the count is `N of M killed, K not run` (`(time box)` when the
 box cut the run). Python only; for TypeScript run `npx stryker run --incremental`."""
@@ -15,6 +15,7 @@ import argparse
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -50,8 +51,13 @@ def main() -> None:
             for cmd in (["cosmic-ray", "init", cfg, db], ["cr-filter-git", "--config", cfg, db]):
                 cr(*cmd, check=True)
             lock = ["heavy", "mutate-" + os.path.basename(top)] if shutil.which("heavy") else []  # HEAVY_LOCK passes through
-            rc = subprocess.run(["timeout", str(60 * (a.minutes or BOX[a.risk])), *lock, *CR, "cosmic-ray", "exec", cfg, db], cwd=tree).returncode
-            if rc not in (0, 124):  # 124: the box cut the run
+            p = subprocess.Popen([*lock, *CR, "cosmic-ray", "exec", cfg, db], cwd=tree, start_new_session=True)
+            try:
+                rc = p.wait(timeout=60 * (a.minutes or BOX[a.risk]))
+            except subprocess.TimeoutExpired:  # the box, which covers the wait for the lock: TERM the group (heavy passes it on), never KILL
+                os.killpg(p.pid, signal.SIGTERM)
+                rc = p.wait()
+            if rc not in (0, 143, -15):  # 143, -15: stopped by the box above
                 sys.exit(f"mutate: cosmic-ray exec failed ({rc})")
             for line in cr("cosmic-ray", "dump", db, check=True).stdout.splitlines():
                 item, res = json.loads(line)
