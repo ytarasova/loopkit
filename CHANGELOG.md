@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.14.53
 
 The hive: sessions with a level message each other by loopkit name over Claude's own session messaging, a receiver is
 told whether a message comes from above it, and one rule says when a routed ruling of the owner's is acted on without
@@ -15,7 +15,7 @@ her.
 | A Hive section, with the security ceiling: the registry is plain files, so a process of the same user can claim a name; what the hive checks without cryptography. | `README.md` |
 | A test that the rule has one copy with one EXCEPTIONS section and that the three skills point to it. | `tests/test_hive.py`, `.github/workflows/ci.yml` |
 
-### Upgrading from <prev>
+### Upgrading from 0.14.52
 
 Update the plugin and reload (`/reload-plugins`, or a new session). A session
 joins the hive when it has a level: the `LOOPKIT_*` env, or a level file in `<state>/ade-levels/`. The exceptions list
