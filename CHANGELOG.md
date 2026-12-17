@@ -10,6 +10,18 @@ A release script: the version is picked at merge time, so parallel PRs stop renu
 | Tests build a scratch repo with a bare origin and fake `gh` through the script's one runner function; CI runs them. | `tests/test_release.py`, `.github/workflows/ci.yml` |
 | A "Releasing" section tells PRs to write `## Unreleased` and mark new gate constants. | `README.md` |
 
+## 0.14.37
+
+A `test_commands` setting: a repo whose test commands the kit does not know (`make test-db`, `make scenarios`) lists them, and `check-pr.py` then treats them as test runs, the same as `pytest`. Repos that do not set it see no change.
+
+| Change | Where |
+| --- | --- |
+| `test_commands` in `.claude/loopkit.json`: a list of regexes on a command line, added to the built-in test runners, never replacing them; the default is empty. `config.py` refuses a non-list, a non-string entry and a pattern that does not compile, each with its message. Chained commands keep the existing rule (`make test-db && curl ...` is still a live run). It is separate from `runner`, which names the one command entry point goal files must use. | `skills/write-goal/scripts/check-pr.py`, `skills/write-goal/scripts/config.py`, `skills/adopt/SKILL.md` |
+
+### Upgrading from 0.14.36
+
+Nothing to change. A repo whose use cases were wrongly accepted with only its own test command's output may list that command in `test_commands` (word-bounded, e.g. `make test-db\b`).
+
 ## 0.14.36
 
 Risk levels for goal steps: on goals of this kit or later, each open step of a master plan names its level, `Risk: R0|R1|R2 because <reason>`, and the skills state the levels and the run rules that go with them. Goals on an older kit print what they printed before.
