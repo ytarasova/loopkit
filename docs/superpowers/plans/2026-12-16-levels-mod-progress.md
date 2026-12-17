@@ -87,7 +87,8 @@ refusal), P2, P3, then P5 after check-page.py.
   private repo paths, no private worktree, target or skill names, nothing copied from the machine's checks list). Fixtures
   are synthetic; live runs on real files are described in words. A branch that carried such details is squashed before
   merge, and its diff grepped empty (loopkit-orchestrator, 2026-12-17). In every brief.
-- Until loopkit's CI privacy gate ships, before EVERY push to loopkit: `git diff origin/main...HEAD | grep -nE
+- The CI privacy gate shipped (0.14.9) and its signal is confirmed: the manual grep below is no longer required for
+  loopkit; branches stay clean anyway (a red privacy job means a fix commit). Was: before EVERY push to loopkit: `git diff origin/main...HEAD | grep -nE
   '^\+.*(/Users/|foundry-platform|[Pp]aytm|PTL-[0-9]|PAI-[0-9]|ptl-[0-9]|ytarasova)' | grep -v 'ytarasova/loopkit'`
   must print nothing (chief-of-agents). In every brief that pushes.
 - Never force-push a pushed branch without the owner: push a new branch and open a new PR instead.
