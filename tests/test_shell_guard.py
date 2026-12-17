@@ -25,7 +25,7 @@ WRITE = ("loopkit: files change through the Read, Edit and Write tools, never th
          "(a test report, a build artifact, a tool's -o) is fine. To change a file: use the Write/Edit tool; for long "
          "output use run_in_background or pipe to tail.")
 KILL = "kill your own pids only (kill <pid>); a pattern kill can stop other sessions' work"
-BURNER = "no CPU burners: fake slowness in the test"
+BURNER = "no CPU burners: fake slowness in the test; to answer a prompt, use the installer's -y, or printf 'y\\n' |"
 LEVEL = {"LOOPKIT_LEVEL": "L3", "LOOPKIT_SESSION": "x"}
 
 
@@ -646,6 +646,11 @@ class Guard(unittest.TestCase):
                   "while :; do echo x; done", "until false; do true; done", "for i in 1 2; do yes; done"):
             for lv in ("L0", "L1", "L2", "L3"):
                 self.assertEqual(self.refused(c, {"LOOPKIT_LEVEL": lv, "LOOPKIT_SESSION": "x"}), BURNER, f"{lv}: {c}")
+
+    def test_loop_with_a_comment_or_a_line_continuation_is_refused(self):
+        for c in ("while true # spin\ndo :; done", "while true \\\n; do :; done"):
+            self.assertEqual(self.refused(c, LEVEL), BURNER, c)
+        self.allowed('git commit -m "fix while true loop"', LEVEL)
 
     def test_cpu_burners_untouched_with_no_level(self):
         for c in ("yes", "stress --cpu 8", "while true; do :; done"):

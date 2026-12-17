@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""loopkit shell guard: a PreToolUse hook (Bash) with three refusals.
+"""loopkit shell guard: a PreToolUse hook (Bash) with four refusals.
 
 Reads the hook JSON on stdin. Refuses (exit 0 + a deny JSON on stdout) when
   (c) the command runs `pkill` or `killall`, in every session (a pattern kill can stop other sessions' work). A `kill`
@@ -13,12 +13,13 @@ Reads the hook JSON on stdin. Refuses (exit 0 + a deny JSON on stdout) when
       `/dev/fd/N`, fd dups (`2>&1`) and arithmetic (`(( a > b ))`) are not files.
   (d) the session is a level session (L0-L3; no level is the owner's own and untouched) and the command runs `yes`, `stress`
       or `stress-ng` as a program, or has a `while true`, `while :` or `until false` loop and no `sleep` word anywhere
-      (literal text, coarse): "no CPU burners: fake slowness in the test".
-A heredoc fed to bash, sh or zsh is read as commands: both refusals apply to its body. A command wrapped in `heavy <who>`
+      (literal text, coarse): "no CPU burners: fake slowness in the test; to answer a prompt, use the installer's -y, or
+      printf 'y\\n' |" (so `yes | installer` is refused too).
+A heredoc fed to bash, sh or zsh is read as commands: the refusals apply to its body. A command wrapped in `heavy <who>`
 or `loopkit heavy <who>` is read as the command it wraps.
 Anything else, and any internal error, is allowed (exit 0, one line on stderr). Never writes a file (no .pyc either). The
 command is read with heavy_guard's reader (imported): quotes, comments and heredoc bodies are data; `$( )`, backticks,
-`bash -c`, `env`, `cd X &&` and the like are read through. When both refusals hit, (a) is the reason.
+`bash -c`, `env`, `cd X &&` and the like are read through. When several refusals hit, the first of (a), (c), (d), (b) is the reason.
 """
 
 import sys
@@ -54,9 +55,9 @@ WRITE = ("loopkit: files change through the Read, Edit and Write tools, never th
          "one off ask\"). `cmd > file` is a shell write: use the program's own output flag. A program's own output file "
          "(a test report, a build artifact, a tool's -o) is fine. To change a file: use the Write/Edit tool; for long "
          "output use run_in_background or pipe to tail.")
-BURNER = "no CPU burners: fake slowness in the test"
+BURNER = "no CPU burners: fake slowness in the test; to answer a prompt, use the installer's -y, or printf 'y\\n' |"
 BURNERS = ("yes", "stress", "stress-ng")
-LOOP = re.compile(r"\b(?:while\s+(?:true|:)|until\s+false)\s*(?:[;&\n]|$)")
+LOOP = re.compile(r"\b(?:while\s+(?:true|:)|until\s+false)\s*(?:[;&\n#]|$)")
 GIT_VALUE = ("-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env")  # git's own options that take a value
 DEVICE = r"/dev/(?:null|stderr|stdout|tty|fd/\d+)"  # not files
 QUOTED_DEV = re.compile(rf"""(['"]){DEVICE}\1""")
@@ -163,7 +164,7 @@ def remote_force(found, cwd, depth=0):  # HUNK ssh: the remote command is read f
 
 
 def writes(cmd, cwd, found):
-    """Whether cmd writes a file through the shell; found: its commands (one walk, shared by the three rules)."""
+    """Whether cmd writes a file through the shell; found: its commands (one walk, shared by the rules)."""
     if redirects(cmd):
         return True
     for w, _ in found:
@@ -216,7 +217,7 @@ def burns(cmd, found):
     loop and no `sleep` word anywhere (literal text: a `sleep` outside the loop body hides the loop), else None."""
     if any(base(w[0]) in BURNERS for w, _ in found):
         return BURNER
-    if LOOP.search(cmd) and not re.search(r"\bsleep\b", cmd):
+    if LOOP.search(cmd.replace("\\\n", " ")) and not re.search(r"\bsleep\b", cmd):
         return BURNER
     return None
 

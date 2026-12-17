@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- `hooks/shell_guard.py`: in an L0-L3 session (a session with no level is untouched) a Bash command is refused with `no CPU burners: fake slowness in the test` when a command it runs is `yes`, `stress` or `stress-ng` (or a path ending in one of them), or when it has a `while true`, `while :` or `until false` loop and no `sleep` word anywhere in the command.
+- `hooks/shell_guard.py`: in an L0-L3 session (a session with no level is untouched) a Bash command is refused with `no CPU burners: fake slowness in the test; to answer a prompt, use the installer's -y, or printf 'y\n' |` when a command it runs is `yes`, `stress` or `stress-ng` (or a path ending in one of them), or when it has a `while true`, `while :` or `until false` loop and no `sleep` word anywhere in the command.
 
 ### Upgrading from <prev>
 
