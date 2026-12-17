@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.14.11
+
+The privacy gate no longer names what it guards. No goal check changes: goals on any Kit print what they printed under 0.14.10.
+
+| Change | Where |
+| --- | --- |
+| The pattern file keeps each named word (a company, an internal repo, an issue prefix, a person) only as a SHA-256 hash with a label. The checker hashes each added line's words, their letters-only prefixes, short dash-joined runs and the letter runs inside them, so a word glued to other letters is still refused; an issue prefix counts only with digits after it. Home-path rules stay plain. A line or path over 20,000 characters fails as too long to check, and the job stops after 10 minutes. | `.github/privacy/`, `.github/workflows/privacy.yml`, README |
+
+### Upgrading from 0.14.10
+
+Nothing to copy for goals. A repo that copied the gate copies `.github/privacy/check.py` and writes its own named words into `patterns.txt` as hashes: `python3 -c 'import hashlib,sys;print(hashlib.sha256(sys.argv[1].lower().encode()).hexdigest())' <word>`.
+
+(Write no named word in plain text anywhere.)
+
 ## 0.14.10
 
 A master plan names its level and parent. A goal finishes on its own kit's rules, so the check below holds goals whose master
