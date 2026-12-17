@@ -250,7 +250,7 @@ class HeavyTest(unittest.TestCase):
         self.assertTrue(all(c == "\n" or c >= " " for c in text), repr(text))
         line1, line2 = text.split("\n")[:2]
         self.assertRegex(line1, r"^me \d+ \d{4}-\d\d-\d\dT\S+Z sh -c sleep 30 # a b$")
-        self.assertEqual(line2, str(p.pid))
+        self.assertRegex(line2, rf"^{p.pid}(@\S+)?$")  # one field: the pid, then @ and its start time when ps knows it
 
     def test_slot_taken_over_by_someone_else_is_not_removed(self):
         p = self.start("me", "sleep", "30")
@@ -335,6 +335,61 @@ class HeavyTest(unittest.TestCase):
         self.dwell(4)  # its awk '{print $2}' must read the check's pid from line 1 and ignore line 2
         self.assertIsNone(p.poll())
         self.assertTrue(self.held().read_text().startswith("old "))
+
+    def test_reference_waiter_waits_when_line_2_is_a_pid_with_a_start_time(self):
+        self.hand_owner(f"old {os.getpid()} 2020-01-01T00:00:00Z x\n{DEAD}@ThuDec1706:00:002026\n")
+        p = self.start("w", "true", script=REFERENCE, HEAVY_SLOTS="1")
+        self.dwell(4)  # line 2 is one field with no whitespace, so its awk '{print $2}' still gets the check's pid from line 1
+        self.assertIsNone(p.poll())
+        self.assertTrue(self.held().read_text().startswith("old "))
+
+    def fake_ps(self, out=None):
+        # env for a waiter whose `ps -o lstart=` prints the fixed start "Thu Dec 17 06:00:00 2026" (or `out`, "" for nothing)
+        bindir = self.dir / "fakeps"
+        bindir.mkdir(exist_ok=True)
+        shutil.copy(HERE / "fixtures" / "fake-ps.sh", bindir / "ps")
+        (bindir / "ps").chmod(0o755)
+        e = self.env(HEAVY_SLOTS="1")
+        e["PATH"] = f"{bindir}:{e['PATH']}"
+        if out is not None:
+            e["FAKE_PS_OUT"] = out
+        return e
+
+    def test_live_heavy_pid_with_the_recorded_start_keeps_the_slot(self):
+        self.hand_owner(f"old {DEAD} 2020-01-01T00:00:00Z x\n{os.getpid()}@ThuDec1706:00:002026\n")
+        p = self.start("w", "true", env=self.fake_ps())
+        self.dwell(4)
+        self.assertIsNone(p.poll())
+        self.assertTrue(self.held().read_text().startswith("old "))
+
+    def test_live_pid_with_another_start_time_is_a_reused_pid_and_the_slot_is_cleared(self):
+        self.hand_owner(f"old {DEAD} 2020-01-01T00:00:00Z x\n{os.getpid()}@ThuDec1706:00:002025\n")
+        p = self.start("w", "true", env=self.fake_ps())
+        self.assertEqual(p.wait(timeout=CEILING), 0)
+        self.assertIn("taking it over", p.stderr.read())
+
+    def test_backstop_clears_a_slot_whose_heavy_pid_cannot_be_checked(self):
+        # ps prints nothing, or line 2 is a bare pid: the pid alone keeps the slot, but only for HEAVY_HOLD_POLLS polls.
+        for line2 in (f"{os.getpid()}@ThuDec1706:00:002026", f"{os.getpid()}"):
+            with self.subTest(line2=line2):
+                Path(self.lock).mkdir(exist_ok=True)
+                self.held().write_text(f"old {DEAD} 2020-01-01T00:00:00Z x\n{line2}\n")
+                env = self.fake_ps(out="")
+                env["HEAVY_HOLD_POLLS"] = "2"
+                p = self.start("w", "true", env=env)
+                self.assertEqual(p.wait(timeout=CEILING), 0)
+                self.assertIn("taking it over", p.stderr.read())
+
+    def test_heavy_pid_equal_to_the_waiters_own_pid_is_ignored(self):
+        # A reused heavy pid can be a waiter's own: it is alive, so it must not keep the slot. The owner names a live pid
+        # first, then is rewritten to name the waiter itself (bound 999: only the own-pid rule can end this wait).
+        self.hand_owner(f"old {DEAD} 2020-01-01T00:00:00Z x\n{os.getpid()}\n")
+        p = self.start("w", "true", HEAVY_SLOTS="1", HEAVY_HOLD_POLLS="999")
+        self.until(lambda: len(self.queue()) == 1)
+        self.held().write_text(f"old {DEAD} 2020-01-01T00:00:00Z x\n{p.pid}\n")
+        self.until(lambda: p.poll() is not None, secs=30)
+        self.assertEqual(p.returncode, 0)
+        self.assertIn("taking it over", p.stderr.read())
 
     def test_status_shows_holder(self):
         p = self.start("holder", "sleep", "30")

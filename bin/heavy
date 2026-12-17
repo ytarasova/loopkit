@@ -9,10 +9,12 @@
 # Waiters queue as ticket files in ~/.local/state/ark-heavy.lock.queue, named <start epoch>-<pid>: only the oldest
 # live tickets, as many as there are free slots, may take one, so a new arrival never passes a long waiter.
 # The owner file holds "<who> <pid> <start UTC> <command>" on line 1 (control characters turned into spaces, trailing
-# whitespace trimmed). Once the check runs, line 2 is heavy's own pid, one field; field 2 of line 1 stays the check's pid.
-# A ticket whose pid is no longer alive is stale. A slot is stale only when BOTH the check's pid and heavy's own pid (line 2)
-# are dead: heavy lives until its cleanup ends, so no waiter clears a slot that is still being cleaned up. A one-line owner
-# (an older copy) is cleared once the same dead line is seen on two polls in a row; a slot with no pid (taken
+# whitespace trimmed). Once the check runs, line 2 is heavy's own pid and its start time, "<pid>@<ps -o lstart= with whitespace
+# removed>", one field; field 2 of line 1 stays the check's pid. A ticket whose pid is no longer alive is stale. A dead slot is
+# cleared on the second poll that sees the same line; while the check pid is dead, line 2's heavy pid keeps the slot for at
+# most HEAVY_HOLD_POLLS polls (default 30), and only while that pid is alive with the recorded start time (a reused pid has
+# another one): heavy lives until its cleanup ends, so no waiter clears a slot that is still being cleaned up. A one-line owner
+# (an older copy) is cleared at once on that second poll; a slot with no pid (taken
 # by hand) is stale after 60 minutes. Slot and ticket are released on any exit, kill included; a slot whose owner file
 # no longer holds our line was taken over and is left alone. The command's exit code is passed through (a signal
 # death is 128+n). The command runs in its own process group with our stdin (a terminal is not handed on: the command gets
@@ -24,6 +26,7 @@
 base=${HEAVY_LOCK:-~/.local/state/ark-heavy.lock}
 Q=$base.queue
 poll=${HEAVY_POLL:-10}; [[ $poll =~ ^[1-9][0-9]*$ ]] || poll=10
+hold=${HEAVY_HOLD_POLLS:-30}; [[ $hold =~ ^[1-9][0-9]*$ ]] || hold=30
 
 # A slot count: a whole number from 1 to 999 (leading zeros allowed), else nothing.
 count() { [[ $1 =~ ^[0-9]{1,3}$ ]] && (($((10#$1)) >= 1)) && echo $((10#$1)); }
@@ -33,7 +36,7 @@ slots() {
   v=$(count "${HEAVY_SLOTS-}"); [ -n "$v" ] || v=$(count "$f"); echo "${v:-2}"
 }
 slot_dir() { if [ "$1" = 1 ]; then echo "$base"; else echo "$base.$1"; fi; }
-# shellcheck disable=SC2012  # sort -n is the queue's order; ticket names are digits and a dash
+# shellcheck disable=SC2012  # sort -t- -k1,1n -k2,2n is the queue's order (epoch, then pid, each a number); ticket names are digits and a dash
 tickets() { ls "$Q" 2>/dev/null | sort -t- -k1,1n -k2,2n; }
 
 if [ "$1" = status ]; then
@@ -49,26 +52,40 @@ line=${line//[[:cntrl:]]/ }; line=${line%"${line##*[![:space:]]}"}
 
 # Clear slot $1 when its holder is gone; returns 0 when it did.
 gone=()   # per slot number: the dead owner line seen on the previous poll
+held=()   # per slot number: polls so far that line 2's heavy pid kept a slot whose check pid is dead
+# Is the heavy named by owner line 2, "<pid>" or "<pid>@<start>" (start = ps -o lstart= with whitespace removed), still running?
+# A pid with another start time was reused by an unrelated process, so it counts as dead; our own pid never counts.
+heavy_alive() {
+  local p=${1%%@*} s='' now
+  [[ $1 == *@* ]] && s=${1#*@}
+  [[ $p =~ ^[0-9]+$ ]] && [ "$p" != "$$" ] && kill -0 "$p" 2>/dev/null || return 1
+  [ -n "$s" ] || return 0
+  now=$(ps -o lstart= -p "$p" 2>/dev/null | tr -d '[:space:]')
+  [ -z "$now" ] || [ "$now" = "$s" ]   # ps printed nothing: cannot tell, the backstop in stale() bounds it
+}
 stale() {
   local d=$1 i=$2 owner pid hp why
   owner=$(cat "$d/owner" 2>/dev/null); pid=$(echo "$owner" | awk 'NR==1{print $2; exit}')
   hp=$(echo "$owner" | awk 'NR==2{print $1; exit}')
-  if [[ "$pid" =~ ^[0-9]+$ ]] && ! kill -0 "$pid" 2>/dev/null && ! { [[ $hp =~ ^[0-9]+$ ]] && kill -0 "$hp" 2>/dev/null; }; then
+  if [[ "$pid" =~ ^[0-9]+$ ]] && ! kill -0 "$pid" 2>/dev/null; then
+    # ponytail: backstop only (HEAVY_HOLD_POLLS, default 30 polls): the start time in line 2 is what tells a reused or stopped
+    # heavy from a live one; this bound covers a pid we cannot check (no ps, a bare pid) and a heavy that was stopped (Ctrl-Z).
+    # A cleanup takes seconds, so 30 polls is generous; lower it if a stuck holder's slot must free sooner.
+    if heavy_alive "$hp" && [ "${held[i]:-0}" -lt "$hold" ]; then held[i]=$((${held[i]:-0} + 1)); gone[i]=''; return 1; fi
     why="pid $pid gone"
   elif ! [[ "$pid" =~ ^[0-9]+$ ]] && [ -n "$(find "$d" -maxdepth 0 -mmin +60 2>/dev/null)" ]; then
     why="no live pid, over 60 min"
   else
-    gone[i]=''; return 1
+    gone[i]=''; held[i]=''; return 1
   fi
-  # The check's pid dies before its heavy has cleaned up: clear a slot only when the same dead line was also seen on the
-  # previous poll, so a holder's own cleanup (which has read its line already) is not the one that deletes a new claim
-  # unless its cleanup stalls for longer than one poll.
-  # ponytail: a holder's own pid on line 2 keeps the slot while it cleans up; the two-poll rule remains for one-line owners from older copies
+  # A dead slot is cleared on the second poll that sees the same line, so a holder's cleanup that has read its line already
+  # is not the one that deletes a new claim unless it stalls for longer than one poll.
+  # ponytail: line 2's heavy pid keeps the slot while the holder cleans up, for at most $hold polls; the two-poll rule covers one-line owners from older copies
   [ "${gone[i]-}" = "$owner" ] || { gone[i]=$owner; return 1; }
   echo "heavy: stale slot ($why): $owner; taking it over" >&2
   # ponytail: this re-check and the rm are not atomic; a takeover in between could lose a fresh slot's owner file. A lock around clearing if it is ever seen.
   [ "$(cat "$d/owner" 2>/dev/null)" = "$owner" ] || return 1   # taken over meanwhile
-  rm -f "$d/owner"; rmdir "$d" 2>/dev/null; gone[i]=''
+  rm -f "$d/owner"; rmdir "$d" 2>/dev/null; gone[i]=''; held[i]=''
 }
 
 ticket='' L='' bg='' grp='' line2='' launching='' pre=''
@@ -103,7 +120,7 @@ said=
 while [ -z "$L" ]; do
   # Free slots, after clearing any whose holder died.
   n=$(slots); free=0
-  for i in $(seq 1 "$n"); do d=$(slot_dir "$i"); [ -d "$d" ] && stale "$d" "$i"; [ -d "$d" ] || { gone[i]=''; free=$((free + 1)); }; done
+  for i in $(seq 1 "$n"); do d=$(slot_dir "$i"); [ -d "$d" ] && stale "$d" "$i"; [ -d "$d" ] || { gone[i]=''; held[i]=''; free=$((free + 1)); }; done
   # My place among live tickets, oldest first; a ticket whose pid died is removed, a non-file entry is skipped.
   pos=0
   for t in $(tickets); do
@@ -135,7 +152,8 @@ rm -f "$ticket"
 pre=$!; launching=1
 set -m; "$@" <&0 & bg=$! grp=$!; set +m
 # The owner line now carries the check's pid (its group leader), so a SIGKILL to heavy alone does not free the slot.
-line2="$who $grp ${line#"$who $$ "}"$'\n'"$$"
+hs=$(ps -o lstart= -p $$ 2>/dev/null | tr -d '[:space:]')   # heavy's start time: tells it from an unrelated process that reuses its pid
+line2="$who $grp ${line#"$who $$ "}"$'\n'"$$${hs:+@$hs}"
 [ "$(cat "$L/owner" 2>/dev/null)" = "$line" ] && echo "$line2" > "$L/owner"
 wait "$bg"; rc=$?; bg='' grp='' launching=''
 exit "$rc"
