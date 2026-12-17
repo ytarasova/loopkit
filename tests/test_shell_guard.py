@@ -175,7 +175,10 @@ class Guard(unittest.TestCase):
                   "kill $(cat pidfile)", "kill -9 $(cat /tmp/x.pid)", "kill -TERM $(cat \"$S/a.pid\")", "kill $(< f)",
                   "kill $(<f)", "kill -s TERM $(cat f)", "kill $(cat f) $(cat g)", 'kill "$(cat f)"',
                   "kill $(cat $S/arkd.pid) 2>&1", "kill $(cat 'my.pid')", "kill $(cat -- f)", "kill $(cat ./a/b.pid)",
-                  "bash -c 'kill $(cat f)'", "heavy w kill $(cat f)", "kill $(cat f) && echo ok"):
+                  "bash -c 'kill $(cat f)'", "heavy w kill $(cat f)", "kill $(cat f) && echo ok",
+                  "kill $1", "kill \"$@\"", "kill ${pids[@]}", "kill $@", "kill -9 \"${pids[@]}\"", "kill $PPIDX",
+                  "kill 123 2>&1", "kill $pid 2>/dev/null", "kill 123 >/dev/null 2>&1", "kill 123 > /dev/null",
+                  "kill 123 &>/dev/null", "kill 123 >&2"):
             for env in (None, LEVEL):
                 self.allowed(c, env)
 
@@ -190,7 +193,10 @@ class Guard(unittest.TestCase):
                   "kill $(cat f 2>/dev/null)", "kill $(cat $(pgrep x))", "kill $(cat f)abc", "kill $(cat /dev/stdin)x",
                   "kill $(echo 1)", "kill $(grep x f)", "kill $(head f)", "kill $(cat)", "kill $(cat f && pgrep x)",
                   "kill $(< f | pgrep x)", "kill $(< f g)", "kill $(cat *.pid)", "kill $(cat f*)", "kill $(cat 'a b'; pidof x)",
-                  "xargs kill $(cat f)", "cat f | xargs kill", "kill $(pidof x; cat f)", "kill $(cat f) $(pgrep x)",
+                  "kill $PPID", "kill -9 $PPID", "kill ${PPID}", 'kill "$PPID"', "kill $$", "kill -9 $$", 'kill "$$"',
+                  "kill 0 >/dev/null 2>&1", "kill 0 &>/dev/null", "kill 1 > /dev/null", "kill 0 >&2", "kill -9 -1 > f",
+                  "kill 0 2>&1", "kill 0 >/dev/null", "kill 0 > /dev/null 2>&1", "kill 1 >> f", "kill 0 < f",
+                  "xargs kill $(cat f)","cat f | xargs kill", "kill $(pidof x; cat f)", "kill $(cat f) $(pgrep x)",
                   "kill 123 $(pgrep x)", "kill -- -$(ps -o pgid= -p $PID)",
                   "xargs kill", "xargs kill -9", "pgrep x | xargs kill", "pgrep x | xargs -r kill -9", "ps | xargs -n1 /bin/kill",
                   "xargs -I{} kill {}", "xargs nice kill 1", "bash -c 'xargs kill'",
