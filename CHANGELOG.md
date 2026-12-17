@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- `hooks/shell_guard.py` now judges `kill`, in every session (no level needed). `kill` (also `builtin kill`,
+  `command kill`, `/bin/kill`, any quoting or spelling) is allowed only when every target is a literal pid from 2, `$!`,
+  `$name` / `${name}` or a job `%N`. Refused: `0`, `-1` and any negative number (group targets), any `$( )` or backtick
+  (`kill $(pgrep x)`, `kill $(cat pidfile)`), and `xargs kill`. `kill -l` passes only as the first argument; signal
+  flags (`-9`, `-TERM`, `-s TERM`, `-n 9`) are fine. The refusal says to keep a pidfile or `$!`:
+  `pid=$(cat f); kill $pid`. `pkill` and `killall` stay refused as before.
+
 ## 0.14.32
 
 The owner's ask: the main thread of an L2 or L3 session writes no code; a sonnet or haiku subagent does.
