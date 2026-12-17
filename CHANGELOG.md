@@ -4,6 +4,19 @@
 
 - The shell guard refuses, at L2 and L3 (main thread and subagents), the shell paths to a goal's master plan (`*-master.md`): `rm`, `chmod`, `chown` and `truncate` on a master, `mv` of one (or onto an existing one), and `cp`, `install`, `rsync` and `ln` that OVERWRITE one (an existing master as destination or link, or a folder that is a plans folder or already holds that name; a new master, copying from one and linking to one are allowed); `git checkout [rev] -- path`, `git checkout <existing path>` and `git restore path` where the path is a master or a folder holding one (one level deep, plus the plans folders `docs/plans` and `docs/superpowers/plans`; a restore that excludes the masters is allowed, and the reason names it: `git checkout <rev> -- <paths> ':!*-master.md'`; only `:!`, `:^`, `:(exclude)` and `:(top,exclude)` are read, with or without a folder prefix, and an exclude counts only for the masters it matches). What the guard does not read fails closed: any other pathspec magic in a checkout or restore, and, on a command that names a `*-master.md` or a plans folder (or runs in one), a `$`, a backtick, a glob character or an option other than plain short ones without `t` (`-t`, `--target-directory=`, `--no-clobber`). And `git switch`, `git checkout <branch>` and `git checkout -b|-B` when the repo is on a `state/*` branch (a goal's state worktree; the branch is read with one `git symbolic-ref`, 2 s limit, fail open). At L0, L1 and with no level they pass.
 
+## 0.14.55
+
+write-goal's SKILL.md is under 500 lines: the evidence, tracking and landing detail moved verbatim to `references/`, and SKILL.md keeps the always-required rules and says when to read each reference.
+
+| Change | Where |
+| --- | --- |
+| `references/evidence.md` (complete evidence, release notes and user guide, mutation, security), `references/tracking.md` (the tracking page, the tracker) and `references/landing.md` (the delivery ladder, landing, the after-merge watch, shipping in phases); SKILL.md keeps a short summary of each with a "Read references/<x>.md when ..." line. | `skills/write-goal/SKILL.md`, `skills/write-goal/references/` |
+| Tests that check SKILL.md's text read SKILL.md plus `references/*.md`; a new test keeps SKILL.md and each reference under 500 lines and every reference named in SKILL.md. | `skills/write-goal/scripts/test_goal_kit.py` |
+
+### Upgrading from 0.14.54
+
+Nothing to change. A repo with its own copy of the kit copies SKILL.md and the new `references/` folder.
+
 ## 0.14.54
 
 The Bash guards (heavy guard, shell guard, page gate) share one command reader in `hooks/heavy_guard.py`; it now sees commands that were hidden from it, and an unreadable one is refused at L2 and L3.
