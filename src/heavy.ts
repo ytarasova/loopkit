@@ -1,10 +1,12 @@
 // `loopkit heavy <who> <command...>`: run a heavy check in one of a few machine-wide slots, and `loopkit heavy status`.
 // A slot is a folder taken with an atomic mkdir; the paths are those of the shell script ~/.local/bin/heavy, so both share slots.
+// First come, first served, in the script's queue: a waiter's ticket is a file `<epoch seconds>-<pid>` in `<base>.queue`,
+// and only as many of the oldest live tickets as there are free slots may take one.
 // It sits beside registry.ts, the other composition root that uses node: it is no port of the core.
 import { spawn, spawnSync } from "node:child_process";
-import { mkdirSync, readFileSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir, constants } from "node:os";
-import { basename, dirname, join } from "node:path";
+import { basename, join } from "node:path";
 import { NAME } from "./core/records";
 
 const USAGE = "usage: loopkit heavy <who> <command...> | loopkit heavy status";
@@ -18,6 +20,12 @@ const slots = (n: number) => (Number.isInteger(n) && n >= 1 && n <= 999 ? n : un
 const fromEnv = (s: string | undefined) => (s !== undefined && /^\d{1,3}$/.test(s) ? slots(Number(s)) : undefined);
 const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code !== "ESRCH"; } };
 const sleep = (ms: number) => new Promise<void>(r => setTimeout(r, ms));
+/** The queue's ticket names, oldest first as `sort -n` gives them: by the leading number, a tie by the whole name's bytes. */
+const tickets = (queue: string) => {
+  let names: string[] = [];
+  try { names = readdirSync(queue); } catch { /* no queue yet */ }
+  return names.sort((a, b) => (parseFloat(a) || 0) - (parseFloat(b) || 0) || (a < b ? -1 : a > b ? 1 : 0));
+};
 /** What holds a slot, as status and the waiting list say it. */
 const holder = (dir: string) => {
   const owner = ownerOf(dir);
@@ -48,8 +56,8 @@ function stale(dir: string): boolean {
 
 function take(dir: string, line: string): boolean {
   try { mkdirSync(dir); } catch (e) {
-    if ((e as NodeJS.ErrnoException).code !== "EEXIST" || !stale(dir)) return false;
-    try { mkdirSync(dir); } catch { return false; }
+    if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+    return false;
   }
   try { writeFileSync(join(dir, "owner"), `${line}\n`); } catch (e) { rmSync(dir, { recursive: true, force: true }); throw e; }
   return true;
@@ -64,8 +72,10 @@ export async function heavy(args: string[], env: Env, repoSlots: () => Promise<u
   const base = env.HEAVY_LOCK || join(homedir(), ".local/state/ark-heavy.lock");
   const repo = async () => { const s = await repoSlots().catch(() => undefined); return typeof s === "number" ? slots(s) : undefined; };
   const n = fromEnv(env.LOOPKIT_HEAVY_SLOTS) ?? fromEnv(env.HEAVY_SLOTS) ?? (await repo()) ?? 2;
+  const queue = `${base}.queue`;
   if (args[0] === "status") {
     for (let i = 1; i <= n; i++) console.log(`slot ${i}: ${holder(slotDir(base, i))}`);
+    for (const t of tickets(queue)) console.log(`queue: ${(() => { try { return readFileSync(join(queue, t), "utf8").trim(); } catch { return ""; } })()}`);
     return 0;
   }
   const [who, ...command] = args;
@@ -77,12 +87,13 @@ export async function heavy(args: string[], env: Env, repoSlots: () => Promise<u
   const tree = top.status === 0 && top.stdout.trim() ? basename(top.stdout.trim()).replace(/\s+/g, "-") : "-";
   // One line, trimmed as ownerOf trims the file, so the line written and the line compared at release are the same.
   const line = `${who}:${tree} ${process.pid} ${new Date().toISOString().replace(/\.\d+Z$/, "Z")} ${command.join(" ")}`.replace(/[\x00-\x1f]/g, " ").trimEnd();
-  const wait = Number(env.LOOPKIT_HEAVY_WAIT_MS) || 60_000;
-  mkdirSync(dirname(base), { recursive: true });
+  const wait = Number(env.LOOPKIT_HEAVY_WAIT_MS) || 10_000;
+  mkdirSync(queue, { recursive: true });   // and so the base's folder
+  const ticket = join(queue, `${Math.floor(Date.now() / 1000)}-${process.pid}`);
 
   let held: string | undefined, child: ReturnType<typeof spawn> | undefined;
-  // Only our own slot: one whose owner file no longer holds our line was taken over, and is not ours to remove.
-  const release = () => { if (held) clear(held, line); held = undefined; };
+  // Our ticket, and only our own slot: one whose owner file no longer holds our line was taken over, and is not ours to remove.
+  const release = () => { rmSync(ticket, { force: true }); if (held) clear(held, line); held = undefined; };
   const onSignal = (sig: NodeJS.Signals) => {
     if (child) child.kill(sig);   // the child's exit then ends this run and releases the slot
     else { release(); process.exit(128 + constants.signals[sig]); }
@@ -92,13 +103,28 @@ export async function heavy(args: string[], env: Env, repoSlots: () => Promise<u
   process.on("exit", release);
 
   try {
-    while (!held) {
-      for (let i = 1; i <= n && !held; i++) if (take(slotDir(base, i), line)) held = slotDir(base, i);
+    writeFileSync(ticket, `${line}\n`);
+    for (let said = false; !held; said = true) {
+      // Free slots, after clearing any whose holder is gone.
+      let free = 0;
+      for (let i = 1; i <= n; i++) {
+        const d = slotDir(base, i);
+        try { statSync(d); stale(d); } catch { /* not there */ }
+        try { statSync(d); } catch { free++; }
+      }
+      // Our place among the live tickets, oldest first; a ticket whose pid is gone is removed.
+      let place = 0;
+      for (const t of tickets(queue)) {
+        if (join(queue, t) === ticket) break;
+        const pid = t.slice(t.indexOf("-") + 1);
+        if (/^\d+$/.test(pid) && alive(Number(pid))) place++; else rmSync(join(queue, t), { force: true });
+      }
+      if (place < free) for (let i = 1; i <= n && !held; i++) if (take(slotDir(base, i), line)) held = slotDir(base, i);
       if (held) break;
-      console.error(`loopkit heavy: waiting, all ${n} slots held:`);
-      for (let i = 1; i <= n; i++) console.error(`  ${holder(slotDir(base, i))}`);
+      if (!said) console.error(`loopkit heavy: waiting, place ${place + 1} in the queue; loopkit heavy status shows who holds the slots`);
       await sleep(wait);
     }
+    rmSync(ticket, { force: true });
     return await new Promise<number>(done => {
       child = spawn(command[0]!, command.slice(1), { stdio: "inherit" });
       child.on("error", e => { console.error(`loopkit heavy: ${command[0]}: ${e.message}`); done(127); });

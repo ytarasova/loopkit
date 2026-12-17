@@ -1,6 +1,6 @@
 import { afterAll, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { heavyChecks, runsHeavy } from "../../src/adapters/heavy-checks";
 import { removeTempRepos, sh, tempRepo } from "../support/repo";
@@ -128,8 +128,10 @@ test("heavy: a slot with no owner is taken over only after 60 minutes", async ()
   const waiting = run(lock, ["me", "true"], set);   // a fresh folder with no owner: someone is taking it
   await Bun.sleep(700);
   expect(waiting.exitCode).toBeNull();
+  expect(readdirSync(`${lock}.queue`).length).toBe(1);   // its ticket
   waiting.kill("SIGINT");   // a signal while waiting: no child, exit 128 + 2
   expect(await waiting.exited).toBe(130);
+  expect(readdirSync(`${lock}.queue`)).toEqual([]);   // the ticket is gone
   expect(existsSync(lock)).toBe(true);   // not ours: left alone
   const old = new Date(Date.now() - 2 * 3600_000);
   utimesSync(lock, old, old);
@@ -138,6 +140,47 @@ test("heavy: a slot with no owner is taken over only after 60 minutes", async ()
   expect(r.stderr.toString()).toContain("taking over");
   expect(existsSync(lock)).toBe(false);
 });
+
+test("heavy: a ticket whose pid is dead is cleared and does not block", async () => {
+  const lock = join(tmp(), "lock"), q = `${lock}.queue`;
+  mkdirSync(q);
+  writeFileSync(join(q, "1-2147483646"), "dead:tree 2147483646 2020-01-01T00:00:00Z make x\n");
+  const p = run(lock, ["me", "true"], { LOOPKIT_HEAVY_SLOTS: "1" });
+  const code = await Promise.race([p.exited, Bun.sleep(4000).then(() => "hung")]);
+  if (code === "hung") p.kill("SIGKILL");
+  expect(code).toBe(0);
+  expect(readdirSync(q)).toEqual([]);
+});
+
+test("heavy: status lists the queue after the slots, in sort -n order", () => {
+  const lock = join(tmp(), "lock"), q = `${lock}.queue`;
+  mkdirSync(q);
+  // 99 before 100 (numeric); the tie at 5 by the whole name: 5-12 before 5-2.
+  for (const [name, who] of [["100-1", "c"], ["99-2", "b"], ["5-2", "a2"], ["5-12", "a1"]] as const) writeFileSync(join(q, name), `${who}:t 1 2020 cmd\n`);
+  const out = sync(lock, ["status"]).stdout.toString().trim().split("\n");
+  expect(out).toEqual(["slot 1: free", "slot 2: free", "queue: a1:t 1 2020 cmd", "queue: a2:t 1 2020 cmd", "queue: b:t 1 2020 cmd", "queue: c:t 1 2020 cmd"]);
+});
+
+// The shell script is the other tool in the queue: its older waiter must go first, whichever tool is next.
+const SCRIPT = join(homedir(), ".local/bin/heavy");
+test.skipIf(!existsSync(SCRIPT))("heavy: first come, first served with the shell script's queue", async () => {
+  const dir = tmp(), lock = join(dir, "lock"), q = `${lock}.queue`, a = join(dir, "script"), b = join(dir, "loopkit");
+  const h1 = run(lock, ["h1", "sleep", "60"]), h2 = run(lock, ["h2", "sleep", "60"]);
+  await until(() => existsSync(join(lock, "owner")) && existsSync(join(`${lock}.2`, "owner")));
+  const older = Bun.spawn([SCRIPT, "older", "touch", a], { env: { ...process.env, HEAVY_LOCK: lock, HEAVY_SLOTS: "2" }, stdout: "pipe", stderr: "pipe" });
+  await until(() => existsSync(q) && readdirSync(q).length === 1);
+  await Bun.sleep(1100);   // a later epoch second: no tie to settle
+  const newer = run(lock, ["newer", "touch", b]);
+  await until(() => readdirSync(q).length === 2);
+  h1.kill("SIGTERM");   // one slot frees: the script's waiter takes it, on its next poll
+  expect(await older.exited).toBe(0);
+  expect(await newer.exited).toBe(0);
+  expect(statSync(a).mtimeMs).toBeLessThanOrEqual(statSync(b).mtimeMs);
+  expect(existsSync(a) && existsSync(b)).toBe(true);
+  h2.kill("SIGTERM");
+  await h2.exited;
+  expect(readdirSync(q)).toEqual([]);
+}, 60000);
 
 test("heavy: a child killed by a signal exits 128 + it, and a missing command exits 127, each releasing the slot", () => {
   const lock = join(tmp(), "lock");

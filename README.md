@@ -68,9 +68,11 @@ a record whose author's name is otherwise as unreadable.
 **Heavy checks.** `loopkit heavy <who> <command...>` keeps heavy checks (a type check, a test tier, a pre-queue) from
 piling up on one machine. A slot is a folder taken with an atomic `mkdir`: `$HEAVY_LOCK` (default
 `~/.local/state/ark-heavy.lock`) is slot 1, `$HEAVY_LOCK.2` slot 2, and so on. Name `<who>` after the worktree or the
-session, without spaces. With every slot held, it prints the holders and tries again every 60 seconds
-(`LOOPKIT_HEAVY_WAIT_MS` changes that). A slot whose owner process is gone, or that has no owner and is over an hour
-old, is taken over. The slot is released when the command ends, however it ends, and a signal sent to `loopkit heavy`
+session, without spaces. It is first come, first served: a waiter leaves a ticket file (`<epoch seconds>-<pid>`) in
+`$HEAVY_LOCK.queue`, and only as many of the oldest live tickets as there are free slots may take one, so a newcomer
+never passes a long waiter. A waiter says its place once, then looks again every 10 seconds
+(`LOOPKIT_HEAVY_WAIT_MS` changes that). A ticket whose process is gone is removed. A slot whose owner process is gone,
+or that has no owner and is over an hour old, is taken over. The slot is released when the command ends, however it ends, and a signal sent to `loopkit heavy`
 reaches the command. The slot count is `LOOPKIT_HEAVY_SLOTS` (or `HEAVY_SLOTS`) on the machine, else the repo's, in
 the blueprint in use (the accepted one, else the base's, else the working file), else 2. The count is a whole number
 from 1 to 999; any other value is ignored:
@@ -79,11 +81,12 @@ from 1 to 999; any other value is ignored:
 { "heavy": { "slots": 2, "checks": [{ "name": "pre-queue", "run": "make pre-queue" }] } }
 ```
 
-`checks` names the commands the mod's guard will later ask to run under `loopkit heavy`. It shares its slot folders
-with the shell script `~/.local/bin/heavy` while repos move over. The current script also counts `HEAVY_SLOTS` slots
-(default 2: `ark-heavy.lock` and `ark-heavy.lock.2`), so both draw on the same slots. An older one-slot copy of the
-script knows only slot 1, so its users and `loopkit heavy` on slot 2 can run at once, which is the intended 2-slot
-capacity. `loopkit heavy status` prints each slot as `slot N: <owner>` or `free`.
+`checks` names the commands the mod's guard will later ask to run under `loopkit heavy`. It shares its slot folders and
+its queue with the shell script `~/.local/bin/heavy` while repos move over, so the two tools wait fairly for each other.
+The current script also counts `HEAVY_SLOTS` slots (default 2: `ark-heavy.lock` and `ark-heavy.lock.2`), so both draw
+on the same slots. An older one-slot copy of the script knows only slot 1, and has no queue: its users and
+`loopkit heavy` on slot 2 can run at once, which is the intended 2-slot capacity. `loopkit heavy status` prints each
+slot as `slot N: <owner>` or `free`, then one `queue: <ticket>` line per waiter, oldest first.
 
 **The blueprint.** `.loopkit/blueprint.json` is the project's blueprint: the modules it activates, their evidence, their judgements and their triggers. Its `modules` list holds them, the required verification (an older blueprint may use the list's old names, `verification` or the earliest, which still read). Each module has its own name (`engine-tests`, `review`) and a kind, in `uses`:
 `check` runs a program, `review` asks the model, `person-review` takes yours. It says when: `when` (path patterns), `on` (triggers:
