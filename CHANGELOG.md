@@ -11,7 +11,7 @@ The kit's slow tests get faster: `test_goal_kit.py` can run its tests over a pro
 
 ### Upgrading from 0.14.57
 
-Nothing to change. A repo that copies `bin/heavy` may now set `HEAVY_POLL=0.5`. Once scripts/test-all.py (its own PR) is on main, its goal-kit step passes `--jobs`.
+Nothing to change. A repo that copies `bin/heavy` may now set `HEAVY_POLL=0.5`. Once scripts/run-kit-tests (its own PR) is on main, its goal-kit step passes `--jobs`.
 
 ## 0.14.57
 
