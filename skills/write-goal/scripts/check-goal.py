@@ -598,11 +598,31 @@ def check(goal: str, master: str, prog: str, cfg: dict, evidence: str = "") -> t
     return fails, warns
 
 
+_FACTS: dict = {}
+
+
+def git_fact(name: str):
+    """One git fact ("top", "branch" or "ignored") about the repo the cwd is in, read on first ask and kept per resolved
+    cwd, never across repos. A run is one check per process, so it reads each once and only when it gets that far;
+    a caller that keeps one process across repo changes calls reset_git_facts() between."""
+    facts = _FACTS.setdefault(os.path.realpath(os.getcwd()), {})
+    if name not in facts:
+        git = lambda *a: subprocess.run(["git", *a], capture_output=True, text=True)
+        facts[name] = (git("rev-parse", "--show-toplevel").stdout.strip() or "." if name == "top"
+                       else git("branch", "--show-current").stdout.strip() if name == "branch"
+                       else git("check-ignore", "-q", ".superpowers").returncode == 0)
+    return facts[name]
+
+
+def reset_git_facts() -> None:
+    _FACTS.clear()
+
+
 def main() -> None:
     args = sys.argv[1:]
     if len(args) not in (1, 2):
         sys.exit(__doc__)
-    config.to_top()
+    os.chdir(git_fact("top"))
     cfg = config.load()
     base = config.goal_base(cfg, args[0], args[1] if len(args) > 1 else "")
 
@@ -616,7 +636,7 @@ def main() -> None:
             missing.append(f"missing or empty: {path}")
             texts.append("")
     fails, warns = check(*texts, cfg, f"{base}-evidence")
-    branch = subprocess.run(["git", "branch", "--show-current"], capture_output=True, text=True).stdout.strip()
+    branch = git_fact("branch")
     if not branch:
         warns.append("HEAD is detached: the kit-on-a-feature-branch check did not run")
     elif branch not in ("main", "master"):
@@ -633,8 +653,7 @@ def main() -> None:
         kb = os.path.getsize(cfg["lessons"]) // 1000
         (fails if check_pr.owner_rules(texts[1], check_pr.LIVE) else warns).append(
             f"{cfg['lessons']} is {kb} KB: it keeps the lessons that hold now; move the rest to a dated summary beside it")
-    ignored = subprocess.run(["git", "check-ignore", "-q", ".superpowers"]).returncode == 0
-    if os.path.isdir(".superpowers") and not ignored:
+    if os.path.isdir(".superpowers") and not git_fact("ignored"):
         fails.append(".superpowers/ is not git-ignored: subagent ledgers will be committed (add it to .gitignore)")
     fails = missing + fails
 

@@ -92,7 +92,40 @@ def run(script: str, *args: str, cwd: str, env: dict | None = None) -> subproces
 
 
 def reset_git_facts() -> None:
-    """Part 2 hook: the git-facts cache is cleared after every in-process call."""
+    """check-goal reads its git facts once per cwd; every in-process call starts and ends with none cached."""
+    if "check-goal.py" in _modules:
+        _modules["check-goal.py"].reset_git_facts()
+
+
+def git_facts_test() -> None:
+    """Two repos checked in one process each get their own branch and ignore state; a reset re-reads them."""
+    with tempfile.TemporaryDirectory() as tmp:
+        for name, branch, ignore in (("a", "feat-a", True), ("b", "feat-b", False)):
+            subprocess.run(["git", "init", "-q", "-b", branch, f"{tmp}/{name}"], check=True)
+        with open(f"{tmp}/a/.gitignore", "w") as f:
+            f.write(".superpowers\n")
+        run("check-goal.py", "t", cwd=tmp)  # loads the module
+        mod, old, spawned = _modules["check-goal.py"], os.getcwd(), []
+        real = mod.subprocess.run
+        mod.subprocess.run = lambda *a, **k: spawned.append(a[0]) or real(*a, **k)
+        try:
+            got = {}
+            for name in ("a", "b"):  # no reset between the two repos
+                os.chdir(f"{tmp}/{name}")
+                got[name] = [mod.git_fact(f) for f in ("top", "branch", "ignored")]
+            assert [got[n][1:] for n in got] == [["feat-a", True], ["feat-b", False]], got
+            assert os.path.realpath(got["a"][0]) != os.path.realpath(got["b"][0]), got
+            n = len(spawned)
+            assert n == 6, spawned
+            os.chdir(f"{tmp}/a")
+            real(["git", "checkout", "-q", "-b", "other"], check=True)  # the repo moves on ...
+            assert mod.git_fact("branch") == "feat-a" and len(spawned) == n  # ... the cache is read, not git
+            mod.reset_git_facts()
+            assert mod.git_fact("branch") == "other"  # ... until a reset
+        finally:
+            mod.subprocess.run = real
+            os.chdir(old)
+            mod.reset_git_facts()
 
 
 FAKE_GH = r"""#!/usr/bin/env python3
@@ -2487,7 +2520,7 @@ def main() -> None:
                     assert not re.search(rf"\b{re.escape(word)}\b", text, re.I), f"{name} names the kit's user ({word})"
     assurance_carry_test()
     land_stack_test()
-    for t in (copy_without_plugin_test, cli_test, ladder_goal_test,ladder_lands_test, ladder_landed_test, closed_test, runs_test, opus_build_test, issue_test, file_edit_test,
+    for t in (copy_without_plugin_test, cli_test, git_facts_test, ladder_goal_test,ladder_lands_test, ladder_landed_test, closed_test, runs_test, opus_build_test, issue_test, file_edit_test,
               goal_size_test, goal_warn_test, runner_plumbing_test, closed_markdown_test, test_run_anchor_test, opus_whole_line_test, issue_github_test,
               template_rules_test, parse_and_warning_test, estimates_test, plan_total_test, shipping_test, gate_test, levels_test, new_goal_levels_test, reports_test, close_test, page_test, page_check_test, person_words_test):
         t()
