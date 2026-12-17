@@ -11,12 +11,15 @@
         no number, decision takes an optional one before its text. --none "<reason>" (live and signal only) writes
         "none: <reason>" in place of the text, and the text may then be left out (the number is still needed).
         Send the report to the parent too, with the host's message (e.g. ade send): this command only writes the line.
-    python3 progress.py <slug> [<date>] dispatch <plan>.<step>   stamp the Log "dispatched Plan <plan> step <step>" when a step starts
+    python3 progress.py <slug> [<date>] dispatch <plan>.<step> [--runner <name>] [--model <id>]
+                                                           stamp the Log "dispatched Plan <plan> step <step>" (with "; runner <name>, model <id>"
+                                                           when given) when a step starts; each value is one token of letters, digits, ., _ and -
     python3 progress.py <slug> [<date>] report finish <n> --step <plan>.<step> "<text>"
                                                            the finish line ends "; level R<n>, target <t>m, actual <a>m" (the level
                                                            from the step's Risk line, targets R0 15m, R1 45m, R2 120m, actual from
                                                            the step's dispatch stamp; no stamp: "actual unknown (no dispatch stamp)";
-                                                           past target it adds ", over target")
+                                                           past target it adds ", over target"; when that dispatch carries runner or
+                                                           model, it adds ", runner <name>, model <id>" at the end)
 
 The time is read once, from the system clock in UTC. The file is replaced whole, or left as it was.
 Each stamp is a state change, so it then runs check-goal.py on the goal and prints each failure: a live view
@@ -88,21 +91,60 @@ def report_body(rest: list[str]) -> str:
     return head + (f": {rest[0]}" if rest else "")
 
 
+TOKEN = re.compile(r"[A-Za-z0-9._-]+")
+
+
+def dispatch_body(rest: list[str]) -> str:
+    """`<plan>.<step> [--runner <name>] [--model <id>]` as the Log line's words after the stamp."""
+    if not rest or not re.fullmatch(r"\d+\.\d+[a-z]?", rest[0]):
+        sys.exit("dispatch needs the step as <plan>.<step>, e.g. dispatch 1.2")
+    plan, _, num = rest[0].partition(".")
+    meta: dict[str, str] = {}
+    i = 1
+    while i < len(rest):
+        flag = rest[i]
+        if flag not in ("--runner", "--model"):
+            sys.exit(f"unknown dispatch argument {flag!r}: only --runner <name> and --model <id> are accepted")
+        key = flag[2:]
+        if key in meta:
+            sys.exit(f"duplicate {flag} on dispatch")
+        if i + 1 >= len(rest) or rest[i + 1] in ("--runner", "--model"):
+            sys.exit(f"{flag} needs one token of letters, digits, ., _ and -")
+        val = rest[i + 1]
+        if not TOKEN.fullmatch(val):
+            sys.exit(f"{flag} must be one token of letters, digits, ., _ and - (got {val!r})")
+        meta[key] = val
+        i += 2
+    tail = ", ".join(f"{k} {meta[k]}" for k in ("runner", "model") if k in meta)
+    return f"dispatched Plan {plan} step {num}" + (f"; {tail}" if tail else "")
+
+
 def level_note(master: str, prog: str, step: str, at: str) -> str:
-    """`level R<n>, target <t>m, actual <a>m` for step `<plan>.<step>`: the risk line of the master plan (check-goal's parser) and
-    the step's own dispatch stamp in the Log, up to `at`. No stamp is `actual unknown`, never a guess."""
+    """`level R<n>, target <t>m, actual <a>m` (and `, runner <name>, model <id>` when the step's latest dispatch carries them)
+    for step `<plan>.<step>`: the risk line of the master plan (check-goal's parser) and the step's own dispatch stamp in the
+    Log, up to `at`. No stamp is `actual unknown`, never a guess."""
     plan, _, num = step.partition(".")
+    stamps = re.findall(
+        rf"^- (\d{{4}}-\d\d-\d\d \d\d:\d\d) UTC: dispatched Plan {re.escape(plan)} step {re.escape(num)}(?:; ([^\n]+))?$",
+        prog,
+        re.M,
+    )
+    extra = ""
+    if stamps and stamps[-1][1]:
+        meta = dict(re.findall(rf"(?:^|, )(runner|model) ({TOKEN.pattern})(?=, |$)", stamps[-1][1]))
+        tail = ", ".join(f"{k} {meta[k]}" for k in ("runner", "model") if k in meta)
+        if tail:
+            extra = f", {tail}"
     risk = importlib.import_module("check-goal").step_risk(master, plan, num)
     level = risk.group(1) if risk and risk.group(1) in TARGETS else None
     if not level:
-        return "level unknown (no risk line)"
-    stamps = re.findall(rf"^- (\d{{4}}-\d\d-\d\d \d\d:\d\d) UTC: dispatched Plan {plan} step {num}$", prog, re.M)
+        return "level unknown (no risk line)" + extra
     note = f"level {level}, target {TARGETS[level]}m, "
     if not stamps:
         return note + "actual unknown (no dispatch stamp)"
     when = lambda s: datetime.datetime.strptime(s, "%Y-%m-%d %H:%M")
-    actual = int((when(at) - when(stamps[-1])).total_seconds() // 60)
-    return note + f"actual {actual}m" + (", over target" if actual > TARGETS[level] else "")
+    actual = int((when(at) - when(stamps[-1][0])).total_seconds() // 60)
+    return note + f"actual {actual}m" + (", over target" if actual > TARGETS[level] else "") + extra
 
 
 def stamp(text: str, verb: str, words: str, cfg: dict, at: str) -> str:
@@ -160,11 +202,8 @@ def main() -> None:
         args = args[:i] + args[i + 2:]
     if len(args) > 2 and args[1] == "report":
         args = [*args[:2], report_body(args[2:])]
-    if len(args) == 3 and args[1] == "dispatch":  # a step starts: its own Log stamp, the start of its actual time
-        if not re.fullmatch(r"\d+\.\d+[a-z]?", args[2]):
-            sys.exit('dispatch needs the step as <plan>.<step>, e.g. dispatch 1.2')
-        plan, _, num = args[2].partition(".")
-        args = [args[0], "log", f"dispatched Plan {plan} step {num}"]
+    if len(args) >= 3 and args[1] == "dispatch":  # a step starts: its own Log stamp, the start of its actual time
+        args = [args[0], "log", dispatch_body(args[2:])]
     verbs = {"now": 3, "log": 3, "approve": 3, "view": 2, "watch": 2, "report": 3}
     if len(args) < 2 or verbs.get(args[1]) != len(args):
         sys.exit(__doc__)
