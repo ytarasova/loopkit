@@ -11,7 +11,10 @@ Goal ETA: 2026-12-17 13:00 EST (restated 07:31 EST; real durations today: a piec
 | Kill-target guard (kit/0.14-kill-guard) | own PR, own review rounds | 11:00 |
 | level.py/check-goal agreement (lenient level.py) | next piece | 10:00 |
 | P2 Linear guard, P3 code-edit and opus-dispatch guards | parallel, after #72 | 11:30 |
+| Heavy guard low follow-ups (`node tsc -v` local file; `make -j8 lint`; `dash`/`ksh -c`) | small PR, parallel | 12:00 |
 | P5 stale-page gate (check-page.py on main) | after P2/P3 | 13:00 |
+
+ETA released means merged, tagged, release/0.14 fast-forwarded, live check from a fresh clone, signal read.
 
 ## Plan on the 0.14 line (2026-12-17 03:30 UTC)
 
