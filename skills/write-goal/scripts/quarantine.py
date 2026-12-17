@@ -12,6 +12,7 @@ The file is `.claude/loopkit/quarantine.txt` at the repo top, one entry per line
 import argparse
 import datetime
 import os
+import subprocess
 import sys
 
 from config import to_top
@@ -47,11 +48,18 @@ def read(path: str) -> list:
     return out
 
 
-def in_force(path: str = FILE, today: datetime.date | None = None) -> tuple[dict, list]:
-    """The entries still good today, and one problem line for each expired or malformed entry."""
+def top() -> str:
+    """The git top level of the working directory (the repo that runs the suite), or "." outside git; no chdir."""
+    out = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True)
+    return out.stdout.strip() or "."
+
+
+def in_force(root: str = ".", today: datetime.date | None = None) -> tuple[dict, list]:
+    """The entries of the file under `root` still good today, and one problem line for each expired or malformed entry."""
     today = today or datetime.date.today()
     force, problems = {}, []
-    for n, line, f in read(path):
+    path = FILE
+    for n, line, f in read(os.path.join(root, FILE)):
         if f is None:
             problems.append(f"{path}:{n}: malformed (want: test | owner | issue | added YYYY-MM-DD | until YYYY-MM-DD): {line}")
         elif day(f[4]) < today:
@@ -65,9 +73,12 @@ def add(test: str, owner: str, issue: str, until: str | None, today: datetime.da
     """Add one entry stamped with today (until: the day added plus 7 when None); returns the reason it refused, or None once written."""
     if until is None:
         until = (today + datetime.timedelta(days=7)).isoformat()
+    test = test.strip()
     for k, v in (("test", test), ("owner", owner), ("issue", issue), ("until", until)):
         if not v.strip():
             return f"{k} is missing or blank"
+        if k == "test" and v.startswith("#"):
+            return 'test starts with "#": that line is a comment and would hold nothing'
         if any(c in v for c in "|\r\n"):
             return f'{k} has a "|" or a newline'
     try:
@@ -100,7 +111,7 @@ def main() -> None:
         err = add(args.test, args.owner, args.issue, args.until, datetime.date.today())
         if err:
             sys.exit(f"quarantine.py: refused: {err}")
-        print(f"quarantined {args.test}")
+        print(f"quarantined {args.test.strip()}")
         return
     force, problems = in_force()
     if args.cmd == "list":

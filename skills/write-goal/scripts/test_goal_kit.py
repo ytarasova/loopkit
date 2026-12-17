@@ -2254,14 +2254,25 @@ def quarantine_test() -> None:
         assert run_cli("quarantine.py", "list", cwd=repo).stdout == "flaky_test\n"
         for bad in (add("t2", owner=" "), add("", issue="x"), add("t2", issue="a|b"), add("t2", owner="a\nb"), add("t2", until=""),
                     add("t2", until="soon"), add("t2", until="2026-02-30"), add("t2", until="20991231"),
-                    add("t2", until=(today - datetime.timedelta(days=1)).isoformat()), add("flaky_test")):
+                    add("t2", until=(today - datetime.timedelta(days=1)).isoformat()), add("flaky_test"), add("# note"), add(" #x")):
             assert bad.returncode == 1 and "refused" in bad.stderr, bad.stderr
         with open(path) as f:
             assert len(f.readlines()) == 1, "a refusal writes nothing"
-        force, problems = q.in_force(path, datetime.date.fromisoformat(later))
+        force, problems = q.in_force(repo, datetime.date.fromisoformat(later))
         assert force == {"flaky_test": ("BUG-1", later)} and not problems, "good through its until day"
-        force, problems = q.in_force(path, datetime.date.fromisoformat(later) + datetime.timedelta(days=1))
+        force, problems = q.in_force(repo, datetime.date.fromisoformat(later) + datetime.timedelta(days=1))
         assert not force and "flaky_test expired on" in problems[0], problems
+        # the suite's gate: a listed name that is no test is said out loud, never failed; an expired one fails the run
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            held = quarantine_gate(["a_test"], repo)
+        assert held == {"flaky_test": ("BUG-1", later)}, held
+        assert out.getvalue() == "quarantine: flaky_test is not a test of this suite, nothing skipped for it\n", out.getvalue()
+        try:
+            quarantine_gate(["flaky_test"], repo, datetime.date.fromisoformat(later) + datetime.timedelta(days=1))
+            raise SystemExit("an expired entry did not fail the gate")
+        except AssertionError as e:
+            assert "flaky_test expired" in str(e), e
         with open(path, "a") as f:
             f.write("# a comment\n\nno_issue | ci | | 2026-01-01 | 2999-01-01\nbad_date | ci | B-2 | 2026-01-01 | next week\n")
         out = run_cli("quarantine.py", "check", cwd=repo)
@@ -2269,7 +2280,27 @@ def quarantine_test() -> None:
         assert run_cli("quarantine.py", "list", cwd=repo).stdout == "flaky_test\n", "a malformed line is never in force"
 
 
+TESTS = (assurance_carry_test, land_stack_test, risk_pr_test, copy_without_plugin_test, cli_test, git_facts_test, git_fact_reset_test, ladder_goal_test,ladder_lands_test, ladder_landed_test, closed_test, runs_test, opus_build_test, issue_test, file_edit_test,
+         goal_size_test, goal_warn_test, runner_plumbing_test, test_commands_setting_test, closed_markdown_test, test_run_anchor_test, opus_whole_line_test, issue_github_test,
+         template_rules_test, clause_map_test, parse_and_warning_test, estimates_test, plan_total_test, shipping_test, gate_test, levels_test, new_goal_levels_test, reports_test, close_test, plan_eta_test, lands_1a_test, risk_test, step_model_1a_test, step_block_1a_test, page_test, page_check_test, person_words_test, quarantine_test)
+
+
+def quarantine_gate(names: list, root: str | None = None, today: datetime.date | None = None) -> dict:
+    """The repo's quarantine (its git top, or `root`): the entries in force, a failure on an expired or malformed one, and a
+    line for each listed name that is no test of this suite (the file covers all of a repo's tests, so that is no failure)."""
+    if HERE not in sys.path:
+        sys.path.insert(0, HERE)
+    q = importlib.import_module("quarantine")
+    held, problems = q.in_force(root or q.top(), today)
+    assert not problems, "the quarantine is not clean:\n" + "\n".join(problems)
+    for name in held:
+        if name not in names:
+            print(f"quarantine: {name} is not a test of this suite, nothing skipped for it")
+    return held
+
+
 def main() -> None:
+    held = quarantine_gate([t.__name__ for t in TESTS])  # first, in the machine's zone like the CLI, before anything can fail
     os.environ["TZ"] = "America/New_York"  # the owner's zone, wherever the suite runs: a UTC runner is a UTC owner
     __import__("time").tzset()
     templates_test()
@@ -2986,20 +3017,7 @@ def main() -> None:
                     text = f.read()
                 for word in (w for w in me if len(w) > 2):
                     assert not re.search(rf"\b{re.escape(word)}\b", text, re.I), f"{name} names the kit's user ({word})"
-    assurance_carry_test()
-    land_stack_test()
-    # The repo's quarantine file, read at its top (a copy of the kit in another repo: that repo's, usually none, so nothing skipped).
-    here = os.getcwd()
-    if HERE not in sys.path:
-        sys.path.insert(0, HERE)
-    importlib.import_module("config").to_top()
-    quarantine = importlib.import_module("quarantine")
-    held, problems = quarantine.in_force(os.path.abspath(quarantine.FILE))
-    os.chdir(here)
-    assert not problems, "the quarantine is not clean:\n" + "\n".join(problems)
-    for t in (risk_pr_test, copy_without_plugin_test, cli_test, git_facts_test, git_fact_reset_test, ladder_goal_test,ladder_lands_test, ladder_landed_test, closed_test, runs_test, opus_build_test, issue_test, file_edit_test,
-              goal_size_test, goal_warn_test, runner_plumbing_test, test_commands_setting_test, closed_markdown_test, test_run_anchor_test, opus_whole_line_test, issue_github_test,
-              template_rules_test, clause_map_test, parse_and_warning_test, estimates_test, plan_total_test, shipping_test, gate_test, levels_test, new_goal_levels_test, reports_test, close_test, plan_eta_test, lands_1a_test, risk_test, step_model_1a_test, step_block_1a_test, page_test, page_check_test, person_words_test, quarantine_test):
+    for t in TESTS:
         if t.__name__ in held:
             print(f"quarantined: {t.__name__} ({held[t.__name__][0]}, until {held[t.__name__][1]})")
             continue
