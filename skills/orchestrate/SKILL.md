@@ -69,11 +69,11 @@ done, the worktree is yours to remove (job 6).
    prompts; never start one another way. Every subagent prompt carries the rule: files are read and changed with the
    Read, Edit and Write tools only, never `sed -i`, python or node file writes, heredocs, `>`, `>>` or `tee` into files
    (Bash runs programs). Add the host's rule for heavy checks, if it has one.
-   The L3 fans its independent chunks out to sonnet builder subagents, 3 to 6 at once while chunks wait, never above
-   `max_parallel` (default 5; raise it in `.claude/loopkit.json` for 6), within the host's heavy-check lock and memory.
-   Each lane has its own worktree and opens its own PR off main; a step whose `Lands:` line names a set or a plan PR
-   follows that. One chunk is one PR, at most 4 h, usually under 1 h. Independent chunks are never stacked: a chunk
-   that needs another waits for its merge.
+   Put this in each L3's brief and hold it to it at each sweep: the L3 fans its independent chunks out to sonnet
+   builder subagents, 3 to 6 at once while chunks wait, never above `max_parallel` (default 5; raise it in
+   `.claude/loopkit.json` for 6), within the host's heavy-check lock and memory. Each lane has its own worktree and
+   opens its own PR off main; a step whose `Lands:` line names a set or a plan PR follows that. One chunk is one PR, at
+   most 4 h, usually under 1 h. Independent chunks are never stacked: a chunk that needs another waits for its merge.
 4. A goal's brief answers six things: the goal, and how done is checked by something outside the implementer;
    observability; data security; access control, with a test that a refused caller is refused; audit; the check after
    deploy. A gap is stated with its reason.
