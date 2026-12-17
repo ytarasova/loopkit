@@ -43,6 +43,7 @@ DEFAULTS = {
     # regexes on the context and changed lines of a hunk (git diff -W; not its @@ header; prefix stripped, `^` works)
     "risk_r2_diff": [],  # R0 or R1 matching one is refused
     "clauses": {},  # {"<rule name>": "§<clause>"}: the repo's own numbers for CLAUSES, merged over them in load()
+    "mutation": {"r1_max": 5, "r1_minutes": 10, "r2_minutes": 20},  # the mutation run's box: R1 mutants at most, then minutes per risk
 }
 CLAUSES = {  # every constitution clause the kit cites, by stable name, at this kit's own numbering; the one place a number is written
     "people_data": "§VIII.4",  # a choice about people or their data is asked, not ruled
@@ -137,8 +138,12 @@ def load() -> dict:
     cl = cfg["clauses"]
     if not isinstance(cl, dict) or not all(k in CLAUSES and isinstance(v, str) and re.fullmatch(r"§[IVXLC]+(\.\d+)?", v) for k, v in cl.items()):
         bad.append(f'clauses must be {{"<name>": "§<clause>"}} with names from {sorted(CLAUSES)}')
+    mu = cfg["mutation"]
+    if not isinstance(mu, dict) or set(mu) - set(DEFAULTS["mutation"]) or not all(type(v) is int and v > 0 for v in mu.values()):
+        bad.append(f'mutation must be {json.dumps(DEFAULTS["mutation"])}: any of those keys, each a positive whole number')
     if bad:
         sys.exit(f"{FILE}: " + "; ".join(bad))
+    cfg["mutation"] = {**DEFAULTS["mutation"], **mu}  # a partial map keeps the default for each key it leaves out
     cfg["clauses"] = {**CLAUSES, **cl}  # a partial map keeps the kit's number for every rule it leaves out
     return cfg
 

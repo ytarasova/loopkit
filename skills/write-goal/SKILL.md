@@ -81,9 +81,11 @@ evidence** (in The lifecycle, below) and **Mutation, on every changeset with log
 
 - **R0**: small, outside every `risk_r2` path and `risk_r2_diff` pattern, at most 50 changed lines. One review line; no
   mutation result.
-- **R1**: the full evidence; `mutation: not-applicable, <why>` is accepted where there is no logic.
+- **R1**: the full evidence; `mutation: not-applicable, <why>` is accepted where there is no logic. Mutation is at most
+  5 mutants (the `mutation` setting's `r1_max`) of the changed function, in a 10-minute box.
 - **R2**: a path or pattern in `risk_r2` / `risk_r2_diff`, and guards, locks, privacy, auth and design. The full
-  evidence, never loosened; reviewed on opus or fable.
+  evidence, never loosened; reviewed on opus or fable. Mutation is the full set of mutants for the diff, run by a
+  scripted parallel runner, in a 20-minute box.
 
 The run rules:
 
@@ -391,6 +393,16 @@ restore each file in a `finally`, rerun a kill that a flaky suite may have
 made, and end on the unmutated suite passing. `check-pr.py` checks the count
 and the survivor lines; the reviewer checks that every new branch had a
 mutant.
+
+The run is boxed, by risk (the `mutation` setting). R0: no mutation. R1: at most 5 mutants, of the changed function
+only, in a 10-minute box. R2 (guards, security, privacy and every other R2 path): the full set of mutants for the
+diff, run by a scripted parallel runner, never a model looping by hand, in a 20-minute box; the runner is the
+repo's own tool (Stryker, mutmut, mutant) or loopkit's runner once it exists. Every run uses only the tests that
+cover the changed code, never the full suite per mutant: the repo tool's own coverage-based test selection, or the
+test files that exercise the changed lines. A box that cuts the run stops it and reports `N of M killed, K not run
+(time box)`, with a `Survivor:` line per mutant that lived (M - N - K of them) and a `Not run: <mutant>` line per
+mutant the box cut. A cut mutant is not a survivor and needs no reason, but a run that cut every mutant shows
+nothing and is refused. R1 with more mutants than `r1_max` is a warning, not a failure.
 
 **Security, on every changeset.** Assurance includes `security`: a secret scan
 of the diff (gitleaks or trufflehog), a dependency audit (the package

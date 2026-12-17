@@ -22,7 +22,9 @@ Fails (exit 1) unless the body has these four sections, and a deliverable two mo
                 security), naming the commit it ran on (on a PR, its head, or an earlier commit when every
                 file changed since matches not_code or is under plans_dir); mutation as "N of M killed" in
                 its fenced output, with a "Survivor: <mutant>, <why it stands>" line per mutant that lived,
-                or "mutation: not-applicable, <why>",
+                or "mutation: not-applicable, <why>"; a run the time box cut reads "N of M killed, K not run
+                (time box)" with a "Not run: <mutant>" line per cut mutant (a run that cut all of them is
+                refused; R1 with M above the `mutation` setting's r1_max is a warning, not a failure),
                 named in a heading, a bullet or a fenced block, with the output it printed in a fenced block
   ## Evidence   a "### UC<n> <who does what, and what they end up with>" per use case it proves, each with
                 its proof for the use case's surface (a step that only enables one, such as a fake or a
@@ -94,6 +96,9 @@ _N = r"(?<![\d,])(\d{1,7}(?:,\d{3}){0,3})"  # bounded: the scan stays linear on 
 KILLED = re.compile(rf"{_N}\s*(?:/|of|out\s+of)\s*(?:the\s+)?{_N}\s+(?:mutants?\s+)?(?:were\s+)?killed\b"
                     rf"|\bkilled\s+{_N}\s*(?:/|of|out\s+of)\s*{_N}\b", re.I)
 # "Survivor: <mutant>, <why it stands>", one line per mutant that lived; "none" or a bare name is no reason
+NOT_RUN = re.compile(r"[,;(\s]\s*(\d{1,7})\s+not\s+run\s*\(\s*time\s+box\s*\)", re.I)  # "8 of 10 killed, 2 not run (time box)"
+CUT = re.compile(r"^[^\w\n]*(?:\d+[.)]\s*)?not\s+run:[ \t]*\w", re.M | re.I)  # "Not run: <mutant>", one line per mutant the box cut
+WARNINGS: list = []  # what problems() found that is no failure; main() prints each as "warning: ..."
 SURVIVOR = re.compile(r"^[^\w\n]*(?:\d+[.)]\s*)?survivors?\b[^\w\n]*(?!(?:none|n/?a|0)\b)\w[^\n]*?[,;:]\s*\w", re.M | re.I)
 DOCS = re.compile(r"^\*\*Docs:?\*\*:?[ \t]+(updated|not-applicable)\b([^\n]*)", re.M | re.I)  # pr_body docs_line
 UI_OPTOUT = re.compile(r"^\*\*UI:?\*\*:?[ \t]+not-applicable[,\s]+\S", re.M | re.I)  # pr_body ui_optout
@@ -362,8 +367,9 @@ def notes_and_guide(body: str, files: list[str], lay: dict = PR_BODY) -> list[st
 
 def problems(body: str, files: list[str], surfaces: dict[str, list[str]], checks: list[str],
              ucs: dict[str, str] | None = None, deliverable: bool = False, step: bool = False,
-             live: bool = True, ladder: bool = True, risk: str = "", lay: dict = PR_BODY) -> list[str]:
+             live: bool = True, ladder: bool = True, risk: str = "", lay: dict = PR_BODY, r1_max: int = 5) -> list[str]:
     out = []
+    WARNINGS.clear()
     if risk == "R0":  # R0 needs no mutation result
         checks = [c for c in checks if c.lower() != "mutation"]
     assurance, evidence = parts(body, lay)
@@ -388,16 +394,28 @@ def problems(body: str, files: list[str], surfaces: dict[str, list[str]], checks
     if ("mutation" in (c.lower() for c in checks) and assurance
             and not any(x.startswith("Assurance does not show mutation") for x in out)):
         num = lambda x: int((x or "0").replace(",", ""))
-        runs = [(num(a or c), num(b or d)) for a, b, c, d in KILLED.findall("\n".join(FENCE.findall(assurance)))]
-        runs = [(k, m) for k, m in runs if 1 <= m and k <= m]  # 0 of 0 claims nothing ran
+        output = "\n".join(FENCE.findall(assurance))
+        runs = []  # (killed, total, cut by the time box)
+        for hit in KILLED.finditer(output):
+            a, b, c, d = hit.groups()
+            cut = NOT_RUN.search(output[hit.end():].split("\n", 1)[0])  # on the same line, after the count
+            runs.append((num(a or c), num(b or d), num(cut.group(1)) if cut else 0))
+        runs = [(k, m, x) for k, m, x in runs if 1 <= m and x < m and k <= m - x]  # 0 of 0, and a run the box cut whole (x = m), claim nothing ran
         if not runs and not re.search(r"^[^\w\n]*mutation\w*\b[^\n]*?\bnot-applicable[^\w\n]+\w", assurance, re.M | re.I):
             out.append('Assurance shows no mutation result: "N of M killed" in the fenced output (each new rule or branch '
-                       'disabled in turn, its tests run each time), or "mutation: not-applicable, <why>" for a change with no logic')
-        lived = max((m - k for k, m in runs), default=0)
+                       'disabled in turn, its tests run each time; a run the time box cut whole shows nothing), '
+                       'or "mutation: not-applicable, <why>" for a change with no logic')
+        lived = max((m - k - x for k, m, x in runs), default=0)
+        cut = max((x for _, _, x in runs), default=0)
         named = len(SURVIVOR.findall(masked(assurance)))
         if lived > named:
             out.append(f"{lived} mutant(s) survived and {named} named: give each its own \"Survivor: <mutant>, <why it stands>\" "
                        "line (equivalent to the original, or the test that now kills it)")
+        listed = len(CUT.findall(masked(assurance)))
+        if cut > listed:
+            out.append(f"{cut} mutant(s) not run (time box) and {listed} named: give each its own \"Not run: <mutant>\" line")
+        if risk == "R1" and any(m > r1_max for _, m, _ in runs):
+            WARNINGS.append(f"R1 mutation shows {max(m for _, m, _ in runs)} mutants; the rule is at most {r1_max} of the changed function")
 
     cases = use_cases(evidence)
     if not evidence and lay["verification"]:
@@ -678,7 +696,7 @@ def main() -> None:
         names = read_diff(pr if head else None, base, names_only=True)
         risk_fails += [] if isinstance(names, str) else risk_problems(level, names, cfg)
     lay = layout(cfg)
-    fails = (risk_fails + problems(body, files, cfg["surfaces"], cfg["assurance"], ucs, deliverable=not step, step=owner, live=live, ladder=ladder, risk=level, lay=lay)
+    fails = (risk_fails + problems(body, files, cfg["surfaces"], cfg["assurance"], ucs, deliverable=not step, step=owner, live=live, ladder=ladder, risk=level, lay=lay, r1_max=cfg["mutation"]["r1_max"])
              + (stale(body, head, git_changed, cfg["plans_dir"], tuple(cfg["not_code"]), lay) if head else [])
              + (ready(pr) if want_ready else []))
     if want_closed:
@@ -686,6 +704,8 @@ def main() -> None:
         fails += shut
         for n in notes:
             print(f"note: {n}")
+    for w in WARNINGS:
+        print(f"warning: {w}")
     for f in fails:
         print(f"FAIL {f}")
     print("ok" if not fails else f"{len(fails)} failure(s)")

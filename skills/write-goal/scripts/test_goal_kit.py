@@ -2245,6 +2245,54 @@ def clause_map_test() -> None:
             assert r.returncode == 1 and "clauses must be" in r.stderr and "Traceback" not in r.stderr, (bad, r.stderr)
 
 
+def mutation_box_test() -> None:
+    """A run the time box cut: "N of M killed, K not run (time box)", lived = M - N - K, a `Not run:` line per cut mutant, a run
+    that cut every mutant is refused, an R1 above r1_max warns; the `mutation` setting is validated."""
+    pr = __import__("importlib").import_module("check-pr")
+
+    def mut(line: str, extra: str = "", risk: str = "R2", **kw) -> list:
+        got = pr.problems(f"## Assurance\n- mutation\n```\n{line}\n```\n{extra}\n## Evidence\n", [], {}, ["mutation"], risk=risk, **kw)
+        return [x for x in got if re.search(r"mutation|mutant|survived|not run", x)]
+
+    nr = "Not run: a\nNot run: b\n"
+    assert mut("6 of 8 killed, 2 not run (time box)", nr) == []  # cut mutants are no survivors, the rest all killed
+    assert mut("6 of 8 killed; 2 not run (time box)", nr) == [] and mut("6 of 8 killed (2 not run (time box))", nr) == []
+    assert any("2 mutant(s) not run" in x and "0 named" in x for x in mut("6 of 8 killed, 2 not run (time box)"))
+    assert any("1 named" in x for x in mut("6 of 8 killed, 2 not run (time box)", "Not run: a\n"))
+    assert any("1 mutant(s) survived" in x for x in mut("5 of 8 killed, 2 not run (time box)", nr))  # M - N - K lived
+    assert mut("5 of 8 killed, 2 not run (time box)", nr + "Survivor: c, equivalent\n") == []
+    assert any("no mutation result" in x for x in mut("0 of 8 killed, 8 not run (time box)", "".join(f"Not run: m{i}\n" for i in range(8))))
+    assert any("no mutation result" in x for x in mut("0 of 0 killed, 0 not run (time box)"))
+    for over in ("9 of 8 killed, 2 not run (time box)", "7 of 8 killed, 2 not run (time box)"):  # N above M - K is no count a run prints
+        assert any("no mutation result" in x for x in mut(over, nr)), over
+    assert mut("8 of 8 killed") == [] and mut("8 of 8 killed, 0 not run (time box)") == []  # the old form, and a box that cut nothing
+    # R1 with M above r1_max: a warning, never a failure; R2 and a lower M: none
+    assert mut("8 of 8 killed", risk="R1") == [] and "8 mutants" in pr.WARNINGS[0] and "at most 5" in pr.WARNINGS[0], pr.WARNINGS
+    mut("5 of 5 killed", risk="R1")
+    assert pr.WARNINGS == []
+    mut("8 of 8 killed", risk="R1", r1_max=8)
+    assert pr.WARNINGS == []
+    mut("8 of 8 killed", risk="R2")
+    assert pr.WARNINGS == []
+    # the setting: positive whole numbers, a partial map keeps the rest, a bad one is refused and named
+    cfg = __import__("importlib").import_module("config")
+    assert cfg.DEFAULTS["mutation"] == {"r1_max": 5, "r1_minutes": 10, "r2_minutes": 20}
+    with tempfile.TemporaryDirectory() as repo:
+        subprocess.run(["git", "init", "-q", repo], check=True)
+        os.makedirs(f"{repo}/.claude")
+
+        def load(setting) -> subprocess.CompletedProcess:
+            with open(f"{repo}/.claude/loopkit.json", "w") as f:
+                json.dump({"mutation": setting}, f)
+            return subprocess.run([sys.executable, "-c", "import config, json; print(json.dumps(config.load()['mutation']))"],
+                                  capture_output=True, text=True, cwd=repo, env={**os.environ, "PYTHONPATH": HERE})
+        r = load({"r1_max": 3})
+        assert r.returncode == 0 and json.loads(r.stdout) == {"r1_max": 3, "r1_minutes": 10, "r2_minutes": 20}, (r.stdout, r.stderr)
+        for bad in (5, None, [1], {"r1_max": 0}, {"r1_max": -1}, {"r2_minutes": "20"}, {"r2_minutes": 1.5}, {"r1_max": True}, {"boxes": 3}):
+            r = load(bad)
+            assert r.returncode == 1 and "mutation must be" in r.stderr and '"r1_max": 5' in r.stderr and "Traceback" not in r.stderr, (bad, r.stderr)
+
+
 def parse_and_warning_test() -> None:
     """C8 reads steps as main's planCheck does (1a. and - are steps, continuation lines join, only a heading or a bold label
     without a colon ends Steps); no script passes a positional count to re.split or re.sub (a DeprecationWarning on 3.13)."""
@@ -2558,7 +2606,7 @@ def quarantine_test() -> None:
 
 TESTS = (assurance_carry_test, land_stack_test, risk_pr_test, pr_body_ci_shape_test, copy_without_plugin_test, cli_test, git_facts_test, git_fact_reset_test, ladder_goal_test,ladder_lands_test, ladder_landed_test, closed_test, runs_test, opus_build_test, issue_test, file_edit_test,
          goal_size_test, goal_warn_test, runner_plumbing_test, test_commands_setting_test, push_state_test, tracking_wording_test, closed_markdown_test, test_run_anchor_test, opus_whole_line_test, issue_github_test,
-         template_rules_test, clause_map_test, parse_and_warning_test, estimates_test, plan_total_test, shipping_test, gate_test, levels_test, new_goal_levels_test, reports_test, close_test, plan_eta_test, lands_1a_test, risk_test, step_model_1a_test, step_block_1a_test, page_test, page_check_test, person_words_test, quarantine_test)
+         template_rules_test, clause_map_test, mutation_box_test, parse_and_warning_test, estimates_test, plan_total_test, shipping_test, gate_test, levels_test, new_goal_levels_test, reports_test, close_test, plan_eta_test, lands_1a_test, risk_test, step_model_1a_test, step_block_1a_test, page_test, page_check_test, person_words_test, quarantine_test)
 
 
 def quarantine_gate(names: list, root: str | None = None, today: datetime.date | None = None) -> dict:
