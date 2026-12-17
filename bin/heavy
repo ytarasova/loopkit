@@ -79,6 +79,7 @@ line=${line//[[:cntrl:]]/ }; line=${line%"${line##*[![:space:]]}"}
 # Clear slot $1 when its holder is gone; returns 0 when it did.
 gone=()   # per slot number: the dead owner line seen on the previous poll
 held=()   # per slot number: polls so far that line 2's heavy pid kept a slot whose check pid is dead
+heldfor=()   # per slot number: the owner the count in held[] belongs to; a new owner starts it again
 stale() {
   local d=$1 i=$2 owner pid hp why
   owner=$(cat "$d/owner" 2>/dev/null); pid=$(echo "$owner" | awk 'NR==1{print $2; exit}')
@@ -87,6 +88,7 @@ stale() {
     # ponytail: backstop only (HEAVY_HOLD_POLLS, default 30 polls): the start time in line 2 is what tells a reused pid
     # from a live heavy; this bound covers a pid we cannot check (no ps, a bare pid) and a heavy that was stopped (Ctrl-Z).
     # A cleanup takes seconds, so 30 polls is generous; lower it if a stuck holder's slot must free sooner.
+    [ "${heldfor[i]-}" = "$owner" ] || { heldfor[i]=$owner; held[i]=0; }
     if heavy_alive "$hp" && [ "${held[i]:-0}" -lt "$hold" ]; then held[i]=$((${held[i]:-0} + 1)); gone[i]=''; return 1; fi
     why="pid $pid gone"
   elif ! [[ "$pid" =~ ^[0-9]+$ ]] && [ -n "$(find "$d" -maxdepth 0 -mmin +60 2>/dev/null)" ]; then

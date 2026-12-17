@@ -437,10 +437,11 @@ class HeavyTest(unittest.TestCase):
 
     def test_start_time_is_compared_in_one_timezone_and_locale(self):
         # `ps -o lstart=` prints in the caller's TZ and locale (the REAL ps here, not the fake). The holder claims in New York
-        # time and, when the machine has it, a German locale; the waiter reads in UTC and the C locale. The slot must stay held.
-        holder = {"TZ": "America/New_York"}
+        # time and, when the machine has it, a German LANG; the waiter reads in UTC and LC_ALL=C. The holder is past its check and
+        # held in cleanup (gated rm); the waiter must not take the slot.
+        holder = {"TZ": "America/New_York", "LC_ALL": ""}
         if "de_DE.UTF-8" in subprocess.run(["locale", "-a"], capture_output=True, text=True).stdout.split():
-            holder["LC_ALL"] = "de_DE.UTF-8"
+            holder["LANG"] = "de_DE.UTF-8"
         self.gated_cleanup(holder, {"TZ": "UTC", "LC_ALL": "C"})
 
     def test_start_time_is_read_in_one_timezone_and_locale_by_the_waiter_too(self):

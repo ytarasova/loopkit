@@ -75,7 +75,7 @@ the queue-order line that the installed copy words as "(epoch, then pid, each as
 - `python3 tests/test_heavy.py`, 39 tests: OK twice in a row on the round-2 code (round 1: six runs in a row OK, three with
   `TZ=` empty, three with `TZ=UTC`). Python 3.14.5, macOS.
 - Interop: the reference waiter waits on a two-line owner with a bare line 2 and with an `<pid>@<start>` line 2.
-- Status of older copies: they print the whole owner file, so under a slot the new kit holds they show a bare pid line;
+- Status of older copies: they print the whole owner file, so under a slot the new kit holds they show a `<pid>@<start>` line;
   noted in the CHANGELOG.
 
 ## Mutation: 9 of 9 killed
