@@ -391,7 +391,7 @@ changed (the mod only reads, to learn that it has no level).
 - **Registry.** Each session writes one file, `<state>/loopkit-hive/<its name>`, with its session id (its native
   address), process id and, under Orca, its Orca session ID. It writes no other file, and never a level file. It does
   not write over the file of another running session with the same name (a second session in one Orca workspace, a
-  `claude -p` child): that one keeps the name and this one stays out.
+  `claude -p` child): that one keeps the name, and this one may not send under it but still frames what it receives.
 - **`hive_send`** takes a loopkit name and a text and sends over the native exchange. An unknown name, a session that
   is not running or a send the engine does not deliver is refused, with the known names. **`hive_list`** shows each
   session's name, level, parent and whether it runs.
@@ -411,7 +411,10 @@ changed (the mod only reads, to learn that it has no level).
   close the block; the hive does not try to spot such lines by their shape. The sender's header counts only as the
   first line of what arrived and is taken out. For a known sender the line gives the Orca session ID from the
   registry, never from the message, and the hive never shows a name or a file path that only the message gives. No
-  message is dropped or muted; a teammate's message in an agent team and every other kind of delivery pass untouched.
+  message is dropped or muted. In a levelled session no model's words arrive outside a block: a message inside the
+  session's own agent team (a teammate, the lead, anything for a subagent) and one the engine could not place are
+  framed the same way, with a line that vouches for nothing, and a hook that fails still frames. Only the person's
+  own Remote Control prompt, a relay's event and a trigger pass as they came.
 - **The rule.** A levelled session's system prompt gets its name, level and parent, and the rule for a ruling the
   owner's sessions route to it. The rule has one copy, `skills/orchestrate/hive-rule.md`: edit it there. Its
   EXCEPTIONS section lists what still needs the owner's own word typed in the session.
