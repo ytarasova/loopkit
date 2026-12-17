@@ -11,17 +11,18 @@ Reads the hook JSON on stdin. Refuses (exit 0 + a deny JSON on stdout) when
       `perl -i`, a `>` or `>>` redirection into a file, `tee FILE`, `python -c` or `node -e` code that writes a file, and
       a heredoc fed to python or node whose body does. `/dev/null`, `/dev/stderr`, `/dev/stdout`, `/dev/tty`,
       `/dev/fd/N`, fd dups (`2>&1`) and arithmetic (`(( a > b ))`) are not files.
-  (d) the session is L1, L2 or L3 and the command calls Jira's REST API to write (curl, wget, http/https, xh at a host ending
-      in .atlassian.net, path /rest/..., with POST, PUT, PATCH or DELETE, or a body and no explicit GET; a GET passes),
-      or runs a Jira CLI write (`acli jira <noun> <verb>`, or `jira issue|epic|sprint
-      <verb>`, the verb create, edit, update, transition, comment, assign, link, delete, clone, move, add, remove, ...), or
-      sends a GraphQL mutation to Linear's API: curl, wget, http, https, xh
-      or python/node code with requests, fetch or urllib, that holds `api.linear.app` and the word `mutation` (case
-      ignored) in its words, in a heredoc fed to it, or in a `-d @file` / `--data-binary @file` file (a regular file of
-      at most 64 KB; a missing or unreadable one is not refused). A query passes. The reason is linear_guard's.
+  (d) the session is L1, L2 or L3 and the command is a tracker write. Only simple commands whose program is curl, wget,
+      http, https, xh (xhs, httpie), jira or acli are judged: git, rg, echo and any other program whose text merely names a
+      tracker host are not. A client aimed at a tracker host (*.atlassian.net, api.atlassian.com, api.linear.app, or a host in
+      a variable with `/rest/api/` in the path; Confluence under /wiki/ is not) passes ONLY as a plain read, by an
+      ALLOW-LIST (plain_read): GET or HEAD, no body, every option on a short read-only list; anything else is refused. On
+      api.linear.app curl may POST a literal GraphQL query (a `mutation`, or a body it cannot read, is refused). The Jira CLIs:
+      a noun (issue, epic, sprint, workitem) then a write verb among the words (`jira -p ABC issue create`), `acli jira ...
+      <write verb>`. `eval`, and `xargs` of one of those programs, with a tracker host in the command, fail closed. A heredoc
+      body or a stdin pipe is not read. The reason is linear_guard's. An internal error in this rule fails closed.
 A heredoc fed to bash, sh or zsh is read as commands: both refusals apply to its body. A command wrapped in `heavy <who>`
 or `loopkit heavy <who>` is read as the command it wraps.
-Anything else, and any internal error, is allowed (exit 0, one line on stderr). Never writes a file (no .pyc either). The
+Anything else, and any other internal error, is allowed (exit 0, one line on stderr). Never writes a file (no .pyc either). The
 command is read with heavy_guard's reader (imported): quotes, comments and heredoc bodies are data; `$( )`, backticks,
 `bash -c`, `env`, `cd X &&` and the like are read through. When both refusals hit, (a) is the reason.
 """
@@ -33,11 +34,14 @@ sys.dont_write_bytecode = True  # before the imports below: a hook writes no fil
 import functools  # noqa: E402
 import json  # noqa: E402
 import os  # noqa: E402
+import posixpath  # noqa: E402
 import re  # noqa: E402
+from urllib.parse import unquote  # noqa: E402
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from heavy_guard import (MAX_DEPTH, SHELL_WORD, SHELLS, base, c_string, close, extract, heredocs, last_command,  # noqa: E402
-                         nested, prep, quiet, reads_stdin, ssh_command, stream, unquoted, walk)
+from heavy_guard import (MASK, MAX_DEPTH, QMASK, SHELL_WORD, SHELLS, XARGS_VALUE, after_options, base, c_string,  # noqa: E402
+                         close, extract, heredocs, last_command, nested, prep, quiet, reads_stdin, ssh_command, stream,
+                         unquoted, walk)
 from level import level  # noqa: E402
 from linear_guard import DENY  # noqa: E402 (one refusal text for the MCP tools and the API)
 
@@ -66,10 +70,10 @@ DEVICE = r"/dev/(?:null|stderr|stdout|tty|fd/\d+)"  # not files
 QUOTED_DEV = re.compile(rf"""(['"]){DEVICE}\1""")
 PY_WRITES = re.compile(r"""open\([^)]*,\s*(?:mode\s*=\s*)?['"][wax][+bt]*['"]\s*[,)]|\bwrite_text\(|\bwrite_bytes\(""")
 NODE_WRITES = re.compile(r"\b(?:writeFile|appendFile|createWriteStream)(?:Sync)?\(")
-HTTP = ("curl", "wget", "http", "https", "httpie", "xh", "xhs")  # clients whose command line holds the request
-# A Jira CLI verb that writes (the tracker names are linear_guard.TRACKERS); `comment add` and `worklog add` start with one
+# A Jira CLI verb that writes; `comment add` and `worklog add` start with one. A noun comes before it (`jira issue create`).
 JIRA_VERBS = ("create", "edit", "update", "transition", "comment", "assign", "link", "unlink", "delete", "clone", "move",
-              "add", "remove", "worklog")
+              "add", "remove", "worklog", "watch", "archive", "unarchive")
+JIRA_NOUNS = ("issue", "issues", "epic", "epics", "sprint", "sprints", "workitem", "workitems")
 OPTION_VALUE = ("-W", "-X", "-r", "--require", "--import")  # an interpreter's own options that take a value
 
 
@@ -249,132 +253,188 @@ def walked(cmd, cwd):
     return tuple(walk(cmd, cwd, True))
 
 
-def data_file(w, folder):
-    """The text of each `@file` data argument of w (`-d @f`, `--data-binary @f`, `-d@f`, `--data=@f`) that is a regular
-    file of at most 64 KB and readable; a missing or unreadable one is nothing."""
-    text = []
-    for a in w[1:]:
-        m = re.fullmatch(r"(?:-[A-Za-z]|--[\w-]+=)?@(.+)", a)
-        if m:
-            try:
-                path = os.path.join(folder, os.path.expanduser(m.group(1)))
-                if os.path.isfile(path) and os.path.getsize(path) <= 65536:
-                    with open(path, encoding="utf-8", errors="replace") as f:
-                        text.append(f.read())
-            except OSError:
-                pass
-    return " ".join(text)
-
-
-def linear_mutation(cmd, cwd):
-    """Whether cmd is curl, wget, http/https/xh, or python/node code with requests, fetch or urllib, that holds
-    `api.linear.app` and the word `mutation` (case ignored): in its words, a heredoc fed to it, or an `@file` it posts."""
-    def hit(b, text):
-        low = text.lower()
-        return "api.linear.app" in low and "mutation" in low and (b in HTTP or re.search(r"requests|fetch|urllib", low) is not None)
-
-    def tool(w):
-        return base(w[0]) in HTTP or re.fullmatch(r"python[\d.]*|node", base(w[0])) is not None
-
-    for w, folder in walked(cmd, cwd):
-        if tool(w) and hit(base(w[0]), " ".join(w) + " " + data_file(w, folder)):
-            return True
-    for before, body in heredocs(cmd):
-        if any(tool(w) and hit(base(w[0]), " ".join(w) + " " + body) for w, _ in walk(before, cwd, True)):
-            return True
-    return False
-
-
-def jira_cli(cmd, cwd):
-    """Whether cmd runs a Jira CLI write: `acli jira <noun> <verb>` or jira-cli's `jira issue|epic|sprint <verb>`, the
-    verb in JIRA_VERBS. Cheap: the first three (two) words that are not flags; a flag with a value before them hides it."""
-    for w, _ in walked(cmd, cwd):
-        args = [a for a in w[1:] if not a.startswith("-")]
-        if base(w[0]) == "acli" and len(args) > 2 and args[0] == "jira" and args[2] in JIRA_VERBS:
-            return True
-        if base(w[0]) == "jira" and len(args) > 1 and args[0] in ("issue", "epic", "sprint") and args[1] in JIRA_VERBS:
-            return True
-    return False
-
-
-JIRA_URL = re.compile(r"(?i)(?:--url=)?(?:\w+://)?(?:[^/@]*@)?[\w-]+(?:\.[\w-]+)*\.atlassian\.net(?::\d+)?/rest/")
-WRITE_METHODS = ("POST", "PUT", "PATCH", "DELETE")
-DATA_FLAG = {  # the options that send a body, by client (wget's -d and -T are debug and timeout, so it has its own)
-    "curl": re.compile(r"-d.*|--data(?:-\w+)?(?:=.*)?|--json(?:=.*)?|-F.*|--form(?:-string)?(?:=.*)?|-T.*|--upload-file(?:=.*)?"),
-    "wget": re.compile(r"--(?:post-data|post-file|body-data|body-file)(?:=.*)?"),
-    "httpie": re.compile(r"--json|-j|--form|-f|--multipart"),
+CLIENTS = ("curl", "wget", "http", "https", "httpie", "xh", "xhs")  # programs whose command line holds the request
+CLI = ("jira", "acli")  # the Jira CLIs
+TRACKER_HOST = re.compile(r"(?i)atlassian\.net|api\.atlassian\.com|api\.linear\.app|/rest/api/")  # a cheap test for text
+URL = re.compile(r"(?:--url=)?(?:[A-Za-z][\w+.-]*://)?(?:[^/@?#\s]*@)?([^/:?#\s]*)(?::\d+)?(/[^?#]*)?")
+UNREADABLE = re.compile("[$`" + MASK + QMASK + "]")  # an expansion or substitution: what it holds is not known
+READ_METHODS = ("GET", "HEAD")
+BODY = ("-d", "--data", "--data-raw", "--data-binary", "--json")  # a Linear query is the one body that may be read
+OPTS = {  # the read-only options of each client: (without a value, with one); anything else on a tracker host is refused
+    "curl": ("-s -S -f -L -i -v -O -k -I -G --silent --show-error --fail --location --include --verbose --remote-name "
+             "--insecure --compressed --head --get".split(),
+             "-o -w -H -u -x -E -m -A -X --output --write-out --header --user --oauth2-bearer --cacert --capath --proxy --cert "
+             "--key --max-time --retry --connect-timeout --request --user-agent --url --data-urlencode".split()),
+    "wget": ("-q -S -v --quiet --server-response --verbose --no-check-certificate --spider".split(),
+             "-O -U -T -t --output-document --user --password --http-user --http-password --ca-certificate --certificate "
+             "--private-key --header --timeout --tries --user-agent --method".split()),
+    "httpie": ("-h --headers -b --body -v --verbose -F --follow --check-status -I --ignore-stdin -q --quiet -S --stream".split(),
+               "-p --print --pretty -s --style --timeout --verify -a --auth -A --auth-type --cert --cert-key --proxy "
+               "--max-redirects".split()),
 }
-DATA_ITEM = re.compile(r"[\w.-]+(?::=|=(?!=))")  # httpie and xh body items; `q==x` is a query parameter, `H:v` a header
+STDIN_IN = re.compile(r"<|\|\s*(?:[\w=./-]+\s+)*(?:https?|httpie|xhs?)\b")  # httpie and xh send stdin as the body
+QUERY_ITEM = re.compile(r"[^=:@\s]+==(?!@).*|[\w-]+:(?![=@]).*", re.S)  # `q==x` and `Header:v`: the httpie items that read
 
 
-def jira_rest(cmd, cwd):
-    """Whether cmd is curl, wget, http/https or xh calling `<host>.atlassian.net/rest/...` to write: a POST, PUT, PATCH or
-    DELETE (-X, --request, --method, or httpie's method word), or a body (-d, --data*, --json, -F, --form, -T, --post-data,
-    httpie items) with no explicit GET (-X GET, -G, --method=GET, `GET`). A GET passes. The host must end in .atlassian.net."""
-    for w, _ in walked(cmd, cwd):
-        b, args = base(w[0]), w[1:]
-        if b not in HTTP or not any(JIRA_URL.match(a) for a in args):
-            continue
-        method, body = None, False
-        kind = b if b in ("curl", "wget") else "httpie"  # http, https, httpie, xh and xhs share one shape
-        for i, a in enumerate(args):
-            m = re.fullmatch(r"-X(\w+)|--request=(\w+)|--method=(\w+)", a)
-            if m:
-                method = next(g for g in m.groups() if g).upper()
-            elif a in ("-X", "--request", "--method") and i + 1 < len(args):
-                method = args[i + 1].upper()
-            elif a in ("-G", "--get"):
-                method = method or "GET"
-            elif a.upper() in WRITE_METHODS + ("GET",) and kind == "httpie" and not a.startswith("-"):
-                method = a.upper()  # httpie and xh: the method is a bare word
-            elif DATA_FLAG[kind].fullmatch(a) or (kind == "httpie" and DATA_ITEM.match(a)):
-                body = True
-        if method in WRITE_METHODS or (method is None and body):
-            return True
-    return False
+def aimed(a):
+    """"linear" or "jira" when the word a is a URL on a tracker host, else None. The host is lowercased and loses a trailing
+    dot; the path is unquoted and normalised (`/x/../rest`, `//rest`, `/%72est`) before it is judged. Confluence (`/wiki/` on
+    `*.atlassian.net`, `/ex/confluence/` on api.atlassian.com) is not a tracker. A host held in a variable counts when the
+    path holds `/rest/api/`."""
+    m = URL.match(a)
+    host = m.group(1).lower().rstrip(".")
+    path = posixpath.normpath(re.sub(r"/+", "/", unquote(m.group(2) or "/")))
+    if host == "api.linear.app":
+        return "linear"
+    if path == "/wiki" or path.startswith(("/wiki/", "/ex/confluence/")):
+        return None
+    if host.endswith(".atlassian.net") or host == "api.atlassian.com" or (host.startswith("$") and "/rest/api/" in path + "/"):
+        return "jira"
+    return None
 
 
-TRACKER_HOST = re.compile(r"(?i)atlassian\.net|api\.linear\.app")
-METHOD_OPT = re.compile(r"(?:-X|--request|--method)(?:=(.*))?")  # a value after it (or in it) must be a plain word
-DATA_OPT = re.compile(r"(?:--(?:data[\w-]*|json|form(?:-string)?|upload-file|post-data|post-file|body-data|body-file))(?:=(.*))?")
-SHORT_DATA = re.compile(r"-[dFT](.*)")  # curl only (wget's -d is debug)
-CONFIG_OPT = re.compile(r"-K.*|--config(?:=.*)?")  # a config file can hold the method or the body
-EXPANSION = re.compile(r"[$`].*")  # a whole argument that is an expansion (`$OPTS`, `$@`, `${A[@]}`) could carry -X or -d
-VALUE_OPT = ("-u", "-H", "-A", "-e", "-o", "-b", "-m", "--user", "--header", "--user-agent", "--output", "--max-time", "--cookie",
-             "--referer", "--connect-timeout", "--url")  # options whose value is credentials, a header or a path: never the method or body
+def graphql_query(body):
+    """Whether body, a literal string, is a GraphQL QUERY: raw, or JSON with a `query` string. After `\\uXXXX` escapes are
+    decoded, whitespace, commas and comments are skipped; the document must then start with `{` (an anonymous query) or the
+    keyword `query`. `mutation` (or subscription, fragment, anything else) first, a body that is not readable (`@file`, `@-`,
+    a `$` or backtick or a substitution) or that is JSON with an operationName, a list or no query string, is not a query.
+    `mutation` inside a string or an argument does not count: only the keyword that starts the document."""
+    if body.startswith("@") or UNREADABLE.search(body):
+        return False
+    try:
+        j = json.loads(body)
+    except ValueError:
+        j = None
+    if j is not None:
+        if not isinstance(j, dict) or not isinstance(j.get("query"), str) or j.get("operationName"):
+            return False
+        doc = j["query"]
+    else:
+        doc = re.sub(r"\\u([0-9a-fA-F]{4})", lambda m: chr(int(m.group(1), 16)), body)
+        if re.match(r"\s*\{\s*\"", doc):  # JSON that does not parse: not guessed
+            return False
+    doc = re.sub(r"\A(?:[\s,]|#[^\n]*)*", "", doc)
+    return doc.startswith("{") or re.match(r"query(?![\w])", doc) is not None
 
 
-def tracker_api_unreadable(cmd, cwd):
-    """Whether cmd is curl, wget, http/https or xh naming atlassian.net or api.linear.app with a part that decides a WRITE
-    not plainly readable: a method value that is not a plain word, a data option whose value holds a `$` or backtick, a
-    config file (-K), a whole argument that is an expansion (`$OPTS`, `$@`) outside a credentials or header value, or `eval`
-    or `xargs` in the command. A `$` inside the URL, `-u`, `-H` or another option's value is a read and passes. Refused:
-    what it sends cannot be read, so it is not guessed."""
-    if TRACKER_HOST.search(cmd) and re.search(r"(?<![\w./-])(?:eval|xargs)\s", cmd):
+def plain_read(args, kind, linear):
+    """Whether args (the words of a client aimed at a tracker) read only. An ALLOW-LIST: every option is in OPTS (a combined
+    short flag counts when every letter is), the method is GET or HEAD, there is no body (no data, form, upload, json or raw
+    option, no httpie data item, no @file), `--data-urlencode` only with -G, and no word is an expansion that could hide an
+    option. On Linear's API only, curl may POST a body (-d, --data, --data-raw, --data-binary, --json) that is a literal
+    GraphQL query (see graphql_query). kind: curl, wget or httpie (http, https, xh, xhs share one shape)."""
+    flags, values = OPTS[kind]
+    if linear and kind == "curl":
+        values = values + list(BODY)
+    pos, bodies, st = [], [], {"post": False, "urlenc": False, "get": False}
+
+    def take(opt, v):  # whether option opt may carry value v
+        if opt in ("-X", "--request", "--method"):
+            if v.upper() == "POST" and linear and kind == "curl":
+                st["post"] = True
+                return True
+            return v.upper() in READ_METHODS
+        if opt in BODY:
+            bodies.append(v)
+        elif opt == "--data-urlencode":
+            st["urlenc"] = True
+            return re.match(r"[^=]*@", v) is None  # `@file` and `name@file` read a file
+        elif opt in ("-H", "--header"):
+            return not v.startswith("@")
         return True
-    if TRACKER_HOST.search(cmd) and re.search(r"""(?:\s-[XdFT]|--(?:request|method|data[\w-]*|json|form|upload-file|post-data))[=\s]*["']?[^\s"']*(?:\$\(|`)""", cmd):
-        return True  # a substitution as the method or a body: walk reads it through, so its word no longer shows it
-    for w, _ in walked(cmd, cwd):
-        args = w[1:]
-        if base(w[0]) not in HTTP or not TRACKER_HOST.search(" ".join(args)):
+
+    i = 0
+    while i < len(args):
+        a, i = args[i], i + 1
+        if a == "--":
+            pos += args[i:]
+            break
+        if a.startswith("--"):
+            name, eq, v = a.partition("=")
+            if name in flags and not eq:
+                st["get"] = st["get"] or name == "--get"
+            elif name in values:
+                if not eq:
+                    v, i = (args[i], i + 1) if i < len(args) else (None, i)
+                if v is None or not take(name, v):
+                    return False
+            else:
+                return False
+        elif a.startswith("-") and len(a) > 1:
+            for j in range(1, len(a)):
+                o = "-" + a[j]
+                if o in flags:
+                    st["get"] = st["get"] or o == "-G"
+                elif o in values:
+                    v = a[j + 1:]
+                    if not v:
+                        v, i = (args[i], i + 1) if i < len(args) else (None, i)
+                    if v is None or not take(o, v):
+                        return False
+                    break
+                else:
+                    return False
+        else:
+            pos.append(a)
+    if st["urlenc"] and not st["get"]:
+        return False
+    if kind == "httpie":  # [METHOD] URL [item...]: only `q==x` and `Header:v` read
+        if len(pos) > 1 and re.fullmatch(r"[A-Za-z]+", pos[0]) and pos.pop(0).upper() not in READ_METHODS:
+            return False
+        return all(QUERY_ITEM.fullmatch(x) for x in pos[1:])
+    if any(not aimed(p) and UNREADABLE.search(p) for p in pos):  # `$OPTS`, `"$@"`: could carry -X or -d
+        return False
+    if st["post"] or bodies:
+        return bool(bodies) and all(graphql_query(b) for b in bodies)
+    return True
+
+
+def eval_xargs(text, depth=0):
+    """Whether text runs `eval`, or `xargs` whose program is one of CLIENTS, jira or acli (read through `bash -c`, `eval` and
+    `xargs` texts and `$( )` bodies, as shell_strings does); what they run cannot be read. Too deep: yes."""
+    if depth > MAX_DEPTH:
+        return True
+    clean, bodies = extract(prep(text))
+    for w, prev in stream(clean, True):
+        if w in ("(", ")"):
             continue
-        curl, httpie = base(w[0]) == "curl", base(w[0]) not in ("curl", "wget")
-        for i, a in enumerate(args):
-            nxt = args[i + 1] if i + 1 < len(args) else ""
-            m, d = METHOD_OPT.fullmatch(a), DATA_OPT.fullmatch(a) or (curl and SHORT_DATA.fullmatch(a))
-            if re.fullmatch(r"-X.+", a):
-                m = re.fullmatch(r"-X(.+)", a)
-                if not re.fullmatch(r"[A-Za-z]+", m.group(1)):
-                    return True
-            elif m and not re.fullmatch(r"[A-Za-z]+", m.group(1) if "=" in a else nxt):
+        b = base(w[0])
+        if b == "eval" or (b == "xargs" and w[after_options(w, XARGS_VALUE):][:1] and
+                           base(w[after_options(w, XARGS_VALUE):][0]) in CLIENTS + CLI):
+            return True
+        if any(eval_xargs(s, depth + 1) for s in nested(w, prev, False)[0]):
+            return True
+    return any(eval_xargs(b, depth + 1) for b in bodies)
+
+
+def jira_cli_write(b, args):
+    """Whether the words of a Jira CLI command are a write: for `jira`, a noun (issue, epic, sprint, workitem, or their
+    plural) followed by a write verb ANYWHERE among the non-flag words after it (`jira -p ABC issue create`); for `acli`, a
+    write verb anywhere after `jira` (`acli jira project create`). view, list and search pass."""
+    words = [a for a in args if not a.startswith("-")]
+    if b == "acli":
+        words = words[words.index("jira") + 1:] if "jira" in words else []
+    else:
+        words = next((words[i + 1:] for i, x in enumerate(words) if x in JIRA_NOUNS), [])
+    return any(x in JIRA_VERBS for x in words)
+
+
+def tracker_write(cmd, cwd):
+    """Whether cmd is a tracker write, or a tracker call the guard cannot read. It judges ONLY simple commands whose program is
+    curl, wget, http, xh (https, xhs, httpie), jira or acli: git, rg, echo and the like that merely name a tracker host are
+    not judged. A client aimed at a tracker host (see aimed) passes only as a plain read (see plain_read); `eval`, and
+    `xargs` of one of those programs, with a tracker host in the command, fail closed. The refusal text is linear_guard's."""
+    if TRACKER_HOST.search(cmd) and eval_xargs(cmd):
+        return True
+    for w, _ in walked(cmd, cwd):
+        b = base(w[0])
+        if b in CLI:
+            if jira_cli_write(b, w[1:]):
                 return True
-            if d and ("$" in a or "`" in a or ((d.group(1) is None or d.group(1) == "") and ("$" in nxt or "`" in nxt))):
-                return True
-            if CONFIG_OPT.fullmatch(a) and curl:
-                return True
-            if EXPANSION.fullmatch(a) and not TRACKER_HOST.search(a) and not (i and args[i - 1] in VALUE_OPT):
-                return True
-            if httpie and "$" in a and DATA_ITEM.match(a):  # an httpie body item (`q=$V`) is data; a header (`H:$V`) is not
+        elif b in CLIENTS:
+            hosts = {aimed(a) for a in w[1:]} - {None}
+            kind = b if b in ("curl", "wget") else "httpie"
+            if hosts and (not plain_read(w[1:], kind, hosts == {"linear"}) or (kind == "httpie" and STDIN_IN.search(unquoted(cmd)))):
                 return True
     return False
 
@@ -386,7 +446,11 @@ def judge(cmd, cwd):
         return FORCE
     if kill:
         return kill
-    tracker = linear_mutation(cmd, cwd) or jira_cli(cmd, cwd) or jira_rest(cmd, cwd) or tracker_api_unreadable(cmd, cwd)
+    try:
+        tracker = tracker_write(cmd, cwd)
+    except Exception as e:  # fail closed: a level session does not send what the guard could not read
+        print(f"shell_guard: {type(e).__name__}: {e}; refusing a tracker call at L1-L3", file=sys.stderr)
+        tracker = TRACKER_HOST.search(cmd) is not None or re.search(r"\b(?:jira|acli)\b", cmd) is not None  # naming a tracker
     if not (write or opaque or tracker):
         return None
     lv = level(cwd)

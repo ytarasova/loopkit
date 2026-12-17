@@ -676,8 +676,6 @@ class Guard(unittest.TestCase):
                   "wget -qO- --post-data='{\"query\":\"mutation{x}\"}' https://api.linear.app/graphql",
                   "http POST https://api.linear.app/graphql query='mutation { x }'",
                   "xh post api.linear.app/graphql query='mutation { x }'",
-                  "python3 -c \"import requests; requests.post('https://api.linear.app/graphql', json={'query': 'mutation { x }'})\"",
-                  "node -e \"fetch('https://api.linear.app/graphql',{method:'POST',body:'mutation { x }'})\"",
                   "cd /tmp && heavy w curl https://api.linear.app/graphql -d 'mutation { x }'",
                   "bash -c \"curl https://api.linear.app/graphql -d 'mutation { x }'\""):
             for lv in ("L1", "L2", "L3"):
@@ -686,7 +684,6 @@ class Guard(unittest.TestCase):
     def test_linear_mutation_heredoc_body_counts(self):
         env = LEVEL
         self.assertEqual(self.refused("curl https://api.linear.app/graphql -d @- <<'EOF'\n{\"query\":\"mutation { x }\"}\nEOF", env), LINEAR)
-        self.assertEqual(self.refused("python3 - <<'EOF'\nimport requests\nrequests.post('https://api.linear.app/graphql', json={'query': 'mutation { x }'})\nEOF", env), LINEAR)
 
     def test_linear_queries_and_other_hosts_pass(self):
         for c in ("curl -s https://api.linear.app/graphql -d '{\"query\":\"{ viewer { id } }\"}'",
@@ -699,29 +696,12 @@ class Guard(unittest.TestCase):
                   "curl https://api.linear.app/graphql; echo mutation"):
             self.allowed(c, LEVEL)
 
-    def test_linear_mutation_in_a_data_file(self):
-        with tempfile.TemporaryDirectory() as d:
-            d = os.path.realpath(d)
-            with open(os.path.join(d, "m.json"), "w", encoding="utf-8") as f:
-                f.write('{"query":"mutation { x }"}')
-            with open(os.path.join(d, "q.json"), "w", encoding="utf-8") as f:
-                f.write('{"query":"{ viewer { id } }"}')
-            with open(os.path.join(d, "big.json"), "w", encoding="utf-8") as f:
-                f.write("mutation " + "x" * 70000)
-            u = "https://api.linear.app/graphql"
-            for flag in ("-d @{}", "--data-binary @{}", "-d@{}", "--data-raw @{}", "--data-binary=@{}", "--data @{}"):
-                c = f"curl {u} {flag.format(os.path.join(d, 'm.json'))}"
-                self.assertEqual(self.refused(c, LEVEL), LINEAR, c)
-            self.assertEqual(self.refused(f"cd {d} && curl {u} --data-binary @m.json", LEVEL), LINEAR)  # relative to the folder
-            self.allowed(f"curl {u} -d @{os.path.join(d, 'q.json')}", LEVEL)
-            self.allowed(f"curl {u} -d @{os.path.join(d, 'missing.json')}", LEVEL)  # missing: not refused
-            self.allowed(f"curl {u} -d @{os.path.join(d, 'big.json')}", LEVEL)  # over 64 KB: not read
-            self.allowed(f"curl {u} -d @{d}", LEVEL)  # a folder is unreadable
-            os.chmod(os.path.join(d, "m.json"), 0)
-            try:
-                self.allowed(f"curl {u} -d @{os.path.join(d, 'm.json')}", LEVEL)  # unreadable: not refused
-            finally:
-                os.chmod(os.path.join(d, "m.json"), 0o600)
+    def test_a_body_the_guard_cannot_read_is_refused_for_linear(self):
+        u = "https://api.linear.app/graphql"
+        for flag in ("-d @m.json", "--data-binary @m.json", "-d@m.json", "--data-raw @m.json", "--data-binary=@m.json",
+                     "--data @-", "-d @-", "--json @m.json", "-d \"$Q\"", "-d x"):
+            c = f"curl {u} {flag}"
+            self.assertEqual(self.refused(c, LEVEL), LINEAR, c)
 
     # the Jira CLIs, at L1-L3
     def test_jira_cli_writes_refused_at_levels_1_to_3(self):
@@ -768,10 +748,10 @@ class Guard(unittest.TestCase):
 
     def test_jira_rest_reads_and_look_alikes_pass(self):
         j = self.JIRA
-        for c in (f"curl {j}/K-1", f"curl -s -H 'X-Test: 1' {j}/K-1", f"curl -X GET {j}/K-1", f"curl --request GET -d x {j}", f"curl -X GET -d x {j}",
-                  f"curl -G -d 'jql=x' https://acme.atlassian.net/rest/api/3/search", f"curl -I {j}", f"wget {j}", f"wget --method=GET {j}",
-                  f"http GET {j}", f"http {j} q==x", f"http {j}", f"xh {j}", f"xh GET {j}",
-                  "curl -X POST https://acme.atlassian.net/wiki/api/v2/pages -d x", "curl -X POST https://acme.atlassian.net/ -d x",
+        for c in (f"curl {j}/K-1", f"curl -s -H 'X-Test: 1' {j}/K-1", f"curl -X GET {j}/K-1", f"curl --request GET {j}",
+                  f"curl -G --data-urlencode 'jql=x' https://acme.atlassian.net/rest/api/3/search", f"curl -I {j}", f"wget {j}", f"wget --method=GET {j}",
+                  f"http GET {j}", f"http {j} q==x", f"http {j}", f"xh {j}", f"xh GET {j}", f"http {j} | jq .",
+                  "curl -X POST https://acme.atlassian.net/wiki/api/v2/pages -d x", "curl https://acme.atlassian.net/wiki/rest/api/content",
                   "curl -X POST https://example.com/rest/api/3/issue -d x", "curl -X POST https://atlassian.net/rest/api -d x",
                   "curl -X POST https://acme.atlassian.net.evil.example/rest/api -d x",
                   "curl -X POST 'https://evil.example/?u=https://acme.atlassian.net/rest/api' -d x",
@@ -795,13 +775,120 @@ class Guard(unittest.TestCase):
             self.allowed(c)  # no level: untouched
         # a `$` in the URL, a user, a header or any other option is not a write: reads pass
         for c in (f"curl -u \"$U:$T\" {j}/K-1", "curl -u \"$JIRA_USER:$JIRA_TOKEN\" \"https://$SITE.atlassian.net/rest/api/3/issue/X-1\"",
-                  f"curl {j}/$KEY", f"curl \"{j}/${{KEY}}\"", f"curl {j}/`date`", f"curl --weird-flag {j}/K-1",
+                  f"curl {j}/$KEY", f"curl \"{j}/${{KEY}}\"", f"curl {j}/`date`",
                   f"curl -H \"Authorization: Bearer $T\" -H 'Accept: x' {j}/K-1", f"curl -X GET -H \"Authorization: $T\" {j}/K-1",
                   f"http {j} Authorization:\"Bearer $T\"", "curl https://api.linear.app/graphql/$P",
                   "curl -H \"Authorization: $T\" https://api.linear.app/graphql -d '{ viewer { id } }'",
-                  "curl https://api.linear.app/graphql --unknown-flag -d x",
                   "curl --weird-flag https://example.com/x", "curl -d \"$B\" https://example.com/x"):
             self.allowed(c, LEVEL)
+
+    # round 3: the tracker rules judge only simple commands of curl, wget, http, xh, jira and acli; on a tracker host the
+    # client passes only as a plain GET/HEAD with allowed options and no body (an allow-list)
+    TL = "https://api.linear.app/graphql"
+
+    def test_write_bypasses_of_the_first_two_reviews_are_refused(self):
+        j, ln = self.JIRA, self.TL
+        for c in (f"curl -XPOST {j}", f"curl -Xpost {j}", f"curl -X delete {j}/K-1", f"curl -T file {j}", f"curl -F a=b {j}",
+                  f"wget --post-data x {j}", f"wget --method POST {j}", f"http POST {j} a=b", f"http post {j}",
+                  f"curl -sd '{{}}' {j}", f"curl -sXPOST {j}", f"curl -sSXPOST {j}", f"curl --expand-data '{{}}' {j}",
+                  f"curl -X GET -d x {j}", f"curl --request GET -d x {j}", f"curl -G -d 'jql=x' {j}", f"curl {j} --weird-flag",
+                  f"curl -d @- {j}", f"curl --data-binary @f {j}", f"curl --data-urlencode 'a=b' {j}",
+                  f"curl -G --data-urlencode @f {j}", f"curl -G --data-urlencode a@f {j}", f"curl -H @h.txt {j}",
+                  f"curl -X POST -G {j}", f"curl -G -X PUT {j}",
+                  "curl -X POST https://acme.atlassian.net/./rest/api/3/issue -d x",
+                  "curl -X POST https://acme.atlassian.net/x/../rest/api/3/issue -d x",
+                  "curl -X POST https://acme.atlassian.net//rest/api/3/issue -d x",
+                  "curl -X POST https://acme.atlassian.net/%72est/api/3/issue -d x",
+                  "curl -X POST https://acme.atlassian.net./rest/api/3/issue -d x",
+                  "curl -X POST https://acme.atlassian.net/wiki/../rest/api/3/issue -d x",
+                  "curl -X POST https://acme.atlassian.net/wiki/%2e%2e/rest/api/3/issue -d x",
+                  "curl -X POST https://ACME.Atlassian.NET/rest/api/3/issue -d x", "curl -X POST https://acme.atlassian.net/ -d x",
+                  "curl -X POST https://api.atlassian.com/ex/jira/abc/rest/api/3/issue -d x",
+                  "curl -X POST \"$JIRA_URL/rest/api/3/issue\" -d x", "curl -d x \"${JIRA_URL}/rest/api/3/issue\"",
+                  f"http {j} 'fields[summary]=x'", f"xh {j} 'fields[summary]=x'", f"http --raw '{{}}' {j}", f"http {j} < body.json",
+                  f"echo '{{}}' | http {j}", f"xh {j} a=@f", f"http {j} a:=1", f"http --form {j} a=b", f"http -f {j} a=b",
+                  f"curl {ln} -d '{{\"query\":\"mutation {{ x }}\"}}'", f"curl {ln} -d '{{\"query\":\"MUTATION {{ x }}\"}}'",
+                  f"curl {ln} -d '{{\"query\":\"# c\\n  mutation {{ x }}\"}}'",
+                  f"curl {ln} -d '{{\"query\":\"\\u006dutation {{ x }}\"}}'", f"curl {ln} -d 'mutation {{ x }}'",
+                  f"curl {ln} -d '\\u006dutation {{ x }}'", f"curl {ln} -d '# c\nmutation {{ x }}'",
+                  f"curl {ln} -d '{{\"query\":\"fragment F on T {{ id }} mutation {{ x }}\"}}'",
+                  f"curl {ln} -d '{{\"query\":\"subscription {{ x }}\"}}'",
+                  f"curl {ln} -d '{{\"query\":\"query A {{ x }} mutation B {{ y }}\",\"operationName\":\"B\"}}'",
+                  f"curl {ln} -d '[{{\"query\":\"mutation {{ x }}\"}}]'", f"curl {ln} -d '{{\"query\": 1,}}'",
+                  f"curl {ln} --data-urlencode 'query=mutation {{ x }}'", f"curl {ln} --data-urlencode query@m.graphql",
+                  f"curl {ln} -d @- <<< '{{\"query\":\"mutation {{ x }}\"}}'", f"echo '{{}}' | curl {ln} -d @-", f"curl {ln} -d @- < m.json",
+                  f"curl {ln} -X PUT -d '{{ x }}'", f"curl {ln} -X POST", f"curl {ln} -sd '{{\"query\":\"mutation {{ x }}\"}}'",
+                  f"http POST {ln} query=@m.graphql", f"http POST {ln} query='{{ x }}'", f"wget --post-file=m.json {ln}",
+                  f"wget --post-data '{{ x }}' {ln}"):
+            for lv in ("L1", "L3"):
+                self.assertEqual(self.refused(c, {"LOOPKIT_LEVEL": lv, "LOOPKIT_SESSION": "x"}), LINEAR, c)
+
+    def test_jira_cli_noun_then_a_write_verb_anywhere_is_refused(self):
+        for c in ("jira -p ABC issue create -s x", "jira --project ABC issue create", "jira issues create -s x",
+                  "jira issue watch X-1 me", "jira epics add E-1 X-1", "jira sprints add 5 X-1", "jira issue unarchive X-1",
+                  "acli jira workitem archive --key X-1", "acli jira workitem unarchive --key X-1", "acli jira workitem watch --key X-1",
+                  "acli jira project create --key X", "acli jira workitem comment create --key X-1 --body b",
+                  "jira --debug -c cfg issue move X-1 Done"):
+            for lv in ("L1", "L3"):
+                self.assertEqual(self.refused(c, {"LOOPKIT_LEVEL": lv, "LOOPKIT_SESSION": "x"}), LINEAR, c)
+        for c in ("jira issue view X-1", "jira issue list", "jira -p ABC issue list", "jira epic list", "acli jira workitem view X-1",
+                  "acli jira workitem search --jql 'project = X'", "jira sprint list --current"):
+            self.allowed(c, LEVEL)
+
+    def test_reads_with_credentials_tls_and_proxy_options_pass(self):
+        j, ln = self.JIRA, self.TL
+        for c in (f"curl -u \"$U:$T\" \"https://$SITE.atlassian.net/rest/api/3/issue/X-1\"", f"curl -H \"Authorization: Bearer $T\" {j}/X-1",
+                  f"curl -s --user \"$U:$T\" {j}/X-1", f"curl --oauth2-bearer \"$T\" {j}/X-1", f"http -a \"$U:$T\" {j}/X-1",
+                  f"xh -a \"$U:$T\" {j}/X-1", f"wget --user \"$U\" --password \"$T\" -qO- {j}/X-1",
+                  f"wget --http-user \"$U\" --http-password \"$T\" -O out.json {j}/X-1", f"curl --cacert \"$CA\" {j}/X-1",
+                  f"curl --capath \"$CA\" {j}/X-1", f"curl -x \"$PROXY\" {j}/X-1", f"curl --proxy \"$PROXY\" -k {j}/X-1",
+                  f"curl --insecure -E \"$CERT\" --key \"$KEY\" {j}/X-1", f"curl --compressed --max-time 5 --retry 2 --connect-timeout 3 {j}/X-1",
+                  f"curl -sS -f -L -i -v -o out.json -w '%{{http_code}}' {j}/X-1", f"curl -sSL -m 5 {j}/X-1", f"curl -sSo out.json {j}/X-1",
+                  f"curl -G --data-urlencode \"jql=$JQL\" https://acme.atlassian.net/rest/api/3/search",
+                  f"curl -G --data-urlencode 'jql=a@b' --data-urlencode 'maxResults=5' {j}/search",
+                  f"http --print=hb {j}/X-1", f"http -p hb --pretty=all --style=monokai {j}/X-1", f"http --headers {j}/X-1",
+                  f"http -b --timeout 5 --verify=no --check-status {j}/X-1", f"xh -h {j}/X-1", f"http {j}/search jql==x 'Accept:application/json'",
+                  f"curl -H \"Authorization: $K\" -d '{{\"query\":\"{{ viewer {{ id }} }}\"}}' {ln}",
+                  f"curl -H 'Content-Type: application/json' -d '{{\"query\":\"query {{ viewer {{ id }} }}\"}}' {ln}",
+                  f"curl -X POST -H \"Authorization: $K\" -d '{{\"query\":\"# c\\n query Q {{ viewer {{ id }} }}\"}}' {ln}",
+                  f"curl {ln} -d '{{ viewer {{ id }} }}'", f"curl {ln} -d '\\u0071uery {{ viewer {{ id }} }}'",
+                  f"curl -H \"Authorization: $K\" {ln} -d '{{\"query\":\"{{ issueSearch(query: \\\"mutation testing\\\") {{ nodes {{ id }} }} }}\"}}'",
+                  f"curl {ln} -d '{{\"query\":\"{{ issues(filter: {{ title: {{ contains: \\\"mutation\\\" }} }}) {{ nodes {{ id }} }} }}\"}}'",
+                  "curl https://acme.atlassian.net/wiki/rest/api/content/1", "curl -X POST https://acme.atlassian.net/wiki/rest/api/content -d x"):
+            self.allowed(c, LEVEL)
+
+    def test_only_curl_wget_http_xh_jira_and_acli_are_judged(self):
+        j = self.JIRA
+        for c in ("git commit -m 'guard: eval and xargs near atlassian.net fail closed'", "git commit -m 'xargs note for api.linear.app'",
+                  "rg -l atlassian.net | xargs wc -l", "grep -rn 'api.linear.app' hooks | xargs -n1 echo",
+                  "echo 'curl -d `x` https://acme.atlassian.net/rest/api/3/issue'", f"git log --grep 'curl -X POST {j}'",
+                  "rg 'api.linear.app' -g '*.py' | xargs echo", f"gh pr comment 1 --body 'curl -X \"$M\" {j} is refused'",
+                  f"echo curl -X POST {j} -d x", f"grep -X POST {j} notes.txt", "eval \"$(ssh-agent -s)\"", "xargs echo",
+                  f"python3 -c \"print('{j} -X POST')\"", "ls api.linear.app mutation"):
+            self.allowed(c, LEVEL)
+
+    def test_eval_and_xargs_of_a_client_aimed_at_a_tracker_fail_closed(self):
+        j, ln = self.JIRA, self.TL
+        for c in (f"xargs curl {j}/X-1", f"eval curl {j}/X-1", f"echo x | xargs -n1 curl -X POST {j}", f"echo {j} | xargs curl -X POST",
+                  f"echo {j} | xargs -I{{}} wget {{}}", f"echo {ln} | xargs http", f"bash -c 'eval curl {j}'", f"eval \"curl {ln}\"",
+                  f"cd /tmp && xargs -n1 xh {j}", "echo https://api.linear.app | xargs jira issue view"):
+            self.assertEqual(self.refused(c, LEVEL), LINEAR, c)
+            self.allowed(c)
+
+    def test_an_internal_error_in_the_tracker_rule_fails_closed_at_levels(self):
+        sys.path.insert(0, os.path.dirname(GUARD))
+        import io
+        import shell_guard
+        from unittest import mock
+        boom = mock.patch.object(shell_guard, "tracker_write", side_effect=RuntimeError("boom"))
+        for lv, want in (("L1", LINEAR), ("L3", LINEAR), ("L0", None)):
+            with boom, mock.patch.dict(os.environ, {"LOOPKIT_LEVEL": lv, "LOOPKIT_SESSION": "x"}), \
+                    mock.patch("sys.stderr", io.StringIO()) as err:
+                self.assertEqual(shell_guard.judge(f"curl {self.JIRA}", self.repo), want)
+                self.assertEqual(shell_guard.judge("acli jira workitem view X-1", self.repo), want)
+                self.assertEqual(shell_guard.judge("ls -la", self.repo), None)  # a command naming no tracker is not refused
+                self.assertEqual(len(err.getvalue().strip().splitlines()), 3, err.getvalue())  # one line per error
+                self.assertIn("RuntimeError", err.getvalue())
 
     def test_jira_rest_is_untouched_at_l0_and_no_level(self):
         c = f"curl -X POST {self.JIRA} -d '{{}}'"
