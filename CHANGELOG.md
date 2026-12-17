@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.14.56
 
 `bin/heavy` can cap one check's run time, and logs every job. With no `cap=` set and no `HEAVY_MAX_HOLD`, nothing changes except the log line.
 
