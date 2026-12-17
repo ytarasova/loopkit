@@ -3,7 +3,7 @@
 ## 0.14.10
 
 A master plan names its level and parent. A goal finishes on its own kit's rules, so the check below holds goals whose master
-plan says `Kit: 0.14.9` or later (the gate is `LEVELS` in `check-pr.py`); an earlier goal prints exactly what it printed before.
+plan says `Kit: 0.14.10` or later (the gate is `LEVELS` in `check-pr.py`); an earlier goal prints exactly what it printed before.
 
 | Change | Where |
 | --- | --- |
@@ -15,7 +15,7 @@ plan says `Kit: 0.14.9` or later (the gate is `LEVELS` in `check-pr.py`); an ear
 
 ### Upgrading from 0.14.9
 
-Copy `check-goal.py`, `check-pr.py`, `config.py`, `new-goal.py`, `templates/master.md`, `write-goal/SKILL.md`, `write-goal/subagents.md`, the `orchestrate` and `supervise` skills and the README. `new-goal.py` now needs `--parent <session>` for every goal below L0. A goal moves onto the level checks by saying `Kit: 0.14.9`.
+Copy `check-goal.py`, `check-pr.py`, `config.py`, `new-goal.py`, `templates/master.md`, `write-goal/SKILL.md`, `write-goal/subagents.md`, the `orchestrate` and `supervise` skills and the README. `new-goal.py` now needs `--parent <session>` for every goal below L0. A goal moves onto the level checks by saying `Kit: 0.14.10`.
 
 ## 0.14.9
 
