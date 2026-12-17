@@ -109,3 +109,7 @@ loopkit work item (`levels-mod`, session kit-levels-mod, parent loopkit-orchestr
 - 2026-12-16 23:58 UTC: step 2 fire path fixed (c3433ed), PR #53 opened, review dispatched (opus). Step 3 dispatched
   (sonnet, branch kit/levels-hooks off kit/levels-loops). Scope added by the parent: step 7, `loopkit heavy` and its
   guard (B10, UC-M13, UC-M14, design 10); its CLI part dispatched (sonnet, branch kit/levels-heavy off main).
+- 2026-12-17 00:00 UTC: PR #53 review NOT CLEAN: a busy session could still stack a second fire (`prompt.submit`
+  resolves when queued, so the turn it queued behind released the wait), CHANGELOG/README said the mod submits a "/"
+  command; nits on drop logging, slot release, missed minutes, log trim, empty folder, env-declared level, tests. All
+  sent back to the sonnet builder.
