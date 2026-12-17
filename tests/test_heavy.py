@@ -955,11 +955,32 @@ class HeavyTest(unittest.TestCase):
             self.assertFalse(Path(self.lock).exists())
         self.assertEqual(len(self.logs()), 5)
 
+    PROBE = "yes | head -1 >/dev/null; echo ${PIPESTATUS[0]}"  # 141 = yes died of SIGPIPE; 1 = it inherited an ignore
+
     def test_the_check_keeps_the_default_sigpipe(self):
-        # heavy ignores SIGPIPE for itself only: `yes | head -1` inside the check must still end by SIGPIPE
-        r = self.run_heavy("w", "timeout", "10", "bash", "-c", "yes | head -1", HEAVY_SLOTS="1", timeout=30)
+        # heavy ignores SIGPIPE for itself only: the check prints its own disposition, never head's output
+        r = self.run_heavy("w", "timeout", "10", "bash", "-c", self.PROBE, HEAVY_SLOTS="1", timeout=30)
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertEqual(r.stdout, "y\n")
+        self.assertEqual(r.stdout, "141\n")
+
+    def test_the_guard_catches_a_heavy_started_with_sigpipe_ignored(self):
+        wrapper = self.dir / "ignoring-heavy"
+        wrapper.write_text(f"trap '' PIPE\nexec bash \"{HEAVY}\" \"$@\"\n")
+        r = self.sh(["bash", str(wrapper), "w", "timeout", "10", "bash", "-c", self.PROBE], env=self.env(HEAVY_SLOTS="1"), timeout=30)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertNotEqual(r.stdout, "141\n")
+
+    def test_a_cap_line_with_the_reader_gone_does_not_leak_onto_stdout(self):
+        # bash 3.2: once SIGPIPE is ignored, a say whose reader is gone keeps its text and flushes it to stdout at exit
+        w = self.gone_reader("w", "sleep", "5", HEAVY_SLOTS="1", HEAVY_MAX_HOLD="1", HEAVY_KILL_GRACE="1")
+        self.assertEqual(w.wait(timeout=CEILING), 124)
+        self.assertNotIn("stopped after", w.stdout.read())
+
+    def test_a_cap_line_with_a_live_reader_still_reaches_stderr(self):
+        w = self.start("w", "sleep", "5", HEAVY_SLOTS="1", HEAVY_MAX_HOLD="1", HEAVY_KILL_GRACE="1")
+        self.assertEqual(w.wait(timeout=CEILING), 124)
+        self.assertIn("stopped after", w.stderr.read())
+        self.assertNotIn("stopped after", w.stdout.read())
 
     def test_reference_waiter_first_then_kit_waiter(self):
         self.cross(REFERENCE, HEAVY)

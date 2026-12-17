@@ -83,9 +83,11 @@ if [ "$1" = status ]; then
   exit 0
 fi
 # heavy's own stderr lines: a gone reader (heavy w cmd 2>&1 | head -1) must not kill heavy with SIGPIPE while it holds a ticket
-# or slot. The subshell takes the SIGPIPE; its failure is silenced. (trap '' PIPE would be inherited by the check.)
-# fd 3 is the real stderr: a plain `( printf >&2 ) 2>/dev/null` would send the line to /dev/null too.
-say() { ( printf '%s\n' "$*" >&3 ) 3>&2 2>/dev/null; }
+# or slot. The subshell takes the SIGPIPE; its failure is silenced. (trap '' PIPE set BEFORE the check is forked would be
+# inherited by the check; heavy sets it right after the fork, below.)
+# fd 3 is the real stderr: a plain `( printf >&2 ) 2>/dev/null` would send the line to /dev/null too. The subshell's stdout
+# goes to /dev/null as well: with SIGPIPE ignored, bash 3.2's printf keeps the unwritten text and flushes it to stdout at exit.
+say() { ( printf '%s\n' "$*" >&3 ) 3>&2 >/dev/null 2>/dev/null; }
 [ $# -ge 2 ] || { echo "usage: heavy <who> <command...> | heavy status" >&2; exit 2; }
 who=$1; shift
 if [[ -z $who || $who == *[[:space:][:cntrl:]]* ]]; then echo "heavy: <who> must be one word without whitespace or control characters" >&2; exit 2; fi
