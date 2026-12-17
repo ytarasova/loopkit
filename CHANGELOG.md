@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.14.8
+## Unreleased: the heavy-check lock
 
 The owner's ask: the heavy-check lock with slots, in the kit, so any machine can have it and not only the one with a
 hand-made `~/.local/bin/heavy`.
@@ -14,8 +14,14 @@ hand-made `~/.local/bin/heavy`.
   owner line has control characters turned into spaces and trailing whitespace trimmed; release removes a slot only
   while its owner file still holds the run's own line, never one someone took over; a failed owner write releases the
   folder; a non-file entry in the queue is skipped; a signal reaches a waiter at once, not after its sleep.
-- The check runs in its own process group with heavy's stdin: a piped check reads its pipe, and INT, HUP or TERM
-  reaches the check's children too (heavy exits 130, 129 or 143 after they end), so none outlives its slot.
+- The slot is claimed by its owner file, created with noclobber (O_EXCL), not by `mkdir`: `mkdir` from uutils coreutils
+  (Ubuntu 26.04) succeeds on an existing folder, so two heavies could both take slot 1. The hand-made script still has
+  that race against itself, so a kit run and a hand-made run can still collide on such a machine.
+- The check runs in its own process group with heavy's stdin: a piped check reads its pipe (a terminal is not handed
+  on: the check reads `/dev/null`, as a background group reading the tty would hang with the slot held), and INT, HUP or
+  TERM reaches the check's children too (heavy exits 130, 129 or 143 after they end), so none outlives its slot. A
+  waiting heavy ends its poll sleep at once on INT. Once the check runs, the owner line's pid is the check's, so a
+  SIGKILL to heavy alone leaves the slot held until the check ends.
 - `tests/test_heavy.py` (CI runs it in the `kit-tests` job): slots, queue order, stale slots and tickets, signals, exit
   codes, the slot-count sources, and first come first served against a copy of the hand-made script
   (`tests/fixtures/heavy-reference.sh`).

@@ -96,8 +96,11 @@ heavy status               # each slot and its holder, then the queue in order
 
 `<who>` is one word, no whitespace or control characters (name it after the worktree). The command's exit code is
 passed through (128+n when a signal ended it); the slot is released on any exit, kill included. The command runs in
-its own process group with heavy's stdin (`echo hi | heavy w cat` works). INT, HUP or TERM sent to heavy goes to that
-whole group, and heavy exits 130, 129 or 143 once the command has ended, so no child outlives its slot.
+its own process group with heavy's stdin (`echo hi | heavy w cat` works; a terminal is not handed on, the command reads
+`/dev/null`). INT, HUP or TERM sent to heavy goes to that whole group, and heavy exits 130, 129 or 143 once the command
+has ended, so no child outlives its slot. Once the command runs, the owner line's pid is the command's, so a SIGKILL to
+heavy alone leaves the slot held until the command ends. The owner file is the claim on a slot: bash creates it with
+noclobber, because `mkdir` from uutils coreutils (Ubuntu 26.04) can succeed on a folder that already exists.
 
 - `HEAVY_LOCK`: the base path, default `~/.local/state/ark-heavy.lock`. Slot 1 is the folder `<base>`, slot n is
   `<base>.n`, each with an `owner` file (`<who> <pid> <start UTC> <command>`).
