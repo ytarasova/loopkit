@@ -2645,7 +2645,37 @@ def quarantine_test() -> None:
         assert run_cli("quarantine.py", "list", cwd=repo).stdout == "flaky_test\n", "a malformed line is never in force"
 
 
-TESTS = (skill_split_test, assurance_carry_test,land_stack_test, risk_pr_test, pr_body_ci_shape_test, copy_without_plugin_test, cli_test, git_facts_test, git_fact_reset_test, ladder_goal_test,ladder_lands_test, ladder_landed_test, closed_test, runs_test, opus_build_test, issue_test, file_edit_test,
+def test_hook_paths_test() -> None:
+    """Every hook command in hooks/hooks.json (and in plugin.json, if it lists hooks) runs a file that exists, and every
+    module hooks.json lists does too; a wrong path fails here, not on the owner's machine at the first tool call."""
+    if not IN_PLUGIN:
+        print("skipped: no plugin manifest, so no hooks to check")
+        return
+    root = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
+    found = []
+
+    def walk(node, base: str) -> None:
+        if isinstance(node, dict):
+            for key, val in node.items():
+                if key == "command" and isinstance(val, str):
+                    found.extend(os.path.join(root, p) for p in re.findall(r"\$\{CLAUDE_PLUGIN_ROOT\}/([^\"'\s]+)", val))
+                elif key == "modules" and isinstance(val, list):
+                    found.extend(os.path.join(base, m) for m in val)
+                else:
+                    walk(val, base)
+        elif isinstance(node, list):
+            for item in node:
+                walk(item, base)
+    for rel in ("hooks/hooks.json", ".claude-plugin/plugin.json"):
+        with open(os.path.join(root, rel)) as f:
+            walk(json.load(f), os.path.join(root, os.path.dirname(rel)))
+        if rel == "hooks/hooks.json":
+            assert found, "hooks.json names no hook file: the path read is broken"
+    missing = [os.path.relpath(p, root) for p in found if not os.path.isfile(p)]
+    assert not missing, f"a hook names a file that does not exist: {missing}"
+
+
+TESTS = (test_hook_paths_test, skill_split_test, assurance_carry_test,land_stack_test, risk_pr_test, pr_body_ci_shape_test, copy_without_plugin_test, cli_test, git_facts_test, git_fact_reset_test, ladder_goal_test,ladder_lands_test, ladder_landed_test, closed_test, runs_test, opus_build_test, issue_test, file_edit_test,
          goal_size_test, goal_warn_test, runner_plumbing_test, test_commands_setting_test, push_state_test, tracking_wording_test, closed_markdown_test, test_run_anchor_test, opus_whole_line_test, issue_github_test,
          template_rules_test, clause_map_test, parse_and_warning_test, estimates_test, plan_total_test, shipping_test, gate_test, levels_test, new_goal_levels_test, reports_test, close_test, plan_eta_test, lands_1a_test, risk_test, level_actual_test, step_model_1a_test, step_block_1a_test, page_test, page_check_test, person_words_test, quarantine_test)
 

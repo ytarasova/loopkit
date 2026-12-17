@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+The local loop and CI check the plugin itself: its mod tests, its manifest and the files its hooks run.
+
+| Change | Where |
+| --- | --- |
+| A `plugin` CI job runs `claude plugin test .` (every `*.test.ts`, today `hooks/hive.test.ts`) and `claude plugin validate .` with the CLI pinned to an exact version; it needs no login or key. | `.github/workflows/ci.yml` |
+| A kit test fails when a hook command in `hooks/hooks.json` (or `plugin.json`) or a listed module names a file that does not exist. | `skills/write-goal/scripts/test_goal_kit.py` |
+| write-goal says a repo that ships a mod runs `claude plugin test .` and `claude plugin validate .` before its tests. | `skills/write-goal/SKILL.md` |
+
+### Upgrading from 0.14.64
+
+Nothing to change.
+
 ## 0.14.64
 
 Each merge reports its risk level, its target time and the actual time, so evidence is balanced against delivery speed.
