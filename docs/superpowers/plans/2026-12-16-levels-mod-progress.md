@@ -92,6 +92,8 @@ refusal), P2, P3, then P5 after check-page.py.
   '^\+.*(/Users/|foundry-platform|[Pp]aytm|PTL-[0-9]|PAI-[0-9]|ptl-[0-9]|ytarasova)' | grep -v 'ytarasova/loopkit'`
   must print nothing (chief-of-agents). In every brief that pushes.
 - Never force-push a pushed branch without the owner: push a new branch and open a new PR instead.
+- Restart ~04:30 EST (the plugin install): by 04:15 every branch committed and pushed (plain push), WIP and state
+  included; no build, test or heavy job running at 04:20; this file says what resumes.
 - No usage freeze (the owner, 22:40 ET: "there is no usage freeze - keep going").
 - Version numbers: whichever piece is ready to merge first takes the next 0.14 number; nothing waits to keep an order.
   The bump (plugin.json, config.py KIT, CHANGELOG heading) is the last edit before merge, rebased on current main; the
