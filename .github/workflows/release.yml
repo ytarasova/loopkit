@@ -1,7 +1,8 @@
 name: release
 
-# Every push to main releases what is under `## Unreleased` in CHANGELOG.md (nothing, if there is no such heading;
-# the version commit this workflow pushes has none, so it never starts another release). Runs queue one at a time;
+# Every push to main releases the changelog fragments (changelog.d/*.md) and any `## Unreleased` section of CHANGELOG.md
+# (nothing, if there are none; the version commit this workflow pushes has none, so it never starts another release).
+# Runs queue one at a time;
 # GitHub keeps one pending run, so two close merges can release as one version. That is by design.
 on:
   push:
@@ -25,6 +26,9 @@ jobs:
         with:
           ref: main
           fetch-depth: 0  # the notes read the squash commits since the last tag
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2; release.py runs the pinned scriv through uvx
+        with:
+          enable-cache: false
       - run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

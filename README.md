@@ -533,18 +533,26 @@ Check a branch locally with `python3 .github/privacy/check.py origin/main HEAD`.
 
 ## Releasing
 
-The version is picked at merge time, so PRs never renumber by hand. A PR writes its notes under `## Unreleased` in
-`CHANGELOG.md` (with `### Upgrading from <prev>` if it needs one) and marks each new gate constant
-`NAME = (0, 14, 99)  # set at merge`; the PR keeps both as they are. The merger runs
-`python3 scripts/release.py <pr-number>`: it waits for the PR's checks on its unchanged head and squash-merges pinned
-to that head (the PR is never pushed to), and stops. The rest is the `release` workflow
+The version is picked at merge time, so PRs never renumber by hand. A PR adds one changelog fragment, a file under
+`changelog.d/` with any unique name (`<branch>.md`; `uvx scriv==1.8.2 create` makes one, or write it by hand), and
+never edits `CHANGELOG.md`, so ready PRs squash back to back with no conflict. The fragment is the change note as it
+should read in the CHANGELOG: an intro line, a `| Change | Where |` table, and `### Upgrading from <prev>` if it
+needs one (`<prev>` becomes the previous version). The PR also marks each new gate constant
+`NAME = (0, 14, 99)  # set at merge`; the PR keeps both as they are. (A PR that still writes a `## Unreleased` section
+in `CHANGELOG.md` is released too, and with both, everything lands in the same section.) The merger runs
+`python3 scripts/release.py <pr-number>`: it requires GitHub to call the PR `MERGEABLE` (no conflict with `main`; a head
+behind `main` is fine) and its checks green on its unchanged head, `check-pr` among them, then squash-merges pinned to
+that head (the PR is never pushed to), and stops. Main's CI on the combined tree, in the release workflow, is the batch
+check: a red `main` means reverting the PR at fault. The rest is the `release` workflow
 (`.github/workflows/release.yml`), which runs on every push to `main`, one run at a time (`concurrency: release`, no
-cancelling of a run in progress). It releases only when `main`'s CHANGELOG has `## Unreleased`; a docs-only merge
-without one releases nothing, and its own version commit (no `## Unreleased` left) never starts another release. The
-workflow runs `release.py --post-merge version`, calls `ci.yml` on the version commit (a push made with `GITHUB_TOKEN`
+cancelling of a run in progress). It releases only when `main` has a fragment or a `## Unreleased` section; a docs-only
+merge without one releases nothing, and its own version commit (no fragment, no `## Unreleased` left) never starts
+another release. The workflow runs `release.py --post-merge version` (which collects the fragments into
+`## 0.14.N` with the pinned `scriv`, config in `changelog.d/scriv.ini`, and deletes them), calls `ci.yml` on the version
+commit (a push made with `GITHUB_TOKEN`
 starts no workflow, so the checks are called), then `release.py --post-merge publish`: the tag, `release/0.14`, and
-the GitHub release `--latest`. GitHub keeps one pending run per group and a newer pending run replaces the older, so two
-close merges can release as one version: a release covers everything under `## Unreleased` on `main` when its run
+the GitHub release `--latest`. GitHub keeps one pending run per group and a newer pending run replaces the older, so
+back-to-back merges release as one version: a release covers every fragment on `main` when its run
 starts, and its notes list every PR in it, found from the `(#n)` in the squash commits since the last tag. Branch
 protection must let `github-actions` push to `main` (it is the actor that does). After a red `checks` job use
 "Re-run failed jobs": "Re-run all jobs" runs the version step again, which sees the version commit at the tip and
@@ -553,24 +561,26 @@ already in the CHANGELOG`), judge its checks, and when they are good run
 `python3 scripts/release.py --post-merge publish --sha <the version commit>` to tag and publish it. While the untagged
 version commit is still `main`'s tip, the workflow prints "nothing to release" and does not refuse; the leftover-heading
 refusal appears only after another push lands. After a manual `--post-merge publish --sha`, re-run the refused run so the
-PR left under `## Unreleased` is released. `--full` makes
+PR left with a fragment (or under `## Unreleased`) is released. `--full` makes
 `release.py <pr>` do what follows in the same run instead (scratch repos, the tests, a stuck workflow); it races the
 workflow: either side's version commit may win, the loser refuses, and the end state is correct. On `main`, it takes the next
 `v0.14.<n>` tag, writes the number into
-`plugin.json`, `config.py`, the CHANGELOG heading and the marked constants (the marker becomes `# since 0.14.N`) and
+`plugin.json`, `config.py`, the new CHANGELOG section (the fragments collected, their files deleted) and the marked
+constants (the marker becomes `# since 0.14.N`) and
 pushes one commit `release: loopkit 0.14.N` straight to `main` (plain; if `main` moved it redoes it once on the new
-`main`, then refuses). Before that push it checks its own diff is only those substitutions. It waits for `main`'s
+`main`, then refuses). Before that push it checks its own diff is only those changes. It waits for `main`'s
 checks on that commit; red or none means no tag. Then it fast-forwards `release/0.14` to it and creates the GitHub
-release on it. The PR head must already contain `origin/main` (else, and if `main` moves while the PR's checks run,
-it refuses: merge `origin/main`, rerun the suite, restate the Assurance, rerun). It also refuses on a dirty tree, a
-missing `## Unreleased`, a `## 0.14.N` already in the CHANGELOG, a failing or missing check, a draft, fork, closed or
-non-`main` PR. Run it again on a merged PR to resume: from the version commit if `main`'s CHANGELOG still has
+release on it. It refuses a PR GitHub calls `CONFLICTING` ("conflicts with main: merge origin/main into it"; `UNKNOWN`
+is asked again a few times), and also a dirty tree, a PR with no fragment and no `## Unreleased`, a `## 0.14.N`
+already in the CHANGELOG, a failing or missing check, a draft, fork, closed or
+non-`main` PR. Run it again on a merged PR to resume: from the version commit if `main` still has a fragment or
 `## Unreleased`, or from the checks if the version commit exists without its tag. It numbers from the tags on `origin`,
 works on a detached checkout (a local branch of the same name is never touched) and leaves you on the branch you
 started on. `--dry-run` does the checks and the version commit locally (on the PR head, no push) and prints every
 push, merge and `gh` write instead of running it; `--repo <path>` runs it elsewhere. Every `gh` call names its repo
 (`$GITHUB_REPOSITORY`, else origin's URL) and every git and `gh` call has a timeout. This flow pushes directly to
-`main`: a ruleset must allow the release actor (a bypass), or the script must switch to a version PR. Tests: `python3 -m unittest tests/test_release.py`.
+`main`: a ruleset must allow the release actor (a bypass), or the script must switch to a version PR. The tests run the
+real `scriv` through `uvx` (so `uv` and a network or a warm cache are needed): `python3 -m unittest tests/test_release.py`.
 
 The intent skill credits Matt Pocock's `grilling` and Switch Dimension's
 `molten-validate`, both MIT.

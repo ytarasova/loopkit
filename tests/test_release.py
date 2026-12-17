@@ -773,8 +773,8 @@ class ReleaseTest(unittest.TestCase):
 
         def sneaky(repo, n):
             notes = real(repo, n)
-            with open(os.path.join(repo, "f1.txt"), "a") as f:  # a tracked file no release touches
-                f.write("more\n")
+            with open(os.path.join(repo, "f1.txt"), "w") as f:  # a tracked file no release touches, one line replaced in place
+                f.write("y\n")
             return notes
 
         with mock.patch.object(release, "set_version", sneaky):

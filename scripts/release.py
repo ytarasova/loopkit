@@ -6,27 +6,34 @@ usage: release.py <pr-number> [--dry-run] [--full] [--repo <path>]
 
 By default release.py <pr> does the PR side only (a, b) and stops: the release workflow (.github/workflows/release.yml)
 runs `--post-merge` on the push to main and does c to e. `--full` does c to e here too (scratch repos, the tests, or
-a stuck workflow); then the workflow finds no `## Unreleased` and releases nothing.
+a stuck workflow); then the workflow finds nothing to release (no fragment, no `## Unreleased`) and releases nothing.
 
---post-merge version: on origin/main, when its CHANGELOG has `## Unreleased` and its tip is not itself a release
-   commit, makes the version commit (c, with the same diff self-check), pushes it to main, prints `sha=` and `version=`
-   (and appends them to $GITHUB_OUTPUT). Nothing to release: prints so, exits 0.
+A PR's change note is one fragment file, changelog.d/<anything unique>.md, collected at release time by scriv
+(pinned below; config in changelog.d/scriv.ini) into the new `## 0.14.N` section of CHANGELOG.md. An old-style PR
+that still has a `## Unreleased` section works too; with both, everything lands in the same `## 0.14.N`.
+
+--post-merge version: on origin/main, when it has a changelog fragment or its CHANGELOG has `## Unreleased`, and its
+   tip is not itself a release commit, makes the version commit (c, with the same diff self-check), pushes it to
+   main, prints `sha=` and `version=` (and appends them to $GITHUB_OUTPUT). Nothing to release: prints so, exits 0.
 --post-merge publish --sha S: S must be a `release: loopkit 0.14.N` commit on main; tags v0.14.N on it, fast-forwards
    release/0.14 to it, creates the GitHub release --latest. The notes are the CHANGELOG section plus every PR number
    found in the squash commits' `(#n)` since the previous tag. The workflow runs ci.yml on S between the two.
 
-a. Refuses on a dirty tree, a fork, draft or closed PR, a base other than main, a PR head that does not contain
-   origin/main ("main moved: ..."), no `## Unreleased` in the head's CHANGELOG, or a `## 0.14.N` already there.
+a. Refuses on a dirty tree, a fork, draft or closed PR, a base other than main, a PR that GitHub does not call
+   MERGEABLE (a conflict with main; UNKNOWN is retried a few times), a head with no changelog fragment and no
+   `## Unreleased` in its CHANGELOG, or a `## 0.14.N` already there. A head behind main is fine: main's CI on the
+   combined tree, in the release workflow, is the batch check (a red main means reverting the PR at fault).
 b. Waits for the PR's checks on its unchanged head (15 min), then squash-merges pinned to that head.
-c. On a detached origin/main: N = highest v0.14.<n> tag + 1 goes into plugin.json, config.py KIT, the CHANGELOG's
-   `## Unreleased` section and every `NAME = (0, 14, x)  # set at merge` constant under skills/write-goal/scripts/*.py
-   (the marker becomes `# since 0.14.N`). The commit's own diff must be only those substitutions, else it refuses
+c. On a detached origin/main: N = highest v0.14.<n> tag + 1 goes into plugin.json, config.py KIT, the new CHANGELOG
+   `## 0.14.N` section (the fragments collected, and the `## Unreleased` section if there is one; the fragment files
+   are deleted) and every `NAME = (0, 14, x)  # set at merge` constant under skills/write-goal/scripts/*.py
+   (the marker becomes `# since 0.14.N`). The commit's own diff must be only those changes, else it refuses
    before any push. One commit `release: loopkit 0.14.N`, plain push to main; rejected once (main moved) it is
    redone on the new main, twice it refuses.
 d. Waits for main's checks on that commit (15 min; none or red: no tag, nothing else is pushed).
 e. Fast-forwards release/0.14 to it (plain push), creates the GitHub release v0.14.N targeting it, prints the
    PR's Signal line and the command that appends the reading to the release notes.
-f. Resume: on a MERGED PR whose squash commit is on main, it continues at c (main's CHANGELOG still has
+f. Resume: on a MERGED PR whose squash commit is on main, it continues at c (main still has a fragment or
    `## Unreleased`), or at d when the version commit exists but its tag does not.
 
 --dry-run does a, then c locally on the PR head (no push) and prints every push and gh write instead of running it.
@@ -46,7 +53,9 @@ HEAD_WAIT = 120  # seconds GitHub gets to show a head's checks
 POLL = 5
 TIMEOUT = 300  # seconds any git or gh call gets unless the caller gives its own
 SCRIPTS = "skills/write-goal/scripts"
-MOVED = "main moved: merge origin/main, rerun the suite, restate Assurance, rerun release.py"
+MERGEABLE_TRIES = 6  # polls while GitHub still says UNKNOWN
+FRAGMENTS = "changelog.d"
+SCRIV = ["uvx", "scriv==1.8.2"]  # pinned: a release never changes under us
 UNRELEASED = r"^## Unreleased[ \t]*$"
 PUSH_MAIN = ["git", "push", "origin", "HEAD:refs/heads/main"]
 
@@ -112,6 +121,20 @@ def edit(path, pattern, repl, what):
         f.write(new)
 
 
+def fragments_at(repo, ref):
+    """The changelog fragment files (changelog.d/*.md) in a commit's tree."""
+    return [p for p in ok(repo, "git", "ls-tree", "-r", "--name-only", ref, "--", FRAGMENTS).splitlines() if re.fullmatch(rf"{FRAGMENTS}/[^/]+\.md", p)]
+
+
+def unreleased_span(text):
+    """(start, stop) character offsets of the `## Unreleased` section, or None."""
+    m = re.search(UNRELEASED, text, re.M)
+    if not m:
+        return None
+    nxt = re.search(r"^## ", text[m.end():], re.M)
+    return m.start(), m.end() + nxt.start() if nxt else len(text)
+
+
 def set_version(repo, n):
     """Write 0.14.<n> into the four places. Returns the CHANGELOG section's body."""
     v, prev = f"0.14.{n}", f"0.14.{n - 1}"
@@ -120,14 +143,27 @@ def set_version(repo, n):
     path = os.path.join(repo, "CHANGELOG.md")
     with open(path) as f:
         text = f.read()
-    m = re.search(r"^## Unreleased[ \t]*$", text, re.M)
-    if not m:
-        raise Refuse("CHANGELOG.md has no `## Unreleased` heading")
-    nxt = re.search(r"^## ", text[m.end():], re.M)
-    stop = m.end() + nxt.start() if nxt else len(text)
-    body = re.sub(r"^(### Upgrading from )(?:<prev>|Unreleased)[ \t]*$", rf"\g<1>{prev}", text[m.end():stop], flags=re.M)
+    span, frags = unreleased_span(text), sorted(glob.glob(os.path.join(repo, FRAGMENTS, "*.md")))
+    if not span and not frags:
+        raise Refuse(f"nothing to release: no {FRAGMENTS}/*.md fragment and no `## Unreleased` heading in CHANGELOG.md")
+    if frags:
+        if span:  # an old-style PR: its section goes through the same collect, so both end up in one `## {v}`
+            with open(os.path.join(repo, FRAGMENTS, "00-unreleased.md"), "w") as f:
+                f.write(text[span[0]:span[1]].split("\n", 1)[1].strip() + "\n")
+            text = text[:span[0]] + text[span[1]:]
+            with open(path, "w") as f:
+                f.write(text)
+        ok(repo, *SCRIV, "collect", "--version", v)
+        with open(path) as f:
+            text = f.read()
+    elif span:
+        text = text[:span[0]] + f"## {v}" + text[span[0] + len("## Unreleased"):]
+    sec = re.search(rf"^## {re.escape(v)}[ \t]*$(.*?)(?=^## |\Z)", text, re.M | re.S)
+    if not sec:
+        raise Refuse(f"CHANGELOG.md has no `## {v}` section after collecting the fragments")
+    body = re.sub(r"^(### Upgrading from )(?:<prev>|Unreleased)[ \t]*$", rf"\g<1>{prev}", sec.group(1), flags=re.M)
     with open(path, "w") as f:
-        f.write(text[:m.start()] + f"## {v}" + body + text[stop:])
+        f.write(text[:sec.start(1)] + body + text[sec.end(1):])
     for py in sorted(glob.glob(os.path.join(repo, f"{SCRIPTS}/*.py"))):
         with open(py) as f:
             src = f.read()
@@ -144,10 +180,6 @@ def pair_ok(path, old, new, n):
     if path == ".claude-plugin/plugin.json":
         m = re.fullmatch(r'(  "version": ")0\.14\.\d+(",)', old)
         return bool(m) and new == m[1] + v + m[2]
-    if path == "CHANGELOG.md":
-        if re.fullmatch(r"## Unreleased[ \t]*", old):
-            return new == f"## {v}"
-        return bool(re.fullmatch(r"### Upgrading from (?:<prev>|Unreleased)[ \t]*", old)) and new == f"### Upgrading from 0.14.{n - 1}"
     if re.fullmatch(rf"{SCRIPTS}/[^/]+\.py", path):
         m = re.fullmatch(r'(KIT = ")0\.14\.\d+(".*)', old)
         if m and path == f"{SCRIPTS}/config.py":
@@ -157,11 +189,34 @@ def pair_ok(path, old, new, n):
     return False
 
 
+def check_changelog_hunks(old_text, hunks, n):
+    """CHANGELOG.md may lose lines only from its `## Unreleased` section, and gains the `## 0.14.<n>` section (exactly
+    one `## ` heading, no leftover `<prev>`): the fragments' text is whatever the PRs wrote."""
+    span = unreleased_span(old_text)
+    lo = old_text[:span[0]].count("\n") + 1 if span else 0
+    hi = old_text[:span[1]].count("\n") if span else -1  # the lines lo..hi are the Unreleased section
+    added = []
+    for h in hunks:
+        head, *body = h.split("\n")
+        mm = re.match(r"-(\d+)(?:,(\d+))? \+\d+(?:,\d+)? @@", head)
+        if not mm:
+            raise Refuse("CHANGELOG.md: cannot read a hunk header")
+        start, cnt = int(mm[1]), 1 if mm[2] is None else int(mm[2])
+        if cnt and not (lo <= start and start + cnt - 1 <= hi):
+            raise Refuse("CHANGELOG.md: the version commit removes a line outside the `## Unreleased` section")
+        added += [x[1:] for x in body if x.startswith("+")]
+    if [x for x in added if x.startswith("## ")] != [f"## 0.14.{n}"]:
+        raise Refuse(f"CHANGELOG.md: the version commit must add exactly one `## 0.14.{n}` section")
+    if [x for x in added if re.fullmatch(r"### Upgrading from (?:<prev>|Unreleased)[ \t]*", x)]:
+        raise Refuse("CHANGELOG.md: the version commit leaves an `### Upgrading from <prev>` heading")
+
+
 def check_version_diff(repo, n):
-    """Refuse unless HEAD (the commit about to be pushed, hooks included) differs from HEAD^ only by this release's substitutions: plain modifications of
-    plugin.json, CHANGELOG.md and the gate files, every changed line replaced in place (hunks with equal - and +
-    counts, paired in order), no mode change, nothing added or deleted. The writer and this check are both ours:
-    it guards the writer, not a reviewer."""
+    """Refuse unless HEAD (the commit about to be pushed, hooks included) differs from HEAD^ only by this release's
+    changes: plain modifications of plugin.json, CHANGELOG.md and the gate files, deletions of changelog fragments,
+    every changed line of plugin.json and the gate files replaced in place (hunks with equal - and + counts, paired in
+    order), CHANGELOG.md changed only as `check_changelog_hunks` says, no mode change, nothing added. The writer and
+    this check are both ours: it guards the writer, not a reviewer."""
     def g(*a):
         rc, out = sh(["git", "-c", "core.quotePath=false", *a], repo)
         if rc:
@@ -171,9 +226,10 @@ def check_version_diff(repo, n):
     paths = []
     for meta, path in zip(tok[::2], tok[1::2]):
         m = meta.split()
-        if len(m) != 5 or m[4] != "M" or m[0][1:] != m[1]:
+        gone = len(m) == 5 and m[4] == "D" and re.fullmatch(rf"{FRAGMENTS}/[^/]+\.md", path)  # a collected fragment
+        if not gone and (len(m) != 5 or m[4] != "M" or m[0][1:] != m[1]):
             raise Refuse(f"the version commit would not be a plain edit of {path} (added, deleted, or mode changed)")
-        if path not in (".claude-plugin/plugin.json", "CHANGELOG.md") and not re.fullmatch(rf"{SCRIPTS}/[^/]+\.py", path):
+        if not gone and path not in (".claude-plugin/plugin.json", "CHANGELOG.md") and not re.fullmatch(rf"{SCRIPTS}/[^/]+\.py", path):
             raise Refuse(f"the version commit would change {path}, which no release touches")
         paths.append(path)
     sections = re.split(r"^diff --git .*\n", g("diff", "-U0", "--no-color", "--no-renames", "--no-ext-diff", "--no-textconv", "--text", "HEAD^", "HEAD"), flags=re.M)[1:]
@@ -183,6 +239,11 @@ def check_version_diff(repo, n):
         hunks = re.split(r"^@@ ", sec, flags=re.M)[1:]
         if not hunks:
             raise Refuse(f"{path}: the version commit has no changed line there")
+        if path.startswith(f"{FRAGMENTS}/"):
+            continue  # a deleted fragment: nothing else to read
+        if path == "CHANGELOG.md":
+            check_changelog_hunks(g("show", "HEAD^:CHANGELOG.md"), hunks, n)
+            continue
         for h in hunks:
             head, *body = h.split("\n")
             mm = re.match(r"-\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@", head)
@@ -215,8 +276,8 @@ def post_merge_version(repo):
     ok(repo, "git", "fetch", "origin")
     log = ok(repo, "git", "show", "origin/main:CHANGELOG.md")
     subject = ok(repo, "git", "log", "-1", "--format=%s", "origin/main")
-    if re.fullmatch(r"release: loopkit 0\.14\.\d+", subject) or not re.search(UNRELEASED, log, re.M):
-        print("nothing to release: main has no `## Unreleased`, or its tip is a release commit")
+    if re.fullmatch(r"release: loopkit 0\.14\.\d+", subject) or not (re.search(UNRELEASED, log, re.M) or fragments_at(repo, "origin/main")):
+        print("nothing to release: main has no changelog fragment and no `## Unreleased`, or its tip is a release commit")
         return None
     n = max(remote_tags(repo)) + 1
     if re.search(rf"^## 0\.14\.{n}[ \t]*$", log, re.M):
@@ -310,6 +371,17 @@ def _release(pr, repo, dry, st, full):
     def view(fields):
         return json.loads(ok(*gh(S, "pr", "view", str(pr), "--json", fields)))
 
+    def mergeable():  # GitHub's own merge test against main (UNKNOWN while it computes it)
+        for i in range(MERGEABLE_TRIES):
+            state = view("mergeable")["mergeable"]
+            if state != "UNKNOWN":
+                break
+            time.sleep(POLL)
+        if state == "CONFLICTING":
+            raise Refuse(f"PR {pr} conflicts with main: merge origin/main into it, resolve, and rerun")
+        if state != "MERGEABLE":
+            raise Refuse(f"PR {pr} is not mergeable (GitHub says {state}): rerun in a minute")
+
     ok("git", "fetch", "origin")
     info = view("headRefName,headRefOid,state,baseRefName,isCrossRepository,isDraft")
     merged = info["state"] == "MERGED" and not dry
@@ -332,13 +404,12 @@ def _release(pr, repo, dry, st, full):
             raise Refuse(f"PR {pr} is merged, but its squash commit {squash} is not on origin/main; finish by hand")
     else:
         n = max(tags()) + 1
-        if not ancestor("origin/main", head):
-            raise Refuse(MOVED)
         log = ok("git", "show", f"{head}:CHANGELOG.md")
-        if not re.search(r"^## Unreleased[ \t]*$", log, re.M):
-            raise Refuse("CHANGELOG.md has no `## Unreleased` heading")
+        if not re.search(UNRELEASED, log, re.M) and not fragments_at(repo, head):
+            raise Refuse(f"the PR has no {FRAGMENTS}/*.md fragment and CHANGELOG.md has no `## Unreleased` heading")
         if re.search(rf"^## 0\.14\.{n}[ \t]*$", log, re.M):
             raise Refuse(f"CHANGELOG.md already has `## 0.14.{n}` (an earlier run stopped before the release was created): remove that heading or finish by hand")
+        mergeable()
         if not dry:  # the PR's own checks, on its unchanged head
             def has_checks():
                 try:
@@ -349,11 +420,9 @@ def _release(pr, repo, dry, st, full):
         if w(*gh(S, "pr", "checks", str(pr), "--watch", "--interval", "30"), timeout=CHECKS_LIMIT)[0]:
             raise Refuse(f"PR {pr}: a check failed, or they did not finish in 15 minutes")
         if not dry:
-            ok("git", "fetch", "origin")
             if view("headRefOid")["headRefOid"] != head:
                 raise Refuse(f"PR {pr}'s head changed while its checks ran; run it again")
-            if not ancestor("origin/main", head):
-                raise Refuse(MOVED)
+        mergeable()  # main may have moved under the checks
         if w(*gh(S, "pr", "merge", str(pr), "--squash", "--match-head-commit", head))[0]:
             raise Refuse(f"gh pr merge {pr} failed")
         squash = "<squash-commit>"
