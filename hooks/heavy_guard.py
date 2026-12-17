@@ -33,6 +33,7 @@ UV_VALUE = {"--with", "--python", "-p", "--project", "--directory", "--env-file"
 BUN = {"test", "x", "run", "build", "install", "add", "remove", "pm", "link", "create", "init", "upgrade", "exec",
        "repl", "update", "outdated", "publish", "patch", "why", "audit", "info"}  # `bun <anything else>` runs a script
 HEREDOC = re.compile(r"<<(?!<)-?\s*\\?(['\"]?)([^\s'\"<>;&|()]+)\1")  # group 2: the terminator word
+HERESTRING = re.compile(r"""<<<\s*('[^']*'|"[^"]*"|[^\s;&|()<>]+)""")
 NOT_HISTORY = ("--log-opts", "--staged", "--pre-commit", "--no-git", "--help", "-h")
 
 
@@ -97,7 +98,7 @@ def extract(text):
             j = i + 2
             while j < n and text[j] != "'":
                 j += 2 if text[j] == "\\" else 1
-            out.append("X")
+            out.append("Q")  # its own letter: `$'..'` is a string, not a substitution whose body is walked
             i = j + 1
             continue
         elif c == "$" and text[i + 1:i + 2] == "(":
@@ -227,9 +228,9 @@ def strip(w, into_heavy=False):
             w = w[i:]
         elif h == "mise" and w[1:2] in (["exec"], ["x"]) and "--" in w:
             w = w[w.index("--") + 1:]
-        elif h == "sudo":
+        elif h in ("sudo", "doas"):
             w = w[after_options(w, SUDO_VALUE):]
-        elif h in ("time", "command", "exec", "nohup", "setsid"):
+        elif h in ("time", "command", "exec", "nohup", "setsid", "builtin"):
             i = 1
             while i < len(w) and w[i].startswith("-"):
                 i += 2 if h == "exec" and w[i] == "-a" else 1
@@ -242,10 +243,14 @@ def strip(w, into_heavy=False):
 
 
 def heredocs(cmd):
-    """(the line's text before the `<<`, the body) for each heredoc of cmd whose terminator is there (as prep reads them)."""
+    """(the line's text before the `<<`, the body) for each heredoc of cmd whose terminator is there (as prep reads them),
+    and, for each here-string `<<< word`, (the text before it, the word unquoted): a script fed to stdin like a heredoc."""
     lines, i = cmd.replace("\\\n", " ").split("\n"), 0
     while i < len(lines):
         last = i
+        for m in HERESTRING.finditer(lines[i]):
+            t = m.group(1)
+            yield lines[i][:m.start()], t[1:-1] if t[:1] in ("'", '"') else t
         for m in HEREDOC.finditer(lines[i]):
             end = next((j for j in range(last + 1, len(lines)) if lines[j].strip() == m.group(2)), None)
             if end is not None:
@@ -301,34 +306,52 @@ def heredoc_scripts(cmd):
             yield body
 
 
-def unknown(s):
-    """Whether the command text s starts with an expansion (`$X`, or a `$( )` or backtick, which extract masks as X)."""
-    first = (s.split() or [""])[0].lstrip("'\"")  # shlex.join quotes a `$X` word
-    return first.startswith("$") or first == "X"
+BARE_EXPANSION = re.compile(r"\$(\{[^}]*\}|[\w@*#?!$-]+)")  # `$X`, `${X}`, `$1`, `$@`: the whole word is an expansion
+
+
+def unknown(s, subst_ok=False):
+    """Whether the command text s starts with an expansion, so the command is not known: a bare `$X`, a `$'..'` (extract
+    masks it as Q), a `$( )` or backtick (masked as X: its output is the command). With subst_ok, a text made only of
+    `$( )` and backticks is known enough: their bodies are walked (`eval "$(ssh-agent -s)"`); what they print is not."""
+    words = s.split()
+    first = words[0].strip("'\"") if words else ""  # shlex.join quotes a `$X` word
+    if first == "X":
+        return not (subst_ok and all(x == "X" for x in words))
+    return first == "Q" or BARE_EXPANSION.fullmatch(first) is not None
 
 
 def texts(found):
-    """(the command texts of found, whether one starts with an expansion and so cannot be read)."""
-    return [s for s in found if s.strip()], any(unknown(s) for s in found)
+    """(the command texts of found, "other" when one starts with an expansion and so cannot be read, else "")."""
+    return [s for s in found if s.strip()], "other" if any(unknown(s) for s in found) else ""
 
 
-def nested(w, prev, fed, deep=False):
-    """(commands, unreadable) for w, a command that runs other commands given as text: `eval`, `xargs [opts] <cmd>`,
+def ssh_command(w):
+    """The remote command text of the ssh command w, joined as ssh sends it, else ''."""
+    if base(w[0]) != "ssh":
+        return ""
+    a = w[after_options(w, SSH_VALUE):]
+    return " ".join(a[1:]) if len(a) > 1 else ""
+
+
+def nested(w, prev, fed):
+    """(commands, kind) for w, a command that runs other commands given as text: `eval`, `xargs [opts] <cmd>`,
     `sh -c '...'` (bash, zsh, dash, ksh) and a shell that reads its script from a pipe (prev: the words of the command
     that feeds it, None when nothing does; fed: a heredoc already feeds a shell). The commands are texts to read in turn.
-    Unreadable: `eval` of an expansion, `xargs sh -c "$1"`, a shell fed by a pipe whose producer is not a literal
-    echo or printf."""
+    kind is "" when they can be read, else why not: "eval" (`eval "$X"`), "download" (`curl x | sh`), "cat"
+    (`cat f | sh`), "pipe" (any other producer, or an echo of an expansion), "other" (`sh -c "$X"`, `trap "$X" EXIT`,
+    `ssh host "$CMD"`, `parallel ::: "$@"`)."""
     b = base(w[0])
-    if b == "eval":
+    if b == "eval":  # HUNK eval: a text of only `$( )` and backticks is read through their bodies, which walk reads
         s = " ".join(w[1:])
-        return ([], True) if unknown(s) else ([s] if s.strip() else [], False)
+        if not s.strip() or set(s.split()) == {"X"}:
+            return [], ""
+        return ([], "eval") if unknown(s) else ([s], "")
     if b == "xargs":
         rest = w[after_options(w, XARGS_VALUE):]
-        s = c_string(rest) if rest and base(rest[0]) in SHELLS else None
-        return ([shlex.join(rest)] if rest else []), s is not None and unknown(s)
-    if b == "trap":  # trap 'cmd' SIGNAL...: the body is a command (`-`, an empty body, -p and -l are not)
-        a = w[1:]
-        return ([], False) if len(a) < 2 or a[0] in ("", "-") or a[0].startswith("-") else texts([a[0]])
+        return ([shlex.join(rest)] if rest else []), ""
+    if b == "trap":  # trap [--] 'cmd' SIGNAL...: the body is a command (`-`, an empty body, -p and -l are not)
+        a = w[2:] if w[1:2] == ["--"] else w[1:]
+        return ([], "") if len(a) < 2 or a[0] in ("", "-") or a[0].startswith("-") else texts([a[0]])
     if b == "find":  # -exec|-execdir|-ok|-okdir cmd... ; or +
         out = []
         for j, x in enumerate(w):
@@ -342,20 +365,19 @@ def nested(w, prev, fed, deep=False):
         k = next((k for k, x in enumerate(a) if x.startswith(":::")), len(a))
         if k:
             return texts([a[0] if k == 1 else shlex.join(a[:k])])
-        return texts([x for x in a[1:] if not x.startswith(":::")]) if len(a) > 1 else ([], False)
+        return texts([x for x in a[1:] if not x.startswith(":::")]) if len(a) > 1 else ([], "")
     if b == "watch":
         a = w[after_options(w, WATCH_VALUE):]
-        return texts([a[0] if len(a) == 1 else shlex.join(a)]) if a else ([], False)
+        return texts([a[0] if len(a) == 1 else shlex.join(a)]) if a else ([], "")
     if b == "su":  # su [-] [user] -c 'cmd'
         s = next((w[i + 1] for i, x in enumerate(w[:-1]) if x == "--command" or CFLAG.fullmatch(x)), None)
-        return ([], False) if s is None else texts([s])
-    if b == "ssh" and deep:  # ssh [opts] host cmd...: the remote command, joined as ssh sends it
-        a = w[after_options(w, SSH_VALUE):]
-        return texts([" ".join(a[1:])]) if len(a) > 1 else ([], False)
+        return ([], "") if s is None else texts([s])
+    if b == "ssh":  # HUNK ssh: its remote command is not walked here (it runs elsewhere); the shell guard reads it for force-push
+        return [], "other" if unknown(ssh_command(w)) else ""
     if b in SHELLS:
         s = c_string(w)
-        if s is not None:
-            return [s], False
+        if s is not None:  # HUNK bash -c "$CMD": a code string that is a variable is unreadable, like `eval "$X"`
+            return [s], "other" if unknown(s, True) else ""
         if prev is not None and not fed and reads_stdin(w):
             p = base(prev[0]) if prev else ""
             if p == "echo":
@@ -366,10 +388,10 @@ def nested(w, prev, fed, deep=False):
             elif p == "printf" and len(prev) > 1 and "%" not in prev[1]:
                 s = prev[1]
             else:
-                return [], True
+                return [], "download" if p in ("curl", "wget") else "cat" if p == "cat" else "pipe"
             s = s.replace("\\n", "\n")
-            return ([], True) if unknown(s) else ([s] if s.strip() else [], False)
-    return [], False
+            return ([], "pipe") if unknown(s) else ([s] if s.strip() else [], "")
+    return [], ""
 
 
 def stream(text, into_heavy=False):
@@ -397,22 +419,32 @@ def stream(text, into_heavy=False):
             prev, piped = w, False
 
 
-def quiet(cmd, cwd, into_heavy=False, opaque=None):
+MAX_DEPTH = 50  # nested reads (eval, -c shells, $( ), wrappers) past this are not read: the shell guard refuses them
+
+
+def quiet(cmd, cwd, into_heavy=False, opaque=None, depth=0):
     """The commands of cmd (walk), or none when a word in it (an `env -S` string) does not parse."""
     try:
-        return list(walk(cmd, cwd, into_heavy, opaque))
+        return list(walk(cmd, cwd, into_heavy, opaque, depth))
     except ValueError:
         return []
 
 
-def walk(cmd, cwd, into_heavy=False, opaque=None):
+def walk(cmd, cwd, into_heavy=False, opaque=None, depth=0):
     """Yield (words, folder) for every effective simple command in cmd; recurse into `sh -c '...'`, `eval`, `xargs`, a shell
-    fed by a heredoc or by `echo`/`printf`, and `$( )`. A command whose inner command cannot be known is appended to the
-    list `opaque`, when one is given (the callers that do not judge it pass none)."""
+    fed by a heredoc or by `echo`/`printf`, and `$( )`. What cannot be read is appended to the list `opaque`, when one is
+    given (the callers that do not judge it pass none): a kind from nested(), or "deep" past MAX_DEPTH nested reads (checked
+    here, before recursing, so no RecursionError ever reaches a hook's fail-open)."""
+    if depth > MAX_DEPTH:  # HUNK depth limit
+        if opaque is not None:
+            opaque.append("deep")
+        return
     text, bodies = extract(prep(cmd))
     scripts = list(heredoc_scripts(cmd))
     for b in bodies + scripts:
-        yield from quiet(b, cwd, into_heavy, opaque)
+        if opaque is not None and b in scripts and unknown(b):
+            opaque.append("other")  # a here-string or heredoc whose script is an expansion
+        yield from quiet(b, cwd, into_heavy, opaque, depth + 1)
     stack = []
     for w, prev in stream(text, into_heavy):
         if w == "(":
@@ -428,12 +460,12 @@ def walk(cmd, cwd, into_heavy=False, opaque=None):
             if d:
                 cwd = os.path.normpath(os.path.join(cwd, d))
         else:
-            inner, unreadable = nested(w, prev, bool(scripts), into_heavy)
-            if unreadable and opaque is not None:
-                opaque.append(w[0])
+            inner, kind = nested(w, prev, bool(scripts))
+            if kind and opaque is not None:
+                opaque.append(kind)
             if inner:
                 for s in inner:
-                    yield from quiet(s, cwd, into_heavy, opaque)
+                    yield from quiet(s, cwd, into_heavy, opaque, depth + 1)
                 continue
         yield w, cwd
 

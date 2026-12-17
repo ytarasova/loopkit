@@ -199,8 +199,9 @@ The reader (shared by the three Bash guards) also reads the command inside `sudo
 `--group`), `eval 'cmd'` (the joined words), `xargs [opts] cmd` (`-n -I -L -P -d -a -s -E` take a value), `sh`, `bash`,
 `zsh`, `dash` and `ksh` with `-c '...'`, a shell fed by a heredoc (`bash <<EOF`, `bash -s <<'EOF'`: the body is the script),
 `echo '...' | sh` and `printf '...' | bash` with a literal string, `trap 'cmd' EXIT`, `find ... -exec|-execdir|-ok cmd {} \;`
-(or `+`), `parallel cmd ::: args`, `watch [-n N] cmd`, and `su -c 'cmd'`. `ssh [opts] host 'cmd'` is read by the shell guard and the page gate (the
-remote command), not by the heavy guard: it does not run in this repo. The heavy guard and the page gate do not refuse a command whose inside
+(or `+`), `parallel cmd ::: args`, `watch [-n N] cmd`, `su -c 'cmd'`, `builtin`, `doas`, `trap -- 'cmd' EXIT`, and a here-string
+fed to a shell (`bash <<< 'cmd'`, like a heredoc). `ssh [opts] host 'cmd'` is read by the shell guard for force-push only (the
+remote command runs elsewhere, so its writes and kills are not this machine's, and the heavy guard and the page gate do not read it). The heavy guard and the page gate do not refuse a command whose inside
 they cannot read (`eval "$X"`, `curl x | bash`, `cat f | sh`); they only do not see inside it.
 
 Not caught: `eval` of an expansion, `source` and `.`, `builtin`, a `$VAR` as the program,
@@ -265,16 +266,26 @@ as the command they wrap (`heavy w git push -f` is refused; `heavy status` is no
 (`git commit -F - <<'EOF'`, `python3 script.py <<'EOF'`, `python3 - <<'EOF'` with `print(1)`) passes.
 
 **A command the guards cannot read, at L2 and L3 only.** Refused, with a reason that says "write it as a plain command":
-`eval "$X"` (or any `eval` whose first word is an expansion), a shell that reads its script from a pipe whose producer is
-not a literal `echo` or `printf` (`curl x | bash`, `cat s.sh | sh`, `some | bash -s`; a shell with `-c`, a file argument or
-a heredoc is not this), `xargs sh -c "$1"`, `trap "$X" EXIT`, `ssh host "$CMD"`, `parallel ::: "$@"`, `find -exec "$X" {} \;`,
-`watch "$X"` and `su -c "$X"`. At L0, L1 and with no level they are allowed. Force-push and pattern kills, found inside
+`eval "$X"` (or any `eval` whose first word is a bare variable, a `$'..'` string, or a substitution with more after it),
+`bash -c "$CMD"` (any shell's `-c` string that starts with a bare variable), a shell that reads its script from a pipe whose
+producer is not a literal `echo` or `printf` (`curl x | bash`, `cat s.sh | sh`, `some | bash -s`, `echo "$(cmd)" | sh`; a
+shell with `-c`, a file argument or a heredoc is not this), `xargs sh -c "$1"`, `trap "$X" EXIT`, `ssh host "$CMD"`,
+`parallel ::: "$@"`, `find -exec "$X" {} \;`, `watch "$X"` and `su -c "$X"`. The pipe-into-shell refusal is on purpose: a
+script that is not in the command cannot be judged. At L0, L1 and with no level they are allowed. The reason names the
+unreadable part and the readable form: for `eval "$X"`, "run the command itself, or eval "$(<cmd>)" with <cmd> written
+out"; for `curl x | bash`, "download it with curl -o <file> (a program's own output file is allowed), read it, then bash
+<file>"; for `cat f | sh`, "bash f"; for `trap "$X"`, `ssh host "$CMD"` and the rest, "write the command out". **`eval` of a
+substitution is read through its body**: `eval "$(ssh-agent -s)"`, `` eval `ssh-agent` `` and `eval "$(bash scripts/stack-env.sh)"`
+are allowed, and a write or force-push inside the `$( )` is still refused; what the substitution prints, and so what `eval` then
+runs, cannot be read. This is an accident guard, not an adversarial one. **Past 50 nested reads** (`eval eval eval ...`, `-c`
+inside `-c`, `$( )` in `$( )`) the shell guard refuses with "too deeply nested to read; write it as a plain command"; the heavy
+guard and the page gate stop reading there and neither refuse nor fail. Force-push and pattern kills, found inside
 `eval`, `xargs`, `sudo`, a fed shell and the like, are refused as before, and are judged before this rule. The level is
 read last, and only when the command has a write or an unreadable part, so most Bash commands cost no git call. A 280 KB command is
 read in one pass (under a second of CPU).
 
-Not caught: a write built inside a script file, `source`, an `eval` or `trap` body that is built from an expansion in its middle (`eval "echo $X"` is read as `echo`),
-a `$( )` or backtick producer in `echo "$(cmd)" | sh` (read as a command named `X`), `sudo -i` and `sudo -s`, a heredoc and a pipe feeding one shell on a line with another shell's heredoc,
+Not caught: a write built inside a script file, `source`, an `eval` or `trap` body that is built from an expansion in its middle (`eval "echo $X"` is read as `echo`; `eval "x$(cmd)"` as `x`),
+the output of an `eval`'d substitution, a write or kill on the far side of `ssh`, `sudo -i` and `sudo -s`, a heredoc and a pipe feeding one shell on a line with another shell's heredoc,
 `git submodule foreach git push -f`, `git -c alias.p='push --force' p`, `caffeinate git push -f`, `gh repo sync --force`,
 a `>` inside `[[ a > b ]]` is read as a redirection, a `$( )` inside an unquoted heredoc body, a heredoc inside
 `bash -c '...'` or `$( )`, code piped or here-stringed into an interpreter (`echo "open('f','w')" | python3`,

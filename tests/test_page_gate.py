@@ -90,6 +90,12 @@ class Gate(unittest.TestCase):
                     f"watch -n 5 '{MERGED}'", f"su -c '{MERGED}'"):
             self.refused(cmd)
 
+    def test_deep_nesting_neither_crashes_nor_is_refused(self):
+        self.allowed("eval " * 3000 + "echo x")
+        self.allowed("xargs " * 80 + "echo x")
+        self.refused("eval " * 40 + MERGED)  # within the limit it is read
+        self.allowed("eval " * 80 + MERGED)  # past it the gate stops reading (and does not fail)
+
     def test_a_280_kb_command_is_judged_in_under_a_second(self):
         sys.dont_write_bytecode = True
         sys.path.insert(0, os.path.dirname(GATE))

@@ -302,6 +302,16 @@ class Guard(unittest.TestCase):
         for c in ('trap "$X" EXIT', 'ssh host "$CMD"', "parallel ::: \"$@\"", "sudo ls", "trap cleanup EXIT"):
             self.allowed(c)
 
+    def test_deep_nesting_neither_crashes_nor_is_refused(self):
+        for c in ("eval " * 3000 + "make lint", "xargs " * 80 + "echo x", "echo $(" * 80 + "echo x" + ")" * 80):
+            self.allowed(c)  # past the depth limit the heavy guard stops reading; it does not refuse or fail
+        self.refused("eval " * 40 + "make lint")  # within the limit it still reads
+
+    def test_builtin_doas_and_here_strings_hide_nothing(self):
+        for c in ("builtin make lint", "doas make lint", "doas -u x make lint", "bash <<< 'make lint'", "sh <<<'make lint'"):
+            self.refused(c)
+        self.allowed("bash script.sh <<< 'make lint'")
+
     def test_a_280_kb_command_is_judged_in_under_a_second(self):
         sys.dont_write_bytecode = True
         sys.path.insert(0, os.path.dirname(GUARD))

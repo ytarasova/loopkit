@@ -27,15 +27,25 @@ import os  # noqa: E402
 import re  # noqa: E402
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from heavy_guard import (SHELL_WORD, SHELLS, base, c_string, close, extract, heredocs, last_command, nested, prep,  # noqa: E402
-                         reads_stdin, stream, unquoted, walk)
+from heavy_guard import (MAX_DEPTH, SHELL_WORD, SHELLS, base, c_string, close, extract, heredocs, last_command,  # noqa: E402
+                         nested, prep, quiet, reads_stdin, ssh_command, stream, unquoted, walk)
 from level import level  # noqa: E402
 
 FORCE = "never force-push without Yana: push a new branch instead, or ask"
 INTERPRETER = re.compile(r"python|node|" + SHELL_WORD.pattern)  # a heredoc line with none of these feeds no program
-PLAIN = ("loopkit: the guards cannot read what this command runs (an `eval` of an expansion, a script piped into a shell "
-         "from something other than a literal echo or printf, `xargs sh -c \"$1\"`), so they cannot judge it: write it as "
-         "a plain command.")
+PLAIN = {  # by the kind of unreadable part (heavy_guard.nested): what it is, and the form the guards can read
+    "eval": "loopkit: `eval` of a variable cannot be read, so the guards cannot judge it: write it as a plain command: run "
+            "the command itself, or eval \"$(<cmd>)\" with <cmd> written out.",
+    "download": "loopkit: a download piped into a shell cannot be read, so the guards cannot judge it: write it as a plain "
+                "command: download it with curl -o <file> (a program's own output file is allowed), read it, then bash <file>.",
+    "cat": "loopkit: a file piped into a shell by cat cannot be read, so the guards cannot judge it: write it as a plain "
+           "command: bash f (run the file itself).",
+    "pipe": "loopkit: a script piped into a shell by a command the guards cannot read cannot be judged: write it as a plain "
+            "command: write the command out.",
+    "other": "loopkit: the guards cannot read what this command runs (a variable or a substitution where the command "
+             "should be), so they cannot judge it: write it as a plain command: write the command out.",
+    "deep": "loopkit: this command is too deeply nested to read; write it as a plain command.",
+}
 KILL = "kill your own pids only (kill <pid>); a pattern kill can stop other sessions' work"
 WRITE = ("loopkit: files change through the Read, Edit and Write tools, never the shell (the owner: \"this is SOP! not a "
          "one off ask\"). `cmd > file` is a shell write: use the program's own output flag. A program's own output file "
@@ -84,7 +94,7 @@ def shell_strings(text):
     and a literal `echo`/`printf` piped into a shell."""
     for w, prev in stream(text, True):
         if w not in ("(", ")"):
-            yield from nested(w, prev, False, True)[0]
+            yield from nested(w, prev, False)[0]
 
 
 def no_arith(text):
@@ -108,8 +118,10 @@ def no_arith(text):
     return "".join(out)
 
 
-def redirects(cmd):
+def redirects(cmd, depth=0):
     """Whether cmd has a `>` or `>>` into a file, outside quotes, comments, arithmetic and heredoc bodies; reads `$( )` and `bash -c` too."""
+    if depth > MAX_DEPTH:  # too deep to read: judge() refuses it as "deep" when a level says so
+        return False
     text, bodies = extract(no_arith(prep(cmd)))
     bare = re.sub(r"\d*>&(?:\d+|-)", " ", unquoted(QUOTED_DEV.sub("/dev/null", text)))
     for m in re.finditer(r"(?<![<>=-])>>?(&?)\|?\s*(\S*)", bare):
@@ -118,7 +130,18 @@ def redirects(cmd):
             continue
         if not not_file(target) and target[:1] not in ("(", ">"):  # `>(cmd)` is a process substitution
             return True
-    return any(redirects(b) for b in bodies) or any(redirects(s) for s in shell_strings(text))
+    return any(redirects(b, depth + 1) for b in bodies) or any(redirects(s, depth + 1) for s in shell_strings(text))
+
+
+def remote_force(found, cwd, depth=0):  # HUNK ssh: the remote command is read for force-push only (not writes or kills)
+    """Whether an ssh command among found runs a force-push on the remote side."""
+    for w, _ in found:
+        t = ssh_command(w)
+        if t and depth <= MAX_DEPTH:
+            inner = quiet(t, cwd, True, None, depth + 1)
+            if any(force_push(x) for x, _ in inner) or remote_force(inner, cwd, depth + 1):
+                return True
+    return False
 
 
 def writes(cmd, cwd, found):
@@ -170,13 +193,15 @@ def kills(found):
     return KILL if any(base(w[0]) in ("pkill", "killall") for w, _ in found) else None
 
 
-def scan(cmd, cwd):
-    """(force, write, kill, opaque): whether cmd force-pushes, writes a file through the shell, kills by pattern, or runs
-    a command that cannot be read (see heavy_guard.nested). A heredoc fed to python or node is scanned with that
-    language's write patterns, one fed to a shell as commands."""
+def scan(cmd, cwd, depth=0):
+    """(force, write, kill, opaque): whether cmd force-pushes, writes a file through the shell, kills by pattern, and
+    the kinds of what cannot be read (see heavy_guard.nested; "deep" past MAX_DEPTH). A heredoc fed to python or node is
+    scanned with that language's write patterns, one fed to a shell as commands."""
     opaque = []
+    if depth > MAX_DEPTH:
+        return False, False, False, ["deep"]
     found = list(walk(cmd, cwd, True, opaque))  # one pass for the three rules
-    force = any(force_push(w) for w, _ in found)
+    force = any(force_push(w) for w, _ in found) or remote_force(found, cwd)
     write, kill = writes(cmd, cwd, found), kills(found)
     for before, body in heredocs(cmd):
         if not INTERPRETER.search(before):
@@ -187,9 +212,9 @@ def scan(cmd, cwd):
         elif kind == "node":
             write = write or bool(NODE_WRITES.search(body))
         elif kind == "shell":
-            f, wr, k, _ = scan(body, cwd)  # its force, kill and unreadable parts were read by walk above
-            force, write, kill = force or f, write or wr, kill or k
-    return force, write, kill, bool(opaque)
+            f, wr, k, o = scan(body, cwd, depth + 1)  # its force, kill and unreadable parts were read by walk above
+            force, write, kill, opaque = force or f, write or wr, kill or k, opaque + o
+    return force, write, kill, opaque
 
 
 def judge(cmd, cwd):
@@ -205,7 +230,7 @@ def judge(cmd, cwd):
     if write and lv:
         return WRITE
     if opaque and lv and lv["level"] in ("L2", "L3"):
-        return PLAIN
+        return PLAIN["deep" if "deep" in opaque else opaque[0]]
     return None
 
 
