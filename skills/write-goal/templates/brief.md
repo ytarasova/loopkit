@@ -4,7 +4,7 @@ What a supervisor sends to start a goal session (write-goal, Starting the run). 
 session's first argument, never typed into a running session. The line that starts the goal is
 `/goal <the goal text>` as that first argument, or a short pointer goal naming the goal file and carrying its `Done means:` line.
 
-You own {{FILL: the ticket id with its title, e.g. PTL-191 "Tracking pages"}} for {{FILL: the owner}}. Your goal file is
+You own {{FILL: the ticket id with its title, e.g. ABC-123 "Tracking pages"}} for {{FILL: the owner}}. Your goal file is
 `{{FILL: <plans_dir>/<date>-<slug>-goal.md}}` on `state/{{FILL: slug}}`; read it, the master plan and the progress file beside
 it, then CONSTITUTION.md and CLAUDE.md.
 

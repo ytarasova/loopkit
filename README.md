@@ -17,7 +17,7 @@ skills are generic; `adopt` fits them to each repo.
 Agents run in four levels. L0 (chief of staff) reports to the owner; L1 (chief of agents) to the owner, its parent field L0; L2 (project
 orchestrator, one per repo) to L1; L3 (a goal session) to its L2, or to the L1 in a repo with no L2. L0 and L1 report to
 the owner; L2 and L3 report up their chain, never to the owner directly, except a decision only she can take, which goes up
-through their parent. A goal names its level and parent in its master plan. L2 and L3 write no code themselves: subagents build.
+through their parent. A goal names its level and parent in its master plan, and records each report as a line under `## Reports` in its progress file. L2 and L3 write no code themselves: subagents build.
 ## Install
 
 Needs the `superpowers` plugin (`subagent-driven-development`, `writing-plans`)
@@ -261,6 +261,7 @@ scripts and `python3 tests/test_heavy.py` the heavy-check lock; CI runs both on 
 This repo is public, so a privacy gate (`.github/workflows/privacy.yml`) fails any PR whose diff adds a line
 with a home-directory path, an internal repo or company name, a tracker issue id or a personal handle (the
 patterns are in `.github/privacy/patterns.txt`; only added lines count, and the repo's own name is allowed).
+Named words are kept in that file only as SHA-256 hashes, so the list itself leaks nothing.
 Check a branch locally with `python3 .github/privacy/check.py origin/main HEAD`.
 
 The intent skill credits Matt Pocock's `grilling` and Switch Dimension's

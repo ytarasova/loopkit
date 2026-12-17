@@ -21,7 +21,7 @@ Fails (exit 1) on what would break or mislead the run; warns on what a person sh
   progress    a "Tracking: https://... ETA: YYYY-MM-DD HH:MM <zone>" line above the first section: the tracking page the goal publishes at its
               first push and republishes at every push of this file
   progress    a "**Now (YYYY-MM-DD HH:MM UTC):**" line no older than the last Log entry; no stamp (Now, Log,
-              Approved by, the view) more than 5 minutes ahead of the clock (progress.py writes them);
+              Approved by, the view, and on the reports kit a Reports line) more than 5 minutes ahead of the clock (progress.py writes them);
               "Waiting on", "In flight" and "What is left"; each In flight item ends with its time left,
               and each "What is left" row has one in its last column;
               the live view (`view`) stamped no earlier than Now; while In flight lists anything, a
@@ -37,7 +37,7 @@ Fails (exit 1) on what would break or mislead the run; warns on what a person sh
               (release notes and the user guide too) and has a "### UC<n>" for every use case in the master plan
   progress    "## Owner corrections": every correction the owner gave, each row ending with the kit change that
               encodes it (a commit, a PR or a ticket)
-  kit 0.14.4  for a goal whose master plan says "Kit: 0.14.4" or later: each ticket id (PTL-191) carries its title at
+  kit 0.14.4  for a goal whose master plan says "Kit: 0.14.4" or later: each ticket id (ABC-123) carries its title at
               its first mention in each file; evidence files have no em-dash; a Granted or Authority clause that
               grants merging names its command in backticks; the lessons file stays under 80 KB
   kit 0.14.5  for a goal whose master plan says "Kit: 0.14.5" or later: the goal carries "ladder" and "Read, Edit and
@@ -149,12 +149,12 @@ CORE_RULES = {
 # "Proves UC1, UC2 and UC3": the ids right after "Proves", and nothing after the first other word ("supports UC4").
 PROVES = r"\bProves\s+(UC\d+(?:\s*(?:,\s*(?:and\s+)?|and|&)\s*UC\d+)*)"
 UNIT = r"(s|sec|mins?|minutes?|m|h|hrs?|hours?|d|days?)\b"
-# An issue key, "PTL-191", that is not a standard's name or the kit's own ids.
-# An issue key, "PTL-191": letters only before the dash, so K8S-1 and MD5-1 are not keys, and not a standard's name.
+# An issue key, "ABC-123", that is not a standard's name or the kit's own ids.
+# An issue key, "ABC-123": letters only before the dash, so K8S-1 and MD5-1 are not keys, and not a standard's name.
 TICKET = re.compile(r"(?<![\w-])((?!(?:UTF|SHA|AES|RSA|ISO|RFC|TLS|SSL|CVE|HTTP|IEEE|ECMA|ES|PEP|PR|US|COVID|UC|G)-)[A-Z]{2,10}-\d+)\b(?!-)")
-# PTL-191 "title", PTL-191 (title), PTL-191: title, **PTL-191** "title", [PTL-191](url) (title)
+# ABC-123 "title", ABC-123 (title), ABC-123: title, **ABC-123** "title", [ABC-123](url) (title)
 TITLED = re.compile(r"""[*\]]{0,2}\s?(?:"|\(|: |\u201c)\S""")
-SLUG = re.compile(r"https?://\S*?/([A-Z]{2,10}-\d+)/[a-z]")  # a link whose slug titles it: .../PTL-191/tracking-pages
+SLUG = re.compile(r"https?://\S*?/([A-Z]{2,10}-\d+)/[a-z]")  # a link whose slug titles it: .../ABC-123/tracking-pages
 HIDDEN = re.compile(r"^```.*?^```|`[^`\n]+`|\]\([^)\s]*\)|https?://\S+", re.M | re.S)  # code, output and links are not prose
 GROWS = 80_000  # bytes: past this a file is history, not state
 RUNGS = {"mai": 1, "set": 2, "pla": 3}  # the delivery ladder: main, a merge set, one plan PR (by their first three letters)
@@ -197,6 +197,7 @@ def check(goal: str, master: str, prog: str, cfg: dict, evidence: str = "") -> t
     ladder = check_pr.owner_rules(master, check_pr.LADDER)  # and one started before 0.14.5 on those
     sizing = check_pr.owner_rules(master, check_pr.SIZING)  # and one started before 0.14.6 on those
     levels = check_pr.owner_rules(master, check_pr.LEVELS)  # and one started before the levels release on those
+    reports = check_pr.owner_rules(master, check_pr.REPORTS)  # and one started before report lines on those
     if master and not owner:
         warns.append('the master plan has no "Kit: <version>" line, so this goal started before kit 0.14: '
                      "the Owner read and the watch are not checked")
@@ -451,7 +452,8 @@ def check(goal: str, master: str, prog: str, cfg: dict, evidence: str = "") -> t
         # Other dates in the file (a freeze that lifts next week) are plans, not stamps, and are not checked.
         clock = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M")
         late = (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(minutes=5)).strftime("%Y-%m-%d %H:%M")
-        stamps = [m.group(1) for m in (now_at, approved, view_at, watched) if m] + logged
+        reported = re.findall(rf"^- {stamp_at}", section_of(psecs, "Reports"), re.M) if reports else []
+        stamps = [m.group(1) for m in (now_at, approved, view_at, watched) if m] + logged + reported
         fails.extend(f"progress file has a stamp ahead of the clock: {t} UTC (now {clock} UTC); stamp with progress.py"
                      for t in sorted(set(stamps)) if t > late)
         if not now_at:

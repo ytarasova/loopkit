@@ -67,7 +67,8 @@ import config
 
 FENCE = re.compile(r"^```.*?^```[^\n]*$", re.M | re.S)
 IMAGE = re.compile(r"!\[[^\]\n]{0,512}\]\(\s*([^)\s]+)|<img[^>]{0,1024}\ssrc=[\"']([^\"']+)", re.I)  # bounded: linear scan
-PICTURE_URL = re.compile(r"https://[^\s<>()\[\]\"'`]+?\.(?:png|jpe?g|gif|webp)(?=$|[?#\s)<>\]\"',;:!]|\.(?:\s|$))", re.I)
+PICTURE_URL = re.compile(r"[^\s<>()\[\]\"'`]*?\.(?:png|jpe?g|gif|webp)(?=$|[?#\s)<>\]\"',;:!]|\.(?:\s|$))", re.I)  # matched at one start per https://, so linear
+HTTPS = re.compile(r"https://", re.I)
 SPAN = re.compile(r"`[^`\n]+`")
 # A test run is Assurance, never a use case's proof: a runner's command, or, with no command, what runners print.
 TEST_COMMAND = re.compile(
@@ -141,6 +142,7 @@ LIVE = (0, 14, 4)  # the kit that made a use case's proof a live run
 LADDER = (0, 14, 5)  # the kit that made each step land as the smallest unit main can hold, and a step close on its signal
 SIZING = (0, 14, 6)  # the kit that sized each step (1h or less, 4h at most), each plan (16h at most), and shipped each as it finished
 LEVELS = (0, 14, 10)  # the kit that made a master plan name its level and parent
+REPORTS = (0, 14, 15)  # the kit that added report lines
 NEED = {"ui": "the flow in screenshots (two or more: where the person lands, through to the outcome)", "service": "a curl request and its response", "cli": 'a "$ <command>" run and its output'}
 
 
@@ -185,8 +187,14 @@ def use_cases(evidence: str) -> dict[str, str]:
 
 def images(text: str) -> list[str]:
     """Every screenshot: an image, or a link or bare https URL ending in an image extension (each counted once)."""
-    text = SPAN.sub("", FENCE.sub("", text))
-    return [a or b for a, b in IMAGE.findall(text)] + PICTURE_URL.findall(IMAGE.sub(" ", text))
+    text = SPAN.sub('', FENCE.sub('', text))
+    shown, gaps, end = [], [], 0  # one pass: each image's source, and the text between images for the bare-URL scan
+    for hit in IMAGE.finditer(text):
+        shown.append(hit.group(1) or hit.group(2))
+        gaps.append(text[end:hit.start()])
+        end = hit.end()
+    pieces = HTTPS.split(' '.join(gaps + [text[end:]]))[1:]  # each piece starts right after one https://
+    return shown + ['https://' + hit.group(0) for hit in map(PICTURE_URL.match, pieces) if hit]
 
 
 PLUMBING = re.compile(r"\s*(?:\w+=\S*\s*)*(?:(?:(?:cd|export|source|tee|tail|head|grep|cat|sort|wc|sed|true|echo)\b|\.(?=\s)).*)?")  # no program of its own

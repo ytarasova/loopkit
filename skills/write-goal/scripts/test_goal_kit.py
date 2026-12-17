@@ -8,6 +8,7 @@ evidence and a signal, and fails one missing either, with a link alone, with a l
 changes and no screenshot.
 """
 
+import datetime
 import importlib.util
 import json
 import os
@@ -447,7 +448,7 @@ def templates_test() -> None:
         report = f.read()
     order = [report.find(h) for h in ("two or three lines", "**Waiting on you.**", "**Blocked.**", "**In flight.**", "**Idle holders.**")]
     assert -1 not in order and order == sorted(order), order
-    for needle in ("where it came from", "recommendation", "until you answer", "never asked twice", 'PTL-191 "', "No em-dashes"):
+    for needle in ("where it came from", "recommendation", "until you answer", "never asked twice", 'ABC-123 "', "No em-dashes"):
         assert needle in report, needle
     for name in os.listdir(TEMPLATES):
         with open(f"{TEMPLATES}/{name}") as f:
@@ -788,6 +789,63 @@ def new_goal_levels_test() -> None:
     assert "--parent <session>" in levels and "below L0" in levels, levels[:200]
 
 
+def reports_test() -> None:
+    """Levels 2: progress.py report writes one stamped line per report at the end of ## Reports, and refuses the rest."""
+    cpr = importlib.import_module("check-pr")
+    gated = ".".join(map(str, cpr.REPORTS))
+    with tempfile.TemporaryDirectory() as tmp:
+        repo, texts, check, tick = goal_fixture(tmp)
+        check()
+        prog = f"{repo}/docs/plans/2026-01-01-t-progress.md"
+        read = lambda: open(prog).read()
+        rep = lambda *a: run("progress.py", "t", "2026-01-01", "report", *a, cwd=repo)
+        stamp = r"- (\d{4}-\d\d-\d\d \d\d:\d\d) UTC: "
+
+        def lines() -> list[str]:
+            return [m.group(0) for m in re.finditer(rf"^{stamp}.*$", read().split("## Reports", 1)[1].split("\n## ", 1)[0], re.M)]
+
+        before = read()
+        assert rep("finish", "12", "PR #12 merged at 3f2a9c1").returncode == 0
+        assert rep("blocker", "the deploy is red").returncode == 0
+        assert rep("decision", "7", "ship it as two PRs").returncode == 0
+        assert rep("live", "12", "--none", "docs only").returncode == 0
+        assert rep("signal", "12", "--none", "no signal", "a note").returncode == 0
+        want = ["finish merged: #12: PR #12 merged at 3f2a9c1", "blocker: the deploy is red", "decision merged: #7: ship it as two PRs",
+                "live merged: #12 none: docs only", "signal merged: #12 none: no signal: a note"]
+        got = lines()
+        assert [re.sub(rf"^{stamp}", "", g) for g in got] == want, got
+        now = datetime.datetime.now(datetime.timezone.utc)
+        for g in got:  # the stamp is the clock's
+            at = datetime.datetime.strptime(re.match(stamp, g).group(1), "%Y-%m-%d %H:%M").replace(tzinfo=datetime.timezone.utc)
+            assert abs((now - at).total_seconds()) < 300, g
+        # no ## Reports (a goal begun before it): the section is made right after ## Owner corrections
+        bare = re.sub(r"## Reports\n.*?(?=## Rulings)", "", before, flags=re.S)
+        assert "## Reports" not in bare
+        check(progress=bare)
+        assert rep("blocker", "first").returncode == 0
+        assert re.search(rf"## Owner corrections\n.*?\n\n## Reports\n\n{stamp}blocker: first\n\n## Rulings", read(), re.S), read()
+        assert rep("finish", "3", "next").returncode == 0 and len(lines()) == 2 and lines()[-1].endswith("finish merged: #3: next")
+        # refusals: a clear message, the file unchanged
+        check(progress=before)
+        for args, said in ((("nope", "x"), "unknown report kind"), (("finish", "x y"), "needs a merge number"), (("live", "12"), "needs a merge number"),
+                           (("signal", "--none", "why"), "needs a merge number"), (("finish", "12", "--none", "why"), "--none"),
+                           (("blocker", "--none", "why"), "--none"), (("decision", "7", "--none", "why"), "--none"),
+                           (("live", "12", "--none", ""), "reason"), (("signal", "12", "--none", "   "), "reason"), (("live", "12", "--none"), "reason"),
+                           (("finish", "12", "a\nb"), "one line"), (("live", "12", "--none", "a\nb"), "one line"),
+                           (("finish", "abc", "text"), "digits"), (("decision", "x7", "text"), "digits"), (("finish", "#12", "text"), "digits"),
+                           (("blocker", ""), "needs text"), (("decision", "  "), "needs text"), (("finish", "12", " "), "needs text"),
+                           (("blocker", "7", "text"), "one text"), (("finish", "12", "a", "b"), "one text"), (("blocker",), "needs text")):
+            got = rep(*args)
+            assert got.returncode != 0 and said in got.stderr and read() == before, (args, got.stderr, got.stdout)
+        # the stamp check: a Reports stamp over 5 minutes ahead of the clock fails a goal on the reports kit, not one on an earlier kit
+        kit = lambda v: re.sub(r"Kit: [\d.]+\.", f"Kit: {v}.", texts["master"], count=1)
+        ahead = lambda v: check(master=kit(v), progress=before.replace("\n## Rulings", "\n- 2999-01-01 09:00 UTC: blocker: made up\n\n## Rulings", 1))
+        assert "progress file has a stamp ahead of the clock: 2999-01-01 09:00 UTC" in ahead(gated), ahead(gated)
+        assert "ahead of the clock" not in ahead("0.14.6"), ahead("0.14.6")
+        last = "0.14.14"  # the kit before report lines: its goal prints what it printed then
+        assert ahead(last) == check(master=kit(last), progress=before), (ahead(last), check(master=kit(last), progress=before))
+
+
 def person_words_test() -> None:
     """The kit's skills never name its people; a commit author that is no person (a spike's `fixture`, a bot) is not one."""
     assert person_words("Jane Doe\nfixture\ndependabot[bot]\nA. Smith\n") == {"Jane", "Doe", "Smith"}, person_words("Jane Doe\nfixture\ndependabot[bot]\nA. Smith\n")
@@ -887,6 +945,12 @@ def runs_test() -> None:
     assert shots("![a](https://x.y/1.png) [b](https://x.y/2.png)") == 2
     assert shots("[a](./1.png) [b](/tmp/2.png) [c](http://x.y/3.png) [d](https://x.y/page) https://x.y/a.png.txt https://x.y/png") == 0
     assert shots("`https://x.y/1.png`\n```\nhttps://x.y/2.png\n```") == 0
+    assert shots("https://x.y/1.png,https://x.y/2.png") == 2
+    for one_url in ("https://pbs.twimg.com/media/X.jpg:large", "https://x.y/a.png!thumb", "https://x.y/a.png;v=1", "HTTPS://x.y/a.png",
+                    "https://x.y/a.png?raw=1"):
+        assert shots(one_url) == 1, one_url
+    assert shots("https://x.y/a.png...") == 0 and shots("https://x.y/page.html") == 0
+    assert shots("a.png https://x.y/page") == 0 and shots("https://x.y/page b.png") == 0  # only what follows an https://, from its start
     flow = "[lands](https://x.y/1.png)\n[done](https://x.y/2.png)"
     ui = GOOD.replace("```\n$ curl -s /export\n200 a,b\n```", flow)
     assert not [x for x in cpr.problems(ui, [], {}, ["tests", "lint"], {"UC1": "ui"}) if "not proven" in x]
@@ -1290,18 +1354,18 @@ def main() -> None:
         assert "ETA" not in check(), check()
         # Kit 0.14.4 rules, for goals started on it: a ticket id carries its title, evidence has no em-dash,
         # no file grows forever, a merge grant names its command.
-        assert "PTL-191 is named without its title" in check(progress=pp.replace("- Nothing yet.", "- PTL-191 needs a ruling"))
-        for titled in ('PTL-191 "Tracking pages"', "PTL-191 (Tracking pages)", "PTL-191: Tracking pages",
-                       "https://linear.app/x/issue/PTL-191/tracking-pages", "SHA-256 and UTF-8"):
-            assert "without its title" not in check(progress=pp.replace("- Nothing yet.", f"- {titled}" + (", then PTL-191 again" if "PTL" in titled else ""))), titled
-        assert "without its title" not in check(master=old_kit, progress=pp.replace("- Nothing yet.", "- PTL-191 needs a ruling"))
+        assert "ABC-123 is named without its title" in check(progress=pp.replace("- Nothing yet.", "- ABC-123 needs a ruling"))
+        for titled in ('ABC-123 "Tracking pages"', "ABC-123 (Tracking pages)", "ABC-123: Tracking pages",
+                       "https://linear.app/x/issue/ABC-123/tracking-pages", "SHA-256 and UTF-8"):
+            assert "without its title" not in check(progress=pp.replace("- Nothing yet.", f"- {titled}" + (", then ABC-123 again" if "ABC" in titled else ""))), titled
+        assert "without its title" not in check(master=old_kit, progress=pp.replace("- Nothing yet.", "- ABC-123 needs a ruling"))
         for not_ticket in ("ES-2015, PR-12, K8S-1, AES-256, P95-500, H2-2, MD5-1, COVID-19, ARM64-8, US-1 and SHA-256",
-                           "`PTL-9` in code", "output:\n\n```\nPTL-9 in output\n```", "see https://x.atlassian.net/browse/PTL-9 now"):
+                           "`ABC-9` in code", "output:\n\n```\nABC-9 in output\n```", "see https://x.atlassian.net/browse/ABC-9 now"):
             said = check(progress=pp.replace("- Nothing yet.", f"- {not_ticket}"))
             assert "without its title" not in said, (not_ticket, said)
-        for titled in ('**PTL-191** "Tracking pages"', "[PTL-191](https://linear.app/x/issue/PTL-191) (Tracking pages)"):
+        for titled in ('**ABC-123** "Tracking pages"', "[ABC-123](https://linear.app/x/issue/ABC-123) (Tracking pages)"):
             assert "without its title" not in check(progress=pp.replace("- Nothing yet.", f"- {titled}")), titled
-        assert "PTL-191 is named without" in check(progress=pp.replace("- Nothing yet.", '- `PTL-191` in code, then PTL-191 bare'))
+        assert "ABC-123 is named without" in check(progress=pp.replace("- Nothing yet.", '- `ABC-123` in code, then ABC-123 bare'))
         big = pp.replace("## Log\n", "## Log\n" + "- 2026-01-01 09:00 UTC: an old line of history\n" * 2000, 1)
         assert "FAIL: progress file is" in check(progress=big) and "keeps current state" in check(progress=big)
         assert "FAIL: progress file is" not in check(master=old_kit, progress=big)  # a warning on an older kit
@@ -1341,7 +1405,7 @@ def main() -> None:
         with open(f"{repo}/.gitignore", "a") as f:
             f.write(".superpowers/\n")
         assert ".superpowers/" not in check()
-        fixed = pp.replace("| --- | --- | --- |\n\n## Rulings", "| --- | --- | --- |\n| 09:00 | one question at a time | later |\n\n## Rulings")
+        fixed = pp.replace("| --- | --- | --- |\n\n## Reports", "| --- | --- | --- |\n| 09:00 | one question at a time | later |\n\n## Reports")
         assert "owner correction with no kit change" in check(progress=fixed), check(progress=fixed)
         assert "owner correction with no kit change" not in check(progress=fixed.replace("| later |", "| abc1234 |"))
         assert "owner correction with no kit change" not in check(progress=fixed.replace("| later |", "| #12 |"))
@@ -1631,7 +1695,7 @@ def main() -> None:
             began = time.time(); list(scan.finditer(adversarial))  # finditer, as check-pr does: every start, not the first match
             assert time.time() - began < 3, f"the scan is slow on {adversarial[:8]}..."
         images = __import__("importlib").import_module("check-pr").images
-        for adversarial in ("<img " * 100_000, "![" * 200_000):
+        for adversarial in ("<img " * 100_000, "![" * 200_000, "https://" * 125_000, "https://a.png " * 70_000):
             began = time.time(); images(adversarial)
             assert time.time() - began < 3, f"the image scan is slow on {adversarial[:6]}..."
         uncommented = __import__("importlib").import_module("check-pr").uncommented
@@ -1922,7 +1986,7 @@ def main() -> None:
     land_stack_test()
     for t in (copy_without_plugin_test, ladder_goal_test,ladder_lands_test, ladder_landed_test, closed_test, runs_test, opus_build_test, issue_test, file_edit_test,
               goal_size_test, goal_warn_test, runner_plumbing_test, closed_markdown_test, test_run_anchor_test, opus_whole_line_test, issue_github_test,
-              template_rules_test, parse_and_warning_test, estimates_test, plan_total_test, shipping_test, gate_test, levels_test, new_goal_levels_test, person_words_test):
+              template_rules_test, parse_and_warning_test, estimates_test, plan_total_test, shipping_test, gate_test, levels_test, new_goal_levels_test, reports_test, person_words_test):
         t()
     print("goal kit ok")
 
