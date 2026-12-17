@@ -268,3 +268,6 @@ a merge it reported has no go-live or signal reading.
   parameters; README and CHANGELOG do not name the empty-HTML failure or the "not checked" notes for other types and
   import maps; the mod's gate reads and checks a page's HTML twice when it allows. Ruling 2026-12-17 (this session):
   not blocking; open for a later goal, with F3 and F4.
+- F8 (0.14 line, found in 0.14.6's signal): 0.14.5's `Lands:` check (C2) skips a step numbered `1a`, while C8 and 0.14.6's
+  estimate check read it through `plan_steps()`; a `1a.` step with no `Lands:` passes C2. Fix: read C2's steps with
+  `plan_steps()` too, test first with a `1a.` step. The parent: a follow-up in the plan, 2026-12-17.
