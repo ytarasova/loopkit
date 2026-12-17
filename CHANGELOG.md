@@ -77,7 +77,7 @@ goal still on `Kit: 0.14.5` gives the verdict it gave before.
 
 ## 0.14.5
 
-The owner's feedback on how work lands (PTL-192 "loopkit 0.14.5: the delivery ladder"). A goal finishes on its own kit's
+The owner's feedback on how work lands (the delivery ladder). A goal finishes on its own kit's
 rules, so every check below holds goals whose master plan says `Kit: 0.14.5` or later; a goal on an earlier kit may carry
 the old "stacked PRs" needle in its goal text. The owner: "a lot of small merge commits when possible, then fall back to
 merge sets in GitHub, and if that is not possible, then one big PR", and "okay, each merge follows loopkit? evidence,
@@ -136,8 +136,8 @@ A goal pinned to `Kit: 0.14.4` keeps its 0.14.4 rules until it bumps Kit.
 
 ## 0.14.4
 
-The owner's feedback on two goals running on 0.14.3 (PTL-191 "loopkit 0.14.4: every goal publishes a tracking page with
-its evidence"). A goal finishes on its own kit's rules, so the checks below hold goals whose master plan says
+The owner's feedback on two goals running on 0.14.3 (every goal publishes a tracking page with
+its evidence). A goal finishes on its own kit's rules, so the checks below hold goals whose master plan says
 `Kit: 0.14.4` or later, except two: the tracking line with its ETA, which every goal carries, and the live-proof
 check on a PR, which holds every PR.
 
@@ -175,7 +175,7 @@ check on a PR, which holds every PR.
   Blocked, In flight and Idle holders. Each decision says what it is and where it came from, the run's recommendation,
   and what happens until the owner answers; one already answered in the session, mail or Slack is never asked again.
   The progress template's Waiting on says the same.
-- A ticket id carries its title at its first mention in each goal file's prose (`PTL-191 "title"`; code, output and
+- A ticket id carries its title at its first mention in each goal file's prose (`ABC-123 "title"`; code, output and
   links are not read, and a link's slug titles it), and evidence files carry no em-dash; `check-goal.py` fails both.
 - No file grows forever: past 80 KB `check-goal.py` fails the progress file and the lessons file (it warned before);
   history goes to a dated summary beside them.

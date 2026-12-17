@@ -37,7 +37,7 @@ Fails (exit 1) on what would break or mislead the run; warns on what a person sh
               (release notes and the user guide too) and has a "### UC<n>" for every use case in the master plan
   progress    "## Owner corrections": every correction the owner gave, each row ending with the kit change that
               encodes it (a commit, a PR or a ticket)
-  kit 0.14.4  for a goal whose master plan says "Kit: 0.14.4" or later: each ticket id (PTL-191) carries its title at
+  kit 0.14.4  for a goal whose master plan says "Kit: 0.14.4" or later: each ticket id (ABC-123) carries its title at
               its first mention in each file; evidence files have no em-dash; a Granted or Authority clause that
               grants merging names its command in backticks; the lessons file stays under 80 KB
   kit 0.14.5  for a goal whose master plan says "Kit: 0.14.5" or later: the goal carries "ladder" and "Read, Edit and
@@ -146,12 +146,12 @@ CORE_RULES = {
 # "Proves UC1, UC2 and UC3": the ids right after "Proves", and nothing after the first other word ("supports UC4").
 PROVES = r"\bProves\s+(UC\d+(?:\s*(?:,\s*(?:and\s+)?|and|&)\s*UC\d+)*)"
 UNIT = r"(s|sec|mins?|minutes?|m|h|hrs?|hours?|d|days?)\b"
-# An issue key, "PTL-191", that is not a standard's name or the kit's own ids.
-# An issue key, "PTL-191": letters only before the dash, so K8S-1 and MD5-1 are not keys, and not a standard's name.
+# An issue key, "ABC-123", that is not a standard's name or the kit's own ids.
+# An issue key, "ABC-123": letters only before the dash, so K8S-1 and MD5-1 are not keys, and not a standard's name.
 TICKET = re.compile(r"(?<![\w-])((?!(?:UTF|SHA|AES|RSA|ISO|RFC|TLS|SSL|CVE|HTTP|IEEE|ECMA|ES|PEP|PR|US|COVID|UC|G)-)[A-Z]{2,10}-\d+)\b(?!-)")
-# PTL-191 "title", PTL-191 (title), PTL-191: title, **PTL-191** "title", [PTL-191](url) (title)
+# ABC-123 "title", ABC-123 (title), ABC-123: title, **ABC-123** "title", [ABC-123](url) (title)
 TITLED = re.compile(r"""[*\]]{0,2}\s?(?:"|\(|: |\u201c)\S""")
-SLUG = re.compile(r"https?://\S*?/([A-Z]{2,10}-\d+)/[a-z]")  # a link whose slug titles it: .../PTL-191/tracking-pages
+SLUG = re.compile(r"https?://\S*?/([A-Z]{2,10}-\d+)/[a-z]")  # a link whose slug titles it: .../ABC-123/tracking-pages
 HIDDEN = re.compile(r"^```.*?^```|`[^`\n]+`|\]\([^)\s]*\)|https?://\S+", re.M | re.S)  # code, output and links are not prose
 GROWS = 80_000  # bytes: past this a file is history, not state
 RUNGS = {"mai": 1, "set": 2, "pla": 3}  # the delivery ladder: main, a merge set, one plan PR (by their first three letters)
