@@ -45,7 +45,7 @@ Fails (exit 1) on what would break or mislead the run; warns on what a person sh
               Write" (files change only with those tools, never by shell scripting); each plan step names
               "Lands: main", "Lands: set <name>: <reason>" or "Lands: plan PR: <reason>", and none on opus or fable
               unless its line names design, review, diagnosis or orchestration; a ticked step names
-              "landed: main|set <name>|plan PR", never above its plan's rung, and a lower one only with a
+              "landed: main|set <name>|plan PR", never above its plan's landing, and a lower one only with a
               "Ruling:" line naming "Plan N step M"; its evidence file passes check-pr.py --closed (Live and Signal
               reading); with a "tracker" setting, the master plan has an "Issue: ABC-12: <title>" line ("#42" for GitHub Issues)
   kit 0.14.6  for a goal whose master plan says "Kit: 0.14.6" or later: each plan step carries "Estimate: 1h" ("1.5h",
@@ -171,7 +171,7 @@ TITLED = re.compile(r"""[*\]]{0,2}\s?(?:"|\(|: |\u201c)\S""")
 SLUG = re.compile(r"https?://\S*?/([A-Z]{2,10}-\d+)/[a-z]")  # a link whose slug titles it: .../ABC-123/tracking-pages
 HIDDEN = re.compile(r"^```.*?^```|`[^`\n]+`|\]\([^)\s]*\)|https?://\S+", re.M | re.S)  # code, output and links are not prose
 GROWS = 80_000  # bytes: past this a file is history, not state
-RUNGS = {"mai": 1, "set": 2, "pla": 3}  # the delivery ladder: main, a merge set, one plan PR (by their first three letters)
+LANDINGS = {"mai": 1, "set": 2, "pla": 3}  # the delivery ladder: main, a merge set, one plan PR (by their first three letters)
 PLAN_PARTS = [
     "**Measured facts",
     "**Steps**",
@@ -304,7 +304,7 @@ def check(goal: str, master: str, prog: str, cfg: dict, evidence: str = "") -> t
 
     cases: list[str] = []
     step_proves: dict[tuple[str, str], set[str]] = {}
-    lands: dict[tuple[str, str], tuple[int, str]] = {}  # (plan, step) -> the rung its Lands line plans, and its name
+    lands: dict[tuple[str, str], tuple[int, str]] = {}  # (plan, step) -> the landing its Lands line plans, and its name
     if master:
         for s in ("Asks", "Use cases", "Models", "Order", "Decisions, answered"):
             if s not in secs:
@@ -368,7 +368,7 @@ def check(goal: str, master: str, prog: str, cfg: dict, evidence: str = "") -> t
                     if not land:
                         fails.append(f'"{head}" step {m} has no landing ("Lands: main", "Lands: set <name>: <reason>" or "Lands: plan PR: <reason>")')
                     else:
-                        lands[(n.group(1), m)] = RUNGS[land.group(1)[:3]], land.group(1)
+                        lands[(n.group(1), m)] = LANDINGS[land.group(1)[:3]], land.group(1)
                         if land.group(1) != "main" and not land.group(2):
                             fails.append(f'"{head}" step {m} landing has no reason: a set or a plan PR says why a PR to main cannot hold it')
         for head, body in plans.items():  # C8, read as main's planCheck reads a plan
@@ -633,11 +633,11 @@ def check(goal: str, master: str, prog: str, cfg: dict, evidence: str = "") -> t
                         plan = lands.get((step.group(1), step.group(2)))
                         at = f"Plan {step.group(1)} step {step.group(2)}"
                         if not landed:
-                            fails.append(f'ticked step names no landed rung ("landed: main", "landed: set <name>" or "landed: plan PR"): {line[:60]}')
-                        elif plan and RUNGS[landed.group(1)[:3]] < plan[0]:
+                            fails.append(f'ticked step names no landing ("landed: main", "landed: set <name>" or "landed: plan PR"): {line[:60]}')
+                        elif plan and LANDINGS[landed.group(1)[:3]] < plan[0]:
                             fails.append(f"{at} landed on {landed.group(1)}, up the ladder from its plan ({plan[1]}): a step only moves down it, to a bigger unit")
-                        elif plan and RUNGS[landed.group(1)[:3]] > plan[0] and not re.search(rf"Ruling:.*\b{at}\b", prog):
-                            fails.append(f"{at} landed on {landed.group(1)} but the plan says {plan[1]}: the landed rung differs from the plan, "
+                        elif plan and LANDINGS[landed.group(1)[:3]] > plan[0] and not re.search(rf"Ruling:.*\b{at}\b", prog):
+                            fails.append(f"{at} landed on {landed.group(1)} but the plan says {plan[1]}: the landing differs from the plan, "
                                          f'so a "Ruling: {at} ..." line is needed')
                     shown = check_pr.use_cases(check_pr.section(body, "Evidence"))
                     fails.extend(f"{path} has no \"### {uc}\": Plan {step.group(1)} step {step.group(2)} proves it, "

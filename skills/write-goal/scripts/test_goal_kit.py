@@ -850,17 +850,17 @@ def ladder_lands_test() -> None:
 
 
 def ladder_landed_test() -> None:
-    """C3: a ticked step names the rung it landed on; it never lands higher than planned, and lower only by a ruling."""
+    """C3: a ticked step names the landing it used; it never lands higher than planned, and lower only by a ruling."""
     with tempfile.TemporaryDirectory() as tmp:
         repo, texts, check, tick = goal_fixture(tmp)
         m = texts["master"]
         ruled = lambda text, landed, master: tick(landed, master=master, ruling=text)
         assert tick("main").strip().endswith("ok"), tick("main")
-        assert "names no landed rung" in tick(""), tick("")
+        assert "names no landing" in tick(""), tick("")
         for bad in ("elsewhere", "set", "stack"):
-            assert "names no landed rung" in tick(bad), bad
+            assert "names no landing" in tick(bad), bad
         for good_ in ("main", "set shared-schema", "plan PR"):
-            assert "names no landed rung" not in tick(good_), good_
+            assert "names no landing" not in tick(good_), good_
         planned_set = m.replace("Lands: main.", "Lands: set s1: one migration.")
         up = tick("main", master=planned_set)
         assert "up the ladder" in up and "Plan 1 step 1" in up, up

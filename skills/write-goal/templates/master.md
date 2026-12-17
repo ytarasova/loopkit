@@ -38,7 +38,7 @@ opus or fable only for R2 and design. Reviewers run on at least the model of wha
 | --- | --- | --- | --- | --- |
 | 1 | {{FILL: name; a long plan may live in its own file, linked from its Plan N section}} | {{FILL: what ships}} | {{FILL: what goes, or "nothing"}} | {{FILL: apps, packages or services}} |
 
-Each step lands as the smallest unit main can hold (the delivery ladder), and says so in its `Lands:` line: its own PR to main (rung 1, `Lands: main`, the default); else a merge set landed together (rung 2, `Lands: set <name>: <reason>`); else one plan PR (rung 3, `Lands: plan PR: <reason>`). Each step is a piece of 1h or less, at most 4h, each plan at most 16h, each shipped as it finishes (write-goal, Size). A set or a plan PR is stacked on the plan it needs; plans that need nothing from each other share a base and run side by side. {{FILL: which plan each one needs, or "Each needs the one before."}}
+Each step lands as the smallest unit main can hold (the delivery ladder), and says so in its `Lands:` line: its own PR to main (landing 1, `Lands: main`, the default); else a merge set landed together (landing 2, `Lands: set <name>: <reason>`); else one plan PR (landing 3, `Lands: plan PR: <reason>`). Each step is a piece of 1h or less, at most 4h, each plan at most 16h, each shipped as it finishes (write-goal, Size). A set or a plan PR is stacked on the plan it needs; plans that need nothing from each other share a base and run side by side. {{FILL: which plan each one needs, or "Each needs the one before."}}
 
 ## Decisions, answered
 
