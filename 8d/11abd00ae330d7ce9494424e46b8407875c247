@@ -1,0 +1,24 @@
+.claude-plugin/plugin.json
+  h_49e32adfdccd7c 3
+CHANGELOG.md
+  h_49e32adfdccd7c 26-37
+skills/adopt/SKILL.md
+  h_49e32adfdccd7c 55
+skills/write-goal/scripts/config.py
+  h_49e32adfdccd7c 10,112-113
+skills/write-goal/scripts/land-stack.py
+  h_49e32adfdccd7c 24-27,35,38,71-164,324-326,335-336,339,359,361-367,369-371,373
+skills/write-goal/scripts/test_goal_kit.py
+  h_49e32adfdccd7c 297-298,364,367-379,392,398-400,411-430,460,516,728-783
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "8d11abd00ae330d7ce9494424e46b8407875c247",
+  "prompts": {},
+  "humans": {
+    "h_49e32adfdccd7c": {
+      "author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
