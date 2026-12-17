@@ -11,6 +11,41 @@ A release script: the version is picked at merge time, so parallel PRs stop renu
 | Tests build a scratch repo with a bare origin and fake `gh` through the script's one runner function; CI runs them. | `tests/test_release.py`, `.github/workflows/ci.yml` |
 | A "Releasing" section tells PRs to write `## Unreleased` and mark new gate constants. | `README.md` |
 
+## 0.14.32
+
+The owner's ask: the main thread of an L2 or L3 session writes no code; a sonnet or haiku subagent does.
+
+- `hooks/code_edit_guard.py`, a PreToolUse hook on Edit, Write, MultiEdit and NotebookEdit (Python 3.10+, stdlib only,
+  reusing `hooks/level.py`). In an L2 or L3 session's main thread (no `agent_id` in the input) a write to a file in a git
+  working tree (and the rest of `.git/`) is refused with a reason that says to dispatch a sonnet subagent (haiku when
+  mechanical). Allowed, by the path relative to the repo top: `<plans_dir>/`, `docs/superpowers/plans/`,
+  `.claude/loopkit/`, the pages folder (`LOOPKIT_PAGES`, else `<git-common-dir>/loopkit/pages`) and any path in no git
+  tree. Subagents (and in-process teammates: both carry `agent_id`), L0, L1 and sessions with no level are
+  untouched. A slow or broken git, or any internal error, allows the write (one line on stderr). The hook writes no `.pyc`.
+
+### Upgrading from 0.14.31
+
+Run `claude plugin marketplace update loopkit && claude plugin update loopkit@loopkit`, then `/reload-plugins`;
+`hooks/hooks.json` gains a PreToolUse hook on Edit, Write, MultiEdit and NotebookEdit. Nothing to configure. In an L2 or
+L3 session the main thread now dispatches a sonnet subagent (haiku when mechanical) for any code edit; plan, progress,
+evidence and page files, subagents, L0 and L1 are unchanged.
+
+## 0.14.31
+
+The owner's ask: a level session does not write to the issue tracker itself; the L0 does.
+
+- `hooks/linear_guard.py`, a PreToolUse hook on Linear MCP tools (matcher `mcp__.*[Ll][Ii][Nn][Ee][Aa][Rr].*`; Python
+  3.10+, stdlib only). In an L1, L2 or L3 session, main thread and subagents, every Linear tool is refused unless it is a
+  read: the first word of the part after the last `__` is `get`, `list`, `search`, `whoami` or `extract`. The refusal says where to send the change (`ade send chief-of-staff "linear: ..."`). L0 and no level
+  pass. Linear writes through Bash or another connector are not seen. Any internal error allows
+  the call (one line on stderr). Tests: `tests/test_linear_guard.py`, in CI's kit-tests list.
+
+### Upgrading from 0.14.30
+
+Run `claude plugin marketplace update loopkit && claude plugin update loopkit@loopkit`, then `/reload-plugins`;
+`hooks/hooks.json` gains a PreToolUse hook on Linear MCP tools. Nothing to configure. A level session (L1 to L3) that
+changed something in Linear now sends the change to the L0 (`ade send chief-of-staff "linear: ..."`); reading is unchanged.
+
 ## 0.14.30
 
 The owner's ask: a session never force-pushes, and a level session never changes a file through the shell.
