@@ -1,6 +1,6 @@
 {
   "push_state": false,
-  "not_code": ["^README\\.md$", "^CHANGELOG\\.md$"],
+  "not_code": ["^README\\.md$", "^CHANGELOG\\.md$", "^changelog\\.d/[^/]+\\.md$"],
   "risk_r2": [
     "skills/write-goal/scripts/check-pr.py",
     "skills/write-goal/scripts/check-goal.py",
