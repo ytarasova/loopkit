@@ -14,7 +14,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.event.pull_request.number || inputs.ref || github.ref }}
+  group: ci-${{ github.event.pull_request.number || inputs.ref || github.sha }}  # a push to main has its own group (its commit): pushes never queue behind each other
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}  # every push to main keeps its own scan
 
 jobs:
@@ -36,19 +36,8 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2; tests/test_release.py runs the pinned scriv through uvx
         with:
           enable-cache: false
-      - run: python3 skills/write-goal/scripts/test_goal_kit.py
-      - run: python3 -W error::DeprecationWarning -m unittest tests/test_heavy_guard.py
-      - run: python3 -W error::DeprecationWarning -m unittest tests/test_skill_guard.py
-      - run: python3 -W error::DeprecationWarning -m unittest tests/test_shell_guard.py
-      - run: python3 -W error::DeprecationWarning -m unittest tests/test_dispatch_guard.py
-      - run: python3 -W error::DeprecationWarning -m unittest tests/test_level.py
-      - run: python3 -W error::DeprecationWarning -m unittest tests/test_release.py
-      - run: python3 -W error::DeprecationWarning -m unittest tests/test_page_gate.py
-      - run: python3 -W error::DeprecationWarning -m unittest tests/test_code_edit_guard.py
-      - run: python3 -W error::DeprecationWarning -m unittest tests/test_linear_guard.py
-      - run: python3 -W error::DeprecationWarning -m unittest tests/test_hive.py
-      - run: python3 -W error::DeprecationWarning .github/privacy/test_check.py
-      - run: python3 tests/test_heavy.py
+      - run: python3 -m pip install pytest==9.2.0 pytest-xdist==3.9.0  # dev-only test tools: the kit itself is stdlib
+      - run: scripts/run-kit-tests  # pytest -n auto over the kit's tests; pytest.ini says which
 
   kit-in-a-repo:  # the suite as a repo runs it: the kit copied to .claude/skills/write-goal, nothing of loopkit above it
     runs-on: ubuntu-latest
