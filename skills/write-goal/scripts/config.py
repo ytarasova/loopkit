@@ -39,6 +39,19 @@ DEFAULTS = {
     "not_code": ["\\.md$"],  # regexes on changed paths that never stale assurance; narrow it where Markdown runs (prompts, agents)
     "risk_r2": [],  # fnmatch globs on changed paths: R0 or R1 touching one is refused, check-pr.py
     "risk_r2_diff": [],  # regexes on every line of a changed hunk (git diff -W): R0 or R1 matching one is refused
+    "clauses": {},  # {"<rule name>": "§<clause>"}: the repo's own numbers for CLAUSES, merged over them in load()
+}
+CLAUSES = {  # every constitution clause the kit cites, by stable name, at this kit's own numbering; the one place a number is written
+    "people_data": "§VIII.4",  # a choice about people or their data is asked, not ruled
+    "irreversible": "§VIII.2",  # what cannot be taken back is a human step
+    "file_edit": "§VI.11",  # files change only with Read, Edit and Write
+    "no_hacks": "§III",
+    "root_cause": "§V.2",
+    "three_fixes": "§III.4",
+    "evidence_from": "§II.4",  # the evidence range, evidence_from to evidence_to
+    "evidence_to": "§II.9",
+    "authority": "§VII.3",
+    "owner_correction": "§VI.10",  # an owner's correction ships as a kit change
 }
 
 
@@ -91,8 +104,12 @@ def load() -> dict:
         re.compile(cfg["rollback_pattern"])
     except re.error as e:
         bad.append(f"rollback_pattern is not a regex: {e}")
+    cl = cfg["clauses"]
+    if not isinstance(cl, dict) or not all(k in CLAUSES and isinstance(v, str) and v.startswith("§") for k, v in cl.items()):
+        bad.append(f'clauses must be {{"<name>": "§<clause>"}} with names from {sorted(CLAUSES)}')
     if bad:
         sys.exit(f"{FILE}: " + "; ".join(bad))
+    cfg["clauses"] = {**CLAUSES, **cl}  # a partial map keeps the kit's number for every rule it leaves out
     return cfg
 
 

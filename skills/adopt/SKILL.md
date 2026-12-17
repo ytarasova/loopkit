@@ -47,6 +47,7 @@ things:
 | `runner` | The one entry point for commands (`make`, `rake`, `just`, `./bin/dev`). Empty when the repo has none; then drop the runner sentence from the goal template. |
 | `bypass` | Backticked commands that skip the runner. The checker fails a goal or master plan that uses one. |
 | `goal_rules` | `{"text": "rule"}`: text every goal must keep, for rules a run here cannot do without. |
+| `clauses` | `{"people_data": "§IX.4"}`: this repo's clause for each rule the kit cites (names in `config.py` `CLAUSES`); a rule left out keeps the kit's number. |
 | `assurance` | The technical checks every changeset shows run, by the name its evidence uses: tests, coverage, mutation (the changed logic's mutants, "N of M killed", with the repo's tool named), lint, typecheck, violations (static analysis, fitness), security (a secret scan, a dependency audit). A repo's list replaces the default, so keep `mutation` and `security` in it. |
 | `surfaces` | Which changed files are a UI, a service or a CLI. `check-pr.py` then asks the PR for use-case screenshots, a curl request and response, or the command's run. |
 | `view` | A live view the owner reads besides the tracking page every goal publishes, if any (a Claude Doc, a board). `progress.py <slug> view` stamps its update; `check-goal.py` fails a view older than the progress file's Now line. Empty when there is none. |
@@ -98,7 +99,7 @@ absolute paths before running anything from the target repo.
 5. **The goal template.** Copy `<base>/../write-goal/templates/goal-<ends_at>.md`
    to `.claude/loopkit/goal.md`. Fill each `{{PROJECT: ...}}` with this
    repo's exact commands, read from the runner and CI, not guessed. Rewrite
-   the `§` cites to the constitution's real numbers. Leave `{{FILL: ...}}`
+   the `clauses` setting to the constitution's real numbers; the `{{CLAUSE:name}}` cites follow it. Leave `{{FILL: ...}}`
    and the `{{UPPERCASE}}` names alone; they are per goal. Add a line for
    any skill the repo uses to review (PRs open through the built-in `/ship`,
    step 6), and drop any line naming a plugin that is not installed, except `superpowers`, which loopkit needs.
