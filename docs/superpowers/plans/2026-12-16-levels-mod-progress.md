@@ -119,3 +119,7 @@ loopkit work item (`levels-mod`, session kit-levels-mod, parent loopkit-orchestr
   Gap kept: each subagent's model is in levels.log only (the core's usage record has no model field).
 - 2026-12-17 00:06 UTC: PR #53 review fixes pushed (721d856, sonnet): test:mod 50 pass, typecheck clean, validate
   passed, check 487 pass with 2 load timeouts that pass alone at 60 s; confirmation review dispatched (opus).
+- 2026-12-17 00:07 UTC: step 3 guards moved (887eb42, sonnet): Agent, tracker and Bash guards on `classic.PreToolUse`
+  (holds no call); the code-edit guard stays on `tool.call` for the file tools only (`classic.PreToolUse` has no
+  `agent_id`). test:mod 61 pass, validate passed. Second `sed -i` slip by a sonnet builder (guards.ts), recorded in its
+  evidence; the shell-write guard in this step refuses exactly that once a session declares a level.
