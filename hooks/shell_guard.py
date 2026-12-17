@@ -2,8 +2,9 @@
 """loopkit shell guard: a PreToolUse hook (Bash) with two refusals.
 
 Reads the hook JSON on stdin. Refuses (exit 0 + a deny JSON on stdout) when
-  (c) the command is a pattern kill, in every session: `pkill`, `killall`, or `kill` fed by a `$( )` or backtick holding
-      `pgrep` or `pidof`, or `kill` of a process group (0, -1, -1234, -$pgid). `kill <pid>`, `kill -TERM 123`, `kill $!`, `kill %1` pass.
+  (c) the command is a pattern or group kill, in every session: `pkill`, `killall`, or a `kill` (also `builtin kill`)
+      with a target that is not a pid. Allowed targets: a number from 1, `$!`, `$name`, `${name}`, `%N`, a double-quoted
+      `"$name"`. So `kill -TERM 123`, `kill $!`, `kill %1`, `kill -l 0` pass; `kill 0`, `kill -9 -1`, `kill $(pgrep x)` do not.
   (a) a `git push` carries --force, -f (also in `-fu`), --force-with-lease[=..], --force-if-includes, --mirror (any
       abbreviation of a long option) or a `+refspec`. In every session and subagent: it needs no level.
       `git push origin :old` (a delete) and `--dry-run` pass.
@@ -32,6 +33,8 @@ from level import level  # noqa: E402
 
 FORCE = "never force-push without Yana: push a new branch instead, or ask"
 KILL = "kill your own pids only (kill <pid>); a pattern kill can stop other sessions' work"
+TARGET_TEXT = ("kill your own pids only: kill <pid>, kill $!, kill $pid or kill %1; a pattern or group kill can stop "
+               "other sessions' work")
 WRITE = ("loopkit: files change through the Read, Edit and Write tools, never the shell (the owner: \"this is SOP! not a "
          "one off ask\"). `cmd > file` is a shell write: use the program's own output flag. A program's own output file "
          "(a test report, a build artifact, a tool's -o) is fine.")
@@ -190,28 +193,45 @@ def stdin_program(before):
     return None
 
 
-def kills_all(args):
-    """Whether the targets of `kill args`, after its signal option, name a process group: 0, `-1` (every process the user
-    owns), `-1234`, `-$pgid`."""
-    if "--" in args:
-        args = args[args.index("--") + 1:]
-    elif args[:1] in (["-s"], ["-n"]):
+TARGET = re.compile(r'[1-9][0-9]*|\$!|\$[A-Za-z_]\w*|\$\{[A-Za-z_]\w*\}|%(?:\d+|[+%-])|"\$[A-Za-z_]\w*"|"\$\{[A-Za-z_]\w*\}"')
+
+
+def bad_target(args):
+    """Whether `kill args` has a target that is not a pid: after its one signal option (`-9`, `-TERM`, `-s TERM`) and
+    an optional `--`, every word must be a number from 1, `$!`, `$name`, `${name}`, `%N`, or a double-quoted `"$name"`.
+    The words keep their quotes and a `$( )` is masked, so nothing hides: `0`, `-1`, `-1234`, ` -1`, `'1'`, `$(...)`.
+    `kill -l` only lists signal names."""
+    if "-l" in args or "-L" in args:
+        return False
+    if args[:1] in (["-s"], ["-n"]):
         args = args[2:]
-    elif args[:1] and args[0].startswith("-"):
+    elif args[:1] and args[0].startswith("-") and args[0] != "--":
         args = args[1:]
-    return any(re.fullmatch(r"0|-(?:\d+|\$.*)", a) for a in args)
+    if args[:1] == ["--"]:
+        args = args[1:]
+    return any(not TARGET.fullmatch(a) for a in args)
 
 
 def kills(cmd, cwd):
-    """Whether cmd is a pattern kill: `pkill`, `killall`, `kill` fed by a `$( )` or backtick holding `pgrep` or `pidof`,
-    or `kill` of -1 (every process the user owns)."""
+    """The refusal reason when cmd kills by pattern or by group, else None: `pkill` or `killall` (KILL), or a `kill`
+    (also `builtin kill`, `command kill`) with a target that is not a pid (TARGET)."""
+    if any(base(w[0]) in ("pkill", "killall") for w, _ in walk(cmd, cwd, True)):
+        return KILL
     text, bodies = extract(prep(cmd))
-    fed = any(base(w[0]) in ("pgrep", "pidof") for b in bodies for w, _ in quiet(b, cwd, True))
-    for w, _ in walk(cmd, cwd, True):
-        b = base(w[0])
-        if b in ("pkill", "killall") or (b == "kill" and (kills_all(w[1:]) or fed and "X" in w[1:])):  # extract masks a `$( )` as X
-            return True
-    return any(kills(s, cwd) for s in shell_strings(text)) or any(kills(b, cwd) for b in bodies)
+    try:
+        cmds = entries(text, posix=False)
+    except ValueError:
+        cmds = loose(text)
+    for w in cmds:
+        try:
+            w = strip(w, True) if w not in ("(", ")") else None
+            while w and w[0] == "builtin":
+                w = strip(w[1:], True)
+        except ValueError:
+            continue
+        if w and base(w[0]) == "kill" and bad_target(w[1:]):
+            return TARGET_TEXT
+    return next(filter(None, [kills(s, cwd) for s in shell_strings(text)] + [kills(b, cwd) for b in bodies]), None)
 
 
 def scan(cmd, cwd):
@@ -236,7 +256,7 @@ def judge(cmd, cwd):
     if force:
         return FORCE
     if kill:
-        return KILL
+        return kill
     if write and level(cwd):
         return WRITE
     return None

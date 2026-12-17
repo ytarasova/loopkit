@@ -22,6 +22,8 @@ WRITE = ("loopkit: files change through the Read, Edit and Write tools, never th
          "one off ask\"). `cmd > file` is a shell write: use the program's own output flag. A program's own output file "
          "(a test report, a build artifact, a tool's -o) is fine.")
 KILL = "kill your own pids only (kill <pid>); a pattern kill can stop other sessions' work"
+TARGET = ("kill your own pids only: kill <pid>, kill $!, kill $pid or kill %1; a pattern or group kill can stop "
+          "other sessions' work")
 LEVEL = {"LOOPKIT_LEVEL": "L3", "LOOPKIT_SESSION": "x"}
 
 
@@ -162,7 +164,23 @@ class Guard(unittest.TestCase):
     def test_kill_fed_by_pgrep_or_pidof_refused(self):
         for c in ("kill $(pgrep -f x)", "kill `pidof y`", "kill -9 $(pgrep x)", "kill -TERM $(pidof y)",
                   "bash -c 'kill $(pgrep x)'", "heavy w kill $(pgrep x)", "/bin/kill $(pgrep x)", "echo a; kill -9 `pgrep x`"):
-            self.assertEqual(self.refused(c), KILL, c)
+            self.assertEqual(self.refused(c), TARGET, c)
+
+    def test_kill_of_anything_but_a_pid_refused(self):
+        for c in ("kill 00", "kill -9 00", "kill +0", "kill -9 '-1'", 'kill -9 "-1"', "kill -9 ' -1'", "kill -9 '-1 '",
+                  "kill -9 '1'", "kill '0'", 'kill "123"', "kill -9 -$(cat pgidfile)", "kill -9 -`cat pgidfile`",
+                  "kill -- -$(ps -o pgid= -p $PID | tr -d ' ')", 'kill -TERM -"$(ps -o pgid= $pid)"', "kill -9 $((-1))",
+                  "kill $(cat pidfile)", "kill `cat pidfile`", "kill -9 \"$(cat pidfile)\"", "kill -sTERM -1", "kill -SIGKILL -1",
+                  "builtin kill -9 -1", "command kill -9 -1", "exec kill -9 -1", "nohup kill -9 -1", "timeout 5 kill -9 -1",
+                  "(kill -9 -1)", "{ kill -9 -1; }", "x=$(kill -9 -1)", "zsh -c 'kill -9 -1'", "env kill -9 -1",
+                  "kill -- -0", "kill -9 -0", "kill $pid -1", "kill -9 0x0", "kill 123 abc", "kill $pid.x", "kill '$pid'",
+                  "if true; then kill -9 -1; fi", "! kill -9 -1", "kill -9 -1\nls", "kill -- -$$", "kill -9 -$!"):
+            for env in (None, LEVEL):
+                self.assertEqual(self.refused(c, env), TARGET, c)
+        for c in ("kill -l 0", "kill -l -1", "kill -L", "kill -1234", "kill -s TERM", "kill -s", "kill --", "kill", "kill -l",
+                  "kill $p1 $p2", 'kill "$pid"', 'kill "${pid}"', "kill ${pid}", "kill -9 -- 123", "kill %+", "kill %%",
+                  "kill -$$", "builtin kill 123", "command kill $!"):
+            self.allowed(c)
 
     def test_kill_of_a_process_group_refused(self):
         for c in ("kill -9 -1", "kill -- -1", "kill -TERM -1", "kill -s TERM -1", "kill -KILL -- -1", "/bin/kill -9 -1",
@@ -170,7 +188,7 @@ class Guard(unittest.TestCase):
                   "kill 0", "kill -9 0", "kill -TERM -1234", "kill -s TERM -1234", "kill -- -1234", "kill -- -$pgid",
                   "kill -9 -$pgid", "kill -TERM -${pgid}", "kill -- 0", "kill -9 123 0"):
             for env in (None, LEVEL):
-                self.assertEqual(self.refused(c, env), KILL, c)
+                self.assertEqual(self.refused(c, env), TARGET, c)
         for c in ("kill -1 123", "kill -1", "kill -1234", "kill -9 123", "kill -- 123", "kill -9 11", "echo kill -9 -1",
                   "kill $!", "kill 123", "kill -TERM 123", "kill %1", "kill -0 123", "kill -l", "kill -9 $pid", "kill -- $pid",
                   "kill 10", "kill -9 100"):
@@ -178,7 +196,7 @@ class Guard(unittest.TestCase):
 
     def test_kill_by_pid_and_quoted_text_allowed(self):
         for c in ("kill 123", "kill -TERM 123", "kill -9 123 456", "kill $!", "kill $pid", "kill %1", "kill -0 123",
-                  "kill $(cat pidfile)", "echo $(pgrep x)", "pgrep -f x", "pidof y", "echo \"pkill x\"", "echo 'killall x'",
+                  "echo $(pgrep x)", "pgrep -f x", "pidof y", "echo \"pkill x\"", "echo 'killall x'",
                   "git commit -m 'never pkill -f x'", "ps aux | grep pkill", "# pkill x", "cat <<EOF\npkill x\nEOF",
                   "echo pkill", "git log --grep=killall", "kill 123 && echo $(pgrep x) > /dev/null"):
             self.allowed(c)
