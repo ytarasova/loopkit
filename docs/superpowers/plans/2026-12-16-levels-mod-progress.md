@@ -92,9 +92,10 @@ refusal), P2, P3, then P5 after check-page.py.
   '^\+.*(/Users/|foundry-platform|[Pp]aytm|PTL-[0-9]|PAI-[0-9]|ptl-[0-9]|ytarasova)' | grep -v 'ytarasova/loopkit'`
   must print nothing (chief-of-agents). In every brief that pushes.
 - Never force-push a pushed branch without the owner: push a new branch and open a new PR instead.
-- Load: the full kit suite (`test_goal_kit.py`) runs once per change, by the builder; reviewers and signal checks read
-  that result or CI; single tests while iterating; at most one full suite per session at a time (loopkit-orchestrator,
-  2026-12-17). In every brief.
+- Load: the full kit suite runs ONLY as `HEAVY_LOCK=~/.local/state/kit-heavy.lock heavy <session> python3
+  skills/write-goal/scripts/test_goal_kit.py` (2 slots, separate from Ark's), once per change, by the builder;
+  reviewers read the builder's pasted result or CI and rerun only to check a doubted claim; single tests while
+  iterating need no lock (chief-of-agents, 2026-12-17). In every builder and reviewer brief.
 - Test probes go into a fixture file written with the Write tool, never a heredoc (a heredoc also trips the
   "dangerous removal" permission prompt, which stalls the session; chief-of-agents answered No to one from the #72
   builder, 2026-12-17 ~04:55 EST). In every brief.
