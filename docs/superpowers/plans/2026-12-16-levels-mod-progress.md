@@ -164,3 +164,10 @@ loopkit work item (`levels-mod`, session kit-levels-mod, parent loopkit-orchestr
   the owner's laptop yet (her install-once decision), so Ark keeps `~/.local/bin/heavy` and no session is told to
   switch (my 00:44 line "Ark can move" is withdrawn). Step 7's guard accepts the script as well as `loopkit heavy`
   (design 10, UC-M14 updated).
+- 2026-12-17 00:59 UTC: #53 rebased on main (0befd7b, sonnet): loopkit.ts keeps main's `pageHooks(on)` and the levels
+  wiring; test:mod 59 pass, typecheck clean, validate passed (main's pagehooks warning only); check 535 pass, 1 fail in
+  report-page.test.ts that passes alone (load). Fresh review (opus) of the rebased head dispatched.
+- 2026-12-17 01:01 UTC: chief-of-agents (via the parent): the script reads the slot count at every poll from
+  `<base>.slots` (3 now); loopkit heavy must read the same file each poll. Order chosen: `HEAVY_SLOTS` (the script's
+  own override, which beats its file, so both agree when set), the file, `LOOPKIT_HEAVY_SLOTS`, the repo setting, 2.
+  Own small PR with a version bump (sonnet, branch kit/levels-heavy-slots); version number asked of kit-agent-levels.

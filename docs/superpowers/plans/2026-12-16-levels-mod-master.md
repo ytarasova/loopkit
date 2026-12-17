@@ -97,7 +97,10 @@ The plan 3 design file is the base. Where this plan differs, this plan rules (ea
    neither, the working file. Waiting is first come, first served, as the script does since 2026-12-16 19:23 local:
    each waiter writes a ticket `<epoch>-<pid>` in `<base>.queue`, shared with the script; only the oldest live tickets,
    as many as there are free slots, may take one; a dead ticket is cleared; it polls every 10 s; `status` lists the
-   slots, then the queue.
+   slots, then the queue. The slot count is read at every poll, as the script does since 2026-12-17: `HEAVY_SLOTS`
+   (the script's own override), else the shared file `<base>.slots` (3 on the owner's laptop), else
+   `LOOPKIT_HEAVY_SLOTS`, else the repo setting, else 2; a missing or invalid source (not a whole number 1..999) falls
+   through. Ships in its own small PR with the next version.
    Follow-up F-heavy-1 (not in this goal; the reference script shares it, the parent tells main): a ticket left by a
    waiter killed with SIGKILL counts as live when its pid is reused, as after a reboot, and each such ticket holds one
    place in the queue. Fix in both tools: a ticket whose epoch is older than the boot time (`sysctl kern.boottime`,
