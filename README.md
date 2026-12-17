@@ -232,7 +232,11 @@ option (`--mir`), or a refspec starting with `+` (`+HEAD:x`, `origin +main`). Th
 arguments hold a `$( )` or backtick of `pgrep` or `pidof` (`kill $(pgrep -f x)`, ``kill -9 `pidof y` ``). The reason:
 `kill your own pids only (kill <pid>); a pattern kill can stop other sessions' work`. Allowed: `kill 123`,
 `kill -TERM 123`, `kill -0 123`, `kill $!`, `kill $pid`, `kill %1`, `kill $(cat pidfile)`, a bare `pgrep`, and the words
-in quotes (`echo "pkill x"`). Not caught: `xargs kill`, `pgrep x | xargs kill`, `sudo pkill`, `kill $(ps ... | awk ...)`.
+in quotes (`echo "pkill x"`). Also refused: `kill` of a process group, a target after the signal option (or after `--`)
+that is `0`, `-1` (every process the user owns, which here is every session), `-1234` or `-$pgid`: `kill 0`,
+`kill -9 -1`, `kill -- -1234`, `kill -s TERM -1234`. A lone `kill -1234` is a signal with no target and passes. Not
+caught: `xargs kill`, `pgrep x | xargs kill`, `sudo pkill`, `kill $(ps ... | awk ...)`, and a kill fed through a
+variable (`pids=$(pgrep x); kill $pids`).
 
 **Shell writes, in a level session only (L0 to L3).** Refused: `sed -i` and `sed --in-place`, `perl -i`, a `>` or `>>`
 redirection into a file (`cat > f <<EOF` too), `tee` with a file, and `python -c`, `python3 -c` or `node -e` code that
@@ -253,7 +257,8 @@ Not caught: a write built inside a script file, `eval`, `source`, `sudo` or `xar
 `git submodule foreach git push -f`, `git -c alias.p='push --force' p`, `caffeinate git push -f`, `gh repo sync --force`,
 a `>` inside `[[ a > b ]]` is read as a redirection, a `$( )` inside an unquoted heredoc body, a heredoc inside
 `bash -c '...'` or `$( )`, code piped or here-stringed into an interpreter (`echo "open('f','w')" | python3`,
-`python3 <<< ...`), an interpreter behind another runner (`uv run python -c`), `node -p`, `bun -e`, `ruby -e`, `perl -e`
+`python3 <<< ...`), a `>` inside a `$( )` that sits inside arithmetic (`x=$(( $(echo > f) ))`), the 101st arithmetic
+span of one command (it is read as a redirect, a false refusal in a level session), an interpreter behind another runner (`uv run python -c`), `node -p`, `bun -e`, `ruby -e`, `perl -e`
 with its own `open`, `gsed -i`, `sed -i` run by `find -exec`, an abbreviated `sed --in-pl`, `git push $'-f'`, and a
 python `open()` whose mode is not a literal string. Any error inside the hook allows the command (one line on stderr). It writes nothing, not even
 a `.pyc`: it sets `sys.dont_write_bytecode` before it imports the reader. Tests:

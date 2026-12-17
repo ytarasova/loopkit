@@ -164,6 +164,18 @@ class Guard(unittest.TestCase):
                   "bash -c 'kill $(pgrep x)'", "heavy w kill $(pgrep x)", "/bin/kill $(pgrep x)", "echo a; kill -9 `pgrep x`"):
             self.assertEqual(self.refused(c), KILL, c)
 
+    def test_kill_of_a_process_group_refused(self):
+        for c in ("kill -9 -1", "kill -- -1", "kill -TERM -1", "kill -s TERM -1", "kill -KILL -- -1", "/bin/kill -9 -1",
+                  "bash -c 'kill -9 -1'", "heavy w kill -9 -1", "echo a; kill -SIGTERM -1", "kill -n 9 -1", "kill 123 -1",
+                  "kill 0", "kill -9 0", "kill -TERM -1234", "kill -s TERM -1234", "kill -- -1234", "kill -- -$pgid",
+                  "kill -9 -$pgid", "kill -TERM -${pgid}", "kill -- 0", "kill -9 123 0"):
+            for env in (None, LEVEL):
+                self.assertEqual(self.refused(c, env), KILL, c)
+        for c in ("kill -1 123", "kill -1", "kill -1234", "kill -9 123", "kill -- 123", "kill -9 11", "echo kill -9 -1",
+                  "kill $!", "kill 123", "kill -TERM 123", "kill %1", "kill -0 123", "kill -l", "kill -9 $pid", "kill -- $pid",
+                  "kill 10", "kill -9 100"):
+            self.allowed(c)
+
     def test_kill_by_pid_and_quoted_text_allowed(self):
         for c in ("kill 123", "kill -TERM 123", "kill -9 123 456", "kill $!", "kill $pid", "kill %1", "kill -0 123",
                   "kill $(cat pidfile)", "echo $(pgrep x)", "pgrep -f x", "pidof y", "echo \"pkill x\"", "echo 'killall x'",

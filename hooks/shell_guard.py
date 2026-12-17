@@ -3,7 +3,7 @@
 
 Reads the hook JSON on stdin. Refuses (exit 0 + a deny JSON on stdout) when
   (c) the command is a pattern kill, in every session: `pkill`, `killall`, or `kill` fed by a `$( )` or backtick holding
-      `pgrep` or `pidof`. `kill <pid>`, `kill -TERM 123`, `kill $!`, `kill %1` pass.
+      `pgrep` or `pidof`, or `kill` of a process group (0, -1, -1234, -$pgid). `kill <pid>`, `kill -TERM 123`, `kill $!`, `kill %1` pass.
   (a) a `git push` carries --force, -f (also in `-fu`), --force-with-lease[=..], --force-if-includes, --mirror (any
       abbreviation of a long option) or a `+refspec`. In every session and subagent: it needs no level.
       `git push origin :old` (a delete) and `--dry-run` pass.
@@ -190,13 +190,26 @@ def stdin_program(before):
     return None
 
 
+def kills_all(args):
+    """Whether the targets of `kill args`, after its signal option, name a process group: 0, `-1` (every process the user
+    owns), `-1234`, `-$pgid`."""
+    if "--" in args:
+        args = args[args.index("--") + 1:]
+    elif args[:1] in (["-s"], ["-n"]):
+        args = args[2:]
+    elif args[:1] and args[0].startswith("-"):
+        args = args[1:]
+    return any(re.fullmatch(r"0|-(?:\d+|\$.*)", a) for a in args)
+
+
 def kills(cmd, cwd):
-    """Whether cmd is a pattern kill: `pkill`, `killall`, or `kill` fed by a `$( )` or backtick holding `pgrep` or `pidof`."""
+    """Whether cmd is a pattern kill: `pkill`, `killall`, `kill` fed by a `$( )` or backtick holding `pgrep` or `pidof`,
+    or `kill` of -1 (every process the user owns)."""
     text, bodies = extract(prep(cmd))
     fed = any(base(w[0]) in ("pgrep", "pidof") for b in bodies for w, _ in quiet(b, cwd, True))
     for w, _ in walk(cmd, cwd, True):
         b = base(w[0])
-        if b in ("pkill", "killall") or (b == "kill" and fed and "X" in w[1:]):  # extract masks a `$( )` as X
+        if b in ("pkill", "killall") or (b == "kill" and (kills_all(w[1:]) or fed and "X" in w[1:])):  # extract masks a `$( )` as X
             return True
     return any(kills(s, cwd) for s in shell_strings(text)) or any(kills(b, cwd) for b in bodies)
 
