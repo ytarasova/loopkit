@@ -176,3 +176,9 @@ loopkit work item (`levels-mod`, session kit-levels-mod, parent loopkit-orchestr
 - 2026-12-17 01:14 UTC: laptop restarted (~01:10 UTC). State checked: worktrees intact; the slots builder had
   uncommitted work on kit/levels-heavy-slots (5 files), resumed from it; the #53 reviewer (0befd7b) resumed; PRs #53,
   #49 open; #58 open.
+- 2026-12-17 01:15 UTC: #53 review at 0befd7b NOT CLEAN: all 12 earlier fixes verified (log trim run by hand: keeps
+  the last 2000, loses none under the cap) and the merge with main correct; new important: a session with only
+  `LOOPKIT_SESSION` set logs a false refusal at every start. Nits: level spelling differs from main's host.ts, trim races
+  between sessions at the cap, `turn.complete.durationMs` unconfirmed (mod API types not on disk; root typecheck skips
+  mod/), stale evidence counts, test titles, DST note. Sent to the sonnet builder. kit-agent-levels told: its host.ts
+  should read the stored level via `levelOf` after #53 (follow-up, its file).
