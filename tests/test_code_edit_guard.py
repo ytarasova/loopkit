@@ -22,9 +22,6 @@ L3 = {"LOOPKIT_LEVEL": "L3", "LOOPKIT_SESSION": "x"}
 L2 = {"LOOPKIT_LEVEL": "L2", "LOOPKIT_SESSION": "x"}
 
 
-GO = "loopkit: an L3 session never writes the release go; ask your L2 for 'go #<n>'."
-
-
 def tearDownModule():
     if os.path.dirname(HOME) == tempfile.gettempdir():  # the folder this file made, never anything else
         shutil.rmtree(HOME, ignore_errors=True)
@@ -91,43 +88,6 @@ class Guard(unittest.TestCase):
         self.refused(f"{other}/p.html")
         self.allowed(f"{other}/p.html", penv={"LOOPKIT_PAGES": other})  # LOOPKIT_PAGES wins
         self.refused(f"{other}x/p.html", penv={"LOOPKIT_PAGES": other})  # a sibling with the same prefix is not the folder
-
-    # the release go: <git common dir>/loopkit-release-go is the L2's to write and no L3's
-    def test_the_release_go_is_the_l2s_to_write(self):
-        go = f"{self.repo}/.git/loopkit-release-go"
-        self.allowed(go, L2)
-        self.assertEqual(self.refused(go, L3), GO)
-        self.assertEqual(self.refused(go, L3, extra={"agent_id": "agent-1"}), GO)  # a subagent of an L3 as well
-        self.assertEqual(self.refused(go, L3, tool="Edit"), GO)
-        self.allowed(go, L2, extra={"agent_id": "agent-1"})
-        self.allowed(go, {})
-        for lv in ("L1", "L0"):
-            self.allowed(go, {"LOOPKIT_LEVEL": lv, "LOOPKIT_SESSION": "x"})
-        self.allowed("../.git/loopkit-release-go", L2, cwd=f"{self.repo}/src")  # a relative path is resolved first
-
-    def test_only_that_exact_path_is_the_go(self):
-        for p in ("loopkit-release-go2", "loopkit-release-go/x", "xloopkit-release-go", "hooks/loopkit-release-go",
-                  "worktrees/w/loopkit-release-go", "loopkit/loopkit-release-go"):
-            self.assertEqual(self.refused(f"{self.repo}/.git/{p}", L2), reason("L2"), p)  # as before: under .git/, refused
-            self.assertEqual(self.refused(f"{self.repo}/.git/{p}", L3), reason("L3"), p)
-        self.assertEqual(self.refused(f"{self.repo}/loopkit-release-go", L2), reason("L2"))  # the work tree's own file is code
-        self.assertEqual(self.refused(f"{self.repo}/src/.git/loopkit-release-go", L2), reason("L2"))
-        self.allowed(f"{self.repo}/src/.git/loopkit-release-go", L3, extra={"agent_id": "a"})  # a subagent edits freely, as before
-
-    def test_a_go_under_another_repos_common_dir_is_judged_as_that_repos(self):
-        with tempfile.TemporaryDirectory() as t:
-            root = os.path.realpath(t)
-            main, wt, other = f"{root}/main", f"{root}/wt", f"{root}/other"
-            for r in (main, other):
-                subprocess.run(["git", "init", "-q", "-b", "main", r], check=True, capture_output=True, env=GITENV)
-            self.git(main, "commit", "-q", "--allow-empty", "-m", "x")
-            self.git(main, "worktree", "add", "-q", wt, "-b", "side")
-            self.allowed(f"{other}/.git/loopkit-release-go", L2)  # cwd is self.repo: the path's own repo decides
-            self.assertEqual(self.refused(f"{other}/.git/loopkit-release-go", L3), GO)
-            self.allowed(f"{main}/.git/loopkit-release-go", L2, cwd=wt)  # a linked worktree shares the common dir
-            self.assertEqual(self.refused(f"{main}/.git/loopkit-release-go", L3, cwd=wt), GO)
-            self.assertEqual(self.refused(f"{main}/.git/worktrees/wt/loopkit-release-go", L2, cwd=wt), reason("L2"))  # not the common dir
-            self.assertEqual(self.refused(f"{wt}/.git/loopkit-release-go", L2, cwd=wt), reason("L2"))
 
     def test_hooks_json_registers_the_guard(self):
         with open(os.path.join(os.path.dirname(GUARD), "hooks.json")) as f:

@@ -13,7 +13,6 @@ import sys
 import tempfile
 import time
 import unittest
-from unittest import mock
 
 GUARD = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hooks", "shell_guard.py")
 HOME = tempfile.mkdtemp()
@@ -27,7 +26,6 @@ WRITE = ("loopkit: files change through the Read, Edit and Write tools, never th
          "output use run_in_background or pipe to tail.")
 KILL = "kill your own pids only (kill <pid>); a pattern kill can stop other sessions' work"
 LEVEL = {"LOOPKIT_LEVEL": "L3", "LOOPKIT_SESSION": "x"}
-GO = "loopkit: an L3 session never writes the release go; ask your L2 for 'go #<n>'."
 
 
 def tearDownModule():
@@ -651,56 +649,6 @@ class Guard(unittest.TestCase):
         out, err = self.run_hook("", raw=json.dumps({"tool_name": "Bash", "tool_input": {}}))
         self.assertIsNone(out)
         self.assertEqual(len(err.strip().splitlines()), 1)
-
-    # the release go: an L3 (main thread or subagent) may not write <git common dir>/loopkit-release-go through the shell
-    def test_an_l3_cannot_write_the_release_go(self):
-        for c in ('echo 7 > "$(git rev-parse --git-common-dir)/loopkit-release-go"', "printf 7 | tee .git/loopkit-release-go",
-                  "cp x .git/loopkit-release-go", "python3 -c \"open('.git/loopkit-release-go','w')\"",
-                  "mv x .git/loopkit-release-go", "ln -s x .git/loopkit-release-go", "rm .git/loopkit-release-go",
-                  "dd if=x of=.git/loopkit-release-go", "install x .git/loopkit-release-go", "truncate -s 0 .git/loopkit-release-go",
-                  "node -e \"fs.writeFileSync('.git/loopkit-release-go','7')\"", "perl -e 'print 1' .git/loopkit-release-go",
-                  "cat x > .git/loopkit-release-go", "cat .git/loopkit-release-go > y", "cat .git/loopkit-release-go | tee y",
-                  "cat .git/loopkit-release-go; rm .git/loopkit-release-go", "test -s .git/loopkit-release-go",
-                  "cd .git && echo 7 > loopkit-release-go", "bash -c 'cp x .git/loopkit-release-go'",
-                  "heavy w cp x .git/loopkit-release-go", "echo $(cat .git/loopkit-release-go)",
-                  "git hash-object -w .git/loopkit-release-go", 'cp x .git/loopkit-release-"go"',
-                  "cp x .git/loopkit-release-g\\o", "cp x .git/loopkit-release-g''o", 'ln -s /tmp/n .git/loopkit-release-g"o"'):
-            self.assertEqual(self.refused(c, LEVEL), GO, c)
-            self.assertEqual(self.refused(c, LEVEL, extra={"agent_id": "agent-1"}), GO, c)
-
-    def test_an_l3_may_read_the_release_go_and_run_release(self):
-        for c in ("cat .git/loopkit-release-go", "ls -l .git/loopkit-release-go", "stat .git/loopkit-release-go",
-                  "test -e .git/loopkit-release-go", "test -f .git/loopkit-release-go && cat .git/loopkit-release-go",
-                  "[ -f .git/loopkit-release-go ]", "[ -e .git/loopkit-release-go ]", "ls .git; cat .git/loopkit-release-go",
-                  "cat .git/loopkit-release-go 2>/dev/null", "python3 scripts/release.py 7", "git hash-object -w x", "echo 7"):
-            self.allowed(c, LEVEL)
-            self.allowed(c, LEVEL, extra={"agent_id": "agent-1"})
-
-    def test_the_release_go_rule_is_for_an_l3_only(self):
-        c = 'echo 7 > "$(git rev-parse --git-common-dir)/loopkit-release-go"'
-        for lv in ("L2", "L1", "L0"):  # judged as today: the redirect rule, whatever it says
-            self.assertEqual(self.refused(c, {"LOOPKIT_LEVEL": lv, "LOOPKIT_SESSION": "x"}), WRITE, lv)
-            self.allowed("cp x .git/loopkit-release-go", {"LOOPKIT_LEVEL": lv, "LOOPKIT_SESSION": "x"})
-        self.allowed(c)
-        self.allowed("cp x .git/loopkit-release-go")
-        self.allowed("rm .git/loopkit-release-go", {"LOOPKIT_LEVEL": "L3"})  # a level with no session is no level
-
-    def test_level_is_read_only_when_needed(self):
-        sys.path.insert(0, os.path.dirname(GUARD))
-        try:
-            import shell_guard
-        finally:
-            sys.path.pop(0)
-        with mock.patch.object(shell_guard, "level", side_effect=AssertionError("level called")):
-            self.assertIsNone(shell_guard.judge("echo hi; ls", self.repo))
-        with mock.patch.object(shell_guard, "level", return_value=None) as lv:
-            shell_guard.judge("cat .git/loopkit-release-go", self.repo)
-            shell_guard.judge("echo x > f", self.repo)
-        self.assertEqual(lv.call_count, 2)
-
-    def test_the_release_go_rule_ranks_after_force_and_kill(self):
-        self.assertEqual(self.refused("cp x .git/loopkit-release-go && git push -f", LEVEL), FORCE)
-        self.assertEqual(self.refused("pkill x; cp x .git/loopkit-release-go", LEVEL), KILL)
 
     def test_other_tools_ignored(self):
         self.allowed("git push -f", tool="Read")

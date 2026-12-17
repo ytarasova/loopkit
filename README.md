@@ -574,13 +574,5 @@ push, merge and `gh` write instead of running it; `--repo <path>` runs it elsewh
 (`$GITHUB_REPOSITORY`, else origin's URL) and every git and `gh` call has a timeout. This flow pushes directly to
 `main`: a ruleset must allow the release actor (a bypass), or the script must switch to a version PR. Tests: `python3 -m unittest tests/test_release.py`.
 
-Releases run one at a time, in the order the project orchestrator (L2) sets, so `release.py <n>` first needs the L2's go:
-the file `<git common dir>/loopkit-release-go` holding `<n>` (or `#<n>`). Writing it is the L2's business, not the kit's.
-Without it the script refuses before anything is merged or pushed: `no go for #<n>: ask the L2` (with `(the go names
-#<m>)` when it holds another number). `--dry-run` needs no go and prints `go: #<m>` or `go: none`. The go is removed once
-the tag and the GitHub release exist, unless it was rewritten for another PR meanwhile; a run that stops earlier keeps it, so the rerun that resumes still has its go. The
-guards keep it the L2's: an L3 session (main thread or subagent) cannot write that path with Write or Edit, and its shell
-commands that name `loopkit-release-go` are refused unless they only read it (`cat`, `ls`, `stat`, `test -e|-f`).
-
 The intent skill credits Matt Pocock's `grilling` and Switch Dimension's
 `molten-validate`, both MIT.
