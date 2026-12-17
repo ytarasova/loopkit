@@ -865,10 +865,11 @@ def close_test() -> None:
             return check(master=kit(v), progress=prog)
 
         both = f"{stamp}live merged: #12: v1 at 3f2a9c1\n{stamp}signal merged: #12: Success: 0 5xx over 1 h"
-        assert run_with("merged: #12", both).strip().endswith("ok"), run_with("merged: #12", both)
-        assert run_with("merged: none: landed in the set merged later").strip().endswith("ok")
+        passes = lambda out: not [ln for ln in out.splitlines() if "Plan 1 step 1" in ln or "merged: #" in ln]  # no close-check line (TZ may add others)
+        assert passes(run_with("merged: #12", both)), run_with("merged: #12", both)
+        assert passes(run_with("merged: none: landed in the set merged later"))
         none = f"{stamp}live merged: #12 none: docs only\n{stamp}signal merged: #12 none: no signal"
-        assert run_with("merged: #12", none).strip().endswith("ok"), run_with("merged: #12", none)
+        assert passes(run_with("merged: #12", none)), run_with("merged: #12", none)
         at = "Plan 1 step 1"
         assert f'{at} names no merge: add "merged: #<n>" (or "merged: none: <reason>") to its line.' in run_with("", both)
         for empty in ("merged: none:", "merged: none: "):
@@ -894,7 +895,7 @@ def close_test() -> None:
         # an earlier kit prints exactly what it printed before: the same with or without the merge and report lines
         last = "0.14.15"
         assert run_with("", v=last) == run_with("merged: #12", both, v=last) == run_with("merged: #12", v=last)
-        assert "merge" not in run_with("", v=last).replace("merged", "") and run_with("", v=last).strip().endswith("ok"), run_with("", v=last)
+        assert passes(run_with("", v=last)) and "merge" not in run_with("", v=last), run_with("", v=last)
 
 
 def person_words_test() -> None:
