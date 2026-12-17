@@ -551,7 +551,8 @@ another release. The workflow runs `release.py --post-merge version` (which coll
 `## 0.14.N` with the pinned `scriv`, config in `changelog.d/scriv.ini`, and deletes them), calls `ci.yml` on the version
 commit (a push made with `GITHUB_TOKEN`
 starts no workflow, so the checks are called), then `release.py --post-merge publish`: the tag, `release/0.14`, and
-the GitHub release `--latest`. GitHub keeps one pending run per group and a newer pending run replaces the older, so
+the GitHub release `--latest`. The version commit carries a `release/checks` status linking the run (the `publish` job
+posts it, with `statuses: write`, and fails if the call fails); the squash carries the check runs themselves. GitHub keeps one pending run per group and a newer pending run replaces the older, so
 back-to-back merges release as one version: a release covers every fragment on `main` when its run
 starts, and its notes list every PR in it, found from the `(#n)` in the squash commits since the last tag. Branch
 protection must let `github-actions` push to `main` (it is the actor that does). After a red `checks` job use
