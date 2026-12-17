@@ -2,7 +2,13 @@
 
 Tracking: https://claude.ai/artifact/BBVuFsrT3Lc7uUTmbotEu3 (slug 5272a299-b6d3-4866-82e2-b4c78bf12bb6)
 
-**Now (2026-12-17 08:10 UTC), before the ~04:30 EST restart.** Every branch is pushed, and no job of mine is running.
+**Now (2026-12-17 08:35 UTC), before the ~04:30 EST restart.** P2 shipped as **loopkit 0.14.15**: PR #73, squash `edaf10b9f75b6ea5b1cf1ff45030c5e504000fb8`; main, `release/0.14` and tag `v0.14.15` all point at it; release Latest.
+- **Signal, Success:** from the tag, `report finish 73` wrote its line under `## Reports`, and a report with no number was refused.
+- **Review:** it found that the Reports check sat under `LEVELS`; it now has its own `REPORTS = (0, 14, 15)` gate. The re-review is clean.
+- **Withdrawn by the parent:** the commit-email check. The branch was never pushed and is deleted.
+- **Resume after the restart:** P3 (the close check), then pages. The next free number is 0.14.16; each merge is squash only.
+
+**Then (2026-12-17 08:10 UTC), before the restart.** Every branch is pushed, and no job of mine is running.
 
 Shipped since the entry below, each with its signal read as Success:
 - **loopkit 0.14.13, the privacy gate keeps hashes:** PR #71, merge `eb6b63d0bf15c8394a288162794d9ac27ce027c3`, tag `v0.14.13`.
