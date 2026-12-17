@@ -105,6 +105,7 @@ class Guard(unittest.TestCase):
 
     def test_wrappers_stripped(self):
         self.refused("env -i A=1 nice -n 5 timeout 60 make lint")
+        self.refused("env -u X nice -5 timeout -k 5 60 make lint")
 
     def test_bash_c_with_cd(self):
         self.refused("bash -lc 'cd sub && make typecheck'")
@@ -144,7 +145,15 @@ class Guard(unittest.TestCase):
         self.refused("gitleaks detect", cwd=self.kit, env=env)
 
     def test_bad_header_section_ignored(self):
-        self.write_checks(f"make lint\n[repo {self.ark}\nmake lint\n[repo ]\nmake lint\n[repos {self.ark}]\nmake lint\n")
+        good = f"[repo {self.ark}]\nmake audit\n"
+        for bad in (f"[repo {self.ark}\n", "[repo ]\n", f"[repos {self.ark}]\n", "[repo relative/path]\n"):
+            self.write_checks("make lint\n" + good + bad + "make lint\n")
+            try:
+                self.refused("make audit")
+                self.allowed("make lint")
+            finally:
+                self.write_checks(f"[repo {self.ark}]\n" + real_ark_lines())
+        self.write_checks("make lint\n")
         try:
             self.allowed("make lint")
         finally:
