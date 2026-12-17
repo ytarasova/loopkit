@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.14.17
+
+The land-stack scenario test starts about 20% fewer git processes, so it stays inside its time on a busy machine. No goal or PR check changes, and `land-stack.py` is unchanged.
+
+| Change | Where |
+| --- | --- |
+| Every git the scenario starts (its own, `land-stack.py`'s and the fake gh's) runs with automatic maintenance and gc off, and the test's bare origin does not start upkeep on each push (`receive.autogc=false`). The fake gh reads branch heads from the bare origin with `for-each-ref` instead of `ls-remote`. 1,907 git processes per run before, 1,524 after. | `skills/write-goal/scripts/test_goal_kit.py` |
+
+### Upgrading from 0.14.16
+
+Nothing to copy for goals. A repo whose copy of the kit has its own land-stack test with a fake gh can make the same two changes there.
+
 ## 0.14.16
 
 `check-pr.py`'s screenshot count was slow on long PR bodies, since 0.14.5. Two causes in `images()`, both fixed. No goal or PR verdict changes: a body counts the same images as before, only faster.
