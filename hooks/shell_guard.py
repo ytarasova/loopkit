@@ -2,37 +2,55 @@
 """loopkit shell guard: a PreToolUse hook (Bash) with two refusals.
 
 Reads the hook JSON on stdin. Refuses (exit 0 + a deny JSON on stdout) when
-  (a) a `git push` carries --force, -f (also in `-fu`), --force-with-lease[=..], --force-if-includes or a `+refspec`.
-      In every session and subagent: it needs no level. `git push origin :old` (a delete) and `--dry-run` pass.
+  (a) a `git push` carries --force, -f (also in `-fu`), --force-with-lease[=..], --force-if-includes, --mirror (any
+      abbreviation of a long option) or a `+refspec`. In every session and subagent: it needs no level.
+      `git push origin :old` (a delete) and `--dry-run` pass.
   (b) the session is a level session (L0-L3, see level.py) and the command writes a file through the shell: `sed -i`,
-      `perl -i`, a `>` or `>>` redirection into a file, `tee FILE`, `python -c` or `node -e` code that writes a file.
-      `/dev/null`, `/dev/stderr`, `/dev/stdout` and fd dups (`2>&1`) are not files.
-Anything else, and any internal error, is allowed (exit 0, one line on stderr). Never writes a file. The command is read with
-heavy_guard's reader (imported): quotes, comments and heredoc bodies are data; `$( )`, backticks, `bash -c`, `env`,
-`cd X &&` and the like are read through. When both refusals hit, (a) is the reason.
+      `perl -i`, a `>` or `>>` redirection into a file, `tee FILE`, `python -c` or `node -e` code that writes a file, and
+      a heredoc fed to python or node whose body does. `/dev/null`, `/dev/stderr`, `/dev/stdout`, `/dev/tty`,
+      `/dev/fd/N`, fd dups (`2>&1`) and arithmetic (`(( a > b ))`) are not files.
+A heredoc fed to bash, sh or zsh is read as commands: both refusals apply to its body. A command wrapped in `heavy <who>`
+or `loopkit heavy <who>` is read as the command it wraps.
+Anything else, and any internal error, is allowed (exit 0, one line on stderr). Never writes a file (no .pyc either). The
+command is read with heavy_guard's reader (imported): quotes, comments and heredoc bodies are data; `$( )`, backticks,
+`bash -c`, `env`, `cd X &&` and the like are read through. When both refusals hit, (a) is the reason.
 """
 
-import json
-import os
-import re
 import sys
 
+sys.dont_write_bytecode = True  # before the imports below: a hook writes no file, not even a .pyc
+
+import json  # noqa: E402
+import os  # noqa: E402
+import re  # noqa: E402
+
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from heavy_guard import SHELLS, base, entries, extract, loose, prep, strip, unquoted, walk  # noqa: E402
+from heavy_guard import HEREDOC, SHELLS, base, close, entries, extract, loose, prep, strip, unquoted, walk  # noqa: E402
 from level import level  # noqa: E402
 
 FORCE = "never force-push without Yana: push a new branch instead, or ask"
 WRITE = ("loopkit: files change through the Read, Edit and Write tools, never the shell (the owner: \"this is SOP! not a "
-         "one off ask\"). A program's own output file (a test report, a build artifact, a tool's -o) is fine.")
+         "one off ask\"). `cmd > file` is a shell write: use the program's own output flag. A program's own output file "
+         "(a test report, a build artifact, a tool's -o) is fine.")
 GIT_VALUE = ("-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env")  # git's own options that take a value
-NOT_FILES = ("/dev/null", "/dev/stderr", "/dev/stdout")
-QUOTED_DEV = re.compile(r"""(['"])/dev/(?:null|stderr|stdout)\1""")
+DEVICE = r"/dev/(?:null|stderr|stdout|tty|fd/\d+)"  # not files
+QUOTED_DEV = re.compile(rf"""(['"]){DEVICE}\1""")
 PY_WRITES = re.compile(r"""open\([^)]*['"][wax]\+?b?['"]|\bwrite_text\(|\bwrite_bytes\(""")
 NODE_WRITES = re.compile(r"\b(?:writeFile|appendFile|createWriteStream)(?:Sync)?\(")
+OPTION_VALUE = ("-W", "-X", "-r", "--require", "--import")  # an interpreter's own options that take a value
+
+
+def not_file(target):
+    return re.fullmatch(DEVICE, target) is not None
+
+
+def long_option(a, name):
+    """Whether a is `--name` or an abbreviation of it (git takes any unambiguous prefix of a long option)."""
+    return a.startswith("--") and len(a) > 2 and name.startswith(a[2:])
 
 
 def force_push(w):
-    """Whether w is `git [options] push` with a force flag or a `+refspec`."""
+    """Whether w is `git [options] push` with a force flag, --mirror or a `+refspec`."""
     if base(w[0]) != "git":
         return False
     i = 1
@@ -45,7 +63,8 @@ def force_push(w):
         if flags and a == "--":
             flags = False
         elif flags and a.startswith("-"):
-            if a.startswith("--force") or (not a.startswith("--") and "f" in a):
+            if a.startswith("--force") or long_option(a, "force") or long_option(a, "mirror") \
+                    or (not a.startswith("--") and "f" in a):
                 return True
         elif a.startswith("+"):
             return True
@@ -60,7 +79,7 @@ def shell_strings(text):
         cmds = loose(text)
     for w in cmds:
         try:
-            w = strip(w) if w not in ("(", ")") else None
+            w = strip(w, True) if w not in ("(", ")") else None
         except ValueError:
             continue
         if w and base(w[0]) in SHELLS:
@@ -69,13 +88,31 @@ def shell_strings(text):
                 yield w[c + 1]
 
 
+def no_arith(text):
+    """text with each `$(( ... ))` and `(( ... ))` arithmetic span replaced by X: its `>` compares, it writes nothing.
+    A span counts only when it reads as arithmetic: no `;` or newline, and no two words side by side (`echo x > f`)."""
+    out, i = [], 0
+    while i < len(text):
+        s = i + 1 if text.startswith("$((", i) else i if text.startswith("((", i) and (i == 0 or text[i - 1] in " \t\n;&|({") else None
+        if s is not None:
+            k = close(text, s + 2)  # the `)` that closes the inner paren; the outer one follows
+            inner = text[s + 2:k]
+            if text[k + 1:k + 2] == ")" and not re.search(r"[;\n]|[\w$\]]\s+[\w$]", inner):
+                out.append("X")
+                i = k + 2
+                continue
+        out.append(text[i])
+        i += 1
+    return "".join(out)
+
+
 def redirects(cmd):
-    """Whether cmd has a `>` or `>>` into a file, outside quotes, comments and heredoc bodies; reads `$( )` and `bash -c` too."""
-    text, bodies = extract(prep(cmd))
+    """Whether cmd has a `>` or `>>` into a file, outside quotes, comments, arithmetic and heredoc bodies; reads `$( )` and `bash -c` too."""
+    text, bodies = extract(no_arith(prep(cmd)))
     bare = re.sub(r"\d*>&(?:\d+|-)", " ", unquoted(QUOTED_DEV.sub("/dev/null", text)))
     for m in re.finditer(r"(?<![<>=-])>>?\|?\s*(\S*)", bare):
         target = m.group(1).rstrip(";&|)")
-        if target not in NOT_FILES and target[:1] not in ("(", ">"):  # `>(cmd)` is a process substitution
+        if not not_file(target) and target[:1] not in ("(", ">"):  # `>(cmd)` is a process substitution
             return True
     return any(redirects(b) for b in bodies) or any(redirects(s) for s in shell_strings(text))
 
@@ -84,26 +121,89 @@ def writes(cmd, cwd):
     """Whether cmd writes a file through the shell."""
     if redirects(cmd):
         return True
-    for w, _ in walk(cmd, cwd):
+    for w, _ in walk(cmd, cwd, True):
         b, args = base(w[0]), w[1:]
         if b == "sed" and any(re.fullmatch(r"-[nErsuz]*i.*|--in-place.*", a) for a in args):
             return True
         if b == "perl" and any(re.fullmatch(r"-[0-9plnaswWtTuUCDXx]*i.*", a) for a in args):
             return True
-        if b == "tee" and any(a and not a.startswith("-") and a not in NOT_FILES for a in args):
+        if b == "tee" and any(a and not a.startswith("-") and not not_file(a) for a in args):
             return True
-        if re.fullmatch(r"python[\d.]*", b) and "-c" in args and PY_WRITES.search(" ".join(args)):
+        if re.fullmatch(r"python[\d.]*", b) and any(re.match(r"-[A-Za-z]*c", a) for a in args if a[:2] != "--") \
+                and PY_WRITES.search(" ".join(args)):
             return True
         if b == "node" and ("-e" in args or "--eval" in args) and NODE_WRITES.search(" ".join(args)):
             return True
     return False
 
 
+def heredocs(cmd):
+    """(the line's text before the `<<`, the body) for each heredoc of cmd whose terminator is there (as heavy_guard.prep reads them)."""
+    lines, i = cmd.replace("\\\n", " ").split("\n"), 0
+    while i < len(lines):
+        last = i
+        for m in HEREDOC.finditer(lines[i]):
+            end = next((j for j in range(last + 1, len(lines)) if lines[j].strip() == m.group(2)), None)
+            if end is not None:
+                yield lines[i][:m.start()], "\n".join(lines[last + 1:end])
+                last = end
+        i = last + 1
+
+
+def stdin_program(before):
+    """`python`, `node` or `shell` when the command that ends `before` reads its program from stdin, else None."""
+    text, _ = extract(before)
+    try:
+        cmds = entries(text)
+    except ValueError:
+        cmds = loose(text)
+    cmds = [c for c in cmds if c not in ("(", ")")]
+    try:
+        w = strip(cmds[-1], True) if cmds else None
+    except ValueError:
+        return None
+    if not w:
+        return None
+    b, args, pos, i = base(w[0]), w[1:], [], 0
+    while i < len(args):
+        if args[i] in OPTION_VALUE:
+            i += 1
+        elif not args[i].startswith("-") or args[i] == "-":
+            pos.append(args[i])
+        i += 1
+    plain = [a for a in args if a[:2] != "--"]
+    if re.fullmatch(r"python[\d.]*", b):
+        return None if pos not in ([], ["-"]) or any(re.match(r"-[A-Za-z]*[cm]", a) for a in plain) else "python"
+    if b == "node":
+        return None if pos not in ([], ["-"]) or any(re.fullmatch(r"-[ep]{1,2}", a) for a in plain) \
+            or {"--eval", "--print"} & set(args) else "node"
+    if b in SHELLS:
+        return None if any(re.fullmatch(r"-[a-zA-Z]*c[a-zA-Z]*", a) for a in args) or (pos not in ([], ["-"]) and "-s" not in args) else "shell"
+    return None
+
+
+def scan(cmd, cwd):
+    """(force, write): whether cmd force-pushes, and whether it writes a file through the shell. A heredoc fed to
+    python or node is scanned with that language's write patterns, one fed to a shell as commands."""
+    force, write = any(force_push(w) for w, _ in walk(cmd, cwd, True)), writes(cmd, cwd)
+    for before, body in heredocs(cmd):
+        kind = stdin_program(before)
+        if kind == "python":
+            write = write or bool(PY_WRITES.search(body))
+        elif kind == "node":
+            write = write or bool(NODE_WRITES.search(body))
+        elif kind == "shell":
+            f, wr = scan(body, cwd)
+            force, write = force or f, write or wr
+    return force, write
+
+
 def judge(cmd, cwd):
     """The refusal reason for cmd, or None."""
-    if any(force_push(w) for w, _ in walk(cmd, cwd)):
+    force, write = scan(cmd, cwd)
+    if force:
         return FORCE
-    if writes(cmd, cwd) and level(cwd):
+    if write and level(cwd):
         return WRITE
     return None
 

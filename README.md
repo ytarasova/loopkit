@@ -204,26 +204,38 @@ parent session (empty or unset: none; L0 has none). A level with no session, or 
 `LOOPKIT_LEVEL` is unset, the goal's master plan says: `<plans_dir>/<date>-<slug>-master.md` (`plans_dir` from
 `.claude/loopkit.json`, default `docs/plans`), whose header, before its first `## `, holds `Level: L3. Parent: <session>.`
 (L0's `Parent: none (L0 reports to the owner).` means no parent). The slug is the branch's last segment on a
-`state/<slug>` branch, else `LOOPKIT_SESSION`. No single master plan for the slug, or no header line: no level.
+`state/<slug>` branch, else `LOOPKIT_SESSION`. No single master plan for the slug, or no header line: no level. The
+master-plan route with no `LOOPKIT_SESSION` gives an empty session, and that still counts as a level: shell writes are
+refused. A `Parent:` of `none` or `none (...)` is no parent; a real parent named `nonesuch` is kept. The two `git` calls
+the level makes (`rev-parse --show-toplevel`, `symbolic-ref`) have a 10 s timeout; a timeout is no level.
 
 **Force-push, in every session and subagent (no level needed).** Refused: `git push` with `--force`, `-f` (also in
-`-fu`), `--force-with-lease` (with or without `=value`), `--force-if-includes`, or a refspec starting with `+`
-(`+HEAD:x`, `origin +main`). The reason: `never force-push without Yana: push a new branch instead, or ask`. Allowed:
+`-fu`), `--force-with-lease` (with or without `=value`), `--force-if-includes`, `--mirror`, any abbreviation of a long
+option (`--mir`), or a refspec starting with `+` (`+HEAD:x`, `origin +main`). The reason: `never force-push without Yana: push a new branch instead, or ask`. Allowed:
 `git push`, `git push -u origin new-branch`, `git push origin v1.2.3`, `git push --tags`,
 `git push origin HEAD:refs/heads/x`, `--dry-run`, and `git push origin :old` (a delete, not a force).
 
 **Shell writes, in a level session only (L0 to L3).** Refused: `sed -i` and `sed --in-place`, `perl -i`, a `>` or `>>`
 redirection into a file (`cat > f <<EOF` too), `tee` with a file, and `python -c`, `python3 -c` or `node -e` code that
-writes a file (`open(..., 'w'|'a'|'x')`, `write_text(`, `write_bytes(`, `writeFile`, `appendFile`, `createWriteStream`).
-Files change through the Read, Edit and Write tools. Allowed: `/dev/null`, `/dev/stderr`, `/dev/stdout` and fd dups
-(`2>&1`); `tee /dev/null`; a heredoc that feeds a program (`git commit -F - <<'EOF'`); text in quotes or in a heredoc
-body (`--body "a > b"`); and a program's own output file (`pytest --junitxml=r.xml`, a tool's `-o`). With no level, a
-shell write is allowed. When one command breaks both rules, the force-push reason is given.
+writes a file (`open(..., 'w'|'a'|'x')`, `write_text(`, `write_bytes(`, `writeFile`, `appendFile`, `createWriteStream`;
+`python3 -Bc` too). Files change through the Read, Edit and Write tools. Allowed: `/dev/null`, `/dev/stderr`,
+`/dev/stdout`, `/dev/tty`, `/dev/fd/N` and fd dups (`2>&1`); arithmetic (`(( n > 0 ))`, `$(( 3 > 2 ))`); `tee /dev/null`;
+a heredoc that feeds a program (`git commit -F - <<'EOF'`); text in quotes or in a heredoc body (`--body "a > b"`); and
+a program's own output file (`pytest --junitxml=r.xml`, a tool's `-o`). With no level, a shell write is allowed. When
+one command breaks both rules, the force-push reason is given.
 
-Not caught: a write built inside a script file, `eval`, `source`, `sudo` or `xargs` in front of a command, a command run
-as `heavy <who> ...` (the reader treats it as the lock's own), a `>` inside `[[ a > b ]]` is read as a redirection, and
-a `$( )` inside an unquoted heredoc body. Any error inside the hook allows the command (one line on stderr); it writes
-nothing. Tests: `python3 -m unittest tests/test_shell_guard.py tests/test_level.py`.
+**What a wrapper or a heredoc hides nothing from.** `heavy <who> <command>` and `loopkit heavy <who> <command>` are read
+as the command they wrap (`heavy w git push -f` is refused; `heavy status` is nothing). A heredoc fed to `python` or
+`python3` is scanned with the python write patterns, one fed to `node` with the node patterns, and one fed to `bash`,
+`sh` or `zsh` is read as commands: force-push applies at any level, a shell write at a level. A heredoc that is only data
+(`git commit -F - <<'EOF'`, `python3 script.py <<'EOF'`, `python3 - <<'EOF'` with `print(1)`) passes.
+
+Not caught: a write built inside a script file, `eval`, `source`, `sudo` or `xargs` in front of a command,
+`git submodule foreach git push -f`, `git -c alias.p='push --force' p`, `caffeinate git push -f`, `gh repo sync --force`,
+a `>` inside `[[ a > b ]]` is read as a redirection, a `$( )` inside an unquoted heredoc body, and a heredoc inside
+`bash -c '...'` or `$( )`. Any error inside the hook allows the command (one line on stderr). It writes nothing, not even
+a `.pyc`: it sets `sys.dont_write_bytecode` before it imports the reader. Tests:
+`python3 -m unittest tests/test_shell_guard.py tests/test_level.py`.
 
 ### Repo skills win
 

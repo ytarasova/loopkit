@@ -6,11 +6,16 @@ The owner's ask: a session never force-pushes, and a level session never changes
 
 - `hooks/shell_guard.py`, a second PreToolUse hook on Bash (Python 3.10+, stdlib only, reading commands with the heavy
   guard's reader). Force-push, in every session and subagent: `git push` with `--force`, `-f` (also in `-fu`),
-  `--force-with-lease[=..]`, `--force-if-includes` or a `+refspec` is refused with "never force-push without Yana: push a
-  new branch instead, or ask". Shell writes, in a level session only: `sed -i`, `perl -i`, a `>` or `>>` into a file,
-  `tee FILE`, and `python -c` or `node -e` code that writes a file are refused (`/dev/null`, `/dev/stderr`,
-  `/dev/stdout`, fd dups, quoted text, heredoc bodies and a program's own `-o` file pass). With no level, shell writes
-  are allowed. When both hit, the force-push reason is given. Any internal error allows the command.
+  `--force-with-lease[=..]`, `--force-if-includes`, `--mirror` (or an abbreviation, `--mir`) or a `+refspec` is refused
+  with "never force-push without Yana: push a new branch instead, or ask". Shell writes, in a level session only:
+  `sed -i`, `perl -i`, a `>` or `>>` into a file, `tee FILE`, and `python -c` (also `-Bc`) or `node -e` code that writes
+  a file are refused (`/dev/null`, `/dev/stderr`, `/dev/stdout`, `/dev/tty`, `/dev/fd/N`, fd dups, arithmetic such as
+  `(( n > 0 ))`, quoted text, heredoc bodies and a program's own `-o` file pass). With no level, shell writes are
+  allowed. When both hit, the force-push reason is given. Any internal error allows the command. A command wrapped in
+  `heavy <who>` or `loopkit heavy <who>` is read as the command it wraps. A heredoc fed to python or node is scanned with
+  that language's write patterns; one fed to bash, sh or zsh is read as commands. The hook writes no `.pyc`.
+- `hooks/heavy_guard.py`: the shared reader's `strip` and `walk` take `into_heavy` (default off, so the heavy guard reads
+  exactly what it did); the shell guard passes it on.
 - `hooks/level.py`: the level from `LOOPKIT_LEVEL` with `LOOPKIT_SESSION` (and `LOOPKIT_PARENT`), and, only when
   `LOOPKIT_LEVEL` is unset, from the header of the goal's master plan (`Level: L3. Parent: <session>.`), found by the
   `state/<slug>` branch or by `LOOPKIT_SESSION`.

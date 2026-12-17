@@ -8,11 +8,15 @@ level(cwd) is {"level", "session", "parent"} or None (no level). Reads nothing b
           No single master plan, or no header match, is no level.
 """
 
-import os
-import re
-import subprocess
 import sys
 
+sys.dont_write_bytecode = True  # before the imports below: a hook writes no file, not even a .pyc (config's included)
+
+import os  # noqa: E402
+import re  # noqa: E402
+import subprocess  # noqa: E402
+
+GIT_SECONDS = 10  # a hung git must not hang the session; the timeout is no level
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "skills", "write-goal", "scripts"))
 HEADER = re.compile(r"^Level: (L[0-3])\. Parent: (.+?)\.?$", re.M)
 
@@ -21,9 +25,12 @@ def from_plan(cwd, session):
     try:
         os.chdir(cwd)
         import config  # the kit's own loader: plans_dir from .claude/loopkit.json, default docs/plans
-        config.to_top()
+        # config.to_top() runs git with no timeout; this is the same step with one (it is the top, or no level)
+        top = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True,
+                             timeout=GIT_SECONDS).stdout.strip()
+        os.chdir(top or ".")
         branch = subprocess.run(["git", "symbolic-ref", "--short", "-q", "HEAD"], capture_output=True, text=True,
-                                timeout=10).stdout.strip()
+                                timeout=GIT_SECONDS).stdout.strip()
         slug = branch.rsplit("/", 1)[-1] if branch.startswith("state/") else session
         if not slug:
             return None
@@ -34,7 +41,8 @@ def from_plan(cwd, session):
     m = HEADER.search(head)
     if not m:
         return None
-    return {"level": m.group(1), "session": session, "parent": "" if m.group(2).startswith("none") else m.group(2)}
+    parent = m.group(2)
+    return {"level": m.group(1), "session": session, "parent": "" if parent == "none" or parent.startswith("none ") else parent}
 
 
 def level(cwd):

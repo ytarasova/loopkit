@@ -7,6 +7,7 @@ tests/fixtures/heavy-checks.txt.
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -17,6 +18,11 @@ FIXTURE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "
 HOME = tempfile.mkdtemp()  # git reads no real config: a temp HOME, no global or system config
 GITENV = {**{k: v for k, v in os.environ.items() if not k.startswith("GIT_")}, "HOME": HOME,
           "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1"}
+
+
+def tearDownModule():
+    if os.path.dirname(HOME) == tempfile.gettempdir():  # the folder this file made, never anything else
+        shutil.rmtree(HOME, ignore_errors=True)
 
 
 def git(*args, cwd):

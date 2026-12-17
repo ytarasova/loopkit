@@ -6,6 +6,7 @@ Everything is synthetic: temp repos with a master plan, git reading no real conf
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -15,6 +16,11 @@ HOOKS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hooks")
 HOME = tempfile.mkdtemp()
 GITENV = {**{k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "LOOPKIT_"))}, "HOME": HOME,
           "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1"}
+
+
+def tearDownModule():
+    if os.path.dirname(HOME) == tempfile.gettempdir():  # the folder this file made, never anything else
+        shutil.rmtree(HOME, ignore_errors=True)
 READ = "import json, sys; sys.path.insert(0, sys.argv[1]); import level; print(json.dumps(level.level(sys.argv[2])))"
 
 
@@ -103,6 +109,34 @@ class Level(unittest.TestCase):
         master(self.repo, "foo", "Level: L0. Parent: none (L0 reports to the owner).")
         got = self.read()
         self.assertEqual((got["level"], got["parent"]), ("L0", ""))
+
+    def test_only_none_means_no_parent(self):
+        git("checkout", "-q", "-b", "state/foo", cwd=self.repo)
+        for header, parent in (("Level: L3. Parent: none.", ""), ("Level: L3. Parent: none (reports to the owner).", ""),
+                               ("Level: L3. Parent: nonesuch.", "nonesuch"), ("Level: L3. Parent: none-left.", "none-left"),
+                               ("Level: L3. Parent: lead.", "lead")):
+            master(self.repo, "foo", header)
+            self.assertEqual(self.read()["parent"], parent, header)
+
+    def test_a_plan_with_no_session_still_counts_as_a_level(self):
+        git("checkout", "-q", "-b", "state/foo", cwd=self.repo)
+        master(self.repo, "foo", "Level: L3. Parent: lead.")
+        self.assertEqual(self.read(), {"level": "L3", "session": "", "parent": "lead"})
+
+    def test_a_hung_git_is_no_level_not_a_hang(self):
+        fake = tempfile.mkdtemp()
+        try:
+            git_path = os.path.join(fake, "git")
+            with open(git_path, "w", encoding="utf-8") as f:
+                f.write("#!/bin/sh\nsleep 60\n")
+            os.chmod(git_path, 0o755)
+            code = READ.replace("import level;", "import level; level.GIT_SECONDS = 1;")
+            p = subprocess.run([sys.executable, "-c", code, HOOKS, self.repo], capture_output=True, text=True, cwd=self.repo,
+                               env={**GITENV, "PATH": fake + os.pathsep + os.environ["PATH"], "LOOPKIT_SESSION": "foo"},
+                               timeout=30)
+            self.assertEqual((p.returncode, p.stdout.strip()), (0, "null"), p.stderr)
+        finally:
+            shutil.rmtree(fake, ignore_errors=True)
 
     def test_header_only_before_the_first_section(self):
         git("checkout", "-q", "-b", "state/foo", cwd=self.repo)

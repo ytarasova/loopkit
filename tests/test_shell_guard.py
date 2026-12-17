@@ -7,6 +7,7 @@ needs one (LOOPKIT_LEVEL with LOOPKIT_SESSION, or a master plan).
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -18,8 +19,14 @@ GITENV = {**{k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "L
           "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1"}
 FORCE = "never force-push without Yana: push a new branch instead, or ask"
 WRITE = ("loopkit: files change through the Read, Edit and Write tools, never the shell (the owner: \"this is SOP! not a "
-         "one off ask\"). A program's own output file (a test report, a build artifact, a tool's -o) is fine.")
+         "one off ask\"). `cmd > file` is a shell write: use the program's own output flag. A program's own output file "
+         "(a test report, a build artifact, a tool's -o) is fine.")
 LEVEL = {"LOOPKIT_LEVEL": "L3", "LOOPKIT_SESSION": "x"}
+
+
+def tearDownModule():
+    if os.path.dirname(HOME) == tempfile.gettempdir():  # the folder this file made, never anything else
+        shutil.rmtree(HOME, ignore_errors=True)
 
 
 class Guard(unittest.TestCase):
@@ -141,6 +148,111 @@ class Guard(unittest.TestCase):
                   "cat <<EOF\nx > f\nEOF", "diff <(ls) <(ls)", "echo x > >(cat)", "grep -r 'a > b' .", "echo x |& cat",
                   "cmd 2>&1 | head", "cmd >&-", "echo done"):
             self.allowed(c, LEVEL)
+
+    def test_mirror_push_refused_like_force(self):
+        for c in ("git push --mirror", "git push --mirror origin", "git push --mir", "git push --mi origin",
+                  "git push --m", "git push origin --mirror", "git push --forc", "git -C x push --mirror"):
+            self.assertEqual(self.refused(c), FORCE, c)
+        for c in ("git push --mirrors-are-bad-but-this-is-no-option-of-git x", "git commit -m 'git push --mirror'",
+                  "git push origin -- --mirror", "git push --dry-run origin main"):
+            self.allowed(c)
+
+    def test_commands_wrapped_in_heavy_are_read(self):
+        for c in ("heavy w git push -f", "heavy w bash -c 'git push -f'", "loopkit heavy w git push -f",
+                  "/usr/local/bin/heavy w git push --mirror", "heavy w env A=1 git push -f", "heavy w nice git push -f",
+                  "echo a && heavy w git push origin +main", "echo $(heavy w git push -f)"):
+            self.assertEqual(self.refused(c), FORCE, c)
+        self.assertEqual(self.refused("heavy w sed -i s/a/b/ f", LEVEL), WRITE)
+        self.assertEqual(self.refused("loopkit heavy w tee out.txt", LEVEL), WRITE)
+        self.assertEqual(self.refused("heavy w bash -c 'echo x > f'", LEVEL), WRITE)
+        self.allowed("heavy w sed -i s/a/b/ f")  # no level
+        for c in ("heavy status", "loopkit heavy status", "heavy w git push", "heavy w pytest --junitxml=r.xml",
+                  "heavy status git push -f", "heavy", "heavy w"):
+            self.allowed(c, LEVEL)
+
+    def test_the_readers_flag_leaves_heavy_guard_as_it_was(self):
+        sys.dont_write_bytecode = True
+        sys.path.insert(0, os.path.dirname(GUARD))
+        import heavy_guard
+        for c, inside in (("heavy w git push -f", [["git", "push", "-f"]]),
+                          ("loopkit heavy w git push -f", [["git", "push", "-f"]]),
+                          ("heavy w bash -c 'git push -f'", [["git", "push", "-f"]]),
+                          ("heavy status", []), ("loopkit heavy status", []), ("heavy w", [])):
+            self.assertEqual([w for w, _ in heavy_guard.walk(c, "/")], [], c)  # the default: the lock's own, never read
+            self.assertEqual([w for w, _ in heavy_guard.walk(c, "/", into_heavy=True)], inside, c)
+
+    def test_a_heredoc_fed_to_an_interpreter_is_its_program(self):
+        py = "python3 - <<'EOF'\nopen('f','w').write('x')\nEOF"
+        self.assertEqual(self.refused(py, LEVEL), WRITE)
+        self.assertEqual(self.refused("python <<EOF\nimport pathlib\npathlib.Path('f').write_text('x')\nEOF", LEVEL), WRITE)
+        self.assertEqual(self.refused("env A=1 python3.12 - <<'EOF'\nopen('f','a')\nEOF", LEVEL), WRITE)
+        self.assertEqual(self.refused("node <<'EOF'\nrequire('fs').writeFileSync('f','x')\nEOF", LEVEL), WRITE)
+        self.assertEqual(self.refused("node - <<'EOF'\nfs.appendFile('f','x',cb)\nEOF", LEVEL), WRITE)
+        self.assertEqual(self.refused("bash <<EOF\necho x > f\nEOF", LEVEL), WRITE)
+        self.assertEqual(self.refused("sh -s <<EOF\nsed -i s/a/b/ f\nEOF", LEVEL), WRITE)
+        self.allowed(py)  # no level
+        self.allowed("node <<'EOF'\nrequire('fs').writeFileSync('f','x')\nEOF")
+
+    def test_a_heredoc_fed_to_a_shell_is_commands(self):
+        for c in ("bash <<EOF\ngit push -f\nEOF", "sh <<'EOF'\ngit push --force origin x\nEOF", "zsh - <<EOF\ngit push -f\nEOF",
+                  "bash <<EOF\ncd /tmp\ngit push origin +main\nEOF", "bash <<EOF\nbash -c 'git push -f'\nEOF",
+                  "bash <<EOF\nheavy w git push -f\nEOF", "bash <<EOF\ngit push --mirror\nEOF"):
+            self.assertEqual(self.refused(c), FORCE, c)  # no level
+
+    def test_a_heredoc_that_is_data_stays_allowed(self):
+        for c in ("git commit -F - <<'EOF'\nopen('f','w') and git push -f and echo x > f\nEOF",
+                  "python3 - <<'EOF'\nprint(1)\nEOF", "node <<'EOF'\nconsole.log(1)\nEOF",
+                  "bash <<EOF\necho hi\nEOF", "python3 - <<'EOF'\nopen('f','r').read()\nEOF",
+                  "python3 script.py <<'EOF'\nopen('f','w')\nEOF",  # the body is its stdin data, not its program
+                  "python3 -c 'print(1)' <<'EOF'\nopen('f','w')\nEOF", "node app.js <<'EOF'\nfs.writeFileSync('f')\nEOF",
+                  "bash script.sh <<EOF\ngit push -f\nEOF", "bash -c 'cat' <<EOF\ngit push -f\nEOF",
+                  "cat <<'EOF'\nopen('f','w')\nEOF", "tee /dev/null <<'EOF'\nopen('f','w')\nEOF"):
+            self.allowed(c, LEVEL)
+
+    def test_arithmetic_is_not_a_redirect(self):
+        for c in ("(( n > 0 )) && echo y", "echo $(( 3 > 2 ))", "if (( a >= b )); then echo y; fi", "x=$((a>b))",
+                  "echo $(( (1+2) > 2 ))", "echo \"$(( 3 > 2 ))\"", "((n>0)) || echo no", "(( i++ < 5 ))"):
+            self.allowed(c, LEVEL)
+        for c in ("(( n > 0 )) && echo y > f", "echo $(( 3 > 2 )) > f", "((echo x > f))", "echo $((echo x > f))",
+                  "(( a > b; echo x > f ))", "echo $(( 3 > 2 )); echo x > f"):
+            self.assertEqual(self.refused(c, LEVEL), WRITE, c)
+
+    def test_devices_that_are_not_files(self):
+        for c in ("echo x > /dev/tty", "echo x >/dev/fd/3", "echo x 2> /dev/fd/2", "echo x | tee /dev/tty",
+                  "echo x > '/dev/tty'", "echo x >> /dev/fd/9"):
+            self.allowed(c, LEVEL)
+        for c in ("echo x > /dev/ttyS0", "echo x > /dev/fd/a", "echo x > /dev/fdx", "echo x | tee /dev/tty f"):
+            self.assertEqual(self.refused(c, LEVEL), WRITE, c)
+
+    def test_python_c_inside_a_flag_cluster(self):
+        for c in ("python3 -Bc \"open('f','w')\"", "python -Ec \"open('f','a')\"", "python3 -uBc \"open('f','x')\"",
+                  "python3 -c \"open('f','w')\""):
+            self.assertEqual(self.refused(c, LEVEL), WRITE, c)
+        for c in ("python3 -Bc \"open('f','r')\"", "python3 -B script.py"):
+            self.allowed(c, LEVEL)
+
+    def test_the_reason_names_the_redirect_and_the_output_flag(self):
+        self.assertIn("`cmd > file` is a shell write: use the program's own output flag", self.refused("echo x > f", LEVEL))
+
+    def test_no_pyc_is_written(self):
+        root = os.path.join(os.path.dirname(GUARD), "..")
+        with tempfile.TemporaryDirectory() as d, tempfile.TemporaryDirectory() as r:
+            d, r = os.path.realpath(d), os.path.realpath(r)  # d: a copy of the plugin; r: a repo whose master plan gives the level
+            ignore = shutil.ignore_patterns("__pycache__")
+            shutil.copytree(os.path.join(root, "hooks"), os.path.join(d, "hooks"), ignore=ignore)
+            shutil.copytree(os.path.join(root, "skills", "write-goal", "scripts"),
+                            os.path.join(d, "skills", "write-goal", "scripts"), ignore=ignore)
+            subprocess.run(["git", "init", "-q", "-b", "state/foo", r], check=True, capture_output=True, env=GITENV)
+            os.makedirs(os.path.join(r, "docs", "plans"))
+            with open(os.path.join(r, "docs", "plans", "2026-12-01-foo-master.md"), "w", encoding="utf-8") as f:
+                f.write("# T\n\nLevel: L2. Parent: lead.\n\n## Asks\n")
+            for cmd in ("git push -f", "echo x > f"):  # the second reads the master plan, which imports config
+                data = {"tool_name": "Bash", "tool_input": {"command": cmd}, "cwd": r}
+                p = subprocess.run([sys.executable, os.path.join(d, "hooks", "shell_guard.py")], input=json.dumps(data),
+                                   capture_output=True, text=True, env=GITENV, timeout=30)
+                self.assertTrue(p.stdout, p.stderr)
+            found = [os.path.join(a, n) for a, ns, _ in os.walk(d) for n in ns if n == "__pycache__"]
+            self.assertEqual(found, [])
 
     def test_a_parse_error_hides_nothing(self):
         self.assertEqual(self.refused("git push -f; echo don't"), FORCE)
