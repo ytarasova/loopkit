@@ -198,6 +198,7 @@ def check(goal: str, master: str, prog: str, cfg: dict, evidence: str = "") -> t
     sizing = check_pr.owner_rules(master, check_pr.SIZING)  # and one started before 0.14.6 on those
     levels = check_pr.owner_rules(master, check_pr.LEVELS)  # and one started before the levels release on those
     reports = check_pr.owner_rules(master, check_pr.REPORTS)  # and one started before report lines on those
+    close = check_pr.owner_rules(master, check_pr.CLOSE)  # and one started before the close check on those
     if master and not owner:
         warns.append('the master plan has no "Kit: <version>" line, so this goal started before kit 0.14: '
                      "the Owner read and the watch are not checked")
@@ -521,6 +522,10 @@ def check(goal: str, master: str, prog: str, cfg: dict, evidence: str = "") -> t
                 return body
 
             ticked = re.findall(r"^- \[[xX]\] ([^\n]*)", steps, re.M)
+            reported = section_of(psecs, "Reports")
+            if close:  # a live or signal line with "none:" and no reason fails like progress.py's --none refusal
+                fails.extend(f'{k} merged: #{n} has "none" with no reason: say why.'
+                             for k, n in re.findall(r"^- [\d: -]+ UTC: (live|signal) merged: #(\d+) none:[ \t]*$", reported, re.M))
             for line in ticked:
                 if re.match(r"(G\d+|Baselines)\b", line):
                     continue
@@ -528,6 +533,22 @@ def check(goal: str, master: str, prog: str, cfg: dict, evidence: str = "") -> t
                 if not step:
                     fails.append(f'ticked step is not "Plan N step M", so its evidence cannot be checked: {line[:60]}')
                     continue
+                if close:  # the step names its merge, and the merge has its live and signal lines
+                    at = f"Plan {step.group(1)} step {step.group(2)}"
+                    text = line.replace(f"({evidence}/{step.group(1)}.{step.group(2)}.md)", "")  # the evidence path is not a reason
+                    segs = re.split(r"\bmerged:", text)[1:]  # each "merged:" runs to the next one or the line end
+                    nones = [s.strip()[5:].strip() for s in segs if s.strip().startswith("none:")]
+                    nums = {int(n) for s in segs for n in re.findall(r"#(\d+)", re.match(r"\s*(?:#\d+(?:\s*(?:,|&|and)?\s*)?)*", s).group())}
+                    if any(not r for r in nones):
+                        fails.append(f'{at} has "merged: none" with no reason: say why nothing merged.')
+                    if not nones and not nums:
+                        fails.append(f'{at} names no merge: add "merged: #<n>" (or "merged: none: <reason>") to its line.')
+                    have = {(k, int(n)) for k, n in re.findall(r"^- [\d: -]+ UTC: (live|signal) merged: #(\d+)(?::| none:)", reported, re.M)}
+                    for n in sorted(nums):
+                        for kind, ask in (("live", f'run progress.py report live {n} "<where it runs>", or report live {n} --none "<why it is never live>"'),
+                                          ("signal", f'run progress.py report signal {n} "<the reading>", or report signal {n} --none "<why it has no signal>"')):
+                            if (kind, n) not in have:
+                                fails.append(f"{at} (merge #{n}) has no {kind} report: {ask}.")
                 path = f"{evidence}/{step.group(1)}.{step.group(2)}.md"
                 if f"({path})" not in line:
                     fails.append(f"ticked step does not name its evidence file ({path}): {line[:60]}")
