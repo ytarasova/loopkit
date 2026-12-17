@@ -149,7 +149,25 @@ refusal), P2, P3, then P5 after check-page.py.
 | #54 `loopkit heavy` (step 7 CLI) | b6bcee9 (main, 00:41 UTC) | CI on main at b6bcee9: success 00:42:56 UTC. Fresh clone of main: `heavy sig true` on a temp lock exits 0 and frees its slot; `heavy status` on the real base lists both slots and the script's queue (3 waiters, in order), read-only | read 00:44 UTC: green; reads the script's live slots and queue |
 | #57 loopkit 0.15.4 | 8d4ef84 (main, 00:51 UTC); tag v0.15.4, release published | CI on main at 8d4ef84: success 00:53:06 UTC. Sandbox install from GitHub (temp CLAUDE_CONFIG_DIR): loopkit 0.15.4, its cache holds `src/heavy.ts` with the queue | read 00:53 UTC: green; an install brings `loopkit heavy` |
 
+## Resumes after the 04:30 EST restart
+
+1. P1, the shell guard (branch kit/0.14-shell-guard, worktree kit/0.14-shell-guard, from e8a3332): `hooks/level.py`
+   (env first, then the master plan's `Level:` line), `hooks/shell_guard.py` (force-push refusal in every session;
+   shell-write refusal in level sessions). Sonnet builder started 02:55 EST, hard stop 04:05 with a plain push. After
+   the restart: read its pushed head and evidence, finish what is missing (new builder), open the PR, one fresh review,
+   bump to the next free number, merge, release, signal. Estimate: 1.5h after restart.
+2. P2 Linear guard (L0 exempt) and P3 code-edit and opus-dispatch guards, in parallel after P1 merges. Estimate: 1h each.
+3. P5 stale-page gate once kit-agent-levels' check-page.py is on main (call it, no second checker). Estimate: 1h.
+4. Finding to look at: main's test_heavy_guard.py errored once under load ~40 (45/45 on rerun), probably the hook's
+   git timeout; reproduce under heavy with a shrunken budget, never with load.
+
 ## Log
+
+- 2026-12-17 02:50 EST: loopkit 0.14.12 merged and released: the heavy-check lock with slots in the kit (#59 squash
+  e8a3332, tag v0.14.12 Latest, release/0.14 fast-forwarded). Evidence: three fresh reviews, the last CLEAN (its four
+  low nits fixed); CI green; 30 tests; mutation 11 of 15, four survivors in one-instruction windows. Signal from a fresh
+  clone of the tag on a temp lock with one slot: exit codes 0 and 7 pass through; `heavy status` lists the holder, then
+  the waiter in the queue, then the slot free. kit-agent-levels' #71 takes 0.14.13.
 
 - 2026-12-17 02:45 EST: loopkit 0.14.11 merged and released: the heavy guard (#66 squash f7ae0a5, tag v0.14.11
   Latest, release/0.14 fast-forwarded). Evidence: four fresh reviews, the last CLEAN; CI green (check-pr, kit-tests
