@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.14.50
 
 The privacy check's own speed test measures CPU time, not wall time, so it no longer fails on a busy CI runner.
 
