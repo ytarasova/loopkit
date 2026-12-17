@@ -46,7 +46,7 @@ loopkit work item (`levels-mod`, session kit-levels-mod, parent loopkit-orchestr
 | 4 L1 skill and sweep (PR #49) | merges after #53 | 10m |
 | 3 Hooks, shell file-write hook and model log (PR) | building; #53 | 1h 15m |
 | 7 `loopkit heavy` and its guard (PR) | CLI building; guard after 3 | 1h 30m |
-| 5 Status line counts (PR) | 3, #48 merged | 45m |
+| 5 Status line counts | moved to kit-agent-levels (draw.ts) | 0 |
 | 6 Sandbox check, finish | 5 | 1h |
 
 ## Steps
@@ -55,7 +55,7 @@ loopkit work item (`levels-mod`, session kit-levels-mod, parent loopkit-orchestr
 - [ ] Plan step 2: levels and loops. Model: sonnet.
 - [ ] Plan step 3: hooks and each subagent's model. Model: sonnet.
 - [ ] Plan step 4: L1 skill and the sweep. Model: sonnet.
-- [ ] Plan step 5: status line counts. Model: sonnet.
+- [ ] Plan step 5: status line counts. Moved to kit-agent-levels (its plan-3 parts edit draw.ts); step 6 checks them.
 - [ ] Plan step 6: sandbox. Model: sonnet.
 - [ ] Plan step 7: `loopkit heavy` and its guard. Model: sonnet.
 - [ ] G1 tests, G2 plugin, G3 review, G4 merged and live, G5 sandbox
@@ -123,3 +123,6 @@ loopkit work item (`levels-mod`, session kit-levels-mod, parent loopkit-orchestr
   (holds no call); the code-edit guard stays on `tool.call` for the file tools only (`classic.PreToolUse` has no
   `agent_id`). test:mod 61 pass, validate passed. Second `sed -i` slip by a sonnet builder (guards.ts), recorded in its
   evidence; the shell-write guard in this step refuses exactly that once a session declares a level.
+- 2026-12-17 00:09 UTC: kit-agent-levels' plan-3 parts add the status line counts to draw.ts (pages out of date,
+  decisions waiting, worktrees to clean up). Step 5 moved to it so draw.ts has one editor; parent told. Told it to put
+  its Bash page hook on `classic.PreToolUse`, not `tool.call`.
