@@ -100,7 +100,11 @@ The plan 3 design file is the base. Where this plan differs, this plan rules (ea
    slots, then the queue. The slot count is read at every poll, as the script does since 2026-12-17: `HEAVY_SLOTS`
    (the script's own override), else the shared file `<base>.slots` (3 on the owner's laptop), else
    `LOOPKIT_HEAVY_SLOTS`, else the repo setting, else 2; a missing or invalid source (not a whole number 1..999) falls
-   through. Ships in its own small PR with the next version.
+   through. Ships in its own small PR as 0.15.6, after kit-agent-levels' 0.15.5 (#58).
+   Release of the whole mod (the owner, 2026-12-17: loopkit installed once on her laptop the next morning, one restart
+   of all sessions): 0.15.7, cut after step 6 from main holding #53, #49, step 3 and step 7's guard (kit-agent-levels'
+   F6 rides in it if merged first, else 0.15.8); its PR body lists each merge's go-live and signal; tagged by
+   2026-12-17 06:00 UTC. Step 6 runs the never-installed laptop path and sends the verified commands.
    Follow-up F-heavy-1 (not in this goal; the reference script shares it, the parent tells main): a ticket left by a
    waiter killed with SIGKILL counts as live when its pid is reused, as after a reboot, and each such ticket holds one
    place in the queue. Fix in both tools: a ticket whose epoch is older than the boot time (`sysctl kern.boottime`,

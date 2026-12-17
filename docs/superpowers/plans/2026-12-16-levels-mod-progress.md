@@ -17,6 +17,9 @@ loopkit work item (`levels-mod`, session kit-levels-mod, parent loopkit-orchestr
 - loopkit checks (`bun run typecheck`, `bun run check`, `bun test`, `bun run test:mod`) run directly, without `heavy`
   (chief-of-agents, 2026-12-16 ~23:50 UTC); `heavy <who> <command...>` is for Ark's heavy checks only. Every subagent
   prompt says so.
+- Until 2026-12-17 02:00 UTC (21:00 ET): no `mise install` or anything that triggers it (the laptop's unauthenticated
+  GitHub API limit is at 0); bun from PATH, else `PATH=~/.local/share/mise/installs/bun/1.4.4/bin:$PATH`. In every
+  brief that runs checks (chief-of-agents, 01:18 UTC).
 - Every agent session starts through `ade new` (ADE_AGENT runs `claude --dangerously-skip-permissions`); never another
   way.
 - This session writes no code: builds on sonnet (haiku when mechanical), opus orchestrates, designs and reviews.
@@ -182,3 +185,9 @@ loopkit work item (`levels-mod`, session kit-levels-mod, parent loopkit-orchestr
   between sessions at the cap, `turn.complete.durationMs` unconfirmed (mod API types not on disk; root typecheck skips
   mod/), stale evidence counts, test titles, DST note. Sent to the sonnet builder. kit-agent-levels told: its host.ts
   should read the stored level via `levelOf` after #53 (follow-up, its file).
+- 2026-12-17 01:18 UTC: new target from the owner (via the parent): loopkit installed once on the laptop tomorrow
+  morning, one restart of all sessions, after the mod is finished. The whole mod ships as 0.15.7 after step 6 (0.15.6
+  stays the slot-count release after #58's 0.15.5), tagged by 06:00 UTC. Step 6 runs the never-installed laptop path
+  (marketplace add, plugin install, CLI on PATH via a clone and `bun link`) and sends the verified commands. Answered
+  what the mod does in repos with no blueprint: levels hooks key on the session's level, not the repo; the heavy guard
+  is silent with no blueprint naming checks. Rule: no `mise install` until 02:00 UTC; passed to both builders.
