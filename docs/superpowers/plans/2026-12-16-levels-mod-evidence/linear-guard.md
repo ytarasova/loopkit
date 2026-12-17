@@ -8,13 +8,13 @@ allowed, exit 0.
 
 ```
 $ echo '{"tool_name":"mcp__claude_ai_Linear__save_issue","tool_input":{},"cwd":"/tmp"}' | LOOPKIT_LEVEL=L3 LOOPKIT_SESSION=x python3 hooks/linear_guard.py
-{"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": "loopkit: issue-tracker writes go to the L0 (session chief-of-staff) first. The owner: \"tell chief-of-agents to coordinate with you on linear changes!\" Send it: ade send chief-of-staff \"linear: <what, which issue, why, source link>\". Nothing was written."}}
+{"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": "loopkit: issue-tracker writes go to the L0 (session chief-of-staff) first. Send it: ade send chief-of-staff \"linear: <what, which issue, why, source link>\". Nothing was written."}}
 [exit 0]
 $ echo '{"tool_name":"mcp__linear__create_comment","tool_input":{},"cwd":"/tmp"}' | LOOPKIT_LEVEL=L2 LOOPKIT_SESSION=x python3 hooks/linear_guard.py
-{"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": "loopkit: issue-tracker writes go to the L0 (session chief-of-staff) first. The owner: \"tell chief-of-agents to coordinate with you on linear changes!\" Send it: ade send chief-of-staff \"linear: <what, which issue, why, source link>\". Nothing was written."}}
+{"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": "loopkit: issue-tracker writes go to the L0 (session chief-of-staff) first. Send it: ade send chief-of-staff \"linear: <what, which issue, why, source link>\". Nothing was written."}}
 [exit 0]
 $ echo '{"tool_name":"mcp__linear__create_comment","tool_input":{},"cwd":"/tmp"}' | LOOPKIT_LEVEL=L1 LOOPKIT_SESSION=x python3 hooks/linear_guard.py
-{"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": "loopkit: issue-tracker writes go to the L0 (session chief-of-staff) first. The owner: \"tell chief-of-agents to coordinate with you on linear changes!\" Send it: ade send chief-of-staff \"linear: <what, which issue, why, source link>\". Nothing was written."}}
+{"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": "loopkit: issue-tracker writes go to the L0 (session chief-of-staff) first. Send it: ade send chief-of-staff \"linear: <what, which issue, why, source link>\". Nothing was written."}}
 [exit 0]
 ```
 
@@ -58,8 +58,10 @@ $ echo '{"tool_name":"mcp__LINEAR__x","tool_input":{},"cwd":"/tmp"}' | python3 h
 [exit 0]
 ```
 
-The tests hold fixed lists of the Linear MCP server's tool names (27 writes, 26 reads), asserted one by one. The list is
-the one from the review plus the server's usual read tools; `~/.claude.json` held no Linear tool names to collect.
+The tests hold fixed lists of the names seen on the linear-server MCP on this laptop (40 writes, 41 reads), asserted one
+by one. The read words are get, list, search, whoami and extract: `query`, `fetch`, `read` and `find` are refused. A hook
+whose `level.py` fails to import allows the call with one stderr line (a test runs a copy of the hook beside a `level.py`
+that raises).
 
 ## Mutation on the allowlist: 4 of 4 killed
 

@@ -4,8 +4,8 @@ alike) a tracker write goes to the L0 first: it is refused (exit 0 + a deny JSON
 level (see level.py), are untouched; so are reads (get, list, search).
 
 A Linear tool is any whose name holds "linear" (case ignored). It is a read, and passes, only when the first word of the
-part after the last `__` (camelCase and non-alphanumerics split, lowercased) is get, list, search, whoami, extract, fetch,
-read, find or query. Every other Linear tool is a write and is refused: a list of reads cannot miss a new write verb
+part after the last `__` (camelCase and non-alphanumerics split, lowercased) is get, list, search, whoami or extract.
+Every other Linear tool is a write and is refused: a list of reads cannot miss a new write verb
 (share_issue, merge_diff, mark_notification, ...), and a verb in the server's prefix does not matter.
 Any internal error is allowed (exit 0, one line on stderr). Never writes a file (no .pyc either).
 """
@@ -19,11 +19,10 @@ import os  # noqa: E402
 import re  # noqa: E402
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from level import level  # noqa: E402
 
-READS = {"get", "list", "search", "whoami", "extract", "fetch", "read", "find", "query"}
-DENY = ("loopkit: issue-tracker writes go to the L0 (session chief-of-staff) first. The owner: \"tell chief-of-agents to coordinate with you on "
-        "linear changes!\" Send it: ade send chief-of-staff \"linear: <what, which issue, why, source link>\". "
+READS = {"get", "list", "search", "whoami", "extract"}
+DENY = ("loopkit: issue-tracker writes go to the L0 (session chief-of-staff) first. "
+        "Send it: ade send chief-of-staff \"linear: <what, which issue, why, source link>\". "
         "Nothing was written.")
 
 
@@ -37,6 +36,7 @@ def tracker_write(tool):
 
 def main():
     try:
+        from level import level  # inside the try: an import error allows the call, with one stderr line
         data = json.load(sys.stdin)
         deny = tracker_write(data["tool_name"]) and (lv := level(data.get("cwd") or os.getcwd())) and lv["level"] != "L0"
     except Exception as e:  # fail open

@@ -17,23 +17,28 @@ GUARD = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hooks", 
 HOME = tempfile.mkdtemp()
 GITENV = {**{k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "LOOPKIT_"))}, "HOME": HOME,
           "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1"}
-DENY = ("loopkit: issue-tracker writes go to the L0 (session chief-of-staff) first. The owner: \"tell chief-of-agents to coordinate with you on "
-        "linear changes!\" Send it: ade send chief-of-staff \"linear: <what, which issue, why, source link>\". "
+DENY = ("loopkit: issue-tracker writes go to the L0 (session chief-of-staff) first. "
+        "Send it: ade send chief-of-staff \"linear: <what, which issue, why, source link>\". "
         "Nothing was written.")
 WRITES = ("mcp__claude_ai_Linear__save_issue", "mcp__linear__create_comment")
-# Tool names of the Linear MCP server (public API names). Fixed lists: a new write verb must not slip through.
+# Names seen on the linear-server MCP on the owner's laptop (public API names). Fixed lists: a new write verb must not slip through.
 REAL_WRITES = tuple("mcp__linear-server__" + n for n in (
-    "save_issue", "save_comment", "save_project", "save_document", "save_milestone", "save_initiative", "save_status_update",
-    "delete_comment", "delete_attachment", "create_attachment", "create_issue_label", "create_project_label",
-    "share_issue", "unshare_issue", "share_document", "unshare_document", "merge_diff", "submit_diff_review",
-    "resolve_diff_thread", "request_linear_review", "retire_issue_label", "retire_project_label",
-    "restore_issue_label", "restore_project_label", "mark_notification", "prepare_attachment_upload",
-    "prepare_file_upload"))
+    "create_attachment", "create_attachment_from_upload", "create_issue_label", "delete_attachment", "delete_comment",
+    "delete_diff_comment", "delete_home_resource", "delete_review_criterion", "delete_status_update", "mark_notification",
+    "merge_diff", "prepare_attachment_upload", "prepare_file_upload", "request_linear_review", "resolve_diff_thread",
+    "restore_issue_label", "restore_project_label", "retire_issue_label", "retire_project_label", "save_comment",
+    "save_diff_comment", "save_document", "save_home_pin", "save_home_section", "save_issue", "save_issue_label",
+    "save_milestone", "save_project", "save_project_label", "save_release", "save_release_note", "save_review_criterion",
+    "save_status_update", "share_document", "share_issue", "submit_diff_review", "unshare_document", "unshare_issue",
+    "update_diff", "update_diff_finding"))
 REAL_READS = tuple("mcp__linear-server__" + n for n in (
-    "list_issues", "get_issue", "list_comments", "list_projects", "get_project", "list_teams", "get_team", "list_users",
-    "get_user", "list_issue_statuses", "get_issue_status", "list_issue_labels", "list_project_labels", "list_cycles",
-    "list_documents", "get_document", "search_documentation", "list_milestones", "get_milestone", "get_attachment",
-    "extract_images", "list_initiatives", "get_initiative", "list_status_updates", "get_status_update", "whoami"))
+    "extract_images", "get_agent_skill", "get_attachment", "get_diff", "get_diff_threads", "get_document", "get_issue",
+    "get_issue_status", "get_milestone", "get_notifications", "get_project", "get_release", "get_release_note",
+    "get_status_updates", "get_team", "get_template", "get_triage_responsibility", "get_user", "get_workspace",
+    "list_agent_skills", "list_comments", "list_custom_views", "list_cycles", "list_diffs", "list_documents",
+    "list_home_resources", "list_issue_labels", "list_issue_statuses", "list_issues", "list_milestones",
+    "list_project_labels", "list_projects", "list_release_notes", "list_release_pipelines", "list_releases",
+    "list_review_criteria", "list_teams", "list_templates", "list_users", "search_documentation", "whoami"))
 
 
 def tearDownModule():
@@ -128,6 +133,27 @@ class Guard(unittest.TestCase):
             with open(plan, "w", encoding="utf-8") as f:
                 f.write("# T\n\nLevel: L0. Parent: none.\n\n## Asks\n")
             self.allowed(WRITES[0], {}, cwd=d)
+
+    def test_the_dropped_read_words_are_refused(self):
+        env = {"LOOPKIT_LEVEL": "L3", "LOOPKIT_SESSION": "x"}
+        for n in ("query", "fetch", "read", "find"):
+            self.refused("mcp__linear-server__" + n, env)
+
+    def test_the_refusal_names_only_chief_of_staff(self):
+        self.assertNotIn("chief-of-agents", DENY)
+        self.assertNotIn("chief-of-agents", open(GUARD, encoding="utf-8").read())
+
+    def test_an_import_error_fails_open_with_one_line(self):
+        with tempfile.TemporaryDirectory() as d:  # a copy of the hook beside a level.py that raises
+            shutil.copy(GUARD, d)
+            with open(os.path.join(d, "level.py"), "w", encoding="utf-8") as f:
+                f.write("raise ImportError('broken level')\n")
+            data = {"tool_name": WRITES[0], "tool_input": {}, "cwd": self.repo}
+            p = subprocess.run([sys.executable, os.path.join(d, "linear_guard.py")], input=json.dumps(data),
+                               capture_output=True, text=True, env={**GITENV, "LOOPKIT_LEVEL": "L3", "LOOPKIT_SESSION": "x"}, timeout=30)
+        self.assertEqual((p.returncode, p.stdout), (0, ""), p.stderr)
+        self.assertEqual(len(p.stderr.strip().splitlines()), 1, p.stderr)
+        self.assertIn("allowing", p.stderr)
 
     def test_the_matcher_hits_any_case_of_linear(self):
         import re
