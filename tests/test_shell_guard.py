@@ -25,6 +25,7 @@ WRITE = ("loopkit: files change through the Read, Edit and Write tools, never th
          "(a test report, a build artifact, a tool's -o) is fine. To change a file: use the Write/Edit tool; for long "
          "output use run_in_background or pipe to tail.")
 KILL = "kill your own pids only (kill <pid>); a pattern kill can stop other sessions' work"
+BURNER = "no CPU burners: fake slowness in the test"
 LEVEL = {"LOOPKIT_LEVEL": "L3", "LOOPKIT_SESSION": "x"}
 
 
@@ -405,7 +406,7 @@ class Guard(unittest.TestCase):
                   "cat <<EOF | python3 -c 'import sys; print(sys.stdin.read())'\nx\nEOF",
                   "echo 'a' | sh scripts/x.sh", "echo hi | bash -c 'cat'", "echo 'echo hi' | sh", "printf 'ls\\n' | bash",
                   "echo \"eval $X\"", "echo eval '$X' | cat", "xargs", "eval", "xargs -n1", "bash", "sh -c 'echo ok'",
-                  "yes | bash install.sh", "bash <<EOF\necho hi\nEOF", "eval 'echo \"$HOME\"'", "xargs sh -c 'echo \"$1\"' _",
+                  "echo y | bash install.sh", "bash <<EOF\necho hi\nEOF", "eval 'echo \"$HOME\"'", "xargs sh -c 'echo \"$1\"' _",
                   "git diff | head; cat x | tee /dev/null"):
             self.allowed(c, LEVEL)
 
@@ -635,6 +636,37 @@ class Guard(unittest.TestCase):
                 shell_guard.judge(c, self.repo)
                 took = time.process_time() - t
                 self.assertLess(took, 3.0, f"judge took {took:.2f}s CPU on {c[:6]}...")  # each close() scans to the end
+        finally:
+            shell_guard.level = real
+
+    # CPU burners: L0-L3 only; a session with no level is the owner's own
+    def test_cpu_burners_refused_at_every_level(self):
+        for c in ("yes", "yes > /dev/null", "yes | head -1000000000", "/usr/bin/yes x", "timeout 60 yes", "nohup yes &",
+                  "stress --cpu 8", "stress-ng --cpu 4", "cd x && yes", "while true; do :; done",
+                  "while :; do echo x; done", "until false; do true; done", "for i in 1 2; do yes; done"):
+            for lv in ("L0", "L1", "L2", "L3"):
+                self.assertEqual(self.refused(c, {"LOOPKIT_LEVEL": lv, "LOOPKIT_SESSION": "x"}), BURNER, f"{lv}: {c}")
+
+    def test_cpu_burners_untouched_with_no_level(self):
+        for c in ("yes", "stress --cpu 8", "while true; do :; done"):
+            self.allowed(c)
+
+    def test_not_cpu_burners_allowed(self):
+        for c in ("echo yes", "grep yes file", "git log --grep yes", "printf 'yes\\n'", "while true; do date; sleep 1; done",
+                  "while read l; do echo $l; done < f", "python3 -m unittest", "ls yes/"):
+            self.allowed(c, LEVEL)
+
+    def test_burner_judgement_is_fast(self):
+        sys.dont_write_bytecode = True
+        sys.path.insert(0, os.path.dirname(GUARD))
+        import shell_guard
+        real = shell_guard.level
+        shell_guard.level = lambda cwd: {"level": "L3", "session": "x", "parent": ""}
+        try:
+            for c in ("yes | head -1", "while true; do :; done", "echo a; " * 35000 + "yes"):
+                t = time.process_time()
+                self.assertEqual(shell_guard.judge(c, self.repo), BURNER)
+                self.assertLess(time.process_time() - t, 1.0, c[:20])
         finally:
             shell_guard.level = real
 

@@ -11,6 +11,9 @@ Reads the hook JSON on stdin. Refuses (exit 0 + a deny JSON on stdout) when
       `perl -i`, a `>` or `>>` redirection into a file, `tee FILE`, `python -c` or `node -e` code that writes a file, and
       a heredoc fed to python or node whose body does. `/dev/null`, `/dev/stderr`, `/dev/stdout`, `/dev/tty`,
       `/dev/fd/N`, fd dups (`2>&1`) and arithmetic (`(( a > b ))`) are not files.
+  (d) the session is a level session (L0-L3; no level is the owner's own and untouched) and the command runs `yes`, `stress`
+      or `stress-ng` as a program, or has a `while true`, `while :` or `until false` loop and no `sleep` word anywhere
+      (literal text, coarse): "no CPU burners: fake slowness in the test".
 A heredoc fed to bash, sh or zsh is read as commands: both refusals apply to its body. A command wrapped in `heavy <who>`
 or `loopkit heavy <who>` is read as the command it wraps.
 Anything else, and any internal error, is allowed (exit 0, one line on stderr). Never writes a file (no .pyc either). The
@@ -51,6 +54,9 @@ WRITE = ("loopkit: files change through the Read, Edit and Write tools, never th
          "one off ask\"). `cmd > file` is a shell write: use the program's own output flag. A program's own output file "
          "(a test report, a build artifact, a tool's -o) is fine. To change a file: use the Write/Edit tool; for long "
          "output use run_in_background or pipe to tail.")
+BURNER = "no CPU burners: fake slowness in the test"
+BURNERS = ("yes", "stress", "stress-ng")
+LOOP = re.compile(r"\b(?:while\s+(?:true|:)|until\s+false)\s*(?:[;&\n]|$)")
 GIT_VALUE = ("-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env")  # git's own options that take a value
 DEVICE = r"/dev/(?:null|stderr|stdout|tty|fd/\d+)"  # not files
 QUOTED_DEV = re.compile(rf"""(['"]){DEVICE}\1""")
@@ -205,16 +211,26 @@ def kills(found):
     return KILL if any(base(w[0]) in ("pkill", "killall") for w, _ in found) else None
 
 
+def burns(cmd, found):
+    """BURNER when a command found is `yes`, `stress` or `stress-ng`, or cmd has a `while true`, `while :` or `until false`
+    loop and no `sleep` word anywhere (literal text: a `sleep` outside the loop body hides the loop), else None."""
+    if any(base(w[0]) in BURNERS for w, _ in found):
+        return BURNER
+    if LOOP.search(cmd) and not re.search(r"\bsleep\b", cmd):
+        return BURNER
+    return None
+
+
 def scan(cmd, cwd, depth=0):
-    """(force, write, kill, opaque): whether cmd force-pushes, writes a file through the shell, kills by pattern, and
-    the kinds of what cannot be read (see heavy_guard.nested; "deep" past MAX_DEPTH). A heredoc fed to python or node is
-    scanned with that language's write patterns, one fed to a shell as commands."""
+    """(force, write, kill, opaque, burn): whether cmd force-pushes, writes a file through the shell, kills by pattern, the
+    kinds of what cannot be read (see heavy_guard.nested; "deep" past MAX_DEPTH), and whether it burns CPU. A heredoc fed
+    to python or node is scanned with that language's write patterns, one fed to a shell as commands."""
     opaque = []
     if depth > MAX_DEPTH:
-        return False, False, False, ["deep"]
-    found = list(walk(cmd, cwd, True, opaque))  # one pass for the three rules
+        return False, False, False, ["deep"], None
+    found = list(walk(cmd, cwd, True, opaque))  # one pass for the rules
     force = any(force_push(w) for w, _ in found) or remote_force(found, cwd)
-    write, kill = writes(cmd, cwd, found), kills(found)
+    write, kill, burn = writes(cmd, cwd, found), kills(found), burns(cmd, found)
     for before, body in heredocs(cmd):
         if not INTERPRETER.search(before):
             continue
@@ -224,21 +240,23 @@ def scan(cmd, cwd, depth=0):
         elif kind == "node":
             write = write or bool(NODE_WRITES.search(body))
         elif kind == "shell":
-            f, wr, k, o = scan(body, cwd, depth + 1)  # its force, kill and unreadable parts were read by walk above
-            force, write, kill, opaque = force or f, write or wr, kill or k, opaque + o
-    return force, write, kill, opaque
+            f, wr, k, o, b = scan(body, cwd, depth + 1)  # its force, kill and unreadable parts were read by walk above
+            force, write, kill, opaque, burn = force or f, write or wr, kill or k, opaque + o, burn or b
+    return force, write, kill, opaque, burn
 
 
 def judge(cmd, cwd):
     """The refusal reason for cmd, or None. The level is read last, and only when there is something a level decides."""
-    force, write, kill, opaque = scan(cmd, cwd)
+    force, write, kill, opaque, burn = scan(cmd, cwd)
     if force:
         return FORCE
     if kill:
         return kill
-    if not (write or opaque):
+    if not (write or opaque or burn):
         return None
     lv = level(cwd)
+    if burn and lv:
+        return burn
     if write and lv:
         return WRITE
     if opaque and lv and lv["level"] in ("L2", "L3"):
