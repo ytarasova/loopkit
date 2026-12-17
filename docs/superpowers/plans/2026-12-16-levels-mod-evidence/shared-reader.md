@@ -1,0 +1,89 @@
+# Shared command reader: live evidence
+
+The three Bash guards (`hooks/heavy_guard.py`, `hooks/shell_guard.py`, `hooks/page_gate.py`) read a command with one reader, in
+`hooks/heavy_guard.py`. This round: it sees what was hidden from it, and an unreadable command is refused at L2 and L3.
+Everything below is synthetic (temp git repos, a stub `check-page.py`); the replay's raw output stays on the author's machine.
+
+## Red first, on the base commit (4306e4b hooks, the new tests)
+
+```
+$ python3 -W error::DeprecationWarning -m unittest tests/test_shell_guard.py tests/test_heavy_guard.py tests/test_page_gate.py
+test_shell_guard: FAILED (failures=3, errors=1): test_hidden_commands_are_read, test_hidden_writes_are_refused_at_a_level,
+  test_unreadable_commands_are_refused_at_l2_and_l3, test_the_level_is_read_only_when_the_command_needs_it (error)
+test_heavy_guard: FAILED (failures=1): test_a_check_hidden_in_eval_xargs_or_a_fed_shell_is_read
+test_page_gate:   FAILED (failures=3): test_a_report_hidden_in_eval_xargs_or_a_fed_shell_is_read,
+  test_the_level_is_read_only_when_a_report_is_there, test_uv_run_value_options_are_skipped
+```
+
+The second batch (sudo, setsid, trap, find -exec, parallel, watch, su -c, ssh, and the 280 KB timing test), red before the code
+for it: shell guard 4 failures (3 wrapper tests and the timing test, 1.08 s), heavy guard 1, page gate 1.
+
+## What is read and what is refused (the hook, as Claude Code runs it, at L3)
+
+```
+dash -c 'git push -f'                         refused: never force-push ...
+xargs pkill                                   refused: kill your own pids only ...
+bash <<'EOF' / echo x > f / EOF               refused: ... `cmd > file` is a shell write ...
+eval 'echo x > f'                             refused: ... a shell write ...
+echo 'git push -f' | sh                       refused: never force-push ...
+find . -exec git push -f {} \;                refused: never force-push ...
+ssh host 'git push -f'                        refused: never force-push ...
+eval "$CMD"                                   refused: ... write it as a plain command.
+curl -s x | bash                              refused: ... write it as a plain command.
+cat s.sh | sh                                 refused: ... write it as a plain command.
+some | bash -s                                refused: ... write it as a plain command.
+trap "$X" EXIT / ssh host "$CMD"              refused: ... write it as a plain command.
+the same unreadable ones at L1, L0, no level  allowed
+xargs rm / bash scripts/x.sh / echo hi | cat  allowed (and the 16 commands the owner listed, plus 30 more, in test_no_false_refusals)
+```
+
+## Mutation: 11 of 11 killed
+
+Each mutant applied alone, the named tests run, then reverted (`git checkout -- hooks`).
+
+```
+eval read off (`eval` -> `evalX`)                       -> shell test_hidden_commands_are_read, heavy and page eval tests FAILED (5)
+heredoc-fed shell not read (`and False`)                -> heavy and page heredoc tests FAILED (2)
+unreadable refusal off (`if False and lv`)              -> test_unreadable_commands_are_refused_at_l2_and_l3 FAILED, level test ERROR
+shell guard level read first (early return removed)     -> test_the_level_is_read_only_when_the_command_needs_it FAILED
+xargs option skip off (`set()` for XARGS_VALUE)         -> test_hidden_commands_are_read FAILED
+uv value skip off (`i += 1`)                            -> page test_uv_run_value_options_are_skipped, heavy uv case FAILED
+pipe-fed unreadable allowed (`return [], False`)        -> test_unreadable_commands_are_refused_at_l2_and_l3 FAILED
+dash and ksh removed from SHELLS                        -> shell test_hidden_commands_are_read, page eval test FAILED
+page gate level read first (early return removed)       -> test_the_level_is_read_only_when_a_report_is_there FAILED
+sudo wrapper off (`sudoX`)                              -> shell and heavy wrapper tests FAILED
+re-scan per command (heredoc_scripts called per word)   -> test_a_280_kb_command_is_judged_in_under_a_second FAILED (18.8 s CPU)
+```
+
+## Speed
+
+Profiled first: the reader was linear (160 KB in 0.6 s, 320 KB in 1.3 s) but slow by a constant: the shell guard walked the
+command three times and parsed the heredoc line twice, and the heavy guard recomputed each word's forms for every list line.
+Now one walk per judge, `last_command` and the forms are memoized: a 280 KB command (35,000 `echo a; ` and a quoted heredoc)
+is judged in about 0.5 s of CPU (shell guard) and under 0.3 s (heavy guard, page gate). The tests count CPU time, so a
+loaded machine does not fail them.
+
+## Replay: the last 24 h of real Bash commands through `shell_guard.judge` at L3
+
+The level is forced with `LOOPKIT_LEVEL=L3 LOOPKIT_SESSION=replay`. The base commit and this branch, the same transcripts:
+
+```
+base 4306e4b : commands 33713, unique 32087, refused 3124
+this branch  : commands 33676, unique 32053, refused 3134
+this branch, by rule: shell write 3037, pattern kill 68, force-push 19, "write it as a plain command" 10
+refused here and not on the base: 10, all "write it as a plain command"; refused on the base and not here: 0
+```
+
+(The two runs read transcripts that were growing; the 34 commands that differ in the totals are new commands, none refused on the base only.)
+
+The 10: four `eval "$(<script> | sed ...)"` startup lines, five loops that run `eval "$K $c"`, and one
+`sed ... | sh` inside `sh -c`. Each is a command whose inside cannot be read, which is the rule. WRONG (a legitimate form
+refused): 0. The legit forms in the replay, refused only for a real file write inside, as on the base: `heavy <who> <cmd>`
+(0 write-free refused), `timeout ... bash -c` (0), `gh ... | jq` (0), `ade send` with quotes (0), `git commit` with a heredoc (0).
+Refused shapes, synthetic: `cmd > <file>`, `cat > <file> <<EOF`, `sed -i '' ... <file>`, `heavy <who> bash -c 'make ... > <log>'`,
+`python3 - <<EOF` with `open(<file>, 'w')`, `tee <file>`, `pkill -f <pattern>`, `git push --force-with-lease`.
+
+## Owner note
+
+`eval "$(<script> | sed 's/^/export /')"` (loading a script's variables) is now refused at L2 and L3. Write it as a plain
+command: run the script, then `export` the values it prints, or source a file made with the Write tool.
