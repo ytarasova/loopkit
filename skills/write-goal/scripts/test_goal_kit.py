@@ -2297,17 +2297,40 @@ def mutation_box_test() -> None:
     assert any("7 mutant(s) survived" in x for x in mut(two, "".join(f"Not run: m{i}\n" for i in range(7)))), mut(two)
     assert any("1202 mutant(s) not run" in x and "0 named" in x for x in mut("1 of 1500 killed, 1,202 not run (time box)"))
     assert mut("6 of 8 killed,2 not run (time box)", nr) == []  # no space after the comma
+    assert mut("6 of 8 killed, 2 not run (time box); 5 of 5 killed", nr) == []  # the first count's, before the next count
     assert any("1 mutant(s) not run" in x for x in mut("2 of 3 killed, 1 not run (time box)", "Not run: none\n"))  # "none" names no mutant
+    assert mut("1 of 1 killed") == [] and len(mut("0 of 0 killed")) == 1  # one mutant is a run; nothing ran is one failure, not two
+    assert any("3 mutant(s) survived" in x for x in mut("4 of 8 killed, 1 not run (time box)", "Not run: a\n"))  # M - N - K
+    assert mut("7 of 8 killed, 1 not run (time box)", "Not run: a\nNot run: b\n") == []  # more named than cut is no failure
     for risk in ("R1", "R2"):  # no cap on the mutants: an R1 with 40 shows no warning
         assert mut("40 of 40 killed", risk=risk) == [] and pr.WARNINGS == [], (risk, pr.WARNINGS)
     # an R1 diff above about 200 lines is a warning, never a failure; 200 and R2 are not; the changelog and not_code files do not count
     cfg = __import__("importlib").import_module("config")
     conf = {"risk_r2": [], "risk_r2_diff": [], "not_code": ["\\.md$"], "evidence": cfg.DEFAULTS["evidence"]}
     for level, files, warns in (("R1", {"a.py": 200, "b.py": 1}, True), ("R1", {"a.py": 199, "b.py": 1}, False), ("R2", {"a.py": 900}, False),
-                                ("R1", {"a.py": 150, "CHANGELOG.md": 400, "docs/x.md": 90}, False), ("R1", {"a.py": 150, "test_a.py": 51}, True)):
+                                ("R1", {"a.py": 150, "CHANGELOG.md": 400, "docs/x.md": 90}, False), ("R1", {"a.py": 150, "test_a.py": 51}, True),
+                                ("R1", {"A.py": 201}, True), ("R1", {"CHANGELOG.md": 900}, False)):
         pr.WARNINGS.clear()
         assert pr.risk_problems(level, (files, []), conf) == [], level
         assert bool(pr.WARNINGS) == warns and (not warns or "R1 changes 201 lines" in pr.WARNINGS[0]), (level, files, pr.WARNINGS)
+    pr.WARNINGS.clear()
+    assert pr.risk_problems("R0", ({"a.py": 900}, []), conf) and pr.WARNINGS == []  # R0 over 50 fails; the size warning is R1's
+    # the CLI end to end: a scratch repo whose last commit adds 250 lines, an R1 body checked against the commit before
+    with tempfile.TemporaryDirectory() as repo:
+        def git(*a: str) -> None:
+            subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *a], cwd=repo, check=True, capture_output=True)
+        git("init", "-q")
+        with open(f"{repo}/a.py", "w") as f:
+            f.write("x = 0\n")
+        git("add", "."), git("commit", "-qm", "base")
+        with open(f"{repo}/a.py", "w") as f:
+            f.write("x = 0\n" + "y = 1\n" * 250)
+        git("add", "."), git("commit", "-qm", "big")
+        with open(f"{repo}/body.md", "w") as f:
+            f.write("Risk: R1 because a demo\n\n## Assurance\n\n- mutation\n```\n3 of 3 killed\n```\n")
+        r = run("check-pr.py", f"{repo}/body.md", "--base", "HEAD~1", cwd=repo)
+        assert "warning: R1 changes 250 lines" in r.stdout and "FAIL no \"## Release notes\"" in r.stdout and "Traceback" not in r.stderr, r
+        assert r.stdout.index("warning:") < r.stdout.index("FAIL") and r.returncode == 1, r.stdout  # warnings first, failures count
     # the setting: a positive whole number, a bad one (or a key it has not) is refused and named
     assert cfg.DEFAULTS["evidence"] == {"r1_lines": 200}
     with tempfile.TemporaryDirectory() as repo:
@@ -2321,6 +2344,8 @@ def mutation_box_test() -> None:
                                   capture_output=True, text=True, cwd=repo, env={**os.environ, "PYTHONPATH": HERE})
         r = load({"r1_lines": 300})
         assert r.returncode == 0 and json.loads(r.stdout) == {"r1_lines": 300}, (r.stdout, r.stderr)
+        r = load({"r1_lines": 1})
+        assert r.returncode == 0 and json.loads(r.stdout) == {"r1_lines": 1}, (r.stdout, r.stderr)  # the smallest positive number
         r = load({})
         assert r.returncode == 0 and json.loads(r.stdout) == {"r1_lines": 200}, (r.stdout, r.stderr)  # a key left out keeps its default
         for bad in (5, None, [1], {"r1_lines": 0}, {"r1_lines": -1}, {"r1_lines": "200"}, {"r1_lines": 1.5}, {"r1_lines": True}, {"r1_mutants": 5}):
