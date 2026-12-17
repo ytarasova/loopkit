@@ -7,7 +7,8 @@
   it with page.py <slug>". `ade send` and every other command pass. Fails open with no slug, no check-page.py, no page
   yet, a 20 s timeout (one deadline for the command; the check runs in its own process group and a timeout kills it, node
   children included) or any error. Read through interpreter flags (`python3 -B progress.py`), `uv run`, `heavy` and
-  `./progress.py`. `merged` is gated ahead of time: `progress.py` does not take that kind today. L0, L1 and no level are
+  `./progress.py`, `python3.14t` and `pypy3`; a `cd` it cannot resolve uses the session's folder. Not read: `uv run --with
+  x`, a heredoc fed to `bash`, `eval`, `xargs`, `dash -c`, a variable in the kind or the script path. `merged` is gated ahead of time: `progress.py` does not take that kind today. L0, L1 and no level are
   untouched.
 
 ## 0.14.30

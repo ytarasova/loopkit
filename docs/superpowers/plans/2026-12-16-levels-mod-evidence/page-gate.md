@@ -36,6 +36,10 @@ interpreter flags no longer skipped       -> test_interpreter_flags_and_launcher
 killpg replaced by p.kill()               -> test_timeout_kills_the_children_too ERROR (the child outlived the timeout)
 ```
 
+Round 2 (3 tests red against the round 1 head, then green): `cd "$(git rev-parse --show-toplevel)" && ...`, `cd $W` and
+`cd "$UNSET"` now use the session's folder and are refused; `python3.14t`, `pypy3`, `pypy` and `python` are read; the deadline
+is clamped to 1..20 s (a non-finite value is 20 s).
+
 Round 1 tests were written first and shown red against the previous head (3 failed: interpreter flags and `uv run`, the
 child left behind by a timeout, one deadline for the whole command), then the code was changed and they passed.
 

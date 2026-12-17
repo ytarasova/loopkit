@@ -70,13 +70,25 @@ class Gate(unittest.TestCase):
                     "/usr/bin/python3.12 /a/progress.py g report finish 5 x"):
             self.refused(cmd)
 
+    def test_a_cd_the_reader_cannot_resolve_still_gates(self):
+        for cd in ('cd "$(git rev-parse --show-toplevel)"', "cd $W", 'cd "$UNSET"'):
+            self.refused(f"{cd} && {MERGED}")
+
+    def test_more_interpreter_names(self):
+        for py in ("python3.14t", "pypy3", "pypy", "python"):
+            self.refused(f"{py} progress.py g report finish 5 x")
+
+    def test_the_deadline_is_clamped_to_at_least_a_second(self):
+        self.refused(MERGED, {"STUB_SLEEP": "0.5", "LOOPKIT_PAGE_GATE_SECONDS": "0.01"})
+        self.refused(MERGED, {"LOOPKIT_PAGE_GATE_SECONDS": "nan"})
+
     def test_python_m_and_c_are_not_script_runs(self):
         self.allowed("python3 -m pytest progress.py g report finish 5 x")
         self.allowed("python3 -c 'print(1)' progress.py g report finish 5 x")
         self.allowed("python3 other.py progress.py g report finish 5 x")
 
     def test_check_page_gets_the_slug_the_date_and_the_repo_top(self):
-        log = os.path.join(self.repo, "..", f"argv-{os.path.basename(self.repo)}.log")
+        log = os.path.join(self.repo, "argv.log")
         sub = os.path.join(self.repo, "sub")
         os.makedirs(sub)
         env = {"STUB_ARGV": log}
@@ -85,10 +97,9 @@ class Gate(unittest.TestCase):
         script = os.path.realpath(os.path.join(self.repo, ".claude", "skills", "write-goal", "scripts", "check-page.py"))
         with open(log) as f:
             self.assertEqual(f.read().splitlines(), [f"{script} {self.repo} g", f"{script} {self.repo} g 2026-12-16"])
-        os.remove(log)
 
     def test_lookup_order_top_then_dot_claude_then_plugin_root(self):
-        log = os.path.join(self.repo, "..", f"order-{os.path.basename(self.repo)}.log")
+        log = os.path.join(self.repo, "order.log")
         root = tempfile.mkdtemp()
         for where in ("skills/write-goal/scripts", f"{root}/skills/write-goal/scripts"):
             d = os.path.join(self.repo, where) if not where.startswith("/") else where
@@ -117,19 +128,17 @@ class Gate(unittest.TestCase):
         self.assertEqual((p.returncode, p.stdout), (0, ""))
 
     def test_timeout_kills_the_children_too(self):
-        pidfile = os.path.join(self.repo, "..", f"pid-{os.path.basename(self.repo)}")
+        pidfile = os.path.join(self.repo, "child.pid")
         err = self.allowed(MERGED, {"STUB_SLEEP": "60", "STUB_PIDFILE": pidfile, "LOOPKIT_PAGE_GATE_SECONDS": "2"})
         self.assertIn("timed out", err)
         with open(pidfile) as f:
             pid = int(f.read())
-        os.remove(pidfile)
         for _ in range(40):
             try:
                 os.kill(pid, 0)
             except ProcessLookupError:
                 return
             time.sleep(0.1)
-        os.kill(pid, 9)
         self.fail("check-page's child outlived the timeout")
 
     def test_one_deadline_for_the_whole_command(self):

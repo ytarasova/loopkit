@@ -277,7 +277,9 @@ runs in the repo top of the command's folder, in its own process group, with one
 timeout kills the group, node children included); it is found in `skills/write-goal/scripts`, `.claude/skills/write-goal/scripts`,
 else the plugin's. A check-page.py of another repo, run for a command in this one, is not looked for: the folder's own top is
 used, and when the command's folder is in a repo with no check-page.py the gate fails open. It fails open (one line on stderr)
-with no slug, no check-page.py, no page yet, a timeout, an exit other than 0 or 1, or any error. `merged` is not a
+with no slug, no check-page.py, no page yet, a timeout, an exit other than 0 or 1, or any error. Not read: `uv run --with x ...` (an option's value), a heredoc fed to `bash`, `eval`, `xargs`, `dash -c`, and a variable
+in the kind or the script path. A `cd` the reader cannot resolve (`cd "$(git rev-parse --show-toplevel)"`, `cd $W`) uses
+the session's folder. `merged` is not a
 `progress.py` report kind today (it takes blocker, decision, finish, live, signal): it is gated ahead of time. L0, L1 and
 sessions with no level are untouched. Tests: `python3 -m unittest tests/test_page_gate.py`.
 

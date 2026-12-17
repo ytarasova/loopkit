@@ -15,6 +15,7 @@ import sys
 sys.dont_write_bytecode = True  # before the imports below: a hook writes no file, not even a .pyc
 
 import json  # noqa: E402
+import math  # noqa: E402
 import os  # noqa: E402
 import re  # noqa: E402
 import signal  # noqa: E402
@@ -36,7 +37,7 @@ def script_args(w):
         w = [x for x in w[2:] if not x.startswith("-")] or [""]  # ponytail: a uv option's value (`--with x`) stays a word
     if base(w[0]) == "progress.py":
         return w[1:]
-    if re.fullmatch(r"python[\d.]*", base(w[0])):
+    if re.fullmatch(r"(python|pypy)[\d.]*t?", base(w[0])):
         i = 1
         while i < len(w) and w[i].startswith("-"):
             if re.fullmatch(r"-[A-Za-z]*[cm]", w[i]):  # -c and -m run code or a module, not a script
@@ -63,11 +64,13 @@ def judge(cmd, cwd):
     lv = level(cwd)
     if not lv or lv["level"] not in ("L2", "L3"):
         return None
-    try:
-        deadline = time.monotonic() + float(os.environ.get("LOOPKIT_PAGE_GATE_SECONDS") or SECONDS)  # the env is for tests
+    try:  # the env is for tests: at least 1 s, at most SECONDS; anything else is SECONDS
+        v = float(os.environ.get("LOOPKIT_PAGE_GATE_SECONDS") or SECONDS)
     except ValueError:
-        deadline = time.monotonic() + SECONDS
+        v = SECONDS
+    deadline = time.monotonic() + (max(1.0, min(v, SECONDS)) if math.isfinite(v) else SECONDS)
     for slug, date, folder in reports(cmd, cwd):
+        folder = folder if os.path.isdir(folder) else cwd  # a `cd` the reader cannot resolve ($VAR, $( )) is the session's folder
         top = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True, cwd=folder,
                              timeout=10).stdout.strip()
         root = os.environ.get("CLAUDE_PLUGIN_ROOT", "")
@@ -82,9 +85,12 @@ def judge(cmd, cwd):
             out, _ = p.communicate(timeout=max(deadline - time.monotonic(), 0.01))
         except subprocess.TimeoutExpired:
             os.killpg(p.pid, signal.SIGKILL)
-            p.communicate()
+            p.communicate(timeout=2)
             print("page_gate: check-page.py timed out; allowing", file=sys.stderr)
             continue
+        finally:
+            if p.returncode is None:  # any other way out (an error, a second timeout): no check-page left running
+                os.killpg(p.pid, signal.SIGKILL)
         lines = out.strip().splitlines()
         if p.returncode != 1 or not lines or any("has no HTML at" in l for l in lines):
             if p.returncode != 0:
