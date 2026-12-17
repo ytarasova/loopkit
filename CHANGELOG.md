@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+Messages between sessions carry only merges, blockers, decisions and rulings, each naming the ETA of every open item.
+
 ## 0.14.65
 
 heavy's own stderr lines can no longer kill it when the reader is gone (a closed pipe left the slot held by a dead process).
