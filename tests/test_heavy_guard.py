@@ -367,6 +367,17 @@ class Guard(unittest.TestCase):
         self.assertIsNone(self.judged("cat <<<x; " * 100, "L3"))  # 100 are read
         self.assertEqual(self.judged("bash<<<b " * 101, None), None)  # no level: not judged (and quickly)
 
+    def test_here_strings_times_size_over_4_caps_are_refused_at_a_level_and_not_read_with_none(self):
+        heavy_guard = self.module()
+        cmd = "if " * 15000 + "bash<<<b " * 100 + "; make lint"  # 45.9 KB: under the byte cap
+        t = time.process_time()
+        self.assertEqual(self.judged(cmd, "L3"), heavy_guard.TOO_LONG)
+        self.assertLess(time.process_time() - t, 0.05)
+        t = time.process_time()
+        self.assertIsNone(self.judged(cmd, None))  # no level: the first N bytes are not read either (and it is quick)
+        self.assertLess(time.process_time() - t, 0.05)
+        self.assertNotEqual(self.judged("echo a; " * 100 + "cat <<<x; " * 100, "L3"), heavy_guard.TOO_LONG)  # 100 at 1.8 KB
+
     def test_over_the_cap_with_no_level_a_cut_heredoc_body_is_not_read_as_commands(self):
         heavy_guard = self.module()
         cmd = "cat <<'EOF'\nmake lint\n" + "a" * 70000 + "\nEOF\n"
