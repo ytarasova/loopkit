@@ -171,3 +171,8 @@ loopkit work item (`levels-mod`, session kit-levels-mod, parent loopkit-orchestr
   `<base>.slots` (3 now); loopkit heavy must read the same file each poll. Order chosen: `HEAVY_SLOTS` (the script's
   own override, which beats its file, so both agree when set), the file, `LOOPKIT_HEAVY_SLOTS`, the repo setting, 2.
   Own small PR with a version bump (sonnet, branch kit/levels-heavy-slots); version number asked of kit-agent-levels.
+- 2026-12-17 01:03 UTC: parent OK on the order (HEAVY_SLOTS above the file, as the script). Versions: kit-agent-levels
+  keeps 0.15.5 (PR #58, open); this change ships as 0.15.6 bumped from it after #58 merges.
+- 2026-12-17 01:14 UTC: laptop restarted (~01:10 UTC). State checked: worktrees intact; the slots builder had
+  uncommitted work on kit/levels-heavy-slots (5 files), resumed from it; the #53 reviewer (0befd7b) resumed; PRs #53,
+  #49 open; #58 open.
