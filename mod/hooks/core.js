@@ -859,7 +859,7 @@ var PAGES = {
   noFolder: "no pages folder is wired here",
   notYours: (s) => `only a session rebuilds its own page; this store holds none of ${JSON.stringify(s)}'s work items`,
   notOwnStore: (s) => `a page is built only by its own session, from a store holding its work, or by a session with no work items of its own in a store that holds none: this store holds work, none of it ${JSON.stringify(s)}'s; make your standing item first`,
-  notHost: (s, host) => `refused: ${JSON.stringify(s)} is not the terminal session ${JSON.stringify(host)}; a session's name is its ade (tmux) session's name, and only that session builds its page or is set on a work item`,
+  notHost: (s, host) => `refused: ${JSON.stringify(s)} is not the terminal session ${JSON.stringify(host)}; a session's name is its ade (tmux) session's name, and only that session builds its page or is set on a work item; to make this work item's session the terminal's, run: loopkit decide session ${host} --why <text>`,
   notThisSession: (s, mine) => `only a session rebuilds its own page; ${JSON.stringify(s)} is not this session's (${JSON.stringify(mine)})`,
   notChild: (to) => `refused, nothing sent: ${JSON.stringify(to)} is not a child of this session; a correction goes to a child`,
   needsTo: (what) => `send ${what} needs --to <session>`,
@@ -3043,8 +3043,7 @@ async function writePage(ports, session, published) {
   if (ports.session !== undefined && ports.session !== session)
     throw new Error(PAGES.notThisSession(session, ports.session));
   const { fresh, kept, own } = await freshPage(ports, session);
-  if (!own.length)
-    await requireHost(ports, session);
+  await requireHost(ports, session);
   if (!own.length && kept?.items.length)
     throw new Error(PAGES.notYours(session));
   if (!own.length && (await ports.store.items()).length)
@@ -3115,7 +3114,7 @@ function outcomeOps(h) {
       for (const n of [parent, session])
         if (n !== undefined && !NAME.test(n))
           throw new Error(SEND.badName(n));
-      session ??= ports.session;
+      session ??= ports.session ?? await ports.host?.();
       if (session !== undefined && !NAME.test(session))
         throw new Error(SEND.badName(session));
       if (session !== undefined)

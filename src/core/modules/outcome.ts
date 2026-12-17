@@ -47,7 +47,7 @@ export function outcomeOps(h: Here): Pick<Loopkit, "newItem" | "outcome" | "appr
     async newItem(ask, lines, id, parent, session) {
       if (!ask.trim()) throw new Error("a work item needs an ask");
       for (const n of [parent, session]) if (n !== undefined && !NAME.test(n)) throw new Error(SEND.badName(n));
-      session ??= ports.session;
+      session ??= ports.session ?? await ports.host?.();   // none given: this terminal's session, when it is known
       if (session !== undefined && !NAME.test(session)) throw new Error(SEND.badName(session));
       if (session !== undefined) await requireHost(ports, session);   // a session recorded here, named or from LOOPKIT_SESSION, is the terminal's own
       const taken = await store.items();

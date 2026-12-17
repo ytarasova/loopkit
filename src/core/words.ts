@@ -362,7 +362,7 @@ export const PAGES = {
   noFolder: "no pages folder is wired here",
   notYours: (s: string) => `only a session rebuilds its own page; this store holds none of ${JSON.stringify(s)}'s work items`,
   notOwnStore: (s: string) => `a page is built only by its own session, from a store holding its work, or by a session with no work items of its own in a store that holds none: this store holds work, none of it ${JSON.stringify(s)}'s; make your standing item first`,
-  notHost: (s: string, host: string) => `refused: ${JSON.stringify(s)} is not the terminal session ${JSON.stringify(host)}; a session's name is its ade (tmux) session's name, and only that session builds its page or is set on a work item`,
+  notHost: (s: string, host: string) => `refused: ${JSON.stringify(s)} is not the terminal session ${JSON.stringify(host)}; a session's name is its ade (tmux) session's name, and only that session builds its page or is set on a work item; to make this work item's session the terminal's, run: loopkit decide session ${host} --why <text>`,
   notThisSession: (s: string, mine: string) => `only a session rebuilds its own page; ${JSON.stringify(s)} is not this session's (${JSON.stringify(mine)})`,
   notChild: (to: string) => `refused, nothing sent: ${JSON.stringify(to)} is not a child of this session; a correction goes to a child`,
   needsTo: (what: string) => `send ${what} needs --to <session>`,

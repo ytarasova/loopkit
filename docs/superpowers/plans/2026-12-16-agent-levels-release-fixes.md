@@ -104,4 +104,24 @@ Tests first, each seen failing before the fix.
 
 Done when: `bunx tsc --noEmit` clean; `bun test test/core/send.test.ts test/core/page.test.ts test/adapters/send.test.ts
 test/adapters/pages.test.ts test/core/hexagon.test.ts` and the test file holding item 7's tests pass; `bun run
-build:mod` run; nothing committed. Then `bun run build:mod`.
+build:mod` run; nothing committed.
+
+## Round 3 (the re-review of PR #52 at e2d4f29)
+
+1. **The shared store defeats the host check (important).** A repo's worktrees share one store, so the parent's
+   standing item is in every child's store and round 2's "only when the store holds none of the session's work" never
+   fires: inside tmux as `kit-agent-levels`, `LOOPKIT_SESSION=orch loopkit page` built `orch`. Rule instead: whenever
+   the host name is known, `writePage` refuses a session that differs from it (round 1's rule), whatever the store
+   holds. To keep a goal named by its item id building its own page inside tmux, `item new` with neither `--session`
+   nor `LOOPKIT_SESSION` records the host name as the item's session when one is known. Tests first: the reviewer's
+   scratch case (an item `l2 --session orch` made with no host; then host `kit-agent-levels`, `ports.session = "orch"`,
+   building `orch` is refused); `item new` inside tmux with no session given records the host name, and its page
+   builds; with no host name known, everything is allowed as before (the ceiling).
+1a. **An existing item named for another session (the parent).** An item whose recorded session differs from the host
+   name: its page build is refused, exit 1, with words that name the fix, `loopkit decide session <host name>`; after
+   that decide the page builds. Tested both ways.
+2. **Nit.** `skills/orchestrate/SKILL.md`: the L3 runs `item new --parent <L2> --session <its own session>` in its own
+   session; the L2 never makes an item under a child's session.
+
+Done when: tsc clean; `bun test test/core/send.test.ts test/core/page.test.ts test/adapters/send.test.ts
+test/adapters/pages.test.ts test/core/hexagon.test.ts` pass; `bun run build:mod` run; nothing committed. Then `bun run build:mod`.

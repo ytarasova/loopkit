@@ -6,10 +6,11 @@
 
 - Agent levels, release fixes. `send finish`, `live` and `signal` join their parts on one line with `; ` and end
   with where the goal works (`the worktree <path> on branch <branch>`), handed to the parent to remove only when the
-  work item is done, else it stays with the goal. A page is built only by its own session: from a store holding its
-  work, or, with none, only as the tmux session loopkit runs in (asked of tmux for the pane, only then); `item new
-  --session` and `decide session` refuse any other name. Known ceiling: outside tmux the host's session name is
-  unknown, so an empty store can still claim another session's name; pages stay cooperative. The orchestrate skill
+  work item is done, else it stays with the goal. A page is built only by its own session: inside tmux, loopkit asks
+  the pane's session name (only when needed, 2 s timeout) and refuses a page, `item new --session` or `decide session`
+  for any other name, whatever the shared store holds; `item new` with no session takes the terminal's name; an item
+  named for another session is refused its page with the fix, `loopkit decide session <terminal name>`. Known
+  ceiling: outside tmux the name is unknown, so any session can still be claimed; pages stay cooperative. The orchestrate skill
   says to start sessions with `ade new` and to put the file-tool rule, and `heavy` for Ark checks only, in every
   subagent prompt.
 

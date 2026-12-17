@@ -62,8 +62,11 @@ loopkit itself, go live is the merge commit on `main`, which the marketplace ser
   is yours to remove; a goal's last report of its last merge carries it. The L3 never removes its own worktree: it
   merges without `--delete-branch` and leaves the branch to you.
 - A session's name is its ade (tmux) session's name. Make your standing item first (`item new --session <your
-  session>`); a page is built from a store holding its session's work, and `--session` and `decide session` refuse a
-  name that is not the terminal session's.
+  session>`); a page is built from a store holding its session's work, and `--session`, `decide session` and a page
+  refuse a name that is not the terminal session's (a worktree shares the repo's store, so the terminal's name decides,
+  not what the store holds; with no terminal name known, all are allowed). `item new` with no `--session` records the
+  terminal's name. The L3 runs `item new --parent <L2> --session <its own session>` in its own session; the L2 never
+  makes an item under a child's session.
 
 ## Pages: each level's tracking page
 

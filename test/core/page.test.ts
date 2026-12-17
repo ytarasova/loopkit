@@ -329,21 +329,35 @@ test("item new with no --session takes ports.session, and the host check applies
   expect((await runCommand(ok.lk, ["item", "new", "--ask", "a", "--done", "b"])).code).toBe(0);
 });
 
-test("a goal's own page is built inside a terminal named otherwise, when the store holds its work", async () => {
-  const k = kit({ pages: folder().pages, host: async () => "kit-agent-levels" });
-  await k.lk.newItem("goal x", ["x ships"], "goal-x");
-  expect((await k.lk.page({ session: "goal-x" })).page.session).toBe("goal-x");
+test("a shared store's other session's item does not defeat the host check: the host named, a differing session is refused whatever the store holds", async () => {
+  let host: string | undefined;
+  const k = kit({ pages: folder().pages, session: "orch", host: async () => host });
+  await k.lk.newItem("orchestrate", ["pages current"], "l2", undefined, "orch");   // no host known: the parent's standing item is made
+  host = "kit-agent-levels";
+  await expect(k.lk.page({ session: "orch" })).rejects.toThrow('is not the terminal session "kit-agent-levels"');
 });
 
-test("the host is asked only when a page is built, and none known allows it", async () => {
-  let asked = 0;
-  const k = kit({ pages: folder().pages, host: async () => (asked++, undefined) });
-  await k.lk.newItem("goal x", ["x ships"], "goal-x");
-  await k.lk.page({ session: "goal-x" });   // its own work: no terminal name needed
-  expect(asked).toBe(0);
-  const empty = kit({ pages: folder().pages, host: async () => (asked++, undefined) });
-  await empty.lk.page({ session: "orch" });
-  expect(asked).toBe(1);
+test("an item recorded under another session than the host's: the page is refused through the CLI naming the fix, and builds after decide session <host>", async () => {
+  let host: string | undefined;
+  const k = kit({ pages: folder().pages, host: async () => host });
+  await k.lk.newItem("old goal", ["old ships"], "old", undefined, "old-name");
+  host = "kit-agent-levels";
+  const r = await runCommand(k.lk, ["page"]);
+  expect(r.code).toBe(1);
+  expect(r.text).toContain("loopkit decide session kit-agent-levels");
+  expect((await runCommand(k.lk, ["decide", "session", "kit-agent-levels", "--why", "the terminal's name"])).code).toBe(0);
+  const ok = await runCommand(k.lk, ["page"]);
+  expect(ok.code).toBe(0);
+});
+
+test("item new inside a terminal with no session given records the host name, and its page builds; no host name known allows everything", async () => {
+  const k = kit({ pages: folder().pages, host: async () => "kit-agent-levels" });
+  const o = await k.lk.newItem("goal x", ["x ships"], "goal-x");
+  expect(String(o.session)).toBe("kit-agent-levels");
+  expect((await k.lk.page({ session: "kit-agent-levels" })).page.session).toBe("kit-agent-levels");
+  const none = kit({ pages: folder().pages, host: async () => undefined });
+  expect((await none.lk.newItem("goal y", ["y ships"], "goal-y")).session).toBeUndefined();
+  expect((await kit({ pages: folder().pages, host: async () => undefined }).lk.page({ session: "orch" })).page.session).toBe("orch");
 });
 
 test("item new --session and decide session are refused when the host names another session; allowed with no host name; decide parent never is", async () => {

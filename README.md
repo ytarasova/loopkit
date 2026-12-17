@@ -248,11 +248,12 @@ shows each merge with its finish, go-live and signal, or "not live yet" / "no si
 
 *Trust.* Pages are cooperative, not authenticated. A page speaks only for its own session, but any process that can write
 the pages folder or claim a session (`--session`, `LOOPKIT_SESSION`) can write one. The check catches pages that are
-missing or behind, not forged ones. A session's name is its ade (tmux) session's name. A page is built from a store
-holding the session's work; with none of it, only for the terminal session loopkit runs in (`tmux display-message -t
-$TMUX_PANE -p '#S'`, asked only then). `item new --session` and `decide session` refuse any other name. Known ceiling:
-outside tmux (or with `TMUX_PANE` unset) the host's session name is unknown, so an empty store can still claim another
-session's name, and both are allowed.
+missing or behind, not forged ones. A session's name is its ade (tmux) session's name. Inside tmux, loopkit asks for the
+terminal session's name (`tmux display-message -t $TMUX_PANE -p '#S'`, only when it needs it) and refuses a page,
+`item new --session` or `decide session` for any other name, whatever the store holds (a repo's worktrees share one
+store). `item new` with no session given takes the terminal's name. An item named for another session is refused its
+page with the fix: `loopkit decide session <terminal name>`. Known ceiling: outside tmux (or with `TMUX_PANE` unset)
+the terminal's name is unknown, so any session can still be claimed there.
 
 *The model rule.* `loopkit plan --check <master plan file>` exits 1, naming each build step (a numbered step under
 `**Steps**`) whose `Model:` is opus or fable, unless the step is a design, review, diagnosis or orchestration. Opus and
