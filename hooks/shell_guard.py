@@ -83,7 +83,7 @@ def shell_strings(text):
     and a literal `echo`/`printf` piped into a shell."""
     for w, prev in stream(text, True):
         if w not in ("(", ")"):
-            yield from nested(w, prev, False)[0]
+            yield from nested(w, prev, False, True)[0]
 
 
 def no_arith(text):
@@ -120,11 +120,11 @@ def redirects(cmd):
     return any(redirects(b) for b in bodies) or any(redirects(s) for s in shell_strings(text))
 
 
-def writes(cmd, cwd):
-    """Whether cmd writes a file through the shell."""
+def writes(cmd, cwd, found):
+    """Whether cmd writes a file through the shell; found: its commands (one walk, shared by the three rules)."""
     if redirects(cmd):
         return True
-    for w, _ in walk(cmd, cwd, True):
+    for w, _ in found:
         b, args = base(w[0]), w[1:]
         if b == "sed" and any(re.fullmatch(r"-[nErsuz]*i.*|--in-place.*", a) for a in args):
             return True
@@ -163,10 +163,10 @@ def stdin_program(before):
     return None
 
 
-def kills(cmd, cwd):
-    """KILL when cmd runs `pkill` or `killall` (read through wrappers, `bash -c`, `heavy`, `$( )`), else None. A `kill`
-    with a pattern or group target is not checked yet."""
-    return KILL if any(base(w[0]) in ("pkill", "killall") for w, _ in walk(cmd, cwd, True)) else None
+def kills(found):
+    """KILL when the commands found run `pkill` or `killall` (read through wrappers, `bash -c`, `heavy`, `$( )`), else
+    None. A `kill` with a pattern or group target is not checked yet."""
+    return KILL if any(base(w[0]) in ("pkill", "killall") for w, _ in found) else None
 
 
 def scan(cmd, cwd):
@@ -174,8 +174,9 @@ def scan(cmd, cwd):
     a command that cannot be read (see heavy_guard.nested). A heredoc fed to python or node is scanned with that
     language's write patterns, one fed to a shell as commands."""
     opaque = []
-    force = any(force_push(w) for w, _ in walk(cmd, cwd, True, opaque))
-    write, kill = writes(cmd, cwd), kills(cmd, cwd)
+    found = list(walk(cmd, cwd, True, opaque))  # one pass for the three rules
+    force = any(force_push(w) for w, _ in found)
+    write, kill = writes(cmd, cwd, found), kills(found)
     for before, body in heredocs(cmd):
         kind = stdin_program(before)
         if kind == "python":

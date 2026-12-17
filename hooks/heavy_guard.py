@@ -9,6 +9,7 @@ session: no LOOPKIT_LEVEL, LOOPKIT_SESSION or LOOPKIT_PARENT, no agent_id; every
 Text in quotes, in a comment or in a heredoc body is data; `$( )` and backticks outside single quotes are commands.
 """
 
+import functools
 import json
 import os
 import re
@@ -22,6 +23,11 @@ SHELLS = {"bash", "sh", "zsh", "dash", "ksh"}
 CFLAG = re.compile(r"-[a-zA-Z]*c[a-zA-Z]*")
 XARGS_VALUE = {"-n", "-I", "-L", "-P", "-d", "-a", "-s", "-E", "--max-args", "--max-procs", "--max-lines", "--delimiter",
                "--arg-file", "--max-chars", "--eof"}  # xargs's own options that take a separate value
+SUDO_VALUE = {"-u", "-g", "-h", "-p", "-C", "-D", "-r", "-t", "-U", "-T", "-R"}
+WATCH_VALUE = {"-n", "--interval"}
+PARALLEL_VALUE = {"-j", "-n", "-N", "-L", "-S", "-a", "-d", "--jobs", "--max-args", "--sshlogin", "--arg-file", "--delimiter",
+                  "--colsep"}
+SSH_VALUE = set("-" + c for c in "plioFJLRDbcEeImOSWwBQ")
 UV_VALUE = {"--with", "--python", "-p", "--project", "--directory", "--env-file", "--extra", "--group"}  # `uv run` options likewise
 BUN = {"test", "x", "run", "build", "install", "add", "remove", "pm", "link", "create", "init", "upgrade", "exec",
        "repl", "update", "outdated", "publish", "patch", "why", "audit", "info"}  # `bun <anything else>` runs a script
@@ -171,6 +177,16 @@ def base(w):
     return w.rsplit("/", 1)[-1]
 
 
+def after_options(w, value):
+    """The index in w of the first word after w[0]'s options: an option in `value` takes the next word too, `--` ends them."""
+    i = 1
+    while i < len(w) and w[i].startswith("-"):
+        if w[i] == "--":
+            return i + 1
+        i += 2 if w[i] in value else 1
+    return i
+
+
 def strip(w, into_heavy=False):
     """w without its leading assignments and wrappers; None when it runs under heavy or is only a lookup. With
     into_heavy, `heavy <who>` and `loopkit heavy <who>` are wrappers too (`heavy status` is still nothing)."""
@@ -209,7 +225,9 @@ def strip(w, into_heavy=False):
             w = w[i:]
         elif h == "mise" and w[1:2] in (["exec"], ["x"]) and "--" in w:
             w = w[w.index("--") + 1:]
-        elif h in ("time", "command", "exec", "nohup"):
+        elif h == "sudo":
+            w = w[after_options(w, SUDO_VALUE):]
+        elif h in ("time", "command", "exec", "nohup", "setsid"):
             i = 1
             while i < len(w) and w[i].startswith("-"):
                 i += 2 if h == "exec" and w[i] == "-a" else 1
@@ -234,6 +252,7 @@ def heredocs(cmd):
         i = last + 1
 
 
+@functools.lru_cache(maxsize=64)  # walk and the shell guard ask about the same heredoc lines
 def last_command(before):
     """The words of the last command in `before` (the text in front of a `<<`), wrappers stripped, else None."""
     text, _ = extract(before)
@@ -280,11 +299,16 @@ def heredoc_scripts(cmd):
 
 def unknown(s):
     """Whether the command text s starts with an expansion (`$X`, or a `$( )` or backtick, which extract masks as X)."""
-    first = (s.split() or [""])[0]
+    first = (s.split() or [""])[0].lstrip("'\"")  # shlex.join quotes a `$X` word
     return first.startswith("$") or first == "X"
 
 
-def nested(w, prev, fed):
+def texts(found):
+    """(the command texts of found, whether one starts with an expansion and so cannot be read)."""
+    return [s for s in found if s.strip()], any(unknown(s) for s in found)
+
+
+def nested(w, prev, fed, deep=False):
     """(commands, unreadable) for w, a command that runs other commands given as text: `eval`, `xargs [opts] <cmd>`,
     `sh -c '...'` (bash, zsh, dash, ksh) and a shell that reads its script from a pipe (prev: the words of the command
     that feeds it, None when nothing does; fed: a heredoc already feeds a shell). The commands are texts to read in turn.
@@ -295,12 +319,35 @@ def nested(w, prev, fed):
         s = " ".join(w[1:])
         return ([], True) if unknown(s) else ([s] if s.strip() else [], False)
     if b == "xargs":
-        i = 1
-        while i < len(w) and w[i].startswith("-"):
-            i += 2 if w[i] in XARGS_VALUE else 1
-        rest = w[i:]
+        rest = w[after_options(w, XARGS_VALUE):]
         s = c_string(rest) if rest and base(rest[0]) in SHELLS else None
         return ([shlex.join(rest)] if rest else []), s is not None and unknown(s)
+    if b == "trap":  # trap 'cmd' SIGNAL...: the body is a command (`-`, an empty body, -p and -l are not)
+        a = w[1:]
+        return ([], False) if len(a) < 2 or a[0] in ("", "-") or a[0].startswith("-") else texts([a[0]])
+    if b == "find":  # -exec|-execdir|-ok|-okdir cmd... ; or +
+        out = []
+        for j, x in enumerate(w):
+            if x in ("-exec", "-execdir", "-ok", "-okdir"):
+                end = next((k for k in range(j + 1, len(w)) if w[k] in (";", "+")), len(w))
+                if end > j + 1:
+                    out.append(shlex.join(w[j + 1:end]))
+        return texts(out)
+    if b == "parallel":  # parallel [opts] cmd... ::: args; with no cmd the args are the commands
+        a = w[after_options(w, PARALLEL_VALUE):]
+        k = next((k for k, x in enumerate(a) if x.startswith(":::")), len(a))
+        if k:
+            return texts([a[0] if k == 1 else shlex.join(a[:k])])
+        return texts([x for x in a[1:] if not x.startswith(":::")]) if len(a) > 1 else ([], False)
+    if b == "watch":
+        a = w[after_options(w, WATCH_VALUE):]
+        return texts([a[0] if len(a) == 1 else shlex.join(a)]) if a else ([], False)
+    if b == "su":  # su [-] [user] -c 'cmd'
+        s = next((w[i + 1] for i, x in enumerate(w[:-1]) if x == "--command" or CFLAG.fullmatch(x)), None)
+        return ([], False) if s is None else texts([s])
+    if b == "ssh" and deep:  # ssh [opts] host cmd...: the remote command, joined as ssh sends it
+        a = w[after_options(w, SSH_VALUE):]
+        return texts([" ".join(a[1:])]) if len(a) > 1 else ([], False)
     if b in SHELLS:
         s = c_string(w)
         if s is not None:
@@ -377,7 +424,7 @@ def walk(cmd, cwd, into_heavy=False, opaque=None):
             if d:
                 cwd = os.path.normpath(os.path.join(cwd, d))
         else:
-            inner, unreadable = nested(w, prev, bool(scripts))
+            inner, unreadable = nested(w, prev, bool(scripts), into_heavy)
             if unreadable and opaque is not None:
                 opaque.append(w[0])
             if inner:
@@ -411,13 +458,18 @@ def forms(w):
     return out + ([[base(n[i])] + n[i + 1:]] if i < len(n) else [])
 
 
+@functools.lru_cache(maxsize=None)  # a long command repeats its words; each distinct one is read once
+def forms_of(w):
+    return forms(list(w))
+
+
 def hit(w, lw):
     """Whether w starts with the line's words; a line ending in ` $` also needs every later word to be an option.
     ponytail: an option's separate value (`--timeout 5000`) counts as an argument, so that form is not matched."""
     exact = lw[-1] == "$"
     lw = lw[:-1] if exact else lw
     return bool(lw) and any(a[:len(b)] == b and (not exact or all(x.startswith("-") for x in a[len(b):]))
-                            for a in forms(w) for b in forms(lw))
+                            for a in forms_of(tuple(w)) for b in forms_of(tuple(lw)))
 
 
 def checks_list(path):

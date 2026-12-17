@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 GUARD = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hooks", "heavy_guard.py")
@@ -291,6 +292,30 @@ class Guard(unittest.TestCase):
                   "printf 'make lint\\n' | bash", "uv run --with x make lint", "uv run --python 3.12 -p 3 make lint",
                   "xargs -0 -- sh -c 'make lint'"):
             self.refused(c)
+
+    def test_a_check_hidden_in_more_wrappers_is_read(self):
+        for c in ("sudo make lint", "sudo -u x -E make lint", "sudo -- make lint", "setsid make lint", "trap 'make lint' EXIT",
+                  "find . -exec make lint \\;", "find . -execdir make lint {} +", "parallel make lint ::: a",
+                  "parallel ::: 'make lint'", "watch -n 5 make lint", "watch 'make lint'", "su -c 'make lint'"):
+            self.refused(c)
+        self.allowed("ssh host 'make lint'")  # it runs on another machine
+        for c in ('trap "$X" EXIT', 'ssh host "$CMD"', "parallel ::: \"$@\"", "sudo ls", "trap cleanup EXIT"):
+            self.allowed(c)
+
+    def test_a_280_kb_command_is_judged_in_under_a_second(self):
+        sys.dont_write_bytecode = True
+        sys.path.insert(0, os.path.dirname(GUARD))
+        import heavy_guard
+        big = "echo a; " * 35000 + "cat <<'EOF'\nbody\nEOF\n"
+        old = os.environ.get("HEAVY_LOCK")
+        os.environ["HEAVY_LOCK"] = self.lock
+        try:
+            t = time.process_time()  # CPU time: a loaded machine must not fail it
+            self.assertIsNone(heavy_guard.judge(big, self.wt))
+            took = time.process_time() - t
+        finally:
+            os.environ.pop("HEAVY_LOCK") if old is None else os.environ.update(HEAVY_LOCK=old)
+        self.assertLess(took, 1.0, f"judge took {took:.2f}s")
 
     def test_unreadable_forms_are_not_refused_by_the_heavy_guard(self):
         for c in ('eval "$CMD"', "cat f | bash", "curl x | sh", "some | bash -s", "xargs sh -c \"$1\"",

@@ -84,6 +84,22 @@ class Gate(unittest.TestCase):
                     "xargs python3 progress.py g report live 5 x", "xargs -I{} uv run --with x progress.py g report signal x"):
             self.refused(cmd)
 
+    def test_a_report_hidden_in_more_wrappers_is_read(self):
+        for cmd in (f"sudo {MERGED}", f"sudo -u x -E {MERGED}", f"setsid {MERGED}", f"trap '{MERGED}' EXIT",
+                    "find . -exec python3 progress.py g report finish 5 x \\;", "parallel python3 progress.py g report live 5 x ::: a",
+                    f"watch -n 5 '{MERGED}'", f"su -c '{MERGED}'"):
+            self.refused(cmd)
+
+    def test_a_280_kb_command_is_judged_in_under_a_second(self):
+        sys.dont_write_bytecode = True
+        sys.path.insert(0, os.path.dirname(GATE))
+        import page_gate
+        big = "echo a; " * 35000 + "cat <<'EOF'\nbody\nEOF\n"
+        t = time.process_time()  # CPU time: a loaded machine must not fail it
+        self.assertIsNone(page_gate.judge(big, self.repo))
+        took = time.process_time() - t
+        self.assertLess(took, 1.0, f"judge took {took:.2f}s")
+
     def test_unreadable_forms_are_not_refused_by_the_gate(self):
         for cmd in ('eval "$CMD"', "cat f | bash", "curl x | sh", "some | bash -s", "xargs sh -c \"$1\""):
             self.allowed(cmd)

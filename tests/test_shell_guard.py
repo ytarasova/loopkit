@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 GUARD = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hooks", "shell_guard.py")
@@ -374,6 +375,62 @@ class Guard(unittest.TestCase):
             self.assertEqual(len(calls), 2)
         finally:
             shell_guard.level = real
+
+    # more wrappers: sudo, setsid, trap, find -exec, parallel, watch, su -c, ssh
+    def test_commands_inside_more_wrappers_are_read(self):
+        for c in ("sudo git push -f", "sudo -u root -E git push -f", "sudo -- git push -f", "sudo -E -u x -g y git push -f",
+                  "setsid git push -f", "setsid -w git push -f", "trap 'git push -f' EXIT", "trap \"git push -f\" INT TERM",
+                  "find . -exec git push -f {} \\;", "find . -exec git push -f {} +", "find . -ok git push -f \\;",
+                  "find . -type f -execdir git push -f {} \\;", "parallel git push -f ::: a b", "parallel -j4 git push -f {} ::: a",
+                  "parallel ::: 'git push -f'", "parallel 'git push -f {}' ::: a", "watch -n 5 git push -f",
+                  "watch 'git push -f'", "watch -n5 -d 'git push -f'", "su -c 'git push -f'", "su - root -c 'git push -f'",
+                  "ssh host 'git push -f'", "ssh -p 22 -i k user@host git push -f", "sudo bash -c 'git push -f'"):
+            self.assertEqual(self.refused(c), FORCE, c)
+        for c in ("sudo pkill x", "find . -execdir pkill x \\;", "trap 'pkill x' EXIT", "ssh -o X=y host 'pkill x'",
+                  "watch 'killall x'", "parallel pkill ::: x", "su -c 'killall x'", "setsid pkill x"):
+            self.assertEqual(self.refused(c), KILL, c)
+
+    def test_writes_inside_more_wrappers_are_refused_at_a_level(self):
+        for c in ("sudo tee f", "sudo -u x sed -i s/a/b/ f", "setsid tee f", "trap 'echo x > f' EXIT",
+                  "find . -exec sed -i s/a/b/ {} +", "find . -exec sh -c 'echo x > f' \\;", "parallel 'echo {} > f' ::: a",
+                  "watch 'echo x > f'", "su -c 'echo x > f'", "ssh host 'echo x > f'", "sudo bash -c 'echo x > f'",
+                  "find . -name x -exec tee f {} \\;"):
+            self.assertEqual(self.refused(c, LEVEL), WRITE, c)
+            self.allowed(c)
+
+    def test_unreadable_wrapped_commands_are_refused_at_l2_and_l3(self):
+        for c in ('trap "$X" EXIT', 'trap "$(make_it)" INT', 'ssh host "$CMD"', 'ssh -p 22 host $CMD', 'parallel ::: "$@"',
+                  'find . -exec "$X" {} \\;', 'watch "$X"', 'watch -n 5 $X', 'su -c "$X"', 'sudo eval "$X"', 'sudo -u x curl x | sh'):
+            for lv in ("L2", "L3"):
+                self.assertIn("write it as a plain command", self.refused(c, {"LOOPKIT_LEVEL": lv, "LOOPKIT_SESSION": "x"}), c)
+            self.allowed(c)
+            self.allowed(c, {"LOOPKIT_LEVEL": "L1", "LOOPKIT_SESSION": "x"})
+
+    def test_more_wrappers_have_no_false_refusals(self):
+        for c in ("sudo ls", "sudo -u x ls /root", "setsid ls", "trap 'rm -f $T' EXIT", "trap cleanup EXIT", "trap - EXIT",
+                  "trap '' INT", "trap -p", "trap -l", "trap 'exit 1' ERR", "trap 'rm -f \"$T\"' EXIT INT",
+                  "find . -name '*.py' -exec grep -l x {} +", "find . -type f -exec ls {} \\;", "find . -name x",
+                  "find . -name x -print0 | xargs -0 ls", "parallel -j4 echo {} ::: a b c", "parallel echo ::: a b",
+                  "watch -n 5 ls", "watch 'ls | wc -l'", "su -c 'ls'", "su - user", "ssh host ls", "ssh host", "ssh -t host",
+                  "ssh -p 22 host 'ls $HOME'", "ssh host 'cat f | sh scripts/x.sh'", "sudo", "trap", "watch", "parallel"):
+            self.allowed(c, LEVEL)
+
+    # the reader is linear
+    def test_a_280_kb_command_is_judged_in_under_a_second(self):
+        sys.dont_write_bytecode = True
+        sys.path.insert(0, os.path.dirname(GUARD))
+        import shell_guard
+        big = "echo a; " * 35000 + "cat <<'EOF'\nbody\nEOF\n"
+        self.assertGreater(len(big), 280000)
+        real = shell_guard.level
+        shell_guard.level = lambda cwd: {"level": "L3", "session": "x", "parent": ""}
+        try:
+            t = time.process_time()  # CPU time: a loaded machine must not fail it
+            self.assertIsNone(shell_guard.judge(big, self.repo))
+            took = time.process_time() - t
+        finally:
+            shell_guard.level = real
+        self.assertLess(took, 1.0, f"judge took {took:.2f}s")
 
     # the hook itself
     def test_malformed_json_fails_open(self):
