@@ -28,7 +28,7 @@ Reads the hook JSON on stdin. Refuses (exit 0 + a deny JSON on stdout) when
       docs/superpowers/plans; any other pathspec magic, and what it does not read (`$`, a glob, an unknown option) on a
       master or a plans folder, is refused); and `git switch`, `git checkout <branch>` or
       `git checkout -b` when the repo is on a `state/*` branch (a goal's state worktree).
-  (e) the session is a level session (L0-L3; no level is the owner's own and untouched) and the command runs `yes`, `stress`
+  (f) the session is a level session (L0-L3; no level is the owner's own and untouched) and the command runs `yes`, `stress`
       or `stress-ng` as a program, or has a `while true`, `while :` or `until false` loop and no `sleep` word anywhere
       (literal text, coarse): "no CPU burners: fake slowness in the test; to answer a prompt, use the installer's -y, or
       printf 'y\\n' |" (so `yes | installer` is refused too).
