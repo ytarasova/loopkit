@@ -11,6 +11,15 @@
         ]
       },
       {
+        "matcher": "Agent|Task",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/dispatch_guard.py\""
+          }
+        ]
+      },
+      {
         "matcher": "mcp__.*[Ll][Ii][Nn][Ee][Aa][Rr].*",
         "hooks": [
           {
@@ -29,6 +38,10 @@
           {
             "type": "command",
             "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/shell_guard.py\""
+          },
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/page_gate.py\""
           }
         ]
       },

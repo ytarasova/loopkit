@@ -65,6 +65,7 @@ def main() -> None:
         "{{KIT}}": config.KIT,
         "{{LEVEL}}": a.level,
         "{{PARENT}}": a.parent or "none (L0 reports to the owner)",
+        **{f"{{{{CLAUSE:{k}}}}}": v for k, v in cfg["clauses"].items()},
     }
     targets = {f"{plans}/{a.date}-{a.slug}-{k}.md": k for k in ("goal", "master", "progress")}
     clash = [t for t in targets if os.path.exists(t)]

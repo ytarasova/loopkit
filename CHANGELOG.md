@@ -1,5 +1,97 @@
 # Changelog
 
+## 0.14.39
+
+A `clauses` setting: the constitution clause numbers the kit cites come from settings, so a repo whose constitution numbers its rules differently can take the kit unchanged. Repos that do not set it see no change.
+
+| Change | Where |
+| --- | --- |
+| `clauses` in `.claude/loopkit.json`: `{"<rule name>": "§<clause>"}` over ten stable rule names; a partial map keeps the kit's own number for the rules it leaves out. The defaults, the kit's current numbers, live in one `CLAUSES` dict. `config.py` refuses a non-dict, an unknown name, a non-string value and a value that is not a clause number. | `skills/write-goal/scripts/config.py` |
+| `check-goal.py` requires the mapped number for the people-or-data rule and names the mapped clause in the owner-correction message; `new-goal.py` fills `{{CLAUSE:<name>}}` in the templates, which render as before with the defaults. | `skills/write-goal/scripts/check-goal.py`, `skills/write-goal/scripts/new-goal.py`, `skills/write-goal/templates/` |
+| The adopt skill lists the ten names and says to set `clauses` instead of rewriting the cites. | `skills/adopt/SKILL.md` |
+
+### Upgrading from 0.14.38
+
+Nothing to change. A repo with its own copy of the kit whose constitution numbers these rules differently sets `clauses` instead of editing the cites, and copies `config.py`, `check-goal.py`, `new-goal.py` and the templates.
+
+## 0.14.38
+
+The owner's ask: a build step never runs on opus or fable.
+
+- `hooks/dispatch_guard.py`, a PreToolUse hook on `Agent|Task` (Python 3.10+, stdlib only, reusing `hooks/level.py`). In an
+  L2 or L3 session whose own model is opus or fable (read from the transcript tail, `<synthetic>` skipped), an Agent call
+  that names no model is refused: `name the model: model: "sonnet" for a build, "opus" for review, design or diagnosis`.
+  Any `tool_input.model` is a deliberate choice and passes; so does a type whose agent definition pins a model other than
+  `inherit` (repo `.claude/agents`, then `~/.claude/agents`, then the newest plugin cache version; found by file name,
+  not by the frontmatter `name:`), so does `CLAUDE_CODE_SUBAGENT_MODEL` set to something other than `inherit`, opus or
+  fable for a type with no pin (forced for any non-fork call by `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1` with sonnet or
+  haiku), and the types `Explore`, `Plan`, `claude-code-guide`, `web-fetch` and `statusline-setup`, allowed by design
+  (read-only helpers; Plan and Explore may run on opus). A subagent's call is judged on its own transcript when it exists.
+  Every fork there is refused (a fork runs on the session's model; prompts are never read). L0, L1, no level, or any
+  error allows the call.
+
+### Upgrading from 0.14.37
+
+Run `claude plugin marketplace update loopkit && claude plugin update loopkit@loopkit`, then `/reload-plugins`;
+`hooks/hooks.json` gains a PreToolUse hook on `Agent|Task`. Nothing to configure. An L2 or L3 session on opus or fable
+must now name a model on every Agent call (or use a type whose definition pins one).
+
+## 0.14.37
+
+A `test_commands` setting: a repo whose test commands the kit does not know (`make test-db`, `make scenarios`) lists them, and `check-pr.py` then treats them as test runs, the same as `pytest`. Repos that do not set it see no change.
+
+| Change | Where |
+| --- | --- |
+| `test_commands` in `.claude/loopkit.json`: a list of regexes on a command line, added to the built-in test runners, never replacing them; the default is empty. `config.py` refuses a non-list, a non-string entry and a pattern that does not compile, each with its message. Chained commands keep the existing rule (`make test-db && curl ...` is still a live run). It is separate from `runner`, which names the one command entry point goal files must use. | `skills/write-goal/scripts/check-pr.py`, `skills/write-goal/scripts/config.py`, `skills/adopt/SKILL.md` |
+
+### Upgrading from 0.14.36
+
+Nothing to change. A repo whose use cases were wrongly accepted with only its own test command's output may list that command in `test_commands` (word-bounded, e.g. `make test-db\b`).
+
+## 0.14.36
+
+Risk levels for goal steps: on goals of this kit or later, each open step of a master plan names its level, `Risk: R0|R1|R2 because <reason>`, and the skills state the levels and the run rules that go with them. Goals on an older kit print what they printed before.
+
+| Change | Where |
+| --- | --- |
+| `check-goal.py` refuses an open (not ticked) master-plan step with no `Risk:` field, a level other than R0, R1 or R2, or no reason on the same line (a reason starting with another `Field:` does not count); bold and backticks around the field are fine. Ticked steps and goals on a kit before 0.14.36 are not checked. The gate is `RISK_STEPS` in `check-pr.py`. | `skills/write-goal/scripts/check-goal.py`, `skills/write-goal/scripts/check-pr.py` |
+| The master template shows the field on each step, and its model line reads: opus or fable only for R2 and design; sonnet builds; haiku for mechanical work. | `skills/write-goal/templates/master.md` |
+| write-goal's SKILL.md gains "Risk levels and run rules": R0, R1 and R2 and their evidence (R2 for paths and patterns in the repo's `risk_r2` and `risk_r2_diff`, plus guards, locks, privacy, auth and design); at most 2 review rounds per PR, then the reviewer splits blockers from follow-ups and the orchestrator decides; one lock trip per change; no stacking; opus or fable only for R2 and design; the orchestrator may raise a level; the owner sets any depth. The orchestrate and supervise skills point to it. | `skills/write-goal/SKILL.md`, `skills/orchestrate/SKILL.md`, `skills/supervise/SKILL.md` |
+
+### Upgrading from 0.14.35
+
+A repo with its own copy of the kit copies `check-goal.py`, `check-pr.py`, `templates/master.md` and the three SKILL.md files. Goals started on this kit give each open step a `Risk:` field; goals on an older kit are unchanged.
+
+## 0.14.35
+
+Wording: a plan's landing instead of "rung" (a merge to main, a merge set, or one plan PR), in the skill, the templates, the constitution and `check-goal.py`'s comments and messages; the identifier `RUNGS` is `LANDINGS`. No check changes what it accepts: goal files still say `Lands:` and `landed:`. One message reads differently: a ticked step "names no landing". The word "rung" is banned in some repos' prose, so a repo can now copy the kit unchanged.
+
+| Change | Where |
+| --- | --- |
+| "rung" becomes "landing" (28 lines) | `skills/write-goal/SKILL.md`, `skills/write-goal/scripts/check-goal.py`, `skills/write-goal/scripts/test_goal_kit.py`, `skills/write-goal/templates/master.md`, `skills/write-goal/templates/progress.md`, `skills/adopt/CONSTITUTION.md` |
+
+### Upgrading from 0.14.34
+
+A repo with its own copy of the kit copies the six files above; nothing in a goal changes.
+
+## 0.14.34
+
+The owner's ask: a level session's finish, merged, live and signal reports wait for a current page.
+
+- `hooks/page_gate.py`, the page gate: a third PreToolUse hook on Bash. In an L2 or L3 session, `progress.py <slug> report
+  finish|merged|live|signal ...` is refused while `check-page.py <slug>` fails, with check-page's failure lines and "rebuild
+  it with page.py <slug>". `ade send` and every other command pass. Fails open with no slug, no check-page.py, no page
+  yet, a 20 s timeout (one deadline for the command; the check runs in its own process group and a timeout kills it, node
+  children included) or any error. Read through interpreter flags (`python3 -B progress.py`), `uv run`, `heavy` and
+  `./progress.py`, `python3.14t` and `pypy3`; a `cd` it cannot resolve uses the session's folder. Not read: `uv run --with
+  x`, a heredoc fed to `bash`, `eval`, `xargs`, `dash -c`, a variable in the kind or the script path. `merged` is gated ahead of time: `progress.py` does not take that kind today. L0, L1 and no level are
+  untouched.
+
+### Upgrading from 0.14.33
+
+Run `claude plugin marketplace update loopkit && claude plugin update loopkit@loopkit`, then `/reload-plugins`.
+`hooks/hooks.json` gains a third PreToolUse hook on Bash. Nothing to configure.
+
 ## 0.14.33
 
 Risk levels for PRs: a PR body names its level, `Risk: R0|R1|R2 because <reason>`, and `check-pr.py` holds it to that level's evidence. A small change outside a repo's risky paths ships with lighter evidence (R0); a change touching them cannot claim a low level.
