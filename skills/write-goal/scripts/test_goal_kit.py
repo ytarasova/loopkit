@@ -1949,12 +1949,63 @@ def template_rules_test() -> None:
     for name in ("goal-pr.md", "goal-production.md"):
         with open(f"{TEMPLATES}/{name}") as f:
             text = f.read()
-        for rule in ("as a ruling under Waiting on (§VIII.4)", "never redo a ticked step", "in its own worktree, never main or a plan branch"):
+        for rule in ("as a ruling under Waiting on ({{CLAUSE:people_data}})","never redo a ticked step", "in its own worktree, never main or a plan branch"):
             assert rule in text, (name, rule)
     with open(f"{TEMPLATES}/goal-production.md") as f:
         assert "reads true, before against after, from every source named" in f.read()  # the 0.14.4 wording
     with open(f"{TEMPLATES}/goal-pr.md") as f, open(f"{HERE}/../SKILL.md") as s:
         assert "write-goal, The tracker" in f.read() and "**The tracker**" in s.read()  # the goal points; SKILL.md holds the rule
+
+
+def clause_map_test() -> None:
+    """The `clauses` setting: a repo's own clause numbers reach the goal new-goal.py writes and the words check-goal.py
+    requires; without it nothing changes; a malformed map is refused."""
+    mapped = {"people_data": "§IX.4", "owner_correction": "§VII.10"}
+    with tempfile.TemporaryDirectory() as repo:
+        subprocess.run(["git", "init", "-q", repo], check=True)
+        os.makedirs(f"{repo}/.claude/loopkit")
+
+        def setting(cfg: dict) -> None:
+            with open(f"{repo}/.claude/loopkit.json", "w") as f:
+                json.dump({"runner": "make", **cfg}, f)
+
+        with open(f"{TEMPLATES}/goal-pr.md") as f:
+            adopted = re.sub(r"\{\{PROJECT:[^}]*\}\}", "`make test`", f.read())
+        with open(f"{repo}/.claude/loopkit/goal.md", "w") as f:
+            f.write(adopted)
+
+        def made(cfg: dict, slug: str) -> dict:
+            setting(cfg)
+            assert run("new-goal.py", "--slug", slug, "--title", "T", "--date", "2026-01-01", "--parent", "lead", cwd=repo).returncode == 0
+            out = {}
+            for kind in ("goal", "master", "progress"):
+                with open(f"{repo}/docs/plans/2026-01-01-{slug}-{kind}.md") as f:
+                    out[kind] = re.sub(r"\{\{FILL:([^}]*)\}\}", fill, f.read())
+            return out
+
+        def check(slug: str, texts: dict) -> str:
+            for kind, body in texts.items():
+                with open(f"{repo}/docs/plans/2026-01-01-{slug}-{kind}.md", "w") as f:
+                    f.write(body)
+            return run("check-goal.py", slug, cwd=repo).stdout
+
+        # the map: the goal cites the mapped clause, not the default, and the checker requires the mapped one
+        m = made({"clauses": mapped}, "m")
+        assert "(§IX.4)" in m["goal"] and "§VIII.4" not in m["goal"] and "{{CLAUSE" not in m["goal"], m["goal"]
+        assert "§VII.10" in m["progress"] and "§VI.10" not in m["progress"] and "§II.4 to §II.9" in m["goal"]  # a partial map keeps the rest
+        assert check("m", m).strip().endswith("ok"), check("m", m)
+        assert "is asked, not ruled" in check("m", {**m, "goal": m["goal"].replace("§IX.4", "§VIII.4")})  # the default number is no longer the rule
+        # no setting: today's numbers, written and required
+        d = made({}, "d")
+        assert "(§VIII.4)" in d["goal"] and "§VI.10" in d["progress"] and "{{CLAUSE" not in d["goal"] + d["progress"]
+        assert check("d", d).strip().endswith("ok"), check("d", d)
+        assert "is asked, not ruled" in check("d", {**d, "goal": d["goal"].replace("§VIII.4", "§IX.4")})
+        # a malformed map is refused, named
+        for bad in ("§IX.4", None, ["§IX.4"], {"people_data": 9}, {"people_data": "IX.4"}, {"people_data": "§"}, {"people_data": "§x"},
+                    {"people_data": "§IX."}, {"no_such_rule": "§IX.4"}):
+            setting({"clauses": bad})
+            r = run("check-goal.py", "d", cwd=repo)
+            assert r.returncode == 1 and "clauses must be" in r.stderr and "Traceback" not in r.stderr, (bad, r.stderr)
 
 
 def parse_and_warning_test() -> None:
@@ -2003,7 +2054,7 @@ def goal_size_test() -> None:
         with open(f"{TEMPLATES}/{name}") as f:
             text = f.read().rstrip("\n")
         # the spec and the Granted line run long: 100 characters each
-        long_ = re.sub(r"\{\{(\w+)([^}]*)\}\}", lambda m: short.get(m.group(1), "x" * (100 if re.search(r"permission|the spec", m.group(2)) else 80)), text)
+        long_ = re.sub(r"\{\{(\w+)([^}]*)\}\}", lambda m: importlib.import_module("config").CLAUSES[m.group(2)[1:]] if m.group(1) == "CLAUSE" else short.get(m.group(1), "x" * (100 if re.search(r"permission|the spec", m.group(2)) else 80)), text)
         assert len(long_) <= 4000, (name, len(long_))
         assert "(overriding its one-implementer rule)" in text, name  # superpowers:subagent-driven-development runs one at a time without it
 
@@ -2893,7 +2944,7 @@ def main() -> None:
     land_stack_test()
     for t in (risk_pr_test, copy_without_plugin_test, cli_test, git_facts_test, git_fact_reset_test, ladder_goal_test,ladder_lands_test, ladder_landed_test, closed_test, runs_test, opus_build_test, issue_test, file_edit_test,
               goal_size_test, goal_warn_test, runner_plumbing_test, test_commands_setting_test, closed_markdown_test, test_run_anchor_test, opus_whole_line_test, issue_github_test,
-              template_rules_test, parse_and_warning_test, estimates_test, plan_total_test, shipping_test, gate_test, levels_test, new_goal_levels_test, reports_test, close_test, plan_eta_test, lands_1a_test, risk_test, step_model_1a_test, step_block_1a_test, page_test, page_check_test, person_words_test):
+              template_rules_test, clause_map_test, parse_and_warning_test, estimates_test, plan_total_test, shipping_test, gate_test, levels_test, new_goal_levels_test, reports_test, close_test, plan_eta_test, lands_1a_test, risk_test, step_model_1a_test, step_block_1a_test, page_test, page_check_test, person_words_test):
         t()
     print("goal kit ok")
 
