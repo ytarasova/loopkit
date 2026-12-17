@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+The kit's suite now runs in a repo's own copy of the kit (`.claude/skills/write-goal`), where no `CHANGELOG.md`, `.claude-plugin/plugin.json` or `README.md` sits above it: the check that read `CHANGELOG.md` crashed there, and now skips when the file is absent (and still asserts the same when it is present). CI proves it with a `kit-in-a-repo` job that copies `skills/write-goal` into a bare git repo and runs the suite there.
+
+### Upgrading from 0.14.17
+
+Copy `skills/write-goal/scripts/test_goal_kit.py`.
+
 ## 0.14.17
 
 A goal can write its own page (pages piece 1). Nothing changes for a goal that does not run `page.py`; no check reads the page yet.
