@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.14.23
 
 Pages piece 3: the checker. `check-page.py <slug> [<date>] [--html <file>]` (or `--html <file>` alone) judges a goal's page: it must render and be as current as the progress file. Nothing is published anywhere.
 
