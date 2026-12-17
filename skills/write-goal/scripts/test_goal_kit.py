@@ -8,6 +8,7 @@ evidence and a signal, and fails one missing either, with a link alone, with a l
 changes and no screenshot.
 """
 
+import datetime
 import importlib.util
 import json
 import os
@@ -788,6 +789,63 @@ def new_goal_levels_test() -> None:
     assert "--parent <session>" in levels and "below L0" in levels, levels[:200]
 
 
+def reports_test() -> None:
+    """Levels 2: progress.py report writes one stamped line per report at the end of ## Reports, and refuses the rest."""
+    cpr = importlib.import_module("check-pr")
+    gated = ".".join(map(str, cpr.REPORTS))
+    with tempfile.TemporaryDirectory() as tmp:
+        repo, texts, check, tick = goal_fixture(tmp)
+        check()
+        prog = f"{repo}/docs/plans/2026-01-01-t-progress.md"
+        read = lambda: open(prog).read()
+        rep = lambda *a: run("progress.py", "t", "2026-01-01", "report", *a, cwd=repo)
+        stamp = r"- (\d{4}-\d\d-\d\d \d\d:\d\d) UTC: "
+
+        def lines() -> list[str]:
+            return [m.group(0) for m in re.finditer(rf"^{stamp}.*$", read().split("## Reports", 1)[1].split("\n## ", 1)[0], re.M)]
+
+        before = read()
+        assert rep("finish", "12", "PR #12 merged at 3f2a9c1").returncode == 0
+        assert rep("blocker", "the deploy is red").returncode == 0
+        assert rep("decision", "7", "ship it as two PRs").returncode == 0
+        assert rep("live", "12", "--none", "docs only").returncode == 0
+        assert rep("signal", "12", "--none", "no signal", "a note").returncode == 0
+        want = ["finish merged: #12: PR #12 merged at 3f2a9c1", "blocker: the deploy is red", "decision merged: #7: ship it as two PRs",
+                "live merged: #12 none: docs only", "signal merged: #12 none: no signal: a note"]
+        got = lines()
+        assert [re.sub(rf"^{stamp}", "", g) for g in got] == want, got
+        now = datetime.datetime.now(datetime.timezone.utc)
+        for g in got:  # the stamp is the clock's
+            at = datetime.datetime.strptime(re.match(stamp, g).group(1), "%Y-%m-%d %H:%M").replace(tzinfo=datetime.timezone.utc)
+            assert abs((now - at).total_seconds()) < 300, g
+        # no ## Reports (a goal begun before it): the section is made right after ## Owner corrections
+        bare = re.sub(r"## Reports\n.*?(?=## Rulings)", "", before, flags=re.S)
+        assert "## Reports" not in bare
+        check(progress=bare)
+        assert rep("blocker", "first").returncode == 0
+        assert re.search(rf"## Owner corrections\n.*?\n\n## Reports\n\n{stamp}blocker: first\n\n## Rulings", read(), re.S), read()
+        assert rep("finish", "3", "next").returncode == 0 and len(lines()) == 2 and lines()[-1].endswith("finish merged: #3: next")
+        # refusals: a clear message, the file unchanged
+        check(progress=before)
+        for args, said in ((("nope", "x"), "unknown report kind"), (("finish", "x y"), "needs a merge number"), (("live", "12"), "needs a merge number"),
+                           (("signal", "--none", "why"), "needs a merge number"), (("finish", "12", "--none", "why"), "--none"),
+                           (("blocker", "--none", "why"), "--none"), (("decision", "7", "--none", "why"), "--none"),
+                           (("live", "12", "--none", ""), "reason"), (("signal", "12", "--none", "   "), "reason"), (("live", "12", "--none"), "reason"),
+                           (("finish", "12", "a\nb"), "one line"), (("live", "12", "--none", "a\nb"), "one line"),
+                           (("finish", "abc", "text"), "digits"), (("decision", "x7", "text"), "digits"), (("finish", "#12", "text"), "digits"),
+                           (("blocker", ""), "needs text"), (("decision", "  "), "needs text"), (("finish", "12", " "), "needs text"),
+                           (("blocker", "7", "text"), "one text"), (("finish", "12", "a", "b"), "one text"), (("blocker",), "needs text")):
+            got = rep(*args)
+            assert got.returncode != 0 and said in got.stderr and read() == before, (args, got.stderr, got.stdout)
+        # the stamp check: a Reports stamp over 5 minutes ahead of the clock fails a goal on the reports kit, not one on an earlier kit
+        kit = lambda v: re.sub(r"Kit: [\d.]+\.", f"Kit: {v}.", texts["master"], count=1)
+        ahead = lambda v: check(master=kit(v), progress=before.replace("\n## Rulings", "\n- 2999-01-01 09:00 UTC: blocker: made up\n\n## Rulings", 1))
+        assert "progress file has a stamp ahead of the clock: 2999-01-01 09:00 UTC" in ahead(gated), ahead(gated)
+        assert "ahead of the clock" not in ahead("0.14.6"), ahead("0.14.6")
+        last = "0.14.14"  # the kit before report lines: its goal prints what it printed then
+        assert ahead(last) == check(master=kit(last), progress=before), (ahead(last), check(master=kit(last), progress=before))
+
+
 def person_words_test() -> None:
     """The kit's skills never name its people; a commit author that is no person (a spike's `fixture`, a bot) is not one."""
     assert person_words("Jane Doe\nfixture\ndependabot[bot]\nA. Smith\n") == {"Jane", "Doe", "Smith"}, person_words("Jane Doe\nfixture\ndependabot[bot]\nA. Smith\n")
@@ -1341,7 +1399,7 @@ def main() -> None:
         with open(f"{repo}/.gitignore", "a") as f:
             f.write(".superpowers/\n")
         assert ".superpowers/" not in check()
-        fixed = pp.replace("| --- | --- | --- |\n\n## Rulings", "| --- | --- | --- |\n| 09:00 | one question at a time | later |\n\n## Rulings")
+        fixed = pp.replace("| --- | --- | --- |\n\n## Reports", "| --- | --- | --- |\n| 09:00 | one question at a time | later |\n\n## Reports")
         assert "owner correction with no kit change" in check(progress=fixed), check(progress=fixed)
         assert "owner correction with no kit change" not in check(progress=fixed.replace("| later |", "| abc1234 |"))
         assert "owner correction with no kit change" not in check(progress=fixed.replace("| later |", "| #12 |"))
@@ -1922,7 +1980,7 @@ def main() -> None:
     land_stack_test()
     for t in (copy_without_plugin_test, ladder_goal_test,ladder_lands_test, ladder_landed_test, closed_test, runs_test, opus_build_test, issue_test, file_edit_test,
               goal_size_test, goal_warn_test, runner_plumbing_test, closed_markdown_test, test_run_anchor_test, opus_whole_line_test, issue_github_test,
-              template_rules_test, parse_and_warning_test, estimates_test, plan_total_test, shipping_test, gate_test, levels_test, new_goal_levels_test, person_words_test):
+              template_rules_test, parse_and_warning_test, estimates_test, plan_total_test, shipping_test, gate_test, levels_test, new_goal_levels_test, reports_test, person_words_test):
         t()
     print("goal kit ok")
 

@@ -55,6 +55,14 @@ would hit reads "general: <commit or PR>", for a kit session to carry to loopkit
 | When | Their words | Kit change |
 | --- | --- | --- |
 
+## Reports
+
+Every report this session sends its parent, one line each, newest last, written only by
+`python3 <write-goal>/scripts/progress.py {{SLUG}} report <kind> [<n>] "<text>"`: kind is `blocker`, `decision`, `finish`,
+`live` or `signal`; `finish`, `live` and `signal` name the merge number `<n>`, and `live` and `signal` take
+`--none "<reason>"` in place of the text when nothing deploys or no signal exists. The line is stamped from the clock;
+sending the report to the parent is the host's message, a separate step.
+
 ## Rulings
 
 Decisions the run made alone: `Ruling: <what>; <why>; <cost if wrong>`.

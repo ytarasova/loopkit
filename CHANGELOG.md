@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.14.15
+
+Report lines (levels piece P2). The report checks hold goals on `Kit: 0.14.15` or later; a goal on an earlier Kit prints exactly what it printed before.
+
+| Change | Where |
+| --- | --- |
+| The progress file has `## Reports` after `## Owner corrections`: one stamped line per report to the parent (`blocker`, `decision`, `finish`, `live`, `signal`; merge as `merged: #<n>`, or `none: <reason>` on live and signal). `progress.py report <kind> [<n>] [--none "<reason>"] "<text>"` writes it, makes the section if the file has none, and refuses an unknown kind, a missing or non-numeric number, `--none` elsewhere or with a blank reason, and a multi-line text. A Reports stamp over 5 minutes ahead of the clock fails `check-goal.py` (Kit 0.14.15 and later; `report` itself works on any goal). A blank report text is refused. | `progress.md`, `progress.py`, `check-goal.py`, `check-pr.py`, SKILL.md |
+
+### Upgrading from 0.14.14
+
+Nothing to copy. A goal on `Kit: 0.14.15` or later gets the Reports stamp check; to adopt it on a running goal, raise its master plan's `Kit:` line.
+
 ## 0.14.14
 
 The kit's examples use neutral issue ids. No goal check changes: goals on any Kit print what they printed under 0.14.13.
@@ -124,7 +136,8 @@ Repo skills win: a hook in the plugin (until now skills only). In a repo that ha
 ### Upgrading
 
 Update the loopkit plugin on each machine (`/plugin update loopkit@loopkit`, then restart the session): the hook loads with it, on by default. A repo that copied a loopkit skill into its own `.claude/skills/` now gets its copy; to keep running `loopkit:<name>` there, set the plugin option `repoSkillsWin` to false, or start the session with `LOOPKIT_REPO_SKILLS_WIN=0`.
->## 0.14.7
+
+## 0.14.7
 
 The agent levels on the 0.14 kit, as skills. No check changes: goals on any Kit print what they printed under 0.14.6.
 
