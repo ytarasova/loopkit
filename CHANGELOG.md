@@ -12,6 +12,22 @@ The owner's ask: the main thread of an L2 or L3 session writes no code; a sonnet
   tree. Subagents (and in-process teammates: both carry `agent_id`), L0, L1 and sessions with no level are
   untouched. A slow or broken git, or any internal error, allows the write (one line on stderr). The hook writes no `.pyc`.
 
+## 0.14.31
+
+The owner's ask: a level session does not write to the issue tracker itself; the L0 does.
+
+- `hooks/linear_guard.py`, a PreToolUse hook on Linear MCP tools (matcher `mcp__.*[Ll][Ii][Nn][Ee][Aa][Rr].*`; Python
+  3.10+, stdlib only). In an L1, L2 or L3 session, main thread and subagents, every Linear tool is refused unless it is a
+  read: the first word of the part after the last `__` is `get`, `list`, `search`, `whoami` or `extract`. The refusal says where to send the change (`ade send chief-of-staff "linear: ..."`). L0 and no level
+  pass. Linear writes through Bash or another connector are not seen. Any internal error allows
+  the call (one line on stderr). Tests: `tests/test_linear_guard.py`, in CI's kit-tests list.
+
+### Upgrading from 0.14.30
+
+Run `claude plugin marketplace update loopkit && claude plugin update loopkit@loopkit`, then `/reload-plugins`;
+`hooks/hooks.json` gains a PreToolUse hook on Linear MCP tools. Nothing to configure. A level session (L1 to L3) that
+changed something in Linear now sends the change to the L0 (`ade send chief-of-staff "linear: ..."`); reading is unchanged.
+
 ## 0.14.30
 
 The owner's ask: a session never force-pushes, and a level session never changes a file through the shell.
