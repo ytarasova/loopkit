@@ -441,7 +441,7 @@ class HeavyTest(unittest.TestCase):
         p = self.start("holder", "sleep", "30")
         self.until(lambda: self.settled(p))
         out = self.status()
-        self.assertRegex(out[0], rf"^slot 1: holder \d+ \d{{4}}-\d\d-\d\dT\S+Z sleep 30$")
+        self.assertRegex(out[0], r"^slot 1: holder \d+ \d{{4}}-\d\d-\d\dT\S+Z sleep 30$")
         self.assertEqual(out[1], "slot 2: free")
 
     def test_mkdir_that_is_not_exclusive_still_gives_one_holder(self):

@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+The kit has a linter: `ruff check .` runs the bug-finding rules (pyflakes F and syntax errors E9) locally in about 0.2 s and in CI's new `lint` job, ruff pinned to 0.15.20. The six findings it had (two unused imports, three f-strings with no placeholder, one unused variable) are fixed.
+
+| Change | Where |
+| --- | --- |
+| `ruff.toml` (rules F and E9, target py310), a `lint` job, and a line in write-goal's SKILL.md saying to run `ruff check .` before the tests. | `ruff.toml`, `.github/workflows/ci.yml`, `skills/write-goal/SKILL.md` |
+| Unused imports and names removed, placeholder-less f-strings made plain strings. | `scripts/release.py`, `skills/write-goal/scripts/check-goal.py`, `skills/write-goal/scripts/test_goal_kit.py`, `tests/test_heavy.py`, `tests/test_release.py` |
+
+### Upgrading from 0.14.55
+
+Nothing to change. A repo with its own copy of the kit may add `ruff check .` to its checks.
+
 ## 0.14.55
 
 write-goal's SKILL.md is under 500 lines: the evidence, tracking and landing detail moved verbatim to `references/`, and SKILL.md keeps the always-required rules and says when to read each reference.

@@ -1381,7 +1381,7 @@ def plan_eta_test() -> None:
         assert "has no ETA" in new(progress=with_line("soon"))
         assert "ETA" not in new(progress=with_line(f"2999-01-01 09:00 {zone}"))
         utc = new(progress=with_line("2999-01-01 09:00 UTC"))
-        assert f"Plan 1's ETA is in UTC (2999-01-01 09:00 UTC): the owner reads it in their local time, labelled with its zone as date +%Z prints it on their machine" in utc, utc
+        assert "Plan 1's ETA is in UTC (2999-01-01 09:00 UTC): the owner reads it in their local time, labelled with its zone as date +%Z prints it on their machine" in utc, utc
         past = new(progress=with_line(f"2020-01-01 09:00 {zone}"))
         assert f"Plan 1's ETA (2020-01-01 09:00 {zone}) is before the Now line (" in past and "restate it from measured durations" in past, past
         assert "before the Now line" not in new(progress=with_line("2020-01-01 09:00 XYZ"))  # not this machine's zone: not comparable
@@ -1981,7 +1981,7 @@ def pr_body_ci_shape_test() -> None:
 
 def closed_test() -> None:
     """C4: check-pr --closed wants the deployed sha and the signal's reading; check-goal asks it of every ticked step."""
-    cpr = importlib.import_module("check-pr")
+    importlib.import_module("check-pr")
     with tempfile.TemporaryDirectory() as tmp:
         subprocess.run(["git", "init", "-q", tmp], check=True)
         os.makedirs(f"{tmp}/.claude")

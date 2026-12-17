@@ -78,7 +78,7 @@ def set_version(repo, n):
     for py in sorted(glob.glob(os.path.join(repo, f"{SCRIPTS}/*.py"))):
         with open(py) as f:
             src = f.read()
-        new = re.sub(rf"^(\w+ = )\(0, 14, \d+\)([ \t]+)# set at merge", rf"\g<1>(0, 14, {n})\g<2># since {v}", src, flags=re.M)
+        new = re.sub(r"^(\w+ = )\(0, 14, \d+\)([ \t]+)# set at merge", rf"\g<1>(0, 14, {n})\g<2># since {v}", src, flags=re.M)
         if new != src:
             with open(py, "w") as f:
                 f.write(new)
