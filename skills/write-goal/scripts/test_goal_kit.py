@@ -2223,6 +2223,43 @@ def copy_without_plugin_test() -> None:
         assert out.stdout.strip() == "ok", out.stderr[-400:]
 
 
+def daily_report_test() -> None:
+    """daily-report's counting on fixed data, no gh: the local day edges, left-out PRs, Ask against the first commit, live by
+    comment and by tag, the median, a revert and a failed signal."""
+    if HERE not in sys.path:
+        sys.path.insert(0, HERE)
+    dr = importlib.import_module("daily-report")
+    day = datetime.date(2026, 12, 16)  # main() sets TZ to America/New_York: this day is 05:00Z to 05:00Z the next day
+
+    def pr(n: int, merged: str, **kw) -> dict:
+        base = {"number": n, "title": f"t{n}", "body": "", "merged": merged, "lines": 10, "files": ["a.py"], "labels": [],
+                "comments": [], "first_commit": "2026-12-16T09:00:00Z", "sha": f"{n:07x}", "sha_time": merged}
+        return {**base, **kw}
+
+    live = lambda at, sha="abc1234": [(f"live: {sha}", at)]
+    prs = [
+        pr(1, "2026-12-16T04:59:59Z"),  # 23:59 the day before, local: not counted
+        pr(2, "2026-12-16T05:00:00Z", body="Ask: 2026-12-16T10:00Z do x\n", comments=live("2026-12-16T12:00:00Z")),  # Ask beats the 09:00 commit: 2h
+        pr(3, "2026-12-17T04:59:59Z", first_commit="2026-12-16T10:00:00Z"),  # live by tag at 11:00Z: 1h from the first commit
+        pr(4, "2026-12-17T05:00:00Z"),  # 00:00 the day after, local: not counted
+        pr(5, "2026-12-16T15:00:00Z", files=[".claude-plugin/plugin.json", "CHANGELOG.md"], title="Bump to 1.2.3"),  # left out
+        pr(6, "2026-12-16T15:00:00Z", lines=0, files=[]),  # no changed lines: left out
+        pr(7, "2026-12-16T15:00:00Z", files=["CHANGELOG.md", "a.py"], title="bump", comments=[("live: nope", "2026-12-16T16:00:00Z")]),  # counted, not live
+        pr(8, "2026-12-16T15:00:00Z", title='Revert "t2"', labels=["signal-failed"]),
+        pr(9, "2026-12-16T15:00:00Z", body="Reverts #2", comments=[("noise\nsignal: fail", "2026-12-16T16:00:00Z")]),
+    ]
+    c = dr.count(prs, {f"{3:07x}": datetime.datetime(2026, 12, 16, 11, 0, tzinfo=datetime.timezone.utc)}, None, day)
+    assert c["merged"] == [2, 3, 7, 8, 9] and c["left_out"] == [5, 6], c
+    assert c["live"] == [2, 3] and c["asks"] == [datetime.timedelta(hours=2), datetime.timedelta(hours=1)], c
+    assert dr.span(dr.statistics.median(c["asks"])) == "1h 30m"
+    assert c["reverts"] == [8, 9] and c["failed"] == [8, 9] and "flakes" not in c, c
+    out = dr.table("o/r", day, c)
+    assert "EST (UTC-0500)" in out and "1h 30m over 2 PRs (3 not yet live, left out)" in out and "n/a" in out, out
+    q = "# c\na | o | #1 | 2026-12-16 | 2026-12-30\nb | o | #2 | 2026-12-01 | 2026-12-10\nc | o | #3 | 2026-12-01 | 2026-12-20\n\n"
+    assert dr.count(prs, {}, q, day)["flakes"] == (1, 2)
+    assert dr.count([], {}, "", day)["asks"] == [] and "none" in dr.table("o/r", day, dr.count([], {}, "", day))
+
+
 def main() -> None:
     os.environ["TZ"] = "America/New_York"  # the owner's zone, wherever the suite runs: a UTC runner is a UTC owner
     __import__("time").tzset()
@@ -2944,7 +2981,7 @@ def main() -> None:
     land_stack_test()
     for t in (risk_pr_test, copy_without_plugin_test, cli_test, git_facts_test, git_fact_reset_test, ladder_goal_test,ladder_lands_test, ladder_landed_test, closed_test, runs_test, opus_build_test, issue_test, file_edit_test,
               goal_size_test, goal_warn_test, runner_plumbing_test, test_commands_setting_test, closed_markdown_test, test_run_anchor_test, opus_whole_line_test, issue_github_test,
-              template_rules_test, clause_map_test, parse_and_warning_test, estimates_test, plan_total_test, shipping_test, gate_test, levels_test, new_goal_levels_test, reports_test, close_test, plan_eta_test, lands_1a_test, risk_test, step_model_1a_test, step_block_1a_test, page_test, page_check_test, person_words_test):
+              template_rules_test, clause_map_test, parse_and_warning_test, estimates_test, plan_total_test, shipping_test, gate_test, levels_test, new_goal_levels_test, reports_test, close_test, plan_eta_test, lands_1a_test, risk_test, step_model_1a_test, step_block_1a_test, page_test, page_check_test, person_words_test, daily_report_test):
         t()
     print("goal kit ok")
 

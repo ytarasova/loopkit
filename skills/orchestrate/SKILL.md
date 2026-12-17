@@ -84,7 +84,9 @@ done, the worktree is yours to remove (job 6).
 7. Report to L1: merges (link, merge commit), blockers, finished and cleaned-up work, and every decision for the owner
    with one sentence of context, your recommendation, and what happens until they answer. Check the owner has not
    already answered on the L3's screen first. Record your own reports the same way, in your own goal's progress file, if
-   you run one.
+   you run one. The day's report to L1 carries the throughput table: `python3 <kit>/skills/write-goal/scripts/daily-report.py`
+   (add `--day YYYY-MM-DD` for another day) prints PRs merged and live, the median ask to live, flakes quarantined,
+   reverts and failed signals for the local day. If it exits 1 (a gh call failed or a list was cut off), say so; never quote a partial table.
 8. At each sweep run `check-goal.py <slug>` on each goal: it also catches a stamp that lags and a build step on opus or
    fable. Nudge the L3 whose file lags.
 9. A write to the issue tracker (a new issue, a state, a label, an assignee, a parent, a date, a comment) goes to L0
