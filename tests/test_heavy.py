@@ -654,16 +654,27 @@ class HeavyTest(unittest.TestCase):
         self.assertEqual(r.returncode, 124)
         self.assertEqual(self.procs_with("sleep 4321"), [])  # no process of the check's group outlives the freed slot
 
-    def test_a_killed_heavy_leaves_no_timer_to_signal_the_group_later(self):
-        mark = Path(self.lock + ".pid")
+    def test_a_check_orphaned_by_a_killed_heavy_is_still_stopped_at_its_cap_and_the_slot_freed(self):
         self.addCleanup(self.kill_leftovers, "sleep 4322")
         h = self.start("gone", "sh", "-c", "exec sleep 4322 >/dev/null 2>&1", HEAVY_SLOTS="1", HEAVY_MAX_HOLD="2", HEAVY_KILL_GRACE="1")
         self.until(lambda: self.settled(h))
         h.send_signal(signal.SIGKILL)
         h.wait(timeout=CEILING)
-        time.sleep(4)  # past the cap and the grace: a surviving timer would have fired by now
-        self.assertEqual(len(self.procs_with("sleep 4322")), 1)  # the orphaned check was never signalled by a stale timer
-        self.assertFalse([s for s in self.dir.iterdir() if ".cap." in s.name])  # and wrote no marker
+        self.assertEqual(len(self.procs_with("sleep 4322")), 1)  # the check outlives its heavy for now
+        self.until(lambda: self.procs_with("sleep 4322") == [], 15)  # the timer still ends it, past the cap and the grace
+        self.until(lambda: not self.held().exists(), 5)  # and frees the slot
+        self.assertFalse([s for s in self.dir.iterdir() if ".cap." in s.name])  # no marker: nobody is left to read it
+
+    def test_a_cap_kill_is_logged_only_with_exit_124(self):
+        h = self.start("sig", "sleep", "30", HEAVY_SLOTS="1", HEAVY_MAX_HOLD="1", HEAVY_KILL_GRACE="5")
+        self.until(lambda: self.settled(h))
+        time.sleep(1.5)  # the cap has fired: heavy is in its grace wait
+        h.send_signal(signal.SIGHUP)  # heavy ends with 129 before it can report the cap
+        h.wait(timeout=CEILING)
+        lines = self.logs()
+        self.assertEqual(len(lines), 1)
+        f = lines[0].split("\t")
+        self.assertEqual((f[3] == "124"), (f[5] == "cap-kill"), lines[0])
 
     def test_a_stale_cap_marker_with_the_same_pid_does_not_make_a_passing_run_exit_124(self):
         wrapper = f'touch "{self.lock}.cap.$$"; exec bash "{HEAVY}" quick true'  # heavy's pid is this shell's: its marker is stale
