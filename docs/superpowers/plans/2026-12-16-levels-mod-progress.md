@@ -252,3 +252,7 @@ loopkit work item (`levels-mod`, session kit-levels-mod, parent loopkit-orchestr
   stdin, a signal left grandchildren running after the slot was freed; README install unsafe over an existing copy;
   Upgrade note silent on the reference's default of 3. Nits and test gaps too. All sent back (sonnet), with a mutation
   run per rule and live CLI runs for the check-pr body; tests move to `tests/`.
+- 2026-12-17 02:05 UTC: usage freeze (chief-of-agents; weekly usage at 96%): finish the run in hand, push to #59, stop.
+  The builder was cut off by an API error mid-round ("This session belongs to another account"); its uncommitted
+  partial fixes were committed as `wip:` 7df1741 and pushed to #59, unverified (no tests run on it, no mutation, no live
+  runs, the PR body not rewritten). #59 stays open and unmerged until the owner rules. Holding quietly.
