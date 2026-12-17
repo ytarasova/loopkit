@@ -7,7 +7,7 @@ import re
 import subprocess
 import sys
 
-KIT = "0.14.33"  # this kit's version; new-goal.py writes it into each master plan, and check-goal holds the goal to it
+KIT = "0.14.34"  # this kit's version; new-goal.py writes it into each master plan, and check-goal holds the goal to it
 
 
 def session_name(s: str) -> bool:

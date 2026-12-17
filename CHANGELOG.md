@@ -11,6 +11,24 @@ A release script: the version is picked at merge time, so parallel PRs stop renu
 | Tests build a scratch repo with a bare origin and fake `gh` through the script's one runner function; CI runs them. | `tests/test_release.py`, `.github/workflows/ci.yml` |
 | A "Releasing" section tells PRs to write `## Unreleased` and mark new gate constants. | `README.md` |
 
+## 0.14.34
+
+The owner's ask: a level session's finish, merged, live and signal reports wait for a current page.
+
+- `hooks/page_gate.py`, the page gate: a third PreToolUse hook on Bash. In an L2 or L3 session, `progress.py <slug> report
+  finish|merged|live|signal ...` is refused while `check-page.py <slug>` fails, with check-page's failure lines and "rebuild
+  it with page.py <slug>". `ade send` and every other command pass. Fails open with no slug, no check-page.py, no page
+  yet, a 20 s timeout (one deadline for the command; the check runs in its own process group and a timeout kills it, node
+  children included) or any error. Read through interpreter flags (`python3 -B progress.py`), `uv run`, `heavy` and
+  `./progress.py`, `python3.14t` and `pypy3`; a `cd` it cannot resolve uses the session's folder. Not read: `uv run --with
+  x`, a heredoc fed to `bash`, `eval`, `xargs`, `dash -c`, a variable in the kind or the script path. `merged` is gated ahead of time: `progress.py` does not take that kind today. L0, L1 and no level are
+  untouched.
+
+### Upgrading from 0.14.33
+
+Run `claude plugin marketplace update loopkit && claude plugin update loopkit@loopkit`, then `/reload-plugins`.
+`hooks/hooks.json` gains a third PreToolUse hook on Bash. Nothing to configure.
+
 ## 0.14.33
 
 Risk levels for PRs: a PR body names its level, `Risk: R0|R1|R2 because <reason>`, and `check-pr.py` holds it to that level's evidence. A small change outside a repo's risky paths ships with lighter evidence (R0); a change touching them cannot claim a low level.
