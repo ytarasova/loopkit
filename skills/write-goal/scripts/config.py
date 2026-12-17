@@ -26,6 +26,7 @@ DEFAULTS = {
     "intent_dir": "docs/specs",  # read by the intent skill
     "ends_at": "pr",  # "pr": the goal ends at an open PR; "production": it ends on gates read after deploy
     "orchestrator": "Opus 5.5",  # the default; the intent recommends Opus 5.5 or Fable 5.2 per goal (models.md)
+    "builder": "sonnet",  # "sonnet": today's rule (haiku when mechanical); "agy": build steps may name Model: agy
     "max_parallel": 5,
     "runner": "",  # the one entry point for commands, e.g. "make", "rake", "./bin/dev"
     "bypass": [],  # backticked commands that skip the runner, e.g. ["npx", "bundle exec"]
@@ -76,6 +77,8 @@ def load() -> dict:
     bad = []
     if cfg["ends_at"] not in ("pr", "production"):
         bad.append(f'ends_at is {cfg["ends_at"]!r}; use "pr" or "production"')
+    if cfg["builder"] not in ("sonnet", "agy"):
+        bad.append(f'builder is {cfg["builder"]!r}; use "sonnet" or "agy"')
     if not isinstance(cfg["bypass"], list):
         bad.append("bypass must be a list of commands")
     if not isinstance(cfg["assurance"], list):

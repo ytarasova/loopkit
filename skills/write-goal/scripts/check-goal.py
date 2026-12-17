@@ -17,7 +17,8 @@ Fails (exit 1) on what would break or mislead the run; warns on what a person sh
   master      "## Use cases" with "| UC<n> | who does what | ui, service or cli |" rows, each on some plan's
               "Proves UC<n>." line (a use case no step proves is a hole)
   master      "## Models" with "Orchestrator: Opus 5.5" or "Fable 5.2" (and the goal naming the same model), and
-              "Model: haiku|sonnet|opus" on every numbered step of every plan (write-goal's models.md)
+              "Model: haiku|sonnet|opus" on every numbered step of every plan, plus "Model: agy" on build steps
+              when builder is "agy" in .claude/loopkit.json (write-goal's models.md)
   progress    a "Tracking: https://... ETA: YYYY-MM-DD HH:MM <zone>" line above the first section: the tracking page, built locally with page.py
   progress    a "**Now (YYYY-MM-DD HH:MM UTC):**" line no older than the last Log entry; no stamp (Now, Log,
               Approved by, the view, and on the reports kit a Reports line) more than 5 minutes ahead of the clock (progress.py writes them);
@@ -81,6 +82,7 @@ STEP_PREFIX = re.compile(r"^(?:(?:fresh-context|whole-\w+|final|ux|security)\s+)
 NOT_BUILD = re.compile(r"^(?:design|review|diagnose|diagnosis|orchestrate)\b", re.I)
 BUILDS = re.compile(r"^\w+\s+fixes\b|(?:[,;:.]|\band\b|\bthen\b)\s*(?:then\s+)?(?:fix(?!es)|build|implement|port)\w*\b", re.I)
 BIG_MODEL = re.compile(r"\bModel:\s*(?:[a-z]+-)?(opus|fable)\b", re.I)
+AGY_MODEL = re.compile(r"\bModel:\s*agy\b", re.I)
 
 
 def plan_steps(body: str) -> list[tuple[str, str]]:
@@ -362,11 +364,18 @@ def check(goal: str, master: str, prog: str, cfg: dict, evidence: str = "") -> t
             fails.append('master plan "## Models" names no orchestrator ("Orchestrator: Opus 5.5" or "Fable 5.2", and why)')
         elif orch and goal and orch.group(1) not in goal:
             fails.append(f"master plan's orchestrator is {orch.group(1)} but the goal does not name it; rescaffold with --orchestrator")
+        allow_agy = cfg.get("builder", "sonnet") == "agy"
+        model_rx = r"\bModel:\s*(haiku|sonnet|opus|agy)\b" if allow_agy else r"\bModel:\s*(haiku|sonnet|opus)\b"
+        model_list = "Model: haiku, sonnet, opus or agy" if allow_agy else "Model: haiku, sonnet or opus"
         for head, body in plans.items():
             block = body.split("**Steps**", 1)[1].split("\n**", 1)[0] if "**Steps**" in body else ""
             for step in ([f"{m}. {t.split(chr(10))[0]}" for m, t in bold_steps(body)] if lands_1a else re.findall(r"^\d+\.\s[^\n]*", block, re.M)):
-                if not re.search(r"\bModel:\s*(haiku|sonnet|opus)\b", step, re.I):
-                    fails.append(f'"{head}" step names no model ("Model: haiku, sonnet or opus"): {step[:50]}')
+                if not re.search(model_rx, step, re.I):
+                    if not allow_agy and AGY_MODEL.search(step.replace("**", "").replace("`", "")):
+                        fails.append(f'"{head}" step uses Model: agy, but builder is "{cfg.get("builder", "sonnet")}" in {config.FILE} '
+                                     f'(set "builder": "agy", or use haiku, sonnet or opus): {step[:50]}')
+                    else:
+                        fails.append(f'"{head}" step names no model ("{model_list}"): {step[:50]}')
         for head, body in plans.items():
             n = re.match(r"Plan (\d+)", head)
             block = body.split("**Steps**", 1)[1].split("\n**", 1)[0] if "**Steps**" in body else ""
@@ -383,14 +392,18 @@ def check(goal: str, master: str, prog: str, cfg: dict, evidence: str = "") -> t
                         if land.group(1) != "main" and not land.group(2):
                             fails.append(f'"{head}" step {m} landing has no reason: a set or a plan PR says why a PR to main cannot hold it')
         for head, body in plans.items():  # C8, read as main's planCheck reads a plan
-            for m, line in plan_steps(body) if ladder and re.match(r"Plan \d+", head) else ():
+            for m, line in plan_steps(body) if re.match(r"Plan \d+", head) else ():
                 plain = line.replace("**", "").replace("`", "")
                 big = BIG_MODEL.search(plain)
+                agy = AGY_MODEL.search(plain)
                 title = STEP_PREFIX.sub("", re.split(r"[:.]", plain, maxsplit=1)[0].strip(), count=1)  # the step's title, its first words
                 before = STEP_PREFIX.sub("", plain[:big_at.start()] if (big_at := re.search(r"\bModel:", plain, re.I)) else plain, count=1)  # the whole step before its model line
-                if big and (not NOT_BUILD.match(title) or BUILDS.search(before)):
+                if ladder and big and (not NOT_BUILD.match(title) or BUILDS.search(before)):
                     fails.append(f'"{head}" step {m} is on {big.group(1).lower()} and names no design, review, diagnosis or orchestration: '
                                  "a step that writes code runs on sonnet, or haiku for mechanical work")
+                if agy and allow_agy and NOT_BUILD.match(title):
+                    fails.append(f'"{head}" step {m} is on agy, which builds, but its title names design, review, diagnosis or orchestration: '
+                                 "use opus or fable (or sonnet for a correctness review)")
         for head, body in plans.items() if sizing else ():  # 0.14.6: pieces of 1h or less, at most 4h; a task at most 16h
             total = 0
             for m, line in plan_steps(body):
