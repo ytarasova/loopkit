@@ -113,3 +113,7 @@ loopkit work item (`levels-mod`, session kit-levels-mod, parent loopkit-orchestr
   resolves when queued, so the turn it queued behind released the wait), CHANGELOG/README said the mod submits a "/"
   command; nits on drop logging, slot release, missed minutes, log trim, empty folder, env-declared level, tests. All
   sent back to the sonnet builder.
+- 2026-12-17 00:05 UTC: step 3 built (c0991e8, sonnet): test:mod 61 pass, validate passed; check 488 pass, 1 fail
+  (the known live-shape 5 s timeout, same on the step 2 branch). Ruling: the guards must not hold Bash and Agent calls
+  (a `tool.call` hook turns off a call's move to the background), so they move to `classic.PreToolUse`; sent back.
+  Gap kept: each subagent's model is in levels.log only (the core's usage record has no model field).
