@@ -11,6 +11,7 @@ The page gate now fails closed: at L2 and L3 a gated report (`progress.py <slug>
 ### Upgrading from 0.14.57
 
 Nothing to change. A broken check-page.py now blocks `report finish|merged|live|signal` until it is fixed instead of letting the report through.
+
 ## 0.14.57
 
 R0 is text and docs only: `check-pr.py` refuses an R0 claim when a changed file is not matched by the repo's `not_code` patterns and not under `plans_dir`.
