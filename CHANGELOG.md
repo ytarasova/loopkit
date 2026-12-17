@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.14.40
+
+The kit's own scan speed tests measure CPU time, not wall time, so they no longer fail on a busy machine.
+
+| Change | Where |
+| --- | --- |
+| The five speed checks on adversarial input (the credential scan, the image scan, the comment scan, the mutation rule and the release notes rule) time with `time.process_time()` instead of `time.time()`; the 3 second limits are unchanged. | `skills/write-goal/scripts/test_goal_kit.py` |
+
+### Upgrading from 0.14.39
+
+Nothing to change. A repo with its own copy of the kit's tests may make the same change in its copy.
+
 ## 0.14.39
 
 A `clauses` setting: the constitution clause numbers the kit cites come from settings, so a repo whose constitution numbers its rules differently can take the kit unchanged. Repos that do not set it see no change.
