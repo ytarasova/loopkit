@@ -44,7 +44,7 @@ loopkit work item (`levels-mod`, session kit-levels-mod, parent loopkit-orchestr
 | 2 Levels and loops (PR #53) | review | 30m |
 | 4 L1 skill and sweep (PR #49) | merges after #53 | 10m |
 | 3 Hooks, shell file-write hook and model log (PR) | building; #53 | 1h 15m |
-| 7 `loopkit heavy` and its guard | CLI merged (#54); guard after 3 | 30m |
+| 7 `loopkit heavy` and its guard | CLI merged (#54); 0.15.4 release building; guard after 3 | 45m |
 | 5 Status line counts | moved to kit-agent-levels (draw.ts) | 0 |
 | 6 Sandbox check, finish | 5 | 1h |
 
@@ -151,3 +151,6 @@ loopkit work item (`levels-mod`, session kit-levels-mod, parent loopkit-orchestr
 - 2026-12-17 00:44 UTC: #54 rebased (5e56db0, check 536 pass), CI green, mergeable; merged b6bcee9 at 00:41 UTC. Signal:
   CI on main green 00:42:56 UTC; a fresh clone's `loopkit heavy status` reads the live slots and the script's queue.
   Ark can move to `loopkit heavy` (parent told). The guard part of step 7 follows step 3.
+- 2026-12-17 00:47 UTC: parent asks for the release (plugin.json is 0.15.3, so an update does not bring `loopkit
+  heavy`): 0.15.4 bump in its own PR (haiku, branch kit/levels-release), then tag v0.15.4 and the GitHub release.
+  kit-agent-levels: no collision. Follow-up F-heavy-1 (pid reuse after a reboot) written into design 10.

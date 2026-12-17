@@ -97,7 +97,12 @@ The plan 3 design file is the base. Where this plan differs, this plan rules (ea
    neither, the working file. Waiting is first come, first served, as the script does since 2026-12-16 19:23 local:
    each waiter writes a ticket `<epoch>-<pid>` in `<base>.queue`, shared with the script; only the oldest live tickets,
    as many as there are free slots, may take one; a dead ticket is cleared; it polls every 10 s; `status` lists the
-   slots, then the queue. The mod's guard
+   slots, then the queue.
+   Follow-up F-heavy-1 (not in this goal; the reference script shares it, the parent tells main): a ticket left by a
+   waiter killed with SIGKILL counts as live when its pid is reused, as after a reboot, and each such ticket holds one
+   place in the queue. Fix in both tools: a ticket whose epoch is older than the boot time (`sysctl kern.boottime`,
+   `/proc/stat` btime) is dead.
+   Release: `loopkit heavy` ships in 0.15.4 (plugin.json bump, own PR, tag v0.15.4 and the GitHub release). The mod's guard
    (beside design 9): any session, `Bash` whose command runs a named check not under `loopkit heavy` is refused with
    the command to use; a repo naming none is untouched. Ark reads it when it moves to main's line.
 
