@@ -1,28 +1,119 @@
 # Changelog
 
-## Unreleased
+<!-- scriv-insert-here -->
 
-The Linear guard knows a Linear server from a tool with "linear" in its name, and catches a Linear API mutation sent through Bash.
+## 0.14.68
+
+| `release.py <pr>` drops the "head must contain origin/main" refusal. It requires GitHub to call the PR `MERGEABLE` (`UNKNOWN` is asked again a few times, bounded) and its checks green on the unchanged head, then squashes pinned to that head. Main's CI on the combined tree, in the release workflow, is the batch check; a red main means reverting the PR at fault. | `scripts/release.py` |
+| The release workflow installs `uv` (`astral-sh/setup-uv`, pinned by sha) for the version step. Its `publish` job, with `statuses: write` for that job only, posts a `release/checks` commit status on the version commit linking the run (the called `ci.yml`'s check runs attach to the squash commit); a failed post fails the job. | `.github/workflows/release.yml` |
+| `changelog.d/*.md` counts as not-code, like `CHANGELOG.md`, so a docs-only PR with a fragment can still claim R0. | `.claude/loopkit.json` |
+| `CHANGELOG.md` gets a `<!-- scriv-end-here -->` line above `## Earlier` (scriv refuses the file without it); `collect` runs with `--no-add --no-edit`; the pinned scriv runs under `uvx --exclude-newer`, so its dependencies cannot move. The workflow's version step runs `release.py --post-merge version --no-push` with no write token (`persist-credentials: false`); a separate step with the token runs `--post-merge push --sha S`. README: "A red main after a version commit" | `CHANGELOG.md`, `scripts/release.py`, `.github/workflows/release.yml`, `README.md` |
+| The Releasing section says all of this; the tests run the real `scriv` for fragments, a mix with `## Unreleased`, two PRs squashed back to back, a head behind main, a conflicting PR and the diff self-check. | `README.md`, `tests/test_release.py` |
+
+### Upgrading from 0.14.67
+
+Write your change note as `changelog.d/<branch>.md` (`uvx scriv==1.8.2 create`, or by hand) instead of under `## Unreleased`. The `release` workflow runs `uvx`; the runner gets it from `setup-uv`. Keep the `<!-- scriv-insert-here -->` line under the title of `CHANGELOG.md`.
+## 0.14.67
+
+A copy of the kit vendored at any depth (for example under a vendor/ folder) runs its copy test.
 
 | Change | Where |
 | --- | --- |
-| A Linear tool is `mcp__<server>__<tool>` whose server name holds `linear` anywhere, as on main (`mylinear`, `linearapp`). `linear` only in the tool part (`mcp__foo__update_linear_regression`) is no longer a Linear write: a tool on another server is not one. The hook matcher is `mcp__(?:(?!__).)*[Ll][Ii][Nn][Ee][Aa][Rr](?:(?!__).)*__.*`. The read list is unchanged. | `hooks/linear_guard.py`, `hooks/hooks.json` |
-| At L1-L3, a Bash command that sends a GraphQL mutation to `api.linear.app` is refused: `curl`, `wget`, `http`, `https`, `xh`, or `python`/`node` code with `requests`, `fetch` or `urllib`, holding `api.linear.app` and the word `mutation` (case ignored), also in a heredoc fed to it or a `-d @file` / `--data-binary @file` file of at most 64 KB. A missing or unreadable file is not refused; a query passes. | `hooks/shell_guard.py` |
-| The refusal names SendMessage and ListAgents, not `ade send`, and the `jira: <what, why, parent, owner, source>` prefix (`linear: …` still accepted). The skills that say where a tracker write goes say the same. | `hooks/linear_guard.py`, `README.md`, `skills/orchestrate/SKILL.md`, `skills/supervise/SKILL.md` |
-| Jira MCP writes are refused at L1-L3 like Linear's. A server named `jira` (all tools) or `atlassian` (tools whose name holds `jira`); reads are get, list, search, lookup, fetch, whoami, extract. The matcher covers these servers. The tracker names are one tuple, `TRACKERS`. | `hooks/linear_guard.py`, `hooks/hooks.json` |
-| Jira CLI and REST writes through Bash are refused at L1-L3: `acli jira <noun> <verb>`, `jira issue\|epic\|sprint <verb>`, and curl, wget, http, xh to `<host>.atlassian.net/rest/...` with POST, PUT, PATCH, DELETE or a body and no explicit GET. | `hooks/shell_guard.py` |
-| A `curl`, `wget`, `http`, `https` or `xh` command that names `atlassian.net` or `api.linear.app` and holds, in the parts that decide a write, something the guard cannot read is refused at L1-L3 (fails closed): a method value that is not a plain word, a data option whose value holds a `$` or backtick, `-K`, a whole argument that is an expansion (`$OPTS`, `"$@"`, `${A[@]}`) outside a `-u` or header value, `eval` or `xargs`. A `$` in the URL, `-u` or a header passes. | `hooks/shell_guard.py` |
-| The adopt constitution and skill, `references/tracking.md` and the brief template ask for the repo's current period (a sprint, or a week label where one is used); no week label is required. The `tracker.week_label` key is unchanged and optional. | `skills/adopt/CONSTITUTION.md`, `skills/adopt/SKILL.md`, `skills/write-goal/references/tracking.md`, `skills/write-goal/templates/brief.md`, `skills/write-goal/scripts/test_goal_kit.py` |
-| The privacy gate refuses any tracker id shaped like `KEY-n` (capitals, a dash, digits) in an added line or path, not only the named prefixes; `UTF-8`, `SHA-256`, `ISO-8601`, `ABC-123` and the like pass. | `.github/privacy/patterns.txt`, `.github/privacy/test_check.py` |
+| The copy test copies the kit's own folder and imports from its `scripts`, so it no longer assumes the folder is named `write-goal` and sits one level under the copied folder. | `skills/write-goal/scripts/test_goal_kit.py` |
 
-| Round 3 of the Bash tracker rules (replaces the three Bash rows above). Only simple commands of `curl`, `wget`, `http`, `https`, `xh`, `jira` and `acli` are judged; `git`, `rg`, `echo` and the like that name a tracker host are not. A client aimed at `*.atlassian.net`, `api.atlassian.com` or `api.linear.app` passes only as a plain GET/HEAD with no body and only read-only options (an allow-list: combined short flags, `--expand-data`, httpie bodies, `@file` and unknown options are refused); `-G --data-urlencode` is a read. The host and path are normalised before they are judged (`..`, `//`, `%72`, a trailing dot); Confluence under `/wiki/` is not a tracker. On `api.linear.app`, curl may POST a literal GraphQL query: the document must start with `{` or `query` (after whitespace, commas, comments and `\uXXXX` escapes); a mutation, or a body it cannot read, is refused. `eval`, and `xargs` of those programs, with a tracker host in the command fail closed. Python, node and heredoc bodies are no longer read. | `hooks/shell_guard.py` |
-| Jira CLI: an allow-list of read verbs (view, show, list, ls, search, me, open, serverinfo, version, help). The verb is the first word, or the second after a noun (`jira issue list`); a word right after a flag is that flag's value and is not a verb. Any other verb is refused: `jira -p ABC issue create`, go-jira `jira create`, `jira close`, `jira mv`, `acli jira project create`. | `hooks/shell_guard.py` |
-| A client word holding `$` or a backtick, in a command that names a tracker host, is judged as aimed at it (the host may be built from the variable); a host holding `$` with `/rest/` in the path is Jira. A Linear body holding `$` is refused (a query with `$variables` is a known false refusal). A GraphQL comment ends at a CR as well as a newline. A crash of the scan or of the level lookup, on a command naming a tracker host, `jira` or `acli`, is refused at L1-L3. | `hooks/shell_guard.py` |
-| On a server named `atlassian`, every tool goes through the read list, so `createIssueLink` is refused; `download` and `batch_<verb>` read the verb after `batch`. Confluence's tools go through it too (`createConfluencePage`, `confluence_delete_page`, `confluence_add_comment` are refused; get and search pass): Confluence docs are made by the L0 or the owner. `atlassianUserInfo` is a read. An internal error is refused at L1-L3 (one stderr line) in both hooks, allowed at L0 and with no level. | `hooks/linear_guard.py`, `hooks/shell_guard.py` |
+### Upgrading from 0.14.66
 
-### Upgrading from 0.14.57
+Nothing to change. A repo with its own copy of the kit copies test_goal_kit.py again.
+## 0.14.66
 
-Nothing to change.
+The guards refuse a command too long to read instead of reading it slowly.
+
+| Change | Where |
+| --- | --- |
+| `hooks/heavy_guard.py`: a Bash command over 64 KB (UTF-8 bytes; the longest in a day of sessions was 26 KB), or with more than 100 `<<` (heredocs and here-strings), is refused unread with "command too long for the guard to read: split it", at L0 to L3 in the shell guard and the heavy guard and at L2 and L3 in the page gate; both checks run first, in constant time. With no level the heavy guard judges only the first 64 KB and lets the rest through (also when the cut leaves a heredoc open, or the text holds more than 100 `<<`). Reading a command is quadratic in its shell keywords and its here-strings: a 276 KB command of repeated `while` took 4.7 s in the shell guard, and `bash<<<b ` repeated 1,800 times (16 KB) took 14 s, past a hook's timeout, which lets the command run. A command whose `<<` count times its size is over 256 KB (4 here-strings at 64 KB, 100 at 2.6 KB) is refused too, and nested `find -exec` is read in linear time (30 of them took over a minute). Worst plain input at the cap (`{ xargs `): measured 2.8-3.4 s CPU in shell_guard; a test checks that CPU at 64 KB is under 4.5 times the CPU at 32 KB, so a machine's speed cancels out. | `hooks/heavy_guard.py`, `hooks/shell_guard.py`, `hooks/page_gate.py`, `tests/test_shell_guard.py`, `tests/test_heavy_guard.py`, `tests/test_page_gate.py` |
+
+### Upgrading from 0.14.65
+
+Nothing to change. A command over 64 KB must be split.
+
+## 0.14.65
+
+heavy's own stderr lines can no longer kill it when the reader is gone (a closed pipe left the slot held by a dead process).
+## 0.14.64
+
+Each merge reports its risk level, its target time and the actual time, so evidence is balanced against delivery speed.
+
+| Change | Where |
+| --- | --- |
+| `progress.py <slug> dispatch <plan>.<step>` stamps the Log with `dispatched Plan <plan> step <step>` when a step starts (per step, never per goal). | `skills/write-goal/scripts/progress.py` |
+| `report finish <n> --step <plan>.<step> "<text>"` ends the finish line with `level R<n>, target <t>m, actual <a>m`: the level from the step's `Risk:` line (check-goal's parser, now shared as `step_risk`), targets R0 15m, R1 45m, R2 120m as the named constant `TARGETS`, the actual from the step's latest dispatch stamp to the merge stamp. No stamp reads `actual unknown (no dispatch stamp)`, never a guess; past the target the line adds `over target`. | `skills/write-goal/scripts/progress.py`, `skills/write-goal/scripts/check-goal.py` |
+| The progress template and the write-goal skill describe the two. | `skills/write-goal/templates/progress.md`, `skills/write-goal/SKILL.md` |
+| A test for each level, within target, over target and no dispatch stamp. | `skills/write-goal/scripts/test_goal_kit.py` |
+
+### Upgrading from 0.14.63
+
+Nothing to change. Dispatch each step with `progress.py <slug> dispatch <plan>.<step>` and finish it with `--step`; a finish without `--step` reads as before.
+
+## 0.14.63
+
+- The shell guard refuses, at L2 and L3 (main thread and subagents), the shell paths to a goal's master plan (`*-master.md`): `rm` of a master or of a folder that holds one (`rm -rf docs/plans`; one level deep, plus the plans folders), `chmod`, `chown` and `truncate` on a master, `mv` of one (or onto an existing one), and `cp`, `install`, `rsync` and `ln` that OVERWRITE one (an existing master as destination or link, or a folder that is a plans folder or already holds that name; a new master, copying from one and linking to one are allowed); `git checkout [rev] -- path`, `git checkout <existing path>` and `git restore path` where the path is a master or a folder holding one (one level deep, plus the plans folders `docs/plans` and `docs/superpowers/plans`; a restore that excludes the masters is allowed, and the reason names it: `git checkout <rev> -- <paths> ':!*-master.md'`; only `:!`, `:^`, `:(exclude)` and `:(top,exclude)` are read, with or without a folder prefix, and an exclude counts only for the masters it matches). What the guard does not read fails closed: any other pathspec magic in a checkout or restore, and, on a command that names a `*-master.md` or a plans folder (or runs in one), a `$`, a backtick, a glob character, an option other than plain short ones without `t` (`-t`, `--target-directory=`, `--no-clobber`; `--` is fine), or a folder that does not exist (a `cd "$X"` before it); for `cp`, `install`, `rsync` and `ln` only the options and the destination are read, not the sources. And `git switch`, `git checkout <branch>` and `git checkout -b|-B` when the repo is on a `state/*` branch (a goal's state worktree; the branch is read with one `git symbolic-ref`, 2 s limit, fail open). At L0, L1 and with no level they pass.
+
+## 0.14.62
+
+- `hooks/dispatch_guard.py`: the session-model tail read (since 0.14.38) read a non-regular file such as /dev/zero or a FIFO without limit; it now opens regular files only and reads at most 4 MB from the end.
+
+## 0.14.61
+
+A copy of the kit in another repo no longer fails its tests on that repo's bot authors.
+
+| Change | Where |
+| --- | --- |
+| The "names the kit's user" scan runs only in the plugin's own repo (where a plugin manifest sits above `scripts/`); in a copy it prints one `skipped:` line, because it would read the host repo's authors, not the kit's. | `skills/write-goal/scripts/test_goal_kit.py` |
+
+### Upgrading from 0.14.60
+
+Nothing to change. A repo with its own copy of the kit copies test_goal_kit.py again.
+
+## 0.14.60
+
+The page gate now fails closed: at L2 and L3 a gated report (`progress.py <slug> report finish|merged|live|signal`) is refused when `check-page.py` crashes, exits other than 0 or 1, exits 1 with nothing on stdout (a traceback), or times out, and when the gate itself errors.
+
+| Change | Where |
+| --- | --- |
+| A check-page.py timeout, an exit other than 0 or 1, and exit 1 with an empty stdout (a crash) are refused with the deny JSON naming the exit code (and the last stderr line) or the timeout, and "Fix check-page.py or the page, then report again". The gate's own internal error is refused at L2 and L3 when the command text holds both `progress.py` and `report` (any other command, L0, L1, no level, and an unreadable level stay open). "No page yet" prints `page_gate: no page yet for <slug>; allowing` on stderr. Still open: no slug, no check-page.py (a repo without the kit), and exit 1 with "has no HTML at" (no page yet). | `hooks/page_gate.py`, `README.md`, `tests/test_page_gate.py`, `tests/fixtures/stub-check-page.py` |
+
+### Upgrading from 0.14.59
+
+Nothing to change. A broken check-page.py now blocks `report finish|merged|live|signal` until it is fixed instead of letting the report through.
+
+## 0.14.59
+
+Releases run in CI: merging a PR is the last human step, and releases stop queueing behind one person's terminal.
+
+| Change | Where |
+| --- | --- |
+| A `release` workflow runs on every push to `main`, one run at a time. When `main`'s CHANGELOG has `## Unreleased` it writes the version commit (`release.py --post-merge version`, with the same diff self-check), calls `ci.yml` on it, then tags `v0.14.N`, fast-forwards `release/0.14` and creates the GitHub release `--latest` (`--post-merge publish`). Its own commit never starts another release. Two close merges can release as one version: the notes list every PR found in the squash commits since the last tag. | `.github/workflows/release.yml`, `scripts/release.py` |
+| `ci.yml` can be called (`workflow_call`, optional `ref`); its triggers are unchanged; every job has a `timeout-minutes` (the release jobs 15, the checks 30). | `.github/workflows/ci.yml` |
+| `release.py <pr>` now stops after the squash; `--full` keeps the old whole run. Every `gh` call names its repo (`$GITHUB_REPOSITORY`, else origin's URL), every git and `gh` call has a timeout, and the version commit's code is shared by both paths. | `scripts/release.py`, `tests/test_release.py` |
+| The Releasing section describes the workflow and what branch protection must allow. | `README.md` |
+
+### Upgrading from 0.14.58
+
+Allow `github-actions` to push to `main` in any branch-protection ruleset, or the workflow's version commit is refused. Run `release.py <pr>` for the PR side only; add `--full` for the old behaviour, which races the workflow: either side's version commit may win, the loser refuses, and the end state is correct.
+
+## 0.14.58
+
+- `hooks/dispatch_guard.py`: in an L2 or L3 session of any model, a dispatch on opus or fable must have a `description`
+  whose first word (case-insensitive, leading punctuation stripped) is review, design, diagnose (or diagnosis),
+  research, audit or verify; else it is refused with `start the description with review/design/diagnose/research/audit/verify, or use
+  model: "sonnet" for a build (e.g. "Review: owner read of <goal>", "Verify: UX walk of <flow>")`; the owner-reader and
+  UX-walk text in write-goal says to dispatch with those descriptions. On opus or fable means: an explicit `model` of
+  opus or fable (a model that is not a string counts as none), no model and a type whose agent file pins opus or fable,
+  no model and no pin with `CLAUDE_CODE_SUBAGENT_MODEL` naming opus or fable, `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1` with
+  that variable naming opus or fable (any non-fork call), or a fork in an opus or fable session. A fork that meets the
+  rule is now allowed (0.14.38 refused every fork); `Fork` and `explore` match like `fork` and `Explore`. The no-model
+  rule is unchanged and judged first. Sonnet and haiku dispatches pass with any description. The write-goal,
+  orchestrate and supervise skills say the same in plain words.
 
 ## 0.14.57
 
@@ -117,7 +208,6 @@ The write-goal kit runs from a byte-for-byte copy: a repo that vendors its scrip
 ### Upgrading from 0.14.50
 
 Nothing to change. A repo with its own copy of the kit copies SKILL.md and test_goal_kit.py again.
-
 ## 0.14.50
 
 The privacy check's own speed test measures CPU time, not wall time, so it no longer fails on a busy CI runner.
@@ -1157,6 +1247,7 @@ repo may ship, create `.claude/loopkit/lessons.md` (move any repo-specific
 lessons into it), and refill `.claude/loopkit/goal.md` from the new template.
 A running goal needs nothing.
 
+<!-- scriv-end-here -->
 ## Earlier
 
 Upgrading from 0.9: every deliverable (a PR, a body file, a goal's
