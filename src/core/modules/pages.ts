@@ -42,12 +42,22 @@ export async function freshPage(ports: Ports, session: string, here?: boolean) {
 }
 
 /** Why `session`'s page is not whole or not current (page.ts pageCheck); none with no pages folder wired. `folder`: the pages as already read. */
-export async function checkPage(ports: Ports, session: string, read?: Page[]): Promise<string[]> {
+export async function checkPage(ports: Ports, session: string, read?: Page[], html?: string): Promise<string[]> {
   if (!ports.pages) return [];
   const folder = read ?? await ports.pages.read(), kept = folder.find(p => p.session === session);
   const { own } = await ownOf(ports, session);
   const worked = await isHere(ports, session) ? await ports.pages.worked() : undefined;
-  return pageCheck(session, kept, folder, eventsOf(session, own, folder, worked), ports.now(), ports.pages.lagMs);
+  const failed = pageCheck(session, kept, folder, eventsOf(session, own, folder, worked), ports.now(), ports.pages.lagMs);
+  const r = kept && await ports.pages.renders?.(session, html);
+  if (!r) return failed;
+  return [...failed, ...r.noHtml ? [PAGES.noHtml(session)] : [],
+    ...r.scripts.map(s => PAGES.unparsed(session, s.n, s.id, s.error.replace(/\.$/, ""))), ...r.missing.map(m => PAGES.lacks(session, m))];
+}
+
+/** What a page check passed over without failing: no marks to check sections by, module scripts nothing could parse. */
+export async function pageNotes(ports: Ports, session: string, html?: string): Promise<string[]> {
+  const r = ports.pages && await ports.pages.renders?.(session, html);
+  return !r || r.noHtml ? [] : [...r.unmarked ? [PAGES.unmarked(session)] : [], ...r.unchecked.map(n => PAGES.moduleUnchecked(session, n))];
 }
 
 /**
@@ -101,7 +111,7 @@ export async function focusedSession(h: Here): Promise<string> {
   return pageNameOf(item, (await h.ports.store.read(item)).records).session;
 }
 
-export function pagesOps(h: Here): Pick<Loopkit, "page" | "pageCheck" | "pageCounts" | "pageGate"> {
+export function pagesOps(h: Here): Pick<Loopkit, "page" | "pageCheck" | "pageNotes" | "pageCounts" | "pageGate"> {
   const { ports } = h;
   const sessionFor = async (session?: string) => {
     const s = session ?? ports.session ?? await focusedSession(h);
@@ -115,9 +125,12 @@ export function pagesOps(h: Here): Pick<Loopkit, "page" | "pageCheck" | "pageCou
       const page = await writePage(ports, session, opts.published);
       return { page, failures: await checkPage(ports, session) };
     },
-    async pageCheck(session) {
+    async pageCheck(session, html) {
       if (!ports.pages) throw new Error(PAGES.noFolder);
-      return checkPage(ports, await sessionFor(session));
+      return checkPage(ports, await sessionFor(session), undefined, html);
+    },
+    async pageNotes(session, html) {
+      return pageNotes(ports, await sessionFor(session), html);
     },
     async pageCounts() {
       if (!ports.pages) return undefined;

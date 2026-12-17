@@ -872,6 +872,11 @@ var PAGES = {
   nowhere: (s, child) => `page ${JSON.stringify(s)} links its child ${JSON.stringify(child)}, which has no page`,
   stale: (s, asOf, e) => `page ${JSON.stringify(s)} is out of date: as of ${asOf}, but ${e.kind} ${e.ref} at ${e.at} is newer by more than the lag; rebuild it with loopkit page`,
   unpublished: (s, published, asOf) => `page ${JSON.stringify(s)} was published ${published}, older than the page (${asOf}) by more than the lag; publish it and run loopkit page --published <url>`,
+  unparsed: (s, n, id, why) => `page ${JSON.stringify(s)} does not render: its script ${n}${id ? ` (${JSON.stringify(id)})` : ""} does not parse: ${why}.`,
+  lacks: (s, what) => `page ${JSON.stringify(s)} lacks its ${what} section; rebuild it with loopkit page.`,
+  noHtml: (s) => `page ${JSON.stringify(s)} has no HTML`,
+  unmarked: (s) => `page ${JSON.stringify(s)} has no data-loopkit marks: only its scripts were checked, not its sections`,
+  moduleUnchecked: (s, n) => `page ${JSON.stringify(s)}: module script ${n} not checked`,
   noFolder: "no pages folder is wired here",
   notYours: (s) => `only a session rebuilds its own page; this store holds none of ${JSON.stringify(s)}'s work items`,
   notOwnStore: (s) => `a page is built only by its own session, from a store holding its work, or by a session with no work items of its own in a store that holds none: this store holds work, none of it ${JSON.stringify(s)}'s; make your standing item first`,
@@ -3059,13 +3064,26 @@ async function freshPage(ports, session, here) {
   const fresh = pageOf(session, parent, own, folder, ports.now(), worked, kept && { ...kept.url && { url: kept.url }, ...kept.published && { published: kept.published } });
   return { fresh, kept, own };
 }
-async function checkPage(ports, session, read2) {
+async function checkPage(ports, session, read2, html) {
   if (!ports.pages)
     return [];
   const folder = read2 ?? await ports.pages.read(), kept = folder.find((p) => p.session === session);
   const { own } = await ownOf(ports, session);
   const worked = await isHere(ports, session) ? await ports.pages.worked() : undefined;
-  return pageCheck(session, kept, folder, eventsOf(session, own, folder, worked), ports.now(), ports.pages.lagMs);
+  const failed = pageCheck(session, kept, folder, eventsOf(session, own, folder, worked), ports.now(), ports.pages.lagMs);
+  const r = kept && await ports.pages.renders?.(session, html);
+  if (!r)
+    return failed;
+  return [
+    ...failed,
+    ...r.noHtml ? [PAGES.noHtml(session)] : [],
+    ...r.scripts.map((s) => PAGES.unparsed(session, s.n, s.id, s.error.replace(/\.$/, ""))),
+    ...r.missing.map((m) => PAGES.lacks(session, m))
+  ];
+}
+async function pageNotes(ports, session, html) {
+  const r = ports.pages && await ports.pages.renders?.(session, html);
+  return !r || r.noHtml ? [] : [...r.unmarked ? [PAGES.unmarked(session)] : [], ...r.unchecked.map((n) => PAGES.moduleUnchecked(session, n))];
 }
 async function gateFailures(ports, item, records, finish = false) {
   const parent = parentOf(records);
@@ -3124,10 +3142,13 @@ function pagesOps(h) {
       const page = await writePage(ports, session, opts.published);
       return { page, failures: await checkPage(ports, session) };
     },
-    async pageCheck(session) {
+    async pageCheck(session, html) {
       if (!ports.pages)
         throw new Error(PAGES.noFolder);
-      return checkPage(ports, await sessionFor(session));
+      return checkPage(ports, await sessionFor(session), undefined, html);
+    },
+    async pageNotes(session, html) {
+      return pageNotes(ports, await sessionFor(session), html);
     },
     async pageCounts() {
       if (!ports.pages)
@@ -4882,7 +4903,7 @@ var USAGE = `loopkit commands. A <${PATH_WORD.word}> is ${PATH_WORD.means}:
   send live|signal --none <reason> --merged <n>   (the merge never went live, or has no signal to read: says why)
   send correction|feedback <text> --to <session>   (a correction to a child, feedback to anyone)
   send ack <text> --answers <page>/<item>/<path>   (to the sender of the report it answers)
-  page [<session>] [--published <url>] [--check]   (builds the session's page in the pages folder, rolled up from
+  page [<session>] [--published <url>] [--check [--html <file>]]   (builds the session's page in the pages folder, rolled up from
                                its children, then checks it is whole and current; --check only checks; exits 1 on a failure)
   plan --check <master plan file>   (exits 1 naming each build step whose Model is opus or fable)
   focus [<item> [<path>]]
@@ -4910,7 +4931,7 @@ var COMMANDS = {
   "item change": { flags: ["add", "remove", "reword", "why", "decision", "needs"], words: [0, Infinity] },
   decide: { flags: ["why"], words: [2, 2] },
   send: { flags: ["to", "merged", "answers", "none"], words: [1, 2] },
-  page: { flags: ["published", "check"], words: [0, 1] },
+  page: { flags: ["published", "check", "html"], words: [0, 1] },
   focus: { flags: [], words: [0, 2] },
   show: { flags: [], words: [1, 1] },
   "iter start": { flags: ["parent", "alt-of"], words: [1, 1] },
@@ -5050,9 +5071,10 @@ ${USAGE}`, code: 1 };
       }
       case "page": {
         if (flags.check) {
-          const failures2 = await here.pageCheck(args[0] ?? (flags.check.at(-1) || undefined));
-          return { text: failures2.length ? failures2.join(`
-`) : "page whole and current", code: failures2.length ? 1 : 0 };
+          const session = args[0] ?? (flags.check.at(-1) || undefined), html = flags.html && one4("html");
+          const failures2 = await here.pageCheck(session, html || undefined), notes = await here.pageNotes(session, html || undefined);
+          return { text: [...failures2.length ? failures2 : ["page whole and current"], ...notes].join(`
+`), code: failures2.length ? 1 : 0 };
         }
         const { page, failures } = await here.page({ ...args[0] && { session: args[0] }, ...flags.published && { published: one4("published") } });
         return {
@@ -5432,12 +5454,44 @@ function pageHtml(p) {
   return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${esc2(p.session)}: loopkit page</title><style>body{font:15px/1.5 system-ui,sans-serif;margin:16px;max-width:1240px}table{border-collapse:collapse;width:100%}
 th,td{border-bottom:1px solid #ccc;padding:4px 6px;text-align:start;vertical-align:top}code{overflow-wrap:anywhere}</style></head><body>
-<h1>${esc2(p.session)}</h1><p>As of ${esc2(p.asOf)}${p.parent ? `; reports to ${esc2(p.parent)}` : ""}${p.last ? `; last event: ${esc2(`${p.last.kind} ${p.last.ref} at ${p.last.at}`)}` : ""}${p.url ? `; published ${esc2(p.published ?? "")} at ${link(p.url)}` : ""}</p>
-<h2>Own work</h2>${table(["Item", "Ask", "Done", "Status", "ETA", "Evidence", "Merges: finish; go-live; signal"], items(p.items))}
-<h2>Children</h2>${table(["Page", "As of", "Last event", "Items", "Latest evidence", "Merges: finish; go-live; signal"], kids)}
+<h1>${esc2(p.session)}</h1><p data-loopkit="header">As of ${esc2(p.asOf)}${p.parent ? `; reports to ${esc2(p.parent)}` : ""}${p.last ? `; last event: ${esc2(`${p.last.kind} ${p.last.ref} at ${p.last.at}`)}` : ""}${p.url ? `; published ${esc2(p.published ?? "")} at ${link(p.url)}` : ""}</p>
+<div data-loopkit="own"><h2>Own work</h2>${table(["Item", "Ask", "Done", "Status", "ETA", "Evidence", "Merges: finish; go-live; signal"], items(p.items))}</div>
+<div data-loopkit="children"><h2>Children</h2>${table(["Page", "As of", "Last event", "Items", "Latest evidence", "Merges: finish; go-live; signal"], kids)}</div>
 <h2>Sent: reviews, corrections, feedback, reports</h2>${table(["When", "Kind", "To", "Text", "Delivery", "Acknowledged", "Ref"], reports(p.sent, (r) => r.to))}
 <h2>Received</h2>${table(["When", "Kind", "From", "Text", "Delivery", "Acknowledged", "Ref"], reports(p.received, (r) => r.from))}
 </body></html>`;
+}
+var MARKS = ["header", "own", "children"];
+var attr = (tag, name) => new RegExp(`\\b${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, "i").exec(tag)?.slice(1).find((x) => x !== undefined);
+function renders(html, parseModule) {
+  const out = { scripts: [], missing: [], unmarked: false, unchecked: [] };
+  let n = 0;
+  for (const m of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi)) {
+    if (attr(m[1], "src") !== undefined)
+      continue;
+    n++;
+    const type = (attr(m[1], "type") ?? "").trim().toLowerCase(), text3 = m[2];
+    try {
+      if (type === "module") {
+        if (parseModule)
+          parseModule(text3);
+        else
+          out.unchecked.push(n);
+      } else if (type === "application/json" || type === "application/ld+json")
+        JSON.parse(text3);
+      else if (type === "" || type === "text/javascript")
+        new Function(text3);
+    } catch (e) {
+      const id = attr(m[1], "id");
+      out.scripts.push({ n, ...id && { id }, error: e instanceof Error ? e.message : String(e) });
+    }
+  }
+  const marks = new Set([...html.matchAll(/\bdata-loopkit\s*=\s*["']?([\w-]+)/gi)].map((m) => m[1]));
+  if (!marks.size)
+    out.unmarked = true;
+  else
+    out.missing = MARKS.filter((k) => !marks.has(k));
+  return out;
 }
 var str = (...v) => v.every((x) => typeof x === "string");
 var date = (x) => typeof x === "string" && !Number.isNaN(Date.parse(x));
@@ -5457,7 +5511,7 @@ async function hostSession(env, proc) {
   const r = await proc.run(["tmux", "display-message", "-t", env.TMUX_PANE, "-p", "#S"], { timeoutMs: 2000 });
   return !r.timedOut && r.code === 0 && r.stdout.trim() ? r.stdout.trim() : undefined;
 }
-function pagesFrom(env, proc) {
+function pagesFrom(env, proc, parseModule) {
   let dir;
   const where2 = async () => {
     if (dir)
@@ -5497,6 +5551,10 @@ function pagesFrom(env, proc) {
         if (r.code !== 0)
           throw new Error(`cannot write ${file}: ${r.stderr.trim()}`);
       }
+    },
+    async renders(session, file) {
+      const r = await proc.run(["cat", file ?? `${await where2()}/${fileOf(session)}.html`]);
+      return r.code === 0 ? renders(r.stdout, parseModule) : { scripts: [], missing: [], unmarked: false, unchecked: [], noHtml: true };
     },
     async worked() {
       const r = await proc.run(["git", "log", "-1", "--format=%cI"]);

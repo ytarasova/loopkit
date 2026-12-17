@@ -1,6 +1,6 @@
 // The pages folder: every session's page, `<session>.json` (what a parent reads) and `<session>.html` (what a person
 // reads), shared by the sessions of a hierarchy (core/ports.ts pages). Local; never pushed: pages hold record text.
-import type { Page, PageReport } from "../core/page";
+import type { Page, PageReport, Render } from "../core/page";
 import type { Ports, Proc } from "../core/ports";
 import { NAME } from "../core/records";
 
@@ -25,12 +25,40 @@ export function pageHtml(p: Page): string {
   return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${esc(p.session)}: loopkit page</title><style>body{font:15px/1.5 system-ui,sans-serif;margin:16px;max-width:1240px}table{border-collapse:collapse;width:100%}
 th,td{border-bottom:1px solid #ccc;padding:4px 6px;text-align:start;vertical-align:top}code{overflow-wrap:anywhere}</style></head><body>
-<h1>${esc(p.session)}</h1><p>As of ${esc(p.asOf)}${p.parent ? `; reports to ${esc(p.parent)}` : ""}${p.last ? `; last event: ${esc(`${p.last.kind} ${p.last.ref} at ${p.last.at}`)}` : ""}${p.url ? `; published ${esc(p.published ?? "")} at ${link(p.url)}` : ""}</p>
-<h2>Own work</h2>${table(["Item", "Ask", "Done", "Status", "ETA", "Evidence", "Merges: finish; go-live; signal"], items(p.items))}
-<h2>Children</h2>${table(["Page", "As of", "Last event", "Items", "Latest evidence", "Merges: finish; go-live; signal"], kids)}
+<h1>${esc(p.session)}</h1><p data-loopkit="header">As of ${esc(p.asOf)}${p.parent ? `; reports to ${esc(p.parent)}` : ""}${p.last ? `; last event: ${esc(`${p.last.kind} ${p.last.ref} at ${p.last.at}`)}` : ""}${p.url ? `; published ${esc(p.published ?? "")} at ${link(p.url)}` : ""}</p>
+<div data-loopkit="own"><h2>Own work</h2>${table(["Item", "Ask", "Done", "Status", "ETA", "Evidence", "Merges: finish; go-live; signal"], items(p.items))}</div>
+<div data-loopkit="children"><h2>Children</h2>${table(["Page", "As of", "Last event", "Items", "Latest evidence", "Merges: finish; go-live; signal"], kids)}</div>
 <h2>Sent: reviews, corrections, feedback, reports</h2>${table(["When", "Kind", "To", "Text", "Delivery", "Acknowledged", "Ref"], reports(p.sent, r => r.to))}
 <h2>Received</h2>${table(["When", "Kind", "From", "Text", "Delivery", "Acknowledged", "Ref"], reports(p.received, r => r.from))}
 </body></html>`;
+}
+
+/** The marks `pageHtml` puts on its sections. */
+const MARKS = ["header", "own", "children"];
+const attr = (tag: string, name: string) => new RegExp(`\\b${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, "i").exec(tag)?.slice(1).find(x => x !== undefined);
+
+/**
+ * What a page's HTML holds that stops it rendering: each inline script (no `src`) that does not parse, never run (classic:
+ * `new Function`; JSON blocks: `JSON.parse`; module: `parseModule`, which throws on a syntax error, else listed in
+ * `unchecked`), and each `data-loopkit` section mark it lacks (`unmarked`: it has none at all, a page another tool made).
+ */
+export function renders(html: string, parseModule?: (text: string) => void): Render {
+  const out: Render = { scripts: [], missing: [], unmarked: false, unchecked: [] };
+  let n = 0;
+  for (const m of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi)) {
+    if (attr(m[1]!, "src") !== undefined) continue;
+    n++;
+    const type = (attr(m[1]!, "type") ?? "").trim().toLowerCase(), text = m[2]!;
+    try {
+      if (type === "module") { if (parseModule) parseModule(text); else out.unchecked.push(n); }
+      else if (type === "application/json" || type === "application/ld+json") JSON.parse(text);
+      else if (type === "" || type === "text/javascript") new Function(text);
+    } catch (e) { const id = attr(m[1]!, "id"); out.scripts.push({ n, ...(id && { id }), error: e instanceof Error ? e.message : String(e) }); }
+  }
+  const marks = new Set([...html.matchAll(/\bdata-loopkit\s*=\s*["']?([\w-]+)/gi)].map(m => m[1]));
+  if (!marks.size) out.unmarked = true;
+  else out.missing = MARKS.filter(k => !marks.has(k));
+  return out;
 }
 
 const str = (...v: unknown[]) => v.every(x => typeof x === "string");
@@ -67,7 +95,7 @@ export async function hostSession(env: Record<string, string | undefined>, proc:
  * The folder LOOPKIT_PAGES names, else `<git common dir>/loopkit/pages` (shared by a repo's worktrees), read and written
  * through argv only; the lag is LOOPKIT_PAGE_LAG minutes (default 30). A page that does not read as one is left out.
  */
-export function pagesFrom(env: Record<string, string | undefined>, proc: Proc): NonNullable<Ports["pages"]> {
+export function pagesFrom(env: Record<string, string | undefined>, proc: Proc, parseModule?: (text: string) => void): NonNullable<Ports["pages"]> {
   let dir: string | undefined;
   const where = async () => {
     if (dir) return dir;
@@ -97,6 +125,10 @@ export function pagesFrom(env: Record<string, string | undefined>, proc: Proc): 
         const r = await proc.run(["sh", "-c", 'mkdir -p "$(dirname "$1")" && cat > "$1"', "sh", file], { input: text });
         if (r.code !== 0) throw new Error(`cannot write ${file}: ${r.stderr.trim()}`);
       }
+    },
+    async renders(session, file) {
+      const r = await proc.run(["cat", file ?? `${await where()}/${fileOf(session)}.html`]);
+      return r.code === 0 ? renders(r.stdout, parseModule) : { scripts: [], missing: [], unmarked: false, unchecked: [], noHtml: true };
     },
     async worked() {
       const r = await proc.run(["git", "log", "-1", "--format=%cI"]);

@@ -2,7 +2,7 @@
 // check that a page is whole and current, enforced at a step's close and at a finish.
 import { expect, test } from "bun:test";
 import { runCommand } from "../../src/core/commands";
-import { pageCounts, type Page, type PageReport } from "../../src/core/page";
+import { pageCounts, type Page, type PageReport, type Render } from "../../src/core/page";
 import type { Ports } from "../../src/core/ports";
 import { kit } from "../support/kit";
 
@@ -31,6 +31,26 @@ async function hierarchy(deliver = () => true) {
   const check = async (s: string) => k.lk.pageCheck(s);
   return { ...k, ...f, sent, at, build, check };
 }
+
+test("F5: checkPage carries the render problems and pageNotes the notes; a page with no html fails", async () => {
+  const h = await hierarchy();
+  let render: Render ={ scripts: [], missing: [], unmarked: false, unchecked: [] };
+  const seen: (string | undefined)[] = [];
+  h.pages.renders = async (_s, file) => (seen.push(file), render);
+  expect(await h.check("orch")).toEqual([]);
+  render = { scripts: [{ n: 2, id: "data", error: "Expected ','" }], missing: ["children"], unmarked: false, unchecked: [] };
+  expect(await h.check("orch")).toEqual([
+    'page "orch" does not render: its script 2 ("data") does not parse: Expected \',\'.',
+    'page "orch" lacks its children section; rebuild it with loopkit page.']);
+  render = { scripts: [], missing: [], unmarked: true, unchecked: [1] };
+  expect(await h.check("orch")).toEqual([]);
+  expect(await h.lk.pageNotes("orch", "/x.html")).toEqual(['page "orch" has no data-loopkit marks: only its scripts were checked, not its sections', 'page "orch": module script 1 not checked']);
+  expect(seen.at(-1)).toBe("/x.html");
+  render = { scripts: [], missing: [], unmarked: false, unchecked: [], noHtml: true };
+  expect(await h.check("orch")).toEqual(['page "orch" has no HTML']);
+  expect((await runCommand(h.lk, ["page", "--check", "orch", "--html", "/y.html"])).code).toBe(1);
+  expect(seen.at(-1)).toBe("/y.html");
+});
 
 test("UC13, UC14: a parent page lists each child page, rolled up: status, ETA, the child's latest evidence linked, its as-of and last event", async () => {
   const h = await hierarchy();

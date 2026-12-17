@@ -14,8 +14,11 @@ named by `--html <file>` (a saved copy of a published page, for example), and fa
 
 1. **A script does not parse.** Every inline `<script>` with no `src`: a classic script (no `type`, or
    `text/javascript`) is compiled and never run (`new Function(text)`); `application/json` and `application/ld+json`
-   blocks are parsed with `JSON.parse`; `type="module"` scripts are not compiled (`import` does not compile in a
-   function): the README says so, the known ceiling. The failure names the script (its index, and its `id` if any) and the parser's
+   blocks are parsed with `JSON.parse`; `type="module"` scripts (published artifact pages often use them; the parent,
+   2026-12-17) are parsed without running by a module parser the adapter is given: `pagesFrom(env, proc,
+   parseModule?)`, and `src/cli.ts` (the one place allowed `Bun.`) passes `text => void new Bun.Transpiler({ loader:
+   "js" }).scan(text)`, which throws on a syntax error. Where no parser is given (the mod's sandbox), a module script
+   is never passed silently: the output says `module script <n> not checked`. The failure names the script (its index, and its `id` if any) and the parser's
    message.
 2. **A required section is missing.** loopkit's own HTML (`pageHtml`) marks its sections with `data-loopkit`: the
    header `data-loopkit="header"` holding the as-of and the last event (the last event only when the page has one),

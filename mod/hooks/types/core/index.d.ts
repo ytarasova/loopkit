@@ -29,7 +29,8 @@ export type Loopkit = {
         page: Page;
         failures: string[];
     }>;
-    pageCheck(session?: string): Promise<string[]>;
+    pageCheck(session?: string, html?: string): Promise<string[]>;
+    pageNotes(session?: string, html?: string): Promise<string[]>;
     pageCounts(): Promise<PageCounts | undefined>;
     pageGate(finish: boolean): Promise<string[]>;
     focus(f?: Focus): Promise<Focus>;

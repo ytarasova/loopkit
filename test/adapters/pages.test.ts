@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } fr
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { bunProc } from "../../src/adapters/proc-bun";
-import { hostSession, pageHtml, pagesFrom } from "../../src/adapters/pages";
+import { hostSession, pageHtml, pagesFrom, renders } from "../../src/adapters/pages";
 import type { Page } from "../../src/core/page";
 import type { Proc } from "../../src/core/ports";
 import { removeTempRepos, tempRepo } from "../support/repo";
@@ -124,6 +124,52 @@ test("round 3: a malformed merge, child url or last, and a bad date, leave the p
   await pages.write(page("badAcked", { sent: [{ ...rep, acked: "yes" }] as never }), "");
   expect((await pages.read()).map(p => p.session)).toEqual(["good"]);
   expect(() => pageHtml(page("x", { items: [{ ...item, ask: 5, merges: [{ change: 7 }] }] as never, children: [{ session: "c", asOf: 5, url: 1, items: [] }] as never }))).not.toThrow();
+});
+
+const parseModule = (text: string) => void new Bun.Transpiler({ loader: "js" }).scan(text);
+const withScripts = (...s: string[]) => pageHtml(page("orch")).replace("</body>", `${s.join("")}</body>`);
+
+test("F5 renders: a classic script that does not parse fails, naming the script and the parser's message; it is never run", () => {
+  (globalThis as Record<string, unknown>).ran = false;
+  const r = renders(withScripts("<script>globalThis.ran = true;</script>", '<script id="data">const data = [1, 2 3];</script>'));
+  expect(r.scripts).toHaveLength(1);
+  expect(r.scripts[0]).toMatchObject({ n: 2, id: "data" });
+  expect(r.scripts[0]!.error.length).toBeGreaterThan(0);
+  expect((globalThis as Record<string, unknown>).ran).toBe(false);
+});
+
+test("F5 renders: a JSON block with a missing comma fails; a good one and a script with a src pass", () => {
+  const bad = renders(withScripts('<script type="application/json">{"a": 1 "b": 2}</script>'));
+  expect(bad.scripts).toMatchObject([{ n: 1 }]);
+  expect(renders(withScripts('<script type="application/ld+json">{"a": 1}</script>', '<script src="x.js"></script>', "<SCRIPT>const a = 1;</SCRIPT>")).scripts).toEqual([]);
+});
+
+test("F5 renders: a page from pageHtml passes; a removed children mark is named; no marks at all is a note, not a failure", () => {
+  const ok = renders(pageHtml(page("orch")));
+  expect(ok).toEqual({ scripts: [], missing: [], unmarked: false, unchecked: [] });
+  expect(renders(pageHtml(page("orch")).replace('data-loopkit="children"', "")).missing).toEqual(["children"]);
+  const other = renders("<html><body><script>const a = 1;</script></body></html>");
+  expect(other).toMatchObject({ scripts: [], missing: [], unmarked: true });
+});
+
+test("F5 renders: a module script with a syntax error fails through a given parser; without one it is listed as not checked", () => {
+  const mod = withScripts('<script type="module">import x from "y"; const a = [1, 2 3];</script>', '<script type="module">const b = 1;</script>');
+  const r = renders(mod, parseModule);
+  expect(r.scripts).toMatchObject([{ n: 1 }]);
+  expect(r.unchecked).toEqual([]);
+  expect(renders(mod)).toMatchObject({ scripts: [], unchecked: [1, 2] });
+});
+
+test("F5 port: renders reads <session>.html or the file --html names; a missing html is noHtml", async () => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "loopkit-pages-")));
+  const pages = pagesFrom({ LOOPKIT_PAGES: dir }, bunProc(tmpdir()), parseModule);
+  await pages.write(page("orch"), withScripts("<script>const d = [1 2];</script>"));
+  expect((await pages.renders!("orch")).scripts).toMatchObject([{ n: 1 }]);
+  const copy = join(dir, "copy.txt");
+  writeFileSync(copy, pageHtml(page("orch")));
+  expect(await pages.renders!("orch", copy)).toMatchObject({ scripts: [], missing: [] });
+  expect(await pages.renders!("orch", join(dir, "nope.html"))).toMatchObject({ noHtml: true });
+  expect(await pages.renders!("nobody")).toMatchObject({ noHtml: true });
 });
 
 test("round 3: an empty LOOPKIT_PAGE_LAG is an error like any non-number", () => {

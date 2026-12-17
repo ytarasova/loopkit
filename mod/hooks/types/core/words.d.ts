@@ -427,6 +427,11 @@ export declare const PAGES: {
         ref: string;
     }) => string;
     readonly unpublished: (s: string, published: string, asOf: string) => string;
+    readonly unparsed: (s: string, n: number, id: string | undefined, why: string) => string;
+    readonly lacks: (s: string, what: string) => string;
+    readonly noHtml: (s: string) => string;
+    readonly unmarked: (s: string) => string;
+    readonly moduleUnchecked: (s: string, n: number) => string;
     readonly noFolder: "no pages folder is wired here";
     readonly notYours: (s: string) => string;
     readonly notOwnStore: (s: string) => string;

@@ -16,8 +16,8 @@ export function commandsOf(line: string): string[][] {
     const c = line[i]!;
     if (quote) {
       if (c === quote) quote = "";
-      else if (c === "\\" && quote === '"' && i + 1 < line.length) word += line[++i];
-      else word += c;
+      else if (c === "\\" && quote === '"' && i + 1 < line.length) word = (word ?? "") + line[++i]!;
+      else word = (word ?? "") + c;
     } else if (c === "'" || c === '"') { quote = c; word ??= ""; }
     else if (c === "\\" && i + 1 < line.length) word = (word ?? "") + line[++i];
     else if (c === "<" && line[i + 1] === "<" && line[i + 2] !== "<") {   // <<TAG or <<'TAG': the lines to a line of TAG are text

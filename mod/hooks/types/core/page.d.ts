@@ -1,5 +1,17 @@
 import { type LkRecord, type Report } from "./records";
 import type { State } from "./derive";
+/** What reading a page's HTML found (the adapter's word): scripts that do not parse (`n` from 1), sections it lacks, whether it has no marks at all, module scripts not checked. */
+export type Render = {
+    scripts: {
+        n: number;
+        id?: string;
+        error: string;
+    }[];
+    missing: string[];
+    unmarked: boolean;
+    unchecked: number[];
+    noHtml?: true;
+};
 /** An event a page reflects: what kind, when, and where (`<page>/<item>/<path>`, or the page itself). */
 export type PageEvent = {
     kind: string;
