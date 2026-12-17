@@ -111,9 +111,13 @@ would accept it. Every rule below is a case of that.
 **While it runs**, the rules a long run drops first; `check-goal.py` fails the
 first three, and a progress file with no tracking link:
 
-- Times come from the clock: `scripts/progress.py <slug> now|log|approve|view|watch`.
+- Times come from the clock: `scripts/progress.py <slug> now|log|approve|view|watch|report`.
   Each stamp then runs `check-goal.py` and prints its failures. One printed is
   fixed before the next step, or goes under Waiting on with what blocks it.
+  `report <blocker|decision|finish|live|signal> [<n>] "<text>"` adds one stamped
+  line to the progress file's `## Reports` (`finish`, `live` and `signal` name the
+  merge `<n>`; `live` and `signal` take `--none "<reason>"` for text); the same
+  report is also sent to the parent with the host's message.
 - Every In flight line and every "What is left" row (the steps after the last
   task too: reviews, lanes, PRs, the report) ends with its time left.
 - The tracking page is republished at every push of the progress file. The

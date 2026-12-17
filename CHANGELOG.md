@@ -11,6 +11,7 @@ goal prints exactly what it printed before.
 | The master plan's header carries `Level: L3. Parent: <session>.` on its own line. L1 reports to L0; L3 to its L2, or to the L1 in a repo with no L2; only L0 has no parent (`Parent: none (L0 reports to the owner)`). | `master.md`, SKILL.md |
 | `new-goal.py --level L0\|L1\|L2\|L3` (default L3) and `--parent <session>`: required unless L0, refused with L0. | `new-goal.py` |
 | `check-goal.py` fails a master plan with no level, an L1 to L3 with no parent (or `none`), a parent that is not one session name, and an L0 that names a parent. | `check-goal.py` |
+| The progress file has `## Reports` after `## Owner corrections`: one stamped line per report to the parent (`blocker`, `decision`, `finish`, `live`, `signal`; merge as `merged: #<n>`, or `none: <reason>` on live and signal). `progress.py report <kind> [<n>] [--none "<reason>"] "<text>"` writes it, makes the section if the file has none, and refuses an unknown kind, a missing or non-numeric number, `--none` elsewhere or with a blank reason, and a multi-line text. A Reports stamp over 5 minutes ahead of the clock fails `check-goal.py` (levels kit and later; `report` itself works on any goal). | `progress.md`, `progress.py`, `check-goal.py`, SKILL.md |
 
 ## 0.14.6
 
