@@ -10,6 +10,9 @@ bunx tsc
 depcruise
 pytest $
 tox
+bash pre-queue
+node q.mjs
+bun q.mjs
 bun test $
 bun run lint:x
 bash scripts/pre-queue.sh

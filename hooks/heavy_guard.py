@@ -348,21 +348,21 @@ def by_path(folder, repos):
     return None
 
 
-INFO_V = {"tsc", "node", "bun", "npm", "npx", "make", "gitleaks", "go", "deno", "yarn", "pnpm", "python", "python3"}  # `-v` is a version
+INFO_V = {"tsc", "node", "bun", "npm", "npx", "make", "yarn", "pnpm"}  # programs whose `-v` is a version
 
 
 def info(w):
-    """Whether w is a program and one flag asking for its version or help (`tsc -v`), which runs nothing heavy.
-    Never for a shell or a script (it may ignore its arguments), nor a program reached through a path unless it is one of
-    INFO_V; `-v` only for INFO_V (`pytest -v` is verbose, and runs)."""
-    for f in forms(w):
-        p = f[0]
-        if len(f) != 2 or f[1] not in ("--version", "-v", "--help", "-h") or "/" in p or p in SHELLS \
-                or p.endswith((".sh", ".py", ".js", ".ts")) or (f[1] == "-v" and p not in INFO_V) \
-                or (any("/" in x for x in w[:-1]) and p not in INFO_V):
-            continue
-        return True
-    return False
+    """Whether w only asks a program for its version or help, which runs nothing heavy. Two shapes, nothing else:
+    (a) `[program, flag]`: no shell, no path (a script may ignore its flag), `-v` only for a program in INFO_V;
+    (b) `[node|bun|bunx|npx (bun x), target, flag]` with the target's basename in INFO_V (`node /x/.bin/tsc -v`)."""
+    if len(w) < 2 or w[-1] not in ("--version", "-v", "--help", "-h"):
+        return False
+    if len(w) == 2:
+        return "/" not in w[0] and w[0] not in SHELLS and (w[1] != "-v" or w[0] in INFO_V)
+    mid = w[1:-1]
+    if w[0] == "bun" and mid[:1] == ["x"]:
+        mid = mid[1:]
+    return w[0] in ("node", "bun", "bunx", "npx") and len(mid) == 1 and base(mid[0]) in INFO_V
 
 
 def judge(cmd, cwd):

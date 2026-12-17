@@ -168,11 +168,12 @@ subagent alike (it does not read `LOOPKIT_LEVEL`, `LOOPKIT_SESSION` or `LOOPKIT_
   The repo is decided from the folder's path first: a section matches a folder equal to `<path>`, under `<path>/`, or
   under `<path>.worktrees/` (realpaths compared). Only when no section's path decides does the guard ask git (other
   worktree layouts), so a loaded machine, where git can time out, cannot make the guard fail open for those paths.
-  A program with one flag and nothing else (`tsc --version`) only asks a question and is allowed: `--version`, `--help`
-  or `-h` for any program, `-v` only for `tsc`, `node`, `bun`, `npm`, `npx`, `make`, `gitleaks`, `go`, `deno`, `yarn`,
-  `pnpm`, `python`, `python3` (`pytest -v` is verbose and runs). Never for a shell or a script (`bash x.sh -h`,
-  `./x.sh --help`: it may ignore its arguments), and a program given by a path is allowed only if it is one of those
-  `-v` programs. `tsc -v -p x` and `make pre-queue --help` are still refused. A list line that is itself
+  Two shapes only ask a question and are allowed. (a) `<program> <flag>` (`tsc --version`): the program is no
+  shell and no path (a script may ignore its flag), the flag is `--version`, `--help` or `-h`, or `-v` for `tsc`, `node`,
+  `bun`, `npm`, `npx`, `make`, `yarn`, `pnpm` (`-v` is verbose for `pytest`, `python`, `go`, and runs). (b)
+  `node|bun|bunx|npx [x] <target> <flag>` where the target's basename is one of those programs
+  (`node /x/node_modules/.bin/tsc -v`). Anything else is not excused: `bash pre-queue -h`, `node q.mjs --help`,
+  `tsc -v -p x`, `make pre-queue --help`. A list line that is itself
   `<program> --version` never fires. The deny text names the worktree by the nearest folder with a `.git` entry under
   `<path>.worktrees/` (else the path under it, `/` as `-`). A separate clone nested inside a listed repo's folder counts
   as the listed repo.

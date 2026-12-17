@@ -358,8 +358,8 @@ class Guard(unittest.TestCase):
     def hang(self, bin=None, **env):  # git cannot answer: it exits 1 at once
         return {"PATH": (bin or self.down) + os.pathsep + os.environ["PATH"], **env}
 
-    def test_slow_git_times_out_and_the_path_still_refuses(self):  # the real 10 s timeout, once
-        self.refused("make pre-queue", cwd=self.x, env=self.hang(self.slow))
+    def test_slow_git_times_out_and_fails_open(self):  # outside every listed path git is asked; the real 10 s timeout, once
+        self.allowed("make pre-queue", cwd=self.alt, env=self.hang(self.slow))
 
     def test_path_decides_with_git_hanging(self):
         for d in (self.x, self.app, self.sub, os.path.join(self.x, "no", "such"), self.link):
@@ -402,8 +402,30 @@ class Guard(unittest.TestCase):
             self.refused(c)
 
     def test_flags_for_other_programs_and_known_v_programs(self):
-        for c in ("pytest --version", "tox --help", "depcruise -h", "go -v", "python3 -v", "./node_modules/.bin/tsc -v"):
+        for c in ("pytest --version", "tox --help", "depcruise -h", "npx tsc -h", "bun x tsc --version"):
             self.allowed(c)
+
+    def test_a_script_beside_the_folder_with_a_lone_flag_is_not_excused(self):  # run from the script's own folder
+        for c in ("bash pre-queue -h", "bash pre-queue --help", "node q.mjs --help", "node q.mjs -h",
+                  "bun q.mjs --help", "bun q.mjs -h"):
+            self.refused(c, cwd=self.sub)
+
+    def test_a_program_by_path_is_not_excused(self):
+        self.write_checks(f"[repo {self.app}]\nmake $\n./scripts/check\n")
+        try:
+            self.refused("/usr/bin/make -v")
+            self.refused("./scripts/check --help")
+        finally:
+            self.write_checks(self.app_checks())
+
+    def test_python_go_deno_have_no_v_exception(self):  # `-v` is verbose for them, so a listed one runs
+        self.write_checks(f"[repo {self.app}]\npython $\npython3 $\ngo $\ndeno $\ngitleaks $\n")
+        try:
+            for p in ("python", "python3", "go", "deno", "gitleaks"):
+                self.refused(f"{p} -v")
+                self.allowed(f"{p} --version")
+        finally:
+            self.write_checks(self.app_checks())
 
     # the worktree's name in the deny text, without git
     def test_worktree_name_is_the_folder_with_a_git_entry(self):
