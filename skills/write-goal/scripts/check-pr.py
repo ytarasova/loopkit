@@ -276,7 +276,7 @@ def version_only(files: dict[str, list[str]]) -> bool:
     for path, lines in files.items():
         if not lines or not (path in VERSION_FILES or re.fullmatch(r"skills/write-goal/scripts/[^/]+\.py", path)):
             return False
-        old, new, gold, gnew = [], [], [], []  # the gates: (name part, "set" or "since")
+        old, new, gold, gnew = [], [], [], []  # the gates: the names of the `-` and `+` gate lines, in order
         for line in lines:
             sign, text = line[:1], line[1:]
             g = re.fullmatch(GATE_SET, text)
@@ -284,7 +284,9 @@ def version_only(files: dict[str, list[str]]) -> bool:
             if sign not in ("+", "-"):
                 return False
             if re.fullmatch(r"skills/write-goal/scripts/[^/]+\.py", path) and (g or (s and s.group(2) == s.group(4))):
-                (gold if sign == "-" else gnew).append((text.split(" = ")[0], "set" if g else "since"))
+                if (sign == "-") != bool(g):  # the old line is `set at merge`, the new one `since`: never the reverse
+                    return False
+                (gold if sign == "-" else gnew).append(text.split(" = ")[0])
                 continue
             for pat, repl, where in VERSION_LINES:
                 if path == where and re.fullmatch(pat, text):
@@ -292,8 +294,7 @@ def version_only(files: dict[str, list[str]]) -> bool:
                     break
             else:
                 return False
-        flip = {"set": "since", "since": "set"}
-        if sorted(old) != sorted(new) or sorted(gold) != sorted((n, flip[k]) for n, k in gnew):
+        if sorted(old) != sorted(new) or gold != gnew:  # gates pair in order: - set, + since, same name
             return False
     return True
 
@@ -328,7 +329,7 @@ def stale(body: str, head: str, changed=lambda a, b: None, plans_dir: str = "doc
 
 def git_commits(a: str, b: str, cwd: str | None = None) -> list[tuple[int, dict[str, list[str]]]] | None:
     """Each commit in a..b, oldest first, as (parent count, {path: its changed lines, `-`/`+` prefixed}).
-    Paths come from `--name-status -z` (never from the diff's headers), the lines from parse_diff. A path that
+    Paths come from `--raw -z`, with the modes (never from the diff's headers), the lines from parse_diff. A path that
     is not a plain modification (added, deleted, mode or type change), appears twice, has no changed line, or
     shows in the diff but not in the list gets a `!` line, which no version line is. None when not fetched."""
     def git(*args):
@@ -344,15 +345,16 @@ def git_commits(a: str, b: str, cwd: str | None = None) -> list[tuple[int, dict[
         files: dict[str, list[str]] = {}
         if len(parents) == 1:
             p = parents[0]
-            st = git("diff", "--name-status", "-z", "--no-renames", "--ignore-submodules=none", "--end-of-options", p, sha)
+            st = git("diff", "--raw", "-z", "--no-renames", "--ignore-submodules=none", "--end-of-options", p, sha)
             d = git("diff", "-U0", "--text", "--no-textconv", "--no-color", "--no-ext-diff", "--no-renames", "--ignore-submodules=none",
                     "--src-prefix=a/", "--dst-prefix=b/", "--end-of-options", p, sha)
             if st.returncode or d.returncode:
                 return None
             counts, lines = parse_diff(d.stdout, signed=True)
             tok = st.stdout.split("\0")[:-1]
-            for status, path in zip(tok[::2], tok[1::2]):
-                bad = status != "M" or path in files or not counts.get(path)
+            for meta, path in zip(tok[::2], tok[1::2]):  # meta: ":<old mode> <new mode> <old sha> <new sha> <status>"
+                m = meta.split()
+                bad = len(m) != 5 or m[4] != "M" or m[0][1:] != m[1] or path in files or not counts.get(path)
                 files.setdefault(path, [])
                 files[path] += [ln for f, ln in lines if f == path and ln[:1] in ("+", "-")] + (["!"] if bad else [])
             if set(counts) - set(files):
