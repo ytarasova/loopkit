@@ -1,6 +1,7 @@
 # Evidence: the heavy guard (hooks/heavy_guard.py)
 
-Code commit: c831c42 (hook and tests; later commits change only this file).
+Code commit: 7091493 (hook and tests; later commits change only Markdown). The first live runs below ran on c831c42's
+hook; the three forms behind interpreters ran on the later one.
 
 ## Plugin loading: no `hooks` key needed
 
@@ -37,11 +38,22 @@ $ echo '{"tool_name":"Bash","tool_input":{"command":"bunx tsc --noEmit"},"cwd":"
 [exit 0]
 ```
 
+Forms behind interpreters, wrappers and paths (same real list; reasons cut at 230 characters):
+
+```
+$ echo '{"tool_name":"Bash","tool_input":{"command":"node /x/node_modules/.bin/tsc -p tsconfig.json"},"cwd":"/Users/ytarasova/Projects/ark.worktrees/copy/ptl-205-gate"}' | python3 hooks/heavy_guard.py
+{"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": "heavy guard: `tsc` is a heavy check in /Users/ytarasova/Projects/ark: run it as `heavy ptl-205-gate node /x/node_mod
+$ echo '{"tool_name":"Bash","tool_input":{"command":"PATH=/a:$PATH bun x tsc"},"cwd":"/Users/ytarasova/Projects/ark.worktrees/copy/ptl-205-gate"}' | python3 hooks/heavy_guard.py
+{"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": "heavy guard: `tsc` is a heavy check in /Users/ytarasova/Projects/ark: run it as `heavy ptl-205-gate bun x tsc` (or `
+$ echo '{"tool_name":"Bash","tool_input":{"command":"env -u X make lint"},"cwd":"/Users/ytarasova/Projects/ark.worktrees/copy/ptl-205-gate"}' | python3 hooks/heavy_guard.py
+{"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": "heavy guard: `make lint` is a heavy check in /Users/ytarasova/Projects/ark: run it as `heavy ptl-205-gate make lint`
+```
+
 ## Tests (Python 3.14.5, macOS)
 
 ```
-python3 -W error::DeprecationWarning -m unittest tests/test_heavy_guard.py        -> Ran 21 tests, OK
-TZ=UTC python3 -W error::DeprecationWarning -m unittest tests/test_heavy_guard.py -> Ran 21 tests, OK
+python3 -W error::DeprecationWarning -m unittest tests/test_heavy_guard.py        -> Ran 24 tests, OK
+TZ=UTC python3 -W error::DeprecationWarning -m unittest tests/test_heavy_guard.py -> Ran 24 tests, OK
 python3 skills/write-goal/scripts/test_goal_kit.py                                -> goal kit ok
 ```
 
@@ -49,7 +61,7 @@ CI runs the first on Python 3.10 and 3.14; 3.10 was not run locally.
 
 ## Mutation (hand mutations of hooks/heavy_guard.py, one at a time, each reverted with `git checkout`)
 
-12 of 13 killed.
+17 of 19 killed (items 14 to 19 were added with the interpreter and `$` rules).
 
 1. prefix match reduced to the first word: killed
 2. repo check dropped from the list rule: killed
@@ -64,7 +76,15 @@ CI runs the first on Python 3.10 and 3.14; 3.10 was not run locally.
 11. unparseable-command gitleaks fallback off: killed
 12. a bad header keeps the previous section open: survived the first tests, killed after a test for it was added
 13. the `tool_name == Bash` check removed: killed
+14. `bun x` not read as an interpreter form: killed
+15. `env -S 'string'` not split into words: killed
+16. a path's basename not taken for the program word: killed
+17. `bun run ...` falls into the interpreter branch: SURVIVED
+18. a ` $` line matches any further words: killed
+19. a ` $` line not recognised: killed
 
 Survivor: loopkit heavy clause, equivalent mutant: a command starting with `loopkit` never matches a list line or gitleaks, so the clause changes no outcome; it is kept because the owner asked for `loopkit heavy` to be named as allowed.
+
+Survivor: bun run falls through to the interpreter branch, equivalent mutant: it adds only the form `run build`, which no list line starts with, so every outcome is the same.
 
 Not covered: `sudo`, `xargs` and `$VAR` command names are not unwrapped; a heavy check behind them is not refused.

@@ -7,7 +7,7 @@ The heavy guard: a PreToolUse hook (Bash) in the plugin, which until now was ski
 | Change | Where |
 | --- | --- |
 | The guard and its hook wiring. | `hooks/heavy_guard.py`, `hooks/hooks.json` (new) |
-| 21 tests, run by CI's `kit-tests`. | `tests/test_heavy_guard.py`, `.github/workflows/ci.yml` |
+| 24 tests, run by CI's `kit-tests`. | `tests/test_heavy_guard.py`, `.github/workflows/ci.yml` |
 | "Hooks" section. | `README.md` |
 
 ### Upgrading
