@@ -1,6 +1,12 @@
 """Check that a changeset (a PR, or a goal step's evidence file) carries its complete evidence.
 
-    python3 check-pr.py <PR number or URL | evidence file> [--master <master plan>] [--ready] [--closed]
+    python3 check-pr.py <PR number or URL | evidence file> [--master <master plan>] [--ready] [--closed] [--base <ref>]
+
+A PR body (not a step's evidence file) carries "Risk: R0|R1|R2 because <reason>". R0 or R1 is refused when a changed
+file matches a `risk_r2` glob, or a line of a changed hunk (git diff -W: the @@ header, context and changed lines, so the
+whole enclosing function) matches a `risk_r2_diff` regex; R0 also above 50 changed lines. R0 needs no mutation result and
+one Review line; R1 may write "mutation: not-applicable, <why>"; R2's Review names opus or fable. The diff is HEAD against
+--base (origin/main) for a body file, or the PR's head against its base, fetched; unreadable, it fails.
 
 --ready, on a PR, before it is marked ready or put to anyone for review: it also fails while the PR conflicts with
 its base, or a reviewer's latest review requests changes (an open finding at its head).
@@ -57,6 +63,7 @@ render them), except by the credential scan; an unclosed one fails. A PR reads i
 Settings: .claude/loopkit.json (see the write-goal skill).
 """
 
+import fnmatch
 import json
 import os
 import re
@@ -250,31 +257,43 @@ def master_surfaces(master: str) -> dict[str, str]:
 
 
 VERSION_FILES = {".claude-plugin/plugin.json", "CHANGELOG.md", "skills/write-goal/scripts/config.py"}
-VERSION_LINES = (  # one changed line of a release's version substitutions, with the number and the marker blanked
-    (r'\s*"version": "0\.14\.\d+",?', '"version": N', ".claude-plugin/plugin.json"),
+VERSION_LINES = (  # one changed line of a release's version substitutions, exactly, with the number blanked
+    (r'(  "version": ")0\.14\.\d+(",)', r"\g<1>N\g<2>", ".claude-plugin/plugin.json"),
     (r'(KIT = ")0\.14\.\d+(".*)', r"\g<1>N\g<2>", "skills/write-goal/scripts/config.py"),
-    (r"(\w+ = \(0, 14, )\d+(\)\s+# )(?:set at merge|since 0\.14\.\d+)", r"\g<1>N\g<2>V", r"skills/write-goal/scripts/[^/]+\.py"),
-    (r"## (?:Unreleased|0\.14\.\d+)\s*", "## V", "CHANGELOG.md"),
+    (r"## (?:Unreleased|0\.14\.\d+)", "## V", "CHANGELOG.md"),
     (r"### Upgrading from .*", "### Upgrading from V", "CHANGELOG.md"),
 )
+GATE_SET = r"(\w+ = \(0, 14, )\d+(\)  # )set at merge"
+GATE_SINCE = r"(\w+ = \(0, 14, )(\d+)(\)  # )since 0\.14\.(\d+)"
 
 
 def version_only(files: dict[str, list[str]]) -> bool:
     """True when a commit's per-file changed lines (`-old`/`+new`) are exactly version substitutions: the
-    known files, every line a version, KIT, gate or heading line, and the old lines match the new ones once the
-    number is blanked (a trailing comment must stay identical). One other line, or file, makes it code."""
+    known files, every line a version, KIT or heading line, or a gate constant changing between `# set at
+    merge` and `# since 0.14.N` (N the same in the tuple and the comment; a `# since` gate never moves), and the
+    old lines match the new ones once the number is blanked (a trailing comment stays identical). One other
+    line, a file with no changed line, or any other file makes it code."""
     for path, lines in files.items():
-        if not (path in VERSION_FILES or re.fullmatch(r"skills/write-goal/scripts/[^/]+\.py", path)):
+        if not lines or not (path in VERSION_FILES or re.fullmatch(r"skills/write-goal/scripts/[^/]+\.py", path)):
             return False
-        old, new = [], []
+        old, new, gold, gnew = [], [], [], []  # the gates: (name part, "set" or "since")
         for line in lines:
+            sign, text = line[:1], line[1:]
+            g = re.fullmatch(GATE_SET, text)
+            s = re.fullmatch(GATE_SINCE, text)
+            if sign not in ("+", "-"):
+                return False
+            if re.fullmatch(r"skills/write-goal/scripts/[^/]+\.py", path) and (g or (s and s.group(2) == s.group(4))):
+                (gold if sign == "-" else gnew).append((text.split(" = ")[0], "set" if g else "since"))
+                continue
             for pat, repl, where in VERSION_LINES:
-                if re.fullmatch(where, path) and re.fullmatch(pat, line[1:]):
-                    (old if line[0] == "-" else new).append(re.sub(pat, repl, line[1:]))
+                if path == where and re.fullmatch(pat, text):
+                    (old if sign == "-" else new).append(re.sub(pat, repl, text))
                     break
             else:
                 return False
-        if sorted(old) != sorted(new):
+        flip = {"set": "since", "since": "set"}
+        if sorted(old) != sorted(new) or sorted(gold) != sorted((n, flip[k]) for n, k in gnew):
             return False
     return True
 
@@ -309,9 +328,13 @@ def stale(body: str, head: str, changed=lambda a, b: None, plans_dir: str = "doc
 
 def git_commits(a: str, b: str, cwd: str | None = None) -> list[tuple[int, dict[str, list[str]]]] | None:
     """Each commit in a..b, oldest first, as (parent count, {path: its changed lines, `-`/`+` prefixed}).
-    None when either end is not fetched."""
+    Paths come from `--name-status -z` (never from the diff's headers), the lines from parse_diff. A path that
+    is not a plain modification (added, deleted, mode or type change), appears twice, has no changed line, or
+    shows in the diff but not in the list gets a `!` line, which no version line is. None when not fetched."""
     def git(*args):
-        return subprocess.run(["git", *args], capture_output=True, text=True, cwd=cwd)
+        r = subprocess.run(["git", "-c", "core.quotePath=false", *args], capture_output=True, cwd=cwd)
+        r.stdout = r.stdout.decode("utf-8", "surrogateescape")
+        return r
     r = git("rev-list", "--reverse", "--parents", f"{a}..{b}")
     if r.returncode:
         return None
@@ -320,18 +343,20 @@ def git_commits(a: str, b: str, cwd: str | None = None) -> list[tuple[int, dict[
         sha, *parents = row.split()
         files: dict[str, list[str]] = {}
         if len(parents) == 1:
-            d = git("diff", "--no-renames", "-U0", "--no-ext-diff", parents[0], sha)
-            if d.returncode:
+            p = parents[0]
+            st = git("diff", "--name-status", "-z", "--no-renames", "--ignore-submodules=none", "--end-of-options", p, sha)
+            d = git("diff", "-U0", "--text", "--no-textconv", "--no-color", "--no-ext-diff", "--no-renames", "--ignore-submodules=none",
+                    "--src-prefix=a/", "--dst-prefix=b/", "--end-of-options", p, sha)
+            if st.returncode or d.returncode:
                 return None
-            path, hunk = "", False
-            for line in d.stdout.split("\n"):
-                if line.startswith("diff --git "):
-                    path, hunk = line.rsplit(" b/", 1)[1], False
-                    files[path] = []
-                elif line.startswith("@@"):
-                    hunk = True
-                elif hunk and line[:1] in ("+", "-"):
-                    files[path].append(line)
+            counts, lines = parse_diff(d.stdout, signed=True)
+            tok = st.stdout.split("\0")[:-1]
+            for status, path in zip(tok[::2], tok[1::2]):
+                bad = status != "M" or path in files or not counts.get(path)
+                files.setdefault(path, [])
+                files[path] += [ln for f, ln in lines if f == path and ln[:1] in ("+", "-")] + (["!"] if bad else [])
+            if set(counts) - set(files):
+                files["\0unlisted"] = ["!"]
         out.append((len(parents), files))
     return out
 
@@ -374,8 +399,10 @@ def notes_and_guide(body: str, files: list[str]) -> list[str]:
 
 def problems(body: str, files: list[str], surfaces: dict[str, list[str]], checks: list[str],
              ucs: dict[str, str] | None = None, deliverable: bool = False, step: bool = False,
-             live: bool = True, ladder: bool = True) -> list[str]:
+             live: bool = True, ladder: bool = True, risk: str = "") -> list[str]:
     out = []
+    if risk == "R0":  # R0 needs no mutation result
+        checks = [c for c in checks if c.lower() != "mutation"]
     assurance, evidence, signal, review = (section(body, s) for s in ("Assurance", "Evidence", "Signal", "Review"))
 
     fences = FENCE.findall(assurance)
@@ -441,9 +468,14 @@ def problems(body: str, files: list[str], surfaces: dict[str, list[str]], checks
                        "from where they land (navigation, legibility, coherence with the screens around it, every state, copy)")
     if not review:
         out.append('no "## Review" section: simplify, a self-review, a security review and the constitution cross-check, each with its result')
+    elif risk == "R0":  # one line with its result is enough
+        if not re.search(r"\w[^\n]*\s\w", review):
+            out.append("Review has no line with its result")
     else:
         out += [f"Review has no line for {what} with its result" for what, pat in REVIEW.items()
                 if not re.search(rf"^[^\w\n]*{pat}\b[^\w\n]*\w", review, re.M | re.I)]
+        if risk == "R2" and not re.search(r"\b(?:opus|fable)\b", review, re.I):
+            out.append("an R2 change needs a Review line naming opus or fable, the model that reviewed it")
         own = re.search(r"^[^\w\n]*self-review\w*\b[^\n]*", review, re.M | re.I)
         if own and not re.search(r"\b(?:haiku|sonnet|opus|fable)\b", own.group(0), re.I):
             out.append('the Self-review line names no model: say which ran it, in a context that did not write the change ("Self-review, by a fresh opus context: ...")')
@@ -500,10 +532,116 @@ def ready(pr: dict) -> list[str]:
     return out
 
 
+RISK = re.compile(r"^[^\w\n]*Risk[*_` ]*:[*_` ]*([^\n]*)", re.M | re.I)
+
+
+def risk_level(body: str) -> tuple[str, list[str]]:
+    """The body's `Risk: R0|R1|R2 because <reason>` line: (level, failures)."""
+    m = RISK.search(masked(uncommented(body.replace("\r\n", "\n"))))
+    if not m:
+        return "", ['no "Risk: R0|R1|R2 because <reason>" line: say how much this change can break, and why']
+    word = re.match(r"[\w-]+", m.group(1))  # the whole word: "R0-ish" is not R0
+    level = word.group(0).upper() if word else ""
+    out = [] if level in ("R0", "R1", "R2") else [f"Risk level {level or m.group(1)[:20]!r} is not R0, R1 or R2"]
+    if len(re.findall(r"\bR\d\b", re.split(r"\bbecause\b", m.group(1), maxsplit=1, flags=re.I)[0], re.I)) > 1:
+        out.append("Risk line names more than one level: pick one (the higher, when unsure)")
+    if not re.search(r"\bbecause\b[\s*_`:,-]*\w", m.group(1), re.I):
+        out.append('Risk line has no reason: "Risk: R1 because <reason>"')
+    return (level if not out else ""), out
+
+
+UNQUOTE = {"a": "\a", "b": "\b", "f": "\f", "n": "\n", "r": "\r", "t": "\t", "v": "\v", '"': '"', "\\": "\\"}
+
+
+def parse_diff(text: str, signed: bool = False) -> tuple[dict[str, int], list[tuple[str, str]]]:
+    """({path: changed lines (added plus removed)}, [(path, line)]): every line of every hunk (its @@ header, context
+    and changed lines, the +, - or space dropped), so a change carries the whole function it sits in (git diff -W)."""
+    counts: dict[str, int] = {}
+    lines: list[tuple[str, str]] = []
+    path, hunk = "", False
+    for ln in text.split("\n"):  # "\n" only: a lone "\r" is part of its line; one trailing "\r" (CRLF) is not
+        ln = ln[:-1] if ln.endswith("\r") else ln
+        if ln.startswith("diff --git "):  # no renames: both sides name one path, so its length is known
+            rest = ln[11:]
+            if rest.startswith('"'):  # git quotes a path holding a tab, quote, backslash or newline
+                path = re.sub(r"\\([0-7]{3}|.)", lambda m: UNQUOTE.get(m.group(1)) or chr(int(m.group(1), 8)), rest[3:3 + (len(rest) - 9) // 2])
+            else:
+                path = rest[2:2 + (len(rest) - 5) // 2]
+            hunk = False
+            counts.setdefault(path, 0)
+        elif ln.startswith("@@"):
+            hunk = True
+            lines.append((path, ln))
+        elif hunk and ln[:1] in ("+", "-", " "):
+            counts[path] += ln[0] in "+-"
+            lines.append((path, ln if signed else ln[1:]))  # signed: the +, - or space stays (version_only reads it)
+    return counts, lines
+
+
+def read_diff(pr: dict | None = None, base: str = "origin/main"):
+    """parse_diff of the change: a PR's head against its base (both fetched here, gh pr diff has no -W), or HEAD
+    against `base`. (counts, lines), or an error string when it cannot be read."""
+    def git(*a: str) -> subprocess.CompletedProcess:
+        r = subprocess.run(["git", "-c", "core.quotePath=false", *a], capture_output=True)  # bytes: a binary file or a lone CR is no decode error
+        r.stdout, r.stderr = (x.decode("utf-8", "surrogateescape") for x in (r.stdout, r.stderr))
+        return r
+    try:
+        if pr:
+            n, b = pr["number"], pr["baseRefName"]
+            have = git("rev-parse", "-q", "--verify", "refs/remotes/pr/head").stdout.strip()  # CI fetches it (a private repo needs its token)
+            head = pr["headRefOid"]
+            if have == head:  # the head is local: the base is origin's copy, refreshed when it can be
+                git("fetch", "-q", "origin", b)
+                base = git("rev-parse", "-q", "--verify", f"refs/remotes/origin/{b}").stdout.strip()
+                if not base:
+                    return f"the base {b} is not in this clone (origin/{b})"
+            else:
+                if git("fetch", "-q", "origin", f"pull/{n}/head").returncode or git("fetch", "-q", "origin", b).returncode:
+                    return f"cannot fetch PR #{n} and its base {b} from origin"
+                base = git("rev-parse", "FETCH_HEAD").stdout.strip()
+        else:
+            head = "HEAD"
+        rng = ["--end-of-options", f"{base}...{head}"]
+        names = git("diff", "--name-only", "-z", "--no-renames", "--ignore-submodules=none", *rng)
+        r = git("diff", "-W", "--text", "--no-textconv", "--ignore-submodules=none", "--no-color", "--no-ext-diff", "--no-renames",
+                "--src-prefix=a/", "--dst-prefix=b/", *rng)
+    except FileNotFoundError:
+        return "git not found"
+    if names.returncode or r.returncode:
+        return f"git diff {base}...{head} failed: {(names.stderr or r.stderr).strip()[:200]}"
+    counts, lines = parse_diff(r.stdout)
+    return {f: counts.get(f, 0) for f in names.stdout.split("\0") if f}, lines
+
+
+def risk_problems(level: str, diff, cfg: dict) -> list[str]:
+    """What R0 and R1 may not do: pass the repo's R2 paths or patterns, and (R0) change more than 50 lines.
+    `diff` is read_diff's answer; an unreadable one fails."""
+    if isinstance(diff, str):
+        return [f"cannot read the diff to check {level}: {diff}"]
+    counts, lines = diff
+    out = [f'{level} changes {f}, which matches risk_r2 "{g}": it is R2' for f in counts for g in cfg["risk_r2"] if fnmatch.fnmatch(f, g)]
+    seen = set()
+    for f, text in lines:
+        for rx in cfg["risk_r2_diff"]:
+            if (f, rx) not in seen and re.search(rx, text):
+                seen.add((f, rx))
+                out.append(f'{level} changes {f}, whose hunk holds "{text.strip()[:80]}" matching risk_r2_diff "{rx}": it is R2')
+    if level == "R0" and sum(counts.values()) > 50:
+        out.append(f"R0 changes {sum(counts.values())} lines (additions plus deletions); above 50 it is R1 at least")
+    return out
+
+
 def main() -> None:
     args = sys.argv[1:]
     want_ready, want_closed = "--ready" in args, "--closed" in args
     args = [a for a in args if a not in ("--ready", "--closed")]
+    base = "origin/main"
+    if "--base" in args:
+        i = args.index("--base")
+        if i + 1 >= len(args):
+            sys.exit("--base needs a ref")
+        base = args[i + 1]
+        del args[i:i + 2]
     master = ""
     if "--master" in args:
         i = args.index("--master")
@@ -523,7 +661,7 @@ def main() -> None:
             sys.exit("--ready needs a PR number or URL: a file has no conflicts or reviews")
         body, files = open(arg).read(), []
     elif re.fullmatch(r"\d+|https://\S+/pull/\d+", arg):
-        fields = "body,files,headRefOid" + (",mergeable,reviewDecision,reviews" if want_ready else "")
+        fields = "body,files,headRefOid,number,baseRefName" + (",mergeable,reviewDecision,reviews" if want_ready else "")
         try:
             r = subprocess.run(["gh", "pr", "view", arg, "--json", fields], capture_output=True, text=True)
         except FileNotFoundError:
@@ -548,7 +686,11 @@ def main() -> None:
     owner = step and (owner_rules(open(master).read()) if master else True)
     live = owner_rules(open(master).read(), LIVE) if step and master else True  # a goal's steps finish on its own kit's rules
     ladder = owner_rules(open(master).read(), LADDER) if step and master else True
-    fails = (problems(body, files, cfg["surfaces"], cfg["assurance"], ucs, deliverable=not step, step=owner, live=live, ladder=ladder)
+    level, risk_fails = ("", []) if step or want_closed else risk_level(body)  # a step's evidence file and a closed step carry no Risk line
+    # The diff is read only when a rule needs it: R0's size, or R1 against the repo's R2 lists. R2 is never loosened by it.
+    if level == "R0" or (level == "R1" and (cfg["risk_r2"] or cfg["risk_r2_diff"])):
+        risk_fails += risk_problems(level, read_diff(pr if head else None, base), cfg)
+    fails = (risk_fails + problems(body, files, cfg["surfaces"], cfg["assurance"], ucs, deliverable=not step, step=owner, live=live, ladder=ladder, risk=level)
              + (stale(body, head, git_changed, cfg["plans_dir"], tuple(cfg["not_code"]), git_commits) if head else [])
              + (ready(pr) if want_ready else []))
     if want_closed:
