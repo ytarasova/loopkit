@@ -1,7 +1,8 @@
 name: release
 
-# Every push to main releases what is under `## Unreleased` in CHANGELOG.md (nothing, if there is no such heading;
-# the version commit this workflow pushes has none, so it never starts another release). Runs queue one at a time;
+# Every push to main releases the changelog fragments (changelog.d/*.md) and any `## Unreleased` section of CHANGELOG.md
+# (nothing, if there are none; the version commit this workflow pushes has none, so it never starts another release).
+# Runs queue one at a time;
 # GitHub keeps one pending run, so two close merges can release as one version. That is by design.
 on:
   push:
@@ -25,11 +26,23 @@ jobs:
         with:
           ref: main
           fetch-depth: 0  # the notes read the squash commits since the last tag
+          persist-credentials: false  # the step that runs uvx holds no token; only the push step below does
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2; release.py runs the pinned scriv through uvx
+        with:
+          enable-cache: false
       - run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
       - id: v
-        run: python3 scripts/release.py --post-merge version
+        run: python3 scripts/release.py --post-merge version --no-push  # runs uvx: no token in its env
+      - if: steps.v.outputs.sha != ''
+        run: |
+          basic=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $basic"
+          python3 scripts/release.py --post-merge push --sha "$SHA"
+        env:
+          TOKEN: ${{ github.token }}
+          SHA: ${{ steps.v.outputs.sha }}
 
   checks:  # pushes made with GITHUB_TOKEN start no workflows, so ci.yml is called on the version commit
     needs: version
@@ -45,12 +58,23 @@ jobs:
     needs: [version, checks]
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      contents: write
+      statuses: write  # the release/checks status below
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           ref: main
           fetch-depth: 0
       - run: python3 scripts/release.py --post-merge publish --sha "$SHA"
+        env:
+          SHA: ${{ needs.version.outputs.sha }}
+          GH_TOKEN: ${{ github.token }}
+      # the called ci.yml's check runs attach to the squash commit; this puts a status on the version commit itself
+      - run: |
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$SHA" -f state=success -f context=release/checks \
+            -f description="ci.yml passed on this commit in the release run" \
+            -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
         env:
           SHA: ${{ needs.version.outputs.sha }}
           GH_TOKEN: ${{ github.token }}

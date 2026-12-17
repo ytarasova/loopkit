@@ -2334,6 +2334,104 @@ def clause_map_test() -> None:
             assert r.returncode == 1 and "clauses must be" in r.stderr and "Traceback" not in r.stderr, (bad, r.stderr)
 
 
+def mutation_box_test() -> None:
+    """A run the time box cut: "N of M killed, K not run (time box)", lived = M - N - K, a `Not run:` line per cut mutant, a run
+    that cut every mutant is refused, an R1 above r1_lines warns; the `evidence` setting is validated."""
+    pr = __import__("importlib").import_module("check-pr")
+
+    def mut(line: str, extra: str = "", risk: str = "R2", **kw) -> list:
+        got = pr.problems(f"## Assurance\n- mutation\n```\n{line}\n```\n{extra}\n## Evidence\n", [], {}, ["mutation"], risk=risk, **kw)
+        return [x for x in got if re.search(r"mutation|mutant|survived|not run", x)]
+
+    nr = "Not run: a\nNot run: b\n"
+    assert mut("6 of 8 killed, 2 not run (time box)", nr) == []  # cut mutants are no survivors, the rest all killed
+    assert mut("6 of 8 killed; 2 not run (time box)", nr) == [] and mut("6 of 8 killed (2 not run (time box))", nr) == []
+    assert any("2 mutant(s) not run" in x and "0 named" in x for x in mut("6 of 8 killed, 2 not run (time box)"))
+    assert any("1 named" in x for x in mut("6 of 8 killed, 2 not run (time box)", "Not run: a\n"))
+    assert any("1 mutant(s) survived" in x for x in mut("5 of 8 killed, 2 not run (time box)", nr))  # M - N - K lived
+    assert mut("5 of 8 killed, 2 not run (time box)", nr + "Survivor: c, equivalent\n") == []
+    assert any("no mutation result" in x for x in mut("0 of 8 killed, 8 not run (time box)", "".join(f"Not run: m{i}\n" for i in range(8))))
+    assert any("no mutation result" in x for x in mut("0 of 0 killed, 0 not run (time box)"))
+    for over in ("9 of 8 killed, 2 not run (time box)", "7 of 8 killed, 2 not run (time box)"):  # N above M - K is no count a run prints
+        assert any("no mutation result" in x for x in mut(over, nr)), over
+    assert mut("8 of 8 killed") == [] and mut("8 of 8 killed, 0 not run (time box)") == []  # the old form, and a box that cut nothing
+    # a count reads its own "not run" only: the 7 belong to the second run, and 1,202 is not 202
+    two = "3 of 10 killed; 7 of 7 killed, 7 not run (time box)"
+    assert any("7 mutant(s) survived" in x for x in mut(two, "".join(f"Not run: m{i}\n" for i in range(7)))), mut(two)
+    assert any("1202 mutant(s) not run" in x and "0 named" in x for x in mut("1 of 1500 killed, 1,202 not run (time box)"))
+    assert mut("6 of 8 killed,2 not run (time box)", nr) == []  # no space after the comma
+    assert mut("6 of 8 killed, 2 not run (time box); 5 of 5 killed", nr) == []  # the first count's, before the next count
+    assert any("1 mutant(s) not run" in x for x in mut("2 of 3 killed, 1 not run (time box)", "Not run: none\n"))  # "none" names no mutant
+    assert mut("1 of 1 killed") == [] and len(mut("0 of 0 killed")) == 1  # one mutant is a run; nothing ran is one failure, not two
+    assert any("3 mutant(s) survived" in x for x in mut("4 of 8 killed, 1 not run (time box)", "Not run: a\n"))  # M - N - K
+    assert mut("7 of 8 killed, 1 not run (time box)", "Not run: a\nNot run: b\n") == []  # more named than cut is no failure
+    for risk in ("R1", "R2"):  # no cap on the mutants: an R1 with 40 shows no warning
+        assert mut("40 of 40 killed", risk=risk) == [] and pr.WARNINGS == [], (risk, pr.WARNINGS)
+    # an R1 diff above about 200 lines is a warning, never a failure; 200 and R2 are not; the changelog and not_code files do not count
+    cfg = __import__("importlib").import_module("config")
+    conf = {"risk_r2": [], "risk_r2_diff": [], "not_code": ["\\.md$"], "plans_dir": "docs/plans", "evidence": cfg.DEFAULTS["evidence"]}
+    for level, files, warns in (("R1", {"a.py": 200, "b.py": 1}, True), ("R1", {"a.py": 199, "b.py": 1}, False), ("R2", {"a.py": 900}, False),
+                                ("R1", {"a.py": 150, "CHANGELOG.md": 400, "docs/x.md": 90}, False), ("R1", {"a.py": 150, "test_a.py": 51}, True),
+                                ("R1", {"A.py": 201}, True), ("R1", {"CHANGELOG.md": 900}, False)):
+        pr.WARNINGS.clear()
+        assert pr.risk_problems(level, (files, []), conf) == [], level
+        assert bool(pr.WARNINGS) == warns and (not warns or "R1 changes 201 lines" in pr.WARNINGS[0]), (level, files, pr.WARNINGS)
+    pr.WARNINGS.clear()
+    assert pr.risk_problems("R0", ({"a.py": 900}, []), conf) and pr.WARNINGS == []  # R0 over 50 fails; the size warning is R1's
+    # the CLI end to end: a scratch repo whose last commit adds 250 lines, an R1 body checked against the commit before
+    with tempfile.TemporaryDirectory() as repo:
+        def git(*a: str) -> None:
+            subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *a], cwd=repo, check=True, capture_output=True)
+        git("init", "-q")
+        with open(f"{repo}/a.py", "w") as f:
+            f.write("x = 0\n")
+        git("add", "."), git("commit", "-qm", "base")
+        with open(f"{repo}/a.py", "w") as f:
+            f.write("x = 0\n" + "y = 1\n" * 250)
+        git("add", "."), git("commit", "-qm", "big")
+        with open(f"{repo}/body.md", "w") as f:
+            f.write("Risk: R1 because a demo\n\n## Assurance\n\n- mutation\n```\n3 of 3 killed\n```\n")
+        r = run("check-pr.py", f"{repo}/body.md", "--base", "HEAD~1", cwd=repo)
+        assert "warning: R1 changes 250 lines" in r.stdout and "FAIL no \"## Release notes\"" in r.stdout and "Traceback" not in r.stderr, r
+        assert r.stdout.index("warning:") < r.stdout.index("FAIL") and r.returncode == 1, r.stdout  # warnings first, failures count
+    # the `mutation` setting: "required" (default) asks for a mutation result, "none" asks for none and says so, anything else is refused
+    assert cfg.DEFAULTS["mutation"] == "required"
+    with tempfile.TemporaryDirectory() as repo:
+        subprocess.run(["git", "init", "-q", repo], check=True)
+        os.makedirs(f"{repo}/.claude")
+        with open(f"{repo}/body.md", "w") as f:
+            f.write("Risk: R2 because a demo\n\n## Assurance\n\n- tests\n```\n3 passed\n```\n")  # no mutation line
+
+        def check(setting) -> subprocess.CompletedProcess:
+            with open(f"{repo}/.claude/loopkit.json", "w") as f:
+                json.dump({"assurance": ["tests", "mutation"], **setting}, f)
+            return run("check-pr.py", f"{repo}/body.md", cwd=repo)
+        assert "Assurance does not show mutation" in check({}).stdout and "note: mutation" not in check({}).stdout
+        none = check({"mutation": "none"})
+        assert "Assurance does not show mutation" not in none.stdout and none.stdout.count('note: mutation not checked') == 1, none.stdout
+        assert "mutation is 'sometimes'" in check({"mutation": "sometimes"}).stderr or "mutation is 'sometimes'" in check({"mutation": "sometimes"}).stdout
+    # the evidence setting: a positive whole number, a bad one (or a key it has not) is refused and named
+    assert cfg.DEFAULTS["evidence"] == {"r1_lines": 200}
+    with tempfile.TemporaryDirectory() as repo:
+        subprocess.run(["git", "init", "-q", repo], check=True)
+        os.makedirs(f"{repo}/.claude")
+
+        def load(setting) -> subprocess.CompletedProcess:
+            with open(f"{repo}/.claude/loopkit.json", "w") as f:
+                json.dump({"evidence": setting}, f)
+            return subprocess.run([sys.executable, "-c", "import config, json; print(json.dumps(config.load()['evidence']))"],
+                                  capture_output=True, text=True, cwd=repo, env={**os.environ, "PYTHONPATH": HERE})
+        r = load({"r1_lines": 300})
+        assert r.returncode == 0 and json.loads(r.stdout) == {"r1_lines": 300}, (r.stdout, r.stderr)
+        r = load({"r1_lines": 1})
+        assert r.returncode == 0 and json.loads(r.stdout) == {"r1_lines": 1}, (r.stdout, r.stderr)  # the smallest positive number
+        r = load({})
+        assert r.returncode == 0 and json.loads(r.stdout) == {"r1_lines": 200}, (r.stdout, r.stderr)  # a key left out keeps its default
+        for bad in (5, None, [1], {"r1_lines": 0}, {"r1_lines": -1}, {"r1_lines": "200"}, {"r1_lines": 1.5}, {"r1_lines": True}, {"r1_mutants": 5}):
+            r = load(bad)
+            assert r.returncode == 1 and "evidence must be" in r.stderr and '"r1_lines": 200' in r.stderr and "Traceback" not in r.stderr, (bad, r.stderr)
+
+
 def parse_and_warning_test() -> None:
     """C8 reads steps as main's planCheck does (1a. and - are steps, continuation lines join, only a heading or a bold label
     without a colon ends Steps); no script passes a positional count to re.split or re.sub (a DeprecationWarning on 3.13)."""
@@ -2579,12 +2677,12 @@ def plugin_version_check(kit: str) -> None:
 
 
 def copy_without_plugin_test() -> None:
-    """A repo's copy of the kit (skills/ with no .claude-plugin beside it) runs the version check without crashing."""
+    """A repo's copy of the kit (its folder, any name, with no .claude-plugin three levels above scripts/) runs the version check without crashing."""
     with tempfile.TemporaryDirectory() as tmp:
-        shutil.copytree(os.path.dirname(os.path.dirname(HERE)), f"{tmp}/skills", ignore=shutil.ignore_patterns("__pycache__"))
+        shutil.copytree(os.path.dirname(HERE), f"{tmp}/skills/kit", ignore=shutil.ignore_patterns("__pycache__"))
         assert not os.path.exists(f"{tmp}/.claude-plugin")
         code = "import sys; sys.path.insert(0, sys.argv[1]); import config, test_goal_kit as k; k.plugin_version_check(config.KIT); print('ok')"
-        out = subprocess.run([sys.executable, "-c", code, f"{tmp}/skills/write-goal/scripts"], capture_output=True, text=True)
+        out = subprocess.run([sys.executable, "-c", code, f"{tmp}/skills/kit/scripts"], capture_output=True, text=True)
         assert out.stdout.strip() == "ok", out.stderr[-400:]
 
 
@@ -2647,7 +2745,7 @@ def quarantine_test() -> None:
 
 TESTS = (skill_split_test, assurance_carry_test,land_stack_test, risk_pr_test, pr_body_ci_shape_test, copy_without_plugin_test, cli_test, git_facts_test, git_fact_reset_test, ladder_goal_test,ladder_lands_test, ladder_landed_test, closed_test, runs_test, opus_build_test, issue_test, file_edit_test,
          goal_size_test, goal_warn_test, runner_plumbing_test, test_commands_setting_test, push_state_test, tracking_wording_test, closed_markdown_test, test_run_anchor_test, opus_whole_line_test, issue_github_test,
-         template_rules_test, clause_map_test, parse_and_warning_test, estimates_test, plan_total_test, shipping_test, gate_test, levels_test, new_goal_levels_test, reports_test, close_test, plan_eta_test, lands_1a_test, risk_test, level_actual_test, step_model_1a_test, step_block_1a_test, page_test, page_check_test, person_words_test, quarantine_test)
+         template_rules_test, clause_map_test, mutation_box_test, parse_and_warning_test, estimates_test, plan_total_test, shipping_test, gate_test, levels_test, new_goal_levels_test, reports_test, close_test, plan_eta_test, lands_1a_test, risk_test, level_actual_test, step_model_1a_test, step_block_1a_test, page_test, page_check_test, person_words_test, quarantine_test)
 
 
 def quarantine_gate(names: list, root: str | None = None, today: datetime.date | None = None) -> dict:
@@ -2664,10 +2762,13 @@ def quarantine_gate(names: list, root: str | None = None, today: datetime.date |
     return held
 
 
-def main() -> None:
-    held = quarantine_gate([t.__name__ for t in TESTS])  # first, in the machine's zone like the CLI, before anything can fail
+def set_zone() -> None:
     os.environ["TZ"] = "America/New_York"  # the owner's zone, wherever the suite runs: a UTC runner is a UTC owner
     __import__("time").tzset()
+
+
+def kit_flow_test() -> None:
+    """The long walk: the templates, then new-goal, check-goal, progress and check-pr through one scaffolded goal."""
     templates_test()
     with tempfile.TemporaryDirectory() as repo:
         subprocess.run(["git", "init", "-q", repo], check=True)
@@ -3104,7 +3205,8 @@ def main() -> None:
             assert time.process_time() - began < 3, f"the comment scan is slow on {adversarial[:6]}..."
         problems = __import__("importlib").import_module("check-pr").problems
         for inside in ("- " + "mutation " * 110_000, "```\n" + "1" * 1_000_000 + "\n```", "```\n" + "1 of " * 200_000 + "\n```",
-                       "```\n1 of 2 killed\n```\n" + "Survivor: " * 100_000, "```\n" + "1,000 " * 160_000 + "\n```"):
+                       "```\n1 of 2 killed\n```\n" + "Survivor: " * 100_000, "```\n" + "1,000 " * 160_000 + "\n```",
+                       "```\n" + "1 of 2 killed, " * 70_000 + "\n```", "```\n1 of 2 killed," + " " * 500_000 + "1 not run\n```"):
             adversarial = "## Assurance\n\n- mutation\n" + inside + "\n"
             began = time.process_time(); problems(adversarial, [], {}, ["mutation"])
             assert time.process_time() - began < 3, f"the mutation rule is slow on {adversarial[:8]}..."
@@ -3390,7 +3492,15 @@ def main() -> None:
                         text = f.read()
                     for word in (w for w in me if len(w) > 2):
                         assert not re.search(rf"\b{re.escape(word)}\b", text, re.I), f"{name} names the kit's user ({word})"
-    for t in TESTS:
+
+
+def main() -> None:
+    """The suite as a script (the kit-in-a-repo job runs it so): every test one after the other, `goal kit ok` last.
+    pytest collects the same tests one by one (see conftest.py)."""
+    tests = (kit_flow_test, *TESTS)
+    held = quarantine_gate([t.__name__ for t in tests])  # first, in the machine's zone like the CLI, before anything can fail
+    set_zone()
+    for t in tests:
         if t.__name__ in held:
             print(f"quarantined: {t.__name__} ({held[t.__name__][0]}, until {held[t.__name__][1]})")
             continue

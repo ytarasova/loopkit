@@ -57,8 +57,8 @@ This is the one home of the sizing rule (the other skills point here). The owner
 Three levels. An **epic** (days to weeks) is a goal's master plan; it has no cap and is split into tasks. A **task** is one
 `## Plan N:` section, at most 1 to 2 days of build, counted as 16 working hours (two 8-hour days; the kit defines no day
 elsewhere, so this is its own count). A task whose steps total over 16h is split into more plans before it starts. A
-**subtask** is one plan step: a shippable piece (its own PR by default, its evidence, live on merge), 1h or less ideally, 4h
-at most. A step over 4h is split before the plan is accepted.
+**subtask** is one plan step: a shippable piece (its own PR by default, its evidence, live on merge), 1h or less ideally; it aims
+at its level's target (R0 15 min, R1 45 min, R2 2 h; Risk levels, below), and `check-goal.py` refuses a step over 4h.
 
 Each step says `Estimate: 1h` (`1.5h`, `2h 30m`, `90m`) beside `Model:` and `Lands:`. A piece ships as soon as its evidence is
 in: merged, read live, ticked. Never batch finished pieces, never wait for the whole goal. In the tracker: epic = the
@@ -79,11 +79,23 @@ whatever `risk_r2` says (R1 with no lists skips this check when the changed file
 R0 and R1 on a change they match. "The full evidence" below is what **Every changeset is done only with its complete
 evidence** (in The lifecycle, below) and **Mutation, on every changeset with logic** require.
 
-- **R0**: small, outside every `risk_r2` path and `risk_r2_diff` pattern, at most 50 changed lines. One review line; no
-  mutation result. R0 is text and docs only: a changed file not matched by `not_code` is not, so R1 or R2 (files under `plans_dir` count as text too).
-- **R1**: the full evidence; `mutation: not-applicable, <why>` is accepted where there is no logic.
-- **R2**: a path or pattern in `risk_r2` / `risk_r2_diff`, and guards, locks, privacy, auth and design. The full
-  evidence, never loosened; reviewed on opus or fable.
+Evidence by level. Take the lowest level the change allows; the L2 may raise it, never lower it.
+
+| Level | What it is | Evidence | Target, dispatch to merge |
+| --- | --- | --- | --- |
+| **R0** | Text, docs, config; outside every `risk_r2` path and `risk_r2_diff` pattern; at most 50 changed lines; text and docs only (a changed file not matched by `not_code`, and not under `plans_dir`, is not: R1 or R2); no logic. | CI green and one review line. No mutation. `check-pr.py` as it asks today. | 15 min |
+| **R1** | Ordinary logic. | The test first. Mutation (unless the repo's `mutation` setting is `none`): every mutant on the changed lines, with the repo's standard mutation tool, within the 10-minute box, covering tests only; `mutation: not-applicable, <why>` where there is no logic. One sonnet review, 2 rounds at most (1 in a repo with `"mutation": "none"`). `check-pr.py` as it asks today: Assurance, Evidence by use case with its live proof, Signal. A diff of at most about 200 changed lines (`r1_lines`; a warning). | 45 min |
+| **R2** | A `risk_r2` path or pattern; guards, security, privacy, auth, shared-state writers and design. | A plan check of about 3 minutes on opus before code. An opus or fable review. Mutation (unless `mutation` is `none`): the full set of mutants for the diff, run with the repo's standard mutation tool, covering tests only, 20-minute box. Live proof and a signal. | 2 h |
+
+Verification uses the standard tool for the job: mutation with mutmut or cosmic-ray for Python and Stryker `--incremental` for
+TypeScript, lint with ruff, tests with the language's standard runner. A home-grown tool needs a stated reason and the L1's agreement.
+
+A repo that is not mission critical sets `"mutation": "none"` in `.claude/loopkit.json` (`check-pr.py` then asks for no
+mutation result at any level and says it skipped it) and keeps `risk_r2` to the paths that can harm the owner's machine,
+data or credentials; everything else is at most R1 (tests plus one Sonnet review, one round). The default is `"required"`.
+
+Over its target a PR stops: split or escalate. One ask per PR: a finding outside it is a new PR. A PR opens, or leaves
+draft, only when its evidence, review rounds and `check-pr.py` are done on its head; open to merge is CI, the merge and the release step, under 10 minutes.
 
 The run rules:
 
@@ -93,7 +105,7 @@ The run rules:
   reviewers read the results and do not rerun them.
 - No stacking: PRs that need nothing from each other go straight off main.
 - Opus or fable only for R2 and design; the rest runs on sonnet or haiku.
-- The L2 may raise a step's level, never lower it. The owner sets any depth.
+- The owner sets any depth.
 
 ## The lifecycle
 
@@ -278,7 +290,7 @@ check that `land-stack.py` will not land: `## Assurance` (every check in `assura
 
 **Release notes and the user guide, on every deliverable** (the constitution's release notes and user guide rule): each PR, and the goal's whole in `evidence/goal.md`, carries `## Release notes` and `## User guide`; the guide is updated in the same change, so it never trails the code.
 
-**Mutation, on every changeset with logic.** Coverage shows a line ran, not that a test checks it. Disable each rule or branch the changeset adds, one at a time, run the tests that cover it, and end its fenced output with `N of M killed`. Each survivor gets a line `Survivor: <mutant>, <why it stands>`: equivalent to the original, or the test that now kills it; "no time" is not a reason. A change with no logic (docs, config, plumbing with no branch) writes `mutation: not-applicable, <why>`.
+**Mutation, on every changeset with logic.** Coverage shows a line ran, not that a test checks it. Run the repo's standard mutation tool (cosmic-ray or mutmut for Python, Stryker for TypeScript; never by hand) on the changed lines within the level's box (Risk levels), with the tests that cover them, and end its fenced output with `N of M killed`, or `N of M killed, K not run (time box)` when the box cuts the run. Each survivor gets a line `Survivor: <mutant>, <why it stands>`: equivalent to the original, or the test that now kills it; "no time" is not a reason. A change with no logic (docs, config, plumbing with no branch) writes `mutation: not-applicable, <why>`.
 
 **Security, on every changeset.** Assurance includes `security`: a secret scan of the diff (gitleaks or trufflehog), a dependency audit (the package manager's audit), and static analysis where the repo has it (semgrep, bandit, CodeQL), each with its output. gitleaks scans the branch only (`--log-opts origin/main..HEAD`, or the PR diff), never full history; in a repo with a heavy lock, only under heavy (chief-of-agents, 2026-12-17: a bare full-history `gitleaks detect` ran at 1340% CPU and pushed the machine's load to 89). `check-pr.py` fails a body or evidence file that carries anything shaped like a credential. A UI changeset also carries `UX review: <result>`. Showing the owner the evidence is the run's job, never a human step.
 

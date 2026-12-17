@@ -51,7 +51,7 @@ class HeavyTest(unittest.TestCase):
         self.kill_in_dir()
 
     def in_dir(self):  # live processes (not zombies) whose command line names this test's temp dir
-        out = subprocess.run(["ps", "-axo", "pid=,stat=,args="], capture_output=True, text=True, timeout=CEILING).stdout
+        out = subprocess.run(["ps", "-wwaxo", "pid=,stat=,args="], capture_output=True, text=True, timeout=CEILING).stdout  # -ww: no cut at 80 columns
         return [int(ln.split(None, 2)[0]) for ln in out.splitlines() if str(self.dir) in ln and ln.split(None, 2)[1][:1] != "Z"
                 and int(ln.split(None, 2)[0]) != os.getpid()]
 
@@ -632,11 +632,11 @@ class HeavyTest(unittest.TestCase):
         return os.path.realpath(d)
 
     def timer_sleeps(self, secs):
-        out = subprocess.run(["ps", "-axo", "stat=,args="], capture_output=True, text=True, timeout=CEILING).stdout
+        out = subprocess.run(["ps", "-wwaxo", "stat=,args="], capture_output=True, text=True, timeout=CEILING).stdout
         return [ln for ln in out.splitlines() if ln.split(None, 1)[0][:1] != "Z" and ln.split(None, 1)[1:] == [f"sleep {secs}"]]
 
     def procs_with(self, args):  # live processes whose command line is exactly `args`; any found are killed at cleanup
-        out = subprocess.run(["ps", "-axo", "pid=,stat=,args="], capture_output=True, text=True, timeout=CEILING).stdout
+        out = subprocess.run(["ps", "-wwaxo", "pid=,stat=,args="], capture_output=True, text=True, timeout=CEILING).stdout
         found = []
         for ln in out.splitlines():
             pid, stat, rest = (ln.split(None, 2) + ["", ""])[:3]
@@ -835,6 +835,32 @@ class HeavyTest(unittest.TestCase):
             r = self.run_heavy("w", "sleep", "30", cwd=cwd, HEAVY_KILL_GRACE="1")
             self.assertEqual(r.returncode, 124, cwd)
             self.stopped(r.stderr, "w", 2, "section", "sleep 30")
+
+    def test_header_cap_survives_a_later_header_of_another_repo(self):
+        app = self.repo()
+        self.checks(f"[repo {app}] cap=2\nmake lint\n[repo {self.repo('other')}]\n")
+        r = self.run_heavy("k", "sleep", "30", cwd=app, HEAVY_KILL_GRACE="1")
+        self.assertEqual(r.returncode, 124)
+        self.stopped(r.stderr, "k", 2, "section", "sleep 30")
+
+    def test_a_later_headers_own_cap_does_not_leak_into_the_matching_section(self):
+        app = self.repo()
+        self.checks(f"[repo {app}] cap=2\n[repo {self.repo('other')}] cap=1000\n")
+        r = self.run_heavy("n", "sleep", "30", cwd=app, HEAVY_KILL_GRACE="1")
+        self.assertEqual(r.returncode, 124)
+        self.stopped(r.stderr, "n", 2, "section", "sleep 30")
+
+    def test_with_two_matching_headers_the_later_ones_cap_wins(self):
+        app = self.repo()
+        self.checks(f"[repo {app}] cap=1000\n[repo {self.repo('other')}] cap=1\n[repo {app}] cap=2\n")
+        r = self.run_heavy("m", "sleep", "30", cwd=app, HEAVY_KILL_GRACE="1")
+        self.assertEqual(r.returncode, 124)
+        self.stopped(r.stderr, "m", 2, "section", "sleep 30")
+
+    def test_unmatched_cwd_gets_no_cap_when_other_headers_have_caps(self):
+        self.checks(f"[repo {self.repo('x')}] cap=1\n[repo {self.repo('y')}] cap=1\n")
+        r = self.run_heavy("u", "sleep", "3", cwd=self.repo("app"), HEAVY_KILL_GRACE="1")
+        self.assertEqual(r.returncode, 0)
 
     def test_status_shows_the_last_cap_hit(self):
         self.assertFalse([ln for ln in self.status() if "last cap hit" in ln])  # none before a hit
