@@ -790,9 +790,10 @@ def new_goal_levels_test() -> None:
                 for line in f.read().splitlines():
                     if "new-goal.py --slug" in line:
                         assert "--parent" in line or "--level L0" in line, (path, line)
-    with open(os.path.join(root, "CHANGELOG.md")) as f:
-        levels = next(s for s in f.read().split("\n## ") if s.startswith("0.14.10\n"))
-    assert "--parent <session>" in levels and "below L0" in levels, levels[:200]
+    if os.path.exists(os.path.join(root, "CHANGELOG.md")):  # loopkit's own repo; a repo's copy of the kit has none
+        with open(os.path.join(root, "CHANGELOG.md")) as f:
+            levels = next(s for s in f.read().split("\n## ") if s.startswith("0.14.10\n"))
+        assert "--parent <session>" in levels and "below L0" in levels, levels[:200]
 
 
 def reports_test() -> None:
