@@ -27,7 +27,8 @@ Fails (exit 1) on what would break or mislead the run; warns on what a person sh
               "Watched:" stamp (progress.py watch, first with the first dispatch) at most 45 minutes old; Steps with a checkbox per gate; a Log;
               over 80 KB fails (warns on a goal started before kit 0.14.4): history goes to a dated summary;
               the Tracking line's ETA in the owner's local time with its zone ("ETA: 2026-12-17 14:00 EST"), never
-              UTC, and, in this machine's zone, no earlier than the Now line; from the plan-ETA kit each open plan
+              UTC (from the PARSING kit the zone is 2 to 5 capitals, Z or an offset up to +14:00 in 00, 30 or 45 minutes; +00:00 is UTC;
+              a stampless "Plan N ETA" line counts as an ETA line), and, in this machine's zone, no earlier than the Now line; from the plan-ETA kit each open plan
               (an unticked "Plan N step" line, or none) has "- Plan N ETA: YYYY-MM-DD HH:MM <zone>" under What is left, held to the same
   evidence    every ticked step is "Plan N step M" and names its own evidence file,
               "(<plans_dir>/<date>-<slug>-evidence/<N>.<M>.md)", which exists, passes check-pr.py with each
@@ -57,8 +58,8 @@ Fails (exit 1) on what would break or mislead the run; warns on what a person sh
               and "Parent: <session>." (one token of letters, digits, ".", "_" and "-"); L1 to L3 need a parent, L0
               reports to the owner and says "Parent: none (L0 reports to the owner)."
   risk        for a goal whose master plan says the risk release's "Kit:" or later: each unticked step carries
-              "Risk: R0|R1|R2 because <reason>" (from the PARSING kit: one Risk line per step, a reason has a word of
-              letters; an ETA's zone is 2 to 5 capitals or an offset, and a stampless "Plan N ETA" line counts as an ETA line)
+              "Risk: R0|R1|R2 because <reason>" (from the PARSING kit: one Risk line per step, a Risk line being a "Risk:" followed
+              by a level; a reason has a word of letters)
   repo       .superpowers/ is git-ignored when it exists; on a branch other than main, no kit file
               (CONSTITUTION.md, .claude/, the lessons file) changes unless the master plan says it touches one
 Settings: .claude/loopkit.json (see the write-goal skill).
@@ -89,7 +90,8 @@ OPUS_WORDS = ("review", "design", "diagnose", "research", "audit", "verify")
 NOT_BUILD = re.compile(rf"^(?:{'|'.join(OPUS_WORDS)}|diagnosis)\b", re.I)
 OLD_NOT_BUILD = re.compile(r"^(?:design|review|diagnose|diagnosis|orchestrate)\b", re.I)  # a goal on a kit before PARSING
 # An ETA's zone: an abbreviation of 2 to 5 capitals (EST, CEST, UTC, optionally UTC+3), Z, or an offset (+03:00, -0500, +05).
-ZONE = r"(?:[A-Z]{2,5}(?:[+-]\d{1,2}(?::?\d\d)?)?|Z|[+-]\d{1,2}(?::?\d\d)?)"
+OFFSET = r"[+-](?:1[0-4]|0?\d)(?::?(?:00|30|45))?"  # hours 00 to 14, minutes 00, 30 or 45
+ZONE = rf"(?:[A-Z]{{2,5}}(?:{OFFSET})?|Z|{OFFSET})"
 OLD_ZONE = r"[A-Za-z+-][\w+:-]{0,9}"  # any word: a goal on a kit before PARSING
 BUILDS = re.compile(r"^\w+\s+fixes\b|(?:[,;:.]|\band\b|\bthen\b)\s*(?:then\s+)?(?:fix(?!es)|build|implement|port)\w*\b", re.I)
 BIG_MODEL = re.compile(r"\bModel:\s*(?:[a-z]+-)?(opus|fable)\b", re.I)
@@ -212,9 +214,10 @@ def section_of(secs: dict[str, str], name: str) -> str:
     return next((body for head, body in secs.items() if head.startswith(name)), "")
 
 
-def is_utc(zone: str) -> bool:
-    """UTC is never the owner's zone (a cloud session's clock is UTC); GMT is, from a machine on GMT (London in winter)."""
-    return bool(re.fullmatch(r"(?:UTC|Z)(?:[+-]0+(?::?00)?)?", zone, re.I)) or zone.upper() == "GMT" and "GMT" not in time.tzname
+def is_utc(zone: str, strict: bool = False) -> bool:
+    """UTC is never the owner's zone (a cloud session's clock is UTC); GMT is, from a machine on GMT (London in winter).
+    From the PARSING kit a zero offset (+00:00, -0000) is UTC too."""
+    return bool(re.fullmatch(r"(?:UTC|Z)(?:[+-]0+(?::?00)?)?", zone, re.I)) or strict and bool(re.fullmatch(r"[+-]0+(?::?00)?", zone)) or zone.upper() == "GMT" and "GMT" not in time.tzname
 
 
 def before_now(day: str, zone: str, now: str) -> bool:
@@ -415,10 +418,11 @@ def check(goal: str, master: str, prog: str, cfg: dict, evidence: str = "") -> t
                 if (re.match(r"Plan (\d+)", head).group(1), m) in ticked:
                     continue
                 text = line.replace("**", "").replace("`", "")
-                got = re.search(r"\bRisk:[ \t]*(\w*)(?:[ \t]+because[ \t]+([^\n]*))?", text)
+                lead = r"\bRisk:[ \t]*(R\w*)" if strict else r"\bRisk:[ \t]*(\w*)"  # from PARSING a Risk line has a level: prose may say `Risk:`
+                got = re.search(lead + r"(?:[ \t]+because[ \t]+([^\n]*))?", text)
                 # the reason runs to the end of the line or the next field ("Lands: main"); from PARSING it needs a word of letters
                 why = re.split(r"\b(?:Lands|Estimate|Model|Risk):", got.group(2) or "")[0] if got else ""
-                if strict and len(re.findall(r"\bRisk:", text)) > 1:
+                if strict and len(re.findall(lead, text)) > 1:
                     fails.append(f'"{head}" step {m} has two Risk lines: one Risk line per step.')
                 elif not got:
                     fails.append(f'"{head}" step {m} has no risk: add "Risk: R0|R1|R2 because <reason>" (write-goal, Risk levels).')
@@ -503,7 +507,7 @@ def check(goal: str, master: str, prog: str, cfg: dict, evidence: str = "") -> t
             fails.append('the Tracking line has no ETA: end it "ETA: YYYY-MM-DD HH:MM <zone>", the run\'s finish from measured '
                          "durations in the owner's local time and zone (date +%Z), restated whenever it changes")
         # UTC is never the owner's zone (a cloud session's clock is UTC); GMT is, from a machine on GMT (London in winter).
-        elif is_utc(eta.group(2)):
+        elif is_utc(eta.group(2), bool(strict)):
             fails.append(f"the ETA is in UTC ({eta.group(1)} {eta.group(2)}): the owner reads it in their local time, "
                          "labelled with its zone as date +%Z prints it on their machine")
         if tracking and plan_eta and len(re.findall(stamp, tracking.group(1))) > 1:
@@ -526,7 +530,7 @@ def check(goal: str, master: str, prog: str, cfg: dict, evidence: str = "") -> t
                 if not found and not re.search(rf"^- Plan {n} ETA:.*\{{\{{FILL", left, re.M):  # an unfilled blank fails on its own
                     fails.append(f'Plan {n} is open and has no ETA: add "- Plan {n} ETA: YYYY-MM-DD HH:MM <zone>" under ## What is left, '
                                  "from measured durations, in the owner's local time")
-                elif found and is_utc(found.group(2)):
+                elif found and is_utc(found.group(2), bool(strict)):
                     fails.append(f"Plan {n}'s ETA is in UTC ({found.group(1)} {found.group(2)}): the owner reads it in their local time, "
                                  "labelled with its zone as date +%Z prints it on their machine")
         stamp_at = r"(\d{4}-\d\d-\d\d \d\d:\d\d)(?::\d\d)? UTC"
