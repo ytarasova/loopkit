@@ -94,7 +94,7 @@ def children(plans: str, session: str, own: str = "") -> str:
             ticks = re.findall(r"^- \[([ xX])\] ", section(prog, "Steps"), re.M)
             last = re.findall(r"^- (.*)$", section(prog, "Reports"), re.M)
             page = f"{os.path.basename(base)}-page.html"
-            cells = [f"{slug} ({date}): {title.group(1) if title else slug}", level.group(1), stamp.strip(),  # pyright: ignore[reportOptionalMemberAccess]  # PARENT matching guarantees the level match " ".join(said.split())[:160],
+            cells = [f"{slug} ({date}): {title.group(1) if title else slug}", level.group(1), stamp.strip(), " ".join(said.split())[:160],  # pyright: ignore[reportOptionalMemberAccess]  # PARENT matching guarantees the level match
                      f"{sum(c in 'xX' for c in ticks)} of {len(ticks)}", last[-1] if last else "", page if os.path.isfile(f"{base}-page.html") else ""]
             rows.append("<tr>" + "".join(f"<td>{esc(c)}</td>" for c in cells) + "</tr>")
         except (OSError, UnicodeError, ValueError) as e:
