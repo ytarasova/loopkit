@@ -5,6 +5,11 @@
     python3 progress.py <slug> [<date>] approve "<words>"  record "Approved by <owner> YYYY-MM-DD HH:MM UTC: <words>"
     python3 progress.py <slug> [<date>] view               stamp "<view> updated: YYYY-MM-DD HH:MM UTC" after updating it
     python3 progress.py <slug> [<date>] watch              stamp "Watched: YYYY-MM-DD HH:MM UTC" after a watch pass
+    python3 progress.py <slug> [<date>] report <kind> [<n>] [--none "<reason>"] "<text>"
+                                                           add "- YYYY-MM-DD HH:MM UTC: <kind> merged: #<n>: <text>" at the end of ## Reports
+        kinds: blocker, decision, finish, live, signal. finish, live and signal need the merge number <n>; blocker and
+        decision may take one. --none "<reason>" (live and signal only) writes "none: <reason>" in place of the text.
+        The report also goes to the parent, with the host's message (e.g. ade send).
 
 The time is read once, from the system clock in UTC. The file is replaced whole, or left as it was.
 Each stamp is a state change, so it then runs check-goal.py on the goal and prints each failure: a live view
@@ -37,9 +42,56 @@ def after_now(text: str, line: str, pattern: str) -> str:
     return new
 
 
+NEEDS_NUMBER = ("finish", "live", "signal")
+
+
+def report_body(rest: list[str]) -> str:
+    """`<kind> [<n>] [--none "<reason>"] "<text>"` as the line's words after the stamp, or exit with what is wrong."""
+    kind = rest[0] if rest else ""
+    if kind not in ("blocker", "decision", *NEEDS_NUMBER):
+        sys.exit(f'unknown report kind "{kind}": one of blocker, decision, finish, live, signal')
+    rest = rest[1:]
+    none = None
+    if "--none" in rest:
+        i = rest.index("--none")
+        if kind not in ("live", "signal"):
+            sys.exit(f"--none is for live and signal reports, not {kind}")
+        if i + 1 >= len(rest) or not rest[i + 1].strip():
+            sys.exit('--none needs a reason: say why, e.g. --none "docs only, nothing deploys"')
+        none = rest[i + 1]
+        rest = rest[:i] + rest[i + 2:]
+    n = None
+    if kind in NEEDS_NUMBER:
+        if not rest or (len(rest) < 2 and none is None):
+            sys.exit(f'report {kind} needs a merge number and its text: report {kind} <n> "<text>"')
+        n, rest = rest[0], rest[1:]
+    elif kind == "decision" and len(rest) == 2:
+        n, rest = rest[0], rest[1:]
+    if n is not None and not re.fullmatch(r"\d+", n):
+        sys.exit(f'the merge number must be digits (got "{n}"): 12, not #12')
+    if len(rest) > 1:
+        sys.exit(f'report {kind} takes one text: quote it (a blocker takes no number)')
+    if not rest and none is None:
+        sys.exit(f'report {kind} needs text: report {kind} "<text>"')
+    head = f"{kind}" + (f" merged: #{n}" if n else "") + (f" none: {none}" if none is not None else "")
+    return head + (f": {rest[0]}" if rest else "")
+
+
 def stamp(text: str, verb: str, words: str, cfg: dict, at: str) -> str:
     if "\n" in words:
         sys.exit("the text must be one line")
+    if verb == "report":
+        sec = re.search(r"^## Reports\b[^\n]*\n(.*?)(?=^## |\Z)", text, re.M | re.S)
+        if not sec:  # a goal begun before the section: make it right after Owner corrections
+            sec = re.search(r"^## Owner corrections\b[^\n]*\n(.*?)(?=^## |\Z)", text, re.M | re.S)
+            if not sec:
+                sys.exit('the progress file has no "## Reports" or "## Owner corrections" section')
+            end = sec.start(1) + len(sec.group(1).rstrip("\n"))
+            return f"{text[:end]}\n\n## Reports\n\n- {at} UTC: {words}{text[end:]}"
+        body = sec.group(1).rstrip("\n")
+        end = sec.start(1) + len(body)
+        sep = "\n" if body.rsplit("\n", 1)[-1].startswith("- ") else "\n\n"
+        return f"{text[:end]}{sep}- {at} UTC: {words}{text[end:]}"
     if verb == "now":
         new, count = NOW.subn(lambda _: f"**Now ({at} UTC):** {words}", text, count=1)
         if not count:
@@ -69,7 +121,9 @@ def stamp(text: str, verb: str, words: str, cfg: dict, at: str) -> str:
 def main() -> None:
     args = sys.argv[1:]
     date = args.pop(1) if len(args) > 2 and re.fullmatch(r"\d{4}-\d\d-\d\d", args[1]) else ""
-    verbs = {"now": 3, "log": 3, "approve": 3, "view": 2, "watch": 2}
+    if len(args) > 2 and args[1] == "report":
+        args = [*args[:2], report_body(args[2:])]
+    verbs = {"now": 3, "log": 3, "approve": 3, "view": 2, "watch": 2, "report": 3}
     if len(args) < 2 or verbs.get(args[1]) != len(args):
         sys.exit(__doc__)
     config.to_top()
