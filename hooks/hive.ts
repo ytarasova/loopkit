@@ -91,8 +91,10 @@ const LINES: ReadonlyMap<string, string> = new Map([
 // skips the registry (the error path): another session's message is then framed as unknown.
 // It is total: an origin or a text of a shape the types do not have (a later engine's) is framed as unknown too.
 async function frame($: EngineInterface, self: Identity, e: SessionReceiveInput, isChecked: boolean): Promise<string | undefined> {
-  const text = typeof e.text === 'string' ? e.text : String(e.text)
+  let text = '(the hive could not read the text of this delivery)'
   try {
+    // a text that is not a string (a later engine's content blocks) keeps its words, as JSON
+    text = typeof e.text === 'string' ? e.text : (JSON.stringify(e.text) ?? String(e.text))
     const origin: Record<string, unknown> = typeof e.origin === 'object' && e.origin !== null ? { ...e.origin } : {}
     const kind = typeof origin.kind === 'string' ? origin.kind : ''
     if ('teammate' in origin) return block(TEAM, text) // an agent team's mailbox, whatever its kind
@@ -101,7 +103,8 @@ async function frame($: EngineInterface, self: Identity, e: SessionReceiveInput,
     if (!PEER.has(kind)) return block(LINES.get(kind) ?? UNKNOWN, text)
     // another session's words; one addressed to a subagent of this session is not checked, and is unknown
     if (!isChecked || e.agentId !== undefined) return block(UNKNOWN, text)
-    return await receipt($, self, text, typeof origin.plugin === 'string' ? origin.plugin : undefined)
+    // the engine stamps the sending plugin on kind `peer` only; a stamp on any other kind is not the engine's
+    return await receipt($, self, text, kind === 'peer' && typeof origin.plugin === 'string' ? origin.plugin : undefined)
   } catch {
     return block(UNKNOWN, text)
   }
@@ -113,7 +116,7 @@ let rule = ''
 let orca = ''
 let pid: string | undefined
 let hasTools = false
-let hasAskedDeep = false
+let deepTries = 3
 let trouble = '' // why this session is not in the registry, for hive_list to say
 
 async function bases($: EngineInterface): Promise<string[]> {
@@ -190,7 +193,8 @@ async function learn($: EngineInterface, cwd: string, isDeep: boolean): Promise<
   }
   if (!isDeep) return undefined
   const ran = await $.process.run(['python3', '-c', LEVEL_PY, `${$.plugin.root}/hooks`, cwd], { timeoutMs: 15000 })
-  const got: unknown = ran.exitCode === 0 ? JSON.parse(ran.stdout) : null
+  if (ran.exitCode !== 0) throw new Error('level.py did not answer')
+  const got: unknown = JSON.parse(ran.stdout)
   if (typeof got !== 'object' || got === null) return undefined
   const { level: itsLevel, session, parent } = got as Record<string, unknown>
   return typeof itsLevel === 'string' && LEVEL.test(itsLevel) && okName(session) ? { name: session, level: itsLevel, parent: flat(parent) } : undefined
@@ -240,9 +244,15 @@ async function publish($: EngineInterface): Promise<string> {
 // can arrive before the new session.start has finished, and a session levelled by tmux or its master plan must not
 // read it as a session with no level would.
 async function activate($: EngineInterface, cwd: string, isDeep: boolean): Promise<void> {
-  const isAsking = isDeep || !hasAskedDeep
-  me = (await learn($, cwd, isAsking).catch(() => undefined)) ?? me
-  if (isAsking) hasAskedDeep = true
+  // An answer from level.py, "no level" included, ends the asking; a level.py that failed to answer (no python3, a
+  // timeout) is asked again, three times at most, so one slow start does not leave a levelled session unframed.
+  const isAsking = isDeep || deepTries > 0
+  try {
+    me = (await learn($, cwd, isAsking)) ?? me
+    if (isAsking) deepTries = 0
+  } catch {
+    if (isAsking) deepTries -= 1
+  }
   if (me === undefined) return
   trouble = await publish($).catch(error => `the registry file could not be written (${flat(String(error))})`)
   // A session whose name another holds keeps its identity and frames what it receives like any other: it has less
