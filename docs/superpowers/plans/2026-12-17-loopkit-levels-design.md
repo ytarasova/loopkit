@@ -13,6 +13,19 @@ The ask (loopkit-orchestrator, the owner's "okay", then "there is no usage freez
 
 There is no mod and no hooks. The worktree cleanup the first draft carried shipped in 0.14.6.
 
+## Version numbers (the parent's ruling, 2026-12-17)
+
+Whichever piece, ours or `kit-levels-mod`'s, is ready to merge first takes the next number ("always keep shipping!"); no
+piece waits to keep an order. The version bump is the last edit before merge, rebased on the current main:
+- `plugin.json`;
+- `config.KIT`;
+- the CHANGELOG heading;
+- the piece's gate constant.
+
+Each merged piece is a release: tag, GitHub release as Latest, `release/0.14` fast-forwarded to main, and its signal. Each
+merge is told to `kit-levels-mod` with its version and commit. The builder writes the gate with a placeholder version,
+`(0, 14, 99)`, and the CHANGELOG section under `## Unreleased`; the bump replaces both.
+
 ## The version gate
 
 `check-pr.py` gains `LEVELS = (0, 14, <n>)` beside `LIVE`, `LADDER` and `SIZING`, and `config.KIT` becomes `"<V>"`. Every
