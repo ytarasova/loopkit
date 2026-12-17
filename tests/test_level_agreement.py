@@ -50,6 +50,15 @@ TABLE = [
     ("bold", "**Level:** L3. Parent: lead.", False, "L3", None),
     ("CRLF", "Level: L3. Parent: lead.", True, "L3", "lead"),
     ("none", "", False, None, None),
+    # today's behaviour, pinned: a level token that runs on (L23, L3_x) is no level; the value's case is free; a quoted or
+    # fenced example line in the header still counts (it fails closed); a plan with no "## " heading is all header
+    ("L23 is no level", "Level: L23. Parent: lead.", False, None, None),
+    ("L3_x is no level", "Level: L3_x. Parent: lead.", False, None, None),
+    ("lower-case value l3 is L3", "level: l3. Parent: lead.", False, "L3", None),
+    ("a quoted example line counts", "> Level: L3. Parent: lead.", False, "L3", None),
+    ("a fenced example line counts", "```\nLevel: L3. Parent: lead.\n```", True, "L3", "lead"),
+    ("no ## heading: all header", "Level: L2. Parent: lead.", True, "L2", "lead"),
+    ("L2/L3 reads L3", "Level: L2/L3. Parent: lead.", False, "L3", None),
 ]
 
 
@@ -70,8 +79,10 @@ class Agreement(unittest.TestCase):
         os.chdir(self.old)
         self.tmp.cleanup()
 
-    def plan(self, header, crlf):
-        text = f"# T: master plan\n\nWritten now. Kit: {KIT}.\n{header}\n\n## Asks\n\nLevel: L0. Parent: nobody.\n"
+    def plan(self, header, crlf, headings=True):
+        text = f"# T: master plan\n\nWritten now. Kit: {KIT}.\n{header}\n"
+        if headings:
+            text += "\n## Asks\n\nLevel: L0. Parent: nobody.\n"  # the body's line is below the header: it is no level
         path = os.path.join(self.repo, "docs", "plans", "2026-12-01-foo-master.md")
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "w", encoding="utf-8", newline="") as f:  # newline="": the bytes asked for, CRLF included
@@ -81,7 +92,7 @@ class Agreement(unittest.TestCase):
     def test_the_two_agree(self):
         for name, header, accepted, want_level, want_parent in TABLE:
             with self.subTest(name):
-                path = self.plan(header, crlf=name == "CRLF")
+                path = self.plan(header, crlf=name == "CRLF", headings=not name.startswith("no ## heading"))
                 os.chdir(self.repo)
                 with open(path, encoding="utf-8") as f:  # as check-goal's main reads it: text mode
                     master = f.read()
