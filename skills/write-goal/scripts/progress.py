@@ -53,7 +53,7 @@ def after_now(text: str, line: str, pattern: str) -> str:
 # Minutes from a step's dispatch to its merge, by risk level (the owner's targets). A named constant, not a setting yet.
 TARGETS = {"R0": 15, "R1": 45, "R2": 120}
 
-NEEDS_NUMBER =("finish", "live", "signal")
+NEEDS_NUMBER = ("finish", "live", "signal")
 
 
 def report_body(rest: list[str]) -> str:
@@ -153,9 +153,11 @@ def main() -> None:
     if "--step" in args:  # report finish <n> --step <plan>.<step> "<text>": the line gains the step's level, target and actual
         i = args.index("--step")
         step = args[i + 1] if i + 1 < len(args) else ""
+        # Only after `report finish <n>`: the page gate reads `<slug> report <kind>`, so a flag before `report` must not get past it.
+        if i < 4 or args[1:3] != ["report", "finish"] or not re.fullmatch(r"\d+\.\d+[a-z]?", step):
+            print('usage: progress.py <slug> report finish <n> --step <plan>.<step> "<text>" (--step only after report finish <n>)', file=sys.stderr)
+            sys.exit(2)
         args = args[:i] + args[i + 2:]
-        if not re.fullmatch(r"\d+\.\d+[a-z]?", step) or args[1:3] != ["report", "finish"]:
-            sys.exit('--step <plan>.<step> goes with report finish, e.g. report finish 12 --step 1.2 "<text>"')
     if len(args) > 2 and args[1] == "report":
         args = [*args[:2], report_body(args[2:])]
     if len(args) == 3 and args[1] == "dispatch":  # a step starts: its own Log stamp, the start of its actual time
@@ -176,7 +178,10 @@ def main() -> None:
         old = f.read()
     words = args[2] if len(args) == 3 else ""
     if step:
-        with open(f"{config.goal_base(cfg, args[0], date)}-master.md") as f:
+        master = f"{config.goal_base(cfg, args[0], date)}-master.md"
+        if not os.path.isfile(master):
+            sys.exit(f"no master plan at {master}: --step reads the step's Risk line from it")
+        with open(master) as f:
             words += "; " + level_note(f.read(), old, step, at)
     new = stamp(old, args[1], words, cfg, at)
     fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path) or ".")

@@ -1120,6 +1120,17 @@ def level_actual_test() -> None:
         assert re.search(r"UTC: finish merged: #5: merged; level R1, target 45m, actual 0m\n", text), text
         assert ran("report", "finish", "6", "--step", "1.2", "x").returncode == 0  # step 2 has no risk line here
         assert "finish merged: #6: x; level unknown" in open(f"{repo}/docs/plans/2026-01-01-t-progress.md").read()
+        pf = f"{repo}/docs/plans/2026-01-01-t-progress.md"
+        before = open(pf).read()
+        for args in (("--step", "1.1", "report", "finish", "5", "x"), ("report", "--step", "1.1", "finish", "5", "x"),
+                     ("report", "finish", "--step", "1.1", "5", "x")):  # the flag only after `report finish <n>`: the page gate reads that shape
+            got = ran(*args)
+            assert got.returncode == 2 and "usage:" in got.stderr and open(pf).read() == before, (args, got.returncode, got.stderr)
+        mp = f"{repo}/docs/plans/2026-01-01-t-master.md"
+        shutil.move(mp, f"{mp}.away")  # a missing master plan: one error line, no traceback, nothing written
+        got = ran("report", "finish", "7", "--step", "1.1", "x")
+        shutil.move(f"{mp}.away", mp)
+        assert got.returncode == 1 and "no master plan at" in got.stderr and "Traceback" not in got.stderr and open(pf).read() == before, got
         for args in (("dispatch", "1"), ("report", "live", "5", "--step", "1.1", "x"), ("report", "finish", "5", "--step", "x", "y")):
             assert ran(*args).returncode != 0, args
 

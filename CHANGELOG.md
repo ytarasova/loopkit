@@ -11,7 +11,7 @@ Each merge reports its risk level, its target time and the actual time, so evide
 | The progress template and the write-goal skill describe the two. | `skills/write-goal/templates/progress.md`, `skills/write-goal/SKILL.md` |
 | A test for each level, within target, over target and no dispatch stamp. | `skills/write-goal/scripts/test_goal_kit.py` |
 
-### Upgrading from 0.14.54
+### Upgrading from 0.14.56
 
 Nothing to change. Dispatch each step with `progress.py <slug> dispatch <plan>.<step>` and finish it with `--step`; a finish without `--step` reads as before.
 
