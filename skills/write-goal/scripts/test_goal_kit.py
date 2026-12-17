@@ -2226,6 +2226,45 @@ def test_commands_setting_test() -> None:
         assert check("make test-db", test_commands=["ok", 1]).count("test_commands") == 1  # reported once
 
 
+def push_state_test() -> None:
+    """`push_state` (default true) words the line after a stamp: push the state branch, or commit and keep it local; a non-bool is refused."""
+    with tempfile.TemporaryDirectory() as tmp:
+        repo, texts, check, tick = goal_fixture(tmp)
+        check()  # writes the filled goal files
+        stamp = lambda: run("progress.py", "t", "2026-01-01", "now", "x", cwd=repo)
+        pushed = "then commit and push your state branch; rebuild the page locally with page.py t 2026-01-01"  # the date given is repeated
+        local = "then commit (state stays local); rebuild the page locally with page.py t 2026-01-01"
+        cfg = f"{repo}/.claude/loopkit.json"
+        with open(cfg) as f:
+            base = json.load(f)
+
+        def with_key(**extra) -> subprocess.CompletedProcess:
+            with open(cfg, "w") as f:
+                json.dump({**base, **extra}, f)
+            return stamp()
+        for extra, want, other in (({}, pushed, local), ({"push_state": True}, pushed, local), ({"push_state": False}, local, pushed)):
+            r = with_key(**extra)
+            assert r.returncode == 0 and want in r.stdout.splitlines() and other not in r.stdout and "https://" not in r.stdout.split("check-goal:")[-1], (extra, r.stdout)
+        with open(cfg, "w") as f:
+            json.dump(base, f)
+        undated = run("progress.py", "t", "now", "x", cwd=repo)  # no date given: none is printed
+        assert undated.returncode == 0 and pushed.replace(" 2026-01-01", "") in undated.stdout.splitlines(), undated.stdout
+        for bad in ("false", 0, None, ["no"]):
+            r = with_key(push_state=bad)
+            assert r.returncode != 0 and "push_state must be true or false" in r.stderr + r.stdout and "Traceback" not in r.stderr, (bad, r)
+
+
+def tracking_wording_test() -> None:
+    """check-goal's Tracking messages say the page is built locally with page.py; none tells the run to publish or republish it."""
+    with tempfile.TemporaryDirectory() as tmp:
+        repo, texts, check, tick = goal_fixture(tmp)
+        pp = texts["progress"]
+        none = check(progress=re.sub(r"^Tracking: [^\n]*\n", "", pp, flags=re.M))
+        assert "no tracking page" in none and "built locally with page.py" in none and "publish" not in none, none
+        no_eta = check(progress=re.sub(r" ETA: [^\n]*", "", pp, count=1))
+        assert "Tracking line has no ETA" in no_eta and "restated whenever it changes" in no_eta and "republish" not in no_eta, no_eta
+
+
 def closed_markdown_test() -> None:
     """C4: bold, backticks and letter case around the Live and Signal reading lines still close a step."""
     cpr = importlib.import_module("check-pr")
@@ -3046,7 +3085,7 @@ def main() -> None:
     assurance_carry_test()
     land_stack_test()
     for t in (risk_pr_test, pr_body_ci_shape_test, copy_without_plugin_test, cli_test, git_facts_test, git_fact_reset_test, ladder_goal_test,ladder_lands_test, ladder_landed_test, closed_test, runs_test, opus_build_test, issue_test, file_edit_test,
-              goal_size_test, goal_warn_test, runner_plumbing_test, test_commands_setting_test, closed_markdown_test, test_run_anchor_test, opus_whole_line_test, issue_github_test,
+              goal_size_test, goal_warn_test, runner_plumbing_test, test_commands_setting_test, push_state_test, tracking_wording_test, closed_markdown_test, test_run_anchor_test, opus_whole_line_test, issue_github_test,
               template_rules_test, clause_map_test, parse_and_warning_test, estimates_test, plan_total_test, shipping_test, gate_test, levels_test, new_goal_levels_test, reports_test, close_test, plan_eta_test, lands_1a_test, risk_test, step_model_1a_test, step_block_1a_test, page_test, page_check_test, person_words_test):
         t()
     print("goal kit ok")

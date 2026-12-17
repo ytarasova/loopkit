@@ -15,7 +15,7 @@
 The time is read once, from the system clock in UTC. The file is replaced whole, or left as it was.
 Each stamp is a state change, so it then runs check-goal.py on the goal and prints each failure: a live view
 that lags, a progress file to archive, a ticked step with no evidence. The stamp stands either way. Last it names
-the tracking page to republish after the push.
+the commit (and the push of the state branch, unless push_state is false) and the local page rebuild with page.py.
 Settings: .claude/loopkit.json (see the write-goal skill).
 """
 
@@ -155,7 +155,8 @@ def main() -> None:
             print(*(page.stdout.splitlines() or [f'page "{args[0]}" was not checked: ' + ((page.stderr.strip().splitlines() or [f"exit {page.returncode}"])[-1])]), sep="\n")
     link = re.search(r"^(?:\*\*)?Tracking:(?:\*\*)? (https://\S+)", new, re.M)
     if link:  # a stamp is a state change: the push and the page follow it
-        print(f"then push, and republish the tracking page: {link.group(1)}")
+        print("then commit and push your state branch" if cfg["push_state"] else "then commit (state stays local)",
+              f"rebuild the page locally with page.py {' '.join(args[0:1] + ([date] if date else []))}", sep="; ")
 
 
 if __name__ == "__main__":
