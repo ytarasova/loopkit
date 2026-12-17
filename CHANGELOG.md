@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.14.58
 
 - `hooks/dispatch_guard.py`: in an L2 or L3 session of any model, a dispatch on opus or fable must have a `description`
   whose first word (case-insensitive, leading punctuation stripped) is review, design, diagnose (or diagnosis),
