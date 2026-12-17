@@ -65,7 +65,11 @@ def unreleased(text):
     m = re.search(r"^## Unreleased[ \t]*$", text, re.M)
     if not m:
         raise Refuse("CHANGELOG.md has no `## Unreleased` heading")
-    nxt = re.search(r"^## ", text[m.end():], re.M)
+    first = re.search(r"^## .*$", text, re.M)  # a merge from main's side can put it under a version: the new one would land below the old
+    if first.start() != m.start():
+        raise Refuse(f"CHANGELOG.md line {text.count(chr(10), 0, first.start()) + 1}: `{first.group()}` is above `## Unreleased`; "
+                     "move `## Unreleased` to the top, above every version.")
+    nxt =re.search(r"^## ", text[m.end():], re.M)
     stop = m.end() + nxt.start() if nxt else len(text)
     for pat in (r"^\| Change \| Where \|", r"^### Upgrading from "):
         found = [text.count("\n", 0, m.end() + x.start()) + 1 for x in re.finditer(pat, text[m.end():stop], re.M)]
@@ -279,7 +283,13 @@ def _release(pr, repo, dry, st):
         n = max(tags()) + 1
         st["moved"] = True
         ok("git", "checkout", "-q", "--detach", head if dry else "origin/main")  # a dry run has no squash: the PR head stands in
-        set_version(repo, n)
+        try:
+            set_version(repo, n)
+        except Refuse as e:
+            if dry:
+                raise
+            # the squash is on main (main moved after the pre-merge check, or the PR was merged outside this script)
+            raise Refuse(f"PR {pr} is merged; fix CHANGELOG.md on main, then rerun release.py {pr}. {e}") from e
         ok("git", "add", "-u")
         ok("git", "commit", "-q", "-m", f"release: loopkit 0.14.{n}")
         check_version_diff(repo, n)  # of the commit as made (hooks included), before any push

@@ -311,6 +311,24 @@ class ReleaseTest(unittest.TestCase):
         self.assertEqual(fake.gh("pr", "merge"), [])
         self.assertEqual(fake.pushes(), [])
 
+    def test_a_mangled_section_that_reached_main_names_the_merged_pr_and_the_fix(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        env = Env(tmp.name, unreleased=MANGLED)
+        squash = env.squash()  # merged outside release.py (or main moved after its pre-merge check)
+        env, fake, _, ok = self.go(env=env, state="MERGED", squash=squash)
+        self.assertFalse(ok)
+        self.assertTrue(self.err.startswith("PR 7 is merged; fix CHANGELOG.md on main, then rerun release.py 7. CHANGELOG.md lines 7 and 16"), self.err)
+        self.assertEqual(fake.pushes(), [])
+        self.assertEqual(git(env.work, "status", "--porcelain"), "")
+
+    def test_unreleased_below_a_version_heading_refuses(self):
+        under = "# Changelog\n\n## 0.14.49\n\nA.\n\n" + ONE_ENTRY.split("# Changelog\n\n")[1]  # a union merge put main's release above it
+        env, fake, _, ok = self.go(unreleased=under)
+        self.assertFalse(ok)
+        self.assertIn("line 3: `## 0.14.49` is above `## Unreleased`", self.err)
+        self.assertEqual(fake.gh("pr", "merge"), [])
+
     def test_a_union_merged_section_with_one_table_and_one_note_passes(self):
         for name, text in (("rows only", ROWS_ONLY), ("one table, one note", ONE_ENTRY)):
             with self.subTest(name):

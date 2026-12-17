@@ -2,17 +2,17 @@
 
 ## Unreleased
 
-Merging `main` into a PR branch no longer conflicts on `CHANGELOG.md`, and `release.py` catches the one case the merge gets wrong.
+Merging `main` into a PR branch no longer conflicts on `CHANGELOG.md`, and `release.py` catches the merge results it can: a section with two entries, and `## Unreleased` under a version.
 
 | Change | Where |
 | --- | --- |
-| `CHANGELOG.md merge=union`: a local `git merge origin/main` keeps both sides' lines instead of conflicting. GitHub's own "Update branch" is not documented to use the attribute: merge `main` locally. | `.gitattributes`, `README.md` |
-| `release.py` refuses, before any push or write, an `## Unreleased` section holding two `\| Change \| Where \|` headers or two `### Upgrading from` lines (what a union merge leaves when `main` still had its own `## Unreleased`). It names both line numbers in `CHANGELOG.md` and says to join them by hand. | `scripts/release.py` |
-| Tests for the refused section, the common case, rows only and one table with one note. | `tests/test_release.py` |
+| `CHANGELOG.md merge=union`: a local `git merge origin/main` keeps both sides' lines instead of conflicting. Union is not a smart merge: when both sides edited one line it keeps both versions, and it can drop the blank line before a heading. GitHub's own "Update branch" is not documented to use the attribute: merge `main` locally and read the merged `CHANGELOG.md` diff. | `.gitattributes`, `README.md` |
+| `release.py` refuses, before any push or write, an `## Unreleased` section holding two `\| Change \| Where \|` headers or two `### Upgrading from` lines (what a union merge leaves when `main` still had its own `## Unreleased`), and an `## Unreleased` that is not the first `## ` heading. It names the lines in `CHANGELOG.md` and the fix. A mangled section that reaches `main` anyway (a PR merged outside the script, or `main` moved after the pre-merge check) is refused after the squash with "PR <n> is merged; fix CHANGELOG.md on main, then rerun release.py <n>." | `scripts/release.py` |
+| Tests for the refused section, the same refusal after the squash, `## Unreleased` under a version, the common case, rows only and one table with one note. | `tests/test_release.py` |
 
 ### Upgrading from <prev>
 
-Nothing to change. After a local merge of `main`, check that `## Unreleased` still has one table and one upgrade note.
+Nothing to change. After a local merge of `main`, read the `CHANGELOG.md` diff: one `## Unreleased` on top, one table, one upgrade note, no doubled line.
 
 ## 0.14.48
 
