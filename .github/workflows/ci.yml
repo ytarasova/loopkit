@@ -32,6 +32,7 @@ jobs:
       - run: python3 -W error::DeprecationWarning -m unittest tests/test_skill_guard.py
       - run: python3 -W error::DeprecationWarning -m unittest tests/test_shell_guard.py
       - run: python3 -W error::DeprecationWarning -m unittest tests/test_level.py
+      - run: python3 -W error::DeprecationWarning -m unittest tests/test_page_gate.py
       - run: python3 -W error::DeprecationWarning -m unittest tests/test_code_edit_guard.py
       - run: python3 -W error::DeprecationWarning -m unittest tests/test_linear_guard.py
       - run: python3 -W error::DeprecationWarning .github/privacy/test_check.py
