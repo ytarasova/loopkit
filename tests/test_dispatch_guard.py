@@ -307,11 +307,13 @@ class Guard(unittest.TestCase):
 
 CHILD = """
 import json, resource, sys, time
+if sys.platform.startswith("linux"):  # a regression fails fast here, not on a CI runner's memory
+    resource.setrlimit(resource.RLIMIT_AS, (1 << 30, 1 << 30))
 sys.path.insert(0, sys.argv[1])
 import dispatch_guard
-t = time.perf_counter()
+t = time.process_time()  # CPU time: a loaded machine does not fail it
 m = dispatch_guard.session_model(sys.argv[2])
-dt = time.perf_counter() - t
+dt = time.process_time() - t
 rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
 print(json.dumps({"model": m, "seconds": dt, "rss_mb": rss * (1 if sys.platform == "darwin" else 1024) / 1e6}))
 """
@@ -323,7 +325,7 @@ class TailReadBound(unittest.TestCase):
 
     def probe(self, path):
         try:
-            r = subprocess.run([sys.executable, "-c", CHILD, HOOKS, path], capture_output=True, text=True, timeout=5)
+            r = subprocess.run([sys.executable, "-B", "-c", CHILD, HOOKS, path], capture_output=True, text=True, timeout=5)
         except subprocess.TimeoutExpired:
             self.fail(f"session_model({path!r}) did not return in 5 s")
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -344,6 +346,21 @@ class TailReadBound(unittest.TestCase):
         r = self.probe("/dev/zero")
         self.assertIsNone(r["model"])
         self.assertLess(r["seconds"], 1)
+
+    def test_fifo_swapped_in_after_the_stat(self):
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, ignore_errors=True)
+        fifo, reg = os.path.join(d, "fifo"), os.path.join(d, "reg")
+        os.mkfifo(fifo)
+        open(reg, "wb").close()
+        swap = ("import os, sys; real = os.stat; "
+                "os.stat = lambda p, *a, **k: real(sys.argv[3], *a, **k)\n")  # the stat sees a regular file
+        try:
+            r = subprocess.run([sys.executable, "-B", "-c", swap + CHILD, HOOKS, fifo, reg], capture_output=True,
+                               text=True, timeout=5)
+        except subprocess.TimeoutExpired:
+            self.fail("open() on a FIFO swapped in after the stat blocks")
+        self.assertIsNone(json.loads(r.stdout)["model"], r.stderr)
 
     def test_fifo(self):
         d = tempfile.mkdtemp()

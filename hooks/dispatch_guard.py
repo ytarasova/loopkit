@@ -54,9 +54,10 @@ def session_model(path):
     size = TAIL
     while True:
         try:
-            if not stat.S_ISREG(os.stat(path).st_mode):  # /dev/zero or a FIFO: seek says 0, read never ends
-                return None
-            with open(path, "rb") as f:
+            fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)  # a FIFO swapped in after a stat would block a plain open
+            with os.fdopen(fd, "rb") as f:  # closes fd on every path from here
+                if not stat.S_ISREG(os.fstat(fd).st_mode):  # /dev/zero or a FIFO: seek says 0, read never ends
+                    return None
                 total = f.seek(0, 2)
                 f.seek(max(0, total - size))
                 lines = f.read(size).decode("utf-8", "replace").splitlines()
