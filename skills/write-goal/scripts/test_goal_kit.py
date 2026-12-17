@@ -479,7 +479,7 @@ def goal_fixture(tmp: str, **settings):
         adopted = re.sub(r"\{\{PROJECT:[^}]*\}\}", "`make test`", f.read())
     with open(f"{repo}/.claude/loopkit/goal.md", "w") as f:
         f.write(adopted)
-    made = run("new-goal.py", "--slug", "t", "--title", "T", "--date", "2026-01-01", cwd=repo)
+    made = run("new-goal.py", "--slug", "t", "--title", "T", "--date", "2026-01-01", "--parent", "lead", cwd=repo)
     assert made.returncode == 0, made.stderr
     base, texts = f"{repo}/docs/plans/2026-01-01-t", {}
     for kind in ("goal", "master", "progress"):
@@ -689,6 +689,103 @@ def gate_test() -> None:
             assert busy == plain, (kit, busy, plain)
             assert not re.search(r"estimate|totals|finished but not shipped|^next:", busy, re.M | re.I), (kit, busy)
         assert "no estimate" in out([""], kit="0.14.6"), "and the same goal on 0.14.6 is held to it"
+
+
+def levels_test() -> None:
+    """Levels 1: a master plan on the levels kit names its level and parent; a goal on an earlier kit prints what it did before."""
+    cpr = importlib.import_module("check-pr")
+    gated = ".".join(map(str, cpr.LEVELS))  # the fixture's Kit line comes from the gate, so a version bump changes one constant
+    head = "Level: L3. Parent: lead."
+    with tempfile.TemporaryDirectory() as tmp:
+        repo, texts, check, tick = goal_fixture(tmp)
+        assert head in texts["master"], texts["master"][:300]
+
+        def out(header: str, kit: str = gated) -> str:
+            m = re.sub(r"Kit: [\d.]+\.", f"Kit: {kit}.", texts["master"], count=1)
+            return check(master=m.replace(head, header)).strip()
+
+        assert out(head) == "ok", out(head)
+        no_level = 'master plan names no level: add "Level: L3. Parent: <session>." to its header (L1 reports to the owner, its parent L0; L3 to its L2, or to the L1 in a repo with no L2).'
+        for header in ("", "Level: L4. Parent: lead.", "Level: 3. Parent: lead.", "Parent: lead."):
+            assert f"FAIL: {no_level}" in out(header), (header, out(header))
+        no_parent = 'master plan names no parent: add "Parent: <session>." after its level (L1 reports to the owner, its parent L0; L3 to its L2, or to the L1 in a repo with no L2).'
+        for header in ("Level: L3.", "Level: L2. Parent: .", "Level: L1. Parent: none.", "Level: L3. Parent: none (L0 reports to the owner)."):
+            assert f"FAIL: {no_parent}" in out(header), (header, out(header))
+        bad = 'master plan\'s parent "{}" is not one session name (letters, digits, ".", "_" and "-")'
+        for header, token in (("Level: L3. Parent: lead session.", "lead session"), ("Level: L3. Parent: a/b.", "a/b")):
+            assert bad.format(token) in out(header), (header, out(header))
+        for ok in ("Level: L3. Parent: l2-api.v2_x.", "Level: L1. Parent: loopkit-orchestrator.", "Level: L2. Parent: L1."):
+            assert out(ok) == "ok", (ok, out(ok))
+        owner = 'an L0 reports to the owner: write "Parent: none (L0 reports to the owner)."'
+        assert out("Level: L0. Parent: none (L0 reports to the owner).") == "ok"
+        assert out("Level: L0. Parent: none.") == "ok"
+        for header in ("Level: L0. Parent: lead.", "Level: L0.", "Level: L0. Parent: ."):
+            assert f"FAIL: {owner}" in out(header), (header, out(header))
+        assert "names no parent" not in out("Level: L0. Parent: none (L0 reports to the owner).")
+        # Level and Parent read from one line; two Level lines fail; "none" is a whole value; only one closing period goes
+        assert f"FAIL: {no_parent}" in out("Level: L3.\nParent: lead.")
+        two = "the master plan's header has two Level lines: keep one."
+        assert f"FAIL: {two}" in out("Level: L3. Parent: lead.\nLevel: L2. Parent: lead."), out("Level: L3. Parent: lead.\nLevel: L2. Parent: lead.")
+        assert out("Level: L3. Parent: none-bot.") == "ok", out("Level: L3. Parent: none-bot.")
+        assert f"FAIL: {owner}" in out("Level: L0. Parent: none-bot.")
+        assert bad.format("foo.") in out("Level: L3. Parent: foo.."), out("Level: L3. Parent: foo..")
+        assert bad.format("foo  ") in out("Level: L3. Parent: foo  ."), out("Level: L3. Parent: foo  .")  # no space before the closing period
+        # a master plan on Kit 0.14.6 prints exactly what it printed before, with the lines good, bad or absent
+        before = out(head, kit="0.14.6")
+        assert before == "ok", before
+        for header in ("", "Level: L3.", "Level: L4. Parent: lead session.", "Level: L0. Parent: lead."):
+            assert out(header, kit="0.14.6") == before, (header, out(header, kit="0.14.6"))
+        assert "names no level" in out("", kit=gated), "and the same plan on the levels kit is held to it"
+
+
+def new_goal_levels_test() -> None:
+    """Levels 1: new-goal.py --level and --parent fill the two header lines, and refuse what check-goal would fail."""
+    with tempfile.TemporaryDirectory() as tmp:
+        repo, texts, check, tick = goal_fixture(tmp)
+        n = iter(range(2, 90))
+
+        def make(*flags: str) -> tuple[subprocess.CompletedProcess, str]:
+            slug = f"s{next(n)}"
+            got = run("new-goal.py", "--slug", slug, "--title", "T", "--date", "2026-01-02", *flags, cwd=repo)
+            path = f"{repo}/docs/plans/2026-01-02-{slug}-master.md"
+            if not os.path.exists(path):
+                return got, ""
+            with open(path) as f:
+                return got, f.read()
+
+        got, master = make("--level", "L3", "--parent", "x")
+        assert got.returncode == 0 and "Level: L3. Parent: x." in master, (got.stderr, master[:300])
+        got, master = make("--parent", "x")  # L3 is the default
+        assert got.returncode == 0 and "Level: L3. Parent: x." in master, (got.stderr, master[:300])
+        got, master = make("--level", "L2", "--parent", "l1-lead")
+        assert got.returncode == 0 and "Level: L2. Parent: l1-lead." in master, got.stderr
+        got, master = make("--level", "L0")
+        assert got.returncode == 0 and "Level: L0. Parent: none (L0 reports to the owner)." in master, (got.stderr, master[:300])
+        got, master = make("--level", "L0", "--parent", "x")
+        assert got.returncode != 0 and master == "" and "--parent" in got.stderr and "L0" in got.stderr, got
+        got, master = make("--level", "L3")
+        assert got.returncode != 0 and master == "" and "--parent" in got.stderr, got
+        got, master = make()
+        assert got.returncode != 0 and master == "" and "--parent" in got.stderr, got
+        got, master = make("--level", "L4", "--parent", "x")
+        assert got.returncode != 0 and master == "", got
+        got, master = make("--parent", "two words")
+        assert got.returncode != 0 and master == "" and "--parent" in got.stderr, got
+        for parent in ("foo.", ".", "..", "none"):  # what check-goal.py would fail
+            got, master = make("--parent", parent)
+            assert got.returncode != 0 and master == "" and "--parent" in got.stderr, (parent, got)
+    # every new-goal.py example in the docs passes --parent (or --level L0), or it fails when copied
+    root = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
+    docs = [os.path.join(d, f) for d, _, fs in os.walk(os.path.join(root, "skills")) for f in fs if f.endswith(".md")]
+    for path in docs + [os.path.join(root, "README.md")]:
+        if os.path.exists(path):
+            with open(path) as f:
+                for line in f.read().splitlines():
+                    if "new-goal.py --slug" in line:
+                        assert "--parent" in line or "--level L0" in line, (path, line)
+    with open(os.path.join(root, "CHANGELOG.md")) as f:
+        unreleased = f.read().split("\n## ", 2)[1]
+    assert "--parent <session>" in unreleased and "below L0" in unreleased, unreleased[:200]
 
 
 def person_words_test() -> None:
@@ -1110,7 +1207,7 @@ def main() -> None:
     templates_test()
     with tempfile.TemporaryDirectory() as repo:
         subprocess.run(["git", "init", "-q", repo], check=True)
-        new = ("new-goal.py", "--slug", "t", "--title", "T", "--date", "2026-01-01")
+        new = ("new-goal.py", "--slug", "t", "--title", "T", "--date", "2026-01-01", "--parent", "lead")
 
         raw = run(*new, cwd=repo)
         assert raw.returncode == 1 and "adopt" in raw.stderr, raw.stderr
@@ -1273,10 +1370,10 @@ def main() -> None:
         with open(f"{repo}/.claude/loopkit.json", "w") as f:
             f.write('{"not_code": ".md"}')
         assert "not_code must be a list" in run("check-goal.py", "t", cwd=repo).stderr
-        assert "slug" in run("new-goal.py", "--slug", "a/b", "--title", "T", cwd=repo).stderr
+        assert "slug" in run("new-goal.py", "--slug", "a/b", "--title", "T", "--parent", "lead", cwd=repo).stderr
         with open(f"{repo}/.claude/loopkit.json", "w") as f:
             json.dump({"owner": "Sam", "runner": "make"}, f)
-        ship = ("new-goal.py", "--slug", "s", "--title", "S", "--date", "2026-01-02", "--ends-at", "production")
+        ship = ("new-goal.py", "--slug", "s", "--title", "S", "--date", "2026-01-02", "--ends-at", "production", "--parent", "lead")
         assert "run the loopkit adopt skill first" in run(*ship, cwd=repo).stderr  # goal.md is the repo's pr ending, not this one
         with open(f"{TEMPLATES}/goal-production.md") as f:
             prod_tpl = re.sub(r"\{\{PROJECT:[^}]*\}\}", "`make test`", f.read())
@@ -1289,7 +1386,7 @@ def main() -> None:
         assert "G1 has no window" in run("check-goal.py", "s", cwd=repo).stdout  # the goal's own ending, not the repo's
         with open(f"{repo}/.claude/loopkit/goal-pr.md", "w") as f:
             f.write(adopted.replace("Facts:", "Own pr template. Facts:", 1))
-        assert run("new-goal.py", "--slug", "y", "--title", "Y", "--date", "2026-01-03", "--ends-at", "pr", cwd=repo).returncode == 0
+        assert run("new-goal.py", "--slug", "y", "--title", "Y", "--date", "2026-01-03", "--ends-at", "pr", "--parent", "lead", cwd=repo).returncode == 0
         with open(f"{repo}/docs/plans/2026-01-03-y-goal.md") as f:
             assert "Own pr template." in f.read()  # goal-<ending>.md wins over goal.md
         os.remove(f"{repo}/.claude/loopkit/goal-pr.md")
@@ -1825,7 +1922,7 @@ def main() -> None:
     land_stack_test()
     for t in (copy_without_plugin_test, ladder_goal_test,ladder_lands_test, ladder_landed_test, closed_test, runs_test, opus_build_test, issue_test, file_edit_test,
               goal_size_test, goal_warn_test, runner_plumbing_test, closed_markdown_test, test_run_anchor_test, opus_whole_line_test, issue_github_test,
-              template_rules_test, parse_and_warning_test, estimates_test, plan_total_test, shipping_test, gate_test, person_words_test):
+              template_rules_test, parse_and_warning_test, estimates_test, plan_total_test, shipping_test, gate_test, levels_test, new_goal_levels_test, person_words_test):
         t()
     print("goal kit ok")
 
