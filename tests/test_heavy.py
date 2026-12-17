@@ -2,6 +2,8 @@
 """Tests for bin/heavy. Each test has its own HEAVY_LOCK in a temp folder and HEAVY_POLL=1; jobs are `sleep`, never CPU work.
 HEAVY_BIN names the script under test (default: bin/heavy of this repo), so a mutated copy can be run against the suite.
 Run: python3 tests/test_heavy.py"""
+# A failed match or lookup raises in a test, which fails it: the Optional rules would only add asserts.
+# pyright: reportOptionalMemberAccess=false
 import os
 import re
 import shutil

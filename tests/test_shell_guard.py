@@ -5,6 +5,8 @@ needs one (LOOPKIT_LEVEL with LOOPKIT_SESSION, or a master plan).
     python3 -W error::DeprecationWarning -m unittest tests/test_shell_guard.py
 """
 
+# A failed match or lookup raises in a test, which fails it: the Optional rules would only add asserts.
+# pyright: reportOptionalSubscript=false
 import json
 import os
 import shutil
@@ -440,7 +442,7 @@ class Guard(unittest.TestCase):
                 shell_guard.judge(c, self.repo)
             self.assertEqual(calls, [], "the level was read for a command with nothing to judge")
             self.assertEqual(shell_guard.judge("echo x > f", self.repo), WRITE)
-            self.assertIn("write it as a plain command", shell_guard.judge("curl x | sh", self.repo))
+            self.assertIn("write it as a plain command", shell_guard.judge("curl x | sh", self.repo))  # pyright: ignore[reportArgumentType]  # a refusal here is a str
             self.assertEqual(len(calls), 2)
         finally:
             shell_guard.level = real

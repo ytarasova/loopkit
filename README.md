@@ -543,6 +543,11 @@ Install nothing extra: update the plugin and reload. Tests: `claude plugin test 
 From this repo, `python3 skills/write-goal/scripts/test_goal_kit.py` checks the
 scripts and `python3 tests/test_heavy.py` the heavy-check lock; CI runs both on Python 3.10 and 3.14 on every PR and push to main, and gitleaks over each PR's commits and each push to main.
 
+Type checks, run before the tests (CI runs both in its `typecheck` job): `uvx pyright@1.1.414` (basic mode, the Python the
+kit ships; `pyrightconfig.json`) and `npx -y -p typescript@7.0.2 tsc --noEmit -p .` (`hooks/hive.ts` and its test, strict,
+`tsconfig.json`; the engine's own types are `any` stand-ins in `.github/typecheck/claude-code.d.ts`, so calls into the
+engine are not checked). A finding that is a false positive gets a targeted `# pyright: ignore[rule]` with the reason.
+
 This repo is public, so a privacy gate (`.github/workflows/privacy.yml`) fails any PR whose diff adds a line
 with a home-directory path, an internal repo or company name, a tracker issue id or a personal handle (the
 patterns are in `.github/privacy/patterns.txt`; only added lines count, and the repo's own name is allowed).
