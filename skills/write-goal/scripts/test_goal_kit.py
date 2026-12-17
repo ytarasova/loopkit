@@ -1973,10 +1973,11 @@ def clause_map_test() -> None:
         assert check("d", d).strip().endswith("ok"), check("d", d)
         assert "is asked, not ruled" in check("d", {**d, "goal": d["goal"].replace("§VIII.4", "§IX.4")})
         # a malformed map is refused, named
-        for bad in ("§IX.4", {"people_data": 9}, {"people_data": "IX.4"}, {"no_such_rule": "§IX.4"}):
+        for bad in ("§IX.4", None, ["§IX.4"], {"people_data": 9}, {"people_data": "IX.4"}, {"people_data": "§"}, {"people_data": "§x"},
+                    {"people_data": "§IX."}, {"no_such_rule": "§IX.4"}):
             setting({"clauses": bad})
             r = run("check-goal.py", "d", cwd=repo)
-            assert r.returncode != 0 and "clauses must be" in r.stderr, (bad, r.stderr)
+            assert r.returncode == 1 and "clauses must be" in r.stderr and "Traceback" not in r.stderr, (bad, r.stderr)
 
 
 def parse_and_warning_test() -> None:

@@ -105,7 +105,7 @@ def load() -> dict:
     except re.error as e:
         bad.append(f"rollback_pattern is not a regex: {e}")
     cl = cfg["clauses"]
-    if not isinstance(cl, dict) or not all(k in CLAUSES and isinstance(v, str) and v.startswith("§") for k, v in cl.items()):
+    if not isinstance(cl, dict) or not all(k in CLAUSES and isinstance(v, str) and re.fullmatch(r"§[IVXLC]+(\.\d+)?", v) for k, v in cl.items()):
         bad.append(f'clauses must be {{"<name>": "§<clause>"}} with names from {sorted(CLAUSES)}')
     if bad:
         sys.exit(f"{FILE}: " + "; ".join(bad))

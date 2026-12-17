@@ -94,12 +94,15 @@ absolute paths before running anything from the target repo.
      lacks: fresh-context review with "PASS is a claim" (template §VI.3),
      "Ask before anything you cannot take back" with the reversibility test
      (§VIII.2), causes before symptoms (§III), no pre-existing failures
-     (§V.2), pass-or-fail verification (§VI.7), the delivery ladder (§VII.7). Then note the
-     repo's own numbers for those six; step 5 needs them.
+     (§V.2), pass-or-fail verification (§VI.7), the delivery ladder (§VII.7). Then note
+     the repo's own number for each clause the kit cites, by its `CLAUSES` name in
+     `config.py`: `people_data`, `irreversible`, `file_edit`, `no_hacks`, `root_cause`,
+     `three_fixes`, `evidence_from`, `evidence_to`, `authority`, `owner_correction`;
+     step 5 needs them.
 5. **The goal template.** Copy `<base>/../write-goal/templates/goal-<ends_at>.md`
    to `.claude/loopkit/goal.md`. Fill each `{{PROJECT: ...}}` with this
-   repo's exact commands, read from the runner and CI, not guessed. Rewrite
-   the `clauses` setting to the constitution's real numbers; the `{{CLAUSE:name}}` cites follow it. Leave `{{FILL: ...}}`
+   repo's exact commands, read from the runner and CI, not guessed. Set
+   `clauses` to the constitution's real numbers; the `{{CLAUSE:name}}` cites follow it. Leave `{{FILL: ...}}`
    and the `{{UPPERCASE}}` names alone; they are per goal. Add a line for
    any skill the repo uses to review (PRs open through the built-in `/ship`,
    step 6), and drop any line naming a plugin that is not installed, except `superpowers`, which loopkit needs.
