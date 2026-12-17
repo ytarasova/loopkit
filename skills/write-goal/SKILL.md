@@ -71,10 +71,16 @@ of their own; the write goes through the chief of staff, who is handed the sub-i
 Each step says `Risk: R<n> because <reason>`, and so does its PR body. From the risk kit (`RISK` in `check-pr.py`)
 `check-goal.py` fails an open step with no level, a level other than R0 to R2, or no reason.
 
-- **R0**: small, outside every `risk_r2` path or pattern, at most 50 changed lines. One review line; no mutation result.
-- **R1**: the evidence as above; `mutation: not-applicable, <why>` is accepted where there is no logic.
-- **R2**: the paths and patterns in the repo's `risk_r2` / `risk_r2_diff` config, and guards, locks, privacy, auth and
-  design. The evidence as above, never loosened; reviewed on opus or fable.
+`risk_r2` and `risk_r2_diff` are lists in the repo's `.claude/loopkit.json`: `risk_r2` holds fnmatch globs over the
+changed paths, `risk_r2_diff` regexes over every line of each `git diff -W` hunk. `check-pr.py` reads them to refuse
+R0 and R1 on a change they match. "The full evidence" below is what **Every changeset is done only with its complete
+evidence** (in The lifecycle, below) and **Mutation, on every changeset with logic** require.
+
+- **R0**: small, outside every `risk_r2` path and `risk_r2_diff` pattern, at most 50 changed lines. One review line; no
+  mutation result.
+- **R1**: the full evidence; `mutation: not-applicable, <why>` is accepted where there is no logic.
+- **R2**: a path or pattern in `risk_r2` / `risk_r2_diff`, and guards, locks, privacy, auth and design. The full
+  evidence, never loosened; reviewed on opus or fable.
 
 The run rules:
 

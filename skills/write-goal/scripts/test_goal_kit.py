@@ -775,6 +775,10 @@ def risk_test() -> None:
         assert "step 1 has no reason for R1" in check(master=kit(gated, " Risk: R1."))
         assert "Risk" not in check(master=kit(gated, " Risk: R1 because a small change to one helper."))
         assert "Risk" not in check(master=kit(gated, " Risk: R0 because docs only."))
+        assert "no reason for R1" in check(master=kit(gated, " Risk: R1 because Lands: main."))  # the next field is not a reason
+        assert "no reason for R1" in check(master=kit(gated, " Risk: R1 because\n   a reason on the next line."))
+        assert "Risk" not in check(master=kit(gated, " **Risk:** R1 because x."))
+        assert "Risk" not in check(master=kit(gated, " Risk: `R1` because x."))
         assert "no risk" not in check(master=kit(older, "")) and check(master=kit(older, "")) == check(master=kit(older, " Risk: R3."))
         done = texts["progress"].replace("- [ ] Plan 1 step 1: filled", "- [X] Plan 1 step 1: filled, landed: main (x.md)")
         assert "step 1 has no risk" not in check(master=kit(gated, ""), progress=done), "a ticked step is not checked"

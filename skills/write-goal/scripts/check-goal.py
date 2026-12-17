@@ -401,7 +401,7 @@ def check(goal: str, master: str, prog: str, cfg: dict, evidence: str = "") -> t
             for m, line in plan_steps(body):
                 if (re.match(r"Plan (\d+)", head).group(1), m) in ticked:
                     continue
-                got = re.search(r"\bRisk:\s*(\w*)(?:\s+because\s+(\S))?", line)
+                got = re.search(r"\bRisk:[ \t]*(\w*)(?:[ \t]+because[ \t]+(?!\w+:)(\S))?", line.replace("**", "").replace("`", ""))
                 if not got:
                     fails.append(f'"{head}" step {m} has no risk: add "Risk: R0|R1|R2 because <reason>" (write-goal, Risk levels).')
                 elif got.group(1) not in ("R0", "R1", "R2"):
