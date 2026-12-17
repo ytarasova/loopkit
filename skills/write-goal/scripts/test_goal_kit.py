@@ -8,6 +8,8 @@ evidence and a signal, and fails one missing either, with a link alone, with a l
 changes and no screenshot.
 """
 
+# A failed match or lookup raises in a test, which fails it: the Optional rules would only add asserts.
+# pyright: reportOptionalMemberAccess=false
 import contextlib
 import datetime
 import glob
@@ -140,7 +142,7 @@ def risk_pr_test() -> None:
             return subprocess.run(["git", "-C", repo, *a], check=True, capture_output=True, text=True).stdout.strip()
 
         def put(name: str, text: str | bytes) -> None:
-            with open(f"{repo}/{name}", "wb" if isinstance(text, bytes) else "w", **({} if isinstance(text, bytes) else {"newline": ""})) as f:
+            with open(f"{repo}/{name}", "wb" if isinstance(text, bytes) else "w", **({} if isinstance(text, bytes) else {"newline": ""})) as f:  # pyright: ignore[reportCallIssue, reportArgumentType]  # the mode picks the kwargs: pyright cannot follow it
                 f.write(text)
         subprocess.run(["git", "init", "-q", "--bare", bare], check=True)
         g("init", "-q", "-b", "main")
@@ -603,7 +605,7 @@ def land_stack_test() -> None:
             st["prs"]["5"].pop(key); save(st)
         # A run on a body edit replaces the failed run on the push before it: the newest run of each check decides.
         spec = importlib.util.spec_from_file_location("land_stack", os.path.join(HERE, "land-stack.py"))
-        ls = importlib.util.module_from_spec(spec); spec.loader.exec_module(ls)
+        ls = importlib.util.module_from_spec(spec); spec.loader.exec_module(ls)  # pyright: ignore[reportArgumentType]  # the file exists, so the spec does
         runs = [{"workflowName": "check-pr", "name": "check-pr", "conclusion": "FAILURE", "startedAt": "2026-01-01T10:00:00Z"},
                 {"workflowName": "check-pr", "name": "check-pr", "conclusion": "SUCCESS", "startedAt": "2026-01-01T10:05:00Z"},
                 {"workflowName": "ci", "name": "check-pr", "conclusion": "FAILURE", "startedAt": "2026-01-01T09:00:00Z"}]
@@ -1730,6 +1732,7 @@ def page_test() -> None:
         flat = re.sub(r"\s+", " ", re.sub(r"<[^>]*>", " ", rows))
         assert "2 of 3" in flat and "0 of 1" in flat, flat  # steps ticked of total
         assert "last report" in flat and "first" not in flat and "beta only" in flat, flat  # the last Reports line
+        assert "beta runs" in flat, flat  # the row's Now text
         assert "&lt;b&gt;x&lt;/b&gt;" in rows and "<b>x" not in rows, rows  # a child's words are escaped
         assert "2026-01-02 10:00" in flat and "word" in flat and flat.count("word") < 40, flat  # its stamp; its Now cut to 160
         assert "2026-01-02-alpha-page.html" in rows and "2026-01-02-beta-page.html" not in rows, rows  # a page only if it exists
@@ -1822,7 +1825,7 @@ def page_check_test() -> None:
             assert got.returncode == 1 and 'script 1 ("module") does not parse' in got.stdout, got.stdout
         empty = f"{tmp}/empty-path"
         os.mkdir(empty)
-        os.symlink(shutil.which("git"), f"{empty}/git")  # a PATH with git and no node
+        os.symlink(shutil.which("git"), f"{empty}/git")  # pyright: ignore[reportArgumentType]  # the suite needs git, so it is found  # a PATH with git and no node
         got = cp("t", "--html", broken, path=empty)
         assert got.returncode == 0 and got.stdout == "ok\n" and "script 1 not checked (no node)" in got.stderr, (got.stdout, got.stderr)
         # another type gets a note, not a failure
@@ -1836,7 +1839,7 @@ def page_check_test() -> None:
         # node runs under a cap: 50 scripts are checked (counted by a fake node on PATH), the 51st is a note
         fake = f"{tmp}/fake"
         os.mkdir(fake)
-        os.symlink(shutil.which("git"), f"{fake}/git")
+        os.symlink(shutil.which("git"), f"{fake}/git")  # pyright: ignore[reportArgumentType]  # the suite needs git, so it is found
         with open(f"{fake}/node", "w") as f:
             f.write(f'#!/bin/sh\necho x >> "{tmp}/calls"\n')
         os.chmod(f"{fake}/node", 0o755)
@@ -1858,10 +1861,10 @@ def page_check_test() -> None:
             f.write(f"#!/bin/sh\nexec {shutil.which('sleep')} 20\n")
         sys.path.insert(0, HERE)
         spec = importlib.util.spec_from_file_location("check_page", os.path.join(HERE, "check-page.py"))
-        mod = importlib.util.module_from_spec(spec)
+        mod = importlib.util.module_from_spec(spec)  # pyright: ignore[reportArgumentType]  # the file exists, so the spec does
         spec.loader.exec_module(mod)
         assert mod.NODE_TIMEOUT == 10
-        mod.NODE_TIMEOUT = 0.5
+        mod.NODE_TIMEOUT = 0.5  # pyright: ignore[reportAttributeAccessIssue]  # a module loaded by path: its attributes are unknown
         was = os.environ["PATH"]
         os.environ["PATH"] = fake
         try:
@@ -2334,6 +2337,104 @@ def clause_map_test() -> None:
             assert r.returncode == 1 and "clauses must be" in r.stderr and "Traceback" not in r.stderr, (bad, r.stderr)
 
 
+def mutation_box_test() -> None:
+    """A run the time box cut: "N of M killed, K not run (time box)", lived = M - N - K, a `Not run:` line per cut mutant, a run
+    that cut every mutant is refused, an R1 above r1_lines warns; the `evidence` setting is validated."""
+    pr = __import__("importlib").import_module("check-pr")
+
+    def mut(line: str, extra: str = "", risk: str = "R2", **kw) -> list:
+        got = pr.problems(f"## Assurance\n- mutation\n```\n{line}\n```\n{extra}\n## Evidence\n", [], {}, ["mutation"], risk=risk, **kw)
+        return [x for x in got if re.search(r"mutation|mutant|survived|not run", x)]
+
+    nr = "Not run: a\nNot run: b\n"
+    assert mut("6 of 8 killed, 2 not run (time box)", nr) == []  # cut mutants are no survivors, the rest all killed
+    assert mut("6 of 8 killed; 2 not run (time box)", nr) == [] and mut("6 of 8 killed (2 not run (time box))", nr) == []
+    assert any("2 mutant(s) not run" in x and "0 named" in x for x in mut("6 of 8 killed, 2 not run (time box)"))
+    assert any("1 named" in x for x in mut("6 of 8 killed, 2 not run (time box)", "Not run: a\n"))
+    assert any("1 mutant(s) survived" in x for x in mut("5 of 8 killed, 2 not run (time box)", nr))  # M - N - K lived
+    assert mut("5 of 8 killed, 2 not run (time box)", nr + "Survivor: c, equivalent\n") == []
+    assert any("no mutation result" in x for x in mut("0 of 8 killed, 8 not run (time box)", "".join(f"Not run: m{i}\n" for i in range(8))))
+    assert any("no mutation result" in x for x in mut("0 of 0 killed, 0 not run (time box)"))
+    for over in ("9 of 8 killed, 2 not run (time box)", "7 of 8 killed, 2 not run (time box)"):  # N above M - K is no count a run prints
+        assert any("no mutation result" in x for x in mut(over, nr)), over
+    assert mut("8 of 8 killed") == [] and mut("8 of 8 killed, 0 not run (time box)") == []  # the old form, and a box that cut nothing
+    # a count reads its own "not run" only: the 7 belong to the second run, and 1,202 is not 202
+    two = "3 of 10 killed; 7 of 7 killed, 7 not run (time box)"
+    assert any("7 mutant(s) survived" in x for x in mut(two, "".join(f"Not run: m{i}\n" for i in range(7)))), mut(two)
+    assert any("1202 mutant(s) not run" in x and "0 named" in x for x in mut("1 of 1500 killed, 1,202 not run (time box)"))
+    assert mut("6 of 8 killed,2 not run (time box)", nr) == []  # no space after the comma
+    assert mut("6 of 8 killed, 2 not run (time box); 5 of 5 killed", nr) == []  # the first count's, before the next count
+    assert any("1 mutant(s) not run" in x for x in mut("2 of 3 killed, 1 not run (time box)", "Not run: none\n"))  # "none" names no mutant
+    assert mut("1 of 1 killed") == [] and len(mut("0 of 0 killed")) == 1  # one mutant is a run; nothing ran is one failure, not two
+    assert any("3 mutant(s) survived" in x for x in mut("4 of 8 killed, 1 not run (time box)", "Not run: a\n"))  # M - N - K
+    assert mut("7 of 8 killed, 1 not run (time box)", "Not run: a\nNot run: b\n") == []  # more named than cut is no failure
+    for risk in ("R1", "R2"):  # no cap on the mutants: an R1 with 40 shows no warning
+        assert mut("40 of 40 killed", risk=risk) == [] and pr.WARNINGS == [], (risk, pr.WARNINGS)
+    # an R1 diff above about 200 lines is a warning, never a failure; 200 and R2 are not; the changelog and not_code files do not count
+    cfg = __import__("importlib").import_module("config")
+    conf = {"risk_r2": [], "risk_r2_diff": [], "not_code": ["\\.md$"], "plans_dir": "docs/plans", "evidence": cfg.DEFAULTS["evidence"]}
+    for level, files, warns in (("R1", {"a.py": 200, "b.py": 1}, True), ("R1", {"a.py": 199, "b.py": 1}, False), ("R2", {"a.py": 900}, False),
+                                ("R1", {"a.py": 150, "CHANGELOG.md": 400, "docs/x.md": 90}, False), ("R1", {"a.py": 150, "test_a.py": 51}, True),
+                                ("R1", {"A.py": 201}, True), ("R1", {"CHANGELOG.md": 900}, False)):
+        pr.WARNINGS.clear()
+        assert pr.risk_problems(level, (files, []), conf) == [], level
+        assert bool(pr.WARNINGS) == warns and (not warns or "R1 changes 201 lines" in pr.WARNINGS[0]), (level, files, pr.WARNINGS)
+    pr.WARNINGS.clear()
+    assert pr.risk_problems("R0", ({"a.py": 900}, []), conf) and pr.WARNINGS == []  # R0 over 50 fails; the size warning is R1's
+    # the CLI end to end: a scratch repo whose last commit adds 250 lines, an R1 body checked against the commit before
+    with tempfile.TemporaryDirectory() as repo:
+        def git(*a: str) -> None:
+            subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *a], cwd=repo, check=True, capture_output=True)
+        git("init", "-q")
+        with open(f"{repo}/a.py", "w") as f:
+            f.write("x = 0\n")
+        git("add", "."), git("commit", "-qm", "base")  # pyright: ignore[reportUnusedExpression]  # two git calls, run in order
+        with open(f"{repo}/a.py", "w") as f:
+            f.write("x = 0\n" + "y = 1\n" * 250)
+        git("add", "."), git("commit", "-qm", "big")  # pyright: ignore[reportUnusedExpression]  # two git calls, run in order
+        with open(f"{repo}/body.md", "w") as f:
+            f.write("Risk: R1 because a demo\n\n## Assurance\n\n- mutation\n```\n3 of 3 killed\n```\n")
+        r = run("check-pr.py", f"{repo}/body.md", "--base", "HEAD~1", cwd=repo)
+        assert "warning: R1 changes 250 lines" in r.stdout and "FAIL no \"## Release notes\"" in r.stdout and "Traceback" not in r.stderr, r
+        assert r.stdout.index("warning:") < r.stdout.index("FAIL") and r.returncode == 1, r.stdout  # warnings first, failures count
+    # the `mutation` setting: "required" (default) asks for a mutation result, "none" asks for none and says so, anything else is refused
+    assert cfg.DEFAULTS["mutation"] == "required"
+    with tempfile.TemporaryDirectory() as repo:
+        subprocess.run(["git", "init", "-q", repo], check=True)
+        os.makedirs(f"{repo}/.claude")
+        with open(f"{repo}/body.md", "w") as f:
+            f.write("Risk: R2 because a demo\n\n## Assurance\n\n- tests\n```\n3 passed\n```\n")  # no mutation line
+
+        def check(setting) -> subprocess.CompletedProcess:
+            with open(f"{repo}/.claude/loopkit.json", "w") as f:
+                json.dump({"assurance": ["tests", "mutation"], **setting}, f)
+            return run("check-pr.py", f"{repo}/body.md", cwd=repo)
+        assert "Assurance does not show mutation" in check({}).stdout and "note: mutation" not in check({}).stdout
+        none = check({"mutation": "none"})
+        assert "Assurance does not show mutation" not in none.stdout and none.stdout.count('note: mutation not checked') == 1, none.stdout
+        assert "mutation is 'sometimes'" in check({"mutation": "sometimes"}).stderr or "mutation is 'sometimes'" in check({"mutation": "sometimes"}).stdout
+    # the evidence setting: a positive whole number, a bad one (or a key it has not) is refused and named
+    assert cfg.DEFAULTS["evidence"] == {"r1_lines": 200}
+    with tempfile.TemporaryDirectory() as repo:
+        subprocess.run(["git", "init", "-q", repo], check=True)
+        os.makedirs(f"{repo}/.claude")
+
+        def load(setting) -> subprocess.CompletedProcess:
+            with open(f"{repo}/.claude/loopkit.json", "w") as f:
+                json.dump({"evidence": setting}, f)
+            return subprocess.run([sys.executable, "-c", "import config, json; print(json.dumps(config.load()['evidence']))"],
+                                  capture_output=True, text=True, cwd=repo, env={**os.environ, "PYTHONPATH": HERE})
+        r = load({"r1_lines": 300})
+        assert r.returncode == 0 and json.loads(r.stdout) == {"r1_lines": 300}, (r.stdout, r.stderr)
+        r = load({"r1_lines": 1})
+        assert r.returncode == 0 and json.loads(r.stdout) == {"r1_lines": 1}, (r.stdout, r.stderr)  # the smallest positive number
+        r = load({})
+        assert r.returncode == 0 and json.loads(r.stdout) == {"r1_lines": 200}, (r.stdout, r.stderr)  # a key left out keeps its default
+        for bad in (5, None, [1], {"r1_lines": 0}, {"r1_lines": -1}, {"r1_lines": "200"}, {"r1_lines": 1.5}, {"r1_lines": True}, {"r1_mutants": 5}):
+            r = load(bad)
+            assert r.returncode == 1 and "evidence must be" in r.stderr and '"r1_lines": 200' in r.stderr and "Traceback" not in r.stderr, (bad, r.stderr)
+
+
 def parse_and_warning_test() -> None:
     """C8 reads steps as main's planCheck does (1a. and - are steps, continuation lines join, only a heading or a bold label
     without a colon ends Steps); no script passes a positional count to re.split or re.sub (a DeprecationWarning on 3.13)."""
@@ -2647,7 +2748,7 @@ def quarantine_test() -> None:
 
 TESTS = (skill_split_test, assurance_carry_test,land_stack_test, risk_pr_test, pr_body_ci_shape_test, copy_without_plugin_test, cli_test, git_facts_test, git_fact_reset_test, ladder_goal_test,ladder_lands_test, ladder_landed_test, closed_test, runs_test, opus_build_test, issue_test, file_edit_test,
          goal_size_test, goal_warn_test, runner_plumbing_test, test_commands_setting_test, push_state_test, tracking_wording_test, closed_markdown_test, test_run_anchor_test, opus_whole_line_test, issue_github_test,
-         template_rules_test, clause_map_test, parse_and_warning_test, estimates_test, plan_total_test, shipping_test, gate_test, levels_test, new_goal_levels_test, reports_test, close_test, plan_eta_test, lands_1a_test, risk_test, level_actual_test, step_model_1a_test, step_block_1a_test, page_test, page_check_test, person_words_test, quarantine_test)
+         template_rules_test, clause_map_test, mutation_box_test, parse_and_warning_test, estimates_test, plan_total_test, shipping_test, gate_test, levels_test, new_goal_levels_test, reports_test, close_test, plan_eta_test, lands_1a_test, risk_test, level_actual_test, step_model_1a_test, step_block_1a_test, page_test, page_check_test, person_words_test, quarantine_test)
 
 
 def quarantine_gate(names: list, root: str | None = None, today: datetime.date | None = None) -> dict:
@@ -3107,7 +3208,8 @@ def kit_flow_test() -> None:
             assert time.process_time() - began < 3, f"the comment scan is slow on {adversarial[:6]}..."
         problems = __import__("importlib").import_module("check-pr").problems
         for inside in ("- " + "mutation " * 110_000, "```\n" + "1" * 1_000_000 + "\n```", "```\n" + "1 of " * 200_000 + "\n```",
-                       "```\n1 of 2 killed\n```\n" + "Survivor: " * 100_000, "```\n" + "1,000 " * 160_000 + "\n```"):
+                       "```\n1 of 2 killed\n```\n" + "Survivor: " * 100_000, "```\n" + "1,000 " * 160_000 + "\n```",
+                       "```\n" + "1 of 2 killed, " * 70_000 + "\n```", "```\n1 of 2 killed," + " " * 500_000 + "1 not run\n```"):
             adversarial = "## Assurance\n\n- mutation\n" + inside + "\n"
             began = time.process_time(); problems(adversarial, [], {}, ["mutation"])
             assert time.process_time() - began < 3, f"the mutation rule is slow on {adversarial[:8]}..."
@@ -3131,7 +3233,7 @@ def kit_flow_test() -> None:
         assert pr(good.replace("```\n$ curl", "![s]( https://x.y/s.png)\n\n```\n$ curl")).strip() == "ok"
         assert "no such file" in run("check-pr.py", "nofile", cwd=repo).stderr
         os.makedirs(f"{repo}/bin")
-        os.symlink(shutil.which("git"), f"{repo}/bin/git")
+        os.symlink(shutil.which("git"), f"{repo}/bin/git")  # pyright: ignore[reportArgumentType]  # the suite needs git, so it is found
         nogh = subprocess.run([sys.executable, os.path.join(HERE, "check-pr.py"), "12"], cwd=repo,
                               capture_output=True, text=True, env={"PATH": f"{repo}/bin"})
         assert "gh not found" in nogh.stderr, nogh.stderr

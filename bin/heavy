@@ -32,10 +32,40 @@
 # else the `cap=<seconds>` on the `[repo <path>]` header of the section whose repo holds the current folder (the folder is
 # the repo, under it, or under <repo>.worktrees/; realpaths, ~ expanded). The guard (hooks/heavy_guard.py) ignores cap= tokens.
 # LOG: one tab-separated line per job that got a slot, appended to <base>.log at exit: who, start (UTC ISO), elapsed seconds
-# of the check, exit code, 1-minute load at the start (or empty), "cap-kill" or empty, the command (tabs and newlines as
-# spaces). One printf >> per line, under PIPE_BUF, so concurrent heavies do not interleave. A job that never got a slot
+# of the check, exit code, 1-minute load at the start (or empty), "cap-kill" or empty, enqueue time (UTC ISO, from the
+# ticket's epoch), wait in whole seconds (start minus enqueue; 0 when a slot was free at once), the command (tabs and
+# newlines as spaces). A job that queued also prints "heavy: acquired HH:MM:SS (waited Ns)" on stderr when it gets its slot. One printf >> per line, under PIPE_BUF, so concurrent heavies do not interleave. A job that never got a slot
 # (interrupted while queued) writes no line.
 base=${HEAVY_LOCK:-~/.local/state/ark-heavy.lock}
+# LOCK MAP: with HEAVY_LOCK unset, `lock=<name>` on the `[repo <path>]` header (beside cap=, either order) of the default
+# base's checks file, for the section whose repo holds the current folder (same match as cap=), moves the base to
+# <dir of the default base>/<name>. <name> is 1-200 of [a-z0-9._-] (lowercase only: on a case-insensitive filesystem ARK-HEAVY.LOCK.queue is the default lock's own folder), not . or .., and not "<default base's name, lowercased>." followed by anything (the default lock's own .2, .queue, .checks, .slots files); a bad one is ignored with one stderr line.
+# Caps, slots, queue and log then all live under the new base. One hop: the new base's checks file is not mapped again.
+map_lock() {
+  local f=$base.checks cwd line r p name tok m=0 dflt
+  dflt=$(printf '%s' "${base##*/}" | tr '[:upper:]' '[:lower:]')
+  [ -r "$f" ] || return 0
+  cwd=$(pwd -P)
+  while IFS= read -r line || [ -n "$line" ]; do
+    line=${line#"${line%%[![:space:]]*}"}; line=${line%"${line##*[![:space:]]}"}
+    [[ $line == \[repo* ]] || continue
+    name='' tok=0
+    while [[ $line =~ [[:space:]](cap=[0-9]+|lock=([^[:space:]]*))$ ]]; do
+      [[ ${BASH_REMATCH[1]} == lock=* ]] && { name=${BASH_REMATCH[2]}; tok=1; }
+      line=${line%"${BASH_REMATCH[0]}"}
+    done
+    [ "$tok" = 1 ] || continue
+    [[ $line =~ ^\[repo[[:space:]]+(.*[^[:space:]])\]$ ]] || continue
+    p=${BASH_REMATCH[1]}; p=${p/#\~/$HOME}
+    [[ $p == /* ]] || continue
+    r=$(cd "$p" 2>/dev/null && pwd -P) || r=$p
+    if [[ $cwd == "$r" || $cwd == "$r"/* || $cwd == "$r".worktrees/* ]]; then m=1; break; fi
+  done <"$f"
+  [ "$m" = 1 ] || return 0
+  if [[ $name =~ ^[a-z0-9._-]{1,200}$ ]] && [ "$name" != . ] && [ "$name" != .. ] && [[ $name != "$dflt".* ]]; then base=${base%/*}/$name
+  else ( printf 'heavy: ignoring lock=%s on a [repo] header (a name is 1-200 lowercase letters, digits, . _ -; not . or .., not starting with %s.); using the default lock\n' "$name" "$dflt" >&3 ) 3>&2 2>/dev/null; fi   # the subshell takes the SIGPIPE of a gone reader, not heavy; its own error goes to /dev/null
+}
+[ -n "${HEAVY_LOCK-}" ] || map_lock
 Q=$base.queue
 poll=${HEAVY_POLL:-10}; [[ $poll =~ ^[1-9][0-9]*$ ]] || poll=10
 hold=${HEAVY_HOLD_POLLS:-30}; [[ $hold =~ ^[1-9][0-9]*$ ]] || hold=30
@@ -79,7 +109,7 @@ slot_line() {
 if [ "$1" = status ]; then
   for i in $(seq 1 "$(slots)"); do d=$(slot_dir "$i"); echo "slot $i: $(slot_line "$d" || { [ -d "$d" ] && echo "taken, no owner yet" || echo free; })"; done
   for t in $(tickets); do [ -f "$Q/$t" ] && echo "queue: $(cat "$Q/$t" 2>/dev/null)"; done
-  awk -F'\t' '$6=="cap-kill"{l="last cap hit: " $1 " " $2 " stopped after " $3 "s: " $7} END{if(l)print l}' "$base.log" 2>/dev/null
+  awk -F'\t' '$6=="cap-kill"{l="last cap hit: " $1 " " $2 " stopped after " $3 "s: " (NF>=9 ? $9 : $7)} END{if(l)print l}' "$base.log" 2>/dev/null
   exit 0
 fi
 # heavy's own stderr lines: a gone reader (heavy w cmd 2>&1 | head -1) must not kill heavy with SIGPIPE while it holds a ticket
@@ -140,9 +170,12 @@ list_cap() {
     line=${line#"${line%%[![:space:]]*}"}; line=${line%"${line##*[![:space:]]}"}
     case $line in '' | '#'*) continue ;; esac
     c=''
-    if [[ $line =~ [[:space:]]cap=([0-9]+)$ ]]; then c=$((10#${BASH_REMATCH[1]})); line=${line%"${BASH_REMATCH[0]}"}; fi
+    while [[ $line =~ [[:space:]](cap=([0-9]+)|lock=[^[:space:]]*)$ ]]; do   # trailing cap= and lock= tokens, either order
+      [[ ${BASH_REMATCH[1]} == cap=* ]] && [ -z "$c" ] && c=$((10#${BASH_REMATCH[2]}))
+      line=${line%"${BASH_REMATCH[0]}"}
+    done
     if [[ $line == \[* ]]; then
-      in=0; anycap=''
+      in=0   # anycap (the matching header's cap) is kept: only a matching header sets it, so the last matching header wins
       if [[ $line =~ ^\[repo[[:space:]]+(.*[^[:space:]])\]$ ]]; then
         p=${BASH_REMATCH[1]}; p=${p/#\~/$HOME}
         if [[ $p == /* ]]; then
@@ -181,7 +214,7 @@ cleanup() {
     : "${el:=$((SECONDS - t0))}"
     # The log holds commands as given, so a new one is private (umask 077); a failed write prints nothing and changes no exit code.
     # ponytail: one printf >> per line is atomic only under PIPE_BUF (4096 on Linux, 512 on macOS); a longer command can interleave.
-    ( umask 077; printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$who" "$startiso" "$el" "$rc" "$loadavg" "$([ -e "$capmark" ] && [ "$rc" = 124 ] && echo cap-kill)" "$cmdtxt" >>"$base.log" ) 2>/dev/null
+    ( umask 077; printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$who" "$startiso" "$el" "$rc" "$loadavg" "$([ -e "$capmark" ] && [ "$rc" = 124 ] && echo cap-kill)" "$enqiso" "$waited" "$cmdtxt" >>"$base.log" ) 2>/dev/null
     t0=''
   fi
   rm -f "$ticket" "$capmark"
@@ -205,7 +238,8 @@ trap 'sig TERM 15' TERM
 trap 'sig INT 2' INT
 trap 'sig HUP 1' HUP
 mkdir -p "$Q"
-ticket="$Q/$(date +%s)-$$"
+enq=$(date +%s)   # the ticket name carries it: the wait is read from it, no second clock reading
+ticket="$Q/$enq-$$"
 echo "$line" > "$ticket"
 said=
 while [ -z "$L" ]; do
@@ -244,7 +278,15 @@ pre=$!; launching=1
 if [[ ${HEAVY_MAX_HOLD-} =~ ^[0-9]+$ ]]; then cap=$((10#$HEAVY_MAX_HOLD)); capsrc='env'; else list_cap "$@"; fi
 [ "${cap:-0}" -gt 0 ] || cap=''
 grace=${HEAVY_KILL_GRACE:-10}; [[ $grace =~ ^[0-9]+$ ]] || grace=10
+waited=$(($(date +%s) - enq)); [ "$waited" -ge 0 ] || waited=0   # a clock set back must not log a negative wait
+[ -n "$said" ] || waited=0   # a job that never queued waited 0, even when a second boundary fell since its ticket
+# The enqueue time as UTC ISO from the ticket's epoch: GNU date -d @<epoch> first (GNU -r <n> reads a file's mtime when a file
+# of that name exists), BSD date -r <epoch> second. Both are set before t0, so a signal in between never logs inherited values.
+enqiso=$(date -u -d "@$enq" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -r "$enq" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null)
 startiso=$(date -u +%Y-%m-%dT%H:%M:%SZ); loadavg=$(load); t0=$SECONDS
+# Said only for a job that queued (the "waiting" line was printed): a job with a free slot stays silent, as before. say()
+# takes the SIGPIPE of a gone stderr reader, so the slot is still used and the log line still written.
+[ -n "$said" ] && say "heavy: acquired $(date +%T) (waited ${waited}s)"
 hs=$(start_of $$)   # heavy's start time: tells it from an unrelated process that reuses its pid
 rm -f "$capmark"    # a stale marker of a dead heavy with this pid must not read as a cap kill
 set -m; "$@" <&0 & bg=$! grp=$!

@@ -32,7 +32,7 @@ def git(*args, cwd):
 def run(payload, env=None, raw=None):
     """(exit code, stdout, stderr) of the guard fed payload (a dict) or raw text."""
     e = {k: v for k, v in isolated(ROOT).items() if k not in LEVELS}
-    e["GIT_CEILING_DIRECTORIES"] = ROOT
+    e["GIT_CEILING_DIRECTORIES"] = ROOT  # pyright: ignore[reportArgumentType]  # setUpClass has set it by then
     e.update(env or {})
     p = subprocess.run([sys.executable, GUARD], input=raw if raw is not None else json.dumps(payload), env=e,
                        capture_output=True, text=True)

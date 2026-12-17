@@ -5,6 +5,8 @@ session (L1-L3; LOOPKIT_LEVEL with LOOPKIT_SESSION, or a master plan); L0 and no
     python3 -W error::DeprecationWarning -m unittest tests/test_linear_guard.py
 """
 
+# A failed match or lookup raises in a test, which fails it: the Optional rules would only add asserts.
+# pyright: reportOptionalSubscript=false
 import json
 import os
 import shutil
