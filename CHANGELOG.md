@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+The write-goal kit runs from a byte-for-byte copy: a repo that vendors its scripts and templates, with SKILL.md beside them, can run the kit's tests and keep its own clause numbering and house vocabulary.
+
+| Change | Where |
+| --- | --- |
+| SKILL.md names the constitution clauses it cites in words, not numbers, and two sentences no longer say "silently". | `skills/write-goal/SKILL.md` |
+| Tests that read SKILL.md or `agents/walker.md` beside `scripts/` skip with one printed line in a copy (they still fail in the plugin's own repo); the kit's-user scan and the levels test's docs walk read only the kit's own files in a copy. | `skills/write-goal/scripts/test_goal_kit.py` |
+
+### Upgrading from <prev>
+
+Nothing to change. A repo with its own copy of the kit copies SKILL.md and test_goal_kit.py again.
 ## 0.14.50
 
 The privacy check's own speed test measures CPU time, not wall time, so it no longer fails on a busy CI runner.

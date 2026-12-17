@@ -24,6 +24,21 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 TEMPLATES = os.path.join(os.path.dirname(HERE), "templates")
 
 
+PLUGIN_MANIFEST = os.path.join(HERE, "..", "..", "..", ".claude-plugin", "plugin.json")
+IN_PLUGIN = os.path.isfile(PLUGIN_MANIFEST)  # loopkit's own repo; a host repo's copy of the kit has no manifest
+
+
+def beside(rel: str) -> str | None:
+    """A file of the skill folder beside scripts/ (SKILL.md, a split file, agents/): its path. Absent in the plugin's
+    own repo it fails; absent from a copy of scripts/ and templates/ alone it is None, with one line."""
+    path = os.path.join(HERE, "..", rel)
+    if os.path.exists(path):
+        return path
+    assert not IN_PLUGIN, f"{rel} is missing from the kit"
+    print(f"skipped: {rel} not beside scripts/")
+    return None
+
+
 def fill(m: re.Match) -> str:
     hint = m.group(1)
     if "tracking page" in hint:
@@ -1171,7 +1186,8 @@ def new_goal_levels_test() -> None:
             assert got.returncode != 0 and master == "" and "--parent" in got.stderr, (parent, got)
     # every new-goal.py example in the docs passes --parent (or --level L0), or it fails when copied
     root = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
-    docs = [os.path.join(d, f) for d, _, fs in os.walk(os.path.join(root, "skills")) for f in fs if f.endswith(".md")]
+    docs_top = os.path.join(root, "skills") if IN_PLUGIN else os.path.dirname(HERE)  # a host's other skills are not the kit's
+    docs = [os.path.join(d, f) for d, _, fs in os.walk(docs_top) for f in fs if f.endswith(".md")]
     for path in docs + [os.path.join(root, "README.md")]:
         if os.path.exists(path):
             with open(path) as f:
@@ -2026,7 +2042,9 @@ def issue_test() -> None:
         assert said in check(master=m.replace(line.group(0), ""))
         out = check(master=m.replace(line.group(0), "Issue: ABC-12: Queue parser"))  # the documented form passes C9 and the title rule
         assert said not in out and "without its title" not in out, out
-        for doc in (f"{TEMPLATES}/master.md", f"{HERE}/../SKILL.md"):
+        for doc in (f"{TEMPLATES}/master.md", beside("SKILL.md")):
+            if doc is None:
+                continue
             with open(doc) as f:
                 assert "ABC-12: <title>" in f.read(), doc
         for bad in ("Issue: the parent", "Issue: ABC-57", "Issue: ABC-57:", "Issue: abc-57 Parent", "Issue: A-57 Parent", "Issue:ABC-57 Parent"):
@@ -2079,8 +2097,10 @@ def template_rules_test() -> None:
             assert rule in text, (name, rule)
     with open(f"{TEMPLATES}/goal-production.md") as f:
         assert "reads true, before against after, from every source named" in f.read()  # the 0.14.4 wording
-    with open(f"{TEMPLATES}/goal-pr.md") as f, open(f"{HERE}/../SKILL.md") as s:
-        assert "write-goal, The tracker" in f.read() and "**The tracker**" in s.read()  # the goal points; SKILL.md holds the rule
+    skill = beside("SKILL.md")
+    if skill:
+        with open(f"{TEMPLATES}/goal-pr.md") as f, open(skill) as s:
+            assert "write-goal, The tracker" in f.read() and "**The tracker**" in s.read()  # the goal points; SKILL.md holds the rule
 
 
 def clause_map_test() -> None:
@@ -3165,23 +3185,30 @@ def main() -> None:
         assert "ahead of the clock: 2999-01-01 09:00 UTC" in run("check-goal.py", "t", cwd=repo).stdout
     # The walker reaches the product only through its screens: tools named one by one, none that runs code in the
     # page, reads the repo or reaches past the screens.
-    with open(os.path.join(HERE, "..", "agents", "walker.md")) as f:
-        tools = re.search(r"^tools: (.*)$", f.read(), re.M).group(1).split(", ")
-    assert not [x for x in tools if re.search(r"\*|evaluate|run_code|network|^(Read|Bash|Edit|Glob|Grep)$", x)], tools
-    assert "Write" in tools and any(x.endswith("browser_handle_dialog") for x in tools), tools
+    walker = beside("agents/walker.md")
+    if walker:
+        with open(walker) as f:
+            tools = re.search(r"^tools: (.*)$", f.read(), re.M).group(1).split(", ")
+        assert not [x for x in tools if re.search(r"\*|evaluate|run_code|network|^(Read|Bash|Edit|Glob|Grep)$", x)], tools
+        assert "Write" in tools and any(x.endswith("browser_handle_dialog") for x in tools), tools
     # The kit is public: the skills never name the people who build or run it. Their names come from git config and
     # the commit authors at test time, so they are never written into the repo, not even here.
     names = subprocess.run(["git", "config", "user.name"], capture_output=True, text=True, cwd=HERE).stdout
     names += subprocess.run(["git", "log", "--format=%an"], capture_output=True, text=True, cwd=HERE).stdout
     me = person_words(names)  # a spike's author `fixture` or a bot is no person
-    skills = os.path.dirname(os.path.dirname(HERE))
-    for root, _, files in os.walk(skills):
-        for name in files:
-            if name.endswith((".md", ".py", ".json")):
-                with open(os.path.join(root, name)) as f:
-                    text = f.read()
-                for word in (w for w in me if len(w) > 2):
-                    assert not re.search(rf"\b{re.escape(word)}\b", text, re.I), f"{name} names the kit's user ({word})"
+    # Only the kit's own files: its skill folder, and in the plugin's own repo the plugin's skills/ tree.
+    # A host repo's other skills are not the kit's, so a copy never scans them.
+    scan = [os.path.dirname(HERE)]
+    if IN_PLUGIN:
+        scan = [os.path.dirname(os.path.dirname(HERE))]  # the plugin's skills/ tree, as before; its manifests name the repo owner
+    for top in scan:
+        for root, _, files in os.walk(top):
+            for name in files:
+                if name.endswith((".md", ".py", ".json")):
+                    with open(os.path.join(root, name)) as f:
+                        text = f.read()
+                    for word in (w for w in me if len(w) > 2):
+                        assert not re.search(rf"\b{re.escape(word)}\b", text, re.I), f"{name} names the kit's user ({word})"
     for t in TESTS:
         if t.__name__ in held:
             print(f"quarantined: {t.__name__} ({held[t.__name__][0]}, until {held[t.__name__][1]})")
