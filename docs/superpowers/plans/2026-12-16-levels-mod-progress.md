@@ -214,3 +214,7 @@ loopkit work item (`levels-mod`, session kit-levels-mod, parent loopkit-orchestr
   paragraph (its #58). #49 keeps main's text there and fixes the wording only in supervise and in orchestrate lines it
   adds ("L1 reports to L0"; "L3: its L2, or the L1 in a repo with no L2"; "Only L0 reports to the owner directly.").
   #49's rebase hit a real conflict in orchestrate (main's #52/#55); the builder merges both sides.
+- 2026-12-17 01:28 UTC (clock time; the 01:30-01:38 lines above ran ahead of the clock): #53 round-3 fixes pushed
+  (b52e979, sonnet): test:mod 63 pass; types from this build confirm `turn.complete.durationMs: number`, `prompt.submit`
+  resolving at queue time and `clock.every` returning `{ cancel }`; a scratch tsc over those types is clean for this
+  step's files; check: heavy tests timed out under load at 5 s, 0 fail at 120 s. Confirmation review dispatched.
