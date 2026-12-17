@@ -42,6 +42,25 @@ class Guard(unittest.TestCase):
             git("init", "-q", "-b", "main", cwd=d)
             git("commit", "-q", "--allow-empty", "-m", "i", cwd=d)
         git("worktree", "add", "-q", "-b", "feat-x", cls.wt, cwd=cls.app)
+        cls.alt = os.path.join(t, "elsewhere", "feat-y")  # a worktree in another layout: only git can tell its repo
+        git("worktree", "add", "-q", "-b", "feat-y", cls.alt, cwd=cls.app)
+        cls.x = os.path.join(t, "app.worktrees", "x")  # plain folders: the path alone decides
+        cls.sub, cls.app2 = os.path.join(cls.app, "sub"), os.path.join(t, "app2")
+        for d in (cls.x, cls.sub, cls.app2):
+            os.makedirs(d)
+        os.symlink(cls.app, os.path.join(t, "link"))
+        cls.link = os.path.join(t, "link", "sub")
+        cls.ab = os.path.join(t, "app.worktrees", "a", "b")  # two levels deep, with a .git file: the worktree is `b`
+        os.makedirs(os.path.join(cls.ab, "deep"))
+        with open(os.path.join(cls.ab, ".git"), "w", encoding="utf-8") as f:
+            f.write("gitdir: nowhere\n")
+        os.makedirs(os.path.join(t, "app.worktrees", "c", "d"))  # two levels, no .git anywhere
+        for name, script in (("down", "exit 1"), ("slow", "exec sleep 30")):  # a `git` that cannot answer / that hangs
+            os.makedirs(os.path.join(t, name))
+            with open(os.path.join(t, name, "git"), "w", encoding="utf-8") as f:
+                f.write(f"#!/bin/sh\n{script}\n")
+            os.chmod(os.path.join(t, name, "git"), 0o755)
+        cls.down, cls.slow = os.path.join(t, "down"), os.path.join(t, "slow")
         cls.lock = os.path.join(t, "lock")
         cls.checks = cls.lock + ".checks"
         cls.write_checks(cls.app_checks())
@@ -340,6 +359,93 @@ class Guard(unittest.TestCase):
 
     def test_subagent_call_still_refused(self):
         self.refused("make pre-queue", extra={"agent_id": "agent-123"})
+
+    # the repo is decided from the folder's path first; git only otherwise (a loaded machine must not fail open)
+    def hang(self, bin=None, **env):  # git cannot answer: it exits 1 at once
+        return {"PATH": (bin or self.down) + os.pathsep + os.environ["PATH"], **env}
+
+    def test_slow_git_times_out_and_fails_open(self):  # outside every listed path git is asked; the real 10 s timeout, once
+        self.allowed("make pre-queue", cwd=self.alt, env=self.hang(self.slow))
+
+    def test_path_decides_with_git_hanging(self):
+        for d in (self.x, self.app, self.sub, os.path.join(self.x, "no", "such"), self.link):
+            self.refused("make pre-queue", cwd=d, env=self.hang())
+
+    def test_sibling_prefix_is_not_the_repo(self):
+        self.allowed("make pre-queue", cwd=self.app2, env=self.hang())
+        self.allowed("make pre-queue", cwd=os.path.dirname(self.x), env=self.hang())
+
+    def test_cd_into_worktree_path_with_git_hanging(self):
+        self.refused(f"cd {self.x} && make lint", cwd=self.app2, env=self.hang())
+
+    def test_other_worktree_layout_falls_back_to_git(self):
+        self.refused("make pre-queue", cwd=self.alt)
+        self.allowed("make pre-queue", cwd=self.alt, env=self.hang())  # git too slow: fails open, as before
+
+    def test_home_in_list_path_expanded(self):
+        home = os.path.join(os.path.dirname(self.app), "home")
+        os.makedirs(os.path.join(home, "proj", "sub"), exist_ok=True)
+        self.write_checks("[repo ~/proj]\nmake lint\n")
+        try:
+            self.refused("make lint", cwd=os.path.join(home, "proj", "sub"), env=self.hang(HOME=home))
+        finally:
+            self.write_checks(self.app_checks())
+
+    # a lone version or help flag asks a question; it runs nothing heavy
+    def test_lone_version_or_help_flag_allowed(self):
+        for c in ("tsc --version", "tsc -v", "tsc --help", "tsc -h", "node /x/node_modules/.bin/tsc -v",
+                  "bunx tsc --version", "env A=1 nice tsc --help", "make --help", "make -v"):
+            self.allowed(c)
+
+    def test_anything_more_still_matches(self):
+        for c in ("tsc -v -p x", "tsc -p x -v", "make pre-queue --help", "bun test --help", "make lint --version",
+                  "node /x/node_modules/.bin/tsc -v -p x", "tsc --noEmit"):
+            self.refused(c)
+
+    def test_flag_never_excuses_a_script_a_shell_or_a_program_whose_v_is_not_version(self):
+        for c in ("bash scripts/pre-queue.sh -h", "./scripts/pre-queue.sh --help", "sh scripts/pre-queue.sh --version",
+                  "pytest -v", "tox -v"):
+            self.refused(c)
+
+    def test_flags_for_other_programs_and_known_v_programs(self):
+        for c in ("pytest --version", "tox --help", "depcruise -h", "npx tsc -h", "bun x tsc --version"):
+            self.allowed(c)
+
+    def test_a_script_beside_the_folder_with_a_lone_flag_is_not_excused(self):  # run from the script's own folder
+        for c in ("bash pre-queue -h", "bash pre-queue --help", "node q.mjs --help", "node q.mjs -h",
+                  "bun q.mjs --help", "bun q.mjs -h"):
+            self.refused(c, cwd=self.sub)
+
+    def test_a_program_by_path_is_not_excused(self):
+        self.write_checks(f"[repo {self.app}]\nmake $\n./scripts/check\nbash\nzsh\n")
+        try:
+            self.refused("bash -h")  # a shell is no program that only answers
+            self.refused("zsh --version")
+            self.refused("/usr/bin/make -v")
+            self.refused("./scripts/check --help")
+        finally:
+            self.write_checks(self.app_checks())
+
+    def test_python_go_deno_have_no_v_exception(self):  # `-v` is verbose for them, so a listed one runs
+        self.write_checks(f"[repo {self.app}]\npython $\npython3 $\ngo $\ndeno $\ngitleaks $\n")
+        try:
+            for p in ("python", "python3", "go", "deno", "gitleaks"):
+                self.refused(f"{p} -v")
+                self.allowed(f"{p} --version")
+        finally:
+            self.write_checks(self.app_checks())
+
+    # the worktree's name in the deny text, without git
+    def test_worktree_name_is_the_folder_with_a_git_entry(self):
+        for d in (self.ab, os.path.join(self.ab, "deep")):
+            self.assertIn("heavy b make", self.refused("make pre-queue", cwd=d, env=self.hang()))
+        self.assertIn("heavy c-d make", self.refused("make pre-queue", cwd=os.path.join(self.x, "..", "c", "d"), env=self.hang()))
+        self.assertIn("heavy x make", self.refused("make pre-queue", cwd=self.x, env=self.hang()))
+
+    @unittest.skipUnless(sys.platform == "darwin", "a case-insensitive file system")
+    def test_path_match_ignores_case_on_darwin(self):
+        self.refused("make pre-queue", cwd=self.sub.upper(), env=self.hang())
+        self.refused("make pre-queue", cwd=self.x.upper(), env=self.hang())
 
 
 if __name__ == "__main__":
