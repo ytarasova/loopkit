@@ -319,8 +319,7 @@ def repo_of(folder):
     if folder not in _git:
         try:
             r = subprocess.run(["git", "-C", folder, "rev-parse", "--path-format=absolute", "--git-common-dir",
-                                "--show-toplevel"], capture_output=True, text=True,
-                               timeout=float(os.environ.get("HEAVY_GUARD_GIT_TIMEOUT") or 10),  # the env: tests only
+                                "--show-toplevel"], capture_output=True, text=True, timeout=10,
                                env={k: v for k, v in os.environ.items() if k not in GIT_VARS})
             common, top = r.stdout.splitlines()[:2]
             _git[folder] = (os.path.realpath(os.path.dirname(common)), top)
@@ -333,17 +332,37 @@ def by_path(folder, repos):
     """(repo, worktree's top folder) when folder is a repo, under it, or under `<repo>.worktrees/`; else None.
     Decided from the path alone, so a slow git cannot change it. repos are realpaths; folder is resolved here."""
     folder = os.path.realpath(folder)  # a folder that does not exist yet resolves too, so no walk up is needed
+    fold = str.lower if sys.platform == "darwin" else str  # macOS file systems ignore case
+    f = fold(folder)
     for repo in repos:
-        if folder == repo or folder.startswith(repo + "/"):
+        r = fold(repo)
+        if f == r or f.startswith(r + "/"):
             return repo, repo
-        if folder.startswith(repo + ".worktrees/"):
-            return repo, os.path.join(repo + ".worktrees", folder[len(repo) + 11:].split("/")[0])
+        if f.startswith(r + ".worktrees/"):
+            top, wts = folder, folder[:len(repo) + 10]  # wts: `<repo>.worktrees` as the folder spells it
+            while len(top) > len(wts) and not os.path.exists(os.path.join(top, ".git")):  # the worktree: the nearest folder with a .git
+                top = os.path.dirname(top)
+            if len(top) <= len(wts):  # none has one: the path under .worktrees names it
+                top = os.path.join(wts, folder[len(wts) + 1:].replace("/", "-"))
+            return repo, top
     return None
 
 
+INFO_V = {"tsc", "node", "bun", "npm", "npx", "make", "gitleaks", "go", "deno", "yarn", "pnpm", "python", "python3"}  # `-v` is a version
+
+
 def info(w):
-    """Whether w is a program and one flag asking for its version or help (`tsc -v`), which runs nothing heavy."""
-    return any(len(f) == 2 and f[1] in ("--version", "-v", "--help", "-h") for f in forms(w))
+    """Whether w is a program and one flag asking for its version or help (`tsc -v`), which runs nothing heavy.
+    Never for a shell or a script (it may ignore its arguments), nor a program reached through a path unless it is one of
+    INFO_V; `-v` only for INFO_V (`pytest -v` is verbose, and runs)."""
+    for f in forms(w):
+        p = f[0]
+        if len(f) != 2 or f[1] not in ("--version", "-v", "--help", "-h") or "/" in p or p in SHELLS \
+                or p.endswith((".sh", ".py", ".js", ".ts")) or (f[1] == "-v" and p not in INFO_V) \
+                or (any("/" in x for x in w[:-1]) and p not in INFO_V):
+            continue
+        return True
+    return False
 
 
 def judge(cmd, cwd):

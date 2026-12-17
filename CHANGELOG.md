@@ -6,9 +6,9 @@ The heavy guard failed open on a loaded machine, and refused a bare version flag
 
 | Change | Where |
 | --- | --- |
-| The repo of a command's folder is decided from the path first: a `[repo <path>]` section matches a folder equal to `<path>`, under `<path>/`, or under `<path>.worktrees/` (realpaths, `~` expanded). Git is asked only when no section's path decides. Before, `git rev-parse` timed out after 10 s under load, and a listed check such as `make pre-queue` was allowed exactly then. `HEAVY_GUARD_GIT_TIMEOUT` (seconds) overrides git's timeout, for tests | `hooks/heavy_guard.py` |
-| A program with only `--version`, `-v`, `--help` or `-h` after it (`tsc --version`, `node /x/.bin/tsc -v`) is allowed; `tsc -v -p x` and `make pre-queue --help` still match their list lines | `hooks/heavy_guard.py` |
-| New tests: slow git with the check in the repo, in its subfolder, in `<path>.worktrees/x` and through a symlink (refused), in sibling `<path>2` (allowed), another worktree layout through git, `~` in the list, and the flag both ways | `tests/test_heavy_guard.py` |
+| The repo of a command's folder is decided from the path first: a `[repo <path>]` section matches a folder equal to `<path>`, under `<path>/`, or under `<path>.worktrees/` (realpaths, `~` expanded). Git is asked only when no section's path decides. Before, `git rev-parse` timed out after 10 s under load, and a listed check such as `make pre-queue` was allowed exactly then. The deny text names the worktree by the nearest folder with a `.git` entry under `<path>.worktrees/`; paths compare without case on macOS | `hooks/heavy_guard.py` |
+| A program with only `--version`, `--help` or `-h` after it (`tsc --version`) is allowed, and `-v` for `tsc`, `node`, `bun`, `npm`, `npx`, `make`, `gitleaks`, `go`, `deno`, `yarn`, `pnpm`, `python`, `python3`. Never for a shell or a script (`bash x.sh -h`), nor a path-given program outside those; `pytest -v`, `tsc -v -p x` and `make pre-queue --help` still match their list lines | `hooks/heavy_guard.py` |
+| New tests: git unable to answer with the check in the repo, its subfolder, `<path>.worktrees/x` and through a symlink (refused), in sibling `<path>2` (allowed), another worktree layout through git, `~` in the list, one real 10 s git timeout, the worktree's name, case on macOS, and the flag both ways | `tests/test_heavy_guard.py` |
 
 ### Upgrading
 

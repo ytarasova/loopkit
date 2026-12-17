@@ -8,6 +8,8 @@ make test
 tsc
 bunx tsc
 depcruise
+pytest $
+tox
 bun test $
 bun run lint:x
 bash scripts/pre-queue.sh

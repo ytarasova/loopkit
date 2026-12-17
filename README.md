@@ -168,8 +168,14 @@ subagent alike (it does not read `LOOPKIT_LEVEL`, `LOOPKIT_SESSION` or `LOOPKIT_
   The repo is decided from the folder's path first: a section matches a folder equal to `<path>`, under `<path>/`, or
   under `<path>.worktrees/` (realpaths compared). Only when no section's path decides does the guard ask git (other
   worktree layouts), so a loaded machine, where git can time out, cannot make the guard fail open for those paths.
-  A program with one flag, `--version`, `-v`, `--help` or `-h`, and nothing else (`tsc --version`) only asks a question
-  and is allowed; `tsc -v -p x` and `make pre-queue --help` are still refused.
+  A program with one flag and nothing else (`tsc --version`) only asks a question and is allowed: `--version`, `--help`
+  or `-h` for any program, `-v` only for `tsc`, `node`, `bun`, `npm`, `npx`, `make`, `gitleaks`, `go`, `deno`, `yarn`,
+  `pnpm`, `python`, `python3` (`pytest -v` is verbose and runs). Never for a shell or a script (`bash x.sh -h`,
+  `./x.sh --help`: it may ignore its arguments), and a program given by a path is allowed only if it is one of those
+  `-v` programs. `tsc -v -p x` and `make pre-queue --help` are still refused. A list line that is itself
+  `<program> --version` never fires. The deny text names the worktree by the nearest folder with a `.git` entry under
+  `<path>.worktrees/` (else the path under it, `/` as `-`). A separate clone nested inside a listed repo's folder counts
+  as the listed repo.
 - **A full-history gitleaks scan**, in every repo: `gitleaks detect` or `gitleaks git` with none of `--log-opts`,
   `--staged`, `--pre-commit`, `--no-git`, `--help`, `-h` (the subcommand is the first word that is not an option, so
   `gitleaks dir git` and `gitleaks help detect` pass). Scan the branch:
