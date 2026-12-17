@@ -1,0 +1,32 @@
+# Fails a PR whose diff adds a line matching .github/privacy/patterns.txt: this repo is public, so home paths,
+# internal names and issue ids never land in it. Only added lines count; text already on main never blocks.
+name: privacy
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: privacy-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  privacy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}  # the branch itself, not GitHub's merge commit
+          fetch-depth: 0  # base...head needs the merge base
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+      # The shas come through env, never expanded into the shell.
+      - run: python3 .github/privacy/check.py "$BASE" "$HEAD"
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}

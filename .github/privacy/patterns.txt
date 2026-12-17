@@ -1,0 +1,8 @@
+# name<TAB>regex, one per line; # starts a comment. Python re syntax, matched anywhere in an added line.
+# check.py skips this file, and blanks the repo's own name before matching, so only the handle on its own is a hit.
+home-path	/Users/[^/\s]+
+home-worktrees	/Users/\S*\.worktrees/
+internal-repo	foundry-platform
+company-name	(?i)paytm
+issue-id	(?i)(?<![A-Za-z])(PTL|PAI)-[0-9]+
+person-handle	ytarasova
