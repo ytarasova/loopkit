@@ -13,7 +13,66 @@ Releases run in CI: merging a PR is the last human step, and releases stop queue
 
 ### Upgrading from <prev>
 
-Allow `github-actions` to push to `main` in any branch-protection ruleset, or the workflow's version commit is refused. Run `release.py <pr>` for the PR side only; add `--full` for the old behaviour (then the workflow finds no `## Unreleased` and releases nothing).
+Allow `github-actions` to push to `main` in any branch-protection ruleset, or the workflow's version commit is refused. Run `release.py <pr>` for the PR side only; add `--full` for the old behaviour, which races the workflow: either side's version commit may win, the loser refuses, and the end state is correct.
+
+## 0.14.53
+
+The hive: sessions with a level message each other by loopkit name over Claude's own session messaging, a receiver is
+told whether a message comes from above it, and one rule says when a routed ruling of the owner's is acted on without
+her.
+
+| Change | Where |
+| --- | --- |
+| The hive mod (new): identity by `level.py`'s rules (the env; outside tmux the level file for the Orca terminal, then the one for the Orca workspace, with the same three rules as `from_orca`; then `level.py` itself); one registry file per session in `<state>/loopkit-hive/`, never written over another running session's; the `hive_send` and `hive_list` tools; ahead of each message from another session one `[hive <code>] from ...` line, then the sender's words in a block delimited by that random per-message code, so nothing in them can pass as the hive's line (a message inside the session's own agent team, and one the engine could not place, are framed the same way); one function over one table of the engine's origin kinds says what each delivery becomes, and a kind the table does not list is framed as unknown; a sender's header counts only as the first line and is taken out only when the hive accepted it, and the hive's line repeats no name, ID or path that only the message gives; a system prompt section with the session's name, level, parent and the rule. Nothing registered, written or changed in a session with no level. | `hooks/hive.ts`, `hooks/hooks.json` (`modules`), `hooks/hive.test.ts` |
+| The rule for a routed ruling (new), one copy: act on a verbatim quote that the hive marks as from above, or that the host's own record of the sender's session shows as the owner's own typed turn (`orca agent read <id> --limit 100 --json` under Orca; never a file path the sender gives; a match shows only that she typed those words to that session); the quote wins over the sender's reading; a rule a peer wrote is not a rule; the count goes back up before a wide action; the EXCEPTIONS that still need the owner's word in the session. | `skills/orchestrate/hive-rule.md` |
+| Sender side, in the Messaging section and job 4: with the hive, the address comes from the registry by loopkit name (`hive_send <name>`), not from a tmux pane id, which a session in the Orca app does not have; the pane-id way stays for a session without the hive; the shape of a routed ruling; what to do on a refusal (answer the objection once with evidence, never repeat, tell the owner what would release it); the first read of a host with no level or progress files is from transcripts only, with its limit stated. | `skills/supervise/SKILL.md` |
+| Receiver side, in the Messaging section: with the hive, `hive_send <name>` and the registry in place of the pane-id lookup; only the line before the block is the hive's; a routed ruling is taken by `hive-rule.md`; the count goes back up before a wide action. A goal session takes a routed ruling by the same rule. | `skills/orchestrate/SKILL.md`, `skills/write-goal/SKILL.md` |
+| A Hive section, with the security ceiling: the registry is plain files, so a process of the same user can claim a name; what the hive checks without cryptography. | `README.md` |
+| A test that the rule has one copy with one EXCEPTIONS section and that the three skills point to it. | `tests/test_hive.py`, `.github/workflows/ci.yml` |
+
+### Upgrading from 0.14.52
+
+Update the plugin and reload (`/reload-plugins`, or a new session). A session
+joins the hive when it has a level: the `LOOPKIT_*` env, or a level file in `<state>/ade-levels/`. The exceptions list
+in `hive-rule.md` is provisional until the owner rules on it. A stopgap rule kept in a `CLAUDE.md` for routed rulings
+can go once every session runs this version. A repo with its own copy of the kit copies the three `SKILL.md` files and
+`hive-rule.md`; the mod itself runs only from the plugin.
+
+## 0.14.52
+
+A `merge_label` setting: a repo whose main branch only takes merges through a merge train names the train's label, and `land-stack.py` labels the PR and waits for the train instead of running `gh pr merge`, stopping if what merged is not the head it checked.
+
+| Change | Where |
+| --- | --- |
+| `merge_label` in `.claude/loopkit.json` (a non-empty string, no comma; absent: today's `gh pr merge` path). With it land-stack adds the label after the same checks, never runs `gh pr merge`, and waits for MERGED (an hour; `LAND_STACK_WAIT`, `LAND_STACK_POLL`). A head moved after the checks while open removes the label and stops; a merged head that is not the checked one stops before anything else, on this run and on a rerun (the checked head is recorded in the git dir). A send-back, a PR closed without merging and a wait that runs out each stop with their own message. | `skills/write-goal/scripts/land-stack.py`, `skills/write-goal/scripts/config.py` |
+| The adopt skill's settings table documents the key. | `skills/adopt/SKILL.md` |
+
+### Upgrading from 0.14.51
+
+Nothing to change. A repo that lands through a merge train sets `merge_label`.
+## 0.14.51
+
+The write-goal kit runs from a byte-for-byte copy: a repo that vendors its scripts and templates, with SKILL.md beside them, can run the kit's tests and keep its own clause numbering and house vocabulary.
+
+| Change | Where |
+| --- | --- |
+| SKILL.md names the constitution clauses it cites in words, not numbers, and two sentences no longer say "silently". | `skills/write-goal/SKILL.md` |
+| Tests that read SKILL.md or `agents/walker.md` beside `scripts/` skip with one printed line in a copy (they still fail in the plugin's own repo); the kit's-user scan and the levels test's docs walk read only the kit's own files in a copy. | `skills/write-goal/scripts/test_goal_kit.py` |
+
+### Upgrading from 0.14.50
+
+Nothing to change. A repo with its own copy of the kit copies SKILL.md and test_goal_kit.py again.
+## 0.14.50
+
+The privacy check's own speed test measures CPU time, not wall time, so it no longer fails on a busy CI runner.
+
+| Change | Where |
+| --- | --- |
+| `test_worst_case_lines_are_fast` times each worst-case line with `time.process_time()` instead of `time.time()`; the 5 second limit and message are unchanged. | `.github/privacy/test_check.py` |
+
+### Upgrading from 0.14.49
+
+Nothing to change. A repo with its own copy of the privacy check's tests may make the same change in its copy.
 
 ## 0.14.49
 
