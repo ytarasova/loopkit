@@ -1,20 +1,18 @@
 #!/usr/bin/env python3
-"""loopkit dispatch guard: a PreToolUse hook (Agent, and Task on older builds): a build step names sonnet or haiku.
+"""loopkit dispatch guard: a PreToolUse hook (Agent, and Task on older builds): an opus session names its subagents' models.
 
-Reads the hook JSON on stdin. In a level session (L0-L3, see level.py; main thread or subagent) it refuses (exit 0 + a deny
-JSON on stdout) an Agent call that is a build step and does not name sonnet or haiku:
-  not a build step  a `subagent_type` of Explore, Plan, claude-code-guide, web-fetch or statusline-setup, or a prompt whose
-                    OPENING (leading punctuation, then optional "short", "fresh-context", "final", "code", "delta" or
-                    "read-only" words, an optional "re-") is review, design, diagnose, investigate, research, explore, audit,
-                    plan, debug, root-cause, verify, triage, analyse or "find out". Anything else is a build.
-  named             `tool_input.model` holds sonnet or haiku (case ignored). When it is empty, the agent definition's
-                    frontmatter `model:` does, read from the first file found of `<repo>/.claude/agents/<type>.md`,
-                    `~/.claude/agents/<type>.md`, and for `plugin:name` the newest
-                    `~/.claude/plugins/cache/*/<plugin>/*/agents/<name>.md`. No file, `inherit` or opus: not named.
-  fork              `subagent_type: "fork"` runs on the session's model whatever it names: refused when that is opus or
-                    fable, read from the last real (not `<synthetic>`) assistant model in the tail of `transcript_path`
-                    (200 KB, doubled up to 4 MB while it holds none). Unknown: allowed.
-A session with no level, and any error (one line on stderr), is allowed. Writes nothing, not even a .pyc.
+Reads the hook JSON on stdin. In an L2 or L3 session (see level.py; main thread or subagent) whose own model is opus or
+fable, it refuses (exit 0 + a deny JSON on stdout) an Agent call that names no model, so a dispatch never inherits opus by
+default. The prompt is never read.
+  session model    the last real (not `<synthetic>`) assistant `message.model` in the tail of `transcript_path` (200 KB,
+                   doubled up to 4 MB while it holds none). Unknown or not opus or fable: allowed.
+  named            `tool_input.model` is set (any model: a deliberate choice), or, when it is empty, the agent definition's
+                   frontmatter `model:` is set and is not `inherit`, read from the first file found of
+                   `<repo>/.claude/agents/<type>.md`, `~/.claude/agents/<type>.md`, and for `plugin:name` the newest
+                   `~/.claude/plugins/cache/*/<plugin>/*/agents/<name>.md`.
+  exempt types     Explore, Plan, claude-code-guide, web-fetch and statusline-setup run on their own model: allowed.
+  fork             `subagent_type: "fork"` runs on the session's model whatever it names: every fork is refused.
+L0, L1, no level, and any error (one line on stderr) are allowed. Writes nothing, not even a .pyc.
 """
 
 import sys
@@ -31,19 +29,11 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from level import GIT_SECONDS, level  # noqa: E402
 
 EXEMPT = ("Explore", "Plan", "claude-code-guide", "web-fetch", "statusline-setup")
-NOT_BUILD = re.compile(r"^\W*(?:(?:short|fresh-context|final|code|delta|read-only)[\s-]+)*(?:re-?)?"
-                       r"(review|design|diagnose|investigate|research|explore|audit|plan|debug|root-cause|verify|triage"
-                       r"|analy[sz]e|find out)\b", re.I)
-NAMED = re.compile(r"sonnet|haiku", re.I)
 OPUSLIKE = re.compile(r"opus|fable", re.I)
 TAIL, CAP = 200_000, 4_000_000
-OWNER = ("The owner: \"can we make sure we don't use opus models for actual buildin\" and \"that should be part of "
-         "loopkit\".")
-DENY = ("loopkit: a build step must name its model: add model: \"sonnet\" (or \"haiku\" when mechanical) to this Agent call "
-        "(or pin it in the agent's definition). Opus and fable are for design, diagnosis and review. " + OWNER)
-FORK = ("loopkit: a fork runs on the session's model, which is opus or fable here, whatever model it names: use a sonnet "
-        "subagent, not a fork (an Agent call with model: \"sonnet\", or \"haiku\" when mechanical). Opus is for design, "
-        "diagnosis and review.")
+DENY = "name the model: model: \"sonnet\" for a build, \"opus\" for review, design or diagnosis"
+FORK = ("a fork runs on this session's opus model: dispatch a named agent instead (model: \"sonnet\" for a build, "
+        "\"opus\" for review)")
 
 
 def session_model(path):
@@ -107,13 +97,15 @@ def pinned(type_, cwd):
 def judge(data):
     """The refusal reason for an Agent call, or None."""
     ti = data["tool_input"]
-    kind = ti.get("subagent_type") or ""
-    if kind in EXEMPT or NOT_BUILD.search(ti.get("prompt") or "") or not level(data.get("cwd") or os.getcwd()):
+    kind, cwd = ti.get("subagent_type") or "", data.get("cwd") or os.getcwd()
+    if kind in EXEMPT or (ti.get("model") and kind != "fork"):  # a fork ignores its model: it is judged below
         return None
-    if kind == "fork":  # runs on the session's model, whatever tool_input.model says
-        return FORK if OPUSLIKE.search(session_model(data.get("transcript_path")) or "") else None
-    cwd = data.get("cwd") or os.getcwd()
-    return None if NAMED.search(ti.get("model") or pinned(kind, cwd)) else DENY
+    lv = level(cwd)
+    if not lv or lv["level"] not in ("L2", "L3") or not OPUSLIKE.search(session_model(data.get("transcript_path")) or ""):
+        return None
+    if kind == "fork":
+        return FORK
+    return None if pinned(kind, cwd) not in ("", "inherit") else DENY
 
 
 def main():

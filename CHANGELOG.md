@@ -4,15 +4,13 @@
 
 The owner's ask: a build step never runs on opus or fable.
 
-- `hooks/dispatch_guard.py`, a PreToolUse hook on `Agent|Task` (Python 3.10+, stdlib only, reusing `hooks/level.py`). In a
-  level session a build step must name sonnet or haiku, or it is refused ("add model: "sonnet" ... to this Agent call").
-  `tool_input.model` names it (case ignored); when empty, the agent definition's frontmatter `model:` does (repo, then
-  `~/.claude/agents`, then the newest plugin cache version). A build step is any call that is not an `Explore`, `Plan`,
-  `claude-code-guide`, `web-fetch` or `statusline-setup` agent and whose prompt does not OPEN with review, design,
-  diagnose, investigate, research, explore, audit, plan, debug, root-cause, verify, triage, analyse or "find out" (after
-  optional short, fresh-context, final, code, delta, read-only words and `re-`); a later mention does not count. A fork
-  runs on the session's model, so it is refused on opus or fable (read from the transcript tail, `<synthetic>` skipped):
-  "use a sonnet subagent, not a fork". No level, or any error, allows the call.
+- `hooks/dispatch_guard.py`, a PreToolUse hook on `Agent|Task` (Python 3.10+, stdlib only, reusing `hooks/level.py`). In an
+  L2 or L3 session whose own model is opus or fable (read from the transcript tail, `<synthetic>` skipped), an Agent call
+  that names no model is refused: `name the model: model: "sonnet" for a build, "opus" for review, design or diagnosis`.
+  Any `tool_input.model` is a deliberate choice and passes; so does a type whose agent definition pins a model other than
+  `inherit` (repo `.claude/agents`, then `~/.claude/agents`, then the newest plugin cache version), and the types that run
+  on their own model (`Explore`, `Plan`, `claude-code-guide`, `web-fetch`, `statusline-setup`). Every fork there is
+  refused (a fork runs on the session's model; prompts are never read). L0, L1, no level, or any error allows the call.
 
 ## 0.14.30
 

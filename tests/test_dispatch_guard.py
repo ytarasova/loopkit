@@ -1,5 +1,5 @@
 """Tests for hooks/dispatch_guard.py, driven as Claude Code drives it: a subprocess with the hook JSON on stdin.
-Everything is synthetic: temp dirs, a temp transcript, git reading no real config.
+Everything is synthetic: temp dirs, a temp transcript, a temp HOME, git reading no real config.
 
     python3 -W error::DeprecationWarning -m unittest tests/test_dispatch_guard.py
 """
@@ -16,23 +16,11 @@ GUARD = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hooks", 
 HOME = tempfile.mkdtemp()
 GITENV = {**{k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "LOOPKIT_"))}, "HOME": HOME,
           "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1"}
-LEVEL = {"LOOPKIT_LEVEL": "L3", "LOOPKIT_SESSION": "x"}
-BUILD = "Build the X hook and its tests."
-DENY = ("loopkit: a build step must name its model: add model: \"sonnet\" (or \"haiku\" when mechanical) to this Agent call "
-        "(or pin it in the agent's definition). Opus and fable are for design, diagnosis and review. The owner: \"can we "
-        "make sure we don't use opus models for actual buildin\" and \"that should be part of loopkit\".")
-FORK = ("loopkit: a fork runs on the session's model, which is opus or fable here, whatever model it names: use a sonnet "
-        "subagent, not a fork (an Agent call with model: \"sonnet\", or \"haiku\" when mechanical). Opus is for design, "
-        "diagnosis and review.")
-BUILDS = ["Do not review; build X and its tests.", "Implement a diagnosed fix in bin/heavy.",
-          "Implement step 3 of docs/plans/x-master.md.", "Build the cache per the design doc.",
-          "Build P2. A reviewer checks it after.", "Build X; explore the code first.", "Reviewer notes: build X.",
-          "Planning is done; build it.", "Designed by Y: build it."]
-NON_BUILDS = ["Fresh-context review of PR 88.", "Diagnose why CI hangs.", "Short fresh-context delta review of PR 78.",
-              "Debug why CI fails on 3.10.", "Root-cause the hang in bin/heavy.", "Verify PR 88 meets its goal.",
-              "Find out, and verify in a clean sandbox, how to install the plugin.", "Analyze the failure in run 123.",
-              "Triage the alarms from last night.", "Fresh-context re-review of PR 59.", "  \"Review the diff.\"",
-              "Design the cache.", "Investigate the leak.", "Research X.", "Explore the repo.", "Audit the hooks.", "Plan P4."]
+L3 = {"LOOPKIT_LEVEL": "L3", "LOOPKIT_SESSION": "x"}
+DENY = "name the model: model: \"sonnet\" for a build, \"opus\" for review, design or diagnosis"
+FORK = ("a fork runs on this session's opus model: dispatch a named agent instead (model: \"sonnet\" for a build, "
+        "\"opus\" for review)")
+OPUS, SONNET = "claude-opus-5-5", "claude-sonnet-5-5"
 
 
 def tearDownModule():
@@ -64,9 +52,11 @@ class Guard(unittest.TestCase):
                 f.write(user(after))
         return path
 
-    def run_hook(self, env=LEVEL, raw=None, tool="Agent", path=None, **tool_input):
-        tool_input = {"prompt": BUILD, "subagent_type": "general-purpose", **tool_input}
-        data = {"tool_name": tool, "tool_input": tool_input, "cwd": self.repo, "transcript_path": path or "/nonexistent"}
+    def run_hook(self, env=L3, raw=None, tool="Agent", session=OPUS, path=None, **tool_input):
+        """One call from a session on `session` (a transcript of that one model; None: no transcript)."""
+        tool_input = {"prompt": "Build the X hook.", "subagent_type": "general-purpose", **tool_input}
+        path = path or (self.transcript(session) if session else "/nonexistent")
+        data = {"tool_name": tool, "tool_input": tool_input, "cwd": self.repo, "transcript_path": path}
         p = subprocess.run([sys.executable, GUARD], input=raw if raw is not None else json.dumps(data),
                            capture_output=True, text=True, env={**GITENV, **env}, timeout=30)
         self.assertEqual(p.returncode, 0, p.stderr)
@@ -82,101 +72,92 @@ class Guard(unittest.TestCase):
         out, _ = self.run_hook(**kw)
         self.assertIsNone(out, f"refused: {kw}")
 
-    def test_build_must_name_sonnet_or_haiku(self):
-        for m in ("sonnet", "haiku", "claude-sonnet-5-5", "Haiku", "SONNET"):
-            self.allowed(model=m)
-        for m in ("opus", "fable", "claude-fable-5-2", "Opus", "opus[1m]", "inherit", ""):
-            self.refused(model=m)
-        self.refused(tool="Task", model="opus")  # an older build's tool name
-        self.allowed(tool="Task", model="sonnet")
-
-    def test_omitted_model_refused_whatever_the_session_runs(self):
-        self.refused()
-        self.refused(path=self.transcript("claude-opus-5-5"))
-        self.refused(path=self.transcript("claude-sonnet-5-5"))  # the agent's own definition may name opus
-
     def agent_file(self, path, front):
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "w") as f:
             f.write(f"---\nname: a\n{front}\n---\nmodel: sonnet\nbody\n")
 
-    def test_agent_definition_pin_counts_as_named(self):
+    def test_no_model_on_an_opus_session_refused(self):
+        self.refused()
+        self.refused(session="claude-fable-5-2")
+        self.refused(tool="Task")  # an older build's tool name
+        self.refused(model="")
+        self.refused(prompt="Fresh-context review of the diff.")  # the prompt is never read
+
+    def test_explicit_model_allowed_whatever_it_is(self):
+        for m in ("sonnet", "opus", "haiku", "fable", "claude-opus-5-5", "Opus"):
+            self.allowed(model=m)
+
+    def test_no_model_on_a_sonnet_session_allowed(self):
+        self.allowed(session=SONNET)
+        self.allowed(session="claude-haiku-5-5")
+
+    def test_scope_is_l2_and_l3(self):
+        self.refused(env={"LOOPKIT_LEVEL": "L2", "LOOPKIT_SESSION": "x"})
+        self.allowed(env={"LOOPKIT_LEVEL": "L1", "LOOPKIT_SESSION": "x"})
+        self.allowed(env={"LOOPKIT_LEVEL": "L0", "LOOPKIT_SESSION": "x"})
+        self.allowed(env={})  # no level
+        self.allowed(env={}, subagent_type="fork")
+
+    def test_a_pinned_type_is_named(self):
         home_agents = os.path.join(HOME, ".claude", "agents")
-        self.agent_file(os.path.join(home_agents, "pin-sonnet.md"), "model: sonnet")
-        self.agent_file(os.path.join(home_agents, "pin-haiku.md"), "model: 'haiku'")
-        self.agent_file(os.path.join(home_agents, "pin-opus.md"), "model: opus")
+        for name, front in (("pin-sonnet", "model: sonnet"), ("pin-haiku", "model: 'haiku'"), ("pin-opus", "model: opus")):
+            self.agent_file(os.path.join(home_agents, name + ".md"), front)
+            self.allowed(subagent_type=name)
         self.agent_file(os.path.join(home_agents, "pin-inherit.md"), "model: inherit")
         self.agent_file(os.path.join(home_agents, "no-pin.md"), "tools: Read")
-        self.allowed(subagent_type="pin-sonnet")
-        self.allowed(subagent_type="pin-haiku")
-        for t in ("pin-opus", "pin-inherit", "no-pin", "no-file", "general-purpose", "../pin-sonnet"):
+        self.agent_file(os.path.join(home_agents, "body-pin.md"), "tools: Read")  # `model: sonnet` sits in the body only
+        for t in ("pin-inherit", "no-pin", "body-pin", "no-file", "general-purpose", "../pin-sonnet"):
             self.refused(subagent_type=t)
-        self.refused(subagent_type="pin-sonnet", model="opus")  # the call's own model wins over the definition
-        self.allowed(subagent_type="pin-sonnet", model="")  # empty: the definition counts
 
     def test_agent_definition_search_order(self):
         home_agents = os.path.join(HOME, ".claude", "agents")
         repo_agents = os.path.join(self.repo, ".claude", "agents")
         self.agent_file(os.path.join(repo_agents, "both.md"), "model: sonnet")  # the repo's file is the first hit
-        self.agent_file(os.path.join(home_agents, "both.md"), "model: opus")
+        self.agent_file(os.path.join(home_agents, "both.md"), "tools: Read")
         self.allowed(subagent_type="both")
-        self.agent_file(os.path.join(repo_agents, "both2.md"), "model: opus")
+        self.agent_file(os.path.join(repo_agents, "both2.md"), "tools: Read")
         self.agent_file(os.path.join(home_agents, "both2.md"), "model: sonnet")
         self.refused(subagent_type="both2")
 
     def test_plugin_agent_definition_newest_version(self):
         cache = os.path.join(HOME, ".claude", "plugins", "cache", "mkt", "plug")
         old, new = os.path.join(cache, "1.0.0", "agents", "w.md"), os.path.join(cache, "2.0.0", "agents", "w.md")
-        self.agent_file(old, "model: opus")
+        self.agent_file(old, "model: inherit")
         self.agent_file(new, "model: sonnet")
         os.utime(os.path.dirname(os.path.dirname(old)), (1, 1))  # 1.0.0 is the older folder
         self.allowed(subagent_type="plug:w")
         self.refused(subagent_type="plug:missing")
         self.refused(subagent_type="nope:w")
 
-    def test_builds_the_opening_does_not_name_are_refused(self):
-        for p in BUILDS:
-            self.refused(prompt=p, model="opus")
+    def test_fork(self):
+        self.refused(FORK, subagent_type="fork")
+        self.refused(FORK, subagent_type="fork", model="sonnet")  # a fork ignores its model
+        self.refused(FORK, subagent_type="fork", prompt="Review the diff.")
+        self.allowed(subagent_type="fork", session=SONNET)
+        self.allowed(subagent_type="fork", session=None)  # session model unknown: fail open
+        self.allowed(env={"LOOPKIT_LEVEL": "L1", "LOOPKIT_SESSION": "x"}, subagent_type="fork")
 
-    def test_non_builds_allowed(self):
-        for p in NON_BUILDS:
-            self.allowed(prompt=p, model="opus")
-
-    def test_opening_is_read_only(self):
-        self.refused(prompt="Build X, then review", model="opus")  # the word is not the opening
-        self.refused(prompt="Reviewing: build it", model="opus")  # a closing \b: `review` is not a prefix match
-
-    def test_types_exempt_by_definition(self):
+    def test_types_that_run_on_their_own_model(self):
         for t in ("Explore", "Plan", "claude-code-guide", "web-fetch", "statusline-setup"):
-            self.allowed(subagent_type=t, model="opus")
-
-    def test_fork_is_judged_by_the_session_model(self):
-        self.refused(FORK, subagent_type="fork", model="sonnet", path=self.transcript("claude-opus-5-5"))
-        self.refused(FORK, subagent_type="fork", path=self.transcript("claude-fable-5-2"))
-        self.allowed(subagent_type="fork", model="opus", path=self.transcript("claude-sonnet-5-5"))
-        self.allowed(subagent_type="fork", path=self.transcript("claude-opus-5-5"), prompt="Review the diff.")
-        self.allowed(subagent_type="fork")  # session model unknown: fail open
+            self.allowed(subagent_type=t)
 
     def test_synthetic_models_are_skipped(self):
-        path = self.transcript("claude-opus-5-5", "<synthetic>")
-        self.refused(FORK, subagent_type="fork", path=path)
-        self.allowed(subagent_type="fork", path=self.transcript("<synthetic>"))  # nothing real: fail open
+        self.refused(path=self.transcript(OPUS, "<synthetic>"))
+        self.refused(FORK, subagent_type="fork", path=self.transcript(OPUS, "<synthetic>"))
+        self.allowed(path=self.transcript("<synthetic>"))  # nothing real: fail open
 
     def test_transcript_window_grows(self):
-        self.refused(FORK, subagent_type="fork", path=self.transcript("claude-opus-5-5", after=500_000))  # past 200 KB
-        self.allowed(subagent_type="fork", path=self.transcript("claude-opus-5-5", after=5_000_000))  # past the 4 MB cap
-        self.refused(FORK, subagent_type="fork", path=self.transcript("claude-opus-5-5", pad=500_000))  # first line is cut
+        self.refused(path=self.transcript(OPUS, after=500_000))  # past 200 KB
+        self.allowed(path=self.transcript(OPUS, after=5_000_000))  # past the 4 MB cap
+        self.refused(path=self.transcript(OPUS, pad=500_000))  # the first line is cut
 
-    def test_unreadable_transcript_fork_allowed(self):
-        self.allowed(subagent_type="fork", path=self.repo)  # a directory
-        self.allowed(subagent_type="fork", path=self.transcript())  # no assistant line
-
-    def test_no_level_allowed(self):
-        self.allowed(env={}, model="opus")
-        self.allowed(env={}, subagent_type="fork", path=self.transcript("claude-opus-5-5"))
+    def test_unreadable_transcript_allowed(self):
+        self.allowed(path=self.repo)  # a directory
+        self.allowed(path=self.transcript())  # no assistant line
 
     def test_other_tools_ignored(self):
-        self.allowed(tool="Bash", model="opus")
+        self.allowed(tool="Bash")
 
     def test_bad_input_fails_open(self):
         out, err = self.run_hook(raw="not json")
