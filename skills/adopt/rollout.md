@@ -25,7 +25,7 @@ it is ported into that copy. Run these steps in order. A step starts only when t
    - the size limits, such as the goal under 4,000 characters, with counts before and after;
    - the rules below;
    - the report to send back.
-4. **Dispatch one subagent per adopter, all at once.** Use sonnet; use opus when the port must map onto an existing structure
+4. **Dispatch one subagent per adopter, all at once.** Use the repo's builder (`builder` in `.claude/loopkit.json`: a sonnet subagent by default, haiku when the step is mechanical, or agy); use opus when the port must map onto an existing structure
    that differs from loopkit's (`write-goal/models.md`). Each subagent works:
    - in its own worktree on a new branch, cut from `origin/main`, or from local `main` for a repo whose changes stay local;
    - with its own backup directory for mutation testing, never a shared one;

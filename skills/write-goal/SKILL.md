@@ -106,7 +106,7 @@ The run rules:
 - One lock trip per change: targeted tests under the lock while building, the full suite once (the builder, or CI);
   reviewers read the results and do not rerun them.
 - No stacking: PRs that need nothing from each other go straight off main.
-- Opus or fable only for R2 and design; the rest runs on sonnet or haiku.
+- Opus or fable only for R2 and design; builds run on the repo's builder (`builder` in `.claude/loopkit.json`: a sonnet subagent by default, haiku when the step is mechanical, or agy), and other steps on sonnet or haiku.
 - The owner sets any depth.
 
 ## The lifecycle
@@ -218,23 +218,7 @@ reminder, a "why did I have to") is a row of Owner corrections that turn.
 
 Read [`references/tracking.md`](references/tracking.md) when setting up the page, rebuilding it, or filing issues: how to republish it, what it shows, the evidence report, and the tracker's labels and maintenance rules.
 
-**Models.** The orchestrator and each step's subagent run on the models the
-master plan names, chosen by [`models.md`](models.md): Opus 5.5 or Fable 5.2 to
-orchestrate; haiku, sonnet or opus per step; reviewers on at least the
-implementer's model. Subagents that write code (implement, fix, port, write
-tests) run on sonnet, or haiku for mechanical work; opus or fable is for
-orchestration, the design written before a build, the diagnosis of a failed
-gate, and reviews. The orchestrator session writes no code itself, review fixes
-included. A build step that fails twice goes back to its design (written on
-opus), then is rebuilt on sonnet, never up to opus; `check-goal.py` fails a plan
-step on opus or fable unless its title (its words before the first colon or
-period) starts with design, review, diagnose or orchestrate and the whole step
-before its `Model:` names no second build verb ("Design and implement ...",
-"Review. Then fix the findings." fail). Tell the owner the orchestrator choice and its reason before the
-goal is handed over. Every subagent dispatch names its model: builds use
-sonnet (haiku when mechanical). An opus dispatch's description starts with
-review, design, diagnose, research, audit or verify. A fork runs on the
-session's model, so never fork to build.
+**Models.** The orchestrator and each step's worker run on the models the master plan names, chosen by [`models.md`](models.md): Opus 5.5 or Fable 5.2 to orchestrate; haiku, sonnet, opus or agy per step; reviewers on at least the implementer's model. Build steps (implement, fix, port, write tests) run on the repo's builder (`builder` in `.claude/loopkit.json`: a sonnet subagent by default, haiku when the step is mechanical, or agy; [`subagents.md`](subagents.md#an-agy-builder)); opus or fable is for orchestration, the design written before a build, the diagnosis of a failed gate, and reviews. The orchestrator session writes no code itself, review fixes included. A build step that fails twice goes back to its design (written on opus), then is rebuilt by the repo's builder (`builder` in `.claude/loopkit.json`: a sonnet subagent by default, haiku when the step is mechanical, or agy), never up to opus; `check-goal.py` fails a plan step on opus or fable unless its title (its words before the first colon or period) starts with design, review, diagnose or orchestrate and the whole step before its `Model:` names no second build verb ("Design and implement ...", "Review. Then fix the findings." fail). Tell the owner the orchestrator choice and its reason before the goal is handed over. Every subagent dispatch names its model: builds use the repo's builder (`builder` in `.claude/loopkit.json`: a sonnet subagent by default, haiku when the step is mechanical, or agy). An opus dispatch's description starts with review, design, diagnose, research, audit or verify. A fork runs on the session's model, so never fork to build.
 
 **The sequence.** Every task runs these steps in this order. A step starts
 only when the one before it passed; a failure goes back to the step that
@@ -361,7 +345,7 @@ step is that one read, named exactly, or it is a human step.
 | Section | Holds |
 | --- | --- |
 | Asks | `| A<n> | <the owner's words> | <UC ids> |`: every ask, numbered, mapped to the use cases that prove it, or `dropped by <owner> <date>`. An ask stated in chat goes here the same turn. |
-| Models | `Orchestrator: Opus 5.5` or `Fable 5.2`, and why, from [`models.md`](models.md), said to the owner as "This is best handled by ..."; the goal is scaffolded with `new-goal.py --orchestrator` to match. Every step ends `Model: haiku, sonnet or opus` with its reason. |
+| Models | `Orchestrator: Opus 5.5` or `Fable 5.2`, and why, from [`models.md`](models.md), said to the owner as "This is best handled by ..."; the goal is scaffolded with `new-goal.py --orchestrator` to match. Every step ends `Model: haiku, sonnet, opus or agy` with its reason. |
 | Use cases | `UC<n>` rows: who does what, and what they end up with, failure cases included, and the surface (ui, service, cli). The spine of the evidence: every step names the use cases it proves (`Proves UC2.`), and a use case no step proves is a hole the checker fails. |
 | Order | One row per plan: what it delivers, what it deletes, what it touches. Each step lands as the smallest unit main can hold (the delivery ladder, below). Plans run in the order given unless the text under the table says two may run beside each other; those two share a base. |
 | Decisions, answered | Every open decision from the intent or spec, with the answer the run will use. An unanswered decision stops the run. An answer longer than a row is its own doc, linked from the row. |

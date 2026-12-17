@@ -82,7 +82,10 @@ Rolling a loopkit change out to repos that adopted it: `skills/adopt/rollout.md`
 
 Models: the intent says which orchestrator the work needs ("This is best
 handled by Fable 5.2, because ..." or Opus 5.5), and the master plan names a
-model per step (haiku, sonnet or opus), from `write-goal/models.md`.
+model per step (haiku, sonnet, opus or agy), from `write-goal/models.md`. Build
+steps go to the repo's builder (`builder` in `.claude/loopkit.json`: a sonnet
+subagent by default, haiku when the step is mechanical, or agy; see
+`skills/write-goal/subagents.md`, "An agy builder").
 
 What changed in each version, and how to upgrade: [`CHANGELOG.md`](CHANGELOG.md).
 
@@ -421,8 +424,7 @@ sessions with no level are untouched. Tests: `python3 -m unittest tests/test_pag
 
 `hooks/code_edit_guard.py`, with `hooks/level.py`. Before every Edit, Write, MultiEdit and NotebookEdit it refuses a write
 to a file in a git working tree when the session is L2 or L3 and the call is the main thread's: a subagent's input carries
-`agent_id` and edits freely, as do L0, L1 and a session with no level. The reason says to dispatch a sonnet subagent (haiku
-when mechanical). Allowed in the main thread, by the path relative to the repo top: `<plans_dir>/` (`.claude/loopkit.json`,
+`agent_id` and edits freely, as do L0, L1 and a session with no level. The reason names the repo's builder (`builder` in `.claude/loopkit.json`: a sonnet subagent by default, haiku when the step is mechanical, or agy). Allowed in the main thread, by the path relative to the repo top: `<plans_dir>/` (`.claude/loopkit.json`,
 default `docs/plans`), `docs/superpowers/plans/` and `.claude/loopkit/` (`src/plans/x.py` is code); the pages folder
 (`LOOPKIT_PAGES`, else `<git-common-dir>/loopkit/pages`, which is inside `.git/`: the rest of `.git/`, hooks and config
 included, is refused); and any path in no git tree (scratch, memory, `~/.claude/loopkit/`). The file is `file_path` or
@@ -528,7 +530,7 @@ Install nothing extra: update the plugin and reload. Tests: `claude plugin test 
 
 ## Customizing
 
-- Per repo: edit `.claude/loopkit.json` (models, reviewer, subagent count, runner,
+- Per repo: edit `.claude/loopkit.json` (models, `builder` (`"sonnet"` by default or `"agy"`, see `skills/write-goal/subagents.md`, "An agy builder"), reviewer, subagent count, runner,
   rules the checker must see in every goal) or `.claude/loopkit/goal.md`.
 - `check-pr.py` always grades a change to `.claude/loopkit.json` R2, whatever `risk_r2` says. Its CI job must check out
   the PR's BASE (as this kit's own `check-pr.yml` does), so the config and the checker come from the base, not the PR.

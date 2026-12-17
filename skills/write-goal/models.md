@@ -24,9 +24,9 @@ Otherwise recommend **Opus 5.5**: the plans are clear, the steps are well specif
 
 ## A model per step
 
-The master plan writes `Model: <haiku | sonnet | opus>` on every step, with its reason in a few words. The orchestrator
-dispatches each subagent on that model. Code-writing subagents (implement, fix, port, write tests) run on sonnet, or haiku
-for mechanical work. Opus or fable is for orchestration, the design written before a build, the diagnosis of a failed gate,
+The master plan writes `Model: <haiku | sonnet | opus | agy>` on every step, with its reason in a few words. The orchestrator
+starts each step on that model. Build steps (implement, fix, port, write tests) run on the repo's builder (`builder` in
+`.claude/loopkit.json`: a sonnet subagent by default, haiku when the step is mechanical, or agy; see [`subagents.md`](subagents.md#an-agy-builder)). Opus or fable is for orchestration, the design written before a build, the diagnosis of a failed gate,
 and reviews; the orchestrator session writes no code itself, review fixes included. `check-goal.py` fails a step on opus or
 fable (from kit 0.14.5) unless its title starts with design, review, diagnose or orchestrate (after fresh-context, whole-*,
 final, ux or security) and the whole step before its `Model:` names no second build verb; a design word later in the line does not exempt it.
@@ -34,7 +34,8 @@ final, ux or security) and the whole step before its `Model:` names no second bu
 | Model | For | Not for |
 | --- | --- | --- |
 | haiku | Mechanical work with an output a script can check: a rename across files, a grep sweep, an inventory, collecting command output, rendering CLI pictures, running the checkers | Anything that decides, designs or reviews |
-| sonnet | Every build: a function and its tests, a screen from a design, a fix, a port, a cross-module change once its design is written, docs, an evidence walkthrough, most correctness reviews | Open design, a failure nobody understands yet |
+| sonnet | Builds when `builder` is `"sonnet"` (the default, or as fallback): a function and its tests, a screen from a design, a fix, a port, a cross-module change once its design is written, docs, an evidence walkthrough, most correctness reviews | Open design, a failure nobody understands yet |
+| agy | Build steps (implement, fix, port, write tests) when `builder` in `.claude/loopkit.json` is `"agy"` ([`subagents.md`](subagents.md#an-agy-builder)) | Design, review, diagnosis, orchestration; any step when `builder` is `"sonnet"` |
 | opus | Design written before a build (concurrency, data integrity, a migration, a cross-module change), a failed gate's diagnosis, a whole-branch review, the UX review, the security review, a review of a high-risk path | Writing the code: a build is never on opus |
 
 Fable is for the orchestrator. A step that needs it is a step the plan has not split or specified yet; split it, or write
@@ -45,5 +46,5 @@ the design down first.
 - A reviewer runs on at least the implementer's model, and on opus for a high-risk path (auth, data, money, migrations,
   concurrency) and for the UX review.
 - A build step whose review fails twice, or whose gate still fails after one fix, goes back to its design (written on opus),
-  then is rebuilt on sonnet, never up to opus, recorded as a `Ruling:` with its cost. A haiku step that fails moves to sonnet.
+  then is rebuilt by the repo's builder (`builder` in `.claude/loopkit.json`: a sonnet subagent by default, haiku when the step is mechanical, or agy), never up to opus, recorded as a `Ruling:` with its cost. A haiku step that fails moves to the repo's builder.
 - A step the plan put on a larger model than it needed is a finding in the plan's review; the next plan sizes it down.

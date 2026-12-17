@@ -47,8 +47,9 @@ A session without the hive keeps ListAgents, SendMessage and the pane-id lookup 
 
 ## Models
 
-The levels write no code (plans, progress, evidence and pages excepted). Build steps go to sonnet subagents (haiku
-when the step is mechanical). Opus (or fable) orchestrates, designs, diagnoses and reviews.
+The levels write no code (plans, progress, evidence and pages excepted). Build steps go to the repo's builder (`builder` in
+`.claude/loopkit.json`: a sonnet subagent by default, haiku when the step is mechanical, or agy). Opus (or fable)
+orchestrates, designs, diagnoses and reviews.
 Every subagent dispatch names its model. An opus dispatch's description starts with review, design, diagnose, research,
 audit or verify. A fork runs on the session's model, so never fork to build.
 
