@@ -66,6 +66,19 @@ Not rerun this round, results from the previous round on the earlier code (uncha
 INT exit code, 60-minute rule, `<who>` check, `sort -n` killed; `<&0` removed (equivalent under `set -m`) and
 HEAVY_POLL validation removed survived.
 
+## Second fresh review (NOT CLEAN at 5b9176b): fixes and their mutants
+
+- A: the pid rewrite opened a gap: between the check's death and its heavy's cleanup a waiter saw the slot stale, took it,
+  and the holder's late `rm` deleted the new claim (a third run joined; reproduced on ubuntu 26.04 with a delayed `rm`).
+  `stale()` now clears a slot only when the same dead owner line was seen on the previous poll (a per-slot array, bash 3.2
+  safe). A crashed holder's slot is freed one poll later; the hand-made script's waiters do not wait that poll.
+- B: cleanup with an empty owner only runs `rmdir`, so a rival's fresh owner file stops it. C: `sig()` takes `$!` only
+  when it differs from the value stored before the launch. D: the remaining fixed waits in the tests use the ceiling.
+- Mutants on these (ran with `HEAVY_TEST_CEILING=20`): confirmation on the previous poll removed killed (the new
+  `slot_is_not_cleared_while_its_holder_is_still_cleaning_up` test: a stand-in `rm` delays the owner file's removal);
+  B's `rm -f owner` restored survived (a rival writing between the read and the `rmdir` cannot be landed without load);
+  C's `$! != $pre` check removed survived (the same one-instruction window). 1 of 3 killed.
+
 ## Gaps
 
 - Not run on Linux or Python 3.10 here; CI runs both. The uutils `mkdir` race is simulated with a stand-in `mkdir`.
