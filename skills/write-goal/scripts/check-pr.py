@@ -60,7 +60,8 @@ curl -u, bearer and basic headers, and password=, token= or api_key= values that
 An image that is not an https URL fails: a local or relative path renders for nobody. "## " and "### " lines
 inside fenced blocks are output, not sections, and HTML comments outside them are not read (GitHub does not
 render them), except by the credential scan; an unclosed one fails. A PR reads its body and changed files with `gh`.
-Settings: .claude/loopkit.json (see the write-goal skill).
+Settings: .claude/loopkit.json (see the write-goal skill). `test_commands`: regexes on a command line, extra test
+runners (e.g. "make test-db") counted beside the built-in ones.
 """
 
 import fnmatch
@@ -82,6 +83,7 @@ TEST_COMMAND = re.compile(
     r"\b(?:pytest|py\.test|jest|vitest|mocha|jasmine|karma|ava|rspec|phpunit|unittest|nose2?|tox|nox|ctest)\b"
     r"|\b(?:playwright|cypress|go|cargo|bun|deno|dotnet|mvn|gradle|gradlew|swift|mix|npm|yarn|pnpm|make|just|rake|bundle exec rake)"
     r"\s+(?:run\s+)?(?:tests?(?::(?!live\b)[\w:-]+)?|test-(?:unit|e2e|integration|ci))(?=\s|$)|\btest_\w+\.py\b|\.(?:test|spec)\.[cm]?[jt]sx?\b", re.I)
+EXTRA_RUNNERS: list = []  # the repo's `test_commands`, compiled by main(); added to TEST_COMMAND, never replacing it
 TEST_OUTPUT = re.compile(
     r"^[ \t=]*\d+ (?:passed|passing|pass)\b|^Ran \d+ tests?\b|^test result: |^(?:PASS|FAIL)\s+\S|^Tests?:?\s+\d+ passed"
     r"|^ok\s+\S+\s+[\d.]+m?s\b", re.M | re.I)
@@ -153,6 +155,7 @@ REPORTS = (0, 14, 15)  # the kit that added report lines
 CLOSE = (0, 14, 21)  # the kit that added the close check
 LANDS_1A = (0, 14, 25)  # the kit whose step checks read 1a steps
 PLAN_ETA = (0, 14, 26)  # the kit whose open plans carry their own ETA
+RISK_STEPS = (0, 14, 36)  # the kit whose open master-plan steps carry "Risk: R0|R1|R2 because <reason>"
 NEED = {"ui": "the flow in screenshots (two or more: where the person lands, through to the outcome)", "service": "a curl request and its response", "cli": 'a "$ <command>" run and its output'}
 
 
@@ -217,8 +220,8 @@ def runner(command: str, anchored: bool = False) -> bool:
     or backticks), so `pytest | tee out` and `cd api && pytest` are
     test runs and `make test && curl ...` is a live run. Anchored: a segment must start with its runner."""
     segs = [c for c in re.split(r"&&|\|\||;|\|", command) if SUBSTITUTION.search(c) or not PLUMBING.fullmatch(c)]
-    find = TEST_COMMAND.match if anchored else TEST_COMMAND.search
-    return bool(segs) and all(find(c.strip()) for c in segs)
+    pick = (lambda p: p.match) if anchored else (lambda p: p.search)
+    return bool(segs) and all(any(pick(p)(c.strip()) for p in (TEST_COMMAND, *EXTRA_RUNNERS)) for c in segs)
 
 
 def test_run(fence: str, ladder: bool = True) -> bool:
@@ -571,6 +574,7 @@ def main() -> None:
     arg = os.path.abspath(args[0]) if os.path.isfile(args[0]) else args[0]
     config.to_top()
     cfg = config.load()
+    EXTRA_RUNNERS[:] = [re.compile(p, re.I) for p in cfg["test_commands"]]
     ucs = master_surfaces(open(master).read()) if master else {}
     head = ""
     if os.path.isfile(arg):
