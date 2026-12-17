@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.14.18
+## Unreleased
 
 The heavy guard failed open on a loaded machine, and refused a bare version flag.
 
@@ -13,6 +13,18 @@ The heavy guard failed open on a loaded machine, and refused a bare version flag
 ### Upgrading
 
 `claude plugin update loopkit@loopkit`, then `/reload-plugins`. No list or setting changes.
+## 0.14.18
+
+The land-stack scenario test starts about 20% fewer git processes, so it stays inside its time on a busy machine. No goal or PR check changes, and `land-stack.py` is unchanged.
+
+| Change | Where |
+| --- | --- |
+| The git the scenario starts (its own helper's, `land-stack.py`'s and the fake gh's) runs with automatic maintenance and gc off, and the test's bare origin does not start upkeep on each push (`receive.autogc=false`). The fake gh reads branch heads from the bare origin with `for-each-ref` instead of `ls-remote`. 1,907 git processes per run before, 1,524 after. | `skills/write-goal/scripts/test_goal_kit.py` |
+
+### Upgrading from 0.14.17
+
+Nothing to copy for goals. A repo whose copy of the kit has its own land-stack test with a fake gh can make the same three changes there.
+
 ## 0.14.17
 
 A goal can write its own page (pages piece 1). Nothing changes for a goal that does not run `page.py`; no check reads the page yet.
