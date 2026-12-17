@@ -16,4 +16,4 @@ filled at each report, never sent as they are.
 Links: the tracking page and, at the end, the evidence report, each at its current version.
 
 Before an item goes under Waiting on, read the owner's answers in this session, their mail and Slack: one they already
-answered is acted on, never asked twice. A ticket id carries its title (PTL-191 "Tracking pages"). No em-dashes.
+answered is acted on, never asked twice. A ticket id carries its title (ABC-123 "Tracking pages"). No em-dashes.
