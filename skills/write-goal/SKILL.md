@@ -193,57 +193,11 @@ read, a deploy, a decision changed, a human step hit): update the progress
 file, commit and push it, then republish the tracking page. A correction from the owner (a "no", a
 reminder, a "why did I have to") is a row of Owner corrections that turn.
 
-**The tracking page.** The owner follows the run on one page, never by
-reading the state branch. Before the first push, publish it with the
-claude-artifacts tools (`publish_version`, a new artifact, private to its
-owner; sharing is the owner's choice) and write its link at the top of the
-progress file, `Tracking: https://claude.ai/artifact/... ETA: 2026-12-17 14:00 EST`,
-the template's first blank. The ETA is the run's finish from measured
-durations, in the owner's local time and labelled with its zone as `date +%Z`
-prints it on their machine, never UTC; restate it at every republish.
-`check-goal.py` fails a progress file without that line, an ETA in UTC, or
-one earlier than the Now line. Every open plan carries its own ETA, one line per plan
-(`- Plan N ETA: YYYY-MM-DD HH:MM <zone>`) under What is left, restated at every
-state change; a finished plan needs none. At
-every push of the progress file, republish the page from the files as pushed
-(`get_artifact` on the link gives its slug and live version, then
-`publish_version`), so it is never behind the branch. It shows, read at that
-push:
+**The tracking page.** The owner follows the run on one page, never by reading the state branch. Before the first push, publish it with the claude-artifacts tools (`publish_version`, a new artifact, private to its owner; sharing is the owner's choice) and write its link at the top of the progress file, `Tracking: https://claude.ai/artifact/... ETA: 2026-12-17 14:00 EST`, the template's first blank. The ETA is the run's finish from measured durations, in the owner's local time and labelled with its zone as `date +%Z` prints it on their machine, never UTC; restate it at every republish. `check-goal.py` fails a progress file without that line, an ETA in UTC, or one earlier than the Now line. Every open plan carries its own ETA, one line per plan (`- Plan N ETA: YYYY-MM-DD HH:MM <zone>`) under What is left, restated at every state change; a finished plan needs none. At every push of the progress file, republish the page from the files as pushed, so it is never behind the branch. The run ends with one self-contained evidence report: a new page, private to the owner, built from `evidence/goal.md` and the PR bodies, that a reader follows without the repo.
 
-- the run's ETA and each open plan's, in the owner's local time, from
-  measured durations;
-- Now, Waiting on and In flight, with the push's time;
-- each plan and each of its steps with its state: to do, in flight, in the
-  plan branch, ticked;
-- every PR: its link, its CI state and its merge state (`gh pr view`);
-- every gate: its baseline, its last reading with its time and commit, and
-  whether it holds;
-- the rulings and the owner corrections;
-- each step's and each PR's evidence, from its evidence file or body, on the
-  page and not only linked: the commands and their output, test counts,
-  mutation results (`N of M killed`, each survivor), screenshots, curl
-  exchanges, the deployed sha, gate readings.
+**The tracker**, for a repo whose settings name one (`tracker` in `.claude/loopkit.json`, written by `adopt`). A goal tracks one parent issue, the master plan's `Issue:` line, with its title, as `Issue: ABC-12: <title>` (`check-goal.py` fails a master plan without it). Issues the run files are sub-issues of a named parent (`tracker.parents`, by kind), never top level. A tracker write is made through `tracker.handoff`, never by a hand that ignores it.
 
-The run ends with one self-contained evidence report: a new page, private to
-the owner, built from `evidence/goal.md` and the PR bodies, that a reader
-follows without the repo: every use case with its proof, every PR with its
-evidence, each gate's baseline and final reading, the rulings, and what was
-skipped and why. Its screenshots are images in the page (`publish_files`),
-never links into a branch.
-
-**The tracker**, for a repo whose settings name one (`tracker` in
-`.claude/loopkit.json`, written by `adopt`). A goal tracks one parent issue,
-the master plan's `Issue:` line, with its title, as `Issue: ABC-12: <title>`
-(`check-goal.py` fails a master plan without it). Issues the run files are sub-issues of a named parent
-(`tracker.parents`, by kind), never top level. A follow-up goes into the plan
-first, and into the tracker only from there. Issues worked this week carry the
-repo's `tracker.week_label`. Work on the repo's own tooling and process (the
-kit, the constitution, CLAUDE.md, rules, goal kits) is maintenance: it goes
-under `tracker.maintenance_parent`, on `tracker.maintenance_track`, never top
-level and never on a product or standards track. Dev-loop, local-test-versus-CI
-and delivery-wait issues go there too; one may carry a related link to the
-goal that owns the theme, never sit as a grandchild under it. A tracker
-write is made through `tracker.handoff`, never by a hand that ignores it.
+Read [`references/tracking.md`](references/tracking.md) when setting up the page, rebuilding it, or filing issues: how to republish it, what it shows, the evidence report, and the tracker's labels and maintenance rules.
 
 **Models.** The orchestrator and each step's subagent run on the models the
 master plan names, chosen by [`models.md`](models.md): Opus 5.5 or Fable 5.2 to
@@ -304,168 +258,16 @@ if it has one, and the pressure comes from shrinking the budget inside the test.
 **Every changeset is done only with its complete evidence** (constitution
 §II.4 to §II.7): a task merged to its plan branch, a fix, and each PR. Nothing is ticked,
 merged up or opened without it. Four sections, checked by
-`python3 <base>/scripts/check-pr.py <PR number | evidence file>`, which CI
-also runs on every PR with the base branch's checker (adopt, step 8), so a body missing its evidence is a red
-check that `land-stack.py` will not land:
+`python3 <base>/scripts/check-pr.py <PR number | evidence file>`, so a body missing its evidence is a red
+check that `land-stack.py` will not land: `## Assurance` (every check in `assurance`, each with its command and the output it printed in a fenced block, naming the commit it ran on), `## Evidence` (a `### UC<n> <who does what>` per use case from the master plan that the changeset proves, failure cases included, taken on a running stack as its user meets it; tests are Assurance, never a use case's proof), `## Signal` and `## Review`, with `Risk: R0|R1|R2 because <reason>` above them in a PR body.
 
-- `## Assurance`: every check in `assurance` (tests, coverage, mutation,
-  lint, typecheck, violations, security, by default), each with its command and the output it
-  printed in a fenced block, naming the commit it ran on; on a PR, the head,
-  or an earlier commit when only Markdown and the goal's own files changed
-  since (`check-pr.py <PR>` checks). Evidence is written once, by whoever
-  produced it, when it was produced; a commit that changes no code never
-  makes it be taken again.
-  Counts are what ran, on the changeset's own commit
-  (the reviewer checks this; the script cannot).
-- `## Evidence`, told by use case: a `### UC<n> <who does what>` per use case
-  from the master plan that the changeset proves, failure cases included, each
-  with its proof for the surface the master plan gives it (check-goal passes
-  the table; `--master <file>` does for a PR), taken on a running stack as its
-  user meets it: UI, a screenshot per step taken after the
-  last change to its screen; service, the curl request and the response it got;
-  CLI, the command run and its console output. Tests are Assurance, never a
-  use case's proof: `check-pr.py` fails a use case shown only by test-runner
-  output (`$ pytest`, `$ make test`, "12 passed"). Images go at an https URL a reviewer can
-  open: commit them to an `evidence/<slug>` branch and link
-  `https://github.com/<org>/<repo>/blob/evidence/<slug>/<file>?raw=true`. A
-  path in a scratchpad, `/tmp` or a git-ignored folder renders for nobody. A
-  report or doc link may follow; it never replaces the evidence.
-- `## Signal`: a line starting `Success` and one starting `Failure`, each the
-  metric, log line or alert to watch during the rollout, with a threshold and
-  a window to read it over ("above 99% for 1 h", "0 5xx within 15 minutes of
-  the deploy"); or `not-applicable` and why.
-- `Risk: R0|R1|R2 because <reason>` (a PR body, above the sections): R0 needs no
-  mutation result, one Review line and at most 50 changed lines; R1 may write
-  `mutation: not-applicable, <why>`; R2's Review names opus or fable. A change
-  touching the repo's `risk_r2` paths or `risk_r2_diff` patterns is R2.
-- `## Review`: a line each, `Simplify: <result>`, `Self-review, by <model> in
-  a fresh context: <result>`, `Security review: <result>`, `Constitution:
-  <result>`; the self-review by a context that did not write the change.
+**Release notes and the user guide, on every deliverable** (constitution §II.9): each PR, and the goal's whole in `evidence/goal.md`, carries `## Release notes` and `## User guide`; the guide is updated in the same change, so it never trails the code.
 
-**Release notes and the user guide, on every deliverable** (constitution
-§II.9). A deliverable is what a person receives: each PR, and the goal's whole
-in `evidence/goal.md`; a step's evidence file is a piece of one and needs
-neither. Two more sections, which `check-pr.py` checks on a PR, a body file
-and `goal.md`:
+**Mutation, on every changeset with logic.** Coverage shows a line ran, not that a test checks it. Disable each rule or branch the changeset adds, one at a time, run the tests that cover it, and end its fenced output with `N of M killed`. A change with no logic (docs, config, plumbing with no branch) writes `mutation: not-applicable, <why>`.
 
-- `## Release notes`: one paragraph in its users' words: what changed, for
-  whom, and what they now see or do. Benefit first, present tense, no PR or
-  issue numbers (receipts stay in the PR). A change no user sees writes
-  `No user-visible change.`
-- `## User guide`: the guide that walks those users through the change, by
-  repo path or https URL, and what this change added to it. The guide is a
-  how-to: for each use case, what the person does and what they get, from
-  where they start; it is updated in the same change, so it never trails the
-  code. `not-applicable, <why>` only beside `No user-visible change.`
+**Security, on every changeset.** Assurance includes `security`: a secret scan of the diff (gitleaks or trufflehog), a dependency audit (the package manager's audit), and static analysis where the repo has it (semgrep, bandit, CodeQL), each with its output. gitleaks scans the branch only (`--log-opts origin/main..HEAD`, or the PR diff), never full history; in a repo with a heavy lock, only under heavy (chief-of-agents, 2026-12-17: a bare full-history `gitleaks detect` ran at 1340% CPU and pushed the machine's load to 89). `check-pr.py` fails a body or evidence file that carries anything shaped like a credential. A UI changeset also carries `UX review: <result>`. Showing the owner the evidence is the run's job, never a human step.
 
-Where the repo has its own release-notes or user-guide skill, write them with
-it.
-
-At the goal's end, `goal.md`'s release notes cover the whole goal, and its
-guide walks every use case. The reviewer reads both as a first-time user: do
-the notes say what changed for them, and do the guide's steps work on the
-final code.
-
-**Mutation, on every changeset with logic.** Coverage shows a line ran, not
-that a test checks it. Disable each rule or branch the changeset adds, one at a
-time, run the tests that cover it, and end its fenced output with
-`N of M killed`. Scope it to the diff: the repo's tool where there is one
-(Stryker `--incremental` for JS and TS, mutant `--since origin/main` for Ruby,
-mutmut on the changed files for Python; none prints that line, so take it
-from the tool's summary), hand mutants otherwise. Each survivor gets a line
-`Survivor: <mutant>, <why it stands>`: equivalent to the original, or the test
-that now kills it; "no time" is not a reason. A change with no logic (docs,
-config, plumbing with no branch) writes `mutation: not-applicable, <why>`. Run
-without cached bytecode (delete `__pycache__`, set `PYTHONDONTWRITEBYTECODE=1`),
-restore each file in a `finally`, rerun a kill that a flaky suite may have
-made, and end on the unmutated suite passing. `check-pr.py` checks the count
-and the survivor lines; the reviewer checks that every new branch had a
-mutant.
-
-**Security, on every changeset.** Assurance includes `security`: a secret scan
-of the diff (gitleaks or trufflehog), a dependency audit (the package
-manager's audit), and static analysis where the repo has it (semgrep, bandit,
-CodeQL), each with its output. gitleaks scans the branch only (`--log-opts origin/main..HEAD`, or the PR diff), never full history; in a repo with a heavy lock, only under heavy (chief-of-agents, 2026-12-17: a bare full-history `gitleaks detect` ran at 1340% CPU and pushed the machine's load to 89). The review (step 6) reads the diff for input
-handling, authorization, data exposure and secrets; `security-review` runs it
-on a branch, and the `security-guidance` hooks see each edit. `check-pr.py`
-fails a body or evidence file that carries anything shaped like a credential:
-blank tokens, keys, signed URLs and passwords in every curl exchange and CLI
-run before it is written down. The failure names the line, never the value.
-
-A UI changeset also carries `UX review: <result>`, and each UI use case shows
-its flow, two screenshots or more, from where the person lands to what they
-end up with. Use the skills already installed rather than writing new ones:
-
-- building it: `frontend-design:frontend-design`, so the screen starts from a
-  design, not from whatever renders;
-- walking it: [`agents/walker.md`](agents/walker.md), a browser and nothing
-  else, so no data is fixed by hand: each flow reports `works unpatched` or
-  `blocked at <step>`;
-- reading it: `chrome-devtools-mcp:a11y-debugging` for contrast, sizes and
-  names;
-- judging it: the repo's UX reviewer agent when it has one, otherwise a fresh
-  subagent given this list.
-
-The reviewer gets the running app and the use cases, not the diff. It walks
-each use case as a first-time user, from the app's entry point, never a deep
-link, at the widths people use, and fails:
-
-- navigation a person could not follow to the feature, or back out of;
-- a click that lands where the person cannot tell where they are, or a
-  control hidden, off-screen or out of reach at some width;
-- a validation or error message that does not say what to fix, or a task
-  that takes more clicks than the screens around it;
-- text that cannot be read: low contrast, too small, truncated, overlapping;
-- a screen that breaks the patterns of the screens around it (layout, names,
-  controls, where actions sit);
-- a missing or unclear empty, loading, error or success state;
-- an outcome the person cannot see, or copy that does not say what happened;
-- a product notice longer than two short sentences: the risk first, in plain
-  words, then the one action; no internal terms; detail goes behind a "Why?"
-  link or into the docs (the owner: "extremely verbos and unreadable");
-- a screen judged in one state only: walk every state the change reaches;
-- whatever the repo's lessons add.
-
-A fault on a shared screen that the change puts in front of people is in
-scope; it is not "shared, unchanged".
-
-Each failure is fixed and the walk taken again; its result goes on the line.
-Screens that each work but do not add up to a usable flow are the failure this
-review exists for.
-
-What to show, and what not:
-
-- Tag a use case `(ui)` only when its outcome is something new a person sees.
-  A claim that something is unchanged is proven by the tests that pin it
-  (`cli`), never by screens of the unchanged thing.
-- Screens show only the app the change touches, web and terminal apart,
-  nothing cut off. A faulty capture is retaken, never captioned.
-- A step that proves no use case itself but enables one (a fake, a client,
-  plumbing) writes `### Supports UC<n> <how>` with its tests' output, and a
-  live run of it (the client against the running stack) where one exists. It
-  never stands in for the use case: the step that delivers it proves it live.
-
-The script checks shape, not truth: that a screenshot is newer than its
-screen, that output came from the changeset's commit, and that failure cases
-are among the use cases are the reviewer's to check.
-
-The loop verifies itself piece by piece and as a whole. A step's file is
-`<plans_dir>/<date>-<slug>-evidence/<plan>.<step>.md`, named
-in parentheses on its ticked line; `check-goal.py` fails a ticked step without
-one that passes. A PR body gathers its plan's steps: their assurance (on the
-PR's head, or carried over while no code changed), every use case the plan
-proves, the signal and the review. Run
-`check-pr.py <PR>` after opening it; with the PR it also checks the changed
-files against `surfaces`. Before a PR is marked ready or put to anyone for
-review, `check-pr.py <PR> --ready` also fails while it conflicts with its
-base or a reviewer's change request is open at its head. Once every step is ticked, the whole:
-`<plans_dir>/<date>-<slug>-evidence/goal.md`, on the top of the last unit after
-the last code commit, gathers every use case in the master plan: each one's
-proof from the step that gave it, carried over with its commit while the code
-it covers is unchanged, taken again only where it changed, plus the whole's
-own gates on the final code. It passes the same check as a deliverable (release notes and the guide too); `check-goal.py` fails without it. Showing the owner the evidence is the run's job,
-never a human step: a run that ends "waiting for the owner to see the screens"
-with the screens in its scratchpad has shown nothing.
+Read [`references/evidence.md`](references/evidence.md) when assembling a PR body or its assurance: the section rules, risk levels, release notes and guide, mutation, the security and UX review, and the step and goal evidence files.
 
 **At the end**, in order:
 
@@ -498,59 +300,8 @@ with the screens in its scratchpad has shown nothing.
    ruling the run made; and a link to each page the owner reads (the
    evidence report, the tracking page, the live view when there is one) at its current version.
 
-**The delivery ladder.** Each step lands as the smallest unit main can hold.
-The owner: "a lot of small merge commits when possible, then fall back to
-merge sets in GitHub, and if that is not possible, then one big PR". Landing 1,
-the default: the step's own PR to main, opened when its sequence passes.
-Landing 2: a merge set, steps landed together because none can sit on main
-alone. Landing 3: one plan PR. A set or a plan PR carries its reason in the
-master plan's `Lands:` line. "Each merge follows loopkit": every PR, whatever
-its landing, carries its evidence, its signal, its go-live (`Live:`) and its
-signal's reading (`Signal reading:`). A step moves down the ladder (to a
-bigger unit) by a ruling, never up; step 10 and At the end compare the landing it
-used with the plan's `Lands:`.
-
-**Landing a set or a plan PR**, when the intent's Grants name merging or the
-owner says to (a landing 1 PR is merged by the grant's own command):
-`python3 <base>/scripts/land-stack.py <bottom PR> ... <top PR>` prints what
-it would do; `--run` lands the lowest open PR and stops. It lands only a PR
-from this repo, based on main and holding it, with its checks complete and
-green (`--allow-no-checks` for a repo without CI), `check-pr` passing, nothing
-else stacked on its branch, and the next PR holding every non-merge commit of it (a fix
-made below and never merged up would otherwise be lost). It merges matching
-the head it checked, confirms GitHub says MERGED (a merge queue only queues),
-retargets the next PR to main, and deletes the branch only while its tip is
-the merged commit and no open PR uses it. It never merges main up itself: it
-prints the commands, and you run them, resolve any conflict, re-run that PR's
-assurance on its new head, update its body, and run it again. A PR of the
-stack merged earlier (a queue, by hand) is finished first, and that run stops
-there: the PR above goes onto its base, and its branch is deleted under the
-same conditions. `--method rebase` keeps each commit's author. A merge-up
-would leave a merge commit beside the original copies of commits main now
-holds rewritten, which GitHub refuses to rebase, so with it the tool prints one
-rebase per branch instead, as one command that stops at the first failure:
-replay that branch's own commits from the head it read onto where the branch
-below now is, and push with a lease on that head. No local branch is touched
-(they are stale after), and a push made since is refused. Re-run the
-assurance of every PR it moved. If the run stops before the lines ran, the
-next run prints them again. A branch the repo deleted on merge is reported
-gone, not a stop.
-
-**After the merge: watch.** Each PR's Success and Failure lines carry a
-threshold and a window (`check-pr.py` fails them without). Once it deploys,
-read each signal over its window, from the source it names, and write the
-reading under the PR and in its evidence file, with the sha that went live:
-the repo's go-live source (e.g. an authenticated health endpoint whose sha is checked
-for ancestry against the merge commit; a kit's go-live is its merge commit on the release branch). A Failure reading rolls back first, then is fixed
-(§III). When the run has ended by then, schedule the reading before it ends
-(the `schedule` skill: one run at the end of the longest window).
-
-**Shipping in phases**, when the Grants say ship (`ends_at: production`, or
-`new-goal.py --ends-at production`): each plan is a phase. Land it, deploy
-it, read its signals over their windows, then the next phase on green. A
-Failure reading rolls back, sends the work back (to building, or to planning
-when the plan was wrong), and ships it again. The run repeats until every plan
-is live and its signals read green, or a piece is parked with its evidence.
+**The delivery ladder.** Each step lands as the smallest unit main can hold. "Each merge follows loopkit": every PR, whatever its landing, carries its evidence, its signal, its go-live (`Live:`) and its signal's reading (`Signal reading:`). A step moves down the ladder (to a bigger unit) by a ruling, never up; step 10 and At the end compare the landing it used with the plan's `Lands:`. Each PR's Success and Failure lines carry a threshold and a window (`check-pr.py` fails them without). A Failure reading rolls back first, then is fixed (§III).
+Read [`references/landing.md`](references/landing.md) before landing, merging or shipping: the three landings, `land-stack.py`, the reading after the merge, and shipping in phases.
 
 ## 1. Measure the baselines first
 
