@@ -22,8 +22,8 @@ WRITE = ("loopkit: files change through the Read, Edit and Write tools, never th
          "one off ask\"). `cmd > file` is a shell write: use the program's own output flag. A program's own output file "
          "(a test report, a build artifact, a tool's -o) is fine.")
 KILL = "kill your own pids only (kill <pid>); a pattern kill can stop other sessions' work"
-TARGET = ("kill your own pids only: kill <pid>, kill $!, kill $pid or kill %1; a pattern or group kill can stop "
-          "other sessions' work")
+TARGET = ("kill your own pids only: kill <pid>, kill $!, kill $pid or kill %1 (from a pidfile: pid=$(cat f); "
+          "kill \"$pid\"); a pattern or group kill can stop other sessions' work")
 LEVEL = {"LOOPKIT_LEVEL": "L3", "LOOPKIT_SESSION": "x"}
 
 
@@ -180,6 +180,16 @@ class Guard(unittest.TestCase):
         for c in ("kill -l 0", "kill -l -1", "kill -L", "kill -1234", "kill -s TERM", "kill -s", "kill --", "kill", "kill -l",
                   "kill $p1 $p2", 'kill "$pid"', 'kill "${pid}"', "kill ${pid}", "kill -9 -- 123", "kill %+", "kill %%",
                   "kill -$$", "builtin kill 123", "command kill $!"):
+            self.allowed(c)
+
+    def test_kill_list_flag_only_first_and_kill_word_in_any_spelling(self):
+        for c in ("kill -9 -1 -l", "kill -9 -- -1 -l", "kill -KILL 0 -L", "kill -s KILL -1 -l", "/bin/kill -9 -1 -l",
+                  "kill -s KILL -l 9", "\\kill -9 -1", '"kill" -9 -1', "'kill' -9 -1", 'k"ill" -9 -1', "k\\ill -9 -1",
+                  '"builtin" kill -9 -1', "command \\kill 0", 'echo "\\"";kill -9 -1;echo "\\""', 'echo "\\""; kill -9 "-1"',
+                  "echo '\"'; kill -9 -1", "echo \"it's\"; kill 0"):
+            self.assertEqual(self.refused(c), TARGET, c)
+        for c in ("kill -l", "kill -l 0", "kill -l -1", "kill -L", "kill -L 9", 'kill -0 "$pid" 2>/dev/null',
+                  "git commit -m 'kill -9 -1'", 'git commit -m "never kill 0"', 'echo "\\""; kill $!', "'kill' -l", "\\kill 123"):
             self.allowed(c)
 
     def test_kill_of_a_process_group_refused(self):

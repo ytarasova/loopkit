@@ -33,8 +33,8 @@ from level import level  # noqa: E402
 
 FORCE = "never force-push without Yana: push a new branch instead, or ask"
 KILL = "kill your own pids only (kill <pid>); a pattern kill can stop other sessions' work"
-TARGET_TEXT = ("kill your own pids only: kill <pid>, kill $!, kill $pid or kill %1; a pattern or group kill can stop "
-               "other sessions' work")
+TARGET_TEXT = ("kill your own pids only: kill <pid>, kill $!, kill $pid or kill %1 (from a pidfile: pid=$(cat f); "
+               "kill \"$pid\"); a pattern or group kill can stop other sessions' work")
 WRITE = ("loopkit: files change through the Read, Edit and Write tools, never the shell (the owner: \"this is SOP! not a "
          "one off ask\"). `cmd > file` is a shell write: use the program's own output flag. A program's own output file "
          "(a test report, a build artifact, a tool's -o) is fine.")
@@ -199,9 +199,9 @@ TARGET = re.compile(r'[1-9][0-9]*|\$!|\$[A-Za-z_]\w*|\$\{[A-Za-z_]\w*\}|%(?:\d+|
 def bad_target(args):
     """Whether `kill args` has a target that is not a pid: after its one signal option (`-9`, `-TERM`, `-s TERM`) and
     an optional `--`, every word must be a number from 1, `$!`, `$name`, `${name}`, `%N`, or a double-quoted `"$name"`.
-    The words keep their quotes and a `$( )` is masked, so nothing hides: `0`, `-1`, `-1234`, ` -1`, `'1'`, `$(...)`.
-    `kill -l` only lists signal names."""
-    if "-l" in args or "-L" in args:
+    A `$( )` is masked, and the words are read twice (see kills), with their quotes and without: `0`, `-1`, `-1234`,
+    ` -1`, `'1'`, `$(...)` are refused. `kill -l` (as the first argument only) just lists signal names."""
+    if args[:1] in (["-l"], ["-L"]):
         return False
     if args[:1] in (["-s"], ["-n"]):
         args = args[2:]
@@ -218,19 +218,20 @@ def kills(cmd, cwd):
     if any(base(w[0]) in ("pkill", "killall") for w, _ in walk(cmd, cwd, True)):
         return KILL
     text, bodies = extract(prep(cmd))
-    try:
-        cmds = entries(text, posix=False)
-    except ValueError:
-        cmds = loose(text)
-    for w in cmds:
-        try:
-            w = strip(w, True) if w not in ("(", ")") else None
-            while w and w[0] == "builtin":
-                w = strip(w[1:], True)
+    for posix in (False, True):  # with quotes kept, a quoted target shows; with them gone, `\kill` and `k"ill"` are `kill`
+        try:                     # (and a `\"` the one reader misses is read by the other): either refusing refuses
+            cmds = entries(text, posix=posix)
         except ValueError:
-            continue
-        if w and base(w[0]) == "kill" and bad_target(w[1:]):
-            return TARGET_TEXT
+            cmds = loose(text)
+        for w in cmds:
+            try:
+                w = strip(w, True) if w not in ("(", ")") else None
+                while w and w[0] == "builtin":
+                    w = strip(w[1:], True)
+            except ValueError:
+                continue
+            if w and base(w[0]) == "kill" and bad_target(w[1:]):
+                return TARGET_TEXT
     return next(filter(None, [kills(s, cwd) for s in shell_strings(text)] + [kills(b, cwd) for b in bodies]), None)
 
 
