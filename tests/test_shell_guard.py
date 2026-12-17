@@ -114,6 +114,9 @@ class Guard(unittest.TestCase):
                   "echo $(echo x > f)", "FOO=1 sed -i s/a/b/ f", "env A=1 tee f", "echo a; echo b > f", "true && echo b >f"):
             self.assertEqual(self.refused(c, LEVEL), WRITE, c)
 
+    def test_sed_cannot_lower_the_level_line(self):  # the code-edit guard's Level-line rule needs no shell twin
+        self.assertEqual(self.refused("sed -i 's/Level: L3/Level: L1/' docs/plans/x-master.md", LEVEL), WRITE)
+
     def test_every_level_refuses_writes(self):
         for lv in ("L0", "L1", "L2", "L3"):
             self.assertEqual(self.refused("echo x > f", {"LOOPKIT_LEVEL": lv, "LOOPKIT_SESSION": "x"}), WRITE)

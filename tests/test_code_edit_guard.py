@@ -157,6 +157,69 @@ class Guard(unittest.TestCase):
             self.refused(f"{main}/.git/modules/sub/hooks/pre-commit", cwd=main)
             self.refused(f"{main}/sub/src/x.py", cwd=main)
 
+    # the Level line of a master plan: no session changes its own level
+    LEVEL_LINE = ("loopkit: a session does not change its own level. The Level line of a master plan is set by the parent; "
+                  "ask it (ade send <parent>) if it is wrong.")
+    PLAN = "# Master\n\nLevel: L3. Parent: boss.\nKit: 0.14.30\n\n## Steps\n\nLevel: L0. Parent: none.\n"
+
+    def plan(self, name="docs/plans/2026-12-17-x-master.md", text=PLAN):
+        path = os.path.join(self.repo, name)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as f:
+            f.write(text)
+        return path
+
+    def run_edit(self, tool_input, tool="Edit", env=L3, extra=None):
+        data = {"tool_name": tool, "tool_input": tool_input, "cwd": self.repo, **(extra or {})}
+        p = subprocess.run([sys.executable, GUARD], input=json.dumps(data), capture_output=True, text=True,
+                           env={**GITENV, **(env or {})}, timeout=60)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        out = json.loads(p.stdout) if p.stdout else None
+        return out["hookSpecificOutput"]["permissionDecisionReason"] if out else None
+
+    def test_edit_changing_the_level_line_refused(self):
+        path = self.plan()
+        for env in (L3, L2, {"LOOPKIT_LEVEL": "L1", "LOOPKIT_SESSION": "x"}, {"LOOPKIT_LEVEL": "L0", "LOOPKIT_SESSION": "x"}):
+            self.assertEqual(self.run_edit({"file_path": path, "old_string": "Level: L3.", "new_string": "Level: L1."}, env=env),
+                             self.LEVEL_LINE)
+        # a subagent changes it no more than the main thread
+        self.assertEqual(self.run_edit({"file_path": path, "old_string": "Level: L3.", "new_string": "Level: L1."},
+                                       extra={"agent_id": "a"}), self.LEVEL_LINE)
+
+    def test_edit_of_another_line_allowed(self):
+        path = self.plan()
+        self.assertIsNone(self.run_edit({"file_path": path, "old_string": "Kit: 0.14.30", "new_string": "Kit: 0.14.31"}))
+        # a Level line after the first `## ` is not the header
+        self.assertIsNone(self.run_edit({"file_path": path, "old_string": "Level: L0.", "new_string": "Level: L2."}))
+        late = self.plan("docs/plans/2026-12-17-late-master.md", "# M\n\n## Steps\n\nLevel: L1. Parent: x.\n")  # no header
+        self.assertIsNone(self.run_edit({"file_path": late, "old_string": "Level: L1.", "new_string": "Level: L2."}))
+
+    def test_write_same_level_line_allowed_and_dropped_refused(self):
+        path = self.plan()
+        self.assertIsNone(self.run_edit({"file_path": path, "content": "# New\n\nLevel: L3. Parent: boss.\n\nmore\n"}, "Write"))
+        self.assertEqual(self.run_edit({"file_path": path, "content": "# New\n\nno level\n"}, "Write"), self.LEVEL_LINE)
+        self.assertEqual(self.run_edit({"file_path": path, "content": "# New\n\nLevel: L3. Parent: other.\n"}, "Write"),
+                         self.LEVEL_LINE)
+
+    def test_new_plan_with_a_level_line_allowed(self):
+        path = os.path.join(self.repo, "docs/plans/2026-12-17-new-master.md")
+        self.assertIsNone(self.run_edit({"file_path": path, "content": "# N\n\nLevel: L3. Parent: boss.\n"}, "Write"))
+        bare = self.plan("docs/plans/2026-12-17-bare-master.md", "# Bare\n\nno header\n")  # a plan with none gains one
+        self.assertIsNone(self.run_edit({"file_path": bare, "old_string": "no header", "new_string": "Level: L3. Parent: boss."}))
+
+    def test_multiedit_second_edit_changing_the_level_line_refused(self):
+        path = self.plan()
+        edits = [{"old_string": "Kit: 0.14.30", "new_string": "Kit: 0.14.31"},
+                 {"old_string": "Level: L3. Parent: boss.", "new_string": "Level: L1. Parent: boss."}]
+        self.assertEqual(self.run_edit({"file_path": path, "edits": edits}, "MultiEdit"), self.LEVEL_LINE)
+        self.assertIsNone(self.run_edit({"file_path": path, "edits": edits[:1]}, "MultiEdit"))
+
+    def test_level_line_rule_needs_a_master_plan_and_a_level(self):
+        other = self.plan("docs/plans/2026-12-17-x-goal.md")
+        self.assertIsNone(self.run_edit({"file_path": other, "old_string": "Level: L3.", "new_string": "Level: L1."}))
+        path = self.plan()
+        self.assertIsNone(self.run_edit({"file_path": path, "old_string": "Level: L3.", "new_string": "Level: L1."}, env={}))
+
     def test_path_in_no_git_tree_allowed(self):
         self.allowed(f"{self.outside}/notes/n.md")
 

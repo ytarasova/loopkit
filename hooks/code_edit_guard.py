@@ -5,6 +5,8 @@ writes no code.
 Reads the hook JSON on stdin. Refuses (exit 0 + a deny JSON on stdout) a write to a file in a git working tree when
   - the session is L2 or L3 (see level.py), and
   - the call is the main thread's: a subagent's input carries `agent_id`, and a subagent edits freely.
+Also, in any level session (L0 to L3), main thread or subagent, a change or removal of the `Level:` header line of a
+`*-master.md` file is refused: a session does not change its own level (adding the line to a plan with none is allowed).
 Allowed in the main thread, by the path relative to the repo top: <plans_dir>/ (config.py, default docs/plans),
 docs/superpowers/plans/ and .claude/loopkit/; the pages folder (LOOPKIT_PAGES, else <git-common-dir>/loopkit/pages),
 which is inside .git/ (the rest of .git/ is refused); and any path in no git tree (scratch, memory). L0, L1 and a session
@@ -19,12 +21,15 @@ sys.dont_write_bytecode = True  # before the imports below: a hook writes no fil
 
 import json  # noqa: E402
 import os  # noqa: E402
+import re  # noqa: E402
 import subprocess  # noqa: E402
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from level import GIT_SECONDS, level  # noqa: E402
+from level import GIT_SECONDS, HEADER, level  # noqa: E402
 
 TOOLS = ("Edit", "Write", "MultiEdit", "NotebookEdit")
+LEVEL_LINE = ("loopkit: a session does not change its own level. The Level line of a master plan is set by the parent; "
+              "ask it (ade send <parent>) if it is wrong.")
 REASON = ("loopkit: this {} session's main thread writes no code. The owner: \"can we make sure we don't use opus models "
           "for actual buildin\" and \"that should be part of loopkit\". Dispatch a sonnet subagent (haiku when "
           "mechanical) for this edit; plans, progress, evidence and page files are yours.")
@@ -69,17 +74,47 @@ def may_write(path):
     return any(rel.startswith(p + "/") for p in (plans_dir(top), "docs/superpowers/plans", ".claude/loopkit"))
 
 
+def level_line(text):
+    """The `Level: Ln. Parent: ..` header line of a master plan (before its first `## `), or None."""
+    m = HEADER.search(re.split(r"^## ", text, maxsplit=1, flags=re.M)[0])
+    return m.group(0) if m else None
+
+
+def changes_level_line(tool, ti, path):
+    """Whether the Edit, MultiEdit or Write to a master plan changes or removes its Level line (adding one is fine)."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            now = f.read()
+    except FileNotFoundError:
+        return False  # a new plan
+    before = level_line(now)
+    if before is None:
+        return False
+    if tool == "Write":
+        after = ti.get("content", "")
+    else:
+        after = now
+        for e in ti.get("edits") or [ti]:  # MultiEdit: each edit applies to the result of the one before
+            after = after.replace(e.get("old_string", ""), e.get("new_string", "")) if e.get("replace_all") \
+                else after.replace(e.get("old_string", ""), e.get("new_string", ""), 1)
+    return level_line(after) != before
+
+
 def judge(data):
     """The refusal reason for a hook input, or None."""
     ti = data.get("tool_input") or {}
-    file = ti.get("file_path") or ti.get("notebook_path")
-    if data.get("tool_name") not in TOOLS or data.get("agent_id") or not file:
+    tool, file = data.get("tool_name"), ti.get("file_path") or ti.get("notebook_path")
+    if tool not in TOOLS or not file:
         return None
     cwd = data.get("cwd") or os.getcwd()
     lv = level(cwd)
-    if not lv or lv["level"] not in ("L2", "L3"):
+    if not lv:
         return None
     path = os.path.realpath(os.path.join(cwd, file))
+    if path.endswith("-master.md") and tool != "NotebookEdit" and changes_level_line(tool, ti, path):
+        return LEVEL_LINE  # any level, main thread or subagent
+    if data.get("agent_id") or lv["level"] not in ("L2", "L3"):
+        return None
     return None if may_write(path) else REASON.format(lv["level"])
 
 

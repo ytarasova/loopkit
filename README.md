@@ -280,6 +280,13 @@ existing folder (a `git rev-parse` or two, 10 s timeout each). Any error, a slow
 macOS a case variant of a path (`SRC/x.py`) is judged as written: it can be refused wrongly, never allowed wrongly. It
 writes nothing, not even a `.pyc`. Tests: `python3 -m unittest tests/test_code_edit_guard.py`.
 
+**The Level line.** In any level session (L0 to L3), main thread or subagent, an Edit, MultiEdit or Write to a
+`*-master.md` file that changes or removes its `Level: Ln. Parent: ..` header line (before the first `## `, read with
+`level.py`'s own pattern) is refused: "a session does not change its own level" (the parent sets it; ask it). MultiEdit
+edits apply in order; a Write is compared with the file as it is. Adding a Level line to a plan with none, and any edit
+that leaves it unchanged, are allowed. Shell edits (`sed -i` on the plan) are already refused in a level session by the
+shell guard. Not caught: a plan that is written under another name, or a level set by `LOOPKIT_LEVEL` in the env.
+
 ### Linear guard
 
 `hooks/linear_guard.py`, with `hooks/level.py`. In an L1, L2 or L3 session, in the main thread and in subagents alike, a

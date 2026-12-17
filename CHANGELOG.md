@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+The owner's ask: a session does not lower its own level by editing its master plan.
+
+- The Level line is the parent's to set: in any level session (L0 to L3), main thread or subagent, an Edit, MultiEdit or
+  Write to a `*-master.md` file that changes or removes its `Level:` header line is refused ("a session does not change
+  its own level ... ask the parent"). Adding the line to a plan with none, and edits that leave it unchanged, pass.
+  The shell's `sed -i` on the plan was already refused by the shell guard (a test now says so).
+
 ## 0.14.32
 
 The owner's ask: the main thread of an L2 or L3 session writes no code; a sonnet or haiku subagent does.
