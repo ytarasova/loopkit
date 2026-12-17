@@ -18,7 +18,7 @@ never live in the goal itself.
 | `<plans_dir>/<date>-<slug>-master.md` | The facts: order, decisions answered, one section per plan with its measured facts, steps and gates. |
 | `<plans_dir>/<date>-<slug>-progress.md` | The state: the tracking page's link, Now, waiting on the owner, a checkbox per step and gate, rulings, the log. |
 
-The owner reads none of them: they read the tracking page the run publishes
+The owner reads none of them: they read the tracking page the run builds
 from them, and at the end its evidence report (The tracking page, below).
 
 Settings come from `.claude/loopkit.json` and templates from `.claude/loopkit/`
@@ -101,7 +101,7 @@ would accept it. Every rule below is a case of that.
 **Setting up**, before the owner runs `/goal`:
 
 1. `new-goal.py` writes the three files. Every blank reads `{{FILL: ...}}`.
-2. Measure the baselines (section 1), publish the tracking page and write its
+2. Measure the baselines (section 1), build the tracking page (`page.py <slug>`) and write its
    link and ETA at the top of the progress file (step 3's check fails without
    them), then fill the master plan (section 2), the progress file's first rows
    (section 3) and the goal (section 4).
@@ -163,7 +163,7 @@ first three, and a progress file with no tracking link:
   the page file exists.
 - Every In flight line and every "What is left" row (the steps after the last
   task too: reviews, lanes, PRs, the report) ends with its time left.
-- The tracking page is republished at every push of the progress file. The
+- The tracking page is rebuilt locally (`page.py <slug>`) at every state change of the progress file. The
   live view, when the repo has one (`view`), is updated with the progress
   file, then stamped with `progress.py <slug> view`.
 - An ask stated in chat goes into the master plan's Asks the same turn.
@@ -190,25 +190,24 @@ first three, and a progress file with no tracking link:
 **Before each dispatch, deploy or other step unsafe to run twice**: a line
 under In flight, pushed. **At every state change** (a task merged, a gate
 read, a deploy, a decision changed, a human step hit): update the progress
-file, commit and push it, then republish the tracking page. A correction from the owner (a "no", a
+file, commit it, push the state branch where your repo's `push_state` is true, then rebuild the tracking page locally with `page.py <slug>`. A correction from the owner (a "no", a
 reminder, a "why did I have to") is a row of Owner corrections that turn.
 
 **The tracking page.** The owner follows the run on one page, never by
-reading the state branch. Before the first push, publish it with the
-claude-artifacts tools (`publish_version`, a new artifact, private to its
-owner; sharing is the owner's choice) and write its link at the top of the
+reading the state branch. Before the first push, build it locally with
+`page.py <slug>` and write its link at the top of the
 progress file, `Tracking: https://claude.ai/artifact/... ETA: 2026-12-17 14:00 EST`,
 the template's first blank. The ETA is the run's finish from measured
 durations, in the owner's local time and labelled with its zone as `date +%Z`
-prints it on their machine, never UTC; restate it at every republish.
+prints it on their machine, never UTC; restate it whenever it changes.
 `check-goal.py` fails a progress file without that line, an ETA in UTC, or
 one earlier than the Now line. Every open plan carries its own ETA, one line per plan
 (`- Plan N ETA: YYYY-MM-DD HH:MM <zone>`) under What is left, restated at every
 state change; a finished plan needs none. At
-every push of the progress file, republish the page from the files as pushed
-(`get_artifact` on the link gives its slug and live version, then
-`publish_version`), so it is never behind the branch. It shows, read at that
-push:
+every state change of the progress file, commit, push the state branch where
+your repo's `push_state` is true, and rebuild the page locally with
+`page.py <slug>`, so it is never behind the progress file. It shows, read at that
+state change:
 
 - the run's ETA and each open plan's, in the owner's local time, from
   measured durations;
@@ -228,7 +227,7 @@ The run ends with one self-contained evidence report: a new page, private to
 the owner, built from `evidence/goal.md` and the PR bodies, that a reader
 follows without the repo: every use case with its proof, every PR with its
 evidence, each gate's baseline and final reading, the rulings, and what was
-skipped and why. Its screenshots are images in the page (`publish_files`),
+skipped and why. Its screenshots are images in the page,
 never links into a branch.
 
 **The tracker**, for a repo whose settings name one (`tracker` in
@@ -490,8 +489,8 @@ with the screens in its scratchpad has shown nothing.
    say one thing, and remove one only after `git grep` shows that what it
    names (a file, a command, a rule) is gone. A lesson another repo that uses
    the kit also holds is general: move it into loopkit and out of both.
-7. The evidence report published (The tracking page), its link logged, and
-   the tracking page republished with the final state.
+7. The evidence report built (The tracking page), its link logged, and
+   the tracking page rebuilt locally with the final state.
 8. One short message, in the shape of [`templates/report.md`](templates/report.md): a row per plan (what shipped, its PR, each gate's
    commands and output); what is merged, deployed, green and verified live,
    each yes or no; what was skipped, removed or left out and why; every
@@ -707,7 +706,7 @@ By hand:
 | A long `/goal` typed into a running session | It lands as pasted text, never arms, and the session idles; start it as the first argument and read for "Goal set". |
 | A grant written as a process ("through the merge train") | The run refuses the merge the owner meant; write the grant in the owner's words with its command. |
 | A refused step handed to another session | It runs without the owner's word, or bounces between sessions; it goes to the owner as a command. |
-| No tracking page, or one republished only now and then | The owner asks where the run is and whether evidence was taken, and reads markdown on a branch to find out. |
+| No tracking page, or one rebuilt only now and then | The owner asks where the run is and whether evidence was taken, and reads markdown on a branch to find out. |
 | A grant written without the owner's words | The run takes a step the owner never allowed, and does not stop to ask. |
 | A human step is not listed | The run waits on it forever, or works around it. |
 | A failing check is answered in words (a caption, "a false alarm", "passes alone") | The fault ships under a description of it; retake, fix, or file it. |

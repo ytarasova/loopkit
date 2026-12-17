@@ -1,9 +1,9 @@
 # {{TITLE}}: progress
 
-Tracking: {{FILL: the tracking page's link (claude-artifacts, private to its owner), published before the first push}} ETA: {{FILL: the run's finish from measured durations, in the owner's local time and its zone as date +%Z prints it: YYYY-MM-DD HH:MM EST}}
+Tracking: {{FILL: the tracking page's link, written before the first push}} ETA: {{FILL: the run's finish from measured durations, in the owner's local time and its zone as date +%Z prints it: YYYY-MM-DD HH:MM EST}}
 
 Where the run is. The master plan holds the facts, this file holds the state, and the goal text carries neither. Updated at
-every state change, then committed and pushed, and the tracking page above republished from it (write-goal, The tracking page).
+every state change, then committed, pushed where the repo's `push_state` is true, and the tracking page above rebuilt locally from it with `page.py <slug>` (write-goal, The tracking page).
 
 **Now ({{NOW}} UTC):** the master plan, this file and the goal are written; no step has started.
 

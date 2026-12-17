@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+| Change | Where |
+| --- | --- |
+| Wording only: no instruction says to publish or republish the tracking page. The page is built locally with `page.py <slug>`; at a state change the run commits, and pushes the state branch where the repo's `push_state` is true. | `README.md`, `skills/write-goal/SKILL.md`, `skills/adopt/SKILL.md`, `skills/write-goal/templates/` (`goal-pr.md`, `goal-production.md`, `brief.md`, `progress.md`) |
+
 ## 0.14.39
 
 A `clauses` setting: the constitution clause numbers the kit cites come from settings, so a repo whose constitution numbers its rules differently can take the kit unchanged. Repos that do not set it see no change.

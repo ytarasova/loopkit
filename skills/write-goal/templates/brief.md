@@ -8,9 +8,10 @@ You own {{FILL: the ticket id with its title, e.g. ABC-123 "Tracking pages"}} fo
 `{{FILL: <plans_dir>/<date>-<slug>-goal.md}}` on `state/{{FILL: slug}}`; read it, the master plan and the progress file beside
 it, then CONSTITUTION.md and CLAUDE.md.
 
-- The tracking page: before your first push, publish it (claude-artifacts, private to the owner) and write
+- The tracking page: before your first push, write
   `Tracking: <link> ETA: <YYYY-MM-DD HH:MM> <zone>` at the top of the progress file, the ETA in the owner's local time
-  (`date +%Z`). Republish it at every push of that file, the ETA restated from measured durations.
+  (`date +%Z`). At every state change, commit, push the state branch where your repo's `push_state` is true, and rebuild
+  the page locally with `page.py <slug>`, the ETA restated from measured durations.
 - The tracker, when the repo has one (`tracker` in `.claude/loopkit.json`): the goal tracks the master plan's `Issue:`;
   issues you file are sub-issues of a named parent, never top level: {{FILL: the parents by kind from `tracker.parents`, e.g. security: ABC-57, or "none"}};
   follow-ups go into the plan first; issues worked this week carry {{FILL: `tracker.week_label`}}; work on the repo's own tooling and
