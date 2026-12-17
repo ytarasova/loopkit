@@ -202,8 +202,13 @@ class Guard(unittest.TestCase):
         self.allowed("gitleaks version", cwd=self.kit)
 
     def test_empty_heavy_lock_means_the_default(self):
-        self.allowed("make lint", env={"HEAVY_LOCK": "", "HOME": HOME})
-        self.refused("gitleaks detect", cwd=self.kit, env={"HEAVY_LOCK": "", "HOME": HOME})
+        state = os.path.join(HOME, ".local", "state")
+        os.makedirs(state, exist_ok=True)
+        with open(os.path.join(state, "ark-heavy.lock.checks"), "w", encoding="utf-8") as f:
+            f.write(self.app_checks())
+        self.refused("make lint", env={"HEAVY_LOCK": ""})
+        self.refused("gitleaks detect", cwd=self.kit, env={"HEAVY_LOCK": ""})
+        self.allowed("make lint", cwd=self.kit, env={"HEAVY_LOCK": ""})
 
     def test_command_v_is_a_lookup(self):
         self.allowed("command -v tsc")

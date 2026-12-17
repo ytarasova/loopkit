@@ -22,7 +22,7 @@ SHELLS = {"bash", "sh", "zsh"}
 BUN = {"test", "x", "run", "build", "install", "add", "remove", "pm", "link", "create", "init", "upgrade", "exec",
        "repl", "update", "outdated", "publish", "patch", "why", "audit", "info"}  # `bun <anything else>` runs a script
 HEREDOC = re.compile(r"<<(?!<)-?\s*['\"]?(\w+)['\"]?")
-NOT_HISTORY = ("--log-opts", "--staged", "--pre-commit", "--no-git", "--help", "-h", "help", "version")
+NOT_HISTORY = ("--log-opts", "--staged", "--pre-commit", "--no-git", "--help", "-h", "help")
 
 
 def prep(cmd):
