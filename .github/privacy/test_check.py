@@ -96,7 +96,7 @@ class PatternTests(unittest.TestCase):
         for line in ("a" * 20000, "abcdefghijklmnopqrstuvwx-" * 800, "-" * 20000, "a-" * 10000):
             t = time.process_time()
             hits(diff("a.md", added=[line]))
-            self.assertLess(time.process_time() - t, 5, line[:30])
+            self.assertLess(time.process_time() - t, 15, line[:30])  # was 5: CPU time inflates on a shared core (7.2 s seen in CI under xdist); a runaway pattern takes minutes
 
     def test_patterns_file_holds_only_hashes_for_named_words(self):
         import hashlib
