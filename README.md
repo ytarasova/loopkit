@@ -149,7 +149,8 @@ make pre-queue
 ## Hooks
 
 The plugin's hooks live in `hooks/hooks.json`; each script is Python 3.10+, stdlib only, and judges every session and
-subagent alike, except the shell guard's shell-write rule, which acts only in a level session (see Shell guard, below).
+subagent alike, except the shell guard's shell-write rule, which acts only in a level session (see Shell guard, below), and the code-edit
+guard, which acts only in an L2 or L3 session's main thread.
 Claude Code loads
 `hooks/hooks.json` from an enabled plugin by itself (`/plugin install loopkit@loopkit`, then restart the session).
 
@@ -263,6 +264,21 @@ with its own `open`, `gsed -i`, `sed -i` run by `find -exec`, an abbreviated `se
 python `open()` whose mode is not a literal string. Any error inside the hook allows the command (one line on stderr). It writes nothing, not even
 a `.pyc`: it sets `sys.dont_write_bytecode` before it imports the reader. Tests:
 `python3 -m unittest tests/test_shell_guard.py tests/test_level.py`.
+
+### Code-edit guard
+
+`hooks/code_edit_guard.py`, with `hooks/level.py`. Before every Edit, Write, MultiEdit and NotebookEdit it refuses a write
+to a file in a git working tree when the session is L2 or L3 and the call is the main thread's: a subagent's input carries
+`agent_id` and edits freely, as do L0, L1 and a session with no level. The reason says to dispatch a sonnet subagent (haiku
+when mechanical). Allowed in the main thread, by the path relative to the repo top: `<plans_dir>/` (`.claude/loopkit.json`,
+default `docs/plans`), `docs/superpowers/plans/` and `.claude/loopkit/` (`src/plans/x.py` is code); the pages folder
+(`LOOPKIT_PAGES`, else `<git-common-dir>/loopkit/pages`, which is inside `.git/`: the rest of `.git/`, hooks and config
+included, is refused); and any path in no git tree (scratch, memory, `~/.claude/loopkit/`). The file is `file_path` or
+`notebook_path`; a relative path is resolved against cwd, and a path that does not exist yet is judged from its nearest
+existing folder (a `git rev-parse` or two, 10 s timeout each). Any error, a slow git or a missing git allows the write
+(one line on stderr). `agent_id` marks subagents and in-process teammates alike, so a teammate's edits are not guarded. On
+macOS a case variant of a path (`SRC/x.py`) is judged as written: it can be refused wrongly, never allowed wrongly. It
+writes nothing, not even a `.pyc`. Tests: `python3 -m unittest tests/test_code_edit_guard.py`.
 
 ### Linear guard
 
