@@ -103,6 +103,7 @@ its own process group with heavy's stdin (`echo hi | heavy w cat` works; a termi
 has ended, so no child outlives its slot. Once the command runs, the owner line's pid is the command's, so a SIGKILL to
 heavy alone leaves the slot held until the command ends. The owner file is the claim on a slot: bash creates it with
 noclobber, because `mkdir` from uutils coreutils (Ubuntu 26.04) can succeed on a folder that already exists.
+Heavy's own stderr lines (waiting, stale takeover, cap stop) are best effort: a closed pipe (`heavy w cmd 2>&1 | head -1`) never kills heavy or leaves its slot held.
 
 - `HEAVY_LOCK`: the base path, default `~/.local/state/ark-heavy.lock`. Slot 1 is the folder `<base>`, slot n is
   `<base>.n`, each with an `owner` file: line 1 is `<who> <pid> <start UTC> <command>`; once the check runs, line 2 is

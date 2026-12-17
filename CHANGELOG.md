@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.14.65
+
+heavy's own stderr lines can no longer kill it when the reader is gone (a closed pipe left the slot held by a dead process).
+## 0.14.64
 
 Each merge reports its risk level, its target time and the actual time, so evidence is balanced against delivery speed.
 
