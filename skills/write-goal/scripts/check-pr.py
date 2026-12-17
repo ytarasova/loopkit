@@ -5,7 +5,7 @@
 A PR body (not a step's evidence file) carries "Risk: R0|R1|R2 because <reason>". R0 or R1 is refused when a changed
 file matches a `risk_r2` glob, or a line of a changed hunk (git diff -W: context and changed lines, so the
 whole enclosing function; never the @@ header, and the +/-/space prefix is stripped so `^` anchors work) matches a
-`risk_r2_diff` regex; a change to `.claude/loopkit.json` (the repo's own settings) is R2, built in (skipped for R1 with no lists when the changed names cannot be read); R0 also
+`risk_r2_diff` regex; a change to `.claude/loopkit.json` (the repo's own settings) is R2, built in (skipped for R1 with no lists when the diff cannot be read); R0 also
 above 50 changed lines. R0 needs no mutation result and
 one Review line; R1 may write "mutation: not-applicable, <why>"; R2's Review names opus or fable. The diff is HEAD against
 --base (origin/main) for a body file, or the PR's head against its base, fetched; unreadable, it fails (R1 with no lists only skips the settings check).
@@ -577,7 +577,7 @@ def parse_diff(text: str) -> tuple[dict[str, int], list[tuple[str, str]]]:
     return counts, lines
 
 
-def read_diff(pr: dict | None = None, base: str = "origin/main", names_only: bool = False):
+def read_diff(pr: dict | None = None, base: str = "origin/main"):
     """parse_diff of the change: a PR's head against its base (both fetched here, gh pr diff has no -W), or HEAD
     against `base`. (counts, lines), or an error string when it cannot be read."""
     def git(*a: str) -> subprocess.CompletedProcess:
@@ -602,14 +602,14 @@ def read_diff(pr: dict | None = None, base: str = "origin/main", names_only: boo
             head = "HEAD"
         rng = ["--end-of-options", f"{base}...{head}"]
         names = git("diff", "--name-only", "-z", "--no-renames", "--ignore-submodules=none", *rng)
-        r = names if names_only else git(
+        r = git(
             "diff", "-W", "--text", "--no-textconv", "--ignore-submodules=none", "--no-color", "--no-ext-diff", "--no-renames",
             "--src-prefix=a/", "--dst-prefix=b/", *rng)
     except FileNotFoundError:
         return "git not found"
     if names.returncode or r.returncode:
         return f"git diff {base}...{head} failed: {(names.stderr or r.stderr).strip()[:200]}"
-    counts, lines = parse_diff("" if names_only else r.stdout)
+    counts, lines = parse_diff(r.stdout)
     return {f: counts.get(f, 0) for f in names.stdout.split("\0") if f}, lines
 
 

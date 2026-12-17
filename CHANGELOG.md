@@ -18,7 +18,7 @@ done on its head, so open to merge is under 10 minutes; a run the mutation box c
 
 ### Upgrading from 0.14.55
 
-Update the plugin and reload (`/reload-plugins`, or a new session). Nothing to change in a repo: the defaults apply. A
+Update the plugin and reload (`/reload-plugins`, or a new session). Nothing to change in a repo: the defaults apply, with two changes for a repo on the default `"mutation": "required"`: a mutation line that says `K not run (time box)` now needs its `Not run:` lines (it passed without them before), and an R1 diff above `evidence.r1_lines` changed lines (default 200) gets a warning. A
 repo that wants another limit adds `evidence` to `.claude/loopkit.json`. A PR whose mutation run was cut by the box writes
 `N of M killed, K not run (time box)` and a `Not run:` line per cut mutant.
 
