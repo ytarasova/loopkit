@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+The kit's slow tests get faster: `test_goal_kit.py` can run its tests over a process pool, and the heavy and release tests stop waiting on whole-second polls and repeated repo setup.
+
+| Change | Where |
+| --- | --- |
+| `test_goal_kit.py --jobs N` runs its tests over N spawned processes (the default is one after the other, as before); the long walk through the templates and scripts is now a test of its own, `kit_flow_test`. A failure in the pool is printed whole with the others. `goal kit ok` is still last. | `skills/write-goal/scripts/test_goal_kit.py` |
+| `HEAVY_POLL` takes a decimal above 0 (`0.2`); a bad value is still 10. The tests wait 0.2 s per poll, not 1 s, and the reference waiter in the fixtures honours `HEAVY_POLL`. test_release builds its repos once and copies them. | `bin/heavy`, `README.md`, `tests/test_heavy.py`, `tests/fixtures/heavy-reference.sh`, `tests/test_release.py` |
+
+### Upgrading from 0.14.57
+
+Nothing to change. A repo that copies `bin/heavy` may now set `HEAVY_POLL=0.5`. Once scripts/test-all.py (its own PR) is on main, its goal-kit step passes `--jobs`.
+
 ## 0.14.57
 
 R0 is text and docs only: `check-pr.py` refuses an R0 claim when a changed file is not matched by the repo's `not_code` patterns and not under `plans_dir`.

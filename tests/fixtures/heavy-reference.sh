@@ -68,7 +68,7 @@ while [ -z "$L" ]; do
   fi
   [ -n "$L" ] && break
   [ -z "$said" ] && { echo "heavy: waiting, place $((pos + 1)) in the queue; heavy status shows who holds the slots" >&2; said=1; }
-  sleep 10
+  sleep "${HEAVY_POLL:-10}"  # the tests set HEAVY_POLL; the reference waits 10 s without it
 done
 rm -f "$ticket"
 # Run the check as a child and wait for it: bash runs a trap only between commands, and wait can be interrupted.

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for bin/heavy. Each test has its own HEAVY_LOCK in a temp folder and HEAVY_POLL=1; jobs are `sleep`, never CPU work.
+"""Tests for bin/heavy. Each test has its own HEAVY_LOCK in a temp folder and HEAVY_POLL=0.2; jobs are `sleep`, never CPU work.
 HEAVY_BIN names the script under test (default: bin/heavy of this repo), so a mutated copy can be run against the suite.
 Run: python3 tests/test_heavy.py"""
 import os
@@ -18,6 +18,9 @@ HEAVY = os.environ.get("HEAVY_BIN") or str(HERE.parent / "bin" / "heavy")
 REFERENCE = str(HERE / "fixtures" / "heavy-reference.sh")
 DEAD = "2147483646"  # a pid no machine has
 CEILING = int(os.environ.get("HEAVY_TEST_CEILING", "120"))  # how long a wait may take on a loaded machine; a mutation run shortens it
+
+
+POLL = "0.2"  # HEAVY_POLL of every waiter here, in seconds (it was 1)
 
 
 class HeavyTest(unittest.TestCase):
@@ -77,7 +80,7 @@ class HeavyTest(unittest.TestCase):
 
     def env(self, **extra):
         e = {k: v for k, v in os.environ.items() if not k.startswith("HEAVY_")}
-        e.update(HEAVY_LOCK=self.lock, HEAVY_POLL="1")
+        e.update(HEAVY_LOCK=self.lock, HEAVY_POLL=POLL)
         e.update(extra)
         return e
 
@@ -104,8 +107,9 @@ class HeavyTest(unittest.TestCase):
         return self.owned(n) and f" {p.pid} " not in self.held(n).read_text().split("\n")[0]
 
     def dwell(self, polls=3):
-        # A "still waiting" assertion has no event to wait for: let the waiter go round its poll loop a few times (HEAVY_POLL=1).
-        time.sleep(polls)
+        # A "still waiting" assertion has no event to wait for: let the waiter go round its poll loop a few times. Two and a
+        # half poll periods of wall time per poll asked for, so a loaded machine still gets the waiter round that many times.
+        time.sleep(polls * float(POLL) * 2.5)
 
     def held(self, n=1):
         return Path(self.lock if n == 1 else f"{self.lock}.{n}") / "owner"
@@ -135,6 +139,25 @@ class HeavyTest(unittest.TestCase):
         self.assertTrue(mark.exists())
         self.assertEqual(c.stderr.read().count("waiting, place 1 in the queue"), 1)  # said once
         self.assertEqual(self.queue(), [])
+
+    def test_poll_is_seconds_a_decimal_is_fine_and_a_bad_value_is_10(self):
+        bindir = self.dir / "fakesleep"
+        bindir.mkdir()
+        (bindir / "sleep").write_text('#!/bin/sh\necho "$@" >> "$GATE_DIR/asked"\nexec /bin/sleep 30\n')
+        (bindir / "sleep").chmod(0o755)
+        Path(self.lock).mkdir()
+        self.held().write_text(f"old {os.getpid()} 2020-01-01T00:00:00Z x\n")  # held by a live pid: the waiter polls
+        for value, want in (("0.2", "0.2"), ("3", "3"), ("0", "10"), ("0.0", "10"), ("abc", "10"), ("1.", "10"), ("-1", "10")):
+            with self.subTest(poll=value):
+                asked = self.dir / "asked"
+                asked.write_text("")
+                env = self.env(HEAVY_SLOTS="1", HEAVY_POLL=value, GATE_DIR=str(self.dir))
+                env["PATH"] = f"{bindir}:{env['PATH']}"
+                p = self.start("w", "true", env=env)
+                self.until(lambda: asked.read_text().strip() != "")
+                p.send_signal(signal.SIGTERM)
+                p.wait(timeout=CEILING)
+                self.assertEqual(asked.read_text().split()[0], want)
 
     def test_dead_pid_slot_is_taken_over(self):
         Path(self.lock).mkdir()
@@ -584,7 +607,7 @@ class HeavyTest(unittest.TestCase):
         env["PATH"] = f"{bindir}:{env['PATH']}"
         w = self.start("w", "true", env=env)
         self.until(lambda: len(self.queue()) == 1)
-        self.dwell(1)  # past the ticket, into the sleep
+        time.sleep(1)  # past the ticket, into the sleep (a poll of 30 s here, so not dwell)
         t = time.time()
         w.send_signal(signal.SIGINT)
         self.assertEqual(w.wait(timeout=CEILING), 130)

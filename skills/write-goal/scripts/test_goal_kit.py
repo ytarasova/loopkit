@@ -8,12 +8,14 @@ evidence and a signal, and fails one missing either, with a link alone, with a l
 changes and no screenshot.
 """
 
+import concurrent.futures
 import contextlib
 import datetime
 import glob
 import importlib.util
 import io
 import json
+import multiprocessing
 import os
 import re
 import shutil
@@ -2620,10 +2622,13 @@ def quarantine_gate(names: list, root: str | None = None, today: datetime.date |
     return held
 
 
-def main() -> None:
-    held = quarantine_gate([t.__name__ for t in TESTS])  # first, in the machine's zone like the CLI, before anything can fail
+def set_zone() -> None:
     os.environ["TZ"] = "America/New_York"  # the owner's zone, wherever the suite runs: a UTC runner is a UTC owner
     __import__("time").tzset()
+
+
+def kit_flow_test() -> None:
+    """The long walk: the templates, then new-goal, check-goal, progress and check-pr through one scaffolded goal."""
     templates_test()
     with tempfile.TemporaryDirectory() as repo:
         subprocess.run(["git", "init", "-q", repo], check=True)
@@ -3345,13 +3350,48 @@ def main() -> None:
                         text = f.read()
                     for word in (w for w in me if len(w) > 2):
                         assert not re.search(rf"\b{re.escape(word)}\b", text, re.I), f"{name} names the kit's user ({word})"
-    for t in TESTS:
+
+
+def run_one(name: str) -> tuple:
+    """A test by name, in a pool worker: (name, what it printed, the traceback if it failed). Each worker is a fresh
+    process in the owner's zone, and a test makes its own temp folders, so the tests share nothing but the kit's files."""
+    out = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(out):
+            globals()[name]()
+    except BaseException:  # a failed assert is reported with the rest, not allowed to hide them
+        return name, out.getvalue(), __import__("traceback").format_exc()
+    return name, out.getvalue(), None
+
+
+def main(jobs: int = 1) -> None:
+    """Every test, one after the other; with jobs > 1 over a pool of that many fresh processes (spawn, so it is the same on
+    macOS and Linux). A failure in the pool is printed whole with the others and ends the run; `goal kit ok` is last."""
+    tests = (kit_flow_test, *TESTS)
+    held = quarantine_gate([t.__name__ for t in tests])  # first, in the machine's zone like the CLI, before anything can fail
+    set_zone()
+    todo = []
+    for t in tests:
         if t.__name__ in held:
             print(f"quarantined: {t.__name__} ({held[t.__name__][0]}, until {held[t.__name__][1]})")
-            continue
-        t()
+        else:
+            todo.append(t)
+    if jobs <= 1:
+        for t in todo:
+            t()
+    else:
+        failed = []
+        with concurrent.futures.ProcessPoolExecutor(min(jobs, len(todo)), multiprocessing.get_context("spawn"), initializer=set_zone) as pool:
+            for future in [pool.submit(run_one, t.__name__) for t in todo]:  # printed in the suite's order
+                name, out, error = future.result()
+                print(out, end="")
+                if error:
+                    failed.append(name)
+                    print(f"FAILED {name}\n{error}")
+        if failed:
+            sys.exit(f"goal kit: {len(failed)} failed: {', '.join(failed)}")
     print("goal kit ok")
 
 
 if __name__ == "__main__":
-    main()
+    main(int(sys.argv[sys.argv.index("--jobs") + 1]) if "--jobs" in sys.argv else 1)
