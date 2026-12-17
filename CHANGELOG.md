@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.14.15
+## 0.14.16
 
 `check-pr.py`'s screenshot count was slow on long PR bodies, since 0.14.5. Two causes in `images()`, both fixed. No goal or PR verdict changes: a body counts the same images as before, only faster.
 
@@ -10,9 +10,21 @@
 | `images()` reads the text once: one `IMAGE.finditer` collects each image and the text between images, where the bare-URL scan runs. Before, the bounded image pattern ran twice, which made main's image speed test fail on slow runners | `skills/write-goal/scripts/check-pr.py` |
 | The speed test gains `'https://' * 125_000` and `'https://a.png ' * 70_000` (3 s limit unchanged); new asserts keep two URLs joined by a comma counted as two, and `X.jpg:large`, `a.png!thumb`, `a.png;v=1`, `HTTPS://...` counted | `skills/write-goal/scripts/test_goal_kit.py` |
 
-### Upgrading from 0.14.14
+### Upgrading from 0.14.15
 
 A repo with its own copy of the kit (ade, bd, and any copy from 0.14.5 on) copies `skills/write-goal/scripts/check-pr.py`, or ports its `PICTURE_URL`, `HTTPS` and `images()`. Nothing else changes.
+
+## 0.14.15
+
+Report lines (levels piece P2). The report checks hold goals on `Kit: 0.14.15` or later; a goal on an earlier Kit prints exactly what it printed before.
+
+| Change | Where |
+| --- | --- |
+| The progress file has `## Reports` after `## Owner corrections`: one stamped line per report to the parent (`blocker`, `decision`, `finish`, `live`, `signal`; merge as `merged: #<n>`, or `none: <reason>` on live and signal). `progress.py report <kind> [<n>] [--none "<reason>"] "<text>"` writes it, makes the section if the file has none, and refuses an unknown kind, a missing or non-numeric number, `--none` elsewhere or with a blank reason, and a multi-line text. A Reports stamp over 5 minutes ahead of the clock fails `check-goal.py` (Kit 0.14.15 and later; `report` itself works on any goal). A blank report text is refused. | `progress.md`, `progress.py`, `check-goal.py`, `check-pr.py`, SKILL.md |
+
+### Upgrading from 0.14.14
+
+Nothing to copy. A goal on `Kit: 0.14.15` or later gets the Reports stamp check; to adopt it on a running goal, raise its master plan's `Kit:` line.
 
 ## 0.14.14
 
@@ -138,7 +150,8 @@ Repo skills win: a hook in the plugin (until now skills only). In a repo that ha
 ### Upgrading
 
 Update the loopkit plugin on each machine (`/plugin update loopkit@loopkit`, then restart the session): the hook loads with it, on by default. A repo that copied a loopkit skill into its own `.claude/skills/` now gets its copy; to keep running `loopkit:<name>` there, set the plugin option `repoSkillsWin` to false, or start the session with `LOOPKIT_REPO_SKILLS_WIN=0`.
->## 0.14.7
+
+## 0.14.7
 
 The agent levels on the 0.14 kit, as skills. No check changes: goals on any Kit print what they printed under 0.14.6.
 
