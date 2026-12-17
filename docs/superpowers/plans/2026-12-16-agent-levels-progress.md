@@ -32,6 +32,13 @@ Follow-ups:
 - **F9:** delete the gate's letters-only prefix and dash-run code; they are equivalent to the substring scan.
 
 Rules added:
+- **Full suites under the kit lock** (chief-of-agents, 2026-12-17 ~10:00 UTC):
+  - loopkit's full `test_goal_kit.py` runs only as `HEAVY_LOCK=~/.local/state/kit-heavy.lock heavy <session> python3 skills/write-goal/scripts/test_goal_kit.py`. It has 2 slots, separate from Ark's 3.
+  - The builder runs it once per change.
+  - A reviewer, or a signal check, reads the builder's pasted result or CI, and reruns only to check a claim it doubts.
+  - Single tests while iterating need no lock.
+  - At most one full suite per session at a time.
+  - This goes in every builder and reviewer brief.
 - **Merges are squash only** (the parent, 08:15 UTC): `gh pr merge <n> --squash --match-head-commit <sha>`, never `--merge` or `--rebase`. After each merge, `git log -1 --format=%ae%n%ce origin/main` must show only noreply addresses. Then `release/0.14` is fast-forwarded to the squash commit as before. Pushed branches are not rebuilt. #70's merge commit brought two work-email commits onto main; that is on the owner's list. P2's merge-method hold is answered: squash.
 - The repo's local git email is the GitHub noreply address; never override it.
 - Before each push, `git log origin/main..HEAD --format=%ae%n%ce | sort -u` shows only the noreply address (or `fixture@example.invalid`). Amend an unpushed commit, never a pushed one.
