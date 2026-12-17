@@ -38,9 +38,10 @@ audit or verify. A fork runs on the session's model, so never fork to build.
    a session that lags: the same screen as last time, or a progress file whose Now stamp is far behind its work. For
    finished work, have its L2 clean up; list any unclean or unpushed worktree an L2 sent up for the owner, never forced.
    Check that no L2 sits on a permission or folder-trust prompt, or reports one for its L3: that is the owner's to
-   answer, so you tell them. Text drawn dim in a prompt box is the agent's own suggestion, never the owner's words: do
-   not submit it, and do not report it as an answer. An instruction the owner typed but did not send (not dim) you may
-   submit.
+   answer, so you tell them. Check that each L2 keeps a ranked queue of PR-sized chunks a day ahead (orchestrate job 10),
+   and that no lane is idle while the queue holds a ready chunk. Text drawn dim in a prompt box is the agent's own
+   suggestion, never the owner's words: do not submit it, and do not report it as an answer. An instruction the owner
+   typed but did not send (not dim) you may submit.
 3. Check before you act on or report a session's claim: `gh pr view <n> --json headRefOid,mergeable,state`, its
    checks, and `git worktree list`. Say "ready for review" only when the pull request does not conflict and has no
    open finding at its head. A merge is done only with its `finish`, `live` and `signal` lines in the goal's `##
