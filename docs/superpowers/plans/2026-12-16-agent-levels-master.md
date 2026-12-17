@@ -246,4 +246,9 @@ a merge it reported has no go-live or signal reading.
   even when the refused session is not the focused item's (a claimed `LOOPKIT_SESSION`), where following it would move
   the focused item; give the hint only when the refused session is the focused item's. And CHANGELOG: since 0.15.2,
   items made with no `--session` in one tmux session share that session's page. Ruling 2026-12-17 (this session): not
-  blocking, no claim it opens; build on sonnet with plan 3's remaining items.
+  blocking, no claim it opens; build on sonnet with plan 3's remaining items. F1 and F2: built in PR #55 (0.15.3).
+- F3 (the page hook, from the second review of PR #55, nits): the hook misses `loopkit --iter 1.2 iter close`,
+  `loopkit --why x iter close` (flags before the command), `bunx loopkit ...`, `env ...`/`timeout ...` in front and
+  `bash -c '...'`: skip the values of flags that take one, accept `bunx loopkit`. The cached pages port runs through
+  the latest call's `$`. Ruling 2026-12-17 (this session): not blocking; each is a miss, never a false refusal, and the
+  core refuses at the command. Open for a later goal.
