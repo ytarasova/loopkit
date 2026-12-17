@@ -66,6 +66,33 @@ top-level issue (the master plan's `Issue:` line), task = a sub-issue, subtasks 
 of their own; the write goes through the chief of staff, who is handed the sub-issue with its checklist. From `Kit: 0.14.6`
 `check-goal.py` fails a step with no estimate, one over 4h, a plan over 16h, and finished pieces left unshipped; it warns over 1h.
 
+## Risk levels and run rules
+
+Each step says `Risk: R<n> because <reason>`, and so does its PR body. From the risk kit (`RISK_STEPS` in `check-pr.py`)
+`check-goal.py` fails an open step with no level, a level other than R0 to R2, or no reason. The reason sits on the same
+line as `Risk: R<n> because`; a reason on the next line, or a next field (`Lands: main`) in its place, is refused.
+
+`risk_r2` and `risk_r2_diff` are lists in the repo's `.claude/loopkit.json`: `risk_r2` holds fnmatch globs over the
+changed paths, `risk_r2_diff` regexes over every line of each `git diff -W` hunk. `check-pr.py` reads them to refuse
+R0 and R1 on a change they match. "The full evidence" below is what **Every changeset is done only with its complete
+evidence** (in The lifecycle, below) and **Mutation, on every changeset with logic** require.
+
+- **R0**: small, outside every `risk_r2` path and `risk_r2_diff` pattern, at most 50 changed lines. One review line; no
+  mutation result.
+- **R1**: the full evidence; `mutation: not-applicable, <why>` is accepted where there is no logic.
+- **R2**: a path or pattern in `risk_r2` / `risk_r2_diff`, and guards, locks, privacy, auth and design. The full
+  evidence, never loosened; reviewed on opus or fable.
+
+The run rules:
+
+- At most 2 review rounds per PR. Then the reviewer splits blockers from follow-ups, follow-ups become issues, and the
+  orchestrator (L2) decides what blocks.
+- One lock trip per change: targeted tests under the lock while building, the full suite once (the builder, or CI);
+  reviewers read the results and do not rerun them.
+- No stacking: PRs that need nothing from each other go straight off main.
+- Opus or fable only for R2 and design; the rest runs on sonnet or haiku.
+- The L2 may raise a step's level, never lower it. The owner sets any depth.
+
 ## The lifecycle
 
 Done means the work's user can do it in the product, unaided, and the owner
@@ -253,8 +280,8 @@ two steps, and never takes a subagent's word for a step it can rerun.
 | 7 | UX review, for a UI use case: walked as a first-time user from the entry point; started with step 6 | UX reviewer | passes; fixes join the batch |
 | 8 | Owner read: what would the owner object to here? (`owner-reader.md`); started with step 6 | owner's reader, a fresh context | no object; an ask is under Waiting on, holding only the work that depends on it |
 | 9 | Review lines written into the evidence file, beside the Owner read's | reviewer | `check-pr.py <file>` prints ok |
-| 10 | Verify: rerun the assurance and `check-pr.py` on the file, read the diff, and compare the rung it lands on with the plan's `Lands:` | orchestrator | its own run agrees with the file, and the rung is the plan's or a ruling's |
-| 11 | Land: as soon as its evidence is in (never batched, never held for the goal), a rung 1 step opens its PR to main when its sequence passes, its body the evidence file, and lands it as Granted names; a step of a set or a plan PR joins its unit's branch. Once the step's work is merged (its PR, or into its unit's branch), its worktree is removed with `ade rm` (`git worktree remove` without ade), never forced; kept are only the session's own worktree, the state branch's, and those of open PRs and live work. The owner, seeing finished sessions left open: "are you closing/removing all these completed sessions? I still see plenty of pending" | orchestrator | the PR is open (merged when Granted) and `check-pr.py <PR>` ok; a merged step's worktree is gone (`git worktree list`) |
+| 10 | Verify: rerun the assurance and `check-pr.py` on the file, read the diff, and compare the landing it uses with the plan's `Lands:` | orchestrator | its own run agrees with the file, and the landing is the plan's or a ruling's |
+| 11 | Land: as soon as its evidence is in (never batched, never held for the goal), a landing 1 step opens its PR to main when its sequence passes, its body the evidence file, and lands it as Granted names; a step of a set or a plan PR joins its unit's branch. Once the step's work is merged (its PR, or into its unit's branch), its worktree is removed with `ade rm` (`git worktree remove` without ade), never forced; kept are only the session's own worktree, the state branch's, and those of open PRs and live work. The owner, seeing finished sessions left open: "are you closing/removing all these completed sessions? I still see plenty of pending" | orchestrator | the PR is open (merged when Granted) and `check-pr.py <PR>` ok; a merged step's worktree is gone (`git worktree list`) |
 | 12 | Close: once the step is live, its deployed sha and its signal read over its window are written to its evidence file (`Live: <sha>`, `Signal reading: <reading>`), the progress file and the tracking page; tick the step with its file and `landed:` | orchestrator | `check-pr.py <file> --closed` and `check-goal.py <slug>` ok. A step waiting on its signal does not hold the next step |
 
 At a unit's end (a merge set, or a plan PR), the same shape over the unit: the
@@ -443,7 +470,7 @@ with the screens in its scratchpad has shown nothing.
 **At the end**, in order:
 
 1. The last gate read, `check-pr.py` passing on every PR, `check-goal.py` ok,
-   and each step's landed rung compared with the plan's `Lands:` (a different
+   and each step's landing compared with the plan's `Lands:` (a different
    one has its ruling).
 2. Every ask met, or dropped by the owner by name and date.
 3. Clean up: the run's worktrees, merged branches, containers and processes
@@ -473,18 +500,18 @@ with the screens in its scratchpad has shown nothing.
 
 **The delivery ladder.** Each step lands as the smallest unit main can hold.
 The owner: "a lot of small merge commits when possible, then fall back to
-merge sets in GitHub, and if that is not possible, then one big PR". Rung 1,
+merge sets in GitHub, and if that is not possible, then one big PR". Landing 1,
 the default: the step's own PR to main, opened when its sequence passes.
-Rung 2: a merge set, steps landed together because none can sit on main
-alone. Rung 3: one plan PR. A set or a plan PR carries its reason in the
+Landing 2: a merge set, steps landed together because none can sit on main
+alone. Landing 3: one plan PR. A set or a plan PR carries its reason in the
 master plan's `Lands:` line. "Each merge follows loopkit": every PR, whatever
-its rung, carries its evidence, its signal, its go-live (`Live:`) and its
+its landing, carries its evidence, its signal, its go-live (`Live:`) and its
 signal's reading (`Signal reading:`). A step moves down the ladder (to a
-bigger unit) by a ruling, never up; step 10 and At the end compare the rung it
-landed on with the plan's `Lands:`.
+bigger unit) by a ruling, never up; step 10 and At the end compare the landing it
+used with the plan's `Lands:`.
 
 **Landing a set or a plan PR**, when the intent's Grants name merging or the
-owner says to (a rung 1 PR is merged by the grant's own command):
+owner says to (a landing 1 PR is merged by the grant's own command):
 `python3 <base>/scripts/land-stack.py <bottom PR> ... <top PR>` prints what
 it would do; `--run` lands the lowest open PR and stops. It lands only a PR
 from this repo, based on main and holding it, with its checks complete and
@@ -581,7 +608,7 @@ an ask back to intake. Work goes back to the level that caused the failure,
 no further; the level above decides, and logs one ruling: what failed, where
 it went, what it invalidated, what changed. A step only moves down the
 delivery ladder (to a bigger unit), by a ruling naming "Plan N step M", never
-up; `check-goal.py` fails a landed rung above the plan's, and a different one
+up; `check-goal.py` fails a landing above the plan's, and a different one
 with no such ruling. Each return changes something
 (the check, the split, the model, or the reading of the ask). A second return
 for the same cause goes one level higher. At the top, the piece is parked:
@@ -611,7 +638,7 @@ Every time in it is stamped by `scripts/progress.py`, never typed.
   last task included, each with what it waits on and its time left.
 - **Steps:** one checkbox per plan step and one per gate (`- [ ] G1 ...`).
   Each plan's steps are written here before its first step runs. Tick a step
-  with the rung it landed on (`landed: main`, `landed: set <name>` or `landed:
+  with the landing it used (`landed: main`, `landed: set <name>` or `landed:
   plan PR`) and its evidence file in parentheses,
   `(<plans_dir>/<date>-<slug>-evidence/<N>.<M>.md)`, which carries its `Live:`
   sha and `Signal reading:`; a gate with the number it read and its commit.
@@ -685,7 +712,7 @@ By hand:
 | A human step is not listed | The run waits on it forever, or works around it. |
 | A failing check is answered in words (a caption, "a false alarm", "passes alone") | The fault ships under a description of it; retake, fix, or file it. |
 | One PR for the whole goal | Review cannot keep up, and one bad plan holds back every good one. |
-| A set or a plan PR with no reason | The default was rung 1; without a reason nobody can tell a real constraint from convenience. |
+| A set or a plan PR with no reason | The default was landing 1; without a reason nobody can tell a real constraint from convenience. |
 | A step ticked at merge, before it is live and its signal read | It is called done on a deploy nobody checked. |
 | Implementers share a checkout | Their edits and test runs collide; one worktree each. |
 | The implementer reviews its own change | It reads the diff for what it meant; the blind spot passes. |

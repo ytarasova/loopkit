@@ -38,9 +38,11 @@ def fill(m: re.Match) -> str:
         return "Opus 5.5"
     if "parent issue" in hint:
         return "ABC-57: Parent issue"
+    if "R0, R1 or R2" in hint:
+        return "R1"
     if "1h or less" in hint:
         return "1h"
-    if "haiku, sonnet or opus" in hint:
+    if "haiku, sonnet, opus or fable" in hint:
         return "sonnet, a specified function"
     if "gates that must hold" in hint:
         return "G1"
@@ -848,17 +850,17 @@ def ladder_lands_test() -> None:
 
 
 def ladder_landed_test() -> None:
-    """C3: a ticked step names the rung it landed on; it never lands higher than planned, and lower only by a ruling."""
+    """C3: a ticked step names the landing it used; it never lands higher than planned, and lower only by a ruling."""
     with tempfile.TemporaryDirectory() as tmp:
         repo, texts, check, tick = goal_fixture(tmp)
         m = texts["master"]
         ruled = lambda text, landed, master: tick(landed, master=master, ruling=text)
         assert tick("main").strip().endswith("ok"), tick("main")
-        assert "names no landed rung" in tick(""), tick("")
+        assert "names no landing" in tick(""), tick("")
         for bad in ("elsewhere", "set", "stack"):
-            assert "names no landed rung" in tick(bad), bad
+            assert "names no landing" in tick(bad), bad
         for good_ in ("main", "set shared-schema", "plan PR"):
-            assert "names no landed rung" not in tick(good_), good_
+            assert "names no landing" not in tick(good_), good_
         planned_set = m.replace("Lands: main.", "Lands: set s1: one migration.")
         up = tick("main", master=planned_set)
         assert "up the ladder" in up and "Plan 1 step 1" in up, up
@@ -887,7 +889,7 @@ def sized(tmp: str, ests: list[str], kit: str = "0.14.6", ready: tuple = (), shi
     `twice` copies the plan as Plan 2."""
     repo, texts, check, tick = goal_fixture(tmp)
     base = f"{repo}/docs/plans/2026-01-01-t"
-    step = "1. filled Proves UC1. Model: sonnet, a specified function. Estimate: 1h. Lands: main."
+    step = "1. filled Proves UC1. Model: sonnet, a specified function. Estimate: 1h. Risk: R1 because filled. Lands: main."
     master = re.sub(r"Kit: [\d.]+\.", f"Kit: {kit}.", texts["master"], count=1)
     assert step in master, master
     master = master.replace(step, "\n".join(
@@ -921,6 +923,32 @@ def lands_1a_test() -> None:
         assert "has no landing" not in check(master=kit(gated, " Lands: main."))
         assert "step 1a has no landing" not in check(master=kit(".".join(map(str, cpr.CLOSE)), ""))  # the kit before it
         assert check(master=kit("0.14.22", "")) == check(master=kit("0.14.22", " Lands: main.")), "an older kit's output is unchanged"
+
+
+def risk_test() -> None:
+    """From the risk kit, each open step carries `Risk: R0|R1|R2 because <reason>`; a ticked step and an older kit are not held to it."""
+    cpr = importlib.import_module("check-pr")
+    gated = ".".join(map(str, cpr.RISK_STEPS))
+    older = "0.14.28"
+    assert tuple(map(int, older.split("."))) < cpr.RISK_STEPS, "the older-kit fixture must sit below the gate"
+    with tempfile.TemporaryDirectory() as tmp:
+        repo, texts, check, tick = goal_fixture(tmp)
+        m = texts["master"]
+        step = "Estimate: 1h. Risk: R1 because filled. Lands: main."
+        assert step in m, m
+        kit = lambda v, risk: re.sub(r"Kit: [\d.]+\.", f"Kit: {v}.", m.replace(step, f"Estimate: 1h.{risk} Lands: main.", 1), count=1)
+        assert '"Plan 1:' in check(master=kit(gated, "")) and "step 1 has no risk" in check(master=kit(gated, ""))
+        assert 'has risk level "R3"' in check(master=kit(gated, " Risk: R3 because x."))
+        assert "step 1 has no reason for R1" in check(master=kit(gated, " Risk: R1."))
+        assert "Risk" not in check(master=kit(gated, " Risk: R1 because a small change to one helper."))
+        assert "Risk" not in check(master=kit(gated, " Risk: R0 because docs only."))
+        assert "no reason for R1" in check(master=kit(gated, " Risk: R1 because Lands: main."))  # the next field is not a reason
+        assert "no reason for R1" in check(master=kit(gated, " Risk: R1 because\n   a reason on the next line."))
+        assert "Risk" not in check(master=kit(gated, " **Risk:** R1 because x."))
+        assert "Risk" not in check(master=kit(gated, " Risk: `R1` because x."))
+        assert "no risk" not in check(master=kit(older, "")) and check(master=kit(older, "")) == check(master=kit(older, " Risk: R3."))
+        done = texts["progress"].replace("- [ ] Plan 1 step 1: filled", "- [X] Plan 1 step 1: filled, landed: main (x.md)")
+        assert "step 1 has no risk" not in check(master=kit(gated, ""), progress=done), "a ticked step is not checked"
 
 
 def step_model_1a_test() -> None:
@@ -2833,7 +2861,7 @@ def main() -> None:
     land_stack_test()
     for t in (risk_pr_test, copy_without_plugin_test, cli_test, git_facts_test, git_fact_reset_test, ladder_goal_test,ladder_lands_test, ladder_landed_test, closed_test, runs_test, opus_build_test, issue_test, file_edit_test,
               goal_size_test, goal_warn_test, runner_plumbing_test, closed_markdown_test, test_run_anchor_test, opus_whole_line_test, issue_github_test,
-              template_rules_test, parse_and_warning_test, estimates_test, plan_total_test, shipping_test, gate_test, levels_test, new_goal_levels_test, reports_test, close_test, plan_eta_test, lands_1a_test, step_model_1a_test, step_block_1a_test, page_test, page_check_test, person_words_test):
+              template_rules_test, parse_and_warning_test, estimates_test, plan_total_test, shipping_test, gate_test, levels_test, new_goal_levels_test, reports_test, close_test, plan_eta_test, lands_1a_test, risk_test, step_model_1a_test, step_block_1a_test, page_test, page_check_test, person_words_test):
         t()
     print("goal kit ok")
 
