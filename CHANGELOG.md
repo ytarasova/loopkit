@@ -1,6 +1,18 @@
 # Changelog
 
-## 0.14.54
+## Unreleased
+
+The risk list in this repo's `.claude/loopkit.json` names what is really risky: the release, merge and quarantine scripts are R2, and the privacy test is not.
+
+| Change | Where |
+| --- | --- |
+| `risk_r2` adds `scripts/release.py`, `skills/write-goal/scripts/land-stack.py` and `skills/write-goal/scripts/quarantine.py`: they push to main, merge PRs and decide which tests are skipped. | `.claude/loopkit.json` |
+| `risk_r2` lists `.github/privacy/check.py` and `.github/privacy/patterns.txt` by name in place of `.github/privacy/*`, so `test_check.py` is no longer R2. `hooks/*` stays, so `hooks/hive.test.ts` is still R2: the matcher is an fnmatch glob with no exclusion, and a hook added later must be R2 too. | `.claude/loopkit.json` |
+| A test that the three scripts are R2 and the privacy test is not, read from this repo's own settings. | `skills/write-goal/scripts/test_goal_kit.py` |
+
+### Upgrading from 0.14.54
+
+Nothing to do. This only changes which of this repo's own files need an R2 review; a repo that adopted the kit sets its own `risk_r2` list.
 
 The Bash guards (heavy guard, shell guard, page gate) share one command reader in `hooks/heavy_guard.py`; it now sees commands that were hidden from it, and an unreadable one is refused at L2 and L3.
 

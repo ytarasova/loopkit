@@ -2556,7 +2556,24 @@ def quarantine_test() -> None:
         assert run_cli("quarantine.py", "list", cwd=repo).stdout == "flaky_test\n", "a malformed line is never in force"
 
 
-TESTS = (assurance_carry_test, land_stack_test, risk_pr_test, pr_body_ci_shape_test, copy_without_plugin_test, cli_test, git_facts_test, git_fact_reset_test, ladder_goal_test,ladder_lands_test, ladder_landed_test, closed_test, runs_test, opus_build_test, issue_test, file_edit_test,
+def risk_r2_list_test() -> None:
+    """loopkit's own risk_r2 list: the release, merge and quarantine scripts and the privacy check are R2; the privacy test is not."""
+    if not IN_PLUGIN:
+        print("skipped: risk_r2 is loopkit's own list")
+        return
+    cpr = importlib.import_module("check-pr")
+    with open(os.path.join(HERE, "..", "..", "..", ".claude", "loopkit.json")) as f:
+        cfg = {"risk_r2": [], "risk_r2_diff": [], **json.load(f)}
+
+    def r2(path: str) -> bool:
+        return bool(cpr.risk_problems("R1", ({path: 1}, []), cfg))
+    for path in ("scripts/release.py", "skills/write-goal/scripts/land-stack.py", "skills/write-goal/scripts/quarantine.py",
+                 ".github/privacy/check.py", ".github/privacy/patterns.txt"):
+        assert r2(path), f"{path} must be R2"
+    assert not r2(".github/privacy/test_check.py"), "the privacy test is not R2"
+
+
+TESTS = (assurance_carry_test, land_stack_test, risk_pr_test, risk_r2_list_test, pr_body_ci_shape_test, copy_without_plugin_test, cli_test, git_facts_test, git_fact_reset_test, ladder_goal_test,ladder_lands_test, ladder_landed_test, closed_test, runs_test, opus_build_test, issue_test, file_edit_test,
          goal_size_test, goal_warn_test, runner_plumbing_test, test_commands_setting_test, push_state_test, tracking_wording_test, closed_markdown_test, test_run_anchor_test, opus_whole_line_test, issue_github_test,
          template_rules_test, clause_map_test, parse_and_warning_test, estimates_test, plan_total_test, shipping_test, gate_test, levels_test, new_goal_levels_test, reports_test, close_test, plan_eta_test, lands_1a_test, risk_test, step_model_1a_test, step_block_1a_test, page_test, page_check_test, person_words_test, quarantine_test)
 
