@@ -207,3 +207,7 @@ loopkit work item (`levels-mod`, session kit-levels-mod, parent loopkit-orchestr
 - 2026-12-17 01:33 UTC: chief-of-agents' rules: the L0 is the tracker hand-off itself (guards.ts lets it through, tests
   kept); the L1's parent is the L0; an L3's parent may be the L1 (bd has no L2). Mod code assumes nothing about
   parents; PR #49's skills did (level table): fix and rebase dispatched (sonnet), re-review before its merge.
+- 2026-12-17 01:38 UTC: one editor per file: kit-agent-levels owns orchestrate's level table and README's levels
+  paragraph (its #58). #49 keeps main's text there and fixes the wording only in supervise and in orchestrate lines it
+  adds ("L1 reports to L0"; "L3: its L2, or the L1 in a repo with no L2"; "Only L0 reports to the owner directly.").
+  #49's rebase hit a real conflict in orchestrate (main's #52/#55); the builder merges both sides.
