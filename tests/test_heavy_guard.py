@@ -385,6 +385,16 @@ class Guard(unittest.TestCase):
         finally:
             self.write_checks(self.app_checks())
 
+    def test_cap_tokens_on_header_and_lines_are_ignored(self):  # heavy reads cap=<seconds>; the guard must not match it as a word
+        self.write_checks(f"[repo {self.app}] cap=600\nmake pre-queue  cap=3600\nnpm run lint\n")
+        try:
+            why = self.refused("make pre-queue")
+            self.assertIn("`make pre-queue` is on the heavy-check list", why)  # the text names the command, not the cap
+            self.refused("make pre-queue --bail")
+            self.refused("npm run lint")  # a line without a cap, under a header with one
+        finally:
+            self.write_checks(self.app_checks())
+
     # a lone version or help flag asks a question; it runs nothing heavy
     def test_lone_version_or_help_flag_allowed(self):
         for c in ("tsc --version", "tsc -v", "tsc --help", "tsc -h", "node /x/node_modules/.bin/tsc -v",

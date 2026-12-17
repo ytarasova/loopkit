@@ -92,7 +92,7 @@ sessions and worktrees. It is one bash file; the kit does not install it.
 
 ```
 heavy <who> <command...>   # run the command in a free slot, waiting first come, first served
-heavy status               # each slot and its holder, then the queue in order
+heavy status               # each slot and its holder, then the queue in order, then the last cap kill
 ```
 
 `<who>` is one word, no whitespace or control characters (name it after the worktree). The command's exit code is
@@ -140,11 +140,31 @@ The scoped checks list the heavy guard (see Hooks, below) reads, the file
 matched word by word. Blank lines and `#` lines are skipped; a line outside any section, or under a bad header, is ignored.
 
 ```
-[repo ~/Projects/example]
+[repo ~/Projects/example] cap=1200
 # a prefix matches a command that starts with those words
 npm run lint
-make pre-queue
+make pre-queue  cap=3600
 ```
+
+**Time caps.** There is no cap unless one is set, so a machine with no `cap=` anywhere behaves as before. A trailing
+`cap=<seconds>` on a `[repo <path>]` header is that repo's default; on a command line it overrides the header's for
+that command (`cap=0` there means none). `bin/heavy` finds the section the way the guard does, by path: the current
+folder is `<path>`, under `<path>/`, or under `<path>.worktrees/` (realpaths, `~` expanded). It then matches its command
+word by word against the section's lines, the longest match winning; a line ending in ` $` allows only options (words
+starting with `-`) after its words. The cap is the matching line's, else the section's, else none. `HEAVY_MAX_HOLD=<seconds>`
+overrides both for one run, and `HEAVY_MAX_HOLD=0` means none. The cap counts from when the check starts, not from the
+queue. Past it, heavy sends TERM to the check's own process group, KILL after `HEAVY_KILL_GRACE` seconds (default 10), frees the slot,
+exits 124 and prints `heavy: <who> stopped after <elapsed>s (cap <cap>s from <env|line|section>): <command>; slot freed`.
+`heavy status` ends with `last cap hit: <who> <start> stopped after <elapsed>s: <command>` when the log holds a cap kill.
+Limits of the bash matcher: plain words only (no quoting), no basename or wrapper reading (`env`, `nice`, `bash -c`), and
+macOS path case is compared as written. The guard ignores `cap=<n>` at the end of a header or a line.
+
+**The log.** Every job that got a slot appends one line to `<HEAVY_LOCK>.log` when it ends (a waiter stopped in the queue
+writes none): tab-separated `who`, start (UTC ISO, when the check started), elapsed seconds of the check, exit code (124 for a
+cap kill), the 1-minute load at the start (`/proc/loadavg`, or `sysctl vm.loadavg` on macOS; empty when neither answers),
+`cap-kill` or empty, and the command (tabs and newlines turned into spaces). It is one short `printf >>`, and an append
+under `PIPE_BUF` (4096 bytes on Linux, 512 on macOS) is atomic, so concurrent heavies do not interleave
+mid-line. The file only grows; trim it when you like.
 
 ## Hooks
 
