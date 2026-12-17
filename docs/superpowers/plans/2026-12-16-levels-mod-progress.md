@@ -28,7 +28,7 @@ loopkit work item (`levels-mod`, session kit-levels-mod, parent loopkit-orchestr
 
 ## In flight
 
-- PR #53 (step 2) review, Model: opus, 15m.
+- PR #53 (step 2) rebase on main, Model: sonnet, 15m; then a fresh review, Model: opus, 15m.
 - Step 3 guards, branch kit/levels-hooks, worktree loopkit.worktrees/kit/levels-hooks, Model: sonnet, 1h.
 
 ## Next
@@ -158,3 +158,9 @@ loopkit work item (`levels-mod`, session kit-levels-mod, parent loopkit-orchestr
 - 2026-12-17 00:53 UTC: PR #57 (0.15.4, haiku, 4201c4b) review CLEAN, CI green; merged 8d4ef84 at 00:51 UTC; tag
   v0.15.4 and release https://github.com/ytarasova/loopkit/releases/tag/v0.15.4. Signal: CI on main green 00:53 UTC; a
   sandbox install from GitHub gets 0.15.4 with `loopkit heavy`. kit-agent-levels told (it takes 0.15.5); parent told.
+- 2026-12-17 00:54 UTC: the #53 reviewer had sat since ~00:07 on an `rm` permission prompt (waiting on the owner):
+  stopped it; #53's rebase on main sent to its sonnet builder (no `rm` in briefs from now; temp files stay in the
+  scratchpad), then one fresh review of the rebased head. Correction from chief-of-agents: loopkit is not installed on
+  the owner's laptop yet (her install-once decision), so Ark keeps `~/.local/bin/heavy` and no session is told to
+  switch (my 00:44 line "Ark can move" is withdrawn). Step 7's guard accepts the script as well as `loopkit heavy`
+  (design 10, UC-M14 updated).

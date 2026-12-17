@@ -42,7 +42,7 @@ items, the core close gate for a merge with no go-live or signal reading.
 | UC-M11 | Each fire, skip and refusal is a JSON line (time, session, level, kind, what; never prompt text, emails or secrets); each subagent's model at its turn end is logged and noted on the focused item's usage. | mod |
 | UC-M12 | In a session with a level, main thread or subagent, `Bash` running `sed -i s/a/b/ f`, `cat > f <<EOF`, `echo x >> f`, `tee f`, or `python3 -c "open('f','w')"` is refused, naming Read/Edit/Write and quoting the owner; `bun test --reporter=junit --reporter-outfile=r.xml`, `bun build ... --outfile x`, `cmd 2>/dev/null`, `cmd 2>&1` and `git commit -F- <<EOF` pass. | mod |
 | UC-M13 | Two sessions run `loopkit heavy a <cmd>` and `loopkit heavy b <cmd>` with 2 slots: both run; a third `loopkit heavy c <cmd>` waits until one ends, then runs. A slot whose owner pid is dead is taken over. Killing a holder releases its slot. `loopkit heavy` exits with its command's code. `loopkit heavy status` lists each slot and its owner (`<who>:<worktree> <pid> <start> <command>`). | cli |
-| UC-M14 | In a repo whose settings name `make pre-queue` a heavy check, a session's Bash `make pre-queue` is refused, naming `loopkit heavy <who> make pre-queue`; `loopkit heavy <who> make pre-queue` passes. A repo with no heavy checks named is untouched. | mod |
+| UC-M14 | In a repo whose settings name `make pre-queue` a heavy check, a session's Bash `make pre-queue` is refused, naming `loopkit heavy <who> make pre-queue` and `heavy <who> make pre-queue`; both of those pass, as does `~/.local/bin/heavy <who> make pre-queue`. A repo with no heavy checks named is untouched. | mod |
 
 ## Design (opus, before the build)
 
@@ -103,8 +103,12 @@ The plan 3 design file is the base. Where this plan differs, this plan rules (ea
    place in the queue. Fix in both tools: a ticket whose epoch is older than the boot time (`sysctl kern.boottime`,
    `/proc/stat` btime) is dead.
    Release: `loopkit heavy` ships in 0.15.4 (plugin.json bump, own PR, tag v0.15.4 and the GitHub release). The mod's guard
-   (beside design 9): any session, `Bash` whose command runs a named check not under `loopkit heavy` is refused with
-   the command to use; a repo naming none is untouched. Ark reads it when it moves to main's line.
+   (beside design 9): any session, `Bash` whose command runs a named check under neither `loopkit heavy` nor the
+   reference script is refused, naming both forms; a repo naming none is untouched. Under the script means the part
+   starts with a program named `heavy` (bare `heavy`, or any path ending in `/heavy`, such as `~/.local/bin/heavy`)
+   followed by `<who>` and the check. Both share the same slots and queue, so either keeps the machine fair. loopkit is
+   not yet installed on the owner's laptop (her install-once decision), so Ark keeps the script: no session is told to
+   switch (chief-of-agents, 2026-12-17 00:54 UTC).
 
 ## Models
 
