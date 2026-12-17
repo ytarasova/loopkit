@@ -66,6 +66,26 @@ top-level issue (the master plan's `Issue:` line), task = a sub-issue, subtasks 
 of their own; the write goes through the chief of staff, who is handed the sub-issue with its checklist. From `Kit: 0.14.6`
 `check-goal.py` fails a step with no estimate, one over 4h, a plan over 16h, and finished pieces left unshipped; it warns over 1h.
 
+## Risk levels and run rules
+
+Each step says `Risk: R<n> because <reason>`, and so does its PR body. From the risk kit (`RISK` in `check-pr.py`)
+`check-goal.py` fails an open step with no level, a level other than R0 to R2, or no reason.
+
+- **R0**: small, outside every `risk_r2` path or pattern, at most 50 changed lines. One review line; no mutation result.
+- **R1**: the evidence as above; `mutation: not-applicable, <why>` is accepted where there is no logic.
+- **R2**: the paths and patterns in the repo's `risk_r2` / `risk_r2_diff` config, and guards, locks, privacy, auth and
+  design. The evidence as above, never loosened; reviewed on opus or fable.
+
+The run rules:
+
+- At most 2 review rounds per PR. Then the reviewer splits blockers from follow-ups, follow-ups become issues, and the
+  orchestrator (L2) decides what blocks.
+- One lock trip per change: targeted tests under the lock while building, the full suite once (the builder, or CI);
+  reviewers read the results and do not rerun them.
+- No stacking: PRs that need nothing from each other go straight off main.
+- Opus or fable only for R2 and design; the rest runs on sonnet or haiku.
+- The L2 may raise a step's level, never lower it. The owner sets any depth.
+
 ## The lifecycle
 
 Done means the work's user can do it in the product, unaided, and the owner

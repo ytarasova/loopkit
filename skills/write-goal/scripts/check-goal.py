@@ -56,6 +56,8 @@ Fails (exit 1) on what would break or mislead the run; warns on what a person sh
   levels      for a goal whose master plan says the levels release's "Kit:" or later: its header names "Level: L0|L1|L2|L3"
               and "Parent: <session>." (one token of letters, digits, ".", "_" and "-"); L1 to L3 need a parent, L0
               reports to the owner and says "Parent: none (L0 reports to the owner)."
+  risk        for a goal whose master plan says the risk release's "Kit:" or later: each unticked step carries
+              "Risk: R0|R1|R2 because <reason>"
   repo        .superpowers/ is git-ignored when it exists; on a branch other than main, no kit file
               (CONSTITUTION.md, .claude/, the lessons file) changes unless the master plan says it touches one
 Settings: .claude/loopkit.json (see the write-goal skill).
@@ -225,6 +227,7 @@ def check(goal: str, master: str, prog: str, cfg: dict, evidence: str = "") -> t
     close = check_pr.owner_rules(master, check_pr.CLOSE)  # and one started before the close check on those
     plan_eta = check_pr.owner_rules(master, check_pr.PLAN_ETA)  # and one started before plan ETAs on those
     lands_1a = check_pr.owner_rules(master, check_pr.LANDS_1A)  # and one started before the Lands check read 1a steps on those
+    risk = check_pr.owner_rules(master, check_pr.RISK)  # and one started before risk levels on those
     if master and not owner:
         warns.append('the master plan has no "Kit: <version>" line, so this goal started before kit 0.14: '
                      "the Owner read and the watch are not checked")
@@ -393,6 +396,18 @@ def check(goal: str, master: str, prog: str, cfg: dict, evidence: str = "") -> t
             if total > PLAN_MAX:
                 fails.append(f'"{head}" totals {hours(total)}, over a task\'s 2 days of build (16h): split it into more plans (tasks) before it starts. '
                              'The owner: "the item should not take more than 1-2d to build total"')
+        ticked = set(re.findall(r"^- \[x\] Plan (\d+) step (\d+[a-z]?)\b", sections(prog).get("Steps", ""), re.M | re.I))
+        for head, body in plans.items() if risk else ():  # each open step names its risk level and why
+            for m, line in plan_steps(body):
+                if (re.match(r"Plan (\d+)", head).group(1), m) in ticked:
+                    continue
+                got = re.search(r"\bRisk:\s*(\w*)(?:\s+because\s+(\S))?", line)
+                if not got:
+                    fails.append(f'"{head}" step {m} has no risk: add "Risk: R0|R1|R2 because <reason>" (write-goal, Risk levels).')
+                elif got.group(1) not in ("R0", "R1", "R2"):
+                    fails.append(f'"{head}" step {m} has risk level "{got.group(1)}": it is R0, R1 or R2.')
+                elif not got.group(2):
+                    fails.append(f'"{head}" step {m} has no reason for {got.group(1)}: "Risk: {got.group(1)} because <reason>".')
         if ladder and "tracker" in cfg and not re.search(r"^Issue: (?:[A-Z][A-Z0-9]{1,9}-|#)\d+\b[: \t]+\S", master, re.M):
             fails.append('master plan has no "Issue: ABC-12: <title>" line: the parent issue this goal tracks, with its title')
         claims = re.findall(PROVES, "\n".join(plans.values()))

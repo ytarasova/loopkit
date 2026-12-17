@@ -57,7 +57,7 @@ An unanswered decision stops the run. An answer longer than a row is a decision 
 
 **Steps**
 
-1. {{FILL: step, with the exact command}} Proves UC1. Model: {{FILL: haiku, sonnet or opus (opus only for design, review or diagnosis), and why}}. Estimate: {{FILL: 1h or less, at most 4h}}. Lands: main.
+1. {{FILL: step, with the exact command}} Proves UC1. Model: {{FILL: haiku, sonnet or opus (opus only for design, review or diagnosis), and why}}. Estimate: {{FILL: 1h or less, at most 4h}}. Risk: {{FILL: R0, R1 or R2}} because {{FILL: the reason}}. Lands: main.
 
 **Gates**
 
