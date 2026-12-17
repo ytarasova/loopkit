@@ -140,8 +140,9 @@ would accept it. Every rule below is a case of that.
 **Levels and reports.** A goal session is an L3 (L0 chief of staff, L1 chief of agents, L2 project orchestrator). Its
 master plan header names `Level:` and `Parent:`, the session it reports to: its L2, or the L1 in a repo with no L2. It
 reports to its parent with SendMessage, never by typing into its pane. Each report to the parent (blocker, decision, finish, live, signal) is one line under `## Reports` in the progress
-file, written by `progress.py report`, and sent to the parent with SendMessage. The `orchestrate` skill (L2) and
-the `supervise` skill (L1) hold the level table and each level's job.
+file, written by `progress.py report`, and sent to the parent with SendMessage (`hive_send <parent>` with the hive loaded). The `orchestrate` skill (L2) and
+the `supervise` skill (L1) hold the level table and each level's job. A ruling of the owner's that the parent routes to
+the session is taken by the one rule in the orchestrate skill's `hive-rule.md`.
 
 **While it runs**, the rules a long run drops first; `check-goal.py` fails the
 first three, and a progress file with no tracking link:
@@ -177,12 +178,12 @@ first three, and a progress file with no tracking link:
   main ahead of the run's steps, at its cause (an expected result named, never
   a count raised), under the same review, fix and stall rules as any step.
 - After a compaction, re-read the goal and progress files and this lifecycle.
-- Choices about people or their data are asked at intake (§VIII.4). One
+- Choices about people or their data are asked at intake (the constitution's rule that a choice about people or their data is the owner's). One
   found later takes the option that changes least for people (their data
   goes nowhere new, nothing is deleted, nothing new is shown), as a ruling
   under Waiting on for the owner to see; work does not stop for it, but a
   shipping run does not deploy that path until the owner has seen it.
-- Look before you ask (§VI.8); never stop to ask whether to continue.
+- Look before you ask (the constitution's look-before-you-ask rule); never stop to ask whether to continue.
 - A worker silent for 10 minutes (no commit, no file change, no process) is
   replaced ([`subagents.md`](subagents.md)). Keep the machine under about 80% load; when CI runners
   back up, group work into fewer PRs. `max_parallel` is a ceiling, not a quota.
@@ -303,15 +304,15 @@ no session or subagent starts a synthetic CPU burner or load generator; a
 timing or flaky reproduction runs as one job, under the repo's heavy-check lock
 if it has one, and the pressure comes from shrinking the budget inside the test.
 
-**A flaky test is quarantined, never silently skipped.** It is quarantined the same day it is found, with an owner and an
+**A flaky test is quarantined, never skipped without a word.** It is quarantined the same day it is found, with an owner and an
 issue; it is not required to be fixed that day. `quarantine.py add <test> --owner <who> --issue <ref> [--until YYYY-MM-DD]`
 writes one line to `.claude/loopkit/quarantine.txt` (owner, issue, the day added, the last day it is skipped: 7 days on by default).
 `quarantine.py list` prints the names in force for the repo's runner to skip; `quarantine.py check` exits 1 naming every entry
 past its until day and every malformed line, so a skip ends or gets fixed. The kit's own suite skips a listed test with a
 `quarantined:` line and fails on an expired or malformed entry; `quarantine.in_force()` gives a Python runner the same.
 
-**Every changeset is done only with its complete evidence** (constitution
-§II.4 to §II.7): a task merged to its plan branch, a fix, and each PR. Nothing is ticked,
+**Every changeset is done only with its complete evidence** (the constitution's
+rules on complete evidence, a named signal, review, and UI review): a task merged to its plan branch, a fix, and each PR. Nothing is ticked,
 merged up or opened without it. Four sections, checked by
 `python3 <base>/scripts/check-pr.py <PR number | evidence file>`, which CI
 also runs on every PR with the base branch's checker (adopt, step 8), so a body missing its evidence is a red
@@ -351,8 +352,8 @@ check that `land-stack.py` will not land:
   a fresh context: <result>`, `Security review: <result>`, `Constitution:
   <result>`; the self-review by a context that did not write the change.
 
-**Release notes and the user guide, on every deliverable** (constitution
-§II.9). A deliverable is what a person receives: each PR, and the goal's whole
+**Release notes and the user guide, on every deliverable** (the constitution's
+release notes and user guide rule). A deliverable is what a person receives: each PR, and the goal's whole
 in `evidence/goal.md`; a step's evidence file is a piece of one and needs
 neither. Two more sections, which `check-pr.py` checks on a PR, a body file
 and `goal.md`:
@@ -551,7 +552,7 @@ read each signal over its window, from the source it names, and write the
 reading under the PR and in its evidence file, with the sha that went live:
 the repo's go-live source (e.g. an authenticated health endpoint whose sha is checked
 for ancestry against the merge commit; a kit's go-live is its merge commit on the release branch). A Failure reading rolls back first, then is fixed
-(§III). When the run has ended by then, schedule the reading before it ends
+(the constitution's causes-not-symptoms rule). When the run has ended by then, schedule the reading before it ends
 (the `schedule` skill: one run at the end of the longest window).
 
 **Shipping in phases**, when the Grants say ship (`ends_at: production`, or
@@ -573,7 +574,7 @@ Time each gate as well. A gate that takes more than a few minutes names the
 quick check that predicts it, which workers run after every change; the slow
 gate then runs once per join (a plan's head, the top of the stack), not per
 step. A check that flips on the same code is broken: fix it, or file it and
-link the ticket in the evidence (§VI.7); it is never counted green.
+link the ticket in the evidence (the constitution's rule that verification passes or fails); it is never counted green.
 
 A gate with no baseline cannot fail, so the run can declare it met without
 doing anything. If a baseline cannot be read yet, the plan's first step reads
@@ -701,7 +702,7 @@ By hand:
 
 | Mistake | What happens |
 | --- | --- |
-| A subagent waited on, not watched | It stalls silently for an hour, and no message wakes it. |
+| A subagent waited on, not watched | It stalls without saying so for an hour, and no message wakes it. |
 | `check-goal.py` run only when a task merges | The live view lags, the progress file outgrows a resume and evidence goes missing for hours of loop or landing, unseen. |
 | The facts go into the goal | `/goal` refuses it, or the rules get cut to make room. |
 | Status goes into the goal or the master plan | The goal drifts from the run, and a resume cannot tell facts from state. |

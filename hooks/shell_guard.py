@@ -121,10 +121,14 @@ def shell_strings(text):
 def no_arith(text):
     """text with each `$(( ... ))` and `(( ... ))` arithmetic span replaced by X: its `>` compares, it writes nothing.
     A span counts only when it reads as arithmetic: no `;` or newline (but `for ((i=9; i>0; i--))` has them), and no two
-    words side by side (`echo x > f`; a `$( )` inside is masked first). At most 100 spans are tried: each costs a scan."""
-    out, i, tries = [], 0, 0
+    words side by side (`echo x > f`; a `$( )` inside is masked first). At most 100 spans are tried: each costs a scan.
+    Returns (text, exhausted): exhausted when the budget ran out with another span start still ahead, so a span was not
+    read; the caller must then treat the command as a write (fail closed), or a real `(( ... ))` after quoted decoys hides one."""
+    out, i, tries, exhausted = [], 0, 0, False
     while i < len(text):
         s = i + 1 if text.startswith("$((", i) else i if text.startswith("((", i) and (i == 0 or text[i - 1] in " \t\n;&|({") else None
+        if s is not None and tries >= 100:  # HUNK budget: a span start the budget cannot afford
+            exhausted = True
         if s is not None and tries < 100:
             tries += 1
             k = close(text, s + 2)  # the `)` that closes the inner paren; the outer one follows
@@ -138,14 +142,17 @@ def no_arith(text):
                 continue
         out.append(text[i])
         i += 1
-    return "".join(out)
+    return "".join(out), exhausted
 
 
 def redirects(cmd, depth=0):
     """Whether cmd has a `>` or `>>` into a file, outside quotes, comments, arithmetic and heredoc bodies; reads `$( )` and `bash -c` too."""
     if depth > MAX_DEPTH:  # too deep to read: judge() refuses it as "deep" when a level says so
         return False
-    text, bodies = extract(no_arith(prep(cmd)))
+    masked, exhausted = no_arith(prep(cmd))
+    if exhausted:
+        return True  # HUNK budget: fail closed, "too complex to read" counts as a write (a refusal at a level)
+    text, bodies = extract(masked)
     bare = re.sub(r"\d*>&(?:\d+|-)", " ", unquoted(QUOTED_DEV.sub("/dev/null", text)))
     for m in re.finditer(r"(?<![<>=-])>>?(&?)\|?\s*([^\s;&|)]*)", bare):  # the target ends at a pipe, `;`, `&` or `)`, which may start the next redirect
         target = m.group(2)
