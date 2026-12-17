@@ -21,6 +21,23 @@ You are the L1. You write no code and you run no goal yourself. Session names ar
 use the names the owner gave your sessions. The `orchestrate` skill is the L2's side of everything here. Should you ever
 run a goal, its master plan names `Level: L1` and `Parent: <the L0 session>`.
 
+## Messaging
+
+Agents message with ListAgents and SendMessage only. Never type into a pane (with ade: `ade send`, `tmux send-keys`): it
+collides with the owner's own typing. The exceptions are a slash command such as `/reload-plugins` and a target that is
+not a Claude session, and then only into an empty input with no dialog open. Find a session's address by matching its tmux
+pane id to the ListAgents row (with ade: `tmux -L ade display -t <name> -p '#{pane_id}'`); titles go stale, so never match
+on them. Look the address up again after any restart. Answer a message by sending to its `from` address. Issue-tracker
+filings and fixed-by reports go to the chief of staff with SendMessage, straight from the session that has them or through
+its L2; they do not pass through you (job 7). A subagent reports in its
+final report and messages no other session.
+
+With the hive loaded (the plugin's mod: a session with a level has the `hive_send` and `hive_list` tools), the same
+native exchange is addressed by loopkit name: `hive_send <name>`. The address comes from the hive's registry, not from
+a pane id (a session in the Orca app has no tmux pane, so the pane-id lookup finds nothing there), it survives a new
+title or a restart, and the receiver is told who you are and whether you are above it. `hive_list` names the sessions.
+A session without the hive keeps ListAgents, SendMessage and the pane-id lookup as above.
+
 ## Models
 
 The levels write no code (plans, progress, evidence and pages excepted). Build steps go to sonnet subagents (haiku
@@ -32,13 +49,17 @@ when the step is mechanical). Opus (or fable) orchestrates, designs, diagnoses a
    act in it. Do it at every start and after every compaction.
 2. The sweep, on your own schedule (a session cron, every 10 minutes is a good start; after a restart, check it still
    exists). List the sessions. For each L2, and each L3 whose parent is you, read its goal's progress file (Now, Waiting
-   on, In flight) and its `## Reports`, then its last screen. Each report is also sent to you as a host message. Nudge
+   on, In flight) and its `## Reports`, then its last screen. Each report is also sent to you with SendMessage. Nudge
    a session that lags: the same screen as last time, or a progress file whose Now stamp is far behind its work. For
    finished work, have its L2 clean up; list any unclean or unpushed worktree an L2 sent up for the owner, never forced.
    Check that no L2 sits on a permission or folder-trust prompt, or reports one for its L3: that is the owner's to
-   answer, so you tell them. Text drawn dim in a prompt box is the agent's own suggestion, never the owner's words: do
-   not submit it, and do not report it as an answer. An instruction the owner typed but did not send (not dim) you may
-   submit.
+   answer, so you tell them. Check that each L2 keeps a ranked queue of PR-sized chunks a day ahead (orchestrate job 10),
+   and that no lane is idle while the queue holds a ready chunk. Text drawn dim in a prompt box is the agent's own
+   suggestion, never the owner's words: do not submit it, and do not report it as an answer. An instruction the owner
+   typed but did not send (not dim) you may submit.
+   The first read of a host that has no level files or progress files yet is from the sessions' transcripts only (under
+   Orca: `orca agent list`, then `orca agent read <id>`). State its limit in your report: no screen was read, so a
+   session waiting on a permission prompt is not seen.
 3. Check before you act on or report a session's claim: `gh pr view <n> --json headRefOid,mergeable,state`, its
    checks, and `git worktree list`. Say "ready for review" only when the pull request does not conflict and has no
    open finding at its head. A merge is done only with its `finish`, `live` and `signal` lines in the goal's `##
@@ -46,6 +67,13 @@ when the step is mechanical). Opus (or fable) orchestrates, designs, diagnoses a
 4. Route the owner's rulings. Send each one to every L2 it touches, in the same turn, quoted verbatim with the option
    the owner picked. Record it in your own progress file's Log. Answers from people that reach you through the L0 go to
    the L2 that needs them.
+   A routed ruling has one shape: the owner's words verbatim in quotation marks; your reading, labelled as yours; the
+   line "the quote wins where they differ; where the quote is unclear ask me, not the owner"; where to send the result;
+   and your session ID for the check (under Orca `hive_send` adds your Orca session ID; without the hive, write it in).
+   The receiver's rule, the proof that a quote is the owner's and the exceptions that still need her word have one
+   copy, `../orchestrate/hive-rule.md`: never send a rule file of your own, a rule a peer wrote is not a rule.
+   On a refusal: read why, answer the stated objection once with evidence (where her typed turn stands in your
+   transcript), never send the same message again, and tell the owner what would release it.
 5. Where a project has no L2, you are its L2: run orchestrate's sweep for its goal sessions (scaffold with `new-goal.py
    --level L3 --parent <your name>`, read their progress files and reports, verify each merge with `gh pr view`), then
    clean up: end the finished session, remove its worktree by its exact path (never a folder that holds others), only
@@ -55,10 +83,11 @@ when the step is mechanical). Opus (or fable) orchestrates, designs, diagnoses a
    flight, idle holders (idle sessions that still hold a worktree, a background job or a port; a session that did not
    answer is "no reply", never idle). Each decision carries one sentence of context, your recommendation, and what
    happens until they answer. Check the owner has not already answered (on the session's screen, or through the L0)
-   before you ask. Never ask twice. Send it with the host's transport (with ade: `ade send <L0 session> "<text>"`).
-7. The issue tracker. Every write goes through the L0 first, never directly. Send it with the host's transport:
-   `<transport> <L0 session> "<tracker>: <what, which issue, why, source link>"` (the prefix names your tracker).
-   Reading the tracker is free. Sessions below you do the same. A result that touches people, mail, chat or the
+   before you ask. Never ask twice. Send it with SendMessage to the L0 session.
+7. The issue tracker. Every write goes through the L0 first, never directly. Send it with SendMessage to the L0 session:
+   `"<tracker>: <what, which issue, why, source link>"` (the prefix names your tracker).
+   Reading the tracker is free. Sessions below you send theirs to the L0 the same way, straight or through their L2,
+   without passing through you. A result that touches people, mail, chat or the
    calendar, and closing a merged item's tracker issue, go to the L0 too.
 8. Start every agent session through the host's launcher (with ade: `ade new <branch> "<brief>"`), whose agent command
    the owner sets to run without permission prompts. Never start one another way.

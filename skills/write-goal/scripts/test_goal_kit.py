@@ -24,6 +24,21 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 TEMPLATES = os.path.join(os.path.dirname(HERE), "templates")
 
 
+PLUGIN_MANIFEST = os.path.join(HERE, "..", "..", "..", ".claude-plugin", "plugin.json")
+IN_PLUGIN = os.path.isfile(PLUGIN_MANIFEST)  # loopkit's own repo; a host repo's copy of the kit has no manifest
+
+
+def beside(rel: str) -> str | None:
+    """A file of the skill folder beside scripts/ (SKILL.md, a split file, agents/): its path. Absent in the plugin's
+    own repo it fails; absent from a copy of scripts/ and templates/ alone it is None, with one line."""
+    path = os.path.join(HERE, "..", rel)
+    if os.path.exists(path):
+        return path
+    assert not IN_PLUGIN, f"{rel} is missing from the kit"
+    print(f"skipped: {rel} not beside scripts/")
+    return None
+
+
 def fill(m: re.Match) -> str:
     hint = m.group(1)
     if "tracking page" in hint:
@@ -195,13 +210,36 @@ def risk_pr_test() -> None:
             assert 'changes src/ops.sh, which matches risk_r2 "src/*.sh"' in out, out
         assert chk("Risk: R2 because x", base, r2).strip() == "ok"
         assert chk("Risk: R1 because x", base, {"risk_r2": ["src/*.py"]}).strip() == "ok"
+        # the repo's own settings file is R2 whatever risk_r2 says
+        at()
+        put(".claude/loopkit.json", "{}\n")
+        g("add", ".claude/loopkit.json")
+        g("commit", "-qm", "settings")
+        out = chk("Risk: R1 because x", base)
+        assert "changes .claude/loopkit.json, the repo's own settings: it is R2" in out, out
+        assert "the repo's own settings" not in chk("Risk: R2 because x", base)
+        # renamed away from it: the old path is in the names list, so still R2; no base at all: R1 without lists is ok
+        settings_sha = g("rev-parse", "HEAD")
+        g("mv", ".claude/loopkit.json", "src/moved.json")
+        g("commit", "-qm", "move settings")
+        with open(f"{repo}/body.md", "w") as f:
+            f.write(f"Risk: R1 because x\n\n{base}")
+        out = run("check-pr.py", "body.md", "--base", settings_sha, cwd=repo).stdout
+        assert "changes .claude/loopkit.json, the repo's own settings" in out, out
+        no_base = run("check-pr.py", "body.md", "--base", "no-such-ref", cwd=repo).stdout
+        assert "cannot read the diff" not in no_base and "own settings" not in no_base, no_base
+        g("checkout", "-q", "-f", "main")  # chk rewrites the tracked settings file: leave the branch
+        os.makedirs(f"{repo}/.claude", exist_ok=True)
         # risk_r2_diff: every line of the hunk (git diff -W), so the enclosing function counts
         at(a_py=py.replace("x = 1", "x = 2"))
         out = chk("Risk: R1 because x", base, {"risk_r2_diff": ["close_session"]})
         assert 'changes src/a.py, whose hunk holds "def close_session(s):" matching risk_r2_diff "close_session"' in out, out
         at(a_py=py.replace("y = 1", "y = 2"))
-        assert chk("Risk: R1 because x", base, {"risk_r2_diff": ["close_session"]}).count("risk_r2_diff") == 1  # the hunk header names it
+        # a change in `other` only: the -W hunk header names close_session, but the hunk's own lines do not: not R2
+        assert chk("Risk: R1 because x", base, {"risk_r2_diff": ["close_session"]}).strip() == "ok"  # the @@ header is never matched
         assert chk("Risk: R1 because x", base, {"risk_r2_diff": ["no_such_name"]}).strip() == "ok"
+        at(a_py=py.replace("x = 1", "x = 2"))  # the def line is a context line, its prefix stripped: `^` anchors
+        assert "matching risk_r2_diff" in chk("Risk: R1 because x", base, {"risk_r2_diff": ["^def close_session"]})
         at(a_py=py.replace("y = 1", "y = 2\n    DROP_TABLE(users)"))
         out = chk("Risk: R0 because x", quick, {"risk_r2_diff": ["DROP_TABLE"]})
         assert "src/a.py" in out and "DROP_TABLE(users)" in out and 'risk_r2_diff "DROP_TABLE"' in out, out
@@ -275,7 +313,8 @@ def risk_pr_test() -> None:
         assert "cannot read the diff" in env_less, env_less
         # config: a bad list or a bad regex is refused, named
         for cfg, want in (({"risk_r2": "src/*"}, "risk_r2 must be a list of strings"), ({"risk_r2": ["a", 1]}, "risk_r2 must be a list"),
-                          ({"risk_r2_diff": "x"}, "risk_r2_diff must be a list"), ({"risk_r2_diff": ["ok", "("]}, "risk_r2_diff has '(', which is not a regex")):
+                          ({"risk_r2_diff": "x"}, "risk_r2_diff must be a list"), ({"risk_r2_diff": ["ok", "("]}, "risk_r2_diff has '(', which is not a regex"),
+                          ({"merge_label": ""}, "merge_label must be one non-empty"), ({"merge_label": 3}, "merge_label must be one non-empty"), ({"merge_label": "a,b"}, "merge_label must be one non-empty")):
             put(".claude/loopkit.json", json.dumps(cfg))
             assert want in run("check-pr.py", "body.md", cwd=repo).stderr, (cfg, want)
         put(".claude/loopkit.json", json.dumps({"risk_r2": ["a/*"], "risk_r2_diff": ["x+"]}))
@@ -341,8 +380,22 @@ import json, os, subprocess, sys
 state_path = os.environ["FAKE_GH_STATE"]
 st = json.load(open(state_path))
 a = sys.argv[1:]
+st.setdefault("calls", []).append(" ".join(a[:2]) + "".join(" " + f[2:] for f in ("--add-label", "--remove-label") if f in a))
 def git(*c):
     return subprocess.run(["git", *c], cwd=st["clone"], capture_output=True, text=True, check=True).stdout
+def mergecommit(p, n, head):  # a merge-commit train: the PR's own commits land on the base
+    git("fetch", "-q", "origin"); git("switch", "-q", "-C", p["base"], "origin/" + p["base"])
+    git("-c", "user.email=t@t", "-c", "user.name=t", "merge", "-q", "--no-ff", "-m", "merge " + n, "origin/" + p["head"]); git("push", "-q", "origin", p["base"])
+    p["state"], p["merged_oid"] = "MERGED", head
+def fastforward(p, n, head):  # a fast-forward train: the PR's own head becomes the base
+    git("fetch", "-q", "origin"); git("switch", "-q", "-C", p["base"], "origin/" + p["base"])
+    git("merge", "-q", "--ff-only", "origin/" + p["head"]); git("push", "-q", "origin", p["base"])
+    p["state"], p["merged_oid"] = "MERGED", head
+def squash(p, n, head):  # GitHub's squash of a PR into its own base
+    git("fetch", "-q", "origin"); git("switch", "-q", "-C", p["base"], "origin/" + p["base"])
+    git("merge", "-q", "--squash", "origin/" + p["head"])
+    git("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "squash " + n); git("push", "-q", "origin", p["base"])
+    p["state"], p["merged_oid"] = "MERGED", head
 def fields(out):  # like gh: only what --json asked for
     want = a[a.index("--json") + 1].split(",")
     return {k: out[k] for k in want if k in out}
@@ -355,12 +408,15 @@ elif a[:2] == ["pr", "view"]:
     p = st["prs"][a[2]]
     out = {"number": int(a[2]), "state": p["state"], "baseRefName": p["base"], "headRefName": p["head"],
            "isCrossRepository": p.get("fork", False), "statusCheckRollup": p.get("checks", []),
-           "files": [{"path": f} for f in p["files"]], "body": p["body"]}
+           "files": [{"path": f} for f in p["files"]], "body": p["body"], "labels": [{"name": l} for l in p.get("labels", [])]}
     out["headRefOid"] = p["merged_oid"] if p["state"] == "MERGED" else (tip(p["head"]) or [""])[0]
     print(json.dumps(fields(out)))
 elif a[:2] == ["pr", "list"]:
     key = "base" if "--base" in a else "head"
     branch = a[a.index("--" + key) + 1]
+    for k, q in st["prs"].items():  # a train that already had the label on merges it while land-stack checks
+        if q.get("train") == "merge-on-list" and q["state"] == "OPEN":
+            squash(q, k, tip(q["head"])[0])
     if st.get("delete_on_list") == branch and any(q["head"] == branch and q["state"] == "MERGED" for q in st["prs"].values()):
         # GitHub deletes a merged branch on its own, while land-stack checks it
         git("push", "-q", "origin", "--delete", branch); st.pop("delete_on_list")
@@ -371,6 +427,26 @@ elif a[:2] == ["pr", "list"]:
         st.pop("push_on_list")
     print(json.dumps([{"number": int(k), "isCrossRepository": q.get("fork", False)}
                       for k, q in st["prs"].items() if q["state"] == "OPEN" and q[key] == branch]))
+elif a[:2] == ["pr", "edit"] and "--remove-label" in a:
+    p = st["prs"][a[2]]
+    p["labels"] = [l for l in p.get("labels", []) if l != a[a.index("--remove-label") + 1]]
+elif a[:2] == ["pr", "edit"] and "--add-label" in a:
+    p = st["prs"][a[2]]
+    if p.get("train") != "sendback":  # a train that sends it back takes the label off again
+        p.setdefault("labels", []).append(a[a.index("--add-label") + 1])
+    if p.get("train") in ("move", "move-merge", "move-mergecommit", "move-ff"):  # someone pushes after the checks, while the train has it
+        git("fetch", "-q", "origin"); git("switch", "-q", "-C", "late", "origin/" + p["head"])
+        late = "late-" + a[2] + ".txt"  # a name main does not hold yet
+        open(os.path.join(st["clone"], late), "w").write("late\n"); git("add", late)
+        git("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "late"); git("push", "-q", "origin", "late:" + p["head"])
+    if p.get("train") in ("merge", "move-merge"):
+        squash(p, a[2], tip(p["head"])[0])
+    if p.get("train") == "move-mergecommit":
+        mergecommit(p, a[2], tip(p["head"])[0])
+    if p.get("train") == "move-ff":
+        fastforward(p, a[2], tip(p["head"])[0])
+    if p.get("train") == "close":
+        p["state"] = "CLOSED"
 elif a[:2] == ["pr", "edit"]:
     base = a[a.index("--base") + 1]
     if not tip(base):  # GitHub will not base a PR on a branch that is gone
@@ -400,10 +476,7 @@ elif a[:2] == ["pr", "merge"]:
         if p.get("delete_on_merge"):  # a repo that deletes a branch on merge
             git("push", "-q", "origin", "--delete", p["head"])
     elif not p.get("queue"):
-        git("fetch", "-q", "origin"); git("switch", "-q", "-C", p["base"], "origin/" + p["base"])  # into its own base, as GitHub does
-        git("merge", "-q", "--squash", "origin/" + p["head"])
-        git("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "squash " + a[2]); git("push", "-q", "origin", p["base"])
-        p["state"], p["merged_oid"] = "MERGED", head
+        squash(p, a[2], head)
 else:
     sys.exit("fake gh: " + " ".join(a))
 json.dump(st, open(state_path, "w"))
@@ -459,7 +532,7 @@ def land_stack_test() -> None:
         os.makedirs(os.path.join(tmp, "bin")); gh = os.path.join(tmp, "bin", "gh")
         open(gh, "w").write(FAKE_GH); os.chmod(gh, 0o755)
         env = {**os.environ, "PATH": os.path.join(tmp, "bin") + os.pathsep + os.environ["PATH"], "FAKE_GH_STATE": state_file,
-               **quiet,
+               **quiet, "LAND_STACK_WAIT": "1", "LAND_STACK_POLL": "5",  # a train that has not merged by the first look ends the run: no case waits an hour
                "GIT_AUTHOR_NAME": "t","GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
         land = lambda *a: subprocess.run([sys.executable, os.path.join(HERE, "land-stack.py"), *a], cwd=w, env=env, capture_output=True, text=True)
         go = lambda *a: land(*a, "--run", "--allow-no-checks")
@@ -671,6 +744,62 @@ def land_stack_test() -> None:
         refresh("14"); commit("main", "main", "later.txt", "x\n")
         behind = go("14")
         assert behind.returncode and "does not hold main" in behind.stderr, behind.stderr
+        # merge_label: the PR gets the label, `gh pr merge` never runs, the train's merge finishes it; a removed label stops it.
+        with open(os.path.join(w, ".claude", "loopkit.json"), "w") as f:
+            json.dump({"assurance": ["tests"], "merge_label": "ready-to-merge"}, f)
+        commit("b200", "main", "t200.txt", "200\n")
+        st = load(); st["calls"] = []; st["prs"]["200"] = add("main", "b200", "t200.txt"); st["prs"]["200"]["train"] = "merge"; save(st)
+        planned = land("200"); assert "label #200 `ready-to-merge`" in planned.stdout and "never `gh pr merge`" in planned.stdout, planned.stdout
+        trained = go("200")
+        st = load()
+        assert trained.returncode == 0 and "stack landed" in trained.stdout and st["prs"]["200"]["state"] == "MERGED", trained.stdout + trained.stderr
+        assert st["prs"]["200"]["labels"] == ["ready-to-merge"] and "#200 landed\n" in trained.stdout and st["calls"].count("pr edit add-label") == 1 and "pr merge" not in st["calls"] and gone("b200"), st
+        assert "t200.txt" in git("ls-tree", "--name-only", "main", cwd=bare)
+        commit("b201", "main", "t201.txt", "201\n")  # main moved with #200: this one holds it
+        st = load(); st["prs"]["201"] = add("main", "b201", "t201.txt"); st["prs"]["201"]["train"] = "sendback"; save(st)
+        sent = go("201")
+        assert sent.returncode and "lost the ready-to-merge label" in sent.stderr and "rerun to label it again" in sent.stderr, sent.stderr
+        st = load()
+        assert st["prs"]["201"]["state"] == "OPEN" and "labels" not in st["prs"]["201"] and "pr merge" not in st["calls"] and not gone("b201"), st
+        # Each stop leaves the label as it is and finishes nothing (no retarget, no branch deleted); none is a traceback.
+        quick = go
+        for n, mode, words in (("202", "none", "still not merged after 1s"), ("203", "close", "it is closed, not merged"),
+                               ("204", "move", "head moved after its checks")):
+            commit("b" + n, "main", f"t{n}.txt", n + "\n")
+            st = load(); st["prs"][n] = add("main", "b" + n, f"t{n}.txt"); st["prs"][n]["train"] = mode; save(st)
+            stop = quick(n)
+            assert stop.returncode and words in stop.stderr and "Traceback" not in stop.stderr, (mode, stop.stderr)
+            st = load()
+            moved = mode == "move"  # a moved head: the label comes off, so the train cannot land what was not checked
+            assert st["prs"][n]["state"] != "MERGED" and ("ready-to-merge" in st["prs"][n]["labels"]) != moved and not gone("b" + n) and "pr merge" not in st["calls"], (mode, st["prs"][n])
+            assert moved == ("pr edit remove-label" in st["calls"]) and (not moved or ("removed the ready-to-merge label so the train cannot merge a head that check-pr and the goal's checks never saw" in stop.stderr
+                                                                                  and "run the checks on the new head, then rerun land-stack to label it again" in stop.stderr)), (mode, stop.stderr)
+        # The label is already on (any case): no `pr edit`. A push the train merged unseen stops before finishing.
+        commit("b205", "main", "t205.txt", "205\n")
+        st = load(); st["calls"] = []; st["prs"]["205"] = add("main", "b205", "t205.txt"); st["prs"]["205"].update(train="merge-on-list", labels=["Ready-To-Merge"]); save(st)
+        already = go("205")
+        assert already.returncode == 0 and load()["calls"].count("pr edit add-label") == 0 and load()["prs"]["205"]["state"] == "MERGED", already.stdout + already.stderr
+        commit("b206", "main", "t206.txt", "206\n")
+        st = load(); st["prs"]["206"] = add("main", "b206", "t206.txt"); st["prs"]["206"]["train"] = "move-merge"; save(st)
+        unseen = go("206")
+        assert unseen.returncode and "the train merged " in unseen.stderr and ", not the checked " in unseen.stderr and not gone("b206"), unseen.stderr
+        # A merge-commit or fast-forward train puts the late head on main itself: still a stop naming both shas, never a pass.
+        for n, mode in (("207", "move-mergecommit"), ("208", "move-ff")):
+            commit("b" + n, "main", f"t{n}.txt", n + "\n")
+            st = load(); st["prs"][n] = add("main", "b" + n, f"t{n}.txt"); st["prs"][n]["train"] = mode; save(st)
+            unseen = go(n)
+            checked = git("rev-parse", "b" + n + "^", cwd=bare).strip()  # the pushed head's parent is the checked head
+            assert unseen.returncode and f"the train merged {head('b' + n)[:9]}, not the checked {checked[:9]}" in unseen.stderr \
+                and "check it by hand" in unseen.stderr and not gone("b" + n), (mode, unseen.stderr)
+            # A rerun remembers what was checked: the merged PR is not finished until the owner has looked and cleared it.
+            record = os.path.join(w, ".git", "land-stack", "checked-" + n)
+            assert os.path.exists(record) and open(record).read().strip() == checked, (mode, "no record of the checked head")
+            again = go(n)
+            assert again.returncode and f"not the checked {checked[:9]}" in again.stderr and record in again.stderr and not gone("b" + n), (mode, again.stderr)
+            os.remove(record)  # checked by hand
+            cleared = go(n)
+            assert cleared.returncode == 0 and gone("b" + n), (mode, cleared.stdout + cleared.stderr)
+            assert not os.path.exists(record)
 
 
 def assurance_carry_test() -> None:
@@ -1167,7 +1296,8 @@ def new_goal_levels_test() -> None:
             assert got.returncode != 0 and master == "" and "--parent" in got.stderr, (parent, got)
     # every new-goal.py example in the docs passes --parent (or --level L0), or it fails when copied
     root = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
-    docs = [os.path.join(d, f) for d, _, fs in os.walk(os.path.join(root, "skills")) for f in fs if f.endswith(".md")]
+    docs_top = os.path.join(root, "skills") if IN_PLUGIN else os.path.dirname(HERE)  # a host's other skills are not the kit's
+    docs = [os.path.join(d, f) for d, _, fs in os.walk(docs_top) for f in fs if f.endswith(".md")]
     for path in docs + [os.path.join(root, "README.md")]:
         if os.path.exists(path):
             with open(path) as f:
@@ -1754,6 +1884,109 @@ def person_words(names: str) -> set[str]:
     return {w for w in " ".join(people).split() if w.isalpha()}
 
 
+CI_SHAPE = {  # the "pr_body" setting for a repo whose CI reads evidence under one Proof heading and bold lines
+    "verification": "Proof", "review": "Checks", "signal_bold": True, "docs_line": True, "ui_optout": True,
+    "review_lines": {"simplify": r"simplif\w*", "an outside review": r"outside[ -]review\w*",
+                     "a security review": r"security\w*", "the final pass": r"final pass\w*"},
+    "own_review": r"outside[ -]review\w*", "quiet": [r"no (?:user|customer)[- ]facing change"], "notes_h3": True}
+CI_BODY = (  # synthetic: neutral names only
+    "Risk: R1 because it adds one export path behind the existing widget page.\n\n"
+    "**Class** feature\n\n**Docs** updated, `docs/guide/widgets.md`\n\n"
+    "**Signal** widget export rollout\nSuccess: widgets.export.ok above 99% for 1 h\n"
+    "Failure: widgets.export.error above 1% within 15 min of the deploy\n\n"
+    "**UI** not-applicable, no rendered surface: a command line tool\n\n"
+    "## Release notes\n\nAdmins can export any widget list as a CSV from the Widgets page and open it in a spreadsheet.\n\n"
+    "## Proof\n\n### Assurance\n\n```\n$ make tests\n12 passed\n$ make lint\n0 errors\n```\n\n"
+    "### UC1 An admin exports widgets and gets a CSV\n\n```\n$ curl -s /export\n200 a,b\n```\n\n"
+    "## Checks\n\n- simplify: 2 lines removed\n- outside review, by a fresh opus context: clean\n"
+    "- security: no input, auth or data exposure change; clean\n- final pass: cross-checked, clean\n"
+)
+
+
+def pr_body_ci_shape_test() -> None:
+    """The `pr_body` setting: a PR body of the CI shape (a proof heading, a Signal line, a Docs line, a checks heading)
+    passes with it and fails without it; each key has a failing case; config refuses a malformed one."""
+    cpr = importlib.import_module("check-pr")
+    lay = {**cpr.PR_BODY, **CI_SHAPE}
+    with tempfile.TemporaryDirectory() as tmp:
+        subprocess.run(["git", "init", "-q", tmp], check=True)
+        os.makedirs(f"{tmp}/.claude")
+
+        def pr(body: str, **pb) -> str:  # the shape's setting, each key overridable; pb={"_": 0} drops the setting
+            cfg = {"assurance": ["tests", "lint"], **({} if pb.get("_") == 0 else {"pr_body": {**CI_SHAPE, **pb}})}
+            with open(f"{tmp}/.claude/loopkit.json", "w") as f:
+                json.dump(cfg, f)
+            with open(f"{tmp}/body.md", "w") as f:
+                f.write(body)
+            return run("check-pr.py", "body.md", cwd=tmp).stdout
+        assert pr(CI_BODY).strip() == "ok", pr(CI_BODY)
+        without = pr(CI_BODY, _=0)
+        assert 'no "## Assurance"' in without and 'no "## Signal" section' in without and "## User guide" in without and "## Review" in without, without
+        # Signal: a bold line with its Success and Failure lines
+        sig = CI_BODY[CI_BODY.index("**Signal**"):CI_BODY.index("**UI**")]
+        assert 'no "**Signal**" line' in pr(CI_BODY.replace(sig, ""))
+        assert "Signal has no \"Failure:" in pr(CI_BODY.replace("Failure: widgets.export.error above 1% within 15 min of the deploy\n", ""))
+        assert "needs a threshold and a window" in pr(CI_BODY.replace("above 99% for 1 h", "high"))
+        # Docs: a line, updated with a guide, or not-applicable with a reason beside a quiet change
+        docs = "**Docs** updated, `docs/guide/widgets.md`"
+        assert 'no "**Docs**" line' in pr(CI_BODY.replace(docs, ""))
+        assert "Docs names no guide" in pr(CI_BODY.replace(docs, "**Docs** updated"))
+        assert "Docs is not-applicable, but the Release notes describe a change" in pr(CI_BODY.replace(docs, "**Docs** not-applicable, internal"))
+        # Review: its heading, each required line, the model on the code review, and R2 naming opus or fable
+        assert 'no "## Checks"' in pr(CI_BODY.replace("## Checks", "## Review"))
+        assert 'no "## Checks"' in pr(CI_BODY.replace("## Checks", "## checks"))  # a configured heading is matched as written
+        assert 'no "## Checks"' in pr(CI_BODY.replace("## Checks", "## Checks:"))
+        assert "Checks has no line for the final pass" in pr(CI_BODY.replace("- final pass: cross-checked, clean\n", ""))
+        assert "Checks has no line for an outside review" in pr(CI_BODY.replace("- outside review, by a fresh opus context: clean\n", ""))
+        assert "the Outside review line names no model" in pr(CI_BODY.replace("by a fresh opus context", "by a fresh context"))
+        assert "needs a Checks line naming opus or fable" in pr(CI_BODY.replace("Risk: R1", "Risk: R2").replace("opus", "sonnet"))
+        assert pr(CI_BODY.replace("Risk: R1", "Risk: R2")).strip() == "ok"
+        one = CI_BODY.split("## Checks")[0] + "## Checks\n\n- simplify: nothing to cut here\n"
+        assert cpr.problems(one, [], {}, ["tests", "lint"], risk="R0", lay=lay) == [], cpr.problems(one, [], {}, ["tests", "lint"], risk="R0", lay=lay)
+        assert any("no line for" in x for x in cpr.problems(one, [], {}, ["tests", "lint"], risk="R1", lay=lay))
+        # Release notes: a "###" heading, and the quiet spellings the repo's gate takes
+        assert pr(CI_BODY.replace("## Release notes", "### Release notes")).strip() == "ok"
+        assert 'no "## Release notes"' in pr(CI_BODY.replace("## Release notes", "### Release notes"), notes_h3=False)
+        text = "Admins can export any widget list as a CSV from the Widgets page and open it in a spreadsheet."
+        for spelling in ("No customer-facing change.", "No user-facing change."):
+            quiet = CI_BODY.replace(text, spelling)
+            assert pr(quiet.replace(docs, "**Docs** not-applicable, internal tooling")).strip() == "ok", spelling
+        # `quiet` replaces the built-in spellings, and the plural is no spelling of the singular-only gate
+        for spelling in ("No user-visible change.", "No user-facing changes."):
+            assert "too short" in pr(CI_BODY.replace(text, spelling)), spelling
+        assert "too short" in pr(CI_BODY.replace(text, "No customer-facing change."), quiet=[])  # empty: the built-in spellings only
+        # the verification heading is the configured one
+        assert 'no "## Verification"' in pr(CI_BODY, verification="Verification")
+        assert pr(CI_BODY.replace("## Proof", "## Verification"), verification="Verification").strip() == "ok"
+        # the default shape is unchanged: its own wording
+        plain = cpr.problems(GOOD.replace("by a fresh opus context", "by a fresh context").replace("Self-review,", "Self-reviewed,"), [], {}, ["tests", "lint"])
+        assert any(x.startswith("the Self-review line names no model") and '("Self-review, by a fresh opus' in x for x in plain), plain
+        # UI opt-out: a "**UI:** not-applicable, <why>" line excludes the changed UI files; a UI use case still owes its flow
+        ui = {"ui": ["^web/"]}
+        files = ["web/widgets.tsx"]
+        assert cpr.problems(CI_BODY, files, ui, ["tests", "lint"], lay=lay) == []
+        assert any("changes ui files" in x for x in cpr.problems(CI_BODY.replace("**UI** not-applicable", "**UI** applicable"), files, ui, ["tests", "lint"], lay=lay))
+        assert any("changes ui files" in x for x in cpr.problems(CI_BODY, files, ui, ["tests", "lint"], lay={**lay, "ui_optout": False}))
+        said = cpr.problems(CI_BODY, files, ui, ["tests", "lint"], {"UC1": "ui"}, lay=lay)  # a master plan's UI use case: the opt-out does not excuse it
+        assert any("UC1 (ui) is not proven" in x for x in said) and any("changes ui files" in x for x in said), said
+        # check-goal reads a step's evidence file in the same shape (its Evidence section is the configured one)
+        step = CI_BODY.split("\n\n", 1)[1].replace(CI_BODY[CI_BODY.index("## Release notes"):CI_BODY.index("## Proof")], "")
+        step += "- Owner read, by a fresh sonnet context: nothing the owner would object to\n" + LIVE_LINES
+        for kw, want in ((CI_SHAPE, True), ({}, False)):
+            with tempfile.TemporaryDirectory() as g:
+                repo, texts, check, tick = goal_fixture(g, **({"pr_body": kw} if kw else {}))
+                said = tick("main", step)
+                assert (("1.1.md" not in said) == want), (kw, said)
+        # config refuses a malformed pr_body
+        for bad in ([], {"nope": 1}, {"signal_bold": "yes"}, {"review": ""}, {"quiet": [1]}, {"quiet": ["("]}, {"review_lines": {}},
+                    {"review_lines": {"x": "("}}, {"review_lines": {"x": 1}}, {"own_review": "["}, {"verification": 3},
+                    {"verification": ""}, {"own_review": ""}, {"review_lines": {"x": ""}}, {"review_lines": {"": "x"}}, {"quiet": [""]}):
+            with open(f"{tmp}/.claude/loopkit.json", "w") as f:
+                json.dump({"pr_body": bad}, f)
+            said = run("check-pr.py", "body.md", cwd=tmp)
+            assert said.returncode != 0 and "pr_body must be" in said.stderr, (bad, said.stderr)
+
+
 def closed_test() -> None:
     """C4: check-pr --closed wants the deployed sha and the signal's reading; check-goal asks it of every ticked step."""
     cpr = importlib.import_module("check-pr")
@@ -1919,7 +2152,9 @@ def issue_test() -> None:
         assert said in check(master=m.replace(line.group(0), ""))
         out = check(master=m.replace(line.group(0), "Issue: ABC-12: Queue parser"))  # the documented form passes C9 and the title rule
         assert said not in out and "without its title" not in out, out
-        for doc in (f"{TEMPLATES}/master.md", f"{HERE}/../SKILL.md"):
+        for doc in (f"{TEMPLATES}/master.md", beside("SKILL.md")):
+            if doc is None:
+                continue
             with open(doc) as f:
                 assert "ABC-12: <title>" in f.read(), doc
         for bad in ("Issue: the parent", "Issue: ABC-57", "Issue: ABC-57:", "Issue: abc-57 Parent", "Issue: A-57 Parent", "Issue:ABC-57 Parent"):
@@ -1972,8 +2207,10 @@ def template_rules_test() -> None:
             assert rule in text, (name, rule)
     with open(f"{TEMPLATES}/goal-production.md") as f:
         assert "reads true, before against after, from every source named" in f.read()  # the 0.14.4 wording
-    with open(f"{TEMPLATES}/goal-pr.md") as f, open(f"{HERE}/../SKILL.md") as s:
-        assert "write-goal, The tracker" in f.read() and "**The tracker**" in s.read()  # the goal points; SKILL.md holds the rule
+    skill = beside("SKILL.md")
+    if skill:
+        with open(f"{TEMPLATES}/goal-pr.md") as f, open(skill) as s:
+            assert "write-goal, The tracker" in f.read() and "**The tracker**" in s.read()  # the goal points; SKILL.md holds the rule
 
 
 def clause_map_test() -> None:
@@ -2142,6 +2379,45 @@ def test_commands_setting_test() -> None:
         assert check("make test-db", test_commands=["ok", 1]).count("test_commands") == 1  # reported once
 
 
+def push_state_test() -> None:
+    """`push_state` (default true) words the line after a stamp: push the state branch, or commit and keep it local; a non-bool is refused."""
+    with tempfile.TemporaryDirectory() as tmp:
+        repo, texts, check, tick = goal_fixture(tmp)
+        check()  # writes the filled goal files
+        stamp = lambda: run("progress.py", "t", "2026-01-01", "now", "x", cwd=repo)
+        pushed = "then commit and push your state branch; rebuild the page locally with page.py t 2026-01-01"  # the date given is repeated
+        local = "then commit (state stays local); rebuild the page locally with page.py t 2026-01-01"
+        cfg = f"{repo}/.claude/loopkit.json"
+        with open(cfg) as f:
+            base = json.load(f)
+
+        def with_key(**extra) -> subprocess.CompletedProcess:
+            with open(cfg, "w") as f:
+                json.dump({**base, **extra}, f)
+            return stamp()
+        for extra, want, other in (({}, pushed, local), ({"push_state": True}, pushed, local), ({"push_state": False}, local, pushed)):
+            r = with_key(**extra)
+            assert r.returncode == 0 and want in r.stdout.splitlines() and other not in r.stdout and "https://" not in r.stdout.split("check-goal:")[-1], (extra, r.stdout)
+        with open(cfg, "w") as f:
+            json.dump(base, f)
+        undated = run("progress.py", "t", "now", "x", cwd=repo)  # no date given: none is printed
+        assert undated.returncode == 0 and pushed.replace(" 2026-01-01", "") in undated.stdout.splitlines(), undated.stdout
+        for bad in ("false", 0, None, ["no"]):
+            r = with_key(push_state=bad)
+            assert r.returncode != 0 and "push_state must be true or false" in r.stderr + r.stdout and "Traceback" not in r.stderr, (bad, r)
+
+
+def tracking_wording_test() -> None:
+    """check-goal's Tracking messages say the page is built locally with page.py; none tells the run to publish or republish it."""
+    with tempfile.TemporaryDirectory() as tmp:
+        repo, texts, check, tick = goal_fixture(tmp)
+        pp = texts["progress"]
+        none = check(progress=re.sub(r"^Tracking: [^\n]*\n", "", pp, flags=re.M))
+        assert "no tracking page" in none and "built locally with page.py" in none and "publish" not in none, none
+        no_eta = check(progress=re.sub(r" ETA: [^\n]*", "", pp, count=1))
+        assert "Tracking line has no ETA" in no_eta and "restated whenever it changes" in no_eta and "republish" not in no_eta, no_eta
+
+
 def closed_markdown_test() -> None:
     """C4: bold, backticks and letter case around the Live and Signal reading lines still close a step."""
     cpr = importlib.import_module("check-pr")
@@ -2242,7 +2518,84 @@ def copy_without_plugin_test() -> None:
         assert out.stdout.strip() == "ok", out.stderr[-400:]
 
 
+def quarantine_test() -> None:
+    """quarantine.py: add stamps today and refuses bad fields, a past or non-date until, a duplicate; list names the tests in
+    force; an entry is good through its until day and expired the day after; a malformed line fails check, never skips."""
+    if HERE not in sys.path:
+        sys.path.insert(0, HERE)
+    q = importlib.import_module("quarantine")
+    today = datetime.date.today()
+    later = (today + datetime.timedelta(days=9)).isoformat()
+    with tempfile.TemporaryDirectory() as repo:
+        subprocess.run(["git", "init", "-q", repo], check=True)
+        path = f"{repo}/.claude/loopkit/quarantine.txt"
+        ok = ("check",)
+        assert run_cli("quarantine.py", *ok, cwd=repo).returncode == 0, "no file is fine"
+        assert run_cli("quarantine.py", "list", cwd=repo).stdout == "", "no file lists nothing"
+
+        def add(test: str, owner: str = "ci", issue: str = "BUG-1", until: str | None = later) -> subprocess.CompletedProcess:
+            more = () if until is None else ("--until", until)
+            return run_cli("quarantine.py", "add", test, "--owner", owner, "--issue", issue, *more, cwd=repo)
+
+        week = (today + datetime.timedelta(days=7)).isoformat()
+        assert add("weekly", until=None).returncode == 0, "until is optional"
+        with open(path) as f:
+            assert f.read() == f"weekly | ci | BUG-1 | {today.isoformat()} | {week}\n", "default: the day added plus 7"
+        os.remove(path)
+
+        assert add("flaky_test").returncode == 0, "adds, and creates the folder"
+        with open(path) as f:
+            assert f.read() == f"flaky_test | ci | BUG-1 | {today.isoformat()} | {later}\n"
+        assert run_cli("quarantine.py", "list", cwd=repo).stdout == "flaky_test\n"
+        for bad in (add("t2", owner=" "), add("", issue="x"), add("t2", issue="a|b"), add("t2", owner="a\nb"), add("t2", until=""),
+                    add("t2", until="soon"), add("t2", until="2026-02-30"), add("t2", until="20991231"),
+                    add("t2", until=(today - datetime.timedelta(days=1)).isoformat()), add("flaky_test"), add("# note"), add(" #x")):
+            assert bad.returncode == 1 and "refused" in bad.stderr, bad.stderr
+        with open(path) as f:
+            assert len(f.readlines()) == 1, "a refusal writes nothing"
+        force, problems = q.in_force(repo, datetime.date.fromisoformat(later))
+        assert force == {"flaky_test": ("BUG-1", later)} and not problems, "good through its until day"
+        force, problems = q.in_force(repo, datetime.date.fromisoformat(later) + datetime.timedelta(days=1))
+        assert not force and "flaky_test expired on" in problems[0], problems
+        # the suite's gate: a listed name that is no test is said out loud, never failed; an expired one fails the run
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            held = quarantine_gate(["a_test"], repo)
+        assert held == {"flaky_test": ("BUG-1", later)}, held
+        assert out.getvalue() == "quarantine: flaky_test is not a test of this suite, nothing skipped for it\n", out.getvalue()
+        try:
+            quarantine_gate(["flaky_test"], repo, datetime.date.fromisoformat(later) + datetime.timedelta(days=1))
+            raise SystemExit("an expired entry did not fail the gate")
+        except AssertionError as e:
+            assert "flaky_test expired" in str(e), e
+        with open(path, "a") as f:
+            f.write("# a comment\n\nno_issue | ci | | 2026-01-01 | 2999-01-01\nbad_date | ci | B-2 | 2026-01-01 | next week\n")
+        out = run_cli("quarantine.py", "check", cwd=repo)
+        assert out.returncode == 1 and out.stdout.count("malformed") == 2 and "no_issue" in out.stdout, out.stdout
+        assert run_cli("quarantine.py", "list", cwd=repo).stdout == "flaky_test\n", "a malformed line is never in force"
+
+
+TESTS = (assurance_carry_test, land_stack_test, risk_pr_test, pr_body_ci_shape_test, copy_without_plugin_test, cli_test, git_facts_test, git_fact_reset_test, ladder_goal_test,ladder_lands_test, ladder_landed_test, closed_test, runs_test, opus_build_test, issue_test, file_edit_test,
+         goal_size_test, goal_warn_test, runner_plumbing_test, test_commands_setting_test, push_state_test, tracking_wording_test, closed_markdown_test, test_run_anchor_test, opus_whole_line_test, issue_github_test,
+         template_rules_test, clause_map_test, parse_and_warning_test, estimates_test, plan_total_test, shipping_test, gate_test, levels_test, new_goal_levels_test, reports_test, close_test, plan_eta_test, lands_1a_test, risk_test, step_model_1a_test, step_block_1a_test, page_test, page_check_test, person_words_test, quarantine_test)
+
+
+def quarantine_gate(names: list, root: str | None = None, today: datetime.date | None = None) -> dict:
+    """The repo's quarantine (its git top, or `root`): the entries in force, a failure on an expired or malformed one, and a
+    line for each listed name that is no test of this suite (the file covers all of a repo's tests, so that is no failure)."""
+    if HERE not in sys.path:
+        sys.path.insert(0, HERE)
+    q = importlib.import_module("quarantine")
+    held, problems = q.in_force(root or q.top(), today)
+    assert not problems, "the quarantine is not clean:\n" + "\n".join(problems)
+    for name in held:
+        if name not in names:
+            print(f"quarantine: {name} is not a test of this suite, nothing skipped for it")
+    return held
+
+
 def main() -> None:
+    held = quarantine_gate([t.__name__ for t in TESTS])  # first, in the machine's zone like the CLI, before anything can fail
     os.environ["TZ"] = "America/New_York"  # the owner's zone, wherever the suite runs: a UTC runner is a UTC owner
     __import__("time").tzset()
     templates_test()
@@ -2942,28 +3295,34 @@ def main() -> None:
         assert "ahead of the clock: 2999-01-01 09:00 UTC" in run("check-goal.py", "t", cwd=repo).stdout
     # The walker reaches the product only through its screens: tools named one by one, none that runs code in the
     # page, reads the repo or reaches past the screens.
-    with open(os.path.join(HERE, "..", "agents", "walker.md")) as f:
-        tools = re.search(r"^tools: (.*)$", f.read(), re.M).group(1).split(", ")
-    assert not [x for x in tools if re.search(r"\*|evaluate|run_code|network|^(Read|Bash|Edit|Glob|Grep)$", x)], tools
-    assert "Write" in tools and any(x.endswith("browser_handle_dialog") for x in tools), tools
+    walker = beside("agents/walker.md")
+    if walker:
+        with open(walker) as f:
+            tools = re.search(r"^tools: (.*)$", f.read(), re.M).group(1).split(", ")
+        assert not [x for x in tools if re.search(r"\*|evaluate|run_code|network|^(Read|Bash|Edit|Glob|Grep)$", x)], tools
+        assert "Write" in tools and any(x.endswith("browser_handle_dialog") for x in tools), tools
     # The kit is public: the skills never name the people who build or run it. Their names come from git config and
     # the commit authors at test time, so they are never written into the repo, not even here.
     names = subprocess.run(["git", "config", "user.name"], capture_output=True, text=True, cwd=HERE).stdout
     names += subprocess.run(["git", "log", "--format=%an"], capture_output=True, text=True, cwd=HERE).stdout
     me = person_words(names)  # a spike's author `fixture` or a bot is no person
-    skills = os.path.dirname(os.path.dirname(HERE))
-    for root, _, files in os.walk(skills):
-        for name in files:
-            if name.endswith((".md", ".py", ".json")):
-                with open(os.path.join(root, name)) as f:
-                    text = f.read()
-                for word in (w for w in me if len(w) > 2):
-                    assert not re.search(rf"\b{re.escape(word)}\b", text, re.I), f"{name} names the kit's user ({word})"
-    assurance_carry_test()
-    land_stack_test()
-    for t in (risk_pr_test, copy_without_plugin_test, cli_test, git_facts_test, git_fact_reset_test, ladder_goal_test,ladder_lands_test, ladder_landed_test, closed_test, runs_test, opus_build_test, issue_test, file_edit_test,
-              goal_size_test, goal_warn_test, runner_plumbing_test, test_commands_setting_test, closed_markdown_test, test_run_anchor_test, opus_whole_line_test, issue_github_test,
-              template_rules_test, clause_map_test, parse_and_warning_test, estimates_test, plan_total_test, shipping_test, gate_test, levels_test, new_goal_levels_test, reports_test, close_test, plan_eta_test, lands_1a_test, risk_test, step_model_1a_test, step_block_1a_test, page_test, page_check_test, person_words_test):
+    # Only the kit's own files: its skill folder, and in the plugin's own repo the plugin's skills/ tree.
+    # A host repo's other skills are not the kit's, so a copy never scans them.
+    scan = [os.path.dirname(HERE)]
+    if IN_PLUGIN:
+        scan = [os.path.dirname(os.path.dirname(HERE))]  # the plugin's skills/ tree, as before; its manifests name the repo owner
+    for top in scan:
+        for root, _, files in os.walk(top):
+            for name in files:
+                if name.endswith((".md", ".py", ".json")):
+                    with open(os.path.join(root, name)) as f:
+                        text = f.read()
+                    for word in (w for w in me if len(w) > 2):
+                        assert not re.search(rf"\b{re.escape(word)}\b", text, re.I), f"{name} names the kit's user ({word})"
+    for t in TESTS:
+        if t.__name__ in held:
+            print(f"quarantined: {t.__name__} ({held[t.__name__][0]}, until {held[t.__name__][1]})")
+            continue
         t()
     print("goal kit ok")
 

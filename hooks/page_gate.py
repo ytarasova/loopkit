@@ -32,9 +32,7 @@ CHECK = os.path.join("skills", "write-goal", "scripts", "check-page.py")
 
 
 def script_args(w):
-    """The words after `progress.py` when w runs it (directly, through python with its flags, or `uv run`), else None."""
-    if base(w[0]) == "uv" and w[1:2] == ["run"]:
-        w = [x for x in w[2:] if not x.startswith("-")] or [""]  # ponytail: a uv option's value (`--with x`) stays a word
+    """The words after `progress.py` when w runs it (directly or through python with its flags; the reader reads past `uv run`), else None."""
     if base(w[0]) == "progress.py":
         return w[1:]
     if re.fullmatch(r"(python|pypy)[\d.]*t?", base(w[0])):
@@ -61,6 +59,9 @@ def reports(cmd, cwd):
 
 def judge(cmd, cwd):
     """The refusal reason for cmd, or None (and a stderr note when it fails open)."""
+    found = list(reports(cmd, cwd))
+    if not found:  # nothing to gate: no level lookup (its git calls) for every Bash command
+        return None
     lv = level(cwd)
     if not lv or lv["level"] not in ("L2", "L3"):
         return None
@@ -69,7 +70,7 @@ def judge(cmd, cwd):
     except ValueError:
         v = SECONDS
     deadline = time.monotonic() + (max(1.0, min(v, SECONDS)) if math.isfinite(v) else SECONDS)
-    for slug, date, folder in reports(cmd, cwd):
+    for slug, date, folder in found:
         folder = folder if os.path.isdir(folder) else cwd  # a `cd` the reader cannot resolve ($VAR, $( )) is the session's folder
         top = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True, cwd=folder,
                              timeout=10).stdout.strip()
@@ -96,8 +97,10 @@ def judge(cmd, cwd):
             if p.returncode != 0:
                 print(f"page_gate: check-page.py exit {p.returncode}, no page or no verdict; allowing", file=sys.stderr)
             continue
+        here = any(os.path.isfile(os.path.join(top, d, "skills", "write-goal", "scripts", "page.py")) for d in ("", ".claude"))
+        page = "page.py" if here else 'python3 "$CLAUDE_PLUGIN_ROOT/skills/write-goal/scripts/page.py"'  # literal, not expanded
         return ("loopkit: the goal's page is stale or broken, so this report is not recorded yet:\n" + "\n".join(lines[:10])
-                + f"\nrebuild it with page.py {slug} (local only; pages stay local), then report again.")
+                + f"\nrebuild it locally with {page} {slug}, then report again. Do not publish: pages stay local.")
     return None
 
 

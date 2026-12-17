@@ -18,7 +18,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 GATE = os.path.join(HERE, "..", "hooks", "page_gate.py")
 STUB = os.path.join(HERE, "fixtures", "stub-check-page.py")
 HOME = tempfile.mkdtemp()
-GITENV = {**{k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "LOOPKIT_", "CLAUDE_PLUGIN_ROOT", "STUB_"))},
+GITENV = {**{k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "LOOPKIT_", "TMUX", "ADE_", "ORCA_", "CLAUDE_PLUGIN_ROOT", "STUB_"))},
           "HOME": HOME, "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1"}
 LEVEL = {"LOOPKIT_LEVEL": "L3", "LOOPKIT_SESSION": "x"}
 STALE = 'page "g" is out of date: as of 2026-12-16 10:00, the progress file at 2026-12-16 11:00; rebuild it with page.py g.'
@@ -69,6 +69,72 @@ class Gate(unittest.TestCase):
                     "./progress.py g report signal x", "heavy w python3 progress.py g report merged 5 x",
                     "/usr/bin/python3.12 /a/progress.py g report finish 5 x"):
             self.refused(cmd)
+
+    def test_uv_run_value_options_are_skipped(self):
+        for opt in ("--with x", "--with=x", "--python 3.12", "-p 3.12", "--project /p", "--directory /d", "--env-file e",
+                    "--extra e", "--group g", "--with x --python 3.12 --quiet", "--"):
+            self.refused(f"uv run {opt} python3 progress.py g report finish 5 x")
+            self.refused(f"uv run {opt} progress.py g report finish 5 x")
+        self.allowed("uv run --with x python3 other.py g report finish 5 x")
+        self.allowed("uv run --with progress.py python3 other.py g report finish 5 x")
+
+    def test_a_report_hidden_in_eval_xargs_or_a_fed_shell_is_read(self):
+        for cmd in (f"eval '{MERGED}'", f"dash -c '{MERGED}'", f"ksh -c '{MERGED}'", f"bash <<EOF\n{MERGED}\nEOF",
+                    f"bash -s <<'EOF'\n{MERGED}\nEOF", f"echo '{MERGED}' | sh", "echo g | xargs -n1 python3 progress.py g report finish 5 x",
+                    "xargs python3 progress.py g report live 5 x", "xargs -I{} uv run --with x progress.py g report signal x"):
+            self.refused(cmd)
+
+    def test_a_report_hidden_in_more_wrappers_is_read(self):
+        for cmd in (f"sudo {MERGED}", f"sudo -u x -E {MERGED}", f"setsid {MERGED}", f"trap '{MERGED}' EXIT",
+                    "find . -exec python3 progress.py g report finish 5 x \\;", "parallel python3 progress.py g report live 5 x ::: a",
+                    f"watch -n 5 '{MERGED}'", f"su -c '{MERGED}'"):
+            self.refused(cmd)
+
+    def test_ark_must_pass_shapes_are_allowed(self):  # Ark L2's three shapes (synthetic paths)
+        commit = ("git commit -m \"$(cat <<'EOF'\nfeat: add x\n\nBody with $HOME and `ticks`.\n\n"
+                  "Co-Authored-By: Claude <noreply@anthropic.com>\nEOF\n)\"")
+        pr = ("gh pr create --title \"feat: x\" --body \"$(cat <<'EOF'\n## Summary\n- a > b and c >> d in prose\n\n"
+              "Risk: R1 because tests\nEOF\n)\"")
+        heavy = "heavy ark-l3 timeout 20m make test-file F=packages/core/src/x.test.ts"
+        for c in (commit, "cd /x && git add -A && " + commit, pr, "gh pr edit 104 --body-file /private/tmp/pr-body.md", heavy,
+                  heavy + " 2>&1"):
+            self.allowed(c)
+
+    def test_deep_nesting_neither_crashes_nor_is_refused(self):
+        self.allowed("eval " * 3000 + "echo x")
+        self.allowed("xargs " * 80 + "echo x")
+        self.refused("eval " * 40 + MERGED)  # within the limit it is read
+        self.allowed("eval " * 80 + MERGED)  # past it the gate stops reading (and does not fail)
+
+    def test_a_280_kb_command_is_judged_in_under_a_second(self):
+        sys.dont_write_bytecode = True
+        sys.path.insert(0, os.path.dirname(GATE))
+        import page_gate
+        big = "echo a; " * 35000 + "cat <<'EOF'\nbody\nEOF\n"
+        t = time.process_time()  # CPU time: a loaded machine must not fail it
+        self.assertIsNone(page_gate.judge(big, self.repo))
+        took = time.process_time() - t
+        self.assertLess(took, 1.0, f"judge took {took:.2f}s")
+
+    def test_unreadable_forms_are_not_refused_by_the_gate(self):
+        for cmd in ('eval "$CMD"', "cat f | bash", "curl x | sh", "some | bash -s", "xargs sh -c \"$1\""):
+            self.allowed(cmd)
+
+    def test_the_level_is_read_only_when_a_report_is_there(self):
+        sys.dont_write_bytecode = True
+        sys.path.insert(0, os.path.dirname(GATE))
+        import page_gate
+        calls = []
+        real = page_gate.level
+        page_gate.level = lambda cwd: calls.append(cwd)  # no level: nothing more runs
+        try:
+            for c in ("echo hi", "git status", "ade send x 'python3 progress.py g report finish'", "python3 progress.py g note"):
+                page_gate.judge(c, self.repo)
+            self.assertEqual(calls, [], "the level was read for a command with no gated report")
+            page_gate.judge(MERGED, self.repo)
+            self.assertEqual(len(calls), 1)
+        finally:
+            page_gate.level = real
 
     def test_a_cd_the_reader_cannot_resolve_still_gates(self):
         for cd in ('cd "$(git rev-parse --show-toplevel)"', "cd $W", 'cd "$UNSET"'):
@@ -149,7 +215,28 @@ class Gate(unittest.TestCase):
         r = self.refused(MERGED)
         self.assertTrue(r.startswith("loopkit: the goal's page is stale or broken, so this report is not recorded yet:\n"))
         self.assertIn(STALE, r)
-        self.assertTrue(r.endswith("rebuild it with page.py g (local only; pages stay local), then report again."))
+        self.assertTrue(r.endswith(', then report again. Do not publish: pages stay local.'))
+        self.assertIn("rebuild it locally with ", r)
+        for word in ("artifact", "republish"):
+            self.assertNotIn(word, r)
+
+    def test_a_repo_pinned_to_an_older_kit_is_allowed(self):  # no page.py, and no page file or no check-page.py at all
+        cmd = "python3 progress.py g report finish 5 x"
+        self.allowed(cmd, {"STUB_OUT": 'page "g" has no HTML at docs/pages/g.html'})
+        shutil.rmtree(os.path.join(self.repo, ".claude"))
+        self.assertIn("no check-page.py", self.allowed(cmd))
+
+    def test_the_rebuild_line_names_the_plugins_page_py_when_the_repo_has_none(self):
+        tail = ', then report again. Do not publish: pages stay local.'
+        self.assertTrue(self.refused(MERGED).endswith(
+            'rebuild it locally with python3 "$CLAUDE_PLUGIN_ROOT/skills/write-goal/scripts/page.py" g' + tail))
+        for where in ("skills/write-goal/scripts", ".claude/skills/write-goal/scripts"):
+            d = os.path.join(self.repo, where)
+            os.makedirs(d, exist_ok=True)
+            with open(os.path.join(d, "page.py"), "w", encoding="utf-8") as f:
+                f.write("# stub\n")
+            self.assertTrue(self.refused(MERGED).endswith("rebuild it locally with page.py g" + tail), where)
+            os.remove(os.path.join(d, "page.py"))
 
     def test_each_gated_kind_and_at_most_ten_lines(self):
         for kind in ("finish", "merged", "live", "signal"):
