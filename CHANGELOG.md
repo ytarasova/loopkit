@@ -11,6 +11,7 @@ goal prints exactly what it printed before.
 | The master plan's header carries `Level: L3. Parent: <session>.` on its own line. L1 reports to L0; L3 to its L2, or to the L1 in a repo with no L2; only L0 has no parent (`Parent: none (L0 reports to the owner)`). | `master.md`, SKILL.md |
 | `new-goal.py --level L0\|L1\|L2\|L3` (default L3) and `--parent <session>`: required unless L0, refused with L0. | `new-goal.py` |
 | `check-goal.py` fails a master plan with no level, an L1 to L3 with no parent (or `none`), a parent that is not one session name, and an L0 that names a parent. | `check-goal.py` |
+| Upgrade: `new-goal.py` now needs `--parent <session>` for every goal below L0 (`--level L0` takes none), because a new goal's master plan names its parent. | `new-goal.py`, `adopt/SKILL.md` |
 
 ## 0.14.6
 
