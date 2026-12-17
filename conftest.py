@@ -8,6 +8,19 @@ import pytest
 SCRIPTS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "skills", "write-goal", "scripts")
 
 
+@pytest.fixture(autouse=True)
+def one_test_at_a_time(request):
+    """Each test file used to run in a process of its own, from the repo top; a worker now runs many in a row. So a test
+    starts in the repo top (a test that chdir'd into a temp folder it then removed leaves a cwd that no longer exists), and
+    the environment it changed (PATH, TZ, GIT_*, FAKE_*) is put back after it."""
+    env = dict(os.environ)
+    os.chdir(request.config.rootpath)
+    yield
+    os.chdir(request.config.rootpath)
+    os.environ.clear()
+    os.environ.update(env)
+
+
 def pytest_collection_modifyitems(items):
     sys.path.insert(0, SCRIPTS)
     import test_goal_kit
