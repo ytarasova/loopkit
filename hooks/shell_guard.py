@@ -1,21 +1,30 @@
 #!/usr/bin/env python3
-"""loopkit shell guard: a PreToolUse hook (Bash) with three refusals.
+"""loopkit shell guard: a PreToolUse hook (Bash) with five refusals.
 
 Reads the hook JSON on stdin. Refuses (exit 0 + a deny JSON on stdout) when
-  (c) the command runs `pkill` or `killall`, in every session (a pattern kill can stop other sessions' work). A `kill`
-      with a pattern or group target is not checked yet.
   (a) a `git push` carries --force, -f (also in `-fu`), --force-with-lease[=..], --force-if-includes, --mirror (any
       abbreviation of a long option) or a `+refspec`. In every session and subagent: it needs no level.
       `git push origin :old` (a delete) and `--dry-run` pass.
-  (b) the session is a level session (L0-L3, see level.py) and the command writes a file through the shell: `sed -i`,
+  (c) the command runs `pkill` or `killall`, in every session (a pattern kill can stop other sessions' work). A `kill`
+      with a pattern or group target is not checked yet.
+  (d) the session is a level session (L0-L3, see level.py) and the command starts a claude session (CLAUDE, and CLAUDE_VIA
+      for a tmux command or a launcher): the program `claude` (by basename; a native install path too) unless its first
+      argument is `plugin`, `--version`/`-v`, `--help`/`-h`, or `agents` with `--json`; also through `tmux` (a command
+      run by new-session, new-window, split-window, respawn-pane, respawn-window, display-popup, run-shell, tmux's own
+      `-c`, or typed by send-keys; a tmux command sequence is read piece by piece; `source-file` and `-f` are not
+      checked), `script`, `npx`/`bunx`/`pnpm dlx`/`bun x`/`npm exec`/`yarn dlx` of `@anthropic-ai/claude-code`, `node`
+      on that package, and a command word `$(which claude)`. The one function that reads them is `starts_claude`.
+  (e) the session is L3 and the command runs `ade new`.
+  (b) the session is a level session (L0-L3) and the command writes a file through the shell: `sed -i`,
       `perl -i`, a `>` or `>>` redirection into a file, `tee FILE`, `python -c` or `node -e` code that writes a file, and
       a heredoc fed to python or node whose body does. `/dev/null`, `/dev/stderr`, `/dev/stdout`, `/dev/tty`,
       `/dev/fd/N`, fd dups (`2>&1`) and arithmetic (`(( a > b ))`) are not files.
-A heredoc fed to bash, sh or zsh is read as commands: both refusals apply to its body. A command wrapped in `heavy <who>`
-or `loopkit heavy <who>` is read as the command it wraps.
+When several hit, `judge` answers with the first of (a), (c), (d), (e), (b), in that order. A heredoc fed to bash, sh or
+zsh is read as commands: every refusal applies to its body. A command wrapped in `heavy <who>` or `loopkit heavy <who>`
+is read as the command it wraps.
 Anything else, and any internal error, is allowed (exit 0, one line on stderr). Never writes a file (no .pyc either). The
 command is read with heavy_guard's reader (imported): quotes, comments and heredoc bodies are data; `$( )`, backticks,
-`bash -c`, `env`, `cd X &&` and the like are read through. When both refusals hit, (a) is the reason.
+`bash -c`, `env`, `cd X &&` and the like are read through.
 """
 
 import sys
@@ -203,21 +212,28 @@ def kills(cmd, cwd):
     return KILL if any(base(w[0]) in ("pkill", "killall") for w, _ in walk(cmd, cwd, True)) else None
 
 
-CLAUDE_PKG = re.compile(r"@anthropic-ai/claude-code(?:@\S*)?")
+CLAUDE_PKG = re.compile(r"(?:--package=)?@anthropic-ai/claude-code(?:@\S*)?")
 CLAUDE_DIR = "/@anthropic-ai/claude-code/"
-TMUX_OWN = ("-L", "-S", "-f", "-c", "-T")  # tmux's own options that take a value
-TMUX_VALUE = {  # per subcommand (and its aliases): the options that take a value
-    "new-session": ("-c", "-e", "-F", "-n", "-s", "-t", "-x", "-y", "-f"), "new": None,
-    "new-window": ("-c", "-e", "-F", "-n", "-t"), "neww": None,
-    "split-window": ("-c", "-e", "-F", "-l", "-t", "-p"), "splitw": None,
-    "respawn-pane": ("-c", "-e", "-t"), "respawnp": None,
-    "respawn-window": ("-c", "-e", "-t"), "respawnw": None,
-    "send-keys": ("-c", "-N", "-t"), "send": None,
+NATIVE_DIR = "/claude/versions/"  # the native install: ~/.local/share/claude/versions/<ver>
+MOD = "to see a mod live, prove it with the mod's own test suite; a live render is the owner's, ask your parent"
+CLAUDE_VIA = CLAUDE + " " + MOD  # the reason when a tmux command or a launcher starts claude
+TMUX_OWN = ("-L", "-S", "-f", "-c", "-T")  # tmux's own options that take a value (-c's is a shell command)
+TMUX_VALUE = {  # the tmux commands that run or type a command, and their options that take a value
+    "new-session": ("-c", "-e", "-F", "-n", "-s", "-t", "-x", "-y", "-f"),
+    "new-window": ("-c", "-e", "-F", "-n", "-t"),
+    "split-window": ("-c", "-e", "-F", "-l", "-t", "-p"),
+    "respawn-pane": ("-c", "-e", "-t"),
+    "respawn-window": ("-c", "-e", "-t"),
+    "send-keys": ("-c", "-N", "-t"),
+    "display-popup": ("-c", "-d", "-e", "-h", "-s", "-S", "-t", "-T", "-w", "-x", "-y", "-b"),  # -E is a flag
+    "run-shell": ("-c", "-d", "-t"),
 }
 TMUX_ALIAS = {"new": "new-session", "neww": "new-window", "splitw": "split-window", "respawnp": "respawn-pane",
-              "respawnw": "respawn-window", "send": "send-keys"}
+              "respawnw": "respawn-window", "send": "send-keys", "popup": "display-popup", "run": "run-shell"}
+TMUX_PUNCT = re.compile(r"""(['"])([;&|()<>]+)\1|\\([;&|()<>])""")  # a `;`, `&&` ... given to a command as an argument (`\;`, `';'`)
+KEYS = {"Enter": "\n", "C-m": "\n", "C-j": "\n", "KPEnter": "\n", "Space": " "}  # send-keys key names that type a character
 SUBSTITUTED = re.compile(r"(?:^|[;&|(\n]|\b(?:then|do|else)\s)\s*(?:(?:\w+=\S*|env|nohup|exec|command|time)\s+)*"
-                         r"(?:\$\(|`)\s*(?:which|command\s+-v|type\s+-p)\s+(?:\S*/)?claude\s*(?:\)|`)([^;&|()\n`]*)")
+                         r"\"?(?:\$\(|`)\s*(?:which|command\s+-v|type\s+-[pP])\s+(?:\S*/)?claude\s*(?:\)|`)\"?([^;&|()\n`]*)")
 
 
 def claude_allowed(w):
@@ -227,68 +243,145 @@ def claude_allowed(w):
     return first in ("plugin", "--version", "-v", "--help", "-h") or (first == "agents" and "--json" in w)
 
 
-def tmux_args(w):
-    """(subcommand, positional words) of `tmux [options] subcommand ...` when the subcommand starts a program or types
-    keys (new-session, new-window, split-window, respawn-pane, respawn-window, send-keys, and their aliases), else None."""
-    i = 1
-    while i < len(w) and w[i].startswith("-"):
-        i += 2 if w[i] in TMUX_OWN else 1
-    sub = TMUX_ALIAS.get(w[i], w[i]) if i < len(w) else None
-    if sub not in TMUX_VALUE or TMUX_VALUE[sub] is None:
-        return None
-    values, pos, flags = TMUX_VALUE[sub], [], True
-    i += 1
-    while i < len(w):
-        a = w[i]
-        if flags and a == "--":
-            flags = False
-        elif flags and a.startswith("-") and len(a) > 1:
-            for k, ch in enumerate(a[1:]):  # a cluster: the first option taking a value ends it (`-dt s`, `-ts`)
-                if "-" + ch in values:
-                    i += k == len(a) - 2
-                    break
+def hide_punct(text):
+    """text with each punctuation word given as an argument (`\\;`, `';'`, `'&&'`) turned into a word the reader keeps in
+    its command (it would end the command there); show_punct turns such a word back."""
+    return TMUX_PUNCT.sub(lambda m: " \x00P" + (m.group(2) or m.group(3)).encode().hex() + " ", text)
+
+
+def show_punct(a):
+    return bytes.fromhex(a[2:]).decode() if a.startswith("\x00P") else a
+
+
+def single_gone(text):
+    """text without what is inside single quotes (double quotes stay: a `$( )` in them runs)."""
+    out, q, i = [], None, 0
+    while i < len(text):
+        c = text[i]
+        if q == "'":
+            q = None if c == "'" else q
+        elif c == "\\":
+            out.append(text[i:i + 2])
+            i += 2
+            continue
+        elif c == "'" and q is None:
+            q = "'"
         else:
-            pos.append(a)
+            q = (None if q == '"' else '"') if c == '"' else q
+            out.append(c)
         i += 1
-    return sub, pos
+    return "".join(out)
+
+
+def tmux_command(word):
+    """The full name in TMUX_VALUE of the tmux command `word` stands for: the name, a tmux alias, or a unique prefix of
+    at least 3 characters (tmux takes any unambiguous prefix); else None."""
+    if word in TMUX_VALUE:
+        return word
+    if word in TMUX_ALIAS:
+        return TMUX_ALIAS[word]
+    names = [n for n in TMUX_VALUE if len(word) >= 3 and n.startswith(word)]
+    return names[0] if len(names) == 1 else None
+
+
+def tmux_texts(w):
+    """The shell commands a `tmux [options] command [args] [; command ...]` word list runs or types, one text each: the
+    value of tmux's own `-c`; the shell command of new-session, new-window, split-window, respawn-pane, respawn-window,
+    display-popup and run-shell (their trailing words); and, for send-keys, each line typed (its words joined with no
+    separator, `Enter`, `C-m`, `C-j` and `KPEnter` a newline, `Space` a space; with -l they are literal). A `;` word
+    ends a command. Not checked: `source-file`, and tmux's `-f` config file."""
+    w = [show_punct(a) for a in w]
+    i, texts = 1, []
+    while i < len(w) and w[i].startswith("-"):
+        if w[i] == "-c" and i + 1 < len(w):
+            texts.append(w[i + 1])
+        i += 2 if w[i] in TMUX_OWN else 1
+    pieces = [[]]
+    for a in w[i:]:
+        pieces.append([]) if a == ";" else pieces[-1].append(a)
+    for p in pieces:
+        sub = tmux_command(p[0]) if p else None
+        if not sub:
+            continue
+        values, pos, flags, literal, j = TMUX_VALUE[sub], [], True, False, 1
+        while j < len(p):
+            a = p[j]
+            if flags and a == "--":
+                flags = False
+            elif flags and a.startswith("-") and len(a) > 1:
+                literal = literal or "l" in a[1:]
+                for k, ch in enumerate(a[1:]):  # a cluster: the first option taking a value ends it (`-dt s`, `-ts`)
+                    if "-" + ch in values:
+                        j += k == len(a) - 2
+                        break
+            else:
+                pos.append(a)
+            j += 1
+        if sub == "send-keys":
+            texts += "".join(a if literal else KEYS.get(a, a) for a in pos).split("\n")
+        else:  # one word is the shell command as written; several are an argv
+            texts.append(shlex.join(pos) if len(pos) > 1 else " ".join(pos))
+    return texts
 
 
 def starts_claude(w, cwd="/"):
-    """Whether the command w starts a claude session. One function for every path to claude, so another guard can reuse it:
-      - the program `claude` (by basename) unless claude_allowed(w);
-      - `tmux new-session|new-window|split-window|respawn-pane|respawn-window ...` whose shell command (the trailing
-        words) starts one, and `tmux send-keys ...` whose typed text does (both read with walk, so `cd X && claude` counts);
-      - `script [-q] file claude ...` (and `script -c 'claude ...' file`);
-      - `npx`, `bunx`, `pnpm dlx` of `@anthropic-ai/claude-code[@ver]`, and `node .../@anthropic-ai/claude-code/...`,
-        read as `claude` with the words after the package."""
+    """0 when the command w starts no claude session, 1 when it is `claude` itself, 2 when a launcher starts one. One
+    function for every path to claude, so another guard can reuse it:
+      - the program `claude` (by basename), or a native install path (`.../claude/versions/<ver>`), unless claude_allowed(w);
+      - `tmux` whose commands (tmux_texts) run or type one, each read as a whole command line (`cd X && claude` counts);
+      - `script [-q] file claude ...`, `script -c|-qc|--command 'claude ...' file`;
+      - `npx`, `bunx`, `pnpm dlx`, `bun x`, `npm exec`, `yarn dlx` of `@anthropic-ai/claude-code[@ver]` (also as
+        `--package=`), and `node .../@anthropic-ai/claude-code/...`, read as `claude` with the words after the package."""
     b = base(w[0])
-    if b == "claude":
-        return not claude_allowed(w)
+    if b == "claude" or NATIVE_DIR in w[0]:
+        return 0 if claude_allowed(w) else 1
     if b == "tmux":
-        got = tmux_args(w)
-        # send-keys types its words (joined as typed); the others run a shell command, or several words as one argv
-        text = shlex.join(got[1]) if got and got[0] != "send-keys" and len(got[1]) > 1 else " ".join(got[1]) if got else ""
-        return any(starts_claude(x, c) for x, c in quiet(text, cwd, True))
+        return 2 if any(claude_kind(t, cwd) for t in tmux_texts(w)) else 0
     if b == "script":
         i, texts = 1, []
         while i < len(w) and w[i].startswith("-"):
-            if w[i] == "-c" and i + 1 < len(w):
+            a = w[i]
+            if a.startswith("--command="):
+                texts.append(a.partition("=")[2])
+            elif a == "--command" and i + 1 < len(w):
                 texts.append(w[i + 1])
-            i += 2 if w[i] in ("-c", "-t", "-F", "-T", "-E", "-I", "-O", "-B", "-m") else 1
-        texts.append(shlex.join(w[i + 1:]))  # w[i] is the typescript file
-        return any(starts_claude(x, c) for t in texts for x, c in quiet(t, cwd, True))
-    pkg = CLAUDE_PKG.fullmatch if b in ("npx", "bunx") or (b == "pnpm" and w[1:2] == ["dlx"]) \
-        else (lambda a: CLAUDE_DIR in a) if b == "node" else None
+                i += 1
+            elif not a.startswith("--") and "c" in a[1:]:  # a cluster with c (`-c`, `-qc`): the command follows, or is glued
+                if a[a.index("c") + 1:]:
+                    texts.append(a[a.index("c") + 1:])
+                elif i + 1 < len(w):
+                    texts.append(w[i + 1])
+                    i += 1
+            elif a in ("-t", "-F", "-T", "-E", "-I", "-O", "-B", "-m"):
+                i += 1
+            i += 1
+        rest = w[i + 1:]  # w[i] is the typescript file
+        texts.append(shlex.join(rest) if len(rest) > 1 else " ".join(rest))
+        return 2 if any(claude_kind(t, cwd) for t in texts) else 0
+    dlx = b in ("npx", "bunx") or (b == "pnpm" and w[1:2] == ["dlx"]) or (b == "yarn" and w[1:2] == ["dlx"]) \
+        or (b == "bun" and w[1:2] == ["x"]) or (b == "npm" and w[1:2] in (["exec"], ["x"]))
+    pkg = CLAUDE_PKG.fullmatch if dlx else (lambda a: CLAUDE_DIR in a) if b == "node" else None
     i = next((i for i, a in enumerate(w) if pkg and pkg(a)), None)
-    return i is not None and starts_claude(["claude"] + w[i + 1:], cwd)
+    return 2 if i is not None and starts_claude(["claude"] + w[i + 1:], cwd) else 0
+
+
+def claude_kind(cmd, cwd):
+    """0 when cmd starts no claude session, 1 when a `claude` command does, 2 when a launcher does. cmd is read through
+    wrappers, `bash -c`/`sh -c` strings, `heavy`, `$( )` bodies, a tmux command sequence (a `;` argument, `\\;` or `';'`,
+    does not end the command), and a command word that is `$(which claude)`, `` `which claude` ``, `$(command -v claude)`
+    or `$(type -P claude)`, bare or in double quotes."""
+    text, bodies = extract(prep(cmd))
+    kinds = [starts_claude(w, c) for w, c in walk(cmd, cwd, True)]
+    if TMUX_PUNCT.search(cmd):
+        kinds += [starts_claude(w, c) for w, c in quiet(hide_punct(cmd), cwd, True)]
+    kinds += [2 for m in SUBSTITUTED.finditer(single_gone(prep(cmd))) if starts_claude(["claude"] + m.group(1).split(), cwd)]
+    kinds += [claude_kind(s, cwd) for s in list(shell_strings(text)) + bodies]
+    return max(kinds, default=0)
 
 
 def claude_starts(cmd, cwd):
-    """CLAUDE when cmd starts a claude session (read through wrappers, `bash -c`, `heavy`, `$( )`, and a command word
-    that is `$(which claude)`, `` `which claude` `` or `$(command -v claude)`), else None."""
-    if any(starts_claude(w, c) for w, c in walk(cmd, cwd, True)):
-        return CLAUDE
-    return CLAUDE if any(starts_claude(["claude"] + m.group(1).split(), cwd) for m in SUBSTITUTED.finditer(unquoted(prep(cmd)))) else None
+    """CLAUDE when cmd starts a claude session (see claude_kind), CLAUDE_VIA when a tmux command or a launcher does, else None."""
+    return (None, CLAUDE, CLAUDE_VIA)[claude_kind(cmd, cwd)]
 
 
 def ade_new(cmd, cwd):

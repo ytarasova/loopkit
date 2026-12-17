@@ -28,7 +28,9 @@ CLAUDE = ("starting a claude session is the owner's alone (an interactive one ca
           "skip the dispatch and model guards). Instead: a headless review becomes an Agent-tool subagent with a named "
           "model; a -p --plugin-dir live check becomes piping hook JSON into the hook script; read Linear with your "
           "Linear tool if you have one, otherwise ask chief-of-staff.")
-ADE_NEW = "an L3 goal never starts sessions; ask your parent (SendMessage) to start one"
+CLAUDE_VIA = CLAUDE + (" to see a mod live, prove it with the mod's own test suite; a live render is the owner's, "
+                       "ask your parent")  # the tmux and launcher cases
+ADE_NEW ="an L3 goal never starts sessions; ask your parent (SendMessage) to start one"
 LEVELS = {lv: {"LOOPKIT_LEVEL": lv, "LOOPKIT_SESSION": "x"} for lv in ("L0", "L1", "L2", "L3")}
 LEVEL ={"LOOPKIT_LEVEL": "L3", "LOOPKIT_SESSION": "x"}
 
@@ -384,8 +386,79 @@ class Guard(unittest.TestCase):
 
     def test_every_level_refuses_a_claude_session(self):
         for lv, env in LEVELS.items():
-            for c in ("claude", "claude -p x", "tmux new-session -d claude"):
-                self.assertEqual(self.refused(c, env), CLAUDE, (lv, c))
+            self.assertEqual(self.refused("claude", env), CLAUDE, lv)
+            self.assertEqual(self.refused("claude -p x", env), CLAUDE, lv)
+            self.assertEqual(self.refused("tmux new-session -d claude", env), CLAUDE_VIA, lv)
+
+    def test_the_tmux_and_launcher_reason_adds_the_ruled_text(self):
+        for c in ("tmux new -d claude", "script -q /dev/null claude", "npx @anthropic-ai/claude-code", "$(which claude) -p x"):
+            why = self.refused(c, LEVEL)
+            self.assertTrue(why.startswith(CLAUDE), c)
+            self.assertIn("to see a mod live, prove it with the mod's own test suite; a live render is the owner's, ask your parent", why)
+        self.assertNotIn("to see a mod live", self.refused("claude -p x", LEVEL))
+
+    def test_a_tmux_command_sequence_is_read_piece_by_piece(self):
+        for c in (r"tmux new -d -s x \; send-keys -t s 'claude -p x' Enter", r"tmux new -d \; send-keys claude Enter",
+                  "tmux new -d ';' send-keys claude Enter", r"tmux -L x new -d \; new-window \; send-keys claude Enter",
+                  r"tmux new -d -s x \; send-keys -t s claude C-m", r"tmux new -d \; split-window claude",
+                  r"tmux new -d \; run-shell 'claude -p x'"):
+            self.assertEqual(self.refused(c, LEVEL), CLAUDE_VIA, c)
+        for c in (r"tmux new -d \; send-keys 'ls' Enter", "tmux new -d ';' send-keys ls Enter", r"tmux new -d -s claude \; new-window",
+                  r"find . -name x -exec ls {} \;", "tmux new -d; echo claude", r"tmux new -d \; send-keys 'echo claude' Enter"):
+            self.allowed(c, LEVEL)
+
+    def test_send_keys_types_its_words_joined_with_no_separator(self):
+        for c in ("tmux send-keys -t s 'ls' Enter 'claude' Enter", "tmux send-keys c l a u d e Enter",
+                  "tmux send-keys clau de Enter", "tmux send-keys -t s 'ls' C-m claude KPEnter",
+                  "tmux send-keys -t s claude C-j", "tmux send-keys 'cd /x' Space '&&' Space claude Enter"):
+            self.assertEqual(self.refused(c, LEVEL), CLAUDE_VIA, c)
+        for c in ("tmux send-keys -t s 'ls' Enter", "tmux send-keys 'echo claude' Enter", "tmux send-keys '/reload-plugins' Enter",
+                  "tmux send-keys -t s 'echo' Space claude Enter", "tmux send-keys -l 'Enter claude'", "tmux send-keys c l Enter"):
+            self.allowed(c, LEVEL)
+
+    def test_tmux_commands_by_abbreviation(self):
+        for c in ("tmux split -h claude", "tmux new-w claude", "tmux new-s -d claude", "tmux splitw claude", "tmux neww claude",
+                  "tmux respawn-p -k claude", "tmux send-k -t s claude Enter", "tmux popup -E claude", "tmux run 'claude -p x'",
+                  "tmux display-p -E claude"):
+            self.assertEqual(self.refused(c, LEVEL), CLAUDE_VIA, c)
+        for c in ("tmux split -h", "tmux ne claude", "tmux new-w", "tmux splitter claude"):
+            self.allowed(c, LEVEL)
+
+    def test_other_tmux_ways_to_run_a_command(self):
+        for c in ("tmux -c claude", "tmux -c 'claude -p x' new -d", "tmux display-popup -E claude", "tmux display-popup -E -w 80 -h 20 'claude -p x'",
+                  "tmux popup -d /x -E claude", "tmux run-shell 'claude -p x'", "tmux run-shell -b claude", "tmux run -t s claude",
+                  "tmux -L x -c claude"):
+            self.assertEqual(self.refused(c, LEVEL), CLAUDE_VIA, c)
+        for c in ("tmux display-popup -E 'make test'", "tmux run-shell 'echo hi'", "tmux display-popup", "tmux -L claude list-sessions",
+                  "tmux -c 'make test'", "tmux source-file x.conf", "tmux run-shell -t claude ls"):
+            self.allowed(c, LEVEL)
+
+    def test_a_substituted_claude_inside_quotes_and_strings(self):
+        for c in ('"$(which claude)" -p x', "bash -c '$(which claude) -p x'", "tmux new -d '$(which claude)'",
+                  "$(type -P claude) -p x", '"`which claude`" -p x', "sh -c 'cd /x && $(command -v claude)'",
+                  "echo $(echo; $(which claude) -p x)", "script -q /dev/null '$(which claude)'", "tmux send-keys '$(which claude)' Enter"):
+            self.assertEqual(self.refused(c, LEVEL), CLAUDE_VIA, c)
+        for c in ("echo \"$(which claude)\"", "echo '$(which claude) -p x'", "bash -c 'echo $(which claude)'", "echo \"x\" '$(which claude)'",
+                  "tmux send-keys 'echo $(which claude)' Enter", "x=\"$(type -P claude)\""):
+            self.allowed(c, LEVEL)
+
+    def test_more_launchers(self):
+        for c in ("npx --package=@anthropic-ai/claude-code claude -p x", "npx -p @anthropic-ai/claude-code claude",
+                  "npx --package @anthropic-ai/claude-code@2 claude", "bun x @anthropic-ai/claude-code", "npm exec @anthropic-ai/claude-code -p x",
+                  "npm exec -- @anthropic-ai/claude-code", "npm x @anthropic-ai/claude-code", "yarn dlx @anthropic-ai/claude-code",
+                  "yarn dlx -p @anthropic-ai/claude-code claude", "script -qc claude /dev/null", "script -c 'claude -p x' out.log",
+                  "script --command=claude out.log", "script --command 'claude -p x' out.log", "script -q -c claude /dev/null",
+                  "script -ac claude out.log"):
+            self.assertEqual(self.refused(c, LEVEL), CLAUDE_VIA, c)
+        for c in ("npm exec prettier x", "yarn dlx prettier", "bun x prettier", "npm exec @anthropic-ai/claude-code --version",
+                  "script -qc 'make test' /dev/null", "script --command=ls out.log", "yarn add @anthropic-ai/claude-code"):
+            self.allowed(c, LEVEL)
+
+    def test_a_native_install_path_is_claude(self):
+        for c in ("~/.local/share/claude/versions/2.1.0 -p x", "/home/u/.local/share/claude/versions/2.1.0", "env A=1 /x/claude/versions/2.1.0 -c"):
+            self.assertEqual(self.refused(c, LEVEL), CLAUDE, c)
+        for c in ("~/.local/share/claude/versions/2.1.0 --version", "ls ~/.local/share/claude/versions/", "rm -rf /x/claude/versions/old"):
+            self.allowed(c, LEVEL)
 
     def test_interactive_launch_through_tmux_is_refused(self):
         for c in ("tmux new-session -d claude", "tmux new-session -d 'claude -p x'", "tmux new-window -t s 'cd /x && claude'",
@@ -395,8 +468,8 @@ class Guard(unittest.TestCase):
                   "tmux send-keys -t s 'claude' Enter", "tmux send-keys -t s claude C-m", "tmux send-keys -t s:1.0 'claude -c' Enter",
                   "tmux -L x send-keys -t s 'cd /x && claude' Enter", "tmux send-keys -l 'claude'",
                   "tmux send-keys -t s '/usr/local/bin/claude' Enter", "echo a && tmux new-session -d claude"):
-            self.assertEqual(self.refused(c, LEVEL), CLAUDE, c)
-            self.assertEqual(self.refused(c, LEVELS["L0"]), CLAUDE, c)
+            self.assertEqual(self.refused(c, LEVEL), CLAUDE_VIA, c)
+            self.assertEqual(self.refused(c, LEVELS["L0"]), CLAUDE_VIA, c)
 
     def test_other_tmux_commands_are_allowed(self):
         for c in ("tmux send-keys -t s 'ls' Enter", "tmux new-session -d 'make test'", "tmux new-window", "tmux list-sessions",
@@ -415,7 +488,7 @@ class Guard(unittest.TestCase):
                   "node --no-warnings /x/node_modules/@anthropic-ai/claude-code/cli.js",
                   "$(which claude) -p x", "`which claude` -p x", "$(command -v claude) -p x", "$(which claude)",
                   "cd /x && $(which claude) -c", "env A=1 $(which claude) -p x", "$(which /usr/local/bin/claude) x"):
-            self.assertEqual(self.refused(c, LEVEL), CLAUDE, c)
+            self.assertEqual(self.refused(c, LEVEL), CLAUDE_VIA, c)
 
     def test_launcher_forms_that_start_nothing_are_allowed(self):
         for c in ("npx @anthropic-ai/claude-code --version", "bunx @anthropic-ai/claude-code plugin list", "script -q out.log ls",
