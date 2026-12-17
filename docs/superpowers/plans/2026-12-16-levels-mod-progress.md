@@ -1,6 +1,17 @@
 # The levels mod: progress
 
-Tracking: https://claude.ai/artifact/XAPzKMCpw8AADsVFppehTN (frozen, pages stay frozen) ETA: heavy release 2026-12-17 01:00 EST; 0.14 mod pieces done 05:30 EST
+Tracking: https://claude.ai/artifact/XAPzKMCpw8AADsVFppehTN (frozen, pages stay frozen)
+
+Goal ETA: 2026-12-17 13:00 EST (restated 07:31 EST; real durations today: a piece takes ~2-4h with 2-3 review rounds).
+
+| Open piece | State | ETA released (EST) |
+| --- | --- | --- |
+| #72 shell guard (level read, force-push, shell-write, pkill/killall) | split; kill-target rule removed | 08:30 |
+| #78 heavy lock queue order and cleanup window | round 3, TZ-proof start time | 09:00 |
+| Kill-target guard (kit/0.14-kill-guard) | own PR, own review rounds | 11:00 |
+| level.py/check-goal agreement (lenient level.py) | next piece | 10:00 |
+| P2 Linear guard, P3 code-edit and opus-dispatch guards | parallel, after #72 | 11:30 |
+| P5 stale-page gate (check-page.py on main) | after P2/P3 | 13:00 |
 
 ## Plan on the 0.14 line (2026-12-17 03:30 UTC)
 
@@ -60,6 +71,10 @@ refusal), P2, P3, then P5 after check-page.py.
 
 ## Rules in force
 
+- ETAs always (Yana: "I always need ETAs"; standing rule from loopkit-orchestrator, 2026-12-17). This file carries
+  a goal ETA and an ETA per open piece, in EST, from real durations, restated at every state change. Every message
+  to the parent names the ETA of each item it mentions (merge, release, goal end), on the real clock: run `date`
+  first (today's ETAs ran ~2h ahead of the clock until 07:27 EST). An item with no ETA is a defect; fix it at once.
 - Files are read and changed with the Read, Edit and Write tools only; never `sed -i`, python or node file writes,
   heredocs, `>`, `>>` or `tee` into files. Bash runs programs (the owner, 2026-12-16: "this is SOP! not a one off ask").
   Every subagent prompt carries it.
