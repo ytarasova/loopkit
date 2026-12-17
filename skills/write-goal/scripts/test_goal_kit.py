@@ -988,7 +988,11 @@ def page_test() -> None:
         kid("gamma", "elsewhere", prog_of("gamma runs", ["- [x] g"], ["- gamma report"]))
         with open(f"{plans}/2026-01-02-alpha-page.html", "w") as f:
             f.write("x")  # alpha has a page; beta has none
-        kids = lambda *a: re.search(r'data-loopkit="children".*', (run("page.py", "t", "2026-01-01", "--out", out, *a, cwd=repo), open(out).read())[1], re.S).group(0)
+        def kids(*a: str) -> str:
+            got = run("page.py", "t", "2026-01-01", "--out", out, *a, cwd=repo)
+            assert got.returncode == 0 and "Traceback" not in got.stderr, got.stderr
+            with open(out) as f:
+                return re.search(r'data-loopkit="children".*', f.read(), re.S).group(0)
         rows = kids("--session", "boss")
         assert rows.count("<tr>") == 3 and "alpha" in rows and "beta" in rows and "gamma" not in rows and "No children." not in rows, rows  # head + 2
         flat = re.sub(r"\s+", " ", re.sub(r"<[^>]*>", " ", rows))
@@ -1002,10 +1006,7 @@ def page_test() -> None:
         # a child that cannot be read gets one row saying so, never a traceback
         kid("delta", "boss", None)
         kid("eps", "boss", "no now here\n")
-        got = run("page.py", "t", "2026-01-01", "--session", "boss", "--out", out, cwd=repo)
-        assert got.returncode == 0 and "Traceback" not in got.stderr, got.stderr
-        with open(out) as f:
-            rows = f.read()
+        rows = kids("--session", "boss")
         assert rows.count("<tr>") == 5 and rows.count("could not be read") == 2 and "delta" in rows and "eps" in rows and "alpha" in rows, rows
 
 
