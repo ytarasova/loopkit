@@ -10,9 +10,50 @@ The kit's suite runs in parallel with standard tools: `scripts/run-kit-tests` (o
 | `conftest.py`: the quarantine is read first (machine zone), then every test runs in the owner's zone, as `test_goal_kit.py`'s main() does. The long walk through the templates and scripts is its own test, `kit_flow_test`, so pytest can run it beside the others; `python3 test_goal_kit.py` is unchanged (it prints `goal kit ok` last). | `conftest.py`, `skills/write-goal/scripts/test_goal_kit.py` |
 | ci.yml's concurrency group is the PR number, or the commit for a push to main: every push to main has its own run and none waits for another. | `.github/workflows/ci.yml` |
 
-### Upgrading from 0.14.57
+### Upgrading from 0.14.60
 
 Nothing to change. A new test file under `tests/` named `test_*.py` is collected without a step to add.
+
+## 0.14.60
+
+The page gate now fails closed: at L2 and L3 a gated report (`progress.py <slug> report finish|merged|live|signal`) is refused when `check-page.py` crashes, exits other than 0 or 1, exits 1 with nothing on stdout (a traceback), or times out, and when the gate itself errors.
+
+| Change | Where |
+| --- | --- |
+| A check-page.py timeout, an exit other than 0 or 1, and exit 1 with an empty stdout (a crash) are refused with the deny JSON naming the exit code (and the last stderr line) or the timeout, and "Fix check-page.py or the page, then report again". The gate's own internal error is refused at L2 and L3 when the command text holds both `progress.py` and `report` (any other command, L0, L1, no level, and an unreadable level stay open). "No page yet" prints `page_gate: no page yet for <slug>; allowing` on stderr. Still open: no slug, no check-page.py (a repo without the kit), and exit 1 with "has no HTML at" (no page yet). | `hooks/page_gate.py`, `README.md`, `tests/test_page_gate.py`, `tests/fixtures/stub-check-page.py` |
+
+### Upgrading from 0.14.59
+
+Nothing to change. A broken check-page.py now blocks `report finish|merged|live|signal` until it is fixed instead of letting the report through.
+
+## 0.14.59
+
+Releases run in CI: merging a PR is the last human step, and releases stop queueing behind one person's terminal.
+
+| Change | Where |
+| --- | --- |
+| A `release` workflow runs on every push to `main`, one run at a time. When `main`'s CHANGELOG has `## Unreleased` it writes the version commit (`release.py --post-merge version`, with the same diff self-check), calls `ci.yml` on it, then tags `v0.14.N`, fast-forwards `release/0.14` and creates the GitHub release `--latest` (`--post-merge publish`). Its own commit never starts another release. Two close merges can release as one version: the notes list every PR found in the squash commits since the last tag. | `.github/workflows/release.yml`, `scripts/release.py` |
+| `ci.yml` can be called (`workflow_call`, optional `ref`); its triggers are unchanged; every job has a `timeout-minutes` (the release jobs 15, the checks 30). | `.github/workflows/ci.yml` |
+| `release.py <pr>` now stops after the squash; `--full` keeps the old whole run. Every `gh` call names its repo (`$GITHUB_REPOSITORY`, else origin's URL), every git and `gh` call has a timeout, and the version commit's code is shared by both paths. | `scripts/release.py`, `tests/test_release.py` |
+| The Releasing section describes the workflow and what branch protection must allow. | `README.md` |
+
+### Upgrading from 0.14.58
+
+Allow `github-actions` to push to `main` in any branch-protection ruleset, or the workflow's version commit is refused. Run `release.py <pr>` for the PR side only; add `--full` for the old behaviour, which races the workflow: either side's version commit may win, the loser refuses, and the end state is correct.
+
+## 0.14.58
+
+- `hooks/dispatch_guard.py`: in an L2 or L3 session of any model, a dispatch on opus or fable must have a `description`
+  whose first word (case-insensitive, leading punctuation stripped) is review, design, diagnose (or diagnosis),
+  research, audit or verify; else it is refused with `start the description with review/design/diagnose/research/audit/verify, or use
+  model: "sonnet" for a build (e.g. "Review: owner read of <goal>", "Verify: UX walk of <flow>")`; the owner-reader and
+  UX-walk text in write-goal says to dispatch with those descriptions. On opus or fable means: an explicit `model` of
+  opus or fable (a model that is not a string counts as none), no model and a type whose agent file pins opus or fable,
+  no model and no pin with `CLAUDE_CODE_SUBAGENT_MODEL` naming opus or fable, `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1` with
+  that variable naming opus or fable (any non-fork call), or a fork in an opus or fable session. A fork that meets the
+  rule is now allowed (0.14.38 refused every fork); `Fork` and `explore` match like `fork` and `Explore`. The no-model
+  rule is unchanged and judged first. Sonnet and haiku dispatches pass with any description. The write-goal,
+  orchestrate and supervise skills say the same in plain words.
 
 ## 0.14.57
 

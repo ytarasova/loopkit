@@ -1,7 +1,19 @@
 #!/usr/bin/env python3
 """Release a PR as the next loopkit 0.14.N, picked at merge time. The PR itself is never changed.
 
-usage: release.py <pr-number> [--dry-run] [--repo <path>]
+usage: release.py <pr-number> [--dry-run] [--full] [--repo <path>]
+       release.py --post-merge version|publish [--sha <version-commit>] [--repo <path>]
+
+By default release.py <pr> does the PR side only (a, b) and stops: the release workflow (.github/workflows/release.yml)
+runs `--post-merge` on the push to main and does c to e. `--full` does c to e here too (scratch repos, the tests, or
+a stuck workflow); then the workflow finds no `## Unreleased` and releases nothing.
+
+--post-merge version: on origin/main, when its CHANGELOG has `## Unreleased` and its tip is not itself a release
+   commit, makes the version commit (c, with the same diff self-check), pushes it to main, prints `sha=` and `version=`
+   (and appends them to $GITHUB_OUTPUT). Nothing to release: prints so, exits 0.
+--post-merge publish --sha S: S must be a `release: loopkit 0.14.N` commit on main; tags v0.14.N on it, fast-forwards
+   release/0.14 to it, creates the GitHub release --latest. The notes are the CHANGELOG section plus every PR number
+   found in the squash commits' `(#n)` since the previous tag. The workflow runs ci.yml on S between the two.
 
 a. Refuses on a dirty tree, a fork, draft or closed PR, a base other than main, a PR head that does not contain
    origin/main ("main moved: ..."), no `## Unreleased` in the head's CHANGELOG, or a `## 0.14.N` already there.
@@ -32,8 +44,11 @@ import time
 CHECKS_LIMIT = 15 * 60
 HEAD_WAIT = 120  # seconds GitHub gets to show a head's checks
 POLL = 5
+TIMEOUT = 300  # seconds any git or gh call gets unless the caller gives its own
 SCRIPTS = "skills/write-goal/scripts"
 MOVED = "main moved: merge origin/main, rerun the suite, restate Assurance, rerun release.py"
+UNRELEASED = r"^## Unreleased[ \t]*$"
+PUSH_MAIN = ["git", "push", "origin", "HEAD:refs/heads/main"]
 
 
 class Refuse(Exception):
@@ -47,6 +62,44 @@ def run(cmd, cwd=None, timeout=None):
     except subprocess.TimeoutExpired:
         return 124, "timed out"
     return p.returncode, p.stdout if p.returncode == 0 else p.stdout + p.stderr
+
+
+def sh(cmd, repo, timeout=None):
+    return run(list(cmd), repo, timeout or TIMEOUT)
+
+
+def ok(repo, *cmd):
+    rc, out = sh(cmd, repo)
+    if rc:
+        raise Refuse(f"`{' '.join(cmd)}` failed: {out.strip().splitlines()[-1] if out.strip() else rc}")
+    return out.strip()
+
+
+def gh(slug, *args):
+    """A gh command aimed at an explicit repo, whatever the checkout's remotes say."""
+    return ("gh", *args, "--repo", slug)
+
+
+def slug(repo):
+    """owner/repo of the GitHub repo: $GITHUB_REPOSITORY (Actions sets it), else origin's URL."""
+    s = os.environ.get("GITHUB_REPOSITORY")
+    if not s:
+        m = re.search(r"github\.com[:/]([^/\s]+/[^/\s]+?)(?:\.git)?/?$", ok(repo, "git", "remote", "get-url", "origin"))
+        s = m and m[1]
+    if not s:
+        raise Refuse("cannot tell the GitHub repo: set GITHUB_REPOSITORY=owner/repo")
+    return s
+
+
+def ancestor(repo, a, b):
+    return sh(["git", "merge-base", "--is-ancestor", a, b], repo)[0] == 0
+
+
+def remote_tags(repo):
+    found = [int(m[1]) for m in re.finditer(r"refs/tags/v0\.14\.(\d+)$", ok(repo, "git", "ls-remote", "--tags", "origin"), re.M)]
+    if not found:
+        raise Refuse("no v0.14.<n> tag on origin")
+    return found
 
 
 def edit(path, pattern, repl, what):
@@ -110,7 +163,7 @@ def check_version_diff(repo, n):
     counts, paired in order), no mode change, nothing added or deleted. The writer and this check are both ours:
     it guards the writer, not a reviewer."""
     def g(*a):
-        rc, out = run(["git", "-c", "core.quotePath=false", *a], repo)
+        rc, out = sh(["git", "-c", "core.quotePath=false", *a], repo)
         if rc:
             raise Refuse(f"`git {' '.join(a)}` failed: {out.strip()[:200]}")
         return out
@@ -145,10 +198,70 @@ def check_version_diff(repo, n):
                     raise Refuse(f"{path}: `{nw}` is not this release's substitution of `{o}`")
 
 
-def release(pr, repo, dry):
+def commit_version(repo, base, n):
+    """On a detached `base`, the commit `release: loopkit 0.14.<n>`, its diff self-checked, not pushed. Returns its sha."""
+    ok(repo, "git", "checkout", "-q", "--detach", base)
+    set_version(repo, n)
+    ok(repo, "git", "add", "-u")
+    ok(repo, "git", "commit", "-q", "-m", f"release: loopkit 0.14.{n}")
+    check_version_diff(repo, n)  # of the commit as made (hooks included), before any push
+    return ok(repo, "git", "rev-parse", "HEAD")
+
+
+def post_merge_version(repo):
+    """Workflow step 1, on the push to main. Returns the version commit's sha, or None when there is nothing to release."""
+    if ok(repo, "git", "status", "--porcelain"):
+        raise Refuse("working tree is dirty")
+    ok(repo, "git", "fetch", "origin")
+    log = ok(repo, "git", "show", "origin/main:CHANGELOG.md")
+    subject = ok(repo, "git", "log", "-1", "--format=%s", "origin/main")
+    if re.fullmatch(r"release: loopkit 0\.14\.\d+", subject) or not re.search(UNRELEASED, log, re.M):
+        print("nothing to release: main has no `## Unreleased`, or its tip is a release commit")
+        return None
+    n = max(remote_tags(repo)) + 1
+    if re.search(rf"^## 0\.14\.{n}[ \t]*$", log, re.M):
+        raise Refuse(f"CHANGELOG.md already has `## 0.14.{n}` (a version commit whose tag was never made): finish that release by hand")
+    new = commit_version(repo, "origin/main", n)
+    if sh(PUSH_MAIN, repo)[0]:
+        ok(repo, "git", "fetch", "origin")
+        if not ancestor(repo, new, "origin/main"):  # not: the push landed, only its answer was lost
+            raise Refuse("main moved while the version commit was made: the run for the newer push releases it")
+    print(f"sha={new}\nversion=0.14.{n}")
+    if os.environ.get("GITHUB_OUTPUT"):
+        with open(os.environ["GITHUB_OUTPUT"], "a") as f:
+            f.write(f"sha={new}\nversion=0.14.{n}\n")
+    return new
+
+
+def post_merge_publish(repo, sha):
+    """Workflow step 2, after ci.yml passed on `sha`: the tag, release/0.14, the GitHub release."""
+    s = slug(repo)
+    ok(repo, "git", "fetch", "--tags", "origin")
+    m = re.fullmatch(r"release: loopkit (0\.14\.(\d+))", ok(repo, "git", "log", "-1", "--format=%s", sha))
+    if not m:
+        raise Refuse(f"{sha[:9]} is not a `release: loopkit 0.14.N` commit")
+    v, n = m[1], int(m[2])
+    if not ancestor(repo, sha, "origin/main"):
+        raise Refuse(f"{sha[:9]} is not on origin/main")
+    if not ancestor(repo, "origin/release/0.14", sha):
+        raise Refuse(f"origin/release/0.14 is not an ancestor of {sha}")
+    taken = [l.split()[0] for l in ok(repo, "git", "ls-remote", "origin", f"refs/tags/v{v}", f"refs/tags/v{v}^{{}}").splitlines() if l.strip()]
+    if taken and sha not in taken:
+        raise Refuse(f"tag v{v} exists on another commit ({taken[-1][:9]})")
+    sec = re.search(rf"^## {re.escape(v)}[ \t]*$(.*?)(?=^## |\Z)", ok(repo, "git", "show", f"{sha}:CHANGELOG.md"), re.M | re.S)
+    prs = sorted({int(p) for subj in ok(repo, "git", "log", "--format=%s", f"v0.14.{n - 1}..{sha}").splitlines() for p in re.findall(r"\(#(\d+)\)\s*$", subj)})
+    notes = (sec.group(1).strip() if sec else "") + (f"\n\nPull requests: {', '.join(f'#{p}' for p in prs)}" if prs else "")
+    ok(repo, "git", "push", "origin", f"{sha}:refs/heads/release/0.14")
+    if not taken:
+        ok(repo, "git", "push", "origin", f"{sha}:refs/tags/v{v}")
+    ok(repo, *gh(s, "release", "create", f"v{v}", "--verify-tag", "--title", f"loopkit {v}", "--latest", "--notes", notes))
+    print(f"released loopkit {v}")
+
+
+def release(pr, repo, dry, full=True):
     """Run the release; whatever happens, leave the checkout where it started."""
     def r(*cmd):
-        rc, out = run(list(cmd), repo)
+        rc, out = sh(cmd, repo)
         return rc, out.strip()
 
     if r("git", "status", "--porcelain")[1]:
@@ -158,16 +271,16 @@ def release(pr, repo, dry):
         start = r("git", "rev-parse", "HEAD")[1]
     st = {"moved": False}
     try:
-        return _release(pr, repo, dry, st)
+        return _release(pr, repo, dry, st, full)
     finally:
         if st["moved"]:
             r("git", "switch", "-q", "--discard-changes", *(["--detach"] if rc else []), start)
             print(f"left on {start}")
 
 
-def _release(pr, repo, dry, st):
+def _release(pr, repo, dry, st, full):
     def r(*cmd, timeout=None):
-        rc, out = run(list(cmd), repo, timeout)
+        rc, out = sh(cmd, repo, timeout)
         return rc, out.strip()
 
     def ok(*cmd):
@@ -175,6 +288,8 @@ def _release(pr, repo, dry, st):
         if rc:
             raise Refuse(f"`{' '.join(cmd)}` failed: {out.splitlines()[-1] if out else rc}")
         return out
+
+    S = slug(repo)
 
     def w(*cmd, timeout=None):  # a push, a merge or a gh write: printed, not run, under --dry-run
         if dry:
@@ -189,17 +304,11 @@ def _release(pr, repo, dry, st):
                 raise Refuse(what)
             time.sleep(POLL)
 
-    def ancestor(a, b):
-        return r("git", "merge-base", "--is-ancestor", a, b)[0] == 0
-
     def tags():
-        found = [int(m[1]) for m in re.finditer(r"refs/tags/v0\.14\.(\d+)$", ok("git", "ls-remote", "--tags", "origin"), re.M)]
-        if not found:
-            raise Refuse("no v0.14.<n> tag on origin")
-        return found
+        return remote_tags(repo)
 
     def view(fields):
-        return json.loads(ok("gh", "pr", "view", str(pr), "--json", fields))
+        return json.loads(ok(*gh(S, "pr", "view", str(pr), "--json", fields)))
 
     ok("git", "fetch", "origin")
     info = view("headRefName,headRefOid,state,baseRefName,isCrossRepository,isDraft")
@@ -213,6 +322,9 @@ def _release(pr, repo, dry, st):
     if info["isDraft"] and not merged:
         raise Refuse(f"PR {pr} is a draft")
     head = info["headRefOid"]
+
+    def ancestor(a, b):
+        return r("git", "merge-base", "--is-ancestor", a, b)[0] == 0
 
     if merged:  # resume: the squash commit is on main
         squash = (view("mergeCommit").get("mergeCommit") or {}).get("oid")
@@ -230,11 +342,11 @@ def _release(pr, repo, dry, st):
         if not dry:  # the PR's own checks, on its unchanged head
             def has_checks():
                 try:
-                    return bool(json.loads(r("gh", "pr", "checks", str(pr), "--json", "name")[1]))
+                    return bool(json.loads(r(*gh(S, "pr", "checks", str(pr), "--json", "name"))[1]))
                 except ValueError:
                     return False
             wait_for(has_checks, f"no checks reported for PR {pr}'s head")
-        if w("gh", "pr", "checks", str(pr), "--watch", "--interval", "30", timeout=CHECKS_LIMIT)[0]:
+        if w(*gh(S, "pr", "checks", str(pr), "--watch", "--interval", "30"), timeout=CHECKS_LIMIT)[0]:
             raise Refuse(f"PR {pr}: a check failed, or they did not finish in 15 minutes")
         if not dry:
             ok("git", "fetch", "origin")
@@ -242,7 +354,7 @@ def _release(pr, repo, dry, st):
                 raise Refuse(f"PR {pr}'s head changed while its checks ran; run it again")
             if not ancestor("origin/main", head):
                 raise Refuse(MOVED)
-        if w("gh", "pr", "merge", str(pr), "--squash", "--match-head-commit", head)[0]:
+        if w(*gh(S, "pr", "merge", str(pr), "--squash", "--match-head-commit", head))[0]:
             raise Refuse(f"gh pr merge {pr} failed")
         squash = "<squash-commit>"
         if not dry:
@@ -252,6 +364,10 @@ def _release(pr, repo, dry, st):
             ok("git", "fetch", "origin")
             if not ancestor(squash, "origin/main"):
                 raise Refuse(f"PR {pr} is merged as {squash}, but origin/main does not contain it; run release.py {pr} again to finish")
+
+    if not full:
+        print(f"PR {pr} is merged; the release workflow writes the version commit and the release (or rerun with --full)")
+        return None
 
     sha = None
     if not dry:  # a version commit on top of the squash whose tag is missing: continue at the checks
@@ -267,23 +383,18 @@ def _release(pr, repo, dry, st):
         ok("git", "fetch", "origin")
         n = max(tags()) + 1
         st["moved"] = True
-        ok("git", "checkout", "-q", "--detach", head if dry else "origin/main")  # a dry run has no squash: the PR head stands in
-        set_version(repo, n)
-        ok("git", "add", "-u")
-        ok("git", "commit", "-q", "-m", f"release: loopkit 0.14.{n}")
-        check_version_diff(repo, n)  # of the commit as made (hooks included), before any push
-        sha = ok("git", "rev-parse", "HEAD")
+        new = commit_version(repo, head if dry else "origin/main", n)  # a dry run has no squash: the PR head stands in
         if dry:
-            print(f"local release commit {sha} (a detached commit; `git branch <name> {sha}` keeps it)")
-        if w("git", "push", "origin", "HEAD:refs/heads/main")[0]:
+            print(f"local release commit {new} (a detached commit; `git branch <name> {new}` keeps it)")
+        if w(*PUSH_MAIN)[0]:
             ok("git", "fetch", "origin")
-            if ancestor(sha, "origin/main"):  # the push landed, only its answer was lost
-                return sha, n
+            if ancestor(new, "origin/main"):  # the push landed, only its answer was lost
+                return new, n
             if attempt >= 1:
                 raise Refuse(f"main moved again; PR {pr} is merged, so run it again: release.py {pr} resumes at the version commit")
             print("main moved; writing the version commit again on the new main")
             return version_commit(attempt + 1)
-        return sha, n
+        return new, n
 
     if sha is None:
         sha, n = version_commit(0)
@@ -295,9 +406,9 @@ def _release(pr, repo, dry, st):
         notes = sec.group(1).strip() if sec else ""
 
         # d. main's own checks on the version commit: every page of check runs, and the commit statuses
-        runs_cmd = ("gh", "api", "--paginate", f"repos/{{owner}}/{{repo}}/commits/{sha}/check-runs", "--jq",
+        runs_cmd = ("gh", "api", "--paginate", f"repos/{S}/commits/{sha}/check-runs", "--jq",
                     ".check_runs[] | {name, status, conclusion}")
-        status_cmd = ("gh", "api", "--paginate", f"repos/{{owner}}/{{repo}}/commits/{sha}/status", "--jq",
+        status_cmd = ("gh", "api", "--paginate", f"repos/{S}/commits/{sha}/status", "--jq",
                       '.statuses[] | {name: .context, status: (if .state == "pending" then "in_progress" else "completed" end), conclusion: .state}')
         if dry:
             w(*runs_cmd)
@@ -329,7 +440,7 @@ def _release(pr, repo, dry, st):
                 raise Refuse(f"tag v{v} now exists on another commit ({taken[-1][:9]})")
         if w("git", "push", "origin", f"{sha}:refs/heads/release/0.14")[0]:
             raise Refuse("pushing release/0.14 failed")
-        if w("gh", "release", "create", f"v{v}", "--target", sha, "--title", f"loopkit {v}", "--latest", "--notes", notes)[0]:
+        if w(*gh(S, "release", "create", f"v{v}", "--target", sha, "--title", f"loopkit {v}", "--latest", "--notes", notes))[0]:
             raise Refuse(f"creating release v{v} failed")
 
     if dry:
@@ -351,12 +462,22 @@ def _release(pr, repo, dry, st):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Release a PR as the next loopkit 0.14.N")
-    ap.add_argument("pr", type=int)
+    ap.add_argument("pr", type=int, nargs="?")
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--full", action="store_true", help="also write the version commit and the release here (the workflow does it otherwise)")
+    ap.add_argument("--post-merge", choices=("version", "publish"), help="the release workflow's steps")
+    ap.add_argument("--sha", help="the version commit, for --post-merge publish")
     ap.add_argument("--repo", default=os.getcwd())
     a = ap.parse_args(argv)
+    if (a.pr is None) == (a.post_merge is None) or (a.post_merge == "publish") != bool(a.sha):
+        ap.error("give a PR number, or --post-merge version, or --post-merge publish --sha <commit>")
     try:
-        release(a.pr, a.repo, a.dry_run)
+        if a.post_merge == "version":
+            post_merge_version(a.repo)
+        elif a.post_merge:
+            post_merge_publish(a.repo, a.sha)
+        else:
+            release(a.pr, a.repo, a.dry_run, full=a.full)
     except Refuse as e:
         print(f"release: refused: {e}", file=sys.stderr)
         return 1
