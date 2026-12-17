@@ -245,11 +245,16 @@ def is_plans(d):
     return d.endswith(tuple("/" + p for p in PLANS))
 
 
+def odd_option(w):
+    """An option the guard does not read: anything but `-` and `--` and plain short ones without t."""
+    return w.startswith("-") and w not in ("-", "--") and not re.fullmatch(r"-[a-su-zA-SU-Z]+", w)
+
+
 def unread(words, cwd):
-    """Whether the words hold what the guard does not read (`$`, a backtick, a glob character, an option but a plain
-    short one without t) AND touch a master or a plans folder: such a command is refused, as it cannot be judged."""
-    odd = any(re.search(r"[$`*?\[" + MASK + QMASK + "]", w) or w.startswith("-") and w != "-" and not re.fullmatch(r"-[a-su-zA-SU-Z]+", w)
-              for w in words)
+    """Whether the words hold what the guard does not read (`$`, a backtick, a glob character, an odd option, or a
+    folder that does not exist: a `cd "$X"` or `git -C "$X"` before it) AND touch a master or a plans folder: such a
+    command is refused, as it cannot be judged."""
+    odd = not os.path.isdir(cwd) or any(re.search(r"[$`*?\[" + MASK + QMASK + "]", w) or odd_option(w) for w in words)
     return odd and (is_plans(cwd) or any("-master.md" in w or any(p in w for p in PLANS) or is_plans(absolute(cwd, w))
                                          or is_plans(os.path.dirname(absolute(cwd, w))) for w in words))
 
@@ -262,7 +267,11 @@ def masters_in(p, cwd):
         return [d]
     if not os.path.isdir(d):
         return []
-    inside = [x for x in (os.path.join(r, q) for r in (d, cwd) for q in PLANS) if x.startswith(d.rstrip("/") + "/")]
+    roots, a = [d], cwd
+    while a != os.path.dirname(a):  # the folder, and the cwd and each folder above it: a path below the repo top still reaches its plans folders
+        roots.append(a)
+        a = os.path.dirname(a)
+    inside = [x for x in (os.path.join(r, q) for r in roots for q in PLANS) if x.startswith(d.rstrip("/") + "/")]
     return [os.path.join(x, n) for x in [d] + inside for n in names(x) if is_master(n)]
 
 
@@ -275,7 +284,9 @@ def exclude_of(p):
 def covers(paths, cwd):
     """Whether the git pathspecs cover a master that no exclude pathspec among them excludes."""
     ex = [e for e in map(exclude_of, paths) if e is not None]
-    inc = [p for p in paths if exclude_of(p) is None] or (["."] if ex else [])
+    inc = [p for p in paths if exclude_of(p) is None]
+    if ex and not any(os.path.exists(absolute(cwd, p)) for p in inc):  # only excludes, or includes that are no path (`--source main`)
+        inc.append(".")
     for p in inc:
         for m in masters_in(p, cwd):
             rel = os.path.relpath(m, cwd)
@@ -305,9 +316,10 @@ def file_master(b, args, cwd):
     refused (unread). rm, chmod, chown, truncate: any argument. mv: a master as a source, or an existing master as the
     destination. cp, install, rsync, ln: only the destination (the link, for ln): an existing master, or a folder that is
     a plans folder or already holds a file named like a master being put in."""
-    if unread(args, cwd):
-        return True
     pos = positionals(args)
+    # cp, install, rsync, ln read their sources by name only: unread looks at the options and the destination
+    if unread(args if b not in PUTS or any(map(odd_option, args)) else pos[-1:], cwd):
+        return True
     if b == "mv":
         return any(map(is_master, pos[:-1])) or bool(pos) and old_master(pos[-1], cwd)
     if b == "rm":  # a folder that is, or holds, a master goes too (the same check as a git restore of a folder)
@@ -320,7 +332,9 @@ def file_master(b, args, cwd):
         return False
     d, masters = absolute(cwd, pos[-1]), [s for s in pos[:-1] if is_master(s)]
     if os.path.isdir(d):
-        return bool(masters) and (is_plans(d) or any(os.path.lexists(os.path.join(d, base(s.rstrip("/")))) for s in masters))
+        # a plans folder takes no master; inside one, a master of the same name is an overwrite
+        return bool(masters) and (is_plans(d) or any("/" + q + "/" in d + "/" for q in PLANS)
+                                  and any(os.path.lexists(os.path.join(d, base(s.rstrip("/")))) for s in masters))
     return old_master(pos[-1], cwd)
 
 

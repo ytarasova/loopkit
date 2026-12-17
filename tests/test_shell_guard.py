@@ -790,13 +790,29 @@ class MasterGuard(unittest.TestCase):
         self.ok("rm -rf docs/superpowers/plans", "L1", cwd=d)
         self.ok("rm -rf docs/plans", "L0", cwd=d)
 
+    def test_review_findings(self):
+        d = self.folder("docs/plans/m-master.md", "docs/plans/a.md", "src/a.py", "build/o")
+        for c in ('git -C "$REPO" restore docs/plans', 'cd "$REPO" && git restore docs/plans', 'cd "$REPO" && rm -rf docs/plans',  # B1
+                  "git restore --source HEAD~1 ':!src'", "git restore -s main ':!src'",  # FU1: the source is no include
+                  "git -C docs restore .", "cd docs && git restore .", "cd docs && git checkout HEAD -- .",  # FU2: from below the top
+                  "cd src && git checkout -- ../docs", "cd src && git restore ..", "rm -rf docs docs docs"):
+            self.no(c, cwd=d)
+        for c in ('cd "$REPO" && rm -rf build', "rm -- docs/plans/a.md", "git restore --source HEAD~1 ':!docs'",  # FU3
+                  "git restore -s main src ':!src/b'", "cd src && git restore .", "git -C src restore .", "rm -rf build"):
+            self.ok(c, cwd=d)
+
     def test_cp_into_a_folder(self):
         M = "docs/plans/2026-01-01-x-master.md"
         holder = self.folder("keep/2026-01-01-x-master.md", "empty/a.txt")
-        self.no(f"cp {self.repo}/{M} keep", cwd=holder)  # the folder already holds that name: an overwrite
-        self.no(f"rsync -a {self.repo}/{M} keep/", cwd=holder)
-        self.no(f"install {self.repo}/{M} keep", cwd=holder)
+        for c in (f"cp {self.repo}/{M} keep", f"rsync -a {self.repo}/{M} keep/", f"install {self.repo}/{M} keep"):
+            self.ok(c, cwd=holder)  # a same-name file in a folder that is no plans folder: not a goal's master
         self.ok(f"cp {self.repo}/{M} empty", cwd=holder)
+        deep = self.folder("docs/plans/sub/2026-01-01-x-master.md", "docs/plans/sub2/a.txt")
+        self.no("cp /tmp/2026-01-01-x-master.md docs/plans/sub", cwd=deep)  # inside a plans folder, and it holds the name
+        self.ok("cp /tmp/n-master.md docs/plans/sub2", cwd=deep)  # inside a plans folder, but it holds no such name
+        self.ok("cp docs/plans/*.md /tmp/bk/")  # sources are not read, only the options and the destination
+        self.ok("cp docs/plans/$F /tmp/bk/")
+        self.no("cp -t docs/plans /tmp/z")  # an option it does not read: closed
         self.no("cp /tmp/n-master.md docs/plans")  # a plans folder
         self.ok("cp /tmp/n-master.md src")
 
