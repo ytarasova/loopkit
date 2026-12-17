@@ -67,8 +67,8 @@ import config
 
 FENCE = re.compile(r"^```.*?^```[^\n]*$", re.M | re.S)
 IMAGE = re.compile(r"!\[[^\]\n]{0,512}\]\(\s*([^)\s]+)|<img[^>]{0,1024}\ssrc=[\"']([^\"']+)", re.I)  # bounded: linear scan
-URL = re.compile(r"https://[^\s<>()\[\]\"'`]+")  # greedy: one pass over the text, never a rescan from each start
-PICTURE_EXT = ('.png', '.jpg', '.jpeg', '.gif', '.webp')
+PICTURE_URL = re.compile(r"[^\s<>()\[\]\"'`]*?\.(?:png|jpe?g|gif|webp)(?=$|[?#\s)<>\]\"',;:!]|\.(?:\s|$))", re.I)  # matched at one start per https://, so linear
+HTTPS = re.compile(r"https://", re.I)
 SPAN = re.compile(r"`[^`\n]+`")
 # A test run is Assurance, never a use case's proof: a runner's command, or, with no command, what runners print.
 TEST_COMMAND = re.compile(
@@ -191,8 +191,8 @@ def images(text: str) -> list[str]:
         shown.append(hit.group(1) or hit.group(2))
         gaps.append(text[end:hit.start()])
         end = hit.end()
-    bare = (u.rstrip('.,;:!').split('?', 1)[0].split('#', 1)[0] for u in URL.findall(' '.join(gaps + [text[end:]])))
-    return shown + [u for u in bare if u.lower().endswith(PICTURE_EXT)]
+    pieces = HTTPS.split(' '.join(gaps + [text[end:]]))[1:]  # each piece starts right after one https://
+    return shown + ['https://' + hit.group(0) for hit in map(PICTURE_URL.match, pieces) if hit]
 
 
 PLUMBING = re.compile(r"\s*(?:\w+=\S*\s*)*(?:(?:(?:cd|export|source|tee|tail|head|grep|cat|sort|wc|sed|true|echo)\b|\.(?=\s)).*)?")  # no program of its own

@@ -790,6 +790,11 @@ def runs_test() -> None:
     assert shots("![a](https://x.y/1.png) [b](https://x.y/2.png)") == 2
     assert shots("[a](./1.png) [b](/tmp/2.png) [c](http://x.y/3.png) [d](https://x.y/page) https://x.y/a.png.txt https://x.y/png") == 0
     assert shots("`https://x.y/1.png`\n```\nhttps://x.y/2.png\n```") == 0
+    assert shots("https://x.y/1.png,https://x.y/2.png") == 2
+    for one_url in ("https://pbs.twimg.com/media/X.jpg:large", "https://x.y/a.png!thumb", "https://x.y/a.png;v=1", "HTTPS://x.y/a.png",
+                    "https://x.y/a.png?raw=1"):
+        assert shots(one_url) == 1, one_url
+    assert shots("https://x.y/a.png...") == 0 and shots("https://x.y/page.html") == 0
     flow = "[lands](https://x.y/1.png)\n[done](https://x.y/2.png)"
     ui = GOOD.replace("```\n$ curl -s /export\n200 a,b\n```", flow)
     assert not [x for x in cpr.problems(ui, [], {}, ["tests", "lint"], {"UC1": "ui"}) if "not proven" in x]
