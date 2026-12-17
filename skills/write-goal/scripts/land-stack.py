@@ -21,6 +21,10 @@ only when:
     commit of it that main does not (a fix made below and never merged up would otherwise be lost).
 It merges with --match-head-commit (a push after the checks cannot land unchecked) and confirms GitHub says MERGED (a
 merge queue only queues; then it stops and nothing else changes).
+A repo that lands only through a merge train sets "merge_label" in .claude/loopkit.json: the lowest PR then gets that
+label (`gh pr edit --add-label`) and `gh pr merge` is never run; the run waits for MERGED (up to an hour) and goes on as
+above (LAND_STACK_WAIT and LAND_STACK_POLL, in seconds, set the wait and the poll, at least 5). The label taken off
+while the PR is open is a send-back: it stops; a rerun labels it again. A push after the checks stops it too.
 """
 
 import json
@@ -28,9 +32,10 @@ import os
 import re
 import subprocess
 import sys
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-FIELDS = "number,state,baseRefName,headRefName,headRefOid,isCrossRepository,statusCheckRollup"
+FIELDS = "number,state,baseRefName,headRefName,headRefOid,isCrossRepository,statusCheckRollup,labels"
 RED = ("FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE", "STALE", "ERROR")
 
 
@@ -86,6 +91,100 @@ def same_repo() -> None:
     if not origin.endswith("/" + gh_repo) and not origin.endswith(":" + gh_repo):
         shown = re.sub(r"//[^/@]*@", "//", origin)  # an origin URL may carry a token
         sys.exit(f"stopped: gh talks to {gh_repo} but git's origin is {shown}: point them at the same repository")
+
+
+def merge_label() -> str:
+    """`merge_label` in .claude/loopkit.json: the label that puts a PR in the repo's merge train ("" lands with `gh pr merge`).
+    Read from the file alone: a repo without the key, or with a file this cannot read, lands as it always did."""
+    top = run("git", "rev-parse", "--show-toplevel").stdout.strip() or "."
+    try:
+        with open(os.path.join(top, ".claude", "loopkit.json")) as f:
+            label = json.load(f).get("merge_label")
+    except (OSError, ValueError, AttributeError):
+        return ""
+    if label is None:
+        return ""
+    if not isinstance(label, str) or not label.strip() or "," in label:
+        sys.exit('stopped: merge_label in .claude/loopkit.json must be one non-empty label name without a comma')
+    return label.strip()
+
+
+def has_label(p: dict, label: str) -> bool:
+    return label.casefold() in [x["name"].casefold() for x in p["labels"]]
+
+
+def pr_retry(n: str, label: str) -> dict:
+    """`pr`, but a failed read is tried a few times: a train can take an hour, and one dropped call must not end the wait."""
+    for attempt in range(3):
+        r = run("gh", "pr", "view", n, "--json", FIELDS)
+        if r.returncode == 0:
+            return json.loads(r.stdout)
+        time.sleep(2 * attempt)
+    sys.exit(f"stopped: cannot read #{n} ({(r.stderr or r.stdout).strip()[:200]}): the {label} label is still on; rerun to wait again")
+
+
+def through_train(p: dict, label: str) -> dict:
+    """Label the PR, never merge it, and wait for MERGED. A label taken off while it is open is a send-back: stop.
+    A head pushed after the checks stops it too, and the label is taken off first: `--match-head-commit` does that on the merge path."""
+    n, checked = str(p["number"]), p["headRefOid"]
+    wait, poll = float(os.environ.get("LAND_STACK_WAIT", 3600)), float(os.environ.get("LAND_STACK_POLL", 15))
+    if wait < 0 or poll < 0:
+        sys.exit("stopped: LAND_STACK_WAIT and LAND_STACK_POLL must not be negative")
+    poll = max(poll, 5)
+    remember_checked(n, checked)  # a rerun after a stop has no other memory of what was checked
+    if not has_label(p, label):
+        sh("gh", "pr", "edit", n, "--add-label", label)
+    deadline = time.monotonic() + wait
+    while True:
+        now = pr_retry(n, label)
+        if now["state"] != "OPEN":
+            return now
+        if now["headRefOid"] != checked:
+            moved = f"#{n}'s head moved after its checks ({checked[:9]} to {now['headRefOid'][:9]})"
+            r = run("gh", "pr", "edit", n, "--remove-label", label)  # off, so the train does not merge what was not checked
+            sys.exit(f"stopped: {moved}: removed the {label} label so the train cannot merge a head that check-pr and the goal's "
+                     "checks never saw; run the checks on the new head, then rerun land-stack to label it again"
+                     if r.returncode == 0 else
+                     f"stopped: {moved}: could not remove the {label} label ({(r.stderr or r.stdout).strip()[:200]}): it is still on; "
+                     "take it off by hand")
+        if not has_label(now, label):
+            sys.exit(f"stopped: #{n} lost the {label} label while open: the train sent it back; fix what it found, then "
+                     "rerun to label it again")
+        left = deadline - time.monotonic()
+        if left <= 0:
+            sys.exit(f"stopped: #{n} is still not merged after {wait:g}s: the {label} label is still on, nothing else changed; "
+                     "rerun once it merges")
+        time.sleep(min(poll, left))
+
+
+def checked_path(n) -> str:
+    """Where this tool remembers the head it checked before labelling #n: its own state, in the git dir, not a repo file."""
+    return os.path.join(sh("git", "rev-parse", "--absolute-git-dir").strip(), "land-stack", f"checked-{n}")
+
+
+def remember_checked(n: str, sha: str) -> None:
+    path = checked_path(n)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w") as f:
+        f.write(sha + "\n")
+
+
+def verify_checked(p: dict) -> None:
+    """A merged PR whose checked head was remembered goes on to finish() only if the merged head is that one (no way to tell
+    a late push from a merge-up after it). No record (merged by hand or by another tool): as before."""
+    path = checked_path(p["number"])
+    if not os.path.exists(path):
+        return
+    with open(path) as f:
+        checked = f.read().strip()
+    if p["headRefOid"] != checked:
+        sys.exit(f"stopped: #{p['number']}: the train merged {p['headRefOid'][:9]}, not the checked {checked[:9]}: check it by hand; "
+                 f"nothing else changed; once checked, delete {path} and rerun")
+
+
+def forget_checked(n) -> None:
+    if os.path.exists(checked_path(n)):
+        os.remove(checked_path(n))
 
 
 def merge_up_steps(nxt: dict) -> str:
@@ -247,7 +346,9 @@ def main() -> None:
             holds = f", and #{nxt['number']} holds all of it" if nxt else ""
             print(f"- check #{first['number']}: open, from this repo, based on main and holding it, checks green, "
                   f"check-pr ok, nothing else stacked on it{holds}")
-            print(f"- merge #{first['number']} (--{method}, matching its head), confirm MERGED, retarget the next PR, delete its branch")
+            lands = (f"label #{first['number']} `{merge_label()}` (the merge train lands it; never `gh pr merge`), wait for"
+                     if merge_label() else f"merge #{first['number']} (--{method}, matching its head), confirm")
+            print(f"- {lands} MERGED, retarget the next PR, delete its branch")
             if nxt and method == "rebase":
                 print("- then rebase the rest of the stack onto it; the run prints each line, with the heads it reads")
             elif nxt:
@@ -256,8 +357,11 @@ def main() -> None:
         return
     same_repo()
     if leftover:
+        for d in leftover:
+            verify_checked(d)  # before any finish(): a merged head nobody checked stops the whole run
         for d in leftover:  # bottom first; finish() retargets only a PR based on the merged branch
             finish(d, above(d), home(d["baseRefName"], merged))
+            forget_checked(d["number"])
         if first:
             now = pr(str(first["number"]))
             fetch()
@@ -277,14 +381,21 @@ def main() -> None:
         if below and below["state"] == "MERGED" and first["baseRefName"] == below["baseRefName"]:
             stack[args.index(str(first["number"]))] = dict(first, baseRefName=below["headRefName"])
         steps = rebase_steps(stack)
+    label = merge_label()
     check(first, nxt, allow_no_checks, method, steps)
-    result = run("gh", "pr", "merge", str(first["number"]), f"--{method}", "--match-head-commit", first["headRefOid"])
-    after = pr(str(first["number"]))
+    if label:
+        after = through_train(first, label)
+        why = f"it is {after['state'].lower()}, not merged"
+    else:
+        result = run("gh", "pr", "merge", str(first["number"]), f"--{method}", "--match-head-commit", first["headRefOid"])
+        after = pr(str(first["number"]))
+        why = (result.stderr or "queued").strip()[:200]
     if after["state"] != "MERGED":
-        sys.exit(f"stopped: #{first['number']} is not merged ({(result.stderr or 'queued').strip()[:200]}): nothing else "
-                 "changed; rerun once it merges")
-    print(f"#{first['number']} landed ({method})")
+        sys.exit(f"stopped: #{first['number']} is not merged ({why}): nothing else changed; rerun once it merges")
+    verify_checked(after)
+    print(f"#{first['number']} landed" + ("" if label else f" ({method})"))
     finish(after, nxt, after["baseRefName"])
+    forget_checked(first["number"])
     if not nxt:
         print("stack landed")
     elif method == "rebase":
