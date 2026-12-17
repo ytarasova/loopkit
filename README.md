@@ -488,7 +488,7 @@ Releases run one at a time, in the order the project orchestrator (L2) sets, so 
 the file `<git common dir>/loopkit-release-go` holding `<n>` (or `#<n>`). Writing it is the L2's business, not the kit's.
 Without it the script refuses before anything is merged or pushed: `no go for #<n>: ask the L2` (with `(the go names
 #<m>)` when it holds another number). `--dry-run` needs no go and prints `go: #<m>` or `go: none`. The go is removed once
-the tag and the GitHub release exist; a run that stops earlier keeps it, so the rerun that resumes still has its go. The
+the tag and the GitHub release exist, unless it was rewritten for another PR meanwhile; a run that stops earlier keeps it, so the rerun that resumes still has its go. The
 guards keep it the L2's: an L3 session (main thread or subagent) cannot write that path with Write or Edit, and its shell
 commands that name `loopkit-release-go` are refused unless they only read it (`cat`, `ls`, `stat`, `test -e|-f`).
 
