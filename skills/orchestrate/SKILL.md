@@ -91,6 +91,13 @@ done, the worktree is yours to remove (job 6).
    first, with what, which issue, why and its source; L0 checks it against the tracker's rules and makes it or says why
    not. Reading needs no hand-off. A small follow-up from a goal goes into that goal's plan, not onto the board.
 
+## Risk and review rounds
+
+Each step and PR carries `Risk: R<n> because <reason>` (write-goal, Risk levels and run rules). You may raise a step's
+level, never lower it; the owner sets any depth. After 2 review rounds on a PR the reviewer splits blockers from
+follow-ups: you decide what blocks, and the follow-ups become issues. Hold your L3s to one lock trip per change, no
+stacked PRs, and opus or fable only for R2 and design.
+
 ## Never
 
 - Approve a permission prompt, or answer a folder-trust prompt.
