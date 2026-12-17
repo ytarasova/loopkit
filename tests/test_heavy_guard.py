@@ -355,6 +355,24 @@ class Guard(unittest.TestCase):
         at = long[:heavy_guard.MAX_BYTES]
         self.assertIsNone(self.judged(at, "L3"))  # at the cap: read
         self.assertEqual(self.judged(at + "a", "L3"), heavy_guard.TOO_LONG)  # one byte over
+        self.assertEqual(self.judged("\u00e9" * 33000, "L3"), heavy_guard.TOO_LONG)  # 66,000 bytes, 33,000 characters
+
+    def test_101_heredoc_openers_are_refused_at_once_and_100_are_read(self):
+        heavy_guard = self.module()
+        for cmd in ("bash<<<b " * 101, "while " * 11000, "echo a; " * 9000):
+            t = time.process_time()  # CPU time: a loaded machine must not fail it
+            self.assertEqual(self.judged(cmd, "L3"), heavy_guard.TOO_LONG)
+            took = time.process_time() - t
+            self.assertLess(took, 0.05, f"refusal took {took:.3f}s")
+        self.assertIsNone(self.judged("cat <<<x; " * 100, "L3"))  # 100 are read
+        self.assertEqual(self.judged("bash<<<b " * 101, None), None)  # no level: not judged (and quickly)
+
+    def test_over_the_cap_with_no_level_a_cut_heredoc_body_is_not_read_as_commands(self):
+        heavy_guard = self.module()
+        cmd = "cat <<'EOF'\nmake lint\n" + "a" * 70000 + "\nEOF\n"
+        self.assertGreater(len(cmd), heavy_guard.MAX_BYTES)
+        self.assertIsNone(self.judged(cmd, None))  # the cut leaves the heredoc open: allowed
+        self.assertEqual(self.judged(cmd, "L1"), heavy_guard.TOO_LONG)
 
     def test_over_the_cap_with_no_level_only_the_first_cap_bytes_are_judged(self):
         heavy_guard = self.module()

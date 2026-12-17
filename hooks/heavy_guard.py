@@ -449,8 +449,21 @@ MAX_BYTES = 64 * 1024  # a Bash command over this many UTF-8 bytes is not read w
 TOO_LONG = "command too long for the guard to read: split it"
 
 
+MAX_HERE = 100  # `<<` (heredocs and here-strings; reading each is quadratic) past this is not read either, as for the arithmetic spans
+
+
 def too_long(cmd):
-    return len(cmd.encode("utf-8", "replace")) > MAX_BYTES
+    return cmd.count("<<") > MAX_HERE or len(cmd.encode("utf-8", "replace")) > MAX_BYTES
+
+
+def cut_heredoc(text):
+    """Whether text, a prefix cut from a longer command, holds a `<<` the reader cannot judge: more than MAX_HERE of them,
+    or a heredoc whose terminator line is missing (its body would be read as commands)."""
+    if text.count("<<") > MAX_HERE:
+        return True
+    lines = text.replace("\\\n", " ").split("\n")
+    return any(not any(x.strip() == m.group(2) for x in lines[i + 1:]) for i, line in enumerate(lines)
+               for m in HEREDOC.finditer(line))
 
 
 MAX_DEPTH = 50  # nested reads (eval, -c shells, $( ), wrappers) past this are not read: the shell guard refuses them
@@ -631,6 +644,8 @@ def judge(cmd, cwd):
         if level(cwd):  # L0 to L3: refused unread
             return TOO_LONG
         cmd = cmd.encode("utf-8", "replace")[:MAX_BYTES].decode("utf-8", "ignore")  # no level: only the first N bytes are judged
+        if cut_heredoc(cmd):  # ... unless the cut leaves a heredoc open, or too many: a body must not become commands
+            return None
     default = "~/.local/state/ark-heavy.lock"
     lines = checks_list(os.path.expanduser(os.environ.get("HEAVY_LOCK") or default) + ".checks")
     done = set()  # a repeated command (same words, same folder) has the same verdict

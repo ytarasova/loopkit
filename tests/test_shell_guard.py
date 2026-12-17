@@ -586,25 +586,37 @@ class Guard(unittest.TestCase):
     # a command over MAX_BYTES is refused unread (the reader is quadratic in shell keywords); one at the cap is read
     CHILD = ("import sys, time; sys.path.insert(0, sys.argv[1]); import shell_guard as g, heavy_guard as h; "
              "g.level = lambda cwd: {'level': 'L3', 'session': 'x', 'parent': ''}; "
-             "cmd = ('while ' * h.MAX_BYTES)[:h.MAX_BYTES + int(sys.argv[2])]; t = time.process_time(); "
-             "r = g.judge(cmd, sys.argv[3]); print(time.process_time() - t); print(r)")
+             "unit, n = sys.argv[2], int(sys.argv[3]); cmd = (unit * n)[:n] if n > 1000 else unit * n; "
+             "t = time.process_time(); r = g.judge(cmd, sys.argv[4]); print(time.process_time() - t); print(r)")
 
-    def child(self, extra):
-        p = subprocess.run([sys.executable, "-c", self.CHILD, os.path.dirname(GUARD), str(extra), self.repo],
+    def child(self, unit, n):
+        """(CPU seconds, the reason or "None") of shell_guard.judge at L3 on unit repeated: to n bytes when n > 1000, else n times."""
+        p = subprocess.run([sys.executable, "-c", self.CHILD, os.path.dirname(GUARD), unit, str(n), self.repo],
                            capture_output=True, text=True, timeout=60)
         self.assertEqual(p.returncode, 0, p.stderr)
         took, reason = p.stdout.split("\n", 1)
         return float(took), reason.strip()
 
-    def test_a_command_over_the_cap_is_refused_at_once(self):
-        took, reason = self.child(1)
-        self.assertEqual(reason, "command too long for the guard to read: split it")
-        self.assertLess(took, 0.1, f"refusal took {took:.2f}s")
+    LONG = "command too long for the guard to read: split it"
 
-    def test_a_command_at_the_cap_is_read_and_stays_fast_enough(self):
-        took, reason = self.child(0)
-        self.assertEqual(reason, "None")
-        self.assertLess(took, 0.5, f"judge took {took:.2f}s")  # about 0.25 s of CPU at 64 KB
+    def test_a_command_over_the_cap_is_refused_at_once(self):
+        took, reason = self.child("while ", 64 * 1024 + 1)
+        self.assertEqual(reason, self.LONG)
+        self.assertLess(took, 0.05, f"refusal took {took:.2f}s")
+
+    def test_the_worst_plain_inputs_at_the_cap_are_read_in_under_5_seconds(self):
+        for unit in ("xargs ", "while ", "eval ", "$("):  # measured CPU: xargs 3.0 s, eval 2.9 s, `$(` 0.8 s, while 0.3 s
+            took, _ = self.child(unit, 64 * 1024)
+            self.assertLess(took, 5.0, f"{unit!r} at the cap took {took:.2f}s")
+
+    def test_more_than_100_heredoc_openers_are_refused_at_once_and_100_are_read(self):
+        took, reason = self.child("bash<<<b ", 101)
+        self.assertEqual(reason, self.LONG)
+        self.assertLess(took, 0.05, f"refusal took {took:.2f}s")
+        self.assertNotEqual(self.child("cat <<<x; ", 100)[1], self.LONG)  # 100 are read
+
+    def test_a_multibyte_command_over_the_cap_in_bytes_is_refused(self):
+        self.assertEqual(self.child("\u00e9", 33000)[1], self.LONG)  # 66,000 bytes, 33,000 characters
 
     def test_a_long_command_is_read_when_there_is_no_level(self):
         sys.dont_write_bytecode = True

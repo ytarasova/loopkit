@@ -106,15 +106,22 @@ class Gate(unittest.TestCase):
         self.refused("eval " * 40 + MERGED)  # within the limit it is read
         self.allowed("eval " * 80 + MERGED)  # past it the gate stops reading (and does not fail)
 
-    def test_a_280_kb_command_is_refused_unread_in_under_a_second(self):
+    def test_a_command_over_64_kb_or_with_101_heredoc_openers_is_refused_unread_in_under_50_ms(self):
         sys.dont_write_bytecode = True
         sys.path.insert(0, os.path.dirname(GATE))
         import page_gate
-        big = "echo a; " * 35000 + "cat <<'EOF'\nbody\nEOF\n"
-        t = time.process_time()  # CPU time: a loaded machine must not fail it
-        self.assertEqual(page_gate.judge(big, self.repo), "command too long for the guard to read: split it")
-        took = time.process_time() - t
-        self.assertLess(took, 1.0, f"judge took {took:.2f}s")
+        real = page_gate.level
+        page_gate.level = lambda cwd: {"level": "L3", "session": "x", "parent": ""}
+        try:
+            for big in ("echo a; " * 35000 + "cat <<'EOF'\nbody\nEOF\n", "while " * 11000, "bash<<<b " * 101):
+                t = time.process_time()  # CPU time: a loaded machine must not fail it
+                self.assertEqual(page_gate.judge(big, self.repo), "command too long for the guard to read: split it")
+                took = time.process_time() - t
+                self.assertLess(took, 0.05, f"judge took {took:.3f}s")
+            page_gate.level = lambda cwd: {"level": "L1", "session": "x", "parent": ""}
+            self.assertIsNone(page_gate.judge("while " * 11000, self.repo))  # the gate acts at L2 and L3 only
+        finally:
+            page_gate.level = real
 
     def test_unreadable_forms_are_not_refused_by_the_gate(self):
         for cmd in ('eval "$CMD"', "cat f | bash", "curl x | sh", "some | bash -s", "xargs sh -c \"$1\""):

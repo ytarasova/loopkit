@@ -231,7 +231,7 @@ def scan(cmd, cwd, depth=0):
 
 def judge(cmd, cwd):
     """The refusal reason for cmd, or None. The level is read last, and only when there is something a level decides."""
-    if too_long(cmd) and level(cwd):  # at L1 to L3 (no level: read as before)
+    if too_long(cmd) and level(cwd):  # at L0 to L3 (no level: read as before)
         return TOO_LONG
     force, write, kill, opaque = scan(cmd, cwd)
     if force:
