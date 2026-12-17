@@ -1,10 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.14.9
 
 A master plan names its level and parent. A goal finishes on its own kit's rules, so the check below holds goals whose master
-plan says the levels release's `Kit:` or later (the gate is `LEVELS` in `check-pr.py`, set at the release bump); an earlier
-goal prints exactly what it printed before.
+plan says `Kit: 0.14.9` or later (the gate is `LEVELS` in `check-pr.py`); an earlier goal prints exactly what it printed before.
 
 | Change | Where |
 | --- | --- |
@@ -13,6 +12,10 @@ goal prints exactly what it printed before.
 | `check-goal.py` fails a master plan with no level, an L1 to L3 with no parent (or `none`), a parent that is not one session name, and an L0 that names a parent. | `check-goal.py` |
 | gitleaks scans the branch only (`--log-opts origin/main..HEAD`, or the PR diff), never full history; in a repo with a heavy lock, only under heavy: a bare full-history `gitleaks detect` ran at 1340% CPU and pushed the machine's load to 89. | SKILL.md (Security), `subagents.md` |
 | Upgrade: `new-goal.py` now needs `--parent <session>` for every goal below L0 (`--level L0` takes none), because a new goal's master plan names its parent. | `new-goal.py`, `adopt/SKILL.md` |
+
+### Upgrading from 0.14.8
+
+Copy `check-goal.py`, `check-pr.py`, `config.py`, `new-goal.py`, `templates/master.md`, `write-goal/SKILL.md`, `write-goal/subagents.md`, the `orchestrate` and `supervise` skills and the README. `new-goal.py` now needs `--parent <session>` for every goal below L0. A goal moves onto the level checks by saying `Kit: 0.14.9`.
 
 ## 0.14.7
 
