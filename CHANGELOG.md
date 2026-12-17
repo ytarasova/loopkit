@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.14.23
 
 `bin/heavy` queue order and cleanup fixes (main's CI was red on `test_heavy.py` under Python 3.14).
 
@@ -10,6 +10,10 @@
 | Owner line 2 is heavy's own pid and start time, one field `<pid>@<ps -o lstart= without whitespace>`, once its check runs. A dead slot is cleared on the second poll that sees the same line; while the check pid is dead, line 2's heavy pid keeps the slot for at most 30 polls (`HEAVY_HOLD_POLLS`), and only while that pid is alive with the recorded start time, so a waiter cannot clear a slot while its holder cleans up and a reused pid does not hold it. Line 1 and field 2 (the check's pid) are unchanged; `heavy status` shows line 1 only. A one-line owner keeps the two-poll rule. | `bin/heavy`, `README.md`, `tests/test_heavy.py` |
 | Older copies' and the hand-made script's `status` print a bare pid line under a slot that the new kit holds (they print the whole owner file). | `bin/heavy` |
 | The reference copy used by the cross-tool tests sorts its queue the same way. | `tests/fixtures/heavy-reference.sh` |
+
+### Upgrading from 0.14.22
+
+Copy `bin/heavy`. A hand-made copy of the lock script should sort its queue with `sort -t- -k1,1n -k2,2n`.
 
 ## 0.14.22
 
