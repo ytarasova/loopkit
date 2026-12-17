@@ -33,9 +33,30 @@ $ echo '{"tool_name":"Write","tool_input":{"file_path":"$SCRATCH/notes.md"},"cwd
 [exit 0]
 ```
 
-## Mutation: 8 of 8 killed
+## After review round 1: `.git/` is refused (but its pages folder), and the allow rules read the path from the repo top
 
-Each mutant applied by hand to `hooks/code_edit_guard.py`, `tests/test_code_edit_guard.py` run, the mutant reverted.
+The reason is cut here to its first words; no line means allowed.
+
+```
+$ echo '{"tool_name":"Write","tool_input":{"file_path":"$R/.git/hooks/pre-commit"},"cwd":"$R"}' | LOOPKIT_LEVEL=L3 LOOPKIT_SESSION=x python3 hooks/code_edit_guard.py
+{"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": "loopkit: this L3 session's main thre
+[exit 0]
+$ echo '{"tool_name":"Write","tool_input":{"file_path":"$R/.git/loopkit/pages/x"},"cwd":"$R"}' | LOOPKIT_LEVEL=L3 LOOPKIT_SESSION=x python3 hooks/code_edit_guard.py
+[exit 0]
+$ echo '{"tool_name":"Write","tool_input":{"file_path":"$R/src/plans/x.py"},"cwd":"$R"}' | LOOPKIT_LEVEL=L3 LOOPKIT_SESSION=x python3 hooks/code_edit_guard.py
+{"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": "loopkit: this L3 session's main thre
+[exit 0]
+$ echo '{"tool_name":"Write","tool_input":{"file_path":"$R/src/.claude/loopkit/x"},"cwd":"$R"}' | LOOPKIT_LEVEL=L3 LOOPKIT_SESSION=x python3 hooks/code_edit_guard.py
+{"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": "loopkit: this L3 session's main thre
+[exit 0]
+$ echo '{"tool_name":"Write","tool_input":{"file_path":"$R/docs/superpowers/plans/p.md"},"cwd":"$R"}' | LOOPKIT_LEVEL=L3 LOOPKIT_SESSION=x python3 hooks/code_edit_guard.py
+[exit 0]
+```
+
+## Mutation: 12 of 12 killed
+
+Each mutant applied by hand to `hooks/code_edit_guard.py` (the last to `hooks/hooks.json`), `tests/test_code_edit_guard.py` run, the mutant reverted.
+Rows 9 to 12 are the round-1 rules.
 
 | Mutant | Killed by |
 |---|---|
@@ -47,7 +68,11 @@ Each mutant applied by hand to `hooks/code_edit_guard.py`, `tests/test_code_edit
 | "in no git tree" answers refuse | test_path_in_no_git_tree_allowed, test_broken_git_fails_open, test_pages_folder_allowed, test_relative_path_resolved_against_cwd |
 | `notebook_path` not read | test_notebook_path_refused |
 | relative path not resolved against cwd | test_relative_path_resolved_against_cwd |
+| `.git/` allowed (inside-git-dir answers allow) | test_git_dir_refused_except_pages |
+| allow rules matched anywhere in the path, not from the repo top | test_allow_rules_are_relative_to_the_repo_top |
+| configured `plans_dir` ignored (default only) | test_configured_plans_dir_allowed |
+| missing comma in `hooks/hooks.json` | test_hooks_json_registers_the_guard |
 
 ```
-mutation: 8 of 8 killed
+mutation: 12 of 12 killed
 ```

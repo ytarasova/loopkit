@@ -89,6 +89,35 @@ class Guard(unittest.TestCase):
         self.allowed(f"{other}/p.html", penv={"LOOPKIT_PAGES": other})  # LOOPKIT_PAGES wins
         self.refused(f"{other}x/p.html", penv={"LOOPKIT_PAGES": other})  # a sibling with the same prefix is not the folder
 
+    def test_hooks_json_registers_the_guard(self):
+        with open(os.path.join(os.path.dirname(GUARD), "hooks.json")) as f:
+            entries = json.load(f)["hooks"]["PreToolUse"]  # a JSON error here breaks every loopkit hook
+        mine = [e for e in entries if any("code_edit_guard.py" in h["command"] for h in e["hooks"])]
+        self.assertEqual(len(mine), 1)
+        self.assertEqual(set(mine[0]["matcher"].split("|")), {"Edit", "Write", "MultiEdit", "NotebookEdit"})
+
+    def test_git_dir_refused_except_pages(self):
+        self.refused(f"{self.repo}/.git/hooks/pre-commit")
+        self.refused(f"{self.repo}/.git/config")
+        self.allowed(f"{self.repo}/.git/loopkit/pages/x")  # the default pages folder, a new file in a new folder
+    def test_allow_rules_are_relative_to_the_repo_top(self):
+        self.refused(f"{self.repo}/src/plans/x.py")
+        self.refused(f"{self.repo}/src/.claude/loopkit/evil.py")
+        self.allowed(f"{self.repo}/docs/superpowers/plans/p.md")
+        self.refused(f"{self.repo}/docs/superpowers/other/p.md")
+
+    def test_configured_plans_dir_allowed(self):
+        with tempfile.TemporaryDirectory() as t:
+            repo = os.path.realpath(t)
+            subprocess.run(["git", "init", "-q", "-b", "main", repo], check=True, capture_output=True, env=GITENV)
+            os.makedirs(f"{repo}/.claude")
+            with open(f"{repo}/.claude/loopkit.json", "w") as f:
+                json.dump({"plans_dir": "docs/goals"}, f)
+            self.allowed(f"{repo}/docs/goals/g.md", cwd=repo)
+            self.allowed(f"{repo}/docs/goals/new/g.md", cwd=repo)
+            self.refused(f"{repo}/docs/plans/p.md", cwd=repo)  # the default is replaced, not added to
+            self.refused(f"{repo}/src/goals/x.py", cwd=repo)
+
     def test_path_in_no_git_tree_allowed(self):
         self.allowed(f"{self.outside}/notes/n.md")
 

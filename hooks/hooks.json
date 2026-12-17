@@ -22,7 +22,7 @@
             "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/shell_guard.py\""
           }
         ]
-      }
+      },
       {
         "matcher": "Edit|Write|MultiEdit|NotebookEdit",
         "hooks": [

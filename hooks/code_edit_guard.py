@@ -5,8 +5,9 @@ writes no code.
 Reads the hook JSON on stdin. Refuses (exit 0 + a deny JSON on stdout) a write to a file in a git working tree when
   - the session is L2 or L3 (see level.py), and
   - the call is the main thread's: a subagent's input carries `agent_id`, and a subagent edits freely.
-Allowed in the main thread: a path with a `plans/` segment, a path under `/.claude/loopkit/`, the pages folder
-(LOOPKIT_PAGES, else <git-common-dir>/loopkit/pages), and any path in no git tree (scratch, memory). L0, L1 and a session
+Allowed in the main thread, by the path relative to the repo top: <plans_dir>/ (config.py, default docs/plans),
+docs/superpowers/plans/ and .claude/loopkit/; the pages folder (LOOPKIT_PAGES, else <git-common-dir>/loopkit/pages),
+which is inside .git/ (the rest of .git/ is refused); and any path in no git tree (scratch, memory). L0, L1 and a session
 with no level are untouched. The file is `file_path` or `notebook_path`; a relative one is resolved against cwd. A path
 that does not exist yet is judged from its nearest existing folder. Any internal error, and a git that hangs (10 s) or is
 missing, allows the write (exit 0, one line on stderr). Never writes a file (no .pyc either).
@@ -18,7 +19,6 @@ sys.dont_write_bytecode = True  # before the imports below: a hook writes no fil
 
 import json  # noqa: E402
 import os  # noqa: E402
-import re  # noqa: E402
 import subprocess  # noqa: E402
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -30,20 +30,42 @@ REASON = ("loopkit: this {} session's main thread writes no code. The owner: \"c
           "mechanical) for this edit; plans, progress, evidence and page files are yours.")
 
 
+def git(d, *args):
+    return subprocess.run(["git", "-C", d, "rev-parse", "--path-format=absolute", *args], capture_output=True, text=True,
+                          timeout=GIT_SECONDS)
+
+
+def plans_dir(top):
+    """The repo's configured plans folder (config.py's plans_dir, default docs/plans), relative to its top."""
+    try:
+        os.chdir(top)
+        import config  # the kit's own loader, as level.py reaches it
+        return config.load()["plans_dir"].strip("/")
+    except (SystemExit, OSError, ValueError, KeyError, AttributeError):  # a bad config: the default
+        return "docs/plans"
+
+
 def may_write(path):
     """Whether a main-thread write to the absolute path is the session's own, or in no git working tree."""
-    if re.search(r"(^|/)plans/", path) or "/.claude/loopkit/" in path:
-        return True
     d = os.path.dirname(path)
     while not os.path.isdir(d) and d != "/":
         d = os.path.dirname(d)
-    r = subprocess.run(["git", "-C", d, "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir"],
-                       capture_output=True, text=True, timeout=GIT_SECONDS)
+    r = git(d, "--show-toplevel", "--git-common-dir")
     top, _, common = r.stdout.partition("\n")
-    if r.returncode != 0 or not top.strip():
-        return True  # not in a git working tree
-    pages = os.environ.get("LOOPKIT_PAGES") or os.path.join(common.strip(), "loopkit", "pages")
-    return path.startswith(os.path.realpath(pages) + "/")
+    top, common = top.strip(), common.strip()
+    if r.returncode != 0 or not top:
+        g = git(d, "--is-inside-git-dir", "--git-common-dir")  # inside .git/ there is no work tree: not "outside git"
+        inside, _, common = g.stdout.partition("\n")
+        if g.returncode != 0 or inside.strip() != "true":
+            return True  # not in a git working tree
+        top = None
+    pages = os.path.realpath(os.environ.get("LOOPKIT_PAGES") or os.path.join(common.strip(), "loopkit", "pages"))
+    if path.startswith(pages + "/"):
+        return True
+    if top is None:
+        return False
+    rel = os.path.relpath(path, top)
+    return any(rel.startswith(p + "/") for p in (plans_dir(top), "docs/superpowers/plans", ".claude/loopkit"))
 
 
 def judge(data):
