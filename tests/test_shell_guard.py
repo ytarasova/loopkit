@@ -22,6 +22,8 @@ WRITE = ("loopkit: files change through the Read, Edit and Write tools, never th
          "one off ask\"). `cmd > file` is a shell write: use the program's own output flag. A program's own output file "
          "(a test report, a build artifact, a tool's -o) is fine.")
 KILL = "kill your own pids only (kill <pid>); a pattern kill can stop other sessions' work"
+TARGET = ("kill your own pids only: kill <pid>, kill $!, kill $pid or kill %1 (keep a pidfile or $!: pid=$(cat f); "
+          "kill $pid); a pattern, group (0, -1), $( ) or xargs kill can stop other sessions' work")
 LEVEL = {"LOOPKIT_LEVEL": "L3", "LOOPKIT_SESSION": "x"}
 
 
@@ -159,10 +161,42 @@ class Guard(unittest.TestCase):
                 self.assertEqual(self.refused(c, env), KILL, c)
         self.assertEqual(self.refused("git push -f && pkill x"), FORCE)  # the force-push reason comes first
 
-    def test_kill_itself_is_not_checked_yet(self):
-        for c in ("kill 123", "kill -9 123", "kill -9 -1", "kill 0", "kill -- -1234", "kill $(pgrep -f x)", "kill -9 $pid"):
-            self.allowed(c)
-            self.allowed(c, LEVEL)
+    def test_kill_of_a_pid_variable_or_job_allowed_in_every_session(self):
+        for c in ("kill 123", "kill -9 123 456", "kill -TERM 123", "kill -s TERM 123", "kill -n 9 123", "kill -0 123",
+                  "kill -- 123", "kill -9 -- 123", "kill 10", "kill -9 100", "kill $!", "kill -9 $!", "kill $pid",
+                  "kill ${pid}", 'kill "$pid"', 'kill "${pid}"', "kill $p1 $p2", "kill %1", "kill -9 %2", "kill %+", "kill %%",
+                  "kill -l", "kill -l 0", "kill -L", "kill -l -1", "kill", "kill -9", "kill -s TERM",
+                  "builtin kill 123", "command kill $!", "/bin/kill -9 123", "/usr/bin/kill $pid", "\\kill 123", "'kill' -l",
+                  "echo a; kill 123 && echo ok", "bash -c 'kill $!'", "heavy w kill 123", "env A=1 kill $pid",
+                  "timeout 5 kill 123", "(kill 123)", "x=$(kill 123)", "git commit -m 'never kill 0'", "echo 'kill -9 -1'",
+                  "echo xargs kill", "cat <<EOF\nkill -9 -1\nEOF", "pid=$(cat f); kill $pid", "kill -9 $pid 2>/dev/null"):
+            for env in (None, LEVEL):
+                self.allowed(c, env)
+
+    def test_kill_of_a_group_substitution_or_xargs_refused_in_every_session(self):
+        for c in ("kill 0", "kill -9 0", "kill 1", "kill -9 1", "kill -1", "kill -9 -1", "kill -- -1", "kill -TERM -1234",
+                  "kill -s TERM -1", "kill -n 9 -1", "kill -- -$pgid", "kill -9 -$pgid", "kill 123 -1", "kill 123 0", "kill 00",
+                  "kill +0", "kill -9 0x0", "kill abc", "kill 123 abc", "kill $pid.x", "kill '$pid'", "kill '1'", "kill '0'",
+                  'kill "123"', 'kill -9 "-1"', "kill -9 ' -1'", "kill -9 '-1 '", "kill -9 $((-1))", "kill $$x",
+                  "kill $(pgrep x)", "kill `pgrep x`", "kill $(pidof x)", "kill `pidof x`", "kill $(cat pidfile)",
+                  "kill `cat pidfile`", 'kill "$(cat pidfile)"', "kill -9 $(pgrep -f x)", "kill -9 -$(cat pgidfile)",
+                  "kill 123 $(pgrep x)", "kill -- -$(ps -o pgid= -p $PID)",
+                  "xargs kill", "xargs kill -9", "pgrep x | xargs kill", "pgrep x | xargs -r kill -9", "ps | xargs -n1 /bin/kill",
+                  "xargs -I{} kill {}", "xargs nice kill 1", "bash -c 'xargs kill'",
+                  "kill -9 -1 -l", "kill -9 -- -1 -l", "kill -s KILL -l 9", "kill 123 -L",
+                  "builtin kill -9 -1", "command kill -9 -1", "exec kill -9 -1", "nohup kill 0", "timeout 5 kill -9 -1",
+                  "/bin/kill -9 -1", "env kill 0", "\\kill -9 -1", '"kill" -9 -1', "'kill' -9 -1", 'k"ill" -9 -1',
+                  "k\\ill -9 -1", '"builtin" kill 0', "command \\kill 0", "bash -c 'kill -9 -1'", "zsh -c 'kill $(pgrep x)'",
+                  "heavy w kill 0", "loopkit heavy w kill $(pgrep x)", "echo a; kill 0", "ls | kill -9 -1", "kill 0 &",
+                  "(kill -9 -1)", "{ kill -9 -1; }", "x=$(kill -9 -1)", "if true; then kill 0; fi", "! kill 0",
+                  "kill -9 -1\nls", "bash <<EOF\nkill -9 -1\nEOF", 'echo "\\"";kill -9 -1;echo "\\""',
+                  "echo '\"'; kill -9 -1", "echo \"it's\"; kill 0", "FOO=1 kill 0"):
+            for env in (None, LEVEL):
+                self.assertEqual(self.refused(c, env), TARGET, c)
+
+    def test_kill_refusal_text_hints_pidfile(self):
+        self.assertIn("pid=$(cat f); kill $pid", TARGET)
+        self.assertIn("$!", TARGET)
 
     def test_the_words_pkill_and_killall_as_data_stay_allowed(self):
         for c in ("kill 123", "kill -TERM 123", "kill -9 123 456", "kill $!", "kill $pid", "kill %1", "kill -0 123",
