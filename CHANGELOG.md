@@ -10,6 +10,19 @@
 | One log line per job in `<HEAVY_LOCK>.log`: who, start (UTC ISO), elapsed s, exit code, 1-minute load, `cap-kill` or empty, command, tab-separated. `heavy status` ends with `last cap hit: ...` after a cap kill. The log is never rotated, is created with mode 600, and a failed write prints nothing. A cap kill frees the slot only after the whole group is gone (KILL after the grace, even when the leader left on TERM); the timer signals only while its heavy is alive (same pid and start time), so a SIGKILLed heavy leaves its check uncapped and nothing can hit a stranger's process: never kill heavy with -9. | `bin/heavy`, `README.md`, `tests/test_heavy.py` |
 | The heavy guard ignores a trailing `cap=<n>` on a header or a list line, so a capped line still matches its command. | `hooks/heavy_guard.py`, `tests/test_heavy_guard.py` |
 
+## 0.14.49
+
+The guards know a session's level when it runs in the Orca app, where there is no tmux to ask.
+
+| Change | Where |
+| --- | --- |
+| A new source for the level, after ade's level file through tmux and before the master plan. Only when `LOOPKIT_LEVEL` is unset, tmux gave no level, and `ORCA_TERMINAL_HANDLE` or `ORCA_WORKSPACE_ID` is set: every file in the same `ade-levels` folders is read, in the same order. The file whose `ORCA_TERMINAL=` line equals `$ORCA_TERMINAL_HANDLE` says; with none, the file whose `ORCA_WORKSPACE=` line equals `$ORCA_WORKSPACE_ID`. Two or more files naming the terminal, or (with none naming it) the workspace, is no level. The session is the file's name (a name outside the session pattern is skipped); level and parent are its `LOOPKIT_LEVEL=` and `LOOPKIT_PARENT=` lines. No folder, no match, or a matched file with no valid level is no level from this source. It runs no subprocess and writes nothing. | `hooks/level.py`, `README.md` |
+| The hook tests drop `ORCA_*` from the environment they run in, so a suite run inside Orca reads no real level file. | `tests/` |
+
+### Upgrading from 0.14.48
+
+Nothing to change. A repo with its own copy of the kit has nothing to copy: the hooks ship in the plugin. A session in Orca gets a level only when the host (ade) writes its level file with an `ORCA_TERMINAL=` or `ORCA_WORKSPACE=` line; without one, behaviour is as before. The Messaging sections of the orchestrate and supervise skills still find a session's address through its tmux pane id; they are not changed here.
+
 ## 0.14.48
 
 A release script: the version is picked at merge time, so parallel PRs stop renumbering by hand.
