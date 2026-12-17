@@ -51,9 +51,12 @@ Tracking: https://claude.ai/artifact/XAPzKMCpw8AADsVFppehTN (frozen, pages stay 
 Where the run is. The master plan holds the facts, this file holds the state. Updated at every state change, then
 committed and pushed, and the tracking page republished from it.
 
-**Now (2026-12-16 23:40 UTC):** PR #51 merged (fef475f, loopkit 0.15.1), signal read: the gap is closed. Step 2
-builder running (sonnet). PR #49 rebased (cd2d167), needs a fresh review before its merge after step 2. This goal has a
-loopkit work item (`levels-mod`, session kit-levels-mod, parent loopkit-orchestrator) and a page in the shared folder.
+**Now (2026-12-17 01:15 EST):** loopkit 0.14.8 released: repo skills win, the duplicate-skill guard (#65, squash
+9eeb413, tag v0.14.8 Latest, release/0.14 fast-forwarded; signal read from a fresh clone of the tag). The heavy guard,
+#66 (replaces the closed #64), has its second review's fixes in; main is being merged into it (no force-push), then a
+fresh re-review; ETA released 02:45 EST, before the 04:30 EST install. The heavy lock, #59: review fixes pushed
+(5b9176b, noclobber claim), fresh re-review running; ETA 03:00 EST. Then P1 (level read, shell-write and force-push
+refusal), P2, P3, then P5 after check-page.py.
 
 ## Rules in force
 
@@ -144,6 +147,12 @@ loopkit work item (`levels-mod`, session kit-levels-mod, parent loopkit-orchestr
 | #57 loopkit 0.15.4 | 8d4ef84 (main, 00:51 UTC); tag v0.15.4, release published | CI on main at 8d4ef84: success 00:53:06 UTC. Sandbox install from GitHub (temp CLAUDE_CONFIG_DIR): loopkit 0.15.4, its cache holds `src/heavy.ts` with the queue | read 00:53 UTC: green; an install brings `loopkit heavy` |
 
 ## Log
+
+- 2026-12-17 01:10 EST: loopkit 0.14.8 merged and released (#65 squash 9eeb413, tag v0.14.8). Evidence: fresh review
+  then fresh re-review (code clean; stale Assurance after the bump fixed in 6676369), CI green, 29 tests, mutation 14
+  of 14. Signal: a fresh clone of v0.14.8 refuses `loopkit:write-goal` in a synthetic repo carrying its own
+  `write-goal`, and allows `loopkit:intent`. Live session proof for classic hooks: `claude -p --plugin-dir` refused a
+  full-history gitleaks with the heavy guard's reason (in #66's evidence).
 
 - 2026-12-16 22:40 UTC: goal, master plan, progress written; spec and design read.
 - 2026-12-16 22:50 UTC: steps 1 and 4 dispatched (sonnet). kit-agent-levels answered the page JSON shape for step 5 (Page.received[], what, acked; pagesFrom, checkPage).
