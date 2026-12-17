@@ -4,6 +4,10 @@
 
 - `bin/heavy`: a `[repo <path>]` header's `cap=` was lost whenever another header followed it in the checks file, so that repo's checks ran uncapped. The matching header's cap now survives later headers; with several matching headers the last one's cap wins, as before.
 
+## 0.14.63
+
+- The shell guard refuses, at L2 and L3 (main thread and subagents), the shell paths to a goal's master plan (`*-master.md`): `rm` of a master or of a folder that holds one (`rm -rf docs/plans`; one level deep, plus the plans folders), `chmod`, `chown` and `truncate` on a master, `mv` of one (or onto an existing one), and `cp`, `install`, `rsync` and `ln` that OVERWRITE one (an existing master as destination or link, or a folder that is a plans folder or already holds that name; a new master, copying from one and linking to one are allowed); `git checkout [rev] -- path`, `git checkout <existing path>` and `git restore path` where the path is a master or a folder holding one (one level deep, plus the plans folders `docs/plans` and `docs/superpowers/plans`; a restore that excludes the masters is allowed, and the reason names it: `git checkout <rev> -- <paths> ':!*-master.md'`; only `:!`, `:^`, `:(exclude)` and `:(top,exclude)` are read, with or without a folder prefix, and an exclude counts only for the masters it matches). What the guard does not read fails closed: any other pathspec magic in a checkout or restore, and, on a command that names a `*-master.md` or a plans folder (or runs in one), a `$`, a backtick, a glob character, an option other than plain short ones without `t` (`-t`, `--target-directory=`, `--no-clobber`; `--` is fine), or a folder that does not exist (a `cd "$X"` before it); for `cp`, `install`, `rsync` and `ln` only the options and the destination are read, not the sources. And `git switch`, `git checkout <branch>` and `git checkout -b|-B` when the repo is on a `state/*` branch (a goal's state worktree; the branch is read with one `git symbolic-ref`, 2 s limit, fail open). At L0, L1 and with no level they pass.
+
 ## 0.14.62
 
 - `hooks/dispatch_guard.py`: the session-model tail read (since 0.14.38) read a non-regular file such as /dev/zero or a FIFO without limit; it now opens regular files only and reads at most 4 MB from the end.
@@ -96,6 +100,7 @@ write-goal's SKILL.md is under 500 lines: the evidence, tracking and landing det
 ### Upgrading from 0.14.54
 
 Nothing to change. A repo with its own copy of the kit copies SKILL.md and the new `references/` folder.
+
 ## 0.14.54
 
 The Bash guards (heavy guard, shell guard, page gate) share one command reader in `hooks/heavy_guard.py`; it now sees commands that were hidden from it, and an unreadable one is refused at L2 and L3.

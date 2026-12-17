@@ -674,5 +674,248 @@ class Guard(unittest.TestCase):
         self.assertIn('python3 "${CLAUDE_PLUGIN_ROOT}/hooks/heavy_guard.py"', cmds)
 
 
+MASTER = ("loopkit: that changes a goal master plan (or its state worktree) by shell; the master is edited only by its goal "
+          "session through Edit, and never its Level line")
+LEVELS = {lv: {"LOOPKIT_LEVEL": lv, "LOOPKIT_SESSION": "x"} for lv in ("L0", "L1", "L2", "L3")}
+
+
+class MasterGuard(unittest.TestCase):
+    """The master-plan rules, in synthetic repos: a plans folder with a master, and a repo on a state/ branch."""
+    run_hook, refused, allowed = Guard.run_hook, Guard.refused, Guard.allowed
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.repo = os.path.realpath(cls.tmp.name)
+        cls.state = os.path.join(cls.repo, "state-wt")
+        for d, branch in ((cls.repo, "main"), (cls.state, "state/goal-x")):
+            os.makedirs(d, exist_ok=True)
+            subprocess.run(["git", "init", "-q", "-b", branch, d], check=True, capture_output=True, env=GITENV)
+        for rel in ("docs/plans/2026-01-01-x-master.md", "docs/plans/notes.txt", "docs/other.md", "README.md", "src/a.py"):
+            p = os.path.join(cls.repo, rel)
+            os.makedirs(os.path.dirname(p), exist_ok=True)
+            with open(p, "w", encoding="utf-8") as f:
+                f.write("Level: L3. Parent: p.\n")
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def no(self, c, lv="L3", cwd=None):
+        self.assertTrue(self.refused(c, LEVELS[lv], extra={"cwd": cwd or self.repo}).startswith(MASTER), c)
+
+    def ok(self, c, lv="L3", cwd=None):
+        self.allowed(c, LEVELS[lv], extra={"cwd": cwd or self.repo})
+
+    def test_files_refused(self):
+        M = "docs/plans/2026-01-01-x-master.md"  # exists in the fixture
+        for c in (f"rm {M}", "rm -rf -- /x/y-master.md", "mv docs/plans/a-master.md /tmp/z",
+                  f"mv /tmp/z {M}", "chmod 444 docs/plans/a-master.md", "chown me a-master.md",
+                  f"ln -sf /tmp/z {M}", "truncate -s 0 a-master.md", f"cp /tmp/z {M}",
+                  f"install -m 644 /tmp/z {M}", f"rsync -a /tmp/z {M}",
+                  "cp -t docs/plans /tmp/z-master.md", "rm docs/plans/*-master.md", "bash -c 'rm a-master.md'",
+                  "eval 'mv a-master.md b'", "cd docs && rm plans/*-master.md", f"cd docs && cp /tmp/z plans/{os.path.basename(M)}"):
+            self.no(c)
+
+    def test_cp_only_the_destination_counts(self):
+        M = "docs/plans/2026-01-01-x-master.md"
+        for c in (f"cp {M} /tmp/y-copy", f"cat {M}", "rsync a-master.md /tmp/y-copy", "install a-master.md /tmp/y-copy",
+                  "cp README.md docs/other.md", "mv README.md src/b.md", "rm docs/plans/notes.txt", "chmod 644 README.md",
+                  "ls -l a-master.md", "grep x a-master.md", f"cp {M} /tmp/", f"cp {M} docs", f"cp {M} src"):
+            self.ok(c)
+        self.no(f"cp README.md {M}")
+        self.ok("cp README.md docs")  # a folder, but no master goes in
+        self.no(f"mv {M} docs")  # a master as the source of mv counts
+
+    def test_ln_only_the_link_counts(self):
+        M = "docs/plans/2026-01-01-x-master.md"
+        self.ok(f"ln -s {M} alias.md")  # a master as the target of a new link
+        self.ok(f"ln -sf ../{M} src/alias.md")
+        self.ok(f"ln -s {M}")  # one argument: a link named like it, in the cwd, where none exists
+        self.no(f"ln -sf /tmp/z {M}")  # the link replaces a master
+        self.no("ln -s -t docs/plans /tmp/z-master.md")  # -t is an option the guard does not read: closed
+        self.no("ln -s -t src /tmp/z-master.md")
+
+    def folder(self, *files, config=None):
+        d = tempfile.mkdtemp(dir=self.repo)
+        self.addCleanup(shutil.rmtree, d, ignore_errors=True)
+        for rel in files:
+            os.makedirs(os.path.join(d, os.path.dirname(rel)), exist_ok=True)
+            with open(os.path.join(d, rel), "w", encoding="utf-8") as f:
+                f.write("x")
+        if config is not None:
+            os.makedirs(os.path.join(d, ".claude"), exist_ok=True)
+            with open(os.path.join(d, ".claude", "loopkit.json"), "w", encoding="utf-8") as f:
+                f.write(config)
+        return d
+
+    def test_plans_folders(self):
+        sp = self.folder("docs/superpowers/plans/m-master.md", "src/a.py")
+        plain = self.folder("docs/plans/m-master.md", "src/a.py")
+        other = self.folder("notes/goals/m-master.md", "src/a.py", config='{"plans_dir": "./notes/goals/"}')
+        for d in (sp, plain):
+            self.no("git restore .", cwd=d)
+            self.ok("git restore src", cwd=d)
+        self.no("git restore docs", cwd=sp)
+        self.no("cp /tmp/n-master.md docs/superpowers/plans", cwd=sp)
+        self.no("cd docs/superpowers/plans && cp /tmp/n-master.md .", cwd=sp)
+        self.ok("git restore .", cwd=other)  # only the two fixed folders are plans folders: no plans_dir read
+        self.ok("cp /tmp/n-master.md notes/goals", cwd=other)
+
+    def test_what_is_not_plainly_read_fails_closed(self):
+        for c in ("git restore ':(glob)docs/**'", "git checkout -- ':(top)docs'", "git restore ':/docs'", "git restore ':(attr:x)'",
+                  "git restore ':(literal)docs'", "git restore ':(icase,exclude)*-master.md'", "git checkout . ':(glob)src/*'",
+                  "git restore ':(exclude,glob)*-master.md'", "git checkout ':(glob)docs/**'", "git restore ':docs'"):
+            self.no(c, cwd=self.folder("src/a.py"))  # unknown pathspec magic: refused even where no master is in sight
+        for c in ("rm docs/plans/$F", "rm docs/plans/`ls`", "rm docs/plans/*.txt", "cp /tmp/x docs/plans/$F",
+                  "cp --target-directory=docs/plans /tmp/z", "cp -t docs/plans /tmp/z", "mv -t docs/plans /tmp/z",
+                  "cp --no-clobber /tmp/z docs/plans/q.txt", "chmod u+w -- --x docs/plans/q.txt", "cd docs/plans && rm $F",
+                  "cd docs/plans && rm *", "cd docs && rm plans/$F", "rm $F-master.md", "install /tmp/z $D/x-master.md",
+                  "git restore docs/plans/$F", "git restore docs/plans/q?.txt", "rsync -a /tmp/z docs/plans/ --delete"):
+            self.no(c)
+        for c in ("rm $F", "rm src/$F", "cp --no-clobber a b", "rm src/*.py", "cp -t src /tmp/z", "git restore src/$F",
+                  "git restore src/*.py", "git checkout -- src/*", "ls docs/plans/$F", "cat docs/plans/*-master.md"):
+            self.ok(c)
+        for lv in ("L0", "L1"):
+            self.ok("git restore ':(glob)docs/**'", lv)
+            self.ok("rm docs/plans/$F", lv)
+
+    def test_rm_of_a_folder_holding_masters(self):
+        d = self.folder("docs/superpowers/plans/m-master.md", "docs/plans/n-master.md", "build/a.o", "src/a.py")
+        for c in ("rm -rf docs/superpowers/plans", "rm -rf docs/plans", "rm -r docs", "rm -rf .", "rm -fr ./docs/", "cd docs && rm -rf plans",
+                  "rm -rf src docs/plans"):
+            self.no(c, cwd=d)
+        for c in ("rm -rf build/", "rm -rf src", "rm -rf build src", "rm -f src/a.py"):
+            self.ok(c, cwd=d)
+        self.ok("rm -rf docs/superpowers/plans", "L1", cwd=d)
+        self.ok("rm -rf docs/plans", "L0", cwd=d)
+
+    def test_review_findings(self):
+        d = self.folder("docs/plans/m-master.md", "docs/plans/a.md", "src/a.py", "build/o")
+        for c in ('git -C "$REPO" restore docs/plans', 'cd "$REPO" && git restore docs/plans', 'cd "$REPO" && rm -rf docs/plans',  # B1
+                  "git restore --source HEAD~1 ':!src'", "git restore -s main ':!src'",  # FU1: the source is no include
+                  "git -C docs restore .", "cd docs && git restore .", "cd docs && git checkout HEAD -- .",  # FU2: from below the top
+                  "cd src && git checkout -- ../docs", "cd src && git restore ..", "rm -rf docs docs docs"):
+            self.no(c, cwd=d)
+        for c in ('cd "$REPO" && rm -rf build', "rm -- docs/plans/a.md", "git restore --source HEAD~1 ':!docs'",  # FU3
+                  "git restore -s main src ':!src/b'", "cd src && git restore .", "git -C src restore .", "rm -rf build"):
+            self.ok(c, cwd=d)
+
+    def test_unread_sources_into_a_plans_folder(self):
+        d = self.folder("docs/plans/m-master.md", "docs/plans/a.md", "template.md", "src/a.py")
+        for c in ("cp /tmp/bk/* docs/plans/", "cp $F docs/plans/", "install /tmp/bk/* docs/plans/", "ln -sf /tmp/bk/* docs/plans/",
+                  "cd docs/plans && cp /tmp/bk/* .", "rsync -a /tmp/bk/* docs/plans/", "ln -sf $F docs/plans/",
+                  "mkdir -p fresh && cd fresh && cp /tmp/t docs/plans/new-master.md"):  # the last: no such folder yet, closed by design
+            self.no(c, cwd=d)
+        for c in ("cp docs/plans/*.md /tmp/bk/", "cp docs/plans/m-master.md /tmp/bk/", "cp template.md docs/plans/new-master.md",
+                  "cp README.md docs/plans/a.md", "cp /tmp/bk/* src/", "cp $F src/"):
+            self.ok(c, cwd=d)
+
+    def test_cp_into_a_folder(self):
+        M = "docs/plans/2026-01-01-x-master.md"
+        holder = self.folder("keep/2026-01-01-x-master.md", "empty/a.txt")
+        for c in (f"cp {self.repo}/{M} keep", f"rsync -a {self.repo}/{M} keep/", f"install {self.repo}/{M} keep"):
+            self.ok(c, cwd=holder)  # a same-name file in a folder that is no plans folder: not a goal's master
+        self.ok(f"cp {self.repo}/{M} empty", cwd=holder)
+        deep = self.folder("docs/plans/sub/2026-01-01-x-master.md", "docs/plans/sub2/a.txt")
+        self.no("cp /tmp/2026-01-01-x-master.md docs/plans/sub", cwd=deep)  # inside a plans folder, and it holds the name
+        self.ok("cp /tmp/n-master.md docs/plans/sub2", cwd=deep)  # inside a plans folder, but it holds no such name
+        self.ok("cp docs/plans/*.md /tmp/bk/")  # sources are not read, only the options and the destination
+        self.ok("cp docs/plans/$F /tmp/bk/")
+        self.no("cp -t docs/plans /tmp/z")  # an option it does not read: closed
+        self.no("cp /tmp/n-master.md docs/plans")  # a plans folder
+        self.ok("cp /tmp/n-master.md src")
+
+    def test_overwrite_not_create(self):
+        for c in ("cp README.md docs/plans/new-master.md", "mv README.md docs/plans/new-master.md",
+                  "install README.md docs/plans/new-master.md", "rsync README.md docs/plans/new-master.md",
+                  "ln -s README.md docs/plans/new-master.md"):
+            self.ok(c)
+        M = "docs/plans/2026-01-01-x-master.md"
+        for c in (f"cp README.md {M}", f"mv README.md {M}", f"install README.md {M}", f"rsync README.md {M}",
+                  f"ln -sf README.md {M}", f"mv {M} /tmp/z", f"rm {M}", f"mv {M} docs/plans/new-master.md"):
+            self.no(c)
+
+    def test_exclude_pathspecs(self):
+        d = self.folder("docs/superpowers/plans/m-master.md", "docs/superpowers/plans/n.md", ".fitness/a.txt",
+                        "docs/plans/p-master.md")
+        ark = "git checkout -q origin/main -- .fitness docs/superpowers/plans"
+        reason = self.refused(ark, LEVELS["L3"], extra={"cwd": d})
+        self.assertTrue(reason.startswith(MASTER), reason)
+        self.assertIn("to restore the rest, exclude the masters: git checkout <rev> -- <paths> ':!*-master.md' "
+                      "(a master is restored only by its goal session)", reason)
+        for ex in ("':!*-master.md'", "':^*-master.md'", "':(exclude)*-master.md'", "':(top,exclude)*-master.md'",
+                   "':!docs/superpowers/plans/*-master.md'", "':!docs/superpowers/plans'", "':!**/*-master.md'"):
+            self.ok(f"{ark} {ex}", cwd=d)  # docs/plans/p-master.md is not under the paths named
+        self.ok("git restore --source main -- docs ':(exclude)*-master.md'", cwd=d)
+        self.ok("git restore --source main -- docs ':^*-master.md'", cwd=d)
+        self.ok("git checkout . ':!*-master.md'", cwd=d)
+        self.ok("git restore ':!*-master.md'", cwd=d)  # only an exclude: everything but the masters
+        self.no("git restore --source main -- docs", cwd=d)
+        self.no("git restore docs ':!docs/superpowers/plans/*-master.md'", cwd=d)  # docs/plans/p-master.md is not excluded
+        self.ok("git restore docs ':!docs/superpowers/plans/*-master.md' ':!docs/plans/*-master.md'", cwd=d)
+        self.no("git restore docs ':!other/*-master.md'", cwd=d)
+        self.no("git restore docs ':!*.txt'", cwd=d)
+        self.no("git restore docs/superpowers/plans/m-master.md ':!n.md'", cwd=d)
+
+    def test_checkout_of_a_path_is_a_restore(self):
+        self.no("git checkout .")
+        self.no("git checkout docs")
+        self.no("git checkout docs/plans/2026-01-01-x-master.md")
+        self.no("git checkout docs/plans/*-master.md")
+        self.ok("git checkout README.md")
+        self.ok("git checkout src")
+        self.ok("git checkout main")  # no such path: a branch, and this repo is not a state worktree
+        self.ok("git checkout .", cwd=self.state)  # a path, not a switch, and no master here
+        self.no("git checkout main", cwd=self.state)  # still a switch
+        self.no("git checkout -b .git", cwd=self.state)  # -b is a switch even if the name is a path
+
+    def test_git_paths(self):
+        for c in ("git checkout HEAD -- docs/plans/2026-01-01-x-master.md", "git checkout -- a-master.md", "git restore a-master.md",
+                  "git restore --source HEAD~1 --staged --worktree a-master.md", "git restore --source=abc a-master.md",
+                  "git checkout main -- docs", "git restore docs/plans", "git restore docs/plans/*", "git restore .",
+                  "git restore docs", "git -C docs/plans restore .", "git checkout -- .", "git restore docs/plans/*-master.md"):
+            self.no(c)
+        for c in ("git restore README.md", "git restore src", "git checkout -- README.md", "git checkout HEAD -- src/a.py",
+                  "git restore --staged README.md", "git restore --source HEAD~1 src/a.py", "git restore docs/other.md",
+                  "git restore docs/plans/notes.txt", "git status", "git diff docs/plans", "git show HEAD:docs/plans/a-master.md"):
+            self.ok(c)
+
+    def test_cwd_is_followed(self):
+        self.no("cd docs && git restore plans")
+        self.no("cd docs/plans && git restore .")
+        self.no("cd docs && cp /tmp/z-master.md plans")
+        self.no("git restore plans", cwd=os.path.join(self.repo, "docs"))
+        self.no("git -C docs restore plans")
+        self.ok("cd src && git restore .")
+        self.ok("git restore plans")  # no ./plans from the repo top
+        self.ok("cd docs && git restore other.md")
+
+    def test_state_branch(self):
+        for c in ("git switch main", "git checkout main", "git checkout -b y", "git checkout -B y main", "git switch -c y",
+                  "cd /tmp && git -C {} switch main", "git -C {} checkout main"):
+            self.assertTrue(self.refused(c.format(self.state), LEVELS["L3"], extra={"cwd": self.state}).startswith(MASTER), c)
+        for c in ("git checkout -- README.md", "git status", "git branch", "git log -1", "git checkout", "git restore README.md"):
+            self.ok(c, cwd=self.state)
+        for c in ("git checkout main", "git switch -c y", "git checkout -b y"):  # a repo that is not a state worktree
+            self.ok(c)
+        self.ok("git switch main", cwd="/nonexistent/dir/for/the/test")  # git fails: fail open
+
+    def test_levels(self):
+        cmds = ("rm a-master.md", "git restore docs/plans", "git switch main")
+        for lv in ("L2", "L3"):
+            self.no(cmds[0], lv)
+            self.no(cmds[1], lv)
+            self.refused(cmds[2], LEVELS[lv], extra={"cwd": self.state})
+        for lv in ("L0", "L1"):
+            for c in cmds:
+                self.ok(c, lv, cwd=self.state)
+        for c in cmds:  # no level at all
+            self.allowed(c, extra={"cwd": self.state})
+
+    def test_no_state_check_when_nothing_to_judge(self):
+        self.ok("git status", cwd=self.state)
+
+
 if __name__ == "__main__":
     unittest.main()
