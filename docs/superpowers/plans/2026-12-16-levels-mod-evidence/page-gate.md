@@ -23,7 +23,7 @@ page_gate: check-page.py exit 1, no page or no verdict; allowing
 [exit 0]
 ```
 
-## Mutation: 4 of 4 killed
+## Mutation: 6 of 6 killed (round 1 added the last two)
 
 Each mutant applied alone, the named test run, then reverted.
 
@@ -32,7 +32,12 @@ level check removed (L1 gated)            -> test_no_level_and_low_levels_allowe
 "blocker" added to the gated kinds        -> test_other_kinds_and_other_commands_allowed FAILED
 missing-page text no longer fails open    -> test_missing_page_fails_open FAILED
 reader replaced by cmd.split()            -> test_wrapped_forms_refused FAILED
+interpreter flags no longer skipped       -> test_interpreter_flags_and_launchers_are_read_through FAILED
+killpg replaced by p.kill()               -> test_timeout_kills_the_children_too ERROR (the child outlived the timeout)
 ```
+
+Round 1 tests were written first and shown red against the previous head (3 failed: interpreter flags and `uv run`, the
+child left behind by a timeout, one deadline for the whole command), then the code was changed and they passed.
 
 The tests were written after the first version of the hook, not before; each test was shown to fail by the mutant that removes
 the behavior it pins.
