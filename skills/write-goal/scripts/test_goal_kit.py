@@ -884,6 +884,8 @@ def close_test() -> None:
         assert want_sig in out and want_live not in out, out
         out = run_with("merged: #12")
         assert want_live in out and want_sig in out, out
+        out = run_with("merged: #12", f"{stamp}signal merged: #12: Success: ok\n{stamp}finish merged: #12: done")  # a finish line does not stand in for a live one
+        assert want_live in out and want_sig not in out, out
         out = run_with("merged: #12", f"{stamp}live merged: #13: other\n{stamp}signal merged: #13: other")  # another merge's lines do not count
         assert want_live in out and want_sig in out, out
         # a report line with an empty none reason fails like progress.py's --none refusal
