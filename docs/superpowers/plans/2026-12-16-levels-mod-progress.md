@@ -200,3 +200,7 @@ loopkit work item (`levels-mod`, session kit-levels-mod, parent loopkit-orchestr
 - 2026-12-17 01:25 UTC: two more for 0.15.7 (chief-of-agents; the owner may switch the first off): design 11, repo
   skills win (refuse `loopkit:<name>` where the repo has `.claude/skills/<name>/`, switch `repoSkillsWin`), built with
   step 7's guard; proposed Ark machine heavy list sent to the parent for main to fill in. Rule: gitleaks by full path.
+- 2026-12-17 01:30 UTC: main filled the machine file (24 prefixes). Parent's questions answered and design 10 updated:
+  word-by-word match; today's splitter misses quoted assignments (Ark's real pre-queue line) and `bash -c`, so the
+  guard PR gets a small shell-word reader with a test per form; the machine file is scoped by `[repo <path>]`
+  sections so loopkit's and ade's light checks stay bare (blocker raised by the parent, agreed).

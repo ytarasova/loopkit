@@ -116,9 +116,16 @@ The plan 3 design file is the base. Where this plan differs, this plan rules (ea
    starts with a program named `heavy` (bare `heavy`, or any path ending in `/heavy`, such as `~/.local/bin/heavy`)
    followed by `<who>` and the check. Both share the same slots and queue, so either keeps the machine fair. The
    named checks: the machine list first, the file `<base>.checks` beside the lock (default
-   `~/.local/state/ark-heavy.lock.checks`; one command prefix per line, blank lines and `#` lines skipped; missing or
-   unreadable means no machine list), read at each Bash call like the slot count, then the repo blueprint's
-   `heavy.checks`; a command matching either list is a heavy check. So Ark, which has no `.loopkit/blueprint.json`, is
+   `~/.local/state/ark-heavy.lock.checks`), read at each Bash call like the slot count, then the repo blueprint's
+   `heavy.checks`; a command matching either list is a heavy check. The machine file is scoped by repo, because heavy
+   is for Ark only and a machine-wide list would push other repos' light checks into Ark's queue: `[repo <path>]`
+   headers (the repo's main folder, the one whose `.git` is the git common dir, `~` expanded; worktrees count as their
+   repo), each followed by its command prefixes, one per line; blank and `#` lines skipped; a line outside any section
+   or a bad header is ignored, never blocks, is reported by `loopkit heavy status` and logged once per session; missing
+   or unreadable means no machine list. Matching is word by word (`make lint` does not catch `make lint-changed`). The
+   command is read with a small shell-word reader: quotes and `$(...)` kept whole; split at `&&`, `||`, `;`, `|`, `&`
+   and newlines outside quotes; leading assignments (quoted too), `env` with its options, `time`, `nice [-n N]`,
+   `timeout N`, `command`, `exec` stripped; `bash|sh|zsh -c '<cmd>'` read recursively; redirections dropped. So Ark, which has no `.loopkit/blueprint.json`, is
    guarded once the machine file names its checks (the owner, via the parent, 2026-12-17 01:20 UTC: "a guard silent in
    Ark protects nothing"). The guard writes no machine file; who fills it is the parent's call (proposed Ark list sent
    2026-12-17 01:25 UTC).
