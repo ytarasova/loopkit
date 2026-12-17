@@ -1,0 +1,18 @@
+.claude-plugin/plugin.json
+  h_49e32adfdccd7c 3
+CHANGELOG.md
+  h_49e32adfdccd7c 3,12
+skills/write-goal/scripts/config.py
+  h_49e32adfdccd7c 10
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "a7fc5acbde6625ebd5728d1ac14f6488799b8dcd",
+  "prompts": {},
+  "humans": {
+    "h_49e32adfdccd7c": {
+      "author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
