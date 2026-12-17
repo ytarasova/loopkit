@@ -3,6 +3,10 @@
 
 usage: release.py <pr-number> [--dry-run] [--repo <path>]
 
+0. First, before anything writes: refuses unless <git common dir>/loopkit-release-go (written by the project
+   orchestrator, the L2) holds this PR's number (`7` or `#7`): "no go for #<n>: ask the L2". It is removed once the tag
+   and the GitHub release exist; a run that stops earlier keeps it, so a rerun still has its go. --dry-run needs none:
+   it prints `go: #<m>` or `go: none`.
 a. Refuses on a dirty tree, a fork, draft or closed PR, a base other than main, a PR head that does not contain
    origin/main ("main moved: ..."), no `## Unreleased` in the head's CHANGELOG, or a `## 0.14.N` already there.
 b. Waits for the PR's checks on its unchanged head (15 min), then squash-merges pinned to that head.
@@ -145,18 +149,37 @@ def check_version_diff(repo, n):
                     raise Refuse(f"{path}: `{nw}` is not this release's substitution of `{o}`")
 
 
+def go_for(repo):
+    """(the go file's path, the PR number it holds or None). The L2 writes <git common dir>/loopkit-release-go."""
+    rc, out = run(["git", "rev-parse", "--git-common-dir"], repo)
+    if rc:
+        raise Refuse(f"`git rev-parse --git-common-dir` failed: {out.strip()[:200]}")
+    path = os.path.join(repo, out.strip(), "loopkit-release-go")  # absolute when git says so, else against the repo
+    try:
+        with open(path) as f:
+            m = re.fullmatch(r"#?(\d+)", f.read(100).strip())
+    except (OSError, ValueError):  # missing, a folder, unreadable, not text
+        return path, None
+    return path, int(m[1]) if m else None
+
+
 def release(pr, repo, dry):
     """Run the release; whatever happens, leave the checkout where it started."""
     def r(*cmd):
         rc, out = run(list(cmd), repo)
         return rc, out.strip()
 
+    go, held = go_for(repo)  # first: nothing below may write without the L2's go
+    if dry:
+        print(f"go: #{held}" if held else "go: none")
+    elif held != pr:
+        raise Refuse(f"no go for #{pr}: ask the L2" + (f" (the go names #{held})" if held else ""))
     if r("git", "status", "--porcelain")[1]:
         raise Refuse("working tree is dirty")
     rc, start = r("git", "symbolic-ref", "-q", "--short", "HEAD")
     if rc:
         start = r("git", "rev-parse", "HEAD")[1]
-    st = {"moved": False}
+    st = {"moved": False, "go": go}
     try:
         return _release(pr, repo, dry, st)
     finally:
@@ -340,6 +363,10 @@ def _release(pr, repo, dry, st):
         finish()
     except Exception as e:  # a Refuse or a traceback: either way main is ahead of the tags
         raise Refuse(f"main has {sha} untagged; run release.py {pr} again ({e})") from e
+    try:  # the tag and the release exist: the go is spent (a run that stopped earlier kept it)
+        os.remove(st["go"])
+    except OSError:
+        pass
 
     body = view("body")["body"]
     sig = re.search(r"^## Signal[ \t]*\n(.*?)(?=^## |\Z)", body, re.M | re.S)

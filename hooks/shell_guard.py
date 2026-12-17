@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""loopkit shell guard: a PreToolUse hook (Bash) with three refusals.
+"""loopkit shell guard: a PreToolUse hook (Bash) with four refusals.
 
 Reads the hook JSON on stdin. Refuses (exit 0 + a deny JSON on stdout) when
   (c) the command runs `pkill` or `killall`, in every session (a pattern kill can stop other sessions' work). A `kill`
@@ -11,6 +11,9 @@ Reads the hook JSON on stdin. Refuses (exit 0 + a deny JSON on stdout) when
       `perl -i`, a `>` or `>>` redirection into a file, `tee FILE`, `python -c` or `node -e` code that writes a file, and
       a heredoc fed to python or node whose body does. `/dev/null`, `/dev/stderr`, `/dev/stdout`, `/dev/tty`,
       `/dev/fd/N`, fd dups (`2>&1`) and arithmetic (`(( a > b ))`) are not files.
+  (d) the session is L3 (main thread or subagent) and the command's text names `loopkit-release-go`, the file the L2
+      writes to give a release its go, unless the whole command is a plain read: every command `cat`, `ls`, `stat`,
+      `test -e|-f` or `[ -e|-f .. ]`, no redirection. L0, L1, L2 and no level are judged by (b) only.
 A heredoc fed to bash, sh or zsh is read as commands: both refusals apply to its body. A command wrapped in `heavy <who>`
 or `loopkit heavy <who>` is read as the command it wraps.
 Anything else, and any internal error, is allowed (exit 0, one line on stderr). Never writes a file (no .pyc either). The
@@ -36,6 +39,8 @@ WRITE = ("loopkit: files change through the Read, Edit and Write tools, never th
          "one off ask\"). `cmd > file` is a shell write: use the program's own output flag. A program's own output file "
          "(a test report, a build artifact, a tool's -o) is fine. To change a file: use the Write/Edit tool; for long "
          "output use run_in_background or pipe to tail.")
+GO_FILE = "loopkit-release-go"
+GO = "loopkit: an L3 session never writes the release go; ask your L2 for 'go #<n>'."
 GIT_VALUE = ("-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env")  # git's own options that take a value
 DEVICE = r"/dev/(?:null|stderr|stdout|tty|fd/\d+)"  # not files
 QUOTED_DEV = re.compile(rf"""(['"]){DEVICE}\1""")
@@ -213,6 +218,20 @@ def scan(cmd, cwd):
     return force, write, kill
 
 
+def plain_read(cmd, cwd):
+    """Whether every command of cmd is `cat`, `ls`, `stat`, `test -e|-f` or `[ -e|-f .. ]`, with no redirection."""
+    if redirects(cmd):
+        return False
+    return all(base(w[0]) in ("cat", "ls", "stat") or (base(w[0]) in ("test", "[") and w[1:2] in (["-e"], ["-f"]))
+               for w, _ in walk(cmd, cwd, True))
+
+
+def writes_go(cmd, cwd):
+    """Whether cmd names the release go file and is not a plain read of it.
+    ponytail: matches the literal name; a name built from variables slips through, the release.py check still needs the right number"""
+    return GO_FILE in cmd and not plain_read(cmd, cwd)
+
+
 def judge(cmd, cwd):
     """The refusal reason for cmd, or None."""
     force, write, kill = scan(cmd, cwd)
@@ -220,6 +239,9 @@ def judge(cmd, cwd):
         return FORCE
     if kill:
         return kill
+    lv = level(cwd)
+    if lv and lv["level"] == "L3" and writes_go(cmd, cwd):
+        return GO
     if write and level(cwd):
         return WRITE
     return None
