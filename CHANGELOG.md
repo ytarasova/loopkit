@@ -8,7 +8,7 @@ Repo skills win: a hook in the plugin (until now skills only). In a repo that ha
 | --- | --- |
 | The guard and its hook wiring (PreToolUse `Skill`, UserPromptSubmit). | `hooks/skill_guard.py`, `hooks/hooks.json` (new) |
 | The `repoSkillsWin` option, default on. | `.claude-plugin/plugin.json` |
-| 26 tests, run by CI's `kit-tests`. | `tests/test_skill_guard.py`, `.github/workflows/ci.yml` |
+| 28 tests, run by CI's `kit-tests`. | `tests/test_skill_guard.py`, `.github/workflows/ci.yml` |
 | "Hooks" section. | `README.md` |
 
 ### Upgrading

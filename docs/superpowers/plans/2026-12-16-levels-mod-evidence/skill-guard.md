@@ -13,41 +13,47 @@ Code commit: see the PR body's Assurance (later commits change only docs).
   `CLAUDE_PLUGIN_OPTION_<KEY>`, key uppercased: `CLAUDE_PLUGIN_OPTION_REPOSKILLSWIN`. Source: plugins-reference.md.
   `claude plugin validate .` (claude 2.1.351) passes with the `repoSkillsWin` option declared.
 - Hooks fire in subagents too; stdin then carries `agent_id`. Source: hooks.md.
-- Not verified: the Skill tool's `tool_input` field name is not in the docs; the guard reads `skill` and falls back to
-  `name`. A live `claude -p --plugin-dir` run to confirm it timed out after 100 s with no output (not run to completion).
+- Not verified: (a) the Skill tool's `tool_input` field name is not in the docs; the guard reads `skill`, falls back to `name`,
+  keeps only the first word (`loopkit:x args` is skill `x`) and drops a leading `/`. A live `claude -p --plugin-dir` run to
+  confirm it timed out after 100 s with no output. (b) How a false boolean option is exported is not in the docs, so the
+  guard treats the variable as off when it is set to `""`, `0`, `false`, `off` or `no`, and on when unset; the env var
+  `LOOPKIT_REPO_SKILLS_WIN` with the same values is the sure switch.
 
-## Live runs (synthetic repo `app` with `.claude/skills/audit/SKILL.md`; `kit` is a checkout of this plugin, no repo skills)
+## Live runs (synthetic repo `app` with `.claude/skills/write-goal/SKILL.md`; `kit` is a checkout of this plugin, no repo skills)
 
 On the owner's machine the same refusal was also run read-only in a real repo that has its own skill folder: refused,
 naming that repo's skill; the same call in the plugin checkout was allowed.
 
 ```
-$ cd app && echo '{"hook_event_name":"PreToolUse","tool_name":"Skill","tool_input":{"skill":"loopkit:audit"}}' | python3 "$GUARD"
-{"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": "this repo has its own audit skill (.claude/skills/audit); use \"audit\", not \"loopkit:audit\""}}
+$ cd app && echo '{"hook_event_name":"PreToolUse","tool_name":"Skill","tool_input":{"skill":"loopkit:write-goal"}}' | python3 "$GUARD"
+{"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": "this repo has its own write-goal skill (.claude/skills/write-goal); use \"write-goal\", not \"loopkit:write-goal\""}}
 [exit 0]
 
-$ cd kit && echo '{"hook_event_name":"PreToolUse","tool_name":"Skill","tool_input":{"skill":"loopkit:audit"}}' | python3 "$GUARD"
+$ cd app && echo '{"hook_event_name":"UserPromptSubmit","prompt":"/loopkit:write-goal the repo"}' | python3 "$GUARD"
+{"decision": "block", "reason": "this repo has its own write-goal skill (.claude/skills/write-goal); type \"/write-goal\", not \"loopkit:write-goal\""}
 [exit 0]
 
-$ cd app && echo '{"hook_event_name":"PreToolUse","tool_name":"Skill","tool_input":{"skill":"audit"}}' | python3 "$GUARD"
+$ cd kit && echo '{"hook_event_name":"PreToolUse","tool_name":"Skill","tool_input":{"skill":"loopkit:write-goal"}}' | python3 "$GUARD"
 [exit 0]
 
-$ cd app && echo '{"hook_event_name":"UserPromptSubmit","prompt":"/loopkit:audit the repo"}' | python3 "$GUARD"
-{"decision": "block", "reason": "this repo has its own audit skill (.claude/skills/audit); type \"/audit\", not \"loopkit:audit\""}
+$ cd app && echo '{"hook_event_name":"PreToolUse","tool_name":"Skill","tool_input":{"skill":"write-goal"}}' | python3 "$GUARD"
 [exit 0]
 
-$ cd kit && echo '{"hook_event_name":"UserPromptSubmit","prompt":"/loopkit:audit the repo"}' | python3 "$GUARD"
+$ cd kit && echo '{"hook_event_name":"UserPromptSubmit","prompt":"/loopkit:write-goal the repo"}' | python3 "$GUARD"
 [exit 0]
 
-$ cd app && echo '{"hook_event_name":"PreToolUse","tool_name":"Skill","tool_input":{"skill":"loopkit:audit"}}' | LOOPKIT_REPO_SKILLS_WIN=0 python3 "$GUARD"
+$ cd app && echo '{"hook_event_name":"PreToolUse","tool_name":"Skill","tool_input":{"skill":"loopkit:write-goal"}}' | LOOPKIT_REPO_SKILLS_WIN=0 python3 "$GUARD"
 [exit 0]
 ```
 
 ## Tests (Python 3.14.5, macOS)
 
+The tests run git with every `GIT_*` variable removed, no global or system git config, `HOME` in the temp dir and
+`GIT_CEILING_DIRECTORIES` at the temp root, so the user's git cannot change a result.
+
 ```
-python3 -W error::DeprecationWarning -m unittest tests/test_skill_guard.py        -> Ran 26 tests, OK
-TZ=UTC python3 -W error::DeprecationWarning -m unittest tests/test_skill_guard.py -> Ran 26 tests, OK
+python3 -W error::DeprecationWarning -m unittest tests/test_skill_guard.py        -> Ran 28 tests, OK
+TZ=UTC python3 -W error::DeprecationWarning -m unittest tests/test_skill_guard.py -> Ran 28 tests, OK
 python3 skills/write-goal/scripts/test_goal_kit.py                                -> goal kit ok
 ```
 
@@ -55,7 +61,7 @@ CI runs the first on Python 3.10 and 3.14; 3.10 was not run locally.
 
 ## Mutation (hand mutations of hooks/skill_guard.py, one at a time, each reverted with `git checkout`)
 
-11 of 11 killed.
+14 of 14 killed.
 
 1. name check (`NAME`) dropped: killed (path-name test)
 2. `isfile(SKILL.md)` loosened to `exists(folder)`: killed
@@ -66,8 +72,11 @@ CI runs the first on Python 3.10 and 3.14; 3.10 was not run locally.
 7. git top level replaced by cwd: killed (subfolder test)
 8. prompt prefix `/loopkit:` loosened to "contains loopkit:": survived the first tests, killed after a test for `loopkit:write-goal` with no slash was added
 9. `no` dropped from the off values: survived the first tests, killed after `no` was added to the test
-10. leading `/` and spaces no longer stripped from the Skill name (a review finding): killed by the test added for it
+10. leading `/` no longer stripped from the Skill name (a review finding): killed by the test added for it
 11. `GIT_DIR` / `GIT_WORK_TREE` no longer removed from git's env (a review finding): survived with only `GIT_DIR` set, killed after the test set both
+12. `""` dropped from the off values: killed (empty-option test)
+13. an unset switch variable read as `""` (so unset means off): killed
+14. the Skill field split on newlines instead of whitespace, so `loopkit:write-goal foo` is not matched: killed
 
 Not covered: a skill named in a repo whose `.claude/skills/<name>` is a symlink is followed like a folder; a repo skill that
 exists only in a parent directory above the git top level is not seen.
