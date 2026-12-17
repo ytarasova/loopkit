@@ -50,3 +50,5 @@ one's shells, never from memory. One finished but held open by a shell it
 started is still running; at the close, none is. A process is stopped by
 its pid or its working folder, never by a pattern of the command that
 started it: another agent's run matches the same pattern.
+
+**gitleaks scans the branch only** (`--log-opts origin/main..HEAD`, or the PR diff), never full history; in a repo with a heavy lock, only under heavy. Chief-of-agents, 2026-12-17: a bare full-history `gitleaks detect` ran at 1340% CPU and pushed the machine's load to 89.

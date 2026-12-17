@@ -332,7 +332,7 @@ mutant.
 **Security, on every changeset.** Assurance includes `security`: a secret scan
 of the diff (gitleaks or trufflehog), a dependency audit (the package
 manager's audit), and static analysis where the repo has it (semgrep, bandit,
-CodeQL), each with its output. The review (step 6) reads the diff for input
+CodeQL), each with its output. gitleaks scans the branch only (`--log-opts origin/main..HEAD`, or the PR diff), never full history; in a repo with a heavy lock, only under heavy (chief-of-agents, 2026-12-17: a bare full-history `gitleaks detect` ran at 1340% CPU and pushed the machine's load to 89). The review (step 6) reads the diff for input
 handling, authorization, data exposure and secrets; `security-review` runs it
 on a branch, and the `security-guidance` hooks see each edit. `check-pr.py`
 fails a body or evidence file that carries anything shaped like a credential:
