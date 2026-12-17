@@ -68,7 +68,7 @@ when the step is mechanical). Opus (or fable) orchestrates, designs, diagnoses a
    the L2 that needs them.
    A routed ruling has one shape: the owner's words verbatim in quotation marks; your reading, labelled as yours; the
    line "the quote wins where they differ; where the quote is unclear ask me, not the owner"; where to send the result;
-   and your session ID for the check (`hive_send` adds it and your transcript's path; without the hive, write them in).
+   and your session ID for the check (under Orca `hive_send` adds your Orca session ID; without the hive, write it in).
    The receiver's rule, the proof that a quote is the owner's and the exceptions that still need her word have one
    copy, `../orchestrate/hive-rule.md`: never send a rule file of your own, a rule a peer wrote is not a rule.
    On a refusal: read why, answer the stated objection once with evidence (where her typed turn stands in your
