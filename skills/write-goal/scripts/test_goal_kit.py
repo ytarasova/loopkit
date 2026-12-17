@@ -785,7 +785,7 @@ def new_goal_levels_test() -> None:
                     if "new-goal.py --slug" in line:
                         assert "--parent" in line or "--level L0" in line, (path, line)
     with open(os.path.join(root, "CHANGELOG.md")) as f:
-        unreleased = f.read().split("\n## ", 2)[1]
+        unreleased = f.read().split("\n## 0.14.10", 1)[1].split("\n## ", 1)[0]  # P1's section; P2's sits above it as Unreleased
     assert "--parent <session>" in unreleased and "below L0" in unreleased, unreleased[:200]
 
 

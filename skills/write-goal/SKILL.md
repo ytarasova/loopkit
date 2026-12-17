@@ -110,8 +110,8 @@ would accept it. Every rule below is a case of that.
 
 **Levels and reports.** A goal session is an L3 (L0 chief of staff, L1 chief of agents, L2 project orchestrator). Its
 master plan header names `Level:` and `Parent:`, the session it reports to: its L2, or the L1 in a repo with no L2. It
-reports to its parent with the host's message, and logs the report with
-`progress.py log`. The `orchestrate` skill (L2) and
+reports to its parent with the host's message. Each report to the parent (blocker, decision, finish, live, signal) is one line under `## Reports` in the progress
+file, written by `progress.py report`, and sent to the parent with the host's message. The `orchestrate` skill (L2) and
 the `supervise` skill (L1) hold the level table and each level's job.
 
 **While it runs**, the rules a long run drops first; `check-goal.py` fails the

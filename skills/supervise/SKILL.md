@@ -32,7 +32,7 @@ when the step is mechanical). Opus (or fable) orchestrates, designs, diagnoses a
    act in it. Do it at every start and after every compaction.
 2. The sweep, on your own schedule (a session cron, every 10 minutes is a good start; after a restart, check it still
    exists). List the sessions. For each L2, and each L3 whose parent is you, read its goal's progress file (Now, Waiting
-   on, In flight, Log), then its last screen. Reports reach you as host messages. Nudge
+   on, In flight) and its `## Reports`, then its last screen. Each report is also sent to you as a host message. Nudge
    a session that lags: the same screen as last time, or a progress file whose Now stamp is far behind its work. For
    finished work, have its L2 clean up; list any unclean or unpushed worktree an L2 sent up for the owner, never forced.
    Check that no L2 sits on a permission or folder-trust prompt, or reports one for its L3: that is the owner's to

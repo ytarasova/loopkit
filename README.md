@@ -17,7 +17,7 @@ skills are generic; `adopt` fits them to each repo.
 Agents run in four levels. L0 (chief of staff) reports to the owner; L1 (chief of agents) to the owner, its parent field L0; L2 (project
 orchestrator, one per repo) to L1; L3 (a goal session) to its L2, or to the L1 in a repo with no L2. L0 and L1 report to
 the owner; L2 and L3 report up their chain, never to the owner directly, except a decision only she can take, which goes up
-through their parent. A goal names its level and parent in its master plan. L2 and L3 write no code themselves: subagents build.
+through their parent. A goal names its level and parent in its master plan, and records each report as a line under `## Reports` in its progress file. L2 and L3 write no code themselves: subagents build.
 ## Install
 
 Needs the `superpowers` plugin (`subagent-driven-development`, `writing-plans`)
