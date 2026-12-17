@@ -958,6 +958,12 @@ def plan_eta_test() -> None:
         same = with_line(f"2999-01-01 09:00 {zone}, or ETA: 2999-01-02 09:00 {zone}")
         assert dup in new(progress=same), new(progress=same)
         assert "ETA lines" not in check(master=kit(old), progress=same)
+        # Plan lines count ETAs as the Tracking line does: valid stamps, ETA as a word.
+        loose = with_line(f"2999-01-01 09:00 {zone}, review ETA: tomorrow")
+        assert "ETA" not in new(progress=loose), new(progress=loose)
+        beta = with_line(f"2999-01-01 09:00 {zone}, BETA: 2999-01-02 09:00 {zone}")
+        assert "ETA" not in new(progress=beta), new(progress=beta)
+        assert dup in new(progress=pp.replace(line, line + also(1, f"2999-01-02 09:00 {zone}"))), "two valid lines still fail"
         # A Tracking line below the first section is named, on every kit; none anywhere keeps the old message.
         head = re.search(r"^Tracking: [^\n]*\n", pp, re.M).group(0)
         gone = pp.replace(head, "", 1)
