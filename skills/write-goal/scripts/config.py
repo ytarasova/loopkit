@@ -7,7 +7,7 @@ import re
 import subprocess
 import sys
 
-KIT = "0.14.35"  # this kit's version; new-goal.py writes it into each master plan, and check-goal holds the goal to it
+KIT = "0.14.41"  # this kit's version; new-goal.py writes it into each master plan, and check-goal holds the goal to it
 
 
 def session_name(s: str) -> bool:
@@ -36,9 +36,23 @@ DEFAULTS = {
     "rollback_pattern": "",  # regex every plan's Rollback must match, e.g. "[a-z-]+:\\d+"
     "ban_em_dash": True,
     "lessons": ".claude/loopkit/lessons.md",  # the repo's lessons file; a row only on a run's branch is caught like a kit file
+    "test_commands": [],  # regexes on a command line: repo test runners added to check-pr.py's own, e.g. ["make test-db"]
     "not_code": ["\\.md$"],  # regexes on changed paths that never stale assurance; narrow it where Markdown runs (prompts, agents)
     "risk_r2": [],  # fnmatch globs on changed paths: R0 or R1 touching one is refused, check-pr.py
     "risk_r2_diff": [],  # regexes on every line of a changed hunk (git diff -W): R0 or R1 matching one is refused
+    "clauses": {},  # {"<rule name>": "§<clause>"}: the repo's own numbers for CLAUSES, merged over them in load()
+}
+CLAUSES = {  # every constitution clause the kit cites, by stable name, at this kit's own numbering; the one place a number is written
+    "people_data": "§VIII.4",  # a choice about people or their data is asked, not ruled
+    "irreversible": "§VIII.2",  # what cannot be taken back is a human step
+    "file_edit": "§VI.11",  # files change only with Read, Edit and Write
+    "no_hacks": "§III",
+    "root_cause": "§V.2",
+    "three_fixes": "§III.4",
+    "evidence_from": "§II.4",  # the evidence range, evidence_from to evidence_to
+    "evidence_to": "§II.9",
+    "authority": "§VII.3",
+    "owner_correction": "§VI.10",  # an owner's correction ships as a kit change
 }
 
 
@@ -66,9 +80,15 @@ def load() -> dict:
         bad.append('surfaces must be {"ui"|"service"|"cli": [regex, ...]}')
     if not isinstance(cfg["not_code"], list):
         bad.append("not_code must be a list of regexes")
-    for key in ("risk_r2", "risk_r2_diff"):
+    for key in ("risk_r2", "risk_r2_diff", "test_commands"):
         if not isinstance(cfg[key], list) or not all(isinstance(x, str) for x in cfg[key]):
             bad.append(f"{key} must be a list of strings")
+    for rx in cfg["test_commands"] if isinstance(cfg["test_commands"], list) else []:
+        try:
+            if isinstance(rx, str):  # a non-string is already reported above
+                re.compile(rx)
+        except re.error as e:
+            bad.append(f"test_commands has {rx!r}, which is not a regex: {e}")
     for rx in cfg["risk_r2_diff"] if isinstance(cfg["risk_r2_diff"], list) else []:
         try:
             re.compile(rx)
@@ -91,8 +111,12 @@ def load() -> dict:
         re.compile(cfg["rollback_pattern"])
     except re.error as e:
         bad.append(f"rollback_pattern is not a regex: {e}")
+    cl = cfg["clauses"]
+    if not isinstance(cl, dict) or not all(k in CLAUSES and isinstance(v, str) and re.fullmatch(r"§[IVXLC]+(\.\d+)?", v) for k, v in cl.items()):
+        bad.append(f'clauses must be {{"<name>": "§<clause>"}} with names from {sorted(CLAUSES)}')
     if bad:
         sys.exit(f"{FILE}: " + "; ".join(bad))
+    cfg["clauses"] = {**CLAUSES, **cl}  # a partial map keeps the kit's number for every rule it leaves out
     return cfg
 
 
