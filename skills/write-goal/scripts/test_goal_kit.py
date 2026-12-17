@@ -696,11 +696,12 @@ def person_words_test() -> None:
     assert person_words("Jane Doe\nfixture\ndependabot[bot]\nA. Smith\n") == {"Jane", "Doe", "Smith"}, person_words("Jane Doe\nfixture\ndependabot[bot]\nA. Smith\n")
     assert person_words("fixture\nbuilder[bot]\n") == set()
     assert person_words("Sam Lee\nSam Lee\n") == {"Sam", "Lee"}
+    assert person_words("jsmith\n") == {"jsmith"}, person_words("jsmith\n")
 
 
 def person_words(names: str) -> set[str]:
-    """The words of the authors' names, leaving out a name that is one lowercase word or ends in [bot]."""
-    people = [n for n in names.splitlines() if not re.fullmatch(r"[a-z]+", n.strip()) and not n.strip().endswith("[bot]")]
+    """The words of the authors' names, leaving out the non-person authors `fixture` and any name ending in [bot]."""
+    people = [n for n in names.splitlines() if n.strip() != "fixture" and not n.strip().endswith("[bot]")]
     return {w for w in " ".join(people).split() if w.isalpha()}
 
 
