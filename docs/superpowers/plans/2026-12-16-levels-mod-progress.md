@@ -166,8 +166,9 @@ refusal), P2, P3, then P5 after check-page.py.
    Its own small release. Estimate: 1h. This explains the finding in item 4.
 1. P1, the shell guard: PR #72, branch kit/0.14-shell-guard, head 0e16c53 (on e8a3332): `hooks/level.py` (20 tests),
    `hooks/shell_guard.py` (19 tests), mutation 12 of 12, check-pr and privacy ok. Built in full before the restart.
-   After it: one fresh review (known gap to raise: `heavy <who> git push -f` is not read, as the reader skips what runs
-   under heavy), merge main in (merge commit, no force), bump to the next free number, squash-merge, release, signal.
+   After it: close the known gap first (the parent: the shell guard looks through `heavy <who> ...` like through
+   env/nice/timeout, so `heavy w git push -f` is refused; the heavy guard keeps its own reading; one test), then the
+   fresh review's findings (review ran before the restart), merge main in (merge commit, no force), bump to the next free number, squash-merge, release, signal.
    The branch's first commit 45fcd14 carries the work email (pushed before the noreply rule reached the builder): on
    the owner's list, not rewritten. Estimate: 1h after restart.
 2. P2 Linear guard (L0 exempt) and P3 code-edit and opus-dispatch guards, in parallel after P1 merges. Estimate: 1h each.
