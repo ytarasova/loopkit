@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+`scripts/mutate.py` runs mutation testing on the lines a branch changed, over cosmic-ray, so a run takes seconds to a few minutes and not a builder's hand-made mutants. The kit stays stdlib: cosmic-ray runs through `uvx` and is never imported. Upgrade note: nothing changes unless you call it; to use it install `uv`, then `python3 <base>/scripts/mutate.py <file>... --test "<covering tests>"`.
+
+| Change | Where |
+| --- | --- |
+| `mutate.py <file>... --test "<command>"`: mutants only on lines changed versus `--base` (default origin/main, cosmic-ray's git filter), one at a time (cosmic-ray's `local` distributor) in a private copy of the tree, `exec` under the machine-wide `heavy` lock when `heavy` is installed (`HEAVY_LOCK` passes through), inside a time box from `--risk` (R1 10 minutes, R2 20) or `--minutes`. Prints a `Survivor:` line per mutant that lived and `N of M killed`; when the box cuts the run, `N of M killed, K not run (time box)` and a `Not run:` line each. Python only: TypeScript uses Stryker `--incremental`. | `skills/write-goal/scripts/mutate.py` |
+| write-goal's mutation text names the wrapper as the way to run mutants, hand mutants only where no tool can run. | `skills/write-goal/SKILL.md`, `skills/write-goal/references/evidence.md` |
+| A test for the diff scoping, the box cut and the count line check-pr.py reads (the diff scoping needs `uvx`; without it the test says so and skips only that part). | `skills/write-goal/scripts/test_goal_kit.py` |
+
 ## 0.14.56
 
 `bin/heavy` can cap one check's run time, and logs every job. With no `cap=` set and no `HEAVY_MAX_HOLD`, nothing changes except the log line.

@@ -68,10 +68,16 @@ final code.
 **Mutation, on every changeset with logic.** Coverage shows a line ran, not
 that a test checks it. Disable each rule or branch the changeset adds, one at a
 time, run the tests that cover it, and end its fenced output with
-`N of M killed`. Scope it to the diff: the repo's tool where there is one
-(Stryker `--incremental` for JS and TS, mutant `--since origin/main` for Ruby,
-mutmut on the changed files for Python; none prints that line, so take it
-from the tool's summary), hand mutants otherwise. Each survivor gets a line
+`N of M killed`. Scope it to the diff: for Python run
+`python3 <base>/scripts/mutate.py <file>... --test "<only the covering tests>" [--risk R2]`,
+which runs cosmic-ray (by `uvx`) on the lines changed versus origin/main, one
+mutant at a time (parallel workers: cosmic-ray's http distributor, later),
+under the machine-wide lock and a time box (10 minutes for R1, 20 for R2;
+`--minutes` overrides), and prints the `Survivor:` lines (append why each
+stands) and `N of M killed`. Elsewhere use the repo's tool (Stryker
+`--incremental` for JS and TS, mutant `--since origin/main` for Ruby; none
+prints that line, so take it from the tool's summary). Hand mutants only where
+no tool can run. Each survivor gets a line
 `Survivor: <mutant>, <why it stands>`: equivalent to the original, or the test
 that now kills it; "no time" is not a reason. A change with no logic (docs,
 config, plumbing with no branch) writes `mutation: not-applicable, <why>`. Run
