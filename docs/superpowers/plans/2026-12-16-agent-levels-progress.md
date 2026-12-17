@@ -1,6 +1,6 @@
 # Agent levels: progress
 
-Tracking: https://claude.ai/artifact/BBVuFsrT3Lc7uUTmbotEu3 (slug 5272a299-b6d3-4866-82e2-b4c78bf12bb6)
+Tracking: https://claude.ai/artifact/BBVuFsrT3Lc7uUTmbotEu3 (slug 5272a299-b6d3-4866-82e2-b4c78bf12bb6; not republished while pages are frozen) ETA: 2026-12-17 09:35 EST
 
 **Now (2026-12-17 12:10 UTC): everything on this goal's list has shipped.** Each release went in by squash merge, with main, `release/0.14` and its tag on one commit, and its signal read as Success.
 
@@ -104,7 +104,7 @@ ETAs (EST): gate ~03:00, ids ~03:20, P2 ~04:30, P3 ~06:00, then pages.
   - Pieces: page.py, the roll-up, check-page.py.
   - They start after levels P1; all by ~07:00 EST.
 
-**Before (2026-12-17 03:26 UTC): loopkit 0.14.6 shipped.** The sizing rule (the owner's direct ask, 22:05-22:13 ET: subtasks of 1h, at most 4h; tasks of at most 16h; keep shipping; the Linear checklist; worktree cleanup per step; main back to green). PR #62 merged 03:22:13 UTC as `81ad5e3a6cab015982e58ccbe5f7f3a2354a400b`; main and `release/0.14` both at it (fast-forward, plain push); tag `v0.14.6`, release Latest; main's CI green. Signal **Success** (sent to the parent 22:25 EST): on ade's real goal `single-line-sessions` (Kit 0.14.4) v0.14.5 and v0.14.6 print the same; moved to Kit 0.14.6 a 6h step is refused quoting the owner, split into two 3h steps it passes the size checks. Design `docs/superpowers/plans/2026-12-17-loopkit-0.14.6-sizing-design.md` (on main now). The worktree `/Users/ytarasova/Projects/loopkit.worktrees/kit/0.14.6` is finished and clean: the parent's to remove or reuse. No tracking page publishes (artifact account changed; freeze until the owner rules). The levels work (below) is 0.14.7, paused; 0.14.8 and 0.14.9 do not start. Open for later: 0.14.5's `Lands:` check skips a step numbered `1a` while C8 reads it.
+**Before (2026-12-17 03:26 UTC): loopkit 0.14.6 shipped.** The sizing rule (the owner's direct ask, 22:05-22:13 ET: subtasks of 1h, at most 4h; tasks of at most 16h; keep shipping; the Linear checklist; worktree cleanup per step; main back to green). PR #62 merged 03:22:13 UTC as `81ad5e3a6cab015982e58ccbe5f7f3a2354a400b`; main and `release/0.14` both at it (fast-forward, plain push); tag `v0.14.6`, release Latest; main's CI green. Signal **Success** (sent to the parent 22:25 EST): on ade's real goal `single-line-sessions` (Kit 0.14.4) v0.14.5 and v0.14.6 print the same; moved to Kit 0.14.6 a 6h step is refused quoting the owner, split into two 3h steps it passes the size checks. Design `docs/superpowers/plans/2026-12-17-loopkit-0.14.6-sizing-design.md` (on main now). The worktree `kit/0.14.6` is finished and clean: the parent's to remove or reuse. No tracking page publishes (artifact account changed; freeze until the owner rules). The levels work (below) is 0.14.7, paused; 0.14.8 and 0.14.9 do not start. Open for later: 0.14.5's `Lands:` check skips a step numbered `1a` while C8 reads it.
 
 **Earlier (2026-12-17 01:43 UTC): loopkit 0.14.6, then levels (the parent's GO, the owner's "okay").** Levels and evidence per layer on `release/0.14` (the Python kit) on top of `v0.14.5`. Design written and pushed: `docs/superpowers/plans/2026-12-17-loopkit-0.14.6-levels-design.md` (`bc51da8`); one ruling sent for the parent's OK (level and parent in the master plan header, since the goal templates sit near `/goal`'s 4,000 characters). Next: when `v0.14.5` is tagged (about 22:20 EST), branch `kit/0.14.6` from it, build on sonnet (red-then-green tests, mutants), fresh review, PR to `release/0.14`, merge under auto-ship, tag `v0.14.6` as Latest, signal on a real goal's copy. ETA 01:00 EST. 0.14.7 is `kit-levels-mod`'s, in parallel: keep to the design's file list. 0.14.8 and 0.14.9 do not start.
 
@@ -175,12 +175,21 @@ ETAs (EST): gate ~03:00, ids ~03:20, P2 ~04:30, P3 ~06:00, then pages.
   and on their parent; no top-level issue from a session (bugs, test fixes, faults, findings are sub-issues under the
   parent by kind, else the issue the work came from); one Track label; follow-ups into the goal's plan first.
 - Track: work on our own tooling and process (loopkit, constitutions, CLAUDE.md, rules, goal kits) is maintenance:
-  the Reliability track, never Agents & Standards, in every `linear:` hand-off; its issues go under PTL-23 (Foundry
-  housekeeping), never top level.
-- Local tests, dev loop vs CI and delivery waits: under PTL-23 too (not PTL-192, itself now under PTL-23), linked to
-  PTL-192 as related.
+  the Reliability track, in every `linear:` hand-off; its issues go under the housekeeping parent, never top level.
 - Issue tracker (Linear): never written from here; any write goes to `chief-of-staff` first (`linear: <what, which
   issue, why, source>`), born under its top-level parent with one Track label; small follow-ups go into the goal's plan.
+- ETAs (the owner, 2026-12-17: "I always need ETAs"): this file carries a goal ETA (the Tracking line) and an ETA per
+  open plan or piece (What is left), in EST, measured from real durations, restated at every state change. Every
+  message to the parent names the ETA of each item it mentions (merge, release, goal end), on the real clock (`date`).
+  An item with no ETA is a defect, fixed at once.
+- Full suites under the kit lock (chief-of-agents): loopkit's `test_goal_kit.py` runs only as
+  `HEAVY_LOCK=~/.local/state/kit-heavy.lock heavy <session> python3 -W error::DeprecationWarning skills/write-goal/scripts/test_goal_kit.py`,
+  once per change, by the builder; reviewers read that result or CI. In every brief.
+- Merges are squash only (`gh pr merge <n> --squash --match-head-commit <sha>`); after each, main's last commit shows
+  only noreply addresses; `release/0.14` is fast-forwarded and the tag cut there. Version at merge: whoever merges
+  first keeps the number, checked on main's `plugin.json` right before merging.
+- Pages freeze: no claude.ai artifact is published, created or edited until the owner says so; pages are local files.
+- Public repo: no home path, handle, company name, internal issue id or real email in any pushed file.
 
 ## In flight (live)
 
@@ -192,12 +201,16 @@ ETAs (EST): gate ~03:00, ids ~03:20, P2 ~04:30, P3 ~06:00, then pages.
 
 ## What is left
 
+ETAs in EST, restated 2026-12-17 07:40 EST:
+- F8 (#83, 0.14.25): merge and release ETA 2026-12-17 07:50 EST (CI running).
+- Plan ETA piece (`kit/plan-eta`, 0.14.26 or next free): build 08:35, review 08:50, merge and release ETA 2026-12-17 09:05 EST.
+- Goal finish (Reports lines, kit-form proof of the close check): ETA 2026-12-17 09:35 EST.
+
 | Step | Waits on | Time left |
 | --- | --- | --- |
-| 1.4 check on the branch | running | 5m |
-| 1.5 end to end from a scratch repo | 1.4 | 15m |
-| 1.6 fresh-context review, fixes | 1.4 | 40m |
-| 1.7 PR, CI, merge, finish report | 1.6 | 30m |
+| F8 merge, release, signal | CI on #83 | 10m |
+| Plan ETA: build, review, PR, merge, release | the builder | 1h 25m |
+| Goal finish | both merges | 30m |
 
 ## Steps
 
@@ -228,7 +241,7 @@ ETAs (EST): gate ~03:00, ids ~03:20, P2 ~04:30, P3 ~06:00, then pages.
 - PR #48 (plan 2): merged 2026-12-16 23:17:52 UTC as `b76a301945588032044e868a33d03e3c007d0727`. Go-live: that commit on `main`, served to `/plugin install`; the parent checked its ancestry on `origin/main`. Signal Success ("from `main`, this goal sends `finish`, `live`, `signal` for #48, all delivered, and `page --check` passes"): read 2026-12-16 23:31 UTC from a checkout of `origin/main` at `b76a301`: `1.r1 finish`, `1.r2 live`, `1.r3 signal` to `loopkit-orchestrator`, each `delivered`; `page --check` passed for `kit-agent-levels` and `loopkit-orchestrator`; the page shows merge 48 with its finish, go-live and signal; the parent confirmed receipt. Reading: **Success**, 14 minutes after the merge. Two findings from the reading, fixed in the release branch: the finish text ran its parts together, and the finish offered the worktree while the goal still uses it. **Test-only, not #48's evidence:** to let the finish pass, this session built a `loopkit-orchestrator` page in a scratch pages folder while claiming that session: a child writing its parent's page, which the check exists to stop (the parent's correction, 23:32 UTC). #48's signal evidence is the parent's confirmation of the three sends. Since then the parent runs `loopkit page` in its own folder, and this goal's real page is in the shared folder (`<git common dir>/loopkit/pages/kit-agent-levels.json`, item `agent-levels`, built 23:32 UTC with `LOOPKIT_PAGES` unset). Kit finding: a store that holds items, none of them the claimed session's, must not build that session's page (release fix, item 4).
 - PR #55 (0.15.3, plan 3 kept parts, F1, F2): two review rounds (4 important, then none; nits ruled F3); merged 2026-12-17 00:32:47 UTC as `3506114fe3aa29a90a765f2c91090a4b0214733f` (CI green at `5292861`). Go-live: that commit on `main`, tagged `v0.15.3`, GitHub release 00:32:57 UTC (Latest). Signal Success (named in the PR): read 00:33 UTC from a checkout of `3506114`, in this worktree inside tmux: after `send finish --merged 55` (`1.r4`, delivered), `iter close --done` was refused with `merge 55: no go-live, no signal reading; a step's close waits for them: ... loopkit send live --none <reason> ...`; after `send live` (`1.r5`) and `send signal` (`1.r6`), both delivered, the close's refusal no longer named merge 55 (only d1 and the review verdict remain); `page --check` passes. The status-line counts are checked live by `kit-levels-mod`'s step-6 sandbox.
 - Release 0.15.1: tag `v0.15.1` on #51's merge commit `fef475f` (plans 1 and 2, the mod fold), GitHub release 2026-12-16 23:39:37 UTC.
-- PR #52 (0.15.2, release fixes): three review rounds (5 important, then 1, then none); merged 2026-12-17 00:05:52 UTC as `16c6393a9c5524f22981df56d68d948572e32989` (`--match-head-commit 8cb105f`, CI green). Go-live: that commit on `main`, tagged `v0.15.2`, GitHub release 00:06:02 UTC (Latest). Signal Success (named in the PR: from `main`, this worktree's finish reaches the parent on one line naming this worktree and keeping it with the goal; a page build claiming `loopkit-orchestrator` from here is refused): read 2026-12-17 00:06 UTC from a checkout of `16c6393`, in this worktree inside tmux `kit-agent-levels`: `1.r1 finish`, `1.r2 live`, `1.r3 signal` delivered; the finish reads `PR #52 merged (loopkit 0.15.2); merged: https://github.com/ytarasova/loopkit/pull/52 at 16c6393...; the worktree /Users/ytarasova/Projects/loopkit.worktrees/kit/agent-levels on branch kit/agent-levels-release stays with this goal: it goes on`; `LOOPKIT_SESSION=loopkit-orchestrator loopkit page loopkit-orchestrator` exit 1, "refused: "loopkit-orchestrator" is not the terminal session "kit-agent-levels"..."; `page --check` passes. Reading: **Success**, 1 minute after the merge; the parent confirmed receipt of all three (each on one line, naming the worktree, keeping it with the goal) and that `v0.15.2` resolves to `16c6393`. Its post-deploy check on 0.15.2: its page was refused until it made its standing item, as the skill says; then 1 own, 2 children, whole and current.
+- PR #52 (0.15.2, release fixes): three review rounds (5 important, then 1, then none); merged 2026-12-17 00:05:52 UTC as `16c6393a9c5524f22981df56d68d948572e32989` (`--match-head-commit 8cb105f`, CI green). Go-live: that commit on `main`, tagged `v0.15.2`, GitHub release 00:06:02 UTC (Latest). Signal Success (named in the PR: from `main`, this worktree's finish reaches the parent on one line naming this worktree and keeping it with the goal; a page build claiming `loopkit-orchestrator` from here is refused): read 2026-12-17 00:06 UTC from a checkout of `16c6393`, in this worktree inside tmux `kit-agent-levels`: `1.r1 finish`, `1.r2 live`, `1.r3 signal` delivered; the finish reads `PR #52 merged (loopkit 0.15.2); merged: https://github.com/ytarasova/loopkit/pull/52 at 16c6393...; the worktree kit/agent-levels on branch kit/agent-levels-release stays with this goal: it goes on`; `LOOPKIT_SESSION=loopkit-orchestrator loopkit page loopkit-orchestrator` exit 1, "refused: "loopkit-orchestrator" is not the terminal session "kit-agent-levels"..."; `page --check` passes. Reading: **Success**, 1 minute after the merge; the parent confirmed receipt of all three (each on one line, naming the worktree, keeping it with the goal) and that `v0.15.2` resolves to `16c6393`. Its post-deploy check on 0.15.2: its page was refused until it made its standing item, as the skill says; then 1 own, 2 children, whole and current.
 
 ## Owner corrections
 
