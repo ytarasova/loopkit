@@ -1,12 +1,42 @@
 # Changelog
 
-## 0.14.27
+## 0.14.29
 
 Three `check-goal.py` fixes. (1) One ETA per plan: from the plan-ETA kit (0.14.26), a second `- Plan <N> ETA:` line for the same plan, or two `ETA:` times on one plan line, fails (`Plan N has <k> ETA lines under ## What is left: keep one.`); before, only the first line was read, so a second one in UTC or in the past passed. Two `ETA:` times on the Tracking line fail the same way from 0.14.26 (`the Tracking line has <k> ETAs: keep one.`); a kit below 0.14.26 gets no new failure. (2) The ETA may sit anywhere on the Tracking line after the URL, and on a plan line, with a word before `ETA:` and text after the zone (`Goal ETA: 2026-12-17 14:00 EST, then the review`); before, it had to end the line. This is a false-red fix on every kit: it only removes wrong failures, and the UTC and before-Now checks read it as before. (3) A `Tracking:` line below the first section fails with `the Tracking line is under ## <section>: move it above the first section` instead of "no tracking page", on every kit: the same failure count, clearer text.
 
-### Upgrading from 0.14.26
+### Upgrading from 0.14.28
 
 Copy `skills/write-goal/scripts/check-goal.py`.
+
+## 0.14.28
+
+The kit's own tests start far fewer processes; no check changes what it reports.
+
+| Change | Where |
+| --- | --- |
+| The tests call `check-goal.py`, `check-pr.py`, `progress.py` and `new-goal.py` in-process through one helper, `run()`, which sets argv and the working directory, captures both streams, turns `SystemExit` into the return code, and always restores argv and the working directory and resets the git-facts cache. `run_cli` keeps a real-process run of each script (`cli_test`), and a case that needs another environment (a time zone) runs as a real process. | `skills/write-goal/scripts/test_goal_kit.py` |
+| `check-goal.py` reads its three git facts (top level, branch, whether `.superpowers` is ignored) through `git_fact()`, cached by the resolved working directory and never shared across repos, with `reset_git_facts()`; each is read only when the check needs it, so `check-ignore` runs only when `.superpowers/` exists. A real run is one check per process, so its answers are unchanged. `git_facts_test` and `git_fact_reset_test` cover two repos in one process, a branch switch between calls, and the ignore state. | `skills/write-goal/scripts/check-goal.py`, `skills/write-goal/scripts/test_goal_kit.py` |
+| Process starts per test, before and after: C8's 397 to 228, C9's 174 to 106, C3's 166 to 96, the estimates test's 168 to 112, the reports test's 149 to 85, C4's 98 to 64, C1's 47 to 28. Every Python start of a script is gone; the rest are git reads, since the cache is reset after every call. | `skills/write-goal/scripts/test_goal_kit.py` |
+
+### Upgrading from 0.14.27
+
+A repo with its own copy of the kit copies `skills/write-goal/scripts/check-goal.py` and `test_goal_kit.py`. A copy whose tests are in another language can run the scripts in-process its own way; nothing in a goal changes.
+
+## 0.14.27
+
+`bin/heavy` queue order and cleanup fixes (main's CI was red on `test_heavy.py` under Python 3.14).
+
+| Change | Where |
+| --- | --- |
+| The queue is ordered by start epoch, then by pid as numbers (it compared the whole ticket name as text on an epoch tie, so `E-10010` queued before `E-9990`). | `bin/heavy` |
+| Owner line 2 is heavy's own pid and start time, one field `<pid>@<ps -o lstart= without whitespace>`, once its check runs. A dead slot is cleared on the second poll that sees the same line; while the check pid is dead, line 2's heavy pid keeps the slot for at most 30 polls (`HEAVY_HOLD_POLLS`), and only while that pid is alive with the recorded start time, so a waiter cannot clear a slot while its holder cleans up and a reused pid does not hold it. Line 1 and field 2 (the check's pid) are unchanged; `heavy status` shows line 1 (plus ` [cleanup pending]`, below). A one-line owner keeps the two-poll rule. | `bin/heavy`, `README.md`, `tests/test_heavy.py` |
+| A holder whose check has ended keeps its slot for at most `HEAVY_HOLD_POLLS` polls (default 30, about 5 minutes at the default 10 s poll), so a stopped (Ctrl-Z) heavy cannot hold it forever. The start time is read with `LC_ALL=C TZ=UTC ps -o lstart=` at both ends, so a holder and a waiter in other time zones or locales compare the same string. `heavy status` appends ` [cleanup pending]` to a slot whose check pid is dead and whose line-2 heavy is alive (it cannot know how many polls a waiter has counted, so it does not say "overdue"). | `bin/heavy`, `README.md` |
+| Older copies' and the hand-made script's `status` print a `<pid>@<start>` line under a slot that the new kit holds (they print the whole owner file). A zombie still answers `kill -0` (it does on Linux), so a stopped heavy there may keep its slot while its ended check is an unreaped zombie, until the heavy runs again. | `bin/heavy` |
+| The reference copy used by the cross-tool tests sorts its queue the same way. | `tests/fixtures/heavy-reference.sh` |
+
+### Upgrading from 0.14.26
+
+Copy `bin/heavy`. A hand-made copy of the lock script should sort its queue with `sort -t- -k1,1n -k2,2n`.
 
 ## 0.14.26
 
