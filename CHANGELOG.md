@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.14.37
 
 The owner's ask: a build step never runs on opus or fable.
 
@@ -15,6 +15,12 @@ The owner's ask: a build step never runs on opus or fable.
   (read-only helpers; Plan and Explore may run on opus). A subagent's call is judged on its own transcript when it exists.
   Every fork there is refused (a fork runs on the session's model; prompts are never read). L0, L1, no level, or any
   error allows the call.
+
+### Upgrading from 0.14.36
+
+Run `claude plugin marketplace update loopkit && claude plugin update loopkit@loopkit`, then `/reload-plugins`;
+`hooks/hooks.json` gains a PreToolUse hook on `Agent|Task`. Nothing to configure. An L2 or L3 session on opus or fable
+must now name a model on every Agent call (or use a type whose definition pins one).
 
 ## 0.14.36
 
