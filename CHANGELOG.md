@@ -11,9 +11,19 @@ A post-merge workflow: after a push to the default branch it comments `live: <sh
 | `signal_checks` setting, `{"<name>": "<command>"}`, default none; a bad name or a blank command is refused. | `skills/write-goal/scripts/config.py` |
 | The adopt step for the workflow (8a) and the `signal_checks` knob. | `skills/adopt/SKILL.md` |
 
-### Upgrading from 0.14.47
+### Upgrading from 0.14.48
 
 Nothing to change unless you want the workflow. To take it: copy `.github/workflows/post-merge.yml`, set `KIT` to your copy of the write-goal scripts, copy `post-merge.py` and `config.py` there, list the read-only checks in `signal_checks`, add `.claude/loopkit.json`, `.github/workflows/*` and your copies of `post-merge.py`, `config.py` and `check-pr.py` to `risk_r2`, and create the label `signal-failed` (adopt, step 8a). A repo with its own copy of the kit copies `post-merge.py`, `config.py` and `test_goal_kit.py`.
+
+## 0.14.48
+
+A release script: the version is picked at merge time, so parallel PRs stop renumbering by hand.
+
+| Change | Where |
+| --- | --- |
+| `scripts/release.py <pr> [--dry-run] [--repo <path>]` releases a PR without touching it: it waits for the PR's checks on its unchanged head, squash-merges pinned to that head, then on `origin/main` writes the next `v0.14.<n>` into `plugin.json`, `config.py`, the `## Unreleased` heading (and its `### Upgrading from <prev>` line) and every `NAME = (0, 14, x)  # set at merge` constant (the marker becomes `# since 0.14.N`), commits `release: loopkit 0.14.N` and pushes it to `main` (plain; one redo if `main` moved), waits for `main`'s checks on that commit, fast-forwards `release/0.14` and creates the release. Red or no checks on `main` means no tag. It refuses on a dirty tree, a head without `origin/main`, no `## Unreleased`, or a `## 0.14.N` already there. Run again on a merged PR to resume. `--dry-run` ends with `dry run: would release loopkit 0.14.N`. | `scripts/release.py` |
+| Tests build a scratch repo with a bare origin and fake `gh` through the script's one runner function; CI runs them. | `tests/test_release.py`, `.github/workflows/ci.yml` |
+| A "Releasing" section tells PRs to write `## Unreleased` and mark new gate constants. | `README.md` |
 
 ## 0.14.47
 
@@ -72,7 +82,7 @@ A flake quarantine: a flaky test is listed the day it is found, with an owner, a
 ### Upgrading from 0.14.43
 
 Nothing to change. A repo with no quarantine file sees no difference. A repo with its own copy of the kit copies `quarantine.py` and `test_goal_kit.py`.
->
+
 ## 0.14.43
 
 | Change | Where |
