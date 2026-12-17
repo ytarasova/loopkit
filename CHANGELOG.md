@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.14.24
 
 The `Lands:` check reads a step numbered `1a.`. It read steps with its own pattern and skipped them, while the model and estimate checks read them through `plan_steps()`, so a `1a.` step with no `Lands:` line passed. A goal on an older kit prints what it printed before.
 
