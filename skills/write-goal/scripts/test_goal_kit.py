@@ -1049,6 +1049,67 @@ def page_test() -> None:
         got = run("page.py", "t", "2026-01-01", "--out", big, cwd=repo)
         assert got.returncode == 1 and "200000" in got.stderr and len(got.stderr.strip().splitlines()) == 1 and not os.path.exists(big), got.stderr
 
+        # Pages 2: --session <name> rolls up the goals whose master plan says "Parent: <name>", one row each
+        with open(prog, "w") as f:
+            f.write(ptext)
+        plans = f"{repo}/docs/plans"
+        def kid(slug: str, parent: str, progress: str | None, date: str = "2026-01-02") -> None:
+            with open(f"{plans}/{date}-{slug}-master.md", "w") as f:
+                f.write(f"# {slug.title()} work: master plan\n\nLevel: L3. Parent: {parent}.\n")
+            if progress is not None:
+                with open(f"{plans}/{date}-{slug}-progress.md", "w") as f:
+                    f.write(progress)
+        def prog_of(now: str, steps: list[str], reports: list[str]) -> str:
+            return f"**Now (2026-01-02 10:00 UTC):** {now}\n\n## Steps\n\n" + "\n".join(steps) + "\n\n## Reports\n\n" + "\n".join(reports) + "\n\n## Log\n"
+        long = "word " * 50  # 250 characters: over 160, under the per-line 300
+        kid("alpha", "boss", prog_of("<b>x</b> " + long, ["- [x] one", "- [ ] two", "- [x] three"], ["- first <i>report</i>", "- last report"]))
+        kid("beta", "boss", prog_of("beta runs", ["- [ ] only"], ["- beta only"]))
+        kid("gamma", "elsewhere", prog_of("gamma runs", ["- [x] g"], ["- gamma report"]))
+        with open(f"{plans}/2026-01-02-alpha-page.html", "w") as f:
+            f.write("x")  # alpha has a page; beta has none
+        def kids(*a: str) -> str:
+            got = run("page.py", "t", "2026-01-01", "--out", out, *a, cwd=repo)
+            assert got.returncode == 0 and "Traceback" not in got.stderr, got.stderr
+            with open(out) as f:
+                return re.search(r'data-loopkit="children".*', f.read(), re.S).group(0)
+        rows = kids("--session", "boss")
+        assert rows.count("<tr>") == 3 and "alpha" in rows and "beta" in rows and "gamma" not in rows and "No children." not in rows, rows  # head + 2
+        flat = re.sub(r"\s+", " ", re.sub(r"<[^>]*>", " ", rows))
+        assert "2 of 3" in flat and "0 of 1" in flat, flat  # steps ticked of total
+        assert "last report" in flat and "first" not in flat and "beta only" in flat, flat  # the last Reports line
+        assert "&lt;b&gt;x&lt;/b&gt;" in rows and "<b>x" not in rows, rows  # a child's words are escaped
+        assert "2026-01-02 10:00" in flat and "word" in flat and flat.count("word") < 40, flat  # its stamp; its Now cut to 160
+        assert "2026-01-02-alpha-page.html" in rows and "2026-01-02-beta-page.html" not in rows, rows  # a page only if it exists
+        for a in ((), ("--session", "nobody")):
+            assert "No children." in kids(*a) and "alpha" not in kids(*a)
+        # a child that cannot be read gets one row saying so, never a traceback
+        kid("delta", "boss", None)
+        kid("eps", "boss", "no now here\n")
+        rows = kids("--session", "boss")
+        assert rows.count("<tr>") == 5 and rows.count("could not be read") == 2 and "delta" in rows and "eps" in rows and "alpha" in rows, rows
+        # a slug with several dated goals: one row, the newest date, the date in the goal cell
+        kid("zeta", "multi", prog_of("old zeta", ["- [ ] a"], []), date="2026-01-02")
+        kid("zeta", "multi", prog_of("new zeta", ["- [ ] a"], []), date="2026-01-09")
+        kid("zeta", "multi", prog_of("mid zeta", ["- [ ] a"], []), date="2026-01-05")
+        rows = kids("--session", "multi")
+        assert rows.count("<tr>") == 2 and "new zeta" in rows and "old zeta" not in rows and "mid zeta" not in rows and "2026-01-09" in rows, rows
+        # the parent matches whole: `lead` is not `lea`, `lead-2` or `Lead`
+        kid("one", "lead", prog_of("one runs", ["- [ ] a"], []))
+        for other in ("lea", "lead-2", "Lead"):
+            assert "No children." in kids("--session", other), other
+        assert "one runs" in kids("--session", "lead")
+        # the page's own goal is never its own child
+        kid("t", "self", ptext, date="2026-01-01")
+        kid("sib", "self", prog_of("sib runs", ["- [ ] a"], []))
+        kid("t", "self", prog_of("older t", ["- [ ] a"], []), date="2025-12-31")  # an older date of the page's own slug is not a child either
+        rows = kids("--session", "self")
+        assert rows.count("<tr>") == 2 and "sib" in rows and "2026-01-01" not in rows and "older t" not in rows, rows
+        # the cap: 101 children give 100 rows and a last row saying how many were dropped
+        for i in range(101):
+            kid(f"k{i:03}", "many", prog_of("runs", ["- [ ] a"], []))
+        rows = kids("--session", "many")
+        assert rows.count("<tr>") == 102 and "k099" in rows and "k100" not in rows and "and 1 more" in rows, rows.count("<tr>")
+
 
 def page_check_test() -> None:
     """Pages 3: check-page.py judges a goal's page: it renders (marks are attributes, JSON parses, scripts parse under node,

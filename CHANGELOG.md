@@ -7,11 +7,24 @@ Pages piece 3: the checker. `check-page.py <slug> [<date>] [--html <file>]` (or 
 | Change | Where |
 | --- | --- |
 | `check-page.py` prints `ok` (exit 0) or one line per failure (exit 1). A missing, unreadable, empty or blank HTML fails. Comments are ignored; `data-loopkit="header"`, `"own"` and `"children"` must each be an element attribute; inline JSON and importmap scripts must parse; classic and module scripts are checked with `node --check` (a note on stderr when node is absent, or for another script type). The page's `As of` stamp must be at or after the progress file's Now stamp. With `--html` and no slug only the render check runs. | `check-page.py`, `test_goal_kit.py`, write-goal SKILL.md |
+| Each `node --check` has a 10 s limit (a script that does not finish is a failure line); only the first 50 scripts, 1 MB in all, are checked with node, with a note on stderr for the rest. Script bodies are never altered, and the As-of search ignores comments. | `check-page.py` |
 | `progress.py` runs `check-page.py` after any stamp when the goal's page file exists, and prints its failures after check-goal's. The stamp stands. | `progress.py` |
+
+### Upgrading from 0.14.22
+
+Copy `skills/write-goal/scripts/check-page.py` and `progress.py`.
+
+## 0.14.22
+
+The page's children section is filled (pages piece 2). A page built without `--session`, or for a session with no children, is unchanged: "No children."
+
+| Change | Where |
+| --- | --- |
+| `page.py <slug> --session <name>` adds one row to the children section for each goal in `plans_dir` whose master plan header says `Parent: <name>`: slug and title, Level, Now stamp, Now (cut to 160 characters), steps ticked of total, the last Reports line, and the page's file name when `<plans_dir>/<date>-<slug>-page.html` exists. All text is escaped. A child that cannot be read (no progress file, no Now paragraph) gets one row saying so. More than 100 rows are cut; the 200 KB rule still refuses a page that is too big | `page.py`, SKILL.md |
 
 ### Upgrading from 0.14.21
 
-Copy `skills/write-goal/scripts/check-page.py` and `progress.py`.
+Copy `skills/write-goal/scripts/config.py`, `check-goal.py` and `page.py`. Nothing else changes.
 
 ## 0.14.21
 

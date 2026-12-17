@@ -127,7 +127,9 @@ first three, and a progress file with no tracking link:
 - `scripts/page.py <slug>` writes the goal's page, static HTML with no script, to
   `<plans_dir>/<date>-<slug>-page.html` (`--out <file>` elsewhere): its Level,
   Parent, `As of` the Now stamp, Now, Waiting on, In flight, What is left, Steps
-  and Reports. It is not published anywhere.
+  and Reports. With `--session <name>` it adds one row per goal whose master plan
+  says `Parent: <name>` (its Now, steps ticked of total, last report, page file).
+  It is not published anywhere.
 - `scripts/check-page.py <slug> [<date>] [--html <file>]` prints `ok`, or a line
   per failure: the page must render (its marks, JSON and scripts parse) and be
   as current as the progress file's Now. `progress.py` runs it after a stamp when
