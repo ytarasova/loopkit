@@ -14,7 +14,7 @@ never live in the goal itself.
 
 | File | Holds |
 | --- | --- |
-| `<plans_dir>/<date>-<slug>-goal.md` | The rules and pointers. Under 3,000 characters. |
+| `<plans_dir>/<date>-<slug>-goal.md` | The rules and pointers. Under 3,800 characters. |
 | `<plans_dir>/<date>-<slug>-master.md` | The facts: order, decisions answered, one section per plan with its measured facts, steps and gates. |
 | `<plans_dir>/<date>-<slug>-progress.md` | The state: the tracking page's link, Now, waiting on the owner, a checkbox per step and gate, rulings, the log. |
 
@@ -573,7 +573,7 @@ state (the worktree, the PR, the deploy's source) before redoing it.
 The repo's template (`.claude/loopkit/goal.md`) already holds the rules;
 filling it is mostly naming the spec, the authority and the gates. Keep each
 rule even when you reword it; the checker fails a goal that loses one. Keep
-the goal under 3,000 characters so a revision has room.
+the goal under 3,800 characters so a revision has room (/goal refuses over 4,000).
 
 Two template sentences matter most. The run overrides
 `superpowers:subagent-driven-development`'s one-implementer rule, so the goal

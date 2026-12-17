@@ -751,6 +751,20 @@ def goal_size_test() -> None:
             text = f.read().rstrip("\n")
         filled = re.sub(r"\{\{(\w+)[^}]*\}\}", lambda m: short.get(m.group(1), "x" * 60), text)
         assert len(filled) <= 4000, (name, len(filled))
+        # the spec and the Granted line run long: 100 characters each
+        long_ = re.sub(r"\{\{(\w+)([^}]*)\}\}", lambda m: short.get(m.group(1), "x" * (100 if re.search(r"permission|the spec", m.group(2)) else 60)), text)
+        assert len(long_) <= 4000, (name, len(long_))
+        assert "(overriding its one-implementer rule)" in text, name  # superpowers:subagent-driven-development runs one at a time without it
+
+
+def goal_warn_test() -> None:
+    """The length advice is 3,800 characters, a goal's room for a revision (the fixed text alone is over 3,000)."""
+    with tempfile.TemporaryDirectory() as tmp:
+        repo, texts, check, tick = goal_fixture(tmp)
+        goal = texts["goal"]
+        pad = lambda n: goal + " " + "x" * (n - len(goal) - 1)
+        assert "keep it under" not in check(goal=pad(3700)), "3,700 is within the advice"
+        assert "keep it under 3,800" in check(goal=pad(3900))
 
 
 def runner_plumbing_test() -> None:
@@ -759,8 +773,12 @@ def runner_plumbing_test() -> None:
     fence = lambda *lines: "```\n" + "\n".join(lines) + "\n```"
     for plumbed in ("cd api && pytest tests/test_login.py", "pytest -q 2>&1 | tail -3", "make test | tee out.log", "pytest -q | tee out.log",
                     "export CI=1 && make test", "CI=1 pytest -q", "pytest | grep -c passed", "make test | head -20", "pytest && echo done",
-                    "CI=1; make test", "true && make test", "cat in.txt | pytest"):
+                    "CI=1; make test", "true && make test", "cat in.txt | pytest", "source .venv/bin/activate && pytest",
+                    ". .venv/bin/activate && pytest -q", "pytest | sort", "pytest | wc -l", "pytest | sed -n 1,5p"):
         assert cpr.test_run(fence(f"$ {plumbed}", "3 passed")), plumbed
+    # a substitution runs a program: the segment is live whatever its first word
+    for sub in ("echo $(curl -s localhost/x) && make test", "make test && echo `./bin/x`", "pytest | cat <(./bin/x)", "cd $(./bin/where) && pytest"):
+        assert not cpr.test_run(fence(f"$ {sub}", "3 passed")), sub
     for none in ("cd api", "echo hi", "CI=1", "cat out.log | tail -3"):  # plumbing alone runs no test
         assert not cpr.test_run(fence(f"$ {none}", "3 passed")), none
     for live in ("make test && curl -s /export", "cd api && pytest && ./bin/export", "pytest | tee out.log && curl -s /x",
@@ -831,6 +849,19 @@ def opus_whole_line_test() -> None:
             assert said not in step(designed), designed
         assert said in step("Implement the parser. Model: opus.")
         assert said in step("Implement the parser. Model: opus, a cross-module change. Lands: main.")
+        # a step that starts with an implementation verb is a build, whatever it says about review or design after
+        whole = lambda text: check(master=m.replace("filled Proves UC1. Model: sonnet, a specified function.", text))
+        for built in ("Fix the reviewer's findings in the parser. Proves UC1. Model: opus.", "Implement the review page. Proves UC1. Model: opus, design is done.",
+                      "Build the queue. Proves UC1. Model: fable, orchestration of it.", "Port the parser. Proves UC1. Model: opus, a diagnosis.",
+                      "Add a review step. Proves UC1. Model: opus.", "Write the code for the design. Proves UC1. Model: opus."):
+            assert said in whole(built), built
+        for fine in ("Design the queue. Proves UC1. Model: opus 5.5, hard.", "Review the branch. Proves UC1. Model: opus.",
+                     "Diagnose the failing gate. Proves UC1. Model: opus.", "Write the design doc. Proves UC1. Model: opus, subtle.",
+                     "Fix the reviewer's findings in the parser. Proves UC1. Model: sonnet.",
+                     "Review the branch, then add notes. Proves UC1. Model: opus.", "Diagnose why the build step fails. Proves UC1. Model: opus."):
+            assert said not in whole(fine), fine
+        assert said not in whole("Write a doc. Proves UC1. Model: opus, orchestration of the lead. Lands: main.")
+        assert said in whole("Write a doc. Proves UC1. Model: opus. Lands: set x: review of the whole set."), "the Lands reason is no design"
 
 
 def issue_github_test() -> None:
@@ -1567,7 +1598,7 @@ def main() -> None:
     assurance_carry_test()
     land_stack_test()
     for t in (ladder_goal_test, ladder_lands_test, ladder_landed_test, closed_test, runs_test, opus_build_test, issue_test, file_edit_test,
-              goal_size_test, runner_plumbing_test, closed_markdown_test, test_run_anchor_test, opus_whole_line_test, issue_github_test):
+              goal_size_test, goal_warn_test, runner_plumbing_test, closed_markdown_test, test_run_anchor_test, opus_whole_line_test, issue_github_test):
         t()
     print("goal kit ok")
 

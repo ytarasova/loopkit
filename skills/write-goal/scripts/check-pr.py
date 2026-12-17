@@ -28,7 +28,8 @@ Fails (exit 1) unless the body has these four sections, and a deliverable two mo
                 Assurance, never a use case's proof, so a use case shown only by test-runner output fails
                 (on a step of a goal whose master plan says "Kit:" earlier than 0.14.4, it is not checked)
                 a command line chaining a runner with a live program (`make test && curl ...`) is a live run (cd,
-                export, VAR=value, tee, tail, head, grep, cat, true and echo are plumbing, not programs); a block with
+                export, source, ".", VAR=value, tee, tail, head, grep, cat, sort, wc, sed, true and echo are plumbing,
+                not programs, unless they hold $( ), <( ) or backticks); a block with
                 no "$ " line that starts with a runner is a test run; a link or bare https URL
                 ending in .png, .jpg, .jpeg, .gif or .webp is a screenshot
                 A use case's surface comes from the master plan's Use cases table (--master, or check-goal);
@@ -186,14 +187,16 @@ def images(text: str) -> list[str]:
     return [a or b for a, b in IMAGE.findall(text)] + PICTURE_URL.findall(IMAGE.sub(" ", text))
 
 
-PLUMBING = re.compile(r"\s*(?:\w+=\S*\s*)*(?:(?:cd|export|tee|tail|head|grep|cat|true|echo)\b.*)?")  # no program of its own
+PLUMBING = re.compile(r"\s*(?:\w+=\S*\s*)*(?:(?:(?:cd|export|source|tee|tail|head|grep|cat|sort|wc|sed|true|echo)\b|\.(?=\s)).*)?")  # no program of its own
+SUBSTITUTION = re.compile(r"\$\(|<\(|`")  # a segment that runs another program is never plumbing
 
 
 def runner(command: str, anchored: bool = False) -> bool:
     """Whether a command line is only test runners: every segment of a chain (&&, ||, ;, |) is one, apart from plumbing
-    (cd, export, VAR=value, tee, tail, head, grep, cat, true, echo), so `pytest | tee out` and `cd api && pytest` are
+    (cd, export, source, ".", VAR=value, tee, tail, head, grep, cat, sort, wc, sed, true, echo; none holding $( ), <( )
+    or backticks), so `pytest | tee out` and `cd api && pytest` are
     test runs and `make test && curl ...` is a live run. Anchored: a segment must start with its runner."""
-    segs = [c for c in re.split(r"&&|\|\||;|\|", command) if not PLUMBING.fullmatch(c)]
+    segs = [c for c in re.split(r"&&|\|\||;|\|", command) if SUBSTITUTION.search(c) or not PLUMBING.fullmatch(c)]
     find = TEST_COMMAND.match if anchored else TEST_COMMAND.search
     return bool(segs) and all(find(c.strip()) for c in segs)
 

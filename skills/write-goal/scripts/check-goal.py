@@ -4,7 +4,7 @@
 
 Fails (exit 1) on what would break or mislead the run; warns on what a person should look at.
   all files   present and non-empty; no {{...}} left; no em-dash (unless ban_em_dash is false)
-  goal        at most 4,000 characters (/goal refuses more; warns over 3,000); names the master
+  goal        at most 4,000 characters (/goal refuses more; warns over 3,800); names the master
               plan and the progress file; keeps the core rules and the repo's goal_rules; ends on
               a "Done means:" line naming gates the master plan defines
   goal+master no backticked command from the repo's bypass list (every command goes through runner)
@@ -172,8 +172,8 @@ def check(goal: str, master: str, prog: str, cfg: dict, evidence: str = "") -> t
         n = len(goal)
         if n > 4000:
             fails.append(f"goal is {n} characters; /goal refuses over 4,000")
-        elif n > 3000:
-            warns.append(f"goal is {n} characters; keep it under 3,000 so a revision has room")
+        elif n > 3800:
+            warns.append(f"goal is {n} characters; keep it under 3,800 so a revision has room")
         for needle, rule in {**CORE_RULES, **cfg["goal_rules"]}.items():
             # Section names are matched as written: "in flight" also means a CI run in progress.
             exact = needle in ("In flight", "Waiting on")
@@ -255,7 +255,9 @@ def check(goal: str, master: str, prog: str, cfg: dict, evidence: str = "") -> t
                         if land.group(1) != "main" and not land.group(2):
                             fails.append(f'"{head}" step {m} landing has no reason: a set or a plan PR says why a PR to main cannot hold it')
                     big = re.search(r"\bModel:\s*(opus|fable)\b", line, re.I)
-                    if big and not re.search(r"\b(design|review|diagnos\w*|orchestrat\w*)", line, re.I):
+                    text = line.split("Lands:")[0]  # the step and its model, not its landing reason
+                    builds = re.match(r"\s*(?:fix|implement|build|write the code|port|add)\b", text, re.I)  # a build whatever it says after
+                    if big and (builds or not re.search(r"\b(?:design|review|diagnos|orchestrat)\w*\b", text, re.I)):
                         fails.append(f'"{head}" step {m} is on {big.group(1).lower()} and names no design, review, diagnosis or orchestration: '
                                      "a step that writes code runs on sonnet, or haiku for mechanical work")
         if ladder and "tracker" in cfg and not re.search(r"^Issue: (?:[A-Z][A-Z0-9]{1,9}-|#)\d+\b[: \t]+\S", master, re.M):

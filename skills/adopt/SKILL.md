@@ -102,8 +102,8 @@ absolute paths before running anything from the target repo.
    and the `{{UPPERCASE}}` names alone; they are per goal. Add a line for
    any skill the repo uses to review (PRs open through the built-in `/ship`,
    step 6), and drop any line naming a plugin that is not installed, except `superpowers`, which loopkit needs.
-   A filled goal should stay near 3,000 characters (`check-goal.py` warns
-   over 3,000, fails over 4,000): cut project lines before rules. When a goal
+   A filled goal should stay under 3,800 characters (`check-goal.py` warns
+   over 3,800, fails over 4,000): cut project lines before rules. When a goal
    here may end differently from `ends_at` (the owner may grant shipping, or
    only PRs), fill the other template too, as
    `.claude/loopkit/goal-<ending>.md`; `new-goal.py --ends-at <ending>` reads
