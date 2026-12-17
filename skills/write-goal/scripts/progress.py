@@ -72,7 +72,7 @@ def report_body(rest: list[str]) -> str:
         sys.exit(f'the merge number must be digits (got "{n}"): 12, not #12')
     if len(rest) > 1:
         sys.exit(f'report {kind} takes one text: quote it (a blocker takes no number)')
-    if not rest and none is None:
+    if (not rest and none is None) or (rest and not rest[0].strip()):
         sys.exit(f'report {kind} needs text: report {kind} "<text>"')
     head = f"{kind}" + (f" merged: #{n}" if n else "") + (f" none: {none}" if none is not None else "")
     return head + (f": {rest[0]}" if rest else "")

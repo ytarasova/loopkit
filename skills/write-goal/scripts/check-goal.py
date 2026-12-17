@@ -21,7 +21,7 @@ Fails (exit 1) on what would break or mislead the run; warns on what a person sh
   progress    a "Tracking: https://... ETA: YYYY-MM-DD HH:MM <zone>" line above the first section: the tracking page the goal publishes at its
               first push and republishes at every push of this file
   progress    a "**Now (YYYY-MM-DD HH:MM UTC):**" line no older than the last Log entry; no stamp (Now, Log,
-              Approved by, the view, and on the levels kit a Reports line) more than 5 minutes ahead of the clock (progress.py writes them);
+              Approved by, the view, and on the reports kit a Reports line) more than 5 minutes ahead of the clock (progress.py writes them);
               "Waiting on", "In flight" and "What is left"; each In flight item ends with its time left,
               and each "What is left" row has one in its last column;
               the live view (`view`) stamped no earlier than Now; while In flight lists anything, a
@@ -197,6 +197,7 @@ def check(goal: str, master: str, prog: str, cfg: dict, evidence: str = "") -> t
     ladder = check_pr.owner_rules(master, check_pr.LADDER)  # and one started before 0.14.5 on those
     sizing = check_pr.owner_rules(master, check_pr.SIZING)  # and one started before 0.14.6 on those
     levels = check_pr.owner_rules(master, check_pr.LEVELS)  # and one started before the levels release on those
+    reports = check_pr.owner_rules(master, check_pr.REPORTS)  # and one started before report lines on those
     if master and not owner:
         warns.append('the master plan has no "Kit: <version>" line, so this goal started before kit 0.14: '
                      "the Owner read and the watch are not checked")
@@ -451,7 +452,7 @@ def check(goal: str, master: str, prog: str, cfg: dict, evidence: str = "") -> t
         # Other dates in the file (a freeze that lifts next week) are plans, not stamps, and are not checked.
         clock = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M")
         late = (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(minutes=5)).strftime("%Y-%m-%d %H:%M")
-        reported = re.findall(rf"^- {stamp_at}", section_of(psecs, "Reports"), re.M) if levels else []
+        reported = re.findall(rf"^- {stamp_at}", section_of(psecs, "Reports"), re.M) if reports else []
         stamps = [m.group(1) for m in (now_at, approved, view_at, watched) if m] + logged + reported
         fails.extend(f"progress file has a stamp ahead of the clock: {t} UTC (now {clock} UTC); stamp with progress.py"
                      for t in sorted(set(stamps)) if t > late)
