@@ -8,9 +8,10 @@ The privacy check's own speed test measures CPU time, not wall time, so it no lo
 | --- | --- |
 | `test_worst_case_lines_are_fast` times each worst-case line with `time.process_time()` instead of `time.time()`; the 5 second limit and message are unchanged. | `.github/privacy/test_check.py` |
 
-### Upgrading
+### Upgrading from 0.14.48
 
 Nothing to change. A repo with its own copy of the privacy check's tests may make the same change in its copy.
+
 ## 0.14.48
 
 A release script: the version is picked at merge time, so parallel PRs stop renumbering by hand.
