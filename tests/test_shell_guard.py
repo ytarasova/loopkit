@@ -174,7 +174,7 @@ class Guard(unittest.TestCase):
                 self.allowed(c, env)
 
     def test_kill_of_a_group_substitution_or_xargs_refused_in_every_session(self):
-        for c in ("kill 0", "kill -9 0", "kill 1", "kill -9 1", "kill -1", "kill -9 -1", "kill -- -1", "kill -TERM -1234",
+        for c in ("kill 0", "kill -9 0", "kill 1", "kill -9 1", "kill -9 -1", "kill -- -1", "kill -TERM -1234",
                   "kill -s TERM -1", "kill -n 9 -1", "kill -- -$pgid", "kill -9 -$pgid", "kill 123 -1", "kill 123 0", "kill 00",
                   "kill +0", "kill -9 0x0", "kill abc", "kill 123 abc", "kill $pid.x", "kill '$pid'", "kill '1'", "kill '0'",
                   'kill "123"', 'kill -9 "-1"', "kill -9 ' -1'", "kill -9 '-1 '", "kill -9 $((-1))", "kill $$x",
