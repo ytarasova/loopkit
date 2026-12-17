@@ -2,10 +2,14 @@
 
 ## Unreleased
 
+## 0.15.5
+
 - `loopkit page --check [<session>] [--html <file>]` also checks that the page renders: it reads `<session>.html` (or the
   named file) and fails on an inline script that does not parse (classic, JSON and module scripts, never run), on a
   missing `data-loopkit` section (`header`, `own`, `children`, now written by `loopkit page`) and on a missing HTML
   file; a page with no marks, and module scripts where no module parser is wired (the mod), are noted, not failed.
+
+## 0.15.4
 
 - `loopkit heavy <who> <command...>` runs a heavy check in one of the machine's slots (waiting while all are held,
   first come, first served in the shell script `heavy`'s queue, stale slots taken over, released however the command
