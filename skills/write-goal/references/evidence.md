@@ -70,8 +70,10 @@ that a test checks it. Disable each rule or branch the changeset adds, one at a
 time, run the tests that cover it, and end its fenced output with
 `N of M killed`. Scope it to the diff: for Python run
 `python3 <base>/scripts/mutate.py <file>... --test "<only the covering tests>" [--risk R2]`,
-which runs cosmic-ray (by `uvx`) on the lines changed versus origin/main, one
-mutant at a time (parallel workers: cosmic-ray's http distributor, later),
+which (commit first, `--test` runs without a shell) runs cosmic-ray (by `uvx`)
+on the HEAD lines changed since the merge-base with origin/main, in a
+throwaway worktree, one mutant at a time (parallel workers: cosmic-ray's http
+distributor, later),
 under the machine-wide lock and a time box (10 minutes for R1, 20 for R2;
 `--minutes` overrides), and prints the `Survivor:` lines (append why each
 stands) and `N of M killed`. Elsewhere use the repo's tool (Stryker

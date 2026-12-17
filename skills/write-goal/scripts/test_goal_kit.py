@@ -2601,21 +2601,22 @@ def mutate_test() -> None:
         subprocess.run("git add . && git commit -qm base", shell=True, cwd=repo, check=True)
         with open(os.path.join(repo, "m.py"), "w") as f:
             f.write(src.replace("x * 2", "x * 3"))
+        subprocess.run("git commit -qam change", shell=True, cwd=repo, check=True)  # the script tests HEAD
         env = dict(os.environ, HEAVY_LOCK=os.path.join(repo, "lock"), HEAVY_SLOTS="1")  # a free lock of its own, never the machine's
 
-        def mutate(test: str, *more: str) -> subprocess.CompletedProcess:
-            return subprocess.run([sys.executable, os.path.join(HERE, "mutate.py"), "m.py", "--base", "HEAD", "--test", test, *more],
+        def mutate(test: str, *more: str, base: str = "HEAD~1") -> subprocess.CompletedProcess:
+            return subprocess.run([sys.executable, os.path.join(HERE, "mutate.py"), "m.py", "--base", base, "--test", test, *more],
                                   cwd=repo, env=env, capture_output=True, text=True)
         r = mutate("python3 -c 'import m; assert m.b(2) == 6'")  # the covering test: b only
         got = cpr.KILLED.search(r.stdout)
         assert r.returncode == 0 and got and 0 < int(got[1]) <= int(got[2]), r  # some mutants of b ran, and some died
         assert not re.search(r"m\.py:[1-4] ", r.stdout), f"only the changed line 6 is mutated, not a's line 2: {r.stdout}"
+        r = mutate("PYTHONHASHSEED=0 python3 -c 'import m'")  # needs a shell, which cosmic-ray does not use: not run, never "N of N killed"
+        assert re.search(r"0 of 0 killed, [1-9]\d* not run", r.stdout) and "Not run: m.py:6 " in r.stdout, r
         r = mutate("sleep 1", "--minutes", "0.03")  # a 1.8 s box, each run 1 s: the box cuts a mutant mid-run
         assert re.search(r"killed, [1-9]\d* not run \(time box\)", r.stdout) and "Not run: m.py:6 " in r.stdout, r
-        with open(os.path.join(repo, "m.py")) as f:
-            assert f.read() == src.replace("x * 2", "x * 3"), "the repo's file is never mutated, not even by a cut run"
-        subprocess.run("git commit -qam change", shell=True, cwd=repo, check=True)
-        r = mutate("true")  # nothing changed versus HEAD now: no mutant, and it says so
+        assert subprocess.run(["git", "worktree", "list"], cwd=repo, capture_output=True, text=True).stdout.count("\n") == 1,"the detached worktree is removed after each run, cut or not"
+        r = mutate("true", base="HEAD")  # nothing changed versus HEAD: no mutant, and it says so
         assert "mutation: not-applicable" in r.stdout and not cpr.KILLED.search(r.stdout), r
 
 
