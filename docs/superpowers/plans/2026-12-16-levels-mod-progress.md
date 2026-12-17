@@ -164,11 +164,12 @@ refusal), P2, P3, then P5 after check-page.py.
    to `<path>`, under it, or under `<path>.worktrees/`; use git only when the path does not decide. Test first: a listed
    check in `<repo>.worktrees/x` refused with a fake `git` on PATH that sleeps. Keep the generic exception fail-open.
    Its own small release. Estimate: 1h. This explains the finding in item 4.
-1. P1, the shell guard (branch kit/0.14-shell-guard, worktree kit/0.14-shell-guard, from e8a3332): `hooks/level.py`
-   (env first, then the master plan's `Level:` line), `hooks/shell_guard.py` (force-push refusal in every session;
-   shell-write refusal in level sessions). Sonnet builder started 02:55 EST, hard stop 04:05 with a plain push. After
-   the restart: read its pushed head and evidence, finish what is missing (new builder), open the PR, one fresh review,
-   bump to the next free number, merge, release, signal. Estimate: 1.5h after restart.
+1. P1, the shell guard: PR #72, branch kit/0.14-shell-guard, head 0e16c53 (on e8a3332): `hooks/level.py` (20 tests),
+   `hooks/shell_guard.py` (19 tests), mutation 12 of 12, check-pr and privacy ok. Built in full before the restart.
+   After it: one fresh review (known gap to raise: `heavy <who> git push -f` is not read, as the reader skips what runs
+   under heavy), merge main in (merge commit, no force), bump to the next free number, squash-merge, release, signal.
+   The branch's first commit 45fcd14 carries the work email (pushed before the noreply rule reached the builder): on
+   the owner's list, not rewritten. Estimate: 1h after restart.
 2. P2 Linear guard (L0 exempt) and P3 code-edit and opus-dispatch guards, in parallel after P1 merges. Estimate: 1h each.
 3. P5 stale-page gate once kit-agent-levels' check-page.py is on main (call it, no second checker). Estimate: 1h.
 4. Finding to look at: main's test_heavy_guard.py errored once under load ~40 (45/45 on rerun), probably the hook's
