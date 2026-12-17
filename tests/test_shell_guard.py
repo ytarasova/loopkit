@@ -852,7 +852,8 @@ class Guard(unittest.TestCase):
                   f"curl -H \"Authorization: $K\" -d '{{\"query\":\"{{ viewer {{ id }} }}\"}}' {ln}",
                   f"curl -H 'Content-Type: application/json' -d '{{\"query\":\"query {{ viewer {{ id }} }}\"}}' {ln}",
                   f"curl -X POST -H \"Authorization: $K\" -d '{{\"query\":\"# c\\n query Q {{ viewer {{ id }} }}\"}}' {ln}",
-                  f"curl {ln} -d '{{ viewer {{ id }} }}'", f"curl {ln} -d '\\u0071uery {{ viewer {{ id }} }}'",
+                  f"curl {ln} -d '{{\"query\":\"# c\\rquery {{ viewer {{ id }} }}\"}}'",  # a CR ends a comment: a query after it reads
+                  f"curl {ln} -d '{{ viewer {{ id }} }}'",f"curl {ln} -d '\\u0071uery {{ viewer {{ id }} }}'",
                   f"curl -H \"Authorization: $K\" {ln} -d '{{\"query\":\"{{ issueSearch(query: \\\"mutation testing\\\") {{ nodes {{ id }} }} }}\"}}'",
                   f"curl {ln} -d '{{\"query\":\"{{ issues(filter: {{ title: {{ contains: \\\"mutation\\\" }} }}) {{ nodes {{ id }} }} }}\"}}'",
                   "curl https://acme.atlassian.net/wiki/rest/api/content/1", "curl -X POST https://acme.atlassian.net/wiki/rest/api/content -d x"):
