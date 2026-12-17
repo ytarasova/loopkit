@@ -8,8 +8,10 @@ evidence and a signal, and fails one missing either, with a link alone, with a l
 changes and no screenshot.
 """
 
+import contextlib
 import datetime
 import importlib.util
+import io
 import json
 import os
 import re
@@ -47,10 +49,50 @@ def fill(m: re.Match) -> str:
     return "filled"
 
 
-def run(script: str, *args: str, cwd: str) -> subprocess.CompletedProcess:
+def run_cli(script: str, *args: str, cwd: str) -> subprocess.CompletedProcess:
+    """A real process: the CLI path end to end (argv, exit code, streams, the cwd the script is started in)."""
     return subprocess.run(
         [sys.executable, os.path.join(HERE, script), *args], cwd=cwd, capture_output=True, text=True
     )
+
+
+IN_PROCESS = ("check-goal.py", "check-pr.py", "progress.py", "new-goal.py")
+_modules: dict = {}
+
+
+def run(script: str, *args: str, cwd: str, env: dict | None = None) -> subprocess.CompletedProcess:
+    """Run a kit script's main() in this process: one import per script, then per call its own argv, cwd, env
+    and streams, all restored after. Same (returncode, stdout, stderr) as run_cli. Module-level constants are
+    compiled patterns and defaults that no case changes, so the scripts are not re-imported per call."""
+    if script not in IN_PROCESS:
+        return run_cli(script, *args, cwd=cwd)
+    if HERE not in sys.path:
+        sys.path.insert(0, HERE)
+    mod = _modules.get(script) or _modules.setdefault(script, importlib.import_module(script[:-3]))
+    saved = (list(sys.argv), os.getcwd(), dict(os.environ))
+    out, err, code = io.StringIO(), io.StringIO(), 0
+    try:
+        sys.argv = [os.path.join(HERE, script), *args]
+        os.chdir(cwd)
+        os.environ.update(env or {})
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            try:
+                mod.main()
+            except SystemExit as e:  # an int is the exit code; a message is printed to stderr and is 1
+                code = e.code if isinstance(e.code, int) else 0 if e.code is None else 1
+                if isinstance(e.code, str):
+                    print(e.code, file=sys.stderr)
+    finally:
+        sys.argv = saved[0]
+        os.chdir(saved[1])
+        os.environ.clear()
+        os.environ.update(saved[2])
+        reset_git_facts()
+    return subprocess.CompletedProcess([script, *args], code, out.getvalue(), err.getvalue())
+
+
+def reset_git_facts() -> None:
+    """Part 2 hook: the git-facts cache is cleared after every in-process call."""
 
 
 FAKE_GH = r"""#!/usr/bin/env python3
@@ -526,6 +568,41 @@ def ladder_goal_test() -> None:
         assert "smallest unit" not in check(goal=stacked, master=old), check(goal=stacked, master=old)  # either needle
         assert "smallest unit" not in check(goal=goal, master=old)
         assert "smallest unit" in check(goal=bare, master=old)  # neither needle
+
+
+def cli_test() -> None:
+    """The other cases call main() in this process; these run each script as a real process: argv, exit code,
+    streams, and a start from a folder below the repo's top."""
+    with tempfile.TemporaryDirectory() as tmp:
+        repo, texts, check, tick = goal_fixture(tmp)
+        sub = f"{repo}/docs"
+        # new-goal.py: argparse refuses a missing --title with 2; a made goal prints its files and exits 0
+        r = run_cli("new-goal.py", "--slug", "x", cwd=repo)
+        assert r.returncode == 2 and "--title" in r.stderr, (r.returncode, r.stderr)
+        r = run_cli("new-goal.py", "--slug", "cli", "--title", "T", "--date", "2026-01-03", "--parent", "lead", cwd=sub)
+        assert r.returncode == 0 and os.path.exists(f"{repo}/docs/plans/2026-01-03-cli-master.md"), (r.stdout, r.stderr)
+        # check-goal.py: no slug is the usage and 1; a filled goal says ok and 0 even from a subfolder; an unfilled one fails with 1
+        r = run_cli("check-goal.py", cwd=repo)
+        assert r.returncode == 1 and r.stderr.strip(), (r.returncode, r.stderr)
+        check()
+        r = run_cli("check-goal.py", "t", cwd=sub)
+        assert r.returncode == 0 and r.stdout.strip().endswith("ok"), (r.stdout, r.stderr)
+        r = run_cli("check-goal.py", "cli", "2026-01-03", cwd=repo)
+        assert r.returncode == 1 and "FAIL:" in r.stdout, (r.stdout, r.stderr)
+        # check-pr.py: no argument is the usage and 1; a file with no evidence fails with 1
+        r = run_cli("check-pr.py", cwd=repo)
+        assert r.returncode == 1 and r.stderr.strip(), (r.returncode, r.stderr)
+        with open(f"{repo}/body.md", "w") as f:
+            f.write("nothing here\n")
+        r = run_cli("check-pr.py", f"{repo}/body.md", cwd=repo)
+        assert r.returncode == 1 and "FAIL " in r.stdout, (r.stdout, r.stderr)
+        # progress.py: a bad verb is the usage and 1; a stamp from a subfolder lands in the file and exits 0
+        r = run_cli("progress.py", "t", "bogus", cwd=repo)
+        assert r.returncode == 1 and r.stderr.strip(), (r.returncode, r.stderr)
+        r = run_cli("progress.py", "t", "2026-01-01", "log", "a cli line", cwd=sub)
+        assert r.returncode == 0, (r.stdout, r.stderr)
+        with open(f"{repo}/docs/plans/2026-01-01-t-progress.md") as f:
+            assert "a cli line" in f.read()
 
 
 def ladder_lands_test() -> None:
@@ -2410,7 +2487,7 @@ def main() -> None:
                     assert not re.search(rf"\b{re.escape(word)}\b", text, re.I), f"{name} names the kit's user ({word})"
     assurance_carry_test()
     land_stack_test()
-    for t in (copy_without_plugin_test, ladder_goal_test,ladder_lands_test, ladder_landed_test, closed_test, runs_test, opus_build_test, issue_test, file_edit_test,
+    for t in (copy_without_plugin_test, cli_test, ladder_goal_test,ladder_lands_test, ladder_landed_test, closed_test, runs_test, opus_build_test, issue_test, file_edit_test,
               goal_size_test, goal_warn_test, runner_plumbing_test, closed_markdown_test, test_run_anchor_test, opus_whole_line_test, issue_github_test,
               template_rules_test, parse_and_warning_test, estimates_test, plan_total_test, shipping_test, gate_test, levels_test, new_goal_levels_test, reports_test, close_test, page_test, page_check_test, person_words_test):
         t()
