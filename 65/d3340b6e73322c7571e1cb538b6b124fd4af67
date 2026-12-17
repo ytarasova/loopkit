@@ -1,0 +1,39 @@
+.claude-plugin/plugin.json
+  s_8ed3c9cd94088a::t_c62ac1a5d24610 3
+CHANGELOG.md
+  s_8ed3c9cd94088a::t_753febe7995c87 3-15
+README.md
+  s_8ed3c9cd94088a::t_11782e8c625298 220,230-240
+hooks/level.py
+  s_8ed3c9cd94088a::t_a0ab49ea7f539b 3-5,14-21,84-110,117-118,123,126-133,135-152,162
+skills/write-goal/scripts/config.py
+  s_8ed3c9cd94088a::t_38258086a451df 10
+tests/test_code_edit_guard.py
+  s_8ed3c9cd94088a::t_c5759a80473ab7 19
+tests/test_dispatch_guard.py
+  s_8ed3c9cd94088a::t_c2f4e0d22ef3df 17
+tests/test_level.py
+  s_8ed3c9cd94088a::t_5193e6f590eec9 18,337-456
+tests/test_linear_guard.py
+  s_8ed3c9cd94088a::t_4183e3571e89aa 18
+tests/test_page_gate.py
+  s_8ed3c9cd94088a::t_8d9a0d45f0c088 21
+tests/test_shell_guard.py
+  s_8ed3c9cd94088a::t_9e533eda3a34de 19
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "65d3340b6e73322c7571e1cb538b6b124fd4af67",
+  "prompts": {},
+  "sessions": {
+    "s_8ed3c9cd94088a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a434349741c4389fe",
+        "model": "unknown"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
