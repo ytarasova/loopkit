@@ -27,6 +27,38 @@ proof of work, go live, signal verification etc?".
 | Review and run rules: sequence steps 6 to 8 start together on one head with one fix batch (a risky path keeps correctness before quality); a second finding of one class changes the check, a third open round sends the step back to planning; a worker silent 10 minutes (no commit, no file change, no process) is replaced; a red on main is fixed first as its own PR ahead of the run's steps; a rung 1 step opens its PR to main when its sequence passes, its body its evidence file. | SKILL.md, `subagents.md` |
 | Setup publishes the tracking page and fills its link and ETA in step 2, before step 3's check; `brief.md` carries the line that starts the goal. | SKILL.md, `brief.md` |
 
+### Upgrading from 0.14.4
+
+**1. Copy these files** (`git diff --stat d88f692 HEAD -- skills .claude-plugin`, 16 files):
+- `skills/write-goal/`: `SKILL.md`, `models.md`, `subagents.md`; `scripts/` `check-goal.py`, `check-pr.py`, `config.py`, `new-goal.py`, `test_goal_kit.py`; `templates/` `brief.md`, `goal-pr.md`, `goal-production.md`, `master.md`, `progress.md`.
+- `skills/adopt/`: `CONSTITUTION.md`, `SKILL.md`.
+- `.claude-plugin/plugin.json`: only loopkit itself.
+
+A repo that keeps its own adapted copies (its goal template at `.claude/loopkit/goal.md`, its own SKILL.md limits) merges these changes into them; it does not overwrite them.
+
+**2. Your goal template must take two rule lines**, or `check-goal.py` fails "goal lost a rule". Take these sentences from `templates/goal-pr.md` (and `goal-production.md`), word for word:
+- the ladder: "the delivery ladder: each step lands as the smallest unit main can hold (its own PR to main, else a merge set, else one plan PR), as its Lands line says, only ever down, by a ruling."
+- the file-edit rule: "Files change only with the Read, Edit and Write tools, in every session and subagent (§VI.11)."
+
+`check-goal.py` looks for the words `ladder` (any case) and `Read, Edit and Write` in the goal text. Checked on a scaffolded goal with both sentences removed: on `Kit: 0.14.4` only "ladder" is missing, and a goal that still says "stacked PRs" passes, so a 0.14.4 goal is not hurt; with neither "ladder" nor "stacked PRs" it fails, so add one. `Read, Edit and Write` is not checked on 0.14.4. On `Kit: 0.14.5` both fail, and "stacked PRs" no longer stands in for "ladder". Fix: paste the two sentences into the repo's goal template (and into goals already on 0.14.5).
+
+**3. Settings (optional).** `.claude/loopkit.json` may carry `tracker`: `{"parents": {"<kind>": "<issue id>"}, "week_label": "...", "handoff": "<how a tracker write is made>", "maintenance_track": "...", "maintenance_parent": "..."}`. Every key is optional, the values are strings, any other key is refused. Only a repo that sets `tracker` needs an `Issue: ABC-12: <title>` line in each master plan (C9); a repo without it is unchanged.
+
+**4. Checks to run after copying:**
+- `python3 skills/write-goal/scripts/test_goal_kit.py` (works in a copy without `.claude-plugin`); it ends "goal kit ok".
+- `check-goal.py <slug>` on each running goal: the same verdict as before for a goal on `Kit: 0.14.4`.
+- `check-pr.py <body file>` on a recent PR body.
+- `check-pr.py <evidence file> --closed` on a merged step's evidence file.
+
+**5. What changes for a session** (a goal whose master plan says `Kit: 0.14.5` or later):
+- each plan step carries a `Lands:` line (`main`, `set <name>: <reason>` or `plan PR: <reason>`); each ticked step carries `landed:`.
+- a step closes with `Live: <sha>` and `Signal reading:` lines.
+- opus or fable only for design, review, diagnosis and orchestration steps; the orchestrating session writes no code.
+- files change only with the Read, Edit and Write tools; no load generators.
+- a product notice is at most two short sentences.
+
+A goal pinned to `Kit: 0.14.4` keeps its 0.14.4 rules until it bumps Kit.
+
 ## 0.14.4
 
 The owner's feedback on two goals running on 0.14.3 (PTL-191 "loopkit 0.14.4: every goal publishes a tracking page with
