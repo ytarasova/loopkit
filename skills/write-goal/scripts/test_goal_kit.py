@@ -1777,6 +1777,9 @@ def version_only_git_test() -> None:
                              ("logic", lambda: put(f"{sc}/config.py", 'KIT = "0.14.3"  # this kit\nx = 1\n')),
                              ("comment", lambda: put(f"{sc}/config.py", 'KIT = "0.14.4"  # that kit\n')),
                              ("since gate moved", lambda: put(f"{sc}/check-pr.py", "OLD = 1\nGATE = (0, 14, 99)  # set at merge\nSINCE = (0, 14, 3)  # since 0.14.3\n")),
+                             ("since to set", lambda: put(f"{sc}/check-pr.py", "OLD = 1\nGATE = (0, 14, 99)  # set at merge\nSINCE = (0, 14, 99)  # set at merge\n")),
+                             ("mode with a bump", lambda: (bump(), os.chmod(os.path.join(d, f"{sc}/config.py"), 0o755))),
+                             ("symlink", lambda: (os.remove(os.path.join(d, f"{sc}/config.py")), os.symlink("x", os.path.join(d, f"{sc}/config.py")))),
                              ("gate numbers differ", lambda: put(f"{sc}/check-pr.py", "OLD = 1\nGATE = (0, 14, 4)  # since 0.14.5\nSINCE = (0, 14, 2)  # since 0.14.2\n")),
                              ("indent", lambda: put(".claude-plugin/plugin.json", '{\n  "name": "k",\n    "version": "0.14.4",\n  "x": 1\n}\n'))):
             ok, files = verdict(change)
@@ -1786,12 +1789,12 @@ def version_only_git_test() -> None:
         ok, files = verdict(lambda: (put("docs/é\"x.txt", "a\n"), put("docs/tab\tx.txt", "a\n")))
         assert not ok and "docs/é\"x.txt" in files and "docs/tab\tx.txt" in files, files
         git("reset", "-q", "--hard", "HEAD~1")
-        # the release commit and its revert both pass; a revert flips set and since
+        # the release commit passes; its revert (since back to set) is code, so a rerun restates the Assurance
         ok, _ = verdict(release)
         assert ok
         git("revert", "--no-edit", "HEAD")
         (n, files), = cp.git_commits("HEAD~1", "HEAD", d)
-        assert n == 1 and cp.version_only(files), files
+        assert n == 1 and not cp.version_only(files), files
         # a merge commit is counted by its parent count
         git("checkout", "-q", "-b", "side", "HEAD~2")
         put("side.txt", "s\n")
