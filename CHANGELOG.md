@@ -2,17 +2,32 @@
 
 ## Unreleased
 
-The heavy guard: a PreToolUse hook (Bash) in the plugin, which until now was skills only. It refuses a command that starts with a line of the machine's heavy-check list (`<HEAVY_LOCK>.checks`) in that repo or its worktrees unless it runs under `heavy <who> ...`, and, in every repo, a full-history `gitleaks detect` / `gitleaks git` (no `--log-opts`, `--staged`, `--pre-commit`, `--no-git`). It treats every session and subagent alike and never reads `LOOPKIT_LEVEL`. No check or kit-version change.
+The heavy guard: a second hook in the plugin, beside the duplicate-skill guard (PreToolUse `Bash`). It refuses a command that starts with a line of the machine's heavy-check list (`<HEAVY_LOCK>.checks`) in that repo or its worktrees unless it runs under `heavy <who> ...`, and, in every repo, a full-history `gitleaks detect` / `gitleaks git` (no `--log-opts`, `--staged`, `--pre-commit`, `--no-git`). It treats every session and subagent alike and never reads `LOOPKIT_LEVEL`. No check or kit-version change.
 
 | Change | Where |
 | --- | --- |
 | The guard and its hook wiring. | `hooks/heavy_guard.py`, `hooks/hooks.json` (new) |
 | 43 tests, run by CI's `kit-tests`. | `tests/test_heavy_guard.py`, `.github/workflows/ci.yml` |
+| "Hooks" section: the heavy guard as a subsection. | `README.md` |
+
+### Upgrading
+
+Update the loopkit plugin on each machine (`/plugin update loopkit@loopkit`, then restart the session): the hook loads with it. The guard is then on for every session in a repo that the checks list names, and its gitleaks rule is on everywhere, with or without a list. Without a `.checks` file only the gitleaks rule applies. To get past a refusal, run the command as `heavy <who> <command>`.
+
+## 0.14.8
+
+Repo skills win: a hook in the plugin (until now skills only). In a repo that has its own `.claude/skills/<name>/SKILL.md`, the plugin's `loopkit:<name>` is refused, as a Skill call and as a typed `/loopkit:<name>`, and the message names the repo's own `<name>` to use. Outside such a repo nothing changes. It treats every session and subagent alike and never reads `LOOPKIT_LEVEL`. No check change.
+
+| Change | Where |
+| --- | --- |
+| The guard and its hook wiring (PreToolUse `Skill`, UserPromptSubmit). | `hooks/skill_guard.py`, `hooks/hooks.json` (new) |
+| The `repoSkillsWin` option, default on. | `.claude-plugin/plugin.json` |
+| 28 tests, run by CI's `kit-tests`. | `tests/test_skill_guard.py`, `.github/workflows/ci.yml` |
 | "Hooks" section. | `README.md` |
 
 ### Upgrading
 
-Install or enable the loopkit plugin on each machine (`/plugin install loopkit@loopkit`, then restart the session): the hook loads with it. The guard is then on for every session in a repo that the checks list names, and its gitleaks rule is on everywhere, with or without a list. Without a `.checks` file only the gitleaks rule applies. To get past a refusal, run the command as `heavy <who> <command>`.
+Update the loopkit plugin on each machine (`/plugin update loopkit@loopkit`, then restart the session): the hook loads with it, on by default. A repo that copied a loopkit skill into its own `.claude/skills/` now gets its copy; to keep running `loopkit:<name>` there, set the plugin option `repoSkillsWin` to false, or start the session with `LOOPKIT_REPO_SKILLS_WIN=0`.
 
 ## 0.14.7
 
