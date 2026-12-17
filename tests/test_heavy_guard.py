@@ -1,0 +1,275 @@
+"""Tests for hooks/heavy_guard.py, driven as Claude Code drives it: a subprocess with the hook JSON on stdin.
+Everything is synthetic: temp repos `app` (the one the list names, with a worktree) and `kit` (not named), and the list in
+tests/fixtures/heavy-checks.txt.
+
+    python3 -W error::DeprecationWarning -m unittest tests/test_heavy_guard.py
+"""
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+
+GUARD = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hooks", "heavy_guard.py")
+FIXTURE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "heavy-checks.txt")
+HOME = tempfile.mkdtemp()  # git reads no real config: a temp HOME, no global or system config
+GITENV = {**os.environ, "HOME": HOME, "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1"}
+
+
+def git(*args, cwd):
+    subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args], cwd=cwd, check=True,
+                   capture_output=True, env=GITENV)
+
+
+class Guard(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        t = os.path.realpath(cls.tmp.name)
+        cls.app, cls.kit = os.path.join(t, "app"), os.path.join(t, "kit")
+        cls.wt = os.path.join(t, "app.worktrees", "feat-x")
+        for d in (cls.app, cls.kit):
+            os.makedirs(d)
+            git("init", "-q", "-b", "main", cwd=d)
+            git("commit", "-q", "--allow-empty", "-m", "i", cwd=d)
+        git("worktree", "add", "-q", "-b", "feat-x", cls.wt, cwd=cls.app)
+        cls.lock = os.path.join(t, "lock")
+        cls.checks = cls.lock + ".checks"
+        cls.write_checks(cls.app_checks())
+
+    @classmethod
+    def app_checks(cls):
+        with open(FIXTURE, encoding="utf-8") as f:
+            return f.read().replace("[repo <tmp>]", f"[repo {cls.app}]")
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    @classmethod
+    def write_checks(cls, text):
+        with open(cls.checks, "w", encoding="utf-8") as f:
+            f.write(text)
+
+    def run_hook(self, command, cwd=None, raw=None, env=None, extra=None):
+        data = {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": cwd or self.wt, **(extra or {})}
+        e = {**GITENV, "HEAVY_LOCK": self.lock, **(env or {})}
+        for k in [k for k, v in e.items() if v is None]:
+            del e[k]
+        p = subprocess.run([sys.executable, GUARD], input=raw if raw is not None else json.dumps(data),
+                           capture_output=True, text=True, env=e, timeout=30)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        return json.loads(p.stdout) if p.stdout else None, p.stderr
+
+    def refused(self, command, cwd=None, **kw):
+        out, _ = self.run_hook(command, cwd, **kw)
+        self.assertIsNotNone(out, f"allowed: {command}")
+        h = out["hookSpecificOutput"]
+        self.assertEqual((h["hookEventName"], h["permissionDecision"]), ("PreToolUse", "deny"))
+        return h["permissionDecisionReason"]
+
+    def allowed(self, command, cwd=None, **kw):
+        out, _ = self.run_hook(command, cwd, **kw)
+        self.assertIsNone(out, f"refused: {command}")
+
+    # rule (a), the list
+    def test_pre_queue_refused_in_worktree(self):
+        why = self.refused("make pre-queue")
+        self.assertIn("make pre-queue", why)
+        self.assertIn("heavy feat-x make pre-queue", why)
+
+    def test_messages_name_no_repo(self):
+        for why in (self.refused("make pre-queue"), self.refused("gitleaks detect", cwd=self.kit)):
+            self.assertNotIn(self.tmp.name, why)
+            self.assertNotIn(" ark", why)
+
+    def test_heavy_forms_allowed(self):
+        self.allowed("heavy w make pre-queue")
+        self.allowed("/home/x/.local/bin/heavy w make pre-queue")
+        self.allowed("loopkit heavy w make pre-queue")
+
+    def test_tsc_refused_in_listed_repo_allowed_elsewhere(self):
+        self.refused("bunx tsc --noEmit")
+        self.allowed("bunx tsc --noEmit", cwd=self.kit)
+
+    def test_word_match_not_substring(self):
+        self.refused("make test")
+        self.allowed("make test-unit")
+        self.allowed("make test-file F=x")
+
+    def test_assignments_stripped(self):
+        self.refused('FOO="a b" PATH=/x:$PATH bunx tsc')
+
+    def test_wrappers_stripped(self):
+        self.refused("env -i A=1 nice -n 5 timeout 60 make lint")
+        self.refused("env -u X nice -5 timeout -k 5 60 make lint")
+
+    def test_program_found_behind_interpreter_or_path(self):
+        for c in ("node /x/node_modules/.bin/tsc -p tsconfig.json", "node /x/node_modules/.bin/depcruise src",
+                  "PATH=/a:$PATH bun x tsc", "env -u X make lint", "env -S 'make lint' ", "npx --yes tsc",
+                  "bun /x/node_modules/.bin/tsc", "/usr/bin/make lint"):
+            self.refused(c)
+            self.allowed("heavy w " + c)
+
+    def test_bun_run_matches_exactly(self):
+        self.refused("bun run lint:x")
+        self.allowed("bun run dev")
+        self.allowed("bun test x.test.ts")
+
+    def test_dollar_line_means_no_further_arguments(self):
+        self.refused("bun test")
+        self.refused("bun test --bail")
+        self.refused("bun test --timeout=5000")
+        self.allowed("bun test packages/x.test.ts")
+        self.allowed("bun test --bail packages/x.test.ts")
+        self.allowed("heavy w bun test")
+
+    def test_redirections_do_not_hide_the_command(self):
+        self.refused("bun test 2>&1 | tail -40")
+        self.refused("bun test --bail 2>/dev/null")
+        self.refused("make lint > out.txt 2>&1")
+        self.allowed("bun test packages/x.test.ts 2>&1 | tail")
+
+    def test_bun_script_without_run(self):
+        self.refused("bun lint:x")
+        self.allowed("bun install")
+        self.allowed("bun dev")
+
+    def test_quoted_text_and_heredoc_bodies_are_data(self):
+        self.allowed('echo "make lint"')
+        self.allowed('git commit -m "make lint passes"')
+        self.allowed('gh pr create --body "run make pre-queue"')
+        self.allowed("echo 'bun test'")
+        self.allowed('grep -r "tsc" .')
+        self.allowed("git commit -F - <<'EOF'\nfix: make lint is quick\nEOF")
+        self.allowed("git commit -F - <<'EOF'\nthe gitleaks detect run\nmake lint\nEOF")
+        self.allowed("cat > x.md <<'EOF'\n```\nmake pre-queue\n```\nEOF")
+        self.allowed('git commit -m "$(cat <<\'EOF\'\nnote: make lint\nEOF\n)"')
+
+    def test_command_after_a_heredoc_is_still_checked(self):
+        self.refused("cat <<'EOF' | cat\nhi\nEOF\nmake lint")
+        self.refused("cat > x.md <<'EOF' && make lint\nhi\nEOF")
+
+    def test_unparseable_fallback_reads_one_line(self):
+        self.allowed("git commit -m \"it's here\"\ngit log; echo don't\nthe gitleaks scans git history")
+        self.allowed("echo don't\ngitleaks\ndetect", cwd=self.kit)
+        self.refused("echo don't\ngitleaks detect --no-banner", cwd=self.kit)
+        self.allowed("echo don't\ngitleaks detect --staged", cwd=self.kit)
+
+    def test_command_v_is_a_lookup(self):
+        self.allowed("command -v tsc")
+        self.allowed("command -V make lint")
+        self.refused("command make lint")
+
+    def test_more_wrappers(self):
+        self.refused("nohup make lint")
+        self.refused("gtimeout 60 make lint")
+        self.refused("mise exec node@22 -- make lint")
+        self.refused("mise x -- bunx tsc")
+
+    def test_command_substitution(self):
+        self.refused('out="$(make typecheck 2>&1)"')
+        self.refused('echo "`make lint`"')
+        self.refused("echo `make lint`")
+        self.refused("echo $(make lint)")
+        self.allowed('echo "$(date)"')
+
+    def test_scripts_by_program_name(self):
+        for c in ("bash scripts/pre-queue.sh", "./scripts/pre-queue.sh", "bash ./scripts/pre-queue.sh",
+                  "sh -x scripts/pre-queue.sh"):
+            self.refused(c)
+        self.allowed("bash scripts/other.sh")
+
+    def test_subshell_cd_is_restored(self):
+        self.refused(f"(cd {self.kit} && true); bunx tsc")
+        self.allowed(f"(cd {self.kit} && bunx tsc)")
+
+    def test_line_continuation_and_comments(self):
+        self.refused("make \\\nlint")
+        self.refused("echo hi # don't\nmake lint")
+        self.allowed("echo hi # make lint")
+
+    def test_bash_c_with_cd(self):
+        self.refused("bash -lc 'cd sub && make typecheck'")
+
+    def test_cd_to_other_repo_allowed(self):
+        self.allowed(f"cd {self.kit} && bunx tsc")
+
+    def test_cd_to_listed_repo_refused_from_other(self):
+        self.refused(f"cd {self.app} && bunx tsc", cwd=self.kit)
+
+    def test_chained_and_piped(self):
+        self.refused("echo hi; make lint | tee out")
+
+    # rule (b), gitleaks
+    def test_full_history_gitleaks_refused(self):
+        self.assertIn("log-opts", self.refused("gitleaks detect", cwd=self.kit))
+        self.refused("/opt/homebrew/bin/gitleaks detect --no-banner", cwd=self.kit)
+        self.refused("gitleaks git", cwd=self.kit)
+
+    def test_branch_or_staged_gitleaks_allowed(self):
+        self.allowed("gitleaks detect --log-opts origin/main..HEAD", cwd=self.kit)
+        self.allowed("gitleaks detect --log-opts=origin/main..HEAD", cwd=self.kit)
+        self.allowed("gitleaks protect --staged", cwd=self.kit)
+        self.allowed("gitleaks detect --no-git", cwd=self.kit)
+
+    def test_unparseable_fails_open_but_gitleaks_still_refused(self):
+        self.allowed('echo "unclosed make lint')
+        self.refused('echo "x; gitleaks detect --no-banner', cwd=self.kit)
+
+    # files and input
+    def test_missing_checks_file(self):
+        env = {"HEAVY_LOCK": os.path.join(self.tmp.name, "nope")}
+        self.allowed("make pre-queue", env=env)
+        self.refused("gitleaks detect", cwd=self.kit, env=env)
+
+    def test_checks_file_not_utf8_keeps_gitleaks_rule(self):
+        with open(self.checks, "wb") as f:
+            f.write(b"[repo x]\n\xff\xfe make lint\n")
+        try:
+            self.refused("gitleaks detect", cwd=self.kit)
+            self.allowed("make lint")
+        finally:
+            self.write_checks(self.app_checks())
+
+    def test_bad_header_section_ignored(self):
+        good = f"[repo {self.app}]\nmake test\n"
+        for bad in (f"[repo {self.app}\n", "[repo ]\n", f"[repos {self.app}]\n", "[repo relative/path]\n"):
+            self.write_checks("make lint\n" + good + bad + "make lint\n")
+            try:
+                self.refused("make test")
+                self.allowed("make lint")
+            finally:
+                self.write_checks(self.app_checks())
+        self.write_checks("make lint\n")
+        try:
+            self.allowed("make lint")
+        finally:
+            self.write_checks(self.app_checks())
+
+    def test_malformed_json_fails_open(self):
+        out, err = self.run_hook("", raw="{not json")
+        self.assertIsNone(out)
+        self.assertEqual(len(err.strip().splitlines()), 1)
+
+    def test_other_tools_ignored(self):
+        out, _ = self.run_hook("", raw=json.dumps({"tool_name": "Read", "tool_input": {"command": "make lint"},
+                                                   "cwd": self.wt}))
+        self.assertIsNone(out)
+
+    # every session and subagent alike
+    def test_no_loopkit_vars_still_refused(self):
+        env = {k: None for k in ("LOOPKIT_LEVEL", "LOOPKIT_SESSION", "LOOPKIT_PARENT")}
+        self.refused("make pre-queue", env=env)
+
+    def test_level_set_still_refused(self):
+        self.refused("make pre-queue", env={"LOOPKIT_LEVEL": "L0"})
+
+    def test_subagent_call_still_refused(self):
+        self.refused("make pre-queue", extra={"agent_id": "agent-123"})
+
+
+if __name__ == "__main__":
+    unittest.main()

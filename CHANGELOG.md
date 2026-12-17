@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+The heavy guard: a PreToolUse hook (Bash) in the plugin, which until now was skills only. It refuses a command that starts with a line of the machine's heavy-check list (`<HEAVY_LOCK>.checks`) in that repo or its worktrees unless it runs under `heavy <who> ...`, and, in every repo, a full-history `gitleaks detect` / `gitleaks git` (no `--log-opts`, `--staged`, `--pre-commit`, `--no-git`). It treats every session and subagent alike and never reads `LOOPKIT_LEVEL`. No check or kit-version change.
+
+| Change | Where |
+| --- | --- |
+| The guard and its hook wiring. | `hooks/heavy_guard.py`, `hooks/hooks.json` (new) |
+| 36 tests, run by CI's `kit-tests`. | `tests/test_heavy_guard.py`, `.github/workflows/ci.yml` |
+| "Hooks" section. | `README.md` |
+
+### Upgrading
+
+Install or enable the loopkit plugin on each machine (`/plugin install loopkit@loopkit`, then restart the session): the hook loads with it. The guard is then on for every session in a repo that the checks list names, and its gitleaks rule is on everywhere, with or without a list. Without a `.checks` file only the gitleaks rule applies. To get past a refusal, run the command as `heavy <who> <command>`.
+
 ## 0.14.7
 
 The agent levels on the 0.14 kit, as skills. No check changes: goals on any Kit print what they printed under 0.14.6.

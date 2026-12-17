@@ -1,0 +1,14 @@
+# A synthetic heavy-checks list for the tests (the format is in the README, "Hooks"). The tests rewrite the header line
+# to a temp repo.
+[repo <tmp>]
+make pre-queue
+make lint
+make typecheck
+make test
+tsc
+bunx tsc
+depcruise
+bun test $
+bun run lint:x
+bash scripts/pre-queue.sh
+gitleaks detect

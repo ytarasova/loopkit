@@ -84,6 +84,39 @@ model per step (haiku, sonnet or opus), from `write-goal/models.md`.
 
 What changed in each version, and how to upgrade: [`CHANGELOG.md`](CHANGELOG.md).
 
+## Hooks
+
+The plugin ships one hook, the heavy guard (`hooks/hooks.json`, `hooks/heavy_guard.py`; Python 3.10+, stdlib only). Before
+every Bash command it refuses two things and says how to fix each:
+
+- **A heavy check run outside `heavy`.** The list is `<HEAVY_LOCK>.checks` (`HEAVY_LOCK` defaults to
+  `~/.local/state/ark-heavy.lock`), in the format of "Heavy checks": a `[repo <path>]` header, then one command prefix per
+  line, matched word by word. A command whose words start with a line of a repo's section, run in that repo or any of its
+  worktrees, is refused, also behind `FOO=1`, `env` (`-i`, `-u NAME`, `-S 'string'`), `nice`, `timeout` (`gtimeout`), `time`,
+  `nohup`, `command` (`command -v` is a lookup, never a command), `exec`, `mise exec ... --`, `bash -c '...'`, or a `cd`
+  earlier in the same command. The program word also counts by its basename, and behind `node`, `bunx`, `npx`, `bash`,
+  `bun x` and `bun <file>`: `node /x/node_modules/.bin/tsc -p a` matches a line `bunx tsc`, and `./scripts/x.sh` matches
+  `bash scripts/x.sh` (both sides are read the same way). `bun typecheck` is read as `bun run typecheck` unless `typecheck`
+  is a bun built-in. A line ending in ` $` means those words and no more
+  arguments: `bun test $` refuses `bun test` and `bun test --bail`, not `bun test path/x.test.ts` (an option's separate
+  value, `--timeout 5000`, counts as an argument, so that form is allowed). No list file: no list rules.
+- **A full-history gitleaks scan**, in every repo: `gitleaks detect` or `gitleaks git` with none of `--log-opts`,
+  `--staged`, `--pre-commit`, `--no-git`. Scan the branch: `/opt/homebrew/bin/gitleaks detect --no-banner --redact --log-opts origin/main..HEAD`.
+
+Text is never a command: a quoted argument (`git commit -m "make lint passes"`) and a heredoc body are not checked, but a
+`$( )` or backticks inside a double-quoted word are. Not caught: `sudo` and `xargs` in front of a check, a `$VAR` as the
+program, `make -C dir lint`, `bun run --filter x typecheck`, `npx -p typescript tsc`, a trailing slash (`eslint packages/`),
+and an option with a separate value after a ` $` line (`bun test --timeout 5000`).
+
+To get unblocked, run it as `heavy <who> <command>` (or `loopkit heavy <who> <command>`); a command whose first word is
+`heavy` is never checked. `who` is the worktree folder's name.
+
+The guard judges every session and subagent the same: it does not read `LOOPKIT_LEVEL`, `LOOPKIT_SESSION` or
+`LOOPKIT_PARENT`, and a subagent's call is refused like any other. It needs the loopkit plugin installed and enabled
+(`/plugin install loopkit@loopkit`); Claude Code loads `hooks/hooks.json` from an enabled plugin by itself. A command it
+cannot parse, or any error inside it, is allowed (one line on stderr), except the gitleaks rule, which also applies to
+unparseable text. Tests: `python3 -m unittest tests/test_heavy_guard.py`.
+
 ## Customizing
 
 - Per repo: edit `.claude/loopkit.json` (models, reviewer, subagent count, runner,
