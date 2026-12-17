@@ -176,13 +176,26 @@ def risk_pr_test() -> None:
             assert 'changes src/ops.sh, which matches risk_r2 "src/*.sh"' in out, out
         assert chk("Risk: R2 because x", base, r2).strip() == "ok"
         assert chk("Risk: R1 because x", base, {"risk_r2": ["src/*.py"]}).strip() == "ok"
+        # the repo's own settings file is R2 whatever risk_r2 says
+        at()
+        put(".claude/loopkit.json", "{}\n")
+        g("add", ".claude/loopkit.json")
+        g("commit", "-qm", "settings")
+        out = chk("Risk: R1 because x", base)
+        assert "changes .claude/loopkit.json, the repo's own settings: it is R2" in out, out
+        assert "the repo's own settings" not in chk("Risk: R2 because x", base)
+        g("checkout", "-q", "-f", "main")  # chk rewrites the tracked settings file: leave the branch
+        os.makedirs(f"{repo}/.claude", exist_ok=True)
         # risk_r2_diff: every line of the hunk (git diff -W), so the enclosing function counts
         at(a_py=py.replace("x = 1", "x = 2"))
         out = chk("Risk: R1 because x", base, {"risk_r2_diff": ["close_session"]})
         assert 'changes src/a.py, whose hunk holds "def close_session(s):" matching risk_r2_diff "close_session"' in out, out
         at(a_py=py.replace("y = 1", "y = 2"))
-        assert chk("Risk: R1 because x", base, {"risk_r2_diff": ["close_session"]}).count("risk_r2_diff") == 1  # the hunk header names it
+        # a change in `other` only: the -W hunk header names close_session, but the hunk's own lines do not: not R2
+        assert chk("Risk: R1 because x", base, {"risk_r2_diff": ["close_session"]}).strip() == "ok"  # the @@ header is never matched
         assert chk("Risk: R1 because x", base, {"risk_r2_diff": ["no_such_name"]}).strip() == "ok"
+        at(a_py=py.replace("x = 1", "x = 2"))  # the def line is a context line, its prefix stripped: `^` anchors
+        assert "matching risk_r2_diff" in chk("Risk: R1 because x", base, {"risk_r2_diff": ["^def close_session"]})
         at(a_py=py.replace("y = 1", "y = 2\n    DROP_TABLE(users)"))
         out = chk("Risk: R0 because x", quick, {"risk_r2_diff": ["DROP_TABLE"]})
         assert "src/a.py" in out and "DROP_TABLE(users)" in out and 'risk_r2_diff "DROP_TABLE"' in out, out
@@ -2178,6 +2191,9 @@ def main() -> None:
     templates_test()
     with tempfile.TemporaryDirectory() as repo:
         subprocess.run(["git", "init", "-q", repo], check=True)
+        for cmd in (["-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "base"],
+                    ["update-ref", "refs/remotes/origin/main", "HEAD"]):  # an R1 body now reads its diff against origin/main
+            subprocess.run(["git", "-C", repo, *cmd], check=True)
         new = ("new-goal.py", "--slug", "t", "--title", "T", "--date", "2026-01-01", "--parent", "lead")
 
         raw = run(*new, cwd=repo)

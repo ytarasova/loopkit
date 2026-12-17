@@ -3,8 +3,8 @@
     python3 check-pr.py <PR number or URL | evidence file> [--master <master plan>] [--ready] [--closed] [--base <ref>]
 
 A PR body (not a step's evidence file) carries "Risk: R0|R1|R2 because <reason>". R0 or R1 is refused when a changed
-file matches a `risk_r2` glob, or a line of a changed hunk (git diff -W: the @@ header, context and changed lines, so the
-whole enclosing function) matches a `risk_r2_diff` regex; R0 also above 50 changed lines. R0 needs no mutation result and
+file matches a `risk_r2` glob, or a line of a changed hunk (git diff -W: context and changed lines, so the
+whole enclosing function; never the @@ header, and the +/-/space prefix is stripped so `^` anchors work) matches a `risk_r2_diff` regex; R0 also above 50 changed lines. R0 needs no mutation result and
 one Review line; R1 may write "mutation: not-applicable, <why>"; R2's Review names opus or fable. The diff is HEAD against
 --base (origin/main) for a body file, or the PR's head against its base, fetched; unreadable, it fails.
 
@@ -474,8 +474,8 @@ UNQUOTE = {"a": "\a", "b": "\b", "f": "\f", "n": "\n", "r": "\r", "t": "\t", "v"
 
 
 def parse_diff(text: str) -> tuple[dict[str, int], list[tuple[str, str]]]:
-    """({path: changed lines (added plus removed)}, [(path, line)]): every line of every hunk (its @@ header, context
-    and changed lines, the +, - or space dropped), so a change carries the whole function it sits in (git diff -W)."""
+    """({path: changed lines (added plus removed)}, [(path, line)]): every context and changed line of every hunk (never
+    its @@ header; the +, - or space dropped, so `^` anchors work), so a change carries the whole function it sits in (git diff -W)."""
     counts: dict[str, int] = {}
     lines: list[tuple[str, str]] = []
     path, hunk = "", False
@@ -489,9 +489,8 @@ def parse_diff(text: str) -> tuple[dict[str, int], list[tuple[str, str]]]:
                 path = rest[2:2 + (len(rest) - 5) // 2]
             hunk = False
             counts.setdefault(path, 0)
-        elif ln.startswith("@@"):
+        elif ln.startswith("@@"):  # the header names the function BEFORE the change (-W): not matched, the enclosing def is a context line
             hunk = True
-            lines.append((path, ln))
         elif hunk and ln[:1] in ("+", "-", " "):
             counts[path] += ln[0] in "+-"
             lines.append((path, ln[1:]))
@@ -540,6 +539,8 @@ def risk_problems(level: str, diff, cfg: dict) -> list[str]:
         return [f"cannot read the diff to check {level}: {diff}"]
     counts, lines = diff
     out = [f'{level} changes {f}, which matches risk_r2 "{g}": it is R2' for f in counts for g in cfg["risk_r2"] if fnmatch.fnmatch(f, g)]
+    # built in: a PR could drop a pattern from its own config and grade itself R1
+    out += [f"{level} changes {f}, the repo's own settings: it is R2" for f in counts if f == ".claude/loopkit.json"]
     seen = set()
     for f, text in lines:
         for rx in cfg["risk_r2_diff"]:
@@ -608,8 +609,8 @@ def main() -> None:
     live = owner_rules(open(master).read(), LIVE) if step and master else True  # a goal's steps finish on its own kit's rules
     ladder = owner_rules(open(master).read(), LADDER) if step and master else True
     level, risk_fails = ("", []) if step or want_closed else risk_level(body)  # a step's evidence file and a closed step carry no Risk line
-    # The diff is read only when a rule needs it: R0's size, or R1 against the repo's R2 lists. R2 is never loosened by it.
-    if level == "R0" or (level == "R1" and (cfg["risk_r2"] or cfg["risk_r2_diff"])):
+    # The diff is read for R0 (size) and R1 (the built-in settings path and the repo's R2 lists). R2 is never loosened by it.
+    if level in ("R0", "R1"):
         risk_fails += risk_problems(level, read_diff(pr if head else None, base), cfg)
     fails = (risk_fails + problems(body, files, cfg["surfaces"], cfg["assurance"], ucs, deliverable=not step, step=owner, live=live, ladder=ladder, risk=level)
              + (stale(body, head, git_changed, cfg["plans_dir"], tuple(cfg["not_code"])) if head else [])
