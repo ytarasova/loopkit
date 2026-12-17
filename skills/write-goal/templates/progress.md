@@ -64,7 +64,7 @@ Every report this session sends its parent, one line each, newest last, written 
 `python3 <write-goal>/scripts/progress.py {{SLUG}} report <kind> [<n>] "<text>"`: kind is `blocker`, `decision`, `finish`,
 `live` or `signal`; `finish`, `live` and `signal` name the merge number `<n>`, and `live` and `signal` take
 `--none "<reason>"` in place of the text when nothing deploys or no signal exists. The line is stamped from the clock;
-sending the report to the parent is the host's message, a separate step.
+sending the report to the parent is SendMessage, a separate step.
 
 ## Rulings
 

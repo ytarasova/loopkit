@@ -63,7 +63,7 @@ at most. A step over 4h is split before the plan is accepted.
 Each step says `Estimate: 1h` (`1.5h`, `2h 30m`, `90m`) beside `Model:` and `Lands:`. A piece ships as soon as its evidence is
 in: merged, read live, ticked. Never batch finished pieces, never wait for the whole goal. In the tracker: epic = the
 top-level issue (the master plan's `Issue:` line), task = a sub-issue, subtasks = a checklist in that sub-issue, never issues
-of their own; the write goes through the chief of staff, who is handed the sub-issue with its checklist. From `Kit: 0.14.6`
+of their own; the write goes to the chief of staff with SendMessage, straight or through the L2, and the chief of staff is handed the sub-issue with its checklist. From `Kit: 0.14.6`
 `check-goal.py` fails a step with no estimate, one over 4h, a plan over 16h, and finished pieces left unshipped; it warns over 1h.
 
 ## Risk levels and run rules
@@ -73,7 +73,9 @@ Each step says `Risk: R<n> because <reason>`, and so does its PR body. From the 
 line as `Risk: R<n> because`; a reason on the next line, or a next field (`Lands: main`) in its place, is refused.
 
 `risk_r2` and `risk_r2_diff` are lists in the repo's `.claude/loopkit.json`: `risk_r2` holds fnmatch globs over the
-changed paths, `risk_r2_diff` regexes over every line of each `git diff -W` hunk. `check-pr.py` reads them to refuse
+changed paths, `risk_r2_diff` regexes over the context and changed lines of each `git diff -W` hunk (never its `@@` header; the
+`+`/`-`/space prefix is stripped, so `^def name` works). A change to `.claude/loopkit.json` is R2, built in,
+whatever `risk_r2` says (R1 with no lists skips this check when the changed file names cannot be read). `check-pr.py` reads them to refuse
 R0 and R1 on a change they match. "The full evidence" below is what **Every changeset is done only with its complete
 evidence** (in The lifecycle, below) and **Mutation, on every changeset with logic** require.
 
@@ -137,8 +139,8 @@ would accept it. Every rule below is a case of that.
 
 **Levels and reports.** A goal session is an L3 (L0 chief of staff, L1 chief of agents, L2 project orchestrator). Its
 master plan header names `Level:` and `Parent:`, the session it reports to: its L2, or the L1 in a repo with no L2. It
-reports to its parent with the host's message. Each report to the parent (blocker, decision, finish, live, signal) is one line under `## Reports` in the progress
-file, written by `progress.py report`, and sent to the parent with the host's message. The `orchestrate` skill (L2) and
+reports to its parent with SendMessage, never by typing into its pane. Each report to the parent (blocker, decision, finish, live, signal) is one line under `## Reports` in the progress
+file, written by `progress.py report`, and sent to the parent with SendMessage. The `orchestrate` skill (L2) and
 the `supervise` skill (L1) hold the level table and each level's job.
 
 **While it runs**, the rules a long run drops first; `check-goal.py` fails the
@@ -150,7 +152,7 @@ first three, and a progress file with no tracking link:
   `report <blocker|decision|finish|live|signal> [<n>] "<text>"` adds one stamped
   line to the progress file's `## Reports` (`finish`, `live` and `signal` name the
   merge `<n>`; `live` and `signal` take `--none "<reason>"` for text); the same
-  report is also sent to the parent with the host's message.
+  report is also sent to the parent with SendMessage.
 - `scripts/page.py <slug>` writes the goal's page, static HTML with no script, to
   `<plans_dir>/<date>-<slug>-page.html` (`--out <file>` elsewhere): its Level,
   Parent, `As of` the Now stamp, Now, Waiting on, In flight, What is left, Steps
@@ -175,12 +177,12 @@ first three, and a progress file with no tracking link:
   main ahead of the run's steps, at its cause (an expected result named, never
   a count raised), under the same review, fix and stall rules as any step.
 - After a compaction, re-read the goal and progress files and this lifecycle.
-- Choices about people or their data are asked at intake (§VIII.4). One
+- Choices about people or their data are asked at intake (the constitution's rule that a choice about people or their data is the owner's). One
   found later takes the option that changes least for people (their data
   goes nowhere new, nothing is deleted, nothing new is shown), as a ruling
   under Waiting on for the owner to see; work does not stop for it, but a
   shipping run does not deploy that path until the owner has seen it.
-- Look before you ask (§VI.8); never stop to ask whether to continue.
+- Look before you ask (the constitution's look-before-you-ask rule); never stop to ask whether to continue.
 - A worker silent for 10 minutes (no commit, no file change, no process) is
   replaced ([`subagents.md`](subagents.md)). Keep the machine under about 80% load; when CI runners
   back up, group work into fewer PRs. `max_parallel` is a ceiling, not a quota.
@@ -255,20 +257,20 @@ no session or subagent starts a synthetic CPU burner or load generator; a
 timing or flaky reproduction runs as one job, under the repo's heavy-check lock
 if it has one, and the pressure comes from shrinking the budget inside the test.
 
-**A flaky test is quarantined, never silently skipped.** It is quarantined the same day it is found, with an owner and an
+**A flaky test is quarantined, never skipped without a word.** It is quarantined the same day it is found, with an owner and an
 issue; it is not required to be fixed that day. `quarantine.py add <test> --owner <who> --issue <ref> [--until YYYY-MM-DD]`
 writes one line to `.claude/loopkit/quarantine.txt` (owner, issue, the day added, the last day it is skipped: 7 days on by default).
 `quarantine.py list` prints the names in force for the repo's runner to skip; `quarantine.py check` exits 1 naming every entry
 past its until day and every malformed line, so a skip ends or gets fixed. The kit's own suite skips a listed test with a
 `quarantined:` line and fails on an expired or malformed entry; `quarantine.in_force()` gives a Python runner the same.
 
-**Every changeset is done only with its complete evidence** (constitution
-§II.4 to §II.7): a task merged to its plan branch, a fix, and each PR. Nothing is ticked,
+**Every changeset is done only with its complete evidence** (the constitution's
+rules on complete evidence, a named signal, review, and UI review): a task merged to its plan branch, a fix, and each PR. Nothing is ticked,
 merged up or opened without it. Four sections, checked by
 `python3 <base>/scripts/check-pr.py <PR number | evidence file>`, so a body missing its evidence is a red
 check that `land-stack.py` will not land: `## Assurance` (every check in `assurance`, each with its command and the output it printed in a fenced block, naming the commit it ran on), `## Evidence` (a `### UC<n> <who does what>` per use case from the master plan that the changeset proves, failure cases included, taken on a running stack as its user meets it; tests are Assurance, never a use case's proof), `## Signal` and `## Review`, with `Risk: R0|R1|R2 because <reason>` above them in a PR body.
 
-**Release notes and the user guide, on every deliverable** (constitution §II.9): each PR, and the goal's whole in `evidence/goal.md`, carries `## Release notes` and `## User guide`; the guide is updated in the same change, so it never trails the code.
+**Release notes and the user guide, on every deliverable** (the constitution's release notes and user guide rule): each PR, and the goal's whole in `evidence/goal.md`, carries `## Release notes` and `## User guide`; the guide is updated in the same change, so it never trails the code.
 
 **Mutation, on every changeset with logic.** Coverage shows a line ran, not that a test checks it. Disable each rule or branch the changeset adds, one at a time, run the tests that cover it, and end its fenced output with `N of M killed`. Each survivor gets a line `Survivor: <mutant>, <why it stands>`: equivalent to the original, or the test that now kills it; "no time" is not a reason. A change with no logic (docs, config, plumbing with no branch) writes `mutation: not-applicable, <why>`.
 
@@ -307,7 +309,7 @@ Read [`references/evidence.md`](references/evidence.md) when running mutation or
    ruling the run made; and a link to each page the owner reads (the
    evidence report, the tracking page, the live view when there is one) at its current version.
 
-**The delivery ladder.** Each step lands as the smallest unit main can hold. "Each merge follows loopkit": every PR, whatever its landing, carries its evidence, its signal, its go-live (`Live:`) and its signal's reading (`Signal reading:`). A step moves down the ladder (to a bigger unit) by a ruling, never up; step 10 and At the end compare the landing it used with the plan's `Lands:`. Each PR's Success and Failure lines carry a threshold and a window (`check-pr.py` fails them without). A Failure reading rolls back first, then is fixed (§III).
+**The delivery ladder.** Each step lands as the smallest unit main can hold. "Each merge follows loopkit": every PR, whatever its landing, carries its evidence, its signal, its go-live (`Live:`) and its signal's reading (`Signal reading:`). A step moves down the ladder (to a bigger unit) by a ruling, never up; step 10 and At the end compare the landing it used with the plan's `Lands:`. Each PR's Success and Failure lines carry a threshold and a window (`check-pr.py` fails them without). A Failure reading rolls back first, then is fixed (the constitution's causes-not-symptoms rule).
 Read [`references/landing.md`](references/landing.md) before landing, merging or shipping, or writing a plan's `Lands:` line: the three landings, `land-stack.py`, the reading after the merge, and shipping in phases.
 
 ## 1. Measure the baselines first
@@ -322,7 +324,7 @@ Time each gate as well. A gate that takes more than a few minutes names the
 quick check that predicts it, which workers run after every change; the slow
 gate then runs once per join (a plan's head, the top of the stack), not per
 step. A check that flips on the same code is broken: fix it, or file it and
-link the ticket in the evidence (§VI.7); it is never counted green.
+link the ticket in the evidence (the constitution's rule that verification passes or fails); it is never counted green.
 
 A gate with no baseline cannot fail, so the run can declare it met without
 doing anything. If a baseline cannot be read yet, the plan's first step reads
@@ -450,7 +452,7 @@ By hand:
 
 | Mistake | What happens |
 | --- | --- |
-| A subagent waited on, not watched | It stalls silently for an hour, and no message wakes it. |
+| A subagent waited on, not watched | It stalls without saying so for an hour, and no message wakes it. |
 | `check-goal.py` run only when a task merges | The live view lags, the progress file outgrows a resume and evidence goes missing for hours of loop or landing, unseen. |
 | The facts go into the goal | `/goal` refuses it, or the rules get cut to make room. |
 | Status goes into the goal or the master plan | The goal drifts from the run, and a resume cannot tell facts from state. |

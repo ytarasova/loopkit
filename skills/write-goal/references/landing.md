@@ -44,7 +44,7 @@ read each signal over its window, from the source it names, and write the
 reading under the PR and in its evidence file, with the sha that went live:
 the repo's go-live source (e.g. an authenticated health endpoint whose sha is checked
 for ancestry against the merge commit; a kit's go-live is its merge commit on the release branch). A Failure reading rolls back first, then is fixed
-(§III). When the run has ended by then, schedule the reading before it ends
+(the constitution's causes-not-symptoms rule). When the run has ended by then, schedule the reading before it ends
 (the `schedule` skill: one run at the end of the longest window).
 
 **Shipping in phases**, when the Grants say ship (`ends_at: production`, or

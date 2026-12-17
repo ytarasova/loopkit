@@ -25,10 +25,28 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 TEMPLATES = os.path.join(os.path.dirname(HERE), "templates")
 
 
-def skill_text() -> str:
-    """SKILL.md plus the references/*.md it points to: where the rules a test looks for may live."""
-    root = os.path.dirname(HERE)
-    paths = [f"{root}/SKILL.md"] + sorted(glob.glob(f"{root}/references/*.md"))
+PLUGIN_MANIFEST = os.path.join(HERE, "..", "..", "..", ".claude-plugin", "plugin.json")
+IN_PLUGIN = os.path.isfile(PLUGIN_MANIFEST)  # loopkit's own repo; a host repo's copy of the kit has no manifest
+
+
+def beside(rel: str) -> str | None:
+    """A file of the skill folder beside scripts/ (SKILL.md, a split file, agents/): its path. Absent in the plugin's
+    own repo it fails; absent from a copy of scripts/ and templates/ alone it is None, with one line."""
+    path = os.path.join(HERE, "..", rel)
+    if os.path.exists(path):
+        return path
+    assert not IN_PLUGIN, f"{rel} is missing from the kit"
+    print(f"skipped: {rel} not beside scripts/")
+    return None
+
+
+def skill_text() -> str | None:
+    """SKILL.md plus the references/*.md beside it: where the rules a test looks for may live. None (one line) in a copy
+    with no SKILL.md beside scripts/."""
+    skill = beside("SKILL.md")
+    if skill is None:
+        return None
+    paths = [skill] + sorted(glob.glob(os.path.join(os.path.dirname(skill), "references", "*.md")))
     return "\n".join(open(p).read() for p in paths)
 
 
@@ -184,13 +202,36 @@ def risk_pr_test() -> None:
             assert 'changes src/ops.sh, which matches risk_r2 "src/*.sh"' in out, out
         assert chk("Risk: R2 because x", base, r2).strip() == "ok"
         assert chk("Risk: R1 because x", base, {"risk_r2": ["src/*.py"]}).strip() == "ok"
+        # the repo's own settings file is R2 whatever risk_r2 says
+        at()
+        put(".claude/loopkit.json", "{}\n")
+        g("add", ".claude/loopkit.json")
+        g("commit", "-qm", "settings")
+        out = chk("Risk: R1 because x", base)
+        assert "changes .claude/loopkit.json, the repo's own settings: it is R2" in out, out
+        assert "the repo's own settings" not in chk("Risk: R2 because x", base)
+        # renamed away from it: the old path is in the names list, so still R2; no base at all: R1 without lists is ok
+        settings_sha = g("rev-parse", "HEAD")
+        g("mv", ".claude/loopkit.json", "src/moved.json")
+        g("commit", "-qm", "move settings")
+        with open(f"{repo}/body.md", "w") as f:
+            f.write(f"Risk: R1 because x\n\n{base}")
+        out = run("check-pr.py", "body.md", "--base", settings_sha, cwd=repo).stdout
+        assert "changes .claude/loopkit.json, the repo's own settings" in out, out
+        no_base = run("check-pr.py", "body.md", "--base", "no-such-ref", cwd=repo).stdout
+        assert "cannot read the diff" not in no_base and "own settings" not in no_base, no_base
+        g("checkout", "-q", "-f", "main")  # chk rewrites the tracked settings file: leave the branch
+        os.makedirs(f"{repo}/.claude", exist_ok=True)
         # risk_r2_diff: every line of the hunk (git diff -W), so the enclosing function counts
         at(a_py=py.replace("x = 1", "x = 2"))
         out = chk("Risk: R1 because x", base, {"risk_r2_diff": ["close_session"]})
         assert 'changes src/a.py, whose hunk holds "def close_session(s):" matching risk_r2_diff "close_session"' in out, out
         at(a_py=py.replace("y = 1", "y = 2"))
-        assert chk("Risk: R1 because x", base, {"risk_r2_diff": ["close_session"]}).count("risk_r2_diff") == 1  # the hunk header names it
+        # a change in `other` only: the -W hunk header names close_session, but the hunk's own lines do not: not R2
+        assert chk("Risk: R1 because x", base, {"risk_r2_diff": ["close_session"]}).strip() == "ok"  # the @@ header is never matched
         assert chk("Risk: R1 because x", base, {"risk_r2_diff": ["no_such_name"]}).strip() == "ok"
+        at(a_py=py.replace("x = 1", "x = 2"))  # the def line is a context line, its prefix stripped: `^` anchors
+        assert "matching risk_r2_diff" in chk("Risk: R1 because x", base, {"risk_r2_diff": ["^def close_session"]})
         at(a_py=py.replace("y = 1", "y = 2\n    DROP_TABLE(users)"))
         out = chk("Risk: R0 because x", quick, {"risk_r2_diff": ["DROP_TABLE"]})
         assert "src/a.py" in out and "DROP_TABLE(users)" in out and 'risk_r2_diff "DROP_TABLE"' in out, out
@@ -1156,7 +1197,8 @@ def new_goal_levels_test() -> None:
             assert got.returncode != 0 and master == "" and "--parent" in got.stderr, (parent, got)
     # every new-goal.py example in the docs passes --parent (or --level L0), or it fails when copied
     root = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
-    docs = [os.path.join(d, f) for d, _, fs in os.walk(os.path.join(root, "skills")) for f in fs if f.endswith(".md")]
+    docs_top = os.path.join(root, "skills") if IN_PLUGIN else os.path.dirname(HERE)  # a host's other skills are not the kit's
+    docs = [os.path.join(d, f) for d, _, fs in os.walk(docs_top) for f in fs if f.endswith(".md")]
     for path in docs + [os.path.join(root, "README.md")]:
         if os.path.exists(path):
             with open(path) as f:
@@ -2011,9 +2053,10 @@ def issue_test() -> None:
         assert said in check(master=m.replace(line.group(0), ""))
         out = check(master=m.replace(line.group(0), "Issue: ABC-12: Queue parser"))  # the documented form passes C9 and the title rule
         assert said not in out and "without its title" not in out, out
-        with open(f"{TEMPLATES}/master.md") as f:
-            assert "ABC-12: <title>" in f.read()
-        assert "ABC-12: <title>" in skill_text()
+        for name, doc in (("master.md", open(f"{TEMPLATES}/master.md").read()), ("SKILL.md", skill_text())):
+            if doc is None:
+                continue
+            assert "ABC-12: <title>" in doc, name
         for bad in ("Issue: the parent", "Issue: ABC-57", "Issue: ABC-57:", "Issue: abc-57 Parent", "Issue: A-57 Parent", "Issue:ABC-57 Parent"):
             assert said in check(master=m.replace(line.group(0), bad)), bad
         for good_ in ('Issue: ABC-57 "Security work"', "Issue: ABC-57: Security work", "Issue: ABC-57 (Security work)", "Issue: K8S2-5 Upgrade"):
@@ -2064,17 +2107,21 @@ def template_rules_test() -> None:
             assert rule in text, (name, rule)
     with open(f"{TEMPLATES}/goal-production.md") as f:
         assert "reads true, before against after, from every source named" in f.read()  # the 0.14.4 wording
-    with open(f"{TEMPLATES}/goal-pr.md") as f:
-        assert "write-goal, The tracker" in f.read() and "**The tracker**" in skill_text()  # the goal points; SKILL.md holds the rule
+    text = skill_text()
+    if text:
+        with open(f"{TEMPLATES}/goal-pr.md") as f:
+            assert "write-goal, The tracker" in f.read() and "**The tracker**" in text  # the goal points; SKILL.md holds the rule
 
 
 def skill_split_test() -> None:
     """SKILL.md stays under 500 lines, each references/*.md too, and SKILL.md names every reference file."""
-    root = os.path.dirname(HERE)
-    with open(f"{root}/SKILL.md") as f:
+    path = beside("SKILL.md")
+    if path is None:
+        return
+    with open(path) as f:
         skill = f.read()
     assert skill.count("\n") < 500, "SKILL.md is over 500 lines"
-    refs = sorted(glob.glob(f"{root}/references/*.md"))
+    refs = sorted(glob.glob(os.path.join(os.path.dirname(path), "references", "*.md")))
     assert refs, "no references/*.md"
     for p in refs:
         with open(p) as f:
@@ -3164,23 +3211,30 @@ def main() -> None:
         assert "ahead of the clock: 2999-01-01 09:00 UTC" in run("check-goal.py", "t", cwd=repo).stdout
     # The walker reaches the product only through its screens: tools named one by one, none that runs code in the
     # page, reads the repo or reaches past the screens.
-    with open(os.path.join(HERE, "..", "agents", "walker.md")) as f:
-        tools = re.search(r"^tools: (.*)$", f.read(), re.M).group(1).split(", ")
-    assert not [x for x in tools if re.search(r"\*|evaluate|run_code|network|^(Read|Bash|Edit|Glob|Grep)$", x)], tools
-    assert "Write" in tools and any(x.endswith("browser_handle_dialog") for x in tools), tools
+    walker = beside("agents/walker.md")
+    if walker:
+        with open(walker) as f:
+            tools = re.search(r"^tools: (.*)$", f.read(), re.M).group(1).split(", ")
+        assert not [x for x in tools if re.search(r"\*|evaluate|run_code|network|^(Read|Bash|Edit|Glob|Grep)$", x)], tools
+        assert "Write" in tools and any(x.endswith("browser_handle_dialog") for x in tools), tools
     # The kit is public: the skills never name the people who build or run it. Their names come from git config and
     # the commit authors at test time, so they are never written into the repo, not even here.
     names = subprocess.run(["git", "config", "user.name"], capture_output=True, text=True, cwd=HERE).stdout
     names += subprocess.run(["git", "log", "--format=%an"], capture_output=True, text=True, cwd=HERE).stdout
     me = person_words(names)  # a spike's author `fixture` or a bot is no person
-    skills = os.path.dirname(os.path.dirname(HERE))
-    for root, _, files in os.walk(skills):
-        for name in files:
-            if name.endswith((".md", ".py", ".json")):
-                with open(os.path.join(root, name)) as f:
-                    text = f.read()
-                for word in (w for w in me if len(w) > 2):
-                    assert not re.search(rf"\b{re.escape(word)}\b", text, re.I), f"{name} names the kit's user ({word})"
+    # Only the kit's own files: its skill folder, and in the plugin's own repo the plugin's skills/ tree.
+    # A host repo's other skills are not the kit's, so a copy never scans them.
+    scan = [os.path.dirname(HERE)]
+    if IN_PLUGIN:
+        scan = [os.path.dirname(os.path.dirname(HERE))]  # the plugin's skills/ tree, as before; its manifests name the repo owner
+    for top in scan:
+        for root, _, files in os.walk(top):
+            for name in files:
+                if name.endswith((".md", ".py", ".json")):
+                    with open(os.path.join(root, name)) as f:
+                        text = f.read()
+                    for word in (w for w in me if len(w) > 2):
+                        assert not re.search(rf"\b{re.escape(word)}\b", text, re.I), f"{name} names the kit's user ({word})"
     for t in TESTS:
         if t.__name__ in held:
             print(f"quarantined: {t.__name__} ({held[t.__name__][0]}, until {held[t.__name__][1]})")

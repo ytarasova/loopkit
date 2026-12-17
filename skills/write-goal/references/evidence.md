@@ -1,7 +1,7 @@
 This file belongs to the "Every changeset is done only with its complete evidence", "Release notes and the user guide", "Mutation" and "Security" parts of the lifecycle section of [`SKILL.md`](../SKILL.md).
 
-**Every changeset is done only with its complete evidence** (constitution
-§II.4 to §II.7): a task merged to its plan branch, a fix, and each PR. Nothing is ticked,
+**Every changeset is done only with its complete evidence** (the constitution's
+rules on complete evidence, a named signal, review, and UI review): a task merged to its plan branch, a fix, and each PR. Nothing is ticked,
 merged up or opened without it. Four sections, checked by
 `python3 <base>/scripts/check-pr.py <PR number | evidence file>`, which CI
 also runs on every PR with the base branch's checker (adopt, step 8), so a body missing its evidence is a red
@@ -41,8 +41,8 @@ check that `land-stack.py` will not land:
   a fresh context: <result>`, `Security review: <result>`, `Constitution:
   <result>`; the self-review by a context that did not write the change.
 
-**Release notes and the user guide, on every deliverable** (constitution
-§II.9). A deliverable is what a person receives: each PR, and the goal's whole
+**Release notes and the user guide, on every deliverable** (the constitution's
+release notes and user guide rule). A deliverable is what a person receives: each PR, and the goal's whole
 in `evidence/goal.md`; a step's evidence file is a piece of one and needs
 neither. Two more sections, which `check-pr.py` checks on a PR, a body file
 and `goal.md`:
