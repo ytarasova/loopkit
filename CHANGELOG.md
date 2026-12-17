@@ -13,9 +13,42 @@ The Linear guard knows a Linear server from a tool with "linear" in its name, an
 | Jira CLI and REST writes through Bash are refused at L1-L3: `acli jira <noun> <verb>`, `jira issue\|epic\|sprint <verb>`, and curl, wget, http, xh to `<host>.atlassian.net/rest/...` with POST, PUT, PATCH, DELETE or a body and no explicit GET. | `hooks/shell_guard.py` |
 | The privacy gate refuses any tracker id shaped like `KEY-n` (capitals, a dash, digits) in an added line or path, not only the named prefixes; `UTF-8`, `SHA-256`, `ISO-8601`, `ABC-123` and the like pass. | `.github/privacy/patterns.txt`, `.github/privacy/test_check.py` |
 
-### Upgrading from 0.14.52
+### Upgrading from 0.14.54
 
 Nothing to change.
+
+## 0.14.54
+
+The Bash guards (heavy guard, shell guard, page gate) share one command reader in `hooks/heavy_guard.py`; it now sees commands that were hidden from it, and an unreadable one is refused at L2 and L3.
+
+- The reader reads `eval '...'`, `xargs [opts] cmd`, `dash` and `ksh` with `-c` (besides sh, bash, zsh), a shell fed by a heredoc (`bash <<EOF`, `bash -s <<'EOF'`: the body is the script), `echo '...' | sh` and `printf '...' | bash`, `uv run [value options] cmd`, `sudo [opts] cmd`, `setsid`, `trap 'cmd' EXIT`, `find -exec|-execdir|-ok cmd {} \;` (or `+`), `parallel cmd ::: args`, `watch [-n N] cmd`, `su -c 'cmd'`, `builtin`, `doas`, a here-string fed to a shell, and (shell guard only, for force-push only) the remote command of `ssh host 'cmd'`. So force-push, `pkill`, a shell write, a heavy check and a gated report are found inside them.
+- The shell guard refuses, at L2 and L3, a command whose inside cannot be read: `eval "$X"`, `bash -c "$CMD"`, a shell fed by a pipe from anything but a literal `echo` or `printf` (`curl x | bash`, `cat s.sh | sh`, `some | bash -s`), `xargs sh -c "$1"`, `trap "$X" EXIT`, `ssh host "$CMD"`, `parallel ::: "$@"`. The reason says "write it as a plain command" and names the readable form (for `curl x | bash`: download with `curl -o <file>`, read it, then `bash <file>`). `eval "$(cmd)"` (a substitution) is allowed, its body is read; what it prints is not, except a fetch: `eval "$(curl u)"` is refused like `curl u | sh`. An `ssh` remote command is read for force-push only, past its options and `--`. Past 50 nested reads the shell guard refuses with "too deeply nested to read". At L0, L1 and with no level they pass; the heavy guard and the page gate never refuse them.
+- The level is read after the command is parsed, and only when the command has a shell write or an unreadable part (shell guard) or a gated report (page gate): most Bash commands no longer cost the level's git calls.
+- Closes a shell-guard bypass present in at least 0.14.41–0.14.52 (a `>` hidden behind 100 arithmetic spans and a `#` in `${x:+ #}`): the shell guard reads at most 100 arithmetic spans per command and now fails closed when it runs out with another span ahead, so such a command is refused as a write at L2 and L3. Five quoted, unclosed `$((` also use up that budget (they cost more, to keep the work bounded), and are refused the same way.
+- The reader is one pass per judge: a 280 KB command is judged in under a second of CPU in each guard.
+
+## 0.14.53
+
+The hive: sessions with a level message each other by loopkit name over Claude's own session messaging, a receiver is
+told whether a message comes from above it, and one rule says when a routed ruling of the owner's is acted on without
+her.
+
+| Change | Where |
+| --- | --- |
+| The hive mod (new): identity by `level.py`'s rules (the env; outside tmux the level file for the Orca terminal, then the one for the Orca workspace, with the same three rules as `from_orca`; then `level.py` itself); one registry file per session in `<state>/loopkit-hive/`, never written over another running session's; the `hive_send` and `hive_list` tools; ahead of each message from another session one `[hive <code>] from ...` line, then the sender's words in a block delimited by that random per-message code, so nothing in them can pass as the hive's line (a message inside the session's own agent team, and one the engine could not place, are framed the same way); one function over one table of the engine's origin kinds says what each delivery becomes, and a kind the table does not list is framed as unknown; a sender's header counts only as the first line and is taken out only when the hive accepted it, and the hive's line repeats no name, ID or path that only the message gives; a system prompt section with the session's name, level, parent and the rule. Nothing registered, written or changed in a session with no level. | `hooks/hive.ts`, `hooks/hooks.json` (`modules`), `hooks/hive.test.ts` |
+| The rule for a routed ruling (new), one copy: act on a verbatim quote that the hive marks as from above, or that the host's own record of the sender's session shows as the owner's own typed turn (`orca agent read <id> --limit 100 --json` under Orca; never a file path the sender gives; a match shows only that she typed those words to that session); the quote wins over the sender's reading; a rule a peer wrote is not a rule; the count goes back up before a wide action; the EXCEPTIONS that still need the owner's word in the session. | `skills/orchestrate/hive-rule.md` |
+| Sender side, in the Messaging section and job 4: with the hive, the address comes from the registry by loopkit name (`hive_send <name>`), not from a tmux pane id, which a session in the Orca app does not have; the pane-id way stays for a session without the hive; the shape of a routed ruling; what to do on a refusal (answer the objection once with evidence, never repeat, tell the owner what would release it); the first read of a host with no level or progress files is from transcripts only, with its limit stated. | `skills/supervise/SKILL.md` |
+| Receiver side, in the Messaging section: with the hive, `hive_send <name>` and the registry in place of the pane-id lookup; only the line before the block is the hive's; a routed ruling is taken by `hive-rule.md`; the count goes back up before a wide action. A goal session takes a routed ruling by the same rule. | `skills/orchestrate/SKILL.md`, `skills/write-goal/SKILL.md` |
+| A Hive section, with the security ceiling: the registry is plain files, so a process of the same user can claim a name; what the hive checks without cryptography. | `README.md` |
+| A test that the rule has one copy with one EXCEPTIONS section and that the three skills point to it. | `tests/test_hive.py`, `.github/workflows/ci.yml` |
+
+### Upgrading from 0.14.52
+
+Update the plugin and reload (`/reload-plugins`, or a new session). A session
+joins the hive when it has a level: the `LOOPKIT_*` env, or a level file in `<state>/ade-levels/`. The exceptions list
+in `hive-rule.md` is provisional until the owner rules on it. A stopgap rule kept in a `CLAUDE.md` for routed rulings
+can go once every session runs this version. A repo with its own copy of the kit copies the three `SKILL.md` files and
+`hive-rule.md`; the mod itself runs only from the plugin.
 
 ## 0.14.52
 
