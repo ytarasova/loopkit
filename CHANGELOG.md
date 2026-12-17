@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.14.14
+
+The kit's examples use neutral issue ids. No goal check changes: goals on any Kit print what they printed under 0.14.13.
+
+| Change | Where |
+| --- | --- |
+| Example and test issue ids are `ABC-123` (and `ABC-9` where a second is needed); CHANGELOG lines that quoted ticket titles describe the change instead. The ticket pattern is unchanged. | `skills/write-goal/SKILL.md`, `templates/brief.md`, `templates/report.md`, `scripts/check-goal.py`, `scripts/test_goal_kit.py`, `CHANGELOG.md` |
+
+### Upgrading from 0.14.13
+
+Nothing to copy.
+
 ## 0.14.13
 
 The privacy gate no longer names what it guards. No goal check changes: goals on any Kit print what they printed under 0.14.12.
