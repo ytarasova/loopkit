@@ -231,3 +231,7 @@ loopkit work item (`levels-mod`, session kit-levels-mod, parent loopkit-orchestr
   review CLEAN before the rebase), #49 8095e2c (supervise rows copy kit-agent-levels' ee456eb, which will not reach
   main), step 3 kit/levels-hooks 887eb42 (no PR), slot count kit/levels-heavy-slots 039bbcd (no PR, no bump); step 7
   guard, the duplicate-skill guard and step 6 not started. State sent to the parent, who replans the 0.14.x port.
+- 2026-12-17 01:40 UTC: the parent's replan, sent to the owner: everything ships on 0.14.x; this session would build
+  0.14.7 (the heavy lock with slots, in the kit) and 0.14.9 (the mod in the 0.14 plugin) from the 0.15 work. The
+  parent removed the worktrees levels-heavy, levels-hooks, levels-loops and levels-supervise; their branches stay on
+  origin. Holding: nothing is built until the owner's answer arrives.
