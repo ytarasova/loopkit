@@ -2232,7 +2232,7 @@ def daily_report_test() -> None:
     day = datetime.date(2026, 12, 16)  # main() sets TZ to America/New_York: this day is 05:00Z to 05:00Z the next day
 
     def pr(n: int, merged: str, **kw) -> dict:
-        base = {"number": n, "title": f"t{n}", "body": "", "merged": merged, "lines": 10, "bump": False,
+        base = {"number": n, "title": f"t{n}", "body": "", "merged": merged, "lines": 10, "bump": False, "cut": False,
                 "comments": [], "first_commit": "2026-12-16T09:00:00Z", "sha": f"{n:07x}", "sha_time": merged}
         return {**base, **kw}
 
@@ -2248,6 +2248,17 @@ def daily_report_test() -> None:
                         ("a.py", ('-KIT = "1.0"',))):
         assert not dr.is_bump(ver[:1] + [patch(name, *lines)]), name
     assert not dr.is_bump(ver[:1] + [{"filename": "big.json"}])  # no patch to read: counted
+    toml = lambda name, start, *lines: {"filename": name, "patch": f"@@ -{start},9 +{start},9 @@\n" + "\n".join(lines)}
+    top = toml("Cargo.toml", 1, '-version = "0.1.0"', '+version = "0.1.1"')  # the top of the file: a known place
+    pkg = toml("pyproject.toml", 20, " [project]", ' name = "x"', '-version = "1.0.0"', '+version = "1.0.1"')  # the header shows in the hunk
+    assert dr.is_bump(ver[:1] + [top]) and dr.is_bump(ver[:1] + [pkg])
+    for lost in (toml("Cargo.toml", 20, ' name = "x"', '-version = "0.1.0"', '+version = "0.1.1"'),  # which section? count it as work
+                 toml("Cargo.toml", 20, " [dependencies]", '-version = "0.1.0"', '+version = "0.1.1"')):
+        assert not dr.is_bump(ver[:1] + [lost])
+    assert dr.is_bump([{"filename": "VERSION", "patch": "@@ -1 +1 @@\n-1.2.3\n+1.2.4"}])
+    q = "> live: 0000010\n> run: https://github.com/o/r/actions/runs/11"
+    assert dr.live_line("live: 0000010", "0000010") and not dr.live_line(q, "0000010") and dr.comment_run(q, "o/r") is None
+    assert not dr.live_line("```\nlive: 0000010\nrun: x\n```", "0000010") and dr.live_line("a\n```\nx\n```\nlive: 0000010", "0000010")
 
     url = "https://github.com/o/r/actions/runs/"
     live = lambda n, at, run=11, bot=True: [(f"live: {n:07x}\nrun: {url}{run}", at, bot)]  # the post-merge comment of PR n
@@ -2268,25 +2279,59 @@ def daily_report_test() -> None:
         pr(13, "2026-12-16T15:00:00Z", body="Ask: 2026-12-17T10:00Z\n"),  # live by tag, an ask later than live: out of the median
         pr(14, "2026-12-16T15:00:00Z"),  # its tags could not all be read
         pr(15, "2026-12-16T15:00:00Z", comments=live(15, L, run=13)),  # live, but its run was cancelled: signal not read
+        pr(16, "2026-12-16T15:00:00Z", comments=[("> live: 0000010\n> run: " + url + "11", L, True)]),  # quoted: not a line of its own
+        pr(17, "2026-12-16T15:00:00Z", cut=True, comments=live(17, L)),  # comments cut off: none counted, the PR is named
     ]
     at = datetime.datetime(2026, 12, 16, 11, 0, tzinfo=datetime.timezone.utc)
     tags = ({f"{n:07x}": at for n in (3, 12, 13)}, {14})
-    runs = {11: {"conclusion": "success", "contains": {f"{2:07x}"}}, 12: {"conclusion": "failure", "contains": {f"{8:07x}"}},
+    runs = {11: {"conclusion": "success", "contains": {f"{n:07x}" for n in (2, 16, 17)}}, 12: {"conclusion": "failure", "contains": {f"{8:07x}"}},
             13: {"conclusion": "cancelled", "contains": {f"{15:07x}"}}}  # 99 (another workflow) is not in it
     c = dr.count(prs, tags, None, day, "o/r", (runs, {12: {8: "failure"}}))
-    assert c["merged"] == [2, 3, 7, 8, 9, 10, 11, 12, 13, 14, 15] and c["left_out"] == [5, 6], c
+    assert c["merged"] == [2, 3, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17] and c["left_out"] == [5, 6] and c["cut"] == [17], c
     assert c["live"] == [2, 3, 8, 12, 13, 15] and c["unknown"] == [14] and c["bad"] == [12, 13], c
     assert c["src"] == {"ask": 1, "commit": 3} and len(c["asks"]) == 4, c
     assert c["reverts"] == [8, 9] and c["failed"] == [8] and c["read"] == [2, 8] and "flakes" not in c, c
     out = dr.table("o/r", day, c)
-    for want in ("EST (UTC-0500)", "live unknown: 1 (#14)", "4h 30m over 4 PRs (1 from an Ask line, 3 from the first commit; 4 not yet live, left out)",
-                 "ask unreadable: #12, #13", "failed signals      1: #8 (read for 2 of 11; not read: #3, #7, #9, #10, #11, #12, #13, #14, #15)"):
+    for want in ("EST (UTC-0500)", "live unknown: 1 (#14)", "4h 30m over 4 PRs (1 from an Ask line, 3 from the first commit; 6 not yet live, left out)",
+                 "ask unreadable: #12, #13", "no comment counted: #17",
+                 "failed signals      1: #8 (read for 2 of 13; not read: #3, #7, #9, #10, #11, #12, #13, #14, #15, #16, #17)"):
         assert want in out, (want, out)
     none = dr.count(prs, tags, None, day)  # no post-merge workflow yet: no comment counts, the tag still does, failed is unknown
     assert none["live"] == [3, 12, 13] and "failed signals      n/a" in dr.table("o/r", day, none)
     q = "# c\na | o | #1 | 2026-12-16 | 2026-12-30\nb | o | #2 | 2026-12-01 | 2026-12-10\nc | o | #3 | 2026-12-01 | 2026-12-20\n\n"
     assert dr.count(prs, ({}, set()), q, day)["flakes"] == (1, 2)
     assert dr.count([], ({}, set()), "", day)["asks"] == [] and "none" in dr.table("o/r", day, dr.count([], ({}, set()), "", day))
+
+    # 150 merges and 150 release tags on the default branch: the tag list is paged past 100, nothing is unknown, no compare call
+    t0 = datetime.datetime(2026, 12, 16, 6, 0, tzinfo=datetime.timezone.utc)
+    at = lambda i, lag=5: t0 + datetime.timedelta(minutes=199 - i + lag)  # commit i (0 is newest) was made, or tagged 5 minutes later
+    iso = lambda d: d.strftime("%Y-%m-%dT%H:%M:%SZ")
+    commits = [f"c{i}" for i in range(200)]
+    nodes = [{"name": f"v{i}", "target": ({"oid": f"c{i}", "committedDate": iso(at(i, 0))} if i % 2 else
+                                         {"tagger": {"date": iso(at(i))}, "target": {"oid": f"c{i}", "committedDate": iso(at(i, 0))}})}
+             for i in range(10, 160)]  # the second half annotated; newest first
+    asked = []
+
+    def page(after):
+        a = int(after or 0)
+        asked.append(a)
+        return nodes[a:a + 100], str(a + 100) if a + 100 < len(nodes) else None, None
+
+    tags, _ = dr.tag_list(page, t0 - datetime.timedelta(days=1))
+    assert len(tags) == 150 and asked == [0, 100], (len(tags), asked)
+    merges = [{"number": j, "sha": f"c{j}", "sha_time": iso(at(j, 0))} for j in range(20, 170)]
+    never = lambda name: asked.append(name) or ""
+    got, unsure = dr.settle(commits, merges, tags, never, 5)
+    assert unsure == set() and asked == [0, 100] and len(got) == 150, (unsure, asked)  # no compare call was made
+    tt = lambda p: at(p, 0 if p % 2 else 5)  # a tag's time: odd ones are lightweight (the commit's time), even ones annotated
+    assert all(got[f"c{j}"] == min(tt(p) for p in range(10, min(j, 159) + 1)) for j in range(20, 170))  # the earliest covering tag
+    # a tag off the branch (made after merge 165, before the branch's own tags reach it): one compare call, and it wins there only
+    off = tags + [(at(165, 3), "x", "zzz")]
+    got, unsure = dr.settle(commits, merges, off, lambda name: asked.append(name) or "c165", 5)
+    assert asked[-1] == "x" and unsure == set() and got["c165"] == at(165, 3) and got["c164"] == tt(159), got["c165"]
+    # out of budget: a PR the skipped tag could have made live earlier is unknown, never given the later tag's time
+    got, unsure = dr.settle(commits, merges, off, never, 0)
+    assert 165 in unsure and "c165" not in got and 100 not in unsure and got["c20"] == min(tt(p) for p in range(10, 21)), unsure
 
 
 def main() -> None:
