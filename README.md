@@ -164,7 +164,7 @@ writes none): tab-separated `who`, start (UTC ISO, when the check started), elap
 cap kill), the 1-minute load at the start (`/proc/loadavg`, or `sysctl vm.loadavg` on macOS; empty when neither answers),
 `cap-kill` or empty, and the command (tabs and newlines turned into spaces). It is one short `printf >>`, and an append
 under `PIPE_BUF` (4096 bytes on Linux, 512 on macOS) is atomic, so concurrent heavies do not interleave
-mid-line. The file only grows; trim it when you like.
+mid-line. There is no log rotation: the file only grows; trim it when you like.
 
 ## Hooks
 
