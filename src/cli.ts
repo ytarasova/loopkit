@@ -1,6 +1,8 @@
 #!/usr/bin/env bun
 import { readFileSync } from "node:fs";
 import { actorFrom, interactiveFrom } from "./adapters/actor";
+import { heavy } from "./heavy";
+import { acceptancesIn, used } from "./core/blueprint";
 import { readers } from "./adapters/checks";
 import { bunProc, bunProcConnector } from "./adapters/proc-bun";
 import { ghMerged, gitPlace, sendFrom } from "./adapters/send";
@@ -50,6 +52,19 @@ try {
     process.exit(why.length ? 1 : 0);
   }
   const proc = bunProc(process.cwd());
+  // `heavy`: a machine-wide slot for a heavy check. The repo's slot count is read from the blueprint in use (the accepted
+  // one, else the base's; none known: the working file) only when no env setting gives it.
+  if (process.argv[2] === "heavy") {
+    const repoSlots = async () => {
+      const r = registry(proc, bunProcConnector(proc));
+      // The accepted blueprint, else the base's, else the working file; each step falls to the next when it cannot be read.
+      const text = (await used(r.artifacts, acceptancesIn(r.store), r.styles).then(u => u.config?.text).catch(() => undefined))
+        ?? (await r.artifacts.config("work").then(c => c?.text).catch(() => undefined))
+        ?? readFileSync(".loopkit/blueprint.json", "utf8");
+      return (JSON.parse(text) as { heavy?: { slots?: unknown } }).heavy?.slots;   // heavy() checks it is a count
+    };
+    process.exit(await heavy(process.argv.slice(3), process.env, repoSlots));
+  }
   const tty = process.stdin.isTTY === true;
   // The name is looked up only where actorFrom would answer a person and the command adds a record: never for an
   // agent's run, never for a command that only reads (doctor among them).

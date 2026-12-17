@@ -29,3 +29,4 @@ export type { Host } from "./core/host";
 export { readers, toolConnectors } from "./adapters/checks";
 export { parseConfig, type CheckRow, type Config } from "./core/judge";
 export { agentCliModel } from "./adapters/model-agent-cli";
+export { heavyChecks, runsHeavy, type HeavyCheck } from "./adapters/heavy-checks";

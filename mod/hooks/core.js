@@ -5871,6 +5871,31 @@ function registry(proc, runner) {
     page: reportPage
   };
 }
+// src/adapters/heavy-checks.ts
+var words = (s) => s.trim().split(/\s+/).filter(Boolean);
+function heavyChecks(blueprint) {
+  const list3 = blueprint?.heavy?.checks;
+  if (!Array.isArray(list3))
+    return [];
+  return list3.flatMap((c) => {
+    const run3 = typeof c?.run === "string" ? words(c.run) : Array.isArray(c?.run) && c.run.every((w) => typeof w === "string") ? c.run : [];
+    return typeof c?.name === "string" && c.name !== "" && run3.length ? [{ name: c.name, run: run3 }] : [];
+  });
+}
+var PREFIX2 = new Set(["time", "env", "command", "exec", "nice"]);
+function runsHeavy(command2, checks) {
+  for (const part of command2.split(/&&|\|\||[;|&\n]/)) {
+    let w = words(part.replace(/^\s*[({]+\s*/, "").replace(/[)}\s]+$/, ""));
+    while (w[0] !== undefined && (PREFIX2.has(w[0]) || /^[A-Za-z_]\w*=\S*$/.test(w[0])))
+      w = w.slice(1);
+    if (w[0] === "loopkit" && w[1] === "heavy" || w[0] === "bun" && /(^|\/)cli\.ts$/.test(w[1] ?? "") && w[2] === "heavy")
+      continue;
+    const hit = checks.find((c) => c.run.every((x, i) => w[i] === x));
+    if (hit)
+      return hit.name;
+  }
+  return;
+}
 export {
   exports_words as words,
   view,
@@ -5882,6 +5907,7 @@ export {
   subjectOf,
   statusLine,
   sessionOf,
+  runsHeavy,
   runCommand,
   rowName,
   reportPage,
@@ -5903,6 +5929,7 @@ export {
   memoryStore,
   isRecord,
   hostSession,
+  heavyChecks,
   glyph,
   gitRefsStore,
   gitRefsConnector,
