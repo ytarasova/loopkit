@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+The owner's ask: the shell guard works in the sessions already running, not only in ones ade starts from now on.
+
+- `hooks/level.py`: with `LOOPKIT_LEVEL` unset and `TMUX` set, the level is read from ade's level file for the tmux
+  session (`tmux -S <socket> display-message -p -t $TMUX_PANE '#{socket_path}|#{session_name}'`, the socket must be
+  `TMUX`'s, a trailing `~term` is stripped, the name must fit loopkit's session pattern), in `$ADE_STATE/ade-levels/`
+  when `ADE_STATE` is set, else the first file found under `$XDG_STATE_HOME/ade-levels/` (when set) and
+  `~/.local/state/ade-levels/`. Order: env, ade's level file, the master plan. A tmux error or timeout (the git
+  timeout), or a missing or damaged file, is no level from that source. Every guard that reads `level.py` gets it.
+  Before this, a running session had no `LOOPKIT_*` env and no `state/` branch, so the 0.14.30 shell-write refusal was off.
+- `hooks/shell_guard.py`: `cmd 2>/dev/null|head` (a device redirect glued to a pipe, `;`, `&` or `)`) was read as a
+  write to the file `/dev/null|head`; the target now ends at the first of `;&|)`.
+
 ## 0.14.30
 
 The owner's ask: a session never force-pushes, and a level session never changes a file through the shell.

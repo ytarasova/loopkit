@@ -15,7 +15,8 @@ import unittest
 
 GUARD = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hooks", "shell_guard.py")
 HOME = tempfile.mkdtemp()
-GITENV = {**{k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "LOOPKIT_"))}, "HOME": HOME,
+FAKE_TMUX = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "fake-tmux.sh")
+GITENV = {**{k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "LOOPKIT_", "TMUX", "ADE_"))}, "HOME": HOME,
           "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1"}
 FORCE = "never force-push without Yana: push a new branch instead, or ask"
 WRITE = ("loopkit: files change through the Read, Edit and Write tools, never the shell (the owner: \"this is SOP! not a "
@@ -135,6 +136,46 @@ class Guard(unittest.TestCase):
             p = subprocess.run([sys.executable, GUARD], input=json.dumps(data), capture_output=True, text=True,
                                env=GITENV, timeout=30)
             self.assertEqual(json.loads(p.stdout)["hookSpecificOutput"]["permissionDecisionReason"], WRITE, p.stderr)
+
+    def tmux_level_env(self, d):
+        """The level comes only from ade's level file, found through a fake tmux (no LOOPKIT_* in the env)."""
+        os.makedirs(os.path.join(d, "state", "ade-levels"))
+        os.makedirs(os.path.join(d, "bin"))
+        shutil.copy(FAKE_TMUX, os.path.join(d, "bin", "tmux"))
+        os.chmod(os.path.join(d, "bin", "tmux"), 0o755)
+        with open(os.path.join(d, "state", "ade-levels", "s1"), "w", encoding="utf-8") as f:
+            f.write("LOOPKIT_LEVEL=L3\nLOOPKIT_PARENT=lead\n")
+        return {"PATH": os.path.join(d, "bin") + os.pathsep + os.environ["PATH"], "ADE_STATE": os.path.join(d, "state"),
+                "TMUX": "/synthetic/sock,1,0", "TMUX_PANE": "%1", "FAKE_TMUX_OUT": "/synthetic/sock|s1"}
+
+    def test_level_from_ades_file_refuses_a_shell_write(self):
+        with tempfile.TemporaryDirectory() as d:
+            env = self.tmux_level_env(os.path.realpath(d))
+            self.assertEqual(self.refused("sed -i 's/a/b/' x.txt", env), WRITE)
+            self.allowed("git status", env)
+
+    def test_ordinary_builder_commands_are_allowed_at_a_level_from_ade(self):
+        with tempfile.TemporaryDirectory() as d:
+            env = self.tmux_level_env(os.path.realpath(d))
+            for c in ("git commit -m \"$(cat <<'EOF'\nfix: x\n\nbody with > and git push -f text\n\n"
+                      "Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>\nEOF\n)\"",
+                      'gh pr create --base main --title "t" --body-file /tmp/x.md',
+                      "python3 skills/write-goal/scripts/test_goal_kit.py > /dev/null",
+                      "python3 tests/test_heavy.py 2>&1 | tail -5",
+                      "HEAVY_LOCK=~/.local/state/kit-heavy.lock heavy w timeout 1200 python3 skills/write-goal/scripts/test_goal_kit.py",
+                      "git log --oneline > /dev/null",
+                      "gh pr view 1 --json body --jq .body | grep -c x",
+                      "cd /tmp && git status",
+                      "TZ=America/New_York date +%H:%M",
+                      'ade send x "msg with > and | in it"'):
+                self.allowed(c, env)
+
+    def test_a_device_redirect_glued_to_a_pipe_or_separator_is_allowed(self):
+        for c in ("cat f 2>/dev/null|head -3", "ls >/dev/null|wc -l", "cat f 2>/dev/null|grep a; date",
+                  "echo x >/dev/null;echo y", "(echo x >/dev/null)", "cmd 2>/dev/null&"):
+            self.allowed(c, LEVEL)
+        self.assertEqual(self.refused("cat f >out.txt|head", LEVEL), WRITE)
+        self.assertEqual(self.refused("cat f >/dev/nullx|head", LEVEL), WRITE)
 
     def test_allowed_at_a_level(self):
         for c in ("echo x > /dev/null", "echo x >/dev/null 2>&1", "ls 2>/dev/null", "echo x 1>&2", "echo x >&2",

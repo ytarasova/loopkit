@@ -117,7 +117,7 @@ def redirects(cmd):
     text, bodies = extract(no_arith(prep(cmd)))
     bare = re.sub(r"\d*>&(?:\d+|-)", " ", unquoted(QUOTED_DEV.sub("/dev/null", text)))
     for m in re.finditer(r"(?<![<>=-])>>?(&?)\|?\s*(\S*)", bare):
-        target = m.group(2).rstrip(";&|)")
+        target = re.split(r"[;&|)]", m.group(2))[0]  # `>/dev/null|head`: the target ends at the pipe
         if m.group(1) and re.fullmatch(r"\d+|-", target):  # `>& 2`: an fd dup
             continue
         if not not_file(target) and target[:1] not in ("(", ">"):  # `>(cmd)` is a process substitution
