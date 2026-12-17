@@ -4,10 +4,11 @@
 
 The owner's ask: a level session does not write to the issue tracker itself; the L0 does.
 
-- `hooks/linear_guard.py`, a PreToolUse hook on Linear MCP tools (matcher `mcp__.*[Ll]inear.*`; Python 3.10+, stdlib
-  only). In an L1, L2 or L3 session, main thread and subagents, a call whose name holds `linear` and a write verb as one of
-  its words (`create`, `update`, `delete`, `save`, `set`, `add`, `assign`, `comment`, `archive`, `move`, `remove`) is refused
-  with where to send it (`ade send chief-of-staff "linear: ..."`). L0, no level and reads pass. Any internal error allows
+- `hooks/linear_guard.py`, a PreToolUse hook on Linear MCP tools (matcher `mcp__.*[Ll][Ii][Nn][Ee][Aa][Rr].*`; Python
+  3.10+, stdlib only). In an L1, L2 or L3 session, main thread and subagents, every Linear tool is refused unless it is a
+  read: the first word of the part after the last `__` is `get`, `list`, `search`, `whoami`, `extract`, `fetch`, `read`,
+  `find` or `query`. The refusal says where to send the change (`ade send chief-of-staff "linear: ..."`). L0 and no level
+  pass. Linear writes through Bash or another connector are not seen. Any internal error allows
   the call (one line on stderr). Tests: `tests/test_linear_guard.py`, in CI's kit-tests list.
 
 ## 0.14.30

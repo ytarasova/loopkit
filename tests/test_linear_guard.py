@@ -17,10 +17,23 @@ GUARD = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hooks", 
 HOME = tempfile.mkdtemp()
 GITENV = {**{k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "LOOPKIT_"))}, "HOME": HOME,
           "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1"}
-DENY = ("loopkit: issue-tracker writes go to the L0 first. The owner: \"tell chief-of-agents to coordinate with you on "
+DENY = ("loopkit: issue-tracker writes go to the L0 (session chief-of-staff) first. The owner: \"tell chief-of-agents to coordinate with you on "
         "linear changes!\" Send it: ade send chief-of-staff \"linear: <what, which issue, why, source link>\". "
         "Nothing was written.")
 WRITES = ("mcp__claude_ai_Linear__save_issue", "mcp__linear__create_comment")
+# Tool names of the Linear MCP server (public API names). Fixed lists: a new write verb must not slip through.
+REAL_WRITES = tuple("mcp__linear-server__" + n for n in (
+    "save_issue", "save_comment", "save_project", "save_document", "save_milestone", "save_initiative", "save_status_update",
+    "delete_comment", "delete_attachment", "create_attachment", "create_issue_label", "create_project_label",
+    "share_issue", "unshare_issue", "share_document", "unshare_document", "merge_diff", "submit_diff_review",
+    "resolve_diff_thread", "request_linear_review", "retire_issue_label", "retire_project_label",
+    "restore_issue_label", "restore_project_label", "mark_notification", "prepare_attachment_upload",
+    "prepare_file_upload"))
+REAL_READS = tuple("mcp__linear-server__" + n for n in (
+    "list_issues", "get_issue", "list_comments", "list_projects", "get_project", "list_teams", "get_team", "list_users",
+    "get_user", "list_issue_statuses", "get_issue_status", "list_issue_labels", "list_project_labels", "list_cycles",
+    "list_documents", "get_document", "search_documentation", "list_milestones", "get_milestone", "get_attachment",
+    "extract_images", "list_initiatives", "get_initiative", "list_status_updates", "get_status_update", "whoami"))
 
 
 def tearDownModule():
@@ -80,12 +93,28 @@ class Guard(unittest.TestCase):
         for tool in ("mcp__plugin_slack_slack__slack_create_todo", "mcp__jira__create_issue", "Edit", "Bash"):
             self.allowed(tool, {"LOOPKIT_LEVEL": "L3", "LOOPKIT_SESSION": "x"})
 
-    def test_camel_case_words_and_verb_substrings(self):
+    def test_every_real_write_is_refused_and_every_real_read_passes(self):
+        env = {"LOOPKIT_LEVEL": "L3", "LOOPKIT_SESSION": "x"}
+        for tool in REAL_WRITES:
+            self.refused(tool, env)
+        for tool in REAL_READS:
+            self.allowed(tool, env)
+
+    def test_only_the_part_after_the_last_double_underscore_counts(self):
         env = {"LOOPKIT_LEVEL": "L2", "LOOPKIT_SESSION": "x"}
-        self.refused("mcp__linear__issueCreate", env)
+        self.allowed("mcp__linear-create-server__list_issues", env)  # a verb in the server prefix
+        self.allowed("mcp__linear_save__get_issue", env)
+        self.refused("mcp__linear__get__delete_issue", env)  # the last part decides
+        self.refused("mcp__linear__save_list_item", env)  # only the first word counts as the verb
+        self.refused("mcp__linear__update_and_get", env)
+
+    def test_camel_case_and_odd_names(self):
+        env = {"LOOPKIT_LEVEL": "L2", "LOOPKIT_SESSION": "x"}
+        self.refused("mcp__linear__issueCreate", env)  # not a read: refused
         self.refused("mcp__LINEAR__Add-Label", env)
-        self.allowed("mcp__linear__getSettings", env)  # "settings" is not the word "set"
-        self.allowed("mcp__linear__list_comments", env)  # "comments" is not the word "comment"
+        self.allowed("mcp__LINEAR__getIssue", env)
+        self.allowed("mcp__linear__listComments", env)
+        self.refused("mcp__linear__getsettings", env)  # one word "getsettings", not a read word
 
     def test_a_master_plan_gives_the_level(self):
         with tempfile.TemporaryDirectory() as d:
@@ -99,6 +128,15 @@ class Guard(unittest.TestCase):
             with open(plan, "w", encoding="utf-8") as f:
                 f.write("# T\n\nLevel: L0. Parent: none.\n\n## Asks\n")
             self.allowed(WRITES[0], {}, cwd=d)
+
+    def test_the_matcher_hits_any_case_of_linear(self):
+        import re
+        with open(os.path.join(os.path.dirname(GUARD), "hooks.json"), encoding="utf-8") as f:
+            entries = json.load(f)["hooks"]["PreToolUse"]
+        m = next(e["matcher"] for e in entries if "linear_guard" in json.dumps(e))
+        for tool in WRITES + REAL_WRITES + ("mcp__LINEAR__x", "mcp__plugin_linear_linear__save_issue"):
+            self.assertTrue(re.fullmatch(m, tool), tool)
+        self.assertFalse(re.fullmatch(m, "Bash"))
 
     def test_bad_json_fails_open(self):
         for raw in ("not json", "", "[]", json.dumps({"tool_name": 7})):

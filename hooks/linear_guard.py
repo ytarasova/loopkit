@@ -3,8 +3,10 @@
 alike) a tracker write goes to the L0 first: it is refused (exit 0 + a deny JSON on stdout). L0, and a session with no
 level (see level.py), are untouched; so are reads (get, list, search).
 
-A tool call is a tracker write when its name holds "linear" (case ignored) and one word of the name (camelCase and
-non-alphanumerics split, lowercased) is create, update, delete, save, set, add, assign, comment, archive, move or remove.
+A Linear tool is any whose name holds "linear" (case ignored). It is a read, and passes, only when the first word of the
+part after the last `__` (camelCase and non-alphanumerics split, lowercased) is get, list, search, whoami, extract, fetch,
+read, find or query. Every other Linear tool is a write and is refused: a list of reads cannot miss a new write verb
+(share_issue, merge_diff, mark_notification, ...), and a verb in the server's prefix does not matter.
 Any internal error is allowed (exit 0, one line on stderr). Never writes a file (no .pyc either).
 """
 
@@ -19,17 +21,18 @@ import re  # noqa: E402
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from level import level  # noqa: E402
 
-VERBS = {"create", "update", "delete", "save", "set", "add", "assign", "comment", "archive", "move", "remove"}
-DENY = ("loopkit: issue-tracker writes go to the L0 first. The owner: \"tell chief-of-agents to coordinate with you on "
+READS = {"get", "list", "search", "whoami", "extract", "fetch", "read", "find", "query"}
+DENY = ("loopkit: issue-tracker writes go to the L0 (session chief-of-staff) first. The owner: \"tell chief-of-agents to coordinate with you on "
         "linear changes!\" Send it: ade send chief-of-staff \"linear: <what, which issue, why, source link>\". "
         "Nothing was written.")
 
 
 def tracker_write(tool):
-    """Whether tool is a Linear write: "linear" in the name and a write verb as one of its words."""
+    """Whether tool is a Linear write: "linear" in the name and the part after the last `__` does not start with a read word."""
     if "linear" not in tool.lower():
         return False
-    return any(w in VERBS for w in re.split(r"[^a-z0-9]+", re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", tool).lower()))
+    words = re.split(r"[^a-z0-9]+", re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", tool.rsplit("__", 1)[-1]).lower())
+    return next((w for w in words if w), "") not in READS
 
 
 def main():
