@@ -50,4 +50,4 @@ under `tracker.maintenance_parent`, on `tracker.maintenance_track`, never top
 level and never on a product or standards track. Dev-loop, local-test-versus-CI
 and delivery-wait issues go there too; one may carry a related link to the
 goal that owns the theme, never sit as a grandchild under it. A tracker
-write goes to the chief of staff with SendMessage, straight or through the L2, and the chief of staff makes it through `tracker.handoff`.
+write goes to the chief of staff with SendMessage, straight or through the L2, as `jira: <what, why, parent, owner, source>` (`linear: …` is still accepted), and the chief of staff makes it through `tracker.handoff`.
