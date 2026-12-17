@@ -243,3 +243,7 @@ loopkit work item (`levels-mod`, session kit-levels-mod, parent loopkit-orchestr
   dispatched (sonnet, branch kit/0.14.7-heavy). Merge after v0.14.6 is tagged (rebase on it), tag v0.14.7 as Latest,
   signal from a fresh clone. Care notes from the 0.14.5 session passed on (templates and checks untouched; suite with
   `-W error::DeprecationWarning`, local zone and TZ=UTC). ETA sent: ready ~23:00 EST, tagged ~23:30 EST if v0.14.6 is.
+- 2026-12-17 01:53 UTC: 0.14.7 built (2ca7e7c, sonnet): `bin/heavy` (92 lines), `bin/test_heavy.py` 19 tests OK in
+  both zones (cross-tool FIFO both ways against a fixture copy of the reference), kit suite ok, bash -n and shellcheck
+  clean, gitleaks no leaks; config.py KIT 0.14.7 (the suite pins it to plugin.json). PR #59 to release/0.14 opened,
+  review (opus) dispatched. v0.14.6 ETA 01:00 EST, so v0.14.7 about 01:30 EST.
