@@ -6,7 +6,7 @@ The optimize skill says who starts its scorer: the owner's own session, never a 
 
 | Change | Where |
 | --- | --- |
-| The scorer runs each try as a headless `claude -p`. It is started by a session with no level, the owner's own, where a headless run is the owner's choice; a session at L0 to L3 prepares the cases and reads the results, and never runs the scorer. The solver, its isolation and the command are unchanged. | `skills/optimize/SKILL.md`, `skills/optimize/contract.md` |
+| The scorer runs each try as a headless `claude -p`. Every run of it (the baseline, the loop, the landing's runs, the held-out floor) is started by a session with no level, the owner's own, where a headless run is the owner's choice; a session at L0 to L3, a goal session included, prepares the suite and reads the results, and never runs the scorer or starts the loop. The rule is stated once in the scorer section, and each step that tells an agent to act names the owner's session. The solver, its isolation and the command are unchanged. | `skills/optimize/SKILL.md`, `skills/optimize/contract.md` |
 
 ### Upgrading from 0.14.45
 

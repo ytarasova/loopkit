@@ -22,7 +22,7 @@ the evo commands) are in [`contract.md`](contract.md).
 | --- | --- |
 | The system | What gets improved: a product, an API, an MCP server, a library, a prompt set, a pipeline. |
 | A case | One task, stated the way its user would state it, the desired outcome, and checks on the result. |
-| The solver | Whoever attempts each case, often a fresh Claude given the task and only the system's public surface: a headless `claude -p` in the same harness (`contract.md`). Set at adoption, fixed for a run. The owner's own session, which has no level, starts the scorer; a session at L0 to L3 never does (The scorer). |
+| The solver | Whoever attempts each case, often a fresh Claude given the task and only the system's public surface: a headless `claude -p` in the same harness (`contract.md`). Set at adoption, fixed for a run. The owner's own session, which has no level, starts the scorer (The scorer, Who starts it). |
 | A clean start | The state a case begins from. The adopting repo defines it, and the scorer resets to it before every try. |
 | The scorer | One command: for each case, reset, run the solver, run the checks, report the score and the trace. |
 | The gates | Commands that fail an experiment whose score rose for the wrong reason. |
@@ -135,10 +135,10 @@ and every check's result. The transcript is not optional: evo finds the gap
 that cuts across cases by reading them (the solver guessed a field name five
 times; nothing lists the valid ones). Without it the loop is blind.
 
-**Who starts it.** The scorer is started by a session with no level, the owner's own session, where a headless run is
-the owner's choice. A session at L0 to L3 (`orchestrate`) prepares the cases and reads the results, and never runs the
-scorer itself: where a step below says to run it (the baseline runs, the loop), the owner's session does, and the
-level session waits for its output.
+**Who starts it.** The scorer, and so every run of it (the baseline, the loop, the landing's runs and the held-out
+floor), is started by a session with no level, the owner's own session, where a headless run is the owner's choice. A
+session at L0 to L3 (`orchestrate`), a goal session included, prepares the suite and the cases and reads the results,
+and never runs the scorer or starts the loop itself; it waits for the owner's session and reads what it leaves.
 
 **Frozen for a run:** the scorer, the cases, their checks, the code that
 runs the checks, and whatever defines the clean start. They run from the
@@ -155,8 +155,8 @@ answers for it:
 
 - each case reports its mean over the tries minus its spread across them, a
   lower bound, and the run's score is the mean of those;
-- before the loop, run the scorer on the baseline `n` times (default 3)
-  yourself and compare the lower bounds. If they differ by more than a gain
+- before the loop, the owner's session runs the scorer on the baseline `n` times (default 3)
+  and the lower bounds are compared. If they differ by more than a gain
   you would believe, raise `k` or fix the unsteady cases first;
 - a case that swings across its whole range on the baseline is fixed or set
   aside before the loop, never counted.
@@ -179,7 +179,7 @@ failure spends no solver sessions.
 - **Held-out floor (post)**, only when intake chose every experiment. The
   held-out cases, scored only here, do not fall below the lowest score they
   got across the baseline runs. When intake chose the landing, it runs once
-  there, by hand (`contract.md`).
+  there, by hand, in the owner's session (`contract.md`).
 
 ## Gaps
 
@@ -218,7 +218,7 @@ them.
    session that loads it and sends anonymous telemetry unless turned off.
    Never use it unasked, and never install it for the user or the project:
    only the run's session loads it, with `claude --plugin-dir` and
-   `EVO_TELEMETRY=0` (`contract.md`), started by the owner's own session.
+   `EVO_TELEMETRY=0` (`contract.md`), the owner's session.
    A case runs somewhere it can be thrown away;
    running one anywhere a mistake cannot be undone is a grant like any other
    (`write-goal`, constitution §VIII.2). The intake ends as a file in the
@@ -239,12 +239,13 @@ them.
      This is the first map of the gaps, before any score.
 3. **The suite**, landed by its own PR before any run: cases, any held-out
    cases, the scorer, the gates. A run then has a baseline to freeze.
-4. **The baseline**: the `n` runs above, on the training and any held-out
+4. **The baseline**: the `n` runs above (the owner's session), on the training and any held-out
    cases, the judged part read once, each case's result walked (Landing),
    the gap ledger started (Gaps), the cost of a round stated.
 5. **The loop**: evo's discover, which finds the scorer already built
-   (`contract.md`), then `/evo:optimize` with the caps. An unattended run
-   is a goal (`write-goal`): its master plan holds the caps, the
+   (`contract.md`), then `/evo:optimize` with the caps, both in the owner's session. An unattended run
+   is a goal (`write-goal`), and its session, being L3, prepares the suite and reads the results while the owner's
+   session starts the scorer and the loop: its master plan holds the caps, the
    held-out choice and the baseline, its progress file each round's best score and the gap
    ledger.
 6. **The landing**, below. A run that finds no valid gain ends with its
@@ -264,7 +265,7 @@ evo searches; loopkit lands. evo's own `/evo:ship` stops for the owner twice
 and writes its own PR body, so an unattended run does not use it. One run
 lands as one PR: the best valid experiment, cut down to the smallest diff
 that keeps its score, on a branch from the run's baseline. The winner's own
-score is the best of many noisy runs, so it flatters: score the winner again
+score is the best of many noisy runs, so it flatters: the owner's session scores the winner again
 `n` times, then the cut-down diff, and compare those. Every gate runs on the
 cut-down diff too. Its body passes `check-pr.py`, with:
 

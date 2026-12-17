@@ -51,7 +51,7 @@ One command, for example `optimize/scorer --system <path> --cases <dir> [--tries
    - Inline mode: evo's `log_task` per case and `write_result` once.
    - Either way the wire is the same: `{"score": 0.75, "tasks": {"<case>": 1.0, ...}}` at `EVO_RESULT_PATH`, and a
      `task_<id>.json` per case under `EVO_TRACES_DIR`.
-5. It runs without evo's variables too, printing the scores: the baseline runs and the gates call it that way (evo
+5. It runs without evo's variables too, printing the scores: the baseline runs and the gates call it that way, from the owner's session (evo
    gives gates the runtime env, not the `EVO_*` variables).
 6. It exits 0 when it finished, however low the score. A solver that failed a case scored zero; it did not crash the
    scorer. It exits non-zero only when it could not score, or, with `--min-score`, when the score is below it.
@@ -72,9 +72,8 @@ One command, for example `optimize/scorer --system <path> --cases <dir> [--tries
     orchestrator reads. The held-out gate uses it.
 
 The whole run stays in the host's harness, on its own sign-in: evo's workers are the host's subagents, and the
-scorer, being a shell command, runs each try with the host's headless CLI. No separate API key or SDK. The scorer is started by a
-session with no level, the owner's own session, where a headless run is the owner's choice; a session at L0 to L3 prepares
-the cases and reads the results, and never runs the scorer itself. On Claude Code:
+scorer, being a shell command, runs each try with the host's headless CLI. No separate API key or SDK. Only the owner's session
+starts it (`SKILL.md`, The scorer, Who starts it). On Claude Code:
 
 ```
 cd "$(mktemp -d)"                          # the clean start's files only: no repo, no CLAUDE.md
@@ -134,7 +133,7 @@ evo gate add root --name no_heldout_leak --phase pre --command "sh -c 'test -s \
 evo gate add root --name no_case_shaped_change --phase pre --command "<the check> --diff-from <base> --system \"{worktree}\""
 
 # Held-out floor: the held-out cases, not below the lowest of the n baseline runs on them. Registered only when
-# intake chose every experiment; when it chose the landing, the same command runs once by hand on the cut-down branch.
+# intake chose every experiment; when it chose the landing, the same command runs once by hand on the cut-down branch, in the owner's session.
 evo gate add root --name heldout_floor --command "optimize/scorer --system \"{worktree}\" --cases optimize/held-out --min-score <floor> --verdict-only"
 
 evo gate list root
@@ -155,14 +154,15 @@ evo gate check <node_id>     # runs every gate without changing the node: all mu
   change that names a case, branches on its inputs, or documents its answer fails.
 - After a new baseline (the suite grew), `<base>` and `<floor>` are stale, the landing's by-hand floor included: `evo gate remove root --name <name>` for
   `suite_unchanged`, `no_case_shaped_change` and `heldout_floor` when registered, add them again, and run `evo gate check`.
-- At the landing the same commands run by hand on the cut-down branch, with `{worktree}` replaced by its checkout.
+- At the landing the same commands run by hand, in the owner's session, on the cut-down branch, with `{worktree}` replaced by its checkout.
 
 ## The evo commands a run uses
 
 Never use evo unasked. Its Claude Code plugin hooks every prompt, tool call, stop and subagent stop of each session
 that loads it, so it is never installed for the user or the project: no `evo install claude-code` (it installs the
 plugin for every session of the user) and no `/plugin install`. Only the run's session, and the subagents it
-dispatches, load it. Under the owner's grant, on Claude Code:
+dispatches, load it. The owner's session starts the run and the loop; a session at L0 to L3 does not. Under the owner's
+grant, on Claude Code:
 
 ```bash
 uv tool install evo-hq-cli==0.8.0             # the CLI alone: it adds no hooks
