@@ -1,6 +1,12 @@
 """Check that a changeset (a PR, or a goal step's evidence file) carries its complete evidence.
 
-    python3 check-pr.py <PR number or URL | evidence file> [--master <master plan>] [--ready] [--closed]
+    python3 check-pr.py <PR number or URL | evidence file> [--master <master plan>] [--ready] [--closed] [--base <ref>]
+
+A PR body (not a step's evidence file) carries "Risk: R0|R1|R2 because <reason>". R0 or R1 is refused when a changed
+file matches a `risk_r2` glob, or a line of a changed hunk (git diff -W: the @@ header, context and changed lines, so the
+whole enclosing function) matches a `risk_r2_diff` regex; R0 also above 50 changed lines. R0 needs no mutation result and
+one Review line; R1 may write "mutation: not-applicable, <why>"; R2's Review names opus or fable. The diff is HEAD against
+--base (origin/main) for a body file, or the PR's head against its base, fetched; unreadable, it fails.
 
 --ready, on a PR, before it is marked ready or put to anyone for review: it also fails while the PR conflicts with
 its base, or a reviewer's latest review requests changes (an open finding at its head).
@@ -57,6 +63,7 @@ render them), except by the credential scan; an unclosed one fails. A PR reads i
 Settings: .claude/loopkit.json (see the write-goal skill).
 """
 
+import fnmatch
 import json
 import os
 import re
@@ -309,8 +316,10 @@ def notes_and_guide(body: str, files: list[str]) -> list[str]:
 
 def problems(body: str, files: list[str], surfaces: dict[str, list[str]], checks: list[str],
              ucs: dict[str, str] | None = None, deliverable: bool = False, step: bool = False,
-             live: bool = True, ladder: bool = True) -> list[str]:
+             live: bool = True, ladder: bool = True, risk: str = "") -> list[str]:
     out = []
+    if risk == "R0":  # R0 needs no mutation result
+        checks = [c for c in checks if c.lower() != "mutation"]
     assurance, evidence, signal, review = (section(body, s) for s in ("Assurance", "Evidence", "Signal", "Review"))
 
     fences = FENCE.findall(assurance)
@@ -376,9 +385,14 @@ def problems(body: str, files: list[str], surfaces: dict[str, list[str]], checks
                        "from where they land (navigation, legibility, coherence with the screens around it, every state, copy)")
     if not review:
         out.append('no "## Review" section: simplify, a self-review, a security review and the constitution cross-check, each with its result')
+    elif risk == "R0":  # one line with its result is enough
+        if not re.search(r"\w[^\n]*\s\w", review):
+            out.append("Review has no line with its result")
     else:
         out += [f"Review has no line for {what} with its result" for what, pat in REVIEW.items()
                 if not re.search(rf"^[^\w\n]*{pat}\b[^\w\n]*\w", review, re.M | re.I)]
+        if risk == "R2" and not re.search(r"\b(?:opus|fable)\b", review, re.I):
+            out.append("an R2 change needs a Review line naming opus or fable, the model that reviewed it")
         own = re.search(r"^[^\w\n]*self-review\w*\b[^\n]*", review, re.M | re.I)
         if own and not re.search(r"\b(?:haiku|sonnet|opus|fable)\b", own.group(0), re.I):
             out.append('the Self-review line names no model: say which ran it, in a context that did not write the change ("Self-review, by a fresh opus context: ...")')
@@ -435,10 +449,89 @@ def ready(pr: dict) -> list[str]:
     return out
 
 
+RISK = re.compile(r"^[^\w\n]*Risk[*_` ]*:[*_` ]*([^\n]*)", re.M | re.I)
+
+
+def risk_level(body: str) -> tuple[str, list[str]]:
+    """The body's `Risk: R0|R1|R2 because <reason>` line: (level, failures)."""
+    m = RISK.search(masked(uncommented(body.replace("\r\n", "\n"))))
+    if not m:
+        return "", ['no "Risk: R0|R1|R2 because <reason>" line: say how much this change can break, and why']
+    word = re.match(r"\w+", m.group(1))
+    level = word.group(0).upper() if word else ""
+    out = [] if level in ("R0", "R1", "R2") else [f"Risk level {level or m.group(1)[:20]!r} is not R0, R1 or R2"]
+    if not re.search(r"\bbecause\b[\s*_`:,-]*\w", m.group(1), re.I):
+        out.append('Risk line has no reason: "Risk: R1 because <reason>"')
+    return (level if not out else ""), out
+
+
+def parse_diff(text: str) -> tuple[dict[str, int], list[tuple[str, str]]]:
+    """({path: changed lines (added plus removed)}, [(path, line)]): every line of every hunk (its @@ header, context
+    and changed lines, the +, - or space dropped), so a change carries the whole function it sits in (git diff -W)."""
+    counts: dict[str, int] = {}
+    lines: list[tuple[str, str]] = []
+    path, hunk = "", False
+    for ln in text.split("\n"):
+        if m := re.match(r"diff --git a/.* b/(.*)$", ln):
+            path, hunk = m.group(1), False
+            counts.setdefault(path, 0)
+        elif ln.startswith("@@"):
+            hunk = True
+            lines.append((path, ln))
+        elif hunk and ln[:1] in ("+", "-", " "):
+            counts[path] += ln[0] in "+-"
+            lines.append((path, ln[1:]))
+    return counts, lines
+
+
+def read_diff(pr: dict | None = None, base: str = "origin/main"):
+    """parse_diff of the change: a PR's head against its base (both fetched here, gh pr diff has no -W), or HEAD
+    against `base`. (counts, lines), or an error string when it cannot be read."""
+    def git(*a: str) -> subprocess.CompletedProcess:
+        return subprocess.run(["git", *a], capture_output=True, text=True)
+    try:
+        if pr:
+            n, b = pr["number"], pr["baseRefName"]
+            if git("fetch", "-q", "origin", f"pull/{n}/head").returncode or git("fetch", "-q", "origin", b).returncode:
+                return f"cannot fetch PR #{n} and its base {b} from origin"
+            base, head = git("rev-parse", "FETCH_HEAD").stdout.strip(), pr["headRefOid"]
+        else:
+            head = "HEAD"
+        r = git("diff", "-W", "--no-color", "--no-ext-diff", "--no-renames", "--src-prefix=a/", "--dst-prefix=b/", f"{base}...{head}")
+    except FileNotFoundError:
+        return "git not found"
+    return parse_diff(r.stdout) if not r.returncode else f"git diff {base}...{head} failed: {r.stderr.strip()[:200]}"
+
+
+def risk_problems(level: str, diff, cfg: dict) -> list[str]:
+    """What R0 and R1 may not do: pass the repo's R2 paths or patterns, and (R0) change more than 50 lines.
+    `diff` is read_diff's answer; an unreadable one fails."""
+    if isinstance(diff, str):
+        return [f"cannot read the diff to check {level}: {diff}"]
+    counts, lines = diff
+    out = [f'{level} changes {f}, which matches risk_r2 "{g}": it is R2' for f in counts for g in cfg["risk_r2"] if fnmatch.fnmatch(f, g)]
+    seen = set()
+    for f, text in lines:
+        for rx in cfg["risk_r2_diff"]:
+            if (f, rx) not in seen and re.search(rx, text):
+                seen.add((f, rx))
+                out.append(f'{level} changes {f}, whose hunk holds "{text.strip()[:80]}" matching risk_r2_diff "{rx}": it is R2')
+    if level == "R0" and sum(counts.values()) > 50:
+        out.append(f"R0 changes {sum(counts.values())} lines (additions plus deletions); above 50 it is R1 at least")
+    return out
+
+
 def main() -> None:
     args = sys.argv[1:]
     want_ready, want_closed = "--ready" in args, "--closed" in args
     args = [a for a in args if a not in ("--ready", "--closed")]
+    base = "origin/main"
+    if "--base" in args:
+        i = args.index("--base")
+        if i + 1 >= len(args):
+            sys.exit("--base needs a ref")
+        base = args[i + 1]
+        del args[i:i + 2]
     master = ""
     if "--master" in args:
         i = args.index("--master")
@@ -458,7 +551,7 @@ def main() -> None:
             sys.exit("--ready needs a PR number or URL: a file has no conflicts or reviews")
         body, files = open(arg).read(), []
     elif re.fullmatch(r"\d+|https://\S+/pull/\d+", arg):
-        fields = "body,files,headRefOid" + (",mergeable,reviewDecision,reviews" if want_ready else "")
+        fields = "body,files,headRefOid,number,baseRefName" + (",mergeable,reviewDecision,reviews" if want_ready else "")
         try:
             r = subprocess.run(["gh", "pr", "view", arg, "--json", fields], capture_output=True, text=True)
         except FileNotFoundError:
@@ -483,7 +576,11 @@ def main() -> None:
     owner = step and (owner_rules(open(master).read()) if master else True)
     live = owner_rules(open(master).read(), LIVE) if step and master else True  # a goal's steps finish on its own kit's rules
     ladder = owner_rules(open(master).read(), LADDER) if step and master else True
-    fails = (problems(body, files, cfg["surfaces"], cfg["assurance"], ucs, deliverable=not step, step=owner, live=live, ladder=ladder)
+    level, risk_fails = ("", []) if step or want_closed else risk_level(body)  # a step's evidence file and a closed step carry no Risk line
+    # The diff is read only when a rule needs it: R0's size, or R1 against the repo's R2 lists. R2 is never loosened by it.
+    if level == "R0" or (level == "R1" and (cfg["risk_r2"] or cfg["risk_r2_diff"])):
+        risk_fails += risk_problems(level, read_diff(pr if head else None, base), cfg)
+    fails = (risk_fails + problems(body, files, cfg["surfaces"], cfg["assurance"], ucs, deliverable=not step, step=owner, live=live, ladder=ladder, risk=level)
              + (stale(body, head, git_changed, cfg["plans_dir"], tuple(cfg["not_code"])) if head else [])
              + (ready(pr) if want_ready else []))
     if want_closed:

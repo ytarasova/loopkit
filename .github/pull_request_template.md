@@ -1,5 +1,7 @@
 <!-- What changed and why, for the person who reads it first. Every section below is checked by check-pr.py. -->
 
+Risk: R0|R1|R2 because <reason>
+
 ## Assurance
 
 <!-- Each check in the repo's assurance list, run on this PR's head commit: name the commit, then the command and what
