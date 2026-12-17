@@ -75,6 +75,13 @@ class ModelWarn(unittest.TestCase):
         self.warned("SessionStart", source="clear", transcript_path=self.transcript("claude-fable-5-2", pad=500_000))  # first line cut
         self.quiet("SessionStart", source="clear", transcript_path=self.tmp.name)  # a directory
 
+    def test_a_model_that_is_not_a_string_is_skipped(self):
+        fable = self.transcript("claude-fable-5-2", 42, ["x"], {"a": 1}, "")  # the last real, string model is the session's
+        self.assertIn("claude-fable-5-2", self.warned("SessionStart", source="clear", transcript_path=fable))
+        for bad in ({"a": 1}, ["x"], 42, True):  # a bad `model` field falls back to the transcript instead of ending the check
+            self.assertIn("claude-fable-5-2", self.warned("SessionStart", source="resume", model=bad, transcript_path=fable))
+        self.quiet("SessionStart", source="resume", model={"a": 1})
+
     def test_unknown_model_is_quiet(self):
         self.quiet("SessionStart", source="startup")
         self.quiet("SessionStart", source="clear", transcript_path="/nonexistent")

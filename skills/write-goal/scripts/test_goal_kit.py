@@ -3188,8 +3188,11 @@ def main() -> None:
         assert "step names no model" not in check(master=m.replace("Model: sonnet, a specified function.", "Model: haiku, a rename."))
         assert "names no orchestrator" in check(master=re.sub(r"Orchestrator: [^\n]*", "Orchestrator: someone", m))
         fable = re.sub(r"Orchestrator: \S+", "Orchestrator: Fable 5.2,", m)
-        assert "names no orchestrator" in check(master=fable), check(master=fable)  # fable is no orchestrator the kit accepts
-        assert "names no orchestrator" in check(master=fable, goal=texts["goal"].replace("Opus 5.5", "Fable 5.2"))
+        assert "only Opus 5.5 is accepted" in check(master=fable), check(master=fable)  # fable is no orchestrator the kit accepts
+        assert "only Opus 5.5 is accepted" in check(master=fable, goal=texts["goal"].replace("Opus 5.5", "Fable 5.2"))
+        old = re.sub(r"Orchestrator: \S+ [\d.]+", "Orchestrator: Opus 4.6", m)
+        assert "only Opus 5.5 is accepted" in check(master=old, goal=texts["goal"].replace("Opus 5.5", "Opus 4.6")), "another Opus is no orchestrator"
+        assert "only Opus 5.5 is accepted" not in check(), "Opus 5.5 passes"
         assert "each subagent runs on the model" in check(goal=texts["goal"].replace("the model its step names", "a model"))
         assert "UC1 is proven by no plan step" in check(master=m.replace("Proves UC1.", "Does not cover UC1."))
         ui = m.replace("| UC1 | filled | filled |", "| UC1 | filled | ui |")

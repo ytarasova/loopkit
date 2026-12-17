@@ -25,7 +25,11 @@ from dispatch_guard import ALLOWED, session_model  # noqa: E402
 def warning(data):
     """The warning text for the session's model, or None when it is allowed or unknown."""
     event = data.get("hook_event_name")
-    model = data.get("to_model") if event == "PostModelSwitch" else data.get("model") or session_model(data.get("transcript_path"))
+    if event == "PostModelSwitch":
+        model = data.get("to_model")
+    else:  # a `model` that is not a string is no model: fall back to the transcript
+        model = data.get("model")
+        model = model if isinstance(model, str) and model.strip() else session_model(data.get("transcript_path"))
     if not isinstance(model, str) or not model.strip() or ALLOWED.fullmatch(model.strip()):
         return None
     return (f"WARNING: this session runs on {model.strip()}, which is not on the owner's list. The owner allows opus, sonnet and "

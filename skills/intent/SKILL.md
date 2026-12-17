@@ -73,7 +73,7 @@ directory. `intent_dir` comes from `.claude/loopkit.json` (default
 section ends with the riskiest assumption: the one thing that, if false, makes
 the outcome not worth building, and what would show it false. Fill "How it should run" from `../write-goal/models.md` and
 say it in chat as one line: "This is best handled by Opus 5.5, because ..."
-(or Opus 5.5). Show the draft,
+Show the draft,
 ask for corrections, then mark it accepted with the originator's name and the
 date. Point to the file when done; do not recap it in chat.
 

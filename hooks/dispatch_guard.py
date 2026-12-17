@@ -10,7 +10,7 @@ model, it refuses (exit 0 + a deny JSON on stdout):
   2. an effective model that is not opus, sonnet or haiku: "the owner allows opus, sonnet and haiku only; name one of them";
   3. a dispatch on opus without a `tool_input.description` that starts with review, design, diagnose, research, audit or
      verify (first word, case-insensitive, leading punctuation stripped). The prompt is never read.
-  effective model  the first of: `CLAUDE_CODE_SUBAGENT_MODEL` when `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1` ;
+  effective model  the first of: `CLAUDE_CODE_SUBAGENT_MODEL` when `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` on (1, true, yes or on, any case);
                    `tool_input.model`; the agent definition's frontmatter `model:` (not `inherit`), read by FILE name
                    (`<type>.md`, not the frontmatter `name:`) from the first file found of `<repo>/.claude/agents/`,
                    `~/.claude/agents/`, and for `plugin:name` the newest `~/.claude/plugins/cache/*/<plugin>/*/agents/<name>.md`;
@@ -35,7 +35,7 @@ import subprocess  # noqa: E402
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from level import GIT_SECONDS, level  # noqa: E402
 
-MODEL = r"(?:opus|sonnet|haiku|claude-(?:opus|sonnet|haiku)-[\w.-]+)(?:\[\w+\])?"  # an alias, or a full id (dated too)
+MODEL = r"(?:opus|sonnet|haiku|claude-(?:opus|sonnet|haiku)-\d[\w.-]*)(?:\[\w+\])?"  # an alias, or a full id (dated too)
 ALLOWED = re.compile(MODEL, re.I)
 OPUS = re.compile(r"(?:claude-)?opus\b", re.I)
 TAIL, CAP = 200_000, 4_000_000
@@ -65,7 +65,7 @@ def session_model(path):
                 m = d["message"].get("model") if d.get("type") == "assistant" else None
             except (ValueError, AttributeError, KeyError, TypeError):
                 continue
-            if m and not m.startswith("<"):  # `<synthetic>` is no model
+            if isinstance(m, str) and m and not m.startswith("<"):  # `<synthetic>` is no model; neither is a non-string
                 return m
         if size >= min(total, CAP):
             return None
@@ -120,7 +120,7 @@ def effective(data, kind, cwd):
     model = data["tool_input"].get("model")
     env = os.environ.get("CLAUDE_CODE_SUBAGENT_MODEL", "")
     pin = pinned(kind, cwd)
-    if os.environ.get("CLAUDE_CODE_SUBAGENT_MODEL_FORCE") == "1" and env.lower() not in ("", "inherit"):
+    if os.environ.get("CLAUDE_CODE_SUBAGENT_MODEL_FORCE", "").lower() in ("1", "true", "yes", "on") and env.lower() not in ("", "inherit"):
         return env
     if model and isinstance(model, str):  # any other value counts as none
         return model

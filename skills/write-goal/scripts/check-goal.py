@@ -345,9 +345,11 @@ def check(goal: str, master: str, prog: str, cfg: dict, evidence: str = "") -> t
             if not ids:
                 fails.append(f"{ask} maps to no use case and was not dropped by {cfg['owner']} on a date: every ask is built and proven, or dropped by name")
             fails.extend(f"{ask} names {uc}, which the Use cases table does not define" for uc in ids if uc not in cases)
-        orch = re.search(r"^Orchestrator:\s*(Opus\s+[\d.]+)", secs.get("Models", ""), re.M)
+        orch = re.search(r"^Orchestrator:\s*(\S+\s+[\d.]+)", secs.get("Models", ""), re.M)
         if "Models" in secs and not orch:
             fails.append('master plan "## Models" names no orchestrator ("Orchestrator: Opus 5.5", and why)')
+        elif orch and re.sub(r"\s+", " ", orch.group(1)).lower() != "opus 5.5":
+            fails.append(f'master plan\'s orchestrator is "{orch.group(1)}": only Opus 5.5 is accepted')
         elif orch and goal and orch.group(1) not in goal:
             fails.append(f"master plan's orchestrator is {orch.group(1)} but the goal does not name it; rescaffold with --orchestrator")
         for head, body in plans.items():
