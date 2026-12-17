@@ -1,18 +1,30 @@
 # Changelog
 
-## 0.14.11
+## 0.14.12
 
-The privacy gate no longer names what it guards. No goal check changes: goals on any Kit print what they printed under 0.14.10.
+The privacy gate no longer names what it guards. No goal check changes: goals on any Kit print what they printed under 0.14.11.
 
 | Change | Where |
 | --- | --- |
 | The pattern file keeps each named word (a company, an internal repo, an issue prefix, a person) only as a SHA-256 hash with a label. The checker hashes each added line's words, their letters-only prefixes, short dash-joined runs and the letter runs inside them, so a word glued to other letters is still refused; an issue prefix counts only with digits after it. Home-path rules stay plain. A line or path over 20,000 characters fails as too long to check, and the job stops after 10 minutes. | `.github/privacy/`, `.github/workflows/privacy.yml`, README |
 
-### Upgrading from 0.14.10
+### Upgrading from 0.14.11
 
 Nothing to copy for goals. A repo that copied the gate copies `.github/privacy/check.py` and writes its own named words into `patterns.txt` as hashes: `python3 -c 'import hashlib,sys;print(hashlib.sha256(sys.argv[1].lower().encode()).hexdigest())' <word>`.
 
-(Write no named word in plain text anywhere.)
+## 0.14.11
+
+The heavy guard: a second hook in the plugin, beside the duplicate-skill guard (PreToolUse `Bash`). It refuses a command that starts with a line of the machine's heavy-check list (`<HEAVY_LOCK>.checks`) in that repo or its worktrees unless it runs under `heavy <who> ...`, and, in every repo, a full-history `gitleaks detect` / `gitleaks git` (no `--log-opts`, `--staged`, `--pre-commit`, `--no-git`). It treats every session and subagent alike and never reads `LOOPKIT_LEVEL`. No goal check changes: goals on any Kit print what they printed under 0.14.7.
+
+| Change | Where |
+| --- | --- |
+| The guard and its hook wiring. | `hooks/heavy_guard.py`, `hooks/hooks.json` (Bash entry added) |
+| 45 tests, run by CI's `kit-tests`. | `tests/test_heavy_guard.py`, `.github/workflows/ci.yml` |
+| "Hooks" section: the heavy guard as a subsection. | `README.md` |
+
+### Upgrading from 0.14.10
+
+Update the loopkit plugin on each machine (`/plugin update loopkit@loopkit`, then restart the session): the hook loads with it. The guard is then on for every session in a repo that the checks list names, and its gitleaks rule is on everywhere, with or without a list. Without a `.checks` file only the gitleaks rule applies. To get past a refusal, run the command as `heavy <who> <command>`.
 
 ## 0.14.10
 
