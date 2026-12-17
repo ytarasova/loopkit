@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.14.67
 
 A copy of the kit vendored at any depth (for example under a vendor/ folder) runs its copy test.
 
@@ -8,7 +8,7 @@ A copy of the kit vendored at any depth (for example under a vendor/ folder) run
 | --- | --- |
 | The copy test copies the kit's own folder and imports from its `scripts`, so it no longer assumes the folder is named `write-goal` and sits one level under the copied folder. | `skills/write-goal/scripts/test_goal_kit.py` |
 
-### Upgrading from <prev>
+### Upgrading from 0.14.66
 
 Nothing to change. A repo with its own copy of the kit copies test_goal_kit.py again.
 ## 0.14.66
