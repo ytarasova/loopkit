@@ -54,6 +54,7 @@ things:
 | `ban_em_dash` | Fail any goal file with an em-dash. |
 | `lessons` | The repo's lessons file (default `.claude/loopkit/lessons.md`). `check-goal.py` treats it as a kit file, so a lesson left only on a run's branch fails. |
 | `not_code` | Regexes on changed paths that never make a PR's assurance stale (default: Markdown). Narrow it where Markdown runs: prompts, agent definitions, skills. |
+| `test_commands` | Regexes on a command line: test runners of this repo, added to the built-in ones (`make test`, `pytest`, `bun test` and the like) so a use case shown only by their output is refused as evidence. Default none, e.g. `["make test-db\\b", "make scenarios\\b"]`. A pattern matches anywhere in a command, so bound it: `make test-db` alone would also match `make test-dbx`. |
 | `tracker` | Only for a repo with an issue tracker: `{"parents": {"<kind>": "<issue id>"}, "week_label": "<label>", "handoff": "<how a tracker write is made>", "maintenance_track": "<the track for the repo's own tooling and process>", "maintenance_parent": "<the parent issue it goes under>"}`. With it, each master plan names the parent issue it tracks (`Issue: <ID> <title>`), and the brief carries the parents by kind (constitution §VII.8). Leave the key out when there is no tracker. |
 
 Changing a model or the subagent count later is an edit to

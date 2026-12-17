@@ -2040,6 +2040,38 @@ def runner_plumbing_test() -> None:
         assert any("only by test-runner output" in x for x in cpr.problems(only, [], {}, ["tests", "lint"], {"UC1": "service"})), c
 
 
+def test_commands_setting_test() -> None:
+    """`test_commands` adds a repo's own test runners to the built-in ones; empty by default, and a chain with a live program stays live."""
+    def shown(cmd: str) -> str:
+        return GOOD.replace("$ curl -s /export\n200 a,b", f"$ {cmd}\n3 passed")
+    with tempfile.TemporaryDirectory() as tmp:
+        subprocess.run(["git", "init", "-q", tmp], check=True)
+        os.makedirs(f"{tmp}/.claude")
+
+        def check(cmd: str, **settings) -> str:
+            with open(f"{tmp}/.claude/loopkit.json", "w") as f:
+                json.dump({"assurance": ["tests", "lint"], **settings}, f)
+            with open(f"{tmp}/body.md", "w") as f:
+                f.write(shown(cmd))
+            r = run("check-pr.py", "body.md", cwd=tmp)
+            return r.stdout + r.stderr
+        extra = {"test_commands": ["make test-db", "make scenarios"]}
+        assert "only by test-runner output" not in check("make test-db"), "off by default"
+        for cmd in ("make test-db", "make scenarios", "cd api && make test-db", "make test-db | tee out.log"):
+            assert "UC1 is proven only by test-runner output" in check(cmd, **extra), cmd
+        assert "only by test-runner output" in check("pytest -q", **extra)  # the built-ins stay
+        assert "only by test-runner output" not in check("make test-db && curl -s /export", **extra)  # C5: a live program in the chain
+        assert "only by test-runner output" not in check("make seed", **extra)
+        bounded = {"test_commands": ["make test-db\\b"]}  # a pattern matches anywhere: bound it to leave make test-dbx out
+        assert "UC1 is proven only by test-runner output" in check("make test-db", **bounded)
+        assert "only by test-runner output" not in check("make test-dbx", **bounded)
+        for cfg, want in (({"test_commands": "make x"}, "test_commands must be a list"), ({"test_commands": ["ok", 1]}, "test_commands must be a list"),
+                          ({"test_commands": ["ok", "("]}, "test_commands has '(', which is not a regex")):
+            out = check("make test-db", **cfg)
+            assert want in out and "Traceback" not in out, (cfg, out)
+        assert check("make test-db", test_commands=["ok", 1]).count("test_commands") == 1  # reported once
+
+
 def closed_markdown_test() -> None:
     """C4: bold, backticks and letter case around the Live and Signal reading lines still close a step."""
     cpr = importlib.import_module("check-pr")
@@ -2860,7 +2892,7 @@ def main() -> None:
     assurance_carry_test()
     land_stack_test()
     for t in (risk_pr_test, copy_without_plugin_test, cli_test, git_facts_test, git_fact_reset_test, ladder_goal_test,ladder_lands_test, ladder_landed_test, closed_test, runs_test, opus_build_test, issue_test, file_edit_test,
-              goal_size_test, goal_warn_test, runner_plumbing_test, closed_markdown_test, test_run_anchor_test, opus_whole_line_test, issue_github_test,
+              goal_size_test, goal_warn_test, runner_plumbing_test, test_commands_setting_test, closed_markdown_test, test_run_anchor_test, opus_whole_line_test, issue_github_test,
               template_rules_test, parse_and_warning_test, estimates_test, plan_total_test, shipping_test, gate_test, levels_test, new_goal_levels_test, reports_test, close_test, plan_eta_test, lands_1a_test, risk_test, step_model_1a_test, step_block_1a_test, page_test, page_check_test, person_words_test):
         t()
     print("goal kit ok")
