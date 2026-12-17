@@ -14,7 +14,7 @@ it, then CONSTITUTION.md and CLAUDE.md.
 - The tracker, when the repo has one (`tracker` in `.claude/loopkit.json`): the goal tracks the master plan's `Issue:`;
   issues you file are sub-issues of a named parent, never top level: {{FILL: the parents by kind from `tracker.parents`, e.g. security: ABC-57, or "none"}};
   follow-ups go into the plan first; issues worked this week carry {{FILL: `tracker.week_label`}}; work on the repo's own tooling and
-  process goes under {{FILL: `tracker.maintenance_parent`}} on {{FILL: `tracker.maintenance_track`}}, never top level, and so do dev-loop, local-test-versus-CI and delivery-wait issues (each may carry a related link to the goal that owns the theme, never sit under it); a tracker write goes through {{FILL: `tracker.handoff`}}.
+  process goes under {{FILL: `tracker.maintenance_parent`}} on {{FILL: `tracker.maintenance_track`}}, never top level, and so do dev-loop, local-test-versus-CI and delivery-wait issues (each may carry a related link to the goal that owns the theme, never sit under it); a tracker write goes to your parent (your L2, or the L1 in a repo with no L2), never straight to the chief of staff; {{FILL: `tracker.handoff`}} is how the chief of staff makes it.
 - Proof that it works: every use case shown on a running stack, as its user meets it: the curl request and the
   response it got, the CLI command and its console output, UI screenshots at an https URL. Tests are Assurance, never
   a use case's proof; `check-pr.py` refuses a use case proven only by test-runner output.
@@ -22,7 +22,7 @@ it, then CONSTITUTION.md and CLAUDE.md.
 - Files: you and every subagent you start change files only with the Read, Edit and Write tools; no `sed -i`, no python or node
   file writes, no heredocs, `>` or `>>` or `tee` into files. Bash runs programs only; a program's own output file (a test
   report, a build artifact) is fine. Put this rule in every subagent prompt.
-- Messages: agents message with SendMessage only, never by typing into a pane. A subagent reports in its final report and
+- Messages: agents message with ListAgents and SendMessage only, never by typing into a pane. A subagent reports in its final report and
   messages no other session.
 - Load: neither you nor a subagent starts a synthetic CPU burner or load generator. A timing or flaky reproduction runs as
   one job, under the repo's heavy-check lock if it has one; the pressure comes from shrinking the budget inside the test.

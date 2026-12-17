@@ -100,7 +100,8 @@ done, the worktree is yours to remove (job 6).
    fable. Nudge the L3 whose file lags.
 9. A write to the issue tracker (a new issue, a state, a label, an assignee, a parent, a date, a comment) goes to L1
    first (your L3s hand theirs to you), with what, which issue, why and its source; it reaches L0 from there, which checks
-   it against the tracker's rules and makes it or says why not. Reading needs no hand-off. A small follow-up from a goal goes into that goal's plan, not onto the board.
+   it against the tracker's rules and makes it or says why not. Reading needs no hand-off.
+   A small follow-up from a goal goes into that goal's plan, not onto the board.
 
 ## Risk and review rounds
 

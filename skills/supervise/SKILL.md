@@ -28,7 +28,8 @@ collides with the owner's own typing. The exceptions are a slash command such as
 not a Claude session, and then only into an empty input with no dialog open. Find a session's address by matching its tmux
 pane id to the ListAgents row (with ade: `tmux -L ade display -t <name> -p '#{pane_id}'`); titles go stale, so never match
 on them. Look the address up again after any restart. Answer a message by sending to its `from` address. Issue-tracker
-filings go from the L3 to its L2, and from the L2 to you, never straight to the chief of staff. A subagent reports in its
+filings come up from the L3 to its L2 and from the L2 to you, never straight to the chief of staff. You alone send them
+on to the L0 (job 7). A subagent reports in its
 final report and messages no other session.
 
 ## Models
