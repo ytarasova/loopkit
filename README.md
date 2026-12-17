@@ -283,7 +283,7 @@ that names no model is refused with `name the model: model: "sonnet" for a build
 The prompt is never read.
 
 In an L2 or L3 session of any model, a dispatch that runs on opus or fable must say what it is for: its
-`tool_input.description` starts with `review`, `design`, `diagnose`, `research`, `audit` or `verify` (the first word,
+`tool_input.description` starts with `review`, `design`, `diagnose` (or `diagnosis`), `research`, `audit` or `verify` (the first word,
 case-insensitive, leading punctuation stripped; `Reviewer notes` does not count). Otherwise it is refused with `start the
 description with review/design/diagnose/research/audit/verify, or use model: "sonnet" for a build (e.g. "Review: owner
 read of <goal>", "Verify: UX walk of <flow>")`. The kit's owner-read dispatch uses the first, a UX walk the second;

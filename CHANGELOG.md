@@ -3,8 +3,8 @@
 ## Unreleased
 
 - `hooks/dispatch_guard.py`: in an L2 or L3 session of any model, a dispatch on opus or fable must have a `description`
-  whose first word (case-insensitive, leading punctuation stripped) is review, design, diagnose, research, audit or
-  verify; else it is refused with `start the description with review/design/diagnose/research/audit/verify, or use
+  whose first word (case-insensitive, leading punctuation stripped) is review, design, diagnose (or diagnosis),
+  research, audit or verify; else it is refused with `start the description with review/design/diagnose/research/audit/verify, or use
   model: "sonnet" for a build (e.g. "Review: owner read of <goal>", "Verify: UX walk of <flow>")`; the owner-reader and
   UX-walk text in write-goal says to dispatch with those descriptions. On opus or fable means: an explicit `model` of
   opus or fable (a model that is not a string counts as none), no model and a type whose agent file pins opus or fable,

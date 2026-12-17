@@ -166,6 +166,7 @@ class Guard(unittest.TestCase):
     def test_the_kits_own_descriptions_pass(self):
         self.allowed(model="opus", description="Review: owner read of x")
         self.allowed(model="opus", description="Verify: UX walk of y", subagent_type="walker")
+        self.allowed(model="opus", description="Diagnosis: x")  # the hook's OPUS_WORDS match check-goal's
         self.refused(DESC, model="opus", description="Read x and implement y")  # `read` is not one of the six
         self.refused(DESC, model="opus", description="Owner read of x")
 

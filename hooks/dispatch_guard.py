@@ -43,7 +43,7 @@ EXEMPT = ("explore", "plan", "claude-code-guide", "web-fetch", "statusline-setup
 OPUSLIKE = re.compile(r"opus|fable", re.I)
 TAIL, CAP = 200_000, 4_000_000
 DENY = "name the model: model: \"sonnet\" for a build, \"opus\" for review, design or diagnosis"
-WORDS = ("review", "design", "diagnose", "research", "audit", "verify")
+OPUS_WORDS = ("review", "design", "diagnose", "diagnosis", "research", "audit", "verify")
 DESC = ("start the description with review/design/diagnose/research/audit/verify, or use model: \"sonnet\" for a build "
         "(e.g. \"Review: owner read of <goal>\", \"Verify: UX walk of <flow>\")")
 
@@ -108,10 +108,10 @@ def pinned(type_, cwd):
 
 
 def described(ti):
-    """True when the description's first word (leading punctuation stripped) is one of WORDS."""
+    """True when the description's first word (leading punctuation stripped) is one of OPUS_WORDS."""
     d = ti.get("description")
     m = re.match(r"\W*(\w+)", d) if isinstance(d, str) else None
-    return bool(m) and m.group(1).lower() in WORDS
+    return bool(m) and m.group(1).lower() in OPUS_WORDS
 
 
 def judge(data):
