@@ -1688,6 +1688,7 @@ def page_test() -> None:
         flat = re.sub(r"\s+", " ", re.sub(r"<[^>]*>", " ", rows))
         assert "2 of 3" in flat and "0 of 1" in flat, flat  # steps ticked of total
         assert "last report" in flat and "first" not in flat and "beta only" in flat, flat  # the last Reports line
+        assert "beta runs" in flat, flat  # the row's Now text
         assert "&lt;b&gt;x&lt;/b&gt;" in rows and "<b>x" not in rows, rows  # a child's words are escaped
         assert "2026-01-02 10:00" in flat and "word" in flat and flat.count("word") < 40, flat  # its stamp; its Now cut to 160
         assert "2026-01-02-alpha-page.html" in rows and "2026-01-02-beta-page.html" not in rows, rows  # a page only if it exists
