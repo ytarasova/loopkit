@@ -63,7 +63,7 @@ at most. A step over 4h is split before the plan is accepted.
 Each step says `Estimate: 1h` (`1.5h`, `2h 30m`, `90m`) beside `Model:` and `Lands:`. A piece ships as soon as its evidence is
 in: merged, read live, ticked. Never batch finished pieces, never wait for the whole goal. In the tracker: epic = the
 top-level issue (the master plan's `Issue:` line), task = a sub-issue, subtasks = a checklist in that sub-issue, never issues
-of their own; the write goes through the chief of staff, who is handed the sub-issue with its checklist. From `Kit: 0.14.6`
+of their own; the write goes up through the parent (L3 to L2, L2 to L1, L1 to the chief of staff), which is handed the sub-issue with its checklist. From `Kit: 0.14.6`
 `check-goal.py` fails a step with no estimate, one over 4h, a plan over 16h, and finished pieces left unshipped; it warns over 1h.
 
 ## Risk levels and run rules
@@ -137,8 +137,8 @@ would accept it. Every rule below is a case of that.
 
 **Levels and reports.** A goal session is an L3 (L0 chief of staff, L1 chief of agents, L2 project orchestrator). Its
 master plan header names `Level:` and `Parent:`, the session it reports to: its L2, or the L1 in a repo with no L2. It
-reports to its parent with the host's message. Each report to the parent (blocker, decision, finish, live, signal) is one line under `## Reports` in the progress
-file, written by `progress.py report`, and sent to the parent with the host's message. The `orchestrate` skill (L2) and
+reports to its parent with SendMessage, never by typing into its pane. Each report to the parent (blocker, decision, finish, live, signal) is one line under `## Reports` in the progress
+file, written by `progress.py report`, and sent to the parent with SendMessage. The `orchestrate` skill (L2) and
 the `supervise` skill (L1) hold the level table and each level's job.
 
 **While it runs**, the rules a long run drops first; `check-goal.py` fails the
@@ -150,7 +150,7 @@ first three, and a progress file with no tracking link:
   `report <blocker|decision|finish|live|signal> [<n>] "<text>"` adds one stamped
   line to the progress file's `## Reports` (`finish`, `live` and `signal` name the
   merge `<n>`; `live` and `signal` take `--none "<reason>"` for text); the same
-  report is also sent to the parent with the host's message.
+  report is also sent to the parent with SendMessage.
 - `scripts/page.py <slug>` writes the goal's page, static HTML with no script, to
   `<plans_dir>/<date>-<slug>-page.html` (`--out <file>` elsewhere): its Level,
   Parent, `As of` the Now stamp, Now, Waiting on, In flight, What is left, Steps

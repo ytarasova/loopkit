@@ -43,9 +43,19 @@ python3 <write-goal>/scripts/progress.py <slug> report live <n> --none "<why it 
 `--none "<reason>"` is allowed on `live` and `signal` only, and the reason must not be blank. The command refuses an
 unknown kind, a missing number, a multi-line text, and `--none` anywhere else.
 
-Each report line is also sent to the parent with the host's message (with ade: `ade send <parent> "<the same text>"`).
+Each report line is also sent to the parent with SendMessage (see Messaging).
 The progress line is the record; the message is the nudge. A report never approves an outcome or records a review.
 Name people by role ("the owner"), and put no email or credential in a report.
+
+### Messaging
+
+Agents message each other natively, with ListAgents and SendMessage only, never by typing into another session's terminal
+pane (with ade: `ade send`, `tmux send-keys`): that collides with the owner's own typing. The one exception is a slash
+command such as `/reload-plugins`, or a target that is not a Claude session, and then only into an empty input with no
+dialog open. Find a session's address by matching its tmux pane id to the ListAgents row (with ade: `tmux -L ade display -t
+<name> -p '#{pane_id}'`); titles go stale, so never match on them. Look the address up again after any restart. Answer a
+message by sending to its `from` address. Issue-tracker filings go from the L3 to its L2, and from the L2 to the L1, never
+straight to the chief of staff. A subagent reports in its final report and messages no other session.
 
 Every merge carries the chain: its finish, its go-live, and its named Success/Failure signal read over its window from
 its source. A merge that has not gone live and read its signal is not done. The order for each merge: merge, `report
@@ -68,7 +78,8 @@ done, the worktree is yours to remove (job 6).
    every session through the host's launcher (with ade: `ade new`), whose agent command runs without permission
    prompts; never start one another way. Every subagent prompt carries the rule: files are read and changed with the
    Read, Edit and Write tools only, never `sed -i`, python or node file writes, heredocs, `>`, `>>` or `tee` into files
-   (Bash runs programs). Add the host's rule for heavy checks, if it has one.
+   (Bash runs programs), and the rule that it reports in its final report and messages no other session. Add the host's rule
+   for heavy checks, if it has one.
 4. A goal's brief answers six things: the goal, and how done is checked by something outside the implementer;
    observability; data security; access control, with a test that a refused caller is refused; audit; the check after
    deploy. A gap is stated with its reason.
@@ -87,9 +98,9 @@ done, the worktree is yours to remove (job 6).
    you run one.
 8. At each sweep run `check-goal.py <slug>` on each goal: it also catches a stamp that lags and a build step on opus or
    fable. Nudge the L3 whose file lags.
-9. A write to the issue tracker (a new issue, a state, a label, an assignee, a parent, a date, a comment) goes to L0
-   first, with what, which issue, why and its source; L0 checks it against the tracker's rules and makes it or says why
-   not. Reading needs no hand-off. A small follow-up from a goal goes into that goal's plan, not onto the board.
+9. A write to the issue tracker (a new issue, a state, a label, an assignee, a parent, a date, a comment) goes to L1
+   first (your L3s hand theirs to you), with what, which issue, why and its source; it reaches L0 from there, which checks
+   it against the tracker's rules and makes it or says why not. Reading needs no hand-off. A small follow-up from a goal goes into that goal's plan, not onto the board.
 
 ## Risk and review rounds
 
