@@ -66,6 +66,33 @@ top-level issue (the master plan's `Issue:` line), task = a sub-issue, subtasks 
 of their own; the write goes through the chief of staff, who is handed the sub-issue with its checklist. From `Kit: 0.14.6`
 `check-goal.py` fails a step with no estimate, one over 4h, a plan over 16h, and finished pieces left unshipped; it warns over 1h.
 
+## Risk levels and run rules
+
+Each step says `Risk: R<n> because <reason>`, and so does its PR body. From the risk kit (`RISK_STEPS` in `check-pr.py`)
+`check-goal.py` fails an open step with no level, a level other than R0 to R2, or no reason. The reason sits on the same
+line as `Risk: R<n> because`; a reason on the next line, or a next field (`Lands: main`) in its place, is refused.
+
+`risk_r2` and `risk_r2_diff` are lists in the repo's `.claude/loopkit.json`: `risk_r2` holds fnmatch globs over the
+changed paths, `risk_r2_diff` regexes over every line of each `git diff -W` hunk. `check-pr.py` reads them to refuse
+R0 and R1 on a change they match. "The full evidence" below is what **Every changeset is done only with its complete
+evidence** (in The lifecycle, below) and **Mutation, on every changeset with logic** require.
+
+- **R0**: small, outside every `risk_r2` path and `risk_r2_diff` pattern, at most 50 changed lines. One review line; no
+  mutation result.
+- **R1**: the full evidence; `mutation: not-applicable, <why>` is accepted where there is no logic.
+- **R2**: a path or pattern in `risk_r2` / `risk_r2_diff`, and guards, locks, privacy, auth and design. The full
+  evidence, never loosened; reviewed on opus or fable.
+
+The run rules:
+
+- At most 2 review rounds per PR. Then the reviewer splits blockers from follow-ups, follow-ups become issues, and the
+  orchestrator (L2) decides what blocks.
+- One lock trip per change: targeted tests under the lock while building, the full suite once (the builder, or CI);
+  reviewers read the results and do not rerun them.
+- No stacking: PRs that need nothing from each other go straight off main.
+- Opus or fable only for R2 and design; the rest runs on sonnet or haiku.
+- The L2 may raise a step's level, never lower it. The owner sets any depth.
+
 ## The lifecycle
 
 Done means the work's user can do it in the product, unaided, and the owner
