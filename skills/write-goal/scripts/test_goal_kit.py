@@ -2247,11 +2247,10 @@ def clause_map_test() -> None:
 
 def mutation_box_test() -> None:
     """A run the time box cut: "N of M killed, K not run (time box)", lived = M - N - K, a `Not run:` line per cut mutant, a run
-    that cut every mutant is refused, an R1 above r1_max warns; the `mutation` setting is validated."""
+    that cut every mutant is refused, an R1 above r1_mutants or r1_lines warns; the `evidence` setting is validated."""
     pr = __import__("importlib").import_module("check-pr")
 
     def mut(line: str, extra: str = "", risk: str = "R2", **kw) -> list:
-        pr.WARNINGS.clear()
         got = pr.problems(f"## Assurance\n- mutation\n```\n{line}\n```\n{extra}\n## Evidence\n", [], {}, ["mutation"], risk=risk, **kw)
         return [x for x in got if re.search(r"mutation|mutant|survived|not run", x)]
 
@@ -2267,37 +2266,43 @@ def mutation_box_test() -> None:
     for over in ("9 of 8 killed, 2 not run (time box)", "7 of 8 killed, 2 not run (time box)"):  # N above M - K is no count a run prints
         assert any("no mutation result" in x for x in mut(over, nr)), over
     assert mut("8 of 8 killed") == [] and mut("8 of 8 killed, 0 not run (time box)") == []  # the old form, and a box that cut nothing
-    # R1 with M above r1_max: a warning, never a failure; R2 and a lower M: none
+    # a count reads its own "not run" only: the 7 belong to the second run, and 1,202 is not 202
+    two = "3 of 10 killed; 7 of 7 killed, 7 not run (time box)"
+    assert any("7 mutant(s) survived" in x for x in mut(two, "".join(f"Not run: m{i}\n" for i in range(7)))), mut(two)
+    assert any("1202 mutant(s) not run" in x and "0 named" in x for x in mut("1 of 1500 killed, 1,202 not run (time box)"))
+    assert any("1 mutant(s) not run" in x for x in mut("2 of 3 killed, 1 not run (time box)", "Not run: none\n"))  # "none" names no mutant
+    # R1 with M above r1_mutants: a warning, never a failure; R2 and a lower M: none
     assert mut("8 of 8 killed", risk="R1") == [] and "8 mutants" in pr.WARNINGS[0] and "at most 5" in pr.WARNINGS[0], pr.WARNINGS
     mut("5 of 5 killed", risk="R1")
     assert pr.WARNINGS == []
-    mut("8 of 8 killed", risk="R1", r1_max=8)
+    mut("8 of 8 killed", risk="R1", r1_mutants=8)
     assert pr.WARNINGS == []
     mut("8 of 8 killed", risk="R2")
     assert pr.WARNINGS == []
-    # an R1 diff above about 200 lines is a warning, never a failure; 200 and R2 are not
-    none = {"risk_r2": [], "risk_r2_diff": []}
-    for level, lines, warns in (("R1", 201, True), ("R1", 200, False), ("R2", 900, False)):
-        pr.WARNINGS.clear()
-        assert pr.risk_problems(level, ({"a.py": lines - 1, "b.py": 1}, []), none) == [], level
-        assert bool(pr.WARNINGS) == warns and (not warns or "R1 changes 201 lines" in pr.WARNINGS[0]), (level, lines, pr.WARNINGS)
-    # the setting: positive whole numbers, a partial map keeps the rest, a bad one is refused and named
+    # an R1 diff above about 200 lines is a warning, never a failure; 200 and R2 are not; the changelog and not_code files do not count
     cfg = __import__("importlib").import_module("config")
-    assert cfg.DEFAULTS["mutation"] == {"r1_max": 5, "r1_minutes": 10, "r2_minutes": 20}
+    conf = {"risk_r2": [], "risk_r2_diff": [], "not_code": ["\\.md$"], "evidence": cfg.DEFAULTS["evidence"]}
+    for level, files, warns in (("R1", {"a.py": 200, "b.py": 1}, True), ("R1", {"a.py": 199, "b.py": 1}, False), ("R2", {"a.py": 900}, False),
+                                ("R1", {"a.py": 150, "CHANGELOG.md": 400, "docs/x.md": 90}, False), ("R1", {"a.py": 150, "test_a.py": 51}, True)):
+        pr.WARNINGS.clear()
+        assert pr.risk_problems(level, (files, []), conf) == [], level
+        assert bool(pr.WARNINGS) == warns and (not warns or "R1 changes 201 lines" in pr.WARNINGS[0]), (level, files, pr.WARNINGS)
+    # the setting: positive whole numbers, a partial map keeps the rest, a bad one is refused and named
+    assert cfg.DEFAULTS["evidence"] == {"r1_mutants": 5, "r1_lines": 200}
     with tempfile.TemporaryDirectory() as repo:
         subprocess.run(["git", "init", "-q", repo], check=True)
         os.makedirs(f"{repo}/.claude")
 
         def load(setting) -> subprocess.CompletedProcess:
             with open(f"{repo}/.claude/loopkit.json", "w") as f:
-                json.dump({"mutation": setting}, f)
-            return subprocess.run([sys.executable, "-c", "import config, json; print(json.dumps(config.load()['mutation']))"],
+                json.dump({"evidence": setting}, f)
+            return subprocess.run([sys.executable, "-c", "import config, json; print(json.dumps(config.load()['evidence']))"],
                                   capture_output=True, text=True, cwd=repo, env={**os.environ, "PYTHONPATH": HERE})
-        r = load({"r1_max": 3})
-        assert r.returncode == 0 and json.loads(r.stdout) == {"r1_max": 3, "r1_minutes": 10, "r2_minutes": 20}, (r.stdout, r.stderr)
-        for bad in (5, None, [1], {"r1_max": 0}, {"r1_max": -1}, {"r2_minutes": "20"}, {"r2_minutes": 1.5}, {"r1_max": True}, {"boxes": 3}):
+        r = load({"r1_mutants": 3})
+        assert r.returncode == 0 and json.loads(r.stdout) == {"r1_mutants": 3, "r1_lines": 200}, (r.stdout, r.stderr)
+        for bad in (5, None, [1], {"r1_mutants": 0}, {"r1_lines": -1}, {"r1_lines": "200"}, {"r1_lines": 1.5}, {"r1_mutants": True}, {"boxes": 3}):
             r = load(bad)
-            assert r.returncode == 1 and "mutation must be" in r.stderr and '"r1_max": 5' in r.stderr and "Traceback" not in r.stderr, (bad, r.stderr)
+            assert r.returncode == 1 and "evidence must be" in r.stderr and '"r1_mutants": 5' in r.stderr and "Traceback" not in r.stderr, (bad, r.stderr)
 
 
 def parse_and_warning_test() -> None:
@@ -3070,7 +3075,8 @@ def main() -> None:
             assert time.process_time() - began < 3, f"the comment scan is slow on {adversarial[:6]}..."
         problems = __import__("importlib").import_module("check-pr").problems
         for inside in ("- " + "mutation " * 110_000, "```\n" + "1" * 1_000_000 + "\n```", "```\n" + "1 of " * 200_000 + "\n```",
-                       "```\n1 of 2 killed\n```\n" + "Survivor: " * 100_000, "```\n" + "1,000 " * 160_000 + "\n```"):
+                       "```\n1 of 2 killed\n```\n" + "Survivor: " * 100_000, "```\n" + "1,000 " * 160_000 + "\n```",
+                       "```\n" + "1 of 2 killed, " * 70_000 + "\n```", "```\n1 of 2 killed," + " " * 500_000 + "1 not run\n```"):
             adversarial = "## Assurance\n\n- mutation\n" + inside + "\n"
             began = time.process_time(); problems(adversarial, [], {}, ["mutation"])
             assert time.process_time() - began < 3, f"the mutation rule is slow on {adversarial[:8]}..."

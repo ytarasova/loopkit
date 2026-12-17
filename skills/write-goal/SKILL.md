@@ -57,8 +57,8 @@ This is the one home of the sizing rule (the other skills point here). The owner
 Three levels. An **epic** (days to weeks) is a goal's master plan; it has no cap and is split into tasks. A **task** is one
 `## Plan N:` section, at most 1 to 2 days of build, counted as 16 working hours (two 8-hour days; the kit defines no day
 elsewhere, so this is its own count). A task whose steps total over 16h is split into more plans before it starts. A
-**subtask** is one plan step: a shippable piece (its own PR by default, its evidence, live on merge), 1h or less ideally, 4h
-at most. A step over 4h is split before the plan is accepted.
+**subtask** is one plan step: a shippable piece (its own PR by default, its evidence, live on merge), 1h or less ideally, and
+no longer than its level's target (R0 15 min, R1 45 min, R2 2 h; Risk levels, below). A step over 4h is split before the plan is accepted.
 
 Each step says `Estimate: 1h` (`1.5h`, `2h 30m`, `90m`) beside `Model:` and `Lands:`. A piece ships as soon as its evidence is
 in: merged, read live, ticked. Never batch finished pieces, never wait for the whole goal. In the tracker: epic = the
@@ -84,7 +84,7 @@ Evidence by level. Take the lowest level the change allows; the L2 may raise it,
 | Level | What it is | Evidence | Target, dispatch to merge |
 | --- | --- | --- | --- |
 | **R0** | Text, docs, config; outside every `risk_r2` path and `risk_r2_diff` pattern; at most 50 changed lines; no logic. | CI green and one review line. No mutation. | 15 min |
-| **R1** | Ordinary logic. | The test first. Mutation: at most 5 mutants (the `mutation` setting's `r1_max`) of the changed function, covering tests only, 10-minute box; `mutation: not-applicable, <why>` where there is no logic. One sonnet review, 2 rounds at most. `check-pr.py`. A screenshot or run only if user-facing. A diff of at most about 200 changed lines. | 45 min |
+| **R1** | Ordinary logic. | The test first. Mutation: at most 5 mutants (the `evidence` setting's `r1_mutants`) on the riskiest branches of the changed function, by hand is fine, covering tests only, 10-minute box; `mutation: not-applicable, <why>` where there is no logic. One sonnet review, 2 rounds at most. `check-pr.py` as it asks today: Assurance, Evidence by use case with its live proof, Signal. A diff of at most about 200 changed lines (`r1_lines`; a warning). | 45 min |
 | **R2** | A `risk_r2` path or pattern; guards, security, privacy, auth, shared-state writers and design. | A plan check of about 3 minutes on opus before code. An opus or fable review. Mutation: the full set of mutants for the diff, run by a scripted parallel runner (never a model looping by hand), covering tests only, 20-minute box. Live proof and a signal. | 2 h |
 
 Over its target a PR stops: split it or escalate. One ask per PR: a finding outside it is a new PR, never folded in. A PR
@@ -383,28 +383,29 @@ the notes say what changed for them, and do the guide's steps work on the
 final code.
 
 **Mutation, on every changeset with logic.** Coverage shows a line ran, not
-that a test checks it. Disable each rule or branch the changeset adds, one at a
-time, run the tests that cover it, and end its fenced output with
-`N of M killed`. Scope it to the diff: the repo's tool where there is one
-(Stryker `--incremental` for JS and TS, mutant `--since origin/main` for Ruby,
-mutmut on the changed files for Python; none prints that line, so take it
-from the tool's summary), hand mutants otherwise. Each survivor gets a line
+that a test checks it. Mutate the changeset's rules and branches one at a
+time, run the tests that cover each, and end its fenced output with
+`N of M killed`. How many, and who runs them, is the level's (the table above): R1 at
+most 5 mutants on the riskiest branches of the changed function, by hand is fine; R2 the
+full set for the diff, by a scripted parallel runner, never a model looping by hand. A
+repo's own tool does the scoping where there is one (Stryker `--incremental` for JS and
+TS, mutant `--since origin/main` for Ruby, mutmut on the changed files for Python; none
+prints that line, so take it from the tool's summary). Each survivor gets a line
 `Survivor: <mutant>, <why it stands>`: equivalent to the original, or the test
 that now kills it; "no time" is not a reason. A change with no logic (docs,
 config, plumbing with no branch) writes `mutation: not-applicable, <why>`. Run
 without cached bytecode (delete `__pycache__`, set `PYTHONDONTWRITEBYTECODE=1`),
 restore each file in a `finally`, rerun a kill that a flaky suite may have
 made, and end on the unmutated suite passing. `check-pr.py` checks the count
-and the survivor lines; the reviewer checks that every new branch had a
-mutant.
+and the survivor lines; the reviewer checks that the riskiest new branches had
+a mutant (R2: every one).
 
-The box is the level's (table above; the `mutation` setting tunes it). The runner is the repo's own tool (Stryker,
-mutmut, mutant) or loopkit's runner once it exists, using only the tests that cover the changed code (the tool's own
-coverage-based selection, or the test files that exercise the changed lines), never the full suite per mutant. A box
-that cuts the run stops it and reports `N of M killed, K not run (time box)`, with a `Survivor:` line per mutant that
+The box is the level's (10 minutes for R1, 20 for R2). A run uses only the tests that cover the changed code (the
+tool's own coverage-based selection, or the test files that exercise the changed lines), never the full suite per
+mutant. A box that cuts the run stops it and reports `N of M killed, K not run (time box)`, with a `Survivor:` line per mutant that
 lived (M - N - K of them) and a `Not run: <mutant>` line per mutant cut. A cut mutant is not a survivor and needs no
-reason, but a run that cut every mutant shows nothing and is refused. R1 with more mutants than `r1_max`, or a diff
-above about 200 lines, is a warning, not a failure.
+reason, but a run that cut every mutant shows nothing and is refused. R1 with more mutants than `r1_mutants`, or a
+diff above `r1_lines` changed lines (CHANGELOG and `not_code` files left out), is a warning, not a failure.
 
 **Security, on every changeset.** Assurance includes `security`: a secret scan
 of the diff (gitleaks or trufflehog), a dependency audit (the package
