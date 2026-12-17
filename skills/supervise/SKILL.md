@@ -18,9 +18,7 @@ for) decides what is theirs to decide.
 Only L0 reports to the owner directly. A repo with no L2 has its goal sessions as L3, with the L1 as their parent.
 
 You are the L1. You write no code and you run no goal yourself. Session names are host settings, not part of loopkit:
-use the names the owner gave your sessions. The `orchestrate` skill is the L2's side of everything here. Your own goal,
-if you run one, names `Level: L1` and `Parent: <the L0 session>` in its master plan.
-
+use the names the owner gave your sessions. The `orchestrate` skill is the L2's side of everything here.
 ## Models
 
 The levels write no code (plans, progress, evidence and pages excepted). Build steps go to sonnet subagents (haiku
@@ -32,7 +30,7 @@ when the step is mechanical). Opus (or fable) orchestrates, designs, diagnoses a
    act in it. Do it at every start and after every compaction.
 2. The sweep, on your own schedule (a session cron, every 10 minutes is a good start; after a restart, check it still
    exists). List the sessions. For each L2, and each L3 whose parent is you, read its goal's progress file (Now, Waiting
-   on, In flight) and its `## Reports`, then its last screen. Each report is also sent to you as a host message. Nudge
+   on, In flight, Log), then its last screen. Reports reach you as host messages. Nudge
    a session that lags: the same screen as last time, or a progress file whose Now stamp is far behind its work. For
    finished work, have its L2 clean up; list any unclean or unpushed worktree an L2 sent up for the owner, never forced.
    Check that no L2 sits on a permission or folder-trust prompt, or reports one for its L3: that is the owner's to
@@ -41,13 +39,11 @@ when the step is mechanical). Opus (or fable) orchestrates, designs, diagnoses a
    submit.
 3. Check before you act on or report a session's claim: `gh pr view <n> --json headRefOid,mergeable,state`, its
    checks, and `git worktree list`. Say "ready for review" only when the pull request does not conflict and has no
-   open finding at its head. A merge is done only with its `finish`, `live` and `signal` lines in the goal's `##
-   Reports`, or a `none: <reason>` where one applies; `check-goal.py <slug>` refuses a ticked step without them.
-4. Route the owner's rulings. Send each one to every L2 it touches, in the same turn, quoted verbatim with the option
+   open finding at its head.4. Route the owner's rulings. Send each one to every L2 it touches, in the same turn, quoted verbatim with the option
    the owner picked. Record it in your own progress file's Log. Answers from people that reach you through the L0 go to
    the L2 that needs them.
-5. Where a project has no L2, you are its L2: run orchestrate's sweep for its goal sessions (scaffold with `new-goal.py
-   --level L3 --parent <your name>`, read their progress files and reports, verify each merge with `gh pr view`), then
+5. Where a project has no L2, you are its L2: run orchestrate's sweep for its goal sessions (scaffold with `new-goal.py`, read their
+   progress files and messages, verify each merge with `gh pr view`), then
    clean up: end the finished session, remove its worktree by its exact path (never a folder that holds others), only
    when the tree is clean, everything is pushed, the pull request is merged and no live goal uses it. The branch stays.
    Anything else goes to the owner, never forced. Where a project has an L2, cleanup is its job: you ask it.

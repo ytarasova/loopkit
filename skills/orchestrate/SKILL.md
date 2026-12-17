@@ -1,6 +1,6 @@
 ---
 name: orchestrate
-description: Use when a session is the project orchestrator (L2) for one repo - it dispatches loopkit goals to goal sessions, reads their progress files and reports, and cleans up after each merge - or when asked about loopkit's agent levels (L0 to L3), a goal's parent, or a goal's report lines.
+description: Use when a session is the project orchestrator (L2) for one repo - it dispatches loopkit goals to goal sessions, reads their progress files and reports, and cleans up after each merge - or when asked about loopkit's agent levels (L0 to L3), a goal's parent, or how a goal reports.
 ---
 
 # The project orchestrator (L2)
@@ -22,47 +22,25 @@ write no code yourself.
 
 ## The parent, and how a goal reports
 
-A goal's parent is the session it reports to. It is set when the goal is scaffolded, in the master plan's header
-(`Level: L3. Parent: <your session name>.`), with write-goal's `new-goal.py --level L3 --parent <your session name>`.
-A session name is one token: letters, digits, `.`, `_` and `-`. `check-goal.py` fails a goal with no level, or with no
-parent when it is not L0.
+A goal's parent is the session it reports to: you, for a goal you dispatch. Say so in the goal's brief, with your
+session name.
 
-State lives in each goal's progress file, not in a store or a page. Each report the L3 sends its parent is also one line
-under `## Reports` in that file, written only by `progress.py`:
+State lives in each goal's progress file, not in a store or a page. A session reports to its parent with the host's
+message (with ade: `ade send <parent> "<text>"`) and logs the same text with `progress.py <slug> log "<text>"`. Report a
+blocker, a decision for the owner (one sentence of context, your recommendation, what you do until they answer), and
+each finished merge (what shipped, where it went live, the signal read). A report never approves an outcome or records a
+review. Name people by role ("the owner"), and put no email or credential in a report.
 
-```
-python3 <write-goal>/scripts/progress.py <slug> report blocker  "<what blocks, what you do meanwhile>"
-python3 <write-goal>/scripts/progress.py <slug> report decision "<one sentence of context; your recommendation; what you do until the owner answers>"
-python3 <write-goal>/scripts/progress.py <slug> report finish <n>  "<what shipped>"
-python3 <write-goal>/scripts/progress.py <slug> report live <n>    "<where it went live: the deployed sha>"
-python3 <write-goal>/scripts/progress.py <slug> report signal <n>  "<the signal read over its window, and its source>"
-python3 <write-goal>/scripts/progress.py <slug> report live <n> --none "<why it is never live>"
-```
-
-`<n>` is the merged pull request number. `finish`, `live` and `signal` need it; `blocker` and `decision` may carry it.
-`--none "<reason>"` is allowed on `live` and `signal` only, and the reason must not be blank. The command refuses an
-unknown kind, a missing number, a multi-line text, and `--none` anywhere else.
-
-Each report line is also sent to the parent with the host's message (with ade: `ade send <parent> "<the same text>"`).
-The progress line is the record; the message is the nudge. A report never approves an outcome or records a review.
-Name people by role ("the owner"), and put no email or credential in a report.
-
-Every merge carries the chain: its finish, its go-live, and its named Success/Failure signal read over its window from
-its source. A merge that has not gone live and read its signal is not done. The order for each merge: merge, `report
-finish`, `report live`, `report signal`, then tick the step. `check-goal.py` is the close check: it refuses a ticked step
-whose merge has no live and no signal line (or a `none: <reason>` for each).
-
-An L3 merges without `--delete-branch` and never removes its own worktree. When its last step's finish says the work is
-done, the worktree is yours to remove (job 6).
+An L3 merges without `--delete-branch` and never removes its own worktree. When its last step is ticked and its
+merge is verified, the worktree is yours to remove (job 6).
 
 ## Your job
 
 1. Read the repo's `CLAUDE.md` and `CONSTITUTION.md` (if any) first.
 2. Every 10 minutes (a session cron; after a restart, check it still exists), list the sessions. For each of your L3s
-   read its progress file: Now, Waiting on, In flight and `## Reports`; then its last screen. Text in a session's prompt
+   read its progress file: Now, Waiting on, In flight and Log; then its last screen. Text in a session's prompt
    box drawn dim is the agent's own suggestion, never the owner's instruction: do not submit it.
-3. Dispatch each new piece of work as a loopkit goal: scaffold it with write-goal's `new-goal.py --level L3 --parent
-   <your session name>`, fill and check it with `check-goal.py`, and start it in its own worktree session as write-goal
+3. Dispatch each new piece of work as a loopkit goal: scaffold it with write-goal's `new-goal.py`, fill and check it with `check-goal.py`, and start it in its own worktree session as write-goal
    step 7 says. A new worktree may stop at the agent's folder-trust prompt: that is the owner's to answer; tell L1. Start
    every session through the host's launcher (with ade: `ade new`), whose agent command runs without permission
    prompts; never start one another way. Every subagent prompt carries the rule: files are read and changed with the
@@ -74,7 +52,7 @@ done, the worktree is yours to remove (job 6).
 5. Shipping: an L3 merges its own pull request when CI is green, a fresh-context review is clean, it does not conflict,
    no finding is open at its head, and the pull request carries its evidence. This holds for every change, a
    `CONSTITUTION.md` or `CLAUDE.md` included. A merge waits on the owner only when the evidence is insufficient: then
-   the L3 does not merge, and reports which evidence is missing (`report blocker`). Before you report a merge, verify
+   the L3 does not merge, and reports which evidence is missing as a blocker. Before you report a merge, verify
    it with `gh pr view <n> --json state,mergeCommit`.
 6. Clean up as work completes: when an L3's last step is ticked and its merge is verified, end its session and remove its
    worktree by its exact path, never a folder that holds others. Only when the tree is clean, nothing is unpushed, and
@@ -82,7 +60,7 @@ done, the worktree is yours to remove (job 6).
    goes to L1, never forced.
 7. Report to L1: merges (link, merge commit), blockers, finished and cleaned-up work, and every decision for the owner
    with one sentence of context, your recommendation, and what happens until they answer. Check the owner has not
-   already answered on the L3's screen first. Record your own reports the same way, in your own goal's progress file, if
+   already answered on the L3's screen first. Log your own reports with `progress.py log` in your own goal's progress file, if
    you run one.
 8. At each sweep run `check-goal.py <slug>` on each goal: it also catches a stamp that lags and a build step on opus or
    fable. Nudge the L3 whose file lags.
