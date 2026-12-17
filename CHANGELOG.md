@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.14.46
+
+The owner's ask, made permanent: agents message each other with ListAgents and SendMessage, and never type into another session's pane, where the owner types.
+
+| File | Change |
+| --- | --- |
+| `skills/orchestrate/SKILL.md` | A Messaging section: agents message with ListAgents and SendMessage only, never by typing into a pane (`ade send`, `tmux send-keys`); the exceptions are a slash command such as `/reload-plugins`, or a target that is not a Claude session, and then only into an empty input with no dialog open. A session's address is found by matching its tmux pane id to its ListAgents row, looked up again after a restart, and an answer goes to the `from` address. Each report line goes to the parent with SendMessage. Job 3: a subagent reports in its final report and messages no other session. Job 9: a tracker write goes to L0 with SendMessage, never through the L1. |
+| `skills/supervise/SKILL.md` | A Messaging section with the same rule, exceptions, pane id lookup, restart lookup and `from` answer. Tracker filings and fixed-by reports go to the chief of staff with SendMessage, straight from the session that has them or through its L2, not through the L1 (job 7). Each report reaches L1 with SendMessage, and an owner decision goes to the L0 with SendMessage. |
+| `skills/write-goal/SKILL.md` | A goal session reports to its parent with SendMessage, not the host's message, in both the levels paragraph and the `progress.py report` line. A tracker write goes to the chief of staff with SendMessage, straight or through the L2. |
+| `skills/write-goal/templates/brief.md` | A Messages rule: agents message with ListAgents and SendMessage only, never by typing into a pane. A subagent reports in its final report and messages no other session. A tracker write goes to the chief of staff with SendMessage, straight or through the L2. |
+| `skills/write-goal/templates/progress.md` | The report line's send to the parent is SendMessage, a separate step. |
+
+### Upgrading from 0.14.45
+
+Nothing to configure. The hooks' own texts still name `ade send`; they change in their own release. A repo with its own copy of the kit copies the three SKILL.md files and the two templates.
+
 ## 0.14.45
 
 A goal's independent chunks are built in parallel: 3 to 6 builder lanes, one PR per chunk, never stacked, fed from a ranked queue.
