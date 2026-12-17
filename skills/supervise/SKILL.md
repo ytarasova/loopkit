@@ -25,8 +25,10 @@ run a goal, its master plan names `Level: L1` and `Parent: <the L0 session>`.
 
 Agents message with ListAgents and SendMessage only. Never type into a pane (with ade: `ade send`, `tmux send-keys`): it
 collides with the owner's own typing. The exceptions are a slash command such as `/reload-plugins` and a target that is
-not a Claude session, and then only into an empty input with no dialog open. Find a session's address by matching its tmux
-pane id to the ListAgents row (with ade: `tmux -L ade display -t <name> -p '#{pane_id}'`); titles go stale, so never match
+not a Claude session, and then only into an empty input with no dialog open. Even a slash command never goes into an attached session, one the owner has on screen (with tmux,
+`tmux display -t <session> -p '#{session_attached}'` prints more than 0), and never into a pane showing a trust or
+permission dialog. The owner's reason: "I don't want to have my typing interrupted". A hook refuses both. Find a
+session's address by matching its tmux pane id to the ListAgents row (with ade: `tmux -L ade display -t <name> -p '#{pane_id}'`); titles go stale, so never match
 on them. Look the address up again after any restart. Answer a message by sending to its `from` address. Issue-tracker
 filings and fixed-by reports go to the chief of staff with SendMessage, straight from the session that has them or through
 its L2; they do not pass through you (job 7). A subagent reports in its

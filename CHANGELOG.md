@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+The owner's second rule for messaging: a session the owner has on screen is never typed into, not even with a slash command, and never a pane showing a trust or permission dialog.
+
+| File | Change |
+| --- | --- |
+| `skills/orchestrate/SKILL.md` | The Messaging exceptions: even a slash command never goes into an attached session (`tmux display -t <session> -p '#{session_attached}'` prints more than 0), and never into a pane showing a trust or permission dialog. The owner's reason is quoted. A hook refuses both. |
+| `skills/supervise/SKILL.md` | The same two exceptions and the same hook note in its Messaging section. |
+
+### Upgrading from 0.14.46
+
+Nothing to configure.
+
 ## 0.14.46
 
 The owner's ask, made permanent: agents message each other with ListAgents and SendMessage, and never type into another session's pane, where the owner types.
