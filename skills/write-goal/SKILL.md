@@ -307,6 +307,10 @@ check that `land-stack.py` will not land:
   metric, log line or alert to watch during the rollout, with a threshold and
   a window to read it over ("above 99% for 1 h", "0 5xx within 15 minutes of
   the deploy"); or `not-applicable` and why.
+- `Risk: R0|R1|R2 because <reason>` (a PR body, above the sections): R0 needs no
+  mutation result, one Review line and at most 50 changed lines; R1 may write
+  `mutation: not-applicable, <why>`; R2's Review names opus or fable. A change
+  touching the repo's `risk_r2` paths or `risk_r2_diff` patterns is R2.
 - `## Review`: a line each, `Simplify: <result>`, `Self-review, by <model> in
   a fresh context: <result>`, `Security review: <result>`, `Constitution:
   <result>`; the self-review by a context that did not write the change.
