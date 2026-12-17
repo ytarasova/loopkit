@@ -887,6 +887,43 @@ class HeavyTest(unittest.TestCase):
     def test_a_job_with_a_free_slot_prints_no_acquired_line(self):
         self.assertNotIn("acquired", self.run_heavy("free", "true", HEAVY_SLOTS="1").stderr)
 
+    def test_a_reader_that_left_stderr_does_not_kill_a_queued_job_that_got_its_slot(self):
+        self.start("h", "sleep", "2", HEAVY_SLOTS="1", HEAVY_POLL="1")
+        self.until(lambda: self.owned())
+        mark = self.dir / "ran"
+        # head -1 leaves after the "waiting" line; the later "acquired" line then has no reader (SIGPIPE must not end heavy)
+        self.sh(["bash", "-c", 'bash "$0" w touch "$1" 2>&1 | head -1', HEAVY, str(mark)],
+            env=self.env(HEAVY_SLOTS="1", HEAVY_POLL="1"), timeout=30)
+        self.until(lambda: mark.exists(), 15)
+        self.until(lambda: not self.held().exists(), 15)
+        self.until(lambda: len([ln for ln in self.logs() if ln.startswith("w\t")]) == 1, 15)
+
+    def test_a_job_whose_clock_ticks_over_a_second_without_queueing_logs_wait_0(self):
+        fake = self.dir / "bin"
+        fake.mkdir()
+        (fake / "date").write_text(
+            '#!/bin/bash\n'
+            'if [ "$*" = "+%s" ]; then\n'
+            f'  n=$(cat "{self.dir}/n" 2>/dev/null || echo 0); echo $((n + 1)) > "{self.dir}/n"\n'
+            '  /bin/date +%s | { read t; echo $((t + n)); }\n'   # the first reading is true, every later one a second on
+            'else exec /bin/date "$@"; fi\n')
+        (fake / "date").chmod(0o755)
+        r = self.run_heavy("free", "true", HEAVY_SLOTS="1", PATH=f"{fake}:{os.environ['PATH']}")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        m = re.match(self.LOGLINE, self.logs()[0])
+        self.assertIsNotNone(m)
+        self.assertEqual(m.group(8), "0")
+
+    def test_status_reads_the_command_of_an_old_seven_field_cap_kill_line(self):
+        iso = "2026-01-02T03:04:05Z"
+        old = f"oldwho\t{iso}\t5\t124\t0.5\tcap-kill\tsleep 9\n"
+        new = f"newwho\t{iso}\t6\t124\t0.5\tcap-kill\t{iso}\t0\tsleep 8\n"
+        log = Path(self.lock + ".log")
+        log.write_text(new + old)
+        self.assertIn(f"last cap hit: oldwho {iso} stopped after 5s: sleep 9", self.status(HEAVY_SLOTS="1"))
+        log.write_text(old + new)
+        self.assertIn(f"last cap hit: newwho {iso} stopped after 6s: sleep 8", self.status(HEAVY_SLOTS="1"))
+
     def test_a_cap_kill_writes_one_line_with_cap_kill_and_124(self):
         r = self.run_heavy("kill", "sleep", "30", HEAVY_MAX_HOLD="1", HEAVY_KILL_GRACE="1")
         self.assertEqual(r.returncode, 124)
