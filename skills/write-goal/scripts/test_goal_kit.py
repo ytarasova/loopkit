@@ -893,9 +893,27 @@ def close_test() -> None:
         # an unticked step is untouched
         assert "names no merge" not in check(master=kit(gated)), check(master=kit(gated))
         # an earlier kit prints exactly what it printed before: the same with or without the merge and report lines
-        last = "0.14.15"
-        assert run_with("", v=last) == run_with("merged: #12", both, v=last) == run_with("merged: #12", v=last)
-        assert passes(run_with("", v=last)) and "merge" not in run_with("", v=last), run_with("", v=last)
+        for last in ("0.14.15", "0.14.16"):  # 0.14.16 is the kit just before the close check
+            assert run_with("", v=last) == run_with("merged: #12", both, v=last) == run_with("merged: #12", v=last)
+            assert passes(run_with("", v=last)) and "merge" not in run_with("", v=last), run_with("", v=last)
+        # every #n after "merged:" on the step line needs its live and signal lines
+        two = f"{stamp}live merged: #12: a\n{stamp}signal merged: #12: 0 5xx\n"
+        for sep in ("#12, #13", "#12 #13", "#12 and #13"):
+            out = run_with(f"merged: {sep}", two)
+            assert "(merge #13) has no live report" in out and "(merge #13) has no signal report" in out, (sep, out)
+            assert "(merge #12)" not in out, (sep, out)
+        both13 = two + f"{stamp}live merged: #13: b\n{stamp}signal merged: #13: 0 5xx"
+        assert passes(run_with("merged: #12, #13", both13)), run_with("merged: #12, #13", both13)
+        # numbers compare as integers
+        assert passes(run_with("merged: #012", both)), run_with("merged: #012", both)
+        zero = both.replace("#12", "#012")
+        assert passes(run_with("merged: #12", zero)), run_with("merged: #12", zero)
+        # a reason in parentheses is a reason; only nothing at all is empty
+        assert passes(run_with("merged: none: (landed in the set merged later)"))
+        # both a none and a merge on one line: the merge is checked too
+        out = run_with("merged: none: split, merged: #12")
+        assert want_live in out and want_sig in out, out
+        assert passes(run_with("merged: none: split, merged: #12", both)), run_with("merged: none: split, merged: #12", both)
 
 
 def person_words_test() -> None:
