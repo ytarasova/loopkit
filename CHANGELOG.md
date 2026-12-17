@@ -15,6 +15,28 @@ Each merge reports its risk level, its target time and the actual time, so evide
 
 Nothing to change. Dispatch each step with `progress.py <slug> dispatch <plan>.<step>` and finish it with `--step`; a finish without `--step` reads as before.
 
+## 0.14.56
+
+`bin/heavy` can cap one check's run time, and logs every job. With no `cap=` set and no `HEAVY_MAX_HOLD`, nothing changes except the log line.
+
+| Change | Where |
+| --- | --- |
+| Time caps, none by default: `cap=<seconds>` on a `[repo <path>]` header of `<HEAVY_LOCK>.checks` (the repo's default) or at the end of a command line (that command's), found by the current folder and a word-prefix match; `HEAVY_MAX_HOLD=<seconds>` overrides for one run, `0` means none. Past the cap, the check's own process group gets TERM, then KILL after `HEAVY_KILL_GRACE` (10 s); heavy frees the slot, exits 124 and prints `heavy: <who> stopped after <elapsed>s (cap <cap>s from <env\|line\|section>): <command>; slot freed`. | `bin/heavy`, `README.md`, `tests/test_heavy.py` |
+| One log line per job in `<HEAVY_LOCK>.log`: who, start (UTC ISO), elapsed s, exit code, 1-minute load, `cap-kill` or empty, command, tab-separated. `heavy status` ends with `last cap hit: ...` after a cap kill. The log is never rotated, is created with mode 600, and a failed write prints nothing. A cap kill frees the slot only after the whole group is gone (KILL after the grace, even when the leader left on TERM); the timer signals only while its heavy is alive (same pid and start time), so a SIGKILLed heavy leaves its check uncapped and nothing can hit a stranger's process: never kill heavy with -9. | `bin/heavy`, `README.md`, `tests/test_heavy.py` |
+| The heavy guard ignores a trailing `cap=<n>` on a header or a list line, so a capped line still matches its command. | `hooks/heavy_guard.py`, `tests/test_heavy_guard.py` |
+
+## 0.14.55
+
+write-goal's SKILL.md is under 500 lines: the evidence, tracking and landing detail moved verbatim to `references/`, and SKILL.md keeps the always-required rules and says when to read each reference.
+
+| Change | Where |
+| --- | --- |
+| `references/evidence.md` (complete evidence, release notes and user guide, mutation, security), `references/tracking.md` (the tracking page, the tracker) and `references/landing.md` (the delivery ladder, landing, the after-merge watch, shipping in phases); SKILL.md keeps a short summary of each with a "Read references/<x>.md when ..." line. | `skills/write-goal/SKILL.md`, `skills/write-goal/references/` |
+| Tests that check SKILL.md's text read SKILL.md plus `references/*.md`; a new test keeps SKILL.md and each reference under 500 lines and every reference named in SKILL.md. | `skills/write-goal/scripts/test_goal_kit.py` |
+
+### Upgrading from 0.14.54
+
+Nothing to change. A repo with its own copy of the kit copies SKILL.md and the new `references/` folder.
 ## 0.14.54
 
 The Bash guards (heavy guard, shell guard, page gate) share one command reader in `hooks/heavy_guard.py`; it now sees commands that were hidden from it, and an unreadable one is refused at L2 and L3.
@@ -217,7 +239,7 @@ The owner's ask: the level guards work in the sessions already running, not only
 
 Run `claude plugin marketplace update loopkit && claude plugin update loopkit@loopkit`, then `/reload-plugins`. Nothing to
 configure. After the reload, running L2 and L3 sessions get all five guards: code-edit, page gate, Linear, dispatch and shell.
-
+>
 ## 0.14.40
 
 The kit's own scan speed tests measure CPU time, not wall time, so they no longer fail on a busy machine.
