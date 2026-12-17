@@ -792,7 +792,7 @@ def new_goal_levels_test() -> None:
 def reports_test() -> None:
     """Levels 2: progress.py report writes one stamped line per report at the end of ## Reports, and refuses the rest."""
     cpr = importlib.import_module("check-pr")
-    gated = ".".join(map(str, cpr.LEVELS))
+    gated = ".".join(map(str, cpr.REPORTS))
     with tempfile.TemporaryDirectory() as tmp:
         repo, texts, check, tick = goal_fixture(tmp)
         check()
@@ -833,14 +833,17 @@ def reports_test() -> None:
                            (("live", "12", "--none", ""), "reason"), (("signal", "12", "--none", "   "), "reason"), (("live", "12", "--none"), "reason"),
                            (("finish", "12", "a\nb"), "one line"), (("live", "12", "--none", "a\nb"), "one line"),
                            (("finish", "abc", "text"), "digits"), (("decision", "x7", "text"), "digits"), (("finish", "#12", "text"), "digits"),
+                           (("blocker", ""), "needs text"), (("decision", "  "), "needs text"), (("finish", "12", " "), "needs text"),
                            (("blocker", "7", "text"), "one text"), (("finish", "12", "a", "b"), "one text"), (("blocker",), "needs text")):
             got = rep(*args)
             assert got.returncode != 0 and said in got.stderr and read() == before, (args, got.stderr, got.stdout)
-        # the stamp check: a Reports stamp over 5 minutes ahead of the clock fails a goal on the levels kit, not one on Kit 0.14.6
-        ahead = lambda kit: check(master=re.sub(r"Kit: [\d.]+\.", f"Kit: {kit}.", texts["master"], count=1),
-                                  progress=before.replace("\n## Rulings", "\n- 2999-01-01 09:00 UTC: blocker: made up\n\n## Rulings", 1))
+        # the stamp check: a Reports stamp over 5 minutes ahead of the clock fails a goal on the reports kit, not one on an earlier kit
+        kit = lambda v: re.sub(r"Kit: [\d.]+\.", f"Kit: {v}.", texts["master"], count=1)
+        ahead = lambda v: check(master=kit(v), progress=before.replace("\n## Rulings", "\n- 2999-01-01 09:00 UTC: blocker: made up\n\n## Rulings", 1))
         assert "progress file has a stamp ahead of the clock: 2999-01-01 09:00 UTC" in ahead(gated), ahead(gated)
         assert "ahead of the clock" not in ahead("0.14.6"), ahead("0.14.6")
+        last = "0.14.14"  # the kit before report lines: its goal prints what it printed then
+        assert ahead(last) == check(master=kit(last), progress=before), (ahead(last), check(master=kit(last), progress=before))
 
 
 def person_words_test() -> None:
