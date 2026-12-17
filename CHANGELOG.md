@@ -10,9 +10,22 @@ The kit's suite runs in parallel with standard tools: `scripts/run-kit-tests` (o
 | `conftest.py`: the quarantine is read first (machine zone), then every test runs in the owner's zone, as `test_goal_kit.py`'s main() does. The long walk through the templates and scripts is its own test, `kit_flow_test`, so pytest can run it beside the others; `python3 test_goal_kit.py` is unchanged (it prints `goal kit ok` last). | `conftest.py`, `skills/write-goal/scripts/test_goal_kit.py` |
 | ci.yml's concurrency group is the PR number, or the commit for a push to main: every push to main has its own run and none waits for another. | `.github/workflows/ci.yml` |
 
-### Upgrading from 0.14.60
+### Upgrading from 0.14.61
 
 Nothing to change. A new test file under `tests/` named `test_*.py` is collected without a step to add.
+
+
+## 0.14.61
+
+A copy of the kit in another repo no longer fails its tests on that repo's bot authors.
+
+| Change | Where |
+| --- | --- |
+| The "names the kit's user" scan runs only in the plugin's own repo (where a plugin manifest sits above `scripts/`); in a copy it prints one `skipped:` line, because it would read the host repo's authors, not the kit's. | `skills/write-goal/scripts/test_goal_kit.py` |
+
+### Upgrading from 0.14.60
+
+Nothing to change. A repo with its own copy of the kit copies test_goal_kit.py again.
 
 ## 0.14.60
 
