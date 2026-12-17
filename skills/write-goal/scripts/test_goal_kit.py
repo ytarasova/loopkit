@@ -729,6 +729,7 @@ def levels_test() -> None:
         assert out("Level: L3. Parent: none-bot.") == "ok", out("Level: L3. Parent: none-bot.")
         assert f"FAIL: {owner}" in out("Level: L0. Parent: none-bot.")
         assert bad.format("foo.") in out("Level: L3. Parent: foo.."), out("Level: L3. Parent: foo..")
+        assert bad.format("foo  ") in out("Level: L3. Parent: foo  ."), out("Level: L3. Parent: foo  .")  # no space before the closing period
         # a master plan on Kit 0.14.6 prints exactly what it printed before, with the lines good, bad or absent
         before = out(head, kit="0.14.6")
         assert before == "ok", before
@@ -770,6 +771,9 @@ def new_goal_levels_test() -> None:
         assert got.returncode != 0 and master == "", got
         got, master = make("--parent", "two words")
         assert got.returncode != 0 and master == "" and "--parent" in got.stderr, got
+        for parent in ("foo.", ".", "..", "none"):  # what check-goal.py would fail
+            got, master = make("--parent", parent)
+            assert got.returncode != 0 and master == "" and "--parent" in got.stderr, (parent, got)
     # every new-goal.py example in the docs passes --parent (or --level L0), or it fails when copied
     root = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
     docs = [os.path.join(d, f) for d, _, fs in os.walk(os.path.join(root, "skills")) for f in fs if f.endswith(".md")]

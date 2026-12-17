@@ -8,6 +8,13 @@ import subprocess
 import sys
 
 KIT = "0.14.7"  # this kit's version; new-goal.py writes it into each master plan, and check-goal holds the goal to it
+
+
+def session_name(s: str) -> bool:
+    """One session name: letters, digits, ".", "_" and "-", not ending in "." and not "none" (the L0's no-parent word)."""
+    return s != "none" and bool(re.fullmatch(r"[\w.-]*[\w-]", s))
+
+
 SKILL = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FILE = ".claude/loopkit.json"
 DEFAULTS = {

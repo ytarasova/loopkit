@@ -38,8 +38,8 @@ def main() -> None:
         sys.exit("--parent is refused with --level L0: an L0 reports to the owner")
     if a.level != "L0" and not a.parent:
         sys.exit(f"--parent <session> is required for --level {a.level}: L1 reports to the owner, its parent L0, L3 to its L2 (or to the L1 in a repo with no L2)")
-    if a.parent and not re.fullmatch(r"[\w.-]+", a.parent):
-        sys.exit(f"--parent {a.parent!r}: one session name, letters, digits, '.', '_' and '-'")
+    if a.parent and not config.session_name(a.parent):
+        sys.exit(f"--parent {a.parent!r}: one session name, letters, digits, '.', '_' and '-', not ending in '.', not 'none'")
     if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", a.slug):
         sys.exit(f"slug {a.slug!r}: lowercase letters, digits and hyphens only")
     try:
