@@ -96,6 +96,9 @@ refusal), P2, P3, then P5 after check-page.py.
   `git log origin/main..HEAD --format=%ae%n%ce | sort -u` shows only that address (or `fixture@example.invalid` in
   tests); an unpushed commit with another address is fixed with `git commit --amend --reset-author --no-edit` before
   the push only. Pushed history is the owner's call (loopkit-orchestrator, 2026-12-17). In every brief that pushes.
+- loopkit PRs merge with `--squash` only, never `--merge` or `--rebase`; after each merge
+  `git log -1 --format=%ae%n%ce origin/main` shows only noreply addresses. No rebuilding of pushed branches
+  (loopkit-orchestrator, 2026-12-17). My three squash merges tonight (9eeb413, f7ae0a5, e8a3332) check out noreply.
 - Restart ~04:30 EST (the plugin install): by 04:15 every branch committed and pushed (plain push), WIP and state
   included; no build, test or heavy job running at 04:20; this file says what resumes.
 - No usage freeze (the owner, 22:40 ET: "there is no usage freeze - keep going").
