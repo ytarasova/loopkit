@@ -235,9 +235,16 @@ option (`--mir`), or a refspec starting with `+` (`+HEAD:x`, `origin +main`). Th
 
 **Pattern kills, in every session and subagent (no level needed).** Refused: `pkill` and `killall` in any form (through
 `env`, `nice`, `timeout`, `bash -c`, `heavy <who>`, a full path, a `$( )`, a heredoc fed to a shell; the reason is
-`kill your own pids only (kill <pid>); a pattern kill can stop other sessions' work`). Allowed: `kill 123`, `kill -9 123`,
-a bare `pgrep`, and the words in quotes (`echo "pkill x"`). Not caught: `kill` targets (a pattern or group kill through
-`kill` itself) are not checked yet, `xargs kill`, `pgrep x | xargs kill`, `sudo pkill`.
+`kill your own pids only (kill <pid>); a pattern kill can stop other sessions' work`). `kill` (any spelling: `builtin
+kill`, `command kill`, `/bin/kill`) is allowed only when every target is a literal pid from 2, `$!`, a variable
+(`$pid`, `${pid}`, `$1`, `"$@"`, `${pids[@]}`), a job `%N`, or `$(cat <file>)` / `$(< <file>)` of one plain file (a pidfile
+the session wrote). Refused, with the reason `kill only the pid you started ... or use ade stop`: `0`, `-1` and any
+negative target, `$PPID`, `$$`, any other `$( )` or backtick (`$(pgrep x)`, `$(lsof ...)`, `$(cat f | grep x)`), and
+`xargs kill`. `kill -l` passes only as the first argument; signal flags (`-9`, `-s TERM`) are fine. A redirection
+does not hide a target (`kill 0 >/dev/null` is refused). Allowed: `kill 123`, `kill -9 123`, `kill $!`, `kill $(cat
+app.pid)`, a bare `pgrep`, and the words in quotes (`echo "pkill x"`). **Known limit:** a pid in a variable cannot be
+checked, so `p=$(pgrep x); kill $p` passes. Not caught: `sudo pkill`, and `kill` behind `eval`, `sudo`, `trap`, `find -exec`,
+`parallel`, `watch`, `setsid`, `su -c` or `ssh`.
 
 **Shell writes, in a level session only (L0 to L3).** Refused: `sed -i` and `sed --in-place`, `perl -i`, a `>` or `>>`
 redirection into a file (`cat > f <<EOF` too), `tee` with a file, and `python -c`, `python3 -c` or `node -e` code that

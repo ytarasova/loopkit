@@ -61,10 +61,11 @@ def close(text, i):
     return len(text)
 
 
-def extract(text):
+def extract(text, plain=None):
     """(text with comments cut and every `$( )`, backtick and `$'..'` span masked as X, the bodies of the `$( )` and
     backticks). One pass over the raw text, tracking quotes and backslashes: nothing inside single quotes, or after a
-    backslash, is a substitution; a `#` starts a comment only at the start of a word."""
+    backslash, is a substitution; a `#` starts a comment only at the start of a word. A `$( )` whose body `plain(body)`
+    accepts is masked as `${pf}` (a variable word) instead of X."""
     out, bodies, i, n, q = [], [], 0, len(text), None
     while i < n:
         c = text[i]
@@ -92,7 +93,7 @@ def extract(text):
         elif c == "$" and text[i + 1:i + 2] == "(":
             j = close(text, i + 2)
             bodies.append(text[i + 2:j])
-            out.append("X")
+            out.append("${pf}" if plain and plain(text[i + 2:j]) else "X")
             i = j + 1
             continue
         elif c == "`":
@@ -128,9 +129,37 @@ def unquoted(text):
     return "".join(out)
 
 
+def fd_marked(text):
+    """text with each file-descriptor digit that touches its redirection operator (`2>`, `3<`) outside quotes replaced
+    by \\x01; a number set apart (`kill 0 >f`) is an argument, not a descriptor."""
+    out, q, i, n = [], None, 0, len(text)
+    while i < n:
+        c = text[i]
+        if q:
+            q = None if c == q else q
+        elif c == "\\":
+            out.append(text[i:i + 2])
+            i += 2
+            continue
+        elif c in "'\"":
+            q = c
+        elif c.isdigit() and (i == 0 or text[i - 1] in " \t\n;&|()"):
+            j = i
+            while j < n and text[j].isdigit():
+                j += 1
+            if j < n and text[j] in "<>":
+                out.append("\x01")
+                i = j
+                continue
+        out.append(c)
+        i += 1
+    return "".join(out)
+
+
 def entries(text):
     """text as a list of simple commands (word lists), with "(" and ")" between them; raises ValueError when it does
-    not parse. A redirection is dropped with its target and its file-descriptor digit (`2>&1`)."""
+    not parse. A redirection is dropped with its target and its file-descriptor digit (`2>&1`, not `0 >f`)."""
+    text = fd_marked(text)
     lex = shlex.shlex(text, posix=True, punctuation_chars=PUNCT)
     lex.whitespace, lex.whitespace_split, lex.commenters = " \t\r", True, ""
     out, cur, skip = [], [], False
@@ -138,7 +167,7 @@ def entries(text):
         if set(tok) <= set(PUNCT):
             skip = False
             if set(tok) & set("<>") and not set(tok) & set("();\n"):
-                if cur and cur[-1].isdigit():
+                if cur and cur[-1] == "\x01":
                     cur.pop()
                 skip = True
                 continue

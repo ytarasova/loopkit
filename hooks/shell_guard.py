@@ -33,8 +33,10 @@ from level import level  # noqa: E402
 
 FORCE = "never force-push without Yana: push a new branch instead, or ask"
 KILL = "kill your own pids only (kill <pid>); a pattern kill can stop other sessions' work"
-TARGET_TEXT = ("kill your own pids only: kill <pid>, kill $!, kill $pid or kill %1 (keep a pidfile or $!: pid=$(cat f); "
-               "kill $pid); a pattern, group (0, -1), $( ) or xargs kill can stop other sessions' work")
+TARGET_TEXT = ("kill only the pid you started: kill <pid>, kill $!, kill $(cat pidfile) or kill %1; to stop a worktree's "
+               "processes use `ade stop`. A pattern, group (0, -1), $(pgrep ...) or xargs kill can stop other sessions' work")
+# `cat FILE` or `< FILE`: one plain file word (no glob, pipe, redirect, substitution, option), bare or in one pair of quotes
+PIDFILE = re.compile(r"""\s*(?:cat\s+(?:--\s+)?|<\s*)(["']?)([^\s"'`;&|()<>\\*?\[\]!{}-][^\s"'`;&|()<>\\*?\[\]!]*)\1\s*""")
 WRITE = ("loopkit: files change through the Read, Edit and Write tools, never the shell (the owner: \"this is SOP! not a "
          "one off ask\"). `cmd > file` is a shell write: use the program's own output flag. A program's own output file "
          "(a test report, a build artifact, a tool's -o) is fine.")
@@ -193,7 +195,8 @@ def stdin_program(before):
     return None
 
 
-TARGET = re.compile(r'[2-9]|[1-9][0-9]+|\$!|\$[A-Za-z_]\w*|\$\{[A-Za-z_]\w*\}|%(?:\d+|[+%-])|"\$[A-Za-z_]\w*"|"\$\{[A-Za-z_]\w*\}"')
+VAR = r"\$(?:(?!PPID\b)[A-Za-z_]\w*|\d|[@*]|\{(?!PPID\b)[A-Za-z_]\w*(?:\[[@*0-9]+\])?\})"  # not $PPID, not $$
+TARGET = re.compile(rf'[2-9]|[1-9][0-9]+|\$!|%(?:\d+|[+%-])|{VAR}|"{VAR}"')
 
 
 def bad_target(args):
@@ -218,7 +221,7 @@ def kills(cmd, cwd):
         return KILL
     if any(base(w[0]) == "xargs" and any(base(a) == "kill" for a in w[1:]) for w, _ in walk(cmd, cwd, True)):
         return TARGET_TEXT
-    text, bodies = extract(prep(cmd))
+    text, bodies = extract(prep(cmd), PIDFILE.fullmatch)
     try:  # the parser reads `\kill` and `k"ill"` as `kill`; text it cannot parse is read by the word splitter
         cmds = entries(text)
     except ValueError:

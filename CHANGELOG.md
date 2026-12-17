@@ -4,10 +4,15 @@
 
 - `hooks/shell_guard.py` now judges `kill`, in every session (no level needed). `kill` (also `builtin kill`,
   `command kill`, `/bin/kill`, any quoting or spelling) is allowed only when every target is a literal pid from 2, `$!`,
-  `$name` / `${name}` or a job `%N`. Refused: `0`, `-1` and any negative number (group targets), any `$( )` or backtick
-  (`kill $(pgrep x)`, `kill $(cat pidfile)`), and `xargs kill`. `kill -l` passes only as the first argument; signal
-  flags (`-9`, `-TERM`, `-s TERM`, `-n 9`) are fine. The refusal says to keep a pidfile or `$!`:
-  `pid=$(cat f); kill $pid`. `pkill` and `killall` stay refused as before.
+  a variable (`$name`, `${name}`, `$1`, `"$@"`, `${a[@]}`), a job `%N`, or `$(cat <file>)` / `$(< <file>)` of one plain
+  file (a pidfile). Refused: `0`, `-1` and any negative number (group targets), `$PPID`, `$$`, any other `$( )` or
+  backtick (`kill $(pgrep x)`, `$(lsof ...)`, `$(cat f | grep x)`), and `xargs kill`. `kill -l` passes only as the first
+  argument; signal flags (`-9`, `-TERM`, `-s TERM`, `-n 9`) are fine. The refusal says to kill the pid you started
+  (`$!` or a pidfile) or use `ade stop`. Known limit: a pid in a variable cannot be checked, so `p=$(pgrep x); kill $p`
+  passes. `pkill` and `killall` stay refused as before.
+- The shared reader (`hooks/heavy_guard.py`) dropped a number before a redirection as a file-descriptor digit even with
+  a space between them, so `kill 0 >/dev/null` read as a bare `kill`. It now drops the digit only when it touches the
+  operator (`2>&1`).
 
 ## 0.14.34
 
