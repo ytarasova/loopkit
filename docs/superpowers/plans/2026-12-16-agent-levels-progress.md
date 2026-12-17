@@ -2,7 +2,9 @@
 
 Tracking: https://claude.ai/artifact/BBVuFsrT3Lc7uUTmbotEu3 (slug 5272a299-b6d3-4866-82e2-b4c78bf12bb6)
 
-**Now (2026-12-17 03:45 UTC): levels, then pages, on the 0.14 line (GO, the owner: "there is no usage freeze - keep going").** Numbers: whichever piece is ready first takes the next version; the bump is the last edit; each merged piece is a release (tag, Latest, `release/0.14` fast-forwarded, signal), told to `kit-levels-mod`.
+**Shipped (2026-12-17 04:13 UTC): loopkit 0.14.7**, the levels skills (P4a, trimmed to what main has): PR #63, merge `baf9289058b3bd937bf0e3e18bc7dd3ed97e504f`, main and `release/0.14` both at it, tag `v0.14.7` Latest, signal Success (both skills and the level table on both branches; main CI green). P1 is in its review fixes, plus the gitleaks text; P2 is built, stacked on P1 (`d6c887a`), and its review will check that `blocker` refuses a number (the design allows one). The removed skill lines for P1 to P3 are in the scratchpad (`levels-skill-lines.md`).
+
+**Then (2026-12-17 03:45 UTC): levels, then pages, on the 0.14 line (GO, the owner: "there is no usage freeze - keep going").** Numbers: whichever piece is ready first takes the next version; the bump is the last edit; each merged piece is a release (tag, Latest, `release/0.14` fast-forwarded, signal), told to `kit-levels-mod`.
 - Levels: design and plan `docs/superpowers/plans/2026-12-17-loopkit-levels-design.md` on `kit/levels-1` (`4807337`).
   - Piece P1 (Level and Parent; worktree `kit/levels-1`) and piece P4 (the skills; worktree `kit/levels-4`) are building on sonnet.
   - P2 (report lines) and P3 (the close check) follow P1.
