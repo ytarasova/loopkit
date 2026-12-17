@@ -152,7 +152,7 @@ make pre-queue  cap=3600
 that command (`cap=0` there means none). `bin/heavy` finds the section the way the guard does, by path: the current
 folder is `<path>`, under `<path>/`, or under `<path>.worktrees/` (realpaths, `~` expanded). It then matches its command
 word by word against the section's lines, the longest match winning; a line ending in ` $` allows only options (words
-starting with `-`) after its words. The cap is the matching line's, else the section's, else none. `HEAVY_MAX_HOLD=<seconds>`
+starting with `-`) after its words. The cap is the matching line's, else the section's, else none. The section's cap is kept past later headers; if several headers match the folder, the last one's cap wins. `HEAVY_MAX_HOLD=<seconds>`
 overrides both for one run, and `HEAVY_MAX_HOLD=0` means none. The cap counts from when the check starts, not from the
 queue. Past it, heavy sends TERM to the check's own process group, KILL after `HEAVY_KILL_GRACE` seconds (default 10), frees the slot,
 exits 124 and prints `heavy: <who> stopped after <elapsed>s (cap <cap>s from <env|line|section>): <command>; slot freed`.

@@ -136,7 +136,7 @@ list_cap() {
     c=''
     if [[ $line =~ [[:space:]]cap=([0-9]+)$ ]]; then c=$((10#${BASH_REMATCH[1]})); line=${line%"${BASH_REMATCH[0]}"}; fi
     if [[ $line == \[* ]]; then
-      in=0; anycap=''
+      in=0   # anycap (the matching header's cap) is kept: only a matching header sets it, so the last matching header wins
       if [[ $line =~ ^\[repo[[:space:]]+(.*[^[:space:]])\]$ ]]; then
         p=${BASH_REMATCH[1]}; p=${p/#\~/$HOME}
         if [[ $p == /* ]]; then
