@@ -1187,10 +1187,11 @@ def page_check_test() -> None:
         with open(f"{fake}/node", "w") as f:
             f.write(f'#!/bin/sh\necho x >> "{tmp}/calls"\n')
         os.chmod(f"{fake}/node", 0o755)
-        got = cp("t", "--html", page("<script>var a;</script>\n" * 51), path=fake)
+        got = cp("t", "--html", page("<script>var a;</script>\n" * 53), path=fake)
         with open(f"{tmp}/calls") as f:
             calls = len(f.read().split())
         assert calls == 50 and got.returncode == 0 and "scripts beyond the first 50 (or 1 MB) not checked" in got.stderr, (calls, got.stderr)
+        assert got.stderr.count("beyond") == 1, got.stderr  # one note, however many scripts are past the cap
         os.remove(f"{tmp}/calls")
         got = cp("t", "--html", page("<script>var a;</script>\n" * 50), path=fake)
         assert "beyond" not in got.stderr, got.stderr
@@ -1218,6 +1219,9 @@ def page_check_test() -> None:
         # the As-of search ignores comments, even one holding a ">"
         stamp = "<!-- a > b: As of 2026-01-01 08:00 UTC -->"
         got = cp("t", "2026-01-01", "--html", page(stamp, edit=lambda h: h.replace("<dt>As of</dt>", "<dt>Was</dt>")))
+        assert got.returncode == 1 and 'is out of date: it has no "As of' in got.stdout, got.stdout
+        # nor does one inside a script body
+        got = cp("t", "2026-01-01", "--html", page('<script type="text/template">As of 2026-01-01 08:00 UTC</script>', edit=lambda h: h.replace("<dt>As of</dt>", "<dt>Was</dt>")))
         assert got.returncode == 1 and 'is out of date: it has no "As of' in got.stdout, got.stdout
         # a missing mark fails; a mark only in text, or only in a comment, is not a mark
         for mark in ("header", "own", "children"):
