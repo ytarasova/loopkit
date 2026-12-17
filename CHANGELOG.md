@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+The kit's suite runs in parallel: `python3 scripts/test-all.py` runs every step of CI's kit-tests job at once and ci.yml calls it, so the job is as long as the slowest piece, not the sum. A push to main no longer queues behind the previous one.
+
+| Change | Where |
+| --- | --- |
+| `scripts/test-all.py`: the one list of the suite's steps, a process per step (at most the CPU count, 8 at most), the slow unittest files split by test, each step's wall time, a failed step's output printed whole, exit 1 if any failed. `-j 1` runs the steps one by one. | `scripts/test-all.py`, `.github/workflows/ci.yml` |
+| `test_goal_kit.py --jobs N` runs its tests over N spawned processes (the default is one after the other, as before); the long walk through the templates and scripts is now a test of its own, `kit_flow_test`. `goal kit ok` is still last. | `skills/write-goal/scripts/test_goal_kit.py` |
+| `HEAVY_POLL` takes a decimal above 0 (`0.2`); a bad value is still 10. The tests wait 0.2 s per poll, not 1 s, and the reference waiter in the fixtures honours `HEAVY_POLL`. test_release builds its repos once and copies them. | `bin/heavy`, `tests/test_heavy.py`, `tests/fixtures/heavy-reference.sh`, `tests/test_release.py` |
+| ci.yml's concurrency group is the PR number, or the commit for a push to main: every push to main has its own run and none waits for another. | `.github/workflows/ci.yml` |
+
+### Upgrading from 0.14.55
+
+Nothing to change. A repo that copies `bin/heavy` may now set `HEAVY_POLL=0.5`.
+
 ## 0.14.55
 
 write-goal's SKILL.md is under 500 lines: the evidence, tracking and landing detail moved verbatim to `references/`, and SKILL.md keeps the always-required rules and says when to read each reference.

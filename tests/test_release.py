@@ -1,9 +1,11 @@
 """scripts/release.py against a scratch repo with a bare origin; `gh` is faked through the runner, nothing touches GitHub."""
+import atexit
 import importlib.util
 import io
 import json
 import os
 import re
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -42,8 +44,26 @@ def clone(origin, dest):
 class Env:
     """origin.git with main (tags v0.14.1..3, release/0.14) and a PR branch `feat`; `work` is the clone the script runs in."""
 
+    templates = {}  # (unreleased, extra_tags, stray) -> a folder built once; every test copies it (35 git calls become 2)
+
     def __init__(self, root, unreleased=True, extra_tags=(), stray=False):
+        key = (unreleased, tuple(extra_tags), stray)
+        if key not in Env.templates:
+            template = tempfile.TemporaryDirectory()
+            atexit.register(template.cleanup)
+            self.build(template.name, unreleased, extra_tags, stray)
+            Env.templates[key] = template.name
+        shutil.copytree(Env.templates[key], root, symlinks=True, dirs_exist_ok=True)
         self.root = root
+        self.origin = os.path.join(root, "origin.git")
+        self.seed = os.path.join(root, "seed")
+        self.work = os.path.join(root, "work")
+        for repo in (self.seed, self.work):
+            git(repo, "remote", "set-url", "origin", self.origin)  # the copy's remote is the template's folder
+        self.moved = 0
+        self.feat = git(self.origin, "rev-parse", "feat")
+
+    def build(self, root, unreleased, extra_tags, stray):
         self.origin = os.path.join(root, "origin.git")
         git(root, "init", "-q", "--bare", "-b", "main", self.origin)
         self.seed = os.path.join(root, "seed")
@@ -77,9 +97,7 @@ class Env:
         git(self.seed, "commit", "-q", "-m", "feat")
         git(self.seed, "push", "-q", "origin", "feat")
         git(self.seed, "checkout", "-q", "main")
-        self.work = clone(self.origin, os.path.join(root, "work"))
-        self.moved = 0
-        self.feat = git(self.origin, "rev-parse", "feat")
+        clone(self.origin, os.path.join(root, "work"))
 
     def move_main(self):
         self.moved += 1

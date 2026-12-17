@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.ref }}
+  group: ci-${{ github.event.pull_request.number || github.sha }}  # a push to main has its own group: pushes never queue behind each other
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}  # every push to main keeps its own scan
 
 jobs:
@@ -27,19 +27,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: ${{ matrix.python }}
-      - run: python3 skills/write-goal/scripts/test_goal_kit.py
-      - run: python3 -W error::DeprecationWarning -m unittest tests/test_heavy_guard.py
-      - run: python3 -W error::DeprecationWarning -m unittest tests/test_skill_guard.py
-      - run: python3 -W error::DeprecationWarning -m unittest tests/test_shell_guard.py
-      - run: python3 -W error::DeprecationWarning -m unittest tests/test_dispatch_guard.py
-      - run: python3 -W error::DeprecationWarning -m unittest tests/test_level.py
-      - run: python3 -W error::DeprecationWarning -m unittest tests/test_release.py
-      - run: python3 -W error::DeprecationWarning -m unittest tests/test_page_gate.py
-      - run: python3 -W error::DeprecationWarning -m unittest tests/test_code_edit_guard.py
-      - run: python3 -W error::DeprecationWarning -m unittest tests/test_linear_guard.py
-      - run: python3 -W error::DeprecationWarning -m unittest tests/test_hive.py
-      - run: python3 -W error::DeprecationWarning .github/privacy/test_check.py
-      - run: python3 tests/test_heavy.py
+      - run: python3 scripts/test-all.py  # every step at once; the list of steps is in that script
 
   kit-in-a-repo:  # the suite as a repo runs it: the kit copied to .claude/skills/write-goal, nothing of loopkit above it
     runs-on: ubuntu-latest
