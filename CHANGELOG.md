@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.14.40
+## 0.14.41
 
 The owner's ask: the level guards work in the sessions already running, not only in ones ade starts from now on.
 
@@ -24,10 +24,22 @@ The owner's ask: the level guards work in the sessions already running, not only
 - `hooks/shell_guard.py`: `cmd 2>/dev/null|head` (a device redirect glued to a pipe, `;`, `&` or `)`) was read as a
   write to the file `/dev/null|head`; the target now ends at the first of `;&|)`.
 
-### Upgrading from 0.14.39
+### Upgrading from 0.14.40
 
 Run `claude plugin marketplace update loopkit && claude plugin update loopkit@loopkit`, then `/reload-plugins`. Nothing to
 configure. After the reload, running L2 and L3 sessions get all five guards: code-edit, page gate, Linear, dispatch and shell.
+
+## 0.14.40
+
+The kit's own scan speed tests measure CPU time, not wall time, so they no longer fail on a busy machine.
+
+| Change | Where |
+| --- | --- |
+| The five speed checks on adversarial input (the credential scan, the image scan, the comment scan, the mutation rule and the release notes rule) time with `time.process_time()` instead of `time.time()`; the 3 second limits are unchanged. | `skills/write-goal/scripts/test_goal_kit.py` |
+
+### Upgrading from 0.14.39
+
+Nothing to change. A repo with its own copy of the kit's tests may make the same change in its copy.
 
 ## 0.14.39
 
