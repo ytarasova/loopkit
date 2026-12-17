@@ -60,21 +60,21 @@ IN_PROCESS = ("check-goal.py", "check-pr.py", "progress.py", "new-goal.py")
 _modules: dict = {}
 
 
-def run(script: str, *args: str, cwd: str, env: dict | None = None) -> subprocess.CompletedProcess:
-    """Run a kit script's main() in this process: one import per script, then per call its own argv, cwd, env
+def run(script: str, *args: str, cwd: str) -> subprocess.CompletedProcess:
+    """Run a kit script's main() in this process: one import per script, then per call its own argv, cwd
     and streams, all restored after. Same (returncode, stdout, stderr) as run_cli. Module-level constants are
-    compiled patterns and defaults that no case changes, so the scripts are not re-imported per call."""
+    compiled patterns and defaults that no case changes, so the scripts are not re-imported per call.
+    A case that needs a different environment (TZ especially) uses run_cli: a real process reads it fresh."""
     if script not in IN_PROCESS:
         return run_cli(script, *args, cwd=cwd)
     if HERE not in sys.path:
         sys.path.insert(0, HERE)
     mod = _modules.get(script) or _modules.setdefault(script, importlib.import_module(script[:-3]))
-    saved = (list(sys.argv), os.getcwd(), dict(os.environ))
+    saved = (list(sys.argv), os.getcwd())
     out, err, code = io.StringIO(), io.StringIO(), 0
     try:
         sys.argv = [os.path.join(HERE, script), *args]
         os.chdir(cwd)
-        os.environ.update(env or {})
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             try:
                 mod.main()
@@ -85,8 +85,6 @@ def run(script: str, *args: str, cwd: str, env: dict | None = None) -> subproces
     finally:
         sys.argv = saved[0]
         os.chdir(saved[1])
-        os.environ.clear()
-        os.environ.update(saved[2])
         reset_git_facts()
     return subprocess.CompletedProcess([script, *args], code, out.getvalue(), err.getvalue())
 
@@ -124,6 +122,29 @@ def git_facts_test() -> None:
             assert mod.git_fact("branch") == "other"  # ... until a reset
         finally:
             mod.subprocess.run = real
+            os.chdir(old)
+            mod.reset_git_facts()
+
+
+def git_fact_reset_test() -> None:
+    """run() resets the git facts after each call: a branch switch and a new .gitignore rule both show on the next call."""
+    with tempfile.TemporaryDirectory() as tmp:
+        repo = f"{tmp}/c"
+        subprocess.run(["git", "init", "-q", "-b", "feat-c", repo], check=True)
+        os.mkdir(f"{repo}/.superpowers")
+        run("check-goal.py", "t", cwd=repo)  # loads the module
+        mod, old = _modules["check-goal.py"], os.getcwd()
+        try:
+            os.chdir(repo)
+            mod.reset_git_facts()
+            assert mod.git_fact("branch") == "feat-c" and mod.git_fact("ignored") is False  # no rule yet: cached
+            with open(f"{repo}/.gitignore", "w") as f:
+                f.write(".superpowers/\n")
+            subprocess.run(["git", "switch", "-q", "-c", "feat-c2"], cwd=repo, check=True)
+            assert mod.git_fact("branch") == "feat-c" and mod.git_fact("ignored") is False  # still the cache, not git
+            run("check-goal.py", "t", cwd=repo)  # its finally resets the facts ...
+            assert mod.git_fact("branch") == "feat-c2" and mod.git_fact("ignored") is True  # ... so both are re-read
+        finally:
             os.chdir(old)
             mod.reset_git_facts()
 
@@ -2520,7 +2541,7 @@ def main() -> None:
                     assert not re.search(rf"\b{re.escape(word)}\b", text, re.I), f"{name} names the kit's user ({word})"
     assurance_carry_test()
     land_stack_test()
-    for t in (copy_without_plugin_test, cli_test, git_facts_test, ladder_goal_test,ladder_lands_test, ladder_landed_test, closed_test, runs_test, opus_build_test, issue_test, file_edit_test,
+    for t in (copy_without_plugin_test, cli_test, git_facts_test, git_fact_reset_test, ladder_goal_test,ladder_lands_test, ladder_landed_test, closed_test, runs_test, opus_build_test, issue_test, file_edit_test,
               goal_size_test, goal_warn_test, runner_plumbing_test, closed_markdown_test, test_run_anchor_test, opus_whole_line_test, issue_github_test,
               template_rules_test, parse_and_warning_test, estimates_test, plan_total_test, shipping_test, gate_test, levels_test, new_goal_levels_test, reports_test, close_test, page_test, page_check_test, person_words_test):
         t()
