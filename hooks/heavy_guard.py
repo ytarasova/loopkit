@@ -442,7 +442,7 @@ TOO_LONG = "command too long for the guard to read: split it"
 
 
 def too_long(cmd):
-    return False
+    return len(cmd.encode("utf-8", "replace")) > MAX_BYTES
 
 
 MAX_DEPTH = 50  # nested reads (eval, -c shells, $( ), wrappers) past this are not read: the shell guard refuses them
