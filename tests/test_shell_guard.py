@@ -780,6 +780,16 @@ class MasterGuard(unittest.TestCase):
             self.ok("git restore ':(glob)docs/**'", lv)
             self.ok("rm docs/plans/$F", lv)
 
+    def test_rm_of_a_folder_holding_masters(self):
+        d = self.folder("docs/superpowers/plans/m-master.md", "docs/plans/n-master.md", "build/a.o", "src/a.py")
+        for c in ("rm -rf docs/superpowers/plans", "rm -rf docs/plans", "rm -r docs", "rm -rf .", "rm -fr ./docs/", "cd docs && rm -rf plans",
+                  "rm -rf src docs/plans"):
+            self.no(c, cwd=d)
+        for c in ("rm -rf build/", "rm -rf src", "rm -rf build src", "rm -f src/a.py"):
+            self.ok(c, cwd=d)
+        self.ok("rm -rf docs/superpowers/plans", "L1", cwd=d)
+        self.ok("rm -rf docs/plans", "L0", cwd=d)
+
     def test_cp_into_a_folder(self):
         M = "docs/plans/2026-01-01-x-master.md"
         holder = self.folder("keep/2026-01-01-x-master.md", "empty/a.txt")

@@ -310,6 +310,8 @@ def file_master(b, args, cwd):
     pos = positionals(args)
     if b == "mv":
         return any(map(is_master, pos[:-1])) or bool(pos) and old_master(pos[-1], cwd)
+    if b == "rm":  # a folder that is, or holds, a master goes too (the same check as a git restore of a folder)
+        return any(masters_in(a, cwd) for a in pos)
     if b not in PUTS:
         return any(map(is_master, pos))
     if len(pos) == 1 and b == "ln":
