@@ -26,7 +26,7 @@ import subprocess  # noqa: E402
 import time  # noqa: E402
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from heavy_guard import base, walk  # noqa: E402
+from heavy_guard import TOO_LONG, base, too_long, walk  # noqa: E402
 from level import level  # noqa: E402
 
 GATED = ("finish", "merged", "live", "signal")
@@ -62,6 +62,9 @@ def reports(cmd, cwd):
 
 def judge(cmd, cwd):
     """The refusal reason for cmd, or None (and a stderr note when it fails open)."""
+    if too_long(cmd):
+        lv = level(cwd)
+        return TOO_LONG if lv and lv["level"] in ("L2", "L3") else None
     found = list(reports(cmd, cwd))
     if not found:  # nothing to gate: no level lookup (its git calls) for every Bash command
         return None
