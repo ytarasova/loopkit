@@ -2,6 +2,35 @@
 
 <!-- scriv-insert-here -->
 
+## 0.14.71
+
+A released section now holds the whole change note: it lost its first lines when a note quoted scriv's own marker, and ran into the next heading.
+
+| Change | Where |
+| --- | --- |
+| `release.py` hides scriv's marker text in a fragment while scriv collects (scriv cut the fragment at it), and leaves one blank line before the next `## ` heading. The `## 0.14.68` and later sections lost lines this way; they are restored from the squashed fragments. | `scripts/release.py`, `CHANGELOG.md`, `tests/test_release.py` |
+
+| Change | Where |
+| --- | --- |
+| A `[repo <path>]` header's `cap=` was lost whenever another header followed it in the checks file, so that repo's checks ran uncapped. The matching header's cap now survives later headers; with several matching headers the last one's cap wins, as before. | `bin/heavy`, `tests/test_heavy.py` |
+
+### Upgrading from 0.14.70
+
+Nothing to change.
+
+## 0.14.70
+
+| Change | Where |
+| --- | --- |
+| Evidence by risk level: the R0/R1/R2 lines become a level table (what, evidence, target); one ask per PR; open to merge under 10 minutes; verification uses the standard tool; a repo that is not mission critical sets `"mutation": "none"` and keeps `risk_r2` to what can harm the owner's machine, data or credentials. | `skills/write-goal/SKILL.md`, `skills/write-goal/references/evidence.md` |
+| The L2 dispatches at the lowest level the change allows, holds each PR to the open-to-merge rule and its level's target, and carries the ready-to-merge median and p90 in its sweep line. | `skills/orchestrate/SKILL.md` |
+| The mutation check accepts `K not run (time box)` (mutants that lived = M - N - K), asks a `Not run:` line per cut mutant, refuses a run the box cut whole, and warns on an R1 above `r1_lines` changed lines. | `skills/write-goal/scripts/check-pr.py` |
+| A `mutation` setting, `"required"` (default) or `"none"`: with `"none"` `check-pr.py` asks for no mutation result at any level and prints one note; validated. This repo sets `"none"` and cuts its `risk_r2` to `hooks/*`, `bin/heavy`, `scripts/release.py`, `.github/workflows/release.yml` and `.github/privacy/*`. | `skills/write-goal/scripts/config.py`, `skills/write-goal/scripts/check-pr.py`, `.claude/loopkit.json`, `skills/adopt/SKILL.md` |
+| An `evidence` setting, `{"r1_lines": 200}`, validated: a positive whole number. | `skills/write-goal/scripts/config.py`, `skills/adopt/SKILL.md` |
+| Tests for the cut run, the refused whole cut, the warnings, the CLI path and both settings. | `skills/write-goal/scripts/test_goal_kit.py` |
+
+Upgrading: nothing to change in a repo, the defaults apply, with two changes for a repo on the default `"mutation": "required"`: a mutation line that says `K not run (time box)` now needs its `Not run:` lines (it passed without them before), and an R1 diff above `evidence.r1_lines` changed lines (default 200) gets a warning. A repo that is not mission critical adds `"mutation": "none"` to `.claude/loopkit.json`.
+
 ## 0.14.69
 
 | Change | Where |
@@ -15,6 +44,11 @@ Upgrading: nothing to change. A new `tests/test_*.py` file is collected without 
 
 ## 0.14.68
 
+Ready PRs merge back to back and release as one version: a PR no longer edits `CHANGELOG.md`, it adds one fragment file, and `release.py <pr>` no longer needs the head to contain `main`.
+
+| Change | Where |
+| --- | --- |
+| A PR's change note is one file under `changelog.d/` (any unique name). `release.py --post-merge version` collects the fragments with a pinned `scriv` (`uvx scriv==1.8.2 collect`, config in `changelog.d/scriv.ini`) into the new `## 0.14.N` section and deletes them; a `## Unreleased` section still works, and with both everything lands in one section. "Nothing to release" now means no fragment and no `## Unreleased`. The version commit's diff check accepts only the collected section (and the removed fragment files) next to the version lines and gate markers. | `scripts/release.py`, `changelog.d/scriv.ini`, `CHANGELOG.md` (one `<!-- scriv-insert-here -->` marker) |
 | `release.py <pr>` drops the "head must contain origin/main" refusal. It requires GitHub to call the PR `MERGEABLE` (`UNKNOWN` is asked again a few times, bounded) and its checks green on the unchanged head, then squashes pinned to that head. Main's CI on the combined tree, in the release workflow, is the batch check; a red main means reverting the PR at fault. | `scripts/release.py` |
 | The release workflow installs `uv` (`astral-sh/setup-uv`, pinned by sha) for the version step. Its `publish` job, with `statuses: write` for that job only, posts a `release/checks` commit status on the version commit linking the run (the called `ci.yml`'s check runs attach to the squash commit); a failed post fails the job. | `.github/workflows/release.yml` |
 | `changelog.d/*.md` counts as not-code, like `CHANGELOG.md`, so a docs-only PR with a fragment can still claim R0. | `.claude/loopkit.json` |
@@ -24,6 +58,7 @@ Upgrading: nothing to change. A new `tests/test_*.py` file is collected without 
 ### Upgrading from 0.14.67
 
 Write your change note as `changelog.d/<branch>.md` (`uvx scriv==1.8.2 create`, or by hand) instead of under `## Unreleased`. The `release` workflow runs `uvx`; the runner gets it from `setup-uv`. Keep the `<!-- scriv-insert-here -->` line under the title of `CHANGELOG.md`.
+
 ## 0.14.67
 
 A copy of the kit vendored at any depth (for example under a vendor/ folder) runs its copy test.

@@ -514,6 +514,14 @@ class Guard(unittest.TestCase):
         finally:
             self.write_checks(self.app_checks())
 
+    def test_lock_token_on_a_header_is_ignored_like_cap(self):  # bin/heavy reads lock=<name>; the guard must still match the section
+        for tail in ("lock=kit-heavy.lock", "lock=kit-heavy.lock cap=600", "cap=600 lock=kit-heavy.lock"):
+            self.write_checks(f"[repo {self.app}] {tail}\nmake pre-queue\n")
+            try:
+                self.refused("make pre-queue")
+            finally:
+                self.write_checks(self.app_checks())
+
     # a lone version or help flag asks a question; it runs nothing heavy
     def test_lone_version_or_help_flag_allowed(self):
         for c in ("tsc --version", "tsc -v", "tsc --help", "tsc -h", "node /x/node_modules/.bin/tsc -v",

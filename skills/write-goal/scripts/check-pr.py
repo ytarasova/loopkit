@@ -5,7 +5,7 @@
 A PR body (not a step's evidence file) carries "Risk: R0|R1|R2 because <reason>". R0 or R1 is refused when a changed
 file matches a `risk_r2` glob, or a line of a changed hunk (git diff -W: context and changed lines, so the
 whole enclosing function; never the @@ header, and the +/-/space prefix is stripped so `^` anchors work) matches a
-`risk_r2_diff` regex (in a file matched by `not_code` or under plans_dir, only its changed lines count, not the context); a change to `.claude/loopkit.json` (the repo's own settings) is R2, built in (skipped for R1 with no lists when the changed names cannot be read); R0 also
+`risk_r2_diff` regex (in a file matched by `not_code` or under plans_dir, only its changed lines count, not the context); a change to `.claude/loopkit.json` (the repo's own settings) is R2, built in (skipped for R1 with no lists when the diff cannot be read); R0 also
 above 50 changed lines, or when a changed file is not matched by `not_code` (nor under plans_dir): R0 is text and docs
 only. R0 needs no mutation result and
 one Review line; R1 may write "mutation: not-applicable, <why>"; R2's Review names opus or fable. The diff is HEAD against
@@ -23,7 +23,10 @@ Fails (exit 1) unless the body has these four sections, and a deliverable two mo
                 security), naming the commit it ran on (on a PR, its head, or an earlier commit when every
                 file changed since matches not_code or is under plans_dir); mutation as "N of M killed" in
                 its fenced output, with a "Survivor: <mutant>, <why it stands>" line per mutant that lived,
-                or "mutation: not-applicable, <why>",
+                or "mutation: not-applicable, <why>"; a run the time box cut reads "N of M killed, K not run
+                (time box)" with a "Not run: <mutant>" line per cut mutant (a run that cut all of them is
+                refused; an R1 diff above the `evidence` setting's r1_lines is a warning, not a failure; with the
+                `mutation` setting "none" no mutation result is asked at any level, and one note says so),
                 named in a heading, a bullet or a fenced block, with the output it printed in a fenced block
   ## Evidence   a "### UC<n> <who does what, and what they end up with>" per use case it proves, each with
                 its proof for the use case's surface (a step that only enables one, such as a fake or a
@@ -94,6 +97,10 @@ TEST_OUTPUT = re.compile(
 _N = r"(?<![\d,])(\d{1,7}(?:,\d{3}){0,3})"  # bounded: the scan stays linear on long digit runs
 KILLED = re.compile(rf"{_N}\s*(?:/|of|out\s+of)\s*(?:the\s+)?{_N}\s+(?:mutants?\s+)?(?:were\s+)?killed\b"
                     rf"|\bkilled\s+{_N}\s*(?:/|of|out\s+of)\s*{_N}\b", re.I)
+NOT_RUN = re.compile(r"[,;(\s]\s{0,8}(?<!\d)(?<!\d,)(\d{1,7}(?:,\d{3}){0,3})\s+not\s+run\s*\(\s*time\s+box\s*\)", re.I)  # "8 of 10 killed, 2 not run (time box)"
+# "Not run: <mutant>", one line per mutant the box cut; "none" is no mutant
+CUT = re.compile(r"^[^\w\n]*(?:\d+[.)]\s*)?not\s+run:[ \t]*(?!(?:none|n/?a|0)\b)\w", re.M | re.I)
+WARNINGS: list = []  # what the checks found that is no failure; reset by problems(), printed by main() as "warning: ..."
 # "Survivor: <mutant>, <why it stands>", one line per mutant that lived; "none" or a bare name is no reason
 SURVIVOR = re.compile(r"^[^\w\n]*(?:\d+[.)]\s*)?survivors?\b[^\w\n]*(?!(?:none|n/?a|0)\b)\w[^\n]*?[,;:]\s*\w", re.M | re.I)
 DOCS = re.compile(r"^\*\*Docs:?\*\*:?[ \t]+(updated|not-applicable)\b([^\n]*)", re.M | re.I)  # pr_body docs_line
@@ -365,6 +372,7 @@ def problems(body: str, files: list[str], surfaces: dict[str, list[str]], checks
              ucs: dict[str, str] | None = None, deliverable: bool = False, step: bool = False,
              live: bool = True, ladder: bool = True, risk: str = "", lay: dict = PR_BODY) -> list[str]:
     out = []
+    WARNINGS.clear()
     if risk == "R0":  # R0 needs no mutation result
         checks = [c for c in checks if c.lower() != "mutation"]
     assurance, evidence = parts(body, lay)
@@ -389,17 +397,29 @@ def problems(body: str, files: list[str], surfaces: dict[str, list[str]], checks
     if ("mutation" in (c.lower() for c in checks) and assurance
             and not any(x.startswith("Assurance does not show mutation") for x in out)):
         num = lambda x: int((x or "0").replace(",", ""))
-        runs = [(num(a or c), num(b or d)) for a, b, c, d in KILLED.findall("\n".join(FENCE.findall(assurance)))]
-        runs = [(k, m) for k, m in runs if 1 <= m and k <= m]  # 0 of 0 claims nothing ran
+        output = "\n".join(FENCE.findall(assurance))
+        runs = []  # (killed, total, cut by the time box)
+        hits = list(KILLED.finditer(output))
+        for i, hit in enumerate(hits):
+            a, b, c, d = hit.groups()
+            end = output.find("\n", hit.end())
+            bound = min(len(output) if end < 0 else end, hits[i + 1].start() if i + 1 < len(hits) else len(output))
+            cut = NOT_RUN.search(output, hit.end(), bound)  # after this count, before the next count or the line's end
+            runs.append((num(a or c), num(b or d), num(cut.group(1)) if cut else 0))
+        runs = [(k, m, x) for k, m, x in runs if 1 <= m and x < m and k <= m - x]  # 0 of 0, and a run the box cut whole (x = m), claim nothing ran
         if not runs and not re.search(r"^[^\w\n]*mutation\w*\b[^\n]*?\bnot-applicable[^\w\n]+\w", assurance, re.M | re.I):
             out.append('Assurance shows no mutation result: "N of M killed" in the fenced output (each new rule or branch '
-                       'disabled in turn, its tests run each time), or "mutation: not-applicable, <why>" for a change with no logic')
-        lived = max((m - k for k, m in runs), default=0)
+                       'disabled in turn, its tests run each time; a run the time box cut whole shows nothing), '
+                       'or "mutation: not-applicable, <why>" for a change with no logic')
+        lived = max((m - k - x for k, m, x in runs), default=0)
+        cut = max((x for _, _, x in runs), default=0)
         named = len(SURVIVOR.findall(masked(assurance)))
         if lived > named:
             out.append(f"{lived} mutant(s) survived and {named} named: give each its own \"Survivor: <mutant>, <why it stands>\" "
                        "line (equivalent to the original, or the test that now kills it)")
-
+        listed = len(CUT.findall(masked(assurance)))
+        if cut > listed:
+            out.append(f"{cut} mutant(s) not run (time box) and {listed} named: give each its own \"Not run: <mutant>\" line")
     cases = use_cases(evidence)
     if not evidence and lay["verification"]:
         out.append(f'Evidence is not told by use case: no "### UC<n> <who does what>" heading under "## {lay["verification"]}"')
@@ -558,7 +578,7 @@ def parse_diff(text: str) -> tuple[dict[str, int], list[tuple[str, str, bool]]]:
     return counts, lines
 
 
-def read_diff(pr: dict | None = None, base: str = "origin/main", names_only: bool = False):
+def read_diff(pr: dict | None = None, base: str = "origin/main"):
     """parse_diff of the change: a PR's head against its base (both fetched here, gh pr diff has no -W), or HEAD
     against `base`. (counts, lines), or an error string when it cannot be read."""
     def git(*a: str) -> subprocess.CompletedProcess:
@@ -583,14 +603,14 @@ def read_diff(pr: dict | None = None, base: str = "origin/main", names_only: boo
             head = "HEAD"
         rng = ["--end-of-options", f"{base}...{head}"]
         names = git("diff", "--name-only", "-z", "--no-renames", "--ignore-submodules=none", *rng)
-        r = names if names_only else git(
+        r = git(
             "diff", "-W", "--text", "--no-textconv", "--ignore-submodules=none", "--no-color", "--no-ext-diff", "--no-renames",
             "--src-prefix=a/", "--dst-prefix=b/", *rng)
     except FileNotFoundError:
         return "git not found"
     if names.returncode or r.returncode:
         return f"git diff {base}...{head} failed: {(names.stderr or r.stderr).strip()[:200]}"
-    counts, lines = parse_diff("" if names_only else r.stdout)
+    counts, lines = parse_diff(r.stdout)
     return {f: counts.get(f, 0) for f in names.stdout.split("\0") if f}, lines
 
 
@@ -620,6 +640,9 @@ def risk_problems(level: str, diff, cfg: dict) -> list[str]:
             out.append(f"R0 is text and docs only (files matched by not_code): {code[0]} is not; claim R1 or R2" + (f" and {len(code) - 1} more" if len(code) > 1 else ""))
     if level == "R0" and sum(counts.values()) > 50:
         out.append(f"R0 changes {sum(counts.values())} lines (additions plus deletions); above 50 it is R1 at least")
+    size = sum(n for f, n in counts.items() if f != "CHANGELOG.md" and not any(re.search(p, f) for p in cfg["not_code"]))
+    if level == "R1" and size > cfg["evidence"]["r1_lines"]:  # a size to split at, not a failure; tests count, the changelog and not_code do not
+        WARNINGS.append(f"R1 changes {size} lines; at most about {cfg['evidence']['r1_lines']} is one ask: split it")
     return out
 
 
@@ -681,14 +704,15 @@ def main() -> None:
     ladder = owner_rules(open(master).read(), LADDER) if step and master else True
     # a step's evidence file and a closed step carry no Risk line
     level, risk_fails = ("", []) if step or want_closed else risk_level(body)
+    lay = layout(cfg)
+    found = problems(body, files, cfg["surfaces"], cfg["assurance"], ucs, deliverable=not step, step=owner, live=live, ladder=ladder, risk=level, lay=lay)  # resets WARNINGS: before risk_problems adds its own
     # The diff is read when a rule needs it: R0's size, or R1 against the repo's R2 lists. R2 is never loosened by it.
     if level == "R0" or (level == "R1" and (cfg["risk_r2"] or cfg["risk_r2_diff"])):
         risk_fails += risk_problems(level, read_diff(pr if head else None, base), cfg)
-    elif level == "R1":  # no lists: only the changed names, for the built-in settings rule; unreadable, it is skipped
-        names = read_diff(pr if head else None, base, names_only=True)
-        risk_fails += [] if isinstance(names, str) else risk_problems(level, names, cfg)
-    lay = layout(cfg)
-    fails = (risk_fails + problems(body, files, cfg["surfaces"], cfg["assurance"], ucs, deliverable=not step, step=owner, live=live, ladder=ladder, risk=level, lay=lay)
+    elif level == "R1":  # no lists: the built-in settings rule and the size warning; unreadable, it is skipped
+        diff = read_diff(pr if head else None, base)
+        risk_fails += [] if isinstance(diff, str) else risk_problems(level, diff, cfg)
+    fails = (risk_fails + found
              + (stale(body, head, git_changed, cfg["plans_dir"], tuple(cfg["not_code"]), lay) if head else [])
              + (ready(pr) if want_ready else []))
     if want_closed:
@@ -696,6 +720,10 @@ def main() -> None:
         fails += shut
         for n in notes:
             print(f"note: {n}")
+    if cfg["mutation"] == "none":
+        print('note: mutation not checked: this repo\'s "mutation" setting is none')
+    for w in WARNINGS:
+        print(f"warning: {w}")
     for f in fails:
         print(f"FAIL {f}")
     print("ok" if not fails else f"{len(fails)} failure(s)")

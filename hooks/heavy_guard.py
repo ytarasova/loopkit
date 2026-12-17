@@ -572,7 +572,7 @@ def checks_list(path):
         line = line.strip()
         if not line or line.startswith("#"):
             continue
-        line = re.sub(r"\s+cap=\d+$", "", line)  # bin/heavy's time cap, not part of the command
+        line = re.sub(r"(?:\s+(?:cap=\d+|lock=\S*))+$", "", line)  # bin/heavy's time cap and lock name, not part of the command
         if line.startswith("["):
             m = re.fullmatch(r"\[repo\s+(\S.*?)\]", line)
             p = os.path.expanduser(m.group(1)) if m else ""
