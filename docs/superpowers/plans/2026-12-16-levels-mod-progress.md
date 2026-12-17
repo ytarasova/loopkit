@@ -126,14 +126,24 @@ refusal), P2, P3, then P5 after check-page.py.
 
 ## In flight
 
-- PR #53 (step 2) rebase on main, Model: sonnet, 15m; then a fresh review, Model: opus, 15m.
-- Step 3 guards, branch kit/levels-hooks, worktree loopkit.worktrees/kit/levels-hooks, Model: sonnet, 1h.
+(2026-12-17 09:10 EST; the 0.15-era lines below this section are history.)
+
+- PR #72, the shell guard (P1), head 8b8b5ce, 0.14.24, CI green: the kill rule is an allow list on raw words. Fresh
+  delta review (Opus 5.5) running; merge and release when CLEAN.
+- PR #78, the heavy lock's queue order and cleanup window (main's red 3.14 test), 0.14.25: round 3 (sonnet) makes
+  `lstart` TZ- and locale-proof (`LC_ALL=C TZ=UTC` at both ends; test claims in America/New_York, checks in UTC, with
+  the real ps) and adds `cleanup overdue` to `heavy status`. No merge before the TZ test is in. ETA released 10:15 EST.
 
 ## Next
 
-1. Step 2 (branch kit/levels-loops): when the builder reports, PR, fresh review, merge, signal.
-2. PR #49 (L1 skill, 7151f55): review CLEAN; merge after step 2.
-3. Steps 3, 5, 6 as planned. Every subagent prompt carries the rules in force.
+1. First in the next piece: level.py and check-goal.py agreement. Direction (loopkit-orchestrator): check-goal stays
+   strict; level.py stays LENIENT for the guard, as a malformed header giving no level would turn the write refusal
+   off (fail open). Any `Level: L0-L3` line gives a level; with two lines the stricter one applies (any L1-L3 means
+   the refusal applies). Test: every header check-goal accepts gives the same level and parent in level.py; every
+   header it refuses still gives level.py a level whenever a Level line exists.
+2. P2 Linear guard (L0 exempt) and P3 code-edit and no-opus-build-dispatch guards, in parallel, 1h each.
+3. P5 stale-page gate: check-page.py is on main (0.14.23, #81).
+4. Low follow-ups: `node tsc -v` runs a local `./tsc`; `make -j8 lint`, `dash`/`ksh -c` not caught by the heavy guard.
 
 ## What is left
 
