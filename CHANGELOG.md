@@ -10,6 +10,18 @@
 | One log line per job in `<HEAVY_LOCK>.log`: who, start (UTC ISO), elapsed s, exit code, 1-minute load, `cap-kill` or empty, command, tab-separated. `heavy status` ends with `last cap hit: ...` after a cap kill. The log is never rotated, is created with mode 600, and a failed write prints nothing. A cap kill frees the slot only after the whole group is gone (KILL after the grace, even when the leader left on TERM); the timer signals only while its heavy is alive (same pid and start time), so a SIGKILLed heavy leaves its check uncapped and nothing can hit a stranger's process: never kill heavy with -9. | `bin/heavy`, `README.md`, `tests/test_heavy.py` |
 | The heavy guard ignores a trailing `cap=<n>` on a header or a list line, so a capped line still matches its command. | `hooks/heavy_guard.py`, `tests/test_heavy_guard.py` |
 
+## 0.14.40
+
+The kit's own scan speed tests measure CPU time, not wall time, so they no longer fail on a busy machine.
+
+| Change | Where |
+| --- | --- |
+| The five speed checks on adversarial input (the credential scan, the image scan, the comment scan, the mutation rule and the release notes rule) time with `time.process_time()` instead of `time.time()`; the 3 second limits are unchanged. | `skills/write-goal/scripts/test_goal_kit.py` |
+
+### Upgrading from 0.14.39
+
+Nothing to change. A repo with its own copy of the kit's tests may make the same change in its copy.
+
 ## 0.14.39
 
 A `clauses` setting: the constitution clause numbers the kit cites come from settings, so a repo whose constitution numbers its rules differently can take the kit unchanged. Repos that do not set it see no change.
