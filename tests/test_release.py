@@ -584,6 +584,16 @@ class ReleaseTest(unittest.TestCase):
         self.assertIsNone(sha)
         self.assertEqual((env.tip("main"), fake.pushes()), (tip, []))
 
+    def test_a_pr_titled_release_loopkit_notes_is_not_a_version_commit(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        env = Env(tmp.name)
+        env.squash("release: loopkit notes (#11)")
+        sha, fake, ok = self.pm(env)
+        self.assertTrue(ok, getattr(self, "err", ""))
+        self.assertEqual(sha, env.tip("main"))
+        self.assertEqual(git(env.origin, "log", "-1", "--format=%s", "main"), "release: loopkit 0.14.4")
+
     def test_two_squash_commits_since_the_last_tag_release_as_one_version(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)

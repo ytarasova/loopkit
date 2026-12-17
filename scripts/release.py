@@ -214,7 +214,8 @@ def post_merge_version(repo):
         raise Refuse("working tree is dirty")
     ok(repo, "git", "fetch", "origin")
     log = ok(repo, "git", "show", "origin/main:CHANGELOG.md")
-    if ok(repo, "git", "log", "-1", "--format=%s", "origin/main").startswith("release: loopkit ") or not re.search(UNRELEASED, log, re.M):
+    subject = ok(repo, "git", "log", "-1", "--format=%s", "origin/main")
+    if re.fullmatch(r"release: loopkit 0\.14\.\d+", subject) or not re.search(UNRELEASED, log, re.M):
         print("nothing to release: main has no `## Unreleased`, or its tip is a release commit")
         return None
     n = max(remote_tags(repo)) + 1

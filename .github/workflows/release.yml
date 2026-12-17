@@ -17,6 +17,7 @@ concurrency:
 jobs:
   version:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     outputs:
       sha: ${{ steps.v.outputs.sha }}
     steps:
@@ -33,7 +34,7 @@ jobs:
   checks:  # pushes made with GITHUB_TOKEN start no workflows, so ci.yml is called on the version commit
     needs: version
     if: needs.version.outputs.sha != ''
-    permissions:
+    permissions:  # no timeout-minutes here: a called workflow's jobs carry their own, in ci.yml
       contents: read
       pull-requests: read
     uses: ./.github/workflows/ci.yml
@@ -43,6 +44,7 @@ jobs:
   publish:
     needs: [version, checks]
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:

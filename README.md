@@ -477,8 +477,13 @@ starts no workflow, so the checks are called), then `release.py --post-merge pub
 the GitHub release `--latest`. GitHub keeps one pending run per group and a newer pending run replaces the older, so two
 close merges can release as one version: a release covers everything under `## Unreleased` on `main` when its run
 starts, and its notes list every PR in it, found from the `(#n)` in the squash commits since the last tag. Branch
-protection must let `github-actions` push to `main` (it is the actor that does). `--full` makes `release.py <pr>` do
-what follows in the same run instead (scratch repos, the tests, a stuck workflow): on `main`, it takes the next
+protection must let `github-actions` push to `main` (it is the actor that does). After a red `checks` job use
+"Re-run failed jobs": "Re-run all jobs" runs the version step again, which sees the version commit at the tip and
+releases nothing. If a version commit has no tag (the workflow refuses with the leftover-heading message, `a ## 0.14.N
+already in the CHANGELOG`), judge its checks, and when they are good run
+`python3 scripts/release.py --post-merge publish --sha <the version commit>` to tag and publish it. `--full` makes
+`release.py <pr>` do what follows in the same run instead (scratch repos, the tests, a stuck workflow); it races the
+workflow: either side's version commit may win, the loser refuses, and the end state is correct. On `main`, it takes the next
 `v0.14.<n>` tag, writes the number into
 `plugin.json`, `config.py`, the CHANGELOG heading and the marked constants (the marker becomes `# since 0.14.N`) and
 pushes one commit `release: loopkit 0.14.N` straight to `main` (plain; if `main` moved it redoes it once on the new
