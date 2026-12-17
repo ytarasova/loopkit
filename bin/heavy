@@ -173,7 +173,9 @@ cleanup() {
   [ -n "$tm" ] && { kill -TERM -- "-$tm" 2>/dev/null; wait "$tm" 2>/dev/null; tm=''; }
   if [ -n "$t0" ]; then
     : "${el:=$((SECONDS - t0))}"
-    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$who" "$startiso" "$el" "$rc" "$loadavg" "$([ -e "$capmark" ] && echo cap-kill)" "$cmdtxt" >>"$base.log" 2>/dev/null
+    # The log holds commands as given, so a new one is private (umask 077); a failed write prints nothing and changes no exit code.
+    # ponytail: one printf >> per line is atomic only under PIPE_BUF (4096 on Linux, 512 on macOS); a longer command can interleave.
+    ( umask 077; printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$who" "$startiso" "$el" "$rc" "$loadavg" "$([ -e "$capmark" ] && echo cap-kill)" "$cmdtxt" >>"$base.log" ) 2>/dev/null
     t0=''
   fi
   rm -f "$ticket" "$capmark"
@@ -237,22 +239,32 @@ if [[ ${HEAVY_MAX_HOLD-} =~ ^[0-9]+$ ]]; then cap=$((10#$HEAVY_MAX_HOLD)); capsr
 [ "${cap:-0}" -gt 0 ] || cap=''
 grace=${HEAVY_KILL_GRACE:-10}; [[ $grace =~ ^[0-9]+$ ]] || grace=10
 startiso=$(date -u +%Y-%m-%dT%H:%M:%SZ); loadavg=$(load); t0=$SECONDS
+hs=$(start_of $$)   # heavy's start time: tells it from an unrelated process that reuses its pid
+rm -f "$capmark"    # a stale marker of a dead heavy with this pid must not read as a cap kill
 set -m; "$@" <&0 & bg=$! grp=$!
 # The timer is its own group (set -m), so one kill of that group ends it and its sleep, never leaving an orphan. It counts from
-# here, the start of the check, and tells the main script by the marker file that it fired.
+# here, the start of the check, and tells the main script by the marker file that it fired. Before each signal it checks that
+# this very heavy is still alive (pid and start time): if heavy was SIGKILLed, the group id may belong to someone else by now,
+# so the timer writes no marker, signals nothing and ends. Its stderr is silenced (no "Terminated" line when heavy stops it).
 if [ -n "$cap" ]; then
-  ( sleep "$cap"; : >"$capmark"; kill -TERM -- "-$grp" 2>/dev/null; sleep "$grace"; kill -KILL -- "-$grp" 2>/dev/null ) </dev/null & tm=$!
+  up() { local n; kill -0 "$1" 2>/dev/null && { n=$(start_of "$1"); [ -z "$n" ] || [ "$n" = "$hs" ]; }; }
+  ( sleep "$cap"; up "$$" || exit 0; : >"$capmark"; kill -TERM -- "-$grp" 2>/dev/null
+    sleep "$grace"; up "$$" || exit 0; kill -KILL -- "-$grp" 2>/dev/null ) </dev/null 2>/dev/null & tm=$!
 fi
 set +m
 # The owner line now carries the check's pid (its group leader), so a SIGKILL to heavy alone does not free the slot.
-hs=$(start_of $$)   # heavy's start time: tells it from an unrelated process that reuses its pid
 line2="$who $grp ${line#"$who $$ "}"$'\n'"$$${hs:+@$hs}"
 [ "$(cat "$L/owner" 2>/dev/null)" = "$line" ] && echo "$line2" > "$L/owner"
-wait "$bg"; rc=$?; bg='' grp='' launching=''
+wait "$bg"; rc=$?; bg='' launching=''
 el=$((SECONDS - t0))
+capped=''; [ -e "$capmark" ] && capped=1
 [ -n "$tm" ] && { kill -TERM -- "-$tm" 2>/dev/null; wait "$tm" 2>/dev/null; tm=''; }
-if [ -e "$capmark" ]; then
+if [ -n "$capped" ]; then
+  # The leader may have left on TERM while a child ignores it: the slot is freed only after the group is gone, KILL after the grace.
+  for ((i = 0; i < grace; i++)); do kill -0 -- "-$grp" 2>/dev/null || break; sleep 1; done
+  kill -KILL -- "-$grp" 2>/dev/null
   rc=124
   echo "heavy: $who stopped after ${el}s (cap ${cap}s from $capsrc): $cmdtxt; slot freed" >&2
 fi
+grp=''
 exit "$rc"
