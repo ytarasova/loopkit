@@ -3,7 +3,7 @@
 // coloring), and the mod maps each span's style onto its own Text and Link elements. Every word shown comes from the
 // core's words; color is never the only signal: every colored part has its word.
 import { verification, type Block, type Chip, type Mark, type Row, type Screen, type StatusFacts } from "../core/screen";
-import { BRAND, done, left, LINE, MARK, needYou, VERIFIED, type Shown } from "../core/words";
+import { BRAND, done, left, LINE, MARK, needYou, PAGE_COUNT, VERIFIED, type Shown } from "../core/words";
 import { PATH } from "../core/paths";
 import { parts, plain } from "../core/said";
 
@@ -183,6 +183,7 @@ export function statusLine(s: StatusFacts, o: Opts & { page?: string }): Line[] 
       ...(eta ? [[at("numbers", sp(left(s.etaMs!), "cyan"))]] : []),
       ...(verify ? [[at(s.check?.status === "findings" ? "attention" : "verification", sp(v.text, TONE[v.state]))]] : []),
       ...(s.needsYou ? [[at("needs-you", sp(needYou(s.needsYou), "yellow"))]] : []),
+      ...(["outOfDate", "decisions", "handedOff"] as const).flatMap(k => s.pages?.[k] ? [[at("pages", sp(PAGE_COUNT[k](s.pages[k]), "yellow"))]] : []),
     ];
     // The mark, a space of its own, the name: "↻ loopkit", the mark one column wide.
     return [sp(mark, "bold"), sp(" "), sp(BRAND.name, "bold"), sp("  "), ...parts.flatMap((p, i) => [...(i ? [sp(sep, "dim")] : []), ...p])];

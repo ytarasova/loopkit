@@ -13,7 +13,7 @@ import { outcomeOps } from "./modules/outcome";
 import { answering } from "./modules/person-review";
 import { stateOf } from "./now";
 import type { Change } from "./outcome";
-import { pageNameOf, type Page } from "./page";
+import { chainOpen, pageNameOf, type Page, type PageCounts } from "./page";
 import { checkPage, pagesOps } from "./modules/pages";
 import { parentOf } from "./records";
 import type { Focus, Ports } from "./ports";
@@ -40,7 +40,9 @@ export type Loopkit = {
   // `published`: the link its copy was just published at.
   page(opts?: { session?: string; published?: string }): Promise<{ page: Page; failures: string[] }>;
   pageCheck(session?: string): Promise<string[]>;   // why the page is not whole or not current; none when it is
-  focus(f?: Focus): Promise<Focus>;                                       // reads, or sets when f is given
+  // The status line's page counts for this session and its children (page.ts pageCounts); none with no pages folder wired, or none page of its own yet.
+  pageCounts(): Promise<PageCounts | undefined>;
+  focus(f?: Focus): Promise<Focus>;                                    // reads, or sets when f is given
   at(f: Focus): Loopkit;                                                  // acts on the focus with f laid over it, without moving the focus
   // parents default to the focused iteration, else the root; an alternative takes the parents of the one it replaces. Takes the focus.
   startIteration(title: string, opts?: { parents?: string[]; alternativeTo?: string }): Promise<Iteration>;
@@ -112,7 +114,7 @@ export function createLoopkit(ports: Ports, over: Focus = {}): Loopkit {
     await fired("close", undefined, { item: to, iteration });
     const { records, skipped } = await store.read(to);
     const page = ports.pages && parentOf(records) !== undefined ? await checkPage(ports, pageNameOf(to, records).session) : [];
-    return [...refusal(await stateOf(ports, records, skipped), records, iteration), ...page];
+    return [...refusal(await stateOf(ports, records, skipped), records, iteration), ...chainOpen(records), ...page];
   };
   // A host's trigger on the focus, shown in paths, and the status after it when asked (it is derived: not on every
   // tool call); undefined with no work item focused.

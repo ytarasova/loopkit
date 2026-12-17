@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+## 0.15.3
+
+- A step's close waits for its merges' go-live and signal: `loopkit iter close --done` is refused while a delivered
+  `send finish` for a change has no delivered `send live` and no delivered `send signal` for the same change; the
+  refusal names each change and what it lacks, and the fix.
+- The status line counts the pages: `N pages out of date`, `N decisions wait on the owner` and `N finished not
+  cleaned`, each only when not zero, for a session that has a page. Decisions and finished are not shown for a session
+  whose level is known to be L3 (`LOOPKIT_LEVEL`). The mod now wires the pages folder, `LOOPKIT_SESSION` and the
+  terminal's name, as the CLI does.
+- The mod refuses a `loopkit send finish` or `loopkit iter close` at the agent's Bash call while the session's page is
+  out of date, with the failures and the fix (a classic PreToolUse hook, so Bash calls still move to the background);
+  a check that cannot run allows the call and logs a line, the core gate still refuses at the command.
+- `loopkit plan --check` reads build verbs in the whole step before `Model:`, not only its title; after `and` or `then`
+  only a build verb counts (so "Review and approve the PR" passes); any bold line that is not a model line ends Steps.
+- The refusal of a session that is not the terminal's suggests `loopkit decide session <terminal>` only when the
+  refused session is the focused work item's; otherwise it says the session is claimed. Items made in one tmux session
+  with no `--session` share that session's page.
+
 ## 0.15.2
 
 - Agent levels, release fixes. `send finish`, `live` and `signal` join their parts on one line with `; ` and end

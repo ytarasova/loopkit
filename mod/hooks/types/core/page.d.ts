@@ -84,6 +84,20 @@ export declare function pageOf(session: string, parent: string | undefined, own:
  * lists for it that is older than `lagMs`; and its published copy has not trailed its last event for longer than `lagMs`.
  */
 export declare function pageCheck(session: string, page: Page | undefined, folder: Page[], events: PageEvent[], now: Date, lagMs: number): string[];
+/** What the status line counts of the pages: pages out of date, decisions waiting on the owner, finished worktrees not yet cleaned up. */
+export type PageCounts = {
+    outOfDate: number;
+    decisions: number;
+    handedOff: number;
+};
+/**
+ * The counts of `session`'s page and its children's: `failing` names the sessions whose page check fails; decisions are
+ * the received decisions on this page and the children's with no ack; handed off, the received finish, live and signal
+ * reports on this page whose text hands the worktree to this session, with no ack.
+ */
+export declare function pageCounts(session: string, folder: Page[], failing: string[]): PageCounts;
+/** Why a step may not close: each change with a delivered finish and no delivered go-live or signal reading, with what it lacks. */
+export declare function chainOpen(records: LkRecord[]): string[];
 /** The page name and parent of a work item's records: its session (else its id) and its parent. */
 export declare const pageNameOf: (item: string, records: LkRecord[]) => {
     session: string;

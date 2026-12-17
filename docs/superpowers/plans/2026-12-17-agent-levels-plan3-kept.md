@@ -34,11 +34,22 @@ signal; with live and signal, it closes; an undelivered live does not count.
   `pages` (the adapter `pagesFrom`, given an env object read with `$.env.get` for `LOOPKIT_PAGES`, `LOOPKIT_PAGE_LAG`),
   `session` (`LOOPKIT_SESSION`) and `host` (`hostSession`): export what the bundle needs from the mod's core entry.
   A failure to read pages leaves the counts out and logs one line; it never blocks the turn.
-- Tests: `bun run test:mod` cases: counts drawn when not zero, absent at zero, absent with no pages folder.
+- Scope (the parent, 2026-12-17, agreed with `kit-levels-mod`, so `draw.ts` has one editor): all status-line counts
+  are this step's, including `kit-levels-mod`'s step 5 (its master plan on `kit/levels-mod`, ask B3, UC-M4: "An L1
+  or L2's status line shows `N decisions wait on the owner` and `N finished not cleaned`, each only when not zero").
+  So the three texts are `N pages out of date`, `N decisions wait on the owner`, `N finished not cleaned` (the last
+  counts `handedOff`: a finished worktree handed to this session and not yet acknowledged as removed). Decisions and
+  finished are shown for a session whose level is L1 or L2 when the level is known (`LOOPKIT_LEVEL`, or the level
+  `kit-levels-mod`'s `levels.ts` keeps once on `main`), and for any session with a page when it is not; pages out of
+  date for any session with a page. `kit-levels-mod`'s step-6 sandbox checks these counts on `main` after this merges.
+- Tests: `bun run test:mod` cases: counts drawn when not zero, absent at zero, absent with no pages folder; decisions
+  and finished not drawn for a known L3.
 
 ## 3. The out-of-date page hook (mod)
 
-`on("tool.call", { tool: "Bash" }, ...)`: when the command runs `loopkit send finish` or `loopkit iter close` (match
+A classic `PreToolUse` hook with matcher `{ tool: "Bash" }`, denying there (lesson from `kit-levels-mod`'s review: a
+`tool.call` hook on Bash holds every Bash call and turns off its move to the background, see `host.ts`'s note; its
+guards do the same). When the command runs `loopkit send finish` or `loopkit iter close` (match
 `\bloopkit\b[^;&|]*\b(send\s+finish|iter\s+close)\b`, also through `bun <...>/cli.ts`), the hook runs `pageCheck` for
 the session (as `loopkit page --check` would) and, when it fails, returns `{ deny }` naming the failures and the fix
 (`loopkit page`, or the parent's page is the parent's to rebuild). A check that cannot run (no pages folder, no

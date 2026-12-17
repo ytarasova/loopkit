@@ -98,6 +98,12 @@ export declare const BRAND: {
 export declare const plural: (n: number, one: string, many?: string) => string;
 export declare const approved: (yes: boolean) => "approved" | "not approved";
 export declare const done: (delivered: number, total: number) => string;
+/** The status line's page counts, each drawn only when not zero. */
+export declare const PAGE_COUNT: {
+    readonly outOfDate: (n: number) => string;
+    readonly decisions: (n: number) => string;
+    readonly handedOff: (n: number) => string;
+};
 export declare const needYou: (n: number) => string;
 export declare const findings: (n: number) => string;
 export declare const NOT_VERIFIED = "not verified";
@@ -378,11 +384,15 @@ export declare const SEND: {
     readonly badChange: (c: string) => string;
     readonly notAMerge: (what: string) => string;
     readonly notAnAck: (what: string) => string;
+    readonly chainOpen: (change: string, lacks: string[]) => string;
+    readonly noLive: "no go-live";
+    readonly noSignal: "no signal reading";
     readonly noFinish: (what: string, c: string) => string;
     readonly noCodeHost: "send finish: no code host is wired here to read the change";
     readonly notMerged: (why: string) => string;
     readonly unsafe: (why: string) => string;
     readonly noPlace: (what: string, why: string) => string;
+    readonly handedOffTail: "is yours to remove";
     readonly handedOff: (place: string) => string;
     readonly stays: (place: string) => string;
     readonly noTransport: "no transport is set here: the CLI reads LOOPKIT_SEND, a JSON list of words such as [\"ade\",\"send\"]";
@@ -414,7 +424,7 @@ export declare const PAGES: {
     readonly noFolder: "no pages folder is wired here";
     readonly notYours: (s: string) => string;
     readonly notOwnStore: (s: string) => string;
-    readonly notHost: (s: string, host: string) => string;
+    readonly notHost: (s: string, host: string, own: boolean) => string;
     readonly notThisSession: (s: string, mine: string) => string;
     readonly notChild: (to: string) => string;
     readonly needsTo: (what: string) => string;

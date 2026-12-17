@@ -15,4 +15,4 @@ export declare function requireHost(ports: Ports, session: string): Promise<void
 export declare function writePage(ports: Ports, session: string, published?: string): Promise<Page>;
 /** The session that names the focused work item's page. */
 export declare function focusedSession(h: Here): Promise<string>;
-export declare function pagesOps(h: Here): Pick<Loopkit, "page" | "pageCheck">;
+export declare function pagesOps(h: Here): Pick<Loopkit, "page" | "pageCheck" | "pageCounts">;

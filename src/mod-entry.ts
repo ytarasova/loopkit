@@ -17,6 +17,8 @@ export { reportPage } from "./adapters/report-page";
 export { recordsNothing, runCommand } from "./core/commands";
 export { actorFrom, CI_PROBE, ciIn } from "./adapters/actor";
 export { gitArtifacts, gitConnector } from "./adapters/git";
+export { hostSession, pagesFrom } from "./adapters/pages";
+export { pageCheck, pageCounts, type Page, type PageCounts } from "./core/page";
 export { gitAiConnector, noteFor } from "./adapters/git-ai";
 export { needs } from "./core/connectors";
 export { CORE_MODULES } from "./core/modules/index";

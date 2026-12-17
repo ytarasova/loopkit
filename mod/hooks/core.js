@@ -603,6 +603,7 @@ __export(exports_words, {
   PLACE: () => PLACE,
   PATH_WORD: () => PATH_WORD,
   PARENT: () => PARENT,
+  PAGE_COUNT: () => PAGE_COUNT,
   PAGES: () => PAGES,
   PAGE: () => PAGE,
   OVERTURN: () => OVERTURN,
@@ -688,6 +689,11 @@ var BRAND = { mark: "↻", ascii: "@", name: "loopkit" };
 var plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 var approved = (yes) => yes ? "approved" : "not approved";
 var done = (delivered, total) => `${delivered}/${total} done`;
+var PAGE_COUNT = {
+  outOfDate: (n) => `${n} pages out of date`,
+  decisions: (n) => `${n} decisions wait on the owner`,
+  handedOff: (n) => `${n} finished not cleaned`
+};
 var needYou = (n) => `${n} need${n === 1 ? "s" : ""} you`;
 var findings = (n) => plural(n, "finding");
 var NOT_VERIFIED = "not verified";
@@ -829,12 +835,16 @@ var SEND = {
   badChange: (c) => `refused, nothing sent: ${JSON.stringify(c)} is not a change: a number or an https link`,
   notAMerge: (what) => `send ${what} takes no --merged: only finish, live and signal name a merged change`,
   notAnAck: (what) => `send ${what} takes no --answers: only ack answers a report`,
+  chainOpen: (change, lacks) => `merge ${change}: ${lacks.join(", ")}; a step's close waits for them: loopkit send live|signal <text> --merged ${change}`,
+  noLive: "no go-live",
+  noSignal: "no signal reading",
   noFinish: (what, c) => `send ${what} refused, nothing sent: a go-live or a signal reading follows the finish of the same merge, and this work item has sent none for ${JSON.stringify(c)}`,
   noCodeHost: "send finish: no code host is wired here to read the change",
   notMerged: (why) => `send finish refused, nothing sent: ${why}`,
   unsafe: (why) => `send refused, nothing sent: the text ${why}`,
   noPlace: (what, why) => `send ${what} refused, nothing sent: ${why}`,
-  handedOff: (place) => `${place} is yours to remove`,
+  handedOffTail: "is yours to remove",
+  handedOff: (place) => `${place} ${SEND.handedOffTail}`,
   stays: (place) => `${place} stays with this goal: it goes on`,
   noTransport: 'no transport is set here: the CLI reads LOOPKIT_SEND, a JSON list of words such as ["ade","send"]',
   noDetail: "the transport did not say why",
@@ -859,7 +869,7 @@ var PAGES = {
   noFolder: "no pages folder is wired here",
   notYours: (s) => `only a session rebuilds its own page; this store holds none of ${JSON.stringify(s)}'s work items`,
   notOwnStore: (s) => `a page is built only by its own session, from a store holding its work, or by a session with no work items of its own in a store that holds none: this store holds work, none of it ${JSON.stringify(s)}'s; make your standing item first`,
-  notHost: (s, host) => `refused: ${JSON.stringify(s)} is not the terminal session ${JSON.stringify(host)}; a session's name is its ade (tmux) session's name, and only that session builds its page or is set on a work item; to make this work item's session the terminal's, run: loopkit decide session ${host} --why <text>`,
+  notHost: (s, host, own) => `refused: ${JSON.stringify(s)} is not the terminal session ${JSON.stringify(host)}; a session's name is its ade (tmux) session's name, and only that session builds its page or is set on a work item; ` + (own ? `to make this work item's session the terminal's, run: loopkit decide session ${host} --why <text>` : `${JSON.stringify(s)} is claimed by another session`),
   notThisSession: (s, mine) => `only a session rebuilds its own page; ${JSON.stringify(s)} is not this session's (${JSON.stringify(mine)})`,
   notChild: (to) => `refused, nothing sent: ${JSON.stringify(to)} is not a child of this session; a correction goes to a child`,
   needsTo: (what) => `send ${what} needs --to <session>`,
@@ -2947,6 +2957,23 @@ function pageCheck(session, page, folder, events, now, lagMs) {
     ...page.url && page.published && page.last && at(page.last) > Date.parse(page.published) && overdue(at(page.last)) ? [PAGES.unpublished(session, page.published, page.asOf)] : []
   ];
 }
+function pageCounts(session, folder, failing) {
+  const mine = folder.filter((p) => p.session === session), near = [...mine, ...folder.filter((p) => p.parent === session && p.session !== session)];
+  const open = (p, what, tail) => p.received.filter((r) => what.includes(r.what) && !r.acked && (!tail || r.text.endsWith(tail))).length;
+  return {
+    outOfDate: near.filter((p) => failing.includes(p.session)).length,
+    decisions: near.reduce((n, p) => n + open(p, ["decision"]), 0),
+    handedOff: mine.reduce((n, p) => n + open(p, ["finish", "live", "signal"], SEND.handedOffTail), 0)
+  };
+}
+function chainOpen(records) {
+  const sent = records.filter((r) => r.kind === "report" && r.delivered && r.change !== undefined);
+  const has = (what, change) => sent.some((r) => r.what === what && r.change === change);
+  return [...new Set(sent.filter((r) => r.what === "finish").map((r) => r.change))].flatMap((c) => {
+    const lacks = [...has("live", c) ? [] : [SEND.noLive], ...has("signal", c) ? [] : [SEND.noSignal]];
+    return lacks.length ? [SEND.chainOpen(c, lacks)] : [];
+  });
+}
 var pageNameOf = (item, records) => {
   const s = sessionOf(records), p = parentOf(records);
   return { session: s === undefined ? item : raw(s), ...p !== undefined && { parent: raw(p) } };
@@ -3034,8 +3061,15 @@ async function checkPage(ports, session) {
 }
 async function requireHost(ports, session) {
   const host = await ports.host?.();
-  if (host !== undefined && host !== session)
-    throw new Error(PAGES.notHost(session, host));
+  if (host === undefined || host === session)
+    return;
+  let focused;
+  try {
+    const item = (await ports.store.focus()).item;
+    if (item !== undefined)
+      focused = pageNameOf(item, (await ports.store.read(item)).records).session;
+  } catch {}
+  throw new Error(PAGES.notHost(session, host, focused === session));
 }
 async function writePage(ports, session, published) {
   if (!ports.pages)
@@ -3076,6 +3110,19 @@ function pagesOps(h) {
       if (!ports.pages)
         throw new Error(PAGES.noFolder);
       return checkPage(ports, await sessionFor(session));
+    },
+    async pageCounts() {
+      if (!ports.pages)
+        return;
+      const session = await sessionFor(), folder = await ports.pages.read();
+      if (!folder.some((p) => p.session === session))
+        return;
+      const near = [session, ...folder.filter((p) => p.parent === session && p.session !== session).map((p) => p.session)];
+      const failing = [];
+      for (const s of near)
+        if ((await checkPage(ports, s)).length)
+          failing.push(s);
+      return pageCounts(session, folder, failing);
     }
   };
 }
@@ -3579,7 +3626,7 @@ function createLoopkit(ports, over = {}) {
     await fired("close", undefined, { item: to, iteration });
     const { records, skipped } = await store.read(to);
     const page = ports.pages && parentOf(records) !== undefined ? await checkPage(ports, pageNameOf(to, records).session) : [];
-    return [...refusal(await stateOf(ports, records, skipped), records, iteration), ...page];
+    return [...refusal(await stateOf(ports, records, skipped), records, iteration), ...chainOpen(records), ...page];
   };
   const hosted = async (t, status = false) => {
     const f = await where2();
@@ -3851,7 +3898,8 @@ function statusLine(s, o) {
       [...bar ? [sp(CHARS[c].full.repeat(full), "green"), sp(CHARS[c].empty.repeat(5 - full), "dim"), sp(" ")] : [], at2("done-when", sp(done(s.delivered, s.total), "bold"))],
       ...eta2 ? [[at2("numbers", sp(left(s.etaMs), "cyan"))]] : [],
       ...verify ? [[at2(s.check?.status === "findings" ? "attention" : "verification", sp(v.text, TONE[v.state]))]] : [],
-      ...s.needsYou ? [[at2("needs-you", sp(needYou(s.needsYou), "yellow"))]] : []
+      ...s.needsYou ? [[at2("needs-you", sp(needYou(s.needsYou), "yellow"))]] : [],
+      ...["outOfDate", "decisions", "handedOff"].flatMap((k) => s.pages?.[k] ? [[at2("pages", sp(PAGE_COUNT[k](s.pages[k]), "yellow"))]] : [])
     ];
     return [sp(mark, "bold"), sp(" "), sp(BRAND.name, "bold"), sp("  "), ...parts2.flatMap((p, i) => [...i ? [sp(sep, "dim")] : [], ...p])];
   };
@@ -5321,6 +5369,108 @@ ${untracked.join(`
     }
   };
 }
+// src/adapters/pages.ts
+var LAG_MINUTES = 30;
+var fileOf = (session) => encodeURIComponent(session).replace(/'/g, "%27");
+var esc2 = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+var link = (s) => /^https:\/\/\S+$/.test(s) ? `<a href="${esc2(s)}">${esc2(s)}</a>` : `<code>${esc2(s)}</code>`;
+function pageHtml(p) {
+  const table = (head2, rows) => rows.length ? `<table><tr>${head2.map((h) => `<th>${h}</th>`).join("")}</tr>${rows.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join("")}</tr>`).join("")}</table>` : "<p>none</p>";
+  const merges = (i) => i.merges.map((m) => `${link(m.change)}: ${esc2(m.merged ?? "not merged")}; ${esc2(m.live ?? "not live yet")}; ${esc2(m.signal ?? "no signal read yet")}`).join("<br>");
+  const items = (is) => is.map((i) => [esc2(i.item), esc2(i.ask), `${i.delivered}/${i.total}`, esc2(i.status), esc2(i.eta ?? ""), i.evidence.map(link).join("<br>"), merges(i)]);
+  const reports = (rs, who2) => rs.map((r) => [
+    esc2(r.at),
+    esc2(r.what),
+    esc2(who2(r)),
+    esc2(r.text),
+    r.delivered ? "delivered" : "undelivered",
+    r.what === "ack" ? esc2(r.answers ?? "") : r.acked ? "acknowledged" : "not acknowledged",
+    esc2(r.id)
+  ]);
+  const kids = p.children.map((c) => [
+    c.url ? link(c.url) : `<a href="${esc2(encodeURIComponent(fileOf(c.session)))}.html">${esc2(c.session)}</a>`,
+    esc2(c.asOf),
+    c.last ? esc2(`${c.last.kind} ${c.last.ref} at ${c.last.at}`) : "",
+    c.items.map((i) => esc2(`${i.item}: ${i.status}, ${i.delivered}/${i.total}${i.eta ? `, ${i.eta}` : ""}`)).join("<br>"),
+    c.items.flatMap((i) => i.evidence).slice(0, 5).map(link).join("<br>"),
+    c.items.map(merges).filter(Boolean).join("<br>")
+  ]);
+  return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${esc2(p.session)}: loopkit page</title><style>body{font:15px/1.5 system-ui,sans-serif;margin:16px;max-width:1240px}table{border-collapse:collapse;width:100%}
+th,td{border-bottom:1px solid #ccc;padding:4px 6px;text-align:start;vertical-align:top}code{overflow-wrap:anywhere}</style></head><body>
+<h1>${esc2(p.session)}</h1><p>As of ${esc2(p.asOf)}${p.parent ? `; reports to ${esc2(p.parent)}` : ""}${p.last ? `; last event: ${esc2(`${p.last.kind} ${p.last.ref} at ${p.last.at}`)}` : ""}${p.url ? `; published ${esc2(p.published ?? "")} at ${link(p.url)}` : ""}</p>
+<h2>Own work</h2>${table(["Item", "Ask", "Done", "Status", "ETA", "Evidence", "Merges: finish; go-live; signal"], items(p.items))}
+<h2>Children</h2>${table(["Page", "As of", "Last event", "Items", "Latest evidence", "Merges: finish; go-live; signal"], kids)}
+<h2>Sent: reviews, corrections, feedback, reports</h2>${table(["When", "Kind", "To", "Text", "Delivery", "Acknowledged", "Ref"], reports(p.sent, (r) => r.to))}
+<h2>Received</h2>${table(["When", "Kind", "From", "Text", "Delivery", "Acknowledged", "Ref"], reports(p.received, (r) => r.from))}
+</body></html>`;
+}
+var str = (...v) => v.every((x) => typeof x === "string");
+var date = (x) => typeof x === "string" && !Number.isNaN(Date.parse(x));
+var opt2 = (x) => x === undefined || typeof x === "string";
+var arr = (x, ok) => Array.isArray(x) && x.every((e) => typeof e === "object" && e !== null && ok(e));
+var event = (x) => typeof x === "object" && x !== null && str(x.kind, x.ref) && date(x.at);
+var report2 = (e) => str(e.id, e.from, e.to, e.what, e.text) && date(e.at) && typeof e.delivered === "boolean" && opt2(e.answers) && opt2(e.change) && (e.acked === undefined || typeof e.acked === "boolean");
+var merge = (e) => typeof e.change === "string" && opt2(e.merged) && opt2(e.live) && opt2(e.signal);
+var item = (e) => str(e.item, e.ask, e.status) && typeof e.delivered === "number" && typeof e.total === "number" && Array.isArray(e.evidence) && e.evidence.every((x) => typeof x === "string") && arr(e.merges, merge);
+var isPage = (x) => {
+  const p = x;
+  return typeof p === "object" && p !== null && typeof p.session === "string" && NAME.test(p.session) && date(p.asOf) && (p.parent === undefined || typeof p.parent === "string" && NAME.test(p.parent)) && opt2(p.url) && (p.published === undefined || date(p.published)) && (p.last === undefined || event(p.last)) && arr(p.items, item) && arr(p.sent, report2) && arr(p.received, report2) && arr(p.children, (c) => typeof c.session === "string" && NAME.test(c.session) && date(c.asOf) && opt2(c.url) && (c.last === undefined || event(c.last)) && arr(c.items, item));
+};
+async function hostSession(env, proc) {
+  if (!env.TMUX || !env.TMUX_PANE)
+    return;
+  const r = await proc.run(["tmux", "display-message", "-t", env.TMUX_PANE, "-p", "#S"], { timeoutMs: 2000 });
+  return !r.timedOut && r.code === 0 && r.stdout.trim() ? r.stdout.trim() : undefined;
+}
+function pagesFrom(env, proc) {
+  let dir;
+  const where2 = async () => {
+    if (dir)
+      return dir;
+    if (env.LOOPKIT_PAGES)
+      return dir = env.LOOPKIT_PAGES;
+    const g = await proc.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"]);
+    if (g.code !== 0)
+      throw new Error("no pages folder: not in a git repository; set LOOPKIT_PAGES");
+    return dir = `${g.stdout.trim()}/loopkit/pages`;
+  };
+  const lag = Number(env.LOOPKIT_PAGE_LAG ?? LAG_MINUTES);
+  if (env.LOOPKIT_PAGE_LAG === "" || !(lag >= 0))
+    throw new Error(`LOOPKIT_PAGE_LAG is minutes, 0 or more, not ${JSON.stringify(env.LOOPKIT_PAGE_LAG)}`);
+  return {
+    lagMs: lag * 60000,
+    html: pageHtml,
+    async read() {
+      const d = await where2();
+      const ls = await proc.run(["sh", "-c", 'cd "$1" 2>/dev/null && for f in *.json; do [ -f "$f" ] && printf "%s\\n" "$f"; done; true', "sh", d]);
+      const out = [];
+      for (const f of ls.stdout.split(`
+`).filter(Boolean)) {
+        const r = await proc.run(["cat", `${d}/${f}`]);
+        try {
+          const p = JSON.parse(r.stdout);
+          if (isPage(p) && `${fileOf(p.session)}.json` === f)
+            out.push(p);
+        } catch {}
+      }
+      return out;
+    },
+    async write(page, html) {
+      const d = await where2(), base = `${d}/${fileOf(page.session)}`;
+      for (const [file, text3] of [[`${base}.json`, JSON.stringify(page, null, 1)], [`${base}.html`, html]]) {
+        const r = await proc.run(["sh", "-c", 'mkdir -p "$(dirname "$1")" && cat > "$1"', "sh", file], { input: text3 });
+        if (r.code !== 0)
+          throw new Error(`cannot write ${file}: ${r.stderr.trim()}`);
+      }
+    },
+    async worked() {
+      const r = await proc.run(["git", "log", "-1", "--format=%cI"]);
+      const at2 = r.stdout.trim();
+      return r.code === 0 && !Number.isNaN(Date.parse(at2)) ? new Date(at2).toISOString() : undefined;
+    }
+  };
+}
 // src/adapters/git-ai.ts
 var GIT_AI_PINNED = "1.7.7";
 var GIT_AI_INSTALL = "curl -fsSL https://raw.githubusercontent.com/git-ai-project/git-ai/v1.7.7/install.sh -o install.sh" + " && GIT_AI_RELEASE_TAG=v1.7.7 bash install.sh";
@@ -5709,12 +5859,16 @@ export {
   readers,
   parseConfig,
   parentOf,
+  pagesFrom,
+  pageCounts,
+  pageCheck,
   noteFor,
   newId,
   needs,
   memoryStoreConnector,
   memoryStore,
   isRecord,
+  hostSession,
   glyph,
   gitRefsStore,
   gitRefsConnector,

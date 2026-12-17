@@ -1,6 +1,6 @@
 import type { Here, Loopkit } from "../index";
 import { stateOf } from "../now";
-import { eventsOf, pageCheck, pageNameOf, pageOf, type Own, type Page } from "../page";
+import { eventsOf, pageCheck, pageCounts, pageNameOf, pageOf, type Own, type Page } from "../page";
 import type { Ports } from "../ports";
 import { NAME } from "../records";
 import { PAGES, SEND } from "../words";
@@ -52,7 +52,13 @@ export async function checkPage(ports: Ports, session: string): Promise<string[]
 /** Refuses a session that is not the terminal session this process runs in, when the host names it; none known allows it. */
 export async function requireHost(ports: Ports, session: string): Promise<void> {
   const host = await ports.host?.();
-  if (host !== undefined && host !== session) throw new Error(PAGES.notHost(session, host));
+  if (host === undefined || host === session) return;
+  let focused: string | undefined;
+  try {
+    const item = (await ports.store.focus()).item;
+    if (item !== undefined) focused = pageNameOf(item, (await ports.store.read(item)).records).session;
+  } catch { /* no focused item read: no fix is suggested */ }
+  throw new Error(PAGES.notHost(session, host, focused === session));
 }
 
 /** Builds and keeps `session`'s page; `published`, the link its copy was just published at. */
@@ -76,7 +82,7 @@ export async function focusedSession(h: Here): Promise<string> {
   return pageNameOf(item, (await h.ports.store.read(item)).records).session;
 }
 
-export function pagesOps(h: Here): Pick<Loopkit, "page" | "pageCheck"> {
+export function pagesOps(h: Here): Pick<Loopkit, "page" | "pageCheck" | "pageCounts"> {
   const { ports } = h;
   const sessionFor = async (session?: string) => {
     const s = session ?? ports.session ?? await focusedSession(h);
@@ -93,6 +99,15 @@ export function pagesOps(h: Here): Pick<Loopkit, "page" | "pageCheck"> {
     async pageCheck(session) {
       if (!ports.pages) throw new Error(PAGES.noFolder);
       return checkPage(ports, await sessionFor(session));
+    },
+    async pageCounts() {
+      if (!ports.pages) return undefined;
+      const session = await sessionFor(), folder = await ports.pages.read();
+      if (!folder.some(p => p.session === session)) return undefined;   // no page of its own: nothing to count
+      const near = [session, ...folder.filter(p => p.parent === session && p.session !== session).map(p => p.session)];
+      const failing: string[] = [];
+      for (const s of near) if ((await checkPage(ports, s)).length) failing.push(s);
+      return pageCounts(session, folder, failing);
     },
   };
 }

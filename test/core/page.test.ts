@@ -2,7 +2,7 @@
 // check that a page is whole and current, enforced at a step's close and at a finish.
 import { expect, test } from "bun:test";
 import { runCommand } from "../../src/core/commands";
-import type { Page } from "../../src/core/page";
+import { pageCounts, type Page, type PageReport } from "../../src/core/page";
 import type { Ports } from "../../src/core/ports";
 import { kit } from "../support/kit";
 
@@ -350,6 +350,22 @@ test("an item recorded under another session than the host's: the page is refuse
   expect(ok.code).toBe(0);
 });
 
+test("F2: the host refusal suggests decide session only for the focused item's own session; another session is said to be claimed, naming no fix", async () => {
+  let host: string | undefined;
+  const k = kit({ pages: folder().pages, host: async () => host });
+  await k.lk.newItem("old goal", ["old ships"], "old", undefined, "old-name");
+  host = "kit-agent-levels";
+  const own =await runCommand(k.lk, ["page"]);
+  expect(own.text).toContain("loopkit decide session kit-agent-levels");
+  const other = await runCommand(k.lk, ["page", "orch"]);
+  expect(other.code).toBe(1);
+  expect(other.text).toContain("is claimed");
+  expect(other.text).not.toContain("decide session");
+  const made = await runCommand(k.lk, ["item", "new", "--ask", "a", "--done", "b", "--session", "loopkit-orchestrator"]);
+  expect(made.text).toContain("is claimed");
+  expect(made.text).not.toContain("decide session");
+});
+
 test("item new inside a terminal with no session given records the host name, and its page builds; no host name known allows everything", async () => {
   const k = kit({ pages: folder().pages, host: async () => "kit-agent-levels" });
   const o = await k.lk.newItem("goal x", ["x ships"], "goal-x");
@@ -373,4 +389,34 @@ test("item new --session and decide session are refused when the host names anot
   const none = kit({ host: async () => undefined });
   expect((await runCommand(none.lk, ["item", "new", "--ask", "a", "--done", "b", "--session", "loopkit-orchestrator"])).code).toBe(0);
   expect((await runCommand(none.lk, ["decide", "session", "other", "--why", "x"])).code).toBe(0);
+});
+
+const rep = (id: string, what: PageReport["what"], extra: Partial<PageReport> = {}): PageReport =>
+  ({ id, from: "x", to: "orch", what, text: "t", at: "2026-12-01T00:00:00Z", delivered: true, ...extra });
+const pg = (session: string, parent: string | undefined, received: PageReport[] = []): Page =>
+  ({ session, ...(parent && { parent }), asOf: "2026-12-01T00:00:00Z", items: [], children: [], sent: [], received });
+
+test("Loopkit.pageCounts: a child's decision to the session counts once the session's page lists it; none with no pages folder", async () => {
+  const h = await hierarchy();
+  const orch = h.as("orch");
+  expect(await orch.pageCounts()).toEqual({ outOfDate: 0, decisions: 0, handedOff: 0 });
+  await h.at("a").send("decision", "merge now or wait?");
+  await h.build();
+  expect(await orch.pageCounts()).toMatchObject({ decisions: 1 });
+  expect(await kit().lk.pageCounts()).toBeUndefined();
+  const none = kit({ pages: folder().pages, session: "orch" });   // a pages folder, but the session has no page in it yet
+  expect(await none.lk.pageCounts()).toBeUndefined();
+});
+
+test("pageCounts: out-of-date pages of this session and its children; unacked decisions on them; unacked hand-offs on this page", () => {
+  const folder = [
+    pg("orch", "chief", [rep("a/1/1", "decision"), rep("a/1/2", "decision", { acked: true }), rep("a/1/3", "blocker"),
+      rep("a/1/4", "finish", { text: "done; the worktree /w/a on branch kit/a is yours to remove" }),
+      rep("a/1/5", "live", { text: "sha abc; the worktree /w/a on branch kit/a stays with this goal: it goes on" }),
+      rep("a/1/6", "signal", { text: "ok; the worktree /w/b on branch kit/b is yours to remove", acked: true })]),
+    pg("goal-a", "orch", [rep("b/1/1", "decision")]), pg("goal-b", "orch"), pg("elsewhere", "chief", [rep("c/1/1", "decision")]),
+  ];
+  expect(pageCounts("orch", folder, ["goal-a", "elsewhere"])).toEqual({ outOfDate: 1, decisions: 2, handedOff: 1 });
+  expect(pageCounts("orch", folder, ["orch", "goal-b", "goal-a"])).toMatchObject({ outOfDate: 3 });
+  expect(pageCounts("orch", [], [])).toEqual({ outOfDate: 0, decisions: 0, handedOff: 0 });
 });
