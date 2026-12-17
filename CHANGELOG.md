@@ -9,6 +9,36 @@ The Bash guards (heavy guard, shell guard, page gate) share one command reader i
 - The level is read after the command is parsed, and only when the command has a shell write or an unreadable part (shell guard) or a gated report (page gate): most Bash commands no longer cost the level's git calls.
 - The reader is one pass per judge: a 280 KB command is judged in under a second of CPU in each guard.
 
+## 0.14.46
+
+The owner's ask, made permanent: agents message each other with ListAgents and SendMessage, and never type into another session's pane, where the owner types.
+
+| File | Change |
+| --- | --- |
+| `skills/orchestrate/SKILL.md` | A Messaging section: agents message with ListAgents and SendMessage only, never by typing into a pane (`ade send`, `tmux send-keys`); the exceptions are a slash command such as `/reload-plugins`, or a target that is not a Claude session, and then only into an empty input with no dialog open. A session's address is found by matching its tmux pane id to its ListAgents row, looked up again after a restart, and an answer goes to the `from` address. Each report line goes to the parent with SendMessage. Job 3: a subagent reports in its final report and messages no other session. Job 9: a tracker write goes to L0 with SendMessage, never through the L1. |
+| `skills/supervise/SKILL.md` | A Messaging section with the same rule, exceptions, pane id lookup, restart lookup and `from` answer. Tracker filings and fixed-by reports go to the chief of staff with SendMessage, straight from the session that has them or through its L2, not through the L1 (job 7). Each report reaches L1 with SendMessage, and an owner decision goes to the L0 with SendMessage. |
+| `skills/write-goal/SKILL.md` | A goal session reports to its parent with SendMessage, not the host's message, in both the levels paragraph and the `progress.py report` line. A tracker write goes to the chief of staff with SendMessage, straight or through the L2. |
+| `skills/write-goal/templates/brief.md` | A Messages rule: agents message with ListAgents and SendMessage only, never by typing into a pane. A subagent reports in its final report and messages no other session. A tracker write goes to the chief of staff with SendMessage, straight or through the L2. |
+| `skills/write-goal/templates/progress.md` | The report line's send to the parent is SendMessage, a separate step. |
+
+### Upgrading from 0.14.45
+
+Nothing to configure. The hooks' own texts still name `ade send`; they change in their own release. A repo with its own copy of the kit copies the three SKILL.md files and the two templates.
+
+## 0.14.45
+
+A goal's independent chunks are built in parallel: 3 to 6 builder lanes, one PR per chunk, never stacked, fed from a ranked queue.
+
+| Change | Where |
+| --- | --- |
+| Job 3: the L2 puts the lanes rule in each L3's brief and holds it at each sweep. The L3 fans independent chunks out to sonnet builder subagents, 3 to 6 at once while chunks wait, never above `max_parallel` (default 5), within the heavy-check lock and memory. Each lane has its own worktree and PR off main; one chunk is one PR, at most 4 h; independent chunks are never stacked. | `skills/orchestrate/SKILL.md` |
+| Job 10: a ranked queue of PR-sized chunks a day ahead, from the goals, the issue tracker (reading only), review follow-ups and flaky tests. The top chunk goes to an L3 with an idle lane at each sweep. | `skills/orchestrate/SKILL.md` |
+| The L1 checks that each L2 keeps that queue and that no lane is idle while it holds a ready chunk. | `skills/supervise/SKILL.md` |
+
+### Upgrading from 0.14.44
+
+Nothing to change. To run 6 lanes, set `max_parallel` to 6 in `.claude/loopkit.json` (the default is 5); a goal already running keeps the number it was created with.
+
 ## 0.14.44
 
 A flake quarantine: a flaky test is listed the day it is found, with an owner, an issue and a last day, and skipped in the open until then.
