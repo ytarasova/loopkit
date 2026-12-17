@@ -10,9 +10,34 @@ The Linear guard knows a Linear server from a tool with "linear" in its name, an
 | At L1-L3, a Bash command that sends a GraphQL mutation to `api.linear.app` is refused: `curl`, `wget`, `http`, `https`, `xh`, or `python`/`node` code with `requests`, `fetch` or `urllib`, holding `api.linear.app` and the word `mutation` (case ignored), also in a heredoc fed to it or a `-d @file` / `--data-binary @file` file of at most 64 KB. A missing or unreadable file is not refused; a query passes. | `hooks/shell_guard.py` |
 | The refusal names SendMessage and ListAgents, not `ade send`. | `hooks/linear_guard.py`, `README.md` |
 
-### Upgrading from 0.14.50
+### Upgrading from 0.14.52
 
 Nothing to change.
+
+## 0.14.52
+
+A `merge_label` setting: a repo whose main branch only takes merges through a merge train names the train's label, and `land-stack.py` labels the PR and waits for the train instead of running `gh pr merge`, stopping if what merged is not the head it checked.
+
+| Change | Where |
+| --- | --- |
+| `merge_label` in `.claude/loopkit.json` (a non-empty string, no comma; absent: today's `gh pr merge` path). With it land-stack adds the label after the same checks, never runs `gh pr merge`, and waits for MERGED (an hour; `LAND_STACK_WAIT`, `LAND_STACK_POLL`). A head moved after the checks while open removes the label and stops; a merged head that is not the checked one stops before anything else, on this run and on a rerun (the checked head is recorded in the git dir). A send-back, a PR closed without merging and a wait that runs out each stop with their own message. | `skills/write-goal/scripts/land-stack.py`, `skills/write-goal/scripts/config.py` |
+| The adopt skill's settings table documents the key. | `skills/adopt/SKILL.md` |
+
+### Upgrading from 0.14.51
+
+Nothing to change. A repo that lands through a merge train sets `merge_label`.
+## 0.14.51
+
+The write-goal kit runs from a byte-for-byte copy: a repo that vendors its scripts and templates, with SKILL.md beside them, can run the kit's tests and keep its own clause numbering and house vocabulary.
+
+| Change | Where |
+| --- | --- |
+| SKILL.md names the constitution clauses it cites in words, not numbers, and two sentences no longer say "silently". | `skills/write-goal/SKILL.md` |
+| Tests that read SKILL.md or `agents/walker.md` beside `scripts/` skip with one printed line in a copy (they still fail in the plugin's own repo); the kit's-user scan and the levels test's docs walk read only the kit's own files in a copy. | `skills/write-goal/scripts/test_goal_kit.py` |
+
+### Upgrading from 0.14.50
+
+Nothing to change. A repo with its own copy of the kit copies SKILL.md and test_goal_kit.py again.
 
 ## 0.14.50
 
