@@ -892,6 +892,7 @@ def runs_test() -> None:
                     "https://x.y/a.png?raw=1"):
         assert shots(one_url) == 1, one_url
     assert shots("https://x.y/a.png...") == 0 and shots("https://x.y/page.html") == 0
+    assert shots("a.png https://x.y/page") == 0 and shots("https://x.y/page b.png") == 0  # only what follows an https://, from its start
     flow = "[lands](https://x.y/1.png)\n[done](https://x.y/2.png)"
     ui = GOOD.replace("```\n$ curl -s /export\n200 a,b\n```", flow)
     assert not [x for x in cpr.problems(ui, [], {}, ["tests", "lint"], {"UC1": "ui"}) if "not proven" in x]
