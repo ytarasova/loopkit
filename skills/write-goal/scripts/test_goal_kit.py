@@ -945,6 +945,30 @@ def page_test() -> None:
             f.write(re.sub(r"^\*\*Now \(", "**Now [", ptext, count=1, flags=re.M))
         got = run("page.py", "t", "2026-01-01", "--out", out, cwd=repo)
         assert got.returncode == 1 and "Traceback" not in got.stderr and "Now" in got.stderr and len(got.stderr.strip().splitlines()) == 1, got.stderr
+        # step text is escaped like every other word of the goal
+        stepped = re.sub(r"^(- \[[ xX]\] )", r"\1<b>x</b> ", ptext, count=1, flags=re.M)
+        assert stepped != ptext
+        with open(prog, "w") as f:
+            f.write(stepped)
+        assert run("page.py", "t", "2026-01-01", "--out", out, cwd=repo).returncode == 0
+        with open(out) as f:
+            escaped = f.read()
+        assert "&lt;b&gt;x&lt;/b&gt;" in escaped and "<b>x</b>" not in escaped, escaped
+        # a Tracking link is https only: http: and javascript: give no link
+        for url in ("http://x", "javascript:alert(1)"):
+            with open(prog, "w") as f:
+                f.write(link(url))
+            assert run("page.py", "t", "2026-01-01", "--out", out, cwd=repo).returncode == 0
+            with open(out) as f:
+                assert "href=" not in f.read(), url
+        # a page that would pass 200 KB is refused: exit 1, one line, nothing written
+        huge = "|" + "|".join(["a" * 300] * 700) + "|\n|x|\n"
+        assert "## What is left\n" in ptext
+        with open(prog, "w") as f:
+            f.write(ptext.replace("## What is left\n", "## What is left\n\n" + huge, 1))
+        big = f"{tmp}/big.html"
+        got = run("page.py", "t", "2026-01-01", "--out", big, cwd=repo)
+        assert got.returncode == 1 and "200000" in got.stderr and len(got.stderr.strip().splitlines()) == 1 and not os.path.exists(big), got.stderr
 
 
 def person_words_test() -> None:
