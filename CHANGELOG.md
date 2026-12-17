@@ -24,7 +24,7 @@ From 0.14.6, main and release/0.14 point at the same commit at each release: the
 ### Upgrading from 0.14.5
 
 **1. Copy these files:** `skills/write-goal/scripts/` `check-goal.py`, `check-pr.py`, `config.py`, `progress.py`, `test_goal_kit.py`;
-`skills/write-goal/templates/master.md`; `skills/write-goal/SKILL.md`; `skills/analysis-synthesis/SKILL.md`;
+`skills/write-goal/templates/master.md`; `skills/write-goal/SKILL.md`; `skills/write-goal/subagents.md`; `skills/analysis-synthesis/SKILL.md`;
 `.claude-plugin/plugin.json` (only loopkit itself). A repo that keeps its own adapted copies merges these changes into them.
 
 **2. The estimate format:** `Estimate: <time>` on each plan step, next to `Model:` and `Lands:`: `45m`, `1h`, `1.5h`, `2h 30m` or
