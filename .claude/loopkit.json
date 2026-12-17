@@ -6,6 +6,7 @@
     "skills/write-goal/scripts/check-goal.py",
     "skills/write-goal/scripts/config.py",
     "skills/write-goal/scripts/progress.py",
+    "skills/write-goal/scripts/check-page.py",
     "skills/write-goal/scripts/land-stack.py",
     "skills/write-goal/scripts/quarantine.py",
     "scripts/release.py",

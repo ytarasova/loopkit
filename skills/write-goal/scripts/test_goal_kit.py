@@ -10,6 +10,7 @@ changes and no screenshot.
 
 import contextlib
 import datetime
+import glob
 import importlib.util
 import io
 import json
@@ -37,6 +38,16 @@ def beside(rel: str) -> str | None:
     assert not IN_PLUGIN, f"{rel} is missing from the kit"
     print(f"skipped: {rel} not beside scripts/")
     return None
+
+
+def skill_text() -> str | None:
+    """SKILL.md plus the references/*.md beside it: where the rules a test looks for may live. None (one line) in a copy
+    with no SKILL.md beside scripts/."""
+    skill = beside("SKILL.md")
+    if skill is None:
+        return None
+    paths = [skill] + sorted(glob.glob(os.path.join(os.path.dirname(skill), "references", "*.md")))
+    return "\n".join(open(p).read() for p in paths)
 
 
 def fill(m: re.Match) -> str:
@@ -2133,11 +2144,10 @@ def issue_test() -> None:
         assert said in check(master=m.replace(line.group(0), ""))
         out = check(master=m.replace(line.group(0), "Issue: ABC-12: Queue parser"))  # the documented form passes C9 and the title rule
         assert said not in out and "without its title" not in out, out
-        for doc in (f"{TEMPLATES}/master.md", beside("SKILL.md")):
+        for name, doc in (("master.md", open(f"{TEMPLATES}/master.md").read()), ("SKILL.md", skill_text())):
             if doc is None:
                 continue
-            with open(doc) as f:
-                assert "ABC-12: <title>" in f.read(), doc
+            assert "ABC-12: <title>" in doc, name
         for bad in ("Issue: the parent", "Issue: ABC-57", "Issue: ABC-57:", "Issue: abc-57 Parent", "Issue: A-57 Parent", "Issue:ABC-57 Parent"):
             assert said in check(master=m.replace(line.group(0), bad)), bad
         for good_ in ('Issue: ABC-57 "Security work"', "Issue: ABC-57: Security work", "Issue: ABC-57 (Security work)", "Issue: K8S2-5 Upgrade"):
@@ -2188,10 +2198,26 @@ def template_rules_test() -> None:
             assert rule in text, (name, rule)
     with open(f"{TEMPLATES}/goal-production.md") as f:
         assert "reads true, before against after, from every source named" in f.read()  # the 0.14.4 wording
-    skill = beside("SKILL.md")
-    if skill:
-        with open(f"{TEMPLATES}/goal-pr.md") as f, open(skill) as s:
-            assert "write-goal, The tracker" in f.read() and "**The tracker**" in s.read()  # the goal points; SKILL.md holds the rule
+    text = skill_text()
+    if text:
+        with open(f"{TEMPLATES}/goal-pr.md") as f:
+            assert "write-goal, The tracker" in f.read() and "**The tracker**" in text  # the goal points; SKILL.md holds the rule
+
+
+def skill_split_test() -> None:
+    """SKILL.md stays under 500 lines, each references/*.md too, and SKILL.md names every reference file."""
+    path = beside("SKILL.md")
+    if path is None:
+        return
+    with open(path) as f:
+        skill = f.read()
+    assert skill.count("\n") < 500, "SKILL.md is over 500 lines"
+    refs = sorted(glob.glob(os.path.join(os.path.dirname(path), "references", "*.md")))
+    assert refs, "no references/*.md"
+    for p in refs:
+        with open(p) as f:
+            assert f.read().count("\n") < 500, f"{p} is over 500 lines"
+        assert f"references/{os.path.basename(p)}" in skill, f"SKILL.md does not name {p}"
 
 
 def clause_map_test() -> None:
@@ -2557,7 +2583,8 @@ def quarantine_test() -> None:
 
 
 def risk_r2_list_test() -> None:
-    """loopkit's own risk_r2 list: the release, merge and quarantine scripts and the privacy check are R2; the privacy test is not."""
+    """loopkit's own risk_r2 list: the release, merge, quarantine and page-check scripts and the privacy check are R2
+    (the older entries too); the privacy test is not."""
     if not IN_PLUGIN:
         print("skipped: risk_r2 is loopkit's own list")
         return
@@ -2568,12 +2595,15 @@ def risk_r2_list_test() -> None:
     def r2(path: str) -> bool:
         return bool(cpr.risk_problems("R1", ({path: 1}, []), cfg))
     for path in ("scripts/release.py", "skills/write-goal/scripts/land-stack.py", "skills/write-goal/scripts/quarantine.py",
-                 ".github/privacy/check.py", ".github/privacy/patterns.txt"):
+                 "skills/write-goal/scripts/check-page.py", ".github/privacy/check.py", ".github/privacy/patterns.txt",
+                 "skills/write-goal/scripts/check-pr.py", "skills/write-goal/scripts/check-goal.py",
+                 "skills/write-goal/scripts/config.py", "skills/write-goal/scripts/progress.py", "hooks/hive.ts",
+                 "bin/heavy", ".github/workflows/ci.yml"):
         assert r2(path), f"{path} must be R2"
     assert not r2(".github/privacy/test_check.py"), "the privacy test is not R2"
 
 
-TESTS = (assurance_carry_test, land_stack_test, risk_pr_test, risk_r2_list_test, pr_body_ci_shape_test, copy_without_plugin_test, cli_test, git_facts_test, git_fact_reset_test, ladder_goal_test,ladder_lands_test, ladder_landed_test, closed_test, runs_test, opus_build_test, issue_test, file_edit_test,
+TESTS = (skill_split_test, assurance_carry_test,land_stack_test, risk_pr_test, risk_r2_list_test, pr_body_ci_shape_test, copy_without_plugin_test, cli_test, git_facts_test, git_fact_reset_test, ladder_goal_test,ladder_lands_test, ladder_landed_test, closed_test, runs_test, opus_build_test, issue_test, file_edit_test,
          goal_size_test, goal_warn_test, runner_plumbing_test, test_commands_setting_test, push_state_test, tracking_wording_test, closed_markdown_test, test_run_anchor_test, opus_whole_line_test, issue_github_test,
          template_rules_test, clause_map_test, parse_and_warning_test, estimates_test, plan_total_test, shipping_test, gate_test, levels_test, new_goal_levels_test, reports_test, close_test, plan_eta_test, lands_1a_test, risk_test, step_model_1a_test, step_block_1a_test, page_test, page_check_test, person_words_test, quarantine_test)
 

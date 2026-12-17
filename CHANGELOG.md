@@ -14,6 +14,21 @@ The risk list in this repo's `.claude/loopkit.json` names what is really risky: 
 
 Nothing to do. This only changes which of this repo's own files need an R2 review; a repo that adopted the kit sets its own `risk_r2` list.
 
+## 0.14.55
+
+write-goal's SKILL.md is under 500 lines: the evidence, tracking and landing detail moved verbatim to `references/`, and SKILL.md keeps the always-required rules and says when to read each reference.
+
+| Change | Where |
+| --- | --- |
+| `references/evidence.md` (complete evidence, release notes and user guide, mutation, security), `references/tracking.md` (the tracking page, the tracker) and `references/landing.md` (the delivery ladder, landing, the after-merge watch, shipping in phases); SKILL.md keeps a short summary of each with a "Read references/<x>.md when ..." line. | `skills/write-goal/SKILL.md`, `skills/write-goal/references/` |
+| Tests that check SKILL.md's text read SKILL.md plus `references/*.md`; a new test keeps SKILL.md and each reference under 500 lines and every reference named in SKILL.md. | `skills/write-goal/scripts/test_goal_kit.py` |
+
+### Upgrading from 0.14.54
+
+Nothing to change. A repo with its own copy of the kit copies SKILL.md and the new `references/` folder.
+
+## 0.14.54
+
 The Bash guards (heavy guard, shell guard, page gate) share one command reader in `hooks/heavy_guard.py`; it now sees commands that were hidden from it, and an unreadable one is refused at L2 and L3.
 
 - The reader reads `eval '...'`, `xargs [opts] cmd`, `dash` and `ksh` with `-c` (besides sh, bash, zsh), a shell fed by a heredoc (`bash <<EOF`, `bash -s <<'EOF'`: the body is the script), `echo '...' | sh` and `printf '...' | bash`, `uv run [value options] cmd`, `sudo [opts] cmd`, `setsid`, `trap 'cmd' EXIT`, `find -exec|-execdir|-ok cmd {} \;` (or `+`), `parallel cmd ::: args`, `watch [-n N] cmd`, `su -c 'cmd'`, `builtin`, `doas`, a here-string fed to a shell, and (shell guard only, for force-push only) the remote command of `ssh host 'cmd'`. So force-push, `pkill`, a shell write, a heavy check and a gated report are found inside them.
