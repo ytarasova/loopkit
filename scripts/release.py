@@ -70,6 +70,8 @@ def run(cmd, cwd=None, timeout=None):
         p = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=timeout)
     except subprocess.TimeoutExpired:
         return 124, "timed out"
+    except FileNotFoundError:
+        return 127, f"{cmd[0]}: command not found (install it and put it on PATH; uv provides uvx)"
     return p.returncode, p.stdout if p.returncode == 0 else p.stdout + p.stderr
 
 

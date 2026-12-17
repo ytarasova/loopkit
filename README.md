@@ -581,7 +581,7 @@ started on. `--dry-run` does the checks and the version commit locally (on the P
 push, merge and `gh` write instead of running it; `--repo <path>` runs it elsewhere. Every `gh` call names its repo
 (`$GITHUB_REPOSITORY`, else origin's URL) and every git and `gh` call has a timeout. This flow pushes directly to
 `main`: a ruleset must allow the release actor (a bypass), or the script must switch to a version PR. The tests run the
-real `scriv` through `uvx` (so `uv` and a network or a warm cache are needed): `python3 -m unittest tests/test_release.py`.
+real `scriv` through `uvx` (so running them locally needs `uv` on PATH, and a network or a warm cache; CI installs it with `setup-uv`): `python3 -m unittest tests/test_release.py`.
 
 The intent skill credits Matt Pocock's `grilling` and Switch Dimension's
 `molten-validate`, both MIT.
