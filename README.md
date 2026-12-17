@@ -147,6 +147,50 @@ The plugin's hooks live in `hooks/hooks.json`; each script is Python 3.10+, stdl
 subagent alike (it does not read `LOOPKIT_LEVEL`, `LOOPKIT_SESSION` or `LOOPKIT_PARENT`). Claude Code loads
 `hooks/hooks.json` from an enabled plugin by itself (`/plugin install loopkit@loopkit`, then restart the session).
 
+### Heavy guard
+
+`hooks/heavy_guard.py`. Before every Bash command it refuses two things and says how to fix each:
+
+- **A heavy check run outside `heavy`.** `heavy` is your own lock script (one heavy check at a time per machine) or this
+  kit's `bin/heavy`, which ships in a separate 0.14 release; `loopkit heavy` exists only on the 0.15 line. The list is the
+  file `<HEAVY_LOCK>.checks` (`HEAVY_LOCK`, when unset or empty, is `~/.local/state/ark-heavy.lock`). Its format: a
+  `[repo <path>]` header (`~` expanded; the repo's main folder, so its worktrees count too) opens a section, then one command
+  prefix per line, matched word by word, so `make test` does not catch `make test-unit`. Blank lines and `#` lines are
+  skipped; a line outside any section, or under a bad header, is ignored. A command whose words start with a line of a repo's section, run in that repo or any of its
+  worktrees, is refused, also behind `FOO=1`, `env` (`-i`, `-u NAME`, `-S 'string'`), `nice`, `timeout` (`gtimeout`), `time`,
+  `nohup`, `command` (`command -v` is a lookup, never a command), `exec`, `mise exec ... --`, `bash -c '...'`, or a `cd`
+  earlier in the same command. The program word also counts by its basename, and behind `node`, `bunx`, `npx`, `bash`,
+  `bun x` and `bun <file>`: `node /x/node_modules/.bin/tsc -p a` matches a line `bunx tsc`, and `./scripts/x.sh` matches
+  `bash scripts/x.sh` (both sides are read the same way). `bun typecheck` is read as `bun run typecheck` unless `typecheck`
+  is a bun built-in. A line ending in ` $` means those words and no more
+  arguments: `bun test $` refuses `bun test` and `bun test --bail`, not `bun test path/x.test.ts` (an option's separate
+  value, `--timeout 5000`, counts as an argument, so that form is allowed). No list file: no list rules.
+- **A full-history gitleaks scan**, in every repo: `gitleaks detect` or `gitleaks git` with none of `--log-opts`,
+  `--staged`, `--pre-commit`, `--no-git`, `--help`, `-h` (the subcommand is the first word that is not an option, so
+  `gitleaks dir git` and `gitleaks help detect` pass). Scan the branch:
+  `gitleaks detect --no-banner --redact --log-opts origin/main..HEAD` (the full path on macOS with Homebrew is
+  `/opt/homebrew/bin/gitleaks`).
+
+Text is never a command: single-quoted text, an escaped backtick, a comment and a heredoc body are not checked
+(`git commit -m 'run `make lint` first'` passes); `$( )` and backticks outside single quotes are. A part that does not parse
+(an unclosed quote or `$(`) is read word by word, outside its quotes, so a broken `$( )` cannot hide a listed check.
+
+Not caught: `sudo` and `xargs` in front of a check, `eval`, `source` and `.`, `builtin`, a `$VAR` as the program,
+a `$( )` inside an unquoted heredoc body (`cat <<EOF` with `$(make lint)` in it), a here-string whose word reappears as
+a later line (`cat <<<EOF`, then a line `EOF`: the lines between are cut as if they were a heredoc body), a heredoc opener
+inside quotes or a comment, followed by commands on the next lines (`echo "<<EOF"`, newline, `make lint`: the same cut), `gitleaks -c FILE detect` (an option with
+a separate value before the subcommand),
+`make -C dir lint`, `make -j8 lint` and `make VAR=1 lint`, `bun run --filter x typecheck`, `npx -p typescript tsc`, a
+trailing slash (`eslint packages/`), and an option with a separate value after a ` $` line (`bun test --timeout 5000`).
+Refused although light: `sh -n scripts/x.sh` and `tsc --version`, which start with a listed line, and a bash array
+assignment such as `arr=(make lint)`.
+
+To get unblocked, run it as `heavy <who> <command>` (or, on the 0.15 line, `loopkit heavy <who> <command>`); a command whose
+first word is `heavy` is never checked. `who` is the worktree folder's name.
+
+A subagent's call is refused like any other. Any error inside the hook allows the command (one line on stderr). Tests:
+`python3 -m unittest tests/test_heavy_guard.py`.
+
 ### Repo skills win
 
 `hooks/skill_guard.py`. A repo on the kit may carry its own `.claude/skills/<name>/SKILL.md`. In that
