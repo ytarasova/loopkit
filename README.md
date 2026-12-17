@@ -221,11 +221,12 @@ heredoc body are data, and `$( )`, backticks, `bash -c`, `env`/`nice`/`timeout` 
 parent session (empty or unset: none; L0 has none). A level with no session, or an invalid level, is no level. Env is
 set only when ade starts a session, so a session already running has none. Only when `LOOPKIT_LEVEL` is unset and `TMUX`
 is set, ade's level file says: the hook asks `tmux -S <socket> display-message -p -t $TMUX_PANE '#{socket_path}|#{session_name}'`
-(the socket must be `TMUX`'s own; without `TMUX_PANE`, `#S`; a trailing `~term` is stripped; the name must fit loopkit's
+(the socket must be `TMUX`'s own; without `TMUX_PANE`, no level from this source: `#S` answers for the latest client; a trailing `~term` is stripped; the name must fit loopkit's
 session pattern: letters, digits, space and `- ' . _`, at most 64 characters, not `.` or `..`), then reads
 `ade-levels/<session>` for its `LOOPKIT_LEVEL=` (L0 to L3) and `LOOPKIT_PARENT=` lines (the first of each; other lines
-are ignored). The directory is `$ADE_STATE/ade-levels` when `ADE_STATE` is set, else the first file found of
-`$XDG_STATE_HOME/ade-levels/<session>` (when set) and `~/.local/state/ade-levels/<session>`. A tmux error or timeout (the
+are ignored). The directory is `$ADE_STATE/ade-levels` when `ADE_STATE` is set, else
+`~/.local/state/ade-levels/<session>` (where ade writes), and only when that file is missing,
+`$XDG_STATE_HOME/ade-levels/<session>` (when set). A tmux error or timeout (the
 same 10 s as git), no file or a damaged one is no level from this source, and the plan is read next. Only when neither env
 nor ade's file gives a level, the goal's master plan says: `<plans_dir>/<date>-<slug>-master.md` (`plans_dir` from
 `.claude/loopkit.json`, default `docs/plans`), whose header, before its first `## `, holds `Level: L3. Parent: <session>.`

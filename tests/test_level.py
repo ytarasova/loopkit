@@ -284,9 +284,10 @@ class FromAde(unittest.TestCase):
             self.levelfile(name, "LOOPKIT_LEVEL=L2\n")
             self.assertEqual(self.read(out=f"{SOCK}|{name}")["level"], "L2", name)
 
-    def test_no_pane_asks_for_the_session_name_alone(self):
+    def test_no_pane_is_no_level(self):  # `#S` would answer for the most recent client, not this pane
         self.levelfile("s1", "LOOPKIT_LEVEL=L3\n")
-        self.assertEqual(self.read(out="s1", TMUX_PANE=None)["level"], "L3")
+        self.assertIsNone(self.read(out="s1", TMUX_PANE=None))
+        self.assertIsNone(self.read(out="s1", TMUX_PANE=""))
 
     def test_env_level_wins_over_the_file(self):
         self.levelfile("s1", "LOOPKIT_LEVEL=L3\n")
@@ -311,12 +312,12 @@ class FromAde(unittest.TestCase):
         os.remove(os.path.join(self.state, "ade-levels", "s1"))
         self.assertIsNone(self.read(**{**env, "ADE_STATE": self.state}))
 
-    def test_xdg_state_home_comes_before_the_home_default(self):
+    def test_the_home_default_comes_before_xdg_state_home(self):  # ade writes under ~/.local/state: a stray XDG file never wins
         home, xdg, env = self.other_dirs()
-        self.put(os.path.join(home, ".local", "state"), "LOOPKIT_LEVEL=L2\n")
-        self.assertEqual(self.read(**env)["level"], "L2")  # no file under XDG: the home default
         self.put(xdg, "LOOPKIT_LEVEL=L1\n")
-        self.assertEqual(self.read(**env)["level"], "L1")
+        self.assertEqual(self.read(**env)["level"], "L1")  # no file in the home default: XDG
+        self.put(os.path.join(home, ".local", "state"), "LOOPKIT_LEVEL=L2\n")
+        self.assertEqual(self.read(**env)["level"], "L2")
 
     def test_home_default_when_xdg_is_unset(self):
         home, _, env = self.other_dirs()

@@ -2,15 +2,21 @@
 
 ## Unreleased
 
-The owner's ask: the shell guard works in the sessions already running, not only in ones ade starts from now on.
+The owner's ask: the level guards work in the sessions already running, not only in ones ade starts from now on.
 
 - `hooks/level.py`: with `LOOPKIT_LEVEL` unset and `TMUX` set, the level is read from ade's level file for the tmux
   session (`tmux -S <socket> display-message -p -t $TMUX_PANE '#{socket_path}|#{session_name}'`, the socket must be
-  `TMUX`'s, a trailing `~term` is stripped, the name must fit loopkit's session pattern), in `$ADE_STATE/ade-levels/`
-  when `ADE_STATE` is set, else the first file found under `$XDG_STATE_HOME/ade-levels/` (when set) and
-  `~/.local/state/ade-levels/`. Order: env, ade's level file, the master plan. A tmux error or timeout (the git
-  timeout), or a missing or damaged file, is no level from that source. Every guard that reads `level.py` gets it.
-  Before this, a running session had no `LOOPKIT_*` env and no `state/` branch, so the 0.14.30 shell-write refusal was off.
+  `TMUX`'s, a trailing `~term` is stripped, the name must fit loopkit's session pattern; no `TMUX_PANE` is no level
+  from this source), in `$ADE_STATE/ade-levels/` when `ADE_STATE` is set, else `~/.local/state/ade-levels/` (where ade
+  writes) and, only when that file is missing, `$XDG_STATE_HOME/ade-levels/`. Order: env, ade's level file, the master
+  plan. A tmux error or timeout (the git timeout), or a missing or damaged file, is no level from that source.
+  Before this, a running session had no `LOOPKIT_*` env and no `state/` branch, so every level guard was off in it. After
+  `/reload-plugins`, every running L2 and L3 session gets all the level guards on main: the code-edit guard (the main
+  thread is refused Edit and Write to repo code and dispatches a subagent), the page gate (on report commands), the
+  Linear guard (tracker writes refused at L1 to L3) and the shell guard (file writes refused). The dispatch guard is
+  not on main yet.
+- `hooks/shell_guard.py`: the shell-write refusal now ends "To change a file: use the Write/Edit tool; for long output
+  use run_in_background or pipe to tail."
 - `hooks/shell_guard.py`: `cmd 2>/dev/null|head` (a device redirect glued to a pipe, `;`, `&` or `)`) was read as a
   write to the file `/dev/null|head`; the target now ends at the first of `;&|)`.
 

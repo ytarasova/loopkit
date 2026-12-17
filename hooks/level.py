@@ -6,10 +6,10 @@ Order: env, then ade's level file, then the master plan. A source that gives no 
           A level with no session, or an invalid level, is no level.
   ade     only when LOOPKIT_LEVEL is unset and TMUX is set (a running session has none of the LOOPKIT_* env: ade sets it
           only at session start): `tmux -S <socket> display-message -p -t $TMUX_PANE '#{socket_path}|#{session_name}'`
-          (the socket must be TMUX's; with no TMUX_PANE, `#S`), the name stripped of a trailing `~term` and fitting
+          (the socket must be TMUX's; with no TMUX_PANE, no level: `#S` answers for the latest client), the name stripped of a trailing `~term` and fitting
           loopkit's session pattern. The file is <levels>/<name>, lines LOOPKIT_LEVEL=L0..L3 and LOOPKIT_PARENT=<session>;
           other lines are ignored, the first of each key counts. <levels> is $ADE_STATE/ade-levels when ADE_STATE is set,
-          else the first existing of $XDG_STATE_HOME/ade-levels (when set) and ~/.local/state/ade-levels.
+          else ~/.local/state/ade-levels (where ade writes), and only if it has no such file, $XDG_STATE_HOME/ade-levels.
           Any tmux error or timeout, or a missing or damaged file, is no level from this source.
   plan    only when no level came from the env or ade: the header of the goal's master plan, <plans_dir>/<date>-<slug>-master.md,
           "Level: L3. Parent: <session>." The slug is the branch's last segment on a `state/<slug>` branch, else LOOPKIT_SESSION.
@@ -60,13 +60,14 @@ def ade_session():
     if not sock:
         return None
     pane = env.get("TMUX_PANE", "")
-    ask = ["-t", pane, "#{socket_path}|#{session_name}"] if pane else ["#S"]
-    p = subprocess.run(["tmux", "-S", sock, "display-message", "-p", *ask], capture_output=True, text=True,
-                       timeout=GIT_SECONDS)
-    out = p.stdout.rstrip("\n")
-    if p.returncode or (pane and out.partition("|")[0] != sock):
+    if not pane:  # `#S` would answer for the most recent client, not this pane's session
         return None
-    name = out.partition("|")[2] if pane else out
+    p = subprocess.run(["tmux", "-S", sock, "display-message", "-p", "-t", pane, "#{socket_path}|#{session_name}"],
+                       capture_output=True, text=True, timeout=GIT_SECONDS)
+    out = p.stdout.rstrip("\n")
+    if p.returncode or out.partition("|")[0] != sock:
+        return None
+    name = out.partition("|")[2]
     name = name[:-5] if name.endswith("~term") else name
     if not re.fullmatch(r"[A-Za-z0-9 '._-]{1,64}", name, re.A) or name in (".", ".."):
         return None
@@ -83,7 +84,7 @@ def from_ade():
         if env.get("ADE_STATE"):
             bases = [env["ADE_STATE"]]
         else:
-            bases = ([env["XDG_STATE_HOME"]] if env.get("XDG_STATE_HOME") else []) + [os.path.expanduser("~/.local/state")]
+            bases = [os.path.expanduser("~/.local/state")] + ([env["XDG_STATE_HOME"]] if env.get("XDG_STATE_HOME") else [])
         for base in bases:
             path = os.path.join(base, "ade-levels", name)
             if os.path.isfile(path):
