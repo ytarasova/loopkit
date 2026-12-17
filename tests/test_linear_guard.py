@@ -17,8 +17,8 @@ GUARD = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hooks", 
 HOME = tempfile.mkdtemp()
 GITENV = {**{k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "LOOPKIT_", "TMUX", "ADE_"))}, "HOME": HOME,
           "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1"}
-DENY = ("loopkit: issue-tracker writes go to the L0 (session chief-of-staff) first. "
-        "Send it: ade send chief-of-staff \"linear: <what, which issue, why, source link>\". "
+DENY = ("loopkit: issue-tracker writes go to your L2 (L1 for an L2) first. "
+        "SendMessage to it: \"linear: <what, which issue, why, source link>\". "
         "Nothing was written.")
 WRITES = ("mcp__claude_ai_Linear__save_issue", "mcp__linear__create_comment")
 # Names seen on the linear-server MCP on the owner's laptop (public API names). Fixed lists: a new write verb must not slip through.
@@ -139,9 +139,11 @@ class Guard(unittest.TestCase):
         for n in ("query", "fetch", "read", "find"):
             self.refused("mcp__linear-server__" + n, env)
 
-    def test_the_refusal_names_only_chief_of_staff(self):
-        self.assertNotIn("chief-of-agents", DENY)
-        self.assertNotIn("chief-of-agents", open(GUARD, encoding="utf-8").read())
+    def test_the_refusal_says_sendmessage_and_names_no_address(self):
+        for text in (DENY, open(GUARD, encoding="utf-8").read()):
+            self.assertIn("SendMessage", text)
+            for old in ("ade send", "chief-of-staff", "chief-of-agents"):
+                self.assertNotIn(old, text)
 
     def test_an_import_error_fails_open_with_one_line(self):
         with tempfile.TemporaryDirectory() as d:  # a copy of the hook beside a level.py that raises

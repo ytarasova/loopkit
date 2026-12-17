@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """loopkit page gate: a PreToolUse hook (Bash). In an L2 or L3 session (main thread or subagent), refuses (exit 0 + a deny
 JSON on stdout) a command that runs `progress.py <slug> [<date>] report <kind> ...` with kind finish, merged, live or
-signal while `check-page.py <slug>` fails: the report is not recorded until the goal's page is rebuilt. `ade send` and
-every other command are never gated. The command is read with heavy_guard's reader (imported), as the shell guard does.
+signal while `check-page.py <slug>` fails: the report is not recorded until the goal's page is rebuilt. A message (SendMessage, or an
+`ade send` command) is not a report and every other command is never gated. The command is read with heavy_guard's reader (imported), as the shell guard does.
 check-page.py runs as `python3 <path> <slug> [<date>]` in the repo top of the command's folder, in its own process group, with one 20 s deadline for the whole command (LOOPKIT_PAGE_GATE_SECONDS overrides it, for tests;
 a timeout kills the group, children included); it is
 found at <top>/skills/write-goal/scripts, <top>/.claude/skills/write-goal/scripts, else ${CLAUDE_PLUGIN_ROOT}/skills/....

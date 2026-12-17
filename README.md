@@ -310,8 +310,8 @@ model (its `transcript_path` is the parent's). Tests: `python3 -m unittest tests
 `check-page.py <slug>` fails: the report is not recorded until the goal's page is rebuilt with `page.py <slug>` (the reason
 lists check-page's first ten failure lines). The command is read with the shell guard's reader, so `cd d && python3 ...`,
 `env ... python3 ...`, `heavy w ...`, `bash -c '...'`, `python3 -B progress.py ...` (interpreter flags) and `uv run
-[python3] progress.py ...` count, and quoted text does not (`python3 -m` and `-c` are not script runs). `ade send` and every
-other command are never gated, so the report channel stays open. The slug comes from the command, not the session. check-page.py
+[python3] progress.py ...` count, and quoted text does not (`python3 -m` and `-c` are not script runs). A message (SendMessage, or an `ade send`
+command) is not a report and every other command is never gated, so the report channel stays open. The slug comes from the command, not the session. check-page.py
 runs in the repo top of the command's folder, in its own process group, with one 20 s deadline for the whole command (a
 timeout kills the group, node children included); it is found in `skills/write-goal/scripts`, `.claude/skills/write-goal/scripts`,
 else the plugin's. A check-page.py of another repo, run for a command in this one, is not looked for: the folder's own top is
@@ -340,7 +340,7 @@ writes nothing, not even a `.pyc`. Tests: `python3 -m unittest tests/test_code_e
 ### Linear guard
 
 `hooks/linear_guard.py`, with `hooks/level.py`. In an L1, L2 or L3 session, in the main thread and in subagents alike, a
-Linear write goes to the L0 first, so the hook refuses it and says how to send it (`ade send chief-of-staff "linear: ..."`). A
+Linear write goes to the session's L2 first (L1 for an L2), so the hook refuses it and tells the agent to SendMessage it (`"linear: <what, which issue, why, source link>"`). A
 tool whose name holds `linear` (case ignored) passes only when it is a read: the first word of the part after the last `__`
 (camelCase and non-alphanumerics split) is `get`, `list`, `search`, `whoami` or `extract`.
 Every other Linear tool is refused (`save_issue`, `share_issue`, `merge_diff`, `mark_notification`, ...), so a new write
