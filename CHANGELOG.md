@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.14.14
+
+`check-pr.py`'s screenshot count was slow on long PR bodies, since 0.14.5. Two causes in `images()`, both fixed. No goal or PR verdict changes: a body counts the same images as before, only faster.
+
+| Change | Where |
+| --- | --- |
+| A bare https image URL is matched once from each `https://` (the text is split there and the old pattern is matched at each piece's start), instead of from every position: a megabyte of `https://` took minutes and now takes milliseconds | `skills/write-goal/scripts/check-pr.py` |
+| `images()` reads the text once: one `IMAGE.finditer` collects each image and the text between images, where the bare-URL scan runs. Before, the bounded image pattern ran twice, which made main's image speed test fail on slow runners | `skills/write-goal/scripts/check-pr.py` |
+| The speed test gains `'https://' * 125_000` and `'https://a.png ' * 70_000` (3 s limit unchanged); new asserts keep two URLs joined by a comma counted as two, and `X.jpg:large`, `a.png!thumb`, `a.png;v=1`, `HTTPS://...` counted | `skills/write-goal/scripts/test_goal_kit.py` |
+
+### Upgrading from 0.14.13
+
+A repo with its own copy of the kit (ade, bd, and any copy from 0.14.5 on) copies `skills/write-goal/scripts/check-pr.py`, or ports its `PICTURE_URL`, `HTTPS` and `images()`. Nothing else changes.
+
 ## 0.14.13
 
 The privacy gate no longer names what it guards. No goal check changes: goals on any Kit print what they printed under 0.14.12.
