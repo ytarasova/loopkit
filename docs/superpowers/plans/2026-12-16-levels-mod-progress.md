@@ -151,6 +151,12 @@ refusal), P2, P3, then P5 after check-page.py.
 
 ## Resumes after the 04:30 EST restart
 
+0. FIRST (chief-of-agents, via the parent; do not start before the restart): the heavy guard fails open when
+   `git rev-parse` times out (10.4 s at load 35), so a bare `make pre-queue` in a listed worktree is allowed exactly
+   when load is high. Fix: decide the repo from the folder path first: a `[repo <path>]` section matches a folder equal
+   to `<path>`, under it, or under `<path>.worktrees/`; use git only when the path does not decide. Test first: a listed
+   check in `<repo>.worktrees/x` refused with a fake `git` on PATH that sleeps. Keep the generic exception fail-open.
+   Its own small release. Estimate: 1h. This explains the finding in item 4.
 1. P1, the shell guard (branch kit/0.14-shell-guard, worktree kit/0.14-shell-guard, from e8a3332): `hooks/level.py`
    (env first, then the master plan's `Level:` line), `hooks/shell_guard.py` (force-push refusal in every session;
    shell-write refusal in level sessions). Sonnet builder started 02:55 EST, hard stop 04:05 with a plain push. After
