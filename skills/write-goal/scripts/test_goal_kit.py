@@ -2756,7 +2756,9 @@ def test_hook_paths_test() -> None:
         if isinstance(node, dict):
             for key, val in node.items():
                 if key == "command" and isinstance(val, str):
-                    found.extend(os.path.join(root, p) for p in re.findall(r"\$\{CLAUDE_PLUGIN_ROOT\}/([^\"'\s]+)", val))
+                    paths = re.findall(r"\$\{CLAUDE_PLUGIN_ROOT\}/([^\"'\s]+)", val)
+                    assert paths, f"cannot check hook command: {val}"  # a new form is seen, not skipped
+                    found.extend(os.path.join(root, p) for p in paths)
                 elif key == "modules" and isinstance(val, list):
                     found.extend(os.path.join(base, m) for m in val)
                 else:
@@ -2765,6 +2767,8 @@ def test_hook_paths_test() -> None:
             for item in node:
                 walk(item, base)
     for rel in ("hooks/hooks.json", ".claude-plugin/plugin.json"):
+        if rel != "hooks/hooks.json" and not os.path.exists(os.path.join(root, rel)):
+            continue
         with open(os.path.join(root, rel)) as f:
             walk(json.load(f), os.path.join(root, os.path.dirname(rel)))
         if rel == "hooks/hooks.json":
