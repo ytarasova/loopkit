@@ -679,6 +679,22 @@ class ReleaseTest(unittest.TestCase):
                 release.post_merge_publish(env.work, squash)
         self.assertEqual((fake.pushes(), fake.gh("release")), ([], []))
 
+    def test_publish_refuses_a_version_commit_that_is_not_on_main(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        env = Env(tmp.name)
+        git(env.seed, "checkout", "-q", "-b", "side", "main")
+        put(env.seed, "side.txt", "s\n")
+        git(env.seed, "add", "-A")
+        git(env.seed, "commit", "-q", "-m", "release: loopkit 0.14.4")
+        git(env.seed, "push", "-q", "origin", "side")
+        side = git(env.seed, "rev-parse", "HEAD")
+        fake = Fake(env)
+        with mock.patch.object(release, "run", fake), mock.patch.dict(os.environ, {"GITHUB_REPOSITORY": REPO}):
+            with self.assertRaisesRegex(release.Refuse, "is not on origin/main"):
+                release.post_merge_publish(env.work, side)
+        self.assertEqual((fake.pushes(), fake.gh("release")), ([], []))
+
     def test_publish_refuses_a_tag_taken_on_another_commit(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -701,7 +717,8 @@ class ReleaseTest(unittest.TestCase):
         git(env.origin, "update-ref", "refs/heads/release/0.14", env.feat)  # not an ancestor of the version commit
         _, fake, ok = self.pm(env)
         self.assertFalse(ok)
-        self.assertIn("release/0.14", self.err)
+        self.assertIn("release/0.14 is not an ancestor", self.err)
+        self.assertEqual([c for c in fake.pushes() if c != PUSH_MAIN], [])  # refused before pushing a ref, not by git's own rejection
         self.assertEqual(fake.gh("release"), [])
 
     def test_every_gh_call_carries_the_repo_and_every_call_a_timeout(self):
