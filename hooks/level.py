@@ -56,14 +56,14 @@ def from_plan(cwd, session):
 def ade_session():
     """The ade session whose pane runs this hook (its ~term stripped), asked of tmux, as ade's caller_session() does."""
     env = os.environ
-    sock = env.get("TMUX", "").split(",")[0]
+    sock = env.get("TMUX", "").rsplit(",", 2)[0]  # "<socket>,<pid>,<session>": the socket path may hold a comma
     if not sock:
         return None
     pane = env.get("TMUX_PANE", "")
     ask = ["-t", pane, "#{socket_path}|#{session_name}"] if pane else ["#S"]
     p = subprocess.run(["tmux", "-S", sock, "display-message", "-p", *ask], capture_output=True, text=True,
                        timeout=GIT_SECONDS)
-    out =p.stdout.rstrip("\n")
+    out = p.stdout.rstrip("\n")
     if p.returncode or (pane and out.partition("|")[0] != sock):
         return None
     name = out.partition("|")[2] if pane else out

@@ -116,8 +116,8 @@ def redirects(cmd):
     """Whether cmd has a `>` or `>>` into a file, outside quotes, comments, arithmetic and heredoc bodies; reads `$( )` and `bash -c` too."""
     text, bodies = extract(no_arith(prep(cmd)))
     bare = re.sub(r"\d*>&(?:\d+|-)", " ", unquoted(QUOTED_DEV.sub("/dev/null", text)))
-    for m in re.finditer(r"(?<![<>=-])>>?(&?)\|?\s*(\S*)", bare):
-        target = re.split(r"[;&|)]", m.group(2))[0]  # `>/dev/null|head`: the target ends at the pipe
+    for m in re.finditer(r"(?<![<>=-])>>?(&?)\|?\s*([^\s;&|)]*)", bare):  # the target ends at a pipe, `;`, `&` or `)`, which may start the next redirect
+        target = m.group(2)
         if m.group(1) and re.fullmatch(r"\d+|-", target):  # `>& 2`: an fd dup
             continue
         if not not_file(target) and target[:1] not in ("(", ">"):  # `>(cmd)` is a process substitution

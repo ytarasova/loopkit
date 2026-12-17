@@ -174,6 +174,9 @@ class Guard(unittest.TestCase):
         for c in ("cat f 2>/dev/null|head -3", "ls >/dev/null|wc -l", "cat f 2>/dev/null|grep a; date",
                   "echo x >/dev/null;echo y", "(echo x >/dev/null)", "cmd 2>/dev/null&"):
             self.allowed(c, LEVEL)
+        for c in ("echo x >/dev/null|tee>out.txt", "echo x >/dev/null&>out.txt", "echo x >/dev/null|cat>>out.txt",
+                  "echo x >/dev/null;echo y>out.txt", "echo x >/dev/null)>out.txt"):
+            self.assertEqual(self.refused(c, LEVEL), WRITE, c)  # a second redirect glued to the first is still seen
         self.assertEqual(self.refused("cat f >out.txt|head", LEVEL), WRITE)
         self.assertEqual(self.refused("cat f >/dev/nullx|head", LEVEL), WRITE)
 
