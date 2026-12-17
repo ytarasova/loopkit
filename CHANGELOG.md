@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- `hooks/page_gate.py`, the page gate: a third PreToolUse hook on Bash. In an L2 or L3 session, `progress.py <slug> report
+  finish|merged|live|signal ...` is refused while `check-page.py <slug>` fails, with check-page's failure lines and "rebuild
+  it with page.py <slug>". `ade send` and every other command pass. Fails open with no slug, no check-page.py, no page
+  yet, a 20 s timeout or any error. L0, L1 and no level are untouched.
+
 ## 0.14.30
 
 The owner's ask: a session never force-pushes, and a level session never changes a file through the shell.
