@@ -52,7 +52,7 @@ This is the one home of the sizing rule (the other skills point here). The owner
 - "the item should not take more than 1-2d to build total"
 - "anything larger will need to be split into smaller deliverable pieces"
 - "similar to epic (days to weeks) -> task (days) -> subtask (hours)"
-- "for linear it is top level item -> subitem -> checklist"
+- "for linear it is top level item -> subitem -> checklist" (tracker-neutral: epic -> issue -> subtask; Linear: parent -> sub-issue -> checklist)
 
 Three levels. An **epic** (days to weeks) is a goal's master plan; it has no cap and is split into tasks. A **task** is one
 `## Plan N:` section, at most 1 to 2 days of build, counted as 16 working hours (two 8-hour days; the kit defines no day

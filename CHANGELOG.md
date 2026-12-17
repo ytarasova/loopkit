@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+write-goal: the tracker hierarchy line is tracker-neutral (epic -> issue -> subtask; Linear: parent -> sub-issue -> checklist).
+
 ## 0.14.55
 
 write-goal's SKILL.md is under 500 lines: the evidence, tracking and landing detail moved verbatim to `references/`, and SKILL.md keeps the always-required rules and says when to read each reference.
