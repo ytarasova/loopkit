@@ -51,7 +51,7 @@ class HeavyTest(unittest.TestCase):
         self.kill_in_dir()
 
     def in_dir(self):  # live processes (not zombies) whose command line names this test's temp dir
-        out = subprocess.run(["ps", "-axo", "pid=,stat=,args="], capture_output=True, text=True, timeout=CEILING).stdout
+        out = subprocess.run(["ps", "-wwaxo", "pid=,stat=,args="], capture_output=True, text=True, timeout=CEILING).stdout  # -ww: no cut at 80 columns
         return [int(ln.split(None, 2)[0]) for ln in out.splitlines() if str(self.dir) in ln and ln.split(None, 2)[1][:1] != "Z"
                 and int(ln.split(None, 2)[0]) != os.getpid()]
 
@@ -632,11 +632,11 @@ class HeavyTest(unittest.TestCase):
         return os.path.realpath(d)
 
     def timer_sleeps(self, secs):
-        out = subprocess.run(["ps", "-axo", "stat=,args="], capture_output=True, text=True, timeout=CEILING).stdout
+        out = subprocess.run(["ps", "-wwaxo", "stat=,args="], capture_output=True, text=True, timeout=CEILING).stdout
         return [ln for ln in out.splitlines() if ln.split(None, 1)[0][:1] != "Z" and ln.split(None, 1)[1:] == [f"sleep {secs}"]]
 
     def procs_with(self, args):  # live processes whose command line is exactly `args`; any found are killed at cleanup
-        out = subprocess.run(["ps", "-axo", "pid=,stat=,args="], capture_output=True, text=True, timeout=CEILING).stdout
+        out = subprocess.run(["ps", "-wwaxo", "pid=,stat=,args="], capture_output=True, text=True, timeout=CEILING).stdout
         found = []
         for ln in out.splitlines():
             pid, stat, rest = (ln.split(None, 2) + ["", ""])[:3]
