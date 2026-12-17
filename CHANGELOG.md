@@ -10,6 +10,42 @@
 | One log line per job in `<HEAVY_LOCK>.log`: who, start (UTC ISO), elapsed s, exit code, 1-minute load, `cap-kill` or empty, command, tab-separated. `heavy status` ends with `last cap hit: ...` after a cap kill. The log is never rotated, is created with mode 600, and a failed write prints nothing. A cap kill frees the slot only after the whole group is gone (KILL after the grace, even when the leader left on TERM); a check orphaned by a SIGKILLed heavy is still stopped at its cap and its slot freed. | `bin/heavy`, `README.md`, `tests/test_heavy.py` |
 | The heavy guard ignores a trailing `cap=<n>` on a header or a list line, so a capped line still matches its command. | `hooks/heavy_guard.py`, `tests/test_heavy_guard.py` |
 
+## 0.14.39
+
+A `clauses` setting: the constitution clause numbers the kit cites come from settings, so a repo whose constitution numbers its rules differently can take the kit unchanged. Repos that do not set it see no change.
+
+| Change | Where |
+| --- | --- |
+| `clauses` in `.claude/loopkit.json`: `{"<rule name>": "§<clause>"}` over ten stable rule names; a partial map keeps the kit's own number for the rules it leaves out. The defaults, the kit's current numbers, live in one `CLAUSES` dict. `config.py` refuses a non-dict, an unknown name, a non-string value and a value that is not a clause number. | `skills/write-goal/scripts/config.py` |
+| `check-goal.py` requires the mapped number for the people-or-data rule and names the mapped clause in the owner-correction message; `new-goal.py` fills `{{CLAUSE:<name>}}` in the templates, which render as before with the defaults. | `skills/write-goal/scripts/check-goal.py`, `skills/write-goal/scripts/new-goal.py`, `skills/write-goal/templates/` |
+| The adopt skill lists the ten names and says to set `clauses` instead of rewriting the cites. | `skills/adopt/SKILL.md` |
+
+### Upgrading from 0.14.38
+
+Nothing to change. A repo with its own copy of the kit whose constitution numbers these rules differently sets `clauses` instead of editing the cites, and copies `config.py`, `check-goal.py`, `new-goal.py` and the templates.
+
+## 0.14.38
+
+The owner's ask: a build step never runs on opus or fable.
+
+- `hooks/dispatch_guard.py`, a PreToolUse hook on `Agent|Task` (Python 3.10+, stdlib only, reusing `hooks/level.py`). In an
+  L2 or L3 session whose own model is opus or fable (read from the transcript tail, `<synthetic>` skipped), an Agent call
+  that names no model is refused: `name the model: model: "sonnet" for a build, "opus" for review, design or diagnosis`.
+  Any `tool_input.model` is a deliberate choice and passes; so does a type whose agent definition pins a model other than
+  `inherit` (repo `.claude/agents`, then `~/.claude/agents`, then the newest plugin cache version; found by file name,
+  not by the frontmatter `name:`), so does `CLAUDE_CODE_SUBAGENT_MODEL` set to something other than `inherit`, opus or
+  fable for a type with no pin (forced for any non-fork call by `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1` with sonnet or
+  haiku), and the types `Explore`, `Plan`, `claude-code-guide`, `web-fetch` and `statusline-setup`, allowed by design
+  (read-only helpers; Plan and Explore may run on opus). A subagent's call is judged on its own transcript when it exists.
+  Every fork there is refused (a fork runs on the session's model; prompts are never read). L0, L1, no level, or any
+  error allows the call.
+
+### Upgrading from 0.14.37
+
+Run `claude plugin marketplace update loopkit && claude plugin update loopkit@loopkit`, then `/reload-plugins`;
+`hooks/hooks.json` gains a PreToolUse hook on `Agent|Task`. Nothing to configure. An L2 or L3 session on opus or fable
+must now name a model on every Agent call (or use a type whose definition pins one).
+
 ## 0.14.37
 
 A `test_commands` setting: a repo whose test commands the kit does not know (`make test-db`, `make scenarios`) lists them, and `check-pr.py` then treats them as test runs, the same as `pytest`. Repos that do not set it see no change.

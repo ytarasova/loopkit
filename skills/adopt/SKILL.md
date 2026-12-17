@@ -47,6 +47,7 @@ things:
 | `runner` | The one entry point for commands (`make`, `rake`, `just`, `./bin/dev`). Empty when the repo has none; then drop the runner sentence from the goal template. |
 | `bypass` | Backticked commands that skip the runner. The checker fails a goal or master plan that uses one. |
 | `goal_rules` | `{"text": "rule"}`: text every goal must keep, for rules a run here cannot do without. |
+| `clauses` | `{"people_data": "§IX.4"}`: this repo's clause for each rule the kit cites (names in `config.py` `CLAUSES`); a rule left out keeps the kit's number. |
 | `assurance` | The technical checks every changeset shows run, by the name its evidence uses: tests, coverage, mutation (the changed logic's mutants, "N of M killed", with the repo's tool named), lint, typecheck, violations (static analysis, fitness), security (a secret scan, a dependency audit). A repo's list replaces the default, so keep `mutation` and `security` in it. |
 | `surfaces` | Which changed files are a UI, a service or a CLI. `check-pr.py` then asks the PR for use-case screenshots, a curl request and response, or the command's run. |
 | `view` | A live view the owner reads besides the tracking page every goal publishes, if any (a Claude Doc, a board). `progress.py <slug> view` stamps its update; `check-goal.py` fails a view older than the progress file's Now line. Empty when there is none. |
@@ -94,12 +95,15 @@ absolute paths before running anything from the target repo.
      lacks: fresh-context review with "PASS is a claim" (template §VI.3),
      "Ask before anything you cannot take back" with the reversibility test
      (§VIII.2), causes before symptoms (§III), no pre-existing failures
-     (§V.2), pass-or-fail verification (§VI.7), the delivery ladder (§VII.7). Then note the
-     repo's own numbers for those six; step 5 needs them.
+     (§V.2), pass-or-fail verification (§VI.7), the delivery ladder (§VII.7). Then note
+     the repo's own number for each clause the kit cites, by its `CLAUSES` name in
+     `config.py`: `people_data`, `irreversible`, `file_edit`, `no_hacks`, `root_cause`,
+     `three_fixes`, `evidence_from`, `evidence_to`, `authority`, `owner_correction`;
+     step 5 needs them.
 5. **The goal template.** Copy `<base>/../write-goal/templates/goal-<ends_at>.md`
    to `.claude/loopkit/goal.md`. Fill each `{{PROJECT: ...}}` with this
-   repo's exact commands, read from the runner and CI, not guessed. Rewrite
-   the `§` cites to the constitution's real numbers. Leave `{{FILL: ...}}`
+   repo's exact commands, read from the runner and CI, not guessed. Set
+   `clauses` to the constitution's real numbers; the `{{CLAUSE:name}}` cites follow it. Leave `{{FILL: ...}}`
    and the `{{UPPERCASE}}` names alone; they are per goal. Add a line for
    any skill the repo uses to review (PRs open through the built-in `/ship`,
    step 6), and drop any line naming a plugin that is not installed, except `superpowers`, which loopkit needs.
