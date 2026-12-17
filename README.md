@@ -255,8 +255,9 @@ The version is picked at merge time, so PRs never renumber by hand. A PR writes 
 `v0.14.<n>` tag, merges `origin/main` into the PR branch, writes the number into `plugin.json`, `config.py`, the
 CHANGELOG heading and the marked constants (the marker becomes `# since 0.14.N`), commits `release: loopkit 0.14.N`,
 pushes, waits for the checks, squash-merges, pushes the result to `release/0.14` and creates the GitHub release.
-It refuses with one line on a dirty tree, a merge conflict, a missing `## Unreleased`, a failing check, or `main`
-moving twice. `--dry-run` does the local steps and prints every push and `gh` write instead of running it;
+If `main` moves while the checks run, it reverts its release commit (a new commit) and starts over once with the
+new number; a CHANGELOG-only conflict keeps both sections. It refuses with one line on a dirty tree, any other merge
+conflict, a missing `## Unreleased`, a failing check, or `main` moving twice. `--dry-run` does the local steps and prints every push and `gh` write instead of running it;
 `--repo <path>` runs it elsewhere. Tests: `python3 -m unittest tests/test_release.py`.
 
 The intent skill credits Matt Pocock's `grilling` and Switch Dimension's
