@@ -256,3 +256,6 @@ loopkit work item (`levels-mod`, session kit-levels-mod, parent loopkit-orchestr
   The builder was cut off by an API error mid-round ("This session belongs to another account"); its uncommitted
   partial fixes were committed as `wip:` 7df1741 and pushed to #59, unverified (no tests run on it, no mutation, no live
   runs, the PR body not rewritten). #59 stays open and unmerged until the owner rules. Holding quietly.
+- Renumbering (the parent): 0.14.6 is the owner's 4h-per-task rule (kit-agent-levels), 0.14.7 the levels work, so the
+  heavy release (#59) becomes 0.14.8 when it resumes (plugin.json, config.py KIT, CHANGELOG heading and PR title then).
+  No action under the freeze.
