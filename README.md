@@ -285,7 +285,11 @@ writes nothing, not even a `.pyc`. Tests: `python3 -m unittest tests/test_code_e
 `level.py`'s own pattern) is refused: "a session does not change its own level" (the parent sets it; ask it). MultiEdit
 edits apply in order; a Write is compared with the file as it is. Adding a Level line to a plan with none, and any edit
 that leaves it unchanged, are allowed. Shell edits (`sed -i` on the plan) are already refused in a level session by the
-shell guard. Not caught: a plan that is written under another name, or a level set by `LOOPKIT_LEVEL` in the env.
+shell guard. The `-master.md` name is matched ignoring case (`-Master.MD` on a case-insensitive disk), and CRLF line
+ends are read as LF. A plan that is not UTF-8 cannot be read: the write is allowed (one line on stderr). Not caught: a
+plan that is written under another name, a level set by `LOOPKIT_LEVEL` in the env, and an edit of `plans_dir` in
+`.claude/loopkit.json` (it moves the plans folder the hook allows; a known gap). The level that this reads comes from
+every dated master of the session's slug, the strictest (highest L) winning, so a second dated plan file cannot remove it.
 
 ### Linear guard
 

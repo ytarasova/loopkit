@@ -8,6 +8,10 @@ The owner's ask: a session does not lower its own level by editing its master pl
   Write to a `*-master.md` file that changes or removes its `Level:` header line is refused ("a session does not change
   its own level ... ask the parent"). Adding the line to a plan with none, and edits that leave it unchanged, pass.
   The shell's `sed -i` on the plan was already refused by the shell guard (a test now says so).
+- `hooks/level.py`: a session whose level is read from its master plan no longer loses it when a second dated plan file
+  appears (a new `<date>-<slug>-progress.md` or `-master.md` used to make the slug ambiguous, so the level was none and
+  every level guard went off). Every `<date>-<slug>-master.md` is read and the strictest level (highest L, with its
+  parent) wins; none with a Level line is still no level.
 
 ## 0.14.32
 

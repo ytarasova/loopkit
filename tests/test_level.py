@@ -149,11 +149,40 @@ class Level(unittest.TestCase):
             master(self.repo, "foo", header)
             self.assertIsNone(self.read(), header)
 
-    def test_two_dated_plans_for_one_slug_is_none(self):
+    def test_two_dated_masters_give_the_strictest_level(self):
+        git("checkout", "-q", "-b", "state/foo", cwd=self.repo)
+        for first, second in (("L3", "L0"), ("L0", "L3")):  # whichever date holds the strict one
+            master(self.repo, "foo", f"Level: {first}. Parent: lead.", date="2026-12-01")
+            master(self.repo, "foo", f"Level: {second}. Parent: other.", date="2026-12-02")
+            self.assertEqual(self.read()["level"], "L3")
+        self.assertEqual(self.read()["parent"], "other")  # the parent of the file that gives the level (L3 is the 2nd here)
+        master(self.repo, "foo", "Level: L1. Parent: low.", date="2026-12-03")
+        master(self.repo, "foo", "Level: L2. Parent: mid.", date="2026-12-01")
+        master(self.repo, "foo", "Level: L0. Parent: none.", date="2026-12-02")
+        self.assertEqual(self.read(), {"level": "L2", "session": "", "parent": "mid"})
+
+    def test_a_second_dated_file_that_is_not_a_master_keeps_the_level(self):
         git("checkout", "-q", "-b", "state/foo", cwd=self.repo)
         master(self.repo, "foo", "Level: L3. Parent: lead.", date="2026-12-01")
-        master(self.repo, "foo", "Level: L3. Parent: lead.", date="2026-12-02")
-        self.assertIsNone(self.read())
+        for kind in ("progress", "goal"):
+            with open(os.path.join(self.repo, "docs/plans", f"2099-01-01-foo-{kind}.md"), "w", encoding="utf-8") as f:
+                f.write("# not a master\n")
+        self.assertEqual(self.read()["level"], "L3")
+
+    def test_two_dated_masters_where_only_one_has_a_level_line(self):
+        git("checkout", "-q", "-b", "state/foo", cwd=self.repo)
+        master(self.repo, "foo", "Level: L1. Parent: lead.", date="2026-12-01")
+        master(self.repo, "foo", "no header", date="2026-12-02")  # a new master with no Level line
+        self.assertEqual(self.read()["level"], "L1")
+        master(self.repo, "foo", "no header", date="2026-12-01")
+        self.assertIsNone(self.read())  # none has one
+
+    def test_masters_of_another_slug_do_not_count(self):
+        git("checkout", "-q", "-b", "state/foo", cwd=self.repo)
+        master(self.repo, "foo", "Level: L1. Parent: lead.")
+        master(self.repo, "foobar", "Level: L3. Parent: lead.")
+        master(self.repo, "bar-foo", "Level: L3. Parent: lead.")
+        self.assertEqual(self.read()["level"], "L1")
 
     def test_no_plan_is_none(self):
         git("checkout", "-q", "-b", "state/foo", cwd=self.repo)

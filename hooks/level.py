@@ -4,8 +4,9 @@ level(cwd) is {"level", "session", "parent"} or None (no level). Reads nothing b
   env     LOOPKIT_LEVEL (L0..L3) with LOOPKIT_SESSION (the tmux name) and LOOPKIT_PARENT (empty or unset: no parent).
           A level with no session, or an invalid level, is no level.
   plan    only when LOOPKIT_LEVEL is unset: the header of the goal's master plan, <plans_dir>/<date>-<slug>-master.md,
-          "Level: L3. Parent: <session>." The slug is the branch's last segment on a `state/<slug>` branch, else LOOPKIT_SESSION.
-          No single master plan, or no header match, is no level.
+          "Level: L3. Parent: <session>." With several dated masters for the slug, the strictest (highest L) gives the level and its
+          parent. The slug is the branch's last segment on a `state/<slug>` branch, else LOOPKIT_SESSION.
+          No master plan, or no header match in any, is no level.
 """
 
 import sys
@@ -34,15 +35,28 @@ def from_plan(cwd, session):
         slug = branch.rsplit("/", 1)[-1] if branch.startswith("state/") else session
         if not slug:
             return None
-        with open(config.goal_base(config.load(), slug) + "-master.md", encoding="utf-8") as f:
+        plans = config.load()["plans_dir"]
+        # every dated master of the slug, not only a single one: a second dated file must not remove the level
+        masters = sorted(os.path.join(plans, n) for n in os.listdir(plans)
+                         if re.fullmatch(rf"\d{{4}}-\d\d-\d\d-{re.escape(slug)}-master\.md", n))
+    except (SystemExit, OSError, ValueError, subprocess.SubprocessError):  # load exits; no plans folder; no git
+        return None
+    found = [m for m in map(plan_level, masters) if m]
+    if not found:
+        return None
+    lv, parent = max(found, key=lambda m: int(m[0][1]))  # the strictest (highest L); the first file on a tie
+    return {"level": lv, "session": session, "parent": "" if parent == "none" or parent.startswith("none ") else parent}
+
+
+def plan_level(path):
+    """(level, parent) from one master plan's header (before its first `## `), or None."""
+    try:
+        with open(path, encoding="utf-8") as f:
             head = re.split(r"^## ", f.read(), maxsplit=1, flags=re.M)[0]
-    except (SystemExit, OSError, ValueError, subprocess.SubprocessError):  # goal_base and load exit; no plan; no git
+    except (OSError, ValueError):
         return None
     m = HEADER.search(head)
-    if not m:
-        return None
-    parent = m.group(2)
-    return {"level": m.group(1), "session": session, "parent": "" if parent == "none" or parent.startswith("none ") else parent}
+    return (m.group(1), m.group(2)) if m else None
 
 
 def level(cwd):

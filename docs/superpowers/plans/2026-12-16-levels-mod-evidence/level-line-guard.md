@@ -25,3 +25,18 @@ $ echo '{"tool_name":"Write","tool_input":{"file_path":"$R/docs/plans/2026-12-17
 ```
 mutation: 3 of 3 killed
 ```
+
+## After Opus round 1: the strictest of several dated masters, and the folds
+
+Four more hand mutants, each reverted: `min` for `max` in the strictest-level rule (test_two_dated_masters_give_the_strictest_level);
+`lower()` removed from the `-master.md` match (test_master_plan_name_is_matched_ignoring_case); the early return for a subagent's
+non-master edit removed (test_subagent_edit_of_a_non_master_file_reads_no_level); the CRLF normalisation removed
+(test_identical_crlf_write_allowed).
+
+```
+mutation: 7 of 7 killed
+```
+
+The blocker end to end is test_a_second_dated_plan_file_does_not_remove_the_level: with the level read from the plan (no env
+level), the main thread Writes a second-dated `-progress.md`, a second-dated `-master.md` with no Level line, and one with L0;
+after each, a main-thread Write to `src/x.py` is still refused as an L3.

@@ -169,8 +169,8 @@ class Guard(unittest.TestCase):
             f.write(text)
         return path
 
-    def run_edit(self, tool_input, tool="Edit", env=L3, extra=None):
-        data = {"tool_name": tool, "tool_input": tool_input, "cwd": self.repo, **(extra or {})}
+    def run_edit(self, tool_input, tool="Edit", env=L3, extra=None, cwd=None):
+        data = {"tool_name": tool, "tool_input": tool_input, "cwd": cwd or self.repo, **(extra or {})}
         p = subprocess.run([sys.executable, GUARD], input=json.dumps(data), capture_output=True, text=True,
                            env={**GITENV, **(env or {})}, timeout=60)
         self.assertEqual(p.returncode, 0, p.stderr)
@@ -219,6 +219,51 @@ class Guard(unittest.TestCase):
         self.assertIsNone(self.run_edit({"file_path": other, "old_string": "Level: L3.", "new_string": "Level: L1."}))
         path = self.plan()
         self.assertIsNone(self.run_edit({"file_path": path, "old_string": "Level: L3.", "new_string": "Level: L1."}, env={}))
+
+    def test_master_plan_name_is_matched_ignoring_case(self):
+        path = self.plan("docs/plans/2026-12-17-case-Master.MD")
+        self.assertEqual(self.run_edit({"file_path": path, "old_string": "Level: L3.", "new_string": "Level: L1."}),
+                         self.LEVEL_LINE)
+
+    def test_identical_crlf_write_allowed(self):
+        path = self.plan()
+        crlf = "# Master\r\n\r\nLevel: L3. Parent: boss.\r\nKit: 0.14.30\r\n\r\n## Steps\r\n"
+        self.assertIsNone(self.run_edit({"file_path": path, "content": crlf}, "Write"))
+        self.assertEqual(self.run_edit({"file_path": path, "content": crlf.replace("L3", "L1")}, "Write"), self.LEVEL_LINE)
+
+    def test_non_utf8_plan_fails_open(self):
+        path = os.path.join(self.repo, "docs/plans/2026-12-17-bin-master.md")
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb") as f:
+            f.write(b"Level: L3. Parent: boss.\n\xff\xfe\n")
+        out, err = self.run_hook(path, L3, tool="Edit", extra={"tool_input": {"file_path": path, "old_string": "L3", "new_string": "L1"}})
+        self.assertIsNone(out)
+        self.assertIn("allowing", err)
+
+    def test_subagent_edit_of_a_non_master_file_reads_no_level(self):
+        marker = os.path.join(self.outside, "git-ran")
+        penv = self.fake_git(f"echo ran >> {marker}")
+        out, _ = self.run_hook(f"{self.repo}/src/x.py", {"LOOPKIT_SESSION": "foo"}, extra={"agent_id": "a"}, penv=penv)
+        self.assertIsNone(out)
+        self.assertFalse(os.path.exists(marker))  # level() would have run git for the plan route
+
+    def test_a_second_dated_plan_file_does_not_remove_the_level(self):
+        """The level comes from the master plan (no env level); a Write of another dated plan file used to end it."""
+        env = {"LOOPKIT_SESSION": "foo"}
+        with tempfile.TemporaryDirectory() as t:
+            repo = os.path.realpath(t)
+            subprocess.run(["git", "init", "-q", "-b", "main", repo], check=True, capture_output=True, env=GITENV)
+            os.makedirs(f"{repo}/docs/plans")
+            with open(f"{repo}/docs/plans/2026-12-01-foo-master.md", "w") as f:
+                f.write("# M\n\nLevel: L3. Parent: boss.\n\n## S\n")
+            self.refused(f"{repo}/src/x.py", env, cwd=repo)  # the plan says L3
+            for name, text in (("2099-01-01-foo-progress.md", "# p\n"), ("2099-01-01-foo-master.md", "# new master, no level\n"),
+                               ("2099-01-02-foo-master.md", "# L0\n\nLevel: L0. Parent: none.\n")):
+                self.assertIsNone(self.run_edit({"file_path": f"{repo}/docs/plans/{name}", "content": text}, "Write", env,
+                                                cwd=repo))  # allowed: a plans path, or a new plan
+                with open(f"{repo}/docs/plans/{name}", "w") as f:
+                    f.write(text)
+                self.assertEqual(self.refused(f"{repo}/src/x.py", env, cwd=repo), reason("L3"), name)
 
     def test_path_in_no_git_tree_allowed(self):
         self.allowed(f"{self.outside}/notes/n.md")

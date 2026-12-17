@@ -76,7 +76,7 @@ def may_write(path):
 
 def level_line(text):
     """The `Level: Ln. Parent: ..` header line of a master plan (before its first `## `), or None."""
-    m = HEADER.search(re.split(r"^## ", text, maxsplit=1, flags=re.M)[0])
+    m = HEADER.search(re.split(r"^## ", text.replace("\r\n", "\n"), maxsplit=1, flags=re.M)[0])  # CRLF files and content
     return m.group(0) if m else None
 
 
@@ -107,11 +107,14 @@ def judge(data):
     if tool not in TOOLS or not file:
         return None
     cwd = data.get("cwd") or os.getcwd()
+    path = os.path.realpath(os.path.join(cwd, file))
+    master = path.lower().endswith("-master.md") and tool != "NotebookEdit"  # lower: a case-insensitive disk
+    if data.get("agent_id") and not master:
+        return None  # a subagent's edit of any other file: no level to read
     lv = level(cwd)
     if not lv:
         return None
-    path = os.path.realpath(os.path.join(cwd, file))
-    if path.endswith("-master.md") and tool != "NotebookEdit" and changes_level_line(tool, ti, path):
+    if master and changes_level_line(tool, ti, path):
         return LEVEL_LINE  # any level, main thread or subagent
     if data.get("agent_id") or lv["level"] not in ("L2", "L3"):
         return None
