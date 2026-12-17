@@ -15,7 +15,7 @@ import unittest
 
 GUARD = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hooks", "linear_guard.py")
 HOME = tempfile.mkdtemp()
-GITENV = {**{k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "LOOPKIT_"))}, "HOME": HOME,
+GITENV = {**{k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "LOOPKIT_", "TMUX", "ADE_"))}, "HOME": HOME,
           "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1"}
 DENY = ("loopkit: issue-tracker writes go to the L0 (session chief-of-staff) first. "
         "Send it: ade send chief-of-staff \"linear: <what, which issue, why, source link>\". "
