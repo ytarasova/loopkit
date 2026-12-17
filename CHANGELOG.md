@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.14.34
 
 The owner's ask: a level session's finish, merged, live and signal reports wait for a current page.
 
@@ -12,6 +12,11 @@ The owner's ask: a level session's finish, merged, live and signal reports wait 
   `./progress.py`, `python3.14t` and `pypy3`; a `cd` it cannot resolve uses the session's folder. Not read: `uv run --with
   x`, a heredoc fed to `bash`, `eval`, `xargs`, `dash -c`, a variable in the kind or the script path. `merged` is gated ahead of time: `progress.py` does not take that kind today. L0, L1 and no level are
   untouched.
+
+### Upgrading from 0.14.33
+
+Run `claude plugin marketplace update loopkit && claude plugin update loopkit@loopkit`, then `/reload-plugins`.
+`hooks/hooks.json` gains a third PreToolUse hook on Bash. Nothing to configure.
 
 ## 0.14.33
 
