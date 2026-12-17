@@ -10,6 +10,42 @@ The Bash guards (heavy guard, shell guard, page gate) share one command reader i
 - Closes a shell-guard bypass present in at least 0.14.41–0.14.52 (a `>` hidden behind 100 arithmetic spans and a `#` in `${x:+ #}`): the shell guard reads at most 100 arithmetic spans per command and now fails closed when it runs out with another span ahead, so such a command is refused as a write at L2 and L3. Five quoted, unclosed `$((` also use up that budget (they cost more, to keep the work bounded), and are refused the same way.
 - The reader is one pass per judge: a 280 KB command is judged in under a second of CPU in each guard.
 
+## 0.14.52
+
+A `merge_label` setting: a repo whose main branch only takes merges through a merge train names the train's label, and `land-stack.py` labels the PR and waits for the train instead of running `gh pr merge`, stopping if what merged is not the head it checked.
+
+| Change | Where |
+| --- | --- |
+| `merge_label` in `.claude/loopkit.json` (a non-empty string, no comma; absent: today's `gh pr merge` path). With it land-stack adds the label after the same checks, never runs `gh pr merge`, and waits for MERGED (an hour; `LAND_STACK_WAIT`, `LAND_STACK_POLL`). A head moved after the checks while open removes the label and stops; a merged head that is not the checked one stops before anything else, on this run and on a rerun (the checked head is recorded in the git dir). A send-back, a PR closed without merging and a wait that runs out each stop with their own message. | `skills/write-goal/scripts/land-stack.py`, `skills/write-goal/scripts/config.py` |
+| The adopt skill's settings table documents the key. | `skills/adopt/SKILL.md` |
+
+### Upgrading from 0.14.51
+
+Nothing to change. A repo that lands through a merge train sets `merge_label`.
+## 0.14.51
+
+The write-goal kit runs from a byte-for-byte copy: a repo that vendors its scripts and templates, with SKILL.md beside them, can run the kit's tests and keep its own clause numbering and house vocabulary.
+
+| Change | Where |
+| --- | --- |
+| SKILL.md names the constitution clauses it cites in words, not numbers, and two sentences no longer say "silently". | `skills/write-goal/SKILL.md` |
+| Tests that read SKILL.md or `agents/walker.md` beside `scripts/` skip with one printed line in a copy (they still fail in the plugin's own repo); the kit's-user scan and the levels test's docs walk read only the kit's own files in a copy. | `skills/write-goal/scripts/test_goal_kit.py` |
+
+### Upgrading from 0.14.50
+
+Nothing to change. A repo with its own copy of the kit copies SKILL.md and test_goal_kit.py again.
+## 0.14.50
+
+The privacy check's own speed test measures CPU time, not wall time, so it no longer fails on a busy CI runner.
+
+| Change | Where |
+| --- | --- |
+| `test_worst_case_lines_are_fast` times each worst-case line with `time.process_time()` instead of `time.time()`; the 5 second limit and message are unchanged. | `.github/privacy/test_check.py` |
+
+### Upgrading from 0.14.49
+
+Nothing to change. A repo with its own copy of the privacy check's tests may make the same change in its copy.
+
 ## 0.14.49
 
 The guards know a session's level when it runs in the Orca app, where there is no tmux to ask.
