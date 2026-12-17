@@ -252,3 +252,7 @@ a merge it reported has no go-live or signal reading.
   `bash -c '...'`: skip the values of flags that take one, accept `bunx loopkit`. The cached pages port runs through
   the latest call's `$`. Ruling 2026-12-17 (this session): not blocking; each is a miss, never a false refusal, and the
   core refuses at the command. Open for a later goal.
+- F4 (the README's Claude Code model example, from the review of PR #56, nit): it still shows `--max-budget-usd 1`
+  as "a spending cap per review", while a one-line review costs about $1 to $1.35 (cache creation), so that cap would
+  stop reviews. Ruling 2026-12-17 (the parent): in the plan, not now: the example is generic advice for other repos,
+  and this repo's own blueprint already follows the owner's "drop the limits!". Open for a later goal.
