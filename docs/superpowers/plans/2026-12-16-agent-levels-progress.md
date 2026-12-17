@@ -45,6 +45,8 @@ Tracking: https://claude.ai/artifact/BBVuFsrT3Lc7uUTmbotEu3 (slug 5272a299-b6d3-
   `~/.zshenv`); never start one without it.
 - Files are read and changed with the Read, Edit and Write tools only: never `sed -i`, python or node file writes,
   heredocs, `>`, `>>` or `tee` into files. Bash runs programs. Every subagent prompt carries this rule and the heavy rule.
+- Admin approval (2026-12-17, the owner: "you can admin approve prs!"): an L2 or L3 may put the `admin-approved` label on
+  its own goal's PR once its evidence is complete (review clean, checks green, body precheck ok). Never add `queue` after it.
 - No synthetic CPU burner or load generator on this laptop, by any session or subagent (2026-12-17). A timing or flaky
   reproduction runs as one job under `heavy`, its pressure from a smaller budget inside the test. In every brief.
 - Machine tools (2026-12-17, until mise is fixed): no `mise install` and nothing that triggers it; `gitleaks` only as
