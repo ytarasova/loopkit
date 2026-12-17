@@ -2034,9 +2034,14 @@ def test_commands_setting_test() -> None:
         assert "only by test-runner output" in check("pytest -q", **extra)  # the built-ins stay
         assert "only by test-runner output" not in check("make test-db && curl -s /export", **extra)  # C5: a live program in the chain
         assert "only by test-runner output" not in check("make seed", **extra)
+        bounded = {"test_commands": ["make test-db\\b"]}  # a pattern matches anywhere: bound it to leave make test-dbx out
+        assert "UC1 is proven only by test-runner output" in check("make test-db", **bounded)
+        assert "only by test-runner output" not in check("make test-dbx", **bounded)
         for cfg, want in (({"test_commands": "make x"}, "test_commands must be a list"), ({"test_commands": ["ok", 1]}, "test_commands must be a list"),
                           ({"test_commands": ["ok", "("]}, "test_commands has '(', which is not a regex")):
-            assert want in check("make test-db", **cfg), (cfg, want)
+            out = check("make test-db", **cfg)
+            assert want in out and "Traceback" not in out, (cfg, out)
+        assert check("make test-db", test_commands=["ok", 1]).count("test_commands") == 1  # reported once
 
 
 def closed_markdown_test() -> None:

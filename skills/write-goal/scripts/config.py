@@ -72,8 +72,9 @@ def load() -> dict:
             bad.append(f"{key} must be a list of strings")
     for rx in cfg["test_commands"] if isinstance(cfg["test_commands"], list) else []:
         try:
-            re.compile(rx)
-        except (re.error, TypeError) as e:
+            if isinstance(rx, str):  # a non-string is already reported above
+                re.compile(rx)
+        except re.error as e:
             bad.append(f"test_commands has {rx!r}, which is not a regex: {e}")
     for rx in cfg["risk_r2_diff"] if isinstance(cfg["risk_r2_diff"], list) else []:
         try:
