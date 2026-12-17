@@ -1,5 +1,6 @@
 # Changelog
 
+<!-- scriv-insert-here -->
 ## 0.14.67
 
 A copy of the kit vendored at any depth (for example under a vendor/ folder) runs its copy test.
@@ -1234,6 +1235,7 @@ repo may ship, create `.claude/loopkit/lessons.md` (move any repo-specific
 lessons into it), and refill `.claude/loopkit/goal.md` from the new template.
 A running goal needs nothing.
 
+<!-- scriv-end-here -->
 ## Earlier
 
 Upgrading from 0.9: every deliverable (a PR, a body file, a goal's
