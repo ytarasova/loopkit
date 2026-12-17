@@ -13,6 +13,7 @@ Merging `main` into a PR branch no longer conflicts on `CHANGELOG.md`, and `rele
 ### Upgrading from <prev>
 
 Nothing to change. After a local merge of `main`, read the `CHANGELOG.md` diff: one `## Unreleased` on top, one table, one upgrade note, no doubled line.
+
 ## 0.14.53
 
 The hive: sessions with a level message each other by loopkit name over Claude's own session messaging, a receiver is
