@@ -1,0 +1,94 @@
+# After a push to main: for each PR the push merged, comment `live: <sha>`, run the signal check its body names, and comment the
+# result (`signal: pass`, `fail`, `did not finish` or `not run, <why>`). A failed signal also labels the PR `signal-failed`.
+# The logic is skills/write-goal/scripts/post-merge.py. A body only names a check; the command is in .claude/loopkit.json
+# (signal_checks) on main. This version is for a repo with no separate deploy: on main is live. Adopt it with skills/adopt, step 8.
+# No text from a PR is ever put in an expression of a run step or a run name.
+name: post-merge
+
+on:
+  push:
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: post-merge-${{ github.sha }}
+  cancel-in-progress: false
+
+env:
+  KIT: skills/write-goal/scripts
+
+jobs:
+  # Reads the PRs. The check's code never runs here.
+  find:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      prs: ${{ steps.find.outputs.prs }}
+      runs: ${{ steps.find.outputs.runs }}
+      any_run: ${{ steps.find.outputs.any_run }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - id: find
+        run: python3 "$KIT/post-merge.py" find >> "$GITHUB_OUTPUT"
+        env:
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+
+  # Runs the reviewed command with a read-only token and nothing else: no secrets, no cache, no id-token.
+  signal:
+    needs: find
+    if: ${{ needs.find.outputs.any_run == 'true' }}
+    name: signal (${{ matrix.pr.number }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        pr: ${{ fromJSON(needs.find.outputs.runs) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      # The name is looked up again in signal_checks; the command reaches bash through the environment, never through an expression.
+      - run: |
+          CMD=$(python3 "$KIT/post-merge.py" command "$NAME") || exit 1
+          bash -c "$CMD"
+        env:
+          NAME: ${{ matrix.pr.name }}
+
+  # Posts fixed text only. It never runs the check's code: just the kit script, at the pushed sha.
+  report:
+    needs: [find, signal]
+    if: ${{ always() && needs.find.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read  # only to fetch the kit script (a private repo needs it)
+      pull-requests: write
+      issues: write
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          sparse-checkout: skills/write-goal/scripts
+          persist-credentials: false
+      - run: python3 "$KIT/post-merge.py" report
+        env:
+          PRS: ${{ needs.find.outputs.prs }}
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}

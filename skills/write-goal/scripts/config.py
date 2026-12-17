@@ -36,6 +36,7 @@ DEFAULTS = {
     "rollback_pattern": "",  # regex every plan's Rollback must match, e.g. "[a-z-]+:\\d+"
     "ban_em_dash": True,
     "lessons": ".claude/loopkit/lessons.md",  # the repo's lessons file; a row only on a run's branch is caught like a kit file
+    "signal_checks": {},  # {"<name>": "<read-only command>"}: what post-merge.yml runs for a PR's "Signal check: <name>" line, post-merge.py
     "test_commands": [],  # regexes on a command line: repo test runners added to check-pr.py's own, e.g. ["make test-db"]
     "not_code": ["\\.md$"],  # regexes on changed paths that never stale assurance; narrow it where Markdown runs (prompts, agents)
     "risk_r2": [],  # fnmatch globs on changed paths: R0 or R1 touching one is refused, check-pr.py
@@ -98,6 +99,9 @@ def load() -> dict:
         bad.append("lessons must be a path")
     elif os.path.isabs(cfg["lessons"]) or ".." in cfg["lessons"].replace("\\", "/").split("/"):
         bad.append(f'lessons is {cfg["lessons"]!r}; give a path inside the repo, relative to its top')
+    sc = cfg["signal_checks"]
+    if not isinstance(sc, dict) or not all(re.fullmatch(r"[a-z0-9-]{1,40}", str(k)) and isinstance(v, str) and v.strip() for k, v in sc.items()):
+        bad.append('signal_checks must be {"<name>": "<command>"}, a name of [a-z0-9-]{1,40} and a command that is not blank')
     tr = cfg.get("tracker")  # optional: a repo with no "tracker" key has no tracker, and its goals carry no Issue line
     if tr is not None:
         ok = (isinstance(tr, dict) and not set(tr) - {"parents", "week_label", "handoff", "maintenance_track", "maintenance_parent"}

@@ -4,10 +4,15 @@
     "skills/write-goal/scripts/check-pr.py",
     "skills/write-goal/scripts/check-goal.py",
     "skills/write-goal/scripts/config.py",
+    "skills/write-goal/scripts/post-merge.py",
     "skills/write-goal/scripts/progress.py",
     "hooks/*",
     "bin/heavy",
+    ".claude/loopkit.json",
     ".github/privacy/*",
     ".github/workflows/*"
-  ]
+  ],
+  "signal_checks": {
+    "kit-loads": "python3 -c \"import sys; sys.path.insert(0, 'skills/write-goal/scripts'); import config; config.load(); print('kit', config.KIT)\""
+  }
 }

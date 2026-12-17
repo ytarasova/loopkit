@@ -57,6 +57,7 @@ things:
 | `not_code` | Regexes on changed paths that never make a PR's assurance stale (default: Markdown). Narrow it where Markdown runs: prompts, agent definitions, skills. |
 | `test_commands` | Regexes on a command line: test runners of this repo, added to the built-in ones (`make test`, `pytest`, `bun test` and the like) so a use case shown only by their output is refused as evidence. Default none, e.g. `["make test-db\\b", "make scenarios\\b"]`. A pattern matches anywhere in a command, so bound it: `make test-db` alone would also match `make test-dbx`. |
 | `tracker` | Only for a repo with an issue tracker: `{"parents": {"<kind>": "<issue id>"}, "week_label": "<label>", "handoff": "<how a tracker write is made>", "maintenance_track": "<the track for the repo's own tooling and process>", "maintenance_parent": "<the parent issue it goes under>"}`. With it, each master plan names the parent issue it tracks (`Issue: <ID> <title>`), and the brief carries the parents by kind (constitution §VII.8). Leave the key out when there is no tracker. |
+| `signal_checks` | `{"<name>": "<command>"}`: the checks `post-merge.yml` can run after a merge, for the PR whose `## Signal` holds a line `Signal check: <name>`. A name is `[a-z0-9-]{1,40}`; the command is never taken from a PR body. Every command must be read-only (a `curl`, a query, a status read; nothing that writes, deploys or spends). Default none. |
 
 Changing a model or the subagent count later is an edit to
 `.claude/loopkit.json` alone; the next `new-goal.py` picks it up. Changing
@@ -160,6 +161,19 @@ absolute paths before running anything from the target repo.
    Copy `.github/pull_request_template.md` too, so every PR opens with the six sections to fill; a repo
    with its own template gains the six sections instead. Its guidance sits in HTML comments, which
    `check-pr.py` does not read, so an unfilled template fails every section.
+   **The post-merge signal, when the owner wants it** (step 8a). Copy loopkit's `.github/workflows/post-merge.yml` and set its
+   `KIT` line to the repo's copy of the write-goal scripts. After each push to the default branch it comments `live: <sha>` on each PR
+   the push merged, runs the check that PR's `Signal check: <name>` line names, and comments `signal: pass`, `fail`, `did not finish`
+   or `not run, <why>`, with a link to the run. It posts only fixed text, never the check's output. Set up:
+   - Put each check in `signal_checks` of `.claude/loopkit.json`, and every command read-only. The names are the whole menu a PR can pick from.
+   - Add `.claude/loopkit.json` and `.github/workflows/*` to the repo's `risk_r2`: a change to either decides what runs after a merge.
+   - Create the label `signal-failed` (`gh label create signal-failed --color B60205`). A failed signal puts it on the PR; a later pass takes it off.
+   - A private repo runs the check on GitHub-hosted (ephemeral) runners only: never a self-hosted runner, which keeps its disk between runs.
+   - A merge pushed with the workflow's own `GITHUB_TOKEN` starts no workflow, so merge with a person's or an app's token.
+   - This version is for a repo with no separate deploy, where on main is live. A repo that deploys after the merge would say `live`
+     before it is: leave the workflow out until the kit can start it after the deploy.
+   Nothing runs for a PR from a fork or a bot, one whose body was edited after the merge, or one with no known check. The first run
+   cannot be tried before a merge: make the first merge's comment the proof.
 9. **Land it the repo's way:** a branch and a PR per the constitution's
    merge rules, stacked on any open loopkit PR in the repo. Report the knobs you set and every answer you
    chose for the owner, so they can change one.

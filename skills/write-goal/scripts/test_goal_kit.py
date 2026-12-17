@@ -2223,6 +2223,190 @@ def copy_without_plugin_test() -> None:
         assert out.stdout.strip() == "ok", out.stderr[-400:]
 
 
+POST_MERGE_GH = r"""#!SHEBANG
+import json, os, sys
+path, st = os.environ["FAKE_GH_STATE"], json.load(open(os.environ["FAKE_GH_STATE"]))
+a, method, flags, pos = sys.argv[2:], "GET", {}, []
+if sys.argv[1] != "api":
+    sys.exit("fake gh: " + " ".join(sys.argv[1:]))
+i = 0
+while i < len(a):
+    if a[i] in ("-X", "-f", "-F", "--jq"):
+        if a[i] == "-X":
+            method = a[i + 1]
+        elif a[i] != "--jq":
+            k, _, v = a[i + 1].partition("=")
+            flags[k] = v
+        i += 2
+    else:
+        pos += [a[i]] if a[i] != "--paginate" else []
+        i += 1
+p = pos[0].split("/")
+method = "POST" if method == "GET" and flags else method  # as gh does: a field makes a POST
+out =lambda objs: print("\n".join(json.dumps(o) for o in objs))
+if p == ["graphql"]:
+    got = st["gql"].get(flags["p"])
+    if got is None:
+        sys.exit("graphql: unreadable")
+    print(json.dumps(got))
+elif p[3] == "commits":
+    out(st["pulls"].get(p[4], []))
+elif p[3] == "actions":
+    out([{"name": n, "conclusion": c} for n, c in st["jobs"].items()])
+elif p[3:5] == ["issues", "comments"]:  # PATCH issues/comments/<id>
+    for cs in st["comments"].values():
+        for c in cs:
+            if str(c["id"]) == p[5]:
+                c["body"] = flags["body"]
+elif p[5:6] == ["comments"]:
+    cs = st["comments"].setdefault(p[4], [])
+    if method == "GET":
+        out(cs)
+    else:
+        st["next"] += 1
+        cs.append({"id": st["next"], "login": "github-actions[bot]", "body": flags["body"]})
+elif p[5:6] == ["labels"]:
+    ls = st["labels"].setdefault(p[4], [])
+    if method == "GET":
+        out(ls)
+    elif method == "DELETE":
+        ls.remove(p[6])
+    else:
+        ls.append(flags["labels[]"])
+else:
+    sys.exit("fake gh: " + " ".join(pos))
+json.dump(st, open(path, "w"))
+"""
+
+
+def post_merge_test() -> None:
+    """post-merge.py and post-merge.yml: each PR state of a push, only a reviewed name runs, one comment per PR and a re-run updates it."""
+    me, bot = 1, 2
+
+    def body(*lines: str) -> str:
+        return "## Signal\n\n- Success: 0 errors within 15 min\n" + "".join(f"{x}\n" for x in lines) + "\n## Review\n\nx\n"
+    with tempfile.TemporaryDirectory() as tmp:
+        repo = f"{tmp}/r"
+        os.makedirs(f"{repo}/.claude")
+        with open(f"{repo}/.claude/loopkit.json", "w") as f:
+            json.dump({"signal_checks": {"ok-check": "true", "other": f"touch {tmp}/ran"}}, f)
+
+        def git(*a: str) -> str:
+            return subprocess.run(["git", "-C", repo, "-c", "user.email=t@t", "-c", "user.name=t", *a], check=True, capture_output=True, text=True).stdout.strip()
+        git("init", "-q", "-b", "main")
+        git("commit", "-q", "--allow-empty", "-m", "base")
+        base = git("rev-parse", "HEAD")
+        shas = []
+        for i in range(9):
+            git("commit", "-q", "--allow-empty", "-m", f"c{i}")
+            shas.append(git("rev-parse", "HEAD"))
+        pull = lambda n, sha, text, **kw: {"number": n, "merged_at": "2026-12-01T10:00:00Z", "merge_commit_sha": sha,
+                                           "base": {"ref": "main", "repo": me}, "head": me, "bot": False, "body": text, **kw}
+        named = lambda n: body(f"Signal check: {n}")
+        pulls = {shas[0]: [pull(11, shas[0], named("ok-check")), pull(90, "f" * 40, named("ok-check")),  # 90: merged as another commit
+                           pull(91, shas[0], named("ok-check"), merged_at=None), pull(92, shas[0], named("ok-check"), base={"ref": "dev", "repo": me})],
+                 shas[1]: [pull(12, shas[1], named("ok-check"), head=bot)], shas[2]: [pull(13, shas[2], named("ok-check"), bot=True)],
+                 shas[3]: [pull(14, shas[3], named("ok-check"))],
+                 shas[4]: [pull(15, shas[4], body()), pull(20, shas[4], body("<!--", "Signal check: ok-check", "-->"))],
+                 shas[5]: [pull(16, shas[5], named("nope"))],
+                 shas[6]: [pull(17, shas[6], named("ok-check; touch " + tmp + "/pwned")), pull(21, shas[6], named("$(touch " + tmp + "/pwned)"))],
+                 shas[7]: [pull(18, shas[7], named("other"))], shas[8]: [pull(19, shas[8], named("ok-check"))]}
+        gql = {n: {"lastEditedAt": None, "mergedAt": "2026-12-01T10:00:00Z"} for n in (11, 15, 16, 17, 18, 20, 21)}
+        gql["14"] = {"lastEditedAt": "2026-12-01T10:00:01Z", "mergedAt": "2026-12-01T10:00:00Z"}  # edited after the merge
+        gql = {str(k): v for k, v in gql.items()}  # 19 has none: unreadable
+        state_file = f"{tmp}/state.json"
+        save = lambda st: json.dump(st, open(state_file, "w"))
+        load = lambda: json.load(open(state_file))
+        save({"pulls": pulls, "gql": gql, "jobs": {}, "comments": {}, "labels": {}, "next": 100})
+        os.makedirs(f"{tmp}/bin")
+        with open(f"{tmp}/bin/gh", "w") as f:
+            f.write(POST_MERGE_GH.replace("#!SHEBANG", f"#!{sys.executable}"))
+        os.chmod(f"{tmp}/bin/gh", 0o755)
+        env = {**os.environ, "PATH": f"{tmp}/bin" + os.pathsep + os.environ["PATH"], "FAKE_GH_STATE": state_file, "GH_REPO": "o/r", "DEFAULT_BRANCH": "main",
+               "GITHUB_RUN_ID": "77", "GITHUB_RUN_ATTEMPT": "1", "GITHUB_SERVER_URL": "https://github.com", "GH_TOKEN": "x"}
+        pm = lambda *a, **e: subprocess.run([sys.executable, os.path.join(HERE, "post-merge.py"), *a], cwd=repo, env={**env, **e}, capture_output=True, text=True)
+
+        found = pm("find", BEFORE=base, AFTER=shas[8])
+        assert found.returncode == 0, found.stderr
+        out = dict(x.split("=", 1) for x in found.stdout.splitlines())
+        prs = {p["number"]: p for p in json.loads(out["prs"])}
+        want = {11: "run", 12: "fork", 13: "bot", 14: "edited", 15: "none", 20: "none", 16: "unknown", 17: "unknown", 21: "unknown", 18: "run", 19: "edited"}
+        assert {n: p["state"] for n, p in prs.items()} == want, prs
+        assert prs[11]["sha"] == shas[0] and prs[11]["name"] == "ok-check" and prs[16]["name"] == "nope" and prs[17]["name"] == "", prs
+        assert [p["number"] for p in json.loads(out["runs"])] == [11, 18] and out["any_run"] == "true", out
+        for before in ("0" * 40, shas[8]):  # a zero before, or one that is not an ancestor: the pushed commit alone
+            alone = json.loads(pm("find", BEFORE=before, AFTER=shas[1]).stdout.splitlines()[0].split("=", 1)[1])
+            assert [p["number"] for p in alone] == [12], alone
+        # a name is looked up in signal_checks again, and anything else runs nothing
+        assert pm("command", "ok-check").stdout == "true\n"
+        for bad in ("nope", "ok-check; touch " + tmp + "/pwned", "$(touch " + tmp + "/pwned)", "", "OK-CHECK", "a" * 41):
+            got = pm("command", bad)
+            assert got.returncode == 1 and got.stdout == "" and "no such signal check" in got.stderr and "Traceback" not in got.stderr, (bad, got)
+        assert not os.path.exists(f"{tmp}/pwned") and not os.path.exists(f"{tmp}/ran")
+        # a repo's settings: only a dict of reviewed names with a real command loads
+        for cfg in ({"signal_checks": ["x"]}, {"signal_checks": {"Bad": "true"}}, {"signal_checks": {"a" * 41: "true"}}, {"signal_checks": {"a": ""}},
+                    {"signal_checks": {"a": "  "}}, {"signal_checks": {"a": 1}}, {"signal_checks": {"": "true"}}):
+            with open(f"{repo}/.claude/loopkit.json", "w") as f:
+                json.dump(cfg, f)
+            got = pm("find", BEFORE=base, AFTER=shas[8])
+            assert got.returncode == 1 and "signal_checks must be" in got.stderr and "Traceback" not in got.stderr, (cfg, got.stderr)
+        with open(f"{repo}/.claude/loopkit.json", "w") as f:
+            json.dump({"signal_checks": {"ok-check": "true", "other": "false"}}, f)
+
+        # the report: one comment per PR, fixed text, and the label follows the job result
+        def report(jobs: dict) -> dict:
+            st = load()
+            st["jobs"] = jobs
+            save(st)
+            got = pm("report", PRS=out["prs"])
+            assert got.returncode == 0, got.stderr
+            return load()
+        st = load()
+        st["comments"]["11"] = [{"id": 5, "login": "someone", "body": f"<!-- loopkit-post-merge sha={shas[0]} -->\nlive: faked"}]  # not the bot's
+        save(st)
+        st = report({"signal (11)": "success", "signal (18)": "failure", "report": "in_progress"})
+        mine = lambda n: [c for c in st["comments"][str(n)] if c["login"] == "github-actions[bot]"]
+        url = "https://github.com/o/r/actions/runs/77"
+        assert mine(11)[0]["body"] == f"<!-- loopkit-post-merge sha={shas[0]} -->\nlive: {shas[0]}\nsignal: pass\nrun: {url}\n", mine(11)
+        assert st["comments"]["11"][0]["body"].endswith("live: faked"), "another author's comment is never edited"
+        assert "signal: fail\n" in mine(18)[0]["body"] and st["labels"]["18"] == ["signal-failed"] and not st["labels"]["11"], st["labels"]
+        for n, why in ((12, "the PR is from a fork"), (13, "the PR is from a bot"), (14, "edited after the merge"), (15, "names no Signal check"), (20, "names no Signal check"),
+                       (16, "is not in signal_checks"), (17, "is malformed"), (19, "edited after the merge")):
+            got = mine(n)[0]["body"]
+            assert f"live: {prs[n]['sha']}\nsignal: not run, " in got and why in got, (n, got)
+        everything = json.dumps(st["comments"])
+        assert "touch" not in everything and "ok-check" not in everything and "nope" not in everything, "no text from a PR is posted"
+        # a re-run updates in place (one comment each), clears the label on a pass, and a job that did not finish is said so
+        st = report({"signal (11)": "cancelled", "signal (18)": "success"})
+        assert [len(mine(n)) for n in (11, 18, 12)] == [1, 1, 1] and len(st["comments"]["11"]) == 2, st["comments"]
+        assert "signal: did not finish\n" in mine(11)[0]["body"] and "signal: pass\n" in mine(18)[0]["body"] and st["labels"]["18"] == [], st
+        assert "signal: did not finish\n" in report({})["comments"]["18"][0]["body"]  # no job at all
+        # at most 50 commits are read: 50 pass, 51 fail loudly with nothing dropped
+        for _ in range(42):
+            git("commit", "-q", "--allow-empty", "-m", "more")
+        tip = git("rev-parse", "HEAD")
+        assert pm("find", BEFORE=shas[0], AFTER=tip).returncode == 0  # 8 + 42
+        git("commit", "-q", "--allow-empty", "-m", "one more")
+        got = pm("find", BEFORE=shas[0], AFTER=git("rev-parse", "HEAD"))
+        assert got.returncode == 1 and "at most 50" in got.stderr and got.stdout == "", got
+
+    # the workflow file: no permission at the top, a read-only check job, and no PR text in any expression
+    with open(os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(HERE))), ".github", "workflows", "post-merge.yml")) as f:
+        wf = f.read()
+    assert re.search(r"^permissions: \{\}$", wf.split("\njobs:")[0], re.M), "permissions: {} at the top"
+    signal = wf.split("\n  signal:")[1].split("\n  report:")[0]
+    assert re.search(r"permissions:\n      contents: read\n", signal) and not re.search(r"write|secrets|id-token|cache", signal), signal
+    allowed = {"github.sha", "github.event.before", "github.event.repository.default_branch", "github.repository", "github.token", "steps.find.outputs.prs",
+               "steps.find.outputs.runs", "steps.find.outputs.any_run", "needs.find.outputs.prs", "needs.find.outputs.runs", "needs.find.outputs.any_run",
+               "matrix.pr.number", "matrix.pr.name", "fromJSON(needs.find.outputs.runs)", "needs.find.outputs.any_run == 'true'",
+               "always() && needs.find.result == 'success'"}
+    used = {e.strip() for e in re.findall(r"\$\{\{(.*?)\}\}", wf)}
+    assert used <= allowed, used - allowed
+    assert not re.search(r"^\s*(- )?run:.*\$\{\{", wf, re.M) and "run-name" not in wf
+    in_run = re.findall(r"run: \|\n((?:          .*\n)+)", wf)
+    assert in_run and not any("${{" in x for x in in_run), in_run
+
+
 def main() -> None:
     os.environ["TZ"] = "America/New_York"  # the owner's zone, wherever the suite runs: a UTC runner is a UTC owner
     __import__("time").tzset()
@@ -2942,7 +3126,7 @@ def main() -> None:
                     assert not re.search(rf"\b{re.escape(word)}\b", text, re.I), f"{name} names the kit's user ({word})"
     assurance_carry_test()
     land_stack_test()
-    for t in (risk_pr_test, copy_without_plugin_test, cli_test, git_facts_test, git_fact_reset_test, ladder_goal_test,ladder_lands_test, ladder_landed_test, closed_test, runs_test, opus_build_test, issue_test, file_edit_test,
+    for t in (post_merge_test, risk_pr_test, copy_without_plugin_test, cli_test, git_facts_test, git_fact_reset_test, ladder_goal_test,ladder_lands_test, ladder_landed_test, closed_test, runs_test, opus_build_test, issue_test, file_edit_test,
               goal_size_test, goal_warn_test, runner_plumbing_test, test_commands_setting_test, closed_markdown_test, test_run_anchor_test, opus_whole_line_test, issue_github_test,
               template_rules_test, clause_map_test, parse_and_warning_test, estimates_test, plan_total_test, shipping_test, gate_test, levels_test, new_goal_levels_test, reports_test, close_test, plan_eta_test, lands_1a_test, risk_test, step_model_1a_test, step_block_1a_test, page_test, page_check_test, person_words_test):
         t()
