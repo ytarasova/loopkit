@@ -874,8 +874,12 @@ var PAGES = {
   unpublished: (s, published, asOf) => `page ${JSON.stringify(s)} was published ${published}, older than the page (${asOf}) by more than the lag; publish it and run loopkit page --published <url>`,
   unparsed: (s, n, id, why) => `page ${JSON.stringify(s)} does not render: its script ${n}${id ? ` (${JSON.stringify(id)})` : ""} does not parse: ${why}.`,
   lacks: (s, what) => `page ${JSON.stringify(s)} lacks its ${what} section; rebuild it with loopkit page.`,
-  noHtml: (s) => `page ${JSON.stringify(s)} has no HTML`,
+  noHtml: (s) => `page ${JSON.stringify(s)} has no HTML.`,
+  emptyHtml: (s) => `page ${JSON.stringify(s)} has an empty HTML.`,
   unmarked: (s) => `page ${JSON.stringify(s)} has no data-loopkit marks: only its scripts were checked, not its sections`,
+  oldPage: (s) => `page ${JSON.stringify(s)} has no data-loopkit marks, and was built before they existed: rebuild it with loopkit page`,
+  otherType: (s, n, type) => `page ${JSON.stringify(s)}: script ${n} of type ${type} not checked`,
+  notHere: (s, n) => `page ${JSON.stringify(s)}: script ${n} not checked here`,
   moduleUnchecked: (s, n) => `page ${JSON.stringify(s)}: module script ${n} not checked`,
   noFolder: "no pages folder is wired here",
   notYours: (s) => `only a session rebuilds its own page; this store holds none of ${JSON.stringify(s)}'s work items`,
@@ -3077,13 +3081,18 @@ async function checkPage(ports, session, read2, html) {
   return [
     ...failed,
     ...r.noHtml ? [PAGES.noHtml(session)] : [],
+    ...r.empty ? [PAGES.emptyHtml(session)] : [],
     ...r.scripts.map((s) => PAGES.unparsed(session, s.n, s.id, s.error.replace(/\.$/, ""))),
     ...r.missing.map((m) => PAGES.lacks(session, m))
   ];
 }
 async function pageNotes(ports, session, html) {
   const r = ports.pages && await ports.pages.renders?.(session, html);
-  return !r || r.noHtml ? [] : [...r.unmarked ? [PAGES.unmarked(session)] : [], ...r.unchecked.map((n) => PAGES.moduleUnchecked(session, n))];
+  return !r || r.noHtml || r.empty ? [] : [
+    ...r.unmarked ? [r.old ? PAGES.oldPage(session) : PAGES.unmarked(session)] : [],
+    ...r.unchecked.map((n) => PAGES.moduleUnchecked(session, n)),
+    ...(r.skipped ?? []).map((s) => s.type ? PAGES.otherType(session, s.n, s.type) : PAGES.notHere(session, s.n))
+  ];
 }
 async function gateFailures(ports, item, records, finish = false) {
   const parent = parentOf(records);
@@ -5462,34 +5471,57 @@ th,td{border-bottom:1px solid #ccc;padding:4px 6px;text-align:start;vertical-ali
 </body></html>`;
 }
 var MARKS = ["header", "own", "children"];
-var attr = (tag, name) => new RegExp(`\\b${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, "i").exec(tag)?.slice(1).find((x) => x !== undefined);
+var attr = (tag, name) => new RegExp(`(?:^|\\s)${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, "i").exec(tag)?.slice(1).find((x) => x !== undefined);
+var JS_TYPES = new Set(["", "text/javascript", "application/javascript", "text/ecmascript", "application/ecmascript", "application/x-javascript", "text/jscript", "text/livescript"]);
+var SCAN = /<!--[\s\S]*?-->|<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi;
+var why = (e) => {
+  const first = e.errors?.[0];
+  const strip = (s) => s.replace(/^BuildMessage: /, "");
+  const m = strip(e instanceof Error ? e.message : String(e));
+  return first?.message ? `${m}${first.position?.line ? ` on line ${first.position.line}` : ""}: ${strip(first.message)}` : m;
+};
 function renders(html, parseModule) {
   const out = { scripts: [], missing: [], unmarked: false, unchecked: [] };
+  if (!html.trim())
+    return { ...out, empty: true };
+  const skipped = [];
   let n = 0;
-  for (const m of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi)) {
-    if (attr(m[1], "src") !== undefined)
+  for (const m of html.matchAll(SCAN)) {
+    if (m[1] === undefined || attr(m[1], "src") !== undefined)
       continue;
     n++;
-    const type = (attr(m[1], "type") ?? "").trim().toLowerCase(), text3 = m[2];
+    const type = (attr(m[1], "type") ?? "").split(";")[0].trim().toLowerCase(), text3 = m[2];
     try {
       if (type === "module") {
         if (parseModule)
           parseModule(text3);
         else
           out.unchecked.push(n);
-      } else if (type === "application/json" || type === "application/ld+json")
+      } else if (["application/json", "application/ld+json", "importmap"].includes(type))
         JSON.parse(text3);
-      else if (type === "" || type === "text/javascript")
-        new Function(text3);
+      else if (JS_TYPES.has(type)) {
+        try {
+          new Function(text3);
+        } catch (e) {
+          if (e instanceof SyntaxError)
+            throw e;
+          skipped.push({ n });
+        }
+      } else
+        skipped.push({ n, type });
     } catch (e) {
       const id = attr(m[1], "id");
-      out.scripts.push({ n, ...id && { id }, error: e instanceof Error ? e.message : String(e) });
+      out.scripts.push({ n, ...id && { id }, error: why(e) });
     }
   }
-  const marks = new Set([...html.matchAll(/\bdata-loopkit\s*=\s*["']?([\w-]+)/gi)].map((m) => m[1]));
-  if (!marks.size)
+  if (skipped.length)
+    out.skipped = skipped;
+  const marks = new Set([...html.replace(SCAN, "").matchAll(/<[a-z][^>]*?\sdata-loopkit\s*=\s*["']?([\w-]+)/gi)].map((m) => m[1]));
+  if (!marks.size) {
     out.unmarked = true;
-  else
+    if (/<title>[^<]*: loopkit page\s*<\/title>/i.test(html))
+      out.old = true;
+  } else
     out.missing = MARKS.filter((k) => !marks.has(k));
   return out;
 }
@@ -5553,7 +5585,7 @@ function pagesFrom(env, proc, parseModule) {
       }
     },
     async renders(session, file) {
-      const r = await proc.run(["cat", file ?? `${await where2()}/${fileOf(session)}.html`]);
+      const r = await proc.run(["cat", "--", file === "-" ? "./-" : file ?? `${await where2()}/${fileOf(session)}.html`]);
       return r.code === 0 ? renders(r.stdout, parseModule) : { scripts: [], missing: [], unmarked: false, unchecked: [], noHtml: true };
     },
     async worked() {

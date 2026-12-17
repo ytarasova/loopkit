@@ -70,7 +70,12 @@ export function pageHooks(on: On) {
       const lk = loopkit($, proc, await agent($));
       const failures: string[] = [];
       for (const c of calls) failures.push(...await (c.item ? lk.at({ item: c.item }) : lk).pageGate(c.finish));
-      if (!failures.length) return next(e);
+      if (!failures.length) {
+        const notes: string[] = [];
+        for (const c of calls) notes.push(...await (c.item ? lk.at({ item: c.item }) : lk).pageNotes());
+        if (notes.length) await log(proc, `page hook: allowed \`${e.command.slice(0, 80)}\`: ${notes.join("; ")}`);
+        return next(e);
+      }
       await log(proc, `page hook: refused \`${e.command.slice(0, 80)}\`: ${failures.join("; ")}`);
       return { deny: `${failures.join("; ")}. Rebuild the page first with loopkit page (a child's page is its own session's to rebuild), then run the command again.` };
     } catch (x) {

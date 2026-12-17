@@ -5,9 +5,11 @@ export declare const LAG_MINUTES = 30;
 /** One page as a person reads it: its as-of and last event, its own items, its children, what it sent and received. */
 export declare function pageHtml(p: Page): string;
 /**
- * What a page's HTML holds that stops it rendering: each inline script (no `src`) that does not parse, never run (classic:
- * `new Function`; JSON blocks: `JSON.parse`; module: `parseModule`, which throws on a syntax error, else listed in
- * `unchecked`), and each `data-loopkit` section mark it lacks (`unmarked`: it has none at all, a page another tool made).
+ * What a page's HTML holds that stops it rendering: each inline script (no `src`, not in a comment) that does not parse, never
+ * run (classic JavaScript types: `new Function`; JSON and importmap blocks: `JSON.parse`; module: `parseModule`, which throws
+ * on a syntax error, else listed in `unchecked`; any other type, or a compile that is not a SyntaxError: listed in `skipped`),
+ * and each `data-loopkit` section mark (an attribute of an element, not text) it lacks (`unmarked`: it has none at all, a page
+ * another tool made; `old`: and its title is loopkit's own, built before the marks).
  */
 export declare function renders(html: string, parseModule?: (text: string) => void): Render;
 /**

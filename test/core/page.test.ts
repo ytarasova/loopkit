@@ -47,7 +47,7 @@ test("F5: checkPage carries the render problems and pageNotes the notes; a page 
   expect(await h.lk.pageNotes("orch", "/x.html")).toEqual(['page "orch" has no data-loopkit marks: only its scripts were checked, not its sections', 'page "orch": module script 1 not checked']);
   expect(seen.at(-1)).toBe("/x.html");
   render = { scripts: [], missing: [], unmarked: false, unchecked: [], noHtml: true };
-  expect(await h.check("orch")).toEqual(['page "orch" has no HTML']);
+  expect(await h.check("orch")).toEqual(['page "orch" has no HTML.']);
   expect((await runCommand(h.lk, ["page", "--check", "orch", "--html", "/y.html"])).code).toBe(1);
   expect(seen.at(-1)).toBe("/y.html");
   render = { scripts: [], missing: [], unmarked: false, unchecked: [], empty: true };

@@ -234,8 +234,9 @@ part links into the report page, served on 127.0.0.1 behind a per-server token; 
 link. `/loopkit <command>` runs any command; it acts as you only when you press Enter on it yourself.
 
 **Agent levels.** Agents run in four levels, each reporting to the one above it: L0, the chief of staff (people and
-admin); L1, the chief of agents (supervises every L2); L2, the project orchestrator (one per repo: dispatches goals,
-writes no feature code; the `orchestrate` skill); L3, a goal session (one loopkit goal, in its own worktree). A goal's
+admin), the only level that reports to the owner directly; L1, the chief of agents (supervises every L2; reports to
+L0); L2, the project orchestrator (one per repo: dispatches goals, writes no feature code; the `orchestrate` skill);
+L3, a goal session (one loopkit goal, in its own worktree; in a repo with no L2, its parent is the L1). A goal's
 parent is the session it reports to: `item new --parent <session>` records it, and `decide parent <session> --why
 <text>` moves it, as a decision with its author and time; one an agent made shows under Decided by agents, and a
 person moves it back with their own `decide parent`. A session name follows `LOOPKIT_NAME`'s rule; any other is
