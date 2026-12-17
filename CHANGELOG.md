@@ -9,9 +9,10 @@ The owner's second rule for messaging: a session the owner has on screen is neve
 | `skills/orchestrate/SKILL.md` | The Messaging exceptions: neither a slash command nor a non-Claude target applies to an attached session (`tmux -L ade display -t <session> -p '#{session_attached}'` prints more than 0), or to a pane showing a trust or permission dialog. The owner's reason is quoted. |
 | `skills/supervise/SKILL.md` | The same two limits in its Messaging section. |
 
-### Upgrading from 0.14.46
+### Upgrading from 0.14.48
 
 Nothing to configure.
+
 ## 0.14.48
 
 A release script: the version is picked at merge time, so parallel PRs stop renumbering by hand.
