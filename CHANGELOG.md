@@ -30,6 +30,14 @@ A session that force-pushes on purpose now pushes a new branch, or asks the owne
 wrote files through the shell (`cat > f`, `sed -i`) uses the Edit and Write tools; a test report or build output
 written by the program itself is unaffected.
 
+## 0.14.20
+
+The kit's suite now runs in a repo's own copy of the kit (`.claude/skills/write-goal`), where no `CHANGELOG.md`, `.claude-plugin/plugin.json` or `README.md` sits above it: the check that read `CHANGELOG.md` crashed there, and now skips when the file is absent (and still asserts the same when it is present). CI proves it with a `kit-in-a-repo` job that copies `skills/write-goal` into a bare git repo and runs the suite there.
+
+### Upgrading from 0.14.19
+
+Copy `skills/write-goal/scripts/test_goal_kit.py`.
+
 ## 0.14.19
 
 The heavy guard failed open on a loaded machine, and refused a bare version flag.
