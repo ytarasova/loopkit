@@ -13,6 +13,131 @@ A daily throughput report: `daily-report.py` prints, for a repo and a local day,
 ### Upgrading from 0.14.44
 
 Nothing to change. A repo with its own copy of the kit copies `daily-report.py` and `test_goal_kit.py`.
+## 0.14.53
+
+The hive: sessions with a level message each other by loopkit name over Claude's own session messaging, a receiver is
+told whether a message comes from above it, and one rule says when a routed ruling of the owner's is acted on without
+her.
+
+| Change | Where |
+| --- | --- |
+| The hive mod (new): identity by `level.py`'s rules (the env; outside tmux the level file for the Orca terminal, then the one for the Orca workspace, with the same three rules as `from_orca`; then `level.py` itself); one registry file per session in `<state>/loopkit-hive/`, never written over another running session's; the `hive_send` and `hive_list` tools; ahead of each message from another session one `[hive <code>] from ...` line, then the sender's words in a block delimited by that random per-message code, so nothing in them can pass as the hive's line (a message inside the session's own agent team, and one the engine could not place, are framed the same way); one function over one table of the engine's origin kinds says what each delivery becomes, and a kind the table does not list is framed as unknown; a sender's header counts only as the first line and is taken out only when the hive accepted it, and the hive's line repeats no name, ID or path that only the message gives; a system prompt section with the session's name, level, parent and the rule. Nothing registered, written or changed in a session with no level. | `hooks/hive.ts`, `hooks/hooks.json` (`modules`), `hooks/hive.test.ts` |
+| The rule for a routed ruling (new), one copy: act on a verbatim quote that the hive marks as from above, or that the host's own record of the sender's session shows as the owner's own typed turn (`orca agent read <id> --limit 100 --json` under Orca; never a file path the sender gives; a match shows only that she typed those words to that session); the quote wins over the sender's reading; a rule a peer wrote is not a rule; the count goes back up before a wide action; the EXCEPTIONS that still need the owner's word in the session. | `skills/orchestrate/hive-rule.md` |
+| Sender side, in the Messaging section and job 4: with the hive, the address comes from the registry by loopkit name (`hive_send <name>`), not from a tmux pane id, which a session in the Orca app does not have; the pane-id way stays for a session without the hive; the shape of a routed ruling; what to do on a refusal (answer the objection once with evidence, never repeat, tell the owner what would release it); the first read of a host with no level or progress files is from transcripts only, with its limit stated. | `skills/supervise/SKILL.md` |
+| Receiver side, in the Messaging section: with the hive, `hive_send <name>` and the registry in place of the pane-id lookup; only the line before the block is the hive's; a routed ruling is taken by `hive-rule.md`; the count goes back up before a wide action. A goal session takes a routed ruling by the same rule. | `skills/orchestrate/SKILL.md`, `skills/write-goal/SKILL.md` |
+| A Hive section, with the security ceiling: the registry is plain files, so a process of the same user can claim a name; what the hive checks without cryptography. | `README.md` |
+| A test that the rule has one copy with one EXCEPTIONS section and that the three skills point to it. | `tests/test_hive.py`, `.github/workflows/ci.yml` |
+
+### Upgrading from 0.14.52
+
+Update the plugin and reload (`/reload-plugins`, or a new session). A session
+joins the hive when it has a level: the `LOOPKIT_*` env, or a level file in `<state>/ade-levels/`. The exceptions list
+in `hive-rule.md` is provisional until the owner rules on it. A stopgap rule kept in a `CLAUDE.md` for routed rulings
+can go once every session runs this version. A repo with its own copy of the kit copies the three `SKILL.md` files and
+`hive-rule.md`; the mod itself runs only from the plugin.
+
+## 0.14.52
+
+A `merge_label` setting: a repo whose main branch only takes merges through a merge train names the train's label, and `land-stack.py` labels the PR and waits for the train instead of running `gh pr merge`, stopping if what merged is not the head it checked.
+
+| Change | Where |
+| --- | --- |
+| `merge_label` in `.claude/loopkit.json` (a non-empty string, no comma; absent: today's `gh pr merge` path). With it land-stack adds the label after the same checks, never runs `gh pr merge`, and waits for MERGED (an hour; `LAND_STACK_WAIT`, `LAND_STACK_POLL`). A head moved after the checks while open removes the label and stops; a merged head that is not the checked one stops before anything else, on this run and on a rerun (the checked head is recorded in the git dir). A send-back, a PR closed without merging and a wait that runs out each stop with their own message. | `skills/write-goal/scripts/land-stack.py`, `skills/write-goal/scripts/config.py` |
+| The adopt skill's settings table documents the key. | `skills/adopt/SKILL.md` |
+
+### Upgrading from 0.14.51
+
+Nothing to change. A repo that lands through a merge train sets `merge_label`.
+## 0.14.51
+
+The write-goal kit runs from a byte-for-byte copy: a repo that vendors its scripts and templates, with SKILL.md beside them, can run the kit's tests and keep its own clause numbering and house vocabulary.
+
+| Change | Where |
+| --- | --- |
+| SKILL.md names the constitution clauses it cites in words, not numbers, and two sentences no longer say "silently". | `skills/write-goal/SKILL.md` |
+| Tests that read SKILL.md or `agents/walker.md` beside `scripts/` skip with one printed line in a copy (they still fail in the plugin's own repo); the kit's-user scan and the levels test's docs walk read only the kit's own files in a copy. | `skills/write-goal/scripts/test_goal_kit.py` |
+
+### Upgrading from 0.14.50
+
+Nothing to change. A repo with its own copy of the kit copies SKILL.md and test_goal_kit.py again.
+## 0.14.50
+
+The privacy check's own speed test measures CPU time, not wall time, so it no longer fails on a busy CI runner.
+
+| Change | Where |
+| --- | --- |
+| `test_worst_case_lines_are_fast` times each worst-case line with `time.process_time()` instead of `time.time()`; the 5 second limit and message are unchanged. | `.github/privacy/test_check.py` |
+
+### Upgrading from 0.14.49
+
+Nothing to change. A repo with its own copy of the privacy check's tests may make the same change in its copy.
+
+## 0.14.49
+
+The guards know a session's level when it runs in the Orca app, where there is no tmux to ask.
+
+| Change | Where |
+| --- | --- |
+| A new source for the level, after ade's level file through tmux and before the master plan. Only when `LOOPKIT_LEVEL` is unset, tmux gave no level, and `ORCA_TERMINAL_HANDLE` or `ORCA_WORKSPACE_ID` is set: every file in the same `ade-levels` folders is read, in the same order. The file whose `ORCA_TERMINAL=` line equals `$ORCA_TERMINAL_HANDLE` says; with none, the file whose `ORCA_WORKSPACE=` line equals `$ORCA_WORKSPACE_ID`. Two or more files naming the terminal, or (with none naming it) the workspace, is no level. The session is the file's name (a name outside the session pattern is skipped); level and parent are its `LOOPKIT_LEVEL=` and `LOOPKIT_PARENT=` lines. No folder, no match, or a matched file with no valid level is no level from this source. It runs no subprocess and writes nothing. | `hooks/level.py`, `README.md` |
+| The hook tests drop `ORCA_*` from the environment they run in, so a suite run inside Orca reads no real level file. | `tests/` |
+
+### Upgrading from 0.14.48
+
+Nothing to change. A repo with its own copy of the kit has nothing to copy: the hooks ship in the plugin. A session in Orca gets a level only when the host (ade) writes its level file with an `ORCA_TERMINAL=` or `ORCA_WORKSPACE=` line; without one, behaviour is as before. The Messaging sections of the orchestrate and supervise skills still find a session's address through its tmux pane id; they are not changed here.
+
+## 0.14.48
+
+A release script: the version is picked at merge time, so parallel PRs stop renumbering by hand.
+
+| Change | Where |
+| --- | --- |
+| `scripts/release.py <pr> [--dry-run] [--repo <path>]` releases a PR without touching it: it waits for the PR's checks on its unchanged head, squash-merges pinned to that head, then on `origin/main` writes the next `v0.14.<n>` into `plugin.json`, `config.py`, the `## Unreleased` heading (and its `### Upgrading from <prev>` line) and every `NAME = (0, 14, x)  # set at merge` constant (the marker becomes `# since 0.14.N`), commits `release: loopkit 0.14.N` and pushes it to `main` (plain; one redo if `main` moved), waits for `main`'s checks on that commit, fast-forwards `release/0.14` and creates the release. Red or no checks on `main` means no tag. It refuses on a dirty tree, a head without `origin/main`, no `## Unreleased`, or a `## 0.14.N` already there. Run again on a merged PR to resume. `--dry-run` ends with `dry run: would release loopkit 0.14.N`. | `scripts/release.py` |
+| Tests build a scratch repo with a bare origin and fake `gh` through the script's one runner function; CI runs them. | `tests/test_release.py`, `.github/workflows/ci.yml` |
+| A "Releasing" section tells PRs to write `## Unreleased` and mark new gate constants. | `README.md` |
+
+## 0.14.47
+
+Two fixes to `check-pr.py`'s risk levels: `risk_r2_diff` never matches git's hunk headers, and a change to `.claude/loopkit.json` always counts as R2.
+
+| Change | Where |
+| --- | --- |
+| `risk_r2_diff` matches changed and context lines only, never `@@` hunk headers: with `git diff -W` a header names the function before the changed one, which graded a harmless change R2. The one-character `+`/`-`/space prefix is still stripped, so `^def x` anchors work. | `skills/write-goal/scripts/check-pr.py` |
+| A change to `.claude/loopkit.json` (case-insensitive; a rename away counts) is R2 whatever `risk_r2` says; R0 or R1 is refused. R1 with no `risk_r2` or `risk_r2_diff` list reads only the changed file names for it and skips the check when they cannot be read. | `skills/write-goal/scripts/check-pr.py` |
+| README and the write-goal skill: run `check-pr.py` in CI on the base's checkout, so the settings and the checker come from the base. | `README.md`, `skills/write-goal/SKILL.md`, `skills/write-goal/scripts/config.py` |
+
+### Upgrading from 0.14.46
+
+Nothing to change. A PR that edits `.claude/loopkit.json` now claims R2. A repo whose CI runs `check-pr.py` from the PR's own checkout should switch to the base's checkout, as this repo's `check-pr.yml` does.
+
+## 0.14.46
+
+The owner's ask, made permanent: agents message each other with ListAgents and SendMessage, and never type into another session's pane, where the owner types.
+
+| File | Change |
+| --- | --- |
+| `skills/orchestrate/SKILL.md` | A Messaging section: agents message with ListAgents and SendMessage only, never by typing into a pane (`ade send`, `tmux send-keys`); the exceptions are a slash command such as `/reload-plugins`, or a target that is not a Claude session, and then only into an empty input with no dialog open. A session's address is found by matching its tmux pane id to its ListAgents row, looked up again after a restart, and an answer goes to the `from` address. Each report line goes to the parent with SendMessage. Job 3: a subagent reports in its final report and messages no other session. Job 9: a tracker write goes to L0 with SendMessage, never through the L1. |
+| `skills/supervise/SKILL.md` | A Messaging section with the same rule, exceptions, pane id lookup, restart lookup and `from` answer. Tracker filings and fixed-by reports go to the chief of staff with SendMessage, straight from the session that has them or through its L2, not through the L1 (job 7). Each report reaches L1 with SendMessage, and an owner decision goes to the L0 with SendMessage. |
+| `skills/write-goal/SKILL.md` | A goal session reports to its parent with SendMessage, not the host's message, in both the levels paragraph and the `progress.py report` line. A tracker write goes to the chief of staff with SendMessage, straight or through the L2. |
+| `skills/write-goal/templates/brief.md` | A Messages rule: agents message with ListAgents and SendMessage only, never by typing into a pane. A subagent reports in its final report and messages no other session. A tracker write goes to the chief of staff with SendMessage, straight or through the L2. |
+| `skills/write-goal/templates/progress.md` | The report line's send to the parent is SendMessage, a separate step. |
+
+### Upgrading from 0.14.45
+
+Nothing to configure. The hooks' own texts still name `ade send`; they change in their own release. A repo with its own copy of the kit copies the three SKILL.md files and the two templates.
+
+## 0.14.45
+
+A goal's independent chunks are built in parallel: 3 to 6 builder lanes, one PR per chunk, never stacked, fed from a ranked queue.
+
+| Change | Where |
+| --- | --- |
+| Job 3: the L2 puts the lanes rule in each L3's brief and holds it at each sweep. The L3 fans independent chunks out to sonnet builder subagents, 3 to 6 at once while chunks wait, never above `max_parallel` (default 5), within the heavy-check lock and memory. Each lane has its own worktree and PR off main; one chunk is one PR, at most 4 h; independent chunks are never stacked. | `skills/orchestrate/SKILL.md` |
+| Job 10: a ranked queue of PR-sized chunks a day ahead, from the goals, the issue tracker (reading only), review follow-ups and flaky tests. The top chunk goes to an L3 with an idle lane at each sweep. | `skills/orchestrate/SKILL.md` |
+| The L1 checks that each L2 keeps that queue and that no lane is idle while it holds a ready chunk. | `skills/supervise/SKILL.md` |
+
+### Upgrading from 0.14.44
+
+Nothing to change. To run 6 lanes, set `max_parallel` to 6 in `.claude/loopkit.json` (the default is 5); a goal already running keeps the number it was created with.
 
 ## 0.14.44
 
