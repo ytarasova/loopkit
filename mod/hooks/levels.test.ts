@@ -73,7 +73,7 @@ test("levels: due when nothing was submitted, a main turn ended after the submit
   expect(due(501 + 60 * MIN, 500)).toBe(true);
 });
 
-test("levels: an L2 fires /loopkit:orchestrate sweep at :03, not at :00 or :30, once a slot; each fire is one log line", async ($, on) => {
+test("levels: an L2 submits a prompt asking for the orchestrate sweep at :03, not at :00 or :30, once a slot; each fire is one log line", async ($, on) => {
   const seen = world(on, { env: L2, now: at(9, 58, 30) });
   await start($);
   await go(seen, MIN);    // 9:59
@@ -98,7 +98,7 @@ test("levels: a restart in the minute a slot already fired in does not submit ag
   expect(seen.submitted).toEqual([]);
 });
 
-test("levels: an L1 fires /loopkit:supervise roll call at :07; an L3 and an L0 never", async ($, on) => {
+test("levels: an L1 submits a prompt asking for the supervise roll call at :07", async ($, on) => {
   const seen = world(on, { env: { LOOPKIT_LEVEL: "L1", LOOPKIT_SESSION: "sup" }, now: at(10, 5, 30) });
   await start($);
   await go(seen, MIN);
@@ -155,6 +155,33 @@ test("levels: a session with no level writes no log line and runs no loop", asyn
   expect(seen.log).toEqual([]);
   expect(seen.submitted).toEqual([]);
 });
+
+test("levels: LOOPKIT_SESSION alone (the pages setting) declares no level: no log line, no loop; a stored level still reads with no refusal", async ($, on) => {
+  const seen = world(on, { env: { LOOPKIT_SESSION: "x" } });
+  await start($);
+  await go(seen, 60 * MIN);
+  expect(seen.log).toEqual([]);
+  expect(seen.submitted).toEqual([]);
+});
+
+test("levels: with LOOPKIT_SESSION set and a stored level, the stored level runs and no refuse line is logged", async ($, on) => {
+  const seen = world(on, { env: { LOOPKIT_SESSION: "x" }, store: { "level:/w": { level: "L2", session: "a" } }, now: at(10, 2, 30) });
+  await start($);
+  await go(seen, MIN);
+  expect(seen.submitted).toEqual([sweep("2026-12-16 10:03")]);
+  expect(seen.log.filter(l => l.kind === "refuse")).toEqual([]);
+  expect(seen.log[0]).toMatchObject({ kind: "level", level: "L2", session: "a", from: "stored" });
+});
+
+for (const spelling of ["l2", "2"]) {
+  test(`levels: LOOPKIT_LEVEL=${spelling} is read as L2, a spelling the status line reads`, async ($, on) => {
+    const seen = world(on, { env: { LOOPKIT_LEVEL: spelling, LOOPKIT_SESSION: "orch" }, now: at(10, 2, 30) });
+    await start($);
+    await go(seen, MIN);
+    expect(seen.log[0]).toMatchObject({ kind: "level", level: "L2", from: "env" });
+    expect(seen.submitted).toHaveLength(1);
+  });
+}
 
 test("levels: with no working folder known no level is kept and no loop starts", async ($, on) => {
   const seen = world(on, { env: L2, pwd: "" });

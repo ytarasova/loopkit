@@ -23,6 +23,7 @@ const STALE_MS = 60 * 60_000;
  * The slot `date` falls in for the level's loop ("YYYY-MM-DD HH:MM", local, keyed by the slot's own minute), or
  * undefined: no slot now, or no loop. A tick in minutes m..m+2 of each ten (a minute missed under load) is in slot m.
  */
+// Slots are local wall-clock: the repeated hour at the end of daylight saving finds its slots already stored and skips them once (accepted).
 export function slotOf(level: Level, date: Date): string | undefined {
   const m = MINUTE[level], late = date.getMinutes() % 10 - (m ?? 0);
   if (m === undefined || late < 0 || late > LATE) return undefined;
@@ -53,8 +54,10 @@ export async function levelsLog($: $, entry: { kind: string; session?: string; l
   try {
     const line = JSON.stringify({ at: new Date().toISOString(), session: entry.session ?? null, level: entry.level ?? null, ...entry });
     const sh = 'd="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"; if [ -n "$d" ]; then d="$d/loopkit"; else d="$HOME/.loopkit"; fi; '
-      // Trimmed only when over the cap, through a temp file of this process's own, so two sessions never share one.
-      + 'mkdir -p "$d" && cat >> "$d/levels.log" && if [ "$(wc -l < "$d/levels.log")" -gt 2000 ]; then '
+      // Trimmed to the last 2000 only when over 2500, through a temp file of this process's own, so sessions sharing one
+      // git common dir rarely trim together. ponytail: a line appended between the tail and the mv of another session's
+      // trim is lost (a window of milliseconds, once per 500 lines); upgrade to a lock if the log ever matters more.
+      + 'mkdir -p "$d" && cat >> "$d/levels.log" && if [ "$(wc -l < "$d/levels.log")" -gt 2500 ]; then '
       + 'tail -n 2000 "$d/levels.log" > "$d/levels.log.$$" && mv "$d/levels.log.$$" "$d/levels.log"; fi';
     const cwd = await folderOf($);
     await $.process.run(["sh", "-c", sh], { ...(cwd && { cwd }), stdin: `${line}\n` });
@@ -68,15 +71,18 @@ const key = (what: string, folder: string) => `${what}:${folder}`;
 async function get($: $, k: string) { try { return await $.store.get(k); } catch { return undefined; } }
 async function put($: $, k: string, v: unknown) { try { await (v === undefined ? $.store.delete(k) : $.store.set(k, v as never)); } catch { /* kept nowhere: the next tick tries again */ } }
 
+/** `L0`..`L3` in either case, or a bare digit 0..3, as `L<n>` (the spellings host.ts reads LOOPKIT_LEVEL in); else as given. */
+const normLevel = (v: string | undefined) => v?.match(/^l?([0-3])$/i) ? `L${v.slice(-1)}` : v;
+// The environment declares a level only when LOOPKIT_LEVEL is set: LOOPKIT_SESSION alone is the pages setting.
 async function declaredByEnv($: $): Promise<Declared> {
   const opt = (v: Promise<string | undefined>) => v.then(x => x || undefined, () => undefined);
-  return { level: await opt($.env.get("LOOPKIT_LEVEL")), session: await opt($.env.get("LOOPKIT_SESSION")), parent: await opt($.env.get("LOOPKIT_PARENT")) };
+  return { level: normLevel(await opt($.env.get("LOOPKIT_LEVEL"))), session: await opt($.env.get("LOOPKIT_SESSION")), parent: await opt($.env.get("LOOPKIT_PARENT")) };
 }
 
 /** The session's level: the environment wins, else what /loopkit level stored for the folder. An invalid value is ignored and logged. */
 export async function levelOf($: $): Promise<LevelInfo | undefined> {
   const e = await declaredByEnv($);
-  if (e.level !== undefined || e.session !== undefined) {
+  if (e.level !== undefined) {
     if (valid(e)) return { ...e, from: "env" };
     await levelsLog($, { kind: "refuse", why: "invalid level, session or parent in the environment; ignored" });
   }
@@ -126,8 +132,8 @@ export async function startLevel($: $) {
 }
 
 /** The main loop finished a turn that took `durationMs`: the last fire has run only if that turn started after the submit. */
-export async function ran($: $, durationMs = 0) {
-  if (!timer) return;
+export async function ran($: $, durationMs?: number) {
+  if (!timer || typeof durationMs !== "number") return;   // no duration, no proof the turn began after the submit
   const f = await folderOf($), now = await $.clock.now(), submitted = await get($, key("submitted", f)) as number | undefined;
   if (submitted === undefined || now - durationMs >= submitted) await put($, key("ran", f), now);
 }
@@ -152,9 +158,9 @@ export async function levelCommand($: $, w: string[]): Promise<string> {
     await levelsLog($, { kind: "level", level: "off" });
     return "level cleared";
   }
-  const d: Declared = { level: what, session: flag(w, "--session"), parent: flag(w, "--parent") };
+  const d: Declared = { level: normLevel(what), session: flag(w, "--session"), parent: flag(w, "--parent") };
   if (!valid(d)) {
-    const why = !LEVELS.includes(what as Level) ? "the level is L0, L1, L2 or L3" : "--session and --parent take a name (letters, digits, spaces and - ' . _, at most 64)";
+    const why = !LEVELS.includes(d.level as Level) ? "the level is L0, L1, L2 or L3" : "--session and --parent take a name (letters, digits, spaces and - ' . _, at most 64)";
     await levelsLog($, { kind: "refuse", why: "level command refused" });
     return `loopkit: ${why}`;
   }
