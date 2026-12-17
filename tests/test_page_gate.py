@@ -195,8 +195,8 @@ class Gate(unittest.TestCase):
 
     def test_timeout_kills_the_children_too(self):
         pidfile = os.path.join(self.repo, "child.pid")
-        err = self.allowed(MERGED, {"STUB_SLEEP": "60", "STUB_PIDFILE": pidfile, "LOOPKIT_PAGE_GATE_SECONDS": "2"})
-        self.assertIn("timed out", err)
+        self.assertIn("did not finish", self.refused(MERGED, {"STUB_SLEEP": "60", "STUB_PIDFILE": pidfile,
+                                                              "LOOPKIT_PAGE_GATE_SECONDS": "2"}))
         with open(pidfile) as f:
             pid = int(f.read())
         for _ in range(40):
@@ -208,8 +208,8 @@ class Gate(unittest.TestCase):
         self.fail("check-page's child outlived the timeout")
 
     def test_one_deadline_for_the_whole_command(self):
-        err = self.allowed(f"{MERGED} && {MERGED}", {"STUB_SLEEP": "1", "STUB_EXIT": "0", "LOOPKIT_PAGE_GATE_SECONDS": "1.5"})
-        self.assertIn("timed out", err)  # the second run had 0.5 s left, not a fresh 1.5
+        r = self.refused(f"{MERGED} && {MERGED}", {"STUB_SLEEP": "1", "STUB_EXIT": "0", "LOOPKIT_PAGE_GATE_SECONDS": "1.5"})
+        self.assertIn("did not finish", r)  # the second run had 0.5 s left, not a fresh 1.5
 
     def test_failing_page_refuses_with_the_lines_and_the_fix(self):
         r = self.refused(MERGED)
@@ -277,11 +277,63 @@ class Gate(unittest.TestCase):
             shutil.copy(STUB, os.path.join(d, "check-page.py"))
             self.refused(MERGED, {"CLAUDE_PLUGIN_ROOT": root})
 
-    def test_timeout_fails_open(self):
-        self.allowed(MERGED, {"STUB_SLEEP": "60", "STUB_EXIT": "0", "LOOPKIT_PAGE_GATE_SECONDS": "1"})
+    def test_timeout_is_refused(self):
+        r = self.refused(MERGED, {"STUB_SLEEP": "60", "STUB_EXIT": "0", "LOOPKIT_PAGE_GATE_SECONDS": "1"})
+        self.assertIn("did not finish", r)
+        self.assertIn("Fix check-page.py or the page, then report again", r)
 
-    def test_odd_exit_fails_open(self):
-        self.allowed(MERGED, {"STUB_EXIT": "2"})
+    def test_odd_exit_is_refused(self):
+        r = self.refused(MERGED, {"STUB_EXIT": "2", "STUB_OUT": "ok"})
+        self.assertIn("exited 2", r)
+        self.assertIn("Fix check-page.py or the page, then report again", r)
+
+    def test_a_crash_is_refused_not_read_as_a_verdict(self):  # a traceback: exit 1, nothing on stdout
+        r = self.refused(MERGED, {"STUB_RAISE": "1", "STUB_OUT": ""})
+        self.assertIn("exited 1 with no verdict", r)
+        self.assertIn("RuntimeError: stub crash", r)
+        self.assertNotIn("stale or broken", r)
+        self.refused(MERGED, {"STUB_EXIT": "1", "STUB_OUT": ""})  # exit 1 with an empty stdout is no verdict either
+
+    def test_an_internal_error_refuses_a_possible_report_at_l2_l3_and_is_open_elsewhere(self):
+        sys.dont_write_bytecode = True
+        sys.path.insert(0, os.path.dirname(GATE))
+        import io
+        import page_gate
+
+        def boom(cmd, cwd):
+            raise RuntimeError("boom")
+
+        def main_out(command, lv):
+            data = json.dumps({"tool_name": "Bash", "tool_input": {"command": command}, "cwd": self.repo})
+            real = (page_gate.judge, sys.stdin, sys.stdout, sys.stderr, dict(os.environ))
+            page_gate.judge, sys.stdin, sys.stdout, sys.stderr = boom, io.StringIO(data), io.StringIO(), io.StringIO()
+            os.environ.clear()  # the session's own level must not leak in
+            os.environ.update({**GITENV, **({"LOOPKIT_LEVEL": lv, "LOOPKIT_SESSION": "x"} if lv else {})})
+            try:
+                page_gate.main()
+                return sys.stdout.getvalue(), sys.stderr.getvalue()
+            finally:
+                page_gate.judge, sys.stdin, sys.stdout, sys.stderr = real[:4]
+                os.environ.clear()
+                os.environ.update(real[4])
+
+        for lv, denied in (("L3", True), ("L2", True), ("L1", False), ("", False)):
+            out, err = main_out(MERGED, lv)
+            self.assertEqual(bool(out), denied, (lv, out, err))
+            if denied:
+                self.assertIn("RuntimeError", json.loads(out)["hookSpecificOutput"]["permissionDecisionReason"])
+            else:
+                self.assertIn("allowing", err)
+        for cmd in ("git status", "python3 progress.py g note", "echo report", "echo progress.py"):  # not a possible report
+            out, err = main_out(cmd, "L3")
+            self.assertEqual(out, "", cmd)
+            self.assertIn("allowing", err)
+        out, err = main_out(None, "L3")  # a non-string command
+        self.assertEqual(out, "")
+
+    def test_no_page_yet_says_so_on_stderr(self):
+        err = self.allowed(MERGED, {"STUB_OUT": 'page "g" has no HTML at docs/pages/g.html'})
+        self.assertIn("page_gate: no page yet for g; allowing", err)
 
     def test_wrapped_forms_refused(self):
         self.refused(f"bash -c '{MERGED}'")

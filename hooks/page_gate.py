@@ -6,8 +6,11 @@ every other command are never gated. The command is read with heavy_guard's read
 check-page.py runs as `python3 <path> <slug> [<date>]` in the repo top of the command's folder, in its own process group, with one 20 s deadline for the whole command (LOOPKIT_PAGE_GATE_SECONDS overrides it, for tests;
 a timeout kills the group, children included); it is
 found at <top>/skills/write-goal/scripts, <top>/.claude/skills/write-goal/scripts, else ${CLAUDE_PLUGIN_ROOT}/skills/....
-Fails open (exit 0, one line on stderr) with no slug, no check-page.py, no page yet, a timeout, an exit other than 0 or 1,
-and any internal error. L0, L1 and no level are untouched. Writes nothing, not even a .pyc.
+Fails open (exit 0, one line on stderr) with no slug, no check-page.py, no page yet (exit 1 with "has no HTML at").
+Fails closed (the deny JSON) at L2 and L3 on an internal error of the gate itself when the command text holds both
+`progress.py` and `report` (any other command, and an unreadable level, stay open), and
+when check-page.py (the reason names the exit code or the timeout)
+times out, exits other than 0 or 1, or exits 1 with nothing on stdout (a crash: a traceback leaves exit 1 and no verdict). L0, L1 and no level are untouched. Writes nothing, not even a .pyc.
 """
 
 import sys
@@ -80,23 +83,29 @@ def judge(cmd, cwd):
         if not found:
             print("page_gate: no check-page.py; allowing", file=sys.stderr)
             continue
-        p = subprocess.Popen([sys.executable, found, slug, *([date] if date else [])], stdout=subprocess.PIPE, text=True,
-                             cwd=top or folder, start_new_session=True)  # its own group: a timeout kills node children too
+        p = subprocess.Popen([sys.executable, found, slug, *([date] if date else [])], stdout=subprocess.PIPE,
+                             stderr=subprocess.PIPE, text=True, cwd=top or folder,
+                             start_new_session=True)  # its own group: a timeout kills node children too
         try:
-            out, _ = p.communicate(timeout=max(deadline - time.monotonic(), 0.01))
+            out, err = p.communicate(timeout=max(deadline - time.monotonic(), 0.01))
         except subprocess.TimeoutExpired:
             os.killpg(p.pid, signal.SIGKILL)
             p.communicate(timeout=2)
-            print("page_gate: check-page.py timed out; allowing", file=sys.stderr)
-            continue
+            return ("loopkit: check-page.py did not finish within its deadline, so the page has no verdict "
+                    "and this report is not recorded yet. Fix check-page.py or the page, then report again.")
         finally:
             if p.returncode is None:  # any other way out (an error, a second timeout): no check-page left running
                 os.killpg(p.pid, signal.SIGKILL)
         lines = out.strip().splitlines()
-        if p.returncode != 1 or not lines or any("has no HTML at" in l for l in lines):
-            if p.returncode != 0:
-                print(f"page_gate: check-page.py exit {p.returncode}, no page or no verdict; allowing", file=sys.stderr)
+        if p.returncode == 0:
             continue
+        if p.returncode == 1 and any("has no HTML at" in l for l in lines):
+            print(f"page_gate: no page yet for {slug}; allowing", file=sys.stderr)
+            continue
+        if p.returncode != 1 or not lines:  # a crash (a traceback is exit 1 with nothing on stdout), exit 2, a signal: no verdict
+            tail = (err.strip().splitlines() or [""])[-1][:200]
+            return (f"loopkit: check-page.py exited {p.returncode} with no verdict on the page, so this report is not recorded yet"
+                    + (f" ({tail})" if tail else "") + ". Fix check-page.py or the page, then report again.")
         here = any(os.path.isfile(os.path.join(top, d, "skills", "write-goal", "scripts", "page.py")) for d in ("", ".claude"))
         page = "page.py" if here else 'python3 "$CLAUDE_PLUGIN_ROOT/skills/write-goal/scripts/page.py"'  # literal, not expanded
         return ("loopkit: the goal's page is stale or broken, so this report is not recorded yet:\n" + "\n".join(lines[:10])
@@ -105,14 +114,23 @@ def judge(cmd, cwd):
 
 
 def main():
+    data = {}
     try:
         data = json.load(sys.stdin)
         if data.get("tool_name") != "Bash":
             return
         reason = judge(data["tool_input"]["command"], data.get("cwd") or os.getcwd())
-    except Exception as e:  # fail open
-        print(f"page_gate: {type(e).__name__}: {e}; allowing", file=sys.stderr)
-        return
+    except Exception as e:  # fail closed at L2 and L3 (the level itself unreadable: open), open elsewhere
+        try:
+            lv = level(data.get("cwd") or os.getcwd())
+        except Exception:
+            lv = None
+        cmd = (data.get("tool_input") or {}).get("command")
+        could_report = isinstance(cmd, str) and "progress.py" in cmd and "report" in cmd  # only such a command is refused
+        if not could_report or not lv or lv["level"] not in ("L2", "L3"):
+            print(f"page_gate: {type(e).__name__}: {e}; allowing", file=sys.stderr)
+            return
+        reason = f"loopkit: the page gate failed ({type(e).__name__}: {e}), so this command is refused at {lv['level']}. Fix the gate (hooks/page_gate.py), then rerun."
     if reason:
         print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
                                                  "permissionDecisionReason": reason}}))
