@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `loopkit heavy <who> <command...>` runs a heavy check in one of the machine's slots (waiting while all are held,
+  stale slots taken over, released however the command ends), and `loopkit heavy status` lists them. The slot count
+  is `LOOPKIT_HEAVY_SLOTS`, else the blueprint's `heavy.slots`, else 2; the slot folders are those of the shell
+  script `heavy`.
+
 ## 0.15.3
 
 - A step's close waits for its merges' go-live and signal: `loopkit iter close --done` is refused while a delivered

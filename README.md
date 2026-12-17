@@ -63,6 +63,26 @@ a record whose author's name is otherwise as unreadable.
 | `decide`, `focus`, `doctor` | Records a decision; moves the focus; shows the health of each connector, each kind of module and each module of the blueprint. |
 | `send blocker\|decision\|finish\|live\|signal <text> [--to <session>] [--merged <n>]` | Reports to the work item's parent through the host's transport, and records it, delivered or not (Agent levels, below). A merge's chain: `finish`, then `live` and `signal` with the same `--merged`. |
 | `send correction\|feedback\|ack <text> [--to <session>] [--answers <page>/<item>/<path>]`, `plan --check <master plan>`, `page [<session>] [--check] [--published <url>]` | Reviews and feedback between levels, a master plan checked against the model rule (opus designs and reviews, sonnet builds), and each session's page, rolled up from its children and checked whole and current (Pages, below). |
+| `heavy <who> <command...>`, `heavy status` | Runs a heavy check in one of the machine's slots, waiting while all are held, and exits with the command's code. `status` shows each slot and who holds it. |
+
+**Heavy checks.** `loopkit heavy <who> <command...>` keeps heavy checks (a type check, a test tier, a pre-queue) from
+piling up on one machine. A slot is a folder taken with an atomic `mkdir`: `$HEAVY_LOCK` (default
+`~/.local/state/ark-heavy.lock`) is slot 1, `$HEAVY_LOCK.2` slot 2, and so on. Name `<who>` after the worktree or the
+session, without spaces. With every slot held, it prints the holders and tries again every 60 seconds
+(`LOOPKIT_HEAVY_WAIT_MS` changes that). A slot whose owner process is gone, or that has no owner and is over an hour
+old, is taken over. The slot is released when the command ends, however it ends, and a signal sent to `loopkit heavy`
+reaches the command. The slot count is `LOOPKIT_HEAVY_SLOTS` (or `HEAVY_SLOTS`) on the machine, else the repo's, in
+the blueprint in use (the accepted one; none accepted, the working file), else 2:
+
+```json
+{ "heavy": { "slots": 2, "checks": [{ "name": "pre-queue", "run": "make pre-queue" }] } }
+```
+
+`checks` names the commands the mod's guard will later ask to run under `loopkit heavy`. It shares its slot folders
+with the shell script `~/.local/bin/heavy` while repos move over. The current script also counts `HEAVY_SLOTS` slots
+(default 2: `ark-heavy.lock` and `ark-heavy.lock.2`), so both draw on the same slots. An older one-slot copy of the
+script knows only slot 1, so its users and `loopkit heavy` on slot 2 can run at once, which is the intended 2-slot
+capacity. `loopkit heavy status` prints each slot as `slot N: <owner>` or `free`.
 
 **The blueprint.** `.loopkit/blueprint.json` is the project's blueprint: the modules it activates, their evidence, their judgements and their triggers. Its `modules` list holds them, the required verification (an older blueprint may use the list's old names, `verification` or the earliest, which still read). Each module has its own name (`engine-tests`, `review`) and a kind, in `uses`:
 `check` runs a program, `review` asks the model, `person-review` takes yours. It says when: `when` (path patterns), `on` (triggers:

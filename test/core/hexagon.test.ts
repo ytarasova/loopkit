@@ -26,8 +26,9 @@ test("core: no file names a branch, a merge-base or the default ref; the adapter
   for (const w of ["a branch", "merge-base", "mergebase", "merge base", "origin/main", "HEAD"]) expect(named(w)).toBe(true);   // the scan sees each form
   for (const f of files("src/core/**/*.ts")) expect([f, named(sh(`cat ${f}`))]).toEqual([f, false]);
 });
-test("adapters: none but proc-bun uses bun or node, and each imports only the core", () => {
-  const adapters = files("src/adapters/*.ts").filter(f => !f.endsWith("proc-bun.ts"));
+// heavy.ts is the other process-bound one: it runs a command under a machine-wide lock (signals, child, folders).
+test("adapters: none but proc-bun and heavy uses bun or node, and each imports only the core", () => {
+  const adapters = files("src/adapters/*.ts").filter(f => !/\/(proc-bun|heavy)\.ts$/.test(f));
   expect(adapters.length).toBeGreaterThan(0);
   for (const f of adapters) {
     const text = sh(`cat ${f}`);
