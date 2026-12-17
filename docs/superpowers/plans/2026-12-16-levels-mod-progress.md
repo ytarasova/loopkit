@@ -197,3 +197,6 @@ loopkit work item (`levels-mod`, session kit-levels-mod, parent loopkit-orchestr
   update path). Heavy guard gains a machine list, `<HEAVY_LOCK>.checks`, read at each Bash call before the repo's
   list, so Ark (no blueprint) is guarded; design 10 and UC-M14 updated. Who fills the machine file is the parent's call.
   kit-agent-levels agreed the versions (0.15.5 its, 0.15.6 and 0.15.7 mine; its F6 rides in 0.15.7 if merged first).
+- 2026-12-17 01:25 UTC: two more for 0.15.7 (chief-of-agents; the owner may switch the first off): design 11, repo
+  skills win (refuse `loopkit:<name>` where the repo has `.claude/skills/<name>/`, switch `repoSkillsWin`), built with
+  step 7's guard; proposed Ark machine heavy list sent to the parent for main to fill in. Rule: gitleaks by full path.

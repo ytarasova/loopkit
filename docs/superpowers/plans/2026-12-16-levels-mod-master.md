@@ -42,6 +42,7 @@ items, the core close gate for a merge with no go-live or signal reading.
 | UC-M11 | Each fire, skip and refusal is a JSON line (time, session, level, kind, what; never prompt text, emails or secrets); each subagent's model at its turn end is logged and noted on the focused item's usage. | mod |
 | UC-M12 | In a session with a level, main thread or subagent, `Bash` running `sed -i s/a/b/ f`, `cat > f <<EOF`, `echo x >> f`, `tee f`, or `python3 -c "open('f','w')"` is refused, naming Read/Edit/Write and quoting the owner; `bun test --reporter=junit --reporter-outfile=r.xml`, `bun build ... --outfile x`, `cmd 2>/dev/null`, `cmd 2>&1` and `git commit -F- <<EOF` pass. | mod |
 | UC-M13 | Two sessions run `loopkit heavy a <cmd>` and `loopkit heavy b <cmd>` with 2 slots: both run; a third `loopkit heavy c <cmd>` waits until one ends, then runs. A slot whose owner pid is dead is taken over. Killing a holder releases its slot. `loopkit heavy` exits with its command's code. `loopkit heavy status` lists each slot and its owner (`<who>:<worktree> <pid> <start> <command>`). | cli |
+| UC-M15 | In a repo with `.claude/skills/write-goal/`, a session's Skill call for `loopkit:write-goal` is refused, naming `write-goal`; in a repo without it the call passes; with `repoSkillsWin` off it passes everywhere. | mod |
 | UC-M14 | In a repo whose settings name `make pre-queue` a heavy check, a session's Bash `make pre-queue` is refused, naming `loopkit heavy <who> make pre-queue` and `heavy <who> make pre-queue`; both of those pass, as does `~/.local/bin/heavy <who> make pre-queue`. The same holds in a repo with no `.loopkit` when the machine file `<HEAVY_LOCK>.checks` names `make pre-queue`. With neither list naming a check, the session is untouched. | mod |
 
 ## Design (opus, before the build)
@@ -119,7 +120,13 @@ The plan 3 design file is the base. Where this plan differs, this plan rules (ea
    unreadable means no machine list), read at each Bash call like the slot count, then the repo blueprint's
    `heavy.checks`; a command matching either list is a heavy check. So Ark, which has no `.loopkit/blueprint.json`, is
    guarded once the machine file names its checks (the owner, via the parent, 2026-12-17 01:20 UTC: "a guard silent in
-   Ark protects nothing"). The guard writes no machine file; who fills it is the parent's call. loopkit is
+   Ark protects nothing"). The guard writes no machine file; who fills it is the parent's call (proposed Ark list sent
+   2026-12-17 01:25 UTC).
+11. **Repo skills win.** (the owner's side via the parent, 2026-12-17; she may switch it off.) A repo on the 0.14 kit
+   carries its own `.claude/skills/<name>/` (ark, bd, ade). In such a repo the mod refuses the plugin's
+   `loopkit:<name>` skill, naming the repo's `<name>` to use instead: `classic.PreToolUse` on `Skill`, plus the
+   slash-command path where the mod API exposes it. One switch: userConfig `repoSkillsWin`, default on. Any session,
+   no level needed. Built with step 7's guard (one PR, after step 3). loopkit is
    not yet installed on the owner's laptop (her install-once decision), so Ark keeps the script: no session is told to
    switch (chief-of-agents, 2026-12-17 00:54 UTC).
 
