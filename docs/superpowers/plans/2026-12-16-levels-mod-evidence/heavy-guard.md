@@ -42,8 +42,8 @@ $ echo '{"tool_name":"Bash","tool_input":{"command":"gitleaks detect --no-banner
 ## Tests (Python 3.14, macOS)
 
 ```
-python3 -W error::DeprecationWarning -m unittest tests/test_heavy_guard.py        -> Ran 36 tests, OK
-TZ=UTC python3 -W error::DeprecationWarning -m unittest tests/test_heavy_guard.py -> Ran 36 tests, OK
+python3 -W error::DeprecationWarning -m unittest tests/test_heavy_guard.py        -> Ran 43 tests, OK
+TZ=UTC python3 -W error::DeprecationWarning -m unittest tests/test_heavy_guard.py -> Ran 43 tests, OK
 python3 skills/write-goal/scripts/test_goal_kit.py                                -> goal kit ok
 ```
 
@@ -52,6 +52,22 @@ worktree) and `kit`, a temp HOME, `GIT_CONFIG_GLOBAL=/dev/null`, `GIT_CONFIG_NOS
 3.14; 3.10 was not run locally.
 
 ## Mutation (hand mutations of hooks/heavy_guard.py, one at a time, each reverted with `git checkout`)
+
+Round 3, on the quote, escape, comment, parse-error and option code: 11 of 11 killed (two more lived against the first
+tests and are fixed: an empty `HEAVY_LOCK` now has a test with a default file; the redundant word `version` was removed
+from the gitleaks exemptions, since `gitleaks version` has no `detect` or `git` in it).
+
+1. single quotes not tracked, so `'$(make lint)'` is a command: killed
+2. backslash not honoured, so an escaped backtick is a command: killed
+3. `#` starts a comment anywhere in a word: killed
+4. `$'..'` not masked, so `echo $'it\'s' && make lint` fails to parse and hides the check: killed
+5. an unparseable part is dropped instead of read word by word: killed
+6. the word-by-word reading does not drop quoted text: killed
+7. `timeout --signal` / `--kill-after` take no value: killed
+8. `exec -a NAME` takes no value: killed
+9. an empty `HEAVY_LOCK` is not the default: killed
+10. the hook's own `git` call keeps `GIT_DIR` and the like: killed
+11. the bodies of `$( )` not walked: killed
 
 Round 2, on the redirection, heredoc, substitution and wrapper code: 13 of 13 killed.
 
@@ -73,7 +89,15 @@ Round 1, on the list, wrapper and gitleaks code: 17 of 19 killed. Two equivalent
 `loopkit heavy` allow clause (a command starting with `loopkit` never matches a list line or gitleaks), and letting
 `bun run` fall into the interpreter branch (it adds only a form no list line starts with).
 
-## Found by a fresh review, fixed here
+## Found by the second fresh review, fixed here
+
+Single-quoted text and escaped backticks were read as commands (`git commit -m 'run `make lint` first'` was refused); a parse
+error inside one substitution switched the whole check off; the tests' git env kept `GIT_DIR` and the like; the README
+pointed at a section this README lacks; `#` inside a word was a comment; `timeout --signal KILL`, `exec -a`, an empty
+`HEAVY_LOCK`, `gitleaks detect --help`. Each has a test. The reviewer's probe scripts now give no wrong answer except the
+listed "Not caught" forms and two light commands that start with a listed line (`sh -n`, `tsc --version`).
+
+## Found by the first fresh review, fixed earlier
 
 Redirections hid the command from a ` $` line; `bun <script>`; heredoc and commit-message text read as commands; a
 fallback regex that spanned lines; `command -v`; `nohup`, `gtimeout`, `mise exec`; `$( )` inside double quotes;
