@@ -223,8 +223,9 @@ transport is a host setting: the CLI reads `LOOPKIT_SEND`, a JSON list of words 
 with the parent and the text as two more argv words, never through a shell, for at most 30 seconds. With none set, or
 a non-zero exit, `send` exits 1 and the record says undelivered, with why. `send finish --merged <n>` first asks GitHub
 (`gh pr view <n> --json state,mergeCommit,url,headRefName`); unless the pull request is merged it is refused and sends
-nothing, and so is one from another branch than the worktree's own. Merged, it sends the link, the merge commit and the branch whose worktree is now the parent's to remove; the
-goal session never removes its own. `brief` and `report` show the parent and the last report.
+nothing, and so is one from another branch than the worktree's own. Merged, it sends the link and the merge commit. A finish, a go-live and a signal each end with the worktree path
+and branch where the goal works, handed to the parent (`is yours to remove`) only when the work item is done, else
+`stays with this goal: it goes on`; the goal session never removes its own worktree. `brief` and `report` show the parent and the last report.
 
 **Pages, one per session.** `loopkit page [<session>]` builds a session's page (default `LOOPKIT_SESSION`, else the
 focused item's session) into the pages folder (`LOOPKIT_PAGES`, else `<git common dir>/loopkit/pages`): `<session>.json`
@@ -247,7 +248,12 @@ shows each merge with its finish, go-live and signal, or "not live yet" / "no si
 
 *Trust.* Pages are cooperative, not authenticated. A page speaks only for its own session, but any process that can write
 the pages folder or claim a session (`--session`, `LOOPKIT_SESSION`) can write one. The check catches pages that are
-missing or behind, not forged ones.
+missing or behind, not forged ones. A session's name is its ade (tmux) session's name. Inside tmux, loopkit asks for the
+terminal session's name (`tmux display-message -t $TMUX_PANE -p '#S'`, only when it needs it) and refuses a page,
+`item new --session` or `decide session` for any other name, whatever the store holds (a repo's worktrees share one
+store). `item new` with no session given takes the terminal's name. An item named for another session is refused its
+page with the fix: `loopkit decide session <terminal name>`. Known ceiling: outside tmux (or with `TMUX_PANE` unset)
+the terminal's name is unknown, so any session can still be claimed there.
 
 *The model rule.* `loopkit plan --check <master plan file>` exits 1, naming each build step (a numbered step under
 `**Steps**`) whose `Model:` is opus or fable, unless the step is a design, review, diagnosis or orchestration. Opus and

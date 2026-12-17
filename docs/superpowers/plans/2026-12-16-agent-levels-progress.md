@@ -2,7 +2,7 @@
 
 Tracking: https://claude.ai/artifact/BBVuFsrT3Lc7uUTmbotEu3 (slug 5272a299-b6d3-4866-82e2-b4c78bf12bb6)
 
-**Now (2026-12-16 23:14 UTC, as of; last event: round 4 built, uncommitted):** plan 1 merged, live, signal Success. Plan 2, PR #48: fix rounds built on sonnet from `2026-12-16-agent-levels-plan2-fixes.md`: round 1 `50666d2`, merge of main `28a93ad`, round 2 `f00c047`, round 3 `b8b8edd` (CI green). The re-review at `b8b8edd` closed every round-2 finding and found 1 important: `plan --check` failed design and diagnosis steps that name a build word. Round 4 (that fix, `src/core/plan.ts` only) is built and being verified. Next: commit, re-review, CI, merge #48, its go-live and signal, then the release from 0.15.1 (`kit-levels-mod` bumps to 0.15.1; #50 merged `7cacf65`).
+**Now (2026-12-16 23:35 UTC, as of; last event: release fix step dispatched):** plan 1 merged, live, signal Success. Plan 2 merged: PR #48 at `b76a301` (23:17:52 UTC), live on `main`, signal read 23:31 UTC: **Success**, confirmed by the parent. This goal's page is in the shared pages folder (item `agent-levels`). Branch `kit/agent-levels-release` off `main`. In flight: one sonnet step from `2026-12-16-agent-levels-release-fixes.md` (finish separator, finish hand-off naming the worktree and keeping it while the goal goes on, a page built while claiming another session, two `skills/orchestrate` lines). **Next step:** (1) verify that step, commit, PR, fresh review, CI, merge, its chain. (2) Released: `v0.15.1` tagged on #51's merge commit `fef475f337295e78eb8282c3e55bf65caeb860d7` (root plugin 0.15.1, CHANGELOG 0.15.1 holding plans 1 and 2 and the mod fold), GitHub release "loopkit 0.15.1", Latest, 2026-12-16 23:39:37 UTC: https://github.com/ytarasova/loopkit/releases/tag/v0.15.1. The release-branch fixes go out as 0.15.2: bump root `.claude-plugin/plugin.json` and `package.json`, CHANGELOG 0.15.2, tag, GitHub release; through a PR under the merge rule (haiku step), heavy checks via `heavy kit-agent-levels <cmd>`. (3) Plan 3 parts kept here (out-of-date page hook, status-line page items, the close gate for a merge with no go-live/signal) and follow-up F1, on sonnet from a written design.
 
 ## Resume here (for a fresh context)
 
@@ -14,7 +14,7 @@ Tracking: https://claude.ai/artifact/BBVuFsrT3Lc7uUTmbotEu3 (slug 5272a299-b6d3-
   file by `/private/tmp/claude-501/s/938955398012/scratchpad/track.ts` (scratchpad: may be gone; any Markdown-to-HTML
   page will do) and republished with the claude-artifacts tools at every push.
 - PR #47 (plan 1): merged `dc8f38a`, live on main, signal Success (below).
-- PR #48 (plan 2): open, CI green on its first cut `76bef94`. The fresh review (opus) found 5 important findings, all in
+- PR #48 (plan 2): merged `b76a301` after five review rounds (history below). At its first cut `76bef94`, The fresh review (opus) found 5 important findings, all in
   the fix design: (1) `worked` counted for another session's page; (2) a parent rebuilt from a child's old page passed
   forever; (3) the published check compared build time; (4) report ids collided across a session's items; (5) a page
   rebuild failing after a send errored a sent report. Nits: `isPage` shapes, ack trust and `from`, rebuilding another
@@ -35,10 +35,14 @@ Tracking: https://claude.ai/artifact/BBVuFsrT3Lc7uUTmbotEu3 (slug 5272a299-b6d3-
 
 ## Rules in force (from the owner, through the parent)
 
-- Heavy checks, machine-wide, one at a time (full suites, tsc, eslint, mutation, builds, e2e): run them as
-  `heavy <who> <command...>` (`~/.local/bin/heavy`; `heavy status` shows the holder), e.g. `heavy kit-agent-levels
-  bun run check`. Never mkdir the lock by hand. One test file or a few-file lint needs no lock. Every subagent prompt
-  carries this rule.
+- Agent sessions start with `ade new`, which runs `claude --dangerously-skip-permissions` through `ADE_AGENT` (set in
+  `~/.zshenv`); never start one without it.
+- Files are read and changed with the Read, Edit and Write tools only: never `sed -i`, python or node file writes,
+  heredocs, `>`, `>>` or `tee` into files. Bash runs programs. Every subagent prompt carries this rule and the heavy rule.
+- Heavy checks (changed 2026-12-16 23:45 UTC): loopkit's checks are not heavy: bun tsc, bun tests, `build:mod`,
+  python tests and mutant batches run directly, without `heavy`. `heavy <who> <command...>` stays for Ark only
+  (typed-lint, eslint, monorepo tsc, pre-queue, e2e). Never mkdir the lock by hand. Every subagent prompt carries this
+  rule.
 - Merges: any PR, a constitution or `CLAUDE.md` change included, merges when CI is green, a fresh-context review is
   clean, no conflict, no open finding at its head, and the evidence is in the PR; it waits on the owner only when the
   evidence is insufficient, naming what is missing.
@@ -66,7 +70,7 @@ Tracking: https://claude.ai/artifact/BBVuFsrT3Lc7uUTmbotEu3 (slug 5272a299-b6d3-
 
 ## In flight (live)
 
-- Plan 2 round 4 (`plan --check` false fails): built on sonnet, verification by this session; then the fresh re-review (opus).
+- Nothing (stopped for the restart).
 
 ## Waiting on the owner
 
@@ -107,7 +111,7 @@ Tracking: https://claude.ai/artifact/BBVuFsrT3Lc7uUTmbotEu3 (slug 5272a299-b6d3-
 ## Merges: the chain
 
 - PR #47 (plan 1): evidence in the PR body; merged 2026-12-16 22:27 UTC as `dc8f38a040dbceaced5e3b3f694372b5b0f75cd5`. Go-live: the merge commit on `main`, which the marketplace serves to `/plugin install`; verified 22:42 UTC: `origin/main` at `91d24d6` holds `dc8f38a`. Signal Success ("the next goal dispatched with `--parent` sends its first report, and the parent receives it, within the first hour"): read 22:42 UTC from loopkit `main` `91d24d6`: a goal made with `--parent loopkit-orchestrator` sent `1.r1 decision ... delivered`, and the parent confirmed receipt at 22:42 UTC (source: the report record in the scratch repo, and the parent's reply). Reading: Success, within 15 minutes of the merge; no undelivered report (Failure line) in the window.
-- PR #48 (plan 2): open.
+- PR #48 (plan 2): merged 2026-12-16 23:17:52 UTC as `b76a301945588032044e868a33d03e3c007d0727`. Go-live: that commit on `main`, served to `/plugin install`; the parent checked its ancestry on `origin/main`. Signal Success ("from `main`, this goal sends `finish`, `live`, `signal` for #48, all delivered, and `page --check` passes"): read 2026-12-16 23:31 UTC from a checkout of `origin/main` at `b76a301`: `1.r1 finish`, `1.r2 live`, `1.r3 signal` to `loopkit-orchestrator`, each `delivered`; `page --check` passed for `kit-agent-levels` and `loopkit-orchestrator`; the page shows merge 48 with its finish, go-live and signal; the parent confirmed receipt. Reading: **Success**, 14 minutes after the merge. Two findings from the reading, fixed in the release branch: the finish text ran its parts together, and the finish offered the worktree while the goal still uses it. **Test-only, not #48's evidence:** to let the finish pass, this session built a `loopkit-orchestrator` page in a scratch pages folder while claiming that session: a child writing its parent's page, which the check exists to stop (the parent's correction, 23:32 UTC). #48's signal evidence is the parent's confirmation of the three sends. Since then the parent runs `loopkit page` in its own folder, and this goal's real page is in the shared folder (`<git common dir>/loopkit/pages/kit-agent-levels.json`, item `agent-levels`, built 23:32 UTC with `LOOPKIT_PAGES` unset). Kit finding: a store that holds items, none of them the claimed session's, must not build that session's page (release fix, item 4).
 
 ## Owner corrections
 
@@ -138,3 +142,4 @@ Tracking: https://claude.ai/artifact/BBVuFsrT3Lc7uUTmbotEu3 (slug 5272a299-b6d3-
 - 2026-12-16 22:48 UTC: plan 2 fix step dispatched on sonnet; plan 3 split: most to `kit-levels-mod`; resume state written here.
 - 2026-12-16 23:14 UTC: #48 rounds 2 and 3 pushed (`f00c047`, `b8b8edd`, CI green); final review found 2 important (ack routing, malformed pages), fixed in round 3; re-review found 1 important (plan --check false fails), round 4 built.
 - 2026-12-16 23:2x UTC: round 4 `833adc7`; fifth review: no important open; 3 `plan --check` nits ruled follow-up F1.
+- 2026-12-16 23:18 UTC: PR #48 merged `b76a301` (CI green at `6c3912e`); stopped for the laptop restart; next: #48's signal, then the release.

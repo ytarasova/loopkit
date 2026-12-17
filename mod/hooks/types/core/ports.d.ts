@@ -123,6 +123,11 @@ export type Ports = {
     } | {
         why: string;
     }>;
+    place?: () => Promise<{
+        text: string;
+    } | {
+        why: string;
+    }>;
     pages?: {
         read(): Promise<Page[]>;
         write(page: Page, html: string): Promise<void>;
@@ -131,4 +136,5 @@ export type Ports = {
         html(page: Page): string;
     };
     session?: string;
+    host?: () => Promise<string | undefined>;
 };

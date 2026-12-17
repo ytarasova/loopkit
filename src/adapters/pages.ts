@@ -54,6 +54,16 @@ const isPage = (x: unknown): x is Page => {
 };
 
 /**
+ * The terminal session this process runs in: tmux's own name for its pane's session; none when TMUX or TMUX_PANE is
+ * unset (tmux would name the most recent session), when tmux takes over 2 s, fails or prints nothing.
+ */
+export async function hostSession(env: Record<string, string | undefined>, proc: Proc): Promise<string | undefined> {
+  if (!env.TMUX || !env.TMUX_PANE) return undefined;
+  const r = await proc.run(["tmux", "display-message", "-t", env.TMUX_PANE, "-p", "#S"], { timeoutMs: 2000 });
+  return !r.timedOut && r.code === 0 && r.stdout.trim() ? r.stdout.trim() : undefined;
+}
+
+/**
  * The folder LOOPKIT_PAGES names, else `<git common dir>/loopkit/pages` (shared by a repo's worktrees), read and written
  * through argv only; the lag is LOOPKIT_PAGE_LAG minutes (default 30). A page that does not read as one is left out.
  */

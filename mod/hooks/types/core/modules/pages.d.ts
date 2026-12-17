@@ -9,6 +9,8 @@ export declare function freshPage(ports: Ports, session: string, here?: boolean)
 }>;
 /** Why `session`'s page is not whole or not current (page.ts pageCheck); none with no pages folder wired. */
 export declare function checkPage(ports: Ports, session: string): Promise<string[]>;
+/** Refuses a session that is not the terminal session this process runs in, when the host names it; none known allows it. */
+export declare function requireHost(ports: Ports, session: string): Promise<void>;
 /** Builds and keeps `session`'s page; `published`, the link its copy was just published at. */
 export declare function writePage(ports: Ports, session: string, published?: string): Promise<Page>;
 /** The session that names the focused work item's page. */

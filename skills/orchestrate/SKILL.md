@@ -56,9 +56,17 @@ loopkit itself, go live is the merge commit on `main`, which the marketplace ser
   review: it is only ever a report.
 - A text shaped like an email or a credential is refused before anything is sent. Name people by role ("the owner").
 - `send finish` asks the code host first: the pull request must be merged. It must be the goal's own pull request, from the
-  worktree's branch. The text it sends carries the link, the merge commit and the branch whose worktree is now yours to
-  remove. The L3 stops there and never removes its own worktree: it merges without `--delete-branch` and leaves the
-  branch to you.
+  worktree's branch. The text it sends carries the link and the merge commit. A finish, a go-live and a signal each end
+  with where the goal works (`the worktree <path> on branch <branch>`): `... is yours to remove` only when the goal's
+  work item is done, else `... stays with this goal: it goes on`. You remove a worktree only on a report that says it
+  is yours to remove; a goal's last report of its last merge carries it. The L3 never removes its own worktree: it
+  merges without `--delete-branch` and leaves the branch to you.
+- A session's name is its ade (tmux) session's name. Make your standing item first (`item new --session <your
+  session>`); a page is built from a store holding its session's work, and `--session`, `decide session` and a page
+  refuse a name that is not the terminal session's (a worktree shares the repo's store, so the terminal's name decides,
+  not what the store holds; with no terminal name known, all are allowed). `item new` with no `--session` records the
+  terminal's name. The L3 runs `item new --parent <L2> --session <its own session>` in its own session; the L2 never
+  makes an item under a child's session.
 
 ## Pages: each level's tracking page
 
@@ -95,7 +103,10 @@ L3 push and each sweep, and publish the HTML as the tracking page with `loopkit 
 3. Dispatch each new piece of work as a loopkit goal (the goal, its master plan, its progress file with its tracking
    page, as write-goal describes them; its scripts are unavailable in 0.15, so the files are written by hand) in its own
    worktree session, with you as its parent (`--parent <your session name>`). A new worktree
-   may stop at the agent's folder-trust prompt: that is the owner's to answer; tell L1.
+   may stop at the agent's folder-trust prompt: that is the owner's to answer; tell L1. Start every session with
+   `ade new`, which runs `claude --dangerously-skip-permissions` through `ADE_AGENT`; never start one without it.
+   Every subagent prompt carries two rules: files are read and changed with the Read, Edit and Write tools only, never
+   `sed -i`, python or node file writes, heredocs, `>`, `>>` or `tee` into files (Bash runs programs); and heavy checks of Ark (typed-lint, eslint, monorepo tsc, pre-queue, e2e) run one at a time as `heavy <who> <command...>`; loopkit's own checks run directly.
 4. A goal's brief answers six things: the goal, and how done is checked by something outside the implementer;
    observability; data security; access control, with a test that a refused caller is refused; audit; the check after
    deploy. A gap is stated with its reason.
@@ -104,7 +115,8 @@ L3 push and each sweep, and publish the HTML as the tracking page with `loopkit 
    `CONSTITUTION.md` or `CLAUDE.md` included. A merge waits on the owner only when the evidence is insufficient: then
    the L3 does not merge, and reports which evidence is missing (`loopkit send blocker`). Before you report a merge,
    verify it with `gh pr view <n> --json state,mergeCommit`.
-6. Clean up as work completes: when an L3's finish report arrives and its merge is verified, end its session and remove
+6. Clean up as work completes: when an L3's report says its worktree is yours to remove (its finish, go-live or signal
+   of its last merge, from a done work item) and its merge is verified, end its session and remove
    its worktree by its exact path, never a folder that holds others. Only when the tree is clean, nothing is unpushed,
    and no live goal still uses it. The branch stays. Anything with uncommitted or unpushed work, or an open pull request,
    goes to L1, never forced.

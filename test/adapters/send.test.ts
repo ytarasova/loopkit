@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { bunProc } from "../../src/adapters/proc-bun";
-import { ghMerged, sendFrom } from "../../src/adapters/send";
+import { ghMerged, gitPlace, sendFrom } from "../../src/adapters/send";
 import type { Proc, ProcResult } from "../../src/core/ports";
 import { removeTempRepos, tempRepo } from "../support/repo";
 
@@ -30,14 +30,14 @@ test("send: unset is no transport; a bad setting, a failing or missing program i
     .toEqual({ ok: false, detail: "no-such-program-loopkit exited 127: no-such-program-loopkit: not found" });
 });
 
-// gh answers r; git says the checked-out branch is `branch`.
+// gh answers r; git says the top-level folder is /w/x and the checked-out branch is `branch`.
 const answering = (r: Partial<ProcResult>, seen: string[][] = [], branch = "kit/x"): Proc => ({ run: async argv => (seen.push(argv),
-  argv[0] === "git" ? { code: 0, stdout: `${branch}\n`, stderr: "", timedOut: false } : { code: 0, stdout: "", stderr: "", timedOut: false, ...r }) });
+  argv[0] === "git" ? { code: 0, stdout: argv.includes("--show-toplevel") ? "/w/x\n" : `${branch}\n`, stderr: "", timedOut: false } : { code: 0, stdout: "", stderr: "", timedOut: false, ...r }) });
 
 test("merged: gh pr view MERGED gives the link, the merge commit and the branch to hand over; anything else, why not", async () => {
   const seen: string[][] = [];
   const merged = JSON.stringify({ state: "MERGED", mergeCommit: { oid: "0123456789abcdef0123456789abcdef01234567" }, url: "https://github.com/o/r/pull/7", headRefName: "kit/x" });
-  expect(await ghMerged(answering({ stdout: merged }, seen))("7")).toEqual({ text: "merged: https://github.com/o/r/pull/7 at 0123456789abcdef0123456789abcdef01234567; the worktree on branch kit/x is yours to remove" });
+  expect(await ghMerged(answering({ stdout: merged }, seen))("7")).toEqual({ text: "merged: https://github.com/o/r/pull/7 at 0123456789abcdef0123456789abcdef01234567" });
   expect(seen).toEqual([["gh", "pr", "view", "7", "--json", "state,mergeCommit,url,headRefName"], ["git", "rev-parse", "--abbrev-ref", "HEAD"]]);
   expect(await ghMerged(answering({ stdout: merged }, [], "kit/other"))("7")).toEqual({ why: "pull request 7 is from branch kit/x, not this worktree's branch kit/other" });
   expect(await ghMerged(answering({ stdout: JSON.stringify({ state: "OPEN", mergeCommit: null }) }))("7")).toEqual({ why: "pull request 7 is OPEN, not merged" });
@@ -50,10 +50,18 @@ test("merged: gh pr view MERGED gives the link, the merge commit and the branch 
   expect(never).toEqual([]);
 });
 
+test("place: the top-level folder and the checked-out branch, through argv; a failing git says why not", async () => {
+  const seen: string[][] = [];
+  expect(await gitPlace(answering({}, seen))()).toEqual({ text: "the worktree /w/x on branch kit/x" });
+  expect(seen).toEqual([["git", "rev-parse", "--show-toplevel"], ["git", "rev-parse", "--abbrev-ref", "HEAD"]]);
+  const failing: Proc = { run: async argv => argv.includes("--show-toplevel") ? { code: 128, stdout: "", stderr: "", timedOut: false } : answering({}).run(argv) };
+  expect("why" in await gitPlace(failing)()).toBe(true);
+});
+
 test("cli: an agent's goal with a parent sends through LOOPKIT_SEND; a failing transport exits 1 and the report says undelivered", async () => {
   const repo = await tempRepo();
   const cli = (args: string[], env: Record<string, string> = {}) => {
-    const r = Bun.spawnSync(["bun", resolve("src/cli.ts"), ...args], { cwd: repo.cwd, env: { ...process.env, CLAUDECODE: "1", ...env }, stdin: "ignore" });
+    const r = Bun.spawnSync(["bun", resolve("src/cli.ts"), ...args], { cwd: repo.cwd, env: { ...process.env, CLAUDECODE: "1", TMUX: "", ...env }, stdin: "ignore" });
     return { code: r.exitCode, out: r.stdout.toString() + r.stderr.toString() };
   };
   expect(cli(["item", "new", "--ask", "a", "--done", "b", "--id", "goal-x", "--parent", "loopkit-orchestrator"]).code).toBe(0);
