@@ -66,6 +66,24 @@ class PatternTests(unittest.TestCase):
             for line in (p, p.upper(), "the " + p + " docs", "x" + p, p + "x", "the " + p + "nt", "my" + p + "y", p + "-x"):
                 self.assertEqual(hits(diff("a.md", added=[line])), [], line)
 
+    def test_substring_bounds_with_made_up_words(self):
+        import hashlib
+
+        def hit(text, word):
+            h = {hashlib.sha256(word.encode()).hexdigest(): "w"}
+            return check._names(text, ([], h)) == ["w"]
+        w24, b24 = "ab" * 12, "cd" * 12
+        self.assertFalse(hit("xa1bcx", "a1bc"))   # only letters are hashed
+        self.assertTrue(hit("xabcx", "abc"))      # shortest word hashed is 3 letters
+        self.assertFalse(hit("xabx", "ab"))
+        self.assertTrue(hit("x" + w24 + "y", w24))  # longest is SPAN letters
+        self.assertFalse(hit(w24 + "a", w24 + "a"))
+        self.assertTrue(hit("ab-cd", "b-c"))        # across a dash: any letter suffix + any letter prefix
+        self.assertTrue(hit(w24 + "-cd", w24 + "-cd"))
+        self.assertFalse(hit("z" + w24 + "-cd", "z" + w24 + "-cd"))
+        self.assertTrue(hit("ab-" + b24, "b-" + b24))
+        self.assertFalse(hit("ab-" + b24 + "c", "b-" + b24 + "c"))
+
     def test_overlong_line_or_path_is_refused_never_passed(self):
         ok, bad = "a" * 20000, "a" * 20001
         self.assertEqual(hits(diff("a.md", added=[ok])), [])

@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.14.24
+## Unreleased
 
 The owner's ask: a session never force-pushes, and a level session never changes a file through the shell.
 
@@ -24,10 +24,20 @@ The owner's ask: a session never force-pushes, and a level session never changes
   `state/<slug>` branch or by `LOOPKIT_SESSION`.
 - `tests/test_shell_guard.py` and `tests/test_level.py`, both in CI.
 
-Upgrade: update the plugin and restart the session; `hooks/hooks.json` gains the second Bash hook. Nothing to configure.
+### Upgrading from 0.14.24
+
+Update the plugin and restart the session; `hooks/hooks.json` gains the second Bash hook. Nothing to configure.
 A session that force-pushes on purpose now pushes a new branch, or asks the owner to run it. A level session that
 wrote files through the shell (`cat > f`, `sed -i`) uses the Edit and Write tools; a test report or build output
 written by the program itself is unaffected.
+
+## 0.14.24
+
+The privacy checker drops redundant matching paths (the letters-only token prefix, the dash-run joining and the whole-token set); the substring scan already yields the same strings. Behaviour unchanged. A new test pins the scan's length and dash bounds with made-up words.
+
+### Upgrading from 0.14.23
+
+Copy `.github/privacy/check.py`.
 
 ## 0.14.23
 
