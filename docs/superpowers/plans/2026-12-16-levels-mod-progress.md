@@ -1,6 +1,6 @@
 # The levels mod: progress
 
-Tracking: https://claude.ai/artifact/XAPzKMCpw8AADsVFppehTN (slug f442054d-db91-4b0b-977b-328a072c5d31) ETA: 2026-12-17 04:45 UTC (2026-12-16 23:45 EST)
+Tracking: https://claude.ai/artifact/XAPzKMCpw8AADsVFppehTN (slug f442054d-db91-4b0b-977b-328a072c5d31) ETA: 2026-12-16 23:30 EST (v0.14.7 tagged, after v0.14.6)
 
 Where the run is. The master plan holds the facts, this file holds the state. Updated at every state change, then
 committed and pushed, and the tracking page republished from it.
@@ -235,3 +235,11 @@ loopkit work item (`levels-mod`, session kit-levels-mod, parent loopkit-orchestr
   0.14.7 (the heavy lock with slots, in the kit) and 0.14.9 (the mod in the 0.14 plugin) from the 0.15 work. The
   parent removed the worktrees levels-heavy, levels-hooks, levels-loops and levels-supervise; their branches stay on
   origin. Holding: nothing is built until the owner's answer arrives.
+- 2026-12-17 01:42 UTC: GO from the owner ("okay"), overnight: build loopkit 0.14.7, the heavy-check lock with slots in
+  the 0.14 kit (release/0.14), on top of 0.14.6. `bin/heavy` (bash) behaving as the reference script plus the 0.15
+  review fixes; slot count HEAVY_SLOTS, then `<base>.slots`, then 2, read at every poll; FIFO queue shared with the
+  script; tests on temp locks with sleep jobs and a cross-tool waiter from a fixture copy of the reference; the scoped
+  `[repo ...]` checks format documented as reference only; no guard, no hooks (0.14.9 does not start). Builder
+  dispatched (sonnet, branch kit/0.14.7-heavy). Merge after v0.14.6 is tagged (rebase on it), tag v0.14.7 as Latest,
+  signal from a fresh clone. Care notes from the 0.14.5 session passed on (templates and checks untouched; suite with
+  `-W error::DeprecationWarning`, local zone and TZ=UTC). ETA sent: ready ~23:00 EST, tagged ~23:30 EST if v0.14.6 is.
