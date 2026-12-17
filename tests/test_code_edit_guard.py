@@ -142,19 +142,52 @@ class Guard(unittest.TestCase):
             f.write(content if isinstance(content, str) else json.dumps(content))
         return repo
 
-    def test_builder_agy_refusal_names_agy(self):
-        repo = self.repo_with_settings({"builder": "agy"})
-        agy = "agy (agy --dangerously-skip-permissions --model <model> -p)"
+    def test_subagents_agy_refusal_names_agy(self):
+        repo = self.repo_with_settings({"subagents": "agy"})
+        agy = "agy (agy --dangerously-skip-permissions -p)"
         for env, lv in ((L3, "L3"), (L2, "L2")):
             msg = self.refused(f"{repo}/src/x.py", env, cwd=repo)
             self.assertIn("Dispatch agy", msg)
-            self.assertIn("agy --dangerously-skip-permissions --model <model> -p", msg)
+            self.assertIn("agy --dangerously-skip-permissions -p", msg)
             self.assertNotIn("sonnet", msg)
             self.assertEqual(msg, reason(lv, agy))
         self.allowed(f"{repo}/docs/plans/p.md", cwd=repo)
 
-    def test_builder_unset_sonnet_and_unknown_keep_sonnet_wording(self):
-        for cfg in ({}, {"builder": "sonnet"}, {"builder": "other"}):
+    def test_subagents_agy_command_and_build_model(self):
+        cases = (
+            ({"subagents": "agy", "subagent_models": {"build": "gemini-4-neon-high", "review": "gemini-4-neon-xhigh"}},
+             "agy (agy --dangerously-skip-permissions -p --model gemini-4-neon-high)"),
+            ({"subagents": "agy", "subagent_command": "agy --auto -p", "subagent_models": {"build": "gemini-4-neon-high"}},
+             "agy (agy --auto -p --model gemini-4-neon-high)"),
+            ({"subagents": "agy", "subagent_command": "agy --auto -p"},
+             "agy (agy --auto -p)"),
+            ({"subagents": "agy", "subagent_command": ""},
+             "agy (agy --dangerously-skip-permissions -p)"),
+            ({"subagents": "agy", "subagent_models": {"review": "gemini-4-neon-xhigh"}},
+             "agy (agy --dangerously-skip-permissions -p)"),
+            ({"subagents": "agy", "subagent_models": "bad"},
+             "agy (agy --dangerously-skip-permissions -p)"),
+            ({"subagents": "agy", "subagent_models": {"build": 123}},
+             "agy (agy --dangerously-skip-permissions -p)"),
+        )
+        for cfg, who in cases:
+            repo = self.repo_with_settings(cfg)
+            msg = self.refused(f"{repo}/src/x.py", cwd=repo)
+            self.assertNotIn("sonnet", msg)
+            self.assertEqual(msg, reason("L3", who))
+
+    def test_subagents_unset_claude_unknown_legacy_and_bad_command_keep_sonnet_wording(self):
+        cases = (
+            {},
+            {"subagents": "claude"},
+            {"subagents": "other"},
+            {"builder": "agy"},
+            {"subagents": "agy", "subagent_command": 123},
+            {"subagents": "agy", "subagent_command": ["agy"]},
+            {"subagents": "agy", "subagent_command": None},
+            {"subagents": "agy", "subagent_command": True},
+        )
+        for cfg in cases:
             repo = self.repo_with_settings(cfg)
             self.assertEqual(self.refused(f"{repo}/src/x.py", cwd=repo), reason("L3"))
 
