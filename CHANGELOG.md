@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+`release.py` refuses unless the project orchestrator (L2) has written a go for that PR, and the guards keep the go the L2's to write.
+
+| Change | Where |
+| --- | --- |
+| `release.py <n>` first reads `<git common dir>/loopkit-release-go` (one PR number, whitespace ignored, a leading `#` allowed). A missing, empty or unreadable file, or another number, refuses with exit 1 before anything is merged, pushed or committed (the resume path too): `no go for #<n>: ask the L2`, plus `(the go names #<m>)` for another number. `--dry-run` needs none and prints `go: #<m>` or `go: none`. The file is removed once the tag and the GitHub release exist; a run that stops earlier keeps it. | `scripts/release.py`, `README.md` |
+| The code-edit guard: that one path (realpath, `<git-common-dir>/loopkit-release-go` of the repo it is in) is allowed to an L2's main thread and refused to an L3, main thread and subagents: `loopkit: an L3 session never writes the release go; ask your L2 for 'go #<n>'.` L0, L1 and no level are unchanged; every other path is judged as before. | `hooks/code_edit_guard.py` |
+| The shell guard: at L3, main thread and subagents, a command whose text names `loopkit-release-go` is refused with the same reason unless the whole command is a plain read (`cat`, `ls`, `stat`, `test -e\|-f`, `[ -e\|-f .. ]`, no redirection). L0, L1, L2 and no level are unchanged. It matches the literal name: a name built from variables slips through, and `release.py` still needs the right number. | `hooks/shell_guard.py` |
+
+### Upgrading from <prev>
+
+Nothing to do. A releaser now asks the L2 for the go first.
+
 ## 0.14.49
 
 The guards know a session's level when it runs in the Orca app, where there is no tmux to ask.
