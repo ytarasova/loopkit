@@ -1111,6 +1111,167 @@ def page_test() -> None:
         assert rows.count("<tr>") == 102 and "k099" in rows and "k100" not in rows and "and 1 more" in rows, rows.count("<tr>")
 
 
+def page_check_test() -> None:
+    """Pages 3: check-page.py judges a goal's page: it renders (marks are attributes, JSON parses, scripts parse under node,
+    comments are ignored) and it is as current as the progress file's Now; progress.py reprints its failures after a stamp."""
+    with tempfile.TemporaryDirectory() as tmp:
+        repo, texts, check, tick = goal_fixture(tmp)
+        tick("main")
+        prog, out = f"{repo}/docs/plans/2026-01-01-t-progress.md", f"{repo}/docs/plans/2026-01-01-t-page.html"
+
+        def now(stamp: str) -> None:
+            with open(prog) as f:
+                text = f.read()
+            with open(prog, "w") as f:
+                f.write(re.sub(r"^\*\*Now \([^)]*\)", f"**Now ({stamp} UTC)", text, count=1, flags=re.M))
+
+        def cp(*args: str, path: str = "") -> subprocess.CompletedProcess:
+            env = {**os.environ, "PATH": path} if path else None
+            return subprocess.run([sys.executable, os.path.join(HERE, "check-page.py"), *args], cwd=repo, capture_output=True, text=True, env=env)
+
+        def page(extra: str = "", edit=lambda h: h) -> str:  # a built page with scripts added, written to a file; its path
+            with open(out) as f:
+                built = f.read()
+            path = f"{tmp}/p.html"
+            with open(path, "w") as f:
+                f.write(edit(built).replace("</body>", extra + "</body>"))
+            return path
+
+        has_node = shutil.which("node") is not None
+        now("2026-01-01 08:00")
+        assert run("page.py", "t", "2026-01-01", cwd=repo).returncode == 0
+        # a page built by page.py passes: the default path, the one line "ok"
+        got = cp("t", "2026-01-01")
+        assert got.returncode == 0 and got.stdout == "ok\n", (got.stdout, got.stderr)
+        assert cp("t").stdout == "ok\n"  # no date: the one goal's
+        # a broken data array (a comma removed) fails, naming the script by its number and id
+        good = '<script>var a = 1;</script>\n<script type="application/json" id="data">[{"a":1},{"b":2}]</script>\n'
+        assert cp("t", "--html", page(good)).stdout == "ok\n"
+        got = cp("t", "--html", page(good.replace('},{', '}{')))
+        assert got.returncode == 1 and got.stdout.startswith('page "t" does not render: its script 2 ("data") does not parse: Expecting'), got.stdout
+        assert len(got.stdout.strip().splitlines()) == 1, got.stdout
+        # an importmap is JSON too
+        assert cp("t", "--html", page('<script type="importmap">{"imports": {}}</script>')).stdout == "ok\n"
+        assert 'script 1 ("importmap") does not parse' in cp("t", "--html", page('<script type="importmap">{"imports" {}}</script>')).stdout
+        assert cp("t", "--html", page('<script type="application/json" src="data.json"></script>')).stdout == "ok\n"  # external: nothing inline to parse
+        # a commented-out broken script is not checked
+        assert cp("t", "--html", page("<!-- <script>let x = ;</script>\n<script type=\"application/json\">[1 2]</script> -->")).stdout == "ok\n"
+        # a classic script with a syntax error fails under node; without node it is a note on stderr and the page still passes
+        broken = page("<script>let x = ;</script>")
+        if has_node:
+            got = cp("t", "--html", broken)
+            assert got.returncode == 1 and 'its script 1 ("classic") does not parse: SyntaxError' in got.stdout, got.stdout
+            assert cp("t", "--html", page("<script type=\"text/javascript\">let x = ;</script>")).returncode == 1  # a JavaScript type is classic
+            assert cp("t", "--html", page("<script>let x = 1;</script>")).stdout == "ok\n"
+            # a module is checked as a module
+            assert cp("t", "--html", page("<script type=\"module\">export const a = 1;</script>")).stdout == "ok\n"
+            got = cp("t", "--html", page("<script type=\"module\">import x from ;</script>"))
+            assert got.returncode == 1 and 'script 1 ("module") does not parse' in got.stdout, got.stdout
+        empty = f"{tmp}/empty-path"
+        os.mkdir(empty)
+        os.symlink(shutil.which("git"), f"{empty}/git")  # a PATH with git and no node
+        got = cp("t", "--html", broken, path=empty)
+        assert got.returncode == 0 and got.stdout == "ok\n" and "script 1 not checked (no node)" in got.stderr, (got.stdout, got.stderr)
+        # another type gets a note, not a failure
+        got = cp("t", "--html", page('<script type="text/template">{{</script>'))
+        assert got.returncode == 0 and "script 1 not checked" in got.stderr, got.stderr
+        # script bodies are never touched: comment markers inside a string do not hide a syntax error
+        if has_node:
+            got = cp("t", "--html", page('<script>var s="<!--"; let =; var t="-->";</script>'))
+            assert got.returncode == 1 and 'its script 1 ("classic") does not parse' in got.stdout, got.stdout
+            assert cp("t", "--html", page("<!-- <script>let =;</script> -->")).stdout == "ok\n"
+        # node runs under a cap: 50 scripts are checked (counted by a fake node on PATH), the 51st is a note
+        fake = f"{tmp}/fake"
+        os.mkdir(fake)
+        os.symlink(shutil.which("git"), f"{fake}/git")
+        with open(f"{fake}/node", "w") as f:
+            f.write(f'#!/bin/sh\necho x >> "{tmp}/calls"\n')
+        os.chmod(f"{fake}/node", 0o755)
+        got = cp("t", "--html", page("<script>var a;</script>\n" * 53), path=fake)
+        with open(f"{tmp}/calls") as f:
+            calls = len(f.read().split())
+        assert calls == 50 and got.returncode == 0 and "scripts beyond the first 50 (or 1 MB) not checked" in got.stderr, (calls, got.stderr)
+        assert got.stderr.count("beyond") == 1, got.stderr  # one note, however many scripts are past the cap
+        os.remove(f"{tmp}/calls")
+        got = cp("t", "--html", page("<script>var a;</script>\n" * 50), path=fake)
+        assert "beyond" not in got.stderr, got.stderr
+        # the size cap: a second 600 KB script is past 1 MB in all
+        os.remove(f"{tmp}/calls")
+        got = cp("t", "--html", page(("<script>var a;" + "/*" + "x" * 600000 + "*/</script>\n") * 2), path=fake)
+        with open(f"{tmp}/calls") as f:
+            assert len(f.read().split()) == 1 and "not checked" in got.stderr, got.stderr
+        # a node that does not finish within NODE_TIMEOUT is a failure line, not a hang
+        with open(f"{fake}/node", "w") as f:
+            f.write(f"#!/bin/sh\nexec {shutil.which('sleep')} 20\n")
+        sys.path.insert(0, HERE)
+        spec = importlib.util.spec_from_file_location("check_page", os.path.join(HERE, "check-page.py"))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        assert mod.NODE_TIMEOUT == 10
+        mod.NODE_TIMEOUT = 0.5
+        was = os.environ["PATH"]
+        os.environ["PATH"] = fake
+        try:
+            fails = mod.render("t", '<p data-loopkit="header"></p><p data-loopkit="own"></p><p data-loopkit="children"></p><script id="s">var a;</script>', [])
+        finally:
+            os.environ["PATH"] = was
+        assert fails == ['page "t" does not render: its script 1 ("s") did not finish checking in 0.5 s.'], fails
+        # the As-of search ignores comments, even one holding a ">"
+        stamp = "<!-- a > b: As of 2026-01-01 08:00 UTC -->"
+        got = cp("t", "2026-01-01", "--html", page(stamp, edit=lambda h: h.replace("<dt>As of</dt>", "<dt>Was</dt>")))
+        assert got.returncode == 1 and 'is out of date: it has no "As of' in got.stdout, got.stdout
+        # nor does one inside a script body
+        got = cp("t", "2026-01-01", "--html", page('<script type="text/template">As of 2026-01-01 08:00 UTC</script>', edit=lambda h: h.replace("<dt>As of</dt>", "<dt>Was</dt>")))
+        assert got.returncode == 1 and 'is out of date: it has no "As of' in got.stdout, got.stdout
+        # a missing mark fails; a mark only in text, or only in a comment, is not a mark
+        for mark in ("header", "own", "children"):
+            want = f'page "t" does not render: it has no data-loopkit="{mark}" element.'
+            gone = cp("t", "--html", page(edit=lambda h: h.replace(f'data-loopkit="{mark}"', 'class="x"')))
+            assert gone.returncode == 1 and gone.stdout.strip() == want, (mark, gone.stdout)
+            text = cp("t", "--html", page(f'<p>data-loopkit="{mark}"</p>', edit=lambda h: h.replace(f'data-loopkit="{mark}"', 'class="x"')))
+            assert text.stdout.strip() == want, (mark, text.stdout)
+            note = cp("t", "--html", page(f'<!-- <p data-loopkit="{mark}"></p> -->', edit=lambda h: h.replace(f'data-loopkit="{mark}"', 'class="x"')))
+            assert note.stdout.strip() == want, (mark, note.stdout)
+        # --html names a file even when it is "-": no such file fails, one that is there is read
+        got = cp("t", "--html", "-")
+        assert got.returncode == 1 and got.stdout.strip() == 'page "t" has no HTML at -.', got.stdout
+        shutil.copy(page(), f"{repo}/-")
+        assert cp("t", "--html", "-").stdout == "ok\n"
+        os.remove(f"{repo}/-")
+        # a missing, an empty and a blank file fail
+        gone = f"{tmp}/gone.html"
+        assert cp("t", "--html", gone).stdout.strip() == f'page "t" has no HTML at {gone}.'
+        assert cp("t", "2026-01-01", "--html", gone).returncode == 1
+        for body in ("", " \n\t\n"):
+            with open(f"{tmp}/e.html", "w") as f:
+                f.write(body)
+            got = cp("t", "--html", f"{tmp}/e.html")
+            assert got.returncode == 1 and got.stdout.strip() == 'page "t" has an empty HTML.', got.stdout
+        # a page older than the progress file's Now fails, naming both stamps; a rebuilt page passes
+        now("2026-01-01 09:30")
+        want = 'page "t" is out of date: as of 2026-01-01 08:00, the progress file at 2026-01-01 09:30; rebuild it with page.py t.'
+        got = cp("t", "2026-01-01")
+        assert got.returncode == 1 and got.stdout.strip() == want, got.stdout
+        assert cp("t", "--html", out).stdout.strip() == want  # --html with a slug: the same currency check
+        assert cp("--html", out).stdout == "ok\n"  # --html with no slug: the render check only
+        assert run("page.py", "t", "2026-01-01", cwd=repo).returncode == 0
+        assert cp("t", "2026-01-01").stdout == "ok\n"
+        # a page newer than the Now is fine
+        now("2026-01-01 07:00")
+        assert cp("t", "2026-01-01").stdout == "ok\n"
+        # no slug and no --html is a usage error, and the help says the shape
+        assert cp().returncode != 0 and "--html" in cp("--help").stdout
+        # progress.py reprints the failure after a stamp when the goal's page is stale, and says nothing of pages when there is none
+        now("2026-01-01 08:00")
+        assert run("page.py", "t", "2026-01-01", cwd=repo).returncode == 0
+        stamped = run("progress.py", "t", "2026-01-01", "now", "still going", cwd=repo)
+        assert stamped.returncode == 0 and "is out of date: as of 2026-01-01 08:00, the progress file at " in stamped.stdout, stamped.stdout
+        lines = stamped.stdout.splitlines()
+        assert lines.index(next(l for l in lines if l.startswith("check-goal:"))) < lines.index(next(l for l in lines if "is out of date" in l)), lines
+        os.remove(out)
+        assert 'page "t"' not in run("progress.py", "t", "2026-01-01", "now", "again", cwd=repo).stdout
+
+
 def person_words_test() -> None:
     """The kit's skills never name its people; a commit author that is no person (a spike's `fixture`, a bot) is not one."""
     assert person_words("Jane Doe\nfixture\ndependabot[bot]\nA. Smith\n") == {"Jane", "Doe", "Smith"}, person_words("Jane Doe\nfixture\ndependabot[bot]\nA. Smith\n")
@@ -2251,7 +2412,7 @@ def main() -> None:
     land_stack_test()
     for t in (copy_without_plugin_test, ladder_goal_test,ladder_lands_test, ladder_landed_test, closed_test, runs_test, opus_build_test, issue_test, file_edit_test,
               goal_size_test, goal_warn_test, runner_plumbing_test, closed_markdown_test, test_run_anchor_test, opus_whole_line_test, issue_github_test,
-              template_rules_test, parse_and_warning_test, estimates_test, plan_total_test, shipping_test, gate_test, levels_test, new_goal_levels_test, reports_test, close_test, page_test, person_words_test):
+              template_rules_test, parse_and_warning_test, estimates_test, plan_total_test, shipping_test, gate_test, levels_test, new_goal_levels_test, reports_test, close_test, page_test, page_check_test, person_words_test):
         t()
     print("goal kit ok")
 
