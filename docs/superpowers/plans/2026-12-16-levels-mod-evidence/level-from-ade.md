@@ -58,8 +58,8 @@ because the file the name pointed at did not exist; the tests now create it, and
 
 ## Replay of the last 24 h of real Bash commands at L3
 
-31,890 commands in the last 24 h (30,354 unique) through `shell_guard.judge` with `LOOPKIT_LEVEL=L3`. 3,138 refused:
-3,051 shell writes, 68 pattern kills and 19 force-pushes. One false refusal found, and fixed in this PR:
+32,329 commands in the last 24 h (30,780 unique) through `shell_guard.judge` with `LOOPKIT_LEVEL=L3`. 3,150 refused:
+3,063 shell writes, 68 pattern kills and 19 force-pushes (the numbers grow as the transcripts do). One false refusal found, and fixed in this PR:
 `cmd 2>/dev/null|head` (a device redirect glued to a pipe), 3 commands. Every other write refusal holds a real
 redirect to a file, `tee`, `sed -i` or a script writing a file; none is a commit message, a `gh`, `ade send`, `heavy`
 or `timeout` command with no write in it. Refused shapes, synthetic: `cmd > <file>`, `cmd >> <file>`,
