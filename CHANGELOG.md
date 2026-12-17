@@ -1,16 +1,16 @@
 # Changelog
 
-## Unreleased
+## 0.14.21
 
-The close check (levels piece P3). It holds goals on the release's Kit or later; a goal on an earlier Kit prints exactly what it printed before.
+The close check (levels piece P3). It holds goals on `Kit: 0.14.21` or later; a goal on an earlier Kit prints exactly what it printed before.
 
 | Change | Where |
 | --- | --- |
 | `check-goal.py` fails a ticked `Plan N step M` whose line names no merge (`merged: #<n>`, or `merged: none: <reason>` for a step that merged nothing), a `merged: none:` with an empty reason, and a `merged: #<n>` with no `live merged: #<n>` or no `signal merged: #<n>` line in `## Reports` (text or `none: <reason>`; an empty reason fails). The `Live:` and `Signal reading:` evidence checks of 0.14.5 are unchanged. New gate `CLOSE` in `check-pr.py`. | `check-goal.py`, `check-pr.py`, `test_goal_kit.py`, orchestrate and supervise SKILL.md |
 
-### Upgrading from 0.14.16
+### Upgrading from 0.14.20
 
-Copy `skills/write-goal/scripts/check-goal.py` and `check-pr.py` (the `CLOSE` gate). A goal moves onto the close check when its master plan's `Kit:` line is raised to this release; each ticked step then needs `merged: #<n>` (or `merged: none: <reason>`), and each merge a `progress.py report live` and `report signal` line.
+Copy `skills/write-goal/scripts/check-goal.py` and `check-pr.py` (the `CLOSE` gate). A goal moves onto the close check when its master plan's `Kit:` line is raised to `0.14.21`; each ticked step then needs `merged: #<n>` (or `merged: none: <reason>`), and each merge a `progress.py report live` and `report signal` line.
 
 ## 0.14.20
 

@@ -143,7 +143,7 @@ LADDER = (0, 14, 5)  # the kit that made each step land as the smallest unit mai
 SIZING = (0, 14, 6)  # the kit that sized each step (1h or less, 4h at most), each plan (16h at most), and shipped each as it finished
 LEVELS = (0, 14, 10)  # the kit that made a master plan name its level and parent
 REPORTS = (0, 14, 15)  # the kit that added report lines
-CLOSE = (0, 14, 99)  # placeholder: set to the release number at merge
+CLOSE = (0, 14, 21)  # the kit that added the close check
 NEED = {"ui": "the flow in screenshots (two or more: where the person lands, through to the outcome)", "service": "a curl request and its response", "cli": 'a "$ <command>" run and its output'}
 
 

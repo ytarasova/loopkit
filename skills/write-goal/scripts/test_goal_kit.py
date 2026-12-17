@@ -1970,7 +1970,7 @@ def main() -> None:
         assert check().strip().endswith("ok"), check()
         assert "never approved" not in check(progress=unapproved.replace("- [ ] Plan 1 step 1", "- [x] Plan 1 step 1"))  # the run does not wait
         p = unapproved.replace("## Waiting on", 'Approved by Sam 2026-01-01 08:00 UTC: "yes, run it"\n\n## Waiting on', 1)
-        ticked = p.replace("- [ ] Plan 1 step 1: filled", "- [X] Plan 1 step 1: filled, landed: main (docs/plans/2026-01-01-t-evidence/1.1.md)")
+        ticked = p.replace("- [ ] Plan 1 step 1: filled", "- [X] Plan 1 step 1: filled, landed: main, merged: none: nothing merges in this fixture (docs/plans/2026-01-01-t-evidence/1.1.md)")
         assert "evidence file does not exist" in check(progress=ticked)
         with open(f"{ev}/1.1.md", "w") as f:
             f.write(good.split("\n## Release notes")[0].replace("## Review", "## Other"))
