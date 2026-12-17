@@ -484,7 +484,7 @@ def check(goal: str, master: str, prog: str, cfg: dict, evidence: str = "") -> t
                 if all(m.lower() == "x" for m, p in steps if p == n) and any(p == n for _, p in steps):
                     continue  # finished: needs no ETA (one is allowed)
                 found = re.search(rf"^- Plan {n} ETA:[ \t]+(\d{{4}}-\d\d-\d\d \d\d:\d\d) ([A-Za-z+-][\w+:-]{{0,9}})(?![\w+:-])", left, re.M)
-                k = sum(line.count("ETA:") for line in re.findall(rf"^- Plan {n} ETA:.*$", left, re.M))  # ETAs on this plan's lines
+                k = sum(len(re.findall(stamp, line)) for line in re.findall(rf"^- Plan {n} ETA:.*$", left, re.M))  # valid stamps, as on the Tracking line
                 if k > 1:
                     fails.append(f"Plan {n} has {k} ETA lines under ## What is left: keep one.")
                 if found:
