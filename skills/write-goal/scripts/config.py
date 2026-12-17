@@ -7,7 +7,7 @@ import re
 import subprocess
 import sys
 
-KIT = "0.14.4"  # this kit's version; new-goal.py writes it into each master plan, and check-goal holds the goal to it
+KIT = "0.14.5"  # this kit's version; new-goal.py writes it into each master plan, and check-goal holds the goal to it
 SKILL = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FILE = ".claude/loopkit.json"
 DEFAULTS = {
@@ -58,6 +58,13 @@ def load() -> dict:
         bad.append("lessons must be a path")
     elif os.path.isabs(cfg["lessons"]) or ".." in cfg["lessons"].replace("\\", "/").split("/"):
         bad.append(f'lessons is {cfg["lessons"]!r}; give a path inside the repo, relative to its top')
+    tr = cfg.get("tracker")  # optional: a repo with no "tracker" key has no tracker, and its goals carry no Issue line
+    if tr is not None:
+        ok = (isinstance(tr, dict) and not set(tr) - {"parents", "week_label", "handoff", "maintenance_track", "maintenance_parent"}
+              and isinstance(tr.get("parents", {}), dict) and all(isinstance(k, str) and isinstance(v, str) for k, v in tr.get("parents", {}).items())
+              and all(isinstance(tr.get(k, ""), str) for k in ("week_label", "handoff", "maintenance_track", "maintenance_parent")))
+        if not ok:
+            bad.append('tracker must be {"parents": {"<kind>": "<issue id>"}, "week_label": "<label>", "handoff": "<how a tracker write is made>", "maintenance_track": "<track>", "maintenance_parent": "<parent issue>"}')
     if not isinstance(cfg["goal_rules"], dict):
         bad.append('goal_rules must be {"text": "rule"}')
     try:

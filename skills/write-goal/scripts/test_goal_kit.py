@@ -31,6 +31,8 @@ def fill(m: re.Match) -> str:
         return "2h 30m"
     if "Opus 5.5 or Fable 5.2" in hint:
         return "Opus 5.5"
+    if "parent issue" in hint:
+        return "ABC-57: Parent issue"
     if "haiku, sonnet or opus" in hint:
         return "sonnet, a specified function"
     if "gates that must hold" in hint:
@@ -436,7 +438,8 @@ def templates_test() -> None:
     with open(f"{TEMPLATES}/brief.md") as f:
         brief = f.read()
     for needle in ("Tracking: <link> ETA:", "date +%Z", "running stack", "test-runner output", "Granted, in the owner's words",
-                   "gh pr merge --squash --admin", "never to another", "--ready", "first argument"):
+                   "gh pr merge --squash --admin", "never to another", "--ready", "first argument",
+                   "`/goal <the goal text>`", "sub-issues", "tracker.maintenance_parent"):
         assert needle in brief, needle
     with open(f"{TEMPLATES}/report.md") as f:
         report = f.read()
@@ -447,6 +450,527 @@ def templates_test() -> None:
     for name in os.listdir(TEMPLATES):
         with open(f"{TEMPLATES}/{name}") as f:
             assert "\N{EM DASH}" not in f.read(), name
+
+
+LADDER_KIT = "0.14.5"
+OWNER_READ = "- Owner read, by a fresh sonnet context: nothing the owner would object to\n"
+LIVE_LINES = "\n## Live\n\nLive: abc1234\nSignal reading: 99.9% over 1 h\n"
+GOOD = (
+    "## Assurance\n\n```\n$ make tests\n12 passed\n$ make lint\n0 errors\n```\n\n"
+    "## Evidence\n\n### UC1 An admin exports a report and gets a CSV\n\n```\n$ curl -s /export\n200 a,b\n```\n\n"
+    "## Signal\n\n- Success: exports.ok above 99% for 1 h\n- Failure: exports.error above 1% in 10 min\n\n"
+    "## Review\n\n- Simplify: 2 lines removed\n- Self-review, by a fresh opus context: clean\n- Security review: no input, auth or data exposure change; clean\n- Constitution: cross-checked, clean\n"
+    "\n## Release notes\n\nAdmins can export any report as a CSV from the Reports page and open it in a spreadsheet.\n"
+    "\n## User guide\n\n`docs/guide/reports.md`, new section \"Export a report\".\n"
+)
+
+
+def goal_fixture(tmp: str, **settings):
+    """A throwaway adopted repo with a filled goal on kit 0.14.5: (repo, texts, check, tick), where check(**changed)
+    writes the three files and returns check-goal's output, and tick(landed, evidence) ticks step 1 with its file."""
+    repo = f"{tmp}/r"
+    subprocess.run(["git", "init", "-q", repo], check=True)
+    os.makedirs(f"{repo}/.claude/loopkit")
+    with open(f"{repo}/.claude/loopkit.json", "w") as f:
+        json.dump({"owner": "Sam", "runner": "make", "bypass": ["npx"], "assurance": ["tests", "lint"], **settings}, f)
+    with open(f"{TEMPLATES}/goal-pr.md") as f:
+        adopted = re.sub(r"\{\{PROJECT:[^}]*\}\}", "`make test`", f.read())
+    with open(f"{repo}/.claude/loopkit/goal.md", "w") as f:
+        f.write(adopted)
+    made = run("new-goal.py", "--slug", "t", "--title", "T", "--date", "2026-01-01", cwd=repo)
+    assert made.returncode == 0, made.stderr
+    base, texts = f"{repo}/docs/plans/2026-01-01-t", {}
+    for kind in ("goal", "master", "progress"):
+        with open(f"{base}-{kind}.md") as f:
+            texts[kind] = re.sub(r"\{\{FILL:([^}]*)\}\}", fill, f.read())
+    texts["master"] = re.sub(r"Kit: [\d.]+\.", f"Kit: {LADDER_KIT}.", texts["master"], count=1)
+
+    def check(**changed: str) -> str:
+        for kind, body in {**texts, **changed}.items():
+            with open(f"{base}-{kind}.md", "w") as f:
+                f.write(body)
+        return run("check-goal.py", "t", cwd=repo).stdout
+
+    def tick(landed: str, evidence: str = GOOD.split("\n## Release notes")[0] + OWNER_READ + LIVE_LINES, ruling: str = "", **changed: str) -> str:
+        os.makedirs(f"{base}-evidence", exist_ok=True)
+        with open(f"{base}-evidence/1.1.md", "w") as f:
+            f.write(evidence)
+        line = f"- [X] Plan 1 step 1: filled{', landed: ' + landed if landed else ''} (docs/plans/2026-01-01-t-evidence/1.1.md)"
+        prog = texts["progress"].replace("- [ ] Plan 1 step 1: filled", line)
+        return check(progress=prog.replace("- None yet.", ruling) if ruling else prog, **changed)
+
+    return repo, texts, check, tick
+
+
+def ladder_goal_test() -> None:
+    """C1: a goal on kit 0.14.5 carries the delivery ladder; one before it may carry the old "stacked PRs" instead."""
+    with tempfile.TemporaryDirectory() as tmp:
+        repo, texts, check, tick = goal_fixture(tmp)
+        goal = texts["goal"]
+        assert check().strip().endswith("ok"), check()
+        assert "ladder" in goal.lower() and "smallest unit main can hold" in goal, goal
+        bare = re.sub("ladder", "path", goal, flags=re.I)
+        assert "each step lands as the smallest unit main can hold" in check(goal=bare), check(goal=bare)
+        stacked = re.sub("ladder", "stacked PRs", goal, flags=re.I)
+        assert "each step lands as the smallest unit main can hold" in check(goal=stacked)  # 0.14.5 wants the ladder
+        old = re.sub(r"Kit: [\d.]+\.", "Kit: 0.14.4.", texts["master"], count=1)
+        assert "smallest unit" not in check(goal=stacked, master=old), check(goal=stacked, master=old)  # either needle
+        assert "smallest unit" not in check(goal=goal, master=old)
+        assert "smallest unit" in check(goal=bare, master=old)  # neither needle
+
+
+def ladder_lands_test() -> None:
+    """C2: each step of a master plan on kit 0.14.5 says where it lands, and a set or plan PR says why."""
+    with tempfile.TemporaryDirectory() as tmp:
+        repo, texts, check, tick = goal_fixture(tmp)
+        m = texts["master"]
+        assert "Lands: main." in m, m
+        assert "has no landing" not in check()
+        assert "has no landing" in check(master=m.replace("Lands: main.", ""))
+        for ok in ("Lands: set shared-schema: the migration and its caller ship together.", "Lands: plan PR: one reviewer reads it whole."):
+            assert "landing" not in check(master=m.replace("Lands: main.", ok)), ok
+        for bad in ("Lands: set shared-schema.", "Lands: set shared-schema:", "Lands: plan PR", "Lands: plan PR:"):
+            out = check(master=m.replace("Lands: main.", bad))
+            assert "landing has no reason" in out and "has no landing" not in out, (bad, out)
+        for bad in ("Lands: somewhere.", "Lands: set : why.", "Lands: stack: why."):
+            assert "has no landing" in check(master=m.replace("Lands: main.", bad)), bad
+        wrapped = m.replace("Proves UC1. Model:", "Proves UC1.\n   Lands: main.\n   Model:").replace(" Lands: main.", "", 1)
+        assert "landing" not in check(master=wrapped), check(master=wrapped)  # a step may wrap
+        old = re.sub(r"Kit: [\d.]+\.", "Kit: 0.14.4.", m, count=1)
+        assert "landing" not in check(master=old.replace("Lands: main.", "")), "a goal before 0.14.5 is not held to it"
+
+
+def ladder_landed_test() -> None:
+    """C3: a ticked step names the rung it landed on; it never lands higher than planned, and lower only by a ruling."""
+    with tempfile.TemporaryDirectory() as tmp:
+        repo, texts, check, tick = goal_fixture(tmp)
+        m = texts["master"]
+        ruled = lambda text, landed, master: tick(landed, master=master, ruling=text)
+        assert tick("main").strip().endswith("ok"), tick("main")
+        assert "names no landed rung" in tick(""), tick("")
+        for bad in ("elsewhere", "set", "stack"):
+            assert "names no landed rung" in tick(bad), bad
+        for good_ in ("main", "set shared-schema", "plan PR"):
+            assert "names no landed rung" not in tick(good_), good_
+        planned_set = m.replace("Lands: main.", "Lands: set s1: one migration.")
+        up = tick("main", master=planned_set)
+        assert "up the ladder" in up and "Plan 1 step 1" in up, up
+        assert "up the ladder" in ruled("- Ruling: Plan 1 step 1 lands on main; it stands alone; none.", "main", planned_set)  # a ruling moves down only
+        planned_plan = m.replace("Lands: main.", "Lands: plan PR: one reviewer reads it whole.")
+        assert "up the ladder" in tick("set s1", master=planned_plan)
+        assert "up the ladder" not in tick("set s1", master=planned_set) and "differs from the plan" not in tick("set s1", master=planned_set)
+        assert "differs from the plan" not in tick("plan PR", master=planned_plan)
+        down = tick("set s1")
+        assert "landed on set s1 but the plan says main" in down and "Ruling:" in down, down
+        assert "up the ladder" not in down
+        assert "differs from the plan" not in ruled("- Ruling: Plan 1 step 1 landed in set s1; the PR conflicted; none.", "set s1", m)
+        assert "differs from the plan" in ruled("- Ruling: Plan 1 step 10 landed in set s1; x; none.", "set s1", m)  # another step's
+        assert "differs from the plan" in ruled("- Ruling: it landed in set s1; x; none.", "set s1", m)  # names no step
+        assert "differs from the plan" in ruled("- Plan 1 step 1 landed in set s1.", "set s1", m)  # not a ruling line
+        assert "differs from the plan" not in ruled("- Ruling: Plan 1 step 1 landed in plan PR; x; none.", "plan PR", m)
+        old = re.sub(r"Kit: [\d.]+\.", "Kit: 0.14.4.", m, count=1)
+        for landed in ("", "main", "plan PR"):
+            out = tick(landed, master=old.replace("Lands: main.", "Lands: set s1: x."))
+            assert "landed" not in out and "ladder" not in out, (landed, out)
+
+
+def closed_test() -> None:
+    """C4: check-pr --closed wants the deployed sha and the signal's reading; check-goal asks it of every ticked step."""
+    cpr = importlib.import_module("check-pr")
+    with tempfile.TemporaryDirectory() as tmp:
+        subprocess.run(["git", "init", "-q", tmp], check=True)
+        os.makedirs(f"{tmp}/.claude")
+        with open(f"{tmp}/.claude/loopkit.json", "w") as f:
+            json.dump({"assurance": ["tests", "lint"]}, f)
+
+        def shut(extra: str, body: str = GOOD) -> str:
+            with open(f"{tmp}/e.md", "w") as f:
+                f.write(body + extra)
+            return run("check-pr.py", f"{tmp}/e.md", "--closed", cwd=tmp).stdout
+        assert shut("\nLive: abc1234\nSignal reading: 99.9% over 1 h\n").strip() == "ok"
+        assert "Live:" not in shut("\nLive: abc1234\nSignal reading: 0 5xx within 15 min\n")
+        with open(f"{tmp}/e.md", "w") as f:
+            f.write(GOOD)
+        assert run("check-pr.py", f"{tmp}/e.md", cwd=tmp).stdout.strip() == "ok"  # only a closed step needs them
+        assert 'no "Live: <sha>" line' in shut("\nSignal reading: 99.9% over 1 h\n")
+        assert 'no "Signal reading: <reading>" line' in shut("\nLive: abc1234\n")
+        for sha in ("abc123", "abcdefg", "a" * 41, "HEAD", ""):
+            assert 'no "Live: <sha>" line' in shut(f"\nLive: {sha}\nSignal reading: 99.9% over 1 h\n"), sha
+        for sha in ("abc1234", "a" * 40, "0123456789abcdef0123", "ABC1234"):
+            assert 'no "Live: <sha>"' not in shut(f"\nLive: {sha}\nSignal reading: 99.9% over 1 h\n"), sha
+        assert "holds no number" in shut("\nLive: abc1234\nSignal reading: looked fine\n")
+        assert "holds no number" not in shut("\nLive: abc1234\nSignal reading: 0 errors\n")
+        na = shut("\nLive: abc1234\nSignal reading: not-applicable: a docs change, nothing deploys\n")
+        assert na.splitlines() == ["note: Signal reading not-applicable: a docs change, nothing deploys", "ok"], na
+        for empty in ("not-applicable", "not-applicable:", "not-applicable: "):
+            out = shut(f"\nLive: abc1234\nSignal reading: {empty}\n")
+            assert "not-applicable with no reason" in out, (empty, out)
+        hidden = shut("\n<!--\nLive: abc1234\nSignal reading: 1 ok\n-->\n")
+        assert 'no "Live: <sha>" line' in hidden and 'no "Signal reading' in hidden, hidden  # GitHub hides a comment
+        # check-goal asks it of every ticked step, from kit 0.14.5
+        os.makedirs(f"{tmp}/g")
+        repo, texts, check, tick = goal_fixture(f"{tmp}/g")
+        plain = GOOD.split("\n## Release notes")[0] + OWNER_READ
+        out = tick("main", evidence=plain)
+        assert "1.1.md: not closed: no \"Live: <sha>\" line" in out and "1.1.md: not closed: no \"Signal reading" in out, out
+        assert tick("main").strip().endswith("ok"), tick("main")
+        out = tick("main", evidence=plain + "\n## Live\n\nLive: abc1234\nSignal reading: not-applicable: no deploy\n")
+        assert re.search(r"^warn: \S*1\.1\.md: Signal reading not-applicable: no deploy$", out, re.M), out
+        old = re.sub(r"Kit: [\d.]+\.", "Kit: 0.14.4.", texts["master"], count=1)
+        assert "not closed" not in tick("", evidence=plain, master=old), "a goal before 0.14.5 is not held to it"
+
+
+def runs_test() -> None:
+    """C5 to C7: what counts as a test run, and what counts as a screenshot."""
+    cpr = importlib.import_module("check-pr")
+    fence = lambda *lines: "```\n" + "\n".join(lines) + "\n```"
+    # C5: a runner chained with anything else is a live run; only a line of runners alone is a test run
+    for chained in ("make test && curl -s /export", "pytest; ./bin/export --report 7",
+                    "make test || ./bin/x", "npm test && ./bin/x | head"):
+        assert not cpr.test_run(fence(f"$ {chained}", "200 a,b", "12 passed")), chained
+    for alone in ("make test", "pytest -q tests/", "make test && npm test", "pytest; go test ./...", "npm run test:ci | pytest",
+                  "pytest -q | tee out.log", "cd web && npm test"):
+        assert cpr.test_run(fence(f"$ {alone}", "12 passed")), alone
+    # the chained line is proof of a live run, and the fence is no test-runner output for the failure
+    for kind in ("service", "cli", ""):
+        text = "## Evidence\n\n### UC1 x\n\n" + fence("$ make test && curl -s /export", "12 passed", "200 a,b") + "\n"
+        said = cpr.problems(GOOD.replace(GOOD[GOOD.index("## Evidence"):GOOD.index("## Signal")], text + "\n"), [], {}, ["tests", "lint"],
+                            {"UC1": kind} if kind else {})
+        assert not [x for x in said if "test-runner" in x], (kind, said)
+        if kind in ("service", "cli", ""):
+            assert not [x for x in said if "UC1" in x], (kind, said)
+    only = GOOD.replace("$ curl -s /export\n200 a,b", "$ make test\n12 passed")
+    assert any("only by test-runner output" in x for x in cpr.problems(only, [], {}, ["tests", "lint"], {"UC1": "service"}))
+    # C6: a block with no "$ " line is a test run when its first line is a runner, whatever it prints after
+    for block in (("pytest -q", "3 passed"), ("pytest -q", ".......                  [100%]"), ("npm test", "> app@1 test", "All suites green"),
+                  ("", "make test", "ok"), ("go test ./...", "ok  \texport\t0.3s")):
+        assert cpr.test_run(fence(*block)), block
+    for block in (("curl -s /export", "200 a,b"), ("GET /export", "200 a,b"), ("curl -s /export", "pytest"), ("make test && curl -s /export", "200"),
+                  ("make test-db-seed", "seeded 3 reports"), ("wrote report-7.csv",)):
+        assert not cpr.test_run(fence(*block)), block
+    unprefixed = GOOD.replace("$ curl -s /export\n200 a,b", "pytest -q\n.......   [100%]")
+    assert any("only by test-runner output" in x for x in cpr.problems(unprefixed, [], {}, ["tests", "lint"], {"UC1": "cli"}))
+    # C7: a link or a bare https URL ending in an image extension is a screenshot, counted once
+    shots = lambda t: len(cpr.images(t))
+    assert shots("[landing](https://x.y/1.png) and [done](https://x.y/2.jpg)") == 2
+    assert shots("see https://x.y/1.png, then https://x.y/2.jpeg.") == 2
+    assert shots("https://github.com/o/r/blob/evidence/s/a.png?raw=true\nhttps://x.y/b.webp#top\nhttps://x.y/c.GIF") == 3
+    assert shots("![a](https://x.y/1.png)") == 1 and shots('<img src="https://x.y/1.png" alt="a">') == 1
+    assert shots("![a](https://x.y/1.png) [b](https://x.y/2.png)") == 2
+    assert shots("[a](./1.png) [b](/tmp/2.png) [c](http://x.y/3.png) [d](https://x.y/page) https://x.y/a.png.txt https://x.y/png") == 0
+    assert shots("`https://x.y/1.png`\n```\nhttps://x.y/2.png\n```") == 0
+    flow = "[lands](https://x.y/1.png)\n[done](https://x.y/2.png)"
+    ui = GOOD.replace("```\n$ curl -s /export\n200 a,b\n```", flow)
+    assert not [x for x in cpr.problems(ui, [], {}, ["tests", "lint"], {"UC1": "ui"}) if "not proven" in x]
+    one = GOOD.replace("```\n$ curl -s /export\n200 a,b\n```", "![lands](https://x.y/1.png)")
+    assert any("not proven" in x for x in cpr.problems(one, [], {}, ["tests", "lint"], {"UC1": "ui"}))  # one image is not a flow
+
+
+def opus_build_test() -> None:
+    """C8, main's rule (src/core/plan.ts): a step on opus or fable is a build step unless its title starts with design, review,
+    diagnose or orchestrate and carries no second, build verb; the cases are main's test/core/plan.test.ts."""
+    with tempfile.TemporaryDirectory() as tmp:
+        repo, texts, check, tick = goal_fixture(tmp)
+        m, said = texts["master"], "no design, review, diagnosis or orchestration"
+        whole = lambda text, master=m: check(master=master.replace("filled Proves UC1. Model: sonnet, a specified function.", text))
+        for fine in ("Build it. Model: sonnet.", "Rename. Model: haiku.", "Design the data model. Model: opus.", "Fresh-context review of the diff. Model: opus.",
+                     "Diagnose the failed gate. Model: fable.", "Built earlier. Built on: opus (before the rule).",
+                     "Fresh-context review of the branch. Model: opus.", "Design the hook API. Model: opus.", "Whole-tree review. Model: fable.",
+                     "Diagnosis of the red gate. Model: opus.", "Review of the diff. Model: opus.", "Diagnose the failing build. Model: opus.",
+                     "Design the build pipeline. Model: opus.", "Review the fix. Model: opus.", "Design the port for pages. Model: opus.",
+                     "Orchestrate the lead. Model: opus.", "Security review of the login. Model: opus.", "UX review. Model: fable.",
+                     "Final review. Model: opus."):
+            assert said not in whole(fine), fine
+        for built in ("Core: the parser. Model: opus.", "Adapter and CLI,\n   wired in. Model: opus.", "Docs. Model: fable.",
+                      "Implement the review module per the design doc. Model: opus.", "Build it. Model: **opus**.", "Build it. Model: `opus`.",
+                      "Build it. Model: claude-opus-5-5.", "Build it. Model: claude-fable-5-2.", "Build it. Model: Opus 5.5.",
+                      "Review fixes: build the adapter. Model: opus.", "Design and implement the hook. Model: opus.",
+                      "Review and port the check. Model: opus.", "Design and build the adapter. Model: opus.", "Review, then fix the findings. Model: opus.",
+                      "Design; implement it. Model: opus.", "Design; build the adapter. Model: opus.", "Review, then port the check. Model: opus."):
+            assert said in whole(built), built
+        # every input of main's test/core/plan.test.ts (48bc006, "plan --check reads the whole step"), with main's count of findings;
+        # a step's text goes after "1. ", later steps and bold lines are on their own lines
+        for steps, want in (
+                ("Core: the parser. Model: sonnet.\n2. Adapter and CLI,\n   wired in. Model: opus.\n3a. Docs. Model: fable.", 2),
+                ("Build it.\n**Model:** opus", 1),
+                ("Design and implement the hook. Model: opus.\n2. Review and port the check. Model: opus.\n3. Review of the diff. Model: opus.", 2),
+                ("Review: build the adapter. Model: opus.", 1),
+                ("Review of the diff. Then implement the fixes. Model: opus.", 1),
+                ("Review and approve the PR. Model: opus.\n2. Review the diff, then sign off. Model: opus.", 0),
+                ("Diagnose and report the flake. Model: opus.", 0),
+                ("Build X. Model: sonnet.\n**Gates:**\n2. Build Y. Model: opus.", 0),
+                ("Build X.\n**Model: opus**\n**Gates:**", 1),
+                ("Build X.\n**Model: opus**", 1),
+                ("Build X. Model: sonnet.\n**Note**\n2. Build Y. Model: opus.", 0),
+                ("Review the parser. Then fix it. Model: opus.", 1),
+                ("Review the parser: then fix it. Model: opus.", 1),
+                ("Review the diff. Fix the findings. Model: opus.", 1),  # each separator alone: period, comma, then
+                ("Review the diff, fix the findings. Model: opus.", 1),
+                ("Review the diff then fix the findings. Model: opus.", 1),
+                ("Review the diff. model: opus. Then fix it.", 0),  # the model line is found without regard to case
+                ("Build X.\n**model: opus**\n**Gates:**", 1)):
+            got = sum(said in ln for ln in whole(steps).splitlines())
+            assert got == want, (steps, got, want)
+        old = re.sub(r"Kit: [\d.]+\.", "Kit: 0.14.4.", m, count=1)
+        assert said not in whole("Build it. Model: opus.", old), "before 0.14.5"
+        assert said not in check(), check()
+
+
+def issue_test() -> None:
+    """C9: in a repo with a tracker, a master plan on kit 0.14.5 names the parent issue the goal tracks, with its title;
+    a repo with no tracker has no Issue line. And the tracker's settings."""
+    with tempfile.TemporaryDirectory() as tmp:
+        os.makedirs(f"{tmp}/none")
+        repo, texts, check, tick = goal_fixture(f"{tmp}/none")
+        said = 'no "Issue: ABC-12: <title>" line'
+        assert "Issue:" not in texts["master"] and said not in check() and check().strip().endswith("ok"), check()  # no tracker
+        os.makedirs(f"{tmp}/with")
+        repo, texts, check, tick = goal_fixture(f"{tmp}/with", tracker={})
+        m = texts["master"]
+        line = re.search(r"^Issue: [^\n]*$", m, re.M)
+        assert line and re.match(r"Issue: [A-Z]+-\d+\b", line.group(0)), m[:400]
+        assert said not in check() and "without its title" not in check() and check().strip().endswith("ok"), check()
+        assert said in check(master=m.replace(line.group(0), ""))
+        out = check(master=m.replace(line.group(0), "Issue: ABC-12: Queue parser"))  # the documented form passes C9 and the title rule
+        assert said not in out and "without its title" not in out, out
+        for doc in (f"{TEMPLATES}/master.md", f"{HERE}/../SKILL.md"):
+            with open(doc) as f:
+                assert "ABC-12: <title>" in f.read(), doc
+        for bad in ("Issue: the parent", "Issue: ABC-57", "Issue: ABC-57:", "Issue: abc-57 Parent", "Issue: A-57 Parent", "Issue:ABC-57 Parent"):
+            assert said in check(master=m.replace(line.group(0), bad)), bad
+        for good_ in ('Issue: ABC-57 "Security work"', "Issue: ABC-57: Security work", "Issue: ABC-57 (Security work)", "Issue: K8S2-5 Upgrade"):
+            out = check(master=m.replace(line.group(0), good_))
+            assert said not in out, (good_, out)
+        old = re.sub(r"Kit: [\d.]+\.", "Kit: 0.14.4.", m, count=1)
+        assert said not in check(master=old.replace(line.group(0), "")), "before 0.14.5"
+    # the settings: a tracker's parents by kind, its week label and its hand-off, merged over the defaults
+    with tempfile.TemporaryDirectory() as tmp:
+        subprocess.run(["git", "init", "-q", tmp], check=True)
+        os.makedirs(f"{tmp}/.claude")
+        cfg = lambda text: (open(f"{tmp}/.claude/loopkit.json", "w").write(text), run("check-goal.py", "t", cwd=tmp))[1]
+        assert "tracker must be" in cfg('{"tracker": "ABC"}').stdout + cfg('{"tracker": "ABC"}').stderr
+        for bad in ('{"tracker": {"parents": []}}', '{"tracker": {"parents": {"security": 57}}}', '{"tracker": {"week_label": 3}}', '{"tracker": {"handoff": []}}', '{"tracker": {"maintenance_track": 3}}', '{"tracker": {"maintenance_parent": ["ABC-9"]}}',
+                    '{"tracker": {"unknown": 1}}'):
+            out = cfg(bad)
+            assert "tracker" in out.stdout + out.stderr and "no single goal" not in out.stderr, (bad, out.stderr)
+        for fine in ('{}', '{"tracker": {"parents": {"security": "ABC-57"}, "week_label": "Week 51", "handoff": "message the tracker session", "maintenance_track": "Tooling", "maintenance_parent": "ABC-9"}}', '{"tracker": {"week_label": "w"}}'):
+            assert "tracker" not in cfg(fine).stderr, fine
+        sys.path.insert(0, HERE)
+        import config
+        assert "tracker" not in config.DEFAULTS  # no tracker key, no tracker
+
+
+def file_edit_test() -> None:
+    """C10: a goal on kit 0.14.5 carries the file-edit rule: files change only with the Read, Edit and Write tools."""
+    with tempfile.TemporaryDirectory() as tmp:
+        repo, texts, check, tick = goal_fixture(tmp)
+        goal, said = texts["goal"], "file-edit rule"
+        assert "Read, Edit and Write" in goal and said not in check() and check().strip().endswith("ok"), check()
+        bare = goal.replace("Read, Edit and Write", "editing")
+        assert said in check(goal=bare), check(goal=bare)
+        assert said in check(goal=goal.replace("Read, Edit and Write", "read, edit and write"))  # as written
+        old = re.sub(r"Kit: [\d.]+\.", "Kit: 0.14.4.", texts["master"], count=1)
+        assert said not in check(goal=bare, master=old), "a goal before 0.14.5 is not held to it"
+        for name in ("goal-pr.md", "goal-production.md", "brief.md"):  # the templates carry it
+            with open(f"{TEMPLATES}/{name}") as f:
+                assert "Read, Edit and Write" in f.read(), name
+
+
+def template_rules_test() -> None:
+    """Both goal templates keep their three rules: a late people-or-data choice is a ruling under Waiting on, a ticked step is
+    never redone, and the state branch is never main or a plan branch."""
+    for name in ("goal-pr.md", "goal-production.md"):
+        with open(f"{TEMPLATES}/{name}") as f:
+            text = f.read()
+        for rule in ("as a ruling under Waiting on (§VIII.4)", "never redo a ticked step", "in its own worktree, never main or a plan branch"):
+            assert rule in text, (name, rule)
+    with open(f"{TEMPLATES}/goal-production.md") as f:
+        assert "reads true, before against after, from every source named" in f.read()  # the 0.14.4 wording
+    with open(f"{TEMPLATES}/goal-pr.md") as f, open(f"{HERE}/../SKILL.md") as s:
+        assert "write-goal, The tracker" in f.read() and "**The tracker**" in s.read()  # the goal points; SKILL.md holds the rule
+
+
+def parse_and_warning_test() -> None:
+    """C8 reads steps as main's planCheck does (1a. and - are steps, continuation lines join, only a heading or a bold label
+    without a colon ends Steps); no script passes a positional count to re.split or re.sub (a DeprecationWarning on 3.13)."""
+    import ast
+    with tempfile.TemporaryDirectory() as tmp:
+        repo, texts, check, tick = goal_fixture(tmp)
+        m, said = texts["master"], "no design, review, diagnosis or orchestration"
+        whole = lambda text, master=m: check(master=master.replace("filled Proves UC1. Model: sonnet, a specified function.", text))
+        assert said in whole("Design the core. Model: sonnet. Lands: main.\n1a. Docs. Model: opus."), "1a. is its own step"
+        assert said not in whole("Build X. Model: sonnet. Lands: main.\n**Steps**\nmore. Model: opus."), "a heading closes the step"
+        assert said in whole("Core. Model: sonnet. Lands: main.\n- Build it. Model: Opus 5.5."), "a bullet is its own step"
+        assert said not in whole("Build X. Model: sonnet. Lands: main.\n- Fresh-context review. Model: opus.")
+        assert said in whole("Build it.\n**Model:** opus"), "a bold Model: line belongs to the step above"
+        assert said in whole("Build it.\n**Model: opus**\nLands: main."),"a bold line with a colon belongs to the step above"
+        assert said in whole("Adapter and CLI,\n   wired in. Model: opus."), "continuation lines join"
+        assert said not in whole("Build X. Model: sonnet. Lands: main.\n**Note**\n2. Build Y. Model: opus."), "a bold label ends Steps"
+        assert said in check(master=m.replace("**Steps**", "### Steps").replace("filled Proves UC1. Model: sonnet, a specified function.", "Build it. Model: opus."))
+        assert said in whole("Core. Model: sonnet. Lands: main.\n3a. Docs. Model: fable.")
+        assert said not in whole("Build X. Model: sonnet. Lands: main.\n**Gates:**\n2. Build Y. Model: opus."), "a bold line with a colon but no Model: ends Steps"
+        build = "filled Proves UC1. Model: sonnet, a specified function."
+        for head, opens in (("**Steps:**", True), ("**STEPS**", True), ("### Steps:", True), ("**Steps for later**", False), ("**Steps and gates**", False)):
+            out = check(master=m.replace("**Steps**", head).replace(build, "Build it. Model: opus."))
+            assert (said in out) == opens, (head, opens)
+        # only the text before `Model:` is read for a second build verb, and the prefix is stripped from it
+        assert said not in whole("Review the diff. Model: opus. Then fix the findings. Lands: main."), "after Model: is not read"
+        assert said in whole("Security review fixes. Model: opus."), "a prefix word before the exempt word"
+    for name in os.listdir(HERE):
+        if name.endswith(".py"):
+            with open(f"{HERE}/{name}") as f:
+                for call in (n for n in ast.walk(ast.parse(f.read())) if isinstance(n, ast.Call)):
+                    fn = call.func
+                    if isinstance(fn, ast.Attribute) and isinstance(fn.value, ast.Name) and fn.value.id == "re":
+                        limit = {"split": 2, "sub": 3, "subn": 3}.get(fn.attr)
+                        assert limit is None or len(call.args) <= limit, (name, call.lineno, f"re.{fn.attr} count/maxsplit as keyword")
+
+
+def goal_size_test() -> None:
+    """A filled goal fits /goal's 4,000 characters: both templates, every free-text blank (title, FILL, PROJECT, assurance) at
+    80 characters, the spec and Granted blanks at 100, the short ones (owner, slug, date, dir, model, count, runner) at a
+    realistic length."""
+    short = {"OWNER": "Sam", "SLUG": "checkout-v2", "DATE": "2026-12-16", "PLANS_DIR": "docs/plans", "ORCHESTRATOR": "Opus 5.5",
+             "MAX_PARALLEL": "3", "RUNNER": "make"}
+    for name in ("goal-pr.md", "goal-production.md"):
+        with open(f"{TEMPLATES}/{name}") as f:
+            text = f.read().rstrip("\n")
+        # the spec and the Granted line run long: 100 characters each
+        long_ = re.sub(r"\{\{(\w+)([^}]*)\}\}", lambda m: short.get(m.group(1), "x" * (100 if re.search(r"permission|the spec", m.group(2)) else 80)), text)
+        assert len(long_) <= 4000, (name, len(long_))
+        assert "(overriding its one-implementer rule)" in text, name  # superpowers:subagent-driven-development runs one at a time without it
+
+
+def goal_warn_test() -> None:
+    """The length advice is 3,800 characters, a goal's room for a revision (the fixed text alone is over 3,000)."""
+    with tempfile.TemporaryDirectory() as tmp:
+        repo, texts, check, tick = goal_fixture(tmp)
+        goal = texts["goal"]
+        pad = lambda n: goal + " " + "x" * (n - len(goal) - 1)
+        assert "keep it under" not in check(goal=pad(3700)), "3,700 is within the advice"
+        assert "keep it under 3,800" in check(goal=pad(3900))
+
+
+def runner_plumbing_test() -> None:
+    """C5: only a runner chained with a live program is a live run; plumbing around a runner (cd, tee, tail, ...) is not."""
+    cpr = importlib.import_module("check-pr")
+    fence = lambda *lines: "```\n" + "\n".join(lines) + "\n```"
+    for plumbed in ("cd api && pytest tests/test_login.py", "pytest -q 2>&1 | tail -3", "make test | tee out.log", "pytest -q | tee out.log",
+                    "export CI=1 && make test", "CI=1 pytest -q", "pytest | grep -c passed", "make test | head -20", "pytest && echo done",
+                    "CI=1; make test", "true && make test", "cat in.txt | pytest", "source .venv/bin/activate && pytest",
+                    ". .venv/bin/activate && pytest -q", "pytest | sort", "pytest | wc -l", "pytest | sed -n 1,5p"):
+        assert cpr.test_run(fence(f"$ {plumbed}", "3 passed")), plumbed
+    # a substitution runs a program: the segment is live whatever its first word
+    for sub in ("echo $(curl -s localhost/x) && make test", "make test && echo `./bin/x`", "pytest | cat <(./bin/x)", "cd $(./bin/where) && pytest"):
+        assert not cpr.test_run(fence(f"$ {sub}", "3 passed")), sub
+    for none in ("cd api", "echo hi", "CI=1", "cat out.log | tail -3"):  # plumbing alone runs no test
+        assert not cpr.test_run(fence(f"$ {none}", "3 passed")), none
+    for live in ("make test && curl -s /export", "cd api && pytest && ./bin/export", "pytest | tee out.log && curl -s /x",
+                 "pytest | ./bin/export --report 7"):
+        assert not cpr.test_run(fence(f"$ {live}", "3 passed")), live
+    for c in ("cd api && pytest tests/test_login.py", "pytest -q 2>&1 | tail -3", "make test | tee out"):
+        only = GOOD.replace("$ curl -s /export\n200 a,b", f"$ {c}\n3 passed")
+        assert any("only by test-runner output" in x for x in cpr.problems(only, [], {}, ["tests", "lint"], {"UC1": "service"})), c
+
+
+def closed_markdown_test() -> None:
+    """C4: bold, backticks and letter case around the Live and Signal reading lines still close a step."""
+    cpr = importlib.import_module("check-pr")
+    for body in ("Live: `abc1234`\nSignal reading: 99.9% over 1 h", "**Live:** abc1234\n**Signal reading:** 99.9% over 1 h",
+                 "Live: ABC1234\nSignal reading: 0 errors", "- **Live:** `abc1234`\n- **Signal reading:** `99.9%`",
+                 "Live: abc1234\n**Signal reading:** not-applicable: no deploy",
+                 "Live: abc1234\nSignal reading: Not-applicable: docs only"):
+        assert cpr.closed(body)[0] == [], (body, cpr.closed(body))
+    assert cpr.closed("Live: abc1234\n**Signal reading:** not-applicable: no deploy")[1] == ["Signal reading not-applicable: no deploy"]
+    assert cpr.closed("Live: abc1234\nSignal reading: Not-applicable: docs only")[1] == ["Signal reading not-applicable: docs only"]
+    assert cpr.closed("Live: abc1234\n**Signal reading: not-applicable: no deploy**")[1] == ["Signal reading not-applicable: no deploy"]
+    assert any("no reason" in x for x in cpr.closed("Live: abc1234\n**Signal reading: not-applicable:**")[0])
+    for empty in ("**Signal reading:** not-applicable","Signal reading: Not-Applicable:", "Signal reading: `not-applicable`"):
+        assert any("no reason" in x for x in cpr.closed("Live: abc1234\n" + empty)[0]), empty
+    assert cpr.closed("**Live:** `zzz1234`\nSignal reading: 1 ok")[0]  # still hex
+    assert cpr.closed("Live: abc123\nSignal reading: 1 ok")[0]
+
+
+def test_run_anchor_test() -> None:
+    """C6: a runner counts only at the start of a fence's first line; and from kit 0.14.4's goals, not at all (unchanged)."""
+    cpr = importlib.import_module("check-pr")
+    fence = lambda *lines: "```\n" + "\n".join(lines) + "\n```"
+    for block in (("src/login.test.ts:3 unused import",), ("Running go test for pkg", "done"), ("see pytest output", "ok"),
+                  ("lint warning in test_login.py line 3",)):
+        assert not cpr.test_run(fence(*block)), block
+    for block in (("  pytest -q", "3 passed"), ("make test", "ok"), ("\tgo test ./...", "ok  \texport\t0.3s")):
+        assert cpr.test_run(fence(*block)), block
+    # a goal before 0.14.5 is not held to the first-line rule
+    assert not cpr.test_run(fence("pytest -q", ".......  [100%]"), ladder=False)
+    assert cpr.test_run(fence("pytest -q", "3 passed"), ladder=False)  # what runners print still counts
+    unprefixed = GOOD.replace("$ curl -s /export\n200 a,b", "pytest -q\n.......   [100%]")
+    assert any("only by test-runner output" in x for x in cpr.problems(unprefixed, [], {}, ["tests", "lint"], {"UC1": "cli"}))
+    assert not [x for x in cpr.problems(unprefixed, [], {}, ["tests", "lint"], {}, ladder=False) if "UC1" in x]
+    assert [x for x in cpr.problems(unprefixed, [], {}, ["tests", "lint"], {}) if "UC1" in x]  # held to it from 0.14.5
+    said = cpr.problems(unprefixed, [], {}, ["tests", "lint"], {"UC1": "service"}, ladder=False)  # no curl: not proven, and no test run
+    assert any("UC1 (service) is not proven" in x for x in said), said
+    # end to end: check-goal holds a 0.14.5 goal to it and a 0.14.4 goal not
+    with tempfile.TemporaryDirectory() as tmp:
+        repo, texts, check, tick = goal_fixture(tmp)
+        ev = unprefixed.split("\n## Release notes")[0] + OWNER_READ + LIVE_LINES
+        old = re.sub(r"Kit: [\d.]+\.", "Kit: 0.14.4.", texts["master"], count=1)
+        assert "only by test-runner output" in tick("main", evidence=ev), tick("main", evidence=ev)
+        before = tick("", evidence=ev, master=old)
+        assert "1.1.md: UC1" not in before, "a goal before 0.14.5 is not held to it: " + before
+        open(f"{repo}/docs/plans/2026-01-01-t-evidence/1.1.md", "w").write(ev)
+        gate = run("check-pr.py", f"{repo}/docs/plans/2026-01-01-t-evidence/1.1.md", cwd=repo).stdout  # check-pr alone, beside its master
+        assert "only by test-runner output" not in gate, gate  # the master on disk is 0.14.4
+
+
+def opus_whole_line_test() -> None:
+    """C8: the step's title decides, not a design word later in its line: a step on opus or fable that does not start with
+    design, review, diagnose or orchestrate is a build, and so is one that names a second, build verb."""
+    with tempfile.TemporaryDirectory() as tmp:
+        repo, texts, check, tick = goal_fixture(tmp)
+        m, said = texts["master"], "no design, review, diagnosis or orchestration"
+        whole = lambda text: check(master=m.replace("filled Proves UC1. Model: sonnet, a specified function.", text))
+        for built in ("Write the parser. Model: opus.", "Write the parser. Model: opus, design is settled. Lands: main.",
+                      "Write the migration (design in 1.1). Model: opus. Lands: main.", "Fix the reviewer's findings in the parser. Model: opus. Lands: main.",
+                      "Write the design doc. Model: opus.", "Review fixes and merge. Model: opus.", "Design and implement the queue. Model: opus."):
+            assert said in whole(built), built
+        for fine in ("Design the queue. Model: opus 5.5, the concurrency is subtle.", "Review the parser. Model: opus.",
+                     "Fresh-context review of step 2. Model: opus.", "Diagnose the failed gate. Model: fable.", "Implement the parser. Model: sonnet."):
+            assert said not in whole(fine), fine
+        assert said not in whole("Review the branch, then add notes. Model: opus."), "add is not a build verb of the rule"
+        for titled in ("Review the parser. Then fix it. Model: opus.", "Review the parser: then fix it. Model: opus."):
+            assert said in whole(titled), titled  # the build verb is read in the whole step before Model:, as on main
+        assert said in whole("Write a doc. Model: opus. Lands: set x: review of the whole set."), "the Lands reason is no design"
+
+
+def issue_github_test() -> None:
+    """C9: a GitHub Issues tracker's "#42" is an issue id."""
+    with tempfile.TemporaryDirectory() as tmp:
+        repo, texts, check, tick = goal_fixture(tmp, tracker={})
+        m = texts["master"]
+        line = re.search(r"^Issue: [^\n]*$", m, re.M).group(0)
+        said = 'no "Issue: ABC-12: <title>" line'
+        for good_ in ("Issue: #42 Checkout v2", "Issue: #7: Checkout v2", 'Issue: #42 "Checkout v2"'):
+            assert said not in check(master=m.replace(line, good_)), good_
+        for bad in ("Issue: #42", "Issue: #x Checkout", "Issue: 42 Checkout", "Issue:#42 Checkout"):
+            assert said in check(master=m.replace(line, bad)), bad
+
+
+def plugin_version_check(kit: str) -> None:
+    """config.KIT names the plugin's version; the check is for loopkit's own repo, a repo's copy of the kit has no plugin.json."""
+    path = os.path.join(HERE, "..", "..", "..", ".claude-plugin", "plugin.json")
+    if os.path.exists(path):
+        with open(path) as f:
+            assert json.load(f)["version"] == kit, "config.KIT and plugin.json name different versions"
+
+
+def copy_without_plugin_test() -> None:
+    """A repo's copy of the kit (skills/ with no .claude-plugin beside it) runs the version check without crashing."""
+    with tempfile.TemporaryDirectory() as tmp:
+        shutil.copytree(os.path.dirname(os.path.dirname(HERE)), f"{tmp}/skills", ignore=shutil.ignore_patterns("__pycache__"))
+        assert not os.path.exists(f"{tmp}/.claude-plugin")
+        code = "import sys; sys.path.insert(0, sys.argv[1]); import config, test_goal_kit as k; k.plugin_version_check(config.KIT); print('ok')"
+        out = subprocess.run([sys.executable, "-c", code, f"{tmp}/skills/write-goal/scripts"], capture_output=True, text=True)
+        assert out.stdout.strip() == "ok", out.stderr[-400:]
 
 
 def main() -> None:
@@ -495,14 +1019,13 @@ def main() -> None:
         m = texts["master"]
         kit = importlib.import_module("config").KIT
         assert re.search(rf"^Written .* Kit: {re.escape(kit)}\.", m, re.M), m[:300]
-        with open(os.path.join(HERE, "..", "..", "..", ".claude-plugin", "plugin.json")) as f:
-            assert json.load(f)["version"] == kit, "config.KIT and plugin.json name different versions"
+        plugin_version_check(kit)
         old_kit = m.replace(f" Kit: {kit}.", "", 1)  # a goal started before 0.14: no Kit line
         assert "Kit:" not in old_kit
         assert "G1 has no baseline" in check(master=m.replace("Baseline: 404 at 09:10", "Baseline: unknown"))
         assert "missing or empty" in check(progress="")
         assert "In flight" in check(goal=texts["goal"].replace("In flight", "in flight"))
-        assert "stacked PRs" in check(goal=texts["goal"].replace("stacked PRs", "PRs"))
+        assert "smallest unit main can hold" in check(goal=re.sub("ladder", "path", texts["goal"], flags=re.I))
         assert "complete evidence" in check(goal=texts["goal"].replace("check-pr.py", "a check"))
         for needle, rule in (("§VIII.4", "is asked, not ruled"), ("progress.py", "come from the clock"), ("after a compaction", "re-read after a compaction")):
             assert rule in check(goal=texts["goal"].replace(needle, "x")), needle
@@ -648,14 +1171,7 @@ def main() -> None:
                 f.write(body)
             return run("check-pr.py", "body.md", cwd=repo).stdout
 
-        good = (
-            "## Assurance\n\n```\n$ make tests\n12 passed\n$ make lint\n0 errors\n```\n\n"
-            "## Evidence\n\n### UC1 An admin exports a report and gets a CSV\n\n```\n$ curl -s /export\n200 a,b\n```\n\n"
-            "## Signal\n\n- Success: exports.ok above 99% for 1 h\n- Failure: exports.error above 1% in 10 min\n\n"
-            "## Review\n\n- Simplify: 2 lines removed\n- Self-review, by a fresh opus context: clean\n- Security review: no input, auth or data exposure change; clean\n- Constitution: cross-checked, clean\n"
-            "\n## Release notes\n\nAdmins can export any report as a CSV from the Reports page and open it in a spreadsheet.\n"
-            "\n## User guide\n\n`docs/guide/reports.md`, new section \"Export a report\".\n"
-        )
+        good = GOOD
         assert pr(good).strip() == "ok", pr(good)
         # Before a PR is marked ready, or put to the owner for review: no conflict, no open change request at its head.
         cpr = importlib.import_module("check-pr")
@@ -958,7 +1474,7 @@ def main() -> None:
         assert check().strip().endswith("ok"), check()
         assert "never approved" not in check(progress=unapproved.replace("- [ ] Plan 1 step 1", "- [x] Plan 1 step 1"))  # the run does not wait
         p = unapproved.replace("## Waiting on", 'Approved by Sam 2026-01-01 08:00 UTC: "yes, run it"\n\n## Waiting on', 1)
-        ticked = p.replace("- [ ] Plan 1 step 1: filled", "- [X] Plan 1 step 1: filled (docs/plans/2026-01-01-t-evidence/1.1.md)")
+        ticked = p.replace("- [ ] Plan 1 step 1: filled", "- [X] Plan 1 step 1: filled, landed: main (docs/plans/2026-01-01-t-evidence/1.1.md)")
         assert "evidence file does not exist" in check(progress=ticked)
         with open(f"{ev}/1.1.md", "w") as f:
             f.write(good.split("\n## Release notes")[0].replace("## Review", "## Other"))
@@ -968,7 +1484,7 @@ def main() -> None:
         assert 'needs an "Owner read' in check(progress=ticked), check(progress=ticked)  # but it needs its Owner read
         owner = "- Owner read, by a fresh sonnet context: nothing the owner would object to\n"
         with open(f"{ev}/1.1.md", "w") as f:
-            f.write(good.split("\n## Release notes")[0] + owner)
+            f.write(good.split("\n## Release notes")[0] + owner + LIVE_LINES)
         assert check(progress=ticked).strip().endswith("ok"), check(progress=ticked)
         with open(f"{ev}/1.1.md", "w") as f:  # evidence is read by people too: no em-dash, from kit 0.14.4
             f.write(good.split("\n## Release notes")[0] + owner.replace("nothing the owner", "\N{EM DASH} nothing the owner"))
@@ -985,7 +1501,7 @@ def main() -> None:
         assert "the watch has not started" not in check(master=old_kit, progress=ticked.replace("- Nothing.", "- step 2, sonnet, 40m", 1))
         assert "the watch has not started" in check(progress=ticked.replace("- Nothing.", "- step 2, sonnet, 40m", 1))
         with open(f"{ev}/1.1.md", "w") as f:
-            f.write(good.split("\n## Release notes")[0] + owner)
+            f.write(good.split("\n## Release notes")[0] + owner + LIVE_LINES)
         assert "does not name its evidence file" in check(progress=p.replace("- [ ] Plan 1 step 1", "- [x] Plan 1 step 1"))
         assert "does not name its evidence file" in check(progress=ticked.replace("evidence/1.1.md", "evidence/2.1.md"))
         assert "is not \"Plan N step M\"" in check(progress=ticked.replace("Plan 1 step 1", "Plan 1 task 1"))
@@ -1005,7 +1521,7 @@ def main() -> None:
         assert "UC2 is proven by no plan step" not in check(master=both, progress=ticked)
         assert 'has no "### UC2": Plan 1 step 1 proves it' in check(master=both, progress=ticked)
         with open(f"{ev}/1.1.md", "w") as f:
-            f.write(good.replace("- Constitution: cross-checked, clean\n", "- Constitution: cross-checked, clean\n" + owner))
+            f.write(good.replace("- Constitution: cross-checked, clean\n", "- Constitution: cross-checked, clean\n" + owner) + LIVE_LINES)
         assert "UC1 is proven by no plan step" in check(master=m.replace("Proves UC1.", ""))
         asks = lambda row: check(master=m.replace("| A1 | filled | UC1 |", row))
         assert "A1 maps to no use case" in asks("| A1 | filled | later |")
@@ -1176,6 +1692,10 @@ def main() -> None:
                     assert not re.search(rf"\b{re.escape(word)}\b", text, re.I), f"{name} names the kit's user ({word})"
     assurance_carry_test()
     land_stack_test()
+    for t in (copy_without_plugin_test, ladder_goal_test,ladder_lands_test, ladder_landed_test, closed_test, runs_test, opus_build_test, issue_test, file_edit_test,
+              goal_size_test, goal_warn_test, runner_plumbing_test, closed_markdown_test, test_run_anchor_test, opus_whole_line_test, issue_github_test,
+              template_rules_test, parse_and_warning_test):
+        t()
     print("goal kit ok")
 
 

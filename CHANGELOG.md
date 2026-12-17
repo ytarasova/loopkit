@@ -1,5 +1,64 @@
 # Changelog
 
+## 0.14.5
+
+The owner's feedback on how work lands (PTL-192 "loopkit 0.14.5: the delivery ladder"). A goal finishes on its own kit's
+rules, so every check below holds goals whose master plan says `Kit: 0.14.5` or later; a goal on an earlier kit may carry
+the old "stacked PRs" needle in its goal text. The owner: "a lot of small merge commits when possible, then fall back to
+merge sets in GitHub, and if that is not possible, then one big PR", and "okay, each merge follows loopkit? evidence,
+proof of work, go live, signal verification etc?".
+
+| Change | Where |
+| --- | --- |
+| The delivery ladder replaces "stacked PRs, one per plan": each step lands as the smallest unit main can hold, its own PR to main (rung 1, the default), else a merge set landed together (rung 2), else one plan PR (rung 3), and rungs 2 and 3 carry their reason. `land-stack.py` still lands rung 2 and 3 stacks. | SKILL.md, the goal and master templates, constitution §VII.7, adopt |
+| C1: the goal text carries "ladder" (a goal on an earlier kit may carry "stacked PRs" instead). | `check-goal.py` |
+| C2: every master plan step carries `Lands: main`, `Lands: set <name>: <reason>` or `Lands: plan PR: <reason>`; none, or a set or plan PR with no reason, fails. | `check-goal.py`, `master.md` |
+| C3: a ticked step names `landed: main\|set <name>\|plan PR`; one missing, one above the plan's rung, and one that differs with no `Ruling: ... Plan N step M` line fail. A step only moves down the ladder, by a ruling. | `check-goal.py`, `progress.md` |
+| C4: a step closes only with its deployed sha and its signal read over its window. `check-pr.py --closed` wants `Live: <7 to 40 hex>` and `Signal reading: <text with a number>` (or `not-applicable: <why>`, printed as a note so a reviewer sees it); bold, backticks and letter case around either line are fine; `check-goal.py` runs it on every ticked step's evidence file. A step waiting on its signal does not hold the next step. | `check-pr.py`, `check-goal.py` |
+| C5: a command line chaining a runner with a non-runner (`make test && curl ...`, `pytest; ./bin/x`, `pytest \| tee out`) is a live run; only a line whose every segment is a runner is a test run. Plumbing (`cd`, `export`, `source`, `.`, `VAR=value`, `tee`, `tail`, `head`, `grep`, `cat`, `sort`, `wc`, `sed`, `true`, `echo`; never one holding `$(`, `<(` or a backtick) does not count as a program: `cd api && pytest` and `pytest \| tail -3` are test runs. | `check-pr.py` |
+| C6: a fenced block with no `$ ` line starts with a runner (`pytest -q`, then `3 passed`) is a test run; a runner's name elsewhere in the line is not. | `check-pr.py` |
+| C7: a markdown link or a bare https URL ending in .png, .jpg, .jpeg, .gif or .webp counts as a screenshot. | `check-pr.py` |
+| C8: code-writing steps run on sonnet, or haiku for mechanical work; opus or fable only for orchestration, design, diagnosis and review. A build step failing twice goes back to its design, then is rebuilt on sonnet, never up to opus. `check-goal.py` fails a step on opus or fable unless its title (its words before the first colon or period, after fresh-context, whole-*, final, ux or security) starts with design, review, diagnose or orchestrate and the whole step before its `Model:` names no second build verb (after a comma, semicolon, colon, period, "and" or "then"; or "<word> fixes"); the same rule as loopkit main's `src/core/plan.ts` (48bc006, "plan --check reads the whole step"). The goal templates keep their three rules (a late people choice is a ruling under Waiting on, a ticked step is never redone, the state branch is never main or a plan branch). The goal's length advice is 3,800 characters (/goal refuses over 4,000). The owner: "can we make sure we don't use opus models for actual buildin". | `check-goal.py`, `models.md`, SKILL.md, goal templates |
+| C9: a repo with a `tracker` setting gets an `Issue: <ID-123> <title>` line (`#42` for GitHub Issues) in each master plan, and `check-goal.py` fails one without it. A goal tracks one parent issue, files sub-issues of a named parent, puts follow-ups into the plan first, labels issues worked this week, takes work on the repo's own tooling and process to the maintenance track, and writes to the tracker through the hand-off the repo names. New setting `tracker` (`parents`, `week_label`, `handoff`, `maintenance_track`), asked by `adopt`. | `config.py`, `master.md`, `brief.md`, SKILL.md, constitution §VII.8 |
+| C10: every goal session and every subagent the kit starts changes files only with the Read, Edit and Write tools (no `sed -i`, python or node file writes, heredocs, `>`, `>>` or `tee` into files); Bash runs programs only, and a program's own output file (a test report, a build artifact) is fine. The owner: "ensure to make all agents use edit/write/read tools as opposed to shell scripting where applicable", "this is SOP! not a one off ask". `check-goal.py` fails a goal without "Read, Edit and Write". Sessions the kit starts say they run with `--dangerously-skip-permissions` (the `ADE_AGENT` setting). | `check-goal.py`, `goal-pr.md`, `goal-production.md`, `brief.md`, `subagents.md`, SKILL.md, CONSTITUTION.md |
+| Fresh-review fixes: C8 reads a plan's steps as loopkit main does (`1a.` and `- ` lines are steps, continuation lines join, only a heading or a bold label without a colon ends Steps); the goal templates point to write-goal's The tracker instead of repeating it, so a goal filled at 80 characters a blank (100 for the spec and Granted) stays within 4,000; goal-production keeps "from every source named"; the Issue line is `Issue: ABC-12: <title>` in the template, SKILL.md and C9's message; the scripts pass `maxsplit` as a keyword (a DeprecationWarning on Python 3.13). | `check-goal.py`, goal templates, `master.md`, SKILL.md |
+| Load rule: no session or subagent starts a synthetic CPU burner or load generator; a timing or flaky reproduction runs as one job, under the repo's heavy-check lock if it has one, and the pressure comes from shrinking the budget inside the test. | `brief.md`, `subagents.md`, SKILL.md |
+| UX review: a product notice is at most two short sentences, the risk first in plain words, then the one action, no internal terms; detail goes behind a "Why?" link or into the docs. The owner: "extremely verbos and unreadable". | SKILL.md |
+| Review and run rules: sequence steps 6 to 8 start together on one head with one fix batch (a risky path keeps correctness before quality); a second finding of one class changes the check, a third open round sends the step back to planning; a worker silent 10 minutes (no commit, no file change, no process) is replaced; a red on main is fixed first as its own PR ahead of the run's steps; a rung 1 step opens its PR to main when its sequence passes, its body its evidence file. | SKILL.md, `subagents.md` |
+| Setup publishes the tracking page and fills its link and ETA in step 2, before step 3's check; `brief.md` carries the line that starts the goal. | SKILL.md, `brief.md` |
+
+### Upgrading from 0.14.4
+
+**1. Copy these files** (`git diff --stat d88f692 HEAD -- skills .claude-plugin`, 16 files):
+- `skills/write-goal/`: `SKILL.md`, `models.md`, `subagents.md`; `scripts/` `check-goal.py`, `check-pr.py`, `config.py`, `new-goal.py`, `test_goal_kit.py`; `templates/` `brief.md`, `goal-pr.md`, `goal-production.md`, `master.md`, `progress.md`.
+- `skills/adopt/`: `CONSTITUTION.md`, `SKILL.md`.
+- `.claude-plugin/plugin.json`: only loopkit itself.
+
+A repo that keeps its own adapted copies (its goal template at `.claude/loopkit/goal.md`, its own SKILL.md limits) merges these changes into them; it does not overwrite them.
+
+**2. Your goal template must take two rule lines**, or `check-goal.py` fails "goal lost a rule". Take these sentences from `templates/goal-pr.md` (and `goal-production.md`), word for word:
+- the ladder: "the delivery ladder: each step lands as the smallest unit main can hold (its own PR to main, else a merge set, else one plan PR), as its Lands line says, only ever down, by a ruling."
+- the file-edit rule: "Files change only with the Read, Edit and Write tools, in every session and subagent (§VI.11)."
+
+`check-goal.py` looks for the words `ladder` (any case) and `Read, Edit and Write` in the goal text. Checked on a scaffolded goal with both sentences removed: on `Kit: 0.14.4` only "ladder" is missing, and a goal that still says "stacked PRs" passes, so a 0.14.4 goal is not hurt; with neither "ladder" nor "stacked PRs" it fails, so add one. `Read, Edit and Write` is not checked on 0.14.4. On `Kit: 0.14.5` both fail, and "stacked PRs" no longer stands in for "ladder". Fix: paste the two sentences into the repo's goal template (and into goals already on 0.14.5).
+
+**3. Settings (optional).** `.claude/loopkit.json` may carry `tracker`: `{"parents": {"<kind>": "<issue id>"}, "week_label": "...", "handoff": "<how a tracker write is made>", "maintenance_track": "...", "maintenance_parent": "..."}`. Every key is optional, the values are strings, any other key is refused. Only a repo that sets `tracker` needs an `Issue: ABC-12: <title>` line in each master plan (C9); a repo without it is unchanged.
+
+**4. Checks to run after copying:**
+- `python3 skills/write-goal/scripts/test_goal_kit.py` (works in a copy without `.claude-plugin`); it ends "goal kit ok".
+- `check-goal.py <slug>` on each running goal: the same verdict as before for a goal on `Kit: 0.14.4`.
+- `check-pr.py <body file>` on a recent PR body.
+- `check-pr.py <evidence file> --closed` on a merged step's evidence file.
+
+**5. What changes for a session** (a goal whose master plan says `Kit: 0.14.5` or later):
+- each plan step carries a `Lands:` line (`main`, `set <name>: <reason>` or `plan PR: <reason>`); each ticked step carries `landed:`.
+- a step closes with `Live: <sha>` and `Signal reading:` lines.
+- opus or fable only for design, review, diagnosis and orchestration steps; the orchestrating session writes no code.
+- files change only with the Read, Edit and Write tools; no load generators.
+- a product notice is at most two short sentences.
+
+A goal pinned to `Kit: 0.14.4` keeps its 0.14.4 rules until it bumps Kit.
+
 ## 0.14.4
 
 The owner's feedback on two goals running on 0.14.3 (PTL-191 "loopkit 0.14.4: every goal publishes a tracking page with

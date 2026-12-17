@@ -67,6 +67,8 @@ def main() -> None:
             sys.exit(f"{src} still has {{{{PROJECT: ...}}}} blanks; run the loopkit adopt skill first")
         if "{{RUNNER}}" in body and not cfg["runner"]:
             sys.exit(f'{src} names the runner; set "runner" in {config.FILE} or drop that sentence')
+        if "tracker" not in cfg:  # a repo with no tracker has no parent issue to name
+            body = re.sub(r"^Issue: .*\n", "", body, flags=re.M)
         for k, v in subs.items():
             body = body.replace(k, v)
         bodies[dest] = body

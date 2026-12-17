@@ -1,9 +1,13 @@
 """Check that a changeset (a PR, or a goal step's evidence file) carries its complete evidence.
 
-    python3 check-pr.py <PR number or URL | evidence file> [--master <master plan>] [--ready]
+    python3 check-pr.py <PR number or URL | evidence file> [--master <master plan>] [--ready] [--closed]
 
 --ready, on a PR, before it is marked ready or put to anyone for review: it also fails while the PR conflicts with
 its base, or a reviewer's latest review requests changes (an open finding at its head).
+
+--closed, on a step that is done (merged and live): it also fails without a "Live: <sha>" line (7 to 40 hex: the sha
+deployed, the merge commit on main for a kit) and a "Signal reading: <reading>" line whose text holds a number, or is
+"not-applicable: <why>" (each reason is printed as a note, so a reviewer sees it).
 
 Fails (exit 1) unless the body has these four sections, and a deliverable two more (below):
   ## Assurance  each check in the repo's `assurance` list (tests, coverage, mutation, lint, typecheck, violations,
@@ -23,6 +27,11 @@ Fails (exit 1) unless the body has these four sections, and a deliverable two mo
                 each on a running stack: a test run ("$ pytest", "$ make test", "12 passed", "Ran 4 tests") is
                 Assurance, never a use case's proof, so a use case shown only by test-runner output fails
                 (on a step of a goal whose master plan says "Kit:" earlier than 0.14.4, it is not checked)
+                a command line chaining a runner with a live program (`make test && curl ...`) is a live run (cd,
+                export, source, ".", VAR=value, tee, tail, head, grep, cat, sort, wc, sed, true and echo are plumbing,
+                not programs, unless they hold $( ), <( ) or backticks); a block with
+                no "$ " line that starts with a runner is a test run; a link or bare https URL
+                ending in .png, .jpg, .jpeg, .gif or .webp is a screenshot
                 A use case's surface comes from the master plan's Use cases table (--master, or check-goal);
                 a PR's changed files matching the repo's `surfaces` also require that kind of proof somewhere.
   ## Signal     a "Success: ..." line and a "Failure: ..." line, each with a threshold (a number) and a window to
@@ -58,6 +67,7 @@ import config
 
 FENCE = re.compile(r"^```.*?^```[^\n]*$", re.M | re.S)
 IMAGE = re.compile(r"!\[[^\]\n]{0,512}\]\(\s*([^)\s]+)|<img[^>]{0,1024}\ssrc=[\"']([^\"']+)", re.I)  # bounded: linear scan
+PICTURE_URL = re.compile(r"https://[^\s<>()\[\]\"'`]+?\.(?:png|jpe?g|gif|webp)(?=$|[?#\s)<>\]\"',;:!]|\.(?:\s|$))", re.I)
 SPAN = re.compile(r"`[^`\n]+`")
 # A test run is Assurance, never a use case's proof: a runner's command, or, with no command, what runners print.
 TEST_COMMAND = re.compile(
@@ -128,6 +138,7 @@ def has_window(line: str) -> bool:
 
 
 LIVE = (0, 14, 4)  # the kit that made a use case's proof a live run
+LADDER = (0, 14, 5)  # the kit that made each step land as the smallest unit main can hold, and a step close on its signal
 NEED = {"ui": "the flow in screenshots (two or more: where the person lands, through to the outcome)", "service": "a curl request and its response", "cli": 'a "$ <command>" run and its output'}
 
 
@@ -171,17 +182,37 @@ def use_cases(evidence: str) -> dict[str, str]:
 
 
 def images(text: str) -> list[str]:
-    return [a or b for a, b in IMAGE.findall(SPAN.sub("", FENCE.sub("", text)))]
+    """Every screenshot: an image, or a link or bare https URL ending in an image extension (each counted once)."""
+    text = SPAN.sub("", FENCE.sub("", text))
+    return [a or b for a, b in IMAGE.findall(text)] + PICTURE_URL.findall(IMAGE.sub(" ", text))
 
 
-def test_run(fence: str) -> bool:
-    """Whether a fenced block is only a test run: every command in it a test runner, or no command and a runner's output."""
+PLUMBING = re.compile(r"\s*(?:\w+=\S*\s*)*(?:(?:(?:cd|export|source|tee|tail|head|grep|cat|sort|wc|sed|true|echo)\b|\.(?=\s)).*)?")  # no program of its own
+SUBSTITUTION = re.compile(r"\$\(|<\(|`")  # a segment that runs another program is never plumbing
+
+
+def runner(command: str, anchored: bool = False) -> bool:
+    """Whether a command line is only test runners: every segment of a chain (&&, ||, ;, |) is one, apart from plumbing
+    (cd, export, source, ".", VAR=value, tee, tail, head, grep, cat, sort, wc, sed, true, echo; none holding $( ), <( )
+    or backticks), so `pytest | tee out` and `cd api && pytest` are
+    test runs and `make test && curl ...` is a live run. Anchored: a segment must start with its runner."""
+    segs = [c for c in re.split(r"&&|\|\||;|\|", command) if SUBSTITUTION.search(c) or not PLUMBING.fullmatch(c)]
+    find = TEST_COMMAND.match if anchored else TEST_COMMAND.search
+    return bool(segs) and all(find(c.strip()) for c in segs)
+
+
+def test_run(fence: str, ladder: bool = True) -> bool:
+    """Whether a fenced block is only a test run: every command in it a test runner; with no "$ " command, what runners
+    print, or (kit 0.14.5) a runner at the start of its first line."""
     commands = re.findall(r"^\$ ([^\n]*)", fence, re.M)
-    return all(TEST_COMMAND.search(c) for c in commands) if commands else bool(TEST_OUTPUT.search(fence))
+    if commands:
+        return all(runner(c) for c in commands)
+    first = next((ln for ln in fence.splitlines()[1:-1] if ln.strip()), "")
+    return (ladder and runner(first, anchored=True)) or bool(TEST_OUTPUT.search(fence))
 
 
-def proof(text: str, surface: str, live: bool = False) -> bool:
-    fences = [f for f in FENCE.findall(text) if not (live and test_run(f))]
+def proof(text: str, surface: str, live: bool = False, ladder: bool = True) -> bool:
+    fences = [f for f in FENCE.findall(text) if not (live and test_run(f, ladder))]
     if surface == "ui":
         return len(images(text)) >= 2  # a flow: where the person lands, through to what they end up with
     if surface == "service":
@@ -265,7 +296,7 @@ def notes_and_guide(body: str, files: list[str]) -> list[str]:
 
 def problems(body: str, files: list[str], surfaces: dict[str, list[str]], checks: list[str],
              ucs: dict[str, str] | None = None, deliverable: bool = False, step: bool = False,
-             live: bool = True) -> list[str]:
+             live: bool = True, ladder: bool = True) -> list[str]:
     out = []
     assurance, evidence, signal, review = (section(body, s) for s in ("Assurance", "Evidence", "Signal", "Review"))
 
@@ -298,9 +329,9 @@ def problems(body: str, files: list[str], surfaces: dict[str, list[str]], checks
         out.append('Evidence is not told by use case: no "### UC<n> <who does what>" heading')
     for uc, text in cases.items():
         kind = (ucs or {}).get(uc, "")  # "Supports UC<n>" is no key of ucs: plumbing shows its tests, not a surface
-        if not proof(text, kind, live and not uc.startswith("Supports")):
+        if not proof(text, kind, live and not uc.startswith("Supports"), ladder):
             label = f"{uc} ({kind})" if kind else uc
-            if live and any(test_run(f) for f in FENCE.findall(text)):  # it shows tests where a live run belongs
+            if live and any(test_run(f, ladder) for f in FENCE.findall(text)):  # it shows tests where a live run belongs
                 out.append(f"{label} is proven only by test-runner output: tests are Assurance; show it working on a running stack, "
                            f"{NEED.get(kind, 'its output or a screenshot')}")
             else:
@@ -309,7 +340,7 @@ def problems(body: str, files: list[str], surfaces: dict[str, list[str]], checks
         shown = re.split(r"[?#]", re.sub(r"//[^/@]*@", "//", src))[0]  # never echo a URL's credentials, query or fragment
         out.append("image no reviewer can open (not an https URL)" + ("" if SECRET.search(shown) else f": {shown}"))
     hit = {kind for kind, pats in surfaces.items() for f in files if any(re.search(p, f) for p in pats)}
-    out += [f"changes {kind} files, so Evidence needs {NEED[kind]}" for kind in sorted(hit) if not proof(evidence, kind, live)]
+    out += [f"changes {kind} files, so Evidence needs {NEED[kind]}" for kind in sorted(hit) if not proof(evidence, kind, live, ladder)]
 
     found = {w: re.search(rf"^[^\w\n]*{w}\b[^\w\n]*\w", signal, re.M | re.I) for w in ("Success", "Failure")}
     if not signal:
@@ -356,6 +387,25 @@ def problems(body: str, files: list[str], surfaces: dict[str, list[str]], checks
     return out
 
 
+def closed(body: str) -> tuple[list[str], list[str]]:
+    """What closes a step: the sha it went live as and its signal's reading, the shape of loopkit's
+    `send live <sha>` and `send signal <reading>`. Returns (failures, notes): each not-applicable reason is noted."""
+    text, out, notes = uncommented(body.replace("\r\n", "\n")), [], []
+    if not re.search(r"^[^\w\n]*Live:[ \t*_`]*[0-9a-f]{7,40}\b", text, re.M | re.I):  # bold and backticks are markdown
+        out.append('not closed: no "Live: <sha>" line (7 to 40 hex): the sha deployed, the merge commit on main for a kit')
+    reading = re.search(r"^[^\w\n]*Signal reading:[ \t*_`]*([^\n]*)", text, re.M)
+    why = re.sub(r"^not-applicable[^\w\n]*", "", reading.group(1).strip(), flags=re.I).rstrip("*_` \t") if reading else ""
+    if not reading:
+        out.append('not closed: no "Signal reading: <reading>" line')
+    elif reading.group(1).strip().lower().startswith("not-applicable"):
+        notes.append(f"Signal reading not-applicable: {why}")
+        if not why:
+            out.append('Signal reading is not-applicable with no reason: say why no signal applies ("not-applicable: no deploy")')
+    elif not re.search(r"\d", reading.group(1)):
+        out.append('Signal reading holds no number: the value read over its window, or "not-applicable: <why>"')
+    return out, notes
+
+
 def ready(pr: dict) -> list[str]:
     """What keeps a PR from review: a conflict with its base, or a change request its reviewer has not taken back."""
     out = []
@@ -374,8 +424,8 @@ def ready(pr: dict) -> list[str]:
 
 def main() -> None:
     args = sys.argv[1:]
-    want_ready = "--ready" in args
-    args = [a for a in args if a != "--ready"]
+    want_ready, want_closed = "--ready" in args, "--closed" in args
+    args = [a for a in args if a not in ("--ready", "--closed")]
     master = ""
     if "--master" in args:
         i = args.index("--master")
@@ -419,9 +469,15 @@ def main() -> None:
         master = sibling if os.path.isfile(sibling) else ""
     owner = step and (owner_rules(open(master).read()) if master else True)
     live = owner_rules(open(master).read(), LIVE) if step and master else True  # a goal's steps finish on its own kit's rules
-    fails = (problems(body, files, cfg["surfaces"], cfg["assurance"], ucs, deliverable=not step, step=owner, live=live)
+    ladder = owner_rules(open(master).read(), LADDER) if step and master else True
+    fails = (problems(body, files, cfg["surfaces"], cfg["assurance"], ucs, deliverable=not step, step=owner, live=live, ladder=ladder)
              + (stale(body, head, git_changed, cfg["plans_dir"], tuple(cfg["not_code"])) if head else [])
              + (ready(pr) if want_ready else []))
+    if want_closed:
+        shut, notes = closed(body)
+        fails += shut
+        for n in notes:
+            print(f"note: {n}")
     for f in fails:
         print(f"FAIL {f}")
     print("ok" if not fails else f"{len(fails)} failure(s)")
