@@ -34,7 +34,7 @@ def fill(m: re.Match) -> str:
         return "2999-01-01 09:00 " + __import__("time").strftime("%Z")
     if "e.g. 2h 30m" in hint:
         return "2h 30m"
-    if "Opus 5.5 or Fable 5.2" in hint:
+    if hint.strip() == "Opus 5.5":
         return "Opus 5.5"
     if "parent issue" in hint:
         return "ABC-57: Parent issue"
@@ -42,7 +42,7 @@ def fill(m: re.Match) -> str:
         return "R1"
     if "1h or less" in hint:
         return "1h"
-    if "haiku, sonnet, opus or fable" in hint:
+    if "haiku, sonnet or opus" in hint:
         return "sonnet, a specified function"
     if "gates that must hold" in hint:
         return "G1"

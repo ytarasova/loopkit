@@ -2,17 +2,26 @@
 
 ## Unreleased
 
-- `hooks/dispatch_guard.py`: in an L2 or L3 session of any model, a dispatch on opus or fable must have a `description`
-  whose first word (case-insensitive, leading punctuation stripped) is review, design, diagnose (or diagnosis),
-  research, audit or verify; else it is refused with `start the description with review/design/diagnose/research/audit/verify, or use
-  model: "sonnet" for a build (e.g. "Review: owner read of <goal>", "Verify: UX walk of <flow>")`; the owner-reader and
-  UX-walk text in write-goal says to dispatch with those descriptions. On opus or fable means: an explicit `model` of
-  opus or fable (a model that is not a string counts as none), no model and a type whose agent file pins opus or fable,
-  no model and no pin with `CLAUDE_CODE_SUBAGENT_MODEL` naming opus or fable, `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1` with
-  that variable naming opus or fable (any non-fork call), or a fork in an opus or fable session. A fork that meets the
-  rule is now allowed (0.14.38 refused every fork); `Fork` and `explore` match like `fork` and `Explore`. The no-model
-  rule is unchanged and judged first. Sonnet and haiku dispatches pass with any description. The write-goal,
-  orchestrate and supervise skills say the same in plain words.
+- `hooks/dispatch_guard.py`: a dispatch on opus must have a `description` whose first word (case-insensitive, leading
+  punctuation stripped) is review, design, diagnose (or diagnosis), research, audit or verify; else it is refused with
+  `start the description with review/design/diagnose/research/audit/verify, or use model: "sonnet" for a build (e.g.
+  "Review: owner read of <goal>", "Verify: UX walk of <flow>")`; the owner-reader and UX-walk text in write-goal says to
+  dispatch with those descriptions. A fork that meets the rule is now allowed (0.14.38 refused every fork); `Fork` and
+  `explore` match like `fork` and `Explore`. Sonnet and haiku dispatches pass with any description.
+- Model allow-list. `hooks/dispatch_guard.py` now judges every level session (L0 to L3, any session model; no level is
+  untouched). The effective model is the first of the explicit `model`, the agent file's pin, `CLAUDE_CODE_SUBAGENT_MODEL`
+  (first of all when `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1`), and for a fork the session's model from the transcript. It
+  must be opus, sonnet or haiku (an alias, or `claude-(opus|sonnet|haiku)-...`, dated ids included); else the call is
+  refused with `the owner allows opus, sonnet and haiku only; name one of them`. An unknown effective model is allowed,
+  with a stderr note. Every dispatch must name its model, of any type: Explore, Plan, claude-code-guide, web-fetch and
+  statusline-setup lose their exemption, and the no-model refusal says to pick sonnet or haiku for reads and opus only for
+  real design or review. It replaces the L2/L3 opus-session-only no-model rule. Replay counts of the dispatches that
+  change are in the PR body.
+- New `hooks/model_warn.py`, a SessionStart and PostModelSwitch hook: when the session's own model is not on the list it
+  warns in a `systemMessage` and in `additionalContext`. SessionStart reads the input's `model`, else the last real
+  assistant model in the transcript tail; PostModelSwitch reads `to_model`. It never blocks; PreModelSwitch is not hooked.
+  Tests: `tests/test_model_warn.py`, run in CI.
+- Fable is no longer an allowed model anywhere in the README, the skills and the templates (the orchestrator is Opus 5.5).
 
 ## 0.14.45
 

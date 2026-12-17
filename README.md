@@ -80,7 +80,7 @@ Each run ends as one PR with its evidence, or with a report that nothing valid w
 Rolling a loopkit change out to repos that adopted it: `skills/adopt/rollout.md`.
 
 Models: the intent says which orchestrator the work needs ("This is best
-handled by Fable 5.2, because ..." or Opus 5.5), and the master plan names a
+handled by Opus 5.5, because ..."), and the master plan names a
 model per step (haiku, sonnet or opus), from `write-goal/models.md`.
 
 What changed in each version, and how to upgrade: [`CHANGELOG.md`](CHANGELOG.md).
@@ -278,40 +278,56 @@ a `.pyc`: it sets `sys.dont_write_bytecode` before it imports the reader. Tests:
 ### Dispatch guard
 
 `hooks/dispatch_guard.py`, with `hooks/level.py`; a PreToolUse hook on `Agent|Task` (older builds name the tool `Task`).
-In an L2 or L3 session (main thread or subagent; not L0, L1 or no level) whose own model is opus or fable, an Agent call
-that names no model is refused with `name the model: model: "sonnet" for a build, "opus" for review, design or diagnosis`.
-The prompt is never read.
+In a level session (L0 to L3, main thread or subagent), whatever the session's model, an Agent call of any type that names
+no model is refused with `name the model: model: "sonnet" or "haiku" for a build or a read, "opus" only for real design or
+review (every dispatch names its model, whatever its type)`. `general-purpose`, `Explore`, `Plan`, `claude-code-guide`,
+`web-fetch` and `statusline-setup` are all judged alike: pick sonnet or haiku for reads, opus only for real design or
+review. A session with no level (the owner's own) is untouched. The prompt is never read.
 
-In an L2 or L3 session of any model, a dispatch that runs on opus or fable must say what it is for: its
+The model a call runs on must be opus, sonnet or haiku: an alias, or `claude-(opus|sonnet|haiku)-...` (a dated id
+included), in any case. Anything else (fable, a made-up name) is refused with `the owner allows opus, sonnet and haiku only;
+name one of them`. The effective model is the first of: the explicit `model`; the agent file's pin; `CLAUDE_CODE_SUBAGENT_MODEL`;
+the session's model from the transcript (a fork, which names none and runs on it). With
+`CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1` the variable comes first for any non-fork call. An unknown effective model is allowed,
+with one line on stderr.
+
+In a level session, a dispatch that runs on opus must say what it is for: its
 `tool_input.description` starts with `review`, `design`, `diagnose` (or `diagnosis`), `research`, `audit` or `verify` (the first word,
 case-insensitive, leading punctuation stripped; `Reviewer notes` does not count). Otherwise it is refused with `start the
 description with review/design/diagnose/research/audit/verify, or use model: "sonnet" for a build (e.g. "Review: owner
 read of <goal>", "Verify: UX walk of <flow>")`. The kit's owner-read dispatch uses the first, a UX walk the second;
 `read` is not one of the six. A dispatch is on opus
-or fable when its explicit `model` is opus or fable (alias or full id), when it names no model and its type's agent file
-pins opus or fable, or when it is a fork in an opus or fable session. A sonnet or haiku dispatch passes with any
-description. A dispatch that names no model, in an opus or fable session, is judged by the first rule (above) first.
+when its effective model is opus (alias or full id). A sonnet or haiku dispatch passes with any description. The
+allow-list is judged before the description.
 
 - **Session model:** the last real assistant `message.model` (not `<synthetic>`) in the tail of `transcript_path`, 200 KB,
   doubled up to 4 MB while it holds none. For a subagent's call (the input carries `agent_id`), its own transcript,
   `<transcript_path without .jsonl>/subagents/agent-<agent_id>.jsonl`, when that file exists (else the parent's), so a
-  sonnet subagent's own dispatch is judged on sonnet. Unknown, or not opus or fable: the call is allowed.
-- **Named:** `tool_input.model` is set (any model: it is a deliberate choice, so `opus` for a review is fine), or, when it
-  is empty, the agent definition's frontmatter `model:` is set and is not `inherit`, read from the first file found of
+  sonnet subagent's own fork is judged on sonnet. Only a fork reads it.
+- **Named:** `tool_input.model` is set (any value that is a string), or the agent definition's frontmatter `model:` is set
+  and is not `inherit`, read from the first file found of
   `<repo>/.claude/agents/<type>.md`, `~/.claude/agents/<type>.md`, and, for a `plugin:name` type, the newest
-  `~/.claude/plugins/cache/*/<plugin>/*/agents/<name>.md`. A pin of sonnet, haiku or opus counts. The lookup goes by
+  `~/.claude/plugins/cache/*/<plugin>/*/agents/<name>.md`. The lookup goes by
   FILE name (`<name>.md`), not by the frontmatter `name:`, so an agent in a subfolder or under another file name counts as
   unpinned. Or, when the type has no pin, the environment variable `CLAUDE_CODE_SUBAGENT_MODEL` is set to something other
-  than `inherit`, opus or fable (an `inherit` pin wins over the variable); with `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1` and the
-  variable naming sonnet or haiku, any non-fork call counts as named. The hook sees the variables in its own environment.
-- **Allowed by design:** `Explore`, `Plan`, `claude-code-guide`, `web-fetch` and `statusline-setup` (read-only helpers;
-  Plan and Explore may run on opus).
-- **Forks:** a fork (`subagent_type: "fork"`) runs on the session's model whatever it names, so in an opus or fable
-  L2 or L3 session it is on opus: it is allowed with a description that starts with one of the six words, and refused
-  with the description message otherwise. In a sonnet or haiku session it is allowed.
+  than `inherit` (an `inherit` pin wins over the variable). The hook sees the variables in its own environment.
+- **Forks:** a fork (`subagent_type: "fork"`) names nothing and runs on the session's model, which is its effective
+  model: an opus session needs a description that starts with one of the six words, a model off the list is refused, a
+  sonnet or haiku session is allowed, an unknown one is allowed.
 
-Any error allows the call (one line on stderr). It writes nothing, not even a `.pyc`. Not done: a subagent's own session
-model (its `transcript_path` is the parent's). Tests: `python3 -m unittest tests/test_dispatch_guard.py`.
+Any error allows the call (one line on stderr). It writes nothing, not even a `.pyc`. Tests:
+`python3 -m unittest tests/test_dispatch_guard.py`.
+
+### Model warning
+
+`hooks/model_warn.py`; a SessionStart hook and a PostModelSwitch hook. When the session's own model is not opus, sonnet or
+haiku (the same list), it prints a loud warning as both a `systemMessage` (the owner sees it) and
+`hookSpecificOutput.additionalContext` (Claude sees it): switch with `/model`, and name an allowed model on every
+dispatch. SessionStart reads the input's optional `model` and, when it is absent (after `/clear` or a recovery), the last
+real assistant model in the tail of the transcript; PostModelSwitch reads `to_model` (a switch, a fallback, a resume).
+An unknown model prints nothing. It never blocks, and PreModelSwitch is not hooked: a person's own `/model` choice
+stands. It judges every session, level or not. Needs Claude Code 2.1.251 or later for PostModelSwitch. Tests:
+`python3 -m unittest tests/test_model_warn.py`.
 
 ### Page gate
 
