@@ -168,7 +168,19 @@ refusal), P2, P3, then P5 after check-page.py.
    `hooks/shell_guard.py` (19 tests), mutation 12 of 12, check-pr and privacy ok. Built in full before the restart.
    After it: close the known gap first (the parent: the shell guard looks through `heavy <who> ...` like through
    env/nice/timeout, so `heavy w git push -f` is refused; the heavy guard keeps its own reading; one test), then the
-   fresh review's findings (review ran before the restart), merge main in (merge commit, no force), bump to the next free number, squash-merge, release, signal.
+   fresh review's findings (review ran before the restart, NOT CLEAN, 03:20 EST):
+   - blocker: no CI ever ran (CHANGELOG conflict with main); merge main in, get CI and main's new privacy job green;
+   - `git push --mirror` allowed: refuse it with `--force`;
+   - `heavy <who> ...` hides the wrapped command: a `walk(..., into_heavy=True)` flag in the shared reader, heavy
+     guard unchanged, `heavy status` still nothing;
+   - a heredoc fed to python/node/bash (`python3 - <<'EOF'` writing a file) is not read: scan the body with the
+     write patterns, or walk it for a shell;
+   - arithmetic `(( n > 0 ))`, `$(( 3 > 2 ))` read as a redirect: hide them before the scan;
+   - PR body claims: level.py's `config.to_top()` runs git with no timeout; imports write `__pycache__`: run hooks with
+     `python3 -B` (or `sys.dont_write_bytecode`), fix the body;
+   - nits: allow `/dev/tty` and `/dev/fd/*`; `python3 -Bc` cluster; deny text on `cmd > file`; `none` parent match
+     exact; plan-route empty session decision; README "Not caught" (submodule foreach, `-c alias`, caffeinate,
+     `gh repo sync --force`); temp HOME cleanup in tests. merge main in (merge commit, no force), bump to the next free number, squash-merge, release, signal.
    The branch's first commit 45fcd14 carries the work email (pushed before the noreply rule reached the builder): on
    the owner's list, not rewritten. Estimate: 1h after restart.
 2. P2 Linear guard (L0 exempt) and P3 code-edit and opus-dispatch guards, in parallel after P1 merges. Estimate: 1h each.
