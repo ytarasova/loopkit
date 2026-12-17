@@ -10,9 +10,10 @@ A daily throughput report: `daily-report.py` prints, for a repo and a local day,
 | One test of its counting on fixed data (150 merges, 150 tags, a side-branch tag, spoofed and quoted comments). | `skills/write-goal/scripts/test_goal_kit.py` |
 | Job 7 of the orchestrator's duties: the L2's report to L1 carries the day's table. | `skills/orchestrate/SKILL.md` |
 
-### Upgrading from 0.14.44
+### Upgrading from 0.14.53
 
 Nothing to change. A repo with its own copy of the kit copies `daily-report.py` and `test_goal_kit.py`.
+
 ## 0.14.53
 
 The hive: sessions with a level message each other by loopkit name over Claude's own session messaging, a receiver is
