@@ -1,18 +1,21 @@
-import { expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { afterAll, expect, test } from "bun:test";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { heavyChecks, runsHeavy } from "../../src/adapters/heavy-checks";
+import { removeTempRepos, sh, tempRepo } from "../support/repo";
+
+afterAll(removeTempRepos);
 
 const CLI = resolve("src/cli.ts");
 const tmp = () => mkdtempSync(join(tmpdir(), "loopkit-heavy-"));
-// Each test has its own lock base, so no real slot is ever touched.
+// Each test has its own lock base, so no real slot is ever touched. A "" setting counts as unset.
 const heavyEnv = (lock: string, set: Record<string, string> = {}) =>
-  ({ ...process.env, HEAVY_LOCK: lock, LOOPKIT_HEAVY_SLOTS: "2", LOOPKIT_HEAVY_WAIT_MS: "100", ...set });
-const run = (lock: string, args: string[], set: Record<string, string> = {}) =>
-  Bun.spawn(["bun", CLI, "heavy", ...args], { env: heavyEnv(lock, set), stdout: "pipe", stderr: "pipe" });
-const sync = (lock: string, args: string[], set: Record<string, string> = {}) =>
-  Bun.spawnSync(["bun", CLI, "heavy", ...args], { env: heavyEnv(lock, set) });
+  ({ ...process.env, HEAVY_LOCK: lock, LOOPKIT_HEAVY_SLOTS: "2", HEAVY_SLOTS: "", LOOPKIT_HEAVY_WAIT_MS: "100", ...set });
+const run = (lock: string, args: string[], set: Record<string, string> = {}, cwd?: string) =>
+  Bun.spawn(["bun", CLI, "heavy", ...args], { env: heavyEnv(lock, set), cwd, stdout: "pipe", stderr: "pipe" });
+const sync = (lock: string, args: string[], set: Record<string, string> = {}, cwd?: string) =>
+  Bun.spawnSync(["bun", CLI, "heavy", ...args], { env: heavyEnv(lock, set), cwd });
 const until = async (ok: () => boolean, ms = 8000) => {
   for (const end = Date.now() + ms; !ok(); await Bun.sleep(25)) if (Date.now() > end) throw new Error("timed out");
 };
@@ -33,7 +36,7 @@ test("heavy: two runs hold a slot each, a third waits for one to end", async () 
 test("heavy: a slot whose owner pid is dead is taken over", () => {
   const lock = join(tmp(), "lock");
   mkdirSync(lock);
-  writeFileSync(join(lock, "owner"), "old:tree 2147483646 2020-01-01T00:00:00Z make x\n");
+  writeFileSync(join(lock, "owner"), "old 2147483646 2020-01-01T00:00:00Z make x\n");   // the shell script's owner format: no colon
   const r = sync(lock, ["me", "true"], { LOOPKIT_HEAVY_SLOTS: "1" });
   expect(r.exitCode).toBe(0);
   expect(r.stderr.toString()).toContain("taking over");
@@ -78,6 +81,76 @@ test("heavy: a bad <who> is refused with 2", () => {
   expect(existsSync(lock)).toBe(false);
 });
 
+test("heavy: a worktree folder with a space keeps the pid the second field of the owner line", async () => {
+  const lock = join(tmp(), "lock"), tree = join(tmp(), "my tree");
+  mkdirSync(tree);
+  sh("git init -q", tree);
+  const p = run(lock, ["me", "sleep", "5"], {}, tree);
+  await until(() => existsSync(join(lock, "owner")));
+  const f = readFileSync(join(lock, "owner"), "utf8").trim().split(" ");
+  expect([f[0], f[1]]).toEqual(["me:my-tree", String(p.pid)]);
+  p.kill("SIGTERM");
+  await p.exited;
+});
+
+test("heavy: the repo's heavy.slots counts only as a whole number from 1 to 999, else 2", async () => {
+  const repo = await tempRepo();
+  const lock = join(tmp(), "lock"), none = { LOOPKIT_HEAVY_SLOTS: "" };
+  mkdirSync(join(repo.cwd, ".loopkit"));
+  const slotsFor = (slots: unknown) => {
+    writeFileSync(join(repo.cwd, ".loopkit/blueprint.json"), JSON.stringify({ heavy: { slots } }));
+    return sync(lock, ["status"], none, repo.cwd).stdout.toString().trim().split("\n").length;
+  };
+  expect(slotsFor(3)).toBe(3);
+  for (const bad of [0, -1, 1.5, "3", 1000, 1e21, null]) expect(slotsFor(bad)).toBe(2);
+  expect(sync(lock, ["status"], { LOOPKIT_HEAVY_SLOTS: "4" }, repo.cwd).stdout.toString().trim().split("\n").length).toBe(4);   // the machine wins
+});
+
+test("heavy: HEAVY_SLOTS is the machine setting when LOOPKIT_HEAVY_SLOTS is unset, and LOOPKIT_HEAVY_SLOTS wins", () => {
+  const lock = join(tmp(), "lock");
+  const slotsOf = (set: Record<string, string>) => sync(lock, ["status"], set).stdout.toString().trim().split("\n").length;
+  expect(slotsOf({ LOOPKIT_HEAVY_SLOTS: "", HEAVY_SLOTS: "3" })).toBe(3);
+  expect(slotsOf({ LOOPKIT_HEAVY_SLOTS: "4", HEAVY_SLOTS: "3" })).toBe(4);
+  expect(slotsOf({ LOOPKIT_HEAVY_SLOTS: "0", HEAVY_SLOTS: "x" })).toBe(2);
+});
+
+test("heavy: a slot with no owner is taken over only after 60 minutes", async () => {
+  const lock = join(tmp(), "lock"), set = { LOOPKIT_HEAVY_SLOTS: "1" };
+  mkdirSync(lock);
+  const waiting = run(lock, ["me", "true"], set);   // a fresh folder with no owner: someone is taking it
+  await Bun.sleep(700);
+  expect(waiting.exitCode).toBeNull();
+  waiting.kill("SIGINT");   // a signal while waiting: no child, exit 128 + 2
+  expect(await waiting.exited).toBe(130);
+  expect(existsSync(lock)).toBe(true);   // not ours: left alone
+  const old = new Date(Date.now() - 2 * 3600_000);
+  utimesSync(lock, old, old);
+  const r = sync(lock, ["me", "true"], set);
+  expect(r.exitCode).toBe(0);
+  expect(r.stderr.toString()).toContain("taking over");
+  expect(existsSync(lock)).toBe(false);
+});
+
+test("heavy: a child killed by a signal exits 128 + it, and a missing command exits 127, each releasing the slot", () => {
+  const lock = join(tmp(), "lock");
+  expect(sync(lock, ["me", "sh", "-c", "kill -9 $$"]).exitCode).toBe(137);
+  expect(existsSync(lock)).toBe(false);
+  const r = sync(lock, ["me", "no-such-command-loopkit-heavy"]);
+  expect(r.exitCode).toBe(127);
+  expect(r.stderr.toString()).toContain("loopkit heavy: no-such-command-loopkit-heavy");
+  expect(existsSync(lock)).toBe(false);
+});
+
+test("heavy: a slot another run took over is not removed by the one that lost it", async () => {
+  const lock = join(tmp(), "lock");
+  const p = run(lock, ["me", "sleep", "5"]);
+  await until(() => existsSync(join(lock, "owner")));
+  writeFileSync(join(lock, "owner"), "other 2147483646 2020-01-01T00:00:00Z make x\n");
+  p.kill("SIGTERM");
+  expect(await p.exited).toBe(143);
+  expect(readFileSync(join(lock, "owner"), "utf8")).toContain("other");
+});
+
 test("runsHeavy: a named check outside loopkit heavy is matched", () => {
   const checks = heavyChecks({ heavy: { slots: 2, checks: [{ name: "pre-queue", run: "make pre-queue" }, { name: "unit", run: ["bun", "test"] }, { run: "bad" }] } });
   expect(checks).toEqual([{ name: "pre-queue", run: ["make", "pre-queue"] }, { name: "unit", run: ["bun", "test"] }]);
@@ -88,6 +161,13 @@ test("runsHeavy: a named check outside loopkit heavy is matched", () => {
   expect(hit("echo hi; bun test test/a.test.ts | tail")).toBe("unit");
   expect(hit("loopkit heavy w make pre-queue")).toBeUndefined();
   expect(hit("bun src/cli.ts heavy w bun test")).toBeUndefined();
+  expect(hit("bun test heavy")).toBe("unit");   // `heavy` as an argument is no lock
+  expect(hit("bun x/cli.ts heavy w make pre-queue")).toBeUndefined();
+  expect(hit("(make pre-queue)")).toBe("pre-queue");
+  expect(hit("{ make pre-queue; }")).toBe("pre-queue");
+  expect(hit("time make pre-queue")).toBe("pre-queue");
+  expect(hit("env A=1 nice make pre-queue")).toBe("pre-queue");
+  expect(hit("exec A=1 command bun test")).toBe("unit");
   expect(hit("heavy w make pre-queue")).toBeUndefined();
   expect(hit("echo make pre-queue")).toBeUndefined();
   expect(hit("make pre")).toBeUndefined();

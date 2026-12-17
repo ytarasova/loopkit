@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 import { readFileSync } from "node:fs";
 import { actorFrom, interactiveFrom } from "./adapters/actor";
-import { heavy } from "./adapters/heavy";
+import { heavy } from "./heavy";
 import { acceptancesIn, used } from "./core/blueprint";
 import { readers } from "./adapters/checks";
 import { bunProc, bunProcConnector } from "./adapters/proc-bun";
@@ -57,9 +57,11 @@ try {
   if (process.argv[2] === "heavy") {
     const repoSlots = async () => {
       const r = registry(proc, bunProcConnector(proc));
-      const text = ((await used(r.artifacts, acceptancesIn(r.store), r.styles)).config ?? await r.artifacts.config("work"))?.text
+      // The accepted blueprint, else the base's, else the working file; each step falls to the next when it cannot be read.
+      const text = (await used(r.artifacts, acceptancesIn(r.store), r.styles).then(u => u.config?.text).catch(() => undefined))
+        ?? (await r.artifacts.config("work").then(c => c?.text).catch(() => undefined))
         ?? readFileSync(".loopkit/blueprint.json", "utf8");
-      return (JSON.parse(text) as { heavy?: { slots?: number } }).heavy?.slots;
+      return (JSON.parse(text) as { heavy?: { slots?: unknown } }).heavy?.slots;   // heavy() checks it is a count
     };
     process.exit(await heavy(process.argv.slice(3), process.env, repoSlots));
   }

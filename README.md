@@ -72,7 +72,8 @@ session, without spaces. With every slot held, it prints the holders and tries a
 (`LOOPKIT_HEAVY_WAIT_MS` changes that). A slot whose owner process is gone, or that has no owner and is over an hour
 old, is taken over. The slot is released when the command ends, however it ends, and a signal sent to `loopkit heavy`
 reaches the command. The slot count is `LOOPKIT_HEAVY_SLOTS` (or `HEAVY_SLOTS`) on the machine, else the repo's, in
-the blueprint in use (the accepted one; none accepted, the working file), else 2:
+the blueprint in use (the accepted one, else the base's, else the working file), else 2. The count is a whole number
+from 1 to 999; any other value is ignored:
 
 ```json
 { "heavy": { "slots": 2, "checks": [{ "name": "pre-queue", "run": "make pre-queue" }] } }
