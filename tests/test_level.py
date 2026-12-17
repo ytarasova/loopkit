@@ -161,6 +161,13 @@ class Level(unittest.TestCase):
         master(self.repo, "foo", "Level: L0. Parent: none.", date="2026-12-02")
         self.assertEqual(self.read(), {"level": "L2", "session": "", "parent": "mid"})
 
+    def test_a_tie_at_the_strictest_level_takes_the_newest_files_parent(self):
+        git("checkout", "-q", "-b", "state/foo", cwd=self.repo)
+        master(self.repo, "foo", "Level: L3. Parent: old.", date="2026-12-01")
+        master(self.repo, "foo", "Level: L3. Parent: new.", date="2026-12-03")
+        master(self.repo, "foo", "Level: L3. Parent: mid.", date="2026-12-02")
+        self.assertEqual(self.read()["parent"], "new")
+
     def test_a_second_dated_file_that_is_not_a_master_keeps_the_level(self):
         git("checkout", "-q", "-b", "state/foo", cwd=self.repo)
         master(self.repo, "foo", "Level: L3. Parent: lead.", date="2026-12-01")

@@ -28,8 +28,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from level import GIT_SECONDS, HEADER, level  # noqa: E402
 
 TOOLS = ("Edit", "Write", "MultiEdit", "NotebookEdit")
-LEVEL_LINE = ("loopkit: a session does not change its own level. The Level line of a master plan is set by the parent; "
-              "ask it (ade send <parent>) if it is wrong.")
+LEVEL_LINE = ("loopkit: a session does not change its own level. Only the parent session changes the Level line of a "
+              "master plan; ask it (ade send <parent>) if it is wrong.")
 REASON = ("loopkit: this {} session's main thread writes no code. The owner: \"can we make sure we don't use opus models "
           "for actual buildin\" and \"that should be part of loopkit\". Dispatch a sonnet subagent (haiku when "
           "mechanical) for this edit; plans, progress, evidence and page files are yours.")
@@ -76,20 +76,21 @@ def may_write(path):
 
 def level_line(text):
     """The `Level: Ln. Parent: ..` header line of a master plan (before its first `## `), or None."""
-    m = HEADER.search(re.split(r"^## ", text.replace("\r\n", "\n"), maxsplit=1, flags=re.M)[0])  # CRLF files and content
+    text = re.sub(r"\r\n?", "\n", text)  # CRLF and a lone CR are line ends, as level.py's text-mode read sees them
+    m = HEADER.search(re.split(r"^## ", text, maxsplit=1, flags=re.M)[0])
     return m.group(0) if m else None
 
 
 def changes_level_line(tool, ti, path):
-    """Whether the Edit, MultiEdit or Write to a master plan changes or removes its Level line (adding one is fine)."""
+    """The plan's current Level line when the Edit, MultiEdit or Write changes or removes it (adding one is fine), else None."""
     try:
         with open(path, encoding="utf-8") as f:
             now = f.read()
     except FileNotFoundError:
-        return False  # a new plan
+        return None  # a new plan
     before = level_line(now)
     if before is None:
-        return False
+        return None
     if tool == "Write":
         after = ti.get("content", "")
     else:
@@ -97,7 +98,7 @@ def changes_level_line(tool, ti, path):
         for e in ti.get("edits") or [ti]:  # MultiEdit: each edit applies to the result of the one before
             after = after.replace(e.get("old_string", ""), e.get("new_string", "")) if e.get("replace_all") \
                 else after.replace(e.get("old_string", ""), e.get("new_string", ""), 1)
-    return level_line(after) != before
+    return before if level_line(after) != before else None
 
 
 def judge(data):
@@ -114,8 +115,12 @@ def judge(data):
     lv = level(cwd)
     if not lv:
         return None
-    if master and changes_level_line(tool, ti, path):
-        return LEVEL_LINE  # any level, main thread or subagent
+    before = changes_level_line(tool, ti, path) if master else None
+    if before:
+        parent = HEADER.search(before).group(2)  # the plan's current parent session may re-parent it, in its main thread
+        if data.get("agent_id") or lv["session"] != parent:
+            return LEVEL_LINE  # any level: the goal's own session, its subagents, peers
+        return None
     if data.get("agent_id") or lv["level"] not in ("L2", "L3"):
         return None
     return None if may_write(path) else REASON.format(lv["level"])

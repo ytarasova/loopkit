@@ -37,14 +37,14 @@ def from_plan(cwd, session):
             return None
         plans = config.load()["plans_dir"]
         # every dated master of the slug, not only a single one: a second dated file must not remove the level
-        masters = sorted(os.path.join(plans, n) for n in os.listdir(plans)
-                         if re.fullmatch(rf"\d{{4}}-\d\d-\d\d-{re.escape(slug)}-master\.md", n))
+        masters = sorted((os.path.join(plans, n) for n in os.listdir(plans)
+                          if re.fullmatch(rf"\d{{4}}-\d\d-\d\d-{re.escape(slug)}-master\.md", n)), reverse=True)  # newest first
     except (SystemExit, OSError, ValueError, subprocess.SubprocessError):  # load exits; no plans folder; no git
         return None
     found = [m for m in map(plan_level, masters) if m]
     if not found:
         return None
-    lv, parent = max(found, key=lambda m: int(m[0][1]))  # the strictest (highest L); the first file on a tie
+    lv, parent = max(found, key=lambda m: int(m[0][1]))  # the strictest (highest L); on a tie the newest file
     return {"level": lv, "session": session, "parent": "" if parent == "none" or parent.startswith("none ") else parent}
 
 

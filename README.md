@@ -282,14 +282,22 @@ writes nothing, not even a `.pyc`. Tests: `python3 -m unittest tests/test_code_e
 
 **The Level line.** In any level session (L0 to L3), main thread or subagent, an Edit, MultiEdit or Write to a
 `*-master.md` file that changes or removes its `Level: Ln. Parent: ..` header line (before the first `## `, read with
-`level.py`'s own pattern) is refused: "a session does not change its own level" (the parent sets it; ask it). MultiEdit
-edits apply in order; a Write is compared with the file as it is. Adding a Level line to a plan with none, and any edit
-that leaves it unchanged, are allowed. Shell edits (`sed -i` on the plan) are already refused in a level session by the
-shell guard. The `-master.md` name is matched ignoring case (`-Master.MD` on a case-insensitive disk), and CRLF line
-ends are read as LF. A plan that is not UTF-8 cannot be read: the write is allowed (one line on stderr). Not caught: a
-plan that is written under another name, a level set by `LOOPKIT_LEVEL` in the env, and an edit of `plans_dir` in
-`.claude/loopkit.json` (it moves the plans folder the hook allows; a known gap). The level that this reads comes from
-every dated master of the session's slug, the strictest (highest L) winning, so a second dated plan file cannot remove it.
+`level.py`'s own pattern) is refused: "a session does not change its own level" (only the parent session changes it; ask
+it). The one exception is the plan's current `Parent:` session itself, in its main thread: it may re-parent or re-level
+its child's plan. The goal's own session, its subagents, the parent's subagents and peers are refused. MultiEdit edits
+apply in order; a Write is compared with the file as it is. Adding a Level line to a plan with none, and any edit that
+leaves it unchanged, are allowed. The `-master.md` name is matched ignoring case (`-Master.MD` on a case-insensitive
+disk), and CRLF and a lone CR are read as line ends, as level.py's text-mode read does. A plan that is not UTF-8 cannot be
+read: the write is allowed (one line on stderr). A subagent's edit of any file that is not a master plan is allowed before
+the level is read (a fast path). The level read from the plan comes from every dated master of the session's slug, the
+strictest (highest L) winning and, on a tie, the newest file's parent, so a second dated plan file cannot remove it. That
+also means an old stricter master keeps the level until the parent edits it.
+
+The shell guard already refuses `sed -i`, `perl -i`, `>` and `>>`, `tee`, `python -c` and `node -e` writes in a level
+session. Not caught: `cp`, `mv`, `rm` or `chmod` of the master, `git checkout <rev> -- <master>`, switching the state
+branch (another slug's plan, another level), a plan that is written under another name, a level set by `LOOPKIT_LEVEL`
+in the env, and an edit of `plans_dir` in `.claude/loopkit.json` (it moves the plans folder the hook allows). These are
+known gaps.
 
 ### Linear guard
 

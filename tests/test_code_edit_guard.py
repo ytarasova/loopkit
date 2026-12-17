@@ -158,8 +158,8 @@ class Guard(unittest.TestCase):
             self.refused(f"{main}/sub/src/x.py", cwd=main)
 
     # the Level line of a master plan: no session changes its own level
-    LEVEL_LINE = ("loopkit: a session does not change its own level. The Level line of a master plan is set by the parent; "
-                  "ask it (ade send <parent>) if it is wrong.")
+    LEVEL_LINE = ("loopkit: a session does not change its own level. Only the parent session changes the Level line of a "
+                  "master plan; ask it (ade send <parent>) if it is wrong.")
     PLAN = "# Master\n\nLevel: L3. Parent: boss.\nKit: 0.14.30\n\n## Steps\n\nLevel: L0. Parent: none.\n"
 
     def plan(self, name="docs/plans/2026-12-17-x-master.md", text=PLAN):
@@ -224,6 +224,26 @@ class Guard(unittest.TestCase):
         path = self.plan("docs/plans/2026-12-17-case-Master.MD")
         self.assertEqual(self.run_edit({"file_path": path, "old_string": "Level: L3.", "new_string": "Level: L1."}),
                          self.LEVEL_LINE)
+
+    def test_lone_cr_cannot_hide_the_section_break(self):
+        path = self.plan("docs/plans/2026-12-17-cr-master.md", "# Master\nLevel: L3. Parent: boss.\n")
+        # the file is read in text mode (a lone CR is a newline), so `## ` after a CR starts a section for level.py
+        self.assertEqual(self.run_edit({"file_path": path, "old_string": "# Master\n", "new_string": "# Master\r## \n"}),
+                         self.LEVEL_LINE)
+        self.assertEqual(self.run_edit({"file_path": path, "content": "# Master\r## \nLevel: L3. Parent: boss.\n"}, "Write"),
+                         self.LEVEL_LINE)
+
+    def test_the_parent_may_re_parent_but_the_child_and_a_peer_may_not(self):
+        path = self.plan()  # Level: L3. Parent: boss.
+        change = {"file_path": path, "old_string": "Parent: boss.", "new_string": "Parent: other."}
+        # the parent session ("boss", itself an L2) changes the line of its child's plan
+        self.assertIsNone(self.run_edit(change, env={"LOOPKIT_LEVEL": "L2", "LOOPKIT_SESSION": "boss"}))
+        # the goal's own session, and a peer, may not
+        self.assertEqual(self.run_edit(change, env={"LOOPKIT_LEVEL": "L3", "LOOPKIT_SESSION": "x"}), self.LEVEL_LINE)
+        self.assertEqual(self.run_edit(change, env={"LOOPKIT_LEVEL": "L2", "LOOPKIT_SESSION": "peer"}), self.LEVEL_LINE)
+        # the parent's own subagent is not the parent
+        self.assertEqual(self.run_edit(change, env={"LOOPKIT_LEVEL": "L2", "LOOPKIT_SESSION": "boss"},
+                                       extra={"agent_id": "a"}), self.LEVEL_LINE)
 
     def test_identical_crlf_write_allowed(self):
         path = self.plan()

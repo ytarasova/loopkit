@@ -11,7 +11,11 @@ The owner's ask: a session does not lower its own level by editing its master pl
 - `hooks/level.py`: a session whose level is read from its master plan no longer loses it when a second dated plan file
   appears (a new `<date>-<slug>-progress.md` or `-master.md` used to make the slug ambiguous, so the level was none and
   every level guard went off). Every `<date>-<slug>-master.md` is read and the strictest level (highest L, with its
-  parent) wins; none with a Level line is still no level.
+  parent) wins, on a tie the newest file's parent; none with a Level line is still no level. So an old stricter master
+  keeps the level until the parent edits it.
+- The Level-line rule lets the plan's current `Parent:` session (in its main thread) change the line, since it is the
+  parent that sets a child's level; the goal's own session, subagents and peers are refused. A lone CR can no longer hide
+  a `## ` from the check. A subagent's edit of a non-master file is allowed before the level is read.
 
 ## 0.14.33
 
