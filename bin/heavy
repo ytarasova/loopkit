@@ -83,6 +83,12 @@ if [ "$1" = status ]; then
   awk -F'\t' '$6=="cap-kill"{l="last cap hit: " $1 " " $2 " stopped after " $3 "s: " (NF>=9 ? $9 : $7)} END{if(l)print l}' "$base.log" 2>/dev/null
   exit 0
 fi
+# heavy's own stderr lines: a gone reader (heavy w cmd 2>&1 | head -1) must not kill heavy with SIGPIPE while it holds a ticket
+# or slot. The subshell takes the SIGPIPE; its failure is silenced. (trap '' PIPE set BEFORE the check is forked would be
+# inherited by the check; heavy sets it right after the fork, below.)
+# fd 3 is the real stderr: a plain `( printf >&2 ) 2>/dev/null` would send the line to /dev/null too. The subshell's stdout
+# goes to /dev/null as well: with SIGPIPE ignored, bash 3.2's printf keeps the unwritten text and flushes it to stdout at exit.
+say() { ( printf '%s\n' "$*" >&3 ) 3>&2 >/dev/null 2>/dev/null; }
 [ $# -ge 2 ] || { echo "usage: heavy <who> <command...> | heavy status" >&2; exit 2; }
 who=$1; shift
 if [[ -z $who || $who == *[[:space:][:cntrl:]]* ]]; then echo "heavy: <who> must be one word without whitespace or control characters" >&2; exit 2; fi
@@ -113,7 +119,7 @@ stale() {
   # is not the one that deletes a new claim unless it stalls for longer than one poll.
   # ponytail: line 2's heavy pid keeps the slot while the holder cleans up, for at most $hold polls; the two-poll rule covers one-line owners from older copies
   [ "${gone[i]-}" = "$owner" ] || { gone[i]=$owner; return 1; }
-  echo "heavy: stale slot ($why): ${owner%%$'\n'*}; taking it over" >&2
+  say "heavy: stale slot ($why): ${owner%%$'\n'*}; taking it over"
   # ponytail: this re-check and the rm are not atomic; a takeover in between could lose a fresh slot's owner file. A lock around clearing if it is ever seen.
   [ "$(cat "$d/owner" 2>/dev/null)" = "$owner" ] || return 1   # taken over meanwhile
   rm -f "$d/owner"; rmdir "$d" 2>/dev/null; gone[i]=''; held[i]=''
@@ -229,7 +235,7 @@ while [ -z "$L" ]; do
     done
   fi
   [ -n "$L" ] && break
-  [ -z "$said" ] && { echo "heavy: waiting, place $((pos + 1)) in the queue; heavy status shows who holds the slots" >&2; said=1; }
+  [ -z "$said" ] && { say "heavy: waiting, place $((pos + 1)) in the queue; heavy status shows who holds the slots"; said=1; }
   sleep "$poll" & bg=$!; wait "$bg"; bg=''
 done
 rm -f "$ticket"
@@ -246,12 +252,15 @@ waited=$(($(date +%s) - enq)); [ "$waited" -ge 0 ] || waited=0   # a clock set b
 # of that name exists), BSD date -r <epoch> second. Both are set before t0, so a signal in between never logs inherited values.
 enqiso=$(date -u -d "@$enq" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -r "$enq" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null)
 startiso=$(date -u +%Y-%m-%dT%H:%M:%SZ); loadavg=$(load); t0=$SECONDS
-# Said only for a job that queued (the "waiting" line was printed): a job with a free slot stays silent, as before. The
-# subshell takes the SIGPIPE of a gone stderr reader, so the slot is still used and the log line still written.
-[ -n "$said" ] && { ( echo "heavy: acquired $(date +%T) (waited ${waited}s)" >&2 ); }
+# Said only for a job that queued (the "waiting" line was printed): a job with a free slot stays silent, as before. say()
+# takes the SIGPIPE of a gone stderr reader, so the slot is still used and the log line still written.
+[ -n "$said" ] && say "heavy: acquired $(date +%T) (waited ${waited}s)"
 hs=$(start_of $$)   # heavy's start time: tells it from an unrelated process that reuses its pid
 rm -f "$capmark"    # a stale marker of a dead heavy with this pid must not read as a cap kill
 set -m; "$@" <&0 & bg=$! grp=$!
+# Heavy alone ignores SIGPIPE (the check, already forked, keeps the default): bash's own job report for a signal-killed check
+# goes to stderr, and with the reader gone that write would kill heavy before its cleanup.
+trap '' PIPE
 # The timer is its own group (set -m), so one kill of that group ends it and its sleep, never leaving an orphan. It counts from
 # here, the start of the check, and tells the main script by the marker file that it fired. It signals only while this very
 # heavy is alive (pid and start time, before the TERM and again before the KILL): once heavy is gone the group id may be
@@ -280,7 +289,7 @@ if [ -n "$capped" ]; then
   for ((i = 0; i < grace; i++)); do kill -0 -- "-$grp" 2>/dev/null || break; sleep 1; done
   ! kill -0 -- "-$grp" 2>/dev/null || kill -KILL -- "-$grp" 2>/dev/null   # none to KILL when the group is already gone
   rc=124
-  echo "heavy: $who stopped after ${el}s (cap ${cap}s from $capsrc): $cmdtxt; slot freed" >&2
+  say "heavy: $who stopped after ${el}s (cap ${cap}s from $capsrc): $cmdtxt; slot freed"
 fi
 grp=''
 exit "$rc"
