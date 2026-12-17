@@ -49,10 +49,12 @@ def strip(w):
         elif h == "heavy" or w[:2] == ["loopkit", "heavy"]:
             return None
         elif h == "env":
-            i = 1
+            i, pre = 1, []
             while i < len(w) and (w[i].startswith("-") or re.match(r"[A-Za-z_]\w*=", w[i])):
+                if w[i] == "-S" and i + 1 < len(w):
+                    pre = shlex.split(w[i + 1])
                 i += 2 if w[i] in ("-u", "-C", "-S") else 1
-            w = w[i:]
+            w = pre + w[i:]
         elif h == "nice":
             i = 1
             if i < len(w) and w[i] == "-n":
@@ -95,6 +97,31 @@ def walk(cmd, cwd):
                 yield from walk(w[i + 1], cwd)
                 continue
         yield w, cwd
+
+
+def forms(w):
+    """w as written, and with its program found: `node /x/.bin/tsc -p a`, `bunx tsc`, `bun x tsc`, `bun /x/a.ts` read as
+    `tsc -p a` / `tsc` / `tsc` / `a.ts`; `bun run build` has no other form."""
+    if not w:
+        return [w]
+    h, i = base(w[0]), 1
+    if h == "bun":
+        if w[1:2] == ["x"]:
+            i = 2
+        elif w[1:2] and ("/" in w[1] or w[1].endswith((".js", ".ts", ".mjs", ".cjs"))):
+            i = 1
+        else:
+            return [w]
+    elif h in ("node", "bunx", "npx"):
+        while i < len(w) and w[i].startswith("-"):
+            i += 1
+    else:
+        return [[h] + w[1:]] if h != w[0] else [w]
+    return [w] + ([[base(w[i])] + w[i + 1:]] if i < len(w) else [])
+
+
+def hit(w, lw):
+    return any(a[:len(b)] == b for a in forms(w) for b in forms(lw))
 
 
 def checks_list(path):
@@ -152,7 +179,7 @@ def judge(cmd, cwd):
                 x.split("=")[0] in NOT_HISTORY for x in w[1:]):
             return gitleaks_reason()
         for repo, lw, text in lines:
-            if lw and w[:len(lw)] == lw and repo_of(folder)[0] == repo:
+            if lw and hit(w, lw) and repo_of(folder)[0] == repo:
                 who = os.path.basename(repo_of(folder)[1])
                 return (f"`{text}` is a heavy check in {repo}: run it as `heavy {who} {shlex.join(w)}` "
                         f"(or `loopkit heavy {who} ...`), so one runs at a time.")

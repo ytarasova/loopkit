@@ -49,7 +49,11 @@ class Guard(unittest.TestCase):
         git("worktree", "add", "-q", "-b", "feat-x", cls.wt, cwd=cls.ark)
         cls.lock = os.path.join(t, "lock")
         cls.checks = cls.lock + ".checks"
-        cls.write_checks(f"[repo {cls.ark}]\n" + real_ark_lines())
+        cls.write_checks(cls.ark_checks())
+
+    @classmethod
+    def ark_checks(cls):
+        return f"[repo {cls.ark}]\n" + real_ark_lines() + "depcruise\n"  # main is adding it to the real list
 
     @classmethod
     def tearDownClass(cls):
@@ -107,6 +111,19 @@ class Guard(unittest.TestCase):
         self.refused("env -i A=1 nice -n 5 timeout 60 make lint")
         self.refused("env -u X nice -5 timeout -k 5 60 make lint")
 
+    def test_program_found_behind_interpreter_or_path(self):
+        for c in ("node /x/node_modules/.bin/tsc -p tsconfig.json", "node /x/node_modules/.bin/depcruise src",
+                  "PATH=/a:$PATH bun x tsc", "env -u X make lint", "env -S 'make lint' ", "npx --yes tsc",
+                  "bun /x/node_modules/.bin/tsc", "/usr/bin/make lint"):
+            self.refused(c)
+            self.allowed("heavy w " + c)
+
+    def test_bun_run_matches_exactly(self):
+        self.refused("bun run typecheck")
+        self.refused("bun run build")
+        self.allowed("bun run dev")
+        self.allowed("bun test x.test.ts")
+
     def test_bash_c_with_cd(self):
         self.refused("bash -lc 'cd sub && make typecheck'")
 
@@ -152,12 +169,12 @@ class Guard(unittest.TestCase):
                 self.refused("make audit")
                 self.allowed("make lint")
             finally:
-                self.write_checks(f"[repo {self.ark}]\n" + real_ark_lines())
+                self.write_checks(self.ark_checks())
         self.write_checks("make lint\n")
         try:
             self.allowed("make lint")
         finally:
-            self.write_checks(f"[repo {self.ark}]\n" + real_ark_lines())
+            self.write_checks(self.ark_checks())
 
     def test_malformed_json_fails_open(self):
         out, err = self.run_hook("", raw="{not json")
