@@ -9,13 +9,16 @@ Tracking: https://claude.ai/artifact/XAPzKMCpw8AADsVFppehTN (frozen, pages stay 
    Estimate: 1.5h (sonnet build 45m, review 20m, ship 25m). ETA 01:00 EST.
 2. The mod in the 0.14 plugin, as classic Claude Code hooks (Python, the kit's language), ported from kit/levels-hooks
    (887eb42) where the logic needs no 0.15 core. One PR and one release each:
-   - P1 hooks scaffold, a session's level read, shell-write refusal. Estimate: 1h. ETA 02:15 EST.
+   - P1 hooks scaffold, a session's level read, shell-write refusal. The level: LOOPKIT_LEVEL/SESSION/PARENT (from ade)
+     first, else the master plan header's `Level:` and `Parent:` lines exactly as kit-agent-levels' P1 writes them
+     (field names agreed with it before the build). Estimate: 1h. ETA 02:15 EST.
    - P2 Linear guard (L0 exempt). Estimate: 1h. ETA 03:15 EST.
    - P3 no code edits in an L2/L3 main thread, no opus build dispatch. Estimate: 1h. ETA 03:15 EST (parallel to P2).
    - P4 heavy guard: shell-word reader, scoped `<HEAVY_LOCK>.checks`, script and `loopkit heavy` both allowed.
-     Estimate: 2h. ETA 05:30 EST.
-   - P5 stale-page gate. Estimate: 1h. ETA 04:15 EST.
-   - P6 duplicate-skill guard (`repoSkillsWin`). Estimate: 1h. ETA 04:15 EST (parallel to P5).
+     Estimate: 2h. ETA 04:15 EST (parallel to P2 and P3).
+   - P6 duplicate-skill guard (`repoSkillsWin`). Estimate: 1h. ETA 04:15 EST.
+   - P5 stale-page gate: calls kit-agent-levels' `check-page.py` (lands ~04:30 EST), no second checker; starts after
+     it lands. Estimate: 1h. ETA 05:30 EST.
 
 Where the run is. The master plan holds the facts, this file holds the state. Updated at every state change, then
 committed and pushed, and the tracking page republished from it.
