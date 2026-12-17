@@ -1,12 +1,16 @@
 # Changelog
 
-## Unreleased
+## 0.14.15
 
-Report lines (levels piece P2). Gated like the level checks: only goals on the levels kit and later are held to the Reports stamp check.
+Report lines (levels piece P2). The report checks hold goals on `Kit: 0.14.15` or later; a goal on an earlier Kit prints exactly what it printed before.
 
 | Change | Where |
 | --- | --- |
-| The progress file has `## Reports` after `## Owner corrections`: one stamped line per report to the parent (`blocker`, `decision`, `finish`, `live`, `signal`; merge as `merged: #<n>`, or `none: <reason>` on live and signal). `progress.py report <kind> [<n>] [--none "<reason>"] "<text>"` writes it, makes the section if the file has none, and refuses an unknown kind, a missing or non-numeric number, `--none` elsewhere or with a blank reason, and a multi-line text. A Reports stamp over 5 minutes ahead of the clock fails `check-goal.py` (levels kit and later; `report` itself works on any goal). | `progress.md`, `progress.py`, `check-goal.py`, SKILL.md |
+| The progress file has `## Reports` after `## Owner corrections`: one stamped line per report to the parent (`blocker`, `decision`, `finish`, `live`, `signal`; merge as `merged: #<n>`, or `none: <reason>` on live and signal). `progress.py report <kind> [<n>] [--none "<reason>"] "<text>"` writes it, makes the section if the file has none, and refuses an unknown kind, a missing or non-numeric number, `--none` elsewhere or with a blank reason, and a multi-line text. A Reports stamp over 5 minutes ahead of the clock fails `check-goal.py` (Kit 0.14.15 and later; `report` itself works on any goal). A blank report text is refused. | `progress.md`, `progress.py`, `check-goal.py`, `check-pr.py`, SKILL.md |
+
+### Upgrading from 0.14.14
+
+Nothing to copy. A goal on `Kit: 0.14.15` or later gets the Reports stamp check; to adopt it on a running goal, raise its master plan's `Kit:` line.
 
 ## 0.14.14
 
