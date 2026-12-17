@@ -92,6 +92,9 @@ refusal), P2, P3, then P5 after check-page.py.
   '^\+.*(/Users/|foundry-platform|[Pp]aytm|PTL-[0-9]|PAI-[0-9]|ptl-[0-9]|ytarasova)' | grep -v 'ytarasova/loopkit'`
   must print nothing (chief-of-agents). In every brief that pushes.
 - Never force-push a pushed branch without the owner: push a new branch and open a new PR instead.
+- Test probes go into a fixture file written with the Write tool, never a heredoc (a heredoc also trips the
+  "dangerous removal" permission prompt, which stalls the session; chief-of-agents answered No to one from the #72
+  builder, 2026-12-17 ~04:55 EST). In every brief.
 - Commit author: loopkit's local git config sets the GitHub noreply address; never override it. Before each push,
   `git log origin/main..HEAD --format=%ae%n%ce | sort -u` shows only that address (or `fixture@example.invalid` in
   tests); an unpushed commit with another address is fixed with `git commit --amend --reset-author --no-edit` before
