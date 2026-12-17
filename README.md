@@ -267,12 +267,26 @@ a `.pyc`: it sets `sys.dont_write_bytecode` before it imports the reader. Tests:
 ### Dispatch guard
 
 `hooks/dispatch_guard.py`, with `hooks/level.py`; a PreToolUse hook on `Agent|Task` (older builds name the tool `Task`).
-In a level session (L0 to L3, main thread or subagent) it refuses a build step on opus or fable, and says to dispatch it
-with `model: "sonnet"` (or `"haiku"` when mechanical). The model is `tool_input.model`, else the session's: the last
-assistant message's `message.model` in the last 200 KB of `transcript_path`. A build step is a `subagent_type` other than
-`Explore` or `Plan` whose prompt's first 400 characters hold no `review`, `design`, `diagnose`, `investigate`, `research`,
-`explore`, `audit` or `plan` word. With no level, no known model, or any error, the call is allowed (an error leaves one
-line on stderr). It writes nothing, not even a `.pyc`. Tests: `python3 -m unittest tests/test_dispatch_guard.py`.
+In a level session (L0 to L3, main thread or subagent) a build step must name sonnet or haiku, or the call is refused with
+`add model: "sonnet" (or "haiku" when mechanical) to this Agent call`.
+
+- **Not a build step:** a `subagent_type` of `Explore`, `Plan`, `claude-code-guide`, `web-fetch` or `statusline-setup`, or
+  a prompt whose *opening* is review, design, diagnose, investigate, research, explore, audit, plan, debug, root-cause,
+  verify, triage, analyse/analyze or "find out": leading punctuation, then any of the words short, fresh-context, final,
+  code, delta, read-only, then an optional `re-`, then the word (case ignored, whole word). A word later in the prompt
+  does not count: "Do not review; build X", "Implement a diagnosed fix" and "Build the cache per the design doc" are builds.
+  Every other call is a build step.
+- **Named:** `tool_input.model` holds `sonnet` or `haiku` (case ignored, so `claude-sonnet-5-5` counts). When it is empty,
+  the agent definition's frontmatter `model:` counts, read from the first file found of `<repo>/.claude/agents/<type>.md`,
+  `~/.claude/agents/<type>.md`, and, for a `plugin:name` type, the newest
+  `~/.claude/plugins/cache/*/<plugin>/*/agents/<name>.md`. No file, `inherit`, opus or fable: not named, so a build must
+  carry `model` itself (this also covers a definition that pins opus and the `CLAUDE_CODE_SUBAGENT_MODEL` variable).
+- **A fork** (`subagent_type: "fork"`) runs on the session's model whatever it names, so it is judged by that model: the
+  last real assistant `message.model` (not `<synthetic>`) in the tail of `transcript_path`, 200 KB, doubled up to 4 MB while
+  it holds none. On opus or fable it is refused with `use a sonnet subagent, not a fork`. An unknown model is allowed.
+
+No level, or any error, allows the call (an error leaves one line on stderr). It writes nothing, not even a `.pyc`. Not
+done: a subagent's own session model (its `transcript_path` is the parent's). Tests: `python3 -m unittest tests/test_dispatch_guard.py`.
 
 ### Repo skills win
 
