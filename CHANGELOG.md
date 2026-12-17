@@ -7,7 +7,8 @@
   `level.py` still gives a level (the guards fail closed).
 - `hooks/level.py` reads the plan header leniently: any `Level:` line gives a level (any case, bold, no parent, extra
   spaces), and with two Level lines the higher level wins. check-goal stays strict. Before, such a header was no level,
-  so the L2/L3 guards did not apply.
+  so the L2/L3 guards did not apply. `Level: L2/L3` reads L3, like two lines. A token that runs on (`L23`, `L3_x`) is
+  no level; the test pins that and the quoted, fenced and no-heading cases.
 
 ## 0.14.32
 

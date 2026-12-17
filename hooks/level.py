@@ -20,17 +20,18 @@ GIT_SECONDS = 10  # a hung git must not hang the session; the timeout is no leve
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "skills", "write-goal", "scripts"))
 # Lenient on purpose (check-goal is the strict one): any Level line gives a level, in any case, bold or not, with or
 # without a parent; with two Level lines the higher level (the stricter for the guards) wins.
-LEVEL = re.compile(r"^[ \t>*_#-]*level[ \t*_]*:[ \t*_]*(L[0-3])\b", re.M | re.I)
+LEVEL = re.compile(r"^[ \t>*_#-]*level[ \t*_]*:[ \t*_]*(L[0-3](?:/L[0-3])*)\b", re.M | re.I)  # "L2/L3" reads L3, like two lines
 PARENT = re.compile(r"Parent: (.+?)\.?$")  # on the rest of the Level line, like check-goal's one-line pattern
 
 
 def from_header(head):
-    best = max(LEVEL.finditer(head), key=lambda m: m.group(1).upper(), default=None)
+    top = lambda m: max(m.group(1).upper().split("/"))  # noqa: E731
+    best = max(LEVEL.finditer(head), key=top, default=None)
     if not best:
         return None
     p = PARENT.search(head[best.end():].split("\n", 1)[0])
     parent = p.group(1) if p else ""
-    return {"level": best.group(1).upper(), "parent": "" if parent == "none" or parent.startswith("none ") else parent}
+    return {"level": top(best), "parent": "" if parent == "none" or parent.startswith("none ") else parent}
 
 
 def from_plan(cwd, session):
