@@ -2,16 +2,17 @@
 
 ## Unreleased
 
-The owner's second rule for messaging: a session the owner has on screen is never typed into, not even with a slash command, and never a pane showing a trust or permission dialog.
+The owner's second messaging rule, as the typing guard enforces it: the one exception to "never type into a pane" is a slash command, only into an empty input; bare keys are never sent; a slash command is never sent to an attached session, nor to a pane showing a trust or permission dialog, at any level.
 
 | File | Change |
 | --- | --- |
-| `skills/orchestrate/SKILL.md` | The Messaging exceptions: neither a slash command nor a non-Claude target applies to an attached session (`tmux -L ade display -t <session> -p '#{session_attached}'` prints more than 0), or to a pane showing a trust or permission dialog. The owner's reason is quoted. |
-| `skills/supervise/SKILL.md` | The same two limits in its Messaging section. |
+| `skills/orchestrate/SKILL.md` | The Messaging exceptions: the one exception is a slash command (every typed line starts with `/`), only into an empty input (no hook checks this; the sender must). Bare keys (C-c, Enter, Escape) are never sent. A slash command is never sent to an attached session (`tmux -L ade display -t <session> -p '#{session_attached}'` prints more than 0); if that cannot be read, do not send. Nothing goes into a pane showing a trust or permission dialog, at any level. The owner's reason is quoted. |
+| `skills/supervise/SKILL.md` | The same rules in its Messaging section. |
 
-### Upgrading from 0.14.48
+### Upgrading from 0.14.53
 
 Nothing to configure.
+
 ## 0.14.53
 
 The hive: sessions with a level message each other by loopkit name over Claude's own session messaging, a receiver is

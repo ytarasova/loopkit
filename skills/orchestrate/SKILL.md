@@ -50,11 +50,12 @@ Name people by role ("the owner"), and put no email or credential in a report.
 ### Messaging
 
 Agents message each other natively, with ListAgents and SendMessage only, never by typing into another session's terminal
-pane (with ade: `ade send`, `tmux send-keys`): that collides with the owner's own typing. The exceptions are a slash
-command such as `/reload-plugins`, and a target that is not a Claude session, and then only into an empty input with no
-dialog open. Neither exception applies to an attached session, one the owner has on screen (with ade: `tmux -L ade
-display -t <session> -p '#{session_attached}'` prints more than 0), or to a pane showing a trust or permission dialog.
-The owner's reason: "I don't want to have my typing interrupted". Find a
+pane (with ade: `ade send`, `tmux send-keys`): that collides with the owner's own typing. The one exception is a slash
+command: every typed line starts with `/` (such as `/reload-plugins`), and it goes only into an empty input (no hook
+checks this; the sender must). Bare keys (C-c, Enter, Escape) are never sent. A slash command is never sent to an
+attached session, one the owner has on screen (with ade: `tmux -L ade display -t <session> -p '#{session_attached}'`
+prints more than 0); if that cannot be read, do not send. Nothing, a slash command included, goes into a pane showing a
+trust or permission dialog, at any level. The owner's reason: "I don't want to have my typing interrupted". Find a
 session's address by matching its tmux pane id to the ListAgents row (with ade: `tmux -L ade display -t
 <name> -p '#{pane_id}'`); titles go stale, so never match on them. Look the address up again after any restart. Answer a
 message by sending to its `from` address. Issue-tracker filings and fixed-by reports go to the chief of staff with SendMessage,
