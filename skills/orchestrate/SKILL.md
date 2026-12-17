@@ -94,7 +94,9 @@ done, the worktree is yours to remove (job 6).
    prompts; never start one another way. Every subagent prompt carries the rule: files are read and changed with the
    Read, Edit and Write tools only, never `sed -i`, python or node file writes, heredocs, `>`, `>>` or `tee` into files
    (Bash runs programs), and the rule that it reports in its final report and messages no other session. Add the host's rule
-   for heavy checks, if it has one.
+   for heavy checks, if it has one. Every subagent dispatch names its model: builds use sonnet (haiku when mechanical);
+   an opus dispatch's description starts with review, design, diagnose, research, audit or verify; a fork runs on the
+   session's model, so never fork to build.
    Put this in each L3's brief and hold it to it at each sweep: the L3 fans its independent chunks out to sonnet
    builder subagents, 3 to 6 at once while chunks wait, never above `max_parallel` (default 5; raise it in
    `.claude/loopkit.json` for 6), within the host's heavy-check lock and memory. Each lane has its own worktree and

@@ -56,6 +56,7 @@ and Python 3.10 or newer (macOS's own `/usr/bin/python3` is 3.9 and fails). Repo
    (UI), curl request and response (service) or the command's run (CLI);
    success and failure signals for the rollout; simplify, self-review and
    the constitution cross-checked. `check-pr.py <PR>` checks it, and CI runs it on every PR.
+   It refuses an R0 claim on a change to any file outside the repo's `not_code` patterns (R0 is text and docs only; files under `plans_dir` count as text too).
 
 Lessons from the owner's corrections across runs are built in: asks tracked
 from the intent to the final message, choices about people and their data
@@ -346,6 +347,16 @@ In an L2 or L3 session (main thread or subagent; not L0, L1 or no level) whose o
 that names no model is refused with `name the model: model: "sonnet" for a build, "opus" for review, design or diagnosis`.
 The prompt is never read.
 
+In an L2 or L3 session of any model, a dispatch that runs on opus or fable must say what it is for: its
+`tool_input.description` starts with `review`, `design`, `diagnose` (or `diagnosis`), `research`, `audit` or `verify` (the first word,
+case-insensitive, leading punctuation stripped; `Reviewer notes` does not count). Otherwise it is refused with `start the
+description with review/design/diagnose/research/audit/verify, or use model: "sonnet" for a build (e.g. "Review: owner
+read of <goal>", "Verify: UX walk of <flow>")`. The kit's owner-read dispatch uses the first, a UX walk the second;
+`read` is not one of the six. A dispatch is on opus
+or fable when its explicit `model` is opus or fable (alias or full id), when it names no model and its type's agent file
+pins opus or fable, or when it is a fork in an opus or fable session. A sonnet or haiku dispatch passes with any
+description. A dispatch that names no model, in an opus or fable session, is judged by the first rule (above) first.
+
 - **Session model:** the last real assistant `message.model` (not `<synthetic>`) in the tail of `transcript_path`, 200 KB,
   doubled up to 4 MB while it holds none. For a subagent's call (the input carries `agent_id`), its own transcript,
   `<transcript_path without .jsonl>/subagents/agent-<agent_id>.jsonl`, when that file exists (else the parent's), so a
@@ -360,9 +371,9 @@ The prompt is never read.
   variable naming sonnet or haiku, any non-fork call counts as named. The hook sees the variables in its own environment.
 - **Allowed by design:** `Explore`, `Plan`, `claude-code-guide`, `web-fetch` and `statusline-setup` (read-only helpers;
   Plan and Explore may run on opus).
-- **Forks:** a fork (`subagent_type: "fork"`) runs on the session's model whatever it names, and the guard does not read
-  prompts, so every fork in an opus or fable L2 or L3 session is refused: `a fork runs on this session's opus model:
-  dispatch a named agent instead (model: "sonnet" for a build, "opus" for review)`.
+- **Forks:** a fork (`subagent_type: "fork"`) runs on the session's model whatever it names, so in an opus or fable
+  L2 or L3 session it is on opus: it is allowed with a description that starts with one of the six words, and refused
+  with the description message otherwise. In a sonnet or haiku session it is allowed.
 
 Any error allows the call (one line on stderr). It writes nothing, not even a `.pyc`. Not done: a subagent's own session
 model (its `transcript_path` is the parent's). Tests: `python3 -m unittest tests/test_dispatch_guard.py`.
@@ -380,7 +391,9 @@ runs in the repo top of the command's folder, in its own process group, with one
 timeout kills the group, node children included); it is found in `skills/write-goal/scripts`, `.claude/skills/write-goal/scripts`,
 else the plugin's. A check-page.py of another repo, run for a command in this one, is not looked for: the folder's own top is
 used, and when the command's folder is in a repo with no check-page.py the gate fails open. It fails open (one line on stderr)
-with no slug, no check-page.py, no page yet, a timeout, an exit other than 0 or 1, or any error. Also read, as the shell guard reads them: `uv run --with x ...` (a `uv run` option's value is skipped), a heredoc fed to
+with no slug, no check-page.py, or no page yet. An error of the gate itself refuses the command at L2 and L3 when its text holds both `progress.py` and `report` (any other command stays allowed). It also refuses, with a reason naming the exit code or the
+timeout, when check-page.py times out, exits other than 0 or 1, or exits 1 with nothing on stdout (a crash): fix check-page.py or
+the page, then report again. Also read, as the shell guard reads them: `uv run --with x ...` (a `uv run` option's value is skipped), a heredoc fed to
 `bash`, `eval`, `xargs`, `dash -c`, `sudo`, `find -exec` and the other wrappers listed under the heavy guard. Not read: a command whose inside is
 unreadable (`eval "$X"`, `cat f | bash`; the gate does not refuse these, the shell guard does at L2 and L3), and a variable
 in the kind or the script path. The level is read only when the command holds a gated report. A `cd` the reader cannot resolve (`cd "$(git rev-parse --show-toplevel)"`, `cd $W`) uses
@@ -526,7 +539,26 @@ The version is picked at merge time, so PRs never renumber by hand. A PR writes 
 `CHANGELOG.md` (with `### Upgrading from <prev>` if it needs one) and marks each new gate constant
 `NAME = (0, 14, 99)  # set at merge`; the PR keeps both as they are. The merger runs
 `python3 scripts/release.py <pr-number>`: it waits for the PR's checks on its unchanged head and squash-merges pinned
-to that head (the PR is never pushed to). Then, on `main`, it takes the next `v0.14.<n>` tag, writes the number into
+to that head (the PR is never pushed to), and stops. The rest is the `release` workflow
+(`.github/workflows/release.yml`), which runs on every push to `main`, one run at a time (`concurrency: release`, no
+cancelling of a run in progress). It releases only when `main`'s CHANGELOG has `## Unreleased`; a docs-only merge
+without one releases nothing, and its own version commit (no `## Unreleased` left) never starts another release. The
+workflow runs `release.py --post-merge version`, calls `ci.yml` on the version commit (a push made with `GITHUB_TOKEN`
+starts no workflow, so the checks are called), then `release.py --post-merge publish`: the tag, `release/0.14`, and
+the GitHub release `--latest`. GitHub keeps one pending run per group and a newer pending run replaces the older, so two
+close merges can release as one version: a release covers everything under `## Unreleased` on `main` when its run
+starts, and its notes list every PR in it, found from the `(#n)` in the squash commits since the last tag. Branch
+protection must let `github-actions` push to `main` (it is the actor that does). After a red `checks` job use
+"Re-run failed jobs": "Re-run all jobs" runs the version step again, which sees the version commit at the tip and
+releases nothing. If a version commit has no tag (the workflow refuses with the leftover-heading message, `a ## 0.14.N
+already in the CHANGELOG`), judge its checks, and when they are good run
+`python3 scripts/release.py --post-merge publish --sha <the version commit>` to tag and publish it. While the untagged
+version commit is still `main`'s tip, the workflow prints "nothing to release" and does not refuse; the leftover-heading
+refusal appears only after another push lands. After a manual `--post-merge publish --sha`, re-run the refused run so the
+PR left under `## Unreleased` is released. `--full` makes
+`release.py <pr>` do what follows in the same run instead (scratch repos, the tests, a stuck workflow); it races the
+workflow: either side's version commit may win, the loser refuses, and the end state is correct. On `main`, it takes the next
+`v0.14.<n>` tag, writes the number into
 `plugin.json`, `config.py`, the CHANGELOG heading and the marked constants (the marker becomes `# since 0.14.N`) and
 pushes one commit `release: loopkit 0.14.N` straight to `main` (plain; if `main` moved it redoes it once on the new
 `main`, then refuses). Before that push it checks its own diff is only those substitutions. It waits for `main`'s
@@ -538,9 +570,9 @@ non-`main` PR. Run it again on a merged PR to resume: from the version commit if
 `## Unreleased`, or from the checks if the version commit exists without its tag. It numbers from the tags on `origin`,
 works on a detached checkout (a local branch of the same name is never touched) and leaves you on the branch you
 started on. `--dry-run` does the checks and the version commit locally (on the PR head, no push) and prints every
-push, merge and `gh` write instead of running it; `--repo <path>` runs it elsewhere. This flow pushes directly to
-`main`: a future branch-protection ruleset must allow it (a bypass for the release actor), or the script must switch
-to a version PR. Tests: `python3 -m unittest tests/test_release.py`.
+push, merge and `gh` write instead of running it; `--repo <path>` runs it elsewhere. Every `gh` call names its repo
+(`$GITHUB_REPOSITORY`, else origin's URL) and every git and `gh` call has a timeout. This flow pushes directly to
+`main`: a ruleset must allow the release actor (a bypass), or the script must switch to a version PR. Tests: `python3 -m unittest tests/test_release.py`.
 
 The intent skill credits Matt Pocock's `grilling` and Switch Dimension's
 `molten-validate`, both MIT.
