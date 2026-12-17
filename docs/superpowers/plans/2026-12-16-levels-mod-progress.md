@@ -7,7 +7,12 @@ Tracking: https://claude.ai/artifact/XAPzKMCpw8AADsVFppehTN (frozen, pages stay 
 1. Heavy lock in the kit (#59, retargeted to main): finish the review fixes on 7df1741 (verified: 25 tests OK,
    shellcheck clean), mutation, live runs, check-pr body, one fresh review, merge, tag, release.
    Estimate: 1.5h (sonnet build 45m, review 20m, ship 25m). ETA 01:00 EST.
-2. The mod in the 0.14 plugin, as classic Claude Code hooks (Python, the kit's language), ported from kit/levels-hooks
+2. PRIORITY (chief-of-agents, 2026-12-16 23:20 EST: three Ark runs went outside heavy tonight): P4, the heavy guard,
+   goes first, before P1, as it needs no level. It carries the hooks scaffold itself. Built-in rule besides the list:
+   `gitleaks detect|git` without `--log-opts`/`--staged` is refused in every repo. Branch kit/0.14-heavy-guard, sonnet
+   builder started 23:25 EST, parallel to #59. Estimate: 3h (build 2h, review 30m, ship 30m). ETA 02:15 EST.
+   Then P1 (ETA 03:15 EST), then P2, P3 and P6 in parallel (ETA 04:15 EST), then P5 after check-page.py (05:30 EST).
+3. The mod in the 0.14 plugin, as classic Claude Code hooks (Python, the kit's language), ported from kit/levels-hooks
    (887eb42) where the logic needs no 0.15 core. One PR and one release each:
    - P1 hooks scaffold, a session's level read, shell-write refusal. The level: LOOPKIT_LEVEL/SESSION/PARENT (from ade)
      first, else the master plan header's `Level:` and `Parent:` lines exactly as kit-agent-levels' P1 writes them
