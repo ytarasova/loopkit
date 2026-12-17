@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+Releases run in CI: merging a PR is the last human step, and releases stop queueing behind one person's terminal.
+
+| Change | Where |
+| --- | --- |
+| A `release` workflow runs on every push to `main`, one run at a time. When `main`'s CHANGELOG has `## Unreleased` it writes the version commit (`release.py --post-merge version`, with the same diff self-check), calls `ci.yml` on it, then tags `v0.14.N`, fast-forwards `release/0.14` and creates the GitHub release `--latest` (`--post-merge publish`). Its own commit never starts another release. Two close merges can release as one version: the notes list every PR found in the squash commits since the last tag. | `.github/workflows/release.yml`, `scripts/release.py` |
+| `ci.yml` can be called (`workflow_call`, optional `ref`); its triggers are unchanged. | `.github/workflows/ci.yml` |
+| `release.py <pr>` now stops after the squash; `--full` keeps the old whole run. Every `gh` call names its repo (`$GITHUB_REPOSITORY`, else origin's URL), every git and `gh` call has a timeout, and the version commit's code is shared by both paths. | `scripts/release.py`, `tests/test_release.py` |
+| The Releasing section describes the workflow and what branch protection must allow. | `README.md` |
+
+### Upgrading from <prev>
+
+Allow `github-actions` to push to `main` in any branch-protection ruleset, or the workflow's version commit is refused. Run `release.py <pr>` for the PR side only; add `--full` for the old behaviour (then the workflow finds no `## Unreleased` and releases nothing).
+
 ## 0.14.49
 
 The guards know a session's level when it runs in the Orca app, where there is no tmux to ask.
