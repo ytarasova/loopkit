@@ -121,7 +121,12 @@ def forms(w):
 
 
 def hit(w, lw):
-    return any(a[:len(b)] == b for a in forms(w) for b in forms(lw))
+    """Whether w starts with the line's words; a line ending in ` $` also needs every later word to be an option.
+    ponytail: an option's separate value (`--timeout 5000`) counts as an argument, so that form is not matched."""
+    exact = lw[-1] == "$"
+    lw = lw[:-1] if exact else lw
+    return bool(lw) and any(a[:len(b)] == b and (not exact or all(x.startswith("-") for x in a[len(b):]))
+                            for a in forms(w) for b in forms(lw))
 
 
 def checks_list(path):

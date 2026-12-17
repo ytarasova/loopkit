@@ -53,7 +53,7 @@ class Guard(unittest.TestCase):
 
     @classmethod
     def ark_checks(cls):
-        return f"[repo {cls.ark}]\n" + real_ark_lines() + "depcruise\n"  # main is adding it to the real list
+        return f"[repo {cls.ark}]\n" + real_ark_lines() + "depcruise\nbun test $\n"  # main is adding it to the real list
 
     @classmethod
     def tearDownClass(cls):
@@ -123,6 +123,14 @@ class Guard(unittest.TestCase):
         self.refused("bun run build")
         self.allowed("bun run dev")
         self.allowed("bun test x.test.ts")
+
+    def test_dollar_line_means_no_further_arguments(self):
+        self.refused("bun test")
+        self.refused("bun test --bail")
+        self.refused("bun test --timeout=5000")
+        self.allowed("bun test packages/x.test.ts")
+        self.allowed("bun test --bail packages/x.test.ts")
+        self.allowed("heavy w bun test")
 
     def test_bash_c_with_cd(self):
         self.refused("bash -lc 'cd sub && make typecheck'")
