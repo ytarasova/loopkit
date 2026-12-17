@@ -38,7 +38,8 @@ JIRA_READS = (
     "mcp__claude_ai_Atlassian__getTransitionsForJiraIssue", "mcp__claude_ai_Atlassian__fetchJira",
     "mcp__jira__list_issues", "mcp__jira__get_issue", "mcp__jira__whoami",
     "mcp__mcp-atlassian__jira_download_attachments", "mcp__mcp-atlassian__jira_batch_get_changelogs",
-    "mcp__claude_ai_Atlassian__getVisibleJiraProjects", "mcp__claude_ai_Atlassian__search")
+    "mcp__claude_ai_Atlassian__getVisibleJiraProjects", "mcp__claude_ai_Atlassian__search",
+    "mcp__atlassian__atlassianUserInfo", "mcp__claude_ai_Atlassian__atlassianUserInfo")
 CONFLUENCE_WRITES = (  # the owner's ruling: Confluence docs are created by the L0 or the owner
     "mcp__mcp-atlassian__confluence_create_page", "mcp__mcp-atlassian__confluence_update_page",
     "mcp__claude_ai_Atlassian__createConfluencePage", "mcp__claude_ai_Atlassian__updateConfluencePage")
@@ -49,7 +50,7 @@ NOT_TRACKER = (  # Confluence reads of an Atlassian server, and other servers
     "mcp__foo__create_jira_thing", "mcp__notjira__create_issue", "mcp__jiraffe__x")
 ATLASSIAN_WRITES = (  # on an Atlassian server every tool but Confluence goes through the read list
     "mcp__claude_ai_Atlassian__createIssueLink", "mcp__mcp-atlassian__jira_batch_create_issues",
-    "mcp__mcp-atlassian__jira_create_issue_link", "mcp__atlassian__atlassianUserInfo", "mcp__unatlassian__createJira")
+    "mcp__mcp-atlassian__jira_create_issue_link", "mcp__atlassian__atlassianCreateThing", "mcp__unatlassian__createJira")
 LINEAR_NAMES = (  # "linear" anywhere in the server name, as main matches it
     "mcp__mylinear__save_issue", "mcp__linearapp__save_issue", "mcp__linear_tools__save_issue",
     "mcp__claude_ai_Linear_App__save_issue", "mcp__linear.app__save_issue", "mcp__nonlinear__save_issue",

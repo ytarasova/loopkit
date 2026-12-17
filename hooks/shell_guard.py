@@ -293,13 +293,15 @@ def aimed(a):
     return None
 
 
-def graphql_query(body):
+def graphql_query(body, single_quoted=False):
     """Whether body, a literal string, is a GraphQL QUERY: raw, or JSON with a `query` string. After `\\uXXXX` escapes are
     decoded, whitespace, commas and comments are skipped; the document must then start with `{` (an anonymous query) or the
     keyword `query`. `mutation` (or subscription, fragment, anything else) first, a body that is not readable (`@file`, `@-`,
     a `$` or backtick or a substitution) or that is JSON with an operationName, a list or no query string, is not a query.
     `mutation` inside a string or an argument does not count: only the keyword that starts the document."""
-    if body.startswith("@") or UNREADABLE.search(body):
+    if body.startswith("@") or re.search("[" + MASK + QMASK + "]", body):
+        return False
+    if re.search(r"[$`]", body) and not single_quoted:  # `$id` in a GraphQL query is a variable only when the shell keeps it
         return False
     try:
         j = json.loads(body)
@@ -317,7 +319,7 @@ def graphql_query(body):
     return doc.startswith("{") or re.match(r"query(?![\w])", doc) is not None
 
 
-def plain_read(args, kind, linear):
+def plain_read(args, kind, linear, cmd=""):
     """Whether args (the words of a client aimed at a tracker) read only. An ALLOW-LIST: every option is in OPTS (a combined
     short flag counts when every letter is), the method is GET or HEAD, there is no body (no data, form, upload, json or raw
     option, no httpie data item, no @file), `--data-urlencode` only with -G, and no word is an expansion that could hide an
@@ -385,7 +387,7 @@ def plain_read(args, kind, linear):
     if any(not aimed(p) and UNREADABLE.search(p) for p in pos):  # `$OPTS`, `"$@"`: could carry -X or -d
         return False
     if st["post"] or bodies:
-        return bool(bodies) and all(graphql_query(b) for b in bodies)
+        return bool(bodies) and all(graphql_query(b, "'" + b + "'" in cmd) for b in bodies)
     return True
 
 
@@ -434,7 +436,7 @@ def tracker_write(cmd, cwd):
         elif b in CLIENTS:
             hosts = {aimed(a) for a in w[1:]} - {None}
             kind = b if b in ("curl", "wget") else "httpie"
-            if hosts and (not plain_read(w[1:], kind, hosts == {"linear"}) or (kind == "httpie" and STDIN_IN.search(unquoted(cmd)))):
+            if hosts and (not plain_read(w[1:], kind, hosts == {"linear"}, cmd) or (kind == "httpie" and STDIN_IN.search(unquoted(cmd)))):
                 return True
     return False
 

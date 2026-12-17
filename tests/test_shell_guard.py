@@ -857,6 +857,16 @@ class Guard(unittest.TestCase):
                   "curl https://acme.atlassian.net/wiki/rest/api/content/1", "curl -X POST https://acme.atlassian.net/wiki/rest/api/content -d x"):
             self.allowed(c, LEVEL)
 
+    def test_a_query_with_variables_reads_only_when_single_quoted(self):
+        ln = self.TL
+        q = '{"query":"query($id: String!){ issue(id: $id){ id } }","variables":{"id":"x"}}'
+        self.allowed(f"curl -H 'Authorization: k' {ln} -d '{q}'", LEVEL)
+        self.allowed(f"curl {ln} --data-raw '{q}'", LEVEL)
+        for c in (f"curl {ln} -d \"{q.replace(chr(34), chr(92) + chr(34))}\"",  # double-quoted: `$id` may expand
+                  f"curl {ln} -d '{q.replace('query($id', 'mutation($id')}'",  # a mutation with variables
+                  f"curl {ln} -d '{q}' -d \"$X\"", f"curl {ln} -d '{q}`date`'"):
+            self.assertEqual(self.refused(c, LEVEL), LINEAR, c)
+
     def test_only_curl_wget_http_xh_jira_and_acli_are_judged(self):
         j = self.JIRA
         for c in ("git commit -m 'guard: eval and xargs near atlassian.net fail closed'", "git commit -m 'xargs note for api.linear.app'",

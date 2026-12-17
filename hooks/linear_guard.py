@@ -70,7 +70,7 @@ def tracker_write(tool):
         return next((w for w in words if w != "confluence"), "") in ("create", "update")
     if words[:1] == ["batch"]:  # batch_get_changelogs is a get, batch_create_issues a create
         words = words[1:]
-    return (words[0] if words else "") not in row[2]
+    return (words[0] if words else "") not in row[2] and words[:3] != ["atlassian", "user", "info"]  # who am I: a read
 
 
 def in_level():
