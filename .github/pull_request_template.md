@@ -1,6 +1,7 @@
 <!-- What changed and why, for the person who reads it first. Every section below is checked by check-pr.py. -->
 
-Risk: R0|R1|R2 because <reason>
+<!-- Replace the next line with yours: Risk: R0, R1 or R2, then "because" and why (R0 up to 50 lines, nothing on the repo's R2 list). -->
+Risk: <replace: R0, R1 or R2> because <replace: why this level>
 
 ## Assurance
 

@@ -457,12 +457,15 @@ def risk_level(body: str) -> tuple[str, list[str]]:
     m = RISK.search(masked(uncommented(body.replace("\r\n", "\n"))))
     if not m:
         return "", ['no "Risk: R0|R1|R2 because <reason>" line: say how much this change can break, and why']
-    word = re.match(r"\w+", m.group(1))
+    word = re.match(r"[\w-]+", m.group(1))  # the whole word: "R0-ish" is not R0
     level = word.group(0).upper() if word else ""
     out = [] if level in ("R0", "R1", "R2") else [f"Risk level {level or m.group(1)[:20]!r} is not R0, R1 or R2"]
     if not re.search(r"\bbecause\b[\s*_`:,-]*\w", m.group(1), re.I):
         out.append('Risk line has no reason: "Risk: R1 because <reason>"')
     return (level if not out else ""), out
+
+
+UNQUOTE = {"n": "\n", "t": "\t", '"': '"', "\\": "\\"}
 
 
 def parse_diff(text: str) -> tuple[dict[str, int], list[tuple[str, str]]]:
@@ -472,8 +475,13 @@ def parse_diff(text: str) -> tuple[dict[str, int], list[tuple[str, str]]]:
     lines: list[tuple[str, str]] = []
     path, hunk = "", False
     for ln in text.split("\n"):
-        if m := re.match(r"diff --git a/.* b/(.*)$", ln):
-            path, hunk = m.group(1), False
+        if ln.startswith("diff --git "):  # no renames: both sides name one path, so its length is known
+            rest = ln[11:]
+            if rest.startswith('"'):  # git quotes a path holding a tab, quote, backslash or newline
+                path = re.sub(r"\\([0-7]{3}|.)", lambda m: UNQUOTE.get(m.group(1)) or chr(int(m.group(1), 8)), rest[3:3 + (len(rest) - 9) // 2])
+            else:
+                path = rest[2:2 + (len(rest) - 5) // 2]
+            hunk = False
             counts.setdefault(path, 0)
         elif ln.startswith("@@"):
             hunk = True
@@ -488,19 +496,33 @@ def read_diff(pr: dict | None = None, base: str = "origin/main"):
     """parse_diff of the change: a PR's head against its base (both fetched here, gh pr diff has no -W), or HEAD
     against `base`. (counts, lines), or an error string when it cannot be read."""
     def git(*a: str) -> subprocess.CompletedProcess:
-        return subprocess.run(["git", *a], capture_output=True, text=True)
+        return subprocess.run(["git", "-c", "core.quotePath=false", *a], capture_output=True, text=True)
     try:
         if pr:
             n, b = pr["number"], pr["baseRefName"]
-            if git("fetch", "-q", "origin", f"pull/{n}/head").returncode or git("fetch", "-q", "origin", b).returncode:
-                return f"cannot fetch PR #{n} and its base {b} from origin"
-            base, head = git("rev-parse", "FETCH_HEAD").stdout.strip(), pr["headRefOid"]
+            have = git("rev-parse", "-q", "--verify", "refs/remotes/pr/head").stdout.strip()  # CI fetches it (a private repo needs its token)
+            head = pr["headRefOid"]
+            if have == head:  # the head is local: the base is origin's copy, refreshed when it can be
+                git("fetch", "-q", "origin", b)
+                base = git("rev-parse", "-q", "--verify", f"refs/remotes/origin/{b}").stdout.strip()
+                if not base:
+                    return f"the base {b} is not in this clone (origin/{b})"
+            else:
+                if git("fetch", "-q", "origin", f"pull/{n}/head").returncode or git("fetch", "-q", "origin", b).returncode:
+                    return f"cannot fetch PR #{n} and its base {b} from origin"
+                base = git("rev-parse", "FETCH_HEAD").stdout.strip()
         else:
             head = "HEAD"
-        r = git("diff", "-W", "--no-color", "--no-ext-diff", "--no-renames", "--src-prefix=a/", "--dst-prefix=b/", f"{base}...{head}")
+        rng = ["--end-of-options", f"{base}...{head}"]
+        names = git("diff", "--name-only", "-z", "--no-renames", "--ignore-submodules=none", *rng)
+        r = git("diff", "-W", "--text", "--no-textconv", "--ignore-submodules=none", "--no-color", "--no-ext-diff", "--no-renames",
+                "--src-prefix=a/", "--dst-prefix=b/", *rng)
     except FileNotFoundError:
         return "git not found"
-    return parse_diff(r.stdout) if not r.returncode else f"git diff {base}...{head} failed: {r.stderr.strip()[:200]}"
+    if names.returncode or r.returncode:
+        return f"git diff {base}...{head} failed: {(names.stderr or r.stderr).strip()[:200]}"
+    counts, lines = parse_diff(r.stdout)
+    return {f: counts.get(f, 0) for f in names.stdout.split("\0") if f}, lines
 
 
 def risk_problems(level: str, diff, cfg: dict) -> list[str]:

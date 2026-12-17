@@ -97,7 +97,7 @@ def reset_git_facts() -> None:
         _modules["check-goal.py"].reset_git_facts()
 
 
-def risk_test() -> None:
+def risk_pr_test() -> None:
     """Risk levels: the Risk line, the repo's R2 paths and patterns (on the diff, whole functions), R0's size, evidence per level."""
     rest = GOOD.split("\n\n", 1)[1].replace("$ make lint\n0 errors\n", "")
     na = "- mutation: not-applicable, no logic"
@@ -129,10 +129,11 @@ def risk_test() -> None:
         g("push", "-q", "origin", "main")
         g("fetch", "-q", "origin")
 
-        def at(**files: str) -> str:  # the repo's HEAD: origin/main plus one commit changing these files
+        def at(extra: dict | None = None, **files: str) -> str:  # the repo's HEAD: origin/main plus one commit changing these files
             g("checkout", "-q", "-B", "change", "origin/main")
-            for name, text in files.items():
-                put(f"src/{name.replace('_', '.')}", text)
+            for name, text in {**{f"{k.replace('_', '.')}": v for k, v in files.items()}, **(extra or {})}.items():
+                os.makedirs(os.path.dirname(f"{repo}/src/{name}"), exist_ok=True)
+                put(f"src/{name}", text)
             g("add", "src")
             g("commit", "-qm", "change", "--allow-empty")
             return g("rev-parse", "HEAD")
@@ -157,6 +158,11 @@ def risk_test() -> None:
         assert chk("Risk: R0 because a typo", quick.replace(na, "- mutation: ran fine")).strip() == "ok"
         assert 'no "## Review"' in chk("Risk: R0 because a typo", quick.replace("Simplify: nothing to cut", ""))
         assert "shows no mutation result" in chk("Risk: R1 because x", base.replace(na, "- mutation: ran fine"))
+        assert "Review has no line with its result" in chk("Risk: R0 because a typo", quick.replace("Simplify: nothing to cut", "ok"))  # one word is no result
+        at(big_txt="".join(f"x{i}\n" for i in range(25)) + "".join(f"{i}\n" for i in range(25, 100)))
+        assert chk("Risk: R0 because a typo", quick).strip() == "ok"  # exactly 50 changed lines
+        at(big_txt="".join(f"x{i}\n" for i in range(25)) + "".join(f"{i}\n" for i in range(25, 100)) + "end\n")
+        assert "R0 changes 51 lines" in chk("Risk: R0 because a typo", quick)
         at(big_txt="".join(f"x{i}\n" for i in range(30)) + "".join(f"{i}\n" for i in range(30, 100)))
         assert "R0 changes 60 lines" in chk("Risk: R0 because a typo", quick)
         assert chk("Risk: R1 because many numbers", quick.replace("Simplify: nothing to cut", "Simplify: x\n- Self-review, by a fresh opus context: x\n- Security review: x\n- Constitution: x")).strip() == "ok"
@@ -182,6 +188,22 @@ def risk_test() -> None:
         out = chk("Risk: R1 because x", base, {"risk_r2_diff": [r"^cmd_b\(\)"]})
         assert "src/ops.sh" in out and "cmd_b() {" in out, out
         assert chk("Risk: R2 because x", base, {"risk_r2_diff": [r"^cmd_b\(\)"]}).strip() == "ok"
+        # a path git quotes (non-ASCII, tab, quote), one holding " b/", and a binary file are still read
+        for name in ("0\u00e9.sh", 'q"t\tab.sh'):  # sorts before a.py: first in the diff
+            at(a_py=py.replace("x = 1", "x = 2"), extra={name: "DROP_TABLE\n"})
+            out = chk("Risk: R0 because x", quick, {"risk_r2": [f"src/{name}"]})
+            assert f"changes src/{name}, which matches" in out, (name, out)
+            out = chk("Risk: R0 because x", quick, {"risk_r2_diff": ["DROP_TABLE"]})
+            assert f"changes src/{name}, whose hunk" in out, (name, out)
+        at(extra={"x b/y.txt": "DROP_TABLE\n"})
+        out = chk("Risk: R0 because x", quick, {"risk_r2_diff": ["DROP_TABLE"]})
+        assert "changes src/x b/y.txt, whose hunk" in out, out
+        at(extra={"bin.dat": "\0DROP_TABLE\n"})
+        out = chk("Risk: R0 because x", quick, {"risk_r2_diff": ["DROP_TABLE"]})
+        assert "changes src/bin.dat, whose hunk" in out, out
+        at(extra={"bin.dat": "\0" + "x\n" * 60})
+        assert "R0 changes 60 lines" in chk("Risk: R0 because x", quick), "a binary file counts its lines"
+        assert "not R0, R1 or R2" in chk("Risk: R0-ish because x", quick)
         # R2 names opus or fable in its Review
         assert "naming opus or fable" in chk("Risk: R2 because x", base.replace("opus", "sonnet"))
         assert chk("Risk: R2 because x", base.replace("opus", "fable")).strip() == "ok"
@@ -204,6 +226,12 @@ def risk_test() -> None:
         assert 'changes src/ops.sh, which matches risk_r2 "src/*.sh"' in pr("Risk: R1 because x")
         assert "risk_r2" not in pr("Risk: R2 because x")
         assert "cannot read the diff" in pr("Risk: R1 because x", "nope")
+        # CI fetches the head itself (a private repo needs its token): a local refs/remotes/pr/head at the PR's head is diffed
+        g("update-ref", "refs/remotes/pr/head", head)
+        g("remote", "set-url", "origin", f"{tmp}/gone.git")  # no fetch can work now
+        assert 'changes src/ops.sh, which matches risk_r2 "src/*.sh"' in pr("Risk: R1 because x")
+        g("update-ref", "refs/remotes/pr/head", g("rev-parse", "origin/main"))  # a stale ref is not the PR's head
+        assert "cannot read the diff" in pr("Risk: R1 because x")
         # no git at all: R0 and R1 under rules fail rather than pass silently
         bare_dir = f"{tmp}/nogit"
         os.makedirs(bare_dir)
@@ -2742,7 +2770,7 @@ def main() -> None:
                     assert not re.search(rf"\b{re.escape(word)}\b", text, re.I), f"{name} names the kit's user ({word})"
     assurance_carry_test()
     land_stack_test()
-    for t in (risk_test, copy_without_plugin_test, cli_test, git_facts_test, git_fact_reset_test, ladder_goal_test,ladder_lands_test, ladder_landed_test, closed_test, runs_test, opus_build_test, issue_test, file_edit_test,
+    for t in (risk_pr_test, copy_without_plugin_test, cli_test, git_facts_test, git_fact_reset_test, ladder_goal_test,ladder_lands_test, ladder_landed_test, closed_test, runs_test, opus_build_test, issue_test, file_edit_test,
               goal_size_test, goal_warn_test, runner_plumbing_test, closed_markdown_test, test_run_anchor_test, opus_whole_line_test, issue_github_test,
               template_rules_test, parse_and_warning_test, estimates_test, plan_total_test, shipping_test, gate_test, levels_test, new_goal_levels_test, reports_test, close_test, plan_eta_test, lands_1a_test, step_model_1a_test, step_block_1a_test, page_test, page_check_test, person_words_test):
         t()

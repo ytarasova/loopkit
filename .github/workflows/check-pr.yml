@@ -33,6 +33,14 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: "3.12"
+      # The PR's head, for the Risk check's diff: fetched with the job's read-only token (a private repo needs it),
+      # sent as a one-time header and never stored in the clone. A private adopter copies this step too.
+      - run: |
+          git -c http.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)" \
+            fetch --no-tags origin "+refs/pull/$PR/head:refs/remotes/pr/head"
+        env:
+          PR: ${{ github.event.pull_request.number }}
+          GH_TOKEN: ${{ github.token }}
       # The body is read live by gh, never from the event payload: an edit re-runs this on the current text, and the
       # untrusted body is never expanded into the shell.
       - run: python3 "$KIT/check-pr.py" "$PR"
