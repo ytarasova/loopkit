@@ -269,6 +269,8 @@ def risk_pr_test() -> None:
         assert "src/d.md" in chk("Risk: R1 because x", base, dm)
         at(d_md=doc.replace("b\n", "B\n"))  # the same docs edit in a repo where .md is code: context counts again
         assert "src/d.md" in chk("Risk: R1 because x", base, {"risk_r2_diff": ["Danger"], "not_code": ["\\.txt$"]})
+        # a file under plans_dir is text too: its unchanged matching line is context only
+        assert chk("Risk: R1 because x", base, {"risk_r2_diff": ["Danger"], "not_code": ["\\.txt$"], "plans_dir": "src"}).strip() == "ok"
         # a path git quotes (non-ASCII, tab, quote), one holding " b/", and a binary file are still read
         for name in ("0\u00e9.sh", 'q"t\tab.sh'):  # sorts before a.py: first in the diff
             at(a_py=py.replace("x = 1", "x = 2"), extra={name: "DROP_TABLE\n"})
