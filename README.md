@@ -117,7 +117,7 @@ noclobber, because `mkdir` from uutils coreutils (Ubuntu 26.04) can succeed on a
   for at most `HEAVY_HOLD_POLLS` polls (default 30), and only while that pid is alive with the recorded start time, so a
   waiter never clears a slot whose holder is still cleaning up and a reused pid does not hold it. A one-line owner (an
   older copy's) is cleared on that second poll. A slot with no pid is stale after 60 minutes.
-- `HEAVY_POLL`: seconds between polls (a decimal such as 0.2 is fine), default 10 (the tests use 0.2). `HEAVY_HOLD_POLLS`: the bound above, default 30
+- `HEAVY_POLL`: seconds between polls, default 10 (the tests use 1). `HEAVY_HOLD_POLLS`: the bound above, default 30
   (about 5 minutes at the default poll).
 
 Install, from a clone of this repo kept at a stable path (`<clone>` below):

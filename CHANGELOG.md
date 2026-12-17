@@ -6,14 +6,13 @@ The kit's suite runs in parallel: `python3 scripts/test-all.py` runs every step 
 
 | Change | Where |
 | --- | --- |
-| `scripts/test-all.py`: the one list of the suite's steps, a process per step (at most the CPU count, 8 at most), the slow unittest files split by test, each step's wall time, a failed step's output printed whole, exit 1 if any failed. `-j 1` runs the steps one by one. | `scripts/test-all.py`, `.github/workflows/ci.yml` |
-| `test_goal_kit.py --jobs N` runs its tests over N spawned processes (the default is one after the other, as before); the long walk through the templates and scripts is now a test of its own, `kit_flow_test`. `goal kit ok` is still last. | `skills/write-goal/scripts/test_goal_kit.py` |
-| `HEAVY_POLL` takes a decimal above 0 (`0.2`); a bad value is still 10. The tests wait 0.2 s per poll, not 1 s, and the reference waiter in the fixtures honours `HEAVY_POLL`. test_release builds its repos once and copies them. | `bin/heavy`, `tests/test_heavy.py`, `tests/fixtures/heavy-reference.sh`, `tests/test_release.py` |
+| `scripts/test-all.py`: the one list of the suite's steps, a process per step (at most the CPU count, 8 at most), test_heavy, test_release and test_shell_guard split by test over 4, 3 and 2 processes, each step's wall time, a failed step's output printed whole, exit 1 if any failed. `-j 1` runs the steps one by one. | `scripts/test-all.py`, `.github/workflows/ci.yml` |
+| A new test keeps the step list complete: every `tests/test_*.py` and `.github/privacy/test_*.py` file must be in a step. | `tests/test_test_all.py` |
 | ci.yml's concurrency group is the PR number, or the commit for a push to main: every push to main has its own run and none waits for another. | `.github/workflows/ci.yml` |
 
 ### Upgrading from 0.14.57
 
-Nothing to change. A repo that copies `bin/heavy` may now set `HEAVY_POLL=0.5`.
+Nothing to change. A new test file goes into `STEPS` in `scripts/test-all.py`, not into ci.yml.
 
 ## 0.14.57
 

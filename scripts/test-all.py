@@ -4,8 +4,8 @@
 STEPS is the one list of what the suite is; ci.yml's kit-tests job runs this script and nothing else. Each step is its own
 process, at most N at a time (default: the CPU count, at most 8; -j 1 runs them one after the other, in the order listed,
 unsplit). A step's output is kept and printed whole only if it fails. Each step prints its wall time, then the total; the exit
-code is 1 if any step failed. test_goal_kit.py spreads its own tests over N processes (--jobs N), and a unittest step with a
-shard count above 1 is split into that many processes by test, each running its share of `python -m unittest <test ids>`.
+code is 1 if any step failed. A step with a shard count above 1 is split into that many processes by test, each running its
+share of `python -m unittest <test ids>`.
 """
 import os
 import subprocess
@@ -49,8 +49,6 @@ def pieces(jobs: int) -> list:
     """(label, python arguments) for each process to run: a step as it is, or its tests dealt out over its shards."""
     out = []
     for name, args, shards in STEPS:
-        if name == "test_goal_kit" and jobs > 1:
-            args = (*args, "--jobs", str(jobs))
         if shards > 1 and jobs > 1:
             ids = test_ids(args[-1])
             head = (*W, "-m", "unittest")  # test_heavy.py is run as a script; its tests are the same either way

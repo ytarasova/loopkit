@@ -5,7 +5,7 @@
 # changing that file changes the slots for every waiter at once. A slot is a directory holding an owner file, and the owner
 # file is the claim: bash creates it with noclobber (O_EXCL), because mkdir from uutils coreutils (Ubuntu 26.04) is not
 # exclusive. Slot 1 is ~/.local/state/ark-heavy.lock (the name the one-slot version used), slot n>1 is ~/.local/state/ark-heavy.lock.<n>.
-# HEAVY_LOCK replaces that base path; HEAVY_POLL (seconds, a whole number or a decimal such as 0.2, above 0; default 10) is the wait between polls.
+# HEAVY_LOCK replaces that base path; HEAVY_POLL (whole seconds, default 10) is the wait between polls.
 # Waiters queue as ticket files in ~/.local/state/ark-heavy.lock.queue, named <start epoch>-<pid>: only the oldest
 # live tickets, as many as there are free slots, may take one, so a new arrival never passes a long waiter.
 # The owner file holds "<who> <pid> <start UTC> <command>" on line 1 (control characters turned into spaces, trailing
@@ -37,7 +37,7 @@
 # (interrupted while queued) writes no line.
 base=${HEAVY_LOCK:-~/.local/state/ark-heavy.lock}
 Q=$base.queue
-poll=${HEAVY_POLL:-10}; { [[ $poll =~ ^[0-9]+(\.[0-9]+)?$ ]] && [[ $poll =~ [1-9] ]]; } || poll=10
+poll=${HEAVY_POLL:-10}; [[ $poll =~ ^[1-9][0-9]*$ ]] || poll=10
 hold=${HEAVY_HOLD_POLLS:-30}; [[ $hold =~ ^[1-9][0-9]*$ ]] || hold=30
 
 # A slot count: a whole number from 1 to 999 (leading zeros allowed), else nothing.
