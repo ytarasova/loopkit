@@ -58,6 +58,14 @@ test("heavy: the exit code of the command passes through", () => {
   expect(existsSync(lock)).toBe(false);
 });
 
+test("heavy: the slot is released whatever the command's last word ends in", () => {
+  for (const last of [["true", ""], ["echo", "x "], ["echo", "x\n"], ["echo", "\t"]]) {
+    const lock = join(tmp(), "lock");
+    expect(sync(lock, ["me", ...last]).exitCode).toBe(0);
+    expect(existsSync(lock)).toBe(false);
+  }
+});
+
 test("heavy: status lists each slot, free or held", async () => {
   const lock = join(tmp(), "lock");
   const p = run(lock, ["holder", "sleep", "5"]);

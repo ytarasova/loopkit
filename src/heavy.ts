@@ -75,7 +75,8 @@ export async function heavy(args: string[], env: Env, repoSlots: () => Promise<u
   const top = spawnSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" });
   // No space in the worktree's name: the pid must stay the second field of the owner line, for the script too.
   const tree = top.status === 0 && top.stdout.trim() ? basename(top.stdout.trim()).replace(/\s+/g, "-") : "-";
-  const line = `${who}:${tree} ${process.pid} ${new Date().toISOString().replace(/\.\d+Z$/, "Z")} ${command.join(" ").replace(/[\x00-\x1f]/g, " ")}`;
+  // One line, trimmed as ownerOf trims the file, so the line written and the line compared at release are the same.
+  const line = `${who}:${tree} ${process.pid} ${new Date().toISOString().replace(/\.\d+Z$/, "Z")} ${command.join(" ")}`.replace(/[\x00-\x1f]/g, " ").trimEnd();
   const wait = Number(env.LOOPKIT_HEAVY_WAIT_MS) || 60_000;
   mkdirSync(dirname(base), { recursive: true });
 
