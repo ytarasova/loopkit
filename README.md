@@ -156,6 +156,7 @@ overrides both for one run, and `HEAVY_MAX_HOLD=0` means none. The cap counts fr
 queue. Past it, heavy sends TERM to the check's own process group, KILL after `HEAVY_KILL_GRACE` seconds (default 10), frees the slot,
 exits 124 and prints `heavy: <who> stopped after <elapsed>s (cap <cap>s from <env|line|section>): <command>; slot freed`.
 `heavy status` ends with `last cap hit: <who> <start> stopped after <elapsed>s: <command>` when the log holds a cap kill.
+A SIGKILLed heavy leaves its check uncapped (the timer signals only while its own heavy is alive, so it can never hit a stranger's process): never kill heavy with -9.
 Limits of the bash matcher: plain words only (no quoting), no basename or wrapper reading (`env`, `nice`, `bash -c`), and
 macOS path case is compared as written. The guard ignores `cap=<n>` at the end of a header or a line.
 

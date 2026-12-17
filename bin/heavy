@@ -243,17 +243,15 @@ hs=$(start_of $$)   # heavy's start time: tells it from an unrelated process tha
 rm -f "$capmark"    # a stale marker of a dead heavy with this pid must not read as a cap kill
 set -m; "$@" <&0 & bg=$! grp=$!
 # The timer is its own group (set -m), so one kill of that group ends it and its sleep, never leaving an orphan. It counts from
-# here, the start of the check, and tells the main script by the marker file that it fired. It signals the CHECK's group while
-# that group has a member (a group id is never reused while it has one), even when heavy was SIGKILLed: then it writes no
-# marker and, after the KILL, removes the dead heavy's owner file so the slot is free. An empty group ends it. Its stderr is silenced (no "Terminated" line when heavy stops it).
+# here, the start of the check, and tells the main script by the marker file that it fired. It signals only while this very
+# heavy is alive (pid and start time, before the TERM and again before the KILL): once heavy is gone the group id may be
+# a stranger's, so the timer ends and signals nothing. A SIGKILLed heavy therefore leaves its check uncapped: never kill heavy
+# with -9. Its stderr is silenced (no "Terminated" line when heavy stops it). HEAVY_TEST_HS fakes the recorded start time (tests).
 if [ -n "$cap" ]; then
-  up() { local n; kill -0 "$1" 2>/dev/null && { n=$(start_of "$1"); [ -z "$n" ] || [ "$n" = "$hs" ]; }; }
-  gp() { kill -0 -- "-$grp" 2>/dev/null; }   # the check's group has a member: a group id is never reused while it has one
-  ( sleep "$cap"; gp || exit 0; up "$$" && : >"$capmark"; kill -TERM -- "-$grp" 2>/dev/null
-    sleep "$grace"; ! gp || kill -KILL -- "-$grp" 2>/dev/null
-    # heavy was SIGKILLed: nobody else frees its slot, so the timer removes the owner file (line 2 starts with heavy's pid)
-    up "$$" || { sleep 1; o=$(cat "$L/owner" 2>/dev/null); [[ $o == *$'\n'"$$"* ]] && { rm -f "$L/owner"; rmdir "$L" 2>/dev/null; }; }
-  ) </dev/null 2>/dev/null & tm=$!
+  ths=${HEAVY_TEST_HS-$hs}
+  up() { local n; kill -0 "$$" 2>/dev/null && { n=$(start_of "$$"); [ -z "$n" ] || [ "$n" = "$ths" ]; }; }
+  ( sleep "$cap"; up || exit 0; : >"$capmark"; kill -TERM -- "-$grp" 2>/dev/null
+    sleep "$grace"; up || exit 0; kill -KILL -- "-$grp" 2>/dev/null ) </dev/null 2>/dev/null & tm=$!
 fi
 set +m
 # The owner line now carries the check's pid (its group leader), so a SIGKILL to heavy alone does not free the slot.
