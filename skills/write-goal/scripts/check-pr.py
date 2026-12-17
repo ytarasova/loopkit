@@ -606,15 +606,16 @@ def risk_problems(level: str, diff, cfg: dict) -> list[str]:
     out += [f"{level} changes {f}, the repo's own settings: it is R2" for f in counts if f.lower() == ".claude/loopkit.json"]
     seen = set()
     plans = os.path.normpath(cfg["plans_dir"]) + "/"
+    texts = {f for f in counts if f.startswith(plans) or any(re.search(r, f) for r in cfg["not_code"])}  # text and docs files
     for f, text, changed in lines:
-        if not changed and (f.startswith(plans) or any(re.search(r, f) for r in cfg["not_code"])):
+        if not changed and f in texts:
             continue  # a docs file: its unchanged context lines (a whole section under -W) are not what the PR changed
         for rx in cfg["risk_r2_diff"]:
             if (f, rx) not in seen and re.search(rx, text):
                 seen.add((f, rx))
                 out.append(f'{level} changes {f}, whose hunk holds "{text.strip()[:80]}" matching risk_r2_diff "{rx}": it is R2')
     if level == "R0":  # text and docs only: the same not_code and plans_dir rule as stale()
-        code = [f for f in counts if not (f.startswith(plans) or any(re.search(r, f) for r in cfg["not_code"]))]
+        code = [f for f in counts if f not in texts]
         if code:
             out.append(f"R0 is text and docs only (files matched by not_code): {code[0]} is not; claim R1 or R2" + (f" and {len(code) - 1} more" if len(code) > 1 else ""))
     if level == "R0" and sum(counts.values()) > 50:

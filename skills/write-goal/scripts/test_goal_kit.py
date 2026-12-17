@@ -250,8 +250,8 @@ def risk_pr_test() -> None:
         assert 'changes src/a.py, whose hunk holds "def close_session(s):" matching risk_r2_diff "close_session"' in out, out
         at(a_py=py.replace("y = 1", "y = 2"))
         # a change in `other` only: the -W hunk header names close_session, but the hunk's own lines do not: not R2
-        assert chk("Risk: R1 because x", base, {"risk_r2_diff": ["close_session"]}).strip() == "ok"  # the @@ header is never matched
-        assert chk("Risk: R1 because x", base, {"risk_r2_diff": ["no_such_name"]}).strip() == "ok"
+        assert chk("Risk: R1 because x", base, {"risk_r2_diff": ["close_session"], **mdc}).strip() == "ok"  # the @@ header is never matched
+        assert chk("Risk: R1 because x", base, {"risk_r2_diff": ["no_such_name"], **mdc}).strip() == "ok"
         at(a_py=py.replace("x = 1", "x = 2"))  # the def line is a context line, its prefix stripped: `^` anchors
         assert "matching risk_r2_diff" in chk("Risk: R1 because x", base, {"risk_r2_diff": ["^def close_session"], **mdc})
         at(a_py=py.replace("y = 1", "y = 2\n    DROP_TABLE(users)"))
