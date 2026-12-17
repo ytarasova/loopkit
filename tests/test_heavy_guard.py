@@ -329,20 +329,70 @@ class Guard(unittest.TestCase):
             self.refused(c)
         self.allowed("bash script.sh <<< 'make lint'")
 
-    def test_a_280_kb_command_is_judged_in_under_a_second(self):
+    @staticmethod
+    def module():
         sys.dont_write_bytecode = True
         sys.path.insert(0, os.path.dirname(GUARD))
         import heavy_guard
-        big = "echo a; " * 35000 + "cat <<'EOF'\nbody\nEOF\n"
-        old = os.environ.get("HEAVY_LOCK")
+        return heavy_guard
+
+    def judged(self, cmd, lv):
+        """heavy_guard.judge(cmd) with the level reader answering lv (a level name, or None for no level)."""
+        heavy_guard = self.module()
+        old, real = os.environ.get("HEAVY_LOCK"), heavy_guard.level
         os.environ["HEAVY_LOCK"] = self.lock
+        heavy_guard.level = lambda cwd: {"level": lv, "session": "x", "parent": ""} if lv else None
         try:
-            t = time.process_time()  # CPU time: a loaded machine must not fail it
-            self.assertIsNone(heavy_guard.judge(big, self.wt))
-            took = time.process_time() - t
+            return heavy_guard.judge(cmd, self.wt)
         finally:
+            heavy_guard.level = real
             os.environ.pop("HEAVY_LOCK") if old is None else os.environ.update(HEAVY_LOCK=old)
-        self.assertLess(took, 1.0, f"judge took {took:.2f}s")
+
+    def test_a_command_over_the_cap_is_refused_at_every_level(self):
+        heavy_guard = self.module()
+        long = "echo a; " * (heavy_guard.MAX_BYTES // 8 + 1)
+        for lv in ("L0", "L1", "L2", "L3"):
+            self.assertEqual(self.judged(long, lv), heavy_guard.TOO_LONG, lv)
+        self.assertEqual(heavy_guard.TOO_LONG, "command too long for the guard to read: split it")
+        at = long[:heavy_guard.MAX_BYTES]
+        self.assertIsNone(self.judged(at, "L3"))  # at the cap: read
+        self.assertEqual(self.judged(at + "a", "L3"), heavy_guard.TOO_LONG)  # one byte over
+        self.assertEqual(self.judged("\u00e9" * 33000, "L3"), heavy_guard.TOO_LONG)  # 66,000 bytes, 33,000 characters
+
+    def test_101_heredoc_openers_are_refused_at_once_and_100_are_read(self):
+        heavy_guard = self.module()
+        for cmd in ("bash<<<b " * 101, "while " * 11000, "echo a; " * 9000):
+            t = time.process_time()  # CPU time: a loaded machine must not fail it
+            self.assertEqual(self.judged(cmd, "L3"), heavy_guard.TOO_LONG)
+            took = time.process_time() - t
+            self.assertLess(took, 0.05, f"refusal took {took:.3f}s")
+        self.assertIsNone(self.judged("cat <<<x; " * 100, "L3"))  # 100 are read
+        self.assertEqual(self.judged("bash<<<b " * 101, None), None)  # no level: not judged (and quickly)
+
+    def test_here_strings_times_size_over_4_caps_are_refused_at_a_level_and_not_read_with_none(self):
+        heavy_guard = self.module()
+        cmd = "if " * 15000 + "bash<<<b " * 100 + "; make lint"  # 45.9 KB: under the byte cap
+        t = time.process_time()
+        self.assertEqual(self.judged(cmd, "L3"), heavy_guard.TOO_LONG)
+        self.assertLess(time.process_time() - t, 0.05)
+        t = time.process_time()
+        self.assertIsNone(self.judged(cmd, None))  # no level: the first N bytes are not read either (and it is quick)
+        self.assertLess(time.process_time() - t, 0.05)
+        self.assertNotEqual(self.judged("echo a; " * 100 + "cat <<<x; " * 100, "L3"), heavy_guard.TOO_LONG)  # 100 at 1.8 KB
+
+    def test_over_the_cap_with_no_level_a_cut_heredoc_body_is_not_read_as_commands(self):
+        heavy_guard = self.module()
+        cmd = "cat <<'EOF'\nmake lint\n" + "a" * 70000 + "\nEOF\n"
+        self.assertGreater(len(cmd), heavy_guard.MAX_BYTES)
+        self.assertIsNone(self.judged(cmd, None))  # the cut leaves the heredoc open: allowed
+        self.assertEqual(self.judged(cmd, "L1"), heavy_guard.TOO_LONG)
+
+    def test_over_the_cap_with_no_level_only_the_first_cap_bytes_are_judged(self):
+        heavy_guard = self.module()
+        pad = "echo a; " * (heavy_guard.MAX_BYTES // 8 - 8)
+        self.assertIn("make lint", self.judged(pad + "make lint; " + "echo a; " * 100, None) or "")  # inside the first N
+        self.assertIsNone(self.judged(pad + "echo a; " * 100 + "make lint", None))  # beyond N: let through
+        self.assertIsNone(self.judged("echo a; " * 35000, None))  # an ordinary long command stays allowed
 
     def test_unreadable_forms_are_not_refused_by_the_heavy_guard(self):
         for c in ('eval "$CMD"', "cat f | bash", "curl x | sh", "some | bash -s", "xargs sh -c \"$1\"",

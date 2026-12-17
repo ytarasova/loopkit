@@ -114,6 +114,19 @@ def bold_steps(body: str) -> list[tuple[str, str]]:
     return out
 
 
+RISK = re.compile(r"\bRisk:[ \t]*(\w*)(?:[ \t]+because[ \t]+(?!\w+:)(\S))?")
+
+
+def step_risk(master: str, plan: str, step: str) -> re.Match | None:
+    """The `Risk:` match of step `step` of Plan `plan` in the master plan (group 1 is the level), or None."""
+    for head, body in sections(master).items():
+        if re.match(rf"Plan {plan}:", head):
+            for m, line in plan_steps(body):
+                if m == step:
+                    return RISK.search(line.replace("**", "").replace("`", ""))
+    return None
+
+
 ESTIMATE = re.compile(r"\bEstimate:[ \t]*(?:(\d+(?:\.\d+)?)[ \t]*h)?(?:[ \t]*(\d+)[ \t]*m)?")
 STEP_MAX, STEP_IDEAL, PLAN_MAX = 4 * 60, 60, 16 * 60  # minutes: a step at most 4h (1h or less ideally), a plan (a task) at most 16h
 KEEP = 'The owner: "always keep shipping!"'
@@ -400,7 +413,7 @@ def check(goal: str, master: str, prog: str, cfg: dict, evidence: str = "") -> t
             for m, line in plan_steps(body):
                 if (re.match(r"Plan (\d+)", head).group(1), m) in ticked:  # pyright: ignore[reportOptionalMemberAccess]  # plans' keys all match
                     continue
-                got = re.search(r"\bRisk:[ \t]*(\w*)(?:[ \t]+because[ \t]+(?!\w+:)(\S))?", line.replace("**", "").replace("`", ""))
+                got = RISK.search(line.replace("**", "").replace("`", ""))
                 if not got:
                     fails.append(f'"{head}" step {m} has no risk: add "Risk: R0|R1|R2 because <reason>" (write-goal, Risk levels).')
                 elif got.group(1) not in ("R0", "R1", "R2"):

@@ -4,6 +4,7 @@ import io
 import json
 import os
 import re
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -17,9 +18,10 @@ spec.loader.exec_module(release)  # pyright: ignore[reportOptionalMemberAccess] 
 REAL_RUN = release.run
 EMAIL = "fixture@example.invalid"
 SCRIPTS = "skills/write-goal/scripts"
-MOVED = "main moved: merge origin/main, rerun the suite, restate Assurance, rerun release.py"
 PUSH_MAIN = ["git", "push", "origin", "HEAD:refs/heads/main"]
 REPO = "acme/kit"
+with open(os.path.join(ROOT, "changelog.d", "scriv.ini")) as _f:
+    SCRIV_INI = _f.read()  # the repo's own config, so the tests run the real tool with the real settings
 
 
 def git(cwd, *args):
@@ -43,7 +45,7 @@ def clone(origin, dest):
 class Env:
     """origin.git with main (tags v0.14.1..3, release/0.14) and a PR branch `feat`; `work` is the clone the script runs in."""
 
-    def __init__(self, root, unreleased=True, extra_tags=(), stray=False):
+    def __init__(self, root, unreleased=True, extra_tags=(), stray=False, fragment=False):
         self.root = root
         self.origin = os.path.join(root, "origin.git")
         git(root, "init", "-q", "--bare", "-b", "main", self.origin)
@@ -55,7 +57,8 @@ class Env:
         put(self.seed, ".claude-plugin/plugin.json", '{\n  "name": "loopkit",\n  "version": "0.14.3",\n  "x": 1\n}\n')
         put(self.seed, f"{SCRIPTS}/config.py", 'KIT = "0.14.3"  # this kit\n')
         put(self.seed, f"{SCRIPTS}/check-pr.py", "OLD = (0, 14, 2)  # since 0.14.2\n")
-        put(self.seed, "CHANGELOG.md", "# Changelog\n\n## 0.14.3\n\nOld.\n")
+        put(self.seed, "CHANGELOG.md", "# Changelog\n\n<!-- scriv-insert-here -->\n\n## 0.14.3\n\nOld.\n")
+        put(self.seed, "changelog.d/scriv.ini", SCRIV_INI)
         for i in (1, 2, 3):
             put(self.seed, f"f{i}.txt", "x\n")
             git(self.seed, "add", "-A")
@@ -69,9 +72,11 @@ class Env:
         git(self.seed, "push", "-q", "origin", "main", "--tags", "main:refs/heads/release/0.14")
         git(self.seed, "checkout", "-q", "-b", "feat")
         if unreleased:
-            log = "# Changelog\n\n## Unreleased\n\nA change.\n\n### Upgrading from <prev>\n\nNothing.\n\n"
+            log = "# Changelog\n\n<!-- scriv-insert-here -->\n\n## Unreleased\n\nA change.\n\n### Upgrading from <prev>\n\nNothing.\n\n"
             log += "## 0.14.4\n\nStray.\n\n" if stray else ""
             put(self.seed, "CHANGELOG.md", log + "## 0.14.3\n\nOld.\n")
+        if fragment:
+            put(self.seed, "changelog.d/feat.md", "A fragment change.\n\n| Change | Where |\n| --- | --- |\n| row feat | `feat.py` |\n\n### Upgrading from <prev>\n\nFragment upgrade.\n")
         with open(os.path.join(self.seed, SCRIPTS, "check-pr.py"), "a") as f:
             f.write("GATE = (0, 14, 99)  # set at merge\n")
         git(self.seed, "add", "-A")
@@ -92,9 +97,18 @@ class Env:
         git(self.seed, "commit", "-q", "-m", f"m{self.moved}")
         git(self.seed, "push", "-q", "origin", "main")
 
-    def squash(self, msg="squash"):
-        m = clone(self.origin, os.path.join(self.root, f"merger{self.moved}"))
-        git(m, "merge", "-q", "--squash", "origin/feat")
+    def add_pr(self, branch, text):
+        """Another PR branch, cut from the original main, whose only change is one fragment file."""
+        git(self.seed, "checkout", "-q", "-b", branch, "v0.14.3")
+        put(self.seed, f"changelog.d/{branch}.md", text)
+        git(self.seed, "add", "-A")
+        git(self.seed, "commit", "-q", "-m", branch)
+        git(self.seed, "push", "-q", "origin", branch)
+        git(self.seed, "checkout", "-q", "main")
+
+    def squash(self, msg="squash", branch="feat"):
+        m = clone(self.origin, os.path.join(self.root, f"merger{self.moved}-{branch}"))
+        git(m, "merge", "-q", "--squash", f"origin/{branch}")
         git(m, "commit", "-q", "-m", msg)
         git(m, "push", "-q", "origin", "main")
         return git(m, "rev-parse", "HEAD")
@@ -122,8 +136,10 @@ class Env:
 class Fake:
     """The runner: real git, canned gh."""
 
-    def __init__(self, env, checks_rc=0, moves=0, ci="success", reject=0, no_checks=False, squash=None, lose_ack=0, tag_race=False, **pr):
+    def __init__(self, env, checks_rc=0, moves=0, ci="success", reject=0, no_checks=False, squash=None, lose_ack=0, tag_race=False,
+                 mergeable=("MERGEABLE",), **pr):
         self.env, self.checks_rc, self.moves, self.calls, self.squash = env, checks_rc, moves, [], squash
+        self.mergeable = list(mergeable)  # what GitHub answers, one per ask; the last one repeats
         self.timeouts = []
         self.ci, self.reject, self.no_checks, self.pending = ci, reject, no_checks, 1
         self.lose_ack, self.tag_race = lose_ack, tag_race
@@ -141,9 +157,13 @@ class Fake:
                 REAL_RUN(cmd, cwd, timeout)  # the push lands, the answer is lost
                 return 1, "connection reset"
             return REAL_RUN(cmd, cwd, timeout)
+        if cmd[0] == "uvx":  # the real changelog tool: never faked
+            return REAL_RUN(cmd, cwd, timeout)
         what = cmd[1:3]
         if what == ["pr", "view"]:
             fields = cmd[cmd.index("--json") + 1]
+            if fields == "mergeable":
+                return 0, json.dumps({"mergeable": self.mergeable.pop(0) if len(self.mergeable) > 1 else self.mergeable[0]})
             if fields.startswith("headRefName"):
                 return 0, json.dumps({"headRefName": "feat", "headRefOid": self.env.feat, **self.pr})
             if fields == "headRefOid":
@@ -202,7 +222,8 @@ class ReleaseTest(unittest.TestCase):
         if env is None:
             tmp = tempfile.TemporaryDirectory()
             self.addCleanup(tmp.cleanup)
-            env = Env(tmp.name, unreleased=kw.pop("unreleased", True), extra_tags=kw.pop("extra_tags", ()), stray=kw.pop("stray", False))
+            env = Env(tmp.name, unreleased=kw.pop("unreleased", True), extra_tags=kw.pop("extra_tags", ()), stray=kw.pop("stray", False),
+                      fragment=kw.pop("fragment", False))
         if setup:
             setup(env)
         fake = fake or Fake(env, **kw)
@@ -314,18 +335,45 @@ class ReleaseTest(unittest.TestCase):
         with mock.patch.object(release, "run", Fake(env)), self.assertRaisesRegex(release.Refuse, "dirty"):
             release.release(7, env.work, False)
 
-    def test_a_head_without_origin_main_refuses_before_anything(self):
-        env, fake, _, ok = self.go(setup=lambda e: e.move_main())
+    def test_a_head_behind_main_but_mergeable_and_green_is_squashed(self):  # UC2
+        env, fake, out, ok = self.go(setup=lambda e: e.move_main(), full=False)
+        self.assertTrue(ok, getattr(self, "err", ""))
+        self.assertEqual(len(fake.watches()), 1)
+        (merge,) = fake.gh("pr", "merge")
+        self.assertEqual(merge[merge.index("--match-head-commit") + 1], env.feat)
+        self.assertEqual(git(env.origin, "log", "-1", "--format=%s", "main"), "squash")
+        self.assertEqual(git(env.origin, "log", "-2", "--format=%s", "main").splitlines()[1], "m1")
+        self.assertEqual(git(env.origin, "merge-base", "feat", "main~1"), git(env.origin, "rev-parse", "v0.14.3"))  # feat never had m1
+
+    def test_main_moving_during_ci_does_not_stop_the_merge(self):
+        env, fake, _, ok = self.go(moves=1)
+        self.assertTrue(ok, getattr(self, "err", ""))
+        self.assertEqual(len(fake.gh("pr", "merge")), 1)
+
+    def test_a_conflicting_pr_refuses_with_a_clear_line_before_waiting_or_merging(self):
+        env, fake, _, ok = self.go(mergeable=("CONFLICTING",))
         self.assertFalse(ok)
-        self.assertEqual(self.err, MOVED)
+        self.assertIn("conflicts with main", self.err)
+        self.assertIn("merge origin/main into it", self.err)
         self.assertEqual(fake.watches(), [])
         self.assertEqual(fake.gh("pr", "merge"), [])
+        self.assertEqual(git(env.work, "branch", "--show-current"), "main")
 
-    def test_main_moving_during_ci_refuses_before_the_merge(self):
-        env, fake, _, ok = self.go(moves=1)
+    def test_a_conflict_that_appears_while_the_checks_run_refuses_before_the_merge(self):
+        env, fake, _, ok = self.go(mergeable=("MERGEABLE", "CONFLICTING"))
         self.assertFalse(ok)
-        self.assertEqual(self.err, MOVED)
+        self.assertIn("conflicts with main", self.err)
+        self.assertEqual(len(fake.watches()), 1)
         self.assertEqual(fake.gh("pr", "merge"), [])
+
+    def test_unknown_mergeable_is_retried_then_bounded(self):
+        env, fake, _, ok = self.go(mergeable=("UNKNOWN", "UNKNOWN", "MERGEABLE"))
+        self.assertTrue(ok, getattr(self, "err", ""))
+        env, fake, _, ok = self.go(mergeable=("UNKNOWN",))
+        self.assertFalse(ok)
+        self.assertIn("UNKNOWN", self.err)
+        self.assertEqual(fake.gh("pr", "merge"), [])
+        self.assertEqual(len([c for c in fake.calls if c[:3] == ["gh", "pr", "view"] and "mergeable" in c]), release.MERGEABLE_TRIES)
 
     def test_refuses_without_unreleased(self):
         env, fake, _, ok = self.go(unreleased=False)
@@ -630,6 +678,179 @@ class ReleaseTest(unittest.TestCase):
         self.assertFalse(ok)
         self.assertIn("config.py", self.err)
         self.assertEqual((env.tip("main"), fake.pushes(), fake.gh("release")), (tip, [], []))
+
+    # --- changelog fragments (changelog.d/*.md, collected by the real scriv, run through `uvx`) ---
+
+    @staticmethod
+    def section(log, v="0.14.4"):
+        return re.search(rf"^## {re.escape(v)}\n(.*?)(?=^## |\Z)", log, re.M | re.S).group(1)  # pyright: ignore[reportOptionalMemberAccess]  # a missing section fails the test
+
+    def scratch(self, **kw):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        return Env(tmp.name, **kw)
+
+    def test_two_prs_with_one_fragment_each_squash_back_to_back_and_release_as_one_version(self):  # UC1
+        env = self.scratch(unreleased=False, fragment=True)
+        env.add_pr("feat2", "Second change.\n\n| Change | Where |\n| --- | --- |\n| row two | `two.py` |\n")
+        env.squash("one (#11)")
+        env.squash("two (#12)", "feat2")  # no CHANGELOG touched by either: no conflict
+        sha, fake, ok = self.pm(env)
+        self.assertTrue(ok, getattr(self, "err", ""))
+        log = env.show("CHANGELOG.md")
+        self.assertEqual(len(re.findall(r"^## 0\.14\.4$", log, re.M)), 1)
+        self.assertTrue(log.startswith("# Changelog\n\n<!-- scriv-insert-here -->\n"))
+        sec = self.section(log)
+        for text in ("A fragment change.", "row feat", "Second change.", "row two", "### Upgrading from 0.14.3\n", "Fragment upgrade."):
+            self.assertIn(text, sec)
+        self.assertNotIn("<prev>", log)
+        self.assertNotIn("Unreleased", log)
+        self.assertEqual(git(env.origin, "ls-tree", "--name-only", "main", "changelog.d/"), "changelog.d/scriv.ini")  # fragments gone
+        self.assertEqual(set(git(env.origin, "diff", "--name-status", "main~1", "main").splitlines()),
+                         {"M\tCHANGELOG.md", "M\t.claude-plugin/plugin.json", f"M\t{SCRIPTS}/config.py", f"M\t{SCRIPTS}/check-pr.py",
+                          "D\tchangelog.d/feat.md", "D\tchangelog.d/feat2.md"})
+        self.assertEqual(git(env.origin, "log", "--format=%s", "main").splitlines().count("release: loopkit 0.14.4"), 1)
+        (create,) = fake.gh("release", "create")
+        notes = create[create.index("--notes") + 1]
+        for text in ("A fragment change.", "Second change.", "#11", "#12"):
+            self.assertIn(text, notes)
+        (tool,) = [c for c in fake.calls if c[0] == "uvx"]
+        self.assertEqual(tool, [*release.SCRIV, "collect", "--version", "0.14.4", "--no-add", "--no-edit"])  # git config cannot open an editor
+        self.assertRegex(release.SCRIV[-1], r"^scriv==\d+\.\d+\.\d+$")  # pinned
+        i = release.SCRIV.index("--exclude-newer")  # and its dependencies cannot move
+        self.assertRegex(release.SCRIV[i + 1], r"^\d{4}-\d\d-\d\d(T00:00:00Z)?$")
+        self.assertLess(i, len(release.SCRIV) - 1)  # an option of uvx comes before the tool name
+        self.assertEqual(env.tip("v0.14.4^{commit}"), sha)
+
+    def test_the_real_changelog_collects(self):
+        """scriv refuses a CHANGELOG with a non-version heading (`## Earlier`) unless a scriv-end-here marker precedes it."""
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        shutil.copy(os.path.join(ROOT, "CHANGELOG.md"), tmp.name)
+        put(tmp.name, "changelog.d/scriv.ini", SCRIV_INI)
+        put(tmp.name, "changelog.d/one.md", "A change.\n")
+        rc, out = REAL_RUN([*release.SCRIV, "collect", "--version", "0.14.9999", "--no-add", "--no-edit"], tmp.name, 300)
+        self.assertEqual(rc, 0, out)
+        with open(os.path.join(tmp.name, "CHANGELOG.md")) as f:
+            log = f.read()
+        self.assertEqual(len(re.findall(r"^## 0\.14\.9999$", log, re.M)), 1)
+        self.assertIn("A change.", self.section(log, "0.14.9999"))
+
+    def test_version_no_push_commits_locally_and_push_pushes_it(self):
+        env = self.scratch()
+        env.squash("feat (#11)")
+        tip = env.tip("main")
+        with mock.patch.object(release, "run", Fake(env)), mock.patch.dict(os.environ, {"GITHUB_REPOSITORY": REPO}), redirect_stdout(io.StringIO()):
+            sha = release.post_merge_version(env.work, push=False)
+            self.assertEqual((env.tip("main"), git(env.work, "rev-parse", "HEAD")), (tip, sha))  # made here, pushed nowhere
+            self.assertEqual(git(env.work, "log", "-1", "--format=%s"), "release: loopkit 0.14.4")
+            self.assertEqual(release.main(["--post-merge", "push", "--sha", sha, "--repo", env.work]), 0)
+        self.assertEqual(env.tip("main"), sha)
+        with self.assertRaises(SystemExit), redirect_stdout(io.StringIO()), mock.patch("sys.stderr", io.StringIO()):
+            release.main(["--post-merge", "publish", "--sha", sha, "--no-push"])  # --no-push is for `version` only
+
+    def test_push_refuses_a_head_that_is_not_the_version_commit(self):
+        env = self.scratch()
+        env.squash("feat (#11)")
+        with mock.patch.object(release, "run", Fake(env)), mock.patch.dict(os.environ, {"GITHUB_REPOSITORY": REPO}), redirect_stdout(io.StringIO()):
+            release.post_merge_version(env.work, push=False)
+            with self.assertRaises(release.Refuse):
+                release.post_merge_push(env.work, env.tip("main"))
+        self.assertNotIn("0.14.4", env.show("CHANGELOG.md"))
+
+    def test_an_old_style_unreleased_pr_still_releases_through_the_collect(self):
+        env = self.scratch()
+        env.squash("feat (#11)")
+        sha, fake, ok = self.pm(env)
+        self.assertTrue(ok, getattr(self, "err", ""))
+        self.assertEqual(len([c for c in fake.calls if c[0] == "uvx"]), 1)
+        log = env.show("CHANGELOG.md")
+        sec = self.section(log)
+        self.assertIn("A change.", sec)
+        self.assertIn("### Upgrading from 0.14.3\n", sec)
+        self.assertNotIn("Unreleased", log)
+        self.assertEqual(env.tip("v0.14.4^{commit}"), sha)
+
+    def test_unreleased_and_a_fragment_land_in_one_section(self):
+        env = self.scratch(fragment=True)
+        env.squash("feat (#11)")
+        sha, fake, ok = self.pm(env)
+        self.assertTrue(ok, getattr(self, "err", ""))
+        log = env.show("CHANGELOG.md")
+        self.assertEqual(len(re.findall(r"^## 0\.14\.4$", log, re.M)), 1)
+        sec = self.section(log)
+        for text in ("A change.", "Nothing.", "A fragment change.", "row feat", "Fragment upgrade."):
+            self.assertIn(text, sec)
+        self.assertEqual(log.count("### Upgrading from 0.14.3"), 1)
+        self.assertNotIn("<prev>", log)
+        self.assertNotIn("Unreleased", log)
+        self.assertEqual(git(env.origin, "ls-tree", "--name-only", "main", "changelog.d/"), "changelog.d/scriv.ini")
+        self.assertIn("## 0.14.3\n\nOld.", log)  # the earlier release is untouched
+
+    def test_unreleased_only_lands_at_the_marker_not_in_place(self):
+        env = self.scratch(unreleased=False)
+        env.commit_main("log (#11)", {"CHANGELOG.md": "# Changelog\n\n## 0.14.3\n\nOld.\n\n<!-- scriv-insert-here -->\n\n## Unreleased\n\nA change.\n\n## 0.14.2\n\nOlder.\n"})
+        sha, fake, ok = self.pm(env)
+        self.assertTrue(ok, getattr(self, "err", ""))
+        log = env.show("CHANGELOG.md")
+        self.assertEqual(re.findall(r"^## .*$", log, re.M), ["## 0.14.3", "## 0.14.4", "## 0.14.2"])  # at the marker, below what is above it
+        self.assertLess(log.index("<!-- scriv-insert-here -->"), log.index("## 0.14.4"))
+
+    def test_no_fragment_and_no_unreleased_releases_nothing(self):
+        env = self.scratch(unreleased=False)  # changelog.d holds only scriv.ini
+        env.squash("docs only (#11)")
+        tip, tags = env.tip("main"), git(env.origin, "tag")
+        sha, fake, ok = self.pm(env)
+        self.assertTrue(ok, getattr(self, "err", ""))
+        self.assertIsNone(sha)
+        self.assertEqual((env.tip("main"), git(env.origin, "tag"), fake.pushes(), fake.gh("release"), [c for c in fake.calls if c[0] == "uvx"]),
+                         (tip, tags, [], [], []))
+
+    def test_a_fragment_pr_goes_through_the_pr_side_too(self):
+        env, fake, out, ok = self.go(unreleased=False, fragment=True)
+        self.assertTrue(ok, getattr(self, "err", ""))
+        self.assertIn("A fragment change.", self.section(env.show("CHANGELOG.md")))
+        self.assertEqual(git(env.origin, "ls-tree", "--name-only", "main", "changelog.d/"), "changelog.d/scriv.ini")
+        env, fake, out, ok = self.go(unreleased=False, fragment=True, dry=True)
+        self.assertTrue(ok, getattr(self, "err", ""))
+        self.assertEqual(fake.pushes(), [])
+
+    def test_the_self_check_refuses_an_extra_changed_file(self):
+        env = self.scratch(unreleased=False, fragment=True)
+        env.squash("feat (#11)")
+        real, tip = release.set_version, env.tip("main")
+
+        def sneaky(repo, n):
+            notes = real(repo, n)
+            with open(os.path.join(repo, "f1.txt"), "w") as f:  # a tracked file no release touches, one line replaced in place
+                f.write("y\n")
+            return notes
+
+        with mock.patch.object(release, "set_version", sneaky):
+            sha, fake, ok = self.pm(env)
+        self.assertFalse(ok)
+        self.assertIn("f1.txt", self.err)
+        self.assertEqual((env.tip("main"), fake.pushes(), fake.gh("release")), (tip, [], []))
+
+    def test_the_self_check_refuses_a_changelog_line_lost_outside_the_released_section(self):
+        env = self.scratch(unreleased=False, fragment=True)
+        env.squash("feat (#11)")
+        real, tip = release.set_version, env.tip("main")
+
+        def sneaky(repo, n):
+            notes = real(repo, n)
+            path = os.path.join(repo, "CHANGELOG.md")
+            with open(path) as f:
+                text = f.read()
+            with open(path, "w") as f:
+                f.write(text.replace("Old.", "Changed."))
+            return notes
+
+        with mock.patch.object(release, "set_version", sneaky):
+            sha, fake, ok = self.pm(env)
+        self.assertFalse(ok)
+        self.assertIn("CHANGELOG.md", self.err)
+        self.assertEqual((env.tip("main"), fake.pushes()), (tip, []))
 
     def test_post_merge_refuses_a_dirty_tree(self):
         tmp = tempfile.TemporaryDirectory()

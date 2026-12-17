@@ -316,8 +316,12 @@ import dispatch_guard
 t = time.process_time()  # CPU time: a loaded machine does not fail it
 m = dispatch_guard.session_model(sys.argv[2])
 dt = time.process_time() - t
-rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-print(json.dumps({"model": m, "seconds": dt, "rss_mb": rss * (1 if sys.platform == "darwin" else 1024) / 1e6}))
+rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * (1 if sys.platform == "darwin" else 1024)
+try:  # Linux: ru_maxrss survives exec, so a child of a big parent (a pytest worker) starts with the parent's peak; VmHWM is this process's
+    rss = int([ln for ln in open("/proc/self/status") if ln.startswith("VmHWM:")][0].split()[1]) * 1024
+except OSError:
+    pass
+print(json.dumps({"model": m, "seconds": dt, "rss_mb": rss / 1e6}))
 """
 HOOKS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hooks")
 
