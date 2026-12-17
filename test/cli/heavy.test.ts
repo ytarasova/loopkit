@@ -1,6 +1,6 @@
 import { afterAll, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, utimesSync, writeFileSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { heavyChecks, runsHeavy } from "../../src/adapters/heavy-checks";
 import { removeTempRepos, sh, tempRepo } from "../support/repo";
@@ -161,26 +161,39 @@ test("heavy: status lists the queue after the slots, in sort -n order", () => {
   expect(out).toEqual(["slot 1: free", "slot 2: free", "queue: a1:t 1 2020 cmd", "queue: a2:t 1 2020 cmd", "queue: b:t 1 2020 cmd", "queue: c:t 1 2020 cmd"]);
 });
 
-// The shell script is the other tool in the queue: its older waiter must go first, whichever tool is next.
-const SCRIPT = join(homedir(), ".local/bin/heavy");
-test.skipIf(!existsSync(SCRIPT))("heavy: first come, first served with the shell script's queue", async () => {
-  const dir = tmp(), lock = join(dir, "lock"), q = `${lock}.queue`, a = join(dir, "script"), b = join(dir, "loopkit");
-  const h1 = run(lock, ["h1", "sleep", "60"]), h2 = run(lock, ["h2", "sleep", "60"]);
-  await until(() => existsSync(join(lock, "owner")) && existsSync(join(`${lock}.2`, "owner")));
-  const older = Bun.spawn([SCRIPT, "older", "touch", a], { env: { ...process.env, HEAVY_LOCK: lock, HEAVY_SLOTS: "2" }, stdout: "pipe", stderr: "pipe" });
-  await until(() => existsSync(q) && readdirSync(q).length === 1);
-  await Bun.sleep(1100);   // a later epoch second: no tie to settle
-  const newer = run(lock, ["newer", "touch", b]);
-  await until(() => readdirSync(q).length === 2);
-  h1.kill("SIGTERM");   // one slot frees: the script's waiter takes it, on its next poll
-  expect(await older.exited).toBe(0);
-  expect(await newer.exited).toBe(0);
-  expect(statSync(a).mtimeMs).toBeLessThanOrEqual(statSync(b).mtimeMs);
-  expect(existsSync(a) && existsSync(b)).toBe(true);
-  h2.kill("SIGTERM");
-  await h2.exited;
-  expect(readdirSync(q)).toEqual([]);
-}, 60000);
+test("heavy: a folder in the queue is no ticket and does not stop the run", async () => {
+  const lock = join(tmp(), "lock"), q = `${lock}.queue`;
+  mkdirSync(join(q, "1-2147483646"), { recursive: true });   // older than ours, and a folder: skipped, not removed
+  const p = run(lock, ["me", "true"], { LOOPKIT_HEAVY_SLOTS: "1" });
+  const code = await Promise.race([p.exited, Bun.sleep(4000).then(() => "hung")]);
+  if (code === "hung") p.kill("SIGKILL");
+  expect(code).toBe(0);
+});
+
+// The shell script is the other tool in the queue: whichever tool waited first goes first. The script is a copy kept
+// beside the tests (fixtures/heavy.sh), run with bash, so this runs wherever the tests do. The script polls every 10 s.
+const SCRIPT = resolve("test/fixtures/heavy.sh");
+const script = (lock: string, args: string[]) =>
+  Bun.spawn(["bash", SCRIPT, ...args], { env: { ...process.env, HEAVY_LOCK: lock, HEAVY_SLOTS: "2" }, stdout: "pipe", stderr: "pipe" });
+for (const [name, first, second] of [["the script's older waiter goes before a later loopkit heavy", script, run], ["a loopkit heavy older waiter goes before a later script's", run, script]] as const)
+  test(`heavy: first come, first served: ${name}`, async () => {
+    const dir = tmp(), lock = join(dir, "lock"), q = `${lock}.queue`, a = join(dir, "first"), b = join(dir, "second");
+    const h1 = run(lock, ["h1", "sleep", "60"]), h2 = run(lock, ["h2", "sleep", "60"]);
+    await until(() => existsSync(join(lock, "owner")) && existsSync(join(`${lock}.2`, "owner")));
+    const older = first(lock, ["older", "touch", a]);
+    await until(() => existsSync(q) && readdirSync(q).length === 1);
+    await Bun.sleep(1100);   // a later epoch second: no tie to settle
+    const newer = second(lock, ["newer", "touch", b]);
+    await until(() => readdirSync(q).length === 2);
+    h1.kill("SIGTERM");   // one slot frees
+    expect(await older.exited).toBe(0);
+    expect(await newer.exited).toBe(0);
+    expect(existsSync(a) && existsSync(b)).toBe(true);
+    expect(statSync(a).mtimeMs).toBeLessThanOrEqual(statSync(b).mtimeMs);
+    h2.kill("SIGTERM");
+    await h2.exited;
+    expect(readdirSync(q)).toEqual([]);
+  }, 60000);
 
 test("heavy: a child killed by a signal exits 128 + it, and a missing command exits 127, each releasing the slot", () => {
   const lock = join(tmp(), "lock");

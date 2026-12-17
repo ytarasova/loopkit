@@ -115,9 +115,12 @@ export async function heavy(args: string[], env: Env, repoSlots: () => Promise<u
       // Our place among the live tickets, oldest first; a ticket whose pid is gone is removed.
       let place = 0;
       for (const t of tickets(queue)) {
-        if (join(queue, t) === ticket) break;
+        const path = join(queue, t);
+        if (path === ticket) break;
+        try { if (!statSync(path).isFile()) continue; } catch { continue; }   // a folder or a vanished ticket is no ticket
         const pid = t.slice(t.indexOf("-") + 1);
-        if (/^\d+$/.test(pid) && alive(Number(pid))) place++; else rmSync(join(queue, t), { force: true });
+        if (/^\d+$/.test(pid) && alive(Number(pid))) place++;
+        else try { rmSync(path, { force: true }); } catch { /* the next round tries again */ }
       }
       if (place < free) for (let i = 1; i <= n && !held; i++) if (take(slotDir(base, i), line)) held = slotDir(base, i);
       if (held) break;
