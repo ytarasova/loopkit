@@ -889,7 +889,7 @@ def sized(tmp: str, ests: list[str], kit: str = "0.14.6", ready: tuple = (), shi
     `twice` copies the plan as Plan 2."""
     repo, texts, check, tick = goal_fixture(tmp)
     base = f"{repo}/docs/plans/2026-01-01-t"
-    step = "1. filled Proves UC1. Model: sonnet, a specified function. Estimate: 1h. Risk: R1 because filled. Lands: main."
+    step = "1. filled Proves UC1. Model: sonnet, a specified function. Estimate: 1h. Risk: R1 because filled. PR: own. Lands: main."
     master = re.sub(r"Kit: [\d.]+\.", f"Kit: {kit}.", texts["master"], count=1)
     assert step in master, master
     master = master.replace(step, "\n".join(
