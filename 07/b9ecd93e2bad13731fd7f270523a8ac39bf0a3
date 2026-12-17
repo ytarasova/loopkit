@@ -1,0 +1,27 @@
+CHANGELOG.md
+  s_8ed3c9cd94088a::t_41b3b421055b7e 11
+README.md
+  s_8ed3c9cd94088a::t_e2607269eec1b2 394,414-417
+hooks/hive.test.ts
+  s_8ed3c9cd94088a::t_0ba578b2400f47 196,201-208,292,295-324
+hooks/hive.ts
+  s_8ed3c9cd94088a::t_667ca901945e5a 28,42-43,69-77,210-212,296,302-307,309-310,312-313,315,321
+skills/orchestrate/hive-rule.md
+  s_8ed3c9cd94088a::t_8dc19295fad5ac 10-11
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "07b9ecd93e2bad13731fd7f270523a8ac39bf0a3",
+  "prompts": {},
+  "sessions": {
+    "s_8ed3c9cd94088a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a434349741c4389fe",
+        "model": "unknown"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
