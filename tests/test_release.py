@@ -245,6 +245,21 @@ class ReleaseTest(unittest.TestCase):
         self.assertTrue(ok)
         self.assertIn('"version": "0.14.11"', env.show(".claude-plugin/plugin.json"))
 
+    def test_a_conflict_outside_the_changelog_refuses_naming_the_file(self):
+        def setup(env):
+            with open(os.path.join(env.seed, SCRIPTS, "check-pr.py"), "a") as f:
+                f.write("OTHER = 1\n")
+            git(env.seed, "commit", "-q", "-am", "main edits the same line")
+            git(env.seed, "push", "-q", "origin", "main")
+
+        env, fake, _, ok = self.go(setup=setup)
+        self.assertFalse(ok)
+        self.assertIn("conflicts in", self.err)
+        self.assertIn("check-pr.py", self.err)
+        self.assertEqual(fake.watches(), [])
+        self.assertEqual(git(env.work, "branch", "--show-current"), "main")
+        self.assertEqual(git(env.work, "status", "--porcelain"), "")
+
     def test_keep_both_refuses_a_duplicate_heading(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
