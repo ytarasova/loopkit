@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+The heavy guard failed open on a loaded machine, and refused a bare version flag.
+
+| Change | Where |
+| --- | --- |
+| The repo of a command's folder is decided from the path first: a `[repo <path>]` section matches a folder equal to `<path>`, under `<path>/`, or under `<path>.worktrees/` (realpaths, `~` expanded). Git is asked only when no section's path decides. Before, `git rev-parse` timed out after 10 s under load, and a listed check such as `make pre-queue` was allowed exactly then. `HEAVY_GUARD_GIT_TIMEOUT` (seconds) overrides git's timeout, for tests | `hooks/heavy_guard.py` |
+| A program with only `--version`, `-v`, `--help` or `-h` after it (`tsc --version`, `node /x/.bin/tsc -v`) is allowed; `tsc -v -p x` and `make pre-queue --help` still match their list lines | `hooks/heavy_guard.py` |
+| New tests: slow git with the check in the repo, in its subfolder, in `<path>.worktrees/x` and through a symlink (refused), in sibling `<path>2` (allowed), another worktree layout through git, `~` in the list, and the flag both ways | `tests/test_heavy_guard.py` |
+
+### Upgrading
+
+`claude plugin update loopkit@loopkit`, then `/reload-plugins`. No list or setting changes.
+
 ## 0.14.16
 
 `check-pr.py`'s screenshot count was slow on long PR bodies, since 0.14.5. Two causes in `images()`, both fixed. No goal or PR verdict changes: a body counts the same images as before, only faster.

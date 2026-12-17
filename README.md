@@ -165,6 +165,11 @@ subagent alike (it does not read `LOOPKIT_LEVEL`, `LOOPKIT_SESSION` or `LOOPKIT_
   is a bun built-in. A line ending in ` $` means those words and no more
   arguments: `bun test $` refuses `bun test` and `bun test --bail`, not `bun test path/x.test.ts` (an option's separate
   value, `--timeout 5000`, counts as an argument, so that form is allowed). No list file: no list rules.
+  The repo is decided from the folder's path first: a section matches a folder equal to `<path>`, under `<path>/`, or
+  under `<path>.worktrees/` (realpaths compared). Only when no section's path decides does the guard ask git (other
+  worktree layouts), so a loaded machine, where git can time out, cannot make the guard fail open for those paths.
+  A program with one flag, `--version`, `-v`, `--help` or `-h`, and nothing else (`tsc --version`) only asks a question
+  and is allowed; `tsc -v -p x` and `make pre-queue --help` are still refused.
 - **A full-history gitleaks scan**, in every repo: `gitleaks detect` or `gitleaks git` with none of `--log-opts`,
   `--staged`, `--pre-commit`, `--no-git`, `--help`, `-h` (the subcommand is the first word that is not an option, so
   `gitleaks dir git` and `gitleaks help detect` pass). Scan the branch:

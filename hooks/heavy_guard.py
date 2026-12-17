@@ -319,13 +319,33 @@ def repo_of(folder):
     if folder not in _git:
         try:
             r = subprocess.run(["git", "-C", folder, "rev-parse", "--path-format=absolute", "--git-common-dir",
-                                "--show-toplevel"], capture_output=True, text=True, timeout=10,
+                                "--show-toplevel"], capture_output=True, text=True,
+                               timeout=float(os.environ.get("HEAVY_GUARD_GIT_TIMEOUT") or 10),  # the env: tests only
                                env={k: v for k, v in os.environ.items() if k not in GIT_VARS})
             common, top = r.stdout.splitlines()[:2]
             _git[folder] = (os.path.realpath(os.path.dirname(common)), top)
         except Exception:
             _git[folder] = (None, None)
     return _git[folder]
+
+
+def by_path(folder, repos):
+    """(repo, worktree's top folder) when folder is a repo, under it, or under `<repo>.worktrees/`; else None.
+    Decided from the path alone, so a slow git cannot change it. repos are realpaths; folder is resolved here."""
+    while folder and not os.path.isdir(folder) and folder != os.path.dirname(folder):
+        folder = os.path.dirname(folder)
+    folder = os.path.realpath(folder)
+    for repo in repos:
+        if folder == repo or folder.startswith(repo + "/"):
+            return repo, repo
+        if folder.startswith(repo + ".worktrees/"):
+            return repo, os.path.join(repo + ".worktrees", folder[len(repo) + 11:].split("/")[0])
+    return None
+
+
+def info(w):
+    """Whether w is a program and one flag asking for its version or help (`tsc -v`), which runs nothing heavy."""
+    return any(len(f) == 2 and f[1] in ("--version", "-v", "--help", "-h") for f in forms(w))
 
 
 def judge(cmd, cwd):
@@ -336,9 +356,15 @@ def judge(cmd, cwd):
         if base(w[0]) == "gitleaks" and next((x for x in w[1:] if not x.startswith("-")), "") in ("detect", "git") \
                 and not any(x.split("=")[0] in NOT_HISTORY for x in w[1:]):  # the subcommand: the first word that is no option
             return gitleaks_reason()
+        if info(w):
+            continue
+        where = None  # (repo, top), found only if a line matches: the path first, git only when no listed repo's path decides
         for repo, lw, text in lines:
-            if lw and hit(w, lw) and repo_of(folder)[0] == repo:
-                who = os.path.basename(repo_of(folder)[1])
+            if lw and hit(w, lw):
+                where = where or by_path(folder, sorted({r for r, _, _ in lines}, key=len, reverse=True)) or repo_of(folder)
+                if where[0] != repo:
+                    continue
+                who = os.path.basename(where[1])
                 return (f"`{text}` is on the heavy-check list for this repo: run it as `heavy {who} {shlex.join(w)}` "
                         f"so one runs at a time.")
     return None

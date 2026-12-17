@@ -36,6 +36,19 @@ class Guard(unittest.TestCase):
             git("init", "-q", "-b", "main", cwd=d)
             git("commit", "-q", "--allow-empty", "-m", "i", cwd=d)
         git("worktree", "add", "-q", "-b", "feat-x", cls.wt, cwd=cls.app)
+        cls.alt = os.path.join(t, "elsewhere", "feat-y")  # a worktree in another layout: only git can tell its repo
+        git("worktree", "add", "-q", "-b", "feat-y", cls.alt, cwd=cls.app)
+        cls.x = os.path.join(t, "app.worktrees", "x")  # plain folders: the path alone decides
+        cls.sub, cls.app2 = os.path.join(cls.app, "sub"), os.path.join(t, "app2")
+        for d in (cls.x, cls.sub, cls.app2):
+            os.makedirs(d)
+        os.symlink(cls.app, os.path.join(t, "link"))
+        cls.link = os.path.join(t, "link", "sub")
+        cls.slow = os.path.join(t, "slowbin")  # a `git` that hangs: the hook's git timeout (overridden short) fires
+        os.makedirs(cls.slow)
+        with open(os.path.join(cls.slow, "git"), "w", encoding="utf-8") as f:
+            f.write("#!/bin/sh\nexec sleep 30\n")
+        os.chmod(os.path.join(cls.slow, "git"), 0o755)
         cls.lock = os.path.join(t, "lock")
         cls.checks = cls.lock + ".checks"
         cls.write_checks(cls.app_checks())
@@ -334,6 +347,45 @@ class Guard(unittest.TestCase):
 
     def test_subagent_call_still_refused(self):
         self.refused("make pre-queue", extra={"agent_id": "agent-123"})
+
+    # the repo is decided from the folder's path first; git only otherwise (a loaded machine must not fail open)
+    def hang(self, **env):
+        return {"PATH": self.slow + os.pathsep + os.environ["PATH"], "HEAVY_GUARD_GIT_TIMEOUT": "0.5", **env}
+
+    def test_path_decides_with_git_hanging(self):
+        for d in (self.x, self.app, self.sub, os.path.join(self.x, "no", "such"), self.link):
+            self.refused("make pre-queue", cwd=d, env=self.hang())
+
+    def test_sibling_prefix_is_not_the_repo(self):
+        self.allowed("make pre-queue", cwd=self.app2, env=self.hang())
+        self.allowed("make pre-queue", cwd=os.path.dirname(self.x), env=self.hang())
+
+    def test_cd_into_worktree_path_with_git_hanging(self):
+        self.refused(f"cd {self.x} && make lint", cwd=self.app2, env=self.hang())
+
+    def test_other_worktree_layout_falls_back_to_git(self):
+        self.refused("make pre-queue", cwd=self.alt)
+        self.allowed("make pre-queue", cwd=self.alt, env=self.hang())  # git too slow: fails open, as before
+
+    def test_home_in_list_path_expanded(self):
+        home = os.path.join(os.path.dirname(self.app), "home")
+        os.makedirs(os.path.join(home, "proj", "sub"), exist_ok=True)
+        self.write_checks("[repo ~/proj]\nmake lint\n")
+        try:
+            self.refused("make lint", cwd=os.path.join(home, "proj", "sub"), env=self.hang(HOME=home))
+        finally:
+            self.write_checks(self.app_checks())
+
+    # a lone version or help flag asks a question; it runs nothing heavy
+    def test_lone_version_or_help_flag_allowed(self):
+        for c in ("tsc --version", "tsc -v", "tsc --help", "tsc -h", "node /x/node_modules/.bin/tsc -v",
+                  "bunx tsc --version", "env A=1 nice tsc --help", "make --help", "make -v"):
+            self.allowed(c)
+
+    def test_anything_more_still_matches(self):
+        for c in ("tsc -v -p x", "tsc -p x -v", "make pre-queue --help", "bun test --help", "make lint --version",
+                  "node /x/node_modules/.bin/tsc -v -p x", "tsc --noEmit"):
+            self.refused(c)
 
 
 if __name__ == "__main__":
