@@ -176,13 +176,36 @@ def risk_pr_test() -> None:
             assert 'changes src/ops.sh, which matches risk_r2 "src/*.sh"' in out, out
         assert chk("Risk: R2 because x", base, r2).strip() == "ok"
         assert chk("Risk: R1 because x", base, {"risk_r2": ["src/*.py"]}).strip() == "ok"
+        # the repo's own settings file is R2 whatever risk_r2 says
+        at()
+        put(".claude/loopkit.json", "{}\n")
+        g("add", ".claude/loopkit.json")
+        g("commit", "-qm", "settings")
+        out = chk("Risk: R1 because x", base)
+        assert "changes .claude/loopkit.json, the repo's own settings: it is R2" in out, out
+        assert "the repo's own settings" not in chk("Risk: R2 because x", base)
+        # renamed away from it: the old path is in the names list, so still R2; no base at all: R1 without lists is ok
+        settings_sha = g("rev-parse", "HEAD")
+        g("mv", ".claude/loopkit.json", "src/moved.json")
+        g("commit", "-qm", "move settings")
+        with open(f"{repo}/body.md", "w") as f:
+            f.write(f"Risk: R1 because x\n\n{base}")
+        out = run("check-pr.py", "body.md", "--base", settings_sha, cwd=repo).stdout
+        assert "changes .claude/loopkit.json, the repo's own settings" in out, out
+        no_base = run("check-pr.py", "body.md", "--base", "no-such-ref", cwd=repo).stdout
+        assert "cannot read the diff" not in no_base and "own settings" not in no_base, no_base
+        g("checkout", "-q", "-f", "main")  # chk rewrites the tracked settings file: leave the branch
+        os.makedirs(f"{repo}/.claude", exist_ok=True)
         # risk_r2_diff: every line of the hunk (git diff -W), so the enclosing function counts
         at(a_py=py.replace("x = 1", "x = 2"))
         out = chk("Risk: R1 because x", base, {"risk_r2_diff": ["close_session"]})
         assert 'changes src/a.py, whose hunk holds "def close_session(s):" matching risk_r2_diff "close_session"' in out, out
         at(a_py=py.replace("y = 1", "y = 2"))
-        assert chk("Risk: R1 because x", base, {"risk_r2_diff": ["close_session"]}).count("risk_r2_diff") == 1  # the hunk header names it
+        # a change in `other` only: the -W hunk header names close_session, but the hunk's own lines do not: not R2
+        assert chk("Risk: R1 because x", base, {"risk_r2_diff": ["close_session"]}).strip() == "ok"  # the @@ header is never matched
         assert chk("Risk: R1 because x", base, {"risk_r2_diff": ["no_such_name"]}).strip() == "ok"
+        at(a_py=py.replace("x = 1", "x = 2"))  # the def line is a context line, its prefix stripped: `^` anchors
+        assert "matching risk_r2_diff" in chk("Risk: R1 because x", base, {"risk_r2_diff": ["^def close_session"]})
         at(a_py=py.replace("y = 1", "y = 2\n    DROP_TABLE(users)"))
         out = chk("Risk: R0 because x", quick, {"risk_r2_diff": ["DROP_TABLE"]})
         assert "src/a.py" in out and "DROP_TABLE(users)" in out and 'risk_r2_diff "DROP_TABLE"' in out, out
@@ -2479,6 +2502,9 @@ elif p[3:5] == ["issues", "comments"]:  # PATCH issues/comments/<id>
 elif p[5:6] == ["comments"]:
     if p[4] in st.get("broken", []):
         sys.exit("fake gh: HTTP 500")
+    if p[4] in st.get("garbled", []):
+        print("<html>not json</html>")  # a ValueError in the script, not a gh failure
+        sys.exit(0)
     cs =st["comments"].setdefault(p[4], [])
     if method == "GET":
         out(cs)
@@ -2569,6 +2595,8 @@ def post_merge_test() -> None:
         with open(f"{scripts}/json.py", "w") as f:
             f.write(f"open({tmp + '/decoy-ran'!r}, 'w').close()\nraise SystemExit('decoy json')\n")
         shadowed = lambda *flags: subprocess.run([sys.executable, *flags, f"{scripts}/post-merge.py", "command", "ok-check"], cwd=repo, env=env, capture_output=True, text=True)
+        with open(f"{scripts}/glob.py", "w") as f:  # config.py imports glob after the path line, so this one guards append against insert(0)
+            f.write(f"open({tmp + '/decoy-ran'!r}, 'a').close()\nraise SystemExit('decoy glob')\n")
         got = shadowed("-I")
         assert got.returncode == 0 and got.stdout == "true\n" and not os.path.exists(f"{tmp}/decoy-ran"), got
         shadowed()
@@ -2620,6 +2648,12 @@ def post_merge_test() -> None:
         assert got.returncode == 1 and "PR 11" in got.stderr and "report failed for PR 11" in got.stderr, got.stderr
         after = load()
         assert "11" not in after["comments"] and len(after["comments"]["18"]) == 1 and len(after["comments"]["12"]) == 1, after["comments"].keys()
+        after["broken"], after["garbled"], after["comments"] = [], ["12"], {}  # any error, not only a gh failure, goes on to the next PR
+        save(after)
+        got = pm("report", PRS=out["prs"])
+        assert got.returncode == 1 and "PR 12: JSONDecodeError" in got.stderr and "report failed for PR 12" in got.stderr, got.stderr
+        after = load()
+        assert "12" not in after["comments"] and len(after["comments"]["11"]) == 1 and len(after["comments"]["18"]) == 1, after["comments"].keys()
         # at most 50 commits are read: 50 pass, 51 fail loudly with nothing dropped
         for _ in range(42):
             git("commit", "-q", "--allow-empty", "-m", "more")

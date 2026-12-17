@@ -11,9 +11,39 @@ A post-merge workflow: after a push to the default branch it comments `live: <sh
 | `signal_checks` setting, `{"<name>": "<command>"}`, default none; a bad name or a blank command is refused. | `skills/write-goal/scripts/config.py` |
 | The adopt step for the workflow (8a) and the `signal_checks` knob. | `skills/adopt/SKILL.md` |
 
+### Upgrading from 0.14.47
+
+Nothing to change unless you want the workflow. To take it: copy `.github/workflows/post-merge.yml`, set `KIT` to your copy of the write-goal scripts, copy `post-merge.py` and `config.py` there, list the read-only checks in `signal_checks`, add `.claude/loopkit.json`, `.github/workflows/*` and your copies of `post-merge.py`, `config.py` and `check-pr.py` to `risk_r2`, and create the label `signal-failed` (adopt, step 8a). A repo with its own copy of the kit copies `post-merge.py`, `config.py` and `test_goal_kit.py`.
+
+## 0.14.47
+
+Two fixes to `check-pr.py`'s risk levels: `risk_r2_diff` never matches git's hunk headers, and a change to `.claude/loopkit.json` always counts as R2.
+
+| Change | Where |
+| --- | --- |
+| `risk_r2_diff` matches changed and context lines only, never `@@` hunk headers: with `git diff -W` a header names the function before the changed one, which graded a harmless change R2. The one-character `+`/`-`/space prefix is still stripped, so `^def x` anchors work. | `skills/write-goal/scripts/check-pr.py` |
+| A change to `.claude/loopkit.json` (case-insensitive; a rename away counts) is R2 whatever `risk_r2` says; R0 or R1 is refused. R1 with no `risk_r2` or `risk_r2_diff` list reads only the changed file names for it and skips the check when they cannot be read. | `skills/write-goal/scripts/check-pr.py` |
+| README and the write-goal skill: run `check-pr.py` in CI on the base's checkout, so the settings and the checker come from the base. | `README.md`, `skills/write-goal/SKILL.md`, `skills/write-goal/scripts/config.py` |
+
+### Upgrading from 0.14.46
+
+Nothing to change. A PR that edits `.claude/loopkit.json` now claims R2. A repo whose CI runs `check-pr.py` from the PR's own checkout should switch to the base's checkout, as this repo's `check-pr.yml` does.
+
+## 0.14.46
+
+The owner's ask, made permanent: agents message each other with ListAgents and SendMessage, and never type into another session's pane, where the owner types.
+
+| File | Change |
+| --- | --- |
+| `skills/orchestrate/SKILL.md` | A Messaging section: agents message with ListAgents and SendMessage only, never by typing into a pane (`ade send`, `tmux send-keys`); the exceptions are a slash command such as `/reload-plugins`, or a target that is not a Claude session, and then only into an empty input with no dialog open. A session's address is found by matching its tmux pane id to its ListAgents row, looked up again after a restart, and an answer goes to the `from` address. Each report line goes to the parent with SendMessage. Job 3: a subagent reports in its final report and messages no other session. Job 9: a tracker write goes to L0 with SendMessage, never through the L1. |
+| `skills/supervise/SKILL.md` | A Messaging section with the same rule, exceptions, pane id lookup, restart lookup and `from` answer. Tracker filings and fixed-by reports go to the chief of staff with SendMessage, straight from the session that has them or through its L2, not through the L1 (job 7). Each report reaches L1 with SendMessage, and an owner decision goes to the L0 with SendMessage. |
+| `skills/write-goal/SKILL.md` | A goal session reports to its parent with SendMessage, not the host's message, in both the levels paragraph and the `progress.py report` line. A tracker write goes to the chief of staff with SendMessage, straight or through the L2. |
+| `skills/write-goal/templates/brief.md` | A Messages rule: agents message with ListAgents and SendMessage only, never by typing into a pane. A subagent reports in its final report and messages no other session. A tracker write goes to the chief of staff with SendMessage, straight or through the L2. |
+| `skills/write-goal/templates/progress.md` | The report line's send to the parent is SendMessage, a separate step. |
+
 ### Upgrading from 0.14.45
 
-Nothing to change unless you want the workflow. To take it: copy `.github/workflows/post-merge.yml`, set `KIT` to your copy of the write-goal scripts, copy `post-merge.py` and `config.py` there, list the read-only checks in `signal_checks`, add `.claude/loopkit.json`, `.github/workflows/*`, `post-merge.py` and `config.py` to `risk_r2`, and create the label `signal-failed` (adopt, step 8a). A repo with its own copy of the kit copies `post-merge.py`, `config.py` and `test_goal_kit.py`.
+Nothing to configure. The hooks' own texts still name `ade send`; they change in their own release. A repo with its own copy of the kit copies the three SKILL.md files and the two templates.
 
 ## 0.14.45
 
@@ -42,7 +72,7 @@ A flake quarantine: a flaky test is listed the day it is found, with an owner, a
 ### Upgrading from 0.14.43
 
 Nothing to change. A repo with no quarantine file sees no difference. A repo with its own copy of the kit copies `quarantine.py` and `test_goal_kit.py`.
-
+>
 ## 0.14.43
 
 | Change | Where |

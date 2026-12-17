@@ -170,7 +170,7 @@ absolute paths before running anything from the target repo.
    - Put each check in `signal_checks` of `.claude/loopkit.json`, and every command read-only. The names are the whole menu a PR can pick from. A PR can also add its own entry
      and name it, because the check runs on the merged tree: the R2 review of a change to `.claude/loopkit.json` is what guards that.
    - Add `.claude/loopkit.json` and `.github/workflows/*` to the repo's `risk_r2`: a change to either decides what runs after a merge.
-     Add the repo's copies of `post-merge.py` and `config.py` too: the report step runs `post-merge.py` with a token that writes to PRs.
+     Add the repo's copies of `post-merge.py`, `config.py` and `check-pr.py` too: the report step runs `post-merge.py` with a token that writes to PRs, and `find` runs the others.
    - The workflow's `KIT` line is the one path to set (for example `.claude/skills/write-goal/scripts`); the checkouts and every script call read it.
    - Create the label `signal-failed` (`gh label create signal-failed --color B60205`). A failed signal puts it on the PR; a later pass takes it off.
    - A private repo runs the check on GitHub-hosted (ephemeral) runners only: never a self-hosted runner, which keeps its disk between runs.

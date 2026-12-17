@@ -135,8 +135,8 @@ def report(env: dict) -> None:
     for pr in json.loads(env["PRS"]):  # one PR's failed call does not stop the next PR's comment
         try:
             post(pr)
-        except SystemExit as e:
-            print(f"PR {pr['number']}: {e}", file=sys.stderr)
+        except (Exception, SystemExit) as e:  # gh() exits with its message; anything else is a bug that must not hide the next PR
+            print(f"PR {pr['number']}: {e!r}" if isinstance(e, Exception) else f"PR {pr['number']}: {e}", file=sys.stderr)
             failed.append(pr["number"])
     if failed:
         sys.exit(f"report failed for PR {', '.join(map(str, failed))}")
