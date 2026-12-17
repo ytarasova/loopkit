@@ -900,6 +900,43 @@ class HeavyTest(unittest.TestCase):
         self.assertNotIn("HEAVY_MAX_HOLD", h.stderr.read())
         self.until(lambda: not self.alive(pid) and self.timer_sleeps(7655) == [])
 
+    # --- a gone stderr reader (heavy w cmd 2>&1 | head -1) must not kill heavy: the read end is closed right after the start ---
+
+    def gone_reader(self, *args, **env):
+        w = self.start(*args, **env)
+        w.stderr.close()
+        return w
+
+    def test_a_waiter_whose_stderr_reader_is_gone_still_runs_its_check(self):
+        h = self.start("h", "sleep", "2", HEAVY_SLOTS="1")
+        self.until(lambda: self.owned())
+        mark = self.dir / "ran"
+        w = self.gone_reader("w", "touch", str(mark), HEAVY_SLOTS="1")
+        self.assertEqual(w.wait(timeout=CEILING), 0)
+        self.assertTrue(mark.exists())
+        self.assertEqual(h.wait(timeout=CEILING), 0)
+        self.assertFalse(self.held().exists())
+        self.assertEqual(self.queue(), [])
+        self.assertEqual(len([ln for ln in self.logs() if ln.startswith("w\t")]), 1)
+
+    def test_a_capped_check_whose_stderr_reader_is_gone_frees_its_slot(self):
+        w = self.gone_reader("w", "sleep", "30", HEAVY_SLOTS="1", HEAVY_MAX_HOLD="1", HEAVY_KILL_GRACE="1")
+        self.assertEqual(w.wait(timeout=CEILING), 124)
+        self.assertFalse(self.held().exists())
+        self.assertFalse(Path(self.lock).exists())
+        lines = self.logs()
+        self.assertEqual(len(lines), 1)
+        self.assertIn("\tcap-kill\t", lines[0])
+
+    def test_a_stale_takeover_whose_stderr_reader_is_gone_still_takes_the_slot(self):
+        Path(self.lock).mkdir()
+        self.held().write_text(f"old {DEAD} 2020-01-01T00:00:00Z make x\n")
+        w = self.gone_reader("w", "true", HEAVY_SLOTS="1")
+        self.assertEqual(w.wait(timeout=CEILING), 0)
+        self.assertFalse(Path(self.lock).exists())
+        self.assertEqual(self.queue(), [])
+        self.assertEqual(len(self.logs()), 1)
+
     def test_reference_waiter_first_then_kit_waiter(self):
         self.cross(REFERENCE, HEAVY)
 
