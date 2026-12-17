@@ -15,8 +15,9 @@ skills are generic; `adopt` fits them to each repo.
 | `loopkit:supervise` | The chief of agents (L1): reads each L2's and L3's progress file and reports, routes the owner's rulings, reports to L0. |
 
 Agents run in four levels. L0 (chief of staff) reports to the owner; L1 (chief of agents) to L0; L2 (project
-orchestrator, one per repo) to L1; L3 (a goal session) to its L2, or to the L1 in a repo with no L2. Only L0 reports to
-the owner directly. L2 and L3 write no code themselves: subagents build.
+orchestrator, one per repo) to L1; L3 (a goal session) to its L2, or to the L1 in a repo with no L2. L0 and L1 report to
+the owner; L2 and L3 report up their chain, never to the owner directly, except a decision only she can take, which goes up
+through their parent. L2 and L3 write no code themselves: subagents build.
 ## Install
 
 Needs the `superpowers` plugin (`subagent-driven-development`, `writing-plans`)

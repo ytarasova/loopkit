@@ -31,13 +31,13 @@ def main() -> None:
                    help="where this goal ends, from the intent's Grants (default: the repo's ends_at)")
     p.add_argument("--orchestrator", help='the model the intent recommended, e.g. "Fable 5.2" (default: the repo\'s orchestrator)')
     p.add_argument("--level", choices=("L0", "L1", "L2", "L3"), default="L3",
-                   help="this session's level (default L3); L1 reports to L0, L3 to its L2 or, with no L2, to the L1")
+                   help="this session's level (default L3); L1 reports to the owner, its parent L0, L3 to its L2 or, with no L2, to the L1")
     p.add_argument("--parent", help="the session this one reports to (required unless --level L0, refused with it)")
     a = p.parse_args()
     if a.level == "L0" and a.parent:
         sys.exit("--parent is refused with --level L0: an L0 reports to the owner")
     if a.level != "L0" and not a.parent:
-        sys.exit(f"--parent <session> is required for --level {a.level}: L1 reports to L0, L3 to its L2 (or to the L1 in a repo with no L2)")
+        sys.exit(f"--parent <session> is required for --level {a.level}: L1 reports to the owner, its parent L0, L3 to its L2 (or to the L1 in a repo with no L2)")
     if a.parent and not re.fullmatch(r"[\w.-]+", a.parent):
         sys.exit(f"--parent {a.parent!r}: one session name, letters, digits, '.', '_' and '-'")
     if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", a.slug):

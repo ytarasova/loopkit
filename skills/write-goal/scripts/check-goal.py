@@ -287,13 +287,13 @@ def check(goal: str, master: str, prog: str, cfg: dict, evidence: str = "") -> t
                 fails.append("the master plan's header has two Level lines: keep one.")
             elif not level:
                 fails.append('master plan names no level: add "Level: L3. Parent: <session>." to its header '
-                             "(L1 reports to L0; L3 to its L2, or to the L1 in a repo with no L2).")
+                             "(L1 reports to the owner, its parent L0; L3 to its L2, or to the L1 in a repo with no L2).")
             elif level.group(1) == "L0":
                 if not re.fullmatch(r"none( \(.*\))?", who):
                     fails.append('an L0 reports to the owner: write "Parent: none (L0 reports to the owner)."')
             elif not who.strip(".") or re.fullmatch(r"none( \(.*\))?", who):
                 fails.append('master plan names no parent: add "Parent: <session>." after its level '
-                             "(L1 reports to L0; L3 to its L2, or to the L1 in a repo with no L2).")
+                             "(L1 reports to the owner, its parent L0; L3 to its L2, or to the L1 in a repo with no L2).")
             elif not re.fullmatch(r"[\w.-]*[\w-]", who):  # the line's one closing period is already gone, so a token cannot end in "."
                 fails.append(f'master plan\'s parent "{who}" is not one session name (letters, digits, ".", "_" and "-")')
         cases = sorted(set(re.findall(r"^\| *(UC\d+) *\|", secs.get("Use cases", ""), re.M)), key=lambda c: int(c[2:]))

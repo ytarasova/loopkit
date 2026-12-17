@@ -36,7 +36,7 @@ python3 <base>/scripts/test_goal_kit.py        # checks the checker
 
 The master plan's header names the session's level and parent on one line, `Level: L3. Parent: <session>.`, from
 `new-goal.py --level` and `--parent` (`--parent` is required unless `--level L0`, which writes `Parent: none (L0 reports to the
-owner)` and refuses one). L1 reports to L0; L3 to its L2, or to the L1 in a repo with no L2; only L0 has no parent. From the
+owner)` and refuses one). L1 reports to the owner, its parent L0; L3 to its L2, or to the L1 in a repo with no L2; only L0 has no parent. From the
 levels kit `check-goal.py` fails a master plan with no level, or an L1 to L3 with no parent.
 
 Done means: `check-goal.py <slug>` prints `ok`, and the owner has the goal

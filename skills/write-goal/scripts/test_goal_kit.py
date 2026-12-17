@@ -705,10 +705,10 @@ def levels_test() -> None:
             return check(master=m.replace(head, header)).strip()
 
         assert out(head) == "ok", out(head)
-        no_level = 'master plan names no level: add "Level: L3. Parent: <session>." to its header (L1 reports to L0; L3 to its L2, or to the L1 in a repo with no L2).'
+        no_level = 'master plan names no level: add "Level: L3. Parent: <session>." to its header (L1 reports to the owner, its parent L0; L3 to its L2, or to the L1 in a repo with no L2).'
         for header in ("", "Level: L4. Parent: lead.", "Level: 3. Parent: lead.", "Parent: lead."):
             assert f"FAIL: {no_level}" in out(header), (header, out(header))
-        no_parent = 'master plan names no parent: add "Parent: <session>." after its level (L1 reports to L0; L3 to its L2, or to the L1 in a repo with no L2).'
+        no_parent = 'master plan names no parent: add "Parent: <session>." after its level (L1 reports to the owner, its parent L0; L3 to its L2, or to the L1 in a repo with no L2).'
         for header in ("Level: L3.", "Level: L2. Parent: .", "Level: L1. Parent: none.", "Level: L3. Parent: none (L0 reports to the owner)."):
             assert f"FAIL: {no_parent}" in out(header), (header, out(header))
         bad = 'master plan\'s parent "{}" is not one session name (letters, digits, ".", "_" and "-")'
