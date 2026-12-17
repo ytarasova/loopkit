@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """loopkit Linear guard: a PreToolUse hook (Linear MCP tools). In an L1, L2 or L3 session (main thread and subagents
-alike) a tracker write goes to the session's L2 first (L1 for an L2), by SendMessage: it is refused (exit 0 + a deny JSON on stdout). L0, and a session with no
+alike) a tracker write goes up to the L0 through the session's parent (an L3 to its L2, or its L1 where the repo has no L2; an L2 to its L1; an L1 to
+the L0), by SendMessage: it is refused (exit 0 + a deny JSON on stdout). L0, and a session with no
 level (see level.py), are untouched; so are reads (get, list, search).
 
 A Linear tool is any whose name holds "linear" (case ignored). It is a read, and passes, only when the first word of the
@@ -21,8 +22,9 @@ import re  # noqa: E402
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 READS = {"get", "list", "search", "whoami", "extract"}
-DENY = ("loopkit: issue-tracker writes go to your L2 (L1 for an L2) first. "
-        "SendMessage to it: \"linear: <what, which issue, why, source link>\". "
+DENY = ("loopkit: issue-tracker writes go up to the L0 through your parent: an L3 to its L2 (its L1 where the repo has no L2), "
+        "an L2 to its L1, an L1 to the L0. "
+        "SendMessage it to that parent: \"linear: <what, which issue, why, source link>\". "
         "Nothing was written.")
 
 
