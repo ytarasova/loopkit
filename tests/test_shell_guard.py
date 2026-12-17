@@ -811,6 +811,7 @@ class Guard(unittest.TestCase):
                   f"curl {ln} -d '{{\"query\":\"# c\\n  mutation {{ x }}\"}}'",
                   f"curl {ln} -d '{{\"query\":\"\\u006dutation {{ x }}\"}}'", f"curl {ln} -d 'mutation {{ x }}'",
                   f"curl {ln} -d '\\u006dutation {{ x }}'", f"curl {ln} -d '# c\nmutation {{ x }}'",
+                  f"curl {ln} -d '{{\"query\":\"# x\\rmutation {{ y }}\"}}'",  # a CR ends a GraphQL comment
                   f"curl {ln} -d '{{\"query\":\"fragment F on T {{ id }} mutation {{ x }}\"}}'",
                   f"curl {ln} -d '{{\"query\":\"subscription {{ x }}\"}}'",
                   f"curl {ln} -d '{{\"query\":\"query A {{ x }} mutation B {{ y }}\",\"operationName\":\"B\"}}'",
@@ -857,15 +858,66 @@ class Guard(unittest.TestCase):
                   "curl https://acme.atlassian.net/wiki/rest/api/content/1", "curl -X POST https://acme.atlassian.net/wiki/rest/api/content -d x"):
             self.allowed(c, LEVEL)
 
-    def test_a_query_with_variables_reads_only_when_single_quoted(self):
+    def test_a_linear_body_holding_a_dollar_is_refused_even_with_a_single_quoted_decoy(self):
+        # a known false refusal (a query with $variables): the words do not say which quotes held the `$`, and a decoy
+        # copy of the body anywhere in the command (a comment, an echo) must not make an expansion look literal
         ln = self.TL
         q = '{"query":"query($id: String!){ issue(id: $id){ id } }","variables":{"id":"x"}}'
-        self.allowed(f"curl -H 'Authorization: k' {ln} -d '{q}'", LEVEL)
-        self.allowed(f"curl {ln} --data-raw '{q}'", LEVEL)
-        for c in (f"curl {ln} -d \"{q.replace(chr(34), chr(92) + chr(34))}\"",  # double-quoted: `$id` may expand
-                  f"curl {ln} -d '{q.replace('query($id', 'mutation($id')}'",  # a mutation with variables
-                  f"curl {ln} -d '{q}' -d \"$X\"", f"curl {ln} -d '{q}`date`'"):
+        mut = '{"query":"mutation { $X }"}'
+        for c in (f"curl {ln} -d '{q}'", f"curl {ln} --data-raw '{q}'", f"curl {ln} -d '{q}' -d \"$X\"", f"curl {ln} -d '{q}`date`'",
+                  f"curl {ln} -d \"{mut}\" # '{mut}'", f"echo '{mut}'; curl {ln} -d \"{mut}\"", f"curl {ln} -d \"{mut}\"; : '{mut}'"):
             self.assertEqual(self.refused(c, LEVEL), LINEAR, c)
+
+    def test_variable_and_mid_word_hosts_fail_closed_but_a_subdomain_variable_get_reads(self):
+        for c in ("curl -X POST \"$P://acme.atlassian.net/rest/api/3/issue\" -d x",
+                  "curl -X POST \"https://acme.${D}/rest/api/3/issue\" -d x", "curl -X POST \"$JIRA/rest/agile/1.0/sprint\"",
+                  "U=https://acme.atlassian.net/rest/api/3/issue; curl -X POST \"$U\" -d x",
+                  "U=https://acme.atlassian.net/rest/api/3/issue; curl -d x \"$U\"", "U=https://api.linear.app/graphql; curl -d '{ x }' \"$U\"",
+                  "H=atlassian.net; curl -X POST \"https://acme.$H/rest/api/3/issue\" -d x"):
+            for lv in ("L1", "L3"):
+                self.assertEqual(self.refused(c, {"LOOPKIT_LEVEL": lv, "LOOPKIT_SESSION": "x"}), LINEAR, c)
+        for c in ("curl -s \"https://$SITE.atlassian.net/rest/api/3/search?jql=x\"", "curl -sS -u \"$U:$T\" \"https://$SITE.atlassian.net/rest/api/3/myself\"",
+                  "curl -H \"Authorization: $T\" https://example.com/x"):
+            self.allowed(c, LEVEL)
+
+    def test_go_jira_verbs_and_aliases_are_refused_and_only_read_verbs_pass(self):
+        for c in ("jira create -p X", "jira transition Done X-1", "jira close X-1", "jira take X-1", "jira done X-1", "jira mv X-1 Y",
+                  "jira rm X-1", "jira del X-1", "jira create-bulk f", "jira assign X-1 me", "jira --debug issue move X-1 Done",
+                  "jira issue create list", "acli jira workitem comment create --key X-1", "acli jira workitem frobnicate --key X-1",
+                  "jira issue rm X-1", "jira board create"):
+            self.assertEqual(self.refused(c, LEVEL), LINEAR, c)
+        for c in ("jira ls", "jira view X-1", "jira show X-1", "jira me", "jira open X-1", "jira serverinfo", "jira version", "jira help",
+                  "jira --debug issue list", "jira issue view X-1 --comments 5", "jira board list", "jira project list",
+                  "acli jira workitem view X-1 --fields comment", "acli jira workitem view X-1 --fields create",
+                  "acli --debug jira workitem search --jql 'project = X'", "jira"):
+            self.allowed(c, LEVEL)
+
+    def test_a_crash_in_scan_or_level_fails_closed_when_a_tracker_is_named(self):
+        sys.path.insert(0, os.path.dirname(GUARD))
+        import io
+        import shell_guard
+        from unittest import mock
+
+        def run(cmd, lv, patch):
+            data = json.dumps({"tool_name": "Bash", "tool_input": {"command": cmd}, "cwd": self.repo})
+            with mock.patch.object(shell_guard, patch, side_effect=RuntimeError("boom")), \
+                    mock.patch.dict(os.environ, {"LOOPKIT_LEVEL": lv, "LOOPKIT_SESSION": "x"}), \
+                    mock.patch("sys.stdin", io.StringIO(data)), mock.patch("sys.stdout", io.StringIO()) as out, \
+                    mock.patch("sys.stderr", io.StringIO()) as err:
+                shell_guard.main()
+            return out.getvalue(), err.getvalue()
+
+        for patch in ("scan", "level"):
+            # level() is read only when something needs a level, so a plain read never reaches the crash
+            for cmd in (f"curl -X POST {self.JIRA}", "jira issue create") + (("acli jira workitem view X-1",) if patch == "scan" else ()):
+                out, err = run(cmd, "L2", patch)
+                self.assertIn('"deny"', out, (patch, cmd))
+                self.assertEqual(len(err.strip().splitlines()), 1, err)
+            out, err = run("ls -la", "L2", patch)  # no tracker named: allowed, as before
+            self.assertEqual(out, "")
+            self.assertEqual("allowing" in err, patch == "scan")
+            out, _ = run(f"curl {self.JIRA}", "L0", patch)  # an L0 session is untouched
+            self.assertEqual(out, "")
 
     def test_only_curl_wget_http_xh_jira_and_acli_are_judged(self):
         j = self.JIRA

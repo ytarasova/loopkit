@@ -42,7 +42,9 @@ JIRA_READS = (
     "mcp__atlassian__atlassianUserInfo", "mcp__claude_ai_Atlassian__atlassianUserInfo")
 CONFLUENCE_WRITES = (  # the owner's ruling: Confluence docs are created by the L0 or the owner
     "mcp__mcp-atlassian__confluence_create_page", "mcp__mcp-atlassian__confluence_update_page",
-    "mcp__claude_ai_Atlassian__createConfluencePage", "mcp__claude_ai_Atlassian__updateConfluencePage")
+    "mcp__claude_ai_Atlassian__createConfluencePage", "mcp__claude_ai_Atlassian__updateConfluencePage",
+    "mcp__mcp-atlassian__confluence_delete_page", "mcp__mcp-atlassian__confluence_add_comment",
+    "mcp__claude_ai_Atlassian__createConfluenceFooterComment")
 NOT_TRACKER = (  # Confluence reads of an Atlassian server, and other servers
     "mcp__mcp-atlassian__confluence_search", "mcp__mcp-atlassian__confluence_get_page",
     "mcp__claude_ai_Atlassian__getConfluencePage", "mcp__claude_ai_Atlassian__searchConfluenceUsingCql",

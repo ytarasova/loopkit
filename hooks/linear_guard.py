@@ -3,12 +3,12 @@
 session (main thread and subagents alike) a tracker write goes to the L0 first: it is refused (exit 0 + a deny JSON on
 stdout). L0, and a session with no level (see level.py), are untouched; so are reads (get, list, search).
 
-Jira: a server whose name holds the word `jira` (all its tools), or `atlassian` anywhere (EVERY tool, unless its own name
-holds `confluence`; createIssueLink is a write). A Confluence tool is judged by its verb only: create or update is refused
-(Confluence docs are made by the L0 or the owner), get, search, list and the rest pass. A read is get, list, search, lookup, fetch,
-download, whoami or extract as the first verb word, after a leading `jira` and a leading `batch` (`jira_get_issue`,
-`jira_batch_get_changelogs`); createJiraIssue, editJiraIssue, transitionJiraIssue and the rest are writes. The tracker
-names are the TRACKERS tuple below.
+Jira: a server whose name holds the word `jira`, or `atlassian` anywhere: EVERY tool of it goes through the read list,
+Confluence's too (createIssueLink, createConfluencePage, confluence_delete_page, confluence_add_comment are writes: Confluence
+docs are made by the L0 or the owner; getConfluencePage, confluence_search pass). A read is get, list, search, lookup, fetch,
+download, whoami or extract as the first verb word, after a leading `jira` or `confluence` and a leading `batch`
+(`jira_get_issue`, `jira_batch_get_changelogs`); createJiraIssue, editJiraIssue, transitionJiraIssue and the rest are
+writes. The tracker names are the TRACKERS tuple below.
 
 A Linear tool is `mcp__<server>__<tool>` whose SERVER names Linear: the server, lowercased, holds `linear` anywhere
 (`linear`, `claude_ai_Linear`, `mylinear`, `linearapp`, `linear-server`), as main matches it. "linear" only in the tool
@@ -64,10 +64,8 @@ def tracker_write(tool):
         return False
     words = re.split(r"[^a-z0-9]+", re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", tool.rsplit("__", 1)[-1]).lower())
     words = [w for w in words if w]
-    if words[:1] == ["jira"]:
+    if words[:1] in (["jira"], ["confluence"]):  # jira_get_issue, confluence_search: a leading product name is skipped
         words = words[1:]
-    if row[0] == "atlassian" and "confluence" in words:  # Confluence pages are made by the L0 or the owner: create and update only
-        return next((w for w in words if w != "confluence"), "") in ("create", "update")
     if words[:1] == ["batch"]:  # batch_get_changelogs is a get, batch_create_issues a create
         words = words[1:]
     return (words[0] if words else "") not in row[2] and words[:3] != ["atlassian", "user", "info"]  # who am I: a read

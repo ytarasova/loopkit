@@ -43,7 +43,7 @@ from heavy_guard import (MASK, MAX_DEPTH, QMASK, SHELL_WORD, SHELLS, XARGS_VALUE
                          close, extract, heredocs, last_command, nested, prep, quiet, reads_stdin, ssh_command, stream,
                          unquoted, walk)
 from level import level  # noqa: E402
-from linear_guard import DENY  # noqa: E402 (one refusal text for the MCP tools and the API)
+from linear_guard import DENY, in_level  # noqa: E402 (one refusal text for the MCP tools and the API)
 
 FORCE = "never force-push without Yana: push a new branch instead, or ask"
 INTERPRETER = re.compile(r"python|node|" + SHELL_WORD.pattern)  # a heredoc line with none of these feeds no program
@@ -70,10 +70,10 @@ DEVICE = r"/dev/(?:null|stderr|stdout|tty|fd/\d+)"  # not files
 QUOTED_DEV = re.compile(rf"""(['"]){DEVICE}\1""")
 PY_WRITES = re.compile(r"""open\([^)]*,\s*(?:mode\s*=\s*)?['"][wax][+bt]*['"]\s*[,)]|\bwrite_text\(|\bwrite_bytes\(""")
 NODE_WRITES = re.compile(r"\b(?:writeFile|appendFile|createWriteStream)(?:Sync)?\(")
-# A Jira CLI verb that writes; `comment add` and `worklog add` start with one. A noun comes before it (`jira issue create`).
-JIRA_VERBS = ("create", "edit", "update", "transition", "comment", "assign", "link", "unlink", "delete", "clone", "move",
-              "add", "remove", "worklog", "watch", "archive", "unarchive")
-JIRA_NOUNS = ("issue", "issues", "epic", "epics", "sprint", "sprints", "workitem", "workitems")
+# The Jira CLIs: an allow-list of read verbs; any other verb is a write.
+JIRA_READS = ("view", "show", "list", "ls", "search", "me", "open", "serverinfo", "version", "help")  # the only CLI verbs that pass
+JIRA_NOUNS = ("issue", "issues", "epic", "epics", "sprint", "sprints", "workitem", "workitems", "board", "boards", "project",
+              "projects", "release", "releases")  # a word before the verb (`jira issue list`)
 OPTION_VALUE = ("-W", "-X", "-r", "--require", "--import")  # an interpreter's own options that take a value
 
 
@@ -288,20 +288,18 @@ def aimed(a):
         return "linear"
     if path == "/wiki" or path.startswith(("/wiki/", "/ex/confluence/")):
         return None
-    if host.endswith(".atlassian.net") or host == "api.atlassian.com" or (host.startswith("$") and "/rest/api/" in path + "/"):
+    if host.endswith(".atlassian.net") or host == "api.atlassian.com" or (UNREADABLE.search(host) and "/rest/" in path + "/"):
         return "jira"
     return None
 
 
-def graphql_query(body, single_quoted=False):
+def graphql_query(body):
     """Whether body, a literal string, is a GraphQL QUERY: raw, or JSON with a `query` string. After `\\uXXXX` escapes are
     decoded, whitespace, commas and comments are skipped; the document must then start with `{` (an anonymous query) or the
     keyword `query`. `mutation` (or subscription, fragment, anything else) first, a body that is not readable (`@file`, `@-`,
     a `$` or backtick or a substitution) or that is JSON with an operationName, a list or no query string, is not a query.
     `mutation` inside a string or an argument does not count: only the keyword that starts the document."""
-    if body.startswith("@") or re.search("[" + MASK + QMASK + "]", body):
-        return False
-    if re.search(r"[$`]", body) and not single_quoted:  # `$id` in a GraphQL query is a variable only when the shell keeps it
+    if body.startswith("@") or UNREADABLE.search(body):  # known false refusal: a query with $variables (quotes are not in the words)
         return False
     try:
         j = json.loads(body)
@@ -315,11 +313,11 @@ def graphql_query(body, single_quoted=False):
         doc = re.sub(r"\\u([0-9a-fA-F]{4})", lambda m: chr(int(m.group(1), 16)), body)
         if re.match(r"\s*\{\s*\"", doc):  # JSON that does not parse: not guessed
             return False
-    doc = re.sub(r"\A(?:[\s,]|#[^\n]*)*", "", doc)
+    doc = re.sub(r"\A(?:[\s,]|#[^\n\r]*)*", "", doc)
     return doc.startswith("{") or re.match(r"query(?![\w])", doc) is not None
 
 
-def plain_read(args, kind, linear, cmd=""):
+def plain_read(args, kind, linear):
     """Whether args (the words of a client aimed at a tracker) read only. An ALLOW-LIST: every option is in OPTS (a combined
     short flag counts when every letter is), the method is GET or HEAD, there is no body (no data, form, upload, json or raw
     option, no httpie data item, no @file), `--data-urlencode` only with -G, and no word is an expansion that could hide an
@@ -387,7 +385,7 @@ def plain_read(args, kind, linear, cmd=""):
     if any(not aimed(p) and UNREADABLE.search(p) for p in pos):  # `$OPTS`, `"$@"`: could carry -X or -d
         return False
     if st["post"] or bodies:
-        return bool(bodies) and all(graphql_query(b, "'" + b + "'" in cmd) for b in bodies)
+        return bool(bodies) and all(graphql_query(b) for b in bodies)
     return True
 
 
@@ -410,15 +408,22 @@ def eval_xargs(text, depth=0):
 
 
 def jira_cli_write(b, args):
-    """Whether the words of a Jira CLI command are a write: for `jira`, a noun (issue, epic, sprint, workitem, or their
-    plural) followed by a write verb ANYWHERE among the non-flag words after it (`jira -p ABC issue create`); for `acli`, a
-    write verb anywhere after `jira` (`acli jira project create`). view, list and search pass."""
-    words = [a for a in args if not a.startswith("-")]
+    """Whether a Jira CLI command is not a plain read. An ALLOW-LIST: the verb must be one of JIRA_READS, or there is none
+    (`jira --help`). The words are the non-flag ones that do not directly follow a flag (a flag's value: `-p ABC`, `--fields
+    comment`). For `jira`, the verb is the first word, or the second after a noun (`jira issue list`, `jira ls`); for `acli`,
+    the second word after `jira` (`acli jira workitem view`). Any other verb (create, transition, close, take, mv, rm...) is refused."""
     if b == "acli":
-        words = words[words.index("jira") + 1:] if "jira" in words else []
+        if "jira" not in args:
+            return False
+        args = args[args.index("jira") + 1:]
+    words = [a for i, a in enumerate(args) if not a.startswith("-") and not (i and args[i - 1].startswith("-") and "=" not in args[i - 1])]
+    if b == "acli":
+        words = words[1:2]
+    elif words[:1] and words[0] in JIRA_NOUNS:
+        words = words[1:2]
     else:
-        words = next((words[i + 1:] for i, x in enumerate(words) if x in JIRA_NOUNS), [])
-    return any(x in JIRA_VERBS for x in words)
+        words = words[:1]
+    return bool(words) and words[0] not in JIRA_READS
 
 
 def tracker_write(cmd, cwd):
@@ -436,9 +441,16 @@ def tracker_write(cmd, cwd):
         elif b in CLIENTS:
             hosts = {aimed(a) for a in w[1:]} - {None}
             kind = b if b in ("curl", "wget") else "httpie"
-            if hosts and (not plain_read(w[1:], kind, hosts == {"linear"}, cmd) or (kind == "httpie" and STDIN_IN.search(unquoted(cmd)))):
+            # a tracker host in the command and an expansion in a client word: the host may be built from it, so judge it too
+            hidden = TRACKER_HOST.search(cmd) and any(UNREADABLE.search(a) for a in w[1:])
+            if (hosts or hidden) and (not plain_read(w[1:], kind, hosts == {"linear"}) or (kind == "httpie" and STDIN_IN.search(unquoted(cmd)))):
                 return True
     return False
+
+
+def names_tracker(cmd):
+    """Whether cmd names a tracker host, jira or acli (a cheap text test, for the error paths)."""
+    return TRACKER_HOST.search(cmd) is not None or re.search(r"\b(?:jira|acli)\b", cmd) is not None
 
 
 def judge(cmd, cwd):
@@ -452,7 +464,7 @@ def judge(cmd, cwd):
         tracker = tracker_write(cmd, cwd)
     except Exception as e:  # fail closed: a level session does not send what the guard could not read
         print(f"shell_guard: {type(e).__name__}: {e}; refusing a tracker call at L1-L3", file=sys.stderr)
-        tracker = TRACKER_HOST.search(cmd) is not None or re.search(r"\b(?:jira|acli)\b", cmd) is not None  # naming a tracker
+        tracker = names_tracker(cmd)
     if not (write or opaque or tracker):
         return None
     lv = level(cwd)
@@ -466,14 +478,17 @@ def judge(cmd, cwd):
 
 
 def main():
+    cmd = None
     try:
         data = json.load(sys.stdin)
         if data.get("tool_name") != "Bash":
             return
-        reason = judge(data["tool_input"]["command"], data.get("cwd") or os.getcwd())
-    except Exception as e:  # fail open
-        print(f"shell_guard: {type(e).__name__}: {e}; allowing", file=sys.stderr)
-        return
+        cmd = data["tool_input"]["command"]
+        reason = judge(cmd, data.get("cwd") or os.getcwd())
+    except Exception as e:  # fail open, except a command that names a tracker in an L1-L3 session (scan or level crashed)
+        closed = isinstance(cmd, str) and names_tracker(cmd) and in_level()
+        print(f"shell_guard: {type(e).__name__}: {e}; {'refusing a tracker call at L1-L3' if closed else 'allowing'}", file=sys.stderr)
+        reason = DENY if closed else None
     if reason:
         print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
                                                  "permissionDecisionReason": reason}}))
