@@ -1836,6 +1836,109 @@ def person_words(names: str) -> set[str]:
     return {w for w in " ".join(people).split() if w.isalpha()}
 
 
+CI_SHAPE = {  # the "pr_body" setting for a repo whose CI reads evidence under one Proof heading and bold lines
+    "verification": "Proof", "review": "Checks", "signal_bold": True, "docs_line": True, "ui_optout": True,
+    "review_lines": {"simplify": r"simplif\w*", "an outside review": r"outside[ -]review\w*",
+                     "a security review": r"security\w*", "the final pass": r"final pass\w*"},
+    "own_review": r"outside[ -]review\w*", "quiet": [r"no (?:user|customer)[- ]facing change"], "notes_h3": True}
+CI_BODY = (  # synthetic: neutral names only
+    "Risk: R1 because it adds one export path behind the existing widget page.\n\n"
+    "**Class** feature\n\n**Docs** updated, `docs/guide/widgets.md`\n\n"
+    "**Signal** widget export rollout\nSuccess: widgets.export.ok above 99% for 1 h\n"
+    "Failure: widgets.export.error above 1% within 15 min of the deploy\n\n"
+    "**UI** not-applicable, no rendered surface: a command line tool\n\n"
+    "## Release notes\n\nAdmins can export any widget list as a CSV from the Widgets page and open it in a spreadsheet.\n\n"
+    "## Proof\n\n### Assurance\n\n```\n$ make tests\n12 passed\n$ make lint\n0 errors\n```\n\n"
+    "### UC1 An admin exports widgets and gets a CSV\n\n```\n$ curl -s /export\n200 a,b\n```\n\n"
+    "## Checks\n\n- simplify: 2 lines removed\n- outside review, by a fresh opus context: clean\n"
+    "- security: no input, auth or data exposure change; clean\n- final pass: cross-checked, clean\n"
+)
+
+
+def pr_body_ci_shape_test() -> None:
+    """The `pr_body` setting: a PR body of the CI shape (a proof heading, a Signal line, a Docs line, a checks heading)
+    passes with it and fails without it; each key has a failing case; config refuses a malformed one."""
+    cpr = importlib.import_module("check-pr")
+    lay = {**cpr.PR_BODY, **CI_SHAPE}
+    with tempfile.TemporaryDirectory() as tmp:
+        subprocess.run(["git", "init", "-q", tmp], check=True)
+        os.makedirs(f"{tmp}/.claude")
+
+        def pr(body: str, **pb) -> str:  # the shape's setting, each key overridable; pb={"_": 0} drops the setting
+            cfg = {"assurance": ["tests", "lint"], **({} if pb.get("_") == 0 else {"pr_body": {**CI_SHAPE, **pb}})}
+            with open(f"{tmp}/.claude/loopkit.json", "w") as f:
+                json.dump(cfg, f)
+            with open(f"{tmp}/body.md", "w") as f:
+                f.write(body)
+            return run("check-pr.py", "body.md", cwd=tmp).stdout
+        assert pr(CI_BODY).strip() == "ok", pr(CI_BODY)
+        without = pr(CI_BODY, _=0)
+        assert 'no "## Assurance"' in without and 'no "## Signal" section' in without and "## User guide" in without and "## Review" in without, without
+        # Signal: a bold line with its Success and Failure lines
+        sig = CI_BODY[CI_BODY.index("**Signal**"):CI_BODY.index("**UI**")]
+        assert 'no "**Signal**" line' in pr(CI_BODY.replace(sig, ""))
+        assert "Signal has no \"Failure:" in pr(CI_BODY.replace("Failure: widgets.export.error above 1% within 15 min of the deploy\n", ""))
+        assert "needs a threshold and a window" in pr(CI_BODY.replace("above 99% for 1 h", "high"))
+        # Docs: a line, updated with a guide, or not-applicable with a reason beside a quiet change
+        docs = "**Docs** updated, `docs/guide/widgets.md`"
+        assert 'no "**Docs**" line' in pr(CI_BODY.replace(docs, ""))
+        assert "Docs names no guide" in pr(CI_BODY.replace(docs, "**Docs** updated"))
+        assert "Docs is not-applicable, but the Release notes describe a change" in pr(CI_BODY.replace(docs, "**Docs** not-applicable, internal"))
+        # Review: its heading, each required line, the model on the code review, and R2 naming opus or fable
+        assert 'no "## Checks"' in pr(CI_BODY.replace("## Checks", "## Review"))
+        assert 'no "## Checks"' in pr(CI_BODY.replace("## Checks", "## checks"))  # a configured heading is matched as written
+        assert 'no "## Checks"' in pr(CI_BODY.replace("## Checks", "## Checks:"))
+        assert "Checks has no line for the final pass" in pr(CI_BODY.replace("- final pass: cross-checked, clean\n", ""))
+        assert "Checks has no line for an outside review" in pr(CI_BODY.replace("- outside review, by a fresh opus context: clean\n", ""))
+        assert "the Outside review line names no model" in pr(CI_BODY.replace("by a fresh opus context", "by a fresh context"))
+        assert "needs a Checks line naming opus or fable" in pr(CI_BODY.replace("Risk: R1", "Risk: R2").replace("opus", "sonnet"))
+        assert pr(CI_BODY.replace("Risk: R1", "Risk: R2")).strip() == "ok"
+        one = CI_BODY.split("## Checks")[0] + "## Checks\n\n- simplify: nothing to cut here\n"
+        assert cpr.problems(one, [], {}, ["tests", "lint"], risk="R0", lay=lay) == [], cpr.problems(one, [], {}, ["tests", "lint"], risk="R0", lay=lay)
+        assert any("no line for" in x for x in cpr.problems(one, [], {}, ["tests", "lint"], risk="R1", lay=lay))
+        # Release notes: a "###" heading, and the quiet spellings the repo's gate takes
+        assert pr(CI_BODY.replace("## Release notes", "### Release notes")).strip() == "ok"
+        assert 'no "## Release notes"' in pr(CI_BODY.replace("## Release notes", "### Release notes"), notes_h3=False)
+        text = "Admins can export any widget list as a CSV from the Widgets page and open it in a spreadsheet."
+        for spelling in ("No customer-facing change.", "No user-facing change."):
+            quiet = CI_BODY.replace(text, spelling)
+            assert pr(quiet.replace(docs, "**Docs** not-applicable, internal tooling")).strip() == "ok", spelling
+        # `quiet` replaces the built-in spellings, and the plural is no spelling of the singular-only gate
+        for spelling in ("No user-visible change.", "No user-facing changes."):
+            assert "too short" in pr(CI_BODY.replace(text, spelling)), spelling
+        assert "too short" in pr(CI_BODY.replace(text, "No customer-facing change."), quiet=[])  # empty: the built-in spellings only
+        # the verification heading is the configured one
+        assert 'no "## Verification"' in pr(CI_BODY, verification="Verification")
+        assert pr(CI_BODY.replace("## Proof", "## Verification"), verification="Verification").strip() == "ok"
+        # the default shape is unchanged: its own wording
+        plain = cpr.problems(GOOD.replace("by a fresh opus context", "by a fresh context").replace("Self-review,", "Self-reviewed,"), [], {}, ["tests", "lint"])
+        assert any(x.startswith("the Self-review line names no model") and '("Self-review, by a fresh opus' in x for x in plain), plain
+        # UI opt-out: a "**UI:** not-applicable, <why>" line excludes the changed UI files; a UI use case still owes its flow
+        ui = {"ui": ["^web/"]}
+        files = ["web/widgets.tsx"]
+        assert cpr.problems(CI_BODY, files, ui, ["tests", "lint"], lay=lay) == []
+        assert any("changes ui files" in x for x in cpr.problems(CI_BODY.replace("**UI** not-applicable", "**UI** applicable"), files, ui, ["tests", "lint"], lay=lay))
+        assert any("changes ui files" in x for x in cpr.problems(CI_BODY, files, ui, ["tests", "lint"], lay={**lay, "ui_optout": False}))
+        said = cpr.problems(CI_BODY, files, ui, ["tests", "lint"], {"UC1": "ui"}, lay=lay)  # a master plan's UI use case: the opt-out does not excuse it
+        assert any("UC1 (ui) is not proven" in x for x in said) and any("changes ui files" in x for x in said), said
+        # check-goal reads a step's evidence file in the same shape (its Evidence section is the configured one)
+        step = CI_BODY.split("\n\n", 1)[1].replace(CI_BODY[CI_BODY.index("## Release notes"):CI_BODY.index("## Proof")], "")
+        step += "- Owner read, by a fresh sonnet context: nothing the owner would object to\n" + LIVE_LINES
+        for kw, want in ((CI_SHAPE, True), ({}, False)):
+            with tempfile.TemporaryDirectory() as g:
+                repo, texts, check, tick = goal_fixture(g, **({"pr_body": kw} if kw else {}))
+                said = tick("main", step)
+                assert (("1.1.md" not in said) == want), (kw, said)
+        # config refuses a malformed pr_body
+        for bad in ([], {"nope": 1}, {"signal_bold": "yes"}, {"review": ""}, {"quiet": [1]}, {"quiet": ["("]}, {"review_lines": {}},
+                    {"review_lines": {"x": "("}}, {"review_lines": {"x": 1}}, {"own_review": "["}, {"verification": 3},
+                    {"verification": ""}, {"own_review": ""}, {"review_lines": {"x": ""}}, {"review_lines": {"": "x"}}, {"quiet": [""]}):
+            with open(f"{tmp}/.claude/loopkit.json", "w") as f:
+                json.dump({"pr_body": bad}, f)
+            said = run("check-pr.py", "body.md", cwd=tmp)
+            assert said.returncode != 0 and "pr_body must be" in said.stderr, (bad, said.stderr)
+
+
 def closed_test() -> None:
     """C4: check-pr --closed wants the deployed sha and the signal's reading; check-goal asks it of every ticked step."""
     cpr = importlib.import_module("check-pr")
@@ -2222,6 +2325,45 @@ def test_commands_setting_test() -> None:
             out = check("make test-db", **cfg)
             assert want in out and "Traceback" not in out, (cfg, out)
         assert check("make test-db", test_commands=["ok", 1]).count("test_commands") == 1  # reported once
+
+
+def push_state_test() -> None:
+    """`push_state` (default true) words the line after a stamp: push the state branch, or commit and keep it local; a non-bool is refused."""
+    with tempfile.TemporaryDirectory() as tmp:
+        repo, texts, check, tick = goal_fixture(tmp)
+        check()  # writes the filled goal files
+        stamp = lambda: run("progress.py", "t", "2026-01-01", "now", "x", cwd=repo)
+        pushed = "then commit and push your state branch; rebuild the page locally with page.py t 2026-01-01"  # the date given is repeated
+        local = "then commit (state stays local); rebuild the page locally with page.py t 2026-01-01"
+        cfg = f"{repo}/.claude/loopkit.json"
+        with open(cfg) as f:
+            base = json.load(f)
+
+        def with_key(**extra) -> subprocess.CompletedProcess:
+            with open(cfg, "w") as f:
+                json.dump({**base, **extra}, f)
+            return stamp()
+        for extra, want, other in (({}, pushed, local), ({"push_state": True}, pushed, local), ({"push_state": False}, local, pushed)):
+            r = with_key(**extra)
+            assert r.returncode == 0 and want in r.stdout.splitlines() and other not in r.stdout and "https://" not in r.stdout.split("check-goal:")[-1], (extra, r.stdout)
+        with open(cfg, "w") as f:
+            json.dump(base, f)
+        undated = run("progress.py", "t", "now", "x", cwd=repo)  # no date given: none is printed
+        assert undated.returncode == 0 and pushed.replace(" 2026-01-01", "") in undated.stdout.splitlines(), undated.stdout
+        for bad in ("false", 0, None, ["no"]):
+            r = with_key(push_state=bad)
+            assert r.returncode != 0 and "push_state must be true or false" in r.stderr + r.stdout and "Traceback" not in r.stderr, (bad, r)
+
+
+def tracking_wording_test() -> None:
+    """check-goal's Tracking messages say the page is built locally with page.py; none tells the run to publish or republish it."""
+    with tempfile.TemporaryDirectory() as tmp:
+        repo, texts, check, tick = goal_fixture(tmp)
+        pp = texts["progress"]
+        none = check(progress=re.sub(r"^Tracking: [^\n]*\n", "", pp, flags=re.M))
+        assert "no tracking page" in none and "built locally with page.py" in none and "publish" not in none, none
+        no_eta = check(progress=re.sub(r" ETA: [^\n]*", "", pp, count=1))
+        assert "Tracking line has no ETA" in no_eta and "restated whenever it changes" in no_eta and "republish" not in no_eta, no_eta
 
 
 def closed_markdown_test() -> None:
@@ -2751,27 +2893,27 @@ def main() -> None:
         scan = __import__("importlib").import_module("check-pr").SECRET
         for adversarial in ("pwd=" * 250_000, "a." * 500_000, "AKIA" * 250_000 + "EXAMPLE", "a" * 1_000_000 + "://",
                             "eyJ" * 333_333, "token=<" * 142_857, " -u a:<" * 142_857):
-            began = time.time(); list(scan.finditer(adversarial))  # finditer, as check-pr does: every start, not the first match
-            assert time.time() - began < 3, f"the scan is slow on {adversarial[:8]}..."
+            began = time.process_time(); list(scan.finditer(adversarial))  # finditer, as check-pr does: every start, not the first match
+            assert time.process_time() - began < 3, f"the scan is slow on {adversarial[:8]}..."
         images = __import__("importlib").import_module("check-pr").images
         for adversarial in ("<img " * 100_000, "![" * 200_000, "https://" * 125_000, "https://a.png " * 70_000):
-            began = time.time(); images(adversarial)
-            assert time.time() - began < 3, f"the image scan is slow on {adversarial[:6]}..."
+            began = time.process_time(); images(adversarial)
+            assert time.process_time() - began < 3, f"the image scan is slow on {adversarial[:6]}..."
         uncommented = __import__("importlib").import_module("check-pr").uncommented
         for adversarial in ("x<!--" * 200_000, "<!--\n" * 200_000, "`<!--` " * 140_000, "<!-- x -->" * 100_000):
-            began = time.time(); uncommented(adversarial)
-            assert time.time() - began < 3, f"the comment scan is slow on {adversarial[:6]}..."
+            began = time.process_time(); uncommented(adversarial)
+            assert time.process_time() - began < 3, f"the comment scan is slow on {adversarial[:6]}..."
         problems = __import__("importlib").import_module("check-pr").problems
         for inside in ("- " + "mutation " * 110_000, "```\n" + "1" * 1_000_000 + "\n```", "```\n" + "1 of " * 200_000 + "\n```",
                        "```\n1 of 2 killed\n```\n" + "Survivor: " * 100_000, "```\n" + "1,000 " * 160_000 + "\n```"):
             adversarial = "## Assurance\n\n- mutation\n" + inside + "\n"
-            began = time.time(); problems(adversarial, [], {}, ["mutation"])
-            assert time.time() - began < 3, f"the mutation rule is slow on {adversarial[:8]}..."
+            began = time.process_time(); problems(adversarial, [], {}, ["mutation"])
+            assert time.process_time() - began < 3, f"the mutation rule is slow on {adversarial[:8]}..."
         for inside in ("a" * 1_000_000, "a." * 500_000, "#1" * 500_000, "no user-visible change " * 43_000,
                        "https://" * 125_000, "![" * 500_000, "`a.md` " * 140_000):
             adversarial = f"## Release notes\n\n{inside}\n\n## User guide\n\n{inside}\n"
-            began = time.time(); problems(adversarial, [], {}, [], deliverable=True)
-            assert time.time() - began < 3, f"the release notes rule is slow on {inside[:6]}..."
+            began = time.process_time(); problems(adversarial, [], {}, [], deliverable=True)
+            assert time.process_time() - began < 3, f"the release notes rule is slow on {inside[:6]}..."
         leaked = pr(good.replace("200 a,b", "200 a,b\npassword=" + "hunter2hunter2"))
         assert "hunter2" not in leaked and re.search(r"line \d+ carries", leaked), leaked  # never echo the secret
         for safe in ("Authorization: Bearer <token>", "Authorization: Bearer " + "x" * 30, "Authorization: Bearer ***",
@@ -3043,8 +3185,8 @@ def main() -> None:
                     assert not re.search(rf"\b{re.escape(word)}\b", text, re.I), f"{name} names the kit's user ({word})"
     assurance_carry_test()
     land_stack_test()
-    for t in (risk_pr_test, copy_without_plugin_test, cli_test, git_facts_test, git_fact_reset_test, ladder_goal_test,ladder_lands_test, ladder_landed_test, closed_test, runs_test, opus_build_test, issue_test, file_edit_test,
-              goal_size_test, goal_warn_test, runner_plumbing_test, test_commands_setting_test, closed_markdown_test, test_run_anchor_test, opus_whole_line_test, issue_github_test,
+    for t in (risk_pr_test, pr_body_ci_shape_test, copy_without_plugin_test, cli_test, git_facts_test, git_fact_reset_test, ladder_goal_test,ladder_lands_test, ladder_landed_test, closed_test, runs_test, opus_build_test, issue_test, file_edit_test,
+              goal_size_test, goal_warn_test, runner_plumbing_test, test_commands_setting_test, push_state_test, tracking_wording_test, closed_markdown_test, test_run_anchor_test, opus_whole_line_test, issue_github_test,
               template_rules_test, clause_map_test, parse_and_warning_test, estimates_test, plan_total_test, shipping_test, gate_test, levels_test, new_goal_levels_test, reports_test, close_test, plan_eta_test, lands_1a_test, risk_test, step_landing_test, step_model_1a_test, step_block_1a_test, page_test, page_check_test, person_words_test):
         t()
     print("goal kit ok")
