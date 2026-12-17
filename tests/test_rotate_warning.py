@@ -92,6 +92,16 @@ class Rotate(unittest.TestCase):
         self.assertEqual(self.run_hook(self.transcript("not json {")), "")
         self.assertEqual(self.run_hook(self.transcript(json.dumps({"timestamp": "yesterday"}))), "")
 
+    def test_bookkeeping_lines_first(self):
+        book = "\n".join([json.dumps({"type": "last-prompt", "lastPrompt": "x"}), json.dumps({"type": "mode", "mode": "m"}),
+                          json.dumps({"type": "session-owner"}), "not json"])
+        self.assertEqual(self.run_hook(self.transcript(book, self.ago(4.1) + "\n")), line(4))
+        self.assertEqual(self.run_hook(self.transcript(book, self.ago(3.9) + "\n")), "")
+
+    def test_no_timestamp_in_50_lines_silent(self):
+        many = "\n".join(json.dumps({"type": "mode", "n": i}) for i in range(60))
+        self.assertEqual(self.run_hook(self.transcript(many, self.ago(10) + "\n")), "")
+
     def test_reads_only_the_head(self):
         path = self.transcript(self.ago(5), "x" * (300 * 1024 * 1024))  # one 300 MB line after the first
         t = time.monotonic()
