@@ -937,6 +937,15 @@ class HeavyTest(unittest.TestCase):
         self.assertEqual(self.queue(), [])
         self.assertEqual(len(self.logs()), 1)
 
+    def test_the_real_head_1_pipe_form_over_a_stale_slot_exits_0_and_frees_the_slot(self):
+        # head leaves after the waiting line; the stale-takeover line that follows then meets a closed pipe
+        Path(self.lock).mkdir()
+        self.held().write_text(f"old {DEAD} 2020-01-01T00:00:00Z make x\n")
+        r = self.sh(["bash", "-c", f'bash "{HEAVY}" w true 2>&1 | head -1; echo "rc=${{PIPESTATUS[0]}}"'], env=self.env(HEAVY_SLOTS="1"))
+        self.assertEqual(r.stdout.splitlines(), [r.stdout.splitlines()[0], "rc=0"])
+        self.assertIn("waiting, place 1", r.stdout)
+        self.assertFalse(Path(self.lock).exists())
+
     def test_reference_waiter_first_then_kit_waiter(self):
         self.cross(REFERENCE, HEAVY)
 
