@@ -164,14 +164,18 @@ def base(w):
     return w.rsplit("/", 1)[-1]
 
 
-def strip(w):
-    """w without its leading assignments and wrappers; None when it runs under heavy or is only a lookup."""
+def strip(w, into_heavy=False):
+    """w without its leading assignments and wrappers; None when it runs under heavy or is only a lookup. With
+    into_heavy, `heavy <who>` and `loopkit heavy <who>` are wrappers too (`heavy status` is still nothing)."""
     while w:
         h = base(w[0])
         if w[0] in KEYWORDS or re.match(r"[A-Za-z_]\w*=", w[0]):
             w = w[1:]
         elif h == "heavy" or w[:2] == ["loopkit", "heavy"]:
-            return None
+            k = 1 + (w[0] == "loopkit")
+            if not into_heavy or w[k:k + 1] == ["status"]:
+                return None
+            w = w[k + 1:]
         elif h == "env":
             i, pre = 1, []
             while i < len(w) and (w[i].startswith("-") or re.match(r"[A-Za-z_]\w*=", w[i])):
@@ -205,19 +209,19 @@ def strip(w):
     return w
 
 
-def quiet(cmd, cwd):
+def quiet(cmd, cwd, into_heavy=False):
     """The commands of cmd (walk), or none when a word in it (an `env -S` string) does not parse."""
     try:
-        return list(walk(cmd, cwd))
+        return list(walk(cmd, cwd, into_heavy))
     except ValueError:
         return []
 
 
-def walk(cmd, cwd):
+def walk(cmd, cwd, into_heavy=False):
     """Yield (words, folder) for every effective simple command in cmd; recurse into `sh -c '...'` and `$( )`."""
     text, bodies = extract(prep(cmd))
     for b in bodies:
-        yield from quiet(b, cwd)
+        yield from quiet(b, cwd, into_heavy)
     try:
         cmds = entries(text)
     except ValueError:  # does not parse (an unclosed quote): read what is outside quotes word by word
@@ -231,7 +235,7 @@ def walk(cmd, cwd):
             cwd = stack.pop() if stack else cwd
             continue
         try:
-            w = strip(w)
+            w = strip(w, into_heavy)
         except ValueError:
             continue
         if not w:
@@ -247,7 +251,7 @@ def walk(cmd, cwd):
             while i < len(w) and w[i].startswith("-") and not re.fullmatch(r"-[a-zA-Z]*c[a-zA-Z]*", w[i]):
                 i += 2 if w[i] == "-o" else 1
             if i + 1 < len(w) and w[i].startswith("-"):
-                yield from quiet(w[i + 1], cwd)
+                yield from quiet(w[i + 1], cwd, into_heavy)
                 continue
         yield w, cwd
 

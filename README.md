@@ -169,7 +169,9 @@ mid-line. The file only grows; trim it when you like.
 ## Hooks
 
 The plugin's hooks live in `hooks/hooks.json`; each script is Python 3.10+, stdlib only, and judges every session and
-subagent alike (it does not read `LOOPKIT_LEVEL`, `LOOPKIT_SESSION` or `LOOPKIT_PARENT`). Claude Code loads
+subagent alike, except the shell guard's shell-write rule, which acts only in a level session (see Shell guard, below), and the code-edit
+guard, which acts only in an L2 or L3 session's main thread.
+Claude Code loads
 `hooks/hooks.json` from an enabled plugin by itself (`/plugin install loopkit@loopkit`, then restart the session).
 
 ### Heavy guard
@@ -227,6 +229,87 @@ first word is `heavy` is never checked. `who` is the worktree folder's name.
 
 A subagent's call is refused like any other. Any error inside the hook allows the command (one line on stderr). Tests:
 `python3 -m unittest tests/test_heavy_guard.py`.
+
+### Shell guard
+
+`hooks/shell_guard.py`, with `hooks/level.py`. Before every Bash command it applies three rules (force-push, pattern kills, and shell writes in a level session), and says why it refused.
+It reads the command with the heavy guard's reader (`hooks/heavy_guard.py`, imported), so quoted text, a comment and a
+heredoc body are data, and `$( )`, backticks, `bash -c`, `env`/`nice`/`timeout` wrappers, `cd X &&`, `git -C dir`,
+`git -c k=v` and the full path of `git` are read through.
+
+**The level.** Env first: `LOOPKIT_LEVEL` is `L0` to `L3`, `LOOPKIT_SESSION` the tmux session name, `LOOPKIT_PARENT` the
+parent session (empty or unset: none; L0 has none). A level with no session, or an invalid level, is no level. Only when
+`LOOPKIT_LEVEL` is unset, the goal's master plan says: `<plans_dir>/<date>-<slug>-master.md` (`plans_dir` from
+`.claude/loopkit.json`, default `docs/plans`), whose header, before its first `## `, holds `Level: L3. Parent: <session>.`
+(L0's `Parent: none (L0 reports to the owner).` means no parent). The slug is the branch's last segment on a
+`state/<slug>` branch, else `LOOPKIT_SESSION`. No single master plan for the slug, or no header line: no level. The
+master-plan route with no `LOOPKIT_SESSION` gives an empty session, and that still counts as a level: shell writes are
+refused. A `Parent:` of `none` or `none (...)` is no parent; a real parent named `nonesuch` is kept. The two `git` calls
+the level makes (`rev-parse --show-toplevel`, `symbolic-ref`) have a 10 s timeout; a timeout is no level.
+
+**Force-push, in every session and subagent (no level needed).** Refused: `git push` with `--force`, `-f` (also in
+`-fu`), `--force-with-lease` (with or without `=value`), `--force-if-includes`, `--mirror`, any abbreviation of a long
+option (`--mir`), or a refspec starting with `+` (`+HEAD:x`, `origin +main`). The reason: `never force-push without Yana: push a new branch instead, or ask`. Allowed:
+`git push`, `git push -u origin new-branch`, `git push origin v1.2.3`, `git push --tags`,
+`git push origin HEAD:refs/heads/x`, `--dry-run`, and `git push origin :old` (a delete, not a force).
+
+**Pattern kills, in every session and subagent (no level needed).** Refused: `pkill` and `killall` in any form (through
+`env`, `nice`, `timeout`, `bash -c`, `heavy <who>`, a full path, a `$( )`, a heredoc fed to a shell; the reason is
+`kill your own pids only (kill <pid>); a pattern kill can stop other sessions' work`). Allowed: `kill 123`, `kill -9 123`,
+a bare `pgrep`, and the words in quotes (`echo "pkill x"`). Not caught: `kill` targets (a pattern or group kill through
+`kill` itself) are not checked yet, `xargs kill`, `pgrep x | xargs kill`, `sudo pkill`.
+
+**Shell writes, in a level session only (L0 to L3).** Refused: `sed -i` and `sed --in-place`, `perl -i`, a `>` or `>>`
+redirection into a file (`cat > f <<EOF` too), `tee` with a file, and `python -c`, `python3 -c` or `node -e` code that
+writes a file (`open(..., 'w'|'a'|'x')`, `write_text(`, `write_bytes(`, `writeFile`, `appendFile`, `createWriteStream`;
+`python3 -Bc` too). Files change through the Read, Edit and Write tools. Allowed: `/dev/null`, `/dev/stderr`,
+`/dev/stdout`, `/dev/tty`, `/dev/fd/N` and fd dups (`2>&1`); arithmetic (`(( n > 0 ))`, `$(( 3 > 2 ))`); `tee /dev/null`;
+a heredoc that feeds a program (`git commit -F - <<'EOF'`); text in quotes or in a heredoc body (`--body "a > b"`); and
+a program's own output file (`pytest --junitxml=r.xml`, a tool's `-o`). With no level, a shell write is allowed. When
+one command breaks both rules, the force-push reason is given.
+
+**What a wrapper or a heredoc hides nothing from.** `heavy <who> <command>` and `loopkit heavy <who> <command>` are read
+as the command they wrap (`heavy w git push -f` is refused; `heavy status` is nothing). A heredoc fed to `python` or
+`python3` is scanned with the python write patterns, one fed to `node` with the node patterns, and one fed to `bash`,
+`sh` or `zsh` is read as commands: force-push applies at any level, a shell write at a level. A heredoc that is only data
+(`git commit -F - <<'EOF'`, `python3 script.py <<'EOF'`, `python3 - <<'EOF'` with `print(1)`) passes.
+
+Not caught: a write built inside a script file, `eval`, `source`, `sudo` or `xargs` in front of a command,
+`git submodule foreach git push -f`, `git -c alias.p='push --force' p`, `caffeinate git push -f`, `gh repo sync --force`,
+a `>` inside `[[ a > b ]]` is read as a redirection, a `$( )` inside an unquoted heredoc body, a heredoc inside
+`bash -c '...'` or `$( )`, code piped or here-stringed into an interpreter (`echo "open('f','w')" | python3`,
+`python3 <<< ...`), a `>` inside a `$( )` that sits inside arithmetic (`x=$(( $(echo > f) ))`), the 101st arithmetic
+span of one command (it is read as a redirect, a false refusal in a level session), an interpreter behind another runner (`uv run python -c`), `node -p`, `bun -e`, `ruby -e`, `perl -e`
+with its own `open`, `gsed -i`, `sed -i` run by `find -exec`, an abbreviated `sed --in-pl`, `git push $'-f'`, and a
+python `open()` whose mode is not a literal string. Any error inside the hook allows the command (one line on stderr). It writes nothing, not even
+a `.pyc`: it sets `sys.dont_write_bytecode` before it imports the reader. Tests:
+`python3 -m unittest tests/test_shell_guard.py tests/test_level.py`.
+
+### Code-edit guard
+
+`hooks/code_edit_guard.py`, with `hooks/level.py`. Before every Edit, Write, MultiEdit and NotebookEdit it refuses a write
+to a file in a git working tree when the session is L2 or L3 and the call is the main thread's: a subagent's input carries
+`agent_id` and edits freely, as do L0, L1 and a session with no level. The reason says to dispatch a sonnet subagent (haiku
+when mechanical). Allowed in the main thread, by the path relative to the repo top: `<plans_dir>/` (`.claude/loopkit.json`,
+default `docs/plans`), `docs/superpowers/plans/` and `.claude/loopkit/` (`src/plans/x.py` is code); the pages folder
+(`LOOPKIT_PAGES`, else `<git-common-dir>/loopkit/pages`, which is inside `.git/`: the rest of `.git/`, hooks and config
+included, is refused); and any path in no git tree (scratch, memory, `~/.claude/loopkit/`). The file is `file_path` or
+`notebook_path`; a relative path is resolved against cwd, and a path that does not exist yet is judged from its nearest
+existing folder (a `git rev-parse` or two, 10 s timeout each). Any error, a slow git or a missing git allows the write
+(one line on stderr). `agent_id` marks subagents and in-process teammates alike, so a teammate's edits are not guarded. On
+macOS a case variant of a path (`SRC/x.py`) is judged as written: it can be refused wrongly, never allowed wrongly. It
+writes nothing, not even a `.pyc`. Tests: `python3 -m unittest tests/test_code_edit_guard.py`.
+
+### Linear guard
+
+`hooks/linear_guard.py`, with `hooks/level.py`. In an L1, L2 or L3 session, in the main thread and in subagents alike, a
+Linear write goes to the L0 first, so the hook refuses it and says how to send it (`ade send chief-of-staff "linear: ..."`). A
+tool whose name holds `linear` (case ignored) passes only when it is a read: the first word of the part after the last `__`
+(camelCase and non-alphanumerics split) is `get`, `list`, `search`, `whoami` or `extract`.
+Every other Linear tool is refused (`save_issue`, `share_issue`, `merge_diff`, `mark_notification`, ...), so a new write
+verb cannot slip through, and a verb in the server's name does not matter. L0, and a session with no level, are untouched.
+The hook runs on tools matching `mcp__.*[Ll][Ii][Nn][Ee][Aa][Rr].*`; it does not see Linear writes made through Bash
+(`curl`, a CLI) or another connector. Any error inside it allows the call (one line on stderr). Tests: `python3 -m unittest tests/test_linear_guard.py`.
 
 ### Repo skills win
 

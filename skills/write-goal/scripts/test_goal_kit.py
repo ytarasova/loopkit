@@ -8,8 +8,10 @@ evidence and a signal, and fails one missing either, with a link alone, with a l
 changes and no screenshot.
 """
 
+import contextlib
 import datetime
 import importlib.util
+import io
 import json
 import os
 import re
@@ -49,10 +51,104 @@ def fill(m: re.Match) -> str:
     return "filled"
 
 
-def run(script: str, *args: str, cwd: str) -> subprocess.CompletedProcess:
+def run_cli(script: str, *args: str, cwd: str) -> subprocess.CompletedProcess:
+    """A real process: the CLI path end to end (argv, exit code, streams, the cwd the script is started in)."""
     return subprocess.run(
         [sys.executable, os.path.join(HERE, script), *args], cwd=cwd, capture_output=True, text=True
     )
+
+
+IN_PROCESS = ("check-goal.py", "check-pr.py", "progress.py", "new-goal.py")
+_modules: dict = {}
+
+
+def run(script: str, *args: str, cwd: str) -> subprocess.CompletedProcess:
+    """Run a kit script's main() in this process: one import per script, then per call its own argv, cwd
+    and streams, all restored after. Same (returncode, stdout, stderr) as run_cli. Module-level constants are
+    compiled patterns and defaults that no case changes, so the scripts are not re-imported per call.
+    A case that needs a different environment (TZ especially) uses run_cli: a real process reads it fresh."""
+    if script not in IN_PROCESS:
+        return run_cli(script, *args, cwd=cwd)
+    if HERE not in sys.path:
+        sys.path.insert(0, HERE)
+    mod = _modules.get(script) or _modules.setdefault(script, importlib.import_module(script[:-3]))
+    saved = (list(sys.argv), os.getcwd())
+    out, err, code = io.StringIO(), io.StringIO(), 0
+    try:
+        sys.argv = [os.path.join(HERE, script), *args]
+        os.chdir(cwd)
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            try:
+                mod.main()
+            except SystemExit as e:  # an int is the exit code; a message is printed to stderr and is 1
+                code = e.code if isinstance(e.code, int) else 0 if e.code is None else 1
+                if isinstance(e.code, str):
+                    print(e.code, file=sys.stderr)
+    finally:
+        sys.argv = saved[0]
+        os.chdir(saved[1])
+        reset_git_facts()
+    return subprocess.CompletedProcess([script, *args], code, out.getvalue(), err.getvalue())
+
+
+def reset_git_facts() -> None:
+    """check-goal reads its git facts once per cwd; every in-process call starts and ends with none cached."""
+    if "check-goal.py" in _modules:
+        _modules["check-goal.py"].reset_git_facts()
+
+
+def git_facts_test() -> None:
+    """Two repos checked in one process each get their own branch and ignore state; a reset re-reads them."""
+    with tempfile.TemporaryDirectory() as tmp:
+        for name, branch, ignore in (("a", "feat-a", True), ("b", "feat-b", False)):
+            subprocess.run(["git", "init", "-q", "-b", branch, f"{tmp}/{name}"], check=True)
+        with open(f"{tmp}/a/.gitignore", "w") as f:
+            f.write(".superpowers\n")
+        run("check-goal.py", "t", cwd=tmp)  # loads the module
+        mod, old, spawned = _modules["check-goal.py"], os.getcwd(), []
+        real = mod.subprocess.run
+        mod.subprocess.run = lambda *a, **k: spawned.append(a[0]) or real(*a, **k)
+        try:
+            got = {}
+            for name in ("a", "b"):  # no reset between the two repos
+                os.chdir(f"{tmp}/{name}")
+                got[name] = [mod.git_fact(f) for f in ("top", "branch", "ignored")]
+            assert [got[n][1:] for n in got] == [["feat-a", True], ["feat-b", False]], got
+            assert os.path.realpath(got["a"][0]) != os.path.realpath(got["b"][0]), got
+            n = len(spawned)
+            assert n == 6, spawned
+            os.chdir(f"{tmp}/a")
+            real(["git", "checkout", "-q", "-b", "other"], check=True)  # the repo moves on ...
+            assert mod.git_fact("branch") == "feat-a" and len(spawned) == n  # ... the cache is read, not git
+            mod.reset_git_facts()
+            assert mod.git_fact("branch") == "other"  # ... until a reset
+        finally:
+            mod.subprocess.run = real
+            os.chdir(old)
+            mod.reset_git_facts()
+
+
+def git_fact_reset_test() -> None:
+    """run() resets the git facts after each call: a branch switch and a new .gitignore rule both show on the next call."""
+    with tempfile.TemporaryDirectory() as tmp:
+        repo = f"{tmp}/c"
+        subprocess.run(["git", "init", "-q", "-b", "feat-c", repo], check=True)
+        os.mkdir(f"{repo}/.superpowers")
+        run("check-goal.py", "t", cwd=repo)  # loads the module
+        mod, old = _modules["check-goal.py"], os.getcwd()
+        try:
+            os.chdir(repo)
+            mod.reset_git_facts()
+            assert mod.git_fact("branch") == "feat-c" and mod.git_fact("ignored") is False  # no rule yet: cached
+            with open(f"{repo}/.gitignore", "w") as f:
+                f.write(".superpowers/\n")
+            subprocess.run(["git", "switch", "-q", "-c", "feat-c2"], cwd=repo, check=True)
+            assert mod.git_fact("branch") == "feat-c" and mod.git_fact("ignored") is False  # still the cache, not git
+            run("check-goal.py", "t", cwd=repo)  # its finally resets the facts ...
+            assert mod.git_fact("branch") == "feat-c2" and mod.git_fact("ignored") is True  # ... so both are re-read
+        finally:
+            os.chdir(old)
+            mod.reset_git_facts()
 
 
 FAKE_GH = r"""#!/usr/bin/env python3
@@ -530,6 +626,41 @@ def ladder_goal_test() -> None:
         assert "smallest unit" in check(goal=bare, master=old)  # neither needle
 
 
+def cli_test() -> None:
+    """The other cases call main() in this process; these run each script as a real process: argv, exit code,
+    streams, and a start from a folder below the repo's top."""
+    with tempfile.TemporaryDirectory() as tmp:
+        repo, texts, check, tick = goal_fixture(tmp)
+        sub = f"{repo}/docs"
+        # new-goal.py: argparse refuses a missing --title with 2; a made goal prints its files and exits 0
+        r = run_cli("new-goal.py", "--slug", "x", cwd=repo)
+        assert r.returncode == 2 and "--title" in r.stderr, (r.returncode, r.stderr)
+        r = run_cli("new-goal.py", "--slug", "cli", "--title", "T", "--date", "2026-01-03", "--parent", "lead", cwd=sub)
+        assert r.returncode == 0 and os.path.exists(f"{repo}/docs/plans/2026-01-03-cli-master.md"), (r.stdout, r.stderr)
+        # check-goal.py: no slug is the usage and 1; a filled goal says ok and 0 even from a subfolder; an unfilled one fails with 1
+        r = run_cli("check-goal.py", cwd=repo)
+        assert r.returncode == 1 and r.stderr.strip(), (r.returncode, r.stderr)
+        check()
+        r = run_cli("check-goal.py", "t", cwd=sub)
+        assert r.returncode == 0 and r.stdout.strip().endswith("ok"), (r.stdout, r.stderr)
+        r = run_cli("check-goal.py", "cli", "2026-01-03", cwd=repo)
+        assert r.returncode == 1 and "FAIL:" in r.stdout, (r.stdout, r.stderr)
+        # check-pr.py: no argument is the usage and 1; a file with no evidence fails with 1
+        r = run_cli("check-pr.py", cwd=repo)
+        assert r.returncode == 1 and r.stderr.strip(), (r.returncode, r.stderr)
+        with open(f"{repo}/body.md", "w") as f:
+            f.write("nothing here\n")
+        r = run_cli("check-pr.py", f"{repo}/body.md", cwd=repo)
+        assert r.returncode == 1 and "FAIL " in r.stdout, (r.stdout, r.stderr)
+        # progress.py: a bad verb is the usage and 1; a stamp from a subfolder lands in the file and exits 0
+        r = run_cli("progress.py", "t", "bogus", cwd=repo)
+        assert r.returncode == 1 and r.stderr.strip(), (r.returncode, r.stderr)
+        r = run_cli("progress.py", "t", "2026-01-01", "log", "a cli line", cwd=sub)
+        assert r.returncode == 0, (r.stdout, r.stderr)
+        with open(f"{repo}/docs/plans/2026-01-01-t-progress.md") as f:
+            assert "a cli line" in f.read()
+
+
 def ladder_lands_test() -> None:
     """C2: each step of a master plan on kit 0.14.5 says where it lands, and a set or plan PR says why."""
     with tempfile.TemporaryDirectory() as tmp:
@@ -927,7 +1058,53 @@ def plan_eta_test() -> None:
         plan = re.search(r"^## Plan 1:.*?(?=^## |\Z)", m, re.M | re.S).group(0)
         two = check(master=kit(gated).replace(plan, plan + plan.replace("Plan 1:", "Plan 2:")), progress=done)
         assert "Plan 2 is open and has no ETA" in two and "Plan 1 is open" not in two, two
+        also = lambda n, text: f"\n- Plan {n} ETA: {text}"  # another ETA line, right after plan 1's
+        dup = "Plan 1 has 2 ETA lines under ## What is left: keep one."
+        for text in (f"2999-01-01 09:00 {zone}", "2999-01-01 09:00 UTC", f"2020-01-01 09:00 {zone}"):
+            twice = new(progress=pp.replace(line, line + also(1, text)))
+            assert dup in twice and twice.count("ETA lines") == 1, twice  # the second line is no longer read past
+        assert "ETA lines" not in new(progress=pp), new()
+        dups = new(progress=pp.replace(line, line + also(1, f"2999-01-02 09:00 {zone}") + also(1, f"2999-01-03 09:00 {zone}")))
+        assert "Plan 1 has 3 ETA lines under ## What is left: keep one." in dups and dups.count("ETA lines") == 1, dups
+        both = check(master=kit(gated).replace(plan, plan + plan.replace("Plan 1:", "Plan 2:")),
+                     progress=pp.replace(line, line + also(2, f"2999-01-01 09:00 {zone}")))
+        assert "ETA" not in both, both  # two plans, one line each
         old = f"0.14.{cpr.PLAN_ETA[2] - 1}"  # the kit before: what it printed, it prints
+        # The ETA may sit anywhere after the Tracking URL or a plan's "ETA:": a word before, text after the zone (a false red fixed on every kit).
+        track = lambda tail: re.sub(r"^(Tracking: \S+).*$", lambda m: m.group(1) + tail, pp, count=1, flags=re.M)
+        for v in (old, gated):
+            run = lambda p: check(master=kit(v), progress=p)
+            assert "ETA" not in run(track(f" Goal ETA: 2999-01-01 09:00 {zone}, then the review")), run(track(f" Goal ETA: 2999-01-01 09:00 {zone}, then the review"))
+            assert "ETA" not in run(track(f" ETA: 2999-01-01 09:00 {zone}")), v  # the old end-of-line form
+            assert "ETA is in UTC (2999-01-01 09:00 UTC)" in run(track(" Goal ETA: 2999-01-01 09:00 UTC, then the review")), v
+            assert f"ETA (2020-01-01 09:00 {zone}) is before the Now line" in run(track(f" Goal ETA: 2020-01-01 09:00 {zone}, then")), v
+            assert "Tracking line has no ETA" in run(track(" Goal ETA soon")), v
+            assert "Tracking line has no ETA" in run(track("")), v
+        two_eta = track(f" ETA: 2999-01-01 09:00 {zone}, then ETA: 2999-01-02 09:00 {zone}")
+        assert "the Tracking line has 2 ETAs: keep one." in check(master=kit(gated), progress=two_eta), check(master=kit(gated), progress=two_eta)
+        assert "ETAs: keep one" not in check(master=kit(old), progress=two_eta)
+        assert "ETA" not in new(progress=with_line(f"2999-01-01 09:00 {zone}, after the review")), new(progress=with_line(f"2999-01-01 09:00 {zone}, after the review"))
+        assert "Plan 1's ETA is in UTC (2999-01-01 09:00 UTC)" in new(progress=with_line("2999-01-01 09:00 UTC, after the review"))
+        assert f"Plan 1's ETA (2020-01-01 09:00 {zone}) is before" in new(progress=with_line(f"2020-01-01 09:00 {zone}, after"))
+        same = with_line(f"2999-01-01 09:00 {zone}, or ETA: 2999-01-02 09:00 {zone}")
+        assert dup in new(progress=same), new(progress=same)
+        assert "ETA lines" not in check(master=kit(old), progress=same)
+        # Plan lines count ETAs as the Tracking line does: valid stamps, ETA as a word.
+        loose = with_line(f"2999-01-01 09:00 {zone}, review ETA: tomorrow")
+        assert "ETA" not in new(progress=loose), new(progress=loose)
+        beta = with_line(f"2999-01-01 09:00 {zone}, BETA: 2999-01-02 09:00 {zone}")
+        assert "ETA" not in new(progress=beta), new(progress=beta)
+        assert dup in new(progress=pp.replace(line, line + also(1, f"2999-01-02 09:00 {zone}"))), "two valid lines still fail"
+        # A Tracking line below the first section is named, on every kit; none anywhere keeps the old message.
+        head = re.search(r"^Tracking: [^\n]*\n", pp, re.M).group(0)
+        gone = pp.replace(head, "", 1)
+        moved = gone.replace("## What is left\n", "## What is left\n" + head, 1)
+        assert moved != gone
+        for v in (old, gated):
+            below, none = check(master=kit(v), progress=moved), check(master=kit(v), progress=gone)
+            assert "the Tracking line is under ## What is left: move it above the first section" in below and "no tracking page" not in below, below
+            assert "no tracking page" in none and "is under ##" not in none, none
+        assert "ETA lines" not in check(master=kit(old), progress=pp.replace(line, line + also(1, "x"))), "gated"
         for text in (bare, with_line("2999-01-01 09:00 UTC"), with_line(f"2020-01-01 09:00 {zone}")):
             assert "ETA" not in check(master=kit(old), progress=text), check(master=kit(old), progress=text)
 
@@ -1834,7 +2011,7 @@ def main() -> None:
         untracked = re.sub(r"^Tracking: [^\n]*\n", "", pp, flags=re.M)
         assert "no tracking page" in check(progress=untracked), check(progress=untracked)
         assert "no tracking page" in check(progress=pp.replace("Tracking: https://", "Tracking: see chat ", 1))
-        assert "no tracking page" in check(progress=untracked.replace("## Log\n", "## Log\n\nTracking: https://claude.ai/artifact/x\n", 1))
+        assert "the Tracking line is under ## Log: move it above the first section" in check(progress=untracked.replace("## Log\n", "## Log\n\nTracking: https://claude.ai/artifact/x\n", 1))
         assert "no tracking page" not in check(), check()
         assert "no tracking page" not in check(progress=pp.replace("Tracking: ", "**Tracking:** ", 1))  # bold, as Markdown shows it
         # The ETA rides on the Tracking line in the owner's local time, labelled with its zone, restated at each
@@ -2489,7 +2666,7 @@ def main() -> None:
                     assert not re.search(rf"\b{re.escape(word)}\b", text, re.I), f"{name} names the kit's user ({word})"
     assurance_carry_test()
     land_stack_test()
-    for t in (copy_without_plugin_test, ladder_goal_test,ladder_lands_test, ladder_landed_test, closed_test, runs_test, opus_build_test, issue_test, file_edit_test,
+    for t in (copy_without_plugin_test, cli_test, git_facts_test, git_fact_reset_test, ladder_goal_test,ladder_lands_test, ladder_landed_test, closed_test, runs_test, opus_build_test, issue_test, file_edit_test,
               goal_size_test, goal_warn_test, runner_plumbing_test, closed_markdown_test, test_run_anchor_test, opus_whole_line_test, issue_github_test,
               template_rules_test, parse_and_warning_test, estimates_test, plan_total_test, shipping_test, gate_test, levels_test, new_goal_levels_test, reports_test, close_test, plan_eta_test, lands_1a_test, step_model_1a_test, step_block_1a_test, page_test, page_check_test, person_words_test):
         t()

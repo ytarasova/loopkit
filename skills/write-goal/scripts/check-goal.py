@@ -456,8 +456,13 @@ def check(goal: str, master: str, prog: str, cfg: dict, evidence: str = "") -> t
     if prog:
         psecs = sections(prog)
         tracking = re.search(r"^(?:\*\*)?Tracking:(?:\*\*)? https://\S+(.*)$", prog.split("\n## ", 1)[0], re.M)
-        eta = tracking and re.fullmatch(r"\s+ETA: (\d{4}-\d\d-\d\d \d\d:\d\d) ([A-Za-z+-][\w+:-]{0,9})\s*", tracking.group(1))
-        if not tracking:
+        stamp = r"\bETA:[ \t]+(\d{4}-\d\d-\d\d \d\d:\d\d) ([A-Za-z+-][\w+:-]{0,9})(?![\w+:-])"  # anywhere on the line, a word before, text after
+        eta = tracking and re.search(stamp, tracking.group(1))
+        under = next((c.split("\n", 1)[0] for c in re.split(r"^## ", prog, flags=re.M)[1:]
+                      if re.search(r"^(?:\*\*)?Tracking:(?:\*\*)? https://", c, re.M)), None) if not tracking else None
+        if under:  # a Tracking line below the first section: name the section
+            fails.append(f"the Tracking line is under ## {under}: move it above the first section")
+        elif not tracking:
             fails.append('progress file has no tracking page: a "Tracking: https://... ETA: YYYY-MM-DD HH:MM <zone>" line above '
                          "its first section, the page the goal publishes at its first push and republishes at every push "
                          "(write-goal, The tracking page)")
@@ -468,6 +473,8 @@ def check(goal: str, master: str, prog: str, cfg: dict, evidence: str = "") -> t
         elif is_utc(eta.group(2)):
             fails.append(f"the ETA is in UTC ({eta.group(1)} {eta.group(2)}): the owner reads it in their local time, "
                          "labelled with its zone as date +%Z prints it on their machine")
+        if tracking and plan_eta and len(re.findall(stamp, tracking.group(1))) > 1:
+            fails.append(f"the Tracking line has {len(re.findall(stamp, tracking.group(1)))} ETAs: keep one.")
         # Each open plan has its own ETA line under What is left: a plan is open while a step of it is unticked or it has none.
         plan_etas: dict[str, tuple[str, str]] = {}
         if plan_eta:
@@ -476,7 +483,10 @@ def check(goal: str, master: str, prog: str, cfg: dict, evidence: str = "") -> t
             for n in (re.match(r"Plan (\d+):", h).group(1) for h in plans):
                 if all(m.lower() == "x" for m, p in steps if p == n) and any(p == n for _, p in steps):
                     continue  # finished: needs no ETA (one is allowed)
-                found = re.search(rf"^- Plan {n} ETA:[ \t]+(\d{{4}}-\d\d-\d\d \d\d:\d\d) ([A-Za-z+-][\w+:-]{{0,9}})[ \t]*$", left, re.M)
+                found = re.search(rf"^- Plan {n} ETA:[ \t]+(\d{{4}}-\d\d-\d\d \d\d:\d\d) ([A-Za-z+-][\w+:-]{{0,9}})(?![\w+:-])", left, re.M)
+                k = sum(len(re.findall(stamp, line)) for line in re.findall(rf"^- Plan {n} ETA:.*$", left, re.M))  # valid stamps, as on the Tracking line
+                if k > 1:
+                    fails.append(f"Plan {n} has {k} ETA lines under ## What is left: keep one.")
                 if found:
                     plan_etas[n] = found.groups()
                 if not found and not re.search(rf"^- Plan {n} ETA:.*\{{\{{FILL", left, re.M):  # an unfilled blank fails on its own
@@ -642,11 +652,31 @@ def check(goal: str, master: str, prog: str, cfg: dict, evidence: str = "") -> t
     return fails, warns
 
 
+_FACTS: dict = {}
+
+
+def git_fact(name: str):
+    """One git fact ("top", "branch" or "ignored") about the repo the cwd is in, read on first ask and kept per resolved
+    cwd, never across repos. A run is one check per process, so it reads each once and only when it gets that far;
+    a caller that keeps one process across repo changes calls reset_git_facts() between."""
+    facts = _FACTS.setdefault(os.path.realpath(os.getcwd()), {})
+    if name not in facts:
+        git = lambda *a: subprocess.run(["git", *a], capture_output=True, text=True)
+        facts[name] = (git("rev-parse", "--show-toplevel").stdout.strip() or "." if name == "top"
+                       else git("branch", "--show-current").stdout.strip() if name == "branch"
+                       else git("check-ignore", "-q", ".superpowers").returncode == 0)
+    return facts[name]
+
+
+def reset_git_facts() -> None:
+    _FACTS.clear()
+
+
 def main() -> None:
     args = sys.argv[1:]
     if len(args) not in (1, 2):
         sys.exit(__doc__)
-    config.to_top()
+    os.chdir(git_fact("top"))
     cfg = config.load()
     base = config.goal_base(cfg, args[0], args[1] if len(args) > 1 else "")
 
@@ -660,7 +690,7 @@ def main() -> None:
             missing.append(f"missing or empty: {path}")
             texts.append("")
     fails, warns = check(*texts, cfg, f"{base}-evidence")
-    branch = subprocess.run(["git", "branch", "--show-current"], capture_output=True, text=True).stdout.strip()
+    branch = git_fact("branch")
     if not branch:
         warns.append("HEAD is detached: the kit-on-a-feature-branch check did not run")
     elif branch not in ("main", "master"):
@@ -677,8 +707,7 @@ def main() -> None:
         kb = os.path.getsize(cfg["lessons"]) // 1000
         (fails if check_pr.owner_rules(texts[1], check_pr.LIVE) else warns).append(
             f"{cfg['lessons']} is {kb} KB: it keeps the lessons that hold now; move the rest to a dated summary beside it")
-    ignored = subprocess.run(["git", "check-ignore", "-q", ".superpowers"]).returncode == 0
-    if os.path.isdir(".superpowers") and not ignored:
+    if os.path.isdir(".superpowers") and not git_fact("ignored"):
         fails.append(".superpowers/ is not git-ignored: subagent ledgers will be committed (add it to .gitignore)")
     fails = missing + fails
 
