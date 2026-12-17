@@ -62,6 +62,18 @@ when the step is mechanical). Opus (or fable) orchestrates, designs, diagnoses a
    calendar, and closing a merged item's tracker issue, go to the L0 too.
 8. Start every agent session through the host's launcher (with ade: `ade new <branch> "<brief>"`), whose agent command
    the owner sets to run without permission prompts. Never start one another way.
+9. Rotation. Flag any L2 or L3 session past `rotate_hours` (`.claude/loopkit.json`, default 4) and rotate it at its
+   next boundary (after a merge), never mid-step; the progress file is the hand-over. Agents never restart themselves.
+   The procedure:
+   1. The session writes the hand-over into its progress file: every open PR with its head, state and next step; every
+      builder's branch; ETAs; the rules in force. It ends its turn with no live subagents and no running shells. So
+      from ~15 minutes before the boundary it starts no new builder; the running ones reach a pushed commit or are
+      stopped (own pids only), and it records where each stopped.
+   2. It tells its parent natively: "ready to rotate <session>, resume: <progress file path>".
+   3. You (the L1) type `/clear` into the session's pane (detached, empty input, no dialog) and confirm the reset. Same
+      session, worktree, level file and model; fresh context.
+   4. The parent sends the resume brief natively: "Resume from <path>; read loopkit's orchestrate skill and write-goal
+      first."
 
 ## Shipping
 

@@ -366,6 +366,14 @@ variable as off when it is set to `0`, `false`, `off` or `no`, and as on when un
 unverified. The sure way is the env var `LOOPKIT_REPO_SKILLS_WIN` set to one of those values (`0` is the usual), which
 switches it off for every session started from that shell. Tests: `python3 -m unittest tests/test_skill_guard.py`.
 
+### Rotate warning
+
+`hooks/rotate_warning.py`, with `hooks/level.py`; a UserPromptSubmit hook. In an L2 or L3 session whose transcript's first
+timestamp is more than `rotate_hours` ago (`.claude/loopkit.json`, default 4; a non-number or a value of 0 or less is the
+default) it adds one line: `this session is past <N> h: at the next merge, write the hand-over and ask your parent to
+rotate you`. It never blocks, reads only the transcript's first line, and is silent with no level or no readable
+transcript. Tests: `python3 -m unittest tests/test_rotate_warning.py`.
+
 ## Customizing
 
 - Per repo: edit `.claude/loopkit.json` (models, reviewer, subagent count, runner,
