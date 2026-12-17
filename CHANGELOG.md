@@ -14,6 +14,20 @@ The owner's ask: the shell guard works in the sessions already running, not only
 - `hooks/shell_guard.py`: `cmd 2>/dev/null|head` (a device redirect glued to a pipe, `;`, `&` or `)`) was read as a
   write to the file `/dev/null|head`; the target now ends at the first of `;&|)`.
 
+## 0.14.36
+
+Risk levels for goal steps: on goals of this kit or later, each open step of a master plan names its level, `Risk: R0|R1|R2 because <reason>`, and the skills state the levels and the run rules that go with them. Goals on an older kit print what they printed before.
+
+| Change | Where |
+| --- | --- |
+| `check-goal.py` refuses an open (not ticked) master-plan step with no `Risk:` field, a level other than R0, R1 or R2, or no reason on the same line (a reason starting with another `Field:` does not count); bold and backticks around the field are fine. Ticked steps and goals on a kit before 0.14.36 are not checked. The gate is `RISK_STEPS` in `check-pr.py`. | `skills/write-goal/scripts/check-goal.py`, `skills/write-goal/scripts/check-pr.py` |
+| The master template shows the field on each step, and its model line reads: opus or fable only for R2 and design; sonnet builds; haiku for mechanical work. | `skills/write-goal/templates/master.md` |
+| write-goal's SKILL.md gains "Risk levels and run rules": R0, R1 and R2 and their evidence (R2 for paths and patterns in the repo's `risk_r2` and `risk_r2_diff`, plus guards, locks, privacy, auth and design); at most 2 review rounds per PR, then the reviewer splits blockers from follow-ups and the orchestrator decides; one lock trip per change; no stacking; opus or fable only for R2 and design; the orchestrator may raise a level; the owner sets any depth. The orchestrate and supervise skills point to it. | `skills/write-goal/SKILL.md`, `skills/orchestrate/SKILL.md`, `skills/supervise/SKILL.md` |
+
+### Upgrading from 0.14.35
+
+A repo with its own copy of the kit copies `check-goal.py`, `check-pr.py`, `templates/master.md` and the three SKILL.md files. Goals started on this kit give each open step a `Risk:` field; goals on an older kit are unchanged.
+
 ## 0.14.35
 
 Wording: a plan's landing instead of "rung" (a merge to main, a merge set, or one plan PR), in the skill, the templates, the constitution and `check-goal.py`'s comments and messages; the identifier `RUNGS` is `LANDINGS`. No check changes what it accepts: goal files still say `Lands:` and `landed:`. One message reads differently: a ticked step "names no landing". The word "rung" is banned in some repos' prose, so a repo can now copy the kit unchanged.
