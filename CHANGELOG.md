@@ -15,6 +15,38 @@ Releases run in CI: merging a PR is the last human step, and releases stop queue
 
 Allow `github-actions` to push to `main` in any branch-protection ruleset, or the workflow's version commit is refused. Run `release.py <pr>` for the PR side only; add `--full` for the old behaviour, which races the workflow: either side's version commit may win, the loser refuses, and the end state is correct.
 
+## 0.14.56
+
+`bin/heavy` can cap one check's run time, and logs every job. With no `cap=` set and no `HEAVY_MAX_HOLD`, nothing changes except the log line.
+
+| Change | Where |
+| --- | --- |
+| Time caps, none by default: `cap=<seconds>` on a `[repo <path>]` header of `<HEAVY_LOCK>.checks` (the repo's default) or at the end of a command line (that command's), found by the current folder and a word-prefix match; `HEAVY_MAX_HOLD=<seconds>` overrides for one run, `0` means none. Past the cap, the check's own process group gets TERM, then KILL after `HEAVY_KILL_GRACE` (10 s); heavy frees the slot, exits 124 and prints `heavy: <who> stopped after <elapsed>s (cap <cap>s from <env\|line\|section>): <command>; slot freed`. | `bin/heavy`, `README.md`, `tests/test_heavy.py` |
+| One log line per job in `<HEAVY_LOCK>.log`: who, start (UTC ISO), elapsed s, exit code, 1-minute load, `cap-kill` or empty, command, tab-separated. `heavy status` ends with `last cap hit: ...` after a cap kill. The log is never rotated, is created with mode 600, and a failed write prints nothing. A cap kill frees the slot only after the whole group is gone (KILL after the grace, even when the leader left on TERM); the timer signals only while its heavy is alive (same pid and start time), so a SIGKILLed heavy leaves its check uncapped and nothing can hit a stranger's process: never kill heavy with -9. | `bin/heavy`, `README.md`, `tests/test_heavy.py` |
+| The heavy guard ignores a trailing `cap=<n>` on a header or a list line, so a capped line still matches its command. | `hooks/heavy_guard.py`, `tests/test_heavy_guard.py` |
+
+## 0.14.55
+
+write-goal's SKILL.md is under 500 lines: the evidence, tracking and landing detail moved verbatim to `references/`, and SKILL.md keeps the always-required rules and says when to read each reference.
+
+| Change | Where |
+| --- | --- |
+| `references/evidence.md` (complete evidence, release notes and user guide, mutation, security), `references/tracking.md` (the tracking page, the tracker) and `references/landing.md` (the delivery ladder, landing, the after-merge watch, shipping in phases); SKILL.md keeps a short summary of each with a "Read references/<x>.md when ..." line. | `skills/write-goal/SKILL.md`, `skills/write-goal/references/` |
+| Tests that check SKILL.md's text read SKILL.md plus `references/*.md`; a new test keeps SKILL.md and each reference under 500 lines and every reference named in SKILL.md. | `skills/write-goal/scripts/test_goal_kit.py` |
+
+### Upgrading from 0.14.54
+
+Nothing to change. A repo with its own copy of the kit copies SKILL.md and the new `references/` folder.
+## 0.14.54
+
+The Bash guards (heavy guard, shell guard, page gate) share one command reader in `hooks/heavy_guard.py`; it now sees commands that were hidden from it, and an unreadable one is refused at L2 and L3.
+
+- The reader reads `eval '...'`, `xargs [opts] cmd`, `dash` and `ksh` with `-c` (besides sh, bash, zsh), a shell fed by a heredoc (`bash <<EOF`, `bash -s <<'EOF'`: the body is the script), `echo '...' | sh` and `printf '...' | bash`, `uv run [value options] cmd`, `sudo [opts] cmd`, `setsid`, `trap 'cmd' EXIT`, `find -exec|-execdir|-ok cmd {} \;` (or `+`), `parallel cmd ::: args`, `watch [-n N] cmd`, `su -c 'cmd'`, `builtin`, `doas`, a here-string fed to a shell, and (shell guard only, for force-push only) the remote command of `ssh host 'cmd'`. So force-push, `pkill`, a shell write, a heavy check and a gated report are found inside them.
+- The shell guard refuses, at L2 and L3, a command whose inside cannot be read: `eval "$X"`, `bash -c "$CMD"`, a shell fed by a pipe from anything but a literal `echo` or `printf` (`curl x | bash`, `cat s.sh | sh`, `some | bash -s`), `xargs sh -c "$1"`, `trap "$X" EXIT`, `ssh host "$CMD"`, `parallel ::: "$@"`. The reason says "write it as a plain command" and names the readable form (for `curl x | bash`: download with `curl -o <file>`, read it, then `bash <file>`). `eval "$(cmd)"` (a substitution) is allowed, its body is read; what it prints is not, except a fetch: `eval "$(curl u)"` is refused like `curl u | sh`. An `ssh` remote command is read for force-push only, past its options and `--`. Past 50 nested reads the shell guard refuses with "too deeply nested to read". At L0, L1 and with no level they pass; the heavy guard and the page gate never refuse them.
+- The level is read after the command is parsed, and only when the command has a shell write or an unreadable part (shell guard) or a gated report (page gate): most Bash commands no longer cost the level's git calls.
+- Closes a shell-guard bypass present in at least 0.14.41–0.14.52 (a `>` hidden behind 100 arithmetic spans and a `#` in `${x:+ #}`): the shell guard reads at most 100 arithmetic spans per command and now fails closed when it runs out with another span ahead, so such a command is refused as a write at L2 and L3. Five quoted, unclosed `$((` also use up that budget (they cost more, to keep the work bounded), and are refused the same way.
+- The reader is one pass per judge: a 280 KB command is judged in under a second of CPU in each guard.
+
 ## 0.14.53
 
 The hive: sessions with a level message each other by loopkit name over Claude's own session messaging, a receiver is
@@ -207,7 +239,7 @@ The owner's ask: the level guards work in the sessions already running, not only
 
 Run `claude plugin marketplace update loopkit && claude plugin update loopkit@loopkit`, then `/reload-plugins`. Nothing to
 configure. After the reload, running L2 and L3 sessions get all five guards: code-edit, page gate, Linear, dispatch and shell.
-
+>
 ## 0.14.40
 
 The kit's own scan speed tests measure CPU time, not wall time, so they no longer fail on a busy machine.
