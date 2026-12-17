@@ -574,5 +574,11 @@ push, merge and `gh` write instead of running it; `--repo <path>` runs it elsewh
 (`$GITHUB_REPOSITORY`, else origin's URL) and every git and `gh` call has a timeout. This flow pushes directly to
 `main`: a ruleset must allow the release actor (a bypass), or the script must switch to a version PR. Tests: `python3 -m unittest tests/test_release.py`.
 
+The L2 holds a PR back with a label: `gh pr edit <n> --add-label hold`, and lets it go with `--remove-label hold`. Before
+it waits for checks or merges anything, `release.py <n>` reads the PR's labels (with a timeout) and refuses on `hold`
+(`PR #<n> is on hold: ask the L2`, exit 1), or when the labels cannot be read (`PR #<n>: cannot read its labels, so it
+may be on hold: ask the L2`). `--dry-run` prints `hold: yes|no|unknown` and goes on; `--post-merge` never reads labels.
+An L3 never removes `hold`: that is a rule, not a guard, and the PR's timeline shows who did.
+
 The intent skill credits Matt Pocock's `grilling` and Switch Dimension's
 `molten-validate`, both MIT.

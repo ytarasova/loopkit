@@ -2,15 +2,16 @@
 
 ## Unreleased
 
-A copy of the kit in another repo no longer fails its tests on that repo's bot authors.
+`release.py <n>` refuses a PR the project orchestrator (L2) has labelled `hold`. A copy of the kit in another repo no longer fails its tests on that repo's bot authors.
 
 | Change | Where |
 | --- | --- |
+| Before it waits for checks or merges, `release.py <n>` reads the PR's labels: `hold` refuses with `PR #<n> is on hold: ask the L2`; labels it cannot read refuse with `PR #<n>: cannot read its labels, so it may be on hold: ask the L2`. `--dry-run` prints `hold: yes|no|unknown` and goes on; `--post-merge` never reads labels. | `scripts/release.py`, `README.md` ("Releasing") |
 | The "names the kit's user" scan runs only in the plugin's own repo (where a plugin manifest sits above `scripts/`); in a copy it prints one `skipped:` line, because it would read the host repo's authors, not the kit's. | `skills/write-goal/scripts/test_goal_kit.py` |
 
 ### Upgrading from <prev>
 
-Nothing to change. A repo with its own copy of the kit copies test_goal_kit.py again.
+Nothing to change. A repo with its own copy of the kit copies test_goal_kit.py again. The L2 sets and clears `hold`; an L3 never removes it.
 ## 0.14.60
 
 The page gate now fails closed: at L2 and L3 a gated report (`progress.py <slug> report finish|merged|live|signal`) is refused when `check-page.py` crashes, exits other than 0 or 1, exits 1 with nothing on stdout (a traceback), or times out, and when the gate itself errors.

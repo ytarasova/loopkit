@@ -331,6 +331,19 @@ def _release(pr, repo, dry, st, full):
         if not squash or not ancestor(squash, "origin/main"):
             raise Refuse(f"PR {pr} is merged, but its squash commit {squash} is not on origin/main; finish by hand")
     else:
+        # the L2's hold label, read before anything waits or writes
+        rc, out = r(*gh(S, "pr", "view", str(pr), "--json", "labels"))
+        try:
+            names = [l["name"] for l in json.loads(out)["labels"]] if rc == 0 else None
+        except (ValueError, KeyError, TypeError):
+            names = None
+        held = "unknown" if names is None else "yes" if "hold" in names else "no"
+        if dry:
+            print(f"hold: {held}")
+        elif held == "yes":
+            raise Refuse(f"PR #{pr} is on hold: ask the L2")
+        elif held == "unknown":
+            raise Refuse(f"PR #{pr}: cannot read its labels, so it may be on hold: ask the L2")
         n = max(tags()) + 1
         if not ancestor("origin/main", head):
             raise Refuse(MOVED)
