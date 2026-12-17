@@ -103,8 +103,10 @@ repo (the git top level of the session's folder; a worktree is its own repo, its
 
 **The switch** is `repoSkillsWin`, on by default. It is a plugin option (`userConfig` in `plugin.json`, boolean; Claude
 Code passes it to hooks as `CLAUDE_PLUGIN_OPTION_REPOSKILLSWIN`); set it in the plugin's settings to false to let
-`loopkit:<name>` run beside the repo's skill. The env var `LOOPKIT_REPO_SKILLS_WIN=0` (or `false`, `off`) switches it off
-too, for one shell. Tests: `python3 -m unittest tests/test_skill_guard.py`.
+`loopkit:<name>` run beside the repo's skill. The docs do not say how a false boolean is exported, so the hook reads the
+variable as off when it is set to an empty value, `0`, `false`, `off` or `no`, and as on when unset; that export format is
+unverified. The sure way is the env var `LOOPKIT_REPO_SKILLS_WIN` set to one of those values (`0` is the usual), which
+switches it off for every session started from that shell. Tests: `python3 -m unittest tests/test_skill_guard.py`.
 
 ## Customizing
 

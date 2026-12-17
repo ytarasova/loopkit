@@ -14,14 +14,25 @@ GUARD = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hooks", 
 LEVELS = ("LOOPKIT_LEVEL", "LOOPKIT_SESSION", "LOOPKIT_PARENT", "LOOPKIT_REPO_SKILLS_WIN", "CLAUDE_PLUGIN_OPTION_REPOSKILLSWIN")
 
 
+ROOT = None  # the realpath of the temp dir, set by setUpClass
+
+
+def isolated(root):
+    """The environment with every GIT_* variable and the user's git config out: a repo here is only what the test made."""
+    e = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    e.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1", HOME=root)
+    return e
+
+
 def git(*args, cwd):
     subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args], cwd=cwd, check=True,
-                   capture_output=True)
+                   capture_output=True, env=isolated(ROOT))
 
 
 def run(payload, env=None, raw=None):
     """(exit code, stdout, stderr) of the guard fed payload (a dict) or raw text."""
-    e = {k: v for k, v in os.environ.items() if k not in LEVELS}
+    e = {k: v for k, v in isolated(ROOT).items() if k not in LEVELS}
+    e["GIT_CEILING_DIRECTORIES"] = ROOT
     e.update(env or {})
     p = subprocess.run([sys.executable, GUARD], input=raw if raw is not None else json.dumps(payload), env=e,
                        capture_output=True, text=True)
@@ -32,7 +43,8 @@ class Guard(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.tmp = tempfile.TemporaryDirectory()
-        t = os.path.realpath(cls.tmp.name)
+        global ROOT
+        t = ROOT = os.path.realpath(cls.tmp.name)
         cls.repo, cls.bare, cls.plain = os.path.join(t, "repo"), os.path.join(t, "bare"), os.path.join(t, "plain")
         cls.wt = os.path.join(t, "repo.worktrees", "feat")
         os.makedirs(os.path.join(cls.repo, ".claude", "skills", "write-goal"))
@@ -122,6 +134,15 @@ class Guard(unittest.TestCase):
 
     def test_switch_off_by_plugin_option(self):
         self.assertAllowed(run(self.skill("loopkit:write-goal"), env={"CLAUDE_PLUGIN_OPTION_REPOSKILLSWIN": "false"}))
+
+    def test_switch_off_by_empty_or_false_option(self):
+        for v in ("", "false"):
+            self.assertAllowed(run(self.skill("loopkit:write-goal"), env={"CLAUDE_PLUGIN_OPTION_REPOSKILLSWIN": v}))
+            self.assertAllowed(run(self.skill("loopkit:write-goal"), env={"LOOPKIT_REPO_SKILLS_WIN": v}))
+
+    def test_skill_with_arguments_refused(self):
+        self.assertDenied(run(self.skill("loopkit:write-goal foo bar")))
+        self.assertDenied(run(self.skill("/loopkit:write-goal\tfoo")))
 
     def test_switch_on_values_still_refused(self):
         self.assertDenied(run(self.skill("loopkit:write-goal"), env={"LOOPKIT_REPO_SKILLS_WIN": "1",

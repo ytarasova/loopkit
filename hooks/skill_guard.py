@@ -17,7 +17,7 @@ import re
 import subprocess
 import sys
 
-OFF = {"0", "false", "off", "no"}
+OFF = {"", "0", "false", "off", "no"}  # set to one of these: off. Unset: on. ("" because how Claude Code exports false is undocumented)
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*\Z")  # a skill folder name; never a path
 PREFIX = "loopkit:"
 GIT_SECONDS = 10  # a hung git must not hang the session; the timeout fails open
@@ -25,7 +25,7 @@ GIT_SECONDS = 10  # a hung git must not hang the session; the timeout fails open
 
 def switched_off():
     for var in ("LOOPKIT_REPO_SKILLS_WIN", "CLAUDE_PLUGIN_OPTION_REPOSKILLSWIN"):
-        if os.environ.get(var, "").strip().lower() in OFF:
+        if var in os.environ and os.environ[var].strip().lower() in OFF:
             return True
     return False
 
@@ -61,7 +61,8 @@ def decide(data):
     if data.get("tool_name") != "Skill":
         return None
     tin = data.get("tool_input") or {}
-    skill = str(tin.get("skill") or tin.get("name") or "").strip().lstrip("/")  # the Skill tool takes "/x" as "x"
+    words = str(tin.get("skill") or tin.get("name") or "").split()  # "x args" is skill x; the tool takes "/x" as "x"
+    skill = words[0].lstrip("/") if words else ""
     if not skill.startswith(PREFIX) or not repo_skill(cwd, skill[len(PREFIX):]):
         return None
     name = skill[len(PREFIX):]
