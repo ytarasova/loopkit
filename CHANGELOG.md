@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+The owner's ask: a build step never runs on opus or fable.
+
+- `hooks/dispatch_guard.py`, a PreToolUse hook on `Agent|Task` (Python 3.10+, stdlib only, reusing `hooks/level.py`). In a
+  level session it refuses a build step whose model (`tool_input.model`, else the last assistant model in the tail of the
+  transcript) is opus or fable. `Explore` and `Plan`, and prompts that open with review, design, diagnosis and the like, pass.
+  No level, no known model, or any error allows the call.
+
 ## 0.14.30
 
 The owner's ask: a session never force-pushes, and a level session never changes a file through the shell.

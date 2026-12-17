@@ -264,6 +264,16 @@ python `open()` whose mode is not a literal string. Any error inside the hook al
 a `.pyc`: it sets `sys.dont_write_bytecode` before it imports the reader. Tests:
 `python3 -m unittest tests/test_shell_guard.py tests/test_level.py`.
 
+### Dispatch guard
+
+`hooks/dispatch_guard.py`, with `hooks/level.py`; a PreToolUse hook on `Agent|Task` (older builds name the tool `Task`).
+In a level session (L0 to L3, main thread or subagent) it refuses a build step on opus or fable, and says to dispatch it
+with `model: "sonnet"` (or `"haiku"` when mechanical). The model is `tool_input.model`, else the session's: the last
+assistant message's `message.model` in the last 200 KB of `transcript_path`. A build step is a `subagent_type` other than
+`Explore` or `Plan` whose prompt's first 400 characters hold no `review`, `design`, `diagnose`, `investigate`, `research`,
+`explore`, `audit` or `plan` word. With no level, no known model, or any error, the call is allowed (an error leaves one
+line on stderr). It writes nothing, not even a `.pyc`. Tests: `python3 -m unittest tests/test_dispatch_guard.py`.
+
 ### Repo skills win
 
 `hooks/skill_guard.py`. A repo on the kit may carry its own `.claude/skills/<name>/SKILL.md`. In that
