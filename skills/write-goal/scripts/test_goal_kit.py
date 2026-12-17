@@ -2232,38 +2232,61 @@ def daily_report_test() -> None:
     day = datetime.date(2026, 12, 16)  # main() sets TZ to America/New_York: this day is 05:00Z to 05:00Z the next day
 
     def pr(n: int, merged: str, **kw) -> dict:
-        base = {"number": n, "title": f"t{n}", "body": "", "merged": merged, "lines": 10, "files": ["a.py"], "labels": [],
+        base = {"number": n, "title": f"t{n}", "body": "", "merged": merged, "lines": 10, "bump": False,
                 "comments": [], "first_commit": "2026-12-16T09:00:00Z", "sha": f"{n:07x}", "sha_time": merged}
         return {**base, **kw}
 
+    # a version bump is decided by content: changelog + version lines only; code, a dependency, a lock file and an odd line count
+    patch = lambda name, *lines: {"filename": name, "patch": "@@ -1 +1 @@\n" + "\n".join(lines)}
+    ver = [patch("CHANGELOG.md", "-a", "+b"), patch(".claude-plugin/plugin.json", '-  "version": "0.14.38",', '+  "version": "0.14.39",'),
+           patch("skills/w/config.py", '-KIT = "0.14.38"', '+KIT = "0.14.39"')]
+    assert dr.is_bump(ver)
+    for name, lines in (("src/version.py", ('-__version__ = "1.0"', '+__version__ = "1.1"', "-def f(): pass", "+def f(): return 1")),
+                        ("package.json", ('-    "lodash": "^4.17.20",', '+    "lodash": "^4.17.21",')),
+                        ("package-lock.json", ('-  "version": "1.0.0",', '+  "version": "1.0.1",')),
+                        ("pyproject.toml", ('-version = "1.0.0"', '+version = "1.0.1" # and more')),
+                        ("a.py", ('-KIT = "1.0"',))):
+        assert not dr.is_bump(ver[:1] + [patch(name, *lines)]), name
+    assert not dr.is_bump(ver[:1] + [{"filename": "big.json"}])  # no patch to read: counted
+
     url = "https://github.com/o/r/actions/runs/"
     live = lambda n, at, run=11, bot=True: [(f"live: {n:07x}\nrun: {url}{run}", at, bot)]  # the post-merge comment of PR n
+    L = "2026-12-16T16:00:00Z"
     prs = [
         pr(1, "2026-12-16T04:59:59Z"),  # 23:59 the day before, local: not counted
         pr(2, "2026-12-16T05:00:00Z", body="Ask: 2026-12-16T10:00Z do x\n", comments=live(2, "2026-12-16T12:00:00Z")),  # Ask beats the 09:00 commit: 2h
         pr(3, "2026-12-17T04:59:59Z", first_commit="2026-12-16T10:00:00Z"),  # live by tag at 11:00Z: 1h from the first commit
         pr(4, "2026-12-17T05:00:00Z"),  # 00:00 the day after, local: not counted
-        pr(5, "2026-12-16T15:00:00Z", files=[".claude-plugin/plugin.json", "CHANGELOG.md"], title="Bump to 1.2.3"),  # left out
-        pr(6, "2026-12-16T15:00:00Z", lines=0, files=[]),  # no changed lines: left out
-        pr(7, "2026-12-16T15:00:00Z", files=["CHANGELOG.md", "a.py"], title="bump", comments=live(7, "2026-12-16T16:00:00Z", bot=False)),  # right text, wrong author: counted, not live
-        pr(8, "2026-12-16T15:00:00Z", title='Revert "t2"', labels=["signal-failed"]),  # the label is not read
-        pr(9, "2026-12-16T15:00:00Z", body="Reverts #2", comments=[("noise\nsignal: fail", "2026-12-16T16:00:00Z", False)]),
-        pr(10, "2026-12-16T15:00:00Z", comments=live(10, "2026-12-16T16:00:00Z", run=99)),  # a bot naming a run of another workflow
-        pr(11, "2026-12-16T15:00:00Z", comments=live(2, "2026-12-16T16:00:00Z")),  # a bot, a good run, another PR's sha
+        pr(5, "2026-12-16T15:00:00Z", bump=True, title="Bump to 1.2.3"),  # left out
+        pr(6, "2026-12-16T15:00:00Z", lines=0),  # no changed lines: left out
+        pr(7, "2026-12-16T15:00:00Z", comments=live(7, L, bot=False)),  # right text, wrong author: counted, not live
+        pr(8, "2026-12-16T15:00:00Z", title='Revert "t2"', comments=live(8, L, run=12)),  # its run failed, its signal job failed
+        pr(9, "2026-12-16T15:00:00Z", body="Reverts #2", comments=[("noise\nsignal: fail", L, False)]),  # comment text is not read
+        pr(10, "2026-12-16T15:00:00Z", comments=live(10, L, run=99)),  # a bot naming a run of another workflow
+        pr(11, "2026-12-16T15:00:00Z", comments=live(2, L)),  # a bot, a good run, another PR's sha
+        pr(12, "2026-12-16T15:00:00Z", body="Ask: yesterday\n"),  # live by tag, a malformed stamp: out of the median
+        pr(13, "2026-12-16T15:00:00Z", body="Ask: 2026-12-17T10:00Z\n"),  # live by tag, an ask later than live: out of the median
+        pr(14, "2026-12-16T15:00:00Z"),  # its tags could not all be read
+        pr(15, "2026-12-16T15:00:00Z", comments=live(15, L, run=13)),  # live, but its run was cancelled: signal not read
     ]
-    tag = {f"{3:07x}": datetime.datetime(2026, 12, 16, 11, 0, tzinfo=datetime.timezone.utc)}
-    c = dr.count(prs, tag, None, day, "o/r", {11}, {8})  # runs: only 11 is post-merge.yml; PR 8's signal job failed
-    assert c["merged"] == [2, 3, 7, 8, 9, 10, 11] and c["left_out"] == [5, 6], c
-    assert c["live"] == [2, 3] and c["asks"] == [datetime.timedelta(hours=2), datetime.timedelta(hours=1)], c
-    assert dr.span(dr.statistics.median(c["asks"])) == "1h 30m"
-    assert c["reverts"] == [8, 9] and c["failed"] == [8] and "flakes" not in c, c
+    at = datetime.datetime(2026, 12, 16, 11, 0, tzinfo=datetime.timezone.utc)
+    tags = ({f"{n:07x}": at for n in (3, 12, 13)}, {14})
+    runs = {11: {"conclusion": "success", "contains": {f"{2:07x}"}}, 12: {"conclusion": "failure", "contains": {f"{8:07x}"}},
+            13: {"conclusion": "cancelled", "contains": {f"{15:07x}"}}}  # 99 (another workflow) is not in it
+    c = dr.count(prs, tags, None, day, "o/r", (runs, {12: {8: "failure"}}))
+    assert c["merged"] == [2, 3, 7, 8, 9, 10, 11, 12, 13, 14, 15] and c["left_out"] == [5, 6], c
+    assert c["live"] == [2, 3, 8, 12, 13, 15] and c["unknown"] == [14] and c["bad"] == [12, 13], c
+    assert c["src"] == {"ask": 1, "commit": 3} and len(c["asks"]) == 4, c
+    assert c["reverts"] == [8, 9] and c["failed"] == [8] and c["read"] == [2, 8] and "flakes" not in c, c
     out = dr.table("o/r", day, c)
-    assert "EST (UTC-0500)" in out and "1h 30m over 2 PRs (5 not yet live, left out)" in out and "n/a" in out, out
-    none = dr.count(prs, tag, None, day)  # no post-merge workflow yet: no comment counts, the tag still does, failed is unknown
-    assert none["live"] == [3] and none["failed_known"] is False and "failed signals      n/a" in dr.table("o/r", day, none)
+    for want in ("EST (UTC-0500)", "live unknown: 1 (#14)", "4h 30m over 4 PRs (1 from an Ask line, 3 from the first commit; 4 not yet live, left out)",
+                 "ask unreadable: #12, #13", "failed signals      1: #8 (read for 2 of 11; not read: #3, #7, #9, #10, #11, #12, #13, #14, #15)"):
+        assert want in out, (want, out)
+    none = dr.count(prs, tags, None, day)  # no post-merge workflow yet: no comment counts, the tag still does, failed is unknown
+    assert none["live"] == [3, 12, 13] and "failed signals      n/a" in dr.table("o/r", day, none)
     q = "# c\na | o | #1 | 2026-12-16 | 2026-12-30\nb | o | #2 | 2026-12-01 | 2026-12-10\nc | o | #3 | 2026-12-01 | 2026-12-20\n\n"
-    assert dr.count(prs, {}, q, day)["flakes"] == (1, 2)
-    assert dr.count([], {}, "", day)["asks"] == [] and "none" in dr.table("o/r", day, dr.count([], {}, "", day))
+    assert dr.count(prs, ({}, set()), q, day)["flakes"] == (1, 2)
+    assert dr.count([], ({}, set()), "", day)["asks"] == [] and "none" in dr.table("o/r", day, dr.count([], ({}, set()), "", day))
 
 
 def main() -> None:
