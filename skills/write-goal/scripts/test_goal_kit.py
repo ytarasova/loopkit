@@ -254,7 +254,8 @@ def risk_pr_test() -> None:
         assert "cannot read the diff" in env_less, env_less
         # config: a bad list or a bad regex is refused, named
         for cfg, want in (({"risk_r2": "src/*"}, "risk_r2 must be a list of strings"), ({"risk_r2": ["a", 1]}, "risk_r2 must be a list"),
-                          ({"risk_r2_diff": "x"}, "risk_r2_diff must be a list"), ({"risk_r2_diff": ["ok", "("]}, "risk_r2_diff has '(', which is not a regex")):
+                          ({"risk_r2_diff": "x"}, "risk_r2_diff must be a list"), ({"risk_r2_diff": ["ok", "("]}, "risk_r2_diff has '(', which is not a regex"),
+                          ({"merge_label": ""}, "merge_label must be a non-empty"), ({"merge_label": 3}, "merge_label must be a non-empty")):
             put(".claude/loopkit.json", json.dumps(cfg))
             assert want in run("check-pr.py", "body.md", cwd=repo).stderr, (cfg, want)
         put(".claude/loopkit.json", json.dumps({"risk_r2": ["a/*"], "risk_r2_diff": ["x+"]}))
@@ -320,8 +321,14 @@ import json, os, subprocess, sys
 state_path = os.environ["FAKE_GH_STATE"]
 st = json.load(open(state_path))
 a = sys.argv[1:]
+st.setdefault("calls", []).append(" ".join(a[:2]))
 def git(*c):
     return subprocess.run(["git", *c], cwd=st["clone"], capture_output=True, text=True, check=True).stdout
+def squash(p, n, head):  # GitHub's squash of a PR into its own base
+    git("fetch", "-q", "origin"); git("switch", "-q", "-C", p["base"], "origin/" + p["base"])
+    git("merge", "-q", "--squash", "origin/" + p["head"])
+    git("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "squash " + n); git("push", "-q", "origin", p["base"])
+    p["state"], p["merged_oid"] = "MERGED", head
 def fields(out):  # like gh: only what --json asked for
     want = a[a.index("--json") + 1].split(",")
     return {k: out[k] for k in want if k in out}
@@ -334,7 +341,7 @@ elif a[:2] == ["pr", "view"]:
     p = st["prs"][a[2]]
     out = {"number": int(a[2]), "state": p["state"], "baseRefName": p["base"], "headRefName": p["head"],
            "isCrossRepository": p.get("fork", False), "statusCheckRollup": p.get("checks", []),
-           "files": [{"path": f} for f in p["files"]], "body": p["body"]}
+           "files": [{"path": f} for f in p["files"]], "body": p["body"], "labels": [{"name": l} for l in p.get("labels", [])]}
     out["headRefOid"] = p["merged_oid"] if p["state"] == "MERGED" else (tip(p["head"]) or [""])[0]
     print(json.dumps(fields(out)))
 elif a[:2] == ["pr", "list"]:
@@ -350,6 +357,12 @@ elif a[:2] == ["pr", "list"]:
         st.pop("push_on_list")
     print(json.dumps([{"number": int(k), "isCrossRepository": q.get("fork", False)}
                       for k, q in st["prs"].items() if q["state"] == "OPEN" and q[key] == branch]))
+elif a[:2] == ["pr", "edit"] and "--add-label" in a:
+    p = st["prs"][a[2]]
+    if p.get("train") != "sendback":  # a train that sends it back takes the label off again
+        p.setdefault("labels", []).append(a[a.index("--add-label") + 1])
+    if p.get("train") == "merge":
+        squash(p, a[2], tip(p["head"])[0])
 elif a[:2] == ["pr", "edit"]:
     base = a[a.index("--base") + 1]
     if not tip(base):  # GitHub will not base a PR on a branch that is gone
@@ -379,10 +392,7 @@ elif a[:2] == ["pr", "merge"]:
         if p.get("delete_on_merge"):  # a repo that deletes a branch on merge
             git("push", "-q", "origin", "--delete", p["head"])
     elif not p.get("queue"):
-        git("fetch", "-q", "origin"); git("switch", "-q", "-C", p["base"], "origin/" + p["base"])  # into its own base, as GitHub does
-        git("merge", "-q", "--squash", "origin/" + p["head"])
-        git("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "squash " + a[2]); git("push", "-q", "origin", p["base"])
-        p["state"], p["merged_oid"] = "MERGED", head
+        squash(p, a[2], head)
 else:
     sys.exit("fake gh: " + " ".join(a))
 json.dump(st, open(state_path, "w"))
@@ -650,6 +660,23 @@ def land_stack_test() -> None:
         refresh("14"); commit("main", "main", "later.txt", "x\n")
         behind = go("14")
         assert behind.returncode and "does not hold main" in behind.stderr, behind.stderr
+        # merge_label: the PR gets the label, `gh pr merge` never runs, the train's merge finishes it; a removed label stops it.
+        with open(os.path.join(w, ".claude", "loopkit.json"), "w") as f:
+            json.dump({"assurance": ["tests"], "merge_label": "admin-approved"}, f)
+        commit("b200", "main", "t200.txt", "200\n")
+        st = load(); st["calls"] = []; st["prs"]["200"] = add("main", "b200", "t200.txt"); st["prs"]["200"]["train"] = "merge"; save(st)
+        planned = land("200"); assert "label #200 `admin-approved`" in planned.stdout and "never `gh pr merge`" in planned.stdout, planned.stdout
+        trained = go("200")
+        st = load()
+        assert trained.returncode == 0 and "stack landed" in trained.stdout and st["prs"]["200"]["state"] == "MERGED", trained.stdout + trained.stderr
+        assert st["prs"]["200"]["labels"] == ["admin-approved"] and "pr edit" in st["calls"] and "pr merge" not in st["calls"] and gone("b200"), st
+        assert "t200.txt" in git("ls-tree", "--name-only", "main", cwd=bare)
+        commit("b201", "main", "t201.txt", "201\n")  # main moved with #200: this one holds it
+        st = load(); st["prs"]["201"] = add("main", "b201", "t201.txt"); st["prs"]["201"]["train"] = "sendback"; save(st)
+        sent = go("201")
+        assert sent.returncode and "lost the admin-approved label" in sent.stderr, sent.stderr
+        st = load()
+        assert st["prs"]["201"]["state"] == "OPEN" and "labels" not in st["prs"]["201"] and "pr merge" not in st["calls"] and not gone("b201"), st
 
 
 def assurance_carry_test() -> None:

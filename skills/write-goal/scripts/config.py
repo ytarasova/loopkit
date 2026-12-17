@@ -85,6 +85,8 @@ def load() -> dict:
               and all(isinstance(tr.get(k, ""), str) for k in ("week_label", "handoff", "maintenance_track", "maintenance_parent")))
         if not ok:
             bad.append('tracker must be {"parents": {"<kind>": "<issue id>"}, "week_label": "<label>", "handoff": "<how a tracker write is made>", "maintenance_track": "<track>", "maintenance_parent": "<parent issue>"}')
+    if "merge_label" in cfg and (not isinstance(cfg["merge_label"], str) or not cfg["merge_label"].strip()):
+        bad.append('merge_label must be a non-empty label name, e.g. "admin-approved"')  # land-stack.py: land by label, not gh pr merge
     if not isinstance(cfg["goal_rules"], dict):
         bad.append('goal_rules must be {"text": "rule"}')
     try:
