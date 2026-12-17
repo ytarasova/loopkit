@@ -87,6 +87,9 @@ Evidence by level. Take the lowest level the change allows; the L2 may raise it,
 | **R1** | Ordinary logic. | The test first. Mutation: at most 5 mutants (the `evidence` setting's `r1_mutants`) on the riskiest branches of the changed function, by hand is fine, covering tests only, 10-minute box; `mutation: not-applicable, <why>` where there is no logic. One sonnet review, 2 rounds at most. `check-pr.py` as it asks today: Assurance, Evidence by use case with its live proof, Signal. A diff of at most about 200 changed lines (`r1_lines`; a warning). | 45 min |
 | **R2** | A `risk_r2` path or pattern; guards, security, privacy, auth, shared-state writers and design. | A plan check of about 3 minutes on opus before code. An opus or fable review. Mutation: the full set of mutants for the diff, run by a scripted parallel runner (never a model looping by hand), covering tests only, 20-minute box. Live proof and a signal. | 2 h |
 
+Verification uses the standard tool for the job: mutation with mutmut or cosmic-ray for Python and Stryker `--incremental` for
+TypeScript, lint with ruff, tests with the language's standard runner. A home-grown tool needs a stated reason and the L1's agreement.
+
 Over its target a PR stops: split it or escalate. One ask per PR: a finding outside it is a new PR, never folded in. A PR
 opens, or leaves draft, only when its evidence, its review rounds and `check-pr.py` are done on its head; from open to
 merge only CI, the merge and the release step remain, under 10 minutes.
