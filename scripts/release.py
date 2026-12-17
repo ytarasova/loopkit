@@ -4,15 +4,15 @@
 usage: release.py <pr-number> [--dry-run] [--repo <path>]
 
 1. N = highest v0.14.<n> tag + 1 (refuses on a dirty tree).
-2. Checks out the PR branch, merges origin/main (a conflict refuses, except in CHANGELOG.md alone:
-   two sections added at the top are both kept, the PR's above main's), sets N in plugin.json,
-   config.py KIT, the CHANGELOG's `## Unreleased` section, and every
-   `NAME = (0, 14, x)  # set at merge` constant under skills/write-goal/scripts/*.py;
+2. Checks out the PR branch. If its head is this script's own release commit (only version substitutions,
+   judged by its lines), reverts it first (a new commit, no reset, no force). origin/main must be an ancestor of
+   the head, else refuses: the author merges main, reruns the suite and restates the Assurance. A CHANGELOG that
+   already has `## 0.14.N` refuses. Sets N in plugin.json, config.py KIT, the CHANGELOG's `## Unreleased`
+   section, and every `NAME = (0, 14, x)  # set at merge` constant under skills/write-goal/scripts/*.py;
    that marker is replaced by `# since 0.14.N`, so a later release does not touch the constant again.
-   One commit, plain push.
+   One commit `release: loopkit 0.14.N`, plain push.
 3. Waits for the PR's checks (15 min); any failure refuses.
-4. If origin/main moved, reverts the release commit (a new commit, no reset, no force) and starts
-   over once from step 1 (twice refuses); squash-merges, pushes the
+4. If origin/main moved meanwhile, refuses (same message); squash-merges, pushes the
    squash commit to release/0.14 (plain), creates the GitHub release v0.14.N.
 5. Prints the PR's Signal line and the command that appends the reading to the release notes.
 
@@ -20,6 +20,7 @@ usage: release.py <pr-number> [--dry-run] [--repo <path>]
 """
 import argparse
 import glob
+import importlib.util
 import json
 import os
 import re
@@ -56,18 +57,20 @@ def edit(path, pattern, repl, what):
         f.write(new)
 
 
-def keep_both(path):
-    """Resolve every conflict hunk in a file by keeping ours, then theirs."""
-    with open(path) as f:
-        text = f.read()
-    text = re.sub(r"<<<<<<< [^\n]*\n(.*?)(?:\|\|\|\|\|\|\| [^\n]*\n.*?)?=======\n(.*?)>>>>>>> [^\n]*\n", r"\1\2", text, flags=re.S)
-    if "<<<<<<<" in text:
-        raise Refuse(f"{path}: could not resolve the conflict")
-    heads = re.findall(r"^## .*$", text, re.M)
-    if len(heads) != len(set(heads)):
-        raise Refuse("CHANGELOG.md would get a duplicate `## ` heading (both sides added the same one)")
-    with open(path, "w") as f:
-        f.write(text)
+MOVED = "main moved: merge origin/main, rerun the suite, restate Assurance, rerun release.py"
+
+
+def check_pr():
+    """The checker's own version-only judgement, loaded from this script's tree (one rule for the gate and the script)."""
+    here = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "skills", "write-goal", "scripts")
+    sys.path.insert(0, here)
+    try:
+        spec = importlib.util.spec_from_file_location("check_pr", os.path.join(here, "check-pr.py"))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+    finally:
+        sys.path.remove(here)
+    return mod
 
 
 def set_version(repo, n):
@@ -109,7 +112,7 @@ def release(pr, repo, dry):
         start = r("git", "rev-parse", "HEAD")[1]
     st = {"moved": False}
     try:
-        return _release(pr, repo, dry, 0, None, st)
+        return _release(pr, repo, dry, st)
     finally:
         if st["moved"]:
             r("git", "merge", "--abort")
@@ -126,7 +129,7 @@ def wait_for(pred, what):
         time.sleep(POLL)
 
 
-def _release(pr, repo, dry, attempt, undo, st):
+def _release(pr, repo, dry, st):
     def r(*cmd, timeout=None):
         rc, out = run(list(cmd), repo, timeout)
         return rc, out.strip()
@@ -163,25 +166,18 @@ def _release(pr, repo, dry, attempt, undo, st):
     ok("git", "checkout", "-q", "--detach", f"origin/{branch}")  # never touches a local branch
     if ok("git", "rev-parse", "HEAD") != info["headRefOid"]:
         raise Refuse(f"origin/{branch} is not the PR's head {info['headRefOid']}")
-    if undo:  # a retry: the earlier release commit goes, as a new commit, so the branch is `## Unreleased` again
-        ok("git", "revert", "--no-edit", undo)
-    if r("git", "merge", "--no-edit", "origin/main")[0]:
-        files = ok("git", "diff", "--name-only", "--diff-filter=U").split()
-        if files != ["CHANGELOG.md"]:
-            r("git", "merge", "--abort")
-            raise Refuse("merging origin/main conflicts in " + ", ".join(files))
-        try:
-            keep_both(os.path.join(repo, "CHANGELOG.md"))
-        except Refuse:
-            r("git", "merge", "--abort")
-            raise
-        ok("git", "add", "CHANGELOG.md")
-        ok("git", "commit", "--no-edit")
-    main_sha = ok("git", "rev-parse", "origin/main")
+    own = check_pr().git_commits("HEAD~1", "HEAD", repo)  # a rerun: the head is this script's own release commit
+    if own and own[0][0] == 1 and own[0][1] and check_pr().version_only(own[0][1]):
+        ok("git", "revert", "--no-edit", "HEAD")  # a new commit, so the branch is `## Unreleased` again
+    if r("git", "merge-base", "--is-ancestor", "origin/main", "HEAD")[0]:
+        raise Refuse(MOVED)
+    with open(os.path.join(repo, "CHANGELOG.md")) as f:
+        stray = re.search(rf"^## {re.escape(v)}[ \t]*$", f.read(), re.M)
+    if stray:
+        raise Refuse(f"CHANGELOG.md already has `## {v}` (an earlier run stopped before the release was created): remove that heading or finish by hand")
     notes = set_version(repo, n)
     ok("git", "add", "-u")
     ok("git", "commit", "-q", "-m", f"release: loopkit {v}")
-    release_commit = ok("git", "rev-parse", "HEAD")
     sha = ok("git", "rev-parse", "HEAD")
     if dry:
         print(f"local release commit {sha} (a detached commit; `git branch <name> {sha}` keeps it)")
@@ -202,11 +198,8 @@ def _release(pr, repo, dry, attempt, undo, st):
         raise Refuse(f"PR {pr}: a check failed, or they did not finish in 15 minutes")
     if not dry:
         ok("git", "fetch", "origin")
-        if ok("git", "rev-parse", "origin/main") != main_sha:
-            if attempt >= 1:
-                raise Refuse("origin/main moved again; run it again")
-            print("origin/main moved; starting over once")
-            return _release(pr, repo, dry, attempt + 1, release_commit, st)
+        if r("git", "merge-base", "--is-ancestor", "origin/main", "HEAD")[0]:
+            raise Refuse(MOVED)
     if w("gh", "pr", "merge", str(pr), "--squash", "--match-head-commit", sha)[0]:
         raise Refuse(f"gh pr merge {pr} failed")
     squash = "<squash-commit>"
@@ -221,6 +214,9 @@ def _release(pr, repo, dry, attempt, undo, st):
         raise Refuse(f"PR {pr} is merged as {squash}; pushing release/0.14 failed; finish by hand")
     if w("gh", "release", "create", f"v{v}", "--target", squash, "--title", f"loopkit {v}", "--latest", "--notes", notes)[0]:
         raise Refuse(f"PR {pr} is merged as {squash}; creating release v{v} failed; finish by hand")
+    if dry:
+        print(f"dry run: would release loopkit {v}")
+        return v
 
     body = json.loads(ok("gh", "pr", "view", str(pr), "--json", "body"))["body"]
     sig = re.search(r"^## Signal[ \t]*\n(.*?)(?=^## |\Z)", body, re.M | re.S)

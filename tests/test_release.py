@@ -251,7 +251,7 @@ class ReleaseTest(unittest.TestCase):
         self.assertFalse(ok)
         self.assertEqual(self.err, MOVED)
         self.assertEqual(fake.watches(), [])
-        self.assertEqual([c for c in fake.calls if c[:2] == ["git", "merge"]], [])
+        self.assertEqual([c for c in fake.calls if c[:3] == ["git", "merge", "--no-edit"]], [])
         self.assertEqual(git(env.work, "branch", "--show-current"), "main")
 
     def test_main_moving_during_ci_refuses(self):

@@ -249,13 +249,45 @@ def master_surfaces(master: str) -> dict[str, str]:
     return dict(rows)
 
 
+VERSION_FILES = {".claude-plugin/plugin.json", "CHANGELOG.md", "skills/write-goal/scripts/config.py"}
+VERSION_LINES = (  # one changed line of a release's version substitutions, with the number and the marker blanked
+    (r'\s*"version": "0\.14\.\d+",?', '"version": N', ".claude-plugin/plugin.json"),
+    (r'(KIT = ")0\.14\.\d+(".*)', r"\g<1>N\g<2>", "skills/write-goal/scripts/config.py"),
+    (r"(\w+ = \(0, 14, )\d+(\)\s+# )(?:set at merge|since 0\.14\.\d+)", r"\g<1>N\g<2>V", r"skills/write-goal/scripts/[^/]+\.py"),
+    (r"## (?:Unreleased|0\.14\.\d+)\s*", "## V", "CHANGELOG.md"),
+    (r"### Upgrading from .*", "### Upgrading from V", "CHANGELOG.md"),
+)
+
+
+def version_only(files: dict[str, list[str]]) -> bool:
+    """True when a commit's per-file changed lines (`-old`/`+new`) are exactly version substitutions: the
+    known files, every line a version, KIT, gate or heading line, and the old lines match the new ones once the
+    number is blanked (a trailing comment must stay identical). One other line, or file, makes it code."""
+    for path, lines in files.items():
+        if not (path in VERSION_FILES or re.fullmatch(r"skills/write-goal/scripts/[^/]+\.py", path)):
+            return False
+        old, new = [], []
+        for line in lines:
+            for pat, repl, where in VERSION_LINES:
+                if re.fullmatch(where, path) and re.fullmatch(pat, line[1:]):
+                    (old if line[0] == "-" else new).append(re.sub(pat, repl, line[1:]))
+                    break
+            else:
+                return False
+        if sorted(old) != sorted(new):
+            return False
+    return True
+
+
 def stale(body: str, head: str, changed=lambda a, b: None, plans_dir: str = "docs/plans",
-          not_code: tuple[str, ...] = (r"\.md$",)) -> list[str]:
+          not_code: tuple[str, ...] = (r"\.md$",), commits=lambda a, b: None) -> list[str]:
     """The Assurance must name the commit it ran on: the PR's head, or one since which no code changed.
 
     `changed(a, b)` lists the files changed between two commits, or None when it cannot tell. Evidence is
     written once: a commit that touches only the goal's own files or `not_code` (Markdown, by default) never
-    makes it be taken again.
+    makes it be taken again. When code did change, `commits(a, b)` lists each commit since as (parent count,
+    {file: changed lines}); a commit that is only version substitutions (`version_only`, by its lines, never its
+    subject) does not count either, and a merge always does.
     """
     plans = os.path.normpath(plans_dir) + "/"  # "./docs/plans/" and "docs/plans" alike
     shas = re.findall(r"\b[0-9a-f]{7,40}\b", section(body, "Assurance"))
@@ -267,8 +299,41 @@ def stale(body: str, head: str, changed=lambda a, b: None, plans_dir: str = "doc
         files = changed(s, head)
         if files is not None and all(f.startswith(plans) or any(re.search(r, f) for r in not_code) for f in files):
             return []
+        since = commits(s, head)
+        if since is not None and all(n == 1 and (version_only(d) or all(f.startswith(plans) or any(re.search(r, f) for r in not_code) for f in d))
+                                     for n, d in since):
+            return []
     return [f"Assurance ran on {', '.join(sorted(set(s[:9] for s in shas)))}, not the PR head {head[:9]}, and code changed "
             "since (or the commits are not fetched): run it again on the head"]
+
+
+def git_commits(a: str, b: str, cwd: str | None = None) -> list[tuple[int, dict[str, list[str]]]] | None:
+    """Each commit in a..b, oldest first, as (parent count, {path: its changed lines, `-`/`+` prefixed}).
+    None when either end is not fetched."""
+    def git(*args):
+        return subprocess.run(["git", *args], capture_output=True, text=True, cwd=cwd)
+    r = git("rev-list", "--reverse", "--parents", f"{a}..{b}")
+    if r.returncode:
+        return None
+    out = []
+    for row in r.stdout.splitlines():
+        sha, *parents = row.split()
+        files: dict[str, list[str]] = {}
+        if len(parents) == 1:
+            d = git("diff", "--no-renames", "-U0", "--no-ext-diff", parents[0], sha)
+            if d.returncode:
+                return None
+            path, hunk = "", False
+            for line in d.stdout.split("\n"):
+                if line.startswith("diff --git "):
+                    path, hunk = line.rsplit(" b/", 1)[1], False
+                    files[path] = []
+                elif line.startswith("@@"):
+                    hunk = True
+                elif hunk and line[:1] in ("+", "-"):
+                    files[path].append(line)
+        out.append((len(parents), files))
+    return out
 
 
 def git_changed(a: str, b: str) -> list[str] | None:
@@ -484,7 +549,7 @@ def main() -> None:
     live = owner_rules(open(master).read(), LIVE) if step and master else True  # a goal's steps finish on its own kit's rules
     ladder = owner_rules(open(master).read(), LADDER) if step and master else True
     fails = (problems(body, files, cfg["surfaces"], cfg["assurance"], ucs, deliverable=not step, step=owner, live=live, ladder=ladder)
-             + (stale(body, head, git_changed, cfg["plans_dir"], tuple(cfg["not_code"])) if head else [])
+             + (stale(body, head, git_changed, cfg["plans_dir"], tuple(cfg["not_code"]), git_commits) if head else [])
              + (ready(pr) if want_ready else []))
     if want_closed:
         shut, notes = closed(body)

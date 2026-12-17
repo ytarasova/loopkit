@@ -308,13 +308,14 @@ Check a branch locally with `python3 .github/privacy/check.py origin/main HEAD`.
 The version is picked at merge time, so PRs never renumber by hand. A PR writes its notes under `## Unreleased` in
 `CHANGELOG.md` (with `### Upgrading from <prev>` if it needs one) and marks each new gate constant
 `NAME = (0, 14, 99)  # set at merge`. The merger runs `python3 scripts/release.py <pr-number>`: it takes the next
-`v0.14.<n>` tag, merges `origin/main` into the PR branch, writes the number into `plugin.json`, `config.py`, the
+`v0.14.<n>` tag, writes the number into `plugin.json`, `config.py`, the
 CHANGELOG heading and the marked constants (the marker becomes `# since 0.14.N`), commits `release: loopkit 0.14.N`,
 pushes, waits for the checks, squash-merges, pushes the result to `release/0.14` and creates the GitHub release.
-If `main` moves while the checks run, it reverts its release commit (a new commit) and starts over once with the
-new number; a CHANGELOG-only conflict keeps both sections. It refuses with one line on a dirty tree, any other merge
-conflict, a missing `## Unreleased`, a failing or missing check, a draft, fork, closed or non-`main` PR, or `main`
-moving twice. It numbers from the tags on `origin`, works on a detached checkout (a local branch of the same name is
+It never merges `main` itself: the PR head must already contain `origin/main` (else, and if `main` moves while the
+checks run, it refuses: merge `origin/main`, rerun the suite, restate the Assurance, rerun). A rerun after a refusal
+past the push reverts its own release commit first (a new commit). It refuses with one line on a dirty tree, a
+missing `## Unreleased`, a `## 0.14.N` already in the CHANGELOG, a failing or missing check, a draft, fork, closed
+or non-`main` PR. It numbers from the tags on `origin`, works on a detached checkout (a local branch of the same name is
 never touched) and leaves you on the branch you started on. `--dry-run` does the local steps and prints every push and `gh` write instead of running it;
 `--repo <path>` runs it elsewhere. Tests: `python3 -m unittest tests/test_release.py`.
 
