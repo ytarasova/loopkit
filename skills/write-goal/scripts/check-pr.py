@@ -144,6 +144,7 @@ SIZING = (0, 14, 6)  # the kit that sized each step (1h or less, 4h at most), ea
 LEVELS = (0, 14, 10)  # the kit that made a master plan name its level and parent
 REPORTS = (0, 14, 15)  # the kit that added report lines
 CLOSE = (0, 14, 21)  # the kit that added the close check
+PLAN_ETA = (0, 14, 99)  # placeholder: set at merge
 NEED = {"ui": "the flow in screenshots (two or more: where the person lands, through to the outcome)", "service": "a curl request and its response", "cli": 'a "$ <command>" run and its output'}
 
 
