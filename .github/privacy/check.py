@@ -15,8 +15,6 @@ from pathlib import Path
 PATTERNS = Path(__file__).resolve().parent / "patterns.txt"
 # the repo's own name (<handle>/loopkit, handle written reversed so it is not plain here) is not a leak; loopkit-private is
 OWN_REPO = re.compile(r"(?i)" + "avosaraty"[::-1] + r"/loopkit(?![\w-])")
-TOKEN = re.compile(r"[A-Za-z0-9-]+")
-LETTERS = re.compile(r"[a-z]*")
 MAX_LINE = 20000  # longer lines and paths are refused outright
 SPAN = 24  # longest substring hashed for a glued word; fixed, so it says nothing about the words' lengths
 PATTERN_FILE = ".github/privacy/patterns.txt"  # holds the patterns themselves
@@ -35,22 +33,6 @@ def load_patterns(path=PATTERNS):
             else:
                 hashes[value.strip().lower()] = label
     return regexes, hashes
-
-
-def _tokens(text):
-    """Each [A-Za-z0-9-]+ token, lowercased, plus its letters-only prefix; also every run of up to 3 dash-separated
-    parts inside it (so `a-<word>` is seen) with its prefix. ponytail: 3 parts caps the work on a hostile dash-chain."""
-    out = set()
-    for tok in TOKEN.findall(text):
-        parts = tok.split("-")
-        out.add(tok)
-        out.add(LETTERS.match(tok).group())
-        for i in range(len(parts)):
-            for n in (1, 2, 3):
-                run = parts[i:i + n]
-                out.add("-".join(run))
-                out.add("-".join(run[:-1] + [LETTERS.match(run[-1]).group()]))  # last part cut to its letters
-    return out
 
 
 def _glued(text):
@@ -77,8 +59,9 @@ def _names(text, patterns):
     found = [label for label, rx in regexes if rx.search(text)]
     low = text.lower()
     sha = lambda s: hashes.get(hashlib.sha256(s.encode()).hexdigest())  # noqa: E731
-    found += [label for t in _tokens(low) | set(_glued(low)) if (label := sha(t)) and label != "issue-prefix"]
+    found += [label for t in set(_glued(low)) if (label := sha(t)) and label != "issue-prefix"]
     # an issue prefix counts only with digits after it (`<p>-123`, `<p>123`), never bare and never inside a longer word
+    # the lookbehind only stops a quadratic rescan of a long letter run (same hits without it, 2x slower on 20000 letters)
     found += ["issue-prefix" for m in re.finditer(r"(?<![a-z])([a-z]+)-?[0-9]", low) if sha(m.group(1)) == "issue-prefix"]
     return list(dict.fromkeys(found))
 
