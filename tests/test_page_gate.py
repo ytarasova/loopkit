@@ -294,15 +294,46 @@ class Gate(unittest.TestCase):
         self.assertNotIn("stale or broken", r)
         self.refused(MERGED, {"STUB_EXIT": "1", "STUB_OUT": ""})  # exit 1 with an empty stdout is no verdict either
 
-    def test_an_internal_error_refuses_at_l2_l3_and_is_open_elsewhere(self):
-        data = {"tool_name": "Bash", "tool_input": {}, "cwd": self.repo}  # no command: the gate raises KeyError
+    def test_an_internal_error_refuses_a_possible_report_at_l2_l3_and_is_open_elsewhere(self):
+        sys.dont_write_bytecode = True
+        sys.path.insert(0, os.path.dirname(GATE))
+        import io
+        import page_gate
+
+        def boom(cmd, cwd):
+            raise RuntimeError("boom")
+
+        def main_out(command, lv):
+            data = json.dumps({"tool_name": "Bash", "tool_input": {"command": command}, "cwd": self.repo})
+            real = (page_gate.judge, sys.stdin, sys.stdout, sys.stderr, dict(os.environ))
+            page_gate.judge, sys.stdin, sys.stdout, sys.stderr = boom, io.StringIO(data), io.StringIO(), io.StringIO()
+            os.environ.clear()  # the session's own level must not leak in
+            os.environ.update({**GITENV, **({"LOOPKIT_LEVEL": lv, "LOOPKIT_SESSION": "x"} if lv else {})})
+            try:
+                page_gate.main()
+                return sys.stdout.getvalue(), sys.stderr.getvalue()
+            finally:
+                page_gate.judge, sys.stdin, sys.stdout, sys.stderr = real[:4]
+                os.environ.clear()
+                os.environ.update(real[4])
+
         for lv, denied in (("L3", True), ("L2", True), ("L1", False), ("", False)):
-            p = subprocess.run([sys.executable, GATE], input=json.dumps(data), capture_output=True, text=True,
-                               env={**GITENV, "LOOPKIT_LEVEL": lv, "LOOPKIT_SESSION": "x"} if lv else GITENV)
-            self.assertEqual(p.returncode, 0, p.stderr)
-            self.assertEqual(bool(p.stdout), denied, (lv, p.stdout, p.stderr))
+            out, err = main_out(MERGED, lv)
+            self.assertEqual(bool(out), denied, (lv, out, err))
             if denied:
-                self.assertIn("KeyError", json.loads(p.stdout)["hookSpecificOutput"]["permissionDecisionReason"])
+                self.assertIn("RuntimeError", json.loads(out)["hookSpecificOutput"]["permissionDecisionReason"])
+            else:
+                self.assertIn("allowing", err)
+        for cmd in ("git status", "python3 progress.py g note", "echo report", "echo progress.py"):  # not a possible report
+            out, err = main_out(cmd, "L3")
+            self.assertEqual(out, "", cmd)
+            self.assertIn("allowing", err)
+        out, err = main_out(None, "L3")  # a non-string command
+        self.assertEqual(out, "")
+
+    def test_no_page_yet_says_so_on_stderr(self):
+        err = self.allowed(MERGED, {"STUB_OUT": 'page "g" has no HTML at docs/pages/g.html'})
+        self.assertIn("page_gate: no page yet for g; allowing", err)
 
     def test_wrapped_forms_refused(self):
         self.refused(f"bash -c '{MERGED}'")

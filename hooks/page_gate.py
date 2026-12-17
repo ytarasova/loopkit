@@ -7,7 +7,8 @@ check-page.py runs as `python3 <path> <slug> [<date>]` in the repo top of the co
 a timeout kills the group, children included); it is
 found at <top>/skills/write-goal/scripts, <top>/.claude/skills/write-goal/scripts, else ${CLAUDE_PLUGIN_ROOT}/skills/....
 Fails open (exit 0, one line on stderr) with no slug, no check-page.py, no page yet (exit 1 with "has no HTML at").
-Fails closed (the deny JSON) at L2 and L3 on an internal error of the gate itself (open when the level cannot be read), and
+Fails closed (the deny JSON) at L2 and L3 on an internal error of the gate itself when the command text holds both
+`progress.py` and `report` (any other command, and an unreadable level, stay open), and
 when check-page.py (the reason names the exit code or the timeout)
 times out, exits other than 0 or 1, or exits 1 with nothing on stdout (a crash: a traceback leaves exit 1 and no verdict). L0, L1 and no level are untouched. Writes nothing, not even a .pyc.
 """
@@ -96,8 +97,11 @@ def judge(cmd, cwd):
             if p.returncode is None:  # any other way out (an error, a second timeout): no check-page left running
                 os.killpg(p.pid, signal.SIGKILL)
         lines = out.strip().splitlines()
-        if p.returncode == 0 or (p.returncode == 1 and any("has no HTML at" in l for l in lines)):
-            continue  # a passing page, or no page yet
+        if p.returncode == 0:
+            continue
+        if p.returncode == 1 and any("has no HTML at" in l for l in lines):
+            print(f"page_gate: no page yet for {slug}; allowing", file=sys.stderr)
+            continue
         if p.returncode != 1 or not lines:  # a crash (a traceback is exit 1 with nothing on stdout), exit 2, a signal: no verdict
             tail = (err.strip().splitlines() or [""])[-1][:200]
             return (f"loopkit: check-page.py exited {p.returncode} with no verdict on the page, so this report is not recorded yet"
@@ -121,7 +125,9 @@ def main():
             lv = level(data.get("cwd") or os.getcwd())
         except Exception:
             lv = None
-        if not lv or lv["level"] not in ("L2", "L3"):
+        cmd = (data.get("tool_input") or {}).get("command")
+        could_report = isinstance(cmd, str) and "progress.py" in cmd and "report" in cmd  # only such a command is refused
+        if not could_report or not lv or lv["level"] not in ("L2", "L3"):
             print(f"page_gate: {type(e).__name__}: {e}; allowing", file=sys.stderr)
             return
         reason = f"loopkit: the page gate failed ({type(e).__name__}: {e}), so this command is refused at {lv['level']}. Fix the gate (hooks/page_gate.py), then rerun."
