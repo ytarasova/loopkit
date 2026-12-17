@@ -250,7 +250,8 @@ a bare `pgrep`, and the words in quotes (`echo "pkill x"`). Not caught: `kill` t
 **Shell writes, in a level session only (L0 to L3).** Refused: `sed -i` and `sed --in-place`, `perl -i`, a `>` or `>>`
 redirection into a file (`cat > f <<EOF` too), `tee` with a file, and `python -c`, `python3 -c` or `node -e` code that
 writes a file (`open(..., 'w'|'a'|'x')`, `write_text(`, `write_bytes(`, `writeFile`, `appendFile`, `createWriteStream`;
-`python3 -Bc` too). Files change through the Read, Edit and Write tools. Allowed: `/dev/null`, `/dev/stderr`,
+`python3 -Bc` too). Files change through the Read, Edit and Write tools; the refusal says so and ends "use the Write/Edit tool; for long
+output use run_in_background or pipe to tail". Allowed: `/dev/null`, `/dev/stderr`,
 `/dev/stdout`, `/dev/tty`, `/dev/fd/N` and fd dups (`2>&1`); arithmetic (`(( n > 0 ))`, `$(( 3 > 2 ))`); `tee /dev/null`;
 a heredoc that feeds a program (`git commit -F - <<'EOF'`); text in quotes or in a heredoc body (`--body "a > b"`); and
 a program's own output file (`pytest --junitxml=r.xml`, a tool's `-o`). With no level, a shell write is allowed. When

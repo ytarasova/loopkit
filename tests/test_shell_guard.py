@@ -21,7 +21,8 @@ GITENV = {**{k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "L
 FORCE = "never force-push without Yana: push a new branch instead, or ask"
 WRITE = ("loopkit: files change through the Read, Edit and Write tools, never the shell (the owner: \"this is SOP! not a "
          "one off ask\"). `cmd > file` is a shell write: use the program's own output flag. A program's own output file "
-         "(a test report, a build artifact, a tool's -o) is fine.")
+         "(a test report, a build artifact, a tool's -o) is fine. To change a file: use the Write/Edit tool; for long "
+         "output use run_in_background or pipe to tail.")
 KILL = "kill your own pids only (kill <pid>); a pattern kill can stop other sessions' work"
 LEVEL = {"LOOPKIT_LEVEL": "L3", "LOOPKIT_SESSION": "x"}
 
@@ -114,6 +115,10 @@ class Guard(unittest.TestCase):
                   "node -e \"fs.createWriteStream('f')\"", "bash -c 'echo x > f'", "cd /tmp && echo x > f",
                   "echo $(echo x > f)", "FOO=1 sed -i s/a/b/ f", "env A=1 tee f", "echo a; echo b > f", "true && echo b >f"):
             self.assertEqual(self.refused(c, LEVEL), WRITE, c)
+
+    def test_the_write_reason_names_the_alternatives(self):
+        self.assertIn("use the Write/Edit tool; for long output use run_in_background or pipe to tail",
+                      self.refused("echo x > f", LEVEL))
 
     def test_every_level_refuses_writes(self):
         for lv in ("L0", "L1", "L2", "L3"):
