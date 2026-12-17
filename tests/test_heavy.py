@@ -607,7 +607,7 @@ class HeavyTest(unittest.TestCase):
         env["PATH"] = f"{bindir}:{env['PATH']}"
         w = self.start("w", "true", env=env)
         self.until(lambda: len(self.queue()) == 1)
-        self.dwell(1)  # past the ticket, into the sleep
+        time.sleep(1)  # past the ticket, into the sleep (a poll of 30 s here, so not dwell)
         t = time.time()
         w.send_signal(signal.SIGINT)
         self.assertEqual(w.wait(timeout=CEILING), 130)
