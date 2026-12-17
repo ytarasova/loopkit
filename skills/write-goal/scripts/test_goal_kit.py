@@ -24,12 +24,17 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 TEMPLATES = os.path.join(os.path.dirname(HERE), "templates")
 
 
+PLUGIN_MANIFEST = os.path.join(HERE, "..", "..", "..", ".claude-plugin", "plugin.json")
+IN_PLUGIN = os.path.isfile(PLUGIN_MANIFEST)  # loopkit's own repo; a host repo's copy of the kit has no manifest
+
+
 def beside(rel: str) -> str | None:
-    """A file of the skill folder beside scripts/ (SKILL.md, a split file, agents/), or None, with one line, when a
-    copy of scripts/ and templates/ alone runs this suite."""
+    """A file of the skill folder beside scripts/ (SKILL.md, a split file, agents/): its path. Absent in the plugin's
+    own repo it fails; absent from a copy of scripts/ and templates/ alone it is None, with one line."""
     path = os.path.join(HERE, "..", rel)
     if os.path.exists(path):
         return path
+    assert not IN_PLUGIN, f"{rel} is missing from the kit"
     print(f"skipped: {rel} not beside scripts/")
     return None
 
@@ -1158,7 +1163,8 @@ def new_goal_levels_test() -> None:
             assert got.returncode != 0 and master == "" and "--parent" in got.stderr, (parent, got)
     # every new-goal.py example in the docs passes --parent (or --level L0), or it fails when copied
     root = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
-    docs = [os.path.join(d, f) for d, _, fs in os.walk(os.path.join(root, "skills")) for f in fs if f.endswith(".md")]
+    docs_top = os.path.join(root, "skills") if IN_PLUGIN else os.path.dirname(HERE)  # a host's other skills are not the kit's
+    docs = [os.path.join(d, f) for d, _, fs in os.walk(docs_top) for f in fs if f.endswith(".md")]
     for path in docs + [os.path.join(root, "README.md")]:
         if os.path.exists(path):
             with open(path) as f:
@@ -3093,9 +3099,8 @@ def main() -> None:
     # Only the kit's own files: its skill folder, and in the plugin's own repo the plugin's other skills and manifest.
     # A host repo's other skills are not the kit's, so a copy never scans them.
     scan = [os.path.dirname(HERE)]
-    plugin = os.path.join(HERE, "..", "..", "..", ".claude-plugin")
-    if os.path.isfile(os.path.join(plugin, "plugin.json")):
-        scan += [os.path.dirname(os.path.dirname(HERE)), plugin]
+    if IN_PLUGIN:
+        scan += [os.path.dirname(os.path.dirname(HERE)), os.path.dirname(PLUGIN_MANIFEST)]
     for top in scan:
         for root, _, files in os.walk(top):
             for name in files:
