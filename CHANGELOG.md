@@ -17,6 +17,20 @@ The owner's ask: a session does not lower its own level by editing its master pl
   parent that sets a child's level; the goal's own session, subagents and peers are refused. A lone CR can no longer hide
   a `## ` from the check. A subagent's edit of a non-master file is allowed before the level is read.
 
+## 0.14.42
+
+A `pr_body` setting: a repo whose CI gates read another PR-body shape describes it once, and `check-pr.py` and `check-goal.py` then check bodies in that shape. Repos that do not set it see no change.
+
+| Change | Where |
+| --- | --- |
+| `pr_body` in `.claude/loopkit.json`, every key optional: `verification` (the heading holding Assurance and the use cases), `review` (the review section's heading), `review_lines` (the lines that section must have), `own_review` (the line naming the reviewing model), `quiet` (spellings of a no-change release note), and the booleans `signal_bold`, `docs_line`, `notes_h3` and `ui_optout`. The defaults are the kit's own shape; `config.py` refuses a malformed value. | `skills/write-goal/scripts/config.py`, `skills/write-goal/scripts/check-pr.py` |
+| `check-goal.py` passes the setting to every place it checks a PR body. | `skills/write-goal/scripts/check-goal.py` |
+| The adopt skill's settings table documents the key. | `skills/adopt/SKILL.md` |
+
+### Upgrading from 0.14.41
+
+Nothing to change. A repo with its own copy of the kit whose CI reads another PR-body shape sets `pr_body` instead of editing the checks, and copies `config.py`, `check-pr.py` and `check-goal.py`.
+
 ## 0.14.41
 
 The owner's ask: the level guards work in the sessions already running, not only in ones ade starts from now on.
