@@ -18,6 +18,10 @@ prompt carries:
 - one question: what would the owner object to here? Each finding quotes the
   ask, the correction or the principle above that it breaks.
 
+Dispatch it with an explicit model and `description: "Review: owner read of
+<goal>"`: on opus the dispatch guard needs a description that starts with
+review, design, diagnose, research, audit or verify.
+
 ## What it returns
 
 Each finding is one of two kinds:
