@@ -6,11 +6,11 @@ The guards refuse a command too long to read instead of reading it slowly.
 
 | Change | Where |
 | --- | --- |
-| `hooks/heavy_guard.py`: a Bash command over 100 KB (UTF-8 bytes; the longest in a day of sessions was 26 KB) is refused unread with "command too long for the guard to read: split it", at L1 to L3 in the shell guard, at L2 and L3 in the page gate, and always in the heavy guard. Reading a command with many shell keywords is quadratic (a 276 KB command of repeated `while` took 4.7 s in the shell guard, 0.6 s at 100 KB), so a long one risked a hook timeout. | `hooks/heavy_guard.py`, `hooks/shell_guard.py`, `hooks/page_gate.py`, `tests/test_shell_guard.py`, `tests/test_heavy_guard.py` |
+| `hooks/heavy_guard.py`: a Bash command over 64 KB (UTF-8 bytes; the longest in a day of sessions was 26 KB) is refused unread with "command too long for the guard to read: split it", at L1 to L3 in the shell guard, at L2 and L3 in the page gate, and at L0 to L3 in the heavy guard (with no level the heavy guard judges only the first 64 KB and lets the rest through). Reading a command with many shell keywords is quadratic (a 276 KB command of repeated `while` took 4.7 s in the shell guard, about 0.25 s at 64 KB), so a long one risked a hook timeout. | `hooks/heavy_guard.py`, `hooks/shell_guard.py`, `hooks/page_gate.py`, `tests/test_shell_guard.py`, `tests/test_heavy_guard.py` |
 
 ### Upgrading from <prev>
 
-Nothing to change. A command over 100 KB must be split.
+Nothing to change. A command over 64 KB must be split.
 
 ## 0.14.61
 

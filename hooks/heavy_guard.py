@@ -6,6 +6,7 @@ Reads the hook JSON on stdin. Refuses (exit 0 + a deny JSON on stdout) when
   (b) it is a full-history `gitleaks detect` / `gitleaks git` (no --log-opts, --staged, --pre-commit or --no-git).
 Anything else, and any internal error, is allowed (exit 0, no output). Never writes a file. It keys on nothing about the
 session: no LOOPKIT_LEVEL, LOOPKIT_SESSION or LOOPKIT_PARENT, no agent_id; every session and subagent is judged alike.
+The one exception: a command over MAX_BYTES is refused at a level (L0 to L3), and with no level only its first MAX_BYTES are judged.
 Text in quotes, in a comment or in a heredoc body is data; `$( )` and backticks outside single quotes are commands.
 """
 
@@ -16,6 +17,13 @@ import re
 import shlex
 import subprocess
 import sys
+
+try:
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    from level import level
+except Exception:  # no level reader: no level, as before
+    def level(cwd):
+        return None
 
 PUNCT = ";&|()<>\n"  # shlex splits these out of words; a token made only of them ends a command or is a redirection
 KEYWORDS = {"then", "do", "else", "elif", "if", "while", "until", "!", "{", "}"}
@@ -437,7 +445,7 @@ def stream(text, into_heavy=False):
             prev, piped = w, False
 
 
-MAX_BYTES = 100 * 1024  # a Bash command over this many UTF-8 bytes is not read (the longest in a day of sessions: 26 KB)
+MAX_BYTES = 64 * 1024  # a Bash command over this many UTF-8 bytes is not read whole (the longest in a day of sessions: 26 KB)
 TOO_LONG = "command too long for the guard to read: split it"
 
 
@@ -620,7 +628,9 @@ def info(w):
 def judge(cmd, cwd):
     """The refusal reason for cmd, or None."""
     if too_long(cmd):
-        return TOO_LONG
+        if level(cwd):  # L0 to L3: refused unread
+            return TOO_LONG
+        cmd = cmd.encode("utf-8", "replace")[:MAX_BYTES].decode("utf-8", "ignore")  # no level: only the first N bytes are judged
     default = "~/.local/state/ark-heavy.lock"
     lines = checks_list(os.path.expanduser(os.environ.get("HEAVY_LOCK") or default) + ".checks")
     done = set()  # a repeated command (same words, same folder) has the same verdict

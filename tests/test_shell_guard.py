@@ -604,7 +604,7 @@ class Guard(unittest.TestCase):
     def test_a_command_at_the_cap_is_read_and_stays_fast_enough(self):
         took, reason = self.child(0)
         self.assertEqual(reason, "None")
-        self.assertLess(took, 2.0, f"judge took {took:.2f}s")  # about 0.6 s of CPU at 100 KB
+        self.assertLess(took, 0.5, f"judge took {took:.2f}s")  # about 0.25 s of CPU at 64 KB
 
     def test_a_long_command_is_read_when_there_is_no_level(self):
         sys.dont_write_bytecode = True
