@@ -23,6 +23,18 @@ in `hive-rule.md` is provisional until the owner rules on it. A stopgap rule kep
 can go once every session runs this version. A repo with its own copy of the kit copies the three `SKILL.md` files and
 `hive-rule.md`; the mod itself runs only from the plugin.
 
+## 0.14.52
+
+A `merge_label` setting: a repo whose main branch only takes merges through a merge train names the train's label, and `land-stack.py` labels the PR and waits for the train instead of running `gh pr merge`, stopping if what merged is not the head it checked.
+
+| Change | Where |
+| --- | --- |
+| `merge_label` in `.claude/loopkit.json` (a non-empty string, no comma; absent: today's `gh pr merge` path). With it land-stack adds the label after the same checks, never runs `gh pr merge`, and waits for MERGED (an hour; `LAND_STACK_WAIT`, `LAND_STACK_POLL`). A head moved after the checks while open removes the label and stops; a merged head that is not the checked one stops before anything else, on this run and on a rerun (the checked head is recorded in the git dir). A send-back, a PR closed without merging and a wait that runs out each stop with their own message. | `skills/write-goal/scripts/land-stack.py`, `skills/write-goal/scripts/config.py` |
+| The adopt skill's settings table documents the key. | `skills/adopt/SKILL.md` |
+
+### Upgrading from 0.14.51
+
+Nothing to change. A repo that lands through a merge train sets `merge_label`.
 ## 0.14.51
 
 The write-goal kit runs from a byte-for-byte copy: a repo that vendors its scripts and templates, with SKILL.md beside them, can run the kit's tests and keep its own clause numbering and house vocabulary.
