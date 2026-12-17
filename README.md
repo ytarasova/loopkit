@@ -378,6 +378,8 @@ switches it off for every session started from that shell. Tests: `python3 -m un
 
 - Per repo: edit `.claude/loopkit.json` (models, reviewer, subagent count, runner,
   rules the checker must see in every goal) or `.claude/loopkit/goal.md`.
+- `check-pr.py` always grades a change to `.claude/loopkit.json` R2, whatever `risk_r2` says. Its CI job must check out
+  the PR's BASE (as this kit's own `check-pr.yml` does), so the config and the checker come from the base, not the PR.
 - `.claude/loopkit/master.md` or `progress.md` in a repo replace this kit's
   templates for that repo.
 - For everyone: edit the templates in `skills/write-goal/templates/` and the
