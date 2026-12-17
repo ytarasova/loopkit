@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+`land-stack.py` no longer hangs on a stuck git or gh call, and fetches origin once per run.
+
+| Change | Where |
+| --- | --- |
+| Every git and gh call has a 120 second limit (`LAND_STACK_CALL_SECONDS` overrides it); a call past it prints `land-stack: <command> timed out after <n>s` and exits 1. | `skills/write-goal/scripts/land-stack.py` |
+| One `git fetch origin` per run; later reads of `origin/*` in the same run reuse it. | `skills/write-goal/scripts/land-stack.py` |
+
 ## 0.14.50
 
 The privacy check's own speed test measures CPU time, not wall time, so it no longer fails on a busy CI runner.

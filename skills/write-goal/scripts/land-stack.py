@@ -34,8 +34,23 @@ FIELDS = "number,state,baseRefName,headRefName,headRefOid,isCrossRepository,stat
 RED = ("FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE", "STALE", "ERROR")
 
 
-def run(*cmd: str) -> subprocess.CompletedProcess:
-    return subprocess.run(cmd, capture_output=True, text=True)
+CALL_SECONDS = int(os.environ.get("LAND_STACK_CALL_SECONDS", "120"))  # one limit for every git and gh call
+_fetched = False
+
+
+def run(*cmd: str, seconds: int | None = CALL_SECONDS) -> subprocess.CompletedProcess:
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=seconds)
+    except subprocess.TimeoutExpired:
+        sys.exit(f"land-stack: {' '.join(cmd)} timed out after {seconds}s")
+
+
+def fetch() -> None:
+    """`git fetch origin`, once per run: every later read of origin/* in this run uses its result."""
+    global _fetched
+    if not _fetched:
+        sh("git", "fetch", "-q", "origin")
+        _fetched = True
 
 
 def sh(*cmd: str) -> str:
@@ -162,14 +177,14 @@ def check(p: dict, nxt: dict | None, allow_no_checks: bool, method: str, steps: 
                or (c.get("state") or "").upper() in ("PENDING", "EXPECTED")]
     if pending:
         sys.exit(f"stopped: #{n} has checks still running: {', '.join(map(str, pending))}")
-    sh("git", "fetch", "-q", "origin")
+    fetch()
     if run("git", "merge-base", "--is-ancestor", "origin/main", p["headRefOid"]).returncode:
         if method == "rebase":
             sys.exit(f"stopped: #{n}'s branch does not hold main: "
                      + (steps or "rebase it onto origin/main from the head it was stacked on, push it with a lease, "
                                  "re-run its assurance, then land it"))
         sys.exit(f"stopped: #{n}'s branch does not hold main: merge main up into it, re-run its assurance, then land it")
-    r = run(sys.executable, os.path.join(HERE, "check-pr.py"), str(n))
+    r = run(sys.executable, os.path.join(HERE, "check-pr.py"), str(n), seconds=None)  # its own git and gh calls are not this tool's
     if r.returncode:
         sys.exit(f"stopped: check-pr.py fails on #{n}:\n{(r.stdout + r.stderr).strip()}")
     others = [q for q in open_prs("--base", p["headRefName"]) if not nxt or q != str(nxt["number"])]
@@ -235,7 +250,7 @@ def main() -> None:
             finish(d, above(d), home(d["baseRefName"], merged))
         if first:
             now = pr(str(first["number"]))
-            sh("git", "fetch", "-q", "origin")
+            fetch()
             held = now["baseRefName"] == "main" and not run("git", "merge-base", "--is-ancestor", "origin/main", now["headRefOid"]).returncode
             steps = rebase_steps([states[n] for n in args]) if method == "rebase" else ""
             print(f"next: {steps}" if steps else "next: run this again to land #%s" % now["number"]
@@ -246,7 +261,7 @@ def main() -> None:
         return
     steps = ""
     if method == "rebase":  # the PR below landed on an earlier run and was retargeted off: rebuild the lines it printed
-        sh("git", "fetch", "-q", "origin")
+        fetch()
         below = next((states[m] for m in reversed(args[:args.index(str(first["number"]))])), None)
         stack = [states[n] for n in args]
         if below and below["state"] == "MERGED" and first["baseRefName"] == below["baseRefName"]:
