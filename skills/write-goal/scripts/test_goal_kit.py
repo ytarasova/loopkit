@@ -675,7 +675,7 @@ def land_stack_test() -> None:
         refresh("14"); commit("main", "main", "later.txt", "x\n")
         behind = go("14")
         assert behind.returncode and "does not hold main" in behind.stderr, behind.stderr
-        # Under load: a git or gh that hangs ends the run with one line and exit 1 (the limit set tiny through the env), and one
+        # Under load: a git or gh that hangs ends the run with one line and exit 1 (the limit set short through the env), and one
         # run fetches origin once, however many steps read origin/main.
         shim = os.path.join(tmp, "shim"); os.makedirs(shim)
         log = os.path.join(tmp, "fetches.log")
@@ -684,12 +684,12 @@ def land_stack_test() -> None:
                                    f'[ "$1" = remote ] && [ "$SHIM_HANG" = git ] && exec sleep 30\nexec {real_git} "$@"\n'),
                            ("gh", f'#!/bin/sh\n[ "$SHIM_HANG" = gh ] && exec sleep 30\nexec {gh} "$@"\n')):
             open(os.path.join(shim, name), "w").write(text); os.chmod(os.path.join(shim, name), 0o755)
-        slow = {**env, "PATH": shim + os.pathsep + env["PATH"], "SHIM_LOG": log, "LAND_STACK_CALL_SECONDS": "1"}
+        slow = {**env, "PATH": shim + os.pathsep + env["PATH"], "SHIM_LOG": log, "LAND_STACK_CALL_SECONDS": "5"}  # past a busy machine's slowest honest call, short of the 30 s hang
         for hang in ("gh", "git"):
             began = __import__("time").time()
             hung = subprocess.run([sys.executable, os.path.join(HERE, "land-stack.py"), "14", "--run", "--allow-no-checks"], cwd=w,
                                   env={**slow, "SHIM_HANG": hang}, capture_output=True, text=True, timeout=25)
-            assert hung.returncode == 1 and f"land-stack: {hang} " in hung.stderr and "timed out after 1s" in hung.stderr, (hang, hung.stderr)
+            assert hung.returncode == 1 and f"land-stack: {hang} " in hung.stderr and "timed out after 5s" in hung.stderr, (hang, hung.stderr)
             assert __import__("time").time() - began < 20, (hang, "it waited for the hang")
         commit("b70", "main", "f70.txt", "70\n")
         st = load(); st["prs"]["70"] = add("main", "b70", "f70.txt"); save(st)
