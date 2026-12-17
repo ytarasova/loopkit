@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.14.33
+## Unreleased
 
 The owner's ask: a level session's finish, merged, live and signal reports wait for a current page.
 
@@ -13,10 +13,21 @@ The owner's ask: a level session's finish, merged, live and signal reports wait 
   x`, a heredoc fed to `bash`, `eval`, `xargs`, `dash -c`, a variable in the kind or the script path. `merged` is gated ahead of time: `progress.py` does not take that kind today. L0, L1 and no level are
   untouched.
 
+## 0.14.33
+
+Risk levels for PRs: a PR body names its level, `Risk: R0|R1|R2 because <reason>`, and `check-pr.py` holds it to that level's evidence. A small change outside a repo's risky paths ships with lighter evidence (R0); a change touching them cannot claim a low level.
+
+| Change | Where |
+| --- | --- |
+| A PR body carries `Risk: R0\|R1\|R2 because <reason>` (bold and backticks around it are fine; one whole-word level; the reason on the same line). A body without it, with another level, with two levels, or with no reason is refused. Step evidence files and `--closed` runs are not checked for it. | `skills/write-goal/scripts/check-pr.py` |
+| New optional settings in `.claude/loopkit.json`, checked when the config loads: `risk_r2`, fnmatch globs over the changed paths, and `risk_r2_diff`, regexes matched against every line of each `git diff -W` hunk (header, context and changed lines), so a change carries its whole enclosing function. R0 or R1 touching either is refused, naming the file and the glob, or the file, the line and the regex. | `check-pr.py`, `config.py` |
+| R0 above 50 changed lines is refused. Evidence by level: R0 needs no mutation result and one Review line; R1 is as before and accepts `mutation: not-applicable, <why>`; R2 is as before and its Review names opus or fable. | `check-pr.py` |
+| The diff is read as bytes (paths from `--name-only -z`, hunks with `--text --no-textconv --ignore-submodules=none`), so quoted, non-ASCII, renamed and binary-treated files are all seen; a diff that cannot be read fails R0 and R1. A PR number uses `refs/remotes/pr/head` when it is at the PR's head, else fetches the head and base itself. | `check-pr.py` |
+| The check-pr workflow still checks out the base and first fetches the PR head with the job's read-only token, not persisted, so the check works in private repos; the adopt skill says to copy that step. loopkit's own `risk_r2` covers the checkers, `config.py`, `progress.py`, `hooks/*`, `bin/heavy`, `.github/privacy/*` and `.github/workflows/*`. | `.github/workflows/check-pr.yml`, `skills/adopt/SKILL.md`, `.claude/loopkit.json` |
+
 ### Upgrading from 0.14.32
 
-Run `claude plugin marketplace update loopkit && claude plugin update loopkit@loopkit`, then `/reload-plugins`.
-`hooks/hooks.json` gains a third PreToolUse hook on Bash. Nothing to configure.
+Every PR body needs a `Risk:` line (the PR template shows one to replace). A repo with its own copy of the kit copies `check-pr.py` and `config.py`; a private repo also copies the fetch step from `.github/workflows/check-pr.yml`. Optionally list risky paths in `risk_r2` and code patterns in `risk_r2_diff`.
 
 ## 0.14.32
 
