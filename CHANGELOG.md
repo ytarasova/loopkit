@@ -10,6 +10,16 @@ A level session (L0 to L3, main thread or subagent) is refused when it starts a 
 | The interactive paths read as claude, in one shared function `starts_claude`: `tmux` `new-session`/`new-window`/`split-window`/`respawn-pane`/`respawn-window`/`display-popup`/`run-shell` (name, alias or unique prefix) whose shell command starts one, tmux's own `-c`, `tmux send-keys` typing one (its words joined with no separator, `Enter` a newline, each line read), a tmux command sequence (`\;`) read piece by piece, `script [-q] file claude ...` and `script -c|-qc|--command`, `npx`/`bunx`/`pnpm dlx`/`bun x`/`npm exec`/`yarn dlx` of `@anthropic-ai/claude-code` (also `--package=`), `node .../@anthropic-ai/claude-code/...`, a native install path (`.../claude/versions/<ver>`), and `$(which claude)`, `` `which claude` ``, `$(command -v claude)` and `$(type -P claude)` as a command word (also in double quotes, in `bash -c '...'` and in a tmux command). The refusal for a tmux command or a launcher adds "to see a mod live, prove it with the mod's own test suite; a live render is the owner's, ask your parent". `which claude`, `command -v claude`, `pgrep -f claude`, `$CLAUDE` and the other tmux commands stay allowed. `source-file` and tmux's `-f` are not checked. | `hooks/shell_guard.py`, `README.md` |
 | `ade new` is refused at L3 ("an L3 goal never starts sessions; ask your parent (SendMessage) to start one"); L2, L1, L0 and no level may run it. | `hooks/shell_guard.py`, `README.md` |
 
+## 0.14.48
+
+A release script: the version is picked at merge time, so parallel PRs stop renumbering by hand.
+
+| Change | Where |
+| --- | --- |
+| `scripts/release.py <pr> [--dry-run] [--repo <path>]` releases a PR without touching it: it waits for the PR's checks on its unchanged head, squash-merges pinned to that head, then on `origin/main` writes the next `v0.14.<n>` into `plugin.json`, `config.py`, the `## Unreleased` heading (and its `### Upgrading from <prev>` line) and every `NAME = (0, 14, x)  # set at merge` constant (the marker becomes `# since 0.14.N`), commits `release: loopkit 0.14.N` and pushes it to `main` (plain; one redo if `main` moved), waits for `main`'s checks on that commit, fast-forwards `release/0.14` and creates the release. Red or no checks on `main` means no tag. It refuses on a dirty tree, a head without `origin/main`, no `## Unreleased`, or a `## 0.14.N` already there. Run again on a merged PR to resume. `--dry-run` ends with `dry run: would release loopkit 0.14.N`. | `scripts/release.py` |
+| Tests build a scratch repo with a bare origin and fake `gh` through the script's one runner function; CI runs them. | `tests/test_release.py`, `.github/workflows/ci.yml` |
+| A "Releasing" section tells PRs to write `## Unreleased` and mark new gate constants. | `README.md` |
+
 ## 0.14.47
 
 Two fixes to `check-pr.py`'s risk levels: `risk_r2_diff` never matches git's hunk headers, and a change to `.claude/loopkit.json` always counts as R2.
@@ -67,7 +77,7 @@ A flake quarantine: a flaky test is listed the day it is found, with an owner, a
 ### Upgrading from 0.14.43
 
 Nothing to change. A repo with no quarantine file sees no difference. A repo with its own copy of the kit copies `quarantine.py` and `test_goal_kit.py`.
->
+
 ## 0.14.43
 
 | Change | Where |
