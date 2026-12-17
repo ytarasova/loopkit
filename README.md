@@ -56,6 +56,7 @@ and Python 3.10 or newer (macOS's own `/usr/bin/python3` is 3.9 and fails). Repo
    (UI), curl request and response (service) or the command's run (CLI);
    success and failure signals for the rollout; simplify, self-review and
    the constitution cross-checked. `check-pr.py <PR>` checks it, and CI runs it on every PR.
+   It refuses an R0 claim on a change to any file outside the repo's `not_code` patterns (R0 is text and docs only; files under `plans_dir` count as text too).
 
 Lessons from the owner's corrections across runs are built in: asks tracked
 from the intent to the final message, choices about people and their data
@@ -92,7 +93,7 @@ sessions and worktrees. It is one bash file; the kit does not install it.
 
 ```
 heavy <who> <command...>   # run the command in a free slot, waiting first come, first served
-heavy status               # each slot and its holder, then the queue in order
+heavy status               # each slot and its holder, then the queue in order, then the last cap kill
 ```
 
 `<who>` is one word, no whitespace or control characters (name it after the worktree). The command's exit code is
@@ -140,11 +141,32 @@ The scoped checks list the heavy guard (see Hooks, below) reads, the file
 matched word by word. Blank lines and `#` lines are skipped; a line outside any section, or under a bad header, is ignored.
 
 ```
-[repo ~/Projects/example]
+[repo ~/Projects/example] cap=1200
 # a prefix matches a command that starts with those words
 npm run lint
-make pre-queue
+make pre-queue  cap=3600
 ```
+
+**Time caps.** There is no cap unless one is set, so a machine with no `cap=` anywhere behaves as before. A trailing
+`cap=<seconds>` on a `[repo <path>]` header is that repo's default; on a command line it overrides the header's for
+that command (`cap=0` there means none). `bin/heavy` finds the section the way the guard does, by path: the current
+folder is `<path>`, under `<path>/`, or under `<path>.worktrees/` (realpaths, `~` expanded). It then matches its command
+word by word against the section's lines, the longest match winning; a line ending in ` $` allows only options (words
+starting with `-`) after its words. The cap is the matching line's, else the section's, else none. `HEAVY_MAX_HOLD=<seconds>`
+overrides both for one run, and `HEAVY_MAX_HOLD=0` means none. The cap counts from when the check starts, not from the
+queue. Past it, heavy sends TERM to the check's own process group, KILL after `HEAVY_KILL_GRACE` seconds (default 10), frees the slot,
+exits 124 and prints `heavy: <who> stopped after <elapsed>s (cap <cap>s from <env|line|section>): <command>; slot freed`.
+`heavy status` ends with `last cap hit: <who> <start> stopped after <elapsed>s: <command>` when the log holds a cap kill.
+A SIGKILLed heavy leaves its check uncapped (the timer signals only while its own heavy is alive, so it can never hit a stranger's process): never kill heavy with -9.
+Limits of the bash matcher: plain words only (no quoting), no basename or wrapper reading (`env`, `nice`, `bash -c`), and
+macOS path case is compared as written. The guard ignores `cap=<n>` at the end of a header or a line.
+
+**The log.** Every job that got a slot appends one line to `<HEAVY_LOCK>.log` when it ends (a waiter stopped in the queue
+writes none): tab-separated `who`, start (UTC ISO, when the check started), elapsed seconds of the check, exit code (124 for a
+cap kill), the 1-minute load at the start (`/proc/loadavg`, or `sysctl vm.loadavg` on macOS; empty when neither answers),
+`cap-kill` or empty, and the command (tabs and newlines turned into spaces). It is one short `printf >>`, and an append
+under `PIPE_BUF` (4096 bytes on Linux, 512 on macOS) is atomic, so concurrent heavies do not interleave
+mid-line. The file is created private (mode 600), since it stores commands as given; a failed write prints nothing. There is no log rotation: the file only grows; trim it when you like.
 
 ## Hooks
 
@@ -194,7 +216,17 @@ Text is never a command: single-quoted text, an escaped backtick, a comment and 
 (`git commit -m 'run `make lint` first'` passes); `$( )` and backticks outside single quotes are. A part that does not parse
 (an unclosed quote or `$(`) is read word by word, outside its quotes, so a broken `$( )` cannot hide a listed check.
 
-Not caught: `sudo` and `xargs` in front of a check, `eval`, `source` and `.`, `builtin`, a `$VAR` as the program,
+The reader (shared by the three Bash guards) also reads the command inside `sudo` (its options, `-u user`, `-E`, `--`),
+`setsid`, `uv run` (its value options `--with`, `--python`, `-p`, `--project`, `--directory`, `--env-file`, `--extra`,
+`--group`), `eval 'cmd'` (the joined words), `xargs [opts] cmd` (`-n -I -L -P -d -a -s -E` take a value), `sh`, `bash`,
+`zsh`, `dash` and `ksh` with `-c '...'`, a shell fed by a heredoc (`bash <<EOF`, `bash -s <<'EOF'`: the body is the script),
+`echo '...' | sh` and `printf '...' | bash` with a literal string, `trap 'cmd' EXIT`, `find ... -exec|-execdir|-ok cmd {} \;`
+(or `+`), `parallel cmd ::: args`, `watch [-n N] cmd`, `su -c 'cmd'`, `builtin`, `doas`, `trap -- 'cmd' EXIT`, and a here-string
+fed to a shell (`bash <<< 'cmd'`, like a heredoc). `ssh [opts] host 'cmd'` is read by the shell guard for force-push only (the
+remote command runs elsewhere, so its writes and kills are not this machine's, and the heavy guard and the page gate do not read it; options after the host and `--` are skipped, as OpenSSH does: `ssh h -t -- git push -f`). The heavy guard and the page gate do not refuse a command whose inside
+they cannot read (`eval "$X"`, `curl x | bash`, `cat f | sh`); they only do not see inside it.
+
+Not caught: `eval` of an expansion, `source` and `.`, `builtin`, a `$VAR` as the program,
 a `$( )` inside an unquoted heredoc body (`cat <<EOF` with `$(make lint)` in it), a here-string whose word reappears as
 a later line (`cat <<<EOF`, then a line `EOF`: the lines between are cut as if they were a heredoc body), a heredoc opener
 inside quotes or a comment, followed by commands on the next lines (`echo "<<EOF"`, newline, `make lint`: the same cut), `gitleaks -c FILE detect` (an option with
@@ -253,8 +285,9 @@ option (`--mir`), or a refspec starting with `+` (`+HEAD:x`, `origin +main`). Th
 **Pattern kills, in every session and subagent (no level needed).** Refused: `pkill` and `killall` in any form (through
 `env`, `nice`, `timeout`, `bash -c`, `heavy <who>`, a full path, a `$( )`, a heredoc fed to a shell; the reason is
 `kill your own pids only (kill <pid>); a pattern kill can stop other sessions' work`). Allowed: `kill 123`, `kill -9 123`,
-a bare `pgrep`, and the words in quotes (`echo "pkill x"`). Not caught: `kill` targets (a pattern or group kill through
-`kill` itself) are not checked yet, `xargs kill`, `pgrep x | xargs kill`, `sudo pkill`.
+a bare `pgrep`, and the words in quotes (`echo "pkill x"`). `xargs pkill`, `sudo pkill`, `find -exec pkill` and the like are
+read and refused. Not caught: `kill` targets (a pattern or group kill through
+`kill` itself) are not checked yet, `xargs kill`, `pgrep x | xargs kill`.
 
 **Shell writes, in a level session only (L0 to L3).** Refused: `sed -i` and `sed --in-place`, `perl -i`, a `>` or `>>`
 redirection into a file (`cat > f <<EOF` too), `tee` with a file, and `python -c`, `python3 -c` or `node -e` code that
@@ -269,16 +302,40 @@ one command breaks both rules, the force-push reason is given.
 **What a wrapper or a heredoc hides nothing from.** `heavy <who> <command>` and `loopkit heavy <who> <command>` are read
 as the command they wrap (`heavy w git push -f` is refused; `heavy status` is nothing). A heredoc fed to `python` or
 `python3` is scanned with the python write patterns, one fed to `node` with the node patterns, and one fed to `bash`,
-`sh` or `zsh` is read as commands: force-push applies at any level, a shell write at a level. A heredoc that is only data
+`sh`, `zsh`, `dash` or `ksh` is read as commands: force-push applies at any level, a shell write at a level. A heredoc that is only data
 (`git commit -F - <<'EOF'`, `python3 script.py <<'EOF'`, `python3 - <<'EOF'` with `print(1)`) passes.
 
-Not caught: a write built inside a script file, `eval`, `source`, `sudo` or `xargs` in front of a command,
+**A command the guards cannot read, at L2 and L3 only.** Refused, with a reason that says "write it as a plain command":
+`eval "$X"` (or any `eval` whose first word is a bare variable, a `$'..'` string, or a substitution with more after it),
+`bash -c "$CMD"` (any shell's `-c` string that starts with a bare variable), a shell that reads its script from a pipe whose
+producer is not a literal `echo` or `printf` (`curl x | bash`, `cat s.sh | sh`, `some | bash -s`, `echo "$(cmd)" | sh`; a
+shell with `-c`, a file argument or a heredoc is not this), `xargs sh -c "$1"`, `trap "$X" EXIT`, `ssh host "$CMD"`,
+`parallel ::: "$@"`, `find -exec "$X" {} \;`, `watch "$X"` and `su -c "$X"`. The pipe-into-shell refusal is on purpose: a
+script that is not in the command cannot be judged. At L0, L1 and with no level they are allowed. The reason names the
+unreadable part and the readable form: for `eval "$X"`, "run the command itself, or eval "$(<cmd>)" with <cmd> written
+out"; for `curl x | bash`, "download it with curl -o <file> (a program's own output file is allowed), read it, then bash
+<file>"; for `cat f | sh`, "bash f"; for `trap "$X"`, `ssh host "$CMD"` and the rest, "write the command out". **`eval` of a
+substitution is read through its body**: `eval "$(ssh-agent -s)"`, `` eval `ssh-agent` `` and `eval "$(bash scripts/stack-env.sh)"`
+are allowed, and a write or force-push inside the `$( )` is still refused; what the substitution prints, and so what `eval` then
+runs, cannot be read. This is an accident guard, not an adversarial one. The one exception is a fetch: `eval "$(curl -s u)"` and
+`sh -c "$(curl -fsSL u)"` (a `$( )` whose first command is `curl` or `wget`) are refused like `curl u | sh`, with the
+download text; `bash -c "$(cat f)"` is not. A first word that mixes an expansion with other text (`eval "$(a)b"`,
+`bash -c "${PRE}${CMD}"`) is unreadable too; `bash -c "$HOME/x.sh"` is a path and is read. **Past 50 nested reads** (`eval eval eval ...`, `-c`
+inside `-c`, `$( )` in `$( )`) the shell guard refuses with "too deeply nested to read; write it as a plain command"; the heavy
+guard and the page gate stop reading there and neither refuse nor fail; `ssh h ssh h ... git push -f` past 50 hops is
+refused as a force-push is, in every session. Force-push and pattern kills, found inside
+`eval`, `xargs`, `sudo`, a fed shell and the like, are refused as before, and are judged before this rule. The level is
+read last, and only when the command has a write or an unreadable part, so most Bash commands cost no git call. A 280 KB command is
+read in one pass (under a second of CPU).
+
+Not caught: a write built inside a script file, `source`, an `eval` or `trap` body that is built from an expansion in its middle (`eval "echo $X"` is read as `echo`; `eval "x$(cmd)"` as `x`),
+the output of an `eval`'d substitution, a write or kill on the far side of `ssh`, `sudo -i` and `sudo -s`, a heredoc and a pipe feeding one shell on a line with another shell's heredoc,
 `git submodule foreach git push -f`, `git -c alias.p='push --force' p`, `caffeinate git push -f`, `gh repo sync --force`,
 a `>` inside `[[ a > b ]]` is read as a redirection, a `$( )` inside an unquoted heredoc body, a heredoc inside
 `bash -c '...'` or `$( )`, code piped or here-stringed into an interpreter (`echo "open('f','w')" | python3`,
 `python3 <<< ...`), a `>` inside a `$( )` that sits inside arithmetic (`x=$(( $(echo > f) ))`), the 101st arithmetic
-span of one command (it is read as a redirect, a false refusal in a level session), an interpreter behind another runner (`uv run python -c`), `node -p`, `bun -e`, `ruby -e`, `perl -e`
-with its own `open`, `gsed -i`, `sed -i` run by `find -exec`, an abbreviated `sed --in-pl`, `git push $'-f'`, and a
+span of one command (it is read as a redirect, a false refusal in a level session), `node -p`, `bun -e`, `ruby -e`, `perl -e`
+with its own `open`, `gsed -i`, an abbreviated `sed --in-pl`, `git push $'-f'`, and a
 python `open()` whose mode is not a literal string. Any error inside the hook allows the command (one line on stderr). It writes nothing, not even
 a `.pyc`: it sets `sys.dont_write_bytecode` before it imports the reader. Tests:
 `python3 -m unittest tests/test_shell_guard.py tests/test_level.py`.
@@ -289,6 +346,16 @@ a `.pyc`: it sets `sys.dont_write_bytecode` before it imports the reader. Tests:
 In an L2 or L3 session (main thread or subagent; not L0, L1 or no level) whose own model is opus or fable, an Agent call
 that names no model is refused with `name the model: model: "sonnet" for a build, "opus" for review, design or diagnosis`.
 The prompt is never read.
+
+In an L2 or L3 session of any model, a dispatch that runs on opus or fable must say what it is for: its
+`tool_input.description` starts with `review`, `design`, `diagnose` (or `diagnosis`), `research`, `audit` or `verify` (the first word,
+case-insensitive, leading punctuation stripped; `Reviewer notes` does not count). Otherwise it is refused with `start the
+description with review/design/diagnose/research/audit/verify, or use model: "sonnet" for a build (e.g. "Review: owner
+read of <goal>", "Verify: UX walk of <flow>")`. The kit's owner-read dispatch uses the first, a UX walk the second;
+`read` is not one of the six. A dispatch is on opus
+or fable when its explicit `model` is opus or fable (alias or full id), when it names no model and its type's agent file
+pins opus or fable, or when it is a fork in an opus or fable session. A sonnet or haiku dispatch passes with any
+description. A dispatch that names no model, in an opus or fable session, is judged by the first rule (above) first.
 
 - **Session model:** the last real assistant `message.model` (not `<synthetic>`) in the tail of `transcript_path`, 200 KB,
   doubled up to 4 MB while it holds none. For a subagent's call (the input carries `agent_id`), its own transcript,
@@ -304,9 +371,9 @@ The prompt is never read.
   variable naming sonnet or haiku, any non-fork call counts as named. The hook sees the variables in its own environment.
 - **Allowed by design:** `Explore`, `Plan`, `claude-code-guide`, `web-fetch` and `statusline-setup` (read-only helpers;
   Plan and Explore may run on opus).
-- **Forks:** a fork (`subagent_type: "fork"`) runs on the session's model whatever it names, and the guard does not read
-  prompts, so every fork in an opus or fable L2 or L3 session is refused: `a fork runs on this session's opus model:
-  dispatch a named agent instead (model: "sonnet" for a build, "opus" for review)`.
+- **Forks:** a fork (`subagent_type: "fork"`) runs on the session's model whatever it names, so in an opus or fable
+  L2 or L3 session it is on opus: it is allowed with a description that starts with one of the six words, and refused
+  with the description message otherwise. In a sonnet or haiku session it is allowed.
 
 Any error allows the call (one line on stderr). It writes nothing, not even a `.pyc`. Not done: a subagent's own session
 model (its `transcript_path` is the parent's). Tests: `python3 -m unittest tests/test_dispatch_guard.py`.
@@ -324,8 +391,12 @@ runs in the repo top of the command's folder, in its own process group, with one
 timeout kills the group, node children included); it is found in `skills/write-goal/scripts`, `.claude/skills/write-goal/scripts`,
 else the plugin's. A check-page.py of another repo, run for a command in this one, is not looked for: the folder's own top is
 used, and when the command's folder is in a repo with no check-page.py the gate fails open. It fails open (one line on stderr)
-with no slug, no check-page.py, no page yet, a timeout, an exit other than 0 or 1, or any error. Not read: `uv run --with x ...` (an option's value), a heredoc fed to `bash`, `eval`, `xargs`, `dash -c`, and a variable
-in the kind or the script path. A `cd` the reader cannot resolve (`cd "$(git rev-parse --show-toplevel)"`, `cd $W`) uses
+with no slug, no check-page.py, or no page yet. An error of the gate itself refuses the command at L2 and L3 when its text holds both `progress.py` and `report` (any other command stays allowed). It also refuses, with a reason naming the exit code or the
+timeout, when check-page.py times out, exits other than 0 or 1, or exits 1 with nothing on stdout (a crash): fix check-page.py or
+the page, then report again. Also read, as the shell guard reads them: `uv run --with x ...` (a `uv run` option's value is skipped), a heredoc fed to
+`bash`, `eval`, `xargs`, `dash -c`, `sudo`, `find -exec` and the other wrappers listed under the heavy guard. Not read: a command whose inside is
+unreadable (`eval "$X"`, `cat f | bash`; the gate does not refuse these, the shell guard does at L2 and L3), and a variable
+in the kind or the script path. The level is read only when the command holds a gated report. A `cd` the reader cannot resolve (`cd "$(git rev-parse --show-toplevel)"`, `cd $W`) uses
 the session's folder. `merged` is not a
 `progress.py` report kind today (it takes blocker, decision, finish, live, signal): it is gated ahead of time. L0, L1 and
 sessions with no level are untouched. Tests: `python3 -m unittest tests/test_page_gate.py`.
@@ -468,7 +539,26 @@ The version is picked at merge time, so PRs never renumber by hand. A PR writes 
 `CHANGELOG.md` (with `### Upgrading from <prev>` if it needs one) and marks each new gate constant
 `NAME = (0, 14, 99)  # set at merge`; the PR keeps both as they are. The merger runs
 `python3 scripts/release.py <pr-number>`: it waits for the PR's checks on its unchanged head and squash-merges pinned
-to that head (the PR is never pushed to). Then, on `main`, it takes the next `v0.14.<n>` tag, writes the number into
+to that head (the PR is never pushed to), and stops. The rest is the `release` workflow
+(`.github/workflows/release.yml`), which runs on every push to `main`, one run at a time (`concurrency: release`, no
+cancelling of a run in progress). It releases only when `main`'s CHANGELOG has `## Unreleased`; a docs-only merge
+without one releases nothing, and its own version commit (no `## Unreleased` left) never starts another release. The
+workflow runs `release.py --post-merge version`, calls `ci.yml` on the version commit (a push made with `GITHUB_TOKEN`
+starts no workflow, so the checks are called), then `release.py --post-merge publish`: the tag, `release/0.14`, and
+the GitHub release `--latest`. GitHub keeps one pending run per group and a newer pending run replaces the older, so two
+close merges can release as one version: a release covers everything under `## Unreleased` on `main` when its run
+starts, and its notes list every PR in it, found from the `(#n)` in the squash commits since the last tag. Branch
+protection must let `github-actions` push to `main` (it is the actor that does). After a red `checks` job use
+"Re-run failed jobs": "Re-run all jobs" runs the version step again, which sees the version commit at the tip and
+releases nothing. If a version commit has no tag (the workflow refuses with the leftover-heading message, `a ## 0.14.N
+already in the CHANGELOG`), judge its checks, and when they are good run
+`python3 scripts/release.py --post-merge publish --sha <the version commit>` to tag and publish it. While the untagged
+version commit is still `main`'s tip, the workflow prints "nothing to release" and does not refuse; the leftover-heading
+refusal appears only after another push lands. After a manual `--post-merge publish --sha`, re-run the refused run so the
+PR left under `## Unreleased` is released. `--full` makes
+`release.py <pr>` do what follows in the same run instead (scratch repos, the tests, a stuck workflow); it races the
+workflow: either side's version commit may win, the loser refuses, and the end state is correct. On `main`, it takes the next
+`v0.14.<n>` tag, writes the number into
 `plugin.json`, `config.py`, the CHANGELOG heading and the marked constants (the marker becomes `# since 0.14.N`) and
 pushes one commit `release: loopkit 0.14.N` straight to `main` (plain; if `main` moved it redoes it once on the new
 `main`, then refuses). Before that push it checks its own diff is only those substitutions. It waits for `main`'s
@@ -480,9 +570,9 @@ non-`main` PR. Run it again on a merged PR to resume: from the version commit if
 `## Unreleased`, or from the checks if the version commit exists without its tag. It numbers from the tags on `origin`,
 works on a detached checkout (a local branch of the same name is never touched) and leaves you on the branch you
 started on. `--dry-run` does the checks and the version commit locally (on the PR head, no push) and prints every
-push, merge and `gh` write instead of running it; `--repo <path>` runs it elsewhere. This flow pushes directly to
-`main`: a future branch-protection ruleset must allow it (a bypass for the release actor), or the script must switch
-to a version PR. Tests: `python3 -m unittest tests/test_release.py`.
+push, merge and `gh` write instead of running it; `--repo <path>` runs it elsewhere. Every `gh` call names its repo
+(`$GITHUB_REPOSITORY`, else origin's URL) and every git and `gh` call has a timeout. This flow pushes directly to
+`main`: a ruleset must allow the release actor (a bypass), or the script must switch to a version PR. Tests: `python3 -m unittest tests/test_release.py`.
 
 Releases run one at a time, in the order the project orchestrator (L2) sets, so `release.py <n>` first needs the L2's go:
 the file `<git common dir>/loopkit-release-go` holding `<n>` (or `#<n>`). Writing it is the L2's business, not the kit's.

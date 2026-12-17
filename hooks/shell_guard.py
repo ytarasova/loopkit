@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""loopkit shell guard: a PreToolUse hook (Bash) with four refusals.
+"""loopkit shell guard: a PreToolUse hook (Bash) with three refusals.
 
 Reads the hook JSON on stdin. Refuses (exit 0 + a deny JSON on stdout) when
   (c) the command runs `pkill` or `killall`, in every session (a pattern kill can stop other sessions' work). A `kill`
@@ -11,9 +11,6 @@ Reads the hook JSON on stdin. Refuses (exit 0 + a deny JSON on stdout) when
       `perl -i`, a `>` or `>>` redirection into a file, `tee FILE`, `python -c` or `node -e` code that writes a file, and
       a heredoc fed to python or node whose body does. `/dev/null`, `/dev/stderr`, `/dev/stdout`, `/dev/tty`,
       `/dev/fd/N`, fd dups (`2>&1`) and arithmetic (`(( a > b ))`) are not files.
-  (d) the session is L3 (main thread or subagent) and the command's text names `loopkit-release-go`, the file the L2
-      writes to give a release its go, unless the whole command is a plain read: every command `cat`, `ls`, `stat`,
-      `test -e|-f` or `[ -e|-f .. ]`, no redirection. L0, L1, L2 and no level are judged by (b) only.
 A heredoc fed to bash, sh or zsh is read as commands: both refusals apply to its body. A command wrapped in `heavy <who>`
 or `loopkit heavy <who>` is read as the command it wraps.
 Anything else, and any internal error, is allowed (exit 0, one line on stderr). Never writes a file (no .pyc either). The
@@ -30,17 +27,30 @@ import os  # noqa: E402
 import re  # noqa: E402
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from heavy_guard import HEREDOC, SHELLS, base, close, entries, extract, loose, prep, strip, unquoted, walk  # noqa: E402
+from heavy_guard import (MAX_DEPTH, SHELL_WORD, SHELLS, base, c_string, close, extract, heredocs, last_command,  # noqa: E402
+                         nested, prep, quiet, reads_stdin, ssh_command, stream, unquoted, walk)
 from level import level  # noqa: E402
 
 FORCE = "never force-push without Yana: push a new branch instead, or ask"
+INTERPRETER = re.compile(r"python|node|" + SHELL_WORD.pattern)  # a heredoc line with none of these feeds no program
+PLAIN = {  # by the kind of unreadable part (heavy_guard.nested): what it is, and the form the guards can read
+    "eval": "loopkit: `eval` of a variable cannot be read, so the guards cannot judge it: write it as a plain command: run "
+            "the command itself, or eval \"$(<cmd>)\" with <cmd> written out.",
+    "download": "loopkit: a download piped into a shell cannot be read, so the guards cannot judge it: write it as a plain "
+                "command: download it with curl -o <file> (a program's own output file is allowed), read it, then bash <file>.",
+    "cat": "loopkit: a file piped into a shell by cat cannot be read, so the guards cannot judge it: write it as a plain "
+           "command: bash f (run the file itself).",
+    "pipe": "loopkit: a script piped into a shell by a command the guards cannot read cannot be judged: write it as a plain "
+            "command: write the command out.",
+    "other": "loopkit: the guards cannot read what this command runs (a variable or a substitution where the command "
+             "should be), so they cannot judge it: write it as a plain command: write the command out.",
+    "deep": "loopkit: this command is too deeply nested to read; write it as a plain command.",
+}
 KILL = "kill your own pids only (kill <pid>); a pattern kill can stop other sessions' work"
 WRITE = ("loopkit: files change through the Read, Edit and Write tools, never the shell (the owner: \"this is SOP! not a "
          "one off ask\"). `cmd > file` is a shell write: use the program's own output flag. A program's own output file "
          "(a test report, a build artifact, a tool's -o) is fine. To change a file: use the Write/Edit tool; for long "
          "output use run_in_background or pipe to tail.")
-GO_FILE = "loopkit-release-go"
-GO = "loopkit: an L3 session never writes the release go; ask your L2 for 'go #<n>'."
 GIT_VALUE = ("-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env")  # git's own options that take a value
 DEVICE = r"/dev/(?:null|stderr|stdout|tty|fd/\d+)"  # not files
 QUOTED_DEV = re.compile(rf"""(['"]){DEVICE}\1""")
@@ -81,32 +91,29 @@ def force_push(w):
 
 
 def shell_strings(text):
-    """The code strings of `bash -c '...'` (and sh, zsh) among the commands of text."""
-    try:
-        cmds = entries(text)
-    except ValueError:
-        cmds = loose(text)
-    for w in cmds:
-        try:
-            w = strip(w, True) if w not in ("(", ")") else None
-        except ValueError:
-            continue
-        if w and base(w[0]) in SHELLS:
-            c = next((i for i, x in enumerate(w) if re.fullmatch(r"-[a-zA-Z]*c[a-zA-Z]*", x)), None)
-            if c is not None and c + 1 < len(w):
-                yield w[c + 1]
+    """The command texts nested in the commands of text: `bash -c '...'` (and sh, zsh, dash, ksh), `eval`, `xargs <cmd>`,
+    and a literal `echo`/`printf` piped into a shell."""
+    for w, prev in stream(text, True):
+        if w not in ("(", ")"):
+            yield from nested(w, prev, False)[0]
 
 
 def no_arith(text):
     """text with each `$(( ... ))` and `(( ... ))` arithmetic span replaced by X: its `>` compares, it writes nothing.
     A span counts only when it reads as arithmetic: no `;` or newline (but `for ((i=9; i>0; i--))` has them), and no two
-    words side by side (`echo x > f`; a `$( )` inside is masked first). At most 100 spans are tried: each costs a scan."""
-    out, i, tries = [], 0, 0
+    words side by side (`echo x > f`; a `$( )` inside is masked first). At most 100 spans are tried: each costs a scan.
+    Returns (text, exhausted): exhausted when the budget ran out with another span start still ahead, so a span was not
+    read; the caller must then treat the command as a write (fail closed), or a real `(( ... ))` after quoted decoys hides one."""
+    out, i, tries, exhausted = [], 0, 0, False
     while i < len(text):
         s = i + 1 if text.startswith("$((", i) else i if text.startswith("((", i) and (i == 0 or text[i - 1] in " \t\n;&|({") else None
+        if s is not None and tries >= 100:  # HUNK budget: a span start the budget cannot afford
+            exhausted = True
         if s is not None and tries < 100:
             tries += 1
             k = close(text, s + 2)  # the `)` that closes the inner paren; the outer one follows
+            if k >= len(text):
+                tries += 19  # unclosed: it scanned to the end, so a text of unclosed spans pays for only a few of them
             inner = extract(text[s + 2:k])[0]
             loop = re.search(r"\bfor\s*$", text[:i]) is not None
             if text[k + 1:k + 2] == ")" and not re.search(r"\n|[\w$\]]\s+[\w$]" if loop else r"[;\n]|[\w$\]]\s+[\w$]", inner):
@@ -115,12 +122,17 @@ def no_arith(text):
                 continue
         out.append(text[i])
         i += 1
-    return "".join(out)
+    return "".join(out), exhausted
 
 
-def redirects(cmd):
+def redirects(cmd, depth=0):
     """Whether cmd has a `>` or `>>` into a file, outside quotes, comments, arithmetic and heredoc bodies; reads `$( )` and `bash -c` too."""
-    text, bodies = extract(no_arith(prep(cmd)))
+    if depth > MAX_DEPTH:  # too deep to read: judge() refuses it as "deep" when a level says so
+        return False
+    masked, exhausted = no_arith(prep(cmd))
+    if exhausted:
+        return True  # HUNK budget: fail closed, "too complex to read" counts as a write (a refusal at a level)
+    text, bodies = extract(masked)
     bare = re.sub(r"\d*>&(?:\d+|-)", " ", unquoted(QUOTED_DEV.sub("/dev/null", text)))
     for m in re.finditer(r"(?<![<>=-])>>?(&?)\|?\s*([^\s;&|)]*)", bare):  # the target ends at a pipe, `;`, `&` or `)`, which may start the next redirect
         target = m.group(2)
@@ -128,14 +140,27 @@ def redirects(cmd):
             continue
         if not not_file(target) and target[:1] not in ("(", ">"):  # `>(cmd)` is a process substitution
             return True
-    return any(redirects(b) for b in bodies) or any(redirects(s) for s in shell_strings(text))
+    return any(redirects(b, depth + 1) for b in bodies) or any(redirects(s, depth + 1) for s in shell_strings(text))
 
 
-def writes(cmd, cwd):
-    """Whether cmd writes a file through the shell."""
+def remote_force(found, cwd, depth=0):  # HUNK ssh: the remote command is read for force-push only (not writes or kills)
+    """Whether an ssh command among found runs a force-push on the remote side."""
+    for w, _ in found:
+        t = ssh_command(w)
+        if t and depth >= MAX_DEPTH:  # the next read would be past the limit
+            return True  # too deep to read: refused, as a force-push is
+        if t:
+            inner = quiet(t, cwd, True, None, depth + 1)
+            if any(force_push(x) for x, _ in inner) or remote_force(inner, cwd, depth + 1):
+                return True
+    return False
+
+
+def writes(cmd, cwd, found):
+    """Whether cmd writes a file through the shell; found: its commands (one walk, shared by the three rules)."""
     if redirects(cmd):
         return True
-    for w, _ in walk(cmd, cwd, True):
+    for w, _ in found:
         b, args = base(w[0]), w[1:]
         if b == "sed" and any(re.fullmatch(r"-[nErsuz]*i.*|--in-place.*", a) for a in args):
             return True
@@ -151,31 +176,9 @@ def writes(cmd, cwd):
     return False
 
 
-def heredocs(cmd):
-    """(the line's text before the `<<`, the body) for each heredoc of cmd whose terminator is there (as heavy_guard.prep reads them)."""
-    lines, i = cmd.replace("\\\n", " ").split("\n"), 0
-    while i < len(lines):
-        last = i
-        for m in HEREDOC.finditer(lines[i]):
-            end = next((j for j in range(last + 1, len(lines)) if lines[j].strip() == m.group(2)), None)
-            if end is not None:
-                yield lines[i][:m.start()], "\n".join(lines[last + 1:end])
-                last = end
-        i = last + 1
-
-
 def stdin_program(before):
     """`python`, `node` or `shell` when the command that ends `before` reads its program from stdin, else None."""
-    text, _ = extract(before)
-    try:
-        cmds = entries(text)
-    except ValueError:
-        cmds = loose(text)
-    cmds = [c for c in cmds if c not in ("(", ")")]
-    try:
-        w = strip(cmds[-1], True) if cmds else None
-    except ValueError:
-        return None
+    w = last_command(before)
     if not w:
         return None
     b, args, pos, i = base(w[0]), w[1:], [], 0
@@ -192,63 +195,54 @@ def stdin_program(before):
         return None if pos not in ([], ["-"]) or any(re.fullmatch(r"-[ep]{1,2}", a) for a in plain) \
             or {"--eval", "--print"} & set(args) else "node"
     if b in SHELLS:
-        return None if any(re.fullmatch(r"-[a-zA-Z]*c[a-zA-Z]*", a) for a in args) or (pos not in ([], ["-"]) and "-s" not in args) else "shell"
+        return "shell" if c_string(w) is None and reads_stdin(w) else None
     return None
 
 
-def kills(cmd, cwd):
-    """KILL when cmd runs `pkill` or `killall` (read through wrappers, `bash -c`, `heavy`, `$( )`), else None. A `kill`
-    with a pattern or group target is not checked yet."""
-    return KILL if any(base(w[0]) in ("pkill", "killall") for w, _ in walk(cmd, cwd, True)) else None
+def kills(found):
+    """KILL when the commands found run `pkill` or `killall` (read through wrappers, `bash -c`, `heavy`, `$( )`), else
+    None. A `kill` with a pattern or group target is not checked yet."""
+    return KILL if any(base(w[0]) in ("pkill", "killall") for w, _ in found) else None
 
 
-def scan(cmd, cwd):
-    """(force, write, kill): whether cmd force-pushes, writes a file through the shell, or kills by pattern. A heredoc
-    fed to python or node is scanned with that language's write patterns, one fed to a shell as commands."""
-    force, write, kill = any(force_push(w) for w, _ in walk(cmd, cwd, True)), writes(cmd, cwd), kills(cmd, cwd)
+def scan(cmd, cwd, depth=0):
+    """(force, write, kill, opaque): whether cmd force-pushes, writes a file through the shell, kills by pattern, and
+    the kinds of what cannot be read (see heavy_guard.nested; "deep" past MAX_DEPTH). A heredoc fed to python or node is
+    scanned with that language's write patterns, one fed to a shell as commands."""
+    opaque = []
+    if depth > MAX_DEPTH:
+        return False, False, False, ["deep"]
+    found = list(walk(cmd, cwd, True, opaque))  # one pass for the three rules
+    force = any(force_push(w) for w, _ in found) or remote_force(found, cwd)
+    write, kill = writes(cmd, cwd, found), kills(found)
     for before, body in heredocs(cmd):
+        if not INTERPRETER.search(before):
+            continue
         kind = stdin_program(before)
         if kind == "python":
             write = write or bool(PY_WRITES.search(body))
         elif kind == "node":
             write = write or bool(NODE_WRITES.search(body))
         elif kind == "shell":
-            f, wr, k = scan(body, cwd)
-            force, write, kill = force or f, write or wr, kill or k
-    return force, write, kill
-
-
-def plain_read(cmd, cwd):
-    """Whether every command of cmd is `cat`, `ls`, `stat`, `test -e|-f` or `[ -e|-f .. ]`, with no redirection."""
-    if redirects(cmd):
-        return False
-    return all(base(w[0]) in ("cat", "ls", "stat") or (base(w[0]) in ("test", "[") and w[1:2] in (["-e"], ["-f"]))
-               for w, _ in walk(cmd, cwd, True))
-
-
-def writes_go(cmd, cwd):
-    """Whether cmd names the release go file and is not a plain read of it.
-    ponytail: matches the name with quotes and backslashes removed; variables, $(...), $'\\x67' escapes, globs and brace
-    expansion still slip through, the release.py check still needs the right number"""
-    return named_go(cmd) and not plain_read(cmd, cwd)
-
-
-def named_go(cmd):
-    return GO_FILE in re.sub(r"[\"'\\]", "", cmd)
+            f, wr, k, o = scan(body, cwd, depth + 1)  # its force, kill and unreadable parts were read by walk above
+            force, write, kill, opaque = force or f, write or wr, kill or k, opaque + o
+    return force, write, kill, opaque
 
 
 def judge(cmd, cwd):
-    """The refusal reason for cmd, or None."""
-    force, write, kill = scan(cmd, cwd)
+    """The refusal reason for cmd, or None. The level is read last, and only when there is something a level decides."""
+    force, write, kill, opaque = scan(cmd, cwd)
     if force:
         return FORCE
     if kill:
         return kill
-    lv = level(cwd) if write or named_go(cmd) else None
-    if lv and lv["level"] == "L3" and writes_go(cmd, cwd):
-        return GO
+    if not (write or opaque):
+        return None
+    lv = level(cwd)
     if write and lv:
         return WRITE
+    if opaque and lv and lv["level"] in ("L2", "L3"):
+        return PLAIN["deep" if "deep" in opaque else opaque[0]]
     return None
 
 

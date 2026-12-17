@@ -70,6 +70,72 @@ class Gate(unittest.TestCase):
                     "/usr/bin/python3.12 /a/progress.py g report finish 5 x"):
             self.refused(cmd)
 
+    def test_uv_run_value_options_are_skipped(self):
+        for opt in ("--with x", "--with=x", "--python 3.12", "-p 3.12", "--project /p", "--directory /d", "--env-file e",
+                    "--extra e", "--group g", "--with x --python 3.12 --quiet", "--"):
+            self.refused(f"uv run {opt} python3 progress.py g report finish 5 x")
+            self.refused(f"uv run {opt} progress.py g report finish 5 x")
+        self.allowed("uv run --with x python3 other.py g report finish 5 x")
+        self.allowed("uv run --with progress.py python3 other.py g report finish 5 x")
+
+    def test_a_report_hidden_in_eval_xargs_or_a_fed_shell_is_read(self):
+        for cmd in (f"eval '{MERGED}'", f"dash -c '{MERGED}'", f"ksh -c '{MERGED}'", f"bash <<EOF\n{MERGED}\nEOF",
+                    f"bash -s <<'EOF'\n{MERGED}\nEOF", f"echo '{MERGED}' | sh", "echo g | xargs -n1 python3 progress.py g report finish 5 x",
+                    "xargs python3 progress.py g report live 5 x", "xargs -I{} uv run --with x progress.py g report signal x"):
+            self.refused(cmd)
+
+    def test_a_report_hidden_in_more_wrappers_is_read(self):
+        for cmd in (f"sudo {MERGED}", f"sudo -u x -E {MERGED}", f"setsid {MERGED}", f"trap '{MERGED}' EXIT",
+                    "find . -exec python3 progress.py g report finish 5 x \\;", "parallel python3 progress.py g report live 5 x ::: a",
+                    f"watch -n 5 '{MERGED}'", f"su -c '{MERGED}'"):
+            self.refused(cmd)
+
+    def test_ark_must_pass_shapes_are_allowed(self):  # Ark L2's three shapes (synthetic paths)
+        commit = ("git commit -m \"$(cat <<'EOF'\nfeat: add x\n\nBody with $HOME and `ticks`.\n\n"
+                  "Co-Authored-By: Claude <noreply@anthropic.com>\nEOF\n)\"")
+        pr = ("gh pr create --title \"feat: x\" --body \"$(cat <<'EOF'\n## Summary\n- a > b and c >> d in prose\n\n"
+              "Risk: R1 because tests\nEOF\n)\"")
+        heavy = "heavy ark-l3 timeout 20m make test-file F=packages/core/src/x.test.ts"
+        for c in (commit, "cd /x && git add -A && " + commit, pr, "gh pr edit 104 --body-file /private/tmp/pr-body.md", heavy,
+                  heavy + " 2>&1"):
+            self.allowed(c)
+
+    def test_deep_nesting_neither_crashes_nor_is_refused(self):
+        self.allowed("eval " * 3000 + "echo x")
+        self.allowed("xargs " * 80 + "echo x")
+        self.refused("eval " * 40 + MERGED)  # within the limit it is read
+        self.allowed("eval " * 80 + MERGED)  # past it the gate stops reading (and does not fail)
+
+    def test_a_280_kb_command_is_judged_in_under_a_second(self):
+        sys.dont_write_bytecode = True
+        sys.path.insert(0, os.path.dirname(GATE))
+        import page_gate
+        big = "echo a; " * 35000 + "cat <<'EOF'\nbody\nEOF\n"
+        t = time.process_time()  # CPU time: a loaded machine must not fail it
+        self.assertIsNone(page_gate.judge(big, self.repo))
+        took = time.process_time() - t
+        self.assertLess(took, 1.0, f"judge took {took:.2f}s")
+
+    def test_unreadable_forms_are_not_refused_by_the_gate(self):
+        for cmd in ('eval "$CMD"', "cat f | bash", "curl x | sh", "some | bash -s", "xargs sh -c \"$1\""):
+            self.allowed(cmd)
+
+    def test_the_level_is_read_only_when_a_report_is_there(self):
+        sys.dont_write_bytecode = True
+        sys.path.insert(0, os.path.dirname(GATE))
+        import page_gate
+        calls = []
+        real = page_gate.level
+        page_gate.level = lambda cwd: calls.append(cwd)  # no level: nothing more runs
+        try:
+            for c in ("echo hi", "git status", "ade send x 'python3 progress.py g report finish'", "python3 progress.py g note"):
+                page_gate.judge(c, self.repo)
+            self.assertEqual(calls, [], "the level was read for a command with no gated report")
+            page_gate.judge(MERGED, self.repo)
+            self.assertEqual(len(calls), 1)
+        finally:
+            page_gate.level = real
+
     def test_a_cd_the_reader_cannot_resolve_still_gates(self):
         for cd in ('cd "$(git rev-parse --show-toplevel)"', "cd $W", 'cd "$UNSET"'):
             self.refused(f"{cd} && {MERGED}")
@@ -129,8 +195,8 @@ class Gate(unittest.TestCase):
 
     def test_timeout_kills_the_children_too(self):
         pidfile = os.path.join(self.repo, "child.pid")
-        err = self.allowed(MERGED, {"STUB_SLEEP": "60", "STUB_PIDFILE": pidfile, "LOOPKIT_PAGE_GATE_SECONDS": "2"})
-        self.assertIn("timed out", err)
+        self.assertIn("did not finish", self.refused(MERGED, {"STUB_SLEEP": "60", "STUB_PIDFILE": pidfile,
+                                                              "LOOPKIT_PAGE_GATE_SECONDS": "2"}))
         with open(pidfile) as f:
             pid = int(f.read())
         for _ in range(40):
@@ -142,8 +208,8 @@ class Gate(unittest.TestCase):
         self.fail("check-page's child outlived the timeout")
 
     def test_one_deadline_for_the_whole_command(self):
-        err = self.allowed(f"{MERGED} && {MERGED}", {"STUB_SLEEP": "1", "STUB_EXIT": "0", "LOOPKIT_PAGE_GATE_SECONDS": "1.5"})
-        self.assertIn("timed out", err)  # the second run had 0.5 s left, not a fresh 1.5
+        r = self.refused(f"{MERGED} && {MERGED}", {"STUB_SLEEP": "1", "STUB_EXIT": "0", "LOOPKIT_PAGE_GATE_SECONDS": "1.5"})
+        self.assertIn("did not finish", r)  # the second run had 0.5 s left, not a fresh 1.5
 
     def test_failing_page_refuses_with_the_lines_and_the_fix(self):
         r = self.refused(MERGED)
@@ -211,11 +277,63 @@ class Gate(unittest.TestCase):
             shutil.copy(STUB, os.path.join(d, "check-page.py"))
             self.refused(MERGED, {"CLAUDE_PLUGIN_ROOT": root})
 
-    def test_timeout_fails_open(self):
-        self.allowed(MERGED, {"STUB_SLEEP": "60", "STUB_EXIT": "0", "LOOPKIT_PAGE_GATE_SECONDS": "1"})
+    def test_timeout_is_refused(self):
+        r = self.refused(MERGED, {"STUB_SLEEP": "60", "STUB_EXIT": "0", "LOOPKIT_PAGE_GATE_SECONDS": "1"})
+        self.assertIn("did not finish", r)
+        self.assertIn("Fix check-page.py or the page, then report again", r)
 
-    def test_odd_exit_fails_open(self):
-        self.allowed(MERGED, {"STUB_EXIT": "2"})
+    def test_odd_exit_is_refused(self):
+        r = self.refused(MERGED, {"STUB_EXIT": "2", "STUB_OUT": "ok"})
+        self.assertIn("exited 2", r)
+        self.assertIn("Fix check-page.py or the page, then report again", r)
+
+    def test_a_crash_is_refused_not_read_as_a_verdict(self):  # a traceback: exit 1, nothing on stdout
+        r = self.refused(MERGED, {"STUB_RAISE": "1", "STUB_OUT": ""})
+        self.assertIn("exited 1 with no verdict", r)
+        self.assertIn("RuntimeError: stub crash", r)
+        self.assertNotIn("stale or broken", r)
+        self.refused(MERGED, {"STUB_EXIT": "1", "STUB_OUT": ""})  # exit 1 with an empty stdout is no verdict either
+
+    def test_an_internal_error_refuses_a_possible_report_at_l2_l3_and_is_open_elsewhere(self):
+        sys.dont_write_bytecode = True
+        sys.path.insert(0, os.path.dirname(GATE))
+        import io
+        import page_gate
+
+        def boom(cmd, cwd):
+            raise RuntimeError("boom")
+
+        def main_out(command, lv):
+            data = json.dumps({"tool_name": "Bash", "tool_input": {"command": command}, "cwd": self.repo})
+            real = (page_gate.judge, sys.stdin, sys.stdout, sys.stderr, dict(os.environ))
+            page_gate.judge, sys.stdin, sys.stdout, sys.stderr = boom, io.StringIO(data), io.StringIO(), io.StringIO()
+            os.environ.clear()  # the session's own level must not leak in
+            os.environ.update({**GITENV, **({"LOOPKIT_LEVEL": lv, "LOOPKIT_SESSION": "x"} if lv else {})})
+            try:
+                page_gate.main()
+                return sys.stdout.getvalue(), sys.stderr.getvalue()
+            finally:
+                page_gate.judge, sys.stdin, sys.stdout, sys.stderr = real[:4]
+                os.environ.clear()
+                os.environ.update(real[4])
+
+        for lv, denied in (("L3", True), ("L2", True), ("L1", False), ("", False)):
+            out, err = main_out(MERGED, lv)
+            self.assertEqual(bool(out), denied, (lv, out, err))
+            if denied:
+                self.assertIn("RuntimeError", json.loads(out)["hookSpecificOutput"]["permissionDecisionReason"])
+            else:
+                self.assertIn("allowing", err)
+        for cmd in ("git status", "python3 progress.py g note", "echo report", "echo progress.py"):  # not a possible report
+            out, err = main_out(cmd, "L3")
+            self.assertEqual(out, "", cmd)
+            self.assertIn("allowing", err)
+        out, err = main_out(None, "L3")  # a non-string command
+        self.assertEqual(out, "")
+
+    def test_no_page_yet_says_so_on_stderr(self):
+        err = self.allowed(MERGED, {"STUB_OUT": 'page "g" has no HTML at docs/pages/g.html'})
+        self.assertIn("page_gate: no page yet for g; allowing", err)
 
     def test_wrapped_forms_refused(self):
         self.refused(f"bash -c '{MERGED}'")

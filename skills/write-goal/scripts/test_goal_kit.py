@@ -10,6 +10,7 @@ changes and no screenshot.
 
 import contextlib
 import datetime
+import glob
 import importlib.util
 import io
 import json
@@ -37,6 +38,16 @@ def beside(rel: str) -> str | None:
     assert not IN_PLUGIN, f"{rel} is missing from the kit"
     print(f"skipped: {rel} not beside scripts/")
     return None
+
+
+def skill_text() -> str | None:
+    """SKILL.md plus the references/*.md beside it: where the rules a test looks for may live. None (one line) in a copy
+    with no SKILL.md beside scripts/."""
+    skill = beside("SKILL.md")
+    if skill is None:
+        return None
+    paths = [skill] + sorted(glob.glob(os.path.join(os.path.dirname(skill), "references", "*.md")))
+    return "\n".join(open(p).read() for p in paths)
 
 
 def fill(m: re.Match) -> str:
@@ -157,7 +168,9 @@ def risk_pr_test() -> None:
 
         def chk(risk: str | None, text: str = base, cfg: dict | None = None, where: str = repo) -> str:
             if where == repo:
-                put(".claude/loopkit.json", json.dumps({"assurance": ["tests", "mutation"], **(cfg or {})}))
+                # not_code "" matches every path: the older R0 checks below are not about which files R0 may touch; None leaves config.py's default
+                conf = {"assurance": ["tests", "mutation"], "not_code": [""], **(cfg or {})}
+                put(".claude/loopkit.json", json.dumps({k: v for k, v in conf.items() if v is not None}))
             body = text if risk is None else f"{risk}\n\n{text}"
             with open(f"{where}/body.md", "w") as f:
                 f.write(body)
@@ -182,6 +195,23 @@ def risk_pr_test() -> None:
         assert "R0 changes 51 lines" in chk("Risk: R0 because a typo", quick)
         at(big_txt="".join(f"x{i}\n" for i in range(30)) + "".join(f"{i}\n" for i in range(30, 100)))
         assert "R0 changes 60 lines" in chk("Risk: R0 because a typo", quick)
+        # R0 is text and docs only: a changed file outside `not_code` (or the plans dir) is refused
+        r0 = "Risk: R0 because docs"
+        md = {"not_code": ["\\.md$"]}
+        dflt = {"not_code": None}  # config.py's own default, no list written
+        at(extra={"README.md": "docs\n"})
+        assert chk(r0, quick, md).strip() == "ok" and chk(r0, quick, dflt).strip() == "ok"
+        at(ops_sh=sh.replace("echo a", "echo A"))
+        out = chk(r0, quick, md)
+        assert "R0 is text and docs only (files matched by not_code): src/ops.sh is not; claim R1 or R2" in out, out
+        at(a_py=py.replace("x = 1", "x = 2"), extra={"ops.sh": sh.replace("echo a", "echo A")})
+        out = chk(r0, quick, md)
+        assert "src/a.py is not; claim R1 or R2 and 1 more" in out, out
+        at(extra={"x.json": "{}\n"})
+        assert "src/x.json is not" in chk(r0, quick, md) and "src/x.json is not" in chk(r0, quick, dflt)
+        assert chk(r0, quick, {"not_code": ["\\.md$", "\\.json$"]}).strip() == "ok"
+        assert chk(r0, quick, {"not_code": ["\\.md$"], "plans_dir": "src"}).strip() == "ok"  # under plans_dir
+        assert chk("Risk: R1 because x", base, md).strip() == "ok"  # only R0 is held to it
         assert chk("Risk: R1 because many numbers", quick.replace("Simplify: nothing to cut", "Simplify: x\n- Self-review, by a fresh opus context: x\n- Security review: x\n- Constitution: x")).strip() == "ok"
         # risk_r2 globs: R0 and R1 are refused naming the file and the glob; R2 passes
         at(ops_sh=sh.replace("echo a", "echo A"))
@@ -2133,11 +2163,10 @@ def issue_test() -> None:
         assert said in check(master=m.replace(line.group(0), ""))
         out = check(master=m.replace(line.group(0), "Issue: ABC-12: Queue parser"))  # the documented form passes C9 and the title rule
         assert said not in out and "without its title" not in out, out
-        for doc in (f"{TEMPLATES}/master.md", beside("SKILL.md")):
+        for name, doc in (("master.md", open(f"{TEMPLATES}/master.md").read()), ("SKILL.md", skill_text())):
             if doc is None:
                 continue
-            with open(doc) as f:
-                assert "ABC-12: <title>" in f.read(), doc
+            assert "ABC-12: <title>" in doc, name
         for bad in ("Issue: the parent", "Issue: ABC-57", "Issue: ABC-57:", "Issue: abc-57 Parent", "Issue: A-57 Parent", "Issue:ABC-57 Parent"):
             assert said in check(master=m.replace(line.group(0), bad)), bad
         for good_ in ('Issue: ABC-57 "Security work"', "Issue: ABC-57: Security work", "Issue: ABC-57 (Security work)", "Issue: K8S2-5 Upgrade"):
@@ -2188,10 +2217,26 @@ def template_rules_test() -> None:
             assert rule in text, (name, rule)
     with open(f"{TEMPLATES}/goal-production.md") as f:
         assert "reads true, before against after, from every source named" in f.read()  # the 0.14.4 wording
-    skill = beside("SKILL.md")
-    if skill:
-        with open(f"{TEMPLATES}/goal-pr.md") as f, open(skill) as s:
-            assert "write-goal, The tracker" in f.read() and "**The tracker**" in s.read()  # the goal points; SKILL.md holds the rule
+    text = skill_text()
+    if text:
+        with open(f"{TEMPLATES}/goal-pr.md") as f:
+            assert "write-goal, The tracker" in f.read() and "**The tracker**" in text  # the goal points; SKILL.md holds the rule
+
+
+def skill_split_test() -> None:
+    """SKILL.md stays under 500 lines, each references/*.md too, and SKILL.md names every reference file."""
+    path = beside("SKILL.md")
+    if path is None:
+        return
+    with open(path) as f:
+        skill = f.read()
+    assert skill.count("\n") < 500, "SKILL.md is over 500 lines"
+    refs = sorted(glob.glob(os.path.join(os.path.dirname(path), "references", "*.md")))
+    assert refs, "no references/*.md"
+    for p in refs:
+        with open(p) as f:
+            assert f.read().count("\n") < 500, f"{p} is over 500 lines"
+        assert f"references/{os.path.basename(p)}" in skill, f"SKILL.md does not name {p}"
 
 
 def clause_map_test() -> None:
@@ -2556,7 +2601,7 @@ def quarantine_test() -> None:
         assert run_cli("quarantine.py", "list", cwd=repo).stdout == "flaky_test\n", "a malformed line is never in force"
 
 
-TESTS = (assurance_carry_test, land_stack_test, risk_pr_test, pr_body_ci_shape_test, copy_without_plugin_test, cli_test, git_facts_test, git_fact_reset_test, ladder_goal_test,ladder_lands_test, ladder_landed_test, closed_test, runs_test, opus_build_test, issue_test, file_edit_test,
+TESTS = (skill_split_test, assurance_carry_test,land_stack_test, risk_pr_test, pr_body_ci_shape_test, copy_without_plugin_test, cli_test, git_facts_test, git_fact_reset_test, ladder_goal_test,ladder_lands_test, ladder_landed_test, closed_test, runs_test, opus_build_test, issue_test, file_edit_test,
          goal_size_test, goal_warn_test, runner_plumbing_test, test_commands_setting_test, push_state_test, tracking_wording_test, closed_markdown_test, test_run_anchor_test, opus_whole_line_test, issue_github_test,
          template_rules_test, clause_map_test, parse_and_warning_test, estimates_test, plan_total_test, shipping_test, gate_test, levels_test, new_goal_levels_test, reports_test, close_test, plan_eta_test, lands_1a_test, risk_test, step_model_1a_test, step_block_1a_test, page_test, page_check_test, person_words_test, quarantine_test)
 
@@ -3287,11 +3332,12 @@ def main() -> None:
     names = subprocess.run(["git", "config", "user.name"], capture_output=True, text=True, cwd=HERE).stdout
     names += subprocess.run(["git", "log", "--format=%an"], capture_output=True, text=True, cwd=HERE).stdout
     me = person_words(names)  # a spike's author `fixture` or a bot is no person
-    # Only the kit's own files: its skill folder, and in the plugin's own repo the plugin's skills/ tree.
-    # A host repo's other skills are not the kit's, so a copy never scans them.
-    scan = [os.path.dirname(HERE)]
+    # Only in the plugin's own repo, over its skills/ tree. A copy in a host repo would read the host's authors, not the kit's.
+    scan = []
     if IN_PLUGIN:
         scan = [os.path.dirname(os.path.dirname(HERE))]  # the plugin's skills/ tree, as before; its manifests name the repo owner
+    else:
+        print("skipped: the kit's-user scan reads this repo's authors, not the kit's (no plugin manifest)")
     for top in scan:
         for root, _, files in os.walk(top):
             for name in files:
