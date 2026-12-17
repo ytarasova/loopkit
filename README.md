@@ -140,6 +140,30 @@ npm run lint
 make pre-queue
 ```
 
+## Hooks
+
+The plugin's hooks live in `hooks/hooks.json`; each script is Python 3.10+, stdlib only, and judges every session and
+subagent alike (it does not read `LOOPKIT_LEVEL`, `LOOPKIT_SESSION` or `LOOPKIT_PARENT`). Claude Code loads
+`hooks/hooks.json` from an enabled plugin by itself (`/plugin install loopkit@loopkit`, then restart the session).
+
+### Repo skills win
+
+`hooks/skill_guard.py`. A repo on the kit may carry its own `.claude/skills/<name>/SKILL.md`. In that
+repo (the git top level of the session's folder; a worktree is its own repo, its checkout carries the skills) the plugin's
+`loopkit:<name>` does not run: the repo's own `<name>` wins.
+
+- Claude's Skill call `loopkit:<name>` is refused with: `this repo has its own <name> skill (.claude/skills/<name>); use "<name>", not "loopkit:<name>"`.
+- A prompt that starts with `/loopkit:<name>` is blocked with the same text, `type "/<name>"` instead of `use "<name>"`.
+- Allowed, with no output: a folder outside git, a name without the `loopkit:` prefix, a name the repo has no copy of.
+  Any error inside the hook is allowed too (one line on stderr). It writes nothing and uses no network.
+
+**The switch** is `repoSkillsWin`, on by default. It is a plugin option (`userConfig` in `plugin.json`, boolean; Claude
+Code passes it to hooks as `CLAUDE_PLUGIN_OPTION_REPOSKILLSWIN`); set it in the plugin's settings to false to let
+`loopkit:<name>` run beside the repo's skill. The docs do not say how a false boolean is exported, so the hook reads the
+variable as off when it is set to `0`, `false`, `off` or `no`, and as on when unset or empty; that export format is
+unverified. The sure way is the env var `LOOPKIT_REPO_SKILLS_WIN` set to one of those values (`0` is the usual), which
+switches it off for every session started from that shell. Tests: `python3 -m unittest tests/test_skill_guard.py`.
+
 ## Customizing
 
 - Per repo: edit `.claude/loopkit.json` (models, reviewer, subagent count, runner,
