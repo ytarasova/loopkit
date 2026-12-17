@@ -69,7 +69,8 @@ of their own; the write goes through the chief of staff, who is handed the sub-i
 ## Risk levels and run rules
 
 Each step says `Risk: R<n> because <reason>`, and so does its PR body. From the risk kit (`RISK` in `check-pr.py`)
-`check-goal.py` fails an open step with no level, a level other than R0 to R2, or no reason.
+`check-goal.py` fails an open step with no level, a level other than R0 to R2, or no reason. The reason sits on the same
+line as `Risk: R<n> because`; a reason on the next line, or a next field (`Lands: main`) in its place, is refused.
 
 `risk_r2` and `risk_r2_diff` are lists in the repo's `.claude/loopkit.json`: `risk_r2` holds fnmatch globs over the
 changed paths, `risk_r2_diff` regexes over every line of each `git diff -W` hunk. `check-pr.py` reads them to refuse

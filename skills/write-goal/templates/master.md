@@ -29,8 +29,8 @@ names the use cases it proves, and every changeset's evidence is told by them.
 ## Models
 
 Orchestrator: {{FILL: Opus 5.5 or Fable 5.2}}, because {{FILL: the reason, from write-goal's models.md}}. Each step below names its
-subagent's model (haiku, sonnet or opus) and why; a step that writes code is on sonnet, or haiku when mechanical, and opus
-is for design, review and diagnosis. Reviewers run on at least the model of what they review.
+subagent's model (haiku, sonnet, opus or fable) and why; a step that writes code is on sonnet, or haiku when mechanical, and
+opus or fable only for R2 and design. Reviewers run on at least the model of what they review.
 
 ## Order
 
@@ -57,7 +57,7 @@ An unanswered decision stops the run. An answer longer than a row is a decision 
 
 **Steps**
 
-1. {{FILL: step, with the exact command}} Proves UC1. Model: {{FILL: haiku, sonnet or opus (opus only for design, review or diagnosis), and why}}. Estimate: {{FILL: 1h or less, at most 4h}}. Risk: {{FILL: R0, R1 or R2}} because {{FILL: the reason}}. Lands: main.
+1. {{FILL: step, with the exact command}} Proves UC1. Model: {{FILL: haiku, sonnet, opus or fable (opus or fable only for R2 and design; sonnet builds, haiku for mechanical work), and why}}. Estimate: {{FILL: 1h or less, at most 4h}}. Risk: {{FILL: R0, R1 or R2}} because {{FILL: the reason}}. Lands: main.
 
 **Gates**
 

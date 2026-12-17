@@ -40,7 +40,7 @@ def fill(m: re.Match) -> str:
         return "ABC-57: Parent issue"
     if "1h or less" in hint:
         return "1h"
-    if "haiku, sonnet or opus" in hint:
+    if "haiku, sonnet, opus or fable" in hint:
         return "sonnet, a specified function"
     if "gates that must hold" in hint:
         return "G1"
