@@ -7,7 +7,7 @@ import re
 import subprocess
 import sys
 
-KIT = "0.14.45"  # this kit's version; new-goal.py writes it into each master plan, and check-goal holds the goal to it
+KIT = "0.14.51"  # this kit's version; new-goal.py writes it into each master plan, and check-goal holds the goal to it
 
 
 def session_name(s: str) -> bool:
@@ -40,7 +40,8 @@ DEFAULTS = {
     "push_state": True,  # progress.py tells the run to push its state branch after a stamp; false: commit only, state stays local
     "not_code": ["\\.md$"],  # regexes on changed paths that never stale assurance; narrow it where Markdown runs (prompts, agents)
     "risk_r2": [],  # fnmatch globs on changed paths: R0 or R1 touching one is refused, check-pr.py
-    "risk_r2_diff": [],  # regexes on every line of a changed hunk (git diff -W): R0 or R1 matching one is refused
+    # regexes on the context and changed lines of a hunk (git diff -W; not its @@ header; prefix stripped, `^` works)
+    "risk_r2_diff": [],  # R0 or R1 matching one is refused
     "clauses": {},  # {"<rule name>": "§<clause>"}: the repo's own numbers for CLAUSES, merged over them in load()
 }
 CLAUSES = {  # every constitution clause the kit cites, by stable name, at this kit's own numbering; the one place a number is written
