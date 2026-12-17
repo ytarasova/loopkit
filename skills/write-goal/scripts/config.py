@@ -88,13 +88,17 @@ def load() -> dict:
     pb = cfg.get("pr_body", {})  # optional: another PR-body shape, named in check-pr.py's PR_BODY
     kinds = {"verification": str, "review": str, "own_review": str, "signal_bold": bool, "docs_line": bool, "notes_h3": bool,
              "ui_optout": bool, "quiet": list, "review_lines": dict}
-    rxs = [pb.get("own_review", ""), *pb.get("quiet", []), *pb.get("review_lines", {}).values()] if isinstance(pb, dict) and all(
-        isinstance(pb.get(k, kinds[k]()), kinds[k]) for k in kinds) else [None]
-    try:
-        ok = isinstance(pb, dict) and not set(pb) - set(kinds) and pb.get("review", "x") != "" and bool(pb.get("review_lines", {"x": 1})) \
-            and all(isinstance(x, str) and re.compile(x) for x in rxs) and all(isinstance(k, str) for k in pb.get("review_lines", {}))
-    except (re.error, AttributeError):
-        ok = False
+
+    def rx(x) -> bool:  # a non-empty regex
+        try:
+            return isinstance(x, str) and bool(x.strip()) and bool(re.compile(x))
+        except re.error:
+            return False
+    ok = isinstance(pb, dict) and not set(pb) - set(kinds) and all(isinstance(v, kinds[k]) for k, v in pb.items())
+    if ok:  # headings and regexes, when given, are non-empty; a heading is one line
+        ok = all(pb[k].strip() and "\n" not in pb[k] for k in ("verification", "review") if k in pb) and rx(pb.get("own_review", "x")) \
+            and all(rx(x) for x in pb.get("quiet", [])) \
+            and all(isinstance(k, str) and k.strip() and rx(v) for k, v in pb.get("review_lines", {}).items()) and pb.get("review_lines", {"x": 1}) != {}
     if not ok:
         bad.append('pr_body must be {"verification": "<heading>", "review": "<heading>", "review_lines": {"<what>": "<regex>"}, '
                    '"own_review": "<regex>", "quiet": ["<regex>"], "signal_bold"|"docs_line"|"notes_h3"|"ui_optout": true|false}')

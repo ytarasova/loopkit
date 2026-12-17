@@ -139,7 +139,7 @@ def finished(master: str, prog: str, evidence: str, cfg: dict) -> tuple[list[str
         path = f"{evidence}/{n}.{m}.md"
         if evidence and os.path.isfile(path):
             with open(path) as f:
-                if not check_pr.problems(f.read(), [], cfg["surfaces"], cfg["assurance"], ucs, False, step=True, live=True, ladder=True):
+                if not check_pr.problems(f.read(), [], cfg["surfaces"], cfg["assurance"], ucs, False, step=True, live=True, ladder=True, lay=check_pr.layout(cfg)):
                     done.append(name)
     return done, len(open_)
 
@@ -560,6 +560,7 @@ def check(goal: str, master: str, prog: str, cfg: dict, evidence: str = "") -> t
                 fails.append(f"progress file Steps has no checkbox for G{g}")
         if evidence:
             ucs = check_pr.master_surfaces(master)
+            lay = check_pr.layout(cfg)  # the repo's PR-body shape (pr_body): evidence files are read in it
 
             def proven(path: str, deliverable: bool = False) -> str:
                 """The evidence file's text, after recording each way it falls short."""
@@ -572,7 +573,7 @@ def check(goal: str, master: str, prog: str, cfg: dict, evidence: str = "") -> t
                 fails.extend(f"{path}: {p}" for p in check_pr.problems(body, [], cfg["surfaces"], cfg["assurance"], ucs, deliverable,
                                                                                     step=owner and not deliverable,
                                                                                     live=check_pr.owner_rules(master, check_pr.LIVE),
-                                                                                    ladder=ladder))
+                                                                                    ladder=ladder, lay=lay))
                 return body
 
             ticked = re.findall(r"^- \[[xX]\] ([^\n]*)", steps, re.M)
@@ -624,7 +625,7 @@ def check(goal: str, master: str, prog: str, cfg: dict, evidence: str = "") -> t
                         elif plan and RUNGS[landed.group(1)[:3]] > plan[0] and not re.search(rf"Ruling:.*\b{at}\b", prog):
                             fails.append(f"{at} landed on {landed.group(1)} but the plan says {plan[1]}: the landed rung differs from the plan, "
                                          f'so a "Ruling: {at} ..." line is needed')
-                    shown = check_pr.use_cases(check_pr.section(body, "Evidence"))
+                    shown = check_pr.use_cases(check_pr.parts(body, lay)[1])
                     fails.extend(f"{path} has no \"### {uc}\": Plan {step.group(1)} step {step.group(2)} proves it, "
                                  f"so \"Supports {uc}\" does not stand in for its proof"
                                  for uc in sorted(step_proves.get((step.group(1), step.group(2)), ())) if uc not in shown)
@@ -639,7 +640,7 @@ def check(goal: str, master: str, prog: str, cfg: dict, evidence: str = "") -> t
                 if not os.path.isfile(whole):
                     fails.append(f"every step is ticked but the whole has no evidence: {whole} (every use case, on the final code)")
                 else:
-                    shown = check_pr.use_cases(check_pr.section(proven(whole, deliverable=True), "Evidence"))
+                    shown = check_pr.use_cases(check_pr.parts(proven(whole, deliverable=True), lay)[1])
                     fails.extend(f"{whole} does not prove {uc}" for uc in cases if uc not in shown)
         if not re.search(r"^- \S", psecs.get("Log", ""), re.M):
             fails.append('progress file has no "## Log" line')

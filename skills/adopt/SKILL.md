@@ -54,6 +54,7 @@ things:
 | `ban_em_dash` | Fail any goal file with an em-dash. |
 | `lessons` | The repo's lessons file (default `.claude/loopkit/lessons.md`). `check-goal.py` treats it as a kit file, so a lesson left only on a run's branch fails. |
 | `not_code` | Regexes on changed paths that never make a PR's assurance stale (default: Markdown). Narrow it where Markdown runs: prompts, agent definitions, skills. |
+| `pr_body` | Only for a repo whose CI reads another PR-body shape: `{"verification": "<heading holding Assurance, then the ### UC<n> use cases>", "review": "<heading>", "review_lines": {"<what>": "<regex>"}, "own_review": "<regex of the line naming the reviewing model>", "quiet": ["<regex of a no-change note>"], "signal_bold", "docs_line", "notes_h3", "ui_optout": true}`. Each key is optional and replaces loopkit's own (see `PR_BODY` in `check-pr.py`); `check-pr.py` and `check-goal.py` both read it. |
 | `tracker` | Only for a repo with an issue tracker: `{"parents": {"<kind>": "<issue id>"}, "week_label": "<label>", "handoff": "<how a tracker write is made>", "maintenance_track": "<the track for the repo's own tooling and process>", "maintenance_parent": "<the parent issue it goes under>"}`. With it, each master plan names the parent issue it tracks (`Issue: <ID> <title>`), and the brief carries the parents by kind (constitution §VII.8). Leave the key out when there is no tracker. |
 
 Changing a model or the subagent count later is an edit to

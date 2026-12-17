@@ -105,7 +105,7 @@ REVIEW = {"simplify": r"simplif\w*", "a self-review": r"self-review\w*", "a secu
 #                 the line that names the model that reviewed it in a fresh context
 #   signal_bold   the Signal is a "**Signal**" line, then its Success and Failure lines, not a "## Signal" section
 #   docs_line     the guide is a "**Docs** updated, <path or URL>" or "**Docs** not-applicable, <why>" line, not "## User guide"
-#   quiet         regexes: more spellings of "no user-visible change" (the whole notes section)
+#   quiet         regexes that REPLACE the built-in "no user-visible change(s)" spellings (the whole notes section)
 #   notes_h3      the Release notes heading may be "##" or "###", and ends at the next "#", "##" or "###" line
 #   ui_optout     a "**UI:** not-applicable, <why>" line excludes the UI surface check of the changed files
 PR_BODY = {"verification": "", "review": "Review", "review_lines": REVIEW, "own_review": r"self-review\w*", "signal_bold": False,
@@ -114,7 +114,7 @@ PR_BODY = {"verification": "", "review": "Review", "review_lines": REVIEW, "own_
 
 def quiet_re(lay: dict) -> re.Pattern:
     """The whole release-notes section saying nothing changed for a user, nothing beside it."""
-    return re.compile(r"[\W_]*(?:" + "|".join(["no user[- ]visible changes?", *lay["quiet"]]) + r")[\W_]*", re.I)
+    return re.compile(r"[\W_]*(?:" + "|".join(lay["quiet"] or ["no user[- ]visible changes?"]) + r")[\W_]*", re.I)
 # Shapes of credentials that evidence (a curl exchange, a CLI run, a screenshot's caption) must never carry.
 # A value that is wholly a placeholder, or names itself one, is not a credential.
 _PLACEHOLDER = (r"(?!(?:x+|X+|\*+|\.+|<[^>\s]{0,64}>|\[?redacted\]?|\$\{?\w+\}?)(?![\w.~+/=-]))"
@@ -203,17 +203,24 @@ def uncommented(text: str) -> str:
     return comments(text)[0]
 
 
-def section(body: str, name: str, head: str = "##", end: str = "## ") -> str:
+def section(body: str, name: str, head: str = "##", end: str = "## ", exact: bool = False) -> str:
+    """The section under `## name` (any case, an optional colon); `exact`: a configured heading, matched as written."""
     body = uncommented(body.replace("\r\n", "\n"))  # a body edited in the browser comes back with CRLF
-    m = re.search(rf"^{head} (?i:{name}):?[ \t]*\n(.*?)(?=^{end}|\Z)", masked(body), re.M | re.S)
+    name = re.escape(name) if exact else f"(?i:{name}):?"
+    m = re.search(rf"^{head} {name}[ \t]*\n(.*?)(?=^{end}|\Z)", masked(body), re.M | re.S)
     return body[m.start(1):m.end(1)].strip() if m else ""
 
 
-def parts(body: str, lay: dict) -> tuple[str, str]:
+def layout(cfg: dict) -> dict:
+    """The PR-body shape: PR_BODY, with the repo's `pr_body` over it."""
+    return {**PR_BODY, **cfg.get("pr_body", {})}
+
+
+def parts(body: str, lay: dict = PR_BODY) -> tuple[str, str]:
     """(assurance, evidence): their own sections, or the layout's `verification` section split at its first "### UC<n>"."""
     if not lay["verification"]:
         return section(body, "Assurance"), section(body, "Evidence")
-    v = section(body, lay["verification"])
+    v = section(body, lay["verification"], exact=True)
     first = re.search(r"^### (?:Supports )?UC\d", masked(v), re.M)
     return (v[:first.start()], v[first.start():]) if first else (v, "")
 
@@ -356,7 +363,7 @@ def problems(body: str, files: list[str], surfaces: dict[str, list[str]], checks
         checks = [c for c in checks if c.lower() != "mutation"]
     assurance, evidence = parts(body, lay)
     review_name = lay["review"]
-    review = section(body, review_name)
+    review = section(body, review_name, exact=review_name != PR_BODY["review"])
     if lay["signal_bold"]:  # the Signal is a bold line, then its Success and Failure lines, to the next section
         shown = comments(body.replace("\r\n", "\n"))[0]
         m = re.search(r"^\*\*Signal:?\*\*:?[ \t]*(.*?)(?=^## |\Z)", masked(shown), re.M | re.S | re.I)
@@ -444,7 +451,7 @@ def problems(body: str, files: list[str], surfaces: dict[str, list[str]], checks
             out.append(f"an R2 change needs a {review_name} line naming opus or fable, the model that reviewed it")
         own = re.search(rf"^[^\w\n]*{lay['own_review']}\b[^\n]*", review, re.M | re.I)
         if own and not re.search(r"\b(?:haiku|sonnet|opus|fable)\b", own.group(0), re.I):
-            what = re.search(lay["own_review"], own.group(0), re.I).group(0).capitalize()
+            what = "Self-review" if lay["own_review"] == PR_BODY["own_review"] else re.search(lay["own_review"], own.group(0), re.I).group(0).capitalize()
             out.append(f'the {what} line names no model: say which ran it, in a context that did not write the change ("{what}, by a fresh opus context: ...")')
         if step:  # a task's own evidence: the owner's reader judged it as the owner would (write-goal/owner-reader.md)
             read = re.search(r"^[^\w\n]*owner read\w*\b[^\w\n]*\w[^\n]*", review, re.M | re.I)
@@ -657,7 +664,7 @@ def main() -> None:
     # The diff is read only when a rule needs it: R0's size, or R1 against the repo's R2 lists. R2 is never loosened by it.
     if level == "R0" or (level == "R1" and (cfg["risk_r2"] or cfg["risk_r2_diff"])):
         risk_fails += risk_problems(level, read_diff(pr if head else None, base), cfg)
-    lay = {**PR_BODY, **cfg.get("pr_body", {})}
+    lay = layout(cfg)
     fails = (risk_fails + problems(body, files, cfg["surfaces"], cfg["assurance"], ucs, deliverable=not step, step=owner, live=live, ladder=ladder, risk=level, lay=lay)
              + (stale(body, head, git_changed, cfg["plans_dir"], tuple(cfg["not_code"]), lay) if head else [])
              + (ready(pr) if want_ready else []))

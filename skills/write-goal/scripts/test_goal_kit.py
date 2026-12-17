@@ -1707,11 +1707,11 @@ def person_words(names: str) -> set[str]:
     return {w for w in " ".join(people).split() if w.isalpha()}
 
 
-CI_SHAPE = {  # the "pr_body" setting for a repo whose CI reads evidence under one Verification heading and bold lines
-    "verification": "Verification", "review": "Constitution audit", "signal_bold": True, "docs_line": True, "ui_optout": True,
-    "review_lines": {"simplify": r"simplif\w*", "a code review by a context that did not write it": r"code[ -]review\w*",
-                     "a security review": r"security\w*", "the judgment pass": r"judgment\w*"},
-    "own_review": r"code[ -]review\w*", "quiet": [r"no customer[- ]visible changes?", r"no user[- ]facing changes?"], "notes_h3": True}
+CI_SHAPE = {  # the "pr_body" setting for a repo whose CI reads evidence under one Proof heading and bold lines
+    "verification": "Proof", "review": "Checks", "signal_bold": True, "docs_line": True, "ui_optout": True,
+    "review_lines": {"simplify": r"simplif\w*", "an outside review": r"outside[ -]review\w*",
+                     "a security review": r"security\w*", "the final pass": r"final pass\w*"},
+    "own_review": r"outside[ -]review\w*", "quiet": [r"no (?:user|customer)[- ]facing change"], "notes_h3": True}
 CI_BODY = (  # synthetic: neutral names only
     "Risk: R1 because it adds one export path behind the existing widget page.\n\n"
     "**Class** feature\n\n**Docs** updated, `docs/guide/widgets.md`\n\n"
@@ -1719,15 +1719,15 @@ CI_BODY = (  # synthetic: neutral names only
     "Failure: widgets.export.error above 1% within 15 min of the deploy\n\n"
     "**UI** not-applicable, no rendered surface: a command line tool\n\n"
     "## Release notes\n\nAdmins can export any widget list as a CSV from the Widgets page and open it in a spreadsheet.\n\n"
-    "## Verification\n\n### Assurance\n\n```\n$ make tests\n12 passed\n$ make lint\n0 errors\n```\n\n"
+    "## Proof\n\n### Assurance\n\n```\n$ make tests\n12 passed\n$ make lint\n0 errors\n```\n\n"
     "### UC1 An admin exports widgets and gets a CSV\n\n```\n$ curl -s /export\n200 a,b\n```\n\n"
-    "## Constitution audit\n\n- simplify: 2 lines removed\n- code review, by a fresh opus context: clean\n"
-    "- security: no input, auth or data exposure change; clean\n- judgment: cross-checked, clean\n"
+    "## Checks\n\n- simplify: 2 lines removed\n- outside review, by a fresh opus context: clean\n"
+    "- security: no input, auth or data exposure change; clean\n- final pass: cross-checked, clean\n"
 )
 
 
 def pr_body_ci_shape_test() -> None:
-    """The `pr_body` setting: a PR body of the CI shape (Verification, a Signal line, a Docs line, a Constitution audit)
+    """The `pr_body` setting: a PR body of the CI shape (a proof heading, a Signal line, a Docs line, a checks heading)
     passes with it and fails without it; each key has a failing case; config refuses a malformed one."""
     cpr = importlib.import_module("check-pr")
     lay = {**cpr.PR_BODY, **CI_SHAPE}
@@ -1756,33 +1756,54 @@ def pr_body_ci_shape_test() -> None:
         assert "Docs names no guide" in pr(CI_BODY.replace(docs, "**Docs** updated"))
         assert "Docs is not-applicable, but the Release notes describe a change" in pr(CI_BODY.replace(docs, "**Docs** not-applicable, internal"))
         # Review: its heading, each required line, the model on the code review, and R2 naming opus or fable
-        assert 'no "## Constitution audit"' in pr(CI_BODY.replace("## Constitution audit", "## Review"))
-        assert "Constitution audit has no line for the judgment pass" in pr(CI_BODY.replace("- judgment: cross-checked, clean\n", ""))
-        assert "Constitution audit has no line for a code review" in pr(CI_BODY.replace("- code review, by a fresh opus context: clean\n", ""))
-        assert "the Code review line names no model" in pr(CI_BODY.replace("by a fresh opus context", "by a fresh context"))
-        assert "needs a Constitution audit line naming opus or fable" in pr(CI_BODY.replace("Risk: R1", "Risk: R2").replace("opus", "sonnet"))
+        assert 'no "## Checks"' in pr(CI_BODY.replace("## Checks", "## Review"))
+        assert 'no "## Checks"' in pr(CI_BODY.replace("## Checks", "## checks"))  # a configured heading is matched as written
+        assert 'no "## Checks"' in pr(CI_BODY.replace("## Checks", "## Checks:"))
+        assert "Checks has no line for the final pass" in pr(CI_BODY.replace("- final pass: cross-checked, clean\n", ""))
+        assert "Checks has no line for an outside review" in pr(CI_BODY.replace("- outside review, by a fresh opus context: clean\n", ""))
+        assert "the Outside review line names no model" in pr(CI_BODY.replace("by a fresh opus context", "by a fresh context"))
+        assert "needs a Checks line naming opus or fable" in pr(CI_BODY.replace("Risk: R1", "Risk: R2").replace("opus", "sonnet"))
         assert pr(CI_BODY.replace("Risk: R1", "Risk: R2")).strip() == "ok"
-        one = CI_BODY.split("## Constitution audit")[0] + "## Constitution audit\n\n- simplify: nothing to cut here\n"
+        one = CI_BODY.split("## Checks")[0] + "## Checks\n\n- simplify: nothing to cut here\n"
         assert cpr.problems(one, [], {}, ["tests", "lint"], risk="R0", lay=lay) == [], cpr.problems(one, [], {}, ["tests", "lint"], risk="R0", lay=lay)
         assert any("no line for" in x for x in cpr.problems(one, [], {}, ["tests", "lint"], risk="R1", lay=lay))
         # Release notes: a "###" heading, and the quiet spellings the repo's gate takes
         assert pr(CI_BODY.replace("## Release notes", "### Release notes")).strip() == "ok"
         assert 'no "## Release notes"' in pr(CI_BODY.replace("## Release notes", "### Release notes"), notes_h3=False)
-        for spelling in ("No customer-visible change.", "No user-facing changes.", "No user-visible change."):
-            quiet = CI_BODY.replace("Admins can export any widget list as a CSV from the Widgets page and open it in a spreadsheet.", spelling)
+        text = "Admins can export any widget list as a CSV from the Widgets page and open it in a spreadsheet."
+        for spelling in ("No customer-facing change.", "No user-facing change."):
+            quiet = CI_BODY.replace(text, spelling)
             assert pr(quiet.replace(docs, "**Docs** not-applicable, internal tooling")).strip() == "ok", spelling
-        assert "too short" in pr(CI_BODY.replace("Admins can export any widget list as a CSV from the Widgets page and open it in a spreadsheet.",
-                                                  "No customer-visible change."), quiet=[])
+        # `quiet` replaces the built-in spellings, and the plural is no spelling of the singular-only gate
+        for spelling in ("No user-visible change.", "No user-facing changes."):
+            assert "too short" in pr(CI_BODY.replace(text, spelling)), spelling
+        assert "too short" in pr(CI_BODY.replace(text, "No customer-facing change."), quiet=[])  # empty: the built-in spellings only
+        # the verification heading is the configured one
+        assert 'no "## Verification"' in pr(CI_BODY, verification="Verification")
+        assert pr(CI_BODY.replace("## Proof", "## Verification"), verification="Verification").strip() == "ok"
+        # the default shape is unchanged: its own wording
+        plain = cpr.problems(GOOD.replace("by a fresh opus context", "by a fresh context").replace("Self-review,", "Self-reviewed,"), [], {}, ["tests", "lint"])
+        assert any(x.startswith("the Self-review line names no model") and '("Self-review, by a fresh opus' in x for x in plain), plain
         # UI opt-out: a "**UI:** not-applicable, <why>" line excludes the changed UI files; a UI use case still owes its flow
         ui = {"ui": ["^web/"]}
         files = ["web/widgets.tsx"]
         assert cpr.problems(CI_BODY, files, ui, ["tests", "lint"], lay=lay) == []
         assert any("changes ui files" in x for x in cpr.problems(CI_BODY.replace("**UI** not-applicable", "**UI** applicable"), files, ui, ["tests", "lint"], lay=lay))
         assert any("changes ui files" in x for x in cpr.problems(CI_BODY, files, ui, ["tests", "lint"], lay={**lay, "ui_optout": False}))
-        assert any("UC1 (ui) is not proven" in x for x in cpr.problems(CI_BODY, files, ui, ["tests", "lint"], {"UC1": "ui"}, lay=lay))
+        said = cpr.problems(CI_BODY, files, ui, ["tests", "lint"], {"UC1": "ui"}, lay=lay)  # a master plan's UI use case: the opt-out does not excuse it
+        assert any("UC1 (ui) is not proven" in x for x in said) and any("changes ui files" in x for x in said), said
+        # check-goal reads a step's evidence file in the same shape (its Evidence section is the configured one)
+        step = CI_BODY.split("\n\n", 1)[1].replace(CI_BODY[CI_BODY.index("## Release notes"):CI_BODY.index("## Proof")], "")
+        step += "- Owner read, by a fresh sonnet context: nothing the owner would object to\n" + LIVE_LINES
+        for kw, want in ((CI_SHAPE, True), ({}, False)):
+            with tempfile.TemporaryDirectory() as g:
+                repo, texts, check, tick = goal_fixture(g, **({"pr_body": kw} if kw else {}))
+                said = tick("main", step)
+                assert (("1.1.md" not in said) == want), (kw, said)
         # config refuses a malformed pr_body
         for bad in ([], {"nope": 1}, {"signal_bold": "yes"}, {"review": ""}, {"quiet": [1]}, {"quiet": ["("]}, {"review_lines": {}},
-                    {"review_lines": {"x": "("}}, {"review_lines": {"x": 1}}, {"own_review": "["}, {"verification": 3}):
+                    {"review_lines": {"x": "("}}, {"review_lines": {"x": 1}}, {"own_review": "["}, {"verification": 3},
+                    {"verification": ""}, {"own_review": ""}, {"review_lines": {"x": ""}}, {"review_lines": {"": "x"}}, {"quiet": [""]}):
             with open(f"{tmp}/.claude/loopkit.json", "w") as f:
                 json.dump({"pr_body": bad}, f)
             said = run("check-pr.py", "body.md", cwd=tmp)
