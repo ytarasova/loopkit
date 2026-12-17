@@ -4,24 +4,30 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_call:  # release.yml runs the suite on the version commit it pushed
+    inputs:
+      ref:
+        type: string
+        default: ""
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.ref }}
+  group: ci-${{ github.event.pull_request.number || inputs.ref || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}  # every push to main keeps its own scan
 
 jobs:
   kit-tests:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     strategy:
       matrix:
         python: ["3.10", "3.14"]  # the oldest the scripts run on, and the newest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}  # the branch itself, not GitHub's merge commit
+          ref: ${{ inputs.ref || github.event.pull_request.head.sha || github.sha }}  # the branch itself, not GitHub's merge commit
           fetch-depth: 0  # the name guard reads every commit author
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
@@ -43,10 +49,11 @@ jobs:
 
   kit-in-a-repo:  # the suite as a repo runs it: the kit copied to .claude/skills/write-goal, nothing of loopkit above it
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          ref: ${{ inputs.ref || github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
@@ -62,12 +69,14 @@ jobs:
 
   secrets:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: read
       pull-requests: read  # the action lists a PR's commits to scan
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
+          ref: ${{ inputs.ref }}  # empty: the event's own commit
           fetch-depth: 0
           persist-credentials: false
       - uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e  # v3.0.0; no license needed on a personal account

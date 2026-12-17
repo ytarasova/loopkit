@@ -1,0 +1,56 @@
+name: release
+
+# Every push to main releases what is under `## Unreleased` in CHANGELOG.md (nothing, if there is no such heading;
+# the version commit this workflow pushes has none, so it never starts another release). Runs queue one at a time;
+# GitHub keeps one pending run, so two close merges can release as one version. That is by design.
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      sha: ${{ steps.v.outputs.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0  # the notes read the squash commits since the last tag
+      - run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+      - id: v
+        run: python3 scripts/release.py --post-merge version
+
+  checks:  # pushes made with GITHUB_TOKEN start no workflows, so ci.yml is called on the version commit
+    needs: version
+    if: needs.version.outputs.sha != ''
+    permissions:  # no timeout-minutes here: a called workflow's jobs carry their own, in ci.yml
+      contents: read
+      pull-requests: read
+    uses: ./.github/workflows/ci.yml
+    with:
+      ref: ${{ needs.version.outputs.sha }}
+
+  publish:
+    needs: [version, checks]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+      - run: python3 scripts/release.py --post-merge publish --sha "$SHA"
+        env:
+          SHA: ${{ needs.version.outputs.sha }}
+          GH_TOKEN: ${{ github.token }}
