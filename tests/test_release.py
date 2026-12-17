@@ -77,6 +77,16 @@ class Env:
         git(self.seed, "commit", "-q", "-m", f"m{self.moved}")
         git(self.seed, "push", "-q", "origin", "main")
 
+    def release_lands(self):
+        """Another PR's release merges to main: same version lines, its own CHANGELOG section on top, tag v0.14.4."""
+        put(self.seed, ".claude-plugin/plugin.json", '{\n  "name": "loopkit",\n  "version": "0.14.4"\n}\n')
+        put(self.seed, f"{SCRIPTS}/config.py", 'KIT = "0.14.4"  # this kit\n')
+        put(self.seed, "CHANGELOG.md", "# Changelog\n\n## 0.14.4\n\nOther.\n\n## 0.14.3\n\nOld.\n")
+        git(self.seed, "add", "-A")
+        git(self.seed, "commit", "-q", "-m", "release: loopkit 0.14.4")
+        git(self.seed, "tag", "v0.14.4")
+        git(self.seed, "push", "-q", "origin", "main", "--tags")
+
     def squash(self):
         m = clone(self.origin, os.path.join(self.root, "merger"))
         git(m, "merge", "-q", "--squash", "origin/feat")
@@ -91,8 +101,8 @@ class Env:
 class Fake:
     """The runner: real git, canned gh."""
 
-    def __init__(self, env, checks_rc=0, moves=0):
-        self.env, self.checks_rc, self.moves, self.calls, self.squash = env, checks_rc, moves, [], None
+    def __init__(self, env, checks_rc=0, moves=0, lands=0):
+        self.env, self.checks_rc, self.moves, self.lands, self.calls, self.squash = env, checks_rc, moves, lands, [], None
 
     def __call__(self, cmd, cwd=None, timeout=None):
         self.calls.append(cmd)
@@ -107,7 +117,10 @@ class Fake:
                 return 0, json.dumps({"mergeCommit": {"oid": self.squash}})
             return 0, json.dumps({"body": "x\n\n## Signal\n\nSuccess: the gate fires on a real repo\n\n## Other\n"})
         if what == ["pr", "checks"]:
-            if self.moves:
+            if self.lands:
+                self.lands -= 1
+                self.env.release_lands()
+            elif self.moves:
                 self.moves -= 1
                 self.env.move_main()
             return self.checks_rc, ""
@@ -199,6 +212,25 @@ class ReleaseTest(unittest.TestCase):
         self.assertEqual(env.show("CHANGELOG.md").count("## 0.14.4\n"), 1)
         self.assertIn("GATE = (0, 14, 4)", env.show(f"{SCRIPTS}/check-pr.py"))
         self.assertEqual(len(fake.gh("release", "create")), 1)
+
+    def test_another_release_landed_retries_as_next_number(self):
+        env, fake, _, ok = self.go(lands=1)
+        self.assertTrue(ok, getattr(self, "err", ""))
+        self.assertIn('"version": "0.14.5"', env.show(".claude-plugin/plugin.json"))
+        self.assertIn('KIT = "0.14.5"', env.show(f"{SCRIPTS}/config.py"))
+        self.assertIn("GATE = (0, 14, 5)  # since 0.14.5", env.show(f"{SCRIPTS}/check-pr.py"))
+        log = env.show("CHANGELOG.md")
+        self.assertLess(log.index("## 0.14.5\n"), log.index("## 0.14.4\n"))
+        self.assertLess(log.index("## 0.14.4\n"), log.index("## 0.14.3\n"))
+        self.assertIn("A change.", log)
+        self.assertIn("Other.", log)
+        self.assertIn("### Upgrading from 0.14.4\n", log)
+        self.assertNotIn("<<<<<<<", log)
+        self.assertEqual(len(fake.gh("pr", "checks")), 2)
+        self.assertEqual(fake.gh("release", "create")[0][3], "v0.14.5")
+        self.assertTrue([c for c in fake.calls if c[:2] == ["git", "revert"]])
+        for c in fake.calls:
+            self.assertFalse({"--force", "-f", "--force-with-lease", "reset"} & set(c), c)
 
     def test_main_moved_twice_refuses(self):
         env, fake, _, ok = self.go(moves=2)
