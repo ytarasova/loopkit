@@ -27,7 +27,7 @@ Agents message with ListAgents and SendMessage only. Never type into a pane (wit
 collides with the owner's own typing. The exceptions are a slash command such as `/reload-plugins` and a target that is
 not a Claude session, and then only into an empty input with no dialog open. Even a slash command never goes into an attached session, one the owner has on screen (with tmux,
 `tmux display -t <session> -p '#{session_attached}'` prints more than 0), and never into a pane showing a trust or
-permission dialog. The owner's reason: "I don't want to have my typing interrupted". A hook refuses both. Find a
+permission dialog. The owner's reason: "I don't want to have my typing interrupted". A workspace hook refuses both where it is installed; follow the rule either way. Find a
 session's address by matching its tmux pane id to the ListAgents row (with ade: `tmux -L ade display -t <name> -p '#{pane_id}'`); titles go stale, so never match
 on them. Look the address up again after any restart. Answer a message by sending to its `from` address. Issue-tracker
 filings and fixed-by reports go to the chief of staff with SendMessage, straight from the session that has them or through
