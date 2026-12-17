@@ -681,8 +681,10 @@ def land_stack_test() -> None:
         log = os.path.join(tmp, "fetches.log")
         real_git = shutil.which("git")
         for name, text in (("git", f'#!/bin/sh\n[ "$1" = fetch ] && echo "$(pwd -P) $*" >> "$SHIM_LOG"\n'
-                                   f'[ "$1" = remote ] && [ "$SHIM_HANG" = git ] && exec sleep 30\nexec {real_git} "$@"\n'),
-                           ("gh", f'#!/bin/sh\n[ "$SHIM_HANG" = gh ] && exec sleep 30\nexec {gh} "$@"\n')):
+                                   f'[ "$1" = remote ] && [ "$SHIM_HANG" = git ] && exec sleep 30\n'
+                                   f'[ "$1" = diff ] && [ "$SHIM_HANG" = checkpr ] && exec sleep 30\nexec {real_git} "$@"\n'),
+                           ("gh", f'#!/bin/sh\n[ "$SHIM_HANG" = gh ] && exec sleep 30\n'
+                                  f'[ "$1 $2" = "pr merge" ] && [ "$SHIM_HANG" = ghwrite ] && exec sleep 30\nexec {gh} "$@"\n')):
             open(os.path.join(shim, name), "w").write(text); os.chmod(os.path.join(shim, name), 0o755)
         slow = {**env, "PATH": shim + os.pathsep + env["PATH"], "SHIM_LOG": log, "LAND_STACK_CALL_SECONDS": "5"}  # past a busy machine's slowest honest call, short of the 30 s hang
         for hang in ("gh", "git"):
@@ -698,6 +700,24 @@ def land_stack_test() -> None:
                                    cwd=w, env=slow, capture_output=True, text=True, timeout=60)
         assert one_fetch.returncode == 0 and "stack landed" in one_fetch.stdout, one_fetch.stdout + one_fetch.stderr
         assert len(fetches()) == 1, f"one run fetched origin {len(fetches())} times"
+        # The limit must be a positive integer; anything else falls back to 120 with one stderr line.
+        for bad in ("abc", "0"):
+            odd = subprocess.run([sys.executable, os.path.join(HERE, "land-stack.py"), "14"], cwd=w, env={**env, "LAND_STACK_CALL_SECONDS": bad},
+                                 capture_output=True, text=True, timeout=60)
+            line = f"land-stack: LAND_STACK_CALL_SECONDS={bad} is not a positive integer; using 120"
+            assert odd.stderr.count(line) == 1, (bad, odd.stderr)
+        # check-pr.py runs its own git and gh calls: it gets five times the limit; a call that writes says it may have taken effect.
+        for n, name in (("71", "f71.txt"), ("72", "f72.txt")):
+            commit("b" + n, "main", name, n + "\n")
+            st = load(); st["prs"][n] = add("main", "b" + n, name); save(st)
+        began = __import__("time").time()
+        checked = subprocess.run([sys.executable, os.path.join(HERE, "land-stack.py"), "71", "--run", "--allow-no-checks"], cwd=w,
+                                 env={**slow, "LAND_STACK_CALL_SECONDS": "3", "SHIM_HANG": "checkpr"}, capture_output=True, text=True, timeout=40)
+        assert checked.returncode == 1 and "check-pr.py 71 timed out after 15s" in checked.stderr, checked.stderr
+        assert __import__("time").time() - began < 35, "it waited for the hang"
+        wrote = subprocess.run([sys.executable, os.path.join(HERE, "land-stack.py"), "72", "--run", "--allow-no-checks"], cwd=w,
+                               env={**slow, "SHIM_HANG": "ghwrite"}, capture_output=True, text=True, timeout=40)
+        assert wrote.returncode == 1 and "gh pr merge 72" in wrote.stderr and "timed out after 5s; it may have taken effect: run land-stack again to see" in wrote.stderr, wrote.stderr
 
 
 def assurance_carry_test() -> None:
