@@ -32,7 +32,7 @@ def fill(m: re.Match) -> str:
     if "Opus 5.5 or Fable 5.2" in hint:
         return "Opus 5.5"
     if "parent issue" in hint:
-        return 'ABC-57 "Parent issue"'
+        return "ABC-57: Parent issue"
     if "haiku, sonnet or opus" in hint:
         return "sonnet, a specified function"
     if "gates that must hold" in hint:
@@ -699,7 +699,7 @@ def issue_test() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         os.makedirs(f"{tmp}/none")
         repo, texts, check, tick = goal_fixture(f"{tmp}/none")
-        said = 'no "Issue: <ID-123> <title>" line'
+        said = 'no "Issue: ABC-12: <title>" line'
         assert "Issue:" not in texts["master"] and said not in check() and check().strip().endswith("ok"), check()  # no tracker
         os.makedirs(f"{tmp}/with")
         repo, texts, check, tick = goal_fixture(f"{tmp}/with", tracker={})
@@ -708,6 +708,11 @@ def issue_test() -> None:
         assert line and re.match(r"Issue: [A-Z]+-\d+\b", line.group(0)), m[:400]
         assert said not in check() and "without its title" not in check() and check().strip().endswith("ok"), check()
         assert said in check(master=m.replace(line.group(0), ""))
+        out = check(master=m.replace(line.group(0), "Issue: ABC-12: Queue parser"))  # the documented form passes C9 and the title rule
+        assert said not in out and "without its title" not in out, out
+        for doc in (f"{TEMPLATES}/master.md", f"{HERE}/../SKILL.md"):
+            with open(doc) as f:
+                assert "ABC-12: <title>" in f.read(), doc
         for bad in ("Issue: the parent", "Issue: ABC-57", "Issue: ABC-57:", "Issue: abc-57 Parent", "Issue: A-57 Parent", "Issue:ABC-57 Parent"):
             assert said in check(master=m.replace(line.group(0), bad)), bad
         for good_ in ('Issue: ABC-57 "Security work"', "Issue: ABC-57: Security work", "Issue: ABC-57 (Security work)", "Issue: K8S2-5 Upgrade"):
@@ -756,20 +761,50 @@ def template_rules_test() -> None:
             text = f.read()
         for rule in ("as a ruling under Waiting on (§VIII.4)", "never redo a ticked step", "in its own worktree, never main or a plan branch"):
             assert rule in text, (name, rule)
+    with open(f"{TEMPLATES}/goal-production.md") as f:
+        assert "reads true, before against after, from every source named" in f.read()  # the 0.14.4 wording
+    with open(f"{TEMPLATES}/goal-pr.md") as f, open(f"{HERE}/../SKILL.md") as s:
+        assert "write-goal, The tracker" in f.read() and "**The tracker**" in s.read()  # the goal points; SKILL.md holds the rule
+
+
+def parse_and_warning_test() -> None:
+    """C8 reads steps as main's planCheck does (1a. and - are steps, continuation lines join, only a heading or a bold label
+    without a colon ends Steps); no script passes a positional count to re.split or re.sub (a DeprecationWarning on 3.13)."""
+    import ast
+    with tempfile.TemporaryDirectory() as tmp:
+        repo, texts, check, tick = goal_fixture(tmp)
+        m, said = texts["master"], "no design, review, diagnosis or orchestration"
+        whole = lambda text, master=m: check(master=master.replace("filled Proves UC1. Model: sonnet, a specified function.", text))
+        assert said in whole("Core. Model: sonnet. Lands: main.\n1a. Docs. Model: opus."), "1a. is its own step"
+        assert said in whole("Core. Model: sonnet. Lands: main.\n- Build it. Model: Opus 5.5."), "a bullet is its own step"
+        assert said not in whole("Build X. Model: sonnet. Lands: main.\n- Fresh-context review. Model: opus.")
+        assert said in whole("Build it.\n**Model:** opus"), "a bold Model: line belongs to the step above"
+        assert said in whole("Build it.\n**Model: opus**"), "a bold line with a colon belongs to the step above"
+        assert said in whole("Adapter and CLI,\n   wired in. Model: opus."), "continuation lines join"
+        assert said not in whole("Build X. Model: sonnet. Lands: main.\n**Note**\n2. Build Y. Model: opus."), "a bold label ends Steps"
+        assert said in check(master=m.replace("**Steps**", "### Steps").replace("filled Proves UC1. Model: sonnet, a specified function.", "Build it. Model: opus."))
+        assert said in whole("Core. Model: sonnet. Lands: main.\n3a. Docs. Model: fable.")
+    for name in os.listdir(HERE):
+        if name.endswith(".py"):
+            with open(f"{HERE}/{name}") as f:
+                for call in (n for n in ast.walk(ast.parse(f.read())) if isinstance(n, ast.Call)):
+                    fn = call.func
+                    if isinstance(fn, ast.Attribute) and isinstance(fn.value, ast.Name) and fn.value.id == "re":
+                        limit = {"split": 2, "sub": 3, "subn": 3}.get(fn.attr)
+                        assert limit is None or len(call.args) <= limit, (name, call.lineno, f"re.{fn.attr} count/maxsplit as keyword")
 
 
 def goal_size_test() -> None:
-    """A filled goal fits /goal's 4,000 characters: both templates, free-text blanks (title, FILL, PROJECT, assurance) at
-    60 characters, the short ones (owner, slug, date, dir, model, count, runner) at a realistic length."""
+    """A filled goal fits /goal's 4,000 characters: both templates, every free-text blank (title, FILL, PROJECT, assurance) at
+    80 characters, the spec and Granted blanks at 100, the short ones (owner, slug, date, dir, model, count, runner) at a
+    realistic length."""
     short = {"OWNER": "Sam", "SLUG": "checkout-v2", "DATE": "2026-12-16", "PLANS_DIR": "docs/plans", "ORCHESTRATOR": "Opus 5.5",
              "MAX_PARALLEL": "3", "RUNNER": "make"}
     for name in ("goal-pr.md", "goal-production.md"):
         with open(f"{TEMPLATES}/{name}") as f:
             text = f.read().rstrip("\n")
-        filled = re.sub(r"\{\{(\w+)[^}]*\}\}", lambda m: short.get(m.group(1), "x" * 60), text)
-        assert len(filled) <= 4000, (name, len(filled))
         # the spec and the Granted line run long: 100 characters each
-        long_ = re.sub(r"\{\{(\w+)([^}]*)\}\}", lambda m: short.get(m.group(1), "x" * (100 if re.search(r"permission|the spec", m.group(2)) else 60)), text)
+        long_ = re.sub(r"\{\{(\w+)([^}]*)\}\}", lambda m: short.get(m.group(1), "x" * (100 if re.search(r"permission|the spec", m.group(2)) else 80)), text)
         assert len(long_) <= 4000, (name, len(long_))
         assert "(overriding its one-implementer rule)" in text, name  # superpowers:subagent-driven-development runs one at a time without it
 
@@ -881,7 +916,7 @@ def issue_github_test() -> None:
         repo, texts, check, tick = goal_fixture(tmp, tracker={})
         m = texts["master"]
         line = re.search(r"^Issue: [^\n]*$", m, re.M).group(0)
-        said = 'no "Issue: <ID-123> <title>" line'
+        said = 'no "Issue: ABC-12: <title>" line'
         for good_ in ("Issue: #42 Checkout v2", "Issue: #7: Checkout v2", 'Issue: #42 "Checkout v2"'):
             assert said not in check(master=m.replace(line, good_)), good_
         for bad in ("Issue: #42", "Issue: #x Checkout", "Issue: 42 Checkout", "Issue:#42 Checkout"):
@@ -1610,7 +1645,7 @@ def main() -> None:
     land_stack_test()
     for t in (ladder_goal_test, ladder_lands_test, ladder_landed_test, closed_test, runs_test, opus_build_test, issue_test, file_edit_test,
               goal_size_test, goal_warn_test, runner_plumbing_test, closed_markdown_test, test_run_anchor_test, opus_whole_line_test, issue_github_test,
-              template_rules_test):
+              template_rules_test, parse_and_warning_test):
         t()
     print("goal kit ok")
 

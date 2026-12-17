@@ -155,8 +155,8 @@ never links into a branch.
 
 **The tracker**, for a repo whose settings name one (`tracker` in
 `.claude/loopkit.json`, written by `adopt`). A goal tracks one parent issue,
-the master plan's `Issue:` line, with its title (`check-goal.py` fails a
-master plan without it). Issues the run files are sub-issues of a named parent
+the master plan's `Issue:` line, with its title, as `Issue: ABC-12: <title>`
+(`check-goal.py` fails a master plan without it). Issues the run files are sub-issues of a named parent
 (`tracker.parents`, by kind), never top level. A follow-up goes into the plan
 first, and into the tracker only from there. Issues worked this week carry the
 repo's `tracker.week_label`. Work on the repo's own tooling and process (the

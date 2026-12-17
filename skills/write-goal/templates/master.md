@@ -5,7 +5,7 @@ State lives in [{{DATE}}-{{SLUG}}-progress.md]({{DATE}}-{{SLUG}}-progress.md); t
 [{{DATE}}-{{SLUG}}-goal.md]({{DATE}}-{{SLUG}}-goal.md). Baselines below were read at the time above. A fact not read from its
 source is marked `(unconfirmed)`, and a step reads it before anything depends on it.
 
-Issue: {{FILL: the parent issue this goal tracks, with its title}}
+Issue: {{FILL: the parent issue this goal tracks, as ABC-12: <title> (#42: <title> for GitHub Issues)}}
 
 ## Asks
 

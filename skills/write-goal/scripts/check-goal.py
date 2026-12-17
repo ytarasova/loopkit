@@ -46,7 +46,7 @@ Fails (exit 1) on what would break or mislead the run; warns on what a person sh
               unless its line names design, review, diagnosis or orchestration; a ticked step names
               "landed: main|set <name>|plan PR", never above its plan's rung, and a lower one only with a
               "Ruling:" line naming "Plan N step M"; its evidence file passes check-pr.py --closed (Live and Signal
-              reading); with a "tracker" setting, the master plan has an "Issue: <ID-123> <title>" line ("#42" for GitHub Issues)
+              reading); with a "tracker" setting, the master plan has an "Issue: ABC-12: <title>" line ("#42" for GitHub Issues)
   repo        .superpowers/ is git-ignored when it exists; on a branch other than main, no kit file
               (CONSTITUTION.md, .claude/, the lessons file) changes unless the master plan says it touches one
 Settings: .claude/loopkit.json (see the write-goal skill).
@@ -72,6 +72,27 @@ STEP_PREFIX = re.compile(r"^(?:(?:fresh-context|whole-\w+|final|ux|security)\s+)
 NOT_BUILD = re.compile(r"^(?:design|review|diagnose|diagnosis|orchestrate)\b", re.I)
 BUILDS = re.compile(r"^\w+\s+(?:fixes|and|then)\b|(?:[,;]|\band\b|\bthen\b)\s*(?:then\s+)?(?:fix(?!es)|build|implement|port)\w*\b", re.I)
 BIG_MODEL = re.compile(r"\bModel:\s*(?:[a-z]+-)?(opus|fable)\b", re.I)
+
+
+def plan_steps(body: str) -> list[tuple[str, str]]:
+    """The steps of a plan's Steps section as main's planCheck reads them: a line starting `1.`, `1a.` or `- ` opens a step, the
+    lines after it join it, and only a `#` heading or a whole-line bold label without a colon ends the section."""
+    out: list[list[str]] = []
+    inside, cur = False, None
+    for i, ln in enumerate(body.split("\n"), 1):
+        h = re.match(r"^#{1,6}\s+(.*?)\s*#*$", ln) or re.match(r"^\*\*([^:]+?)\*\*\s*$", ln)
+        if h:
+            inside, cur = h.group(1).strip().lower() == "steps", None
+        elif inside:
+            s = re.match(r"^(?:(\d+[a-z]?)\.|-)\s+(.*)$", ln)
+            if s:
+                cur = [s.group(1) or f"on line {i}", s.group(2)]
+                out.append(cur)
+            elif cur:
+                cur[1] += "\n" + ln
+    return [(n, t) for n, t in out]
+
+
 CORE_RULES = {
     "CONSTITUTION.md": "read CONSTITUTION.md and CLAUDE.md",
     "did not write": "each review stage runs in a context that did not write the change",
@@ -260,14 +281,16 @@ def check(goal: str, master: str, prog: str, cfg: dict, evidence: str = "") -> t
                         lands[(n.group(1), m)] = RUNGS[land.group(1)[:3]], land.group(1)
                         if land.group(1) != "main" and not land.group(2):
                             fails.append(f'"{head}" step {m} landing has no reason: a set or a plan PR says why a PR to main cannot hold it')
-                    plain = line.replace("**", "").replace("`", "")
-                    big = BIG_MODEL.search(plain)
-                    title = STEP_PREFIX.sub("", re.split(r"[:.]", plain, 1)[0].strip(), count=1)  # the step's title, its first words
-                    if big and (not NOT_BUILD.match(title) or BUILDS.search(title)):
-                        fails.append(f'"{head}" step {m} is on {big.group(1).lower()} and names no design, review, diagnosis or orchestration: '
-                                     "a step that writes code runs on sonnet, or haiku for mechanical work")
+        for head, body in plans.items():  # C8, read as main's planCheck reads a plan
+            for m, line in plan_steps(body) if ladder and re.match(r"Plan \d+", head) else ():
+                plain = line.replace("**", "").replace("`", "")
+                big = BIG_MODEL.search(plain)
+                title = STEP_PREFIX.sub("", re.split(r"[:.]", plain, maxsplit=1)[0].strip(), count=1)  # the step's title, its first words
+                if big and (not NOT_BUILD.match(title) or BUILDS.search(title)):
+                    fails.append(f'"{head}" step {m} is on {big.group(1).lower()} and names no design, review, diagnosis or orchestration: '
+                                 "a step that writes code runs on sonnet, or haiku for mechanical work")
         if ladder and "tracker" in cfg and not re.search(r"^Issue: (?:[A-Z][A-Z0-9]{1,9}-|#)\d+\b[: \t]+\S", master, re.M):
-            fails.append('master plan has no "Issue: <ID-123> <title>" line: the parent issue this goal tracks, with its title')
+            fails.append('master plan has no "Issue: ABC-12: <title>" line: the parent issue this goal tracks, with its title')
         claims = re.findall(PROVES, "\n".join(plans.values()))
         proven = set(re.findall(r"\bUC\d+\b", "\n".join(claims)))
         for uc in cases:
