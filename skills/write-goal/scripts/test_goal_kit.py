@@ -1092,6 +1092,7 @@ def page_check_test() -> None:
         # an importmap is JSON too
         assert cp("t", "--html", page('<script type="importmap">{"imports": {}}</script>')).stdout == "ok\n"
         assert 'script 1 ("importmap") does not parse' in cp("t", "--html", page('<script type="importmap">{"imports" {}}</script>')).stdout
+        assert cp("t", "--html", page('<script type="application/json" src="data.json"></script>')).stdout == "ok\n"  # external: nothing inline to parse
         # a commented-out broken script is not checked
         assert cp("t", "--html", page("<!-- <script>let x = ;</script>\n<script type=\"application/json\">[1 2]</script> -->")).stdout == "ok\n"
         # a classic script with a syntax error fails under node; without node it is a note on stderr and the page still passes
