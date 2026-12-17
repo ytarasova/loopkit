@@ -44,7 +44,7 @@ loopkit work item (`levels-mod`, session kit-levels-mod, parent loopkit-orchestr
 | 2 Levels and loops (PR #53) | review | 30m |
 | 4 L1 skill and sweep (PR #49) | merges after #53 | 10m |
 | 3 Hooks, shell file-write hook and model log (PR) | building; #53 | 1h 15m |
-| 7 `loopkit heavy` and its guard | CLI merged (#54); 0.15.4 release building; guard after 3 | 45m |
+| 7 `loopkit heavy` and its guard | CLI merged (#54), released 0.15.4 (#57); guard after 3 | 30m |
 | 5 Status line counts | moved to kit-agent-levels (draw.ts) | 0 |
 | 6 Sandbox check, finish | 5 | 1h |
 
@@ -66,6 +66,7 @@ loopkit work item (`levels-mod`, session kit-levels-mod, parent loopkit-orchestr
 | #50 fold the mod into loopkit | 7cacf65 (main, 23:11 UTC) | CI on main at 7cacf65: success 23:11:54 UTC; plugin validate on main: passed. Failure found: an update keeps loopkit 0.15.0 without the mod (sandbox); fixed by PR #51 | read 23:15 UTC: CI green, update gap open until #51 |
 | #51 loopkit 0.15.1 | fef475f (main, 23:39 UTC) | CI on main at fef475f: success. Fresh install from GitHub `ytarasova/loopkit`: loopkit 0.15.1, `hooks/hooks.json` names `../mod/hooks/loopkit.ts`, validate lists the mod's hooks. Update path 0.15.0 to 0.15.1 shown before the merge on a local clone of the same tree | read 23:40 UTC: green, gap closed |
 | #54 `loopkit heavy` (step 7 CLI) | b6bcee9 (main, 00:41 UTC) | CI on main at b6bcee9: success 00:42:56 UTC. Fresh clone of main: `heavy sig true` on a temp lock exits 0 and frees its slot; `heavy status` on the real base lists both slots and the script's queue (3 waiters, in order), read-only | read 00:44 UTC: green; reads the script's live slots and queue |
+| #57 loopkit 0.15.4 | 8d4ef84 (main, 00:51 UTC); tag v0.15.4, release published | CI on main at 8d4ef84: success 00:53:06 UTC. Sandbox install from GitHub (temp CLAUDE_CONFIG_DIR): loopkit 0.15.4, its cache holds `src/heavy.ts` with the queue | read 00:53 UTC: green; an install brings `loopkit heavy` |
 
 ## Log
 
@@ -154,3 +155,6 @@ loopkit work item (`levels-mod`, session kit-levels-mod, parent loopkit-orchestr
 - 2026-12-17 00:47 UTC: parent asks for the release (plugin.json is 0.15.3, so an update does not bring `loopkit
   heavy`): 0.15.4 bump in its own PR (haiku, branch kit/levels-release), then tag v0.15.4 and the GitHub release.
   kit-agent-levels: no collision. Follow-up F-heavy-1 (pid reuse after a reboot) written into design 10.
+- 2026-12-17 00:53 UTC: PR #57 (0.15.4, haiku, 4201c4b) review CLEAN, CI green; merged 8d4ef84 at 00:51 UTC; tag
+  v0.15.4 and release https://github.com/ytarasova/loopkit/releases/tag/v0.15.4. Signal: CI on main green 00:53 UTC; a
+  sandbox install from GitHub gets 0.15.4 with `loopkit heavy`. kit-agent-levels told (it takes 0.15.5); parent told.
