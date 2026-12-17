@@ -3,10 +3,12 @@
     python3 check-pr.py <PR number or URL | evidence file> [--master <master plan>] [--ready] [--closed] [--base <ref>]
 
 A PR body (not a step's evidence file) carries "Risk: R0|R1|R2 because <reason>". R0 or R1 is refused when a changed
-file matches a `risk_r2` glob, or a line of a changed hunk (git diff -W: the @@ header, context and changed lines, so the
-whole enclosing function) matches a `risk_r2_diff` regex; R0 also above 50 changed lines. R0 needs no mutation result and
+file matches a `risk_r2` glob, or a line of a changed hunk (git diff -W: context and changed lines, so the
+whole enclosing function; never the @@ header, and the +/-/space prefix is stripped so `^` anchors work) matches a
+`risk_r2_diff` regex; a change to `.claude/loopkit.json` (the repo's own settings) is R2, built in (skipped for R1 with no lists when the changed names cannot be read); R0 also
+above 50 changed lines. R0 needs no mutation result and
 one Review line; R1 may write "mutation: not-applicable, <why>"; R2's Review names opus or fable. The diff is HEAD against
---base (origin/main) for a body file, or the PR's head against its base, fetched; unreadable, it fails.
+--base (origin/main) for a body file, or the PR's head against its base, fetched; unreadable, it fails (R1 with no lists only skips the settings check).
 
 --ready, on a PR, before it is marked ready or put to anyone for review: it also fails while the PR conflicts with
 its base, or a reviewer's latest review requests changes (an open finding at its head).
@@ -603,8 +605,8 @@ UNQUOTE = {"a": "\a", "b": "\b", "f": "\f", "n": "\n", "r": "\r", "t": "\t", "v"
 
 
 def parse_diff(text: str) -> tuple[dict[str, int], list[tuple[str, str]]]:
-    """({path: changed lines (added plus removed)}, [(path, line)]): every line of every hunk (its @@ header, context
-    and changed lines, the +, - or space dropped), so a change carries the whole function it sits in (git diff -W)."""
+    """({path: changed lines (added plus removed)}, [(path, line)]): every context and changed line of every hunk (never
+    its @@ header; the +, - or space dropped, so `^` anchors work), so a change carries the whole function it sits in (git diff -W)."""
     counts: dict[str, int] = {}
     lines: list[tuple[str, str]] = []
     path, hunk = "", False
@@ -613,21 +615,21 @@ def parse_diff(text: str) -> tuple[dict[str, int], list[tuple[str, str]]]:
         if ln.startswith("diff --git "):  # no renames: both sides name one path, so its length is known
             rest = ln[11:]
             if rest.startswith('"'):  # git quotes a path holding a tab, quote, backslash or newline
-                path = re.sub(r"\\([0-7]{3}|.)", lambda m: UNQUOTE.get(m.group(1)) or chr(int(m.group(1), 8)), rest[3:3 + (len(rest) - 9) // 2])
+                path = re.sub(r"\\([0-7]{3}|.)", lambda m: UNQUOTE.get(m.group(1)) or chr(int(m.group(1), 8)),
+                              rest[3:3 + (len(rest) - 9) // 2])
             else:
                 path = rest[2:2 + (len(rest) - 5) // 2]
             hunk = False
             counts.setdefault(path, 0)
-        elif ln.startswith("@@"):
+        elif ln.startswith("@@"):  # not matched: -W names the function before; the enclosing def is a context line
             hunk = True
-            lines.append((path, ln))
         elif hunk and ln[:1] in ("+", "-", " "):
             counts[path] += ln[0] in "+-"
             lines.append((path, ln[1:]))
     return counts, lines
 
 
-def read_diff(pr: dict | None = None, base: str = "origin/main"):
+def read_diff(pr: dict | None = None, base: str = "origin/main", names_only: bool = False):
     """parse_diff of the change: a PR's head against its base (both fetched here, gh pr diff has no -W), or HEAD
     against `base`. (counts, lines), or an error string when it cannot be read."""
     def git(*a: str) -> subprocess.CompletedProcess:
@@ -652,13 +654,14 @@ def read_diff(pr: dict | None = None, base: str = "origin/main"):
             head = "HEAD"
         rng = ["--end-of-options", f"{base}...{head}"]
         names = git("diff", "--name-only", "-z", "--no-renames", "--ignore-submodules=none", *rng)
-        r = git("diff", "-W", "--text", "--no-textconv", "--ignore-submodules=none", "--no-color", "--no-ext-diff", "--no-renames",
-                "--src-prefix=a/", "--dst-prefix=b/", *rng)
+        r = names if names_only else git(
+            "diff", "-W", "--text", "--no-textconv", "--ignore-submodules=none", "--no-color", "--no-ext-diff", "--no-renames",
+            "--src-prefix=a/", "--dst-prefix=b/", *rng)
     except FileNotFoundError:
         return "git not found"
     if names.returncode or r.returncode:
         return f"git diff {base}...{head} failed: {(names.stderr or r.stderr).strip()[:200]}"
-    counts, lines = parse_diff(r.stdout)
+    counts, lines = parse_diff("" if names_only else r.stdout)
     return {f: counts.get(f, 0) for f in names.stdout.split("\0") if f}, lines
 
 
@@ -669,6 +672,8 @@ def risk_problems(level: str, diff, cfg: dict) -> list[str]:
         return [f"cannot read the diff to check {level}: {diff}"]
     counts, lines = diff
     out = [f'{level} changes {f}, which matches risk_r2 "{g}": it is R2' for f in counts for g in cfg["risk_r2"] if fnmatch.fnmatch(f, g)]
+    # built in: a PR could drop a pattern from its own config and grade itself R1
+    out += [f"{level} changes {f}, the repo's own settings: it is R2" for f in counts if f.lower() == ".claude/loopkit.json"]
     seen = set()
     for f, text in lines:
         for rx in cfg["risk_r2_diff"]:
@@ -736,10 +741,14 @@ def main() -> None:
     owner = step and (owner_rules(open(master).read()) if master else True)
     live = owner_rules(open(master).read(), LIVE) if step and master else True  # a goal's steps finish on its own kit's rules
     ladder = owner_rules(open(master).read(), LADDER) if step and master else True
-    level, risk_fails = ("", []) if step or want_closed else risk_level(body)  # a step's evidence file and a closed step carry no Risk line
-    # The diff is read only when a rule needs it: R0's size, or R1 against the repo's R2 lists. R2 is never loosened by it.
+    # a step's evidence file and a closed step carry no Risk line
+    level, risk_fails = ("", []) if step or want_closed else risk_level(body)
+    # The diff is read when a rule needs it: R0's size, or R1 against the repo's R2 lists. R2 is never loosened by it.
     if level == "R0" or (level == "R1" and (cfg["risk_r2"] or cfg["risk_r2_diff"])):
         risk_fails += risk_problems(level, read_diff(pr if head else None, base), cfg)
+    elif level == "R1":  # no lists: only the changed names, for the built-in settings rule; unreadable, it is skipped
+        names = read_diff(pr if head else None, base, names_only=True)
+        risk_fails += [] if isinstance(names, str) else risk_problems(level, names, cfg)
     lay = layout(cfg)
     if not head and suite_line(body) is not None:
         print("note: the full suite run was not checked: a file has no PR head to hold it to")
