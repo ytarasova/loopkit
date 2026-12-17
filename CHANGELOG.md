@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-The kit has a linter: `ruff check .` runs the bug-finding rules (pyflakes F and syntax errors E9) locally in about 0.2 s and in CI's new `lint` job, ruff pinned to 0.15.20. The six findings it had (two unused imports, three f-strings with no placeholder, one unused variable) are fixed.
+The kit has a linter: `ruff check .` runs the bug-finding rules (pyflakes F and syntax errors E9) locally in about 0.2 s and in CI's new `lint` job, ruff pinned to 0.15.20. The seven findings it had (two unused imports, three f-strings with no placeholder, two unused variables) are fixed.
 
 | Change | Where |
 | --- | --- |

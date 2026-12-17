@@ -683,7 +683,7 @@ class HeavyTest(unittest.TestCase):
         (stub / "ps").write_text('#!/bin/sh\ncase "$*" in *lstart*) exit 0 ;; esac\nexec "$(PATH=/usr/bin:/bin command -v ps)" "$@"\n')
         (stub / "ps").chmod(0o755)
         self.addCleanup(self.kill_leftovers, "sleep 4330")
-        h = self.start("nops", "sleep", "4330", HEAVY_SLOTS="1", HEAVY_MAX_HOLD="2", HEAVY_KILL_GRACE="1", PATH=f"{stub}:{os.environ['PATH']}")
+        self.start("nops", "sleep", "4330", HEAVY_SLOTS="1", HEAVY_MAX_HOLD="2", HEAVY_KILL_GRACE="1", PATH=f"{stub}:{os.environ['PATH']}")
         self.until(lambda: self.owned())
         pid = self.until_pid("sleep 4330")
         time.sleep(4)
