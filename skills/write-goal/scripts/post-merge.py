@@ -21,7 +21,8 @@ import re
 import subprocess
 import sys
 
-import config
+sys.path.append(os.path.dirname(os.path.abspath(__file__)))  # appended, never first: run with -I, a merged json.py beside this file must not replace the stdlib's
+import config  # noqa: E402
 
 MAX_COMMITS = 50
 NAME = r"[a-z0-9-]{1,40}"
@@ -111,7 +112,7 @@ def report(env: dict) -> None:
     url = f"{env['GITHUB_SERVER_URL']}/{repo}/actions/runs/{run}"
     jobs = {j["name"]: j["conclusion"] for j in lines(f"repos/{repo}/actions/runs/{run}/attempts/{env['GITHUB_RUN_ATTEMPT']}/jobs",
                                                       ".jobs[]|{name,conclusion}|tojson")}
-    for pr in json.loads(env["PRS"]):
+    def post(pr: dict) -> None:
         n, sha, state = pr["number"], pr["sha"], pr["state"]
         if state == "run":
             done = jobs.get(f"signal ({n})")
@@ -130,6 +131,15 @@ def report(env: dict) -> None:
             gh("api", f"repos/{repo}/issues/{n}/labels", "-f", f"labels[]={LABEL}")
         elif signal != "fail" and has:
             gh("api", "-X", "DELETE", f"repos/{repo}/issues/{n}/labels/{LABEL}")
+    failed = []
+    for pr in json.loads(env["PRS"]):  # one PR's failed call does not stop the next PR's comment
+        try:
+            post(pr)
+        except SystemExit as e:
+            print(f"PR {pr['number']}: {e}", file=sys.stderr)
+            failed.append(pr["number"])
+    if failed:
+        sys.exit(f"report failed for PR {', '.join(map(str, failed))}")
 
 
 def main() -> None:

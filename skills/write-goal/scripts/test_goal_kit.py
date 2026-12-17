@@ -2477,7 +2477,9 @@ elif p[3:5] == ["issues", "comments"]:  # PATCH issues/comments/<id>
             if str(c["id"]) == p[5]:
                 c["body"] = flags["body"]
 elif p[5:6] == ["comments"]:
-    cs = st["comments"].setdefault(p[4], [])
+    if p[4] in st.get("broken", []):
+        sys.exit("fake gh: HTTP 500")
+    cs =st["comments"].setdefault(p[4], [])
     if method == "GET":
         out(cs)
     else:
@@ -2561,6 +2563,17 @@ def post_merge_test() -> None:
             got = pm("command", bad)
             assert got.returncode == 1 and got.stdout == "" and "no such signal check" in got.stderr and "Traceback" not in got.stderr, (bad, got)
         assert not os.path.exists(f"{tmp}/pwned") and not os.path.exists(f"{tmp}/ran")
+        # a merged json.py beside the scripts must not run as the workflow runs them (python3 -I): the stdlib's wins; without -I it would
+        scripts = f"{tmp}/copy/scripts"
+        shutil.copytree(HERE, scripts, ignore=shutil.ignore_patterns("__pycache__"))
+        with open(f"{scripts}/json.py", "w") as f:
+            f.write(f"open({tmp + '/decoy-ran'!r}, 'w').close()\nraise SystemExit('decoy json')\n")
+        shadowed = lambda *flags: subprocess.run([sys.executable, *flags, f"{scripts}/post-merge.py", "command", "ok-check"], cwd=repo, env=env, capture_output=True, text=True)
+        got = shadowed("-I")
+        assert got.returncode == 0 and got.stdout == "true\n" and not os.path.exists(f"{tmp}/decoy-ran"), got
+        shadowed()
+        assert os.path.exists(f"{tmp}/decoy-ran"), "the decoy is a real shadow without -I, so the check above means something"
+        os.remove(f"{tmp}/decoy-ran")
         # a repo's settings: only a dict of reviewed names with a real command loads
         for cfg in ({"signal_checks": ["x"]}, {"signal_checks": {"Bad": "true"}}, {"signal_checks": {"a" * 41: "true"}}, {"signal_checks": {"a": ""}},
                     {"signal_checks": {"a": "  "}}, {"signal_checks": {"a": 1}}, {"signal_checks": {"": "true"}}):
@@ -2599,6 +2612,14 @@ def post_merge_test() -> None:
         assert [len(mine(n)) for n in (11, 18, 12)] == [1, 1, 1] and len(st["comments"]["11"]) == 2, st["comments"]
         assert "signal: did not finish\n" in mine(11)[0]["body"] and "signal: pass\n" in mine(18)[0]["body"] and st["labels"]["18"] == [], st
         assert "signal: did not finish\n" in report({})["comments"]["18"][0]["body"]  # no job at all
+        # a failed call for one PR does not stop the next PR's comment; the run exits nonzero at the end
+        st = load()
+        st["broken"], st["comments"] = ["11"], {}
+        save(st)
+        got = pm("report", PRS=out["prs"])
+        assert got.returncode == 1 and "PR 11" in got.stderr and "report failed for PR 11" in got.stderr, got.stderr
+        after = load()
+        assert "11" not in after["comments"] and len(after["comments"]["18"]) == 1 and len(after["comments"]["12"]) == 1, after["comments"].keys()
         # at most 50 commits are read: 50 pass, 51 fail loudly with nothing dropped
         for _ in range(42):
             git("commit", "-q", "--allow-empty", "-m", "more")
@@ -2620,12 +2641,16 @@ def post_merge_test() -> None:
     allowed = {"github.sha", "github.event.before", "github.event.repository.default_branch", "github.repository", "github.token", "steps.find.outputs.prs",
                "steps.find.outputs.runs", "steps.find.outputs.any_run", "needs.find.outputs.prs", "needs.find.outputs.runs", "needs.find.outputs.any_run",
                "matrix.pr.number", "matrix.pr.name", "fromJSON(needs.find.outputs.runs)", "needs.find.outputs.any_run == 'true'",
-               "always() && needs.find.result == 'success'"}
+               "always() && needs.find.result == 'success'", "env.KIT"}
     used = {e.strip() for e in re.findall(r"\$\{\{(.*?)\}\}", wf)}
     assert used <= allowed, used - allowed
     assert not re.search(r"^\s*(- )?run:.*\$\{\{", wf, re.M) and "run-name" not in wf
     in_run = re.findall(r"run: \|\n((?:          .*\n)+)", wf)
     assert in_run and not any("${{" in x for x in in_run), in_run
+    # a copy in a repo sets KIT once: no other path to the kit, and every python3 runs isolated (-I)
+    code = [x for x in wf.splitlines() if not x.lstrip().startswith("#")]
+    assert [x.strip() for x in code if "skills/" in x] == ["KIT: skills/write-goal/scripts"], [x for x in code if "skills/" in x]
+    assert len(re.findall(r"python3 -I \"\$KIT/", wf)) == len(re.findall(r"python3 ", "\n".join(code))) == 3 and "sparse-checkout: ${{ env.KIT }}" in wf
 
 
 TESTS += (post_merge_test,)

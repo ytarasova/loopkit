@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+A post-merge workflow: after a push to the default branch it comments `live: <sha>` on each PR the push merged, runs the check the PR's `## Signal` names (`Signal check: <name>`), and comments `signal: pass`, `fail`, `did not finish` or `not run, <why>`, with a link to the run. A failed signal also labels the PR `signal-failed`.
+
+| Change | Where |
+| --- | --- |
+| `post-merge.yml`: three jobs (`find`, `signal`, `report`), `permissions: {}` at the top, the check run with a read-only token and no secrets, every python3 run with `-I`. `KIT` is the one path to set. | `.github/workflows/post-merge.yml` |
+| The logic (`find`, `command`, `report`), testable. | `skills/write-goal/scripts/post-merge.py` |
+| `signal_checks` setting, `{"<name>": "<command>"}`, default none; a bad name or a blank command is refused. | `skills/write-goal/scripts/config.py` |
+| The adopt step for the workflow (8a) and the `signal_checks` knob. | `skills/adopt/SKILL.md` |
+
+### Upgrading from 0.14.45
+
+Nothing to change unless you want the workflow. To take it: copy `.github/workflows/post-merge.yml`, set `KIT` to your copy of the write-goal scripts, copy `post-merge.py` and `config.py` there, list the read-only checks in `signal_checks`, add `.claude/loopkit.json`, `.github/workflows/*`, `post-merge.py` and `config.py` to `risk_r2`, and create the label `signal-failed` (adopt, step 8a). A repo with its own copy of the kit copies `post-merge.py`, `config.py` and `test_goal_kit.py`.
+
 ## 0.14.45
 
 A goal's independent chunks are built in parallel: 3 to 6 builder lanes, one PR per chunk, never stacked, fed from a ranked queue.

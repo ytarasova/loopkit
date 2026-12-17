@@ -1,7 +1,8 @@
 # After a push to main: for each PR the push merged, comment `live: <sha>`, run the signal check its body names, and comment the
 # result (`signal: pass`, `fail`, `did not finish` or `not run, <why>`). A failed signal also labels the PR `signal-failed`.
 # The logic is skills/write-goal/scripts/post-merge.py. A body only names a check; the command is in .claude/loopkit.json
-# (signal_checks) on main. This version is for a repo with no separate deploy: on main is live. Adopt it with skills/adopt, step 8.
+# (signal_checks) on main. This version is for a repo with no separate deploy: on main is live. Adopt it with skills/adopt, step 8a. KIT is the one path to set: every
+# use of the kit's scripts below reads it. Every python3 runs with -I, so no merged file beside the script can shadow the standard library.
 # No text from a PR is ever put in an expression of a run step or a run name.
 name: post-merge
 
@@ -37,7 +38,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - id: find
-        run: python3 "$KIT/post-merge.py" find >> "$GITHUB_OUTPUT"
+        run: python3 -I "$KIT/post-merge.py" find >> "$GITHUB_OUTPUT"
         env:
           BEFORE: ${{ github.event.before }}
           AFTER: ${{ github.sha }}
@@ -65,7 +66,7 @@ jobs:
           persist-credentials: false
       # The name is looked up again in signal_checks; the command reaches bash through the environment, never through an expression.
       - run: |
-          CMD=$(python3 "$KIT/post-merge.py" command "$NAME") || exit 1
+          CMD=$(python3 -I "$KIT/post-merge.py" command "$NAME") || exit 1
           bash -c "$CMD"
         env:
           NAME: ${{ matrix.pr.name }}
@@ -85,9 +86,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           ref: ${{ github.sha }}
-          sparse-checkout: skills/write-goal/scripts
+          sparse-checkout: ${{ env.KIT }}
           persist-credentials: false
-      - run: python3 "$KIT/post-merge.py" report
+      - run: python3 -I "$KIT/post-merge.py" report
         env:
           PRS: ${{ needs.find.outputs.prs }}
           GH_REPO: ${{ github.repository }}
