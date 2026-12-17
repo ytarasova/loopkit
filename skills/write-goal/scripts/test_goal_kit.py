@@ -19,6 +19,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TEMPLATES = os.path.join(os.path.dirname(HERE), "templates")
@@ -1273,6 +1274,15 @@ def send_to_test() -> None:
             assert got == pane, (ade, got)
         fake("ade", None)  # no ade at all
         assert report() == pane
+        # a program that leaves its group and holds its stdout open (8 s): the report waits 2 s, not for it, and does not crash
+        daemon = f'exec {sys.executable} -c "import os,time\nif os.fork(): os._exit(0)\nos.setsid(); time.sleep(8)"'
+        for who in ("ade", "tmux"):
+            fake("ade", daemon if who == "ade" else "exit 1"), fake("tmux", daemon if who == "tmux" else tmux_ok)
+            t0 = time.time()
+            got = report()
+            assert got == (pane if who == "ade" else bare) and time.time() - t0 < 6, (who, got, time.time() - t0)
+        fake("ade", "exit 1"), fake("tmux", "echo %7")
+        assert report("a:b") == "send to: a:b: find its row in ListAgents"  # ":" is tmux's separator: no tmux lookup
         fake("ade", ade_ok)
         for tmux in ("exit 1", "echo pane7", "echo %", "printf '%%7\\n%%8\\n'", "echo %7; exit 1", "sleep 30", "printf '\\377\\n'"):
             fake("ade", "exit 1"), fake("tmux", tmux)

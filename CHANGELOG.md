@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+The owner's ask: a goal's report reaches its parent with one native message, with or without ade.
+
+- `progress.py <slug> report` ends with one line, `send to: <address>`, read from the parent named in the master plan
+  header (nothing is stored). The address is `ade addr <parent>` (the session's native name, as printed) when ade has it;
+  else the parent's tmux pane id, `<parent> (pane %N): find its row in ListAgents`; else `<parent>: find its row in
+  ListAgents`. Each lookup runs without a shell, takes the name as one argument, stops at 2 s and is used only when it
+  exits 0 with one short printable line of its form; anything else falls to the next step, and a failed lookup never
+  changes the exit code. An L0, or a goal with no parent line, gets no address line.
+- The orchestrate and write-goal skills: a report is the progress line, then SendMessage to that address; a message held
+  for its user's approval is not delivered, so wait for the reply.
+
+### Upgrading
+
+Run `claude plugin marketplace update loopkit && claude plugin update loopkit@loopkit`, then `/reload-plugins`. Nothing to
+configure; an ade without `addr` still works (the pane id is used).
+
 ## 0.14.41
 
 The owner's ask: the level guards work in the sessions already running, not only in ones ade starts from now on.

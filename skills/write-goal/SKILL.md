@@ -150,8 +150,7 @@ first three, and a progress file with no tracking link:
   `report <blocker|decision|finish|live|signal> [<n>] "<text>"` adds one stamped
   line to the progress file's `## Reports` (`finish`, `live` and `signal` name the
   merge `<n>`; `live` and `signal` take `--none "<reason>"` for text); the same
-  report is also sent to the parent with the host's message. `progress.py` ends with `send to: <address>`: SendMessage there. A
-  message held for its user's approval is not delivered, so wait for the reply rather than assume it arrived.
+  report is also sent to the parent with the host's message.
 - `scripts/page.py <slug>` writes the goal's page, static HTML with no script, to
   `<plans_dir>/<date>-<slug>-page.html` (`--out <file>` elsewhere): its Level,
   Parent, `As of` the Now stamp, Now, Waiting on, In flight, What is left, Steps
@@ -162,6 +161,9 @@ first three, and a progress file with no tracking link:
   per failure: the page must render (its marks, JSON and scripts parse) and be
   as current as the progress file's Now. `progress.py` runs it after a stamp when
   the page file exists.
+- `progress.py <slug> report` ends with `send to: <address>`: SendMessage there. A bare `<name>` or `<name> (pane %N)`
+  with "find its row in ListAgents" means find that row in ListAgents (match the pane id) and send to its address. A message
+  held for its user's approval is not delivered, so wait for the reply rather than assume it arrived.
 - Every In flight line and every "What is left" row (the steps after the last
   task too: reviews, lanes, PRs, the report) ends with its time left.
 - The tracking page is republished at every push of the progress file. The

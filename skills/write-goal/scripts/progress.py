@@ -121,6 +121,12 @@ def stamp(text: str, verb: str, words: str, cfg: dict, at: str) -> str:
     sys.exit(__doc__)
 
 
+# Fixed, not settings: a report must never wait on its own address (2 s covers ade's own limit), and a native name that
+# is longer than 80 characters is not one; a setting would only let a repo make the report slower or accept garbage.
+LOOKUP_SECONDS = 2
+NAME_MAX = 80
+
+
 def lookup(cmd: list[str], form: str) -> str:
     """The one-line stdout of `cmd` when it exits 0 within 2 s and the line matches `form`, else "". Never raises."""
     try:  # its own session, so a hang is killed with whatever it started
@@ -129,10 +135,15 @@ def lookup(cmd: list[str], form: str) -> str:
     except OSError:  # no such program
         return ""
     try:
-        out = p.communicate(timeout=2)[0]
-    except subprocess.TimeoutExpired:
-        os.killpg(p.pid, 9)
-        p.communicate()
+        out = p.communicate(timeout=LOOKUP_SECONDS)[0]
+    except subprocess.TimeoutExpired:  # no second communicate(): a child that left the group still holds the pipe open
+        try:
+            os.killpg(p.pid, 9)
+        except OSError:
+            pass
+        p.kill()
+        p.wait()
+        p.stdout.close()
         return ""
     except ValueError:  # not text
         return ""
@@ -144,10 +155,11 @@ def send_to(parent: str) -> str:
     """The `send to:` line for a report: ade's address for the parent, else its tmux pane id, else its name alone."""
     if parent.startswith("-"):  # a name must not read as a flag
         return f"send to: {parent}: find its row in ListAgents"
-    name = lookup(["ade", "addr", parent], r"\S(?:.{0,78}\S)?")  # an older ade prints its usage and exits 2: no address
+    name = lookup(["ade", "addr", parent], rf"\S(?:.{{0,{NAME_MAX - 2}}}\S)?")  # an older ade prints its usage and exits 2
     if name:
         return f"send to: {name}"
-    pane = lookup(["tmux", "-L", "ade", "display", "-t", f"={parent}:", "-p", "#{pane_id}"], r"%\d+")
+    # tmux reads ":" in a target as a separator, so such a name is not looked up
+    pane = "" if ":" in parent else lookup(["tmux", "-L", "ade", "display", "-t", f"={parent}:", "-p", "#{pane_id}"], r"%\d+")
     return f"send to: {parent}" + (f" (pane {pane})" if pane else "") + ": find its row in ListAgents"
 
 
