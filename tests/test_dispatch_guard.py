@@ -14,7 +14,7 @@ import unittest
 
 GUARD = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hooks", "dispatch_guard.py")
 HOME = tempfile.mkdtemp()
-GITENV = {**{k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "LOOPKIT_", "CLAUDE_CODE_SUBAGENT"))}, "HOME": HOME,
+GITENV = {**{k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "LOOPKIT_", "TMUX", "ADE_", "CLAUDE_CODE_SUBAGENT"))}, "HOME": HOME,
           "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1"}
 L3 = {"LOOPKIT_LEVEL": "L3", "LOOPKIT_SESSION": "x"}
 DENY = "name the model: model: \"sonnet\" for a build, \"opus\" for review, design or diagnosis"

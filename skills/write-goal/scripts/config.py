@@ -7,7 +7,7 @@ import re
 import subprocess
 import sys
 
-KIT = "0.14.40"  # this kit's version; new-goal.py writes it into each master plan, and check-goal holds the goal to it
+KIT = "0.14.42"  # this kit's version; new-goal.py writes it into each master plan, and check-goal holds the goal to it
 
 
 def session_name(s: str) -> bool:
@@ -105,6 +105,23 @@ def load() -> dict:
               and all(isinstance(tr.get(k, ""), str) for k in ("week_label", "handoff", "maintenance_track", "maintenance_parent")))
         if not ok:
             bad.append('tracker must be {"parents": {"<kind>": "<issue id>"}, "week_label": "<label>", "handoff": "<how a tracker write is made>", "maintenance_track": "<track>", "maintenance_parent": "<parent issue>"}')
+    pb = cfg.get("pr_body", {})  # optional: another PR-body shape, named in check-pr.py's PR_BODY
+    kinds = {"verification": str, "review": str, "own_review": str, "signal_bold": bool, "docs_line": bool, "notes_h3": bool,
+             "ui_optout": bool, "quiet": list, "review_lines": dict}
+
+    def rx(x) -> bool:  # a non-empty regex
+        try:
+            return isinstance(x, str) and bool(x.strip()) and bool(re.compile(x))
+        except re.error:
+            return False
+    ok = isinstance(pb, dict) and not set(pb) - set(kinds) and all(isinstance(v, kinds[k]) for k, v in pb.items())
+    if ok:  # headings and regexes, when given, are non-empty; a heading is one line
+        ok = all(pb[k].strip() and "\n" not in pb[k] for k in ("verification", "review") if k in pb) and rx(pb.get("own_review", "x")) \
+            and all(rx(x) for x in pb.get("quiet", [])) \
+            and all(isinstance(k, str) and k.strip() and rx(v) for k, v in pb.get("review_lines", {}).items()) and pb.get("review_lines", {"x": 1}) != {}
+    if not ok:
+        bad.append('pr_body must be {"verification": "<heading>", "review": "<heading>", "review_lines": {"<what>": "<regex>"}, '
+                   '"own_review": "<regex>", "quiet": ["<regex>"], "signal_bold"|"docs_line"|"notes_h3"|"ui_optout": true|false}')
     if not isinstance(cfg["goal_rules"], dict):
         bad.append('goal_rules must be {"text": "rule"}')
     try:
