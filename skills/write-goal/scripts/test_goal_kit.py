@@ -38,9 +38,11 @@ def fill(m: re.Match) -> str:
         return "Opus 5.5"
     if "parent issue" in hint:
         return "ABC-57: Parent issue"
+    if "R0, R1 or R2" in hint:
+        return "R1"
     if "1h or less" in hint:
         return "1h"
-    if "haiku, sonnet or opus" in hint:
+    if "haiku, sonnet, opus or fable" in hint:
         return "sonnet, a specified function"
     if "gates that must hold" in hint:
         return "G1"
@@ -848,17 +850,17 @@ def ladder_lands_test() -> None:
 
 
 def ladder_landed_test() -> None:
-    """C3: a ticked step names the rung it landed on; it never lands higher than planned, and lower only by a ruling."""
+    """C3: a ticked step names the landing it used; it never lands higher than planned, and lower only by a ruling."""
     with tempfile.TemporaryDirectory() as tmp:
         repo, texts, check, tick = goal_fixture(tmp)
         m = texts["master"]
         ruled = lambda text, landed, master: tick(landed, master=master, ruling=text)
         assert tick("main").strip().endswith("ok"), tick("main")
-        assert "names no landed rung" in tick(""), tick("")
+        assert "names no landing" in tick(""), tick("")
         for bad in ("elsewhere", "set", "stack"):
-            assert "names no landed rung" in tick(bad), bad
+            assert "names no landing" in tick(bad), bad
         for good_ in ("main", "set shared-schema", "plan PR"):
-            assert "names no landed rung" not in tick(good_), good_
+            assert "names no landing" not in tick(good_), good_
         planned_set = m.replace("Lands: main.", "Lands: set s1: one migration.")
         up = tick("main", master=planned_set)
         assert "up the ladder" in up and "Plan 1 step 1" in up, up
@@ -887,7 +889,7 @@ def sized(tmp: str, ests: list[str], kit: str = "0.14.6", ready: tuple = (), shi
     `twice` copies the plan as Plan 2."""
     repo, texts, check, tick = goal_fixture(tmp)
     base = f"{repo}/docs/plans/2026-01-01-t"
-    step = "1. filled Proves UC1. Model: sonnet, a specified function. Estimate: 1h. Lands: main."
+    step = "1. filled Proves UC1. Model: sonnet, a specified function. Estimate: 1h. Risk: R1 because filled. Lands: main."
     master = re.sub(r"Kit: [\d.]+\.", f"Kit: {kit}.", texts["master"], count=1)
     assert step in master, master
     master = master.replace(step, "\n".join(
@@ -921,6 +923,32 @@ def lands_1a_test() -> None:
         assert "has no landing" not in check(master=kit(gated, " Lands: main."))
         assert "step 1a has no landing" not in check(master=kit(".".join(map(str, cpr.CLOSE)), ""))  # the kit before it
         assert check(master=kit("0.14.22", "")) == check(master=kit("0.14.22", " Lands: main.")), "an older kit's output is unchanged"
+
+
+def risk_test() -> None:
+    """From the risk kit, each open step carries `Risk: R0|R1|R2 because <reason>`; a ticked step and an older kit are not held to it."""
+    cpr = importlib.import_module("check-pr")
+    gated = ".".join(map(str, cpr.RISK_STEPS))
+    older = "0.14.28"
+    assert tuple(map(int, older.split("."))) < cpr.RISK_STEPS, "the older-kit fixture must sit below the gate"
+    with tempfile.TemporaryDirectory() as tmp:
+        repo, texts, check, tick = goal_fixture(tmp)
+        m = texts["master"]
+        step = "Estimate: 1h. Risk: R1 because filled. Lands: main."
+        assert step in m, m
+        kit = lambda v, risk: re.sub(r"Kit: [\d.]+\.", f"Kit: {v}.", m.replace(step, f"Estimate: 1h.{risk} Lands: main.", 1), count=1)
+        assert '"Plan 1:' in check(master=kit(gated, "")) and "step 1 has no risk" in check(master=kit(gated, ""))
+        assert 'has risk level "R3"' in check(master=kit(gated, " Risk: R3 because x."))
+        assert "step 1 has no reason for R1" in check(master=kit(gated, " Risk: R1."))
+        assert "Risk" not in check(master=kit(gated, " Risk: R1 because a small change to one helper."))
+        assert "Risk" not in check(master=kit(gated, " Risk: R0 because docs only."))
+        assert "no reason for R1" in check(master=kit(gated, " Risk: R1 because Lands: main."))  # the next field is not a reason
+        assert "no reason for R1" in check(master=kit(gated, " Risk: R1 because\n   a reason on the next line."))
+        assert "Risk" not in check(master=kit(gated, " **Risk:** R1 because x."))
+        assert "Risk" not in check(master=kit(gated, " Risk: `R1` because x."))
+        assert "no risk" not in check(master=kit(older, "")) and check(master=kit(older, "")) == check(master=kit(older, " Risk: R3."))
+        done = texts["progress"].replace("- [ ] Plan 1 step 1: filled", "- [X] Plan 1 step 1: filled, landed: main (x.md)")
+        assert "step 1 has no risk" not in check(master=kit(gated, ""), progress=done), "a ticked step is not checked"
 
 
 def step_model_1a_test() -> None:
@@ -1921,12 +1949,63 @@ def template_rules_test() -> None:
     for name in ("goal-pr.md", "goal-production.md"):
         with open(f"{TEMPLATES}/{name}") as f:
             text = f.read()
-        for rule in ("as a ruling under Waiting on (§VIII.4)", "never redo a ticked step", "in its own worktree, never main or a plan branch"):
+        for rule in ("as a ruling under Waiting on ({{CLAUSE:people_data}})","never redo a ticked step", "in its own worktree, never main or a plan branch"):
             assert rule in text, (name, rule)
     with open(f"{TEMPLATES}/goal-production.md") as f:
         assert "reads true, before against after, from every source named" in f.read()  # the 0.14.4 wording
     with open(f"{TEMPLATES}/goal-pr.md") as f, open(f"{HERE}/../SKILL.md") as s:
         assert "write-goal, The tracker" in f.read() and "**The tracker**" in s.read()  # the goal points; SKILL.md holds the rule
+
+
+def clause_map_test() -> None:
+    """The `clauses` setting: a repo's own clause numbers reach the goal new-goal.py writes and the words check-goal.py
+    requires; without it nothing changes; a malformed map is refused."""
+    mapped = {"people_data": "§IX.4", "owner_correction": "§VII.10"}
+    with tempfile.TemporaryDirectory() as repo:
+        subprocess.run(["git", "init", "-q", repo], check=True)
+        os.makedirs(f"{repo}/.claude/loopkit")
+
+        def setting(cfg: dict) -> None:
+            with open(f"{repo}/.claude/loopkit.json", "w") as f:
+                json.dump({"runner": "make", **cfg}, f)
+
+        with open(f"{TEMPLATES}/goal-pr.md") as f:
+            adopted = re.sub(r"\{\{PROJECT:[^}]*\}\}", "`make test`", f.read())
+        with open(f"{repo}/.claude/loopkit/goal.md", "w") as f:
+            f.write(adopted)
+
+        def made(cfg: dict, slug: str) -> dict:
+            setting(cfg)
+            assert run("new-goal.py", "--slug", slug, "--title", "T", "--date", "2026-01-01", "--parent", "lead", cwd=repo).returncode == 0
+            out = {}
+            for kind in ("goal", "master", "progress"):
+                with open(f"{repo}/docs/plans/2026-01-01-{slug}-{kind}.md") as f:
+                    out[kind] = re.sub(r"\{\{FILL:([^}]*)\}\}", fill, f.read())
+            return out
+
+        def check(slug: str, texts: dict) -> str:
+            for kind, body in texts.items():
+                with open(f"{repo}/docs/plans/2026-01-01-{slug}-{kind}.md", "w") as f:
+                    f.write(body)
+            return run("check-goal.py", slug, cwd=repo).stdout
+
+        # the map: the goal cites the mapped clause, not the default, and the checker requires the mapped one
+        m = made({"clauses": mapped}, "m")
+        assert "(§IX.4)" in m["goal"] and "§VIII.4" not in m["goal"] and "{{CLAUSE" not in m["goal"], m["goal"]
+        assert "§VII.10" in m["progress"] and "§VI.10" not in m["progress"] and "§II.4 to §II.9" in m["goal"]  # a partial map keeps the rest
+        assert check("m", m).strip().endswith("ok"), check("m", m)
+        assert "is asked, not ruled" in check("m", {**m, "goal": m["goal"].replace("§IX.4", "§VIII.4")})  # the default number is no longer the rule
+        # no setting: today's numbers, written and required
+        d = made({}, "d")
+        assert "(§VIII.4)" in d["goal"] and "§VI.10" in d["progress"] and "{{CLAUSE" not in d["goal"] + d["progress"]
+        assert check("d", d).strip().endswith("ok"), check("d", d)
+        assert "is asked, not ruled" in check("d", {**d, "goal": d["goal"].replace("§VIII.4", "§IX.4")})
+        # a malformed map is refused, named
+        for bad in ("§IX.4", None, ["§IX.4"], {"people_data": 9}, {"people_data": "IX.4"}, {"people_data": "§"}, {"people_data": "§x"},
+                    {"people_data": "§IX."}, {"no_such_rule": "§IX.4"}):
+            setting({"clauses": bad})
+            r = run("check-goal.py", "d", cwd=repo)
+            assert r.returncode == 1 and "clauses must be" in r.stderr and "Traceback" not in r.stderr, (bad, r.stderr)
 
 
 def parse_and_warning_test() -> None:
@@ -1975,7 +2054,7 @@ def goal_size_test() -> None:
         with open(f"{TEMPLATES}/{name}") as f:
             text = f.read().rstrip("\n")
         # the spec and the Granted line run long: 100 characters each
-        long_ = re.sub(r"\{\{(\w+)([^}]*)\}\}", lambda m: short.get(m.group(1), "x" * (100 if re.search(r"permission|the spec", m.group(2)) else 80)), text)
+        long_ = re.sub(r"\{\{(\w+)([^}]*)\}\}", lambda m: importlib.import_module("config").CLAUSES[m.group(2)[1:]] if m.group(1) == "CLAUSE" else short.get(m.group(1), "x" * (100 if re.search(r"permission|the spec", m.group(2)) else 80)), text)
         assert len(long_) <= 4000, (name, len(long_))
         assert "(overriding its one-implementer rule)" in text, name  # superpowers:subagent-driven-development runs one at a time without it
 
@@ -2010,6 +2089,38 @@ def runner_plumbing_test() -> None:
     for c in ("cd api && pytest tests/test_login.py", "pytest -q 2>&1 | tail -3", "make test | tee out"):
         only = GOOD.replace("$ curl -s /export\n200 a,b", f"$ {c}\n3 passed")
         assert any("only by test-runner output" in x for x in cpr.problems(only, [], {}, ["tests", "lint"], {"UC1": "service"})), c
+
+
+def test_commands_setting_test() -> None:
+    """`test_commands` adds a repo's own test runners to the built-in ones; empty by default, and a chain with a live program stays live."""
+    def shown(cmd: str) -> str:
+        return GOOD.replace("$ curl -s /export\n200 a,b", f"$ {cmd}\n3 passed")
+    with tempfile.TemporaryDirectory() as tmp:
+        subprocess.run(["git", "init", "-q", tmp], check=True)
+        os.makedirs(f"{tmp}/.claude")
+
+        def check(cmd: str, **settings) -> str:
+            with open(f"{tmp}/.claude/loopkit.json", "w") as f:
+                json.dump({"assurance": ["tests", "lint"], **settings}, f)
+            with open(f"{tmp}/body.md", "w") as f:
+                f.write(shown(cmd))
+            r = run("check-pr.py", "body.md", cwd=tmp)
+            return r.stdout + r.stderr
+        extra = {"test_commands": ["make test-db", "make scenarios"]}
+        assert "only by test-runner output" not in check("make test-db"), "off by default"
+        for cmd in ("make test-db", "make scenarios", "cd api && make test-db", "make test-db | tee out.log"):
+            assert "UC1 is proven only by test-runner output" in check(cmd, **extra), cmd
+        assert "only by test-runner output" in check("pytest -q", **extra)  # the built-ins stay
+        assert "only by test-runner output" not in check("make test-db && curl -s /export", **extra)  # C5: a live program in the chain
+        assert "only by test-runner output" not in check("make seed", **extra)
+        bounded = {"test_commands": ["make test-db\\b"]}  # a pattern matches anywhere: bound it to leave make test-dbx out
+        assert "UC1 is proven only by test-runner output" in check("make test-db", **bounded)
+        assert "only by test-runner output" not in check("make test-dbx", **bounded)
+        for cfg, want in (({"test_commands": "make x"}, "test_commands must be a list"), ({"test_commands": ["ok", 1]}, "test_commands must be a list"),
+                          ({"test_commands": ["ok", "("]}, "test_commands has '(', which is not a regex")):
+            out = check("make test-db", **cfg)
+            assert want in out and "Traceback" not in out, (cfg, out)
+        assert check("make test-db", test_commands=["ok", 1]).count("test_commands") == 1  # reported once
 
 
 def closed_markdown_test() -> None:
@@ -2832,8 +2943,8 @@ def main() -> None:
     assurance_carry_test()
     land_stack_test()
     for t in (risk_pr_test, copy_without_plugin_test, cli_test, git_facts_test, git_fact_reset_test, ladder_goal_test,ladder_lands_test, ladder_landed_test, closed_test, runs_test, opus_build_test, issue_test, file_edit_test,
-              goal_size_test, goal_warn_test, runner_plumbing_test, closed_markdown_test, test_run_anchor_test, opus_whole_line_test, issue_github_test,
-              template_rules_test, parse_and_warning_test, estimates_test, plan_total_test, shipping_test, gate_test, levels_test, new_goal_levels_test, reports_test, close_test, plan_eta_test, lands_1a_test, step_model_1a_test, step_block_1a_test, page_test, page_check_test, person_words_test):
+              goal_size_test, goal_warn_test, runner_plumbing_test, test_commands_setting_test, closed_markdown_test, test_run_anchor_test, opus_whole_line_test, issue_github_test,
+              template_rules_test, clause_map_test, parse_and_warning_test, estimates_test, plan_total_test, shipping_test, gate_test, levels_test, new_goal_levels_test, reports_test, close_test, plan_eta_test, lands_1a_test, risk_test, step_model_1a_test, step_block_1a_test, page_test, page_check_test, person_words_test):
         t()
     print("goal kit ok")
 
