@@ -2,7 +2,36 @@
 
 Tracking: https://claude.ai/artifact/BBVuFsrT3Lc7uUTmbotEu3 (slug 5272a299-b6d3-4866-82e2-b4c78bf12bb6)
 
-**Now (2026-12-17 07:00 UTC):** two releases shipped since 0.14.7, both with their signals read as Success; three pieces are in flight.
+**Now (2026-12-17 08:10 UTC), before the ~04:30 EST restart.** Every branch is pushed, and no job of mine is running.
+
+Shipped since the entry below, each with its signal read as Success:
+- **loopkit 0.14.13, the privacy gate keeps hashes:** PR #71, merge `eb6b63d0bf15c8394a288162794d9ac27ce027c3`, tag `v0.14.13`.
+  - **Change:** named words are now SHA-256 hashes with labels, and glued words are still refused.
+  - **Mutants:** 12 of 14 killed; the 2 survivors are equivalent code.
+  - **Signal:** both halves. #70's privacy job ran main's hashed checker.
+- **loopkit 0.14.14, neutral example ids:** PR #70, merge `bdffbc5c9773f84a2c6a12127329d6cbe4f65c14`, tag `v0.14.14`. No internal issue id is left in the tree.
+- kit-levels-mod took 0.14.11 (#66, carrying the fix to P1's CHANGELOG test) and 0.14.12 (#59). The next free number is 0.14.15.
+
+Resume after the restart, in this order:
+1. **The commit-email check** (asked by the parent): the privacy gate also checks each PR commit's author and committer email (`git log base..head --format='%ae %ce'`). It fails on anything but the GitHub noreply form `<id>+<user>@users.noreply.github.com`, `noreply@github.com` or the `example.invalid` test domain. Test first, its own release. Build on sonnet in a new worktree off main.
+2. **P2 (report lines), `kit/levels-2` at `e8001e6`:** merged with 0.14.12; skill lines in; the privacy checks pass.
+   - **Before merging:** merge main (0.14.14), get one fresh review, write the PR body and bump.
+   - **Review must check:** `progress.py`'s docstring still says `blocker` and `decision` may carry a number, while the code refuses one on `blocker`. Fix whichever is wrong.
+   - **Local suite:** it never finished at load ~40, so CI's `kit-tests` is the run on the head.
+   - **HOLD the merge method:** its pushed commits carry the work email, so a `--merge` would put them on main. I proposed `--squash` to the parent; wait for its answer.
+3. **P3 (the close check):** build it on sonnet.
+4. **Pages:** page.py, then the roll-up, then check-page.py.
+
+Follow-ups:
+- **F9:** delete the gate's letters-only prefix and dash-run code; they are equivalent to the substring scan.
+
+Rules added:
+- The repo's local git email is the GitHub noreply address; never override it.
+- Before each push, `git log origin/main..HEAD --format=%ae%n%ce | sort -u` shows only the noreply address (or `fixture@example.invalid`). Amend an unpushed commit, never a pushed one.
+- The manual pre-push grep is retired: the CI gate catches leaks.
+- Local suite runs time out at this load; give a builder the privacy tests plus CI instead of waiting.
+
+**Then (2026-12-17 07:00 UTC):** two releases shipped since 0.14.7, both with their signals read as Success; three pieces are in flight.
 
 Shipped:
 - **loopkit 0.14.9, the CI privacy gate:** PR #67, merge `67307accf6ede28018b55341844d927d94eaa8b2`, tag `v0.14.9` Latest.
