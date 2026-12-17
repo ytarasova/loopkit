@@ -199,8 +199,7 @@ TARGET = re.compile(r'[2-9]|[1-9][0-9]+|\$!|\$[A-Za-z_]\w*|\$\{[A-Za-z_]\w*\}|%(
 def bad_target(args):
     """Whether `kill args` has a target that is not a pid: after its one signal option (`-9`, `-TERM`, `-s TERM`) and
     an optional `--`, every word must be a number from 2, `$!`, `$name`, `${name}`, `%N`, or a double-quoted `"$name"`.
-    A `$( )` is masked, and the words are read twice (see kills), with their quotes and without: `0`, `-1`, `-1234`,
-    ` -1`, `'1'`, `$(...)` are refused. `kill -l` (as the first argument only) just lists signal names."""
+    A `$( )` is masked: `0`, `-1`, `-1234`, ` -1`, `$(...)` are refused. `kill -l` (as the first argument only) just lists signal names."""
     if args[:1] in (["-l"], ["-L"]):
         return False
     if args[:1] in (["-s"], ["-n"]):
@@ -220,20 +219,19 @@ def kills(cmd, cwd):
     if any(base(w[0]) == "xargs" and any(base(a) == "kill" for a in w[1:]) for w, _ in walk(cmd, cwd, True)):
         return TARGET_TEXT
     text, bodies = extract(prep(cmd))
-    for posix in (False, True):  # with quotes kept, a quoted target shows; with them gone, `\kill` and `k"ill"` are `kill`
-        try:                     # (and a `\"` the one reader misses is read by the other): either refusing refuses
-            cmds = entries(text, posix=posix)
+    try:  # the parser reads `\kill` and `k"ill"` as `kill`; text it cannot parse is read by the word splitter
+        cmds = entries(text)
+    except ValueError:
+        cmds = loose(text)
+    for w in cmds:
+        try:
+            w = strip(w, True) if w not in ("(", ")") else None
+            while w and w[0] == "builtin":
+                w = strip(w[1:], True)
         except ValueError:
-            cmds = loose(text)
-        for w in cmds:
-            try:
-                w = strip(w, True) if w not in ("(", ")") else None
-                while w and w[0] == "builtin":
-                    w = strip(w[1:], True)
-            except ValueError:
-                continue
-            if w and base(w[0]) == "kill" and bad_target(w[1:]):
-                return TARGET_TEXT
+            continue
+        if w and base(w[0]) == "kill" and bad_target(w[1:]):
+            return TARGET_TEXT
     return next(filter(None, [kills(s, cwd) for s in shell_strings(text)] + [kills(b, cwd) for b in bodies]), None)
 
 

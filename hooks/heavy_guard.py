@@ -128,11 +128,10 @@ def unquoted(text):
     return "".join(out)
 
 
-def entries(text, posix=True):
+def entries(text):
     """text as a list of simple commands (word lists), with "(" and ")" between them; raises ValueError when it does
-    not parse. A redirection is dropped with its target and its file-descriptor digit (`2>&1`). With posix=False the
-    words keep their quotes."""
-    lex = shlex.shlex(text, posix=posix, punctuation_chars=PUNCT)
+    not parse. A redirection is dropped with its target and its file-descriptor digit (`2>&1`)."""
+    lex = shlex.shlex(text, posix=True, punctuation_chars=PUNCT)
     lex.whitespace, lex.whitespace_split, lex.commenters = " \t\r", True, ""
     out, cur, skip = [], [], False
     for tok in lex:
