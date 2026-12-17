@@ -25,9 +25,13 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from level import GIT_SECONDS, level  # noqa: E402
 
 TOOLS = ("Edit", "Write", "MultiEdit", "NotebookEdit")
+BUILDERS = {
+    "sonnet": "a sonnet subagent (haiku when mechanical)",
+    "agy": "agy (agy --dangerously-skip-permissions --model <model> -p)",
+}
 REASON = ("loopkit: this {} session's main thread writes no code. The owner: \"can we make sure we don't use opus models "
-          "for actual buildin\" and \"that should be part of loopkit\". Dispatch a sonnet subagent (haiku when "
-          "mechanical) for this edit; plans, progress, evidence and page files are yours.")
+          "for actual buildin\" and \"that should be part of loopkit\". Dispatch {} "
+          "for this edit; plans, progress, evidence and page files are yours.")
 
 
 def git(d, *args):
@@ -35,19 +39,30 @@ def git(d, *args):
                           timeout=GIT_SECONDS)
 
 
-def plans_dir(top):
-    """The repo's configured plans folder (config.py's plans_dir, default docs/plans), relative to its top."""
+def repo_settings(top):
+    """The repo's loopkit settings (config.load()), or {} on any error."""
+    if not top:
+        return {}
     try:
         os.chdir(top)
         import config  # the kit's own loader, as level.py reaches it
-        plans = os.path.normpath(config.load()["plans_dir"]).strip("/")  # "./notes/plans/" is notes/plans
+        cfg = config.load()
+        return cfg if isinstance(cfg, dict) else {}
+    except (SystemExit, Exception):  # a bad config never fails open or crashes: defaults win
+        return {}
+
+
+def plans_dir(cfg):
+    """The repo's configured plans folder (config.py's plans_dir, default docs/plans), relative to its top."""
+    try:
+        plans = os.path.normpath(cfg["plans_dir"]).strip("/")  # "./notes/plans/" is notes/plans
         return plans if plans not in ("", ".") else "docs/plans"
-    except (SystemExit, OSError, ValueError, KeyError, AttributeError):  # a bad config: the default
+    except (TypeError, ValueError, KeyError, AttributeError):  # a bad plans_dir: the default
         return "docs/plans"
 
 
-def may_write(path):
-    """Whether a main-thread write to the absolute path is the session's own, or in no git working tree."""
+def check_path(path):
+    """Whether a main-thread write to the absolute path is the session's own, and the repo's settings dict."""
     d = os.path.dirname(path)
     while not os.path.isdir(d) and d != "/":
         d = os.path.dirname(d)
@@ -58,15 +73,16 @@ def may_write(path):
         g = git(d, "--is-inside-git-dir", "--git-common-dir")  # inside .git/ there is no work tree: not "outside git"
         inside, _, common = g.stdout.partition("\n")
         if g.returncode != 0 or inside.strip() != "true":
-            return True  # not in a git working tree
+            return True, {}  # not in a git working tree
         top = None
     pages = os.path.realpath(os.environ.get("LOOPKIT_PAGES") or os.path.join(common.strip(), "loopkit", "pages"))
     if path.startswith(pages + "/"):
-        return True
+        return True, {}
     if top is None:
-        return False
+        return False, {}
+    cfg = repo_settings(top)
     rel = os.path.relpath(path, top)
-    return any(rel.startswith(p + "/") for p in (plans_dir(top), "docs/superpowers/plans", ".claude/loopkit"))
+    return any(rel.startswith(p + "/") for p in (plans_dir(cfg), "docs/superpowers/plans", ".claude/loopkit")), cfg
 
 
 def judge(data):
@@ -80,7 +96,11 @@ def judge(data):
     if not lv or lv["level"] not in ("L2", "L3"):
         return None
     path = os.path.realpath(os.path.join(cwd, file))
-    return None if may_write(path) else REASON.format(lv["level"])
+    allowed, cfg = check_path(path)
+    if allowed:
+        return None
+    who = BUILDERS["agy"] if cfg.get("builder") == "agy" else BUILDERS["sonnet"]
+    return REASON.format(lv["level"], who)
 
 
 def main():

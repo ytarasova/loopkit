@@ -29,10 +29,10 @@ def tearDownModule():
         shutil.rmtree(HOME, ignore_errors=True)
 
 
-def reason(level):
+def reason(level, who="a sonnet subagent (haiku when mechanical)"):
     return (f"loopkit: this {level} session's main thread writes no code. The owner: \"can we make sure we don't use opus "
-            "models for actual buildin\" and \"that should be part of loopkit\". Dispatch a sonnet subagent (haiku when "
-            "mechanical) for this edit; plans, progress, evidence and page files are yours.")
+            f"models for actual buildin\" and \"that should be part of loopkit\". Dispatch {who} "
+            "for this edit; plans, progress, evidence and page files are yours.")
 
 
 class Guard(unittest.TestCase):
@@ -131,6 +131,38 @@ class Guard(unittest.TestCase):
                     json.dump({"plans_dir": spelled}, f)
                 self.allowed(f"{repo}/{ok}", cwd=repo)
                 self.refused(f"{repo}/src/x.py", cwd=repo)
+
+    def repo_with_settings(self, content):
+        t = tempfile.TemporaryDirectory()
+        self.addCleanup(t.cleanup)
+        repo = os.path.realpath(t.name)
+        subprocess.run(["git", "init", "-q", "-b", "main", repo], check=True, capture_output=True, env=GITENV)
+        os.makedirs(f"{repo}/.claude")
+        with open(f"{repo}/.claude/loopkit.json", "w") as f:
+            f.write(content if isinstance(content, str) else json.dumps(content))
+        return repo
+
+    def test_builder_agy_refusal_names_agy(self):
+        repo = self.repo_with_settings({"builder": "agy"})
+        agy = "agy (agy --dangerously-skip-permissions --model <model> -p)"
+        for env, lv in ((L3, "L3"), (L2, "L2")):
+            msg = self.refused(f"{repo}/src/x.py", env, cwd=repo)
+            self.assertIn("Dispatch agy", msg)
+            self.assertIn("agy --dangerously-skip-permissions --model <model> -p", msg)
+            self.assertNotIn("sonnet", msg)
+            self.assertEqual(msg, reason(lv, agy))
+        self.allowed(f"{repo}/docs/plans/p.md", cwd=repo)
+
+    def test_builder_unset_sonnet_and_unknown_keep_sonnet_wording(self):
+        for cfg in ({}, {"builder": "sonnet"}, {"builder": "other"}):
+            repo = self.repo_with_settings(cfg)
+            self.assertEqual(self.refused(f"{repo}/src/x.py", cwd=repo), reason("L3"))
+
+    def test_bad_settings_file_refuses_with_sonnet_wording(self):
+        for raw in ("{not json", "[]", "123", "null"):
+            repo = self.repo_with_settings(raw)
+            self.assertEqual(self.refused(f"{repo}/src/x.py", cwd=repo), reason("L3"))
+            self.allowed(f"{repo}/docs/plans/p.md", cwd=repo)
 
     def git(self, cwd, *args):
         subprocess.run(["git", "-C", cwd, "-c", "user.name=t", "-c", "user.email=t@t", *args], check=True,
