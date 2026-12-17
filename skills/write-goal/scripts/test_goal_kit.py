@@ -1,0 +1,1703 @@
+"""Self-check for new-goal.py and check-goal.py: python3 test_goal_kit.py
+
+In a throwaway git repo: new-goal refuses an unadopted template, then scaffolds an adopted one; the
+checker fails it unfilled, passes it filled, and fails it over 4,000 characters, with an em-dash,
+with a gate that has no baseline, and with a command that skips the runner; in production
+mode it also fails a gate with no window and a rollback with no revision. check-pr passes a body with
+evidence and a signal, and fails one missing either, with a link alone, with a local image, or with UI
+changes and no screenshot.
+"""
+
+import importlib.util
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+TEMPLATES = os.path.join(os.path.dirname(HERE), "templates")
+
+
+def fill(m: re.Match) -> str:
+    hint = m.group(1)
+    if "tracking page" in hint:
+        return "https://claude.ai/artifact/Y9izCC9Ru1TzoDgcAQK7PB"
+    if "the run's finish" in hint:
+        return "2999-01-01 09:00 " + __import__("time").strftime("%Z")
+    if "e.g. 2h 30m" in hint:
+        return "2h 30m"
+    if "Opus 5.5 or Fable 5.2" in hint:
+        return "Opus 5.5"
+    if "parent issue" in hint:
+        return "ABC-57: Parent issue"
+    if "haiku, sonnet or opus" in hint:
+        return "sonnet, a specified function"
+    if "gates that must hold" in hint:
+        return "G1"
+    if "the number" in hint:
+        return "404 at 09:10"
+    if hint.strip().startswith("window"):
+        return "10 min of the deploy"
+    return "filled"
+
+
+def run(script: str, *args: str, cwd: str) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        [sys.executable, os.path.join(HERE, script), *args], cwd=cwd, capture_output=True, text=True
+    )
+
+
+FAKE_GH = r"""#!/usr/bin/env python3
+import json, os, subprocess, sys
+state_path = os.environ["FAKE_GH_STATE"]
+st = json.load(open(state_path))
+a = sys.argv[1:]
+def git(*c):
+    return subprocess.run(["git", *c], cwd=st["clone"], capture_output=True, text=True, check=True).stdout
+def fields(out):  # like gh: only what --json asked for
+    want = a[a.index("--json") + 1].split(",")
+    return {k: out[k] for k in want if k in out}
+def tip(branch):
+    return git("ls-remote", "origin", "refs/heads/" + branch).split()[:1]
+if a[:2] == ["repo", "view"]:
+    print(st["repo"])
+elif a[:2] == ["pr", "view"]:
+    p = st["prs"][a[2]]
+    out = {"number": int(a[2]), "state": p["state"], "baseRefName": p["base"], "headRefName": p["head"],
+           "isCrossRepository": p.get("fork", False), "statusCheckRollup": p.get("checks", []),
+           "files": [{"path": f} for f in p["files"]], "body": p["body"]}
+    out["headRefOid"] = p["merged_oid"] if p["state"] == "MERGED" else (tip(p["head"]) or [""])[0]
+    print(json.dumps(fields(out)))
+elif a[:2] == ["pr", "list"]:
+    key = "base" if "--base" in a else "head"
+    branch = a[a.index("--" + key) + 1]
+    if st.get("delete_on_list") == branch and any(q["head"] == branch and q["state"] == "MERGED" for q in st["prs"].values()):
+        # GitHub deletes a merged branch on its own, while land-stack checks it
+        git("push", "-q", "origin", "--delete", branch); st.pop("delete_on_list")
+    if st.get("push_on_list") == branch and any(q["head"] == branch and q["state"] == "MERGED" for q in st["prs"].values()):
+        git("fetch", "-q", "origin"); git("switch", "-q", "-C", "late", "origin/" + branch)  # a push while it checks
+        open(os.path.join(st["clone"], "later.txt"), "w").write("later\n"); git("add", "later.txt")
+        git("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "later"); git("push", "-q", "origin", "late:" + branch)
+        st.pop("push_on_list")
+    print(json.dumps([{"number": int(k), "isCrossRepository": q.get("fork", False)}
+                      for k, q in st["prs"].items() if q["state"] == "OPEN" and q[key] == branch]))
+elif a[:2] == ["pr", "edit"]:
+    base = a[a.index("--base") + 1]
+    if not tip(base):  # GitHub will not base a PR on a branch that is gone
+        sys.exit(f"GraphQL: Proposed base branch {base} was not found (updatePullRequest)")
+    st["prs"][a[2]]["base"] = base
+elif a[:2] == ["pr", "merge"]:
+    p = st["prs"][a[2]]
+    if p.get("blocked"):
+        sys.exit("X Pull request is not mergeable: the base branch policy prohibits the merge.")
+    if p.get("push_before_merge"):  # someone pushes while the merge is on its way
+        git("fetch", "-q", "origin"); git("switch", "-q", "-C", "late", "origin/" + p["head"])
+        open(os.path.join(st["clone"], "late.txt"), "w").write("late\n"); git("add", "late.txt")
+        git("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "late"); git("push", "-q", "origin", "late:" + p["head"])
+        p.pop("push_before_merge"); json.dump(st, open(state_path, "w"))
+    head = tip(p["head"])[0]
+    if "--match-head-commit" in a and a[a.index("--match-head-commit") + 1] != head:
+        sys.exit("X Head branch was modified. Review and try the merge again.")
+    if not p.get("queue") and "--rebase" in a:  # as GitHub does: replay the PR's commits onto its base, or refuse
+        git("fetch", "-q", "origin"); git("switch", "-q", "-C", "replay", "origin/" + p["head"])
+        github = {**os.environ, "GIT_COMMITTER_NAME": "GitHub", "GIT_COMMITTER_EMAIL": "noreply@github.com"}  # new commits, always
+        if subprocess.run(["git", "rebase", "-q", "--force-rebase", "--no-rebase-merges", "origin/" + p["base"]],
+                          cwd=st["clone"], env=github, capture_output=True).returncode or git("rev-list", "--merges", "origin/" + p["base"] + "..origin/" + p["head"]):
+            subprocess.run(["git", "rebase", "--abort"], cwd=st["clone"], capture_output=True)
+            sys.exit("GraphQL: This branch can't be rebased (mergePullRequest)")
+        git("push", "-q", "origin", "replay:" + p["base"])
+        p["state"], p["merged_oid"] = "MERGED", head
+        if p.get("delete_on_merge"):  # a repo that deletes a branch on merge
+            git("push", "-q", "origin", "--delete", p["head"])
+    elif not p.get("queue"):
+        git("fetch", "-q", "origin"); git("switch", "-q", "-C", p["base"], "origin/" + p["base"])  # into its own base, as GitHub does
+        git("merge", "-q", "--squash", "origin/" + p["head"])
+        git("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "squash " + a[2]); git("push", "-q", "origin", p["base"])
+        p["state"], p["merged_oid"] = "MERGED", head
+else:
+    sys.exit("fake gh: " + " ".join(a))
+json.dump(st, open(state_path, "w"))
+"""
+
+
+def land_stack_test() -> None:
+    """land-stack.py lands one PR per run, never merges main up itself, and stops before it could close a PR or lose a commit."""
+    with tempfile.TemporaryDirectory() as tmp:
+        def git(*c, cwd=tmp):
+            r = subprocess.run(["git", *c], cwd=cwd, capture_output=True, text=True)
+            assert r.returncode == 0, f"git {' '.join(c)}: {r.stderr}"
+            return r.stdout
+        ident = ["-c", "user.email=t@t", "-c", "user.name=t"]
+        git("init", "-q", "--bare", "-b", "main", "origin.git")
+        git("clone", "-q", "origin.git", "work"); w = os.path.join(tmp, "work")
+        bare = os.path.join(tmp, "origin.git")
+
+        def commit(branch, start, name, text):
+            git("fetch", "-q", "origin", cwd=w)
+            git("switch", "-qC", branch, "origin/" + start, cwd=w)
+            open(os.path.join(w, name), "w").write(text)
+            git("add", name, cwd=w); git(*ident, "commit", "-qm", name, cwd=w); git("push", "-q", "origin", branch, cwd=w)
+
+        def merge_up(branch):  # what the agent does, by the printed steps
+            git("fetch", "-q", "origin", cwd=w); git("switch", "-qC", branch, "origin/" + branch, cwd=w)
+            git(*ident, "merge", "-q", "--no-edit", "origin/main", cwd=w); git("push", "-q", "origin", branch, cwd=w)
+
+        open(os.path.join(w, "a.txt"), "w").write("base\n"); git("add", "a.txt", cwd=w); git(*ident, "commit", "-qm", "base", cwd=w)
+        git("push", "-q", "origin", "HEAD:main", cwd=w)
+        git("clone", "-q", "origin.git", "gh-clone")
+        os.makedirs(os.path.join(w, ".claude"), exist_ok=True)
+        with open(os.path.join(w, ".claude", "loopkit.json"), "w") as f:
+            json.dump({"assurance": ["tests"]}, f)
+        body = lambda sha: (
+            f"## Assurance\n\n- tests\n```\n$ make tests on {sha}\n1 passed\n```\n\n## Evidence\n\n### UC1 A user does x\n\n```\n$ x\nok\n```\n\n"
+            "## Signal\n\nnot-applicable: a test fixture with no runtime\n\n## Review\n\n- Simplify: none\n- Self-review, by a fresh opus context: clean\n"
+            "- Security review: clean\n- Constitution: clean\n\n## Release notes\n\nNo user-visible change.\n\n## User guide\n\n"
+            "not-applicable, a test fixture\n")
+        head = lambda b: git("rev-parse", b, cwd=bare).strip()
+        state_file = os.path.join(tmp, "state.json")
+        save = lambda st: json.dump(st, open(state_file, "w"))
+        load = lambda: json.load(open(state_file))
+        add = lambda base, branch, f: dict(state="OPEN", base=base, head=branch, files=[f], body=body(head(branch)))
+        refresh = lambda n: (lambda st: (st["prs"][n].update(body=body(head(st["prs"][n]["head"]))), save(st)))(load())
+        commit("b1", "main", "one.txt", "1\n"); commit("b2", "b1", "two.txt", "2\n"); commit("b3", "b2", "three.txt", "3\n")
+        save({"clone": os.path.join(tmp, "gh-clone"), "repo": os.path.basename(tmp) + "/origin",
+              "prs": {"1": add("main", "b1", "one.txt"), "2": add("b1", "b2", "two.txt"), "3": add("b2", "b3", "three.txt")}})
+        os.makedirs(os.path.join(tmp, "bin")); gh = os.path.join(tmp, "bin", "gh")
+        open(gh, "w").write(FAKE_GH); os.chmod(gh, 0o755)
+        env = {**os.environ, "PATH": os.path.join(tmp, "bin") + os.pathsep + os.environ["PATH"], "FAKE_GH_STATE": state_file,
+               "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
+        land = lambda *a: subprocess.run([sys.executable, os.path.join(HERE, "land-stack.py"), *a], cwd=w, env=env, capture_output=True, text=True)
+        go = lambda *a: land(*a, "--run", "--allow-no-checks")
+        gone = lambda b: not git("branch", "--list", b, cwd=bare).strip()
+
+        planned = land("1", "2", "3")
+        assert "merge main up into #2's branch" in planned.stdout and "plan only" in planned.stdout, planned.stdout
+        assert load()["prs"]["1"]["state"] == "OPEN", "a plan changed something"
+        unchecked = land("1", "2", "3", "--run")
+        assert unchecked.returncode and "no checks registered yet" in unchecked.stderr, unchecked.stderr
+        one = go("1", "2", "3")
+        assert one.returncode == 0 and "merge main up into #2's branch" in one.stdout, one.stdout + one.stderr
+        st = load()
+        assert st["prs"]["1"]["state"] == "MERGED" and st["prs"]["2"]["base"] == "main" and gone("b1"), st
+        early = go("1", "2", "3")  # the agent has not merged main up yet
+        assert early.returncode and "does not hold main" in early.stderr, early.stderr
+        merge_up("b2"); refresh("2")
+        two = go("1", "2", "3")  # b3 lacks only b2's merge-up commit: that is not a lost commit
+        assert two.returncode == 0 and "merge main up into #3's branch" in two.stdout, two.stdout + two.stderr
+        merge_up("b3"); refresh("3")
+        three = go("1", "2", "3")
+        assert three.returncode == 0 and "stack landed" in three.stdout, three.stdout + three.stderr
+        assert set(git("ls-tree", "--name-only", "main", cwd=bare).split()) == {"a.txt", "one.txt", "two.txt", "three.txt"}
+        assert gone("b2") and gone("b3") and "every PR in the stack is merged" in go("1", "2", "3").stdout
+        os.rename(bare, bare + ".away")  # origin unreachable: a failed read is not "no branch"
+        unreadable = go("1", "2", "3")
+        os.rename(bare + ".away", bare)
+        assert unreadable.returncode and "every PR" not in unreadable.stdout and "already gone" not in unreadable.stdout, unreadable.stdout
+
+        # Guards: each stop leaves everything as it was.
+        commit("b5", "main", "five.txt", "5\n"); commit("b6", "b5", "six.txt", "6\n"); commit("b7", "b6", "seven.txt", "7\n")
+        st = load(); st["prs"].update({"5": add("main", "b5", "five.txt"), "6": add("b5", "b6", "six.txt"),
+                                       "7": add("b6", "b7", "seven.txt")}); save(st)
+        skip = go("5", "7")
+        assert skip.returncode and "#6 also targets b5" in skip.stderr, skip.stderr
+        st = load(); st["prs"]["5"]["checks"] = [  # failed on the push, passed on the body edit after it: past the checks
+            {"name": "check-pr", "status": "COMPLETED", "conclusion": "FAILURE", "startedAt": "2026-01-01T10:00:00Z"},
+            {"name": "check-pr", "status": "COMPLETED", "conclusion": "SUCCESS", "startedAt": "2026-01-01T10:05:00Z"}]; save(st)
+        rerun = land("5", "7", "--run")
+        assert rerun.returncode and "#6 also targets b5" in rerun.stderr, rerun.stderr
+        st = load(); st["prs"]["5"].pop("checks"); save(st)
+        for key, value, words, flags in (("fork", True, "comes from a fork", ()), ("queue", True, "is not merged", ()),
+                                         ("blocked", True, "base branch policy prohibits", ()),
+                                         ("checks", [{"name": "ci", "status": "IN_PROGRESS"}], "checks still running", ("--run",)),
+                                         ("checks", [{"context": "ci", "state": "FAILURE"}], "failed checks", ("--run",)),
+                                         ("checks", [{"name": "ci", "status": "COMPLETED", "conclusion": "STALE"}], "failed checks", ("--run",)),
+                                         ("checks", [{"name": "ci", "status": "COMPLETED", "conclusion": "SUCCESS", "startedAt": "2026-01-01T10:00:00Z"},
+                                                     {"name": "ci", "status": "COMPLETED", "conclusion": "FAILURE", "startedAt": "2026-01-01T10:05:00Z"}],
+                                          "failed checks", ("--run",)),
+                                         ("checks", [{"name": "ci", "status": "COMPLETED", "conclusion": "SUCCESS", "startedAt": "2026-01-01T10:00:00Z"},
+                                                     {"name": "ci", "status": "QUEUED"}], "checks still running", ("--run",))):
+            st = load(); st["prs"]["5"][key] = value; save(st)
+            stop = land("5", "6", *(flags or ("--run", "--allow-no-checks")))
+            assert stop.returncode and words in stop.stderr, (key, stop.stderr)
+            st = load()
+            assert st["prs"]["5"]["state"] == "OPEN" and st["prs"]["6"]["base"] == "b5" and not gone("b5"), (key, "a stop changed something")
+            st["prs"]["5"].pop(key); save(st)
+        # A run on a body edit replaces the failed run on the push before it: the newest run of each check decides.
+        spec = importlib.util.spec_from_file_location("land_stack", os.path.join(HERE, "land-stack.py"))
+        ls = importlib.util.module_from_spec(spec); spec.loader.exec_module(ls)
+        runs = [{"workflowName": "check-pr", "name": "check-pr", "conclusion": "FAILURE", "startedAt": "2026-01-01T10:00:00Z"},
+                {"workflowName": "check-pr", "name": "check-pr", "conclusion": "SUCCESS", "startedAt": "2026-01-01T10:05:00Z"},
+                {"workflowName": "ci", "name": "check-pr", "conclusion": "FAILURE", "startedAt": "2026-01-01T09:00:00Z"}]
+        assert [c["conclusion"] for c in ls.latest(runs)] == ["SUCCESS", "FAILURE"], ls.latest(runs)  # another workflow's job of that name still counts
+        assert [c["conclusion"] for c in ls.latest(runs[:2][::-1])] == ["SUCCESS"]
+        st = load(); st["prs"]["5"]["push_before_merge"] = True; save(st)
+        raced = go("5", "6")
+        assert raced.returncode and "Head branch was modified" in raced.stderr and load()["prs"]["5"]["state"] == "OPEN", raced.stderr
+        refresh("5")
+        st = load(); st["repo"] = "someone/else"; save(st)
+        git("remote", "set-url", "origin", "https://user:" + "ghp_" + "t" * 36 + "@example.invalid/x.git", cwd=w)
+        tokened = go("5", "6")
+        git("remote", "set-url", "origin", bare, cwd=w)
+        assert tokened.returncode and "ghp_" not in tokened.stderr and "user:" not in tokened.stderr, tokened.stderr
+        other = go("5", "6")
+        assert other.returncode and "gh talks to someone/else" in other.stderr, other.stderr
+        st = load(); st["repo"] = os.path.basename(tmp) + "/origin"; save(st)
+        # A queue merges #5 later; the next run finishes its landing (retarget, delete) and says what comes next.
+        # An open PR from a fork whose branch is also called b5 is not ours and does not block the delete.
+        st = load(); st["prs"]["99"] = dict(state="OPEN", base="main", head="b5", files=["x"], body="", fork=True); save(st)
+        subprocess.run([gh, "pr", "merge", "5", "--squash"], env=env, check=True)
+        assert "then stop" in land("5", "6", "7").stdout, "the plan should stop after finishing"
+        resumed = go("5", "6", "7")
+        assert resumed.returncode == 0 and "b5 deleted" in resumed.stdout and "merge main up into #6's branch" in resumed.stdout, resumed.stdout + resumed.stderr
+        assert load()["prs"]["6"]["base"] == "main" and gone("b5")
+        # --method rebase: a merge-up would leave a merge commit GitHub cannot rebase, so it prints one rebase line per
+        # branch; running exactly what it prints lands the stack with no merge commit on main and no commit lost.
+        def printed(out):  # the printed block, one command as the agent pastes it
+            return " ".join(line.strip() for line in out.splitlines() if line.startswith("  git "))
+        def run_printed(out, ok=True):
+            r = subprocess.run(printed(out), shell=True, cwd=w, env=env, capture_output=True, text=True)
+            assert (r.returncode == 0) == ok, (printed(out), r.stderr)
+            return r
+        holds = lambda lower, upper: not subprocess.run(["git", "merge-base", "--is-ancestor", lower, upper], cwd=bare).returncode
+        has = lambda branch, f: f in git("ls-tree", "--name-only", branch, cwd=bare).split()
+        commit("b50", "main", "f50.txt", "50\n"); commit("b51", "b50", "f51.txt", "51\n"); commit("b52", "b51", "f52.txt", "52\n")
+        commit("b51", "b51", "fix51.txt", "a fix made below, never merged up\n")
+        st = load(); st["prs"].update({"50": add("main", "b50", "f50.txt"), "51": add("b50", "b51", "f51.txt"),
+                                       "52": add("b51", "b52", "f52.txt")}); save(st)
+        rebase = lambda *a: go("50", "51", "52", "--method", "rebase", *a)
+        first = rebase()
+        assert first.returncode == 0 and "#50 landed (rebase)" in first.stdout and "--force-with-lease=refs/heads/b51:" in first.stdout \
+            and "--force-with-lease=refs/heads/b52:" in first.stdout and "--update-refs" not in first.stdout, first.stdout + first.stderr
+        git("fetch", "-q", "origin", cwd=w); git("switch", "-qC", "b51", "origin/b51", cwd=w); git(*ident, "commit", "-q", "--allow-empty", "-m", "local, unpushed", cwd=w)
+        local = git("rev-parse", "b51", cwd=w).strip()
+        commit("main", "main", "f50.txt", "50, edited on main since\n")  # a plain rebase would replay f50 into this
+        early = rebase()  # the lines not run: the stop carries them again, with the heads, never a merge-up
+        assert early.returncode and printed(early.stderr) == printed(first.stdout) and "merge" not in early.stderr, early.stderr
+        run_printed(early.stderr); refresh("51"); refresh("52")
+        assert git("rev-parse", "b51", cwd=w).strip() == local, "a printed step moved a local branch"
+        assert holds("main", "b51") and holds("b51", "b52") and has("b52", "fix51.txt"), "the fix made below is lost"
+        second = rebase()
+        assert second.returncode == 0 and "--force-with-lease=refs/heads/b52:" in second.stdout, second.stdout + second.stderr
+        late = head("b52"); commit("b52", "b52", "late52.txt", "a teammate's push\n")  # after the lines were printed
+        teammate = run_printed(second.stdout, ok=False)
+        assert "stale info" in teammate.stderr and has("b52", "late52.txt"), teammate.stderr
+        git("push", "-q", "-f", "origin", f"{late}:refs/heads/b52", cwd=w)
+        run_printed(second.stdout); refresh("52")
+        third = rebase()
+        assert third.returncode == 0 and "stack landed" in third.stdout, third.stdout + third.stderr
+        assert not git("rev-list", "--merges", "main", cwd=bare).strip()
+        assert all(has("main", f) for f in ("f50.txt", "f51.txt", "fix51.txt", "f52.txt"))
+        # Merged earlier by hand: #61 into b60 and then #60 onto main, and #63 into b62. Each open branch replays from its
+        # own base: b62 onto main (through two merged branches), b64 onto the rebuilt b62.
+        for n, base in (("60", "main"), ("61", "b60"), ("62", "b61"), ("63", "b62"), ("64", "b63")):
+            commit(f"b{n}", base, f"f{n}.txt", n + "\n")
+            st = load(); st["prs"][n] = add(base, f"b{n}", f"f{n}.txt"); save(st)
+        for n in ("61", "60", "63"):
+            subprocess.run([gh, "pr", "merge", n, "--rebase"], env=env, check=True)
+        later = go("60", "61", "62", "63", "64", "--method", "rebase")
+        assert later.returncode == 0 and "b60 deleted" in later.stdout and "b63 deleted" in later.stdout, later.stdout + later.stderr
+        b62, b64 = head("b62"), head("b64"); commit("b62", "b62", "t62.txt", "a teammate's push\n")
+        run_printed(later.stdout, ok=False)  # b62's lease refuses, and the block stops there: b64 is not touched
+        assert head("b64") == b64, "a line ran after the one that failed"
+        git("push", "-q", "-f", "origin", f"{b62}:refs/heads/b62", cwd=w)
+        run_printed(later.stdout); refresh("62"); refresh("64")
+        assert holds("main", "b62") and holds("b62", "b64") and has("b64", "f63.txt") and has("b62", "f61.txt"), later.stdout
+        assert git("rev-list", "--count", "main..b64", cwd=bare).strip() == "3", "b64 replays only f62, f63 and f64"
+        last = go("60", "61", "62", "63", "64", "--method", "rebase")
+        assert last.returncode == 0 and "#62 landed" in last.stdout, last.stdout + last.stderr
+        # #81 merged into b80, which is still open and holds main: b80 needs no line; b82 replays onto b80 from #81's head.
+        for n, base in (("80", "main"), ("81", "b80"), ("82", "b81")):
+            commit(f"b{n}", base, f"f{n}.txt", n + "\n")
+            st = load(); st["prs"][n] = add(base, f"b{n}", f"f{n}.txt"); save(st)
+        subprocess.run([gh, "pr", "merge", "81", "--rebase"], env=env, check=True)
+        mid = go("80", "81", "82", "--method", "rebase")
+        assert mid.returncode == 0 and "refs/heads/b80:" not in mid.stdout and "--onto origin/b80" in mid.stdout, mid.stdout + mid.stderr
+        run_printed(mid.stdout); refresh("82")
+        assert holds("b80", "b82") and git("rev-list", "--count", "b80..b82", cwd=bare).strip() == "1", mid.stdout
+        commit("b90", "main", "f90.txt", "90\n"); commit("b91", "b90", "f91.txt", "91\n"); commit("b90", "b90", "g90.txt", "fix\n")
+        st = load(); st["prs"].update({"90": add("main", "b90", "f90.txt"), "91": add("b90", "b91", "f91.txt")}); save(st)
+        below = go("90", "91", "--method", "rebase")
+        assert below.returncode and "rebase b91 onto b90 first" in below.stderr, below.stderr
+        assert {"f50.txt", "f51.txt", "f52.txt"} <= set(git("ls-tree", "--name-only", "main", cwd=bare).split())
+        # A PR merged mid-stack (into its own base, by hand): the one above goes onto that base, not main.
+        commit("b30", "main", "t30.txt", "30\n"); commit("b31", "b30", "t31.txt", "31\n"); commit("b32", "b31", "t32.txt", "32\n")
+        st = load(); st["prs"].update({"30": add("main", "b30", "t30.txt"), "31": add("b30", "b31", "t31.txt"),
+                                       "32": add("b31", "b32", "t32.txt")}); save(st)
+        subprocess.run([gh, "pr", "merge", "31", "--squash"], env=env, check=True)
+        middle = go("30", "31", "32")
+        assert middle.returncode == 0 and "b31 deleted" in middle.stdout and "run this again to land #30" in middle.stdout, middle.stdout + middle.stderr
+        st = load()
+        assert st["prs"]["32"]["base"] == "b30" and st["prs"]["30"]["base"] == "main", st["prs"]
+        # The repo deletes a merged branch itself, between land-stack's read of it and its own delete: that is done, not a stop.
+        commit("b45", "main", "f45.txt", "45\n")
+        st = load(); st["prs"]["45"] = add("main", "b45", "f45.txt"); st["delete_on_list"] = "b45"; save(st)
+        auto = go("45")
+        assert auto.returncode == 0 and "b45 is already gone" in auto.stdout and "stack landed" in auto.stdout, auto.stdout + auto.stderr
+        commit("b47", "main", "f47.txt", "47\n")  # deleted with the merge, before land-stack reads it
+        st = load(); st["prs"]["47"] = dict(add("main", "b47", "f47.txt"), delete_on_merge=True); save(st)
+        gone47 = go("47", "--method", "rebase")
+        assert gone47.returncode == 0 and "b47 is already gone" in gone47.stdout, gone47.stdout + gone47.stderr
+        commit("b46", "main", "f46.txt", "46\n")  # a push between the read and the delete: the lease refuses, and it stops
+        st = load(); st["prs"]["46"] = add("main", "b46", "f46.txt"); st["push_on_list"] = "b46"; save(st)
+        racing = go("46")
+        assert racing.returncode and "git push --delete b46" in racing.stderr and not gone("b46"), racing.stdout + racing.stderr
+        # A branch named like the tail of another (a/b40 beside b40) is told apart.
+        commit("b40", "main", "f40.txt", "40\n"); commit("a/b40", "main", "g40.txt", "g\n")
+        st = load(); st["prs"]["40"] = add("main", "b40", "f40.txt"); save(st)
+        subprocess.run([gh, "pr", "merge", "40", "--squash"], env=env, check=True)
+        tail = go("40")
+        assert tail.returncode == 0 and "b40 deleted" in tail.stdout and not gone("a/b40") and gone("b40"), tail.stdout + tail.stderr
+        # A merged branch that moved, or that an open PR still uses, is never deleted.
+        commit("b20", "main", "twenty.txt", "20\n")
+        st = load(); st["prs"]["20"] = add("main", "b20", "twenty.txt"); save(st)
+        subprocess.run([gh, "pr", "merge", "20", "--squash"], env=env, check=True)
+        commit("b20", "b20", "twenty.txt", "20, later\n")
+        moved = go("20")
+        assert moved.returncode and "b20 moved after #20 merged" in moved.stderr and not gone("b20"), moved.stderr
+        commit("b21", "main", "x.txt", "x\n"); commit("b22", "b21", "y.txt", "y\n")
+        st = load(); st["prs"].update({"21": add("main", "b21", "x.txt"), "22": add("b21", "b22", "y.txt")}); save(st)
+        subprocess.run([gh, "pr", "merge", "21", "--squash"], env=env, check=True)
+        used = go("21")  # #22 still targets b21, and the stack given leaves it out
+        assert used.returncode and "#22 still uses b21" in used.stderr and not gone("b21"), used.stderr
+        # Two PRs that are not a stack; a fix below never merged up; a branch behind main.
+        commit("b10", "main", "ten.txt", "10\n"); commit("b11", "main", "eleven.txt", "11\n")
+        st = load(); st["prs"].update({"10": add("main", "b10", "ten.txt"), "11": add("main", "b11", "eleven.txt")}); save(st)
+        apart = go("10", "11")
+        assert apart.returncode and "#11 is not based on #10's branch b10" in apart.stderr, apart.stderr
+        commit("b8", "main", "eight.txt", "EIGHT\n"); commit("b9", "b8", "nine.txt", "9\n"); commit("b8", "b8", "eight.txt", "EIGHT-FIXED\n")
+        st = load(); st["prs"].update({"8": add("main", "b8", "eight.txt"), "9": add("b8", "b9", "nine.txt")}); save(st)
+        lost = go("8", "9")
+        assert lost.returncode and "#9's branch lacks 1 commit(s) of #8's" in lost.stderr and load()["prs"]["8"]["state"] == "OPEN", lost.stderr
+        commit("b14", "main", "fourteen.txt", "14\n")
+        st = load(); st["prs"]["14"] = add("main", "b14", "fourteen.txt"); st["prs"]["14"]["body"] = body(head("b14")).replace("## Signal", "## Other"); save(st)
+        gated = go("14")  # land-stack lands nothing check-pr refuses
+        assert gated.returncode and "check-pr.py fails on #14" in gated.stderr and 'no "## Signal"' in gated.stderr, gated.stderr
+        assert load()["prs"]["14"]["state"] == "OPEN"
+        refresh("14"); commit("main", "main", "later.txt", "x\n")
+        behind = go("14")
+        assert behind.returncode and "does not hold main" in behind.stderr, behind.stderr
+
+
+def assurance_carry_test() -> None:
+    """A PR's assurance stands on an earlier commit while only Markdown or the goal's own files changed since."""
+    with tempfile.TemporaryDirectory() as tmp:
+        repo, bin_ = f"{tmp}/r", f"{tmp}/bin"
+        os.makedirs(f"{repo}/.claude")
+        os.makedirs(bin_)
+
+        def g(*c: str) -> str:
+            return subprocess.run(["git", "-c", "user.email=t@t", "-c", "user.name=t", *c], cwd=repo, check=True,
+                                  capture_output=True, text=True).stdout.strip()
+
+        g("init", "-q")
+        with open(f"{repo}/.claude/loopkit.json", "w") as f:
+            f.write("{}")
+        heads = []
+        for name, text in (("app.py", "x = 1\n"), ("README.md", "docs\n"), ("app.py", "x = 2\n")):
+            with open(f"{repo}/{name}", "w") as f:
+                f.write(text)
+            g("add", "-A")
+            g("commit", "-qm", name)
+            heads.append(g("rev-parse", "HEAD"))
+        first, docs, code = heads
+
+        def pr(head: str) -> str:
+            payload = json.dumps({"body": f"## Assurance\n\nOn {first[:9]}.\n", "files": [], "headRefOid": head})
+            with open(f"{bin_}/pr.json", "w") as f:
+                f.write(payload)
+            with open(f"{bin_}/gh", "w") as f:
+                f.write(f"#!/bin/sh\ncat '{bin_}/pr.json'\n")
+            os.chmod(f"{bin_}/gh", 0o755)
+            env = dict(os.environ, PATH=bin_ + os.pathsep + os.environ["PATH"])
+            return subprocess.run([sys.executable, os.path.join(HERE, "check-pr.py"), "7"], cwd=repo, env=env,
+                                  capture_output=True, text=True).stdout
+
+        assert "Assurance ran on" not in pr(docs), pr(docs)  # only Markdown changed since: the evidence stands
+        assert "code changed since" in pr(code), pr(code)
+        assert "code changed since" in pr("f" * 40)  # a head that is not fetched cannot be compared
+        first = code  # the assurance now names the last code commit
+        g("mv", "app.py", "docs.md")  # an exact rename: git would list only the new name
+        g("commit", "-qm", "rename")
+        assert "code changed since" in pr(g("rev-parse", "HEAD")), "a rename hides the code it removed"
+        g("reset", "-q", "--hard", code)
+        with open(f"{repo}/my notes.md", "w") as f:
+            f.write("n\n")
+        g("add", "-A")
+        g("commit", "-qm", "notes")
+        assert "Assurance ran on" not in pr(g("rev-parse", "HEAD")), "a path with a space is still one path"
+        with open(f"{repo}/.claude/loopkit.json", "w") as f:
+            f.write('{"not_code": ["^README\\\\.md$"]}')
+        assert "code changed since" in pr(g("rev-parse", "HEAD")), "the repo's not_code is the list that counts"
+
+
+def templates_test() -> None:
+    """The brief a supervisor sends and the report the owner reads ask for what the owner asked for."""
+    with open(f"{TEMPLATES}/brief.md") as f:
+        brief = f.read()
+    for needle in ("Tracking: <link> ETA:", "date +%Z", "running stack", "test-runner output", "Granted, in the owner's words",
+                   "gh pr merge --squash --admin", "never to another", "--ready", "first argument",
+                   "`/goal <the goal text>`", "sub-issues", "tracker.maintenance_parent"):
+        assert needle in brief, needle
+    with open(f"{TEMPLATES}/report.md") as f:
+        report = f.read()
+    order = [report.find(h) for h in ("two or three lines", "**Waiting on you.**", "**Blocked.**", "**In flight.**", "**Idle holders.**")]
+    assert -1 not in order and order == sorted(order), order
+    for needle in ("where it came from", "recommendation", "until you answer", "never asked twice", 'PTL-191 "', "No em-dashes"):
+        assert needle in report, needle
+    for name in os.listdir(TEMPLATES):
+        with open(f"{TEMPLATES}/{name}") as f:
+            assert "\N{EM DASH}" not in f.read(), name
+
+
+LADDER_KIT = "0.14.5"
+OWNER_READ = "- Owner read, by a fresh sonnet context: nothing the owner would object to\n"
+LIVE_LINES = "\n## Live\n\nLive: abc1234\nSignal reading: 99.9% over 1 h\n"
+GOOD = (
+    "## Assurance\n\n```\n$ make tests\n12 passed\n$ make lint\n0 errors\n```\n\n"
+    "## Evidence\n\n### UC1 An admin exports a report and gets a CSV\n\n```\n$ curl -s /export\n200 a,b\n```\n\n"
+    "## Signal\n\n- Success: exports.ok above 99% for 1 h\n- Failure: exports.error above 1% in 10 min\n\n"
+    "## Review\n\n- Simplify: 2 lines removed\n- Self-review, by a fresh opus context: clean\n- Security review: no input, auth or data exposure change; clean\n- Constitution: cross-checked, clean\n"
+    "\n## Release notes\n\nAdmins can export any report as a CSV from the Reports page and open it in a spreadsheet.\n"
+    "\n## User guide\n\n`docs/guide/reports.md`, new section \"Export a report\".\n"
+)
+
+
+def goal_fixture(tmp: str, **settings):
+    """A throwaway adopted repo with a filled goal on kit 0.14.5: (repo, texts, check, tick), where check(**changed)
+    writes the three files and returns check-goal's output, and tick(landed, evidence) ticks step 1 with its file."""
+    repo = f"{tmp}/r"
+    subprocess.run(["git", "init", "-q", repo], check=True)
+    os.makedirs(f"{repo}/.claude/loopkit")
+    with open(f"{repo}/.claude/loopkit.json", "w") as f:
+        json.dump({"owner": "Sam", "runner": "make", "bypass": ["npx"], "assurance": ["tests", "lint"], **settings}, f)
+    with open(f"{TEMPLATES}/goal-pr.md") as f:
+        adopted = re.sub(r"\{\{PROJECT:[^}]*\}\}", "`make test`", f.read())
+    with open(f"{repo}/.claude/loopkit/goal.md", "w") as f:
+        f.write(adopted)
+    made = run("new-goal.py", "--slug", "t", "--title", "T", "--date", "2026-01-01", cwd=repo)
+    assert made.returncode == 0, made.stderr
+    base, texts = f"{repo}/docs/plans/2026-01-01-t", {}
+    for kind in ("goal", "master", "progress"):
+        with open(f"{base}-{kind}.md") as f:
+            texts[kind] = re.sub(r"\{\{FILL:([^}]*)\}\}", fill, f.read())
+    texts["master"] = re.sub(r"Kit: [\d.]+\.", f"Kit: {LADDER_KIT}.", texts["master"], count=1)
+
+    def check(**changed: str) -> str:
+        for kind, body in {**texts, **changed}.items():
+            with open(f"{base}-{kind}.md", "w") as f:
+                f.write(body)
+        return run("check-goal.py", "t", cwd=repo).stdout
+
+    def tick(landed: str, evidence: str = GOOD.split("\n## Release notes")[0] + OWNER_READ + LIVE_LINES, ruling: str = "", **changed: str) -> str:
+        os.makedirs(f"{base}-evidence", exist_ok=True)
+        with open(f"{base}-evidence/1.1.md", "w") as f:
+            f.write(evidence)
+        line = f"- [X] Plan 1 step 1: filled{', landed: ' + landed if landed else ''} (docs/plans/2026-01-01-t-evidence/1.1.md)"
+        prog = texts["progress"].replace("- [ ] Plan 1 step 1: filled", line)
+        return check(progress=prog.replace("- None yet.", ruling) if ruling else prog, **changed)
+
+    return repo, texts, check, tick
+
+
+def ladder_goal_test() -> None:
+    """C1: a goal on kit 0.14.5 carries the delivery ladder; one before it may carry the old "stacked PRs" instead."""
+    with tempfile.TemporaryDirectory() as tmp:
+        repo, texts, check, tick = goal_fixture(tmp)
+        goal = texts["goal"]
+        assert check().strip().endswith("ok"), check()
+        assert "ladder" in goal.lower() and "smallest unit main can hold" in goal, goal
+        bare = re.sub("ladder", "path", goal, flags=re.I)
+        assert "each step lands as the smallest unit main can hold" in check(goal=bare), check(goal=bare)
+        stacked = re.sub("ladder", "stacked PRs", goal, flags=re.I)
+        assert "each step lands as the smallest unit main can hold" in check(goal=stacked)  # 0.14.5 wants the ladder
+        old = re.sub(r"Kit: [\d.]+\.", "Kit: 0.14.4.", texts["master"], count=1)
+        assert "smallest unit" not in check(goal=stacked, master=old), check(goal=stacked, master=old)  # either needle
+        assert "smallest unit" not in check(goal=goal, master=old)
+        assert "smallest unit" in check(goal=bare, master=old)  # neither needle
+
+
+def ladder_lands_test() -> None:
+    """C2: each step of a master plan on kit 0.14.5 says where it lands, and a set or plan PR says why."""
+    with tempfile.TemporaryDirectory() as tmp:
+        repo, texts, check, tick = goal_fixture(tmp)
+        m = texts["master"]
+        assert "Lands: main." in m, m
+        assert "has no landing" not in check()
+        assert "has no landing" in check(master=m.replace("Lands: main.", ""))
+        for ok in ("Lands: set shared-schema: the migration and its caller ship together.", "Lands: plan PR: one reviewer reads it whole."):
+            assert "landing" not in check(master=m.replace("Lands: main.", ok)), ok
+        for bad in ("Lands: set shared-schema.", "Lands: set shared-schema:", "Lands: plan PR", "Lands: plan PR:"):
+            out = check(master=m.replace("Lands: main.", bad))
+            assert "landing has no reason" in out and "has no landing" not in out, (bad, out)
+        for bad in ("Lands: somewhere.", "Lands: set : why.", "Lands: stack: why."):
+            assert "has no landing" in check(master=m.replace("Lands: main.", bad)), bad
+        wrapped = m.replace("Proves UC1. Model:", "Proves UC1.\n   Lands: main.\n   Model:").replace(" Lands: main.", "", 1)
+        assert "landing" not in check(master=wrapped), check(master=wrapped)  # a step may wrap
+        old = re.sub(r"Kit: [\d.]+\.", "Kit: 0.14.4.", m, count=1)
+        assert "landing" not in check(master=old.replace("Lands: main.", "")), "a goal before 0.14.5 is not held to it"
+
+
+def ladder_landed_test() -> None:
+    """C3: a ticked step names the rung it landed on; it never lands higher than planned, and lower only by a ruling."""
+    with tempfile.TemporaryDirectory() as tmp:
+        repo, texts, check, tick = goal_fixture(tmp)
+        m = texts["master"]
+        ruled = lambda text, landed, master: tick(landed, master=master, ruling=text)
+        assert tick("main").strip().endswith("ok"), tick("main")
+        assert "names no landed rung" in tick(""), tick("")
+        for bad in ("elsewhere", "set", "stack"):
+            assert "names no landed rung" in tick(bad), bad
+        for good_ in ("main", "set shared-schema", "plan PR"):
+            assert "names no landed rung" not in tick(good_), good_
+        planned_set = m.replace("Lands: main.", "Lands: set s1: one migration.")
+        up = tick("main", master=planned_set)
+        assert "up the ladder" in up and "Plan 1 step 1" in up, up
+        assert "up the ladder" in ruled("- Ruling: Plan 1 step 1 lands on main; it stands alone; none.", "main", planned_set)  # a ruling moves down only
+        planned_plan = m.replace("Lands: main.", "Lands: plan PR: one reviewer reads it whole.")
+        assert "up the ladder" in tick("set s1", master=planned_plan)
+        assert "up the ladder" not in tick("set s1", master=planned_set) and "differs from the plan" not in tick("set s1", master=planned_set)
+        assert "differs from the plan" not in tick("plan PR", master=planned_plan)
+        down = tick("set s1")
+        assert "landed on set s1 but the plan says main" in down and "Ruling:" in down, down
+        assert "up the ladder" not in down
+        assert "differs from the plan" not in ruled("- Ruling: Plan 1 step 1 landed in set s1; the PR conflicted; none.", "set s1", m)
+        assert "differs from the plan" in ruled("- Ruling: Plan 1 step 10 landed in set s1; x; none.", "set s1", m)  # another step's
+        assert "differs from the plan" in ruled("- Ruling: it landed in set s1; x; none.", "set s1", m)  # names no step
+        assert "differs from the plan" in ruled("- Plan 1 step 1 landed in set s1.", "set s1", m)  # not a ruling line
+        assert "differs from the plan" not in ruled("- Ruling: Plan 1 step 1 landed in plan PR; x; none.", "plan PR", m)
+        old = re.sub(r"Kit: [\d.]+\.", "Kit: 0.14.4.", m, count=1)
+        for landed in ("", "main", "plan PR"):
+            out = tick(landed, master=old.replace("Lands: main.", "Lands: set s1: x."))
+            assert "landed" not in out and "ladder" not in out, (landed, out)
+
+
+def closed_test() -> None:
+    """C4: check-pr --closed wants the deployed sha and the signal's reading; check-goal asks it of every ticked step."""
+    cpr = importlib.import_module("check-pr")
+    with tempfile.TemporaryDirectory() as tmp:
+        subprocess.run(["git", "init", "-q", tmp], check=True)
+        os.makedirs(f"{tmp}/.claude")
+        with open(f"{tmp}/.claude/loopkit.json", "w") as f:
+            json.dump({"assurance": ["tests", "lint"]}, f)
+
+        def shut(extra: str, body: str = GOOD) -> str:
+            with open(f"{tmp}/e.md", "w") as f:
+                f.write(body + extra)
+            return run("check-pr.py", f"{tmp}/e.md", "--closed", cwd=tmp).stdout
+        assert shut("\nLive: abc1234\nSignal reading: 99.9% over 1 h\n").strip() == "ok"
+        assert "Live:" not in shut("\nLive: abc1234\nSignal reading: 0 5xx within 15 min\n")
+        with open(f"{tmp}/e.md", "w") as f:
+            f.write(GOOD)
+        assert run("check-pr.py", f"{tmp}/e.md", cwd=tmp).stdout.strip() == "ok"  # only a closed step needs them
+        assert 'no "Live: <sha>" line' in shut("\nSignal reading: 99.9% over 1 h\n")
+        assert 'no "Signal reading: <reading>" line' in shut("\nLive: abc1234\n")
+        for sha in ("abc123", "abcdefg", "a" * 41, "HEAD", ""):
+            assert 'no "Live: <sha>" line' in shut(f"\nLive: {sha}\nSignal reading: 99.9% over 1 h\n"), sha
+        for sha in ("abc1234", "a" * 40, "0123456789abcdef0123", "ABC1234"):
+            assert 'no "Live: <sha>"' not in shut(f"\nLive: {sha}\nSignal reading: 99.9% over 1 h\n"), sha
+        assert "holds no number" in shut("\nLive: abc1234\nSignal reading: looked fine\n")
+        assert "holds no number" not in shut("\nLive: abc1234\nSignal reading: 0 errors\n")
+        na = shut("\nLive: abc1234\nSignal reading: not-applicable: a docs change, nothing deploys\n")
+        assert na.splitlines() == ["note: Signal reading not-applicable: a docs change, nothing deploys", "ok"], na
+        for empty in ("not-applicable", "not-applicable:", "not-applicable: "):
+            out = shut(f"\nLive: abc1234\nSignal reading: {empty}\n")
+            assert "not-applicable with no reason" in out, (empty, out)
+        hidden = shut("\n<!--\nLive: abc1234\nSignal reading: 1 ok\n-->\n")
+        assert 'no "Live: <sha>" line' in hidden and 'no "Signal reading' in hidden, hidden  # GitHub hides a comment
+        # check-goal asks it of every ticked step, from kit 0.14.5
+        os.makedirs(f"{tmp}/g")
+        repo, texts, check, tick = goal_fixture(f"{tmp}/g")
+        plain = GOOD.split("\n## Release notes")[0] + OWNER_READ
+        out = tick("main", evidence=plain)
+        assert "1.1.md: not closed: no \"Live: <sha>\" line" in out and "1.1.md: not closed: no \"Signal reading" in out, out
+        assert tick("main").strip().endswith("ok"), tick("main")
+        out = tick("main", evidence=plain + "\n## Live\n\nLive: abc1234\nSignal reading: not-applicable: no deploy\n")
+        assert re.search(r"^warn: \S*1\.1\.md: Signal reading not-applicable: no deploy$", out, re.M), out
+        old = re.sub(r"Kit: [\d.]+\.", "Kit: 0.14.4.", texts["master"], count=1)
+        assert "not closed" not in tick("", evidence=plain, master=old), "a goal before 0.14.5 is not held to it"
+
+
+def runs_test() -> None:
+    """C5 to C7: what counts as a test run, and what counts as a screenshot."""
+    cpr = importlib.import_module("check-pr")
+    fence = lambda *lines: "```\n" + "\n".join(lines) + "\n```"
+    # C5: a runner chained with anything else is a live run; only a line of runners alone is a test run
+    for chained in ("make test && curl -s /export", "pytest; ./bin/export --report 7",
+                    "make test || ./bin/x", "npm test && ./bin/x | head"):
+        assert not cpr.test_run(fence(f"$ {chained}", "200 a,b", "12 passed")), chained
+    for alone in ("make test", "pytest -q tests/", "make test && npm test", "pytest; go test ./...", "npm run test:ci | pytest",
+                  "pytest -q | tee out.log", "cd web && npm test"):
+        assert cpr.test_run(fence(f"$ {alone}", "12 passed")), alone
+    # the chained line is proof of a live run, and the fence is no test-runner output for the failure
+    for kind in ("service", "cli", ""):
+        text = "## Evidence\n\n### UC1 x\n\n" + fence("$ make test && curl -s /export", "12 passed", "200 a,b") + "\n"
+        said = cpr.problems(GOOD.replace(GOOD[GOOD.index("## Evidence"):GOOD.index("## Signal")], text + "\n"), [], {}, ["tests", "lint"],
+                            {"UC1": kind} if kind else {})
+        assert not [x for x in said if "test-runner" in x], (kind, said)
+        if kind in ("service", "cli", ""):
+            assert not [x for x in said if "UC1" in x], (kind, said)
+    only = GOOD.replace("$ curl -s /export\n200 a,b", "$ make test\n12 passed")
+    assert any("only by test-runner output" in x for x in cpr.problems(only, [], {}, ["tests", "lint"], {"UC1": "service"}))
+    # C6: a block with no "$ " line is a test run when its first line is a runner, whatever it prints after
+    for block in (("pytest -q", "3 passed"), ("pytest -q", ".......                  [100%]"), ("npm test", "> app@1 test", "All suites green"),
+                  ("", "make test", "ok"), ("go test ./...", "ok  \texport\t0.3s")):
+        assert cpr.test_run(fence(*block)), block
+    for block in (("curl -s /export", "200 a,b"), ("GET /export", "200 a,b"), ("curl -s /export", "pytest"), ("make test && curl -s /export", "200"),
+                  ("make test-db-seed", "seeded 3 reports"), ("wrote report-7.csv",)):
+        assert not cpr.test_run(fence(*block)), block
+    unprefixed = GOOD.replace("$ curl -s /export\n200 a,b", "pytest -q\n.......   [100%]")
+    assert any("only by test-runner output" in x for x in cpr.problems(unprefixed, [], {}, ["tests", "lint"], {"UC1": "cli"}))
+    # C7: a link or a bare https URL ending in an image extension is a screenshot, counted once
+    shots = lambda t: len(cpr.images(t))
+    assert shots("[landing](https://x.y/1.png) and [done](https://x.y/2.jpg)") == 2
+    assert shots("see https://x.y/1.png, then https://x.y/2.jpeg.") == 2
+    assert shots("https://github.com/o/r/blob/evidence/s/a.png?raw=true\nhttps://x.y/b.webp#top\nhttps://x.y/c.GIF") == 3
+    assert shots("![a](https://x.y/1.png)") == 1 and shots('<img src="https://x.y/1.png" alt="a">') == 1
+    assert shots("![a](https://x.y/1.png) [b](https://x.y/2.png)") == 2
+    assert shots("[a](./1.png) [b](/tmp/2.png) [c](http://x.y/3.png) [d](https://x.y/page) https://x.y/a.png.txt https://x.y/png") == 0
+    assert shots("`https://x.y/1.png`\n```\nhttps://x.y/2.png\n```") == 0
+    flow = "[lands](https://x.y/1.png)\n[done](https://x.y/2.png)"
+    ui = GOOD.replace("```\n$ curl -s /export\n200 a,b\n```", flow)
+    assert not [x for x in cpr.problems(ui, [], {}, ["tests", "lint"], {"UC1": "ui"}) if "not proven" in x]
+    one = GOOD.replace("```\n$ curl -s /export\n200 a,b\n```", "![lands](https://x.y/1.png)")
+    assert any("not proven" in x for x in cpr.problems(one, [], {}, ["tests", "lint"], {"UC1": "ui"}))  # one image is not a flow
+
+
+def opus_build_test() -> None:
+    """C8, main's rule (src/core/plan.ts): a step on opus or fable is a build step unless its title starts with design, review,
+    diagnose or orchestrate and carries no second, build verb; the cases are main's test/core/plan.test.ts."""
+    with tempfile.TemporaryDirectory() as tmp:
+        repo, texts, check, tick = goal_fixture(tmp)
+        m, said = texts["master"], "no design, review, diagnosis or orchestration"
+        whole = lambda text, master=m: check(master=master.replace("filled Proves UC1. Model: sonnet, a specified function.", text))
+        for fine in ("Build it. Model: sonnet.", "Rename. Model: haiku.", "Design the data model. Model: opus.", "Fresh-context review of the diff. Model: opus.",
+                     "Diagnose the failed gate. Model: fable.", "Built earlier. Built on: opus (before the rule).",
+                     "Fresh-context review of the branch. Model: opus.", "Design the hook API. Model: opus.", "Whole-tree review. Model: fable.",
+                     "Diagnosis of the red gate. Model: opus.", "Review of the diff. Model: opus.", "Diagnose the failing build. Model: opus.",
+                     "Design the build pipeline. Model: opus.", "Review the fix. Model: opus.", "Design the port for pages. Model: opus.",
+                     "Orchestrate the lead. Model: opus.", "Security review of the login. Model: opus.", "UX review. Model: fable.",
+                     "Final review. Model: opus."):
+            assert said not in whole(fine), fine
+        for built in ("Core: the parser. Model: opus.", "Adapter and CLI,\n   wired in. Model: opus.", "Docs. Model: fable.",
+                      "Implement the review module per the design doc. Model: opus.", "Build it. Model: **opus**.", "Build it. Model: `opus`.",
+                      "Build it. Model: claude-opus-5-5.", "Build it. Model: claude-fable-5-2.", "Build it. Model: Opus 5.5.",
+                      "Review fixes: build the adapter. Model: opus.", "Design and implement the hook. Model: opus.",
+                      "Review and port the check. Model: opus.", "Design and build the adapter. Model: opus.", "Review, then fix the findings. Model: opus.",
+                      "Design; implement it. Model: opus.", "Design; build the adapter. Model: opus.", "Review, then port the check. Model: opus."):
+            assert said in whole(built), built
+        # every input of main's test/core/plan.test.ts (48bc006, "plan --check reads the whole step"), with main's count of findings;
+        # a step's text goes after "1. ", later steps and bold lines are on their own lines
+        for steps, want in (
+                ("Core: the parser. Model: sonnet.\n2. Adapter and CLI,\n   wired in. Model: opus.\n3a. Docs. Model: fable.", 2),
+                ("Build it.\n**Model:** opus", 1),
+                ("Design and implement the hook. Model: opus.\n2. Review and port the check. Model: opus.\n3. Review of the diff. Model: opus.", 2),
+                ("Review: build the adapter. Model: opus.", 1),
+                ("Review of the diff. Then implement the fixes. Model: opus.", 1),
+                ("Review and approve the PR. Model: opus.\n2. Review the diff, then sign off. Model: opus.", 0),
+                ("Diagnose and report the flake. Model: opus.", 0),
+                ("Build X. Model: sonnet.\n**Gates:**\n2. Build Y. Model: opus.", 0),
+                ("Build X.\n**Model: opus**\n**Gates:**", 1),
+                ("Build X.\n**Model: opus**", 1),
+                ("Build X. Model: sonnet.\n**Note**\n2. Build Y. Model: opus.", 0),
+                ("Review the parser. Then fix it. Model: opus.", 1),
+                ("Review the parser: then fix it. Model: opus.", 1),
+                ("Review the diff. Fix the findings. Model: opus.", 1),  # each separator alone: period, comma, then
+                ("Review the diff, fix the findings. Model: opus.", 1),
+                ("Review the diff then fix the findings. Model: opus.", 1),
+                ("Review the diff. model: opus. Then fix it.", 0),  # the model line is found without regard to case
+                ("Build X.\n**model: opus**\n**Gates:**", 1)):
+            got = sum(said in ln for ln in whole(steps).splitlines())
+            assert got == want, (steps, got, want)
+        old = re.sub(r"Kit: [\d.]+\.", "Kit: 0.14.4.", m, count=1)
+        assert said not in whole("Build it. Model: opus.", old), "before 0.14.5"
+        assert said not in check(), check()
+
+
+def issue_test() -> None:
+    """C9: in a repo with a tracker, a master plan on kit 0.14.5 names the parent issue the goal tracks, with its title;
+    a repo with no tracker has no Issue line. And the tracker's settings."""
+    with tempfile.TemporaryDirectory() as tmp:
+        os.makedirs(f"{tmp}/none")
+        repo, texts, check, tick = goal_fixture(f"{tmp}/none")
+        said = 'no "Issue: ABC-12: <title>" line'
+        assert "Issue:" not in texts["master"] and said not in check() and check().strip().endswith("ok"), check()  # no tracker
+        os.makedirs(f"{tmp}/with")
+        repo, texts, check, tick = goal_fixture(f"{tmp}/with", tracker={})
+        m = texts["master"]
+        line = re.search(r"^Issue: [^\n]*$", m, re.M)
+        assert line and re.match(r"Issue: [A-Z]+-\d+\b", line.group(0)), m[:400]
+        assert said not in check() and "without its title" not in check() and check().strip().endswith("ok"), check()
+        assert said in check(master=m.replace(line.group(0), ""))
+        out = check(master=m.replace(line.group(0), "Issue: ABC-12: Queue parser"))  # the documented form passes C9 and the title rule
+        assert said not in out and "without its title" not in out, out
+        for doc in (f"{TEMPLATES}/master.md", f"{HERE}/../SKILL.md"):
+            with open(doc) as f:
+                assert "ABC-12: <title>" in f.read(), doc
+        for bad in ("Issue: the parent", "Issue: ABC-57", "Issue: ABC-57:", "Issue: abc-57 Parent", "Issue: A-57 Parent", "Issue:ABC-57 Parent"):
+            assert said in check(master=m.replace(line.group(0), bad)), bad
+        for good_ in ('Issue: ABC-57 "Security work"', "Issue: ABC-57: Security work", "Issue: ABC-57 (Security work)", "Issue: K8S2-5 Upgrade"):
+            out = check(master=m.replace(line.group(0), good_))
+            assert said not in out, (good_, out)
+        old = re.sub(r"Kit: [\d.]+\.", "Kit: 0.14.4.", m, count=1)
+        assert said not in check(master=old.replace(line.group(0), "")), "before 0.14.5"
+    # the settings: a tracker's parents by kind, its week label and its hand-off, merged over the defaults
+    with tempfile.TemporaryDirectory() as tmp:
+        subprocess.run(["git", "init", "-q", tmp], check=True)
+        os.makedirs(f"{tmp}/.claude")
+        cfg = lambda text: (open(f"{tmp}/.claude/loopkit.json", "w").write(text), run("check-goal.py", "t", cwd=tmp))[1]
+        assert "tracker must be" in cfg('{"tracker": "ABC"}').stdout + cfg('{"tracker": "ABC"}').stderr
+        for bad in ('{"tracker": {"parents": []}}', '{"tracker": {"parents": {"security": 57}}}', '{"tracker": {"week_label": 3}}', '{"tracker": {"handoff": []}}', '{"tracker": {"maintenance_track": 3}}', '{"tracker": {"maintenance_parent": ["ABC-9"]}}',
+                    '{"tracker": {"unknown": 1}}'):
+            out = cfg(bad)
+            assert "tracker" in out.stdout + out.stderr and "no single goal" not in out.stderr, (bad, out.stderr)
+        for fine in ('{}', '{"tracker": {"parents": {"security": "ABC-57"}, "week_label": "Week 51", "handoff": "message the tracker session", "maintenance_track": "Tooling", "maintenance_parent": "ABC-9"}}', '{"tracker": {"week_label": "w"}}'):
+            assert "tracker" not in cfg(fine).stderr, fine
+        sys.path.insert(0, HERE)
+        import config
+        assert "tracker" not in config.DEFAULTS  # no tracker key, no tracker
+
+
+def file_edit_test() -> None:
+    """C10: a goal on kit 0.14.5 carries the file-edit rule: files change only with the Read, Edit and Write tools."""
+    with tempfile.TemporaryDirectory() as tmp:
+        repo, texts, check, tick = goal_fixture(tmp)
+        goal, said = texts["goal"], "file-edit rule"
+        assert "Read, Edit and Write" in goal and said not in check() and check().strip().endswith("ok"), check()
+        bare = goal.replace("Read, Edit and Write", "editing")
+        assert said in check(goal=bare), check(goal=bare)
+        assert said in check(goal=goal.replace("Read, Edit and Write", "read, edit and write"))  # as written
+        old = re.sub(r"Kit: [\d.]+\.", "Kit: 0.14.4.", texts["master"], count=1)
+        assert said not in check(goal=bare, master=old), "a goal before 0.14.5 is not held to it"
+        for name in ("goal-pr.md", "goal-production.md", "brief.md"):  # the templates carry it
+            with open(f"{TEMPLATES}/{name}") as f:
+                assert "Read, Edit and Write" in f.read(), name
+
+
+def template_rules_test() -> None:
+    """Both goal templates keep their three rules: a late people-or-data choice is a ruling under Waiting on, a ticked step is
+    never redone, and the state branch is never main or a plan branch."""
+    for name in ("goal-pr.md", "goal-production.md"):
+        with open(f"{TEMPLATES}/{name}") as f:
+            text = f.read()
+        for rule in ("as a ruling under Waiting on (§VIII.4)", "never redo a ticked step", "in its own worktree, never main or a plan branch"):
+            assert rule in text, (name, rule)
+    with open(f"{TEMPLATES}/goal-production.md") as f:
+        assert "reads true, before against after, from every source named" in f.read()  # the 0.14.4 wording
+    with open(f"{TEMPLATES}/goal-pr.md") as f, open(f"{HERE}/../SKILL.md") as s:
+        assert "write-goal, The tracker" in f.read() and "**The tracker**" in s.read()  # the goal points; SKILL.md holds the rule
+
+
+def parse_and_warning_test() -> None:
+    """C8 reads steps as main's planCheck does (1a. and - are steps, continuation lines join, only a heading or a bold label
+    without a colon ends Steps); no script passes a positional count to re.split or re.sub (a DeprecationWarning on 3.13)."""
+    import ast
+    with tempfile.TemporaryDirectory() as tmp:
+        repo, texts, check, tick = goal_fixture(tmp)
+        m, said = texts["master"], "no design, review, diagnosis or orchestration"
+        whole = lambda text, master=m: check(master=master.replace("filled Proves UC1. Model: sonnet, a specified function.", text))
+        assert said in whole("Design the core. Model: sonnet. Lands: main.\n1a. Docs. Model: opus."), "1a. is its own step"
+        assert said not in whole("Build X. Model: sonnet. Lands: main.\n**Steps**\nmore. Model: opus."), "a heading closes the step"
+        assert said in whole("Core. Model: sonnet. Lands: main.\n- Build it. Model: Opus 5.5."), "a bullet is its own step"
+        assert said not in whole("Build X. Model: sonnet. Lands: main.\n- Fresh-context review. Model: opus.")
+        assert said in whole("Build it.\n**Model:** opus"), "a bold Model: line belongs to the step above"
+        assert said in whole("Build it.\n**Model: opus**\nLands: main."),"a bold line with a colon belongs to the step above"
+        assert said in whole("Adapter and CLI,\n   wired in. Model: opus."), "continuation lines join"
+        assert said not in whole("Build X. Model: sonnet. Lands: main.\n**Note**\n2. Build Y. Model: opus."), "a bold label ends Steps"
+        assert said in check(master=m.replace("**Steps**", "### Steps").replace("filled Proves UC1. Model: sonnet, a specified function.", "Build it. Model: opus."))
+        assert said in whole("Core. Model: sonnet. Lands: main.\n3a. Docs. Model: fable.")
+        assert said not in whole("Build X. Model: sonnet. Lands: main.\n**Gates:**\n2. Build Y. Model: opus."), "a bold line with a colon but no Model: ends Steps"
+        build = "filled Proves UC1. Model: sonnet, a specified function."
+        for head, opens in (("**Steps:**", True), ("**STEPS**", True), ("### Steps:", True), ("**Steps for later**", False), ("**Steps and gates**", False)):
+            out = check(master=m.replace("**Steps**", head).replace(build, "Build it. Model: opus."))
+            assert (said in out) == opens, (head, opens)
+        # only the text before `Model:` is read for a second build verb, and the prefix is stripped from it
+        assert said not in whole("Review the diff. Model: opus. Then fix the findings. Lands: main."), "after Model: is not read"
+        assert said in whole("Security review fixes. Model: opus."), "a prefix word before the exempt word"
+    for name in os.listdir(HERE):
+        if name.endswith(".py"):
+            with open(f"{HERE}/{name}") as f:
+                for call in (n for n in ast.walk(ast.parse(f.read())) if isinstance(n, ast.Call)):
+                    fn = call.func
+                    if isinstance(fn, ast.Attribute) and isinstance(fn.value, ast.Name) and fn.value.id == "re":
+                        limit = {"split": 2, "sub": 3, "subn": 3}.get(fn.attr)
+                        assert limit is None or len(call.args) <= limit, (name, call.lineno, f"re.{fn.attr} count/maxsplit as keyword")
+
+
+def goal_size_test() -> None:
+    """A filled goal fits /goal's 4,000 characters: both templates, every free-text blank (title, FILL, PROJECT, assurance) at
+    80 characters, the spec and Granted blanks at 100, the short ones (owner, slug, date, dir, model, count, runner) at a
+    realistic length."""
+    short = {"OWNER": "Sam", "SLUG": "checkout-v2", "DATE": "2026-12-16", "PLANS_DIR": "docs/plans", "ORCHESTRATOR": "Opus 5.5",
+             "MAX_PARALLEL": "3", "RUNNER": "make"}
+    for name in ("goal-pr.md", "goal-production.md"):
+        with open(f"{TEMPLATES}/{name}") as f:
+            text = f.read().rstrip("\n")
+        # the spec and the Granted line run long: 100 characters each
+        long_ = re.sub(r"\{\{(\w+)([^}]*)\}\}", lambda m: short.get(m.group(1), "x" * (100 if re.search(r"permission|the spec", m.group(2)) else 80)), text)
+        assert len(long_) <= 4000, (name, len(long_))
+        assert "(overriding its one-implementer rule)" in text, name  # superpowers:subagent-driven-development runs one at a time without it
+
+
+def goal_warn_test() -> None:
+    """The length advice is 3,800 characters, a goal's room for a revision (the fixed text alone is over 3,000)."""
+    with tempfile.TemporaryDirectory() as tmp:
+        repo, texts, check, tick = goal_fixture(tmp)
+        goal = texts["goal"]
+        pad = lambda n: goal + " " + "x" * (n - len(goal) - 1)
+        assert "keep it under" not in check(goal=pad(3700)), "3,700 is within the advice"
+        assert "keep it under 3,800" in check(goal=pad(3900))
+
+
+def runner_plumbing_test() -> None:
+    """C5: only a runner chained with a live program is a live run; plumbing around a runner (cd, tee, tail, ...) is not."""
+    cpr = importlib.import_module("check-pr")
+    fence = lambda *lines: "```\n" + "\n".join(lines) + "\n```"
+    for plumbed in ("cd api && pytest tests/test_login.py", "pytest -q 2>&1 | tail -3", "make test | tee out.log", "pytest -q | tee out.log",
+                    "export CI=1 && make test", "CI=1 pytest -q", "pytest | grep -c passed", "make test | head -20", "pytest && echo done",
+                    "CI=1; make test", "true && make test", "cat in.txt | pytest", "source .venv/bin/activate && pytest",
+                    ". .venv/bin/activate && pytest -q", "pytest | sort", "pytest | wc -l", "pytest | sed -n 1,5p"):
+        assert cpr.test_run(fence(f"$ {plumbed}", "3 passed")), plumbed
+    # a substitution runs a program: the segment is live whatever its first word
+    for sub in ("echo $(curl -s localhost/x) && make test", "make test && echo `./bin/x`", "pytest | cat <(./bin/x)", "cd $(./bin/where) && pytest"):
+        assert not cpr.test_run(fence(f"$ {sub}", "3 passed")), sub
+    for none in ("cd api", "echo hi", "CI=1", "cat out.log | tail -3"):  # plumbing alone runs no test
+        assert not cpr.test_run(fence(f"$ {none}", "3 passed")), none
+    for live in ("make test && curl -s /export", "cd api && pytest && ./bin/export", "pytest | tee out.log && curl -s /x",
+                 "pytest | ./bin/export --report 7"):
+        assert not cpr.test_run(fence(f"$ {live}", "3 passed")), live
+    for c in ("cd api && pytest tests/test_login.py", "pytest -q 2>&1 | tail -3", "make test | tee out"):
+        only = GOOD.replace("$ curl -s /export\n200 a,b", f"$ {c}\n3 passed")
+        assert any("only by test-runner output" in x for x in cpr.problems(only, [], {}, ["tests", "lint"], {"UC1": "service"})), c
+
+
+def closed_markdown_test() -> None:
+    """C4: bold, backticks and letter case around the Live and Signal reading lines still close a step."""
+    cpr = importlib.import_module("check-pr")
+    for body in ("Live: `abc1234`\nSignal reading: 99.9% over 1 h", "**Live:** abc1234\n**Signal reading:** 99.9% over 1 h",
+                 "Live: ABC1234\nSignal reading: 0 errors", "- **Live:** `abc1234`\n- **Signal reading:** `99.9%`",
+                 "Live: abc1234\n**Signal reading:** not-applicable: no deploy",
+                 "Live: abc1234\nSignal reading: Not-applicable: docs only"):
+        assert cpr.closed(body)[0] == [], (body, cpr.closed(body))
+    assert cpr.closed("Live: abc1234\n**Signal reading:** not-applicable: no deploy")[1] == ["Signal reading not-applicable: no deploy"]
+    assert cpr.closed("Live: abc1234\nSignal reading: Not-applicable: docs only")[1] == ["Signal reading not-applicable: docs only"]
+    assert cpr.closed("Live: abc1234\n**Signal reading: not-applicable: no deploy**")[1] == ["Signal reading not-applicable: no deploy"]
+    assert any("no reason" in x for x in cpr.closed("Live: abc1234\n**Signal reading: not-applicable:**")[0])
+    for empty in ("**Signal reading:** not-applicable","Signal reading: Not-Applicable:", "Signal reading: `not-applicable`"):
+        assert any("no reason" in x for x in cpr.closed("Live: abc1234\n" + empty)[0]), empty
+    assert cpr.closed("**Live:** `zzz1234`\nSignal reading: 1 ok")[0]  # still hex
+    assert cpr.closed("Live: abc123\nSignal reading: 1 ok")[0]
+
+
+def test_run_anchor_test() -> None:
+    """C6: a runner counts only at the start of a fence's first line; and from kit 0.14.4's goals, not at all (unchanged)."""
+    cpr = importlib.import_module("check-pr")
+    fence = lambda *lines: "```\n" + "\n".join(lines) + "\n```"
+    for block in (("src/login.test.ts:3 unused import",), ("Running go test for pkg", "done"), ("see pytest output", "ok"),
+                  ("lint warning in test_login.py line 3",)):
+        assert not cpr.test_run(fence(*block)), block
+    for block in (("  pytest -q", "3 passed"), ("make test", "ok"), ("\tgo test ./...", "ok  \texport\t0.3s")):
+        assert cpr.test_run(fence(*block)), block
+    # a goal before 0.14.5 is not held to the first-line rule
+    assert not cpr.test_run(fence("pytest -q", ".......  [100%]"), ladder=False)
+    assert cpr.test_run(fence("pytest -q", "3 passed"), ladder=False)  # what runners print still counts
+    unprefixed = GOOD.replace("$ curl -s /export\n200 a,b", "pytest -q\n.......   [100%]")
+    assert any("only by test-runner output" in x for x in cpr.problems(unprefixed, [], {}, ["tests", "lint"], {"UC1": "cli"}))
+    assert not [x for x in cpr.problems(unprefixed, [], {}, ["tests", "lint"], {}, ladder=False) if "UC1" in x]
+    assert [x for x in cpr.problems(unprefixed, [], {}, ["tests", "lint"], {}) if "UC1" in x]  # held to it from 0.14.5
+    said = cpr.problems(unprefixed, [], {}, ["tests", "lint"], {"UC1": "service"}, ladder=False)  # no curl: not proven, and no test run
+    assert any("UC1 (service) is not proven" in x for x in said), said
+    # end to end: check-goal holds a 0.14.5 goal to it and a 0.14.4 goal not
+    with tempfile.TemporaryDirectory() as tmp:
+        repo, texts, check, tick = goal_fixture(tmp)
+        ev = unprefixed.split("\n## Release notes")[0] + OWNER_READ + LIVE_LINES
+        old = re.sub(r"Kit: [\d.]+\.", "Kit: 0.14.4.", texts["master"], count=1)
+        assert "only by test-runner output" in tick("main", evidence=ev), tick("main", evidence=ev)
+        before = tick("", evidence=ev, master=old)
+        assert "1.1.md: UC1" not in before, "a goal before 0.14.5 is not held to it: " + before
+        open(f"{repo}/docs/plans/2026-01-01-t-evidence/1.1.md", "w").write(ev)
+        gate = run("check-pr.py", f"{repo}/docs/plans/2026-01-01-t-evidence/1.1.md", cwd=repo).stdout  # check-pr alone, beside its master
+        assert "only by test-runner output" not in gate, gate  # the master on disk is 0.14.4
+
+
+def opus_whole_line_test() -> None:
+    """C8: the step's title decides, not a design word later in its line: a step on opus or fable that does not start with
+    design, review, diagnose or orchestrate is a build, and so is one that names a second, build verb."""
+    with tempfile.TemporaryDirectory() as tmp:
+        repo, texts, check, tick = goal_fixture(tmp)
+        m, said = texts["master"], "no design, review, diagnosis or orchestration"
+        whole = lambda text: check(master=m.replace("filled Proves UC1. Model: sonnet, a specified function.", text))
+        for built in ("Write the parser. Model: opus.", "Write the parser. Model: opus, design is settled. Lands: main.",
+                      "Write the migration (design in 1.1). Model: opus. Lands: main.", "Fix the reviewer's findings in the parser. Model: opus. Lands: main.",
+                      "Write the design doc. Model: opus.", "Review fixes and merge. Model: opus.", "Design and implement the queue. Model: opus."):
+            assert said in whole(built), built
+        for fine in ("Design the queue. Model: opus 5.5, the concurrency is subtle.", "Review the parser. Model: opus.",
+                     "Fresh-context review of step 2. Model: opus.", "Diagnose the failed gate. Model: fable.", "Implement the parser. Model: sonnet."):
+            assert said not in whole(fine), fine
+        assert said not in whole("Review the branch, then add notes. Model: opus."), "add is not a build verb of the rule"
+        for titled in ("Review the parser. Then fix it. Model: opus.", "Review the parser: then fix it. Model: opus."):
+            assert said in whole(titled), titled  # the build verb is read in the whole step before Model:, as on main
+        assert said in whole("Write a doc. Model: opus. Lands: set x: review of the whole set."), "the Lands reason is no design"
+
+
+def issue_github_test() -> None:
+    """C9: a GitHub Issues tracker's "#42" is an issue id."""
+    with tempfile.TemporaryDirectory() as tmp:
+        repo, texts, check, tick = goal_fixture(tmp, tracker={})
+        m = texts["master"]
+        line = re.search(r"^Issue: [^\n]*$", m, re.M).group(0)
+        said = 'no "Issue: ABC-12: <title>" line'
+        for good_ in ("Issue: #42 Checkout v2", "Issue: #7: Checkout v2", 'Issue: #42 "Checkout v2"'):
+            assert said not in check(master=m.replace(line, good_)), good_
+        for bad in ("Issue: #42", "Issue: #x Checkout", "Issue: 42 Checkout", "Issue:#42 Checkout"):
+            assert said in check(master=m.replace(line, bad)), bad
+
+
+def plugin_version_check(kit: str) -> None:
+    """config.KIT names the plugin's version; the check is for loopkit's own repo, a repo's copy of the kit has no plugin.json."""
+    path = os.path.join(HERE, "..", "..", "..", ".claude-plugin", "plugin.json")
+    if os.path.exists(path):
+        with open(path) as f:
+            assert json.load(f)["version"] == kit, "config.KIT and plugin.json name different versions"
+
+
+def copy_without_plugin_test() -> None:
+    """A repo's copy of the kit (skills/ with no .claude-plugin beside it) runs the version check without crashing."""
+    with tempfile.TemporaryDirectory() as tmp:
+        shutil.copytree(os.path.dirname(os.path.dirname(HERE)), f"{tmp}/skills", ignore=shutil.ignore_patterns("__pycache__"))
+        assert not os.path.exists(f"{tmp}/.claude-plugin")
+        code = "import sys; sys.path.insert(0, sys.argv[1]); import config, test_goal_kit as k; k.plugin_version_check(config.KIT); print('ok')"
+        out = subprocess.run([sys.executable, "-c", code, f"{tmp}/skills/write-goal/scripts"], capture_output=True, text=True)
+        assert out.stdout.strip() == "ok", out.stderr[-400:]
+
+
+def main() -> None:
+    os.environ["TZ"] = "America/New_York"  # the owner's zone, wherever the suite runs: a UTC runner is a UTC owner
+    __import__("time").tzset()
+    templates_test()
+    with tempfile.TemporaryDirectory() as repo:
+        subprocess.run(["git", "init", "-q", repo], check=True)
+        new = ("new-goal.py", "--slug", "t", "--title", "T", "--date", "2026-01-01")
+
+        raw = run(*new, cwd=repo)
+        assert raw.returncode == 1 and "adopt" in raw.stderr, raw.stderr
+
+        os.makedirs(f"{repo}/.claude/loopkit")
+        with open(f"{repo}/.claude/loopkit.json", "w") as f:
+            json.dump({"owner": "Sam", "runner": "make", "bypass": ["npx"]}, f)
+        with open(f"{TEMPLATES}/goal-pr.md") as f:
+            adopted = re.sub(r"\{\{PROJECT:[^}]*\}\}", "`make test`", f.read())
+        with open(f"{repo}/.claude/loopkit/goal.md", "w") as f:
+            f.write(adopted)
+
+        made = run(*new, cwd=repo)
+        assert made.returncode == 0, made.stderr
+        base = f"{repo}/docs/plans/2026-01-01-t"
+
+        fresh = run("check-goal.py", "t", cwd=repo)
+        assert fresh.returncode == 1 and "unfilled" in fresh.stdout, fresh.stdout
+
+        texts = {}
+        for kind in ("goal", "master", "progress"):
+            with open(f"{base}-{kind}.md") as f:
+                body = f.read()
+            texts[kind] = re.sub(r"\{\{FILL:([^}]*)\}\}", fill, body)
+        assert "Sam" in texts["goal"] and "up to 5 at once" in texts["goal"], texts["goal"]
+        assert "{{" not in texts["goal"] and "the model its step names" in texts["goal"], texts["goal"]
+
+        def check(**changed: str) -> str:
+            for kind, body in {**texts, **changed}.items():
+                with open(f"{base}-{kind}.md", "w") as f:
+                    f.write(body)
+            return run("check-goal.py", "t", cwd=repo).stdout
+
+        assert check().strip().endswith("ok"), check()
+        assert "refuses over 4,000" in check(goal=texts["goal"] + "x" * 4001)
+        assert "em-dash" in check(goal=texts["goal"] + "\N{EM DASH}")
+        m = texts["master"]
+        kit = importlib.import_module("config").KIT
+        assert re.search(rf"^Written .* Kit: {re.escape(kit)}\.", m, re.M), m[:300]
+        plugin_version_check(kit)
+        old_kit = m.replace(f" Kit: {kit}.", "", 1)  # a goal started before 0.14: no Kit line
+        assert "Kit:" not in old_kit
+        assert "G1 has no baseline" in check(master=m.replace("Baseline: 404 at 09:10", "Baseline: unknown"))
+        assert "missing or empty" in check(progress="")
+        assert "In flight" in check(goal=texts["goal"].replace("In flight", "in flight"))
+        assert "smallest unit main can hold" in check(goal=re.sub("ladder", "path", texts["goal"], flags=re.I))
+        assert "complete evidence" in check(goal=texts["goal"].replace("check-pr.py", "a check"))
+        for needle, rule in (("§VIII.4", "is asked, not ruled"), ("progress.py", "come from the clock"), ("after a compaction", "re-read after a compaction")):
+            assert rule in check(goal=texts["goal"].replace(needle, "x")), needle
+        assert "write-goal sequence" in check(goal=texts["goal"].replace("nothing skipped", "mostly"))
+        assert "In flight" in check(progress=texts["progress"].replace("## In flight", "## Later"))
+        pp = texts["progress"]
+        # The tracking page: its link on a line of its own above the first section, or the run has skipped it.
+        assert re.search(r"^Tracking: https://\S+ ETA: ", pp.split("\n## ", 1)[0], re.M), pp[:400]
+        untracked = re.sub(r"^Tracking: [^\n]*\n", "", pp, flags=re.M)
+        assert "no tracking page" in check(progress=untracked), check(progress=untracked)
+        assert "no tracking page" in check(progress=pp.replace("Tracking: https://", "Tracking: see chat ", 1))
+        assert "no tracking page" in check(progress=untracked.replace("## Log\n", "## Log\n\nTracking: https://claude.ai/artifact/x\n", 1))
+        assert "no tracking page" not in check(), check()
+        assert "no tracking page" not in check(progress=pp.replace("Tracking: ", "**Tracking:** ", 1))  # bold, as Markdown shows it
+        # The ETA rides on the Tracking line in the owner's local time, labelled with its zone, restated at each
+        # republish: none, one in UTC, or one already passed, fails.
+        zone = __import__("time").strftime("%Z")
+        eta = re.search(r"^Tracking: \S+ ETA: (\S+ \S+ \S+)$", pp, re.M)
+        assert eta and eta.group(1) == f"2999-01-01 09:00 {zone}", pp[:300]
+        assert "Tracking line has no ETA" in check(progress=pp.replace(f" ETA: 2999-01-01 09:00 {zone}", "", 1))
+        assert "Tracking line has no ETA" in check(progress=pp.replace(f"09:00 {zone}", "09:00", 1))
+        for utc in ("UTC", "GMT", "Z"):
+            assert "ETA is in UTC" in check(progress=pp.replace(f"09:00 {zone}", f"09:00 {utc}", 1)), utc
+        on = lambda tz: subprocess.run([sys.executable, os.path.join(HERE, "check-goal.py"), "t"], cwd=repo, capture_output=True,
+                                       text=True, env={**os.environ, "TZ": tz}).stdout
+        check(progress=pp.replace(f"09:00 {zone}", "09:00 UTC", 1))
+        assert "ETA is in UTC" in on("UTC"), on("UTC")  # a cloud session's clock is not the owner's zone
+        check(progress=pp.replace(f"09:00 {zone}", "09:00 GMT", 1))
+        assert "ETA is in UTC" not in on("Europe/London"), on("Europe/London")  # an owner in London in winter
+        assert f"ETA (2020-01-01 09:00 {zone}) is before the Now line" in check(progress=pp.replace("ETA: 2999-01-01", "ETA: 2020-01-01", 1))
+        assert "before the Now line" not in check(progress=pp.replace(f"ETA: 2999-01-01 09:00 {zone}", "ETA: 2020-01-01 09:00 XYZ", 1))
+        for offset in ("-03", "+04", "+0530"):  # what date +%Z prints in Sao Paulo, Dubai, a custom zone
+            assert "ETA" not in check(progress=pp.replace(f"09:00 {zone}", f"09:00 {offset}", 1)), offset
+        assert "ETA" not in check(), check()
+        # Kit 0.14.4 rules, for goals started on it: a ticket id carries its title, evidence has no em-dash,
+        # no file grows forever, a merge grant names its command.
+        assert "PTL-191 is named without its title" in check(progress=pp.replace("- Nothing yet.", "- PTL-191 needs a ruling"))
+        for titled in ('PTL-191 "Tracking pages"', "PTL-191 (Tracking pages)", "PTL-191: Tracking pages",
+                       "https://linear.app/x/issue/PTL-191/tracking-pages", "SHA-256 and UTF-8"):
+            assert "without its title" not in check(progress=pp.replace("- Nothing yet.", f"- {titled}" + (", then PTL-191 again" if "PTL" in titled else ""))), titled
+        assert "without its title" not in check(master=old_kit, progress=pp.replace("- Nothing yet.", "- PTL-191 needs a ruling"))
+        for not_ticket in ("ES-2015, PR-12, K8S-1, AES-256, P95-500, H2-2, MD5-1, COVID-19, ARM64-8, US-1 and SHA-256",
+                           "`PTL-9` in code", "output:\n\n```\nPTL-9 in output\n```", "see https://x.atlassian.net/browse/PTL-9 now"):
+            said = check(progress=pp.replace("- Nothing yet.", f"- {not_ticket}"))
+            assert "without its title" not in said, (not_ticket, said)
+        for titled in ('**PTL-191** "Tracking pages"', "[PTL-191](https://linear.app/x/issue/PTL-191) (Tracking pages)"):
+            assert "without its title" not in check(progress=pp.replace("- Nothing yet.", f"- {titled}")), titled
+        assert "PTL-191 is named without" in check(progress=pp.replace("- Nothing yet.", '- `PTL-191` in code, then PTL-191 bare'))
+        big = pp.replace("## Log\n", "## Log\n" + "- 2026-01-01 09:00 UTC: an old line of history\n" * 2000, 1)
+        assert "FAIL: progress file is" in check(progress=big) and "keeps current state" in check(progress=big)
+        assert "FAIL: progress file is" not in check(master=old_kit, progress=big)  # a warning on an older kit
+        with open(f"{repo}/.claude/loopkit/lessons.md", "w") as f:
+            f.write("- an old lesson\n" * 6000)
+        assert "FAIL: .claude/loopkit/lessons.md is 96 KB" in check(), check()
+        assert "FAIL: .claude/loopkit/lessons.md" not in check(master=old_kit)  # a warning on an older kit
+        os.remove(f"{repo}/.claude/loopkit/lessons.md")
+        grant = texts["goal"].replace("Granted: filled", "Granted: merging each PR once its checks pass")
+        assert "a merge grant names its command" in check(goal=grant), check(goal=grant)
+        assert "merge grant" not in check(goal=grant.replace("once its checks", "with `gh pr merge --squash --admin` once its checks"))
+        assert "merge grant" not in check(goal=texts["goal"].replace("Granted: filled", "Granted: none, Sam merges"))
+        assert "merge grant" not in check(goal=grant, master=old_kit)
+        for not_a_merge in ("Granted: push and resolve merge conflicts; never merge.", "Granted: no merging, opening PRs only."):
+            assert "merge grant" not in check(goal=texts["goal"].replace("Granted: filled.", not_a_merge)), not_a_merge
+        eg = texts["goal"].replace("Granted: filled.", "Granted: merge, e.g. `gh pr merge --squash` once green.")
+        assert "merge grant" not in check(goal=eg), check(goal=eg)
+        flight = lambda item: check(progress=pp.replace("- Nothing.", item))
+        assert "does not end with its time left" in flight("- Plan 1 step 1, sonnet, wt-1")
+        assert "does not end with its time left" in flight("- Plan 1 step 1, branch feat/2d-chart, sonnet")
+        for ok_item in ("- Plan 1 step 1, sonnet, wt-1, 40m", "- None.", "- nothing running", "- step, 1d 5h", "- step, 1h20m",
+                        "- step, 90 min.", "- step, 2 hours", "- step, 45 minutes", "- step, 30 mins", "- step, 1 day"):
+            assert "does not end with its time left" not in flight(ok_item), ok_item
+        assert "does not end with its time left" in check(progress=pp.replace("## In flight", "## In flight (1)").replace("- Nothing.", "- step, sonnet"))
+        assert "row has no time left" in check(progress=pp.replace("| 2h 30m |", "| soon |"))
+        assert "row has no time left" in check(progress=pp.replace("| filled | nothing | 2h 30m |", "| deploy the 2d view | nothing | soon |"))
+        assert "row has no time left" not in check(progress=pp.replace("| --- | --- | --- |", "| :--- | --- | ---: |"))
+        assert "row has no time left" not in check(progress=pp.replace("| filled | nothing | 2h 30m |", "| filled | nothing | 2h 30m |\n\n```\n| a | b |\n```"))
+        second = pp.replace("| filled | nothing | 2h 30m |", "| filled | nothing | 2h 30m |\n\nLater:\n\n| Step | Time left |\n| --- | --- |\n| report | 1h |")
+        assert "row has no time left" not in check(progress=second), check(progress=second)
+        assert '"## What is left"' in check(progress=re.sub(r"## What is left.*?(?=## Steps)", "", pp, flags=re.S))
+        old_now = re.sub(r"\*\*Now \([^)]*\)", "**Now (2026-01-01 09:00 UTC)", pp)
+        assert "older than the last Log entry" in check(progress=old_now + "\n- 2026-01-01 10:00 UTC: later\n")
+        assert "ahead of the clock: 2999-01-01 09:00 UTC" in check(progress=pp + "\n- 2999-01-01 09:00 UTC: done\n")
+        assert "ahead of the clock" not in check(progress=pp.replace("- Nothing yet.", "- Deploy: the freeze lifts 2999-01-01 09:00 UTC"))
+        assert ".superpowers/ is not git-ignored" in (os.makedirs(f"{repo}/.superpowers", exist_ok=True) or check())
+        with open(f"{repo}/.gitignore", "a") as f:
+            f.write(".superpowers/\n")
+        assert ".superpowers/" not in check()
+        fixed = pp.replace("| --- | --- | --- |\n\n## Rulings", "| --- | --- | --- |\n| 09:00 | one question at a time | later |\n\n## Rulings")
+        assert "owner correction with no kit change" in check(progress=fixed), check(progress=fixed)
+        assert "owner correction with no kit change" not in check(progress=fixed.replace("| later |", "| abc1234 |"))
+        assert "owner correction with no kit change" not in check(progress=fixed.replace("| later |", "| #12 |"))
+        assert "owner correction with no kit change" not in check(progress=fixed.replace("| later |", "| ABC-123 |"))
+        assert "owner correction with no kit change" in check(progress=fixed.replace("| later |", "| ticket to follow |"))
+        assert "owner correction with no kit change" in check(progress=fixed.replace("| later |", "| UTF-8 |"))
+        assert "runs `npx`" in check(master=m + "\n`npx vitest run`\n")
+        assert "runs `npx`" in check(master=m + "\n`cd web && npx`\n")
+        assert "runs `npx`" in check(master=m + "\n```sh\nmake setup\ncd web && npx tsc\n```\n")
+        assert "runs `npx`" in check(master=m + '\n`sh -c "npx x"`\n')
+        assert "runs `npx`" not in check(master=m + "\n`make test` and never npx or `make lint`\n")
+        assert "runs `npx`" not in check(master=m + "\n`make npxlike`\n")
+        assert "Rollback is empty" in check(master=re.sub(r"\*\*Rollback\.\*\*[^\n]*", "**Rollback.**", m))
+        nowindow = m.replace("within 10 min of the deploy", "over 5")
+        assert "no window" not in check(master=nowindow)
+        with open(f"{repo}/.claude/loopkit.json", "w") as f:
+            json.dump({"runner": "make", "ends_at": "production", "rollback_pattern": r"app:\d+"}, f)
+        prod = check(master=nowindow)
+        assert "G1 has no window" not in prod and "Rollback does not match" in prod, prod  # this goal says it ends at a PR
+        prod = check(master=nowindow.replace("Ends at: pr.", "Ends at: production."))
+        assert "G1 has no window" in prod, prod
+        assert "G1 has no window" in check(master=nowindow.replace("Ends at: pr. ", ""))  # no line: the repo's ending
+        with open(f"{repo}/.claude/loopkit.json", "w") as f:
+            f.write('{"ends_at": "prod"}')
+        assert "ends_at" in run("check-goal.py", "t", cwd=repo).stderr
+        with open(f"{repo}/.claude/loopkit.json", "w") as f:
+            f.write('{"not_code": ".md"}')
+        assert "not_code must be a list" in run("check-goal.py", "t", cwd=repo).stderr
+        assert "slug" in run("new-goal.py", "--slug", "a/b", "--title", "T", cwd=repo).stderr
+        with open(f"{repo}/.claude/loopkit.json", "w") as f:
+            json.dump({"owner": "Sam", "runner": "make"}, f)
+        ship = ("new-goal.py", "--slug", "s", "--title", "S", "--date", "2026-01-02", "--ends-at", "production")
+        assert "run the loopkit adopt skill first" in run(*ship, cwd=repo).stderr  # goal.md is the repo's pr ending, not this one
+        with open(f"{TEMPLATES}/goal-production.md") as f:
+            prod_tpl = re.sub(r"\{\{PROJECT:[^}]*\}\}", "`make test`", f.read())
+        with open(f"{repo}/.claude/loopkit/goal-production.md", "w") as f:
+            f.write(prod_tpl)
+        assert run(*ship, cwd=repo).returncode == 0
+        with open(f"{repo}/docs/plans/2026-01-02-s-goal.md") as f:
+            assert "phase by phase" in f.read()
+        assert run("new-goal.py", "--slug", "x", "--title", "X", "--ends-at", "staging", cwd=repo).returncode != 0
+        assert "G1 has no window" in run("check-goal.py", "s", cwd=repo).stdout  # the goal's own ending, not the repo's
+        with open(f"{repo}/.claude/loopkit/goal-pr.md", "w") as f:
+            f.write(adopted.replace("Facts:", "Own pr template. Facts:", 1))
+        assert run("new-goal.py", "--slug", "y", "--title", "Y", "--date", "2026-01-03", "--ends-at", "pr", cwd=repo).returncode == 0
+        with open(f"{repo}/docs/plans/2026-01-03-y-goal.md") as f:
+            assert "Own pr template." in f.read()  # goal-<ending>.md wins over goal.md
+        os.remove(f"{repo}/.claude/loopkit/goal-pr.md")
+
+        with open(f"{repo}/.claude/loopkit.json", "w") as f:
+            json.dump({"assurance": ["tests", "lint"], "surfaces": {"ui": ["^web/"]}}, f)
+
+        def pr(body: str) -> str:
+            with open(f"{repo}/body.md", "w") as f:
+                f.write(body)
+            return run("check-pr.py", "body.md", cwd=repo).stdout
+
+        good = GOOD
+        assert pr(good).strip() == "ok", pr(good)
+        # Before a PR is marked ready, or put to the owner for review: no conflict, no open change request at its head.
+        cpr = importlib.import_module("check-pr")
+        rv = lambda who, state, oid="h2": {"author": {"login": who}, "state": state, "commit": {"oid": oid}, "submittedAt": f"2026-01-0{len(who)}T00:00:00Z"}
+        assert cpr.ready({"mergeable": "MERGEABLE", "headRefOid": "h2", "reviews": [rv("a", "APPROVED")]}) == []
+        assert any("conflicts with its base" in x for x in cpr.ready({"mergeable": "CONFLICTING", "headRefOid": "h2", "reviews": []}))
+        assert any("open change request by bob" in x for x in cpr.ready({"mergeable": "MERGEABLE", "headRefOid": "h2",
+                                                                          "reviews": [rv("bob", "CHANGES_REQUESTED", "h1")]}))
+        assert cpr.ready({"mergeable": "MERGEABLE", "headRefOid": "h2",
+                          "reviews": [rv("bob", "CHANGES_REQUESTED", "h1"), dict(rv("bob", "APPROVED"), submittedAt="2026-01-09T00:00:00Z")]}) == []
+        assert any("open change request" in x for x in cpr.ready({"mergeable": "UNKNOWN", "headRefOid": "h2", "reviewDecision": "CHANGES_REQUESTED", "reviews": []}))
+        assert "--ready needs a PR" in run("check-pr.py", "body.md", "--ready", cwd=repo).stderr
+        # A use case is proven on a running stack; a test run is Assurance, never its proof.
+        live = "```\n$ curl -s /export\n200 a,b\n```"
+        cpr = importlib.import_module("check-pr")
+        for run_ in ("$ make tests\n12 passed", "$ pytest -q tests/test_export.py\n3 passed in 0.4s",
+                     "$ bun test web/export.test.ts\n 4 pass\n 0 fail", "$ go test ./export/...\nok  \texport\t0.3s",
+                     "$ python3 -m unittest\nRan 4 tests in 0.1s\nOK", "Ran 4 tests in 0.1s\n\nOK", "=== 12 passed in 1.2s ===",
+                     "$ npx playwright test export.spec.ts\n  2 passed (3s)", "$ cargo test export\ntest result: ok. 3 passed",
+                     "$ npm run test:ci\n3 passed", "$ pnpm test:watch\n3 passed", "$ yarn test:coverage\n3 passed",
+                     "$ npm run test-unit\n3 passed"):
+            only = pr(good.replace(live, "```\n" + run_ + "\n```"))
+            assert "UC1 is proven only by test-runner output" in only, (run_, only)
+            for kind in ("cli", "service", "ui", ""):
+                said = cpr.problems(good.replace(live, "```\n" + run_ + "\n```"), [], {}, ["tests", "lint"], {"UC1": kind} if kind else {})
+                assert any("only by test-runner output" in x for x in said), (kind, run_, said)
+        for real in (live, "```\n$ ark export --report 7\nwrote report-7.csv (3 rows)\n```",
+                     "```\n$ make test-db-seed\nseeded 3 reports\n$ just test-api\nGET /export 200\n```",
+                     "```\n$ pnpm run test:live\nGET /export 200 a,b\n```",
+                     "```\n$ make tests\n12 passed\n$ ./bin/export --report 7\nwrote report-7.csv\n```"):
+            assert pr(good.replace(live, real)).strip() == "ok", (real, pr(good.replace(live, real)))
+        shots = "![lands](https://x.y/1.png)\n![exported](https://x.y/2.png)"
+        said = cpr.problems(good.replace(live, shots), [], {}, ["tests", "lint"], {"UC1": "ui"})
+        assert not [x for x in said if "proven" in x], said  # screenshots are a live run
+        plumbing = good.replace(live, live + "\n\n### Supports UC1 the CSV writer\n\n```\n$ make tests\n4 passed\n```")
+        assert pr(plumbing).strip() == "ok", pr(plumbing)  # plumbing shows its tests beside a proven use case
+        tested = good.replace(live, "```\n$ make tests\n12 passed\n```")
+        assert not [x for x in cpr.problems(tested, [], {}, ["tests", "lint"], live=False) if "test-runner" in x]  # a goal on an older kit
+        # A deliverable tells its users what changed and where the guide is; a step's evidence file is a piece of one.
+        notes = "Admins can export any report as a CSV from the Reports page and open it in a spreadsheet."
+        guide = '`docs/guide/reports.md`, new section "Export a report".'
+        quiet, na = "No user-visible change.", "not-applicable, an internal refactor"
+        assert 'no "## Release notes"' in pr(good.replace("## Release notes", "## Notes"))
+        assert 'no "## User guide"' in pr(good.replace("## User guide", "## Guide"))
+        assert "too short" in pr(good.replace(notes, "Exports work."))
+        assert "too short" in pr(good.replace(notes, "```\n" + notes + "\n```"))  # output is not the users' words
+        for cite in ("Fixed in #42, " + notes, notes + " See https://github.com/o/r/pull/42 for more."):
+            assert "PR or issue number" in pr(good.replace(notes, cite)), cite
+        assert "PR or issue number" not in pr(good.replace(notes, notes + " Its columns match the page&#39;s, in C#2 too."))
+        assert "describe a change" not in pr(good.replace("## Release notes", "## Notes").replace(guide, na))  # one failure
+        assert "describe a change" in pr(good.replace(notes, notes + " Imports show no user-visible change.").replace(guide, na))
+        for loud in ("No user-visible change, except admins can now export any report as a CSV from Reports.",
+                     notes + "\nNo user-visible change for API clients.", quiet + "\n\n" + notes):
+            assert "describe a change" in pr(good.replace(notes, loud).replace(guide, na)), loud  # quiet means the whole section
+        for spelling in ("No user-visible changes.", "_No user-visible change._", "No user visible change"):
+            assert pr(good.replace(notes, spelling).replace(guide, na)).strip() == "ok", spelling
+        assert pr(good.replace("## Release notes", "## Release Notes:").replace("## User guide", "## User Guide")).strip() == "ok"
+        ru = "Администраторы теперь могут выгрузить любой отчёт в CSV со страницы отчётов и открыть его в таблице прямо сейчас."
+        assert pr(good.replace(notes, ru)).strip() == "ok"  # words in any script
+        for cite in ("https://github.com/o/r/issues/42", "`#12`"):
+            assert ("PR or issue number" in pr(good.replace(notes, notes + " See " + cite))) == cite.startswith("https"), cite
+        for not_a_guide in ("See https://github.com/o/r/pull/41.", "![shot](https://x.y/1.png)", "```\ndocs/guide.md\n```"):
+            assert "names no guide" in pr(good.replace(guide, not_a_guide)), not_a_guide
+        assert pr(good.replace(guide, guide + "\nnot-applicable for the API reference, which has no export")).strip() == "ok"
+        deliver = lambda body, changed: __import__("importlib").import_module("check-pr").problems(body, changed, {}, ["tests", "lint"], deliverable=True)
+        assert deliver(good, ["docs/guide/reports.md", "api/x.py"]) == [], deliver(good, ["docs/guide/reports.md"])
+        assert any("which this PR does not change" in x for x in deliver(good, ["api/x.py"]))
+        assert deliver(good.replace(guide, guide + " Published at https://docs.example.com/reports."), ["api/x.py"]) == []
+        assert pr(good.replace(notes, quiet).replace(guide, na)).strip() == "ok"
+        assert pr(good.replace(notes, quiet)).strip() == "ok"  # a guide named anyway is fine
+        assert "describe a change" in pr(good.replace(guide, na))
+        assert "names no guide" in pr(good.replace(guide, "Updated the guide."))
+        assert "names no guide" in pr(good.replace(notes, quiet).replace(guide, "not-applicable"))  # a reason is required
+        for named in ("[Reports](https://docs.example.com/reports#export)", "README.md, the Export section", "docs/guide.mdx"):
+            assert pr(good.replace(guide, named)).strip() == "ok", named
+        os.makedirs(f"{repo}/docs/x-evidence", exist_ok=True)
+        piece = good.split("\n## Release notes")[0] + "- Owner read, by a fresh sonnet context: clean\n"  # a step's file carries it
+        os.makedirs(f"{repo}/docs/x-evidence/sub", exist_ok=True)
+        for name, want in (("1.1.md", "ok"), ("fix-a.md", "ok"), ("sub/1.1.md", "ok"), ("goal.md", 'no "## Release notes"'),
+                           ("GOAL.md", 'no "## Release notes"')):
+            with open(f"{repo}/docs/x-evidence/{name}", "w") as f:
+                f.write(piece)
+            assert want in run("check-pr.py", f"docs/x-evidence/{name}", cwd=repo).stdout, name
+        assert 'no "## Release notes"' in pr(piece)  # a body file is a PR's body
+        os.makedirs(f"{repo}/docs/y-evidence", exist_ok=True)  # a step file beside a master plan from before 0.14
+        with open(f"{repo}/docs/y-master.md", "w") as f:
+            f.write("# Y: master plan\n\nWritten 2026-01-01 09:00 UTC. Ends at: pr.\n")
+        with open(f"{repo}/docs/y-evidence/1.1.md", "w") as f:
+            f.write(good.split("\n## Release notes")[0])
+        assert run("check-pr.py", "docs/y-evidence/1.1.md", cwd=repo).stdout.strip() == "ok"
+        with open(f"{repo}/docs/y-master.md", "a") as f:
+            f.write("Kit: 0.14.2.\n")
+        assert 'needs an "Owner read' in run("check-pr.py", "docs/y-evidence/1.1.md", cwd=repo).stdout
+        assert 'needs an "Owner read' in run("check-pr.py", "docs/y-evidence/1.1.md", "--master", "docs/y-master.md", cwd=repo).stdout
+        with open(f"{repo}/docs/y-evidence/1.2.md", "w") as f:  # a step proven only by its tests
+            f.write(piece.replace(live, "```\n$ make tests\n12 passed\n```"))
+        assert "only by test-runner output" not in run("check-pr.py", "docs/y-evidence/1.2.md", cwd=repo).stdout  # Kit: 0.14.2
+        with open(f"{repo}/docs/y-master.md", "a") as f:
+            f.write("Kit: 0.14.4.\n")  # the last Kit line is not read: the first one is
+        with open(f"{repo}/docs/y-master.md") as f:
+            text = f.read()
+        with open(f"{repo}/docs/y-master.md", "w") as f:
+            f.write(text.replace("Kit: 0.14.2.\n", ""))
+        assert "only by test-runner output" in run("check-pr.py", "docs/y-evidence/1.2.md", cwd=repo).stdout
+        for name, cut in (("Assurance", "## Assurance"), ("Evidence", "## Evidence"), ("Signal", "## Signal"), ("Review", "## Review")):
+            assert f'no "## {name}"' in pr(good.replace(cut, "## Other")), name
+        assert "does not show lint" in pr(good.replace("make lint\n0 errors", "x"))
+        assert "not told by use case" in pr(good.replace("### UC1", "### Export"))
+        assert "a link alone" in pr(good.replace("```\n$ curl -s /export\n200 a,b\n```", "[report](https://x.y/r)"))
+        assert '"Failure: <metric' in pr(good.replace("- Failure", "- Watch"))
+        assert '"Failure: <metric' in pr(good.replace("- Failure: exports.error above 1% in 10 min", "- Failure"))
+        assert "Success" not in pr(good.replace("- Success", "Success"))
+        signals = "- Success: exports.ok above 99% for 1 h\n- Failure: exports.error above 1% in 10 min"
+        assert pr(good.replace(signals, "not-applicable: a docs change")).strip() == "ok"
+        assert "no \"not-applicable\" with a reason" in pr(good.replace(signals, "not-applicable"))
+        assert '"Failure: <metric' in pr(good.replace(signals, "- Success: a\nnot-applicable here really"))
+        # GitHub does not render an HTML comment, so nothing inside one counts: a PR template's guidance proves nothing.
+        assert 'no "## Signal"' in pr(good.replace(signals, "<!-- Or not-applicable, and why. -->"))
+        assert "line for simplify" in pr(good.replace("- Simplify: 2 lines removed", "<!--\n- Simplify: 2 lines removed\n-->"))
+        hidden = pr(good.replace("## Review", "<!-- unclosed\n## Review"))  # hides the rest, as on GitHub
+        assert 'no "## Review"' in hidden and "an unclosed <!-- at line 24" in hidden, hidden
+        assert pr(good.replace("200 a,b", "<!-- a,b")).strip() == "ok"  # inside a fence it is output, not a comment
+        assert pr(good.replace("## Review", "<!-- a note -->\n\n## Review")).strip() == "ok"
+        assert "credential" in pr(good.replace("## Review", "<!-- api_key=" + "a1b2c3d4e5f6 -->\n## Review"))
+        spans = good.replace("## Signal", "Strips `<!--`.\n\n## Signal").replace("cross-checked, clean", "cross-checked, clean; to `-->`")
+        assert pr(spans).strip() == "ok"  # inline code is output, never a comment's ends
+        for opener in ("> <!-- a quote", "- <!-- a list item", "<div>`a`<!-- an HTML line", "a <!-- mid-line"):
+            assert "an unclosed <!--" in pr(good.replace("## Review", opener + "\n## Review")), opener  # fails closed
+        assert pr(good.replace("cross-checked, clean", "cross-checked, clean; `a <!-- b`")).strip() == "ok"  # in code
+        assert pr(good.replace("## Review", "<!-->\n\n## Review")).strip() == "ok"  # an empty comment closes itself
+        assert __import__("importlib").import_module("check-pr").problems(good.replace("\n", "\r\n"), [], {}, ["tests", "lint"]) == []  # a body edited in the browser, as gh returns it
+        # Mutation: coverage shows a line ran, not that a test checks it. "N of M killed" in the output, every survivor named.
+        mut = lambda body: __import__("importlib").import_module("check-pr").problems(body, [], {}, ["tests", "mutation"])
+        ran = lambda line: good.replace("12 passed\n", f"12 passed\n```\n\n- mutation\n```\n{line}\n")
+        for honest in ("8 of 8 killed", "8/8 killed", "killed 8 of 8", "8 out of 8 mutants killed", "8 of the 8 mutants were killed",
+                       "1,024 of 1,024 killed"):
+            assert mut(ran(honest)) == [], (honest, mut(ran(honest)))
+        for empty in ("ran", "0 of 0 killed", "9 of 8 killed"):
+            assert any("no mutation result" in x for x in mut(ran(empty))), empty  # nothing ran, or a count no run prints
+        prose = good.replace("12 passed\n", "12 passed\n```\n\n- mutation: 8 of 8 killed\n\n```\nn/a\n")
+        assert any("no mutation result" in x for x in mut(prose)), "a count outside the output is a claim"
+        lived = ran("6 of 8 killed")
+        one = "- Survivor: start + 4 for start + 2, equivalent\n"
+        two = one + "1. Survivor: a guard removed, the test after it now kills it\n"
+        assert any("2 mutant(s) survived and 0 named" in x for x in mut(lived)), mut(lived)
+        assert any("and 1 named" in x for x in mut(lived.replace("## Evidence", one + "\n## Evidence")))
+        assert mut(lived.replace("## Evidence", two + "\n## Evidence")) == [], mut(lived.replace("## Evidence", two + "\n## Evidence"))
+        for weak in ("- Survivors: none, all killed\n- Survivor: n/a, nothing lived\n", "- Survivor: x+2\n- Survivor: y\n"):
+            assert any("survived" in x for x in mut(lived.replace("## Evidence", weak + "\n## Evidence"))), weak  # no reason given
+        fenced = lived.replace("6 of 8 killed", "6 of 8 killed\nSurvivor: a, b\nSurvivor: c, d")
+        assert any("survived" in x for x in mut(fenced)), "a fence is output, not a reason"
+        twice = ran("6 of 8 killed\n7 of 8 killed")  # the same mutants across runs: the most that lived in one run
+        assert mut(twice.replace("## Evidence", two + "\n## Evidence")) == [], mut(twice.replace("## Evidence", two + "\n## Evidence"))
+        rerun = ran("7 of 8 killed\n8 of 8 killed")  # a mutant that lived, then a test added: name it once
+        assert any("1 mutant(s) survived" in x for x in mut(rerun)) and mut(rerun.replace("## Evidence", one + "\n## Evidence")) == []
+        exempt = good.replace("12 passed\n", "12 passed\n```\n\n- mutation: not-applicable, docs\n\n```\n")
+        assert mut(exempt) == [], mut(exempt)
+        assert any("no mutation result" in x for x in mut(exempt.replace(", docs", "")))
+        missing = mut(good)  # not named at all: one failure, not two
+        assert sum("mutation" in x for x in missing) == 1, missing
+        assert __import__("importlib").import_module("config").DEFAULTS["assurance"].count("mutation") == 1
+        top = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True, cwd=HERE).stdout.strip()
+        if os.path.exists(f"{top}/.github/pull_request_template.md"):  # the repo's own template, wherever its kit lives
+            with open(f"{top}/.github/pull_request_template.md") as f:
+                raw = f.read()
+                template = pr(raw)
+            for name in ("Assurance", "Evidence", "Signal", "Review", "Release notes", "User guide"):
+                assert f"## {name}" in raw and name in template, template  # the unfilled template fails every section
+        assert "line for simplify" in pr(good.replace("- Simplify: 2 lines removed\n", ""))
+        assert "line for simplify" in pr(good.replace("- Simplify: 2 lines removed", "- Simplify"))
+        assert "a self-review" in pr(good.replace("- Self-review", "- Read"))
+        assert "constitution" in pr(good.replace("- Constitution: cross-checked, clean", "- no constitution read"))
+        assert "names no model" in pr(good.replace("by a fresh opus context", "by a fresh context"))
+        assert "needs a threshold and a window" in pr(good.replace("exports.error above 1% in 10 min", "exports.error goes up"))
+        assert "needs a threshold and a window" in pr(good.replace("exports.ok above 99% for 1 h", "exports.ok above 99%"))
+        assert "needs a threshold and a window" not in pr(good.replace("exports.error above 1% in 10 min", "0 error logs within 15 minutes"))
+        for ok_line in ("error rate under 1% over the first hour", "0 5xx within 15 minutes of the deploy", "p95 under 300 ms for the next 2 hours",
+                        "no more than 3 errors in any 5-minute window", "error rate under 1% for one hour", "error rate under 1%\n  over the first day",
+                        "0 errors for five minutes", "5xx under 1% for 10 consecutive minutes", "p99 < 200ms, 1h window", "5 errors / 10 min",
+                        "error rate above 1% in 10 min", "0 errors over the next 24 hours", "under 1% in the first 30 minutes",
+                        "below 1% errors, 1-hour rolling window", "5 errors in 5 minutes", "0 errors in the 30 min after the deploy"):
+            assert "needs a threshold and a window" not in pr(good.replace("exports.error above 1% in 10 min", ok_line)), ok_line
+        borrowed = good.replace("- Failure: exports.error above 1% in 10 min", "- Failure: exports.error goes up\n- Note: within 15 minutes")
+        assert "Failure line needs a threshold and a window" in pr(borrowed), pr(borrowed)  # no window from the next bullet
+        for bad_line in ("any 500 after deploy", "HTTP 200 per request", "errors go down", "p99 latency over 2 s",
+                         "checkout responds in 1 s", "p99 for the API under 2s", "errors go down for an hour",
+                         "99% of requests in 1 s", "more than 1% of requests over 2 s", "page loads in 2 s for 95% of users", "build over 20 minutes",
+                         "p99 latency over the 2 s SLO", "99% of requests in the 1 s bucket", "checkout p99 in the 3 s budget"):
+            assert "needs a threshold and a window" in pr(good.replace("exports.error above 1% in 10 min", bad_line)), bad_line
+        assert "names no model" in pr(good.replace("- Self-review, by a fresh opus context", "- Self-reviewed by a fresh context"))
+        stale = __import__("importlib").import_module("check-pr").stale
+        head = "0123456789abcdef0123456789abcdef01234567"
+        assert "names no commit" in stale(good, head)[0]
+        assert stale(good.replace("12 passed", "12 passed on 0123456789"), head) == []
+        assert "not the PR head 012345678" in stale(good.replace("12 passed", "12 passed on fedcba987"), head)[0]
+        earlier = good.replace("12 passed", "12 passed on fedcba987")
+        docs_only = lambda a, b: ["docs/plans/2026-01-01-t-progress.md", "docs/plans/2026-01-01-t-evidence/1.png", "README.md"]
+        assert stale(earlier, head, docs_only) == []  # evidence is written once; a docs commit does not stale it
+        assert stale(earlier, head, docs_only, "plans") != []  # outside plans_dir, a non-Markdown file is code
+        assert "code changed since" in stale(earlier, head, lambda a, b: ["README.md", "src/app.py"])[0]
+        assert "not fetched" in stale(earlier, head, lambda a, b: None)[0]
+        assert stale(earlier, head, lambda a, b: [] if a == "fedcba987" else None) == []
+        assert stale(earlier, head, docs_only, "./docs/plans/") == []  # the setting's spelling does not matter
+        assert stale(earlier, head, lambda a, b: ["skills/x/SKILL.md"], "docs/plans", (r"^README\.md$",)) != []  # Markdown that runs
+        assert "a security review" in pr(good.replace("- Security review: no input, auth or data exposure change; clean\n", ""))
+        for leak in ("AKIA" + "ABCDEFGHIJKLMNOP", "ghp_" + "a" * 36, "sk-ant-" + "api03-" + "b" * 30, "xoxb-" + "1234567890-abc",
+                     "-----BEGIN " + "RSA PRIVATE KEY-----", "eyJ" + "a" * 12 + ".eyJ" + "b" * 12 + "." + "c" * 12,
+                     "Authorization: Bearer " + "d" * 30, "password=" + "hunter2hunter2"):
+            assert "looks like a credential" in pr(good.replace("200 a,b", "200 a,b\n" + leak)), leak
+        # Built from parts so this file never holds a credential-shaped string whole.
+        for leak in ("AWS_SECRET_ACCESS_KEY=" + "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEZ", "AIza" + "S" * 35, "sk_" + "live_" + "4eC39HqLyjWDarjtT1zdp7dc",
+                     "npm_" + "a1" * 18, "postgres://app:" + "s3cretP4ss@db.internal:5432/app", "-----BEGIN PGP " + "PRIVATE KEY BLOCK-----",
+                     "sk-svcacct-" + "abc_DEF-1234567890abcdefgh", "glpat-" + "abcdefghij1234567890", "xapp-" + "1-A0123-abcdef",
+                     "hooks.slack.com/services/" + "T0001/B0002/abcdef", "Authorization: Basic " + "YWRtaW46c2VjcmV0MTIz", "curl -u admin:" + "SuperSecret123 x",
+                     '"token": "' + "abcdef0123456789abcdef" + '"', "password=" + "xK9mPq2vL8nR4tWz", "Authorization: Bearer " + "xyzABC123def456ghi789jkl",
+                     "password=" + "redactedButReal12345", "password=" + "hunter2abc", "password=" + "Tr0ub4dor&3-horse!",
+                     "https://s.blob.core.windows.net/c/f?sv=2020&" + "sig=abcdefghijklmnopqrstuv%3D",
+                     "https://b.s3.amazonaws.com/k?X-Amz-Date=20260101&" + "X-Amz-Signature=" + "a1" * 32,
+                     "token=x1" + "a" * 70 + "example", "DB_PASSWORD=" + "s3cretP4ssw0rd", "export API_TOKEN=" + "abc123def456ghi"):  # past the placeholder's 64-character look, a real value
+            assert "looks like a credential" in pr(good.replace("200 a,b", "200 a,b\n" + leak)), leak
+        echo = pr(good.replace("```\n$ curl", "![s](http://admin:" + "s3cretP4ss9@host/a.png?sig=abc)\n\n```\n$ curl"))
+        assert "s3cret" not in echo and "sig=" not in echo and "(not an https URL): http://host/a.png" in echo, echo
+        keyed = pr(good.replace("```\n$ curl", "![s](./shots/token=" + "abc123def456ghi.png)\n\n```\n$ curl"))
+        assert "abc123def456" not in keyed and "(not an https URL)" in keyed, keyed  # a path that is itself a credential is not named
+        import time
+        scan = __import__("importlib").import_module("check-pr").SECRET
+        for adversarial in ("pwd=" * 250_000, "a." * 500_000, "AKIA" * 250_000 + "EXAMPLE", "a" * 1_000_000 + "://",
+                            "eyJ" * 333_333, "token=<" * 142_857, " -u a:<" * 142_857):
+            began = time.time(); list(scan.finditer(adversarial))  # finditer, as check-pr does: every start, not the first match
+            assert time.time() - began < 3, f"the scan is slow on {adversarial[:8]}..."
+        images = __import__("importlib").import_module("check-pr").images
+        for adversarial in ("<img " * 100_000, "![" * 200_000):
+            began = time.time(); images(adversarial)
+            assert time.time() - began < 3, f"the image scan is slow on {adversarial[:6]}..."
+        uncommented = __import__("importlib").import_module("check-pr").uncommented
+        for adversarial in ("x<!--" * 200_000, "<!--\n" * 200_000, "`<!--` " * 140_000, "<!-- x -->" * 100_000):
+            began = time.time(); uncommented(adversarial)
+            assert time.time() - began < 3, f"the comment scan is slow on {adversarial[:6]}..."
+        problems = __import__("importlib").import_module("check-pr").problems
+        for inside in ("- " + "mutation " * 110_000, "```\n" + "1" * 1_000_000 + "\n```", "```\n" + "1 of " * 200_000 + "\n```",
+                       "```\n1 of 2 killed\n```\n" + "Survivor: " * 100_000, "```\n" + "1,000 " * 160_000 + "\n```"):
+            adversarial = "## Assurance\n\n- mutation\n" + inside + "\n"
+            began = time.time(); problems(adversarial, [], {}, ["mutation"])
+            assert time.time() - began < 3, f"the mutation rule is slow on {adversarial[:8]}..."
+        for inside in ("a" * 1_000_000, "a." * 500_000, "#1" * 500_000, "no user-visible change " * 43_000,
+                       "https://" * 125_000, "![" * 500_000, "`a.md` " * 140_000):
+            adversarial = f"## Release notes\n\n{inside}\n\n## User guide\n\n{inside}\n"
+            began = time.time(); problems(adversarial, [], {}, [], deliverable=True)
+            assert time.time() - began < 3, f"the release notes rule is slow on {inside[:6]}..."
+        leaked = pr(good.replace("200 a,b", "200 a,b\npassword=" + "hunter2hunter2"))
+        assert "hunter2" not in leaked and re.search(r"line \d+ carries", leaked), leaked  # never echo the secret
+        for safe in ("Authorization: Bearer <token>", "Authorization: Bearer " + "x" * 30, "Authorization: Bearer ***",
+                     "token=<redacted>", "password: " + "x" * 16, "api_key=" + "." * 20,
+                     "token=dummy-token-for-tests", "api_key=YOUR_API_KEY_HERE", "secret: app-db-credentials-prod",
+                     "token = make_test_token()", "token = build_token_v2()", "token: refresh_rejects_expired_tokens PASSED", "AKIA" + "IOSFODNN7EXAMPLE",
+                     "0123456789abcdef0123456789abcdef01234567", "123e4567-e89b-12d3-a456-426614174000", "${{ secrets.TOKEN }}",
+                     "password=$DB_PASSWORD", "token=example-" + "abc123def456"):
+            assert "looks like a credential" not in pr(good.replace("200 a,b", "200 a,b\n" + safe)), safe
+        assert "does not show lint" in pr(good.replace("$ make lint\n0 errors", "x").replace("```\n\n## Evidence", "```\nlint was fine\n\n## Evidence"))
+        fenced = good.replace("12 passed\n", "12 passed\n$ git status -sb\n## main...origin/main\n### UC9 not a heading\n")
+        assert pr(fenced).strip() == "ok", pr(fenced)
+        assert pr(good.replace("```\n$ curl", "![s]( https://x.y/s.png)\n\n```\n$ curl")).strip() == "ok"
+        assert "no such file" in run("check-pr.py", "nofile", cwd=repo).stderr
+        os.makedirs(f"{repo}/bin")
+        os.symlink(shutil.which("git"), f"{repo}/bin/git")
+        nogh = subprocess.run([sys.executable, os.path.join(HERE, "check-pr.py"), "12"], cwd=repo,
+                              capture_output=True, text=True, env={"PATH": f"{repo}/bin"})
+        assert "gh not found" in nogh.stderr, nogh.stderr
+        shot = good.replace("```\n$ curl", "![step 1](/private/tmp/s/j1.jpg)\n\n```\n$ curl")
+        assert "(not an https URL): /private/tmp/s/j1.jpg" in pr(shot), pr(shot)
+        assert pr(shot.replace("/private/tmp/s/j1.jpg", "https://github.com/o/r/blob/evidence/t/j1.jpg?raw=true")).strip() == "ok"
+        assert pr(good.replace("200 a,b", "200 a,b\n`![x](/tmp/a.png)`")).strip() == "ok"
+        coded = good.replace("```\n$ curl -s /export\n200 a,b\n```", "`![x](https://x.y/a.png)`")
+        assert "UC1 is not proven: it needs output or a screenshot" in pr(coded), pr(coded)
+        sys.path.insert(0, HERE)
+        problems = __import__("importlib").import_module("check-pr").problems
+        support = good.replace("### UC1 An admin exports a report and gets a CSV", "### Supports UC1 A fake export service")
+        assert problems(support, [], {}, ["tests"], {"UC1": "ui"}) == [], problems(support, [], {}, ["tests"], {"UC1": "ui"})
+        kinds = {"ui": [r"^web/"], "service": [r"^api/"], "cli": [r"^cli/"]}
+        assert problems(good, ["api/x.py"], kinds, ["tests"]) == []
+        assert any(x.startswith("changes ui files, so Evidence needs the flow") for x in problems(good, ["web/a.tsx"], kinds, ["tests"]))
+        assert any("curl" in x for x in problems(good.replace("curl -s /export", "GET /export"), ["api/x.py"], kinds, ["tests"]))
+        assert any("changes cli files" in x for x in problems(good.replace("$ curl", "curl"), ["cli/main.go"], kinds, ["tests"]))
+        ui_fail = problems(good, [], {}, ["tests"], {"UC1": "ui"})
+        assert any(x.startswith("UC1 (ui) is not proven: it needs the flow") for x in ui_fail) and any("UX review" in x for x in ui_fail), ui_fail
+        shot1 = "![land](https://x.y/1.png)\n\n```\n$ curl"
+        flow = good.replace("```\n$ curl", shot1.replace("\n\n```", "\n![done](https://x.y/2.png)\n\n```"))
+        assert any("needs the flow" in x for x in problems(good.replace("```\n$ curl", shot1), [], {}, ["tests"], {"UC1": "ui"}))
+        assert ["a UI" in x for x in problems(flow, [], {}, ["tests"], {"UC1": "ui"})] == [True], problems(flow, [], {}, ["tests"], {"UC1": "ui"})
+        assert problems(flow.replace("\n\n## Release notes", "\n- UX review, walked from the home page: clean\n\n## Release notes"), [], {}, ["tests"], {"UC1": "ui"}) == []
+        assert any("UX review" in x for x in problems(flow, ["web/a.tsx"], kinds, ["tests"]))
+        assert problems(good, [], {}, ["tests"], {"UC1": "service"}) == []
+        assert any("UC1 (cli)" in x for x in problems(good.replace("$ curl", "curl"), [], {}, ["tests"], {"UC1": "cli"}))
+
+        ev = f"{repo}/docs/plans/2026-01-01-t-evidence"
+        os.makedirs(ev)
+        with open(f"{repo}/.claude/loopkit.json", "w") as f:
+            json.dump({"owner": "Sam", "runner": "make", "bypass": ["npx"], "assurance": ["tests", "lint"]}, f)
+        unapproved = texts["progress"]
+        assert check().strip().endswith("ok"), check()
+        assert "never approved" not in check(progress=unapproved.replace("- [ ] Plan 1 step 1", "- [x] Plan 1 step 1"))  # the run does not wait
+        p = unapproved.replace("## Waiting on", 'Approved by Sam 2026-01-01 08:00 UTC: "yes, run it"\n\n## Waiting on', 1)
+        ticked = p.replace("- [ ] Plan 1 step 1: filled", "- [X] Plan 1 step 1: filled, landed: main (docs/plans/2026-01-01-t-evidence/1.1.md)")
+        assert "evidence file does not exist" in check(progress=ticked)
+        with open(f"{ev}/1.1.md", "w") as f:
+            f.write(good.split("\n## Release notes")[0].replace("## Review", "## Other"))
+        assert '1.1.md: no "## Review"' in check(progress=ticked)
+        with open(f"{ev}/1.1.md", "w") as f:
+            f.write(good.split("\n## Release notes")[0])  # a step's evidence needs no release notes
+        assert 'needs an "Owner read' in check(progress=ticked), check(progress=ticked)  # but it needs its Owner read
+        owner = "- Owner read, by a fresh sonnet context: nothing the owner would object to\n"
+        with open(f"{ev}/1.1.md", "w") as f:
+            f.write(good.split("\n## Release notes")[0] + owner + LIVE_LINES)
+        assert check(progress=ticked).strip().endswith("ok"), check(progress=ticked)
+        with open(f"{ev}/1.1.md", "w") as f:  # evidence is read by people too: no em-dash, from kit 0.14.4
+            f.write(good.split("\n## Release notes")[0] + owner.replace("nothing the owner", "\N{EM DASH} nothing the owner"))
+        assert "1.1.md has 1 em-dash(es)" in check(progress=ticked), check(progress=ticked)
+        assert "em-dash" not in check(master=old_kit, progress=ticked)
+        with open(f"{ev}/1.1.md", "w") as f:
+            f.write(good.split("\n## Release notes")[0] + owner.replace(" sonnet", ""))
+        assert "Owner read line names no model" in check(progress=ticked), check(progress=ticked)
+        with open(f"{ev}/1.1.md", "w") as f:  # a goal started before 0.14 is held to its own kit's rules
+            f.write(good.split("\n## Release notes")[0])
+        older = check(master=old_kit, progress=ticked)
+        assert "Owner read" not in older.replace("the Owner read and the watch are not checked", ""), older
+        assert "the Owner read and the watch are not checked" in older, older
+        assert "the watch has not started" not in check(master=old_kit, progress=ticked.replace("- Nothing.", "- step 2, sonnet, 40m", 1))
+        assert "the watch has not started" in check(progress=ticked.replace("- Nothing.", "- step 2, sonnet, 40m", 1))
+        with open(f"{ev}/1.1.md", "w") as f:
+            f.write(good.split("\n## Release notes")[0] + owner + LIVE_LINES)
+        assert "does not name its evidence file" in check(progress=p.replace("- [ ] Plan 1 step 1", "- [x] Plan 1 step 1"))
+        assert "does not name its evidence file" in check(progress=ticked.replace("evidence/1.1.md", "evidence/2.1.md"))
+        assert "is not \"Plan N step M\"" in check(progress=ticked.replace("Plan 1 step 1", "Plan 1 task 1"))
+        with open(f"{ev}/1.1.md", "w") as f:
+            f.write(good.replace("### UC1", "### Supports UC1"))
+        assert 'has no "### UC1": Plan 1 step 1 proves it' in check(progress=ticked)
+        wrapped = m.replace(" Proves UC1. Model: sonnet, a specified function.", " Model: sonnet, a specified function.\n   Proves UC1.")
+        assert 'has no "### UC1": Plan 1 step 1 proves it' in check(master=wrapped, progress=ticked), check(master=wrapped, progress=ticked)
+        enables = m.replace("Proves UC1.", "Proves UC1. Supports UC2 through the fake.").replace("| UC1 |", "| UC2 | x | cli |\n| UC1 |")
+        assert "UC2 is proven by no plan step" in check(master=enables, progress=ticked)
+        assert 'has no "### UC2"' not in check(master=enables, progress=ticked)  # "Supports" is not part of the Proves sentence
+        comma = enables.replace("Proves UC1. Supports UC2 through the fake.", "Proves UC1, supports UC2 through the fake.")
+        assert "UC2 is proven by no plan step" in check(master=comma, progress=ticked)
+        oxford = enables.replace("Proves UC1. Supports UC2 through the fake.", "Proves UC1, UC2, and UC3.").replace("| UC1 |", "| UC3 | x | cli |\n| UC1 |")
+        assert "UC3 is proven by no plan step" not in check(master=oxford, progress=ticked)
+        both = enables.replace("Proves UC1. Supports UC2 through the fake.", "Proves UC1 and UC2.")
+        assert "UC2 is proven by no plan step" not in check(master=both, progress=ticked)
+        assert 'has no "### UC2": Plan 1 step 1 proves it' in check(master=both, progress=ticked)
+        with open(f"{ev}/1.1.md", "w") as f:
+            f.write(good.replace("- Constitution: cross-checked, clean\n", "- Constitution: cross-checked, clean\n" + owner) + LIVE_LINES)
+        assert "UC1 is proven by no plan step" in check(master=m.replace("Proves UC1.", ""))
+        asks = lambda row: check(master=m.replace("| A1 | filled | UC1 |", row))
+        assert "A1 maps to no use case" in asks("| A1 | filled | later |")
+        assert "A1 maps to no use case" not in asks("| A1 | filled | dropped by Sam 2026-01-01 |")
+        assert "A1 maps to no use case" in asks("| A1 | filled | dropped by the agent |")
+        assert "A2 maps to no use case" in asks("| A1 | filled | UC1 |\n| A2 | make UC9 faster | |")
+        assert "A1 names UC77, which the Use cases table does not define" in asks("| A1 | filled | UC77 |")
+        assert "Asks row is not" in asks("| A1 | filled | UC1 |\n| A2 | x | later")
+        assert "Asks row is not" in asks("| A1 | filled | UC1 |\nA2 | x | later |")
+        assert '"## Asks" has no' in check(master=m.replace("| A1 | filled | UC1 |", ""))
+        assert "step names no model" in check(master=m.replace("Model: sonnet, a specified function.", ""))
+        assert "step names no model" not in check(master=m.replace("Model: sonnet, a specified function.", "Model: haiku, a rename."))
+        assert "names no orchestrator" in check(master=re.sub(r"Orchestrator: [^\n]*", "Orchestrator: someone", m))
+        fable = re.sub(r"Orchestrator: \S+", "Orchestrator: Fable 5.2,", m)
+        assert "the goal does not name it" in check(master=fable), check(master=fable)
+        assert "the goal does not name it" not in check(master=fable, goal=texts["goal"].replace("Opus 5.5", "Fable 5.2"))
+        assert "each subagent runs on the model" in check(goal=texts["goal"].replace("the model its step names", "a model"))
+        assert "UC1 is proven by no plan step" in check(master=m.replace("Proves UC1.", "Does not cover UC1."))
+        ui = m.replace("| UC1 | filled | filled |", "| UC1 | filled | ui |")
+        assert "1.1.md: UC1 (ui) is not proven: it needs the flow" in check(master=ui, progress=ticked), check(master=ui, progress=ticked)
+        done = re.sub(r"^- \[ \] ", "- [x] ", ticked, flags=re.M)
+        assert "the whole has no evidence" in check(progress=done), check(progress=done)
+        two = m.replace("| UC1 |", "| UC2 | x | cli |\n| UC1 |").replace("Proves UC1.", "Proves UC1 and UC2.")
+        with open(f"{ev}/goal.md", "w") as f:
+            f.write(good)
+        assert "goal.md does not prove UC2" in check(master=two, progress=done)
+        assert check(progress=done).strip().endswith("ok"), check(progress=done)
+        with open(f"{ev}/goal.md", "w") as f:
+            f.write(good.replace("## Signal", "## Other"))
+        assert 'goal.md: no "## Signal"' in check(progress=done)
+        with open(f"{ev}/goal.md", "w") as f:
+            f.write(good.split("\n## Release notes")[0])
+        assert 'goal.md: no "## Release notes"' in check(progress=done)  # the goal's whole is a deliverable
+        assert '"## Use cases"' in check(master=m.replace("## Use cases", "## Cases"))
+        # A kit fix made on a feature branch is caught, so it ships off main instead.
+        git = lambda *a: subprocess.run(["git", *a], cwd=repo, capture_output=True, text=True)
+        git("add", "-A"); git("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "base")
+        git("update-ref", "refs/remotes/origin/main", "HEAD"); git("switch", "-qc", "state/t")
+        assert "kit files changed" not in check()
+        with open(f"{repo}/.claude/loopkit/goal.md", "a") as f:
+            f.write("\n")
+        git("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qam", "kit edit")
+        assert "kit files changed on state/t (.claude/loopkit/goal.md)" in check()
+        assert "kit files changed" not in check(master=m + "\nTouches `.claude/loopkit/goal.md`.\n")
+        assert "kit files changed" in check(master=m + "\nKeeps to .claude/loopkit/goal.md as written.\n")  # mentioned, not named
+        git("switch", "-q", "-")
+        # The lessons file is a setting, and a row on a run's branch only is caught like a kit file.
+        back = git("branch", "--show-current").stdout.strip()
+        assert git("switch", "-qfc", "state/u", "origin/main").returncode == 0  # -f: the test's own scratch edits
+        cfg0 = open(f"{repo}/.claude/loopkit.json").read()
+        with open(f"{repo}/.claude/loopkit.json", "w") as f:
+            json.dump({**json.loads(cfg0), "lessons": "docs/feedback.md"}, f)
+        with open(f"{repo}/docs/feedback.md", "a") as f:
+            f.write("| 1 | a lesson |\n")
+        git("add", "docs/feedback.md"); git("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "lesson")
+        assert "kit files changed on state/u (docs/feedback.md)" in check(), check()
+        with open(f"{repo}/.claude/loopkit.json", "w") as f:
+            json.dump({**json.loads(cfg0), "lessons": ""}, f)
+        bad = run("check-goal.py", "t", cwd=repo)
+        assert bad.returncode != 0 and "lessons must be a path" in bad.stdout + bad.stderr, bad.stdout + bad.stderr
+        for outside in ("../feedback.md", "/tmp/feedback.md"):  # git would refuse it, and the whole branch check with it
+            with open(f"{repo}/.claude/loopkit.json", "w") as f:
+                json.dump({**json.loads(cfg0), "lessons": outside}, f)
+            bad = run("check-goal.py", "t", cwd=repo)
+            assert bad.returncode != 0 and "inside the repo" in bad.stdout + bad.stderr, (outside, bad.stdout + bad.stderr)
+        with open(f"{repo}/.claude/loopkit.json", "w") as f:
+            f.write(cfg0)
+        assert "kit files changed" not in check(), check()  # without the setting, a file outside .claude/ is not kit
+        assert git("switch", "-qf", back).returncode == 0
+        # progress.py stamps from the clock; check-goal holds the live view to the Now line.
+        check()  # every file back to its passing text
+        prog = f"{base}-progress.md"
+        os.chmod(prog, 0o644)
+        read = lambda: open(prog).read()
+        stamp = lambda *a: run("progress.py", "t", *a, cwd=repo)
+        assert stamp("now", "plan 1 started").returncode == 0
+        assert stamp("2026-01-01", "log", "plan 1 started").returncode == 0  # the date form
+        body = read()
+        assert re.search(r"^\*\*Now \(\d{4}-\d\d-\d\d \d\d:\d\d UTC\):\*\* plan 1 started$", body, re.M), body[:300]
+        log = body.split("## Log", 1)[1]
+        assert re.search(r"^- \d{4}-\d\d-\d\d \d\d:\d\d UTC: plan 1 started$", log, re.M)
+        assert os.stat(prog).st_mode & 0o777 == 0o644, "the stamp changed the file's mode"
+        for refused in (("view",), ("now", "two\nlines"), ("approve", "")):
+            assert stamp(*refused).returncode != 0, refused
+            assert read() == body, f"a refused stamp changed the progress file: {refused}"
+        with open(prog, "w") as f:  # a two-line Now paragraph, and a section after the Log
+            f.write(body.replace("plan 1 started\n\nTimes", "plan 1 started\nsecond line\n\nTimes", 1) + "\n## Notes\n\n- a note\n")
+        stamp("now", "plan 2 started")
+        stamp("log", "plan 2 started")
+        body = read()
+        assert "second line" not in body and "plan 2 started" in body.split("## Notes")[0].split("## Log")[1]
+        with open(prog, "w") as f:
+            f.write(re.sub(r"\*\*Now \([^)]*\)", "**Now (2026-01-01 09:00 UTC)", body, count=1))
+        stamp("log", "plan 2 checked")
+        body = read()
+        now_t = re.search(r"\*\*Now \(([^)]*)\)", body).group(1)
+        assert now_t == re.findall(r"^- (\S+ \S+ UTC): plan 2 checked$", body, re.M)[0], "log must move the Now time"
+        assert "Pending" not in run("check-goal.py", "t", cwd=repo).stdout
+        with open(prog, "w") as f:  # a heading and an approval right under the Now line survive a rewrite
+            f.write(re.sub(r"(\*\*Now \([^\n]*)", lambda mm: mm.group(1) + '\nApproved by Sam 2026-01-01 08:00 UTC: "yes"', body, count=1))
+        stamp("now", "plan 3 started")
+        assert 'Approved by Sam 2026-01-01 08:00 UTC: "yes"' in read()
+        with open(prog, "w") as f:
+            f.write(body)
+        assert "no progress file at" in stamp("2025-01-01", "now", "x").stderr
+        assert stamp("approve", "   ").returncode != 0 and read() == body
+        assert stamp("approve", '"yes"').returncode == 0 and re.search(r'^Approved by Sam \S+ \S+ UTC: "yes"$', read(), re.M)
+        with open(prog, "w") as f:
+            f.write(body.replace("**Now (", "**Now: (", 1))
+        assert stamp("now", "x").returncode != 0 and "**Now: (" in read()
+        with open(prog, "w") as f:
+            f.write(body)
+        with open(f"{repo}/.claude/loopkit.json", "w") as f:
+            json.dump({"owner": "Sam", "runner": "make", "bypass": ["npx"], "assurance": ["tests", "lint"], "view": "Claude Doc"}, f)
+        lag = run("check-goal.py", "t", cwd=repo)
+        assert "Claude Doc lags" in lag.stdout, lag.stdout + lag.stderr
+        said = stamp("now", "plan 3 checked")  # each stamp runs check-goal and says what lags
+        assert said.returncode == 0 and "FAIL: " in said.stdout and "Claude Doc lags" in said.stdout, said.stdout
+        assert "failing; fix each before the next step" in said.stdout, said.stdout
+        said = stamp("view")
+        assert "check-goal: " in said.stdout and "Claude Doc lags" not in said.stdout, said.stdout
+        assert "Claude Doc lags" not in run("check-goal.py", "t", cwd=repo).stdout
+        fake = tempfile.mkdtemp()  # a check-goal that stops before judging is reported, not read as ok
+        for f in ("progress.py", "config.py"):
+            shutil.copy(os.path.join(HERE, f), fake)
+        with open(os.path.join(fake, "check-goal.py"), "w") as f:
+            f.write("import sys\nsys.exit('no single goal')\n")
+        said = subprocess.run([sys.executable, os.path.join(fake, "progress.py"), "t", "now", "x"], cwd=repo, capture_output=True, text=True)
+        assert "FAIL: check-goal did not finish: no single goal" in said.stdout and "check-goal: ok" not in said.stdout, said.stdout
+        # The watch: a pass at least every 30 minutes while work is in flight, stamped by progress.py.
+        assert stamp("watch").returncode == 0 and re.search(r"^Watched: \S+ \S+ UTC$", read(), re.M), read()[:400]
+        assert "the watch is" not in run("check-goal.py", "t", cwd=repo).stdout
+        assert stamp("watch").returncode == 0 and len(re.findall(r"^Watched: ", read(), re.M)) == 1  # rewritten, not added
+        flying = read().replace("- Nothing.", "- step 2, sonnet, 40m", 1)
+        assert "step 2, sonnet, 40m" in flying
+        with open(prog, "w") as f:  # an old watch while work is in flight
+            f.write(re.sub(r"^Watched: .*$", "Watched: 2026-01-01 08:00 UTC", flying, flags=re.M))
+        out = run("check-goal.py", "t", cwd=repo).stdout
+        assert "the watch is" in out and "progress.py watch" in out, out
+        with open(prog, "w") as f:  # no watch yet: the age counts from the run's first Log entry
+            f.write(re.sub(r"^Watched: .*\n\n?", "", flying, flags=re.M))
+        out = run("check-goal.py", "t", cwd=repo).stdout  # however recent the Log: the first dispatch starts the watch
+        assert "the watch has not started" in out and "progress.py watch" in out and "Watched" not in read(), out
+        with open(prog, "w") as f:  # nothing in flight: nothing to watch
+            f.write(re.sub(r"^Watched: .*$", "Watched: 2026-01-01 08:00 UTC", flying.replace("- step 2, sonnet, 40m", "- Nothing.", 1), flags=re.M))
+        assert "the watch is" not in run("check-goal.py", "t", cwd=repo).stdout
+        with open(prog, "w") as f:
+            f.write(re.sub(r"^Watched: .*$", "Watched: 2999-01-01 09:00 UTC", flying, flags=re.M))
+        assert "ahead of the clock: 2999-01-01 09:00 UTC" in run("check-goal.py", "t", cwd=repo).stdout
+    # The walker reaches the product only through its screens: tools named one by one, none that runs code in the
+    # page, reads the repo or reaches past the screens.
+    with open(os.path.join(HERE, "..", "agents", "walker.md")) as f:
+        tools = re.search(r"^tools: (.*)$", f.read(), re.M).group(1).split(", ")
+    assert not [x for x in tools if re.search(r"\*|evaluate|run_code|network|^(Read|Bash|Edit|Glob|Grep)$", x)], tools
+    assert "Write" in tools and any(x.endswith("browser_handle_dialog") for x in tools), tools
+    # The kit is public: the skills never name the people who build or run it. Their names come from git config and
+    # the commit authors at test time, so they are never written into the repo, not even here.
+    names = subprocess.run(["git", "config", "user.name"], capture_output=True, text=True, cwd=HERE).stdout
+    names += subprocess.run(["git", "log", "--format=%an"], capture_output=True, text=True, cwd=HERE).stdout
+    me = {w for w in names.split() if w.isalpha()}
+    skills = os.path.dirname(os.path.dirname(HERE))
+    for root, _, files in os.walk(skills):
+        for name in files:
+            if name.endswith((".md", ".py", ".json")):
+                with open(os.path.join(root, name)) as f:
+                    text = f.read()
+                for word in (w for w in me if len(w) > 2):
+                    assert not re.search(rf"\b{re.escape(word)}\b", text, re.I), f"{name} names the kit's user ({word})"
+    assurance_carry_test()
+    land_stack_test()
+    for t in (copy_without_plugin_test, ladder_goal_test,ladder_lands_test, ladder_landed_test, closed_test, runs_test, opus_build_test, issue_test, file_edit_test,
+              goal_size_test, goal_warn_test, runner_plumbing_test, closed_markdown_test, test_run_anchor_test, opus_whole_line_test, issue_github_test,
+              template_rules_test, parse_and_warning_test):
+        t()
+    print("goal kit ok")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,4 +1,4 @@
-<!-- What changed and why, for the person who reads it first. The PR check that read every section below is unavailable until loopkit's TypeScript replaces it. -->
+<!-- What changed and why, for the person who reads it first. Every section below is checked by check-pr.py. -->
 
 ## Assurance
 

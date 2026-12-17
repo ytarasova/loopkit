@@ -13,9 +13,6 @@ filled at each report, never sent as they are.
 
 **Idle holders.** {{FILL: sessions, worktrees, machines or locks held with nothing running, and what frees each; or "none"}}
 
-**At the end**, after these: a row per plan (what shipped, its PR, each gate's commands and output); merged, deployed,
-green and verified live, each yes or no; what was skipped, removed or left out, and why; every ruling the run made.
-
 Links: the tracking page and, at the end, the evidence report, each at its current version.
 
 Before an item goes under Waiting on, read the owner's answers in this session, their mail and Slack: one they already

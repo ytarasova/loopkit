@@ -7,7 +7,9 @@ every state change, then committed and pushed, and the tracking page above repub
 
 **Now ({{NOW}} UTC):** the master plan, this file and the goal are written; no step has started.
 
-Times in this file come from the clock, never typed. The progress stamp (not available until loopkit's TypeScript replaces it) rewrote the Now line, added Log lines, recorded the owner's words on the master plan when they gave them (the run does not wait for them), stamped the live view's update (when the repo has one) and stamped each watch pass.
+Times in this file come from the clock, never typed: `python3 <write-goal>/scripts/progress.py {{SLUG}} now "<text>"` rewrites
+this line, `log "<text>"` adds a Log line, `approve "<their words>"` records the owner's words on the master plan when they give them (the run does not wait for them), and
+`view` stamps the live view's update (when the repo has one), and `watch` stamps each watch pass.
 
 ## Waiting on {{OWNER}}
 
@@ -37,7 +39,7 @@ time left, read again at every state change.
 ## Steps
 
 A step is ticked only with its evidence file, `{{PLANS_DIR}}/{{DATE}}-{{SLUG}}-evidence/<plan>.<step>.md`, named on its line in
-parentheses and with its evidence sections complete: `- [x] Plan 1 step 1: what ({{PLANS_DIR}}/{{DATE}}-{{SLUG}}-evidence/1.1.md)`. Once every
+parentheses and passing `check-pr.py`, with the rung it landed on (`landed: main`, `landed: set <name>` or `landed: plan PR`): `- [x] Plan 1 step 1: what, landed: main ({{PLANS_DIR}}/{{DATE}}-{{SLUG}}-evidence/1.1.md)`. A step closes only with its evidence file's `Live: <sha>` (what it was deployed as; a kit's merge commit on main) and `Signal reading: <number over its window>` (`check-pr.py --closed`); a step waiting on its signal stays open and holds no other step. A rung other than the plan's `Lands:` has a `Ruling: Plan N step M ...` line below, and only ever moves down the ladder. Once every
 box is ticked, `{{PLANS_DIR}}/{{DATE}}-{{SLUG}}-evidence/goal.md` gathers every use case's proof, carried forward where its code is unchanged and taken again where it changed, with the goal's release notes and user guide.
 
 - [x] Baselines read (when: the Log)
