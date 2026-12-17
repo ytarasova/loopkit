@@ -107,7 +107,10 @@ noclobber, because `mkdir` from uutils coreutils (Ubuntu 26.04) can succeed on a
 - `HEAVY_SLOTS`, else the number in `<base>.slots`, else 2: how many slots, read at every poll, so editing the file
   changes it for every waiter at once. A value that is not a whole number from 1 to 999 falls through to the next.
 - `<base>.queue/`: one ticket per waiter, `<epoch>-<pid>`; only the oldest live tickets, as many as there are free
-  slots, may take one. A slot or ticket whose pid is gone is cleared; a slot with no pid is stale after 60 minutes.
+  slots, may take one. A ticket whose pid is gone is cleared; a slot whose pid is gone is cleared when the same dead
+  owner line is seen on two polls in a row, so a crashed holder's slot is freed one poll later (this keeps a waiter from
+  taking a slot whose holder is still cleaning up; the hand-made script's waiters do not wait that poll). A slot with no
+  pid is stale after 60 minutes.
 - `HEAVY_POLL`: seconds between polls, default 10 (the tests use 1).
 
 Install, from a clone of this repo kept at a stable path (`<clone>` below):

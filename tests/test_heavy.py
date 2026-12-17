@@ -34,7 +34,7 @@ class HeavyTest(unittest.TestCase):
                 p.send_signal(signal.SIGTERM)
         for p in self.procs:
             try:
-                p.wait(timeout=10)
+                p.wait(timeout=CEILING)
             except subprocess.TimeoutExpired:
                 p.kill()
                 p.wait()
@@ -56,7 +56,7 @@ class HeavyTest(unittest.TestCase):
         self.procs.append(p)
         return p
 
-    def run_heavy(self, *args, timeout=30, **env):
+    def run_heavy(self, *args, timeout=CEILING, **env):
         return subprocess.run(["bash", HEAVY, *args], env=self.env(**env), capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL)
 
     def until(self, ok, secs=CEILING):  # a ceiling for a loaded machine, never a budget: the loop ends the moment ok() holds
@@ -119,7 +119,7 @@ class HeavyTest(unittest.TestCase):
         self.dwell()
         self.assertIsNone(w.poll())  # fresh: someone holds it
         w.send_signal(signal.SIGTERM)
-        w.wait(timeout=10)
+        w.wait(timeout=CEILING)
         self.assertTrue(self.held().exists())  # not ours: left alone
         old = time.time() - 2 * 3600
         os.utime(self.lock, (old, old))  # the same as touch -t on the folder
@@ -178,7 +178,7 @@ class HeavyTest(unittest.TestCase):
             self.until(lambda: pidfile.exists() and pidfile.read_text().strip())
             child = int(pidfile.read_text())
             p.send_signal(sig)
-            self.assertEqual(p.wait(timeout=10), code)
+            self.assertEqual(p.wait(timeout=CEILING), code)
             self.assertFalse(Path(self.lock).exists())
             self.assertEqual(self.queue(), [])
             with self.assertRaises(ProcessLookupError):
@@ -193,11 +193,11 @@ class HeavyTest(unittest.TestCase):
             grandchild = int(pidfile.read_text())
             os.kill(grandchild, 0)  # alive now
             p.send_signal(sig)
-            self.assertEqual(p.wait(timeout=10), code)
+            self.assertEqual(p.wait(timeout=CEILING), code)
             self.assertFalse(Path(self.lock).exists())
             # gone, or a zombie nobody has reaped yet (a container without an init)
-            gone = lambda: subprocess.run(["ps", "-o", "stat=", "-p", str(grandchild)], capture_output=True, text=True, timeout=10).stdout.strip()[:1] in ("", "Z")
-            self.until(gone, secs=5)  # the grandchild went with the check
+            gone = lambda: subprocess.run(["ps", "-o", "stat=", "-p", str(grandchild)], capture_output=True, text=True, timeout=CEILING).stdout.strip()[:1] in ("", "Z")
+            self.until(gone)  # the grandchild went with the check
 
     def test_sigterm_while_waiting_removes_ticket(self):
         self.start("h", "sleep", "30", HEAVY_SLOTS="1")
@@ -251,7 +251,7 @@ class HeavyTest(unittest.TestCase):
         self.until(lambda: self.settled(p))
         self.held().write_text(f"other {DEAD} 2020-01-01T00:00:00Z make x\n")
         p.send_signal(signal.SIGTERM)
-        self.assertEqual(p.wait(timeout=10), 143)
+        self.assertEqual(p.wait(timeout=CEILING), 143)
         self.assertIn("other", self.held().read_text())
 
     def test_bad_who_is_refused_with_2(self):
@@ -327,6 +327,27 @@ class HeavyTest(unittest.TestCase):
         self.assertFalse(mark.exists())
         self.assertIn("rival", self.held().read_text())
 
+    def test_slot_is_not_cleared_while_its_holder_is_still_cleaning_up(self):
+        # The check is gone but its heavy has not yet removed the owner file (a slow rm). A waiter must not take the slot
+        # on the first poll that sees the dead pid, or the holder's late rm deletes the new claim and a third run joins in.
+        bindir = self.dir / "fakebin"
+        bindir.mkdir()
+        rm = bindir / "rm"
+        rm.write_text('#!/bin/bash\ncase "${!#}" in */owner) sleep 2.5 ;; esac\nexec /bin/rm "$@"\n')
+        rm.chmod(rm.stat().st_mode | stat.S_IEXEC)
+        slow = self.env(HEAVY_SLOTS="1", HEAVY_POLL="3")
+        slow["PATH"] = f"{bindir}:{slow['PATH']}"
+        started2, started3 = self.dir / "started2", self.dir / "started3"
+        h1 = self.start("h1", "sleep", "2.5", env=slow)
+        self.until(lambda: self.settled(h1))
+        self.start("h2", "sh", "-c", f"touch {started2}; sleep 60", HEAVY_SLOTS="1", HEAVY_POLL="3")
+        self.until(lambda: len(self.queue()) == 1)
+        self.start("h3", "touch", str(started3), HEAVY_SLOTS="1", HEAVY_POLL="3")
+        self.until(started2.exists)
+        self.dwell(7)  # two polls for h3 while h2's check runs
+        self.assertFalse(started3.exists())  # no double hold
+        self.assertIn("h2", self.held().read_text())
+
     def test_pid_in_owner_line_is_the_checks_so_sigkill_to_heavy_keeps_the_slot(self):
         pidfile = self.dir / "check-pid"
         p = self.start("me", "sh", "-c", f"echo $$ > {pidfile}; exec sleep 30", HEAVY_SLOTS="1", session=True)
@@ -335,7 +356,7 @@ class HeavyTest(unittest.TestCase):
         self.addCleanup(lambda: os.kill(check, signal.SIGKILL) if self.alive(check) else None)
         self.until(lambda: self.held().read_text().split()[1:2] == [str(check)])  # the owner line names the check
         os.killpg(p.pid, signal.SIGKILL)  # heavy and its check's group leader die together only if the check is in heavy's group
-        p.wait(timeout=30)
+        p.wait(timeout=CEILING)
         self.assertTrue(self.alive(check))  # the check has its own group: it survives
         self.assertTrue(self.held().exists())
         self.assertEqual(self.status()[0].split()[2:4], ["me", str(check)])  # held while the check lives
@@ -347,7 +368,7 @@ class HeavyTest(unittest.TestCase):
 
     @staticmethod
     def alive(pid):
-        out = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True, timeout=30).stdout.strip()
+        out = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True, timeout=CEILING).stdout.strip()
         return out[:1] not in ("", "Z")
 
     def test_check_reading_a_terminal_gets_dev_null_and_ends(self):
@@ -359,7 +380,7 @@ class HeavyTest(unittest.TestCase):
         self.assertEqual(p.wait(timeout=CEILING), 0)  # cat reads /dev/null, not the terminal, and ends
 
     def test_int_to_a_waiter_ends_the_wait_at_once(self):
-        self.start("h", "sleep", "30", HEAVY_SLOTS="1", HEAVY_POLL="8")
+        self.start("h", "sleep", "60", HEAVY_SLOTS="1", HEAVY_POLL="30")
         self.until(lambda: self.owned())
         # A background sleep ignores INT under some shells (bash 5 without job control); a stand-in sleep does so everywhere.
         bindir = self.dir / "fakebin"
@@ -367,7 +388,7 @@ class HeavyTest(unittest.TestCase):
         fake = bindir / "sleep"
         fake.write_text('#!/bin/bash\ntrap "" INT\nexec /bin/sleep "$@"\n')
         fake.chmod(fake.stat().st_mode | stat.S_IEXEC)
-        env = self.env(HEAVY_SLOTS="1", HEAVY_POLL="8")
+        env = self.env(HEAVY_SLOTS="1", HEAVY_POLL="30")
         env["PATH"] = f"{bindir}:{env['PATH']}"
         w = self.start("w", "true", env=env)
         self.until(lambda: len(self.queue()) == 1)
@@ -375,7 +396,7 @@ class HeavyTest(unittest.TestCase):
         t = time.time()
         w.send_signal(signal.SIGINT)
         self.assertEqual(w.wait(timeout=CEILING), 130)
-        self.assertLess(time.time() - t, 6)  # not the 8 s poll the sleep would have run out
+        self.assertLess(time.time() - t, 20)  # not the 30 s poll the sleep would have run out
         self.assertEqual(self.queue(), [])
 
     def cross(self, first_script, second_script):

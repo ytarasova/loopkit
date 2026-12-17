@@ -9,7 +9,8 @@
 # Waiters queue as ticket files in ~/.local/state/ark-heavy.lock.queue, named <start epoch>-<pid>: only the oldest
 # live tickets, as many as there are free slots, may take one, so a new arrival never passes a long waiter.
 # The owner file holds "<who> <pid> <start UTC> <command>" on one line (control characters turned into spaces, trailing
-# whitespace trimmed). A slot or ticket whose pid is no longer alive is stale and is cleared; a slot with no pid (taken
+# whitespace trimmed). A slot or ticket whose pid is no longer alive is stale and is cleared once the same dead line is seen on two polls in a row (a slot is freed
+# one poll after its holder crashed); a slot with no pid (taken
 # by hand) is stale after 60 minutes. Slot and ticket are released on any exit, kill included; a slot whose owner file
 # no longer holds our line was taken over and is left alone. The command's exit code is passed through (a signal
 # death is 128+n). The command runs in its own process group with our stdin (a terminal is not handed on: the command gets
@@ -45,22 +46,27 @@ line="$who $$ $(date -u +%FT%TZ) $*"
 line=${line//[[:cntrl:]]/ }; line=${line%"${line##*[![:space:]]}"}
 
 # Clear slot $1 when its holder is gone; returns 0 when it did.
+gone=()   # per slot number: the dead owner line seen on the previous poll
 stale() {
-  local d=$1 owner pid
+  local d=$1 i=$2 owner pid why
   owner=$(cat "$d/owner" 2>/dev/null); pid=$(echo "$owner" | awk 'NR==1{print $2; exit}')
   if [[ "$pid" =~ ^[0-9]+$ ]] && ! kill -0 "$pid" 2>/dev/null; then
-    echo "heavy: stale slot (pid $pid gone): $owner; taking it over" >&2
+    why="pid $pid gone"
   elif ! [[ "$pid" =~ ^[0-9]+$ ]] && [ -n "$(find "$d" -maxdepth 0 -mmin +60 2>/dev/null)" ]; then
-    echo "heavy: stale slot (no live pid, over 60 min): $owner; taking it over" >&2
+    why="no live pid, over 60 min"
   else
-    return 1
+    gone[i]=''; return 1
   fi
+  # The check's pid dies before its heavy has cleaned up: clear a slot only when the same dead line was also seen on the
+  # previous poll, so a holder's own cleanup (which has read its line already) is never the one that deletes a new claim.
+  [ "${gone[i]-}" = "$owner" ] || { gone[i]=$owner; return 1; }
+  echo "heavy: stale slot ($why): $owner; taking it over" >&2
   # ponytail: this re-check and the rm are not atomic; a takeover in between could lose a fresh slot's owner file. A lock around clearing if it is ever seen.
   [ "$(cat "$d/owner" 2>/dev/null)" = "$owner" ] || return 1   # taken over meanwhile
-  rm -f "$d/owner"; rmdir "$d" 2>/dev/null
+  rm -f "$d/owner"; rmdir "$d" 2>/dev/null; gone[i]=''
 }
 
-ticket='' L='' bg='' grp='' line2='' launching=''
+ticket='' L='' bg='' grp='' line2='' launching='' pre=''
 # Our ticket, and our slot while its owner file is ours or not yet written (a slot we made and died in); never one taken over.
 # shellcheck disable=SC2329  # run by the EXIT trap
 cleanup() {
@@ -68,14 +74,15 @@ cleanup() {
   rm -f "$ticket"
   [ -n "$L" ] || return 0
   own=$(cat "$L/owner" 2>/dev/null)
-  if [ -z "$own" ] || [ "$own" = "$line" ] || [ "$own" = "$line2" ]; then rm -f "$L/owner"; rmdir "$L" 2>/dev/null; fi
+  if [ -z "$own" ]; then rmdir "$L" 2>/dev/null   # no owner yet: only an empty folder goes; a rival's fresh owner file stops rmdir
+  elif [ "$own" = "$line" ] || [ "$own" = "$line2" ]; then rm -f "$L/owner"; rmdir "$L" 2>/dev/null; fi
 }
 trap cleanup EXIT
 # bash runs a trap only between commands, so sleep and the check run as children we wait for. A signal goes to the check's
 # whole process group (or to the sleep), we wait for it to end, then exit 128+n.
 # shellcheck disable=SC2329  # run by the signal traps
 sig() {
-  [ -z "$bg" ] && [ -n "$launching" ] && { bg=$!; grp=$!; }   # the signal came between the launch and bg=$!
+  [ -z "$bg" ] && [ -n "$launching" ] && [ "$!" != "$pre" ] && { bg=$!; grp=$!; }   # a signal between the launch and bg=$!
   # A waiting sleep is a background job without job control and ignores INT, so it always gets TERM.
   if [ -n "$grp" ]; then kill "-$1" -- "-$grp" 2>/dev/null; elif [ -n "$bg" ]; then kill -TERM "$bg" 2>/dev/null; fi
   [ -n "$bg" ] && wait "$bg" 2>/dev/null
@@ -91,7 +98,7 @@ said=
 while [ -z "$L" ]; do
   # Free slots, after clearing any whose holder died.
   n=$(slots); free=0
-  for i in $(seq 1 "$n"); do d=$(slot_dir "$i"); [ -d "$d" ] && stale "$d"; [ -d "$d" ] || free=$((free + 1)); done
+  for i in $(seq 1 "$n"); do d=$(slot_dir "$i"); [ -d "$d" ] && stale "$d" "$i"; [ -d "$d" ] || { gone[i]=''; free=$((free + 1)); }; done
   # My place among live tickets, oldest first; a ticket whose pid died is removed, a non-file entry is skipped.
   pos=0
   for t in $(tickets); do
@@ -120,7 +127,7 @@ rm -f "$ticket"
 # Own process group (set -m) so a signal reaches the check's children too; our stdin, which a background job would lose,
 # unless it is a terminal: a check in another group reading the tty gets SIGTTIN and hangs with the slot held.
 [ -t 0 ] && exec </dev/null
-launching=1
+pre=$!; launching=1
 set -m; "$@" <&0 & bg=$! grp=$!; set +m
 # The owner line now carries the check's pid (its group leader), so a SIGKILL to heavy alone does not free the slot.
 line2="$who $grp ${line#"$who $$ "}"
