@@ -2331,7 +2331,23 @@ def mutation_box_test() -> None:
         r = run("check-pr.py", f"{repo}/body.md", "--base", "HEAD~1", cwd=repo)
         assert "warning: R1 changes 250 lines" in r.stdout and "FAIL no \"## Release notes\"" in r.stdout and "Traceback" not in r.stderr, r
         assert r.stdout.index("warning:") < r.stdout.index("FAIL") and r.returncode == 1, r.stdout  # warnings first, failures count
-    # the setting: a positive whole number, a bad one (or a key it has not) is refused and named
+    # the `mutation` setting: "required" (default) asks for a mutation result, "none" asks for none and says so, anything else is refused
+    assert cfg.DEFAULTS["mutation"] == "required"
+    with tempfile.TemporaryDirectory() as repo:
+        subprocess.run(["git", "init", "-q", repo], check=True)
+        os.makedirs(f"{repo}/.claude")
+        with open(f"{repo}/body.md", "w") as f:
+            f.write("Risk: R2 because a demo\n\n## Assurance\n\n- tests\n```\n3 passed\n```\n")  # no mutation line
+
+        def check(setting) -> subprocess.CompletedProcess:
+            with open(f"{repo}/.claude/loopkit.json", "w") as f:
+                json.dump({"assurance": ["tests", "mutation"], **setting}, f)
+            return run("check-pr.py", f"{repo}/body.md", cwd=repo)
+        assert "Assurance does not show mutation" in check({}).stdout and "note: mutation" not in check({}).stdout
+        none = check({"mutation": "none"})
+        assert "Assurance does not show mutation" not in none.stdout and none.stdout.count('note: mutation not checked') == 1, none.stdout
+        assert "mutation is 'sometimes'" in check({"mutation": "sometimes"}).stderr or "mutation is 'sometimes'" in check({"mutation": "sometimes"}).stdout
+    # the evidence setting: a positive whole number, a bad one (or a key it has not) is refused and named
     assert cfg.DEFAULTS["evidence"] == {"r1_lines": 200}
     with tempfile.TemporaryDirectory() as repo:
         subprocess.run(["git", "init", "-q", repo], check=True)

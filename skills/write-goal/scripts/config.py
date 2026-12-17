@@ -44,6 +44,7 @@ DEFAULTS = {
     "risk_r2_diff": [],  # R0 or R1 matching one is refused
     "clauses": {},  # {"<rule name>": "§<clause>"}: the repo's own numbers for CLAUSES, merged over them in load()
     "evidence": {"r1_lines": 200},  # the most changed lines an R1 diff has before check-pr.py warns
+    "mutation": "required",  # "none": a repo that is not mission critical; check-pr.py asks for no mutation result at any level
 }
 CLAUSES = {  # every constitution clause the kit cites, by stable name, at this kit's own numbering; the one place a number is written
     "people_data": "§VIII.4",  # a choice about people or their data is asked, not ruled
@@ -141,9 +142,13 @@ def load() -> dict:
     ev = cfg["evidence"]
     if not isinstance(ev, dict) or set(ev) - set(DEFAULTS["evidence"]) or not all(type(v) is int and v > 0 for v in ev.values()):
         bad.append(f'evidence must be {json.dumps(DEFAULTS["evidence"])}: any of those keys, each a positive whole number')
+    if cfg["mutation"] not in ("required", "none"):
+        bad.append(f'mutation is {cfg["mutation"]!r}; use "required" or "none"')
     if bad:
         sys.exit(f"{FILE}: " + "; ".join(bad))
-    cfg["evidence"] = {**DEFAULTS["evidence"], **ev}  # a partial map keeps the default for each key it leaves out
+    cfg["evidence"] = {**DEFAULTS["evidence"], **ev}
+    if cfg["mutation"] == "none":  # check-pr.py then neither asks for nor reads a mutation result
+        cfg["assurance"] = [c for c in cfg["assurance"] if str(c).lower() != "mutation"]  # a partial map keeps the default for each key it leaves out
     cfg["clauses"] = {**CLAUSES, **cl}  # a partial map keeps the kit's number for every rule it leaves out
     return cfg
 

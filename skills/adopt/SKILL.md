@@ -48,6 +48,7 @@ things:
 | `bypass` | Backticked commands that skip the runner. The checker fails a goal or master plan that uses one. |
 | `goal_rules` | `{"text": "rule"}`: text every goal must keep, for rules a run here cannot do without. |
 | `clauses` | `{"people_data": "§IX.4"}`: this repo's clause for each rule the kit cites (names in `config.py` `CLAUSES`); a rule left out keeps the kit's number. |
+| `mutation` | `"required"` (default) or `"none"`. A repo that is not mission critical sets `"none"`: `check-pr.py` then asks for no mutation result at any level and prints one note that it skipped it. Pair it with a short `risk_r2`: only the paths that can harm the owner's machine, data or credentials. Anything else is refused. |
 | `evidence` | The most changed lines an R1 diff has before `check-pr.py` warns (never fails): `{"r1_lines": 200}` (the default; the changelog and `not_code` files left out). A positive whole number, else refused. A mutation run the time box cuts reports `N of M killed, K not run (time box)`. |
 | `assurance` | The technical checks every changeset shows run, by the name its evidence uses: tests, coverage, mutation (the changed logic's mutants, "N of M killed", with the repo's tool named), lint, typecheck, violations (static analysis, fitness), security (a secret scan, a dependency audit). A repo's list replaces the default, so keep `mutation` and `security` in it. |
 | `surfaces` | Which changed files are a UI, a service or a CLI. `check-pr.py` then asks the PR for use-case screenshots, a curl request and response, or the command's run. |

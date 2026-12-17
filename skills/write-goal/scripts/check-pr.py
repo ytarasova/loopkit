@@ -24,7 +24,8 @@ Fails (exit 1) unless the body has these four sections, and a deliverable two mo
                 its fenced output, with a "Survivor: <mutant>, <why it stands>" line per mutant that lived,
                 or "mutation: not-applicable, <why>"; a run the time box cut reads "N of M killed, K not run
                 (time box)" with a "Not run: <mutant>" line per cut mutant (a run that cut all of them is
-                refused; an R1 diff above the `evidence` setting's r1_lines is a warning, not a failure),
+                refused; an R1 diff above the `evidence` setting's r1_lines is a warning, not a failure; with the
+                `mutation` setting "none" no mutation result is asked at any level, and one note says so),
                 named in a heading, a bullet or a fenced block, with the output it printed in a fenced block
   ## Evidence   a "### UC<n> <who does what, and what they end up with>" per use case it proves, each with
                 its proof for the use case's surface (a step that only enables one, such as a fake or a
@@ -709,6 +710,8 @@ def main() -> None:
         fails += shut
         for n in notes:
             print(f"note: {n}")
+    if cfg["mutation"] == "none":
+        print('note: mutation not checked: this repo\'s "mutation" setting is none')
     for w in WARNINGS:
         print(f"warning: {w}")
     for f in fails:

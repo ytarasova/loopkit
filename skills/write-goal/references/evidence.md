@@ -65,8 +65,11 @@ guide walks every use case. The reviewer reads both as a first-time user: do
 the notes say what changed for them, and do the guide's steps work on the
 final code.
 
-**Mutation, on every changeset with logic.** Coverage shows a line ran, not
-that a test checks it. Mutation runs with the repo's standard mutation tool
+**Mutation, on every changeset with logic** (unless the repo's `mutation`
+setting is `none`: a repo that is not mission critical sets it, keeps `risk_r2`
+to the paths that can harm the owner's machine, data or credentials, and
+`check-pr.py` asks for no mutation result at any level). Coverage shows a line
+ran, not that a test checks it. Mutation runs with the repo's standard mutation tool
 (cosmic-ray or mutmut for Python, Stryker for TypeScript), never by hand and
 never by a model looping over edits; a repo with none names one first. It
 mutates the lines the change touched, runs the tests that cover them, and the

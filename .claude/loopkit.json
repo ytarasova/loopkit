@@ -1,14 +1,12 @@
 {
   "push_state": false,
+  "mutation": "none",
   "not_code": ["^README\\.md$", "^CHANGELOG\\.md$"],
   "risk_r2": [
-    "skills/write-goal/scripts/check-pr.py",
-    "skills/write-goal/scripts/check-goal.py",
-    "skills/write-goal/scripts/config.py",
-    "skills/write-goal/scripts/progress.py",
     "hooks/*",
     "bin/heavy",
-    ".github/privacy/*",
-    ".github/workflows/*"
+    "scripts/release.py",
+    ".github/workflows/release.yml",
+    ".github/privacy/*"
   ]
 }
