@@ -63,7 +63,6 @@ Settings: .claude/loopkit.json (see the write-goal skill).
 """
 
 import datetime
-import glob
 import importlib
 import os
 import re
