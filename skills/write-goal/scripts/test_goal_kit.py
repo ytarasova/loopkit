@@ -927,7 +927,47 @@ def plan_eta_test() -> None:
         plan = re.search(r"^## Plan 1:.*?(?=^## |\Z)", m, re.M | re.S).group(0)
         two = check(master=kit(gated).replace(plan, plan + plan.replace("Plan 1:", "Plan 2:")), progress=done)
         assert "Plan 2 is open and has no ETA" in two and "Plan 1 is open" not in two, two
+        also = lambda n, text: f"\n- Plan {n} ETA: {text}"  # another ETA line, right after plan 1's
+        dup = "Plan 1 has 2 ETA lines under ## What is left: keep one."
+        for text in (f"2999-01-01 09:00 {zone}", "2999-01-01 09:00 UTC", f"2020-01-01 09:00 {zone}"):
+            twice = new(progress=pp.replace(line, line + also(1, text)))
+            assert dup in twice and twice.count("ETA lines") == 1, twice  # the second line is no longer read past
+        assert "ETA lines" not in new(progress=pp), new()
+        dups = new(progress=pp.replace(line, line + also(1, "x") + also(1, "y")))
+        assert "Plan 1 has 3 ETA lines under ## What is left: keep one." in dups and dups.count("ETA lines") == 1, dups
+        both = check(master=kit(gated).replace(plan, plan + plan.replace("Plan 1:", "Plan 2:")),
+                     progress=pp.replace(line, line + also(2, f"2999-01-01 09:00 {zone}")))
+        assert "ETA" not in both, both  # two plans, one line each
         old = f"0.14.{cpr.PLAN_ETA[2] - 1}"  # the kit before: what it printed, it prints
+        # The ETA may sit anywhere after the Tracking URL or a plan's "ETA:": a word before, text after the zone (a false red fixed on every kit).
+        track = lambda tail: re.sub(r"^(Tracking: \S+).*$", lambda m: m.group(1) + tail, pp, count=1, flags=re.M)
+        for v in (old, gated):
+            run = lambda p: check(master=kit(v), progress=p)
+            assert "ETA" not in run(track(f" Goal ETA: 2999-01-01 09:00 {zone}, then the review")), run(track(f" Goal ETA: 2999-01-01 09:00 {zone}, then the review"))
+            assert "ETA" not in run(track(f" ETA: 2999-01-01 09:00 {zone}")), v  # the old end-of-line form
+            assert "ETA is in UTC (2999-01-01 09:00 UTC)" in run(track(" Goal ETA: 2999-01-01 09:00 UTC, then the review")), v
+            assert f"ETA (2020-01-01 09:00 {zone}) is before the Now line" in run(track(f" Goal ETA: 2020-01-01 09:00 {zone}, then")), v
+            assert "Tracking line has no ETA" in run(track(" Goal ETA soon")), v
+            assert "Tracking line has no ETA" in run(track("")), v
+        two_eta = track(f" ETA: 2999-01-01 09:00 {zone}, then ETA: 2999-01-02 09:00 {zone}")
+        assert "the Tracking line has 2 ETAs: keep one." in check(master=kit(gated), progress=two_eta), check(master=kit(gated), progress=two_eta)
+        assert "ETAs: keep one" not in check(master=kit(old), progress=two_eta)
+        assert "ETA" not in new(progress=with_line(f"2999-01-01 09:00 {zone}, after the review")), new(progress=with_line(f"2999-01-01 09:00 {zone}, after the review"))
+        assert "Plan 1's ETA is in UTC (2999-01-01 09:00 UTC)" in new(progress=with_line("2999-01-01 09:00 UTC, after the review"))
+        assert f"Plan 1's ETA (2020-01-01 09:00 {zone}) is before" in new(progress=with_line(f"2020-01-01 09:00 {zone}, after"))
+        same = with_line(f"2999-01-01 09:00 {zone}, or ETA: 2999-01-02 09:00 {zone}")
+        assert dup in new(progress=same), new(progress=same)
+        assert "ETA lines" not in check(master=kit(old), progress=same)
+        # A Tracking line below the first section is named, on every kit; none anywhere keeps the old message.
+        head = re.search(r"^Tracking: [^\n]*\n", pp, re.M).group(0)
+        gone = pp.replace(head, "", 1)
+        moved = gone.replace("## What is left\n", "## What is left\n" + head, 1)
+        assert moved != gone
+        for v in (old, gated):
+            below, none = check(master=kit(v), progress=moved), check(master=kit(v), progress=gone)
+            assert "the Tracking line is under ## What is left: move it above the first section" in below and "no tracking page" not in below, below
+            assert "no tracking page" in none and "is under ##" not in none, none
+        assert "ETA lines" not in check(master=kit(old), progress=pp.replace(line, line + also(1, "x"))), "gated"
         for text in (bare, with_line("2999-01-01 09:00 UTC"), with_line(f"2020-01-01 09:00 {zone}")):
             assert "ETA" not in check(master=kit(old), progress=text), check(master=kit(old), progress=text)
 
