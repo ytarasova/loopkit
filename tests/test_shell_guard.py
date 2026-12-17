@@ -211,8 +211,13 @@ class Guard(unittest.TestCase):
 
     def test_arithmetic_is_not_a_redirect(self):
         for c in ("(( n > 0 )) && echo y", "echo $(( 3 > 2 ))", "if (( a >= b )); then echo y; fi", "x=$((a>b))",
-                  "echo $(( (1+2) > 2 ))", "echo \"$(( 3 > 2 ))\"", "((n>0)) || echo no", "(( i++ < 5 ))"):
+                  "echo $(( (1+2) > 2 ))", "echo \"$(( 3 > 2 ))\"", "((n>0)) || echo no", "(( i++ < 5 ))",
+                  "for ((i=10;i>0;i--)); do echo $i; done", "for (( i=n; i>=0; i-- )); do echo $i; done",
+                  "if (( $(git status --short | wc -l) > 0 )); then echo dirty; fi", "echo $(( $(echo 1) > 3 ))"):
             self.allowed(c, LEVEL)
+        self.assertEqual(self.refused("for ((i=1;i>0;i--)); do echo x > f; done", LEVEL), WRITE)
+        for c in ("((" * 6000, "(( a > b )) " * 3000, "$((" * 6000):
+            self.run_hook(c, LEVEL)  # many spans: bounded work, an answer (the hook's own 30 s limit in run_hook), never a hang
         for c in ("(( n > 0 )) && echo y > f", "echo $(( 3 > 2 )) > f", "((echo x > f))", "echo $((echo x > f))",
                   "(( a > b; echo x > f ))", "((true;>f))", "((true\n>f))","echo $(( 3 > 2 )); echo x > f"):
             self.assertEqual(self.refused(c, LEVEL), WRITE, c)
@@ -228,8 +233,16 @@ class Guard(unittest.TestCase):
         for c in ("python3 -Bc \"open('f','w')\"", "python -Ec \"open('f','a')\"", "python3 -uBc \"open('f','x')\"",
                   "python3 -c \"open('f','w')\""):
             self.assertEqual(self.refused(c, LEVEL), WRITE, c)
-        for c in ("python3 -Bc \"open('f','r')\"", "python3 -B script.py"):
+        for c in ("python3 -Bc \"open('f','r')\"", "python3 -B script.py", "python3 -c \"print(open('a').read())\"",
+                  "python3 -c \"open('x').read()\""):
             self.allowed(c, LEVEL)
+        for c in ("python3 -c \"open(f,'wt')\"", "python3 -c \"open('f', mode='w')\"", "python3 -c \"open(f, 'at')\""):
+            self.assertEqual(self.refused(c, LEVEL), WRITE, c)
+
+    def test_a_dup_with_a_space_is_not_a_file(self):
+        for c in ("cmd >& /dev/null", "echo a >& 2", "echo a >& -"):
+            self.allowed(c, LEVEL)
+        self.assertEqual(self.refused("echo a >& f", LEVEL), WRITE)
 
     def test_the_reason_names_the_redirect_and_the_output_flag(self):
         self.assertIn("`cmd > file` is a shell write: use the program's own output flag", self.refused("echo x > f", LEVEL))

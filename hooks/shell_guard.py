@@ -35,7 +35,7 @@ WRITE = ("loopkit: files change through the Read, Edit and Write tools, never th
 GIT_VALUE = ("-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env")  # git's own options that take a value
 DEVICE = r"/dev/(?:null|stderr|stdout|tty|fd/\d+)"  # not files
 QUOTED_DEV = re.compile(rf"""(['"]){DEVICE}\1""")
-PY_WRITES = re.compile(r"""open\([^)]*['"][wax]\+?b?['"]|\bwrite_text\(|\bwrite_bytes\(""")
+PY_WRITES = re.compile(r"""open\([^)]*,\s*(?:mode\s*=\s*)?['"][wax][+bt]*['"]\s*[,)]|\bwrite_text\(|\bwrite_bytes\(""")
 NODE_WRITES = re.compile(r"\b(?:writeFile|appendFile|createWriteStream)(?:Sync)?\(")
 OPTION_VALUE = ("-W", "-X", "-r", "--require", "--import")  # an interpreter's own options that take a value
 
@@ -90,14 +90,17 @@ def shell_strings(text):
 
 def no_arith(text):
     """text with each `$(( ... ))` and `(( ... ))` arithmetic span replaced by X: its `>` compares, it writes nothing.
-    A span counts only when it reads as arithmetic: no `;` or newline, and no two words side by side (`echo x > f`)."""
-    out, i = [], 0
+    A span counts only when it reads as arithmetic: no `;` or newline (but `for ((i=9; i>0; i--))` has them), and no two
+    words side by side (`echo x > f`; a `$( )` inside is masked first). At most 100 spans are tried: each costs a scan."""
+    out, i, tries = [], 0, 0
     while i < len(text):
         s = i + 1 if text.startswith("$((", i) else i if text.startswith("((", i) and (i == 0 or text[i - 1] in " \t\n;&|({") else None
-        if s is not None:
+        if s is not None and tries < 100:
+            tries += 1
             k = close(text, s + 2)  # the `)` that closes the inner paren; the outer one follows
-            inner = text[s + 2:k]
-            if text[k + 1:k + 2] == ")" and not re.search(r"[;\n]|[\w$\]]\s+[\w$]", inner):
+            inner = extract(text[s + 2:k])[0]
+            loop = re.search(r"\bfor\s*$", text[:i]) is not None
+            if text[k + 1:k + 2] == ")" and not re.search(r"\n|[\w$\]]\s+[\w$]" if loop else r"[;\n]|[\w$\]]\s+[\w$]", inner):
                 out.append("X")
                 i = k + 2
                 continue
@@ -110,8 +113,10 @@ def redirects(cmd):
     """Whether cmd has a `>` or `>>` into a file, outside quotes, comments, arithmetic and heredoc bodies; reads `$( )` and `bash -c` too."""
     text, bodies = extract(no_arith(prep(cmd)))
     bare = re.sub(r"\d*>&(?:\d+|-)", " ", unquoted(QUOTED_DEV.sub("/dev/null", text)))
-    for m in re.finditer(r"(?<![<>=-])>>?\|?\s*(\S*)", bare):
-        target = m.group(1).rstrip(";&|)")
+    for m in re.finditer(r"(?<![<>=-])>>?(&?)\|?\s*(\S*)", bare):
+        target = m.group(2).rstrip(";&|)")
+        if m.group(1) and re.fullmatch(r"\d+|-", target):  # `>& 2`: an fd dup
+            continue
         if not not_file(target) and target[:1] not in ("(", ">"):  # `>(cmd)` is a process substitution
             return True
     return any(redirects(b) for b in bodies) or any(redirects(s) for s in shell_strings(text))

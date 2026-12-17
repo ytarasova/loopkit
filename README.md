@@ -232,8 +232,11 @@ as the command they wrap (`heavy w git push -f` is refused; `heavy status` is no
 
 Not caught: a write built inside a script file, `eval`, `source`, `sudo` or `xargs` in front of a command,
 `git submodule foreach git push -f`, `git -c alias.p='push --force' p`, `caffeinate git push -f`, `gh repo sync --force`,
-a `>` inside `[[ a > b ]]` is read as a redirection, a `$( )` inside an unquoted heredoc body, and a heredoc inside
-`bash -c '...'` or `$( )`. Any error inside the hook allows the command (one line on stderr). It writes nothing, not even
+a `>` inside `[[ a > b ]]` is read as a redirection, a `$( )` inside an unquoted heredoc body, a heredoc inside
+`bash -c '...'` or `$( )`, code piped or here-stringed into an interpreter (`echo "open('f','w')" | python3`,
+`python3 <<< ...`), an interpreter behind another runner (`uv run python -c`), `node -p`, `bun -e`, `ruby -e`, `perl -e`
+with its own `open`, `gsed -i`, `sed -i` run by `find -exec`, an abbreviated `sed --in-pl`, `git push $'-f'`, and a
+python `open()` whose mode is not a literal string. Any error inside the hook allows the command (one line on stderr). It writes nothing, not even
 a `.pyc`: it sets `sys.dont_write_bytecode` before it imports the reader. Tests:
 `python3 -m unittest tests/test_shell_guard.py tests/test_level.py`.
 
