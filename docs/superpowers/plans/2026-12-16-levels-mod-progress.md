@@ -140,3 +140,7 @@ loopkit work item (`levels-mod`, session kit-levels-mod, parent loopkit-orchestr
 - 2026-12-17 00:23 UTC: #54 rebased (51f9a23; range-diff shows only CHANGELOG and import context); check 515 pass.
   Change from chief-of-agents via the parent: the reference script now queues first come, first served (tickets in
   `<base>.queue`). #54's merge is held; the queue goes into it (sonnet), then a review of that diff. Design 10 updated.
+- 2026-12-17 00:33 UTC: #54 queue built (50ffc5d): heavy tests 18 pass; review CLEAN (a manual run confirmed fairness
+  both ways and the same `sort -n` order). Two nits taken before the merge: a non-file in the queue must not end the
+  run, and the cross-tool test runs in CI from a fixture copy of the script. Gap for a follow-up: a reused pid keeps a
+  dead ticket live, in both tools (a boot-time check fixes both). CI was green at 51f9a23.
