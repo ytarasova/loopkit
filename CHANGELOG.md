@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+The hook and README texts tell an agent to message with SendMessage, not `ade send`.
+
+| Change | Where |
+| --- | --- |
+| The Linear guard's refusal says the L0 (the chief of staff) makes tracker writes, and to SendMessage it to the L0, straight or through the session's L2, never typed into its pane. What the hook allows or refuses is unchanged. | `hooks/linear_guard.py`, `tests/test_linear_guard.py` |
+| The page gate's docstring and the README's Linear guard and page gate paragraphs say a message (SendMessage, or an `ade send` command) is not a report; an `ade send` command is still never gated. | `hooks/page_gate.py`, `README.md` |
+
+### Upgrading from 0.14.44
+
+Nothing to change. A repo with its own copy of the hooks copies `linear_guard.py` to get the new refusal text.
+
 ## 0.14.44
 
 A flake quarantine: a flaky test is listed the day it is found, with an owner, an issue and a last day, and skipped in the open until then.
