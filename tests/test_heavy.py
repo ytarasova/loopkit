@@ -838,6 +838,32 @@ class HeavyTest(unittest.TestCase):
             self.assertEqual(r.returncode, 124, cwd)
             self.stopped(r.stderr, "w", 2, "section", "sleep 30")
 
+    def test_header_cap_survives_a_later_header_of_another_repo(self):
+        app = self.repo()
+        self.checks(f"[repo {app}] cap=2\nmake lint\n[repo {self.repo('other')}]\n")
+        r = self.run_heavy("k", "sleep", "30", cwd=app, HEAVY_KILL_GRACE="1")
+        self.assertEqual(r.returncode, 124)
+        self.stopped(r.stderr, "k", 2, "section", "sleep 30")
+
+    def test_a_later_headers_own_cap_does_not_leak_into_the_matching_section(self):
+        app = self.repo()
+        self.checks(f"[repo {app}] cap=2\n[repo {self.repo('other')}] cap=1000\n")
+        r = self.run_heavy("n", "sleep", "30", cwd=app, HEAVY_KILL_GRACE="1")
+        self.assertEqual(r.returncode, 124)
+        self.stopped(r.stderr, "n", 2, "section", "sleep 30")
+
+    def test_with_two_matching_headers_the_later_ones_cap_wins(self):
+        app = self.repo()
+        self.checks(f"[repo {app}] cap=1000\n[repo {self.repo('other')}] cap=1\n[repo {app}] cap=2\n")
+        r = self.run_heavy("m", "sleep", "30", cwd=app, HEAVY_KILL_GRACE="1")
+        self.assertEqual(r.returncode, 124)
+        self.stopped(r.stderr, "m", 2, "section", "sleep 30")
+
+    def test_unmatched_cwd_gets_no_cap_when_other_headers_have_caps(self):
+        self.checks(f"[repo {self.repo('x')}] cap=1\n[repo {self.repo('y')}] cap=1\n")
+        r = self.run_heavy("u", "sleep", "3", cwd=self.repo("app"), HEAVY_KILL_GRACE="1")
+        self.assertEqual(r.returncode, 0)
+
     def test_status_shows_the_last_cap_hit(self):
         self.assertFalse([ln for ln in self.status() if "last cap hit" in ln])  # none before a hit
         r = self.run_heavy("capped", "sleep", "30", HEAVY_SLOTS="1", HEAVY_MAX_HOLD="1", HEAVY_KILL_GRACE="1")

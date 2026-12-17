@@ -65,21 +65,30 @@ guide walks every use case. The reviewer reads both as a first-time user: do
 the notes say what changed for them, and do the guide's steps work on the
 final code.
 
-**Mutation, on every changeset with logic.** Coverage shows a line ran, not
-that a test checks it. Disable each rule or branch the changeset adds, one at a
-time, run the tests that cover it, and end its fenced output with
-`N of M killed`. Scope it to the diff: the repo's tool where there is one
-(Stryker `--incremental` for JS and TS, mutant `--since origin/main` for Ruby,
-mutmut on the changed files for Python; none prints that line, so take it
-from the tool's summary), hand mutants otherwise. Each survivor gets a line
+**Mutation, on every changeset with logic** (unless the repo's `mutation`
+setting is `none`: a repo that is not mission critical sets it, keeps `risk_r2`
+to the paths that can harm the owner's machine, data or credentials, and
+`check-pr.py` asks for no mutation result at any level). Coverage shows a line
+ran, not that a test checks it. Mutation runs with the repo's standard mutation tool
+(cosmic-ray or mutmut for Python, Stryker for TypeScript), never by hand and
+never by a model looping over edits; a repo with none names one first. It
+mutates the lines the change touched, runs the tests that cover them, and the
+fenced output ends with `N of M killed` (take it from the tool's summary where
+it prints none). The level sets the box (Risk levels in `SKILL.md`): R1 every
+mutant on the changed lines within 10 minutes, R2 the full set for the diff
+within 20. Each survivor gets a line
 `Survivor: <mutant>, <why it stands>`: equivalent to the original, or the test
 that now kills it; "no time" is not a reason. A change with no logic (docs,
-config, plumbing with no branch) writes `mutation: not-applicable, <why>`. Run
-without cached bytecode (delete `__pycache__`, set `PYTHONDONTWRITEBYTECODE=1`),
-restore each file in a `finally`, rerun a kill that a flaky suite may have
-made, and end on the unmutated suite passing. `check-pr.py` checks the count
-and the survivor lines; the reviewer checks that every new branch had a
-mutant.
+config, plumbing with no branch) writes `mutation: not-applicable, <why>`.
+`check-pr.py` checks the count and the survivor lines; the reviewer checks that
+the changed branches had mutants.
+
+The box is the level's (10 minutes for R1, 20 for R2). A run uses only the tests that cover the changed code (the
+tool's own coverage-based selection, or the test files that exercise the changed lines), never the full suite per
+mutant. A box that cuts the run stops it and reports `N of M killed, K not run (time box)`, with a `Survivor:` line per
+mutant that lived (M - N - K of them) and a `Not run: <mutant>` line per mutant cut. A cut mutant is not a survivor and
+needs no reason, but a run that cut every mutant shows nothing and is refused. An R1 diff above `r1_lines` changed
+lines (CHANGELOG and `not_code` files left out) is a warning, not a failure.
 
 **Security, on every changeset.** Assurance includes `security`: a secret scan
 of the diff (gitleaks or trufflehog), a dependency audit (the package
