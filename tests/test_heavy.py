@@ -926,6 +926,131 @@ class HeavyTest(unittest.TestCase):
         self.assertNotIn("HEAVY_MAX_HOLD", h.stderr.read())
         self.until(lambda: not self.alive(pid) and self.timer_sleeps(7655) == [])
 
+    # --- lock=<name> on a [repo] header of the default base's checks file picks that repo's lock ---
+
+    def mapped(self, header_tail="lock=kit-heavy.lock", mapped_checks=None):
+        """A scratch HOME whose default base maps the repo `app`; returns (app, default base, mapped base)."""
+        app = self.repo()
+        state = self.dir / "home" / ".local" / "state"
+        state.mkdir(parents=True, exist_ok=True)
+        (state / "ark-heavy.lock.checks").write_text(f"[repo {app}] {header_tail}\n")
+        if mapped_checks is not None:
+            (state / "kit-heavy.lock.checks").write_text(mapped_checks.format(app=app))
+        return app, state / "ark-heavy.lock", state / "kit-heavy.lock"
+
+    def run_default(self, *args, cwd, **extra):  # no HEAVY_LOCK: the default base lives under the scratch HOME
+        e = self.env(**extra)
+        del e["HEAVY_LOCK"]
+        e.update(extra, HOME=str(self.dir / "home"))
+        return self.sh(["bash", HEAVY, *args], env=e, cwd=cwd)
+
+    def log_of(self, base):
+        p = Path(str(base) + ".log")
+        return p.read_text().splitlines() if p.exists() else []
+
+    def test_mapped_repo_check_runs_in_the_mapped_lock(self):
+        app, default, kit = self.mapped()
+        r = self.run_default("m", "bash", "-c", f"test -f {kit}/owner && test ! -e {default}/owner", cwd=app)
+        self.assertEqual((r.returncode, r.stderr), (0, ""))
+        self.assertEqual(len(self.log_of(kit)), 1)
+        self.assertEqual(self.log_of(default), [])
+
+    def test_status_follows_the_mapping_too(self):
+        app, default, kit = self.mapped()
+        self.start("s", "sleep", "30", HEAVY_LOCK=str(kit))  # a holder in the mapped lock
+        self.until(lambda: (kit / "owner").exists() and (kit / "owner").read_text() != "")
+        self.assertIn("slot 1: s ", self.run_default("status", cwd=app).stdout)
+        self.assertIn("slot 1: free", self.run_default("status", cwd=self.repo("other")).stdout)
+
+    def test_heavy_lock_env_beats_the_mapping(self):
+        app, default, kit = self.mapped()
+        self.checks(f"[repo {app}] lock=other.lock\n")  # the env base's own file maps too: a map that ignored HEAVY_LOCK would follow it
+        r = self.run_default("e", "true", cwd=app, HEAVY_LOCK=self.lock)
+        self.assertEqual(r.returncode, 0)
+        self.assertEqual(len(self.logs()), 1)
+        self.assertEqual((self.log_of(kit), self.log_of(default), self.log_of(self.dir / "other.lock")), ([], [], []))
+
+    def test_bad_lock_names_fall_back_to_the_default_with_one_line(self):
+        for bad in ("../x", "a/b", ".", "..", ""):
+            app, default, kit = self.mapped(f"lock={bad}")
+            r = self.run_default("b", "true", cwd=app)
+            self.assertEqual(r.returncode, 0, bad)
+            # bash's own job-control noise (a racing setpgid) is not ours: count only heavy's line
+            self.assertEqual(len([ln for ln in r.stderr.splitlines() if ln.startswith("heavy: ignoring lock=")]), 1, (bad, r.stderr))
+            self.assertEqual(len(self.log_of(default)), 1, bad)
+            self.assertFalse((self.dir / "home" / ".local" / "x.log").exists())
+            Path(str(default) + ".log").unlink()
+
+    def test_overlong_and_default_prefixed_names_fall_back_with_the_line(self):
+        # capitals too: on a case-insensitive filesystem ARK-HEAVY.LOCK.queue IS the default lock's own .queue folder
+        for bad in ("a" * 201, "ark-heavy.lock.queue", "ark-heavy.lock.2", "ARK-HEAVY.LOCK.queue", "Kit-Heavy.lock"):
+            app, default, kit = self.mapped(f"lock={bad}")
+            r = self.run_default("n", "true", cwd=app)
+            self.assertEqual(r.returncode, 0, bad)
+            self.assertEqual(len([ln for ln in r.stderr.splitlines() if ln.startswith("heavy: ignoring lock=")]), 1, (bad, r.stderr))
+            self.assertEqual(len(self.log_of(default)), 1, bad)
+            Path(str(default) + ".log").unlink()
+        app, default, kit = self.mapped(f"lock={'a' * 200}")  # 200 is allowed
+        self.assertEqual(self.run_default("n", "true", cwd=app).stderr, "")
+        self.assertEqual(len(self.log_of(default.parent / ("a" * 200))), 1)
+
+    def test_a_bad_name_with_a_gone_stderr_reader_still_runs_the_check(self):
+        app, default, kit = self.mapped("lock=../x")
+        r_fd, w_fd = os.pipe()
+        os.close(r_fd)  # the read end is gone: writing the warning raises SIGPIPE
+        e = self.env()
+        del e["HEAVY_LOCK"]
+        e["HOME"] = str(self.dir / "home")
+        p = subprocess.Popen(["bash", HEAVY, "g", "true"], env=e, cwd=app, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                             stderr=w_fd, start_new_session=True)
+        os.close(w_fd)
+        try:
+            rc = p.wait(timeout=30)
+        finally:
+            try:
+                os.killpg(p.pid, signal.SIGKILL)
+            except OSError:
+                pass
+        self.assertEqual(rc, 0)
+        self.assertEqual(len(self.log_of(default)), 1)
+
+    def test_a_worktree_of_the_repo_uses_its_lock_but_a_sibling_does_not(self):
+        app, default, kit = self.mapped()
+        wt = Path(app + ".worktrees") / "x"
+        wt.mkdir(parents=True)
+        other = Path(app + "-other")
+        other.mkdir()
+        self.assertEqual(self.run_default("w", "true", cwd=wt).stderr, "")
+        self.assertEqual((len(self.log_of(kit)), self.log_of(default)), (1, []))
+        self.assertEqual(self.run_default("o", "true", cwd=other).stderr, "")
+        self.assertEqual((len(self.log_of(kit)), len(self.log_of(default))), (1, 1))
+
+    def test_a_symlinked_cwd_matches_the_repo(self):
+        app, default, kit = self.mapped()
+        link = self.dir / "link"
+        link.symlink_to(app)
+        # PWD names the link, as a shell that cd'd through it would leave it: plain `pwd` would say the link
+        self.assertEqual(self.run_default("l", "true", cwd=link, PWD=str(link)).stderr, "")
+        self.assertEqual((len(self.log_of(kit)), self.log_of(default)), (1, []))
+
+    def test_unmapped_repo_uses_the_default_lock(self):
+        app, default, kit = self.mapped()
+        r = self.run_default("u", "true", cwd=self.repo("other"))
+        self.assertEqual((r.returncode, r.stderr), (0, ""))
+        self.assertEqual((len(self.log_of(default)), self.log_of(kit)), (1, []))
+
+    def test_caps_come_from_the_mapped_locks_checks_file(self):
+        for tail in ("lock=kit-heavy.lock", "lock=kit-heavy.lock cap=1", "cap=1 lock=kit-heavy.lock"):
+            app, default, kit = self.mapped(tail, mapped_checks="[repo {app}] " + tail.replace("lock=kit-heavy.lock", "").strip() + "\n")
+            r = self.run_default("c", "sleep", "3", cwd=app, HEAVY_KILL_GRACE="1")
+            want = 124 if "cap=1" in tail else 0
+            self.assertEqual(r.returncode, want, (tail, r.stderr))
+            if want == 124:
+                self.stopped(r.stderr, "c", 1, "section", "sleep 3")
+        # a cap only in the default base's file does not apply: the mapped base's file is the one read
+        app, default, kit = self.mapped("lock=kit-heavy.lock cap=1", mapped_checks="")
+        self.assertEqual(self.run_default("c", "sleep", "3", cwd=app, HEAVY_KILL_GRACE="1").returncode, 0)
+
     # --- a gone stderr reader (heavy w cmd 2>&1 | head -1) must not kill heavy: the read end is closed right after the start ---
 
     def gone_reader(self, *args, **env):

@@ -148,6 +148,17 @@ npm run lint
 make pre-queue  cap=3600
 ```
 
+**Lock per repo.** With `HEAVY_LOCK` unset, `lock=<name>` on a repo's header in the default base's checks file moves that
+repo's checks to `<dir of the default base>/<name>`, with its own slots, queue, log and `.checks` (so its caps). `HEAVY_LOCK` wins; a
+name outside `[a-z0-9._-]{1,200}` (1-200 lowercase letters, digits, `.` `_` `-`; capitals are refused because a case-insensitive filesystem would fold them onto the default's own files), or `.` or `..`, or starting with the default lock's name and a dot (it would collide with
+its `.2`, `.queue`, `.checks` and `.slots` files), is ignored with one stderr line. The first matching header that carries `lock=`
+decides (unlike `cap=`, which is per header), and with two `lock=` tokens the leftmost wins. The guard reads only the default checks
+file (or `HEAVY_LOCK`'s): a mapped repo's command lines must be in the default file for the guard, and in the mapped file for their caps.
+
+```
+[repo ~/Projects/loopkit] lock=kit-heavy.lock
+```
+
 **Time caps.** There is no cap unless one is set, so a machine with no `cap=` anywhere behaves as before. A trailing
 `cap=<seconds>` on a `[repo <path>]` header is that repo's default; on a command line it overrides the header's for
 that command (`cap=0` there means none). `bin/heavy` finds the section the way the guard does, by path: the current
@@ -160,7 +171,7 @@ exits 124 and prints `heavy: <who> stopped after <elapsed>s (cap <cap>s from <en
 `heavy status` ends with `last cap hit: <who> <start> stopped after <elapsed>s: <command>` when the log holds a cap kill.
 A SIGKILLed heavy leaves its check uncapped (the timer signals only while its own heavy is alive, so it can never hit a stranger's process): never kill heavy with -9.
 Limits of the bash matcher: plain words only (no quoting), no basename or wrapper reading (`env`, `nice`, `bash -c`), and
-macOS path case is compared as written. The guard ignores `cap=<n>` at the end of a header or a line.
+macOS path case is compared as written. The guard ignores `cap=<n>` and `lock=<name>` at the end of a header or a line.
 
 **The log.** Every job that got a slot appends one line to `<HEAVY_LOCK>.log` when it ends (a waiter stopped in the queue
 writes none): tab-separated `who`, start (UTC ISO, when the check started), elapsed seconds of the check, exit code (124 for a
