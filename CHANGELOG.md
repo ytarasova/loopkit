@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+A copy of the kit vendored at any depth (for example under a vendor/ folder) runs its copy test.
+
+| Change | Where |
+| --- | --- |
+| The copy test copies the kit's own folder and imports from its `scripts`, so it no longer assumes the folder is named `write-goal` and sits one level under the copied folder. | `skills/write-goal/scripts/test_goal_kit.py` |
+
+### Upgrading from <prev>
+
+Nothing to change. A repo with its own copy of the kit copies test_goal_kit.py again.
+
 ## 0.14.65
 
 heavy's own stderr lines can no longer kill it when the reader is gone (a closed pipe left the slot held by a dead process).
