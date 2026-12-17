@@ -1,6 +1,6 @@
 # {{TITLE}}: progress
 
-Tracking: {{FILL: the tracking page's link, written before the first push}} ETA: {{FILL: the run's finish from measured durations, in the owner's local time and its zone as date +%Z prints it: YYYY-MM-DD HH:MM EST}}
+Tracking: {{FILL: the https link the goal's page already has, kept as it is (a new goal asks its parent which link to use), written before the first push}} ETA: {{FILL: the run's finish from measured durations, in the owner's local time and its zone as date +%Z prints it: YYYY-MM-DD HH:MM EST}}
 
 Where the run is. The master plan holds the facts, this file holds the state, and the goal text carries neither. Updated at
 every state change, then committed, pushed where the repo's `push_state` is true, and the tracking page above rebuilt locally from it with `page.py <slug>` (write-goal, The tracking page).

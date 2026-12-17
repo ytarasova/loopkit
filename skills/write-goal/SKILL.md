@@ -101,9 +101,9 @@ would accept it. Every rule below is a case of that.
 **Setting up**, before the owner runs `/goal`:
 
 1. `new-goal.py` writes the three files. Every blank reads `{{FILL: ...}}`.
-2. Measure the baselines (section 1), build the tracking page (`page.py <slug>`) and write its
-   link and ETA at the top of the progress file (step 3's check fails without
-   them), then fill the master plan (section 2), the progress file's first rows
+2. Measure the baselines (section 1), build the tracking page (`page.py <slug>`) and write the
+   Tracking link and ETA at the top of the progress file (step 3's check fails without
+   them; while pages are local, ask your parent which link to put there), then fill the master plan (section 2), the progress file's first rows
    (section 3) and the goal (section 4).
 3. `check-goal.py` must print `ok` (section 5). It fails while any blank is
    left.
@@ -156,7 +156,7 @@ first three, and a progress file with no tracking link:
   Parent, `As of` the Now stamp, Now, Waiting on, In flight, What is left, Steps
   and Reports. With `--session <name>` it adds one row per goal whose master plan
   says `Parent: <name>` (its Now, steps ticked of total, last report, page file).
-  It is not published anywhere.
+  `page.py` writes a local file only.
 - `scripts/check-page.py <slug> [<date>] [--html <file>]` prints `ok`, or a line
   per failure: the page must render (its marks, JSON and scripts parse) and be
   as current as the progress file's Now. `progress.py` runs it after a stamp when
@@ -195,9 +195,11 @@ reminder, a "why did I have to") is a row of Owner corrections that turn.
 
 **The tracking page.** The owner follows the run on one page, never by
 reading the state branch. Before the first push, build it locally with
-`page.py <slug>` and write its link at the top of the
+`page.py <slug>`, which writes a local file only, and write the Tracking line at the top of the
 progress file, `Tracking: https://claude.ai/artifact/... ETA: 2026-12-17 14:00 EST`,
-the template's first blank. The ETA is the run's finish from measured
+the template's first blank. The https link is the one the goal's page got when it was first
+made; while pages are built locally it is kept as it is and the page is not republished. A goal
+started while pages are local asks its parent which link to put there (`check-goal.py` still requires one). The ETA is the run's finish from measured
 durations, in the owner's local time and labelled with its zone as `date +%Z`
 prints it on their machine, never UTC; restate it whenever it changes.
 `check-goal.py` fails a progress file without that line, an ETA in UTC, or
@@ -223,8 +225,8 @@ state change:
   mutation results (`N of M killed`, each survivor), screenshots, curl
   exchanges, the deployed sha, gate readings.
 
-The run ends with one self-contained evidence report: a new page, private to
-the owner, built from `evidence/goal.md` and the PR bodies, that a reader
+The run ends with one self-contained evidence report: a page of its own, built
+locally with `page.py` from `evidence/goal.md` and the PR bodies, that a reader
 follows without the repo: every use case with its proof, every PR with its
 evidence, each gate's baseline and final reading, the rulings, and what was
 skipped and why. Its screenshots are images in the page,
@@ -489,7 +491,7 @@ with the screens in its scratchpad has shown nothing.
    say one thing, and remove one only after `git grep` shows that what it
    names (a file, a command, a rule) is gone. A lesson another repo that uses
    the kit also holds is general: move it into loopkit and out of both.
-7. The evidence report built (The tracking page), its link logged, and
+7. The evidence report built (The tracking page), its local page path (or the existing link) logged, and
    the tracking page rebuilt locally with the final state.
 8. One short message, in the shape of [`templates/report.md`](templates/report.md): a row per plan (what shipped, its PR, each gate's
    commands and output); what is merged, deployed, green and verified live,

@@ -10,7 +10,8 @@ it, then CONSTITUTION.md and CLAUDE.md.
 
 - The tracking page: before your first push, write
   `Tracking: <link> ETA: <YYYY-MM-DD HH:MM> <zone>` at the top of the progress file, the ETA in the owner's local time
-  (`date +%Z`). At every state change, commit, push the state branch where your repo's `push_state` is true, and rebuild
+  (`date +%Z`). The link is the https link the goal's page already has, kept as it is; a new goal asks its parent which
+  link to put there (`check-goal.py` still requires one). At every state change, commit, push the state branch where your repo's `push_state` is true, and rebuild
   the page locally with `page.py <slug>`, the ETA restated from measured durations.
 - The tracker, when the repo has one (`tracker` in `.claude/loopkit.json`): the goal tracks the master plan's `Issue:`;
   issues you file are sub-issues of a named parent, never top level: {{FILL: the parents by kind from `tracker.parents`, e.g. security: ABC-57, or "none"}};

@@ -46,7 +46,7 @@ and Python 3.10 or newer (macOS's own `/usr/bin/python3` is 3.9 and fails). Repo
    sends work back to the level that caused a failure,
    records each dispatch before it starts, and writes every state change to the progress file, so it can
    resume after compaction or a restart. It keeps a tracking page, built locally with `page.py` from the
-   progress file at every state change and linked at the top of that file:
+   progress file at every state change (the Tracking line at the top of that file keeps the page's existing https link):
    where the run is, each plan, step, PR and gate, and each step's evidence.
 6. The run ends when the gates hold (merged or shipped, when granted), or
    when it hits a step only you can take: then it records it under "Waiting
