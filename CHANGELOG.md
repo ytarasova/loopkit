@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.14.8
+
+A privacy gate for this public repo. No goal check changes: goals on any Kit print what they printed under 0.14.7.
+
+| Change | Where |
+| --- | --- |
+| A CI job fails a pull request that adds a line with a home path, an internal project or company name, an internal issue id, or a person's handle (the repo's own name and the plugin's author excepted). Only added lines count. It runs the base branch's checker, so a pull request cannot loosen the gate that judges it; on the gate's own first pull request it skips with a notice. | `.github/privacy/`, `.github/workflows/privacy.yml`, README |
+
+### Upgrading from 0.14.7
+
+Nothing to copy for goals. A repo that wants the same gate copies `.github/privacy/` and `.github/workflows/privacy.yml` and edits `patterns.txt` to its own names.
+
 ## 0.14.7
 
 The agent levels on the 0.14 kit, as skills. No check changes: goals on any Kit print what they printed under 0.14.6.
