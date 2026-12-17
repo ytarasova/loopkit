@@ -1874,7 +1874,7 @@ def main() -> None:
         untracked = re.sub(r"^Tracking: [^\n]*\n", "", pp, flags=re.M)
         assert "no tracking page" in check(progress=untracked), check(progress=untracked)
         assert "no tracking page" in check(progress=pp.replace("Tracking: https://", "Tracking: see chat ", 1))
-        assert "no tracking page" in check(progress=untracked.replace("## Log\n", "## Log\n\nTracking: https://claude.ai/artifact/x\n", 1))
+        assert "the Tracking line is under ## Log: move it above the first section" in check(progress=untracked.replace("## Log\n", "## Log\n\nTracking: https://claude.ai/artifact/x\n", 1))
         assert "no tracking page" not in check(), check()
         assert "no tracking page" not in check(progress=pp.replace("Tracking: ", "**Tracking:** ", 1))  # bold, as Markdown shows it
         # The ETA rides on the Tracking line in the owner's local time, labelled with its zone, restated at each
