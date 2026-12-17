@@ -97,6 +97,170 @@ def reset_git_facts() -> None:
         _modules["check-goal.py"].reset_git_facts()
 
 
+def risk_pr_test() -> None:
+    """Risk levels: the Risk line, the repo's R2 paths and patterns (on the diff, whole functions), R0's size, evidence per level."""
+    rest = GOOD.split("\n\n", 1)[1].replace("$ make lint\n0 errors\n", "")
+    na = "- mutation: not-applicable, no logic"
+    base = rest.replace("12 passed\n```\n\n## Evidence", f"12 passed\n```\n\n{na}\n\n## Evidence")
+    quick = base.split("## Review")[0] + "## Review\n\nSimplify: nothing to cut\n\n## Release notes" + base.split("## Release notes")[1]
+    with tempfile.TemporaryDirectory() as tmp:
+        repo, bare = f"{tmp}/r", f"{tmp}/origin.git"
+        os.makedirs(f"{repo}/src")
+        os.makedirs(f"{repo}/.claude")
+
+        def g(*a: str) -> str:
+            return subprocess.run(["git", "-C", repo, *a], check=True, capture_output=True, text=True).stdout.strip()
+
+        def put(name: str, text: str | bytes) -> None:
+            with open(f"{repo}/{name}", "wb" if isinstance(text, bytes) else "w", **({} if isinstance(text, bytes) else {"newline": ""})) as f:
+                f.write(text)
+        subprocess.run(["git", "init", "-q", "--bare", bare], check=True)
+        g("init", "-q", "-b", "main")
+        g("config", "user.email", "t@example.com")
+        g("config", "user.name", "t")
+        py = "def close_session(s):\n    x = 1\n    return x\n\n\ndef other():\n    y = 1\n    return y\n"
+        sh = "cmd_a() {\n  echo a\n}\ncmd_b() {\n  echo b\n}\n"
+        put("src/a.py", py)
+        put("src/ops.sh", sh)
+        put("src/big.txt", "".join(f"{i}\n" for i in range(100)))
+        g("add", "src")
+        g("commit", "-qm", "base")
+        g("remote", "add", "origin", bare)
+        g("push", "-q", "origin", "main")
+        g("fetch", "-q", "origin")
+
+        def at(extra: dict | None = None, **files: str) -> str:  # the repo's HEAD: origin/main plus one commit changing these files
+            g("checkout", "-q", "-B", "change", "origin/main")
+            for name, text in {**{f"{k.replace('_', '.')}": v for k, v in files.items()}, **(extra or {})}.items():
+                os.makedirs(os.path.dirname(f"{repo}/src/{name}"), exist_ok=True)
+                put(f"src/{name}", text)
+            g("add", "src")
+            g("commit", "-qm", "change", "--allow-empty")
+            return g("rev-parse", "HEAD")
+
+        def chk(risk: str | None, text: str = base, cfg: dict | None = None, where: str = repo) -> str:
+            if where == repo:
+                put(".claude/loopkit.json", json.dumps({"assurance": ["tests", "mutation"], **(cfg or {})}))
+            body = text if risk is None else f"{risk}\n\n{text}"
+            with open(f"{where}/body.md", "w") as f:
+                f.write(body)
+            return run("check-pr.py", "body.md", cwd=where).stdout
+
+        at(a_py=py.replace("x = 1", "x = 2"))
+        assert chk("Risk: R1 because it is a small fix").strip() == "ok", chk("Risk: R1 because it is a small fix")
+        for spelled in ("**Risk:** r1 because **small**", "`Risk: R1 because small`", "- Risk: R1 because small"):
+            assert chk(spelled).strip() == "ok", spelled
+        assert 'no "Risk:' in chk(None) and 'no "Risk:' in chk("```\nRisk: R1 because x\n```")
+        for line, want in (("Risk: R1", "no reason"), ("Risk: R1 because", "no reason"), ("Risk: R1 since small", "no reason"),
+                           ("Risk: R3 because x", "not R0, R1 or R2"), ("Risk: because x", "not R0, R1 or R2")):
+            assert want in chk(line), (line, chk(line))
+        # R0: one Review line, no mutation result; over 50 changed lines it is refused, saying the count
+        assert chk("Risk: R0 because a typo", quick.replace(na, "- mutation: ran fine")).strip() == "ok"
+        assert 'no "## Review"' in chk("Risk: R0 because a typo", quick.replace("Simplify: nothing to cut", ""))
+        assert "shows no mutation result" in chk("Risk: R1 because x", base.replace(na, "- mutation: ran fine"))
+        assert "Review has no line with its result" in chk("Risk: R0 because a typo", quick.replace("Simplify: nothing to cut", "ok"))  # one word is no result
+        at(big_txt="".join(f"x{i}\n" for i in range(25)) + "".join(f"{i}\n" for i in range(25, 100)))
+        assert chk("Risk: R0 because a typo", quick).strip() == "ok"  # exactly 50 changed lines
+        at(big_txt="".join(f"x{i}\n" for i in range(25)) + "".join(f"{i}\n" for i in range(25, 100)) + "end\n")
+        assert "R0 changes 51 lines" in chk("Risk: R0 because a typo", quick)
+        at(big_txt="".join(f"x{i}\n" for i in range(30)) + "".join(f"{i}\n" for i in range(30, 100)))
+        assert "R0 changes 60 lines" in chk("Risk: R0 because a typo", quick)
+        assert chk("Risk: R1 because many numbers", quick.replace("Simplify: nothing to cut", "Simplify: x\n- Self-review, by a fresh opus context: x\n- Security review: x\n- Constitution: x")).strip() == "ok"
+        # risk_r2 globs: R0 and R1 are refused naming the file and the glob; R2 passes
+        at(ops_sh=sh.replace("echo a", "echo A"))
+        r2 = {"risk_r2": ["src/*.sh"]}
+        for level in ("R0", "R1"):
+            out = chk(f"Risk: {level} because x", quick if level == "R0" else base, r2)
+            assert 'changes src/ops.sh, which matches risk_r2 "src/*.sh"' in out, out
+        assert chk("Risk: R2 because x", base, r2).strip() == "ok"
+        assert chk("Risk: R1 because x", base, {"risk_r2": ["src/*.py"]}).strip() == "ok"
+        # risk_r2_diff: every line of the hunk (git diff -W), so the enclosing function counts
+        at(a_py=py.replace("x = 1", "x = 2"))
+        out = chk("Risk: R1 because x", base, {"risk_r2_diff": ["close_session"]})
+        assert 'changes src/a.py, whose hunk holds "def close_session(s):" matching risk_r2_diff "close_session"' in out, out
+        at(a_py=py.replace("y = 1", "y = 2"))
+        assert chk("Risk: R1 because x", base, {"risk_r2_diff": ["close_session"]}).count("risk_r2_diff") == 1  # the hunk header names it
+        assert chk("Risk: R1 because x", base, {"risk_r2_diff": ["no_such_name"]}).strip() == "ok"
+        at(a_py=py.replace("y = 1", "y = 2\n    DROP_TABLE(users)"))
+        out = chk("Risk: R0 because x", quick, {"risk_r2_diff": ["DROP_TABLE"]})
+        assert "src/a.py" in out and "DROP_TABLE(users)" in out and 'risk_r2_diff "DROP_TABLE"' in out, out
+        at(ops_sh=sh.replace("echo a", "echo A").replace("echo b", "echo B"))  # one hunk over both functions
+        out = chk("Risk: R1 because x", base, {"risk_r2_diff": [r"^cmd_b\(\)"]})
+        assert "src/ops.sh" in out and "cmd_b() {" in out, out
+        assert chk("Risk: R2 because x", base, {"risk_r2_diff": [r"^cmd_b\(\)"]}).strip() == "ok"
+        # a path git quotes (non-ASCII, tab, quote), one holding " b/", and a binary file are still read
+        for name in ("0\u00e9.sh", 'q"t\tab.sh'):  # sorts before a.py: first in the diff
+            at(a_py=py.replace("x = 1", "x = 2"), extra={name: "DROP_TABLE\n"})
+            out = chk("Risk: R0 because x", quick, {"risk_r2": [f"src/{name}"]})
+            assert f"changes src/{name}, which matches" in out, (name, out)
+            out = chk("Risk: R0 because x", quick, {"risk_r2_diff": ["DROP_TABLE"]})
+            assert f"changes src/{name}, whose hunk" in out, (name, out)
+        at(extra={"x b/y.txt": "DROP_TABLE\n"})
+        out = chk("Risk: R0 because x", quick, {"risk_r2_diff": ["DROP_TABLE"]})
+        assert "changes src/x b/y.txt, whose hunk" in out, out
+        at(extra={"bin.dat": "\0DROP_TABLE\n"})
+        out = chk("Risk: R0 because x", quick, {"risk_r2_diff": ["DROP_TABLE"]})
+        assert "changes src/bin.dat, whose hunk" in out, out
+        at(extra={"bin.dat": "\0" + "x\n" * 60})
+        assert "R0 changes 60 lines" in chk("Risk: R0 because x", quick), "a binary file counts its lines"
+        assert "not R0, R1 or R2" in chk("Risk: R0-ish because x", quick)
+        for two in ("Risk: R0/R1 because x", "Risk: R1 or R2 because x"):
+            assert "names more than one level" in chk(two), two
+        # raw bytes: a PNG is no traceback, a lone CR is no line break, a CRLF file still ends its lines
+        at(extra={"pic.png": b"\x89PNG\r\n\x1a\n\0\xff\xfe" * 3})
+        out = chk("Risk: R0 because x", quick)
+        assert out.strip() == "ok" and "Traceback" not in out, out
+        at(extra={"cr.txt": "safe\rDROP_TABLE\n"})
+        assert "changes src/cr.txt, whose hunk" in chk("Risk: R0 because x", quick, {"risk_r2_diff": ["DROP_TABLE"]})
+        at(extra={"cr.txt": "x\rdiff --git a/q b/q\n" * 80})
+        out = chk("Risk: R0 because x", quick)
+        assert "R0 changes 80 lines" in out, out
+        at(extra={"crlf.txt": "DROP_TABLE\r\nok\r\n"})
+        assert "changes src/crlf.txt" in chk("Risk: R0 because x", quick, {"risk_r2_diff": ["^DROP_TABLE$"]})
+        at(extra={"a\rb.sh": "x\n"})
+        assert "changes src/a\rb.sh, which matches" in chk("Risk: R0 because x", quick, {"risk_r2": ["src/a\rb.sh"]})
+        # R2 names opus or fable in its Review
+        assert "naming opus or fable" in chk("Risk: R2 because x", base.replace("opus", "sonnet"))
+        assert chk("Risk: R2 because x", base.replace("opus", "fable")).strip() == "ok"
+        # a PR: the head and its base are fetched and diffed; an unfetchable one fails, never passes
+        head = at(ops_sh=sh.replace("echo a", "echo A"))
+        g("push", "-q", "origin", "HEAD:refs/pull/7/head")
+        os.makedirs(f"{tmp}/bin")
+
+        def pr(level: str, base_ref: str = "main") -> str:
+            put(".claude/loopkit.json", json.dumps({"assurance": ["tests", "mutation"], **r2}))
+            payload = {"body": f"{level}\n\n{base}", "files": [], "headRefOid": head, "number": 7, "baseRefName": base_ref}
+            with open(f"{tmp}/bin/pr.json", "w") as f:
+                json.dump(payload, f)
+            with open(f"{tmp}/bin/gh", "w") as f:
+                f.write(f"#!/bin/sh\ncat '{tmp}/bin/pr.json'\n")
+            os.chmod(f"{tmp}/bin/gh", 0o755)
+            env = dict(os.environ, PATH=f"{tmp}/bin" + os.pathsep + os.environ["PATH"])
+            return subprocess.run([sys.executable, os.path.join(HERE, "check-pr.py"), "7"], cwd=repo, env=env,
+                                  capture_output=True, text=True).stdout
+        assert 'changes src/ops.sh, which matches risk_r2 "src/*.sh"' in pr("Risk: R1 because x")
+        assert "risk_r2" not in pr("Risk: R2 because x")
+        assert "cannot read the diff" in pr("Risk: R1 because x", "nope")
+        # CI fetches the head itself (a private repo needs its token): a local refs/remotes/pr/head at the PR's head is diffed
+        g("update-ref", "refs/remotes/pr/head", head)
+        g("remote", "set-url", "origin", f"{tmp}/gone.git")  # no fetch can work now
+        assert 'changes src/ops.sh, which matches risk_r2 "src/*.sh"' in pr("Risk: R1 because x")
+        g("update-ref", "refs/remotes/pr/head", g("rev-parse", "origin/main"))  # a stale ref is not the PR's head
+        assert "cannot read the diff" in pr("Risk: R1 because x")
+        # no git at all: R0 and R1 under rules fail rather than pass silently
+        bare_dir = f"{tmp}/nogit"
+        os.makedirs(bare_dir)
+        env_less = chk("Risk: R0 because x", quick, where=bare_dir)
+        assert "cannot read the diff" in env_less, env_less
+        # config: a bad list or a bad regex is refused, named
+        for cfg, want in (({"risk_r2": "src/*"}, "risk_r2 must be a list of strings"), ({"risk_r2": ["a", 1]}, "risk_r2 must be a list"),
+                          ({"risk_r2_diff": "x"}, "risk_r2_diff must be a list"), ({"risk_r2_diff": ["ok", "("]}, "risk_r2_diff has '(', which is not a regex")):
+            put(".claude/loopkit.json", json.dumps(cfg))
+            assert want in run("check-pr.py", "body.md", cwd=repo).stderr, (cfg, want)
+        put(".claude/loopkit.json", json.dumps({"risk_r2": ["a/*"], "risk_r2_diff": ["x+"]}))
+        assert "must be" not in run("check-pr.py", "body.md", cwd=repo).stderr
+
+
 def git_facts_test() -> None:
     """Two repos checked in one process each get their own branch and ignore state; a reset re-reads them."""
     with tempfile.TemporaryDirectory() as tmp:
@@ -258,7 +422,7 @@ def land_stack_test() -> None:
         with open(os.path.join(w, ".claude", "loopkit.json"), "w") as f:
             json.dump({"assurance": ["tests"]}, f)
         body = lambda sha: (
-            f"## Assurance\n\n- tests\n```\n$ make tests on {sha}\n1 passed\n```\n\n## Evidence\n\n### UC1 A user does x\n\n```\n$ x\nok\n```\n\n"
+            f"Risk: R1 because a test fixture\n\n## Assurance\n\n- tests\n```\n$ make tests on {sha}\n1 passed\n```\n\n## Evidence\n\n### UC1 A user does x\n\n```\n$ x\nok\n```\n\n"
             "## Signal\n\nnot-applicable: a test fixture with no runtime\n\n## Review\n\n- Simplify: none\n- Self-review, by a fresh opus context: clean\n"
             "- Security review: clean\n- Constitution: clean\n\n## Release notes\n\nNo user-visible change.\n\n## User guide\n\n"
             "not-applicable, a test fixture\n")
@@ -563,6 +727,7 @@ LADDER_KIT = "0.14.5"
 OWNER_READ = "- Owner read, by a fresh sonnet context: nothing the owner would object to\n"
 LIVE_LINES = "\n## Live\n\nLive: abc1234\nSignal reading: 99.9% over 1 h\n"
 GOOD = (
+    "Risk: R1 because it adds one export path behind the existing report page.\n\n"
     "## Assurance\n\n```\n$ make tests\n12 passed\n$ make lint\n0 errors\n```\n\n"
     "## Evidence\n\n### UC1 An admin exports a report and gets a CSV\n\n```\n$ curl -s /export\n200 a,b\n```\n\n"
     "## Signal\n\n- Success: exports.ok above 99% for 1 h\n- Failure: exports.error above 1% in 10 min\n\n"
@@ -683,17 +848,17 @@ def ladder_lands_test() -> None:
 
 
 def ladder_landed_test() -> None:
-    """C3: a ticked step names the rung it landed on; it never lands higher than planned, and lower only by a ruling."""
+    """C3: a ticked step names the landing it used; it never lands higher than planned, and lower only by a ruling."""
     with tempfile.TemporaryDirectory() as tmp:
         repo, texts, check, tick = goal_fixture(tmp)
         m = texts["master"]
         ruled = lambda text, landed, master: tick(landed, master=master, ruling=text)
         assert tick("main").strip().endswith("ok"), tick("main")
-        assert "names no landed rung" in tick(""), tick("")
+        assert "names no landing" in tick(""), tick("")
         for bad in ("elsewhere", "set", "stack"):
-            assert "names no landed rung" in tick(bad), bad
+            assert "names no landing" in tick(bad), bad
         for good_ in ("main", "set shared-schema", "plan PR"):
-            assert "names no landed rung" not in tick(good_), good_
+            assert "names no landing" not in tick(good_), good_
         planned_set = m.replace("Lands: main.", "Lands: set s1: one migration.")
         up = tick("main", master=planned_set)
         assert "up the ladder" in up and "Plan 1 step 1" in up, up
@@ -2266,7 +2431,7 @@ def main() -> None:
         assert 'no "## Signal"' in pr(good.replace(signals, "<!-- Or not-applicable, and why. -->"))
         assert "line for simplify" in pr(good.replace("- Simplify: 2 lines removed", "<!--\n- Simplify: 2 lines removed\n-->"))
         hidden = pr(good.replace("## Review", "<!-- unclosed\n## Review"))  # hides the rest, as on GitHub
-        assert 'no "## Review"' in hidden and "an unclosed <!-- at line 24" in hidden, hidden
+        assert 'no "## Review"' in hidden and "an unclosed <!-- at line 26" in hidden, hidden
         assert pr(good.replace("200 a,b", "<!-- a,b")).strip() == "ok"  # inside a fence it is output, not a comment
         assert pr(good.replace("## Review", "<!-- a note -->\n\n## Review")).strip() == "ok"
         assert "credential" in pr(good.replace("## Review", "<!-- api_key=" + "a1b2c3d4e5f6 -->\n## Review"))
@@ -2666,7 +2831,7 @@ def main() -> None:
                     assert not re.search(rf"\b{re.escape(word)}\b", text, re.I), f"{name} names the kit's user ({word})"
     assurance_carry_test()
     land_stack_test()
-    for t in (copy_without_plugin_test, cli_test, git_facts_test, git_fact_reset_test, ladder_goal_test,ladder_lands_test, ladder_landed_test, closed_test, runs_test, opus_build_test, issue_test, file_edit_test,
+    for t in (risk_pr_test, copy_without_plugin_test, cli_test, git_facts_test, git_fact_reset_test, ladder_goal_test,ladder_lands_test, ladder_landed_test, closed_test, runs_test, opus_build_test, issue_test, file_edit_test,
               goal_size_test, goal_warn_test, runner_plumbing_test, closed_markdown_test, test_run_anchor_test, opus_whole_line_test, issue_github_test,
               template_rules_test, parse_and_warning_test, estimates_test, plan_total_test, shipping_test, gate_test, levels_test, new_goal_levels_test, reports_test, close_test, plan_eta_test, lands_1a_test, step_model_1a_test, step_block_1a_test, page_test, page_check_test, person_words_test):
         t()

@@ -285,6 +285,25 @@ python `open()` whose mode is not a literal string. Any error inside the hook al
 a `.pyc`: it sets `sys.dont_write_bytecode` before it imports the reader. Tests:
 `python3 -m unittest tests/test_shell_guard.py tests/test_level.py`.
 
+### Page gate
+
+`hooks/page_gate.py`. In an L2 or L3 session (main thread or subagent), a Bash command that runs
+`progress.py <slug> [<date>] report <kind> ...` with kind `finish`, `merged`, `live` or `signal` is refused while
+`check-page.py <slug>` fails: the report is not recorded until the goal's page is rebuilt with `page.py <slug>` (the reason
+lists check-page's first ten failure lines). The command is read with the shell guard's reader, so `cd d && python3 ...`,
+`env ... python3 ...`, `heavy w ...`, `bash -c '...'`, `python3 -B progress.py ...` (interpreter flags) and `uv run
+[python3] progress.py ...` count, and quoted text does not (`python3 -m` and `-c` are not script runs). `ade send` and every
+other command are never gated, so the report channel stays open. The slug comes from the command, not the session. check-page.py
+runs in the repo top of the command's folder, in its own process group, with one 20 s deadline for the whole command (a
+timeout kills the group, node children included); it is found in `skills/write-goal/scripts`, `.claude/skills/write-goal/scripts`,
+else the plugin's. A check-page.py of another repo, run for a command in this one, is not looked for: the folder's own top is
+used, and when the command's folder is in a repo with no check-page.py the gate fails open. It fails open (one line on stderr)
+with no slug, no check-page.py, no page yet, a timeout, an exit other than 0 or 1, or any error. Not read: `uv run --with x ...` (an option's value), a heredoc fed to `bash`, `eval`, `xargs`, `dash -c`, and a variable
+in the kind or the script path. A `cd` the reader cannot resolve (`cd "$(git rev-parse --show-toplevel)"`, `cd $W`) uses
+the session's folder. `merged` is not a
+`progress.py` report kind today (it takes blocker, decision, finish, live, signal): it is gated ahead of time. L0, L1 and
+sessions with no level are untouched. Tests: `python3 -m unittest tests/test_page_gate.py`.
+
 ### Code-edit guard
 
 `hooks/code_edit_guard.py`, with `hooks/level.py`. Before every Edit, Write, MultiEdit and NotebookEdit it refuses a write

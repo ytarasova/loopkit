@@ -10,6 +10,52 @@
 | One log line per job in `<HEAVY_LOCK>.log`: who, start (UTC ISO), elapsed s, exit code, 1-minute load, `cap-kill` or empty, command, tab-separated. `heavy status` ends with `last cap hit: ...` after a cap kill. The log is never rotated. | `bin/heavy`, `README.md`, `tests/test_heavy.py` |
 | The heavy guard ignores a trailing `cap=<n>` on a header or a list line, so a capped line still matches its command. | `hooks/heavy_guard.py`, `tests/test_heavy_guard.py` |
 
+## 0.14.35
+
+Wording: a plan's landing instead of "rung" (a merge to main, a merge set, or one plan PR), in the skill, the templates, the constitution and `check-goal.py`'s comments and messages; the identifier `RUNGS` is `LANDINGS`. No check changes what it accepts: goal files still say `Lands:` and `landed:`. One message reads differently: a ticked step "names no landing". The word "rung" is banned in some repos' prose, so a repo can now copy the kit unchanged.
+
+| Change | Where |
+| --- | --- |
+| "rung" becomes "landing" (28 lines) | `skills/write-goal/SKILL.md`, `skills/write-goal/scripts/check-goal.py`, `skills/write-goal/scripts/test_goal_kit.py`, `skills/write-goal/templates/master.md`, `skills/write-goal/templates/progress.md`, `skills/adopt/CONSTITUTION.md` |
+
+### Upgrading from 0.14.34
+
+A repo with its own copy of the kit copies the six files above; nothing in a goal changes.
+
+## 0.14.34
+
+The owner's ask: a level session's finish, merged, live and signal reports wait for a current page.
+
+- `hooks/page_gate.py`, the page gate: a third PreToolUse hook on Bash. In an L2 or L3 session, `progress.py <slug> report
+  finish|merged|live|signal ...` is refused while `check-page.py <slug>` fails, with check-page's failure lines and "rebuild
+  it with page.py <slug>". `ade send` and every other command pass. Fails open with no slug, no check-page.py, no page
+  yet, a 20 s timeout (one deadline for the command; the check runs in its own process group and a timeout kills it, node
+  children included) or any error. Read through interpreter flags (`python3 -B progress.py`), `uv run`, `heavy` and
+  `./progress.py`, `python3.14t` and `pypy3`; a `cd` it cannot resolve uses the session's folder. Not read: `uv run --with
+  x`, a heredoc fed to `bash`, `eval`, `xargs`, `dash -c`, a variable in the kind or the script path. `merged` is gated ahead of time: `progress.py` does not take that kind today. L0, L1 and no level are
+  untouched.
+
+### Upgrading from 0.14.33
+
+Run `claude plugin marketplace update loopkit && claude plugin update loopkit@loopkit`, then `/reload-plugins`.
+`hooks/hooks.json` gains a third PreToolUse hook on Bash. Nothing to configure.
+
+## 0.14.33
+
+Risk levels for PRs: a PR body names its level, `Risk: R0|R1|R2 because <reason>`, and `check-pr.py` holds it to that level's evidence. A small change outside a repo's risky paths ships with lighter evidence (R0); a change touching them cannot claim a low level.
+
+| Change | Where |
+| --- | --- |
+| A PR body carries `Risk: R0\|R1\|R2 because <reason>` (bold and backticks around it are fine; one whole-word level; the reason on the same line). A body without it, with another level, with two levels, or with no reason is refused. Step evidence files and `--closed` runs are not checked for it. | `skills/write-goal/scripts/check-pr.py` |
+| New optional settings in `.claude/loopkit.json`, checked when the config loads: `risk_r2`, fnmatch globs over the changed paths, and `risk_r2_diff`, regexes matched against every line of each `git diff -W` hunk (header, context and changed lines), so a change carries its whole enclosing function. R0 or R1 touching either is refused, naming the file and the glob, or the file, the line and the regex. | `check-pr.py`, `config.py` |
+| R0 above 50 changed lines is refused. Evidence by level: R0 needs no mutation result and one Review line; R1 is as before and accepts `mutation: not-applicable, <why>`; R2 is as before and its Review names opus or fable. | `check-pr.py` |
+| The diff is read as bytes (paths from `--name-only -z`, hunks with `--text --no-textconv --ignore-submodules=none`), so quoted, non-ASCII, renamed and binary-treated files are all seen; a diff that cannot be read fails R0 and R1. A PR number uses `refs/remotes/pr/head` when it is at the PR's head, else fetches the head and base itself. | `check-pr.py` |
+| The check-pr workflow still checks out the base and first fetches the PR head with the job's read-only token, not persisted, so the check works in private repos; the adopt skill says to copy that step. loopkit's own `risk_r2` covers the checkers, `config.py`, `progress.py`, `hooks/*`, `bin/heavy`, `.github/privacy/*` and `.github/workflows/*`. | `.github/workflows/check-pr.yml`, `skills/adopt/SKILL.md`, `.claude/loopkit.json` |
+
+### Upgrading from 0.14.32
+
+Every PR body needs a `Risk:` line (the PR template shows one to replace). A repo with its own copy of the kit copies `check-pr.py` and `config.py`; a private repo also copies the fetch step from `.github/workflows/check-pr.yml`. Optionally list risky paths in `risk_r2` and code patterns in `risk_r2_diff`.
+
 ## 0.14.32
 
 The owner's ask: the main thread of an L2 or L3 session writes no code; a sonnet or haiku subagent does.
