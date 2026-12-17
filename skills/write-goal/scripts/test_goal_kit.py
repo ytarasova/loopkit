@@ -33,6 +33,8 @@ def fill(m: re.Match) -> str:
         return "Opus 5.5"
     if "parent issue" in hint:
         return "ABC-57: Parent issue"
+    if "1h or less" in hint:
+        return "1h"
     if "haiku, sonnet or opus" in hint:
         return "sonnet, a specified function"
     if "gates that must hold" in hint:
@@ -572,6 +574,135 @@ def ladder_landed_test() -> None:
         for landed in ("", "main", "plan PR"):
             out = tick(landed, master=old.replace("Lands: main.", "Lands: set s1: x."))
             assert "landed" not in out and "ladder" not in out, (landed, out)
+
+
+def sized(tmp: str, ests: list[str], kit: str = "0.14.6", ready: tuple = (), shipped: tuple = (), twice: bool = False) -> str:
+    """check-goal's output for a goal on `kit` whose plan has one step per entry of `ests` (its Estimate, "" for none).
+    `ready` steps have finished evidence but are not ticked; `shipped` ones are ticked, with their Live and Signal lines.
+    `twice` copies the plan as Plan 2."""
+    repo, texts, check, tick = goal_fixture(tmp)
+    base = f"{repo}/docs/plans/2026-01-01-t"
+    step = "1. filled Proves UC1. Model: sonnet, a specified function. Estimate: 1h. Lands: main."
+    master = re.sub(r"Kit: [\d.]+\.", f"Kit: {kit}.", texts["master"], count=1)
+    assert step in master, master
+    master = master.replace(step, "\n".join(
+        f"{i}. filled Proves UC1. Model: sonnet, a specified function.{' Estimate: ' + e + '.' if e else ''} Lands: main."
+        for i, e in enumerate(ests, 1)))
+    if twice:
+        plan = re.search(r"^## Plan 1:.*?(?=^## |\Z)", master, re.M | re.S).group(0)
+        master = master.replace(plan, plan + plan.replace("Plan 1:", "Plan 2:"))
+    plain = GOOD.split("\n## Release notes")[0] + OWNER_READ
+    os.makedirs(f"{base}-evidence", exist_ok=True)
+    rows = []
+    for i in range(1, len(ests) + 1):
+        path = f"docs/plans/2026-01-01-t-evidence/1.{i}.md"
+        if i in ready or i in shipped:
+            with open(f"{repo}/{path}", "w") as f:
+                f.write(plain + (LIVE_LINES if i in shipped else ""))
+        rows.append(f"- [X] Plan 1 step {i}: filled, landed: main ({path})" if i in shipped else f"- [ ] Plan 1 step {i}: filled")
+    return check(master=master, progress=texts["progress"].replace("- [ ] Plan 1 step 1: filled", "\n".join(rows)))
+
+
+def estimates_test() -> None:
+    """0.14.6: each step of a plan on kit 0.14.6 carries its Estimate: 1h or less is the aim, 4h the maximum."""
+    with tempfile.TemporaryDirectory() as tmp:
+        n = iter(range(100))
+        out = lambda *a, **k: sized(f"{tmp}/{next(n)}", *a, **k)
+        for fine in ("45m", "1h", "1 h"):
+            got = out([fine])
+            assert got.strip() == "ok", (fine, got)
+        for warned, shown in (("1.5h", "1h 30m"), ("90m", "1h 30m"), ("2h 30m", "2h 30m"), ("2h30m", "2h 30m"), ("4h", "4h")):
+            got = out([warned])
+            assert f'step 1 is estimated at {shown}: split it if it splits. The owner: "ideal size is 1h or less!"' in got, (warned, got)
+            assert got.splitlines()[0].startswith("warn:") and got.strip().endswith("ok") and "FAIL" not in got, (warned, got)
+        for over in ("4.5h", "4h 30m", "270m", "4h 1m"):
+            got = out([over])
+            assert re.search(r'^FAIL: "Plan 1:.*" step 1 is estimated at 4h \d+m, over the 4h maximum: split it into pieces of 1h or less where '
+                             r'it splits\. The owner: "if we cannot deliver something in 4h it is too big!"$', got, re.M), (over, got)
+            assert "warn:" not in got, (over, got)
+        got = out([""])
+        assert 'step 1 has no estimate: add "Estimate: 1h" (aim for 1h or less, at most 4h).' in got and "FAIL" in got, got
+        got = out(["1h", "", "5h"])
+        assert "step 2 has no estimate" in got and "step 1 has no estimate" not in got and "step 3 is estimated at 5h, over" in got, got
+
+
+def plan_total_test() -> None:
+    """0.14.6: a plan (a task) totals at most 16h; the master plan as a whole (the epic) has no cap."""
+    with tempfile.TemporaryDirectory() as tmp:
+        n = iter(range(100))
+        out = lambda *a, **k: sized(f"{tmp}/{next(n)}", *a, **k)
+        got = out(["4h", "4h", "4h", "4h"])
+        assert "totals" not in got, got  # 16h is the limit, not over it
+        got = out(["4h", "4h", "4h", "4h", "1h"])
+        assert re.search(r'^FAIL: "Plan 1:.*" totals 17h, over a task\'s 2 days of build \(16h\): split it into more plans \(tasks\) before it starts\. '
+                         r'The owner: "the item should not take more than 1-2d to build total"$', got, re.M), got
+        assert "totals 16h 30m" in out(["4h", "4h", "4h", "4h", "30m"]), "minutes count"
+        assert "totals" not in out(["4h", "4h", "4h", "", "1h"]), "a step with no estimate adds nothing"
+        got = out(["4h", "4h", "2h"], twice=True)
+        assert "totals" not in got, got  # two plans of 10h: the epic has no cap
+        assert "totals 10h" not in out(["4h", "4h", "2h"]) and "totals 20h" in out(["4h"] * 5), "a plan over 16h on its own"
+
+
+def shipping_test() -> None:
+    """0.14.6: a finished, unshipped step is named first and must ship before any new piece; two never wait together."""
+    with tempfile.TemporaryDirectory() as tmp:
+        n = iter(range(100))
+        out = lambda *a, **k: sized(f"{tmp}/{next(n)}", *a, **k)
+        say = '. The owner: "always keep shipping!"'
+        got = out(["1h", "1h", "1h"], ready=(2,), shipped=(1,))
+        assert got.splitlines()[0] == ("next: ship Plan 1 step 2: its evidence is in; merge it, read it live and tick it (landed:, Live:) "
+                                       'before any new piece. The owner: "always keep shipping!"'), got
+        assert "finished but not shipped" not in got and "FAIL" not in got, got
+        warned = out(["2h", "1h", "1h"], ready=(2,), shipped=(1,))
+        assert warned.splitlines()[0].startswith("next: ship Plan 1 step 2") and warned.splitlines()[1].startswith("warn:"), warned  # first, before warns
+        assert "next:" not in out(["1h", "1h", "1h"], shipped=(1, 2)), "a ticked step is shipped"
+        assert "next:" not in out(["1h", "1h"]), "no evidence is not finished"
+        sized(f"{tmp}/p", ["1h", "1h", "1h"], ready=(2,), shipped=(1,))  # progress.py reprints the next: line after a stamp, before the fails
+        stamped = run("progress.py", "t", "watch", cwd=f"{tmp}/p/r").stdout.splitlines()
+        assert stamped[1].startswith("next: ship Plan 1 step 2:") and stamped[2] == "check-goal: ok", stamped
+        with open(f"{tmp}/p/r/docs/plans/2026-01-01-t-evidence/1.2.md", "w") as f:
+            f.write("## Assurance\n\nnothing run yet\n")  # evidence that does not pass check-pr is not a finished step
+        assert "next:" not in run("check-goal.py", "t", cwd=f"{tmp}/p/r").stdout
+        sized(f"{tmp}/q", ["1h", "1h", "1h"], ready=(2, 3))
+        stamped = run("progress.py", "t", "watch", cwd=f"{tmp}/q/r").stdout.splitlines()
+        assert stamped[1].startswith("next: ship Plan 1 step 2:") and stamped[2].startswith("FAIL: Plan 1 step 2 and Plan 1 step 3"), stamped
+        got = out(["1h", "1h", "1h"], ready=(2, 3))
+        assert got.splitlines()[0].startswith("next: ship Plan 1 step 2:"), got
+        assert f"FAIL: Plan 1 step 2 and Plan 1 step 3 are finished but not shipped: ship each as its evidence is in, never batched{say}" in got, got
+        got = out(["1h", "1h", "1h", "1h"], ready=(1, 2, 3))
+        assert "Plan 1 step 1, Plan 1 step 2 and Plan 1 step 3 are finished but not shipped" in got, got
+        got = out(["1h"], ready=(1,))  # nothing else left: the close
+        assert got.splitlines()[0].startswith("next: ship Plan 1 step 1")
+        assert f"FAIL: Plan 1 step 1 is finished but not shipped: ship each as its evidence is in, never batched{say}" in got, got
+        got = out(["1h", "1h"], ready=(2,))  # step 1 is still to build, so this is no close
+        assert "finished but not shipped" not in got and got.splitlines()[0].startswith("next: ship Plan 1 step 2"), got
+
+
+def gate_test() -> None:
+    """0.14.6: a goal on kit 0.14.5 or 0.14.4 is checked as before: no estimates, no totals, no shipping lines."""
+    with tempfile.TemporaryDirectory() as tmp:
+        n = iter(range(100))
+        out = lambda *a, **k: sized(f"{tmp}/{next(n)}", *a, **k)
+        for kit in ("0.14.5", "0.14.4"):
+            plain = out(["", "", "", ""], kit=kit)  # no estimates, no finished step
+            busy = out(["5h", "5h", "5h", "5h"], kit=kit, ready=(1, 2))  # 20h, two finished and unshipped
+            assert busy == plain, (kit, busy, plain)
+            assert not re.search(r"estimate|totals|finished but not shipped|^next:", busy, re.M | re.I), (kit, busy)
+        assert "no estimate" in out([""], kit="0.14.6"), "and the same goal on 0.14.6 is held to it"
+
+
+def person_words_test() -> None:
+    """The kit's skills never name its people; a commit author that is no person (a spike's `fixture`, a bot) is not one."""
+    assert person_words("Jane Doe\nfixture\ndependabot[bot]\nA. Smith\n") == {"Jane", "Doe", "Smith"}, person_words("Jane Doe\nfixture\ndependabot[bot]\nA. Smith\n")
+    assert person_words("fixture\nbuilder[bot]\n") == set()
+    assert person_words("Sam Lee\nSam Lee\n") == {"Sam", "Lee"}
+    assert person_words("jsmith\n") == {"jsmith"}, person_words("jsmith\n")
+
+
+def person_words(names: str) -> set[str]:
+    """The words of the authors' names, leaving out the non-person authors `fixture` and any name ending in [bot]."""
+    people = [n for n in names.splitlines() if n.strip() != "fixture" and not n.strip().endswith("[bot]")]
+    return {w for w in " ".join(people).split() if w.isalpha()}
 
 
 def closed_test() -> None:
@@ -1681,7 +1812,7 @@ def main() -> None:
     # the commit authors at test time, so they are never written into the repo, not even here.
     names = subprocess.run(["git", "config", "user.name"], capture_output=True, text=True, cwd=HERE).stdout
     names += subprocess.run(["git", "log", "--format=%an"], capture_output=True, text=True, cwd=HERE).stdout
-    me = {w for w in names.split() if w.isalpha()}
+    me = person_words(names)  # a spike's author `fixture` or a bot is no person
     skills = os.path.dirname(os.path.dirname(HERE))
     for root, _, files in os.walk(skills):
         for name in files:
@@ -1694,7 +1825,7 @@ def main() -> None:
     land_stack_test()
     for t in (copy_without_plugin_test, ladder_goal_test,ladder_lands_test, ladder_landed_test, closed_test, runs_test, opus_build_test, issue_test, file_edit_test,
               goal_size_test, goal_warn_test, runner_plumbing_test, closed_markdown_test, test_run_anchor_test, opus_whole_line_test, issue_github_test,
-              template_rules_test, parse_and_warning_test):
+              template_rules_test, parse_and_warning_test, estimates_test, plan_total_test, shipping_test, gate_test, person_words_test):
         t()
     print("goal kit ok")
 

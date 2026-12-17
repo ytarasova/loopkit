@@ -40,6 +40,11 @@ replacement from there. A subagent that ended its turn
 while its own background run continues is not finished: stopping that run
 wakes it, and it starts again beside its replacement, in the same worktree.
 
+**A finished subagent's worktree is removed** when its work is merged: `ade rm`
+(`git worktree remove` without ade), never forced, by the session that
+dispatched it (write-goal, step 11). The owner: "are you closing/removing all
+these completed sessions? I still see plenty of pending".
+
 **Which subagents are running** is read from the harness's own list and each
 one's shells, never from memory. One finished but held open by a shell it
 started is still running; at the close, none is. A process is stopped by

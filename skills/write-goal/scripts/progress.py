@@ -91,7 +91,7 @@ def main() -> None:
     fails = [line for line in check.stdout.splitlines() if line.startswith("FAIL:")]
     if check.returncode and not fails:  # it stopped before judging the goal: say why, never "ok"
         fails = ["FAIL: check-goal did not finish: " + ((check.stderr or check.stdout).strip().splitlines() or [f"exit {check.returncode}"])[-1]]
-    print(*fails, f"check-goal: {len(fails)} failing; fix each before the next step, or put it under Waiting on"
+    print(*[line for line in check.stdout.splitlines() if line.startswith("next:")], *fails, f"check-goal: {len(fails)} failing; fix each before the next step, or put it under Waiting on"
           if fails else "check-goal: ok", sep="\n")
     link = re.search(r"^(?:\*\*)?Tracking:(?:\*\*)? (https://\S+)", new, re.M)
     if link:  # a stamp is a state change: the push and the page follow it

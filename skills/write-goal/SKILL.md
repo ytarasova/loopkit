@@ -37,6 +37,30 @@ python3 <base>/scripts/test_goal_kit.py        # checks the checker
 Done means: `check-goal.py <slug>` prints `ok`, and the owner has the goal
 file plus the list of decisions you answered for them.
 
+## Size: pieces of at most 4 hours, shipped as they finish
+
+This is the one home of the sizing rule (the other skills point here). The owner, 2026-12-16:
+
+- "for loopkit - I need each task to be shippable in pieces with a MAXIMUM! size of 4h! if we cannot deliver something in 4h it is too big!"
+- "always keep shipping!"
+- "ideal size is 1h or less!"
+- "the item should not take more than 1-2d to build total"
+- "anything larger will need to be split into smaller deliverable pieces"
+- "similar to epic (days to weeks) -> task (days) -> subtask (hours)"
+- "for linear it is top level item -> subitem -> checklist"
+
+Three levels. An **epic** (days to weeks) is a goal's master plan; it has no cap and is split into tasks. A **task** is one
+`## Plan N:` section, at most 1 to 2 days of build, counted as 16 working hours (two 8-hour days; the kit defines no day
+elsewhere, so this is its own count). A task whose steps total over 16h is split into more plans before it starts. A
+**subtask** is one plan step: a shippable piece (its own PR by default, its evidence, live on merge), 1h or less ideally, 4h
+at most. A step over 4h is split before the plan is accepted.
+
+Each step says `Estimate: 1h` (`1.5h`, `2h 30m`, `90m`) beside `Model:` and `Lands:`. A piece ships as soon as its evidence is
+in: merged, read live, ticked. Never batch finished pieces, never wait for the whole goal. In the tracker: epic = the
+top-level issue (the master plan's `Issue:` line), task = a sub-issue, subtasks = a checklist in that sub-issue, never issues
+of their own; the write goes through the chief of staff, who is handed the sub-issue with its checklist. From `Kit: 0.14.6`
+`check-goal.py` fails a step with no estimate, one over 4h, a plan over 16h, and finished pieces left unshipped; it warns over 1h.
+
 ## The lifecycle
 
 Done means the work's user can do it in the product, unaided, and the owner
@@ -203,7 +227,7 @@ two steps, and never takes a subagent's word for a step it can rerun.
 | 8 | Owner read: what would the owner object to here? (`owner-reader.md`); started with step 6 | owner's reader, a fresh context | no object; an ask is under Waiting on, holding only the work that depends on it |
 | 9 | Review lines written into the evidence file, beside the Owner read's | reviewer | `check-pr.py <file>` prints ok |
 | 10 | Verify: rerun the assurance and `check-pr.py` on the file, read the diff, and compare the rung it lands on with the plan's `Lands:` | orchestrator | its own run agrees with the file, and the rung is the plan's or a ruling's |
-| 11 | Land: a rung 1 step opens its PR to main when its sequence passes, its body the evidence file, and lands it as Granted names; a step of a set or a plan PR joins its unit's branch | orchestrator | the PR is open (merged when Granted) and `check-pr.py <PR>` ok |
+| 11 | Land: as soon as its evidence is in (never batched, never held for the goal), a rung 1 step opens its PR to main when its sequence passes, its body the evidence file, and lands it as Granted names; a step of a set or a plan PR joins its unit's branch. Once the step's work is merged (its PR, or into its unit's branch), its worktree is removed with `ade rm` (`git worktree remove` without ade), never forced; kept are only the session's own worktree, the state branch's, and those of open PRs and live work. The owner, seeing finished sessions left open: "are you closing/removing all these completed sessions? I still see plenty of pending" | orchestrator | the PR is open (merged when Granted) and `check-pr.py <PR>` ok; a merged step's worktree is gone (`git worktree list`) |
 | 12 | Close: once the step is live, its deployed sha and its signal read over its window are written to its evidence file (`Live: <sha>`, `Signal reading: <reading>`), the progress file and the tracking page; tick the step with its file and `landed:` | orchestrator | `check-pr.py <file> --closed` and `check-goal.py <slug>` ok. A step waiting on its signal does not hold the next step |
 
 At a unit's end (a merge set, or a plan PR), the same shape over the unit: the
@@ -503,7 +527,7 @@ step is that one read, named exactly, or it is a human step.
 | Use cases | `UC<n>` rows: who does what, and what they end up with, failure cases included, and the surface (ui, service, cli). The spine of the evidence: every step names the use cases it proves (`Proves UC2.`), and a use case no step proves is a hole the checker fails. |
 | Order | One row per plan: what it delivers, what it deletes, what it touches. Each step lands as the smallest unit main can hold (the delivery ladder, below). Plans run in the order given unless the text under the table says two may run beside each other; those two share a base. |
 | Decisions, answered | Every open decision from the intent or spec, with the answer the run will use. An unanswered decision stops the run. An answer longer than a row is its own doc, linked from the row. |
-| `## Plan N: <name>` | One per Order row, even when the plan lives in its own file (link it here). **Measured facts** (with time and source), **Steps** (each with its exact command, its model and its `Lands:` line: `main`, `set <name>: <reason>` or `plan PR: <reason>`), **Gates**, **Failures**, **Coverage**, **Rollback**, **Human steps**. |
+| `## Plan N: <name>` | One per Order row, even when the plan lives in its own file (link it here). **Measured facts** (with time and source), **Steps** (each with its exact command, its model, its `Lands:` line: `main`, `set <name>: <reason>` or `plan PR: <reason>`, and its `Estimate:`: 1h or less, 4h at most, the plan 16h at most, split before it starts; see Size above), **Gates**, **Failures**, **Coverage**, **Rollback**, **Human steps**. |
 | Gates | `- **G<N> name.**` with a threshold, a `Baseline:` and a `Source:`, plus a window when the goal deploys. Gate numbers are unique across plans. |
 
 The spec says what to build. The master plan says in what order, and how the
