@@ -12,6 +12,15 @@ Tracking: https://claude.ai/artifact/XAPzKMCpw8AADsVFppehTN (frozen, pages stay 
    - P1 hooks scaffold, a session's level read, shell-write refusal. The level: LOOPKIT_LEVEL/SESSION/PARENT (from ade)
      first, else the master plan header's `Level:` and `Parent:` lines exactly as kit-agent-levels' P1 writes them
      (field names agreed with it before the build). Estimate: 1h. ETA 02:15 EST.
+     Agreed (kit-agent-levels, 2026-12-17): the master plan `<plans_dir>/<date>-<slug>-master.md` (plans_dir from
+     `.claude/loopkit.json`, default `docs/plans`) holds one header line, before the first `## `,
+     `Level: L3. Parent: loopkit-orchestrator.`, read with `^Level: (L[0-3])\. Parent: (.+?)\.?$` (multiline); L0 writes
+     `Level: L0. Parent: none (L0 reports to the owner).` No other file, no env from it. Which master plan: the one
+     whose `<slug>` is LOOPKIT_SESSION's goal or the branch's last segment, only when exactly one matches; none, no
+     level and no guard. Files kit-agent-levels owns: skills/write-goal/scripts/*, skills/write-goal/templates/*,
+     skills/write-goal/SKILL.md, skills/orchestrate/SKILL.md, skills/supervise/SKILL.md, README's skills list and levels
+     paragraph. Mine: a new `hooks/` folder and plugin.json's `hooks` key. `check-page.py <slug> [<date>] [--html <file>]`:
+     exit 0 prints `ok`, exit 1 one line per failure, run inside the repo.
    - P2 Linear guard (L0 exempt). Estimate: 1h. ETA 03:15 EST.
    - P3 no code edits in an L2/L3 main thread, no opus build dispatch. Estimate: 1h. ETA 03:15 EST (parallel to P2).
    - P4 heavy guard: shell-word reader, scoped `<HEAVY_LOCK>.checks`, script and `loopkit heavy` both allowed.
