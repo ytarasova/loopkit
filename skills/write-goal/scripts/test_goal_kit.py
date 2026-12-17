@@ -2356,7 +2356,7 @@ def suite_run_test() -> None:
         got = writer("--run", "lint=echo boom; exit 3")
         assert got.returncode == 1 and "boom" in got.stderr and not os.path.exists(f"{tmp}/made.md"), got.stderr  # no body claims a pass
         with open(f"{tmp}/leak.txt", "w") as f:
-            f.write("ok\napi_key=k9f8a7b6c5d4e3f2a1b0\n")
+            f.write("ok\napi_" + "key=k9f8a7b6" + "c5d4e3f2a1b0\n")  # split: the repo's own secret scan must not see a key here
         got = writer("--check", f"lint={tmp}/leak.txt")
         assert got.returncode == 1 and "line" in got.stderr and "credential" in got.stderr and not os.path.exists(f"{tmp}/made.md"), got.stderr
 
