@@ -78,7 +78,7 @@ R0 and R1 on a change they match. "The full evidence" below is what **Every chan
 evidence** (in The lifecycle, below) and **Mutation, on every changeset with logic** require.
 
 - **R0**: small, outside every `risk_r2` path and `risk_r2_diff` pattern, at most 50 changed lines. One review line; no
-  mutation result. R0 is text and docs only: a changed file not matched by `not_code` is not, so R1 or R2.
+  mutation result. R0 is text and docs only: a changed file not matched by `not_code` is not, so R1 or R2 (files under `plans_dir` count as text too).
 - **R1**: the full evidence; `mutation: not-applicable, <why>` is accepted where there is no logic.
 - **R2**: a path or pattern in `risk_r2` / `risk_r2_diff`, and guards, locks, privacy, auth and design. The full
   evidence, never loosened; reviewed on opus or fable.

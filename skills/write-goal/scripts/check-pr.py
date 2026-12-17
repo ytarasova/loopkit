@@ -535,7 +535,8 @@ def read_diff(pr: dict | None = None, base: str = "origin/main"):
 
 
 def risk_problems(level: str, diff, cfg: dict) -> list[str]:
-    """What R0 and R1 may not do: pass the repo's R2 paths or patterns, and (R0) change more than 50 lines.
+    """What R0 and R1 may not do: pass the repo's R2 paths or patterns, and (R0) change more than 50 lines
+    or a file not matched by `not_code` (files under plans_dir count as text).
     `diff` is read_diff's answer; an unreadable one fails."""
     if isinstance(diff, str):
         return [f"cannot read the diff to check {level}: {diff}"]
