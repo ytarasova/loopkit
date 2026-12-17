@@ -2,17 +2,17 @@
 
 ## Unreleased
 
-The kit's suite runs in parallel: `scripts/run-kit-tests` (one command, no arguments) runs every step of CI's kit-tests job at once and ci.yml calls it, so the job is as long as the slowest piece, not the sum. A push to main no longer queues behind the previous one.
+The kit's suite runs in parallel with standard tools: `scripts/run-kit-tests` (one command) is pytest with pytest-xdist over every test the 12 steps of CI's kit-tests job ran, and ci.yml calls it. A push to main no longer queues behind the previous one.
 
 | Change | Where |
 | --- | --- |
-| `scripts/run-kit-tests`: the one list of the suite's steps, a process per step (at most the CPU count, 8 at most), test_heavy, test_release and test_shell_guard split by test over 4, 3 and 2 processes, each step's wall time, a failed step's output printed whole, exit 1 if any failed. `-j 1` runs the steps one by one. | `scripts/run-kit-tests`, `.github/workflows/ci.yml` |
-| A new test keeps the step list complete: every `tests/test_*.py` and `.github/privacy/test_*.py` file must be in a step. | `tests/test_test_all.py` |
+| `scripts/run-kit-tests [pytest arguments]` runs `pytest -n auto` (the python3's own pytest when it has pytest and pytest-xdist, else `uvx --with pytest-xdist pytest`). `pytest.ini` collects `tests/test_*.py`, `.github/privacy/test_check.py` and test_goal_kit.py's `*_test` functions, with DeprecationWarning as an error as before. pytest and pytest-xdist are dev-only: the kit stays stdlib. | `scripts/run-kit-tests`, `pytest.ini`, `.github/workflows/ci.yml` |
+| `conftest.py`: the quarantine is read first (machine zone), then every test runs in the owner's zone, as `test_goal_kit.py`'s main() does. The long walk through the templates and scripts is its own test, `kit_flow_test`, so pytest can run it beside the others; `python3 test_goal_kit.py` is unchanged (it prints `goal kit ok` last). | `conftest.py`, `skills/write-goal/scripts/test_goal_kit.py` |
 | ci.yml's concurrency group is the PR number, or the commit for a push to main: every push to main has its own run and none waits for another. | `.github/workflows/ci.yml` |
 
 ### Upgrading from 0.14.57
 
-Nothing to change. A new test file goes into `STEPS` in `scripts/run-kit-tests`, not into ci.yml.
+Nothing to change. A new test file under `tests/` named `test_*.py` is collected without a step to add.
 
 ## 0.14.57
 
