@@ -4,7 +4,7 @@ level(cwd) is {"level", "session", "parent"} or None (no level). Reads nothing b
   env     LOOPKIT_LEVEL (L0..L3) with LOOPKIT_SESSION (the tmux name) and LOOPKIT_PARENT (empty or unset: no parent).
           A level with no session, or an invalid level, is no level.
   plan    only when LOOPKIT_LEVEL is unset: the header of the goal's master plan, <plans_dir>/<date>-<slug>-master.md,
-          "Level: L3. Parent: <session>." The slug is the branch's last segment on a `state/<slug>` branch, else LOOPKIT_SESSION.
+          "Level: L3. Parent: <session>." (read leniently: any Level line gives a level; two lines, the higher). The slug is the branch's last segment on a `state/<slug>` branch, else LOOPKIT_SESSION.
           No single master plan, or no header match, is no level.
 """
 
@@ -18,7 +18,19 @@ import subprocess  # noqa: E402
 
 GIT_SECONDS = 10  # a hung git must not hang the session; the timeout is no level
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "skills", "write-goal", "scripts"))
-HEADER = re.compile(r"^Level: (L[0-3])\. Parent: (.+?)\.?$", re.M)
+# Lenient on purpose (check-goal is the strict one): any Level line gives a level, in any case, bold or not, with or
+# without a parent; with two Level lines the higher level (the stricter for the guards) wins.
+LEVEL = re.compile(r"^[ \t>*_#-]*level[ \t*_]*:[ \t*_]*(L[0-3])\b", re.M | re.I)
+PARENT = re.compile(r"Parent: (.+?)\.?$")  # on the rest of the Level line, like check-goal's one-line pattern
+
+
+def from_header(head):
+    best = max(LEVEL.finditer(head), key=lambda m: m.group(1).upper(), default=None)
+    if not best:
+        return None
+    p = PARENT.search(head[best.end():].split("\n", 1)[0])
+    parent = p.group(1) if p else ""
+    return {"level": best.group(1).upper(), "parent": "" if parent == "none" or parent.startswith("none ") else parent}
 
 
 def from_plan(cwd, session):
@@ -38,11 +50,8 @@ def from_plan(cwd, session):
             head = re.split(r"^## ", f.read(), maxsplit=1, flags=re.M)[0]
     except (SystemExit, OSError, ValueError, subprocess.SubprocessError):  # goal_base and load exit; no plan; no git
         return None
-    m = HEADER.search(head)
-    if not m:
-        return None
-    parent = m.group(2)
-    return {"level": m.group(1), "session": session, "parent": "" if parent == "none" or parent.startswith("none ") else parent}
+    got = from_header(head)
+    return got and {"level": got["level"], "session": session, "parent": got["parent"]}
 
 
 def level(cwd):

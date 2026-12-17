@@ -145,7 +145,7 @@ class Level(unittest.TestCase):
 
     def test_header_without_a_match_is_none(self):
         git("checkout", "-q", "-b", "state/foo", cwd=self.repo)
-        for header in ("Level: L4. Parent: lead.", "Level: 3. Parent: lead.", "Level: L3.", "Parent: lead."):
+        for header in ("Level: L4. Parent: lead.", "Level: 3. Parent: lead.", "Parent: lead."):  # "Level: L3." is a level now
             master(self.repo, "foo", header)
             self.assertIsNone(self.read(), header)
 

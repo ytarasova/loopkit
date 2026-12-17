@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- `tests/test_level_agreement.py` (in CI): `hooks/level.py` and check-goal agree on a master plan's header, over 16
+  variants. Where check-goal accepts the header, `level.py` gives the same level and parent; where it rejects it,
+  `level.py` still gives a level (the guards fail closed).
+- `hooks/level.py` reads the plan header leniently: any `Level:` line gives a level (any case, bold, no parent, extra
+  spaces), and with two Level lines the higher level wins. check-goal stays strict. Before, such a header was no level,
+  so the L2/L3 guards did not apply.
+
 ## 0.14.32
 
 The owner's ask: the main thread of an L2 or L3 session writes no code; a sonnet or haiku subagent does.
