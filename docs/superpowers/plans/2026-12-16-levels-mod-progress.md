@@ -36,6 +36,10 @@ Tracking: https://claude.ai/artifact/XAPzKMCpw8AADsVFppehTN (frozen, pages stay 
      skills/write-goal/SKILL.md, skills/orchestrate/SKILL.md, skills/supervise/SKILL.md, README's skills list and levels
      paragraph. Mine: a new `hooks/` folder and plugin.json's `hooks` key. `check-page.py <slug> [<date>] [--html <file>]`:
      exit 0 prints `ok`, exit 1 one line per failure, run inside the repo.
+     P1 also refuses `git push` with `--force`, `-f`, `--force-with-lease[=...]`, `--force-if-includes` or a `+refspec`,
+     in every session and subagent (no level), through the heavy guard's shell-word reader (env, `bash -c`, `cd &&`,
+     `git -C dir`, `git -c k=v`); deny text "never force-push without Yana: push a new branch instead, or ask"; tests
+     first; a commit message that mentions `--force` is data (loopkit-orchestrator, 2026-12-17).
    - P2 Linear guard (L0 exempt). Estimate: 1h. ETA 03:15 EST.
    - P3 no code edits in an L2/L3 main thread, no opus build dispatch. Estimate: 1h. ETA 03:15 EST (parallel to P2).
    - P4 heavy guard: shell-word reader, scoped `<HEAVY_LOCK>.checks`, script and `loopkit heavy` both allowed.
@@ -75,11 +79,15 @@ loopkit work item (`levels-mod`, session kit-levels-mod, parent loopkit-orchestr
 - Every agent session starts through `ade new` (ADE_AGENT runs `claude --dangerously-skip-permissions`); never another
   way.
 - This session writes no code: builds on sonnet (haiku when mechanical), opus orchestrates, designs and reviews.
-- Linear writes go to chief-of-staff first (sub-issues only, maintenance under PTL-23, Reliability track, week label).
-- loopkit is public: committed files, history and PR bodies name no private detail (no `/Users/...` paths, no
-  `Projects/ark`, no private worktree, target or skill names, nothing copied from the machine's checks list). Fixtures
+- Linear writes go to chief-of-staff first (sub-issues only, maintenance under the agreed parent issue, Reliability track, week label).
+- loopkit is public: committed files, history and PR bodies name no private detail (no home-folder paths, no
+  private repo paths, no private worktree, target or skill names, nothing copied from the machine's checks list). Fixtures
   are synthetic; live runs on real files are described in words. A branch that carried such details is squashed before
   merge, and its diff grepped empty (loopkit-orchestrator, 2026-12-17). In every brief.
+- Until loopkit's CI privacy gate ships, before EVERY push to loopkit: `git diff origin/main...HEAD | grep -nE
+  '^\+.*(/Users/|foundry-platform|[Pp]aytm|PTL-[0-9]|PAI-[0-9]|ptl-[0-9]|ytarasova)' | grep -v 'ytarasova/loopkit'`
+  must print nothing (chief-of-agents). In every brief that pushes.
+- Never force-push a pushed branch without the owner: push a new branch and open a new PR instead.
 - No usage freeze (the owner, 22:40 ET: "there is no usage freeze - keep going").
 - Version numbers: whichever piece is ready to merge first takes the next 0.14 number; nothing waits to keep an order.
   The bump (plugin.json, config.py KIT, CHANGELOG heading) is the last edit before merge, rebased on current main; the
