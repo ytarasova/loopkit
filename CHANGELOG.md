@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.14.30
+
+The owner's ask: a session never force-pushes, and a level session never changes a file through the shell.
+
+- `hooks/shell_guard.py`, a second PreToolUse hook on Bash (Python 3.10+, stdlib only, reading commands with the heavy
+  guard's reader). Force-push, in every session and subagent: `git push` with `--force`, `-f` (also in `-fu`),
+  `--force-with-lease[=..]`, `--force-if-includes`, `--mirror` (or an abbreviation, `--mir`) or a `+refspec` is refused
+  with "never force-push without Yana: push a new branch instead, or ask". Shell writes, in a level session only:
+  `sed -i`, `perl -i`, a `>` or `>>` into a file, `tee FILE`, and `python -c` (also `-Bc`) or `node -e` code that writes
+  a file are refused (`/dev/null`, `/dev/stderr`, `/dev/stdout`, `/dev/tty`, `/dev/fd/N`, fd dups, arithmetic such as
+  `(( n > 0 ))`, quoted text, heredoc bodies and a program's own `-o` file pass). With no level, shell writes are
+  allowed. When both hit, the force-push reason is given. Any internal error allows the command. A command wrapped in
+  `heavy <who>` or `loopkit heavy <who>` is read as the command it wraps. A heredoc fed to python or node is scanned with
+  that language's write patterns; one fed to bash, sh or zsh is read as commands. The hook writes no `.pyc`.
+- Pattern kills, in every session and subagent: `pkill` and `killall` (through wrappers, `bash -c`, `heavy`, a full
+  path) are refused with "kill your own pids only (kill <pid>); a pattern kill can stop other sessions' work". `kill`
+  targets are not checked yet; `kill 123` and quoted text pass.
+- `hooks/heavy_guard.py`: the shared reader's `strip` and `walk` take `into_heavy` (default off, so the heavy guard reads
+  exactly what it did); the shell guard passes it on.
+- `hooks/level.py`: the level from `LOOPKIT_LEVEL` with `LOOPKIT_SESSION` (and `LOOPKIT_PARENT`), and, only when
+  `LOOPKIT_LEVEL` is unset, from the header of the goal's master plan (`Level: L3. Parent: <session>.`), found by the
+  `state/<slug>` branch or by `LOOPKIT_SESSION`.
+- `tests/test_shell_guard.py` and `tests/test_level.py`, both in CI.
+
+### Upgrading from 0.14.29
+
+Update the plugin and restart the session; `hooks/hooks.json` gains the second Bash hook. Nothing to configure.
+A session that force-pushes on purpose now pushes a new branch, or asks the owner to run it. A level session that
+wrote files through the shell (`cat > f`, `sed -i`) uses the Edit and Write tools; a test report or build output
+written by the program itself is unaffected.
+
 ## 0.14.29
 
 Three `check-goal.py` fixes. (1) One ETA per plan: from the plan-ETA kit (0.14.26), a second `- Plan <N> ETA:` line for the same plan, or two `ETA:` times on one plan line, fails (`Plan N has <k> ETA lines under ## What is left: keep one.`); before, only the first line was read, so a second one in UTC or in the past passed. Two `ETA:` times on the Tracking line fail the same way from 0.14.26 (`the Tracking line has <k> ETAs: keep one.`); a kit below 0.14.26 gets no new failure. (2) The ETA may sit anywhere on the Tracking line after the URL, and on a plan line, with a word before `ETA:` and text after the zone (`Goal ETA: 2026-12-17 14:00 EST, then the review`); before, it had to end the line. This is a false-red fix on every kit: it only removes wrong failures, and the UTC and before-Now checks read it as before. (3) A `Tracking:` line below the first section fails with `the Tracking line is under ## <section>: move it above the first section` instead of "no tracking page", on every kit: the same failure count, clearer text.
