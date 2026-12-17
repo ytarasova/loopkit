@@ -16,6 +16,18 @@ The owner's ask: a build step never runs on opus or fable.
   Every fork there is refused (a fork runs on the session's model; prompts are never read). L0, L1, no level, or any
   error allows the call.
 
+## 0.14.35
+
+Wording: a plan's landing instead of "rung" (a merge to main, a merge set, or one plan PR), in the skill, the templates, the constitution and `check-goal.py`'s comments and messages; the identifier `RUNGS` is `LANDINGS`. No check changes what it accepts: goal files still say `Lands:` and `landed:`. One message reads differently: a ticked step "names no landing". The word "rung" is banned in some repos' prose, so a repo can now copy the kit unchanged.
+
+| Change | Where |
+| --- | --- |
+| "rung" becomes "landing" (28 lines) | `skills/write-goal/SKILL.md`, `skills/write-goal/scripts/check-goal.py`, `skills/write-goal/scripts/test_goal_kit.py`, `skills/write-goal/templates/master.md`, `skills/write-goal/templates/progress.md`, `skills/adopt/CONSTITUTION.md` |
+
+### Upgrading from 0.14.34
+
+A repo with its own copy of the kit copies the six files above; nothing in a goal changes.
+
 ## 0.14.34
 
 The owner's ask: a level session's finish, merged, live and signal reports wait for a current page.
