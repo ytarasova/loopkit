@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.14.19
+
+The heavy guard failed open on a loaded machine, and refused a bare version flag.
+
+| Change | Where |
+| --- | --- |
+| The repo of a command's folder is decided from the path first: a `[repo <path>]` section matches a folder equal to `<path>`, under `<path>/`, or under `<path>.worktrees/` (realpaths, `~` expanded). Git is asked only when no section's path decides. Before, `git rev-parse` timed out after 10 s under load, and a listed check such as `make pre-queue` was allowed exactly then. The deny text names the worktree by the nearest folder with a `.git` entry under `<path>.worktrees/`; paths compare without case on macOS | `hooks/heavy_guard.py` |
+| Two shapes of a version or help question are allowed, nothing else: `<program> <flag>` (no shell, no path; `--version`, `--help`, `-h`, and `-v` only for `tsc`, `node`, `bun`, `npm`, `npx`, `make`, `yarn`, `pnpm`) and `node\|bun\|bunx\|npx [x] <target> <flag>` with the target's basename one of those (`node /x/node_modules/.bin/tsc -v`). `bash pre-queue -h`, `node q.mjs --help`, `pytest -v` and `tsc -v -p x` still match their list lines | `hooks/heavy_guard.py` |
+| New tests: git unable to answer with the check in the repo, its subfolder, `<path>.worktrees/x` and through a symlink (refused), in sibling `<path>2` (allowed), another worktree layout through git, `~` in the list, one real 10 s git timeout, the worktree's name, case on macOS, and the flag both ways | `tests/test_heavy_guard.py` |
+
+### Upgrading
+
+`claude plugin update loopkit@loopkit`, then `/reload-plugins`. No list or setting changes.
 ## 0.14.18
 
 The land-stack scenario test starts about 20% fewer git processes, so it stays inside its time on a busy machine. No goal or PR check changes, and `land-stack.py` is unchanged.

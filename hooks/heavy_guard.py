@@ -328,6 +328,43 @@ def repo_of(folder):
     return _git[folder]
 
 
+def by_path(folder, repos):
+    """(repo, worktree's top folder) when folder is a repo, under it, or under `<repo>.worktrees/`; else None.
+    Decided from the path alone, so a slow git cannot change it. repos are realpaths; folder is resolved here."""
+    folder = os.path.realpath(folder)  # a folder that does not exist yet resolves too, so no walk up is needed
+    fold = str.lower if sys.platform == "darwin" else str  # macOS file systems ignore case
+    f = fold(folder)
+    for repo in repos:
+        r = fold(repo)
+        if f == r or f.startswith(r + "/"):
+            return repo, repo
+        if f.startswith(r + ".worktrees/"):
+            top, wts = folder, folder[:len(repo) + 10]  # wts: `<repo>.worktrees` as the folder spells it
+            while len(top) > len(wts) and not os.path.exists(os.path.join(top, ".git")):  # the worktree: the nearest folder with a .git
+                top = os.path.dirname(top)
+            if len(top) <= len(wts):  # none has one: the path under .worktrees names it
+                top = os.path.join(wts, folder[len(wts) + 1:].replace("/", "-"))
+            return repo, top
+    return None
+
+
+INFO_V = {"tsc", "node", "bun", "npm", "npx", "make", "yarn", "pnpm"}  # programs whose `-v` is a version
+
+
+def info(w):
+    """Whether w only asks a program for its version or help, which runs nothing heavy. Two shapes, nothing else:
+    (a) `[program, flag]`: no shell, no path (a script may ignore its flag), `-v` only for a program in INFO_V;
+    (b) `[node|bun|bunx|npx (bun x), target, flag]` with the target's basename in INFO_V (`node /x/.bin/tsc -v`)."""
+    if len(w) < 2 or w[-1] not in ("--version", "-v", "--help", "-h"):
+        return False
+    if len(w) == 2:
+        return "/" not in w[0] and w[0] not in SHELLS and (w[1] != "-v" or w[0] in INFO_V)
+    mid = w[1:-1]
+    if w[0] == "bun" and mid[:1] == ["x"]:
+        mid = mid[1:]
+    return w[0] in ("node", "bun", "bunx", "npx") and len(mid) == 1 and base(mid[0]) in INFO_V
+
+
 def judge(cmd, cwd):
     """The refusal reason for cmd, or None."""
     default = "~/.local/state/ark-heavy.lock"
@@ -336,9 +373,15 @@ def judge(cmd, cwd):
         if base(w[0]) == "gitleaks" and next((x for x in w[1:] if not x.startswith("-")), "") in ("detect", "git") \
                 and not any(x.split("=")[0] in NOT_HISTORY for x in w[1:]):  # the subcommand: the first word that is no option
             return gitleaks_reason()
+        if info(w):
+            continue
+        where = None  # (repo, top), found only if a line matches: the path first, git only when no listed repo's path decides
         for repo, lw, text in lines:
-            if lw and hit(w, lw) and repo_of(folder)[0] == repo:
-                who = os.path.basename(repo_of(folder)[1])
+            if lw and hit(w, lw):
+                where = where or by_path(folder, sorted({r for r, _, _ in lines}, key=len, reverse=True)) or repo_of(folder)
+                if where[0] != repo:
+                    continue
+                who = os.path.basename(where[1])
                 return (f"`{text}` is on the heavy-check list for this repo: run it as `heavy {who} {shlex.join(w)}` "
                         f"so one runs at a time.")
     return None
