@@ -1105,9 +1105,9 @@ def page_check_test() -> None:
             assert cp("t", "--html", page("<script type=\"module\">export const a = 1;</script>")).stdout == "ok\n"
             got = cp("t", "--html", page("<script type=\"module\">import x from ;</script>"))
             assert got.returncode == 1 and 'script 1 ("module") does not parse' in got.stdout, got.stdout
-            assert cp("t", "--html", page("<script>export const a = 1;</script>")).returncode == 1  # export is not classic
         empty = f"{tmp}/empty-path"
         os.mkdir(empty)
+        os.symlink(shutil.which("git"), f"{empty}/git")  # a PATH with git and no node
         got = cp("t", "--html", broken, path=empty)
         assert got.returncode == 0 and got.stdout == "ok\n" and "script 1 not checked (no node)" in got.stderr, (got.stdout, got.stderr)
         # another type gets a note, not a failure

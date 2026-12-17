@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+Pages piece 3: the checker. `check-page.py <slug> [<date>] [--html <file>]` (or `--html <file>` alone) judges a goal's page: it must render and be as current as the progress file. Nothing is published anywhere.
+
+| Change | Where |
+| --- | --- |
+| `check-page.py` prints `ok` (exit 0) or one line per failure (exit 1). A missing, unreadable, empty or blank HTML fails. Comments are ignored; `data-loopkit="header"`, `"own"` and `"children"` must each be an element attribute; inline JSON and importmap scripts must parse; classic and module scripts are checked with `node --check` (a note on stderr when node is absent, or for another script type). The page's `As of` stamp must be at or after the progress file's Now stamp. With `--html` and no slug only the render check runs. | `check-page.py`, `test_goal_kit.py`, write-goal SKILL.md |
+| `progress.py` runs `check-page.py` after any stamp when the goal's page file exists, and prints its failures after check-goal's. The stamp stands. | `progress.py` |
+
+### Upgrading from 0.14.21
+
+Copy `skills/write-goal/scripts/check-page.py` and `progress.py`.
+
 ## 0.14.21
 
 The close check (levels piece P3). It holds goals on `Kit: 0.14.21` or later; a goal on an earlier Kit prints exactly what it printed before.
