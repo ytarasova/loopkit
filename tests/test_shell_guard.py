@@ -24,9 +24,13 @@ WRITE = ("loopkit: files change through the Read, Edit and Write tools, never th
          "(a test report, a build artifact, a tool's -o) is fine. To change a file: use the Write/Edit tool; for long "
          "output use run_in_background or pipe to tail.")
 KILL = "kill your own pids only (kill <pid>); a pattern kill can stop other sessions' work"
-CLAUDE = ("starting a claude session can raise a folder-trust prompt, which is the owner's alone; dispatch a subagent "
-          "with the Agent tool instead")
-LEVEL = {"LOOPKIT_LEVEL": "L3", "LOOPKIT_SESSION": "x"}
+CLAUDE = ("starting a claude session is the owner's alone (an interactive one can raise a folder-trust prompt; -p runs "
+          "skip the dispatch and model guards). Instead: a headless review becomes an Agent-tool subagent with a named "
+          "model; a -p --plugin-dir live check becomes piping hook JSON into the hook script; read Linear with your "
+          "Linear tool if you have one, otherwise ask chief-of-staff.")
+ADE_NEW = "an L3 goal never starts sessions; ask your parent (SendMessage) to start one"
+LEVELS = {lv: {"LOOPKIT_LEVEL": lv, "LOOPKIT_SESSION": "x"} for lv in ("L0", "L1", "L2", "L3")}
+LEVEL ={"LOOPKIT_LEVEL": "L3", "LOOPKIT_SESSION": "x"}
 
 
 def tearDownModule():
@@ -358,34 +362,101 @@ class Guard(unittest.TestCase):
         self.assertIsNone(out)
         self.assertEqual(len(err.strip().splitlines()), 1)
 
-    # starting a claude session, level sessions only
+    # starting a claude session, every level session (L0 to L3)
+    def test_the_claude_reason_names_the_alternatives(self):
+        why = self.refused("claude -p x", LEVEL)
+        for s in ("is the owner's alone", "an interactive one can raise a folder-trust prompt",
+                  "-p runs skip the dispatch and model guards", "an Agent-tool subagent with a named model",
+                  "piping hook JSON into the hook script", "read Linear with your Linear tool if you have one, otherwise ask chief-of-staff"):
+            self.assertIn(s, why)
+
     def test_starting_a_claude_session_refused_at_a_level(self):
         for c in ("claude", 'claude "fix x"', 'claude -p "x"', "claude -c", "claude --resume abc", "cd /tmp/x && claude",
                   "env FOO=1 claude -p x", "timeout 60 claude -p x", "nohup claude -p x &", "bash -c 'claude -p x'",
                   "heavy w claude -p x", "/usr/local/bin/claude", "~/.local/bin/claude -p x",
                   "claude --dangerously-skip-permissions", "claude mcp list", "claude config set a b", "claude update",
                   "claude agents", "claude agents --list", "claude --continue", "claude -r", "echo a | claude -p x",
-                  "x=$(claude -p y)", "claude -p --version", "claude --model opus --version", "claude -p --help"):
+                  "x=$(claude -p y)", "claude -p --version", "claude --model opus --version", "claude -p --help",
+                  "claude agents --help", "claude mcp --help", "claude logs -h", "command claude", "exec claude",
+                  "command claude -p x"):
             self.assertEqual(self.refused(c, LEVEL), CLAUDE, c)
         self.assertEqual(self.refused("claude", LEVEL, extra={"agent_id": "agent-1"}), CLAUDE)  # a subagent too
-        self.assertEqual(self.refused("claude", {"LOOPKIT_LEVEL": "L2", "LOOPKIT_SESSION": "x"}), CLAUDE)
+
+    def test_every_level_refuses_a_claude_session(self):
+        for lv, env in LEVELS.items():
+            for c in ("claude", "claude -p x", "tmux new-session -d claude"):
+                self.assertEqual(self.refused(c, env), CLAUDE, (lv, c))
+
+    def test_interactive_launch_through_tmux_is_refused(self):
+        for c in ("tmux new-session -d claude", "tmux new-session -d 'claude -p x'", "tmux new-window -t s 'cd /x && claude'",
+                  "tmux -L x new-session -d claude", "tmux -S /tmp/sock new-session -s n -d claude",
+                  "tmux split-window -h -t s claude", "tmux respawn-pane -k -t s:1 claude", "tmux new-session -d -s a -c /x claude --resume",
+                  "tmux new-window -n w /usr/local/bin/claude", "tmux new-session -d env A=1 claude",
+                  "tmux send-keys -t s 'claude' Enter", "tmux send-keys -t s claude C-m", "tmux send-keys -t s:1.0 'claude -c' Enter",
+                  "tmux -L x send-keys -t s 'cd /x && claude' Enter", "tmux send-keys -l 'claude'",
+                  "tmux send-keys -t s '/usr/local/bin/claude' Enter", "echo a && tmux new-session -d claude"):
+            self.assertEqual(self.refused(c, LEVEL), CLAUDE, c)
+            self.assertEqual(self.refused(c, LEVELS["L0"]), CLAUDE, c)
+
+    def test_other_tmux_commands_are_allowed(self):
+        for c in ("tmux send-keys -t s 'ls' Enter", "tmux new-session -d 'make test'", "tmux new-window", "tmux list-sessions",
+                  "tmux new-window -t s", "tmux new-session -d -s claude", "tmux new-session -d -s claude 'make test'",
+                  "tmux send-keys -t claude 'ls' Enter", "tmux send-keys -t s 'echo claude' Enter",
+                  "tmux split-window -h -t s", "tmux new-window -n claude", "tmux attach -t claude", "tmux kill-session -t claude",
+                  "tmux new-session -d 'claude --version'", "tmux send-keys -t s 'claude plugin list' Enter"):
+            self.allowed(c, LEVEL)
+
+    def test_launcher_forms_read_as_claude(self):
+        for c in ("script -q /dev/null claude", "script -q out.log claude -p x", "script out.log claude", "script -q /dev/null /usr/bin/claude",
+                  "npx @anthropic-ai/claude-code", "npx -y @anthropic-ai/claude-code -p x", "npx @anthropic-ai/claude-code@1.2.3 -p x",
+                  "bunx @anthropic-ai/claude-code", "bunx @anthropic-ai/claude-code@latest -c", "pnpm dlx @anthropic-ai/claude-code",
+                  "pnpm dlx @anthropic-ai/claude-code@2 'fix x'",
+                  "node /usr/lib/node_modules/@anthropic-ai/claude-code/cli.js", "node ~/.npm/@anthropic-ai/claude-code/cli.js -p x",
+                  "node --no-warnings /x/node_modules/@anthropic-ai/claude-code/cli.js",
+                  "$(which claude) -p x", "`which claude` -p x", "$(command -v claude) -p x", "$(which claude)",
+                  "cd /x && $(which claude) -c", "env A=1 $(which claude) -p x", "$(which /usr/local/bin/claude) x"):
+            self.assertEqual(self.refused(c, LEVEL), CLAUDE, c)
+
+    def test_launcher_forms_that_start_nothing_are_allowed(self):
+        for c in ("npx @anthropic-ai/claude-code --version", "bunx @anthropic-ai/claude-code plugin list", "script -q out.log ls",
+                  "script -q /dev/null make test", "npx prettier x", "pnpm add @anthropic-ai/claude-code", "pnpm dlx prettier x",
+                  "npm view @anthropic-ai/claude-code version", "node script.js", "node /x/node_modules/@anthropic-ai/other/cli.js",
+                  "ls node_modules/@anthropic-ai/claude-code/", "$CLAUDE -p x", "$CLAUDE", "echo $(which claude)", "x=$(which claude)",
+                  "which claude", "command -v claude", "pgrep -f claude", "echo '$(which claude) -p x'", "$(which git) status",
+                  "$(which claude) --version"):
+            self.allowed(c, LEVEL)
+
+    def test_which_pgrep_and_command_v_are_not_starting_claude(self):
+        for c in ("pgrep -f claude", "which claude", "command -v claude", "type claude", "pgrep claude"):
+            self.allowed(c, LEVEL)
+
+    # `ade new`, L3 only
+    def test_ade_new_is_refused_at_L3_only(self):
+        for c in ("ade new", "ade new foo", "cd /x && ade new foo --level L3", "env A=1 ade new x", "/usr/local/bin/ade new x",
+                  "bash -c 'ade new x'"):
+            self.assertEqual(self.refused(c, LEVELS["L3"]), ADE_NEW, c)
+            for lv in ("L0", "L1", "L2"):
+                self.allowed(c, LEVELS[lv])
+            self.allowed(c)
+        for c in ("ade ls", "ade send x y", "echo ade new", "ade newer", "git commit -m 'ade new'"):
+            self.allowed(c, LEVELS["L3"])
 
     def test_claude_commands_that_start_no_session_are_allowed(self):
         for c in ("claude plugin marketplace update loopkit", "claude plugin update loopkit@loopkit", "claude plugin",
                   "claude plugin list", "claude agents --json", "claude --version", "claude -v", "claude --help",
-                  "claude -h", "claude agents --help", "claude mcp -h", "claude logs --help",
+                  "claude -h", "claude --version -p x", "claude --help -p x", "claude -v 'fix x'",
                   "/usr/local/bin/claude --version", "ls ~/.claude", "cat CLAUDE.md", "grep claude x",
                   "git log --grep claude", "echo claude", "python3 claude_tool.py", "claude-code-guide",
                   "ls .claude/projects", "echo 'claude -p x'", "git commit -m 'claude -p x'", "# claude",
                   "cat <<EOF\nclaude\nEOF"):
             self.allowed(c, LEVEL)
 
-    def test_a_claude_session_is_allowed_below_L2_and_with_no_level(self):
-        self.allowed("claude -p x")
-        self.allowed("claude")
-        self.allowed("claude -p x", {"LOOPKIT_LEVEL": "L3"})  # a level with no session is no level
-        for lv in ("L0", "L1"):
-            self.allowed("claude -p x", {"LOOPKIT_LEVEL": lv, "LOOPKIT_SESSION": "x"})
+    def test_a_claude_session_is_allowed_with_no_level(self):
+        for c in ("claude -p x", "claude", "tmux new-session -d claude", "tmux send-keys -t s claude Enter",
+                  "npx @anthropic-ai/claude-code", "$(which claude) -p x", "script -q /dev/null claude"):
+            self.allowed(c)
+            self.allowed(c, {"LOOPKIT_LEVEL": "L3"})  # a level with no session is no level
+            self.allowed(c, {"LOOPKIT_LEVEL": "L7", "LOOPKIT_SESSION": "x"})
 
     def test_other_tools_ignored(self):
         self.allowed("git push -f", tool="Read")

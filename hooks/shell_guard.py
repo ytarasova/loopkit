@@ -25,9 +25,10 @@ sys.dont_write_bytecode = True  # before the imports below: a hook writes no fil
 import json  # noqa: E402
 import os  # noqa: E402
 import re  # noqa: E402
+import shlex  # noqa: E402
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from heavy_guard import HEREDOC, SHELLS, base, close, entries, extract, loose, prep, strip, unquoted, walk  # noqa: E402
+from heavy_guard import HEREDOC, SHELLS, base, close, entries, extract, loose, prep, quiet, strip, unquoted, walk  # noqa: E402
 from level import level  # noqa: E402
 
 FORCE = "never force-push without Yana: push a new branch instead, or ask"
@@ -36,8 +37,11 @@ WRITE = ("loopkit: files change through the Read, Edit and Write tools, never th
          "one off ask\"). `cmd > file` is a shell write: use the program's own output flag. A program's own output file "
          "(a test report, a build artifact, a tool's -o) is fine. To change a file: use the Write/Edit tool; for long "
          "output use run_in_background or pipe to tail.")
-CLAUDE = ("starting a claude session can raise a folder-trust prompt, which is the owner's alone; dispatch a subagent "
-          "with the Agent tool instead")
+CLAUDE = ("starting a claude session is the owner's alone (an interactive one can raise a folder-trust prompt; -p runs "
+          "skip the dispatch and model guards). Instead: a headless review becomes an Agent-tool subagent with a named "
+          "model; a -p --plugin-dir live check becomes piping hook JSON into the hook script; read Linear with your "
+          "Linear tool if you have one, otherwise ask chief-of-staff.")
+ADE_NEW = "an L3 goal never starts sessions; ask your parent (SendMessage) to start one"
 GIT_VALUE = ("-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env")  # git's own options that take a value
 DEVICE = r"/dev/(?:null|stderr|stdout|tty|fd/\d+)"  # not files
 QUOTED_DEV = re.compile(rf"""(['"]){DEVICE}\1""")
@@ -199,29 +203,105 @@ def kills(cmd, cwd):
     return KILL if any(base(w[0]) in ("pkill", "killall") for w, _ in walk(cmd, cwd, True)) else None
 
 
-def starts_claude(w):
-    """Whether w starts a claude session: the program `claude` (by basename) with a first argument not one of `plugin`, `--version`/`-v`,
-    `--help`/`-h`, or `agents` with `--json` (or a subcommand word ending in `--help`/`-h`). An allow-list: anything
-    else, and anything new, starts one."""
-    if base(w[0]) != "claude":
-        return False
+CLAUDE_PKG = re.compile(r"@anthropic-ai/claude-code(?:@\S*)?")
+CLAUDE_DIR = "/@anthropic-ai/claude-code/"
+TMUX_OWN = ("-L", "-S", "-f", "-c", "-T")  # tmux's own options that take a value
+TMUX_VALUE = {  # per subcommand (and its aliases): the options that take a value
+    "new-session": ("-c", "-e", "-F", "-n", "-s", "-t", "-x", "-y", "-f"), "new": None,
+    "new-window": ("-c", "-e", "-F", "-n", "-t"), "neww": None,
+    "split-window": ("-c", "-e", "-F", "-l", "-t", "-p"), "splitw": None,
+    "respawn-pane": ("-c", "-e", "-t"), "respawnp": None,
+    "respawn-window": ("-c", "-e", "-t"), "respawnw": None,
+    "send-keys": ("-c", "-N", "-t"), "send": None,
+}
+TMUX_ALIAS = {"new": "new-session", "neww": "new-window", "splitw": "split-window", "respawnp": "respawn-pane",
+              "respawnw": "respawn-window", "send": "send-keys"}
+SUBSTITUTED = re.compile(r"(?:^|[;&|(\n]|\b(?:then|do|else)\s)\s*(?:(?:\w+=\S*|env|nohup|exec|command|time)\s+)*"
+                         r"(?:\$\(|`)\s*(?:which|command\s+-v|type\s+-p)\s+(?:\S*/)?claude\s*(?:\)|`)([^;&|()\n`]*)")
+
+
+def claude_allowed(w):
+    """Whether the `claude` command w (w[0] is the program) starts no session: its first argument is `plugin`,
+    `--version`/`-v`, `--help`/`-h`, or `agents` with `--json`. An allow-list: anything else, and anything new, starts one."""
     first = w[1] if len(w) > 1 else None
-    if first and not first.startswith("-") and len(w) > 2 and w[-1] in ("--help", "-h"):
-        return False  # `claude mcp --help`: help for a subcommand starts nothing
-    return not (first in ("plugin", "--version", "-v", "--help", "-h") or (first == "agents" and "--json" in w))
+    return first in ("plugin", "--version", "-v", "--help", "-h") or (first == "agents" and "--json" in w)
+
+
+def tmux_args(w):
+    """(subcommand, positional words) of `tmux [options] subcommand ...` when the subcommand starts a program or types
+    keys (new-session, new-window, split-window, respawn-pane, respawn-window, send-keys, and their aliases), else None."""
+    i = 1
+    while i < len(w) and w[i].startswith("-"):
+        i += 2 if w[i] in TMUX_OWN else 1
+    sub = TMUX_ALIAS.get(w[i], w[i]) if i < len(w) else None
+    if sub not in TMUX_VALUE or TMUX_VALUE[sub] is None:
+        return None
+    values, pos, flags = TMUX_VALUE[sub], [], True
+    i += 1
+    while i < len(w):
+        a = w[i]
+        if flags and a == "--":
+            flags = False
+        elif flags and a.startswith("-") and len(a) > 1:
+            for k, ch in enumerate(a[1:]):  # a cluster: the first option taking a value ends it (`-dt s`, `-ts`)
+                if "-" + ch in values:
+                    i += k == len(a) - 2
+                    break
+        else:
+            pos.append(a)
+        i += 1
+    return sub, pos
+
+
+def starts_claude(w, cwd="/"):
+    """Whether the command w starts a claude session. One function for every path to claude, so another guard can reuse it:
+      - the program `claude` (by basename) unless claude_allowed(w);
+      - `tmux new-session|new-window|split-window|respawn-pane|respawn-window ...` whose shell command (the trailing
+        words) starts one, and `tmux send-keys ...` whose typed text does (both read with walk, so `cd X && claude` counts);
+      - `script [-q] file claude ...` (and `script -c 'claude ...' file`);
+      - `npx`, `bunx`, `pnpm dlx` of `@anthropic-ai/claude-code[@ver]`, and `node .../@anthropic-ai/claude-code/...`,
+        read as `claude` with the words after the package."""
+    b = base(w[0])
+    if b == "claude":
+        return not claude_allowed(w)
+    if b == "tmux":
+        got = tmux_args(w)
+        # send-keys types its words (joined as typed); the others run a shell command, or several words as one argv
+        text = shlex.join(got[1]) if got and got[0] != "send-keys" and len(got[1]) > 1 else " ".join(got[1]) if got else ""
+        return any(starts_claude(x, c) for x, c in quiet(text, cwd, True))
+    if b == "script":
+        i, texts = 1, []
+        while i < len(w) and w[i].startswith("-"):
+            if w[i] == "-c" and i + 1 < len(w):
+                texts.append(w[i + 1])
+            i += 2 if w[i] in ("-c", "-t", "-F", "-T", "-E", "-I", "-O", "-B", "-m") else 1
+        texts.append(shlex.join(w[i + 1:]))  # w[i] is the typescript file
+        return any(starts_claude(x, c) for t in texts for x, c in quiet(t, cwd, True))
+    pkg = CLAUDE_PKG.fullmatch if b in ("npx", "bunx") or (b == "pnpm" and w[1:2] == ["dlx"]) \
+        else (lambda a: CLAUDE_DIR in a) if b == "node" else None
+    i = next((i for i, a in enumerate(w) if pkg and pkg(a)), None)
+    return i is not None and starts_claude(["claude"] + w[i + 1:], cwd)
 
 
 def claude_starts(cmd, cwd):
-    """CLAUDE when cmd starts a claude session (read through wrappers, `bash -c`, `heavy`, `$( )`), else None."""
-    return CLAUDE if any(starts_claude(w) for w, _ in walk(cmd, cwd, True)) else None
+    """CLAUDE when cmd starts a claude session (read through wrappers, `bash -c`, `heavy`, `$( )`, and a command word
+    that is `$(which claude)`, `` `which claude` `` or `$(command -v claude)`), else None."""
+    if any(starts_claude(w, c) for w, c in walk(cmd, cwd, True)):
+        return CLAUDE
+    return CLAUDE if any(starts_claude(["claude"] + m.group(1).split(), cwd) for m in SUBSTITUTED.finditer(unquoted(prep(cmd)))) else None
+
+
+def ade_new(cmd, cwd):
+    """ADE_NEW when cmd runs `ade new` (read like any command), else None."""
+    return ADE_NEW if any(base(w[0]) == "ade" and w[1:2] == ["new"] for w, _ in walk(cmd, cwd, True)) else None
 
 
 def scan(cmd, cwd):
-    """(force, write, kill, claude): whether cmd force-pushes, writes a file through the shell, kills by pattern, or
-    starts a claude session. A heredoc fed to python or node is scanned with that language's write patterns, one fed to
-    a shell as commands."""
+    """(force, write, kill, claude, ade): whether cmd force-pushes, writes a file through the shell, kills by pattern,
+    starts a claude session, or runs `ade new`. A heredoc fed to python or node is scanned with that language's write
+    patterns, one fed to a shell as commands."""
     force, write, kill = any(force_push(w) for w, _ in walk(cmd, cwd, True)), writes(cmd, cwd), kills(cmd, cwd)
-    claude = claude_starts(cmd, cwd)
+    claude, ade = claude_starts(cmd, cwd), ade_new(cmd, cwd)
     for before, body in heredocs(cmd):
         kind = stdin_program(before)
         if kind == "python":
@@ -229,21 +309,23 @@ def scan(cmd, cwd):
         elif kind == "node":
             write = write or bool(NODE_WRITES.search(body))
         elif kind == "shell":
-            f, wr, k, c = scan(body, cwd)
-            force, write, kill, claude = force or f, write or wr, kill or k, claude or c
-    return force, write, kill, claude
+            f, wr, k, c, a = scan(body, cwd)
+            force, write, kill, claude, ade = force or f, write or wr, kill or k, claude or c, ade or a
+    return force, write, kill, claude, ade
 
 
 def judge(cmd, cwd):
     """The refusal reason for cmd, or None."""
-    force, write, kill, claude = scan(cmd, cwd)
+    force, write, kill, claude, ade = scan(cmd, cwd)
     if force:
         return FORCE
     if kill:
         return kill
-    lv = level(cwd) if write or claude else None
-    if claude and lv and lv["level"] in ("L2", "L3"):
+    lv = level(cwd) if write or claude or ade else None
+    if claude and lv:  # every level, L0 to L3
         return claude
+    if ade and lv and lv["level"] == "L3":
+        return ade
     if write and lv:
         return WRITE
     return None

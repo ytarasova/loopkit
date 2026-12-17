@@ -2,11 +2,13 @@
 
 ## Unreleased
 
-An L2 or L3 session (main thread or subagent) is refused when it starts a `claude` session: that can raise a folder-trust prompt, which is the owner's alone to answer.
+A level session (L0 to L3, main thread or subagent) is refused when it starts a `claude` session: an interactive one can raise a folder-trust prompt, which is the owner's alone to answer, and a `-p` run skips the dispatch and model guards. An L3 session is also refused `ade new`.
 
 | Change | Where |
 | --- | --- |
-| The shell guard refuses a command whose program is `claude` (by basename, read through `env`, `timeout`, `heavy`, `nohup`, `bash -c`, `cd X &&`, pipes and `$( )`) at L2 and L3, unless its first argument is `plugin`, `--version`/`-v`, `--help`/`-h`, or `agents` with `--json` (or a subcommand's own `--help`). Anything else, and anything new, is refused with "dispatch a subagent with the Agent tool instead". L0, L1 and no level are not affected. | `hooks/shell_guard.py`, `README.md` |
+| The shell guard refuses a command whose program is `claude` (by basename, read through `env`, `timeout`, `heavy`, `nohup`, `command`, `exec`, `bash -c`, `cd X &&`, pipes and `$( )`) at every level, unless its first argument is `plugin`, `--version`/`-v`, `--help`/`-h`, or `agents` with `--json`. Anything else, `claude <subcommand> --help` included, and anything new, is refused, and the refusal names what to do instead (an Agent-tool subagent with a named model, piping hook JSON into the hook script, the Linear tool or chief-of-staff). No level is not affected. | `hooks/shell_guard.py`, `README.md` |
+| The interactive paths read as claude, in one shared function `starts_claude`: `tmux new-session`/`new-window`/`split-window`/`respawn-pane`/`respawn-window` whose shell command starts one, `tmux send-keys` typing one, `script [-q] file claude ...`, `npx`/`bunx`/`pnpm dlx` of `@anthropic-ai/claude-code`, `node .../@anthropic-ai/claude-code/...`, and `$(which claude)`, `` `which claude` `` and `$(command -v claude)` as a command word. `which claude`, `command -v claude`, `pgrep -f claude`, `$CLAUDE` and the other tmux commands stay allowed. | `hooks/shell_guard.py`, `README.md` |
+| `ade new` is refused at L3 ("an L3 goal never starts sessions; ask your parent (SendMessage) to start one"); L2, L1, L0 and no level may run it. | `hooks/shell_guard.py`, `README.md` |
 
 ## 0.14.45
 
