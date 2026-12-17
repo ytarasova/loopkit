@@ -10,12 +10,12 @@
 # live tickets, as many as there are free slots, may take one, so a new arrival never passes a long waiter.
 # The owner file holds "<who> <pid> <start UTC> <command>" on line 1 (control characters turned into spaces, trailing
 # whitespace trimmed). Once the check runs, line 2 is heavy's own pid and its start time, "<pid>@<ps -o lstart= with whitespace
-# removed, asked in UTC and the C locale at both ends>", one field; field 2 of line 1 stays the check's pid. A ticket whose pid is no longer alive is stale. A dead slot is
-# cleared on the second poll that sees the same line; while the check pid is dead, line 2's heavy pid keeps the slot for at
-# most HEAVY_HOLD_POLLS polls (default 30), and only while that pid is alive with the recorded start time (a reused pid has
-# another one): heavy lives until its cleanup ends, so no waiter clears a slot that is still being cleaned up. A one-line owner
-# (an older copy) is cleared at once on that second poll; a slot with no pid (taken
-# by hand) is stale after 60 minutes. Slot and ticket are released on any exit, kill included; a slot whose owner file
+# removed, asked in UTC and the C locale at both ends>", one field; field 2 of line 1 stays the check's pid. A ticket whose
+# pid is no longer alive is stale. A dead slot is cleared on the second poll that sees the same line; while the check pid is
+# dead, line 2's heavy pid keeps the slot for at most HEAVY_HOLD_POLLS polls (default 30, about 5 minutes at the default
+# 10 s poll), and only while that pid is alive with the recorded start time (a reused pid has another one): heavy lives
+# until its cleanup ends, so no waiter clears a slot that is still being cleaned up. A one-line owner (an older copy) is
+# cleared at once on that second poll; a slot with no pid (taken by hand) is stale after 60 minutes. Slot and ticket are released on any exit, kill included; a slot whose owner file
 # no longer holds our line was taken over and is left alone. The command's exit code is passed through (a signal
 # death is 128+n). The command runs in its own process group with our stdin (a terminal is not handed on: the command gets
 # /dev/null, as a background group reading the terminal would hang); once it runs, the owner line's pid is the command's, so
@@ -100,7 +100,7 @@ stale() {
   # is not the one that deletes a new claim unless it stalls for longer than one poll.
   # ponytail: line 2's heavy pid keeps the slot while the holder cleans up, for at most $hold polls; the two-poll rule covers one-line owners from older copies
   [ "${gone[i]-}" = "$owner" ] || { gone[i]=$owner; return 1; }
-  echo "heavy: stale slot ($why): $owner; taking it over" >&2
+  echo "heavy: stale slot ($why): ${owner%%$'\n'*}; taking it over" >&2
   # ponytail: this re-check and the rm are not atomic; a takeover in between could lose a fresh slot's owner file. A lock around clearing if it is ever seen.
   [ "$(cat "$d/owner" 2>/dev/null)" = "$owner" ] || return 1   # taken over meanwhile
   rm -f "$d/owner"; rmdir "$d" 2>/dev/null; gone[i]=''; held[i]=''

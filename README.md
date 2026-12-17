@@ -105,8 +105,9 @@ noclobber, because `mkdir` from uutils coreutils (Ubuntu 26.04) can succeed on a
 
 - `HEAVY_LOCK`: the base path, default `~/.local/state/ark-heavy.lock`. Slot 1 is the folder `<base>`, slot n is
   `<base>.n`, each with an `owner` file: line 1 is `<who> <pid> <start UTC> <command>`; once the check runs, line 2 is
-  heavy's own pid and start time as one field, `<pid>@<ps -o lstart= without whitespace>`, asked in UTC and the C locale at both ends (field 2 of line 1 stays the
-  check's pid). `heavy status` adds ` [cleanup pending]` to a slot whose check is dead while its heavy is still alive.
+  heavy's own pid and start time as one field, `<pid>@<ps -o lstart= without whitespace>`, asked in UTC and the C locale
+  at both ends (field 2 of line 1 stays the check's pid). `heavy status` adds ` [cleanup pending]` to a slot whose check
+  is dead while its heavy is still alive.
 - `HEAVY_SLOTS`, else the number in `<base>.slots`, else 2: how many slots, read at every poll, so editing the file
   changes it for every waiter at once. A value that is not a whole number from 1 to 999 falls through to the next.
 - `<base>.queue/`: one ticket per waiter, `<epoch>-<pid>`; only the oldest live tickets, as many as there are free
@@ -115,7 +116,7 @@ noclobber, because `mkdir` from uutils coreutils (Ubuntu 26.04) can succeed on a
   for at most `HEAVY_HOLD_POLLS` polls (default 30), and only while that pid is alive with the recorded start time, so a
   waiter never clears a slot whose holder is still cleaning up and a reused pid does not hold it. A one-line owner (an
   older copy's) is cleared on that second poll. A slot with no pid is stale after 60 minutes.
-- `HEAVY_POLL`: seconds between polls, default 10 (the tests use 1). `HEAVY_HOLD_POLLS`: the bound above, default 30.
+- `HEAVY_POLL`: seconds between polls, default 10 (the tests use 1). `HEAVY_HOLD_POLLS`: the bound above, default 30 (about 5 minutes at the default poll).
 
 Install, from a clone of this repo kept at a stable path (`<clone>` below):
 

@@ -89,7 +89,18 @@ the queue-order line that the installed copy words as "(epoch, then pid, each as
 - Status of older copies: they print the whole owner file, so under a slot the new kit holds they show a `<pid>@<start>` line;
   noted in the CHANGELOG.
 
-## Mutation: 14 of 14 killed (9 in round 2, 5 in round 3)
+Round 4 (a review's last findings): `test_the_hold_count_starts_again_when_the_owner_line_changes` steps a waiter through its
+polls with a gated `sleep` (`tests/fixtures/gated-sleep.sh`: the n-th call touches `tick.n`, then waits for `go.n`), with
+`HEAVY_HOLD_POLLS=3`: owner A is counted on polls 1 and 2, the owner file then becomes B, and the waiter must still be holding B
+after poll 5. Without the per-owner restart it clears B on poll 5. A subtest adds a live line-2 pid with another recorded
+start (a reused pid): no status suffix. The "taking it over" message prints owner line 1 only. The hold bound reads "about
+5 minutes at the default 10 s poll" (30 polls), not 150 s.
+
+## Mutation: 16 of 16 killed (9 in round 2, 5 in round 3, 2 in round 4)
+
+Round 4 mutants: the per-owner restart line deleted (`AssertionError: 0 is not None`: the waiter had cleared B), and the
+restart without recording the owner (the count restarts every poll, so the bound is never reached and the final wait fails);
+both killed by `test_the_hold_count_starts_again_when_the_owner_line_changes`.
 
 Round 3 mutants: (a) the writer's `ps` without `LC_ALL=C TZ=UTC`, killed by the New-York-holder test; (b) the reader's `ps`
 without it, killed by the Tokyo-waiter test; (c) both, killed by both; (d) `status` suffix without the heavy-alive condition,

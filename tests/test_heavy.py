@@ -334,11 +334,41 @@ class HeavyTest(unittest.TestCase):
         # status cannot know how many polls a waiter has counted.
         line1 = f"old {DEAD} 2020-01-01T00:00:00Z x"
         for owner, pending in ((f"{line1}\n{os.getpid()}\n", True), (f"{line1}\n{DEAD}\n", False), (f"{line1}\n", False),
-                               (f"old {os.getpid()} 2020-01-01T00:00:00Z x\n{os.getpid()}\n", False)):
+                               (f"old {os.getpid()} 2020-01-01T00:00:00Z x\n{os.getpid()}\n", False),
+                               (f"{line1}\n{os.getpid()}@Mon Jan 1 00:00:00 2001\n", False)):  # a live pid with another start: reused
             with self.subTest(owner=owner):
                 Path(self.lock).mkdir(exist_ok=True)
                 self.held().write_text(owner)
                 self.assertEqual(self.status()[0].endswith(" [cleanup pending]"), pending)
+
+    def test_the_hold_count_starts_again_when_the_owner_line_changes(self):
+        # Bound 3. The waiter is stepped through its polls by a gated `sleep` (fixtures/gated-sleep.sh): tick.n appears when poll n's
+        # wait begins, go.n lets it end. Owner A is counted on polls 1 and 2; then the owner file becomes B (another dead check,
+        # another live line 2). With the count tied to the owner line, B holds the slot through polls 3, 4 and 5 (count 1 to 3).
+        # Without it B would inherit A's 2, reach the bound on poll 4 and be cleared on poll 5.
+        bindir = self.dir / "fakesleep"
+        bindir.mkdir()
+        shutil.copy(HERE / "fixtures" / "gated-sleep.sh", bindir / "sleep")
+        (bindir / "sleep").chmod(0o755)
+        env = self.env(HEAVY_SLOTS="1", HEAVY_HOLD_POLLS="3", GATE_DIR=str(self.dir))
+        env["PATH"] = f"{bindir}:{env['PATH']}"
+        self.addCleanup((self.dir / "go.all").touch)
+        tick, go = (lambda n: self.dir / f"tick.{n}"), (lambda n: (self.dir / f"go.{n}").touch())
+        self.hand_owner(f"A {DEAD} 2020-01-01T00:00:00Z x\n{os.getpid()}\n")
+        p = self.start("w", "true", env=env)
+        self.until(tick(1).exists)
+        go(1)
+        self.until(tick(2).exists)  # polls 1 and 2 have run: A is counted twice
+        self.held().write_text(f"B {DEAD} 2020-01-01T00:00:00Z y\n{os.getpid()}\n")
+        for n in (2, 3, 4):
+            go(n)
+            self.until(lambda n=n: tick(n + 1).exists() or p.poll() is not None)
+        self.assertIsNone(p.poll())  # poll 5 ran and the waiter is waiting again
+        self.assertTrue(tick(5).exists())
+        self.assertTrue(self.held().read_text().startswith("B "))
+        (self.dir / "go.all").touch()
+        self.assertEqual(p.wait(timeout=CEILING), 0)  # B is cleared once its own bound has passed
+        self.assertIn("taking it over", p.stderr.read())
 
     def test_reference_waiter_waits_on_a_two_line_owner_whose_check_pid_is_alive(self):
         self.hand_owner(f"old {os.getpid()} 2020-01-01T00:00:00Z x\n{DEAD}\n")
