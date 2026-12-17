@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.14.22
 
 The page's children section is filled (pages piece 2). A page built without `--session`, or for a session with no children, is unchanged: "No children."
 
@@ -8,7 +8,7 @@ The page's children section is filled (pages piece 2). A page built without `--s
 | --- | --- |
 | `page.py <slug> --session <name>` adds one row to the children section for each goal in `plans_dir` whose master plan header says `Parent: <name>`: slug and title, Level, Now stamp, Now (cut to 160 characters), steps ticked of total, the last Reports line, and the page's file name when `<plans_dir>/<date>-<slug>-page.html` exists. All text is escaped. A child that cannot be read (no progress file, no Now paragraph) gets one row saying so. More than 100 rows are cut; the 200 KB rule still refuses a page that is too big | `page.py`, SKILL.md |
 
-### Upgrading from 0.14.17
+### Upgrading from 0.14.21
 
 Copy `skills/write-goal/scripts/config.py`, `check-goal.py` and `page.py`. Nothing else changes.
 
