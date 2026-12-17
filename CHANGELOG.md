@@ -8,6 +8,20 @@ An L2 or L3 session (main thread or subagent) is refused when it starts a `claud
 | --- | --- |
 | The shell guard refuses a command whose program is `claude` (by basename, read through `env`, `timeout`, `heavy`, `nohup`, `bash -c`, `cd X &&`, pipes and `$( )`) at L2 and L3, unless its first argument is `plugin`, `--version`/`-v`, `--help`/`-h`, or `agents` with `--json` (or a subcommand's own `--help`). Anything else, and anything new, is refused with "dispatch a subagent with the Agent tool instead". L0, L1 and no level are not affected. | `hooks/shell_guard.py`, `README.md` |
 
+## 0.14.45
+
+A goal's independent chunks are built in parallel: 3 to 6 builder lanes, one PR per chunk, never stacked, fed from a ranked queue.
+
+| Change | Where |
+| --- | --- |
+| Job 3: the L2 puts the lanes rule in each L3's brief and holds it at each sweep. The L3 fans independent chunks out to sonnet builder subagents, 3 to 6 at once while chunks wait, never above `max_parallel` (default 5), within the heavy-check lock and memory. Each lane has its own worktree and PR off main; one chunk is one PR, at most 4 h; independent chunks are never stacked. | `skills/orchestrate/SKILL.md` |
+| Job 10: a ranked queue of PR-sized chunks a day ahead, from the goals, the issue tracker (reading only), review follow-ups and flaky tests. The top chunk goes to an L3 with an idle lane at each sweep. | `skills/orchestrate/SKILL.md` |
+| The L1 checks that each L2 keeps that queue and that no lane is idle while it holds a ready chunk. | `skills/supervise/SKILL.md` |
+
+### Upgrading from 0.14.44
+
+Nothing to change. To run 6 lanes, set `max_parallel` to 6 in `.claude/loopkit.json` (the default is 5); a goal already running keeps the number it was created with.
+
 ## 0.14.44
 
 A flake quarantine: a flaky test is listed the day it is found, with an owner, an issue and a last day, and skipped in the open until then.
