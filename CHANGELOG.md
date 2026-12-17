@@ -11,9 +11,10 @@ A PR body can name its CI run as the full suite, and `pr-body.py` writes a PR bo
 | A `{{FILL: ...}}` blank left in a body fails; a fenced block may use more than three backticks (an unclosed longer fence no longer matches as three). | `skills/write-goal/scripts/check-pr.py` |
 | New `pr-body.py`: prints the PR body (or writes `--out`) with each check's output in a fence, the suite line from the green run of the head, `{{FILL: ...}}` blanks for the rest, refusing a failed command, a credential-shaped line, and an uncommitted tree; output given with `--check` is marked as the builder's own. | `skills/write-goal/scripts/pr-body.py` |
 
-### Upgrading from 0.14.48
+### Upgrading from 0.14.50
 
 `check-pr.yml` now needs `actions: read` in its `permissions` block to read the suite run; a repo that copied the workflow adds that line (without it a body naming its suite run fails as unreadable, never passes).
+
 ## 0.14.50
 
 The privacy check's own speed test measures CPU time, not wall time, so it no longer fails on a busy CI runner.
