@@ -2,6 +2,26 @@
 
 Tracking: https://claude.ai/artifact/BBVuFsrT3Lc7uUTmbotEu3 (slug 5272a299-b6d3-4866-82e2-b4c78bf12bb6)
 
+**Now (2026-12-17 07:00 UTC):** two releases shipped since 0.14.7, both with their signals read as Success; three pieces are in flight.
+
+Shipped:
+- **loopkit 0.14.9, the CI privacy gate:** PR #67, merge `67307accf6ede28018b55341844d927d94eaa8b2`, tag `v0.14.9` Latest.
+  - **Review:** round 1 found 5 bypasses, all fixed test first; round 2 was clean. 16 of 16 mutants killed.
+  - **Signal:** the merged checker refuses a crafted home-path diff. #68's privacy job ran main's checker (`BASE: 67307ac…`, output `ok`), not the bootstrap skip.
+  - The manual pre-push grep is retired for loopkit; CI catches it.
+- **loopkit 0.14.10, levels P1 (Level and Parent):** PR #68, merge `55a72c39c14ddeb2dec9227529b3d8658bd6547f`, tag `v0.14.10` Latest.
+  - **Signal:** from the tag, `new-goal.py` refuses a goal with no `--parent`; a real Kit 0.14.4 goal prints what it printed before; the suite is ok.
+- kit-levels-mod took 0.14.8 (#65, the duplicate-skill guard). Its #66 (the heavy guard) takes 0.14.11 and #59 the number after.
+
+In flight:
+- **Gate hashing (`kit/privacy-hash`):** the gate's pattern file named the words it guards. It now holds SHA-256 hashes with labels.
+  - **Review:** found that words glued to other letters slipped through; fixed at `fb42a91` and re-reviewed clean.
+  - **Now:** a 10-minute job limit and a merge of main are going in, then the bump.
+- **Example ids (`kit/example-ids`, `f252286`):** neutral `ABC-123` ids in the kit; in review; the body is drafted.
+- **P2 (`kit/levels-2`):** merges main next, then its skill lines, a review and the bump.
+
+ETAs (EST): gate ~03:00, ids ~03:20, P2 ~04:30, P3 ~06:00, then pages.
+
 **Shipped (2026-12-17 04:13 UTC): loopkit 0.14.7**, the levels skills (P4a, trimmed to what main has): PR #63, merge `baf9289058b3bd937bf0e3e18bc7dd3ed97e504f`, main and `release/0.14` both at it, tag `v0.14.7` Latest, signal Success (both skills and the level table on both branches; main CI green). P1 is in its review fixes, plus the gitleaks text; P2 is built, stacked on P1 (`d6c887a`), and its review will check that `blocker` refuses a number (the design allows one). The removed skill lines for P1 to P3 are in the scratchpad (`levels-skill-lines.md`).
 
 **Then (2026-12-17 03:45 UTC): levels, then pages, on the 0.14 line (GO, the owner: "there is no usage freeze - keep going").** Numbers: whichever piece is ready first takes the next version; the bump is the last edit; each merged piece is a release (tag, Latest, `release/0.14` fast-forwarded, signal), told to `kit-levels-mod`.
