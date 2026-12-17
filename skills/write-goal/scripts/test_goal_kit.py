@@ -170,7 +170,9 @@ def risk_pr_test() -> None:
 
         def chk(risk: str | None, text: str = base, cfg: dict | None = None, where: str = repo) -> str:
             if where == repo:
-                put(".claude/loopkit.json", json.dumps({"assurance": ["tests", "mutation"], **(cfg or {})}))
+                # not_code "" matches every path: the older R0 checks below are not about which files R0 may touch; None leaves config.py's default
+                conf = {"assurance": ["tests", "mutation"], "not_code": [""], **(cfg or {})}
+                put(".claude/loopkit.json", json.dumps({k: v for k, v in conf.items() if v is not None}))
             body = text if risk is None else f"{risk}\n\n{text}"
             with open(f"{where}/body.md", "w") as f:
                 f.write(body)
@@ -195,6 +197,23 @@ def risk_pr_test() -> None:
         assert "R0 changes 51 lines" in chk("Risk: R0 because a typo", quick)
         at(big_txt="".join(f"x{i}\n" for i in range(30)) + "".join(f"{i}\n" for i in range(30, 100)))
         assert "R0 changes 60 lines" in chk("Risk: R0 because a typo", quick)
+        # R0 is text and docs only: a changed file outside `not_code` (or the plans dir) is refused
+        r0 = "Risk: R0 because docs"
+        md = {"not_code": ["\\.md$"]}
+        dflt = {"not_code": None}  # config.py's own default, no list written
+        at(extra={"README.md": "docs\n"})
+        assert chk(r0, quick, md).strip() == "ok" and chk(r0, quick, dflt).strip() == "ok"
+        at(ops_sh=sh.replace("echo a", "echo A"))
+        out = chk(r0, quick, md)
+        assert "R0 is text and docs only (files matched by not_code): src/ops.sh is not; claim R1 or R2" in out, out
+        at(a_py=py.replace("x = 1", "x = 2"), extra={"ops.sh": sh.replace("echo a", "echo A")})
+        out = chk(r0, quick, md)
+        assert "src/a.py is not; claim R1 or R2 and 1 more" in out, out
+        at(extra={"x.json": "{}\n"})
+        assert "src/x.json is not" in chk(r0, quick, md) and "src/x.json is not" in chk(r0, quick, dflt)
+        assert chk(r0, quick, {"not_code": ["\\.md$", "\\.json$"]}).strip() == "ok"
+        assert chk(r0, quick, {"not_code": ["\\.md$"], "plans_dir": "src"}).strip() == "ok"  # under plans_dir
+        assert chk("Risk: R1 because x", base, md).strip() == "ok"  # only R0 is held to it
         assert chk("Risk: R1 because many numbers", quick.replace("Simplify: nothing to cut", "Simplify: x\n- Self-review, by a fresh opus context: x\n- Security review: x\n- Constitution: x")).strip() == "ok"
         # risk_r2 globs: R0 and R1 are refused naming the file and the glob; R2 passes
         at(ops_sh=sh.replace("echo a", "echo A"))
