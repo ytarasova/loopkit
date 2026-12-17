@@ -16,7 +16,8 @@ Reads the hook JSON on stdin. Refuses (exit 0 + a deny JSON on stdout) when
       the destination or link, or a folder that is a plans folder or already holds that name; a new master is allowed, and
       so is copying or linking FROM one); `git checkout [rev] -- path`, `git checkout <existing path>` or `git restore path`
       where the path is a master or a folder holding one (one level, plus the plans folders: docs/plans,
-      docs/superpowers/plans, plans_dir of .claude/loopkit.json); and `git switch`, `git checkout <branch>` or
+      docs/superpowers/plans; any other pathspec magic, and what it does not read (`$`, a glob, an unknown option) on a
+      master or a plans folder, is refused); and `git switch`, `git checkout <branch>` or
       `git checkout -b` when the repo is on a `state/*` branch (a goal's state worktree).
 A heredoc fed to bash, sh or zsh is read as commands: the refusals apply to its body. A command wrapped in `heavy <who>`
 or `loopkit heavy <who>` is read as the command it wraps.
@@ -30,14 +31,13 @@ import sys
 sys.dont_write_bytecode = True  # before the imports below: a hook writes no file, not even a .pyc
 
 import fnmatch  # noqa: E402
-import glob  # noqa: E402
 import json  # noqa: E402
 import os  # noqa: E402
 import re  # noqa: E402
 import subprocess  # noqa: E402
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from heavy_guard import (MAX_DEPTH, SHELL_WORD, SHELLS, base, c_string, close, extract, heredocs, last_command,  # noqa: E402
+from heavy_guard import (MASK, MAX_DEPTH, QMASK, SHELL_WORD, SHELLS, base, c_string, close, extract, heredocs, last_command,  # noqa: E402
                          nested, prep, quiet, reads_stdin, ssh_command, stream, unquoted, walk)
 from level import level  # noqa: E402
 
@@ -69,7 +69,7 @@ GIT_TAIL = (" (a git checkout or restore of a path that is, or holds, a *-master
 STATE_TAIL = " (this repo is on a state/ branch: switching it away loses the goal's live plan)"
 MASTER_CMDS = {"cp", "mv", "rm", "chmod", "chown", "ln", "install", "rsync", "truncate"}
 PUTS = {"cp", "install", "rsync", "ln"}  # only an existing master as the destination (the link) counts
-PLANS = ("docs/plans", "docs/superpowers/plans")  # plus plans_dir of .claude/loopkit.json
+PLANS = ("docs/plans", "docs/superpowers/plans")  # the plans folders; no config is read
 STATE_CHECK = True  # the replay sets it False: no git call per historical command
 GIT_VALUE = ("-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env")  # git's own options that take a value
 DEVICE = r"/dev/(?:null|stderr|stdout|tty|fd/\d+)"  # not files
@@ -226,13 +226,6 @@ def absolute(cwd, p):
     return os.path.normpath(os.path.join(cwd, os.path.expanduser(p)))
 
 
-def masterish(p, cwd):
-    """Whether the word p is a master plan file, or a glob that matches one."""
-    if is_master(p):
-        return True
-    return re.search(r"[*?\[]", p) is not None and any(is_master(m) for m in glob.glob(absolute(cwd, p))[:200])
-
-
 def names(folder):
     try:
         return os.listdir(folder)[:5000]
@@ -240,43 +233,35 @@ def names(folder):
         return []
 
 
-def plans_of(top):
-    """The plans folders of the repo at top: docs/plans, docs/superpowers/plans, and plans_dir of .claude/loopkit.json (read-only)."""
-    out = [os.path.join(top, p) for p in PLANS]
-    try:
-        with open(os.path.join(top, ".claude", "loopkit.json"), encoding="utf-8") as f:
-            p = json.load(f).get("plans_dir")
-        if isinstance(p, str) and p.strip("/ ."):
-            out.append(absolute(top, p))
-    except (OSError, ValueError, AttributeError):
-        pass
-    return out
+def is_plans(d):
+    """Whether the folder d (absolute) is a plans folder: docs/plans or docs/superpowers/plans (no config is read)."""
+    return d.endswith(tuple("/" + p for p in PLANS))
 
 
-def is_plans(d, cwd):
-    """Whether the folder d (absolute) is a plans folder, by the repo at cwd or by its own name."""
-    return d in plans_of(cwd) or d.endswith(tuple("/" + p for p in PLANS))
+def unread(words, cwd):
+    """Whether the words hold what the guard does not read (`$`, a backtick, a glob character, an option but a plain
+    short one without t) AND touch a master or a plans folder: such a command is refused, as it cannot be judged."""
+    odd = any(re.search(r"[$`*?\[" + MASK + QMASK + "]", w) or w.startswith("-") and w != "-" and not re.fullmatch(r"-[a-su-zA-SU-Z]+", w)
+              for w in words)
+    return odd and (is_plans(cwd) or any("-master.md" in w or any(p in w for p in PLANS) or is_plans(absolute(cwd, w))
+                                         or is_plans(os.path.dirname(absolute(cwd, w))) for w in words))
 
 
 def masters_in(p, cwd):
-    """The masters (absolute paths) the git path p covers: p itself, the masters a glob matches, or the ones in a folder:
-    1 level deep in the folder, plus the plans folders that are inside it."""
+    """The masters (absolute paths) the git path p covers: p itself, or the ones in a folder: 1 level deep in the folder,
+    plus the plans folders that are inside it."""
     d = absolute(cwd, p)
     if is_master(p):
         return [d]
-    if re.search(r"[*?\[]", p):
-        found = [m for m in glob.glob(d)[:200] if is_master(m)]
-        if found:
-            return found
     if not os.path.isdir(d):
         return []
-    inside = [x for r in (d, cwd) for x in plans_of(r) if x.startswith(d.rstrip("/") + "/")]
+    inside = [x for x in (os.path.join(r, q) for r in (d, cwd) for q in PLANS) if x.startswith(d.rstrip("/") + "/")]
     return [os.path.join(x, n) for x in [d] + inside for n in names(x) if is_master(n)]
 
 
 def exclude_of(p):
-    """The pattern of an exclude pathspec (`:!pat`, `:^pat`, `:(exclude)pat`, `:(top,exclude)pat`), else None."""
-    m = re.fullmatch(r":(?:[!^]|\([^)]*\bexclude\b[^)]*\))(.*)", p, re.S)
+    """The pattern of an exclude pathspec, only these forms: `:!pat`, `:^pat`, `:(exclude)pat`, `:(top,exclude)pat`."""
+    m = re.fullmatch(r":(?:[!^]|\((?:top,)?exclude\))(.*)", p, re.S)
     return m.group(1) if m else None
 
 
@@ -292,57 +277,46 @@ def covers(paths, cwd):
     return False
 
 
-def positionals(args, value=()):
-    """(the words that are not options, the value of -t / --target-directory); an option in value takes the next word."""
-    pos, tdir, i, opts = [], None, 0, True
-    while i < len(args):
-        a = args[i]
+def positionals(args):
+    """The words that are not options (those before a `--`)."""
+    pos, opts = [], True
+    for a in args:
         if opts and a == "--":
             opts = False
-        elif opts and a in ("-t", "--target-directory") and i + 1 < len(args):
-            tdir, i = args[i + 1], i + 1
-        elif opts and a.startswith("--target-directory="):
-            tdir = a.split("=", 1)[1]
-        elif opts and a in value:
-            i += 1
         elif not (opts and a.startswith("-") and len(a) > 1):
             pos.append(a)
-        i += 1
-    return pos, tdir
+    return pos
 
 
 def old_master(p, cwd):
-    """Whether p is a master that exists now (or a glob, which matches only what exists): overwriting it changes a goal."""
-    return masterish(p, cwd) and (os.path.lexists(absolute(cwd, p)) or re.search(r"[*?\[]", p) is not None)
+    """Whether p is a master that exists now: overwriting it changes a goal."""
+    return is_master(p) and os.path.lexists(absolute(cwd, p))
 
 
 def file_master(b, args, cwd):
-    """Whether `b args` (cp, mv, rm, ...) changes a master. rm, chmod, chown, truncate: any argument. mv: a master as a
-    source, or an existing master as the destination. cp, install, rsync, ln: only the destination (the link, for ln):
-    an existing master, or a folder that is a plans folder or already holds a file named like a master being put in."""
-    pos, tdir = positionals(args)
+    """Whether `b args` (cp, mv, rm, ...) changes a master. What it does not read, touching a master or a plans folder, is
+    refused (unread). rm, chmod, chown, truncate: any argument. mv: a master as a source, or an existing master as the
+    destination. cp, install, rsync, ln: only the destination (the link, for ln): an existing master, or a folder that is
+    a plans folder or already holds a file named like a master being put in."""
+    if unread(args, cwd):
+        return True
+    pos = positionals(args)
     if b == "mv":
-        srcs, dest = (pos, tdir) if tdir else (pos[:-1], pos[-1] if pos else None)
-        return any(masterish(s, cwd) for s in srcs) or dest is not None and old_master(dest, cwd)
+        return any(map(is_master, pos[:-1])) or bool(pos) and old_master(pos[-1], cwd)
     if b not in PUTS:
-        return any(masterish(a, cwd) for a in pos + ([tdir] if tdir else []))
-    if tdir:
-        dest, srcs = tdir, pos
-    elif len(pos) == 1 and b == "ln":
-        dest, srcs = ".", pos
-    elif pos:
-        dest, srcs = pos[-1], pos[:-1]
-    else:
+        return any(map(is_master, pos))
+    if len(pos) == 1 and b == "ln":
+        pos = pos + ["."]
+    if len(pos) < 2:
         return False
-    d = absolute(cwd, dest)
+    d, masters = absolute(cwd, pos[-1]), [s for s in pos[:-1] if is_master(s)]
     if os.path.isdir(d):
-        masters = [s for s in srcs if masterish(s, cwd)]
-        return bool(masters) and (is_plans(d, cwd) or any(os.path.lexists(os.path.join(d, base(s.rstrip("/")))) for s in masters))
-    return old_master(dest, cwd)
+        return bool(masters) and (is_plans(d) or any(os.path.lexists(os.path.join(d, base(s.rstrip("/")))) for s in masters))
+    return old_master(pos[-1], cwd)
 
 
 def is_path(a, cwd):
-    return os.path.exists(absolute(cwd, a)) or masterish(a, cwd)
+    return a.startswith(":") or os.path.exists(absolute(cwd, a)) or is_master(a)
 
 
 def git_master(w, cwd):
@@ -360,10 +334,11 @@ def git_master(w, cwd):
     elif sub == "checkout" and named and not any(a.startswith(("-b", "-B")) for a in args) and is_path(named[0], cwd):
         paths = named  # `git checkout <existing path>` restores it: it is not a branch switch
     elif sub == "restore":
-        paths = positionals(args, ("-s", "--source", "--pathspec-from-file"))[0]
+        paths = positionals(args)  # (`--source main`: main is read as a path, which is harmless)
     else:
         return None, (cwd if sub == "switch" or sub == "checkout" and args else None)
-    return (GIT_TAIL if covers(paths, cwd) else None), None
+    magic = any(p.startswith(":") and exclude_of(p) is None for p in paths)  # any other pathspec magic: not read, refused
+    return (GIT_TAIL if magic or unread([p for p in paths if exclude_of(p) is None], cwd) or covers(paths, cwd) else None), None
 
 
 def master(found):

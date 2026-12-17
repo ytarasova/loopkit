@@ -697,7 +697,7 @@ class MasterGuard(unittest.TestCase):
     def test_cp_only_the_destination_counts(self):
         M = "docs/plans/2026-01-01-x-master.md"
         for c in (f"cp {M} /tmp/y-copy", f"cat {M}", "rsync a-master.md /tmp/y-copy", "install a-master.md /tmp/y-copy",
-                  "cp README.md docs/other.md", "mv README.md src/b.md", "rm docs/plans/*.txt", "chmod 644 README.md",
+                  "cp README.md docs/other.md", "mv README.md src/b.md", "rm docs/plans/notes.txt", "chmod 644 README.md",
                   "ls -l a-master.md", "grep x a-master.md", f"cp {M} /tmp/", f"cp {M} docs", f"cp {M} src"):
             self.ok(c)
         self.no(f"cp README.md {M}")
@@ -710,9 +710,8 @@ class MasterGuard(unittest.TestCase):
         self.ok(f"ln -sf ../{M} src/alias.md")
         self.ok(f"ln -s {M}")  # one argument: a link named like it, in the cwd, where none exists
         self.no(f"ln -sf /tmp/z {M}")  # the link replaces a master
-        self.no("ln -s -t docs/plans /tmp/z-master.md")  # -t: into a plans folder
-        self.ok("ln -s -t src /tmp/z-master.md")
-        self.ok(f"ln -s {M} -t src")
+        self.no("ln -s -t docs/plans /tmp/z-master.md")  # -t is an option the guard does not read: closed
+        self.no("ln -s -t src /tmp/z-master.md")
 
     def folder(self, *files, config=None):
         d = tempfile.mkdtemp(dir=self.repo)
@@ -730,20 +729,34 @@ class MasterGuard(unittest.TestCase):
     def test_plans_folders(self):
         sp = self.folder("docs/superpowers/plans/m-master.md", "src/a.py")
         plain = self.folder("docs/plans/m-master.md", "src/a.py")
-        cfg = self.folder("notes/goals/m-master.md", "src/a.py", config='{"plans_dir": "./notes/goals/"}')
-        nocfg = self.folder("notes/goals/m-master.md", "src/a.py")
-        bad = self.folder("notes/goals/m-master.md", config="{not json")
-        for d in (sp, plain, cfg):
+        other = self.folder("notes/goals/m-master.md", "src/a.py", config='{"plans_dir": "./notes/goals/"}')
+        for d in (sp, plain):
             self.no("git restore .", cwd=d)
             self.ok("git restore src", cwd=d)
         self.no("git restore docs", cwd=sp)
-        self.no("git restore notes", cwd=cfg)
-        self.no("cp /tmp/n-master.md notes/goals", cwd=cfg)  # into the configured plans folder
         self.no("cp /tmp/n-master.md docs/superpowers/plans", cwd=sp)
         self.no("cd docs/superpowers/plans && cp /tmp/n-master.md .", cwd=sp)
-        for d in (nocfg, bad):  # no config: notes/goals is no plans folder, and 2 levels down is not read
-            self.ok("git restore .", cwd=d)
-            self.ok("cp /tmp/n-master.md notes/goals", cwd=d)
+        self.ok("git restore .", cwd=other)  # only the two fixed folders are plans folders: no plans_dir read
+        self.ok("cp /tmp/n-master.md notes/goals", cwd=other)
+
+    def test_what_is_not_plainly_read_fails_closed(self):
+        M = "docs/plans/2026-01-01-x-master.md"
+        for c in ("git restore ':(glob)docs/**'", "git checkout -- ':(top)docs'", "git restore ':/docs'", "git restore ':(attr:x)'",
+                  "git restore ':(literal)docs'", "git restore ':(icase,exclude)*-master.md'", "git checkout . ':(glob)src/*'",
+                  "git restore ':(exclude,glob)*-master.md'", "git checkout ':(glob)docs/**'", "git restore ':docs'"):
+            self.no(c, cwd=self.folder("src/a.py"))  # unknown pathspec magic: refused even where no master is in sight
+        for c in ("rm docs/plans/$F", "rm docs/plans/`ls`", "rm docs/plans/*.txt", "cp /tmp/x docs/plans/$F",
+                  "cp --target-directory=docs/plans /tmp/z", "cp -t docs/plans /tmp/z", "mv -t docs/plans /tmp/z",
+                  "cp --no-clobber /tmp/z docs/plans/q.txt", "chmod u+w -- --x docs/plans/q.txt", "cd docs/plans && rm $F",
+                  "cd docs/plans && rm *", "cd docs && rm plans/$F", "rm $F-master.md", "install /tmp/z $D/x-master.md",
+                  "git restore docs/plans/$F", "git restore docs/plans/q?.txt", "rsync -a /tmp/z docs/plans/ --delete"):
+            self.no(c)
+        for c in ("rm $F", "rm src/$F", "cp --no-clobber a b", "rm src/*.py", "cp -t src /tmp/z", "git restore src/$F",
+                  "git restore src/*.py", "git checkout -- src/*", "ls docs/plans/$F", "cat docs/plans/*-master.md"):
+            self.ok(c)
+        for lv in ("L0", "L1"):
+            self.ok("git restore ':(glob)docs/**'", lv)
+            self.ok("rm docs/plans/$F", lv)
 
     def test_cp_into_a_folder(self):
         M = "docs/plans/2026-01-01-x-master.md"
@@ -758,7 +771,7 @@ class MasterGuard(unittest.TestCase):
     def test_overwrite_not_create(self):
         for c in ("cp README.md docs/plans/new-master.md", "mv README.md docs/plans/new-master.md",
                   "install README.md docs/plans/new-master.md", "rsync README.md docs/plans/new-master.md",
-                  "ln -s README.md docs/plans/new-master.md", "cp -t docs/plans/new-master.md README.md"):
+                  "ln -s README.md docs/plans/new-master.md"):
             self.ok(c)
         M = "docs/plans/2026-01-01-x-master.md"
         for c in (f"cp README.md {M}", f"mv README.md {M}", f"install README.md {M}", f"rsync README.md {M}",
