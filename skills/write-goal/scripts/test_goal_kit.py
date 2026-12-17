@@ -934,7 +934,7 @@ def risk_test() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         repo, texts, check, tick = goal_fixture(tmp)
         m = texts["master"]
-        step = "Estimate: 1h. Risk: R1 because filled. Lands: main."
+        step = "Estimate: 1h. Risk: R1 because filled. PR: own. Lands: main."
         assert step in m, m
         kit = lambda v, risk: re.sub(r"Kit: [\d.]+\.", f"Kit: {v}.", m.replace(step, f"Estimate: 1h.{risk} Lands: main.", 1), count=1)
         assert '"Plan 1:' in check(master=kit(gated, "")) and "step 1 has no risk" in check(master=kit(gated, ""))
@@ -961,10 +961,10 @@ def step_landing_test() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         repo, texts, check, tick = goal_fixture(tmp)
         m = texts["master"]
-        assert " Lands: main. PR: own." in m, "the template step carries its landing order"
+        assert " PR: own. Lands: main." in m, "the template step carries its landing order"
         two = lambda v, a="", b="", c="": re.sub(r"Kit: [\d.]+\.", f"Kit: {v}.", m.replace(
-            " Lands: main. PR: own.", f" Lands: main.{a}\n2. second Model: sonnet. Estimate: 1h. Risk: R1 because x. Lands: main.{b}\n"
-            f"3. third Model: sonnet. Estimate: 1h. Risk: R1 because x. Lands: main.{c}", 1), count=1)
+            " PR: own. Lands: main.", f"{a} Lands: main.\n2. second Model: sonnet. Estimate: 1h. Risk: R1 because x.{b} Lands: main.\n"
+            f"3. third Model: sonnet. Estimate: 1h. Risk: R1 because x.{c} Lands: main.", 1), count=1)
         ok = " PR: own."
         out = check(master=two(gated, "", ok, ok))
         assert 'Plan 1 step 1" has no landing order: add "PR: own"' in out and "Plan 1 step 2\" has no landing" not in out, out
