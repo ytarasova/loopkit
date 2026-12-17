@@ -2129,8 +2129,8 @@ def push_state_test() -> None:
         repo, texts, check, tick = goal_fixture(tmp)
         check()  # writes the filled goal files
         stamp = lambda: run("progress.py", "t", "2026-01-01", "now", "x", cwd=repo)
-        pushed = "then commit and push your state branch; rebuild the page locally with page.py t"
-        local = "then commit (state stays local); rebuild the page locally with page.py t"
+        pushed = "then commit and push your state branch; rebuild the page locally with page.py t 2026-01-01"  # the date given is repeated
+        local = "then commit (state stays local); rebuild the page locally with page.py t 2026-01-01"
         cfg = f"{repo}/.claude/loopkit.json"
         with open(cfg) as f:
             base = json.load(f)
@@ -2142,6 +2142,10 @@ def push_state_test() -> None:
         for extra, want, other in (({}, pushed, local), ({"push_state": True}, pushed, local), ({"push_state": False}, local, pushed)):
             r = with_key(**extra)
             assert r.returncode == 0 and want in r.stdout.splitlines() and other not in r.stdout and "https://" not in r.stdout.split("check-goal:")[-1], (extra, r.stdout)
+        with open(cfg, "w") as f:
+            json.dump(base, f)
+        undated = run("progress.py", "t", "now", "x", cwd=repo)  # no date given: none is printed
+        assert undated.returncode == 0 and pushed.replace(" 2026-01-01", "") in undated.stdout.splitlines(), undated.stdout
         for bad in ("false", 0, None, ["no"]):
             r = with_key(push_state=bad)
             assert r.returncode != 0 and "push_state must be true or false" in r.stderr + r.stdout and "Traceback" not in r.stderr, (bad, r)
