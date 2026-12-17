@@ -886,7 +886,7 @@ def plan_eta_test() -> None:
         assert "ETA" not in new(progress=pp.replace(step, step.replace("[ ]", "[x]")))  # and may keep one
         m = texts["master"]
         plan = re.search(r"^## Plan 1:.*?(?=^## |\Z)", m, re.M | re.S).group(0)
-        two = new(master=kit(gated).replace(plan, plan + plan.replace("Plan 1:", "Plan 2:")), progress=done)
+        two = check(master=kit(gated).replace(plan, plan + plan.replace("Plan 1:", "Plan 2:")), progress=done)
         assert "Plan 2 is open and has no ETA" in two and "Plan 1 is open" not in two, two
         old = f"0.14.{cpr.PLAN_ETA[2] - 1}"  # the kit before: what it printed, it prints
         for text in (bare, with_line("2999-01-01 09:00 UTC"), with_line(f"2020-01-01 09:00 {zone}")):
