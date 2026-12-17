@@ -734,6 +734,15 @@ def land_stack_test() -> None:
             checked = git("rev-parse", "b" + n + "^", cwd=bare).strip()  # the pushed head's parent is the checked head
             assert unseen.returncode and f"the train merged {head('b' + n)[:9]}, not the checked {checked[:9]}" in unseen.stderr \
                 and "check it by hand" in unseen.stderr and not gone("b" + n), (mode, unseen.stderr)
+            # A rerun remembers what was checked: the merged PR is not finished until the owner has looked and cleared it.
+            record = os.path.join(w, ".git", "land-stack", "checked-" + n)
+            assert os.path.exists(record) and open(record).read().strip() == checked, (mode, "no record of the checked head")
+            again = go(n)
+            assert again.returncode and f"not the checked {checked[:9]}" in again.stderr and record in again.stderr and not gone("b" + n), (mode, again.stderr)
+            os.remove(record)  # checked by hand
+            cleared = go(n)
+            assert cleared.returncode == 0 and gone("b" + n), (mode, cleared.stdout + cleared.stderr)
+            assert not os.path.exists(record)
 
 
 def assurance_carry_test() -> None:

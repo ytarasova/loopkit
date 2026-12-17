@@ -106,6 +106,7 @@ def through_train(p: dict, label: str) -> dict:
     if wait < 0 or poll < 0:
         sys.exit("stopped: LAND_STACK_WAIT and LAND_STACK_POLL must not be negative")
     poll = max(poll, 5)
+    remember_checked(n, checked)  # a rerun after a stop has no other memory of what was checked
     if not has_label(p, label):
         sh("gh", "pr", "edit", n, "--add-label", label)
     deadline = time.monotonic() + wait
@@ -131,11 +132,34 @@ def through_train(p: dict, label: str) -> dict:
         time.sleep(min(poll, left))
 
 
-def merged_unmoved(p: dict, checked: str) -> None:
-    """After a train merge: stop unless the merged head is the checked one (no way to tell a late push from a merge-up after it)."""
+def checked_path(n) -> str:
+    """Where this tool remembers the head it checked before labelling #n: its own state, in the git dir, not a repo file."""
+    return os.path.join(sh("git", "rev-parse", "--absolute-git-dir").strip(), "land-stack", f"checked-{n}")
+
+
+def remember_checked(n: str, sha: str) -> None:
+    path = checked_path(n)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w") as f:
+        f.write(sha + "\n")
+
+
+def verify_checked(p: dict) -> None:
+    """A merged PR whose checked head was remembered goes on to finish() only if the merged head is that one (no way to tell
+    a late push from a merge-up after it). No record (merged by hand or by another tool): as before."""
+    path = checked_path(p["number"])
+    if not os.path.exists(path):
+        return
+    with open(path) as f:
+        checked = f.read().strip()
     if p["headRefOid"] != checked:
         sys.exit(f"stopped: #{p['number']}: the train merged {p['headRefOid'][:9]}, not the checked {checked[:9]}: check it by hand; "
-                 "nothing else changed")
+                 f"nothing else changed; once checked, delete {path} and rerun")
+
+
+def forget_checked(n) -> None:
+    if os.path.exists(checked_path(n)):
+        os.remove(checked_path(n))
 
 
 def merge_up_steps(nxt: dict) -> str:
@@ -308,8 +332,11 @@ def main() -> None:
         return
     same_repo()
     if leftover:
+        for d in leftover:
+            verify_checked(d)  # before any finish(): a merged head nobody checked stops the whole run
         for d in leftover:  # bottom first; finish() retargets only a PR based on the merged branch
             finish(d, above(d), home(d["baseRefName"], merged))
+            forget_checked(d["number"])
         if first:
             now = pr(str(first["number"]))
             sh("git", "fetch", "-q", "origin")
@@ -340,10 +367,10 @@ def main() -> None:
         why = (result.stderr or "queued").strip()[:200]
     if after["state"] != "MERGED":
         sys.exit(f"stopped: #{first['number']} is not merged ({why}): nothing else changed; rerun once it merges")
-    if label:
-        merged_unmoved(after, first["headRefOid"])
+    verify_checked(after)
     print(f"#{first['number']} landed" + ("" if label else f" ({method})"))
     finish(after, nxt, after["baseRefName"])
+    forget_checked(first["number"])
     if not nxt:
         print("stack landed")
     elif method == "rebase":
