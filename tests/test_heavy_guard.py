@@ -15,7 +15,8 @@ import unittest
 GUARD = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hooks", "heavy_guard.py")
 FIXTURE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "heavy-checks.txt")
 HOME = tempfile.mkdtemp()  # git reads no real config: a temp HOME, no global or system config
-GITENV = {**os.environ, "HOME": HOME, "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1"}
+GITENV = {**{k: v for k, v in os.environ.items() if not k.startswith("GIT_")}, "HOME": HOME,
+          "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1"}
 
 
 def git(*args, cwd):
@@ -152,11 +153,57 @@ class Guard(unittest.TestCase):
         self.refused("cat <<'EOF' | cat\nhi\nEOF\nmake lint")
         self.refused("cat > x.md <<'EOF' && make lint\nhi\nEOF")
 
+    def test_quoted_backticks_and_substitutions_are_data(self):
+        BT = "`"
+        for c in ("git commit -m 'fix: refuse " + BT + "gitleaks detect" + BT + " without --log-opts'",
+                  'git commit -m "fix: refuse \\' + BT + "gitleaks detect\\" + BT + ' without a branch range"',
+                  "gh pr create --body 'Do not run " + BT + "gitleaks detect" + BT + " on the full history'",
+                  "git commit -m 'run " + BT + "make lint" + BT + " first'",
+                  "gh pr comment 66 --body 'Ran " + BT + "make lint" + BT + " and " + BT + "bun test" + BT + ", green'",
+                  "echo '$(make lint)'",
+                  "echo \\" + BT + "make lint\\" + BT):
+            self.allowed(c)
+            self.allowed(c, cwd=self.kit)
+
+    def test_unescaped_substitutions_are_commands(self):
+        self.refused('out="$(make typecheck)"')
+        self.refused('echo "$(make lint)"')
+        self.refused('echo "' + "`make lint`" + '"')
+        self.refused("echo `make lint`")
+
+    def test_a_parse_error_hides_nothing(self):
+        self.refused('git commit -m "fix \\`x\\`" && make lint')
+        self.refused("echo $'it\\'s' && make lint")
+        self.refused("echo $(make pre-queue")
+        self.refused('x=$(make pre-queue "')
+        self.refused('make lint "unclosed')
+        self.refused("gitleaks detect --no-banner; echo \"unclosed", cwd=self.kit)
+        self.allowed('git commit -m "fix\ngitleaks detect --no-banner is slow"', cwd=self.kit)
+        self.allowed("echo don't\ngitleaks detect --no-banner", cwd=self.kit)
+        self.allowed('echo "unclosed gitleaks detect', cwd=self.kit)
+
     def test_unparseable_fallback_reads_one_line(self):
         self.allowed("git commit -m \"it's here\"\ngit log; echo don't\nthe gitleaks scans git history")
         self.allowed("echo don't\ngitleaks\ndetect", cwd=self.kit)
-        self.refused("echo don't\ngitleaks detect --no-banner", cwd=self.kit)
         self.allowed("echo don't\ngitleaks detect --staged", cwd=self.kit)
+
+    def test_hash_inside_a_word_is_not_a_comment(self):
+        self.refused("echo a#b; make lint")
+        self.allowed("echo issue#1 make lint")
+
+    def test_options_with_values(self):
+        self.refused("timeout --signal KILL 60 make lint")
+        self.refused("timeout --kill-after 5 60 make lint")
+        self.refused("exec -a x make lint")
+
+    def test_gitleaks_help_and_version(self):
+        self.allowed("gitleaks detect --help", cwd=self.kit)
+        self.allowed("gitleaks help detect", cwd=self.kit)
+        self.allowed("gitleaks version", cwd=self.kit)
+
+    def test_empty_heavy_lock_means_the_default(self):
+        self.allowed("make lint", env={"HEAVY_LOCK": "", "HOME": HOME})
+        self.refused("gitleaks detect", cwd=self.kit, env={"HEAVY_LOCK": "", "HOME": HOME})
 
     def test_command_v_is_a_lookup(self):
         self.allowed("command -v tsc")
@@ -215,9 +262,9 @@ class Guard(unittest.TestCase):
         self.allowed("gitleaks protect --staged", cwd=self.kit)
         self.allowed("gitleaks detect --no-git", cwd=self.kit)
 
-    def test_unparseable_fails_open_but_gitleaks_still_refused(self):
-        self.allowed('echo "unclosed make lint')
-        self.refused('echo "x; gitleaks detect --no-banner', cwd=self.kit)
+    def test_git_env_does_not_redirect_the_repo_lookup(self):
+        env = {"GIT_DIR": os.path.join(self.kit, ".git"), "GIT_WORK_TREE": self.kit}
+        self.refused("make pre-queue", env=env)
 
     # files and input
     def test_missing_checks_file(self):

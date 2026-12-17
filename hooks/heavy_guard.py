@@ -6,6 +6,7 @@ Reads the hook JSON on stdin. Refuses (exit 0 + a deny JSON on stdout) when
   (b) it is a full-history `gitleaks detect` / `gitleaks git` (no --log-opts, --staged, --pre-commit or --no-git).
 Anything else, and any internal error, is allowed (exit 0, no output). Never writes a file. It keys on nothing about the
 session: no LOOPKIT_LEVEL, LOOPKIT_SESSION or LOOPKIT_PARENT, no agent_id; every session and subagent is judged alike.
+Text in quotes, in a comment or in a heredoc body is data; `$( )` and backticks outside single quotes are commands.
 """
 
 import json
@@ -21,13 +22,11 @@ SHELLS = {"bash", "sh", "zsh"}
 BUN = {"test", "x", "run", "build", "install", "add", "remove", "pm", "link", "create", "init", "upgrade", "exec",
        "repl", "update", "outdated", "publish", "patch", "why", "audit", "info"}  # `bun <anything else>` runs a script
 HEREDOC = re.compile(r"<<(?!<)-?\s*['\"]?(\w+)['\"]?")
-# the unparseable-text fallback: one line, gitleaks in command position
-HISTORY = re.compile(r"(?m)(?:^|[;&|(])[ \t]*(?:\w+=\S*[ \t]+)*(?:\S*/)?gitleaks[ \t]+(?:-\S+[ \t]+)*(?:detect|git)\b")
-NOT_HISTORY = ("--log-opts", "--staged", "--pre-commit", "--no-git")
+NOT_HISTORY = ("--log-opts", "--staged", "--pre-commit", "--no-git", "--help", "-h", "help", "version")
 
 
 def prep(cmd):
-    """cmd with line continuations joined, heredoc bodies cut (when their terminator is there) and `x` read as $(x)."""
+    """cmd with line continuations joined and heredoc bodies cut (when their terminator is there)."""
     lines, out, i = cmd.replace("\\\n", " ").split("\n"), [], 0
     while i < len(lines):
         out.append(lines[i])
@@ -36,14 +35,104 @@ def prep(cmd):
             end = next((j for j in range(i + 1, len(lines)) if lines[j].strip() == m.group(1)), None)
             i = i if end is None else end
         i += 1
-    return re.sub(r"`([^`]*)`", r"$(\1)", "\n".join(out))
+    return "\n".join(out)
 
 
-def entries(cmd):
-    """cmd as a list of simple commands (word lists), with "(" and ")" between them; raises ValueError when it does
+def close(text, i):
+    """The index of the `)` that closes a `$(` whose body starts at i (the end of text when there is none)."""
+    depth, q = 1, None
+    while i < len(text):
+        c = text[i]
+        if q == "'":
+            q = None if c == "'" else q
+        elif c == "\\":
+            i += 1
+        elif q == '"':
+            q = None if c == '"' else q
+        elif c in "'\"":
+            q = c
+        elif c == "(":
+            depth += 1
+        elif c == ")":
+            depth -= 1
+            if depth == 0:
+                return i
+        i += 1
+    return len(text)
+
+
+def extract(text):
+    """(text with comments cut and every `$( )`, backtick and `$'..'` span masked as X, the bodies of the `$( )` and
+    backticks). One pass over the raw text, tracking quotes and backslashes: nothing inside single quotes, or after a
+    backslash, is a substitution; a `#` starts a comment only at the start of a word."""
+    out, bodies, i, n, q = [], [], 0, len(text), None
+    while i < n:
+        c = text[i]
+        if q == "'":
+            q = None if c == "'" else q
+        elif c == "\\":
+            out.append(text[i:i + 2])
+            i += 2
+            continue
+        elif c == '"':
+            q = None if q == '"' else '"'
+        elif q is None and c == "'":
+            q = "'"
+        elif q is None and c == "#" and (i == 0 or text[i - 1] in " \t\n;&|()"):
+            while i < n and text[i] != "\n":
+                i += 1
+            continue
+        elif c == "$" and q is None and text[i + 1:i + 2] == "'":
+            j = i + 2
+            while j < n and text[j] != "'":
+                j += 2 if text[j] == "\\" else 1
+            out.append("X")
+            i = j + 1
+            continue
+        elif c == "$" and text[i + 1:i + 2] == "(":
+            j = close(text, i + 2)
+            bodies.append(text[i + 2:j])
+            out.append("X")
+            i = j + 1
+            continue
+        elif c == "`":
+            j = i + 1
+            while j < n and text[j] != "`":
+                j += 2 if text[j] == "\\" else 1
+            bodies.append(re.sub(r"\\([`\\$])", r"\1", text[i + 1:j]))
+            out.append("X")
+            i = j + 1
+            continue
+        out.append(c)
+        i += 1
+    return "".join(out), bodies
+
+
+def unquoted(text):
+    """text without what is inside quotes (an unclosed quote runs to the end)."""
+    out, q, i = [], None, 0
+    while i < len(text):
+        c = text[i]
+        if q:
+            if c == "\\" and q == '"':
+                i += 1
+            elif c == q:
+                q = None
+        elif c == "\\":
+            i += 1
+        elif c in "'\"":
+            q = c
+        else:
+            out.append(c)
+        i += 1
+    return "".join(out)
+
+
+def entries(text):
+    """text as a list of simple commands (word lists), with "(" and ")" between them; raises ValueError when it does
     not parse. A redirection is dropped with its target and its file-descriptor digit (`2>&1`)."""
-    lex = shlex.shlex(prep(cmd).replace("\n", "\n;"), posix=True, punctuation_chars=PUNCT)  # ";" survives a comment
-    lex.whitespace, lex.whitespace_split, lex.commenters = " \t\r", True, "#"
+    lex = shlex.shlex(text, posix=True, punctuation_chars=PUNCT)
+    lex.whitespace, lex.whitespace_split, lex.commenters = " \t\r", True, ""
     out, cur, skip = [], [], False
     for tok in lex:
         if set(tok) <= set(PUNCT):
@@ -62,25 +151,17 @@ def entries(cmd):
         elif skip:
             skip = False
         else:
-            cur.append(tok.replace("\n;", "\n"))
+            cur.append(tok)
     return out + [cur] if cur else out
+
+
+def loose(text):
+    """What entries() cannot parse, read word by word: the text outside quotes, split on whitespace and ; & | ( ) `."""
+    return [p.split() for p in re.split(r"[;&|()`\n]", unquoted(text)) if p.split()]
 
 
 def base(w):
     return w.rsplit("/", 1)[-1]
-
-
-def subs(word):
-    """The text inside each $( ) of a word."""
-    out, i = [], word.find("$(")
-    while i != -1:
-        depth, j = 1, i + 2
-        while j < len(word) and depth:
-            depth += (word[j] == "(") - (word[j] == ")")
-            j += 1
-        out.append(word[i + 2:j - 1] if depth == 0 else word[i + 2:])
-        i = word.find("$(", j)
-    return out
 
 
 def strip(w):
@@ -108,14 +189,14 @@ def strip(w):
         elif h in ("timeout", "gtimeout"):
             i = 1
             while i < len(w) and w[i].startswith("-"):
-                i += 2 if w[i] in ("-k", "-s") else 1
+                i += 2 if w[i] in ("-k", "-s", "--signal", "--kill-after") else 1
             w = w[i + 1:]
         elif h == "mise" and w[1:2] in (["exec"], ["x"]) and "--" in w:
             w = w[w.index("--") + 1:]
         elif h in ("time", "command", "exec", "nohup"):
             i = 1
             while i < len(w) and w[i].startswith("-"):
-                i += 1
+                i += 2 if h == "exec" and w[i] == "-a" else 1
             if h == "command" and {"-v", "-V"} & set(w[1:i]):
                 return None
             w = w[i:]
@@ -124,20 +205,35 @@ def strip(w):
     return w
 
 
+def quiet(cmd, cwd):
+    """The commands of cmd (walk), or none when a word in it (an `env -S` string) does not parse."""
+    try:
+        return list(walk(cmd, cwd))
+    except ValueError:
+        return []
+
+
 def walk(cmd, cwd):
-    """Yield (words, folder) for every effective simple command in cmd; recurse into `sh -c '...'` and $( )."""
+    """Yield (words, folder) for every effective simple command in cmd; recurse into `sh -c '...'` and `$( )`."""
+    text, bodies = extract(prep(cmd))
+    for b in bodies:
+        yield from quiet(b, cwd)
+    try:
+        cmds = entries(text)
+    except ValueError:  # does not parse (an unclosed quote): read what is outside quotes word by word
+        cmds = loose(text)
     stack = []
-    for w in entries(cmd):
+    for w in cmds:
         if w == "(":
             stack.append(cwd)
             continue
         if w == ")":
             cwd = stack.pop() if stack else cwd
             continue
-        for word in w:
-            for inner in subs(word):
-                yield from walk(inner, cwd)
-        w = strip(w)
+        try:
+            w = strip(w)
+        except ValueError:
+            continue
         if not w:
             continue
         if w[0] == "cd":
@@ -151,7 +247,7 @@ def walk(cmd, cwd):
             while i < len(w) and w[i].startswith("-") and not re.fullmatch(r"-[a-zA-Z]*c[a-zA-Z]*", w[i]):
                 i += 2 if w[i] == "-o" else 1
             if i + 1 < len(w) and w[i].startswith("-"):
-                yield from walk(w[i + 1], cwd)
+                yield from quiet(w[i + 1], cwd)
                 continue
         yield w, cwd
 
@@ -213,6 +309,7 @@ def checks_list(path):
 
 
 _git = {}
+GIT_VARS = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR")  # would point git at another repo
 
 
 def repo_of(folder):
@@ -222,7 +319,8 @@ def repo_of(folder):
     if folder not in _git:
         try:
             r = subprocess.run(["git", "-C", folder, "rev-parse", "--path-format=absolute", "--git-common-dir",
-                                "--show-toplevel"], capture_output=True, text=True, timeout=10)
+                                "--show-toplevel"], capture_output=True, text=True, timeout=10,
+                               env={k: v for k, v in os.environ.items() if k not in GIT_VARS})
             common, top = r.stdout.splitlines()[:2]
             _git[folder] = (os.path.realpath(os.path.dirname(common)), top)
         except Exception:
@@ -232,17 +330,9 @@ def repo_of(folder):
 
 def judge(cmd, cwd):
     """The refusal reason for cmd, or None."""
-    lines = checks_list(os.path.expanduser(os.environ.get("HEAVY_LOCK", "~/.local/state/ark-heavy.lock")) + ".checks")
-    try:
-        simple = list(walk(cmd, cwd))
-    except ValueError:  # does not parse: fail open, but a full-history gitleaks is still refused
-        text = prep(cmd)
-        for m in HISTORY.finditer(text):
-            line = text[text.rfind("\n", 0, m.start()) + 1:(text.find("\n", m.end()) + 1 or len(text) + 1) - 1]
-            if not any(f in line for f in NOT_HISTORY):
-                return gitleaks_reason()
-        return None
-    for w, folder in simple:
+    default = "~/.local/state/ark-heavy.lock"
+    lines = checks_list(os.path.expanduser(os.environ.get("HEAVY_LOCK") or default) + ".checks")
+    for w, folder in walk(cmd, cwd):
         if base(w[0]) == "gitleaks" and any(x in ("detect", "git") for x in w[1:]) and not any(
                 x.split("=")[0] in NOT_HISTORY for x in w[1:]):
             return gitleaks_reason()
@@ -250,14 +340,14 @@ def judge(cmd, cwd):
             if lw and hit(w, lw) and repo_of(folder)[0] == repo:
                 who = os.path.basename(repo_of(folder)[1])
                 return (f"`{text}` is on the heavy-check list for this repo: run it as `heavy {who} {shlex.join(w)}` "
-                        f"(or `loopkit heavy {who} ...`), so one runs at a time.")
+                        f"so one runs at a time.")
     return None
 
 
 def gitleaks_reason():
     return ("a full-history gitleaks scan burns every core; scan the branch only: "
-            "`/opt/homebrew/bin/gitleaks detect --no-banner --redact --log-opts origin/main..HEAD`, "
-            "and under `heavy <who> ...` where the list names the repo.")
+            "`gitleaks detect --no-banner --redact --log-opts origin/main..HEAD` (the full path on macOS with Homebrew "
+            "is `/opt/homebrew/bin/gitleaks`), and under `heavy <who> ...` where the list names the repo.")
 
 
 def main():

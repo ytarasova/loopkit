@@ -89,9 +89,12 @@ What changed in each version, and how to upgrade: [`CHANGELOG.md`](CHANGELOG.md)
 The plugin ships one hook, the heavy guard (`hooks/hooks.json`, `hooks/heavy_guard.py`; Python 3.10+, stdlib only). Before
 every Bash command it refuses two things and says how to fix each:
 
-- **A heavy check run outside `heavy`.** The list is `<HEAVY_LOCK>.checks` (`HEAVY_LOCK` defaults to
-  `~/.local/state/ark-heavy.lock`), in the format of "Heavy checks": a `[repo <path>]` header, then one command prefix per
-  line, matched word by word. A command whose words start with a line of a repo's section, run in that repo or any of its
+- **A heavy check run outside `heavy`.** `heavy` is your own lock script (one heavy check at a time per machine) or this
+  kit's `bin/heavy`, which ships in a separate 0.14 release; `loopkit heavy` exists only on the 0.15 line. The list is the
+  file `<HEAVY_LOCK>.checks` (`HEAVY_LOCK`, when unset or empty, is `~/.local/state/ark-heavy.lock`). Its format: a
+  `[repo <path>]` header (`~` expanded; the repo's main folder, so its worktrees count too) opens a section, then one command
+  prefix per line, matched word by word, so `make test` does not catch `make test-unit`. Blank lines and `#` lines are
+  skipped; a line outside any section, or under a bad header, is ignored. A command whose words start with a line of a repo's section, run in that repo or any of its
   worktrees, is refused, also behind `FOO=1`, `env` (`-i`, `-u NAME`, `-S 'string'`), `nice`, `timeout` (`gtimeout`), `time`,
   `nohup`, `command` (`command -v` is a lookup, never a command), `exec`, `mise exec ... --`, `bash -c '...'`, or a `cd`
   earlier in the same command. The program word also counts by its basename, and behind `node`, `bunx`, `npx`, `bash`,
@@ -101,21 +104,26 @@ every Bash command it refuses two things and says how to fix each:
   arguments: `bun test $` refuses `bun test` and `bun test --bail`, not `bun test path/x.test.ts` (an option's separate
   value, `--timeout 5000`, counts as an argument, so that form is allowed). No list file: no list rules.
 - **A full-history gitleaks scan**, in every repo: `gitleaks detect` or `gitleaks git` with none of `--log-opts`,
-  `--staged`, `--pre-commit`, `--no-git`. Scan the branch: `/opt/homebrew/bin/gitleaks detect --no-banner --redact --log-opts origin/main..HEAD`.
+  `--staged`, `--pre-commit`, `--no-git`, `--help`, `help`, `version`. Scan the branch:
+  `gitleaks detect --no-banner --redact --log-opts origin/main..HEAD` (the full path on macOS with Homebrew is
+  `/opt/homebrew/bin/gitleaks`).
 
-Text is never a command: a quoted argument (`git commit -m "make lint passes"`) and a heredoc body are not checked, but a
-`$( )` or backticks inside a double-quoted word are. Not caught: `sudo` and `xargs` in front of a check, a `$VAR` as the
-program, `make -C dir lint`, `bun run --filter x typecheck`, `npx -p typescript tsc`, a trailing slash (`eslint packages/`),
-and an option with a separate value after a ` $` line (`bun test --timeout 5000`).
+Text is never a command: single-quoted text, an escaped backtick, a comment and a heredoc body are not checked
+(`git commit -m 'run `make lint` first'` passes); `$( )` and backticks outside single quotes are. A part that does not parse
+(an unclosed quote or `$(`) is read word by word, outside its quotes, so a broken `$( )` cannot hide a listed check.
 
-To get unblocked, run it as `heavy <who> <command>` (or `loopkit heavy <who> <command>`); a command whose first word is
-`heavy` is never checked. `who` is the worktree folder's name.
+Not caught: `sudo` and `xargs` in front of a check, `eval`, `source` and `.`, `builtin`, a `$VAR` as the program,
+`make -C dir lint`, `make -j8 lint` and `make VAR=1 lint`, `bun run --filter x typecheck`, `npx -p typescript tsc`, a
+trailing slash (`eslint packages/`), and an option with a separate value after a ` $` line (`bun test --timeout 5000`).
+Refused although light: `sh -n scripts/x.sh` and `tsc --version`, which start with a listed line.
+
+To get unblocked, run it as `heavy <who> <command>` (or, on the 0.15 line, `loopkit heavy <who> <command>`); a command whose
+first word is `heavy` is never checked. `who` is the worktree folder's name.
 
 The guard judges every session and subagent the same: it does not read `LOOPKIT_LEVEL`, `LOOPKIT_SESSION` or
 `LOOPKIT_PARENT`, and a subagent's call is refused like any other. It needs the loopkit plugin installed and enabled
-(`/plugin install loopkit@loopkit`); Claude Code loads `hooks/hooks.json` from an enabled plugin by itself. A command it
-cannot parse, or any error inside it, is allowed (one line on stderr), except the gitleaks rule, which also applies to
-unparseable text. Tests: `python3 -m unittest tests/test_heavy_guard.py`.
+(`/plugin install loopkit@loopkit`); Claude Code loads `hooks/hooks.json` from an enabled plugin by itself. Any error inside
+the hook allows the command (one line on stderr). Tests: `python3 -m unittest tests/test_heavy_guard.py`.
 
 ## Customizing
 
