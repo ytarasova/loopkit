@@ -55,7 +55,7 @@ command such as `/reload-plugins`, or a target that is not a Claude session, and
 dialog open. Find a session's address by matching its tmux pane id to the ListAgents row (with ade: `tmux -L ade display -t
 <name> -p '#{pane_id}'`); titles go stale, so never match on them. Look the address up again after any restart. Answer a
 message by sending to its `from` address. Issue-tracker filings and fixed-by reports go to the chief of staff with SendMessage,
-straight from the session that has them or through its L2, never through the L1. A subagent reports in its final report and messages no other session.
+straight from the session that has them or through its L2, never through the L1; the message starts `jira: <what, why, parent, owner, source>` (`linear: …` is still accepted). A subagent reports in its final report and messages no other session.
 
 Every merge carries the chain: its finish, its go-live, and its named Success/Failure signal read over its window from
 its source. A merge that has not gone live and read its signal is not done. The order for each merge: merge, `report

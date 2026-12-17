@@ -348,16 +348,30 @@ writes nothing, not even a `.pyc`. Tests: `python3 -m unittest tests/test_code_e
 ### Linear guard
 
 `hooks/linear_guard.py`, with `hooks/level.py`. In an L1, L2 or L3 session, in the main thread and in subagents alike, a
-Linear write goes to the L0 first, so the hook refuses it and says how to send it (SendMessage to the chief-of-staff, found
-with ListAgents: `"linear: <what, which issue, why, source link>"`). A Linear tool is `mcp__<server>__<tool>` whose
+tracker write (Linear or Jira) goes to the L0 first, so the hook refuses it and says how to send it (SendMessage to the
+chief-of-staff, found with ListAgents: `"jira: <what, why, parent, owner, source>"`; `"linear: …"` is still accepted). The
+tracker names are one tuple (`TRACKERS`) at the top of `hooks/linear_guard.py`, code and not settings: this guard has no
+settings file.
+
+**Jira (MCP).** A tool of a server whose name holds the word `jira` (all its tools), or `atlassian` (only tools whose own
+name holds `jira`: Confluence tools are not tracker writes), passes only when it is a read: the first verb word (after a
+leading `jira`, as in `jira_get_issue`) is `get`, `list`, `search`, `lookup`, `fetch`, `whoami` or `extract`. `createJiraIssue`,
+`editJiraIssue`, `transitionJiraIssue`, `addCommentToJiraIssue`, `addWorklogToJiraIssue`, `createIssueLink`... are refused.
+`hooks/shell_guard.py` refuses, at L1-L3, a Jira CLI write (`acli jira <noun> create|edit|update|transition|comment|assign|
+link|unlink|delete|clone|move|add|remove|worklog`, or `jira issue|epic|sprint` with such a verb; the first non-flag words
+are read, so a flag with a value before them hides it) and a Jira REST write through `curl`, `wget`, `http`, `xh`: a host
+ending in `.atlassian.net`, path `/rest/...`, with POST, PUT, PATCH or DELETE, or a body (`-d`, `--data*`, `--json`, `-F`,
+`--post-data`, httpie items) and no explicit GET (`-X GET`, `-G`). A GET passes.
+
+**Linear.** A Linear tool is `mcp__<server>__<tool>` whose
 server names Linear: the server, split on `_`, `-` or `.`, holds the word `linear` (`claude_ai_Linear`,
 `plugin_linear_linear`, `linear-server`). `linear` in the tool part (`update_linear_regression`) or inside a word
 (`nonlinear`) is not Linear. A Linear tool passes only when it is a read: the first word of the part after the last `__`
 (camelCase and non-alphanumerics split) is `get`, `list`, `search`, `whoami` or `extract`.
 Every other Linear tool is refused (`save_issue`, `share_issue`, `merge_diff`, `mark_notification`, ...), so a new write
 verb cannot slip through, and a verb in the server's name does not matter. L0, and a session with no level, are untouched.
-The hook runs on tools matching `mcp__(?:(?!__).)*[Ll][Ii][Nn][Ee][Aa][Rr](?:(?!__).)*__.*` (`linear` in the server part,
-which ends at the first `__`). A Linear write made through Bash is caught by `hooks/shell_guard.py`, at L1-L3, with the same
+The hook runs on tools matching `mcp__(?:(?!__).)*(?:[Ll][Ii][Nn][Ee][Aa][Rr]|[Jj][Ii][Rr][Aa]|[Aa][Tt][Ll][Aa][Ss][Ss][Ii][Aa][Nn])(?:(?!__).)*__.*`
+(a tracker name in the server part, which ends at the first `__`). A Linear write made through Bash is caught by `hooks/shell_guard.py`, at L1-L3, with the same
 refusal: `curl`, `wget`, `http`, `https`, `xh`, or `python`/`node` code with `requests`, `fetch` or `urllib`, that holds
 `api.linear.app` and the word `mutation` (case ignored), in the command, in a heredoc fed to it, or in a `-d @file` /
 `--data-binary @file` file (a regular file under 64 KB; a missing or unreadable one is not refused). A query passes. A Linear

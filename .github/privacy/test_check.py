@@ -66,6 +66,16 @@ class PatternTests(unittest.TestCase):
             for line in (p, p.upper(), "the " + p + " docs", "x" + p, p + "x", "the " + p + "nt", "my" + p + "y", p + "-x"):
                 self.assertEqual(hits(diff("a.md", added=[line])), [], line)
 
+    def test_any_tracker_key_is_refused_but_not_look_alikes(self):
+        key = "QZ" + "X"  # made up, glued here so this file never trips the gate it tests
+        for line in ("fixes " + key + "-123", key + "-1", "feat/" + key + "-42-thing", "(" + key + "-7)", "see " + key + "-99.",
+                     "A" + "B2" + "-10", "ABCDEFGHI" + "J-5"):
+            self.assertEqual(hits(diff("a.md", added=[line])), [("a.md", 1, "issue-prefix")], line)
+        for line in ("UTF-8", "SHA-256", "ISO-8601", "AES-256", "MD5-1", "R2", "ABC-123", "XYZ-9", "RFC-2119", "CVE-2024-1234",
+                     "x" + key + "-1", key + "-x", key + "-", "A-1", "ABCDEFGHIJ" + "K-5", "L1-L3", "0.14-1", "k" + key.lower() + "-1",
+                     "utf-8 and sha-256"):
+            self.assertEqual(hits(diff("a.md", added=[line])), [], line)
+
     def test_substring_bounds_with_made_up_words(self):
         import hashlib
 

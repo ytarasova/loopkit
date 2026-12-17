@@ -20,7 +20,7 @@
         ]
       },
       {
-        "matcher": "mcp__(?:(?!__).)*[Ll][Ii][Nn][Ee][Aa][Rr](?:(?!__).)*__.*",
+        "matcher": "mcp__(?:(?!__).)*(?:[Ll][Ii][Nn][Ee][Aa][Rr]|[Jj][Ii][Rr][Aa]|[Aa][Tt][Ll][Aa][Ss][Ss][Ii][Aa][Nn])(?:(?!__).)*__.*",
         "hooks": [
           {
             "type": "command",

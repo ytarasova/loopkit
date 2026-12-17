@@ -11,7 +11,11 @@ Reads the hook JSON on stdin. Refuses (exit 0 + a deny JSON on stdout) when
       `perl -i`, a `>` or `>>` redirection into a file, `tee FILE`, `python -c` or `node -e` code that writes a file, and
       a heredoc fed to python or node whose body does. `/dev/null`, `/dev/stderr`, `/dev/stdout`, `/dev/tty`,
       `/dev/fd/N`, fd dups (`2>&1`) and arithmetic (`(( a > b ))`) are not files.
-  (d) the session is L1, L2 or L3 and the command sends a GraphQL mutation to Linear's API: curl, wget, http, https, xh
+  (d) the session is L1, L2 or L3 and the command calls Jira's REST API to write (curl, wget, http/https, xh at a host ending
+      in .atlassian.net, path /rest/..., with POST, PUT, PATCH or DELETE, or a body and no explicit GET; a GET passes),
+      or runs a Jira CLI write (`acli jira <noun> <verb>`, or `jira issue|epic|sprint
+      <verb>`, the verb create, edit, update, transition, comment, assign, link, delete, clone, move, add, remove, ...), or
+      sends a GraphQL mutation to Linear's API: curl, wget, http, https, xh
       or python/node code with requests, fetch or urllib, that holds `api.linear.app` and the word `mutation` (case
       ignored) in its words, in a heredoc fed to it, or in a `-d @file` / `--data-binary @file` file (a regular file of
       at most 64 KB; a missing or unreadable one is not refused). A query passes. The reason is linear_guard's.
@@ -47,6 +51,9 @@ QUOTED_DEV = re.compile(rf"""(['"]){DEVICE}\1""")
 PY_WRITES = re.compile(r"""open\([^)]*,\s*(?:mode\s*=\s*)?['"][wax][+bt]*['"]\s*[,)]|\bwrite_text\(|\bwrite_bytes\(""")
 NODE_WRITES = re.compile(r"\b(?:writeFile|appendFile|createWriteStream)(?:Sync)?\(")
 HTTP = ("curl", "wget", "http", "https", "httpie", "xh", "xhs")  # clients whose command line holds the request
+# A Jira CLI verb that writes (the tracker names are linear_guard.TRACKERS); `comment add` and `worklog add` start with one
+JIRA_VERBS = ("create", "edit", "update", "transition", "comment", "assign", "link", "unlink", "delete", "clone", "move",
+              "add", "remove", "worklog")
 OPTION_VALUE = ("-W", "-X", "-r", "--require", "--import")  # an interpreter's own options that take a value
 
 
@@ -255,6 +262,82 @@ def linear_mutation(cmd, cwd):
     return False
 
 
+def jira_cli(cmd, cwd):
+    """Whether cmd runs a Jira CLI write: `acli jira <noun> <verb>` or jira-cli's `jira issue|epic|sprint <verb>`, the
+    verb in JIRA_VERBS. Cheap: the first three (two) words that are not flags; a flag with a value before them hides it."""
+    for w, _ in walk(cmd, cwd, True):
+        args = [a for a in w[1:] if not a.startswith("-")]
+        if base(w[0]) == "acli" and len(args) > 2 and args[0] == "jira" and args[2] in JIRA_VERBS:
+            return True
+        if base(w[0]) == "jira" and len(args) > 1 and args[0] in ("issue", "epic", "sprint") and args[1] in JIRA_VERBS:
+            return True
+    return False
+
+
+JIRA_URL = re.compile(r"(?i)(?:--url=)?(?:\w+://)?(?:[^/@]*@)?[\w-]+(?:\.[\w-]+)*\.atlassian\.net(?::\d+)?/rest/")
+WRITE_METHODS = ("POST", "PUT", "PATCH", "DELETE")
+DATA_FLAG = {  # the options that send a body, by client (wget's -d and -T are debug and timeout, so it has its own)
+    "curl": re.compile(r"-d.*|--data(?:-\w+)?(?:=.*)?|--json(?:=.*)?|-F.*|--form(?:-string)?(?:=.*)?|-T.*|--upload-file(?:=.*)?"),
+    "wget": re.compile(r"--(?:post-data|post-file|body-data|body-file)(?:=.*)?"),
+    "httpie": re.compile(r"--json|-j|--form|-f|--multipart"),
+}
+DATA_ITEM = re.compile(r"[\w.-]+(?::=|=(?!=))")  # httpie and xh body items; `q==x` is a query parameter, `H:v` a header
+
+
+def jira_rest(cmd, cwd):
+    """Whether cmd is curl, wget, http/https or xh calling `<host>.atlassian.net/rest/...` to write: a POST, PUT, PATCH or
+    DELETE (-X, --request, --method, or httpie's method word), or a body (-d, --data*, --json, -F, --form, -T, --post-data,
+    httpie items) with no explicit GET (-X GET, -G, --method=GET, `GET`). A GET passes. The host must end in .atlassian.net."""
+    for w, _ in walk(cmd, cwd, True):
+        b, args = base(w[0]), w[1:]
+        if b not in HTTP or not any(JIRA_URL.match(a) for a in args):
+            continue
+        method, body = None, False
+        kind = b if b in ("curl", "wget") else "httpie"  # http, https, httpie, xh and xhs share one shape
+        for i, a in enumerate(args):
+            m = re.fullmatch(r"-X(\w+)|--request=(\w+)|--method=(\w+)", a)
+            if m:
+                method = next(g for g in m.groups() if g).upper()
+            elif a in ("-X", "--request", "--method") and i + 1 < len(args):
+                method = args[i + 1].upper()
+            elif a in ("-G", "--get"):
+                method = method or "GET"
+            elif a.upper() in WRITE_METHODS + ("GET",) and kind == "httpie" and not a.startswith("-"):
+                method = a.upper()  # httpie and xh: the method is a bare word
+            elif DATA_FLAG[kind].fullmatch(a) or (kind == "httpie" and DATA_ITEM.match(a)):
+                body = True
+        if method in WRITE_METHODS or (method is None and body):
+            return True
+    return False
+
+
+TRACKER_HOST = re.compile(r"(?i)atlassian\.net|api\.linear\.app")
+BODY_OPT = re.compile(r"(?:-X|-d|-F|-T|--(?:request|method|data[\w-]*|json|form(?:-string)?|upload-file|post-data|post-file|body-data|body-file))(?:=.*|.+)?")
+KNOWN_OPT = re.compile(  # the options a call to a tracker's API is read through; any other option is not parsed
+    r"-[sSLkiIvfqnNpG]+|-[uHAmeb]|-[uHAm].+|--(?:silent|show-error|location|insecure|include|head|verbose|fail|compressed|get|user|header|"
+    r"url|output|max-time|connect-timeout|no-check-certificate|quiet|user-agent|auth|print|pretty|ignore-stdin|check-status|"
+    r"follow|verify|timeout|multipart|offline|https|server-response|tries|retry)(?:=.*)?|-O|-o|-j|-f|--form|--json|" + BODY_OPT.pattern)
+
+
+def tracker_api_unreadable(cmd, cwd):
+    """Whether cmd is curl, wget, http/https or xh naming atlassian.net or api.linear.app with something not parsed: a `$` or
+    a backtick in the URL, the method or a body argument (httpie: anywhere), or an option not in KNOWN_OPT. Refused: what
+    it sends cannot be read, so it is not guessed."""
+    for w, _ in walk(cmd, cwd, True):
+        args = w[1:]
+        if base(w[0]) not in HTTP or not TRACKER_HOST.search(" ".join(args)):
+            continue
+        httpie = base(w[0]) not in ("curl", "wget")
+        if "`" in cmd or "$(" in cmd:  # walk reads a substitution through, so its word no longer shows it
+            return True
+        for i, a in enumerate(args):
+            if a.startswith("-") and a != "-" and not KNOWN_OPT.fullmatch(a):
+                return True
+            if ("$" in a or "`" in a) and (httpie or TRACKER_HOST.search(a) or BODY_OPT.fullmatch(a) or (i and BODY_OPT.fullmatch(args[i - 1]))):
+                return True
+    return False
+
+
 def judge(cmd, cwd):
     """The refusal reason for cmd, or None."""
     force, write, kill = scan(cmd, cwd)
@@ -264,7 +347,7 @@ def judge(cmd, cwd):
         return kill
     if write and level(cwd):
         return WRITE
-    if linear_mutation(cmd, cwd) and (lv := level(cwd)) and lv["level"] != "L0":
+    if (linear_mutation(cmd, cwd) or jira_cli(cmd, cwd) or jira_rest(cmd, cwd) or tracker_api_unreadable(cmd, cwd)) and (lv := level(cwd)) and lv["level"] != "L0":
         return DENY
     return None
 

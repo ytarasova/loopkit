@@ -24,8 +24,8 @@ WRITE = ("loopkit: files change through the Read, Edit and Write tools, never th
          "(a test report, a build artifact, a tool's -o) is fine. To change a file: use the Write/Edit tool; for long "
          "output use run_in_background or pipe to tail.")
 LINEAR = ("loopkit: issue-tracker writes go to the L0 (session chief-of-staff) first. "
-          "Send it with SendMessage (find chief-of-staff with ListAgents): "
-          "\"linear: <what, which issue, why, source link>\". Nothing was written.")
+          "Send it to chief-of-staff with SendMessage (find it with ListAgents): "
+          "\"jira: <what, why, parent, owner, source>\" (\"linear: …\" is still accepted). Nothing was written.")
 KILL = "kill your own pids only (kill <pid>); a pattern kill can stop other sessions' work"
 LEVEL = {"LOOPKIT_LEVEL": "L3", "LOOPKIT_SESSION": "x"}
 
@@ -428,6 +428,79 @@ class Guard(unittest.TestCase):
                 self.allowed(f"curl {u} -d @{os.path.join(d, 'm.json')}", LEVEL)  # unreadable: not refused
             finally:
                 os.chmod(os.path.join(d, "m.json"), 0o600)
+
+    # the Jira CLIs, at L1-L3
+    def test_jira_cli_writes_refused_at_levels_1_to_3(self):
+        for c in ("acli jira workitem create --project X --summary s", "acli jira workitem edit --key X-1",
+                  "acli jira workitem transition --key X-1 --status Done", "acli jira workitem comment --key X-1 --body b",
+                  "acli jira workitem assign --key X-1", "acli jira workitem link --out X-1", "acli jira workitem delete --key X-1",
+                  "acli jira workitem clone --key X-1", "acli jira workitem update --key X-1", "acli --debug jira workitem move --key X-1",
+                  "jira issue create -tTask -s s", "jira issue edit X-1", "jira issue move X-1 Done", "jira issue assign X-1 me",
+                  "jira issue comment add X-1 body", "jira issue link X-1 X-2 Blocks", "jira issue delete X-1", "jira issue clone X-1",
+                  "jira epic create -n e", "jira epic add E-1 X-1", "jira sprint add 5 X-1", "jira issue worklog add X-1 1h",
+                  "cd /tmp && heavy w jira issue create -s s", "bash -c \"jira issue create -s s\"", "/usr/local/bin/jira issue edit X-1"):
+            for lv in ("L1", "L2", "L3"):
+                self.assertEqual(self.refused(c, {"LOOPKIT_LEVEL": lv, "LOOPKIT_SESSION": "x"}), LINEAR, c)
+
+    def test_jira_cli_reads_and_look_alikes_pass(self):
+        for c in ("acli jira workitem view X-1", "acli jira workitem search --jql 'project = X'", "acli jira project list",
+                  "jira issue view X-1", "jira issue list -q 'x'", "jira sprint list", "jira epic list", "jira me", "jira open X-1",
+                  "echo jira issue create", "grep 'jira issue create' notes.txt", "git commit -m 'acli jira workitem create'",
+                  "ls jira", "jira --help", "acli --help", "python3 jira.py issue create", "jirafoo issue create"):
+            self.allowed(c, LEVEL)
+
+    def test_jira_cli_is_untouched_at_l0_and_no_level(self):
+        for c in ("acli jira workitem create --project X", "jira issue create -s s"):
+            self.allowed(c)
+            self.allowed(c, {"LOOPKIT_LEVEL": "L0", "LOOPKIT_SESSION": "x"})
+
+    # Jira REST through curl, wget, httpie or xh: a write to <host>.atlassian.net/rest/..., at L1-L3
+    JIRA = "https://acme.atlassian.net/rest/api/3/issue"
+
+    def test_jira_rest_writes_refused_at_levels_1_to_3(self):
+        j = self.JIRA
+        for c in (f"curl -X POST {j} -d '{{}}'", f"curl -XPUT {j}/K-1", f"curl --request DELETE {j}/K-1", f"curl -X PATCH {j}/K-1",
+                  f"curl -X post {j}", f"curl --request=POST {j}", f"curl -u me:tok -d '{{\"a\":1}}' {j}",
+                  f"curl --data-binary @body.json {j}", f"curl --data-raw x {j}", f"curl --json '{{}}' {j}",
+                  f"curl -F file=@a.txt {j}/K-1/attachments", f"curl --form file=@a.txt {j}/K-1/attachments", f"curl -T a.txt {j}",
+                  f"wget --method=POST {j}", f"wget --post-data='x' {j}",
+                  f"wget --post-file=b.json {j}", f"wget --method=PUT --body-data=x {j}",
+                  f"http POST {j}", f"http PUT {j}/K-1", f"http DELETE {j}/K-1", f"http {j} summary=x", f"http -f {j} a=b",
+                  f"xh POST {j}", f"xh {j} summary:='1'", f"xh --json {j} a=b",
+                  f"curl -X POST acme.atlassian.net/rest/api/3/issue", f"curl -X POST --url={j}", f"curl -X POST 'https://me@acme.atlassian.net:443/rest/api/2/issue'",
+                  f"cd /tmp && heavy w curl -X POST {j}", f"bash -c \"curl -X POST {j}\""):
+            for lv in ("L1", "L2", "L3"):
+                self.assertEqual(self.refused(c, {"LOOPKIT_LEVEL": lv, "LOOPKIT_SESSION": "x"}), LINEAR, c)
+
+    def test_jira_rest_reads_and_look_alikes_pass(self):
+        j = self.JIRA
+        for c in (f"curl {j}/K-1", f"curl -s -u me:tok {j}/K-1", f"curl -X GET {j}/K-1", f"curl --request GET -d x {j}", f"curl -X GET -d x {j}",
+                  f"curl -G -d 'jql=x' https://acme.atlassian.net/rest/api/3/search", f"curl -I {j}", f"wget {j}", f"wget --method=GET {j}",
+                  f"http GET {j}", f"http {j} q==x", f"http {j}", f"xh {j}", f"xh GET {j}",
+                  "curl -X POST https://acme.atlassian.net/wiki/api/v2/pages -d x", "curl -X POST https://acme.atlassian.net/ -d x",
+                  "curl -X POST https://example.com/rest/api/3/issue -d x", "curl -X POST https://atlassian.net/rest/api -d x",
+                  "curl -X POST https://acme.atlassian.net.evil.example/rest/api -d x",
+                  "curl -X POST 'https://evil.example/?u=https://acme.atlassian.net/rest/api' -d x",
+                  f"echo curl -X POST {j}", f"grep -X POST {j} notes.txt", f"git commit -m 'curl -X POST {j}'"):
+            self.allowed(c, LEVEL)
+
+    def test_unreadable_calls_to_a_tracker_api_fail_closed(self):
+        j = self.JIRA
+        for c in (f"curl {j}/$KEY", f"curl \"{j}/${{KEY}}\"", f"curl -X $M {j}", f"curl -d \"$BODY\" {j}", f"curl -d$BODY {j}",
+                  f"curl {j}/`date`", f"curl --weird-flag {j}/K-1", f"curl --request=$M {j}", f"http {j} \"$ITEM\"",
+                  "curl -d \"$(cat q.json)\" https://api.linear.app/graphql", "curl https://api.linear.app/graphql --unknown-flag -d x",
+                  "curl -X \"$M\" https://api.linear.app/graphql", "wget --post-data=\"$B\" https://api.linear.app/graphql",
+                  "curl https://api.linear.app/graphql/$P"):
+            self.assertEqual(self.refused(c, LEVEL), LINEAR, c)
+            self.allowed(c)  # no level: untouched
+        for c in (f"curl -u \"$U:$T\" {j}/K-1", "curl -H \"Authorization: $T\" https://api.linear.app/graphql -d '{ viewer { id } }'",
+                  "curl --weird-flag https://example.com/x", "curl -d \"$B\" https://example.com/x"):
+            self.allowed(c, LEVEL)
+
+    def test_jira_rest_is_untouched_at_l0_and_no_level(self):
+        c = f"curl -X POST {self.JIRA} -d '{{}}'"
+        self.allowed(c)
+        self.allowed(c, {"LOOPKIT_LEVEL": "L0", "LOOPKIT_SESSION": "x"})
 
     def test_linear_mutation_is_untouched_at_l0_and_no_level(self):
         c = "curl https://api.linear.app/graphql -d 'mutation { x }'"

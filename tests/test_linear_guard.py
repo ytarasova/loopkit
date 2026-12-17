@@ -18,8 +18,30 @@ HOME = tempfile.mkdtemp()
 GITENV = {**{k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "LOOPKIT_", "TMUX", "ADE_", "ORCA_"))}, "HOME": HOME,
           "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1"}
 DENY = ("loopkit: issue-tracker writes go to the L0 (session chief-of-staff) first. "
-        "Send it with SendMessage (find chief-of-staff with ListAgents): "
-        "\"linear: <what, which issue, why, source link>\". Nothing was written.")
+        "Send it to chief-of-staff with SendMessage (find it with ListAgents): "
+        "\"jira: <what, why, parent, owner, source>\" (\"linear: …\" is still accepted). Nothing was written.")
+# Real tool names seen on the Atlassian servers (read-only look at session transcripts, and the claude.ai connector's
+# documented names). Fixed lists: a new write verb must not slip through.
+JIRA_WRITES = (
+    "mcp__mcp-atlassian__jira_add_comment", "mcp__mcp-atlassian__jira_transition_issue",
+    "mcp__mcp-atlassian__jira_create_issue", "mcp__mcp-atlassian__jira_update_issue",
+    "mcp__claude_ai_Atlassian__createJiraIssue", "mcp__claude_ai_Atlassian__editJiraIssue",
+    "mcp__claude_ai_Atlassian__transitionJiraIssue", "mcp__claude_ai_Atlassian__addCommentToJiraIssue",
+    "mcp__claude_ai_Atlassian__addWorklogToJiraIssue", "mcp__claude_ai_Atlassian__createIssueLinkJira",
+    "mcp__atlassian__jira_delete_issue", "mcp__jira__create_issue", "mcp__jira__createIssueLink", "mcp__jira__x",
+    "mcp__plugin_jira_jira__assign_issue")
+JIRA_READS = (
+    "mcp__mcp-atlassian__jira_get_issue", "mcp__mcp-atlassian__jira_get_project_components",
+    "mcp__mcp-atlassian__jira_get_transitions", "mcp__mcp-atlassian__jira_search",
+    "mcp__mcp-atlassian__jira_search_projects", "mcp__claude_ai_Atlassian__getJiraIssue",
+    "mcp__claude_ai_Atlassian__searchJiraIssuesUsingJql", "mcp__claude_ai_Atlassian__lookupJiraAccountId",
+    "mcp__claude_ai_Atlassian__getTransitionsForJiraIssue", "mcp__claude_ai_Atlassian__fetchJira",
+    "mcp__jira__list_issues", "mcp__jira__get_issue", "mcp__jira__whoami")
+NOT_TRACKER = (  # an Atlassian server's tools that do not hold "jira" (Confluence and the like), and other servers
+    "mcp__mcp-atlassian__confluence_search", "mcp__mcp-atlassian__confluence_create_page",
+    "mcp__claude_ai_Atlassian__createConfluencePage", "mcp__claude_ai_Atlassian__updateConfluencePage",
+    "mcp__claude_ai_Atlassian__getAccessibleAtlassianResources", "mcp__atlassian__atlassianUserInfo",
+    "mcp__foo__create_jira_thing", "mcp__notjira__create_issue", "mcp__jiraffe__x", "mcp__unatlassian__createJira")
 WRITES = ("mcp__claude_ai_Linear__save_issue", "mcp__linear__create_comment")
 # Names seen on the linear-server MCP on the owner's laptop (public API names). Fixed lists: a new write verb must not slip through.
 REAL_WRITES = tuple("mcp__linear-server__" + n for n in (
@@ -95,7 +117,7 @@ class Guard(unittest.TestCase):
             self.allowed(tool, {"LOOPKIT_LEVEL": "L3", "LOOPKIT_SESSION": "x"})
 
     def test_a_non_linear_tool_with_a_verb_passes(self):
-        for tool in ("mcp__plugin_slack_slack__slack_create_todo", "mcp__jira__create_issue", "Edit", "Bash"):
+        for tool in ("mcp__plugin_slack_slack__slack_create_todo", "mcp__github__create_issue", "Edit", "Bash"):
             self.allowed(tool, {"LOOPKIT_LEVEL": "L3", "LOOPKIT_SESSION": "x"})
 
     def test_every_real_write_is_refused_and_every_real_read_passes(self):
@@ -164,6 +186,24 @@ class Guard(unittest.TestCase):
             self.assertTrue(re.fullmatch(m, tool), tool)
         for tool in ("Bash", "mcp__foo__update_linear_regression", "mcp__claude_ai_Notion__nonlinear_x", "mcp__x__y",
                      "mcp__linear", "mcp__a__b__linear__c"):
+            self.assertFalse(re.fullmatch(m, tool), tool)
+
+    def test_jira_writes_are_refused_and_reads_pass(self):
+        env = {"LOOPKIT_LEVEL": "L2", "LOOPKIT_SESSION": "x"}
+        for tool in JIRA_WRITES:
+            self.refused(tool, env)
+            self.allowed(tool, {"LOOPKIT_LEVEL": "L0", "LOOPKIT_SESSION": "x"})
+            self.allowed(tool)
+        for tool in JIRA_READS + NOT_TRACKER:
+            self.allowed(tool, env)
+
+    def test_the_matcher_covers_jira_and_atlassian_servers(self):
+        import re
+        with open(os.path.join(os.path.dirname(GUARD), "hooks.json"), encoding="utf-8") as f:
+            m = next(e["matcher"] for e in json.load(f)["hooks"]["PreToolUse"] if "linear_guard" in json.dumps(e))
+        for tool in JIRA_WRITES + JIRA_READS + ("mcp__JIRA__x", "mcp__ATLASSIAN__createJiraIssue"):
+            self.assertTrue(re.fullmatch(m, tool), tool)
+        for tool in ("mcp__foo__createJiraIssue", "mcp__x__atlassian_thing", "mcp__plugin_slack_slack__send"):
             self.assertFalse(re.fullmatch(m, tool), tool)
 
     def test_the_server_part_decides_not_the_tool_name(self):
