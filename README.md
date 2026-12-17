@@ -11,7 +11,12 @@ skills are generic; `adopt` fits them to each repo.
 | `loopkit:write-goal` | Turns an intent or spec into three files (goal, master plan, progress) and checks them before you run `/goal`. |
 | `loopkit:analysis-synthesis` | Takes any big piece of work apart into pieces that each verify alone, and puts it back together verifying every join, with a lead per subtree when one context is not enough. |
 | `loopkit:optimize` | Sets up a score over many of a system's users' tasks and the loop that raises it, with evo doing the search: cases, a scorer, gates against a false gain, and one PR per run. |
+| `loopkit:orchestrate` | The project orchestrator (L2) for one repo: dispatches goals, reads their progress files and reports, cleans up after each merge. |
+| `loopkit:supervise` | The chief of agents (L1): reads each L2's and L3's progress file and reports, routes the owner's rulings, reports to L0. |
 
+Agents run in four levels. L0 (chief of staff) reports to the owner; L1 (chief of agents) to L0; L2 (project
+orchestrator, one per repo) to L1; L3 (a goal session) to its L2, or to the L1 in a repo with no L2. Only L0 reports to
+the owner directly. L2 and L3 write no code themselves: subagents build.
 ## Install
 
 Needs the `superpowers` plugin (`subagent-driven-development`, `writing-plans`)
