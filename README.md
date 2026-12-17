@@ -340,7 +340,7 @@ writes nothing, not even a `.pyc`. Tests: `python3 -m unittest tests/test_code_e
 ### Linear guard
 
 `hooks/linear_guard.py`, with `hooks/level.py`. In an L1, L2 or L3 session, in the main thread and in subagents alike, a
-Linear write goes up to the L0 through the session's parent (an L3 to its L2, or its L1 where the repo has no L2; an L2 to its L1; an L1 to the L0), so the hook refuses it and tells the agent to SendMessage it (`"linear: <what, which issue, why, source link>"`). A
+Linear write is made by the L0 (the chief of staff), so the hook refuses it and tells the agent to SendMessage it to the L0, straight or through its L2, never typed into a pane (`"linear: <what, which issue, why, source link>"`). A
 tool whose name holds `linear` (case ignored) passes only when it is a read: the first word of the part after the last `__`
 (camelCase and non-alphanumerics split) is `get`, `list`, `search`, `whoami` or `extract`.
 Every other Linear tool is refused (`save_issue`, `share_issue`, `merge_diff`, `mark_notification`, ...), so a new write

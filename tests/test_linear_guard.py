@@ -17,9 +17,8 @@ GUARD = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hooks", 
 HOME = tempfile.mkdtemp()
 GITENV = {**{k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "LOOPKIT_", "TMUX", "ADE_"))}, "HOME": HOME,
           "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1"}
-DENY = ("loopkit: issue-tracker writes go up to the L0 through your parent: an L3 to its L2 (its L1 where the repo has no L2), "
-        "an L2 to its L1, an L1 to the L0. "
-        "SendMessage it to that parent: \"linear: <what, which issue, why, source link>\". "
+DENY = ("loopkit: issue-tracker writes are made by the L0 (the chief of staff), not by this session. "
+        "SendMessage it to the L0, straight or through your L2, never typed into its pane: \"linear: <what, which issue, why, source link>\". "
         "Nothing was written.")
 WRITES = ("mcp__claude_ai_Linear__save_issue", "mcp__linear__create_comment")
 # Names seen on the linear-server MCP on the owner's laptop (public API names). Fixed lists: a new write verb must not slip through.
