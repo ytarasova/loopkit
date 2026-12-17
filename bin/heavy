@@ -23,7 +23,18 @@
 # group, then heavy exits 130, 129 or 143 once the command has ended. <who> is one word without whitespace or control
 # characters; name it after the worktree.
 # heavy status: each slot and who holds it (owner line 1, plus " [cleanup pending]" while the check is dead and its heavy
-# is still alive), then the queue in order.
+# is still alive), then the queue in order, then "last cap hit: ..." from the log when a cap ever stopped a check.
+# TIME CAP (none unless set): a check that runs longer than its cap, counted from when it starts (not from the queue), gets
+# TERM to its own process group, then KILL after HEAVY_KILL_GRACE seconds (default 10); heavy frees the slot as usual, prints
+# "heavy: <who> stopped after <elapsed>s (cap <cap>s from <env|line|section>): <command>; slot freed" and exits 124. The cap is
+# HEAVY_MAX_HOLD (whole seconds; 0 = none) if set, else the checks list <base>.checks: the line that matches the command
+# (word-prefix match, longest wins, a trailing " $" allows only options after the words) with `cap=<seconds>` at its end,
+# else the `cap=<seconds>` on the `[repo <path>]` header of the section whose repo holds the current folder (the folder is
+# the repo, under it, or under <repo>.worktrees/; realpaths, ~ expanded). The guard (hooks/heavy_guard.py) ignores cap= tokens.
+# LOG: one tab-separated line per job that got a slot, appended to <base>.log at exit: who, start (UTC ISO), elapsed seconds
+# of the check, exit code, 1-minute load at the start (or empty), "cap-kill" or empty, the command (tabs and newlines as
+# spaces). One printf >> per line, under PIPE_BUF, so concurrent heavies do not interleave. A job that never got a slot
+# (interrupted while queued) writes no line.
 base=${HEAVY_LOCK:-~/.local/state/ark-heavy.lock}
 Q=$base.queue
 poll=${HEAVY_POLL:-10}; [[ $poll =~ ^[1-9][0-9]*$ ]] || poll=10
@@ -68,6 +79,7 @@ slot_line() {
 if [ "$1" = status ]; then
   for i in $(seq 1 "$(slots)"); do d=$(slot_dir "$i"); echo "slot $i: $(slot_line "$d" || { [ -d "$d" ] && echo "taken, no owner yet" || echo free; })"; done
   for t in $(tickets); do [ -f "$Q/$t" ] && echo "queue: $(cat "$Q/$t" 2>/dev/null)"; done
+  awk -F'\t' '$6=="cap-kill"{l="last cap hit: " $1 " " $2 " stopped after " $3 "s: " $7} END{if(l)print l}' "$base.log" 2>/dev/null
   exit 0
 fi
 [ $# -ge 2 ] || { echo "usage: heavy <who> <command...> | heavy status" >&2; exit 2; }
@@ -106,12 +118,67 @@ stale() {
   rm -f "$d/owner"; rmdir "$d" 2>/dev/null; gone[i]=''; held[i]=''
 }
 
-ticket='' L='' bg='' grp='' line2='' launching='' pre=''
+ticket='' L='' bg='' grp='' line2='' launching='' pre='' tm='' t0='' el='' startiso='' loadavg='' cap='' capsrc=''
+capmark=$base.cap.$$   # the timer writes it just before its TERM, so the main script can tell a cap kill from a normal end
+cmdtxt=${*//[$'\t\n\r']/ }
+
+# The cap for this command from the checks list <base>.checks: sets cap and capsrc ("line" or "section"), or leaves them empty.
+# The section is the one whose repo holds the current folder (the guard's path rule); a line matches word by word from the
+# command's first word, the longest match wins; a final word `$` means only options (words starting with -) may follow.
+# ponytail: no quoting, no basename or wrapper (env, nice, bash -c) reading as the guard does; add if a list needs it.
+list_cap() {
+  local f=$base.checks cwd line c='' r p in=0 anycap='' best=-1 bestcap='' lw n i ok cmd=("$@")
+  [ -r "$f" ] || return 0
+  cwd=$(pwd -P)
+  while IFS= read -r line || [ -n "$line" ]; do
+    line=${line#"${line%%[![:space:]]*}"}; line=${line%"${line##*[![:space:]]}"}
+    case $line in '' | '#'*) continue ;; esac
+    c=''
+    if [[ $line =~ [[:space:]]cap=([0-9]+)$ ]]; then c=$((10#${BASH_REMATCH[1]})); line=${line%"${BASH_REMATCH[0]}"}; fi
+    if [[ $line == \[* ]]; then
+      in=0; anycap=''
+      if [[ $line =~ ^\[repo[[:space:]]+(.*[^[:space:]])\]$ ]]; then
+        p=${BASH_REMATCH[1]}; p=${p/#\~/$HOME}
+        if [[ $p == /* ]]; then
+          r=$(cd "$p" 2>/dev/null && pwd -P) || r=$p
+          if [[ $cwd == "$r" || $cwd == "$r"/* || $cwd == "$r".worktrees/* ]]; then in=1; anycap=$c; fi
+        fi
+      fi
+    elif [ "$in" = 1 ]; then
+      read -ra lw <<<"$line"; n=${#lw[@]}
+      [ "${lw[n - 1]}" = '$' ] && n=$((n - 1))
+      [ "$n" -gt 0 ] || continue
+      ok=1
+      for ((i = 0; i < n; i++)); do [ "${lw[i]}" = "${cmd[i]-}" ] || { ok=0; break; }; done
+      if [ "$ok" = 1 ] && [ "${lw[${#lw[@]} - 1]}" = '$' ]; then
+        for ((i = n; i < ${#cmd[@]}; i++)); do [[ ${cmd[i]} == -* ]] || { ok=0; break; }; done
+      fi
+      [ "$ok" = 1 ] && [ "$n" -gt "$best" ] && { best=$n; bestcap=$c; }
+    fi
+  done <"$f"
+  if [ -n "$bestcap" ]; then cap=$bestcap capsrc=line; elif [ -n "$anycap" ]; then cap=$anycap capsrc=section; fi
+}
+
+# 1-minute load: /proc/loadavg on Linux, sysctl vm.loadavg ("{ 1.2 1.3 1.4 }") on macOS, else empty.
+load() {
+  local l
+  if [ -r /proc/loadavg ]; then read -r l _ </proc/loadavg; else l=$(sysctl -n vm.loadavg 2>/dev/null); l=${l#\{ }; l=${l%% *}; fi
+  [[ $l =~ ^[0-9]+(\.[0-9]+)?$ ]] && echo "$l"
+}
 # Our ticket, and our slot while its owner file is ours or not yet written (a slot we made and died in); never one taken over.
 # shellcheck disable=SC2329  # run by the EXIT trap
 cleanup() {
-  local own
-  rm -f "$ticket"
+  local rc=$? own
+  # The timer's own group (it and its sleep) goes, so no timer outlives the check; the log line is the job's one record.
+  [ -n "$tm" ] && { kill -TERM -- "-$tm" 2>/dev/null; wait "$tm" 2>/dev/null; kill -TERM -- "-$tm" 2>/dev/null; tm=''; }  # twice: a sleep forked as the first TERM landed
+  if [ -n "$t0" ]; then
+    : "${el:=$((SECONDS - t0))}"
+    # The log holds commands as given, so a new one is private (umask 077); a failed write prints nothing and changes no exit code.
+    # ponytail: one printf >> per line is atomic only under PIPE_BUF (4096 on Linux, 512 on macOS); a longer command can interleave.
+    ( umask 077; printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$who" "$startiso" "$el" "$rc" "$loadavg" "$([ -e "$capmark" ] && [ "$rc" = 124 ] && echo cap-kill)" "$cmdtxt" >>"$base.log" ) 2>/dev/null
+    t0=''
+  fi
+  rm -f "$ticket" "$capmark"
   [ -n "$L" ] || return 0
   own=$(cat "$L/owner" 2>/dev/null)
   if [ -z "$own" ]; then rmdir "$L" 2>/dev/null   # no owner yet: only an empty folder goes; a rival's fresh owner file stops rmdir
@@ -168,10 +235,42 @@ rm -f "$ticket"
 # unless it is a terminal: a check in another group reading the tty gets SIGTTIN and hangs with the slot held.
 [ -t 0 ] && exec </dev/null
 pre=$!; launching=1
-set -m; "$@" <&0 & bg=$! grp=$!; set +m
-# The owner line now carries the check's pid (its group leader), so a SIGKILL to heavy alone does not free the slot.
+if [[ ${HEAVY_MAX_HOLD-} =~ ^[0-9]+$ ]]; then cap=$((10#$HEAVY_MAX_HOLD)); capsrc='env'; else list_cap "$@"; fi
+[ "${cap:-0}" -gt 0 ] || cap=''
+grace=${HEAVY_KILL_GRACE:-10}; [[ $grace =~ ^[0-9]+$ ]] || grace=10
+startiso=$(date -u +%Y-%m-%dT%H:%M:%SZ); loadavg=$(load); t0=$SECONDS
 hs=$(start_of $$)   # heavy's start time: tells it from an unrelated process that reuses its pid
+rm -f "$capmark"    # a stale marker of a dead heavy with this pid must not read as a cap kill
+set -m; "$@" <&0 & bg=$! grp=$!
+# The timer is its own group (set -m), so one kill of that group ends it and its sleep, never leaving an orphan. It counts from
+# here, the start of the check, and tells the main script by the marker file that it fired. It signals only while this very
+# heavy is alive (pid and start time, before the TERM and again before the KILL): once heavy is gone the group id may be
+# a stranger's, so the timer ends and signals nothing. A SIGKILLed heavy therefore leaves its check uncapped: never kill heavy
+# with -9. Its stderr is silenced (no "Terminated" line when heavy stops it). HEAVY_TEST_HS fakes the recorded start time (tests).
+if [ -n "$cap" ]; then
+  ths=${HEAVY_TEST_HS-$hs}
+  # The timer is its own bash (so its $$ is its pid; macOS bash 3.2 has no BASHPID). Its parent must still be heavy (a dying
+  # heavy's children are reparented at once, even while it is an unreaped zombie, which passes kill -0 and shows its old start
+  # time) and heavy must show its recorded start time; no ps answer counts as gone. Args: heavy pid, start, cap, grace, group, marker.
+  timer='up() { local p; p=$(ps -o ppid= -p $$ 2>/dev/null); [ "${p//[[:space:]]/}" = "$1" ] &&
+      p=$(LC_ALL=C TZ=UTC ps -o lstart= -p "$1" 2>/dev/null | tr -d "[:space:]") && [ -n "$p" ] && [ "$p" = "$2" ]; }
+    sleep "$3"; up "$1" "$2" || exit 0; : >"$6"; kill -TERM -- "-$5" 2>/dev/null; sleep "$4"; up "$1" "$2" || exit 0; kill -KILL -- "-$5" 2>/dev/null'
+  bash -c "$timer" timer "$$" "$ths" "$cap" "$grace" "$grp" "$capmark" </dev/null 2>/dev/null & tm=$!
+fi
+set +m
+# The owner line now carries the check's pid (its group leader), so a SIGKILL to heavy alone does not free the slot.
 line2="$who $grp ${line#"$who $$ "}"$'\n'"$$${hs:+@$hs}"
 [ "$(cat "$L/owner" 2>/dev/null)" = "$line" ] && echo "$line2" > "$L/owner"
-wait "$bg"; rc=$?; bg='' grp='' launching=''
+wait "$bg"; rc=$?; bg='' launching=''
+el=$((SECONDS - t0))
+capped=''; [ -e "$capmark" ] && capped=1
+[ -n "$tm" ] && { kill -TERM -- "-$tm" 2>/dev/null; wait "$tm" 2>/dev/null; kill -TERM -- "-$tm" 2>/dev/null; tm=''; }
+if [ -n "$capped" ]; then
+  # The leader may have left on TERM while a child ignores it: the slot is freed only after the group is gone, KILL after the grace.
+  for ((i = 0; i < grace; i++)); do kill -0 -- "-$grp" 2>/dev/null || break; sleep 1; done
+  ! kill -0 -- "-$grp" 2>/dev/null || kill -KILL -- "-$grp" 2>/dev/null   # none to KILL when the group is already gone
+  rc=124
+  echo "heavy: $who stopped after ${el}s (cap ${cap}s from $capsrc): $cmdtxt; slot freed" >&2
+fi
+grp=''
 exit "$rc"

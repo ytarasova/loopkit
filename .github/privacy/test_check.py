@@ -94,9 +94,9 @@ class PatternTests(unittest.TestCase):
     def test_worst_case_lines_are_fast(self):
         import time
         for line in ("a" * 20000, "abcdefghijklmnopqrstuvwx-" * 800, "-" * 20000, "a-" * 10000):
-            t = time.time()
+            t = time.process_time()
             hits(diff("a.md", added=[line]))
-            self.assertLess(time.time() - t, 5, line[:30])
+            self.assertLess(time.process_time() - t, 5, line[:30])
 
     def test_patterns_file_holds_only_hashes_for_named_words(self):
         import hashlib

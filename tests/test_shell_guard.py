@@ -11,12 +11,13 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 GUARD = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hooks", "shell_guard.py")
 HOME = tempfile.mkdtemp()
 FAKE_TMUX = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "fake-tmux.sh")
-GITENV = {**{k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "LOOPKIT_", "TMUX", "ADE_"))}, "HOME": HOME,
+GITENV = {**{k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "LOOPKIT_", "TMUX", "ADE_", "ORCA_"))}, "HOME": HOME,
           "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1"}
 FORCE = "never force-push without Yana: push a new branch instead, or ask"
 WRITE = ("loopkit: files change through the Read, Edit and Write tools, never the shell (the owner: \"this is SOP! not a "
@@ -343,6 +344,299 @@ class Guard(unittest.TestCase):
         self.assertEqual(self.refused("git push -f; echo don't"), FORCE)
         self.assertEqual(self.refused("sed -i s/a/b/ f\necho don't", LEVEL), WRITE)
         self.assertEqual(self.refused("echo x > f; echo \"$(echo don't)", LEVEL), WRITE)
+
+    # the shared reader: eval, xargs, dash/ksh -c, shells fed by a heredoc or a pipe
+    def test_hidden_commands_are_read(self):
+        for c in ("dash -c 'git push -f'", "ksh -c 'git push -f'", "eval 'git push -f'", "eval git push -f",
+                  "eval 'cd /tmp; git push --force'", "xargs git push -f", "echo x | xargs -n1 git push -f",
+                  "echo x | xargs -I{} git push -f {}", "xargs -P 4 -n 2 git push -f", "echo 'git push -f' | sh",
+                  "printf 'git push -f\\n' | bash", "echo 'git push -f' | env A=1 bash", "bash -s <<'EOF'\ngit push -f\nEOF",
+                  "dash <<EOF\ngit push -f\nEOF", "ksh -s <<EOF\ngit push -f\nEOF", "echo x | bash <<EOF\ngit push -f\nEOF",
+                  "xargs sh -c 'git push -f'", "xargs -0 -- bash -c 'git push -f'"):
+            self.assertEqual(self.refused(c), FORCE, c)
+        for c in ("xargs pkill", "xargs -n1 pkill -f x", "echo pkill x | sh", "eval pkill x", "dash -c 'killall x'",
+                  "ls | xargs -I {} killall {}"):
+            self.assertEqual(self.refused(c), KILL, c)
+
+    def test_hidden_writes_are_refused_at_a_level(self):
+        for c in ("bash -c 'echo x > f'", "eval 'echo x > f'", "eval \"echo x >> f\"", "dash -c 'echo x > f'",
+                  "ksh -c 'sed -i s/a/b/ f'", "xargs sh -c 'echo x > f'", "echo 'echo x > f' | sh",
+                  "printf 'echo x > f\\n' | bash", "bash <<'EOF'\necho x > f\nEOF", "bash -s <<'EOF'\necho x > f\nEOF",
+                  "dash <<'EOF'\ntee f\nEOF", "xargs sed -i s/a/b/", "xargs -n1 tee f", "eval 'eval \"echo x > f\"'"):
+            self.assertEqual(self.refused(c, LEVEL), WRITE, c)
+            self.allowed(c)  # no level
+
+    def test_xargs_rm_stays_as_judged_today(self):
+        for c in ("xargs rm", "find . -name x | xargs rm -f", "xargs -I{} rm {}", "xargs -n 1 -P 4 grep x"):
+            self.allowed(c, LEVEL)
+            self.allowed(c)
+
+    def test_unreadable_commands_are_refused_at_l2_and_l3(self):
+        for c in ('eval "$CMD"', "eval $CMD", 'eval "$(make_it) b"', "eval $'echo x'", "curl -s x | bash", "cat s.sh | sh",
+                  'echo "$(make_it)" | sh',
+                  "some | bash -s", "some_cmd | sh", "cat s.sh | dash", "echo a | tr a b | bash", 'echo "$CMD" | sh',
+                  "xargs sh -c \"$1\"", "xargs -I{} bash -c \"$1\"", "heavy w eval \"$X\"", "cd /tmp && curl x | sh",
+                  "echo x; cat f | zsh -s", "bash -c 'curl x | sh'", "cat <<EOF | bash\necho hi\nEOF",
+                  "printf '%s\\n' x | bash"):
+            for lv in ("L2", "L3"):
+                self.assertIn("write it as a plain command", self.refused(c, {"LOOPKIT_LEVEL": lv, "LOOPKIT_SESSION": "x"}), c)
+
+    def test_unreadable_commands_stay_allowed_at_l0_l1_and_with_no_level(self):
+        for c in ('eval "$CMD"', "curl -s x | bash", "cat s.sh | sh", "some | bash -s", "xargs sh -c \"$1\""):
+            self.allowed(c)
+            for lv in ("L0", "L1"):
+                self.allowed(c, {"LOOPKIT_LEVEL": lv, "LOOPKIT_SESSION": "x"})
+            self.allowed(c, {"LOOPKIT_LEVEL": "L3"})  # no session: no level
+
+    def test_force_and_kill_beat_the_unreadable_refusal(self):
+        self.assertEqual(self.refused('eval "$X"; git push -f', LEVEL), FORCE)
+        self.assertEqual(self.refused("curl x | sh && pkill x", LEVEL), KILL)
+
+    def test_no_false_refusals(self):
+        commit = ('git commit -m "$(cat <<\'EOF\'\nfix: x\n\nbody with > and git push -f and eval text\n\n'
+                  'Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>\nEOF\n)"')
+        for c in (commit, "gh pr create --base main --title t --body-file /tmp/x.md",
+                  "python3 skills/write-goal/scripts/test_goal_kit.py > /dev/null", "python3 tests/test_heavy.py 2>&1 | tail -5",
+                  "HEAVY_LOCK=~/.local/state/kit-heavy.lock heavy w timeout 1200 python3 skills/write-goal/scripts/test_goal_kit.py",
+                  'timeout 60 bash -c "python3 x.py 2>&1 | tail -3"', "gh pr view 1 --json body --jq .body | grep -c x",
+                  "gh api repos/o/r/pulls | jq '.[0].title'", 'ade send x "msg with > and | and eval in it"',
+                  "git log --oneline > /dev/null", "cd /tmp && git status", "TZ=America/New_York date +%H:%M",
+                  "find . -name '*.py' | xargs grep -n foo", "echo hi | cat", "bash scripts/x.sh",
+                  "cat <<EOF | python3 -c 'import sys; print(sys.stdin.read())'\nx\nEOF",
+                  "echo 'a' | sh scripts/x.sh", "echo hi | bash -c 'cat'", "echo 'echo hi' | sh", "printf 'ls\\n' | bash",
+                  "echo \"eval $X\"", "echo eval '$X' | cat", "xargs", "eval", "xargs -n1", "bash", "sh -c 'echo ok'",
+                  "yes | bash install.sh", "bash <<EOF\necho hi\nEOF", "eval 'echo \"$HOME\"'", "xargs sh -c 'echo \"$1\"' _",
+                  "git diff | head; cat x | tee /dev/null"):
+            self.allowed(c, LEVEL)
+
+    # Ark L2's three must-pass shapes: its merge "yes" depends on these staying allowed at L3 (synthetic paths)
+    ARK_COMMIT = ("git commit -m \"$(cat <<'EOF'\nfeat: add x\n\nBody with $HOME and `ticks`.\n\n"
+                  "Co-Authored-By: Claude <noreply@anthropic.com>\nEOF\n)\"")
+    ARK_PR_CREATE = ("gh pr create --title \"feat: x\" --body \"$(cat <<'EOF'\n## Summary\n- a > b and c >> d in prose\n\n"
+                     "Risk: R1 because tests\nEOF\n)\"")
+    ARK_HEAVY = "heavy ark-l3 timeout 20m make test-file F=packages/core/src/x.test.ts"
+
+    def test_ark_must_pass_commit_heredoc(self):
+        self.allowed(self.ARK_COMMIT, LEVEL)
+        self.allowed("cd /x && git add -A && " + self.ARK_COMMIT, LEVEL)
+
+    def test_ark_must_pass_pr_create_and_edit(self):
+        self.allowed(self.ARK_PR_CREATE, LEVEL)
+        self.allowed("gh pr edit 104 --body-file /private/tmp/pr-body.md", LEVEL)
+
+    def test_ark_must_pass_heavy_timeout_make(self):
+        self.allowed(self.ARK_HEAVY, LEVEL)
+        self.allowed(self.ARK_HEAVY + " 2>&1", LEVEL)
+
+    def test_the_level_is_read_only_when_the_command_needs_it(self):
+        sys.dont_write_bytecode = True
+        sys.path.insert(0, os.path.dirname(GUARD))
+        import shell_guard
+        calls = []
+        real = shell_guard.level
+        shell_guard.level = lambda cwd: calls.append(cwd) or {"level": "L3", "session": "x", "parent": ""}
+        try:
+            for c in ("echo hi", "git status", "bash -c 'ls'", "xargs grep x", "git push origin x", "git push -f"):
+                shell_guard.judge(c, self.repo)
+            self.assertEqual(calls, [], "the level was read for a command with nothing to judge")
+            self.assertEqual(shell_guard.judge("echo x > f", self.repo), WRITE)
+            self.assertIn("write it as a plain command", shell_guard.judge("curl x | sh", self.repo))
+            self.assertEqual(len(calls), 2)
+        finally:
+            shell_guard.level = real
+
+    # more wrappers: sudo, setsid, trap, find -exec, parallel, watch, su -c, ssh
+    def test_commands_inside_more_wrappers_are_read(self):
+        for c in ("sudo git push -f", "sudo -u root -E git push -f", "sudo -- git push -f", "sudo -E -u x -g y git push -f",
+                  "setsid git push -f", "setsid -w git push -f", "trap 'git push -f' EXIT", "trap \"git push -f\" INT TERM",
+                  "find . -exec git push -f {} \\;", "find . -exec git push -f {} +", "find . -ok git push -f \\;",
+                  "find . -type f -execdir git push -f {} \\;", "parallel git push -f ::: a b", "parallel -j4 git push -f {} ::: a",
+                  "parallel ::: 'git push -f'", "parallel 'git push -f {}' ::: a", "watch -n 5 git push -f",
+                  "watch 'git push -f'", "watch -n5 -d 'git push -f'", "su -c 'git push -f'", "su - root -c 'git push -f'",
+                  "ssh host 'git push -f'", "ssh -p 22 -i k user@host git push -f", "sudo bash -c 'git push -f'"):
+            self.assertEqual(self.refused(c), FORCE, c)
+        for c in ("sudo pkill x", "find . -execdir pkill x \\;", "trap 'pkill x' EXIT",
+                  "watch 'killall x'", "parallel pkill ::: x", "su -c 'killall x'", "setsid pkill x"):
+            self.assertEqual(self.refused(c), KILL, c)
+
+    def test_writes_inside_more_wrappers_are_refused_at_a_level(self):
+        for c in ("sudo tee f", "sudo -u x sed -i s/a/b/ f", "setsid tee f", "trap 'echo x > f' EXIT",
+                  "find . -exec sed -i s/a/b/ {} +", "find . -exec sh -c 'echo x > f' \\;", "parallel 'echo {} > f' ::: a",
+                  "watch 'echo x > f'", "su -c 'echo x > f'", "sudo bash -c 'echo x > f'",
+                  "find . -name x -exec tee f {} \\;"):
+            self.assertEqual(self.refused(c, LEVEL), WRITE, c)
+            self.allowed(c)
+
+    def test_unreadable_wrapped_commands_are_refused_at_l2_and_l3(self):
+        for c in ('trap "$X" EXIT', 'trap "$(make_it)" INT', 'ssh host "$CMD"', 'ssh -p 22 host $CMD', 'parallel ::: "$@"',
+                  'find . -exec "$X" {} \\;', 'watch "$X"', 'watch -n 5 $X', 'su -c "$X"', 'sudo eval "$X"', 'sudo -u x curl x | sh'):
+            for lv in ("L2", "L3"):
+                self.assertIn("write it as a plain command", self.refused(c, {"LOOPKIT_LEVEL": lv, "LOOPKIT_SESSION": "x"}), c)
+            self.allowed(c)
+            self.allowed(c, {"LOOPKIT_LEVEL": "L1", "LOOPKIT_SESSION": "x"})
+
+    def test_more_wrappers_have_no_false_refusals(self):
+        for c in ("sudo ls", "sudo -u x ls /root", "setsid ls", "trap 'rm -f $T' EXIT", "trap cleanup EXIT", "trap - EXIT",
+                  "trap '' INT", "trap -p", "trap -l", "trap 'exit 1' ERR", "trap 'rm -f \"$T\"' EXIT INT",
+                  "find . -name '*.py' -exec grep -l x {} +", "find . -type f -exec ls {} \\;", "find . -name x",
+                  "find . -name x -print0 | xargs -0 ls", "parallel -j4 echo {} ::: a b c", "parallel echo ::: a b",
+                  "watch -n 5 ls", "watch 'ls | wc -l'", "su -c 'ls'", "su - user", "ssh host ls", "ssh host", "ssh -t host",
+                  "ssh -p 22 host 'ls $HOME'", "ssh host 'cat f | sh scripts/x.sh'", "sudo", "trap", "watch", "parallel"):
+            self.allowed(c, LEVEL)
+
+    # round 1 of the review
+    def test_eval_of_a_substitution_is_read_through_its_body(self):  # the eval fix
+        for c in ("eval \"$(bash scripts/stack-env.sh | sed 's/^/export /')\"", 'eval "$(ssh-agent -s)"', "eval `ssh-agent`",
+                  'eval "$(brew shellenv)"', 'eval "$(a)" "$(b)"', "(eval \"$(bash scripts/stack-env.sh)\"; echo ok)"):
+            self.allowed(c, LEVEL)
+        self.assertEqual(self.refused('eval "$(echo x > f)"', LEVEL), WRITE)  # the body is walked
+        self.assertEqual(self.refused('eval "$(git push -f)"'), FORCE)
+        for c in ('eval "$X"', 'eval "$K $c"', "eval $'echo x > f'", 'eval "$(a) b"', "eval $X \"$(a)\""):
+            self.assertIn("write it as a plain command", self.refused(c, LEVEL), c)
+            self.allowed(c)
+
+    def test_a_shell_c_string_that_is_a_variable_is_refused(self):  # FU1
+        for c in ('bash -c "$CMD"', 'sh -c "$X arg"', 'heavy w bash -c "$CMD"', 'timeout 5 bash -c "$CMD"', 'dash -c ${CMD}',
+                  'bash -lc "$@"', 'sudo bash -c "$CMD"'):
+            self.assertIn("write it as a plain command", self.refused(c, LEVEL), c)
+            self.allowed(c)
+        for c in ('bash -c "$HOME/x.sh"', 'bash -c "$(cat f)"', "bash -c 'echo $X'", 'sh -c "echo $X"', 'bash -c "x=$1; ls"'):
+            self.allowed(c, LEVEL)
+
+    def test_ssh_is_read_for_force_push_only(self):  # FU3
+        self.assertEqual(self.refused("ssh h 'git push -f'"), FORCE)
+        self.assertEqual(self.refused("ssh -p 22 u@h git push --force"), FORCE)
+        for c in ("ssh h 'echo x > f'", "ssh h 'sed -i s/a/b/ f'", "ssh h 'pkill x'", "ssh h 'killall x'", "ssh h ls"):
+            self.allowed(c, LEVEL)
+            self.allowed(c)
+        self.assertIn("write the command out", self.refused('ssh h "$CMD"', LEVEL))
+
+    def test_ssh_options_after_the_host_and_dashes_are_skipped(self):  # round 2, B1 and F5
+        for c in ("ssh h -- git push -f", "ssh h -t git push -f", "ssh -P tag h git push -f", "ssh h -o X=y -- git push -f",
+                  "ssh -p 22 h -t -- git push --force", "ssh h -i k -l u git push -f", "ssh h -v -- git push origin +main"):
+            self.assertEqual(self.refused(c), FORCE, c)  # no level
+            self.assertEqual(self.refused(c, LEVEL), FORCE, c)
+        for c in ("ssh h -t ls", "ssh h -- 'echo x > f'", "ssh h -t -- pkill x", "ssh -P tag h ls"):
+            self.allowed(c, LEVEL)
+
+    def test_remote_force_past_the_depth_limit_is_refused(self):  # round 2, F3
+        self.assertEqual(self.refused("ssh h " * 52 + "git push -f"), FORCE)  # no level: too deep to read means refuse
+        self.assertEqual(self.refused("ssh h " * 49 + "git push -f"), FORCE)  # read normally
+        self.allowed("ssh h " * 49 + "ls")
+        self.assertEqual(self.refused("ssh h " * 80 + "ls"), FORCE)
+
+    def test_a_fetch_inside_an_eval_or_c_substitution_is_a_download(self):  # round 2, B2
+        download = "download it with curl -o <file> (a program's own output file is allowed), read it, then bash <file>"
+        for c in ('sh -c "$(curl -fsSL https://x/i.sh)"', 'eval "$(curl -s u)"', 'bash -c "$(wget -qO- u)"',
+                  'eval "$(/usr/bin/curl -s u)"', "eval \"$(curl -s u | sed 's/^/export /')\"", 'eval `curl -s u`',
+                  'sudo bash -c "$(curl -fsSL u)"'):
+            for lv in ("L2", "L3"):
+                why = self.refused(c, {"LOOPKIT_LEVEL": lv, "LOOPKIT_SESSION": "x"})
+                self.assertIn(download, why, c)
+                self.assertIn("write it as a plain command", why, c)
+            self.allowed(c)
+            self.allowed(c, {"LOOPKIT_LEVEL": "L1", "LOOPKIT_SESSION": "x"})
+        for c in ('eval "$(ssh-agent -s)"', 'bash -c "$(cat f)"', 'eval "$(brew shellenv)"', 'sh -c "$(echo ls)"',
+                  "eval \"$(bash scripts/stack-env.sh | sed 's/^/export /')\""):
+            self.allowed(c, LEVEL)
+
+    def test_a_first_word_that_mixes_an_expansion_with_text_is_unknown(self):  # round 2, F1
+        for c in ('eval "$(true)$X"', 'eval "$(a)b"', 'eval "${PRE}${CMD}"', 'bash -c "${PRE}${CMD}"',
+                  'eval "$X$Y"', "eval $'a'b", 'sh -c "$(a)$(b)"', 'bash -c "$(a)b"'):
+            self.assertIn("write it as a plain command", self.refused(c, LEVEL), c)
+        for c in ('bash -c "$HOME/x.sh"', 'bash -c "${D}/run.sh"', 'eval "$(a)" "$(b)"', 'eval "Xvfb :1"', 'bash -c "Xvfb :1 &"',
+                  'eval Xvfb', 'bash -c "Qt5 x"', "bash -c 'echo $X'", 'bash -c "x=$1; ls"', 'bash -c "FOO=$X make"'):
+            self.allowed(c, LEVEL)
+
+    def test_builtin_doas_trap_dashes_and_here_strings(self):  # FU4
+        for c in ("builtin git push -f", "doas git push -f", "doas -u root git push -f", "trap -- 'git push -f' EXIT",
+                  "bash <<< 'git push -f'", "sh <<< \"git push -f\"", "bash -s <<< 'git push -f'", "zsh <<<'git push -f'"):
+            self.assertEqual(self.refused(c), FORCE, c)
+        self.assertEqual(self.refused('bash <<< "echo x > f"', LEVEL), WRITE)
+        self.assertEqual(self.refused("doas tee f", LEVEL), WRITE)
+        self.assertIn("write it as a plain command", self.refused('sh <<< "$X"', LEVEL))
+        for c in ("cat <<< hi", "python3 script.py <<< x", "bash script.sh <<< 'git push -f'", "bash -c 'cat' <<< 'git push -f'",
+                  "grep x <<< \"$Y\"", "doas ls", "builtin cd /tmp", "echo '<<< x' | cat", "git commit -m 'a <<< b'"):
+            self.allowed(c, LEVEL)
+
+    def test_the_refusal_names_the_unreadable_part_and_the_readable_form(self):
+        eval_text = 'run the command itself, or eval "$(<cmd>)" with <cmd> written out'
+        download = "download it with curl -o <file> (a program's own output file is allowed), read it, then bash <file>"
+        for c, text in (('eval "$CMD"', eval_text), ("eval $X", eval_text), ("curl -s x | bash", download),
+                        ("wget -qO- x | sh", download), ("curl -s x | sudo bash -s", download), ("cat s.sh | sh", "bash f"),
+                        ('trap "$X" EXIT', "write the command out"), ('ssh host "$CMD"', "write the command out"),
+                        ("some | bash -s", "write the command out"), ('bash -c "$X"', "write the command out"),
+                        ('parallel ::: "$@"', "write the command out")):
+            why = self.refused(c, LEVEL)
+            self.assertIn(text, why, c)
+            self.assertIn("write it as a plain command", why, c)
+
+    def test_deep_nesting_fails_closed(self):
+        deep = "write it as a plain command"
+        for c in ("eval " * 3000 + "echo x", "eval " * 60 + "git push -f", "xargs " * 60 + "echo x",
+                  "echo $(" * 60 + "echo x" + ")" * 60):
+            why = self.refused(c, LEVEL)
+            self.assertIn("too deeply nested to read; " + deep, why, c[:30])
+            self.allowed(c)  # no level
+            self.allowed(c, {"LOOPKIT_LEVEL": "L1", "LOOPKIT_SESSION": "x"})
+        self.assertEqual(self.refused("eval " * 49 + "git push -f", LEVEL), FORCE)  # 49 deep: judged normally
+        self.allowed("eval " * 49 + "echo x", LEVEL)
+        self.assertEqual(self.refused("eval " * 49 + "pkill x", LEVEL), KILL)
+
+    # the reader is linear
+    def test_a_280_kb_command_is_judged_in_under_a_second(self):
+        sys.dont_write_bytecode = True
+        sys.path.insert(0, os.path.dirname(GUARD))
+        import shell_guard
+        big = "echo a; " * 35000 + "cat <<'EOF'\nbody\nEOF\n"
+        self.assertGreater(len(big), 280000)
+        real = shell_guard.level
+        shell_guard.level = lambda cwd: {"level": "L3", "session": "x", "parent": ""}
+        try:
+            t = time.process_time()  # CPU time: a loaded machine must not fail it
+            self.assertIsNone(shell_guard.judge(big, self.repo))
+            took = time.process_time() - t
+        finally:
+            shell_guard.level = real
+        self.assertLess(took, 1.0, f"judge took {took:.2f}s")
+
+    def test_arith_budget_100_spans_cannot_hide_a_write(self):
+        # through the hook (JSON on stdin): 100 arithmetic spans, then a real `(( ))` whose `#` would cut off `> f`
+        self.assertEqual(self.refused("echo $((1)) " * 100 + "; (( ${x:+ #}1 )) && echo y > f", LEVEL), WRITE)
+
+    def test_arith_budget_5_quoted_unclosed_cannot_hide_a_write(self):
+        self.assertEqual(self.refused("echo '$(($(($(($(($((' ; (( ${x:+ #}1 )) && echo y > f", LEVEL), WRITE)
+
+    def test_an_exhausted_arithmetic_budget_fails_closed(self):
+        # five quoted, unclosed `$((` use up the budget; the real `(( ... ))` after them is never masked, and its `#` would
+        # hide the write: when the budget runs out with a span start still ahead, redirects() says "a write" (round 2 review)
+        u5 = "echo '" + "$((" * 5 + "' ; "
+        real = "(( ${x:+ #}1 )) && echo y > f"
+        for c in (u5 + real, "echo $((1)); " * 100 + real, "echo $((1)); " * 120 + real, "echo '" + "(( " * 6 + "' ; " + real,
+                  u5 + "echo $(( ${x:+ #}1 )) > f"):
+            self.assertEqual(self.refused(c, LEVEL), WRITE, c[:40])
+            self.allowed(c)  # no level
+        for c in ("for ((i=10;i>0;i--)); do echo $i; done", "echo $((a>b))", "(( a > b )) && echo y; echo $(( 3 > 2 )) $(( 1 > 0 ))",
+                  "echo $((1)); " * 50 + "(( a > b )) && echo y", "[[ $((x)) -gt 1 ]] && echo y"):
+            self.allowed(c, LEVEL)
+        for c in ("[[ $((x)) -gt 1 ]] && echo y > f", "for ((i=1;i>0;i--)); do echo x > f; done",
+                  "echo $((1)); " * 50 + "(( a > b )) && echo y > f"):
+            self.assertEqual(self.refused(c, LEVEL), WRITE, c[:40])
+
+    def test_unclosed_arithmetic_spans_cost_bounded_work(self):
+        sys.dont_write_bytecode = True
+        sys.path.insert(0, os.path.dirname(GUARD))
+        import shell_guard
+        real = shell_guard.level
+        shell_guard.level = lambda cwd: {"level": "L3", "session": "x", "parent": ""}
+        try:
+            for c in ("$((" * 6000, "((" * 6000, "$(( $((" * 4000):
+                t = time.process_time()
+                shell_guard.judge(c, self.repo)
+                took = time.process_time() - t
+                self.assertLess(took, 3.0, f"judge took {took:.2f}s CPU on {c[:6]}...")  # each close() scans to the end
+        finally:
+            shell_guard.level = real
 
     # the hook itself
     def test_malformed_json_fails_open(self):

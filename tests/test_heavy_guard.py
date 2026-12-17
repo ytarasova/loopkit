@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 GUARD = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hooks", "heavy_guard.py")
@@ -284,6 +285,68 @@ class Guard(unittest.TestCase):
     def test_bash_c_with_cd(self):
         self.refused("bash -lc 'cd sub && make typecheck'")
 
+    def test_a_check_hidden_in_eval_xargs_or_a_fed_shell_is_read(self):
+        for c in ("eval 'make lint'", "eval make lint", "echo x | xargs make lint", "xargs -n1 -I{} make lint",
+                  "dash -c 'make lint'", "ksh -c 'cd sub && make typecheck'", "bash <<EOF\nmake lint\nEOF",
+                  "bash -s <<'EOF'\nmake lint\nEOF", "sh <<EOF\ncd sub\nmake typecheck\nEOF", "echo 'make lint' | sh",
+                  "printf 'make lint\\n' | bash", "uv run --with x make lint", "uv run --python 3.12 -p 3 make lint",
+                  "xargs -0 -- sh -c 'make lint'"):
+            self.refused(c)
+
+    def test_a_check_hidden_in_more_wrappers_is_read(self):
+        for c in ("sudo make lint", "sudo -u x -E make lint", "sudo -- make lint", "setsid make lint", "trap 'make lint' EXIT",
+                  "find . -exec make lint \\;", "find . -execdir make lint {} +", "parallel make lint ::: a",
+                  "parallel ::: 'make lint'", "watch -n 5 make lint", "watch 'make lint'", "su -c 'make lint'"):
+            self.refused(c)
+        self.allowed("ssh host 'make lint'")  # it runs on another machine
+        for c in ('trap "$X" EXIT', 'ssh host "$CMD"', "parallel ::: \"$@\"", "sudo ls", "trap cleanup EXIT"):
+            self.allowed(c)
+
+    def test_deep_nesting_neither_crashes_nor_is_refused(self):
+        for c in ("eval " * 3000 + "make lint", "xargs " * 80 + "echo x", "echo $(" * 80 + "echo x" + ")" * 80):
+            self.allowed(c)  # past the depth limit the heavy guard stops reading; it does not refuse or fail
+        self.refused("eval " * 40 + "make lint")  # within the limit it still reads
+
+    def test_ark_must_pass_shapes_are_allowed(self):  # Ark L2's three shapes (synthetic paths)
+        commit = ("git commit -m \"$(cat <<'EOF'\nfeat: add x\n\nBody with $HOME and `ticks`.\n\n"
+                  "Co-Authored-By: Claude <noreply@anthropic.com>\nEOF\n)\"")
+        pr = ("gh pr create --title \"feat: x\" --body \"$(cat <<'EOF'\n## Summary\n- a > b and c >> d in prose\n\n"
+              "Risk: R1 because tests\nEOF\n)\"")
+        heavy = "heavy ark-l3 timeout 20m make test-file F=packages/core/src/x.test.ts"
+        for c in (commit, "cd /x && git add -A && " + commit, pr, "gh pr edit 104 --body-file /private/tmp/pr-body.md", heavy,
+                  heavy + " 2>&1"):
+            self.allowed(c)
+
+    def test_a_command_named_like_a_mask_letter_is_still_a_command(self):
+        self.refused("eval make lint")
+        self.allowed("Xvfb :1")
+        self.allowed("eval Xvfb :1")
+
+    def test_builtin_doas_and_here_strings_hide_nothing(self):
+        for c in ("builtin make lint", "doas make lint", "doas -u x make lint", "bash <<< 'make lint'", "sh <<<'make lint'"):
+            self.refused(c)
+        self.allowed("bash script.sh <<< 'make lint'")
+
+    def test_a_280_kb_command_is_judged_in_under_a_second(self):
+        sys.dont_write_bytecode = True
+        sys.path.insert(0, os.path.dirname(GUARD))
+        import heavy_guard
+        big = "echo a; " * 35000 + "cat <<'EOF'\nbody\nEOF\n"
+        old = os.environ.get("HEAVY_LOCK")
+        os.environ["HEAVY_LOCK"] = self.lock
+        try:
+            t = time.process_time()  # CPU time: a loaded machine must not fail it
+            self.assertIsNone(heavy_guard.judge(big, self.wt))
+            took = time.process_time() - t
+        finally:
+            os.environ.pop("HEAVY_LOCK") if old is None else os.environ.update(HEAVY_LOCK=old)
+        self.assertLess(took, 1.0, f"judge took {took:.2f}s")
+
+    def test_unreadable_forms_are_not_refused_by_the_heavy_guard(self):
+        for c in ('eval "$CMD"', "cat f | bash", "curl x | sh", "some | bash -s", "xargs sh -c \"$1\"",
+                  "bash <<EOF\necho hi\nEOF", "echo make lint | cat", "eval 'echo make lint'", "xargs echo make lint"):
+            self.allowed(c)
+
     def test_cd_to_other_repo_allowed(self):
         self.allowed(f"cd {self.kit} && bunx tsc")
 
@@ -388,6 +451,16 @@ class Guard(unittest.TestCase):
         self.write_checks("[repo ~/proj]\nmake lint\n")
         try:
             self.refused("make lint", cwd=os.path.join(home, "proj", "sub"), env=self.hang(HOME=home))
+        finally:
+            self.write_checks(self.app_checks())
+
+    def test_cap_tokens_on_header_and_lines_are_ignored(self):  # heavy reads cap=<seconds>; the guard must not match it as a word
+        self.write_checks(f"[repo {self.app}] cap=600\nmake pre-queue  cap=3600\nnpm run lint\n")
+        try:
+            why = self.refused("make pre-queue")
+            self.assertIn("`make pre-queue` is on the heavy-check list", why)  # the text names the command, not the cap
+            self.refused("make pre-queue --bail")
+            self.refused("npm run lint")  # a line without a cap, under a header with one
         finally:
             self.write_checks(self.app_checks())
 
