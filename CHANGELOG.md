@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.14.48
 
 A release script: the version is picked at merge time, so parallel PRs stop renumbering by hand.
 
