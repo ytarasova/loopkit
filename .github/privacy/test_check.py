@@ -63,8 +63,15 @@ class PatternTests(unittest.TestCase):
         self.assertNotIn(HANDLE, "".join(f for f, _, _ in hits(text)))
 
     def test_renamed_file_path_is_scanned(self):
-        text = f"diff --git a/old.md b/new{HOME}.md\nsimilarity index 100%\nrename from old.md\nrename to new{HOME}.md\n"
-        self.assertEqual([n for _, _, n in hits(text)], ["home-path"])
+        text = f"diff --git a/old.md b/new-{HANDLE}.md\nsimilarity index 100%\nrename from old.md\nrename to new-{HANDLE}.md\n"
+        self.assertEqual([n for _, _, n in hits(text)], ["person-handle"])
+
+    def test_home_path_must_start_a_path(self):
+        u = "/Us" + "ers/bob"
+        for line in ("api" + u.lower() + "/list", "src" + u.lower() + "/x.py", "a-" + u, "a." + u, "x" + u):
+            self.assertEqual(hits(diff("a.md", added=[line])), [], line)
+        for line in (u, " " + u.lower(), '"' + u, "(" + u, "C:\\Us" + "ers\\bob"):
+            self.assertEqual([n for _, _, n in hits(diff("a.md", added=[line]))], ["home-path"], line)
 
     def test_own_repo_name_passes(self):
         self.assertEqual(hits(diff("README.md", added=["gh " + OWN_REPO])), [])
