@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+A release script: the version is picked at merge time, so parallel PRs stop renumbering by hand.
+
+| Change | Where |
+| --- | --- |
+| `scripts/release.py <pr> [--dry-run] [--repo <path>]` takes the next `v0.14.<n>` tag, merges `origin/main` into the PR branch, sets the number in `plugin.json`, `config.py`, the `## Unreleased` heading (and its `### Upgrading from <prev>` line) and every `NAME = (0, 14, x)  # set at merge` constant (the marker becomes `# since 0.14.N`), commits and pushes, waits for the checks, squash-merges, pushes to `release/0.14` and creates the release. It refuses on a dirty tree, a conflict, no `## Unreleased`, a failing check, or `main` moving twice. | `scripts/release.py` |
+| Tests build a scratch repo with a bare origin and fake `gh` through the script's one runner function; CI runs them. | `tests/test_release.py`, `.github/workflows/ci.yml` |
+| A "Releasing" section tells PRs to write `## Unreleased` and mark new gate constants. | `README.md` |
+
 ## 0.14.28
 
 The kit's own tests start far fewer processes; no check changes what it reports.

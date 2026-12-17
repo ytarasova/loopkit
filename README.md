@@ -247,5 +247,17 @@ patterns are in `.github/privacy/patterns.txt`; only added lines count, and the 
 Named words are kept in that file only as SHA-256 hashes, so the list itself leaks nothing.
 Check a branch locally with `python3 .github/privacy/check.py origin/main HEAD`.
 
+## Releasing
+
+The version is picked at merge time, so PRs never renumber by hand. A PR writes its notes under `## Unreleased` in
+`CHANGELOG.md` (with `### Upgrading from <prev>` if it needs one) and marks each new gate constant
+`NAME = (0, 14, 99)  # set at merge`. The merger runs `python3 scripts/release.py <pr-number>`: it takes the next
+`v0.14.<n>` tag, merges `origin/main` into the PR branch, writes the number into `plugin.json`, `config.py`, the
+CHANGELOG heading and the marked constants (the marker becomes `# since 0.14.N`), commits `release: loopkit 0.14.N`,
+pushes, waits for the checks, squash-merges, pushes the result to `release/0.14` and creates the GitHub release.
+It refuses with one line on a dirty tree, a merge conflict, a missing `## Unreleased`, a failing check, or `main`
+moving twice. `--dry-run` does the local steps and prints every push and `gh` write instead of running it;
+`--repo <path>` runs it elsewhere. Tests: `python3 -m unittest tests/test_release.py`.
+
 The intent skill credits Matt Pocock's `grilling` and Switch Dimension's
 `molten-validate`, both MIT.
