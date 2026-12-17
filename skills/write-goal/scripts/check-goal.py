@@ -102,6 +102,17 @@ def plan_steps(body: str) -> list[tuple[str, str]]:
     return [(n, t) for n, t in out]
 
 
+def bold_steps(body: str) -> list[tuple[str, str]]:
+    """plan_steps, but the steps end at the first line starting with `**`, as the old `\\n**` split ended them."""
+    out = []
+    for n, t in plan_steps(body):
+        head, *rest = t.split("\n**", 1)
+        out.append((n, head))
+        if rest:
+            break
+    return out
+
+
 ESTIMATE = re.compile(r"\bEstimate:[ \t]*(?:(\d+(?:\.\d+)?)[ \t]*h)?(?:[ \t]*(\d+)[ \t]*m)?")
 STEP_MAX, STEP_IDEAL, PLAN_MAX = 4 * 60, 60, 16 * 60  # minutes: a step at most 4h (1h or less ideally), a plan (a task) at most 16h
 KEEP = 'The owner: "always keep shipping!"'
@@ -213,6 +224,7 @@ def check(goal: str, master: str, prog: str, cfg: dict, evidence: str = "") -> t
     reports = check_pr.owner_rules(master, check_pr.REPORTS)  # and one started before report lines on those
     close = check_pr.owner_rules(master, check_pr.CLOSE)  # and one started before the close check on those
     plan_eta = check_pr.owner_rules(master, check_pr.PLAN_ETA)  # and one started before plan ETAs on those
+    lands_1a = check_pr.owner_rules(master, check_pr.LANDS_1A)  # and one started before the Lands check read 1a steps on those
     if master and not owner:
         warns.append('the master plan has no "Kit: <version>" line, so this goal started before kit 0.14: '
                      "the Owner read and the watch are not checked")
@@ -338,13 +350,13 @@ def check(goal: str, master: str, prog: str, cfg: dict, evidence: str = "") -> t
             fails.append(f"master plan's orchestrator is {orch.group(1)} but the goal does not name it; rescaffold with --orchestrator")
         for head, body in plans.items():
             block = body.split("**Steps**", 1)[1].split("\n**", 1)[0] if "**Steps**" in body else ""
-            for step in re.findall(r"^\d+\.\s[^\n]*", block, re.M):
+            for step in ([f"{m}. {t.split(chr(10))[0]}" for m, t in bold_steps(body)] if lands_1a else re.findall(r"^\d+\.\s[^\n]*", block, re.M)):
                 if not re.search(r"\bModel:\s*(haiku|sonnet|opus)\b", step, re.I):
                     fails.append(f'"{head}" step names no model ("Model: haiku, sonnet or opus"): {step[:50]}')
         for head, body in plans.items():
             n = re.match(r"Plan (\d+)", head)
             block = body.split("**Steps**", 1)[1].split("\n**", 1)[0] if "**Steps**" in body else ""
-            for m, line in re.findall(r"^(\d+)\.\s(.*?)(?=^\d+\.\s|\Z)", block, re.M | re.S):  # a step runs to the next
+            for m, line in (bold_steps(body) if lands_1a else re.findall(r"^(\d+)\.\s(.*?)(?=^\d+\.\s|\Z)", block, re.M | re.S)):  # a step runs to the next
                 claim = re.search(PROVES, line)
                 if n and claim:
                     step_proves[(n.group(1), m)] = set(re.findall(r"\bUC\d+\b", claim.group(1)))
