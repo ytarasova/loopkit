@@ -7,8 +7,9 @@
     python3 progress.py <slug> [<date>] watch              stamp "Watched: YYYY-MM-DD HH:MM UTC" after a watch pass
     python3 progress.py <slug> [<date>] report <kind> [<n>] [--none "<reason>"] "<text>"
                                                            add "- YYYY-MM-DD HH:MM UTC: <kind> merged: #<n>: <text>" at the end of ## Reports
-        kinds: blocker, decision, finish, live, signal. finish, live and signal need the merge number <n>; blocker and
-        decision may take one. --none "<reason>" (live and signal only) writes "none: <reason>" in place of the text.
+        kinds: blocker, decision, finish, live, signal. finish, live and signal need the merge number <n>; blocker takes
+        no number, decision takes an optional one before its text. --none "<reason>" (live and signal only) writes
+        "none: <reason>" in place of the text, and the text may then be left out (the number is still needed).
         The report also goes to the parent, with the host's message (e.g. ade send).
 
 The time is read once, from the system clock in UTC. The file is replaced whole, or left as it was.
