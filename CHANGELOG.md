@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.14.8
+## 0.14.9
 
 A privacy gate for this public repo. No goal check changes: goals on any Kit print what they printed under 0.14.7.
 
@@ -8,10 +8,24 @@ A privacy gate for this public repo. No goal check changes: goals on any Kit pri
 | --- | --- |
 | A CI job fails a pull request that adds a line with a home path, an internal project or company name, an internal issue id, or a person's handle (the repo's own name and the plugin's author excepted). Only added lines count. It runs the base branch's checker, so a pull request cannot loosen the gate that judges it; on the gate's own first pull request it skips with a notice. | `.github/privacy/`, `.github/workflows/privacy.yml`, README |
 
-### Upgrading from 0.14.7
+### Upgrading from 0.14.8
 
 Nothing to copy for goals. A repo that wants the same gate copies `.github/privacy/` and `.github/workflows/privacy.yml` and edits `patterns.txt` to its own names.
 
+## 0.14.8
+
+Repo skills win: a hook in the plugin (until now skills only). In a repo that has its own `.claude/skills/<name>/SKILL.md`, the plugin's `loopkit:<name>` is refused, as a Skill call and as a typed `/loopkit:<name>`, and the message names the repo's own `<name>` to use. Outside such a repo nothing changes. It treats every session and subagent alike and never reads `LOOPKIT_LEVEL`. No check change.
+
+| Change | Where |
+| --- | --- |
+| The guard and its hook wiring (PreToolUse `Skill`, UserPromptSubmit). | `hooks/skill_guard.py`, `hooks/hooks.json` (new) |
+| The `repoSkillsWin` option, default on. | `.claude-plugin/plugin.json` |
+| 28 tests, run by CI's `kit-tests`. | `tests/test_skill_guard.py`, `.github/workflows/ci.yml` |
+| "Hooks" section. | `README.md` |
+
+### Upgrading
+
+Update the loopkit plugin on each machine (`/plugin update loopkit@loopkit`, then restart the session): the hook loads with it, on by default. A repo that copied a loopkit skill into its own `.claude/skills/` now gets its copy; to keep running `loopkit:<name>` there, set the plugin option `repoSkillsWin` to false, or start the session with `LOOPKIT_REPO_SKILLS_WIN=0`.
 ## 0.14.7
 
 The agent levels on the 0.14 kit, as skills. No check changes: goals on any Kit print what they printed under 0.14.6.
