@@ -272,6 +272,14 @@ In an L2 or L3 session (main thread or subagent; not L0, L1 or no level) whose o
 that names no model is refused with `name the model: model: "sonnet" for a build, "opus" for review, design or diagnosis`.
 The prompt is never read.
 
+In an L2 or L3 session of any model, a dispatch that runs on opus or fable must say what it is for: its
+`tool_input.description` starts with `review`, `design`, `diagnose`, `research`, `audit` or `verify` (the first word,
+case-insensitive, leading punctuation stripped; `Reviewer notes` does not count). Otherwise it is refused with `start the
+description with review/design/diagnose/research/audit/verify, or use model: "sonnet" for a build`. A dispatch is on opus
+or fable when its explicit `model` is opus or fable (alias or full id), when it names no model and its type's agent file
+pins opus or fable, or when it is a fork in an opus or fable session. A sonnet or haiku dispatch passes with any
+description. A dispatch that names no model, in an opus or fable session, is judged by the first rule (below) first.
+
 - **Session model:** the last real assistant `message.model` (not `<synthetic>`) in the tail of `transcript_path`, 200 KB,
   doubled up to 4 MB while it holds none. For a subagent's call (the input carries `agent_id`), its own transcript,
   `<transcript_path without .jsonl>/subagents/agent-<agent_id>.jsonl`, when that file exists (else the parent's), so a
@@ -286,9 +294,9 @@ The prompt is never read.
   variable naming sonnet or haiku, any non-fork call counts as named. The hook sees the variables in its own environment.
 - **Allowed by design:** `Explore`, `Plan`, `claude-code-guide`, `web-fetch` and `statusline-setup` (read-only helpers;
   Plan and Explore may run on opus).
-- **Forks:** a fork (`subagent_type: "fork"`) runs on the session's model whatever it names, and the guard does not read
-  prompts, so every fork in an opus or fable L2 or L3 session is refused: `a fork runs on this session's opus model:
-  dispatch a named agent instead (model: "sonnet" for a build, "opus" for review)`.
+- **Forks:** a fork (`subagent_type: "fork"`) runs on the session's model whatever it names, so in an opus or fable
+  L2 or L3 session it is on opus: it is allowed with a description that starts with one of the six words, and refused
+  with the description message otherwise. In a sonnet or haiku session it is allowed.
 
 Any error allows the call (one line on stderr). It writes nothing, not even a `.pyc`. Not done: a subagent's own session
 model (its `transcript_path` is the parent's). Tests: `python3 -m unittest tests/test_dispatch_guard.py`.

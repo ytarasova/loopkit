@@ -25,6 +25,8 @@ run a goal, its master plan names `Level: L1` and `Parent: <the L0 session>`.
 
 The levels write no code (plans, progress, evidence and pages excepted). Build steps go to sonnet subagents (haiku
 when the step is mechanical). Opus (or fable) orchestrates, designs, diagnoses and reviews.
+Every subagent dispatch names its model. An opus dispatch's description starts with review, design, diagnose, research,
+audit or verify. A fork runs on the session's model, so never fork to build.
 
 ## Your job
 

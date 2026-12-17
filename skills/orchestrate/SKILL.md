@@ -68,7 +68,9 @@ done, the worktree is yours to remove (job 6).
    every session through the host's launcher (with ade: `ade new`), whose agent command runs without permission
    prompts; never start one another way. Every subagent prompt carries the rule: files are read and changed with the
    Read, Edit and Write tools only, never `sed -i`, python or node file writes, heredocs, `>`, `>>` or `tee` into files
-   (Bash runs programs). Add the host's rule for heavy checks, if it has one.
+   (Bash runs programs). Add the host's rule for heavy checks, if it has one. Every subagent dispatch names its model:
+   builds use sonnet (haiku when mechanical); an opus dispatch's description starts with review, design, diagnose,
+   research, audit or verify; a fork runs on the session's model, so never fork to build.
 4. A goal's brief answers six things: the goal, and how done is checked by something outside the implementer;
    observability; data security; access control, with a test that a refused caller is refused; audit; the check after
    deploy. A gap is stated with its reason.

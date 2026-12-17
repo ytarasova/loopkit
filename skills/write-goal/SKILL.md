@@ -258,7 +258,10 @@ step on opus or fable unless its title (its words before the first colon or
 period) starts with design, review, diagnose or orchestrate and the whole step
 before its `Model:` names no second build verb ("Design and implement ...",
 "Review. Then fix the findings." fail). Tell the owner the orchestrator choice and its reason before the
-goal is handed over.
+goal is handed over. Every subagent dispatch names its model: builds use
+sonnet (haiku when mechanical). An opus dispatch's description starts with
+review, design, diagnose, research, audit or verify. A fork runs on the
+session's model, so never fork to build.
 
 **The sequence.** Every task runs these steps in this order. A step starts
 only when the one before it passed; a failure goes back to the step that
