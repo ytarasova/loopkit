@@ -666,6 +666,17 @@ class HeavyTest(unittest.TestCase):
         self.assertFalse([s for s in self.dir.iterdir() if ".cap." in s.name])  # and no marker was written
         os.kill(pid, signal.SIGKILL)  # ended by its own pid
 
+    def test_a_dead_heavy_its_parent_has_not_reaped_still_ends_its_timer(self):  # a zombie passes kill -0 and shows its old start time
+        self.addCleanup(self.kill_leftovers, "sleep 4329")
+        h = self.start("zombie", "sh", "-c", "exec sleep 4329 >/dev/null 2>&1", HEAVY_SLOTS="1", HEAVY_MAX_HOLD="2", HEAVY_KILL_GRACE="1")
+        self.until(lambda: self.settled(h))
+        pid = self.check_pid()
+        h.send_signal(signal.SIGKILL)  # and never h.wait(): this python parent does not reap it
+        time.sleep(4)  # past the cap and the grace
+        self.assertEqual(self.procs_with("sleep 4329"), [pid])  # the timer's parent is no longer heavy: nothing was signalled
+        self.assertFalse([s for s in self.dir.iterdir() if ".cap." in s.name])
+        os.kill(pid, signal.SIGKILL)
+
     def test_a_heavy_whose_start_time_differs_is_never_signalled_for(self):  # the pid-reuse case: the timer's recorded start time is faked
         h = self.start("reuse", "sleep", "4328", HEAVY_SLOTS="1", HEAVY_MAX_HOLD="2", HEAVY_KILL_GRACE="1", HEAVY_TEST_HS="Mon Jan  1 00:00:00 2001")
         self.addCleanup(self.kill_leftovers, "sleep 4328")
