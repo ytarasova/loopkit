@@ -59,9 +59,12 @@ re-scan per command (heredoc_scripts called per word)   -> test_a_280_kb_command
 
 Profiled first: the reader was linear (160 KB in 0.6 s, 320 KB in 1.3 s) but slow by a constant: the shell guard walked the
 command three times and parsed the heredoc line twice, and the heavy guard recomputed each word's forms for every list line.
-Now one walk per judge, `last_command` and the forms are memoized: a 280 KB command (35,000 `echo a; ` and a quoted heredoc)
-is judged in about 0.5 s of CPU (shell guard) and under 0.3 s (heavy guard, page gate). The tests count CPU time, so a
-loaded machine does not fail them.
+CI then measured the heavy guard at 1.44 s (a slower runner), so: one walk per judge, the parse of a text cached (the walk and
+the redirect check read the same one), `last_command` and the forms memoized, a heredoc line with no shell or interpreter
+word in it not parsed for one, and a repeated command judged once. A 280 KB command (35,000 `echo a; ` and a quoted heredoc)
+is now judged in about 0.26 s of CPU (shell guard), 0.06 s (heavy guard) and 0.07 s (page gate); 28,000 distinct commands
+(353 KB): 0.28, 0.34 and 0.06 s. The tests count CPU time, so a loaded machine does not fail them. The re-scan mutant
+(`heredoc_scripts` per command) still fails the test: 88 s.
 
 ## Replay: the last 24 h of real Bash commands through `shell_guard.judge` at L3
 
