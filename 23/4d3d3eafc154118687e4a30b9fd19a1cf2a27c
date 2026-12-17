@@ -1,0 +1,43 @@
+.claude-plugin/plugin.json
+  s_8ed3c9cd94088a::t_4b90f1032f6402 3
+.github/workflows/ci.yml
+  s_8ed3c9cd94088a::t_f71208bc7286c2 39
+CHANGELOG.md
+  s_8ed3c9cd94088a::t_2da6e6c621065d 3-25
+README.md
+  s_8ed3c9cd94088a::t_d52d7954a24c83 369-402
+hooks/hive.test.ts
+  s_8ed3c9cd94088a::t_bcd477ebae9dbd 1-199
+hooks/hive.ts
+  s_8ed3c9cd94088a::t_cb7b2bc875a5d3 1-295
+hooks/hooks.json
+  s_8ed3c9cd94088a::t_227aee182f54ad 2
+skills/orchestrate/SKILL.md
+  s_8ed3c9cd94088a::t_533f424cc680ed 60-71
+skills/orchestrate/hive-rule.md
+  s_8ed3c9cd94088a::t_7ea7c5d13f1942 1-44
+skills/supervise/SKILL.md
+  s_8ed3c9cd94088a::t_8fd019dbcbb252 35-39,59-61,69-75
+skills/write-goal/SKILL.md
+  s_8ed3c9cd94088a::t_b1ce138e236368 143-145
+skills/write-goal/scripts/config.py
+  s_8ed3c9cd94088a::t_47b1db88b2ec44 10
+tests/test_hive.py
+  s_8ed3c9cd94088a::t_4bd9e88724c9a7 1-60
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "234d3d3eafc154118687e4a30b9fd19a1cf2a27c",
+  "prompts": {},
+  "sessions": {
+    "s_8ed3c9cd94088a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a434349741c4389fe",
+        "model": "unknown"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
