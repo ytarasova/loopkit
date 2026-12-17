@@ -15,4 +15,6 @@ import sys
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 have = importlib.util.find_spec("pytest") and importlib.util.find_spec("xdist")
 tool = [sys.executable, "-m", "pytest"] if have else [shutil.which("uvx") or sys.exit("needs uvx, or pytest and pytest-xdist"), "--with", "pytest-xdist", "pytest"]
-sys.exit(subprocess.call([*tool, "-n", "auto", "--durations=8", *sys.argv[1:]], cwd=root))
+parallel = subprocess.call([*tool, "-n", "auto", "-m", "not serial", "--durations=8", *sys.argv[1:]], cwd=root)
+alone = subprocess.call([*tool, "-p", "no:xdist", "-m", "serial", *sys.argv[1:]], cwd=root)  # tests marked serial, one process
+sys.exit(max(c for c in (parallel, alone) if c != 5) if (parallel, alone) != (5, 5) else 5)  # pytest's 5: nothing selected in that run
