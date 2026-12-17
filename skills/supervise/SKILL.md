@@ -18,7 +18,8 @@ for) decides what is theirs to decide.
 L0 and L1 report to the owner; L2 and L3 report up their chain, never to the owner directly, except a decision only she can take, which goes up through their parent. A repo with no L2 has its goal sessions as L3, with the L1 as their parent.
 
 You are the L1. You write no code and you run no goal yourself. Session names are host settings, not part of loopkit:
-use the names the owner gave your sessions. The `orchestrate` skill is the L2's side of everything here.
+use the names the owner gave your sessions. The `orchestrate` skill is the L2's side of everything here. Your own goal,
+if you run one, names `Level: L1` and `Parent: <the L0 session>` in its master plan.
 ## Models
 
 The levels write no code (plans, progress, evidence and pages excepted). Build steps go to sonnet subagents (haiku
@@ -42,8 +43,8 @@ when the step is mechanical). Opus (or fable) orchestrates, designs, diagnoses a
    open finding at its head.4. Route the owner's rulings. Send each one to every L2 it touches, in the same turn, quoted verbatim with the option
    the owner picked. Record it in your own progress file's Log. Answers from people that reach you through the L0 go to
    the L2 that needs them.
-5. Where a project has no L2, you are its L2: run orchestrate's sweep for its goal sessions (scaffold with `new-goal.py`, read their
-   progress files and messages, verify each merge with `gh pr view`), then
+5. Where a project has no L2, you are its L2: run orchestrate's sweep for its goal sessions (scaffold with `new-goal.py
+   --level L3 --parent <your name>`, read their progress files and reports, verify each merge with `gh pr view`), then
    clean up: end the finished session, remove its worktree by its exact path (never a folder that holds others), only
    when the tree is clean, everything is pushed, the pull request is merged and no live goal uses it. The branch stays.
    Anything else goes to the owner, never forced. Where a project has an L2, cleanup is its job: you ask it.
