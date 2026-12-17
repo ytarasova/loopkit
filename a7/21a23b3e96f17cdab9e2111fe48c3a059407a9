@@ -1,0 +1,27 @@
+.github/workflows/ci.yml
+  s_8ed3c9cd94088a::t_d55dde642b9a85 36
+CHANGELOG.md
+  s_8ed3c9cd94088a::t_70dba91829d8de 3,12,16-25,83
+README.md
+  s_8ed3c9cd94088a::t_f8de1f19f40605 400-421
+scripts/release.py
+  s_8ed3c9cd94088a::t_c4f0844936a3aa 1-367
+tests/test_release.py
+  s_8ed3c9cd94088a::t_d59b57e5d4fbf7 1-483
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "a721a23b3e96f17cdab9e2111fe48c3a059407a9",
+  "prompts": {},
+  "sessions": {
+    "s_8ed3c9cd94088a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a434349741c4389fe",
+        "model": "unknown"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
