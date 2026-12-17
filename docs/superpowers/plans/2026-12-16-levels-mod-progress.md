@@ -1,6 +1,6 @@
 # The levels mod: progress
 
-Tracking: https://claude.ai/artifact/XAPzKMCpw8AADsVFppehTN (slug f442054d-db91-4b0b-977b-328a072c5d31) ETA: 2026-12-16 23:30 EST (v0.14.7 tagged, after v0.14.6)
+Tracking: https://claude.ai/artifact/XAPzKMCpw8AADsVFppehTN (slug f442054d-db91-4b0b-977b-328a072c5d31) ETA: 2026-12-17 02:00 EST (v0.14.7 tagged; ready 2026-12-16 23:00 EST, then waits for v0.14.6, est. 01:30 EST)
 
 Where the run is. The master plan holds the facts, this file holds the state. Updated at every state change, then
 committed and pushed, and the tracking page republished from it.
