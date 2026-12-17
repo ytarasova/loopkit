@@ -86,7 +86,49 @@ refused): 0. The legit forms in the replay, refused only for a real file write i
 Refused shapes, synthetic: `cmd > <file>`, `cat > <file> <<EOF`, `sed -i '' ... <file>`, `heavy <who> bash -c 'make ... > <log>'`,
 `python3 - <<EOF` with `open(<file>, 'w')`, `tee <file>`, `pkill -f <pattern>`, `git push --force-with-lease`.
 
+## Round 1 of the review (blocker and follow-ups)
+
+The review found one blocker: `eval "$(<script> | sed ...)"` was refused as unreadable, though its body is walked (a write
+inside it is caught). Now an `eval` whose arguments are each only a `$( )` or backtick substitution is read through the
+bodies; what they print cannot be read, so this is an accident guard, not an adversarial one. `eval "$X"`, `eval "$K $c"`,
+`eval "$(a) b"` and `eval $'echo x > f'` (`$'..'` has its own mask letter, Q) stay refused. Also in this round:
+
+- `bash -c "$CMD"` (any shell `-c` string that starts with a bare variable) is refused like `eval "$X"`; `bash -c "$HOME/x.sh"` is not.
+- The pipe-into-shell refusal stays, on purpose (the README says so).
+- `ssh host '<cmd>'` is read for force-push only; its writes and kills are not this machine's.
+- `builtin` and `doas` are stripped like `sudo`; `trap -- 'cmd' EXIT` is read; `bash <<< 'cmd'` is read like a heredoc.
+- The refusal names the unreadable part and the readable form (`eval "$X"`: run the command itself, or `eval "$(<cmd>)"` with
+  `<cmd>` written out; `curl x | bash`: download it with `curl -o <file>`, read it, then `bash <file>`; `cat f | sh`: `bash f`;
+  `trap "$X"`, `ssh host "$CMD"`: write the command out).
+- Deep nesting fails closed: past 50 nested reads the shell guard refuses with "too deeply nested to read; write it as a plain
+  command" at L2 and L3 (allowed at L0, L1 and with no level); the heavy guard and the page gate stop reading there and do not
+  refuse or fail. The depth is checked before each recursion, so no RecursionError reaches the hook's fail-open.
+
+Mutation, this round: 9 of 9 killed (eval of only substitutions off, `bash -c "$CMD"` allowed, `builtin` not stripped,
+`doas` not stripped, `trap --` not skipped, here-strings not read, the depth check off, the ssh force-push reading off, `$'..'`
+masked as X).
+
+### Replay on the new head (the last 24 h, L3, every project; then the ark projects alone)
+
+```
+every project: commands 37264, unique 35361, refused 3106
+  write: python writing a file 1260, cmd > <file> 1005, sed -i 233, cmd >> <file> 220, cat > <file> <<EOF 219, tee <file> 64, other 8
+  pattern kill 69, force-push 19
+  "write it as a plain command" 9: eval of a variable 6 (five loops that run eval "$K $c", one eval "$TLINES"),
+    a variable as the -c string 2 (bash -c "$CMD", sh -c "$SH"), a pipe into a shell 1 (sed ... | sh)
+ark projects: commands 17874, unique 17157, refused 1920
+  python writing a file 878, cmd > <file> 563, cmd >> <file> 151, sed -i 138, cat > <file> <<EOF 120, tee <file> 37, other 5
+  pattern kill 27, "write it as a plain command" 1 (sed ... | sh inside sh -c)
+```
+
+The shapes the owner named, in the ark projects: `heavy <who> timeout <n>m make ...` (54 seen, 15 refused, all real writes),
+`ade send` with quoted multi-line text (84 seen, 64 refused for a real write elsewhere in the command), `gh ... --jq` with pipes
+(295, 14), for-loops over sessions (327, 68) and `cd <worktree> && ...` (12,052, 1,413, one of them the `sed ... | sh`
+above): no write-free refusal in any shape. The `eval "$(bash scripts/stack-env.sh | sed ...)"` startup line was not in
+the window (it had aged out); the same forms judged directly at L3 are allowed.
+
 ## Owner note
 
-`eval "$(<script> | sed 's/^/export /')"` (loading a script's variables) is now refused at L2 and L3. Write it as a plain
-command: run the script, then `export` the values it prints, or source a file made with the Write tool.
+`eval "$(<script> | sed 's/^/export /')"` (loading a script's variables) is allowed: its body is read. `eval "$VAR"`,
+`bash -c "$VAR"` and a script piped into a shell from `curl`, `cat` or another command are refused at L2 and L3; write the
+command out as a plain command.
