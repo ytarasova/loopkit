@@ -908,6 +908,43 @@ def page_test() -> None:
         os.remove(f"{repo}/.claude/loopkit/page.html")
         gone = f"{tmp}/gone.html"
         assert run("page.py", "nope", "--out", gone, cwd=repo).returncode != 0 and not os.path.exists(gone)
+        # --out into a missing directory is one line naming the path, not a traceback
+        bad = f"{tmp}/nodir/x.html"
+        got = run("page.py", "t", "2026-01-01", "--out", bad, cwd=repo)
+        assert got.returncode != 0 and "Traceback" not in got.stderr and bad in got.stderr and len(got.stderr.strip().splitlines()) == 1, got.stderr
+        # a master with no Level or Parent shows "none"
+        master = f"{repo}/docs/plans/2026-01-01-t-master.md"
+        with open(master) as f:
+            mtext = f.read()
+        with open(master, "w") as f:
+            f.write(re.sub(r"^Level:.*\n", "", mtext, flags=re.M))
+        assert run("page.py", "t", "2026-01-01", "--out", out, cwd=repo).returncode == 0
+        with open(out) as f:
+            words = re.sub(r"\s+", " ", re.sub(r"<[^>]*>", " ", f.read()))
+        assert "Level none" in words and "Parent none" in words, words[:400]
+        with open(master, "w") as f:
+            f.write(mtext)
+        # no Tracking line: no link. A Tracking URL with a quote stays escaped inside the href
+        with open(prog) as f:
+            ptext = f.read()
+        link = lambda url: re.sub(r"^((?:\*\*)?Tracking:(?:\*\*)? )https://\S+", lambda m: m.group(1) + url, ptext, count=1, flags=re.M)
+        assert link("https://x/y") != ptext
+        with open(prog, "w") as f:
+            f.write(re.sub(r"^(?:\*\*)?Tracking:.*\n", "", ptext, flags=re.M))
+        assert run("page.py", "t", "2026-01-01", "--out", out, cwd=repo).returncode == 0
+        with open(out) as f:
+            assert "href=" not in f.read()
+        with open(prog, "w") as f:
+            f.write(link('https://x/"onmouseover="a'))
+        assert run("page.py", "t", "2026-01-01", "--out", out, cwd=repo).returncode == 0
+        with open(out) as f:
+            quoted = f.read()
+        assert 'href="https://x/&quot;onmouseover=&quot;a"' in quoted and '"onmouseover="' not in quoted, quoted
+        # a malformed Now is one clear line and exit 1, with no traceback
+        with open(prog, "w") as f:
+            f.write(re.sub(r"^\*\*Now \(", "**Now [", ptext, count=1, flags=re.M))
+        got = run("page.py", "t", "2026-01-01", "--out", out, cwd=repo)
+        assert got.returncode == 1 and "Traceback" not in got.stderr and "Now" in got.stderr and len(got.stderr.strip().splitlines()) == 1, got.stderr
 
 
 def person_words_test() -> None:
