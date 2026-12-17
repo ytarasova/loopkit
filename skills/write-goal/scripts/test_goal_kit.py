@@ -2223,6 +2223,144 @@ def copy_without_plugin_test() -> None:
         assert out.stdout.strip() == "ok", out.stderr[-400:]
 
 
+FAKE_GH_RUNS = """#!/bin/sh
+d=$(dirname "$0")
+[ "$1" = pr ] && { cat "$d/pr.json"; exit 0; }
+echo "$2" >> "$d/calls"
+case "$2" in
+  *head_sha=*) cat "$d/runs.json"; exit 0;;
+  repos/*) f="$d/run-$(basename "$2").json"; [ -f "$f" ] && { cat "$f"; exit 0; };;
+esac
+echo "HTTP 404" >&2
+exit 1
+"""
+
+
+def suite_run_test() -> None:
+    """`full suite: CI <run url>` is the tests' output only for a green run of the suite's workflow, in the PR's repo, on
+    its head; pr-body.py writes such a body, leaves blanks for what it cannot know, and writes none after a failed check."""
+    head, old = "a1b2c3d4" * 5, "0f9e8d7c" * 5
+    wf = ".github/workflows/ci.yml"
+    url = "https://github.com/o/r/actions/runs/123"
+    with tempfile.TemporaryDirectory() as tmp:
+        repo, bin_ = f"{tmp}/r", f"{tmp}/bin"
+        os.makedirs(f"{repo}/.claude")
+        os.makedirs(bin_)
+        with open(f"{repo}/.claude/loopkit.json", "w") as f:
+            json.dump({"assurance": ["tests", "lint"]}, f)
+        with open(f"{bin_}/gh", "w") as f:
+            f.write(FAKE_GH_RUNS)
+        os.chmod(f"{bin_}/gh", 0o755)
+        env = dict(os.environ, PATH=bin_ + os.pathsep + os.environ["PATH"])
+        def read(path: str) -> str:
+            with open(path) as f:
+                return f.read()
+        calls = lambda: read(f"{bin_}/calls").split() if os.path.exists(f"{bin_}/calls") else []
+
+        def write(name: str, data) -> None:
+            with open(f"{bin_}/{name}", "w") as f:
+                json.dump(data, f)
+
+        def green(**over) -> dict:
+            return {"path": wf, "head_sha": head, "status": "completed", "conclusion": "success", "html_url": url, **over}
+
+        def body(line: str, text: str = GOOD) -> str:
+            text = text.replace("```\n$ make tests\n12 passed\n$ make lint\n0 errors\n```", "```\n$ make lint\n0 errors\n```")
+            return text.replace("## Assurance\n\n", f"## Assurance\n\nOn {head}.\n\n{line}\n\n")
+
+        def check(line: str, *, pr: bool = True, text: str = GOOD) -> str:
+            if os.path.exists(f"{bin_}/calls"):
+                os.remove(f"{bin_}/calls")
+            write("pr.json", {"body": body(line, text), "files": [], "headRefOid": head, "number": 7, "baseRefName": "main",
+                              "url": "https://github.com/o/r/pull/7"})
+            args = ["7"] if pr else [f"{tmp}/body.md"]
+            if not pr:
+                with open(f"{tmp}/body.md", "w") as f:
+                    f.write(body(line, text))
+            r = subprocess.run([sys.executable, os.path.join(HERE, "check-pr.py"), *args], cwd=repo, env=env, capture_output=True, text=True)
+            return r.stdout + r.stderr
+
+        suite = f"full suite: CI {url}"
+        write("run-123.json", green())
+        assert check(suite).strip() == "ok", check(suite)
+        assert calls() == ["repos/o/r/actions/runs/123"], calls()  # only the digits reach gh
+        assert check(f"full suite: CI {url}/job/9").strip() == "ok"
+        assert check(f"- Full suite: CI {url}/attempts/2").strip() == "ok"
+        for over, want in (({"head_sha": old}, f"an older run: it ran on {old[:9]}, the PR head is {head[:9]}"),
+                           ({"conclusion": "failure"}, "red (conclusion failure)"),
+                           ({"conclusion": None, "status": "in_progress"}, "still running"),
+                           ({"path": ".github/workflows/privacy.yml"}, "another workflow"),
+                           ({"path": wf + "@refs/heads/main"}, "ok")):
+            write("run-123.json", green(**over))
+            got = check(suite)
+            assert want in got and (want == "ok") == (got.strip() == "ok"), (over, got)
+        os.remove(f"{bin_}/run-123.json")
+        assert "could not be read through gh" in check(suite)  # unreadable fails, never passes
+        write("run-123.json", "not an object")
+        assert "could not be read through gh" in check(suite)
+        write("run-123.json", green())
+        assert "another repo (x/y), not this PR's o/r" in check("full suite: CI https://github.com/x/y/actions/runs/123")
+        assert calls() == [], calls()  # another repo's run is never asked for
+        for bad in ("https://github.com/o/r/pull/7", "https://github.com/o/r/actions/runs/123;touch", "http://github.com/o/r/actions/runs/123",
+                    "https://github.com/o/r/actions/runs/123/job/x", "123"):
+            assert "is not a run URL" in check(f"full suite: CI {bad}"), bad
+            assert calls() == [], bad
+        # only the tests check is covered by the line: lint still needs its own output
+        assert "does not show lint" in check(suite, text=GOOD.replace("```\n$ make tests\n12 passed\n$ make lint\n0 errors\n```", "```\n$ x\n```"))
+        assert "does not show tests" in check("no suite here")
+        assert "does not show tests" in check("no suite here", text=GOOD.replace("$ make tests\n12 passed\n", f"full suite: CI {url}\n"))  # inside a fence it is output
+        # a file has no PR head: the shape is checked and a note says the run was not
+        got = check(suite, pr=False)
+        assert got.startswith("note: the full suite run was not checked") and got.strip().endswith("ok"), got
+        assert "is not a run URL" in check("full suite: CI nowhere", pr=False)
+        # a blank left anywhere is refused, by line number
+        assert "still holds a {{FILL: ...}} blank" in check(suite, text=GOOD.replace("2 lines removed", "{{FILL: result}}"))
+
+        # pr-body.py: the green run of the head is written; an older run or none leaves a blank
+        subprocess.run(["git", "init", "-q", repo], check=True)
+        subprocess.run(["git", "-C", repo, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "x"], check=True)
+        real = subprocess.run(["git", "-C", repo, "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
+
+        def writer(*extra: str, runs: list | None = None) -> subprocess.CompletedProcess:
+            write("runs.json", {"workflow_runs": runs if runs is not None else [green(head_sha=real)]})
+            return subprocess.run([sys.executable, os.path.join(HERE, "pr-body.py"), "--ask", "export a report", "--at", "2026-12-17T15:20Z",
+                                   "--acceptance", "a CSV opens", "--risk", "R1", "--because", "one new path", "--out", f"{tmp}/made.md", *extra],
+                                  cwd=repo, env=env, capture_output=True, text=True)
+        if os.path.exists(f"{tmp}/made.md"):
+            os.remove(f"{tmp}/made.md")
+        got = writer("--run", "lint=echo '```' && echo 0 errors")
+        assert got.returncode == 0, got.stderr
+        made = read(f"{tmp}/made.md")
+        assert f"Ask: 2026-12-17T15:20Z export a report\nAcceptance: a CSV opens\nRisk: R1 because one new path" in made
+        assert f"commit {real}" in made and f"full suite: CI {url}" in made and "````\n$ echo '```' && echo 0 errors\n```\n0 errors\n````" in made, made
+        got = subprocess.run([sys.executable, os.path.join(HERE, "check-pr.py"), f"{tmp}/made.md"], cwd=repo, env=env, capture_output=True, text=True)
+        assert "still holds a {{FILL: ...}} blank" in got.stdout and got.returncode == 1, got.stdout
+        hints = (("for whom", "Admins can export any report as a CSV from the Reports page and open it in a spreadsheet."),
+                 ("in plain words", "Reports export."), ("who does", "An admin exports a report"), ("$ <command>", "$ curl -s /export\n200 a,b"),
+                 ("what is read", "exports.ok above 99% for 1 h"), ("model", "opus"), ("result", "clean"), ("cross-check", "clean"),
+                 ("the guide", "docs/guide/reports.md"))
+        filled = re.sub(r"\{\{FILL: ([^}]*)\}\}", lambda m: next(v for k, v in hints if k in m.group(1)), made)
+        write("run-123.json", green(head_sha=real))
+        write("pr.json", {"body": filled, "files": [], "headRefOid": real, "number": 7, "baseRefName": "main", "url": "https://github.com/o/r/pull/7"})
+        got = subprocess.run([sys.executable, os.path.join(HERE, "check-pr.py"), "7"], cwd=repo, env=env, capture_output=True, text=True)
+        assert got.stdout.strip() == "ok", got.stdout  # a written body passes check-pr once its blanks are filled
+        for runs in ([green(head_sha=old)], [green(head_sha=real, conclusion="failure")], [green(head_sha=real, path="x.yml")], []):
+            got = writer("--run", "lint=echo 0 errors", runs=runs)
+            blank = read(f"{tmp}/made.md")
+            assert got.returncode == 0 and "full suite: CI {{FILL:" in blank and url not in blank and "no green run" in got.stderr, (runs, got.stderr)
+        os.remove(f"{tmp}/made.md")
+        with open(f"{tmp}/empty.txt", "w") as f:
+            f.write("\n")
+        got = writer("--check", f"lint={tmp}/empty.txt")
+        assert got.returncode == 1 and "is empty" in got.stderr and not os.path.exists(f"{tmp}/made.md"), got.stderr
+        got = writer("--run", "lint=echo boom; exit 3")
+        assert got.returncode == 1 and "boom" in got.stderr and not os.path.exists(f"{tmp}/made.md"), got.stderr  # no body claims a pass
+        with open(f"{tmp}/leak.txt", "w") as f:
+            f.write("ok\napi_key=k9f8a7b6c5d4e3f2a1b0\n")
+        got = writer("--check", f"lint={tmp}/leak.txt")
+        assert got.returncode == 1 and "line" in got.stderr and "credential" in got.stderr and not os.path.exists(f"{tmp}/made.md"), got.stderr
+
+
 def main() -> None:
     os.environ["TZ"] = "America/New_York"  # the owner's zone, wherever the suite runs: a UTC runner is a UTC owner
     __import__("time").tzset()
@@ -2942,7 +3080,7 @@ def main() -> None:
                     assert not re.search(rf"\b{re.escape(word)}\b", text, re.I), f"{name} names the kit's user ({word})"
     assurance_carry_test()
     land_stack_test()
-    for t in (risk_pr_test, copy_without_plugin_test, cli_test, git_facts_test, git_fact_reset_test, ladder_goal_test,ladder_lands_test, ladder_landed_test, closed_test, runs_test, opus_build_test, issue_test, file_edit_test,
+    for t in (risk_pr_test, suite_run_test, copy_without_plugin_test, cli_test, git_facts_test, git_fact_reset_test, ladder_goal_test,ladder_lands_test, ladder_landed_test, closed_test, runs_test, opus_build_test, issue_test, file_edit_test,
               goal_size_test, goal_warn_test, runner_plumbing_test, test_commands_setting_test, closed_markdown_test, test_run_anchor_test, opus_whole_line_test, issue_github_test,
               template_rules_test, clause_map_test, parse_and_warning_test, estimates_test, plan_total_test, shipping_test, gate_test, levels_test, new_goal_levels_test, reports_test, close_test, plan_eta_test, lands_1a_test, risk_test, step_model_1a_test, step_block_1a_test, page_test, page_check_test, person_words_test):
         t()

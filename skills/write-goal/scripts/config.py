@@ -38,6 +38,7 @@ DEFAULTS = {
     "lessons": ".claude/loopkit/lessons.md",  # the repo's lessons file; a row only on a run's branch is caught like a kit file
     "test_commands": [],  # regexes on a command line: repo test runners added to check-pr.py's own, e.g. ["make test-db"]
     "not_code": ["\\.md$"],  # regexes on changed paths that never stale assurance; narrow it where Markdown runs (prompts, agents)
+    "suite_workflow": ".github/workflows/ci.yml",  # the workflow whose green run on a PR's head is its "full suite: CI <run url>"
     "risk_r2": [],  # fnmatch globs on changed paths: R0 or R1 touching one is refused, check-pr.py
     "risk_r2_diff": [],  # regexes on every line of a changed hunk (git diff -W): R0 or R1 matching one is refused
     "clauses": {},  # {"<rule name>": "§<clause>"}: the repo's own numbers for CLAUSES, merged over them in load()
@@ -94,6 +95,8 @@ def load() -> dict:
             re.compile(rx)
         except (re.error, TypeError) as e:
             bad.append(f"risk_r2_diff has {rx!r}, which is not a regex: {e}")
+    if not isinstance(cfg["suite_workflow"], str) or not cfg["suite_workflow"].strip():
+        bad.append("suite_workflow must be the suite workflow's path, e.g. .github/workflows/ci.yml")
     if not isinstance(cfg["lessons"], str) or not cfg["lessons"].strip():
         bad.append("lessons must be a path")
     elif os.path.isabs(cfg["lessons"]) or ".." in cfg["lessons"].replace("\\", "/").split("/"):

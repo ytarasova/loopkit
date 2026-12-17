@@ -53,6 +53,12 @@ A deliverable (a PR, a body file, or a goal's evidence/goal.md; not a step's fil
   ## User guide     the guide that walks its users through it, by repo path or https URL (not an image, a PR or
                     an issue); on a PR, a guide named only by repo path is among its changed files;
                     "not-applicable, <why>" only beside "No user-visible change."
+An Assurance line "full suite: CI <run url>" is the output of the `tests` check (no fence needed for it; every other
+check keeps its own proof). On a PR, `gh` must say the run is in the PR's repo, of the `suite_workflow` setting's
+workflow, completed with conclusion success, on the PR's head sha exactly (an earlier commit never stands for it); any
+other answer, or one gh cannot give, fails. On a file there is no head: the line's shape is checked and a note says the
+run was not.
+A "{{FILL: ...}}" blank left anywhere in the body fails.
 Section headings match in any case, with or without a trailing colon.
 Anything shaped like a credential fails, reported by line number only: AWS and Google keys, GitHub, GitLab,
 Anthropic, OpenAI, Stripe, npm and Slack tokens, private keys, JWTs, signed URLs, credentials in a URL or a
@@ -73,7 +79,7 @@ import sys
 
 import config
 
-FENCE = re.compile(r"^```.*?^```[^\n]*$", re.M | re.S)
+FENCE = re.compile(r"^(`{3,32}).*?^\1[^\n]*$", re.M | re.S)  # a fence of four ticks holds a three-tick one (pr-body.py writes such)
 IMAGE = re.compile(r"!\[[^\]\n]{0,512}\]\(\s*([^)\s]+)|<img[^>]{0,1024}\ssrc=[\"']([^\"']+)", re.I)  # bounded: linear scan
 PICTURE_URL = re.compile(r"[^\s<>()\[\]\"'`]*?\.(?:png|jpe?g|gif|webp)(?=$|[?#\s)<>\]\"',;:!]|\.(?:\s|$))", re.I)  # matched at one start per https://, so linear
 HTTPS = re.compile(r"https://", re.I)
@@ -122,6 +128,9 @@ SECRET = re.compile(
     r"|(?i:(?<![A-Za-z0-9])(?:password|passwd|pwd|secret|client[_-]?secret|api[_-]?key|access[_-]?key|token)\b[\"']?\s*[=:]\s*[\"']?)"
     + _PLACEHOLDER + _MIXED + r"[^\s\"'<>,;()]{8,}(?![\w(])"
 )
+SUITE = re.compile(r"^[^\w\n]*full suite:[ \t]*CI[ \t]+(\S+)", re.M | re.I)
+RUN_URL = re.compile(r"https://github\.com/([\w.-]+/[\w.-]+)/actions/runs/(\d+)(?:/(?:job|attempts)/\d+)?")
+BLANK = re.compile(r"\{\{FILL:")
 _UNIT = r"(?:s|sec|seconds?|mins?|minutes?|m|h|hrs?|hours?|d|days?|weeks?)"
 _COUNT = r"(?:\d+|one|two|three|four|five|six|ten|fifteen|twenty|thirty|an?)"
 _FILLER = r"(?:(?:the|a|an|first|next|any|last|consecutive)\s+){0,2}"
@@ -157,6 +166,11 @@ LANDS_1A = (0, 14, 25)  # the kit whose step checks read 1a steps
 PLAN_ETA = (0, 14, 26)  # the kit whose open plans carry their own ETA
 RISK_STEPS = (0, 14, 36)  # the kit whose open master-plan steps carry "Risk: R0|R1|R2 because <reason>"
 NEED = {"ui": "the flow in screenshots (two or more: where the person lands, through to the outcome)", "service": "a curl request and its response", "cli": 'a "$ <command>" run and its output'}
+
+
+def fenced(text: str) -> list[str]:
+    """Every fenced block, fences included."""
+    return [m.group() for m in FENCE.finditer(text)]
 
 
 def masked(text: str) -> str:
@@ -235,7 +249,7 @@ def test_run(fence: str, ladder: bool = True) -> bool:
 
 
 def proof(text: str, surface: str, live: bool = False, ladder: bool = True) -> bool:
-    fences = [f for f in FENCE.findall(text) if not (live and test_run(f, ladder))]
+    fences = [f for f in fenced(text) if not (live and test_run(f, ladder))]
     if surface == "ui":
         return len(images(text)) >= 2  # a flow: where the person lands, through to what they end up with
     if surface == "service":
@@ -323,9 +337,11 @@ def problems(body: str, files: list[str], surfaces: dict[str, list[str]], checks
     out = []
     if risk == "R0":  # R0 needs no mutation result
         checks = [c for c in checks if c.lower() != "mutation"]
+    if suite_line(body) is not None:  # the CI run is the tests' output; suite_problems judges the run
+        checks = [c for c in checks if c.lower() != "tests"]
     assurance, evidence, signal, review = (section(body, s) for s in ("Assurance", "Evidence", "Signal", "Review"))
 
-    fences = FENCE.findall(assurance)
+    fences = fenced(assurance)
     if not fences:
         out.append('no "## Assurance" with each check\'s output in a fenced block')
     else:
@@ -336,7 +352,7 @@ def problems(body: str, files: list[str], surfaces: dict[str, list[str]], checks
     if ("mutation" in (c.lower() for c in checks) and assurance
             and not any(x.startswith("Assurance does not show mutation") for x in out)):
         num = lambda x: int((x or "0").replace(",", ""))
-        runs = [(num(a or c), num(b or d)) for a, b, c, d in KILLED.findall("\n".join(FENCE.findall(assurance)))]
+        runs = [(num(a or c), num(b or d)) for a, b, c, d in KILLED.findall("\n".join(fenced(assurance)))]
         runs = [(k, m) for k, m in runs if 1 <= m and k <= m]  # 0 of 0 claims nothing ran
         if not runs and not re.search(r"^[^\w\n]*mutation\w*\b[^\n]*?\bnot-applicable[^\w\n]+\w", assurance, re.M | re.I):
             out.append('Assurance shows no mutation result: "N of M killed" in the fenced output (each new rule or branch '
@@ -356,7 +372,7 @@ def problems(body: str, files: list[str], surfaces: dict[str, list[str]], checks
         kind = (ucs or {}).get(uc, "")  # "Supports UC<n>" is no key of ucs: plumbing shows its tests, not a surface
         if not proof(text, kind, live and not uc.startswith("Supports"), ladder):
             label = f"{uc} ({kind})" if kind else uc
-            if live and any(test_run(f, ladder) for f in FENCE.findall(text)):  # it shows tests where a live run belongs
+            if live and any(test_run(f, ladder) for f in fenced(text)):  # it shows tests where a live run belongs
                 out.append(f"{label} is proven only by test-runner output: tests are Assurance; show it working on a running stack, "
                            f"{NEED.get(kind, 'its output or a screenshot')}")
             else:
@@ -412,9 +428,65 @@ def problems(body: str, files: list[str], surfaces: dict[str, list[str]], checks
     if unclosed >= 0:
         out.append(f"an unclosed <!-- at line {body.count(chr(10), 0, unclosed) + 1} hides the rest of the body on GitHub: "
                    "close it with -->, or put it in `code`")
-    out += [f"line {body.count(chr(10), 0, m.start()) + 1} carries what looks like a credential: blank it before it is posted"
+    shown = uncommented(body.replace("\r\n", "\n"))
+    out += [f"line {shown.count(chr(10), 0, m.start()) + 1} still holds a {{{{FILL: ...}}}} blank: fill it" for m in BLANK.finditer(shown)][:3]
+    return out + credentials(body)
+
+
+def credentials(body: str) -> list[str]:
+    """One failure per line shaped like a credential (at most three), by line number only."""
+    return [f"line {body.count(chr(10), 0, m.start()) + 1} carries what looks like a credential: blank it before it is posted"
             for m in SECRET.finditer(body)][:3]
-    return out
+
+
+def suite_line(body: str) -> str | None:
+    """What follows "full suite: CI" on an Assurance line outside fenced output, or None when there is no such line."""
+    m = SUITE.search(masked(section(body, "Assurance")))
+    return m.group(1) if m else None
+
+
+def run_refusal(run: dict, head: str, workflow: str) -> str:
+    """Why a workflow run (the API's JSON) is not the green suite on the PR's head, or "" when it is."""
+    path = str(run.get("path") or "").split("@")[0]  # a run's path may carry "@<ref>"
+    if path != workflow:
+        return f"another workflow: it is {path or 'unknown'}, the suite is {workflow} (the suite_workflow setting)"
+    if run.get("head_sha") != head:
+        return (f"an older run: it ran on {str(run.get('head_sha'))[:9]}, the PR head is {head[:9]}: push is done, so wait for "
+                "CI on the head and name that run")
+    if run.get("status") != "completed":
+        return f"still running (status {run.get('status')}): wait for it to finish, then name it"
+    if run.get("conclusion") != "success":
+        return f"red (conclusion {run.get('conclusion')}): fix the failure and name the green run on the head"
+    return ""
+
+
+def suite_problems(body: str, head: str, pr_url: str, workflow: str) -> list[str]:
+    """The "full suite: CI <run url>" line, judged. On a PR (`head`), gh must say the run is the suite's green run on the head."""
+    url = suite_line(body)
+    if url is None:
+        return []
+    m = RUN_URL.fullmatch(url)
+    if not m:
+        return [f'full suite "{url[:80]}" is not a run URL (https://github.com/<owner>/<repo>/actions/runs/<id>): name the CI run '
+                "of the head commit"]
+    if not head:
+        return []
+    repo, run_id = m.groups()
+    mine = re.match(r"https://github\.com/([\w.-]+/[\w.-]+)/pull/\d+", pr_url)
+    if not mine:
+        return [f"full suite run {run_id} cannot be checked: the PR's repo is unknown (gh gave no github.com PR url)"]
+    if repo.lower() != mine.group(1).lower():
+        return [f"full suite run {run_id} is in another repo ({repo}), not this PR's {mine.group(1)}: name this repo's CI run"]
+    try:  # the digits only, as a list: no shell, nothing else of the URL reaches gh
+        r = subprocess.run(["gh", "api", f"repos/{mine.group(1)}/actions/runs/{run_id}"], capture_output=True, text=True)
+        run = json.loads(r.stdout) if r.returncode == 0 else None
+    except (FileNotFoundError, ValueError):
+        run = None
+    if not isinstance(run, dict):
+        return [f"full suite run {run_id} could not be read through gh (unreadable counts as not green): check gh's access "
+                "(the workflow token needs actions: read) and run it again"]
+    why = run_refusal(run, head, workflow)
+    return [f"full suite run {run_id} is {why}"] if why else []
 
 
 def closed(body: str) -> tuple[list[str], list[str]]:
@@ -582,7 +654,7 @@ def main() -> None:
             sys.exit("--ready needs a PR number or URL: a file has no conflicts or reviews")
         body, files = open(arg).read(), []
     elif re.fullmatch(r"\d+|https://\S+/pull/\d+", arg):
-        fields = "body,files,headRefOid,number,baseRefName" + (",mergeable,reviewDecision,reviews" if want_ready else "")
+        fields = "body,files,headRefOid,number,baseRefName,url" +(",mergeable,reviewDecision,reviews" if want_ready else "")
         try:
             r = subprocess.run(["gh", "pr", "view", arg, "--json", fields], capture_output=True, text=True)
         except FileNotFoundError:
@@ -611,7 +683,9 @@ def main() -> None:
     # The diff is read only when a rule needs it: R0's size, or R1 against the repo's R2 lists. R2 is never loosened by it.
     if level == "R0" or (level == "R1" and (cfg["risk_r2"] or cfg["risk_r2_diff"])):
         risk_fails += risk_problems(level, read_diff(pr if head else None, base), cfg)
-    fails = (risk_fails + problems(body, files, cfg["surfaces"], cfg["assurance"], ucs, deliverable=not step, step=owner, live=live, ladder=ladder, risk=level)
+    if not head and suite_line(body) is not None:
+        print("note: the full suite run was not checked: a file has no PR head to hold it to")
+    fails = (risk_fails + suite_problems(body, head, pr.get("url", "") if head else "", cfg["suite_workflow"]) + problems(body, files, cfg["surfaces"], cfg["assurance"], ucs, deliverable=not step, step=owner, live=live, ladder=ladder, risk=level)
              + (stale(body, head, git_changed, cfg["plans_dir"], tuple(cfg["not_code"])) if head else [])
              + (ready(pr) if want_ready else []))
     if want_closed:

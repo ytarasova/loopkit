@@ -9,6 +9,7 @@ on:
 permissions:
   contents: read
   pull-requests: read
+  actions: read  # check-pr.py reads the CI run a body names as its full suite
 
 concurrency:
   group: check-pr-${{ github.event.pull_request.number }}
