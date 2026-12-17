@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.14.27
+## 0.14.28
 
 The owner's ask: a session never force-pushes, and a level session never changes a file through the shell.
 
@@ -24,7 +24,7 @@ The owner's ask: a session never force-pushes, and a level session never changes
   `state/<slug>` branch or by `LOOPKIT_SESSION`.
 - `tests/test_shell_guard.py` and `tests/test_level.py`, both in CI.
 
-### Upgrading from 0.14.26
+### Upgrading from 0.14.27
 
 Update the plugin and restart the session; `hooks/hooks.json` gains the second Bash hook. Nothing to configure.
 A session that force-pushes on purpose now pushes a new branch, or asks the owner to run it. A level session that
