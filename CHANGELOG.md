@@ -11,9 +11,10 @@ Each merge reports its risk level, its target time and the actual time, so evide
 | The progress template and the write-goal skill describe the two. | `skills/write-goal/templates/progress.md`, `skills/write-goal/SKILL.md` |
 | A test for each level, within target, over target and no dispatch stamp. | `skills/write-goal/scripts/test_goal_kit.py` |
 
-### Upgrading from 0.14.56
+### Upgrading from 0.14.62
 
 Nothing to change. Dispatch each step with `progress.py <slug> dispatch <plan>.<step>` and finish it with `--step`; a finish without `--step` reads as before.
+
 ## 0.14.62
 
 - `hooks/dispatch_guard.py`: the session-model tail read (since 0.14.38) read a non-regular file such as /dev/zero or a FIFO without limit; it now opens regular files only and reads at most 4 MB from the end.
@@ -106,6 +107,7 @@ write-goal's SKILL.md is under 500 lines: the evidence, tracking and landing det
 ### Upgrading from 0.14.54
 
 Nothing to change. A repo with its own copy of the kit copies SKILL.md and the new `references/` folder.
+
 ## 0.14.54
 
 The Bash guards (heavy guard, shell guard, page gate) share one command reader in `hooks/heavy_guard.py`; it now sees commands that were hidden from it, and an unreadable one is refused at L2 and L3.
