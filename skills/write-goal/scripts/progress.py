@@ -148,6 +148,11 @@ def main() -> None:
         fails = ["FAIL: check-goal did not finish: " + ((check.stderr or check.stdout).strip().splitlines() or [f"exit {check.returncode}"])[-1]]
     print(*[line for line in check.stdout.splitlines() if line.startswith("next:")], *fails, f"check-goal: {len(fails)} failing; fix each before the next step, or put it under Waiting on"
           if fails else "check-goal: ok", sep="\n")
+    if os.path.isfile(f"{config.goal_base(cfg, args[0], date)}-page.html"):  # a reminder to rebuild it; the stamp stands
+        page = subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "check-page.py"),
+                               args[0], *([date] if date else [])], capture_output=True, text=True)
+        if page.returncode:
+            print(*(page.stdout.splitlines() or [f'page "{args[0]}" was not checked: ' + ((page.stderr.strip().splitlines() or [f"exit {page.returncode}"])[-1])]), sep="\n")
     link = re.search(r"^(?:\*\*)?Tracking:(?:\*\*)? (https://\S+)", new, re.M)
     if link:  # a stamp is a state change: the push and the page follow it
         print(f"then push, and republish the tracking page: {link.group(1)}")

@@ -129,7 +129,11 @@ first three, and a progress file with no tracking link:
   Parent, `As of` the Now stamp, Now, Waiting on, In flight, What is left, Steps
   and Reports. With `--session <name>` it adds one row per goal whose master plan
   says `Parent: <name>` (its Now, steps ticked of total, last report, page file).
-  Nothing checks it yet, and it is not published anywhere.
+  It is not published anywhere.
+- `scripts/check-page.py <slug> [<date>] [--html <file>]` prints `ok`, or a line
+  per failure: the page must render (its marks, JSON and scripts parse) and be
+  as current as the progress file's Now. `progress.py` runs it after a stamp when
+  the page file exists.
 - Every In flight line and every "What is left" row (the steps after the last
   task too: reviews, lanes, PRs, the report) ends with its time left.
 - The tracking page is republished at every push of the progress file. The
