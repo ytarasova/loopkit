@@ -666,9 +666,12 @@ class HeavyTest(unittest.TestCase):
         self.assertFalse([s for s in self.dir.iterdir() if ".cap." in s.name])  # no marker: nobody is left to read it
 
     def test_a_cap_kill_is_logged_only_with_exit_124(self):
-        h = self.start("sig", "sleep", "30", HEAVY_SLOTS="1", HEAVY_MAX_HOLD="1", HEAVY_KILL_GRACE="5")
+        self.addCleanup(self.kill_leftovers, "sleep 4324")
+        # the leader leaves on TERM, a child ignores it: heavy waits out the grace with the group still alive
+        h = self.start("sig", "bash", "-c", '(trap "" TERM; exec sleep 4324 >/dev/null 2>&1) & wait', HEAVY_SLOTS="1", HEAVY_MAX_HOLD="1", HEAVY_KILL_GRACE="8")
         self.until(lambda: self.settled(h))
-        time.sleep(1.5)  # the cap has fired: heavy is in its grace wait
+        self.until(lambda: [s for s in self.dir.iterdir() if ".cap." in s.name])  # the cap has fired: heavy is in its grace wait
+        time.sleep(0.5)
         h.send_signal(signal.SIGHUP)  # heavy ends with 129 before it can report the cap
         h.wait(timeout=CEILING)
         lines = self.logs()
