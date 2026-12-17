@@ -69,6 +69,9 @@ An L3 merges its own pull request on the terms in orchestrate job 5. They hold f
 `CLAUDE.md` included. When evidence is missing, no merge: the L3 reports a blocker and you name what is missing. Before
 you report a merge, verify it with `gh pr view <n> --json state,mergeCommit`.
 
+Risk levels and run rules (write-goal): each L2 holds its goals to them. Depth is the owner's to set; you pass the owner's
+word to every L2 it touches (job 4) and leave blockers versus follow-ups after 2 review rounds to the L2.
+
 ## Never
 
 - Approve a permission prompt, or answer a folder-trust prompt.
