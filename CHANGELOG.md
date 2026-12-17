@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+The owner's ask: the main thread of an L2 or L3 session writes no code; a sonnet or haiku subagent does.
+
+- `hooks/code_edit_guard.py`, a PreToolUse hook on Edit, Write, MultiEdit and NotebookEdit (Python 3.10+, stdlib only,
+  reusing `hooks/level.py`). In an L2 or L3 session's main thread (no `agent_id` in the input) a write to a file in a git
+  working tree is refused with a reason that says to dispatch a sonnet subagent (haiku when mechanical). Allowed: a path
+  with a `plans/` segment, a path under `/.claude/loopkit/`, the pages folder (`LOOPKIT_PAGES`, else
+  `<git-common-dir>/loopkit/pages`) and any path in no git tree. Subagents, L0, L1 and sessions with no level are
+  untouched. A slow or broken git, or any internal error, allows the write (one line on stderr). The hook writes no `.pyc`.
+
 ## 0.14.30
 
 The owner's ask: a session never force-pushes, and a level session never changes a file through the shell.
