@@ -118,8 +118,11 @@ def main() -> None:
     if len(page.encode()) >= MAX_BYTES:
         sys.exit(f"the page is {len(page.encode())} bytes; it must stay under {MAX_BYTES}")
     out = out or os.path.abspath(f"{base}-page.html")
-    with open(out, "w") as f:
-        f.write(page)
+    try:
+        with open(out, "w") as f:
+            f.write(page)
+    except OSError as e:
+        sys.exit(f"cannot write the page to {out}: {e.strerror}")
     print(out)
 
 
