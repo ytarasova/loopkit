@@ -14,7 +14,7 @@ scripts this release removed, until their rewrite (see the note under the table)
 | `loopkit:analysis-synthesis` | Takes any big piece of work apart into pieces that each verify alone, and puts it back together verifying every join, with a lead per subtree when one context is not enough. |
 | `loopkit:optimize` | Sets up a score over many of a system's users' tasks and the loop that raises it, with evo doing the search: cases, a scorer, gates against a false gain, and one PR per run. |
 | `loopkit:orchestrate` | The project orchestrator's role (L2, below): dispatch goals with their parent, watch them, take their reports, clean up after each merge. Available in 0.15: it names no removed script (its goals are written by hand while `write-goal`'s scripts are unavailable). |
-| `loopkit:supervise` | The chief of agents' role (L1): run the roll call, read every project orchestrator, route the owner's rulings, report to the owner, keep the parent tracking page. |
+| `loopkit:supervise` | The chief of agents' role (L1): run the roll call, read every project orchestrator, route the owner's rulings, report to L0, keep the parent tracking page. |
 
 > **Unavailable for now:** the first five skills name scripts that are removed: `write-goal` and `adopt` lose the goal scaffold, goal check, PR check, progress stamp and stack lander; `intent` loses the goal scaffold; `analysis-synthesis` and `optimize` lose the PR check. They are not available until loopkit's TypeScript replaces them (iteration 2). The prose still reads; the commands are gone.
 

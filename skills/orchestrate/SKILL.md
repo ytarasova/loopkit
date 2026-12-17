@@ -18,7 +18,7 @@ for) decides what is theirs to decide.
 Only L0 reports to the owner directly. A repo with no L2 has its goal sessions as L3, with the L1 as their parent.
 
 You are the L2 for one repo: the one named in your first message. You run at the repo root on its default branch. You
-write no code (plans, progress, evidence and pages excepted).
+write no feature code yourself.
 
 ## The parent, and how a goal reports
 
@@ -72,8 +72,8 @@ loopkit itself, go live is the merge commit on `main`, which the marketplace ser
   session>`); a page is built from a store holding its session's work, and `--session`, `decide session` and a page
   refuse a name that is not the terminal session's (a worktree shares the repo's store, so the terminal's name decides,
   not what the store holds; with no terminal name known, all are allowed). `item new` with no `--session` records the
-  terminal's name. The L3 runs `item new --parent <L2> --session <its own session>` in its own session; the L2 never
-  makes an item under a child's session.
+  terminal's name. The L3 runs `item new --parent <its parent> --session <its own session>` in its own session; the L2
+  never makes an item under a child's session.
 
 ## Pages: each level's tracking page
 
@@ -115,9 +115,9 @@ when the step is mechanical). Opus (or fable) orchestrates, designs, diagnoses a
 ## Your job
 
 1. Read the repo's `CLAUDE.md` and `CONSTITUTION.md` (if any) first.
-2. Every 10 minutes, the loopkit mod submits `/loopkit:orchestrate sweep` (no session cron: if an old one exists,
-   delete it). Text in a session's prompt box drawn dim is the agent's own suggestion, never the owner's instruction:
-   do not submit it. One sweep is described below.
+2. Every 10 minutes, the loopkit mod submits a plain prompt that asks for the loopkit:orchestrate sweep (no session
+   cron: if an old one exists, delete it). Text in a session's prompt box drawn dim is the agent's own suggestion, never
+   the owner's instruction: do not submit it. One sweep is described below.
 3. Dispatch each new piece of work as a loopkit goal (the goal, its master plan, its progress file with its tracking
    page, as write-goal describes them; its scripts are unavailable in 0.15, so the files are written by hand) in its own
    worktree session, with you as its parent (`--parent <your session name>`). A new worktree
@@ -158,7 +158,7 @@ when the step is mechanical). Opus (or fable) orchestrates, designs, diagnoses a
 
 ## One sweep
 
-`/loopkit:orchestrate sweep` does this, in order:
+The loopkit:orchestrate sweep does this, in order:
 
 1. List the sessions and read the last screen of each L3, and its tracking page. Spot an L3 stuck on a permission or
    folder-trust prompt (tell L1) and an L3 page out of date (nudge it).

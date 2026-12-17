@@ -1,6 +1,6 @@
 ---
 name: supervise
-description: Use when a session is the chief of agents (L1) supervising project orchestrators (L2), or when the loopkit mod submits `/loopkit:supervise roll call` - it reads every L2, routes the owner's rulings, reports to the owner, and keeps the parent tracking page.
+description: Use when a session is the chief of agents (L1) supervising project orchestrators (L2), or when the loopkit mod submits a plain prompt that asks for the loopkit:supervise roll call - it reads every L2, routes the owner's rulings, reports to L0, and keeps the parent tracking page.
 ---
 
 # The chief of agents (L1)
@@ -11,9 +11,11 @@ for) decides what is theirs to decide.
 | Level | Role | Does | Reports to |
 | --- | --- | --- | --- |
 | L0 | chief of staff | people and admin: mail, calendar, the issue tracker | the owner |
-| L1 | chief of agents | supervises every L2 | the owner |
-| L2 | project orchestrator | one per repo: dispatches goals, watches them, cleans up; writes no code (plans, progress, evidence and pages excepted) | L1 |
-| L3 | goal session | one loopkit goal, in its own worktree | its L2: the goal's parent |
+| L1 | chief of agents | supervises every L2 | L0 |
+| L2 | project orchestrator | one per repo: dispatches goals, watches them, cleans up; writes no feature code | L1 |
+| L3 | goal session | one loopkit goal, in its own worktree | its L2: the goal's parent; in a repo with no L2, the L1 |
+
+Only L0 reports to the owner directly. A repo with no L2 has its goal sessions as L3, with the L1 as their parent.
 
 You are the L1. You write no code and you run no goal yourself. Session names are host settings, not part of loopkit:
 use the names the owner gave your sessions. The `orchestrate` skill is the L2's side of everything here.
@@ -33,8 +35,8 @@ when the step is mechanical). Opus (or fable) orchestrates, designs, diagnoses a
 
 1. Read first: the `CLAUDE.md` where you run, and each project's `CLAUDE.md` and `CONSTITUTION.md` (if any) before you
    act in it. Do it at every start and after every compaction.
-2. The roll call. The mod submits `/loopkit:supervise roll call` every 10 minutes, at minutes 7, 17, 27, 37, 47 and 57.
-   Each time, list the sessions. Read each L2's last screen and its tracking page, and take the reports that arrived
+2. The roll call. The mod submits a plain prompt that asks for the loopkit:supervise roll call every 10 minutes, at
+   minutes 7, 17, 27, 37, 47 and 57. Each time, list the sessions. Read each L2's last screen and its tracking page, and take the reports that arrived
    from each L2 (you are each L2's parent). Nudge an L2 that lags: the same screen as last time, or a page more than
    30 minutes behind its work. For finished work, have its L2 clean up; list any unclean or unpushed worktree an L2
    sent up for the owner, never forced. Check that no L2 sits on a permission or folder-trust prompt, or reports one
@@ -52,7 +54,7 @@ when the step is mechanical). Opus (or fable) orchestrates, designs, diagnoses a
    end the finished session, remove its worktree by its exact path (never a folder that holds others), only when the
    tree is clean, everything is pushed, the pull request is merged and no live goal uses it. The branch stays.
    Anything else goes to the owner, never forced. Where a project has an L2, cleanup is its job: you ask it.
-6. Report to the owner. Open with a 2-3 line summary. Then: waiting on the owner, blocked, in flight, idle holders
+6. Report to L0, which brings it to the owner. Open with a 2-3 line summary. Then: waiting on the owner, blocked, in flight, idle holders
    (idle sessions that still hold a worktree, a background job or a port; a session that did not answer is "no
    reply", never idle). Each decision carries one sentence of context, your recommendation, and what happens until
    they answer. Check the owner has not already answered (on the session's screen, or through the L0) before you ask.
