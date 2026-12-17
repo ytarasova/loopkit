@@ -1,0 +1,36 @@
+.github/workflows/ci.yml
+  h_49e32adfdccd7c 36
+CHANGELOG.md
+  h_49e32adfdccd7c 3,18,26-48,106
+README.md
+  h_49e32adfdccd7c 220,230-239,439-460
+hooks/level.py
+  h_49e32adfdccd7c 3-5,14-22,85-111,118-119,124,127-134,136-155,165
+scripts/release.py
+  h_49e32adfdccd7c 1-367
+tests/test_code_edit_guard.py
+  h_49e32adfdccd7c 19
+tests/test_dispatch_guard.py
+  h_49e32adfdccd7c 17
+tests/test_level.py
+  h_49e32adfdccd7c 18,337-478
+tests/test_linear_guard.py
+  h_49e32adfdccd7c 18
+tests/test_page_gate.py
+  h_49e32adfdccd7c 21
+tests/test_release.py
+  h_49e32adfdccd7c 1-483
+tests/test_shell_guard.py
+  h_49e32adfdccd7c 19
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f3bb443178bb7601888a56cd1dc3f0c71ed2848d",
+  "prompts": {},
+  "humans": {
+    "h_49e32adfdccd7c": {
+      "author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
