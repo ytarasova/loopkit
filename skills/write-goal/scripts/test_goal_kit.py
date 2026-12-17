@@ -2579,12 +2579,12 @@ def plugin_version_check(kit: str) -> None:
 
 
 def copy_without_plugin_test() -> None:
-    """A repo's copy of the kit (skills/ with no .claude-plugin beside it) runs the version check without crashing."""
+    """A repo's copy of the kit (its folder, any name, with no .claude-plugin three levels above scripts/) runs the version check without crashing."""
     with tempfile.TemporaryDirectory() as tmp:
-        shutil.copytree(os.path.dirname(HERE), f"{tmp}/kit", ignore=shutil.ignore_patterns("__pycache__"))
+        shutil.copytree(os.path.dirname(HERE), f"{tmp}/skills/kit", ignore=shutil.ignore_patterns("__pycache__"))
         assert not os.path.exists(f"{tmp}/.claude-plugin")
         code = "import sys; sys.path.insert(0, sys.argv[1]); import config, test_goal_kit as k; k.plugin_version_check(config.KIT); print('ok')"
-        out = subprocess.run([sys.executable, "-c", code, f"{tmp}/kit/scripts"], capture_output=True, text=True)
+        out = subprocess.run([sys.executable, "-c", code, f"{tmp}/skills/kit/scripts"], capture_output=True, text=True)
         assert out.stdout.strip() == "ok", out.stderr[-400:]
 
 
