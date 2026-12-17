@@ -109,7 +109,8 @@ subagent alike (it does not read `LOOPKIT_LEVEL`, `LOOPKIT_SESSION` or `LOOPKIT_
   arguments: `bun test $` refuses `bun test` and `bun test --bail`, not `bun test path/x.test.ts` (an option's separate
   value, `--timeout 5000`, counts as an argument, so that form is allowed). No list file: no list rules.
 - **A full-history gitleaks scan**, in every repo: `gitleaks detect` or `gitleaks git` with none of `--log-opts`,
-  `--staged`, `--pre-commit`, `--no-git`, `--help`, `help`, `version`. Scan the branch:
+  `--staged`, `--pre-commit`, `--no-git`, `--help`, `-h` (the subcommand is the first word that is not an option, so
+  `gitleaks dir git` and `gitleaks help detect` pass). Scan the branch:
   `gitleaks detect --no-banner --redact --log-opts origin/main..HEAD` (the full path on macOS with Homebrew is
   `/opt/homebrew/bin/gitleaks`).
 
@@ -118,9 +119,12 @@ Text is never a command: single-quoted text, an escaped backtick, a comment and 
 (an unclosed quote or `$(`) is read word by word, outside its quotes, so a broken `$( )` cannot hide a listed check.
 
 Not caught: `sudo` and `xargs` in front of a check, `eval`, `source` and `.`, `builtin`, a `$VAR` as the program,
+a `$( )` inside an unquoted heredoc body (`cat <<EOF` with `$(make lint)` in it), `gitleaks -c FILE detect` (an option with
+a separate value before the subcommand),
 `make -C dir lint`, `make -j8 lint` and `make VAR=1 lint`, `bun run --filter x typecheck`, `npx -p typescript tsc`, a
 trailing slash (`eslint packages/`), and an option with a separate value after a ` $` line (`bun test --timeout 5000`).
-Refused although light: `sh -n scripts/x.sh` and `tsc --version`, which start with a listed line.
+Refused although light: `sh -n scripts/x.sh` and `tsc --version`, which start with a listed line, and a bash array
+assignment such as `arr=(make lint)`.
 
 To get unblocked, run it as `heavy <who> <command>` (or, on the 0.15 line, `loopkit heavy <who> <command>`); a command whose
 first word is `heavy` is never checked. `who` is the worktree folder's name.

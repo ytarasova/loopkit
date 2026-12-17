@@ -21,8 +21,8 @@ KEYWORDS = {"then", "do", "else", "elif", "if", "while", "until", "!", "{", "}"}
 SHELLS = {"bash", "sh", "zsh"}
 BUN = {"test", "x", "run", "build", "install", "add", "remove", "pm", "link", "create", "init", "upgrade", "exec",
        "repl", "update", "outdated", "publish", "patch", "why", "audit", "info"}  # `bun <anything else>` runs a script
-HEREDOC = re.compile(r"<<(?!<)-?\s*['\"]?(\w+)['\"]?")
-NOT_HISTORY = ("--log-opts", "--staged", "--pre-commit", "--no-git", "--help", "-h", "help")
+HEREDOC = re.compile(r"<<(?!<)-?\s*\\?(['\"]?)([^\s'\"<>;&|()]+)\1")  # group 2: the terminator word
+NOT_HISTORY = ("--log-opts", "--staged", "--pre-commit", "--no-git", "--help", "-h")
 
 
 def prep(cmd):
@@ -30,11 +30,11 @@ def prep(cmd):
     lines, out, i = cmd.replace("\\\n", " ").split("\n"), [], 0
     while i < len(lines):
         out.append(lines[i])
-        m = HEREDOC.search(lines[i])
-        if m:
-            end = next((j for j in range(i + 1, len(lines)) if lines[j].strip() == m.group(1)), None)
-            i = i if end is None else end
-        i += 1
+        last = i
+        for m in HEREDOC.finditer(lines[i]):  # one body per heredoc on the line, in order
+            end = next((j for j in range(last + 1, len(lines)) if lines[j].strip() == m.group(2)), None)
+            last = last if end is None else end
+        i = last + 1
     return "\n".join(out)
 
 
@@ -333,8 +333,8 @@ def judge(cmd, cwd):
     default = "~/.local/state/ark-heavy.lock"
     lines = checks_list(os.path.expanduser(os.environ.get("HEAVY_LOCK") or default) + ".checks")
     for w, folder in walk(cmd, cwd):
-        if base(w[0]) == "gitleaks" and any(x in ("detect", "git") for x in w[1:]) and not any(
-                x.split("=")[0] in NOT_HISTORY for x in w[1:]):
+        if base(w[0]) == "gitleaks" and next((x for x in w[1:] if not x.startswith("-")), "") in ("detect", "git") \
+                and not any(x.split("=")[0] in NOT_HISTORY for x in w[1:]):  # the subcommand: the first word that is no option
             return gitleaks_reason()
         for repo, lw, text in lines:
             if lw and hit(w, lw) and repo_of(folder)[0] == repo:

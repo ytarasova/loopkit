@@ -6,8 +6,8 @@ The heavy guard: a second hook in the plugin, beside the duplicate-skill guard (
 
 | Change | Where |
 | --- | --- |
-| The guard and its hook wiring. | `hooks/heavy_guard.py`, `hooks/hooks.json` (new) |
-| 43 tests, run by CI's `kit-tests`. | `tests/test_heavy_guard.py`, `.github/workflows/ci.yml` |
+| The guard and its hook wiring. | `hooks/heavy_guard.py`, `hooks/hooks.json` (Bash entry added) |
+| 45 tests, run by CI's `kit-tests`. | `tests/test_heavy_guard.py`, `.github/workflows/ci.yml` |
 | "Hooks" section: the heavy guard as a subsection. | `README.md` |
 
 ### Upgrading

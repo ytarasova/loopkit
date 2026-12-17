@@ -149,6 +149,17 @@ class Guard(unittest.TestCase):
         self.allowed("cat > x.md <<'EOF'\n```\nmake pre-queue\n```\nEOF")
         self.allowed('git commit -m "$(cat <<\'EOF\'\nnote: make lint\nEOF\n)"')
 
+    def test_heredoc_terminators_of_any_shape(self):
+        for term in ("'MSG-END'", "MSG-END", "EOF.md", '"E.OF"', "\\EOF"):
+            bare = term.strip("'\"\\")
+            self.allowed(f"git commit -F - <<{term}\nfix: note that\ngitleaks detect is slow\nmake lint\n{bare}", cwd=self.kit)
+            self.allowed(f"git commit -F - <<{term}\nmake lint\n{bare}")
+            self.refused(f"cat <<{term}\nhi\n{bare}\nmake lint")
+
+    def test_two_heredocs_on_one_line(self):
+        self.allowed("cat <<A <<B\nmake lint\nA\nmake pre-queue\nB")
+        self.refused("cat <<A <<B\nmake lint\nA\nmake pre-queue\nB\nmake test")
+
     def test_command_after_a_heredoc_is_still_checked(self):
         self.refused("cat <<'EOF' | cat\nhi\nEOF\nmake lint")
         self.refused("cat > x.md <<'EOF' && make lint\nhi\nEOF")
@@ -200,6 +211,8 @@ class Guard(unittest.TestCase):
         self.allowed("gitleaks detect --help", cwd=self.kit)
         self.allowed("gitleaks help detect", cwd=self.kit)
         self.allowed("gitleaks version", cwd=self.kit)
+        self.allowed("gitleaks dir git", cwd=self.kit)
+        self.refused("gitleaks --verbose detect", cwd=self.kit)
 
     def test_empty_heavy_lock_means_the_default(self):
         state = os.path.join(HOME, ".local", "state")
