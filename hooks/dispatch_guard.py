@@ -34,6 +34,7 @@ import glob  # noqa: E402
 import json  # noqa: E402
 import os  # noqa: E402
 import re  # noqa: E402
+import stat  # noqa: E402
 import subprocess  # noqa: E402
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -53,11 +54,14 @@ def session_model(path):
     size = TAIL
     while True:
         try:
-            with open(path, "rb") as f:
+            fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)  # a FIFO swapped in after a stat would block a plain open
+            with os.fdopen(fd, "rb") as f:  # closes fd on every path from here
+                if not stat.S_ISREG(os.fstat(fd).st_mode):  # /dev/zero or a FIFO: seek says 0, read never ends
+                    return None
                 total = f.seek(0, 2)
                 f.seek(max(0, total - size))
-                lines = f.read().decode("utf-8", "replace").splitlines()
-        except (OSError, TypeError):
+                lines = f.read(size).decode("utf-8", "replace").splitlines()
+        except (OSError, TypeError, ValueError):
             return None
         for line in reversed(lines):  # the first line may be cut: it does not parse and is skipped
             try:

@@ -10,10 +10,13 @@ The kit's suite runs in parallel with standard tools: `scripts/run-kit-tests` (o
 | `conftest.py`: the quarantine is read first (machine zone), then every test runs in the owner's zone, as `test_goal_kit.py`'s main() does. The long walk through the templates and scripts is its own test, `kit_flow_test`, so pytest can run it beside the others; `python3 test_goal_kit.py` is unchanged (it prints `goal kit ok` last). | `conftest.py`, `skills/write-goal/scripts/test_goal_kit.py` |
 | ci.yml's concurrency group is the PR number, or the commit for a push to main: every push to main has its own run and none waits for another. | `.github/workflows/ci.yml` |
 
-### Upgrading from 0.14.61
+### Upgrading from 0.14.62
 
 Nothing to change. A new test file under `tests/` named `test_*.py` is collected without a step to add.
 
+## 0.14.62
+
+- `hooks/dispatch_guard.py`: the session-model tail read (since 0.14.38) read a non-regular file such as /dev/zero or a FIFO without limit; it now opens regular files only and reads at most 4 MB from the end.
 
 ## 0.14.61
 
