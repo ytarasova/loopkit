@@ -283,7 +283,7 @@ def check(goal: str, master: str, prog: str, cfg: dict, evidence: str = "") -> t
         if levels:  # the header's "Level: L3. Parent: <session>."
             head = master.split("\n## ", 1)[0]
             level = re.search(r"^Level: (L[0-3])\.", head, re.M)
-            parent = re.search(r"^Level: L[0-3]\. Parent: (.+?)\.?$", head, re.M)  # one line, so the two cannot come from two
+            parent = config.PARENT.search(head)  # one line, so the two cannot come from two
             who = parent.group(1) if parent else ""  # not stripped: a space before the closing period fails the token rule
             if len(re.findall(r"^Level:", head, re.M)) > 1:
                 fails.append("the master plan's header has two Level lines: keep one.")
