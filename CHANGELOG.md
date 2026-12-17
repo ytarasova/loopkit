@@ -4,6 +4,43 @@
 
 write-goal: the tracker hierarchy line is tracker-neutral (epic -> issue -> subtask; Linear: parent -> sub-issue -> checklist).
 
+## 0.14.58
+
+- `hooks/dispatch_guard.py`: in an L2 or L3 session of any model, a dispatch on opus or fable must have a `description`
+  whose first word (case-insensitive, leading punctuation stripped) is review, design, diagnose (or diagnosis),
+  research, audit or verify; else it is refused with `start the description with review/design/diagnose/research/audit/verify, or use
+  model: "sonnet" for a build (e.g. "Review: owner read of <goal>", "Verify: UX walk of <flow>")`; the owner-reader and
+  UX-walk text in write-goal says to dispatch with those descriptions. On opus or fable means: an explicit `model` of
+  opus or fable (a model that is not a string counts as none), no model and a type whose agent file pins opus or fable,
+  no model and no pin with `CLAUDE_CODE_SUBAGENT_MODEL` naming opus or fable, `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1` with
+  that variable naming opus or fable (any non-fork call), or a fork in an opus or fable session. A fork that meets the
+  rule is now allowed (0.14.38 refused every fork); `Fork` and `explore` match like `fork` and `Explore`. The no-model
+  rule is unchanged and judged first. Sonnet and haiku dispatches pass with any description. The write-goal,
+  orchestrate and supervise skills say the same in plain words.
+
+## 0.14.57
+
+R0 is text and docs only: `check-pr.py` refuses an R0 claim when a changed file is not matched by the repo's `not_code` patterns and not under `plans_dir`.
+
+| Change | Where |
+| --- | --- |
+| An R0 body whose diff changes a file not matched by `not_code` (default: Markdown) and not under `plans_dir` fails with `R0 is text and docs only (files matched by not_code): <file> is not; claim R1 or R2`. When the changed files cannot be read, R0 behaves as before. | `skills/write-goal/scripts/check-pr.py` |
+| README and the write-goal skill say so. | `README.md`, `skills/write-goal/SKILL.md` |
+
+### Upgrading from 0.14.56
+
+A PR that claims R0 for a code or config change now claims R1 or R2. A repo whose R0 changes include config files may add their patterns to `not_code`.
+
+## 0.14.56
+
+`bin/heavy` can cap one check's run time, and logs every job. With no `cap=` set and no `HEAVY_MAX_HOLD`, nothing changes except the log line.
+
+| Change | Where |
+| --- | --- |
+| Time caps, none by default: `cap=<seconds>` on a `[repo <path>]` header of `<HEAVY_LOCK>.checks` (the repo's default) or at the end of a command line (that command's), found by the current folder and a word-prefix match; `HEAVY_MAX_HOLD=<seconds>` overrides for one run, `0` means none. Past the cap, the check's own process group gets TERM, then KILL after `HEAVY_KILL_GRACE` (10 s); heavy frees the slot, exits 124 and prints `heavy: <who> stopped after <elapsed>s (cap <cap>s from <env\|line\|section>): <command>; slot freed`. | `bin/heavy`, `README.md`, `tests/test_heavy.py` |
+| One log line per job in `<HEAVY_LOCK>.log`: who, start (UTC ISO), elapsed s, exit code, 1-minute load, `cap-kill` or empty, command, tab-separated. `heavy status` ends with `last cap hit: ...` after a cap kill. The log is never rotated, is created with mode 600, and a failed write prints nothing. A cap kill frees the slot only after the whole group is gone (KILL after the grace, even when the leader left on TERM); the timer signals only while its heavy is alive (same pid and start time), so a SIGKILLed heavy leaves its check uncapped and nothing can hit a stranger's process: never kill heavy with -9. | `bin/heavy`, `README.md`, `tests/test_heavy.py` |
+| The heavy guard ignores a trailing `cap=<n>` on a header or a list line, so a capped line still matches its command. | `hooks/heavy_guard.py`, `tests/test_heavy_guard.py` |
+
 ## 0.14.55
 
 write-goal's SKILL.md is under 500 lines: the evidence, tracking and landing detail moved verbatim to `references/`, and SKILL.md keeps the always-required rules and says when to read each reference.
@@ -218,7 +255,7 @@ The owner's ask: the level guards work in the sessions already running, not only
 
 Run `claude plugin marketplace update loopkit && claude plugin update loopkit@loopkit`, then `/reload-plugins`. Nothing to
 configure. After the reload, running L2 and L3 sessions get all five guards: code-edit, page gate, Linear, dispatch and shell.
-
+>
 ## 0.14.40
 
 The kit's own scan speed tests measure CPU time, not wall time, so they no longer fail on a busy machine.

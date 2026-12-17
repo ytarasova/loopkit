@@ -56,6 +56,7 @@ and Python 3.10 or newer (macOS's own `/usr/bin/python3` is 3.9 and fails). Repo
    (UI), curl request and response (service) or the command's run (CLI);
    success and failure signals for the rollout; simplify, self-review and
    the constitution cross-checked. `check-pr.py <PR>` checks it, and CI runs it on every PR.
+   It refuses an R0 claim on a change to any file outside the repo's `not_code` patterns (R0 is text and docs only; files under `plans_dir` count as text too).
 
 Lessons from the owner's corrections across runs are built in: asks tracked
 from the intent to the final message, choices about people and their data
@@ -92,7 +93,7 @@ sessions and worktrees. It is one bash file; the kit does not install it.
 
 ```
 heavy <who> <command...>   # run the command in a free slot, waiting first come, first served
-heavy status               # each slot and its holder, then the queue in order
+heavy status               # each slot and its holder, then the queue in order, then the last cap kill
 ```
 
 `<who>` is one word, no whitespace or control characters (name it after the worktree). The command's exit code is
@@ -140,11 +141,32 @@ The scoped checks list the heavy guard (see Hooks, below) reads, the file
 matched word by word. Blank lines and `#` lines are skipped; a line outside any section, or under a bad header, is ignored.
 
 ```
-[repo ~/Projects/example]
+[repo ~/Projects/example] cap=1200
 # a prefix matches a command that starts with those words
 npm run lint
-make pre-queue
+make pre-queue  cap=3600
 ```
+
+**Time caps.** There is no cap unless one is set, so a machine with no `cap=` anywhere behaves as before. A trailing
+`cap=<seconds>` on a `[repo <path>]` header is that repo's default; on a command line it overrides the header's for
+that command (`cap=0` there means none). `bin/heavy` finds the section the way the guard does, by path: the current
+folder is `<path>`, under `<path>/`, or under `<path>.worktrees/` (realpaths, `~` expanded). It then matches its command
+word by word against the section's lines, the longest match winning; a line ending in ` $` allows only options (words
+starting with `-`) after its words. The cap is the matching line's, else the section's, else none. `HEAVY_MAX_HOLD=<seconds>`
+overrides both for one run, and `HEAVY_MAX_HOLD=0` means none. The cap counts from when the check starts, not from the
+queue. Past it, heavy sends TERM to the check's own process group, KILL after `HEAVY_KILL_GRACE` seconds (default 10), frees the slot,
+exits 124 and prints `heavy: <who> stopped after <elapsed>s (cap <cap>s from <env|line|section>): <command>; slot freed`.
+`heavy status` ends with `last cap hit: <who> <start> stopped after <elapsed>s: <command>` when the log holds a cap kill.
+A SIGKILLed heavy leaves its check uncapped (the timer signals only while its own heavy is alive, so it can never hit a stranger's process): never kill heavy with -9.
+Limits of the bash matcher: plain words only (no quoting), no basename or wrapper reading (`env`, `nice`, `bash -c`), and
+macOS path case is compared as written. The guard ignores `cap=<n>` at the end of a header or a line.
+
+**The log.** Every job that got a slot appends one line to `<HEAVY_LOCK>.log` when it ends (a waiter stopped in the queue
+writes none): tab-separated `who`, start (UTC ISO, when the check started), elapsed seconds of the check, exit code (124 for a
+cap kill), the 1-minute load at the start (`/proc/loadavg`, or `sysctl vm.loadavg` on macOS; empty when neither answers),
+`cap-kill` or empty, and the command (tabs and newlines turned into spaces). It is one short `printf >>`, and an append
+under `PIPE_BUF` (4096 bytes on Linux, 512 on macOS) is atomic, so concurrent heavies do not interleave
+mid-line. The file is created private (mode 600), since it stores commands as given; a failed write prints nothing. There is no log rotation: the file only grows; trim it when you like.
 
 ## Hooks
 
@@ -325,6 +347,16 @@ In an L2 or L3 session (main thread or subagent; not L0, L1 or no level) whose o
 that names no model is refused with `name the model: model: "sonnet" for a build, "opus" for review, design or diagnosis`.
 The prompt is never read.
 
+In an L2 or L3 session of any model, a dispatch that runs on opus or fable must say what it is for: its
+`tool_input.description` starts with `review`, `design`, `diagnose` (or `diagnosis`), `research`, `audit` or `verify` (the first word,
+case-insensitive, leading punctuation stripped; `Reviewer notes` does not count). Otherwise it is refused with `start the
+description with review/design/diagnose/research/audit/verify, or use model: "sonnet" for a build (e.g. "Review: owner
+read of <goal>", "Verify: UX walk of <flow>")`. The kit's owner-read dispatch uses the first, a UX walk the second;
+`read` is not one of the six. A dispatch is on opus
+or fable when its explicit `model` is opus or fable (alias or full id), when it names no model and its type's agent file
+pins opus or fable, or when it is a fork in an opus or fable session. A sonnet or haiku dispatch passes with any
+description. A dispatch that names no model, in an opus or fable session, is judged by the first rule (above) first.
+
 - **Session model:** the last real assistant `message.model` (not `<synthetic>`) in the tail of `transcript_path`, 200 KB,
   doubled up to 4 MB while it holds none. For a subagent's call (the input carries `agent_id`), its own transcript,
   `<transcript_path without .jsonl>/subagents/agent-<agent_id>.jsonl`, when that file exists (else the parent's), so a
@@ -339,9 +371,9 @@ The prompt is never read.
   variable naming sonnet or haiku, any non-fork call counts as named. The hook sees the variables in its own environment.
 - **Allowed by design:** `Explore`, `Plan`, `claude-code-guide`, `web-fetch` and `statusline-setup` (read-only helpers;
   Plan and Explore may run on opus).
-- **Forks:** a fork (`subagent_type: "fork"`) runs on the session's model whatever it names, and the guard does not read
-  prompts, so every fork in an opus or fable L2 or L3 session is refused: `a fork runs on this session's opus model:
-  dispatch a named agent instead (model: "sonnet" for a build, "opus" for review)`.
+- **Forks:** a fork (`subagent_type: "fork"`) runs on the session's model whatever it names, so in an opus or fable
+  L2 or L3 session it is on opus: it is allowed with a description that starts with one of the six words, and refused
+  with the description message otherwise. In a sonnet or haiku session it is allowed.
 
 Any error allows the call (one line on stderr). It writes nothing, not even a `.pyc`. Not done: a subagent's own session
 model (its `transcript_path` is the parent's). Tests: `python3 -m unittest tests/test_dispatch_guard.py`.
