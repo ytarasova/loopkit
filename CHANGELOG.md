@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.14.46
+
+The guards know a session's level when it runs in the Orca app, where there is no tmux to ask.
+
+| Change | Where |
+| --- | --- |
+| A new source for the level, after ade's level file through tmux and before the master plan. Only when `LOOPKIT_LEVEL` is unset, tmux gave no level, and `ORCA_TERMINAL_HANDLE` or `ORCA_WORKSPACE_ID` is set: every file in the same `ade-levels` folders is read, in the same order. The file whose `ORCA_TERMINAL=` line equals `$ORCA_TERMINAL_HANDLE` says; with none, the file whose `ORCA_WORKSPACE=` line equals `$ORCA_WORKSPACE_ID`, only when exactly one file names that workspace. The session is the file's name, which must fit the session pattern; level and parent are its `LOOPKIT_LEVEL=` and `LOOPKIT_PARENT=` lines. No folder, no match, or a matched file with no valid level is no level from this source. It runs no subprocess and writes nothing. | `hooks/level.py`, `README.md` |
+| The hook tests drop `ORCA_*` from the environment they run in, so a suite run inside Orca reads no real level file. | `tests/` |
+
+### Upgrading from 0.14.45
+
+Nothing to change. A repo with its own copy of the kit has nothing to copy: the hooks ship in the plugin. A session in Orca gets a level only when the host (ade) writes its level file with an `ORCA_TERMINAL=` or `ORCA_WORKSPACE=` line; without one, behaviour is as before.
+
 ## 0.14.45
 
 A goal's independent chunks are built in parallel: 3 to 6 builder lanes, one PR per chunk, never stacked, fed from a ranked queue.

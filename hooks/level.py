@@ -1,8 +1,8 @@
 """loopkit level: which level (L0-L3) this session is, for the hooks that act only on a level session.
 
-level(cwd) is {"level", "session", "parent"} or None (no level). Reads nothing but env, tmux, ade's level file, git and the master plan; writes nothing.
-Order: env, then ade's level file, then the master plan. A source that gives no level falls to the next (env does not).
-  env     LOOPKIT_LEVEL (L0..L3) with LOOPKIT_SESSION (the tmux name) and LOOPKIT_PARENT (empty or unset: no parent).
+level(cwd) is {"level", "session", "parent"} or None (no level). Reads nothing but env, tmux, ade's level files, git and the master plan; writes nothing.
+Order: env, then ade's level file through tmux, then a level file through Orca, then the master plan. A source that gives no level falls to the next (env does not).
+  env     LOOPKIT_LEVEL (L0..L3) with LOOPKIT_SESSION (the session's name) and LOOPKIT_PARENT (empty or unset: no parent).
           A level with no session, or an invalid level, is no level.
   ade     only when LOOPKIT_LEVEL is unset and TMUX is set (a running session has none of the LOOPKIT_* env: ade sets it
           only at session start): `tmux -S <socket> display-message -p -t $TMUX_PANE '#{socket_path}|#{session_name}'`
@@ -11,7 +11,14 @@ Order: env, then ade's level file, then the master plan. A source that gives no 
           other lines are ignored, the first of each key counts. <levels> is $ADE_STATE/ade-levels when ADE_STATE is set,
           else ~/.local/state/ade-levels (where ade writes), and only if it has no such file, $XDG_STATE_HOME/ade-levels.
           Any tmux error or timeout, or a missing or damaged file, is no level from this source.
-  plan    only when no level came from the env or ade: the header of the goal's master plan, <plans_dir>/<date>-<slug>-master.md,
+  orca    only when LOOPKIT_LEVEL is unset, tmux gave no level, and ORCA_TERMINAL_HANDLE or ORCA_WORKSPACE_ID is set (a
+          session in the Orca app has both and no TMUX). Every file in the same <levels> folders is read, in the same
+          order (a name in an earlier folder hides that name in a later one). The file whose ORCA_TERMINAL= line equals
+          $ORCA_TERMINAL_HANDLE says; with none, the file whose ORCA_WORKSPACE= line equals $ORCA_WORKSPACE_ID, only when
+          exactly one file names that workspace. The session is the file's name, which must fit the session pattern;
+          level and parent are its LOOPKIT_LEVEL= and LOOPKIT_PARENT= lines. No folder, no match, or a matched file with
+          no valid level is no level from this source; a file that cannot be read matches nothing. No subprocess is run.
+  plan    only when no level came from the env, ade or Orca: the header of the goal's master plan, <plans_dir>/<date>-<slug>-master.md,
           "Level: L3. Parent: <session>." The slug is the branch's last segment on a `state/<slug>` branch, else LOOPKIT_SESSION.
           No single master plan, or no header match, is no level.
 """
@@ -74,34 +81,75 @@ def ade_session():
     return name
 
 
+def level_dirs():
+    """The <levels> folders, in the order they are read: ade's own, then (with no ADE_STATE) the XDG one."""
+    env = os.environ
+    if env.get("ADE_STATE"):
+        bases = [env["ADE_STATE"]]
+    else:
+        bases = [os.path.expanduser("~/.local/state")] + ([env["XDG_STATE_HOME"]] if env.get("XDG_STATE_HOME") else [])
+    return [os.path.join(base, "ade-levels") for base in bases]
+
+
+def level_file(path):
+    """A level file's KEY=value lines as a dict; the first of each key counts, other lines are ignored."""
+    got = {}
+    with open(path, encoding="utf-8") as f:
+        for line in f.read().split("\n"):
+            k, eq, v = line.partition("=")
+            if eq and k in ("LOOPKIT_LEVEL", "LOOPKIT_PARENT", "ORCA_TERMINAL", "ORCA_WORKSPACE"):
+                got.setdefault(k, v)
+    return got
+
+
+def from_file(name, got):
+    if not re.fullmatch(r"L[0-3]", got.get("LOOPKIT_LEVEL", "")):
+        return None
+    return {"level": got["LOOPKIT_LEVEL"], "session": name, "parent": got.get("LOOPKIT_PARENT", "")}
+
+
 def from_ade():
     """ade's level file for this tmux session: LOOPKIT_LEVEL=L0..L3 and LOOPKIT_PARENT=.. lines; the first of each counts."""
     try:
         name = ade_session()
         if not name:
             return None
-        env = os.environ
-        if env.get("ADE_STATE"):
-            bases = [env["ADE_STATE"]]
-        else:
-            bases = [os.path.expanduser("~/.local/state")] + ([env["XDG_STATE_HOME"]] if env.get("XDG_STATE_HOME") else [])
-        for base in bases:
-            path = os.path.join(base, "ade-levels", name)
+        for d in level_dirs():
+            path = os.path.join(d, name)
             if os.path.isfile(path):
                 break
         else:
             return None
-        got = {}
-        with open(path, encoding="utf-8") as f:
-            for line in f.read().split("\n"):
-                k, eq, v = line.partition("=")
-                if eq and k in ("LOOPKIT_LEVEL", "LOOPKIT_PARENT"):
-                    got.setdefault(k, v)
+        got = level_file(path)
     except (OSError, ValueError, subprocess.SubprocessError):  # no tmux, a hung tmux, no or damaged file: no level here
         return None
-    if not re.fullmatch(r"L[0-3]", got.get("LOOPKIT_LEVEL", "")):
+    return from_file(name, got)
+
+
+def from_orca():
+    """The level file that names this session's Orca terminal, else the only one that names its Orca workspace."""
+    env = os.environ
+    term, space = env.get("ORCA_TERMINAL_HANDLE", ""), env.get("ORCA_WORKSPACE_ID", "")
+    if not (term or space):
         return None
-    return {"level": got["LOOPKIT_LEVEL"], "session": name, "parent": got.get("LOOPKIT_PARENT", "")}
+    files = {}  # name -> lines; a name in an earlier folder hides the same name in a later one, as for ade
+    for d in level_dirs():
+        try:
+            names = sorted(os.listdir(d))
+        except OSError:  # no folder, or one that cannot be listed
+            continue
+        for name in names:
+            try:
+                if name not in files and os.path.isfile(os.path.join(d, name)):
+                    files[name] = level_file(os.path.join(d, name))
+            except (OSError, ValueError):  # an unreadable or damaged file names no terminal and no workspace
+                files[name] = {}
+    hit = [n for n, got in files.items() if term and got.get("ORCA_TERMINAL") == term][:1]
+    if not hit:
+        hit = [n for n, got in files.items() if space and got.get("ORCA_WORKSPACE") == space]
+    if len(hit) != 1 or not re.fullmatch(r"[A-Za-z0-9 '._-]{1,64}", hit[0], re.A) or hit[0] in (".", ".."):
+        return None
+    return from_file(hit[0], files[hit[0]])
 
 
 def level(cwd):
@@ -111,4 +159,4 @@ def level(cwd):
         if not re.fullmatch(r"L[0-3]", env["LOOPKIT_LEVEL"]) or not session:
             return None
         return {"level": env["LOOPKIT_LEVEL"], "session": session, "parent": env.get("LOOPKIT_PARENT", "")}
-    return from_ade() or from_plan(cwd, session)
+    return from_ade() or from_orca() or from_plan(cwd, session)
