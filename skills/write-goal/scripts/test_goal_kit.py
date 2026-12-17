@@ -2746,9 +2746,110 @@ def quarantine_test() -> None:
         assert run_cli("quarantine.py", "list", cwd=repo).stdout == "flaky_test\n", "a malformed line is never in force"
 
 
+def builder_setting_test() -> None:
+    """`builder` in .claude/loopkit.json defaults to "sonnet", accepts "sonnet" or "agy", and refuses any other value."""
+    if HERE not in sys.path:
+        sys.path.insert(0, HERE)
+    cfg = importlib.import_module("config")
+    assert cfg.DEFAULTS["builder"] == "sonnet"
+    with tempfile.TemporaryDirectory() as repo:
+        subprocess.run(["git", "init", "-q", repo], check=True)
+        os.makedirs(f"{repo}/.claude")
+
+        def load(setting: dict) -> subprocess.CompletedProcess:
+            with open(f"{repo}/.claude/loopkit.json", "w") as f:
+                json.dump(setting, f)
+            return subprocess.run(
+                [sys.executable, "-c", "import config; print(config.load()['builder'])"],
+                capture_output=True, text=True, cwd=repo, env={**os.environ, "PYTHONPATH": HERE},
+            )
+
+        for setting, want in (({}, "sonnet"), ({"builder": "sonnet"}, "sonnet"), ({"builder": "agy"}, "agy")):
+            r = load(setting)
+            assert r.returncode == 0 and r.stdout.strip() == want, (setting, r.stdout, r.stderr)
+        for bad in ("codex", "", None, 123, True, ["agy"]):
+            r = load({"builder": bad})
+            assert (r.returncode == 1 and "builder" in r.stderr and '"sonnet"' in r.stderr
+                    and '"agy"' in r.stderr and "Traceback" not in r.stderr), (bad, r.stderr)
+
+
+def builder_model_test() -> None:
+    """check-goal.py enforces `builder` on step models: `Model: agy` only builds when builder is "agy", fails naming
+    the setting otherwise, and haiku/sonnet/opus keep their existing rules."""
+    with tempfile.TemporaryDirectory() as tmp:
+        repo, texts, check, tick = goal_fixture(tmp)
+        check()  # write the initial goal files
+        with open(f"{repo}/.claude/loopkit.json") as f:
+            base_cfg = json.load(f)
+        m = texts["master"]
+        step = "filled Proves UC1. Model: sonnet, a specified function."
+        assert step in m, m
+
+        def run_case(builder: str | None, model: str, title: str) -> subprocess.CompletedProcess:
+            conf = dict(base_cfg)
+            if builder is not None:
+                conf["builder"] = builder
+            with open(f"{repo}/.claude/loopkit.json", "w") as f:
+                json.dump(conf, f)
+            master = m.replace(step, f"{title} Proves UC1. Model: {model}, a reason.")
+            with open(f"{repo}/docs/plans/2026-01-01-t-master.md", "w") as f:
+                f.write(master)
+            return run("check-goal.py", "t", cwd=repo)
+
+        # Table over builder (unset, sonnet, agy, unknown) x model (agy, sonnet) x title (build, design).
+        table = (
+            (None, "agy", "Build the parser.", "setting"),
+            (None, "agy", "Design the parser.", "setting"),
+            (None, "sonnet", "Build the parser.", "ok"),
+            (None, "sonnet", "Design the parser.", "ok"),
+            ("sonnet", "agy", "Build the parser.", "setting"),
+            ("sonnet", "agy", "Design the parser.", "setting"),
+            ("sonnet", "sonnet", "Build the parser.", "ok"),
+            ("sonnet", "sonnet", "Design the parser.", "ok"),
+            ("agy", "agy", "Build the parser.", "ok"),
+            ("agy", "agy", "Design the parser.", "not_build"),
+            ("agy", "sonnet", "Build the parser.", "ok"),
+            ("agy", "sonnet", "Design the parser.", "ok"),
+            ("codex", "agy", "Build the parser.", "bad_cfg"),
+            ("codex", "agy", "Design the parser.", "bad_cfg"),
+            ("codex", "sonnet", "Build the parser.", "bad_cfg"),
+            ("codex", "sonnet", "Design the parser.", "bad_cfg"),
+        )
+        for builder, model, title, expect in table:
+            r = run_case(builder, model, title)
+            if expect == "ok":
+                assert r.returncode == 0 and r.stdout.strip().endswith("ok"), (builder, model, title, r.stdout, r.stderr)
+            elif expect == "setting":
+                assert (r.returncode == 1 and "builder" in r.stdout and ".claude/loopkit.json" in r.stdout
+                        and "names no model" not in r.stdout), (builder, model, title, r.stdout, r.stderr)
+            elif expect == "not_build":
+                assert (r.returncode == 1 and "agy" in r.stdout and "builds" in r.stdout
+                        and "opus" in r.stdout), (builder, model, title, r.stdout, r.stderr)
+            elif expect == "bad_cfg":
+                assert (r.returncode == 1 and "builder" in r.stderr and '"sonnet"' in r.stderr
+                        and '"agy"' in r.stderr), (builder, model, title, r.stdout, r.stderr)
+
+        # Every NOT_BUILD title fails on Model: agy when builder is agy.
+        for title in ("Review the diff.", "Fresh-context review of step 1.", "Diagnose the failure.",
+                      "Diagnosis of the gate.", "Orchestrate the rollout."):
+            r = run_case("agy", "agy", title)
+            assert r.returncode == 1 and "agy" in r.stdout and "builds" in r.stdout and "opus" in r.stdout, (title, r.stdout)
+
+        # haiku, sonnet and opus keep their existing rules when builder is agy.
+        assert run_case("agy", "haiku", "Rename the file.").returncode == 0
+        assert run_case("agy", "opus", "Design the parser.").returncode == 0
+        r = run_case("agy", "opus", "Build the parser.")
+        assert r.returncode == 1 and "no design, review, diagnosis or orchestration" in r.stdout, r.stdout
+
+        # master.md template notes Model: agy on build steps for a repo whose builder is agy.
+        with open(f"{TEMPLATES}/master.md") as f:
+            tpl = f.read()
+        assert "Model: agy" in tpl and "builder is agy" in tpl, tpl
+
+
 TESTS = (skill_split_test, assurance_carry_test,land_stack_test, risk_pr_test, pr_body_ci_shape_test, copy_without_plugin_test, cli_test, git_facts_test, git_fact_reset_test, ladder_goal_test,ladder_lands_test, ladder_landed_test, closed_test, runs_test, opus_build_test, issue_test, file_edit_test,
          goal_size_test, goal_warn_test, runner_plumbing_test, test_commands_setting_test, push_state_test, tracking_wording_test, closed_markdown_test, test_run_anchor_test, opus_whole_line_test, issue_github_test,
-         template_rules_test, clause_map_test, mutation_box_test, parse_and_warning_test, estimates_test, plan_total_test, shipping_test, gate_test, levels_test, new_goal_levels_test, reports_test, close_test, plan_eta_test, lands_1a_test, risk_test, level_actual_test, step_model_1a_test, step_block_1a_test, page_test, page_check_test, person_words_test, quarantine_test)
+         template_rules_test, clause_map_test, mutation_box_test, parse_and_warning_test, estimates_test, plan_total_test, shipping_test, gate_test, levels_test, new_goal_levels_test, reports_test, close_test, plan_eta_test, lands_1a_test, risk_test, level_actual_test, step_model_1a_test, step_block_1a_test, page_test, page_check_test, person_words_test, quarantine_test, builder_setting_test, builder_model_test)
 
 
 def quarantine_gate(names: list, root: str | None = None, today: datetime.date | None = None) -> dict:
