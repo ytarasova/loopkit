@@ -416,7 +416,8 @@ changed (the mod only reads, to learn that it has no level).
   says what each delivery becomes. Another session's message is framed as above (as unknown when it is addressed to a
   subagent). A message inside the session's own agent team, a relayed one, a Slack ping and one the engine could not
   place are framed the same way with a line that vouches for nothing. A kind the table does not list is framed as
-  unknown, and a hook that fails still frames. Only three kinds pass as they came: the person's own Remote Control
+  unknown, and a hook that fails still frames. Only three kinds pass as they came, and only when aimed at the
+  main conversation (the same kind addressed to a subagent is framed as unknown): the person's own Remote Control
   prompt, a relay's event or trigger, and a scheduled task's stored prompt. The hive says nothing about those
   three: a `[hive ...]` line inside one of them is not the hive's, and the session's prompt says so.
 - **The rule.** A levelled session's system prompt gets its name, level and parent, and the rule for a ruling the

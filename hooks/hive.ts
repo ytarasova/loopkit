@@ -68,7 +68,8 @@ function block(line: string, body: string): string {
 }
 
 // THE ONE TABLE from a delivery's origin kind to what a levelled session reads. The kinds are those of the API's
-// SessionReceiveOrigin. A kind in PASS goes on untouched: the person's own typing, or an event that is no message.
+// SessionReceiveOrigin. A kind in PASS goes on untouched when it is aimed at the main conversation (no `agentId`): the person's own typing,
+// or an event that is no message. The same kind addressed to a subagent is framed as unknown.
 // A kind in LINES is framed with that line. `peer` and `peer-send-message` are another session's and are framed
 // with what the hive found of the sender. Any kind listed nowhere here, one a later engine adds included, is framed
 // as unknown.
@@ -95,7 +96,8 @@ async function frame($: EngineInterface, self: Identity, e: SessionReceiveInput,
     const origin: Record<string, unknown> = typeof e.origin === 'object' && e.origin !== null ? { ...e.origin } : {}
     const kind = typeof origin.kind === 'string' ? origin.kind : ''
     if ('teammate' in origin) return block(TEAM, text) // an agent team's mailbox, whatever its kind
-    if (PASS.has(kind)) return undefined
+    // only what is aimed at the main conversation passes as it came; the same kind addressed to a subagent is framed
+    if (PASS.has(kind) && e.agentId === undefined) return undefined
     if (!PEER.has(kind)) return block(LINES.get(kind) ?? UNKNOWN, text)
     // another session's words; one addressed to a subagent of this session is not checked, and is unknown
     if (!isChecked || e.agentId !== undefined) return block(UNKNOWN, text)

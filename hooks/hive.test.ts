@@ -308,7 +308,10 @@ const odd = (origin: unknown) => origin as SessionReceiveInput['origin']
 const KINDS: readonly [name: string, origin: SessionReceiveInput['origin'], line: string | undefined, agentId?: string][] = [
   ['bridge (the person\'s own Remote Control prompt)', { kind: 'bridge' }, undefined],
   ['task-notification (a relay\'s event or a trigger)', { kind: 'task-notification' }, undefined],
-  ['task-notification, addressed to a subagent', { kind: 'task-notification' }, undefined, 'a1'],
+  ['bridge, addressed to a subagent', { kind: 'bridge' }, UNKNOWN, 'a1'],
+  ['task-notification, addressed to a subagent', { kind: 'task-notification' }, UNKNOWN, 'a1'],
+  ['scheduled-trigger, addressed to a subagent', { kind: 'scheduled-trigger' }, UNKNOWN, 'a1'],
+  ['bridge, addressed to a subagent with an empty id', { kind: 'bridge' }, UNKNOWN, ''],
   ['scheduled-trigger', { kind: 'scheduled-trigger' }, undefined],
   ['peer-send-message', { kind: 'peer-send-message' }, UNKNOWN],
   ['projects-relay', { kind: 'projects-relay' }, RELAYED],
