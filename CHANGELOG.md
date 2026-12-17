@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.14.62
 
 - `hooks/dispatch_guard.py`: the session-model tail read (since 0.14.38) read a non-regular file such as /dev/zero or a FIFO without limit; it now opens regular files only and reads at most 4 MB from the end.
 
