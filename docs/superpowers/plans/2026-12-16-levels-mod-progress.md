@@ -96,6 +96,9 @@ refusal), P2, P3, then P5 after check-page.py.
   skills/write-goal/scripts/test_goal_kit.py` (2 slots, separate from Ark's), once per change, by the builder;
   reviewers read the builder's pasted result or CI and rerun only to check a doubted claim; single tests while
   iterating need no lock (chief-of-agents, 2026-12-17). In every builder and reviewer brief.
+- Never `pkill`, `killall` or `kill` by pattern: stop only processes you started, by PID (the #72 builder's
+  `pkill -f test_goal_kit.py`, ~05:30-05:58 EST 2026-12-17, may have killed other sessions' suites; reported). In
+  every brief.
 - Test probes go into a fixture file written with the Write tool, never a heredoc (a heredoc also trips the
   "dangerous removal" permission prompt, which stalls the session; chief-of-agents answered No to one from the #72
   builder, 2026-12-17 ~04:55 EST). In every brief.
