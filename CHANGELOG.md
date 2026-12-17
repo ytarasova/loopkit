@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.14.54
 
 The Bash guards (heavy guard, shell guard, page gate) share one command reader in `hooks/heavy_guard.py`; it now sees commands that were hidden from it, and an unreadable one is refused at L2 and L3.
 
