@@ -664,9 +664,12 @@ class HeavyTest(unittest.TestCase):
 
     def test_dollar_line_allows_only_options_after_it(self):
         app = self.repo()
-        self.checks(f"[repo {app}]\nsleep $ cap=1\n")
-        self.assertEqual(self.run_heavy("d", "sleep", "3", cwd=app, HEAVY_KILL_GRACE="1").returncode, 0)  # an argument: not this line
-        self.assertEqual(self.run_heavy("d", "sleep", "--help", cwd=app).returncode, 0)  # an option: matches, ends first
+        fixture = self.dir / "nap.sh"
+        fixture.write_text("sleep 3\n")  # ignores its arguments
+        self.checks(f"[repo {app}]\nbash {fixture} $ cap=1\n")
+        self.assertEqual(self.run_heavy("d", "bash", str(fixture), "arg", cwd=app, HEAVY_KILL_GRACE="1").returncode, 0)  # an argument: not this line
+        r = self.run_heavy("d", "bash", str(fixture), "-x", cwd=app, HEAVY_KILL_GRACE="1")  # an option: matches, capped
+        self.assertEqual(r.returncode, 124)
 
     def test_env_beats_line_and_section_caps(self):
         app = self.repo()
