@@ -23,6 +23,9 @@ loopkit work item (`levels-mod`, session kit-levels-mod, parent loopkit-orchestr
 - No session or subagent starts a synthetic CPU burner or load generator on this laptop. A timing or flaky reproduction
   runs as one job under `heavy`, its pressure from a shrunken budget inside the test (chief-of-agents, 2026-12-17
   01:40 UTC). In every brief.
+- No claude.ai artifact is published or created until the owner rules: the artifacts account changed (~02:30 UTC) and
+  pages made before it answer "not found". The tracking page above is frozen; the progress file, the state branch and
+  the PR bodies carry the state (chief-of-agents, 2026-12-17).
 - Until mise is fixed: gitleaks only as `/opt/homebrew/bin/gitleaks` (a bare `gitleaks` is a mise shim that installs
   and burns the API limit). In every brief that runs evidence or checks (chief-of-agents, 01:22 UTC).
 - Every agent session starts through `ade new` (ADE_AGENT runs `claude --dangerously-skip-permissions`); never another
