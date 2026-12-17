@@ -900,6 +900,78 @@ class HeavyTest(unittest.TestCase):
         self.assertNotIn("HEAVY_MAX_HOLD", h.stderr.read())
         self.until(lambda: not self.alive(pid) and self.timer_sleeps(7655) == [])
 
+    # --- lock=<name> on a [repo] header of the default base's checks file picks that repo's lock ---
+
+    def mapped(self, header_tail="lock=kit-heavy.lock", mapped_checks=None):
+        """A scratch HOME whose default base maps the repo `app`; returns (app, default base, mapped base)."""
+        app = self.repo()
+        state = self.dir / "home" / ".local" / "state"
+        state.mkdir(parents=True, exist_ok=True)
+        (state / "ark-heavy.lock.checks").write_text(f"[repo {app}] {header_tail}\n")
+        if mapped_checks is not None:
+            (state / "kit-heavy.lock.checks").write_text(mapped_checks.format(app=app))
+        return app, state / "ark-heavy.lock", state / "kit-heavy.lock"
+
+    def run_default(self, *args, cwd, **extra):  # no HEAVY_LOCK: the default base lives under the scratch HOME
+        e = self.env(**extra)
+        del e["HEAVY_LOCK"]
+        e.update(extra, HOME=str(self.dir / "home"))
+        return self.sh(["bash", HEAVY, *args], env=e, cwd=cwd)
+
+    def log_of(self, base):
+        p = Path(str(base) + ".log")
+        return p.read_text().splitlines() if p.exists() else []
+
+    def test_mapped_repo_check_runs_in_the_mapped_lock(self):
+        app, default, kit = self.mapped()
+        r = self.run_default("m", "bash", "-c", f"test -f {kit}/owner && test ! -e {default}/owner", cwd=app)
+        self.assertEqual((r.returncode, r.stderr), (0, ""))
+        self.assertEqual(len(self.log_of(kit)), 1)
+        self.assertEqual(self.log_of(default), [])
+
+    def test_status_follows_the_mapping_too(self):
+        app, default, kit = self.mapped()
+        self.start("s", "sleep", "30", HEAVY_LOCK=str(kit))  # a holder in the mapped lock
+        self.until(lambda: (kit / "owner").exists() and (kit / "owner").read_text() != "")
+        self.assertIn("slot 1: s ", self.run_default("status", cwd=app).stdout)
+        self.assertIn("slot 1: free", self.run_default("status", cwd=self.repo("other")).stdout)
+
+    def test_heavy_lock_env_beats_the_mapping(self):
+        app, default, kit = self.mapped()
+        r = self.run_default("e", "true", cwd=app, HEAVY_LOCK=self.lock)
+        self.assertEqual(r.returncode, 0)
+        self.assertEqual(len(self.logs()), 1)
+        self.assertEqual((self.log_of(kit), self.log_of(default)), ([], []))
+
+    def test_bad_lock_names_fall_back_to_the_default_with_one_line(self):
+        for bad in ("../x", "a/b", ".", "..", ""):
+            app, default, kit = self.mapped(f"lock={bad}")
+            r = self.run_default("b", "true", cwd=app)
+            self.assertEqual(r.returncode, 0, bad)
+            self.assertEqual(len(r.stderr.splitlines()), 1, (bad, r.stderr))
+            self.assertIn("lock=", r.stderr)
+            self.assertEqual(len(self.log_of(default)), 1, bad)
+            self.assertFalse((self.dir / "home" / ".local" / "x.log").exists())
+            Path(str(default) + ".log").unlink()
+
+    def test_unmapped_repo_uses_the_default_lock(self):
+        app, default, kit = self.mapped()
+        r = self.run_default("u", "true", cwd=self.repo("other"))
+        self.assertEqual((r.returncode, r.stderr), (0, ""))
+        self.assertEqual((len(self.log_of(default)), self.log_of(kit)), (1, []))
+
+    def test_caps_come_from_the_mapped_locks_checks_file(self):
+        for tail in ("lock=kit-heavy.lock", "lock=kit-heavy.lock cap=1", "cap=1 lock=kit-heavy.lock"):
+            app, default, kit = self.mapped(tail, mapped_checks="[repo {app}] " + tail.replace("lock=kit-heavy.lock", "").strip() + "\n")
+            r = self.run_default("c", "sleep", "3", cwd=app, HEAVY_KILL_GRACE="1")
+            want = 124 if "cap=1" in tail else 0
+            self.assertEqual(r.returncode, want, (tail, r.stderr))
+            if want == 124:
+                self.stopped(r.stderr, "c", 1, "section", "sleep 3")
+        # a cap only in the default base's file does not apply: the mapped base's file is the one read
+        app, default, kit = self.mapped("lock=kit-heavy.lock cap=1", mapped_checks="")
+        self.assertEqual(self.run_default("c", "sleep", "3", cwd=app, HEAVY_KILL_GRACE="1").returncode, 0)
+
     def test_reference_waiter_first_then_kit_waiter(self):
         self.cross(REFERENCE, HEAVY)
 
