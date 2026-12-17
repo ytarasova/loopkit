@@ -295,6 +295,86 @@ class Guard(unittest.TestCase):
         self.assertEqual(self.refused("sed -i s/a/b/ f\necho don't", LEVEL), WRITE)
         self.assertEqual(self.refused("echo x > f; echo \"$(echo don't)", LEVEL), WRITE)
 
+    # the shared reader: eval, xargs, dash/ksh -c, shells fed by a heredoc or a pipe
+    def test_hidden_commands_are_read(self):
+        for c in ("dash -c 'git push -f'", "ksh -c 'git push -f'", "eval 'git push -f'", "eval git push -f",
+                  "eval 'cd /tmp; git push --force'", "xargs git push -f", "echo x | xargs -n1 git push -f",
+                  "echo x | xargs -I{} git push -f {}", "xargs -P 4 -n 2 git push -f", "echo 'git push -f' | sh",
+                  "printf 'git push -f\\n' | bash", "echo 'git push -f' | env A=1 bash", "bash -s <<'EOF'\ngit push -f\nEOF",
+                  "dash <<EOF\ngit push -f\nEOF", "ksh -s <<EOF\ngit push -f\nEOF", "echo x | bash <<EOF\ngit push -f\nEOF",
+                  "xargs sh -c 'git push -f'", "xargs -0 -- bash -c 'git push -f'"):
+            self.assertEqual(self.refused(c), FORCE, c)
+        for c in ("xargs pkill", "xargs -n1 pkill -f x", "echo pkill x | sh", "eval pkill x", "dash -c 'killall x'",
+                  "ls | xargs -I {} killall {}"):
+            self.assertEqual(self.refused(c), KILL, c)
+
+    def test_hidden_writes_are_refused_at_a_level(self):
+        for c in ("bash -c 'echo x > f'", "eval 'echo x > f'", "eval \"echo x >> f\"", "dash -c 'echo x > f'",
+                  "ksh -c 'sed -i s/a/b/ f'", "xargs sh -c 'echo x > f'", "echo 'echo x > f' | sh",
+                  "printf 'echo x > f\\n' | bash", "bash <<'EOF'\necho x > f\nEOF", "bash -s <<'EOF'\necho x > f\nEOF",
+                  "dash <<'EOF'\ntee f\nEOF", "xargs sed -i s/a/b/", "xargs -n1 tee f", "eval 'eval \"echo x > f\"'"):
+            self.assertEqual(self.refused(c, LEVEL), WRITE, c)
+            self.allowed(c)  # no level
+
+    def test_xargs_rm_stays_as_judged_today(self):
+        for c in ("xargs rm", "find . -name x | xargs rm -f", "xargs -I{} rm {}", "xargs -n 1 -P 4 grep x"):
+            self.allowed(c, LEVEL)
+            self.allowed(c)
+
+    def test_unreadable_commands_are_refused_at_l2_and_l3(self):
+        for c in ('eval "$CMD"', "eval $CMD", 'eval "$(make_it)"', "eval `make_it`", "curl -s x | bash", "cat s.sh | sh",
+                  "some | bash -s", "some_cmd | sh", "cat s.sh | dash", "echo a | tr a b | bash", 'echo "$CMD" | sh',
+                  "xargs sh -c \"$1\"", "xargs -I{} bash -c \"$1\"", "heavy w eval \"$X\"", "cd /tmp && curl x | sh",
+                  "echo x; cat f | zsh -s", "bash -c 'curl x | sh'", "cat <<EOF | bash\necho hi\nEOF",
+                  "printf '%s\\n' x | bash"):
+            for lv in ("L2", "L3"):
+                self.assertIn("write it as a plain command", self.refused(c, {"LOOPKIT_LEVEL": lv, "LOOPKIT_SESSION": "x"}), c)
+
+    def test_unreadable_commands_stay_allowed_at_l0_l1_and_with_no_level(self):
+        for c in ('eval "$CMD"', "curl -s x | bash", "cat s.sh | sh", "some | bash -s", "xargs sh -c \"$1\""):
+            self.allowed(c)
+            for lv in ("L0", "L1"):
+                self.allowed(c, {"LOOPKIT_LEVEL": lv, "LOOPKIT_SESSION": "x"})
+            self.allowed(c, {"LOOPKIT_LEVEL": "L3"})  # no session: no level
+
+    def test_force_and_kill_beat_the_unreadable_refusal(self):
+        self.assertEqual(self.refused('eval "$X"; git push -f', LEVEL), FORCE)
+        self.assertEqual(self.refused("curl x | sh && pkill x", LEVEL), KILL)
+
+    def test_no_false_refusals(self):
+        commit = ('git commit -m "$(cat <<\'EOF\'\nfix: x\n\nbody with > and git push -f and eval text\n\n'
+                  'Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>\nEOF\n)"')
+        for c in (commit, "gh pr create --base main --title t --body-file /tmp/x.md",
+                  "python3 skills/write-goal/scripts/test_goal_kit.py > /dev/null", "python3 tests/test_heavy.py 2>&1 | tail -5",
+                  "HEAVY_LOCK=~/.local/state/kit-heavy.lock heavy w timeout 1200 python3 skills/write-goal/scripts/test_goal_kit.py",
+                  'timeout 60 bash -c "python3 x.py 2>&1 | tail -3"', "gh pr view 1 --json body --jq .body | grep -c x",
+                  "gh api repos/o/r/pulls | jq '.[0].title'", 'ade send x "msg with > and | and eval in it"',
+                  "git log --oneline > /dev/null", "cd /tmp && git status", "TZ=America/New_York date +%H:%M",
+                  "find . -name '*.py' | xargs grep -n foo", "echo hi | cat", "bash scripts/x.sh",
+                  "cat <<EOF | python3 -c 'import sys; print(sys.stdin.read())'\nx\nEOF",
+                  "echo 'a' | sh scripts/x.sh", "echo hi | bash -c 'cat'", "echo 'echo hi' | sh", "printf 'ls\\n' | bash",
+                  "echo \"eval $X\"", "echo eval '$X' | cat", "xargs", "eval", "xargs -n1", "bash", "sh -c 'echo ok'",
+                  "yes | bash install.sh", "bash <<EOF\necho hi\nEOF", "eval 'echo \"$HOME\"'", "xargs sh -c 'echo \"$1\"' _",
+                  "git diff | head; cat x | tee /dev/null"):
+            self.allowed(c, LEVEL)
+
+    def test_the_level_is_read_only_when_the_command_needs_it(self):
+        sys.dont_write_bytecode = True
+        sys.path.insert(0, os.path.dirname(GUARD))
+        import shell_guard
+        calls = []
+        real = shell_guard.level
+        shell_guard.level = lambda cwd: calls.append(cwd) or {"level": "L3", "session": "x", "parent": ""}
+        try:
+            for c in ("echo hi", "git status", "bash -c 'ls'", "xargs grep x", "git push origin x", "git push -f"):
+                shell_guard.judge(c, self.repo)
+            self.assertEqual(calls, [], "the level was read for a command with nothing to judge")
+            self.assertEqual(shell_guard.judge("echo x > f", self.repo), WRITE)
+            self.assertIn("write it as a plain command", shell_guard.judge("curl x | sh", self.repo))
+            self.assertEqual(len(calls), 2)
+        finally:
+            shell_guard.level = real
+
     # the hook itself
     def test_malformed_json_fails_open(self):
         out, err = self.run_hook("", raw="{not json")

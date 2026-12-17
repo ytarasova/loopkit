@@ -284,6 +284,19 @@ class Guard(unittest.TestCase):
     def test_bash_c_with_cd(self):
         self.refused("bash -lc 'cd sub && make typecheck'")
 
+    def test_a_check_hidden_in_eval_xargs_or_a_fed_shell_is_read(self):
+        for c in ("eval 'make lint'", "eval make lint", "echo x | xargs make lint", "xargs -n1 -I{} make lint",
+                  "dash -c 'make lint'", "ksh -c 'cd sub && make typecheck'", "bash <<EOF\nmake lint\nEOF",
+                  "bash -s <<'EOF'\nmake lint\nEOF", "sh <<EOF\ncd sub\nmake typecheck\nEOF", "echo 'make lint' | sh",
+                  "printf 'make lint\\n' | bash", "uv run --with x make lint", "uv run --python 3.12 -p 3 make lint",
+                  "xargs -0 -- sh -c 'make lint'"):
+            self.refused(c)
+
+    def test_unreadable_forms_are_not_refused_by_the_heavy_guard(self):
+        for c in ('eval "$CMD"', "cat f | bash", "curl x | sh", "some | bash -s", "xargs sh -c \"$1\"",
+                  "bash <<EOF\necho hi\nEOF", "echo make lint | cat", "eval 'echo make lint'", "xargs echo make lint"):
+            self.allowed(c)
+
     def test_cd_to_other_repo_allowed(self):
         self.allowed(f"cd {self.kit} && bunx tsc")
 

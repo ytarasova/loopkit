@@ -27,10 +27,14 @@ import os  # noqa: E402
 import re  # noqa: E402
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from heavy_guard import HEREDOC, SHELLS, base, close, entries, extract, loose, prep, strip, unquoted, walk  # noqa: E402
+from heavy_guard import (SHELLS, base, c_string, close, extract, heredocs, last_command, nested, prep,  # noqa: E402
+                         reads_stdin, stream, unquoted, walk)
 from level import level  # noqa: E402
 
 FORCE = "never force-push without Yana: push a new branch instead, or ask"
+PLAIN = ("loopkit: the guards cannot read what this command runs (an `eval` of an expansion, a script piped into a shell "
+         "from something other than a literal echo or printf, `xargs sh -c \"$1\"`), so they cannot judge it: write it as "
+         "a plain command.")
 KILL = "kill your own pids only (kill <pid>); a pattern kill can stop other sessions' work"
 WRITE = ("loopkit: files change through the Read, Edit and Write tools, never the shell (the owner: \"this is SOP! not a "
          "one off ask\"). `cmd > file` is a shell write: use the program's own output flag. A program's own output file "
@@ -75,20 +79,11 @@ def force_push(w):
 
 
 def shell_strings(text):
-    """The code strings of `bash -c '...'` (and sh, zsh) among the commands of text."""
-    try:
-        cmds = entries(text)
-    except ValueError:
-        cmds = loose(text)
-    for w in cmds:
-        try:
-            w = strip(w, True) if w not in ("(", ")") else None
-        except ValueError:
-            continue
-        if w and base(w[0]) in SHELLS:
-            c = next((i for i, x in enumerate(w) if re.fullmatch(r"-[a-zA-Z]*c[a-zA-Z]*", x)), None)
-            if c is not None and c + 1 < len(w):
-                yield w[c + 1]
+    """The command texts nested in the commands of text: `bash -c '...'` (and sh, zsh, dash, ksh), `eval`, `xargs <cmd>`,
+    and a literal `echo`/`printf` piped into a shell."""
+    for w, prev in stream(text, True):
+        if w not in ("(", ")"):
+            yield from nested(w, prev, False)[0]
 
 
 def no_arith(text):
@@ -145,31 +140,9 @@ def writes(cmd, cwd):
     return False
 
 
-def heredocs(cmd):
-    """(the line's text before the `<<`, the body) for each heredoc of cmd whose terminator is there (as heavy_guard.prep reads them)."""
-    lines, i = cmd.replace("\\\n", " ").split("\n"), 0
-    while i < len(lines):
-        last = i
-        for m in HEREDOC.finditer(lines[i]):
-            end = next((j for j in range(last + 1, len(lines)) if lines[j].strip() == m.group(2)), None)
-            if end is not None:
-                yield lines[i][:m.start()], "\n".join(lines[last + 1:end])
-                last = end
-        i = last + 1
-
-
 def stdin_program(before):
     """`python`, `node` or `shell` when the command that ends `before` reads its program from stdin, else None."""
-    text, _ = extract(before)
-    try:
-        cmds = entries(text)
-    except ValueError:
-        cmds = loose(text)
-    cmds = [c for c in cmds if c not in ("(", ")")]
-    try:
-        w = strip(cmds[-1], True) if cmds else None
-    except ValueError:
-        return None
+    w = last_command(before)
     if not w:
         return None
     b, args, pos, i = base(w[0]), w[1:], [], 0
@@ -186,7 +159,7 @@ def stdin_program(before):
         return None if pos not in ([], ["-"]) or any(re.fullmatch(r"-[ep]{1,2}", a) for a in plain) \
             or {"--eval", "--print"} & set(args) else "node"
     if b in SHELLS:
-        return None if any(re.fullmatch(r"-[a-zA-Z]*c[a-zA-Z]*", a) for a in args) or (pos not in ([], ["-"]) and "-s" not in args) else "shell"
+        return "shell" if c_string(w) is None and reads_stdin(w) else None
     return None
 
 
@@ -197,9 +170,12 @@ def kills(cmd, cwd):
 
 
 def scan(cmd, cwd):
-    """(force, write, kill): whether cmd force-pushes, writes a file through the shell, or kills by pattern. A heredoc
-    fed to python or node is scanned with that language's write patterns, one fed to a shell as commands."""
-    force, write, kill = any(force_push(w) for w, _ in walk(cmd, cwd, True)), writes(cmd, cwd), kills(cmd, cwd)
+    """(force, write, kill, opaque): whether cmd force-pushes, writes a file through the shell, kills by pattern, or runs
+    a command that cannot be read (see heavy_guard.nested). A heredoc fed to python or node is scanned with that
+    language's write patterns, one fed to a shell as commands."""
+    opaque = []
+    force = any(force_push(w) for w, _ in walk(cmd, cwd, True, opaque))
+    write, kill = writes(cmd, cwd), kills(cmd, cwd)
     for before, body in heredocs(cmd):
         kind = stdin_program(before)
         if kind == "python":
@@ -207,20 +183,25 @@ def scan(cmd, cwd):
         elif kind == "node":
             write = write or bool(NODE_WRITES.search(body))
         elif kind == "shell":
-            f, wr, k = scan(body, cwd)
+            f, wr, k, _ = scan(body, cwd)  # its force, kill and unreadable parts were read by walk above
             force, write, kill = force or f, write or wr, kill or k
-    return force, write, kill
+    return force, write, kill, bool(opaque)
 
 
 def judge(cmd, cwd):
-    """The refusal reason for cmd, or None."""
-    force, write, kill = scan(cmd, cwd)
+    """The refusal reason for cmd, or None. The level is read last, and only when there is something a level decides."""
+    force, write, kill, opaque = scan(cmd, cwd)
     if force:
         return FORCE
     if kill:
         return kill
-    if write and level(cwd):
+    if not (write or opaque):
+        return None
+    lv = level(cwd)
+    if write and lv:
         return WRITE
+    if opaque and lv and lv["level"] in ("L2", "L3"):
+        return PLAIN
     return None
 
 

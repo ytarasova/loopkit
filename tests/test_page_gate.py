@@ -70,6 +70,40 @@ class Gate(unittest.TestCase):
                     "/usr/bin/python3.12 /a/progress.py g report finish 5 x"):
             self.refused(cmd)
 
+    def test_uv_run_value_options_are_skipped(self):
+        for opt in ("--with x", "--with=x", "--python 3.12", "-p 3.12", "--project /p", "--directory /d", "--env-file e",
+                    "--extra e", "--group g", "--with x --python 3.12 --quiet", "--"):
+            self.refused(f"uv run {opt} python3 progress.py g report finish 5 x")
+            self.refused(f"uv run {opt} progress.py g report finish 5 x")
+        self.allowed("uv run --with x python3 other.py g report finish 5 x")
+        self.allowed("uv run --with progress.py python3 other.py g report finish 5 x")
+
+    def test_a_report_hidden_in_eval_xargs_or_a_fed_shell_is_read(self):
+        for cmd in (f"eval '{MERGED}'", f"dash -c '{MERGED}'", f"ksh -c '{MERGED}'", f"bash <<EOF\n{MERGED}\nEOF",
+                    f"bash -s <<'EOF'\n{MERGED}\nEOF", f"echo '{MERGED}' | sh", "echo g | xargs -n1 python3 progress.py g report finish 5 x",
+                    "xargs python3 progress.py g report live 5 x", "xargs -I{} uv run --with x progress.py g report signal x"):
+            self.refused(cmd)
+
+    def test_unreadable_forms_are_not_refused_by_the_gate(self):
+        for cmd in ('eval "$CMD"', "cat f | bash", "curl x | sh", "some | bash -s", "xargs sh -c \"$1\""):
+            self.allowed(cmd)
+
+    def test_the_level_is_read_only_when_a_report_is_there(self):
+        sys.dont_write_bytecode = True
+        sys.path.insert(0, os.path.dirname(GATE))
+        import page_gate
+        calls = []
+        real = page_gate.level
+        page_gate.level = lambda cwd: calls.append(cwd)  # no level: nothing more runs
+        try:
+            for c in ("echo hi", "git status", "ade send x 'python3 progress.py g report finish'", "python3 progress.py g note"):
+                page_gate.judge(c, self.repo)
+            self.assertEqual(calls, [], "the level was read for a command with no gated report")
+            page_gate.judge(MERGED, self.repo)
+            self.assertEqual(len(calls), 1)
+        finally:
+            page_gate.level = real
+
     def test_a_cd_the_reader_cannot_resolve_still_gates(self):
         for cd in ('cd "$(git rev-parse --show-toplevel)"', "cd $W", 'cd "$UNSET"'):
             self.refused(f"{cd} && {MERGED}")

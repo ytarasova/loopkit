@@ -18,7 +18,11 @@ import sys
 
 PUNCT = ";&|()<>\n"  # shlex splits these out of words; a token made only of them ends a command or is a redirection
 KEYWORDS = {"then", "do", "else", "elif", "if", "while", "until", "!", "{", "}"}
-SHELLS = {"bash", "sh", "zsh"}
+SHELLS = {"bash", "sh", "zsh", "dash", "ksh"}
+CFLAG = re.compile(r"-[a-zA-Z]*c[a-zA-Z]*")
+XARGS_VALUE = {"-n", "-I", "-L", "-P", "-d", "-a", "-s", "-E", "--max-args", "--max-procs", "--max-lines", "--delimiter",
+               "--arg-file", "--max-chars", "--eof"}  # xargs's own options that take a separate value
+UV_VALUE = {"--with", "--python", "-p", "--project", "--directory", "--env-file", "--extra", "--group"}  # `uv run` options likewise
 BUN = {"test", "x", "run", "build", "install", "add", "remove", "pm", "link", "create", "init", "upgrade", "exec",
        "repl", "update", "outdated", "publish", "patch", "why", "audit", "info"}  # `bun <anything else>` runs a script
 HEREDOC = re.compile(r"<<(?!<)-?\s*\\?(['\"]?)([^\s'\"<>;&|()]+)\1")  # group 2: the terminator word
@@ -128,9 +132,10 @@ def unquoted(text):
     return "".join(out)
 
 
-def entries(text):
-    """text as a list of simple commands (word lists), with "(" and ")" between them; raises ValueError when it does
-    not parse. A redirection is dropped with its target and its file-descriptor digit (`2>&1`)."""
+def entries(text, pipes=False):
+    """text as a list of simple commands (word lists), with "(" and ")" between them, and with pipes "|" where a `|` or
+    `|&` ends a command; raises ValueError when it does not parse. A redirection is dropped with its target and its
+    file-descriptor digit (`2>&1`)."""
     lex = shlex.shlex(text, posix=True, punctuation_chars=PUNCT)
     lex.whitespace, lex.whitespace_split, lex.commenters = " \t\r", True, ""
     out, cur, skip = [], [], False
@@ -148,6 +153,8 @@ def entries(text):
                     cur = []
                     if ch in "()":
                         out.append(ch)
+            if pipes and tok in ("|", "|&"):
+                out.append("|")
         elif skip:
             skip = False
         else:
@@ -195,6 +202,11 @@ def strip(w, into_heavy=False):
             while i < len(w) and w[i].startswith("-"):
                 i += 2 if w[i] in ("-k", "-s", "--signal", "--kill-after") else 1
             w = w[i + 1:]
+        elif h == "uv" and w[1:2] == ["run"]:
+            i = 2
+            while i < len(w) and w[i].startswith("-"):
+                i += 2 if w[i] in UV_VALUE else 1
+            w = w[i:]
         elif h == "mise" and w[1:2] in (["exec"], ["x"]) and "--" in w:
             w = w[w.index("--") + 1:]
         elif h in ("time", "command", "exec", "nohup"):
@@ -209,36 +221,154 @@ def strip(w, into_heavy=False):
     return w
 
 
-def quiet(cmd, cwd, into_heavy=False):
-    """The commands of cmd (walk), or none when a word in it (an `env -S` string) does not parse."""
-    try:
-        return list(walk(cmd, cwd, into_heavy))
-    except ValueError:
-        return []
+def heredocs(cmd):
+    """(the line's text before the `<<`, the body) for each heredoc of cmd whose terminator is there (as prep reads them)."""
+    lines, i = cmd.replace("\\\n", " ").split("\n"), 0
+    while i < len(lines):
+        last = i
+        for m in HEREDOC.finditer(lines[i]):
+            end = next((j for j in range(last + 1, len(lines)) if lines[j].strip() == m.group(2)), None)
+            if end is not None:
+                yield lines[i][:m.start()], "\n".join(lines[last + 1:end])
+                last = end
+        i = last + 1
 
 
-def walk(cmd, cwd, into_heavy=False):
-    """Yield (words, folder) for every effective simple command in cmd; recurse into `sh -c '...'` and `$( )`."""
-    text, bodies = extract(prep(cmd))
-    for b in bodies:
-        yield from quiet(b, cwd, into_heavy)
+def last_command(before):
+    """The words of the last command in `before` (the text in front of a `<<`), wrappers stripped, else None."""
+    text, _ = extract(before)
     try:
         cmds = entries(text)
+    except ValueError:
+        cmds = loose(text)
+    cmds = [c for c in cmds if c not in ("(", ")")]
+    try:
+        return strip(cmds[-1], True) if cmds else None
+    except ValueError:
+        return None
+
+
+def c_string(w):
+    """The code string of the shell command w (`bash -c '...'`, any option cluster holding c), else None."""
+    i = 1
+    while i < len(w) and w[i].startswith("-") and not CFLAG.fullmatch(w[i]):
+        i += 2 if w[i] == "-o" else 1
+    return w[i + 1] if i + 1 < len(w) and w[i].startswith("-") else None
+
+
+def reads_stdin(w):
+    """Whether the shell command w (no -c) reads its script from stdin: no file argument, or `-s`."""
+    pos, s, i = [], False, 1
+    while i < len(w):
+        if w[i] == "-o":
+            i += 1  # its value
+        elif w[i] == "-s":
+            s = True
+        elif not w[i].startswith("-"):
+            pos.append(w[i])
+        i += 1
+    return not pos or s
+
+
+def heredoc_scripts(cmd):
+    """The body of each heredoc of cmd that is fed to a shell as its script (`bash <<EOF`, `sh -s <<'EOF'`)."""
+    for before, body in heredocs(cmd):
+        w = last_command(before)
+        if w and base(w[0]) in SHELLS and c_string(w) is None and reads_stdin(w):
+            yield body
+
+
+def unknown(s):
+    """Whether the command text s starts with an expansion (`$X`, or a `$( )` or backtick, which extract masks as X)."""
+    first = (s.split() or [""])[0]
+    return first.startswith("$") or first == "X"
+
+
+def nested(w, prev, fed):
+    """(commands, unreadable) for w, a command that runs other commands given as text: `eval`, `xargs [opts] <cmd>`,
+    `sh -c '...'` (bash, zsh, dash, ksh) and a shell that reads its script from a pipe (prev: the words of the command
+    that feeds it, None when nothing does; fed: a heredoc already feeds a shell). The commands are texts to read in turn.
+    Unreadable: `eval` of an expansion, `xargs sh -c "$1"`, a shell fed by a pipe whose producer is not a literal
+    echo or printf."""
+    b = base(w[0])
+    if b == "eval":
+        s = " ".join(w[1:])
+        return ([], True) if unknown(s) else ([s] if s.strip() else [], False)
+    if b == "xargs":
+        i = 1
+        while i < len(w) and w[i].startswith("-"):
+            i += 2 if w[i] in XARGS_VALUE else 1
+        rest = w[i:]
+        s = c_string(rest) if rest and base(rest[0]) in SHELLS else None
+        return ([shlex.join(rest)] if rest else []), s is not None and unknown(s)
+    if b in SHELLS:
+        s = c_string(w)
+        if s is not None:
+            return [s], False
+        if prev is not None and not fed and reads_stdin(w):
+            p = base(prev[0]) if prev else ""
+            if p == "echo":
+                args = prev[1:]
+                while args and re.fullmatch(r"-[neE]+", args[0]):
+                    args = args[1:]
+                s = " ".join(args)
+            elif p == "printf" and len(prev) > 1 and "%" not in prev[1]:
+                s = prev[1]
+            else:
+                return [], True
+            s = s.replace("\\n", "\n")
+            return ([], True) if unknown(s) else ([s] if s.strip() else [], False)
+    return [], False
+
+
+def stream(text, into_heavy=False):
+    """Yield (w, prev) for each command of text, wrappers stripped (and "(" or ")" with None): prev is the words of the
+    command whose output a `|` feeds to w ([] when it is not a plain command), None when no pipe does."""
+    try:
+        cmds = entries(text, True)
     except ValueError:  # does not parse (an unclosed quote): read what is outside quotes word by word
         cmds = loose(text)
-    stack = []
+    prev, piped = [], False
     for w in cmds:
-        if w == "(":
-            stack.append(cwd)
+        if w == "|":
+            piped = True
             continue
-        if w == ")":
-            cwd = stack.pop() if stack else cwd
+        if w in ("(", ")"):
+            prev = []
+            yield w, None
             continue
         try:
             w = strip(w, into_heavy)
         except ValueError:
             continue
-        if not w:
+        if w:
+            yield w, prev if piped else None
+            prev, piped = w, False
+
+
+def quiet(cmd, cwd, into_heavy=False, opaque=None):
+    """The commands of cmd (walk), or none when a word in it (an `env -S` string) does not parse."""
+    try:
+        return list(walk(cmd, cwd, into_heavy, opaque))
+    except ValueError:
+        return []
+
+
+def walk(cmd, cwd, into_heavy=False, opaque=None):
+    """Yield (words, folder) for every effective simple command in cmd; recurse into `sh -c '...'`, `eval`, `xargs`, a shell
+    fed by a heredoc or by `echo`/`printf`, and `$( )`. A command whose inner command cannot be known is appended to the
+    list `opaque`, when one is given (the callers that do not judge it pass none)."""
+    text, bodies = extract(prep(cmd))
+    scripts = list(heredoc_scripts(cmd))
+    for b in bodies + scripts:
+        yield from quiet(b, cwd, into_heavy, opaque)
+    stack = []
+    for w, prev in stream(text, into_heavy):
+        if w == "(":
+            stack.append(cwd)
+            continue
+        if w == ")":
+            cwd = stack.pop() if stack else cwd
             continue
         if w[0] == "cd":
             d = os.path.expandvars(os.path.expanduser(w[1])) if len(w) > 1 and w[1] != "-" else None
@@ -246,12 +376,13 @@ def walk(cmd, cwd, into_heavy=False):
                 d = os.path.expanduser("~")
             if d:
                 cwd = os.path.normpath(os.path.join(cwd, d))
-        elif base(w[0]) in SHELLS:
-            i = 1
-            while i < len(w) and w[i].startswith("-") and not re.fullmatch(r"-[a-zA-Z]*c[a-zA-Z]*", w[i]):
-                i += 2 if w[i] == "-o" else 1
-            if i + 1 < len(w) and w[i].startswith("-"):
-                yield from quiet(w[i + 1], cwd, into_heavy)
+        else:
+            inner, unreadable = nested(w, prev, bool(scripts))
+            if unreadable and opaque is not None:
+                opaque.append(w[0])
+            if inner:
+                for s in inner:
+                    yield from quiet(s, cwd, into_heavy, opaque)
                 continue
         yield w, cwd
 
