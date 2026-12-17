@@ -323,9 +323,17 @@ import json, os, subprocess, sys
 state_path = os.environ["FAKE_GH_STATE"]
 st = json.load(open(state_path))
 a = sys.argv[1:]
-st.setdefault("calls", []).append(" ".join(a[:2]) + (" add-label" if "--add-label" in a else ""))
+st.setdefault("calls", []).append(" ".join(a[:2]) + "".join(" " + f[2:] for f in ("--add-label", "--remove-label") if f in a))
 def git(*c):
     return subprocess.run(["git", *c], cwd=st["clone"], capture_output=True, text=True, check=True).stdout
+def mergecommit(p, n, head):  # a merge-commit train: the PR's own commits land on the base
+    git("fetch", "-q", "origin"); git("switch", "-q", "-C", p["base"], "origin/" + p["base"])
+    git("-c", "user.email=t@t", "-c", "user.name=t", "merge", "-q", "--no-ff", "-m", "merge " + n, "origin/" + p["head"]); git("push", "-q", "origin", p["base"])
+    p["state"], p["merged_oid"] = "MERGED", head
+def fastforward(p, n, head):  # a fast-forward train: the PR's own head becomes the base
+    git("fetch", "-q", "origin"); git("switch", "-q", "-C", p["base"], "origin/" + p["base"])
+    git("merge", "-q", "--ff-only", "origin/" + p["head"]); git("push", "-q", "origin", p["base"])
+    p["state"], p["merged_oid"] = "MERGED", head
 def squash(p, n, head):  # GitHub's squash of a PR into its own base
     git("fetch", "-q", "origin"); git("switch", "-q", "-C", p["base"], "origin/" + p["base"])
     git("merge", "-q", "--squash", "origin/" + p["head"])
@@ -362,17 +370,24 @@ elif a[:2] == ["pr", "list"]:
         st.pop("push_on_list")
     print(json.dumps([{"number": int(k), "isCrossRepository": q.get("fork", False)}
                       for k, q in st["prs"].items() if q["state"] == "OPEN" and q[key] == branch]))
+elif a[:2] == ["pr", "edit"] and "--remove-label" in a:
+    p = st["prs"][a[2]]
+    p["labels"] = [l for l in p.get("labels", []) if l != a[a.index("--remove-label") + 1]]
 elif a[:2] == ["pr", "edit"] and "--add-label" in a:
     p = st["prs"][a[2]]
     if p.get("train") != "sendback":  # a train that sends it back takes the label off again
         p.setdefault("labels", []).append(a[a.index("--add-label") + 1])
-    if p.get("train") in ("move", "move-merge"):  # someone pushes after the checks, while the train has it
+    if p.get("train") in ("move", "move-merge", "move-mergecommit", "move-ff"):  # someone pushes after the checks, while the train has it
         git("fetch", "-q", "origin"); git("switch", "-q", "-C", "late", "origin/" + p["head"])
         late = "late-" + a[2] + ".txt"  # a name main does not hold yet
         open(os.path.join(st["clone"], late), "w").write("late\n"); git("add", late)
         git("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "late"); git("push", "-q", "origin", "late:" + p["head"])
     if p.get("train") in ("merge", "move-merge"):
         squash(p, a[2], tip(p["head"])[0])
+    if p.get("train") == "move-mergecommit":
+        mergecommit(p, a[2], tip(p["head"])[0])
+    if p.get("train") == "move-ff":
+        fastforward(p, a[2], tip(p["head"])[0])
     if p.get("train") == "close":
         p["state"] = "CLOSED"
 elif a[:2] == ["pr", "edit"]:
@@ -698,7 +713,9 @@ def land_stack_test() -> None:
             stop = quick(n)
             assert stop.returncode and words in stop.stderr and "Traceback" not in stop.stderr, (mode, stop.stderr)
             st = load()
-            assert st["prs"][n]["state"] != "MERGED" and "ready-to-merge" in st["prs"][n]["labels"] and not gone("b" + n) and "pr merge" not in st["calls"], (mode, st["prs"][n])
+            moved = mode == "move"  # a moved head: the label comes off, so the train cannot land what was not checked
+            assert st["prs"][n]["state"] != "MERGED" and ("ready-to-merge" in st["prs"][n]["labels"]) != moved and not gone("b" + n) and "pr merge" not in st["calls"], (mode, st["prs"][n])
+            assert moved == ("pr edit remove-label" in st["calls"]) and (not moved or "removed the ready-to-merge label" in stop.stderr), (mode, stop.stderr)
         # The label is already on (any case): no `pr edit`. A push the train merged unseen stops before finishing.
         commit("b205", "main", "t205.txt", "205\n")
         st = load(); st["calls"] = []; st["prs"]["205"] = add("main", "b205", "t205.txt"); st["prs"]["205"].update(train="merge-on-list", labels=["Ready-To-Merge"]); save(st)
@@ -707,7 +724,15 @@ def land_stack_test() -> None:
         commit("b206", "main", "t206.txt", "206\n")
         st = load(); st["prs"]["206"] = add("main", "b206", "t206.txt"); st["prs"]["206"]["train"] = "move-merge"; save(st)
         unseen = go("206")
-        assert unseen.returncode and "merged with a head that moved after its checks" in unseen.stderr and not gone("b206"), unseen.stderr
+        assert unseen.returncode and "the train merged " in unseen.stderr and ", not the checked " in unseen.stderr and not gone("b206"), unseen.stderr
+        # A merge-commit or fast-forward train puts the late head on main itself: still a stop naming both shas, never a pass.
+        for n, mode in (("207", "move-mergecommit"), ("208", "move-ff")):
+            commit("b" + n, "main", f"t{n}.txt", n + "\n")
+            st = load(); st["prs"][n] = add("main", "b" + n, f"t{n}.txt"); st["prs"][n]["train"] = mode; save(st)
+            unseen = go(n)
+            checked = git("rev-parse", "b" + n + "^", cwd=bare).strip()  # the pushed head's parent is the checked head
+            assert unseen.returncode and f"the train merged {head('b' + n)[:9]}, not the checked {checked[:9]}" in unseen.stderr \
+                and "check it by hand" in unseen.stderr and not gone("b" + n), (mode, unseen.stderr)
 
 
 def assurance_carry_test() -> None:

@@ -114,8 +114,12 @@ def through_train(p: dict, label: str) -> dict:
         if now["state"] != "OPEN":
             return now
         if now["headRefOid"] != checked:
-            sys.exit(f"stopped: #{n}'s head moved after its checks ({checked[:9]} to {now['headRefOid'][:9]}); the {label} "
-                     "label is left as it is: take it off, re-run the assurance on the new head, then run this again")
+            moved = f"#{n}'s head moved after its checks ({checked[:9]} to {now['headRefOid'][:9]})"
+            r = run("gh", "pr", "edit", n, "--remove-label", label)  # off, so the train does not merge what was not checked
+            sys.exit(f"stopped: {moved}: removed the {label} label: the head moved after the checks; rerun to check and label it again"
+                     if r.returncode == 0 else
+                     f"stopped: {moved}: could not remove the {label} label ({(r.stderr or r.stdout).strip()[:200]}): it is still on; "
+                     "take it off by hand")
         if not has_label(now, label):
             sys.exit(f"stopped: #{n} lost the {label} label while open: the train sent it back; fix what it found, then "
                      "rerun to label it again")
@@ -127,14 +131,10 @@ def through_train(p: dict, label: str) -> dict:
 
 
 def merged_unmoved(p: dict, checked: str) -> None:
-    """After a train merge: stop unless the merged head is the checked one, or only main merged in since."""
-    if p["headRefOid"] == checked:
-        return
-    sh("git", "fetch", "-q", "origin")
-    new = run("git", "rev-list", "--no-merges", f"{checked}..{p['headRefOid']}", "^origin/main")
-    if new.returncode or new.stdout.split():
-        sys.exit(f"stopped: #{p['number']} merged with a head that moved after its checks ({checked[:9]} to {p['headRefOid'][:9]}): "
-                 "nothing was finished; look at what landed")
+    """After a train merge: stop unless the merged head is the checked one (no way to tell a late push from a merge-up after it)."""
+    if p["headRefOid"] != checked:
+        sys.exit(f"stopped: #{p['number']}: the train merged {p['headRefOid'][:9]}, not the checked {checked[:9]}: check it by hand; "
+                 "nothing else changed")
 
 
 def merge_up_steps(nxt: dict) -> str:
