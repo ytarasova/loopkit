@@ -15,4 +15,4 @@ name = "local"
 
 # read by `cr-filter-git --config cosmic-ray.toml <db>`: skip every mutant on a line this branch did not change
 [cosmic-ray.filters.git-filter]
-branch = "origin/main"
+branch = "origin/main...HEAD"  # your branch's own changes, from the merge-base with main (a plain origin/main would add main's newer lines)

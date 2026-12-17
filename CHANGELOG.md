@@ -6,7 +6,7 @@ Mutation testing runs with a standard framework, not hand-made mutants: loopkit 
 
 | Change | Where |
 | --- | --- |
-| `cosmic-ray.toml`: module-path (a list), a covering-test command with no shell syntax (cosmic-ray runs it without a shell), a per-mutant timeout, and the git filter against `origin/main` (`cr-filter-git --config cosmic-ray.toml <db>`). | `cosmic-ray.toml` |
+| `cosmic-ray.toml`: module-path (a list), a covering-test command with no shell syntax (cosmic-ray runs it without a shell), a per-mutant timeout, and the git filter `origin/main...HEAD`, the branch's own changes (`cr-filter-git --config cosmic-ray.toml <db>`). | `cosmic-ray.toml` |
 | write-goal's mutation text: run a framework on the changed lines (cosmic-ray, mutmut, Stryker `--incremental`, mutant), in a throwaway `git worktree` of HEAD under a time box (GNU `timeout`, `gtimeout` on macOS, or heavy's cap), and write check-pr's `N of M killed` line (and `, K not run (time box)`, `Survivor:` and `Not run:` lines) from `cr-report`'s numbers, with its output pasted in the same block. Hand mutants are removed: a repo with no framework names one. | `skills/write-goal/SKILL.md`, `skills/write-goal/references/evidence.md` |
 
 ## 0.14.56

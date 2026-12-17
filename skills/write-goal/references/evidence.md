@@ -80,37 +80,39 @@ with no logic (docs, config, plumbing with no branch) writes
 cosmic-ray mutates files in place, so run it in a throwaway worktree of HEAD
 (commit first). Edit `module-path` and `test-command` in `cosmic-ray.toml` to
 your files and their covering tests (a command with no shell syntax: cosmic-ray
-runs it without a shell; in `test_goal_kit.py` call just your test functions),
-and keep your branch on current main (the filter diffs against `origin/main`).
+runs it without a shell; in `test_goal_kit.py` call just your test functions).
+The filter diffs `origin/main...HEAD` (your branch's own changes, from the
+merge-base), so a branch behind main does not mutate main's newer lines.
 
 ```
-git worktree add --detach /tmp/mut HEAD && cd /tmp/mut
+T=$(mktemp -d) && git worktree add --detach $T/tree HEAD && cd $T/tree
 uvx --from cosmic-ray cosmic-ray init cosmic-ray.toml mut.sqlite
 uvx --from cosmic-ray cr-filter-git --config cosmic-ray.toml mut.sqlite   # skips mutants on lines you did not change
 timeout 600 uvx --from cosmic-ray cosmic-ray exec cosmic-ray.toml mut.sqlite
 uvx --from cosmic-ray cr-report --show-pending mut.sqlite                 # every job; --surviving-only --show-diff for the survivors
-cd - && git worktree remove --force /tmp/mut
+cd - && git worktree remove --force $T/tree
 ```
 
 The time box is 10 minutes for R1 (`timeout 600`) and 20 for R2 (`timeout 1200`):
-GNU `timeout` (`gtimeout` from coreutils on macOS), or under `heavy` its own
-cap, `HEAVY_MAX_HOLD=600 heavy <who> uvx ... cosmic-ray exec ...` (exit 124
-when the cap stops it; a cap on a line of the checks list works too). Parallel
-workers: cosmic-ray's http distributor, not set up here.
+GNU `timeout` (from coreutils; installed as `gtimeout` on some Macs), or under
+`heavy` its own cap, `HEAVY_MAX_HOLD=600 heavy <who> uvx ... cosmic-ray exec ...`
+(exit 124 when the cap stops it; a cap on a line of the checks list works too).
+heavy's cap counts from the slot, so the wait in its queue comes on top of it.
+Parallel workers: cosmic-ray's http distributor, not set up here.
 
 Write check-pr's line from cr-report's numbers, and paste cr-report's own output
-in the same fenced block so the numbers can be checked. `total jobs` and
-`complete` count every job, the filtered ones too (each prints as
-`WorkerOutcome.SKIPPED`): M is the jobs that ran, total minus the SKIPPED lines;
-`surviving mutants` is the survivors; killed is M minus survivors. A job that
-never ran because the box stopped the run is listed by `--show-pending`: it is
-not in M, so write `N of M killed, K not run (time box)` and a `Not run: <mutant>`
-line for each. A test that exceeds `timeout` counts as killed (cosmic-ray's own
-rule); a mutant whose test could not start (`TestOutcome.INCOMPETENT`, a command
-that needs a shell) is not run, never killed: count it in K and fix the command.
-Run `cosmic-ray baseline cosmic-ray.toml` first if unsure the command passes
-unmutated. `check-pr.py` checks the count and the survivor lines; the reviewer
-checks that every new branch had a mutant.
+in the same fenced block so the numbers can be checked. Count from the report:
+`total jobs`, `complete`, `surviving mutants` (V), S the `WorkerOutcome.SKIPPED`
+lines (filtered: not on a changed line; `complete` includes them) and I the
+`TestOutcome.INCOMPETENT` lines (the test could not start: a command that needs
+a shell; fix the command). Then M = complete - S - I; killed = M - V;
+K = (total - complete) + I. Write `killed of M killed` and, when K is more than
+0, `, K not run (time box)` (or `(could not start)` for the incompetent ones)
+with a `Not run: <mutant>` line for each; `--show-pending` lists the jobs the
+box stopped. A test that exceeds `timeout` counts as killed (cosmic-ray's own
+rule). Run `cosmic-ray baseline cosmic-ray.toml` first if unsure the command
+passes unmutated. `check-pr.py` checks the count and the survivor lines; the
+reviewer checks that every new branch had a mutant.
 
 **Security, on every changeset.** Assurance includes `security`: a secret scan
 of the diff (gitleaks or trufflehog), a dependency audit (the package
