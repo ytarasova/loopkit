@@ -42,8 +42,8 @@ $ echo '{"tool_name":"Bash","tool_input":{"command":"gitleaks detect --no-banner
 ## Tests (Python 3.14, macOS)
 
 ```
-python3 -W error::DeprecationWarning -m unittest tests/test_heavy_guard.py        -> Ran 43 tests, OK
-TZ=UTC python3 -W error::DeprecationWarning -m unittest tests/test_heavy_guard.py -> Ran 43 tests, OK
+python3 -W error::DeprecationWarning -m unittest tests/test_heavy_guard.py        -> Ran 45 tests, OK
+TZ=UTC python3 -W error::DeprecationWarning -m unittest tests/test_heavy_guard.py -> Ran 45 tests, OK
 python3 skills/write-goal/scripts/test_goal_kit.py                                -> goal kit ok
 ```
 
@@ -52,6 +52,14 @@ worktree) and `kit`, a temp HOME, `GIT_CONFIG_GLOBAL=/dev/null`, `GIT_CONFIG_NOS
 3.14; 3.10 was not run locally.
 
 ## Mutation (hand mutations of hooks/heavy_guard.py, one at a time, each reverted with `git checkout`)
+
+Round 4, on the heredoc terminator and the gitleaks subcommand: 5 of 5 killed.
+
+1. terminator read as `\w+` only (so `MSG-END` and `EOF.md` bodies stay): killed
+2. a backslash before the terminator (`<<\EOF`) not skipped: killed
+3. only the first heredoc of a line cut: killed
+4. no heredoc body cut at all: killed
+5. gitleaks subcommand read from any word (so `gitleaks dir git` is refused): killed
 
 Round 3, on the quote, escape, comment, parse-error and option code: 11 of 11 killed (two more lived against the first
 tests and are fixed: an empty `HEAVY_LOCK` now has a test with a default file; the redundant word `version` was removed
@@ -89,7 +97,16 @@ Round 1, on the list, wrapper and gitleaks code: 17 of 19 killed. Two equivalent
 `loopkit heavy` allow clause (a command starting with `loopkit` never matches a list line or gitleaks), and letting
 `bun run` fall into the interpreter branch (it adds only a form no list line starts with).
 
-## Found by the second fresh review, fixed here
+## Found by the third fresh review, fixed here
+
+A heredoc terminator that is not a plain word (`'MSG-END'`, `EOF.md`, `\EOF`) left its body uncut, so a commit message
+naming `gitleaks detect` was refused; two heredocs on one line; the gitleaks rule read any word as the subcommand
+(`gitleaks dir git`); the README's exemption list did not match the code; the changelog said `hooks/hooks.json` was new
+(a Bash entry was added to the file the duplicate-skill guard created). Main (0.14.9, the privacy gate) was merged in; the
+privacy checker and its own tests pass on this branch. Each fix has a test; the README lists the remaining forms under
+"Not caught" and "Refused although light" (a bash array assignment `arr=(make lint)`).
+
+## Found by the second fresh review, fixed earlier
 
 Single-quoted text and escaped backticks were read as commands (`git commit -m 'run `make lint` first'` was refused); a parse
 error inside one substitution switched the whole check off; the tests' git env kept `GIT_DIR` and the like; the README
