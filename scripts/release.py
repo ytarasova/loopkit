@@ -26,6 +26,7 @@ import re
 import shlex
 import subprocess
 import sys
+import time
 
 CHECKS_LIMIT = 15 * 60
 HEAD_WAIT = 120  # seconds GitHub gets to show the pushed head and its checks
@@ -62,6 +63,9 @@ def keep_both(path):
     text = re.sub(r"<<<<<<< [^\n]*\n(.*?)(?:\|\|\|\|\|\|\| [^\n]*\n.*?)?=======\n(.*?)>>>>>>> [^\n]*\n", r"\1\2", text, flags=re.S)
     if "<<<<<<<" in text:
         raise Refuse(f"{path}: could not resolve the conflict")
+    heads = re.findall(r"^## .*$", text, re.M)
+    if len(heads) != len(set(heads)):
+        raise Refuse("CHANGELOG.md would get a duplicate `## ` heading (both sides added the same one)")
     with open(path, "w") as f:
         f.write(text)
 
@@ -92,7 +96,37 @@ def set_version(repo, n):
     return body.strip()
 
 
-def release(pr, repo, dry, attempt=0, undo=None):
+def release(pr, repo, dry):
+    """Run the release; whatever happens, leave the checkout where it started."""
+    def r(*cmd):
+        rc, out = run(list(cmd), repo)
+        return rc, out.strip()
+
+    if r("git", "status", "--porcelain")[1]:
+        raise Refuse("working tree is dirty")
+    rc, start = r("git", "symbolic-ref", "-q", "--short", "HEAD")
+    if rc:
+        start = r("git", "rev-parse", "HEAD")[1]
+    st = {"moved": False}
+    try:
+        return _release(pr, repo, dry, 0, None, st)
+    finally:
+        if st["moved"]:
+            r("git", "merge", "--abort")
+            r("git", "revert", "--abort")
+            r("git", "switch", "-q", "--discard-changes", *(["--detach"] if rc else []), start)
+            print(f"left on {start}")
+
+
+def wait_for(pred, what):
+    end = time.monotonic() + HEAD_WAIT
+    while not pred():
+        if time.monotonic() >= end:
+            raise Refuse(what)
+        time.sleep(POLL)
+
+
+def _release(pr, repo, dry, attempt, undo, st):
     def r(*cmd, timeout=None):
         rc, out = run(list(cmd), repo, timeout)
         return rc, out.strip()
@@ -109,19 +143,24 @@ def release(pr, repo, dry, attempt=0, undo=None):
             return 0, ""
         return r(*cmd, timeout=timeout)
 
-    if ok("git", "status", "--porcelain"):
-        raise Refuse("working tree is dirty")
-    ok("git", "fetch", "origin", "--tags")
-    tags = [int(t[6:]) for t in ok("git", "tag", "--list", "v0.14.*").split() if re.fullmatch(r"v0\.14\.\d+", t)]
+    ok("git", "fetch", "origin")
+    tags = [int(m[1]) for m in re.finditer(r"refs/tags/v0\.14\.(\d+)$", ok("git", "ls-remote", "--tags", "origin"), re.M)]
     if not tags:
-        raise Refuse("no v0.14.<n> tag")
+        raise Refuse("no v0.14.<n> tag on origin")
     n = max(tags) + 1
     v = f"0.14.{n}"
-    info = json.loads(ok("gh", "pr", "view", str(pr), "--json", "headRefName,headRefOid,state"))
+    info = json.loads(ok("gh", "pr", "view", str(pr), "--json", "headRefName,headRefOid,state,baseRefName,isCrossRepository,isDraft"))
     if info["state"] != "OPEN":
         raise Refuse(f"PR {pr} is {info['state']}")
+    if info["baseRefName"] != "main":
+        raise Refuse(f"PR {pr}'s base is {info['baseRefName']}, not main")
+    if info["isCrossRepository"]:
+        raise Refuse(f"PR {pr} is from a fork")
+    if info["isDraft"]:
+        raise Refuse(f"PR {pr} is a draft")
     branch = info["headRefName"]
-    ok("git", "checkout", "-B", branch, f"origin/{branch}")
+    st["moved"] = True
+    ok("git", "checkout", "-q", "--detach", f"origin/{branch}")  # never touches a local branch
     if ok("git", "rev-parse", "HEAD") != info["headRefOid"]:
         raise Refuse(f"origin/{branch} is not the PR's head {info['headRefOid']}")
     if undo:  # a retry: the earlier release commit goes, as a new commit, so the branch is `## Unreleased` again
@@ -131,7 +170,11 @@ def release(pr, repo, dry, attempt=0, undo=None):
         if files != ["CHANGELOG.md"]:
             r("git", "merge", "--abort")
             raise Refuse("merging origin/main conflicts in " + ", ".join(files))
-        keep_both(os.path.join(repo, "CHANGELOG.md"))
+        try:
+            keep_both(os.path.join(repo, "CHANGELOG.md"))
+        except Refuse:
+            r("git", "merge", "--abort")
+            raise
         ok("git", "add", "CHANGELOG.md")
         ok("git", "commit", "--no-edit")
     main_sha = ok("git", "rev-parse", "origin/main")
@@ -139,10 +182,22 @@ def release(pr, repo, dry, attempt=0, undo=None):
     ok("git", "add", "-u")
     ok("git", "commit", "-q", "-m", f"release: loopkit {v}")
     release_commit = ok("git", "rev-parse", "HEAD")
-    if w("git", "push")[0]:
-        raise Refuse("git push failed (not forcing)")
     sha = ok("git", "rev-parse", "HEAD")
+    if dry:
+        print(f"local release commit {sha} (a detached commit; `git branch <name> {sha}` keeps it)")
+    if w("git", "push", "origin", f"HEAD:refs/heads/{branch}")[0]:
+        raise Refuse("git push failed (not forcing)")
 
+    if not dry:  # never trust checks of an older head, or none at all
+        wait_for(lambda: json.loads(ok("gh", "pr", "view", str(pr), "--json", "headRefOid"))["headRefOid"] == sha,
+                 f"GitHub still shows an older head for PR {pr}, not {sha}")
+
+        def has_checks():
+            try:
+                return bool(json.loads(r("gh", "pr", "checks", str(pr), "--json", "name")[1]))
+            except ValueError:
+                return False
+        wait_for(has_checks, f"no checks reported for PR {pr}'s head")
     if w("gh", "pr", "checks", str(pr), "--watch", "--interval", "30", timeout=CHECKS_LIMIT)[0]:
         raise Refuse(f"PR {pr}: a check failed, or they did not finish in 15 minutes")
     if not dry:
@@ -151,7 +206,7 @@ def release(pr, repo, dry, attempt=0, undo=None):
             if attempt >= 1:
                 raise Refuse("origin/main moved again; run it again")
             print("origin/main moved; starting over once")
-            return release(pr, repo, dry, attempt + 1, release_commit)
+            return _release(pr, repo, dry, attempt + 1, release_commit, st)
     if w("gh", "pr", "merge", str(pr), "--squash", "--match-head-commit", sha)[0]:
         raise Refuse(f"gh pr merge {pr} failed")
     squash = "<squash-commit>"

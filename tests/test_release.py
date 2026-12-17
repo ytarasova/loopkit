@@ -83,11 +83,11 @@ class Env:
         git(self.seed, "commit", "-q", "-m", f"m{self.moved}")
         git(self.seed, "push", "-q", "origin", "main")
 
-    def release_lands(self, heading="0.14.4"):
+    def release_lands(self):
         """Another PR's release merges to main: same version lines, its own CHANGELOG section on top, tag v0.14.4."""
         put(self.seed, ".claude-plugin/plugin.json", '{\n  "name": "loopkit",\n  "version": "0.14.4"\n}\n')
         put(self.seed, f"{SCRIPTS}/config.py", 'KIT = "0.14.4"  # this kit\n')
-        put(self.seed, "CHANGELOG.md", f"# Changelog\n\n## {heading}\n\nOther.\n\n## 0.14.3\n\nOld.\n")
+        put(self.seed, "CHANGELOG.md", "# Changelog\n\n## 0.14.4\n\nOther.\n\n## 0.14.3\n\nOld.\n")
         git(self.seed, "add", "-A")
         git(self.seed, "commit", "-q", "-m", "release: loopkit 0.14.4")
         git(self.seed, "tag", "v0.14.4")
@@ -107,9 +107,9 @@ class Env:
 class Fake:
     """The runner: real git, canned gh."""
 
-    def __init__(self, env, checks_rc=0, moves=0, lands=0, stale=0, no_checks=False, lands_heading="0.14.4", **pr):
+    def __init__(self, env, checks_rc=0, moves=0, lands=0, stale=0, no_checks=False, **pr):
         self.env, self.checks_rc, self.moves, self.lands, self.calls, self.squash = env, checks_rc, moves, lands, [], None
-        self.stale, self.no_checks, self.lands_heading = stale, no_checks, lands_heading
+        self.stale, self.no_checks = stale, no_checks
         self.pr = {"baseRefName": "main", "isCrossRepository": False, "isDraft": False, "state": "OPEN", **pr}
 
     def __call__(self, cmd, cwd=None, timeout=None):
@@ -134,7 +134,7 @@ class Fake:
         if what == ["pr", "checks"]:
             if self.lands:
                 self.lands -= 1
-                self.env.release_lands(self.lands_heading)
+                self.env.release_lands()
             elif self.moves:
                 self.moves -= 1
                 self.env.move_main()
@@ -245,13 +245,17 @@ class ReleaseTest(unittest.TestCase):
         self.assertTrue(ok)
         self.assertIn('"version": "0.14.11"', env.show(".claude-plugin/plugin.json"))
 
-    def test_duplicate_changelog_headings_refuse(self):
-        env, fake, _, ok = self.go(lands=1, lands_heading="Unreleased")
-        self.assertFalse(ok)
-        self.assertIn("heading", self.err)
-        self.assertEqual(fake.gh("pr", "merge"), [])
-        self.assertEqual(git(env.work, "branch", "--show-current"), "main")
-        self.assertEqual(git(env.work, "status", "--porcelain"), "")
+    def test_keep_both_refuses_a_duplicate_heading(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        path = os.path.join(tmp.name, "CHANGELOG.md")
+        put(tmp.name, "CHANGELOG.md", "# C\n\n<<<<<<< HEAD\n## 0.14.4\n\nA\n=======\n## 0.14.4\n\nB\n>>>>>>> origin/main\n\n## 0.14.3\n")
+        with self.assertRaisesRegex(release.Refuse, "heading"):
+            release.keep_both(path)
+        put(tmp.name, "CHANGELOG.md", "# C\n\n<<<<<<< HEAD\n## 0.14.5\n\nA\n=======\n## 0.14.4\n\nB\n>>>>>>> origin/main\n\n## 0.14.3\n")
+        release.keep_both(path)
+        with open(path) as f:
+            self.assertLess(f.read().index("## 0.14.5"), 40)
 
     def test_dry_run_pushes_and_writes_nothing(self):
         tmp = tempfile.TemporaryDirectory()

@@ -257,7 +257,9 @@ CHANGELOG heading and the marked constants (the marker becomes `# since 0.14.N`)
 pushes, waits for the checks, squash-merges, pushes the result to `release/0.14` and creates the GitHub release.
 If `main` moves while the checks run, it reverts its release commit (a new commit) and starts over once with the
 new number; a CHANGELOG-only conflict keeps both sections. It refuses with one line on a dirty tree, any other merge
-conflict, a missing `## Unreleased`, a failing check, or `main` moving twice. `--dry-run` does the local steps and prints every push and `gh` write instead of running it;
+conflict, a missing `## Unreleased`, a failing or missing check, a draft, fork, closed or non-`main` PR, or `main`
+moving twice. It numbers from the tags on `origin`, works on a detached checkout (a local branch of the same name is
+never touched) and leaves you on the branch you started on. `--dry-run` does the local steps and prints every push and `gh` write instead of running it;
 `--repo <path>` runs it elsewhere. Tests: `python3 -m unittest tests/test_release.py`.
 
 The intent skill credits Matt Pocock's `grilling` and Switch Dimension's
