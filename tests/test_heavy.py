@@ -938,10 +938,11 @@ class HeavyTest(unittest.TestCase):
 
     def test_heavy_lock_env_beats_the_mapping(self):
         app, default, kit = self.mapped()
+        self.checks(f"[repo {app}] lock=other.lock\n")  # the env base's own file maps too: a map that ignored HEAVY_LOCK would follow it
         r = self.run_default("e", "true", cwd=app, HEAVY_LOCK=self.lock)
         self.assertEqual(r.returncode, 0)
         self.assertEqual(len(self.logs()), 1)
-        self.assertEqual((self.log_of(kit), self.log_of(default)), ([], []))
+        self.assertEqual((self.log_of(kit), self.log_of(default), self.log_of(self.dir / "other.lock")), ([], [], []))
 
     def test_bad_lock_names_fall_back_to_the_default_with_one_line(self):
         for bad in ("../x", "a/b", ".", "..", ""):
