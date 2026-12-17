@@ -551,7 +551,7 @@ test("mod: a subagent's turn end is ignored", async ($, on) => {
   const before = (await records(repo)).length;
   await $.turn.complete({ ...turn, agentId: "a1" });
   expect((await records(repo)).length).toBe(before);
-  expect(seen.runs).toEqual([]);
+  expect(seen.runs.filter(r => r[0] !== "pwd")).toEqual([]);   // the levels' model log reads the folder (pwd) to look up the level
 });
 
 // The StatusLine as the terminal asks for it, `columns` wide.

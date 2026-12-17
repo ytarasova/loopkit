@@ -2,6 +2,7 @@ import type { EngineInterface, Register } from "claude-code";
 import { clean, NAME, recordsNothing, registerHost, runCommand, type Focus, type Loopkit, type Proc } from "./core.js";
 import { checking, drawHooks, failed, publish, remember, writePage } from "./draw";
 import { levelCommand, ran, setHere, startLevel } from "./levels";
+import { guardHooks, logModel } from "./guards";
 import { agent, ended, HOST, hostHooks, log, loopkit, procOf, setFolder, show, turnEnded } from "./host";
 
 // The mod is loop control only: every judgement is the library's. It runs in the mod sandbox, which has no process
@@ -44,6 +45,7 @@ export const register: Register = (on, options) => {
   setHere(folder);
   drawHooks(on, options);   // the status line and /loopkit's output row, drawn
   hostHooks(on);            // a tool call reports what the agent did, and carries what the core delivered to it
+  guardHooks(on, options);  // an agent level's refusals: code edits, build dispatches, tracker writes, shell file writes
 
   on("session.start", async ($, e, next) => {
     if (!folder) setHere(e.cwd);
@@ -70,7 +72,7 @@ export const register: Register = (on, options) => {
 
   on("turn.complete", async ($, e, next) => {
     const r = await next(e);
-    if (e.agentId !== undefined) { await ended($, e.agentId); return r; }   // a subagent's turn: a worker that ended
+    if (e.agentId !== undefined) { await logModel($, e); await ended($, e.agentId); return r; }   // a subagent's turn: a worker that ended
     brief = undefined;
     await ran($);
     const costUsd = await spent($).catch(() => 0);   // asked at every turn end: the cost goes to the item focused now, or to none

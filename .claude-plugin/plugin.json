@@ -18,6 +18,18 @@
       "title": "Characters",
       "description": "unicode (the default) or ascii, for a terminal or font without the status glyphs.",
       "default": "unicode"
+    },
+    "trackerTools": {
+      "type": "string",
+      "title": "Issue-tracker tools",
+      "description": "Comma-separated words; a tool whose name holds one and a write verb is refused to levels L1 to L3 (they hand it to the L0).",
+      "default": "linear"
+    },
+    "l0": {
+      "type": "string",
+      "title": "L0 session",
+      "description": "The session an L1 to L3 hands issue-tracker writes to, named in the refusal's `ade send` line.",
+      "default": "chief-of-staff"
     }
   }
 }

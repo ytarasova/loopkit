@@ -6,6 +6,9 @@
   `LOOPKIT_SESSION`, `LOOPKIT_PARENT`) makes an L2 submit `/loopkit:orchestrate sweep` at minutes 3, 13, ..., 53 and an
   L1 `/loopkit:supervise roll call` at 7, 17, ..., 57, once a slot and not while the last fire has not run; a restart
   resumes it with no cron, and `levels.log` records each fire and skip.
+- The mod guards an agent level: an L2 or L3 main thread cannot edit code, an opus or fable build dispatch is refused, an
+  L1 to L3 issue-tracker write goes to the L0 first (options `trackerTools`, `l0`), and a shell file write is refused at
+  any level; each refusal and each subagent's model is a `levels.log` line.
 
 ## 0.15.1
 

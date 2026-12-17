@@ -276,6 +276,21 @@ once, and not while the last fire has not run (a turn of the main loop since, or
 session cron: a restart runs the session's start, which starts the clock again. Each level, fire, skip and refusal is
 one JSON line in `<git common dir>/loopkit/levels.log` (else `~/.loopkit/levels.log`), never prompt text.
 
+**Guards.** A session with a level also gets four refusals, each before the tool runs, each one `refuse` line in
+`levels.log` (the tool, a path for a file tool, the rule; never a prompt or command). A session with no level is
+untouched. (1) An L2 or L3 main thread's Edit, Write, MultiEdit or NotebookEdit of a file in a git working tree is
+refused, except under a `plans/` folder, `.claude/loopkit/` or the pages folder (`LOOPKIT_PAGES`, else
+`<git common dir>/loopkit/pages`); a subagent's edit passes, and so does a file outside any git tree. (2) At any level, an
+Agent dispatch for a build step on opus or fable (its `model`, or the session's when it names none) is refused; set
+`model: "sonnet"`, or haiku when mechanical. Explore and Plan dispatches, and a prompt whose first 400 characters name
+review, design, diagnosis, investigation, research, exploration, audit or plan, pass. (3) An L1 to L3 session's write to
+an issue tracker (a tool whose name holds a `trackerTools` word, default `linear`, and a write verb such as create,
+update or save) is refused with the hand-off `ade send <l0> "linear: ..."`, `l0` being the option naming the L0 session
+(default `chief-of-staff`); reads and an L0's writes pass. (4) At any level, main loop and subagents, a Bash command that
+writes a file (`sed -i`, `perl -i`, a `>` or `>>` redirection, `tee`, or `python -c` or `node -e` code that opens a file
+for writing) is refused; a program's own output flag, `/dev/null` and a heredoc feeding a program pass. It is a word
+scan, not a shell parser. Each subagent's model is logged at its turn end.
+
 **Not in 0.15.** Sync of records between machines beyond a push, comments as input, posting to CI, a check that
 delivers a line by itself, styles a repo adds under `.loopkit/styles/`, and a style's guidance in the brief. The five skills above still
 name the removed Python scripts and wait for the toolkit rewrite (iteration 2). The mod's own tests run with
