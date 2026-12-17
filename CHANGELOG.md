@@ -11,9 +11,23 @@ A master plan's open steps say how each lands, `PR: own` or `After: Plan N step 
 | The gate `STEP_LANDING`: only goals whose master plan's `Kit:` line is this release or later are held to it. | `skills/write-goal/scripts/check-pr.py` |
 | The master plan template's step line reads `PR: own. Lands: main.`, with a sentence on `Lands:` beside `PR:`/`After:`; a "Step landing order" section. | `skills/write-goal/templates/master.md`, `skills/write-goal/SKILL.md` |
 
-### Upgrading from 0.14.44
+### Upgrading from 0.14.45
 
 A goal started on this release's `Kit:` line or later needs `PR: own` (or `After: Plan N step M`) on every open step of its master plan; add it with the scaffolded template's `PR: own.` before `Lands:`. A step that says `Lands: set` or `Lands: plan PR` and builds on the step before it writes `After:`. A goal on an older `Kit:` line sees no change.
+
+## 0.14.45
+
+A goal's independent chunks are built in parallel: 3 to 6 builder lanes, one PR per chunk, never stacked, fed from a ranked queue.
+
+| Change | Where |
+| --- | --- |
+| Job 3: the L2 puts the lanes rule in each L3's brief and holds it at each sweep. The L3 fans independent chunks out to sonnet builder subagents, 3 to 6 at once while chunks wait, never above `max_parallel` (default 5), within the heavy-check lock and memory. Each lane has its own worktree and PR off main; one chunk is one PR, at most 4 h; independent chunks are never stacked. | `skills/orchestrate/SKILL.md` |
+| Job 10: a ranked queue of PR-sized chunks a day ahead, from the goals, the issue tracker (reading only), review follow-ups and flaky tests. The top chunk goes to an L3 with an idle lane at each sweep. | `skills/orchestrate/SKILL.md` |
+| The L1 checks that each L2 keeps that queue and that no lane is idle while it holds a ready chunk. | `skills/supervise/SKILL.md` |
+
+### Upgrading from 0.14.44
+
+Nothing to change. To run 6 lanes, set `max_parallel` to 6 in `.claude/loopkit.json` (the default is 5); a goal already running keeps the number it was created with.
 
 ## 0.14.44
 
