@@ -836,7 +836,7 @@ class Guard(unittest.TestCase):
                   f"wget --post-file=b.json {j}", f"wget --method=PUT --body-data=x {j}",
                   f"http POST {j}", f"http PUT {j}/K-1", f"http DELETE {j}/K-1", f"http {j} summary=x", f"http -f {j} a=b",
                   f"xh POST {j}", f"xh {j} summary:='1'", f"xh --json {j} a=b",
-                  f"curl -X POST acme.atlassian.net/rest/api/3/issue", f"curl -X POST --url={j}", f"curl -X POST 'https://me@acme.atlassian.net:443/rest/api/2/issue'",
+                  "curl -X POST acme.atlassian.net/rest/api/3/issue", f"curl -X POST --url={j}", "curl -X POST 'https://me@acme.atlassian.net:443/rest/api/2/issue'",
                   f"cd /tmp && heavy w curl -X POST {j}", f"bash -c \"curl -X POST {j}\""):
             for lv in ("L1", "L2", "L3"):
                 self.assertEqual(self.refused(c, {"LOOPKIT_LEVEL": lv, "LOOPKIT_SESSION": "x"}), LINEAR, c)
@@ -844,7 +844,7 @@ class Guard(unittest.TestCase):
     def test_jira_rest_reads_and_look_alikes_pass(self):
         j = self.JIRA
         for c in (f"curl {j}/K-1", f"curl -s -H 'X-Test: 1' {j}/K-1", f"curl -X GET {j}/K-1", f"curl --request GET {j}",
-                  f"curl -G --data-urlencode 'jql=x' https://acme.atlassian.net/rest/api/3/search", f"curl -I {j}", f"wget {j}", f"wget --method=GET {j}",
+                  "curl -G --data-urlencode 'jql=x' https://acme.atlassian.net/rest/api/3/search", f"curl -I {j}", f"wget {j}", f"wget --method=GET {j}",
                   f"http GET {j}", f"http {j} q==x", f"http {j}", f"xh {j}", f"xh GET {j}", f"http {j} | jq .",
                   "curl -X POST https://acme.atlassian.net/wiki/api/v2/pages -d x", "curl https://acme.atlassian.net/wiki/rest/api/content",
                   "curl -X POST https://example.com/rest/api/3/issue -d x", "curl -X POST https://atlassian.net/rest/api -d x",
@@ -933,14 +933,14 @@ class Guard(unittest.TestCase):
 
     def test_reads_with_credentials_tls_and_proxy_options_pass(self):
         j, ln = self.JIRA, self.TL
-        for c in (f"curl -u \"$U:$T\" \"https://$SITE.atlassian.net/rest/api/3/issue/X-1\"", f"curl -H \"Authorization: Bearer $T\" {j}/X-1",
+        for c in ("curl -u \"$U:$T\" \"https://$SITE.atlassian.net/rest/api/3/issue/X-1\"", f"curl -H \"Authorization: Bearer $T\" {j}/X-1",
                   f"curl -s --user \"$U:$T\" {j}/X-1", f"curl --oauth2-bearer \"$T\" {j}/X-1", f"http -a \"$U:$T\" {j}/X-1",
                   f"xh -a \"$U:$T\" {j}/X-1", f"wget --user \"$U\" --password \"$T\" -qO- {j}/X-1",
                   f"wget --http-user \"$U\" --http-password \"$T\" -O out.json {j}/X-1", f"curl --cacert \"$CA\" {j}/X-1",
                   f"curl --capath \"$CA\" {j}/X-1", f"curl -x \"$PROXY\" {j}/X-1", f"curl --proxy \"$PROXY\" -k {j}/X-1",
                   f"curl --insecure -E \"$CERT\" --key \"$KEY\" {j}/X-1", f"curl --compressed --max-time 5 --retry 2 --connect-timeout 3 {j}/X-1",
                   f"curl -sS -f -L -i -v -o out.json -w '%{{http_code}}' {j}/X-1", f"curl -sSL -m 5 {j}/X-1", f"curl -sSo out.json {j}/X-1",
-                  f"curl -G --data-urlencode \"jql=$JQL\" https://acme.atlassian.net/rest/api/3/search",
+                  "curl -G --data-urlencode \"jql=$JQL\" https://acme.atlassian.net/rest/api/3/search",
                   f"curl -G --data-urlencode 'jql=a@b' --data-urlencode 'maxResults=5' {j}/search",
                   f"http --print=hb {j}/X-1", f"http -p hb --pretty=all --style=monokai {j}/X-1", f"http --headers {j}/X-1",
                   f"http -b --timeout 5 --verify=no --check-status {j}/X-1", f"xh -h {j}/X-1", f"http {j}/search jql==x 'Accept:application/json'",

@@ -487,6 +487,8 @@ def aimed(a):
     `*.atlassian.net`, `/ex/confluence/` on api.atlassian.com) is not a tracker. A host held in a variable counts when the
     path holds `/rest/api/`."""
     m = URL.match(a)
+    if m is None:  # cannot happen (every part of URL is optional); if it did, fail closed: judge it as a tracker
+        return "jira"
     host = m.group(1).lower().rstrip(".")
     path = posixpath.normpath(re.sub(r"/+", "/", unquote(m.group(2) or "/")))
     if host == "api.linear.app":
