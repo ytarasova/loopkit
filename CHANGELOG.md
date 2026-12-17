@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.14.17
 
 A goal can write its own page (pages piece 1). Nothing changes for a goal that does not run `page.py`; no check reads the page yet.
 
