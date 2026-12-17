@@ -57,6 +57,10 @@ dialog open. Find a session's address by matching its tmux pane id to the ListAg
 message by sending to its `from` address. Issue-tracker filings and fixed-by reports go to the chief of staff with SendMessage,
 straight from the session that has them or through its L2, never through the L1. A subagent reports in its final report and messages no other session.
 
+Send a message only when it changes what the receiver does next. Send a merge, a blocker, a decision for the owner, or an owner's ruling.
+Batch merges as one line each in one message. Send no acknowledgements, plans, progress notes or ETA shifts: those go in the
+progress file. Take every time stamp from `date`, never from a guess. When two messages cross, the later one names which word is final.
+
 With the hive loaded (the plugin's mod: a session with a level has the `hive_send` and `hive_list` tools), the same
 native exchange is addressed by loopkit name: `hive_send <name>`. The address comes from the hive's registry, not from
 a pane id (a session in the Orca app has no tmux pane, so the pane-id lookup finds nothing there), it survives a new
