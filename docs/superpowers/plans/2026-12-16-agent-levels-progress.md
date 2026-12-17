@@ -39,6 +39,10 @@ Tracking: https://claude.ai/artifact/BBVuFsrT3Lc7uUTmbotEu3 (slug 5272a299-b6d3-
   `~/.zshenv`); never start one without it.
 - Files are read and changed with the Read, Edit and Write tools only: never `sed -i`, python or node file writes,
   heredocs, `>`, `>>` or `tee` into files. Bash runs programs. Every subagent prompt carries this rule and the heavy rule.
+- No synthetic CPU burner or load generator on this laptop, by any session or subagent (2026-12-17). A timing or flaky
+  reproduction runs as one job under `heavy`, its pressure from a smaller budget inside the test. In every brief.
+- Machine tools (2026-12-17, until mise is fixed): no `mise install` and nothing that triggers it; `gitleaks` only as
+  `/opt/homebrew/bin/gitleaks`. In every brief that runs checks or evidence.
 - Heavy checks (changed 2026-12-16 23:45 UTC): loopkit's checks are not heavy: bun tsc, bun tests, `build:mod`,
   python tests and mutant batches run directly, without `heavy`. `heavy <who> <command...>` stays for Ark only
   (typed-lint, eslint, monorepo tsc, pre-queue, e2e). Never mkdir the lock by hand. Every subagent prompt carries this
