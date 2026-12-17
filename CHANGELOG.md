@@ -6,6 +6,20 @@
 | --- | --- |
 | `check-goal.py` reads more strictly, for a goal on the new kit (the `PARSING` gate, set at merge); an older goal prints what it did. An ETA's zone must be 2 to 5 capitals (EST, CEST) or an offset, not any word; a stampless `Plan N ETA` line counts toward "keep one"; a Risk reason needs a word of letters (`because ...` is refused), a step has one Risk line; an opus step's title starts with review, design, diagnose, research, audit or verify (the dispatch rule's words; `orchestrate` is dropped: no plan step dispatches an orchestrator on opus). On every kit, a Risk reason may start with `word:` or a time. | `skills/write-goal/scripts/check-goal.py`, `skills/write-goal/scripts/check-pr.py`, `skills/write-goal/models.md`, `skills/write-goal/SKILL.md` |
 
+## 0.14.44
+
+A flake quarantine: a flaky test is listed the day it is found, with an owner, an issue and a last day, and skipped in the open until then.
+
+| Change | Where |
+| --- | --- |
+| `quarantine.py` (new): `add`, `check`, `list`. The `until` day defaults to 7 days after the added day. `check` fails on an expired or malformed line. | `skills/write-goal/scripts/quarantine.py` |
+| The kit's suite reads `.claude/loopkit/quarantine.txt` first, skips a listed test with a `quarantined:` line, fails on an expired or malformed entry, and prints a notice for a name that is none of its tests. | `skills/write-goal/scripts/test_goal_kit.py` |
+| The same-day rule: a flaky test is quarantined the day it is found. | `skills/write-goal/SKILL.md` |
+
+### Upgrading from 0.14.43
+
+Nothing to change. A repo with no quarantine file sees no difference. A repo with its own copy of the kit copies `quarantine.py` and `test_goal_kit.py`.
+
 ## 0.14.43
 
 | Change | Where |

@@ -301,6 +301,13 @@ no session or subagent starts a synthetic CPU burner or load generator; a
 timing or flaky reproduction runs as one job, under the repo's heavy-check lock
 if it has one, and the pressure comes from shrinking the budget inside the test.
 
+**A flaky test is quarantined, never silently skipped.** It is quarantined the same day it is found, with an owner and an
+issue; it is not required to be fixed that day. `quarantine.py add <test> --owner <who> --issue <ref> [--until YYYY-MM-DD]`
+writes one line to `.claude/loopkit/quarantine.txt` (owner, issue, the day added, the last day it is skipped: 7 days on by default).
+`quarantine.py list` prints the names in force for the repo's runner to skip; `quarantine.py check` exits 1 naming every entry
+past its until day and every malformed line, so a skip ends or gets fixed. The kit's own suite skips a listed test with a
+`quarantined:` line and fails on an expired or malformed entry; `quarantine.in_force()` gives a Python runner the same.
+
 **Every changeset is done only with its complete evidence** (constitution
 §II.4 to §II.7): a task merged to its plan branch, a fix, and each PR. Nothing is ticked,
 merged up or opened without it. Four sections, checked by
