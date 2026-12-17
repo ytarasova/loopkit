@@ -1,0 +1,34 @@
+README.md
+  h_49e32adfdccd7c 85-88,427,533
+changelog.d/agy-builder-text.md
+  h_49e32adfdccd7c 1-5
+skills/adopt/SKILL.md
+  h_49e32adfdccd7c 30,48,89-90
+skills/adopt/rollout.md
+  h_49e32adfdccd7c 28
+skills/orchestrate/SKILL.md
+  h_49e32adfdccd7c 103,106
+skills/supervise/SKILL.md
+  h_49e32adfdccd7c 50-52
+skills/write-goal/SKILL.md
+  h_49e32adfdccd7c 109,221,348
+skills/write-goal/models.md
+  h_49e32adfdccd7c 27-29,37-38,49
+skills/write-goal/subagents.md
+  h_49e32adfdccd7c 55-64
+skills/write-goal/templates/goal-pr.md
+  h_49e32adfdccd7c 3,9,11
+skills/write-goal/templates/goal-production.md
+  h_49e32adfdccd7c 3,5,7,9,11,13
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "1d8340f17a08d4461128caac2bb84b3bab1d87dd",
+  "prompts": {},
+  "humans": {
+    "h_49e32adfdccd7c": {
+      "author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
