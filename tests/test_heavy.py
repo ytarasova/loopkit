@@ -955,6 +955,36 @@ class HeavyTest(unittest.TestCase):
             self.assertFalse((self.dir / "home" / ".local" / "x.log").exists())
             Path(str(default) + ".log").unlink()
 
+    def test_overlong_and_default_prefixed_names_fall_back_with_the_line(self):
+        for bad in ("a" * 201, "ark-heavy.lock.queue", "ark-heavy.lock.2"):
+            app, default, kit = self.mapped(f"lock={bad}")
+            r = self.run_default("n", "true", cwd=app)
+            self.assertEqual(r.returncode, 0, bad)
+            self.assertEqual(len([ln for ln in r.stderr.splitlines() if ln.startswith("heavy: ignoring lock=")]), 1, (bad, r.stderr))
+            self.assertEqual(len(self.log_of(default)), 1, bad)
+            Path(str(default) + ".log").unlink()
+        app, default, kit = self.mapped(f"lock={'a' * 200}")  # 200 is allowed
+        self.assertEqual(self.run_default("n", "true", cwd=app).stderr, "")
+        self.assertEqual(len(self.log_of(default.parent / ("a" * 200))), 1)
+
+    def test_a_worktree_of_the_repo_uses_its_lock_but_a_sibling_does_not(self):
+        app, default, kit = self.mapped()
+        wt = Path(app + ".worktrees") / "x"
+        wt.mkdir(parents=True)
+        other = Path(app + "-other")
+        other.mkdir()
+        self.assertEqual(self.run_default("w", "true", cwd=wt).stderr, "")
+        self.assertEqual((len(self.log_of(kit)), self.log_of(default)), (1, []))
+        self.assertEqual(self.run_default("o", "true", cwd=other).stderr, "")
+        self.assertEqual((len(self.log_of(kit)), len(self.log_of(default))), (1, 1))
+
+    def test_a_symlinked_cwd_matches_the_repo(self):
+        app, default, kit = self.mapped()
+        link = self.dir / "link"
+        link.symlink_to(app)
+        self.assertEqual(self.run_default("l", "true", cwd=link).stderr, "")
+        self.assertEqual((len(self.log_of(kit)), self.log_of(default)), (1, []))
+
     def test_unmapped_repo_uses_the_default_lock(self):
         app, default, kit = self.mapped()
         r = self.run_default("u", "true", cwd=self.repo("other"))
