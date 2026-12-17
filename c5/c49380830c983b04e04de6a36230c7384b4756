@@ -1,0 +1,39 @@
+.claude-plugin/plugin.json
+  s_8ed3c9cd94088a::t_a096acc5ea50e5 3
+CHANGELOG.md
+  s_8ed3c9cd94088a::t_56ba7d1ec2190f 3,12-41,44,73
+README.md
+  s_8ed3c9cd94088a::t_8022676642a2d4 381-382
+skills/orchestrate/SKILL.md
+  s_8ed3c9cd94088a::t_4edfd0f5ca0cac 46,50-59,81-82,107-109
+skills/supervise/SKILL.md
+  s_8ed3c9cd94088a::t_8ec2e8305b248e 24-34,46,70-74
+skills/write-goal/SKILL.md
+  s_8ed3c9cd94088a::t_bade8ed75e7090 66,76-78,142-143,155,248
+skills/write-goal/scripts/check-pr.py
+  s_8ed3c9cd94088a::t_62f9b3af602e59 6-9,11,536-537,546-547,552,560,585-587,592,603-604,672-674,677-679
+skills/write-goal/scripts/config.py
+  s_8ed3c9cd94088a::t_4f3265267dedc6 10,43-44
+skills/write-goal/scripts/test_goal_kit.py
+  s_8ed3c9cd94088a::t_7104148b585a3d 179-198,204-205,207-208
+skills/write-goal/templates/brief.md
+  s_8ed3c9cd94088a::t_82a62efa2ffedb 17,25-26
+skills/write-goal/templates/progress.md
+  s_8ed3c9cd94088a::t_89b5325a9364fa 67
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "c5c49380830c983b04e04de6a36230c7384b4756",
+  "prompts": {},
+  "sessions": {
+    "s_8ed3c9cd94088a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a434349741c4389fe",
+        "model": "unknown"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
