@@ -153,7 +153,9 @@ first three, and a progress file with no tracking link:
   `report <blocker|decision|finish|live|signal> [<n>] "<text>"` adds one stamped
   line to the progress file's `## Reports` (`finish`, `live` and `signal` name the
   merge `<n>`; `live` and `signal` take `--none "<reason>"` for text); the same
-  report is also sent to the parent with SendMessage.
+  report is also sent to the parent with SendMessage. `dispatch <plan>.<step>` stamps the Log when a step is
+  dispatched; `report finish <n> --step <plan>.<step> "<text>"` then ends the line with `level R<n>, target <t>m,
+  actual <a>m` (R0 15m, R1 45m, R2 120m; `actual unknown (no dispatch stamp)` without the stamp, `over target` past it).
 - `scripts/page.py <slug>` writes the goal's page, static HTML with no script, to
   `<plans_dir>/<date>-<slug>-page.html` (`--out <file>` elsewhere): its Level,
   Parent, `As of` the Now stamp, Now, Waiting on, In flight, What is left, Steps
