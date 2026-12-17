@@ -15,6 +15,9 @@ def session_name(s: str) -> bool:
     return s != "none" and bool(re.fullmatch(r"[\w.-]*[\w-]", s))
 
 
+PARENT = re.compile(r"^Level: L[0-3]\. Parent: (.+?)\.?$", re.M)  # the master plan header's one line; check-goal and page both read it
+
+
 SKILL = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FILE = ".claude/loopkit.json"
 DEFAULTS = {

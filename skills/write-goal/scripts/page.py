@@ -65,16 +65,22 @@ def table(body: str) -> str:
     return "<table>" + cell("th", rows[0]) + "".join(cell("td", r) for r in rows[1 : MAX_ITEMS + 1]) + "</table>"
 
 
-def children(plans: str, session: str) -> str:
-    """One row per goal in plans whose master plan header says `Parent: <session>`; a child that cannot be read gets a one-line row."""
-    rows = []
+def children(plans: str, session: str, own: str = "") -> str:
+    """One row per slug among the goals in plans whose master plan header says `Parent: <session>`, its newest date; `own` (the page's
+    own goal, as "<date>-<slug>") is never its own child. A child that cannot be read gets a one-line row."""
+    newest = {}  # slug -> master path; the glob sorts by date prefix, so a later date replaces an earlier one
     for mp in sorted(glob.glob(f"{plans}/????-??-??-*-master.md")):
+        name = os.path.basename(mp)[: -len("-master.md")]
+        if name != own:
+            newest[name[11:]] = mp
+    rows = []
+    for slug, mp in newest.items():
         base = mp[: -len("-master.md")]
-        slug = os.path.basename(base)[11:]
+        date = os.path.basename(base)[:10]
         try:
             with open(mp) as f:
                 master = f.read()
-            parent = re.search(r"^Level: L[0-3]\. Parent: (.+?)\.?$", master, re.M)
+            parent = config.PARENT.search(master)
             if not session or not parent or parent.group(1) != session:
                 continue
             with open(f"{base}-progress.md") as f:
@@ -88,7 +94,7 @@ def children(plans: str, session: str) -> str:
             ticks = re.findall(r"^- \[([ xX])\] ", section(prog, "Steps"), re.M)
             last = re.findall(r"^- (.*)$", section(prog, "Reports"), re.M)
             page = f"{os.path.basename(base)}-page.html"
-            cells = [f"{slug}: {title.group(1) if title else slug}", level.group(1), stamp.strip(), " ".join(said.split())[:160],
+            cells = [f"{slug} ({date}): {title.group(1) if title else slug}", level.group(1), stamp.strip(), " ".join(said.split())[:160],
                      f"{sum(c in 'xX' for c in ticks)} of {len(ticks)}", last[-1] if last else "", page if os.path.isfile(f"{base}-page.html") else ""]
             rows.append("<tr>" + "".join(f"<td>{esc(c)}</td>" for c in cells) + "</tr>")
         except (OSError, UnicodeError, ValueError) as e:
@@ -96,7 +102,8 @@ def children(plans: str, session: str) -> str:
     if not rows:
         return "<p>No children.</p>"
     head = "".join(f"<th>{h}</th>" for h in ("Goal", "Level", "Now stamp", "Now", "Steps ticked", "Last report", "Page"))
-    return f"<table><tr>{head}</tr>" + "".join(rows[:MAX_ITEMS]) + "</table>"  # like every list, the first MAX_ITEMS rows; the 200 KB rule stays
+    more = f'<tr><td colspan="7">and {len(rows) - MAX_ITEMS} more</td></tr>' if len(rows) > MAX_ITEMS else ""  # the first MAX_ITEMS rows; the 200 KB rule stays
+    return f"<table><tr>{head}</tr>" + "".join(rows[:MAX_ITEMS]) + more + "</table>"
 
 
 def build(tpl: str, slug: str, master: str, prog: str, kids: str = "<p>No children.</p>") -> str:
@@ -106,7 +113,7 @@ def build(tpl: str, slug: str, master: str, prog: str, kids: str = "<p>No childr
     stamp, said = re.match(r"\*\*Now \(([^)\n]*)\):\*\*\s*(.*)", now.group(0), re.S).groups()
     title = re.search(r"^# (.*?): master plan", master, re.M)
     level = re.search(r"^Level: (L[0-3])\.", master, re.M)
-    parent = re.search(r"^Level: L[0-3]\. Parent: (.+?)\.?$", master, re.M)
+    parent = config.PARENT.search(master)
     link = re.search(r"^(?:\*\*)?Tracking:(?:\*\*)? (https://\S+)(?: +ETA: *(.*))?$", prog, re.M)
     tracking = ""
     if link:
@@ -152,7 +159,7 @@ def main() -> None:
     local = ".claude/loopkit/page.html"
     with open(local if os.path.isfile(local) else os.path.join(config.SKILL, "templates", "page.html")) as f:
         tpl = f.read()
-    page = build(tpl, args.slug, *texts, children(cfg["plans_dir"], args.session))
+    page = build(tpl, args.slug, *texts, children(cfg["plans_dir"], args.session, os.path.basename(base)))
     if len(page.encode()) >= MAX_BYTES:
         sys.exit(f"the page is {len(page.encode())} bytes; it must stay under {MAX_BYTES}")
     out = out or os.path.abspath(f"{base}-page.html")
