@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.14.34
+## 0.14.35
 
 Wording: a plan's landing instead of "rung" (a merge to main, a merge set, or one plan PR), in the skill, the templates, the constitution and `check-goal.py`'s comments and messages; the identifier `RUNGS` is `LANDINGS`. No check changes what it accepts: goal files still say `Lands:` and `landed:`. One message reads differently: a ticked step "names no landing". The word "rung" is banned in some repos' prose, so a repo can now copy the kit unchanged.
 
@@ -8,9 +8,27 @@ Wording: a plan's landing instead of "rung" (a merge to main, a merge set, or on
 | --- | --- |
 | "rung" becomes "landing" (28 lines) | `skills/write-goal/SKILL.md`, `skills/write-goal/scripts/check-goal.py`, `skills/write-goal/scripts/test_goal_kit.py`, `skills/write-goal/templates/master.md`, `skills/write-goal/templates/progress.md`, `skills/adopt/CONSTITUTION.md` |
 
-### Upgrading from 0.14.33
+### Upgrading from 0.14.34
 
 A repo with its own copy of the kit copies the six files above; nothing in a goal changes.
+
+## 0.14.34
+
+The owner's ask: a level session's finish, merged, live and signal reports wait for a current page.
+
+- `hooks/page_gate.py`, the page gate: a third PreToolUse hook on Bash. In an L2 or L3 session, `progress.py <slug> report
+  finish|merged|live|signal ...` is refused while `check-page.py <slug>` fails, with check-page's failure lines and "rebuild
+  it with page.py <slug>". `ade send` and every other command pass. Fails open with no slug, no check-page.py, no page
+  yet, a 20 s timeout (one deadline for the command; the check runs in its own process group and a timeout kills it, node
+  children included) or any error. Read through interpreter flags (`python3 -B progress.py`), `uv run`, `heavy` and
+  `./progress.py`, `python3.14t` and `pypy3`; a `cd` it cannot resolve uses the session's folder. Not read: `uv run --with
+  x`, a heredoc fed to `bash`, `eval`, `xargs`, `dash -c`, a variable in the kind or the script path. `merged` is gated ahead of time: `progress.py` does not take that kind today. L0, L1 and no level are
+  untouched.
+
+### Upgrading from 0.14.33
+
+Run `claude plugin marketplace update loopkit && claude plugin update loopkit@loopkit`, then `/reload-plugins`.
+`hooks/hooks.json` gains a third PreToolUse hook on Bash. Nothing to configure.
 
 ## 0.14.33
 
