@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.14.25
 
 `bin/heavy` queue order and cleanup fixes (main's CI was red on `test_heavy.py` under Python 3.14).
 
@@ -11,7 +11,7 @@
 | Older copies' and the hand-made script's `status` print a bare pid line under a slot that the new kit holds (they print the whole owner file). | `bin/heavy` |
 | The reference copy used by the cross-tool tests sorts its queue the same way. | `tests/fixtures/heavy-reference.sh` |
 
-### Upgrading from 0.14.22
+### Upgrading from 0.14.23
 
 Copy `bin/heavy`. A hand-made copy of the lock script should sort its queue with `sort -t- -k1,1n -k2,2n`.
 
