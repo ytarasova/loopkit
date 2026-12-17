@@ -6,8 +6,8 @@ The owner's second rule for messaging: a session the owner has on screen is neve
 
 | File | Change |
 | --- | --- |
-| `skills/orchestrate/SKILL.md` | The Messaging exceptions: even a slash command never goes into an attached session (`tmux display -t <session> -p '#{session_attached}'` prints more than 0), and never into a pane showing a trust or permission dialog. The owner's reason is quoted. A workspace hook refuses both where it is installed; follow the rule either way. |
-| `skills/supervise/SKILL.md` | The same two exceptions and the same hook note in its Messaging section. |
+| `skills/orchestrate/SKILL.md` | The Messaging exceptions: neither a slash command nor a non-Claude target applies to an attached session (`tmux -L ade display -t <session> -p '#{session_attached}'` prints more than 0), or to a pane showing a trust or permission dialog. The owner's reason is quoted. |
+| `skills/supervise/SKILL.md` | The same two limits in its Messaging section. |
 
 ### Upgrading from 0.14.46
 
