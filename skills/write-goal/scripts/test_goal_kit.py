@@ -1707,6 +1707,88 @@ def person_words(names: str) -> set[str]:
     return {w for w in " ".join(people).split() if w.isalpha()}
 
 
+CI_SHAPE = {  # the "pr_body" setting for a repo whose CI reads evidence under one Verification heading and bold lines
+    "verification": "Verification", "review": "Constitution audit", "signal_bold": True, "docs_line": True, "ui_optout": True,
+    "review_lines": {"simplify": r"simplif\w*", "a code review by a context that did not write it": r"code[ -]review\w*",
+                     "a security review": r"security\w*", "the judgment pass": r"judgment\w*"},
+    "own_review": r"code[ -]review\w*", "quiet": [r"no customer[- ]visible changes?", r"no user[- ]facing changes?"], "notes_h3": True}
+CI_BODY = (  # synthetic: neutral names only
+    "Risk: R1 because it adds one export path behind the existing widget page.\n\n"
+    "**Class** feature\n\n**Docs** updated, `docs/guide/widgets.md`\n\n"
+    "**Signal** widget export rollout\nSuccess: widgets.export.ok above 99% for 1 h\n"
+    "Failure: widgets.export.error above 1% within 15 min of the deploy\n\n"
+    "**UI** not-applicable, no rendered surface: a command line tool\n\n"
+    "## Release notes\n\nAdmins can export any widget list as a CSV from the Widgets page and open it in a spreadsheet.\n\n"
+    "## Verification\n\n### Assurance\n\n```\n$ make tests\n12 passed\n$ make lint\n0 errors\n```\n\n"
+    "### UC1 An admin exports widgets and gets a CSV\n\n```\n$ curl -s /export\n200 a,b\n```\n\n"
+    "## Constitution audit\n\n- simplify: 2 lines removed\n- code review, by a fresh opus context: clean\n"
+    "- security: no input, auth or data exposure change; clean\n- judgment: cross-checked, clean\n"
+)
+
+
+def pr_body_ci_shape_test() -> None:
+    """The `pr_body` setting: a PR body of the CI shape (Verification, a Signal line, a Docs line, a Constitution audit)
+    passes with it and fails without it; each key has a failing case; config refuses a malformed one."""
+    cpr = importlib.import_module("check-pr")
+    lay = {**cpr.PR_BODY, **CI_SHAPE}
+    with tempfile.TemporaryDirectory() as tmp:
+        subprocess.run(["git", "init", "-q", tmp], check=True)
+        os.makedirs(f"{tmp}/.claude")
+
+        def pr(body: str, **pb) -> str:  # the shape's setting, each key overridable; pb={"_": 0} drops the setting
+            cfg = {"assurance": ["tests", "lint"], **({} if pb.get("_") == 0 else {"pr_body": {**CI_SHAPE, **pb}})}
+            with open(f"{tmp}/.claude/loopkit.json", "w") as f:
+                json.dump(cfg, f)
+            with open(f"{tmp}/body.md", "w") as f:
+                f.write(body)
+            return run("check-pr.py", "body.md", cwd=tmp).stdout
+        assert pr(CI_BODY).strip() == "ok", pr(CI_BODY)
+        without = pr(CI_BODY, _=0)
+        assert 'no "## Assurance"' in without and 'no "## Signal" section' in without and "## User guide" in without and "## Review" in without, without
+        # Signal: a bold line with its Success and Failure lines
+        sig = CI_BODY[CI_BODY.index("**Signal**"):CI_BODY.index("**UI**")]
+        assert 'no "**Signal**" line' in pr(CI_BODY.replace(sig, ""))
+        assert "Signal has no \"Failure:" in pr(CI_BODY.replace("Failure: widgets.export.error above 1% within 15 min of the deploy\n", ""))
+        assert "needs a threshold and a window" in pr(CI_BODY.replace("above 99% for 1 h", "high"))
+        # Docs: a line, updated with a guide, or not-applicable with a reason beside a quiet change
+        docs = "**Docs** updated, `docs/guide/widgets.md`"
+        assert 'no "**Docs**" line' in pr(CI_BODY.replace(docs, ""))
+        assert "Docs names no guide" in pr(CI_BODY.replace(docs, "**Docs** updated"))
+        assert "Docs is not-applicable, but the Release notes describe a change" in pr(CI_BODY.replace(docs, "**Docs** not-applicable, internal"))
+        # Review: its heading, each required line, the model on the code review, and R2 naming opus or fable
+        assert 'no "## Constitution audit"' in pr(CI_BODY.replace("## Constitution audit", "## Review"))
+        assert "Constitution audit has no line for the judgment pass" in pr(CI_BODY.replace("- judgment: cross-checked, clean\n", ""))
+        assert "Constitution audit has no line for a code review" in pr(CI_BODY.replace("- code review, by a fresh opus context: clean\n", ""))
+        assert "the Code review line names no model" in pr(CI_BODY.replace("by a fresh opus context", "by a fresh context"))
+        assert "needs a Constitution audit line naming opus or fable" in pr(CI_BODY.replace("Risk: R1", "Risk: R2").replace("opus", "sonnet"))
+        assert pr(CI_BODY.replace("Risk: R1", "Risk: R2")).strip() == "ok"
+        one = CI_BODY.split("## Constitution audit")[0] + "## Constitution audit\n\n- simplify: nothing to cut here\n"
+        assert cpr.problems(one, [], {}, ["tests", "lint"], risk="R0", lay=lay) == [], cpr.problems(one, [], {}, ["tests", "lint"], risk="R0", lay=lay)
+        assert any("no line for" in x for x in cpr.problems(one, [], {}, ["tests", "lint"], risk="R1", lay=lay))
+        # Release notes: a "###" heading, and the quiet spellings the repo's gate takes
+        assert pr(CI_BODY.replace("## Release notes", "### Release notes")).strip() == "ok"
+        assert 'no "## Release notes"' in pr(CI_BODY.replace("## Release notes", "### Release notes"), notes_h3=False)
+        for spelling in ("No customer-visible change.", "No user-facing changes.", "No user-visible change."):
+            quiet = CI_BODY.replace("Admins can export any widget list as a CSV from the Widgets page and open it in a spreadsheet.", spelling)
+            assert pr(quiet.replace(docs, "**Docs** not-applicable, internal tooling")).strip() == "ok", spelling
+        assert "too short" in pr(CI_BODY.replace("Admins can export any widget list as a CSV from the Widgets page and open it in a spreadsheet.",
+                                                  "No customer-visible change."), quiet=[])
+        # UI opt-out: a "**UI:** not-applicable, <why>" line excludes the changed UI files; a UI use case still owes its flow
+        ui = {"ui": ["^web/"]}
+        files = ["web/widgets.tsx"]
+        assert cpr.problems(CI_BODY, files, ui, ["tests", "lint"], lay=lay) == []
+        assert any("changes ui files" in x for x in cpr.problems(CI_BODY.replace("**UI** not-applicable", "**UI** applicable"), files, ui, ["tests", "lint"], lay=lay))
+        assert any("changes ui files" in x for x in cpr.problems(CI_BODY, files, ui, ["tests", "lint"], lay={**lay, "ui_optout": False}))
+        assert any("UC1 (ui) is not proven" in x for x in cpr.problems(CI_BODY, files, ui, ["tests", "lint"], {"UC1": "ui"}, lay=lay))
+        # config refuses a malformed pr_body
+        for bad in ([], {"nope": 1}, {"signal_bold": "yes"}, {"review": ""}, {"quiet": [1]}, {"quiet": ["("]}, {"review_lines": {}},
+                    {"review_lines": {"x": "("}}, {"review_lines": {"x": 1}}, {"own_review": "["}, {"verification": 3}):
+            with open(f"{tmp}/.claude/loopkit.json", "w") as f:
+                json.dump({"pr_body": bad}, f)
+            said = run("check-pr.py", "body.md", cwd=tmp)
+            assert said.returncode != 0 and "pr_body must be" in said.stderr, (bad, said.stderr)
+
+
 def closed_test() -> None:
     """C4: check-pr --closed wants the deployed sha and the signal's reading; check-goal asks it of every ticked step."""
     cpr = importlib.import_module("check-pr")
@@ -2831,7 +2913,7 @@ def main() -> None:
                     assert not re.search(rf"\b{re.escape(word)}\b", text, re.I), f"{name} names the kit's user ({word})"
     assurance_carry_test()
     land_stack_test()
-    for t in (risk_pr_test, copy_without_plugin_test, cli_test, git_facts_test, git_fact_reset_test, ladder_goal_test,ladder_lands_test, ladder_landed_test, closed_test, runs_test, opus_build_test, issue_test, file_edit_test,
+    for t in (risk_pr_test, pr_body_ci_shape_test,copy_without_plugin_test, cli_test, git_facts_test, git_fact_reset_test, ladder_goal_test,ladder_lands_test, ladder_landed_test, closed_test, runs_test, opus_build_test, issue_test, file_edit_test,
               goal_size_test, goal_warn_test, runner_plumbing_test, closed_markdown_test, test_run_anchor_test, opus_whole_line_test, issue_github_test,
               template_rules_test, parse_and_warning_test, estimates_test, plan_total_test, shipping_test, gate_test, levels_test, new_goal_levels_test, reports_test, close_test, plan_eta_test, lands_1a_test, step_model_1a_test, step_block_1a_test, page_test, page_check_test, person_words_test):
         t()

@@ -85,6 +85,19 @@ def load() -> dict:
               and all(isinstance(tr.get(k, ""), str) for k in ("week_label", "handoff", "maintenance_track", "maintenance_parent")))
         if not ok:
             bad.append('tracker must be {"parents": {"<kind>": "<issue id>"}, "week_label": "<label>", "handoff": "<how a tracker write is made>", "maintenance_track": "<track>", "maintenance_parent": "<parent issue>"}')
+    pb = cfg.get("pr_body", {})  # optional: another PR-body shape, named in check-pr.py's PR_BODY
+    kinds = {"verification": str, "review": str, "own_review": str, "signal_bold": bool, "docs_line": bool, "notes_h3": bool,
+             "ui_optout": bool, "quiet": list, "review_lines": dict}
+    rxs = [pb.get("own_review", ""), *pb.get("quiet", []), *pb.get("review_lines", {}).values()] if isinstance(pb, dict) and all(
+        isinstance(pb.get(k, kinds[k]()), kinds[k]) for k in kinds) else [None]
+    try:
+        ok = isinstance(pb, dict) and not set(pb) - set(kinds) and pb.get("review", "x") != "" and bool(pb.get("review_lines", {"x": 1})) \
+            and all(isinstance(x, str) and re.compile(x) for x in rxs) and all(isinstance(k, str) for k in pb.get("review_lines", {}))
+    except (re.error, AttributeError):
+        ok = False
+    if not ok:
+        bad.append('pr_body must be {"verification": "<heading>", "review": "<heading>", "review_lines": {"<what>": "<regex>"}, '
+                   '"own_review": "<regex>", "quiet": ["<regex>"], "signal_bold"|"docs_line"|"notes_h3"|"ui_optout": true|false}')
     if not isinstance(cfg["goal_rules"], dict):
         bad.append('goal_rules must be {"text": "rule"}')
     try:
