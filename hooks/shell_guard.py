@@ -335,28 +335,46 @@ def jira_rest(cmd, cwd):
 
 
 TRACKER_HOST = re.compile(r"(?i)atlassian\.net|api\.linear\.app")
-BODY_OPT = re.compile(r"(?:-X|-d|-F|-T|--(?:request|method|data[\w-]*|json|form(?:-string)?|upload-file|post-data|post-file|body-data|body-file))(?:=.*|.+)?")
-KNOWN_OPT = re.compile(  # the options a call to a tracker's API is read through; any other option is not parsed
-    r"-[sSLkiIvfqnNpG]+|-[uHAmeb]|-[uHAm].+|--(?:silent|show-error|location|insecure|include|head|verbose|fail|compressed|get|user|header|"
-    r"url|output|max-time|connect-timeout|no-check-certificate|quiet|user-agent|auth|print|pretty|ignore-stdin|check-status|"
-    r"follow|verify|timeout|multipart|offline|https|server-response|tries|retry)(?:=.*)?|-O|-o|-j|-f|--form|--json|" + BODY_OPT.pattern)
+METHOD_OPT = re.compile(r"(?:-X|--request|--method)(?:=(.*))?")  # a value after it (or in it) must be a plain word
+DATA_OPT = re.compile(r"(?:--(?:data[\w-]*|json|form(?:-string)?|upload-file|post-data|post-file|body-data|body-file))(?:=(.*))?")
+SHORT_DATA = re.compile(r"-[dFT](.*)")  # curl only (wget's -d is debug)
+CONFIG_OPT = re.compile(r"-K.*|--config(?:=.*)?")  # a config file can hold the method or the body
+EXPANSION = re.compile(r"[$`].*")  # a whole argument that is an expansion (`$OPTS`, `$@`, `${A[@]}`) could carry -X or -d
+VALUE_OPT = ("-u", "-H", "-A", "-e", "-o", "-b", "-m", "--user", "--header", "--user-agent", "--output", "--max-time", "--cookie",
+             "--referer", "--connect-timeout", "--url")  # options whose value is credentials, a header or a path: never the method or body
 
 
 def tracker_api_unreadable(cmd, cwd):
-    """Whether cmd is curl, wget, http/https or xh naming atlassian.net or api.linear.app with something not parsed: a `$` or
-    a backtick in the URL, the method or a body argument (httpie: anywhere), or an option not in KNOWN_OPT. Refused: what
-    it sends cannot be read, so it is not guessed."""
+    """Whether cmd is curl, wget, http/https or xh naming atlassian.net or api.linear.app with a part that decides a WRITE
+    not plainly readable: a method value that is not a plain word, a data option whose value holds a `$` or backtick, a
+    config file (-K), a whole argument that is an expansion (`$OPTS`, `$@`) outside a credentials or header value, or `eval`
+    or `xargs` in the command. A `$` inside the URL, `-u`, `-H` or another option's value is a read and passes. Refused:
+    what it sends cannot be read, so it is not guessed."""
+    if TRACKER_HOST.search(cmd) and re.search(r"(?<![\w./-])(?:eval|xargs)\s", cmd):
+        return True
+    if TRACKER_HOST.search(cmd) and re.search(r"""(?:\s-[XdFT]|--(?:request|method|data[\w-]*|json|form|upload-file|post-data))[=\s]*["']?[^\s"']*(?:\$\(|`)""", cmd):
+        return True  # a substitution as the method or a body: walk reads it through, so its word no longer shows it
     for w, _ in walked(cmd, cwd):
         args = w[1:]
         if base(w[0]) not in HTTP or not TRACKER_HOST.search(" ".join(args)):
             continue
-        httpie = base(w[0]) not in ("curl", "wget")
-        if "`" in cmd or "$(" in cmd:  # walk reads a substitution through, so its word no longer shows it
-            return True
+        curl, httpie = base(w[0]) == "curl", base(w[0]) not in ("curl", "wget")
         for i, a in enumerate(args):
-            if a.startswith("-") and a != "-" and not KNOWN_OPT.fullmatch(a):
+            nxt = args[i + 1] if i + 1 < len(args) else ""
+            m, d = METHOD_OPT.fullmatch(a), DATA_OPT.fullmatch(a) or (curl and SHORT_DATA.fullmatch(a))
+            if re.fullmatch(r"-X.+", a):
+                m = re.fullmatch(r"-X(.+)", a)
+                if not re.fullmatch(r"[A-Za-z]+", m.group(1)):
+                    return True
+            elif m and not re.fullmatch(r"[A-Za-z]+", m.group(1) if "=" in a else nxt):
                 return True
-            if ("$" in a or "`" in a) and (httpie or TRACKER_HOST.search(a) or BODY_OPT.fullmatch(a) or (i and BODY_OPT.fullmatch(args[i - 1]))):
+            if d and ("$" in a or "`" in a or ((d.group(1) is None or d.group(1) == "") and ("$" in nxt or "`" in nxt))):
+                return True
+            if CONFIG_OPT.fullmatch(a) and curl:
+                return True
+            if EXPANSION.fullmatch(a) and not TRACKER_HOST.search(a) and not (i and args[i - 1] in VALUE_OPT):
+                return True
+            if httpie and "$" in a and DATA_ITEM.match(a):  # an httpie body item (`q=$V`) is data; a header (`H:$V`) is not
                 return True
     return False
 

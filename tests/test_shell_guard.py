@@ -754,7 +754,7 @@ class Guard(unittest.TestCase):
     def test_jira_rest_writes_refused_at_levels_1_to_3(self):
         j = self.JIRA
         for c in (f"curl -X POST {j} -d '{{}}'", f"curl -XPUT {j}/K-1", f"curl --request DELETE {j}/K-1", f"curl -X PATCH {j}/K-1",
-                  f"curl -X post {j}", f"curl --request=POST {j}", f"curl -u me:tok -d '{{\"a\":1}}' {j}",
+                  f"curl -X post {j}", f"curl --request=POST {j}", f"curl -H 'X-Test: 1' -d '{{\"a\":1}}' {j}",
                   f"curl --data-binary @body.json {j}", f"curl --data-raw x {j}", f"curl --json '{{}}' {j}",
                   f"curl -F file=@a.txt {j}/K-1/attachments", f"curl --form file=@a.txt {j}/K-1/attachments", f"curl -T a.txt {j}",
                   f"wget --method=POST {j}", f"wget --post-data='x' {j}",
@@ -768,7 +768,7 @@ class Guard(unittest.TestCase):
 
     def test_jira_rest_reads_and_look_alikes_pass(self):
         j = self.JIRA
-        for c in (f"curl {j}/K-1", f"curl -s -u me:tok {j}/K-1", f"curl -X GET {j}/K-1", f"curl --request GET -d x {j}", f"curl -X GET -d x {j}",
+        for c in (f"curl {j}/K-1", f"curl -s -H 'X-Test: 1' {j}/K-1", f"curl -X GET {j}/K-1", f"curl --request GET -d x {j}", f"curl -X GET -d x {j}",
                   f"curl -G -d 'jql=x' https://acme.atlassian.net/rest/api/3/search", f"curl -I {j}", f"wget {j}", f"wget --method=GET {j}",
                   f"http GET {j}", f"http {j} q==x", f"http {j}", f"xh {j}", f"xh GET {j}",
                   "curl -X POST https://acme.atlassian.net/wiki/api/v2/pages -d x", "curl -X POST https://acme.atlassian.net/ -d x",
@@ -780,14 +780,26 @@ class Guard(unittest.TestCase):
 
     def test_unreadable_calls_to_a_tracker_api_fail_closed(self):
         j = self.JIRA
-        for c in (f"curl {j}/$KEY", f"curl \"{j}/${{KEY}}\"", f"curl -X $M {j}", f"curl -d \"$BODY\" {j}", f"curl -d$BODY {j}",
-                  f"curl {j}/`date`", f"curl --weird-flag {j}/K-1", f"curl --request=$M {j}", f"http {j} \"$ITEM\"",
-                  "curl -d \"$(cat q.json)\" https://api.linear.app/graphql", "curl https://api.linear.app/graphql --unknown-flag -d x",
-                  "curl -X \"$M\" https://api.linear.app/graphql", "wget --post-data=\"$B\" https://api.linear.app/graphql",
-                  "curl https://api.linear.app/graphql/$P"):
+        # only what decides a write is read: the method value and the data options; a `$` there, or a config file, is refused
+        for c in (f"curl -X $M {j}", f"curl -X \"$M\" {j}", f"curl -d \"$BODY\" {j}", f"curl -d$BODY {j}", f"curl -d @\"$F\" {j}",
+                  f"curl --request=$M {j}", f"curl -XP$M {j}", f"curl --data-binary @$F {j}", f"curl -K \"$C\" {j}", f"curl --config c {j}",
+                  f"http {j} \"$ITEM\"", f"http {j} q=\"$V\"",
+                  # a whole argument that is an expansion, eval and xargs could carry -X POST or -d
+                  f"curl $OPTS {j}/X-1", f"curl \"$@\" {j}/X-1", f"curl ${{A[@]}} {j}/X-1", f"xargs curl {j}/X-1", f"eval curl {j}/X-1",
+                  "curl $OPTS https://api.linear.app/graphql", "curl \"$@\" https://api.linear.app/graphql",
+                  "curl ${A[@]} https://api.linear.app/graphql", "xargs curl https://api.linear.app/graphql",
+                  "eval curl https://api.linear.app/graphql",
+                  "curl -d \"$(cat q.json)\" https://api.linear.app/graphql", "curl -X \"$M\" https://api.linear.app/graphql",
+                  "wget --post-data=\"$B\" https://api.linear.app/graphql", "curl -d @\"$F\" https://api.linear.app/graphql"):
             self.assertEqual(self.refused(c, LEVEL), LINEAR, c)
             self.allowed(c)  # no level: untouched
-        for c in (f"curl -u \"$U:$T\" {j}/K-1", "curl -H \"Authorization: $T\" https://api.linear.app/graphql -d '{ viewer { id } }'",
+        # a `$` in the URL, a user, a header or any other option is not a write: reads pass
+        for c in (f"curl -u \"$U:$T\" {j}/K-1", "curl -u \"$JIRA_USER:$JIRA_TOKEN\" \"https://$SITE.atlassian.net/rest/api/3/issue/X-1\"",
+                  f"curl {j}/$KEY", f"curl \"{j}/${{KEY}}\"", f"curl {j}/`date`", f"curl --weird-flag {j}/K-1",
+                  f"curl -H \"Authorization: Bearer $T\" -H 'Accept: x' {j}/K-1", f"curl -X GET -H \"Authorization: $T\" {j}/K-1",
+                  f"http {j} Authorization:\"Bearer $T\"", "curl https://api.linear.app/graphql/$P",
+                  "curl -H \"Authorization: $T\" https://api.linear.app/graphql -d '{ viewer { id } }'",
+                  "curl https://api.linear.app/graphql --unknown-flag -d x",
                   "curl --weird-flag https://example.com/x", "curl -d \"$B\" https://example.com/x"):
             self.allowed(c, LEVEL)
 

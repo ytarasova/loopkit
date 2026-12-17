@@ -434,9 +434,12 @@ The hook runs on tools matching `mcp__(?:(?!__).)*(?:[Ll][Ii][Nn][Ee][Aa][Rr]|[J
 refusal: `curl`, `wget`, `http`, `https`, `xh`, or `python`/`node` code with `requests`, `fetch` or `urllib`, that holds
 `api.linear.app` and the word `mutation` (case ignored), in the command, in a heredoc fed to it, or in a `-d @file` /
 `--data-binary @file` file (a regular file under 64 KB; a missing or unreadable one is not refused). A query passes. A `curl`, `wget`,
-`http`, `https` or `xh` command that names `atlassian.net` or `api.linear.app` and holds what the guard does not plainly
-parse (a `$` or backtick in the URL, the method or a body argument, or an option it does not know) is refused too: it fails
-closed. A Linear CLI or another connector is not seen. Any other error inside the hooks allows the call (one line on stderr). Tests:
+`http`, `https` or `xh` command that names `atlassian.net` or `api.linear.app` and holds, in the parts that decide a
+write, what the guard cannot read is refused too: it fails closed. Those parts are a method value (`-X`, `--request`,
+`--method`) that is not a plain word, a data option (`-d`, `--data*`, `--json`, `-F`, `--form*`, `-T`, `--upload-file`,
+`--post-data`) whose value holds a `$` or backtick, a `-K` config file, a whole argument that is an expansion (`$OPTS`, `"$@"`,
+`${A[@]}`) other than the value of `-u`, `-H` or another credentials or header option, and `eval` or `xargs`. A `$` inside the
+URL, `-u` or a header is a read and passes. A Linear CLI or another connector is not seen. Any other error inside the hooks allows the call (one line on stderr). Tests:
 `python3 -m unittest tests/test_linear_guard.py tests/test_shell_guard.py`.
 
 ### Repo skills win
