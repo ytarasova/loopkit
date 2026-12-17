@@ -17,6 +17,8 @@ The owner's ask: the level guards work in the sessions already running, not only
   not on main yet.
 - `hooks/shell_guard.py`: the shell-write refusal now ends "To change a file: use the Write/Edit tool; for long output
   use run_in_background or pipe to tail."
+- `hooks/page_gate.py`: the refusal ends "rebuild it locally with page.py <slug>, then report again. Do not publish:
+  pages stay local."
 - `hooks/shell_guard.py`: `cmd 2>/dev/null|head` (a device redirect glued to a pipe, `;`, `&` or `)`) was read as a
   write to the file `/dev/null|head`; the target now ends at the first of `;&|)`.
 

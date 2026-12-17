@@ -97,7 +97,7 @@ def judge(cmd, cwd):
                 print(f"page_gate: check-page.py exit {p.returncode}, no page or no verdict; allowing", file=sys.stderr)
             continue
         return ("loopkit: the goal's page is stale or broken, so this report is not recorded yet:\n" + "\n".join(lines[:10])
-                + f"\nrebuild it with page.py {slug} (local only; pages stay local), then report again.")
+                + f"\nrebuild it locally with page.py {slug}, then report again. Do not publish: pages stay local.")
     return None
 
 

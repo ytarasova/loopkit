@@ -149,7 +149,10 @@ class Gate(unittest.TestCase):
         r = self.refused(MERGED)
         self.assertTrue(r.startswith("loopkit: the goal's page is stale or broken, so this report is not recorded yet:\n"))
         self.assertIn(STALE, r)
-        self.assertTrue(r.endswith("rebuild it with page.py g (local only; pages stay local), then report again."))
+        self.assertTrue(r.endswith("\nrebuild it locally with page.py g, then report again. Do not publish: pages stay local."))
+        self.assertIn("rebuild it locally with page.py", r)
+        for word in ("artifact", "republish"):
+            self.assertNotIn(word, r)
 
     def test_each_gated_kind_and_at_most_ten_lines(self):
         for kind in ("finish", "merged", "live", "signal"):
