@@ -108,9 +108,10 @@ class Env:
 class Fake:
     """The runner: real git, canned gh."""
 
-    def __init__(self, env, checks_rc=0, moves=0, ci="success", reject=0, no_checks=False, squash=None, **pr):
+    def __init__(self, env, checks_rc=0, moves=0, ci="success", reject=0, no_checks=False, squash=None, lose_ack=0, tag_race=False, **pr):
         self.env, self.checks_rc, self.moves, self.calls, self.squash = env, checks_rc, moves, [], squash
         self.ci, self.reject, self.no_checks, self.pending = ci, reject, no_checks, 1
+        self.lose_ack, self.tag_race = lose_ack, tag_race
         self.pr = {"baseRefName": "main", "isCrossRepository": False, "isDraft": False, "state": "OPEN", **pr}
 
     def __call__(self, cmd, cwd=None, timeout=None):
@@ -119,6 +120,10 @@ class Fake:
             if cmd == PUSH_MAIN and self.reject:
                 self.reject -= 1
                 self.env.move_main()  # main moves under the script: the plain push is rejected
+            if cmd == PUSH_MAIN and self.lose_ack:
+                self.lose_ack -= 1
+                REAL_RUN(cmd, cwd, timeout)  # the push lands, the answer is lost
+                return 1, "connection reset"
             return REAL_RUN(cmd, cwd, timeout)
         what = cmd[1:3]
         if what == ["pr", "view"]:
@@ -140,13 +145,28 @@ class Fake:
         if what == ["pr", "merge"]:
             self.squash = self.env.squash()
             return 0, ""
-        if cmd[1] == "api" and "/check-runs" in cmd[2]:
+        if cmd[1] == "api" and cmd[2:3] == ["--paginate"] and cmd[3].endswith("/check-runs"):  # one JSON object per line, every page
+            if self.ci == "raise":
+                raise RuntimeError("gh exploded")
+            if self.ci == "garbage":
+                return 0, "not json"
+            run = lambda c: json.dumps({"name": "ci", "status": "completed", "conclusion": c})
             if self.ci == "none":
-                return 0, json.dumps({"check_runs": []})
+                return 0, ""
             if self.ci == "pending" and self.pending:
                 self.pending -= 1
-                return 0, json.dumps({"check_runs": [{"name": "ci", "status": "in_progress", "conclusion": None}]})
-            return 0, json.dumps({"check_runs": [{"name": "ci", "status": "completed", "conclusion": "failure" if self.ci == "failure" else "success"}]})
+                return 0, json.dumps({"name": "ci", "status": "in_progress", "conclusion": None})
+            if self.ci == "skipped":
+                return 0, run("skipped") + "\n" + run("skipped")
+            if self.ci == "late_red":
+                return 0, run("success") + "\n" + run("failure")  # the red run is on a later page
+            return 0, run("failure" if self.ci == "failure" else "success")
+        if cmd[1] == "api" and cmd[2:3] == ["--paginate"] and cmd[3].endswith("/status"):
+            if self.tag_race:
+                git(self.env.origin, "tag", "v0.14.4", self.env.feat)  # someone else tags 0.14.4 on another commit
+            if self.ci == "status_red":
+                return 0, json.dumps({"name": "deploy", "status": "completed", "conclusion": "failure"})
+            return 0, ""
         if what == ["release", "create"]:
             return 0, ""
         raise AssertionError(f"unexpected {cmd}")
@@ -322,7 +342,54 @@ class ReleaseTest(unittest.TestCase):
     def test_pending_checks_on_main_are_waited_for(self):
         env, fake, _, ok = self.go(ci="pending")
         self.assertTrue(ok, getattr(self, "err", ""))
-        self.assertEqual(len(fake.gh("api")), 2)
+        self.assertEqual(len([c for c in fake.gh("api") if c[3].endswith("/check-runs")]), 2)
+
+    def test_every_page_of_runs_and_the_statuses_are_read(self):
+        env, fake, _, ok = self.go()
+        self.assertTrue(ok, getattr(self, "err", ""))
+        self.assertTrue(fake.gh("api"))
+        for c in fake.gh("api"):
+            self.assertEqual(c[2], "--paginate")
+        self.assertEqual(sorted(c[3].rsplit("/", 1)[1] for c in fake.gh("api")), ["check-runs", "status"])
+        for ci, word in (("late_red", "ci"), ("status_red", "deploy"), ("skipped", "skipped")):
+            with self.subTest(ci=ci):
+                env, fake, _, ok = self.go(ci=ci)
+                self.assertFalse(ok)
+                self.assertIn(word, self.err)
+                self.assertEqual(fake.gh("release", "create"), [])
+
+    def test_a_push_that_lands_but_reports_failure_is_not_redone(self):
+        env, fake, _, ok = self.go(lose_ack=1)
+        self.assertTrue(ok, getattr(self, "err", ""))
+        self.assertEqual(fake.calls.count(PUSH_MAIN), 1)
+        self.assertEqual(git(env.origin, "log", "--format=%s", "main").splitlines().count("release: loopkit 0.14.4"), 1)
+        self.assertEqual(len(fake.gh("release", "create")), 1)
+
+    def test_any_failure_after_the_push_names_the_untagged_commit(self):
+        for ci in ("garbage", "raise", "failure", "none"):
+            with self.subTest(ci=ci):
+                env, fake, _, ok = self.go(ci=ci, wait=0)
+                self.assertFalse(ok)
+                self.assertIn(f"main has {env.tip('main')} untagged; run release.py 7 again", self.err)
+                self.assertEqual(fake.gh("release", "create"), [])
+
+    def test_a_tag_taken_meanwhile_on_another_commit_refuses(self):
+        env, fake, _, ok = self.go(tag_race=True)
+        self.assertFalse(ok)
+        self.assertIn("v0.14.4", self.err)
+        self.assertIn("untagged", self.err)
+        self.assertEqual(fake.gh("release", "create"), [])
+
+    def test_the_self_check_reads_the_commit_that_is_pushed(self):
+        def setup(env):  # a pre-commit hook that adds a line to the commit
+            hook = os.path.join(env.work, ".git", "hooks", "pre-commit")
+            put(env.work, ".git/hooks/pre-commit", f"#!/bin/sh\necho 'import os' >> {SCRIPTS}/config.py\ngit add {SCRIPTS}/config.py\n")
+            os.chmod(hook, 0o755)
+
+        env, fake, _, ok = self.go(setup=setup)
+        self.assertFalse(ok)
+        self.assertIn("config.py", self.err)
+        self.assertEqual(fake.calls.count(PUSH_MAIN), 0)
 
     def test_resume_from_a_merged_pr_writes_the_version_commit(self):
         tmp = tempfile.TemporaryDirectory()
