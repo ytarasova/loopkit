@@ -411,10 +411,12 @@ changed (the mod only reads, to learn that it has no level).
   close the block; the hive does not try to spot such lines by their shape. The sender's header counts only as the
   first line of what arrived and is taken out. For a known sender the line gives the Orca session ID from the
   registry, never from the message, and the hive never shows a name or a file path that only the message gives. No
-  message is dropped or muted. In a levelled session no model's words arrive outside a block: a message inside the
-  session's own agent team (a teammate, the lead, anything for a subagent) and one the engine could not place are
-  framed the same way, with a line that vouches for nothing, and a hook that fails still frames. Only the person's
-  own Remote Control prompt, a relay's event and a trigger pass as they came.
+  message is dropped or muted. In a levelled session one function, over one table of the engine's origin kinds,
+  says what each delivery becomes. Another session's message is framed as above (as unknown when it is addressed to a
+  subagent). A message inside the session's own agent team, a relayed one, a Slack ping and one the engine could not
+  place are framed the same way with a line that vouches for nothing. A kind the table does not list is framed as
+  unknown, and a hook that fails still frames. Only three kinds pass as they came: the person's own Remote Control
+  prompt, a relay's event or trigger, and a scheduled task's stored prompt.
 - **The rule.** A levelled session's system prompt gets its name, level and parent, and the rule for a ruling the
   owner's sessions route to it. The rule has one copy, `skills/orchestrate/hive-rule.md`: edit it there. Its
   EXCEPTIONS section lists what still needs the owner's own word typed in the session.
