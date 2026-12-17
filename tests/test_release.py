@@ -3,6 +3,7 @@ import importlib.util
 import io
 import json
 import os
+import re
 import subprocess
 import tempfile
 import unittest
@@ -39,7 +40,7 @@ def clone(origin, dest):
 class Env:
     """origin.git with main (tags v0.14.1..3, release/0.14) and a PR branch `feat`; `work` is the clone the script runs in."""
 
-    def __init__(self, root, unreleased=True):
+    def __init__(self, root, unreleased=True, extra_tags=()):
         self.root = root
         self.origin = os.path.join(root, "origin.git")
         git(root, "init", "-q", "--bare", "-b", "main", self.origin)
@@ -57,6 +58,11 @@ class Env:
             git(self.seed, "add", "-A")
             git(self.seed, "commit", "-q", "-m", f"c{i}")
             git(self.seed, "tag", f"v0.14.{i}")
+        for t in extra_tags:
+            put(self.seed, f"{t}.txt", "x\n")
+            git(self.seed, "add", "-A")
+            git(self.seed, "commit", "-q", "-m", t)
+            git(self.seed, "tag", t)
         git(self.seed, "push", "-q", "origin", "main", "--tags", "main:refs/heads/release/0.14")
         git(self.seed, "checkout", "-q", "-b", "feat")
         if unreleased:
@@ -77,11 +83,11 @@ class Env:
         git(self.seed, "commit", "-q", "-m", f"m{self.moved}")
         git(self.seed, "push", "-q", "origin", "main")
 
-    def release_lands(self):
+    def release_lands(self, heading="0.14.4"):
         """Another PR's release merges to main: same version lines, its own CHANGELOG section on top, tag v0.14.4."""
         put(self.seed, ".claude-plugin/plugin.json", '{\n  "name": "loopkit",\n  "version": "0.14.4"\n}\n')
         put(self.seed, f"{SCRIPTS}/config.py", 'KIT = "0.14.4"  # this kit\n')
-        put(self.seed, "CHANGELOG.md", "# Changelog\n\n## 0.14.4\n\nOther.\n\n## 0.14.3\n\nOld.\n")
+        put(self.seed, "CHANGELOG.md", f"# Changelog\n\n## {heading}\n\nOther.\n\n## 0.14.3\n\nOld.\n")
         git(self.seed, "add", "-A")
         git(self.seed, "commit", "-q", "-m", "release: loopkit 0.14.4")
         git(self.seed, "tag", "v0.14.4")
@@ -101,8 +107,10 @@ class Env:
 class Fake:
     """The runner: real git, canned gh."""
 
-    def __init__(self, env, checks_rc=0, moves=0, lands=0):
+    def __init__(self, env, checks_rc=0, moves=0, lands=0, stale=0, no_checks=False, lands_heading="0.14.4", **pr):
         self.env, self.checks_rc, self.moves, self.lands, self.calls, self.squash = env, checks_rc, moves, lands, [], None
+        self.stale, self.no_checks, self.lands_heading = stale, no_checks, lands_heading
+        self.pr = {"baseRefName": "main", "isCrossRepository": False, "isDraft": False, "state": "OPEN", **pr}
 
     def __call__(self, cmd, cwd=None, timeout=None):
         self.calls.append(cmd)
@@ -112,14 +120,21 @@ class Fake:
         if what == ["pr", "view"]:
             fields = cmd[cmd.index("--json") + 1]
             if fields.startswith("headRefName"):
-                return 0, json.dumps({"headRefName": "feat", "headRefOid": git(self.env.origin, "rev-parse", "feat"), "state": "OPEN"})
+                return 0, json.dumps({"headRefName": "feat", "headRefOid": git(self.env.origin, "rev-parse", "feat"), **self.pr})
+            if fields == "headRefOid":  # GitHub lags behind a push: `stale` views still show the old head
+                if self.stale:
+                    self.stale -= 1
+                    return 0, json.dumps({"headRefOid": "0" * 40})
+                return 0, json.dumps({"headRefOid": git(self.env.origin, "rev-parse", "feat")})
             if fields == "mergeCommit":
                 return 0, json.dumps({"mergeCommit": {"oid": self.squash}})
             return 0, json.dumps({"body": "x\n\n## Signal\n\nSuccess: the gate fires on a real repo\n\n## Other\n"})
+        if what == ["pr", "checks"] and "--json" in cmd:
+            return 0, "[]" if self.no_checks else '[{"name": "ci"}]'
         if what == ["pr", "checks"]:
             if self.lands:
                 self.lands -= 1
-                self.env.release_lands()
+                self.env.release_lands(self.lands_heading)
             elif self.moves:
                 self.moves -= 1
                 self.env.move_main()
@@ -134,15 +149,20 @@ class Fake:
     def gh(self, *words):
         return [c for c in self.calls if c[0] == "gh" and c[1:1 + len(words)] == list(words)]
 
+    def watches(self):
+        return [c for c in self.calls if c[:3] == ["gh", "pr", "checks"] and "--watch" in c]
+
 
 class ReleaseTest(unittest.TestCase):
-    def go(self, dry=False, **kw):
+    def go(self, dry=False, setup=None, wait=5, **kw):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        env = Env(tmp.name, unreleased=kw.pop("unreleased", True))
+        env = Env(tmp.name, unreleased=kw.pop("unreleased", True), extra_tags=kw.pop("extra_tags", ()))
+        if setup:
+            setup(env)
         fake = Fake(env, **kw)
         out = io.StringIO()
-        with mock.patch.object(release, "run", fake), redirect_stdout(out):
+        with mock.patch.object(release, "run", fake), mock.patch.multiple(release, POLL=0, HEAD_WAIT=wait), redirect_stdout(out):
             try:
                 release.release(7, env.work, dry)
             except release.Refuse as e:
@@ -169,6 +189,69 @@ class ReleaseTest(unittest.TestCase):
         self.assertEqual(git(env.origin, "rev-parse", "release/0.14"), fake.squash)
         self.assertIn("gh release edit v0.14.4 --notes-file", out)
         self.assertIn("Success: the gate fires", out)
+        self.assertIn(["git", "push", "origin", "HEAD:refs/heads/feat"], fake.calls)
+        self.assertNotIn(["git", "push"], fake.calls)
+        self.assertEqual(git(env.work, "branch", "--show-current"), "main")
+
+    def test_a_local_branch_of_the_same_name_is_untouched(self):
+        def setup(env):
+            git(env.work, "checkout", "-q", "-b", "feat", "origin/feat")
+            put(env.work, "mine.txt", "m\n")
+            git(env.work, "add", "-A")
+            git(env.work, "commit", "-q", "-m", "mine")
+            git(env.work, "checkout", "-q", "main")
+            self.mine = git(env.work, "rev-parse", "feat")
+
+        env, fake, _, ok = self.go(setup=setup)
+        self.assertTrue(ok)
+        self.assertEqual(git(env.work, "rev-parse", "feat"), self.mine)
+
+    def test_a_refusal_leaves_the_starting_branch_checked_out(self):
+        env, fake, _, ok = self.go(checks_rc=1)
+        self.assertFalse(ok)
+        self.assertEqual(git(env.work, "branch", "--show-current"), "main")
+        self.assertEqual(git(env.work, "status", "--porcelain"), "")
+
+    def test_waits_for_github_to_show_the_pushed_head(self):
+        env, fake, _, ok = self.go(stale=2)
+        self.assertTrue(ok)
+        views = [i for i, c in enumerate(fake.calls) if c[-1] == "headRefOid"]
+        self.assertEqual(len(views), 3)
+        self.assertLess(views[-1], fake.calls.index(fake.watches()[0]))
+
+    def test_never_trusts_checks_of_an_old_head(self):
+        env, fake, _, ok = self.go(stale=10 ** 9, wait=0)
+        self.assertFalse(ok)
+        self.assertIn("head", self.err)
+        self.assertEqual(fake.watches(), [])
+
+    def test_refuses_zero_checks(self):
+        env, fake, _, ok = self.go(no_checks=True, wait=0)
+        self.assertFalse(ok)
+        self.assertIn("no checks", self.err)
+        self.assertEqual(fake.gh("pr", "merge"), [])
+
+    def test_refuses_the_wrong_kind_of_pr(self):
+        for kw, word in (({"baseRefName": "dev"}, "base"), ({"isCrossRepository": True}, "fork"), ({"isDraft": True}, "draft"),
+                         ({"state": "MERGED"}, "MERGED"), ({"state": "CLOSED"}, "CLOSED")):
+            with self.subTest(kw=kw):
+                env, fake, _, ok = self.go(**kw)
+                self.assertFalse(ok)
+                self.assertIn(word, self.err)
+                self.assertEqual(git(env.work, "branch", "--show-current"), "main")
+
+    def test_n_comes_from_the_numeric_max_of_the_remote_v0_14_tags(self):
+        env, fake, _, ok = self.go(extra_tags=("v0.14.9", "v0.14.10", "v0.15.20"), setup=lambda e: git(e.work, "tag", "v0.14.50"))
+        self.assertTrue(ok)
+        self.assertIn('"version": "0.14.11"', env.show(".claude-plugin/plugin.json"))
+
+    def test_duplicate_changelog_headings_refuse(self):
+        env, fake, _, ok = self.go(lands=1, lands_heading="Unreleased")
+        self.assertFalse(ok)
+        self.assertIn("heading", self.err)
+        self.assertEqual(fake.gh("pr", "merge"), [])
+        self.assertEqual(git(env.work, "branch", "--show-current"), "main")
+        self.assertEqual(git(env.work, "status", "--porcelain"), "")
 
     def test_dry_run_pushes_and_writes_nothing(self):
         tmp = tempfile.TemporaryDirectory()
@@ -179,7 +262,9 @@ class ReleaseTest(unittest.TestCase):
         with mock.patch.object(release, "run", fake), redirect_stdout(out):
             release.release(7, env.work, True)
         self.assertEqual(git(env.origin, "rev-parse", "feat", "release/0.14"), before)
-        self.assertEqual(git(env.work, "log", "-1", "--format=%s"), "release: loopkit 0.14.4")
+        sha = re.search(r"local release commit ([0-9a-f]{40})", out.getvalue()).group(1)
+        self.assertEqual(git(env.work, "log", "-1", "--format=%s", sha), "release: loopkit 0.14.4")
+        self.assertEqual(git(env.work, "branch", "--show-current"), "main")
         self.assertIn("gh pr merge 7 --squash --match-head-commit", out.getvalue())
         self.assertIn("gh release create v0.14.4", out.getvalue())
         for words in (("pr", "checks"), ("pr", "merge"), ("release", "create")):
@@ -208,7 +293,7 @@ class ReleaseTest(unittest.TestCase):
     def test_main_moved_once_retries(self):
         env, fake, _, ok = self.go(moves=1)
         self.assertTrue(ok)
-        self.assertEqual(len(fake.gh("pr", "checks")), 2)
+        self.assertEqual(len(fake.watches()), 2)
         self.assertEqual(env.show("CHANGELOG.md").count("## 0.14.4\n"), 1)
         self.assertIn("GATE = (0, 14, 4)", env.show(f"{SCRIPTS}/check-pr.py"))
         self.assertEqual(len(fake.gh("release", "create")), 1)
@@ -226,7 +311,7 @@ class ReleaseTest(unittest.TestCase):
         self.assertIn("Other.", log)
         self.assertIn("### Upgrading from 0.14.4\n", log)
         self.assertNotIn("<<<<<<<", log)
-        self.assertEqual(len(fake.gh("pr", "checks")), 2)
+        self.assertEqual(len(fake.watches()), 2)
         self.assertEqual(fake.gh("release", "create")[0][3], "v0.14.5")
         self.assertTrue([c for c in fake.calls if c[:2] == ["git", "revert"]])
         for c in fake.calls:

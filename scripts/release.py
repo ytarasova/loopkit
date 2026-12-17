@@ -28,6 +28,8 @@ import subprocess
 import sys
 
 CHECKS_LIMIT = 15 * 60
+HEAD_WAIT = 120  # seconds GitHub gets to show the pushed head and its checks
+POLL = 5
 
 
 class Refuse(Exception):
