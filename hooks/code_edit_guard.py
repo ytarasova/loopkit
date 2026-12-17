@@ -25,10 +25,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from level import GIT_SECONDS, level  # noqa: E402
 
 TOOLS = ("Edit", "Write", "MultiEdit", "NotebookEdit")
-BUILDERS = {
-    "sonnet": "a sonnet subagent (haiku when mechanical)",
-    "agy": "agy (agy --dangerously-skip-permissions --model <model> -p)",
-}
+DEFAULT_SUBAGENT = "a sonnet subagent (haiku when mechanical)"
+DEFAULT_AGY_COMMAND = "agy --dangerously-skip-permissions -p"
 REASON = ("loopkit: this {} session's main thread writes no code. The owner: \"can we make sure we don't use opus models "
           "for actual buildin\" and \"that should be part of loopkit\". Dispatch {} "
           "for this edit; plans, progress, evidence and page files are yours.")
@@ -85,6 +83,24 @@ def check_path(path):
     return any(rel.startswith(p + "/") for p in (plans_dir(cfg), "docs/superpowers/plans", ".claude/loopkit")), cfg
 
 
+def dispatch_target(cfg):
+    """Who the refusal tells an L2/L3 main thread to dispatch for a code edit."""
+    if cfg.get("subagents") != "agy":
+        return DEFAULT_SUBAGENT
+    if "subagent_command" in cfg:
+        raw_cmd = cfg["subagent_command"]
+        if not isinstance(raw_cmd, str):
+            return DEFAULT_SUBAGENT
+        cmd = raw_cmd.strip() or DEFAULT_AGY_COMMAND
+    else:
+        cmd = DEFAULT_AGY_COMMAND
+    models = cfg.get("subagent_models")
+    build = models.get("build") if isinstance(models, dict) else None
+    if isinstance(build, str) and build.strip():
+        cmd = f"{cmd} --model {build.strip()}"
+    return f"agy ({cmd})"
+
+
 def judge(data):
     """The refusal reason for a hook input, or None."""
     ti = data.get("tool_input") or {}
@@ -99,8 +115,7 @@ def judge(data):
     allowed, cfg = check_path(path)
     if allowed:
         return None
-    who = BUILDERS["agy"] if cfg.get("builder") == "agy" else BUILDERS["sonnet"]
-    return REASON.format(lv["level"], who)
+    return REASON.format(lv["level"], dispatch_target(cfg))
 
 
 def main():
