@@ -38,6 +38,8 @@ def fill(m: re.Match) -> str:
         return "Opus 5.5"
     if "parent issue" in hint:
         return "ABC-57: Parent issue"
+    if "R0, R1 or R2" in hint:
+        return "R1"
     if "1h or less" in hint:
         return "1h"
     if "haiku, sonnet, opus or fable" in hint:
@@ -887,7 +889,7 @@ def sized(tmp: str, ests: list[str], kit: str = "0.14.6", ready: tuple = (), shi
     `twice` copies the plan as Plan 2."""
     repo, texts, check, tick = goal_fixture(tmp)
     base = f"{repo}/docs/plans/2026-01-01-t"
-    step = "1. filled Proves UC1. Model: sonnet, a specified function. Estimate: 1h. Risk: filled because filled. Lands: main."
+    step = "1. filled Proves UC1. Model: sonnet, a specified function. Estimate: 1h. Risk: R1 because filled. Lands: main."
     master = re.sub(r"Kit: [\d.]+\.", f"Kit: {kit}.", texts["master"], count=1)
     assert step in master, master
     master = master.replace(step, "\n".join(
@@ -926,13 +928,13 @@ def lands_1a_test() -> None:
 def risk_test() -> None:
     """From the risk kit, each open step carries `Risk: R0|R1|R2 because <reason>`; a ticked step and an older kit are not held to it."""
     cpr = importlib.import_module("check-pr")
-    gated = ".".join(map(str, cpr.RISK))
+    gated = ".".join(map(str, cpr.RISK_STEPS))
     older = "0.14.28"
-    assert tuple(map(int, older.split("."))) < cpr.RISK, "the older-kit fixture must sit below the gate"
+    assert tuple(map(int, older.split("."))) < cpr.RISK_STEPS, "the older-kit fixture must sit below the gate"
     with tempfile.TemporaryDirectory() as tmp:
         repo, texts, check, tick = goal_fixture(tmp)
         m = texts["master"]
-        step = "Estimate: 1h. Risk: filled because filled. Lands: main."
+        step = "Estimate: 1h. Risk: R1 because filled. Lands: main."
         assert step in m, m
         kit = lambda v, risk: re.sub(r"Kit: [\d.]+\.", f"Kit: {v}.", m.replace(step, f"Estimate: 1h.{risk} Lands: main.", 1), count=1)
         assert '"Plan 1:' in check(master=kit(gated, "")) and "step 1 has no risk" in check(master=kit(gated, ""))

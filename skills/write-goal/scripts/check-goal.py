@@ -227,7 +227,7 @@ def check(goal: str, master: str, prog: str, cfg: dict, evidence: str = "") -> t
     close = check_pr.owner_rules(master, check_pr.CLOSE)  # and one started before the close check on those
     plan_eta = check_pr.owner_rules(master, check_pr.PLAN_ETA)  # and one started before plan ETAs on those
     lands_1a = check_pr.owner_rules(master, check_pr.LANDS_1A)  # and one started before the Lands check read 1a steps on those
-    risk = check_pr.owner_rules(master, check_pr.RISK)  # and one started before risk levels on those
+    risk = check_pr.owner_rules(master, check_pr.RISK_STEPS)  # and one started before risk levels on those
     if master and not owner:
         warns.append('the master plan has no "Kit: <version>" line, so this goal started before kit 0.14: '
                      "the Owner read and the watch are not checked")
