@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.14.29
+## Unreleased
 
 The owner's ask: a session never force-pushes, and a level session never changes a file through the shell.
 
@@ -24,12 +24,20 @@ The owner's ask: a session never force-pushes, and a level session never changes
   `state/<slug>` branch or by `LOOPKIT_SESSION`.
 - `tests/test_shell_guard.py` and `tests/test_level.py`, both in CI.
 
-### Upgrading from 0.14.28
+### Upgrading from 0.14.29
 
 Update the plugin and restart the session; `hooks/hooks.json` gains the second Bash hook. Nothing to configure.
 A session that force-pushes on purpose now pushes a new branch, or asks the owner to run it. A level session that
 wrote files through the shell (`cat > f`, `sed -i`) uses the Edit and Write tools; a test report or build output
 written by the program itself is unaffected.
+
+## 0.14.29
+
+Three `check-goal.py` fixes. (1) One ETA per plan: from the plan-ETA kit (0.14.26), a second `- Plan <N> ETA:` line for the same plan, or two `ETA:` times on one plan line, fails (`Plan N has <k> ETA lines under ## What is left: keep one.`); before, only the first line was read, so a second one in UTC or in the past passed. Two `ETA:` times on the Tracking line fail the same way from 0.14.26 (`the Tracking line has <k> ETAs: keep one.`); a kit below 0.14.26 gets no new failure. (2) The ETA may sit anywhere on the Tracking line after the URL, and on a plan line, with a word before `ETA:` and text after the zone (`Goal ETA: 2026-12-17 14:00 EST, then the review`); before, it had to end the line. This is a false-red fix on every kit: it only removes wrong failures, and the UTC and before-Now checks read it as before. (3) A `Tracking:` line below the first section fails with `the Tracking line is under ## <section>: move it above the first section` instead of "no tracking page", on every kit: the same failure count, clearer text.
+
+### Upgrading from 0.14.28
+
+Copy `skills/write-goal/scripts/check-goal.py`.
 
 ## 0.14.28
 
