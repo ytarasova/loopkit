@@ -49,7 +49,8 @@ PLAIN = {  # by the kind of unreadable part (heavy_guard.nested): what it is, an
 KILL = "kill your own pids only (kill <pid>); a pattern kill can stop other sessions' work"
 WRITE = ("loopkit: files change through the Read, Edit and Write tools, never the shell (the owner: \"this is SOP! not a "
          "one off ask\"). `cmd > file` is a shell write: use the program's own output flag. A program's own output file "
-         "(a test report, a build artifact, a tool's -o) is fine.")
+         "(a test report, a build artifact, a tool's -o) is fine. To change a file: use the Write/Edit tool; for long "
+         "output use run_in_background or pipe to tail.")
 GIT_VALUE = ("-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env")  # git's own options that take a value
 DEVICE = r"/dev/(?:null|stderr|stdout|tty|fd/\d+)"  # not files
 QUOTED_DEV = re.compile(rf"""(['"]){DEVICE}\1""")
@@ -124,8 +125,8 @@ def redirects(cmd, depth=0):
         return False
     text, bodies = extract(no_arith(prep(cmd)))
     bare = re.sub(r"\d*>&(?:\d+|-)", " ", unquoted(QUOTED_DEV.sub("/dev/null", text)))
-    for m in re.finditer(r"(?<![<>=-])>>?(&?)\|?\s*(\S*)", bare):
-        target = m.group(2).rstrip(";&|)")
+    for m in re.finditer(r"(?<![<>=-])>>?(&?)\|?\s*([^\s;&|)]*)", bare):  # the target ends at a pipe, `;`, `&` or `)`, which may start the next redirect
+        target = m.group(2)
         if m.group(1) and re.fullmatch(r"\d+|-", target):  # `>& 2`: an fd dup
             continue
         if not not_file(target) and target[:1] not in ("(", ">"):  # `>(cmd)` is a process substitution

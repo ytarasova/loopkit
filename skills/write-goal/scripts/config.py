@@ -7,7 +7,7 @@ import re
 import subprocess
 import sys
 
-KIT = "0.14.39"  # this kit's version; new-goal.py writes it into each master plan, and check-goal holds the goal to it
+KIT = "0.14.43"  # this kit's version; new-goal.py writes it into each master plan, and check-goal holds the goal to it
 
 
 def session_name(s: str) -> bool:
@@ -37,6 +37,7 @@ DEFAULTS = {
     "ban_em_dash": True,
     "lessons": ".claude/loopkit/lessons.md",  # the repo's lessons file; a row only on a run's branch is caught like a kit file
     "test_commands": [],  # regexes on a command line: repo test runners added to check-pr.py's own, e.g. ["make test-db"]
+    "push_state": True,  # progress.py tells the run to push its state branch after a stamp; false: commit only, state stays local
     "not_code": ["\\.md$"],  # regexes on changed paths that never stale assurance; narrow it where Markdown runs (prompts, agents)
     "risk_r2": [],  # fnmatch globs on changed paths: R0 or R1 touching one is refused, check-pr.py
     "risk_r2_diff": [],  # regexes on every line of a changed hunk (git diff -W): R0 or R1 matching one is refused
@@ -78,6 +79,8 @@ def load() -> dict:
         bad.append("assurance must be a list of check names")
     if not isinstance(cfg["surfaces"], dict) or set(cfg["surfaces"]) - {"ui", "service", "cli"}:
         bad.append('surfaces must be {"ui"|"service"|"cli": [regex, ...]}')
+    if not isinstance(cfg["push_state"], bool):
+        bad.append("push_state must be true or false")
     if not isinstance(cfg["not_code"], list):
         bad.append("not_code must be a list of regexes")
     for key in ("risk_r2", "risk_r2_diff", "test_commands"):
@@ -105,6 +108,23 @@ def load() -> dict:
               and all(isinstance(tr.get(k, ""), str) for k in ("week_label", "handoff", "maintenance_track", "maintenance_parent")))
         if not ok:
             bad.append('tracker must be {"parents": {"<kind>": "<issue id>"}, "week_label": "<label>", "handoff": "<how a tracker write is made>", "maintenance_track": "<track>", "maintenance_parent": "<parent issue>"}')
+    pb = cfg.get("pr_body", {})  # optional: another PR-body shape, named in check-pr.py's PR_BODY
+    kinds = {"verification": str, "review": str, "own_review": str, "signal_bold": bool, "docs_line": bool, "notes_h3": bool,
+             "ui_optout": bool, "quiet": list, "review_lines": dict}
+
+    def rx(x) -> bool:  # a non-empty regex
+        try:
+            return isinstance(x, str) and bool(x.strip()) and bool(re.compile(x))
+        except re.error:
+            return False
+    ok = isinstance(pb, dict) and not set(pb) - set(kinds) and all(isinstance(v, kinds[k]) for k, v in pb.items())
+    if ok:  # headings and regexes, when given, are non-empty; a heading is one line
+        ok = all(pb[k].strip() and "\n" not in pb[k] for k in ("verification", "review") if k in pb) and rx(pb.get("own_review", "x")) \
+            and all(rx(x) for x in pb.get("quiet", [])) \
+            and all(isinstance(k, str) and k.strip() and rx(v) for k, v in pb.get("review_lines", {}).items()) and pb.get("review_lines", {"x": 1}) != {}
+    if not ok:
+        bad.append('pr_body must be {"verification": "<heading>", "review": "<heading>", "review_lines": {"<what>": "<regex>"}, '
+                   '"own_review": "<regex>", "quiet": ["<regex>"], "signal_bold"|"docs_line"|"notes_h3"|"ui_optout": true|false}')
     if not isinstance(cfg["goal_rules"], dict):
         bad.append('goal_rules must be {"text": "rule"}')
     try:
