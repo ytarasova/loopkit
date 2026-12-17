@@ -20,9 +20,12 @@ A value that could not be read is printed as unknown beside the number, with the
                    is or contains that sha (anyone can comment on a public PR, so no other comment counts; with no such
                    workflow none does; the `live:` and `run:` lines count at the start of a line, outside quotes and
                    fences; a PR whose comments are cut off has none counted and is named), or a release tag covers its
-                   merge commit: the branch's commits are listed newest first, a tag on one covers every merge at or
-                   below it, a tag off the branch is settled by one compare of its merge base, within the budget. A PR is
-                   live at the earliest covering tag; one a skipped tag might have made live earlier is "live unknown".
+                   merge commit: the branch's first-parent chain since the first merge is read once (paged), a tag on it
+                   covers every merge at or below it, a tag off it (a side-branch commit) is settled by one compare of
+                   its merge base, within the budget. A PR is live at the earliest covering tag; one a skipped tag might
+                   have made live earlier, or whose merge commit is off the chain, is "live unknown". A tag's time is its
+                   GitHub release's publishedAt, else an annotated tag's tagger date, else its commit's date (the median
+                   line then says how many PRs rest on a commit date).
   ask to live      the median over live PRs. Ask time is the PR body's `Ask: <YYYY-MM-DDTHH:MMZ>` stamp, else the first
                    commit's time when there is no Ask line. Live time is the first trusted `live:` comment's time, else
                    the tag's. A malformed stamp, or an ask later than live, leaves the PR out ("ask unreadable"). PRs not
@@ -62,9 +65,12 @@ TAGS = """query($owner: String!, $name: String!, $expr: String!, $after: String)
   refs(refPrefix: "refs/tags/", first: 100, after: $after, orderBy: {field: TAG_COMMIT_DATE, direction: DESC}) {
     pageInfo { hasNextPage endCursor }
     nodes { name target { oid ... on Commit { committedDate } ... on Tag { tagger { date } target { oid ... on Commit { committedDate } } } } } } } }"""
+RELEASES = """query($owner: String!, $name: String!, $after: String) { repository(owner: $owner, name: $name) {
+  releases(first: 100, after: $after, orderBy: {field: CREATED_AT, direction: DESC}) { pageInfo { hasNextPage endCursor }
+    nodes { tagName createdAt publishedAt } } } }"""
 COMMITS = """query($owner: String!, $name: String!, $branch: String!, $since: GitTimestamp!, $endCursor: String) {
-  repository(owner: $owner, name: $name) { object(expression: $branch) { ... on Commit {
-    history(first: 100, since: $since, after: $endCursor) { pageInfo { hasNextPage endCursor } nodes { oid } } } } } }"""
+  repository(owner: $owner, name: $name) { object(expression: $branch) { oid ... on Commit {
+    history(first: 100, since: $since, after: $endCursor) { pageInfo { hasNextPage endCursor } nodes { oid parents(first: 1) { nodes { oid } } } } } } } }"""
 
 
 def fail(msg: str) -> None:
@@ -192,73 +198,100 @@ def live_line(body: str, sha: str) -> bool:
     return bool(sha) and bool(re.search(rf"^live: *{sha}\s*$", plain(body), re.M))
 
 
-def tag_list(page, since: datetime.datetime) -> tuple[list, str]:
-    """([(tag time, name, commit oid)] newest first, the quarantine text or ""). `page(after)` answers (nodes, next cursor or
-    None, quarantine blob or None); pages are read until a tag's commit is older than `since`."""
-    tags, after, text = [], None, None
+def pages_until(page, since: datetime.datetime, date_of) -> tuple[list, object]:
+    """Read `page(after)` -> (nodes, next cursor or None, extra) until a node dated before `since` (`date_of(node)`) or the end."""
+    out, after, first = [], None, None
     while True:
-        nodes, nxt, blob = page(after)
-        text = text if text is not None else (blob or {}).get("text") or ""
-        for t in nodes:
-            g = t["target"]
-            commit = g["target"] if "target" in g else g  # an annotated tag points at its commit
-            when = (g.get("tagger") or {}).get("date") or commit.get("committedDate")
-            if when and commit.get("oid") and ts(commit["committedDate"]) >= since:  # an older commit holds no merge of the day
-                tags.append((ts(when), t["name"], commit["oid"]))
-        last = nodes and (nodes[-1]["target"].get("target") or nodes[-1]["target"]).get("committedDate")
+        nodes, nxt, extra = page(after)
+        first = extra if first is None else first
+        out += nodes
+        last = nodes and date_of(nodes[-1])
         if not nxt or (last and ts(last) < since):
-            return tags, text
+            return out, first
         after = nxt
 
 
-def settle(commits: list, prs: list, tags: list, merge_base, budget: int) -> tuple[dict, set]:
-    """({merge sha: time of the earliest tag covering it}, numbers of PRs left unsettled). `commits` are the default branch's
-    shas newest first: a tag whose commit is in the list covers every merge at or below it. A tag off the list costs one
-    `merge_base(tag name)` call (the branch commit it grew from, which it then covers up to), for the `budget` earliest such
-    tags; a PR some unread tag could still make live earlier is unsettled, never given a later tag's time."""
+def tag_list(nodes: list, releases: dict, since: datetime.datetime) -> list:
+    """[(time, name, commit oid, dated)] from tag nodes. The time is the GitHub release's publishedAt (`releases`: tag name ->
+    publishedAt), else an annotated tag's tagger date, else the commit's date, and then `dated` is False. A tag with no
+    target, or one that is not a commit, is skipped, as is a tag whose commit is older than `since` (it holds no merge of the day)."""
+    tags = []
+    for t in nodes:
+        g = t.get("target")
+        commit = g and (g["target"] if "target" in g else g)  # an annotated tag points at its commit
+        if not commit or not commit.get("oid") or not commit.get("committedDate") or ts(commit["committedDate"]) < since:
+            continue
+        when = releases.get(t["name"]) or (g.get("tagger") or {}).get("date")
+        tags.append((ts(when or commit["committedDate"]), t["name"], commit["oid"], bool(when)))
+    return tags
+
+
+def first_parent_chain(head: str, parent: dict) -> list:
+    """The shas from `head` down its first parents, newest first, as far as `parent` (sha -> first parent) goes."""
+    chain = []
+    while head in parent and head not in chain:
+        chain.append(head)
+        head = parent[head]
+    return chain
+
+
+def settle(commits: list, prs: list, tags: list, merge_base, budget: int) -> tuple[dict, set, set]:
+    """({merge sha: time of the earliest tag covering it}, numbers of PRs left unsettled, shas timed by a commit date).
+    `commits` is the default branch's first-parent chain, newest first (a list ordered by date is not ancestry): a tag
+    whose commit is on it covers every merge at or below it. A tag off the chain (a side-branch commit) costs one
+    `merge_base(tag name)` call (the chain commit it grew from, which it then covers up to), for the `budget` earliest
+    such tags; a PR some unread tag could still make live earlier is unsettled, never given a later tag's time, and so is
+    a PR whose merge commit is not on the chain."""
     pos = {oid: i for i, oid in enumerate(commits)}
-    cover = [(pos[oid], when) for when, _, oid in tags if oid in pos]
-    off = sorted((when, name) for when, name, oid in tags if oid not in pos)
-    for when, name in off[:budget]:
-        base = pos.get(merge_base(name))
-        if base is not None:
-            cover.append((base, when))
-    live, unsure = {}, set()
+    cover = [(when, pos[oid], dated) for when, _, oid, dated in tags if oid in pos]
+    off = sorted((when, name, dated) for when, name, oid, dated in tags if oid not in pos)
+    for when, name, dated in off[:budget]:
+        base = merge_base(name)
+        if base in pos:
+            cover.append((when, pos[base], dated))
+    live, unsure, by_commit = {}, set(), set()
     for p in prs:
         i = pos.get(p["sha"])
-        times = [when for at, when in cover if i is not None and at <= i]
-        early = min(times) if times else None
-        if i is None or any(when >= ts(p["sha_time"]) and (early is None or when < early) for when, _ in off[budget:]):
+        got = min((c for c in cover if i is not None and c[1] <= i), default=None)  # the earliest time among the tags covering it
+        if i is None or any(when >= ts(p["sha_time"]) and (not got or when < got[0]) for when, _, _ in off[budget:]):
             unsure.add(p["number"])
-        elif early:
-            live[p["sha"]] = early
-    return live, unsure
+        elif got:
+            live[p["sha"]] = got[0]
+            if not got[2]:
+                by_commit.add(p["sha"])
+    return live, unsure, by_commit
 
 
-def fetch_tags(repo: str, branch: str, prs: list, budget: int) -> tuple[str, dict, set]:
-    """(the quarantine text or "", {merge sha: tag time}, numbers of PRs left unsettled): the branch's commits since the first
-    merge once (paged), the tag list (paged), and `settle`."""
+def fetch_tags(repo: str, branch: str, prs: list, budget: int) -> tuple[str, tuple]:
+    """(the quarantine text or "", `count`'s tags: ({merge sha: tag time}, numbers of PRs left unsettled, shas timed by a
+    commit date)): the first-parent chain of the branch since the first merge (paged), the tags and the releases (each
+    paged), and `settle`."""
     owner, name = repo.split("/")
     since = min(ts(p["sha_time"]) for p in prs if p["sha"]) if any(p["sha"] for p in prs) else None
     if since is None:
-        return "", {}, set()
+        return "", ({}, set(), set())
     base = {"owner": owner, "name": name}
 
-    def page(after):
-        data = graphql(TAGS, {**base, "expr": f"{branch}:.claude/loopkit/quarantine.txt", **({"after": after} if after else {})})[0]["repository"]
-        refs = data["refs"]
-        return refs["nodes"], refs["pageInfo"]["endCursor"] if refs["pageInfo"]["hasNextPage"] else None, data["q"]
+    def paged(query, field, **more):
+        def page(after):
+            data = graphql(query, {**base, **more, **({"after": after} if after else {})})[0]["repository"]
+            return data[field]["nodes"], data[field]["pageInfo"]["endCursor"] if data[field]["pageInfo"]["hasNextPage"] else None, data
+        return page
 
-    tags, text = tag_list(page, since)
+    commit_date = lambda n: (n["target"].get("target") or n["target"]).get("committedDate") if n.get("target") else None
+    nodes, first = pages_until(paged(TAGS, "refs", expr=f"{branch}:.claude/loopkit/quarantine.txt"), since, commit_date)
+    text = (first["q"] or {}).get("text") or ""
+    rel, _ = pages_until(paged(RELEASES, "releases"), since, lambda n: n["createdAt"])
+    tags = tag_list(nodes, {r["tagName"]: r["publishedAt"] for r in rel if r["publishedAt"]}, since)
     pages = graphql(COMMITS, {**base, "branch": branch, "since": f"{since:%Y-%m-%dT%H:%M:%SZ}"}, paginate=True)
-    commits = [n["oid"] for pg in pages for n in pg["repository"]["object"]["history"]["nodes"]]
+    parent = {n["oid"]: (n["parents"]["nodes"] or [{"oid": ""}])[0]["oid"] for pg in pages for n in pg["repository"]["object"]["history"]["nodes"]}
+    commits = first_parent_chain(pages[0]["repository"]["object"]["oid"], parent)
 
     def merge_base(tag: str) -> str:
         out = gh("api", f"repos/{repo}/compare/{quote(branch, safe='')}...{quote(tag, safe='')}", "--jq", ".merge_base_commit.sha", missing_ok=True)
         return (out or "").strip()
 
-    live, unsure = settle(commits, prs, tags, merge_base, budget)
-    return text, live, unsure
+    return text, settle(commits, prs, tags, merge_base, budget)
 
 
 def fetch_runs(repo: str, branch: str, day: datetime.date, prs: list) -> tuple[dict, dict] | None:
@@ -323,9 +356,9 @@ def count(prs: list, tags: tuple, quarantine_text: str | None, day: datetime.dat
     """Pure counting over fetched data: `day` is read in the machine's local zone. `tags` is ({merge sha: tag time}, PR
     numbers whose tags could not all be read). `post` is fetch_runs' answer, None when there is no post-merge workflow
     (no `live:` comment counts then, and failed signals are unknown)."""
-    tag_live, tag_unsure = tags
+    tag_live, tag_unsure, by_commit = tags
     runs, jobs = post or ({}, {})
-    out = {"left_out": [], "merged": [], "live": [], "unknown": [], "asks": [], "src": {"ask": 0, "commit": 0}, "bad": [],
+    out = {"left_out": [], "merged": [], "live": [], "unknown": [], "asks": [], "src": {"ask": 0, "commit": 0}, "bad": [], "by_commit": [],
            "reverts": [], "failed": [], "read": [], "cut": [], "post": post is not None}
     for p in (p for p in prs if local_day(p["merged"]) == day):
         if not p["lines"] or p["bump"]:
@@ -346,6 +379,8 @@ def count(prs: list, tags: tuple, quarantine_text: str | None, day: datetime.dat
             else:
                 out["asks"].append(live_at - ask)
                 out["src"][src] += 1
+                if not good and p["sha"] in by_commit:
+                    out["by_commit"].append(n)  # its live time is a commit's date: the tag has none of its own
         elif n in tag_unsure:
             out["unknown"].append(n)
         if p["title"].startswith('Revert "') or re.search(r"Reverts #\d+|This reverts commit", p["body"]):
@@ -374,6 +409,8 @@ def table(repo: str, day: datetime.date, c: dict) -> str:
         wait = len(c["merged"]) - len(c["live"]) - len(c["unknown"])
         med = (f"{span(statistics.median(c['asks']))} over {len(c['asks'])} PRs ({c['src']['ask']} from an Ask line, "
                f"{c['src']['commit']} from the first commit; {wait} not yet live, left out)")
+    if c["by_commit"]:
+        med += f"; {len(c['by_commit'])} timed by the commit, the tag has no date"
     if c["bad"]:
         med += f"; ask unreadable: {names(c['bad'])}"
     if not c["post"]:
@@ -402,9 +439,9 @@ def main() -> None:
     a = ap.parse_args()
     repo = a.repo or json.loads(gh("repo", "view", "--json", "nameWithOwner"))["nameWithOwner"]
     branch, prs = fetch_prs(repo, a.day)
-    text, live, unsure = fetch_tags(repo, branch, [p for p in prs if not p["bump"] and p["lines"]], a.off_branch_tags)
+    text, tags = fetch_tags(repo, branch, [p for p in prs if not p["bump"] and p["lines"]], a.off_branch_tags)
     post = fetch_runs(repo, branch, a.day, prs)
-    print(table(repo, a.day, count(prs, (live, unsure), text if text else None, a.day, repo, post)))
+    print(table(repo, a.day, count(prs, tags, text if text else None, a.day, repo, post)))
     print(f"gh calls: {CALLS}", file=sys.stderr)
 
 

@@ -18,7 +18,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 GATE = os.path.join(HERE, "..", "hooks", "page_gate.py")
 STUB = os.path.join(HERE, "fixtures", "stub-check-page.py")
 HOME = tempfile.mkdtemp()
-GITENV = {**{k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "LOOPKIT_", "CLAUDE_PLUGIN_ROOT", "STUB_"))},
+GITENV = {**{k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "LOOPKIT_", "TMUX", "ADE_", "CLAUDE_PLUGIN_ROOT", "STUB_"))},
           "HOME": HOME, "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1"}
 LEVEL = {"LOOPKIT_LEVEL": "L3", "LOOPKIT_SESSION": "x"}
 STALE = 'page "g" is out of date: as of 2026-12-16 10:00, the progress file at 2026-12-16 11:00; rebuild it with page.py g.'
@@ -149,7 +149,28 @@ class Gate(unittest.TestCase):
         r = self.refused(MERGED)
         self.assertTrue(r.startswith("loopkit: the goal's page is stale or broken, so this report is not recorded yet:\n"))
         self.assertIn(STALE, r)
-        self.assertTrue(r.endswith("rebuild it with page.py g (local only; pages stay local), then report again."))
+        self.assertTrue(r.endswith(', then report again. Do not publish: pages stay local.'))
+        self.assertIn("rebuild it locally with ", r)
+        for word in ("artifact", "republish"):
+            self.assertNotIn(word, r)
+
+    def test_a_repo_pinned_to_an_older_kit_is_allowed(self):  # no page.py, and no page file or no check-page.py at all
+        cmd = "python3 progress.py g report finish 5 x"
+        self.allowed(cmd, {"STUB_OUT": 'page "g" has no HTML at docs/pages/g.html'})
+        shutil.rmtree(os.path.join(self.repo, ".claude"))
+        self.assertIn("no check-page.py", self.allowed(cmd))
+
+    def test_the_rebuild_line_names_the_plugins_page_py_when_the_repo_has_none(self):
+        tail = ', then report again. Do not publish: pages stay local.'
+        self.assertTrue(self.refused(MERGED).endswith(
+            'rebuild it locally with python3 "$CLAUDE_PLUGIN_ROOT/skills/write-goal/scripts/page.py" g' + tail))
+        for where in ("skills/write-goal/scripts", ".claude/skills/write-goal/scripts"):
+            d = os.path.join(self.repo, where)
+            os.makedirs(d, exist_ok=True)
+            with open(os.path.join(d, "page.py"), "w", encoding="utf-8") as f:
+                f.write("# stub\n")
+            self.assertTrue(self.refused(MERGED).endswith("rebuild it locally with page.py g" + tail), where)
+            os.remove(os.path.join(d, "page.py"))
 
     def test_each_gated_kind_and_at_most_ten_lines(self):
         for kind in ("finish", "merged", "live", "signal"):
