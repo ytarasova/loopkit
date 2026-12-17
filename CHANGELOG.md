@@ -1,5 +1,39 @@
 # Changelog
 
+## 0.14.6
+
+Pieces of at most 4 hours, shipped as they finish. A goal finishes on its own kit's rules, so every check below holds goals
+whose master plan says `Kit: 0.14.6` or later; a goal on `Kit: 0.14.5` or older prints exactly what it printed before. The
+owner, 2026-12-16: "for loopkit - I need each task to be shippable in pieces with a MAXIMUM! size of 4h! if we cannot deliver
+something in 4h it is too big!", "always keep shipping!", "ideal size is 1h or less!", "the item should not take more than
+1-2d to build total", "anything larger will need to be split into smaller deliverable pieces", "similar to epic (days to
+weeks) -> task (days) -> subtask (hours)", "for linear it is top level item -> subitem -> checklist".
+
+| Change | Where |
+| --- | --- |
+| Three levels: epic (a master plan, no cap) -> task (one `## Plan N:`, at most 16h) -> subtask (one step, 1h or less ideally, 4h at most). 16h is two 8-hour days: the kit defined no day before, so this release does. In the tracker: epic = top-level issue, task = sub-issue, subtasks = its checklist. | SKILL.md (Size), `analysis-synthesis` |
+| Each plan step carries `Estimate: 1h` (`1.5h`, `2h 30m`, `90m`); none fails, over 4h fails, over 1h warns. | `check-goal.py`, `master.md` |
+| A plan whose steps' estimates total over 16h fails; the master plan as a whole has no cap. | `check-goal.py` |
+| A step whose evidence passes `check-pr.py` but is not ticked is finished: `check-goal.py` prints `next: ship Plan N step M ...` first (`progress.py` reprints it); two finished and unshipped fail, and so does the last one left. | `check-goal.py`, `progress.py` |
+| The kit repo's own lessons file, with this lesson. | `.claude/loopkit/lessons.md` |
+| Main back to green: the "names the kit's user" test skips commit authors that are not people (one lowercase word, `[bot]`); `.gitleaksignore` for the fake test token in commit `8462bb1`. | `test_goal_kit.py`, `.gitleaksignore` |
+
+From 0.14.6, main and release/0.14 point at the same commit at each release: the release PR merges to main, then release/0.14 is fast-forwarded to that merge commit.
+
+### Upgrading from 0.14.5
+
+**1. Copy these files:** `skills/write-goal/scripts/` `check-goal.py`, `check-pr.py`, `config.py`, `progress.py`, `test_goal_kit.py`;
+`skills/write-goal/templates/master.md`; `skills/write-goal/SKILL.md`; `skills/analysis-synthesis/SKILL.md`;
+`.claude-plugin/plugin.json` (only loopkit itself). A repo that keeps its own adapted copies merges these changes into them.
+
+**2. The estimate format:** `Estimate: <time>` on each plan step, next to `Model:` and `Lands:`: `45m`, `1h`, `1.5h`, `2h 30m` or
+`90m`. Only the first `Estimate:` on a step counts. 16h a plan is two 8-hour days.
+
+**3. A goal moves onto these rules by saying `Kit: 0.14.6`** in its master plan. Until then it keeps its 0.14.5 rules.
+
+**4. Check after copying:** `python3 skills/write-goal/scripts/test_goal_kit.py` ends "goal kit ok"; `check-goal.py <slug>` on a
+goal still on `Kit: 0.14.5` gives the verdict it gave before.
+
 ## 0.14.5
 
 The owner's feedback on how work lands (PTL-192 "loopkit 0.14.5: the delivery ladder"). A goal finishes on its own kit's
