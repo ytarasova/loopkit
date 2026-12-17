@@ -264,6 +264,17 @@ python `open()` whose mode is not a literal string. Any error inside the hook al
 a `.pyc`: it sets `sys.dont_write_bytecode` before it imports the reader. Tests:
 `python3 -m unittest tests/test_shell_guard.py tests/test_level.py`.
 
+### Linear guard
+
+`hooks/linear_guard.py`, with `hooks/level.py`. In an L1, L2 or L3 session, in the main thread and in subagents alike, a
+Linear write goes to the L0 first, so the hook refuses it and says how to send it (`ade send chief-of-staff "linear: ..."`). A
+tool whose name holds `linear` (case ignored) passes only when it is a read: the first word of the part after the last `__`
+(camelCase and non-alphanumerics split) is `get`, `list`, `search`, `whoami` or `extract`.
+Every other Linear tool is refused (`save_issue`, `share_issue`, `merge_diff`, `mark_notification`, ...), so a new write
+verb cannot slip through, and a verb in the server's name does not matter. L0, and a session with no level, are untouched.
+The hook runs on tools matching `mcp__.*[Ll][Ii][Nn][Ee][Aa][Rr].*`; it does not see Linear writes made through Bash
+(`curl`, a CLI) or another connector. Any error inside it allows the call (one line on stderr). Tests: `python3 -m unittest tests/test_linear_guard.py`.
+
 ### Repo skills win
 
 `hooks/skill_guard.py`. A repo on the kit may carry its own `.claude/skills/<name>/SKILL.md`. In that
