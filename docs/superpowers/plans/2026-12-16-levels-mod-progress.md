@@ -218,3 +218,7 @@ loopkit work item (`levels-mod`, session kit-levels-mod, parent loopkit-orchestr
   (b52e979, sonnet): test:mod 63 pass; types from this build confirm `turn.complete.durationMs: number`, `prompt.submit`
   resolving at queue time and `clock.every` returning `{ cancel }`; a scratch tsc over those types is clean for this
   step's files; check: heavy tests timed out under load at 5 s, 0 fail at 120 s. Confirmation review dispatched.
+- 2026-12-17 01:30 UTC: #53 review CLEAN at b52e979 (log trim rerun by hand at the new 2500 cap; host API quotes
+  checked). Main moved (#58, 0.15.5 at 3531f40), so #53 conflicts: rebase dispatched (sonnet) with a follow-ups section
+  in 2.1.md (status line's level, F6; reload clock and captured `$` checked in step 6). The slot-count builder rebases
+  and adds the 0.15.6 bump; #49's builder rebases onto #58's level table.
