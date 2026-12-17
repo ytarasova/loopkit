@@ -6,7 +6,7 @@ The `Lands:` check reads a step numbered `1a.`. It read steps with its own patte
 
 | Change | Where |
 | --- | --- |
-| From the kit named by `LANDS_1A`, the landing check reads a plan's steps through `plan_steps()`: a `1a.` step (or a `- ` step) with no `Lands:` line fails like a plain one. | `check-goal.py`, `check-pr.py`, `test_goal_kit.py` |
+| From the kit named by `LANDS_1A`, the landing check and the model check read a plan's steps through `plan_steps()`: a `1a.` step (or a `- ` step) with no `Lands:` line or no model fails like a plain one. The steps still end at the first line starting with `**`, so a trailing bold paragraph is not part of the last step. | `check-goal.py`, `check-pr.py`, `test_goal_kit.py` |
 
 ### Upgrading from 0.14.23
 
