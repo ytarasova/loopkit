@@ -8,9 +8,19 @@ The page gate now fails closed: at L2 and L3 a gated report (`progress.py <slug>
 | --- | --- |
 | A check-page.py timeout, an exit other than 0 or 1, and exit 1 with an empty stdout (a crash) are refused with the deny JSON naming the exit code (and the last stderr line) or the timeout, and "Fix check-page.py or the page, then report again". The gate's own internal error is refused at L2 and L3 when the command text holds both `progress.py` and `report` (any other command, L0, L1, no level, and an unreadable level stay open). "No page yet" prints `page_gate: no page yet for <slug>; allowing` on stderr. Still open: no slug, no check-page.py (a repo without the kit), and exit 1 with "has no HTML at" (no page yet). | `hooks/page_gate.py`, `README.md`, `tests/test_page_gate.py`, `tests/fixtures/stub-check-page.py` |
 
-### Upgrading
+### Upgrading from 0.14.56
 
 Nothing to change. A broken check-page.py now blocks `report finish|merged|live|signal` until it is fixed instead of letting the report through.
+
+## 0.14.56
+
+`bin/heavy` can cap one check's run time, and logs every job. With no `cap=` set and no `HEAVY_MAX_HOLD`, nothing changes except the log line.
+
+| Change | Where |
+| --- | --- |
+| Time caps, none by default: `cap=<seconds>` on a `[repo <path>]` header of `<HEAVY_LOCK>.checks` (the repo's default) or at the end of a command line (that command's), found by the current folder and a word-prefix match; `HEAVY_MAX_HOLD=<seconds>` overrides for one run, `0` means none. Past the cap, the check's own process group gets TERM, then KILL after `HEAVY_KILL_GRACE` (10 s); heavy frees the slot, exits 124 and prints `heavy: <who> stopped after <elapsed>s (cap <cap>s from <env\|line\|section>): <command>; slot freed`. | `bin/heavy`, `README.md`, `tests/test_heavy.py` |
+| One log line per job in `<HEAVY_LOCK>.log`: who, start (UTC ISO), elapsed s, exit code, 1-minute load, `cap-kill` or empty, command, tab-separated. `heavy status` ends with `last cap hit: ...` after a cap kill. The log is never rotated, is created with mode 600, and a failed write prints nothing. A cap kill frees the slot only after the whole group is gone (KILL after the grace, even when the leader left on TERM); the timer signals only while its heavy is alive (same pid and start time), so a SIGKILLed heavy leaves its check uncapped and nothing can hit a stranger's process: never kill heavy with -9. | `bin/heavy`, `README.md`, `tests/test_heavy.py` |
+| The heavy guard ignores a trailing `cap=<n>` on a header or a list line, so a capped line still matches its command. | `hooks/heavy_guard.py`, `tests/test_heavy_guard.py` |
 
 ## 0.14.55
 
@@ -226,7 +236,7 @@ The owner's ask: the level guards work in the sessions already running, not only
 
 Run `claude plugin marketplace update loopkit && claude plugin update loopkit@loopkit`, then `/reload-plugins`. Nothing to
 configure. After the reload, running L2 and L3 sessions get all five guards: code-edit, page gate, Linear, dispatch and shell.
-
+>
 ## 0.14.40
 
 The kit's own scan speed tests measure CPU time, not wall time, so they no longer fail on a busy machine.
