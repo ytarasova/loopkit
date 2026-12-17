@@ -11,7 +11,11 @@ Reads the hook JSON on stdin. Refuses (exit 0 + a deny JSON on stdout) when
       `perl -i`, a `>` or `>>` redirection into a file, `tee FILE`, `python -c` or `node -e` code that writes a file, and
       a heredoc fed to python or node whose body does. `/dev/null`, `/dev/stderr`, `/dev/stdout`, `/dev/tty`,
       `/dev/fd/N`, fd dups (`2>&1`) and arithmetic (`(( a > b ))`) are not files.
-A heredoc fed to bash, sh or zsh is read as commands: both refusals apply to its body. A command wrapped in `heavy <who>`
+  (d) at L2 and L3 the command changes a goal master plan (`*-master.md`): cp, mv, rm, chmod, chown, ln, install, rsync or
+      truncate on one (cp, install and rsync only with the master as destination, or a folder destination that would receive
+      one); `git checkout [rev] -- path` or `git restore path` where the path is a master or a folder holding one; and
+      `git switch` or `git checkout <branch>` when the repo is on a `state/*` branch (a goal's state worktree).
+A heredoc fed to bash, sh or zsh is read as commands: the refusals apply to its body. A command wrapped in `heavy <who>`
 or `loopkit heavy <who>` is read as the command it wraps.
 Anything else, and any internal error, is allowed (exit 0, one line on stderr). Never writes a file (no .pyc either). The
 command is read with heavy_guard's reader (imported): quotes, comments and heredoc bodies are data; `$( )`, backticks,
@@ -22,9 +26,12 @@ import sys
 
 sys.dont_write_bytecode = True  # before the imports below: a hook writes no file, not even a .pyc
 
+import fnmatch  # noqa: E402
+import glob  # noqa: E402
 import json  # noqa: E402
 import os  # noqa: E402
 import re  # noqa: E402
+import subprocess  # noqa: E402
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from heavy_guard import (MAX_DEPTH, SHELL_WORD, SHELLS, base, c_string, close, extract, heredocs, last_command,  # noqa: E402
@@ -51,6 +58,14 @@ WRITE = ("loopkit: files change through the Read, Edit and Write tools, never th
          "one off ask\"). `cmd > file` is a shell write: use the program's own output flag. A program's own output file "
          "(a test report, a build artifact, a tool's -o) is fine. To change a file: use the Write/Edit tool; for long "
          "output use run_in_background or pipe to tail.")
+MASTER = ("loopkit: that changes a goal master plan (or its state worktree) by shell; the master is edited only by its goal "
+          "session through Edit, and never its Level line")
+FILE_TAIL = " (cp, mv, rm, chmod, ln and the like on a *-master.md file; reading one is fine)"
+GIT_TAIL = " (a git checkout or restore of a path that is, or holds, a *-master.md file)"
+STATE_TAIL = " (this repo is on a state/ branch: switching it away loses the goal's live plan)"
+MASTER_CMDS = {"cp", "mv", "rm", "chmod", "chown", "ln", "install", "rsync", "truncate"}
+COPIES = {"cp", "install", "rsync"}  # only a master as the destination counts
+STATE_CHECK = True  # the replay sets it False: no git call per historical command
 GIT_VALUE = ("-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env")  # git's own options that take a value
 DEVICE = r"/dev/(?:null|stderr|stdout|tty|fd/\d+)"  # not files
 QUOTED_DEV = re.compile(rf"""(['"]){DEVICE}\1""")
@@ -198,16 +213,123 @@ def kills(found):
     return KILL if any(base(w[0]) in ("pkill", "killall") for w, _ in found) else None
 
 
+def is_master(p):
+    return fnmatch.fnmatchcase(base(p.rstrip("/")), "*-master.md")
+
+
+def absolute(cwd, p):
+    return os.path.normpath(os.path.join(cwd, os.path.expanduser(p)))
+
+
+def masterish(p, cwd):
+    """Whether the word p is a master plan file, or a glob that matches one."""
+    if is_master(p):
+        return True
+    return re.search(r"[*?\[]", p) is not None and any(is_master(m) for m in glob.glob(absolute(cwd, p))[:200])
+
+
+def names(folder):
+    try:
+        return os.listdir(folder)[:5000]
+    except OSError:
+        return []
+
+
+def covers(p, cwd):
+    """Whether the git path p is a master, or a folder holding one: 1 level deep in the folder, plus the plans folder
+    (docs/plans) when it is inside the folder. ponytail: the configured plans_dir is not read, add when a repo moves it."""
+    if masterish(p, cwd):
+        return True
+    d = absolute(cwd, p)
+    if not os.path.isdir(d):
+        return False
+    inside = [x for x in (os.path.join(d, "docs/plans"), os.path.join(cwd, "docs/plans")) if x.startswith(d.rstrip("/") + "/")]
+    return any(is_master(n) for x in [d] + inside for n in names(x))
+
+
+def positionals(args, value=()):
+    """(the words that are not options, the value of -t / --target-directory); an option in value takes the next word."""
+    pos, tdir, i, opts = [], None, 0, True
+    while i < len(args):
+        a = args[i]
+        if opts and a == "--":
+            opts = False
+        elif opts and a in ("-t", "--target-directory") and i + 1 < len(args):
+            tdir, i = args[i + 1], i + 1
+        elif opts and a.startswith("--target-directory="):
+            tdir = a.split("=", 1)[1]
+        elif opts and a in value:
+            i += 1
+        elif not (opts and a.startswith("-") and len(a) > 1):
+            pos.append(a)
+        i += 1
+    return pos, tdir
+
+
+def file_master(b, args, cwd):
+    """Whether `b args` (cp, mv, rm, ...) changes a master: any argument for most; for cp, install and rsync only the
+    destination, or a folder destination that would receive a master."""
+    pos, tdir = positionals(args)
+    if b in COPIES:
+        dest, srcs = (tdir, pos) if tdir else (pos[-1], pos[:-1]) if pos else (None, [])
+        return dest is not None and (masterish(dest, cwd) or os.path.isdir(absolute(cwd, dest)) and any(masterish(s, cwd) for s in srcs))
+    return any(masterish(a, cwd) for a in pos + ([tdir] if tdir else []))
+
+
+def git_master(w, cwd):
+    """(a tail when `git checkout|restore` takes a path that covers a master, the folder when it is `git switch` or
+    `git checkout <branch>`: a refusal only when that repo is on a state/ branch)."""
+    i = 1
+    while i < len(w) and w[i].startswith("-"):
+        if w[i] == "-C" and i + 1 < len(w):
+            cwd = absolute(cwd, w[i + 1])
+        i += 2 if w[i] in GIT_VALUE else 1
+    sub, args = (w[i], w[i + 1:]) if i < len(w) else ("", [])
+    if sub == "checkout" and "--" in args:
+        paths = args[args.index("--") + 1:]
+    elif sub == "restore":
+        paths = positionals(args, ("-s", "--source", "--pathspec-from-file"))[0]
+    else:
+        return None, (cwd if sub == "switch" or sub == "checkout" and args else None)
+    return (GIT_TAIL if any(covers(p, cwd) for p in paths) else None), None
+
+
+def master(found):
+    """(a tail, a folder): the tail when a command found changes a master plan file by shell, the folder of a branch
+    switch (rule 3, decided in judge: it needs a git call)."""
+    tail, switch = None, None
+    for w, cwd in found:
+        b = base(w[0])
+        if b in MASTER_CMDS and file_master(b, w[1:], cwd):
+            tail = tail or FILE_TAIL
+        elif b == "git":
+            t, s = git_master(w, cwd)
+            tail, switch = tail or t, switch or s
+    return tail, switch
+
+
+def on_state(folder):
+    """Whether the repo at folder is on a state/* branch; fail open (False, one line on stderr) on any error."""
+    if not STATE_CHECK:
+        return False
+    try:
+        p = subprocess.run(["git", "-C", folder, "symbolic-ref", "--short", "-q", "HEAD"], capture_output=True, text=True, timeout=2)
+        return p.returncode == 0 and p.stdout.strip().startswith("state/")
+    except (OSError, subprocess.SubprocessError) as e:
+        print(f"shell_guard: branch of {folder}: {type(e).__name__}; allowing", file=sys.stderr)
+        return False
+
+
 def scan(cmd, cwd, depth=0):
-    """(force, write, kill, opaque): whether cmd force-pushes, writes a file through the shell, kills by pattern, and
-    the kinds of what cannot be read (see heavy_guard.nested; "deep" past MAX_DEPTH). A heredoc fed to python or node is
-    scanned with that language's write patterns, one fed to a shell as commands."""
+    """(force, write, kill, opaque, master): whether cmd force-pushes, writes a file through the shell, kills by pattern,
+    the kinds of what cannot be read (see heavy_guard.nested; "deep" past MAX_DEPTH), and master() of its commands. A
+    heredoc fed to python or node is scanned with that language's write patterns, one fed to a shell as commands."""
     opaque = []
     if depth > MAX_DEPTH:
-        return False, False, False, ["deep"]
-    found = list(walk(cmd, cwd, True, opaque))  # one pass for the three rules
+        return False, False, False, ["deep"], (None, None)
+    found = list(walk(cmd, cwd, True, opaque))  # one pass for the rules
     force = any(force_push(w) for w, _ in found) or remote_force(found, cwd)
-    write, kill = writes(cmd, cwd, found), kills(found)
+    write, kill, mast = writes(cmd, cwd, found), kills(found), master(found)
     for before, body in heredocs(cmd):
         if not INTERPRETER.search(before):
             continue
@@ -217,23 +339,28 @@ def scan(cmd, cwd, depth=0):
         elif kind == "node":
             write = write or bool(NODE_WRITES.search(body))
         elif kind == "shell":
-            f, wr, k, o = scan(body, cwd, depth + 1)  # its force, kill and unreadable parts were read by walk above
+            f, wr, k, o, _ = scan(body, cwd, depth + 1)  # its force, kill, master and unreadable parts were read by walk above
             force, write, kill, opaque = force or f, write or wr, kill or k, opaque + o
-    return force, write, kill, opaque
+    return force, write, kill, opaque, mast
 
 
 def judge(cmd, cwd):
     """The refusal reason for cmd, or None. The level is read last, and only when there is something a level decides."""
-    force, write, kill, opaque = scan(cmd, cwd)
+    force, write, kill, opaque, (tail, switch) = scan(cmd, cwd)
     if force:
         return FORCE
     if kill:
         return kill
-    if not (write or opaque):
+    if not (write or opaque or tail or switch):
         return None
     lv = level(cwd)
     if write and lv:
         return WRITE
+    if lv and lv["level"] in ("L2", "L3"):
+        if tail:
+            return MASTER + tail
+        if switch and on_state(switch):
+            return MASTER + STATE_TAIL
     if opaque and lv and lv["level"] in ("L2", "L3"):
         return PLAIN["deep" if "deep" in opaque else opaque[0]]
     return None

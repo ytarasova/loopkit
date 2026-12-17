@@ -651,5 +651,104 @@ class Guard(unittest.TestCase):
         self.assertIn('python3 "${CLAUDE_PLUGIN_ROOT}/hooks/heavy_guard.py"', cmds)
 
 
+MASTER = ("loopkit: that changes a goal master plan (or its state worktree) by shell; the master is edited only by its goal "
+          "session through Edit, and never its Level line")
+LEVELS = {lv: {"LOOPKIT_LEVEL": lv, "LOOPKIT_SESSION": "x"} for lv in ("L0", "L1", "L2", "L3")}
+
+
+class MasterGuard(unittest.TestCase):
+    """The master-plan rules, in synthetic repos: a plans folder with a master, and a repo on a state/ branch."""
+    run_hook, refused, allowed = Guard.run_hook, Guard.refused, Guard.allowed
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.repo = os.path.realpath(cls.tmp.name)
+        cls.state = os.path.join(cls.repo, "state-wt")
+        for d, branch in ((cls.repo, "main"), (cls.state, "state/goal-x")):
+            os.makedirs(d, exist_ok=True)
+            subprocess.run(["git", "init", "-q", "-b", branch, d], check=True, capture_output=True, env=GITENV)
+        for rel in ("docs/plans/2026-01-01-x-master.md", "docs/plans/notes.txt", "docs/other.md", "README.md", "src/a.py"):
+            p = os.path.join(cls.repo, rel)
+            os.makedirs(os.path.dirname(p), exist_ok=True)
+            with open(p, "w", encoding="utf-8") as f:
+                f.write("Level: L3. Parent: p.\n")
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def no(self, c, lv="L3", cwd=None):
+        self.assertTrue(self.refused(c, LEVELS[lv], extra={"cwd": cwd or self.repo}).startswith(MASTER), c)
+
+    def ok(self, c, lv="L3", cwd=None):
+        self.allowed(c, LEVELS[lv], extra={"cwd": cwd or self.repo})
+
+    def test_files_refused(self):
+        for c in ("rm docs/plans/2026-01-01-x-master.md", "rm -rf -- /x/y-master.md", "mv docs/plans/a-master.md /tmp/z",
+                  "mv /tmp/z docs/plans/a-master.md", "chmod 444 docs/plans/a-master.md", "chown me a-master.md",
+                  "ln -s /tmp/z docs/plans/a-master.md", "truncate -s 0 a-master.md", "cp /tmp/z docs/plans/a-master.md",
+                  "install -m 644 /tmp/z docs/plans/a-master.md", "rsync -a /tmp/z docs/plans/a-master.md",
+                  "cp -t docs/plans /tmp/z-master.md", "rm docs/plans/*-master.md", "bash -c 'rm a-master.md'",
+                  "eval 'mv a-master.md b'", "cd docs && rm plans/*-master.md"):
+            self.no(c)
+
+    def test_cp_only_the_destination_counts(self):
+        for c in ("cp docs/plans/2026-01-01-x-master.md /tmp/y-copy", "cat docs/plans/2026-01-01-x-master.md",
+                  "rsync a-master.md /tmp/y-copy", "install a-master.md /tmp/y-copy", "cp README.md docs/other.md",
+                  "mv README.md src/b.md", "rm docs/plans/*.txt", "chmod 644 README.md", "ls -l a-master.md", "grep x a-master.md"):
+            self.ok(c)
+        self.no("cp docs/plans/2026-01-01-x-master.md docs")  # a folder that would receive a master
+        self.no("cp README.md docs/plans/a-master.md")
+        self.ok("cp README.md docs")  # a folder, but no master goes in
+        self.no("mv docs/plans/2026-01-01-x-master.md docs")  # a master as the source of mv counts
+
+    def test_git_paths(self):
+        for c in ("git checkout HEAD -- docs/plans/2026-01-01-x-master.md", "git checkout -- a-master.md", "git restore a-master.md",
+                  "git restore --source HEAD~1 --staged --worktree a-master.md", "git restore --source=abc a-master.md",
+                  "git checkout main -- docs", "git restore docs/plans", "git restore docs/plans/*", "git restore .",
+                  "git restore docs", "git -C docs/plans restore .", "git checkout -- .", "git restore docs/plans/*-master.md"):
+            self.no(c)
+        for c in ("git restore README.md", "git restore src", "git checkout -- README.md", "git checkout HEAD -- src/a.py",
+                  "git restore --staged README.md", "git restore --source HEAD~1 src/a.py", "git restore docs/other.md",
+                  "git restore docs/plans/notes.txt", "git status", "git diff docs/plans", "git show HEAD:docs/plans/a-master.md"):
+            self.ok(c)
+
+    def test_cwd_is_followed(self):
+        self.no("cd docs && git restore plans")
+        self.no("cd docs/plans && git restore .")
+        self.no("cd docs && cp /tmp/z-master.md plans")
+        self.no("git restore plans", cwd=os.path.join(self.repo, "docs"))
+        self.no("git -C docs restore plans")
+        self.ok("cd src && git restore .")
+        self.ok("git restore plans")  # no ./plans from the repo top
+        self.ok("cd docs && git restore other.md")
+
+    def test_state_branch(self):
+        for c in ("git switch main", "git checkout main", "git checkout -b y", "git checkout -B y main", "git switch -c y",
+                  "cd /tmp && git -C {} switch main", "git -C {} checkout main"):
+            self.assertTrue(self.refused(c.format(self.state), LEVELS["L3"], extra={"cwd": self.state}).startswith(MASTER), c)
+        for c in ("git checkout -- README.md", "git status", "git branch", "git log -1", "git checkout", "git restore README.md"):
+            self.ok(c, cwd=self.state)
+        for c in ("git checkout main", "git switch -c y", "git checkout -b y"):  # a repo that is not a state worktree
+            self.ok(c)
+        self.ok("git switch main", cwd="/nonexistent/dir/for/the/test")  # git fails: fail open
+
+    def test_levels(self):
+        cmds = ("rm a-master.md", "git restore docs/plans", "git switch main")
+        for lv in ("L2", "L3"):
+            self.no(cmds[0], lv)
+            self.no(cmds[1], lv)
+            self.refused(cmds[2], LEVELS[lv], extra={"cwd": self.state})
+        for lv in ("L0", "L1"):
+            for c in cmds:
+                self.ok(c, lv, cwd=self.state)
+        for c in cmds:  # no level at all
+            self.allowed(c, extra={"cwd": self.state})
+
+    def test_no_state_check_when_nothing_to_judge(self):
+        self.ok("git status", cwd=self.state)
+
+
 if __name__ == "__main__":
     unittest.main()
