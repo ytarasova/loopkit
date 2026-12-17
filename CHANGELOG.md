@@ -10,6 +10,16 @@ A release script: the version is picked at merge time, so parallel PRs stop renu
 | Tests build a scratch repo with a bare origin and fake `gh` through the script's one runner function; CI runs them. | `tests/test_release.py`, `.github/workflows/ci.yml` |
 | A "Releasing" section tells PRs to write `## Unreleased` and mark new gate constants. | `README.md` |
 
+## 0.14.43
+
+| Change | Where |
+| --- | --- |
+| A `push_state` setting in `.claude/loopkit.json` (bool, default true; a non-bool is refused). After a stamp, `progress.py` now prints `then commit and push your state branch; rebuild the page locally with page.py <slug>`, or with `false` `then commit (state stays local); rebuild the page locally with page.py <slug>`; the artifact URL is no longer printed. `check-goal.py` no longer tells a run to publish or republish the tracking page: it is built locally with `page.py`. loopkit's own repo sets `push_state` to false. | `skills/write-goal/scripts/config.py`, `skills/write-goal/scripts/progress.py`, `skills/write-goal/scripts/check-goal.py`, `skills/adopt/SKILL.md`, `.claude/loopkit.json` |
+
+### Upgrading from 0.14.42
+
+Nothing to change. A repo whose state branch should stay local sets `push_state` to `false` in `.claude/loopkit.json`.
+
 ## 0.14.42
 
 A `pr_body` setting: a repo whose CI gates read another PR-body shape describes it once, and `check-pr.py` and `check-goal.py` then check bodies in that shape. Repos that do not set it see no change.

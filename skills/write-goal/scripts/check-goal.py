@@ -18,8 +18,7 @@ Fails (exit 1) on what would break or mislead the run; warns on what a person sh
               "Proves UC<n>." line (a use case no step proves is a hole)
   master      "## Models" with "Orchestrator: Opus 5.5" or "Fable 5.2" (and the goal naming the same model), and
               "Model: haiku|sonnet|opus" on every numbered step of every plan (write-goal's models.md)
-  progress    a "Tracking: https://... ETA: YYYY-MM-DD HH:MM <zone>" line above the first section: the tracking page the goal publishes at its
-              first push and republishes at every push of this file
+  progress    a "Tracking: https://... ETA: YYYY-MM-DD HH:MM <zone>" line above the first section: the tracking page, built locally with page.py
   progress    a "**Now (YYYY-MM-DD HH:MM UTC):**" line no older than the last Log entry; no stamp (Now, Log,
               Approved by, the view, and on the reports kit a Reports line) more than 5 minutes ahead of the clock (progress.py writes them);
               "Waiting on", "In flight" and "What is left"; each In flight item ends with its time left,
@@ -479,11 +478,11 @@ def check(goal: str, master: str, prog: str, cfg: dict, evidence: str = "") -> t
             fails.append(f"the Tracking line is under ## {under}: move it above the first section")
         elif not tracking:
             fails.append('progress file has no tracking page: a "Tracking: https://... ETA: YYYY-MM-DD HH:MM <zone>" line above '
-                         "its first section, the page the goal publishes at its first push and republishes at every push "
+                         "its first section, the tracking page, built locally with page.py "
                          "(write-goal, The tracking page)")
         elif not eta:
             fails.append('the Tracking line has no ETA: end it "ETA: YYYY-MM-DD HH:MM <zone>", the run\'s finish from measured '
-                         "durations in the owner's local time and zone (date +%Z), restated at every republish")
+                         "durations in the owner's local time and zone (date +%Z), restated whenever it changes")
         # UTC is never the owner's zone (a cloud session's clock is UTC); GMT is, from a machine on GMT (London in winter).
         elif is_utc(eta.group(2)):
             fails.append(f"the ETA is in UTC ({eta.group(1)} {eta.group(2)}): the owner reads it in their local time, "
