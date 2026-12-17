@@ -14,6 +14,9 @@ The owner's ask: a session never force-pushes, and a level session never changes
   allowed. When both hit, the force-push reason is given. Any internal error allows the command. A command wrapped in
   `heavy <who>` or `loopkit heavy <who>` is read as the command it wraps. A heredoc fed to python or node is scanned with
   that language's write patterns; one fed to bash, sh or zsh is read as commands. The hook writes no `.pyc`.
+- Pattern kills, in every session and subagent: `pkill`, `killall` (through wrappers, `bash -c`, `heavy`, a full path) and
+  `kill` fed by `$(pgrep ...)` or `` `pidof ...` `` are refused with "kill your own pids only (kill <pid>); a pattern kill
+  can stop other sessions' work". `kill 123`, `kill -TERM 123`, `kill $!`, `kill %1` and quoted text pass.
 - `hooks/heavy_guard.py`: the shared reader's `strip` and `walk` take `into_heavy` (default off, so the heavy guard reads
   exactly what it did); the shell guard passes it on.
 - `hooks/level.py`: the level from `LOOPKIT_LEVEL` with `LOOPKIT_SESSION` (and `LOOPKIT_PARENT`), and, only when

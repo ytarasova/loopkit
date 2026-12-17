@@ -194,7 +194,7 @@ A subagent's call is refused like any other. Any error inside the hook allows th
 
 ### Shell guard
 
-`hooks/shell_guard.py`, with `hooks/level.py`. Before every Bash command it applies two rules, and says why it refused.
+`hooks/shell_guard.py`, with `hooks/level.py`. Before every Bash command it applies three rules (force-push, pattern kills, and shell writes in a level session), and says why it refused.
 It reads the command with the heavy guard's reader (`hooks/heavy_guard.py`, imported), so quoted text, a comment and a
 heredoc body are data, and `$( )`, backticks, `bash -c`, `env`/`nice`/`timeout` wrappers, `cd X &&`, `git -C dir`,
 `git -c k=v` and the full path of `git` are read through.
@@ -214,6 +214,13 @@ the level makes (`rev-parse --show-toplevel`, `symbolic-ref`) have a 10 s timeou
 option (`--mir`), or a refspec starting with `+` (`+HEAD:x`, `origin +main`). The reason: `never force-push without Yana: push a new branch instead, or ask`. Allowed:
 `git push`, `git push -u origin new-branch`, `git push origin v1.2.3`, `git push --tags`,
 `git push origin HEAD:refs/heads/x`, `--dry-run`, and `git push origin :old` (a delete, not a force).
+
+**Pattern kills, in every session and subagent (no level needed).** Refused: `pkill` and `killall` in any form (through
+`env`, `nice`, `timeout`, `bash -c`, `heavy <who>`, a full path, a `$( )`, a heredoc fed to a shell), and `kill` whose
+arguments hold a `$( )` or backtick of `pgrep` or `pidof` (`kill $(pgrep -f x)`, ``kill -9 `pidof y` ``). The reason:
+`kill your own pids only (kill <pid>); a pattern kill can stop other sessions' work`. Allowed: `kill 123`,
+`kill -TERM 123`, `kill -0 123`, `kill $!`, `kill $pid`, `kill %1`, `kill $(cat pidfile)`, a bare `pgrep`, and the words
+in quotes (`echo "pkill x"`). Not caught: `xargs kill`, `pgrep x | xargs kill`, `sudo pkill`, `kill $(ps ... | awk ...)`.
 
 **Shell writes, in a level session only (L0 to L3).** Refused: `sed -i` and `sed --in-place`, `perl -i`, a `>` or `>>`
 redirection into a file (`cat > f <<EOF` too), `tee` with a file, and `python -c`, `python3 -c` or `node -e` code that

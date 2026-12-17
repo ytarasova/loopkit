@@ -2,6 +2,8 @@
 """loopkit shell guard: a PreToolUse hook (Bash) with two refusals.
 
 Reads the hook JSON on stdin. Refuses (exit 0 + a deny JSON on stdout) when
+  (c) the command is a pattern kill, in every session: `pkill`, `killall`, or `kill` fed by a `$( )` or backtick holding
+      `pgrep` or `pidof`. `kill <pid>`, `kill -TERM 123`, `kill $!`, `kill %1` pass.
   (a) a `git push` carries --force, -f (also in `-fu`), --force-with-lease[=..], --force-if-includes, --mirror (any
       abbreviation of a long option) or a `+refspec`. In every session and subagent: it needs no level.
       `git push origin :old` (a delete) and `--dry-run` pass.
@@ -25,10 +27,11 @@ import os  # noqa: E402
 import re  # noqa: E402
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from heavy_guard import HEREDOC, SHELLS, base, close, entries, extract, loose, prep, strip, unquoted, walk  # noqa: E402
+from heavy_guard import HEREDOC, SHELLS, base, close, entries, extract, loose, prep, quiet, strip, unquoted, walk  # noqa: E402
 from level import level  # noqa: E402
 
 FORCE = "never force-push without Yana: push a new branch instead, or ask"
+KILL = "kill your own pids only (kill <pid>); a pattern kill can stop other sessions' work"
 WRITE = ("loopkit: files change through the Read, Edit and Write tools, never the shell (the owner: \"this is SOP! not a "
          "one off ask\"). `cmd > file` is a shell write: use the program's own output flag. A program's own output file "
          "(a test report, a build artifact, a tool's -o) is fine.")
@@ -187,10 +190,21 @@ def stdin_program(before):
     return None
 
 
+def kills(cmd, cwd):
+    """Whether cmd is a pattern kill: `pkill`, `killall`, or `kill` fed by a `$( )` or backtick holding `pgrep` or `pidof`."""
+    text, bodies = extract(prep(cmd))
+    fed = any(base(w[0]) in ("pgrep", "pidof") for b in bodies for w, _ in quiet(b, cwd, True))
+    for w, _ in walk(cmd, cwd, True):
+        b = base(w[0])
+        if b in ("pkill", "killall") or (b == "kill" and fed and "X" in w[1:]):  # extract masks a `$( )` as X
+            return True
+    return any(kills(s, cwd) for s in shell_strings(text)) or any(kills(b, cwd) for b in bodies)
+
+
 def scan(cmd, cwd):
-    """(force, write): whether cmd force-pushes, and whether it writes a file through the shell. A heredoc fed to
-    python or node is scanned with that language's write patterns, one fed to a shell as commands."""
-    force, write = any(force_push(w) for w, _ in walk(cmd, cwd, True)), writes(cmd, cwd)
+    """(force, write, kill): whether cmd force-pushes, writes a file through the shell, or kills by pattern. A heredoc
+    fed to python or node is scanned with that language's write patterns, one fed to a shell as commands."""
+    force, write, kill = any(force_push(w) for w, _ in walk(cmd, cwd, True)), writes(cmd, cwd), kills(cmd, cwd)
     for before, body in heredocs(cmd):
         kind = stdin_program(before)
         if kind == "python":
@@ -198,16 +212,18 @@ def scan(cmd, cwd):
         elif kind == "node":
             write = write or bool(NODE_WRITES.search(body))
         elif kind == "shell":
-            f, wr = scan(body, cwd)
-            force, write = force or f, write or wr
-    return force, write
+            f, wr, k = scan(body, cwd)
+            force, write, kill = force or f, write or wr, kill or k
+    return force, write, kill
 
 
 def judge(cmd, cwd):
     """The refusal reason for cmd, or None."""
-    force, write = scan(cmd, cwd)
+    force, write, kill = scan(cmd, cwd)
     if force:
         return FORCE
+    if kill:
+        return KILL
     if write and level(cwd):
         return WRITE
     return None

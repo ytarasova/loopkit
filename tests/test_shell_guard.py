@@ -21,6 +21,7 @@ FORCE = "never force-push without Yana: push a new branch instead, or ask"
 WRITE = ("loopkit: files change through the Read, Edit and Write tools, never the shell (the owner: \"this is SOP! not a "
          "one off ask\"). `cmd > file` is a shell write: use the program's own output flag. A program's own output file "
          "(a test report, a build artifact, a tool's -o) is fine.")
+KILL = "kill your own pids only (kill <pid>); a pattern kill can stop other sessions' work"
 LEVEL = {"LOOPKIT_LEVEL": "L3", "LOOPKIT_SESSION": "x"}
 
 
@@ -147,6 +148,28 @@ class Guard(unittest.TestCase):
                   "node -e \"fs.readFileSync('f')\"", "cat f | grep x", "[ 2 -gt 1 ] && echo ok", "echo a=>b",
                   "cat <<EOF\nx > f\nEOF", "diff <(ls) <(ls)", "echo x > >(cat)", "grep -r 'a > b' .", "echo x |& cat",
                   "cmd 2>&1 | head", "cmd >&-", "echo done"):
+            self.allowed(c, LEVEL)
+
+    def test_pkill_and_killall_refused_in_every_session(self):
+        for c in ("pkill x", "pkill -f test_goal_kit.py", "pkill -9 -f x", "killall node", "killall -9 node",
+                  "/usr/bin/pkill x", "env A=1 pkill x", "nice pkill x", "timeout 5 killall x", "bash -c 'pkill x'",
+                  "heavy w pkill x", "loopkit heavy w killall x", "echo a && pkill x", "echo $(pkill x)", "x=$(killall y)",
+                  "cd /tmp; pkill x", "ls | pkill x", "bash <<EOF\npkill x\nEOF", "FOO=1 killall x &"):
+            for env in (None, LEVEL):
+                self.assertEqual(self.refused(c, env), KILL, c)
+        self.assertEqual(self.refused("git push -f && pkill x"), FORCE)  # the force-push reason comes first
+
+    def test_kill_fed_by_pgrep_or_pidof_refused(self):
+        for c in ("kill $(pgrep -f x)", "kill `pidof y`", "kill -9 $(pgrep x)", "kill -TERM $(pidof y)",
+                  "bash -c 'kill $(pgrep x)'", "heavy w kill $(pgrep x)", "/bin/kill $(pgrep x)", "echo a; kill -9 `pgrep x`"):
+            self.assertEqual(self.refused(c), KILL, c)
+
+    def test_kill_by_pid_and_quoted_text_allowed(self):
+        for c in ("kill 123", "kill -TERM 123", "kill -9 123 456", "kill $!", "kill $pid", "kill %1", "kill -0 123",
+                  "kill $(cat pidfile)", "echo $(pgrep x)", "pgrep -f x", "pidof y", "echo \"pkill x\"", "echo 'killall x'",
+                  "git commit -m 'never pkill -f x'", "ps aux | grep pkill", "# pkill x", "cat <<EOF\npkill x\nEOF",
+                  "echo pkill", "git log --grep=killall", "kill 123 && echo $(pgrep x) > /dev/null"):
+            self.allowed(c)
             self.allowed(c, LEVEL)
 
     def test_mirror_push_refused_like_force(self):

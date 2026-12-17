@@ -59,3 +59,13 @@ git commit -F - <<'EOF' / msg / EOF                       -> allowed
 echo $(( 3 > 2 ))                                         -> allowed
 echo x > f                                                -> deny (write)
 ```
+
+## A pattern kill is refused with no level, a kill by pid is not
+
+```
+pkill -f test_goal_kit.py          -> deny (kill your own pids only (kill <pid>); a pattern kill can stop other sessions' work)
+bash -c 'killall node'             -> deny (same reason)
+kill -9 $(pgrep x)                 -> deny (same reason)
+kill 123, kill -TERM 123, kill %1  -> allowed
+echo "pkill x"                     -> allowed
+```
