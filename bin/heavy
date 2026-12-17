@@ -246,6 +246,9 @@ startiso=$(date -u +%Y-%m-%dT%H:%M:%SZ); loadavg=$(load); t0=$SECONDS
 hs=$(start_of $$)   # heavy's start time: tells it from an unrelated process that reuses its pid
 rm -f "$capmark"    # a stale marker of a dead heavy with this pid must not read as a cap kill
 set -m; "$@" <&0 & bg=$! grp=$!
+# Heavy alone ignores SIGPIPE (the check, already forked, keeps the default): bash's own job report for a signal-killed check
+# goes to stderr, and with the reader gone that write would kill heavy before its cleanup.
+trap '' PIPE
 # The timer is its own group (set -m), so one kill of that group ends it and its sleep, never leaving an orphan. It counts from
 # here, the start of the check, and tells the main script by the marker file that it fired. It signals only while this very
 # heavy is alive (pid and start time, before the TERM and again before the KILL): once heavy is gone the group id may be
