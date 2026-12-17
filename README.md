@@ -179,5 +179,10 @@ switches it off for every session started from that shell. Tests: `python3 -m un
 From this repo, `python3 skills/write-goal/scripts/test_goal_kit.py` checks the
 scripts and `python3 tests/test_heavy.py` the heavy-check lock; CI runs both on Python 3.10 and 3.14 on every PR and push to main, and gitleaks over each PR's commits and each push to main.
 
+This repo is public, so a privacy gate (`.github/workflows/privacy.yml`) fails any PR whose diff adds a line
+with a home-directory path, an internal repo or company name, a tracker issue id or a personal handle (the
+patterns are in `.github/privacy/patterns.txt`; only added lines count, and the repo's own name is allowed).
+Check a branch locally with `python3 .github/privacy/check.py origin/main HEAD`.
+
 The intent skill credits Matt Pocock's `grilling` and Switch Dimension's
 `molten-validate`, both MIT.
