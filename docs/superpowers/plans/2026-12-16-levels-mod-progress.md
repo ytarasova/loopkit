@@ -1,6 +1,21 @@
 # The levels mod: progress
 
-Tracking: https://claude.ai/artifact/XAPzKMCpw8AADsVFppehTN (slug f442054d-db91-4b0b-977b-328a072c5d31) ETA: 2026-12-17 01:30 EST (v0.14.7 tagged; ready 2026-12-16 23:00 EST, then waits for v0.14.6, ETA 01:00 EST)
+Tracking: https://claude.ai/artifact/XAPzKMCpw8AADsVFppehTN (frozen, pages stay frozen) ETA: heavy release 2026-12-17 01:00 EST; 0.14 mod pieces done 05:30 EST
+
+## Plan on the 0.14 line (2026-12-17 03:30 UTC)
+
+1. Heavy lock in the kit (#59, retargeted to main): finish the review fixes on 7df1741 (verified: 25 tests OK,
+   shellcheck clean), mutation, live runs, check-pr body, one fresh review, merge, tag, release.
+   Estimate: 1.5h (sonnet build 45m, review 20m, ship 25m). ETA 01:00 EST.
+2. The mod in the 0.14 plugin, as classic Claude Code hooks (Python, the kit's language), ported from kit/levels-hooks
+   (887eb42) where the logic needs no 0.15 core. One PR and one release each:
+   - P1 hooks scaffold, a session's level read, shell-write refusal. Estimate: 1h. ETA 02:15 EST.
+   - P2 Linear guard (L0 exempt). Estimate: 1h. ETA 03:15 EST.
+   - P3 no code edits in an L2/L3 main thread, no opus build dispatch. Estimate: 1h. ETA 03:15 EST (parallel to P2).
+   - P4 heavy guard: shell-word reader, scoped `<HEAVY_LOCK>.checks`, script and `loopkit heavy` both allowed.
+     Estimate: 2h. ETA 05:30 EST.
+   - P5 stale-page gate. Estimate: 1h. ETA 04:15 EST.
+   - P6 duplicate-skill guard (`repoSkillsWin`). Estimate: 1h. ETA 04:15 EST (parallel to P5).
 
 Where the run is. The master plan holds the facts, this file holds the state. Updated at every state change, then
 committed and pushed, and the tracking page republished from it.
@@ -32,6 +47,14 @@ loopkit work item (`levels-mod`, session kit-levels-mod, parent loopkit-orchestr
   way.
 - This session writes no code: builds on sonnet (haiku when mechanical), opus orchestrates, designs and reviews.
 - Linear writes go to chief-of-staff first (sub-issues only, maintenance under PTL-23, Reliability track, week label).
+- No usage freeze (the owner, 22:40 ET: "there is no usage freeze - keep going").
+- Version numbers: whichever piece is ready to merge first takes the next 0.14 number; nothing waits to keep an order.
+  The bump (plugin.json, config.py KIT, CHANGELOG heading) is the last edit before merge, rebased on current main; the
+  PR is retitled then. Each release: tag, GitHub release, fast-forward release/0.14 to main, signal, and tell
+  kit-agent-levels the version and commit (loopkit-orchestrator, 2026-12-17).
+- Every plan step carries an `Estimate:` line of at most 4h, ideally 1h (the owner's 0.14.6 rule).
+- The `admin-approved` label: an L2 or L3 may put it on its own goal's PR once evidence is complete (review clean,
+  checks green, body precheck ok), never with `queue` after it; loopkit itself needs no label (auto-ship, one review).
 
 ## Waiting on the owner
 
