@@ -218,8 +218,17 @@ heredoc body are data, and `$( )`, backticks, `bash -c`, `env`/`nice`/`timeout` 
 `git -c k=v` and the full path of `git` are read through.
 
 **The level.** Env first: `LOOPKIT_LEVEL` is `L0` to `L3`, `LOOPKIT_SESSION` the tmux session name, `LOOPKIT_PARENT` the
-parent session (empty or unset: none; L0 has none). A level with no session, or an invalid level, is no level. Only when
-`LOOPKIT_LEVEL` is unset, the goal's master plan says: `<plans_dir>/<date>-<slug>-master.md` (`plans_dir` from
+parent session (empty or unset: none; L0 has none). A level with no session, or an invalid level, is no level. Env is
+set only when ade starts a session, so a session already running has none. Only when `LOOPKIT_LEVEL` is unset and `TMUX`
+is set, ade's level file says: the hook asks `tmux -S <socket> display-message -p -t $TMUX_PANE '#{socket_path}|#{session_name}'`
+(the socket must be `TMUX`'s own; without `TMUX_PANE`, no level from this source: `#S` answers for the latest client; a trailing `~term` is stripped; the name must fit loopkit's
+session pattern: letters, digits, space and `- ' . _`, at most 64 characters, not `.` or `..`), then reads
+`ade-levels/<session>` for its `LOOPKIT_LEVEL=` (L0 to L3) and `LOOPKIT_PARENT=` lines (the first of each; other lines
+are ignored). The directory is `$ADE_STATE/ade-levels` when `ADE_STATE` is set, else
+`~/.local/state/ade-levels/<session>` (where ade writes), and only when that file is missing,
+`$XDG_STATE_HOME/ade-levels/<session>` (when set). A tmux error or timeout (the
+same 10 s as git), no file or a damaged one is no level from this source, and the plan is read next. Only when neither env
+nor ade's file gives a level, the goal's master plan says: `<plans_dir>/<date>-<slug>-master.md` (`plans_dir` from
 `.claude/loopkit.json`, default `docs/plans`), whose header, before its first `## `, holds `Level: L3. Parent: <session>.`
 (L0's `Parent: none (L0 reports to the owner).` means no parent). The slug is the branch's last segment on a
 `state/<slug>` branch, else `LOOPKIT_SESSION`. No single master plan for the slug, or no header line: no level. The
@@ -242,7 +251,8 @@ a bare `pgrep`, and the words in quotes (`echo "pkill x"`). Not caught: `kill` t
 **Shell writes, in a level session only (L0 to L3).** Refused: `sed -i` and `sed --in-place`, `perl -i`, a `>` or `>>`
 redirection into a file (`cat > f <<EOF` too), `tee` with a file, and `python -c`, `python3 -c` or `node -e` code that
 writes a file (`open(..., 'w'|'a'|'x')`, `write_text(`, `write_bytes(`, `writeFile`, `appendFile`, `createWriteStream`;
-`python3 -Bc` too). Files change through the Read, Edit and Write tools. Allowed: `/dev/null`, `/dev/stderr`,
+`python3 -Bc` too). Files change through the Read, Edit and Write tools; the refusal says so and ends "use the Write/Edit tool; for long
+output use run_in_background or pipe to tail". Allowed: `/dev/null`, `/dev/stderr`,
 `/dev/stdout`, `/dev/tty`, `/dev/fd/N` and fd dups (`2>&1`); arithmetic (`(( n > 0 ))`, `$(( 3 > 2 ))`); `tee /dev/null`;
 a heredoc that feeds a program (`git commit -F - <<'EOF'`); text in quotes or in a heredoc body (`--body "a > b"`); and
 a program's own output file (`pytest --junitxml=r.xml`, a tool's `-o`). With no level, a shell write is allowed. When
