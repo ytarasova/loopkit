@@ -18,6 +18,44 @@ The owner's ask: a goal's report reaches its parent with one native message, wit
 Run `claude plugin marketplace update loopkit && claude plugin update loopkit@loopkit`, then `/reload-plugins`. Nothing to
 configure; an ade without `addr` still works (the pane id is used).
 
+## 0.14.44
+
+A flake quarantine: a flaky test is listed the day it is found, with an owner, an issue and a last day, and skipped in the open until then.
+
+| Change | Where |
+| --- | --- |
+| `quarantine.py` (new): `add`, `check`, `list`. The `until` day defaults to 7 days after the added day. `check` fails on an expired or malformed line. | `skills/write-goal/scripts/quarantine.py` |
+| The kit's suite reads `.claude/loopkit/quarantine.txt` first, skips a listed test with a `quarantined:` line, fails on an expired or malformed entry, and prints a notice for a name that is none of its tests. | `skills/write-goal/scripts/test_goal_kit.py` |
+| The same-day rule: a flaky test is quarantined the day it is found. | `skills/write-goal/SKILL.md` |
+
+### Upgrading from 0.14.43
+
+Nothing to change. A repo with no quarantine file sees no difference. A repo with its own copy of the kit copies `quarantine.py` and `test_goal_kit.py`.
+
+## 0.14.43
+
+| Change | Where |
+| --- | --- |
+| A `push_state` setting in `.claude/loopkit.json` (bool, default true; a non-bool is refused). After a stamp, `progress.py` now prints `then commit and push your state branch; rebuild the page locally with page.py <slug>`, or with `false` `then commit (state stays local); rebuild the page locally with page.py <slug>`; the artifact URL is no longer printed. `check-goal.py` no longer tells a run to publish or republish the tracking page: it is built locally with `page.py`. loopkit's own repo sets `push_state` to false. | `skills/write-goal/scripts/config.py`, `skills/write-goal/scripts/progress.py`, `skills/write-goal/scripts/check-goal.py`, `skills/adopt/SKILL.md`, `.claude/loopkit.json` |
+
+### Upgrading from 0.14.42
+
+Nothing to change. A repo whose state branch should stay local sets `push_state` to `false` in `.claude/loopkit.json`.
+
+## 0.14.42
+
+A `pr_body` setting: a repo whose CI gates read another PR-body shape describes it once, and `check-pr.py` and `check-goal.py` then check bodies in that shape. Repos that do not set it see no change.
+
+| Change | Where |
+| --- | --- |
+| `pr_body` in `.claude/loopkit.json`, every key optional: `verification` (the heading holding Assurance and the use cases), `review` (the review section's heading), `review_lines` (the lines that section must have), `own_review` (the line naming the reviewing model), `quiet` (spellings of a no-change release note), and the booleans `signal_bold`, `docs_line`, `notes_h3` and `ui_optout`. The defaults are the kit's own shape; `config.py` refuses a malformed value. | `skills/write-goal/scripts/config.py`, `skills/write-goal/scripts/check-pr.py` |
+| `check-goal.py` passes the setting to every place it checks a PR body. | `skills/write-goal/scripts/check-goal.py` |
+| The adopt skill's settings table documents the key. | `skills/adopt/SKILL.md` |
+
+### Upgrading from 0.14.41
+
+Nothing to change. A repo with its own copy of the kit whose CI reads another PR-body shape sets `pr_body` instead of editing the checks, and copies `config.py`, `check-pr.py` and `check-goal.py`.
+
 ## 0.14.41
 
 The owner's ask: the level guards work in the sessions already running, not only in ones ade starts from now on.
