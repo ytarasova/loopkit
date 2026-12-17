@@ -17,16 +17,23 @@ jobs:
   privacy:
     runs-on: ubuntu-latest
     steps:
+      # The checker and its patterns come from the base branch, so a PR cannot loosen the gate that judges it.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
-          ref: ${{ github.event.pull_request.head.sha }}  # the branch itself, not GitHub's merge commit
+          ref: ${{ github.event.pull_request.base.sha }}
           fetch-depth: 0  # base...head needs the merge base
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: "3.12"
-      # The shas come through env, never expanded into the shell.
-      - run: python3 .github/privacy/check.py "$BASE" "$HEAD"
-        env:
+      # Values come through env, never expanded into the shell. The PR's own copy of the checker is never run here.
+      - env:
+          N: ${{ github.event.pull_request.number }}
           BASE: ${{ github.event.pull_request.base.sha }}
-          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ ! -f .github/privacy/check.py ]; then
+            echo "privacy gate: the base branch has no checker yet; skipped (bootstrap)"
+            exit 0
+          fi
+          git fetch --no-tags origin "refs/pull/$N/head"
+          python3 .github/privacy/check.py "$BASE" "$(git rev-parse FETCH_HEAD)"

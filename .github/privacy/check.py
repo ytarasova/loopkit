@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Privacy gate: fail when a diff ADDS a line matching a pattern in patterns.txt (this repo is public).
+"""Privacy gate: fail when a diff ADDS a line (or a file path) matching a pattern in patterns.txt (this repo is public).
 
     python3 .github/privacy/check.py <base> <head>   # diffs `git diff --unified=0 <base>...<head>`
     python3 .github/privacy/check.py -               # reads a unified diff on stdin
@@ -12,10 +12,10 @@ import sys
 from pathlib import Path
 
 PATTERNS = Path(__file__).resolve().parent / "patterns.txt"
-OWN_REPO = "ytarasova/loopkit"  # the repo's own name is not a leak
+OWN_REPO = re.compile(r"(?i)ytarasova/loopkit(?![\w-])")  # the repo's own name is not a leak; loopkit-private is
 PATTERN_FILE = ".github/privacy/patterns.txt"  # holds the patterns themselves
-PLUGIN_JSON = ".claude-plugin/plugin.json"  # its author field names the handle on purpose
-HUNK = re.compile(r"^@@ -\S+ \+(\d+)")
+PLUGIN_JSON = ".claude-plugin/plugin.json"  # its author object names the handle on purpose
+HUNK = re.compile(r"^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 
 
 def load_patterns(path=PATTERNS):
@@ -27,40 +27,84 @@ def load_patterns(path=PATTERNS):
     return out
 
 
+def _names(text, patterns):
+    text = OWN_REPO.sub(" ", text)
+    return [name for name, rx in patterns if rx.search(text)]
+
+
 def scan(diff_text, patterns=None):
-    """Yield (file, line number in the new file, pattern name) for every added line that matches."""
+    """Yield (file, line number in the new file, pattern name) for every added line and added path that matches.
+
+    Headers are told from content by state, never by prefix: inside a hunk (counted from its @@ line) every "+" line is
+    content, even one that reads like "+++ b/x".
+    """
     patterns = load_patterns() if patterns is None else patterns
-    path, lineno = None, 0
-    for line in diff_text.splitlines():
-        if line.startswith("+++ "):
-            path = line[4:].removeprefix("b/") if line != "+++ /dev/null" else None
+    path, shown, lineno, old_left, new_left, in_author = None, None, 0, 0, 0, False
+
+    def header_path(p):  # a path that itself hits is reported as "(path)", never echoed
+        nonlocal shown
+        for name in _names(p, patterns):
+            yield "(path)", 0, name
+        shown = "(path)" if _names(p, patterns) else p
+
+    for line in diff_text.split("\n"):
+        if old_left > 0 or new_left > 0:  # inside a hunk
+            if line.startswith("+"):
+                new_left -= 1
+                text = line[1:]
+                if path != PATTERN_FILE:
+                    for name in _names(text, patterns):
+                        if not (path == PLUGIN_JSON and name == "person-handle" and _in_author(text, in_author)):
+                            yield shown, lineno, name
+                    if path == PLUGIN_JSON:
+                        in_author = _author_state(text, in_author)
+                lineno += 1
+            elif line.startswith("-"):
+                old_left -= 1
+            elif line.startswith(" "):
+                old_left -= 1
+                new_left -= 1
+                lineno += 1
+            elif line.startswith("diff --git "):
+                old_left = new_left = 0  # malformed hunk: trust the header
+            continue
+        if line.startswith("diff --git "):
+            path, shown = None, None
+        elif line.startswith("+++ "):
+            p = line[4:].removeprefix("b/")
+            path = None if p == "/dev/null" else p
+            if path:
+                yield from header_path(path)
+        elif line.startswith("rename to ") or line.startswith("copy to "):
+            yield from header_path(line.split(" to ", 1)[1].removeprefix("b/"))
         elif (m := HUNK.match(line)):
-            lineno = int(m.group(1))
-        elif line.startswith("+") and path is not None:
-            text = line[1:]
-            if path != PATTERN_FILE:
-                for name, rx in patterns:
-                    if rx.search(text.replace(OWN_REPO, "")) and not _author_line(path, name, text):
-                        yield path, lineno, name
-            lineno += 1
-        # "-" lines, context lines and "diff --git"/"---" headers never count
+            old_left, lineno, new_left = int(m.group(1) or 1), int(m.group(2)), int(m.group(3) or 1)
+            in_author = False
 
 
-def _author_line(path, name, text):
-    # --unified=0 shows no neighbours, so "inside the author object" is judged by the line: the author key or its name.
-    return path == PLUGIN_JSON and name == "person-handle" and re.search(r'"(author|name)"', text) is not None
+def _in_author(text, in_author):
+    # --unified=0 shows no neighbours, so the author object is judged from the added lines themselves: the "author" key,
+    # or the lines inside an object that key opened. A name line anywhere else is a hit.
+    return '"author"' in text or in_author
+
+
+def _author_state(text, in_author):
+    if '"author"' in text:
+        return text.rstrip().endswith("{")
+    return in_author and "}" not in text
 
 
 def main(argv):
     if len(argv) == 2 and argv[1] == "-":
-        diff_text = sys.stdin.read()
+        raw = sys.stdin.buffer.read()
     elif len(argv) == 3:
-        diff_text = subprocess.run(["git", "diff", "--unified=0", f"{argv[1]}...{argv[2]}"],
-                                   capture_output=True, text=True, check=True).stdout
+        # --text: a .gitattributes `-diff`/`binary` cannot hide lines; no external diff or textconv can rewrite them
+        raw = subprocess.run(["git", "diff", "--unified=0", "--text", "--no-ext-diff", "--no-textconv", "--no-color",
+                              f"{argv[1]}...{argv[2]}"], capture_output=True, check=True).stdout
     else:
         print(__doc__, file=sys.stderr)
         return 2
-    found = list(scan(diff_text))
+    found = list(scan(raw.decode("utf-8", errors="replace")))
     for path, lineno, name in found:
         print(f"{path}:{lineno}: {name}")
     if not found:
