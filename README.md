@@ -129,7 +129,7 @@ puts a plugin's `bin/` on the Bash tool's `PATH`: this build's plugin API types 
 not run, and it does not reach a terminal outside Claude Code, so the link above stays the install. Any other copy of the
 script, or of a port that follows the same layout, shares the same slots and queue.
 
-Reference only, nothing reads it yet: the scoped checks list a guard planned for a later 0.14 release will use, the file
+The scoped checks list the heavy guard (see Hooks, below) reads, the file
 `<HEAVY_LOCK>.checks`. A `[repo <path>]` header opens a section for one repo: the repo's main folder, the one whose
 `.git` is the git common dir, `~` expanded; a worktree counts as its repo. Under it, one command prefix per line,
 matched word by word. Blank lines and `#` lines are skipped; a line outside any section, or under a bad header, is ignored.
@@ -152,7 +152,7 @@ subagent alike (it does not read `LOOPKIT_LEVEL`, `LOOPKIT_SESSION` or `LOOPKIT_
 `hooks/heavy_guard.py`. Before every Bash command it refuses two things and says how to fix each:
 
 - **A heavy check run outside `heavy`.** `heavy` is your own lock script (one heavy check at a time per machine) or this
-  kit's `bin/heavy`, which ships in a separate 0.14 release; `loopkit heavy` exists only on the 0.15 line. The list is the
+  kit's `bin/heavy` (see Heavy checks, above); `loopkit heavy` exists only on the 0.15 line. The list is the
   file `<HEAVY_LOCK>.checks` (`HEAVY_LOCK`, when unset or empty, is `~/.local/state/ark-heavy.lock`). Its format: a
   `[repo <path>]` header (`~` expanded; the repo's main folder, so its worktrees count too) opens a section, then one command
   prefix per line, matched word by word, so `make test` does not catch `make test-unit`. Blank lines and `#` lines are

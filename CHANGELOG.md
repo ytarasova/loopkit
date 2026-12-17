@@ -1,5 +1,48 @@
 # Changelog
 
+## 0.14.12
+
+The owner's ask: the heavy-check lock with slots, in the kit, so any machine can have it and not only the one with a
+hand-made `~/.local/bin/heavy`.
+
+- `bin/heavy`, one short bash file: `heavy <who> <command...>` runs a heavy check (a linter, a type check, a test tier)
+  in one of N machine-wide slots, first come first served, and `heavy status` lists the slots and the queue. N is
+  `HEAVY_SLOTS`, else the number in `<lock>.slots`, else 2, read again at every poll; a value that is not a whole number
+  from 1 to 999 falls through to the next source. Slots, queue tickets, owner lines, stale-holder clearing and the
+  command's exit code (128+n on a signal) are those of the hand-made script, so the two share slots and queue.
+- Hardening over that script: `<who>` is refused (exit 2) when empty or holding whitespace or control characters; the
+  owner line has control characters turned into spaces and trailing whitespace trimmed; release removes a slot only
+  while its owner file still holds the run's own line, never one someone took over; a failed owner write releases the
+  folder; a non-file entry in the queue is skipped; a signal reaches a waiter at once, not after its sleep.
+- The slot is claimed by its owner file, created with noclobber (O_EXCL), not by `mkdir`: `mkdir` from uutils coreutils
+  (Ubuntu 26.04) succeeds on an existing folder, so two heavies could both take slot 1. The hand-made script still has
+  that race against itself, so a kit run and a hand-made run can still collide on such a machine.
+- The check runs in its own process group with heavy's stdin: a piped check reads its pipe (a terminal is not handed
+  on: the check reads `/dev/null`, as a background group reading the tty would hang with the slot held), and INT, HUP or
+  TERM reaches the check's children too (heavy exits 130, 129 or 143 after they end), so none outlives its slot. A
+  waiting heavy ends its poll sleep at once on INT. Once the check runs, the owner line's pid is the check's, so a
+  SIGKILL to heavy alone leaves the slot held until the check ends. Because the check's pid dies before its heavy has
+  cleaned up, a slot whose pid is gone is cleared only when the same dead owner line is seen on two polls in a row: a
+  crashed holder's slot is freed one poll later. The current hand-made script has the same two-poll rule (and releases
+  only a slot that names its own pid); older hand-made copies lack it, so beside one a waiter of theirs can still take a
+  slot whose kit holder is mid-cleanup. The kit holder's cleanup is not the one that deletes a new claim unless it
+  stalls for longer than one poll.
+- `tests/test_heavy.py` (CI runs it in the `kit-tests` job): slots, queue order, stale slots and tickets, signals, exit
+  codes, the slot-count sources, and first come first served against a copy of the hand-made script
+  (`tests/fixtures/heavy-reference.sh`).
+- README, "Heavy checks": the commands, the environment and files, how to install it, and the scoped checks-list format
+  that the heavy guard (0.14.11) reads.
+
+### Upgrading from 0.14.11
+
+Nothing changes until you install `bin/heavy`. Back up a hand-made copy, then link this one from a clone at a
+stable path (README, "Heavy checks": `mkdir -p ~/.local/bin`, `mv ~/.local/bin/heavy ~/.local/bin/heavy.bak`,
+`ln -s <clone>/bin/heavy ~/.local/bin/heavy`; not the versioned plugin cache, which breaks at the next update). The
+existing `~/.local/bin/heavy` shares the same lock, slots and queue, so both can run during a move. The hand-made script
+defaults to 3 slots and this one to 2: on a machine with no `~/.local/state/ark-heavy.lock.slots` file, installing this
+one drops the cap to 2, and during a move the two tools count slots differently. Write the number you want into that
+file (for example `echo 3 > ~/.local/state/ark-heavy.lock.slots`) so both agree and every waiter follows it at once.
+
 ## 0.14.11
 
 The heavy guard: a second hook in the plugin, beside the duplicate-skill guard (PreToolUse `Bash`). It refuses a command that starts with a line of the machine's heavy-check list (`<HEAVY_LOCK>.checks`) in that repo or its worktrees unless it runs under `heavy <who> ...`, and, in every repo, a full-history `gitleaks detect` / `gitleaks git` (no `--log-opts`, `--staged`, `--pre-commit`, `--no-git`). It treats every session and subagent alike and never reads `LOOPKIT_LEVEL`. No goal check changes: goals on any Kit print what they printed under 0.14.7.
@@ -30,47 +73,6 @@ plan says `Kit: 0.14.10` or later (the gate is `LEVELS` in `check-pr.py`); an ea
 ### Upgrading from 0.14.9
 
 Copy `check-goal.py`, `check-pr.py`, `config.py`, `new-goal.py`, `templates/master.md`, `write-goal/SKILL.md`, `write-goal/subagents.md`, the `orchestrate` and `supervise` skills and the README. `new-goal.py` now needs `--parent <session>` for every goal below L0. A goal moves onto the level checks by saying `Kit: 0.14.10`.
-
-## Unreleased: the heavy-check lock
-
-The owner's ask: the heavy-check lock with slots, in the kit, so any machine can have it and not only the one with a
-hand-made `~/.local/bin/heavy`.
-
-- `bin/heavy`, one short bash file: `heavy <who> <command...>` runs a heavy check (a linter, a type check, a test tier)
-  in one of N machine-wide slots, first come first served, and `heavy status` lists the slots and the queue. N is
-  `HEAVY_SLOTS`, else the number in `<lock>.slots`, else 2, read again at every poll; a value that is not a whole number
-  from 1 to 999 falls through to the next source. Slots, queue tickets, owner lines, stale-holder clearing and the
-  command's exit code (128+n on a signal) are those of the hand-made script, so the two share slots and queue.
-- Hardening over that script: `<who>` is refused (exit 2) when empty or holding whitespace or control characters; the
-  owner line has control characters turned into spaces and trailing whitespace trimmed; release removes a slot only
-  while its owner file still holds the run's own line, never one someone took over; a failed owner write releases the
-  folder; a non-file entry in the queue is skipped; a signal reaches a waiter at once, not after its sleep.
-- The slot is claimed by its owner file, created with noclobber (O_EXCL), not by `mkdir`: `mkdir` from uutils coreutils
-  (Ubuntu 26.04) succeeds on an existing folder, so two heavies could both take slot 1. The hand-made script still has
-  that race against itself, so a kit run and a hand-made run can still collide on such a machine.
-- The check runs in its own process group with heavy's stdin: a piped check reads its pipe (a terminal is not handed
-  on: the check reads `/dev/null`, as a background group reading the tty would hang with the slot held), and INT, HUP or
-  TERM reaches the check's children too (heavy exits 130, 129 or 143 after they end), so none outlives its slot. A
-  waiting heavy ends its poll sleep at once on INT. Once the check runs, the owner line's pid is the check's, so a
-  SIGKILL to heavy alone leaves the slot held until the check ends. Because the check's pid dies before its heavy has
-  cleaned up, a slot whose pid is gone is cleared only when the same dead owner line is seen on two polls in a row: a
-  crashed holder's slot is freed one poll later. The current hand-made script has the same two-poll rule (and releases
-  only a slot that names its own pid); older hand-made copies lack it, so beside one a waiter of theirs can still take a
-  slot whose kit holder is mid-cleanup. The kit holder's cleanup is not the one that deletes a new claim unless it
-  stalls for longer than one poll.
-- `tests/test_heavy.py` (CI runs it in the `kit-tests` job): slots, queue order, stale slots and tickets, signals, exit
-  codes, the slot-count sources, and first come first served against a copy of the hand-made script
-  (`tests/fixtures/heavy-reference.sh`).
-- README, "Heavy checks": the commands, the environment and files, how to install it, and, as reference only, the
-  scoped checks-list format a guard planned for a later 0.14 release will read (nothing reads it yet).
-
-Upgrade: nothing changes until you install `bin/heavy`. Back up a hand-made copy, then link this one from a clone at a
-stable path (README, "Heavy checks": `mkdir -p ~/.local/bin`, `mv ~/.local/bin/heavy ~/.local/bin/heavy.bak`,
-`ln -s <clone>/bin/heavy ~/.local/bin/heavy`; not the versioned plugin cache, which breaks at the next update). The
-existing `~/.local/bin/heavy` shares the same lock, slots and queue, so both can run during a move. The hand-made script
-defaults to 3 slots and this one to 2: on a machine with no `~/.local/state/ark-heavy.lock.slots` file, installing this
-one drops the cap to 2, and during a move the two tools count slots differently. Write the number you want into that
-file (for example `echo 3 > ~/.local/state/ark-heavy.lock.slots`) so both agree and every waiter follows it at once.
 
 ## 0.14.9
 
