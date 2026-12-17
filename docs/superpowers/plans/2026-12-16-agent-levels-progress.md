@@ -26,6 +26,7 @@ Follow-ups:
 - **F9:** delete the gate's letters-only prefix and dash-run code; they are equivalent to the substring scan.
 
 Rules added:
+- **Merges are squash only** (the parent, 08:15 UTC): `gh pr merge <n> --squash --match-head-commit <sha>`, never `--merge` or `--rebase`. After each merge, `git log -1 --format=%ae%n%ce origin/main` must show only noreply addresses. Then `release/0.14` is fast-forwarded to the squash commit as before. Pushed branches are not rebuilt. #70's merge commit brought two work-email commits onto main; that is on the owner's list. P2's merge-method hold is answered: squash.
 - The repo's local git email is the GitHub noreply address; never override it.
 - Before each push, `git log origin/main..HEAD --format=%ae%n%ce | sort -u` shows only the noreply address (or `fixture@example.invalid`). Amend an unpushed commit, never a pushed one.
 - The manual pre-push grep is retired: the CI gate catches leaks.
