@@ -281,18 +281,20 @@ def check(goal: str, master: str, prog: str, cfg: dict, evidence: str = "") -> t
         if levels:  # the header's "Level: L3. Parent: <session>."
             head = master.split("\n## ", 1)[0]
             level = re.search(r"^Level: (L[0-3])\.", head, re.M)
-            parent = re.search(r"^Level: L[0-3]\. Parent: (.*?)\.?$", head, re.M)
-            who = parent.group(1).strip() if parent else ""
-            if not level:
+            parent = re.search(r"^Level: L[0-3]\. Parent: (.+?)\.?$", head, re.M)  # one line, so the two cannot come from two
+            who = parent.group(1) if parent else ""  # not stripped: a space before the closing period fails the token rule
+            if len(re.findall(r"^Level:", head, re.M)) > 1:
+                fails.append("the master plan's header has two Level lines: keep one.")
+            elif not level:
                 fails.append('master plan names no level: add "Level: L3. Parent: <session>." to its header '
-                             "(L1 reports to L0; L3 to its L2, or to the L1 in a repo with no L2).")
+                             "(L1 reports to the owner, its parent L0; L3 to its L2, or to the L1 in a repo with no L2).")
             elif level.group(1) == "L0":
-                if not re.match(r"none\b", who):
+                if not re.fullmatch(r"none( \(.*\))?", who):
                     fails.append('an L0 reports to the owner: write "Parent: none (L0 reports to the owner)."')
-            elif not who or re.match(r"none\b", who):
+            elif not who.strip(". ") or re.fullmatch(r"none( \(.*\))?", who):
                 fails.append('master plan names no parent: add "Parent: <session>." after its level '
-                             "(L1 reports to L0; L3 to its L2, or to the L1 in a repo with no L2).")
-            elif not re.fullmatch(r"[\w.-]+", who):
+                             "(L1 reports to the owner, its parent L0; L3 to its L2, or to the L1 in a repo with no L2).")
+            elif not config.session_name(who):  # the line's one closing period is already gone, so a token cannot end in "."
                 fails.append(f'master plan\'s parent "{who}" is not one session name (letters, digits, ".", "_" and "-")')
         cases = sorted(set(re.findall(r"^\| *(UC\d+) *\|", secs.get("Use cases", ""), re.M)), key=lambda c: int(c[2:]))
         if "Use cases" in secs and not cases:

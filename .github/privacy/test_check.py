@@ -1,0 +1,188 @@
+#!/usr/bin/env python3
+"""Tests for check.py. Fixtures are made up and built from pieces, so this file never trips the gate it tests."""
+import subprocess
+import sys
+import unittest
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import check  # noqa: E402
+
+HOME = "/Us" + "ers/someone/x"
+HANDLE = "ytara" + "sova"
+OWN_REPO = HANDLE + "/loopkit"
+CASES = {  # pattern name -> an added line that must hit it
+    "home-path": "cd " + HOME,
+    "home-worktrees": "cd " + HOME + ".worktrees/kit/y",
+    "internal-repo": "see foundry" + "-platform docs",
+    "company-name": "built at Pay" + "tm",
+    "issue-id": "fixes PT" + "L-123",
+    "person-handle": "owner " + HANDLE,
+}
+
+
+def diff(path, added=(), removed=(), context=()):
+    """A one-hunk unified diff (--unified=0 style, plus optional context lines) for one file."""
+    body = [" " + c for c in context] + ["-" + r for r in removed] + ["+" + a for a in added]
+    return (f"diff --git a/{path} b/{path}\n--- a/{path}\n+++ b/{path}\n"
+            f"@@ -1,{len(removed) + len(context)} +1,{len(added) + len(context)} @@\n" + "\n".join(body) + "\n")
+
+
+def hits(text):
+    return [(f, n, name) for f, n, name in check.scan(text)]
+
+
+class PatternTests(unittest.TestCase):
+    def test_each_pattern_fails_and_is_named(self):
+        text = diff("docs/a.md", added=list(CASES.values()))
+        found = {name for _, _, name in hits(text)}
+        for name in CASES:
+            self.assertIn(name, found)
+
+    def test_issue_id_in_any_case(self):
+        for line in ("fixes pa" + "i-45", "fixes p" + "tl-7", "fixes PA" + "I-9"):
+            self.assertEqual([n for _, _, n in hits(diff("a.md", added=[line]))], ["issue-id"])
+
+    def test_hit_names_file_and_line(self):
+        text = diff("docs/a.md", added=["fine", "cd " + HOME])
+        self.assertEqual(hits(text), [("docs/a.md", 2, "home-path")])
+
+    def test_clean_diff_passes(self):
+        self.assertEqual(hits(diff("docs/a.md", added=["hello world", "see ./skills/x"])), [])
+
+    def test_removed_line_passes(self):
+        self.assertEqual(hits(diff("docs/a.md", removed=["cd " + HOME])), [])
+
+    def test_context_line_passes(self):
+        self.assertEqual(hits(diff("docs/a.md", context=["cd " + HOME], added=["ok"])), [])
+
+    def test_path_in_header_is_scanned_without_echoing_it(self):
+        text = diff("docs/" + HANDLE + ".md", added=["ok"])
+        self.assertEqual([n for _, _, n in hits(text)], ["person-handle"])
+        self.assertNotIn(HANDLE, "".join(f for f, _, _ in hits(text)))
+
+    def test_renamed_file_path_is_scanned(self):
+        text = f"diff --git a/old.md b/new-{HANDLE}.md\nsimilarity index 100%\nrename from old.md\nrename to new-{HANDLE}.md\n"
+        self.assertEqual([n for _, _, n in hits(text)], ["person-handle"])
+
+    def test_home_path_must_start_a_path(self):
+        u = "/Us" + "ers/bob"
+        for line in ("api" + u.lower() + "/list", "src" + u.lower() + "/x.py", "a-" + u, "a." + u, "x" + u):
+            self.assertEqual(hits(diff("a.md", added=[line])), [], line)
+        for line in (u, " " + u.lower(), '"' + u, "(" + u, "C:\\Us" + "ers\\bob"):
+            self.assertEqual([n for _, _, n in hits(diff("a.md", added=[line]))], ["home-path"], line)
+
+    def test_own_repo_name_passes(self):
+        self.assertEqual(hits(diff("README.md", added=["gh " + OWN_REPO])), [])
+
+    def test_handle_next_to_own_repo_name_still_fails(self):
+        self.assertEqual([n for _, _, n in hits(diff("a.md", added=[OWN_REPO + " by " + HANDLE]))], ["person-handle"])
+
+    def test_plugin_json_author_passes(self):
+        text = diff(".claude-plugin/plugin.json", added=['  "author": "' + HANDLE + '",'])
+        self.assertEqual(hits(text), [])
+
+    def test_plugin_json_author_object_passes_but_a_lone_name_line_fails(self):
+        obj = ['  "author": {', '    "name": "' + HANDLE + '"', "  }", '  "description": "x"']
+        self.assertEqual(hits(diff(".claude-plugin/plugin.json", added=obj)), [])
+        text = diff(".claude-plugin/plugin.json", added=['    "name": "' + HANDLE + '"'])
+        self.assertEqual([n for _, _, n in hits(text)], ["person-handle"])
+        after = ['  "author": {', "  }", '  "name": "' + HANDLE + '"']
+        self.assertEqual([n for _, _, n in hits(diff(".claude-plugin/plugin.json", added=after))], ["person-handle"])
+
+    def test_handle_in_any_case_fails(self):
+        self.assertEqual([n for _, _, n in hits(diff("a.md", added=["by " + HANDLE.upper()]))], ["person-handle"])
+
+    def test_home_path_in_any_case_and_windows_forms_fail(self):
+        for line in ("cd /us" + "ers/someone", "cd C:\\Us" + "ers\\someone", "cd \\\\Us" + "ers\\\\someone"):
+            self.assertEqual([n for _, _, n in hits(diff("a.md", added=[line]))], ["home-path"], line)
+
+    def test_own_repo_allowance_is_exact(self):
+        for line in (OWN_REPO + "-private", OWN_REPO + "_x", OWN_REPO + " " + HANDLE):
+            self.assertEqual([n for _, _, n in hits(diff("a.md", added=[line]))], ["person-handle"], line)
+        for line in (OWN_REPO, OWN_REPO + ".git", "(" + OWN_REPO + ")", "x/" + OWN_REPO + "/pulls"):
+            self.assertEqual(hits(diff("a.md", added=[line])), [], line)
+
+    def test_plugin_json_other_lines_still_checked(self):
+        text = diff(".claude-plugin/plugin.json", added=['  "description": "' + HANDLE + '"'])
+        self.assertEqual([n for _, _, n in hits(text)], ["person-handle"])
+
+    def test_plugin_json_author_allowance_is_for_the_handle_only(self):
+        text = diff(".claude-plugin/plugin.json", added=['  "author": "' + HOME + '"'])
+        self.assertEqual([n for _, _, n in hits(text)], ["home-path"])
+
+    def test_pattern_file_passes(self):
+        text = diff(".github/privacy/patterns.txt", added=list(CASES.values()))
+        self.assertEqual(hits(text), [])
+
+    def test_line_numbers_follow_the_hunk_header(self):
+        text = ("diff --git a/f b/f\n--- a/f\n+++ b/f\n@@ -4,0 +5,2 @@\n+ok\n+" + CASES["company-name"] + "\n")
+        self.assertEqual(hits(text), [("f", 6, "company-name")])
+
+
+class BypassTests(unittest.TestCase):
+    """Crafted diffs piped into `check.py -`, the way a hostile PR would shape them."""
+
+    def run_cli(self, text):
+        r = subprocess.run([sys.executable, str(HERE / "check.py"), "-"], input=text.encode("utf-8"), capture_output=True)
+        return r.returncode, r.stdout.decode()
+
+    def test_added_line_that_looks_like_a_file_header(self):
+        for first in ("++ x " + HOME, "++ /dev/null"):
+            code, out = self.run_cli(diff("a.md", added=[first, "cd " + HOME]))
+            self.assertEqual(code, 1, first)
+            self.assertIn("a.md:2: home-path", out)
+        code, out = self.run_cli(diff("a.md", added=["++ x " + HOME]))
+        self.assertIn("a.md:1: home-path", out)
+
+    def test_second_file_after_a_hunk_is_still_scanned(self):
+        text = diff("a.md", added=["ok"]) + diff("b.md", added=["cd " + HOME])
+        self.assertIn("b.md:1: home-path", self.run_cli(text)[1])
+
+    def test_unicode_line_separators_do_not_hide_the_rest_of_a_line(self):
+        for sep in ("\x0c", "\x0b", "\x85", "\u2028", "\u2029", "\r", "\x1c"):
+            code, out = self.run_cli(diff("a.md", added=["ok" + sep + "cd " + HOME]))
+            self.assertEqual((code, "a.md:1: home-path" in out), (1, True), repr(sep))
+
+    def test_gitattributes_cannot_hide_lines(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            def git(*a):
+                subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *a], cwd=d, check=True, capture_output=True)
+            git("init", "-q", "-b", "main")
+            (Path(d) / "a.md").write_text("one\n")
+            git("add", "."); git("commit", "-qm", "base")
+            (Path(d) / ".gitattributes").write_text("* -diff\n")
+            (Path(d) / "a.md").write_text("one\ncd " + HOME + "\n")
+            git("add", "."); git("commit", "-qm", "head")
+            r = subprocess.run([sys.executable, str(HERE / "check.py"), "HEAD~1", "HEAD"], cwd=d, capture_output=True, text=True)
+            self.assertEqual((r.returncode, "a.md:2: home-path" in r.stdout), (1, True), r.stdout + r.stderr)
+
+    def test_workflow_runs_the_base_checkout_and_never_expands_into_run(self):
+        yml = (HERE.parent / "workflows" / "privacy.yml").read_text()
+        self.assertIn("ref: ${{ github.event.pull_request.base.sha }}", yml)
+        self.assertIn("refs/pull/", yml)
+        self.assertIn("skipped (bootstrap)", yml)
+        for line in yml.splitlines():
+            if "run:" in line:
+                self.assertNotIn("${{", line)
+
+
+class CliTests(unittest.TestCase):
+    def run_cli(self, text):
+        return subprocess.run([sys.executable, str(HERE / "check.py"), "-"], input=text, capture_output=True, text=True)
+
+    def test_hit_exits_1_and_does_not_echo_the_line(self):
+        r = self.run_cli(diff("a.md", added=["cd " + HOME]))
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("a.md:1: home-path", r.stdout)
+        self.assertNotIn("someone", r.stdout + r.stderr)
+
+    def test_clean_prints_ok(self):
+        r = self.run_cli(diff("a.md", added=["fine"]))
+        self.assertEqual((r.returncode, r.stdout.strip()), (0, "ok"))
+
+
+if __name__ == "__main__":
+    unittest.main()

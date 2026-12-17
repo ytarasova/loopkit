@@ -11,7 +11,13 @@ skills are generic; `adopt` fits them to each repo.
 | `loopkit:write-goal` | Turns an intent or spec into three files (goal, master plan, progress) and checks them before you run `/goal`. |
 | `loopkit:analysis-synthesis` | Takes any big piece of work apart into pieces that each verify alone, and puts it back together verifying every join, with a lead per subtree when one context is not enough. |
 | `loopkit:optimize` | Sets up a score over many of a system's users' tasks and the loop that raises it, with evo doing the search: cases, a scorer, gates against a false gain, and one PR per run. |
+| `loopkit:orchestrate` | The project orchestrator (L2) for one repo: dispatches goals, reads their progress files and reports, cleans up after each merge. |
+| `loopkit:supervise` | The chief of agents (L1): reads each L2's and L3's progress file and reports, routes the owner's rulings, reports to the owner, copying L0 on landings. |
 
+Agents run in four levels. L0 (chief of staff) reports to the owner; L1 (chief of agents) to the owner, its parent field L0; L2 (project
+orchestrator, one per repo) to L1; L3 (a goal session) to its L2, or to the L1 in a repo with no L2. L0 and L1 report to
+the owner; L2 and L3 report up their chain, never to the owner directly, except a decision only she can take, which goes up
+through their parent. A goal names its level and parent in its master plan. L2 and L3 write no code themselves: subagents build.
 ## Install
 
 Needs the `superpowers` plugin (`subagent-driven-development`, `writing-plans`)
@@ -79,6 +85,30 @@ model per step (haiku, sonnet or opus), from `write-goal/models.md`.
 
 What changed in each version, and how to upgrade: [`CHANGELOG.md`](CHANGELOG.md).
 
+## Hooks
+
+The plugin's hooks live in `hooks/hooks.json`; each script is Python 3.10+, stdlib only, and judges every session and
+subagent alike (it does not read `LOOPKIT_LEVEL`, `LOOPKIT_SESSION` or `LOOPKIT_PARENT`). Claude Code loads
+`hooks/hooks.json` from an enabled plugin by itself (`/plugin install loopkit@loopkit`, then restart the session).
+
+### Repo skills win
+
+`hooks/skill_guard.py`. A repo on the kit may carry its own `.claude/skills/<name>/SKILL.md`. In that
+repo (the git top level of the session's folder; a worktree is its own repo, its checkout carries the skills) the plugin's
+`loopkit:<name>` does not run: the repo's own `<name>` wins.
+
+- Claude's Skill call `loopkit:<name>` is refused with: `this repo has its own <name> skill (.claude/skills/<name>); use "<name>", not "loopkit:<name>"`.
+- A prompt that starts with `/loopkit:<name>` is blocked with the same text, `type "/<name>"` instead of `use "<name>"`.
+- Allowed, with no output: a folder outside git, a name without the `loopkit:` prefix, a name the repo has no copy of.
+  Any error inside the hook is allowed too (one line on stderr). It writes nothing and uses no network.
+
+**The switch** is `repoSkillsWin`, on by default. It is a plugin option (`userConfig` in `plugin.json`, boolean; Claude
+Code passes it to hooks as `CLAUDE_PLUGIN_OPTION_REPOSKILLSWIN`); set it in the plugin's settings to false to let
+`loopkit:<name>` run beside the repo's skill. The docs do not say how a false boolean is exported, so the hook reads the
+variable as off when it is set to `0`, `false`, `off` or `no`, and as on when unset or empty; that export format is
+unverified. The sure way is the env var `LOOPKIT_REPO_SKILLS_WIN` set to one of those values (`0` is the usual), which
+switches it off for every session started from that shell. Tests: `python3 -m unittest tests/test_skill_guard.py`.
+
 ## Customizing
 
 - Per repo: edit `.claude/loopkit.json` (models, reviewer, subagent count, runner,
@@ -93,6 +123,11 @@ What changed in each version, and how to upgrade: [`CHANGELOG.md`](CHANGELOG.md)
 
 From this repo, `python3 skills/write-goal/scripts/test_goal_kit.py` checks the
 scripts; CI runs it on Python 3.10 and 3.14 on every PR and push to main, and gitleaks over each PR's commits and each push to main.
+
+This repo is public, so a privacy gate (`.github/workflows/privacy.yml`) fails any PR whose diff adds a line
+with a home-directory path, an internal repo or company name, a tracker issue id or a personal handle (the
+patterns are in `.github/privacy/patterns.txt`; only added lines count, and the repo's own name is allowed).
+Check a branch locally with `python3 .github/privacy/check.py origin/main HEAD`.
 
 The intent skill credits Matt Pocock's `grilling` and Switch Dimension's
 `molten-validate`, both MIT.

@@ -2,16 +2,70 @@
 
 ## Unreleased
 
-A master plan names its level and parent. A goal finishes on its own kit's rules, so the check below holds goals whose master
-plan says the levels release's `Kit:` or later (the gate is `LEVELS` in `check-pr.py`, set at the release bump); an earlier
-goal prints exactly what it printed before.
+Report lines (levels piece P2). Gated like the level checks: only goals on the levels kit and later are held to the Reports stamp check.
 
 | Change | Where |
 | --- | --- |
-| The master plan's header carries `Level: L3. Parent: <session>.` on its own line. L1 reports to L0; L3 to its L2, or to the L1 in a repo with no L2; only L0 has no parent (`Parent: none (L0 reports to the owner)`). | `master.md`, SKILL.md |
+| The progress file has `## Reports` after `## Owner corrections`: one stamped line per report to the parent (`blocker`, `decision`, `finish`, `live`, `signal`; merge as `merged: #<n>`, or `none: <reason>` on live and signal). `progress.py report <kind> [<n>] [--none "<reason>"] "<text>"` writes it, makes the section if the file has none, and refuses an unknown kind, a missing or non-numeric number, `--none` elsewhere or with a blank reason, and a multi-line text. A Reports stamp over 5 minutes ahead of the clock fails `check-goal.py` (levels kit and later; `report` itself works on any goal). | `progress.md`, `progress.py`, `check-goal.py`, SKILL.md |
+
+## 0.14.10
+
+A master plan names its level and parent. A goal finishes on its own kit's rules, so the check below holds goals whose master
+plan says `Kit: 0.14.10` or later (the gate is `LEVELS` in `check-pr.py`); an earlier goal prints exactly what it printed before.
+
+| Change | Where |
+| --- | --- |
+| The master plan's header carries `Level: L3. Parent: <session>.` on its own line. L0 and L1 report to the owner (an L1's parent stays L0); L3 to its L2, or to the L1 in a repo with no L2; only L0 has no parent (`Parent: none (L0 reports to the owner)`). | `master.md`, SKILL.md |
 | `new-goal.py --level L0\|L1\|L2\|L3` (default L3) and `--parent <session>`: required unless L0, refused with L0. | `new-goal.py` |
 | `check-goal.py` fails a master plan with no level, an L1 to L3 with no parent (or `none`), a parent that is not one session name, and an L0 that names a parent. | `check-goal.py` |
-| The progress file has `## Reports` after `## Owner corrections`: one stamped line per report to the parent (`blocker`, `decision`, `finish`, `live`, `signal`; merge as `merged: #<n>`, or `none: <reason>` on live and signal). `progress.py report <kind> [<n>] [--none "<reason>"] "<text>"` writes it, makes the section if the file has none, and refuses an unknown kind, a missing or non-numeric number, `--none` elsewhere or with a blank reason, and a multi-line text. A Reports stamp over 5 minutes ahead of the clock fails `check-goal.py` (levels kit and later; `report` itself works on any goal). | `progress.md`, `progress.py`, `check-goal.py`, SKILL.md |
+<<<<<<< HEAD
+| gitleaks scans the branch only (`--log-opts origin/main..HEAD`, or the PR diff), never full history; in a repo with a heavy lock, only under heavy: a bare full-history `gitleaks detect` ran at 1340% CPU and pushed the machine's load to 89. | SKILL.md (Security), `subagents.md` |
+| Upgrade: `new-goal.py` now needs `--parent <session>` for every goal below L0 (`--level L0` takes none), because a new goal's master plan names its parent. | `new-goal.py`, `adopt/SKILL.md` |
+
+### Upgrading from 0.14.9
+
+Copy `check-goal.py`, `check-pr.py`, `config.py`, `new-goal.py`, `templates/master.md`, `write-goal/SKILL.md`, `write-goal/subagents.md`, the `orchestrate` and `supervise` skills and the README. `new-goal.py` now needs `--parent <session>` for every goal below L0. A goal moves onto the level checks by saying `Kit: 0.14.10`.
+
+## 0.14.9
+
+A privacy gate for this public repo. No goal check changes: goals on any Kit print what they printed under 0.14.7.
+
+| Change | Where |
+| --- | --- |
+| A CI job fails a pull request that adds a line with a home path, an internal project or company name, an internal issue id, or a person's handle (the repo's own name and the plugin's author excepted). Only added lines count. It runs the base branch's checker, so a pull request cannot loosen the gate that judges it; on the gate's own first pull request it skips with a notice. | `.github/privacy/`, `.github/workflows/privacy.yml`, README |
+
+### Upgrading from 0.14.8
+
+Nothing to copy for goals. A repo that wants the same gate copies `.github/privacy/` and `.github/workflows/privacy.yml` and edits `patterns.txt` to its own names.
+
+## 0.14.8
+
+Repo skills win: a hook in the plugin (until now skills only). In a repo that has its own `.claude/skills/<name>/SKILL.md`, the plugin's `loopkit:<name>` is refused, as a Skill call and as a typed `/loopkit:<name>`, and the message names the repo's own `<name>` to use. Outside such a repo nothing changes. It treats every session and subagent alike and never reads `LOOPKIT_LEVEL`. No check change.
+
+| Change | Where |
+| --- | --- |
+| The guard and its hook wiring (PreToolUse `Skill`, UserPromptSubmit). | `hooks/skill_guard.py`, `hooks/hooks.json` (new) |
+| The `repoSkillsWin` option, default on. | `.claude-plugin/plugin.json` |
+| 28 tests, run by CI's `kit-tests`. | `tests/test_skill_guard.py`, `.github/workflows/ci.yml` |
+| "Hooks" section. | `README.md` |
+
+### Upgrading
+
+Update the loopkit plugin on each machine (`/plugin update loopkit@loopkit`, then restart the session): the hook loads with it, on by default. A repo that copied a loopkit skill into its own `.claude/skills/` now gets its copy; to keep running `loopkit:<name>` there, set the plugin option `repoSkillsWin` to false, or start the session with `LOOPKIT_REPO_SKILLS_WIN=0`.
+
+## 0.14.7
+
+The agent levels on the 0.14 kit, as skills. No check changes: goals on any Kit print what they printed under 0.14.6.
+
+| Change | Where |
+| --- | --- |
+| The level table: L0 chief of staff reports to the owner; L1 chief of agents reports to L0; L2 project orchestrator (one per repo) reports to L1; L3 goal session reports to its L2, or to the L1 in a repo with no L2. Only L0 reports to the owner directly. | `skills/orchestrate`, `skills/supervise`, README |
+| `orchestrate` (L2): dispatch goals with write-goal, watch their progress files, take their reports, clean up after each merge. | `skills/orchestrate/SKILL.md` (new) |
+| `supervise` (L1): read every L2's and L3's progress file on its own schedule, route the owner's rulings, report to L0. | `skills/supervise/SKILL.md` (new) |
+
+### Upgrading from 0.14.6
+
+Copy `skills/orchestrate/`, `skills/supervise/` and `skills/write-goal/SKILL.md`; `config.py` and `plugin.json` carry the version. Nothing else changes.
 
 ## 0.14.6
 

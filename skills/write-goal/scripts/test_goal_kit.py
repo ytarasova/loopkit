@@ -706,10 +706,10 @@ def levels_test() -> None:
             return check(master=m.replace(head, header)).strip()
 
         assert out(head) == "ok", out(head)
-        no_level = 'master plan names no level: add "Level: L3. Parent: <session>." to its header (L1 reports to L0; L3 to its L2, or to the L1 in a repo with no L2).'
+        no_level = 'master plan names no level: add "Level: L3. Parent: <session>." to its header (L1 reports to the owner, its parent L0; L3 to its L2, or to the L1 in a repo with no L2).'
         for header in ("", "Level: L4. Parent: lead.", "Level: 3. Parent: lead.", "Parent: lead."):
             assert f"FAIL: {no_level}" in out(header), (header, out(header))
-        no_parent = 'master plan names no parent: add "Parent: <session>." after its level (L1 reports to L0; L3 to its L2, or to the L1 in a repo with no L2).'
+        no_parent = 'master plan names no parent: add "Parent: <session>." after its level (L1 reports to the owner, its parent L0; L3 to its L2, or to the L1 in a repo with no L2).'
         for header in ("Level: L3.", "Level: L2. Parent: .", "Level: L1. Parent: none.", "Level: L3. Parent: none (L0 reports to the owner)."):
             assert f"FAIL: {no_parent}" in out(header), (header, out(header))
         bad = 'master plan\'s parent "{}" is not one session name (letters, digits, ".", "_" and "-")'
@@ -723,6 +723,14 @@ def levels_test() -> None:
         for header in ("Level: L0. Parent: lead.", "Level: L0.", "Level: L0. Parent: ."):
             assert f"FAIL: {owner}" in out(header), (header, out(header))
         assert "names no parent" not in out("Level: L0. Parent: none (L0 reports to the owner).")
+        # Level and Parent read from one line; two Level lines fail; "none" is a whole value; only one closing period goes
+        assert f"FAIL: {no_parent}" in out("Level: L3.\nParent: lead.")
+        two = "the master plan's header has two Level lines: keep one."
+        assert f"FAIL: {two}" in out("Level: L3. Parent: lead.\nLevel: L2. Parent: lead."), out("Level: L3. Parent: lead.\nLevel: L2. Parent: lead.")
+        assert out("Level: L3. Parent: none-bot.") == "ok", out("Level: L3. Parent: none-bot.")
+        assert f"FAIL: {owner}" in out("Level: L0. Parent: none-bot.")
+        assert bad.format("foo.") in out("Level: L3. Parent: foo.."), out("Level: L3. Parent: foo..")
+        assert bad.format("foo  ") in out("Level: L3. Parent: foo  ."), out("Level: L3. Parent: foo  .")  # no space before the closing period
         # a master plan on Kit 0.14.6 prints exactly what it printed before, with the lines good, bad or absent
         before = out(head, kit="0.14.6")
         assert before == "ok", before
@@ -764,6 +772,21 @@ def new_goal_levels_test() -> None:
         assert got.returncode != 0 and master == "", got
         got, master = make("--parent", "two words")
         assert got.returncode != 0 and master == "" and "--parent" in got.stderr, got
+        for parent in ("foo.", ".", "..", "none"):  # what check-goal.py would fail
+            got, master = make("--parent", parent)
+            assert got.returncode != 0 and master == "" and "--parent" in got.stderr, (parent, got)
+    # every new-goal.py example in the docs passes --parent (or --level L0), or it fails when copied
+    root = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
+    docs = [os.path.join(d, f) for d, _, fs in os.walk(os.path.join(root, "skills")) for f in fs if f.endswith(".md")]
+    for path in docs + [os.path.join(root, "README.md")]:
+        if os.path.exists(path):
+            with open(path) as f:
+                for line in f.read().splitlines():
+                    if "new-goal.py --slug" in line:
+                        assert "--parent" in line or "--level L0" in line, (path, line)
+    with open(os.path.join(root, "CHANGELOG.md")) as f:
+        unreleased = f.read().split("\n## ", 2)[1]
+    assert "--parent <session>" in unreleased and "below L0" in unreleased, unreleased[:200]
 
 
 def reports_test() -> None:

@@ -28,6 +28,8 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - run: python3 skills/write-goal/scripts/test_goal_kit.py
+      - run: python3 -W error::DeprecationWarning -m unittest tests/test_skill_guard.py
+      - run: python3 -W error::DeprecationWarning .github/privacy/test_check.py
 
   secrets:
     runs-on: ubuntu-latest
