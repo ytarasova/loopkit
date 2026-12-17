@@ -1140,7 +1140,7 @@ def page_check_test() -> None:
             assert len(f.read().split()) == 1 and "not checked" in got.stderr, got.stderr
         # a node that does not finish within NODE_TIMEOUT is a failure line, not a hang
         with open(f"{fake}/node", "w") as f:
-            f.write("#!/bin/sh\nexec sleep 20\n")
+            f.write(f"#!/bin/sh\nexec {shutil.which('sleep')} 20\n")
         sys.path.insert(0, HERE)
         spec = importlib.util.spec_from_file_location("check_page", os.path.join(HERE, "check-page.py"))
         mod = importlib.util.module_from_spec(spec)
@@ -1156,7 +1156,7 @@ def page_check_test() -> None:
         assert fails == ['page "t" does not render: its script 1 ("s") did not finish checking in 0.5 s.'], fails
         # the As-of search ignores comments, even one holding a ">"
         stamp = "<!-- a > b: As of 2026-01-01 08:00 UTC -->"
-        got = cp("t", "2026-01-01", "--html", page(stamp, edit=lambda h: re.sub(r"As of \d{4}-\d\d-\d\d \d\d:\d\d UTC", "Was", h)))
+        got = cp("t", "2026-01-01", "--html", page(stamp, edit=lambda h: h.replace("<dt>As of</dt>", "<dt>Was</dt>")))
         assert got.returncode == 1 and 'is out of date: it has no "As of' in got.stdout, got.stdout
         # a missing mark fails; a mark only in text, or only in a comment, is not a mark
         for mark in ("header", "own", "children"):
