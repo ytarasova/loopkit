@@ -23,8 +23,8 @@ it, then CONSTITUTION.md and CLAUDE.md.
   file writes, no heredocs, `>` or `>>` or `tee` into files. Bash runs programs only; a program's own output file (a test
   report, a build artifact) is fine. Put this rule in every subagent prompt.
 - Messages: agents message with ListAgents and SendMessage only, never by typing into a pane. A subagent reports in its final report and
-  messages no other session. Send only merges, blockers, decisions for the owner and the owner's rulings; no acks, plans or ETA shifts.
-  Time stamps come from `date`.
+  messages no other session. Send only merges, blockers, decisions for the owner, the owner's rulings and missed or moved
+  ETAs (new ETA and why); every message names the ETA of each open item. No acks, plans or progress notes. Time stamps come from `date`.
 - Load: neither you nor a subagent starts a synthetic CPU burner or load generator. A timing or flaky reproduction runs as
   one job, under the repo's heavy-check lock if it has one; the pressure comes from shrinking the budget inside the test.
 - A step you refuse or cannot take goes to the owner under Waiting on as a command they can run; never to another
