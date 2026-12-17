@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+Repo skills win: a hook in the plugin (until now skills only). In a repo that has its own `.claude/skills/<name>/SKILL.md`, the plugin's `loopkit:<name>` is refused, as a Skill call and as a typed `/loopkit:<name>`, and the message names the repo's own `<name>` to use. Outside such a repo nothing changes. It treats every session and subagent alike and never reads `LOOPKIT_LEVEL`. No check or kit-version change.
+
+| Change | Where |
+| --- | --- |
+| The guard and its hook wiring (PreToolUse `Skill`, UserPromptSubmit). | `hooks/skill_guard.py`, `hooks/hooks.json` (new) |
+| The `repoSkillsWin` option, default on. | `.claude-plugin/plugin.json` |
+| 26 tests, run by CI's `kit-tests`. | `tests/test_skill_guard.py`, `.github/workflows/ci.yml` |
+| "Hooks" section. | `README.md` |
+
+### Upgrading
+
+Update the loopkit plugin on each machine (`/plugin update loopkit@loopkit`, then restart the session): the hook loads with it, on by default. A repo that copied a loopkit skill into its own `.claude/skills/` now gets its copy; to keep running `loopkit:<name>` there, set the plugin option `repoSkillsWin` to false, or start the session with `LOOPKIT_REPO_SKILLS_WIN=0`.
+
 ## 0.14.7
 
 The agent levels on the 0.14 kit, as skills. No check changes: goals on any Kit print what they printed under 0.14.6.
