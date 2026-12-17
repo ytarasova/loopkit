@@ -20,7 +20,7 @@ import sys
 
 try:
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-    from level import level
+    from level import level  # pyright: ignore[reportAssignmentType]  # the fallback below is the same call that answers None
 except Exception:  # no level reader: no level, as before
     def level(cwd):
         return None

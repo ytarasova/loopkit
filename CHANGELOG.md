@@ -2,6 +2,46 @@
 
 <!-- scriv-insert-here -->
 
+## 0.14.73
+
+| Change | Where |
+| --- | --- |
+| `ruff check .` runs the bug-finding rules (pyflakes F and syntax errors E9) locally in about 0.2 s and in CI's new `lint` job, ruff pinned to 0.15.20. `ruff.toml` sets the rules and target py310. The seven findings it had (two unused imports, three f-strings with no placeholder, two unused variables) are fixed. | `ruff.toml`, `.github/workflows/ci.yml`, `skills/write-goal/SKILL.md`, `scripts/release.py`, `skills/write-goal/scripts/check-goal.py`, `skills/write-goal/scripts/test_goal_kit.py`, `tests/test_heavy.py`, `tests/test_release.py` |
+
+Upgrading: nothing to change. A repo with its own copy of the kit may add `ruff check .` to its checks.
+
+## 0.14.72
+
+| Change | Where |
+| --- | --- |
+| In an L0-L3 session (a session with no level is untouched) the shell guard refuses a Bash command with `no CPU burners: fake slowness in the test; to answer a prompt, use the installer's -y, or printf 'y\n' \|` when a command it runs is `yes`, `stress` or `stress-ng` (or a path ending in one), or when it has a `while true`, `while :` or `until false` loop and no `sleep` word anywhere in the command (a literal text check). `yes \| installer` is refused too. | `hooks/shell_guard.py`, `tests/test_shell_guard.py` |
+
+`heavy` picks its lock per repo, so no session has to remember `HEAVY_LOCK`.
+
+| Change | Where |
+| --- | --- |
+| `lock=<name>` on a `[repo <path>]` header of the default base's checks file (beside `cap=`, either order) gives that repo its own lock: slots, queue, log and checks (so caps) are `<dir of the default base>/<name>.*`. `HEAVY_LOCK` still wins; a name that is not a plain file name is ignored with one stderr line. | `bin/heavy`, `README.md`, `tests/test_heavy.py` |
+| The heavy guard ignores a trailing `lock=<name>` like `cap=<n>`. | `hooks/heavy_guard.py`, `tests/test_heavy_guard.py` |
+
+`bin/heavy`'s job log line gains two columns before the command, so lock wait can be summed per repo.
+
+| Change | Where |
+| --- | --- |
+| The log line gains the enqueue time (UTC ISO) and the wait in whole seconds before the command. Order: who, start, elapsed, rc, load, cap-kill, enqueue, wait, command; `heavy status`'s "last cap hit" reads the new command column. A job that queued also prints `heavy: acquired HH:MM:SS (waited Ns)` on stderr. | `bin/heavy`, `README.md`, `tests/test_heavy.py` |
+
+A type check, in the local loop and in CI.
+
+| Change | Where |
+| --- | --- |
+| `uvx pyright@1.1.414` (basic mode, Python 3.10) over the kit's Python, and `tsc --noEmit` (strict) over `hooks/hive.ts` and its test; the engine's own types are `any` stand-ins, so calls into the engine are not checked. A `typecheck` job in CI runs both. | `pyrightconfig.json`, `tsconfig.json`, `.github/typecheck/claude-code.d.ts`, `.github/workflows/ci.yml`, `README.md` |
+| The 109 basic-mode findings are cleared: type-only edits, targeted `# pyright: ignore[rule]` with a reason, and per-file rule switches in tests where a failed match raises and fails the test. | the Python scripts and `tests/` |
+
+Upgrading: nothing to change. A repo with its own copy of the kit may add the same two commands to its CI.
+
+### Upgrading from 0.14.71
+
+The heavy log line has two new fields before the command (enqueue time, wait seconds): a reader that took the command from field 7 now reads field 9.
+
 ## 0.14.71
 
 A released section now holds the whole change note: it lost its first lines when a note quoted scriv's own marker, and ran into the next heading.
