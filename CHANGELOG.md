@@ -15,6 +15,20 @@ Releases run in CI: merging a PR is the last human step, and releases stop queue
 
 Allow `github-actions` to push to `main` in any branch-protection ruleset, or the workflow's version commit is refused. Run `release.py <pr>` for the PR side only; add `--full` for the old behaviour, which races the workflow: either side's version commit may win, the loser refuses, and the end state is correct.
 
+## 0.14.58
+
+- `hooks/dispatch_guard.py`: in an L2 or L3 session of any model, a dispatch on opus or fable must have a `description`
+  whose first word (case-insensitive, leading punctuation stripped) is review, design, diagnose (or diagnosis),
+  research, audit or verify; else it is refused with `start the description with review/design/diagnose/research/audit/verify, or use
+  model: "sonnet" for a build (e.g. "Review: owner read of <goal>", "Verify: UX walk of <flow>")`; the owner-reader and
+  UX-walk text in write-goal says to dispatch with those descriptions. On opus or fable means: an explicit `model` of
+  opus or fable (a model that is not a string counts as none), no model and a type whose agent file pins opus or fable,
+  no model and no pin with `CLAUDE_CODE_SUBAGENT_MODEL` naming opus or fable, `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1` with
+  that variable naming opus or fable (any non-fork call), or a fork in an opus or fable session. A fork that meets the
+  rule is now allowed (0.14.38 refused every fork); `Fork` and `explore` match like `fork` and `Explore`. The no-model
+  rule is unchanged and judged first. Sonnet and haiku dispatches pass with any description. The write-goal,
+  orchestrate and supervise skills say the same in plain words.
+
 ## 0.14.57
 
 R0 is text and docs only: `check-pr.py` refuses an R0 claim when a changed file is not matched by the repo's `not_code` patterns and not under `plans_dir`.
