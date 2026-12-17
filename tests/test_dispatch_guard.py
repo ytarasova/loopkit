@@ -17,10 +17,10 @@ HOME = tempfile.mkdtemp()
 GITENV = {**{k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "LOOPKIT_", "TMUX", "ADE_", "CLAUDE_CODE_SUBAGENT"))}, "HOME": HOME,
           "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1"}
 L3 = {"LOOPKIT_LEVEL": "L3", "LOOPKIT_SESSION": "x"}
-DENY = ("name the model: model: \"sonnet\" or \"haiku\" for a build or a read, \"opus\" only for real design or review "
-        "(every dispatch names its model, whatever its type)")
+DENY = ('name the model: add model: "sonnet" or "haiku" (reads, builds), or model: "opus" with a description starting '
+        "Review/Design/Diagnose/Research/Audit/Verify")
 NOT_ALLOWED = "the owner allows opus, sonnet and haiku only; name one of them"
-FORK = {"subagent_type": "fork"}
+FORKED = "a fork can't name its model; dispatch a named subagent type with model set"
 DESC = ("start the description with review/design/diagnose/research/audit/verify, or use model: \"sonnet\" for a build "
         "(e.g. \"Review: owner read of <goal>\", \"Verify: UX walk of <flow>\")")
 OPUS, SONNET = "claude-opus-5-5", "claude-sonnet-5-5"
@@ -91,16 +91,19 @@ class Guard(unittest.TestCase):
             for m in models:
                 f.write(json.dumps({"type": "assistant", "message": {"model": m}}) + "\n")
 
-    def test_a_subagent_is_judged_on_its_own_model(self):
+    def test_a_fork_is_refused_at_every_level(self):
+        for lv in ("L0", "L1", "L2", "L3"):
+            env = {"LOOPKIT_LEVEL": lv, "LOOPKIT_SESSION": "x"}
+            for kw in ({}, {"description": "Review x"}, {"model": "sonnet"}, {"model": "opus", "description": "Review x"},
+                       {"session": SONNET}, {"session": None}, {"session": "claude-fable-5-2"}, {"prompt": "Review the diff."}):
+                self.refused(FORKED, env=env, subagent_type="fork", **kw)  # nothing a fork carries names its model
+            self.refused(FORKED, env=env, subagent_type="Fork")  # any case
+            self.refused(FORKED, env={**env, "CLAUDE_CODE_SUBAGENT_MODEL": "sonnet"}, subagent_type="FORK")
         parent = self.transcript(OPUS)
         self.sub_transcript(parent, "s1", SONNET)
-        self.sub_transcript(parent, "o1", OPUS)
-        # a fork runs on the session's model: the subagent's own transcript says which
-        self.allowed(path=parent, agent_id="s1", **FORK)  # a sonnet subagent's own fork
-        self.refused(DESC, path=parent, agent_id="o1", **FORK)
-        self.refused(DESC, path=parent, agent_id="missing", **FORK)  # no file: the parent's model
-        self.refused(DESC, path=parent, agent_id="a/../s1", **FORK)  # not an id: ignored
-        self.refused(DESC, path=parent, **FORK)  # the main thread
+        self.refused(FORKED, path=parent, agent_id="s1", subagent_type="fork")  # a subagent's fork too
+        self.allowed(env={}, subagent_type="fork")  # no level: untouched
+        self.allowed(env={}, subagent_type="Fork", session=SONNET)
 
     def test_subagent_model_env_names_the_model(self):
         for v in ("sonnet", "haiku", "claude-sonnet-5-5"):
@@ -111,7 +114,6 @@ class Guard(unittest.TestCase):
             self.refused(env={**L3, "CLAUDE_CODE_SUBAGENT_MODEL": v})
         for v in ("opus", "claude-opus-5-5"):
             self.refused(DESC, env={**L3, "CLAUDE_CODE_SUBAGENT_MODEL": v})
-        self.refused(DESC, env={**L3, "CLAUDE_CODE_SUBAGENT_MODEL": "sonnet"}, **FORK)  # a fork ignores it
         inherit = os.path.join(HOME, ".claude", "agents", "env-inherit.md")
         self.agent_file(inherit, "model: inherit")
         self.refused(env={**L3, "CLAUDE_CODE_SUBAGENT_MODEL": "sonnet"}, subagent_type="env-inherit")  # the pin wins
@@ -125,7 +127,6 @@ class Guard(unittest.TestCase):
         self.allowed(env={**force, "CLAUDE_CODE_SUBAGENT_MODEL": "haiku"}, subagent_type="force-inherit")  # it forces all
         self.refused(DESC, env={**force, "CLAUDE_CODE_SUBAGENT_MODEL": "opus"})
         self.refused(NOT_ALLOWED, env={**force, "CLAUDE_CODE_SUBAGENT_MODEL": "fable"}, model="sonnet")
-        self.refused(DESC, env={**force, "CLAUDE_CODE_SUBAGENT_MODEL": "sonnet"}, **FORK)
         self.refused(env={**L3, "CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "1"})  # no model var
         self.refused(env={**force, "CLAUDE_CODE_SUBAGENT_MODEL": "sonnet", "CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "0"},
                      subagent_type="force-inherit")  # not forced: the inherit pin wins
@@ -191,10 +192,7 @@ class Guard(unittest.TestCase):
         self.refused(DESC, model="opus", description="Owner read of x")
 
     def test_type_names_match_in_any_case(self):
-        self.refused(DESC, subagent_type="Fork", description="port x")
-        self.allowed(subagent_type="FORK", description="Review x")
-        self.allowed(subagent_type="FORK", description="port x", session=SONNET)
-        self.refused(DESC, subagent_type="Fork", model="sonnet", description="port x")  # a fork ignores its model
+        self.refused(FORKED, subagent_type="Fork", description="port x")
         self.refused(DESC, subagent_type="explore", description="build", model="opus")
         self.refused(subagent_type="PLAN")
 
@@ -217,8 +215,6 @@ class Guard(unittest.TestCase):
         self.refused(DESC, env=force, description="build x", model="haiku", subagent_type="env-pin-sonnet")
         self.allowed(env=force, description="Verify x", model="sonnet")
         self.allowed(env={**force, "CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "0"}, description="build x", model="sonnet")
-        self.refused(DESC, env=force, description="build x", **FORK)  # a fork: the session's model
-        self.allowed(env=force, description="build x", session=SONNET, **FORK)
 
     def test_every_level_is_judged_and_no_level_is_not(self):
         for lv in ("L3", "L2", "L1", "L0"):
@@ -227,7 +223,7 @@ class Guard(unittest.TestCase):
             self.refused(NOT_ALLOWED, env=env, model="fable", description="review")
             self.refused(env=env)
             self.allowed(env=env, model="sonnet")
-        for kw in ({"model": "opus", "description": "build"}, {"model": "fable"}, {}, {"subagent_type": "Explore"}, FORK):
+        for kw in ({"model": "opus", "description": "build"}, {"model": "fable"}, {}, {"subagent_type": "Explore"}, {"subagent_type": "fork"}):
             self.allowed(env={}, **kw)  # no level: the owner's own session
             self.allowed(env={}, session="claude-fable-5-2", **kw)
 
@@ -280,28 +276,6 @@ class Guard(unittest.TestCase):
         self.refused(subagent_type="plug:missing")
         self.refused(subagent_type="nope:w")
 
-    def test_fork(self):
-        self.allowed(subagent_type="fork", description="Diagnose the failing gate")
-        self.refused(DESC, subagent_type="fork", description="port x")
-        self.refused(DESC, subagent_type="fork")
-        self.refused(DESC, subagent_type="fork", model="sonnet", description="build")  # a fork ignores its model
-        self.allowed(subagent_type="fork", model="sonnet", description="review the diff")
-        self.refused(DESC, subagent_type="fork", prompt="Review the diff.")  # the prompt is never read
-        self.refused(NOT_ALLOWED, subagent_type="fork", description="Reviewer notes", session="claude-fable-5-2")
-        self.allowed(subagent_type="fork", description="port x", session=SONNET)
-        self.allowed(subagent_type="fork", session=SONNET)
-        self.allowed(subagent_type="fork", session=None)  # session model unknown: fail open
-        self.allowed(env={"LOOPKIT_LEVEL": "L1", "LOOPKIT_SESSION": "x"}, subagent_type="fork", session=SONNET)
-
-    def test_an_unknown_effective_model_is_allowed_with_a_stderr_note(self):
-        for kw in ({"session": None}, {"path": self.transcript()}, {"path": self.transcript("<synthetic>")}):
-            out, err = self.run_hook(**FORK, **kw)
-            self.assertIsNone(out)
-            self.assertEqual(len(err.strip().splitlines()), 1, err)
-            self.assertIn("unknown", err)
-        out, err = self.run_hook(**FORK, session=SONNET)  # a known model: no note
-        self.assertEqual((out, err), (None, ""))
-
     def test_no_type_is_exempt_from_naming_a_model(self):
         for t in ("general-purpose", "Explore", "Plan", "claude-code-guide", "web-fetch", "statusline-setup"):
             self.refused(subagent_type=t)
@@ -310,19 +284,6 @@ class Guard(unittest.TestCase):
             self.allowed(subagent_type=t, model="haiku", description="build")
             self.refused(DESC, subagent_type=t, model="opus", description="build")
             self.refused(NOT_ALLOWED, subagent_type=t, model="fable")
-
-    def test_synthetic_models_are_skipped(self):
-        self.refused(DESC, subagent_type="fork", path=self.transcript(OPUS, "<synthetic>"))
-        self.allowed(path=self.transcript("<synthetic>"), **FORK)  # nothing real: fail open
-
-    def test_transcript_window_grows(self):
-        self.refused(DESC, path=self.transcript(OPUS, after=500_000), **FORK)  # past 200 KB
-        self.allowed(path=self.transcript(OPUS, after=5_000_000), **FORK)  # past the 4 MB cap
-        self.refused(DESC, path=self.transcript(OPUS, pad=500_000), **FORK)  # the first line is cut
-
-    def test_unreadable_transcript_allowed(self):
-        self.allowed(path=self.repo, **FORK)  # a directory
-        self.allowed(path=self.transcript(), **FORK)  # no assistant line
 
     def test_other_tools_ignored(self):
         self.allowed(tool="Bash")

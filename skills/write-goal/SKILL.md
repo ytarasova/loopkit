@@ -261,8 +261,8 @@ before its `Model:` names no second build verb ("Design and implement ...",
 goal is handed over. Every subagent dispatch names its model, of any type
 (Explore and Plan included), and only opus, sonnet or haiku are allowed: builds
 and reads use sonnet (haiku when mechanical). An opus dispatch's description starts with
-review, design, diagnose, research, audit or verify. A fork runs on the
-session's model, so never fork to build.
+review, design, diagnose, research, audit or verify. A fork can't
+name its model and is refused, so never fork.
 
 **The sequence.** Every task runs these steps in this order. A step starts
 only when the one before it passed; a failure goes back to the step that

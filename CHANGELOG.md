@@ -6,17 +6,18 @@
   punctuation stripped) is review, design, diagnose (or diagnosis), research, audit or verify; else it is refused with
   `start the description with review/design/diagnose/research/audit/verify, or use model: "sonnet" for a build (e.g.
   "Review: owner read of <goal>", "Verify: UX walk of <flow>")`; the owner-reader and UX-walk text in write-goal says to
-  dispatch with those descriptions. A fork that meets the rule is now allowed (0.14.38 refused every fork); `Fork` and
-  `explore` match like `fork` and `Explore`. Sonnet and haiku dispatches pass with any description.
+  dispatch with those descriptions. `Fork` and `explore` match like `fork` and `Explore`. Sonnet and haiku dispatches
+  pass with any description.
 - Model allow-list. `hooks/dispatch_guard.py` now judges every level session (L0 to L3, any session model; no level is
-  untouched). The effective model is the first of the explicit `model`, the agent file's pin, `CLAUDE_CODE_SUBAGENT_MODEL`
-  (first of all when `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1`), and for a fork the session's model from the transcript. It
+  untouched). The effective model is the first of the explicit `model`, the agent file's pin and
+  `CLAUDE_CODE_SUBAGENT_MODEL` (first of all when `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1`, the real effective model). It
   must be opus, sonnet or haiku (an alias, or `claude-(opus|sonnet|haiku)-...`, dated ids included); else the call is
-  refused with `the owner allows opus, sonnet and haiku only; name one of them`. An unknown effective model is allowed,
-  with a stderr note. Every dispatch must name its model, of any type: Explore, Plan, claude-code-guide, web-fetch and
-  statusline-setup lose their exemption, and the no-model refusal says to pick sonnet or haiku for reads and opus only for
-  real design or review. It replaces the L2/L3 opus-session-only no-model rule. Replay counts of the dispatches that
-  change are in the PR body.
+  refused with `the owner allows opus, sonnet and haiku only; name one of them`. Every dispatch must name its model, of
+  any type: Explore, Plan, claude-code-guide, web-fetch and statusline-setup lose their exemption, and the refusal reads
+  `name the model: add model: "sonnet" or "haiku" (reads, builds), or model: "opus" with a description starting
+  Review/Design/Diagnose/Research/Audit/Verify`. A fork can't name a model, so at every level with a level file it is
+  refused with `a fork can't name its model; dispatch a named subagent type with model set`. This replaces the L2/L3
+  opus-session-only no-model rule. Replay counts of the dispatches that change are in the PR body.
 - New `hooks/model_warn.py`, a SessionStart and PostModelSwitch hook: when the session's own model is not on the list it
   warns in a `systemMessage` and in `additionalContext`. SessionStart reads the input's `model`, else the last real
   assistant model in the transcript tail; PostModelSwitch reads `to_model`. It never blocks; PreModelSwitch is not hooked.

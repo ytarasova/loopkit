@@ -24,11 +24,16 @@ class ModelWarn(unittest.TestCase):
     def tearDownClass(cls):
         cls.tmp.cleanup()
 
-    def transcript(self, *models):
+    def transcript(self, *models, pad=0, after=0):
+        """One assistant line per model; `pad` bytes of user text before them, `after` bytes after."""
         path = os.path.join(self.tmp.name, f"t{len(os.listdir(self.tmp.name))}.jsonl")
+        user = lambda n: json.dumps({"type": "user", "message": {"content": "x" * n}}) + "\n"  # noqa: E731
         with open(path, "w") as f:
+            f.write(user(pad))
             for m in models:
                 f.write(json.dumps({"type": "assistant", "message": {"model": m}}) + "\n")
+            if after:
+                f.write(user(after))
         return path
 
     def run_hook(self, raw=None, **data):
@@ -63,6 +68,12 @@ class ModelWarn(unittest.TestCase):
         self.quiet("SessionStart", source="clear", transcript_path=self.transcript("claude-fable-5-2", "claude-sonnet-5-5"))
         self.warned("SessionStart", source="clear", model="", transcript_path=self.transcript("claude-fable-5-2"))  # empty: omitted
         self.quiet("SessionStart", source="clear", model="sonnet", transcript_path=self.transcript("claude-fable-5-2"))  # field first
+
+    def test_transcript_window_grows(self):
+        self.warned("SessionStart", source="clear", transcript_path=self.transcript("claude-fable-5-2", after=500_000))  # past 200 KB
+        self.quiet("SessionStart", source="clear", transcript_path=self.transcript("claude-fable-5-2", after=5_000_000))  # past 4 MB
+        self.warned("SessionStart", source="clear", transcript_path=self.transcript("claude-fable-5-2", pad=500_000))  # first line cut
+        self.quiet("SessionStart", source="clear", transcript_path=self.tmp.name)  # a directory
 
     def test_unknown_model_is_quiet(self):
         self.quiet("SessionStart", source="startup")

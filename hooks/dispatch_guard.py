@@ -4,23 +4,21 @@ model, the model is opus, sonnet or haiku, and a dispatch on opus says what it i
 
 Reads the hook JSON on stdin. In a level session (L0 to L3, see level.py; main thread or subagent), whatever the session's
 model, it refuses (exit 0 + a deny JSON on stdout):
+  0. a fork (below);
   1. an Agent call that names no model, of any type (Explore, Plan, claude-code-guide, web-fetch, statusline-setup and
      general-purpose included): pick sonnet or haiku for reads and builds, opus only for real design or review;
   2. an effective model that is not opus, sonnet or haiku: "the owner allows opus, sonnet and haiku only; name one of them";
   3. a dispatch on opus without a `tool_input.description` that starts with review, design, diagnose, research, audit or
      verify (first word, case-insensitive, leading punctuation stripped). The prompt is never read.
-  effective model  the first of: `CLAUDE_CODE_SUBAGENT_MODEL` when `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1` (any non-fork call);
+  effective model  the first of: `CLAUDE_CODE_SUBAGENT_MODEL` when `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1` ;
                    `tool_input.model`; the agent definition's frontmatter `model:` (not `inherit`), read by FILE name
                    (`<type>.md`, not the frontmatter `name:`) from the first file found of `<repo>/.claude/agents/`,
                    `~/.claude/agents/`, and for `plugin:name` the newest `~/.claude/plugins/cache/*/<plugin>/*/agents/<name>.md`;
                    `CLAUDE_CODE_SUBAGENT_MODEL` (not `inherit`; an `inherit` pin wins over it). Each of these counts as
                    naming the model. A model is allowed when it is an alias (opus, sonnet, haiku) or claude-(opus|sonnet|haiku)-...,
                    a dated id included, in any case.
-  fork             `subagent_type: "fork"` names nothing and runs on the session's model: that model is the effective one.
-                   The last real (not `<synthetic>`) assistant `message.model` in the tail of `transcript_path` (200 KB,
-                   doubled up to 4 MB while it holds none); for a subagent's call (`agent_id`), its own transcript
-                   `<transcript_path without .jsonl>/subagents/agent-<id>.jsonl` when that file exists. Unknown: allowed,
-                   with one line on stderr.
+  fork             `subagent_type: "fork"` (any case) can't name a model: refused at every level with a level file, with
+                   "a fork can't name its model; dispatch a named subagent type with model set".
 No level (the owner's own sessions) and any error (one line on stderr) are allowed. Writes nothing, not even a .pyc.
 """
 
@@ -41,8 +39,9 @@ MODEL = r"(?:opus|sonnet|haiku|claude-(?:opus|sonnet|haiku)-[\w.-]+)(?:\[\w+\])?
 ALLOWED = re.compile(MODEL, re.I)
 OPUS = re.compile(r"(?:claude-)?opus\b", re.I)
 TAIL, CAP = 200_000, 4_000_000
-DENY = ("name the model: model: \"sonnet\" or \"haiku\" for a build or a read, \"opus\" only for real design or review "
-        "(every dispatch names its model, whatever its type)")
+DENY = ('name the model: add model: "sonnet" or "haiku" (reads, builds), or model: "opus" with a description starting '
+        "Review/Design/Diagnose/Research/Audit/Verify")
+FORKED = "a fork can't name its model; dispatch a named subagent type with model set"
 NOT_ALLOWED = "the owner allows opus, sonnet and haiku only; name one of them"
 OPUS_WORDS = ("review", "design", "diagnose", "diagnosis", "research", "audit", "verify")
 DESC = ("start the description with review/design/diagnose/research/audit/verify, or use model: \"sonnet\" for a build "
@@ -115,47 +114,34 @@ def described(ti):
     return bool(m) and m.group(1).lower() in OPUS_WORDS
 
 
-def own_session_model(data):
-    """The session's model: a subagent's own transcript beside the parent's when it exists, else the parent's tail."""
-    path, aid = data.get("transcript_path"), str(data.get("agent_id") or "")
-    if re.fullmatch(r"[\w-]+", aid) and isinstance(path, str):
-        own = os.path.join(os.path.splitext(path)[0], "subagents", f"agent-{aid}.jsonl")
-        path = own if os.path.exists(own) else path
-    return session_model(path)
-
-
-def effective(data, kind, cwd, fork):
-    """The model the call runs on, and whether the call names one: explicit, agent pin, env var; a fork runs on the session's.
-    CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1 puts any non-fork call on the env var. (None, False) = a call that names none."""
+def effective(data, kind, cwd):
+    """The model the call runs on, or None when it names none: explicit, agent pin, env var.
+    CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1 puts the call on the env var, as Claude Code does."""
     model = data["tool_input"].get("model")
     env = os.environ.get("CLAUDE_CODE_SUBAGENT_MODEL", "")
-    if fork:
-        return own_session_model(data), True
     pin = pinned(kind, cwd)
     if os.environ.get("CLAUDE_CODE_SUBAGENT_MODEL_FORCE") == "1" and env.lower() not in ("", "inherit"):
-        return env, True
+        return env
     if model and isinstance(model, str):  # any other value counts as none
-        return model, True
+        return model
     if pin not in ("", "inherit"):
-        return pin, True
+        return pin
     if pin == "" and env.lower() not in ("", "inherit"):  # an `inherit` pin wins over the variable
-        return env, True
-    return None, False
+        return env
+    return None
 
 
 def judge(data):
     """The refusal reason for an Agent call, or None."""
     ti = data["tool_input"]
     kind, cwd = str(ti.get("subagent_type") or ""), data.get("cwd") or os.getcwd()
-    fork = kind.lower() == "fork"
     if not level(cwd):  # L0 to L3 are judged alike; no level (the owner's own sessions) is untouched
         return None
-    eff, named = effective(data, kind, cwd, fork)
-    if not named:
+    if kind.lower() == "fork":  # it runs on the session's model and cannot name one
+        return FORKED
+    eff = effective(data, kind, cwd)
+    if eff is None:
         return DENY
-    if eff is None:  # only a fork in a session whose model the transcript does not show
-        print("dispatch_guard: the session's model is unknown; allowing the fork", file=sys.stderr)
-        return None
     if not ALLOWED.fullmatch(eff.strip()):
         return NOT_ALLOWED
     return DESC if OPUS.match(eff.strip()) and not described(ti) else None

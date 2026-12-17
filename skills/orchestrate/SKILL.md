@@ -71,7 +71,7 @@ done, the worktree is yours to remove (job 6).
    (Bash runs programs). Add the host's rule for heavy checks, if it has one. Every subagent dispatch names its model:
    every type names one, Explore, Plan and general-purpose included, and only opus, sonnet or haiku are allowed:
    builds and reads use sonnet (haiku when mechanical); an opus dispatch's description starts with review, design, diagnose,
-   research, audit or verify; a fork runs on the session's model, so never fork to build.
+   research, audit or verify; a fork can't name its model and is refused, so never fork.
    Put this in each L3's brief and hold it to it at each sweep: the L3 fans its independent chunks out to sonnet
    builder subagents, 3 to 6 at once while chunks wait, never above `max_parallel` (default 5; raise it in
    `.claude/loopkit.json` for 6), within the host's heavy-check lock and memory. Each lane has its own worktree and

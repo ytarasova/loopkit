@@ -221,9 +221,9 @@ def risk_pr_test() -> None:
         assert "changes src/crlf.txt" in chk("Risk: R0 because x", quick, {"risk_r2_diff": ["^DROP_TABLE$"]})
         at(extra={"a\rb.sh": "x\n"})
         assert "changes src/a\rb.sh, which matches" in chk("Risk: R0 because x", quick, {"risk_r2": ["src/a\rb.sh"]})
-        # R2 names opus or fable in its Review
-        assert "naming opus or fable" in chk("Risk: R2 because x", base.replace("opus", "sonnet"))
-        assert chk("Risk: R2 because x", base.replace("opus", "fable")).strip() == "ok"
+        # R2 names opus in its Review; fable is no model the kit accepts
+        assert "naming opus," in chk("Risk: R2 because x", base.replace("opus", "sonnet"))
+        assert "naming opus," in chk("Risk: R2 because x", base.replace("opus", "fable"))
         # a PR: the head and its base are fetched and diffed; an unfetchable one fails, never passes
         head = at(ops_sh=sh.replace("echo a", "echo A"))
         g("push", "-q", "origin", "HEAD:refs/pull/7/head")
@@ -1783,14 +1783,16 @@ def pr_body_ci_shape_test() -> None:
         assert 'no "**Docs**" line' in pr(CI_BODY.replace(docs, ""))
         assert "Docs names no guide" in pr(CI_BODY.replace(docs, "**Docs** updated"))
         assert "Docs is not-applicable, but the Release notes describe a change" in pr(CI_BODY.replace(docs, "**Docs** not-applicable, internal"))
-        # Review: its heading, each required line, the model on the code review, and R2 naming opus or fable
+        # Review: its heading, each required line, the model on the code review, and R2 naming opus
         assert 'no "## Checks"' in pr(CI_BODY.replace("## Checks", "## Review"))
         assert 'no "## Checks"' in pr(CI_BODY.replace("## Checks", "## checks"))  # a configured heading is matched as written
         assert 'no "## Checks"' in pr(CI_BODY.replace("## Checks", "## Checks:"))
         assert "Checks has no line for the final pass" in pr(CI_BODY.replace("- final pass: cross-checked, clean\n", ""))
         assert "Checks has no line for an outside review" in pr(CI_BODY.replace("- outside review, by a fresh opus context: clean\n", ""))
         assert "the Outside review line names no model" in pr(CI_BODY.replace("by a fresh opus context", "by a fresh context"))
-        assert "needs a Checks line naming opus or fable" in pr(CI_BODY.replace("Risk: R1", "Risk: R2").replace("opus", "sonnet"))
+        assert "needs a Checks line naming opus," in pr(CI_BODY.replace("Risk: R1", "Risk: R2").replace("opus", "sonnet"))
+        assert "needs a Checks line naming opus," in pr(CI_BODY.replace("Risk: R1", "Risk: R2").replace("opus", "fable"))
+        assert "the Outside review line names no model" in pr(CI_BODY.replace("by a fresh opus context", "by a fresh fable context"))
         assert pr(CI_BODY.replace("Risk: R1", "Risk: R2")).strip() == "ok"
         one = CI_BODY.split("## Checks")[0] + "## Checks\n\n- simplify: nothing to cut here\n"
         assert cpr.problems(one, [], {}, ["tests", "lint"], risk="R0", lay=lay) == [], cpr.problems(one, [], {}, ["tests", "lint"], risk="R0", lay=lay)
@@ -1937,31 +1939,33 @@ def runs_test() -> None:
 
 
 def opus_build_test() -> None:
-    """C8, main's rule (src/core/plan.ts): a step on opus or fable is a build step unless its title starts with design, review,
+    """C8, main's rule (src/core/plan.ts): a step on opus is a build step unless its title starts with design, review,
     diagnose or orchestrate and carries no second, build verb; the cases are main's test/core/plan.test.ts."""
     with tempfile.TemporaryDirectory() as tmp:
         repo, texts, check, tick = goal_fixture(tmp)
         m, said = texts["master"], "no design, review, diagnosis or orchestration"
         whole = lambda text, master=m: check(master=master.replace("filled Proves UC1. Model: sonnet, a specified function.", text))
         for fine in ("Build it. Model: sonnet.", "Rename. Model: haiku.", "Design the data model. Model: opus.", "Fresh-context review of the diff. Model: opus.",
-                     "Diagnose the failed gate. Model: fable.", "Built earlier. Built on: opus (before the rule).",
-                     "Fresh-context review of the branch. Model: opus.", "Design the hook API. Model: opus.", "Whole-tree review. Model: fable.",
+                     "Diagnose the failed gate. Model: opus.", "Built earlier. Built on: opus (before the rule).",
+                     "Fresh-context review of the branch. Model: opus.", "Design the hook API. Model: opus.", "Whole-tree review. Model: opus.",
                      "Diagnosis of the red gate. Model: opus.", "Review of the diff. Model: opus.", "Diagnose the failing build. Model: opus.",
                      "Design the build pipeline. Model: opus.", "Review the fix. Model: opus.", "Design the port for pages. Model: opus.",
-                     "Orchestrate the lead. Model: opus.", "Security review of the login. Model: opus.", "UX review. Model: fable.",
+                     "Orchestrate the lead. Model: opus.", "Security review of the login. Model: opus.", "UX review. Model: opus.",
                      "Final review. Model: opus."):
             assert said not in whole(fine), fine
-        for built in ("Core: the parser. Model: opus.", "Adapter and CLI,\n   wired in. Model: opus.", "Docs. Model: fable.",
+        for built in ("Core: the parser. Model: opus.", "Adapter and CLI,\n   wired in. Model: opus.", "Docs. Model: opus.",
                       "Implement the review module per the design doc. Model: opus.", "Build it. Model: **opus**.", "Build it. Model: `opus`.",
-                      "Build it. Model: claude-opus-5-5.", "Build it. Model: claude-fable-5-2.", "Build it. Model: Opus 5.5.",
+                      "Build it. Model: claude-opus-5-5.", "Build it. Model: Opus 5.5.",
                       "Review fixes: build the adapter. Model: opus.", "Design and implement the hook. Model: opus.",
                       "Review and port the check. Model: opus.", "Design and build the adapter. Model: opus.", "Review, then fix the findings. Model: opus.",
                       "Design; implement it. Model: opus.", "Design; build the adapter. Model: opus.", "Review, then port the check. Model: opus."):
             assert said in whole(built), built
+        for fable in ("Build it. Model: fable.", "Design the data model. Model: claude-fable-5-2."):  # no longer a model the kit accepts
+            assert "step names no model" in whole(fable), fable
         # every input of main's test/core/plan.test.ts (48bc006, "plan --check reads the whole step"), with main's count of findings;
         # a step's text goes after "1. ", later steps and bold lines are on their own lines
         for steps, want in (
-                ("Core: the parser. Model: sonnet.\n2. Adapter and CLI,\n   wired in. Model: opus.\n3a. Docs. Model: fable.", 2),
+                ("Core: the parser. Model: sonnet.\n2. Adapter and CLI,\n   wired in. Model: opus.\n3a. Docs. Model: opus.", 2),
                 ("Build it.\n**Model:** opus", 1),
                 ("Design and implement the hook. Model: opus.\n2. Review and port the check. Model: opus.\n3. Review of the diff. Model: opus.", 2),
                 ("Review: build the adapter. Model: opus.", 1),
@@ -2128,7 +2132,7 @@ def parse_and_warning_test() -> None:
         assert said in whole("Adapter and CLI,\n   wired in. Model: opus."), "continuation lines join"
         assert said not in whole("Build X. Model: sonnet. Lands: main.\n**Note**\n2. Build Y. Model: opus."), "a bold label ends Steps"
         assert said in check(master=m.replace("**Steps**", "### Steps").replace("filled Proves UC1. Model: sonnet, a specified function.", "Build it. Model: opus."))
-        assert said in whole("Core. Model: sonnet. Lands: main.\n3a. Docs. Model: fable.")
+        assert said in whole("Core. Model: sonnet. Lands: main.\n3a. Docs. Model: opus.")
         assert said not in whole("Build X. Model: sonnet. Lands: main.\n**Gates:**\n2. Build Y. Model: opus."), "a bold line with a colon but no Model: ends Steps"
         build = "filled Proves UC1. Model: sonnet, a specified function."
         for head, opens in (("**Steps:**", True), ("**STEPS**", True), ("### Steps:", True), ("**Steps for later**", False), ("**Steps and gates**", False)):
@@ -2315,7 +2319,7 @@ def test_run_anchor_test() -> None:
 
 
 def opus_whole_line_test() -> None:
-    """C8: the step's title decides, not a design word later in its line: a step on opus or fable that does not start with
+    """C8: the step's title decides, not a design word later in its line: a step on opus that does not start with
     design, review, diagnose or orchestrate is a build, and so is one that names a second, build verb."""
     with tempfile.TemporaryDirectory() as tmp:
         repo, texts, check, tick = goal_fixture(tmp)
@@ -2326,7 +2330,7 @@ def opus_whole_line_test() -> None:
                       "Write the design doc. Model: opus.", "Review fixes and merge. Model: opus.", "Design and implement the queue. Model: opus."):
             assert said in whole(built), built
         for fine in ("Design the queue. Model: opus 5.5, the concurrency is subtle.", "Review the parser. Model: opus.",
-                     "Fresh-context review of step 2. Model: opus.", "Diagnose the failed gate. Model: fable.", "Implement the parser. Model: sonnet."):
+                     "Fresh-context review of step 2. Model: opus.", "Diagnose the failed gate. Model: opus.", "Implement the parser. Model: sonnet."):
             assert said not in whole(fine), fine
         assert said not in whole("Review the branch, then add notes. Model: opus."), "add is not a build verb of the rule"
         for titled in ("Review the parser. Then fix it. Model: opus.", "Review the parser: then fix it. Model: opus."):
@@ -3005,8 +3009,8 @@ def main() -> None:
         assert "step names no model" not in check(master=m.replace("Model: sonnet, a specified function.", "Model: haiku, a rename."))
         assert "names no orchestrator" in check(master=re.sub(r"Orchestrator: [^\n]*", "Orchestrator: someone", m))
         fable = re.sub(r"Orchestrator: \S+", "Orchestrator: Fable 5.2,", m)
-        assert "the goal does not name it" in check(master=fable), check(master=fable)
-        assert "the goal does not name it" not in check(master=fable, goal=texts["goal"].replace("Opus 5.5", "Fable 5.2"))
+        assert "names no orchestrator" in check(master=fable), check(master=fable)  # fable is no orchestrator the kit accepts
+        assert "names no orchestrator" in check(master=fable, goal=texts["goal"].replace("Opus 5.5", "Fable 5.2"))
         assert "each subagent runs on the model" in check(goal=texts["goal"].replace("the model its step names", "a model"))
         assert "UC1 is proven by no plan step" in check(master=m.replace("Proves UC1.", "Does not cover UC1."))
         ui = m.replace("| UC1 | filled | filled |", "| UC1 | filled | ui |")

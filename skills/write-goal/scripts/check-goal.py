@@ -16,7 +16,7 @@ Fails (exit 1) on what would break or mislead the run; warns on what a person sh
   master      "## Asks": "| A<n> | <the owner's words> | <UC ids that exist, or dropped by <owner> YYYY-MM-DD> |"
   master      "## Use cases" with "| UC<n> | who does what | ui, service or cli |" rows, each on some plan's
               "Proves UC<n>." line (a use case no step proves is a hole)
-  master      "## Models" with "Orchestrator: Opus 5.5" or "Fable 5.2" (and the goal naming the same model), and
+  master      "## Models" with "Orchestrator: Opus 5.5" (and the goal naming the same model), and
               "Model: haiku|sonnet|opus" on every numbered step of every plan (write-goal's models.md)
   progress    a "Tracking: https://... ETA: YYYY-MM-DD HH:MM <zone>" line above the first section: the tracking page, built locally with page.py
   progress    a "**Now (YYYY-MM-DD HH:MM UTC):**" line no older than the last Log entry; no stamp (Now, Log,
@@ -42,7 +42,7 @@ Fails (exit 1) on what would break or mislead the run; warns on what a person sh
               grants merging names its command in backticks; the lessons file stays under 80 KB
   kit 0.14.5  for a goal whose master plan says "Kit: 0.14.5" or later: the goal carries "ladder" and "Read, Edit and
               Write" (files change only with those tools, never by shell scripting); each plan step names
-              "Lands: main", "Lands: set <name>: <reason>" or "Lands: plan PR: <reason>", and none on opus or fable
+              "Lands: main", "Lands: set <name>: <reason>" or "Lands: plan PR: <reason>", and none on opus
               unless its line names design, review, diagnosis or orchestration; a ticked step names
               "landed: main|set <name>|plan PR", never above its plan's landing, and a lower one only with a
               "Ruling:" line naming "Plan N step M"; its evidence file passes check-pr.py --closed (Live and Signal
@@ -76,12 +76,12 @@ import config
 check_pr = importlib.import_module("check-pr")  # the file keeps its CLI name
 
 EM_DASH = "\u2014"
-# C8, loopkit main's rule (src/core/plan.ts, 48bc006): a step on opus or fable is a build step unless its title starts with a
+# C8, loopkit main's rule (src/core/plan.ts, 48bc006): a step on opus is a build step unless its title starts with a
 # design word and the whole step before `Model:` names no second, build verb.
 STEP_PREFIX = re.compile(r"^(?:(?:fresh-context|whole-\w+|final|ux|security)\s+)*", re.I)
 NOT_BUILD = re.compile(r"^(?:design|review|diagnose|diagnosis|orchestrate)\b", re.I)
 BUILDS = re.compile(r"^\w+\s+fixes\b|(?:[,;:.]|\band\b|\bthen\b)\s*(?:then\s+)?(?:fix(?!es)|build|implement|port)\w*\b", re.I)
-BIG_MODEL = re.compile(r"\bModel:\s*(?:[a-z]+-)?(opus|fable)\b", re.I)
+BIG_MODEL = re.compile(r"\bModel:\s*(?:[a-z]+-)?(opus)\b", re.I)
 
 
 def plan_steps(body: str) -> list[tuple[str, str]]:
@@ -345,9 +345,9 @@ def check(goal: str, master: str, prog: str, cfg: dict, evidence: str = "") -> t
             if not ids:
                 fails.append(f"{ask} maps to no use case and was not dropped by {cfg['owner']} on a date: every ask is built and proven, or dropped by name")
             fails.extend(f"{ask} names {uc}, which the Use cases table does not define" for uc in ids if uc not in cases)
-        orch = re.search(r"^Orchestrator:\s*((?:Opus|Fable)\s+[\d.]+)", secs.get("Models", ""), re.M)
+        orch = re.search(r"^Orchestrator:\s*(Opus\s+[\d.]+)", secs.get("Models", ""), re.M)
         if "Models" in secs and not orch:
-            fails.append('master plan "## Models" names no orchestrator ("Orchestrator: Opus 5.5" or "Fable 5.2", and why)')
+            fails.append('master plan "## Models" names no orchestrator ("Orchestrator: Opus 5.5", and why)')
         elif orch and goal and orch.group(1) not in goal:
             fails.append(f"master plan's orchestrator is {orch.group(1)} but the goal does not name it; rescaffold with --orchestrator")
         for head, body in plans.items():

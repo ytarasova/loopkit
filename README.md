@@ -279,17 +279,15 @@ a `.pyc`: it sets `sys.dont_write_bytecode` before it imports the reader. Tests:
 
 `hooks/dispatch_guard.py`, with `hooks/level.py`; a PreToolUse hook on `Agent|Task` (older builds name the tool `Task`).
 In a level session (L0 to L3, main thread or subagent), whatever the session's model, an Agent call of any type that names
-no model is refused with `name the model: model: "sonnet" or "haiku" for a build or a read, "opus" only for real design or
-review (every dispatch names its model, whatever its type)`. `general-purpose`, `Explore`, `Plan`, `claude-code-guide`,
+no model is refused with `name the model: add model: "sonnet" or "haiku" (reads, builds), or model: "opus" with a
+description starting Review/Design/Diagnose/Research/Audit/Verify`. `general-purpose`, `Explore`, `Plan`, `claude-code-guide`,
 `web-fetch` and `statusline-setup` are all judged alike: pick sonnet or haiku for reads, opus only for real design or
 review. A session with no level (the owner's own) is untouched. The prompt is never read.
 
 The model a call runs on must be opus, sonnet or haiku: an alias, or `claude-(opus|sonnet|haiku)-...` (a dated id
 included), in any case. Anything else (fable, a made-up name) is refused with `the owner allows opus, sonnet and haiku only;
-name one of them`. The effective model is the first of: the explicit `model`; the agent file's pin; `CLAUDE_CODE_SUBAGENT_MODEL`;
-the session's model from the transcript (a fork, which names none and runs on it). With
-`CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1` the variable comes first for any non-fork call. An unknown effective model is allowed,
-with one line on stderr.
+name one of them`. The effective model is the first of: the explicit `model`; the agent file's pin; `CLAUDE_CODE_SUBAGENT_MODEL`.
+With `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1` the variable comes first, because it is the real effective model.
 
 In a level session, a dispatch that runs on opus must say what it is for: its
 `tool_input.description` starts with `review`, `design`, `diagnose` (or `diagnosis`), `research`, `audit` or `verify` (the first word,
@@ -300,10 +298,6 @@ read of <goal>", "Verify: UX walk of <flow>")`. The kit's owner-read dispatch us
 when its effective model is opus (alias or full id). A sonnet or haiku dispatch passes with any description. The
 allow-list is judged before the description.
 
-- **Session model:** the last real assistant `message.model` (not `<synthetic>`) in the tail of `transcript_path`, 200 KB,
-  doubled up to 4 MB while it holds none. For a subagent's call (the input carries `agent_id`), its own transcript,
-  `<transcript_path without .jsonl>/subagents/agent-<agent_id>.jsonl`, when that file exists (else the parent's), so a
-  sonnet subagent's own fork is judged on sonnet. Only a fork reads it.
 - **Named:** `tool_input.model` is set (any value that is a string), or the agent definition's frontmatter `model:` is set
   and is not `inherit`, read from the first file found of
   `<repo>/.claude/agents/<type>.md`, `~/.claude/agents/<type>.md`, and, for a `plugin:name` type, the newest
@@ -311,9 +305,8 @@ allow-list is judged before the description.
   FILE name (`<name>.md`), not by the frontmatter `name:`, so an agent in a subfolder or under another file name counts as
   unpinned. Or, when the type has no pin, the environment variable `CLAUDE_CODE_SUBAGENT_MODEL` is set to something other
   than `inherit` (an `inherit` pin wins over the variable). The hook sees the variables in its own environment.
-- **Forks:** a fork (`subagent_type: "fork"`) names nothing and runs on the session's model, which is its effective
-  model: an opus session needs a description that starts with one of the six words, a model off the list is refused, a
-  sonnet or haiku session is allowed, an unknown one is allowed.
+- **Forks:** a fork (`subagent_type: "fork"`, any case) can't name its model, so at every level with a level file it is
+  refused with `a fork can't name its model; dispatch a named subagent type with model set`. No level: untouched.
 
 Any error allows the call (one line on stderr). It writes nothing, not even a `.pyc`. Tests:
 `python3 -m unittest tests/test_dispatch_guard.py`.
