@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.14.49
+## Unreleased
 
 The hive: sessions with a level message each other by loopkit name over Claude's own session messaging, a receiver is
 told whether a message comes from above it, and one rule says when a routed ruling of the owner's is acted on without
@@ -15,13 +15,36 @@ her.
 | A Hive section, with the security ceiling: the registry is plain files, so a process of the same user can claim a name; what the hive checks without cryptography. | `README.md` |
 | A test that the rule has one copy with one EXCEPTIONS section and that the three skills point to it. | `tests/test_hive.py`, `.github/workflows/ci.yml` |
 
-### Upgrading from 0.14.48
+### Upgrading from <prev>
 
 Update the plugin and reload (`/reload-plugins`, or a new session). A session
 joins the hive when it has a level: the `LOOPKIT_*` env, or a level file in `<state>/ade-levels/`. The exceptions list
 in `hive-rule.md` is provisional until the owner rules on it. A stopgap rule kept in a `CLAUDE.md` for routed rulings
 can go once every session runs this version. A repo with its own copy of the kit copies the three `SKILL.md` files and
 `hive-rule.md`; the mod itself runs only from the plugin.
+
+## 0.14.49
+
+The guards know a session's level when it runs in the Orca app, where there is no tmux to ask.
+
+| Change | Where |
+| --- | --- |
+| A new source for the level, after ade's level file through tmux and before the master plan. Only when `LOOPKIT_LEVEL` is unset, tmux gave no level, and `ORCA_TERMINAL_HANDLE` or `ORCA_WORKSPACE_ID` is set: every file in the same `ade-levels` folders is read, in the same order. The file whose `ORCA_TERMINAL=` line equals `$ORCA_TERMINAL_HANDLE` says; with none, the file whose `ORCA_WORKSPACE=` line equals `$ORCA_WORKSPACE_ID`. Two or more files naming the terminal, or (with none naming it) the workspace, is no level. The session is the file's name (a name outside the session pattern is skipped); level and parent are its `LOOPKIT_LEVEL=` and `LOOPKIT_PARENT=` lines. No folder, no match, or a matched file with no valid level is no level from this source. It runs no subprocess and writes nothing. | `hooks/level.py`, `README.md` |
+| The hook tests drop `ORCA_*` from the environment they run in, so a suite run inside Orca reads no real level file. | `tests/` |
+
+### Upgrading from 0.14.48
+
+Nothing to change. A repo with its own copy of the kit has nothing to copy: the hooks ship in the plugin. A session in Orca gets a level only when the host (ade) writes its level file with an `ORCA_TERMINAL=` or `ORCA_WORKSPACE=` line; without one, behaviour is as before. The Messaging sections of the orchestrate and supervise skills still find a session's address through its tmux pane id; they are not changed here.
+
+## 0.14.48
+
+A release script: the version is picked at merge time, so parallel PRs stop renumbering by hand.
+
+| Change | Where |
+| --- | --- |
+| `scripts/release.py <pr> [--dry-run] [--repo <path>]` releases a PR without touching it: it waits for the PR's checks on its unchanged head, squash-merges pinned to that head, then on `origin/main` writes the next `v0.14.<n>` into `plugin.json`, `config.py`, the `## Unreleased` heading (and its `### Upgrading from <prev>` line) and every `NAME = (0, 14, x)  # set at merge` constant (the marker becomes `# since 0.14.N`), commits `release: loopkit 0.14.N` and pushes it to `main` (plain; one redo if `main` moved), waits for `main`'s checks on that commit, fast-forwards `release/0.14` and creates the release. Red or no checks on `main` means no tag. It refuses on a dirty tree, a head without `origin/main`, no `## Unreleased`, or a `## 0.14.N` already there. Run again on a merged PR to resume. `--dry-run` ends with `dry run: would release loopkit 0.14.N`. | `scripts/release.py` |
+| Tests build a scratch repo with a bare origin and fake `gh` through the script's one runner function; CI runs them. | `tests/test_release.py`, `.github/workflows/ci.yml` |
+| A "Releasing" section tells PRs to write `## Unreleased` and mark new gate constants. | `README.md` |
 
 ## 0.14.47
 
@@ -80,7 +103,7 @@ A flake quarantine: a flaky test is listed the day it is found, with an owner, a
 ### Upgrading from 0.14.43
 
 Nothing to change. A repo with no quarantine file sees no difference. A repo with its own copy of the kit copies `quarantine.py` and `test_goal_kit.py`.
->
+
 ## 0.14.43
 
 | Change | Where |
