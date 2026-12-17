@@ -12,6 +12,9 @@ R0 is text and docs only: `check-pr.py` refuses an R0 claim when a changed file 
 ### Upgrading from <prev>
 
 A PR that claims R0 for a code or config change now claims R1 or R2. A repo whose R0 changes include config files may add their patterns to `not_code`.
+
+## 0.14.54
+
 The Bash guards (heavy guard, shell guard, page gate) share one command reader in `hooks/heavy_guard.py`; it now sees commands that were hidden from it, and an unreadable one is refused at L2 and L3.
 
 - The reader reads `eval '...'`, `xargs [opts] cmd`, `dash` and `ksh` with `-c` (besides sh, bash, zsh), a shell fed by a heredoc (`bash <<EOF`, `bash -s <<'EOF'`: the body is the script), `echo '...' | sh` and `printf '...' | bash`, `uv run [value options] cmd`, `sudo [opts] cmd`, `setsid`, `trap 'cmd' EXIT`, `find -exec|-execdir|-ok cmd {} \;` (or `+`), `parallel cmd ::: args`, `watch [-n N] cmd`, `su -c 'cmd'`, `builtin`, `doas`, a here-string fed to a shell, and (shell guard only, for force-push only) the remote command of `ssh host 'cmd'`. So force-push, `pkill`, a shell write, a heavy check and a gated report are found inside them.
