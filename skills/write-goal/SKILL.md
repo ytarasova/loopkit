@@ -215,7 +215,10 @@ step on opus or fable unless its title (its words before the first colon or
 period) starts with design, review, diagnose or orchestrate and the whole step
 before its `Model:` names no second build verb ("Design and implement ...",
 "Review. Then fix the findings." fail). Tell the owner the orchestrator choice and its reason before the
-goal is handed over.
+goal is handed over. Every subagent dispatch names its model: builds use
+sonnet (haiku when mechanical). An opus dispatch's description starts with
+review, design, diagnose, research, audit or verify. A fork runs on the
+session's model, so never fork to build.
 
 **The sequence.** Every task runs these steps in this order. A step starts
 only when the one before it passed; a failure goes back to the step that
@@ -234,8 +237,8 @@ two steps, and never takes a subagent's word for a step it can rerun.
 | 4 | Simplify: what the change can lose, applied | implementer | assurance still green |
 | 5 | Evidence: each use case shown for its surface, written to the step's evidence file with steps 3 and 4 | implementer | `check-pr.py <file>` prints ok, except Review |
 | 6 | Review of the diff and the spec, started with steps 7 and 8 on one head: correctness; quality, security (input handling, authorization, data exposure, secrets, dependencies) and the constitution. On a risky path (`models.md`: auth, data, money, migrations, concurrency) correctness passes before quality starts | reviewers, contexts that did not write it, on at least the step's model | no open finding; one fix batch goes back to step 2 |
-| 7 | UX review, for a UI use case: walked as a first-time user from the entry point; started with step 6 | UX reviewer | passes; fixes join the batch |
-| 8 | Owner read: what would the owner object to here? (`owner-reader.md`); started with step 6 | owner's reader, a fresh context | no object; an ask is under Waiting on, holding only the work that depends on it |
+| 7 | UX review, for a UI use case: walked as a first-time user from the entry point; started with step 6; dispatched with an explicit model and `description: "Verify: UX walk of <flow>"` | UX reviewer | passes; fixes join the batch |
+| 8 | Owner read: what would the owner object to here? (`owner-reader.md`); started with step 6; dispatched with an explicit model and `description: "Review: owner read of <goal>"` | owner's reader, a fresh context | no object; an ask is under Waiting on, holding only the work that depends on it |
 | 9 | Review lines written into the evidence file, beside the Owner read's | reviewer | `check-pr.py <file>` prints ok |
 | 10 | Verify: rerun the assurance and `check-pr.py` on the file, read the diff, and compare the landing it uses with the plan's `Lands:` | orchestrator | its own run agrees with the file, and the landing is the plan's or a ruling's |
 | 11 | Land: as soon as its evidence is in (never batched, never held for the goal), a landing 1 step opens its PR to main when its sequence passes, its body the evidence file, and lands it as Granted names; a step of a set or a plan PR joins its unit's branch. Once the step's work is merged (its PR, or into its unit's branch), its worktree is removed with `ade rm` (`git worktree remove` without ade), never forced; kept are only the session's own worktree, the state branch's, and those of open PRs and live work. The owner, seeing finished sessions left open: "are you closing/removing all these completed sessions? I still see plenty of pending" | orchestrator | the PR is open (merged when Granted) and `check-pr.py <PR>` ok; a merged step's worktree is gone (`git worktree list`) |
