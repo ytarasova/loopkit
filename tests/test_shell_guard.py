@@ -214,7 +214,7 @@ class Guard(unittest.TestCase):
                   "echo $(( (1+2) > 2 ))", "echo \"$(( 3 > 2 ))\"", "((n>0)) || echo no", "(( i++ < 5 ))"):
             self.allowed(c, LEVEL)
         for c in ("(( n > 0 )) && echo y > f", "echo $(( 3 > 2 )) > f", "((echo x > f))", "echo $((echo x > f))",
-                  "(( a > b; echo x > f ))", "echo $(( 3 > 2 )); echo x > f"):
+                  "(( a > b; echo x > f ))", "((true;>f))", "((true\n>f))","echo $(( 3 > 2 )); echo x > f"):
             self.assertEqual(self.refused(c, LEVEL), WRITE, c)
 
     def test_devices_that_are_not_files(self):
