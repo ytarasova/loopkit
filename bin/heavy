@@ -80,7 +80,7 @@ slot_line() {
 if [ "$1" = status ]; then
   for i in $(seq 1 "$(slots)"); do d=$(slot_dir "$i"); echo "slot $i: $(slot_line "$d" || { [ -d "$d" ] && echo "taken, no owner yet" || echo free; })"; done
   for t in $(tickets); do [ -f "$Q/$t" ] && echo "queue: $(cat "$Q/$t" 2>/dev/null)"; done
-  awk -F'\t' '$6=="cap-kill"{l="last cap hit: " $1 " " $2 " stopped after " $3 "s: " $9} END{if(l)print l}' "$base.log" 2>/dev/null
+  awk -F'\t' '$6=="cap-kill"{l="last cap hit: " $1 " " $2 " stopped after " $3 "s: " (NF>=9 ? $9 : $7)} END{if(l)print l}' "$base.log" 2>/dev/null
   exit 0
 fi
 [ $# -ge 2 ] || { echo "usage: heavy <who> <command...> | heavy status" >&2; exit 2; }
@@ -240,12 +240,15 @@ pre=$!; launching=1
 if [[ ${HEAVY_MAX_HOLD-} =~ ^[0-9]+$ ]]; then cap=$((10#$HEAVY_MAX_HOLD)); capsrc='env'; else list_cap "$@"; fi
 [ "${cap:-0}" -gt 0 ] || cap=''
 grace=${HEAVY_KILL_GRACE:-10}; [[ $grace =~ ^[0-9]+$ ]] || grace=10
-startiso=$(date -u +%Y-%m-%dT%H:%M:%SZ); loadavg=$(load); t0=$SECONDS
 waited=$(($(date +%s) - enq)); [ "$waited" -ge 0 ] || waited=0   # a clock set back must not log a negative wait
-# The enqueue time as UTC ISO from the ticket's epoch: BSD date takes -r <epoch>, GNU date -d @<epoch> (GNU -r wants a file and fails).
-enqiso=$(date -u -r "$enq" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -d "@$enq" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null)
-# Said only for a job that queued (the "waiting" line was printed): a job with a free slot stays silent, as before.
-[ -n "$said" ] && echo "heavy: acquired $(date +%T) (waited ${waited}s)" >&2
+[ -n "$said" ] || waited=0   # a job that never queued waited 0, even when a second boundary fell since its ticket
+# The enqueue time as UTC ISO from the ticket's epoch: GNU date -d @<epoch> first (GNU -r <n> reads a file's mtime when a file
+# of that name exists), BSD date -r <epoch> second. Both are set before t0, so a signal in between never logs inherited values.
+enqiso=$(date -u -d "@$enq" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -r "$enq" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null)
+startiso=$(date -u +%Y-%m-%dT%H:%M:%SZ); loadavg=$(load); t0=$SECONDS
+# Said only for a job that queued (the "waiting" line was printed): a job with a free slot stays silent, as before. The
+# subshell takes the SIGPIPE of a gone stderr reader, so the slot is still used and the log line still written.
+[ -n "$said" ] && { ( echo "heavy: acquired $(date +%T) (waited ${waited}s)" >&2 ); }
 hs=$(start_of $$)   # heavy's start time: tells it from an unrelated process that reuses its pid
 rm -f "$capmark"    # a stale marker of a dead heavy with this pid must not read as a cap kill
 set -m; "$@" <&0 & bg=$! grp=$!

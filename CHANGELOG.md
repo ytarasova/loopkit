@@ -4,6 +4,10 @@
 
 - `bin/heavy`'s job log line gains two columns before the command: the enqueue time (UTC ISO) and the wait in whole seconds, so lock wait can be summed per repo. Order: who, start, elapsed, rc, load, cap-kill, enqueue, wait, command; `heavy status`'s "last cap hit" reads the new command column. A job that queued also prints `heavy: acquired HH:MM:SS (waited Ns)` on stderr.
 
+### Upgrading from 0.14.56
+
+The heavy log line has two new fields before the command (enqueue time, wait seconds): a reader that took the command from field 7 now reads field 9.
+
 ## 0.14.56
 
 `bin/heavy` can cap one check's run time, and logs every job. With no `cap=` set and no `HEAVY_MAX_HOLD`, nothing changes except the log line.
