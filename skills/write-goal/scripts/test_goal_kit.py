@@ -3313,11 +3313,12 @@ def main() -> None:
     names = subprocess.run(["git", "config", "user.name"], capture_output=True, text=True, cwd=HERE).stdout
     names += subprocess.run(["git", "log", "--format=%an"], capture_output=True, text=True, cwd=HERE).stdout
     me = person_words(names)  # a spike's author `fixture` or a bot is no person
-    # Only the kit's own files: its skill folder, and in the plugin's own repo the plugin's skills/ tree.
-    # A host repo's other skills are not the kit's, so a copy never scans them.
-    scan = [os.path.dirname(HERE)]
+    # Only in the plugin's own repo, over its skills/ tree. A copy in a host repo would read the host's authors, not the kit's.
+    scan = []
     if IN_PLUGIN:
         scan = [os.path.dirname(os.path.dirname(HERE))]  # the plugin's skills/ tree, as before; its manifests name the repo owner
+    else:
+        print("skipped: the kit's-user scan reads this repo's authors, not the kit's (no plugin manifest)")
     for top in scan:
         for root, _, files in os.walk(top):
             for name in files:

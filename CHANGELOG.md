@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+A copy of the kit in another repo no longer fails its tests on that repo's bot authors.
+
+| Change | Where |
+| --- | --- |
+| The "names the kit's user" scan runs only in the plugin's own repo (where a plugin manifest sits above `scripts/`); in a copy it prints one `skipped:` line, because it would read the host repo's authors, not the kit's. | `skills/write-goal/scripts/test_goal_kit.py` |
+
+### Upgrading from <prev>
+
+Nothing to change. A repo with its own copy of the kit copies test_goal_kit.py again.
+
 ## 0.14.56
 
 `bin/heavy` can cap one check's run time, and logs every job. With no `cap=` set and no `HEAVY_MAX_HOLD`, nothing changes except the log line.
