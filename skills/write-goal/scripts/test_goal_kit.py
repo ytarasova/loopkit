@@ -30,6 +30,8 @@ def fill(m: re.Match) -> str:
         return "https://claude.ai/artifact/Y9izCC9Ru1TzoDgcAQK7PB"
     if "the run's finish" in hint:
         return "2999-01-01 09:00 " + __import__("time").strftime("%Z")
+    if "the plan's finish" in hint:
+        return "2999-01-01 09:00 " + __import__("time").strftime("%Z")
     if "e.g. 2h 30m" in hint:
         return "2h 30m"
     if "Opus 5.5 or Fable 5.2" in hint:
@@ -741,6 +743,45 @@ def sized(tmp: str, ests: list[str], kit: str = "0.14.6", ready: tuple = (), shi
     return check(master=master, progress=texts["progress"].replace("- [ ] Plan 1 step 1: filled", "\n".join(rows)))
 
 
+def lands_1a_test() -> None:
+    """F8: from the 1a kit, a step numbered `1a.` needs its Lands line like a plain step; a goal on an older kit prints what it did."""
+    cpr = importlib.import_module("check-pr")
+    gated = ".".join(map(str, cpr.LANDS_1A))
+    with tempfile.TemporaryDirectory() as tmp:
+        repo, texts, check, tick = goal_fixture(tmp)
+        m = texts["master"]
+        kit = lambda v, lands: re.sub(r"Kit: [\d.]+\.", f"Kit: {v}.", m.replace(" Lands: main.", f" Lands: main.\n1a. split Model: sonnet. Estimate: 1h.{lands}", 1), count=1)
+        got = check(master=kit(gated, ""))
+        assert re.search(r'"Plan 1:[^"]*" step 1a has no landing \("Lands: main", ', got), got
+        assert "has no landing" not in check(master=kit(gated, " Lands: main."))
+        assert "step 1a has no landing" not in check(master=kit(".".join(map(str, cpr.CLOSE)), ""))  # the kit before it
+        assert check(master=kit("0.14.22", "")) == check(master=kit("0.14.22", " Lands: main.")), "an older kit's output is unchanged"
+
+
+def step_model_1a_test() -> None:
+    """F8: from the 1a kit, a `1a.` step with no model fails like a plain step; an older kit prints what it did."""
+    cpr = importlib.import_module("check-pr")
+    gated = ".".join(map(str, cpr.LANDS_1A))
+    with tempfile.TemporaryDirectory() as tmp:
+        repo, texts, check, tick = goal_fixture(tmp)
+        m = texts["master"]
+        kit = lambda v: re.sub(r"Kit: [\d.]+\.", f"Kit: {v}.", m.replace(" Lands: main.", " Lands: main.\n1a. split Estimate: 1h. Lands: main.", 1), count=1)
+        assert 'names no model ("Model: haiku, sonnet or opus"): 1a. split' in check(master=kit(gated)), check(master=kit(gated))
+        assert "1a. split" not in check(master=kit("0.14.22")), "an older kit's output is unchanged"
+
+
+def step_block_1a_test() -> None:
+    """F8: from the 1a kit, a plan's steps end at a line starting with `**`, so a trailing bold paragraph is not part of the last step."""
+    cpr = importlib.import_module("check-pr")
+    gated = ".".join(map(str, cpr.LANDS_1A))
+    with tempfile.TemporaryDirectory() as tmp:
+        repo, texts, check, tick = goal_fixture(tmp)
+        m = texts["master"].replace(" Lands: main.", "\n**Failures.** Lands: main.", 1)
+        kit = lambda v: re.sub(r"Kit: [\d.]+\.", f"Kit: {v}.", m, count=1)
+        for v in (gated, "0.14.22"):
+            assert "has no landing" in check(master=kit(v)), (v, check(master=kit(v)))
+
+
 def estimates_test() -> None:
     """0.14.6: each step of a plan on kit 0.14.6 carries its Estimate: 1h or less is the aim, 4h the maximum."""
     with tempfile.TemporaryDirectory() as tmp:
@@ -982,6 +1023,44 @@ def reports_test() -> None:
         assert "ahead of the clock" not in ahead("0.14.6"), ahead("0.14.6")
         last = "0.14.14"  # the kit before report lines: its goal prints what it printed then
         assert ahead(last) == check(master=kit(last), progress=before), (ahead(last), check(master=kit(last), progress=before))
+
+
+def plan_eta_test() -> None:
+    """From the plan-ETA kit, each open plan carries "- Plan N ETA: <date> <zone>" under What is left, as the goal's ETA is read."""
+    cpr = importlib.import_module("check-pr")
+    gated = ".".join(map(str, cpr.PLAN_ETA))
+    zone = __import__("time").strftime("%Z")
+    with tempfile.TemporaryDirectory() as tmp:
+        repo, texts, check, tick = goal_fixture(tmp)
+        kit = lambda v: re.sub(r"Kit: [\d.]+\.", f"Kit: {v}.", texts["master"], count=1)
+        new = lambda **c: check(master=kit(gated), **c)
+        pp, line = texts["progress"], f"- Plan 1 ETA: 2999-01-01 09:00 {zone}"
+        assert line in pp, pp  # the template's blank, filled
+        bare, step = pp.replace(line + "\n", ""), "- [ ] Plan 1 step 1: filled"
+        assert line not in bare and step in bare
+        no_eta = ('Plan 1 is open and has no ETA: add "- Plan 1 ETA: YYYY-MM-DD HH:MM <zone>" under ## What is left, '
+                  "from measured durations, in the owner's local time")
+        assert no_eta in new(progress=bare), new(progress=bare)
+        assert no_eta in new(progress=bare.replace(step + "\n", ""))  # no step line at all: still open
+        assert "ETA" not in new(), new()
+        with_line = lambda text: pp.replace(line, f"- Plan 1 ETA: {text}")
+        assert "has no ETA" in new(progress=with_line("soon"))
+        assert "ETA" not in new(progress=with_line(f"2999-01-01 09:00 {zone}"))
+        utc = new(progress=with_line("2999-01-01 09:00 UTC"))
+        assert f"Plan 1's ETA is in UTC (2999-01-01 09:00 UTC): the owner reads it in their local time, labelled with its zone as date +%Z prints it on their machine" in utc, utc
+        past = new(progress=with_line(f"2020-01-01 09:00 {zone}"))
+        assert f"Plan 1's ETA (2020-01-01 09:00 {zone}) is before the Now line (" in past and "restate it from measured durations" in past, past
+        assert "before the Now line" not in new(progress=with_line("2020-01-01 09:00 XYZ"))  # not this machine's zone: not comparable
+        done = bare.replace(step, step.replace("[ ]", "[x]"))
+        assert "has no ETA" not in new(progress=done), new(progress=done)  # a finished plan needs none
+        assert "ETA" not in new(progress=pp.replace(step, step.replace("[ ]", "[x]")))  # and may keep one
+        m = texts["master"]
+        plan = re.search(r"^## Plan 1:.*?(?=^## |\Z)", m, re.M | re.S).group(0)
+        two = check(master=kit(gated).replace(plan, plan + plan.replace("Plan 1:", "Plan 2:")), progress=done)
+        assert "Plan 2 is open and has no ETA" in two and "Plan 1 is open" not in two, two
+        old = f"0.14.{cpr.PLAN_ETA[2] - 1}"  # the kit before: what it printed, it prints
+        for text in (bare, with_line("2999-01-01 09:00 UTC"), with_line(f"2020-01-01 09:00 {zone}")):
+            assert "ETA" not in check(master=kit(old), progress=text), check(master=kit(old), progress=text)
 
 
 def close_test() -> None:
@@ -2543,7 +2622,7 @@ def main() -> None:
     land_stack_test()
     for t in (copy_without_plugin_test, cli_test, git_facts_test, git_fact_reset_test, ladder_goal_test,ladder_lands_test, ladder_landed_test, closed_test, runs_test, opus_build_test, issue_test, file_edit_test,
               goal_size_test, goal_warn_test, runner_plumbing_test, closed_markdown_test, test_run_anchor_test, opus_whole_line_test, issue_github_test,
-              template_rules_test, parse_and_warning_test, estimates_test, plan_total_test, shipping_test, gate_test, levels_test, new_goal_levels_test, reports_test, close_test, page_test, page_check_test, person_words_test):
+              template_rules_test, parse_and_warning_test, estimates_test, plan_total_test, shipping_test, gate_test, levels_test, new_goal_levels_test, reports_test, close_test, plan_eta_test, lands_1a_test, step_model_1a_test, step_block_1a_test, page_test, page_check_test, person_words_test):
         t()
     print("goal kit ok")
 

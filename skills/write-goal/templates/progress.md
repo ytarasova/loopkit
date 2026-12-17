@@ -30,7 +30,10 @@ migration). One line each: what, branch, worktree, command, its model, and the t
 ## What is left
 
 Every step still to come, in order, including the ones after the last task (reviews, lanes, PRs, the report). Each with the
-time left, read again at every state change.
+time left, read again at every state change. Each open plan has its own ETA line above the table, from measured durations in the owner's
+local time and its zone as date +%Z prints it, restated at every state change; a finished plan needs none.
+
+- Plan 1 ETA: {{FILL: the plan's finish from measured durations, in the owner's local time and its zone as date +%Z prints it: YYYY-MM-DD HH:MM EST}}
 
 | Step | Waits on | Time left |
 | --- | --- | --- |
