@@ -79,13 +79,17 @@ whatever `risk_r2` says (R1 with no lists skips this check when the changed file
 R0 and R1 on a change they match. "The full evidence" below is what **Every changeset is done only with its complete
 evidence** (in The lifecycle, below) and **Mutation, on every changeset with logic** require.
 
-- **R0**: small, outside every `risk_r2` path and `risk_r2_diff` pattern, at most 50 changed lines. One review line; no
-  mutation result.
-- **R1**: the full evidence; `mutation: not-applicable, <why>` is accepted where there is no logic. Mutation is at most
-  5 mutants (the `mutation` setting's `r1_max`) of the changed function, in a 10-minute box.
-- **R2**: a path or pattern in `risk_r2` / `risk_r2_diff`, and guards, locks, privacy, auth and design. The full
-  evidence, never loosened; reviewed on opus or fable. Mutation is the full set of mutants for the diff, run by a
-  scripted parallel runner, in a 20-minute box.
+Evidence by level. Take the lowest level the change allows; the L2 may raise it, never lower it.
+
+| Level | What it is | Evidence | Target, dispatch to merge |
+| --- | --- | --- | --- |
+| **R0** | Text, docs, config; outside every `risk_r2` path and `risk_r2_diff` pattern; at most 50 changed lines; no logic. | CI green and one review line. No mutation. | 15 min |
+| **R1** | Ordinary logic. | The test first. Mutation: at most 5 mutants (the `mutation` setting's `r1_max`) of the changed function, covering tests only, 10-minute box; `mutation: not-applicable, <why>` where there is no logic. One sonnet review, 2 rounds at most. `check-pr.py`. A screenshot or run only if user-facing. A diff of at most about 200 changed lines. | 45 min |
+| **R2** | A `risk_r2` path or pattern; guards, security, privacy, auth, shared-state writers and design. | A plan check of about 3 minutes on opus before code. An opus or fable review. Mutation: the full set of mutants for the diff, run by a scripted parallel runner (never a model looping by hand), covering tests only, 20-minute box. Live proof and a signal. | 2 h |
+
+Over its target a PR stops: split it or escalate. One ask per PR: a finding outside it is a new PR, never folded in. A PR
+opens, or leaves draft, only when its evidence, its review rounds and `check-pr.py` are done on its head; from open to
+merge only CI, the merge and the release step remain, under 10 minutes.
 
 The run rules:
 
@@ -95,7 +99,7 @@ The run rules:
   reviewers read the results and do not rerun them.
 - No stacking: PRs that need nothing from each other go straight off main.
 - Opus or fable only for R2 and design; the rest runs on sonnet or haiku.
-- The L2 may raise a step's level, never lower it. The owner sets any depth.
+- The owner sets any depth.
 
 ## The lifecycle
 
@@ -394,15 +398,13 @@ made, and end on the unmutated suite passing. `check-pr.py` checks the count
 and the survivor lines; the reviewer checks that every new branch had a
 mutant.
 
-The run is boxed, by risk (the `mutation` setting). R0: no mutation. R1: at most 5 mutants, of the changed function
-only, in a 10-minute box. R2 (guards, security, privacy and every other R2 path): the full set of mutants for the
-diff, run by a scripted parallel runner, never a model looping by hand, in a 20-minute box; the runner is the
-repo's own tool (Stryker, mutmut, mutant) or loopkit's runner once it exists. Every run uses only the tests that
-cover the changed code, never the full suite per mutant: the repo tool's own coverage-based test selection, or the
-test files that exercise the changed lines. A box that cuts the run stops it and reports `N of M killed, K not run
-(time box)`, with a `Survivor:` line per mutant that lived (M - N - K of them) and a `Not run: <mutant>` line per
-mutant the box cut. A cut mutant is not a survivor and needs no reason, but a run that cut every mutant shows
-nothing and is refused. R1 with more mutants than `r1_max` is a warning, not a failure.
+The box is the level's (table above; the `mutation` setting tunes it). The runner is the repo's own tool (Stryker,
+mutmut, mutant) or loopkit's runner once it exists, using only the tests that cover the changed code (the tool's own
+coverage-based selection, or the test files that exercise the changed lines), never the full suite per mutant. A box
+that cuts the run stops it and reports `N of M killed, K not run (time box)`, with a `Survivor:` line per mutant that
+lived (M - N - K of them) and a `Not run: <mutant>` line per mutant cut. A cut mutant is not a survivor and needs no
+reason, but a run that cut every mutant shows nothing and is refused. R1 with more mutants than `r1_max`, or a diff
+above about 200 lines, is a warning, not a failure.
 
 **Security, on every changeset.** Assurance includes `security`: a secret scan
 of the diff (gitleaks or trufflehog), a dependency audit (the package

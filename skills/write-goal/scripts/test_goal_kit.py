@@ -2251,6 +2251,7 @@ def mutation_box_test() -> None:
     pr = __import__("importlib").import_module("check-pr")
 
     def mut(line: str, extra: str = "", risk: str = "R2", **kw) -> list:
+        pr.WARNINGS.clear()
         got = pr.problems(f"## Assurance\n- mutation\n```\n{line}\n```\n{extra}\n## Evidence\n", [], {}, ["mutation"], risk=risk, **kw)
         return [x for x in got if re.search(r"mutation|mutant|survived|not run", x)]
 
@@ -2274,6 +2275,12 @@ def mutation_box_test() -> None:
     assert pr.WARNINGS == []
     mut("8 of 8 killed", risk="R2")
     assert pr.WARNINGS == []
+    # an R1 diff above about 200 lines is a warning, never a failure; 200 and R2 are not
+    none = {"risk_r2": [], "risk_r2_diff": []}
+    for level, lines, warns in (("R1", 201, True), ("R1", 200, False), ("R2", 900, False)):
+        pr.WARNINGS.clear()
+        assert pr.risk_problems(level, ({"a.py": lines - 1, "b.py": 1}, []), none) == [], level
+        assert bool(pr.WARNINGS) == warns and (not warns or "R1 changes 201 lines" in pr.WARNINGS[0]), (level, lines, pr.WARNINGS)
     # the setting: positive whole numbers, a partial map keeps the rest, a bad one is refused and named
     cfg = __import__("importlib").import_module("config")
     assert cfg.DEFAULTS["mutation"] == {"r1_max": 5, "r1_minutes": 10, "r2_minutes": 20}

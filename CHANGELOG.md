@@ -2,13 +2,16 @@
 
 ## Unreleased
 
-Mutation runs are boxed: R1 at most 5 mutants of the changed function in 10 minutes, R2 the full set by a scripted
-parallel runner in 20 minutes, covering tests only, and a run the box cuts says so.
+Evidence by risk level, and a boxed mutation run: R0 CI and one review line (15 min), R1 the test first, at most 5
+mutants in 10 minutes and one sonnet review (45 min), R2 an opus plan check, the full mutant set by a scripted parallel
+runner in 20 minutes, live proof and a signal (2 h). One ask per PR; a PR opens only when its evidence and review are
+done on its head, so open to merge is under 10 minutes; a run the mutation box cuts says so.
 
 | Change | Where |
 | --- | --- |
-| The Mutation paragraph and the R1 and R2 lines: the box by risk (R0 none), covering tests only, a scripted runner for R2 and never a model looping by hand, and at the box `N of M killed, K not run (time box)` with a `Survivor:` line per mutant that lived and a `Not run: <mutant>` line per mutant cut. | `skills/write-goal/SKILL.md` |
-| The mutation check accepts `K not run (time box)` (mutants that lived = M - N - K), asks a `Not run:` line per cut mutant, refuses a run the box cut whole, and warns on an R1 above `r1_max` mutants. Every form accepted before still is. | `skills/write-goal/scripts/check-pr.py` |
+| The R0/R1/R2 lines become a level table (what, evidence, target); one ask per PR; the open-to-merge rule; the Mutation paragraph keeps covering tests only and `N of M killed, K not run (time box)` with a `Survivor:` line per mutant that lived and a `Not run: <mutant>` line per mutant cut. | `skills/write-goal/SKILL.md` |
+| The L2 dispatches at the lowest level the change allows, holds each PR to the open-to-merge rule and its level's target, and carries the ready-to-merge median and p90 in its sweep line. | `skills/orchestrate/SKILL.md` |
+| The mutation check accepts `K not run (time box)` (mutants that lived = M - N - K), asks a `Not run:` line per cut mutant, refuses a run the box cut whole, and warns on an R1 above `r1_max` mutants or about 200 changed lines. Every form accepted before still is. | `skills/write-goal/scripts/check-pr.py` |
 | A `mutation` setting, `{"r1_max": 5, "r1_minutes": 10, "r2_minutes": 20}`, validated: positive whole numbers, keys left out keep their default. | `skills/write-goal/scripts/config.py`, `skills/adopt/SKILL.md` |
 | Tests for the cut run, the refused whole cut, the warning and the setting. | `skills/write-goal/scripts/test_goal_kit.py` |
 

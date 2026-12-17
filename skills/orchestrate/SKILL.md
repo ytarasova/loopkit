@@ -98,8 +98,8 @@ done, the worktree is yours to remove (job 6).
    Put this in each L3's brief and hold it to it at each sweep: the L3 fans its independent chunks out to sonnet
    builder subagents, 3 to 6 at once while chunks wait, never above `max_parallel` (default 5; raise it in
    `.claude/loopkit.json` for 6), within the host's heavy-check lock and memory. Each lane has its own worktree and
-   opens its own PR off main; a step whose `Lands:` line names a set or a plan PR follows that. One chunk is one PR, at
-   most 4 h, usually under 1 h. Independent chunks are never stacked: a chunk that needs another waits for its merge.
+   opens its own PR off main; a step whose `Lands:` line names a set or a plan PR follows that. One chunk is one ask, one PR, at
+   its level's target (write-goal, Risk levels: R0 15 min, R1 45 min, R2 2 h), at the lowest level the change allows. Independent chunks are never stacked: a chunk that needs another waits for its merge.
 4. A goal's brief answers six things: the goal, and how done is checked by something outside the implementer;
    observability; data security; access control, with a test that a refused caller is refused; audit; the check after
    deploy. A gap is stated with its reason.
@@ -108,13 +108,18 @@ done, the worktree is yours to remove (job 6).
    `CONSTITUTION.md` or `CLAUDE.md` included. A merge waits on the owner only when the evidence is insufficient: then
    the L3 does not merge, and reports which evidence is missing (`report blocker`). Before you report a merge, verify
    it with `gh pr view <n> --json state,mergeCommit`.
+   A PR opens, or leaves draft, only when its evidence, review rounds and `check-pr.py` are done on its head, so from
+   open to merge only CI, the merge and the release step remain (under 10 minutes); send back one that opens early. One
+   ask per PR (a finding outside it is a new PR); an R1 diff is at most about 200 changed lines; a PR open or building
+   past its level's target (R0 15 min, R1 45 min, R2 2 h, write-goal, Risk levels) stops, split or escalated.
 6. Clean up as work completes: when an L3's last step is ticked and its merge is verified, end its session and remove its
    worktree by its exact path, never a folder that holds others. Only when the tree is clean, nothing is unpushed, and
    no live goal still uses it. The branch stays. Anything with uncommitted or unpushed work, or an open pull request,
    goes to L1, never forced.
 7. Report to L1: merges (link, merge commit), blockers, finished and cleaned-up work, and every decision for the owner
    with one sentence of context, your recommendation, and what happens until they answer. Check the owner has not
-   already answered on the L3's screen first. Record your own reports the same way, in your own goal's progress file, if
+   already answered on the L3's screen first. Your sweep line carries the ready-to-merge median and p90 (open to
+   merge, from `gh pr list --state merged --json createdAt,mergedAt`; target under 10 minutes). Record your own reports the same way, in your own goal's progress file, if
    you run one.
 8. At each sweep run `check-goal.py <slug>` on each goal: it also catches a stamp that lags and a build step on opus or
    fable. Nudge the L3 whose file lags.

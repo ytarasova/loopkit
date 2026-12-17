@@ -98,7 +98,8 @@ KILLED = re.compile(rf"{_N}\s*(?:/|of|out\s+of)\s*(?:the\s+)?{_N}\s+(?:mutants?\
 # "Survivor: <mutant>, <why it stands>", one line per mutant that lived; "none" or a bare name is no reason
 NOT_RUN = re.compile(r"[,;(\s]\s*(\d{1,7})\s+not\s+run\s*\(\s*time\s+box\s*\)", re.I)  # "8 of 10 killed, 2 not run (time box)"
 CUT = re.compile(r"^[^\w\n]*(?:\d+[.)]\s*)?not\s+run:[ \t]*\w", re.M | re.I)  # "Not run: <mutant>", one line per mutant the box cut
-WARNINGS: list = []  # what problems() found that is no failure; main() prints each as "warning: ..."
+WARNINGS: list = []  # what the checks found that is no failure; main() prints each as "warning: ..."
+R1_LINES = 200  # an R1 diff is at most about this many changed lines (additions plus deletions): a size to split at, so a warning
 SURVIVOR = re.compile(r"^[^\w\n]*(?:\d+[.)]\s*)?survivors?\b[^\w\n]*(?!(?:none|n/?a|0)\b)\w[^\n]*?[,;:]\s*\w", re.M | re.I)
 DOCS = re.compile(r"^\*\*Docs:?\*\*:?[ \t]+(updated|not-applicable)\b([^\n]*)", re.M | re.I)  # pr_body docs_line
 UI_OPTOUT = re.compile(r"^\*\*UI:?\*\*:?[ \t]+not-applicable[,\s]+\S", re.M | re.I)  # pr_body ui_optout
@@ -369,7 +370,6 @@ def problems(body: str, files: list[str], surfaces: dict[str, list[str]], checks
              ucs: dict[str, str] | None = None, deliverable: bool = False, step: bool = False,
              live: bool = True, ladder: bool = True, risk: str = "", lay: dict = PR_BODY, r1_max: int = 5) -> list[str]:
     out = []
-    WARNINGS.clear()
     if risk == "R0":  # R0 needs no mutation result
         checks = [c for c in checks if c.lower() != "mutation"]
     assurance, evidence = parts(body, lay)
@@ -628,6 +628,8 @@ def risk_problems(level: str, diff, cfg: dict) -> list[str]:
                 out.append(f'{level} changes {f}, whose hunk holds "{text.strip()[:80]}" matching risk_r2_diff "{rx}": it is R2')
     if level == "R0" and sum(counts.values()) > 50:
         out.append(f"R0 changes {sum(counts.values())} lines (additions plus deletions); above 50 it is R1 at least")
+    if level == "R1" and sum(counts.values()) > R1_LINES:
+        WARNINGS.append(f"R1 changes {sum(counts.values())} lines; at most about {R1_LINES} is one ask: split it")
     return out
 
 
@@ -692,9 +694,9 @@ def main() -> None:
     # The diff is read when a rule needs it: R0's size, or R1 against the repo's R2 lists. R2 is never loosened by it.
     if level == "R0" or (level == "R1" and (cfg["risk_r2"] or cfg["risk_r2_diff"])):
         risk_fails += risk_problems(level, read_diff(pr if head else None, base), cfg)
-    elif level == "R1":  # no lists: only the changed names, for the built-in settings rule; unreadable, it is skipped
-        names = read_diff(pr if head else None, base, names_only=True)
-        risk_fails += [] if isinstance(names, str) else risk_problems(level, names, cfg)
+    elif level == "R1":  # no lists: the built-in settings rule and the size warning; unreadable, it is skipped
+        diff = read_diff(pr if head else None, base)
+        risk_fails += [] if isinstance(diff, str) else risk_problems(level, diff, cfg)
     lay = layout(cfg)
     fails = (risk_fails + problems(body, files, cfg["surfaces"], cfg["assurance"], ucs, deliverable=not step, step=owner, live=live, ladder=ladder, risk=level, lay=lay, r1_max=cfg["mutation"]["r1_max"])
              + (stale(body, head, git_changed, cfg["plans_dir"], tuple(cfg["not_code"]), lay) if head else [])
