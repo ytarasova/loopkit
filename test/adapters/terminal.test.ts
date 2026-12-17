@@ -60,6 +60,14 @@ test("status line: two rows, the counts then the focus, in the vocabulary's word
   expect(rows({ ...S, focus: undefined }, 200)).toHaveLength(1);
 });
 
+test("status line: the page counts follow what needs you, each only when not zero", () => {
+  const first = (pages?: StatusFacts["pages"]) => rows({ ...S, ...(pages && { pages }) }, 300)[0]!;
+  expect(first({ outOfDate: 2, decisions: 3, handedOff: 1 })).toEndWith(`${W.needYou(1)} · 2 pages out of date · 3 decisions wait on the owner · 1 finished not cleaned`);
+  expect(first({ outOfDate: 0, decisions: 0, handedOff: 0 })).toBe(first());
+  expect(first({ outOfDate: 0, decisions: 4, handedOff: 0 })).toEndWith(`${W.needYou(1)} · 4 decisions wait on the owner`);
+  expect(first()).not.toMatch(/out of date|wait on the owner|not cleaned/);
+});
+
 test("status line: narrowing drops the verification, then the time left, then the bar; what needs the owner stays; never wider than asked", () => {
   expect(rows(S, 54)[0]).toBe(`↻ loopkit  ▰▰▰▰▱ ${W.done(8, 10)} · ${W.left(100 * 60000)} · ${W.needYou(1)}`);
   expect(rows(S, 45)[0]).toBe(`↻ loopkit  ▰▰▰▰▱ ${W.done(8, 10)} · ${W.needYou(1)}`);

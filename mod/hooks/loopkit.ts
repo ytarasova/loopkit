@@ -1,6 +1,7 @@
 import type { EngineInterface, Register } from "claude-code";
 import { clean, NAME, recordsNothing, registerHost, runCommand, type Focus, type Loopkit, type Proc } from "./core.js";
 import { checking, drawHooks, failed, publish, remember, writePage } from "./draw";
+import { pageHooks } from "./pagehooks";
 import { agent, ended, HOST, hostHooks, log, loopkit, procOf, setFolder, show, turnEnded } from "./host";
 
 // The mod is loop control only: every judgement is the library's. It runs in the mod sandbox, which has no process
@@ -41,6 +42,7 @@ export const register: Register = (on, options) => {
   setFolder(typeof options.folder === "string" && options.folder ? options.folder : undefined);
   drawHooks(on, options);   // the status line and /loopkit's output row, drawn
   hostHooks(on);            // a tool call reports what the agent did, and carries what the core delivered to it
+  pageHooks(on);            // a finish or a close on an out-of-date page is refused with the fix
 
   on("session.start", async ($, e, next) => {
     await $.command.register({ name: "loopkit", description: "loopkit commands on the focused work item (try: /loopkit brief)", argumentHint: "<command>" });

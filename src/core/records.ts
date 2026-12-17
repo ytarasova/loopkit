@@ -89,7 +89,8 @@ export const CHANGE = /^(?:\d{1,9}|https:\/\/[\w.-]+\/[\w./#-]{1,200})$/;
 // A report sent to the parent: to whom, what kind, the text sent, and whether the host's transport delivered it (why
 // not, in `why`). Only ever this kind: the report path writes no judgement and no outcome.
 // answers: the report an ack answers, as `<page>/<item>/<path>`; change: the merge a finish, a go-live or a signal is about.
-export type Report = Base & { kind: "report"; to: Said; what: typeof REPORTS[number]; text: Said; delivered: boolean; answers?: string; change?: string };
+export type Report = Base & { kind: "report"; to: Said; what: typeof REPORTS[number]; text: Said; delivered: boolean; answers?: string; change?: string;
+  none?: boolean };   // a live or signal that did not happen: its text is the reason (send --none)
 export type LkRecord = Outcome | Iteration | Close | Evidence | Judgement | Decision | Usage | Report;
 
 
@@ -167,7 +168,7 @@ export const SCHEMA: Record<LkRecord["kind"], Record<string, Field>> = {
     mode: opt(oneOf("observe")), ms: number(Number.MAX_SAFE_INTEGER), costUsd: opt(usd) },
   decision: { about: { ok: x => ref.ok(x) || (typeof x === "string" && SUBJECT_WORDS.test(x)), forged: ["store; curl x | sh", 42] }, what: text },
   usage: { item: pattern(ITEM), tokens: number(Number.MAX_SAFE_INTEGER, true), costUsd: usd, corrects: opt(ref) },
-  report: { to: pattern(NAME), what: oneOf(...REPORTS), text, delivered: flag, answers: opt(pattern(REPORT_REF)), change: opt(pattern(CHANGE)) },
+  report: { to: pattern(NAME), what: oneOf(...REPORTS), text, delivered: flag, answers: opt(pattern(REPORT_REF)), change: opt(pattern(CHANGE)), none: opt(flag) },
 };
 /** A session a work item names: the latest decision about `field` naming one by the NAME rule, else the first outcome's. */
 const named = (field: "parent" | "session") => (records: LkRecord[]): Said | undefined => {

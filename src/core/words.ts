@@ -81,6 +81,12 @@ export const BRAND = { mark: "↻", ascii: "@", name: "loopkit" } as const;
 export const plural =(n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 export const approved = (yes: boolean) => yes ? "approved" : "not approved";
 export const done = (delivered: number, total: number) => `${delivered}/${total} done`;
+/** The status line's page counts, each drawn only when not zero. */
+export const PAGE_COUNT = {
+  outOfDate: (n: number) => `${n} pages out of date`,
+  decisions: (n: number) => `${n} decisions wait on the owner`,
+  handedOff: (n: number) => `${n} finished not cleaned`,
+} as const;
 export const needYou = (n: number) => `${n} need${n === 1 ? "s" : ""} you`;
 export const findings = (n: number) => plural(n, "finding");
 export const NOT_VERIFIED = "not verified";
@@ -331,12 +337,23 @@ export const SEND = {
   badChange: (c: string) => `refused, nothing sent: ${JSON.stringify(c)} is not a change: a number or an https link`,
   notAMerge: (what: string) => `send ${what} takes no --merged: only finish, live and signal name a merged change`,
   notAnAck: (what: string) => `send ${what} takes no --answers: only ack answers a report`,
+  chainOpen: (change: string, lacks: string[]) => `merge ${change}: ${lacks.join(", ")}; a step's close waits for them: loopkit send live|signal <text> --merged ${change}; `
+    + `a merge that never goes live, or has no signal to read, says why: loopkit send live --none <reason> --merged ${change}, loopkit send signal --none <reason> --merged ${change}`,
+  noneAlone: "send --none takes the kind and the reason alone: send live|signal --none <reason> --merged <n>, no other text",
+  needsText: "send takes a kind and its text: send <kind> <text>",
+  noneNeedsReason: "send --none needs a reason: why the merge never went live, or has no signal to read",
+  noneOnly: (what: string) => `send ${what} takes no --none: only a live or a signal says it did not happen`,
+  notLive: (why: string) => `not live: ${why}`,
+  noSignalWhy: (why: string) => `no signal: ${why}`,
+  noLive: "no go-live",
+  noSignal: "no signal reading",
   noFinish: (what: string, c: string) => `send ${what} refused, nothing sent: a go-live or a signal reading follows the finish of the same merge, and this work item has sent none for ${JSON.stringify(c)}`,
   noCodeHost: "send finish: no code host is wired here to read the change",
   notMerged: (why: string) => `send finish refused, nothing sent: ${why}`,
   unsafe: (why: string) => `send refused, nothing sent: the text ${why}`,
   noPlace: (what: string, why: string) => `send ${what} refused, nothing sent: ${why}`,
-  handedOff: (place: string) => `${place} is yours to remove`,
+  handedOffTail: "is yours to remove",
+  handedOff: (place: string) => `${place} ${SEND.handedOffTail}`,
   stays: (place: string) => `${place} stays with this goal: it goes on`,
   noTransport: "no transport is set here: the CLI reads LOOPKIT_SEND, a JSON list of words such as [\"ade\",\"send\"]",
   noDetail: "the transport did not say why",
@@ -362,7 +379,11 @@ export const PAGES = {
   noFolder: "no pages folder is wired here",
   notYours: (s: string) => `only a session rebuilds its own page; this store holds none of ${JSON.stringify(s)}'s work items`,
   notOwnStore: (s: string) => `a page is built only by its own session, from a store holding its work, or by a session with no work items of its own in a store that holds none: this store holds work, none of it ${JSON.stringify(s)}'s; make your standing item first`,
-  notHost: (s: string, host: string) => `refused: ${JSON.stringify(s)} is not the terminal session ${JSON.stringify(host)}; a session's name is its ade (tmux) session's name, and only that session builds its page or is set on a work item; to make this work item's session the terminal's, run: loopkit decide session ${host} --why <text>`,
+  // fix: what the caller can do. decide: the refused session is the focused work item's (or the caller names its own), so move the item to the
+  // terminal's session; new: item new names the terminal's session itself; none: the session is another's, no fix is named.
+  notHost: (s: string, host: string, fix?: "decide" | "new") => `refused: ${JSON.stringify(s)} is not the terminal session ${JSON.stringify(host)}; a session's name is its ade (tmux) session's name, and only that session builds its page or is set on a work item; `
+    + (fix === "decide" ? `to make this work item's session the terminal's, run: loopkit decide session ${host} --why <text>`
+      : fix === "new" ? `name the terminal's session: --session ${host} (or leave --session out)` : `${JSON.stringify(s)} is claimed by another session`),
   notThisSession: (s: string, mine: string) => `only a session rebuilds its own page; ${JSON.stringify(s)} is not this session's (${JSON.stringify(mine)})`,
   notChild: (to: string) => `refused, nothing sent: ${JSON.stringify(to)} is not a child of this session; a correction goes to a child`,
   needsTo: (what: string) => `send ${what} needs --to <session>`,

@@ -242,3 +242,8 @@ a merge it reported has no go-live or signal reading.
   not only its title; require a build verb after `and`/`then`; end Steps on any bold line that is not a model line.
   Ruling 2026-12-16 (this session): not blocking; the check is a guard on step labels, and each nit needs a deliberate
   phrasing. Build on sonnet with plan 3's remaining items.
+- F2 (the host check, from the third review of PR #52, nits): the refusal suggests `loopkit decide session <terminal>`
+  even when the refused session is not the focused item's (a claimed `LOOPKIT_SESSION`), where following it would move
+  the focused item; give the hint only when the refused session is the focused item's. And CHANGELOG: since 0.15.2,
+  items made with no `--session` in one tmux session share that session's page. Ruling 2026-12-17 (this session): not
+  blocking, no claim it opens; build on sonnet with plan 3's remaining items.

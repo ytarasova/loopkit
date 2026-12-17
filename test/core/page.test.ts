@@ -2,7 +2,7 @@
 // check that a page is whole and current, enforced at a step's close and at a finish.
 import { expect, test } from "bun:test";
 import { runCommand } from "../../src/core/commands";
-import type { Page } from "../../src/core/page";
+import { pageCounts, type Page, type PageReport } from "../../src/core/page";
 import type { Ports } from "../../src/core/ports";
 import { kit } from "../support/kit";
 
@@ -350,6 +350,69 @@ test("an item recorded under another session than the host's: the page is refuse
   expect(ok.code).toBe(0);
 });
 
+test("F2: the host refusal suggests decide session only for the focused item's own session; another session is said to be claimed, naming no fix", async () => {
+  let host: string | undefined;
+  const k = kit({ pages: folder().pages, host: async () => host });
+  await k.lk.newItem("old goal", ["old ships"], "old", undefined, "old-name");
+  host = "kit-agent-levels";
+  const own =await runCommand(k.lk, ["page"]);
+  expect(own.text).toContain("loopkit decide session kit-agent-levels");
+  const other = await runCommand(k.lk, ["page", "orch"]);
+  expect(other.code).toBe(1);
+  expect(other.text).toContain("is claimed");
+  expect(other.text).not.toContain("decide session");
+});
+
+test("F2 round 2: item new and decide session name their own session, so a mismatch gets the fix", async () => {
+  const k = kit({ pages: folder().pages, host: async () => "kit-agent-levels" });
+  const made = await runCommand(k.lk, ["item", "new", "--ask", "a", "--done", "b", "--session", "kit-agent-levle"]);
+  expect(made.code).toBe(1);
+  expect(made.text).toContain("--session kit-agent-levels");
+  expect((await runCommand(k.lk, ["item", "new", "--ask", "a", "--done", "b", "--session", "kit-agent-levels"])).code).toBe(0);
+  const typo = await runCommand(k.lk, ["decide", "session", "kit-agent-levle", "--why", "x"]);
+  expect(typo.code).toBe(1);
+  expect(typo.text).toContain("loopkit decide session kit-agent-levels");
+});
+
+test("page checks apply only to an item with a parent in a repo that has pages: a root item, and a repo with no page, close and finish normally", async () => {
+  // the folder holds a page, the item has a parent, its own page is missing: refused
+  const withPages = kit({ pages: folder().pages, session: "orch", send: async () => ({ ok: true, detail: "" }), merged: async () => ({ text: "merged: x" }), place: async () => ({ text: "the worktree /w" }) });
+  await withPages.lk.newItem("orchestrate", ["x"], "l2", "chief", "orch");
+  await withPages.lk.page({ session: "orch" });   // the folder now holds a page
+  await withPages.lk.newItem("goal a", ["a ships"], "a", "orch", "goal-a");
+  expect((await withPages.lk.at({ item: "a" }).pageGate(true)).join("\n")).toContain('page "goal-a" is missing');
+  expect(await withPages.lk.at({ item: "l2" }).pageGate(false)).toEqual([]);   // current
+  // a root item (no parent), pages or not
+  const root = kit({ pages: folder().pages, session: "orch" });
+  await root.lk.newItem("solo", ["x"], "solo", undefined, "orch");
+  expect(await root.lk.pageGate(true)).toEqual([]);
+  // a repo with no page in its folder: a child item closes and finishes without one
+  const bare = kit({ pages: folder().pages });
+  await bare.lk.newItem("goal b", ["b ships"], "b", "orch", "goal-b");
+  expect(await bare.lk.pageGate(true)).toEqual([]);
+  const fin = await runCommand(bare.lk, ["send", "finish", "x", "--merged", "7"]);
+  expect(fin.text).not.toContain("page");
+  expect(await kit().lk.pageGate(true).catch(() => "no item")).toBe("no item");
+});
+
+test("a merge that never went live shows on the page and the parent's page as `not live: <reason>`, a missing signal as `no signal: <reason>`", async () => {
+  const h = await hierarchy();
+  const a = h.lk.at({ item: "a", iteration: "1" });
+  await runCommand(a, ["send", "finish", "x", "--merged", "7"]);
+  expect((await runCommand(a, ["send", "live", "--none", "  ", "--merged", "7"])).text).toContain("needs a reason");
+  expect((await runCommand(a, ["send", "live", "--none", "behind a flag", "--merged", "7"])).code).toBe(0);
+  expect((await runCommand(a, ["send", "signal", "--none", "no traffic yet", "--merged", "7"])).code).toBe(0);
+  await h.build();
+  const merge = (p: string) => h.files.get(p)!.items.find(i => i.item === "a")?.merges[0];
+  expect(merge("goal-a")).toMatchObject({ change: "7" });
+  expect(merge("goal-a")!.live).toContain("not live: behind a flag");
+  expect(merge("goal-a")!.signal).toContain("no signal: no traffic yet");
+  const onParent = h.files.get("orch")!.children.find(c => c.session === "goal-a")!.items[0]!.merges[0]!;
+  expect(onParent.live).toContain("not live: behind a flag");
+  expect(onParent.signal).toContain("no signal: no traffic yet");
+  expect(h.files.get("goal-a")!.sent.filter(r => r.none).map(r => r.what)).toEqual(["live", "signal"]);
+});
+
 test("item new inside a terminal with no session given records the host name, and its page builds; no host name known allows everything", async () => {
   const k = kit({ pages: folder().pages, host: async () => "kit-agent-levels" });
   const o = await k.lk.newItem("goal x", ["x ships"], "goal-x");
@@ -373,4 +436,34 @@ test("item new --session and decide session are refused when the host names anot
   const none = kit({ host: async () => undefined });
   expect((await runCommand(none.lk, ["item", "new", "--ask", "a", "--done", "b", "--session", "loopkit-orchestrator"])).code).toBe(0);
   expect((await runCommand(none.lk, ["decide", "session", "other", "--why", "x"])).code).toBe(0);
+});
+
+const rep = (id: string, what: PageReport["what"], extra: Partial<PageReport> = {}): PageReport =>
+  ({ id, from: "x", to: "orch", what, text: "t", at: "2026-12-01T00:00:00Z", delivered: true, ...extra });
+const pg = (session: string, parent: string | undefined, received: PageReport[] = []): Page =>
+  ({ session, ...(parent && { parent }), asOf: "2026-12-01T00:00:00Z", items: [], children: [], sent: [], received });
+
+test("Loopkit.pageCounts: a child's decision to the session counts once the session's page lists it; none with no pages folder", async () => {
+  const h = await hierarchy();
+  const orch = h.as("orch");
+  expect(await orch.pageCounts()).toEqual({ outOfDate: 0, decisions: 0, handedOff: 0 });
+  await h.at("a").send("decision", "merge now or wait?");
+  await h.build();
+  expect(await orch.pageCounts()).toMatchObject({ decisions: 1 });
+  expect(await kit().lk.pageCounts()).toBeUndefined();
+  const none = kit({ pages: folder().pages, session: "orch" });   // a pages folder, but the session has no page in it yet
+  expect(await none.lk.pageCounts()).toBeUndefined();
+});
+
+test("pageCounts: out-of-date pages of this session and its children; unacked decisions on them; unacked hand-offs on this page", () => {
+  const folder = [
+    pg("orch", "chief", [rep("a/1/1", "decision"), rep("a/1/2", "decision", { acked: true }), rep("a/1/3", "blocker"),
+      rep("a/1/4", "finish", { text: "done; the worktree /w/a on branch kit/a is yours to remove" }),
+      rep("a/1/5", "live", { text: "sha abc; the worktree /w/a on branch kit/a stays with this goal: it goes on" }),
+      rep("a/1/6", "signal", { text: "ok; the worktree /w/b on branch kit/b is yours to remove", acked: true })]),
+    pg("goal-a", "orch", [rep("b/1/1", "decision")]), pg("goal-b", "orch"), pg("elsewhere", "chief", [rep("c/1/1", "decision")]),
+  ];
+  expect(pageCounts("orch", folder, ["goal-a", "elsewhere"])).toEqual({ outOfDate: 1, decisions: 2, handedOff: 1 });
+  expect(pageCounts("orch", folder, ["orch", "goal-b", "goal-a"])).toMatchObject({ outOfDate: 3 });
+  expect(pageCounts("orch", [], [])).toEqual({ outOfDate: 0, decisions: 0, handedOff: 0 });
 });

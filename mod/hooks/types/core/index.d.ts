@@ -5,7 +5,7 @@ import { type Doctor } from "./connectors";
 import { type Delivery } from "./deliver";
 import type { Fired } from "./module";
 import type { Change } from "./outcome";
-import { type Page } from "./page";
+import { type Page, type PageCounts } from "./page";
 import type { Focus, Ports } from "./ports";
 import type { Close, Decision, Evidence, Iteration, Judgement, LkRecord, Outcome, Report } from "./records";
 export type Loopkit = {
@@ -18,6 +18,7 @@ export type Loopkit = {
         to?: string;
         merged?: string;
         answers?: string;
+        none?: boolean;
     }): Promise<Report & {
         unpaged?: string;
     }>;
@@ -29,6 +30,8 @@ export type Loopkit = {
         failures: string[];
     }>;
     pageCheck(session?: string): Promise<string[]>;
+    pageCounts(): Promise<PageCounts | undefined>;
+    pageGate(finish: boolean): Promise<string[]>;
     focus(f?: Focus): Promise<Focus>;
     at(f: Focus): Loopkit;
     startIteration(title: string, opts?: {

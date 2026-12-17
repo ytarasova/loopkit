@@ -41,6 +41,7 @@ export type Screen = { title: string; meta: Chip[]; counts: Chip[]; blocks: Bloc
 export type StatusFacts = { delivered: number; total: number; needsYou: number;
   focus?: { id: string; title: string }; check?: { status: "clean" | "findings" | "unchecked" | "running"; at: string; accepted?: false };
   etaMs?: number; done: boolean;
+  pages?: { outOfDate: number; decisions: number; handedOff: number };   // the host adds these (Loopkit.pageCounts); each is drawn only when not zero
 };
 
 const STATUS: Record<Status | "delivered", Mark> = { clean: "delivered", delivered: "delivered", findings: "findings", stale: "stale", unchecked: "unchecked", "not-yet": "not-yet" };

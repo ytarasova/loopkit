@@ -23,7 +23,7 @@ function fakeRepo(files: Record<string, string> = {}, root = "/repo", share?: { 
   // the session's programs inherit. surfaces: where the session draws (none: -p).
   const world = { tests: PASS, written: [] as string[], costUsd: 0.25, state: new Map<string, unknown>(), stateDown: false, setDown: false, session: "s1", served: true,
     base: undefined as string | null | undefined, ci: false,
-    surfaces: ["terminal"] as string[],
+    surfaces: ["terminal"] as string[], env: {} as Record<string, string>,   // env: what $.env.get answers (LOOPKIT_NAME: "fixture" unless set)
     agents: [] as { id: string; cwd: string; status: string; parentId?: string }[] };
   const put = (text: string) => { const id = `o${++db.n}`; objects.set(id, text); return id; };
   const out = (code: number, stdout = "", stderr = "") => ({ code, stdout, stderr, timedOut: false });
@@ -78,6 +78,8 @@ function fakeRepo(files: Record<string, string> = {}, root = "/repo", share?: { 
     // The store's kept picks (Store.each, Task 17a): listed as no item with nothing kept; written nowhere. The blueprint's
     // acceptances are the core's tests; these tests accept no blueprint.
     if (cmd === "sh" && a[1]?.includes("/each-")) return out(0, "---\n");
+    // The pages folder: its *.json files, the ones of `files` under it.
+    if (cmd === "sh" && a[1]?.includes("for f in *.json")) return out(0, Object.keys(files).filter(f => `/${f.slice(0, f.lastIndexOf("/"))}` === a[3]!.slice(root.length) && f.endsWith(".json")).map(f => f.slice(f.lastIndexOf("/") + 1)).join("\n"));
     if (cmd === "sh" && a[3] !== undefined) {   // a page written to a path: one in the working folder becomes a file there
       world.written.push(a[3]);
       if (!a[3].startsWith("/repo/.git/")) files[inside(a[3])] = opts.input ?? "";
@@ -119,7 +121,7 @@ function engine(on: On, repo: ReturnType<typeof fakeRepo>, { worktrees = [], clo
     repo.world.state.set(e.key, e.value);
     return { value: { isSet: true, version: 1 } };
   });
-  on("env.get", () => ({ value: "fixture" }));
+  on("env.get", (_, e) => ({ value: repo.world.env[e.name] ?? (e.name === "LOOPKIT_NAME" ? "fixture" : undefined) }));
   on("prompt.compose", () => ({ sections: [{ id: "intro", text: "engine", scope: "shared" }] }));
   on("turn.complete", (_, e) => ({ text: e.answer }));
   on("session.start", (_, e) => ({ cwd: e.cwd }));
@@ -127,6 +129,7 @@ function engine(on: On, repo: ReturnType<typeof fakeRepo>, { worktrees = [], clo
   if (!clock) on("clock.now", () => ({ value: Date.now() }));
   on("agent.list", () => ({ value: repo.world.agents as never }));
   on("classic.PostToolUse", () => ({}));   // no settings hook beneath
+  on("tool.run", () => ({ result: { stdout: "", stderr: "", interrupted: false } as never }));   // a Bash call that ran: the page hook sits above
   return seen;
 }
 // An item made outside the mod, as the CLI would: in the fake repo, by the actor given.
@@ -752,4 +755,164 @@ test("mod: /loopkit speaks in paths; each segment of a path in its output row li
   const hrefs = (await ui.findAll({ type: "Link" })).map(l => String(l.props.href));
   for (const anchor of ["#1", "#1.1", "#1.1.e1"]) expect(hrefs).toContain(`${page}${anchor}`);
   await ui.unmount();
+});
+
+// The page hook: a classic PreToolUse on Bash, as the engine raises it beneath every tool.call hook.
+// A refusal comes back as the call's error result, its text the reason; a call that ran has none.
+const bash = ($: { tool: { call(e: never): Promise<{ isError?: boolean; text?: string }> } }, command: string) =>
+  $.tool.call({ tool: "Bash", command } as never).then(r => r.isError ? { deny: r.text } : {});
+const FINISH = "loopkit send finish done --merged 7";
+
+// A pages folder in the fake repo (LOOPKIT_PAGES=/repo/pages): the session "orch" and its child "goal-a". Each count is
+// planted: goal-a's last event is past what orch lists (orch out of date), a decision waits on goal-a's page, and a
+// finished goal handed its worktree to orch.
+const FAR = "2099-01-01T00:00:00Z", LONG_AGO = "2020-01-01T00:00:00Z";
+const note = (what: string, to: string, text: string, id: string) => ({ id, from: "x", to, what, text, at: LONG_AGO, delivered: true });
+function pagesIn(repo: ReturnType<typeof fakeRepo>, { counts = true }: { counts?: boolean } = {}) {
+  repo.world.env.LOOPKIT_PAGES = "/repo/pages";
+  const finish = note("finish", "orch", "done; the worktree /w on branch kit/a is yours to remove", "goal-a/x/1.r1");
+  repo.files["pages/orch.json"] = JSON.stringify({ session: "orch", parent: "chief", asOf: FAR, items: [], sent: [], received: counts ? [finish] : [],
+    children: [{ session: "goal-a", asOf: FAR, ...(counts ? {} : { last: { kind: "merge", at: LONG_AGO, ref: "goal-a/x/1" } }), items: [] }] });
+  repo.files["pages/goal-a.json"] = JSON.stringify({ session: "goal-a", parent: "orch", asOf: FAR, last: { kind: "merge", at: LONG_AGO, ref: "goal-a/x/1" },
+    items: [], children: [], sent: counts ? [finish] : [], received: counts ? [note("decision", "goal-a", "merge now?", "orch/y/1.r1")] : [] });
+}
+const l2 = (repo: ReturnType<typeof fakeRepo>) => outside(repo).newItem("orchestrate", ["pages current"], "l2", "chief", "orch");
+const statusRow = async ($: Parameters<Parameters<typeof test>[1]>[0]) => {
+  const ui = await $.ui.mount(STATUSLINE(300));
+  const row = await texts(ui);
+  await ui.unmount();
+  return row;
+};
+
+test("mod: the status line counts the pages out of date, the decisions waiting and the finished goals not cleaned, each only when not zero", async ($, on) => {
+  const repo = fakeRepo();
+  engine(on, repo);
+  await l2(repo);
+  pagesIn(repo);
+  await $.turn.complete(turn);
+  const row = await statusRow($);
+  for (const part of ["1 pages out of date", "1 decisions wait on the owner", "1 finished not cleaned"]) expect(row).toContain(part);
+  pagesIn(repo, { counts: false });   // nothing out of date, no decision, no finished: all three are left out
+  repo.files["pages/orch.json"] = JSON.stringify({ ...JSON.parse(repo.files["pages/orch.json"]!), children: [{ session: "goal-a", asOf: FAR, last: { kind: "merge", at: LONG_AGO, ref: "goal-a/x/1" }, items: [] }] });
+  await $.turn.complete(turn);
+  const none = await statusRow($);
+  for (const gone of ["out of date", "wait on the owner", "not cleaned"]) expect(none).not.toContain(gone);
+});
+
+test("mod: with no pages in the folder, the status line draws no page counts and the turn goes on", async ($, on) => {
+  const repo = fakeRepo();
+  engine(on, repo);
+  await l2(repo);
+  await $.turn.complete(turn);
+  const row = await statusRow($);
+  expect(row).toContain(words.done(0, 1));
+  for (const gone of ["out of date", "wait on the owner", "not cleaned"]) expect(row).not.toContain(gone);
+  repo.world.env.LOOPKIT_PAGE_LAG = "soon";   // pages that cannot be read: the counts are left out, the turn is not blocked
+  pagesIn(repo);
+  await $.turn.complete(turn);
+  expect(await statusRow($)).not.toContain("wait on the owner");
+  expect(await statusRow($)).toContain(words.done(0, 1));
+});
+
+test("mod: a known L3 draws only the pages out of date; an L1, an L2 and an unknown level draw decisions and finished too", async ($, on) => {
+  const repo = fakeRepo();
+  engine(on, repo);
+  await l2(repo);
+  pagesIn(repo);
+  for (const [level, drawn] of [["L3", false], ["L2", true], ["L1", true], [undefined, true]] as const) {
+    if (level) repo.world.env.LOOPKIT_LEVEL = level; else delete repo.world.env.LOOPKIT_LEVEL;
+    await $.turn.complete(turn);
+    const row = await statusRow($);
+    expect(row).toContain("1 pages out of date");
+    expect(row.includes("1 decisions wait on the owner")).toBe(drawn);
+    expect(row.includes("1 finished not cleaned")).toBe(drawn);
+  }
+});
+
+const logs = (seen: { runs: string[][] }) => seen.runs.filter(r => r[0] === "sh" && r[2]?.includes("mod.log")).length;
+
+test("mod: a finish or an iteration close on an out-of-date page is denied with the failures and the fix; on a current page it is allowed", async ($, on) => {
+  const repo = fakeRepo();
+  const seen = engine(on, repo);
+  await l2(repo);
+  pagesIn(repo);
+  for (const cmd of [FINISH, "loopkit iter close --done --why built", "bun /x/loopkit/src/cli.ts send finish done --merged 7", "cd /w && loopkit iter close --done --why x"]) {
+    const before = logs(seen), r = await bash($, cmd);
+    expect(r.deny ?? `no deny for ${cmd}`).toContain('page "orch" is out of date');
+    expect(r.deny).toContain("loopkit page");
+    expect(logs(seen)).toBeGreaterThan(before);   // every refusal is a line in the log
+  }
+  expect((await bash($, "loopkit iter close --not-used --why x")).deny).toBeUndefined();   // a close as not used is not gated
+  pagesIn(repo, { counts: false });
+  repo.files["pages/orch.json"] = JSON.stringify({ ...JSON.parse(repo.files["pages/orch.json"]!), children: [{ session: "goal-a", asOf: FAR, last: { kind: "merge", at: LONG_AGO, ref: "goal-a/x/1" }, items: [] }] });
+  expect((await bash($, FINISH)).deny).toContain('page "chief" is missing');   // a finish checks the parent's page too
+  repo.files["pages/chief.json"] = JSON.stringify({ session: "chief", asOf: FAR, items: [], sent: [], received: [],
+    children: [{ session: "orch", asOf: FAR, items: [] }] });
+  expect((await bash($, FINISH)).deny).toBeUndefined();
+});
+
+test("mod: a command that is neither a finish nor an iteration close passes untouched, the page checked or not", async ($, on) => {
+  const repo = fakeRepo();
+  const seen = engine(on, repo);
+  await l2(repo);
+  pagesIn(repo);
+  const runs = seen.runs.length;
+  for (const cmd of ["git status", "loopkit brief", "loopkit send decision x", "loopkit iter start part", "echo finish",
+    "git commit -m \"loopkit send finish\"", "git commit -m 'iter close'", "grep -rn \"loopkit iter close\" docs", "grep 'send finish' docs",
+    "git commit -m \"$(cat <<'EOF'\nfix: loopkit iter close --done\n\nloopkit send finish x --merged 7\nEOF\n)\"",
+    "cat <<'EOF'\nloopkit iter close --done\nEOF", "echo loopkit iter close"]) expect(await bash($, cmd)).toEqual({});
+  expect(seen.runs.length).toBe(runs);   // not even a program was run
+});
+
+test("mod: the program is the one the command runs: after an assignment, a ; & | ( or a newline, or through bun and a cli.ts", async ($, on) => {
+  const repo = fakeRepo();
+  engine(on, repo);
+  await l2(repo);
+  pagesIn(repo);
+  for (const cmd of ["loopkit iter close --done", "X=1 loopkit send finish x --merged 7", "cd a && bun src/cli.ts iter close", "echo hi; loopkit iter close --done",
+    "echo hi\nloopkit send finish x --merged 7", "(loopkit iter close --done)", "bunx /p/loopkit/src/cli.ts iter close --done", "bun run /p/src/cli.ts send finish x --merged 7"])
+    expect((await bash($, cmd)).deny ?? `no deny for ${cmd}`).toContain("is out of date");
+});
+
+test("mod: pages do not apply to a root item or with no page in the folder; an --item names the item checked", async ($, on) => {
+  const repo = fakeRepo();
+  engine(on, repo);
+  const o = outside(repo);
+  await o.newItem("solo goal", ["x"], "solo");   // a root item: no parent
+  await l2(repo);                                 // focused: an item with a parent
+  pagesIn(repo);
+  expect((await bash($, "loopkit iter close --done --why x")).deny).toContain("is out of date");
+  expect((await bash($, "loopkit iter close --item solo --done --why x")).deny).toBeUndefined();   // the named item is a root
+  expect((await bash($, "loopkit send finish x --merged 7 --item=solo")).deny).toBeUndefined();
+  await o.focus({ item: "solo" });
+  expect((await bash($, "loopkit iter close --done --why x")).deny).toBeUndefined();              // the focused item is a root
+  expect((await bash($, "loopkit iter close --item l2 --done --why x")).deny).toContain("is out of date");   // an --item with a parent is the one checked
+  delete repo.files["pages/orch.json"]; delete repo.files["pages/goal-a.json"];                    // a repo with no page in its folder
+  expect((await bash($, "loopkit iter close --item l2 --done --why x")).deny).toBeUndefined();
+});
+
+test("mod: a finish also checks the parent's page, a close does not", async ($, on) => {
+  const repo = fakeRepo();
+  engine(on, repo);
+  await l2(repo);
+  pagesIn(repo, { counts: false });
+  repo.files["pages/orch.json"] = JSON.stringify({ ...JSON.parse(repo.files["pages/orch.json"]!), children: [{ session: "goal-a", asOf: FAR, last: { kind: "merge", at: LONG_AGO, ref: "goal-a/x/1" }, items: [] }] });
+  repo.files["pages/chief.json"] = JSON.stringify({ session: "chief", asOf: FAR, items: [], sent: [], received: [],
+    children: [], last: undefined });   // chief does not list its child orch: its page is not whole
+  expect((await bash($, "loopkit iter close --done --why x")).deny).toBeUndefined();
+  expect((await bash($, FINISH)).deny ?? "no deny").toContain('page "chief"');
+});
+
+test("mod: a check that cannot run (no work item, no pages wired) allows the call and logs one line", async ($, on) => {
+  const repo = fakeRepo();
+  const seen = engine(on, repo);
+  const before = logs(seen);
+  expect((await bash($, FINISH)).deny).toBeUndefined();   // no work item focused
+  expect(logs(seen)).toBeGreaterThan(before);
+  await l2(repo);
+  pagesIn(repo);
+  repo.world.env.LOOPKIT_PAGE_LAG = "soon";   // the pages cannot be wired: the core gate refuses at the command
+  const again = logs(seen);
+  expect((await bash($, FINISH)).deny).toBeUndefined();
+  expect(logs(seen)).toBeGreaterThan(again);
 });

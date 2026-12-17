@@ -6,7 +6,7 @@ import { counts, findingsOf, type Judgement, type Outcome } from "./records";
 import { saysWord } from "./derive";
 import { STORED } from "./paths";
 import { plain } from "./said";
-import { PAGES, reportedAs, approveCommand, quoted, said, subject, asFeedback, closedAs, judgeName, PATH_WORD, UNUSED, VERIFIED, weight } from "./words";
+import { PAGES, SEND, reportedAs, approveCommand, quoted, said, subject, asFeedback, closedAs, judgeName, PATH_WORD, UNUSED, VERIFIED, weight } from "./words";
 
 const USAGE = `loopkit commands. A <${PATH_WORD.word}> is ${PATH_WORD.means}:
 1 the root, 1.2 a part, 1.2.e1 its evidence, o1 the outcome version, d1 a done-when line. Every prefix of a path opens.
@@ -20,6 +20,7 @@ const USAGE = `loopkit commands. A <${PATH_WORD.word}> is ${PATH_WORD.means}:
   send blocker|decision|finish|live|signal <text> [--to <session>] [--merged <n>]   (to the parent, through the host's
                                transport; finish, live and signal need --merged, the change landed; live and signal
                                follow the finish of the same change; exits 1 refused or undelivered)
+  send live|signal --none <reason> --merged <n>   (the merge never went live, or has no signal to read: says why)
   send correction|feedback <text> --to <session>   (a correction to a child, feedback to anyone)
   send ack <text> --answers <page>/<item>/<path>   (to the sender of the report it answers)
   page [<session>] [--published <url>] [--check]   (builds the session's page in the pages folder, rolled up from
@@ -51,7 +52,7 @@ const COMMANDS: Record<string, { flags: string[]; words: [number, number] }> = {
   "item approve": { flags: ["version"], words: [0, 0] },
   "item change": { flags: ["add", "remove", "reword", "why", "decision", "needs"], words: [0, Infinity] },   // the words: --needs's lines
   decide: { flags: ["why"], words: [2, 2] },
-  send: { flags: ["to", "merged", "answers"], words: [2, 2] },
+  send: { flags: ["to", "merged", "answers", "none"], words: [1, 2] },   // one word with --none <reason>, else the kind and its text
   page: { flags: ["published", "check"], words: [0, 1] },
   focus: { flags: [], words: [0, 2] },
   show: { flags: [], words: [1, 1] },
@@ -179,7 +180,9 @@ async function command(lk: Loopkit, argv: string[]): Promise<Out> {
         return { text: `${d.id}: ${subject(d.about)}: ${quoted(d.what)}`, code: 0 };
       }
       case "send": {
-        const r = await here.send(args[0]!, args[1]!, { ...(flags.to && { to: one("to") }), ...(flags.merged && { merged: one("merged") }), ...(flags.answers && { answers: one("answers") }) });
+        const none = flags.none?.at(-1);
+        if (none !== undefined ? args.length !== 1 : args.length !== 2) throw new Error(none !== undefined ? SEND.noneAlone : SEND.needsText);
+        const r = await here.send(args[0]!, none ?? args[1]!, { ...(none !== undefined && { none: true }), ...(flags.to && { to: one("to") }), ...(flags.merged && { merged: one("merged") }), ...(flags.answers && { answers: one("answers") }) });
         return { text: [`${r.id} ${reportedAs(r)}`, ...r.unpaged ? [PAGES.unpaged(r.unpaged)] : []].join("\n"), code: r.delivered ? 0 : 1 };
       }
       case "page": {

@@ -244,7 +244,16 @@ pushed.
 *The chain per merge.* After `send finish <text> --merged <change>`, the same change gets `send live <text> --merged
 <change>` (where it went live, such as the deployed sha) and `send signal <text> --merged <change>` (the signal read over
 its window, from its source). Both go to the parent alone, are refused before a finish of the same change, and each page
-shows each merge with its finish, go-live and signal, or "not live yet" / "no signal read yet".
+shows each merge with its finish, go-live and signal, or "not live yet" / "no signal read yet". A merge that never goes
+live, or has no signal to read, says so with a reason: `send live --none <reason> --merged <change>` and `send signal
+--none <reason> --merged <change>` (a reason is needed; the page shows `not live: <reason>` / `no signal: <reason>`).
+The order for a step: merge, `send finish`, `send live`, `send signal` (each says the worktree stays), then close the
+step. `iter close` as done is refused while a finish sent since that step was opened has no go-live (or `--none`) and no
+signal (or `--none`); an earlier step's finish never blocks a later one. `iter close --not-used` and `send` itself are
+not gated. When the close was the last step (the item is done), send `send finish --merged <change>` once more: it hands
+the worktree off (`is yours to remove`) and counts in the parent's "finished not cleaned". Page checks (at a close as
+done and at a finish) apply only to a work item with a parent in a repo whose pages folder holds a page; a root item and a
+repo without pages close and finish normally.
 
 *Trust.* Pages are cooperative, not authenticated. A page speaks only for its own session, but any process that can write
 the pages folder or claim a session (`--session`, `LOOPKIT_SESSION`) can write one. The check catches pages that are

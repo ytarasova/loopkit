@@ -151,6 +151,7 @@ export type Report = Base & {
     delivered: boolean;
     answers?: string;
     change?: string;
+    none?: boolean;
 };
 export type LkRecord = Outcome | Iteration | Close | Evidence | Judgement | Decision | Usage | Report;
 /** A stored id as newId makes it, whole; the first records had no random part. */

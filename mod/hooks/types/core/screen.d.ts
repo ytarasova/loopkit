@@ -55,6 +55,11 @@ export type StatusFacts = {
     };
     etaMs?: number;
     done: boolean;
+    pages?: {
+        outOfDate: number;
+        decisions: number;
+        handedOff: number;
+    };
 };
 /**
  * The outcome as a person reads it before approving. With a state, each line's status too, and what needs the owner

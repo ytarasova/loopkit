@@ -5,13 +5,13 @@ import { sessionOf, parentOf, type LkRecord, type Report } from "./records";
 import type { State } from "./derive";
 import { raw } from "./said";
 import { eta } from "./screen";
-import { left, PAGES as PAGE } from "./words";
+import { left, PAGES as PAGE, SEND } from "./words";
 
 /** An event a page reflects: what kind, when, and where (`<page>/<item>/<path>`, or the page itself). */
 export type PageEvent = { kind: string; at: string; ref: string };
 /** A report as pages carry it: `id` is `<page>/<item>/<path>`; acked when an ack its receiver sent answers it. */
 export type PageReport = { id: string; from: string; to: string; what: Report["what"]; text: string; at: string; delivered: boolean;
-  answers?: string; change?: string; acked?: boolean };
+  answers?: string; change?: string; acked?: boolean; none?: boolean };
 /** One merge of a work item, by the change it names: the finish (link, where it landed), its go-live and its signal reading. */
 export type PageMerge = { change: string; merged?: string; live?: string; signal?: string };
 /**
@@ -49,7 +49,7 @@ function ownPart(session: string, own: Own[]) {
       if (e) events.push(e);
       if (r.kind !== "report") continue;
       sent.push({ id: ref, from: session, to: raw(r.to), what: r.what, text: raw(r.text), at: r.at, delivered: r.delivered,
-        ...(r.answers && { answers: r.answers }), ...(r.change && { change: r.change }) });
+        ...(r.answers && { answers: r.answers }), ...(r.change && { change: r.change }), ...(r.none && { none: true }) });
       const field = r.what === "finish" ? "merged" : r.what === "live" ? "live" : r.what === "signal" ? "signal" : undefined;
       if (field && r.change) merges.set(r.change, { ...merges.get(r.change) ?? { change: r.change }, [field]: raw(r.text) });
     }
@@ -122,6 +122,37 @@ export function pageCheck(session: string, page: Page | undefined, folder: Page[
     ...(page.url && page.published && page.last && at(page.last) > Date.parse(page.published) && overdue(at(page.last))
       ? [PAGE.unpublished(session, page.published, page.asOf)] : []),
   ];
+}
+
+/** What the status line counts of the pages: pages out of date, decisions waiting on the owner, finished worktrees not yet cleaned up. */
+export type PageCounts = { outOfDate: number; decisions: number; handedOff: number };
+
+/**
+ * The counts of `session`'s page and its children's: `failing` names the sessions whose page check fails; decisions are
+ * the received decisions on this page and the children's with no ack; handed off, the received finish, live and signal
+ * reports on this page whose text hands the worktree to this session, with no ack.
+ */
+export function pageCounts(session: string, folder: Page[], failing: string[]): PageCounts {
+  const mine = folder.filter(p => p.session === session), near = [...mine, ...folder.filter(p => p.parent === session && p.session !== session)];
+  const open = (p: Page, what: Report["what"][], tail?: string) =>
+    p.received.filter(r => what.includes(r.what) && !r.acked && (!tail || r.text.endsWith(tail))).length;
+  return { outOfDate: near.filter(p => failing.includes(p.session)).length,
+    decisions: near.reduce((n, p) => n + open(p, ["decision"]), 0),
+    handedOff: mine.reduce((n, p) => n + open(p, ["finish", "live", "signal"], SEND.handedOffTail), 0) };
+}
+
+/**
+ * Why the step `iteration` may not close: each change with a delivered finish since the step was opened and no delivered
+ * go-live or signal reading (or a `none`, which says why there is none), with what it lacks. An earlier step's finish never blocks it.
+ */
+export function chainOpen(records: LkRecord[], iteration: string): string[] {
+  const opened = Date.parse(records.find(r => r.id === iteration)?.at ?? "");
+  const sent = records.filter((r): r is Report => r.kind === "report" && r.delivered && r.change !== undefined);
+  const has = (what: Report["what"], change: string) => sent.some(r => r.what === what && r.change === change);
+  return [...new Set(sent.filter(r => r.what === "finish" && !(Date.parse(r.at) < opened)).map(r => r.change!))].flatMap(c => {
+    const lacks = [...has("live", c) ? [] : [SEND.noLive], ...has("signal", c) ? [] : [SEND.noSignal]];
+    return lacks.length ? [SEND.chainOpen(c, lacks)] : [];
+  });
 }
 
 /** The page name and parent of a work item's records: its session (else its id) and its parent. */
