@@ -64,7 +64,8 @@ WRITE = ("loopkit: files change through the Read, Edit and Write tools, never th
 MASTER = ("loopkit: that changes a goal master plan (or its state worktree) by shell; the master is edited only by its goal "
           "session through Edit, and never its Level line")
 FILE_TAIL = " (cp, mv, rm, chmod, ln and the like on a *-master.md file; reading one is fine)"
-GIT_TAIL = " (a git checkout or restore of a path that is, or holds, a *-master.md file)"
+GIT_TAIL = (" (a git checkout or restore of a path that is, or holds, a *-master.md file; to restore the rest, exclude the "
+            "masters: git checkout <rev> -- <paths> ':!*-master.md' (a master is restored only by its goal session))")
 STATE_TAIL = " (this repo is on a state/ branch: switching it away loses the goal's live plan)"
 MASTER_CMDS = {"cp", "mv", "rm", "chmod", "chown", "ln", "install", "rsync", "truncate"}
 PUTS = {"cp", "install", "rsync", "ln"}  # only an existing master as the destination (the link) counts
@@ -257,16 +258,38 @@ def is_plans(d, cwd):
     return d in plans_of(cwd) or d.endswith(tuple("/" + p for p in PLANS))
 
 
-def covers(p, cwd):
-    """Whether the git path p is a master, or a folder holding one: 1 level deep in the folder, plus the plans folders
-    that are inside it."""
-    if masterish(p, cwd):
-        return True
+def masters_in(p, cwd):
+    """The masters (absolute paths) the git path p covers: p itself, the masters a glob matches, or the ones in a folder:
+    1 level deep in the folder, plus the plans folders that are inside it."""
     d = absolute(cwd, p)
+    if is_master(p):
+        return [d]
+    if re.search(r"[*?\[]", p):
+        found = [m for m in glob.glob(d)[:200] if is_master(m)]
+        if found:
+            return found
     if not os.path.isdir(d):
-        return False
+        return []
     inside = [x for r in (d, cwd) for x in plans_of(r) if x.startswith(d.rstrip("/") + "/")]
-    return any(is_master(n) for x in [d] + inside for n in names(x))
+    return [os.path.join(x, n) for x in [d] + inside for n in names(x) if is_master(n)]
+
+
+def exclude_of(p):
+    """The pattern of an exclude pathspec (`:!pat`, `:^pat`, `:(exclude)pat`, `:(top,exclude)pat`), else None."""
+    m = re.fullmatch(r":(?:[!^]|\([^)]*\bexclude\b[^)]*\))(.*)", p, re.S)
+    return m.group(1) if m else None
+
+
+def covers(paths, cwd):
+    """Whether the git pathspecs cover a master that no exclude pathspec among them excludes."""
+    ex = [e for e in map(exclude_of, paths) if e is not None]
+    inc = [p for p in paths if exclude_of(p) is None] or (["."] if ex else [])
+    for p in inc:
+        for m in masters_in(p, cwd):
+            rel = os.path.relpath(m, cwd)
+            if not any(fnmatch.fnmatchcase(rel, e) or rel.startswith(e.rstrip("/") + "/") for e in ex):
+                return True
+    return False
 
 
 def positionals(args, value=()):
@@ -340,7 +363,7 @@ def git_master(w, cwd):
         paths = positionals(args, ("-s", "--source", "--pathspec-from-file"))[0]
     else:
         return None, (cwd if sub == "switch" or sub == "checkout" and args else None)
-    return (GIT_TAIL if any(covers(p, cwd) for p in paths) else None), None
+    return (GIT_TAIL if covers(paths, cwd) else None), None
 
 
 def master(found):

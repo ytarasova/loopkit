@@ -765,6 +765,28 @@ class MasterGuard(unittest.TestCase):
                   f"ln -sf README.md {M}", f"mv {M} /tmp/z", f"rm {M}", f"mv {M} docs/plans/new-master.md"):
             self.no(c)
 
+    def test_exclude_pathspecs(self):
+        d = self.folder("docs/superpowers/plans/m-master.md", "docs/superpowers/plans/n.md", ".fitness/a.txt",
+                        "docs/plans/p-master.md")
+        ark = "git checkout -q origin/main -- .fitness docs/superpowers/plans"
+        reason = self.refused(ark, LEVELS["L3"], extra={"cwd": d})
+        self.assertTrue(reason.startswith(MASTER), reason)
+        self.assertIn("to restore the rest, exclude the masters: git checkout <rev> -- <paths> ':!*-master.md' "
+                      "(a master is restored only by its goal session)", reason)
+        for ex in ("':!*-master.md'", "':^*-master.md'", "':(exclude)*-master.md'", "':(top,exclude)*-master.md'",
+                   "':!docs/superpowers/plans/*-master.md'", "':!docs/superpowers/plans'", "':!**/*-master.md'"):
+            self.ok(f"{ark} {ex}", cwd=d)  # docs/plans/p-master.md is not under the paths named
+        self.ok("git restore --source main -- docs ':(exclude)*-master.md'", cwd=d)
+        self.ok("git restore --source main -- docs ':^*-master.md'", cwd=d)
+        self.ok("git checkout . ':!*-master.md'", cwd=d)
+        self.ok("git restore ':!*-master.md'", cwd=d)  # only an exclude: everything but the masters
+        self.no("git restore --source main -- docs", cwd=d)
+        self.no("git restore docs ':!docs/superpowers/plans/*-master.md'", cwd=d)  # docs/plans/p-master.md is not excluded
+        self.ok("git restore docs ':!docs/superpowers/plans/*-master.md' ':!docs/plans/*-master.md'", cwd=d)
+        self.no("git restore docs ':!other/*-master.md'", cwd=d)
+        self.no("git restore docs ':!*.txt'", cwd=d)
+        self.no("git restore docs/superpowers/plans/m-master.md ':!n.md'", cwd=d)
+
     def test_checkout_of_a_path_is_a_restore(self):
         self.no("git checkout .")
         self.no("git checkout docs")
