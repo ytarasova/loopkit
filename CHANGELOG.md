@@ -15,6 +15,109 @@
   a space between them, so `kill 0 >/dev/null` read as a bare `kill`. It now drops the digit only when it touches the
   operator (`2>&1`), and honours `\"` inside double quotes.
 
+## 0.14.42
+
+A `pr_body` setting: a repo whose CI gates read another PR-body shape describes it once, and `check-pr.py` and `check-goal.py` then check bodies in that shape. Repos that do not set it see no change.
+
+| Change | Where |
+| --- | --- |
+| `pr_body` in `.claude/loopkit.json`, every key optional: `verification` (the heading holding Assurance and the use cases), `review` (the review section's heading), `review_lines` (the lines that section must have), `own_review` (the line naming the reviewing model), `quiet` (spellings of a no-change release note), and the booleans `signal_bold`, `docs_line`, `notes_h3` and `ui_optout`. The defaults are the kit's own shape; `config.py` refuses a malformed value. | `skills/write-goal/scripts/config.py`, `skills/write-goal/scripts/check-pr.py` |
+| `check-goal.py` passes the setting to every place it checks a PR body. | `skills/write-goal/scripts/check-goal.py` |
+| The adopt skill's settings table documents the key. | `skills/adopt/SKILL.md` |
+
+### Upgrading from 0.14.41
+
+Nothing to change. A repo with its own copy of the kit whose CI reads another PR-body shape sets `pr_body` instead of editing the checks, and copies `config.py`, `check-pr.py` and `check-goal.py`.
+
+## 0.14.41
+
+The owner's ask: the level guards work in the sessions already running, not only in ones ade starts from now on.
+
+- `hooks/level.py`: with `LOOPKIT_LEVEL` unset and `TMUX` set, the level is read from ade's level file for the tmux
+  session (`tmux -S <socket> display-message -p -t $TMUX_PANE '#{socket_path}|#{session_name}'`, the socket must be
+  `TMUX`'s, a trailing `~term` is stripped, the name must fit loopkit's session pattern; no `TMUX_PANE` is no level
+  from this source), in `$ADE_STATE/ade-levels/` when `ADE_STATE` is set, else `~/.local/state/ade-levels/` (where ade
+  writes) and, only when that file is missing, `$XDG_STATE_HOME/ade-levels/`. Order: env, ade's level file, the master
+  plan. A tmux error or timeout (the git timeout), or a missing or damaged file, is no level from that source.
+  Before this, a running session had no `LOOPKIT_*` env and no `state/` branch, so every level guard was off in it. After
+  `/reload-plugins`, every running L2 and L3 session gets all the level guards on main: the code-edit guard (the main
+  thread is refused Edit and Write to repo code and dispatches a subagent), the page gate (on report commands), the
+  Linear guard (tracker writes refused at L1 to L3), the dispatch guard (an opus L2 or L3 session names the model of
+  every dispatch) and the shell guard (file writes refused).
+- `hooks/shell_guard.py`: the shell-write refusal now ends "To change a file: use the Write/Edit tool; for long output
+  use run_in_background or pipe to tail."
+- `hooks/page_gate.py`: the refusal ends "rebuild it locally with page.py <slug>, then report again. Do not publish:
+  pages stay local." When the repo top has no `skills/write-goal/scripts/page.py` or `.claude/skills/write-goal/scripts/page.py`,
+  it names the plugin's copy, `python3 "$CLAUDE_PLUGIN_ROOT/skills/write-goal/scripts/page.py" <slug>`, written literally.
+  A repo with no page file, or no `check-page.py`, is allowed (a test).
+- `hooks/shell_guard.py`: `cmd 2>/dev/null|head` (a device redirect glued to a pipe, `;`, `&` or `)`) was read as a
+  write to the file `/dev/null|head`; the target now ends at the first of `;&|)`.
+
+### Upgrading from 0.14.40
+
+Run `claude plugin marketplace update loopkit && claude plugin update loopkit@loopkit`, then `/reload-plugins`. Nothing to
+configure. After the reload, running L2 and L3 sessions get all five guards: code-edit, page gate, Linear, dispatch and shell.
+
+## 0.14.40
+
+The kit's own scan speed tests measure CPU time, not wall time, so they no longer fail on a busy machine.
+
+| Change | Where |
+| --- | --- |
+| The five speed checks on adversarial input (the credential scan, the image scan, the comment scan, the mutation rule and the release notes rule) time with `time.process_time()` instead of `time.time()`; the 3 second limits are unchanged. | `skills/write-goal/scripts/test_goal_kit.py` |
+
+### Upgrading from 0.14.39
+
+Nothing to change. A repo with its own copy of the kit's tests may make the same change in its copy.
+
+## 0.14.39
+
+A `clauses` setting: the constitution clause numbers the kit cites come from settings, so a repo whose constitution numbers its rules differently can take the kit unchanged. Repos that do not set it see no change.
+
+| Change | Where |
+| --- | --- |
+| `clauses` in `.claude/loopkit.json`: `{"<rule name>": "§<clause>"}` over ten stable rule names; a partial map keeps the kit's own number for the rules it leaves out. The defaults, the kit's current numbers, live in one `CLAUSES` dict. `config.py` refuses a non-dict, an unknown name, a non-string value and a value that is not a clause number. | `skills/write-goal/scripts/config.py` |
+| `check-goal.py` requires the mapped number for the people-or-data rule and names the mapped clause in the owner-correction message; `new-goal.py` fills `{{CLAUSE:<name>}}` in the templates, which render as before with the defaults. | `skills/write-goal/scripts/check-goal.py`, `skills/write-goal/scripts/new-goal.py`, `skills/write-goal/templates/` |
+| The adopt skill lists the ten names and says to set `clauses` instead of rewriting the cites. | `skills/adopt/SKILL.md` |
+
+### Upgrading from 0.14.38
+
+Nothing to change. A repo with its own copy of the kit whose constitution numbers these rules differently sets `clauses` instead of editing the cites, and copies `config.py`, `check-goal.py`, `new-goal.py` and the templates.
+
+## 0.14.38
+
+The owner's ask: a build step never runs on opus or fable.
+
+- `hooks/dispatch_guard.py`, a PreToolUse hook on `Agent|Task` (Python 3.10+, stdlib only, reusing `hooks/level.py`). In an
+  L2 or L3 session whose own model is opus or fable (read from the transcript tail, `<synthetic>` skipped), an Agent call
+  that names no model is refused: `name the model: model: "sonnet" for a build, "opus" for review, design or diagnosis`.
+  Any `tool_input.model` is a deliberate choice and passes; so does a type whose agent definition pins a model other than
+  `inherit` (repo `.claude/agents`, then `~/.claude/agents`, then the newest plugin cache version; found by file name,
+  not by the frontmatter `name:`), so does `CLAUDE_CODE_SUBAGENT_MODEL` set to something other than `inherit`, opus or
+  fable for a type with no pin (forced for any non-fork call by `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1` with sonnet or
+  haiku), and the types `Explore`, `Plan`, `claude-code-guide`, `web-fetch` and `statusline-setup`, allowed by design
+  (read-only helpers; Plan and Explore may run on opus). A subagent's call is judged on its own transcript when it exists.
+  Every fork there is refused (a fork runs on the session's model; prompts are never read). L0, L1, no level, or any
+  error allows the call.
+
+### Upgrading from 0.14.37
+
+Run `claude plugin marketplace update loopkit && claude plugin update loopkit@loopkit`, then `/reload-plugins`;
+`hooks/hooks.json` gains a PreToolUse hook on `Agent|Task`. Nothing to configure. An L2 or L3 session on opus or fable
+must now name a model on every Agent call (or use a type whose definition pins one).
+
+## 0.14.37
+
+A `test_commands` setting: a repo whose test commands the kit does not know (`make test-db`, `make scenarios`) lists them, and `check-pr.py` then treats them as test runs, the same as `pytest`. Repos that do not set it see no change.
+
+| Change | Where |
+| --- | --- |
+| `test_commands` in `.claude/loopkit.json`: a list of regexes on a command line, added to the built-in test runners, never replacing them; the default is empty. `config.py` refuses a non-list, a non-string entry and a pattern that does not compile, each with its message. Chained commands keep the existing rule (`make test-db && curl ...` is still a live run). It is separate from `runner`, which names the one command entry point goal files must use. | `skills/write-goal/scripts/check-pr.py`, `skills/write-goal/scripts/config.py`, `skills/adopt/SKILL.md` |
+
+### Upgrading from 0.14.36
+
+Nothing to change. A repo whose use cases were wrongly accepted with only its own test command's output may list that command in `test_commands` (word-bounded, e.g. `make test-db\b`).
+
 ## 0.14.36
 
 Risk levels for goal steps: on goals of this kit or later, each open step of a master plan names its level, `Risk: R0|R1|R2 because <reason>`, and the skills state the levels and the run rules that go with them. Goals on an older kit print what they printed before.
