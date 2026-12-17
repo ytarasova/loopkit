@@ -134,3 +134,6 @@ loopkit work item (`levels-mod`, session kit-levels-mod, parent loopkit-orchestr
   release ownership, takeover race, ownerless folder, guard matching holes, the hexagon exemption (heavy.ts moves to
   src/), missing tests, README order. Sharing slots with the script both ways confirmed by the reviewer. Fixes sent
   (sonnet). Master plan design 10 wording corrected (accepted, else the base's, else the working file).
+- 2026-12-17 00:20 UTC: PR #54 fixed (3955b17, then 4af5e90 for a slot left held when the last word was empty or ended
+  in whitespace); review CLEAN at 4af5e90; check 504 pass. Main moved (#52 merged), so #54 conflicts on CHANGELOG.md:
+  rebase dispatched (haiku). #53 conflicts too; its confirmation review is still running.
