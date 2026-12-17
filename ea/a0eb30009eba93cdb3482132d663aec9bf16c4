@@ -1,0 +1,23 @@
+README.md
+  s_8ed3c9cd94088a::t_589960eb7245ed 419-420
+hooks/hive.test.ts
+  s_8ed3c9cd94088a::t_6759263d4bdf29 311-314
+hooks/hive.ts
+  s_8ed3c9cd94088a::t_c435ba7a182cda 71-72,99-100
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "eaa0eb30009eba93cdb3482132d663aec9bf16c4",
+  "prompts": {},
+  "sessions": {
+    "s_8ed3c9cd94088a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a434349741c4389fe",
+        "model": "unknown"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
