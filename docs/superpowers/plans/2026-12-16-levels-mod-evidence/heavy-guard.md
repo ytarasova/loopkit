@@ -79,3 +79,19 @@ Redirections hid the command from a ` $` line; `bun <script>`; heredoc and commi
 fallback regex that spanned lines; `command -v`; `nohup`, `gtimeout`, `mise exec`; `$( )` inside double quotes;
 `./script.sh`; the subshell `cd`; backslash-newline; a non-UTF-8 checks file; comments; and tests that read the
 machine's own list (red on CI).
+
+## Live in a real session (Claude Code 2.1.351, `--plugin-dir`, no install)
+
+One headless session, the plugin loaded from this branch's checkout with `--plugin-dir`, in an empty scratch git repo,
+asked to run one harmless command. The hook refused it before it ran; the model saw the reason and the session
+recorded a permission denial:
+
+```
+$ cd <scratch repo> && claude -p --model sonnet --plugin-dir <this checkout> --allowedTools Bash --output-format json \
+    "Run exactly this one Bash command, once, and nothing else: gitleaks detect --source /nonexistent --no-banner . ..."
+result: PreToolUse:Bash hook error: heavy guard: a full-history gitleaks scan burns every core; scan the branch only: `/opt/homebrew/bin/gitleaks detect --no-banner --redact --log-opts origin/main..HEAD`, and under `heavy <who> ...` where the list names the repo.
+permission_denials: [{"tool_name": "Bash", "tool_input": {"command": "gitleaks detect --source /nonexistent --no-banner ."}}]
+```
+
+So a plugin's classic `hooks/hooks.json` loads with no `hooks` key in plugin.json, the deny reaches the model, and
+`--allowedTools Bash` does not get past it.
