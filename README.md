@@ -393,7 +393,10 @@ Check a branch locally with `python3 .github/privacy/check.py origin/main HEAD`.
 
 The version is picked at merge time, so PRs never renumber by hand. A PR writes its notes under `## Unreleased` in
 `CHANGELOG.md` (with `### Upgrading from <prev>` if it needs one) and marks each new gate constant
-`NAME = (0, 14, 99)  # set at merge`; the PR keeps both as they are. The merger runs
+`NAME = (0, 14, 99)  # set at merge`; the PR keeps both as they are. `.gitattributes` sets `CHANGELOG.md merge=union`, so
+merging `origin/main` into a PR locally keeps both sides' lines instead of conflicting, and `release.py` refuses a section
+a merge left with two tables or two upgrade notes (join them by hand). GitHub's own "Update branch" does not use the
+attribute (no documentation says it does): merge `main` locally. The merger runs
 `python3 scripts/release.py <pr-number>`: it waits for the PR's checks on its unchanged head and squash-merges pinned
 to that head (the PR is never pushed to). Then, on `main`, it takes the next `v0.14.<n>` tag, writes the number into
 `plugin.json`, `config.py`, the CHANGELOG heading and the marked constants (the marker becomes `# since 0.14.N`) and

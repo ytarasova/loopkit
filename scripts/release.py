@@ -59,6 +59,22 @@ def edit(path, pattern, repl, what):
         f.write(new)
 
 
+def unreleased(text):
+    """The `## Unreleased` heading's match and the end of its section. Refuses no heading, or a section a merge left with
+    two tables or two upgrade notes (git's union merge keeps both sides' lines when main still has its own section)."""
+    m = re.search(r"^## Unreleased[ \t]*$", text, re.M)
+    if not m:
+        raise Refuse("CHANGELOG.md has no `## Unreleased` heading")
+    nxt = re.search(r"^## ", text[m.end():], re.M)
+    stop = m.end() + nxt.start() if nxt else len(text)
+    for pat in (r"^\| Change \| Where \|", r"^### Upgrading from "):
+        found = [text.count("\n", 0, m.end() + x.start()) + 1 for x in re.finditer(pat, text[m.end():stop], re.M)]
+        if len(found) > 1:
+            raise Refuse(f"CHANGELOG.md lines {found[0]} and {found[1]}: a merge left two entries in one `## Unreleased` "
+                         "section; join them by hand into one table and one upgrade note.")
+    return m, stop
+
+
 def set_version(repo, n):
     """Write 0.14.<n> into the four places. Returns the CHANGELOG section's body."""
     v, prev = f"0.14.{n}", f"0.14.{n - 1}"
@@ -67,12 +83,8 @@ def set_version(repo, n):
     path = os.path.join(repo, "CHANGELOG.md")
     with open(path) as f:
         text = f.read()
-    m = re.search(r"^## Unreleased[ \t]*$", text, re.M)
-    if not m:
-        raise Refuse("CHANGELOG.md has no `## Unreleased` heading")
-    nxt = re.search(r"^## ", text[m.end():], re.M)
-    stop = m.end() + nxt.start() if nxt else len(text)
-    body = re.sub(r"^(### Upgrading from )(?:<prev>|Unreleased)[ \t]*$", rf"\g<1>{prev}", text[m.end():stop], flags=re.M)
+    m, stop = unreleased(text)
+    body =re.sub(r"^(### Upgrading from )(?:<prev>|Unreleased)[ \t]*$", rf"\g<1>{prev}", text[m.end():stop], flags=re.M)
     with open(path, "w") as f:
         f.write(text[:m.start()] + f"## {v}" + body + text[stop:])
     for py in sorted(glob.glob(os.path.join(repo, f"{SCRIPTS}/*.py"))):
@@ -223,8 +235,7 @@ def _release(pr, repo, dry, st):
         if not ancestor("origin/main", head):
             raise Refuse(MOVED)
         log = ok("git", "show", f"{head}:CHANGELOG.md")
-        if not re.search(r"^## Unreleased[ \t]*$", log, re.M):
-            raise Refuse("CHANGELOG.md has no `## Unreleased` heading")
+        unreleased(log)
         if re.search(rf"^## 0\.14\.{n}[ \t]*$", log, re.M):
             raise Refuse(f"CHANGELOG.md already has `## 0.14.{n}` (an earlier run stopped before the release was created): remove that heading or finish by hand")
         if not dry:  # the PR's own checks, on its unchanged head

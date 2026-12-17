@@ -21,6 +21,18 @@ MOVED = "main moved: merge origin/main, rerun the suite, restate Assurance, reru
 PUSH_MAIN = ["git", "push", "origin", "HEAD:refs/heads/main"]
 
 
+TABLE = "| Change | Where |\n| --- | --- |\n"
+NOTE = "### Upgrading from <prev>\n\n"
+ONE_ENTRY = f"# Changelog\n\n## Unreleased\n\nIntro.\n\n{TABLE}| B row | `b.md` |\n\n{NOTE}Nothing to change.\n\n"
+# A union merge of main's already released `## 0.14.N` for A into the branch's `## Unreleased` for B: the entry above is untouched.
+COMMON = ONE_ENTRY + "## 0.14.46\n\nIntro A.\n\n" + TABLE + "| A row | `a.md` |\n\n### Upgrading from 0.14.45\n\nNothing for A.\n\n"
+# Rows from both sides land in the one table, the notes in the one note.
+ROWS_ONLY = ONE_ENTRY.replace("| B row | `b.md` |\n", "| Seed row | `seed.md` |\n| B row | `b.md` |\n| A row | `a.md` |\n")
+# Main still had A under `## Unreleased` (squashed, not yet released): union leaves A's intro, header and note below B's.
+MANGLED = (f"# Changelog\n\n## Unreleased\n\nIntro B.\n\n{TABLE}| B row | `b.md` |\n\n{NOTE}Nothing to change for B.\n"
+           f"Intro A.\n\n{TABLE}| A row | `a.md` |\n\n{NOTE}Nothing to change for A.\n\n")
+
+
 def git(cwd, *args):
     return subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True, text=True).stdout.strip()
 
@@ -69,6 +81,7 @@ class Env:
         git(self.seed, "checkout", "-q", "-b", "feat")
         if unreleased:
             log = "# Changelog\n\n## Unreleased\n\nA change.\n\n### Upgrading from <prev>\n\nNothing.\n\n"
+            log = unreleased if isinstance(unreleased, str) else log  # a string is the whole section, then the 0.14.3 entry follows
             log += "## 0.14.4\n\nStray.\n\n" if stray else ""
             put(self.seed, "CHANGELOG.md", log + "## 0.14.3\n\nOld.\n")
         with open(os.path.join(self.seed, SCRIPTS, "check-pr.py"), "a") as f:
@@ -290,6 +303,25 @@ class ReleaseTest(unittest.TestCase):
         self.assertFalse(ok)
         self.assertIn("Unreleased", self.err)
         self.assertEqual(fake.gh("pr", "merge"), [])
+
+    def test_a_section_a_merge_left_with_two_entries_refuses_naming_both_lines(self):
+        env, fake, _, ok = self.go(unreleased=MANGLED)  # main still had A under `## Unreleased` when B's branch merged it
+        self.assertFalse(ok)
+        self.assertIn("CHANGELOG.md lines 7 and 16: a merge left two entries in one `## Unreleased` section", self.err)
+        self.assertEqual(fake.gh("pr", "merge"), [])
+        self.assertEqual(fake.pushes(), [])
+
+    def test_a_union_merged_section_with_one_table_and_one_note_passes(self):
+        for name, text in (("rows only", ROWS_ONLY), ("one table, one note", ONE_ENTRY)):
+            with self.subTest(name):
+                env, fake, _, ok = self.go(unreleased=text)
+                self.assertTrue(ok, getattr(self, "err", ""))
+                self.assertIn("## 0.14.4\n", env.show("CHANGELOG.md"))
+
+    def test_the_common_case_passes(self):  # main released A as 0.14.N, the branch's own `## Unreleased` B sits above it
+        env, fake, _, ok = self.go(unreleased=COMMON)
+        self.assertTrue(ok, getattr(self, "err", ""))
+        self.assertIn("B row", env.show("CHANGELOG.md").split("## 0.14.3")[0])
 
     def test_a_stray_version_heading_refuses(self):
         env, fake, _, ok = self.go(stray=True)

@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+Merging `main` into a PR branch no longer conflicts on `CHANGELOG.md`, and `release.py` catches the one case the merge gets wrong.
+
+| Change | Where |
+| --- | --- |
+| `CHANGELOG.md merge=union`: a local `git merge origin/main` keeps both sides' lines instead of conflicting. GitHub's own "Update branch" is not documented to use the attribute: merge `main` locally. | `.gitattributes`, `README.md` |
+| `release.py` refuses, before any push or write, an `## Unreleased` section holding two `\| Change \| Where \|` headers or two `### Upgrading from` lines (what a union merge leaves when `main` still had its own `## Unreleased`). It names both line numbers in `CHANGELOG.md` and says to join them by hand. | `scripts/release.py` |
+| Tests for the refused section, the common case, rows only and one table with one note. | `tests/test_release.py` |
+
+### Upgrading from <prev>
+
+Nothing to change. After a local merge of `main`, check that `## Unreleased` still has one table and one upgrade note.
+
 ## 0.14.48
 
 A release script: the version is picked at merge time, so parallel PRs stop renumbering by hand.
