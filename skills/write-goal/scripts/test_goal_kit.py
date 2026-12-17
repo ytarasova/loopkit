@@ -2456,7 +2456,7 @@ def suite_run_test() -> None:
         assert got.startswith("note: the full suite run was not checked") and got.strip().endswith("ok"), got
         assert "is not a run URL" in check("full suite: CI nowhere", pr=False)
         # a blank left anywhere is refused, by line number
-        assert "still holds a {{FILL: ...}} blank" in check(suite, text=GOOD.replace("2 lines removed", "{{FILL: result}}"))
+        assert "still holds an unfilled FILL blank" in check(suite, text=GOOD.replace("2 lines removed", "{{FILL: result}}"))
 
         # pr-body.py: the green run of the head is written; an older run or none leaves a blank
         subprocess.run(["git", "init", "-q", repo], check=True)
@@ -2476,7 +2476,7 @@ def suite_run_test() -> None:
         assert f"Ask: 2026-12-17T15:20Z export a report\nAcceptance: a CSV opens\nRisk: R1 because one new path" in made
         assert f"commit {real}" in made and f"full suite: CI {url}" in made and "````\n$ echo '```' && echo 0 errors\n```\n0 errors\n````" in made, made
         got = subprocess.run([sys.executable, os.path.join(HERE, "check-pr.py"), f"{tmp}/made.md"], cwd=repo, env=env, capture_output=True, text=True)
-        assert "still holds a {{FILL: ...}} blank" in got.stdout and got.returncode == 1, got.stdout
+        assert "still holds an unfilled FILL blank" in got.stdout and got.returncode == 1, got.stdout
         hints = (("for whom", "Admins can export any report as a CSV from the Reports page and open it in a spreadsheet."),
                  ("in plain words", "Reports export."), ("who does", "An admin exports a report"), ("$ <command>", "$ curl -s /export\n200 a,b"),
                  ("what is read", "exports.ok above 99% for 1 h"), ("model", "opus"), ("result", "clean"), ("cross-check", "clean"),

@@ -486,7 +486,7 @@ def problems(body: str, files: list[str], surfaces: dict[str, list[str]], checks
         out.append(f"an unclosed <!-- at line {body.count(chr(10), 0, unclosed) + 1} hides the rest of the body on GitHub: "
                    "close it with -->, or put it in `code`")
     shown = uncommented(body.replace("\r\n", "\n"))
-    out += [f"line {shown.count(chr(10), 0, m.start()) + 1} still holds a {{{{FILL: ...}}}} blank: fill it" for m in BLANK.finditer(shown)][:3]
+    out += [f"line {shown.count(chr(10), 0, m.start()) + 1} still holds an unfilled FILL blank: fill it" for m in BLANK.finditer(shown)][:3]
     return out + credentials(body)
 
 
