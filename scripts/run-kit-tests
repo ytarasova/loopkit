@@ -1,0 +1,20 @@
+#!/usr/bin/env python3
+"""The kit's whole suite, in parallel: scripts/run-kit-tests [pytest arguments]
+
+pytest with pytest-xdist (dev tools only, the kit stays stdlib), configured by pytest.ini and conftest.py at the top of the
+repo: test_goal_kit.py's `*_test` functions, the unittest files under tests/ and the privacy check, one process per CPU.
+It runs with the pytest that python3 has when that has pytest-xdist (CI installs it), else through `uvx`. Any arguments go
+to pytest: `scripts/run-kit-tests tests/test_heavy.py -k poll`, `-n 4`. The exit code is pytest's.
+"""
+import importlib.util
+import os
+import shutil
+import subprocess
+import sys
+
+root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+have = importlib.util.find_spec("pytest") and importlib.util.find_spec("xdist")
+tool = [sys.executable, "-m", "pytest"] if have else [shutil.which("uvx") or sys.exit("needs uvx, or pytest and pytest-xdist"), "--from", "pytest==9.2.0", "--with", "pytest-xdist==3.9.0", "pytest"]  # CI pins these too
+parallel = subprocess.call([*tool, "-n", "auto", "-m", "not serial", "--durations=8", *sys.argv[1:]], cwd=root)
+alone = subprocess.call([*tool, "-p", "no:xdist", "-m", "serial", *sys.argv[1:]], cwd=root)  # tests marked serial, one process
+sys.exit(max(c for c in (parallel, alone) if c != 5) if (parallel, alone) != (5, 5) else 5)  # pytest's 5: nothing selected in that run

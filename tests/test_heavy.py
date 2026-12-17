@@ -51,7 +51,7 @@ class HeavyTest(unittest.TestCase):
         self.kill_in_dir()
 
     def in_dir(self):  # live processes (not zombies) whose command line names this test's temp dir
-        out = subprocess.run(["ps", "-axo", "pid=,stat=,args="], capture_output=True, text=True, timeout=CEILING).stdout
+        out = subprocess.run(["ps", "-wwaxo", "pid=,stat=,args="], capture_output=True, text=True, timeout=CEILING).stdout  # -ww: no cut at 80 columns
         return [int(ln.split(None, 2)[0]) for ln in out.splitlines() if str(self.dir) in ln and ln.split(None, 2)[1][:1] != "Z"
                 and int(ln.split(None, 2)[0]) != os.getpid()]
 
@@ -632,11 +632,11 @@ class HeavyTest(unittest.TestCase):
         return os.path.realpath(d)
 
     def timer_sleeps(self, secs):
-        out = subprocess.run(["ps", "-axo", "stat=,args="], capture_output=True, text=True, timeout=CEILING).stdout
+        out = subprocess.run(["ps", "-wwaxo", "stat=,args="], capture_output=True, text=True, timeout=CEILING).stdout
         return [ln for ln in out.splitlines() if ln.split(None, 1)[0][:1] != "Z" and ln.split(None, 1)[1:] == [f"sleep {secs}"]]
 
     def procs_with(self, args):  # live processes whose command line is exactly `args`; any found are killed at cleanup
-        out = subprocess.run(["ps", "-axo", "pid=,stat=,args="], capture_output=True, text=True, timeout=CEILING).stdout
+        out = subprocess.run(["ps", "-wwaxo", "pid=,stat=,args="], capture_output=True, text=True, timeout=CEILING).stdout
         found = []
         for ln in out.splitlines():
             pid, stat, rest = (ln.split(None, 2) + ["", ""])[:3]
@@ -836,6 +836,32 @@ class HeavyTest(unittest.TestCase):
             self.assertEqual(r.returncode, 124, cwd)
             self.stopped(r.stderr, "w", 2, "section", "sleep 30")
 
+    def test_header_cap_survives_a_later_header_of_another_repo(self):
+        app = self.repo()
+        self.checks(f"[repo {app}] cap=2\nmake lint\n[repo {self.repo('other')}]\n")
+        r = self.run_heavy("k", "sleep", "30", cwd=app, HEAVY_KILL_GRACE="1")
+        self.assertEqual(r.returncode, 124)
+        self.stopped(r.stderr, "k", 2, "section", "sleep 30")
+
+    def test_a_later_headers_own_cap_does_not_leak_into_the_matching_section(self):
+        app = self.repo()
+        self.checks(f"[repo {app}] cap=2\n[repo {self.repo('other')}] cap=1000\n")
+        r = self.run_heavy("n", "sleep", "30", cwd=app, HEAVY_KILL_GRACE="1")
+        self.assertEqual(r.returncode, 124)
+        self.stopped(r.stderr, "n", 2, "section", "sleep 30")
+
+    def test_with_two_matching_headers_the_later_ones_cap_wins(self):
+        app = self.repo()
+        self.checks(f"[repo {app}] cap=1000\n[repo {self.repo('other')}] cap=1\n[repo {app}] cap=2\n")
+        r = self.run_heavy("m", "sleep", "30", cwd=app, HEAVY_KILL_GRACE="1")
+        self.assertEqual(r.returncode, 124)
+        self.stopped(r.stderr, "m", 2, "section", "sleep 30")
+
+    def test_unmatched_cwd_gets_no_cap_when_other_headers_have_caps(self):
+        self.checks(f"[repo {self.repo('x')}] cap=1\n[repo {self.repo('y')}] cap=1\n")
+        r = self.run_heavy("u", "sleep", "3", cwd=self.repo("app"), HEAVY_KILL_GRACE="1")
+        self.assertEqual(r.returncode, 0)
+
     def test_status_shows_the_last_cap_hit(self):
         self.assertFalse([ln for ln in self.status() if "last cap hit" in ln])  # none before a hit
         r = self.run_heavy("capped", "sleep", "30", HEAVY_SLOTS="1", HEAVY_MAX_HOLD="1", HEAVY_KILL_GRACE="1")
@@ -899,6 +925,213 @@ class HeavyTest(unittest.TestCase):
         self.assertEqual(h.wait(timeout=CEILING), 143)
         self.assertNotIn("HEAVY_MAX_HOLD", h.stderr.read())
         self.until(lambda: not self.alive(pid) and self.timer_sleeps(7655) == [])
+
+    # --- lock=<name> on a [repo] header of the default base's checks file picks that repo's lock ---
+
+    def mapped(self, header_tail="lock=kit-heavy.lock", mapped_checks=None):
+        """A scratch HOME whose default base maps the repo `app`; returns (app, default base, mapped base)."""
+        app = self.repo()
+        state = self.dir / "home" / ".local" / "state"
+        state.mkdir(parents=True, exist_ok=True)
+        (state / "ark-heavy.lock.checks").write_text(f"[repo {app}] {header_tail}\n")
+        if mapped_checks is not None:
+            (state / "kit-heavy.lock.checks").write_text(mapped_checks.format(app=app))
+        return app, state / "ark-heavy.lock", state / "kit-heavy.lock"
+
+    def run_default(self, *args, cwd, **extra):  # no HEAVY_LOCK: the default base lives under the scratch HOME
+        e = self.env(**extra)
+        del e["HEAVY_LOCK"]
+        e.update(extra, HOME=str(self.dir / "home"))
+        return self.sh(["bash", HEAVY, *args], env=e, cwd=cwd)
+
+    def log_of(self, base):
+        p = Path(str(base) + ".log")
+        return p.read_text().splitlines() if p.exists() else []
+
+    def test_mapped_repo_check_runs_in_the_mapped_lock(self):
+        app, default, kit = self.mapped()
+        r = self.run_default("m", "bash", "-c", f"test -f {kit}/owner && test ! -e {default}/owner", cwd=app)
+        self.assertEqual((r.returncode, r.stderr), (0, ""))
+        self.assertEqual(len(self.log_of(kit)), 1)
+        self.assertEqual(self.log_of(default), [])
+
+    def test_status_follows_the_mapping_too(self):
+        app, default, kit = self.mapped()
+        self.start("s", "sleep", "30", HEAVY_LOCK=str(kit))  # a holder in the mapped lock
+        self.until(lambda: (kit / "owner").exists() and (kit / "owner").read_text() != "")
+        self.assertIn("slot 1: s ", self.run_default("status", cwd=app).stdout)
+        self.assertIn("slot 1: free", self.run_default("status", cwd=self.repo("other")).stdout)
+
+    def test_heavy_lock_env_beats_the_mapping(self):
+        app, default, kit = self.mapped()
+        self.checks(f"[repo {app}] lock=other.lock\n")  # the env base's own file maps too: a map that ignored HEAVY_LOCK would follow it
+        r = self.run_default("e", "true", cwd=app, HEAVY_LOCK=self.lock)
+        self.assertEqual(r.returncode, 0)
+        self.assertEqual(len(self.logs()), 1)
+        self.assertEqual((self.log_of(kit), self.log_of(default), self.log_of(self.dir / "other.lock")), ([], [], []))
+
+    def test_bad_lock_names_fall_back_to_the_default_with_one_line(self):
+        for bad in ("../x", "a/b", ".", "..", ""):
+            app, default, kit = self.mapped(f"lock={bad}")
+            r = self.run_default("b", "true", cwd=app)
+            self.assertEqual(r.returncode, 0, bad)
+            # bash's own job-control noise (a racing setpgid) is not ours: count only heavy's line
+            self.assertEqual(len([ln for ln in r.stderr.splitlines() if ln.startswith("heavy: ignoring lock=")]), 1, (bad, r.stderr))
+            self.assertEqual(len(self.log_of(default)), 1, bad)
+            self.assertFalse((self.dir / "home" / ".local" / "x.log").exists())
+            Path(str(default) + ".log").unlink()
+
+    def test_overlong_and_default_prefixed_names_fall_back_with_the_line(self):
+        # capitals too: on a case-insensitive filesystem ARK-HEAVY.LOCK.queue IS the default lock's own .queue folder
+        for bad in ("a" * 201, "ark-heavy.lock.queue", "ark-heavy.lock.2", "ARK-HEAVY.LOCK.queue", "Kit-Heavy.lock"):
+            app, default, kit = self.mapped(f"lock={bad}")
+            r = self.run_default("n", "true", cwd=app)
+            self.assertEqual(r.returncode, 0, bad)
+            self.assertEqual(len([ln for ln in r.stderr.splitlines() if ln.startswith("heavy: ignoring lock=")]), 1, (bad, r.stderr))
+            self.assertEqual(len(self.log_of(default)), 1, bad)
+            Path(str(default) + ".log").unlink()
+        app, default, kit = self.mapped(f"lock={'a' * 200}")  # 200 is allowed
+        self.assertEqual(self.run_default("n", "true", cwd=app).stderr, "")
+        self.assertEqual(len(self.log_of(default.parent / ("a" * 200))), 1)
+
+    def test_a_bad_name_with_a_gone_stderr_reader_still_runs_the_check(self):
+        app, default, kit = self.mapped("lock=../x")
+        r_fd, w_fd = os.pipe()
+        os.close(r_fd)  # the read end is gone: writing the warning raises SIGPIPE
+        e = self.env()
+        del e["HEAVY_LOCK"]
+        e["HOME"] = str(self.dir / "home")
+        p = subprocess.Popen(["bash", HEAVY, "g", "true"], env=e, cwd=app, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                             stderr=w_fd, start_new_session=True)
+        os.close(w_fd)
+        try:
+            rc = p.wait(timeout=30)
+        finally:
+            try:
+                os.killpg(p.pid, signal.SIGKILL)
+            except OSError:
+                pass
+        self.assertEqual(rc, 0)
+        self.assertEqual(len(self.log_of(default)), 1)
+
+    def test_a_worktree_of_the_repo_uses_its_lock_but_a_sibling_does_not(self):
+        app, default, kit = self.mapped()
+        wt = Path(app + ".worktrees") / "x"
+        wt.mkdir(parents=True)
+        other = Path(app + "-other")
+        other.mkdir()
+        self.assertEqual(self.run_default("w", "true", cwd=wt).stderr, "")
+        self.assertEqual((len(self.log_of(kit)), self.log_of(default)), (1, []))
+        self.assertEqual(self.run_default("o", "true", cwd=other).stderr, "")
+        self.assertEqual((len(self.log_of(kit)), len(self.log_of(default))), (1, 1))
+
+    def test_a_symlinked_cwd_matches_the_repo(self):
+        app, default, kit = self.mapped()
+        link = self.dir / "link"
+        link.symlink_to(app)
+        # PWD names the link, as a shell that cd'd through it would leave it: plain `pwd` would say the link
+        self.assertEqual(self.run_default("l", "true", cwd=link, PWD=str(link)).stderr, "")
+        self.assertEqual((len(self.log_of(kit)), self.log_of(default)), (1, []))
+
+    def test_unmapped_repo_uses_the_default_lock(self):
+        app, default, kit = self.mapped()
+        r = self.run_default("u", "true", cwd=self.repo("other"))
+        self.assertEqual((r.returncode, r.stderr), (0, ""))
+        self.assertEqual((len(self.log_of(default)), self.log_of(kit)), (1, []))
+
+    def test_caps_come_from_the_mapped_locks_checks_file(self):
+        for tail in ("lock=kit-heavy.lock", "lock=kit-heavy.lock cap=1", "cap=1 lock=kit-heavy.lock"):
+            app, default, kit = self.mapped(tail, mapped_checks="[repo {app}] " + tail.replace("lock=kit-heavy.lock", "").strip() + "\n")
+            r = self.run_default("c", "sleep", "3", cwd=app, HEAVY_KILL_GRACE="1")
+            want = 124 if "cap=1" in tail else 0
+            self.assertEqual(r.returncode, want, (tail, r.stderr))
+            if want == 124:
+                self.stopped(r.stderr, "c", 1, "section", "sleep 3")
+        # a cap only in the default base's file does not apply: the mapped base's file is the one read
+        app, default, kit = self.mapped("lock=kit-heavy.lock cap=1", mapped_checks="")
+        self.assertEqual(self.run_default("c", "sleep", "3", cwd=app, HEAVY_KILL_GRACE="1").returncode, 0)
+
+    # --- a gone stderr reader (heavy w cmd 2>&1 | head -1) must not kill heavy: the read end is closed right after the start ---
+
+    def gone_reader(self, *args, **env):
+        w = self.start(*args, **env)
+        w.stderr.close()
+        return w
+
+    def test_a_waiter_whose_stderr_reader_is_gone_still_runs_its_check(self):
+        h = self.start("h", "sleep", "2", HEAVY_SLOTS="1")
+        self.until(lambda: self.owned())
+        mark = self.dir / "ran"
+        w = self.gone_reader("w", "touch", str(mark), HEAVY_SLOTS="1")
+        self.assertEqual(w.wait(timeout=CEILING), 0)
+        self.assertTrue(mark.exists())
+        self.assertEqual(h.wait(timeout=CEILING), 0)
+        self.assertFalse(self.held().exists())
+        self.assertEqual(self.queue(), [])
+        self.assertEqual(len([ln for ln in self.logs() if ln.startswith("w\t")]), 1)
+
+    def test_a_capped_check_whose_stderr_reader_is_gone_frees_its_slot(self):
+        w = self.gone_reader("w", "sleep", "30", HEAVY_SLOTS="1", HEAVY_MAX_HOLD="1", HEAVY_KILL_GRACE="1")
+        self.assertEqual(w.wait(timeout=CEILING), 124)
+        self.assertFalse(self.held().exists())
+        self.assertFalse(Path(self.lock).exists())
+        lines = self.logs()
+        self.assertEqual(len(lines), 1)
+        self.assertIn("\tcap-kill\t", lines[0])
+
+    def test_a_stale_takeover_whose_stderr_reader_is_gone_still_takes_the_slot(self):
+        Path(self.lock).mkdir()
+        self.held().write_text(f"old {DEAD} 2020-01-01T00:00:00Z make x\n")
+        w = self.gone_reader("w", "true", HEAVY_SLOTS="1")
+        self.assertEqual(w.wait(timeout=CEILING), 0)
+        self.assertFalse(Path(self.lock).exists())
+        self.assertEqual(self.queue(), [])
+        self.assertEqual(len(self.logs()), 1)
+
+    def test_the_real_head_1_pipe_form_over_a_stale_slot_exits_0_and_frees_the_slot(self):
+        # head leaves after the waiting line; the stale-takeover line that follows then meets a closed pipe
+        Path(self.lock).mkdir()
+        self.held().write_text(f"old {DEAD} 2020-01-01T00:00:00Z make x\n")
+        r = self.sh(["bash", "-c", f'bash "{HEAVY}" w true 2>&1 | head -1; echo "rc=${{PIPESTATUS[0]}}"'], env=self.env(HEAVY_SLOTS="1"))
+        self.assertEqual(r.stdout.splitlines()[-1], "rc=0")
+        self.assertIn("waiting, place 1", r.stdout)
+        self.assertFalse(Path(self.lock).exists())
+
+    def test_a_check_killed_by_a_signal_with_the_reader_gone_does_not_sigpipe_heavy(self):
+        # bash itself prints a job report ("Abort trap: 6") to stderr when the check dies of a signal; a closed pipe must not kill heavy
+        for _ in range(5):
+            w = self.gone_reader("w", "bash", "-c", "kill -ABRT $$", HEAVY_SLOTS="1")
+            self.assertEqual(w.wait(timeout=CEILING), 134)  # 128 + ABRT, not 141 (SIGPIPE)
+            self.assertFalse(self.held().exists())
+            self.assertFalse(Path(self.lock).exists())
+        self.assertEqual(len(self.logs()), 5)
+
+    PROBE = "yes | head -1 >/dev/null; echo ${PIPESTATUS[0]}"  # 141 = yes died of SIGPIPE; 1 = it inherited an ignore
+
+    def test_the_check_keeps_the_default_sigpipe(self):
+        # heavy ignores SIGPIPE for itself only: the check prints its own disposition, never head's output
+        r = self.run_heavy("w", "timeout", "10", "bash", "-c", self.PROBE, HEAVY_SLOTS="1", timeout=30)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stdout, "141\n")
+
+    def test_the_guard_catches_a_heavy_started_with_sigpipe_ignored(self):
+        wrapper = self.dir / "ignoring-heavy"
+        wrapper.write_text(f"trap '' PIPE\nexec bash \"{HEAVY}\" \"$@\"\n")
+        r = self.sh(["bash", str(wrapper), "w", "timeout", "10", "bash", "-c", self.PROBE], env=self.env(HEAVY_SLOTS="1"), timeout=30)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertNotEqual(r.stdout, "141\n")
+
+    def test_a_cap_line_with_the_reader_gone_does_not_leak_onto_stdout(self):
+        # bash 3.2: once SIGPIPE is ignored, a say whose reader is gone keeps its text and flushes it to stdout at exit
+        w = self.gone_reader("w", "sleep", "5", HEAVY_SLOTS="1", HEAVY_MAX_HOLD="1", HEAVY_KILL_GRACE="1")
+        self.assertEqual(w.wait(timeout=CEILING), 124)
+        self.assertNotIn("stopped after", w.stdout.read())
+
+    def test_a_cap_line_with_a_live_reader_still_reaches_stderr(self):
+        w = self.start("w", "sleep", "5", HEAVY_SLOTS="1", HEAVY_MAX_HOLD="1", HEAVY_KILL_GRACE="1")
+        self.assertEqual(w.wait(timeout=CEILING), 124)
+        self.assertIn("stopped after", w.stderr.read())
+        self.assertNotIn("stopped after", w.stdout.read())
 
     def test_reference_waiter_first_then_kit_waiter(self):
         self.cross(REFERENCE, HEAVY)
