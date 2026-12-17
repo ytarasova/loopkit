@@ -46,7 +46,6 @@ Pages piece 3: the checker. `check-page.py <slug> [<date>] [--html <file>]` (or 
 ### Upgrading from 0.14.22
 
 Copy `skills/write-goal/scripts/check-page.py` and `progress.py`.
->>>>>>> origin/main
 
 ## 0.14.22
 
