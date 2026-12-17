@@ -30,7 +30,6 @@ loopkit work item (`levels-mod`, session kit-levels-mod, parent loopkit-orchestr
 
 - PR #53 (step 2) review, Model: opus, 15m.
 - Step 3 guards, branch kit/levels-hooks, worktree loopkit.worktrees/kit/levels-hooks, Model: sonnet, 1h.
-- PR #54 (step 7 CLI, branch kit/levels-heavy) review, Model: opus, 15m.
 
 ## Next
 
@@ -45,7 +44,7 @@ loopkit work item (`levels-mod`, session kit-levels-mod, parent loopkit-orchestr
 | 2 Levels and loops (PR #53) | review | 30m |
 | 4 L1 skill and sweep (PR #49) | merges after #53 | 10m |
 | 3 Hooks, shell file-write hook and model log (PR) | building; #53 | 1h 15m |
-| 7 `loopkit heavy` and its guard (PR) | CLI building; guard after 3 | 1h 30m |
+| 7 `loopkit heavy` and its guard | CLI merged (#54); guard after 3 | 30m |
 | 5 Status line counts | moved to kit-agent-levels (draw.ts) | 0 |
 | 6 Sandbox check, finish | 5 | 1h |
 
@@ -66,6 +65,7 @@ loopkit work item (`levels-mod`, session kit-levels-mod, parent loopkit-orchestr
 | --- | --- | --- | --- |
 | #50 fold the mod into loopkit | 7cacf65 (main, 23:11 UTC) | CI on main at 7cacf65: success 23:11:54 UTC; plugin validate on main: passed. Failure found: an update keeps loopkit 0.15.0 without the mod (sandbox); fixed by PR #51 | read 23:15 UTC: CI green, update gap open until #51 |
 | #51 loopkit 0.15.1 | fef475f (main, 23:39 UTC) | CI on main at fef475f: success. Fresh install from GitHub `ytarasova/loopkit`: loopkit 0.15.1, `hooks/hooks.json` names `../mod/hooks/loopkit.ts`, validate lists the mod's hooks. Update path 0.15.0 to 0.15.1 shown before the merge on a local clone of the same tree | read 23:40 UTC: green, gap closed |
+| #54 `loopkit heavy` (step 7 CLI) | b6bcee9 (main, 00:41 UTC) | CI on main at b6bcee9: success 00:42:56 UTC. Fresh clone of main: `heavy sig true` on a temp lock exits 0 and frees its slot; `heavy status` on the real base lists both slots and the script's queue (3 waiters, in order), read-only | read 00:44 UTC: green; reads the script's live slots and queue |
 
 ## Log
 
@@ -148,3 +148,6 @@ loopkit work item (`levels-mod`, session kit-levels-mod, parent loopkit-orchestr
   checked identical to the script but one comment line), check 520 pass. Main moved again (#55, plan 3 kept parts,
   0.15.3): #54 conflicts on CHANGELOG.md and mod/hooks/core.js; rebase dispatched (haiku). #53 and step 3 touch the
   same mod files as #55 and will need the same.
+- 2026-12-17 00:44 UTC: #54 rebased (5e56db0, check 536 pass), CI green, mergeable; merged b6bcee9 at 00:41 UTC. Signal:
+  CI on main green 00:42:56 UTC; a fresh clone's `loopkit heavy status` reads the live slots and the script's queue.
+  Ark can move to `loopkit heavy` (parent told). The guard part of step 7 follows step 3.
