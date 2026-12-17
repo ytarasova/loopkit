@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.14.17
+
+A goal can write its own page (pages piece 1). Nothing changes for a goal that does not run `page.py`; no check reads the page yet.
+
+| Change | Where |
+| --- | --- |
+| `page.py <slug> [<date>] [--session <name>] [--out <file>]` writes one goal's page as static HTML, with no script, from its master plan and progress file: the title, Level, Parent, `As of <the progress file's Now stamp> UTC` (never the clock) and the Tracking link; then Now, Waiting on, In flight, What is left, Steps with their ticks and `landed:` text, and the Reports lines. All text is HTML-escaped and the page stays under 200 KB. The default path is `<plans_dir>/<date>-<slug>-page.html`. `--session` is accepted and ignored until the children's roll-up; the children section reads "No children." | `page.py`, `templates/page.html`, SKILL.md |
+| The page's three sections are elements marked `data-loopkit="header"`, `"own"` and `"children"`. A repo's own `.claude/loopkit/page.html` wins over the kit's template | `templates/page.html` |
+
+### Upgrading from 0.14.16
+
+Copy `skills/write-goal/scripts/page.py` and `skills/write-goal/templates/page.html`. Nothing else changes.
+
 ## 0.14.16
 
 `check-pr.py`'s screenshot count was slow on long PR bodies, since 0.14.5. Two causes in `images()`, both fixed. No goal or PR verdict changes: a body counts the same images as before, only faster.
