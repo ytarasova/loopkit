@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.14.19
 
 The heavy guard failed open on a loaded machine, and refused a bare version flag.
 
