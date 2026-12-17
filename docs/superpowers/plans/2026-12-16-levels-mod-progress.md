@@ -76,6 +76,10 @@ loopkit work item (`levels-mod`, session kit-levels-mod, parent loopkit-orchestr
   way.
 - This session writes no code: builds on sonnet (haiku when mechanical), opus orchestrates, designs and reviews.
 - Linear writes go to chief-of-staff first (sub-issues only, maintenance under PTL-23, Reliability track, week label).
+- loopkit is public: committed files, history and PR bodies name no private detail (no `/Users/...` paths, no
+  `Projects/ark`, no private worktree, target or skill names, nothing copied from the machine's checks list). Fixtures
+  are synthetic; live runs on real files are described in words. A branch that carried such details is squashed before
+  merge, and its diff grepped empty (loopkit-orchestrator, 2026-12-17). In every brief.
 - No usage freeze (the owner, 22:40 ET: "there is no usage freeze - keep going").
 - Version numbers: whichever piece is ready to merge first takes the next 0.14 number; nothing waits to keep an order.
   The bump (plugin.json, config.py KIT, CHANGELOG heading) is the last edit before merge, rebased on current main; the
