@@ -10,6 +10,7 @@ changes and no screenshot.
 
 import contextlib
 import datetime
+import glob
 import importlib.util
 import io
 import json
@@ -22,6 +23,31 @@ import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TEMPLATES = os.path.join(os.path.dirname(HERE), "templates")
+
+
+PLUGIN_MANIFEST = os.path.join(HERE, "..", "..", "..", ".claude-plugin", "plugin.json")
+IN_PLUGIN = os.path.isfile(PLUGIN_MANIFEST)  # loopkit's own repo; a host repo's copy of the kit has no manifest
+
+
+def beside(rel: str) -> str | None:
+    """A file of the skill folder beside scripts/ (SKILL.md, a split file, agents/): its path. Absent in the plugin's
+    own repo it fails; absent from a copy of scripts/ and templates/ alone it is None, with one line."""
+    path = os.path.join(HERE, "..", rel)
+    if os.path.exists(path):
+        return path
+    assert not IN_PLUGIN, f"{rel} is missing from the kit"
+    print(f"skipped: {rel} not beside scripts/")
+    return None
+
+
+def skill_text() -> str | None:
+    """SKILL.md plus the references/*.md beside it: where the rules a test looks for may live. None (one line) in a copy
+    with no SKILL.md beside scripts/."""
+    skill = beside("SKILL.md")
+    if skill is None:
+        return None
+    paths = [skill] + sorted(glob.glob(os.path.join(os.path.dirname(skill), "references", "*.md")))
+    return "\n".join(open(p).read() for p in paths)
 
 
 def fill(m: re.Match) -> str:
@@ -279,7 +305,8 @@ def risk_pr_test() -> None:
         assert "cannot read the diff" in env_less, env_less
         # config: a bad list or a bad regex is refused, named
         for cfg, want in (({"risk_r2": "src/*"}, "risk_r2 must be a list of strings"), ({"risk_r2": ["a", 1]}, "risk_r2 must be a list"),
-                          ({"risk_r2_diff": "x"}, "risk_r2_diff must be a list"), ({"risk_r2_diff": ["ok", "("]}, "risk_r2_diff has '(', which is not a regex")):
+                          ({"risk_r2_diff": "x"}, "risk_r2_diff must be a list"), ({"risk_r2_diff": ["ok", "("]}, "risk_r2_diff has '(', which is not a regex"),
+                          ({"merge_label": ""}, "merge_label must be one non-empty"), ({"merge_label": 3}, "merge_label must be one non-empty"), ({"merge_label": "a,b"}, "merge_label must be one non-empty")):
             put(".claude/loopkit.json", json.dumps(cfg))
             assert want in run("check-pr.py", "body.md", cwd=repo).stderr, (cfg, want)
         put(".claude/loopkit.json", json.dumps({"risk_r2": ["a/*"], "risk_r2_diff": ["x+"]}))
@@ -345,8 +372,22 @@ import json, os, subprocess, sys
 state_path = os.environ["FAKE_GH_STATE"]
 st = json.load(open(state_path))
 a = sys.argv[1:]
+st.setdefault("calls", []).append(" ".join(a[:2]) + "".join(" " + f[2:] for f in ("--add-label", "--remove-label") if f in a))
 def git(*c):
     return subprocess.run(["git", *c], cwd=st["clone"], capture_output=True, text=True, check=True).stdout
+def mergecommit(p, n, head):  # a merge-commit train: the PR's own commits land on the base
+    git("fetch", "-q", "origin"); git("switch", "-q", "-C", p["base"], "origin/" + p["base"])
+    git("-c", "user.email=t@t", "-c", "user.name=t", "merge", "-q", "--no-ff", "-m", "merge " + n, "origin/" + p["head"]); git("push", "-q", "origin", p["base"])
+    p["state"], p["merged_oid"] = "MERGED", head
+def fastforward(p, n, head):  # a fast-forward train: the PR's own head becomes the base
+    git("fetch", "-q", "origin"); git("switch", "-q", "-C", p["base"], "origin/" + p["base"])
+    git("merge", "-q", "--ff-only", "origin/" + p["head"]); git("push", "-q", "origin", p["base"])
+    p["state"], p["merged_oid"] = "MERGED", head
+def squash(p, n, head):  # GitHub's squash of a PR into its own base
+    git("fetch", "-q", "origin"); git("switch", "-q", "-C", p["base"], "origin/" + p["base"])
+    git("merge", "-q", "--squash", "origin/" + p["head"])
+    git("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "squash " + n); git("push", "-q", "origin", p["base"])
+    p["state"], p["merged_oid"] = "MERGED", head
 def fields(out):  # like gh: only what --json asked for
     want = a[a.index("--json") + 1].split(",")
     return {k: out[k] for k in want if k in out}
@@ -359,12 +400,15 @@ elif a[:2] == ["pr", "view"]:
     p = st["prs"][a[2]]
     out = {"number": int(a[2]), "state": p["state"], "baseRefName": p["base"], "headRefName": p["head"],
            "isCrossRepository": p.get("fork", False), "statusCheckRollup": p.get("checks", []),
-           "files": [{"path": f} for f in p["files"]], "body": p["body"]}
+           "files": [{"path": f} for f in p["files"]], "body": p["body"], "labels": [{"name": l} for l in p.get("labels", [])]}
     out["headRefOid"] = p["merged_oid"] if p["state"] == "MERGED" else (tip(p["head"]) or [""])[0]
     print(json.dumps(fields(out)))
 elif a[:2] == ["pr", "list"]:
     key = "base" if "--base" in a else "head"
     branch = a[a.index("--" + key) + 1]
+    for k, q in st["prs"].items():  # a train that already had the label on merges it while land-stack checks
+        if q.get("train") == "merge-on-list" and q["state"] == "OPEN":
+            squash(q, k, tip(q["head"])[0])
     if st.get("delete_on_list") == branch and any(q["head"] == branch and q["state"] == "MERGED" for q in st["prs"].values()):
         # GitHub deletes a merged branch on its own, while land-stack checks it
         git("push", "-q", "origin", "--delete", branch); st.pop("delete_on_list")
@@ -375,6 +419,26 @@ elif a[:2] == ["pr", "list"]:
         st.pop("push_on_list")
     print(json.dumps([{"number": int(k), "isCrossRepository": q.get("fork", False)}
                       for k, q in st["prs"].items() if q["state"] == "OPEN" and q[key] == branch]))
+elif a[:2] == ["pr", "edit"] and "--remove-label" in a:
+    p = st["prs"][a[2]]
+    p["labels"] = [l for l in p.get("labels", []) if l != a[a.index("--remove-label") + 1]]
+elif a[:2] == ["pr", "edit"] and "--add-label" in a:
+    p = st["prs"][a[2]]
+    if p.get("train") != "sendback":  # a train that sends it back takes the label off again
+        p.setdefault("labels", []).append(a[a.index("--add-label") + 1])
+    if p.get("train") in ("move", "move-merge", "move-mergecommit", "move-ff"):  # someone pushes after the checks, while the train has it
+        git("fetch", "-q", "origin"); git("switch", "-q", "-C", "late", "origin/" + p["head"])
+        late = "late-" + a[2] + ".txt"  # a name main does not hold yet
+        open(os.path.join(st["clone"], late), "w").write("late\n"); git("add", late)
+        git("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "late"); git("push", "-q", "origin", "late:" + p["head"])
+    if p.get("train") in ("merge", "move-merge"):
+        squash(p, a[2], tip(p["head"])[0])
+    if p.get("train") == "move-mergecommit":
+        mergecommit(p, a[2], tip(p["head"])[0])
+    if p.get("train") == "move-ff":
+        fastforward(p, a[2], tip(p["head"])[0])
+    if p.get("train") == "close":
+        p["state"] = "CLOSED"
 elif a[:2] == ["pr", "edit"]:
     base = a[a.index("--base") + 1]
     if not tip(base):  # GitHub will not base a PR on a branch that is gone
@@ -404,10 +468,7 @@ elif a[:2] == ["pr", "merge"]:
         if p.get("delete_on_merge"):  # a repo that deletes a branch on merge
             git("push", "-q", "origin", "--delete", p["head"])
     elif not p.get("queue"):
-        git("fetch", "-q", "origin"); git("switch", "-q", "-C", p["base"], "origin/" + p["base"])  # into its own base, as GitHub does
-        git("merge", "-q", "--squash", "origin/" + p["head"])
-        git("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "squash " + a[2]); git("push", "-q", "origin", p["base"])
-        p["state"], p["merged_oid"] = "MERGED", head
+        squash(p, a[2], head)
 else:
     sys.exit("fake gh: " + " ".join(a))
 json.dump(st, open(state_path, "w"))
@@ -463,7 +524,7 @@ def land_stack_test() -> None:
         os.makedirs(os.path.join(tmp, "bin")); gh = os.path.join(tmp, "bin", "gh")
         open(gh, "w").write(FAKE_GH); os.chmod(gh, 0o755)
         env = {**os.environ, "PATH": os.path.join(tmp, "bin") + os.pathsep + os.environ["PATH"], "FAKE_GH_STATE": state_file,
-               **quiet,
+               **quiet, "LAND_STACK_WAIT": "1", "LAND_STACK_POLL": "5",  # a train that has not merged by the first look ends the run: no case waits an hour
                "GIT_AUTHOR_NAME": "t","GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
         land = lambda *a: subprocess.run([sys.executable, os.path.join(HERE, "land-stack.py"), *a], cwd=w, env=env, capture_output=True, text=True)
         go = lambda *a: land(*a, "--run", "--allow-no-checks")
@@ -675,6 +736,62 @@ def land_stack_test() -> None:
         refresh("14"); commit("main", "main", "later.txt", "x\n")
         behind = go("14")
         assert behind.returncode and "does not hold main" in behind.stderr, behind.stderr
+        # merge_label: the PR gets the label, `gh pr merge` never runs, the train's merge finishes it; a removed label stops it.
+        with open(os.path.join(w, ".claude", "loopkit.json"), "w") as f:
+            json.dump({"assurance": ["tests"], "merge_label": "ready-to-merge"}, f)
+        commit("b200", "main", "t200.txt", "200\n")
+        st = load(); st["calls"] = []; st["prs"]["200"] = add("main", "b200", "t200.txt"); st["prs"]["200"]["train"] = "merge"; save(st)
+        planned = land("200"); assert "label #200 `ready-to-merge`" in planned.stdout and "never `gh pr merge`" in planned.stdout, planned.stdout
+        trained = go("200")
+        st = load()
+        assert trained.returncode == 0 and "stack landed" in trained.stdout and st["prs"]["200"]["state"] == "MERGED", trained.stdout + trained.stderr
+        assert st["prs"]["200"]["labels"] == ["ready-to-merge"] and "#200 landed\n" in trained.stdout and st["calls"].count("pr edit add-label") == 1 and "pr merge" not in st["calls"] and gone("b200"), st
+        assert "t200.txt" in git("ls-tree", "--name-only", "main", cwd=bare)
+        commit("b201", "main", "t201.txt", "201\n")  # main moved with #200: this one holds it
+        st = load(); st["prs"]["201"] = add("main", "b201", "t201.txt"); st["prs"]["201"]["train"] = "sendback"; save(st)
+        sent = go("201")
+        assert sent.returncode and "lost the ready-to-merge label" in sent.stderr and "rerun to label it again" in sent.stderr, sent.stderr
+        st = load()
+        assert st["prs"]["201"]["state"] == "OPEN" and "labels" not in st["prs"]["201"] and "pr merge" not in st["calls"] and not gone("b201"), st
+        # Each stop leaves the label as it is and finishes nothing (no retarget, no branch deleted); none is a traceback.
+        quick = go
+        for n, mode, words in (("202", "none", "still not merged after 1s"), ("203", "close", "it is closed, not merged"),
+                               ("204", "move", "head moved after its checks")):
+            commit("b" + n, "main", f"t{n}.txt", n + "\n")
+            st = load(); st["prs"][n] = add("main", "b" + n, f"t{n}.txt"); st["prs"][n]["train"] = mode; save(st)
+            stop = quick(n)
+            assert stop.returncode and words in stop.stderr and "Traceback" not in stop.stderr, (mode, stop.stderr)
+            st = load()
+            moved = mode == "move"  # a moved head: the label comes off, so the train cannot land what was not checked
+            assert st["prs"][n]["state"] != "MERGED" and ("ready-to-merge" in st["prs"][n]["labels"]) != moved and not gone("b" + n) and "pr merge" not in st["calls"], (mode, st["prs"][n])
+            assert moved == ("pr edit remove-label" in st["calls"]) and (not moved or ("removed the ready-to-merge label so the train cannot merge a head that check-pr and the goal's checks never saw" in stop.stderr
+                                                                                  and "run the checks on the new head, then rerun land-stack to label it again" in stop.stderr)), (mode, stop.stderr)
+        # The label is already on (any case): no `pr edit`. A push the train merged unseen stops before finishing.
+        commit("b205", "main", "t205.txt", "205\n")
+        st = load(); st["calls"] = []; st["prs"]["205"] = add("main", "b205", "t205.txt"); st["prs"]["205"].update(train="merge-on-list", labels=["Ready-To-Merge"]); save(st)
+        already = go("205")
+        assert already.returncode == 0 and load()["calls"].count("pr edit add-label") == 0 and load()["prs"]["205"]["state"] == "MERGED", already.stdout + already.stderr
+        commit("b206", "main", "t206.txt", "206\n")
+        st = load(); st["prs"]["206"] = add("main", "b206", "t206.txt"); st["prs"]["206"]["train"] = "move-merge"; save(st)
+        unseen = go("206")
+        assert unseen.returncode and "the train merged " in unseen.stderr and ", not the checked " in unseen.stderr and not gone("b206"), unseen.stderr
+        # A merge-commit or fast-forward train puts the late head on main itself: still a stop naming both shas, never a pass.
+        for n, mode in (("207", "move-mergecommit"), ("208", "move-ff")):
+            commit("b" + n, "main", f"t{n}.txt", n + "\n")
+            st = load(); st["prs"][n] = add("main", "b" + n, f"t{n}.txt"); st["prs"][n]["train"] = mode; save(st)
+            unseen = go(n)
+            checked = git("rev-parse", "b" + n + "^", cwd=bare).strip()  # the pushed head's parent is the checked head
+            assert unseen.returncode and f"the train merged {head('b' + n)[:9]}, not the checked {checked[:9]}" in unseen.stderr \
+                and "check it by hand" in unseen.stderr and not gone("b" + n), (mode, unseen.stderr)
+            # A rerun remembers what was checked: the merged PR is not finished until the owner has looked and cleared it.
+            record = os.path.join(w, ".git", "land-stack", "checked-" + n)
+            assert os.path.exists(record) and open(record).read().strip() == checked, (mode, "no record of the checked head")
+            again = go(n)
+            assert again.returncode and f"not the checked {checked[:9]}" in again.stderr and record in again.stderr and not gone("b" + n), (mode, again.stderr)
+            os.remove(record)  # checked by hand
+            cleared = go(n)
+            assert cleared.returncode == 0 and gone("b" + n), (mode, cleared.stdout + cleared.stderr)
+            assert not os.path.exists(record)
 
 
 def assurance_carry_test() -> None:
@@ -1171,7 +1288,8 @@ def new_goal_levels_test() -> None:
             assert got.returncode != 0 and master == "" and "--parent" in got.stderr, (parent, got)
     # every new-goal.py example in the docs passes --parent (or --level L0), or it fails when copied
     root = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
-    docs = [os.path.join(d, f) for d, _, fs in os.walk(os.path.join(root, "skills")) for f in fs if f.endswith(".md")]
+    docs_top = os.path.join(root, "skills") if IN_PLUGIN else os.path.dirname(HERE)  # a host's other skills are not the kit's
+    docs = [os.path.join(d, f) for d, _, fs in os.walk(docs_top) for f in fs if f.endswith(".md")]
     for path in docs + [os.path.join(root, "README.md")]:
         if os.path.exists(path):
             with open(path) as f:
@@ -2026,9 +2144,10 @@ def issue_test() -> None:
         assert said in check(master=m.replace(line.group(0), ""))
         out = check(master=m.replace(line.group(0), "Issue: ABC-12: Queue parser"))  # the documented form passes C9 and the title rule
         assert said not in out and "without its title" not in out, out
-        for doc in (f"{TEMPLATES}/master.md", f"{HERE}/../SKILL.md"):
-            with open(doc) as f:
-                assert "ABC-12: <title>" in f.read(), doc
+        for name, doc in (("master.md", open(f"{TEMPLATES}/master.md").read()), ("SKILL.md", skill_text())):
+            if doc is None:
+                continue
+            assert "ABC-12: <title>" in doc, name
         for bad in ("Issue: the parent", "Issue: ABC-57", "Issue: ABC-57:", "Issue: abc-57 Parent", "Issue: A-57 Parent", "Issue:ABC-57 Parent"):
             assert said in check(master=m.replace(line.group(0), bad)), bad
         for good_ in ('Issue: ABC-57 "Security work"', "Issue: ABC-57: Security work", "Issue: ABC-57 (Security work)", "Issue: K8S2-5 Upgrade"):
@@ -2079,8 +2198,26 @@ def template_rules_test() -> None:
             assert rule in text, (name, rule)
     with open(f"{TEMPLATES}/goal-production.md") as f:
         assert "reads true, before against after, from every source named" in f.read()  # the 0.14.4 wording
-    with open(f"{TEMPLATES}/goal-pr.md") as f, open(f"{HERE}/../SKILL.md") as s:
-        assert "write-goal, The tracker" in f.read() and "**The tracker**" in s.read()  # the goal points; SKILL.md holds the rule
+    text = skill_text()
+    if text:
+        with open(f"{TEMPLATES}/goal-pr.md") as f:
+            assert "write-goal, The tracker" in f.read() and "**The tracker**" in text  # the goal points; SKILL.md holds the rule
+
+
+def skill_split_test() -> None:
+    """SKILL.md stays under 500 lines, each references/*.md too, and SKILL.md names every reference file."""
+    path = beside("SKILL.md")
+    if path is None:
+        return
+    with open(path) as f:
+        skill = f.read()
+    assert skill.count("\n") < 500, "SKILL.md is over 500 lines"
+    refs = sorted(glob.glob(os.path.join(os.path.dirname(path), "references", "*.md")))
+    assert refs, "no references/*.md"
+    for p in refs:
+        with open(p) as f:
+            assert f.read().count("\n") < 500, f"{p} is over 500 lines"
+        assert f"references/{os.path.basename(p)}" in skill, f"SKILL.md does not name {p}"
 
 
 def clause_map_test() -> None:
@@ -2445,7 +2582,7 @@ def quarantine_test() -> None:
         assert run_cli("quarantine.py", "list", cwd=repo).stdout == "flaky_test\n", "a malformed line is never in force"
 
 
-TESTS = (assurance_carry_test, land_stack_test, risk_pr_test, pr_body_ci_shape_test, copy_without_plugin_test, cli_test, git_facts_test, git_fact_reset_test, ladder_goal_test,ladder_lands_test, ladder_landed_test, closed_test, runs_test, opus_build_test, issue_test, file_edit_test,
+TESTS = (skill_split_test, assurance_carry_test,land_stack_test, risk_pr_test, pr_body_ci_shape_test, copy_without_plugin_test, cli_test, git_facts_test, git_fact_reset_test, ladder_goal_test,ladder_lands_test, ladder_landed_test, closed_test, runs_test, opus_build_test, issue_test, file_edit_test,
          goal_size_test, goal_warn_test, runner_plumbing_test, test_commands_setting_test, push_state_test, tracking_wording_test, closed_markdown_test, test_run_anchor_test, opus_whole_line_test, issue_github_test,
          template_rules_test, clause_map_test, parse_and_warning_test, estimates_test, plan_total_test, shipping_test, gate_test, levels_test, new_goal_levels_test, reports_test, close_test, plan_eta_test, lands_1a_test, risk_test, step_model_1a_test, step_block_1a_test, page_test, page_check_test, person_words_test, quarantine_test)
 
@@ -3165,23 +3302,30 @@ def main() -> None:
         assert "ahead of the clock: 2999-01-01 09:00 UTC" in run("check-goal.py", "t", cwd=repo).stdout
     # The walker reaches the product only through its screens: tools named one by one, none that runs code in the
     # page, reads the repo or reaches past the screens.
-    with open(os.path.join(HERE, "..", "agents", "walker.md")) as f:
-        tools = re.search(r"^tools: (.*)$", f.read(), re.M).group(1).split(", ")
-    assert not [x for x in tools if re.search(r"\*|evaluate|run_code|network|^(Read|Bash|Edit|Glob|Grep)$", x)], tools
-    assert "Write" in tools and any(x.endswith("browser_handle_dialog") for x in tools), tools
+    walker = beside("agents/walker.md")
+    if walker:
+        with open(walker) as f:
+            tools = re.search(r"^tools: (.*)$", f.read(), re.M).group(1).split(", ")
+        assert not [x for x in tools if re.search(r"\*|evaluate|run_code|network|^(Read|Bash|Edit|Glob|Grep)$", x)], tools
+        assert "Write" in tools and any(x.endswith("browser_handle_dialog") for x in tools), tools
     # The kit is public: the skills never name the people who build or run it. Their names come from git config and
     # the commit authors at test time, so they are never written into the repo, not even here.
     names = subprocess.run(["git", "config", "user.name"], capture_output=True, text=True, cwd=HERE).stdout
     names += subprocess.run(["git", "log", "--format=%an"], capture_output=True, text=True, cwd=HERE).stdout
     me = person_words(names)  # a spike's author `fixture` or a bot is no person
-    skills = os.path.dirname(os.path.dirname(HERE))
-    for root, _, files in os.walk(skills):
-        for name in files:
-            if name.endswith((".md", ".py", ".json")):
-                with open(os.path.join(root, name)) as f:
-                    text = f.read()
-                for word in (w for w in me if len(w) > 2):
-                    assert not re.search(rf"\b{re.escape(word)}\b", text, re.I), f"{name} names the kit's user ({word})"
+    # Only the kit's own files: its skill folder, and in the plugin's own repo the plugin's skills/ tree.
+    # A host repo's other skills are not the kit's, so a copy never scans them.
+    scan = [os.path.dirname(HERE)]
+    if IN_PLUGIN:
+        scan = [os.path.dirname(os.path.dirname(HERE))]  # the plugin's skills/ tree, as before; its manifests name the repo owner
+    for top in scan:
+        for root, _, files in os.walk(top):
+            for name in files:
+                if name.endswith((".md", ".py", ".json")):
+                    with open(os.path.join(root, name)) as f:
+                        text = f.read()
+                    for word in (w for w in me if len(w) > 2):
+                        assert not re.search(rf"\b{re.escape(word)}\b", text, re.I), f"{name} names the kit's user ({word})"
     for t in TESTS:
         if t.__name__ in held:
             print(f"quarantined: {t.__name__} ({held[t.__name__][0]}, until {held[t.__name__][1]})")
