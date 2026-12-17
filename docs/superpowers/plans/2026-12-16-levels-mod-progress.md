@@ -12,6 +12,12 @@ Tracking: https://claude.ai/artifact/XAPzKMCpw8AADsVFppehTN (frozen, pages stay 
    `gitleaks detect|git` without `--log-opts`/`--staged` is refused in every repo. Branch kit/0.14-heavy-guard, sonnet
    builder started 23:25 EST, parallel to #59. Estimate: 3h (build 2h, review 30m, ship 30m). ETA 02:15 EST.
    Then P1 (ETA 03:15 EST), then P2, P3 and P6 in parallel (ETA 04:15 EST), then P5 after check-page.py (05:30 EST).
+   Revised 23:40 EST (the owner: the 0.14 plugin is installed on this laptop ~04:30 EST once the heavy guard and P6
+   have shipped, then every session restarts once): P6, the duplicate-skill guard, right after the heavy guard, ahead
+   of P1. Branch kit/0.14-skill-guard, sonnet builder started 23:40 EST. Estimate: 3h. ETA released 03:00 EST
+   (deadline 03:30). A sandbox install check (temp CLAUDE_CONFIG_DIR and HOME, no real install) runs in parallel:
+   install commands, reload vs restart, a harmless live check, to the parent by 03:45 EST. Heavy guard additions:
+   basename matching, node/bun/bunx/npx/`bun x` as interpreters, `env -u/-i/-S`; four forms tested.
 3. The mod in the 0.14 plugin, as classic Claude Code hooks (Python, the kit's language), ported from kit/levels-hooks
    (887eb42) where the logic needs no 0.15 core. One PR and one release each:
    - P1 hooks scaffold, a session's level read, shell-write refusal. The level: LOOPKIT_LEVEL/SESSION/PARENT (from ade)
