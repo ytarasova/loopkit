@@ -5,6 +5,7 @@
 | Change | Where |
 | --- | --- |
 | A `push_state` setting in `.claude/loopkit.json` (bool, default true; a non-bool is refused). After a stamp, `progress.py` now prints `then commit and push your state branch; rebuild the page locally with page.py <slug>`, or with `false` `then commit (state stays local); rebuild the page locally with page.py <slug>`; the artifact URL is no longer printed. `check-goal.py` no longer tells a run to publish or republish the tracking page: it is built locally with `page.py`. loopkit's own repo sets `push_state` to false. | `skills/write-goal/scripts/config.py`, `skills/write-goal/scripts/progress.py`, `skills/write-goal/scripts/check-goal.py`, `skills/adopt/SKILL.md`, `.claude/loopkit.json` |
+
 ## 0.14.38
 
 The owner's ask: a build step never runs on opus or fable.
