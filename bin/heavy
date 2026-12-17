@@ -170,7 +170,7 @@ load() {
 cleanup() {
   local rc=$? own
   # The timer's own group (it and its sleep) goes, so no timer outlives the check; the log line is the job's one record.
-  [ -n "$tm" ] && { kill -TERM -- "-$tm" 2>/dev/null; wait "$tm" 2>/dev/null; tm=''; }
+  [ -n "$tm" ] && { kill -TERM -- "-$tm" 2>/dev/null; wait "$tm" 2>/dev/null; kill -TERM -- "-$tm" 2>/dev/null; tm=''; }  # twice: a sleep forked as the first TERM landed
   if [ -n "$t0" ]; then
     : "${el:=$((SECONDS - t0))}"
     # The log holds commands as given, so a new one is private (umask 077); a failed write prints nothing and changes no exit code.
@@ -249,11 +249,13 @@ set -m; "$@" <&0 & bg=$! grp=$!
 # with -9. Its stderr is silenced (no "Terminated" line when heavy stops it). HEAVY_TEST_HS fakes the recorded start time (tests).
 if [ -n "$cap" ]; then
   ths=${HEAVY_TEST_HS-$hs}
-  # The timer's parent must still be heavy (a dying heavy's children are reparented at once, even while it is an unreaped
-  # zombie, which passes kill -0 and shows its old start time) and heavy must show its recorded start time; no ps answer = gone.
-  up() { local n; n=$(ps -o ppid= -p "$BASHPID" 2>/dev/null); [ "${n//[[:space:]]/}" = "$$" ] && n=$(start_of "$$") && [ -n "$n" ] && [ "$n" = "$ths" ]; }
-  ( sleep "$cap"; up || exit 0; : >"$capmark"; kill -TERM -- "-$grp" 2>/dev/null
-    sleep "$grace"; up || exit 0; kill -KILL -- "-$grp" 2>/dev/null ) </dev/null 2>/dev/null & tm=$!
+  # The timer is its own bash (so its $$ is its pid; macOS bash 3.2 has no BASHPID). Its parent must still be heavy (a dying
+  # heavy's children are reparented at once, even while it is an unreaped zombie, which passes kill -0 and shows its old start
+  # time) and heavy must show its recorded start time; no ps answer counts as gone. Args: heavy pid, start, cap, grace, group, marker.
+  timer='up() { local p; p=$(ps -o ppid= -p $$ 2>/dev/null); [ "${p//[[:space:]]/}" = "$1" ] &&
+      p=$(LC_ALL=C TZ=UTC ps -o lstart= -p "$1" 2>/dev/null | tr -d "[:space:]") && [ -n "$p" ] && [ "$p" = "$2" ]; }
+    sleep "$3"; up "$1" "$2" || exit 0; : >"$6"; kill -TERM -- "-$5" 2>/dev/null; sleep "$4"; up "$1" "$2" || exit 0; kill -KILL -- "-$5" 2>/dev/null'
+  bash -c "$timer" timer "$$" "$ths" "$cap" "$grace" "$grp" "$capmark" </dev/null 2>/dev/null & tm=$!
 fi
 set +m
 # The owner line now carries the check's pid (its group leader), so a SIGKILL to heavy alone does not free the slot.
@@ -262,7 +264,7 @@ line2="$who $grp ${line#"$who $$ "}"$'\n'"$$${hs:+@$hs}"
 wait "$bg"; rc=$?; bg='' launching=''
 el=$((SECONDS - t0))
 capped=''; [ -e "$capmark" ] && capped=1
-[ -n "$tm" ] && { kill -TERM -- "-$tm" 2>/dev/null; wait "$tm" 2>/dev/null; tm=''; }
+[ -n "$tm" ] && { kill -TERM -- "-$tm" 2>/dev/null; wait "$tm" 2>/dev/null; kill -TERM -- "-$tm" 2>/dev/null; tm=''; }
 if [ -n "$capped" ]; then
   # The leader may have left on TERM while a child ignores it: the slot is freed only after the group is gone, KILL after the grace.
   for ((i = 0; i < grace; i++)); do kill -0 -- "-$grp" 2>/dev/null || break; sleep 1; done

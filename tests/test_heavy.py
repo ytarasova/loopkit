@@ -677,6 +677,23 @@ class HeavyTest(unittest.TestCase):
         self.assertFalse([s for s in self.dir.iterdir() if ".cap." in s.name])
         os.kill(pid, signal.SIGKILL)
 
+    def test_no_start_time_from_ps_counts_as_gone_so_the_timer_signals_nothing(self):
+        stub = self.dir / "bin"
+        stub.mkdir()
+        (stub / "ps").write_text('#!/bin/sh\ncase "$*" in *lstart*) exit 0 ;; esac\nexec "$(PATH=/usr/bin:/bin command -v ps)" "$@"\n')
+        (stub / "ps").chmod(0o755)
+        self.addCleanup(self.kill_leftovers, "sleep 4330")
+        h = self.start("nops", "sleep", "4330", HEAVY_SLOTS="1", HEAVY_MAX_HOLD="2", HEAVY_KILL_GRACE="1", PATH=f"{stub}:{os.environ['PATH']}")
+        self.until(lambda: self.owned())
+        pid = self.until_pid("sleep 4330")
+        time.sleep(4)
+        self.assertEqual(self.procs_with("sleep 4330"), [pid])  # lstart answered nothing: heavy counts as gone, the check is left alone
+        os.kill(pid, signal.SIGKILL)
+
+    def until_pid(self, args):
+        self.until(lambda: len(self.procs_with(args)) == 1)
+        return self.procs_with(args)[0]
+
     def test_a_heavy_whose_start_time_differs_is_never_signalled_for(self):  # the pid-reuse case: the timer's recorded start time is faked
         h = self.start("reuse", "sleep", "4328", HEAVY_SLOTS="1", HEAVY_MAX_HOLD="2", HEAVY_KILL_GRACE="1", HEAVY_TEST_HS="Mon Jan  1 00:00:00 2001")
         self.addCleanup(self.kill_leftovers, "sleep 4328")
