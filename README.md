@@ -149,7 +149,7 @@ make pre-queue
 ## Hooks
 
 The plugin's hooks live in `hooks/hooks.json`; each script is Python 3.10+, stdlib only, and judges every session and
-subagent alike, except the shell guard's shell-write rule, which acts only in a level session (see Shell guard, below), and the code-edit
+subagent alike, except the shell guard's shell-write rule (a level session) and its claude-start rule (L2 and L3) (see Shell guard, below), and the code-edit
 guard, which acts only in an L2 or L3 session's main thread.
 Claude Code loads
 `hooks/hooks.json` from an enabled plugin by itself (`/plugin install loopkit@loopkit`, then restart the session).
@@ -212,7 +212,8 @@ A subagent's call is refused like any other. Any error inside the hook allows th
 
 ### Shell guard
 
-`hooks/shell_guard.py`, with `hooks/level.py`. Before every Bash command it applies three rules (force-push, pattern kills, and shell writes in a level session), and says why it refused.
+`hooks/shell_guard.py`, with `hooks/level.py`. Before every Bash command it applies four rules (force-push, pattern kills, shell writes in a level session, and starting a claude session in an L2 or L3 session), and says why it refused.
+The fourth: an L2 or L3 session, main thread or subagent, never starts a `claude` session, because that can raise a folder-trust prompt, which is the owner's alone to answer (it is refused with "dispatch a subagent with the Agent tool instead"). The program is found by its basename (`/usr/local/bin/claude` counts) through the same reader, so `env`, `timeout`, `heavy`, `nohup`, `bash -c`, `cd X &&`, pipes and `$( )` do not hide it. It is an allow-list on the first argument: only `claude plugin ...`, `claude agents --json`, `claude --version`/`-v`, `claude --help`/`-h`, and a subcommand's own help (`claude mcp --help`) pass; bare `claude`, a prompt, `-p`, `-c`, `--resume`, `--dangerously-skip-permissions`, `mcp`, `config`, `update` and anything new are refused. A word that only contains "claude" (`~/.claude`, `CLAUDE.md`, `claude-code-guide`, `grep claude x`) is not the program. L0, L1 and a repo with no level are not affected.
 It reads the command with the heavy guard's reader (`hooks/heavy_guard.py`, imported), so quoted text, a comment and a
 heredoc body are data, and `$( )`, backticks, `bash -c`, `env`/`nice`/`timeout` wrappers, `cd X &&`, `git -C dir`,
 `git -c k=v` and the full path of `git` are read through.

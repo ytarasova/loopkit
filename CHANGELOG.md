@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+An L2 or L3 session (main thread or subagent) is refused when it starts a `claude` session: that can raise a folder-trust prompt, which is the owner's alone to answer.
+
+| Change | Where |
+| --- | --- |
+| The shell guard refuses a command whose program is `claude` (by basename, read through `env`, `timeout`, `heavy`, `nohup`, `bash -c`, `cd X &&`, pipes and `$( )`) at L2 and L3, unless its first argument is `plugin`, `--version`/`-v`, `--help`/`-h`, or `agents` with `--json` (or a subcommand's own `--help`). Anything else, and anything new, is refused with "dispatch a subagent with the Agent tool instead". L0, L1 and no level are not affected. | `hooks/shell_guard.py`, `README.md` |
+
 ## 0.14.42
 
 A `pr_body` setting: a repo whose CI gates read another PR-body shape describes it once, and `check-pr.py` and `check-goal.py` then check bodies in that shape. Repos that do not set it see no change.

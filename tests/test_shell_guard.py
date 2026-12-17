@@ -24,6 +24,8 @@ WRITE = ("loopkit: files change through the Read, Edit and Write tools, never th
          "(a test report, a build artifact, a tool's -o) is fine. To change a file: use the Write/Edit tool; for long "
          "output use run_in_background or pipe to tail.")
 KILL = "kill your own pids only (kill <pid>); a pattern kill can stop other sessions' work"
+CLAUDE = ("starting a claude session can raise a folder-trust prompt, which is the owner's alone; dispatch a subagent "
+          "with the Agent tool instead")
 LEVEL = {"LOOPKIT_LEVEL": "L3", "LOOPKIT_SESSION": "x"}
 
 
@@ -355,6 +357,35 @@ class Guard(unittest.TestCase):
         out, err = self.run_hook("", raw=json.dumps({"tool_name": "Bash", "tool_input": {}}))
         self.assertIsNone(out)
         self.assertEqual(len(err.strip().splitlines()), 1)
+
+    # starting a claude session, level sessions only
+    def test_starting_a_claude_session_refused_at_a_level(self):
+        for c in ("claude", 'claude "fix x"', 'claude -p "x"', "claude -c", "claude --resume abc", "cd /tmp/x && claude",
+                  "env FOO=1 claude -p x", "timeout 60 claude -p x", "nohup claude -p x &", "bash -c 'claude -p x'",
+                  "heavy w claude -p x", "/usr/local/bin/claude", "~/.local/bin/claude -p x",
+                  "claude --dangerously-skip-permissions", "claude mcp list", "claude config set a b", "claude update",
+                  "claude agents", "claude agents --list", "claude --continue", "claude -r", "echo a | claude -p x",
+                  "x=$(claude -p y)", "claude -p --version", "claude --model opus --version", "claude -p --help"):
+            self.assertEqual(self.refused(c, LEVEL), CLAUDE, c)
+        self.assertEqual(self.refused("claude", LEVEL, extra={"agent_id": "agent-1"}), CLAUDE)  # a subagent too
+        self.assertEqual(self.refused("claude", {"LOOPKIT_LEVEL": "L2", "LOOPKIT_SESSION": "x"}), CLAUDE)
+
+    def test_claude_commands_that_start_no_session_are_allowed(self):
+        for c in ("claude plugin marketplace update loopkit", "claude plugin update loopkit@loopkit", "claude plugin",
+                  "claude plugin list", "claude agents --json", "claude --version", "claude -v", "claude --help",
+                  "claude -h", "claude agents --help", "claude mcp -h", "claude logs --help",
+                  "/usr/local/bin/claude --version", "ls ~/.claude", "cat CLAUDE.md", "grep claude x",
+                  "git log --grep claude", "echo claude", "python3 claude_tool.py", "claude-code-guide",
+                  "ls .claude/projects", "echo 'claude -p x'", "git commit -m 'claude -p x'", "# claude",
+                  "cat <<EOF\nclaude\nEOF"):
+            self.allowed(c, LEVEL)
+
+    def test_a_claude_session_is_allowed_below_L2_and_with_no_level(self):
+        self.allowed("claude -p x")
+        self.allowed("claude")
+        self.allowed("claude -p x", {"LOOPKIT_LEVEL": "L3"})  # a level with no session is no level
+        for lv in ("L0", "L1"):
+            self.allowed("claude -p x", {"LOOPKIT_LEVEL": lv, "LOOPKIT_SESSION": "x"})
 
     def test_other_tools_ignored(self):
         self.allowed("git push -f", tool="Read")

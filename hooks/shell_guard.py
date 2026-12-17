@@ -36,6 +36,8 @@ WRITE = ("loopkit: files change through the Read, Edit and Write tools, never th
          "one off ask\"). `cmd > file` is a shell write: use the program's own output flag. A program's own output file "
          "(a test report, a build artifact, a tool's -o) is fine. To change a file: use the Write/Edit tool; for long "
          "output use run_in_background or pipe to tail.")
+CLAUDE = ("starting a claude session can raise a folder-trust prompt, which is the owner's alone; dispatch a subagent "
+          "with the Agent tool instead")
 GIT_VALUE = ("-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env")  # git's own options that take a value
 DEVICE = r"/dev/(?:null|stderr|stdout|tty|fd/\d+)"  # not files
 QUOTED_DEV = re.compile(rf"""(['"]){DEVICE}\1""")
@@ -197,10 +199,29 @@ def kills(cmd, cwd):
     return KILL if any(base(w[0]) in ("pkill", "killall") for w, _ in walk(cmd, cwd, True)) else None
 
 
+def starts_claude(w):
+    """Whether w starts a claude session: the program `claude` (by basename) with a first argument not one of `plugin`, `--version`/`-v`,
+    `--help`/`-h`, or `agents` with `--json` (or a subcommand word ending in `--help`/`-h`). An allow-list: anything
+    else, and anything new, starts one."""
+    if base(w[0]) != "claude":
+        return False
+    first = w[1] if len(w) > 1 else None
+    if first and not first.startswith("-") and len(w) > 2 and w[-1] in ("--help", "-h"):
+        return False  # `claude mcp --help`: help for a subcommand starts nothing
+    return not (first in ("plugin", "--version", "-v", "--help", "-h") or (first == "agents" and "--json" in w))
+
+
+def claude_starts(cmd, cwd):
+    """CLAUDE when cmd starts a claude session (read through wrappers, `bash -c`, `heavy`, `$( )`), else None."""
+    return CLAUDE if any(starts_claude(w) for w, _ in walk(cmd, cwd, True)) else None
+
+
 def scan(cmd, cwd):
-    """(force, write, kill): whether cmd force-pushes, writes a file through the shell, or kills by pattern. A heredoc
-    fed to python or node is scanned with that language's write patterns, one fed to a shell as commands."""
+    """(force, write, kill, claude): whether cmd force-pushes, writes a file through the shell, kills by pattern, or
+    starts a claude session. A heredoc fed to python or node is scanned with that language's write patterns, one fed to
+    a shell as commands."""
     force, write, kill = any(force_push(w) for w, _ in walk(cmd, cwd, True)), writes(cmd, cwd), kills(cmd, cwd)
+    claude = claude_starts(cmd, cwd)
     for before, body in heredocs(cmd):
         kind = stdin_program(before)
         if kind == "python":
@@ -208,19 +229,22 @@ def scan(cmd, cwd):
         elif kind == "node":
             write = write or bool(NODE_WRITES.search(body))
         elif kind == "shell":
-            f, wr, k = scan(body, cwd)
-            force, write, kill = force or f, write or wr, kill or k
-    return force, write, kill
+            f, wr, k, c = scan(body, cwd)
+            force, write, kill, claude = force or f, write or wr, kill or k, claude or c
+    return force, write, kill, claude
 
 
 def judge(cmd, cwd):
     """The refusal reason for cmd, or None."""
-    force, write, kill = scan(cmd, cwd)
+    force, write, kill, claude = scan(cmd, cwd)
     if force:
         return FORCE
     if kill:
         return kill
-    if write and level(cwd):
+    lv = level(cwd) if write or claude else None
+    if claude and lv and lv["level"] in ("L2", "L3"):
+        return claude
+    if write and lv:
         return WRITE
     return None
 
