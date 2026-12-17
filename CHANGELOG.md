@@ -1,330 +1,117 @@
 # Changelog
 
-## Unreleased
+## 0.14.5
 
-## 0.15.5
+The owner's feedback on how work lands (PTL-192 "loopkit 0.14.5: the delivery ladder"). A goal finishes on its own kit's
+rules, so every check below holds goals whose master plan says `Kit: 0.14.5` or later; a goal on an earlier kit may carry
+the old "stacked PRs" needle in its goal text. The owner: "a lot of small merge commits when possible, then fall back to
+merge sets in GitHub, and if that is not possible, then one big PR", and "okay, each merge follows loopkit? evidence,
+proof of work, go live, signal verification etc?".
 
-- `loopkit page --check [<session>] [--html <file>]` also checks that the page renders: it reads `<session>.html` (or the
-  named file) and fails on an inline script that does not parse (classic, JSON and module scripts, never run), on a
-  missing `data-loopkit` section (`header`, `own`, `children`, now written by `loopkit page`) and on a missing HTML
-  file; a page with no marks, and module scripts where no module parser is wired (the mod), are noted, not failed.
+| Change | Where |
+| --- | --- |
+| The delivery ladder replaces "stacked PRs, one per plan": each step lands as the smallest unit main can hold, its own PR to main (rung 1, the default), else a merge set landed together (rung 2), else one plan PR (rung 3), and rungs 2 and 3 carry their reason. `land-stack.py` still lands rung 2 and 3 stacks. | SKILL.md, the goal and master templates, constitution §VII.7, adopt |
+| C1: the goal text carries "ladder" (a goal on an earlier kit may carry "stacked PRs" instead). | `check-goal.py` |
+| C2: every master plan step carries `Lands: main`, `Lands: set <name>: <reason>` or `Lands: plan PR: <reason>`; none, or a set or plan PR with no reason, fails. | `check-goal.py`, `master.md` |
+| C3: a ticked step names `landed: main\|set <name>\|plan PR`; one missing, one above the plan's rung, and one that differs with no `Ruling: ... Plan N step M` line fail. A step only moves down the ladder, by a ruling. | `check-goal.py`, `progress.md` |
+| C4: a step closes only with its deployed sha and its signal read over its window. `check-pr.py --closed` wants `Live: <7 to 40 hex>` and `Signal reading: <text with a number>` (or `not-applicable: <why>`, printed as a note so a reviewer sees it); bold, backticks and letter case around either line are fine; `check-goal.py` runs it on every ticked step's evidence file. A step waiting on its signal does not hold the next step. | `check-pr.py`, `check-goal.py` |
+| C5: a command line chaining a runner with a non-runner (`make test && curl ...`, `pytest; ./bin/x`, `pytest \| tee out`) is a live run; only a line whose every segment is a runner is a test run. Plumbing (`cd`, `export`, `source`, `.`, `VAR=value`, `tee`, `tail`, `head`, `grep`, `cat`, `sort`, `wc`, `sed`, `true`, `echo`; never one holding `$(`, `<(` or a backtick) does not count as a program: `cd api && pytest` and `pytest \| tail -3` are test runs. | `check-pr.py` |
+| C6: a fenced block with no `$ ` line starts with a runner (`pytest -q`, then `3 passed`) is a test run; a runner's name elsewhere in the line is not. | `check-pr.py` |
+| C7: a markdown link or a bare https URL ending in .png, .jpg, .jpeg, .gif or .webp counts as a screenshot. | `check-pr.py` |
+| C8: code-writing steps run on sonnet, or haiku for mechanical work; opus or fable only for orchestration, design, diagnosis and review. A build step failing twice goes back to its design, then is rebuilt on sonnet, never up to opus. `check-goal.py` fails a step on opus or fable unless its title (its words before the first colon or period, after fresh-context, whole-*, final, ux or security) starts with design, review, diagnose or orchestrate and the whole step before its `Model:` names no second build verb (after a comma, semicolon, colon, period, "and" or "then"; or "<word> fixes"); the same rule as loopkit main's `src/core/plan.ts` (48bc006, "plan --check reads the whole step"). The goal templates keep their three rules (a late people choice is a ruling under Waiting on, a ticked step is never redone, the state branch is never main or a plan branch). The goal's length advice is 3,800 characters (/goal refuses over 4,000). The owner: "can we make sure we don't use opus models for actual buildin". | `check-goal.py`, `models.md`, SKILL.md, goal templates |
+| C9: a repo with a `tracker` setting gets an `Issue: <ID-123> <title>` line (`#42` for GitHub Issues) in each master plan, and `check-goal.py` fails one without it. A goal tracks one parent issue, files sub-issues of a named parent, puts follow-ups into the plan first, labels issues worked this week, takes work on the repo's own tooling and process to the maintenance track, and writes to the tracker through the hand-off the repo names. New setting `tracker` (`parents`, `week_label`, `handoff`, `maintenance_track`), asked by `adopt`. | `config.py`, `master.md`, `brief.md`, SKILL.md, constitution §VII.8 |
+| C10: every goal session and every subagent the kit starts changes files only with the Read, Edit and Write tools (no `sed -i`, python or node file writes, heredocs, `>`, `>>` or `tee` into files); Bash runs programs only, and a program's own output file (a test report, a build artifact) is fine. The owner: "ensure to make all agents use edit/write/read tools as opposed to shell scripting where applicable", "this is SOP! not a one off ask". `check-goal.py` fails a goal without "Read, Edit and Write". Sessions the kit starts say they run with `--dangerously-skip-permissions` (the `ADE_AGENT` setting). | `check-goal.py`, `goal-pr.md`, `goal-production.md`, `brief.md`, `subagents.md`, SKILL.md, CONSTITUTION.md |
+| Fresh-review fixes: C8 reads a plan's steps as loopkit main does (`1a.` and `- ` lines are steps, continuation lines join, only a heading or a bold label without a colon ends Steps); the goal templates point to write-goal's The tracker instead of repeating it, so a goal filled at 80 characters a blank (100 for the spec and Granted) stays within 4,000; goal-production keeps "from every source named"; the Issue line is `Issue: ABC-12: <title>` in the template, SKILL.md and C9's message; the scripts pass `maxsplit` as a keyword (a DeprecationWarning on Python 3.13). | `check-goal.py`, goal templates, `master.md`, SKILL.md |
+| Load rule: no session or subagent starts a synthetic CPU burner or load generator; a timing or flaky reproduction runs as one job, under the repo's heavy-check lock if it has one, and the pressure comes from shrinking the budget inside the test. | `brief.md`, `subagents.md`, SKILL.md |
+| UX review: a product notice is at most two short sentences, the risk first in plain words, then the one action, no internal terms; detail goes behind a "Why?" link or into the docs. The owner: "extremely verbos and unreadable". | SKILL.md |
+| Review and run rules: sequence steps 6 to 8 start together on one head with one fix batch (a risky path keeps correctness before quality); a second finding of one class changes the check, a third open round sends the step back to planning; a worker silent 10 minutes (no commit, no file change, no process) is replaced; a red on main is fixed first as its own PR ahead of the run's steps; a rung 1 step opens its PR to main when its sequence passes, its body its evidence file. | SKILL.md, `subagents.md` |
+| Setup publishes the tracking page and fills its link and ETA in step 2, before step 3's check; `brief.md` carries the line that starts the goal. | SKILL.md, `brief.md` |
 
-## 0.15.4
+### Upgrading from 0.14.4
 
-- `loopkit heavy <who> <command...>` runs a heavy check in one of the machine's slots (waiting while all are held,
-  first come, first served in the shell script `heavy`'s queue, stale slots taken over, released however the command
-  ends), and `loopkit heavy status` lists the slots and the queue. The slot count
-  is `LOOPKIT_HEAVY_SLOTS`, else `HEAVY_SLOTS`, else the blueprint's `heavy.slots` (the accepted blueprint, else the
-  base's, else the working file), else 2; the slot folders are those of the shell
-  script `heavy`.
+**1. Copy these files** (`git diff --stat d88f692 HEAD -- skills .claude-plugin`, 16 files):
+- `skills/write-goal/`: `SKILL.md`, `models.md`, `subagents.md`; `scripts/` `check-goal.py`, `check-pr.py`, `config.py`, `new-goal.py`, `test_goal_kit.py`; `templates/` `brief.md`, `goal-pr.md`, `goal-production.md`, `master.md`, `progress.md`.
+- `skills/adopt/`: `CONSTITUTION.md`, `SKILL.md`.
+- `.claude-plugin/plugin.json`: only loopkit itself.
 
-## 0.15.3
+A repo that keeps its own adapted copies (its goal template at `.claude/loopkit/goal.md`, its own SKILL.md limits) merges these changes into them; it does not overwrite them.
 
-- A step's close waits for its merges' go-live and signal: `loopkit iter close --done` is refused while a delivered
-  `send finish` for a change has no delivered `send live` and no delivered `send signal` for the same change; the
-  refusal names each change and what it lacks, and the fix.
-- The status line counts the pages: `N pages out of date`, `N decisions wait on the owner` and `N finished not
-  cleaned`, each only when not zero, for a session that has a page. Decisions and finished are not shown for a session
-  whose level is known to be L3 (`LOOPKIT_LEVEL`). The mod now wires the pages folder, `LOOPKIT_SESSION` and the
-  terminal's name, as the CLI does.
-- The mod refuses a `loopkit send finish` or `loopkit iter close` at the agent's Bash call while the session's page is
-  out of date, with the failures and the fix (a classic PreToolUse hook, so Bash calls still move to the background);
-  a check that cannot run allows the call and logs a line, the core gate still refuses at the command.
-- `loopkit plan --check` reads build verbs in the whole step before `Model:`, not only its title; after `and` or `then`
-  only a build verb counts (so "Review and approve the PR" passes); any bold line that is not a model line ends Steps.
-- The refusal of a session that is not the terminal's suggests `loopkit decide session <terminal>` only when the
-  refused session is the focused work item's; otherwise it says the session is claimed. Items made in one tmux session
-  with no `--session` share that session's page.
+**2. Your goal template must take two rule lines**, or `check-goal.py` fails "goal lost a rule". Take these sentences from `templates/goal-pr.md` (and `goal-production.md`), word for word:
+- the ladder: "the delivery ladder: each step lands as the smallest unit main can hold (its own PR to main, else a merge set, else one plan PR), as its Lands line says, only ever down, by a ruling."
+- the file-edit rule: "Files change only with the Read, Edit and Write tools, in every session and subagent (§VI.11)."
 
-## 0.15.2
+`check-goal.py` looks for the words `ladder` (any case) and `Read, Edit and Write` in the goal text. Checked on a scaffolded goal with both sentences removed: on `Kit: 0.14.4` only "ladder" is missing, and a goal that still says "stacked PRs" passes, so a 0.14.4 goal is not hurt; with neither "ladder" nor "stacked PRs" it fails, so add one. `Read, Edit and Write` is not checked on 0.14.4. On `Kit: 0.14.5` both fail, and "stacked PRs" no longer stands in for "ladder". Fix: paste the two sentences into the repo's goal template (and into goals already on 0.14.5).
 
-- Agent levels, release fixes. `send finish`, `live` and `signal` join their parts on one line with `; ` and end
-  with where the goal works (`the worktree <path> on branch <branch>`), handed to the parent to remove only when the
-  work item is done, else it stays with the goal. A page is built only by its own session: inside tmux, loopkit asks
-  the pane's session name (only when needed, 2 s timeout) and refuses a page, `item new --session` or `decide session`
-  for any other name, whatever the shared store holds; `item new` with no session takes the terminal's name; an item
-  named for another session is refused its page with the fix, `loopkit decide session <terminal name>`. Known
-  ceiling: outside tmux the name is unknown, so any session can still be claimed; pages stay cooperative. The orchestrate skill
-  says to start sessions with `ade new` and to put the file-tool rule, and `heavy` for Ark checks only, in every
-  subagent prompt.
+**3. Settings (optional).** `.claude/loopkit.json` may carry `tracker`: `{"parents": {"<kind>": "<issue id>"}, "week_label": "...", "handoff": "<how a tracker write is made>", "maintenance_track": "...", "maintenance_parent": "..."}`. Every key is optional, the values are strings, any other key is refused. Only a repo that sets `tracker` needs an `Issue: ABC-12: <title>` line in each master plan (C9); a repo without it is unchanged.
 
-## 0.15.1
+**4. Checks to run after copying:**
+- `python3 skills/write-goal/scripts/test_goal_kit.py` (works in a copy without `.claude-plugin`); it ends "goal kit ok".
+- `check-goal.py <slug>` on each running goal: the same verdict as before for a goal on `Kit: 0.14.4`.
+- `check-pr.py <body file>` on a recent PR body.
+- `check-pr.py <evidence file> --closed` on a merged step's evidence file.
 
-- The mod ships inside the loopkit plugin: `/plugin install loopkit@loopkit` gives the skills and the mod, and this
-  version lets `/plugin update loopkit@loopkit` bring it to an installed loopkit. Then
-  `/plugin uninstall loopkit-mod@loopkit`: it is now 0.2.0, a manifest only, and loads nothing. Folder and charset
-  set under `loopkit-mod` must be set again under `loopkit`.
-- Pages, one per session: `loopkit page` builds a session's page in a shared pages folder, rolled up from its child
-  pages (status, ETA, latest evidence links, as-of and last event), with the corrections, feedback and acks it sent
-  and received. `loopkit send correction|feedback|ack` carry reviews in any direction. `loopkit page --check` fails on
-  a child missing from its parent, a link to no page, or a page behind what it reflects by more than the lag; a step's
-  close and a finish are refused while the page fails it. New settings: `LOOPKIT_SESSION`, `LOOPKIT_PAGES`,
-  `LOOPKIT_PAGE_LAG`.
-- Per-merge chain: `loopkit send live|signal <text> --merged <change>` after a `send finish`, to the parent alone;
-  refused without `--merged` or before a finish of the same change. Each page shows each merge with its finish,
-  go-live and signal. A page speaks only for its own session; pages are cooperative, not authenticated. A send whose
-  page rebuild fails still records, and prints `page not rebuilt: <why>`.
-- The model rule: opus is not a build model. `skills/write-goal/models.md` gives opus design, diagnosis and review;
-  `loopkit plan --check <master plan>` exits 1 on a build step labelled `Model: opus` or `fable`.
-- Agent levels. A work item records its parent, the session it reports to: `loopkit item new --parent <session>`, moved
-  by `loopkit decide parent <session> --why <text>`. `loopkit send blocker|decision|finish <text>` reports to the parent
-  through the host's transport (`LOOPKIT_SEND`, a JSON argv list such as `["ade","send"]`) and records a `report`:
-  to whom, what kind, when, by whom, delivered or not. A report to anyone else, an email- or credential-shaped text, and
-  a finish whose pull request is not merged are refused. `brief` and `report` show the parent and the last report.
-- The `orchestrate` skill: the project orchestrator's role (L2), and the four levels, also in the README.
-- The constitution's §VII.3 default: any PR, user-facing or architectural, a constitution or `CLAUDE.md` change
-  included, merges once CI is green, a fresh-context review is clean, it does not conflict, no finding is open at its
-  head and its evidence is in the PR; a merge waits on the owner only when the evidence is insufficient, and whoever
-  holds it names what is missing. `adopt` and its rollout say the same. A repo takes it when it ports this release.
-- Upgrading: a repo that pushes records read by an older loopkit sees `report` records, and the new report kinds
-  `correction`, `feedback`, `ack`, `live` and `signal`, as unreadable (counted under Needs you there); nothing else
-  changes.
+**5. What changes for a session** (a goal whose master plan says `Kit: 0.14.5` or later):
+- each plan step carries a `Lands:` line (`main`, `set <name>: <reason>` or `plan PR: <reason>`); each ticked step carries `landed:`.
+- a step closes with `Live: <sha>` and `Signal reading:` lines.
+- opus or fable only for design, review, diagnosis and orchestration steps; the orchestrating session writes no code.
+- files change only with the Read, Edit and Write tools; no load generators.
+- a product notice is at most two short sentences.
 
-The owner's feedback on goals run on 0.14.3 (PTL-191 "loopkit 0.14.4: every goal publishes a tracking page with its
-evidence"), as 0.14.4 carries it on the 0.14 line.
+A goal pinned to `Kit: 0.14.4` keeps its 0.14.4 rules until it bumps Kit.
 
-- The model review (`review`) marks each done-when line only the work running can show (`run` in its answer) and holds
-  one not-yet when the evidence shows it by test-runner output alone and no piece shows a live run (as the checks
-  adapter reads each piece, `ports.proof`): it adds an important finding naming the line, and its prompt asks for proof
-  on a running stack (an HTTP request and its response, the command and its
-  console output, screenshots). The owner: "did you actually asked for evidence?" and "it is only tests; I don't see
+## 0.14.4
+
+The owner's feedback on two goals running on 0.14.3 (PTL-191 "loopkit 0.14.4: every goal publishes a tracking page with
+its evidence"). A goal finishes on its own kit's rules, so the checks below hold goals whose master plan says
+`Kit: 0.14.4` or later, except two: the tracking line with its ETA, which every goal carries, and the live-proof
+check on a PR, which holds every PR.
+
+- Every goal publishes a tracking page: a claude-artifacts page, private to its owner, published before the run's first
+  push and republished at every push of the progress file. Its link and the run's ETA are the progress template's
+  first line, `Tracking: <link> ETA: 2026-12-17 14:00 EST`: the ETA from measured durations, in the owner's local
+  time with its zone as `date +%Z` prints it (a name or an offset, `-03`), never UTC (GMT only from a machine on GMT).
+  `check-goal.py` fails a progress file with no such line, an ETA in UTC, or one earlier than the Now line. The page shows the ETA and each open plan's, Now, each plan and step
+  with its state, every PR with its CI and merge state, the gates with baseline and last reading, Waiting on, the
+  rulings, and each step's and PR's evidence on the page. The run ends with one self-contained evidence report page.
+  A stopgap on the 0.14 line until a repo takes 0.15's `loopkit report --html`. The owner: "how come there is not
+  tracking artifact in either of these sessions?", "it should be there!", "a tracking page also include ETA!!!!",
+  "ETA is in the local time!!!".
+- A use case is proven on a running stack: the curl request and its response, the CLI command and its console output,
+  UI screenshots at an https URL. Tests are Assurance only; `check-pr.py` fails a step or PR whose use case is shown
+  only by test-runner output (a runner's command, or with no command, what runners print), and a "Supports UC" section
+  never stands in for one. The owner: "did you actually asked for evidence?" and "it is only tests; I don't see
   anything that proves that it actually worked: screenshots, console output, etc".
-- `write-goal`: every goal publishes a tracking page (claude-artifacts, private to its owner) before its first push and
-  republishes it at every push of the progress file, its link and the run's ETA at the top of the progress file, the
-  ETA in the owner's local time with its zone (`date +%Z`), never UTC; the run ends with one self-contained evidence
-  report page. The owner: "how come there is not tracking artifact in either of these sessions?", "it should be
-  there!", "a tracking page also include ETA!!!!", "ETA is in the local time!!!".
-- `write-goal/templates/brief.md`, the brief a supervisor sends to start a goal session as its first argument (a long
-  `/goal` typed into a running session never arms; read for "Goal set"), and `templates/report.md`, the shape of every
-  report: two or three lines of summary, then Waiting on, Blocked, In flight and Idle holders, each decision with what
-  it is and where it came from, a recommendation and what happens until the owner answers, never asked twice.
-- `write-goal`: an owner's answer is relayed as their quoted words and the option they picked; text drawn dim in a
-  prompt box is Claude Code's suggestion, never the owner's words; a PR goes to review only with no conflict and no
-  open change request at its head; a refused step goes to the owner as a command, never to another session; a merge
-  grant is written in the owner's words with its command; a ticket id carries its title; no em-dashes; no file grows
-  forever (past 80 KB, history goes to a dated summary).
-
-## 0.15.0
-
-loopkit becomes a TypeScript package and a Claude Code mod. How to use it: README, "Using loopkit 0.15".
-
-**Breaking.** Every Python script is removed (the goal scaffold, goal check, PR check, progress stamp, stack lander),
-with their CI. The five skills still describe them; they wait for the toolkit rewrite in the next release. A repo that
-calls those scripts keeps the 0.14 copy it has until then.
-
-- A work item: an ask and done-when lines you approve from your own terminal, iterations (parts, alternatives, joins),
-  evidence at a fixed version where it has one, and judgements by a check, a model or you. Records are only added,
-  never edited, and live in git refs outside your branches (`refs/loopkit/items/*`); the focus is per worktree.
-- Done is derived: a line is delivered by a review that says so on evidence that has not moved since; a check gates
-  its iteration and never delivers a line; your review outranks the model's on what you looked at; an iteration
-  closes done only when its checks and review are clean; the root only with every line delivered.
-- `loopkit check` runs the blueprint's rows from `.loopkit/blueprint.json` on the whole working state; `review --model` asks
-  an agent CLI to judge the evidence; `review --person` records yours. Anything unknown is unchecked, never clean.
-- Needs you lists what only the owner can settle: the outcome not approved, the blueprint changed with no decision (it
-  holds through later checks until you decide), a decision about a standing subject, and a turn charged over the cost
-  bound. Unasked work a review found (the scope guard) is listed under Off course.
-- `brief`, `trace` and `report` (Markdown, `--summary` for a PR body, `--json`, and `--html`: one page that loads
-  nothing). The four numbers say what they count: time since the first record, cost recorded.
-- Git AI provenance: who wrote each commit added as evidence, an agent or a person; only derived facts are stored.
-- `loopkit doctor`: each connector and module's health, and each blueprint row with its module, triggers, mode and health.
-- Checks and reviews are blueprint rows of modules (`check`, `review`, `person-review`). `.loopkit/blueprint.json` takes a
-  `modules` list of rows, `{ name, uses, when, on, mode, with }`; the old `checks` list still reads, as `check` rows on
-  turn end and close, and a `review` row on close is implied unless a row has that name (the done-when review is that
-  row's alone; a second row doing it is refused). One
-  runner fires every row by the same rules: an unknown module, an unmet need, a throw or a run past its time is
-  unchecked; a row that already judged what it would see now stands (the model review too: asking again on unchanged
-  evidence, lines and decisions gives the judgement already there); a module returns a result and only loopkit writes
-  it. A malformed row is refused alone: one unchecked judgement naming it, which stands while it says the same, and
-  the other rows run. `loopkit run <row>` asks for one row. Two more check tools: `exit-code` (any program's exit
-  code) and `result-json` (a program that prints a result).
-- Each row's latest judgement counts, so one row's run no longer hides another row's findings; a row whose `when`
-  matches no changed path any more is history; your review outranks the model's of the same row and leaves other rows
-  standing; only the `review` row judges a join; a row that judged the working state is stale only when that state
-  moved, not when evidence is added. Your review is recorded under the row it answers, `review`; reviews recorded as
-  "person review" read the same.
-- Changed with the blueprint rows: a missing connector a row needs (a store, a process runner, the model) makes each row
-  unchecked with `<row>: <kind>: …`, where it was one `blueprint` judgement ("cannot check: …"), and the model review's
-  reason reads `review: model: …` (was "cannot review: model: …"); with no model connector the review says so before
-  it says "nothing to review". `doctor` shows two more connectors, `tool exit-code` and `tool result-json` (always
-  healthy: they read whatever program the row runs), and the `person-review` module.
-- Paths: everything in a work item is named by where it sits (`1.12.e20.k1`: the first decision about the 20th
-  evidence on the root's 12th part; `o1` an outcome version; `d7` a done-when line), and every prefix of a path opens.
-  Every command that takes an id takes a path or a stored id; `loopkit show <path>` opens any of them with its parts;
-  every output shows paths, and in the report page and a terminal that draws links each segment links to its part.
-  Records keep their stored ids: paths are derived when read, so a recorded path never changes. An agent's decision
-  under Needs you carries the command that answers it (`loopkit decide 1.12.e20.k1 confirm --why <text>`).
-- Triggers and delivery. A row's `on` lists what starts it: `close` (loopkit's own), and `turn-end`, `change` (with
-  `debounceMs`), `steps` (with `every`), `commit` or any name a host fires. `loopkit fire <trigger> [--paths a,b]
-  [--steps n]` reports one and prints `{ judged, deliver }` as JSON. A row runs once at a time on an iteration (one
-  worker, one folder, per iteration), within one process; triggers meanwhile fold into one more run after it; a
-  trigger no row lists runs no row and adds no record: to know the blueprint in use it reads the blueprints (git keeps the
-  working one's object), lists the work items (one `for-each-ref`), and reads the records only of items written since
-  a firing last looked (a local cache under the git common dir). A trigger whose settings are not usable refuses its row alone. What goes to
-  whom is worked out from the records: findings that changed go to the worker of that iteration; clean again (after
-  findings), to the worker and the orchestrator; the same findings again, to nobody; check failures never to you. The
-  orchestrator hears one line per worker's iteration and row when its line is carried, naming the iteration
-  (`1.15 Task 16b: engine-tests clean again`), from the records then. `"styles": ["tdd"]` adds a debounced `change`
-  trigger to every check row; a style's own rows are read and refused as the blueprint's are; a style with nothing to
-  apply to applies nothing. `doctor` lists the hosts in use and idle styles, shows each row's triggers and marks one
-  none of them fires.
-- The blueprint a change cannot bend. **Changed:** the blueprint that judges a change is the last one a person accepted by
-  hash (`loopkit decide blueprint accept:<hash> --why <text>`), in any work item of the repo; the one at the work's base
-  (the merge-base with the default branch) only while none was ever accepted. The accepted blueprint lives in the records,
-  which a change does not edit, so editing `.loopkit/blueprint.json` to drop or weaken a row changes nothing: the edit
-  shows as one Needs you row with what it changes, its hash and the command that accepts it, and the accepted blueprint
-  goes on judging (the model the review asks included). An agent's decision changes nothing. A new work item is judged
-  by the same accepted blueprint. With no `origin/HEAD` the base is the merge-base with `init.defaultBranch`, `main` or
-  `master` (never the branch the work is on); with none and nothing accepted, the working blueprint is used. `doctor`
-  says which. An accepted blueprint is kept under `refs/loopkit-local/blueprint/<hash>` from the moment the accept is
-  recorded (a hash no blueprint here has is refused); one that cannot be read is passed over, and Needs you says so and
-  what judges instead. doctor and the Needs you row name where the blueprint in use was accepted (`accepted in <item> as
-  <path>`). A work item whose records cannot be read is skipped, and doctor and `mod.log` name it. The old "blueprint
-  changed" flag clears on a person's decision about the blueprint, or an acceptance in any work item, after the change.
-- Severity. A finding is important, a nit or pre-existing; one recorded before reads as important. Only important
-  findings count for status, the close, rework and `check`'s exit code; nits and pre-existing findings are shown under
-  their word in the brief, the report and the trace. A check row with findings is run once on the base tree (in a
-  folder of its own, with the working folder's installed dependencies); a finding the base run has too is
-  pre-existing (the same failure, by its text; an `exit-code` row names none, so its findings stay important). That base
-  run is recorded with the base tree as its evidence and is not run again for the same base and blueprint, even when it
-  could not judge. The model review asks for a severity on each finding; "keeps failing" ignores nits and pre-existing.
-- Standing decisions. A decision about `blueprint`, `store`, `identity` or `approval` by anyone but a person stays under
-  Needs you, whatever its iteration's state, until a person's decision about the same subject follows it. An agent's
-  decision is answered only by a person's decision about that decision (for a standing subject, about the subject), no
-  longer by any later record of a person's.
-- Decided by agents (promise 3, as the owner ruled). **Changed:** an agent's decision counts once recorded, its author
-  shown, and no longer waits under Needs you: keeping unasked work, a line reworded with its decision, a cost taken back.
-  Each is listed under a new section, "Decided by agents" (the brief, the report, the summary, the terminal and the
-  page), newest first, with what, why, which agent, when and what `loopkit decide <path> overturn --why <text>` does,
-  never more than it does: a withdrawn cost is charged again (overturning the withdrawal or the charge it corrected);
-  unasked work kept is back under Off course; anything else, it records that you disagree and undoes nothing (for a
-  line, change it back with `item change`). Unasked work is kept only by an agent's decision about the review that found
-  it (Off course names that review's path); a person's confirm keeps it kept. A person's confirm or overturn takes it off
-  the list; it stays under Decisions. `check` and `run` name feedback `(not yet accepted, counts for nothing)` beside the
-  module that counts, and exit on what counts alone. Needs you now holds only the outcome's approval, a line
-  that needs a person, an edit to the blueprint, a decision about a standing subject, unreadable records and a turn over
-  the cost limit. Unasked work no longer asks the owner a question: it is under Off course. Edits to the blueprint still
-  wait for a person: an agent's `decide blueprint accept:<hash>` stays under Needs you.
-- Feedback before acceptance (§8.15). **Changed:** while the working blueprint is not the accepted one, its own modules
-  run beside the blueprint in use, in observe: their findings reach the worker, named `not yet
-  accepted`, and are recorded, and count for nothing toward a line, done or a close. The brief lists them under
-  "Feedback, not yet accepted", the report under Verification, and the status line marks its verification
-  (`verified 2m ago, not yet accepted`) when no accepted check judged there. A close refused while the working blueprint
-  waits names the command that accepts it. A module both blueprints share unchanged runs once. A judgement taken in
-  observe counts for nothing anywhere: not a module's status, a line, rework, the time left or the blueprint-changed
-  flag. Before acceptance a working blueprint's own model review runs too: a real, recorded cost.
-- Feedback no change can bend. **Security:** the working blueprint's modules never ask the model, or with the settings,
-  the working file names: always the accepted blueprint's, and with none ever accepted, no verdict (`no blueprint
-  accepted yet, so no model is set`). Nor does a caller that names no model fall back to the working file's. A module of
-  the working blueprint that runs a program runs it only where a person drives loopkit (the mod in a session that draws
-  somewhere, or a person's terminal, each with no CI marker set) or where the accepted blueprint runs the same program with
-  the same settings; under `loopkit tick`, CI, a headless `claude -p` run, an agent's shell or a call with no terminal it
-  is listed, ``module lint (not yet accepted) would run `npm run lint`; accept the blueprint to run it``, and counts for
-  nothing. **Changed:** with no base known and nothing accepted (a default CI checkout of a pull request), no blueprint is
-  in use: the working file was the blueprint in use, and now it gives feedback only, `not yet accepted`, counts for
-  nothing, names no model, and a close is refused until a person accepts it (d14: never the change's own). doctor says
-  `blueprint in use: none: no base is known and none was accepted; the working one (<hash>) gives feedback only, until a
-  person accepts it`.
-- Plain words. A reason an older loopkit stored with an internal name is shown in plain words
-  (`model: agent-cli: no model configured` reads "no model is set"); the record is not rewritten. doctor's `lines
-  written` line names the provenance source and says what conflicting and unknown mean. When several connectors of one
-  kind are unhealthy, each reason names its connector (`model (cli): not installed`); doctor always does. The brief's
-  screen marks a judgement with no verdict from a flag, not its text.
-- **Changed:** doctor's output. Each entry of the blueprint is `module <name> (kind <kind>), on <triggers>, <mode>` (was
-  `row <name>: <module>, …`, then `blueprint module <name>: …`); the kinds of module (`check`, `review`, …) are listed
-  under `kinds:` and no longer as `module review` beside them; a mode reads `blocks done` or `reports only` (was
-  `enforce`, `observe`); the authorship line is `lines written: …` (was `authorship …`). A style with nothing to apply
-  to says `tdd: no modules of kind check`. A program that reads doctor's text needs these new forms.
-- **Changed:** the model review shares its evidence budget. Every piece of evidence is sent with at least its header and
-  the files it changes, and an equal share of its diff, before any piece gets more; the prompt names the pieces that were
-  cut and tells the model that what was cut is not missing work. A large change can no longer crowd the others out.
-- The mod: the brief in the system prompt; as a host, after each tool call of the session or a subagent it reports
-  `change` (a file written) and `commit` (a `git commit` run) in the git working folder of what was written, `steps`
-  where the agent works, and at the session's turn end `turn-end` (skipped when a live agent that wrote in that folder
-  works it; an agent that only reads holds none). A write outside every git folder is logged in `mod.log`. A worker's findings ride on its own next tool result; the orchestrator's
-  line reaches the session at its turn end and starts no turn. **Changed:** the mod no longer submits findings as a new
-  turn, and keeps no record of what it sent. A two-row status line in loopkit's words with each part linked into the
-  report page, served on 127.0.0.1 behind a Host check, a per-server token and a content security policy (no link when
-  no server answers; it no longer falls back to a file:// link), and `/loopkit`.
-- The status line says "verified" only from a check on the focused work's evidence as it is now; a check run in another
-  working copy reads "not verified" for this one.
-- Time left reads `ETA ~40m` and counts only work an agent can do now, in active time (a gap between records counts
-  at most 30m): a line delivered before costs one judging run (with fewer than two model runs, the median active-time
-  wait from evidence to a model's judgement; a person's review is not agent time), one never delivered or contradicted
-  (it needs rework) the median gap between deliveries, and a line that waits on you nothing (`item change --needs
-  person <line>`: only your review delivers it, and Needs you says so; `--needs any` clears it, with a decision; a need
-  the line has already is refused, "nothing to change").
-- A push of `refs/loopkit/*` carries records only: addresses and hashes. Evidence content (untracked files included)
-  is kept under `refs/loopkit-local/*`, never pushed. Store commits carry a fixed `loopkit` identity whatever
-  `GIT_AUTHOR_*` or `GIT_COMMITTER_*` say.
-- Control characters in record text never reach a terminal: screens, plain text, errors and `/loopkit` output.
-
-**Upgrade.** Item refs recorded before the local evidence ref held whole working-state snapshots in their history;
-`moveSnapshots` in `src/adapters/store-git-refs.ts` rebuilds them, every record kept, the old ref saved under
-`refs/loopkit-local/backup/`. Run it before the first push of `refs/loopkit/*`.
-
-**Known.** The person/agent gate is a convention, not a security boundary (README). The mod's tests are not in CI.
-
-The report page, from the work before this release:
-
-- `loopkit report --html` writes a designed page in place of a list of sections: the outcome and a done-when strip
-  first, "Needs you" beside them, the four numbers with a cost-over-time chart, each line expanding to the judgements
-  that decide it and the evidence they judged, the iteration graph beside a timeline of each iteration, the
-  verification walked top down, evidence with agent or human provenance, decisions with their author's kind, and off
-  course grouped by iteration. Search, a status filter, keyboard use, light and dark, phone width and print. Still one
-  file that loads nothing; recorded text is drawn as text, never as markup.
-- `loopkit report --json` prints the view the page is drawn from.
-- The report page is redesigned as the owner approved it: the status, the time left and every done-when line with its
-  words, state and judge fit the first screen at 1440x900; Needs you is a compact list of one plain line each with a
-  Copy button for the command that answers it and the why on demand (the core now gives each item as fields: kind,
-  what, command, why, path); Decided by agents lists each decision with a Copy button for its overturn; what happened
-  is a timeline with the cost; records are tabs that show their first rows and "Show all"; any path opens its trace in
-  a side panel. No horizontal overflow from 360 to 1920 wide, light and dark, and the first screen holds 15 long lines
-  with five out of date, checked by a test in the suite. Every sentence the page shows comes from the vocabulary in
-  plain words ("Model cost recorded, not counting $1,302.32 taken back by an agent"; "Overturning it only notes that you disagree;
-  nothing is undone").
-- **Security:** a record whose id, or any reference to another record, is not of the shape loopkit writes is
-  unreadable (listed under Needs you), so forged text never reaches a surface. Every `loopkit …` command on every
-  surface is built from checked tokens by one builder; a value that fails gives no command and the item says its text
-  is malformed. Text an agent wrote (a decision, a why) is shown quoted and marked as theirs, on its own line, never
-  beside a command. Copy copies a hash only when it is a full object id.
-- **Security, record text is data:** everything a record supplies (titles, done-when lines, decisions, the names of
-  who acted, findings, evidence addresses and notes, the ask) is shown as theirs on every surface: dim and in quotes at
-  the terminal (the status line's second line, the focused title alone, stays dim plain text), in a code span in the
-  Markdown report, the brief and the summary, so no link,
-  image or markup in a PR body comes from it, and in quotes inside a sentence on the page. Control, bidi and other
-  invisible characters are taken out everywhere, output piped to a program included; `report --json` and the view hold plain,
-  cleaned strings, record text in a sentence in quotes. Record text has its own type, so the type checker
-  refuses it where a plain string is wanted; `String()`, `JSON.stringify` and `join` can still turn it into one, and
-  a lint rule that refuses them is planned for the next iteration. A record whose author is not an agent, a person or loopkit, or whose name is not a name
-  (letters, digits, spaces and `- ' . _`, at most 64), is unreadable; `decide` refuses a subject the reader would refuse,
-  saying why, and a `LOOPKIT_NAME` of another shape is refused before anything is recorded.
-  The reader checks every field of every kind against one schema: each value of a closed set (a status, a severity,
-  what a judgement says of a line, who started a run), every time and every number, so a forged one makes its record
-  unreadable rather than reaching a surface as loopkit's own word or stopping the report.
-- **Changed:** the Markdown report and the brief show record text in code spans; `item show`, `iter list` and the
-  other plain outputs show it in quotes; every line delivered to an agent or the person (worker, orchestrator, person) carries
-  record text in plain ASCII double quotes, cleaned, its own quotes escaped: `1.22 "Task 10d: …": engine-tests clean again`.
-- **Changed:** a blueprint module whose name has a space or a mark (`unit tests`) is refused, with the reason under
-  `blueprint`: a module's name is letters, digits and `- . _`, at most 64.
-- **Changed:** Time is the time alone. "What happened" is now the Timeline: blocks of working, waiting on you, blocked and idle along the time axis, with a total for each. Each span goes to the first that holds: working (no gap over 30 minutes), then blocked, then waiting on you, then idle, so work done while an approval is open counts as working. Cost
-  shows the number alone ("Cost $439.02"), with no word on what was taken back.
-- **Changed:** the time runs from the earliest record to the latest (or to now), whatever the order of the records
-  file, and a record dated after now counts at now, so the time and the Timeline's totals are never negative and
-  always add up. The Timeline is worked out in one pass, so a long-running item draws as fast as a short one.
-- **Changed:** a record's numbers have bounds: a cost is from $0 to $10,000 per record, tokens and milliseconds are
-  from 0, and tokens are whole. A record outside them is unreadable, so the total cost is always a number. A cost is
-  taken back only by withdrawing its record; `noteUsage` refuses a negative cost, as it does any number out of range.
-- **Changed:** "out of date" replaces "stale" in everything a person reads, always with its cause ("out of date: the
-  work changed since it was reviewed"); stored statuses read as before. Rework reads in words ("88 rounds of findings
-  sent back; 1 approach dropped") on the page, in the report and at the terminal. Decided by agents says what was
-  decided first, then who and when, then the command that overturns it and what that undoes. Unasked work under Off
-  course names the review that found it ("found by the model review") before its path.
-- The old word for this ("floor") is gone from what people read (the optimize skill's held-out score floor is a different thing and unchanged): the project's file is the blueprint, `.loopkit/blueprint.json`, and the judgement modules it
-  activates are the required verification (its list is `modules`). **Changed:** `loopkit decide blueprint
-  accept:<hash> --why <text>`; the old subject and list name still read, and the CLI takes the old subject as input.
-  A project with only `.loopkit/config.json` keeps working, and `doctor` suggests `git mv .loopkit/config.json
-  .loopkit/blueprint.json`; with both, `blueprint.json` wins and doctor says so. An accepted hash names content, so it
-  survives the rename. Records already written are never rewritten; they read as the same thing.
+- `templates/brief.md`, the brief a supervisor sends to start a goal session, asks for both, carries the owner's
+  grants with their commands, and is sent as the session's first argument. A long `/goal` typed into a running
+  session lands as pasted text and never arms: start it as the first argument, or as a short pointer goal carrying
+  its `Done means:` line, then read for "Goal set".
+- An owner's answer relayed to a run carries their quoted words and the option they picked, nothing that narrows it.
+  An orchestrator glossed "tenant secrets!" as one operator tenant's; the owner: "wait, not system tenant! we need per
+  tenant!".
+- `check-pr.py <PR> --ready`, run before a PR is marked ready or put to review, fails while the PR conflicts with its
+  base or a reviewer's change request is open at its head.
+- A step a run refuses or cannot take goes to the owner under Waiting on as a command they can run, never to another
+  session.
+- A merge grant names its command in the owner's words (`gh pr merge --squash --admin` once its pre-merge checks
+  pass, RFCs included, when that is their word); `check-goal.py` fails a Granted or Authority clause that grants
+  merging with no command. A run on 0.14.3 refused the owner's standing admin-merge because the goal named only the
+  merge train.
+- `templates/report.md`, the shape of every report to the owner: two or three lines of summary, then Waiting on,
+  Blocked, In flight and Idle holders. Each decision says what it is and where it came from, the run's recommendation,
+  and what happens until the owner answers; one already answered in the session, mail or Slack is never asked again.
+  The progress template's Waiting on says the same.
+- A ticket id carries its title at its first mention in each goal file's prose (`PTL-191 "title"`; code, output and
+  links are not read, and a link's slug titles it), and evidence files carry no em-dash; `check-goal.py` fails both.
+- No file grows forever: past 80 KB `check-goal.py` fails the progress file and the lessons file (it warned before);
+  history goes to a dated summary beside them.
+- `progress.py` ends each stamp by naming the tracking page to republish.
+- Only a transcript's user messages are the owner's words: text drawn dim in a session's prompt box is Claude Code's
+  suggestion, never the owner's instruction (`owner-reader.md`, The watch).
+- A repo keeps no `/ship` command or skill of its own. The built-in `/ship` opens a PR and watches it, `/steward`
+  watches one; `adopt` writes into `CLAUDE.md`, which both read, how a PR is opened here (its evidence body, checked
+  by `check-pr.py` before and after `gh pr create`) and what to watch after a merge, by name. A project `/ship` shadowed the built-in, and its
+  copy of the PR rules was ported by hand at every release. The owner: "incorporate '/ship' from anthropic for
+  loopkit as needed and remove our custom 'ship' skill".
 
 ## 0.14.3
 
@@ -437,10 +224,10 @@ wrote down none:
 - `optimize` no longer holds cases out by default. Intake decides it with the owner:
   - none: every case trains, and the landing PR waits for the owner even under a merge grant;
   - at the landing: held-out cases are scored in the baseline and on the cut-down winner only, and a winner below the
-    score floor does not land;
-  - every experiment: the held-out score floor is an evo gate, at held-out cases x `k` sessions an experiment.
+    floor does not land;
+  - every experiment: the held-out floor is an evo gate, at held-out cases x `k` sessions an experiment.
 
-  The master plan records the choice. A score floor near zero is reported to the owner before round one.
+  The master plan records the choice. A floor near zero is reported to the owner before round one.
 
 ## 0.12.9
 

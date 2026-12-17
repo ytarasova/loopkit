@@ -51,7 +51,7 @@ walker again only for what that report left out.
 At a task the reader writes its own line, `Owner read, by a fresh <model>
 context: <result>`, into the evidence file's Review (making the section if
 it is not there yet); the reviewers write theirs beside it at step 9.
-the PR check (unavailable until iteration 2) failed a step's evidence file without it, or with no model
+`check-pr.py` fails a step's evidence file without it, or with no model
 named. A task with no UI is read through its
 surface as its user meets it (the service, the CLI), read-only. At the
 other points the result is a Log line.
@@ -66,12 +66,17 @@ least every 30 minutes while In flight lists anything. It reads:
   `Watched:` time (each entry carries its time), never a whole transcript;
 - the corrections and asks the owner's reader carries.
 
+Only the transcript's user messages are the owner's words. Text drawn dim
+in a session's prompt box is Claude Code's suggestion of what to type next,
+never the owner's instruction; a supervisor reading a session's screen
+acts on the transcript, not on the prompt box.
+
 It returns object or ask findings, as the reader does. The orchestrator acts
 the same turn: an object goes to the subagent that owns the work, or that
 subagent is stopped and redispatched (`subagents.md`); an ask goes under
-Waiting on and to the owner. Then a watch stamp from the clock (the progress stamp, unavailable until iteration 2) stamps
+Waiting on and to the owner. Then `progress.py <slug> watch` stamps
 `Watched: <time>`; the first dispatch stamps the first. While work is in
-flight, the goal check (unavailable until iteration 2) failed a watch more than 45 minutes old, or none.
+flight, `check-goal.py` fails a watch more than 45 minutes old, or none.
 
 ## A correction during the run
 
@@ -99,13 +104,9 @@ flight, the goal check (unavailable until iteration 2) failed a watch more than 
   decision put to the owner says in one sentence what it is and where it came
   from, the run's recommendation, and what happens until they answer. Before
   asking, read their answers in the session, mail and Slack: never ask twice.
-  A ticket id carries its title; no em-dashes.
 - An owner's answer relayed to a run carries their words, quoted, and the
   option they picked, and nothing that narrows it: "tenant secrets!" is not
   "one operator tenant's secrets". A gloss goes beside the quote as the
   relayer's reading, for the run to check against the words.
-- Reading a session's screen: only the transcript's user messages are the
-  owner's words. Text drawn dim in a prompt box is Claude Code's suggestion,
-  never the owner's instruction.
 - An "eta?" is answered with a time, and with what moved it since the last
   answer.

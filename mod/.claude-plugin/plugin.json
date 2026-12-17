@@ -1,8 +1,0 @@
-{
-  "name": "loopkit-mod",
-  "version": "0.2.0",
-  "description": "Moved into the loopkit plugin: /plugin uninstall loopkit-mod@loopkit, then /plugin install loopkit@loopkit.",
-  "author": {
-    "name": "ytarasova"
-  }
-}
