@@ -610,6 +610,21 @@ def sized(tmp: str, ests: list[str], kit: str = "0.14.6", ready: tuple = (), shi
     return check(master=master, progress=texts["progress"].replace("- [ ] Plan 1 step 1: filled", "\n".join(rows)))
 
 
+def lands_1a_test() -> None:
+    """F8: from the 1a kit, a step numbered `1a.` needs its Lands line like a plain step; a goal on an older kit prints what it did."""
+    cpr = importlib.import_module("check-pr")
+    gated = ".".join(map(str, cpr.LANDS_1A))
+    with tempfile.TemporaryDirectory() as tmp:
+        repo, texts, check, tick = goal_fixture(tmp)
+        m = texts["master"]
+        kit = lambda v, lands: re.sub(r"Kit: [\d.]+\.", f"Kit: {v}.", m.replace(" Lands: main.", f" Lands: main.\n1a. split Model: sonnet. Estimate: 1h.{lands}", 1), count=1)
+        got = check(master=kit(gated, ""))
+        assert re.search(r'"Plan 1:[^"]*" step 1a has no landing \("Lands: main", ', got), got
+        assert "has no landing" not in check(master=kit(gated, " Lands: main."))
+        assert "step 1a has no landing" not in check(master=kit(".".join(map(str, cpr.CLOSE)), ""))  # the kit before it
+        assert check(master=kit("0.14.22", "")) == check(master=kit("0.14.22", " Lands: main.")), "an older kit's output is unchanged"
+
+
 def estimates_test() -> None:
     """0.14.6: each step of a plan on kit 0.14.6 carries its Estimate: 1h or less is the aim, 4h the maximum."""
     with tempfile.TemporaryDirectory() as tmp:
@@ -2412,7 +2427,7 @@ def main() -> None:
     land_stack_test()
     for t in (copy_without_plugin_test, ladder_goal_test,ladder_lands_test, ladder_landed_test, closed_test, runs_test, opus_build_test, issue_test, file_edit_test,
               goal_size_test, goal_warn_test, runner_plumbing_test, closed_markdown_test, test_run_anchor_test, opus_whole_line_test, issue_github_test,
-              template_rules_test, parse_and_warning_test, estimates_test, plan_total_test, shipping_test, gate_test, levels_test, new_goal_levels_test, reports_test, close_test, page_test, page_check_test, person_words_test):
+              template_rules_test, parse_and_warning_test, estimates_test, plan_total_test, shipping_test, gate_test, levels_test, new_goal_levels_test, reports_test, close_test, lands_1a_test, page_test, page_check_test, person_words_test):
         t()
     print("goal kit ok")
 
