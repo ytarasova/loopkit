@@ -1114,6 +1114,50 @@ def page_check_test() -> None:
         # another type gets a note, not a failure
         got = cp("t", "--html", page('<script type="text/template">{{</script>'))
         assert got.returncode == 0 and "script 1 not checked" in got.stderr, got.stderr
+        # script bodies are never touched: comment markers inside a string do not hide a syntax error
+        if has_node:
+            got = cp("t", "--html", page('<script>var s="<!--"; let =; var t="-->";</script>'))
+            assert got.returncode == 1 and 'its script 1 ("classic") does not parse' in got.stdout, got.stdout
+            assert cp("t", "--html", page("<!-- <script>let =;</script> -->")).stdout == "ok\n"
+        # node runs under a cap: 50 scripts are checked (counted by a fake node on PATH), the 51st is a note
+        fake = f"{tmp}/fake"
+        os.mkdir(fake)
+        os.symlink(shutil.which("git"), f"{fake}/git")
+        with open(f"{fake}/node", "w") as f:
+            f.write(f'#!/bin/sh\necho x >> "{tmp}/calls"\n')
+        os.chmod(f"{fake}/node", 0o755)
+        got = cp("t", "--html", page("<script>var a;</script>\n" * 51), path=fake)
+        with open(f"{tmp}/calls") as f:
+            calls = len(f.read().split())
+        assert calls == 50 and got.returncode == 0 and "scripts beyond the first 50 (or 1 MB) not checked" in got.stderr, (calls, got.stderr)
+        os.remove(f"{tmp}/calls")
+        got = cp("t", "--html", page("<script>var a;</script>\n" * 50), path=fake)
+        assert "beyond" not in got.stderr, got.stderr
+        # the size cap: a second 600 KB script is past 1 MB in all
+        os.remove(f"{tmp}/calls")
+        got = cp("t", "--html", page(("<script>var a;" + "/*" + "x" * 600000 + "*/</script>\n") * 2), path=fake)
+        with open(f"{tmp}/calls") as f:
+            assert len(f.read().split()) == 1 and "not checked" in got.stderr, got.stderr
+        # a node that does not finish within NODE_TIMEOUT is a failure line, not a hang
+        with open(f"{fake}/node", "w") as f:
+            f.write("#!/bin/sh\nexec sleep 20\n")
+        sys.path.insert(0, HERE)
+        spec = importlib.util.spec_from_file_location("check_page", os.path.join(HERE, "check-page.py"))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        assert mod.NODE_TIMEOUT == 10
+        mod.NODE_TIMEOUT = 0.5
+        was = os.environ["PATH"]
+        os.environ["PATH"] = fake
+        try:
+            fails = mod.render("t", '<p data-loopkit="header"></p><p data-loopkit="own"></p><p data-loopkit="children"></p><script id="s">var a;</script>', [])
+        finally:
+            os.environ["PATH"] = was
+        assert fails == ['page "t" does not render: its script 1 ("s") did not finish checking in 0.5 s.'], fails
+        # the As-of search ignores comments, even one holding a ">"
+        stamp = "<!-- a > b: As of 2026-01-01 08:00 UTC -->"
+        got = cp("t", "2026-01-01", "--html", page(stamp, edit=lambda h: re.sub(r"As of \d{4}-\d\d-\d\d \d\d:\d\d UTC", "Was", h)))
+        assert got.returncode == 1 and 'is out of date: it has no "As of' in got.stdout, got.stdout
         # a missing mark fails; a mark only in text, or only in a comment, is not a mark
         for mark in ("header", "own", "children"):
             want = f'page "t" does not render: it has no data-loopkit="{mark}" element.'
