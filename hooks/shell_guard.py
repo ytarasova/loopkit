@@ -228,8 +228,13 @@ def plain_read(cmd, cwd):
 
 def writes_go(cmd, cwd):
     """Whether cmd names the release go file and is not a plain read of it.
-    ponytail: matches the literal name; a name built from variables slips through, the release.py check still needs the right number"""
-    return GO_FILE in cmd and not plain_read(cmd, cwd)
+    ponytail: matches the name with quotes and backslashes removed; variables, $(...), $'\\x67' escapes, globs and brace
+    expansion still slip through, the release.py check still needs the right number"""
+    return named_go(cmd) and not plain_read(cmd, cwd)
+
+
+def named_go(cmd):
+    return GO_FILE in re.sub(r"[\"'\\]", "", cmd)
 
 
 def judge(cmd, cwd):
@@ -239,10 +244,10 @@ def judge(cmd, cwd):
         return FORCE
     if kill:
         return kill
-    lv = level(cwd)
+    lv = level(cwd) if write or named_go(cmd) else None
     if lv and lv["level"] == "L3" and writes_go(cmd, cwd):
         return GO
-    if write and level(cwd):
+    if write and lv:
         return WRITE
     return None
 

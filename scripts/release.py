@@ -363,9 +363,10 @@ def _release(pr, repo, dry, st):
         finish()
     except Exception as e:  # a Refuse or a traceback: either way main is ahead of the tags
         raise Refuse(f"main has {sha} untagged; run release.py {pr} again ({e})") from e
-    try:  # the tag and the release exist: the go is spent (a run that stopped earlier kept it)
-        os.remove(st["go"])
-    except OSError:
+    try:  # the tag and the release exist: the go is spent (a run that stopped earlier kept it; a go for the next PR stays)
+        if go_for(repo)[1] == pr:
+            os.remove(st["go"])
+    except (OSError, Refuse):
         pass
 
     body = view("body")["body"]
