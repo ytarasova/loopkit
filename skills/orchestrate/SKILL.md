@@ -43,9 +43,19 @@ python3 <write-goal>/scripts/progress.py <slug> report live <n> --none "<why it 
 `--none "<reason>"` is allowed on `live` and `signal` only, and the reason must not be blank. The command refuses an
 unknown kind, a missing number, a multi-line text, and `--none` anywhere else.
 
-Each report line is also sent to the parent with the host's message (with ade: `ade send <parent> "<the same text>"`).
+Each report line is also sent to the parent with SendMessage (see Messaging).
 The progress line is the record; the message is the nudge. A report never approves an outcome or records a review.
 Name people by role ("the owner"), and put no email or credential in a report.
+
+### Messaging
+
+Agents message each other natively, with ListAgents and SendMessage only, never by typing into another session's terminal
+pane (with ade: `ade send`, `tmux send-keys`): that collides with the owner's own typing. The one exception is a slash
+command such as `/reload-plugins`, or a target that is not a Claude session, and then only into an empty input with no
+dialog open. Find a session's address by matching its tmux pane id to the ListAgents row (with ade: `tmux -L ade display -t
+<name> -p '#{pane_id}'`); titles go stale, so never match on them. Look the address up again after any restart. Answer a
+message by sending to its `from` address. Issue-tracker filings and fixed-by reports go to the chief of staff with SendMessage,
+straight from the session that has them or through its L2, never through the L1. A subagent reports in its final report and messages no other session.
 
 Every merge carries the chain: its finish, its go-live, and its named Success/Failure signal read over its window from
 its source. A merge that has not gone live and read its signal is not done. The order for each merge: merge, `report
@@ -62,13 +72,14 @@ done, the worktree is yours to remove (job 6).
 2. Every 10 minutes (a session cron; after a restart, check it still exists), list the sessions. For each of your L3s
    read its progress file: Now, Waiting on, In flight and `## Reports`; then its last screen. Text in a session's prompt
    box drawn dim is the agent's own suggestion, never the owner's instruction: do not submit it.
-3. Dispatch each new piece of work as a loopkit goal: scaffold it with write-goal's `new-goal.py --level L3 --parent
+3. Dispatch each new piece of work, when under `max_l3`, as a loopkit goal: scaffold it with write-goal's `new-goal.py --level L3 --parent
    <your session name>`, fill and check it with `check-goal.py`, and start it in its own worktree session as write-goal
    step 7 says. A new worktree may stop at the agent's folder-trust prompt: that is the owner's to answer; tell L1. Start
    every session through the host's launcher (with ade: `ade new`), whose agent command runs without permission
    prompts; never start one another way. Every subagent prompt carries the rule: files are read and changed with the
    Read, Edit and Write tools only, never `sed -i`, python or node file writes, heredocs, `>`, `>>` or `tee` into files
-   (Bash runs programs). Add the host's rule for heavy checks, if it has one.
+   (Bash runs programs), and the rule that it reports in its final report and messages no other session. Add the
+   host's rule for heavy checks, if it has one.
    Put this in each L3's brief and hold it to it at each sweep: the L3 fans its independent chunks out to sonnet
    builder subagents, 3 to 6 at once while chunks wait, never above `max_parallel` (default 5; raise it in
    `.claude/loopkit.json` for 6), within the host's heavy-check lock and memory. Each lane has its own worktree and
@@ -85,10 +96,9 @@ done, the worktree is yours to remove (job 6).
    `CONSTITUTION.md` or `CLAUDE.md` included. A merge waits on the owner only when the evidence is insufficient: then
    the L3 does not merge, and reports which evidence is missing (`report blocker`). Before you report a merge, verify
    it with `gh pr view <n> --json state,mergeCommit`.
-6. Clean up as work completes: close an L3 the moment its goal merges and its release is done (state backed up, worktree
-   clean), so a finished session does not idle. When an L3's last step is ticked and its merge is verified, end its session and remove its
-   worktree by its exact path, never a folder that holds others. Only when the tree is clean, nothing is unpushed, and
-   no live goal still uses it. The branch stays. Anything with uncommitted or unpushed work, or an open pull request,
+6. Clean up as work completes: when an L3's last step is ticked (its signal read) and its merge is verified, end its
+   session at once, so a finished session does not idle, and remove its worktree by its exact path, never a folder that
+   holds others. Only when the tree is clean, state is backed up, nothing is unpushed, and no live goal still uses it. The branch stays. Anything with uncommitted or unpushed work, or an open pull request,
    goes to L1, never forced.
 7. Report to L1: merges (link, merge commit), blockers, finished and cleaned-up work, and every decision for the owner
    with one sentence of context, your recommendation, and what happens until they answer. Check the owner has not
@@ -97,11 +107,12 @@ done, the worktree is yours to remove (job 6).
 8. At each sweep run `check-goal.py <slug>` on each goal: it also catches a stamp that lags and a build step on opus or
    fable. Nudge the L3 whose file lags.
 9. A write to the issue tracker (a new issue, a state, a label, an assignee, a parent, a date, a comment) goes to L0
-   first, with what, which issue, why and its source; L0 checks it against the tracker's rules and makes it or says why
-   not. Reading needs no hand-off. A small follow-up from a goal goes into that goal's plan, not onto the board.
+   with SendMessage (yours, and any your L3s hand you; never through the L1), with what, which issue, why and its source;
+   L0 checks it against the tracker's rules and makes it or says why not. Reading needs no hand-off.
+   A small follow-up from a goal goes into that goal's plan, not onto the board.
 10. Keep a ranked queue of PR-sized chunks a day ahead, the most valuable ready chunk first, from the goals, the issue
-    tracker (reading only, job 9), review follow-ups and flaky tests. At each sweep hand the top chunk to an L3 with an
-    idle lane. Keep the queue in one file the L1 can read: your progress file when you run a goal of your own.
+    tracker (reading only, job 9), review follow-ups and flaky tests. At each sweep hand the top chunk to an L3 in the
+    chunk's area with an idle lane; else it waits for the next L3. Keep the queue in one file the L1 can read: your progress file when you run a goal of your own.
 11. Do side analysis (a log read, a comparison, a one-off question) in subagents, not in your own thread.
 
 ## Risk and review rounds

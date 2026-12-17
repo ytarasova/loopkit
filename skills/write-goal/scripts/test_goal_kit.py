@@ -2248,6 +2248,7 @@ def max_l3_test() -> None:
             assert "max_l3" not in check(**ok), ok
         for bad in (0, -1, True, "2"):
             assert "max_l3 is" in check(max_l3=bad) and "whole number of 1 or more" in check(max_l3=bad), bad
+        assert "max_l3 is true;" in check(max_l3=True) and 'max_l3 is "2";' in check(max_l3="2")
 
 
 def push_state_test() -> None:

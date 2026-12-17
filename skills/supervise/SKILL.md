@@ -21,6 +21,17 @@ You are the L1. You write no code and you run no goal yourself. Session names ar
 use the names the owner gave your sessions. The `orchestrate` skill is the L2's side of everything here. Should you ever
 run a goal, its master plan names `Level: L1` and `Parent: <the L0 session>`.
 
+## Messaging
+
+Agents message with ListAgents and SendMessage only. Never type into a pane (with ade: `ade send`, `tmux send-keys`): it
+collides with the owner's own typing. The exceptions are a slash command such as `/reload-plugins` and a target that is
+not a Claude session, and then only into an empty input with no dialog open. Find a session's address by matching its tmux
+pane id to the ListAgents row (with ade: `tmux -L ade display -t <name> -p '#{pane_id}'`); titles go stale, so never match
+on them. Look the address up again after any restart. Answer a message by sending to its `from` address. Issue-tracker
+filings and fixed-by reports go to the chief of staff with SendMessage, straight from the session that has them or through
+its L2; they do not pass through you (job 7). A subagent reports in its
+final report and messages no other session.
+
 ## Models
 
 The levels write no code (plans, progress, evidence and pages excepted). Build steps go to sonnet subagents (haiku
@@ -32,14 +43,14 @@ when the step is mechanical). Opus (or fable) orchestrates, designs, diagnoses a
    act in it. Do it at every start and after every compaction.
 2. The sweep, on your own schedule (a session cron, every 10 minutes is a good start; after a restart, check it still
    exists). List the sessions. For each L2, and each L3 whose parent is you, read its goal's progress file (Now, Waiting
-   on, In flight) and its `## Reports`, then its last screen. Each report is also sent to you as a host message. Nudge
+   on, In flight) and its `## Reports`, then its last screen. Each report is also sent to you with SendMessage. Nudge
    a session that lags: the same screen as last time, or a progress file whose Now stamp is far behind its work. For
    finished work, have its L2 clean up; list any unclean or unpushed worktree an L2 sent up for the owner, never forced.
    Check that no L2 sits on a permission or folder-trust prompt, or reports one for its L3: that is the owner's to
    answer, so you tell them. Check that each L2 keeps a ranked queue of PR-sized chunks a day ahead (orchestrate job 10),
-   and that no lane is idle while the queue holds a ready chunk. Count each L2's live L3 sessions against its `max_l3`
-   (default 2) and tell it to close the extra. Text drawn dim in a prompt box is the agent's own
-   suggestion, never the owner's words: do not submit it, and do not report it as an answer. An instruction the owner
+   and that no lane is idle in an L3 whose area the queue's ready chunk is in. Count each L2's live L3 sessions against
+   its `max_l3` (default 2): above it, the L2 starts no new L3 until under it and closes first any whose goal is done.
+   Text drawn dim in a prompt box is the agent's own suggestion, never the owner's words: do not submit it, and do not report it as an answer. An instruction the owner
    typed but did not send (not dim) you may submit.
 3. Check before you act on or report a session's claim: `gh pr view <n> --json headRefOid,mergeable,state`, its
    checks, and `git worktree list`. Say "ready for review" only when the pull request does not conflict and has no
@@ -57,10 +68,11 @@ when the step is mechanical). Opus (or fable) orchestrates, designs, diagnoses a
    flight, idle holders (idle sessions that still hold a worktree, a background job or a port; a session that did not
    answer is "no reply", never idle). Each decision carries one sentence of context, your recommendation, and what
    happens until they answer. Check the owner has not already answered (on the session's screen, or through the L0)
-   before you ask. Never ask twice. Send it with the host's transport (with ade: `ade send <L0 session> "<text>"`).
-7. The issue tracker. Every write goes through the L0 first, never directly. Send it with the host's transport:
-   `<transport> <L0 session> "<tracker>: <what, which issue, why, source link>"` (the prefix names your tracker).
-   Reading the tracker is free. Sessions below you do the same. A result that touches people, mail, chat or the
+   before you ask. Never ask twice. Send it with SendMessage to the L0 session.
+7. The issue tracker. Every write goes through the L0 first, never directly. Send it with SendMessage to the L0 session:
+   `"<tracker>: <what, which issue, why, source link>"` (the prefix names your tracker).
+   Reading the tracker is free. Sessions below you send theirs to the L0 the same way, straight or through their L2,
+   without passing through you. A result that touches people, mail, chat or the
    calendar, and closing a merged item's tracker issue, go to the L0 too.
 8. Start every agent session through the host's launcher (with ade: `ade new <branch> "<brief>"`), whose agent command
    the owner sets to run without permission prompts. Never start one another way.

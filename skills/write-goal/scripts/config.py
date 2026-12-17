@@ -7,7 +7,7 @@ import re
 import subprocess
 import sys
 
-KIT = "0.14.45"  # this kit's version; new-goal.py writes it into each master plan, and check-goal holds the goal to it
+KIT = "0.14.46"  # this kit's version; new-goal.py writes it into each master plan, and check-goal holds the goal to it
 
 
 def session_name(s: str) -> bool:
@@ -83,7 +83,7 @@ def load() -> dict:
     if not isinstance(cfg["push_state"], bool):
         bad.append("push_state must be true or false")
     if type(cfg["max_l3"]) is not int or cfg["max_l3"] < 1:
-        bad.append(f'max_l3 is {cfg["max_l3"]!r}; use a whole number of 1 or more')
+        bad.append(f'max_l3 is {json.dumps(cfg["max_l3"])}; use a whole number of 1 or more')
     if not isinstance(cfg["not_code"], list):
         bad.append("not_code must be a list of regexes")
     for key in ("risk_r2", "risk_r2_diff", "test_commands"):
