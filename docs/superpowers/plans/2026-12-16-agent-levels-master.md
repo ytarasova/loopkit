@@ -262,3 +262,9 @@ a merge it reported has no go-live or signal reading.
   draws the decisions and finished counts. After #53 merges: read the level with `levelOf` from `mod/hooks/levels.ts`
   (it accepts L0-L3 in any case and a bare digit); test that a stored L3 draws neither count. Sonnet, its own small PR,
   after #58.
+- F7 (the render check, from the second review of PR #58, nits): a classic script with a top-level `return` or
+  `new.target` passes (compiled as a function body; no cheap fix: `node:vm` accepts it too), a known ceiling to state in
+  a comment and the README; `type="text/javascript; charset=utf-8"` is checked though browsers do not run a type with
+  parameters; README and CHANGELOG do not name the empty-HTML failure or the "not checked" notes for other types and
+  import maps; the mod's gate reads and checks a page's HTML twice when it allows. Ruling 2026-12-17 (this session):
+  not blocking; open for a later goal, with F3 and F4.
