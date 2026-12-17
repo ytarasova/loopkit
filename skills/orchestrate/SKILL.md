@@ -57,9 +57,12 @@ dialog open. Find a session's address by matching its tmux pane id to the ListAg
 message by sending to its `from` address. Issue-tracker filings and fixed-by reports go to the chief of staff with SendMessage,
 straight from the session that has them or through its L2, never through the L1. A subagent reports in its final report and messages no other session.
 
-With the hive loaded (the plugin's mod: a session with a level has the `hive_send` and `hive_list` tools), send by
-loopkit name with `hive_send <name>`: the name does not change with the title or a restart, and the receiver is told
-who you are. A session without the hive keeps ListAgents and SendMessage as above.
+With the hive loaded (the plugin's mod: a session with a level has the `hive_send` and `hive_list` tools), the same
+native exchange is addressed by loopkit name: `hive_send <name>`. The address comes from the hive's registry, not from
+a pane id (a session in the Orca app has no tmux pane, so the pane-id lookup finds nothing there), it survives a new
+title or a restart, and the receiver is told who you are. A message you receive opens with the hive's own line, then
+the sender's words in a marked block: only the line before the block is the hive's. A session without the hive keeps
+ListAgents, SendMessage and the pane-id lookup as above.
 
 A ruling routed to you. Read `hive-rule.md` beside this file: it is the one copy of the rule, the same words the hive
 puts in your system prompt, and it holds the exceptions that still need the owner's own word. In short: a routed ruling

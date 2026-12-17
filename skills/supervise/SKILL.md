@@ -32,10 +32,11 @@ filings and fixed-by reports go to the chief of staff with SendMessage, straight
 its L2; they do not pass through you (job 7). A subagent reports in its
 final report and messages no other session.
 
-With the hive loaded (the plugin's mod: a session with a level has the `hive_send` and `hive_list` tools), send by
-loopkit name with `hive_send <name>`: the name does not change with the title or a restart, and the receiver is told
-who you are and whether you are above it. `hive_list` names the sessions. A session without the hive keeps ListAgents
-and SendMessage as above.
+With the hive loaded (the plugin's mod: a session with a level has the `hive_send` and `hive_list` tools), the same
+native exchange is addressed by loopkit name: `hive_send <name>`. The address comes from the hive's registry, not from
+a pane id (a session in the Orca app has no tmux pane, so the pane-id lookup finds nothing there), it survives a new
+title or a restart, and the receiver is told who you are and whether you are above it. `hive_list` names the sessions.
+A session without the hive keeps ListAgents, SendMessage and the pane-id lookup as above.
 
 ## Models
 
