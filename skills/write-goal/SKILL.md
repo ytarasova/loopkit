@@ -175,7 +175,9 @@ the template's first blank. The ETA is the run's finish from measured
 durations, in the owner's local time and labelled with its zone as `date +%Z`
 prints it on their machine, never UTC; restate it at every republish.
 `check-goal.py` fails a progress file without that line, an ETA in UTC, or
-one earlier than the Now line. At
+one earlier than the Now line. Every open plan carries its own ETA
+(`- Plan N ETA: YYYY-MM-DD HH:MM <zone>`) under What is left, restated at every
+state change; a finished plan needs none. At
 every push of the progress file, republish the page from the files as pushed
 (`get_artifact` on the link gives its slug and live version, then
 `publish_version`), so it is never behind the branch. It shows, read at that
