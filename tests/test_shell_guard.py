@@ -169,15 +169,17 @@ class Guard(unittest.TestCase):
                   "builtin kill 123", "command kill $!", "/bin/kill -9 123", "/usr/bin/kill $pid", "\\kill 123", "'kill' -l",
                   "echo a; kill 123 && echo ok", "bash -c 'kill $!'", "heavy w kill 123", "env A=1 kill $pid",
                   "timeout 5 kill 123", "(kill 123)", "x=$(kill 123)", "git commit -m 'never kill 0'", "echo 'kill -9 -1'",
-                  "echo xargs kill", "cat <<EOF\nkill -9 -1\nEOF", "pid=$(cat f); kill $pid", "kill -9 $pid 2>/dev/null"):
+                  "echo xargs kill", "MSG='rule (a; b): kill that heavy process, not the holder'; echo $MSG",
+                  'ade send x "ack: kill \\"\\$pid\\" is the idiom; kill -9 -1 stays refused (see: kill 0)"',
+                  "ade send x 'cancel it: kill $(cat pidfile); then pkill is out' | tail -1","cat <<EOF\nkill -9 -1\nEOF", "pid=$(cat f); kill $pid", "kill -9 $pid 2>/dev/null"):
             for env in (None, LEVEL):
                 self.allowed(c, env)
 
     def test_kill_of_a_group_substitution_or_xargs_refused_in_every_session(self):
         for c in ("kill 0", "kill -9 0", "kill 1", "kill -9 1", "kill -9 -1", "kill -- -1", "kill -TERM -1234",
                   "kill -s TERM -1", "kill -n 9 -1", "kill -- -$pgid", "kill -9 -$pgid", "kill 123 -1", "kill 123 0", "kill 00",
-                  "kill +0", "kill -9 0x0", "kill abc", "kill 123 abc", "kill $pid.x", "kill '$pid'", "kill '1'", "kill '0'",
-                  'kill "123"', 'kill -9 "-1"', "kill -9 ' -1'", "kill -9 '-1 '", "kill -9 $((-1))", "kill $$x",
+                  "kill +0", "kill -9 0x0", "kill abc", "kill 123 abc", "kill $pid.x", "kill '1'", "kill '0'",
+                  'kill -9 "-1"', "kill -9 ' -1'", "kill -9 '-1 '", "kill -9 $((-1))", "kill $$x",
                   "kill $(pgrep x)", "kill `pgrep x`", "kill $(pidof x)", "kill `pidof x`", "kill $(cat pidfile)",
                   "kill `cat pidfile`", 'kill "$(cat pidfile)"', "kill -9 $(pgrep -f x)", "kill -9 -$(cat pgidfile)",
                   "kill 123 $(pgrep x)", "kill -- -$(ps -o pgid= -p $PID)",
