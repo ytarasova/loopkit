@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the kit's whole suite at once: python3 scripts/test-all.py [-j N]
+"""Run the kit's whole suite at once: scripts/run-kit-tests [-j N]
 
 STEPS is the one list of what the suite is; ci.yml's kit-tests job runs this script and nothing else. Each step is its own
 process, at most N at a time (default: the CPU count, at most 8; -j 1 runs them one after the other, in the order listed,
@@ -29,7 +29,7 @@ STEPS = (  # (name, python arguments, shards); the longest first, so the shortes
     ("test_code_edit_guard", (*W, "-m", "unittest", "tests/test_code_edit_guard.py"), 1),
     ("test_linear_guard", (*W, "-m", "unittest", "tests/test_linear_guard.py"), 1),
     ("test_hive", (*W, "-m", "unittest", "tests/test_hive.py"), 1),
-    ("test_test_all", (*W, "-m", "unittest", "tests/test_test_all.py"), 1),
+    ("test_run_kit_tests", (*W, "-m", "unittest", "tests/test_run_kit_tests.py"), 1),
     ("privacy_test_check", (*W, ".github/privacy/test_check.py"), 1),
 )
 

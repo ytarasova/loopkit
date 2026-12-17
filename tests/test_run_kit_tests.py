@@ -1,4 +1,5 @@
-"""scripts/test-all.py: its step list covers every test file, and a failing step fails the run with its whole output."""
+"""scripts/run-kit-tests: its step list covers every test file, and a failing step fails the run with its whole output."""
+import importlib.machinery
 import importlib.util
 import io
 import os
@@ -7,7 +8,8 @@ from contextlib import redirect_stdout
 from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-spec = importlib.util.spec_from_file_location("test_all", os.path.join(ROOT, "scripts", "test-all.py"))
+path = os.path.join(ROOT, "scripts", "run-kit-tests")  # no .py: the loader is named
+spec = importlib.util.spec_from_file_location("run_kit_tests", path, loader=importlib.machinery.SourceFileLoader("run_kit_tests", path))
 test_all = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(test_all)
 
@@ -18,7 +20,7 @@ class TestAll(unittest.TestCase):
         for where in ("tests", os.path.join(".github", "privacy")):
             for f in sorted(os.listdir(os.path.join(ROOT, where))):
                 if f.startswith("test_") and f.endswith(".py"):
-                    self.assertIn(f, named, f"{f} is in no step of scripts/test-all.py")
+                    self.assertIn(f, named, f"{f} is in no step of scripts/run-kit-tests")
 
     def test_shards_deal_every_test_out_once(self):
         shards = [a[4:] for label, a in test_all.pieces(8) if label.startswith("test_release ")]

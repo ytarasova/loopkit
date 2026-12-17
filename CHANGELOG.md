@@ -2,17 +2,17 @@
 
 ## Unreleased
 
-The kit's suite runs in parallel: `python3 scripts/test-all.py` runs every step of CI's kit-tests job at once and ci.yml calls it, so the job is as long as the slowest piece, not the sum. A push to main no longer queues behind the previous one.
+The kit's suite runs in parallel: `scripts/run-kit-tests` (one command, no arguments) runs every step of CI's kit-tests job at once and ci.yml calls it, so the job is as long as the slowest piece, not the sum. A push to main no longer queues behind the previous one.
 
 | Change | Where |
 | --- | --- |
-| `scripts/test-all.py`: the one list of the suite's steps, a process per step (at most the CPU count, 8 at most), test_heavy, test_release and test_shell_guard split by test over 4, 3 and 2 processes, each step's wall time, a failed step's output printed whole, exit 1 if any failed. `-j 1` runs the steps one by one. | `scripts/test-all.py`, `.github/workflows/ci.yml` |
+| `scripts/run-kit-tests`: the one list of the suite's steps, a process per step (at most the CPU count, 8 at most), test_heavy, test_release and test_shell_guard split by test over 4, 3 and 2 processes, each step's wall time, a failed step's output printed whole, exit 1 if any failed. `-j 1` runs the steps one by one. | `scripts/run-kit-tests`, `.github/workflows/ci.yml` |
 | A new test keeps the step list complete: every `tests/test_*.py` and `.github/privacy/test_*.py` file must be in a step. | `tests/test_test_all.py` |
 | ci.yml's concurrency group is the PR number, or the commit for a push to main: every push to main has its own run and none waits for another. | `.github/workflows/ci.yml` |
 
 ### Upgrading from 0.14.57
 
-Nothing to change. A new test file goes into `STEPS` in `scripts/test-all.py`, not into ci.yml.
+Nothing to change. A new test file goes into `STEPS` in `scripts/run-kit-tests`, not into ci.yml.
 
 ## 0.14.57
 
