@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `loopkit heavy` reads the slot count at every poll, as the shell script `heavy` does, so a change reaches waiters
+  already waiting. The order is `HEAVY_SLOTS`, then the number in the shared file `<lock>.slots` (default
+  `~/.local/state/ark-heavy.lock.slots`), then `LOOPKIT_HEAVY_SLOTS`, then the blueprint's `heavy.slots`, then 2; a
+  missing or invalid value (not a whole number from 1 to 999) falls through to the next.
+
 ## 0.15.5
 
 - `loopkit page --check [<session>] [--html <file>]` also checks that the page renders: it reads `<session>.html` (or the

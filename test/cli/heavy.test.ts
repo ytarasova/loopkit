@@ -112,14 +112,41 @@ test("heavy: the repo's heavy.slots counts only as a whole number from 1 to 999,
   expect(slotsFor(3)).toBe(3);
   for (const bad of [0, -1, 1.5, "3", 1000, 1e21, null]) expect(slotsFor(bad)).toBe(2);
   expect(sync(lock, ["status"], { LOOPKIT_HEAVY_SLOTS: "4" }, repo.cwd).stdout.toString().trim().split("\n").length).toBe(4);   // the machine wins
-});
+}, 60000);   // about ten CLI runs
 
-test("heavy: HEAVY_SLOTS is the machine setting when LOOPKIT_HEAVY_SLOTS is unset, and LOOPKIT_HEAVY_SLOTS wins", () => {
-  const lock = join(tmp(), "lock");
-  const slotsOf = (set: Record<string, string>) => sync(lock, ["status"], set).stdout.toString().trim().split("\n").length;
-  expect(slotsOf({ LOOPKIT_HEAVY_SLOTS: "", HEAVY_SLOTS: "3" })).toBe(3);
-  expect(slotsOf({ LOOPKIT_HEAVY_SLOTS: "4", HEAVY_SLOTS: "3" })).toBe(4);
-  expect(slotsOf({ LOOPKIT_HEAVY_SLOTS: "0", HEAVY_SLOTS: "x" })).toBe(2);
+test("heavy: the slot count is HEAVY_SLOTS, else the <lock>.slots file, else LOOPKIT_HEAVY_SLOTS, else the blueprint's, else 2", async () => {
+  const repo = await tempRepo();
+  const lock = join(tmp(), "lock"), file = `${lock}.slots`;
+  mkdirSync(join(repo.cwd, ".loopkit"));
+  writeFileSync(join(repo.cwd, ".loopkit/blueprint.json"), JSON.stringify({ heavy: { slots: 5 } }));
+  const slotsOf = (set: Record<string, string>) => sync(lock, ["status"], set, repo.cwd).stdout.toString().trim().split("\n").length;
+  const none = { LOOPKIT_HEAVY_SLOTS: "", HEAVY_SLOTS: "" };
+  expect(slotsOf(none)).toBe(5);   // the blueprint's, with no file
+  writeFileSync(file, "3\n");
+  expect(slotsOf(none)).toBe(3);   // the file beats the blueprint
+  expect(slotsOf({ ...none, LOOPKIT_HEAVY_SLOTS: "4" })).toBe(3);   // and LOOPKIT_HEAVY_SLOTS
+  expect(slotsOf({ ...none, HEAVY_SLOTS: "6", LOOPKIT_HEAVY_SLOTS: "4" })).toBe(6);   // HEAVY_SLOTS beats the file
+  for (const bad of ["", "0", "abc", "1.5", "1000", "-2", "2 3"]) {   // a bad file falls through
+    writeFileSync(file, bad);
+    expect(slotsOf({ ...none, LOOPKIT_HEAVY_SLOTS: "4" })).toBe(4);
+    expect(slotsOf(none)).toBe(5);
+  }
+  expect(slotsOf({ ...none, HEAVY_SLOTS: "x", LOOPKIT_HEAVY_SLOTS: "0" })).toBe(5);   // a bad env falls through too
+  expect(sync(join(tmp(), "other"), ["status"], none, tmp()).stdout.toString().trim().split("\n").length).toBe(2);   // nothing set: 2
+}, 60000);   // about twenty CLI runs
+
+test("heavy: a waiter picks up a changed .slots file at its next poll", async () => {
+  const dir = tmp(), lock = join(dir, "lock"), mark = join(dir, "mark");
+  const holder = run(lock, ["h", "sleep", "60"], { LOOPKIT_HEAVY_SLOTS: "1" });
+  await until(() => existsSync(join(lock, "owner")));
+  const waiter = run(lock, ["w", "touch", mark], { LOOPKIT_HEAVY_SLOTS: "1" });
+  await Bun.sleep(600);
+  expect(existsSync(mark)).toBe(false);   // one slot, held
+  writeFileSync(`${lock}.slots`, "2\n");
+  expect(await waiter.exited).toBe(0);   // slot 2 taken, the command ran
+  expect(existsSync(mark)).toBe(true);
+  holder.kill("SIGTERM");
+  await holder.exited;
 });
 
 test("heavy: a slot with no owner is taken over only after 60 minutes", async () => {

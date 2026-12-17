@@ -1,7 +1,8 @@
 #!/bin/bash
 # Copy of the reference heavy script, for the cross-tool tests; the queue and slot formats must match src/heavy.ts.
-# heavy <who> <command...>: run a heavy check (eslint, tsc, a test tier, a pre-queue) in one of HEAVY_SLOTS (default 2)
-# machine-wide slots, first come first served. A slot is a directory (mkdir is atomic): slot 1 is
+# heavy <who> <command...>: run a heavy check (eslint, tsc, a test tier, a pre-queue) in one of N machine-wide slots,
+# first come first served. N is HEAVY_SLOTS if set, else the number in ~/.local/state/ark-heavy.lock.slots, else 3;
+# it is read again at every poll, so changing that file changes the slots for every waiter at once. A slot is a directory (mkdir is atomic): slot 1 is
 # ~/.local/state/ark-heavy.lock (the name the one-slot version used), slot n>1 is ~/.local/state/ark-heavy.lock.<n>.
 # Waiters queue as ticket files in ~/.local/state/ark-heavy.lock.queue, named <start epoch>-<pid>: only the oldest
 # live tickets, as many as there are free slots, may take one, so a new arrival never passes a long waiter.
@@ -10,7 +11,8 @@
 # kill included. Name <who> after the worktree (e.g. ptl-192-ptl-203-audit).
 # heavy status: each slot and who holds it, then the queue in order.
 base=${HEAVY_LOCK:-~/.local/state/ark-heavy.lock}
-n=${HEAVY_SLOTS:-2}
+slots() { echo "${HEAVY_SLOTS:-$(cat "$base.slots" 2>/dev/null || echo 3)}"; }
+n=$(slots)
 Q=$base.queue
 slot_dir() { if [ "$1" = 1 ]; then echo "$base"; else echo "$base.$1"; fi; }
 if [ "$1" = status ]; then
@@ -44,7 +46,7 @@ trap 'exit 143' TERM INT HUP
 said=
 while [ -z "$L" ]; do
   # Free slots, after clearing any whose holder died.
-  free=0
+  n=$(slots); free=0
   for i in $(seq 1 "$n"); do d=$(slot_dir "$i"); [ -d "$d" ] && stale "$d"; [ -d "$d" ] || free=$((free + 1)); done
   # My place among live tickets, oldest first; a ticket whose pid died is removed.
   pos=0

@@ -52,8 +52,9 @@ try {
     process.exit(why.length ? 1 : 0);
   }
   const proc = bunProc(process.cwd());
-  // `heavy`: a machine-wide slot for a heavy check. The repo's slot count is read from the blueprint in use (the accepted
-  // one, else the base's; none known: the working file) only when no env setting gives it.
+  // `heavy`: a machine-wide slot for a heavy check. The slot count is HEAVY_SLOTS, else the shared `<lock>.slots`
+  // file, else LOOPKIT_HEAVY_SLOTS, read at every poll; the repo's, from the blueprint in use (the accepted one, else the
+  // base's; none known: the working file), is read once and only when none of those gives it.
   if (process.argv[2] === "heavy") {
     const repoSlots = async () => {
       const r = registry(proc, bunProcConnector(proc));

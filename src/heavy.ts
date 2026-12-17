@@ -64,14 +64,18 @@ function take(dir: string, line: string): boolean {
 }
 
 /**
- * Runs `loopkit heavy` for these words (after `heavy`) and returns the exit code. `repoSlots` is asked only when no
- * machine setting (LOOPKIT_HEAVY_SLOTS, then HEAVY_SLOTS) gives the slot count; it gives the blueprint's `heavy.slots`,
- * which counts only as a whole number from 1 to 999.
+ * Runs `loopkit heavy` for these words (after `heavy`) and returns the exit code. The slot count is read at every poll,
+ * as the shell script reads it: HEAVY_SLOTS, else the number in the file `<base>.slots`, else LOOPKIT_HEAVY_SLOTS, else
+ * the blueprint's `heavy.slots` (`repoSlots`, asked once and only when nothing before it gives a count), else 2. A source
+ * that is missing or is not a whole number from 1 to 999 falls through to the next.
  */
 export async function heavy(args: string[], env: Env, repoSlots: () => Promise<unknown>): Promise<number> {
   const base = env.HEAVY_LOCK || join(homedir(), ".local/state/ark-heavy.lock");
-  const repo = async () => { const s = await repoSlots().catch(() => undefined); return typeof s === "number" ? slots(s) : undefined; };
-  const n = fromEnv(env.LOOPKIT_HEAVY_SLOTS) ?? fromEnv(env.HEAVY_SLOTS) ?? (await repo()) ?? 2;
+  let repoMemo: Promise<number | undefined> | undefined;
+  const repo = () => repoMemo ??= repoSlots().catch(() => undefined).then(s => (typeof s === "number" ? slots(s) : undefined));
+  const fileCount = () => { try { return fromEnv(readFileSync(`${base}.slots`, "utf8").trim()); } catch { return undefined; } };
+  const count = async () => fromEnv(env.HEAVY_SLOTS) ?? fileCount() ?? fromEnv(env.LOOPKIT_HEAVY_SLOTS) ?? (await repo()) ?? 2;
+  let n = await count();
   const queue = `${base}.queue`;
   if (args[0] === "status") {
     for (let i = 1; i <= n; i++) console.log(`slot ${i}: ${holder(slotDir(base, i))}`);
@@ -106,6 +110,7 @@ export async function heavy(args: string[], env: Env, repoSlots: () => Promise<u
     writeFileSync(ticket, `${line}\n`);
     for (let said = false; !held; said = true) {
       // Free slots, after clearing any whose holder is gone.
+      n = await count();
       let free = 0;
       for (let i = 1; i <= n; i++) {
         const d = slotDir(base, i);
