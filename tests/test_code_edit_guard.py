@@ -118,6 +118,45 @@ class Guard(unittest.TestCase):
             self.refused(f"{repo}/docs/plans/p.md", cwd=repo)  # the default is replaced, not added to
             self.refused(f"{repo}/src/goals/x.py", cwd=repo)
 
+    def test_plans_dir_spelled_with_dot_or_slashes(self):
+        for spelled, ok in (("./notes/plans/", "notes/plans/p.md"), ("notes//plans", "notes/plans/p.md"),
+                            ("./", "docs/plans/p.md"), ("", "docs/plans/p.md")):  # "." and empty: the default
+            with tempfile.TemporaryDirectory() as t:
+                repo = os.path.realpath(t)
+                subprocess.run(["git", "init", "-q", "-b", "main", repo], check=True, capture_output=True, env=GITENV)
+                os.makedirs(f"{repo}/.claude")
+                with open(f"{repo}/.claude/loopkit.json", "w") as f:
+                    json.dump({"plans_dir": spelled}, f)
+                self.allowed(f"{repo}/{ok}", cwd=repo)
+                self.refused(f"{repo}/src/x.py", cwd=repo)
+
+    def git(self, cwd, *args):
+        subprocess.run(["git", "-C", cwd, "-c", "user.name=t", "-c", "user.email=t@t", *args], check=True,
+                       capture_output=True, env=GITENV)
+
+    def test_linked_worktree_git_paths(self):
+        with tempfile.TemporaryDirectory() as t:
+            main, wt = os.path.realpath(t) + "/main", os.path.realpath(t) + "/wt"
+            subprocess.run(["git", "init", "-q", "-b", "main", main], check=True, capture_output=True, env=GITENV)
+            self.git(main, "commit", "-q", "--allow-empty", "-m", "x")
+            self.git(main, "worktree", "add", "-q", wt, "-b", "side")
+            self.allowed(f"{main}/.git/loopkit/pages/p.html", cwd=wt)  # the pages folder is in the common git dir
+            self.refused(f"{wt}/.git", cwd=wt)  # the worktree's .git is a file
+            self.refused(f"{main}/.git/worktrees/wt/config", cwd=wt)
+            self.refused(f"{main}/.git/hooks/pre-commit", cwd=wt)
+            self.refused(f"{wt}/src/x.py", cwd=wt)
+
+    def test_submodule_git_dir_refused(self):
+        with tempfile.TemporaryDirectory() as t:
+            root = os.path.realpath(t)
+            sub, main = f"{root}/sub", f"{root}/main"
+            for r in (sub, main):
+                subprocess.run(["git", "init", "-q", "-b", "main", r], check=True, capture_output=True, env=GITENV)
+            self.git(sub, "commit", "-q", "--allow-empty", "-m", "x")
+            self.git(main, "-c", "protocol.file.allow=always", "submodule", "add", "-q", sub, "sub")
+            self.refused(f"{main}/.git/modules/sub/hooks/pre-commit", cwd=main)
+            self.refused(f"{main}/sub/src/x.py", cwd=main)
+
     def test_path_in_no_git_tree_allowed(self):
         self.allowed(f"{self.outside}/notes/n.md")
 

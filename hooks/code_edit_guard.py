@@ -40,7 +40,8 @@ def plans_dir(top):
     try:
         os.chdir(top)
         import config  # the kit's own loader, as level.py reaches it
-        return config.load()["plans_dir"].strip("/")
+        plans = os.path.normpath(config.load()["plans_dir"]).strip("/")  # "./notes/plans/" is notes/plans
+        return plans if plans not in ("", ".") else "docs/plans"
     except (SystemExit, OSError, ValueError, KeyError, AttributeError):  # a bad config: the default
         return "docs/plans"
 
