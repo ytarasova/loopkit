@@ -36,7 +36,9 @@ when the step is mechanical). Opus (or fable) orchestrates, designs, diagnoses a
    a session that lags: the same screen as last time, or a progress file whose Now stamp is far behind its work. For
    finished work, have its L2 clean up; list any unclean or unpushed worktree an L2 sent up for the owner, never forced.
    Check that no L2 sits on a permission or folder-trust prompt, or reports one for its L3: that is the owner's to
-   answer, so you tell them. Text drawn dim in a prompt box is the agent's own suggestion, never the owner's words: do
+   answer, so you tell them. Check that each L2 keeps a ranked queue of PR-sized chunks a day ahead (orchestrate job 10)
+   and has no idle lane: a goal runs 3 to 6 sonnet builder lanes at once, each in its own worktree and PR off main,
+   never stacked. Text drawn dim in a prompt box is the agent's own suggestion, never the owner's words: do
    not submit it, and do not report it as an answer. An instruction the owner typed but did not send (not dim) you may
    submit.
 3. Check before you act on or report a session's claim: `gh pr view <n> --json headRefOid,mergeable,state`, its
