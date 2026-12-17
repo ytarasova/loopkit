@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.14.27
 
 `bin/heavy` queue order and cleanup fixes (main's CI was red on `test_heavy.py` under Python 3.14).
 
@@ -12,7 +12,7 @@
 | Older copies' and the hand-made script's `status` print a `<pid>@<start>` line under a slot that the new kit holds (they print the whole owner file). A zombie still answers `kill -0` (it does on Linux), so a stopped heavy there may keep its slot while its ended check is an unreaped zombie, until the heavy runs again. | `bin/heavy` |
 | The reference copy used by the cross-tool tests sorts its queue the same way. | `tests/fixtures/heavy-reference.sh` |
 
-### Upgrading from 0.14.24
+### Upgrading from 0.14.25
 
 Copy `bin/heavy`. A hand-made copy of the lock script should sort its queue with `sort -t- -k1,1n -k2,2n`.
 
