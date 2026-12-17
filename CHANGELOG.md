@@ -14,6 +14,30 @@ A PR body can name its CI run as the full suite, and `pr-body.py` writes a PR bo
 ### Upgrading from 0.14.48
 
 `check-pr.yml` now needs `actions: read` in its `permissions` block to read the suite run; a repo that copied the workflow adds that line (without it a body naming its suite run fails as unreadable, never passes).
+## 0.14.50
+
+The privacy check's own speed test measures CPU time, not wall time, so it no longer fails on a busy CI runner.
+
+| Change | Where |
+| --- | --- |
+| `test_worst_case_lines_are_fast` times each worst-case line with `time.process_time()` instead of `time.time()`; the 5 second limit and message are unchanged. | `.github/privacy/test_check.py` |
+
+### Upgrading from 0.14.49
+
+Nothing to change. A repo with its own copy of the privacy check's tests may make the same change in its copy.
+
+## 0.14.49
+
+The guards know a session's level when it runs in the Orca app, where there is no tmux to ask.
+
+| Change | Where |
+| --- | --- |
+| A new source for the level, after ade's level file through tmux and before the master plan. Only when `LOOPKIT_LEVEL` is unset, tmux gave no level, and `ORCA_TERMINAL_HANDLE` or `ORCA_WORKSPACE_ID` is set: every file in the same `ade-levels` folders is read, in the same order. The file whose `ORCA_TERMINAL=` line equals `$ORCA_TERMINAL_HANDLE` says; with none, the file whose `ORCA_WORKSPACE=` line equals `$ORCA_WORKSPACE_ID`. Two or more files naming the terminal, or (with none naming it) the workspace, is no level. The session is the file's name (a name outside the session pattern is skipped); level and parent are its `LOOPKIT_LEVEL=` and `LOOPKIT_PARENT=` lines. No folder, no match, or a matched file with no valid level is no level from this source. It runs no subprocess and writes nothing. | `hooks/level.py`, `README.md` |
+| The hook tests drop `ORCA_*` from the environment they run in, so a suite run inside Orca reads no real level file. | `tests/` |
+
+### Upgrading from 0.14.48
+
+Nothing to change. A repo with its own copy of the kit has nothing to copy: the hooks ship in the plugin. A session in Orca gets a level only when the host (ade) writes its level file with an `ORCA_TERMINAL=` or `ORCA_WORKSPACE=` line; without one, behaviour is as before. The Messaging sections of the orchestrate and supervise skills still find a session's address through its tmux pane id; they are not changed here.
 
 ## 0.14.48
 
