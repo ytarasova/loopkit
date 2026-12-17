@@ -7,7 +7,7 @@ import re
 import subprocess
 import sys
 
-KIT = "0.14.45"  # this kit's version; new-goal.py writes it into each master plan, and check-goal holds the goal to it
+KIT = "0.14.56"  # this kit's version; new-goal.py writes it into each master plan, and check-goal holds the goal to it
 
 
 def session_name(s: str) -> bool:
@@ -40,7 +40,8 @@ DEFAULTS = {
     "push_state": True,  # progress.py tells the run to push its state branch after a stamp; false: commit only, state stays local
     "not_code": ["\\.md$"],  # regexes on changed paths that never stale assurance; narrow it where Markdown runs (prompts, agents)
     "risk_r2": [],  # fnmatch globs on changed paths: R0 or R1 touching one is refused, check-pr.py
-    "risk_r2_diff": [],  # regexes on every line of a changed hunk (git diff -W): R0 or R1 matching one is refused
+    # regexes on the context and changed lines of a hunk (git diff -W; not its @@ header; prefix stripped, `^` works)
+    "risk_r2_diff": [],  # R0 or R1 matching one is refused
     "clauses": {},  # {"<rule name>": "§<clause>"}: the repo's own numbers for CLAUSES, merged over them in load()
 }
 CLAUSES = {  # every constitution clause the kit cites, by stable name, at this kit's own numbering; the one place a number is written
@@ -108,6 +109,8 @@ def load() -> dict:
               and all(isinstance(tr.get(k, ""), str) for k in ("week_label", "handoff", "maintenance_track", "maintenance_parent")))
         if not ok:
             bad.append('tracker must be {"parents": {"<kind>": "<issue id>"}, "week_label": "<label>", "handoff": "<how a tracker write is made>", "maintenance_track": "<track>", "maintenance_parent": "<parent issue>"}')
+    if "merge_label" in cfg and (not isinstance(cfg["merge_label"], str) or not cfg["merge_label"].strip() or "," in cfg["merge_label"]):
+        bad.append('merge_label must be one non-empty label name without a comma, e.g. "ready-to-merge"')  # land-stack.py: land by label, not gh pr merge
     pb = cfg.get("pr_body", {})  # optional: another PR-body shape, named in check-pr.py's PR_BODY
     kinds = {"verification": str, "review": str, "own_review": str, "signal_bold": bool, "docs_line": bool, "notes_h3": bool,
              "ui_optout": bool, "quiet": list, "review_lines": dict}
