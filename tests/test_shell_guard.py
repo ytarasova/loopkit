@@ -763,7 +763,6 @@ class MasterGuard(unittest.TestCase):
         self.ok("cp /tmp/n-master.md notes/goals", cwd=other)
 
     def test_what_is_not_plainly_read_fails_closed(self):
-        M = "docs/plans/2026-01-01-x-master.md"
         for c in ("git restore ':(glob)docs/**'", "git checkout -- ':(top)docs'", "git restore ':/docs'", "git restore ':(attr:x)'",
                   "git restore ':(literal)docs'", "git restore ':(icase,exclude)*-master.md'", "git checkout . ':(glob)src/*'",
                   "git restore ':(exclude,glob)*-master.md'", "git checkout ':(glob)docs/**'", "git restore ':docs'"):
