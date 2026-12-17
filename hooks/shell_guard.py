@@ -37,8 +37,9 @@ import re  # noqa: E402
 import subprocess  # noqa: E402
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from heavy_guard import (MASK, MAX_DEPTH, QMASK, SHELL_WORD, SHELLS, base, c_string, close, extract, heredocs, last_command,  # noqa: E402
-                         nested, prep, quiet, reads_stdin, ssh_command, stream, unquoted, walk)
+from heavy_guard import (MASK, MAX_DEPTH, QMASK, SHELL_WORD, SHELLS, TOO_LONG, base, c_string, close, extract,  # noqa: E402
+                         heredocs, last_command, nested, prep, quiet, reads_stdin, ssh_command, stream, too_long,
+                         unquoted, walk)
 from level import level  # noqa: E402
 
 FORCE = "never force-push without Yana: push a new branch instead, or ask"
@@ -418,6 +419,8 @@ def scan(cmd, cwd, depth=0):
 
 def judge(cmd, cwd):
     """The refusal reason for cmd, or None. The level is read last, and only when there is something a level decides."""
+    if too_long(cmd) and level(cwd):  # at L0 to L3 (no level: read as before)
+        return TOO_LONG
     force, write, kill, opaque, (tail, switch) = scan(cmd, cwd)
     if force:
         return FORCE
