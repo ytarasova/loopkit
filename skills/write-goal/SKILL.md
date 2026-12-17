@@ -287,6 +287,13 @@ two steps, and never takes a subagent's word for a step it can rerun.
 | 11 | Land: as soon as its evidence is in (never batched, never held for the goal), a landing 1 step opens its PR to main when its sequence passes, its body the evidence file, and lands it as Granted names; a step of a set or a plan PR joins its unit's branch. Once the step's work is merged (its PR, or into its unit's branch), its worktree is removed with `ade rm` (`git worktree remove` without ade), never forced; kept are only the session's own worktree, the state branch's, and those of open PRs and live work. The owner, seeing finished sessions left open: "are you closing/removing all these completed sessions? I still see plenty of pending" | orchestrator | the PR is open (merged when Granted) and `check-pr.py <PR>` ok; a merged step's worktree is gone (`git worktree list`) |
 | 12 | Close: once the step is live, its deployed sha and its signal read over its window are written to its evidence file (`Live: <sha>`, `Signal reading: <reading>`), the progress file and the tracking page; tick the step with its file and `landed:` | orchestrator | `check-pr.py <file> --closed` and `check-goal.py <slug>` ok. A step waiting on its signal does not hold the next step |
 
+**Ready to merge.** A PR is opened, or leaves draft, only when its evidence, its review rounds and `check-pr.py <PR> --ready` are
+done on the branch head; from open to merge only CI, the merge and the release step remain, so nothing is built, reviewed or
+fixed after it opens. The target is open to merge in under 10 minutes, measured as the ready-to-merge median and p90 in the
+daily report and in the L2's sweep line. One ask per PR: a finding outside the PR's ask becomes a new PR, never folded in. An R1
+diff is at most about 200 changed lines; a larger one is split. A PR open or building for more than 2 hours stops, and the
+session tells its parent why.
+
 At a unit's end (a merge set, or a plan PR), the same shape over the unit: the
 assurance on its branch with its base merged in, a whole-branch review by a
 fresh context, the PR opened with its steps' evidence, its release notes and its user guide,

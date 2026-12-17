@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+PR discipline: one ask per PR (a finding outside it is a new PR), an R1 diff at most about 200 changed lines (a larger one is split), and a PR open or building for more than 2 hours stops with its session telling its parent why.
+
+A PR to merge in under 10 minutes: a PR opens, or leaves draft, only when its evidence, its review rounds and `check-pr.py --ready` are done on the branch head, so from open to merge only CI, the merge and the release step remain. The target is open to merge under 10 minutes, read as the ready-to-merge median and p90.
+
+| Change | Where |
+| --- | --- |
+| A "Ready to merge" rule after the sequence: open only when done on the head, only CI, the merge and the release after, under 10 minutes by the ready-to-merge median and p90 in the daily report and the L2's sweep line. | `skills/write-goal/SKILL.md` |
+| Job 5 holds each L3 to it and sends back a PR that opens early; job 7's sweep line carries the median and p90. | `skills/orchestrate/SKILL.md` |
+
+### Upgrading from 0.14.53
+
+Update the plugin and reload. Text only; the daily report gets the measure in its own change. A repo with its own copy of the kit copies the two `SKILL.md` files.
+
 ## 0.14.53
 
 The hive: sessions with a level message each other by loopkit name over Claude's own session messaging, a receiver is

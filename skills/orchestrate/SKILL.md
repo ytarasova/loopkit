@@ -104,7 +104,11 @@ done, the worktree is yours to remove (job 6).
    observability; data security; access control, with a test that a refused caller is refused; audit; the check after
    deploy. A gap is stated with its reason.
 5. Shipping: an L3 merges its own pull request when CI is green, a fresh-context review is clean, it does not conflict,
-   no finding is open at its head, and the pull request carries its evidence. This holds for every change, a
+   no finding is open at its head, and the pull request carries its evidence. A PR opens, or leaves draft, only when that
+   is all done on the branch head, so from open to merge only CI, the merge and the release step remain; hold each L3 to
+   it, and send back one that opens early. One ask per PR (a finding outside it is a new PR, never folded in); an R1 diff
+   is at most about 200 changed lines, a larger one is split; a PR open or building for more than 2 hours stops, and its
+   session tells you why. This holds for every change, a
    `CONSTITUTION.md` or `CLAUDE.md` included. A merge waits on the owner only when the evidence is insufficient: then
    the L3 does not merge, and reports which evidence is missing (`report blocker`). Before you report a merge, verify
    it with `gh pr view <n> --json state,mergeCommit`.
@@ -114,7 +118,8 @@ done, the worktree is yours to remove (job 6).
    goes to L1, never forced.
 7. Report to L1: merges (link, merge commit), blockers, finished and cleaned-up work, and every decision for the owner
    with one sentence of context, your recommendation, and what happens until they answer. Check the owner has not
-   already answered on the L3's screen first. Record your own reports the same way, in your own goal's progress file, if
+   already answered on the L3's screen first. Your sweep line carries the ready-to-merge median and p90 (open to merge,
+   target under 10 minutes). Record your own reports the same way, in your own goal's progress file, if
    you run one.
 8. At each sweep run `check-goal.py <slug>` on each goal: it also catches a stamp that lags and a build step on opus or
    fable. Nudge the L3 whose file lags.
