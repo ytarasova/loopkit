@@ -2,17 +2,19 @@
 
 Tracking: https://claude.ai/artifact/XAPzKMCpw8AADsVFppehTN (frozen, pages stay frozen)
 
-Goal ETA: 2026-12-17 13:00 EST (restated 07:31 EST; real durations today: a piece takes ~2-4h with 2-3 review rounds).
+Goal ETA: 2026-12-17 14:00 EST (restated 07:35 EST). Measured: #72 ran ~2.5x its first estimate, #78 ~2x, so pieces
+not yet started use first estimate x 2.5. At most three builders at once (kit lock 2 slots); releases go one at a time.
 
-| Open piece | State | ETA released (EST) |
-| --- | --- | --- |
-| #72 shell guard (level read, force-push, shell-write, pkill/killall) | split; kill-target rule removed | 08:30 |
-| #78 heavy lock queue order and cleanup window | round 3, TZ-proof start time | 09:00 |
-| Kill-target guard (kit/0.14-kill-guard) | own PR, own review rounds | 11:00 |
-| level.py/check-goal agreement (lenient level.py) | next piece | 10:00 |
-| P2 Linear guard, P3 code-edit and opus-dispatch guards | parallel, after #72 | 11:30 |
-| Heavy guard low follow-ups (`node tsc -v` local file; `make -j8 lint`; `dash`/`ksh -c`) | small PR, parallel | 12:00 |
-| P5 stale-page gate (check-page.py on main) | after P2/P3 | 13:00 |
+| Open piece | State | First est. | ETA released (EST) |
+| --- | --- | --- | --- |
+| #72 shell guard (level read, force-push, shell-write, pkill/killall) | split; kill-target rule removed | - | 08:30 |
+| #78 heavy lock queue order and cleanup window | round 3, TZ-proof start time (3 rounds so far) | - | 09:30 |
+| level.py/check-goal agreement (lenient level.py) | starts 08:30 | 1h, x2.5 | 11:00 |
+| P2 Linear guard (L0 exempt) | starts 08:45 | 1h, x2.5 | 11:15 |
+| P3 code-edit and opus-dispatch guards | starts 09:00 | 1h, x2.5 | 11:30 |
+| Kill-target guard (kit/0.14-kill-guard, WIP saved) | starts 09:30 | 1h, x2.5 | 12:00 |
+| Heavy guard low follow-ups (`node tsc -v` local file; `make -j8 lint`; `dash`/`ksh -c`) | starts 11:00 | 0.5h, x2.5 | 12:30 |
+| P5 stale-page gate (check-page.py on main) | starts 11:15 | 1h, x2.5 | 13:45 |
 
 ETA released means merged, tagged, release/0.14 fast-forwarded, live check from a fresh clone, signal read.
 
