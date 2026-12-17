@@ -1,0 +1,25 @@
+CHANGELOG.md
+  s_8ed3c9cd94088a::t_024b15f87da5a4 9
+README.md
+  s_8ed3c9cd94088a::t_5905c11d87741a 233-238
+hooks/level.py
+  s_8ed3c9cd94088a::t_b87b87f25935a1 16-21,99,143-144,146,150,153
+tests/test_level.py
+  s_8ed3c9cd94088a::t_900811c2450709 363,367-391,474
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "86282c320d0d8d411df999e8faacc7d75d14eb6a",
+  "prompts": {},
+  "sessions": {
+    "s_8ed3c9cd94088a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a434349741c4389fe",
+        "model": "unknown"
+      },
+      "human_author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
