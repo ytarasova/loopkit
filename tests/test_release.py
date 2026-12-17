@@ -42,7 +42,7 @@ def clone(origin, dest):
 class Env:
     """origin.git with main (tags v0.14.1..3, release/0.14) and a PR branch `feat`; `work` is the clone the script runs in."""
 
-    def __init__(self, root, unreleased=True, extra_tags=(), stray=False):
+    def __init__(self, root, unreleased=True, extra_tags=(), stray=False, go="7\n"):
         self.root = root
         self.origin = os.path.join(root, "origin.git")
         git(root, "init", "-q", "--bare", "-b", "main", self.origin)
@@ -78,6 +78,9 @@ class Env:
         git(self.seed, "push", "-q", "origin", "feat")
         git(self.seed, "checkout", "-q", "main")
         self.work = clone(self.origin, os.path.join(root, "work"))
+        self.gofile = os.path.join(self.work, ".git", "loopkit-release-go")  # the L2's go; None writes none
+        if go is not None:
+            put(self.work, ".git/loopkit-release-go", go)
         self.moved = 0
         self.feat = git(self.origin, "rev-parse", "feat")
 
@@ -186,7 +189,8 @@ class ReleaseTest(unittest.TestCase):
         if env is None:
             tmp = tempfile.TemporaryDirectory()
             self.addCleanup(tmp.cleanup)
-            env = Env(tmp.name, unreleased=kw.pop("unreleased", True), extra_tags=kw.pop("extra_tags", ()), stray=kw.pop("stray", False))
+            env = Env(tmp.name, unreleased=kw.pop("unreleased", True), extra_tags=kw.pop("extra_tags", ()), stray=kw.pop("stray", False),
+                      go=kw.pop("go", "7\n"))
         if setup:
             setup(env)
         fake = fake or Fake(env, **kw)
@@ -477,6 +481,94 @@ class ReleaseTest(unittest.TestCase):
         self.assertNotIn("released loopkit", out)
         self.assertEqual(git(env.work, "branch", "--show-current"), "main")
         self.assertEqual(git(env.work, "status", "--porcelain"), "")
+
+    # the L2's go: <git common dir>/loopkit-release-go holds the one PR number that may be released
+    def refused_without_go(self, why, **kw):
+        env, fake, _, ok = self.go(**kw)
+        self.assertFalse(ok)
+        self.assertEqual(self.err, why)
+        self.assertEqual(fake.gh("pr", "merge"), [])
+        self.assertEqual(fake.pushes(), [])
+        self.assertEqual(fake.gh("release", "create"), [])
+        self.assertEqual(env.tip("main"), git(env.origin, "rev-parse", "v0.14.3"))  # main is as it was
+        return env, fake
+
+    def test_no_go_file_refuses_before_any_merge_or_push(self):
+        _, fake = self.refused_without_go("no go for #7: ask the L2", go=None)
+        self.assertEqual(fake.watches(), [])
+
+    def test_an_empty_or_unreadable_go_refuses(self):
+        for text in ("", " \n", "seven\n"):
+            with self.subTest(text=text):
+                self.refused_without_go("no go for #7: ask the L2", go=text)
+
+        def as_dir(env):  # unreadable: the path is a folder
+            os.remove(env.gofile)
+            os.mkdir(env.gofile)
+
+        self.refused_without_go("no go for #7: ask the L2", setup=as_dir)
+
+    def test_a_go_for_another_pr_refuses_naming_both(self):
+        self.refused_without_go("no go for #7: ask the L2 (the go names #9)", go="9\n")
+        self.refused_without_go("no go for #7: ask the L2 (the go names #70)", go="70")  # not a prefix match
+
+    def test_the_go_may_be_written_with_a_hash_and_whitespace(self):
+        for text in ("#7", " 7\n", "#7\n", "7", "\t#7  \n\n"):
+            with self.subTest(text=text):
+                env, _, _, ok = self.go(go=text)
+                self.assertTrue(ok, getattr(self, "err", ""))
+
+    def test_the_go_is_removed_after_the_tag_and_the_release(self):
+        env, fake, _, ok = self.go()
+        self.assertTrue(ok, getattr(self, "err", ""))
+        self.assertEqual(len(fake.gh("release", "create")), 1)
+        self.assertFalse(os.path.lexists(env.gofile))
+
+    def test_a_run_that_stops_before_the_tag_keeps_the_go(self):
+        for kw in ({"ci": "failure"}, {"checks_rc": 1}):
+            with self.subTest(kw=kw):
+                env, fake, _, ok = self.go(**kw)
+                self.assertFalse(ok)
+                self.assertEqual(fake.gh("release", "create"), [])
+                with open(env.gofile) as f:
+                    self.assertEqual(f.read(), "7\n")
+
+    def test_resume_needs_the_go_too_and_removes_it(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        env = Env(tmp.name, go=None)
+        squash = env.squash()
+        env, fake, _, ok = self.go(env=env, state="MERGED", squash=squash)  # no go: no version commit
+        self.assertFalse(ok)
+        self.assertEqual(self.err, "no go for #7: ask the L2")
+        self.assertEqual(env.tip("main"), squash)
+        self.assertEqual(fake.pushes(), [])
+        put(env.work, ".git/loopkit-release-go", "7\n")
+        env, fake, _, ok = self.go(env=env, state="MERGED", squash=squash)
+        self.assertTrue(ok, getattr(self, "err", ""))
+        self.assertFalse(os.path.lexists(env.gofile))
+
+    def test_go_is_read_from_the_common_dir_of_a_linked_worktree(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        env = Env(tmp.name)
+        wt = os.path.join(tmp.name, "wt")
+        git(env.work, "worktree", "add", "-q", "--detach", wt, "origin/main")
+        out = io.StringIO()
+        with mock.patch.object(release, "run", Fake(env)), mock.patch.multiple(release, POLL=0, HEAD_WAIT=5), redirect_stdout(out):
+            release.release(7, wt, False)
+        self.assertFalse(os.path.lexists(env.gofile))
+
+    def test_dry_run_needs_no_go_and_says_so(self):
+        for go, line in ((None, "go: none"), ("9\n", "go: #9"), ("#7", "go: #7"), ("", "go: none")):
+            with self.subTest(go=go):
+                env, fake, out, ok = self.go(dry=True, go=go)
+                self.assertTrue(ok, getattr(self, "err", ""))
+                self.assertIn(line + "\n", out)
+                said = [l for l in out.strip().splitlines() if not l.startswith("left on")]
+                self.assertEqual(said[-1], "dry run: would release loopkit 0.14.4")
+                self.assertEqual(fake.pushes(), [])
+                self.assertEqual(os.path.lexists(env.gofile), go is not None)  # a dry run removes nothing
 
 
 if __name__ == "__main__":
