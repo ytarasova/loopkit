@@ -149,7 +149,10 @@ make pre-queue  cap=3600
 
 **Lock per repo.** With `HEAVY_LOCK` unset, `lock=<name>` on a repo's header in the default base's checks file moves that
 repo's checks to `<dir of the default base>/<name>`, with its own slots, queue, log and `.checks` (so its caps). `HEAVY_LOCK` wins; a
-name outside `[A-Za-z0-9._-]+`, or `.` or `..`, is ignored with one stderr line.
+name outside `[A-Za-z0-9._-]{1,200}`, or `.` or `..`, or starting with the default lock's name and a dot (it would collide with
+its `.2`, `.queue`, `.checks` and `.slots` files), is ignored with one stderr line. The first matching header that carries `lock=`
+decides (unlike `cap=`, which is per header), and with two `lock=` tokens the leftmost wins. The guard reads only the default checks
+file (or `HEAVY_LOCK`'s): a mapped repo's command lines must be in the default file for the guard, and in the mapped file for their caps.
 
 ```
 [repo ~/Projects/loopkit] lock=kit-heavy.lock

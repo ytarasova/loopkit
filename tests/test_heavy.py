@@ -982,7 +982,8 @@ class HeavyTest(unittest.TestCase):
         app, default, kit = self.mapped()
         link = self.dir / "link"
         link.symlink_to(app)
-        self.assertEqual(self.run_default("l", "true", cwd=link).stderr, "")
+        # PWD names the link, as a shell that cd'd through it would leave it: plain `pwd` would say the link
+        self.assertEqual(self.run_default("l", "true", cwd=link, PWD=str(link)).stderr, "")
         self.assertEqual((len(self.log_of(kit)), self.log_of(default)), (1, []))
 
     def test_unmapped_repo_uses_the_default_lock(self):
