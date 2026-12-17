@@ -191,3 +191,7 @@ loopkit work item (`levels-mod`, session kit-levels-mod, parent loopkit-orchestr
   (marketplace add, plugin install, CLI on PATH via a clone and `bun link`) and sends the verified commands. Answered
   what the mod does in repos with no blueprint: levels hooks key on the session's level, not the repo; the heavy guard
   is silent with no blueprint naming checks. Rule: no `mise install` until 02:00 UTC; passed to both builders.
+- 2026-12-17 01:20 UTC: parent OK on 0.15.7 by 06:00 UTC and the CLI by clone plus `bun link` (verify with the
+  update path). Heavy guard gains a machine list, `<HEAVY_LOCK>.checks`, read at each Bash call before the repo's
+  list, so Ark (no blueprint) is guarded; design 10 and UC-M14 updated. Who fills the machine file is the parent's call.
+  kit-agent-levels agreed the versions (0.15.5 its, 0.15.6 and 0.15.7 mine; its F6 rides in 0.15.7 if merged first).
