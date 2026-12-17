@@ -65,10 +65,6 @@ echo x > f                                                -> deny (write)
 ```
 pkill -f test_goal_kit.py          -> deny (kill your own pids only (kill <pid>); a pattern kill can stop other sessions' work)
 bash -c 'killall node'             -> deny (same reason)
-kill -9 $(pgrep x)                 -> deny (kill your own pids only: kill <pid>, kill $!, kill $pid or kill %1; a pattern or group kill can stop other sessions' work)
-kill -9 -1, kill 0, kill -- -1234  -> deny (same reason: a signal to -1 reaches every process the user owns; 0 and -N are groups)
-kill -9 -$(cat pgidfile)           -> deny (same reason: a target is read as written, a substitution cannot hide)
-kill 123, kill -TERM 123, kill %1  -> allowed
-kill "$pid", kill $!, kill -l 0    -> allowed
+kill -9 123                        -> allowed (a `kill` target is not checked yet; it is split out to its own PR)
 echo "pkill x"                     -> allowed
 ```

@@ -229,17 +229,9 @@ option (`--mir`), or a refspec starting with `+` (`+HEAD:x`, `origin +main`). Th
 
 **Pattern kills, in every session and subagent (no level needed).** Refused: `pkill` and `killall` in any form (through
 `env`, `nice`, `timeout`, `bash -c`, `heavy <who>`, a full path, a `$( )`, a heredoc fed to a shell; the reason is
-`kill your own pids only (kill <pid>); a pattern kill can stop other sessions' work`), and `kill` (also `builtin kill`,
-`command kill`) with any target that is not a plain pid. After its one signal option (`-9`, `-TERM`, `-s TERM`, `-n 9`)
-and an optional `--`, every word must be a number from 1, `$!`, `$name`, `${name}`, `%N` (`%1`, `%+`), or a double-quoted
-`"$name"`. The words are read as written, quotes and substitutions included, so nothing hides: `kill 0`, `kill 00`,
-`kill +0`, `kill -9 -1`, `kill -- -1234`, `kill -- -$pgid`, `kill -9 ' -1'`, `kill '123'`, `kill -9 $((-1))`,
-`kill $(cat pidfile)`, `kill $(pgrep -f x)` and ``kill -9 -`cat f` `` are refused, with
-`kill your own pids only: kill <pid>, kill $!, kill $pid or kill %1; a pattern or group kill can stop other sessions' work`.
-Allowed: `kill 123`, `kill -TERM 123`, `kill -0 123`, `kill $!`, `kill $pid`, `kill "$pid"`, `kill $p1 $p2`, `kill %1`,
-`kill -l` (anything: it only lists signals), a lone `kill -1234` (a signal with no target), a bare `pgrep`, and words in
-quotes (`echo "pkill x"`). Not caught: `xargs kill`, `pgrep x | xargs kill`, `sudo pkill`, `sudo kill`, and a variable
-that holds a bad target (`pids=$(pgrep x); kill $pids`, `pg=-1; kill $pg`).
+`kill your own pids only (kill <pid>); a pattern kill can stop other sessions' work`). Allowed: `kill 123`, `kill -9 123`,
+a bare `pgrep`, and the words in quotes (`echo "pkill x"`). Not caught: `kill` targets (a pattern or group kill through
+`kill` itself) are not checked yet, `xargs kill`, `pgrep x | xargs kill`, `sudo pkill`.
 
 **Shell writes, in a level session only (L0 to L3).** Refused: `sed -i` and `sed --in-place`, `perl -i`, a `>` or `>>`
 redirection into a file (`cat > f <<EOF` too), `tee` with a file, and `python -c`, `python3 -c` or `node -e` code that

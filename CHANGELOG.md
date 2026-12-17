@@ -14,13 +14,9 @@ The owner's ask: a session never force-pushes, and a level session never changes
   allowed. When both hit, the force-push reason is given. Any internal error allows the command. A command wrapped in
   `heavy <who>` or `loopkit heavy <who>` is read as the command it wraps. A heredoc fed to python or node is scanned with
   that language's write patterns; one fed to bash, sh or zsh is read as commands. The hook writes no `.pyc`.
-- Pattern and group kills, in every session and subagent: `pkill` and `killall` (through wrappers, `bash -c`, `heavy`, a
-  full path) are refused with "kill your own pids only (kill <pid>); a pattern kill can stop other sessions' work". A
-  `kill` (also `builtin kill`) is refused unless every target, after its one signal option, is a number from 1, `$!`,
-  `$name`, `${name}`, `%N` or a double-quoted `"$name"`: `kill 0`, `kill -9 -1`, `kill -- -1234`, `kill $(pgrep x)`,
-  `kill $(cat pidfile)` are refused with "kill your own pids only: kill <pid>, kill $!, kill $pid or kill %1; a pattern
-  or group kill can stop other sessions' work". `kill 123`, `kill -TERM 123`, `kill $!`, `kill %1`, `kill -l` and quoted
-  text pass.
+- Pattern kills, in every session and subagent: `pkill` and `killall` (through wrappers, `bash -c`, `heavy`, a full
+  path) are refused with "kill your own pids only (kill <pid>); a pattern kill can stop other sessions' work". `kill`
+  targets are not checked yet; `kill 123` and quoted text pass.
 - `hooks/heavy_guard.py`: the shared reader's `strip` and `walk` take `into_heavy` (default off, so the heavy guard reads
   exactly what it did); the shell guard passes it on.
 - `hooks/level.py`: the level from `LOOPKIT_LEVEL` with `LOOPKIT_SESSION` (and `LOOPKIT_PARENT`), and, only when
