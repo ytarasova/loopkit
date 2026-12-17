@@ -1,10 +1,14 @@
 # Changelog
 
-## Unreleased
+## 0.14.43
 
 | Change | Where |
 | --- | --- |
 | A `push_state` setting in `.claude/loopkit.json` (bool, default true; a non-bool is refused). After a stamp, `progress.py` now prints `then commit and push your state branch; rebuild the page locally with page.py <slug>`, or with `false` `then commit (state stays local); rebuild the page locally with page.py <slug>`; the artifact URL is no longer printed. `check-goal.py` no longer tells a run to publish or republish the tracking page: it is built locally with `page.py`. loopkit's own repo sets `push_state` to false. | `skills/write-goal/scripts/config.py`, `skills/write-goal/scripts/progress.py`, `skills/write-goal/scripts/check-goal.py`, `skills/adopt/SKILL.md`, `.claude/loopkit.json` |
+
+### Upgrading from 0.14.42
+
+Nothing to change. A repo whose state branch should stay local sets `push_state` to `false` in `.claude/loopkit.json`.
 
 ## 0.14.42
 
@@ -19,7 +23,7 @@ A `pr_body` setting: a repo whose CI gates read another PR-body shape describes 
 ### Upgrading from 0.14.41
 
 Nothing to change. A repo with its own copy of the kit whose CI reads another PR-body shape sets `pr_body` instead of editing the checks, and copies `config.py`, `check-pr.py` and `check-goal.py`.
->
+
 ## 0.14.41
 
 The owner's ask: the level guards work in the sessions already running, not only in ones ade starts from now on.
@@ -60,7 +64,7 @@ The kit's own scan speed tests measure CPU time, not wall time, so they no longe
 ### Upgrading from 0.14.39
 
 Nothing to change. A repo with its own copy of the kit's tests may make the same change in its copy.
->
+
 ## 0.14.39
 
 A `clauses` setting: the constitution clause numbers the kit cites come from settings, so a repo whose constitution numbers its rules differently can take the kit unchanged. Repos that do not set it see no change.
