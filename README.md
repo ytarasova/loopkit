@@ -586,7 +586,7 @@ started on. `--dry-run` does the checks and the version commit locally (on the P
 push, merge and `gh` write instead of running it; `--repo <path>` runs it elsewhere. Every `gh` call names its repo
 (`$GITHUB_REPOSITORY`, else origin's URL) and every git and `gh` call has a timeout. This flow pushes directly to
 `main`: a ruleset must allow the release actor (a bypass), or the script must switch to a version PR. The tests run the
-real `scriv` through `uvx` (so running them locally needs `uv` on PATH, and a network or a warm cache; CI installs it with `setup-uv`): `python3 -m unittest tests/test_release.py`.
+real `scriv` through `uvx` (so running them locally needs `uv` on PATH, and a network or a warm cache; CI installs it with `setup-uv`): `python3 -m unittest tests/test_release.py`. A fragment may quote the changelog's insert or end marker text; release.py hides it during the collect, so the whole fragment lands in the section, followed by one blank line.
 
 **A red main after a version commit.** When `checks` is red on `release: loopkit 0.14.N`, no tag is made and `## 0.14.N`
 sits untagged on `main` (later pushes then refuse with the leftover-heading message). Do not tag it. Recover with a

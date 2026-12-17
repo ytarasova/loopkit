@@ -736,6 +736,23 @@ class ReleaseTest(unittest.TestCase):
         self.assertEqual(len(re.findall(r"^## 0\.14\.9999$", log, re.M)), 1)
         self.assertIn("A change.", self.section(log, "0.14.9999"))
 
+    FRAG = ("Intro paragraph: it comes first.\n\n| Change | Where |\n| --- | --- |\n"
+            "| row one, with one `<!-- scriv-insert-here -->` marker and a `<!-- scriv-end-here -->` one | `a.py` |\n"
+            "| row two | `b.py` |\n\n### Upgrading from <prev>\n\nUpgrade text.\n")
+
+    def test_a_collected_section_keeps_the_whole_fragment_and_a_blank_line_before_the_next_heading(self):  # UC1
+        env = self.scratch(unreleased=False)
+        env.commit_main("log (#10)", {"CHANGELOG.md": "# Changelog\n\n<!-- scriv-insert-here -->\n## 0.14.3\n\nOld.\n"})  # as the real file: no blank line
+        env.add_pr("whole", self.FRAG)
+        env.squash("one (#11)", "whole")
+        sha, fake, ok = self.pm(env)
+        self.assertTrue(ok, getattr(self, "err", ""))
+        want = self.FRAG.replace("<prev>", "0.14.3")
+        sec = self.section(env.show("CHANGELOG.md"))
+        self.assertEqual(sec, "\n" + want + "\n")  # every line verbatim, in order, one blank line before `## 0.14.3`
+        (create,) = fake.gh("release", "create")
+        self.assertIn(want.strip(), create[create.index("--notes") + 1])
+
     def test_version_no_push_commits_locally_and_push_pushes_it(self):
         env = self.scratch()
         env.squash("feat (#11)")

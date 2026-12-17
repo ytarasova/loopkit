@@ -58,6 +58,7 @@ TIMEOUT = 300  # seconds any git or gh call gets unless the caller gives its own
 SCRIPTS = "skills/write-goal/scripts"
 MERGEABLE_TRIES = 6  # polls while GitHub still says UNKNOWN
 FRAGMENTS = "changelog.d"
+HIDE = "\u2063"  # invisible separator: keeps scriv's own marker text in a fragment from cutting the section
 EXCLUDE_NEWER = "2026-12-17T00:00:00Z"  # uv ignores any package published after this, so scriv's dependencies cannot move either
 SCRIV = ["uvx", "--exclude-newer", EXCLUDE_NEWER, "scriv==1.8.2"]  # pinned: a release never changes under us
 UNRELEASED = r"^## Unreleased[ \t]*$"
@@ -158,13 +159,21 @@ def set_version(repo, n):
         text = text[:span[0]] + text[span[1]:]
         with open(path, "w") as f:
             f.write(text)
+    for p in glob.glob(os.path.join(repo, FRAGMENTS, "*.md")):  # scriv cuts a fragment at its own marker text: hide it while collecting
+        with open(p) as f:
+            frag = f.read()
+        with open(p, "w") as f:
+            f.write(re.sub(r"scriv-(insert|end)-here", rf"scriv-{HIDE}\1-here", frag))
     ok(repo, *SCRIV, "collect", "--version", v, "--no-add", "--no-edit")  # scriv would read add/edit from git config
     with open(path) as f:
         text = f.read()
     sec = re.search(rf"^## {re.escape(v)}[ \t]*$(.*?)(?=^## |\Z)", text, re.M | re.S)
     if not sec:
         raise Refuse(f"CHANGELOG.md has no `## {v}` section after collecting the fragments")
-    body = re.sub(r"^(### Upgrading from )(?:<prev>|Unreleased)[ \t]*$", rf"\g<1>{prev}", sec.group(1), flags=re.M)
+    body = sec.group(1).replace(HIDE, "")
+    if text[sec.end(1):]:
+        body = body.rstrip("\n") + "\n\n"  # scriv leaves no blank line before the next heading when the file had none
+    body = re.sub(r"^(### Upgrading from )(?:<prev>|Unreleased)[ \t]*$", rf"\g<1>{prev}", body, flags=re.M)
     with open(path, "w") as f:
         f.write(text[:sec.start(1)] + body + text[sec.end(1):])
     for py in sorted(glob.glob(os.path.join(repo, f"{SCRIPTS}/*.py"))):
