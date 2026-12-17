@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+| Change | Where |
+| --- | --- |
+| A `push_state` setting in `.claude/loopkit.json` (bool, default true; a non-bool is refused). After a stamp, `progress.py` now prints `then commit and push your state branch; rebuild the page locally with page.py <slug>`, or with `false` `then commit (state stays local); rebuild the page locally with page.py <slug>`; the artifact URL is no longer printed. `check-goal.py` no longer tells a run to publish or republish the tracking page: it is built locally with `page.py`. loopkit's own repo sets `push_state` to false. | `skills/write-goal/scripts/config.py`, `skills/write-goal/scripts/progress.py`, `skills/write-goal/scripts/check-goal.py`, `skills/adopt/SKILL.md`, `.claude/loopkit.json` |
+
 ## 0.14.37
 
 A `test_commands` setting: a repo whose test commands the kit does not know (`make test-db`, `make scenarios`) lists them, and `check-pr.py` then treats them as test runs, the same as `pytest`. Repos that do not set it see no change.
