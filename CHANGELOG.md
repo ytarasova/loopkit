@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.14.40
 
 The owner's ask: the level guards work in the sessions already running, not only in ones ade starts from now on.
 
@@ -23,6 +23,11 @@ The owner's ask: the level guards work in the sessions already running, not only
   A repo with no page file, or no `check-page.py`, is allowed (a test).
 - `hooks/shell_guard.py`: `cmd 2>/dev/null|head` (a device redirect glued to a pipe, `;`, `&` or `)`) was read as a
   write to the file `/dev/null|head`; the target now ends at the first of `;&|)`.
+
+### Upgrading from 0.14.39
+
+Run `claude plugin marketplace update loopkit && claude plugin update loopkit@loopkit`, then `/reload-plugins`. Nothing to
+configure. After the reload, running L2 and L3 sessions get all five guards: code-edit, page gate, Linear, dispatch and shell.
 
 ## 0.14.39
 
