@@ -30,7 +30,7 @@ loopkit work item (`levels-mod`, session kit-levels-mod, parent loopkit-orchestr
 
 - PR #53 (step 2) review, Model: opus, 15m.
 - Step 3 guards, branch kit/levels-hooks, worktree loopkit.worktrees/kit/levels-hooks, Model: sonnet, 1h.
-- Step 7 `loopkit heavy` CLI, branch kit/levels-heavy, worktree loopkit.worktrees/kit/levels-heavy, Model: sonnet, 1h.
+- PR #54 (step 7 CLI, branch kit/levels-heavy) review, Model: opus, 15m.
 
 ## Next
 
@@ -126,3 +126,6 @@ loopkit work item (`levels-mod`, session kit-levels-mod, parent loopkit-orchestr
 - 2026-12-17 00:09 UTC: kit-agent-levels' plan-3 parts add the status line counts to draw.ts (pages out of date,
   decisions waiting, worktrees to clean up). Step 5 moved to it so draw.ts has one editor; parent told. Told it to put
   its Bash page hook on `classic.PreToolUse`, not `tool.call`.
+- 2026-12-17 00:10 UTC: step 7 CLI built (72fa88c, sonnet): heavy tests 8 pass (two hold, third waits; dead pid taken
+  over; SIGTERM releases, 143; exit 7 passes; status; slot count; bad name), typecheck clean, validate passed; check one
+  known 5 s timeout (passes alone). PR #54 opened (CLI part; the guard is a second PR after step 3); review dispatched.
