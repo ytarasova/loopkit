@@ -654,16 +654,28 @@ class HeavyTest(unittest.TestCase):
         self.assertEqual(r.returncode, 124)
         self.assertEqual(self.procs_with("sleep 4321"), [])  # no process of the check's group outlives the freed slot
 
-    def test_a_check_orphaned_by_a_killed_heavy_is_still_stopped_at_its_cap_and_the_slot_freed(self):
+    def test_a_sigkilled_heavy_leaves_its_check_uncapped_and_its_timer_signals_nothing(self):  # the documented limit: never kill heavy with -9
         self.addCleanup(self.kill_leftovers, "sleep 4322")
         h = self.start("gone", "sh", "-c", "exec sleep 4322 >/dev/null 2>&1", HEAVY_SLOTS="1", HEAVY_MAX_HOLD="2", HEAVY_KILL_GRACE="1")
         self.until(lambda: self.settled(h))
+        pid = self.check_pid()
         h.send_signal(signal.SIGKILL)
         h.wait(timeout=CEILING)
-        self.assertEqual(len(self.procs_with("sleep 4322")), 1)  # the check outlives its heavy for now
-        self.until(lambda: self.procs_with("sleep 4322") == [], 15)  # the timer still ends it, past the cap and the grace
-        self.until(lambda: not self.held().exists(), 5)  # and frees the slot
-        self.assertFalse([s for s in self.dir.iterdir() if ".cap." in s.name])  # no marker: nobody is left to read it
+        time.sleep(4)  # past the cap and the grace
+        self.assertEqual(self.procs_with("sleep 4322"), [pid])  # nothing signalled the check, so it runs on
+        self.assertFalse([s for s in self.dir.iterdir() if ".cap." in s.name])  # and no marker was written
+        os.kill(pid, signal.SIGKILL)  # ended by its own pid
+
+    def test_a_heavy_whose_start_time_differs_is_never_signalled_for(self):  # the pid-reuse case: the timer's recorded start time is faked
+        h = self.start("reuse", "sleep", "4328", HEAVY_SLOTS="1", HEAVY_MAX_HOLD="2", HEAVY_KILL_GRACE="1", HEAVY_TEST_HS="Mon Jan  1 00:00:00 2001")
+        self.addCleanup(self.kill_leftovers, "sleep 4328")
+        self.until(lambda: self.settled(h))
+        pid = self.check_pid()
+        time.sleep(4)  # past the cap and the grace
+        self.assertEqual(self.procs_with("sleep 4328"), [pid])  # the timer saw another start time and left the check alone
+        os.kill(pid, signal.SIGKILL)
+        self.assertEqual(h.wait(timeout=CEILING), 137)  # the check's own death, not a cap exit
+        self.assertNotIn("stopped after", h.stderr.read())
 
     def test_a_cap_kill_is_logged_only_with_exit_124(self):
         self.addCleanup(self.kill_leftovers, "sleep 4324")
