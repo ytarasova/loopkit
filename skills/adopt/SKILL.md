@@ -135,7 +135,7 @@ absolute paths before running anything from the target repo.
    own: a project `/ship` shadows the built-in. Delete one the repo has, after
    moving anything only it knew into that bullet.
 7. **Prove it.** Run `<base>/../write-goal/scripts/test_goal_kit.py`. Then scaffold
-   a goal with `new-goal.py --slug adopt-smoke --title "Adopt smoke"`,
+   a goal with `new-goal.py --slug adopt-smoke --title "Adopt smoke" --parent <your session>`,
    confirm it writes three files with no `{{PROJECT:` and the knobs filled
    in, run `check-goal.py adopt-smoke` (it must fail only on unfilled placeholders
    and the unfilled `Done means:` line), and delete the three files it wrote.

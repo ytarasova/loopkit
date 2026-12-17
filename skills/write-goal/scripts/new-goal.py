@@ -1,6 +1,8 @@
 """Scaffold a goal's three files from the templates.
 
-    python3 new-goal.py --slug S --title T [--date D] [--ends-at pr|production]
+    python3 new-goal.py --slug S --title T [--date D] [--ends-at pr|production] [--level L0|L1|L2|L3] [--parent SESSION]
+
+--level defaults to L3; --parent is required unless --level L0 (which reports to the owner and refuses one).
 
 Writes <plans_dir>/<date>-<slug>-goal.md, -master.md and -progress.md, refusing to overwrite any file
 that exists. Settings come from .claude/loopkit.json; templates from .claude/loopkit/ when the repo
@@ -28,7 +30,16 @@ def main() -> None:
     p.add_argument("--ends-at", choices=("pr", "production"),
                    help="where this goal ends, from the intent's Grants (default: the repo's ends_at)")
     p.add_argument("--orchestrator", help='the model the intent recommended, e.g. "Fable 5.2" (default: the repo\'s orchestrator)')
+    p.add_argument("--level", choices=("L0", "L1", "L2", "L3"), default="L3",
+                   help="this session's level (default L3); L1 reports to the owner, its parent L0, L3 to its L2 or, with no L2, to the L1")
+    p.add_argument("--parent", help="the session this one reports to (required unless --level L0, refused with it)")
     a = p.parse_args()
+    if a.level == "L0" and a.parent:
+        sys.exit("--parent is refused with --level L0: an L0 reports to the owner")
+    if a.level != "L0" and not a.parent:
+        sys.exit(f"--parent <session> is required for --level {a.level}: L1 reports to the owner, its parent L0, L3 to its L2 (or to the L1 in a repo with no L2)")
+    if a.parent and not config.session_name(a.parent):
+        sys.exit(f"--parent {a.parent!r}: one session name, letters, digits, '.', '_' and '-', not ending in '.', not 'none'")
     if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", a.slug):
         sys.exit(f"slug {a.slug!r}: lowercase letters, digits and hyphens only")
     try:
@@ -52,6 +63,8 @@ def main() -> None:
         "{{ASSURANCE}}": ", ".join(cfg["assurance"]),
         "{{ENDS_AT}}": a.ends_at or cfg["ends_at"],
         "{{KIT}}": config.KIT,
+        "{{LEVEL}}": a.level,
+        "{{PARENT}}": a.parent or "none (L0 reports to the owner)",
     }
     targets = {f"{plans}/{a.date}-{a.slug}-{k}.md": k for k in ("goal", "master", "progress")}
     clash = [t for t in targets if os.path.exists(t)]

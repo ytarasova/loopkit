@@ -1,8 +1,8 @@
 # Changelog
 
-## 0.14.10
+## 0.14.11
 
-The heavy guard: a second hook in the plugin, beside the duplicate-skill guard (PreToolUse `Bash`). It refuses a command that starts with a line of the machine's heavy-check list (`<HEAVY_LOCK>.checks`) in that repo or its worktrees unless it runs under `heavy <who> ...`, and, in every repo, a full-history `gitleaks detect` / `gitleaks git` (no `--log-opts`, `--staged`, `--pre-commit`, `--no-git`). It treats every session and subagent alike and never reads `LOOPKIT_LEVEL`. No check or kit-version change.
+The heavy guard: a second hook in the plugin, beside the duplicate-skill guard (PreToolUse `Bash`). It refuses a command that starts with a line of the machine's heavy-check list (`<HEAVY_LOCK>.checks`) in that repo or its worktrees unless it runs under `heavy <who> ...`, and, in every repo, a full-history `gitleaks detect` / `gitleaks git` (no `--log-opts`, `--staged`, `--pre-commit`, `--no-git`). It treats every session and subagent alike and never reads `LOOPKIT_LEVEL`. No goal check changes: goals on any Kit print what they printed under 0.14.7.
 
 | Change | Where |
 | --- | --- |
@@ -10,9 +10,26 @@ The heavy guard: a second hook in the plugin, beside the duplicate-skill guard (
 | 45 tests, run by CI's `kit-tests`. | `tests/test_heavy_guard.py`, `.github/workflows/ci.yml` |
 | "Hooks" section: the heavy guard as a subsection. | `README.md` |
 
-### Upgrading from 0.14.9
+### Upgrading from 0.14.10
 
 Update the loopkit plugin on each machine (`/plugin update loopkit@loopkit`, then restart the session): the hook loads with it. The guard is then on for every session in a repo that the checks list names, and its gitleaks rule is on everywhere, with or without a list. Without a `.checks` file only the gitleaks rule applies. To get past a refusal, run the command as `heavy <who> <command>`.
+
+## 0.14.10
+
+A master plan names its level and parent. A goal finishes on its own kit's rules, so the check below holds goals whose master
+plan says `Kit: 0.14.10` or later (the gate is `LEVELS` in `check-pr.py`); an earlier goal prints exactly what it printed before.
+
+| Change | Where |
+| --- | --- |
+| The master plan's header carries `Level: L3. Parent: <session>.` on its own line. L0 and L1 report to the owner (an L1's parent stays L0); L3 to its L2, or to the L1 in a repo with no L2; only L0 has no parent (`Parent: none (L0 reports to the owner)`). | `master.md`, SKILL.md |
+| `new-goal.py --level L0\|L1\|L2\|L3` (default L3) and `--parent <session>`: required unless L0, refused with L0. | `new-goal.py` |
+| `check-goal.py` fails a master plan with no level, an L1 to L3 with no parent (or `none`), a parent that is not one session name, and an L0 that names a parent. | `check-goal.py` |
+| gitleaks scans the branch only (`--log-opts origin/main..HEAD`, or the PR diff), never full history; in a repo with a heavy lock, only under heavy: a bare full-history `gitleaks detect` ran at 1340% CPU and pushed the machine's load to 89. | SKILL.md (Security), `subagents.md` |
+| Upgrade: `new-goal.py` now needs `--parent <session>` for every goal below L0 (`--level L0` takes none), because a new goal's master plan names its parent. | `new-goal.py`, `adopt/SKILL.md` |
+
+### Upgrading from 0.14.9
+
+Copy `check-goal.py`, `check-pr.py`, `config.py`, `new-goal.py`, `templates/master.md`, `write-goal/SKILL.md`, `write-goal/subagents.md`, the `orchestrate` and `supervise` skills and the README. `new-goal.py` now needs `--parent <session>` for every goal below L0. A goal moves onto the level checks by saying `Kit: 0.14.10`.
 
 ## 0.14.9
 
@@ -40,7 +57,7 @@ Repo skills win: a hook in the plugin (until now skills only). In a repo that ha
 ### Upgrading
 
 Update the loopkit plugin on each machine (`/plugin update loopkit@loopkit`, then restart the session): the hook loads with it, on by default. A repo that copied a loopkit skill into its own `.claude/skills/` now gets its copy; to keep running `loopkit:<name>` there, set the plugin option `repoSkillsWin` to false, or start the session with `LOOPKIT_REPO_SKILLS_WIN=0`.
-## 0.14.7
+>## 0.14.7
 
 The agent levels on the 0.14 kit, as skills. No check changes: goals on any Kit print what they printed under 0.14.6.
 
