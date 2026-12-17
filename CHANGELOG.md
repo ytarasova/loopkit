@@ -10,6 +10,28 @@ A release script: the version is picked at merge time, so parallel PRs stop renu
 | Tests build a scratch repo with a bare origin and fake `gh` through the script's one runner function; CI runs them. | `tests/test_release.py`, `.github/workflows/ci.yml` |
 | A "Releasing" section tells PRs to write `## Unreleased` and mark new gate constants. | `README.md` |
 
+## 0.14.38
+
+The owner's ask: a build step never runs on opus or fable.
+
+- `hooks/dispatch_guard.py`, a PreToolUse hook on `Agent|Task` (Python 3.10+, stdlib only, reusing `hooks/level.py`). In an
+  L2 or L3 session whose own model is opus or fable (read from the transcript tail, `<synthetic>` skipped), an Agent call
+  that names no model is refused: `name the model: model: "sonnet" for a build, "opus" for review, design or diagnosis`.
+  Any `tool_input.model` is a deliberate choice and passes; so does a type whose agent definition pins a model other than
+  `inherit` (repo `.claude/agents`, then `~/.claude/agents`, then the newest plugin cache version; found by file name,
+  not by the frontmatter `name:`), so does `CLAUDE_CODE_SUBAGENT_MODEL` set to something other than `inherit`, opus or
+  fable for a type with no pin (forced for any non-fork call by `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1` with sonnet or
+  haiku), and the types `Explore`, `Plan`, `claude-code-guide`, `web-fetch` and `statusline-setup`, allowed by design
+  (read-only helpers; Plan and Explore may run on opus). A subagent's call is judged on its own transcript when it exists.
+  Every fork there is refused (a fork runs on the session's model; prompts are never read). L0, L1, no level, or any
+  error allows the call.
+
+### Upgrading from 0.14.37
+
+Run `claude plugin marketplace update loopkit && claude plugin update loopkit@loopkit`, then `/reload-plugins`;
+`hooks/hooks.json` gains a PreToolUse hook on `Agent|Task`. Nothing to configure. An L2 or L3 session on opus or fable
+must now name a model on every Agent call (or use a type whose definition pins one).
+
 ## 0.14.37
 
 A `test_commands` setting: a repo whose test commands the kit does not know (`make test-db`, `make scenarios`) lists them, and `check-pr.py` then treats them as test runs, the same as `pytest`. Repos that do not set it see no change.
