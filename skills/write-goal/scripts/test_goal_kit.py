@@ -667,22 +667,29 @@ def runs_test() -> None:
 
 
 def opus_build_test() -> None:
-    """C8: a plan step on opus or fable names design, review, diagnosis or orchestration; builds run on sonnet or haiku."""
+    """C8, main's rule (src/core/plan.ts): a step on opus or fable is a build step unless its title starts with design, review,
+    diagnose or orchestrate and carries no second, build verb; the cases are main's test/core/plan.test.ts."""
     with tempfile.TemporaryDirectory() as tmp:
         repo, texts, check, tick = goal_fixture(tmp)
         m, said = texts["master"], "no design, review, diagnosis or orchestration"
-        step = lambda model: check(master=m.replace("Model: sonnet, a specified function.", model))
-        assert said not in step("Model: sonnet, a specified function.") and said not in step("Model: haiku, a rename.")
-        for built in ("Model: opus, a change across modules.", "Model: opus.", "Model: fable, open choices across modules.", "Model: Opus, hard."):
-            assert said in step(built), built
-        for designed in ("Model: opus, the design before its build.", "Model: opus, a review of the whole branch.",
-                         "Model: opus, diagnosis of the failed gate.", "Model: fable, orchestration of the lead.", "Model: opus, DESIGN."):
-            assert said not in step(designed), designed
-        wrapped = m.replace("Model: sonnet, a specified function.", "Model: opus,\n   a cross-module change.")
-        assert said in check(master=wrapped), "a reason may wrap"
-        assert said not in check(master=m.replace("Model: sonnet, a specified function.", "Model: opus, a cross-module change. Review follows."))  # the whole line is read
+        whole = lambda text, master=m: check(master=master.replace("filled Proves UC1. Model: sonnet, a specified function.", text))
+        for fine in ("Build it. Model: sonnet.", "Rename. Model: haiku.", "Design the data model. Model: opus.", "Fresh-context review of the diff. Model: opus.",
+                     "Diagnose the failed gate. Model: fable.", "Built earlier. Built on: opus (before the rule).",
+                     "Fresh-context review of the branch. Model: opus.", "Design the hook API. Model: opus.", "Whole-tree review. Model: fable.",
+                     "Diagnosis of the red gate. Model: opus.", "Review of the diff. Model: opus.", "Diagnose the failing build. Model: opus.",
+                     "Design the build pipeline. Model: opus.", "Review the fix. Model: opus.", "Design the port for pages. Model: opus.",
+                     "Orchestrate the lead. Model: opus.", "Security review of the login. Model: opus.", "UX review. Model: fable.",
+                     "Final review. Model: opus."):
+            assert said not in whole(fine), fine
+        for built in ("Core: the parser. Model: opus.", "Adapter and CLI,\n   wired in. Model: opus.", "Docs. Model: fable.",
+                      "Implement the review module per the design doc. Model: opus.", "Build it. Model: **opus**.", "Build it. Model: `opus`.",
+                      "Build it. Model: claude-opus-5-5.", "Build it. Model: claude-fable-5-2.", "Build it. Model: Opus 5.5.",
+                      "Review fixes: build the adapter. Model: opus.", "Design and implement the hook. Model: opus.",
+                      "Review and port the check. Model: opus.", "Design and build the adapter. Model: opus.", "Review, then fix the findings. Model: opus.",
+                      "Design; implement it. Model: opus.", "Design; build the adapter. Model: opus.", "Review, then port the check. Model: opus."):
+            assert said in whole(built), built
         old = re.sub(r"Kit: [\d.]+\.", "Kit: 0.14.4.", m, count=1)
-        assert said not in check(master=old.replace("Model: sonnet, a specified function.", "Model: opus, a change across modules.")), "before 0.14.5"
+        assert said not in whole("Build it. Model: opus.", old), "before 0.14.5"
         assert said not in check(), check()
 
 
@@ -739,6 +746,16 @@ def file_edit_test() -> None:
         for name in ("goal-pr.md", "goal-production.md", "brief.md"):  # the templates carry it
             with open(f"{TEMPLATES}/{name}") as f:
                 assert "Read, Edit and Write" in f.read(), name
+
+
+def template_rules_test() -> None:
+    """Both goal templates keep their three rules: a late people-or-data choice is a ruling under Waiting on, a ticked step is
+    never redone, and the state branch is never main or a plan branch."""
+    for name in ("goal-pr.md", "goal-production.md"):
+        with open(f"{TEMPLATES}/{name}") as f:
+            text = f.read()
+        for rule in ("as a ruling under Waiting on (§VIII.4)", "never redo a ticked step", "in its own worktree, never main or a plan branch"):
+            assert rule in text, (name, rule)
 
 
 def goal_size_test() -> None:
@@ -839,29 +856,23 @@ def test_run_anchor_test() -> None:
 
 
 def opus_whole_line_test() -> None:
-    """C8: the whole step line is read for design, review, diagnosis or orchestration, not up to the first period."""
+    """C8: the step's title decides, not a design word later in its line: a step on opus or fable that does not start with
+    design, review, diagnose or orchestrate is a build, and so is one that names a second, build verb."""
     with tempfile.TemporaryDirectory() as tmp:
         repo, texts, check, tick = goal_fixture(tmp)
         m, said = texts["master"], "no design, review, diagnosis or orchestration"
-        step = lambda model: check(master=m.replace("Model: sonnet, a specified function.", model))
-        for designed in ("Model: opus 5.5, design of the queue.", "Write the design doc. Model: opus, the concurrency is subtle.",
-                         "Model: opus. Review of the whole branch."):
-            assert said not in step(designed), designed
-        assert said in step("Implement the parser. Model: opus.")
-        assert said in step("Implement the parser. Model: opus, a cross-module change. Lands: main.")
-        # a step that starts with an implementation verb is a build, whatever it says about review or design after
         whole = lambda text: check(master=m.replace("filled Proves UC1. Model: sonnet, a specified function.", text))
-        for built in ("Fix the reviewer's findings in the parser. Proves UC1. Model: opus.", "Implement the review page. Proves UC1. Model: opus, design is done.",
-                      "Build the queue. Proves UC1. Model: fable, orchestration of it.", "Port the parser. Proves UC1. Model: opus, a diagnosis.",
-                      "Add a review step. Proves UC1. Model: opus.", "Write the code for the design. Proves UC1. Model: opus."):
+        for built in ("Write the parser. Model: opus.", "Write the parser. Model: opus, design is settled. Lands: main.",
+                      "Write the migration (design in 1.1). Model: opus. Lands: main.", "Fix the reviewer's findings in the parser. Model: opus. Lands: main.",
+                      "Write the design doc. Model: opus.", "Review fixes and merge. Model: opus.", "Design and implement the queue. Model: opus."):
             assert said in whole(built), built
-        for fine in ("Design the queue. Proves UC1. Model: opus 5.5, hard.", "Review the branch. Proves UC1. Model: opus.",
-                     "Diagnose the failing gate. Proves UC1. Model: opus.", "Write the design doc. Proves UC1. Model: opus, subtle.",
-                     "Fix the reviewer's findings in the parser. Proves UC1. Model: sonnet.",
-                     "Review the branch, then add notes. Proves UC1. Model: opus.", "Diagnose why the build step fails. Proves UC1. Model: opus."):
+        for fine in ("Design the queue. Model: opus 5.5, the concurrency is subtle.", "Review the parser. Model: opus.",
+                     "Fresh-context review of step 2. Model: opus.", "Diagnose the failed gate. Model: fable.", "Implement the parser. Model: sonnet."):
             assert said not in whole(fine), fine
-        assert said not in whole("Write a doc. Proves UC1. Model: opus, orchestration of the lead. Lands: main.")
-        assert said in whole("Write a doc. Proves UC1. Model: opus. Lands: set x: review of the whole set."), "the Lands reason is no design"
+        assert said not in whole("Review the branch, then add notes. Model: opus."), "add is not a build verb of the rule"
+        for titled in ("Review the parser. Then fix it. Model: opus.", "Review the parser: then fix it. Model: opus."):
+            assert said not in whole(titled), titled  # the title ends at the first colon or period, as on main
+        assert said in whole("Write a doc. Model: opus. Lands: set x: review of the whole set."), "the Lands reason is no design"
 
 
 def issue_github_test() -> None:
@@ -1598,7 +1609,8 @@ def main() -> None:
     assurance_carry_test()
     land_stack_test()
     for t in (ladder_goal_test, ladder_lands_test, ladder_landed_test, closed_test, runs_test, opus_build_test, issue_test, file_edit_test,
-              goal_size_test, goal_warn_test, runner_plumbing_test, closed_markdown_test, test_run_anchor_test, opus_whole_line_test, issue_github_test):
+              goal_size_test, goal_warn_test, runner_plumbing_test, closed_markdown_test, test_run_anchor_test, opus_whole_line_test, issue_github_test,
+              template_rules_test):
         t()
     print("goal kit ok")
 

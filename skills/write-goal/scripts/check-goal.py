@@ -66,6 +66,12 @@ import config
 check_pr = importlib.import_module("check-pr")  # the file keeps its CLI name
 
 EM_DASH = "\u2014"
+# C8, loopkit main's rule (src/core/plan.ts): a step on opus or fable is a build step unless its title starts with a
+# design word and names no second, build verb.
+STEP_PREFIX = re.compile(r"^(?:(?:fresh-context|whole-\w+|final|ux|security)\s+)*", re.I)
+NOT_BUILD = re.compile(r"^(?:design|review|diagnose|diagnosis|orchestrate)\b", re.I)
+BUILDS = re.compile(r"^\w+\s+(?:fixes|and|then)\b|(?:[,;]|\band\b|\bthen\b)\s*(?:then\s+)?(?:fix(?!es)|build|implement|port)\w*\b", re.I)
+BIG_MODEL = re.compile(r"\bModel:\s*(?:[a-z]+-)?(opus|fable)\b", re.I)
 CORE_RULES = {
     "CONSTITUTION.md": "read CONSTITUTION.md and CLAUDE.md",
     "did not write": "each review stage runs in a context that did not write the change",
@@ -254,10 +260,10 @@ def check(goal: str, master: str, prog: str, cfg: dict, evidence: str = "") -> t
                         lands[(n.group(1), m)] = RUNGS[land.group(1)[:3]], land.group(1)
                         if land.group(1) != "main" and not land.group(2):
                             fails.append(f'"{head}" step {m} landing has no reason: a set or a plan PR says why a PR to main cannot hold it')
-                    big = re.search(r"\bModel:\s*(opus|fable)\b", line, re.I)
-                    text = line.split("Lands:")[0]  # the step and its model, not its landing reason
-                    builds = re.match(r"\s*(?:fix|implement|build|write the code|port|add)\b", text, re.I)  # a build whatever it says after
-                    if big and (builds or not re.search(r"\b(?:design|review|diagnos|orchestrat)\w*\b", text, re.I)):
+                    plain = line.replace("**", "").replace("`", "")
+                    big = BIG_MODEL.search(plain)
+                    title = STEP_PREFIX.sub("", re.split(r"[:.]", plain, 1)[0].strip(), count=1)  # the step's title, its first words
+                    if big and (not NOT_BUILD.match(title) or BUILDS.search(title)):
                         fails.append(f'"{head}" step {m} is on {big.group(1).lower()} and names no design, review, diagnosis or orchestration: '
                                      "a step that writes code runs on sonnet, or haiku for mechanical work")
         if ladder and "tracker" in cfg and not re.search(r"^Issue: (?:[A-Z][A-Z0-9]{1,9}-|#)\d+\b[: \t]+\S", master, re.M):

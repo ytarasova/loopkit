@@ -176,8 +176,9 @@ orchestration, the design written before a build, the diagnosis of a failed
 gate, and reviews. The orchestrator session writes no code itself, review fixes
 included. A build step that fails twice goes back to its design (written on
 opus), then is rebuilt on sonnet, never up to opus; `check-goal.py` fails a plan
-step on opus or fable that names none of design, review, diagnosis or
-orchestration. Tell the owner the orchestrator choice and its reason before the
+step on opus or fable unless its title (its words before the first colon or
+period) starts with design, review, diagnose or orchestrate and names no second
+build verb ("Design and implement ..." fails). Tell the owner the orchestrator choice and its reason before the
 goal is handed over.
 
 **The sequence.** Every task runs these steps in this order. A step starts
@@ -333,6 +334,9 @@ link, at the widths people use, and fails:
   controls, where actions sit);
 - a missing or unclear empty, loading, error or success state;
 - an outcome the person cannot see, or copy that does not say what happened;
+- a product notice longer than two short sentences: the risk first, in plain
+  words, then the one action; no internal terms; detail goes behind a "Why?"
+  link or into the docs (the owner: "extremely verbos and unreadable");
 - a screen judged in one state only: walk every state the change reaches;
 - whatever the repo's lessons add.
 
@@ -574,6 +578,8 @@ The repo's template (`.claude/loopkit/goal.md`) already holds the rules;
 filling it is mostly naming the spec, the authority and the gates. Keep each
 rule even when you reword it; the checker fails a goal that loses one. Keep
 the goal under 3,800 characters so a revision has room (/goal refuses over 4,000).
+Write each grant in the owner's words with its command, as a merge grant:
+"`gh pr merge --squash --admin` once its pre-merge checks pass, RFCs included".
 
 Two template sentences matter most. The run overrides
 `superpowers:subagent-driven-development`'s one-implementer rule, so the goal
