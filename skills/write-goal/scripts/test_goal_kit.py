@@ -846,6 +846,57 @@ def reports_test() -> None:
         assert ahead(last) == check(master=kit(last), progress=before), (ahead(last), check(master=kit(last), progress=before))
 
 
+def close_test() -> None:
+    """Levels 3: from the close kit, a ticked step names its merge, and each merge has a live and a signal report line."""
+    cpr = importlib.import_module("check-pr")
+    gated = ".".join(map(str, cpr.CLOSE))
+    with tempfile.TemporaryDirectory() as tmp:
+        repo, texts, check, tick = goal_fixture(tmp)
+        tick("main")  # writes the step's evidence file
+        kit = lambda v: re.sub(r"Kit: [\d.]+\.", f"Kit: {v}.", texts["master"], count=1)
+        stamp = "- 2026-01-01 09:00 UTC: "
+
+        def run_with(merge: str, reports: str = "", v: str = gated, extra: str = "") -> str:
+            """Step 1 ticked with `merge` on its line, `reports` under ## Reports, the master on Kit v."""
+            line = f"- [X] Plan 1 step 1: filled, landed: main{', ' + merge if merge else ''} (docs/plans/2026-01-01-t-evidence/1.1.md)"
+            prog = texts["progress"].replace("- [ ] Plan 1 step 1: filled", line + extra)
+            if reports:
+                prog = prog.replace("\n## Rulings", "\n" + reports + "\n\n## Rulings", 1)
+            return check(master=kit(v), progress=prog)
+
+        both = f"{stamp}live merged: #12: v1 at 3f2a9c1\n{stamp}signal merged: #12: Success: 0 5xx over 1 h"
+        assert run_with("merged: #12", both).strip().endswith("ok"), run_with("merged: #12", both)
+        assert run_with("merged: none: landed in the set merged later").strip().endswith("ok")
+        none = f"{stamp}live merged: #12 none: docs only\n{stamp}signal merged: #12 none: no signal"
+        assert run_with("merged: #12", none).strip().endswith("ok"), run_with("merged: #12", none)
+        at = "Plan 1 step 1"
+        assert f'{at} names no merge: add "merged: #<n>" (or "merged: none: <reason>") to its line.' in run_with("", both)
+        for empty in ("merged: none:", "merged: none: "):
+            out = run_with(empty)
+            assert f'{at} has "merged: none" with no reason: say why nothing merged.' in out, out
+        want_live = f'{at} (merge #12) has no live report: run progress.py report live 12 "<where it runs>", or report live 12 --none "<why it is never live>".'
+        want_sig = f'{at} (merge #12) has no signal report: run progress.py report signal 12 "<the reading>", or report signal 12 --none "<why it has no signal>".'
+        live_only, sig_only = both.split("\n")[0], both.split("\n")[1]
+        out = run_with("merged: #12", sig_only)
+        assert want_live in out and want_sig not in out, out
+        out = run_with("merged: #12", live_only)
+        assert want_sig in out and want_live not in out, out
+        out = run_with("merged: #12")
+        assert want_live in out and want_sig in out, out
+        out = run_with("merged: #12", f"{stamp}live merged: #13: other\n{stamp}signal merged: #13: other")  # another merge's lines do not count
+        assert want_live in out and want_sig in out, out
+        # a report line with an empty none reason fails like progress.py's --none refusal
+        for empty in ("none:", "none: "):
+            out = run_with("merged: #12", f"{stamp}live merged: #12 {empty}\n{stamp}signal merged: #12: ok")
+            assert 'live merged: #12 has "none" with no reason: say why.' in out, out
+        # an unticked step is untouched
+        assert "names no merge" not in check(master=kit(gated)), check(master=kit(gated))
+        # an earlier kit prints exactly what it printed before: the same with or without the merge and report lines
+        last = "0.14.15"
+        assert run_with("", v=last) == run_with("merged: #12", both, v=last) == run_with("merged: #12", v=last)
+        assert "merge" not in run_with("", v=last).replace("merged", "") and run_with("", v=last).strip().endswith("ok"), run_with("", v=last)
+
+
 def person_words_test() -> None:
     """The kit's skills never name its people; a commit author that is no person (a spike's `fixture`, a bot) is not one."""
     assert person_words("Jane Doe\nfixture\ndependabot[bot]\nA. Smith\n") == {"Jane", "Doe", "Smith"}, person_words("Jane Doe\nfixture\ndependabot[bot]\nA. Smith\n")
@@ -1986,7 +2037,7 @@ def main() -> None:
     land_stack_test()
     for t in (copy_without_plugin_test, ladder_goal_test,ladder_lands_test, ladder_landed_test, closed_test, runs_test, opus_build_test, issue_test, file_edit_test,
               goal_size_test, goal_warn_test, runner_plumbing_test, closed_markdown_test, test_run_anchor_test, opus_whole_line_test, issue_github_test,
-              template_rules_test, parse_and_warning_test, estimates_test, plan_total_test, shipping_test, gate_test, levels_test, new_goal_levels_test, reports_test, person_words_test):
+              template_rules_test, parse_and_warning_test, estimates_test, plan_total_test, shipping_test, gate_test, levels_test, new_goal_levels_test, reports_test, close_test, person_words_test):
         t()
     print("goal kit ok")
 
