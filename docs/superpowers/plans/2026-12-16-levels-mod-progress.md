@@ -204,3 +204,6 @@ loopkit work item (`levels-mod`, session kit-levels-mod, parent loopkit-orchestr
   word-by-word match; today's splitter misses quoted assignments (Ark's real pre-queue line) and `bash -c`, so the
   guard PR gets a small shell-word reader with a test per form; the machine file is scoped by `[repo <path>]`
   sections so loopkit's and ade's light checks stay bare (blocker raised by the parent, agreed).
+- 2026-12-17 01:33 UTC: chief-of-agents' rules: the L0 is the tracker hand-off itself (guards.ts lets it through, tests
+  kept); the L1's parent is the L0; an L3's parent may be the L1 (bd has no L2). Mod code assumes nothing about
+  parents; PR #49's skills did (level table): fix and rebase dispatched (sonnet), re-review before its merge.
