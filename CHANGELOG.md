@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.14.47
+
+Two fixes to `check-pr.py`'s risk levels: `risk_r2_diff` never matches git's hunk headers, and a change to `.claude/loopkit.json` always counts as R2.
+
+| Change | Where |
+| --- | --- |
+| `risk_r2_diff` matches changed and context lines only, never `@@` hunk headers: with `git diff -W` a header names the function before the changed one, which graded a harmless change R2. The one-character `+`/`-`/space prefix is still stripped, so `^def x` anchors work. | `skills/write-goal/scripts/check-pr.py` |
+| A change to `.claude/loopkit.json` (case-insensitive; a rename away counts) is R2 whatever `risk_r2` says; R0 or R1 is refused. R1 with no `risk_r2` or `risk_r2_diff` list reads only the changed file names for it and skips the check when they cannot be read. | `skills/write-goal/scripts/check-pr.py` |
+| README and the write-goal skill: run `check-pr.py` in CI on the base's checkout, so the settings and the checker come from the base. | `README.md`, `skills/write-goal/SKILL.md`, `skills/write-goal/scripts/config.py` |
+
+### Upgrading from 0.14.46
+
+Nothing to change. A PR that edits `.claude/loopkit.json` now claims R2. A repo whose CI runs `check-pr.py` from the PR's own checkout should switch to the base's checkout, as this repo's `check-pr.yml` does.
+
 ## 0.14.43
 
 | Change | Where |
