@@ -2,7 +2,8 @@ import type { Here, Loopkit } from "../index";
 import { stateOf } from "../now";
 import { eventsOf, pageCheck, pageCounts, pageNameOf, pageOf, type Own, type Page } from "../page";
 import type { Ports } from "../ports";
-import { NAME } from "../records";
+import { NAME, parentOf, type LkRecord } from "../records";
+import { raw } from "../said";
 import { PAGES, SEND } from "../words";
 
 /** The work items of the store that `session` works, each with its state. */
@@ -40,25 +41,43 @@ export async function freshPage(ports: Ports, session: string, here?: boolean) {
   return { fresh, kept, own };
 }
 
-/** Why `session`'s page is not whole or not current (page.ts pageCheck); none with no pages folder wired. */
-export async function checkPage(ports: Ports, session: string): Promise<string[]> {
+/** Why `session`'s page is not whole or not current (page.ts pageCheck); none with no pages folder wired. `folder`: the pages as already read. */
+export async function checkPage(ports: Ports, session: string, read?: Page[]): Promise<string[]> {
   if (!ports.pages) return [];
-  const folder = await ports.pages.read(), kept = folder.find(p => p.session === session);
+  const folder = read ?? await ports.pages.read(), kept = folder.find(p => p.session === session);
   const { own } = await ownOf(ports, session);
   const worked = await isHere(ports, session) ? await ports.pages.worked() : undefined;
   return pageCheck(session, kept, folder, eventsOf(session, own, folder, worked), ports.now(), ports.pages.lagMs);
 }
 
-/** Refuses a session that is not the terminal session this process runs in, when the host names it; none known allows it. */
-export async function requireHost(ports: Ports, session: string): Promise<void> {
+/**
+ * The page failures that stop a work item's step from closing, or its finish from being sent (`finish`: its parent's page
+ * too). Pages apply only to an item with a parent, in a repo that has pages (the folder holds at least one); a root item
+ * and a repo without pages close and finish normally.
+ */
+export async function gateFailures(ports: Ports, item: string, records: LkRecord[], finish = false): Promise<string[]> {
+  const parent = parentOf(records);
+  if (!ports.pages || parent === undefined) return [];
+  const folder = await ports.pages.read();
+  if (!folder.length) return [];
+  return [...await checkPage(ports, pageNameOf(item, records).session, folder), ...finish ? await checkPage(ports, raw(parent), folder) : []];
+}
+
+/**
+ * Refuses a session that is not the terminal session this process runs in, when the host names it; none known allows it.
+ * `own`: the caller names its own session (item new, decide session), so a mismatch is a mistake and the fix is named
+ * (`decide`: loopkit decide session <terminal>; `new`: --session <terminal>). Else the fix is named only when the
+ * refused session is the focused work item's.
+ */
+export async function requireHost(ports: Ports, session: string, own?: "decide" | "new"): Promise<void> {
   const host = await ports.host?.();
   if (host === undefined || host === session) return;
-  let focused: string | undefined;
-  try {
+  let fix = own;
+  if (!fix) try {
     const item = (await ports.store.focus()).item;
-    if (item !== undefined) focused = pageNameOf(item, (await ports.store.read(item)).records).session;
+    if (item !== undefined && pageNameOf(item, (await ports.store.read(item)).records).session === session) fix = "decide";
   } catch { /* no focused item read: no fix is suggested */ }
-  throw new Error(PAGES.notHost(session, host, focused === session));
+  throw new Error(PAGES.notHost(session, host, fix));
 }
 
 /** Builds and keeps `session`'s page; `published`, the link its copy was just published at. */
@@ -82,7 +101,7 @@ export async function focusedSession(h: Here): Promise<string> {
   return pageNameOf(item, (await h.ports.store.read(item)).records).session;
 }
 
-export function pagesOps(h: Here): Pick<Loopkit, "page" | "pageCheck" | "pageCounts"> {
+export function pagesOps(h: Here): Pick<Loopkit, "page" | "pageCheck" | "pageCounts" | "pageGate"> {
   const { ports } = h;
   const sessionFor = async (session?: string) => {
     const s = session ?? ports.session ?? await focusedSession(h);
@@ -106,8 +125,12 @@ export function pagesOps(h: Here): Pick<Loopkit, "page" | "pageCheck" | "pageCou
       if (!folder.some(p => p.session === session)) return undefined;   // no page of its own: nothing to count
       const near = [session, ...folder.filter(p => p.parent === session && p.session !== session).map(p => p.session)];
       const failing: string[] = [];
-      for (const s of near) if ((await checkPage(ports, s)).length) failing.push(s);
+      for (const s of near) if ((await checkPage(ports, s, folder)).length) failing.push(s);
       return pageCounts(session, folder, failing);
+    },
+    async pageGate(finish) {
+      const item = await h.item();
+      return gateFailures(ports, item, (await ports.store.read(item)).records, finish);
     },
   };
 }

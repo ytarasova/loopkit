@@ -18,6 +18,7 @@ export type PageReport = {
     answers?: string;
     change?: string;
     acked?: boolean;
+    none?: boolean;
 };
 /** One merge of a work item, by the change it names: the finish (link, where it landed), its go-live and its signal reading. */
 export type PageMerge = {
@@ -96,8 +97,11 @@ export type PageCounts = {
  * reports on this page whose text hands the worktree to this session, with no ack.
  */
 export declare function pageCounts(session: string, folder: Page[], failing: string[]): PageCounts;
-/** Why a step may not close: each change with a delivered finish and no delivered go-live or signal reading, with what it lacks. */
-export declare function chainOpen(records: LkRecord[]): string[];
+/**
+ * Why the step `iteration` may not close: each change with a delivered finish since the step was opened and no delivered
+ * go-live or signal reading (or a `none`, which says why there is none), with what it lacks. An earlier step's finish never blocks it.
+ */
+export declare function chainOpen(records: LkRecord[], iteration: string): string[];
 /** The page name and parent of a work item's records: its session (else its id) and its parent. */
 export declare const pageNameOf: (item: string, records: LkRecord[]) => {
     session: string;

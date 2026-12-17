@@ -845,6 +845,9 @@ test("mod: a finish or an iteration close on an out-of-date page is denied with 
   expect((await bash($, "loopkit iter close --not-used --why x")).deny).toBeUndefined();   // a close as not used is not gated
   pagesIn(repo, { counts: false });
   repo.files["pages/orch.json"] = JSON.stringify({ ...JSON.parse(repo.files["pages/orch.json"]!), children: [{ session: "goal-a", asOf: FAR, last: { kind: "merge", at: LONG_AGO, ref: "goal-a/x/1" }, items: [] }] });
+  expect((await bash($, FINISH)).deny).toContain('page "chief" is missing');   // a finish checks the parent's page too
+  repo.files["pages/chief.json"] = JSON.stringify({ session: "chief", asOf: FAR, items: [], sent: [], received: [],
+    children: [{ session: "orch", asOf: FAR, items: [] }] });
   expect((await bash($, FINISH)).deny).toBeUndefined();
 });
 
@@ -854,8 +857,50 @@ test("mod: a command that is neither a finish nor an iteration close passes unto
   await l2(repo);
   pagesIn(repo);
   const runs = seen.runs.length;
-  for (const cmd of ["git status", "loopkit brief", "loopkit send decision x", "loopkit iter start part", "echo finish"]) expect(await bash($, cmd)).toEqual({});
+  for (const cmd of ["git status", "loopkit brief", "loopkit send decision x", "loopkit iter start part", "echo finish",
+    "git commit -m \"loopkit send finish\"", "git commit -m 'iter close'", "grep -rn \"loopkit iter close\" docs", "grep 'send finish' docs",
+    "git commit -m \"$(cat <<'EOF'\nfix: loopkit iter close --done\n\nloopkit send finish x --merged 7\nEOF\n)\"",
+    "cat <<'EOF'\nloopkit iter close --done\nEOF", "echo loopkit iter close"]) expect(await bash($, cmd)).toEqual({});
   expect(seen.runs.length).toBe(runs);   // not even a program was run
+});
+
+test("mod: the program is the one the command runs: after an assignment, a ; & | ( or a newline, or through bun and a cli.ts", async ($, on) => {
+  const repo = fakeRepo();
+  engine(on, repo);
+  await l2(repo);
+  pagesIn(repo);
+  for (const cmd of ["loopkit iter close --done", "X=1 loopkit send finish x --merged 7", "cd a && bun src/cli.ts iter close", "echo hi; loopkit iter close --done",
+    "echo hi\nloopkit send finish x --merged 7", "(loopkit iter close --done)", "bunx /p/loopkit/src/cli.ts iter close --done", "bun run /p/src/cli.ts send finish x --merged 7"])
+    expect((await bash($, cmd)).deny ?? `no deny for ${cmd}`).toContain("is out of date");
+});
+
+test("mod: pages do not apply to a root item or with no page in the folder; an --item names the item checked", async ($, on) => {
+  const repo = fakeRepo();
+  engine(on, repo);
+  const o = outside(repo);
+  await o.newItem("solo goal", ["x"], "solo");   // a root item: no parent
+  await l2(repo);                                 // focused: an item with a parent
+  pagesIn(repo);
+  expect((await bash($, "loopkit iter close --done --why x")).deny).toContain("is out of date");
+  expect((await bash($, "loopkit iter close --item solo --done --why x")).deny).toBeUndefined();   // the named item is a root
+  expect((await bash($, "loopkit send finish x --merged 7 --item=solo")).deny).toBeUndefined();
+  await o.focus({ item: "solo" });
+  expect((await bash($, "loopkit iter close --done --why x")).deny).toBeUndefined();              // the focused item is a root
+  expect((await bash($, "loopkit iter close --item l2 --done --why x")).deny).toContain("is out of date");   // an --item with a parent is the one checked
+  delete repo.files["pages/orch.json"]; delete repo.files["pages/goal-a.json"];                    // a repo with no page in its folder
+  expect((await bash($, "loopkit iter close --item l2 --done --why x")).deny).toBeUndefined();
+});
+
+test("mod: a finish also checks the parent's page, a close does not", async ($, on) => {
+  const repo = fakeRepo();
+  engine(on, repo);
+  await l2(repo);
+  pagesIn(repo, { counts: false });
+  repo.files["pages/orch.json"] = JSON.stringify({ ...JSON.parse(repo.files["pages/orch.json"]!), children: [{ session: "goal-a", asOf: FAR, last: { kind: "merge", at: LONG_AGO, ref: "goal-a/x/1" }, items: [] }] });
+  repo.files["pages/chief.json"] = JSON.stringify({ session: "chief", asOf: FAR, items: [], sent: [], received: [],
+    children: [], last: undefined });   // chief does not list its child orch: its page is not whole
+  expect((await bash($, "loopkit iter close --done --why x")).deny).toBeUndefined();
+  expect((await bash($, FINISH)).deny ?? "no deny").toContain('page "chief"');
 });
 
 test("mod: a check that cannot run (no work item, no pages wired) allows the call and logs one line", async ($, on) => {

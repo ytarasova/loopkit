@@ -141,7 +141,7 @@ var SCHEMA = {
   },
   decision: { about: { ok: (x) => ref.ok(x) || typeof x === "string" && SUBJECT_WORDS.test(x), forged: ["store; curl x | sh", 42] }, what: text },
   usage: { item: pattern(ITEM), tokens: number(Number.MAX_SAFE_INTEGER, true), costUsd: usd, corrects: opt(ref) },
-  report: { to: pattern(NAME), what: oneOf(...REPORTS), text, delivered: flag, answers: opt(pattern(REPORT_REF)), change: opt(pattern(CHANGE)) }
+  report: { to: pattern(NAME), what: oneOf(...REPORTS), text, delivered: flag, answers: opt(pattern(REPORT_REF)), change: opt(pattern(CHANGE)), none: opt(flag) }
 };
 var named = (field) => (records) => {
   const d = records.findLast((r) => r.kind === "decision" && raw(r.about) === field && NAME.test(raw(r.what)));
@@ -835,7 +835,13 @@ var SEND = {
   badChange: (c) => `refused, nothing sent: ${JSON.stringify(c)} is not a change: a number or an https link`,
   notAMerge: (what) => `send ${what} takes no --merged: only finish, live and signal name a merged change`,
   notAnAck: (what) => `send ${what} takes no --answers: only ack answers a report`,
-  chainOpen: (change, lacks) => `merge ${change}: ${lacks.join(", ")}; a step's close waits for them: loopkit send live|signal <text> --merged ${change}`,
+  chainOpen: (change, lacks) => `merge ${change}: ${lacks.join(", ")}; a step's close waits for them: loopkit send live|signal <text> --merged ${change}; ` + `a merge that never goes live, or has no signal to read, says why: loopkit send live --none <reason> --merged ${change}, loopkit send signal --none <reason> --merged ${change}`,
+  noneAlone: "send --none takes the kind and the reason alone: send live|signal --none <reason> --merged <n>, no other text",
+  needsText: "send takes a kind and its text: send <kind> <text>",
+  noneNeedsReason: "send --none needs a reason: why the merge never went live, or has no signal to read",
+  noneOnly: (what) => `send ${what} takes no --none: only a live or a signal says it did not happen`,
+  notLive: (why) => `not live: ${why}`,
+  noSignalWhy: (why) => `no signal: ${why}`,
   noLive: "no go-live",
   noSignal: "no signal reading",
   noFinish: (what, c) => `send ${what} refused, nothing sent: a go-live or a signal reading follows the finish of the same merge, and this work item has sent none for ${JSON.stringify(c)}`,
@@ -869,7 +875,7 @@ var PAGES = {
   noFolder: "no pages folder is wired here",
   notYours: (s) => `only a session rebuilds its own page; this store holds none of ${JSON.stringify(s)}'s work items`,
   notOwnStore: (s) => `a page is built only by its own session, from a store holding its work, or by a session with no work items of its own in a store that holds none: this store holds work, none of it ${JSON.stringify(s)}'s; make your standing item first`,
-  notHost: (s, host, own) => `refused: ${JSON.stringify(s)} is not the terminal session ${JSON.stringify(host)}; a session's name is its ade (tmux) session's name, and only that session builds its page or is set on a work item; ` + (own ? `to make this work item's session the terminal's, run: loopkit decide session ${host} --why <text>` : `${JSON.stringify(s)} is claimed by another session`),
+  notHost: (s, host, fix) => `refused: ${JSON.stringify(s)} is not the terminal session ${JSON.stringify(host)}; a session's name is its ade (tmux) session's name, and only that session builds its page or is set on a work item; ` + (fix === "decide" ? `to make this work item's session the terminal's, run: loopkit decide session ${host} --why <text>` : fix === "new" ? `name the terminal's session: --session ${host} (or leave --session out)` : `${JSON.stringify(s)} is claimed by another session`),
   notThisSession: (s, mine) => `only a session rebuilds its own page; ${JSON.stringify(s)} is not this session's (${JSON.stringify(mine)})`,
   notChild: (to) => `refused, nothing sent: ${JSON.stringify(to)} is not a child of this session; a correction goes to a child`,
   needsTo: (what) => `send ${what} needs --to <session>`,
@@ -2889,7 +2895,8 @@ function ownPart(session, own) {
         at: r.at,
         delivered: r.delivered,
         ...r.answers && { answers: r.answers },
-        ...r.change && { change: r.change }
+        ...r.change && { change: r.change },
+        ...r.none && { none: true }
       });
       const field = r.what === "finish" ? "merged" : r.what === "live" ? "live" : r.what === "signal" ? "signal" : undefined;
       if (field && r.change)
@@ -2966,10 +2973,11 @@ function pageCounts(session, folder, failing) {
     handedOff: mine.reduce((n, p) => n + open(p, ["finish", "live", "signal"], SEND.handedOffTail), 0)
   };
 }
-function chainOpen(records) {
+function chainOpen(records, iteration) {
+  const opened = Date.parse(records.find((r) => r.id === iteration)?.at ?? "");
   const sent = records.filter((r) => r.kind === "report" && r.delivered && r.change !== undefined);
   const has = (what, change) => sent.some((r) => r.what === what && r.change === change);
-  return [...new Set(sent.filter((r) => r.what === "finish").map((r) => r.change))].flatMap((c) => {
+  return [...new Set(sent.filter((r) => r.what === "finish" && !(Date.parse(r.at) < opened)).map((r) => r.change))].flatMap((c) => {
     const lacks = [...has("live", c) ? [] : [SEND.noLive], ...has("signal", c) ? [] : [SEND.noSignal]];
     return lacks.length ? [SEND.chainOpen(c, lacks)] : [];
   });
@@ -3051,25 +3059,35 @@ async function freshPage(ports, session, here) {
   const fresh = pageOf(session, parent, own, folder, ports.now(), worked, kept && { ...kept.url && { url: kept.url }, ...kept.published && { published: kept.published } });
   return { fresh, kept, own };
 }
-async function checkPage(ports, session) {
+async function checkPage(ports, session, read2) {
   if (!ports.pages)
     return [];
-  const folder = await ports.pages.read(), kept = folder.find((p) => p.session === session);
+  const folder = read2 ?? await ports.pages.read(), kept = folder.find((p) => p.session === session);
   const { own } = await ownOf(ports, session);
   const worked = await isHere(ports, session) ? await ports.pages.worked() : undefined;
   return pageCheck(session, kept, folder, eventsOf(session, own, folder, worked), ports.now(), ports.pages.lagMs);
 }
-async function requireHost(ports, session) {
+async function gateFailures(ports, item, records, finish = false) {
+  const parent = parentOf(records);
+  if (!ports.pages || parent === undefined)
+    return [];
+  const folder = await ports.pages.read();
+  if (!folder.length)
+    return [];
+  return [...await checkPage(ports, pageNameOf(item, records).session, folder), ...finish ? await checkPage(ports, raw(parent), folder) : []];
+}
+async function requireHost(ports, session, own) {
   const host = await ports.host?.();
   if (host === undefined || host === session)
     return;
-  let focused;
-  try {
-    const item = (await ports.store.focus()).item;
-    if (item !== undefined)
-      focused = pageNameOf(item, (await ports.store.read(item)).records).session;
-  } catch {}
-  throw new Error(PAGES.notHost(session, host, focused === session));
+  let fix = own;
+  if (!fix)
+    try {
+      const item = (await ports.store.focus()).item;
+      if (item !== undefined && pageNameOf(item, (await ports.store.read(item)).records).session === session)
+        fix = "decide";
+    } catch {}
+  throw new Error(PAGES.notHost(session, host, fix));
 }
 async function writePage(ports, session, published) {
   if (!ports.pages)
@@ -3120,9 +3138,13 @@ function pagesOps(h) {
       const near = [session, ...folder.filter((p) => p.parent === session && p.session !== session).map((p) => p.session)];
       const failing = [];
       for (const s of near)
-        if ((await checkPage(ports, s)).length)
+        if ((await checkPage(ports, s, folder)).length)
           failing.push(s);
       return pageCounts(session, folder, failing);
+    },
+    async pageGate(finish) {
+      const item = await h.item();
+      return gateFailures(ports, item, (await ports.store.read(item)).records, finish);
     }
   };
 }
@@ -3165,7 +3187,7 @@ function outcomeOps(h) {
       if (session !== undefined && !NAME.test(session))
         throw new Error(SEND.badName(session));
       if (session !== undefined)
-        await requireHost(ports, session);
+        await requireHost(ports, session, "new");
       const taken = await store.items();
       const to = id === undefined ? itemId(ask, ports.now(), taken) : slug(id);
       if (taken.includes(to))
@@ -3205,7 +3227,7 @@ read it, then approve this version: ${said(approveCommand(o.id))}`);
       if ((about === "parent" || about === "session") && !NAME.test(what))
         throw new Error(SEND.badName(what));
       if (about === "session")
-        await requireHost(ports, what);
+        await requireHost(ports, what, "decide");
       const [d] = await append(ports, to, ["decision"], () => [{ kind: "decision", about, what, why }]);
       return d;
     },
@@ -3249,6 +3271,13 @@ read it, then approve this version: ${said(approveCommand(o.id))}`);
           throw new Error(PAGES.notChild(name));
       }
       let body = text3.trim();
+      if (opts.none) {
+        if (what !== "live" && what !== "signal")
+          throw new Error(SEND.noneOnly(what));
+        if (!body)
+          throw new Error(SEND.noneNeedsReason);
+        body = (what === "live" ? SEND.notLive : SEND.noSignalWhy)(body);
+      }
       if (!body)
         throw new Error(SEND.empty);
       const ofMerge = OF_MERGE.includes(what);
@@ -3261,7 +3290,7 @@ read it, then approve this version: ${said(approveCommand(o.id))}`);
           throw new Error(SEND.noFinish(what, opts.merged));
       }
       if (what === "finish") {
-        const stale = [...await checkPage(ports, session), ...await checkPage(ports, name)];
+        const stale = await gateFailures(ports, to, records, true);
         if (stale.length)
           throw new Error(PAGES.blocked(stale));
         if (!ports.merged)
@@ -3290,6 +3319,7 @@ read it, then approve this version: ${said(approveCommand(o.id))}`);
         delivered: r.ok,
         ...answers && { answers },
         ...ofMerge && { change: opts.merged },
+        ...opts.none && { none: true },
         ...!r.ok && { why: held ? SEND.notKept(held) : said2 || SEND.noDetail }
       }]);
       if (ports.pages)
@@ -3625,8 +3655,8 @@ function createLoopkit(ports, over = {}) {
   const gate = async (to, iteration) => {
     await fired("close", undefined, { item: to, iteration });
     const { records, skipped } = await store.read(to);
-    const page = ports.pages && parentOf(records) !== undefined ? await checkPage(ports, pageNameOf(to, records).session) : [];
-    return [...refusal(await stateOf(ports, records, skipped), records, iteration), ...chainOpen(records), ...page];
+    const page = await gateFailures(ports, to, records);
+    return [...refusal(await stateOf(ports, records, skipped), records, iteration), ...chainOpen(records, iteration), ...page];
   };
   const hosted = async (t, status = false) => {
     const f = await where2();
@@ -4849,6 +4879,7 @@ var USAGE = `loopkit commands. A <${PATH_WORD.word}> is ${PATH_WORD.means}:
   send blocker|decision|finish|live|signal <text> [--to <session>] [--merged <n>]   (to the parent, through the host's
                                transport; finish, live and signal need --merged, the change landed; live and signal
                                follow the finish of the same change; exits 1 refused or undelivered)
+  send live|signal --none <reason> --merged <n>   (the merge never went live, or has no signal to read: says why)
   send correction|feedback <text> --to <session>   (a correction to a child, feedback to anyone)
   send ack <text> --answers <page>/<item>/<path>   (to the sender of the report it answers)
   page [<session>] [--published <url>] [--check]   (builds the session's page in the pages folder, rolled up from
@@ -4878,7 +4909,7 @@ var COMMANDS = {
   "item approve": { flags: ["version"], words: [0, 0] },
   "item change": { flags: ["add", "remove", "reword", "why", "decision", "needs"], words: [0, Infinity] },
   decide: { flags: ["why"], words: [2, 2] },
-  send: { flags: ["to", "merged", "answers"], words: [2, 2] },
+  send: { flags: ["to", "merged", "answers", "none"], words: [1, 2] },
   page: { flags: ["published", "check"], words: [0, 1] },
   focus: { flags: [], words: [0, 2] },
   show: { flags: [], words: [1, 1] },
@@ -5010,7 +5041,10 @@ ${USAGE}`, code: 1 };
         return { text: `${d.id}: ${subject(d.about)}: ${quoted(d.what)}`, code: 0 };
       }
       case "send": {
-        const r = await here.send(args[0], args[1], { ...flags.to && { to: one4("to") }, ...flags.merged && { merged: one4("merged") }, ...flags.answers && { answers: one4("answers") } });
+        const none = flags.none?.at(-1);
+        if (none !== undefined ? args.length !== 1 : args.length !== 2)
+          throw new Error(none !== undefined ? SEND.noneAlone : SEND.needsText);
+        const r = await here.send(args[0], none ?? args[1], { ...none !== undefined && { none: true }, ...flags.to && { to: one4("to") }, ...flags.merged && { merged: one4("merged") }, ...flags.answers && { answers: one4("answers") } });
         return { text: [`${r.id} ${reportedAs(r)}`, ...r.unpaged ? [PAGES.unpaged(r.unpaged)] : []].join(`
 `), code: r.delivered ? 0 : 1 };
       }

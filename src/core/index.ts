@@ -13,9 +13,8 @@ import { outcomeOps } from "./modules/outcome";
 import { answering } from "./modules/person-review";
 import { stateOf } from "./now";
 import type { Change } from "./outcome";
-import { chainOpen, pageNameOf, type Page, type PageCounts } from "./page";
-import { checkPage, pagesOps } from "./modules/pages";
-import { parentOf } from "./records";
+import { chainOpen, type Page, type PageCounts } from "./page";
+import { gateFailures, pagesOps } from "./modules/pages";
 import type { Focus, Ports } from "./ports";
 import type { Close, Decision, Evidence, Iteration, Judgement, LkRecord, Outcome, Report } from "./records";
 import { fire } from "./runner";
@@ -35,13 +34,16 @@ export type Loopkit = {
   // A report to the parent (blocker, decision, finish, live, signal), through the host's transport, recorded delivered or not. `to`,
   // when given, must be the parent; a finish, live and signal need `merged`, the change the code host calls merged.
   // A correction goes to a child, feedback to anyone (`to`), an ack to the sender of the report it `answers`.
-  send(what: string, text: string, opts?: { to?: string; merged?: string; answers?: string }): Promise<Report & { unpaged?: string }>;
+  send(what: string, text: string, opts?: { to?: string; merged?: string; answers?: string; none?: boolean }): Promise<Report & { unpaged?: string }>;
+  // none (a live or a signal only): the text is the reason the merge never went live, or has no signal to read; it counts for the step's close.
   // A session's page (default: the focused work item's session), built and kept in the pages folder, then checked;
   // `published`: the link its copy was just published at.
   page(opts?: { session?: string; published?: string }): Promise<{ page: Page; failures: string[] }>;
   pageCheck(session?: string): Promise<string[]>;   // why the page is not whole or not current; none when it is
   // The status line's page counts for this session and its children (page.ts pageCounts); none with no pages folder wired, or none page of its own yet.
   pageCounts(): Promise<PageCounts | undefined>;
+  // The page failures that would refuse a step's close (or, with `finish`, a finish) on the focused work item: none for a root item or with no pages.
+  pageGate(finish: boolean): Promise<string[]>;
   focus(f?: Focus): Promise<Focus>;                                    // reads, or sets when f is given
   at(f: Focus): Loopkit;                                                  // acts on the focus with f laid over it, without moving the focus
   // parents default to the focused iteration, else the root; an alternative takes the parents of the one it replaces. Takes the focus.
@@ -113,8 +115,8 @@ export function createLoopkit(ports: Ports, over: Focus = {}): Loopkit {
   const gate = async (to: string, iteration: string) => {
     await fired("close", undefined, { item: to, iteration });
     const { records, skipped } = await store.read(to);
-    const page = ports.pages && parentOf(records) !== undefined ? await checkPage(ports, pageNameOf(to, records).session) : [];
-    return [...refusal(await stateOf(ports, records, skipped), records, iteration), ...chainOpen(records), ...page];
+    const page = await gateFailures(ports, to, records);
+    return [...refusal(await stateOf(ports, records, skipped), records, iteration), ...chainOpen(records, iteration), ...page];
   };
   // A host's trigger on the focus, shown in paths, and the status after it when asked (it is derived: not on every
   // tool call); undefined with no work item focused.

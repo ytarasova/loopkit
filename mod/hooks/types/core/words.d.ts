@@ -385,6 +385,12 @@ export declare const SEND: {
     readonly notAMerge: (what: string) => string;
     readonly notAnAck: (what: string) => string;
     readonly chainOpen: (change: string, lacks: string[]) => string;
+    readonly noneAlone: "send --none takes the kind and the reason alone: send live|signal --none <reason> --merged <n>, no other text";
+    readonly needsText: "send takes a kind and its text: send <kind> <text>";
+    readonly noneNeedsReason: "send --none needs a reason: why the merge never went live, or has no signal to read";
+    readonly noneOnly: (what: string) => string;
+    readonly notLive: (why: string) => string;
+    readonly noSignalWhy: (why: string) => string;
     readonly noLive: "no go-live";
     readonly noSignal: "no signal reading";
     readonly noFinish: (what: string, c: string) => string;
@@ -424,7 +430,7 @@ export declare const PAGES: {
     readonly noFolder: "no pages folder is wired here";
     readonly notYours: (s: string) => string;
     readonly notOwnStore: (s: string) => string;
-    readonly notHost: (s: string, host: string, own: boolean) => string;
+    readonly notHost: (s: string, host: string, fix?: "decide" | "new") => string;
     readonly notThisSession: (s: string, mine: string) => string;
     readonly notChild: (to: string) => string;
     readonly needsTo: (what: string) => string;

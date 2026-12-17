@@ -80,3 +80,53 @@ shows the counts in a live session (or, if no live session can be driven, `bun r
 from `pageCounts` on the shared folder); the parent confirms.
 
 Build: one sonnet step, tests first for 1-5; then a fresh opus review, CI, merge, chain.
+
+## Round 2 (the fresh review of PR #55 at 48bc006)
+
+Tests first, each seen failing before the fix.
+
+1. **The hook refuses closes where pages do not apply (important), `mod/hooks/pagehooks.ts`.** Check the page only
+   when the target work item (the `--item` named in the command, else the focused one) has a parent, as the core gate
+   does; for a finish also check the parent's page, as the core does. Tests: a root item's `iter close --done` passes
+   with no pages; an item with a parent and an out-of-date page is refused; an `--item` target is the one checked.
+2. **The hook matches quoted text (important).** Match only when `loopkit` (or `bun[x] [run] <path>/cli.ts`) is the
+   program: at the start of the command or right after `;`, `&`, `|`, `(` or a newline, after optional `NAME=value`
+   assignments. Tests: `git commit -m "loopkit send finish"`, `grep -rn "loopkit iter close" docs` and a heredoc
+   commit holding the words pass; `loopkit iter close --done`, `X=1 loopkit send finish x --merged 7`, `cd a &&
+   bun src/cli.ts iter close` are checked.
+3. **F2 dropped the fix (important), `src/core/modules/pages.ts`, `words.ts`.** `requireHost` takes `own`: true for
+   `item new` and `decide session` (the caller names its own session: a mismatch is a mistake, and the words give
+   `loopkit decide session <terminal>` or `--session <terminal>`); for `page`, the hint only when the refused session
+   is the focused item's, else "claimed". Tests: `decide session kit-agent-levle` in tmux `kit-agent-levels` is
+   refused naming `kit-agent-levels`; `item new --session x` names `--session kit-agent-levels`.
+4. **The close gate and the hand-off (important).**
+   - Scope: a close is refused only for finishes recorded since the iteration being closed was opened (its
+     iteration record's time), so an old finish never blocks later steps.
+   - The way out for a merge that never goes live: `send live <why not> --merged <n>` and `send signal <reading,
+     "none"> --merged <n>` count; the words of the refusal say so.
+   - The order, in `skills/orchestrate/SKILL.md` and README: merge, `send finish`, `send live`, `send signal` (each
+     says the worktree stays), close the step; when that close was the last step (the item is now done), send
+     `send finish --merged <n>` once more: it hands the worktree off ("is yours to remove") and counts in the
+     parent's "finished not cleaned". `--not-used` closes and `send` itself are not gated; say so.
+   - Tests: a finish in iteration 1 with no live does not block closing iteration 2; a finish in the open iteration
+     does; a `live` saying it never went live plus a `signal` reading none unblock it; after the last close a second
+     finish hands off.
+4a. **The parent's checks (2026-12-17).**
+   - Scope of both the core gate and the hook: page checks apply only to a work item with a parent, in a repo with
+     pages (the pages folder exists and holds at least one page); a root item, and a repo without pages, close and
+     finish normally. Tests: both, in core and in the hook.
+   - The hook parses the command; text inside quotes never matches. Tests include `git commit -m 'iter close'` and
+     `grep 'send finish' docs`.
+   - The way out is explicit, never a loophole around the owner's rule ("each merge follows loopkit? evidence, proof
+     of work, go live, signal verification"): `send live --none <reason> --merged <n>` and `send signal --none
+     <reason> --merged <n>` record the report with a flag `none: true` (schema: optional flag; sample in
+     `test/core/schema.test.ts`); the reason is the report's text and must be non-empty (empty or spaces refused,
+     tested). A plain `live`/`signal` text never counts as "none". The page shows such a merge as `not live: <reason>`
+     / `no signal: <reason>`, distinct from a go-live or a reading, and the parent's roll-up shows the same for the
+     child's item. Tests: empty reason refused; `--none` unblocks the close; the page and the parent page show
+     `not live: <reason>`.
+5. **Nits.** Read the pages folder once per status (pass it to the checks); build the pages port once per environment,
+   not per turn; `withPages` reads the `e` copy, not the module cache.
+
+Done when: `bunx tsc --noEmit` clean; `bun test test/core`; `bun test test/adapters/pages.test.ts
+test/adapters/send.test.ts`; `bun run test:mod`; `bun run build:mod`; nothing committed.

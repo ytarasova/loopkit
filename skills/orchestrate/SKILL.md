@@ -61,6 +61,11 @@ loopkit itself, go live is the merge commit on `main`, which the marketplace ser
   work item is done, else `... stays with this goal: it goes on`. You remove a worktree only on a report that says it
   is yours to remove; a goal's last report of its last merge carries it. The L3 never removes its own worktree: it
   merges without `--delete-branch` and leaves the branch to you.
+- The order for each merge: merge, `send finish`, `send live`, `send signal` (each says the worktree stays), close the
+  step. When that close was the last step (the item is done), `send finish --merged <n>` once more hands the worktree
+  off (`is yours to remove`) and counts in your "finished not cleaned". A merge that never goes live, or has no signal
+  to read, says why: `send live --none <reason> --merged <n>`, `send signal --none <reason> --merged <n>` (the page
+  shows `not live: <reason>`); a plain text is never a "none". `iter close --not-used` and `send` itself are not gated.
 - A session's name is its ade (tmux) session's name. Make your standing item first (`item new --session <your
   session>`); a page is built from a store holding its session's work, and `--session`, `decide session` and a page
   refuse a name that is not the terminal session's (a worktree shares the repo's store, so the terminal's name decides,

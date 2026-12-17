@@ -18,6 +18,7 @@ export type Loopkit = {
         to?: string;
         merged?: string;
         answers?: string;
+        none?: boolean;
     }): Promise<Report & {
         unpaged?: string;
     }>;
@@ -30,6 +31,7 @@ export type Loopkit = {
     }>;
     pageCheck(session?: string): Promise<string[]>;
     pageCounts(): Promise<PageCounts | undefined>;
+    pageGate(finish: boolean): Promise<string[]>;
     focus(f?: Focus): Promise<Focus>;
     at(f: Focus): Loopkit;
     startIteration(title: string, opts?: {

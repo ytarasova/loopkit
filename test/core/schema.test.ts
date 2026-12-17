@@ -20,7 +20,7 @@ const SAMPLES: { [K in LkRecord["kind"]]: Full<K> } = {
     extras: ["x"], unpinned: "u", blueprint: "abc", floor: "abc", startedBy: "agent", trigger: "turn-end", mode: "observe", ms: 1, costUsd: 0.5 },
   decision: { kind: "decision", id: "d-x-1", at, links, why, by, about: "store", what: "w" },
   usage: { kind: "usage", id: "u-x-1", at, links, why, by, item: "it", tokens: 1, costUsd: 1, corrects: "u-x-0" },
-  report: { kind: "report", id: "r-x-1", at, links, why, by, to: "loopkit-orchestrator", what: "finish", text: "t", delivered: false, answers: "loopkit-orchestrator/l2/1.r1", change: "47" },
+  report: { kind: "report", id: "r-x-1", at, links, why, by, to: "loopkit-orchestrator", what: "finish", text: "t", delivered: false, answers: "loopkit-orchestrator/l2/1.r1", change: "47", none: true },
 };
 
 /** Every record made from `value` with one field, at any depth, set to one of that field's forgeries: [path, record]. */

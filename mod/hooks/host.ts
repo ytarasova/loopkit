@@ -14,8 +14,9 @@ let ci: Promise<boolean> | undefined;   // whether a CI marker is set (inCI), re
 export const setFolder = (f: string | undefined) => { folder = f; ci = undefined; };   // at each load (register)
 
 /** $.process.run as loopkit's Proc, in `cwd` (else the `folder` option, else the session's folder). Its rejection (cannot start, or past timeoutMs) answers 127. */
-export function procOf($: $, cwd = folder): Proc {
+export function procOf($: $, cwd = folder): Proc & { cwd?: string } {
   return {
+    cwd,
     async run(argv, opts = {}) {
       try {
         const r = await $.process.run(argv, { ...(cwd && { cwd }), ...(opts.input !== undefined && { stdin: opts.input }),
@@ -53,21 +54,30 @@ export function loopkit($: $, proc: Proc, actor: Writer): Loopkit {
   // name (tmux) come from the environment as agent() last read it. A setting that cannot be read leaves the pages out.
   const e = env;
   let pages: Ports["pages"];
-  try { pages = pagesFrom(e, proc); } catch (x) { void log(proc, `pages not wired: ${(x as Error).message}`); }
+  try { pages = pagesFor(e, proc); } catch (x) { void log(proc, `pages not wired: ${(x as Error).message}`); }
   const lk = createLoopkit({ ...registry(proc, runner(proc)), proc, actor, now: () => new Date(), readers, interactive: () => personDrives($, proc),
     ...(pages && { pages }), ...(e.LOOPKIT_SESSION && { session: e.LOOPKIT_SESSION }), host: () => hostSession(e, proc) });
-  return { ...lk, status: async () => withPages(lk, proc, await lk.status()) };
+  return { ...lk, status: async () => withPages(lk, proc, await lk.status(), e) };
+}
+// The pages port, built once per environment and folder, not per turn: it runs its programs through the proc of the latest call.
+const wired = new Map<string, { pages: NonNullable<Ports["pages"]>; at: { proc: Proc } }>();
+function pagesFor(e: Record<string, string | undefined>, proc: Proc & { cwd?: string }): NonNullable<Ports["pages"]> {
+  const key = JSON.stringify([e.LOOPKIT_PAGES, e.LOOPKIT_PAGE_LAG, proc.cwd]), hit = wired.get(key);
+  if (hit) { hit.at.proc = proc; return hit.pages; }
+  const at = { proc }, pages = pagesFrom(e, { run: (argv, opts) => at.proc.run(argv, opts) });   // a setting that does not read is not kept
+  wired.set(key, { pages, at });
+  return pages;
 }
 /**
  * The status facts, with the page counts when this session has a page: decisions and finished for an L1, an L2 or a
  * session whose level is not known, never for a known L3. A failure to read the pages leaves the counts out, one line in
  * the log; it never blocks the turn.
  */
-async function withPages(lk: Loopkit, proc: Proc, status: StatusFacts): Promise<StatusFacts> {
+async function withPages(lk: Loopkit, proc: Proc, status: StatusFacts, e: Record<string, string | undefined>): Promise<StatusFacts> {
   try {
     const counts = await lk.pageCounts();
     if (!counts) return status;
-    return { ...status, pages: /^l?3$/i.test(env.LOOPKIT_LEVEL ?? "") ? { ...counts, decisions: 0, handedOff: 0 } : counts };
+    return { ...status, pages: /^l?3$/i.test(e.LOOPKIT_LEVEL ?? "") ? { ...counts, decisions: 0, handedOff: 0 } : counts };
   } catch (x) {
     await log(proc, `page counts left out: ${(x as Error).message}`);
     return status;
