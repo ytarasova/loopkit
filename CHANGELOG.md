@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+The Bash guards (heavy guard, shell guard, page gate) share one command reader in `hooks/heavy_guard.py`; it now sees commands that were hidden from it, and an unreadable one is refused at L2 and L3.
+
+- The reader reads `eval '...'`, `xargs [opts] cmd`, `dash` and `ksh` with `-c` (besides sh, bash, zsh), a shell fed by a heredoc (`bash <<EOF`, `bash -s <<'EOF'`: the body is the script), `echo '...' | sh` and `printf '...' | bash`, `uv run [value options] cmd`, `sudo [opts] cmd`, `setsid`, `trap 'cmd' EXIT`, `find -exec|-execdir|-ok cmd {} \;` (or `+`), `parallel cmd ::: args`, `watch [-n N] cmd`, `su -c 'cmd'`, `builtin`, `doas`, a here-string fed to a shell, and (shell guard only, for force-push only) the remote command of `ssh host 'cmd'`. So force-push, `pkill`, a shell write, a heavy check and a gated report are found inside them.
+- The shell guard refuses, at L2 and L3, a command whose inside cannot be read: `eval "$X"`, `bash -c "$CMD"`, a shell fed by a pipe from anything but a literal `echo` or `printf` (`curl x | bash`, `cat s.sh | sh`, `some | bash -s`), `xargs sh -c "$1"`, `trap "$X" EXIT`, `ssh host "$CMD"`, `parallel ::: "$@"`. The reason says "write it as a plain command" and names the readable form (for `curl x | bash`: download with `curl -o <file>`, read it, then `bash <file>`). `eval "$(cmd)"` (a substitution) is allowed, its body is read; what it prints is not, except a fetch: `eval "$(curl u)"` is refused like `curl u | sh`. An `ssh` remote command is read for force-push only, past its options and `--`. Past 50 nested reads the shell guard refuses with "too deeply nested to read". At L0, L1 and with no level they pass; the heavy guard and the page gate never refuse them.
+- The level is read after the command is parsed, and only when the command has a shell write or an unreadable part (shell guard) or a gated report (page gate): most Bash commands no longer cost the level's git calls.
+- Closes a shell-guard bypass present in at least 0.14.41–0.14.52 (a `>` hidden behind 100 arithmetic spans and a `#` in `${x:+ #}`): the shell guard reads at most 100 arithmetic spans per command and now fails closed when it runs out with another span ahead, so such a command is refused as a write at L2 and L3. Five quoted, unclosed `$((` also use up that budget (they cost more, to keep the work bounded), and are refused the same way.
+- The reader is one pass per judge: a 280 KB command is judged in under a second of CPU in each guard.
+
 ## 0.14.53
 
 The hive: sessions with a level message each other by loopkit name over Claude's own session messaging, a receiver is
