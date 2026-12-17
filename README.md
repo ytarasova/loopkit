@@ -217,7 +217,7 @@ It reads the command with the heavy guard's reader (`hooks/heavy_guard.py`, impo
 heredoc body are data, and `$( )`, backticks, `bash -c`, `env`/`nice`/`timeout` wrappers, `cd X &&`, `git -C dir`,
 `git -c k=v` and the full path of `git` are read through.
 
-**The level.** Env first: `LOOPKIT_LEVEL` is `L0` to `L3`, `LOOPKIT_SESSION` the tmux session name, `LOOPKIT_PARENT` the
+**The level.** Env first: `LOOPKIT_LEVEL` is `L0` to `L3`, `LOOPKIT_SESSION` the session's name, `LOOPKIT_PARENT` the
 parent session (empty or unset: none; L0 has none). A level with no session, or an invalid level, is no level. Env is
 set only when ade starts a session, so a session already running has none. Only when `LOOPKIT_LEVEL` is unset and `TMUX`
 is set, ade's level file says: the hook asks `tmux -S <socket> display-message -p -t $TMUX_PANE '#{socket_path}|#{session_name}'`
@@ -227,8 +227,16 @@ session pattern: letters, digits, space and `- ' . _`, at most 64 characters, no
 are ignored). The directory is `$ADE_STATE/ade-levels` when `ADE_STATE` is set, else
 `~/.local/state/ade-levels/<session>` (where ade writes), and only when that file is missing,
 `$XDG_STATE_HOME/ade-levels/<session>` (when set). A tmux error or timeout (the
-same 10 s as git), no file or a damaged one is no level from this source, and the plan is read next. Only when neither env
-nor ade's file gives a level, the goal's master plan says: `<plans_dir>/<date>-<slug>-master.md` (`plans_dir` from
+same 10 s as git), no file or a damaged one is no level from this source, and the next source is read. A session in the
+Orca app has no `TMUX`; it has `ORCA_TERMINAL_HANDLE` and `ORCA_WORKSPACE_ID`. Only when `LOOPKIT_LEVEL` is unset, tmux
+gave no level, and one of those two is set, the hook reads every file in the same `ade-levels` folders, in the same
+order (a name in an earlier folder hides that name in a later one; a name outside the session pattern is skipped). The
+file whose `ORCA_TERMINAL=` line equals `$ORCA_TERMINAL_HANDLE` says; with none, the file whose `ORCA_WORKSPACE=` line
+equals `$ORCA_WORKSPACE_ID`. Two or more files naming the terminal, or (with none naming it) the workspace, is no level.
+The session is the file's name; level and parent are its `LOOPKIT_LEVEL=` and `LOOPKIT_PARENT=` lines. No folder, no
+match, or a matched file with no valid level is no level from this source; a file that cannot be read matches nothing.
+This source runs no subprocess and writes nothing. Only when neither env
+nor a level file gives a level, the goal's master plan says: `<plans_dir>/<date>-<slug>-master.md` (`plans_dir` from
 `.claude/loopkit.json`, default `docs/plans`), whose header, before its first `## `, holds `Level: L3. Parent: <session>.`
 (L0's `Parent: none (L0 reports to the owner).` means no parent). The slug is the branch's last segment on a
 `state/<slug>` branch, else `LOOPKIT_SESSION`. No single master plan for the slug, or no header line: no level. The
@@ -370,6 +378,8 @@ switches it off for every session started from that shell. Tests: `python3 -m un
 
 - Per repo: edit `.claude/loopkit.json` (models, reviewer, subagent count, runner,
   rules the checker must see in every goal) or `.claude/loopkit/goal.md`.
+- `check-pr.py` always grades a change to `.claude/loopkit.json` R2, whatever `risk_r2` says. Its CI job must check out
+  the PR's BASE (as this kit's own `check-pr.yml` does), so the config and the checker come from the base, not the PR.
 - `.claude/loopkit/master.md` or `progress.md` in a repo replace this kit's
   templates for that repo.
 - For everyone: edit the templates in `skills/write-goal/templates/` and the
@@ -386,6 +396,28 @@ with a home-directory path, an internal repo or company name, a tracker issue id
 patterns are in `.github/privacy/patterns.txt`; only added lines count, and the repo's own name is allowed).
 Named words are kept in that file only as SHA-256 hashes, so the list itself leaks nothing.
 Check a branch locally with `python3 .github/privacy/check.py origin/main HEAD`.
+
+## Releasing
+
+The version is picked at merge time, so PRs never renumber by hand. A PR writes its notes under `## Unreleased` in
+`CHANGELOG.md` (with `### Upgrading from <prev>` if it needs one) and marks each new gate constant
+`NAME = (0, 14, 99)  # set at merge`; the PR keeps both as they are. The merger runs
+`python3 scripts/release.py <pr-number>`: it waits for the PR's checks on its unchanged head and squash-merges pinned
+to that head (the PR is never pushed to). Then, on `main`, it takes the next `v0.14.<n>` tag, writes the number into
+`plugin.json`, `config.py`, the CHANGELOG heading and the marked constants (the marker becomes `# since 0.14.N`) and
+pushes one commit `release: loopkit 0.14.N` straight to `main` (plain; if `main` moved it redoes it once on the new
+`main`, then refuses). Before that push it checks its own diff is only those substitutions. It waits for `main`'s
+checks on that commit; red or none means no tag. Then it fast-forwards `release/0.14` to it and creates the GitHub
+release on it. The PR head must already contain `origin/main` (else, and if `main` moves while the PR's checks run,
+it refuses: merge `origin/main`, rerun the suite, restate the Assurance, rerun). It also refuses on a dirty tree, a
+missing `## Unreleased`, a `## 0.14.N` already in the CHANGELOG, a failing or missing check, a draft, fork, closed or
+non-`main` PR. Run it again on a merged PR to resume: from the version commit if `main`'s CHANGELOG still has
+`## Unreleased`, or from the checks if the version commit exists without its tag. It numbers from the tags on `origin`,
+works on a detached checkout (a local branch of the same name is never touched) and leaves you on the branch you
+started on. `--dry-run` does the checks and the version commit locally (on the PR head, no push) and prints every
+push, merge and `gh` write instead of running it; `--repo <path>` runs it elsewhere. This flow pushes directly to
+`main`: a future branch-protection ruleset must allow it (a bypass for the release actor), or the script must switch
+to a version PR. Tests: `python3 -m unittest tests/test_release.py`.
 
 The intent skill credits Matt Pocock's `grilling` and Switch Dimension's
 `molten-validate`, both MIT.
