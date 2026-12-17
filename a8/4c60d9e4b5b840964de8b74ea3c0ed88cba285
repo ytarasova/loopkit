@@ -1,0 +1,20 @@
+.claude-plugin/plugin.json
+  h_49e32adfdccd7c 3
+.github/privacy/test_check.py
+  h_49e32adfdccd7c 97,99
+CHANGELOG.md
+  h_49e32adfdccd7c 26-37
+skills/write-goal/scripts/config.py
+  h_49e32adfdccd7c 10
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "a84c60d9e4b5b840964de8b74ea3c0ed88cba285",
+  "prompts": {},
+  "humans": {
+    "h_49e32adfdccd7c": {
+      "author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
