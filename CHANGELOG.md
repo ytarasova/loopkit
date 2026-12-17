@@ -9,9 +9,10 @@ The owner's second messaging rule, as the typing guard enforces it: the one exce
 | `skills/orchestrate/SKILL.md` | The Messaging exceptions: the one exception is a slash command (every typed line starts with `/`), only into an empty input (no hook checks this; the sender must). Bare keys (C-c, Enter, Escape) are never sent. A slash command is never sent to an attached session (`tmux -L ade display -t <session> -p '#{session_attached}'` prints more than 0); if that cannot be read, do not send. Nothing goes into a pane showing a trust or permission dialog, at any level. The owner's reason is quoted. |
 | `skills/supervise/SKILL.md` | The same rules in its Messaging section. |
 
-### Upgrading from 0.14.53
+### Upgrading from 0.14.54
 
 Nothing to configure.
+
 ## 0.14.54
 
 The Bash guards (heavy guard, shell guard, page gate) share one command reader in `hooks/heavy_guard.py`; it now sees commands that were hidden from it, and an unreadable one is refused at L2 and L3.
