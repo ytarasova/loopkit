@@ -85,11 +85,111 @@ model per step (haiku, sonnet or opus), from `write-goal/models.md`.
 
 What changed in each version, and how to upgrade: [`CHANGELOG.md`](CHANGELOG.md).
 
+## Heavy checks
+
+`bin/heavy` keeps a machine's heavy checks (a linter, a type check, a test tier) from running all at once across
+sessions and worktrees. It is one bash file; the kit does not install it.
+
+```
+heavy <who> <command...>   # run the command in a free slot, waiting first come, first served
+heavy status               # each slot and its holder, then the queue in order
+```
+
+`<who>` is one word, no whitespace or control characters (name it after the worktree). The command's exit code is
+passed through (128+n when a signal ended it); the slot is released on any exit, kill included. The command runs in
+its own process group with heavy's stdin (`echo hi | heavy w cat` works; a terminal is not handed on, the command reads
+`/dev/null`). INT, HUP or TERM sent to heavy goes to that whole group, and heavy exits 130, 129 or 143 once the command
+has ended, so no child outlives its slot. Once the command runs, the owner line's pid is the command's, so a SIGKILL to
+heavy alone leaves the slot held until the command ends. The owner file is the claim on a slot: bash creates it with
+noclobber, because `mkdir` from uutils coreutils (Ubuntu 26.04) can succeed on a folder that already exists.
+
+- `HEAVY_LOCK`: the base path, default `~/.local/state/ark-heavy.lock`. Slot 1 is the folder `<base>`, slot n is
+  `<base>.n`, each with an `owner` file (`<who> <pid> <start UTC> <command>`).
+- `HEAVY_SLOTS`, else the number in `<base>.slots`, else 2: how many slots, read at every poll, so editing the file
+  changes it for every waiter at once. A value that is not a whole number from 1 to 999 falls through to the next.
+- `<base>.queue/`: one ticket per waiter, `<epoch>-<pid>`; only the oldest live tickets, as many as there are free
+  slots, may take one. A ticket whose pid is gone is cleared; a slot whose pid is gone is cleared when the same dead
+  owner line is seen on two polls in a row, so a crashed holder's slot is freed one poll later (this keeps a waiter from
+  taking a slot whose holder is still cleaning up; older hand-made copies lack this check; the current one has it). A slot with no
+  pid is stale after 60 minutes.
+- `HEAVY_POLL`: seconds between polls, default 10 (the tests use 1).
+
+Install, from a clone of this repo kept at a stable path (`<clone>` below):
+
+```
+mkdir -p ~/.local/bin
+[ -e ~/.local/bin/heavy ] && mv ~/.local/bin/heavy ~/.local/bin/heavy.bak   # a hand-made copy, kept as a backup
+ln -s <clone>/bin/heavy ~/.local/bin/heavy
+```
+
+Do not link into the plugin cache (`~/.claude/plugins/cache/.../<version>/bin/heavy`): its path carries the version, so
+the link breaks at the next plugin update; if you link it anyway, link again after each upgrade. Whether Claude Code
+puts a plugin's `bin/` on the Bash tool's `PATH`: this build's plugin API types (`provides.bin`: "the folder joins
+`PATH` whole") say it does, so an installed loopkit may already offer `heavy` to sessions; that was read from the types,
+not run, and it does not reach a terminal outside Claude Code, so the link above stays the install. Any other copy of the
+script, or of a port that follows the same layout, shares the same slots and queue.
+
+The scoped checks list the heavy guard (see Hooks, below) reads, the file
+`<HEAVY_LOCK>.checks`. A `[repo <path>]` header opens a section for one repo: the repo's main folder, the one whose
+`.git` is the git common dir, `~` expanded; a worktree counts as its repo. Under it, one command prefix per line,
+matched word by word. Blank lines and `#` lines are skipped; a line outside any section, or under a bad header, is ignored.
+
+```
+[repo ~/Projects/example]
+# a prefix matches a command that starts with those words
+npm run lint
+make pre-queue
+```
+
 ## Hooks
 
 The plugin's hooks live in `hooks/hooks.json`; each script is Python 3.10+, stdlib only, and judges every session and
 subagent alike (it does not read `LOOPKIT_LEVEL`, `LOOPKIT_SESSION` or `LOOPKIT_PARENT`). Claude Code loads
 `hooks/hooks.json` from an enabled plugin by itself (`/plugin install loopkit@loopkit`, then restart the session).
+
+### Heavy guard
+
+`hooks/heavy_guard.py`. Before every Bash command it refuses two things and says how to fix each:
+
+- **A heavy check run outside `heavy`.** `heavy` is your own lock script (one heavy check at a time per machine) or this
+  kit's `bin/heavy` (see Heavy checks, above); `loopkit heavy` exists only on the 0.15 line. The list is the
+  file `<HEAVY_LOCK>.checks` (`HEAVY_LOCK`, when unset or empty, is `~/.local/state/ark-heavy.lock`). Its format: a
+  `[repo <path>]` header (`~` expanded; the repo's main folder, so its worktrees count too) opens a section, then one command
+  prefix per line, matched word by word, so `make test` does not catch `make test-unit`. Blank lines and `#` lines are
+  skipped; a line outside any section, or under a bad header, is ignored. A command whose words start with a line of a repo's section, run in that repo or any of its
+  worktrees, is refused, also behind `FOO=1`, `env` (`-i`, `-u NAME`, `-S 'string'`), `nice`, `timeout` (`gtimeout`), `time`,
+  `nohup`, `command` (`command -v` is a lookup, never a command), `exec`, `mise exec ... --`, `bash -c '...'`, or a `cd`
+  earlier in the same command. The program word also counts by its basename, and behind `node`, `bunx`, `npx`, `bash`,
+  `bun x` and `bun <file>`: `node /x/node_modules/.bin/tsc -p a` matches a line `bunx tsc`, and `./scripts/x.sh` matches
+  `bash scripts/x.sh` (both sides are read the same way). `bun typecheck` is read as `bun run typecheck` unless `typecheck`
+  is a bun built-in. A line ending in ` $` means those words and no more
+  arguments: `bun test $` refuses `bun test` and `bun test --bail`, not `bun test path/x.test.ts` (an option's separate
+  value, `--timeout 5000`, counts as an argument, so that form is allowed). No list file: no list rules.
+- **A full-history gitleaks scan**, in every repo: `gitleaks detect` or `gitleaks git` with none of `--log-opts`,
+  `--staged`, `--pre-commit`, `--no-git`, `--help`, `-h` (the subcommand is the first word that is not an option, so
+  `gitleaks dir git` and `gitleaks help detect` pass). Scan the branch:
+  `gitleaks detect --no-banner --redact --log-opts origin/main..HEAD` (the full path on macOS with Homebrew is
+  `/opt/homebrew/bin/gitleaks`).
+
+Text is never a command: single-quoted text, an escaped backtick, a comment and a heredoc body are not checked
+(`git commit -m 'run `make lint` first'` passes); `$( )` and backticks outside single quotes are. A part that does not parse
+(an unclosed quote or `$(`) is read word by word, outside its quotes, so a broken `$( )` cannot hide a listed check.
+
+Not caught: `sudo` and `xargs` in front of a check, `eval`, `source` and `.`, `builtin`, a `$VAR` as the program,
+a `$( )` inside an unquoted heredoc body (`cat <<EOF` with `$(make lint)` in it), a here-string whose word reappears as
+a later line (`cat <<<EOF`, then a line `EOF`: the lines between are cut as if they were a heredoc body), a heredoc opener
+inside quotes or a comment, followed by commands on the next lines (`echo "<<EOF"`, newline, `make lint`: the same cut), `gitleaks -c FILE detect` (an option with
+a separate value before the subcommand),
+`make -C dir lint`, `make -j8 lint` and `make VAR=1 lint`, `bun run --filter x typecheck`, `npx -p typescript tsc`, a
+trailing slash (`eslint packages/`), and an option with a separate value after a ` $` line (`bun test --timeout 5000`).
+Refused although light: `sh -n scripts/x.sh` and `tsc --version`, which start with a listed line, and a bash array
+assignment such as `arr=(make lint)`.
+
+To get unblocked, run it as `heavy <who> <command>` (or, on the 0.15 line, `loopkit heavy <who> <command>`); a command whose
+first word is `heavy` is never checked. `who` is the worktree folder's name.
+
+A subagent's call is refused like any other. Any error inside the hook allows the command (one line on stderr). Tests:
+`python3 -m unittest tests/test_heavy_guard.py`.
 
 ### Repo skills win
 
@@ -122,7 +222,7 @@ switches it off for every session started from that shell. Tests: `python3 -m un
   system's repo, in its adoption.
 
 From this repo, `python3 skills/write-goal/scripts/test_goal_kit.py` checks the
-scripts; CI runs it on Python 3.10 and 3.14 on every PR and push to main, and gitleaks over each PR's commits and each push to main.
+scripts and `python3 tests/test_heavy.py` the heavy-check lock; CI runs both on Python 3.10 and 3.14 on every PR and push to main, and gitleaks over each PR's commits and each push to main.
 
 This repo is public, so a privacy gate (`.github/workflows/privacy.yml`) fails any PR whose diff adds a line
 with a home-directory path, an internal repo or company name, a tracker issue id or a personal handle (the
