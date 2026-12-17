@@ -10,7 +10,7 @@
         kinds: blocker, decision, finish, live, signal. finish, live and signal need the merge number <n>; blocker takes
         no number, decision takes an optional one before its text. --none "<reason>" (live and signal only) writes
         "none: <reason>" in place of the text, and the text may then be left out (the number is still needed).
-        The report also goes to the parent, with the host's message (e.g. ade send).
+        Send the report to the parent too, with the host's message (e.g. ade send): this command only writes the line.
 
 The time is read once, from the system clock in UTC. The file is replaced whole, or left as it was.
 Each stamp is a state change, so it then runs check-goal.py on the goal and prints each failure: a live view
