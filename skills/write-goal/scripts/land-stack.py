@@ -100,7 +100,7 @@ def pr_retry(n: str, label: str) -> dict:
 
 def through_train(p: dict, label: str) -> dict:
     """Label the PR, never merge it, and wait for MERGED. A label taken off while it is open is a send-back: stop.
-    A head pushed after the checks stops it too (the label stays): `--match-head-commit` does that on the merge path."""
+    A head pushed after the checks stops it too, and the label is taken off first: `--match-head-commit` does that on the merge path."""
     n, checked = str(p["number"]), p["headRefOid"]
     wait, poll = float(os.environ.get("LAND_STACK_WAIT", 3600)), float(os.environ.get("LAND_STACK_POLL", 15))
     if wait < 0 or poll < 0:
@@ -116,7 +116,8 @@ def through_train(p: dict, label: str) -> dict:
         if now["headRefOid"] != checked:
             moved = f"#{n}'s head moved after its checks ({checked[:9]} to {now['headRefOid'][:9]})"
             r = run("gh", "pr", "edit", n, "--remove-label", label)  # off, so the train does not merge what was not checked
-            sys.exit(f"stopped: {moved}: removed the {label} label: the head moved after the checks; rerun to check and label it again"
+            sys.exit(f"stopped: {moved}: removed the {label} label so the train cannot merge a head that check-pr and the goal's "
+                     "checks never saw; run the checks on the new head, then rerun land-stack to label it again"
                      if r.returncode == 0 else
                      f"stopped: {moved}: could not remove the {label} label ({(r.stderr or r.stdout).strip()[:200]}): it is still on; "
                      "take it off by hand")

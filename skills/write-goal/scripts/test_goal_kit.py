@@ -715,7 +715,8 @@ def land_stack_test() -> None:
             st = load()
             moved = mode == "move"  # a moved head: the label comes off, so the train cannot land what was not checked
             assert st["prs"][n]["state"] != "MERGED" and ("ready-to-merge" in st["prs"][n]["labels"]) != moved and not gone("b" + n) and "pr merge" not in st["calls"], (mode, st["prs"][n])
-            assert moved == ("pr edit remove-label" in st["calls"]) and (not moved or "removed the ready-to-merge label" in stop.stderr), (mode, stop.stderr)
+            assert moved == ("pr edit remove-label" in st["calls"]) and (not moved or ("removed the ready-to-merge label so the train cannot merge a head that check-pr and the goal's checks never saw" in stop.stderr
+                                                                                  and "run the checks on the new head, then rerun land-stack to label it again" in stop.stderr)), (mode, stop.stderr)
         # The label is already on (any case): no `pr edit`. A push the train merged unseen stops before finishing.
         commit("b205", "main", "t205.txt", "205\n")
         st = load(); st["calls"] = []; st["prs"]["205"] = add("main", "b205", "t205.txt"); st["prs"]["205"].update(train="merge-on-list", labels=["Ready-To-Merge"]); save(st)
