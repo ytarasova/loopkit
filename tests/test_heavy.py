@@ -1,0 +1,432 @@
+#!/usr/bin/env python3
+"""Tests for bin/heavy. Each test has its own HEAVY_LOCK in a temp folder and HEAVY_POLL=1; jobs are `sleep`, never CPU work.
+HEAVY_BIN names the script under test (default: bin/heavy of this repo), so a mutated copy can be run against the suite.
+Run: python3 tests/test_heavy.py"""
+import os
+import signal
+import stat
+import subprocess
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+HEAVY = os.environ.get("HEAVY_BIN") or str(HERE.parent / "bin" / "heavy")
+REFERENCE = str(HERE / "fixtures" / "heavy-reference.sh")
+DEAD = "2147483646"  # a pid no machine has
+CEILING = int(os.environ.get("HEAVY_TEST_CEILING", "120"))  # how long a wait may take on a loaded machine; a mutation run shortens it
+
+
+class HeavyTest(unittest.TestCase):
+    def setUp(self):
+        d = tempfile.TemporaryDirectory(prefix="heavy-test-")
+        self.addCleanup(d.cleanup)
+        self.dir = Path(d.name)
+        self.lock = str(self.dir / "lock")
+        self.procs = []
+        self.addCleanup(self.stop_all)
+
+    def stop_all(self):
+        # TERM first: heavy passes it to its check's process group, so no sleep outlives the test.
+        for p in self.procs:
+            if p.poll() is None:
+                p.send_signal(signal.SIGTERM)
+        for p in self.procs:
+            try:
+                p.wait(timeout=CEILING)
+            except subprocess.TimeoutExpired:
+                p.kill()
+                p.wait()
+            for f in (p.stdin, p.stdout, p.stderr):
+                if f:
+                    f.close()
+
+    def env(self, **extra):
+        e = {k: v for k, v in os.environ.items() if not k.startswith("HEAVY_")}
+        e.update(HEAVY_LOCK=self.lock, HEAVY_POLL="1")
+        e.update(extra)
+        return e
+
+    def start(self, *args, script=None, env=None, session=False, stdin=subprocess.DEVNULL, **extra):
+        p = subprocess.Popen(
+            ["bash", script or HEAVY, *args], env=self.env(**extra) if env is None else env,
+            stdin=stdin, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=session,
+        )
+        self.procs.append(p)
+        return p
+
+    def run_heavy(self, *args, timeout=CEILING, **env):
+        return subprocess.run(["bash", HEAVY, *args], env=self.env(**env), capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL)
+
+    def until(self, ok, secs=CEILING):  # a ceiling for a loaded machine, never a budget: the loop ends the moment ok() holds
+        end = time.time() + secs
+        while not ok():
+            if time.time() > end:
+                self.fail("timed out")
+            time.sleep(0.05)
+
+    def settled(self, p, n=1):
+        # Held by p's check: the owner line has the check's pid (written just after the launch), not heavy's own.
+        return self.owned(n) and f" {p.pid} " not in self.held(n).read_text()
+
+    def dwell(self, polls=3):
+        # A "still waiting" assertion has no event to wait for: let the waiter go round its poll loop a few times (HEAVY_POLL=1).
+        time.sleep(polls)
+
+    def held(self, n=1):
+        return Path(self.lock if n == 1 else f"{self.lock}.{n}") / "owner"
+
+    def owned(self, n=1):
+        # Held and settled: the owner is written first and the holder's ticket goes just after, so wait for both.
+        return self.held(n).exists() and bool(self.held(n).read_text()) and self.queue() == []
+
+    def queue(self):
+        q = Path(self.lock + ".queue")
+        return sorted(p.name for p in q.iterdir()) if q.exists() else []
+
+    def status(self, **env):
+        return self.run_heavy("status", **env).stdout.splitlines()
+
+    def test_two_slots_held_third_waits_then_runs(self):
+        mark = self.dir / "third"
+        a = self.start("one", "sleep", "30")
+        self.start("two", "sleep", "30")
+        self.until(lambda: self.owned(1) and self.owned(2))
+        c = self.start("three", "touch", str(mark))
+        self.until(lambda: len(self.queue()) == 1)
+        self.dwell()
+        self.assertFalse(mark.exists())  # both slots held
+        a.send_signal(signal.SIGTERM)
+        self.assertEqual(c.wait(timeout=120), 0)
+        self.assertTrue(mark.exists())
+        self.assertEqual(c.stderr.read().count("waiting, place 1 in the queue"), 1)  # said once
+        self.assertEqual(self.queue(), [])
+
+    def test_dead_pid_slot_is_taken_over(self):
+        Path(self.lock).mkdir()
+        self.held().write_text(f"old {DEAD} 2020-01-01T00:00:00Z make x\n")
+        r = self.run_heavy("me", "true", HEAVY_SLOTS="1")
+        self.assertEqual(r.returncode, 0)
+        self.assertIn("taking it over", r.stderr)
+        self.assertFalse(Path(self.lock).exists())
+
+    def test_slot_with_no_pid_is_taken_over_only_after_60_minutes(self):
+        Path(self.lock).mkdir()
+        self.held().write_text("by hand\n")
+        w = self.start("me", "true", HEAVY_SLOTS="1")
+        self.until(lambda: len(self.queue()) == 1)
+        self.dwell()
+        self.assertIsNone(w.poll())  # fresh: someone holds it
+        w.send_signal(signal.SIGTERM)
+        w.wait(timeout=CEILING)
+        self.assertTrue(self.held().exists())  # not ours: left alone
+        old = time.time() - 2 * 3600
+        os.utime(self.lock, (old, old))  # the same as touch -t on the folder
+        r = self.run_heavy("me", "true", HEAVY_SLOTS="1")
+        self.assertEqual(r.returncode, 0)
+        self.assertIn("over 60 min", r.stderr)
+        self.assertFalse(Path(self.lock).exists())
+
+    def test_slot_changed_between_check_and_clear_is_not_cleared(self):
+        # A stand-in `find` (used only for the 60-minute rule) says the slot is old; on its second call, the one after the
+        # two-poll confirmation, someone else takes the slot as it answers, so only the re-check before the rm saves it.
+        Path(self.lock).mkdir()
+        self.held().write_text("by hand\n")
+        bindir = self.dir / "fakebin"
+        bindir.mkdir()
+        find = bindir / "find"
+        find.write_text(
+            f'#!/bin/bash\n[ -e "{self.dir}/first" ] || {{ touch "{self.dir}/first"; echo "$1"; exit; }}\n'
+            f'[ -e "{self.dir}/done" ] || {{ touch "{self.dir}/done"; echo "taker {os.getpid()} 2020-01-01T00:00:00Z x" > "{self.lock}/owner"; }}\necho "$1"\n')
+        find.chmod(find.stat().st_mode | stat.S_IEXEC)
+        env = self.env(HEAVY_SLOTS="1")
+        env["PATH"] = f"{bindir}:{env['PATH']}"
+        w = self.start("me", "true", env=env)
+        self.until(lambda: (self.dir / "done").exists() and len(self.queue()) == 1)  # the stand-in find ran; the waiter is queued
+        self.dwell()
+        self.assertIsNone(w.poll())  # the taker (a live pid) keeps the slot
+        self.assertIn("taker", self.held().read_text())
+
+    def test_dead_ticket_is_cleared_and_does_not_block(self):
+        q = Path(self.lock + ".queue")
+        q.mkdir()
+        (q / f"1-{DEAD}").write_text(f"dead {DEAD} 2020-01-01T00:00:00Z make x\n")
+        self.assertEqual(self.run_heavy("me", "true", HEAVY_SLOTS="1").returncode, 0)
+        self.assertEqual(self.queue(), [])
+
+    def test_older_live_ticket_goes_first(self):
+        q = Path(self.lock + ".queue")
+        q.mkdir()
+        older = q / f"1-{os.getpid()}"  # a live pid, older than ours
+        older.write_text("older 1 2020-01-01T00:00:00Z x\n")
+        w = self.start("me", "true", HEAVY_SLOTS="1")
+        self.until(lambda: len(self.queue()) == 2)
+        self.dwell()
+        self.assertIsNone(w.poll())  # one free slot, but the older ticket has it
+        self.assertFalse(Path(self.lock).exists())
+        older.unlink()
+        self.assertEqual(w.wait(timeout=120), 0)
+
+    def test_non_file_in_queue_is_skipped(self):
+        (Path(self.lock + ".queue") / f"1-{os.getpid()}").mkdir(parents=True)  # a live pid: counted, it would block
+        self.assertEqual(self.run_heavy("me", "true", HEAVY_SLOTS="1", timeout=120).returncode, 0)
+        self.assertEqual(self.queue(), [f"1-{os.getpid()}"])  # skipped, not removed
+        self.assertEqual([l for l in self.status() if l.startswith("queue:")], [])
+
+    def test_signals_release_slot_and_pass_through_as_128_plus_n(self):
+        for sig, code in ((signal.SIGTERM, 143), (signal.SIGINT, 130), (signal.SIGHUP, 129)):
+            pidfile = self.dir / f"child-{code}"
+            p = self.start("me", "sh", "-c", f"echo $$ > {pidfile}; exec sleep 30")
+            self.until(lambda: pidfile.exists() and pidfile.read_text().strip())
+            child = int(pidfile.read_text())
+            p.send_signal(sig)
+            self.assertEqual(p.wait(timeout=CEILING), code)
+            self.assertFalse(Path(self.lock).exists())
+            self.assertEqual(self.queue(), [])
+            with self.assertRaises(ProcessLookupError):
+                os.kill(child, 0)  # the check is gone with heavy
+
+    def test_signal_reaches_the_checks_children_too(self):
+        for sig, code in ((signal.SIGTERM, 143), (signal.SIGINT, 130), (signal.SIGHUP, 129)):
+            pidfile = self.dir / f"grandchild-{code}"
+            # the check runs a grandchild in the foreground (a `&` job would ignore INT) and its pid goes to a file
+            p = self.start("me", "sh", "-c", f"sh -c 'echo $$ > {pidfile}; exec sleep 30'; :")
+            self.until(lambda: pidfile.exists() and pidfile.read_text().strip())
+            grandchild = int(pidfile.read_text())
+            os.kill(grandchild, 0)  # alive now
+            p.send_signal(sig)
+            self.assertEqual(p.wait(timeout=CEILING), code)
+            self.assertFalse(Path(self.lock).exists())
+            # gone, or a zombie nobody has reaped yet (a container without an init)
+            gone = lambda: subprocess.run(["ps", "-o", "stat=", "-p", str(grandchild)], capture_output=True, text=True, timeout=CEILING).stdout.strip()[:1] in ("", "Z")
+            self.until(gone)  # the grandchild went with the check
+
+    def test_sigterm_while_waiting_removes_ticket(self):
+        self.start("h", "sleep", "30", HEAVY_SLOTS="1")
+        self.until(lambda: self.owned())
+        w = self.start("w", "true", HEAVY_SLOTS="1")
+        self.until(lambda: len(self.queue()) == 1)
+        w.send_signal(signal.SIGTERM)
+        self.assertEqual(w.wait(timeout=60), 143)  # at once, not after the poll (the INT test below measures that)
+        self.assertEqual(self.queue(), [])
+        self.assertTrue(self.held().exists())
+
+    def test_exit_code_passes_through(self):
+        self.assertEqual(self.run_heavy("me", "sh", "-c", "exit 7").returncode, 7)
+        self.assertFalse(Path(self.lock).exists())
+
+    def test_child_killed_by_signal_gives_128_plus_n(self):
+        self.assertEqual(self.run_heavy("me", "sh", "-c", "kill -9 $$").returncode, 137)
+        self.assertFalse(Path(self.lock).exists())
+
+    def test_missing_command_is_127_and_frees_slot(self):
+        r = self.run_heavy("me", "no-such-command-heavy-test")
+        self.assertEqual(r.returncode, 127)
+        self.assertFalse(Path(self.lock).exists())
+        self.assertEqual(self.queue(), [])
+
+    def test_stdin_reaches_the_command(self):
+        r = subprocess.run(["bash", HEAVY, "w", "cat"], env=self.env(), input="hello\n", capture_output=True, text=True, timeout=120)
+        self.assertEqual((r.returncode, r.stdout), (0, "hello\n"))
+
+    def test_no_slots_file_prints_nothing_on_stderr(self):
+        r = self.run_heavy("me", "true")
+        self.assertEqual((r.returncode, r.stderr), (0, ""))
+        self.assertEqual(self.run_heavy("status").stderr, "")
+
+    def test_last_word_ending_in_whitespace_still_frees_slot(self):
+        for last in ("x ", "x\n", "\t", ""):
+            r = self.run_heavy("me", "echo", last)
+            self.assertEqual(r.returncode, 0)
+            self.assertFalse(Path(self.lock).exists(), repr(last))
+
+    def test_owner_is_one_trimmed_line_without_control_characters(self):
+        p = self.start("me", "sh", "-c", "sleep 30 #\x01a\nb\t")
+        self.until(lambda: self.settled(p))
+        text = self.held().read_text()
+        self.assertEqual(text.count("\n"), 1)
+        self.assertTrue(all(c == "\n" or c >= " " for c in text), repr(text))
+        self.assertRegex(text, rf"^me \d+ \d{{4}}-\d\d-\d\dT\S+Z sh -c sleep 30 # a b\n$")
+
+    def test_slot_taken_over_by_someone_else_is_not_removed(self):
+        p = self.start("me", "sleep", "30")
+        self.until(lambda: self.settled(p))
+        self.held().write_text(f"other {DEAD} 2020-01-01T00:00:00Z make x\n")
+        p.send_signal(signal.SIGTERM)
+        self.assertEqual(p.wait(timeout=CEILING), 143)
+        self.assertIn("other", self.held().read_text())
+
+    def test_bad_who_is_refused_with_2(self):
+        for who in ("", "a b", "x\ty", "x\ny", "x\x01y", " "):
+            self.assertEqual(self.run_heavy(who, "true").returncode, 2, repr(who))
+        self.assertEqual(self.run_heavy("only-who").returncode, 2)
+        self.assertFalse(Path(self.lock).exists())
+        self.assertEqual(self.queue(), [])
+
+    def test_slot_count_sources_and_bad_values(self):
+        n = lambda **env: len([l for l in self.status(**env) if l.startswith("slot ")])
+        self.assertEqual(n(), 2)  # the kit's default
+        slots = Path(self.lock + ".slots")
+        slots.write_text("3\n")
+        self.assertEqual(n(), 3)  # the file beats the default
+        self.assertEqual(n(HEAVY_SLOTS="4"), 4)  # the env beats the file
+        for bad in ("", "0", "abc", "1.5", "1000", "-2", "2 3"):
+            slots.write_text(bad)
+            self.assertEqual(n(), 2, repr(bad))  # a bad file falls to the default
+            self.assertEqual(n(HEAVY_SLOTS="5"), 5, repr(bad))
+        slots.write_text("3\n")
+        for bad in ("", "0", "abc", "1.5", "1000"):
+            self.assertEqual(n(HEAVY_SLOTS=bad), 3, repr(bad))  # a bad env falls to the file
+        self.assertEqual(n(HEAVY_SLOTS="1"), 1)  # (999 is allowed, but listing 999 slots takes too long to run here)
+
+    def test_changed_slots_file_is_picked_up_mid_wait(self):
+        mark = self.dir / "mark"
+        Path(self.lock + ".slots").write_text("1\n")
+        self.start("h", "sleep", "30", HEAVY_SLOTS="")
+        self.until(lambda: self.owned())
+        w = self.start("w", "touch", str(mark))
+        self.until(lambda: len(self.queue()) == 1)
+        self.dwell()
+        self.assertFalse(mark.exists())  # one slot, held
+        Path(self.lock + ".slots").write_text("2\n")
+        self.assertEqual(w.wait(timeout=120), 0)
+        self.assertTrue(mark.exists())
+
+    def test_status_lists_slots_then_queue_in_order(self):
+        q = Path(self.lock + ".queue")
+        q.mkdir()
+        for name, who in (("100-1", "c"), ("99-2", "b"), ("5-2", "a2"), ("5-12", "a1")):
+            (q / name).write_text(f"{who} 1 2020 cmd\n")
+        self.assertEqual(
+            self.status(),
+            ["slot 1: free", "slot 2: free", "queue: a1 1 2020 cmd", "queue: a2 1 2020 cmd", "queue: b 1 2020 cmd", "queue: c 1 2020 cmd"],
+        )
+
+    def test_status_shows_holder(self):
+        p = self.start("holder", "sleep", "30")
+        self.until(lambda: self.settled(p))
+        out = self.status()
+        self.assertRegex(out[0], rf"^slot 1: holder \d+ \d{{4}}-\d\d-\d\dT\S+Z sleep 30$")
+        self.assertEqual(out[1], "slot 2: free")
+
+    def test_mkdir_that_is_not_exclusive_still_gives_one_holder(self):
+        # uutils coreutils (Ubuntu 26.04) mkdir succeeds on an existing folder; the owner file is the claim.
+        bindir = self.dir / "fakebin"
+        bindir.mkdir()
+        fake = bindir / "mkdir"
+        # The first call plays the race: a rival's mkdir wins and writes its owner file, then ours "succeeds" too.
+        fake.write_text(
+            f'#!/bin/bash\n[ "$1" = -p ] && exec /bin/mkdir "$@"\nif [ ! -e "{self.dir}/raced" ]; then touch "{self.dir}/raced"; /bin/mkdir "$1"; '
+            f'echo "rival {os.getpid()} 2020-01-01T00:00:00Z x" > "$1/owner"; exit 0; fi\nexec /bin/mkdir "$@"\n')
+        fake.chmod(fake.stat().st_mode | stat.S_IEXEC)
+        env = self.env(HEAVY_SLOTS="1")
+        env["PATH"] = f"{bindir}:{env['PATH']}"
+        mark = self.dir / "second"
+        w = self.start("second", "touch", str(mark), env=env)
+        self.until(lambda: (self.dir / "raced").exists() and len(self.queue()) == 1)
+        self.dwell()
+        self.assertIsNone(w.poll())  # the rival keeps the slot; heavy did not take it
+        self.assertFalse(mark.exists())
+        self.assertIn("rival", self.held().read_text())
+
+    def test_slot_is_not_cleared_while_its_holder_is_still_cleaning_up(self):
+        # The check is gone but its heavy has not yet removed the owner file (a slow rm). A waiter must not take the slot
+        # on the first poll that sees the dead pid, or the holder's late rm deletes the new claim and a third run joins in.
+        bindir = self.dir / "fakebin"
+        bindir.mkdir()
+        rm = bindir / "rm"
+        rm.write_text('#!/bin/bash\ncase "${!#}" in */owner) sleep 2 ;; esac\nexec /bin/rm "$@"\n')
+        rm.chmod(rm.stat().st_mode | stat.S_IEXEC)
+        # Timing (poll 5 s): h2 polls just after h1 settles and again 5 s later, about 1 s after h1's 4 s check ends. Without the
+        # two-poll rule h2 would clear the slot then, 1 s before h1's cleanup finishes (2 s late), and that rm would delete h2's
+        # claim; with it, h2 clears 5 s later, 3 s after the cleanup is done.
+        slow = self.env(HEAVY_SLOTS="1", HEAVY_POLL="5")
+        slow["PATH"] = f"{bindir}:{slow['PATH']}"
+        started2, started3 = self.dir / "started2", self.dir / "started3"
+        h1 = self.start("h1", "sleep", "4", env=slow)
+        self.until(lambda: self.settled(h1))
+        self.start("h2", "sh", "-c", f"touch {started2}; sleep 60", HEAVY_SLOTS="1", HEAVY_POLL="5")
+        self.until(lambda: len(self.queue()) == 1)
+        self.start("h3", "touch", str(started3), HEAVY_SLOTS="1", HEAVY_POLL="5")
+        self.until(started2.exists)
+        self.dwell(11)  # two polls for h3 while h2's check runs
+        self.assertFalse(started3.exists())  # no double hold
+        self.assertIn("h2", self.held().read_text())
+
+    def test_pid_in_owner_line_is_the_checks_so_sigkill_to_heavy_keeps_the_slot(self):
+        pidfile = self.dir / "check-pid"
+        p = self.start("me", "sh", "-c", f"echo $$ > {pidfile}; exec sleep 30", HEAVY_SLOTS="1", session=True)
+        self.until(lambda: pidfile.exists() and pidfile.read_text().strip())
+        check = int(pidfile.read_text())
+        self.addCleanup(lambda: os.kill(check, signal.SIGKILL) if self.alive(check) else None)
+        self.until(lambda: self.held().read_text().split()[1:2] == [str(check)])  # the owner line names the check
+        os.killpg(p.pid, signal.SIGKILL)  # heavy and its check's group leader die together only if the check is in heavy's group
+        p.wait(timeout=CEILING)
+        self.assertTrue(self.alive(check))  # the check has its own group: it survives
+        self.assertTrue(self.held().exists())
+        self.assertEqual(self.status()[0].split()[2:4], ["me", str(check)])  # held while the check lives
+        os.kill(check, signal.SIGKILL)
+        self.until(lambda: not self.alive(check))
+        r = self.run_heavy("next", "true", HEAVY_SLOTS="1")  # now the pid is gone: stale, taken over
+        self.assertEqual(r.returncode, 0)
+        self.assertIn("taking it over", r.stderr)
+
+    @staticmethod
+    def alive(pid):
+        out = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True, timeout=CEILING).stdout.strip()
+        return out[:1] not in ("", "Z")
+
+    def test_check_reading_a_terminal_gets_dev_null_and_ends(self):
+        import pty
+        master, slave = pty.openpty()
+        self.addCleanup(os.close, master)
+        self.addCleanup(os.close, slave)
+        p = self.start("w", "cat", stdin=slave)  # heavy's stdin is a terminal
+        self.assertEqual(p.wait(timeout=CEILING), 0)  # cat reads /dev/null, not the terminal, and ends
+
+    def test_int_to_a_waiter_ends_the_wait_at_once(self):
+        self.start("h", "sleep", "60", HEAVY_SLOTS="1", HEAVY_POLL="30")
+        self.until(lambda: self.owned())
+        # A background sleep ignores INT under some shells (bash 5 without job control); a stand-in sleep does so everywhere.
+        bindir = self.dir / "fakebin"
+        bindir.mkdir()
+        fake = bindir / "sleep"
+        fake.write_text('#!/bin/bash\ntrap "" INT\nexec /bin/sleep "$@"\n')
+        fake.chmod(fake.stat().st_mode | stat.S_IEXEC)
+        env = self.env(HEAVY_SLOTS="1", HEAVY_POLL="30")
+        env["PATH"] = f"{bindir}:{env['PATH']}"
+        w = self.start("w", "true", env=env)
+        self.until(lambda: len(self.queue()) == 1)
+        self.dwell(1)  # past the ticket, into the sleep
+        t = time.time()
+        w.send_signal(signal.SIGINT)
+        self.assertEqual(w.wait(timeout=CEILING), 130)
+        self.assertLess(time.time() - t, 20)  # not the 30 s poll the sleep would have run out
+        self.assertEqual(self.queue(), [])
+
+    def cross(self, first_script, second_script):
+        a, b = self.dir / "first", self.dir / "second"
+        h1 = self.start("h1", "sleep", "30", HEAVY_SLOTS="2")
+        self.start("h2", "sleep", "30", HEAVY_SLOTS="2")
+        self.until(lambda: self.owned(1) and self.owned(2))
+        older = self.start("older", "touch", str(a), script=first_script, HEAVY_SLOTS="2")
+        self.until(lambda: len(self.queue()) == 1)
+        first = int(self.queue()[0].split("-")[0])
+        self.until(lambda: int(time.time()) > first)  # a later epoch second than the first ticket's: no tie to settle
+        newer = self.start("newer", "touch", str(b), script=second_script, HEAVY_SLOTS="2")
+        self.until(lambda: len(self.queue()) == 2)
+        h1.send_signal(signal.SIGTERM)  # one slot frees
+        self.assertEqual(older.wait(timeout=120), 0)
+        self.assertEqual(newer.wait(timeout=120), 0)
+        self.assertLessEqual(a.stat().st_mtime_ns, b.stat().st_mtime_ns)
+
+    def test_reference_waiter_first_then_kit_waiter(self):
+        self.cross(REFERENCE, HEAVY)
+
+    def test_kit_waiter_first_then_reference_waiter(self):
+        self.cross(HEAVY, REFERENCE)
+
+
+if __name__ == "__main__":
+    unittest.main()

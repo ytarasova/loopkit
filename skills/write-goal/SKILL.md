@@ -29,10 +29,15 @@ of the kit. The scripts live under this skill's base directory, shown when
 the skill loads; run them by absolute path from the target repo:
 
 ```bash
-python3 <base>/scripts/new-goal.py --slug <slug> --title "<title>"
+python3 <base>/scripts/new-goal.py --slug <slug> --title "<title>" --parent <session>   # --level L0|L1|L2|L3, default L3
 python3 <base>/scripts/check-goal.py <slug>    # must print "ok"
 python3 <base>/scripts/test_goal_kit.py        # checks the checker
 ```
+
+The master plan's header names the session's level and parent on one line, `Level: L3. Parent: <session>.`, from
+`new-goal.py --level` and `--parent` (`--parent` is required unless `--level L0`, which writes `Parent: none (L0 reports to the
+owner)` and refuses one). L1 reports to the owner, its parent L0; L3 to its L2, or to the L1 in a repo with no L2; only L0 has no parent. From the
+levels kit `check-goal.py` fails a master plan with no level, or an L1 to L3 with no parent.
 
 Done means: `check-goal.py <slug>` prints `ok`, and the owner has the goal
 file plus the list of decisions you answered for them.
@@ -103,8 +108,9 @@ would accept it. Every rule below is a case of that.
    goal), asks for the tracking page and for live proof, and carries the
    owner's grants with their commands and the repo's tracker parents.
 
-**Levels and reports.** A goal session is an L3 (L0 chief of staff, L1 chief of agents, L2 project orchestrator). It
-reports to its parent, its L2 or the L1 in a repo with no L2, with the host's message, and logs the report with
+**Levels and reports.** A goal session is an L3 (L0 chief of staff, L1 chief of agents, L2 project orchestrator). Its
+master plan header names `Level:` and `Parent:`, the session it reports to: its L2, or the L1 in a repo with no L2. It
+reports to its parent with the host's message, and logs the report with
 `progress.py log`. The `orchestrate` skill (L2) and
 the `supervise` skill (L1) hold the level table and each level's job.
 
@@ -332,7 +338,7 @@ mutant.
 **Security, on every changeset.** Assurance includes `security`: a secret scan
 of the diff (gitleaks or trufflehog), a dependency audit (the package
 manager's audit), and static analysis where the repo has it (semgrep, bandit,
-CodeQL), each with its output. The review (step 6) reads the diff for input
+CodeQL), each with its output. gitleaks scans the branch only (`--log-opts origin/main..HEAD`, or the PR diff), never full history; in a repo with a heavy lock, only under heavy (chief-of-agents, 2026-12-17: a bare full-history `gitleaks detect` ran at 1340% CPU and pushed the machine's load to 89). The review (step 6) reads the diff for input
 handling, authorization, data exposure and secrets; `security-review` runs it
 on a branch, and the `security-guidance` hooks see each edit. `check-pr.py`
 fails a body or evidence file that carries anything shaped like a credential:

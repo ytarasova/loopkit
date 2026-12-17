@@ -1,8 +1,11 @@
-# name<TAB>regex, one per line; # starts a comment. Python re syntax, matched anywhere in an added line or added file path.
+# Two kinds of line, TAB-separated; # starts a comment.
+#   regex<TAB>label<TAB>python regex   matched anywhere in an added line or added file path (generic rules).
+#   hash<TAB>label<TAB>sha256hex       SHA-256 of one lowercase token; named words are kept only as hashes, this repo is public.
 # check.py skips this file's content, and blanks the repo's own name (not its -private sibling) before matching.
-home-path	(?i)(?<![\w.-])(/|\\+)Users(/|\\+)[^/\\\s]+
-home-worktrees	(?i)(?<![\w.-])(/|\\+)Users\S*\.worktrees[/\\]
-internal-repo	(?i)foundry-platform
-company-name	(?i)paytm
-issue-id	(?i)(?<![A-Za-z])(PTL|PAI)-[0-9]+
-person-handle	(?i)ytarasova
+regex	home-path	(?i)(?<![\w.-])(/|\\+)Users(/|\\+)[^/\\\s]+
+regex	home-worktrees	(?i)(?<![\w.-])(/|\\+)Users\S*\.worktrees[/\\]
+hash	internal-repo	74528542876a1953436ac7c4abb3834d7dd71c43fbc9f4af66f6b2cc0e7e64bf
+hash	company	2b1da9c840074a3558ef73664428ba21374be164833182f12d90e2372ed89c9e
+hash	issue-prefix	646c100cc054af8fad1ff13b4854ec5499d39c25317240994189c36bf226fa93
+hash	issue-prefix	38f4b5f9aaa75a433f177e265173569d5958597896940bfdc785574164f3dcde
+hash	person	07cc7af0bd153706ee9d7351f0e171086ca86ec05bc42c8d86ab274379615053
