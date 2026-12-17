@@ -3193,6 +3193,8 @@ def main() -> None:
         old = re.sub(r"Orchestrator: \S+ [\d.]+", "Orchestrator: Opus 4.6", m)
         assert "only Opus 5.5 is accepted" in check(master=old, goal=texts["goal"].replace("Opus 5.5", "Opus 4.6")), "another Opus is no orchestrator"
         assert "only Opus 5.5 is accepted" not in check(), "Opus 5.5 passes"
+        dot = re.sub(r"Orchestrator: Opus 5\.5,", "Orchestrator: Opus 5.5.", m)
+        assert dot != m and "only Opus 5.5 is accepted" not in check(master=dot), "a sentence's full stop is no part of the version"
         assert "each subagent runs on the model" in check(goal=texts["goal"].replace("the model its step names", "a model"))
         assert "UC1 is proven by no plan step" in check(master=m.replace("Proves UC1.", "Does not cover UC1."))
         ui = m.replace("| UC1 | filled | filled |", "| UC1 | filled | ui |")

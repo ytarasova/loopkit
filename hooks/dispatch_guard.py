@@ -35,7 +35,7 @@ import subprocess  # noqa: E402
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from level import GIT_SECONDS, level  # noqa: E402
 
-MODEL = r"(?:opus|sonnet|haiku|claude-(?:opus|sonnet|haiku)-\d[\w.-]*)(?:\[\w+\])?"  # an alias, or a full id (dated too)
+MODEL = r"(?:opus|sonnet|haiku|claude-(?:opus|sonnet|haiku)-[0-9]+(?:[-.][0-9]+)*)(?:\[\w+\])?"  # an alias, or a full id (dated too)
 ALLOWED = re.compile(MODEL, re.I)
 OPUS = re.compile(r"(?:claude-)?opus\b", re.I)
 TAIL, CAP = 200_000, 4_000_000
@@ -120,7 +120,7 @@ def effective(data, kind, cwd):
     model = data["tool_input"].get("model")
     env = os.environ.get("CLAUDE_CODE_SUBAGENT_MODEL", "")
     pin = pinned(kind, cwd)
-    if os.environ.get("CLAUDE_CODE_SUBAGENT_MODEL_FORCE", "").lower() in ("1", "true", "yes", "on") and env.lower() not in ("", "inherit"):
+    if os.environ.get("CLAUDE_CODE_SUBAGENT_MODEL_FORCE", "").strip().lower() in ("1", "true", "yes", "on") and env.lower() not in ("", "inherit"):
         return env
     if model and isinstance(model, str):  # any other value counts as none
         return model

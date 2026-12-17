@@ -133,7 +133,7 @@ class Guard(unittest.TestCase):
 
     def test_force_is_on_for_one_true_yes_on_in_any_case(self):
         self.agent_file(os.path.join(HOME, ".claude", "agents", "force-inherit.md"), "model: inherit")
-        for v in ("1", "true", "TRUE", "True", "yes", "Yes", "on", "ON"):
+        for v in ("1", "true", "TRUE", "True", "yes", "Yes", "on", "ON", " 1", "1 ", " true ", "\ton\n"):
             env = {**L3, "CLAUDE_CODE_SUBAGENT_MODEL": "haiku", "CLAUDE_CODE_SUBAGENT_MODEL_FORCE": v}
             self.allowed(env=env, subagent_type="force-inherit")  # the variable overrules the inherit pin
             self.refused(NOT_ALLOWED, env={**env, "CLAUDE_CODE_SUBAGENT_MODEL": "fable"}, model="sonnet")  # and the explicit model
@@ -142,7 +142,8 @@ class Guard(unittest.TestCase):
             self.refused(env=env, subagent_type="force-inherit")  # not forced: the inherit pin wins
 
     def test_a_full_id_needs_a_digit_after_the_family(self):
-        for m in ("claude-sonnet-fable", "claude-opus-x", "claude-haiku-latest", "claude-sonnet--5", "anthropic.claude-sonnet-4-5-v1:0",
+        for m in ("claude-sonnet-5-fable", "claude-opus-5-5-fable", "claude-sonnet-5-", "claude-sonnet-5.x", "claude-sonnet-\u0665",
+                  "claude-sonnet-fable", "claude-opus-x", "claude-haiku-latest", "claude-sonnet--5", "anthropic.claude-sonnet-4-5-v1:0",
                   "us.anthropic.claude-sonnet-4-5-20250929-v1:0", "claude-sonnet-4-5@20250929"):
             self.refused(NOT_ALLOWED, model=m, description="review x")
         for m in ("claude-sonnet-4-5-20250929", "claude-haiku-5", "claude-opus-5-5", "sonnet[1m]", "claude-sonnet-4.5"):
