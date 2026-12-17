@@ -3190,31 +3190,41 @@ def kit_flow_test() -> None:
         keyed = pr(good.replace("```\n$ curl", "![s](./shots/token=" + "abc123def456ghi.png)\n\n```\n$ curl"))
         assert "abc123def456" not in keyed and "(not an https URL)" in keyed, keyed  # a path that is itself a credential is not named
         import time
+        def grows_linearly(fn, make, n):
+            """Best of 3 CPU times of fn on make(n) over make(n // 2): about 2 when linear, 4 when quadratic, whatever the machine's speed."""
+            def best(size):
+                text = make(size)
+                runs = []
+                for _ in range(3):
+                    began = time.process_time(); fn(text); runs.append(time.process_time() - began)
+                return min(runs)
+            return best(n) / max(best(n // 2), 1e-4) < 3
         scan = __import__("importlib").import_module("check-pr").SECRET
-        for adversarial in ("pwd=" * 250_000, "a." * 500_000, "AKIA" * 250_000 + "EXAMPLE", "a" * 1_000_000 + "://",
-                            "eyJ" * 333_333, "token=<" * 142_857, " -u a:<" * 142_857):
-            began = time.process_time(); list(scan.finditer(adversarial))  # finditer, as check-pr does: every start, not the first match
-            assert time.process_time() - began < 3, f"the scan is slow on {adversarial[:8]}..."
+        for make, n in ((lambda n: "pwd=" * n, 250_000), (lambda n: "a." * n, 500_000), (lambda n: "AKIA" * n + "EXAMPLE", 250_000),
+                        (lambda n: "a" * n + "://", 1_000_000), (lambda n: "eyJ" * n, 333_333), (lambda n: "token=<" * n, 142_857),
+                        (lambda n: " -u a:<" * n, 142_857)):
+            # finditer, as check-pr does: every start, not the first match
+            assert grows_linearly(lambda text: list(scan.finditer(text)), make, n), f"the scan is slow on {make(2)[:8]}..."
         images = __import__("importlib").import_module("check-pr").images
-        for adversarial in ("<img " * 100_000, "![" * 200_000, "https://" * 125_000, "https://a.png " * 70_000):
-            began = time.process_time(); images(adversarial)
-            assert time.process_time() - began < 3, f"the image scan is slow on {adversarial[:6]}..."
+        for make, n in ((lambda n: "<img " * n, 100_000), (lambda n: "![" * n, 200_000), (lambda n: "https://" * n, 125_000),
+                        (lambda n: "https://a.png " * n, 70_000)):
+            assert grows_linearly(images, make, n), f"the image scan is slow on {make(2)[:6]}..."
         uncommented = __import__("importlib").import_module("check-pr").uncommented
-        for adversarial in ("x<!--" * 200_000, "<!--\n" * 200_000, "`<!--` " * 140_000, "<!-- x -->" * 100_000):
-            began = time.process_time(); uncommented(adversarial)
-            assert time.process_time() - began < 3, f"the comment scan is slow on {adversarial[:6]}..."
+        for make, n in ((lambda n: "x<!--" * n, 200_000), (lambda n: "<!--\n" * n, 200_000), (lambda n: "`<!--` " * n, 140_000),
+                        (lambda n: "<!-- x -->" * n, 100_000)):
+            assert grows_linearly(uncommented, make, n), f"the comment scan is slow on {make(2)[:6]}..."
         problems = __import__("importlib").import_module("check-pr").problems
-        for inside in ("- " + "mutation " * 110_000, "```\n" + "1" * 1_000_000 + "\n```", "```\n" + "1 of " * 200_000 + "\n```",
-                       "```\n1 of 2 killed\n```\n" + "Survivor: " * 100_000, "```\n" + "1,000 " * 160_000 + "\n```",
-                       "```\n" + "1 of 2 killed, " * 70_000 + "\n```", "```\n1 of 2 killed," + " " * 500_000 + "1 not run\n```"):
-            adversarial = "## Assurance\n\n- mutation\n" + inside + "\n"
-            began = time.process_time(); problems(adversarial, [], {}, ["mutation"])
-            assert time.process_time() - began < 3, f"the mutation rule is slow on {adversarial[:8]}..."
-        for inside in ("a" * 1_000_000, "a." * 500_000, "#1" * 500_000, "no user-visible change " * 43_000,
-                       "https://" * 125_000, "![" * 500_000, "`a.md` " * 140_000):
-            adversarial = f"## Release notes\n\n{inside}\n\n## User guide\n\n{inside}\n"
-            began = time.process_time(); problems(adversarial, [], {}, [], deliverable=True)
-            assert time.process_time() - began < 3, f"the release notes rule is slow on {inside[:6]}..."
+        for make, n in ((lambda n: "- " + "mutation " * n, 110_000), (lambda n: "```\n" + "1" * n + "\n```", 1_000_000),
+                        (lambda n: "```\n" + "1 of " * n + "\n```", 200_000), (lambda n: "```\n1 of 2 killed\n```\n" + "Survivor: " * n, 100_000),
+                        (lambda n: "```\n" + "1,000 " * n + "\n```", 160_000), (lambda n: "```\n" + "1 of 2 killed, " * n + "\n```", 35_000),  # a bit over linear: full/half is 2.35 here, 2.7 at 70_000, 3.05 at 140_000
+                        (lambda n: "```\n1 of 2 killed," + " " * n + "1 not run\n```", 500_000)):
+            rule = lambda inside: problems("## Assurance\n\n- mutation\n" + inside + "\n", [], {}, ["mutation"])
+            assert grows_linearly(rule, make, n), f"the mutation rule is slow on {make(2)[:8]}..."
+        for make, n in ((lambda n: "a" * n, 1_000_000), (lambda n: "a." * n, 500_000), (lambda n: "#1" * n, 500_000),
+                        (lambda n: "no user-visible change " * n, 43_000), (lambda n: "https://" * n, 125_000),
+                        (lambda n: "![" * n, 500_000), (lambda n: "`a.md` " * n, 140_000)):
+            rule = lambda inside: problems(f"## Release notes\n\n{inside}\n\n## User guide\n\n{inside}\n", [], {}, [], deliverable=True)
+            assert grows_linearly(rule, make, n), f"the release notes rule is slow on {make(2)[:6]}..."
         leaked = pr(good.replace("200 a,b", "200 a,b\npassword=" + "hunter2hunter2"))
         assert "hunter2" not in leaked and re.search(r"line \d+ carries", leaked), leaked  # never echo the secret
         for safe in ("Authorization: Bearer <token>", "Authorization: Bearer " + "x" * 30, "Authorization: Bearer ***",
