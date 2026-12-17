@@ -82,7 +82,8 @@ cosmic-ray mutates files in place, so run it in a throwaway worktree of HEAD
 your files and their covering tests (a command with no shell syntax: cosmic-ray
 runs it without a shell; in `test_goal_kit.py` call just your test functions).
 The filter diffs `origin/main...HEAD` (your branch's own changes, from the
-merge-base), so a branch behind main does not mutate main's newer lines.
+merge-base), so a branch behind main does not mutate main's newer lines; `git
+fetch` first, because a stale `origin/main` makes every line since it look new.
 
 ```
 T=$(mktemp -d) && git worktree add --detach $T/tree HEAD && cd $T/tree
