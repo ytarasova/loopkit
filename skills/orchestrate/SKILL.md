@@ -72,6 +72,11 @@ done, the worktree is yours to remove (job 6).
    prompts; never start one another way. Every subagent prompt carries the rule: files are read and changed with the
    Read, Edit and Write tools only, never `sed -i`, python or node file writes, heredocs, `>`, `>>` or `tee` into files
    (Bash runs programs). Add the host's rule for heavy checks, if it has one.
+   Put this in each L3's brief and hold it to it at each sweep: the L3 fans its independent chunks out to sonnet
+   builder subagents, 3 to 6 at once while chunks wait, never above `max_parallel` (default 5; raise it in
+   `.claude/loopkit.json` for 6), within the host's heavy-check lock and memory. Each lane has its own worktree and
+   opens its own PR off main; a step whose `Lands:` line names a set or a plan PR follows that. One chunk is one PR, at
+   most 4 h, usually under 1 h. Independent chunks are never stacked: a chunk that needs another waits for its merge.
 4. A goal's brief answers six things: the goal, and how done is checked by something outside the implementer;
    observability; data security; access control, with a test that a refused caller is refused; audit; the check after
    deploy. A gap is stated with its reason.
@@ -93,6 +98,9 @@ done, the worktree is yours to remove (job 6).
 9. A write to the issue tracker (a new issue, a state, a label, an assignee, a parent, a date, a comment) goes to L0
    first, with what, which issue, why and its source; L0 checks it against the tracker's rules and makes it or says why
    not. Reading needs no hand-off. A small follow-up from a goal goes into that goal's plan, not onto the board.
+10. Keep a ranked queue of PR-sized chunks a day ahead, the most valuable ready chunk first, from the goals, the issue
+    tracker (reading only, job 9), review follow-ups and flaky tests. At each sweep hand the top chunk to an L3 with an
+    idle lane. Keep the queue in one file the L1 can read: your progress file when you run a goal of your own.
 
 ## Risk and review rounds
 
