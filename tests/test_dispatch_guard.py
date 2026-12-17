@@ -305,5 +305,69 @@ class Guard(unittest.TestCase):
         self.assertEqual(len(err.strip().splitlines()), 1)
 
 
+CHILD = """
+import json, resource, sys, time
+sys.path.insert(0, sys.argv[1])
+import dispatch_guard
+t = time.perf_counter()
+m = dispatch_guard.session_model(sys.argv[2])
+dt = time.perf_counter() - t
+rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+print(json.dumps({"model": m, "seconds": dt, "rss_mb": rss * (1 if sys.platform == "darwin" else 1024) / 1e6}))
+"""
+HOOKS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hooks")
+
+
+class TailReadBound(unittest.TestCase):
+    """session_model runs in a child with a 5 s timeout: a regression (an unbounded read) fails here, not the runner."""
+
+    def probe(self, path):
+        try:
+            r = subprocess.run([sys.executable, "-c", CHILD, HOOKS, path], capture_output=True, text=True, timeout=5)
+        except subprocess.TimeoutExpired:
+            self.fail(f"session_model({path!r}) did not return in 5 s")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return json.loads(r.stdout)
+
+    def sparse(self, tail_lines):
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, ignore_errors=True)
+        path = os.path.join(d, "t.jsonl")
+        data = "".join(json.dumps(x) + "\n" for x in tail_lines).encode()
+        with open(path, "wb") as f:
+            f.seek(200_000_000 - len(data))
+            f.write(data)
+        self.assertEqual(os.path.getsize(path), 200_000_000)
+        return path
+
+    def test_dev_zero(self):
+        r = self.probe("/dev/zero")
+        self.assertIsNone(r["model"])
+        self.assertLess(r["seconds"], 1)
+
+    def test_fifo(self):
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, ignore_errors=True)
+        fifo = os.path.join(d, "fifo")
+        os.mkfifo(fifo)
+        self.assertIsNone(self.probe(fifo)["model"])
+
+    def assert_bounded(self, r):
+        self.assertLess(r["seconds"], 0.2)
+        self.assertLess(r["rss_mb"], 100)
+
+    def test_large_sparse_transcript_finds_model(self):
+        lines = [{"type": "user", "message": {"content": "x" * 90}} for _ in range(500)]
+        lines.append({"type": "assistant", "message": {"model": SONNET}})
+        r = self.probe(self.sparse(lines))
+        self.assertEqual(r["model"], SONNET)
+        self.assert_bounded(r)
+
+    def test_large_sparse_transcript_without_model(self):
+        r = self.probe(self.sparse([{"type": "user", "message": {"content": "x" * 90}} for _ in range(500)]))
+        self.assertIsNone(r["model"])
+        self.assert_bounded(r)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `hooks/dispatch_guard.py`: the session-model tail read (since 0.14.38) read a non-regular file such as /dev/zero or a FIFO without limit; it now opens regular files only and reads at most 4 MB from the end.
+
 ## 0.14.58
 
 - `hooks/dispatch_guard.py`: in an L2 or L3 session of any model, a dispatch on opus or fable must have a `description`
