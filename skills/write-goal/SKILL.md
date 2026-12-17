@@ -195,7 +195,7 @@ reminder, a "why did I have to") is a row of Owner corrections that turn.
 
 **The tracking page.** The owner follows the run on one page, never by reading the state branch. Before the first push, publish it with the claude-artifacts tools (`publish_version`, a new artifact, private to its owner; sharing is the owner's choice) and write its link at the top of the progress file, `Tracking: https://claude.ai/artifact/... ETA: 2026-12-17 14:00 EST`, the template's first blank. The ETA is the run's finish from measured durations, in the owner's local time and labelled with its zone as `date +%Z` prints it on their machine, never UTC; restate it at every republish. `check-goal.py` fails a progress file without that line, an ETA in UTC, or one earlier than the Now line. Every open plan carries its own ETA, one line per plan (`- Plan N ETA: YYYY-MM-DD HH:MM <zone>`) under What is left, restated at every state change; a finished plan needs none. At every push of the progress file, republish the page from the files as pushed, so it is never behind the branch. The run ends with one self-contained evidence report: a new page, private to the owner, built from `evidence/goal.md` and the PR bodies, that a reader follows without the repo.
 
-**The tracker**, for a repo whose settings name one (`tracker` in `.claude/loopkit.json`, written by `adopt`). A goal tracks one parent issue, the master plan's `Issue:` line, with its title, as `Issue: ABC-12: <title>` (`check-goal.py` fails a master plan without it). Issues the run files are sub-issues of a named parent (`tracker.parents`, by kind), never top level. A tracker write is made through `tracker.handoff`, never by a hand that ignores it.
+**The tracker**, for a repo whose settings name one (`tracker` in `.claude/loopkit.json`, written by `adopt`). A goal tracks one parent issue, the master plan's `Issue:` line, with its title, as `Issue: ABC-12: <title>` (`check-goal.py` fails a master plan without it). Issues the run files are sub-issues of a named parent (`tracker.parents`, by kind), never top level. A follow-up goes into the plan first, and into the tracker only from there. A tracker write is made through `tracker.handoff`, never by a hand that ignores it.
 
 Read [`references/tracking.md`](references/tracking.md) when setting up the page, rebuilding it, or filing issues: how to republish it, what it shows, the evidence report, and the tracker's labels and maintenance rules.
 
@@ -270,11 +270,11 @@ check that `land-stack.py` will not land: `## Assurance` (every check in `assura
 
 **Release notes and the user guide, on every deliverable** (constitution §II.9): each PR, and the goal's whole in `evidence/goal.md`, carries `## Release notes` and `## User guide`; the guide is updated in the same change, so it never trails the code.
 
-**Mutation, on every changeset with logic.** Coverage shows a line ran, not that a test checks it. Disable each rule or branch the changeset adds, one at a time, run the tests that cover it, and end its fenced output with `N of M killed`. A change with no logic (docs, config, plumbing with no branch) writes `mutation: not-applicable, <why>`.
+**Mutation, on every changeset with logic.** Coverage shows a line ran, not that a test checks it. Disable each rule or branch the changeset adds, one at a time, run the tests that cover it, and end its fenced output with `N of M killed`. Each survivor gets a line `Survivor: <mutant>, <why it stands>`: equivalent to the original, or the test that now kills it; "no time" is not a reason. A change with no logic (docs, config, plumbing with no branch) writes `mutation: not-applicable, <why>`.
 
 **Security, on every changeset.** Assurance includes `security`: a secret scan of the diff (gitleaks or trufflehog), a dependency audit (the package manager's audit), and static analysis where the repo has it (semgrep, bandit, CodeQL), each with its output. gitleaks scans the branch only (`--log-opts origin/main..HEAD`, or the PR diff), never full history; in a repo with a heavy lock, only under heavy (chief-of-agents, 2026-12-17: a bare full-history `gitleaks detect` ran at 1340% CPU and pushed the machine's load to 89). `check-pr.py` fails a body or evidence file that carries anything shaped like a credential. A UI changeset also carries `UX review: <result>`. Showing the owner the evidence is the run's job, never a human step.
 
-Read [`references/evidence.md`](references/evidence.md) when assembling a PR body or its assurance: the section rules, risk levels, release notes and guide, mutation, the security and UX review, and the step and goal evidence files.
+Read [`references/evidence.md`](references/evidence.md) when running mutation or a security pass, writing a step's evidence, or assembling a PR body or its assurance: the section rules, risk levels, release notes and guide, mutation, the security and UX review, and the step and goal evidence files.
 
 **At the end**, in order:
 
@@ -308,7 +308,7 @@ Read [`references/evidence.md`](references/evidence.md) when assembling a PR bod
    evidence report, the tracking page, the live view when there is one) at its current version.
 
 **The delivery ladder.** Each step lands as the smallest unit main can hold. "Each merge follows loopkit": every PR, whatever its landing, carries its evidence, its signal, its go-live (`Live:`) and its signal's reading (`Signal reading:`). A step moves down the ladder (to a bigger unit) by a ruling, never up; step 10 and At the end compare the landing it used with the plan's `Lands:`. Each PR's Success and Failure lines carry a threshold and a window (`check-pr.py` fails them without). A Failure reading rolls back first, then is fixed (§III).
-Read [`references/landing.md`](references/landing.md) before landing, merging or shipping: the three landings, `land-stack.py`, the reading after the merge, and shipping in phases.
+Read [`references/landing.md`](references/landing.md) before landing, merging or shipping, or writing a plan's `Lands:` line: the three landings, `land-stack.py`, the reading after the merge, and shipping in phases.
 
 ## 1. Measure the baselines first
 
