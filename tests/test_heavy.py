@@ -3,6 +3,7 @@
 HEAVY_BIN names the script under test (default: bin/heavy of this repo), so a mutated copy can be run against the suite.
 Run: python3 tests/test_heavy.py"""
 import os
+import shutil
 import signal
 import stat
 import subprocess
@@ -68,7 +69,7 @@ class HeavyTest(unittest.TestCase):
 
     def settled(self, p, n=1):
         # Held by p's check: the owner line has the check's pid (written just after the launch), not heavy's own.
-        return self.owned(n) and f" {p.pid} " not in self.held(n).read_text()
+        return self.owned(n) and f" {p.pid} " not in self.held(n).read_text().split("\n")[0]
 
     def dwell(self, polls=3):
         # A "still waiting" assertion has no event to wait for: let the waiter go round its poll loop a few times (HEAVY_POLL=1).
@@ -245,9 +246,11 @@ class HeavyTest(unittest.TestCase):
         p = self.start("me", "sh", "-c", "sleep 30 #\x01a\nb\t")
         self.until(lambda: self.settled(p))
         text = self.held().read_text()
-        self.assertEqual(text.count("\n"), 1)
+        self.assertEqual(text.count("\n"), 2)  # line 1: the owner line; line 2: heavy's own pid
         self.assertTrue(all(c == "\n" or c >= " " for c in text), repr(text))
-        self.assertRegex(text, rf"^me \d+ \d{{4}}-\d\d-\d\dT\S+Z sh -c sleep 30 # a b\n$")
+        line1, line2 = text.split("\n")[:2]
+        self.assertRegex(line1, r"^me \d+ \d{4}-\d\d-\d\dT\S+Z sh -c sleep 30 # a b$")
+        self.assertEqual(line2, str(p.pid))
 
     def test_slot_taken_over_by_someone_else_is_not_removed(self):
         p = self.start("me", "sleep", "30")
@@ -296,12 +299,42 @@ class HeavyTest(unittest.TestCase):
     def test_status_lists_slots_then_queue_in_order(self):
         q = Path(self.lock + ".queue")
         q.mkdir()
-        for name, who in (("100-1", "c"), ("99-2", "b"), ("5-2", "a2"), ("5-12", "a1")):
+        for name, who in (("100-1", "c"), ("99-2", "b"), ("5-2", "a2"), ("5-12", "a1"), ("7-10", "t10"), ("7-9", "t9")):
             (q / name).write_text(f"{who} 1 2020 cmd\n")
+        # Same epoch: by pid as a number (9 before 10), not as text.
         self.assertEqual(
             self.status(),
-            ["slot 1: free", "slot 2: free", "queue: a1 1 2020 cmd", "queue: a2 1 2020 cmd", "queue: b 1 2020 cmd", "queue: c 1 2020 cmd"],
+            ["slot 1: free", "slot 2: free", "queue: a2 1 2020 cmd", "queue: a1 1 2020 cmd", "queue: t9 1 2020 cmd",
+             "queue: t10 1 2020 cmd", "queue: b 1 2020 cmd", "queue: c 1 2020 cmd"],
         )
+
+    def hand_owner(self, text):
+        Path(self.lock).mkdir()
+        self.held().write_text(text)
+
+    def test_owner_with_dead_check_but_live_heavy_pid_is_not_taken_over(self):
+        self.hand_owner(f"old {DEAD} 2020-01-01T00:00:00Z x\n{os.getpid()}\n")
+        p = self.start("w", "true", HEAVY_SLOTS="1")
+        self.dwell(4)  # several polls: the old two-poll rule would have cleared it by now
+        self.assertIsNone(p.poll())
+        self.assertTrue(self.held().read_text().startswith("old "))
+
+    def test_owner_with_both_pids_dead_is_taken_over(self):
+        self.hand_owner(f"old {DEAD} 2020-01-01T00:00:00Z x\n{DEAD}\n")
+        r = self.run_heavy("me", "true", HEAVY_SLOTS="1")
+        self.assertEqual(r.returncode, 0)
+        self.assertIn("taking it over", r.stderr)
+
+    def test_status_shows_only_the_first_owner_line(self):
+        self.hand_owner(f"old {DEAD} 2020-01-01T00:00:00Z x\n{os.getpid()}\n")
+        self.assertEqual(self.status(), [f"slot 1: old {DEAD} 2020-01-01T00:00:00Z x", "slot 2: free"])
+
+    def test_reference_waiter_waits_on_a_two_line_owner_whose_check_pid_is_alive(self):
+        self.hand_owner(f"old {os.getpid()} 2020-01-01T00:00:00Z x\n{DEAD}\n")
+        p = self.start("w", "true", script=REFERENCE, HEAVY_SLOTS="1")
+        self.dwell(4)  # its awk '{print $2}' must read the check's pid from line 1 and ignore line 2
+        self.assertIsNone(p.poll())
+        self.assertTrue(self.held().read_text().startswith("old "))
 
     def test_status_shows_holder(self):
         p = self.start("holder", "sleep", "30")
@@ -331,28 +364,29 @@ class HeavyTest(unittest.TestCase):
         self.assertIn("rival", self.held().read_text())
 
     def test_slot_is_not_cleared_while_its_holder_is_still_cleaning_up(self):
-        # The check is gone but its heavy has not yet removed the owner file (a slow rm). A waiter must not take the slot
-        # on the first poll that sees the dead pid, or the holder's late rm deletes the new claim and a third run joins in.
+        # The check is gone but its heavy is still inside its cleanup (a stalled rm of the owner file). Its own pid on owner line 2
+        # keeps the slot, so no waiter clears it and the late rm cannot delete a new claim. The rm stand-in
+        # (fixtures/gated-rm.sh) stalls until the test says go, so there is no timing to tune.
         bindir = self.dir / "fakebin"
         bindir.mkdir()
-        rm = bindir / "rm"
-        rm.write_text('#!/bin/bash\ncase "${!#}" in */owner) sleep 2 ;; esac\nexec /bin/rm "$@"\n')
-        rm.chmod(rm.stat().st_mode | stat.S_IEXEC)
-        # Timing (poll 5 s): h2 polls just after h1 settles and again 5 s later, about 1 s after h1's 4 s check ends. Without the
-        # two-poll rule h2 would clear the slot then, 1 s before h1's cleanup finishes (2 s late), and that rm would delete h2's
-        # claim; with it, h2 clears 5 s later, 3 s after the cleanup is done.
-        slow = self.env(HEAVY_SLOTS="1", HEAVY_POLL="5")
-        slow["PATH"] = f"{bindir}:{slow['PATH']}"
-        started2, started3 = self.dir / "started2", self.dir / "started3"
-        h1 = self.start("h1", "sleep", "4", env=slow)
-        self.until(lambda: self.settled(h1))
-        self.start("h2", "sh", "-c", f"touch {started2}; sleep 60", HEAVY_SLOTS="1", HEAVY_POLL="5")
+        shutil.copy(HERE / "fixtures" / "gated-rm.sh", bindir / "rm")
+        (bindir / "rm").chmod(0o755)
+        gated = self.env(HEAVY_SLOTS="1", GATE_DIR=str(self.dir))
+        gated["PATH"] = f"{bindir}:{gated['PATH']}"
+        self.addCleanup((self.dir / "go").touch)  # never leave the stand-in waiting
+        started2 = self.dir / "started2"
+        h1 = self.start("h1", "true", env=gated)
+        self.until((self.dir / "cleaning").exists)  # h1's check has run; its cleanup is stuck in rm
+        h2 = self.start("h2", "touch", str(started2), HEAVY_SLOTS="1")
         self.until(lambda: len(self.queue()) == 1)
-        self.start("h3", "touch", str(started3), HEAVY_SLOTS="1", HEAVY_POLL="5")
-        self.until(started2.exists)
-        self.dwell(11)  # two polls for h3 while h2's check runs
-        self.assertFalse(started3.exists())  # no double hold
-        self.assertIn("h2", self.held().read_text())
+        self.dwell(4)  # several polls of h2 while h1 cleans up
+        self.assertFalse(started2.exists())
+        self.assertTrue(self.held().read_text().startswith("h1 "))
+        (self.dir / "go").touch()
+        self.assertEqual(h2.wait(timeout=CEILING), 0)
+        self.assertTrue(started2.exists())
+        self.assertNotIn("taking it over", h2.stderr.read())
+        self.assertEqual(h1.wait(timeout=CEILING), 0)
 
     def test_pid_in_owner_line_is_the_checks_so_sigkill_to_heavy_keeps_the_slot(self):
         pidfile = self.dir / "check-pid"

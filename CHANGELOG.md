@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+`bin/heavy` queue order and cleanup fixes (main's CI was red on `test_heavy.py` under Python 3.14).
+
+| Change | Where |
+| --- | --- |
+| The queue is ordered by start epoch, then by pid as numbers (it compared the whole ticket name as text on an epoch tie, so `E-10010` queued before `E-9990`). | `bin/heavy` |
+| The holder's own pid is on owner line 2 once its check runs, and a slot is stale only when both the check's pid and that pid are dead, so a waiter cannot clear a slot while its holder cleans up. Line 1 and field 2 (the check's pid) are unchanged; `heavy status` shows line 1 only. A one-line owner keeps the two-poll rule. | `bin/heavy`, `README.md`, `tests/test_heavy.py` |
+
 ## 0.14.18
 
 The land-stack scenario test starts about 20% fewer git processes, so it stays inside its time on a busy machine. No goal or PR check changes, and `land-stack.py` is unchanged.

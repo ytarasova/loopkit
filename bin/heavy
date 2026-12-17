@@ -8,9 +8,11 @@
 # HEAVY_LOCK replaces that base path; HEAVY_POLL (whole seconds, default 10) is the wait between polls.
 # Waiters queue as ticket files in ~/.local/state/ark-heavy.lock.queue, named <start epoch>-<pid>: only the oldest
 # live tickets, as many as there are free slots, may take one, so a new arrival never passes a long waiter.
-# The owner file holds "<who> <pid> <start UTC> <command>" on one line (control characters turned into spaces, trailing
-# whitespace trimmed). A slot or ticket whose pid is no longer alive is stale and is cleared once the same dead line is seen on two polls in a row (a slot is freed
-# one poll after its holder crashed); a slot with no pid (taken
+# The owner file holds "<who> <pid> <start UTC> <command>" on line 1 (control characters turned into spaces, trailing
+# whitespace trimmed). Once the check runs, line 2 is heavy's own pid, one field; field 2 of line 1 stays the check's pid.
+# A ticket whose pid is no longer alive is stale. A slot is stale only when BOTH the check's pid and heavy's own pid (line 2)
+# are dead: heavy lives until its cleanup ends, so no waiter clears a slot that is still being cleaned up. A one-line owner
+# (an older copy) is cleared once the same dead line is seen on two polls in a row; a slot with no pid (taken
 # by hand) is stale after 60 minutes. Slot and ticket are released on any exit, kill included; a slot whose owner file
 # no longer holds our line was taken over and is left alone. The command's exit code is passed through (a signal
 # death is 128+n). The command runs in its own process group with our stdin (a terminal is not handed on: the command gets
@@ -32,10 +34,10 @@ slots() {
 }
 slot_dir() { if [ "$1" = 1 ]; then echo "$base"; else echo "$base.$1"; fi; }
 # shellcheck disable=SC2012  # sort -n is the queue's order; ticket names are digits and a dash
-tickets() { ls "$Q" 2>/dev/null | sort -n; }
+tickets() { ls "$Q" 2>/dev/null | sort -t- -k1,1n -k2,2n; }
 
 if [ "$1" = status ]; then
-  for i in $(seq 1 "$(slots)"); do d=$(slot_dir "$i"); echo "slot $i: $(cat "$d/owner" 2>/dev/null || { [ -d "$d" ] && echo "taken, no owner yet" || echo free; })"; done
+  for i in $(seq 1 "$(slots)"); do d=$(slot_dir "$i"); echo "slot $i: $(head -n1 "$d/owner" 2>/dev/null || { [ -d "$d" ] && echo "taken, no owner yet" || echo free; })"; done
   for t in $(tickets); do [ -f "$Q/$t" ] && echo "queue: $(cat "$Q/$t" 2>/dev/null)"; done
   exit 0
 fi
@@ -48,9 +50,10 @@ line=${line//[[:cntrl:]]/ }; line=${line%"${line##*[![:space:]]}"}
 # Clear slot $1 when its holder is gone; returns 0 when it did.
 gone=()   # per slot number: the dead owner line seen on the previous poll
 stale() {
-  local d=$1 i=$2 owner pid why
+  local d=$1 i=$2 owner pid hp why
   owner=$(cat "$d/owner" 2>/dev/null); pid=$(echo "$owner" | awk 'NR==1{print $2; exit}')
-  if [[ "$pid" =~ ^[0-9]+$ ]] && ! kill -0 "$pid" 2>/dev/null; then
+  hp=$(echo "$owner" | awk 'NR==2{print $1; exit}')
+  if [[ "$pid" =~ ^[0-9]+$ ]] && ! kill -0 "$pid" 2>/dev/null && ! { [[ $hp =~ ^[0-9]+$ ]] && kill -0 "$hp" 2>/dev/null; }; then
     why="pid $pid gone"
   elif ! [[ "$pid" =~ ^[0-9]+$ ]] && [ -n "$(find "$d" -maxdepth 0 -mmin +60 2>/dev/null)" ]; then
     why="no live pid, over 60 min"
@@ -60,7 +63,7 @@ stale() {
   # The check's pid dies before its heavy has cleaned up: clear a slot only when the same dead line was also seen on the
   # previous poll, so a holder's own cleanup (which has read its line already) is not the one that deletes a new claim
   # unless its cleanup stalls for longer than one poll.
-  # ponytail: the ceiling is one poll (HEAVY_POLL): a cleanup stalled past it can still delete the new holder's owner file. Give each claim its own token if that is ever seen.
+  # ponytail: a holder's own pid on line 2 keeps the slot while it cleans up; the two-poll rule remains for one-line owners from older copies
   [ "${gone[i]-}" = "$owner" ] || { gone[i]=$owner; return 1; }
   echo "heavy: stale slot ($why): $owner; taking it over" >&2
   # ponytail: this re-check and the rm are not atomic; a takeover in between could lose a fresh slot's owner file. A lock around clearing if it is ever seen.
@@ -132,7 +135,7 @@ rm -f "$ticket"
 pre=$!; launching=1
 set -m; "$@" <&0 & bg=$! grp=$!; set +m
 # The owner line now carries the check's pid (its group leader), so a SIGKILL to heavy alone does not free the slot.
-line2="$who $grp ${line#"$who $$ "}"
+line2="$who $grp ${line#"$who $$ "}"$'\n'"$$"
 [ "$(cat "$L/owner" 2>/dev/null)" = "$line" ] && echo "$line2" > "$L/owner"
 wait "$bg"; rc=$?; bg='' grp='' launching=''
 exit "$rc"
