@@ -332,9 +332,7 @@ def repo_of(folder):
 def by_path(folder, repos):
     """(repo, worktree's top folder) when folder is a repo, under it, or under `<repo>.worktrees/`; else None.
     Decided from the path alone, so a slow git cannot change it. repos are realpaths; folder is resolved here."""
-    while folder and not os.path.isdir(folder) and folder != os.path.dirname(folder):
-        folder = os.path.dirname(folder)
-    folder = os.path.realpath(folder)
+    folder = os.path.realpath(folder)  # a folder that does not exist yet resolves too, so no walk up is needed
     for repo in repos:
         if folder == repo or folder.startswith(repo + "/"):
             return repo, repo
