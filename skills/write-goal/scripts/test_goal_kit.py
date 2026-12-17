@@ -852,6 +852,131 @@ def reports_test() -> None:
         assert ahead(last) == check(master=kit(last), progress=before), (ahead(last), check(master=kit(last), progress=before))
 
 
+def page_test() -> None:
+    """Pages 1: page.py writes a goal's page as static HTML from its master plan and progress file: the header, the own
+    section, escaped text, the three marks, the Now stamp as its As-of, the default path, and a repo's own template."""
+    with tempfile.TemporaryDirectory() as tmp:
+        repo, texts, check, tick = goal_fixture(tmp)
+        tick("main")  # step 1 ticked, landed: main
+        prog = f"{repo}/docs/plans/2026-01-01-t-progress.md"
+        with open(prog) as f:
+            text = f.read()
+        text = re.sub(r"^\*\*Now \([^)]*\):\*\* .*$", "**Now (2026-01-01 08:00 UTC):** <b>x</b> is running", text, count=1, flags=re.M)
+        withreports = text.replace("\n## Rulings", "\n- 2026-01-01 09:00 UTC: finish merged: #5: shipped <u>it</u>\n\n## Rulings", 1)
+        assert withreports != text
+        with open(prog, "w") as f:
+            f.write(withreports)
+        mark = lambda html, name: re.search(rf'<[a-z]+ [^>]*\bdata-loopkit="{name}"', html) is not None
+        want = f"{repo}/docs/plans/2026-01-01-t-page.html"
+
+        got = run("page.py", "t", "2026-01-01", cwd=repo)  # the default path, printed
+        assert got.returncode == 0, got.stderr
+        assert os.path.realpath(got.stdout.strip()) == os.path.realpath(want) and os.path.isfile(want), (got.stdout, want)
+        with open(want) as f:
+            html = f.read()
+        words = re.sub(r"\s+", " ", re.sub(r"<[^>]*>", " ", html))
+        assert "Level L3" in words and "Parent lead" in words, words[:400]  # the master plan's header line
+        assert "As of 2026-01-01 08:00 UTC" in words, words[:400]  # the Now stamp, not the clock
+        assert "Plan 1 step 1" in words and "landed: main" in words, words  # a step with its tick and where it landed
+        assert "shipped" in words and "finish merged: #5" in words, words  # the Reports lines
+        assert "https://claude.ai/artifact/" in html  # the Tracking line's link
+        # a goal's own words never become markup
+        assert "&lt;b&gt;x&lt;/b&gt; is running" in html and "<b>x</b>" not in html and "<u>" not in html, html
+        # the three marks are attributes of elements, and the children section reads "No children." until the roll-up
+        for name in ("header", "own", "children"):
+            assert mark(html, name), name
+        assert "No children." in words
+        assert len(html.encode()) < 200_000 and "<script" not in html
+        # no date: the one goal's; --out: where it says; a goal with no ## Reports still builds, with no reports in it
+        out = f"{tmp}/elsewhere.html"
+        nor = re.sub(r"## Reports\n.*?(?=## Rulings)", "", withreports, flags=re.S)
+        assert "## Reports" not in nor
+        with open(prog, "w") as f:
+            f.write(nor)
+        got = run("page.py", "t", "--session", "lead", "--out", out, cwd=repo)  # --session is accepted and ignored for now
+        assert got.returncode == 0 and got.stdout.strip() == out, (got.stdout, got.stderr)
+        with open(out) as f:
+            bare = f.read()
+        assert "As of 2026-01-01 08:00 UTC" in re.sub(r"\s+", " ", re.sub(r"<[^>]*>", " ", bare)) and "shipped" not in bare and mark(bare, "own"), bare
+        # the As-of is the progress file's stamp whatever the clock says
+        with open(prog, "w") as f:
+            f.write(nor.replace("Now (2026-01-01 08:00 UTC)", "Now (2031-05-06 07:08 UTC)"))
+        assert run("page.py", "t", "2026-01-01", "--out", out, cwd=repo).returncode == 0
+        with open(out) as f:
+            assert "<dd>2031-05-06 07:08 UTC</dd>" in f.read()
+        # a repo's own copy of the template wins over the kit's
+        with open(f"{repo}/.claude/loopkit/page.html", "w") as f:
+            f.write('<html><body data-loopkit="header">OWN COPY {{TITLE}} {{LEVEL}}</body></html>')
+        assert run("page.py", "t", "2026-01-01", "--out", out, cwd=repo).returncode == 0
+        with open(out) as f:
+            assert "OWN COPY T L3" in f.read()
+        # a missing goal or progress Now is refused, with nothing written
+        os.remove(f"{repo}/.claude/loopkit/page.html")
+        gone = f"{tmp}/gone.html"
+        assert run("page.py", "nope", "--out", gone, cwd=repo).returncode != 0 and not os.path.exists(gone)
+        # --out into a missing directory is one line naming the path, not a traceback
+        bad = f"{tmp}/nodir/x.html"
+        got = run("page.py", "t", "2026-01-01", "--out", bad, cwd=repo)
+        assert got.returncode != 0 and "Traceback" not in got.stderr and bad in got.stderr and len(got.stderr.strip().splitlines()) == 1, got.stderr
+        # a master with no Level or Parent shows "none"
+        master = f"{repo}/docs/plans/2026-01-01-t-master.md"
+        with open(master) as f:
+            mtext = f.read()
+        with open(master, "w") as f:
+            f.write(re.sub(r"^Level:.*\n", "", mtext, flags=re.M))
+        assert run("page.py", "t", "2026-01-01", "--out", out, cwd=repo).returncode == 0
+        with open(out) as f:
+            words = re.sub(r"\s+", " ", re.sub(r"<[^>]*>", " ", f.read()))
+        assert "Level none" in words and "Parent none" in words, words[:400]
+        with open(master, "w") as f:
+            f.write(mtext)
+        # no Tracking line: no link. A Tracking URL with a quote stays escaped inside the href
+        with open(prog) as f:
+            ptext = f.read()
+        link = lambda url: re.sub(r"^((?:\*\*)?Tracking:(?:\*\*)? )https://\S+", lambda m: m.group(1) + url, ptext, count=1, flags=re.M)
+        assert link("https://x/y") != ptext
+        with open(prog, "w") as f:
+            f.write(re.sub(r"^(?:\*\*)?Tracking:.*\n", "", ptext, flags=re.M))
+        assert run("page.py", "t", "2026-01-01", "--out", out, cwd=repo).returncode == 0
+        with open(out) as f:
+            assert "href=" not in f.read()
+        with open(prog, "w") as f:
+            f.write(link('https://x/"onmouseover="a'))
+        assert run("page.py", "t", "2026-01-01", "--out", out, cwd=repo).returncode == 0
+        with open(out) as f:
+            quoted = f.read()
+        assert 'href="https://x/&quot;onmouseover=&quot;a"' in quoted and '"onmouseover="' not in quoted, quoted
+        # a malformed Now is one clear line and exit 1, with no traceback
+        with open(prog, "w") as f:
+            f.write(re.sub(r"^\*\*Now \(", "**Now [", ptext, count=1, flags=re.M))
+        got = run("page.py", "t", "2026-01-01", "--out", out, cwd=repo)
+        assert got.returncode == 1 and "Traceback" not in got.stderr and "Now" in got.stderr and len(got.stderr.strip().splitlines()) == 1, got.stderr
+        # step text is escaped like every other word of the goal
+        stepped = re.sub(r"^(- \[[ xX]\] )", r"\1<b>x</b> ", ptext, count=1, flags=re.M)
+        assert stepped != ptext
+        with open(prog, "w") as f:
+            f.write(stepped)
+        assert run("page.py", "t", "2026-01-01", "--out", out, cwd=repo).returncode == 0
+        with open(out) as f:
+            escaped = f.read()
+        assert "&lt;b&gt;x&lt;/b&gt;" in escaped and "<b>x</b>" not in escaped, escaped
+        # a Tracking link is https only: http: and javascript: give no link
+        for url in ("http://x", "javascript:alert(1)"):
+            with open(prog, "w") as f:
+                f.write(link(url))
+            assert run("page.py", "t", "2026-01-01", "--out", out, cwd=repo).returncode == 0
+            with open(out) as f:
+                assert "href=" not in f.read(), url
+        # a page that would pass 200 KB is refused: exit 1, one line, nothing written
+        huge = "|" + "|".join(["a" * 300] * 700) + "|\n|x|\n"
+        assert "## What is left\n" in ptext
+        with open(prog, "w") as f:
+            f.write(ptext.replace("## What is left\n", "## What is left\n\n" + huge, 1))
+        big = f"{tmp}/big.html"
+        got = run("page.py", "t", "2026-01-01", "--out", big, cwd=repo)
+        assert got.returncode == 1 and "200000" in got.stderr and len(got.stderr.strip().splitlines()) == 1 and not os.path.exists(big), got.stderr
+
+
 def person_words_test() -> None:
     """The kit's skills never name its people; a commit author that is no person (a spike's `fixture`, a bot) is not one."""
     assert person_words("Jane Doe\nfixture\ndependabot[bot]\nA. Smith\n") == {"Jane", "Doe", "Smith"}, person_words("Jane Doe\nfixture\ndependabot[bot]\nA. Smith\n")
@@ -1992,7 +2117,7 @@ def main() -> None:
     land_stack_test()
     for t in (copy_without_plugin_test, ladder_goal_test,ladder_lands_test, ladder_landed_test, closed_test, runs_test, opus_build_test, issue_test, file_edit_test,
               goal_size_test, goal_warn_test, runner_plumbing_test, closed_markdown_test, test_run_anchor_test, opus_whole_line_test, issue_github_test,
-              template_rules_test, parse_and_warning_test, estimates_test, plan_total_test, shipping_test, gate_test, levels_test, new_goal_levels_test, reports_test, person_words_test):
+              template_rules_test, parse_and_warning_test, estimates_test, plan_total_test, shipping_test, gate_test, levels_test, new_goal_levels_test, reports_test, page_test, person_words_test):
         t()
     print("goal kit ok")
 

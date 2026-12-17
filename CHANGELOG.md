@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.14.17
+## 0.14.18
 
 The land-stack scenario test starts about 20% fewer git processes, so it stays inside its time on a busy machine. No goal or PR check changes, and `land-stack.py` is unchanged.
 
@@ -8,9 +8,22 @@ The land-stack scenario test starts about 20% fewer git processes, so it stays i
 | --- | --- |
 | The git the scenario starts (its own helper's, `land-stack.py`'s and the fake gh's) runs with automatic maintenance and gc off, and the test's bare origin does not start upkeep on each push (`receive.autogc=false`). The fake gh reads branch heads from the bare origin with `for-each-ref` instead of `ls-remote`. 1,907 git processes per run before, 1,524 after. | `skills/write-goal/scripts/test_goal_kit.py` |
 
-### Upgrading from 0.14.16
+### Upgrading from 0.14.17
 
 Nothing to copy for goals. A repo whose copy of the kit has its own land-stack test with a fake gh can make the same three changes there.
+
+## 0.14.17
+
+A goal can write its own page (pages piece 1). Nothing changes for a goal that does not run `page.py`; no check reads the page yet.
+
+| Change | Where |
+| --- | --- |
+| `page.py <slug> [<date>] [--session <name>] [--out <file>]` writes one goal's page as static HTML, with no script, from its master plan and progress file: the title, Level, Parent, `As of <the progress file's Now stamp> UTC` (never the clock) and the Tracking link; then Now, Waiting on, In flight, What is left, Steps with their ticks and `landed:` text, and the Reports lines. All text is HTML-escaped and the page stays under 200 KB. The default path is `<plans_dir>/<date>-<slug>-page.html`. `--session` is accepted and ignored until the children's roll-up; the children section reads "No children." | `page.py`, `templates/page.html`, SKILL.md |
+| The page's three sections are elements marked `data-loopkit="header"`, `"own"` and `"children"`. A repo's own `.claude/loopkit/page.html` wins over the kit's template | `templates/page.html` |
+
+### Upgrading from 0.14.16
+
+Copy `skills/write-goal/scripts/page.py` and `skills/write-goal/templates/page.html`. Nothing else changes.
 
 ## 0.14.16
 
