@@ -56,6 +56,7 @@ and Python 3.10 or newer (macOS's own `/usr/bin/python3` is 3.9 and fails). Repo
    (UI), curl request and response (service) or the command's run (CLI);
    success and failure signals for the rollout; simplify, self-review and
    the constitution cross-checked. `check-pr.py <PR>` checks it, and CI runs it on every PR.
+   It refuses an R0 claim on a change to any file outside the repo's `not_code` patterns (R0 is text and docs only; files under `plans_dir` count as text too).
 
 Lessons from the owner's corrections across runs are built in: asks tracked
 from the intent to the final message, choices about people and their data
