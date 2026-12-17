@@ -28,7 +28,7 @@ $ echo '{"tool_name":"Bash","tool_input":{"command":"git commit -m \"never use -
 
 ```
 $ echo '{"tool_name":"Bash","tool_input":{"command":"sed -i s/a/b/ notes.md"},"cwd":"/tmp/synthetic-repo"}' | LOOPKIT_LEVEL=L3 LOOPKIT_SESSION=x python3 hooks/shell_guard.py
-{"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": "loopkit: files change through the Read, Edit and Write tools, never the shell (the owner: \"this is SOP! not a one off ask\"). A program's own output file (a test report, a build artifact, a tool's -o) is fine."}}
+{"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": "loopkit: files change through the Read, Edit and Write tools, never the shell (the owner: \"this is SOP! not a one off ask\"). `cmd > file` is a shell write: use the program's own output flag. A program's own output file (a test report, a build artifact, a tool's -o) is fine."}}
 [exit 0]
 $ echo '{"tool_name":"Bash","tool_input":{"command":"pytest --junitxml=r.xml"},"cwd":"/tmp/synthetic-repo"}' | LOOPKIT_LEVEL=L3 LOOPKIT_SESSION=x python3 hooks/shell_guard.py
 [exit 0]
@@ -39,4 +39,23 @@ $ echo '{"tool_name":"Bash","tool_input":{"command":"pytest --junitxml=r.xml"},"
 ```
 $ echo '{"tool_name":"Bash","tool_input":{"command":"echo x > f"},"cwd":"/tmp/synthetic-repo"}' | python3 hooks/shell_guard.py
 [exit 0]
+```
+
+## After review: what a wrapper, a heredoc, a mirror push and arithmetic do
+
+Run on the final head with `LOOPKIT_LEVEL=L3 LOOPKIT_SESSION=x`; the reason is cut to its first words here ("force" is the
+force-push reason, "write" the shell-write reason); no line means allowed, exit 0.
+
+```
+git push --mirror origin                                  -> deny (force)
+heavy w git push -f                                       -> deny (force)
+heavy w sed -i s/a/b/ f                                   -> deny (write)
+bash <<EOF / git push -f / EOF                            -> deny (force)
+python3 - <<'EOF' / open('f','w').write('x') / EOF        -> deny (write)
+node <<'EOF' / require('fs').writeFileSync('f','x') / EOF -> deny (write)
+python3 - <<'EOF' / print(1) / EOF                        -> allowed
+git commit -F - <<'EOF' / msg / EOF                       -> allowed
+(( n > 0 )) && echo y                                     -> allowed
+echo $(( 3 > 2 ))                                         -> allowed
+echo x > f                                                -> deny (write)
 ```
