@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.14.25
+
+The `Lands:` check reads a step numbered `1a.`. It read steps with its own pattern and skipped them, while the model and estimate checks read them through `plan_steps()`, so a `1a.` step with no `Lands:` line passed. A goal on an older kit prints what it printed before.
+
+| Change | Where |
+| --- | --- |
+| From the kit named by `LANDS_1A`, the landing check and the model check read a plan's steps through `plan_steps()`: a `1a.` step (or a `- ` step) with no `Lands:` line or no model fails like a plain one. The steps still end at the first line starting with `**`, so a trailing bold paragraph is not part of the last step. | `check-goal.py`, `check-pr.py`, `test_goal_kit.py` |
+
+### Upgrading from 0.14.24
+
+Copy `skills/write-goal/scripts/check-goal.py` and `check-pr.py`.
+
 ## 0.14.24
 
 The privacy checker drops redundant matching paths (the letters-only token prefix, the dash-run joining and the whole-token set); the substring scan already yields the same strings. Behaviour unchanged. A new test pins the scan's length and dash bounds with made-up words.
