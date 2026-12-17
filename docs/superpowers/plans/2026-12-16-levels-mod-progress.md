@@ -137,3 +137,6 @@ loopkit work item (`levels-mod`, session kit-levels-mod, parent loopkit-orchestr
 - 2026-12-17 00:20 UTC: PR #54 fixed (3955b17, then 4af5e90 for a slot left held when the last word was empty or ended
   in whitespace); review CLEAN at 4af5e90; check 504 pass. Main moved (#52 merged), so #54 conflicts on CHANGELOG.md:
   rebase dispatched (haiku). #53 conflicts too; its confirmation review is still running.
+- 2026-12-17 00:23 UTC: #54 rebased (51f9a23; range-diff shows only CHANGELOG and import context); check 515 pass.
+  Change from chief-of-agents via the parent: the reference script now queues first come, first served (tickets in
+  `<base>.queue`). #54's merge is held; the queue goes into it (sonnet), then a review of that diff. Design 10 updated.

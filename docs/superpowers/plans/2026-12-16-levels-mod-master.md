@@ -94,7 +94,10 @@ The plan 3 design file is the base. Where this plan differs, this plan rules (ea
    `{ "heavy": { "slots": 2, "checks": [ { "name": "pre-queue", "run": "make pre-queue" }, ... ] } }`, where `run` is
    a command prefix matched against each part of a Bash command. It is read from the blueprint in use (the accepted
    one, so a change cannot drop a heavy check to dodge the lock; else the base's, as core `used` gives it); with
-   neither, the working file. The mod's guard
+   neither, the working file. Waiting is first come, first served, as the script does since 2026-12-16 19:23 local:
+   each waiter writes a ticket `<epoch>-<pid>` in `<base>.queue`, shared with the script; only the oldest live tickets,
+   as many as there are free slots, may take one; a dead ticket is cleared; it polls every 10 s; `status` lists the
+   slots, then the queue. The mod's guard
    (beside design 9): any session, `Bash` whose command runs a named check not under `loopkit heavy` is refused with
    the command to use; a repo naming none is untouched. Ark reads it when it moves to main's line.
 
