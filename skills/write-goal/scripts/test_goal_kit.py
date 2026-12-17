@@ -2388,10 +2388,10 @@ def mutation_box_test() -> None:
         git("init", "-q")
         with open(f"{repo}/a.py", "w") as f:
             f.write("x = 0\n")
-        git("add", "."), git("commit", "-qm", "base")
+        git("add", "."), git("commit", "-qm", "base")  # pyright: ignore[reportUnusedExpression]  # two git calls, run in order
         with open(f"{repo}/a.py", "w") as f:
             f.write("x = 0\n" + "y = 1\n" * 250)
-        git("add", "."), git("commit", "-qm", "big")
+        git("add", "."), git("commit", "-qm", "big")  # pyright: ignore[reportUnusedExpression]  # two git calls, run in order
         with open(f"{repo}/body.md", "w") as f:
             f.write("Risk: R1 because a demo\n\n## Assurance\n\n- mutation\n```\n3 of 3 killed\n```\n")
         r = run("check-pr.py", f"{repo}/body.md", "--base", "HEAD~1", cwd=repo)
