@@ -411,8 +411,10 @@ class Guard(unittest.TestCase):
             self.refused(c, cwd=self.sub)
 
     def test_a_program_by_path_is_not_excused(self):
-        self.write_checks(f"[repo {self.app}]\nmake $\n./scripts/check\n")
+        self.write_checks(f"[repo {self.app}]\nmake $\n./scripts/check\nbash\nzsh\n")
         try:
+            self.refused("bash -h")  # a shell is no program that only answers
+            self.refused("zsh --version")
             self.refused("/usr/bin/make -v")
             self.refused("./scripts/check --help")
         finally:
