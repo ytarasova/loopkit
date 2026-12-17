@@ -30,6 +30,7 @@ import sys
 
 sys.dont_write_bytecode = True  # before the imports below: a hook writes no file, not even a .pyc
 
+import functools  # noqa: E402
 import json  # noqa: E402
 import os  # noqa: E402
 import re  # noqa: E402
@@ -242,6 +243,12 @@ def scan(cmd, cwd, depth=0):
     return force, write, kill, opaque
 
 
+@functools.lru_cache(maxsize=1)
+def walked(cmd, cwd):
+    """walk(cmd, cwd, True) read once for the four tracker rules (a 280 KB command is read once, not four times)."""
+    return tuple(walk(cmd, cwd, True))
+
+
 def data_file(w, folder):
     """The text of each `@file` data argument of w (`-d @f`, `--data-binary @f`, `-d@f`, `--data=@f`) that is a regular
     file of at most 64 KB and readable; a missing or unreadable one is nothing."""
@@ -269,7 +276,7 @@ def linear_mutation(cmd, cwd):
     def tool(w):
         return base(w[0]) in HTTP or re.fullmatch(r"python[\d.]*|node", base(w[0])) is not None
 
-    for w, folder in walk(cmd, cwd, True):
+    for w, folder in walked(cmd, cwd):
         if tool(w) and hit(base(w[0]), " ".join(w) + " " + data_file(w, folder)):
             return True
     for before, body in heredocs(cmd):
@@ -281,7 +288,7 @@ def linear_mutation(cmd, cwd):
 def jira_cli(cmd, cwd):
     """Whether cmd runs a Jira CLI write: `acli jira <noun> <verb>` or jira-cli's `jira issue|epic|sprint <verb>`, the
     verb in JIRA_VERBS. Cheap: the first three (two) words that are not flags; a flag with a value before them hides it."""
-    for w, _ in walk(cmd, cwd, True):
+    for w, _ in walked(cmd, cwd):
         args = [a for a in w[1:] if not a.startswith("-")]
         if base(w[0]) == "acli" and len(args) > 2 and args[0] == "jira" and args[2] in JIRA_VERBS:
             return True
@@ -304,7 +311,7 @@ def jira_rest(cmd, cwd):
     """Whether cmd is curl, wget, http/https or xh calling `<host>.atlassian.net/rest/...` to write: a POST, PUT, PATCH or
     DELETE (-X, --request, --method, or httpie's method word), or a body (-d, --data*, --json, -F, --form, -T, --post-data,
     httpie items) with no explicit GET (-X GET, -G, --method=GET, `GET`). A GET passes. The host must end in .atlassian.net."""
-    for w, _ in walk(cmd, cwd, True):
+    for w, _ in walked(cmd, cwd):
         b, args = base(w[0]), w[1:]
         if b not in HTTP or not any(JIRA_URL.match(a) for a in args):
             continue
@@ -339,7 +346,7 @@ def tracker_api_unreadable(cmd, cwd):
     """Whether cmd is curl, wget, http/https or xh naming atlassian.net or api.linear.app with something not parsed: a `$` or
     a backtick in the URL, the method or a body argument (httpie: anywhere), or an option not in KNOWN_OPT. Refused: what
     it sends cannot be read, so it is not guessed."""
-    for w, _ in walk(cmd, cwd, True):
+    for w, _ in walked(cmd, cwd):
         args = w[1:]
         if base(w[0]) not in HTTP or not TRACKER_HOST.search(" ".join(args)):
             continue
