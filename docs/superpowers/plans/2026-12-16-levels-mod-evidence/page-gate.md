@@ -1,0 +1,38 @@
+# Page gate: live evidence
+
+The hook run as Claude Code runs it: hook JSON on stdin, in a synthetic temp git repo whose `skills/write-goal/scripts/check-page.py`
+is a stub (`tests/fixtures/stub-check-page.py`) with `STUB_EXIT` and `STUB_OUT` set per run. `LOOPKIT_LEVEL=L3 LOOPKIT_SESSION=x` unless noted.
+
+## A report is refused while the page is stale
+
+```
+$ echo '{"tool_name":"Bash","tool_input":{"command":"python3 skills/write-goal/scripts/progress.py g report merged 5 \"done\""},"cwd":"/tmp/synthetic-repo"}' | STUB_EXIT=1 STUB_OUT='page "g" is out of date: as of 10:00, the progress file at 11:00; rebuild it with page.py g.' python3 hooks/page_gate.py
+{"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": "loopkit: the goal's page is stale or broken, so this report is not recorded yet:\npage \"g\" is out of date: as of 10:00, the progress file at 11:00; rebuild it with page.py g.\nrebuild it with page.py g (local only; pages stay local), then report again."}}
+[exit 0]
+```
+
+## The same command with a passing page, at L1, or with no page yet is allowed
+
+```
+$ ... STUB_EXIT=0 python3 hooks/page_gate.py
+[exit 0]
+$ ... LOOPKIT_LEVEL=L1 STUB_EXIT=1 python3 hooks/page_gate.py
+[exit 0]
+$ ... STUB_EXIT=1 STUB_OUT='page "g" has no HTML at docs/plans/x-page.html.' python3 hooks/page_gate.py
+page_gate: check-page.py exit 1, no page or no verdict; allowing
+[exit 0]
+```
+
+## Mutation: 4 of 4 killed
+
+Each mutant applied alone, the named test run, then reverted.
+
+```
+level check removed (L1 gated)            -> test_no_level_and_low_levels_allowed FAILED
+"blocker" added to the gated kinds        -> test_other_kinds_and_other_commands_allowed FAILED
+missing-page text no longer fails open    -> test_missing_page_fails_open FAILED
+reader replaced by cmd.split()            -> test_wrapped_forms_refused FAILED
+```
+
+The tests were written after the first version of the hook, not before; each test was shown to fail by the mutant that removes
+the behavior it pins.
