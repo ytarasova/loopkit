@@ -156,7 +156,7 @@ def main() -> None:
         want = re.match(rf"\*\*Now \(({STAMP})", now.group(0)) if now else None
         if want and not seen:
             fails.append(f'page "{name}" is out of date: it has no "As of {STAMP} UTC"; rebuild it with page.py {name}.')
-        elif want and seen.group(1) < want.group(1):  # zero-padded, so the text order is the time order
+        elif want and seen and seen.group(1) < want.group(1):  # zero-padded, so the text order is the time order
             fails.append(f'page "{name}" is out of date: as of {seen.group(1)}, the progress file at {want.group(1)}; rebuild it with page.py {name}.')
     print(*notes, sep="\n", file=sys.stderr) if notes else None
     print(*fails, sep="\n") if fails else print("ok")

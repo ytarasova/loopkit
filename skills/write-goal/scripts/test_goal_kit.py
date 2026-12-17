@@ -8,6 +8,8 @@ evidence and a signal, and fails one missing either, with a link alone, with a l
 changes and no screenshot.
 """
 
+# A failed match or lookup raises in a test, which fails it: the Optional rules would only add asserts.
+# pyright: reportOptionalMemberAccess=false
 import contextlib
 import datetime
 import glob
@@ -140,7 +142,7 @@ def risk_pr_test() -> None:
             return subprocess.run(["git", "-C", repo, *a], check=True, capture_output=True, text=True).stdout.strip()
 
         def put(name: str, text: str | bytes) -> None:
-            with open(f"{repo}/{name}", "wb" if isinstance(text, bytes) else "w", **({} if isinstance(text, bytes) else {"newline": ""})) as f:
+            with open(f"{repo}/{name}", "wb" if isinstance(text, bytes) else "w", **({} if isinstance(text, bytes) else {"newline": ""})) as f:  # pyright: ignore[reportCallIssue, reportArgumentType]  # the mode picks the kwargs: pyright cannot follow it
                 f.write(text)
         subprocess.run(["git", "init", "-q", "--bare", bare], check=True)
         g("init", "-q", "-b", "main")
@@ -616,7 +618,7 @@ def land_stack_test() -> None:
             st["prs"]["5"].pop(key); save(st)
         # A run on a body edit replaces the failed run on the push before it: the newest run of each check decides.
         spec = importlib.util.spec_from_file_location("land_stack", os.path.join(HERE, "land-stack.py"))
-        ls = importlib.util.module_from_spec(spec); spec.loader.exec_module(ls)
+        ls = importlib.util.module_from_spec(spec); spec.loader.exec_module(ls)  # pyright: ignore[reportArgumentType]  # the file exists, so the spec does
         runs = [{"workflowName": "check-pr", "name": "check-pr", "conclusion": "FAILURE", "startedAt": "2026-01-01T10:00:00Z"},
                 {"workflowName": "check-pr", "name": "check-pr", "conclusion": "SUCCESS", "startedAt": "2026-01-01T10:05:00Z"},
                 {"workflowName": "ci", "name": "check-pr", "conclusion": "FAILURE", "startedAt": "2026-01-01T09:00:00Z"}]
@@ -1457,7 +1459,7 @@ def plan_eta_test() -> None:
         assert "has no ETA" in new(progress=with_line("soon"))
         assert "ETA" not in new(progress=with_line(f"2999-01-01 09:00 {zone}"))
         utc = new(progress=with_line("2999-01-01 09:00 UTC"))
-        assert f"Plan 1's ETA is in UTC (2999-01-01 09:00 UTC): the owner reads it in their local time, labelled with its zone as date +%Z prints it on their machine" in utc, utc
+        assert "Plan 1's ETA is in UTC (2999-01-01 09:00 UTC): the owner reads it in their local time, labelled with its zone as date +%Z prints it on their machine" in utc, utc
         past = new(progress=with_line(f"2020-01-01 09:00 {zone}"))
         assert f"Plan 1's ETA (2020-01-01 09:00 {zone}) is before the Now line (" in past and "restate it from measured durations" in past, past
         assert "before the Now line" not in new(progress=with_line("2020-01-01 09:00 XYZ"))  # not this machine's zone: not comparable
@@ -1743,6 +1745,7 @@ def page_test() -> None:
         flat = re.sub(r"\s+", " ", re.sub(r"<[^>]*>", " ", rows))
         assert "2 of 3" in flat and "0 of 1" in flat, flat  # steps ticked of total
         assert "last report" in flat and "first" not in flat and "beta only" in flat, flat  # the last Reports line
+        assert "beta runs" in flat, flat  # the row's Now text
         assert "&lt;b&gt;x&lt;/b&gt;" in rows and "<b>x" not in rows, rows  # a child's words are escaped
         assert "2026-01-02 10:00" in flat and "word" in flat and flat.count("word") < 40, flat  # its stamp; its Now cut to 160
         assert "2026-01-02-alpha-page.html" in rows and "2026-01-02-beta-page.html" not in rows, rows  # a page only if it exists
@@ -1835,7 +1838,7 @@ def page_check_test() -> None:
             assert got.returncode == 1 and 'script 1 ("module") does not parse' in got.stdout, got.stdout
         empty = f"{tmp}/empty-path"
         os.mkdir(empty)
-        os.symlink(shutil.which("git"), f"{empty}/git")  # a PATH with git and no node
+        os.symlink(shutil.which("git"), f"{empty}/git")  # pyright: ignore[reportArgumentType]  # the suite needs git, so it is found  # a PATH with git and no node
         got = cp("t", "--html", broken, path=empty)
         assert got.returncode == 0 and got.stdout == "ok\n" and "script 1 not checked (no node)" in got.stderr, (got.stdout, got.stderr)
         # another type gets a note, not a failure
@@ -1849,7 +1852,7 @@ def page_check_test() -> None:
         # node runs under a cap: 50 scripts are checked (counted by a fake node on PATH), the 51st is a note
         fake = f"{tmp}/fake"
         os.mkdir(fake)
-        os.symlink(shutil.which("git"), f"{fake}/git")
+        os.symlink(shutil.which("git"), f"{fake}/git")  # pyright: ignore[reportArgumentType]  # the suite needs git, so it is found
         with open(f"{fake}/node", "w") as f:
             f.write(f'#!/bin/sh\necho x >> "{tmp}/calls"\n')
         os.chmod(f"{fake}/node", 0o755)
@@ -1871,10 +1874,10 @@ def page_check_test() -> None:
             f.write(f"#!/bin/sh\nexec {shutil.which('sleep')} 20\n")
         sys.path.insert(0, HERE)
         spec = importlib.util.spec_from_file_location("check_page", os.path.join(HERE, "check-page.py"))
-        mod = importlib.util.module_from_spec(spec)
+        mod = importlib.util.module_from_spec(spec)  # pyright: ignore[reportArgumentType]  # the file exists, so the spec does
         spec.loader.exec_module(mod)
         assert mod.NODE_TIMEOUT == 10
-        mod.NODE_TIMEOUT = 0.5
+        mod.NODE_TIMEOUT = 0.5  # pyright: ignore[reportAttributeAccessIssue]  # a module loaded by path: its attributes are unknown
         was = os.environ["PATH"]
         os.environ["PATH"] = fake
         try:
@@ -2057,7 +2060,7 @@ def pr_body_ci_shape_test() -> None:
 
 def closed_test() -> None:
     """C4: check-pr --closed wants the deployed sha and the signal's reading; check-goal asks it of every ticked step."""
-    cpr = importlib.import_module("check-pr")
+    importlib.import_module("check-pr")
     with tempfile.TemporaryDirectory() as tmp:
         subprocess.run(["git", "init", "-q", tmp], check=True)
         os.makedirs(f"{tmp}/.claude")
@@ -2398,10 +2401,10 @@ def mutation_box_test() -> None:
         git("init", "-q")
         with open(f"{repo}/a.py", "w") as f:
             f.write("x = 0\n")
-        git("add", "."), git("commit", "-qm", "base")
+        git("add", "."), git("commit", "-qm", "base")  # pyright: ignore[reportUnusedExpression]  # two git calls, run in order
         with open(f"{repo}/a.py", "w") as f:
             f.write("x = 0\n" + "y = 1\n" * 250)
-        git("add", "."), git("commit", "-qm", "big")
+        git("add", "."), git("commit", "-qm", "big")  # pyright: ignore[reportUnusedExpression]  # two git calls, run in order
         with open(f"{repo}/body.md", "w") as f:
             f.write("Risk: R1 because a demo\n\n## Assurance\n\n- mutation\n```\n3 of 3 killed\n```\n")
         r = run("check-pr.py", f"{repo}/body.md", "--base", "HEAD~1", cwd=repo)
@@ -3243,7 +3246,7 @@ def kit_flow_test() -> None:
         assert pr(good.replace("```\n$ curl", "![s]( https://x.y/s.png)\n\n```\n$ curl")).strip() == "ok"
         assert "no such file" in run("check-pr.py", "nofile", cwd=repo).stderr
         os.makedirs(f"{repo}/bin")
-        os.symlink(shutil.which("git"), f"{repo}/bin/git")
+        os.symlink(shutil.which("git"), f"{repo}/bin/git")  # pyright: ignore[reportArgumentType]  # the suite needs git, so it is found
         nogh = subprocess.run([sys.executable, os.path.join(HERE, "check-pr.py"), "12"], cwd=repo,
                               capture_output=True, text=True, env={"PATH": f"{repo}/bin"})
         assert "gh not found" in nogh.stderr, nogh.stderr

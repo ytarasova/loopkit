@@ -34,6 +34,8 @@ python3 <base>/scripts/check-goal.py <slug>    # must print "ok"
 python3 <base>/scripts/test_goal_kit.py        # checks the checker
 ```
 
+In the kit's own repo, run `pipx run ruff==0.15.20 check .` (or `ruff check .` with that version installed; about 0.2 s) before the tests; CI's `lint` job runs the same.
+
 The master plan's header names the session's level and parent on one line, `Level: L3. Parent: <session>.`, from
 `new-goal.py --level` and `--parent` (`--parent` is required unless `--level L0`, which writes `Parent: none (L0 reports to the
 owner)` and refuses one). L1 reports to the owner, its parent L0; L3 to its L2, or to the L1 in a repo with no L2; only L0 has no parent. From the

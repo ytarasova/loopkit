@@ -13,8 +13,8 @@ from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 spec = importlib.util.spec_from_file_location("release", os.environ.get("RELEASE_PY") or os.path.join(ROOT, "scripts", "release.py"))  # RELEASE_PY: a mutant copy
-release = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(release)
+release = importlib.util.module_from_spec(spec)  # pyright: ignore[reportArgumentType]  # the file exists, so the spec does
+spec.loader.exec_module(release)  # pyright: ignore[reportOptionalMemberAccess]  # and so does its loader
 REAL_RUN = release.run
 EMAIL = "fixture@example.invalid"
 SCRIPTS = "skills/write-goal/scripts"
@@ -300,11 +300,11 @@ class ReleaseTest(unittest.TestCase):
             git(env.work, "add", "-A")
             git(env.work, "commit", "-q", "-m", "mine")
             git(env.work, "checkout", "-q", "main")
-            self.mine = git(env.work, "rev-parse", "feat")
+            self.mine = git(env.work, "rev-parse", "feat")  # pyright: ignore[reportAttributeAccessIssue]  # a test's own scratch attribute
 
         env, fake, _, ok = self.go(setup=setup)
         self.assertTrue(ok)
-        self.assertEqual(git(env.work, "rev-parse", "feat"), self.mine)
+        self.assertEqual(git(env.work, "rev-parse", "feat"), self.mine)  # pyright: ignore[reportAttributeAccessIssue]  # set in setup above
 
     def test_a_refusal_leaves_the_starting_branch_checked_out(self):
         env, fake, _, ok = self.go(ci="failure")
@@ -321,7 +321,7 @@ class ReleaseTest(unittest.TestCase):
         for kw, word in (({"baseRefName": "dev"}, "base"), ({"isCrossRepository": True}, "fork"), ({"isDraft": True}, "draft"),
                          ({"state": "CLOSED"}, "CLOSED")):
             with self.subTest(kw=kw):
-                env, fake, _, ok = self.go(**kw)
+                env, fake, _, ok = self.go(**kw)  # pyright: ignore[reportArgumentType]  # kw is a PR field or two, spread into go's **kw
                 self.assertFalse(ok)
                 self.assertIn(word, self.err)
                 self.assertEqual(fake.gh("pr", "merge"), [])
@@ -683,7 +683,7 @@ class ReleaseTest(unittest.TestCase):
 
     @staticmethod
     def section(log, v="0.14.4"):
-        return re.search(rf"^## {re.escape(v)}\n(.*?)(?=^## |\Z)", log, re.M | re.S).group(1)
+        return re.search(rf"^## {re.escape(v)}\n(.*?)(?=^## |\Z)", log, re.M | re.S).group(1)  # pyright: ignore[reportOptionalMemberAccess]  # a missing section fails the test
 
     def scratch(self, **kw):
         tmp = tempfile.TemporaryDirectory()
