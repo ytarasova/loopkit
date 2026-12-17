@@ -18,7 +18,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 GATE = os.path.join(HERE, "..", "hooks", "page_gate.py")
 STUB = os.path.join(HERE, "fixtures", "stub-check-page.py")
 HOME = tempfile.mkdtemp()
-GITENV = {**{k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "LOOPKIT_", "CLAUDE_PLUGIN_ROOT", "STUB_"))},
+GITENV = {**{k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "LOOPKIT_", "TMUX", "ADE_", "CLAUDE_PLUGIN_ROOT", "STUB_"))},
           "HOME": HOME, "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1"}
 LEVEL = {"LOOPKIT_LEVEL": "L3", "LOOPKIT_SESSION": "x"}
 STALE = 'page "g" is out of date: as of 2026-12-16 10:00, the progress file at 2026-12-16 11:00; rebuild it with page.py g.'
