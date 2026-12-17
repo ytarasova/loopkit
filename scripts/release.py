@@ -105,7 +105,7 @@ def pair_ok(path, old, new, n):
 
 
 def check_version_diff(repo, n):
-    """Refuse unless the working tree differs from HEAD only by this release's substitutions: plain modifications of
+    """Refuse unless HEAD (the commit about to be pushed, hooks included) differs from HEAD^ only by this release's substitutions: plain modifications of
     plugin.json, CHANGELOG.md and the gate files, every changed line replaced in place (hunks with equal - and +
     counts, paired in order), no mode change, nothing added or deleted. The writer and this check are both ours:
     it guards the writer, not a reviewer."""
@@ -114,7 +114,7 @@ def check_version_diff(repo, n):
         if rc:
             raise Refuse(f"`git {' '.join(a)}` failed: {out.strip()[:200]}")
         return out
-    tok = g("diff", "--raw", "-z", "--no-renames", "--no-color").split("\0")[:-1]
+    tok = g("diff", "--raw", "-z", "--no-renames", "--no-color", "--no-textconv", "HEAD^", "HEAD").split("\0")[:-1]
     paths = []
     for meta, path in zip(tok[::2], tok[1::2]):
         m = meta.split()
@@ -123,7 +123,7 @@ def check_version_diff(repo, n):
         if path not in (".claude-plugin/plugin.json", "CHANGELOG.md") and not re.fullmatch(rf"{SCRIPTS}/[^/]+\.py", path):
             raise Refuse(f"the version commit would change {path}, which no release touches")
         paths.append(path)
-    sections = re.split(r"^diff --git .*\n", g("diff", "-U0", "--no-color", "--no-renames", "--no-ext-diff", "--text"), flags=re.M)[1:]
+    sections = re.split(r"^diff --git .*\n", g("diff", "-U0", "--no-color", "--no-renames", "--no-ext-diff", "--no-textconv", "--text", "HEAD^", "HEAD"), flags=re.M)[1:]
     if not paths or len(sections) != len(paths):
         raise Refuse("the version commit's diff does not match its file list")
     for path, sec in zip(paths, sections):
@@ -269,13 +269,16 @@ def _release(pr, repo, dry, st):
         st["moved"] = True
         ok("git", "checkout", "-q", "--detach", head if dry else "origin/main")  # a dry run has no squash: the PR head stands in
         set_version(repo, n)
-        check_version_diff(repo, n)
         ok("git", "add", "-u")
         ok("git", "commit", "-q", "-m", f"release: loopkit 0.14.{n}")
+        check_version_diff(repo, n)  # of the commit as made (hooks included), before any push
         sha = ok("git", "rev-parse", "HEAD")
         if dry:
             print(f"local release commit {sha} (a detached commit; `git branch <name> {sha}` keeps it)")
         if w("git", "push", "origin", "HEAD:refs/heads/main")[0]:
+            ok("git", "fetch", "origin")
+            if ancestor(sha, "origin/main"):  # the push landed, only its answer was lost
+                return sha, n
             if attempt >= 1:
                 raise Refuse(f"main moved again; PR {pr} is merged, so run it again: release.py {pr} resumes at the version commit")
             print("main moved; writing the version commit again on the new main")
@@ -285,41 +288,58 @@ def _release(pr, repo, dry, st):
     if sha is None:
         sha, n = version_commit(0)
     v = f"0.14.{n}"
-    log = ok("git", "show", f"{sha}:CHANGELOG.md")
-    sec = re.search(rf"^## {re.escape(v)}[ \t]*$(.*?)(?=^## |\Z)", log, re.M | re.S)
-    notes = sec.group(1).strip() if sec else ""
 
-    # d. main's own checks on the version commit
-    runs_cmd = ("gh", "api", f"repos/{{owner}}/{{repo}}/commits/{sha}/check-runs")
-    if dry:
-        w(*runs_cmd)
-    else:
-        start, end = time.monotonic(), time.monotonic() + CHECKS_LIMIT
-        while True:
-            runs = json.loads(ok(*runs_cmd)).get("check_runs", [])
-            if not runs and time.monotonic() - start >= HEAD_WAIT:
-                raise Refuse(f"no checks reported for main's {sha[:9]}; v{v} is not tagged: once main's checks run and pass, run release.py {pr} again")
-            if runs and all(c["status"] == "completed" for c in runs):
-                bad = [c["name"] for c in runs if c["conclusion"] not in ("success", "skipped", "neutral")]
-                if bad:
-                    raise Refuse(f"checks failed on main's {sha[:9]}: {', '.join(bad)}; v{v} is not tagged: fix main, then run release.py {pr} again (it resumes at the checks)")
-                break
-            if time.monotonic() >= end:
-                raise Refuse(f"main's checks on {sha[:9]} did not finish in 15 minutes; run release.py {pr} again to resume")
-            time.sleep(POLL)
+    def finish():  # main has the version commit from here on: whatever fails says so
+        log = ok("git", "show", f"{sha}:CHANGELOG.md")
+        sec = re.search(rf"^## {re.escape(v)}[ \t]*$(.*?)(?=^## |\Z)", log, re.M | re.S)
+        notes = sec.group(1).strip() if sec else ""
 
-    # e. release/0.14 and the tag
-    if not dry:
-        ok("git", "fetch", "origin")
-        if not ancestor("origin/release/0.14", sha):
-            raise Refuse(f"origin/release/0.14 is not an ancestor of {sha}; finish by hand")
-    if w("git", "push", "origin", f"{sha}:refs/heads/release/0.14")[0]:
-        raise Refuse(f"pushing release/0.14 failed; main has {sha}: run release.py {pr} again")
-    if w("gh", "release", "create", f"v{v}", "--target", sha, "--title", f"loopkit {v}", "--latest", "--notes", notes)[0]:
-        raise Refuse(f"creating release v{v} failed; run release.py {pr} again")
+        # d. main's own checks on the version commit: every page of check runs, and the commit statuses
+        runs_cmd = ("gh", "api", "--paginate", f"repos/{{owner}}/{{repo}}/commits/{sha}/check-runs", "--jq",
+                    ".check_runs[] | {name, status, conclusion}")
+        status_cmd = ("gh", "api", "--paginate", f"repos/{{owner}}/{{repo}}/commits/{sha}/status", "--jq",
+                      '.statuses[] | {name: .context, status: (if .state == "pending" then "in_progress" else "completed" end), conclusion: .state}')
+        if dry:
+            w(*runs_cmd)
+            w(*status_cmd)
+        else:
+            start, end = time.monotonic(), time.monotonic() + CHECKS_LIMIT
+            while True:
+                runs = [json.loads(x) for c in (runs_cmd, status_cmd) for x in ok(*c).splitlines() if x.strip()]
+                if not runs and time.monotonic() - start >= HEAD_WAIT:
+                    raise Refuse(f"no checks reported for main's {sha[:9]}")
+                if runs and all(c["status"] == "completed" for c in runs):
+                    bad = [c["name"] for c in runs if c["conclusion"] not in ("success", "skipped", "neutral")]
+                    if bad:
+                        raise Refuse(f"checks failed on main's {sha[:9]}: {', '.join(bad)}")
+                    if not any(c["conclusion"] == "success" for c in runs):
+                        raise Refuse(f"main's checks on {sha[:9]} were all skipped or neutral: none passed")
+                    break
+                if time.monotonic() >= end:
+                    raise Refuse(f"main's checks on {sha[:9]} did not finish in 15 minutes")
+                time.sleep(POLL)
+
+        # e. release/0.14 and the tag
+        if not dry:
+            ok("git", "fetch", "origin")
+            if not ancestor("origin/release/0.14", sha):
+                raise Refuse(f"origin/release/0.14 is not an ancestor of {sha}")
+            taken = [l.split()[0] for l in ok("git", "ls-remote", "origin", f"refs/tags/v{v}", f"refs/tags/v{v}^{{}}").splitlines() if l.strip()]
+            if taken and sha not in taken:
+                raise Refuse(f"tag v{v} now exists on another commit ({taken[-1][:9]})")
+        if w("git", "push", "origin", f"{sha}:refs/heads/release/0.14")[0]:
+            raise Refuse("pushing release/0.14 failed")
+        if w("gh", "release", "create", f"v{v}", "--target", sha, "--title", f"loopkit {v}", "--latest", "--notes", notes)[0]:
+            raise Refuse(f"creating release v{v} failed")
+
     if dry:
+        finish()
         print(f"dry run: would release loopkit {v}")
         return v
+    try:
+        finish()
+    except Exception as e:  # a Refuse or a traceback: either way main is ahead of the tags
+        raise Refuse(f"main has {sha} untagged; run release.py {pr} again ({e})") from e
 
     body = view("body")["body"]
     sig = re.search(r"^## Signal[ \t]*\n(.*?)(?=^## |\Z)", body, re.M | re.S)
