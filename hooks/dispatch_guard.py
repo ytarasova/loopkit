@@ -39,7 +39,7 @@ import subprocess  # noqa: E402
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from level import GIT_SECONDS, level  # noqa: E402
 
-EXEMPT = ("Explore", "Plan", "claude-code-guide", "web-fetch", "statusline-setup")
+EXEMPT = ("explore", "plan", "claude-code-guide", "web-fetch", "statusline-setup")  # compared in lower case
 OPUSLIKE = re.compile(r"opus|fable", re.I)
 TAIL, CAP = 200_000, 4_000_000
 DENY = "name the model: model: \"sonnet\" for a build, \"opus\" for review, design or diagnosis"
@@ -117,26 +117,31 @@ def described(ti):
 def judge(data):
     """The refusal reason for an Agent call, or None."""
     ti = data["tool_input"]
-    kind, cwd = ti.get("subagent_type") or "", data.get("cwd") or os.getcwd()
-    if kind in EXEMPT:
+    kind, cwd = str(ti.get("subagent_type") or ""), data.get("cwd") or os.getcwd()
+    fork, model = kind.lower() == "fork", ti.get("model")
+    if kind.lower() in EXEMPT:
         return None
     lv = level(cwd)
     if not lv or lv["level"] not in ("L2", "L3"):
         return None
-    if ti.get("model") and kind != "fork":  # a fork ignores its model: it is judged below
-        return DESC if OPUSLIKE.search(ti["model"]) and not described(ti) else None
+    env_var = os.environ.get("CLAUDE_CODE_SUBAGENT_MODEL", "")
+    forced = not fork and os.environ.get("CLAUDE_CODE_SUBAGENT_MODEL_FORCE") == "1" and bool(OPUSLIKE.search(env_var))
+    if model and isinstance(model, str) and not fork:  # a fork ignores its model; any other value counts as none
+        return DESC if (forced or OPUSLIKE.search(model)) and not described(ti) else None
     path, aid = data.get("transcript_path"), str(data.get("agent_id") or "")
     if re.fullmatch(r"[\w-]+", aid) and isinstance(path, str):  # a subagent: its own transcript beside the parent's
         own = os.path.join(os.path.splitext(path)[0], "subagents", f"agent-{aid}.jsonl")
         path = own if os.path.exists(own) else path
     opus = bool(OPUSLIKE.search(session_model(path) or ""))
-    if kind == "fork":  # runs on the session's model
+    if fork:  # runs on the session's model
         return DESC if opus and not described(ti) else None
-    env, pin = os.environ.get("CLAUDE_CODE_SUBAGENT_MODEL", ""), pinned(kind, cwd)
+    env, pin = env_var, pinned(kind, cwd)
     if os.environ.get("CLAUDE_CODE_SUBAGENT_MODEL_FORCE") == "1" and re.search(r"sonnet|haiku", env, re.I):
         return None  # the variable forces every subagent's model
     if pin not in ("", "inherit"):  # a pin wins over the variable, and `inherit` is a pin
-        return DESC if OPUSLIKE.search(pin) and not described(ti) else None
+        return DESC if (forced or OPUSLIKE.search(pin)) and not described(ti) else None
+    if not opus and (forced or (pin == "" and OPUSLIKE.search(env))):  # the variable puts it on opus; an opus session
+        return None if described(ti) else DESC  # is judged by the no-model rule below
     if not opus or (pin == "" and env.lower() not in ("", "inherit") and not OPUSLIKE.search(env)):
         return None
     return DENY

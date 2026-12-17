@@ -280,7 +280,7 @@ read of <goal>", "Verify: UX walk of <flow>")`. The kit's owner-read dispatch us
 `read` is not one of the six. A dispatch is on opus
 or fable when its explicit `model` is opus or fable (alias or full id), when it names no model and its type's agent file
 pins opus or fable, or when it is a fork in an opus or fable session. A sonnet or haiku dispatch passes with any
-description. A dispatch that names no model, in an opus or fable session, is judged by the first rule (below) first.
+description. A dispatch that names no model, in an opus or fable session, is judged by the first rule (above) first.
 
 - **Session model:** the last real assistant `message.model` (not `<synthetic>`) in the tail of `transcript_path`, 200 KB,
   doubled up to 4 MB while it holds none. For a subagent's call (the input carries `agent_id`), its own transcript,
