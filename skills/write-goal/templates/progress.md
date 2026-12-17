@@ -42,7 +42,7 @@ local time and its zone as date +%Z prints it, restated at every state change; a
 ## Steps
 
 A step is ticked only with its evidence file, `{{PLANS_DIR}}/{{DATE}}-{{SLUG}}-evidence/<plan>.<step>.md`, named on its line in
-parentheses and passing `check-pr.py`, with the rung it landed on (`landed: main`, `landed: set <name>` or `landed: plan PR`): `- [x] Plan 1 step 1: what, landed: main ({{PLANS_DIR}}/{{DATE}}-{{SLUG}}-evidence/1.1.md)`. A step closes only with its evidence file's `Live: <sha>` (what it was deployed as; a kit's merge commit on main) and `Signal reading: <number over its window>` (`check-pr.py --closed`); a step waiting on its signal stays open and holds no other step. A rung other than the plan's `Lands:` has a `Ruling: Plan N step M ...` line below, and only ever moves down the ladder. Once every
+parentheses and passing `check-pr.py`, with the landing it used (`landed: main`, `landed: set <name>` or `landed: plan PR`): `- [x] Plan 1 step 1: what, landed: main ({{PLANS_DIR}}/{{DATE}}-{{SLUG}}-evidence/1.1.md)`. A step closes only with its evidence file's `Live: <sha>` (what it was deployed as; a kit's merge commit on main) and `Signal reading: <number over its window>` (`check-pr.py --closed`); a step waiting on its signal stays open and holds no other step. A landing other than the plan's `Lands:` has a `Ruling: Plan N step M ...` line below, and only ever moves down the ladder. Once every
 box is ticked, `{{PLANS_DIR}}/{{DATE}}-{{SLUG}}-evidence/goal.md` gathers every use case's proof, carried forward where its code is unchanged and taken again where it changed, with the goal's release notes and user guide.
 
 - [x] Baselines read (when: the Log)
