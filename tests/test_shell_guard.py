@@ -409,6 +409,25 @@ class Guard(unittest.TestCase):
                   "git diff | head; cat x | tee /dev/null"):
             self.allowed(c, LEVEL)
 
+    # Ark L2's three must-pass shapes: its merge "yes" depends on these staying allowed at L3 (synthetic paths)
+    ARK_COMMIT = ("git commit -m \"$(cat <<'EOF'\nfeat: add x\n\nBody with $HOME and `ticks`.\n\n"
+                  "Co-Authored-By: Claude <noreply@anthropic.com>\nEOF\n)\"")
+    ARK_PR_CREATE = ("gh pr create --title \"feat: x\" --body \"$(cat <<'EOF'\n## Summary\n- a > b and c >> d in prose\n\n"
+                     "Risk: R1 because tests\nEOF\n)\"")
+    ARK_HEAVY = "heavy ark-l3 timeout 20m make test-file F=packages/core/src/x.test.ts"
+
+    def test_ark_must_pass_commit_heredoc(self):
+        self.allowed(self.ARK_COMMIT, LEVEL)
+        self.allowed("cd /x && git add -A && " + self.ARK_COMMIT, LEVEL)
+
+    def test_ark_must_pass_pr_create_and_edit(self):
+        self.allowed(self.ARK_PR_CREATE, LEVEL)
+        self.allowed("gh pr edit 104 --body-file /private/tmp/pr-body.md", LEVEL)
+
+    def test_ark_must_pass_heavy_timeout_make(self):
+        self.allowed(self.ARK_HEAVY, LEVEL)
+        self.allowed(self.ARK_HEAVY + " 2>&1", LEVEL)
+
     def test_the_level_is_read_only_when_the_command_needs_it(self):
         sys.dont_write_bytecode = True
         sys.path.insert(0, os.path.dirname(GUARD))

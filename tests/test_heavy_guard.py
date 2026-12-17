@@ -307,6 +307,16 @@ class Guard(unittest.TestCase):
             self.allowed(c)  # past the depth limit the heavy guard stops reading; it does not refuse or fail
         self.refused("eval " * 40 + "make lint")  # within the limit it still reads
 
+    def test_ark_must_pass_shapes_are_allowed(self):  # Ark L2's three shapes (synthetic paths)
+        commit = ("git commit -m \"$(cat <<'EOF'\nfeat: add x\n\nBody with $HOME and `ticks`.\n\n"
+                  "Co-Authored-By: Claude <noreply@anthropic.com>\nEOF\n)\"")
+        pr = ("gh pr create --title \"feat: x\" --body \"$(cat <<'EOF'\n## Summary\n- a > b and c >> d in prose\n\n"
+              "Risk: R1 because tests\nEOF\n)\"")
+        heavy = "heavy ark-l3 timeout 20m make test-file F=packages/core/src/x.test.ts"
+        for c in (commit, "cd /x && git add -A && " + commit, pr, "gh pr edit 104 --body-file /private/tmp/pr-body.md", heavy,
+                  heavy + " 2>&1"):
+            self.allowed(c)
+
     def test_a_command_named_like_a_mask_letter_is_still_a_command(self):
         self.refused("eval make lint")
         self.allowed("Xvfb :1")
