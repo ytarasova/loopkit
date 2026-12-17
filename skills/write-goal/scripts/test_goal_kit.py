@@ -2296,6 +2296,7 @@ def mutation_box_test() -> None:
     two = "3 of 10 killed; 7 of 7 killed, 7 not run (time box)"
     assert any("7 mutant(s) survived" in x for x in mut(two, "".join(f"Not run: m{i}\n" for i in range(7)))), mut(two)
     assert any("1202 mutant(s) not run" in x and "0 named" in x for x in mut("1 of 1500 killed, 1,202 not run (time box)"))
+    assert mut("6 of 8 killed,2 not run (time box)", nr) == []  # no space after the comma
     assert any("1 mutant(s) not run" in x for x in mut("2 of 3 killed, 1 not run (time box)", "Not run: none\n"))  # "none" names no mutant
     # R1 with M above r1_mutants: a warning, never a failure; R2 and a lower M: none
     assert mut("8 of 8 killed", risk="R1") == [] and "8 mutants" in pr.WARNINGS[0] and "at most 5" in pr.WARNINGS[0], pr.WARNINGS

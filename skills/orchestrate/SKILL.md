@@ -110,7 +110,7 @@ done, the worktree is yours to remove (job 6).
    it with `gh pr view <n> --json state,mergeCommit`.
    A PR opens, or leaves draft, only when its evidence, review rounds and `check-pr.py` are done on its head, so from
    open to merge only CI, the merge and the release step remain (under 10 minutes); send back one that opens early. One
-   ask per PR (a finding outside it is a new PR); an R1 diff is at most about 200 changed lines; a PR open or building
+   ask per PR (a finding outside it is a new PR); an R1 diff is at most the `evidence` setting's `r1_lines` changed lines; a PR open or building
    past its level's target (R0 15 min, R1 45 min, R2 2 h, write-goal, Risk levels) stops, split or escalated.
 6. Clean up as work completes: when an L3's last step is ticked and its merge is verified, end its session and remove its
    worktree by its exact path, never a folder that holds others. Only when the tree is clean, nothing is unpushed, and

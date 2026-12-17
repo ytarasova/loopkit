@@ -57,8 +57,8 @@ This is the one home of the sizing rule (the other skills point here). The owner
 Three levels. An **epic** (days to weeks) is a goal's master plan; it has no cap and is split into tasks. A **task** is one
 `## Plan N:` section, at most 1 to 2 days of build, counted as 16 working hours (two 8-hour days; the kit defines no day
 elsewhere, so this is its own count). A task whose steps total over 16h is split into more plans before it starts. A
-**subtask** is one plan step: a shippable piece (its own PR by default, its evidence, live on merge), 1h or less ideally, and
-no longer than its level's target (R0 15 min, R1 45 min, R2 2 h; Risk levels, below). A step over 4h is split before the plan is accepted.
+**subtask** is one plan step: a shippable piece (its own PR by default, its evidence, live on merge), 1h or less ideally; it aims
+at its level's target (R0 15 min, R1 45 min, R2 2 h; Risk levels, below), and `check-goal.py` refuses a step over 4h.
 
 Each step says `Estimate: 1h` (`1.5h`, `2h 30m`, `90m`) beside `Model:` and `Lands:`. A piece ships as soon as its evidence is
 in: merged, read live, ticked. Never batch finished pieces, never wait for the whole goal. In the tracker: epic = the
@@ -83,9 +83,9 @@ Evidence by level. Take the lowest level the change allows; the L2 may raise it,
 
 | Level | What it is | Evidence | Target, dispatch to merge |
 | --- | --- | --- | --- |
-| **R0** | Text, docs, config; outside every `risk_r2` path and `risk_r2_diff` pattern; at most 50 changed lines; no logic. | CI green and one review line. No mutation. | 15 min |
+| **R0** | Text, docs, config; outside every `risk_r2` path and `risk_r2_diff` pattern; at most 50 changed lines; no logic. | CI green and one review line. No mutation. `check-pr.py` as it asks today. | 15 min |
 | **R1** | Ordinary logic. | The test first. Mutation: at most 5 mutants (the `evidence` setting's `r1_mutants`) on the riskiest branches of the changed function, by hand is fine, covering tests only, 10-minute box; `mutation: not-applicable, <why>` where there is no logic. One sonnet review, 2 rounds at most. `check-pr.py` as it asks today: Assurance, Evidence by use case with its live proof, Signal. A diff of at most about 200 changed lines (`r1_lines`; a warning). | 45 min |
-| **R2** | A `risk_r2` path or pattern; guards, security, privacy, auth, shared-state writers and design. | A plan check of about 3 minutes on opus before code. An opus or fable review. Mutation: the full set of mutants for the diff, run by a scripted parallel runner (never a model looping by hand), covering tests only, 20-minute box. Live proof and a signal. | 2 h |
+| **R2** | A `risk_r2` path or pattern; guards, security, privacy, auth, shared-state writers and design. | A plan check of about 3 minutes on opus before code. An opus or fable review. Mutation: the full set of mutants for the diff, run by the standard mutation tool (cosmic-ray or mutmut for Python, Stryker for TypeScript; never a model looping by hand), covering tests only, 20-minute box. Live proof and a signal. | 2 h |
 
 Verification uses the standard tool for the job: mutation with mutmut or cosmic-ray for Python and Stryker `--incremental` for
 TypeScript, lint with ruff, tests with the language's standard runner. A home-grown tool needs a stated reason and the L1's agreement.

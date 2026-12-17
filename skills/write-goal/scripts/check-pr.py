@@ -96,7 +96,7 @@ TEST_OUTPUT = re.compile(
 _N = r"(?<![\d,])(\d{1,7}(?:,\d{3}){0,3})"  # bounded: the scan stays linear on long digit runs
 KILLED = re.compile(rf"{_N}\s*(?:/|of|out\s+of)\s*(?:the\s+)?{_N}\s+(?:mutants?\s+)?(?:were\s+)?killed\b"
                     rf"|\bkilled\s+{_N}\s*(?:/|of|out\s+of)\s*{_N}\b", re.I)
-NOT_RUN = re.compile(rf"[,;(\s]\s{{0,8}}{_N}\s+not\s+run\s*\(\s*time\s+box\s*\)", re.I)  # "8 of 10 killed, 2 not run (time box)"
+NOT_RUN = re.compile(r"[,;(\s]\s{0,8}(?<!\d)(?<!\d,)(\d{1,7}(?:,\d{3}){0,3})\s+not\s+run\s*\(\s*time\s+box\s*\)", re.I)  # "8 of 10 killed, 2 not run (time box)"
 # "Not run: <mutant>", one line per mutant the box cut; "none" is no mutant
 CUT = re.compile(r"^[^\w\n]*(?:\d+[.)]\s*)?not\s+run:[ \t]*(?!(?:none|n/?a|0)\b)\w", re.M | re.I)
 WARNINGS: list = []  # what the checks found that is no failure; reset by problems(), printed by main() as "warning: ..."
@@ -369,7 +369,7 @@ def notes_and_guide(body: str, files: list[str], lay: dict = PR_BODY) -> list[st
 
 def problems(body: str, files: list[str], surfaces: dict[str, list[str]], checks: list[str],
              ucs: dict[str, str] | None = None, deliverable: bool = False, step: bool = False,
-             live: bool = True, ladder: bool = True, risk: str = "", lay: dict = PR_BODY, r1_mutants: int = 5) -> list[str]:
+             live: bool = True, ladder: bool = True, risk: str = "", lay: dict = PR_BODY, r1_mutants: int = config.DEFAULTS["evidence"]["r1_mutants"]) -> list[str]:
     out = []
     WARNINGS.clear()
     if risk == "R0":  # R0 needs no mutation result
