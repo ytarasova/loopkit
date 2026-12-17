@@ -1008,6 +1008,27 @@ def page_test() -> None:
         kid("eps", "boss", "no now here\n")
         rows = kids("--session", "boss")
         assert rows.count("<tr>") == 5 and rows.count("could not be read") == 2 and "delta" in rows and "eps" in rows and "alpha" in rows, rows
+        # a slug with several dated goals: one row, the newest date, the date in the goal cell
+        kid("zeta", "multi", prog_of("old zeta", ["- [ ] a"], []), date="2026-01-02")
+        kid("zeta", "multi", prog_of("new zeta", ["- [ ] a"], []), date="2026-01-09")
+        kid("zeta", "multi", prog_of("mid zeta", ["- [ ] a"], []), date="2026-01-05")
+        rows = kids("--session", "multi")
+        assert rows.count("<tr>") == 2 and "new zeta" in rows and "old zeta" not in rows and "mid zeta" not in rows and "2026-01-09" in rows, rows
+        # the parent matches whole: `lead` is not `lea`, `lead-2` or `Lead`
+        kid("one", "lead", prog_of("one runs", ["- [ ] a"], []))
+        for other in ("lea", "lead-2", "Lead"):
+            assert "No children." in kids("--session", other), other
+        assert "one runs" in kids("--session", "lead")
+        # the page's own goal is never its own child
+        kid("t", "self", ptext, date="2026-01-01")
+        kid("sib", "self", prog_of("sib runs", ["- [ ] a"], []))
+        rows = kids("--session", "self")
+        assert rows.count("<tr>") == 2 and "sib" in rows and "2026-01-01" not in rows, rows
+        # the cap: 101 children give 100 rows and a last row saying how many were dropped
+        for i in range(101):
+            kid(f"k{i:03}", "many", prog_of("runs", ["- [ ] a"], []))
+        rows = kids("--session", "many")
+        assert rows.count("<tr>") == 102 and "k099" in rows and "k100" not in rows and "and 1 more" in rows, rows.count("<tr>")
 
 
 def person_words_test() -> None:
