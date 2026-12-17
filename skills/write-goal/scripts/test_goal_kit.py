@@ -951,6 +951,72 @@ def risk_test() -> None:
         assert "step 1 has no risk" not in check(master=kit(gated, ""), progress=done), "a ticked step is not checked"
 
 
+def parsing_test() -> None:
+    """From the parsing kit: an ETA's zone has a zone's shape, a stampless `Plan N ETA` line counts as an ETA line, a Risk reason needs a
+    word of letters (and may start with `word:` or a time), a step has one Risk line, a `- ` item is never ticked, and the opus
+    words are the dispatch rule's (review, design, diagnose, research, audit, verify; no orchestrate). An older kit prints what it did."""
+    cpr = importlib.import_module("check-pr")
+    cg = importlib.import_module("check-goal")
+    gated = ".".join(map(str, cpr.PARSING))
+    older = "0.14.40"
+    assert tuple(map(int, older.split("."))) < cpr.PARSING, "the older-kit fixture must sit below the gate"
+    assert tuple(map(int, older.split("."))) >= cpr.RISK_STEPS, "and on the kit that has risk lines"
+    zone = __import__("time").strftime("%Z")
+    assert set(cg.OPUS_WORDS) == {"review", "design", "diagnose", "diagnosis", "research", "audit", "verify"}, cg.OPUS_WORDS
+    with tempfile.TemporaryDirectory() as tmp:
+        repo, texts, check, tick = goal_fixture(tmp)
+        m, pp = texts["master"], texts["progress"]
+        kit = lambda v, text=m: re.sub(r"Kit: [\d.]+\.", f"Kit: {v}.", text, count=1)
+        track = lambda tail: re.sub(r"^(Tracking: \S+).*$", lambda x: x.group(1) + tail, pp, count=1, flags=re.M)
+        line = f"- Plan 1 ETA: 2999-01-01 09:00 {zone}"
+        assert line in pp, pp
+        # 1. the zone word
+        for z in ("banana", "Banana", "est", "EASTERNX", "E1", "ETA:"):
+            got = check(master=kit(gated), progress=track(f" ETA: 2999-01-01 14:00 {z}"))
+            assert "the Tracking line has no ETA" in got, (z, got)
+            got = check(master=kit(gated), progress=pp.replace(line, f"- Plan 1 ETA: 2999-01-01 14:00 {z}"))
+            assert 'Plan 1 is open and has no ETA' in got, (z, got)
+            assert "ETA" not in check(master=kit(older), progress=track(f" ETA: 2999-01-01 14:00 {z}")), z
+        for z in (zone, "EDT", "CET", "PST", "CEST", "AEDT", "BST", "+03:00", "-0500", "+05"):
+            assert "ETA" not in check(master=kit(gated), progress=track(f" ETA: 2999-01-01 14:00 {z}")), z
+            assert "ETA" not in check(master=kit(gated), progress=pp.replace(line, f"- Plan 1 ETA: 2999-01-01 14:00 {z}")), z
+        # 2. a stampless second plan ETA line is still an ETA line
+        dup = "Plan 1 has 2 ETA lines under ## What is left: keep one."
+        two = pp.replace(line, line + "\n- Plan 1 ETA: soon")
+        assert dup in check(master=kit(gated), progress=two), check(master=kit(gated), progress=two)
+        assert "ETA lines" not in check(master=kit(older), progress=two), "an older kit prints what it did"
+        three = pp.replace(line, line + "\n- Plan 1 ETA: soon\n- Plan 1 ETA: later")
+        assert "Plan 1 has 3 ETA lines under ## What is left: keep one." in check(master=kit(gated), progress=three)
+        alone = check(master=kit(gated), progress=pp.replace(line, "- Plan 1 ETA: soon"))
+        assert 'Plan 1 is open and has no ETA' in alone, alone
+        # 3. Risk lines
+        step = "Estimate: 1h. Risk: R1 because filled. Lands: main."
+        assert step in m, m
+        risk = lambda v, r: kit(v, m.replace(step, f"Estimate: 1h.{r} Lands: main.", 1))
+        for v in (gated, older):  # (a) loosened for every kit
+            for r in (" Risk: R0 because docs: only wording.", " Risk: R1 because 10:30 is the deploy window.", " Risk: R2 because note: a rewrite."):
+                assert "isk" not in check(master=risk(v, r)), (v, r, check(master=risk(v, r)))
+        for r in (" Risk: R1 because ...", " Risk: R1 because --.", " Risk: R1 because 10:30.", " Risk: R1 because Lands: main."):  # (b)
+            assert "step 1 has no reason for R1" in check(master=risk(gated, r)), (r, check(master=risk(gated, r)))
+        assert "isk" not in check(master=risk(older, " Risk: R1 because ...")), "an older kit prints what it did"
+        got = check(master=risk(gated, " Risk: R1 because a. Risk: R2 because b."))  # (c)
+        assert "step 1 has two Risk lines: one Risk line per step." in got, got
+        assert "isk" not in check(master=risk(older, " Risk: R1 because a. Risk: R2 because b."))
+        plain = pp.replace("- [ ] Plan 1 step 1: filled", "- Plan 1 step 1: filled, landed: main (x.md)")  # (d)
+        for v in (gated, older):
+            assert "step 1 has no risk" in check(master=risk(v, ""), progress=plain), v
+        # 4. one word list for opus steps
+        whole = lambda v, text: check(master=kit(v, m.replace("filled Proves UC1. Model: sonnet, a specified function.", text)))
+        said = "its title starts with none of review, design, diagnose, research, audit, verify"
+        for fine in ("Audit X. Model: opus.", "Verify X. Model: opus.", "Research X. Model: fable.", "Review X. Model: opus.",
+                     "Design X. Model: opus.", "Diagnosis of X. Model: opus.", "Fresh-context audit of X. Model: opus."):
+            assert said not in whole(gated, fine), fine
+        for built in ("Build X. Model: opus.", "Orchestrate the lead. Model: opus.", "Audit and fix X. Model: opus."):
+            assert said in whole(gated, built), built
+        assert "step 1 is on opus and names no design, review, diagnosis or orchestration" in whole(older, "Audit X. Model: opus."), "an older kit prints what it did"
+        assert "names no design, review, diagnosis or orchestration" not in whole(older, "Orchestrate X. Model: opus.")
+
+
 def step_model_1a_test() -> None:
     """F8: from the 1a kit, a `1a.` step with no model fails like a plain step; an older kit prints what it did."""
     cpr = importlib.import_module("check-pr")
@@ -3086,7 +3152,7 @@ def main() -> None:
     land_stack_test()
     for t in (risk_pr_test, pr_body_ci_shape_test, copy_without_plugin_test, cli_test, git_facts_test, git_fact_reset_test, ladder_goal_test,ladder_lands_test, ladder_landed_test, closed_test, runs_test, opus_build_test, issue_test, file_edit_test,
               goal_size_test, goal_warn_test, runner_plumbing_test, test_commands_setting_test, push_state_test, tracking_wording_test, closed_markdown_test, test_run_anchor_test, opus_whole_line_test, issue_github_test,
-              template_rules_test, clause_map_test, parse_and_warning_test, estimates_test, plan_total_test, shipping_test, gate_test, levels_test, new_goal_levels_test, reports_test, close_test, plan_eta_test, lands_1a_test, risk_test, step_model_1a_test, step_block_1a_test, page_test, page_check_test, person_words_test):
+              template_rules_test, clause_map_test, parse_and_warning_test, estimates_test, plan_total_test, shipping_test, gate_test, levels_test, new_goal_levels_test, reports_test, close_test, plan_eta_test, lands_1a_test, risk_test, parsing_test, step_model_1a_test, step_block_1a_test, page_test, page_check_test, person_words_test):
         t()
     print("goal kit ok")
 

@@ -176,6 +176,7 @@ CLOSE = (0, 14, 21)  # the kit that added the close check
 LANDS_1A = (0, 14, 25)  # the kit whose step checks read 1a steps
 PLAN_ETA = (0, 14, 26)  # the kit whose open plans carry their own ETA
 RISK_STEPS = (0, 14, 36)  # the kit whose open master-plan steps carry "Risk: R0|R1|R2 because <reason>"
+PARSING = (0, 14, 99)  # set at merge: the kit whose check-goal reads zones, plan ETA lines, Risk lines and opus step words strictly
 NEED = {"ui": "the flow in screenshots (two or more: where the person lands, through to the outcome)", "service": "a curl request and its response", "cli": 'a "$ <command>" run and its output'}
 
 
