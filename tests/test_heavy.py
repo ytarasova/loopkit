@@ -942,9 +942,24 @@ class HeavyTest(unittest.TestCase):
         Path(self.lock).mkdir()
         self.held().write_text(f"old {DEAD} 2020-01-01T00:00:00Z make x\n")
         r = self.sh(["bash", "-c", f'bash "{HEAVY}" w true 2>&1 | head -1; echo "rc=${{PIPESTATUS[0]}}"'], env=self.env(HEAVY_SLOTS="1"))
-        self.assertEqual(r.stdout.splitlines(), [r.stdout.splitlines()[0], "rc=0"])
+        self.assertEqual(r.stdout.splitlines()[-1], "rc=0")
         self.assertIn("waiting, place 1", r.stdout)
         self.assertFalse(Path(self.lock).exists())
+
+    def test_a_check_killed_by_a_signal_with_the_reader_gone_does_not_sigpipe_heavy(self):
+        # bash itself prints a job report ("Abort trap: 6") to stderr when the check dies of a signal; a closed pipe must not kill heavy
+        for _ in range(5):
+            w = self.gone_reader("w", "bash", "-c", "kill -ABRT $$", HEAVY_SLOTS="1")
+            self.assertEqual(w.wait(timeout=CEILING), 134)  # 128 + ABRT, not 141 (SIGPIPE)
+            self.assertFalse(self.held().exists())
+            self.assertFalse(Path(self.lock).exists())
+        self.assertEqual(len(self.logs()), 5)
+
+    def test_the_check_keeps_the_default_sigpipe(self):
+        # heavy ignores SIGPIPE for itself only: `yes | head -1` inside the check must still end by SIGPIPE
+        r = self.run_heavy("w", "timeout", "10", "bash", "-c", "yes | head -1", HEAVY_SLOTS="1", timeout=30)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stdout, "y\n")
 
     def test_reference_waiter_first_then_kit_waiter(self):
         self.cross(REFERENCE, HEAVY)
