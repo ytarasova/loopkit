@@ -156,7 +156,7 @@ def main() -> None:
     link = re.search(r"^(?:\*\*)?Tracking:(?:\*\*)? (https://\S+)", new, re.M)
     if link:  # a stamp is a state change: the push and the page follow it
         print("then commit and push your state branch" if cfg["push_state"] else "then commit (state stays local)",
-              f"rebuild the page locally with page.py {args[0]}", sep="; ")
+              f"rebuild the page locally with page.py {' '.join(args[0:1] + ([date] if date else []))}", sep="; ")
 
 
 if __name__ == "__main__":
