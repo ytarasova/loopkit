@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+The Linear guard knows a Linear server from a tool with "linear" in its name, and catches a Linear API mutation sent through Bash.
+
+| Change | Where |
+| --- | --- |
+| A Linear tool is `mcp__<server>__<tool>` whose server holds `linear` as a whole word (split on `_`, `-`, `.`). `mcp__foo__update_linear_regression` and `mcp__x__nonlinear_y` are no longer Linear writes. The hook matcher is `mcp__(?:(?!__).)*[Ll][Ii][Nn][Ee][Aa][Rr](?:(?!__).)*__.*`. The read list is unchanged. | `hooks/linear_guard.py`, `hooks/hooks.json` |
+| At L1-L3, a Bash command that sends a GraphQL mutation to `api.linear.app` is refused: `curl`, `wget`, `http`, `https`, `xh`, or `python`/`node` code with `requests`, `fetch` or `urllib`, holding `api.linear.app` and the word `mutation` (case ignored), also in a heredoc fed to it or a `-d @file` / `--data-binary @file` file of at most 64 KB. A missing or unreadable file is not refused; a query passes. | `hooks/shell_guard.py` |
+| The refusal names SendMessage and ListAgents, not `ade send`. | `hooks/linear_guard.py`, `README.md` |
+
+### Upgrading from 0.14.50
+
+Nothing to change.
+
 ## 0.14.50
 
 The privacy check's own speed test measures CPU time, not wall time, so it no longer fails on a busy CI runner.

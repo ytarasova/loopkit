@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""loopkit shell guard: a PreToolUse hook (Bash) with three refusals.
+"""loopkit shell guard: a PreToolUse hook (Bash) with four refusals.
 
 Reads the hook JSON on stdin. Refuses (exit 0 + a deny JSON on stdout) when
   (c) the command runs `pkill` or `killall`, in every session (a pattern kill can stop other sessions' work). A `kill`
@@ -11,6 +11,10 @@ Reads the hook JSON on stdin. Refuses (exit 0 + a deny JSON on stdout) when
       `perl -i`, a `>` or `>>` redirection into a file, `tee FILE`, `python -c` or `node -e` code that writes a file, and
       a heredoc fed to python or node whose body does. `/dev/null`, `/dev/stderr`, `/dev/stdout`, `/dev/tty`,
       `/dev/fd/N`, fd dups (`2>&1`) and arithmetic (`(( a > b ))`) are not files.
+  (d) the session is L1, L2 or L3 and the command sends a GraphQL mutation to Linear's API: curl, wget, http, https, xh
+      or python/node code with requests, fetch or urllib, that holds `api.linear.app` and the word `mutation` (case
+      ignored) in its words, in a heredoc fed to it, or in a `-d @file` / `--data-binary @file` file (a regular file of
+      at most 64 KB; a missing or unreadable one is not refused). A query passes. The reason is linear_guard's.
 A heredoc fed to bash, sh or zsh is read as commands: both refusals apply to its body. A command wrapped in `heavy <who>`
 or `loopkit heavy <who>` is read as the command it wraps.
 Anything else, and any internal error, is allowed (exit 0, one line on stderr). Never writes a file (no .pyc either). The
@@ -29,6 +33,7 @@ import re  # noqa: E402
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from heavy_guard import HEREDOC, SHELLS, base, close, entries, extract, loose, prep, strip, unquoted, walk  # noqa: E402
 from level import level  # noqa: E402
+from linear_guard import DENY  # noqa: E402 (one refusal text for the MCP tools and the API)
 
 FORCE = "never force-push without Yana: push a new branch instead, or ask"
 KILL = "kill your own pids only (kill <pid>); a pattern kill can stop other sessions' work"
@@ -41,6 +46,7 @@ DEVICE = r"/dev/(?:null|stderr|stdout|tty|fd/\d+)"  # not files
 QUOTED_DEV = re.compile(rf"""(['"]){DEVICE}\1""")
 PY_WRITES = re.compile(r"""open\([^)]*,\s*(?:mode\s*=\s*)?['"][wax][+bt]*['"]\s*[,)]|\bwrite_text\(|\bwrite_bytes\(""")
 NODE_WRITES = re.compile(r"\b(?:writeFile|appendFile|createWriteStream)(?:Sync)?\(")
+HTTP = ("curl", "wget", "http", "https", "httpie", "xh", "xhs")  # clients whose command line holds the request
 OPTION_VALUE = ("-W", "-X", "-r", "--require", "--import")  # an interpreter's own options that take a value
 
 
@@ -213,6 +219,42 @@ def scan(cmd, cwd):
     return force, write, kill
 
 
+def data_file(w, folder):
+    """The text of each `@file` data argument of w (`-d @f`, `--data-binary @f`, `-d@f`, `--data=@f`) that is a regular
+    file of at most 64 KB and readable; a missing or unreadable one is nothing."""
+    text = []
+    for a in w[1:]:
+        m = re.fullmatch(r"(?:-[A-Za-z]|--[\w-]+=)?@(.+)", a)
+        if m:
+            try:
+                path = os.path.join(folder, os.path.expanduser(m.group(1)))
+                if os.path.isfile(path) and os.path.getsize(path) <= 65536:
+                    with open(path, encoding="utf-8", errors="replace") as f:
+                        text.append(f.read())
+            except OSError:
+                pass
+    return " ".join(text)
+
+
+def linear_mutation(cmd, cwd):
+    """Whether cmd is curl, wget, http/https/xh, or python/node code with requests, fetch or urllib, that holds
+    `api.linear.app` and the word `mutation` (case ignored): in its words, a heredoc fed to it, or an `@file` it posts."""
+    def hit(b, text):
+        low = text.lower()
+        return "api.linear.app" in low and "mutation" in low and (b in HTTP or re.search(r"requests|fetch|urllib", low) is not None)
+
+    def tool(w):
+        return base(w[0]) in HTTP or re.fullmatch(r"python[\d.]*|node", base(w[0])) is not None
+
+    for w, folder in walk(cmd, cwd, True):
+        if tool(w) and hit(base(w[0]), " ".join(w) + " " + data_file(w, folder)):
+            return True
+    for before, body in heredocs(cmd):
+        if any(tool(w) and hit(base(w[0]), " ".join(w) + " " + body) for w, _ in walk(before, cwd, True)):
+            return True
+    return False
+
+
 def judge(cmd, cwd):
     """The refusal reason for cmd, or None."""
     force, write, kill = scan(cmd, cwd)
@@ -222,6 +264,8 @@ def judge(cmd, cwd):
         return kill
     if write and level(cwd):
         return WRITE
+    if linear_mutation(cmd, cwd) and (lv := level(cwd)) and lv["level"] != "L0":
+        return DENY
     return None
 
 

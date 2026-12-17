@@ -23,6 +23,9 @@ WRITE = ("loopkit: files change through the Read, Edit and Write tools, never th
          "one off ask\"). `cmd > file` is a shell write: use the program's own output flag. A program's own output file "
          "(a test report, a build artifact, a tool's -o) is fine. To change a file: use the Write/Edit tool; for long "
          "output use run_in_background or pipe to tail.")
+LINEAR = ("loopkit: issue-tracker writes go to the L0 (session chief-of-staff) first. "
+          "Send it with SendMessage (find chief-of-staff with ListAgents): "
+          "\"linear: <what, which issue, why, source link>\". Nothing was written.")
 KILL = "kill your own pids only (kill <pid>); a pattern kill can stop other sessions' work"
 LEVEL = {"LOOPKIT_LEVEL": "L3", "LOOPKIT_SESSION": "x"}
 
@@ -371,6 +374,65 @@ class Guard(unittest.TestCase):
             subprocess.run([sys.executable, GUARD], input=json.dumps(data), capture_output=True, text=True,
                            env=GITENV, cwd=d, timeout=30)
             self.assertEqual(os.listdir(d), before)
+
+    # a GraphQL mutation sent to api.linear.app, at L1-L3
+    def test_linear_mutation_refused_at_levels_1_to_3(self):
+        for c in ("curl -s https://api.linear.app/graphql -H 'Authorization: k' -d '{\"query\":\"mutation { issueCreate(input:{}) { success } }\"}'",
+                  "curl https://api.linear.app/graphql --data-binary '{\"query\":\"MUTATION { x }\"}'",
+                  "wget -qO- --post-data='{\"query\":\"mutation{x}\"}' https://api.linear.app/graphql",
+                  "http POST https://api.linear.app/graphql query='mutation { x }'",
+                  "xh post api.linear.app/graphql query='mutation { x }'",
+                  "python3 -c \"import requests; requests.post('https://api.linear.app/graphql', json={'query': 'mutation { x }'})\"",
+                  "node -e \"fetch('https://api.linear.app/graphql',{method:'POST',body:'mutation { x }'})\"",
+                  "cd /tmp && heavy w curl https://api.linear.app/graphql -d 'mutation { x }'",
+                  "bash -c \"curl https://api.linear.app/graphql -d 'mutation { x }'\""):
+            for lv in ("L1", "L2", "L3"):
+                self.assertEqual(self.refused(c, {"LOOPKIT_LEVEL": lv, "LOOPKIT_SESSION": "x"}), LINEAR, c)
+
+    def test_linear_mutation_heredoc_body_counts(self):
+        env = LEVEL
+        self.assertEqual(self.refused("curl https://api.linear.app/graphql -d @- <<'EOF'\n{\"query\":\"mutation { x }\"}\nEOF", env), LINEAR)
+        self.assertEqual(self.refused("python3 - <<'EOF'\nimport requests\nrequests.post('https://api.linear.app/graphql', json={'query': 'mutation { x }'})\nEOF", env), LINEAR)
+
+    def test_linear_queries_and_other_hosts_pass(self):
+        for c in ("curl -s https://api.linear.app/graphql -d '{\"query\":\"{ viewer { id } }\"}'",
+                  "curl https://api.linear.app/graphql -d 'query { issues { nodes { id } } }'",
+                  "curl https://example.com/graphql -d 'mutation { x }'",
+                  "curl https://example.com/mutation",
+                  "echo api.linear.app mutation",
+                  "grep mutation api.linear.app.txt",
+                  "python3 -c \"print('api.linear.app mutation')\"",
+                  "curl https://api.linear.app/graphql; echo mutation"):
+            self.allowed(c, LEVEL)
+
+    def test_linear_mutation_in_a_data_file(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = os.path.realpath(d)
+            with open(os.path.join(d, "m.json"), "w", encoding="utf-8") as f:
+                f.write('{"query":"mutation { x }"}')
+            with open(os.path.join(d, "q.json"), "w", encoding="utf-8") as f:
+                f.write('{"query":"{ viewer { id } }"}')
+            with open(os.path.join(d, "big.json"), "w", encoding="utf-8") as f:
+                f.write("mutation " + "x" * 70000)
+            u = "https://api.linear.app/graphql"
+            for flag in ("-d @{}", "--data-binary @{}", "-d@{}", "--data-raw @{}", "--data-binary=@{}", "--data @{}"):
+                c = f"curl {u} {flag.format(os.path.join(d, 'm.json'))}"
+                self.assertEqual(self.refused(c, LEVEL), LINEAR, c)
+            self.assertEqual(self.refused(f"cd {d} && curl {u} --data-binary @m.json", LEVEL), LINEAR)  # relative to the folder
+            self.allowed(f"curl {u} -d @{os.path.join(d, 'q.json')}", LEVEL)
+            self.allowed(f"curl {u} -d @{os.path.join(d, 'missing.json')}", LEVEL)  # missing: not refused
+            self.allowed(f"curl {u} -d @{os.path.join(d, 'big.json')}", LEVEL)  # over 64 KB: not read
+            self.allowed(f"curl {u} -d @{d}", LEVEL)  # a folder is unreadable
+            os.chmod(os.path.join(d, "m.json"), 0)
+            try:
+                self.allowed(f"curl {u} -d @{os.path.join(d, 'm.json')}", LEVEL)  # unreadable: not refused
+            finally:
+                os.chmod(os.path.join(d, "m.json"), 0o600)
+
+    def test_linear_mutation_is_untouched_at_l0_and_no_level(self):
+        c = "curl https://api.linear.app/graphql -d 'mutation { x }'"
+        self.allowed(c)
+        self.allowed(c, {"LOOPKIT_LEVEL": "L0", "LOOPKIT_SESSION": "x"})
 
     def test_hooks_json_runs_it_on_bash(self):
         with open(os.path.join(os.path.dirname(GUARD), "hooks.json"), encoding="utf-8") as f:

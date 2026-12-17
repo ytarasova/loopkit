@@ -18,8 +18,8 @@ HOME = tempfile.mkdtemp()
 GITENV = {**{k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "LOOPKIT_", "TMUX", "ADE_", "ORCA_"))}, "HOME": HOME,
           "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1"}
 DENY = ("loopkit: issue-tracker writes go to the L0 (session chief-of-staff) first. "
-        "Send it: ade send chief-of-staff \"linear: <what, which issue, why, source link>\". "
-        "Nothing was written.")
+        "Send it with SendMessage (find chief-of-staff with ListAgents): "
+        "\"linear: <what, which issue, why, source link>\". Nothing was written.")
 WRITES = ("mcp__claude_ai_Linear__save_issue", "mcp__linear__create_comment")
 # Names seen on the linear-server MCP on the owner's laptop (public API names). Fixed lists: a new write verb must not slip through.
 REAL_WRITES = tuple("mcp__linear-server__" + n for n in (
@@ -162,7 +162,20 @@ class Guard(unittest.TestCase):
         m = next(e["matcher"] for e in entries if "linear_guard" in json.dumps(e))
         for tool in WRITES + REAL_WRITES + ("mcp__LINEAR__x", "mcp__plugin_linear_linear__save_issue"):
             self.assertTrue(re.fullmatch(m, tool), tool)
-        self.assertFalse(re.fullmatch(m, "Bash"))
+        for tool in ("Bash", "mcp__foo__update_linear_regression", "mcp__claude_ai_Notion__nonlinear_x", "mcp__x__y",
+                     "mcp__linear", "mcp__a__b__linear__c"):
+            self.assertFalse(re.fullmatch(m, tool), tool)
+
+    def test_the_server_part_decides_not_the_tool_name(self):
+        env = {"LOOPKIT_LEVEL": "L3", "LOOPKIT_SESSION": "x"}
+        for tool in ("mcp__foo__update_linear_regression", "mcp__claude_ai_Notion__nonlinear_x",
+                     "mcp__nonlinear__save_issue", "mcp__linearity__save_issue", "mcp__foo__linear",
+                     "mcp__linearalgebra__create_matrix"):
+            self.allowed(tool, env)
+        for tool in ("mcp__claude_ai_Linear__save_issue", "mcp__plugin_linear_linear__save_issue",
+                     "mcp__linear-server__save_issue", "mcp__my.linear.eu__save_issue", "mcp__acme_linear__save_issue",
+                     "mcp__acme-linear__save_issue", "mcp__Linear__save_issue", "mcp__linear__update_linear_regression"):
+            self.refused(tool, env)
 
     def test_bad_json_fails_open(self):
         for raw in ("not json", "", "[]", json.dumps({"tool_name": 7})):
