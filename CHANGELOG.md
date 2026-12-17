@@ -13,6 +13,7 @@ Merging `main` into a PR branch no longer conflicts on `CHANGELOG.md`, and `rele
 ### Upgrading from <prev>
 
 Nothing to change. After a local merge of `main`, read the `CHANGELOG.md` diff: one `## Unreleased` on top, one table, one upgrade note, no doubled line.
+
 ## 0.14.52
 
 A `merge_label` setting: a repo whose main branch only takes merges through a merge train names the train's label, and `land-stack.py` labels the PR and waits for the train instead of running `gh pr merge`, stopping if what merged is not the head it checked.
@@ -25,6 +26,7 @@ A `merge_label` setting: a repo whose main branch only takes merges through a me
 ### Upgrading from 0.14.51
 
 Nothing to change. A repo that lands through a merge train sets `merge_label`.
+
 ## 0.14.51
 
 The write-goal kit runs from a byte-for-byte copy: a repo that vendors its scripts and templates, with SKILL.md beside them, can run the kit's tests and keep its own clause numbering and house vocabulary.
@@ -37,6 +39,7 @@ The write-goal kit runs from a byte-for-byte copy: a repo that vendors its scrip
 ### Upgrading from 0.14.50
 
 Nothing to change. A repo with its own copy of the kit copies SKILL.md and test_goal_kit.py again.
+
 ## 0.14.50
 
 The privacy check's own speed test measures CPU time, not wall time, so it no longer fails on a busy CI runner.
