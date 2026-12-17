@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.14.23
+## 0.14.24
 
 The owner's ask: a session never force-pushes, and a level session never changes a file through the shell.
 
@@ -32,6 +32,21 @@ Upgrade: update the plugin and restart the session; `hooks/hooks.json` gains the
 A session that force-pushes on purpose now pushes a new branch, or asks the owner to run it. A level session that
 wrote files through the shell (`cat > f`, `sed -i`) uses the Edit and Write tools; a test report or build output
 written by the program itself is unaffected.
+
+## 0.14.23
+
+Pages piece 3: the checker. `check-page.py <slug> [<date>] [--html <file>]` (or `--html <file>` alone) judges a goal's page: it must render and be as current as the progress file. Nothing is published anywhere.
+
+| Change | Where |
+| --- | --- |
+| `check-page.py` prints `ok` (exit 0) or one line per failure (exit 1). A missing, unreadable, empty or blank HTML fails. Comments are ignored; `data-loopkit="header"`, `"own"` and `"children"` must each be an element attribute; inline JSON and importmap scripts must parse; classic and module scripts are checked with `node --check` (a note on stderr when node is absent, or for another script type). The page's `As of` stamp must be at or after the progress file's Now stamp. With `--html` and no slug only the render check runs. | `check-page.py`, `test_goal_kit.py`, write-goal SKILL.md |
+| Each `node --check` has a 10 s limit (a script that does not finish is a failure line); only the first 50 scripts, 1 MB in all, are checked with node, with a note on stderr for the rest. Script bodies are never altered, and the As-of search ignores comments. | `check-page.py` |
+| `progress.py` runs `check-page.py` after any stamp when the goal's page file exists, and prints its failures after check-goal's. The stamp stands. | `progress.py` |
+
+### Upgrading from 0.14.22
+
+Copy `skills/write-goal/scripts/check-page.py` and `progress.py`.
+>>>>>>> origin/main
 
 ## 0.14.22
 
