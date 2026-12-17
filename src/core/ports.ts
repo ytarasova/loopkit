@@ -3,7 +3,7 @@ import type { Finding, Module } from "./module";
 import type { Style } from "./style";
 import type { Evidence, Judgement, LkRecord, Writer } from "./records";
 import type { View } from "./view";
-import type { Page } from "./page";
+import type { Page, Render } from "./page";
 import type { Unsaid } from "./said";
 
 export type ProcResult = { code: number; stdout: string; stderr: string; timedOut: boolean };
@@ -78,7 +78,9 @@ export type Ports = { store: Store; artifacts: Artifacts; proc: Proc; model: Mod
   // working folder's work last moved (a goal page is behind its own work when that is newer). lagMs: how far a page may
   // trail what it reflects. Absent: no pages here; nothing is rolled up or checked.
   pages?: { read(): Promise<Page[]>; write(page: Page, html: string): Promise<void>; worked(): Promise<string | undefined>; lagMs: number;
-    html(page: Page): string };
+    html(page: Page): string;
+    // What the page's HTML (`file`, else the session's own) holds: scripts that do not parse, sections it lacks. Absent: not checked.
+    renders?(session: string, file?: string): Promise<Render> };
   session?: string;   // the session this host works for (a NAME): a new work item's, and the page built when none is named
   // The name of the terminal session this process runs in, when the host knows it; asked only when it matters (a page
   // built from a store without the session's work, a session set on a work item), never at start.

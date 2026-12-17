@@ -21,7 +21,7 @@ function fakeRepo(files: Record<string, string> = {}, root = "/repo", share?: { 
   // agents: what $.agent.list answers. base: the blueprint origin/main holds (none is ever accepted here): by default the
   // working folder's, as when it was merged; given as text, that one; null, none. ci: a CI marker is set in the environment
   // the session's programs inherit. surfaces: where the session draws (none: -p).
-  const world = { tests: PASS, written: [] as string[], costUsd: 0.25, state: new Map<string, unknown>(), stateDown: false, setDown: false, session: "s1", served: true,
+  const world = { tests: PASS, written: [] as string[], modLog: "", costUsd: 0.25, state: new Map<string, unknown>(), stateDown: false, setDown: false, session: "s1", served: true,
     base: undefined as string | null | undefined, ci: false,
     surfaces: ["terminal"] as string[], env: {} as Record<string, string>,   // env: what $.env.get answers (LOOPKIT_NAME: "fixture" unless set)
     agents: [] as { id: string; cwd: string; status: string; parentId?: string }[] };
@@ -72,7 +72,8 @@ function fakeRepo(files: Record<string, string> = {}, root = "/repo", share?: { 
     if (cmd === "env") return git(a.slice(a.indexOf("git") + 1), "");   // env VAR=value... git <args>
     if (cmd === "test") return out(a[0] === "-e" && inside(a[1]!) in files ? 0 : 1);
     if (cmd === "realpath") return out(0, a[0] === "." ? root : a[0]!);
-    if (cmd === "cat") return out(0, files[inside(a[0]!)] ?? "");
+    // A page's HTML not planted is a whole page (its sections marked), so the render check passes unless a test plants another.
+    if (cmd === "cat") { const f = inside(a.find(x => x !== "--")!); return out(0, files[f] ?? (f.endsWith(".html") ? '<p data-loopkit="header"></p><div data-loopkit="own"></div><div data-loopkit="children"></div>' : "")); }
     if (cmd === "bun" && a[0]?.endsWith("/mod/serve/serve.ts")) return world.served ? out(0, `4321 ${TOKEN}\n`) : out(1, "", "no server");   // the page server
     if (cmd === "bun") return a[0] === "--version" ? out(0, "1.3.0") : out(world.tests === PASS ? 0 : 1, world.tests);
     // The store's kept picks (Store.each, Task 17a): listed as no item with nothing kept; written nowhere. The blueprint's
@@ -80,6 +81,7 @@ function fakeRepo(files: Record<string, string> = {}, root = "/repo", share?: { 
     if (cmd === "sh" && a[1]?.includes("/each-")) return out(0, "---\n");
     // The pages folder: its *.json files, the ones of `files` under it.
     if (cmd === "sh" && a[1]?.includes("for f in *.json")) return out(0, Object.keys(files).filter(f => `/${f.slice(0, f.lastIndexOf("/"))}` === a[3]!.slice(root.length) && f.endsWith(".json")).map(f => f.slice(f.lastIndexOf("/") + 1)).join("\n"));
+    if (cmd === "sh" && a[1]?.includes("mod.log")) world.modLog += opts.input ?? "";   // the log's lines, for a test to read
     if (cmd === "sh" && a[3] !== undefined) {   // a page written to a path: one in the working folder becomes a file there
       world.written.push(a[3]);
       if (!a[3].startsWith("/repo/.git/")) files[inside(a[3])] = opts.input ?? "";
@@ -901,6 +903,22 @@ test("mod: a finish also checks the parent's page, a close does not", async ($, 
     children: [], last: undefined });   // chief does not list its child orch: its page is not whole
   expect((await bash($, "loopkit iter close --done --why x")).deny).toBeUndefined();
   expect((await bash($, FINISH)).deny ?? "no deny").toContain('page "chief"');
+});
+
+test("mod: a finish the page check allows with notes (a page with no marks, a script it cannot parse) carries them in the allow line of the log", async ($, on) => {
+  const repo = fakeRepo();
+  const seen = engine(on, repo);
+  await l2(repo);
+  pagesIn(repo, { counts: false });
+  repo.files["pages/orch.json"] = JSON.stringify({ ...JSON.parse(repo.files["pages/orch.json"]!), children: [{ session: "goal-a", asOf: FAR, last: { kind: "merge", at: LONG_AGO, ref: "goal-a/x/1" }, items: [] }] });
+  repo.files["pages/chief.json"] = JSON.stringify({ session: "chief", asOf: FAR, items: [], sent: [], received: [], children: [{ session: "orch", asOf: FAR, items: [] }] });
+  repo.files["pages/orch.html"] = '<title>orch: loopkit page</title><script type="text/x-template">x</script>';
+  repo.world.modLog = "";
+  expect((await bash($, FINISH)).deny).toBeUndefined();
+  const line = repo.world.modLog;
+  expect(line).toContain("allowed");
+  expect(line).toContain("built before they existed");
+  expect(line).toContain("script 1 of type text/x-template not checked");
 });
 
 test("mod: a check that cannot run (no work item, no pages wired) allows the call and logs one line", async ($, on) => {

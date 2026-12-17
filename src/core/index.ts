@@ -39,7 +39,9 @@ export type Loopkit = {
   // A session's page (default: the focused work item's session), built and kept in the pages folder, then checked;
   // `published`: the link its copy was just published at.
   page(opts?: { session?: string; published?: string }): Promise<{ page: Page; failures: string[] }>;
-  pageCheck(session?: string): Promise<string[]>;   // why the page is not whole or not current; none when it is
+  // why the page is not whole, not current or does not render; none when it is. `html`: a saved copy's file, read in place of the session's own HTML.
+  pageCheck(session?: string, html?: string): Promise<string[]>;
+  pageNotes(session?: string, html?: string): Promise<string[]>;   // what that check passed over without failing (no marks, module scripts not parsed)
   // The status line's page counts for this session and its children (page.ts pageCounts); none with no pages folder wired, or none page of its own yet.
   pageCounts(): Promise<PageCounts | undefined>;
   // The page failures that would refuse a step's close (or, with `finish`, a finish) on the focused work item: none for a root item or with no pages.

@@ -7,6 +7,11 @@ import { raw } from "./said";
 import { eta } from "./screen";
 import { left, PAGES as PAGE, SEND } from "./words";
 
+/** What reading a page's HTML found (the adapter's word): scripts that do not parse (`n` from 1), sections it lacks, whether it has no marks at all, module scripts not checked. */
+export type Render = { scripts: { n: number; id?: string; error: string }[]; missing: string[]; unmarked: boolean; unchecked: number[]; noHtml?: true;
+  /** The HTML is blank. */ empty?: true; /** No marks, and loopkit's own title: built before the marks existed. */ old?: true;
+  /** Scripts passed over: of a type nothing here parses (`type`), or that could not be compiled here (no `type`). */ skipped?: { n: number; type?: string }[] };
+
 /** An event a page reflects: what kind, when, and where (`<page>/<item>/<path>`, or the page itself). */
 export type PageEvent = { kind: string; at: string; ref: string };
 /** A report as pages carry it: `id` is `<page>/<item>/<path>`; acked when an ack its receiver sent answers it. */

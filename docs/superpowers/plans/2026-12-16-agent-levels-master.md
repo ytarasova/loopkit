@@ -252,3 +252,13 @@ a merge it reported has no go-live or signal reading.
   `bash -c '...'`: skip the values of flags that take one, accept `bunx loopkit`. The cached pages port runs through
   the latest call's `$`. Ruling 2026-12-17 (this session): not blocking; each is a miss, never a false refusal, and the
   core refuses at the command. Open for a later goal.
+- F4 (the README's Claude Code model example, from the review of PR #56, nit): it still shows `--max-budget-usd 1`
+  as "a spending cap per review", while a one-line review costs about $1 to $1.35 (cache creation), so that cap would
+  stop reviews. Ruling 2026-12-17 (the parent): in the plan, not now: the example is generic advice for other repos,
+  and this repo's own blueprint already follows the owner's "drop the limits!". Open for a later goal.
+- F5 (`page --check` checks that the page renders): PR #58, 0.15.5, in this goal.
+- F6 (the status line's level, from `kit-levels-mod`'s #53 review): `mod/hooks/host.ts` reads the level only from
+  `LOOPKIT_LEVEL`, so a session that set `/loopkit level L3` (kept per working folder by #53's `levels.ts`) still
+  draws the decisions and finished counts. After #53 merges: read the level with `levelOf` from `mod/hooks/levels.ts`
+  (it accepts L0-L3 in any case and a bare digit); test that a stored L3 draws neither count. Sonnet, its own small PR,
+  after #58.

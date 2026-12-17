@@ -23,7 +23,7 @@ const USAGE = `loopkit commands. A <${PATH_WORD.word}> is ${PATH_WORD.means}:
   send live|signal --none <reason> --merged <n>   (the merge never went live, or has no signal to read: says why)
   send correction|feedback <text> --to <session>   (a correction to a child, feedback to anyone)
   send ack <text> --answers <page>/<item>/<path>   (to the sender of the report it answers)
-  page [<session>] [--published <url>] [--check]   (builds the session's page in the pages folder, rolled up from
+  page [<session>] [--published <url>] [--check [--html <file>]]   (builds the session's page in the pages folder, rolled up from
                                its children, then checks it is whole and current; --check only checks; exits 1 on a failure)
   plan --check <master plan file>   (exits 1 naming each build step whose Model is opus or fable)
   focus [<item> [<path>]]
@@ -53,7 +53,7 @@ const COMMANDS: Record<string, { flags: string[]; words: [number, number] }> = {
   "item change": { flags: ["add", "remove", "reword", "why", "decision", "needs"], words: [0, Infinity] },   // the words: --needs's lines
   decide: { flags: ["why"], words: [2, 2] },
   send: { flags: ["to", "merged", "answers", "none"], words: [1, 2] },   // one word with --none <reason>, else the kind and its text
-  page: { flags: ["published", "check"], words: [0, 1] },
+  page: { flags: ["published", "check", "html"], words: [0, 1] },
   focus: { flags: [], words: [0, 2] },
   show: { flags: [], words: [1, 1] },
   "iter start": { flags: ["parent", "alt-of"], words: [1, 1] },
@@ -187,8 +187,9 @@ async function command(lk: Loopkit, argv: string[]): Promise<Out> {
       }
       case "page": {
         if (flags.check) {   // the parser reads `--check <session>` as the flag's value: it is the session
-          const failures = await here.pageCheck(args[0] ?? (flags.check.at(-1) || undefined));
-          return { text: failures.length ? failures.join("\n") : "page whole and current", code: failures.length ? 1 : 0 };
+          const session = args[0] ?? (flags.check.at(-1) || undefined), html = flags.html && one("html");
+          const failures = await here.pageCheck(session, html || undefined), notes = await here.pageNotes(session, html || undefined);
+          return { text: [...failures.length ? failures : ["page whole and current"], ...notes].join("\n"), code: failures.length ? 1 : 0 };
         }
         const { page, failures } = await here.page({ ...(args[0] && { session: args[0] }), ...(flags.published && { published: one("published") }) });
         return { text: [`page ${page.session} as of ${page.asOf}${page.last ? `, last ${page.last.kind} ${page.last.ref} at ${page.last.at}` : ""}: ${page.items.length} own, ${page.children.length} children`, ...failures].join("\n"),

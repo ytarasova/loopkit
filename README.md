@@ -234,8 +234,9 @@ part links into the report page, served on 127.0.0.1 behind a per-server token; 
 link. `/loopkit <command>` runs any command; it acts as you only when you press Enter on it yourself.
 
 **Agent levels.** Agents run in four levels, each reporting to the one above it: L0, the chief of staff (people and
-admin); L1, the chief of agents (supervises every L2); L2, the project orchestrator (one per repo: dispatches goals,
-writes no feature code; the `orchestrate` skill); L3, a goal session (one loopkit goal, in its own worktree). A goal's
+admin), the only level that reports to the owner directly; L1, the chief of agents (supervises every L2; reports to
+L0); L2, the project orchestrator (one per repo: dispatches goals, writes no feature code; the `orchestrate` skill);
+L3, a goal session (one loopkit goal, in its own worktree; in a repo with no L2, its parent is the L1). A goal's
 parent is the session it reports to: `item new --parent <session>` records it, and `decide parent <session> --why
 <text>` moves it, as a decision with its author and time; one an agent made shows under Decided by agents, and a
 person moves it back with their own `decide parent`. A session name follows `LOOPKIT_NAME`'s rule; any other is
@@ -261,7 +262,12 @@ alone, `send feedback <text> --to <session>` any direction, and `send ack <text>
 sender of what it answers. Every page carries its as-of time and the last event it reflects. `loopkit page --check
 [<session>]` exits 1 when a child page is missing from its parent, a listed child has no page, or the page is behind
 what it reflects (its records and work, a child's last event, a report sent to it, its published copy) by more than
-the lag (`LOOPKIT_PAGE_LAG` minutes, default 30). A work item with a parent cannot close a step while its page fails
+the lag (`LOOPKIT_PAGE_LAG` minutes, default 30), or does not render: `--check` also reads the page's HTML (`<session>.html`,
+or `--html <file>`, a saved copy) and fails on an inline script that does not parse (compiled, never run; JSON blocks
+parsed; module scripts parsed by the CLI's own parser, and only noted as "not checked" in the mod, whose sandbox has
+none: the ceiling) and on a missing section. loopkit's own pages mark their sections `data-loopkit="header"`, `"own"` and
+`"children"`; a page another tool made, with no such marks, is checked for its scripts alone (the output says so), and a
+port that wants the full check writes the same marks. A work item with a parent cannot close a step while its page fails
 the check, and its finish is refused while its own or its parent's page fails it. The pages folder is local, never
 pushed.
 

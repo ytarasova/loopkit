@@ -2,7 +2,7 @@
 
 Tracking: https://claude.ai/artifact/BBVuFsrT3Lc7uUTmbotEu3 (slug 5272a299-b6d3-4866-82e2-b4c78bf12bb6)
 
-**Now (2026-12-17 00:35 UTC, as of; last event: #55's signal read):** every part of this goal is merged, live and released: plan 1 (#47), plan 2 (#48), the release fixes (#52, `v0.15.2`), the plan 3 parts kept here with F1 and F2 (#55, `v0.15.3`); `v0.15.1` on #51. Every merge's signal read: Success (#55's confirmation asked for). Open: follow-up F3 (nits, ruled not blocking, for a later goal); the owner's approval of this item's outcome (`loopkit item approve --version o1`, hers alone); closing d1 needs a review verdict. Branch `kit/agent-levels-wrap` off `main`. Nothing in flight. **Next step:** the parent's word on closing the goal: then close d1 with its evidence and send the hand-off finish (`send finish --merged 55` after the close), which hands this worktree to the parent.
+**Now (2026-12-17 00:39 UTC, as of; last event: PR #56 merged, decision sent):** every part of this goal is merged, live and released: plan 1 (#47), plan 2 (#48), the release fixes (#52, `v0.15.2`), the plan 3 parts kept here with F1 and F2 (#55, `v0.15.3`); `v0.15.1` on #51. Every merge's signal read: Success, each confirmed by the parent. Closing this goal's item (`agent-levels`, d1, evidence recorded) failed in its model review: the repo's blueprint ended its model argv with `--tools ""`, so the CLI read the prompt as its value. PR #56 (`4f89e9b`, 00:37:53 UTC) reorders the argv, no budget cap; built on haiku, reviewed clean, CI green. **Waiting on the owner** (decision sent to the parent 00:39 UTC): accept the new blueprint, `loopkit decide blueprint accept:6614adba34cd7bfe7719de85fd7c758e2c03a455 --why <text>`, and optionally approve the item's outcome, `loopkit item approve --version o1`. Until then this session waits and the worktree stays with the goal. **Next step after her accept:** `iter close --done --why <text>` on `agent-levels` (its review now runs; #56's signal), then `send finish --merged 55` once more: the item done, it hands this worktree to the parent. Open for later goals: F3, F4. Branch `kit/agent-levels-close` off `main`.
 
 ## Resume here (for a fresh context)
 
@@ -39,6 +39,10 @@ Tracking: https://claude.ai/artifact/BBVuFsrT3Lc7uUTmbotEu3 (slug 5272a299-b6d3-
   `~/.zshenv`); never start one without it.
 - Files are read and changed with the Read, Edit and Write tools only: never `sed -i`, python or node file writes,
   heredocs, `>`, `>>` or `tee` into files. Bash runs programs. Every subagent prompt carries this rule and the heavy rule.
+- No synthetic CPU burner or load generator on this laptop, by any session or subagent (2026-12-17). A timing or flaky
+  reproduction runs as one job under `heavy`, its pressure from a smaller budget inside the test. In every brief.
+- Machine tools (2026-12-17, until mise is fixed): no `mise install` and nothing that triggers it; `gitleaks` only as
+  `/opt/homebrew/bin/gitleaks`. In every brief that runs checks or evidence.
 - Heavy checks (changed 2026-12-16 23:45 UTC): loopkit's checks are not heavy: bun tsc, bun tests, `build:mod`,
   python tests and mutant batches run directly, without `heavy`. `heavy <who> <command...>` stays for Ark only
   (typed-lint, eslint, monorepo tsc, pre-queue, e2e). Never mkdir the lock by hand. Every subagent prompt carries this

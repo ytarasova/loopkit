@@ -76,7 +76,7 @@ try {
   const person = interactiveFrom(process.env, tty, argv[0]);   // a person at this terminal, outside CI and tick
   const send = sendFrom(process.env, proc);   // the transport to a parent: a host setting, LOOPKIT_SEND
   const lk = createLoopkit({ ...registry(proc, bunProcConnector(proc)), proc, actor, now: () => new Date(), readers, interactive: async () => person,
-    ...(send && { send }), merged: ghMerged(proc), place: gitPlace(proc), pages: pagesFrom(process.env, proc),
+    ...(send && { send }), merged: ghMerged(proc), place: gitPlace(proc), pages: pagesFrom(process.env, proc, text => void new Bun.Transpiler({ loader: "js" }).scan(text)),
     host: () => hostSession(process.env, proc),   // the terminal session, asked only when it matters (tmux may hang)
     ...(process.env.LOOPKIT_SESSION && { session: process.env.LOOPKIT_SESSION }) });   // the session this shell works for
   const { text, code, screen } = await runCommand(lk, argv);
