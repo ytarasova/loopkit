@@ -675,6 +675,29 @@ def land_stack_test() -> None:
         refresh("14"); commit("main", "main", "later.txt", "x\n")
         behind = go("14")
         assert behind.returncode and "does not hold main" in behind.stderr, behind.stderr
+        # Under load: a git or gh that hangs ends the run with one line and exit 1 (the limit set tiny through the env), and one
+        # run fetches origin once, however many steps read origin/main.
+        shim = os.path.join(tmp, "shim"); os.makedirs(shim)
+        log = os.path.join(tmp, "fetches.log")
+        real_git = shutil.which("git")
+        for name, text in (("git", f'#!/bin/sh\n[ "$1" = fetch ] && echo "$(pwd -P) $*" >> "$SHIM_LOG"\n'
+                                   f'[ "$1" = remote ] && [ "$SHIM_HANG" = git ] && exec sleep 30\nexec {real_git} "$@"\n'),
+                           ("gh", f'#!/bin/sh\n[ "$SHIM_HANG" = gh ] && exec sleep 30\nexec {gh} "$@"\n')):
+            open(os.path.join(shim, name), "w").write(text); os.chmod(os.path.join(shim, name), 0o755)
+        slow = {**env, "PATH": shim + os.pathsep + env["PATH"], "SHIM_LOG": log, "LAND_STACK_CALL_SECONDS": "1"}
+        for hang in ("gh", "git"):
+            began = __import__("time").time()
+            hung = subprocess.run([sys.executable, os.path.join(HERE, "land-stack.py"), "14", "--run", "--allow-no-checks"], cwd=w,
+                                  env={**slow, "SHIM_HANG": hang}, capture_output=True, text=True, timeout=25)
+            assert hung.returncode == 1 and f"land-stack: {hang} " in hung.stderr and "timed out after 1s" in hung.stderr, (hang, hung.stderr)
+            assert __import__("time").time() - began < 20, (hang, "it waited for the hang")
+        commit("b70", "main", "f70.txt", "70\n")
+        st = load(); st["prs"]["70"] = add("main", "b70", "f70.txt"); save(st)
+        fetches = lambda: [l for l in open(log).read().splitlines() if l == f"{os.path.realpath(w)} fetch -q origin"] if os.path.exists(log) else []
+        one_fetch = subprocess.run([sys.executable, os.path.join(HERE, "land-stack.py"), "70", "--run", "--allow-no-checks", "--method", "rebase"],
+                                   cwd=w, env=slow, capture_output=True, text=True, timeout=60)
+        assert one_fetch.returncode == 0 and "stack landed" in one_fetch.stdout, one_fetch.stdout + one_fetch.stderr
+        assert len(fetches()) == 1, f"one run fetched origin {len(fetches())} times"
 
 
 def assurance_carry_test() -> None:
