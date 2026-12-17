@@ -2042,6 +2042,29 @@ def pr_body_ci_shape_test() -> None:
             assert said.returncode != 0 and "pr_body must be" in said.stderr, (bad, said.stderr)
 
 
+def gemini_reviewer_test() -> None:
+    """A gemini-<name>-<level> model can review (Review, Self-review, Owner read); R2 needs an opus, a fable or a gemini ending in -xhigh."""
+    cpr = importlib.import_module("check-pr")
+    lay = {**cpr.PR_BODY, **CI_SHAPE}
+
+    def probs(body: str, **kw) -> list[str]:
+        return cpr.problems(body, [], {}, ["tests", "lint"], lay=lay, **kw)
+    low, high = "gemini-4-hydrogen-low", "gemini-4-hydrogen-xhigh"
+    # R1: the own-review line accepts a gemini model of any level; no model at all is still refused
+    assert probs(CI_BODY.replace("opus", low), risk="R1") == []
+    assert any("names no model" in x for x in probs(CI_BODY.replace("opus", "gemini"), risk="R1"))
+    # R2: opus, fable and an -xhigh gemini pass; sonnet and any other gemini level do not
+    for ok in ("opus", "fable", high):
+        assert probs(CI_BODY.replace("opus", ok), risk="R2") == [], ok
+    for bad in ("sonnet", low, "gemini-4-hydrogen-high", "gemini-4-hydrogen-xhigh-x"):
+        assert any("naming opus, fable or a gemini model ending in -xhigh" in x for x in probs(CI_BODY.replace("opus", bad), risk="R2")), bad
+    # a step's Owner read line accepts a gemini model; none is still refused
+    step = CI_BODY.split("\n\n", 1)[1].replace(CI_BODY[CI_BODY.index("## Release notes"):CI_BODY.index("## Proof")], "")
+    read = "- Owner read, by a fresh {} context: nothing the owner would object to\n" + LIVE_LINES
+    assert not any("Owner read" in x for x in probs(step + read.format(low), step=True))
+    assert any("Owner read line names no model" in x for x in probs(step + read.format("gemini"), step=True))
+
+
 def closed_test() -> None:
     """C4: check-pr --closed wants the deployed sha and the signal's reading; check-goal asks it of every ticked step."""
     cpr = importlib.import_module("check-pr")
