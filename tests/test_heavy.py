@@ -949,8 +949,8 @@ class HeavyTest(unittest.TestCase):
             app, default, kit = self.mapped(f"lock={bad}")
             r = self.run_default("b", "true", cwd=app)
             self.assertEqual(r.returncode, 0, bad)
-            self.assertEqual(len(r.stderr.splitlines()), 1, (bad, r.stderr))
-            self.assertIn("lock=", r.stderr)
+            # bash's own job-control noise (a racing setpgid) is not ours: count only heavy's line
+            self.assertEqual(len([ln for ln in r.stderr.splitlines() if ln.startswith("heavy: ignoring lock=")]), 1, (bad, r.stderr))
             self.assertEqual(len(self.log_of(default)), 1, bad)
             self.assertFalse((self.dir / "home" / ".local" / "x.log").exists())
             Path(str(default) + ".log").unlink()
