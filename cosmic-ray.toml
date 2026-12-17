@@ -1,0 +1,18 @@
+# cosmic-ray config for mutation testing loopkit's own Python (see skills/write-goal/references/evidence.md, "Mutation").
+# Edit module-path and test-command to your change, run in a throwaway worktree of HEAD (cosmic-ray mutates in place).
+[cosmic-ray]
+# the files your change touches (a list); only their lines changed versus the branch below are mutated
+module-path = ["skills/write-goal/scripts/quarantine.py"]
+# seconds one mutant's test run may take before it counts as killed (the covering test below takes about 2 s)
+timeout = 60.0
+excluded-modules = []
+# the tests that cover those files, nothing else; cosmic-ray splits this with shlex and runs it WITHOUT a shell (no `VAR=x`, no `&&`).
+# test_goal_kit.py's tests are plain functions: call just yours, e.g. quarantine_test() and mutate nothing else's.
+test-command = "python3 -c \"import sys; sys.path.insert(0, 'skills/write-goal/scripts'); import test_goal_kit as t; t.quarantine_test()\""
+
+[cosmic-ray.distributor]
+name = "local"
+
+# read by `cr-filter-git --config cosmic-ray.toml <db>`: skip every mutant on a line this branch did not change
+[cosmic-ray.filters.git-filter]
+branch = "origin/main"

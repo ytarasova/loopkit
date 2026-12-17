@@ -66,28 +66,51 @@ the notes say what changed for them, and do the guide's steps work on the
 final code.
 
 **Mutation, on every changeset with logic.** Coverage shows a line ran, not
-that a test checks it. Disable each rule or branch the changeset adds, one at a
-time, run the tests that cover it, and end its fenced output with
-`N of M killed`. Scope it to the diff: for Python run
-`python3 <base>/scripts/mutate.py <file>... --test "<only the covering tests>" [--risk R2]`,
-which (commit first, `--test` runs without a shell) runs cosmic-ray (by `uvx`)
-on the HEAD lines changed since the merge-base with origin/main, in a
-throwaway worktree, one mutant at a time (parallel workers: cosmic-ray's http
-distributor, later),
-under the machine-wide lock and a time box (10 minutes for R1, 20 for R2;
-`--minutes` overrides), and prints the `Survivor:` lines (append why each
-stands) and `N of M killed`. Elsewhere use the repo's tool (Stryker
-`--incremental` for JS and TS, mutant `--since origin/main` for Ruby; none
-prints that line, so take it from the tool's summary). Hand mutants only where
-no tool can run. Each survivor gets a line
-`Survivor: <mutant>, <why it stands>`: equivalent to the original, or the test
-that now kills it; "no time" is not a reason. A change with no logic (docs,
-config, plumbing with no branch) writes `mutation: not-applicable, <why>`. Run
-without cached bytecode (delete `__pycache__`, set `PYTHONDONTWRITEBYTECODE=1`),
-restore each file in a `finally`, rerun a kill that a flaky suite may have
-made, and end on the unmutated suite passing. `check-pr.py` checks the count
-and the survivor lines; the reviewer checks that every new branch had a
-mutant.
+that a test checks it. Run a mutation framework on the lines the changeset
+changed, run only the tests that cover them, and end the fenced output with
+`N of M killed`. A repo with no framework names one; nobody hand-mutates. Per
+language: Python, cosmic-ray (below; loopkit ships `cosmic-ray.toml`) or the
+repo's mutmut (`mutmut run`, its own config); JS and TS, Stryker
+(`npx stryker run --incremental`); Ruby, mutant (`--since origin/main`). Each
+survivor gets a line `Survivor: <mutant>, <why it stands>`: equivalent to the
+original, or the test that now kills it; "no time" is not a reason. A change
+with no logic (docs, config, plumbing with no branch) writes
+`mutation: not-applicable, <why>`.
+
+cosmic-ray mutates files in place, so run it in a throwaway worktree of HEAD
+(commit first). Edit `module-path` and `test-command` in `cosmic-ray.toml` to
+your files and their covering tests (a command with no shell syntax: cosmic-ray
+runs it without a shell; in `test_goal_kit.py` call just your test functions),
+and keep your branch on current main (the filter diffs against `origin/main`).
+
+```
+git worktree add --detach /tmp/mut HEAD && cd /tmp/mut
+uvx --from cosmic-ray cosmic-ray init cosmic-ray.toml mut.sqlite
+uvx --from cosmic-ray cr-filter-git --config cosmic-ray.toml mut.sqlite   # skips mutants on lines you did not change
+timeout 600 uvx --from cosmic-ray cosmic-ray exec cosmic-ray.toml mut.sqlite
+uvx --from cosmic-ray cr-report --show-pending mut.sqlite                 # every job; --surviving-only --show-diff for the survivors
+cd - && git worktree remove --force /tmp/mut
+```
+
+The time box is 10 minutes for R1 (`timeout 600`) and 20 for R2 (`timeout 1200`):
+GNU `timeout` (`gtimeout` from coreutils on macOS), or under `heavy` its own
+cap, `HEAVY_MAX_HOLD=600 heavy <who> uvx ... cosmic-ray exec ...` (exit 124
+when the cap stops it; a cap on a line of the checks list works too). Parallel
+workers: cosmic-ray's http distributor, not set up here.
+
+Write check-pr's line from cr-report's numbers, and paste cr-report's own output
+in the same fenced block so the numbers can be checked. `total jobs` and
+`complete` count every job, the filtered ones too (each prints as
+`WorkerOutcome.SKIPPED`): M is the jobs that ran, total minus the SKIPPED lines;
+`surviving mutants` is the survivors; killed is M minus survivors. A job that
+never ran because the box stopped the run is listed by `--show-pending`: it is
+not in M, so write `N of M killed, K not run (time box)` and a `Not run: <mutant>`
+line for each. A test that exceeds `timeout` counts as killed (cosmic-ray's own
+rule); a mutant whose test could not start (`TestOutcome.INCOMPETENT`, a command
+that needs a shell) is not run, never killed: count it in K and fix the command.
+Run `cosmic-ray baseline cosmic-ray.toml` first if unsure the command passes
+unmutated. `check-pr.py` checks the count and the survivor lines; the reviewer
+checks that every new branch had a mutant.
 
 **Security, on every changeset.** Assurance includes `security`: a secret scan
 of the diff (gitleaks or trufflehog), a dependency audit (the package

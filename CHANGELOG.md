@@ -2,13 +2,12 @@
 
 ## Unreleased
 
-`scripts/mutate.py` runs mutation testing on the lines a branch changed, over cosmic-ray, so a run takes seconds to a few minutes and not a builder's hand-made mutants. The kit stays stdlib: cosmic-ray runs through `uvx` and is never imported. Upgrade note: nothing changes unless you call it; to use it install `uv`, then `python3 <base>/scripts/mutate.py <file>... --test "<covering tests>"`.
+Mutation testing runs with a standard framework, not hand-made mutants: loopkit ships a cosmic-ray config and write-goal documents the plain commands. No script wraps it and the kit stays stdlib (cosmic-ray runs through `uvx`). Upgrade note: nothing changes unless you run it; to use it install `uv`, edit `module-path` and `test-command` in `cosmic-ray.toml` to your change, and follow the Mutation steps in `references/evidence.md`.
 
 | Change | Where |
 | --- | --- |
-| `mutate.py <file>... --test "<command>"`: commit first: mutants only on the HEAD lines changed versus `--base` (default the merge-base with origin/main, cosmic-ray's git filter), one at a time (cosmic-ray's `local` distributor) in a detached git worktree it removes on exit; `--test` runs without a shell; `exec` under the machine-wide `heavy` lock when `heavy` is installed (`HEAVY_LOCK` passes through), inside a time box from `--risk` (R1 10 minutes, R2 20) or `--minutes`. Prints a `Survivor:` line per mutant that lived and `N of M killed`; when the box cuts the run, `N of M killed, K not run (time box)` and a `Not run:` line each (a mutant whose test could not start is also `Not run:`, never killed). Python only: TypeScript uses Stryker `--incremental`. | `skills/write-goal/scripts/mutate.py` |
-| write-goal's mutation text names the wrapper as the way to run mutants, hand mutants only where no tool can run. | `skills/write-goal/SKILL.md`, `skills/write-goal/references/evidence.md` |
-| A test that runs it for real: the diff scoping, the box cut, a test command that needs a shell, the removed worktree, an unchanged file, the count line check-pr.py reads (without `uvx` the test says so and does not run). | `skills/write-goal/scripts/test_goal_kit.py` |
+| `cosmic-ray.toml`: module-path (a list), a covering-test command with no shell syntax (cosmic-ray runs it without a shell), a per-mutant timeout, and the git filter against `origin/main` (`cr-filter-git --config cosmic-ray.toml <db>`). | `cosmic-ray.toml` |
+| write-goal's mutation text: run a framework on the changed lines (cosmic-ray, mutmut, Stryker `--incremental`, mutant), in a throwaway `git worktree` of HEAD under a time box (GNU `timeout`, `gtimeout` on macOS, or heavy's cap), and write check-pr's `N of M killed` line (and `, K not run (time box)`, `Survivor:` and `Not run:` lines) from `cr-report`'s numbers, with its output pasted in the same block. Hand mutants are removed: a repo with no framework names one. | `skills/write-goal/SKILL.md`, `skills/write-goal/references/evidence.md` |
 
 ## 0.14.56
 

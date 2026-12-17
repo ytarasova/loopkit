@@ -20,7 +20,6 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TEMPLATES = os.path.join(os.path.dirname(HERE), "templates")
@@ -2583,46 +2582,9 @@ def quarantine_test() -> None:
         assert run_cli("quarantine.py", "list", cwd=repo).stdout == "flaky_test\n", "a malformed line is never in force"
 
 
-def mutate_test() -> None:
-    """mutate.py, run for real (cosmic-ray through uvx): it mutates only the lines changed versus the base and prints the count line
-    check-pr.py reads, never touches the repo's file, the box cuts a slow run, and an unchanged file says not-applicable."""
-    if HERE not in sys.path:
-        sys.path.insert(0, HERE)
-    cpr = importlib.import_module("check-pr")
-    if not shutil.which("uvx"):
-        print("mutate_test: no uvx here, so mutate.py was not run")
-        return
-    with tempfile.TemporaryDirectory() as repo:
-        for args in (["init", "-q"], ["config", "user.email", "t@t"], ["config", "user.name", "t"]):
-            subprocess.run(["git", *args], cwd=repo, check=True)
-        src = "def a(x):\n    return x + 1\n\n\ndef b(x):\n    return x * 2\n"
-        with open(os.path.join(repo, "m.py"), "w") as f:
-            f.write(src)
-        subprocess.run("git add . && git commit -qm base", shell=True, cwd=repo, check=True)
-        with open(os.path.join(repo, "m.py"), "w") as f:
-            f.write(src.replace("x * 2", "x * 3"))
-        subprocess.run("git commit -qam change", shell=True, cwd=repo, check=True)  # the script tests HEAD
-        env = dict(os.environ, HEAVY_LOCK=os.path.join(repo, "lock"), HEAVY_SLOTS="1")  # a free lock of its own, never the machine's
-
-        def mutate(test: str, *more: str, base: str = "HEAD~1") -> subprocess.CompletedProcess:
-            return subprocess.run([sys.executable, os.path.join(HERE, "mutate.py"), "m.py", "--base", base, "--test", test, *more],
-                                  cwd=repo, env=env, capture_output=True, text=True)
-        r = mutate("python3 -c 'import m; assert m.b(2) == 6'")  # the covering test: b only
-        got = cpr.KILLED.search(r.stdout)
-        assert r.returncode == 0 and got and 0 < int(got[1]) <= int(got[2]), r  # some mutants of b ran, and some died
-        assert not re.search(r"m\.py:[1-4] ", r.stdout), f"only the changed line 6 is mutated, not a's line 2: {r.stdout}"
-        r = mutate("PYTHONHASHSEED=0 python3 -c 'import m'")  # needs a shell, which cosmic-ray does not use: not run, never "N of N killed"
-        assert re.search(r"0 of 0 killed, [1-9]\d* not run", r.stdout) and "Not run: m.py:6 " in r.stdout, r
-        r = mutate("sleep 1", "--minutes", "0.03")  # a 1.8 s box, each run 1 s: the box cuts a mutant mid-run
-        assert re.search(r"killed, [1-9]\d* not run \(time box\)", r.stdout) and "Not run: m.py:6 " in r.stdout, r
-        assert subprocess.run(["git", "worktree", "list"], cwd=repo, capture_output=True, text=True).stdout.count("\n") == 1,"the detached worktree is removed after each run, cut or not"
-        r = mutate("true", base="HEAD")  # nothing changed versus HEAD: no mutant, and it says so
-        assert "mutation: not-applicable" in r.stdout and not cpr.KILLED.search(r.stdout), r
-
-
 TESTS = (skill_split_test, assurance_carry_test,land_stack_test, risk_pr_test, pr_body_ci_shape_test, copy_without_plugin_test, cli_test, git_facts_test, git_fact_reset_test, ladder_goal_test,ladder_lands_test, ladder_landed_test, closed_test, runs_test, opus_build_test, issue_test, file_edit_test,
          goal_size_test, goal_warn_test, runner_plumbing_test, test_commands_setting_test, push_state_test, tracking_wording_test, closed_markdown_test, test_run_anchor_test, opus_whole_line_test, issue_github_test,
-         template_rules_test, clause_map_test, parse_and_warning_test, estimates_test, plan_total_test, shipping_test, gate_test, levels_test, new_goal_levels_test, reports_test, close_test, plan_eta_test, lands_1a_test, risk_test, step_model_1a_test, step_block_1a_test, page_test, page_check_test, person_words_test, quarantine_test, mutate_test)
+         template_rules_test, clause_map_test, parse_and_warning_test, estimates_test, plan_total_test, shipping_test, gate_test, levels_test, new_goal_levels_test, reports_test, close_test, plan_eta_test, lands_1a_test, risk_test, step_model_1a_test, step_block_1a_test, page_test, page_check_test, person_words_test, quarantine_test)
 
 
 def quarantine_gate(names: list, root: str | None = None, today: datetime.date | None = None) -> dict:
