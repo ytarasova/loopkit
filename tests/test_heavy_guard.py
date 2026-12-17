@@ -307,6 +307,11 @@ class Guard(unittest.TestCase):
             self.allowed(c)  # past the depth limit the heavy guard stops reading; it does not refuse or fail
         self.refused("eval " * 40 + "make lint")  # within the limit it still reads
 
+    def test_a_command_named_like_a_mask_letter_is_still_a_command(self):
+        self.refused("eval make lint")
+        self.allowed("Xvfb :1")
+        self.allowed("eval Xvfb :1")
+
     def test_builtin_doas_and_here_strings_hide_nothing(self):
         for c in ("builtin make lint", "doas make lint", "doas -u x make lint", "bash <<< 'make lint'", "sh <<<'make lint'"):
             self.refused(c)

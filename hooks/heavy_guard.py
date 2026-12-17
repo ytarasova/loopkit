@@ -28,7 +28,8 @@ SUDO_VALUE = {"-u", "-g", "-h", "-p", "-C", "-D", "-r", "-t", "-U", "-T", "-R"}
 WATCH_VALUE = {"-n", "--interval"}
 PARALLEL_VALUE = {"-j", "-n", "-N", "-L", "-S", "-a", "-d", "--jobs", "--max-args", "--sshlogin", "--arg-file", "--delimiter",
                   "--colsep"}
-SSH_VALUE = set("-" + c for c in "plioFJLRDbcEeImOSWwBQ")
+SSH_VALUE = set("-" + c for c in "plioFJLRDbcEeImOSWwBQP")
+MASK, QMASK = "\u2460", "\u2461"  # what extract leaves for a `$( )`/backtick and for a `$'..'`: letters (\w) no command is named
 UV_VALUE = {"--with", "--python", "-p", "--project", "--directory", "--env-file", "--extra", "--group"}  # `uv run` options likewise
 BUN = {"test", "x", "run", "build", "install", "add", "remove", "pm", "link", "create", "init", "upgrade", "exec",
        "repl", "update", "outdated", "publish", "patch", "why", "audit", "info"}  # `bun <anything else>` runs a script
@@ -98,13 +99,13 @@ def extract(text):
             j = i + 2
             while j < n and text[j] != "'":
                 j += 2 if text[j] == "\\" else 1
-            out.append("Q")  # its own letter: `$'..'` is a string, not a substitution whose body is walked
+            out.append(QMASK)  # its own mask: `$'..'` is a string, not a substitution whose body is walked
             i = j + 1
             continue
         elif c == "$" and text[i + 1:i + 2] == "(":
             j = close(text, i + 2)
             bodies.append(text[i + 2:j])
-            out.append("X")
+            out.append(MASK)
             i = j + 1
             continue
         elif c == "`":
@@ -112,7 +113,7 @@ def extract(text):
             while j < n and text[j] != "`":
                 j += 2 if text[j] == "\\" else 1
             bodies.append(re.sub(r"\\([`\\$])", r"\1", text[i + 1:j]))
-            out.append("X")
+            out.append(MASK)
             i = j + 1
             continue
         out.append(c)
@@ -310,14 +311,18 @@ BARE_EXPANSION = re.compile(r"\$(\{[^}]*\}|[\w@*#?!$-]+)")  # `$X`, `${X}`, `$1`
 
 
 def unknown(s, subst_ok=False):
-    """Whether the command text s starts with an expansion, so the command is not known: a bare `$X`, a `$'..'` (extract
-    masks it as Q), a `$( )` or backtick (masked as X: its output is the command). With subst_ok, a text made only of
+    """Whether the command text s has an expansion in its first word, so the command is not known: a bare `$X`, a `$'..'`
+    (QMASK), a `$( )` or backtick (MASK: its output is the command), or any of them mixed with other text (`$(a)b`,
+    `${PRE}${CMD}`); `$HOME/x.sh` is a path under a variable, which is known enough. With subst_ok, a text made only of
     `$( )` and backticks is known enough: their bodies are walked (`eval "$(ssh-agent -s)"`); what they print is not."""
     words = s.split()
     first = words[0].strip("'\"") if words else ""  # shlex.join quotes a `$X` word
-    if first == "X":
-        return not (subst_ok and all(x == "X" for x in words))
-    return first == "Q" or BARE_EXPANSION.fullmatch(first) is not None
+    if first == MASK:
+        return not (subst_ok and all(x == MASK for x in words))
+    if MASK in first or QMASK in first:
+        return True
+    m = BARE_EXPANSION.match(first)
+    return "$" in first and not (m and first[m.end():m.end() + 1] == "/")
 
 
 def texts(found):
@@ -329,8 +334,8 @@ def ssh_command(w):
     """The remote command text of the ssh command w, joined as ssh sends it, else ''."""
     if base(w[0]) != "ssh":
         return ""
-    a = w[after_options(w, SSH_VALUE):]
-    return " ".join(a[1:]) if len(a) > 1 else ""
+    rest = w[after_options(w, SSH_VALUE):][1:]  # past the options and the host; OpenSSH reads options after the host too, and drops `--`
+    return " ".join(rest[after_options(["ssh"] + rest, SSH_VALUE) - 1:]) if rest else ""
 
 
 def nested(w, prev, fed):
@@ -343,8 +348,10 @@ def nested(w, prev, fed):
     b = base(w[0])
     if b == "eval":  # HUNK eval: a text of only `$( )` and backticks is read through their bodies, which walk reads
         s = " ".join(w[1:])
-        if not s.strip() or set(s.split()) == {"X"}:
+        if not s.strip():
             return [], ""
+        if set(s.split()) == {MASK}:
+            return [], "subst"  # walk makes it "download" when a body fetches (`eval "$(curl u)"`), else readable
         return ([], "eval") if unknown(s) else ([s], "")
     if b == "xargs":
         rest = w[after_options(w, XARGS_VALUE):]
@@ -377,6 +384,8 @@ def nested(w, prev, fed):
     if b in SHELLS:
         s = c_string(w)
         if s is not None:  # HUNK bash -c "$CMD": a code string that is a variable is unreadable, like `eval "$X"`
+            if set(s.split()) == {MASK}:
+                return [], "subst"
             return [s], "other" if unknown(s, True) else ""
         if prev is not None and not fed and reads_stdin(w):
             p = base(prev[0]) if prev else ""
@@ -392,6 +401,15 @@ def nested(w, prev, fed):
             s = s.replace("\\n", "\n")
             return ([], "pipe") if unknown(s) else ([s] if s.strip() else [], "")
     return [], ""
+
+
+def fetches(body):
+    """Whether the first command of the substitution body is `curl` or `wget` (by basename): its output is a downloaded script."""
+    try:
+        w = next((w for w, _ in stream(extract(prep(body))[0]) if w not in ("(", ")")), None)
+    except ValueError:
+        return False
+    return bool(w) and base(w[0]) in ("curl", "wget")
 
 
 def stream(text, into_heavy=False):
@@ -461,6 +479,8 @@ def walk(cmd, cwd, into_heavy=False, opaque=None, depth=0):
                 cwd = os.path.normpath(os.path.join(cwd, d))
         else:
             inner, kind = nested(w, prev, bool(scripts))
+            if kind == "subst":  # HUNK download: an eval or -c of only substitutions is read through their bodies, but not a fetch
+                kind = "download" if any(fetches(b) for b in bodies) else ""
             if kind and opaque is not None:
                 opaque.append(kind)
             if inner:

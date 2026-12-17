@@ -138,7 +138,9 @@ def remote_force(found, cwd, depth=0):  # HUNK ssh: the remote command is read f
     """Whether an ssh command among found runs a force-push on the remote side."""
     for w, _ in found:
         t = ssh_command(w)
-        if t and depth <= MAX_DEPTH:
+        if t and depth >= MAX_DEPTH:  # the next read would be past the limit
+            return True  # too deep to read: refused, as a force-push is
+        if t:
             inner = quiet(t, cwd, True, None, depth + 1)
             if any(force_push(x) for x, _ in inner) or remote_force(inner, cwd, depth + 1):
                 return True
