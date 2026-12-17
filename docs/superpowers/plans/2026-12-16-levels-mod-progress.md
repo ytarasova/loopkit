@@ -247,3 +247,8 @@ loopkit work item (`levels-mod`, session kit-levels-mod, parent loopkit-orchestr
   both zones (cross-tool FIFO both ways against a fixture copy of the reference), kit suite ok, bash -n and shellcheck
   clean, gitleaks no leaks; config.py KIT 0.14.7 (the suite pins it to plugin.json). PR #59 to release/0.14 opened,
   review (opus) dispatched. v0.14.6 ETA 01:00 EST, so v0.14.7 about 01:30 EST.
+- 2026-12-17 01:59 UTC: #59 review NOT CLEAN: CI kit-tests (3.14) timed out (a holder's 3 s sleep), check-pr red (the
+  body lacked the 0.14 kit's sections); bugs: a missing `.slots` file printed an error each poll, the command lost its
+  stdin, a signal left grandchildren running after the slot was freed; README install unsafe over an existing copy;
+  Upgrade note silent on the reference's default of 3. Nits and test gaps too. All sent back (sonnet), with a mutation
+  run per rule and live CLI runs for the check-pr body; tests move to `tests/`.
