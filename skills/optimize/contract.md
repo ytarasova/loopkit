@@ -72,7 +72,9 @@ One command, for example `optimize/scorer --system <path> --cases <dir> [--tries
     orchestrator reads. The held-out gate uses it.
 
 The whole run stays in the host's harness, on its own sign-in: evo's workers are the host's subagents, and the
-scorer, being a shell command, runs each try with the host's headless CLI. No separate API key or SDK. On Claude Code:
+scorer, being a shell command, runs each try with the host's headless CLI. No separate API key or SDK. The scorer is started by a
+session with no level, the owner's own session, where a headless run is the owner's choice; a session at L0 to L3 prepares
+the cases and reads the results, and never runs the scorer itself. On Claude Code:
 
 ```
 cd "$(mktemp -d)"                          # the clean start's files only: no repo, no CLAUDE.md

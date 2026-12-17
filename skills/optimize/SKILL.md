@@ -22,7 +22,7 @@ the evo commands) are in [`contract.md`](contract.md).
 | --- | --- |
 | The system | What gets improved: a product, an API, an MCP server, a library, a prompt set, a pipeline. |
 | A case | One task, stated the way its user would state it, the desired outcome, and checks on the result. |
-| The solver | Whoever attempts each case, often a fresh Claude given the task and only the system's public surface: a headless `claude -p` in the same harness (`contract.md`). Set at adoption, fixed for a run. |
+| The solver | Whoever attempts each case, often a fresh Claude given the task and only the system's public surface: a headless `claude -p` in the same harness (`contract.md`). Set at adoption, fixed for a run. The owner's own session, which has no level, starts the scorer; a session at L0 to L3 never does (The scorer). |
 | A clean start | The state a case begins from. The adopting repo defines it, and the scorer resets to it before every try. |
 | The scorer | One command: for each case, reset, run the solver, run the checks, report the score and the trace. |
 | The gates | Commands that fail an experiment whose score rose for the wrong reason. |
@@ -135,6 +135,11 @@ and every check's result. The transcript is not optional: evo finds the gap
 that cuts across cases by reading them (the solver guessed a field name five
 times; nothing lists the valid ones). Without it the loop is blind.
 
+**Who starts it.** The scorer is started by a session with no level, the owner's own session, where a headless run is
+the owner's choice. A session at L0 to L3 (`orchestrate`) prepares the cases and reads the results, and never runs the
+scorer itself: where a step below says to run it (the baseline runs, the loop), the owner's session does, and the
+level session waits for its output.
+
 **Frozen for a run:** the scorer, the cases, their checks, the code that
 runs the checks, and whatever defines the clean start. They run from the
 run's baseline, whatever an experiment changed. Otherwise an experiment
@@ -213,7 +218,7 @@ them.
    session that loads it and sends anonymous telemetry unless turned off.
    Never use it unasked, and never install it for the user or the project:
    only the run's session loads it, with `claude --plugin-dir` and
-   `EVO_TELEMETRY=0` (`contract.md`).
+   `EVO_TELEMETRY=0` (`contract.md`), started by the owner's own session.
    A case runs somewhere it can be thrown away;
    running one anywhere a mistake cannot be undone is a grant like any other
    (`write-goal`, constitution §VIII.2). The intake ends as a file in the

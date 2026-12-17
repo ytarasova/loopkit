@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+The optimize skill says who starts its scorer: the owner's own session, never a session at L0 to L3.
+
+| Change | Where |
+| --- | --- |
+| The scorer runs each try as a headless `claude -p`. It is started by a session with no level, the owner's own, where a headless run is the owner's choice; a session at L0 to L3 prepares the cases and reads the results, and never runs the scorer. The solver, its isolation and the command are unchanged. | `skills/optimize/SKILL.md`, `skills/optimize/contract.md` |
+
+### Upgrading from 0.14.45
+
+Nothing to change.
+
 ## 0.14.45
 
 A goal's independent chunks are built in parallel: 3 to 6 builder lanes, one PR per chunk, never stacked, fed from a ranked queue.
