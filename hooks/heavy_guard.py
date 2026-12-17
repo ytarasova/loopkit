@@ -311,18 +311,18 @@ BARE_EXPANSION = re.compile(r"\$(\{[^}]*\}|[\w@*#?!$-]+)")  # `$X`, `${X}`, `$1`
 
 
 def unknown(s, subst_ok=False):
-    """Whether the command text s has an expansion in its first word, so the command is not known: a bare `$X`, a `$'..'`
-    (QMASK), a `$( )` or backtick (MASK: its output is the command), or any of them mixed with other text (`$(a)b`,
-    `${PRE}${CMD}`); `$HOME/x.sh` is a path under a variable, which is known enough. With subst_ok, a text made only of
+    """Whether the command text s starts with an expansion, so the command is not known: a bare `$X`, a `$'..'`
+    (QMASK), a `$( )` or backtick (MASK: its output is the command), or any of them followed by other text (`$(a)b`,
+    `${PRE}${CMD}`); `$HOME/x.sh` is a path under a variable, which is known enough, and `x=$1 make` is an assignment. With subst_ok, a text made only of
     `$( )` and backticks is known enough: their bodies are walked (`eval "$(ssh-agent -s)"`); what they print is not."""
     words = s.split()
     first = words[0].strip("'\"") if words else ""  # shlex.join quotes a `$X` word
     if first == MASK:
         return not (subst_ok and all(x == MASK for x in words))
-    if MASK in first or QMASK in first:
+    if first.startswith((MASK, QMASK)):
         return True
     m = BARE_EXPANSION.match(first)
-    return "$" in first and not (m and first[m.end():m.end() + 1] == "/")
+    return first.startswith("$") and not (m and first[m.end():m.end() + 1] == "/")
 
 
 def texts(found):

@@ -201,7 +201,7 @@ The reader (shared by the three Bash guards) also reads the command inside `sudo
 `echo '...' | sh` and `printf '...' | bash` with a literal string, `trap 'cmd' EXIT`, `find ... -exec|-execdir|-ok cmd {} \;`
 (or `+`), `parallel cmd ::: args`, `watch [-n N] cmd`, `su -c 'cmd'`, `builtin`, `doas`, `trap -- 'cmd' EXIT`, and a here-string
 fed to a shell (`bash <<< 'cmd'`, like a heredoc). `ssh [opts] host 'cmd'` is read by the shell guard for force-push only (the
-remote command runs elsewhere, so its writes and kills are not this machine's, and the heavy guard and the page gate do not read it). The heavy guard and the page gate do not refuse a command whose inside
+remote command runs elsewhere, so its writes and kills are not this machine's, and the heavy guard and the page gate do not read it; options after the host and `--` are skipped, as OpenSSH does: `ssh h -t -- git push -f`). The heavy guard and the page gate do not refuse a command whose inside
 they cannot read (`eval "$X"`, `curl x | bash`, `cat f | sh`); they only do not see inside it.
 
 Not caught: `eval` of an expansion, `source` and `.`, `builtin`, a `$VAR` as the program,
@@ -287,9 +287,13 @@ out"; for `curl x | bash`, "download it with curl -o <file> (a program's own out
 <file>"; for `cat f | sh`, "bash f"; for `trap "$X"`, `ssh host "$CMD"` and the rest, "write the command out". **`eval` of a
 substitution is read through its body**: `eval "$(ssh-agent -s)"`, `` eval `ssh-agent` `` and `eval "$(bash scripts/stack-env.sh)"`
 are allowed, and a write or force-push inside the `$( )` is still refused; what the substitution prints, and so what `eval` then
-runs, cannot be read. This is an accident guard, not an adversarial one. **Past 50 nested reads** (`eval eval eval ...`, `-c`
+runs, cannot be read. This is an accident guard, not an adversarial one. The one exception is a fetch: `eval "$(curl -s u)"` and
+`sh -c "$(curl -fsSL u)"` (a `$( )` whose first command is `curl` or `wget`) are refused like `curl u | sh`, with the
+download text; `bash -c "$(cat f)"` is not. A first word that mixes an expansion with other text (`eval "$(a)b"`,
+`bash -c "${PRE}${CMD}"`) is unreadable too; `bash -c "$HOME/x.sh"` is a path and is read. **Past 50 nested reads** (`eval eval eval ...`, `-c`
 inside `-c`, `$( )` in `$( )`) the shell guard refuses with "too deeply nested to read; write it as a plain command"; the heavy
-guard and the page gate stop reading there and neither refuse nor fail. Force-push and pattern kills, found inside
+guard and the page gate stop reading there and neither refuse nor fail; `ssh h ssh h ... git push -f` past 50 hops is
+refused as a force-push is, in every session. Force-push and pattern kills, found inside
 `eval`, `xargs`, `sudo`, a fed shell and the like, are refused as before, and are judged before this rule. The level is
 read last, and only when the command has a write or an unreadable part, so most Bash commands cost no git call. A 280 KB command is
 read in one pass (under a second of CPU).

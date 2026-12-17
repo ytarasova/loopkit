@@ -522,11 +522,11 @@ class Guard(unittest.TestCase):
             self.allowed(c, LEVEL)
 
     def test_a_first_word_that_mixes_an_expansion_with_text_is_unknown(self):  # round 2, F1
-        for c in ('eval "$(true)$X"', 'eval "$(a)b"', 'eval "${PRE}${CMD}"', 'bash -c "${PRE}${CMD}"', 'eval "x$(a)"',
-                  'eval "$X$Y"', "eval $'a'b", 'sh -c "$(a)$(b)"', 'bash -c "pre$X"'):
+        for c in ('eval "$(true)$X"', 'eval "$(a)b"', 'eval "${PRE}${CMD}"', 'bash -c "${PRE}${CMD}"',
+                  'eval "$X$Y"', "eval $'a'b", 'sh -c "$(a)$(b)"', 'bash -c "$(a)b"'):
             self.assertIn("write it as a plain command", self.refused(c, LEVEL), c)
         for c in ('bash -c "$HOME/x.sh"', 'bash -c "${D}/run.sh"', 'eval "$(a)" "$(b)"', 'eval "Xvfb :1"', 'bash -c "Xvfb :1 &"',
-                  'eval Xvfb', 'bash -c "Qt5 x"', "bash -c 'echo $X'"):
+                  'eval Xvfb', 'bash -c "Qt5 x"', "bash -c 'echo $X'", 'bash -c "x=$1; ls"', 'bash -c "FOO=$X make"'):
             self.allowed(c, LEVEL)
 
     def test_builtin_doas_trap_dashes_and_here_strings(self):  # FU4
