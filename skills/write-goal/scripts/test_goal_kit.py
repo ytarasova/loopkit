@@ -2664,10 +2664,13 @@ def quarantine_gate(names: list, root: str | None = None, today: datetime.date |
     return held
 
 
-def main() -> None:
-    held = quarantine_gate([t.__name__ for t in TESTS])  # first, in the machine's zone like the CLI, before anything can fail
+def set_zone() -> None:
     os.environ["TZ"] = "America/New_York"  # the owner's zone, wherever the suite runs: a UTC runner is a UTC owner
     __import__("time").tzset()
+
+
+def kit_flow_test() -> None:
+    """The long walk: the templates, then new-goal, check-goal, progress and check-pr through one scaffolded goal."""
     templates_test()
     with tempfile.TemporaryDirectory() as repo:
         subprocess.run(["git", "init", "-q", repo], check=True)
@@ -3390,7 +3393,15 @@ def main() -> None:
                         text = f.read()
                     for word in (w for w in me if len(w) > 2):
                         assert not re.search(rf"\b{re.escape(word)}\b", text, re.I), f"{name} names the kit's user ({word})"
-    for t in TESTS:
+
+
+def main() -> None:
+    """The suite as a script (the kit-in-a-repo job runs it so): every test one after the other, `goal kit ok` last.
+    pytest collects the same tests one by one (see conftest.py)."""
+    tests = (kit_flow_test, *TESTS)
+    held = quarantine_gate([t.__name__ for t in tests])  # first, in the machine's zone like the CLI, before anything can fail
+    set_zone()
+    for t in tests:
         if t.__name__ in held:
             print(f"quarantined: {t.__name__} ({held[t.__name__][0]}, until {held[t.__name__][1]})")
             continue
