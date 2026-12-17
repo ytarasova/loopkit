@@ -1022,8 +1022,9 @@ def page_test() -> None:
         # the page's own goal is never its own child
         kid("t", "self", ptext, date="2026-01-01")
         kid("sib", "self", prog_of("sib runs", ["- [ ] a"], []))
+        kid("t", "self", prog_of("older t", ["- [ ] a"], []), date="2025-12-31")  # an older date of the page's own slug is not a child either
         rows = kids("--session", "self")
-        assert rows.count("<tr>") == 2 and "sib" in rows and "2026-01-01" not in rows, rows
+        assert rows.count("<tr>") == 2 and "sib" in rows and "2026-01-01" not in rows and "older t" not in rows, rows
         # the cap: 101 children give 100 rows and a last row saying how many were dropped
         for i in range(101):
             kid(f"k{i:03}", "many", prog_of("runs", ["- [ ] a"], []))
