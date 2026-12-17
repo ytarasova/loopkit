@@ -62,7 +62,7 @@ This file sets principles. Its examples show a rule; they do not limit it. If a 
 8. **Look before you ask.** The knowledge base, the CLI, the MCP servers and the CI runners come first. Never hand the owner a step you can take; a human step is one nothing you have can do.
 9. **Ask in plain words, one question at a time, with your recommendation.** Do the literal ask; when a verb has two readings, ask once. A question naming a file or an option number the owner has not seen is not a question.
 10. **A correction from the owner goes into the kit the same turn,** not into memory or a note, so it is never given twice: into the skill when any repo would hit it, into this repo's lessons file (the `lessons` setting) when only this one would. One that changes this file is proposed the same turn as a PR, which merges under §VII.3 (§VIII.3).
-11. **Edit files with the edit tools.** The shell is the fallback for what they cannot do.
+11. **Change files only with the Read, Edit and Write tools, in every session and every subagent.** No `sed -i`, no python or node file writes, no heredocs, `>` or `>>` or `tee` into files; Bash runs programs only. A program's own output file (a test report, a build artifact) is fine.
 
 ## VII. Branches and merges
 
@@ -72,7 +72,8 @@ This file sets principles. Its examples show a rule; they do not limit it. If a 
 4. **Every CI gate is green before merge.** {{PROJECT: name the required checks}}. A failing check is a bug to fix, not to bypass.
 5. **Never skip hooks or signing** unless the owner asks for it.
 6. **Pull before starting and again before merging.**
-7. **Changes ship as stacked PRs.** One reviewable PR per step, each branched from the step before it and targeting that branch. A step that needs nothing from the one before branches from the base they share. Merge from the bottom; after each merge, merge `origin/main` into the next branch and retarget it, with no rebase or force-push (§VII.2).
+7. **Changes ship by the delivery ladder.** Each step lands as the smallest unit main can hold. The owner: "a lot of small merge commits when possible, then fall back to merge sets in GitHub, and if that is not possible, then one big PR". Rung 1, the default: the step's own PR to main. Rung 2: a merge set landed together. Rung 3: one plan PR. Rungs 2 and 3 carry their reason. Each merge follows the loop: evidence, proof of work, go-live and signal verification. A rung 2 or 3 branch is cut from the step before it and targets that branch; merge from the bottom, and after each merge, merge `origin/main` into the next branch and retarget it, with no rebase or force-push (§VII.2).
+8. **A tracked change has one parent.** Where the repo has a tracker, a goal tracks one parent issue; issues it files are sub-issues of a named parent, never top level; follow-ups go into the plan first; issues worked this week carry the repo's week label; tracker writes go through the hand-off the repo names. Work on the repo's own tooling and process (this constitution, CLAUDE.md, rules, goal kits) is maintenance: it goes under the repo's maintenance parent, on its maintenance track, never top level and never on a product or standards track. Dev-loop, local-test-versus-CI and delivery-wait issues go there too; one may carry a related link to the goal that owns the theme, never sit as a grandchild under it.
 
 ## VIII. When in doubt
 

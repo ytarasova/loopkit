@@ -37,7 +37,8 @@ things:
   "surfaces": { "ui": ["^web/src/"], "service": ["^api/"], "cli": ["^cli/"] },
   "view": "Claude Doc",
   "rollback_pattern": "",
-  "ban_em_dash": true
+  "ban_em_dash": true,
+  "tracker": { "parents": { "security": "ABC-57" }, "week_label": "W51", "handoff": "ask the tracker owner", "maintenance_track": "Reliability", "maintenance_parent": "ABC-90" }
 }
 ```
 
@@ -56,6 +57,7 @@ things:
 | `ban_em_dash` | Fail any goal file with an em-dash. |
 | `lessons` | The repo's lessons file (default `.claude/loopkit/lessons.md`). The goal check treated it as a kit file, so a lesson left only on a run's branch failed. |
 | `not_code` | Regexes on changed paths that never make a PR's assurance stale (default: Markdown). Narrow it where Markdown runs: prompts, agent definitions, skills. |
+| `tracker` | Only for a repo with an issue tracker: `{"parents": {"<kind>": "<issue id>"}, "week_label": "<label>", "handoff": "<how a tracker write is made>", "maintenance_track": "<the track for the repo's own tooling and process>", "maintenance_parent": "<the parent issue it goes under>"}`. With it, each master plan names the parent issue it tracks (`Issue: <ID> <title>`), and the brief carries the parents by kind (constitution §VII.8). Leave the key out when there is no tracker. |
 
 Changing a model or the subagent count later is an edit to
 the repo's loopkit settings file alone (the goal scaffold that picked it up is unavailable until iteration 2). Changing
@@ -82,7 +84,8 @@ absolute paths before running anything from the target repo.
    above); what is hands-off beyond the constitution's list (paid calls,
    deployed environments, another team's repo); who merges what (recommend
    §VII.3's default: any PR merges on its evidence, and waits on the owner
-   only when the evidence is insufficient). Nothing a
+   only when the evidence is insufficient); whether the repo has an issue tracker, and if so its parent
+   issues by kind, its week label, how a tracker write is made, and the parent issue and track for work on the repo's own tooling and process, which also takes dev-loop, local-test-versus-CI and delivery-wait issues (each may carry a related link to the goal that owns the theme, never sit under it); and where a change is live (the source its go-live reading comes from). Nothing a
    grep could answer.
 3. **Write the repo's loopkit settings file.** Only keys that differ from the defaults listed above
    need to be there; write them all anyway,
@@ -95,7 +98,7 @@ absolute paths before running anything from the target repo.
      lacks: fresh-context review with "PASS is a claim" (template §VI.3),
      "Ask before anything you cannot take back" with the reversibility test
      (§VIII.2), causes before symptoms (§III), no pre-existing failures
-     (§V.2), pass-or-fail verification (§VI.7), stacked PRs (§VII.7). Then note the
+     (§V.2), pass-or-fail verification (§VI.7), the delivery ladder (§VII.7). Then note the
      repo's own numbers for those six; step 5 needs them.
 5. **The goal template.** Copy `<base>/../write-goal/templates/goal-<ends_at>.md`
    to `.claude/loopkit/goal.md`. Fill each `{{PROJECT: ...}}` with this

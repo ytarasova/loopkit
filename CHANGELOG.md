@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Kit text from 0.14.5 (text only; the checks that enforced it were scripts and are not on main). The delivery ladder
+  replaces "stacked PRs": each step lands as the smallest unit main can hold, its own PR to main (rung 1, the default),
+  else a merge set (rung 2), else one plan PR (rung 3), rungs 2 and 3 with their reason, as `Lands:` in the master plan,
+  `landed:` in the progress file. A step closes with `Live: <sha>` and `Signal reading:` (`loopkit send live|signal
+  --merged <n>`). Also: steps 6 to 8 start together with one fix batch; a worker silent 10 minutes is replaced; a red on
+  main is fixed first; a build step failing twice goes back to its design, then is rebuilt on sonnet; the tracker rules
+  (one parent issue per goal, sub-issues of a named parent, maintenance work on its own track; `tracker` setting asked
+  by `adopt`); the file-edit rule in every goal session and subagent; sessions run with `--dangerously-skip-permissions`;
+  the tracking page is published before the first goal check. The owner: "a lot of small merge commits when possible,
+  then fall back to merge sets in GitHub, and if that is not possible, then one big PR".
+
 ## 0.15.2
 
 - Agent levels, release fixes. `send finish`, `live` and `signal` join their parts on one line with `; ` and end

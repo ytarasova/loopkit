@@ -42,10 +42,10 @@ would accept it. Every rule below is a case of that.
 **Setting up**, before the owner runs `/goal`:
 
 1. Write the three files from the templates by hand (the goal scaffold that did this is unavailable until iteration 2). Every blank reads `{{FILL: ...}}`.
-2. Measure the baselines (section 1), then fill the master plan (section 2),
+2. Measure the baselines (section 1), publish the tracking page (The tracking
+   page, below) and write its link and ETA at the top of the progress file
+   (step 3's read fails without them), then fill the master plan (section 2),
    the progress file's first rows (section 3) and the goal (section 4).
-   Publish the tracking page (The tracking page, below) and fill its line,
-   link and ETA, at the top of the progress file.
 3. Read section 5 against the files: no blank may be left. (The goal check that enforced this is unavailable until iteration 2.)
 4. Preflight, so nothing blocks at 2am: run each gate command once, push the
    branch the state lives on (`state/<slug>`, in its own worktree), and run the PR command in a dry form (`gh pr list`). A
@@ -65,13 +65,15 @@ would accept it. Every rule below is a case of that.
 6. Commit the three files on that branch and hand the owner the goal file.
 7. Starting the run. A long `/goal` typed or pasted into a running session
    lands as pasted text and never arms. Start the session with it as its first
-   argument (`claude "/goal <goal text>"`), or send a short pointer goal that
-   names the goal file and carries its `Done means:` line. Then read the
+   argument (`claude "/goal <goal text>"`, `ade new <name> "/goal <goal text>"`),
+   or send a short pointer goal that names the goal file and carries its
+   `Done means:` line. A session started this way runs with
+   `--dangerously-skip-permissions` (the `ADE_AGENT` setting). Then read the
    session for "Goal set"; without it no goal runs. A supervisor starting a
    goal for the owner starts the session with the pointer goal in
    [`templates/brief.md`](templates/brief.md), then sends the brief filled
    in: it asks for the tracking page and for live proof, and carries the
-   owner's grants with their commands.
+   owner's grants with their commands and the repo's tracker parents.
 
 **While it runs**, the rules a long run drops first (the goal check that failed the
 first three is unavailable until iteration 2):
@@ -87,9 +89,10 @@ first three is unavailable until iteration 2):
 - The owner's reader, the 30-minute watch, and what the owner is told (each
   PR, "merged", an eta): [`owner-reader.md`](owner-reader.md), read before each dispatch.
 - Main's tests are not changed to make a branch pass, unless that change is
-  the ask, named in the master plan. A test failing on main, or a live fault
-  found there (security, data loss), goes to the owner as its own PR off
-  main, fixed at its cause: an expected result named, never a count raised.
+  the ask, named in the master plan. A red on main (a test failing there, or a
+  live fault such as security or data loss) is fixed first, as its own PR off
+  main ahead of the run's steps, at its cause (an expected result named, never
+  a count raised), under the same review, fix and stall rules as any step.
 - After a compaction, re-read the goal and progress files and this lifecycle.
 - Choices about people or their data are asked at intake (§VIII.4). One
   found later takes the option that changes least for people (their data
@@ -97,8 +100,8 @@ first three is unavailable until iteration 2):
   under Waiting on for the owner to see; work does not stop for it, but a
   shipping run does not deploy that path until the owner has seen it.
 - Look before you ask (§VI.8); never stop to ask whether to continue.
-- An agent with no new output for twice its time left is checked, then
-  restarted or stopped. Keep the machine under about 80% load; when CI runners
+- A worker silent for 10 minutes (no commit, no file change, no process) is
+  replaced ([`subagents.md`](subagents.md)). Keep the machine under about 80% load; when CI runners
   back up, group work into fewer PRs. `max_parallel` is a ceiling, not a quota.
 - Past about 200k tokens, bring the progress file current and hand off from it.
 - Agents sharing a repo coordinate through the progress file.
@@ -142,6 +145,20 @@ the owner, built from `<plans_dir>/<date>-<slug>-evidence/goal.md` and the PR bo
 follows without the repo. Its screenshots are images in the page
 (`publish_files`), never links into a branch.
 
+**The tracker**, for a repo whose settings name one (`tracker` in the repo's
+loopkit settings, written by `adopt`). A goal tracks one parent issue, the
+master plan's `Issue:` line, with its title. Issues the run files are
+sub-issues of a named parent (`tracker.parents`, by kind), never top level. A
+follow-up goes into the plan first, and into the tracker only from there.
+Issues worked this week carry the repo's `tracker.week_label`. Work on the
+repo's own tooling and process (the kit, the constitution, CLAUDE.md, rules,
+goal kits) is maintenance: it goes under `tracker.maintenance_parent`, on
+`tracker.maintenance_track`, never top level and never on a product or
+standards track. Dev-loop, local-test-versus-CI and delivery-wait issues go
+there too; one may carry a related link to the goal that owns the theme, never
+sit as a grandchild under it. A tracker write is made through
+`tracker.handoff`, never by a hand that ignores it.
+
 **Models.** The orchestrator and each step's subagent run on the models the
 master plan names, chosen by [`models.md`](models.md): Opus 5.5 or Fable 5.2 to
 orchestrate; haiku, sonnet or opus per step; reviewers on at least the
@@ -151,7 +168,11 @@ owner the orchestrator choice and its reason before the goal is handed over.
 
 **The sequence.** Every task runs these steps in this order. A step starts
 only when the one before it passed; a failure goes back to the step that
-owns it, never forward. The orchestrator never skips, reorders or merges
+owns it, never forward. Steps 6 to 8 are the exception: they start together on
+one head, and their findings come back as one fix batch to step 2. A second
+finding of one class (the same kind of fault the batch before it fixed) changes
+the check that missed it, a table test, not only the code; a third review round
+still open sends the step back to planning. The orchestrator never skips, reorders or merges
 two steps, and never takes a subagent's word for a step it can rerun.
 
 | # | Step | Who | Passes when |
@@ -161,22 +182,27 @@ two steps, and never takes a subagent's word for a step it can rerun.
 | 3 | Assurance: every check in `assurance`, on the task's own commit | implementer | all green, output kept |
 | 4 | Simplify: what the change can lose, applied | implementer | assurance still green |
 | 5 | Evidence: each use case shown for its surface, written to the step's evidence file with steps 3 and 4 | implementer | the evidence file complete, except Review (PR check unavailable until iteration 2) |
-| 6 | Review of the diff and the spec: correctness, then quality, security (input handling, authorization, data exposure, secrets, dependencies) and the constitution. On a risky path (`models.md`: auth, data, money, migrations, concurrency) these are two reviewers, correctness first | reviewer, a context that did not write it, on at least the step's model | no open finding; fixes go back to step 2 |
-| 7 | UX review, for a UI use case: walked as a first-time user from the entry point | UX reviewer | passes; fixes go back to step 2 |
-| 8 | Owner read: what would the owner object to here? (`owner-reader.md`) | owner's reader, a fresh context | no object; an ask is under Waiting on, holding only the work that depends on it |
+| 6 | Review of the diff and the spec, started with steps 7 and 8 on one head: correctness; quality, security (input handling, authorization, data exposure, secrets, dependencies) and the constitution. On a risky path (`models.md`: auth, data, money, migrations, concurrency) correctness passes before quality starts | reviewers, contexts that did not write it, on at least the step's model | no open finding; one fix batch goes back to step 2 |
+| 7 | UX review, for a UI use case: walked as a first-time user from the entry point; started with step 6 | UX reviewer | passes; fixes join the batch |
+| 8 | Owner read: what would the owner object to here? (`owner-reader.md`); started with step 6 | owner's reader, a fresh context | no object; an ask is under Waiting on, holding only the work that depends on it |
 | 9 | Review lines written into the evidence file, beside the Owner read's | reviewer | the evidence file complete (PR check unavailable until iteration 2) |
-| 10 | Verify: rerun the assurance on the file and check its sections, read the diff | orchestrator | its own run agrees with the file |
-| 11 | Merge into the plan branch, tick the step with its file, push the progress file | orchestrator | the goal file complete (goal check unavailable until iteration 2) |
+| 10 | Verify: rerun the assurance on the file and check its sections, read the diff, and compare the rung it lands on with the plan's `Lands:` | orchestrator | its own run agrees with the file, and the rung is the plan's or a ruling's |
+| 11 | Land: a rung 1 step opens its PR to main when its sequence passes, its body the evidence file, and merges it on its evidence (§VII.3) or as Granted names; a step of a set or a plan PR joins its unit's branch | orchestrator | the PR is open (merged when it may be) with its evidence complete |
+| 12 | Close: once the step is live, its deployed sha and its signal read over its window are written to its evidence file (`Live: <sha>`, `Signal reading: <reading>`), the progress file and the tracking page, and sent with `loopkit send live <sha> --merged <n>` and `loopkit send signal <reading> --merged <n>`; tick the step with its file and `landed:` | orchestrator | the file holds both lines and the parent has both records. A step waiting on its signal does not hold the next step |
 
-At a plan's end, the same shape over the plan: the assurance on the plan
-branch with its base merged in, a whole-branch review by a fresh context,
-the PR opened with its plan's evidence, its release notes and its user guide,
+At a unit's end (a merge set, or a plan PR), the same shape over the unit: the
+assurance on its branch with its base merged in, a whole-branch review by a
+fresh context, the PR opened with its steps' evidence, its release notes and its user guide,
 the PR evidence complete (PR check unavailable until iteration 2). At the goal's end, the whole: `evidence/goal.md` on the
-top of the stack after the last code commit, gathering every use case, the goal's
+top of the last unit after the last code commit, gathering every use case, the goal's
 release notes and the guide, then the goal file complete (goal check unavailable until iteration 2).
 
 **Subagents.** What every subagent prompt carries, and how a stalled one is
 caught and replaced: [`subagents.md`](subagents.md), read before each dispatch.
+Every prompt carries the file-edit rule: files change only with the Read, Edit
+and Write tools, never with `sed -i`, a python or node file write, a heredoc, or
+`>`, `>>` or `tee` into a file; Bash runs programs only, and a program's own
+output file (a test report, a build artifact) is fine.
 
 **Every changeset is done only with its complete evidence** (constitution
 §II.4 to §II.7): a task merged to its plan branch, a fix, and each PR. Nothing is ticked,
@@ -331,7 +357,7 @@ Check the PR's sections after opening it (the PR check, unavailable until iterat
 files against `surfaces`). Before a PR is marked ready or put to anyone for
 review, it does not conflict with its base and no reviewer's change request is
 open at its head (`gh pr view <PR> --json mergeable,reviewDecision`). Once every step is ticked, the whole:
-`<plans_dir>/<date>-<slug>-evidence/goal.md`, on the top of the stack after
+`<plans_dir>/<date>-<slug>-evidence/goal.md`, on the top of the last unit after
 the last code commit, gathers every use case in the master plan: each one's
 proof from the step that gave it, carried over with its commit while the code
 it covers is unchanged, taken again only where it changed, plus the whole's
@@ -341,7 +367,7 @@ with the screens in its scratchpad has shown nothing.
 
 **At the end**, in order:
 
-1. The last gate read, every PR's evidence complete, the goal file complete (the PR check and goal check are unavailable until iteration 2).
+1. The last gate read, every PR's evidence complete, the goal file complete (the PR check and goal check are unavailable until iteration 2), and each step's landed rung compared with the plan's `Lands:` (a different one has its ruling).
 2. Every ask met, or dropped by the owner by name and date.
 3. Clean up: the run's worktrees, merged branches, containers and processes
    are gone (`git worktree list`, `docker ps -a`).
@@ -368,8 +394,20 @@ with the screens in its scratchpad has shown nothing.
    ruling the run made; and a link to each page the owner reads (the
    evidence report, the tracking page, the live view when there is one) at its current version.
 
-**Landing the stack**, as each PR's evidence allows (§VII.3), or as the
-Grants or the owner say. **Unavailable until iteration 2:** the stack lander is removed, so land by hand, lowest PR first. What follows describes the removed tool, whose rules are the ones to keep. It printed what it would do for `<bottom PR> ... <top PR>`; `--run` landed the lowest open PR and stopped. It landed only a PR
+**The delivery ladder.** Each step lands as the smallest unit main can hold.
+The owner: "a lot of small merge commits when possible, then fall back to
+merge sets in GitHub, and if that is not possible, then one big PR". Rung 1,
+the default: the step's own PR to main, opened when its sequence passes.
+Rung 2: a merge set, steps landed together because none can sit on main
+alone. Rung 3: one plan PR. A set or a plan PR carries its reason in the
+master plan's `Lands:` line. "Each merge follows loopkit": every PR, whatever
+its rung, carries its evidence, its signal, its go-live (`Live:`) and its
+signal's reading (`Signal reading:`). A step moves down the ladder (to a
+bigger unit) by a ruling, never up; step 10 and At the end compare the rung it
+landed on with the plan's `Lands:`.
+
+**Landing a set or a plan PR**, as each PR's evidence allows (§VII.3), or as the
+Grants or the owner say (a rung 1 PR merges the same way, by the grant's own command). **Unavailable until iteration 2:** the stack lander is removed, so land by hand, lowest PR first. What follows describes the removed tool, whose rules are the ones to keep. It printed what it would do for `<bottom PR> ... <top PR>`; `--run` landed the lowest open PR and stopped. It landed only a PR
 from this repo, based on main and holding it, with its checks complete and
 green (`--allow-no-checks` for a repo without CI), the PR check passing (unavailable until iteration 2), nothing
 else stacked on its branch, and the next PR holding every non-merge commit of it (a fix
@@ -395,7 +433,12 @@ gone, not a stop.
 **After the merge: watch.** Each PR's Success and Failure lines carry a
 threshold and a window (the PR check fails them without). Once it deploys,
 read each signal over its window, from the source it names, and write the
-reading under the PR. A Failure reading rolls back first, then is fixed
+reading under the PR and in its evidence file, with the sha that went live:
+the repo's go-live source (the one its adopt settings name, for example an
+authenticated health endpoint whose sha is checked for ancestry against the
+merge commit; a kit's go-live is its merge commit on main). Record both with
+`loopkit send live <sha> --merged <n>` and `loopkit send signal <reading>
+--merged <n>`. A Failure reading rolls back first, then is fixed
 (§III). When the run has ended by then, schedule the reading before it ends
 (the `schedule` skill: one run at the end of the longest window).
 
@@ -416,7 +459,7 @@ records them in `CLAUDE.md` or the constitution; read them there.
 
 Time each gate as well. A gate that takes more than a few minutes names the
 quick check that predicts it, which workers run after every change; the slow
-gate then runs once per join (a plan's head, the top of the stack), not per
+gate then runs once per join (a unit's head, the top of the last unit), not per
 step. A check that flips on the same code is broken: fix it, or file it and
 link the ticket in the evidence (§VI.7); it is never counted green.
 
@@ -437,9 +480,9 @@ step is that one read, named exactly, or it is a human step.
 | Asks | `| A<n> | <the owner's words> | <UC ids> |`: every ask, numbered, mapped to the use cases that prove it, or `dropped by <owner> <date>`. An ask stated in chat goes here the same turn. |
 | Models | `Orchestrator: Opus 5.5` or `Fable 5.2`, and why, from [`models.md`](models.md), said to the owner as "This is best handled by ..."; the goal is written to match (the goal scaffold --orchestrator option is unavailable until iteration 2). Every build step ends `Model: haiku or sonnet` with its reason (opus designs and reviews; `loopkit plan --check <master plan>` refuses an opus or fable build step). |
 | Use cases | `UC<n>` rows: who does what, and what they end up with, failure cases included, and the surface (ui, service, cli). The spine of the evidence: every step names the use cases it proves (`Proves UC2.`), and a use case no step proves is a hole the checker fails. |
-| Order | One row per plan: what it delivers, what it deletes, what it touches. Each plan is one PR, stacked on the plan before it. Plans run in the order given unless the text under the table says two may run beside each other; those two share a base. |
+| Order | One row per plan: what it delivers, what it deletes, what it touches. Each step lands as the smallest unit main can hold (the delivery ladder, below). Plans run in the order given unless the text under the table says two may run beside each other; those two share a base. |
 | Decisions, answered | Every open decision from the intent or spec, with the answer the run will use. An unanswered decision stops the run. An answer longer than a row is its own doc, linked from the row. |
-| `## Plan N: <name>` | One per Order row, even when the plan lives in its own file (link it here). **Measured facts** (with time and source), **Steps** (each with its exact command), **Gates**, **Failures**, **Coverage**, **Rollback**, **Human steps**. |
+| `## Plan N: <name>` | One per Order row, even when the plan lives in its own file (link it here). **Measured facts** (with time and source), **Steps** (each with its exact command, its model and its `Lands:` line: `main`, `set <name>: <reason>` or `plan PR: <reason>`), **Gates**, **Failures**, **Coverage**, **Rollback**, **Human steps**. |
 | Gates | `- **G<N> name.**` with a threshold, a `Baseline:` and a `Source:`, plus a window when the goal deploys. Gate numbers are unique across plans. |
 
 The spec says what to build. The master plan says in what order, and how the
@@ -460,7 +503,9 @@ writes the progress file, asks the owner and reruns the lead's verification.
 piece back to building, building sends a plan back to planning, planning sends
 an ask back to intake. Work goes back to the level that caused the failure,
 no further; the level above decides, and logs one ruling: what failed, where
-it went, what it invalidated, what changed. Each return changes something
+it went, what it invalidated, what changed. A step only moves down the
+delivery ladder (to a bigger unit), by a ruling naming "Plan N step M", never
+up. Each return changes something
 (the check, the split, the model, or the reading of the ask). A second return
 for the same cause goes one level higher. At the top, the piece is parked:
 the rest ships, and the piece is listed as not done, with its evidence. A
@@ -493,9 +538,10 @@ Every time in it comes from the clock, never typed (the progress stamp is unavai
   last task included, each with what it waits on and its time left.
 - **Steps:** one checkbox per plan step and one per gate (`- [ ] G1 ...`).
   Each plan's steps are written here before its first step runs. Tick a step
-  with its evidence file in parentheses,
-  `(<plans_dir>/<date>-<slug>-evidence/<N>.<M>.md)`; a gate with the number
-  it read and its commit.
+  with the rung it landed on (`landed: main`, `landed: set <name>` or `landed:
+  plan PR`) and its evidence file in parentheses,
+  `(<plans_dir>/<date>-<slug>-evidence/<N>.<M>.md)`, which carries its `Live:`
+  sha and `Signal reading:`; a gate with the number it read and its commit.
 - **Rulings:** each decision the run made alone, as `Ruling: <what>; <why>;
   <cost if wrong>`.
 - **Log:** one line per state change.
@@ -562,6 +608,8 @@ By hand:
 | A human step is not listed | The run waits on it forever, or works around it. |
 | A failing check is answered in words (a caption, "a false alarm", "passes alone") | The fault ships under a description of it; retake, fix, or file it. |
 | One PR for the whole goal | Review cannot keep up, and one bad plan holds back every good one. |
+| A set or a plan PR with no reason | The default was rung 1; without a reason nobody can tell a real constraint from convenience. |
+| A step ticked at merge, before it is live and its signal read | It is called done on a deploy nobody checked. |
 | Implementers share a checkout | Their edits and test runs collide; one worktree each. |
 | The implementer reviews its own change | It reads the diff for what it meant; the blind spot passes. |
 | A time is typed or reckoned | It lands ahead of the clock and the owner stops trusting every ETA. |

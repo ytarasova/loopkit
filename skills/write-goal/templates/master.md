@@ -5,6 +5,8 @@ State lives in [{{DATE}}-{{SLUG}}-progress.md]({{DATE}}-{{SLUG}}-progress.md); t
 [{{DATE}}-{{SLUG}}-goal.md]({{DATE}}-{{SLUG}}-goal.md). Baselines below were read at the time above. A fact not read from its
 source is marked `(unconfirmed)`, and a step reads it before anything depends on it.
 
+Issue: {{FILL: the parent issue this goal tracks, with its title, or "none: the repo has no tracker"}}
+
 ## Asks
 
 Everything the owner asked for, in their words, numbered, each mapped to the use cases that prove it. An ask stated in chat goes
@@ -34,7 +36,7 @@ subagent's model (haiku, sonnet or opus) and why; reviewers run on at least that
 | --- | --- | --- | --- | --- |
 | 1 | {{FILL: name; a long plan may live in its own file, linked from its Plan N section}} | {{FILL: what ships}} | {{FILL: what goes, or "nothing"}} | {{FILL: apps, packages or services}} |
 
-Each plan is one PR, stacked on the plan it needs (plan 1 on main); plans that need nothing from each other share a base and run side by side. {{FILL: which plan each one needs, or "Each needs the one before."}}
+Each step lands as the smallest unit main can hold (the delivery ladder), and says so in its `Lands:` line: its own PR to main (rung 1, `Lands: main`, the default); else a merge set landed together (rung 2, `Lands: set <name>: <reason>`); else one plan PR (rung 3, `Lands: plan PR: <reason>`). A set or a plan PR is stacked on the plan it needs; plans that need nothing from each other share a base and run side by side. {{FILL: which plan each one needs, or "Each needs the one before."}}
 
 ## Decisions, answered
 
@@ -53,7 +55,7 @@ An unanswered decision stops the run. An answer longer than a row is a decision 
 
 **Steps**
 
-1. {{FILL: step, with the exact command}} Proves UC1. Model: {{FILL: haiku or sonnet, and why}}.
+1. {{FILL: step, with the exact command}} Proves UC1. Model: {{FILL: haiku or sonnet, and why}}. Lands: main.
 
 **Gates**
 
