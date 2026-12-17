@@ -891,13 +891,13 @@ def page_test() -> None:
         assert got.returncode == 0 and got.stdout.strip() == out, (got.stdout, got.stderr)
         with open(out) as f:
             bare = f.read()
-        assert "As of 2026-01-01 08:00 UTC" in bare and "shipped" not in bare and mark(bare, "own"), bare
+        assert "As of 2026-01-01 08:00 UTC" in re.sub(r"\s+", " ", re.sub(r"<[^>]*>", " ", bare)) and "shipped" not in bare and mark(bare, "own"), bare
         # the As-of is the progress file's stamp whatever the clock says
         with open(prog, "w") as f:
             f.write(nor.replace("Now (2026-01-01 08:00 UTC)", "Now (2031-05-06 07:08 UTC)"))
         assert run("page.py", "t", "2026-01-01", "--out", out, cwd=repo).returncode == 0
         with open(out) as f:
-            assert "As of 2031-05-06 07:08 UTC" in f.read()
+            assert "<dd>2031-05-06 07:08 UTC</dd>" in f.read()
         # a repo's own copy of the template wins over the kit's
         with open(f"{repo}/.claude/loopkit/page.html", "w") as f:
             f.write('<html><body data-loopkit="header">OWN COPY {{TITLE}} {{LEVEL}}</body></html>')
