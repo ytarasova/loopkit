@@ -17,6 +17,7 @@ spec.loader.exec_module(release)
 REAL_RUN = release.run
 EMAIL = "fixture@example.invalid"
 SCRIPTS = "skills/write-goal/scripts"
+MOVED = "main moved: merge origin/main, rerun the suite, restate Assurance, rerun release.py"
 
 
 def git(cwd, *args):
@@ -245,32 +246,71 @@ class ReleaseTest(unittest.TestCase):
         self.assertTrue(ok)
         self.assertIn('"version": "0.14.11"', env.show(".claude-plugin/plugin.json"))
 
-    def test_a_conflict_outside_the_changelog_refuses_naming_the_file(self):
+    def test_a_head_without_origin_main_refuses_and_never_merges_main(self):
+        env, fake, _, ok = self.go(setup=lambda e: e.move_main())
+        self.assertFalse(ok)
+        self.assertEqual(self.err, MOVED)
+        self.assertEqual(fake.watches(), [])
+        self.assertEqual([c for c in fake.calls if c[:2] == ["git", "merge"]], [])
+        self.assertEqual(git(env.work, "branch", "--show-current"), "main")
+
+    def test_main_moving_during_ci_refuses(self):
+        env, fake, _, ok = self.go(moves=1)
+        self.assertFalse(ok)
+        self.assertEqual(self.err, MOVED)
+        self.assertEqual(fake.gh("pr", "merge"), [])
+
+    def test_a_stray_version_heading_refuses(self):
         def setup(env):
-            with open(os.path.join(env.seed, SCRIPTS, "check-pr.py"), "a") as f:
-                f.write("OTHER = 1\n")
-            git(env.seed, "commit", "-q", "-am", "main edits the same line")
-            git(env.seed, "push", "-q", "origin", "main")
+            git(env.seed, "checkout", "-q", "feat")
+            put(env.seed, "CHANGELOG.md", "# Changelog\n\n## Unreleased\n\nA change.\n\n## 0.14.4\n\nStray.\n\n## 0.14.3\n\nOld.\n")
+            git(env.seed, "commit", "-q", "-am", "stray")
+            git(env.seed, "push", "-q", "origin", "feat")
+            git(env.seed, "checkout", "-q", "main")
 
         env, fake, _, ok = self.go(setup=setup)
         self.assertFalse(ok)
-        self.assertIn("conflicts in", self.err)
-        self.assertIn("check-pr.py", self.err)
+        self.assertIn("## 0.14.4", self.err)
         self.assertEqual(fake.watches(), [])
-        self.assertEqual(git(env.work, "branch", "--show-current"), "main")
-        self.assertEqual(git(env.work, "status", "--porcelain"), "")
 
-    def test_keep_both_refuses_a_duplicate_heading(self):
+    def test_a_rerun_over_its_own_release_commit_reverts_it_and_goes_on(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        path = os.path.join(tmp.name, "CHANGELOG.md")
-        put(tmp.name, "CHANGELOG.md", "# C\n\n<<<<<<< HEAD\n## 0.14.4\n\nA\n=======\n## 0.14.4\n\nB\n>>>>>>> origin/main\n\n## 0.14.3\n")
-        with self.assertRaisesRegex(release.Refuse, "heading"):
-            release.keep_both(path)
-        put(tmp.name, "CHANGELOG.md", "# C\n\n<<<<<<< HEAD\n## 0.14.5\n\nA\n=======\n## 0.14.4\n\nB\n>>>>>>> origin/main\n\n## 0.14.3\n")
-        release.keep_both(path)
-        with open(path) as f:
-            self.assertLess(f.read().index("## 0.14.5"), 40)
+        env = Env(tmp.name)
+        with mock.patch.object(release, "run", Fake(env, checks_rc=1)), mock.patch.multiple(release, POLL=0), redirect_stdout(io.StringIO()):
+            with self.assertRaises(release.Refuse):
+                release.release(7, env.work, False)
+        red = git(env.origin, "rev-parse", "feat")
+        self.assertEqual(git(env.origin, "log", "-1", "--format=%s", "feat"), "release: loopkit 0.14.4")
+        fake = Fake(env)
+        with mock.patch.object(release, "run", fake), mock.patch.multiple(release, POLL=0), redirect_stdout(io.StringIO()):
+            release.release(7, env.work, False)
+        self.assertTrue([c for c in fake.calls if c[:3] == ["git", "revert", "--no-edit"]])
+        self.assertEqual(git(env.origin, "merge-base", "--is-ancestor", red, "feat") or "", "")  # history kept, nothing rewritten
+        self.assertIn('"version": "0.14.4"', env.show(".claude-plugin/plugin.json"))
+        self.assertEqual(env.show("CHANGELOG.md").count("## 0.14.4\n"), 1)
+        self.assertIn("GATE = (0, 14, 4)  # since 0.14.4", env.show(f"{SCRIPTS}/check-pr.py"))
+        self.assertEqual(len(fake.gh("release", "create")), 1)
+        for c in fake.calls:
+            self.assertFalse({"--force", "-f", "--force-with-lease", "reset"} & set(c), c)
+
+    def test_a_rerun_over_its_own_commit_still_refuses_when_main_moved(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        env = Env(tmp.name)
+        with mock.patch.object(release, "run", Fake(env, checks_rc=1)), mock.patch.multiple(release, POLL=0), redirect_stdout(io.StringIO()):
+            with self.assertRaises(release.Refuse):
+                release.release(7, env.work, False)
+        env.move_main()
+        fake = Fake(env)
+        with mock.patch.object(release, "run", fake), mock.patch.multiple(release, POLL=0), redirect_stdout(io.StringIO()):
+            with self.assertRaisesRegex(release.Refuse, "main moved"):
+                release.release(7, env.work, False)
+        self.assertEqual(fake.gh("pr", "merge"), [])
+
+    def test_a_head_that_is_not_version_only_is_not_reverted(self):
+        env, fake, _, ok = self.go(checks_rc=1)  # the author's own head: the feat commit changes a gate line AND adds one
+        self.assertEqual([c for c in fake.calls if c[:3] == ["git", "revert", "--no-edit"]], [])
 
     def test_dry_run_pushes_and_writes_nothing(self):
         tmp = tempfile.TemporaryDirectory()
@@ -286,6 +326,9 @@ class ReleaseTest(unittest.TestCase):
         self.assertEqual(git(env.work, "branch", "--show-current"), "main")
         self.assertIn("gh pr merge 7 --squash --match-head-commit", out.getvalue())
         self.assertIn("gh release create v0.14.4", out.getvalue())
+        said = [l for l in out.getvalue().strip().splitlines() if not l.startswith("left on")]
+        self.assertEqual(said[-1], "dry run: would release loopkit 0.14.4")
+        self.assertNotIn("released loopkit", out.getvalue())
         for words in (("pr", "checks"), ("pr", "merge"), ("release", "create")):
             self.assertEqual(fake.gh(*words), [])
 
@@ -309,38 +352,11 @@ class ReleaseTest(unittest.TestCase):
         self.assertIn("check failed", self.err)
         self.assertEqual(fake.gh("pr", "merge"), [])
 
-    def test_main_moved_once_retries(self):
-        env, fake, _, ok = self.go(moves=1)
-        self.assertTrue(ok)
-        self.assertEqual(len(fake.watches()), 2)
-        self.assertEqual(env.show("CHANGELOG.md").count("## 0.14.4\n"), 1)
-        self.assertIn("GATE = (0, 14, 4)", env.show(f"{SCRIPTS}/check-pr.py"))
-        self.assertEqual(len(fake.gh("release", "create")), 1)
-
-    def test_another_release_landed_retries_as_next_number(self):
+    def test_another_release_landing_during_ci_refuses(self):
         env, fake, _, ok = self.go(lands=1)
-        self.assertTrue(ok, getattr(self, "err", ""))
-        self.assertIn('"version": "0.14.5"', env.show(".claude-plugin/plugin.json"))
-        self.assertIn('KIT = "0.14.5"', env.show(f"{SCRIPTS}/config.py"))
-        self.assertIn("GATE = (0, 14, 5)  # since 0.14.5", env.show(f"{SCRIPTS}/check-pr.py"))
-        log = env.show("CHANGELOG.md")
-        self.assertLess(log.index("## 0.14.5\n"), log.index("## 0.14.4\n"))
-        self.assertLess(log.index("## 0.14.4\n"), log.index("## 0.14.3\n"))
-        self.assertIn("A change.", log)
-        self.assertIn("Other.", log)
-        self.assertIn("### Upgrading from 0.14.4\n", log)
-        self.assertNotIn("<<<<<<<", log)
-        self.assertEqual(len(fake.watches()), 2)
-        self.assertEqual(fake.gh("release", "create")[0][3], "v0.14.5")
-        self.assertTrue([c for c in fake.calls if c[:2] == ["git", "revert"]])
-        for c in fake.calls:
-            self.assertFalse({"--force", "-f", "--force-with-lease", "reset"} & set(c), c)
-
-    def test_main_moved_twice_refuses(self):
-        env, fake, _, ok = self.go(moves=2)
         self.assertFalse(ok)
-        self.assertIn("moved", self.err)
-        self.assertEqual(fake.gh("pr", "merge"), [])
+        self.assertEqual(self.err, MOVED)
+        self.assertEqual(fake.gh("release", "create"), [])
 
 
 if __name__ == "__main__":

@@ -1528,6 +1528,30 @@ def page_check_test() -> None:
         assert 'page "t"' not in run("progress.py", "t", "2026-01-01", "now", "again", cwd=repo).stdout
 
 
+def stale_release_test() -> None:
+    """A commit that is only version substitutions never stales the Assurance (judged by its lines, not its subject)."""
+    stale = __import__("importlib").import_module("check-pr").stale
+    head = "0123456789abcdef0123456789abcdef01234567"
+    body = "## Assurance\n\n12 passed on fedcba987\n"
+    code = lambda a, b: ["skills/write-goal/scripts/config.py", ".claude-plugin/plugin.json", "CHANGELOG.md"]
+    sc = "skills/write-goal/scripts"
+    bump = {".claude-plugin/plugin.json": ['-  "version": "0.14.3",', '+  "version": "0.14.4",'],
+            f"{sc}/config.py": ['-KIT = "0.14.3"  # this kit', '+KIT = "0.14.4"  # this kit'],
+            f"{sc}/check-pr.py": ["-GATE = (0, 14, 99)  # set at merge", "+GATE = (0, 14, 4)  # since 0.14.4"],
+            "CHANGELOG.md": ["-## Unreleased", "+## 0.14.4", "-### Upgrading from <prev>", "+### Upgrading from 0.14.3"]}
+    def with_(extra):
+        return {**bump, f"{sc}/config.py": bump[f"{sc}/config.py"] + extra}
+    assert stale(body, head, code, commits=lambda a, b: [(1, bump)]) == []  # only version substitutions
+    assert stale(body, head, code, commits=lambda a, b: [(1, bump), (1, {})]) == []
+    assert stale(body, head, code, commits=lambda a, b: [(1, with_(["+x = 1"]))]) != []  # one logic line: code
+    assert stale(body, head, code, commits=lambda a, b: [(1, with_(["-KIT = \"0.14.3\"  # this kit", "+KIT = \"0.14.4\"  # other"]))]) != []
+    assert stale(body, head, code, commits=lambda a, b: [(1, {"src/app.py": ["+x = 1"]}), (1, bump)]) != []  # a real code commit
+    assert stale(body, head, code, commits=lambda a, b: [(1, {f"{sc}/other.py": ["-KIT = \"0.14.3\"", "+KIT = \"0.14.4\""]})]) != []  # KIT is only config.py's
+    assert stale(body, head, code, commits=lambda a, b: [(1, {"src/app.py": ['-KIT = "0.14.3"', '+KIT = "0.14.4"']})]) != []  # the file list is closed
+    assert stale(body, head, lambda a, b: ["src/app.py"], commits=lambda a, b: [(2, {})]) != []  # a merge of main is not ignored
+    assert stale(body, head, code, commits=lambda a, b: None) != []  # commits not fetched
+
+
 def person_words_test() -> None:
     """The kit's skills never name its people; a commit author that is no person (a spike's `fixture`, a bot) is not one."""
     assert person_words("Jane Doe\nfixture\ndependabot[bot]\nA. Smith\n") == {"Jane", "Doe", "Smith"}, person_words("Jane Doe\nfixture\ndependabot[bot]\nA. Smith\n")
@@ -2668,7 +2692,7 @@ def main() -> None:
     land_stack_test()
     for t in (copy_without_plugin_test, cli_test, git_facts_test, git_fact_reset_test, ladder_goal_test,ladder_lands_test, ladder_landed_test, closed_test, runs_test, opus_build_test, issue_test, file_edit_test,
               goal_size_test, goal_warn_test, runner_plumbing_test, closed_markdown_test, test_run_anchor_test, opus_whole_line_test, issue_github_test,
-              template_rules_test, parse_and_warning_test, estimates_test, plan_total_test, shipping_test, gate_test, levels_test, new_goal_levels_test, reports_test, close_test, plan_eta_test, lands_1a_test, step_model_1a_test, step_block_1a_test, page_test, page_check_test, person_words_test):
+              template_rules_test, parse_and_warning_test, estimates_test, plan_total_test, shipping_test, gate_test, levels_test, new_goal_levels_test, reports_test, close_test, plan_eta_test, stale_release_test, lands_1a_test, step_model_1a_test, step_block_1a_test, page_test, page_check_test, person_words_test):
         t()
     print("goal kit ok")
 
