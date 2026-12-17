@@ -31,6 +31,15 @@
             "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/shell_guard.py\""
           }
         ]
+      },
+      {
+        "matcher": "Edit|Write|MultiEdit|NotebookEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/code_edit_guard.py\""
+          }
+        ]
       }
     ],
     "UserPromptSubmit": [
