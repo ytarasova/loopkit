@@ -2391,7 +2391,10 @@ def post_merge_test() -> None:
         assert got.returncode == 1 and "at most 50" in got.stderr and got.stdout == "", got
 
     # the workflow file: no permission at the top, a read-only check job, and no PR text in any expression
-    with open(os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(HERE))), ".github", "workflows", "post-merge.yml")) as f:
+    path = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(HERE))), ".github", "workflows", "post-merge.yml")
+    if not os.path.exists(path):  # a repo's copy of the kit (kit-in-a-repo) has the scripts but not loopkit's own workflows
+        return
+    with open(path) as f:
         wf = f.read()
     assert re.search(r"^permissions: \{\}$", wf.split("\njobs:")[0], re.M), "permissions: {} at the top"
     signal = wf.split("\n  signal:")[1].split("\n  report:")[0]
