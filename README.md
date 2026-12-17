@@ -12,9 +12,9 @@ skills are generic; `adopt` fits them to each repo.
 | `loopkit:analysis-synthesis` | Takes any big piece of work apart into pieces that each verify alone, and puts it back together verifying every join, with a lead per subtree when one context is not enough. |
 | `loopkit:optimize` | Sets up a score over many of a system's users' tasks and the loop that raises it, with evo doing the search: cases, a scorer, gates against a false gain, and one PR per run. |
 | `loopkit:orchestrate` | The project orchestrator (L2) for one repo: dispatches goals, reads their progress files and reports, cleans up after each merge. |
-| `loopkit:supervise` | The chief of agents (L1): reads each L2's and L3's progress file and reports, routes the owner's rulings, reports to L0. |
+| `loopkit:supervise` | The chief of agents (L1): reads each L2's and L3's progress file and reports, routes the owner's rulings, reports to the owner, copying L0 on landings. |
 
-Agents run in four levels. L0 (chief of staff) reports to the owner; L1 (chief of agents) to L0; L2 (project
+Agents run in four levels. L0 (chief of staff) reports to the owner; L1 (chief of agents) to the owner, its parent field L0; L2 (project
 orchestrator, one per repo) to L1; L3 (a goal session) to its L2, or to the L1 in a repo with no L2. L0 and L1 report to
 the owner; L2 and L3 report up their chain, never to the owner directly, except a decision only she can take, which goes up
 through their parent. A goal names its level and parent in its master plan. L2 and L3 write no code themselves: subagents build.

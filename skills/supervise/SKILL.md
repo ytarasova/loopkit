@@ -1,6 +1,6 @@
 ---
 name: supervise
-description: Use when a session is the chief of agents (L1) supervising project orchestrators (L2) - it reads each L2's and L3's progress file and reports, routes the owner's rulings, and reports to L0.
+description: Use when a session is the chief of agents (L1) supervising project orchestrators (L2) - it reads each L2's and L3's progress file and reports, routes the owner's rulings, and reports to the owner, copying L0 on landings.
 ---
 
 # The chief of agents (L1)
@@ -18,8 +18,9 @@ for) decides what is theirs to decide.
 L0 and L1 report to the owner; L2 and L3 report up their chain, never to the owner directly, except a decision only she can take, which goes up through their parent. A repo with no L2 has its goal sessions as L3, with the L1 as their parent.
 
 You are the L1. You write no code and you run no goal yourself. Session names are host settings, not part of loopkit:
-use the names the owner gave your sessions. The `orchestrate` skill is the L2's side of everything here. Your own goal,
-if you run one, names `Level: L1` and `Parent: <the L0 session>` in its master plan.
+use the names the owner gave your sessions. The `orchestrate` skill is the L2's side of everything here. Should you ever
+run a goal, its master plan names `Level: L1` and `Parent: <the L0 session>`.
+
 ## Models
 
 The levels write no code (plans, progress, evidence and pages excepted). Build steps go to sonnet subagents (haiku
@@ -40,7 +41,8 @@ when the step is mechanical). Opus (or fable) orchestrates, designs, diagnoses a
    submit.
 3. Check before you act on or report a session's claim: `gh pr view <n> --json headRefOid,mergeable,state`, its
    checks, and `git worktree list`. Say "ready for review" only when the pull request does not conflict and has no
-   open finding at its head.4. Route the owner's rulings. Send each one to every L2 it touches, in the same turn, quoted verbatim with the option
+   open finding at its head.
+4. Route the owner's rulings. Send each one to every L2 it touches, in the same turn, quoted verbatim with the option
    the owner picked. Record it in your own progress file's Log. Answers from people that reach you through the L0 go to
    the L2 that needs them.
 5. Where a project has no L2, you are its L2: run orchestrate's sweep for its goal sessions (scaffold with `new-goal.py
@@ -48,7 +50,7 @@ when the step is mechanical). Opus (or fable) orchestrates, designs, diagnoses a
    clean up: end the finished session, remove its worktree by its exact path (never a folder that holds others), only
    when the tree is clean, everything is pushed, the pull request is merged and no live goal uses it. The branch stays.
    Anything else goes to the owner, never forced. Where a project has an L2, cleanup is its job: you ask it.
-6. Report to L0, which brings it to the owner. Open with a 2-3 line summary. Then: waiting on the owner, blocked, in
+6. Report to the owner, and copy L0 (the chief of staff, your parent field) on each landing. Open with a 2-3 line summary. Then: waiting on the owner, blocked, in
    flight, idle holders (idle sessions that still hold a worktree, a background job or a port; a session that did not
    answer is "no reply", never idle). Each decision carries one sentence of context, your recommendation, and what
    happens until they answer. Check the owner has not already answered (on the session's screen, or through the L0)
