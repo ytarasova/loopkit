@@ -508,8 +508,8 @@ def run_refusal(run: dict, head: str, workflow: str) -> str:
     if path != workflow:
         return f"another workflow: it is {path or 'unknown'}, the suite is {workflow} (the suite_workflow setting)"
     if run.get("head_sha") != head:
-        return (f"an older run: it ran on {str(run.get('head_sha'))[:9]}, the PR head is {head[:9]}: push is done, so wait for "
-                "CI on the head and name that run")
+        return (f"an older run: it ran on {str(run.get('head_sha'))[:9]}, the PR head is {head[:9]}: push the head, wait for "
+                "CI on it and name that run")
     if run.get("status") != "completed":
         return f"still running (status {run.get('status')}): wait for it to finish, then name it"
     if run.get("conclusion") != "success":
