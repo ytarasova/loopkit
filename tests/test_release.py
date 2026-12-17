@@ -50,7 +50,7 @@ class Env:
         git(self.seed, "config", "user.name", "fixture")
         git(self.seed, "config", "user.email", EMAIL)
         git(self.seed, "remote", "add", "origin", self.origin)
-        put(self.seed, ".claude-plugin/plugin.json", '{\n  "name": "loopkit",\n  "version": "0.14.3"\n}\n')
+        put(self.seed, ".claude-plugin/plugin.json", '{\n  "name": "loopkit",\n  "version": "0.14.3",\n  "x": 1\n}\n')
         put(self.seed, f"{SCRIPTS}/config.py", 'KIT = "0.14.3"  # this kit\n')
         put(self.seed, f"{SCRIPTS}/check-pr.py", "OLD = (0, 14, 2)  # since 0.14.2\n")
         put(self.seed, "CHANGELOG.md", "# Changelog\n\n## 0.14.3\n\nOld.\n")
@@ -86,7 +86,7 @@ class Env:
 
     def release_lands(self):
         """Another PR's release merges to main: same version lines, its own CHANGELOG section on top, tag v0.14.4."""
-        put(self.seed, ".claude-plugin/plugin.json", '{\n  "name": "loopkit",\n  "version": "0.14.4"\n}\n')
+        put(self.seed, ".claude-plugin/plugin.json", '{\n  "name": "loopkit",\n  "version": "0.14.4",\n  "x": 1\n}\n')
         put(self.seed, f"{SCRIPTS}/config.py", 'KIT = "0.14.4"  # this kit\n')
         put(self.seed, "CHANGELOG.md", "# Changelog\n\n## 0.14.4\n\nOther.\n\n## 0.14.3\n\nOld.\n")
         git(self.seed, "add", "-A")
