@@ -15,6 +15,19 @@ Releases run in CI: merging a PR is the last human step, and releases stop queue
 
 Allow `github-actions` to push to `main` in any branch-protection ruleset, or the workflow's version commit is refused. Run `release.py <pr>` for the PR side only; add `--full` for the old behaviour, which races the workflow: either side's version commit may win, the loser refuses, and the end state is correct.
 
+## 0.14.57
+
+R0 is text and docs only: `check-pr.py` refuses an R0 claim when a changed file is not matched by the repo's `not_code` patterns and not under `plans_dir`.
+
+| Change | Where |
+| --- | --- |
+| An R0 body whose diff changes a file not matched by `not_code` (default: Markdown) and not under `plans_dir` fails with `R0 is text and docs only (files matched by not_code): <file> is not; claim R1 or R2`. When the changed files cannot be read, R0 behaves as before. | `skills/write-goal/scripts/check-pr.py` |
+| README and the write-goal skill say so. | `README.md`, `skills/write-goal/SKILL.md` |
+
+### Upgrading from 0.14.56
+
+A PR that claims R0 for a code or config change now claims R1 or R2. A repo whose R0 changes include config files may add their patterns to `not_code`.
+
 ## 0.14.56
 
 `bin/heavy` can cap one check's run time, and logs every job. With no `cap=` set and no `HEAVY_MAX_HOLD`, nothing changes except the log line.
