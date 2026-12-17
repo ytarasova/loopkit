@@ -27,11 +27,12 @@ import os  # noqa: E402
 import re  # noqa: E402
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from heavy_guard import (SHELLS, base, c_string, close, extract, heredocs, last_command, nested, prep,  # noqa: E402
+from heavy_guard import (SHELL_WORD, SHELLS, base, c_string, close, extract, heredocs, last_command, nested, prep,  # noqa: E402
                          reads_stdin, stream, unquoted, walk)
 from level import level  # noqa: E402
 
 FORCE = "never force-push without Yana: push a new branch instead, or ask"
+INTERPRETER = re.compile(r"python|node|" + SHELL_WORD.pattern)  # a heredoc line with none of these feeds no program
 PLAIN = ("loopkit: the guards cannot read what this command runs (an `eval` of an expansion, a script piped into a shell "
          "from something other than a literal echo or printf, `xargs sh -c \"$1\"`), so they cannot judge it: write it as "
          "a plain command.")
@@ -178,6 +179,8 @@ def scan(cmd, cwd):
     force = any(force_push(w) for w, _ in found)
     write, kill = writes(cmd, cwd, found), kills(found)
     for before, body in heredocs(cmd):
+        if not INTERPRETER.search(before):
+            continue
         kind = stdin_program(before)
         if kind == "python":
             write = write or bool(PY_WRITES.search(body))

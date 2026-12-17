@@ -20,6 +20,7 @@ import sys
 PUNCT = ";&|()<>\n"  # shlex splits these out of words; a token made only of them ends a command or is a redirection
 KEYWORDS = {"then", "do", "else", "elif", "if", "while", "until", "!", "{", "}"}
 SHELLS = {"bash", "sh", "zsh", "dash", "ksh"}
+SHELL_WORD = re.compile(r"\b(?:%s)\b" % "|".join(sorted(SHELLS)))  # a cheap test before a line is parsed for its shell
 CFLAG = re.compile(r"-[a-zA-Z]*c[a-zA-Z]*")
 XARGS_VALUE = {"-n", "-I", "-L", "-P", "-d", "-a", "-s", "-E", "--max-args", "--max-procs", "--max-lines", "--delimiter",
                "--arg-file", "--max-chars", "--eof"}  # xargs's own options that take a separate value
@@ -138,6 +139,7 @@ def unquoted(text):
     return "".join(out)
 
 
+@functools.lru_cache(maxsize=8)  # the walk and the redirect check read the same text; callers only read the result
 def entries(text, pipes=False):
     """text as a list of simple commands (word lists), with "(" and ")" between them, and with pipes "|" where a `|` or
     `|&` ends a command; raises ValueError when it does not parse. A redirection is dropped with its target and its
@@ -292,6 +294,8 @@ def reads_stdin(w):
 def heredoc_scripts(cmd):
     """The body of each heredoc of cmd that is fed to a shell as its script (`bash <<EOF`, `sh -s <<'EOF'`)."""
     for before, body in heredocs(cmd):
+        if not SHELL_WORD.search(before):
+            continue
         w = last_command(before)
         if w and base(w[0]) in SHELLS and c_string(w) is None and reads_stdin(w):
             yield body
@@ -556,7 +560,11 @@ def judge(cmd, cwd):
     """The refusal reason for cmd, or None."""
     default = "~/.local/state/ark-heavy.lock"
     lines = checks_list(os.path.expanduser(os.environ.get("HEAVY_LOCK") or default) + ".checks")
+    done = set()  # a repeated command (same words, same folder) has the same verdict
     for w, folder in walk(cmd, cwd):
+        if (tuple(w), folder) in done:
+            continue
+        done.add((tuple(w), folder))
         if base(w[0]) == "gitleaks" and next((x for x in w[1:] if not x.startswith("-")), "") in ("detect", "git") \
                 and not any(x.split("=")[0] in NOT_HISTORY for x in w[1:]):  # the subcommand: the first word that is no option
             return gitleaks_reason()
