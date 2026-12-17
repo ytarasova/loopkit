@@ -46,6 +46,9 @@ unknown kind, a missing number, a multi-line text, and `--none` anywhere else.
 Each report line is also sent to the parent with the host's message (with ade: `ade send <parent> "<the same text>"`).
 The progress line is the record; the message is the nudge. A report never approves an outcome or records a review.
 Name people by role ("the owner"), and put no email or credential in a report.
+A report is the progress line, then one SendMessage to the address `progress.py` prints last (`send to: <address>`; with a
+pane id or a bare name, find the row in ListAgents). A message held for its user's approval is not delivered: wait for the
+reply, never assume it arrived.
 
 Every merge carries the chain: its finish, its go-live, and its named Success/Failure signal read over its window from
 its source. A merge that has not gone live and read its signal is not done. The order for each merge: merge, `report

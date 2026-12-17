@@ -10,7 +10,9 @@
         kinds: blocker, decision, finish, live, signal. finish, live and signal need the merge number <n>; blocker takes
         no number, decision takes an optional one before its text. --none "<reason>" (live and signal only) writes
         "none: <reason>" in place of the text, and the text may then be left out (the number is still needed).
-        Send the report to the parent too, with the host's message (e.g. ade send): this command only writes the line.
+        This command only writes the line; sending the report to the parent is your SendMessage. A report's last output line,
+        `send to: <address>`, is where: the parent's native name from `ade addr <parent>`, else its tmux pane id (match it
+        to the ListAgents row), else the parent's name alone. No parent (L0), no line. A failed lookup changes nothing else.
 
 The time is read once, from the system clock in UTC. The file is replaced whole, or left as it was.
 Each stamp is a state change, so it then runs check-goal.py on the goal and prints each failure: a live view
@@ -119,6 +121,36 @@ def stamp(text: str, verb: str, words: str, cfg: dict, at: str) -> str:
     sys.exit(__doc__)
 
 
+def lookup(cmd: list[str], form: str) -> str:
+    """The one-line stdout of `cmd` when it exits 0 within 2 s and the line matches `form`, else "". Never raises."""
+    try:  # its own session, so a hang is killed with whatever it started
+        p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                             text=True, start_new_session=True)
+    except OSError:  # no such program
+        return ""
+    try:
+        out = p.communicate(timeout=2)[0]
+    except subprocess.TimeoutExpired:
+        os.killpg(p.pid, 9)
+        p.communicate()
+        return ""
+    except ValueError:  # not text
+        return ""
+    out = out[:-1] if out.endswith("\n") else out
+    return out if p.returncode == 0 and out.isprintable() and re.fullmatch(form, out) else ""
+
+
+def send_to(parent: str) -> str:
+    """The `send to:` line for a report: ade's address for the parent, else its tmux pane id, else its name alone."""
+    if parent.startswith("-"):  # a name must not read as a flag
+        return f"send to: {parent}: find its row in ListAgents"
+    name = lookup(["ade", "addr", parent], r"\S(?:.{0,78}\S)?")  # an older ade prints its usage and exits 2: no address
+    if name:
+        return f"send to: {name}"
+    pane = lookup(["tmux", "-L", "ade", "display", "-t", f"={parent}:", "-p", "#{pane_id}"], r"%\d+")
+    return f"send to: {parent}" + (f" (pane {pane})" if pane else "") + ": find its row in ListAgents"
+
+
 def main() -> None:
     args = sys.argv[1:]
     date = args.pop(1) if len(args) > 2 and re.fullmatch(r"\d{4}-\d\d-\d\d", args[1]) else ""
@@ -156,6 +188,14 @@ def main() -> None:
     link = re.search(r"^(?:\*\*)?Tracking:(?:\*\*)? (https://\S+)", new, re.M)
     if link:  # a stamp is a state change: the push and the page follow it
         print(f"then push, and republish the tracking page: {link.group(1)}")
+    if args[1] == "report":  # last: the parent's name is read from the master plan; no parent (L0), no line
+        try:
+            with open(f"{config.goal_base(cfg, args[0], date)}-master.md") as f:
+                parent = config.PARENT.search(f.read())
+        except OSError:
+            parent = None
+        if parent and not re.match(r"none( |$)", parent.group(1)):
+            print(send_to(parent.group(1)))
 
 
 if __name__ == "__main__":

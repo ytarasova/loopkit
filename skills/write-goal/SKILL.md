@@ -150,7 +150,8 @@ first three, and a progress file with no tracking link:
   `report <blocker|decision|finish|live|signal> [<n>] "<text>"` adds one stamped
   line to the progress file's `## Reports` (`finish`, `live` and `signal` name the
   merge `<n>`; `live` and `signal` take `--none "<reason>"` for text); the same
-  report is also sent to the parent with the host's message.
+  report is also sent to the parent with the host's message. `progress.py` ends with `send to: <address>`: SendMessage there. A
+  message held for its user's approval is not delivered, so wait for the reply rather than assume it arrived.
 - `scripts/page.py <slug>` writes the goal's page, static HTML with no script, to
   `<plans_dir>/<date>-<slug>-page.html` (`--out <file>` elsewhere): its Level,
   Parent, `As of` the Now stamp, Now, Waiting on, In flight, What is left, Steps

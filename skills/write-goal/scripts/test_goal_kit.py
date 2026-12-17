@@ -1218,6 +1218,79 @@ def reports_test() -> None:
         assert ahead(last) == check(master=kit(last), progress=before), (ahead(last), check(master=kit(last), progress=before))
 
 
+def send_to_test() -> None:
+    """progress.py report ends with `send to: <address>`: ade's name, else the tmux pane id, else the name alone; no parent, no line."""
+    with tempfile.TemporaryDirectory() as tmp:
+        repo, texts, check, tick = goal_fixture(tmp)
+        check()
+        master = f"{repo}/docs/plans/2026-01-01-t-master.md"
+        with open(master) as f:
+            original = f.read()
+        bin_ = f"{tmp}/bin"
+        os.makedirs(bin_)
+
+        def fake(name: str, body: str | None) -> None:
+            path = f"{bin_}/{name}"
+            if os.path.exists(path):
+                os.remove(path)
+            if body is not None:
+                with open(path, "w") as f:
+                    f.write(f"#!/bin/sh\n{body}\n")
+                os.chmod(path, 0o755)
+
+        # ade must get `addr <name>` as two arguments; tmux must get the exact-session form
+        ade_ok = '[ "$#" = 2 ] && [ "$1" = addr ] && [ "$2" = "My lead" ] && printf "%s\\n" "Brief-lanes-1 scratchpad task"'
+        tmux_ok = '[ "$*" = "-L ade display -t =My lead: -p #{pane_id}" ] && echo %7'
+        pane, bare = "send to: My lead (pane %7): find its row in ListAgents", "send to: My lead: find its row in ListAgents"
+
+        def report(parent: str | None = "My lead", level: str = "L3", path: str = f"{bin_}:/usr/bin:/bin") -> str:
+            body = original if parent is None else re.sub(r"^Level: L\d\. Parent: .*$", f"Level: {level}. Parent: {parent}.", original, flags=re.M)
+            if parent is None:
+                body = re.sub(r"^Level: L\d\. Parent: .*\n", "", original, flags=re.M)
+            with open(master, "w") as f:
+                f.write(body)
+            saved, os.environ["PATH"] = os.environ["PATH"], path
+            try:
+                r = run("progress.py", "t", "2026-01-01", "report", "blocker", "stuck", cwd=repo)
+            finally:
+                os.environ["PATH"] = saved
+            assert r.returncode == 0 and "blocker: stuck" in open(f"{repo}/docs/plans/2026-01-01-t-progress.md").read(), r
+            return r.stdout.splitlines()[-1]
+
+        fake("ade", ade_ok), fake("tmux", tmux_ok)
+        assert report() == "send to: Brief-lanes-1 scratchpad task"  # ade has it: its name, as printed
+        for ade in ("exit 1",  # unknown or ambiguous
+                    "printf 'usage: ade <command>\\n  new ...\\n'; exit 2",  # an older ade prints its usage
+                    "printf 'x\\n'; exit 1",  # a name with a failing exit
+                    "exit 0",  # nothing said
+                    "printf 'a\\nb\\n'",  # many lines
+                    "printf '\\033[31mred\\n'",  # control characters
+                    "printf '%0200d\\n' 0",  # too long
+                    "printf ' padded \\n'", "printf '\\377\\376\\n'",  # padded, not text
+                    "sleep 30"):  # hangs: stopped at 2 s, with what it started
+            fake("ade", ade)
+            got = report()
+            assert got == pane, (ade, got)
+        fake("ade", None)  # no ade at all
+        assert report() == pane
+        fake("ade", ade_ok)
+        for tmux in ("exit 1", "echo pane7", "echo %", "printf '%%7\\n%%8\\n'", "echo %7; exit 1", "sleep 30", "printf '\\377\\n'"):
+            fake("ade", "exit 1"), fake("tmux", tmux)
+            assert report() == bare, tmux
+        fake("tmux", None)
+        assert report() == bare
+        os.makedirs(f"{tmp}/gitonly")
+        os.symlink(shutil.which("git"), f"{tmp}/gitonly/git")
+        assert report(path=f"{tmp}/gitonly") == bare  # neither program on PATH
+        fake("ade", "echo hijacked"), fake("tmux", "echo %7")
+        assert report("-x") == "send to: -x: find its row in ListAgents"  # a name never reaches a program as a flag
+        assert "send to" not in report("none (L0 reports to the owner)", level="L0")
+        assert "send to" not in report(None)  # a master plan with no Level/Parent line
+        os.remove(master)  # no master plan: the report still lands, with no address
+        r = run("progress.py", "t", "2026-01-01", "report", "blocker", "again", cwd=repo)
+        assert r.returncode == 0 and "send to" not in r.stdout, r
+
+
 def plan_eta_test() -> None:
     """From the plan-ETA kit, each open plan carries "- Plan N ETA: <date> <zone>" under What is left, as the goal's ETA is read."""
     cpr = importlib.import_module("check-pr")
@@ -2944,7 +3017,7 @@ def main() -> None:
     land_stack_test()
     for t in (risk_pr_test, copy_without_plugin_test, cli_test, git_facts_test, git_fact_reset_test, ladder_goal_test,ladder_lands_test, ladder_landed_test, closed_test, runs_test, opus_build_test, issue_test, file_edit_test,
               goal_size_test, goal_warn_test, runner_plumbing_test, test_commands_setting_test, closed_markdown_test, test_run_anchor_test, opus_whole_line_test, issue_github_test,
-              template_rules_test, clause_map_test, parse_and_warning_test, estimates_test, plan_total_test, shipping_test, gate_test, levels_test, new_goal_levels_test, reports_test, close_test, plan_eta_test, lands_1a_test, risk_test, step_model_1a_test, step_block_1a_test, page_test, page_check_test, person_words_test):
+              template_rules_test, clause_map_test, parse_and_warning_test, estimates_test, plan_total_test, shipping_test, gate_test, levels_test, new_goal_levels_test, reports_test, send_to_test, close_test, plan_eta_test, lands_1a_test, risk_test, step_model_1a_test, step_block_1a_test, page_test, page_check_test, person_words_test):
         t()
     print("goal kit ok")
 
