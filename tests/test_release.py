@@ -4,6 +4,7 @@ import io
 import json
 import os
 import re
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -714,9 +715,48 @@ class ReleaseTest(unittest.TestCase):
         for text in ("A fragment change.", "Second change.", "#11", "#12"):
             self.assertIn(text, notes)
         (tool,) = [c for c in fake.calls if c[0] == "uvx"]
-        self.assertEqual(tool[:3], [*release.SCRIV, "collect"])
-        self.assertRegex(release.SCRIV[1], r"^scriv==\d+\.\d+\.\d+$")  # pinned
+        self.assertEqual(tool, [*release.SCRIV, "collect", "--version", "0.14.4", "--no-add", "--no-edit"])  # git config cannot open an editor
+        self.assertRegex(release.SCRIV[-1], r"^scriv==\d+\.\d+\.\d+$")  # pinned
+        i = release.SCRIV.index("--exclude-newer")  # and its dependencies cannot move
+        self.assertRegex(release.SCRIV[i + 1], r"^\d{4}-\d\d-\d\d(T00:00:00Z)?$")
+        self.assertLess(i, len(release.SCRIV) - 1)  # an option of uvx comes before the tool name
         self.assertEqual(env.tip("v0.14.4^{commit}"), sha)
+
+    def test_the_real_changelog_collects(self):
+        """scriv refuses a CHANGELOG with a non-version heading (`## Earlier`) unless a scriv-end-here marker precedes it."""
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        shutil.copy(os.path.join(ROOT, "CHANGELOG.md"), tmp.name)
+        put(tmp.name, "changelog.d/scriv.ini", SCRIV_INI)
+        put(tmp.name, "changelog.d/one.md", "A change.\n")
+        rc, out = REAL_RUN([*release.SCRIV, "collect", "--version", "0.14.9999", "--no-add", "--no-edit"], tmp.name, 300)
+        self.assertEqual(rc, 0, out)
+        with open(os.path.join(tmp.name, "CHANGELOG.md")) as f:
+            log = f.read()
+        self.assertEqual(len(re.findall(r"^## 0\.14\.9999$", log, re.M)), 1)
+        self.assertIn("A change.", self.section(log, "0.14.9999"))
+
+    def test_version_no_push_commits_locally_and_push_pushes_it(self):
+        env = self.scratch()
+        env.squash("feat (#11)")
+        tip = env.tip("main")
+        with mock.patch.object(release, "run", Fake(env)), mock.patch.dict(os.environ, {"GITHUB_REPOSITORY": REPO}), redirect_stdout(io.StringIO()):
+            sha = release.post_merge_version(env.work, push=False)
+            self.assertEqual((env.tip("main"), git(env.work, "rev-parse", "HEAD")), (tip, sha))  # made here, pushed nowhere
+            self.assertEqual(git(env.work, "log", "-1", "--format=%s"), "release: loopkit 0.14.4")
+            self.assertEqual(release.main(["--post-merge", "push", "--sha", sha, "--repo", env.work]), 0)
+        self.assertEqual(env.tip("main"), sha)
+        with self.assertRaises(SystemExit), redirect_stdout(io.StringIO()), mock.patch("sys.stderr", io.StringIO()):
+            release.main(["--post-merge", "publish", "--sha", sha, "--no-push"])  # --no-push is for `version` only
+
+    def test_push_refuses_a_head_that_is_not_the_version_commit(self):
+        env = self.scratch()
+        env.squash("feat (#11)")
+        with mock.patch.object(release, "run", Fake(env)), mock.patch.dict(os.environ, {"GITHUB_REPOSITORY": REPO}), redirect_stdout(io.StringIO()):
+            release.post_merge_version(env.work, push=False)
+            with self.assertRaises(release.Refuse):
+                release.post_merge_push(env.work, env.tip("main"))
+        self.assertNotIn("0.14.4", env.show("CHANGELOG.md"))
 
     def test_an_old_style_unreleased_pr_still_releases_and_needs_no_tool(self):
         env = self.scratch()

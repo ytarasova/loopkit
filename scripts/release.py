@@ -2,7 +2,7 @@
 """Release a PR as the next loopkit 0.14.N, picked at merge time. The PR itself is never changed.
 
 usage: release.py <pr-number> [--dry-run] [--full] [--repo <path>]
-       release.py --post-merge version|publish [--sha <version-commit>] [--repo <path>]
+       release.py --post-merge version [--no-push] | push --sha <version-commit> | publish --sha <version-commit> [--repo <path>]
 
 By default release.py <pr> does the PR side only (a, b) and stops: the release workflow (.github/workflows/release.yml)
 runs `--post-merge` on the push to main and does c to e. `--full` does c to e here too (scratch repos, the tests, or
@@ -15,6 +15,8 @@ that still has a `## Unreleased` section works too; with both, everything lands 
 --post-merge version: on origin/main, when it has a changelog fragment or its CHANGELOG has `## Unreleased`, and its
    tip is not itself a release commit, makes the version commit (c, with the same diff self-check), pushes it to
    main, prints `sha=` and `version=` (and appends them to $GITHUB_OUTPUT). Nothing to release: prints so, exits 0.
+   --no-push stops before the push; `--post-merge push --sha S` then pushes S (HEAD) to main, so the step that runs uvx
+   needs no write token and the push step runs nothing but git.
 --post-merge publish --sha S: S must be a `release: loopkit 0.14.N` commit on main; tags v0.14.N on it, fast-forwards
    release/0.14 to it, creates the GitHub release --latest. The notes are the CHANGELOG section plus every PR number
    found in the squash commits' `(#n)` since the previous tag. The workflow runs ci.yml on S between the two.
@@ -55,7 +57,8 @@ TIMEOUT = 300  # seconds any git or gh call gets unless the caller gives its own
 SCRIPTS = "skills/write-goal/scripts"
 MERGEABLE_TRIES = 6  # polls while GitHub still says UNKNOWN
 FRAGMENTS = "changelog.d"
-SCRIV = ["uvx", "scriv==1.8.2"]  # pinned: a release never changes under us
+EXCLUDE_NEWER = "2026-12-17T00:00:00Z"  # uv ignores any package published after this, so scriv's dependencies cannot move either
+SCRIV = ["uvx", "--exclude-newer", EXCLUDE_NEWER, "scriv==1.8.2"]  # pinned: a release never changes under us
 UNRELEASED = r"^## Unreleased[ \t]*$"
 PUSH_MAIN = ["git", "push", "origin", "HEAD:refs/heads/main"]
 
@@ -155,7 +158,7 @@ def set_version(repo, n):
             text = text[:span[0]] + text[span[1]:]
             with open(path, "w") as f:
                 f.write(text)
-        ok(repo, *SCRIV, "collect", "--version", v)
+        ok(repo, *SCRIV, "collect", "--version", v, "--no-add", "--no-edit")  # scriv would read add/edit from git config
         with open(path) as f:
             text = f.read()
     elif span:
@@ -271,8 +274,24 @@ def commit_version(repo, base, n):
     return ok(repo, "git", "rev-parse", "HEAD")
 
 
-def post_merge_version(repo):
-    """Workflow step 1, on the push to main. Returns the version commit's sha, or None when there is nothing to release."""
+def push_main(repo, new):
+    """Plain push of the version commit (HEAD) to main. Rejected: fine only if it landed anyway (the answer was lost)."""
+    if sh(PUSH_MAIN, repo)[0]:
+        ok(repo, "git", "fetch", "origin")
+        if not ancestor(repo, new, "origin/main"):  # not: the push landed, only its answer was lost
+            raise Refuse("main moved while the version commit was made: the run for the newer push releases it")
+
+
+def post_merge_push(repo, sha):
+    """Workflow step 1b: pushes the version commit made by `version --no-push`. The only step that holds a write token."""
+    if ok(repo, "git", "rev-parse", "HEAD") != sha:
+        raise Refuse(f"HEAD is not the version commit {sha[:9]}")
+    push_main(repo, sha)
+
+
+def post_merge_version(repo, push=True):
+    """Workflow step 1, on the push to main. Returns the version commit's sha, or None when there is nothing to release.
+    push=False (--no-push) only makes the commit: the step that runs uvx then needs no write token."""
     if ok(repo, "git", "status", "--porcelain"):
         raise Refuse("working tree is dirty")
     ok(repo, "git", "fetch", "origin")
@@ -283,12 +302,10 @@ def post_merge_version(repo):
         return None
     n = max(remote_tags(repo)) + 1
     if re.search(rf"^## 0\.14\.{n}[ \t]*$", log, re.M):
-        raise Refuse(f"CHANGELOG.md already has `## 0.14.{n}` (a version commit whose tag was never made): finish that release by hand")
+        raise Refuse(f"CHANGELOG.md already has `## 0.14.{n}` (a version commit whose tag was never made): see README, Releasing, \"A red main after a version commit\"")
     new = commit_version(repo, "origin/main", n)
-    if sh(PUSH_MAIN, repo)[0]:
-        ok(repo, "git", "fetch", "origin")
-        if not ancestor(repo, new, "origin/main"):  # not: the push landed, only its answer was lost
-            raise Refuse("main moved while the version commit was made: the run for the newer push releases it")
+    if push:
+        push_main(repo, new)
     print(f"sha={new}\nversion=0.14.{n}")
     if os.environ.get("GITHUB_OUTPUT"):
         with open(os.environ["GITHUB_OUTPUT"], "a") as f:
@@ -536,15 +553,18 @@ def main(argv=None):
     ap.add_argument("pr", type=int, nargs="?")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--full", action="store_true", help="also write the version commit and the release here (the workflow does it otherwise)")
-    ap.add_argument("--post-merge", choices=("version", "publish"), help="the release workflow's steps")
-    ap.add_argument("--sha", help="the version commit, for --post-merge publish")
+    ap.add_argument("--post-merge", choices=("version", "push", "publish"), help="the release workflow's steps")
+    ap.add_argument("--sha", help="the version commit, for --post-merge push and publish")
+    ap.add_argument("--no-push", action="store_true", help="--post-merge version: make the version commit, push nothing")
     ap.add_argument("--repo", default=os.getcwd())
     a = ap.parse_args(argv)
-    if (a.pr is None) == (a.post_merge is None) or (a.post_merge == "publish") != bool(a.sha):
-        ap.error("give a PR number, or --post-merge version, or --post-merge publish --sha <commit>")
+    if (a.pr is None) == (a.post_merge is None) or (a.post_merge in ("push", "publish")) != bool(a.sha) or (a.no_push and a.post_merge != "version"):
+        ap.error("give a PR number, or --post-merge version [--no-push], or --post-merge push|publish --sha <commit>")
     try:
         if a.post_merge == "version":
-            post_merge_version(a.repo)
+            post_merge_version(a.repo, push=not a.no_push)
+        elif a.post_merge == "push":
+            post_merge_push(a.repo, a.sha)
         elif a.post_merge:
             post_merge_publish(a.repo, a.sha)
         else:

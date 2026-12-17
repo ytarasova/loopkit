@@ -550,8 +550,10 @@ check: a red `main` means reverting the PR at fault. The rest is the `release` w
 (`.github/workflows/release.yml`), which runs on every push to `main`, one run at a time (`concurrency: release`, no
 cancelling of a run in progress). It releases only when `main` has a fragment or a `## Unreleased` section; a docs-only
 merge without one releases nothing, and its own version commit (no fragment, no `## Unreleased` left) never starts
-another release. The workflow runs `release.py --post-merge version` (which collects the fragments into
-`## 0.14.N` with the pinned `scriv`, config in `changelog.d/scriv.ini`, and deletes them), calls `ci.yml` on the version
+another release. The workflow runs `release.py --post-merge version --no-push` (which collects the fragments into
+`## 0.14.N` with the pinned `scriv`, run by `uvx --exclude-newer <date>` so its dependencies cannot move either, config in
+`changelog.d/scriv.ini`, and deletes them; this step holds no write token), then `release.py --post-merge push --sha S`
+(a separate step that holds the token and runs nothing but git), calls `ci.yml` on the version
 commit (a push made with `GITHUB_TOKEN`
 starts no workflow, so the checks are called), then `release.py --post-merge publish`: the tag, `release/0.14`, and
 the GitHub release `--latest`. The version commit carries a `release/checks` status linking the run (the `publish` job
@@ -561,7 +563,7 @@ starts, and its notes list every PR in it, found from the `(#n)` in the squash c
 protection must let `github-actions` push to `main` (it is the actor that does). After a red `checks` job use
 "Re-run failed jobs": "Re-run all jobs" runs the version step again, which sees the version commit at the tip and
 releases nothing. If a version commit has no tag (the workflow refuses with the leftover-heading message, `a ## 0.14.N
-already in the CHANGELOG`), judge its checks, and when they are good run
+already in the CHANGELOG`; see "A red main after a version commit" below), judge its checks, and when they are good run
 `python3 scripts/release.py --post-merge publish --sha <the version commit>` to tag and publish it. While the untagged
 version commit is still `main`'s tip, the workflow prints "nothing to release" and does not refuse; the leftover-heading
 refusal appears only after another push lands. After a manual `--post-merge publish --sha`, re-run the refused run so the
@@ -585,6 +587,20 @@ push, merge and `gh` write instead of running it; `--repo <path>` runs it elsewh
 (`$GITHUB_REPOSITORY`, else origin's URL) and every git and `gh` call has a timeout. This flow pushes directly to
 `main`: a ruleset must allow the release actor (a bypass), or the script must switch to a version PR. The tests run the
 real `scriv` through `uvx` (so running them locally needs `uv` on PATH, and a network or a warm cache; CI installs it with `setup-uv`): `python3 -m unittest tests/test_release.py`.
+
+**A red main after a version commit.** When `checks` is red on `release: loopkit 0.14.N`, no tag is made and `## 0.14.N`
+sits untagged on `main` (later pushes then refuse with the leftover-heading message). Do not tag it. Recover with a
+revert PR, and the next release reuses N, because N is the highest tag plus one:
+
+1. Open a PR that runs `git revert <the version commit>` (and also `git revert <the squash commit>` of the PR at
+   fault, if the red is its fault). Reverting the version commit removes `## 0.14.N` from `CHANGELOG.md`, restores the
+   deleted `changelog.d/*.md` fragments and puts the `# set at merge` markers back: the notes are a fragment again
+   (for an old-style PR, a `## Unreleased` section).
+2. Merge it like any PR. Its push to `main` has fragments again, so the workflow writes a new `release: loopkit 0.14.N`
+   (the same N: no tag ever took it) and releases it.
+
+If the red was a flaky check rather than a bad change, judge it and tag the untagged commit with
+`python3 scripts/release.py --post-merge publish --sha <the version commit>` instead.
 
 The intent skill credits Matt Pocock's `grilling` and Switch Dimension's
 `molten-validate`, both MIT.

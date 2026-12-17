@@ -26,6 +26,7 @@ jobs:
         with:
           ref: main
           fetch-depth: 0  # the notes read the squash commits since the last tag
+          persist-credentials: false  # the step that runs uvx holds no token; only the push step below does
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2; release.py runs the pinned scriv through uvx
         with:
           enable-cache: false
@@ -33,7 +34,15 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
       - id: v
-        run: python3 scripts/release.py --post-merge version
+        run: python3 scripts/release.py --post-merge version --no-push  # runs uvx: no token in its env
+      - if: steps.v.outputs.sha != ''
+        run: |
+          basic=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $basic"
+          python3 scripts/release.py --post-merge push --sha "$SHA"
+        env:
+          TOKEN: ${{ github.token }}
+          SHA: ${{ steps.v.outputs.sha }}
 
   checks:  # pushes made with GITHUB_TOKEN start no workflows, so ci.yml is called on the version commit
     needs: version
