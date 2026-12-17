@@ -58,7 +58,9 @@ stale() {
     gone[i]=''; return 1
   fi
   # The check's pid dies before its heavy has cleaned up: clear a slot only when the same dead line was also seen on the
-  # previous poll, so a holder's own cleanup (which has read its line already) is never the one that deletes a new claim.
+  # previous poll, so a holder's own cleanup (which has read its line already) is not the one that deletes a new claim
+  # unless its cleanup stalls for longer than one poll.
+  # ponytail: the ceiling is one poll (HEAVY_POLL): a cleanup stalled past it can still delete the new holder's owner file. Give each claim its own token if that is ever seen.
   [ "${gone[i]-}" = "$owner" ] || { gone[i]=$owner; return 1; }
   echo "heavy: stale slot ($why): $owner; taking it over" >&2
   # ponytail: this re-check and the rm are not atomic; a takeover in between could lose a fresh slot's owner file. A lock around clearing if it is ever seen.

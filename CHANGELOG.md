@@ -23,8 +23,10 @@ hand-made `~/.local/bin/heavy`.
   waiting heavy ends its poll sleep at once on INT. Once the check runs, the owner line's pid is the check's, so a
   SIGKILL to heavy alone leaves the slot held until the check ends. Because the check's pid dies before its heavy has
   cleaned up, a slot whose pid is gone is cleared only when the same dead owner line is seen on two polls in a row: a
-  crashed holder's slot is freed one poll later. The hand-made script's waiters do not wait that poll, so beside it a
-  waiter of theirs can still take a slot whose kit holder is mid-cleanup.
+  crashed holder's slot is freed one poll later. The current hand-made script has the same two-poll rule (and releases
+  only a slot that names its own pid); older hand-made copies lack it, so beside one a waiter of theirs can still take a
+  slot whose kit holder is mid-cleanup. The kit holder's cleanup is not the one that deletes a new claim unless it
+  stalls for longer than one poll.
 - `tests/test_heavy.py` (CI runs it in the `kit-tests` job): slots, queue order, stale slots and tickets, signals, exit
   codes, the slot-count sources, and first come first served against a copy of the hand-made script
   (`tests/fixtures/heavy-reference.sh`).

@@ -10,12 +10,12 @@ The release number is set at merge time. The checks' results and the commit they
   release and stale-clearing remove a slot only while its owner file still holds the expected line.
 - The slot is claimed by its owner file, created by bash with noclobber (O_EXCL). `mkdir` from uutils coreutils (Ubuntu
   26.04, the CI runner) succeeds on an existing folder, so two heavies could both take slot 1; that was the red `kit-tests`.
-  The hand-made script keeps that race against itself.
+  The hand-made script has that race against itself (its mkdir claim).
 - The check runs in its own process group with heavy's stdin, or `/dev/null` when stdin is a terminal (a background group
   reading the tty would get SIGTTIN and hang with the slot held). INT, HUP, TERM go to the whole group; heavy exits 130,
   129 or 143 after it ends. A waiting heavy sends TERM to its poll sleep, so INT ends the wait at once.
 - Once the check runs, the owner line's pid is the check's: a SIGKILL to heavy alone leaves the slot held while the check lives.
-- `tests/test_heavy.py` (29 tests) and `tests/fixtures/heavy-reference.sh` (copy of the hand-made script); CI runs it in
+- `tests/test_heavy.py` (30 tests) and `tests/fixtures/heavy-reference.sh` (copy of the hand-made script); CI runs it in
   `kit-tests`. Waits are event-driven with a ceiling (`HEAVY_TEST_CEILING`, default 120 s); the "still waiting" assertions
   dwell three 1 s polls, since there is no event to wait for. The cross-tool tests wait until the epoch second has moved on.
 - README "Heavy checks"; CHANGELOG "Unreleased". plugin.json and `config.py` KIT are main's values: no version bump here.
@@ -71,7 +71,10 @@ HEAVY_POLL validation removed survived.
 - A: the pid rewrite opened a gap: between the check's death and its heavy's cleanup a waiter saw the slot stale, took it,
   and the holder's late `rm` deleted the new claim (a third run joined; reproduced on ubuntu 26.04 with a delayed `rm`).
   `stale()` now clears a slot only when the same dead owner line was seen on the previous poll (a per-slot array, bash 3.2
-  safe). A crashed holder's slot is freed one poll later; the hand-made script's waiters do not wait that poll.
+  safe). A crashed holder's slot is freed one poll later; the current hand-made script has the same rule, older copies lack it. Third review (delta, at bda0a13): CLEAN; its nits
+  are fixed (the cleanup comment and a `ponytail:` note on the one-poll ceiling; the re-check test reaches the re-check
+  through a stand-in `find` that takes over on its second call, and deleting the re-check fails it; the delayed-`rm` test
+  uses a 2 s delay and a 5 s poll; the fixture is refreshed from the current hand-made script).
 - B: cleanup with an empty owner only runs `rmdir`, so a rival's fresh owner file stops it. C: `sig()` takes `$!` only
   when it differs from the value stored before the launch. D: the remaining fixed waits in the tests use the ceiling.
 - Mutants on these (ran with `HEAVY_TEST_CEILING=20`): confirmation on the previous poll removed killed (the new

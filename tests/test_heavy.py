@@ -129,13 +129,16 @@ class HeavyTest(unittest.TestCase):
         self.assertFalse(Path(self.lock).exists())
 
     def test_slot_changed_between_check_and_clear_is_not_cleared(self):
-        # A stand-in `find` (used only for the 60-minute rule) says the slot is old, and as it does, someone else takes the slot.
+        # A stand-in `find` (used only for the 60-minute rule) says the slot is old; on its second call, the one after the
+        # two-poll confirmation, someone else takes the slot as it answers, so only the re-check before the rm saves it.
         Path(self.lock).mkdir()
         self.held().write_text("by hand\n")
         bindir = self.dir / "fakebin"
         bindir.mkdir()
         find = bindir / "find"
-        find.write_text(f'#!/bin/bash\n[ -e "{self.dir}/done" ] || {{ touch "{self.dir}/done"; echo "taker {os.getpid()} 2020-01-01T00:00:00Z x" > "{self.lock}/owner"; }}\necho "$1"\n')
+        find.write_text(
+            f'#!/bin/bash\n[ -e "{self.dir}/first" ] || {{ touch "{self.dir}/first"; echo "$1"; exit; }}\n'
+            f'[ -e "{self.dir}/done" ] || {{ touch "{self.dir}/done"; echo "taker {os.getpid()} 2020-01-01T00:00:00Z x" > "{self.lock}/owner"; }}\necho "$1"\n')
         find.chmod(find.stat().st_mode | stat.S_IEXEC)
         env = self.env(HEAVY_SLOTS="1")
         env["PATH"] = f"{bindir}:{env['PATH']}"
@@ -333,18 +336,21 @@ class HeavyTest(unittest.TestCase):
         bindir = self.dir / "fakebin"
         bindir.mkdir()
         rm = bindir / "rm"
-        rm.write_text('#!/bin/bash\ncase "${!#}" in */owner) sleep 2.5 ;; esac\nexec /bin/rm "$@"\n')
+        rm.write_text('#!/bin/bash\ncase "${!#}" in */owner) sleep 2 ;; esac\nexec /bin/rm "$@"\n')
         rm.chmod(rm.stat().st_mode | stat.S_IEXEC)
-        slow = self.env(HEAVY_SLOTS="1", HEAVY_POLL="3")
+        # Timing (poll 5 s): h2 polls just after h1 settles and again 5 s later, about 1 s after h1's 4 s check ends. Without the
+        # two-poll rule h2 would clear the slot then, 1 s before h1's cleanup finishes (2 s late), and that rm would delete h2's
+        # claim; with it, h2 clears 5 s later, 3 s after the cleanup is done.
+        slow = self.env(HEAVY_SLOTS="1", HEAVY_POLL="5")
         slow["PATH"] = f"{bindir}:{slow['PATH']}"
         started2, started3 = self.dir / "started2", self.dir / "started3"
-        h1 = self.start("h1", "sleep", "2.5", env=slow)
+        h1 = self.start("h1", "sleep", "4", env=slow)
         self.until(lambda: self.settled(h1))
-        self.start("h2", "sh", "-c", f"touch {started2}; sleep 60", HEAVY_SLOTS="1", HEAVY_POLL="3")
+        self.start("h2", "sh", "-c", f"touch {started2}; sleep 60", HEAVY_SLOTS="1", HEAVY_POLL="5")
         self.until(lambda: len(self.queue()) == 1)
-        self.start("h3", "touch", str(started3), HEAVY_SLOTS="1", HEAVY_POLL="3")
+        self.start("h3", "touch", str(started3), HEAVY_SLOTS="1", HEAVY_POLL="5")
         self.until(started2.exists)
-        self.dwell(7)  # two polls for h3 while h2's check runs
+        self.dwell(11)  # two polls for h3 while h2's check runs
         self.assertFalse(started3.exists())  # no double hold
         self.assertIn("h2", self.held().read_text())
 
