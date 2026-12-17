@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.14.26
+## Unreleased
 
 The owner's ask: a session never force-pushes, and a level session never changes a file through the shell.
 
@@ -24,12 +24,24 @@ The owner's ask: a session never force-pushes, and a level session never changes
   `state/<slug>` branch or by `LOOPKIT_SESSION`.
 - `tests/test_shell_guard.py` and `tests/test_level.py`, both in CI.
 
-### Upgrading from 0.14.24
+### Upgrading from 0.14.25
 
 Update the plugin and restart the session; `hooks/hooks.json` gains the second Bash hook. Nothing to configure.
 A session that force-pushes on purpose now pushes a new branch, or asks the owner to run it. A level session that
 wrote files through the shell (`cat > f`, `sed -i`) uses the Edit and Write tools; a test report or build output
 written by the program itself is unaffected.
+
+## 0.14.25
+
+The `Lands:` check reads a step numbered `1a.`. It read steps with its own pattern and skipped them, while the model and estimate checks read them through `plan_steps()`, so a `1a.` step with no `Lands:` line passed. A goal on an older kit prints what it printed before.
+
+| Change | Where |
+| --- | --- |
+| From the kit named by `LANDS_1A`, the landing check and the model check read a plan's steps through `plan_steps()`: a `1a.` step (or a `- ` step) with no `Lands:` line or no model fails like a plain one. The steps still end at the first line starting with `**`, so a trailing bold paragraph is not part of the last step. | `check-goal.py`, `check-pr.py`, `test_goal_kit.py` |
+
+### Upgrading from 0.14.24
+
+Copy `skills/write-goal/scripts/check-goal.py` and `check-pr.py`.
 
 ## 0.14.24
 
