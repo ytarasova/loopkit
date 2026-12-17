@@ -273,12 +273,19 @@ that names no model is refused with `name the model: model: "sonnet" for a build
 The prompt is never read.
 
 - **Session model:** the last real assistant `message.model` (not `<synthetic>`) in the tail of `transcript_path`, 200 KB,
-  doubled up to 4 MB while it holds none. Unknown, or not opus or fable: the call is allowed.
+  doubled up to 4 MB while it holds none. For a subagent's call (the input carries `agent_id`), its own transcript,
+  `<transcript_path without .jsonl>/subagents/agent-<agent_id>.jsonl`, when that file exists (else the parent's), so a
+  sonnet subagent's own dispatch is judged on sonnet. Unknown, or not opus or fable: the call is allowed.
 - **Named:** `tool_input.model` is set (any model: it is a deliberate choice, so `opus` for a review is fine), or, when it
   is empty, the agent definition's frontmatter `model:` is set and is not `inherit`, read from the first file found of
   `<repo>/.claude/agents/<type>.md`, `~/.claude/agents/<type>.md`, and, for a `plugin:name` type, the newest
-  `~/.claude/plugins/cache/*/<plugin>/*/agents/<name>.md`. A pin of sonnet, haiku or opus counts.
-- **Runs on its own model:** `Explore`, `Plan`, `claude-code-guide`, `web-fetch` and `statusline-setup` are allowed.
+  `~/.claude/plugins/cache/*/<plugin>/*/agents/<name>.md`. A pin of sonnet, haiku or opus counts. The lookup goes by
+  FILE name (`<name>.md`), not by the frontmatter `name:`, so an agent in a subfolder or under another file name counts as
+  unpinned. Or, when the type has no pin, the environment variable `CLAUDE_CODE_SUBAGENT_MODEL` is set to something other
+  than `inherit`, opus or fable (an `inherit` pin wins over the variable); with `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1` and the
+  variable naming sonnet or haiku, any non-fork call counts as named. The hook sees the variables in its own environment.
+- **Allowed by design:** `Explore`, `Plan`, `claude-code-guide`, `web-fetch` and `statusline-setup` (read-only helpers;
+  Plan and Explore may run on opus).
 - **Forks:** a fork (`subagent_type: "fork"`) runs on the session's model whatever it names, and the guard does not read
   prompts, so every fork in an opus or fable L2 or L3 session is refused: `a fork runs on this session's opus model:
   dispatch a named agent instead (model: "sonnet" for a build, "opus" for review)`.

@@ -14,7 +14,7 @@ import unittest
 
 GUARD = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hooks", "dispatch_guard.py")
 HOME = tempfile.mkdtemp()
-GITENV = {**{k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "LOOPKIT_"))}, "HOME": HOME,
+GITENV = {**{k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "LOOPKIT_", "CLAUDE_CODE_SUBAGENT"))}, "HOME": HOME,
           "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1"}
 L3 = {"LOOPKIT_LEVEL": "L3", "LOOPKIT_SESSION": "x"}
 DENY = "name the model: model: \"sonnet\" for a build, \"opus\" for review, design or diagnosis"
@@ -52,11 +52,14 @@ class Guard(unittest.TestCase):
                 f.write(user(after))
         return path
 
-    def run_hook(self, env=L3, raw=None, tool="Agent", session=OPUS, path=None, **tool_input):
-        """One call from a session on `session` (a transcript of that one model; None: no transcript)."""
+    def run_hook(self, env=L3, raw=None, tool="Agent", session=OPUS, path=None, agent_id=None, **tool_input):
+        """One call from a session on `session` (a transcript of that one model; None: no transcript); `agent_id`
+        marks it as a subagent's call."""
         tool_input = {"prompt": "Build the X hook.", "subagent_type": "general-purpose", **tool_input}
         path = path or (self.transcript(session) if session else "/nonexistent")
         data = {"tool_name": tool, "tool_input": tool_input, "cwd": self.repo, "transcript_path": path}
+        if agent_id:
+            data["agent_id"] = agent_id
         p = subprocess.run([sys.executable, GUARD], input=raw if raw is not None else json.dumps(data),
                            capture_output=True, text=True, env={**GITENV, **env}, timeout=30)
         self.assertEqual(p.returncode, 0, p.stderr)
@@ -72,10 +75,59 @@ class Guard(unittest.TestCase):
         out, _ = self.run_hook(**kw)
         self.assertIsNone(out, f"refused: {kw}")
 
-    def agent_file(self, path, front):
+    def agent_file(self, path, front, bom=""):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(f"{bom}---\nname: a\n{front}\n---\nmodel: sonnet\nbody\n")
+
+    def sub_transcript(self, parent, agent_id, *models):
+        """The subagent's own transcript, beside the parent's: <parent without .jsonl>/subagents/agent-<id>.jsonl."""
+        path = os.path.join(os.path.splitext(parent)[0], "subagents", f"agent-{agent_id}.jsonl")
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "w") as f:
-            f.write(f"---\nname: a\n{front}\n---\nmodel: sonnet\nbody\n")
+            for m in models:
+                f.write(json.dumps({"type": "assistant", "message": {"model": m}}) + "\n")
+
+    def test_a_subagent_is_judged_on_its_own_model(self):
+        parent = self.transcript(OPUS)
+        self.sub_transcript(parent, "s1", SONNET)
+        self.sub_transcript(parent, "o1", OPUS)
+        self.allowed(path=parent, agent_id="s1")  # a sonnet subagent's own dispatch
+        self.refused(path=parent, agent_id="o1")
+        self.refused(path=parent, agent_id="missing")  # no file: the parent's model
+        self.refused(path=parent, agent_id="a/../s1")  # not an id: ignored
+        self.refused(path=parent)  # the main thread
+
+    def test_subagent_model_env_names_the_model(self):
+        for v in ("sonnet", "haiku", "claude-sonnet-5-5", "anything"):
+            self.allowed(env={**L3, "CLAUDE_CODE_SUBAGENT_MODEL": v})
+        for v in ("inherit", "opus", "claude-opus-5-5", "fable", "fable-x", ""):
+            self.refused(env={**L3, "CLAUDE_CODE_SUBAGENT_MODEL": v})
+        self.refused(FORK, env={**L3, "CLAUDE_CODE_SUBAGENT_MODEL": "sonnet"}, subagent_type="fork")
+        inherit = os.path.join(HOME, ".claude", "agents", "env-inherit.md")
+        self.agent_file(inherit, "model: inherit")
+        self.refused(env={**L3, "CLAUDE_CODE_SUBAGENT_MODEL": "sonnet"}, subagent_type="env-inherit")  # the pin wins
+
+    def test_forced_subagent_model(self):
+        force = {**L3, "CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "1"}
+        self.agent_file(os.path.join(HOME, ".claude", "agents", "force-inherit.md"), "model: inherit")
+        self.allowed(env={**force, "CLAUDE_CODE_SUBAGENT_MODEL": "sonnet"})
+        self.allowed(env={**force, "CLAUDE_CODE_SUBAGENT_MODEL": "haiku"}, subagent_type="force-inherit")  # it forces all
+        self.refused(env={**force, "CLAUDE_CODE_SUBAGENT_MODEL": "opus"})
+        self.refused(FORK, env={**force, "CLAUDE_CODE_SUBAGENT_MODEL": "sonnet"}, subagent_type="fork")
+        self.refused(env={**L3, "CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "1"})  # no model var
+        self.refused(env={**force, "CLAUDE_CODE_SUBAGENT_MODEL": "sonnet", "CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "0"},
+                     subagent_type="force-inherit")  # not forced: the inherit pin wins
+
+    def test_names_and_frontmatter_edge_cases(self):
+        home_agents = os.path.join(HOME, ".claude", "agents")
+        self.agent_file(os.path.join(home_agents, "-dash.md"), "model: sonnet")
+        self.allowed(subagent_type="-dash")  # a name may start with `-`
+        self.agent_file(os.path.join(home_agents, "bom.md"), "model: sonnet", bom="\ufeff")
+        self.allowed(subagent_type="bom")  # a byte-order mark before the first `---`
+        self.refused(subagent_type="..")
+        self.refused(subagent_type=".hidden")
+        self.refused(subagent_type="a:..")
 
     def test_no_model_on_an_opus_session_refused(self):
         self.refused()
