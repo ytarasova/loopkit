@@ -67,12 +67,12 @@ def table(body: str) -> str:
 
 def children(plans: str, session: str, own: str = "") -> str:
     """One row per slug among the goals in plans whose master plan header says `Parent: <session>`, its newest date; `own` (the page's
-    own goal, as "<date>-<slug>") is never its own child. A child that cannot be read gets a one-line row."""
+    own goal, as "<date>-<slug>"): its slug, at any date, is never its own child. A child that cannot be read gets a one-line row."""
     newest = {}  # slug -> master path; the glob sorts by date prefix, so a later date replaces an earlier one
     for mp in sorted(glob.glob(f"{plans}/????-??-??-*-master.md")):
         name = os.path.basename(mp)[: -len("-master.md")]
-        if name != own:
-            newest[name[11:]] = mp
+        newest[name[11:]] = mp
+    newest.pop(own[11:], None)  # the page's own slug, whatever its dates
     rows = []
     for slug, mp in newest.items():
         base = mp[: -len("-master.md")]

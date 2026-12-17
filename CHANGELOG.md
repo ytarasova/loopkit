@@ -10,7 +10,7 @@ The page's children section is filled (pages piece 2). A page built without `--s
 
 ### Upgrading from 0.14.17
 
-Copy `skills/write-goal/scripts/page.py`. Nothing else changes.
+Copy `skills/write-goal/scripts/config.py`, `check-goal.py` and `page.py`. Nothing else changes.
 
 ## 0.14.17
 
