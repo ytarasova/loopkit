@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.14.28
+
+The kit's own tests start far fewer processes; no check changes what it reports.
+
+| Change | Where |
+| --- | --- |
+| The tests call `check-goal.py`, `check-pr.py`, `progress.py` and `new-goal.py` in-process through one helper, `run()`, which sets argv and the working directory, captures both streams, turns `SystemExit` into the return code, and always restores argv and the working directory and resets the git-facts cache. `run_cli` keeps a real-process run of each script (`cli_test`), and a case that needs another environment (a time zone) runs as a real process. | `skills/write-goal/scripts/test_goal_kit.py` |
+| `check-goal.py` reads its three git facts (top level, branch, whether `.superpowers` is ignored) through `git_fact()`, cached by the resolved working directory and never shared across repos, with `reset_git_facts()`; each is read only when the check needs it, so `check-ignore` runs only when `.superpowers/` exists. A real run is one check per process, so its answers are unchanged. `git_facts_test` and `git_fact_reset_test` cover two repos in one process, a branch switch between calls, and the ignore state. | `skills/write-goal/scripts/check-goal.py`, `skills/write-goal/scripts/test_goal_kit.py` |
+| Process starts per test, before and after: C8's 397 to 228, C9's 174 to 106, C3's 166 to 96, the estimates test's 168 to 112, the reports test's 149 to 85, C4's 98 to 64, C1's 47 to 28. Every Python start of a script is gone; the rest are git reads, since the cache is reset after every call. | `skills/write-goal/scripts/test_goal_kit.py` |
+
+### Upgrading from 0.14.27
+
+A repo with its own copy of the kit copies `skills/write-goal/scripts/check-goal.py` and `test_goal_kit.py`. A copy whose tests are in another language can run the scripts in-process its own way; nothing in a goal changes.
+
 ## 0.14.27
 
 `bin/heavy` queue order and cleanup fixes (main's CI was red on `test_heavy.py` under Python 3.14).
