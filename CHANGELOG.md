@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.14.59
 
 Releases run in CI: merging a PR is the last human step, and releases stop queueing behind one person's terminal.
 
@@ -11,7 +11,7 @@ Releases run in CI: merging a PR is the last human step, and releases stop queue
 | `release.py <pr>` now stops after the squash; `--full` keeps the old whole run. Every `gh` call names its repo (`$GITHUB_REPOSITORY`, else origin's URL), every git and `gh` call has a timeout, and the version commit's code is shared by both paths. | `scripts/release.py`, `tests/test_release.py` |
 | The Releasing section describes the workflow and what branch protection must allow. | `README.md` |
 
-### Upgrading from <prev>
+### Upgrading from 0.14.58
 
 Allow `github-actions` to push to `main` in any branch-protection ruleset, or the workflow's version commit is refused. Run `release.py <pr>` for the PR side only; add `--full` for the old behaviour, which races the workflow: either side's version commit may win, the loser refuses, and the end state is correct.
 
