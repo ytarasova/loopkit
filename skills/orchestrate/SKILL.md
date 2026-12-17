@@ -47,8 +47,14 @@ Each report line is also sent to the parent with the host's message (with ade: `
 The progress line is the record; the message is the nudge. A report never approves an outcome or records a review.
 Name people by role ("the owner"), and put no email or credential in a report.
 
-An L3 merges without `--delete-branch` and never removes its own worktree. When its last step is ticked and its
-merge is verified, the worktree is yours to remove (job 6).
+Every merge carries the chain: its finish, its go-live, and its named Success/Failure signal read over its window from
+its source. A merge that has not gone live and read its signal is not done. The order for each merge: merge, `report
+finish`, `report live`, `report signal`, then tick the step with `merged: #<n>` on its line (`merged: none: <reason>` for
+a step that merged nothing). `check-goal.py` is the close check: it refuses a ticked step that names no merge, or whose
+merge has no live and no signal line (or a `none: <reason>` for each).
+
+An L3 merges without `--delete-branch` and never removes its own worktree. When its last step's finish says the work is
+done, the worktree is yours to remove (job 6).
 
 ## Your job
 
