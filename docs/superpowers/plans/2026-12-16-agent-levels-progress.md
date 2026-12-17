@@ -2,7 +2,34 @@
 
 Tracking: https://claude.ai/artifact/BBVuFsrT3Lc7uUTmbotEu3 (slug 5272a299-b6d3-4866-82e2-b4c78bf12bb6)
 
-**Now (2026-12-17 08:35 UTC), before the ~04:30 EST restart.** P2 shipped as **loopkit 0.14.15**: PR #73, squash `edaf10b9f75b6ea5b1cf1ff45030c5e504000fb8`; main, `release/0.14` and tag `v0.14.15` all point at it; release Latest.
+**Now (2026-12-17 12:10 UTC): everything on this goal's list has shipped.** Each release went in by squash merge, with main, `release/0.14` and its tag on one commit, and its signal read as Success.
+
+Shipped after the restart:
+
+| Version | What | PR | Squash commit |
+| --- | --- | --- | --- |
+| 0.14.17 | `page.py` | #75 | `3864b6e` |
+| 0.14.20 | the suite runs in a repo's kit copy, with CI job `kit-in-a-repo`; the port tag for ade and bd | #77 | `82dbf36` |
+| 0.14.21 | levels P3, the close check (`CLOSE`) | #79 | `1c94ae7` |
+| 0.14.22 | the roll-up | #80 | `232c170` |
+| 0.14.23 | `check-page.py` | #81 | `61abcff` |
+
+The whole list:
+- **Levels:** 0.14.7, 0.14.10, 0.14.15 and 0.14.21.
+- **Privacy gate:** 0.14.9 and 0.14.13.
+- **Example ids:** 0.14.14.
+- **Suite guard:** 0.14.20.
+- **Pages:** 0.14.17, 0.14.22 and 0.14.23.
+
+Every build worktree is removed. The next free number is 0.14.24, which is kit-levels-mod's.
+
+Open follow-ups:
+- **F8:** the `Lands:` check skips a step numbered `1a`.
+- **F9:** delete the gate's two equivalent tokenizer paths.
+
+Waiting for the parent's next instruction.
+
+**Before (2026-12-17 08:35 UTC), before the ~04:30 EST restart.** P2 shipped as **loopkit 0.14.15**: PR #73, squash `edaf10b9f75b6ea5b1cf1ff45030c5e504000fb8`; main, `release/0.14` and tag `v0.14.15` all point at it; release Latest.
 - **Signal, Success:** from the tag, `report finish 73` wrote its line under `## Reports`, and a report with no number was refused.
 - **Review:** it found that the Reports check sat under `LEVELS`; it now has its own `REPORTS = (0, 14, 15)` gate. The re-review is clean.
 - **Withdrawn by the parent:** the commit-email check. The branch was never pushed and is deleted.
