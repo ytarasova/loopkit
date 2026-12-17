@@ -17,6 +17,8 @@ PATTERNS = Path(__file__).resolve().parent / "patterns.txt"
 OWN_REPO = re.compile(r"(?i)" + "avosaraty"[::-1] + r"/loopkit(?![\w-])")
 TOKEN = re.compile(r"[A-Za-z0-9-]+")
 LETTERS = re.compile(r"[a-z]*")
+MAX_LINE = 20000  # longer lines and paths are refused outright
+SPAN = 24  # longest substring hashed for a glued word; fixed, so it says nothing about the words' lengths
 PATTERN_FILE = ".github/privacy/patterns.txt"  # holds the patterns themselves
 PLUGIN_JSON = ".claude-plugin/plugin.json"  # its author object names the handle on purpose
 HUNK = re.compile(r"^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
@@ -39,7 +41,7 @@ def _tokens(text):
     """Each [A-Za-z0-9-]+ token, lowercased, plus its letters-only prefix; also every run of up to 3 dash-separated
     parts inside it (so `a-<word>` is seen) with its prefix. ponytail: 3 parts caps the work on a hostile dash-chain."""
     out = set()
-    for tok in TOKEN.findall(text.lower()):
+    for tok in TOKEN.findall(text):
         parts = tok.split("-")
         out.add(tok)
         out.add(LETTERS.match(tok).group())
@@ -48,15 +50,36 @@ def _tokens(text):
                 run = parts[i:i + n]
                 out.add("-".join(run))
                 out.add("-".join(run[:-1] + [LETTERS.match(run[-1]).group()]))  # last part cut to its letters
-    out.discard("")
     return out
+
+
+def _glued(text):
+    """Substrings of 3..SPAN letters of every letter run (a word glued to letters: `x<word>`, `<word>Bot`), and, across
+    a dash, every letter-suffix of the left part + "-" + letter-prefix of the right part (a hyphenated word glued the
+    same way). Work is bounded by MAX_LINE: at most ~SPAN substrings per character, SPAN**2 per dash."""
+    for run in re.findall(r"[a-z]+", text):
+        for n in range(3, SPAN + 1):
+            for i in range(len(run) - n + 1):
+                yield run[i:i + n]
+    for m in re.finditer(r"[a-z]+(?:-[a-z]+)+", text):
+        parts = m.group().split("-")
+        for a, b in zip(parts, parts[1:]):
+            for i in range(max(0, len(a) - SPAN), len(a)):
+                for j in range(1, min(len(b), SPAN) + 1):
+                    yield a[i:] + "-" + b[:j]
 
 
 def _names(text, patterns):
     regexes, hashes = patterns
+    if len(text) > MAX_LINE:  # a fail, never a pass: a hostile line must not be able to skip the hashing
+        return ["line too long to check"]
     text = OWN_REPO.sub(" ", text)
     found = [label for label, rx in regexes if rx.search(text)]
-    found += [hashes[h] for t in sorted(_tokens(text)) if (h := hashlib.sha256(t.encode()).hexdigest()) in hashes]
+    low = text.lower()
+    sha = lambda s: hashes.get(hashlib.sha256(s.encode()).hexdigest())  # noqa: E731
+    found += [label for t in _tokens(low) | set(_glued(low)) if (label := sha(t)) and label != "issue-prefix"]
+    # an issue prefix counts only with digits after it (`<p>-123`, `<p>123`), never bare and never inside a longer word
+    found += ["issue-prefix" for m in re.finditer(r"(?<![a-z])([a-z]+)-?[0-9]", low) if sha(m.group(1)) == "issue-prefix"]
     return list(dict.fromkeys(found))
 
 
