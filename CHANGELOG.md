@@ -1,12 +1,26 @@
 # Changelog
 
-## 0.14.19
+## 0.14.20
 
 The kit's suite now runs in a repo's own copy of the kit (`.claude/skills/write-goal`), where no `CHANGELOG.md`, `.claude-plugin/plugin.json` or `README.md` sits above it: the check that read `CHANGELOG.md` crashed there, and now skips when the file is absent (and still asserts the same when it is present). CI proves it with a `kit-in-a-repo` job that copies `skills/write-goal` into a bare git repo and runs the suite there.
 
-### Upgrading from 0.14.18
+### Upgrading from 0.14.19
 
 Copy `skills/write-goal/scripts/test_goal_kit.py`.
+
+## 0.14.19
+
+The heavy guard failed open on a loaded machine, and refused a bare version flag.
+
+| Change | Where |
+| --- | --- |
+| The repo of a command's folder is decided from the path first: a `[repo <path>]` section matches a folder equal to `<path>`, under `<path>/`, or under `<path>.worktrees/` (realpaths, `~` expanded). Git is asked only when no section's path decides. Before, `git rev-parse` timed out after 10 s under load, and a listed check such as `make pre-queue` was allowed exactly then. The deny text names the worktree by the nearest folder with a `.git` entry under `<path>.worktrees/`; paths compare without case on macOS | `hooks/heavy_guard.py` |
+| Two shapes of a version or help question are allowed, nothing else: `<program> <flag>` (no shell, no path; `--version`, `--help`, `-h`, and `-v` only for `tsc`, `node`, `bun`, `npm`, `npx`, `make`, `yarn`, `pnpm`) and `node\|bun\|bunx\|npx [x] <target> <flag>` with the target's basename one of those (`node /x/node_modules/.bin/tsc -v`). `bash pre-queue -h`, `node q.mjs --help`, `pytest -v` and `tsc -v -p x` still match their list lines | `hooks/heavy_guard.py` |
+| New tests: git unable to answer with the check in the repo, its subfolder, `<path>.worktrees/x` and through a symlink (refused), in sibling `<path>2` (allowed), another worktree layout through git, `~` in the list, one real 10 s git timeout, the worktree's name, case on macOS, and the flag both ways | `tests/test_heavy_guard.py` |
+
+### Upgrading
+
+`claude plugin update loopkit@loopkit`, then `/reload-plugins`. No list or setting changes.
 
 ## 0.14.18
 
