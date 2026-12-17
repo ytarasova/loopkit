@@ -14,6 +14,20 @@ goal prints exactly what it printed before.
 | gitleaks scans the branch only (`--log-opts origin/main..HEAD`, or the PR diff), never full history; in a repo with a heavy lock, only under heavy: a bare full-history `gitleaks detect` ran at 1340% CPU and pushed the machine's load to 89. | SKILL.md (Security), `subagents.md` |
 | Upgrade: `new-goal.py` now needs `--parent <session>` for every goal below L0 (`--level L0` takes none), because a new goal's master plan names its parent. | `new-goal.py`, `adopt/SKILL.md` |
 
+## 0.14.7
+
+The agent levels on the 0.14 kit, as skills. No check changes: goals on any Kit print what they printed under 0.14.6.
+
+| Change | Where |
+| --- | --- |
+| The level table: L0 chief of staff reports to the owner; L1 chief of agents reports to L0; L2 project orchestrator (one per repo) reports to L1; L3 goal session reports to its L2, or to the L1 in a repo with no L2. Only L0 reports to the owner directly. | `skills/orchestrate`, `skills/supervise`, README |
+| `orchestrate` (L2): dispatch goals with write-goal, watch their progress files, take their reports, clean up after each merge. | `skills/orchestrate/SKILL.md` (new) |
+| `supervise` (L1): read every L2's and L3's progress file on its own schedule, route the owner's rulings, report to L0. | `skills/supervise/SKILL.md` (new) |
+
+### Upgrading from 0.14.6
+
+Copy `skills/orchestrate/`, `skills/supervise/` and `skills/write-goal/SKILL.md`; `config.py` and `plugin.json` carry the version. Nothing else changes.
+
 ## 0.14.6
 
 Pieces of at most 4 hours, shipped as they finish. A goal finishes on its own kit's rules, so every check below holds goals
