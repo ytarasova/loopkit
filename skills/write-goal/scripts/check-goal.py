@@ -28,7 +28,8 @@ Fails (exit 1) on what would break or mislead the run; warns on what a person sh
               "Watched:" stamp (progress.py watch, first with the first dispatch) at most 45 minutes old; Steps with a checkbox per gate; a Log;
               over 80 KB fails (warns on a goal started before kit 0.14.4): history goes to a dated summary;
               the Tracking line's ETA in the owner's local time with its zone ("ETA: 2026-12-17 14:00 EST"), never
-              UTC, and, in this machine's zone, no earlier than the Now line
+              UTC, and, in this machine's zone, no earlier than the Now line; from the plan-ETA kit each open plan
+              (an unticked "Plan N step" line, or none) has "- Plan N ETA: YYYY-MM-DD HH:MM <zone>" under What is left, held to the same
   evidence    every ticked step is "Plan N step M" and names its own evidence file,
               "(<plans_dir>/<date>-<slug>-evidence/<N>.<M>.md)", which exists, passes check-pr.py with each
               use case proven for its surface on a running stack (from kit 0.14.4, never by test-runner output
@@ -200,6 +201,18 @@ def section_of(secs: dict[str, str], name: str) -> str:
     return next((body for head, body in secs.items() if head.startswith(name)), "")
 
 
+def is_utc(zone: str) -> bool:
+    """UTC is never the owner's zone (a cloud session's clock is UTC); GMT is, from a machine on GMT (London in winter)."""
+    return bool(re.fullmatch(r"(?:UTC|Z)(?:[+-]0+(?::?00)?)?", zone, re.I)) or zone.upper() == "GMT" and "GMT" not in time.tzname
+
+
+def before_now(day: str, zone: str, now: str) -> bool:
+    """Whether an ETA in this machine's own zone (the owner's, comparable with the UTC Now line) is already past."""
+    if zone not in time.tzname:
+        return False
+    return datetime.datetime.strptime(day, "%Y-%m-%d %H:%M").astimezone(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M") < now
+
+
 def check(goal: str, master: str, prog: str, cfg: dict, evidence: str = "") -> tuple[list[str], list[str]]:
     fails: list[str] = []
     warns: list[str] = []
@@ -210,6 +223,7 @@ def check(goal: str, master: str, prog: str, cfg: dict, evidence: str = "") -> t
     levels = check_pr.owner_rules(master, check_pr.LEVELS)  # and one started before the levels release on those
     reports = check_pr.owner_rules(master, check_pr.REPORTS)  # and one started before report lines on those
     close = check_pr.owner_rules(master, check_pr.CLOSE)  # and one started before the close check on those
+    plan_eta = check_pr.owner_rules(master, check_pr.PLAN_ETA)  # and one started before plan ETAs on those
     lands_1a = check_pr.owner_rules(master, check_pr.LANDS_1A)  # and one started before the Lands check read 1a steps on those
     if master and not owner:
         warns.append('the master plan has no "Kit: <version>" line, so this goal started before kit 0.14: '
@@ -451,10 +465,26 @@ def check(goal: str, master: str, prog: str, cfg: dict, evidence: str = "") -> t
             fails.append('the Tracking line has no ETA: end it "ETA: YYYY-MM-DD HH:MM <zone>", the run\'s finish from measured '
                          "durations in the owner's local time and zone (date +%Z), restated at every republish")
         # UTC is never the owner's zone (a cloud session's clock is UTC); GMT is, from a machine on GMT (London in winter).
-        elif (re.fullmatch(r"(?:UTC|Z)(?:[+-]0+(?::?00)?)?", eta.group(2), re.I)
-              or eta.group(2).upper() == "GMT" and "GMT" not in time.tzname):
+        elif is_utc(eta.group(2)):
             fails.append(f"the ETA is in UTC ({eta.group(1)} {eta.group(2)}): the owner reads it in their local time, "
                          "labelled with its zone as date +%Z prints it on their machine")
+        # Each open plan has its own ETA line under What is left: a plan is open while a step of it is unticked or it has none.
+        plan_etas: dict[str, tuple[str, str]] = {}
+        if plan_eta:
+            steps = re.findall(r"^- \[( |x)\] Plan (\d+) step\b", section_of(psecs, "Steps"), re.M | re.I)
+            left = section_of(psecs, "What is left")
+            for n in (re.match(r"Plan (\d+):", h).group(1) for h in plans):
+                if all(m.lower() == "x" for m, p in steps if p == n) and any(p == n for _, p in steps):
+                    continue  # finished: needs no ETA (one is allowed)
+                found = re.search(rf"^- Plan {n} ETA:[ \t]+(\d{{4}}-\d\d-\d\d \d\d:\d\d) ([A-Za-z+-][\w+:-]{{0,9}})[ \t]*$", left, re.M)
+                if found:
+                    plan_etas[n] = found.groups()
+                if not found and not re.search(rf"^- Plan {n} ETA:.*\{{\{{FILL", left, re.M):  # an unfilled blank fails on its own
+                    fails.append(f'Plan {n} is open and has no ETA: add "- Plan {n} ETA: YYYY-MM-DD HH:MM <zone>" under ## What is left, '
+                                 "from measured durations, in the owner's local time")
+                elif found and is_utc(found.group(2)):
+                    fails.append(f"Plan {n}'s ETA is in UTC ({found.group(1)} {found.group(2)}): the owner reads it in their local time, "
+                                 "labelled with its zone as date +%Z prints it on their machine")
         stamp_at = r"(\d{4}-\d\d-\d\d \d\d:\d\d)(?::\d\d)? UTC"
         now_at = re.search(rf"^\*\*Now \({stamp_at}\):\*\*", prog, re.M)
         logged = re.findall(rf"^- {stamp_at}", section_of(psecs, "Log"), re.M)
@@ -472,10 +502,12 @@ def check(goal: str, master: str, prog: str, cfg: dict, evidence: str = "") -> t
         if not now_at:
             fails.append('progress file has no "**Now (YYYY-MM-DD HH:MM UTC):**" line (progress.py now "<text>" writes it)')
         else:
-            if eta and eta.group(2) in time.tzname:  # the owner's zone, read on their machine: comparable with the Now line
-                due = datetime.datetime.strptime(eta.group(1), "%Y-%m-%d %H:%M").astimezone(datetime.timezone.utc)
-                if due.strftime("%Y-%m-%d %H:%M") < now_at.group(1):
-                    fails.append(f"the ETA ({eta.group(1)} {eta.group(2)}) is before the Now line ({now_at.group(1)} UTC): "
+            if eta and before_now(eta.group(1), eta.group(2), now_at.group(1)):
+                fails.append(f"the ETA ({eta.group(1)} {eta.group(2)}) is before the Now line ({now_at.group(1)} UTC): "
+                             "restate it from measured durations, on the line and the page")
+            for n, (day, zone) in plan_etas.items():
+                if before_now(day, zone, now_at.group(1)):
+                    fails.append(f"Plan {n}'s ETA ({day} {zone}) is before the Now line ({now_at.group(1)} UTC): "
                                  "restate it from measured durations, on the line and the page")
             if logged and max(logged) > now_at.group(1):
                 fails.append(f"the Now line ({now_at.group(1)} UTC) is older than the last Log entry ({max(logged)} UTC): rewrite it at every state change")

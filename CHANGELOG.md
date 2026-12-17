@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.14.27
+## 0.14.28
 
 `bin/heavy` queue order and cleanup fixes (main's CI was red on `test_heavy.py` under Python 3.14).
 
@@ -12,9 +12,17 @@
 | Older copies' and the hand-made script's `status` print a `<pid>@<start>` line under a slot that the new kit holds (they print the whole owner file). A zombie still answers `kill -0` (it does on Linux), so a stopped heavy there may keep its slot while its ended check is an unreaped zombie, until the heavy runs again. | `bin/heavy` |
 | The reference copy used by the cross-tool tests sorts its queue the same way. | `tests/fixtures/heavy-reference.sh` |
 
-### Upgrading from 0.14.25
+### Upgrading from 0.14.26
 
 Copy `bin/heavy`. A hand-made copy of the lock script should sort its queue with `sort -t- -k1,1n -k2,2n`.
+
+## 0.14.26
+
+Plan ETAs: besides the goal's ETA on the Tracking line, each open plan carries its own, `- Plan <N> ETA: YYYY-MM-DD HH:MM <zone>`, under `## What is left` in the progress file, in the owner's local time and restated at every state change. A plan is open while a `Plan <N> step` line in `## Steps` is unticked or it has none; a finished plan needs no line. `check-goal.py` refuses an open plan with no ETA, one in UTC, and one before the Now line (in this machine's zone). Goals started on an older kit print what they printed before.
+
+### Upgrading from 0.14.25
+
+Copy `check-goal.py`, `check-pr.py`, `templates/progress.md` and `SKILL.md` (all under `skills/write-goal/`).
 
 ## 0.14.25
 
