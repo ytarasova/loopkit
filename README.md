@@ -103,6 +103,7 @@ its own process group with heavy's stdin (`echo hi | heavy w cat` works; a termi
 has ended, so no child outlives its slot. Once the command runs, the owner line's pid is the command's, so a SIGKILL to
 heavy alone leaves the slot held until the command ends. The owner file is the claim on a slot: bash creates it with
 noclobber, because `mkdir` from uutils coreutils (Ubuntu 26.04) can succeed on a folder that already exists.
+Heavy's own stderr lines (waiting, stale takeover, cap stop) are best effort: a closed pipe (`heavy w cmd 2>&1 | head -1`) never kills heavy or leaves its slot held.
 
 - `HEAVY_LOCK`: the base path, default `~/.local/state/ark-heavy.lock`. Slot 1 is the folder `<base>`, slot n is
   `<base>.n`, each with an `owner` file: line 1 is `<who> <pid> <start UTC> <command>`; once the check runs, line 2 is
@@ -391,7 +392,9 @@ runs in the repo top of the command's folder, in its own process group, with one
 timeout kills the group, node children included); it is found in `skills/write-goal/scripts`, `.claude/skills/write-goal/scripts`,
 else the plugin's. A check-page.py of another repo, run for a command in this one, is not looked for: the folder's own top is
 used, and when the command's folder is in a repo with no check-page.py the gate fails open. It fails open (one line on stderr)
-with no slug, no check-page.py, no page yet, a timeout, an exit other than 0 or 1, or any error. Also read, as the shell guard reads them: `uv run --with x ...` (a `uv run` option's value is skipped), a heredoc fed to
+with no slug, no check-page.py, or no page yet. An error of the gate itself refuses the command at L2 and L3 when its text holds both `progress.py` and `report` (any other command stays allowed). It also refuses, with a reason naming the exit code or the
+timeout, when check-page.py times out, exits other than 0 or 1, or exits 1 with nothing on stdout (a crash): fix check-page.py or
+the page, then report again. Also read, as the shell guard reads them: `uv run --with x ...` (a `uv run` option's value is skipped), a heredoc fed to
 `bash`, `eval`, `xargs`, `dash -c`, `sudo`, `find -exec` and the other wrappers listed under the heavy guard. Not read: a command whose inside is
 unreadable (`eval "$X"`, `cat f | bash`; the gate does not refuse these, the shell guard does at L2 and L3), and a variable
 in the kind or the script path. The level is read only when the command holds a gated report. A `cd` the reader cannot resolve (`cd "$(git rev-parse --show-toplevel)"`, `cd $W`) uses

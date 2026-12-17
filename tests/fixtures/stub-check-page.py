@@ -12,5 +12,7 @@ if os.environ.get("STUB_PIDFILE"):
     with open(os.environ["STUB_PIDFILE"], "w") as f:
         f.write(str(subprocess.Popen(["sleep", "60"]).pid))
 time.sleep(float(os.environ.get("STUB_SLEEP", "0")))
+if os.environ.get("STUB_RAISE"):
+    raise RuntimeError("stub crash")  # a traceback on stderr, exit 1, nothing on stdout
 print(os.environ.get("STUB_OUT", "ok"))
 sys.exit(int(os.environ.get("STUB_EXIT", "0")))

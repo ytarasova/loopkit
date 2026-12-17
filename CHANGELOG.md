@@ -2,6 +2,56 @@
 
 <!-- scriv-insert-here -->
 
+## 0.14.65
+
+heavy's own stderr lines can no longer kill it when the reader is gone (a closed pipe left the slot held by a dead process).
+## 0.14.64
+
+Each merge reports its risk level, its target time and the actual time, so evidence is balanced against delivery speed.
+
+| Change | Where |
+| --- | --- |
+| `progress.py <slug> dispatch <plan>.<step>` stamps the Log with `dispatched Plan <plan> step <step>` when a step starts (per step, never per goal). | `skills/write-goal/scripts/progress.py` |
+| `report finish <n> --step <plan>.<step> "<text>"` ends the finish line with `level R<n>, target <t>m, actual <a>m`: the level from the step's `Risk:` line (check-goal's parser, now shared as `step_risk`), targets R0 15m, R1 45m, R2 120m as the named constant `TARGETS`, the actual from the step's latest dispatch stamp to the merge stamp. No stamp reads `actual unknown (no dispatch stamp)`, never a guess; past the target the line adds `over target`. | `skills/write-goal/scripts/progress.py`, `skills/write-goal/scripts/check-goal.py` |
+| The progress template and the write-goal skill describe the two. | `skills/write-goal/templates/progress.md`, `skills/write-goal/SKILL.md` |
+| A test for each level, within target, over target and no dispatch stamp. | `skills/write-goal/scripts/test_goal_kit.py` |
+
+### Upgrading from 0.14.63
+
+Nothing to change. Dispatch each step with `progress.py <slug> dispatch <plan>.<step>` and finish it with `--step`; a finish without `--step` reads as before.
+
+## 0.14.63
+
+- The shell guard refuses, at L2 and L3 (main thread and subagents), the shell paths to a goal's master plan (`*-master.md`): `rm` of a master or of a folder that holds one (`rm -rf docs/plans`; one level deep, plus the plans folders), `chmod`, `chown` and `truncate` on a master, `mv` of one (or onto an existing one), and `cp`, `install`, `rsync` and `ln` that OVERWRITE one (an existing master as destination or link, or a folder that is a plans folder or already holds that name; a new master, copying from one and linking to one are allowed); `git checkout [rev] -- path`, `git checkout <existing path>` and `git restore path` where the path is a master or a folder holding one (one level deep, plus the plans folders `docs/plans` and `docs/superpowers/plans`; a restore that excludes the masters is allowed, and the reason names it: `git checkout <rev> -- <paths> ':!*-master.md'`; only `:!`, `:^`, `:(exclude)` and `:(top,exclude)` are read, with or without a folder prefix, and an exclude counts only for the masters it matches). What the guard does not read fails closed: any other pathspec magic in a checkout or restore, and, on a command that names a `*-master.md` or a plans folder (or runs in one), a `$`, a backtick, a glob character, an option other than plain short ones without `t` (`-t`, `--target-directory=`, `--no-clobber`; `--` is fine), or a folder that does not exist (a `cd "$X"` before it); for `cp`, `install`, `rsync` and `ln` only the options and the destination are read, not the sources. And `git switch`, `git checkout <branch>` and `git checkout -b|-B` when the repo is on a `state/*` branch (a goal's state worktree; the branch is read with one `git symbolic-ref`, 2 s limit, fail open). At L0, L1 and with no level they pass.
+
+## 0.14.62
+
+- `hooks/dispatch_guard.py`: the session-model tail read (since 0.14.38) read a non-regular file such as /dev/zero or a FIFO without limit; it now opens regular files only and reads at most 4 MB from the end.
+
+## 0.14.61
+
+A copy of the kit in another repo no longer fails its tests on that repo's bot authors.
+
+| Change | Where |
+| --- | --- |
+| The "names the kit's user" scan runs only in the plugin's own repo (where a plugin manifest sits above `scripts/`); in a copy it prints one `skipped:` line, because it would read the host repo's authors, not the kit's. | `skills/write-goal/scripts/test_goal_kit.py` |
+
+### Upgrading from 0.14.60
+
+Nothing to change. A repo with its own copy of the kit copies test_goal_kit.py again.
+
+## 0.14.60
+
+The page gate now fails closed: at L2 and L3 a gated report (`progress.py <slug> report finish|merged|live|signal`) is refused when `check-page.py` crashes, exits other than 0 or 1, exits 1 with nothing on stdout (a traceback), or times out, and when the gate itself errors.
+
+| Change | Where |
+| --- | --- |
+| A check-page.py timeout, an exit other than 0 or 1, and exit 1 with an empty stdout (a crash) are refused with the deny JSON naming the exit code (and the last stderr line) or the timeout, and "Fix check-page.py or the page, then report again". The gate's own internal error is refused at L2 and L3 when the command text holds both `progress.py` and `report` (any other command, L0, L1, no level, and an unreadable level stay open). "No page yet" prints `page_gate: no page yet for <slug>; allowing` on stderr. Still open: no slug, no check-page.py (a repo without the kit), and exit 1 with "has no HTML at" (no page yet). | `hooks/page_gate.py`, `README.md`, `tests/test_page_gate.py`, `tests/fixtures/stub-check-page.py` |
+
+### Upgrading from 0.14.59
+
+Nothing to change. A broken check-page.py now blocks `report finish|merged|live|signal` until it is fixed instead of letting the report through.
+
 ## 0.14.59
 
 Releases run in CI: merging a PR is the last human step, and releases stop queueing behind one person's terminal.
@@ -66,6 +116,7 @@ write-goal's SKILL.md is under 500 lines: the evidence, tracking and landing det
 ### Upgrading from 0.14.54
 
 Nothing to change. A repo with its own copy of the kit copies SKILL.md and the new `references/` folder.
+
 ## 0.14.54
 
 The Bash guards (heavy guard, shell guard, page gate) share one command reader in `hooks/heavy_guard.py`; it now sees commands that were hidden from it, and an unreadable one is refused at L2 and L3.
@@ -1162,6 +1213,7 @@ repo may ship, create `.claude/loopkit/lessons.md` (move any repo-specific
 lessons into it), and refill `.claude/loopkit/goal.md` from the new template.
 A running goal needs nothing.
 
+<!-- scriv-end-here -->
 ## Earlier
 
 Upgrading from 0.9: every deliverable (a PR, a body file, a goal's

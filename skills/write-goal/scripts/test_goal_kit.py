@@ -1110,6 +1110,50 @@ def risk_test() -> None:
         assert "step 1 has no risk" not in check(master=kit(gated, ""), progress=done), "a ticked step is not checked"
 
 
+def level_actual_test() -> None:
+    """progress.py: `dispatch` stamps a step's Log, and `report finish --step` ends the line with its level, target and actual."""
+    prog = importlib.import_module("progress")
+    with tempfile.TemporaryDirectory() as tmp:
+        repo, texts, check, tick = goal_fixture(tmp)
+        m, risk = texts["master"], "Risk: R1 because filled."
+        assert risk in m, m
+        stamp = lambda ts: f"## Log\n\n- {ts} UTC: dispatched Plan 1 step 1\n"
+        note = lambda level, log, at: prog.level_note(m.replace(risk, f"Risk: {level} because x.", 1), log, "1.1", at)
+        assert note("R0", stamp("2026-01-01 10:00"), "2026-01-01 10:15") == "level R0, target 15m, actual 15m"  # at the target is within it
+        assert note("R0", stamp("2026-01-01 10:00"), "2026-01-01 10:16") == "level R0, target 15m, actual 16m, over target"
+        assert note("R1", stamp("2026-01-01 10:00"), "2026-01-01 10:44") == "level R1, target 45m, actual 44m"
+        assert note("R1", stamp("2026-01-01 10:00"), "2026-01-01 10:46") == "level R1, target 45m, actual 46m, over target"
+        assert note("R2", stamp("2026-01-01 10:00"), "2026-01-01 11:59") == "level R2, target 120m, actual 119m"
+        assert note("R2", stamp("2026-01-01 10:00"), "2026-01-01 12:01") == "level R2, target 120m, actual 121m, over target"
+        assert note("R1", "## Log\n\n- 2026-01-01 10:00 UTC: dispatched Plan 1 step 2\n", "2026-01-01 10:10") == \
+            "level R1, target 45m, actual unknown (no dispatch stamp)"  # another step's stamp is not this step's
+        assert note("R1", "- 2026-01-01 10:00 UTC: dispatched Plan 1 step 12\n", "2026-01-01 10:10").endswith("(no dispatch stamp)")  # 12 is not 1
+        assert note("R1", stamp("2026-01-01 10:00") + stamp("2026-01-01 10:30"), "2026-01-01 10:40").endswith("actual 10m")  # the latest dispatch
+        assert prog.level_note(m.replace(risk, "", 1), "", "1.1", "2026-01-01 10:00") == "level unknown (no risk line)"
+        # the CLI: dispatch then finish within target, and a finish with no dispatch stamp
+        check()
+        ran = lambda *a: run("progress.py", "t", "2026-01-01", *a, cwd=repo)
+        assert ran("dispatch", "1.1").returncode == 0 and ran("report", "finish", "5", "--step", "1.1", "merged").returncode == 0
+        text = open(f"{repo}/docs/plans/2026-01-01-t-progress.md").read()
+        assert re.search(r"UTC: dispatched Plan 1 step 1\n", text), text
+        assert re.search(r"UTC: finish merged: #5: merged; level R1, target 45m, actual 0m\n", text), text
+        assert ran("report", "finish", "6", "--step", "1.2", "x").returncode == 0  # step 2 has no risk line here
+        assert "finish merged: #6: x; level unknown" in open(f"{repo}/docs/plans/2026-01-01-t-progress.md").read()
+        pf = f"{repo}/docs/plans/2026-01-01-t-progress.md"
+        before = open(pf).read()
+        for args in (("--step", "1.1", "report", "finish", "5", "x"), ("report", "--step", "1.1", "finish", "5", "x"),
+                     ("report", "finish", "--step", "1.1", "5", "x")):  # the flag only after `report finish <n>`: the page gate reads that shape
+            got = ran(*args)
+            assert got.returncode == 2 and "usage:" in got.stderr and open(pf).read() == before, (args, got.returncode, got.stderr)
+        mp = f"{repo}/docs/plans/2026-01-01-t-master.md"
+        shutil.move(mp, f"{mp}.away")  # a missing master plan: one error line, no traceback, nothing written
+        got = ran("report", "finish", "7", "--step", "1.1", "x")
+        shutil.move(f"{mp}.away", mp)
+        assert got.returncode == 1 and "no master plan at" in got.stderr and "Traceback" not in got.stderr and open(pf).read() == before, got
+        for args in (("dispatch", "1"), ("report", "live", "5", "--step", "1.1", "x"), ("report", "finish", "5", "--step", "x", "y")):
+            assert ran(*args).returncode != 0, args
+
+
 def step_model_1a_test() -> None:
     """F8: from the 1a kit, a `1a.` step with no model fails like a plain step; an older kit prints what it did."""
     cpr = importlib.import_module("check-pr")
@@ -2603,7 +2647,7 @@ def quarantine_test() -> None:
 
 TESTS = (skill_split_test, assurance_carry_test,land_stack_test, risk_pr_test, pr_body_ci_shape_test, copy_without_plugin_test, cli_test, git_facts_test, git_fact_reset_test, ladder_goal_test,ladder_lands_test, ladder_landed_test, closed_test, runs_test, opus_build_test, issue_test, file_edit_test,
          goal_size_test, goal_warn_test, runner_plumbing_test, test_commands_setting_test, push_state_test, tracking_wording_test, closed_markdown_test, test_run_anchor_test, opus_whole_line_test, issue_github_test,
-         template_rules_test, clause_map_test, parse_and_warning_test, estimates_test, plan_total_test, shipping_test, gate_test, levels_test, new_goal_levels_test, reports_test, close_test, plan_eta_test, lands_1a_test, risk_test, step_model_1a_test, step_block_1a_test, page_test, page_check_test, person_words_test, quarantine_test)
+         template_rules_test, clause_map_test, parse_and_warning_test, estimates_test, plan_total_test, shipping_test, gate_test, levels_test, new_goal_levels_test, reports_test, close_test, plan_eta_test, lands_1a_test, risk_test, level_actual_test, step_model_1a_test, step_block_1a_test, page_test, page_check_test, person_words_test, quarantine_test)
 
 
 def quarantine_gate(names: list, root: str | None = None, today: datetime.date | None = None) -> dict:
@@ -3332,11 +3376,12 @@ def main() -> None:
     names = subprocess.run(["git", "config", "user.name"], capture_output=True, text=True, cwd=HERE).stdout
     names += subprocess.run(["git", "log", "--format=%an"], capture_output=True, text=True, cwd=HERE).stdout
     me = person_words(names)  # a spike's author `fixture` or a bot is no person
-    # Only the kit's own files: its skill folder, and in the plugin's own repo the plugin's skills/ tree.
-    # A host repo's other skills are not the kit's, so a copy never scans them.
-    scan = [os.path.dirname(HERE)]
+    # Only in the plugin's own repo, over its skills/ tree. A copy in a host repo would read the host's authors, not the kit's.
+    scan = []
     if IN_PLUGIN:
         scan = [os.path.dirname(os.path.dirname(HERE))]  # the plugin's skills/ tree, as before; its manifests name the repo owner
+    else:
+        print("skipped: the kit's-user scan reads this repo's authors, not the kit's (no plugin manifest)")
     for top in scan:
         for root, _, files in os.walk(top):
             for name in files:
