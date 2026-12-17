@@ -249,7 +249,9 @@ set -m; "$@" <&0 & bg=$! grp=$!
 # with -9. Its stderr is silenced (no "Terminated" line when heavy stops it). HEAVY_TEST_HS fakes the recorded start time (tests).
 if [ -n "$cap" ]; then
   ths=${HEAVY_TEST_HS-$hs}
-  up() { local n; kill -0 "$$" 2>/dev/null && { n=$(start_of "$$"); [ -z "$n" ] || [ "$n" = "$ths" ]; }; }
+  # The timer's parent must still be heavy (a dying heavy's children are reparented at once, even while it is an unreaped
+  # zombie, which passes kill -0 and shows its old start time) and heavy must show its recorded start time; no ps answer = gone.
+  up() { local n; n=$(ps -o ppid= -p "$BASHPID" 2>/dev/null); [ "${n//[[:space:]]/}" = "$$" ] && n=$(start_of "$$") && [ -n "$n" ] && [ "$n" = "$ths" ]; }
   ( sleep "$cap"; up || exit 0; : >"$capmark"; kill -TERM -- "-$grp" 2>/dev/null
     sleep "$grace"; up || exit 0; kill -KILL -- "-$grp" 2>/dev/null ) </dev/null 2>/dev/null & tm=$!
 fi
