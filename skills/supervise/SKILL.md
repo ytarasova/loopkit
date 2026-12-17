@@ -41,7 +41,8 @@ when the step is mechanical). Opus (or fable) orchestrates, designs, diagnoses a
    submit.
 3. Check before you act on or report a session's claim: `gh pr view <n> --json headRefOid,mergeable,state`, its
    checks, and `git worktree list`. Say "ready for review" only when the pull request does not conflict and has no
-   open finding at its head.
+   open finding at its head. A merge is done only with its `finish`, `live` and `signal` lines in the goal's `##
+   Reports`, or a `none: <reason>` where one applies; `check-goal.py <slug>` refuses a ticked step without them.
 4. Route the owner's rulings. Send each one to every L2 it touches, in the same turn, quoted verbatim with the option
    the owner picked. Record it in your own progress file's Log. Answers from people that reach you through the L0 go to
    the L2 that needs them.
