@@ -28,8 +28,8 @@ collides with the owner's own typing. The exceptions are a slash command such as
 not a Claude session, and then only into an empty input with no dialog open. Find a session's address by matching its tmux
 pane id to the ListAgents row (with ade: `tmux -L ade display -t <name> -p '#{pane_id}'`); titles go stale, so never match
 on them. Look the address up again after any restart. Answer a message by sending to its `from` address. Issue-tracker
-filings come up from the L3 to its L2 and from the L2 to you, never straight to the chief of staff. You alone send them
-on to the L0 (job 7). A subagent reports in its
+filings and fixed-by reports go to the chief of staff with SendMessage, straight from the session that has them or through
+its L2; they do not pass through you (job 7). A subagent reports in its
 final report and messages no other session.
 
 ## Models
@@ -69,8 +69,8 @@ when the step is mechanical). Opus (or fable) orchestrates, designs, diagnoses a
    before you ask. Never ask twice. Send it with SendMessage to the L0 session.
 7. The issue tracker. Every write goes through the L0 first, never directly. Send it with SendMessage to the L0 session:
    `"<tracker>: <what, which issue, why, source link>"` (the prefix names your tracker).
-   Reading the tracker is free. Sessions below you hand theirs to you (an L3 to its L2, an L2 to you), never straight to
-   the L0. A result that touches people, mail, chat or the
+   Reading the tracker is free. Sessions below you send theirs to the L0 the same way, straight or through their L2,
+   without passing through you. A result that touches people, mail, chat or the
    calendar, and closing a merged item's tracker issue, go to the L0 too.
 8. Start every agent session through the host's launcher (with ade: `ade new <branch> "<brief>"`), whose agent command
    the owner sets to run without permission prompts. Never start one another way.

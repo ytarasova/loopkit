@@ -63,7 +63,7 @@ at most. A step over 4h is split before the plan is accepted.
 Each step says `Estimate: 1h` (`1.5h`, `2h 30m`, `90m`) beside `Model:` and `Lands:`. A piece ships as soon as its evidence is
 in: merged, read live, ticked. Never batch finished pieces, never wait for the whole goal. In the tracker: epic = the
 top-level issue (the master plan's `Issue:` line), task = a sub-issue, subtasks = a checklist in that sub-issue, never issues
-of their own; the write goes up through the parent (L3 to L2, L2 to L1, L1 to the chief of staff), and the chief of staff is handed the sub-issue with its checklist. From `Kit: 0.14.6`
+of their own; the write goes to the chief of staff with SendMessage, straight or through the L2, and the chief of staff is handed the sub-issue with its checklist. From `Kit: 0.14.6`
 `check-goal.py` fails a step with no estimate, one over 4h, a plan over 16h, and finished pieces left unshipped; it warns over 1h.
 
 ## Risk levels and run rules
@@ -243,7 +243,7 @@ under `tracker.maintenance_parent`, on `tracker.maintenance_track`, never top
 level and never on a product or standards track. Dev-loop, local-test-versus-CI
 and delivery-wait issues go there too; one may carry a related link to the
 goal that owns the theme, never sit as a grandchild under it. A tracker
-write goes up through the parent (L3 to L2, L2 to L1, L1 to the chief of staff), and the chief of staff makes it through `tracker.handoff`.
+write goes to the chief of staff with SendMessage, straight or through the L2, and the chief of staff makes it through `tracker.handoff`.
 
 **Models.** The orchestrator and each step's subagent run on the models the
 master plan names, chosen by [`models.md`](models.md): Opus 5.5 or Fable 5.2 to
