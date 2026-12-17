@@ -1,26 +1,142 @@
 # Changelog
 
-## Unreleased
+<!-- scriv-insert-here -->
 
-Evidence by risk level, and a boxed mutation run: R0 CI and one review line (15 min), R1 the test first, every mutant
-on the changed lines in 10 minutes and one sonnet review (45 min), R2 an opus plan check, the full mutant set by the
-standard tool in 20 minutes, live proof and a signal (2 h). One ask per PR; a PR opens only when its evidence and review are
-done on its head, so open to merge is under 10 minutes; a run the mutation box cuts says so.
+## 0.14.68
+
+| `release.py <pr>` drops the "head must contain origin/main" refusal. It requires GitHub to call the PR `MERGEABLE` (`UNKNOWN` is asked again a few times, bounded) and its checks green on the unchanged head, then squashes pinned to that head. Main's CI on the combined tree, in the release workflow, is the batch check; a red main means reverting the PR at fault. | `scripts/release.py` |
+| The release workflow installs `uv` (`astral-sh/setup-uv`, pinned by sha) for the version step. Its `publish` job, with `statuses: write` for that job only, posts a `release/checks` commit status on the version commit linking the run (the called `ci.yml`'s check runs attach to the squash commit); a failed post fails the job. | `.github/workflows/release.yml` |
+| `changelog.d/*.md` counts as not-code, like `CHANGELOG.md`, so a docs-only PR with a fragment can still claim R0. | `.claude/loopkit.json` |
+| `CHANGELOG.md` gets a `<!-- scriv-end-here -->` line above `## Earlier` (scriv refuses the file without it); `collect` runs with `--no-add --no-edit`; the pinned scriv runs under `uvx --exclude-newer`, so its dependencies cannot move. The workflow's version step runs `release.py --post-merge version --no-push` with no write token (`persist-credentials: false`); a separate step with the token runs `--post-merge push --sha S`. README: "A red main after a version commit" | `CHANGELOG.md`, `scripts/release.py`, `.github/workflows/release.yml`, `README.md` |
+| The Releasing section says all of this; the tests run the real `scriv` for fragments, a mix with `## Unreleased`, two PRs squashed back to back, a head behind main, a conflicting PR and the diff self-check. | `README.md`, `tests/test_release.py` |
+
+### Upgrading from 0.14.67
+
+Write your change note as `changelog.d/<branch>.md` (`uvx scriv==1.8.2 create`, or by hand) instead of under `## Unreleased`. The `release` workflow runs `uvx`; the runner gets it from `setup-uv`. Keep the `<!-- scriv-insert-here -->` line under the title of `CHANGELOG.md`.
+## 0.14.67
+
+A copy of the kit vendored at any depth (for example under a vendor/ folder) runs its copy test.
 
 | Change | Where |
 | --- | --- |
-| The R0/R1/R2 lines become a level table (what, evidence, target); one ask per PR; the open-to-merge rule; the Mutation paragraph keeps covering tests only and `N of M killed, K not run (time box)` with a `Survivor:` line per mutant that lived and a `Not run: <mutant>` line per mutant cut. | `skills/write-goal/SKILL.md` |
-| The L2 dispatches at the lowest level the change allows, holds each PR to the open-to-merge rule and its level's target, and carries the ready-to-merge median and p90 in its sweep line. | `skills/orchestrate/SKILL.md` |
-| The mutation check accepts `K not run (time box)` (mutants that lived = M - N - K), asks a `Not run:` line per cut mutant, refuses a run the box cut whole, and warns on an R1 above `r1_lines` changed lines. Every form accepted before still is. | `skills/write-goal/scripts/check-pr.py` |
-| A `mutation` setting, `"required"` (default, today's behaviour) or `"none"` for a repo that is not mission critical: `check-pr.py` asks for no mutation result at any level and prints one note; validated. This repo sets `"none"` and cuts its `risk_r2` to `hooks/*`, `bin/heavy`, `scripts/release.py`, `.github/workflows/release.yml` and `.github/privacy/*` (what can harm the owner's machine, data or credentials). | `skills/write-goal/scripts/config.py`, `skills/write-goal/scripts/check-pr.py`, `.claude/loopkit.json`, `skills/adopt/SKILL.md` |
-| An `evidence` setting, `{"r1_lines": 200}`, validated: a positive whole number. | `skills/write-goal/scripts/config.py`, `skills/adopt/SKILL.md` |
-| Tests for the cut run, the refused whole cut, the warning and the setting. | `skills/write-goal/scripts/test_goal_kit.py` |
+| The copy test copies the kit's own folder and imports from its `scripts`, so it no longer assumes the folder is named `write-goal` and sits one level under the copied folder. | `skills/write-goal/scripts/test_goal_kit.py` |
 
-### Upgrading from 0.14.55
+### Upgrading from 0.14.66
 
-Update the plugin and reload (`/reload-plugins`, or a new session). Nothing to change in a repo: the defaults apply, with two changes for a repo on the default `"mutation": "required"`: a mutation line that says `K not run (time box)` now needs its `Not run:` lines (it passed without them before), and an R1 diff above `evidence.r1_lines` changed lines (default 200) gets a warning. A
-repo that wants another limit adds `evidence` to `.claude/loopkit.json`. A PR whose mutation run was cut by the box writes
-`N of M killed, K not run (time box)` and a `Not run:` line per cut mutant.
+Nothing to change. A repo with its own copy of the kit copies test_goal_kit.py again.
+## 0.14.66
+
+The guards refuse a command too long to read instead of reading it slowly.
+
+| Change | Where |
+| --- | --- |
+| `hooks/heavy_guard.py`: a Bash command over 64 KB (UTF-8 bytes; the longest in a day of sessions was 26 KB), or with more than 100 `<<` (heredocs and here-strings), is refused unread with "command too long for the guard to read: split it", at L0 to L3 in the shell guard and the heavy guard and at L2 and L3 in the page gate; both checks run first, in constant time. With no level the heavy guard judges only the first 64 KB and lets the rest through (also when the cut leaves a heredoc open, or the text holds more than 100 `<<`). Reading a command is quadratic in its shell keywords and its here-strings: a 276 KB command of repeated `while` took 4.7 s in the shell guard, and `bash<<<b ` repeated 1,800 times (16 KB) took 14 s, past a hook's timeout, which lets the command run. A command whose `<<` count times its size is over 256 KB (4 here-strings at 64 KB, 100 at 2.6 KB) is refused too, and nested `find -exec` is read in linear time (30 of them took over a minute). Worst plain input at the cap (`{ xargs `): measured 2.8-3.4 s CPU in shell_guard; a test checks that CPU at 64 KB is under 4.5 times the CPU at 32 KB, so a machine's speed cancels out. | `hooks/heavy_guard.py`, `hooks/shell_guard.py`, `hooks/page_gate.py`, `tests/test_shell_guard.py`, `tests/test_heavy_guard.py`, `tests/test_page_gate.py` |
+
+### Upgrading from 0.14.65
+
+Nothing to change. A command over 64 KB must be split.
+
+## 0.14.65
+
+heavy's own stderr lines can no longer kill it when the reader is gone (a closed pipe left the slot held by a dead process).
+## 0.14.64
+
+Each merge reports its risk level, its target time and the actual time, so evidence is balanced against delivery speed.
+
+| Change | Where |
+| --- | --- |
+| `progress.py <slug> dispatch <plan>.<step>` stamps the Log with `dispatched Plan <plan> step <step>` when a step starts (per step, never per goal). | `skills/write-goal/scripts/progress.py` |
+| `report finish <n> --step <plan>.<step> "<text>"` ends the finish line with `level R<n>, target <t>m, actual <a>m`: the level from the step's `Risk:` line (check-goal's parser, now shared as `step_risk`), targets R0 15m, R1 45m, R2 120m as the named constant `TARGETS`, the actual from the step's latest dispatch stamp to the merge stamp. No stamp reads `actual unknown (no dispatch stamp)`, never a guess; past the target the line adds `over target`. | `skills/write-goal/scripts/progress.py`, `skills/write-goal/scripts/check-goal.py` |
+| The progress template and the write-goal skill describe the two. | `skills/write-goal/templates/progress.md`, `skills/write-goal/SKILL.md` |
+| A test for each level, within target, over target and no dispatch stamp. | `skills/write-goal/scripts/test_goal_kit.py` |
+
+### Upgrading from 0.14.63
+
+Nothing to change. Dispatch each step with `progress.py <slug> dispatch <plan>.<step>` and finish it with `--step`; a finish without `--step` reads as before.
+
+## 0.14.63
+
+- The shell guard refuses, at L2 and L3 (main thread and subagents), the shell paths to a goal's master plan (`*-master.md`): `rm` of a master or of a folder that holds one (`rm -rf docs/plans`; one level deep, plus the plans folders), `chmod`, `chown` and `truncate` on a master, `mv` of one (or onto an existing one), and `cp`, `install`, `rsync` and `ln` that OVERWRITE one (an existing master as destination or link, or a folder that is a plans folder or already holds that name; a new master, copying from one and linking to one are allowed); `git checkout [rev] -- path`, `git checkout <existing path>` and `git restore path` where the path is a master or a folder holding one (one level deep, plus the plans folders `docs/plans` and `docs/superpowers/plans`; a restore that excludes the masters is allowed, and the reason names it: `git checkout <rev> -- <paths> ':!*-master.md'`; only `:!`, `:^`, `:(exclude)` and `:(top,exclude)` are read, with or without a folder prefix, and an exclude counts only for the masters it matches). What the guard does not read fails closed: any other pathspec magic in a checkout or restore, and, on a command that names a `*-master.md` or a plans folder (or runs in one), a `$`, a backtick, a glob character, an option other than plain short ones without `t` (`-t`, `--target-directory=`, `--no-clobber`; `--` is fine), or a folder that does not exist (a `cd "$X"` before it); for `cp`, `install`, `rsync` and `ln` only the options and the destination are read, not the sources. And `git switch`, `git checkout <branch>` and `git checkout -b|-B` when the repo is on a `state/*` branch (a goal's state worktree; the branch is read with one `git symbolic-ref`, 2 s limit, fail open). At L0, L1 and with no level they pass.
+
+## 0.14.62
+
+- `hooks/dispatch_guard.py`: the session-model tail read (since 0.14.38) read a non-regular file such as /dev/zero or a FIFO without limit; it now opens regular files only and reads at most 4 MB from the end.
+
+## 0.14.61
+
+A copy of the kit in another repo no longer fails its tests on that repo's bot authors.
+
+| Change | Where |
+| --- | --- |
+| The "names the kit's user" scan runs only in the plugin's own repo (where a plugin manifest sits above `scripts/`); in a copy it prints one `skipped:` line, because it would read the host repo's authors, not the kit's. | `skills/write-goal/scripts/test_goal_kit.py` |
+
+### Upgrading from 0.14.60
+
+Nothing to change. A repo with its own copy of the kit copies test_goal_kit.py again.
+
+## 0.14.60
+
+The page gate now fails closed: at L2 and L3 a gated report (`progress.py <slug> report finish|merged|live|signal`) is refused when `check-page.py` crashes, exits other than 0 or 1, exits 1 with nothing on stdout (a traceback), or times out, and when the gate itself errors.
+
+| Change | Where |
+| --- | --- |
+| A check-page.py timeout, an exit other than 0 or 1, and exit 1 with an empty stdout (a crash) are refused with the deny JSON naming the exit code (and the last stderr line) or the timeout, and "Fix check-page.py or the page, then report again". The gate's own internal error is refused at L2 and L3 when the command text holds both `progress.py` and `report` (any other command, L0, L1, no level, and an unreadable level stay open). "No page yet" prints `page_gate: no page yet for <slug>; allowing` on stderr. Still open: no slug, no check-page.py (a repo without the kit), and exit 1 with "has no HTML at" (no page yet). | `hooks/page_gate.py`, `README.md`, `tests/test_page_gate.py`, `tests/fixtures/stub-check-page.py` |
+
+### Upgrading from 0.14.59
+
+Nothing to change. A broken check-page.py now blocks `report finish|merged|live|signal` until it is fixed instead of letting the report through.
+
+## 0.14.59
+
+Releases run in CI: merging a PR is the last human step, and releases stop queueing behind one person's terminal.
+
+| Change | Where |
+| --- | --- |
+| A `release` workflow runs on every push to `main`, one run at a time. When `main`'s CHANGELOG has `## Unreleased` it writes the version commit (`release.py --post-merge version`, with the same diff self-check), calls `ci.yml` on it, then tags `v0.14.N`, fast-forwards `release/0.14` and creates the GitHub release `--latest` (`--post-merge publish`). Its own commit never starts another release. Two close merges can release as one version: the notes list every PR found in the squash commits since the last tag. | `.github/workflows/release.yml`, `scripts/release.py` |
+| `ci.yml` can be called (`workflow_call`, optional `ref`); its triggers are unchanged; every job has a `timeout-minutes` (the release jobs 15, the checks 30). | `.github/workflows/ci.yml` |
+| `release.py <pr>` now stops after the squash; `--full` keeps the old whole run. Every `gh` call names its repo (`$GITHUB_REPOSITORY`, else origin's URL), every git and `gh` call has a timeout, and the version commit's code is shared by both paths. | `scripts/release.py`, `tests/test_release.py` |
+| The Releasing section describes the workflow and what branch protection must allow. | `README.md` |
+
+### Upgrading from 0.14.58
+
+Allow `github-actions` to push to `main` in any branch-protection ruleset, or the workflow's version commit is refused. Run `release.py <pr>` for the PR side only; add `--full` for the old behaviour, which races the workflow: either side's version commit may win, the loser refuses, and the end state is correct.
+
+## 0.14.58
+
+- `hooks/dispatch_guard.py`: in an L2 or L3 session of any model, a dispatch on opus or fable must have a `description`
+  whose first word (case-insensitive, leading punctuation stripped) is review, design, diagnose (or diagnosis),
+  research, audit or verify; else it is refused with `start the description with review/design/diagnose/research/audit/verify, or use
+  model: "sonnet" for a build (e.g. "Review: owner read of <goal>", "Verify: UX walk of <flow>")`; the owner-reader and
+  UX-walk text in write-goal says to dispatch with those descriptions. On opus or fable means: an explicit `model` of
+  opus or fable (a model that is not a string counts as none), no model and a type whose agent file pins opus or fable,
+  no model and no pin with `CLAUDE_CODE_SUBAGENT_MODEL` naming opus or fable, `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1` with
+  that variable naming opus or fable (any non-fork call), or a fork in an opus or fable session. A fork that meets the
+  rule is now allowed (0.14.38 refused every fork); `Fork` and `explore` match like `fork` and `Explore`. The no-model
+  rule is unchanged and judged first. Sonnet and haiku dispatches pass with any description. The write-goal,
+  orchestrate and supervise skills say the same in plain words.
+
+## 0.14.57
+
+R0 is text and docs only: `check-pr.py` refuses an R0 claim when a changed file is not matched by the repo's `not_code` patterns and not under `plans_dir`.
+
+| Change | Where |
+| --- | --- |
+| An R0 body whose diff changes a file not matched by `not_code` (default: Markdown) and not under `plans_dir` fails with `R0 is text and docs only (files matched by not_code): <file> is not; claim R1 or R2`. When the changed files cannot be read, R0 behaves as before. | `skills/write-goal/scripts/check-pr.py` |
+| README and the write-goal skill say so. | `README.md`, `skills/write-goal/SKILL.md` |
+
+### Upgrading from 0.14.56
+
+A PR that claims R0 for a code or config change now claims R1 or R2. A repo whose R0 changes include config files may add their patterns to `not_code`.
+
+## 0.14.56
+
+`bin/heavy` can cap one check's run time, and logs every job. With no `cap=` set and no `HEAVY_MAX_HOLD`, nothing changes except the log line.
+
+| Change | Where |
+| --- | --- |
+| Time caps, none by default: `cap=<seconds>` on a `[repo <path>]` header of `<HEAVY_LOCK>.checks` (the repo's default) or at the end of a command line (that command's), found by the current folder and a word-prefix match; `HEAVY_MAX_HOLD=<seconds>` overrides for one run, `0` means none. Past the cap, the check's own process group gets TERM, then KILL after `HEAVY_KILL_GRACE` (10 s); heavy frees the slot, exits 124 and prints `heavy: <who> stopped after <elapsed>s (cap <cap>s from <env\|line\|section>): <command>; slot freed`. | `bin/heavy`, `README.md`, `tests/test_heavy.py` |
+| One log line per job in `<HEAVY_LOCK>.log`: who, start (UTC ISO), elapsed s, exit code, 1-minute load, `cap-kill` or empty, command, tab-separated. `heavy status` ends with `last cap hit: ...` after a cap kill. The log is never rotated, is created with mode 600, and a failed write prints nothing. A cap kill frees the slot only after the whole group is gone (KILL after the grace, even when the leader left on TERM); the timer signals only while its heavy is alive (same pid and start time), so a SIGKILLed heavy leaves its check uncapped and nothing can hit a stranger's process: never kill heavy with -9. | `bin/heavy`, `README.md`, `tests/test_heavy.py` |
+| The heavy guard ignores a trailing `cap=<n>` on a header or a list line, so a capped line still matches its command. | `hooks/heavy_guard.py`, `tests/test_heavy_guard.py` |
 
 ## 0.14.55
 
@@ -34,6 +150,7 @@ write-goal's SKILL.md is under 500 lines: the evidence, tracking and landing det
 ### Upgrading from 0.14.54
 
 Nothing to change. A repo with its own copy of the kit copies SKILL.md and the new `references/` folder.
+
 ## 0.14.54
 
 The Bash guards (heavy guard, shell guard, page gate) share one command reader in `hooks/heavy_guard.py`; it now sees commands that were hidden from it, and an unreadable one is refused at L2 and L3.
@@ -236,7 +353,7 @@ The owner's ask: the level guards work in the sessions already running, not only
 
 Run `claude plugin marketplace update loopkit && claude plugin update loopkit@loopkit`, then `/reload-plugins`. Nothing to
 configure. After the reload, running L2 and L3 sessions get all five guards: code-edit, page gate, Linear, dispatch and shell.
-
+>
 ## 0.14.40
 
 The kit's own scan speed tests measure CPU time, not wall time, so they no longer fail on a busy machine.
@@ -1130,6 +1247,7 @@ repo may ship, create `.claude/loopkit/lessons.md` (move any repo-specific
 lessons into it), and refill `.claude/loopkit/goal.md` from the new template.
 A running goal needs nothing.
 
+<!-- scriv-end-here -->
 ## Earlier
 
 Upgrading from 0.9: every deliverable (a PR, a body file, a goal's

@@ -56,6 +56,7 @@ and Python 3.10 or newer (macOS's own `/usr/bin/python3` is 3.9 and fails). Repo
    (UI), curl request and response (service) or the command's run (CLI);
    success and failure signals for the rollout; simplify, self-review and
    the constitution cross-checked. `check-pr.py <PR>` checks it, and CI runs it on every PR.
+   It refuses an R0 claim on a change to any file outside the repo's `not_code` patterns (R0 is text and docs only; files under `plans_dir` count as text too).
 
 Lessons from the owner's corrections across runs are built in: asks tracked
 from the intent to the final message, choices about people and their data
@@ -92,7 +93,7 @@ sessions and worktrees. It is one bash file; the kit does not install it.
 
 ```
 heavy <who> <command...>   # run the command in a free slot, waiting first come, first served
-heavy status               # each slot and its holder, then the queue in order
+heavy status               # each slot and its holder, then the queue in order, then the last cap kill
 ```
 
 `<who>` is one word, no whitespace or control characters (name it after the worktree). The command's exit code is
@@ -102,6 +103,7 @@ its own process group with heavy's stdin (`echo hi | heavy w cat` works; a termi
 has ended, so no child outlives its slot. Once the command runs, the owner line's pid is the command's, so a SIGKILL to
 heavy alone leaves the slot held until the command ends. The owner file is the claim on a slot: bash creates it with
 noclobber, because `mkdir` from uutils coreutils (Ubuntu 26.04) can succeed on a folder that already exists.
+Heavy's own stderr lines (waiting, stale takeover, cap stop) are best effort: a closed pipe (`heavy w cmd 2>&1 | head -1`) never kills heavy or leaves its slot held.
 
 - `HEAVY_LOCK`: the base path, default `~/.local/state/ark-heavy.lock`. Slot 1 is the folder `<base>`, slot n is
   `<base>.n`, each with an `owner` file: line 1 is `<who> <pid> <start UTC> <command>`; once the check runs, line 2 is
@@ -140,11 +142,32 @@ The scoped checks list the heavy guard (see Hooks, below) reads, the file
 matched word by word. Blank lines and `#` lines are skipped; a line outside any section, or under a bad header, is ignored.
 
 ```
-[repo ~/Projects/example]
+[repo ~/Projects/example] cap=1200
 # a prefix matches a command that starts with those words
 npm run lint
-make pre-queue
+make pre-queue  cap=3600
 ```
+
+**Time caps.** There is no cap unless one is set, so a machine with no `cap=` anywhere behaves as before. A trailing
+`cap=<seconds>` on a `[repo <path>]` header is that repo's default; on a command line it overrides the header's for
+that command (`cap=0` there means none). `bin/heavy` finds the section the way the guard does, by path: the current
+folder is `<path>`, under `<path>/`, or under `<path>.worktrees/` (realpaths, `~` expanded). It then matches its command
+word by word against the section's lines, the longest match winning; a line ending in ` $` allows only options (words
+starting with `-`) after its words. The cap is the matching line's, else the section's, else none. `HEAVY_MAX_HOLD=<seconds>`
+overrides both for one run, and `HEAVY_MAX_HOLD=0` means none. The cap counts from when the check starts, not from the
+queue. Past it, heavy sends TERM to the check's own process group, KILL after `HEAVY_KILL_GRACE` seconds (default 10), frees the slot,
+exits 124 and prints `heavy: <who> stopped after <elapsed>s (cap <cap>s from <env|line|section>): <command>; slot freed`.
+`heavy status` ends with `last cap hit: <who> <start> stopped after <elapsed>s: <command>` when the log holds a cap kill.
+A SIGKILLed heavy leaves its check uncapped (the timer signals only while its own heavy is alive, so it can never hit a stranger's process): never kill heavy with -9.
+Limits of the bash matcher: plain words only (no quoting), no basename or wrapper reading (`env`, `nice`, `bash -c`), and
+macOS path case is compared as written. The guard ignores `cap=<n>` at the end of a header or a line.
+
+**The log.** Every job that got a slot appends one line to `<HEAVY_LOCK>.log` when it ends (a waiter stopped in the queue
+writes none): tab-separated `who`, start (UTC ISO, when the check started), elapsed seconds of the check, exit code (124 for a
+cap kill), the 1-minute load at the start (`/proc/loadavg`, or `sysctl vm.loadavg` on macOS; empty when neither answers),
+`cap-kill` or empty, and the command (tabs and newlines turned into spaces). It is one short `printf >>`, and an append
+under `PIPE_BUF` (4096 bytes on Linux, 512 on macOS) is atomic, so concurrent heavies do not interleave
+mid-line. The file is created private (mode 600), since it stores commands as given; a failed write prints nothing. There is no log rotation: the file only grows; trim it when you like.
 
 ## Hooks
 
@@ -325,6 +348,16 @@ In an L2 or L3 session (main thread or subagent; not L0, L1 or no level) whose o
 that names no model is refused with `name the model: model: "sonnet" for a build, "opus" for review, design or diagnosis`.
 The prompt is never read.
 
+In an L2 or L3 session of any model, a dispatch that runs on opus or fable must say what it is for: its
+`tool_input.description` starts with `review`, `design`, `diagnose` (or `diagnosis`), `research`, `audit` or `verify` (the first word,
+case-insensitive, leading punctuation stripped; `Reviewer notes` does not count). Otherwise it is refused with `start the
+description with review/design/diagnose/research/audit/verify, or use model: "sonnet" for a build (e.g. "Review: owner
+read of <goal>", "Verify: UX walk of <flow>")`. The kit's owner-read dispatch uses the first, a UX walk the second;
+`read` is not one of the six. A dispatch is on opus
+or fable when its explicit `model` is opus or fable (alias or full id), when it names no model and its type's agent file
+pins opus or fable, or when it is a fork in an opus or fable session. A sonnet or haiku dispatch passes with any
+description. A dispatch that names no model, in an opus or fable session, is judged by the first rule (above) first.
+
 - **Session model:** the last real assistant `message.model` (not `<synthetic>`) in the tail of `transcript_path`, 200 KB,
   doubled up to 4 MB while it holds none. For a subagent's call (the input carries `agent_id`), its own transcript,
   `<transcript_path without .jsonl>/subagents/agent-<agent_id>.jsonl`, when that file exists (else the parent's), so a
@@ -339,9 +372,9 @@ The prompt is never read.
   variable naming sonnet or haiku, any non-fork call counts as named. The hook sees the variables in its own environment.
 - **Allowed by design:** `Explore`, `Plan`, `claude-code-guide`, `web-fetch` and `statusline-setup` (read-only helpers;
   Plan and Explore may run on opus).
-- **Forks:** a fork (`subagent_type: "fork"`) runs on the session's model whatever it names, and the guard does not read
-  prompts, so every fork in an opus or fable L2 or L3 session is refused: `a fork runs on this session's opus model:
-  dispatch a named agent instead (model: "sonnet" for a build, "opus" for review)`.
+- **Forks:** a fork (`subagent_type: "fork"`) runs on the session's model whatever it names, so in an opus or fable
+  L2 or L3 session it is on opus: it is allowed with a description that starts with one of the six words, and refused
+  with the description message otherwise. In a sonnet or haiku session it is allowed.
 
 Any error allows the call (one line on stderr). It writes nothing, not even a `.pyc`. Not done: a subagent's own session
 model (its `transcript_path` is the parent's). Tests: `python3 -m unittest tests/test_dispatch_guard.py`.
@@ -359,7 +392,9 @@ runs in the repo top of the command's folder, in its own process group, with one
 timeout kills the group, node children included); it is found in `skills/write-goal/scripts`, `.claude/skills/write-goal/scripts`,
 else the plugin's. A check-page.py of another repo, run for a command in this one, is not looked for: the folder's own top is
 used, and when the command's folder is in a repo with no check-page.py the gate fails open. It fails open (one line on stderr)
-with no slug, no check-page.py, no page yet, a timeout, an exit other than 0 or 1, or any error. Also read, as the shell guard reads them: `uv run --with x ...` (a `uv run` option's value is skipped), a heredoc fed to
+with no slug, no check-page.py, or no page yet. An error of the gate itself refuses the command at L2 and L3 when its text holds both `progress.py` and `report` (any other command stays allowed). It also refuses, with a reason naming the exit code or the
+timeout, when check-page.py times out, exits other than 0 or 1, or exits 1 with nothing on stdout (a crash): fix check-page.py or
+the page, then report again. Also read, as the shell guard reads them: `uv run --with x ...` (a `uv run` option's value is skipped), a heredoc fed to
 `bash`, `eval`, `xargs`, `dash -c`, `sudo`, `find -exec` and the other wrappers listed under the heavy guard. Not read: a command whose inside is
 unreadable (`eval "$X"`, `cat f | bash`; the gate does not refuse these, the shell guard does at L2 and L3), and a variable
 in the kind or the script path. The level is read only when the command holds a gated report. A `cd` the reader cannot resolve (`cd "$(git rev-parse --show-toplevel)"`, `cd $W`) uses
@@ -501,25 +536,71 @@ Check a branch locally with `python3 .github/privacy/check.py origin/main HEAD`.
 
 ## Releasing
 
-The version is picked at merge time, so PRs never renumber by hand. A PR writes its notes under `## Unreleased` in
-`CHANGELOG.md` (with `### Upgrading from <prev>` if it needs one) and marks each new gate constant
-`NAME = (0, 14, 99)  # set at merge`; the PR keeps both as they are. The merger runs
-`python3 scripts/release.py <pr-number>`: it waits for the PR's checks on its unchanged head and squash-merges pinned
-to that head (the PR is never pushed to). Then, on `main`, it takes the next `v0.14.<n>` tag, writes the number into
-`plugin.json`, `config.py`, the CHANGELOG heading and the marked constants (the marker becomes `# since 0.14.N`) and
+The version is picked at merge time, so PRs never renumber by hand. A PR adds one changelog fragment, a file under
+`changelog.d/` with any unique name (`<branch>.md`; `uvx scriv==1.8.2 create` makes one, or write it by hand), and
+never edits `CHANGELOG.md`, so ready PRs squash back to back with no conflict. The fragment is the change note as it
+should read in the CHANGELOG: an intro line, a `| Change | Where |` table, and `### Upgrading from <prev>` if it
+needs one (`<prev>` becomes the previous version). The PR also marks each new gate constant
+`NAME = (0, 14, 99)  # set at merge`; the PR keeps both as they are. (A PR that still writes a `## Unreleased` section
+in `CHANGELOG.md` is released too, and with both, everything lands in the same section.) The merger runs
+`python3 scripts/release.py <pr-number>`: it requires GitHub to call the PR `MERGEABLE` (no conflict with `main`; a head
+behind `main` is fine) and its checks green on its unchanged head, `check-pr` among them, then squash-merges pinned to
+that head (the PR is never pushed to), and stops. Main's CI on the combined tree, in the release workflow, is the batch
+check: a red `main` means reverting the PR at fault. The rest is the `release` workflow
+(`.github/workflows/release.yml`), which runs on every push to `main`, one run at a time (`concurrency: release`, no
+cancelling of a run in progress). It releases only when `main` has a fragment or a `## Unreleased` section; a docs-only
+merge without one releases nothing, and its own version commit (no fragment, no `## Unreleased` left) never starts
+another release. The workflow runs `release.py --post-merge version --no-push` (which collects the fragments into
+`## 0.14.N` with the pinned `scriv`, run by `uvx --exclude-newer <date>` so its dependencies cannot move either, config in
+`changelog.d/scriv.ini`, and deletes them; this step holds no write token), then `release.py --post-merge push --sha S`
+(a separate step that holds the token and runs nothing but git), calls `ci.yml` on the version
+commit (a push made with `GITHUB_TOKEN`
+starts no workflow, so the checks are called), then `release.py --post-merge publish`: the tag, `release/0.14`, and
+the GitHub release `--latest`. The version commit carries a `release/checks` status linking the run (the `publish` job
+posts it, with `statuses: write`, and fails if the call fails); the squash carries the check runs themselves. GitHub keeps one pending run per group and a newer pending run replaces the older, so
+back-to-back merges release as one version: a release covers every fragment on `main` when its run
+starts, and its notes list every PR in it, found from the `(#n)` in the squash commits since the last tag. Branch
+protection must let `github-actions` push to `main` (it is the actor that does). After a red `checks` job use
+"Re-run failed jobs": "Re-run all jobs" runs the version step again, which sees the version commit at the tip and
+releases nothing. If a version commit has no tag (the workflow refuses with the leftover-heading message, `a ## 0.14.N
+already in the CHANGELOG`; see "A red main after a version commit" below), judge its checks, and when they are good run
+`python3 scripts/release.py --post-merge publish --sha <the version commit>` to tag and publish it. While the untagged
+version commit is still `main`'s tip, the workflow prints "nothing to release" and does not refuse; the leftover-heading
+refusal appears only after another push lands. After a manual `--post-merge publish --sha`, re-run the refused run so the
+PR left with a fragment (or under `## Unreleased`) is released. `--full` makes
+`release.py <pr>` do what follows in the same run instead (scratch repos, the tests, a stuck workflow); it races the
+workflow: either side's version commit may win, the loser refuses, and the end state is correct. On `main`, it takes the next
+`v0.14.<n>` tag, writes the number into
+`plugin.json`, `config.py`, the new CHANGELOG section (the fragments collected, their files deleted) and the marked
+constants (the marker becomes `# since 0.14.N`) and
 pushes one commit `release: loopkit 0.14.N` straight to `main` (plain; if `main` moved it redoes it once on the new
-`main`, then refuses). Before that push it checks its own diff is only those substitutions. It waits for `main`'s
+`main`, then refuses). Before that push it checks its own diff is only those changes. It waits for `main`'s
 checks on that commit; red or none means no tag. Then it fast-forwards `release/0.14` to it and creates the GitHub
-release on it. The PR head must already contain `origin/main` (else, and if `main` moves while the PR's checks run,
-it refuses: merge `origin/main`, rerun the suite, restate the Assurance, rerun). It also refuses on a dirty tree, a
-missing `## Unreleased`, a `## 0.14.N` already in the CHANGELOG, a failing or missing check, a draft, fork, closed or
-non-`main` PR. Run it again on a merged PR to resume: from the version commit if `main`'s CHANGELOG still has
+release on it. It refuses a PR GitHub calls `CONFLICTING` ("conflicts with main: merge origin/main into it"; `UNKNOWN`
+is asked again a few times), and also a dirty tree, a PR with no fragment and no `## Unreleased`, a `## 0.14.N`
+already in the CHANGELOG, a failing or missing check, a draft, fork, closed or
+non-`main` PR. Run it again on a merged PR to resume: from the version commit if `main` still has a fragment or
 `## Unreleased`, or from the checks if the version commit exists without its tag. It numbers from the tags on `origin`,
 works on a detached checkout (a local branch of the same name is never touched) and leaves you on the branch you
 started on. `--dry-run` does the checks and the version commit locally (on the PR head, no push) and prints every
-push, merge and `gh` write instead of running it; `--repo <path>` runs it elsewhere. This flow pushes directly to
-`main`: a future branch-protection ruleset must allow it (a bypass for the release actor), or the script must switch
-to a version PR. Tests: `python3 -m unittest tests/test_release.py`.
+push, merge and `gh` write instead of running it; `--repo <path>` runs it elsewhere. Every `gh` call names its repo
+(`$GITHUB_REPOSITORY`, else origin's URL) and every git and `gh` call has a timeout. This flow pushes directly to
+`main`: a ruleset must allow the release actor (a bypass), or the script must switch to a version PR. The tests run the
+real `scriv` through `uvx` (so running them locally needs `uv` on PATH, and a network or a warm cache; CI installs it with `setup-uv`): `python3 -m unittest tests/test_release.py`.
+
+**A red main after a version commit.** When `checks` is red on `release: loopkit 0.14.N`, no tag is made and `## 0.14.N`
+sits untagged on `main` (later pushes then refuse with the leftover-heading message). Do not tag it. Recover with a
+revert PR, and the next release reuses N, because N is the highest tag plus one:
+
+1. Open a PR that runs `git revert <the version commit>` (and also `git revert <the squash commit>` of the PR at
+   fault, if the red is its fault). Reverting the version commit removes `## 0.14.N` from `CHANGELOG.md`, restores the
+   deleted `changelog.d/*.md` fragments and puts the `# set at merge` markers back: the notes are a fragment again
+   (for an old-style PR, a `## Unreleased` section).
+2. Merge it like any PR. Its push to `main` has fragments again, so the workflow writes a new `release: loopkit 0.14.N`
+   (the same N: no tag ever took it) and releases it.
+
+If the red was a flaky check rather than a bad change, judge it and tag the untagged commit with
+`python3 scripts/release.py --post-merge publish --sha <the version commit>` instead.
 
 The intent skill credits Matt Pocock's `grilling` and Switch Dimension's
 `molten-validate`, both MIT.

@@ -108,7 +108,8 @@ end up with. Use the skills already installed rather than writing new ones:
   design, not from whatever renders;
 - walking it: [`agents/walker.md`](../agents/walker.md), a browser and nothing
   else, so no data is fixed by hand: each flow reports `works unpatched` or
-  `blocked at <step>`;
+  `blocked at <step>`; dispatch a walk with an explicit model and
+  `description: "Verify: UX walk of <flow>"`;
 - reading it: `chrome-devtools-mcp:a11y-debugging` for contrast, sizes and
   names;
 - judging it: the repo's UX reviewer agent when it has one, otherwise a fresh

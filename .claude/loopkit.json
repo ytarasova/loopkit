@@ -1,7 +1,7 @@
 {
   "push_state": false,
   "mutation": "none",
-  "not_code": ["^README\\.md$", "^CHANGELOG\\.md$"],
+  "not_code": ["^README\\.md$", "^CHANGELOG\\.md$", "^changelog\\.d/[^/]+\\.md$"],
   "risk_r2": [
     "hooks/*",
     "bin/heavy",

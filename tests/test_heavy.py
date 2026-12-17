@@ -3,6 +3,7 @@
 HEAVY_BIN names the script under test (default: bin/heavy of this repo), so a mutated copy can be run against the suite.
 Run: python3 tests/test_heavy.py"""
 import os
+import re
 import shutil
 import signal
 import stat
@@ -29,7 +30,8 @@ class HeavyTest(unittest.TestCase):
         self.addCleanup(self.stop_all)
 
     def stop_all(self):
-        # TERM first: heavy passes it to its check's process group, so no sleep outlives the test.
+        # TERM first: heavy passes it to its check's process group, so no sleep outlives the test. Every process runs in its own
+        # session, so a KILL to its group at the end (even when the test failed or timed out) leaves no waiter behind.
         for p in self.procs:
             if p.poll() is None:
                 p.send_signal(signal.SIGTERM)
@@ -37,11 +39,41 @@ class HeavyTest(unittest.TestCase):
             try:
                 p.wait(timeout=CEILING)
             except subprocess.TimeoutExpired:
-                p.kill()
-                p.wait()
+                pass
+            try:
+                os.killpg(p.pid, signal.SIGKILL)
+            except OSError:
+                pass
+            p.wait()
             for f in (p.stdin, p.stdout, p.stderr):
                 if f:
                     f.close()
+        self.kill_in_dir()
+
+    def in_dir(self):  # live processes (not zombies) whose command line names this test's temp dir
+        out = subprocess.run(["ps", "-axo", "pid=,stat=,args="], capture_output=True, text=True, timeout=CEILING).stdout
+        return [int(ln.split(None, 2)[0]) for ln in out.splitlines() if str(self.dir) in ln and ln.split(None, 2)[1][:1] != "Z"
+                and int(ln.split(None, 2)[0]) != os.getpid()]
+
+    def kill_in_dir(self):
+        for pid in self.in_dir():
+            try:
+                os.kill(pid, signal.SIGKILL)
+            except OSError:
+                pass
+
+    def sh(self, argv, timeout=CEILING, input=None, **kw):  # subprocess.run in its own session; a timeout or error kills the group
+        p = subprocess.Popen(argv, stdin=subprocess.PIPE if input is not None else subprocess.DEVNULL, stdout=subprocess.PIPE,
+                             stderr=subprocess.PIPE, text=True, start_new_session=True, **kw)
+        try:
+            out, err = p.communicate(input, timeout=timeout)
+        finally:
+            try:
+                os.killpg(p.pid, signal.SIGKILL)
+            except OSError:
+                pass
+            p.wait()
+        return subprocess.CompletedProcess(argv, p.returncode, out, err)
 
     def env(self, **extra):
         e = {k: v for k, v in os.environ.items() if not k.startswith("HEAVY_")}
@@ -52,13 +84,13 @@ class HeavyTest(unittest.TestCase):
     def start(self, *args, script=None, env=None, session=False, stdin=subprocess.DEVNULL, **extra):
         p = subprocess.Popen(
             ["bash", script or HEAVY, *args], env=self.env(**extra) if env is None else env,
-            stdin=stdin, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=session,
+            stdin=stdin, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True,  # session: kept for callers
         )
         self.procs.append(p)
         return p
 
-    def run_heavy(self, *args, timeout=CEILING, **env):
-        return subprocess.run(["bash", HEAVY, *args], env=self.env(**env), capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL)
+    def run_heavy(self, *args, timeout=CEILING, cwd=None, **env):
+        return self.sh(["bash", HEAVY, *args], env=self.env(**env), timeout=timeout, cwd=cwd)
 
     def until(self, ok, secs=CEILING):  # a ceiling for a loaded machine, never a budget: the loop ends the moment ok() holds
         end = time.time() + secs
@@ -228,7 +260,7 @@ class HeavyTest(unittest.TestCase):
         self.assertEqual(self.queue(), [])
 
     def test_stdin_reaches_the_command(self):
-        r = subprocess.run(["bash", HEAVY, "w", "cat"], env=self.env(), input="hello\n", capture_output=True, text=True, timeout=120)
+        r = self.sh(["bash", HEAVY, "w", "cat"], env=self.env(), input="hello\n", timeout=120)
         self.assertEqual((r.returncode, r.stdout), (0, "hello\n"))
 
     def test_no_slots_file_prints_nothing_on_stderr(self):
@@ -574,6 +606,381 @@ class HeavyTest(unittest.TestCase):
         self.assertEqual(older.wait(timeout=120), 0)
         self.assertEqual(newer.wait(timeout=120), 0)
         self.assertLessEqual(a.stat().st_mtime_ns, b.stat().st_mtime_ns)
+
+    # --- HEAVY_MAX_HOLD: a hard cap on one check's run time ---
+
+    def check_pid(self, n=1):
+        return int(self.held(n).read_text().split("\n")[0].split()[1])
+
+    STOPPED = r"^heavy: {who} stopped after (\d+)s \(cap {cap}s from {src}\): {cmd}; slot freed$"
+
+    def stopped(self, stderr, who, cap, src, cmd):
+        m = re.search(self.STOPPED.format(who=who, cap=cap, src=src, cmd=re.escape(cmd)), stderr, re.M)
+        self.assertIsNotNone(m, stderr)
+        return int(m.group(1))
+
+    def checks(self, text):
+        Path(self.lock + ".checks").write_text(text)
+
+    def logs(self):
+        p = Path(self.lock + ".log")
+        return p.read_text().split("\n")[:-1] if p.exists() else []
+
+    def repo(self, name="app"):
+        d = self.dir / name
+        d.mkdir(exist_ok=True)
+        return os.path.realpath(d)
+
+    def timer_sleeps(self, secs):
+        out = subprocess.run(["ps", "-axo", "stat=,args="], capture_output=True, text=True, timeout=CEILING).stdout
+        return [ln for ln in out.splitlines() if ln.split(None, 1)[0][:1] != "Z" and ln.split(None, 1)[1:] == [f"sleep {secs}"]]
+
+    def procs_with(self, args):  # live processes whose command line is exactly `args`; any found are killed at cleanup
+        out = subprocess.run(["ps", "-axo", "pid=,stat=,args="], capture_output=True, text=True, timeout=CEILING).stdout
+        found = []
+        for ln in out.splitlines():
+            pid, stat, rest = (ln.split(None, 2) + ["", ""])[:3]
+            if rest == args and stat[:1] != "Z":
+                found.append(int(pid))
+        return found
+
+    def kill_leftovers(self, args):
+        for pid in self.procs_with(args):
+            os.kill(pid, signal.SIGKILL)
+
+    def test_a_child_that_ignores_term_is_killed_even_when_the_group_leader_left_on_term(self):
+        self.addCleanup(self.kill_leftovers, "sleep 4321")
+        r = self.run_heavy("lead", "bash", "-c", '(trap "" TERM; exec sleep 4321 >/dev/null 2>&1) & wait', HEAVY_MAX_HOLD="1", HEAVY_KILL_GRACE="1")
+        self.assertEqual(r.returncode, 124)
+        self.assertEqual(self.procs_with("sleep 4321"), [])  # no process of the check's group outlives the freed slot
+
+    def test_a_sigkilled_heavy_leaves_its_check_uncapped_and_its_timer_signals_nothing(self):  # the documented limit: never kill heavy with -9
+        self.addCleanup(self.kill_leftovers, "sleep 4322")
+        h = self.start("gone", "sh", "-c", "exec sleep 4322 >/dev/null 2>&1", HEAVY_SLOTS="1", HEAVY_MAX_HOLD="2", HEAVY_KILL_GRACE="1")
+        self.until(lambda: self.settled(h))
+        pid = self.check_pid()
+        h.send_signal(signal.SIGKILL)
+        h.wait(timeout=CEILING)
+        time.sleep(4)  # past the cap and the grace
+        self.assertEqual(self.procs_with("sleep 4322"), [pid])  # nothing signalled the check, so it runs on
+        self.assertFalse([s for s in self.dir.iterdir() if ".cap." in s.name])  # and no marker was written
+        os.kill(pid, signal.SIGKILL)  # ended by its own pid
+
+    def test_a_dead_heavy_its_parent_has_not_reaped_still_ends_its_timer(self):  # a zombie passes kill -0 and shows its old start time
+        self.addCleanup(self.kill_leftovers, "sleep 4329")
+        h = self.start("zombie", "sh", "-c", "exec sleep 4329 >/dev/null 2>&1", HEAVY_SLOTS="1", HEAVY_MAX_HOLD="2", HEAVY_KILL_GRACE="1")
+        self.until(lambda: self.settled(h))
+        pid = self.check_pid()
+        h.send_signal(signal.SIGKILL)  # and never h.wait(): this python parent does not reap it
+        time.sleep(4)  # past the cap and the grace
+        self.assertEqual(self.procs_with("sleep 4329"), [pid])  # the timer's parent is no longer heavy: nothing was signalled
+        self.assertFalse([s for s in self.dir.iterdir() if ".cap." in s.name])
+        os.kill(pid, signal.SIGKILL)
+
+    def test_no_start_time_from_ps_counts_as_gone_so_the_timer_signals_nothing(self):
+        stub = self.dir / "bin"
+        stub.mkdir()
+        (stub / "ps").write_text('#!/bin/sh\ncase "$*" in *lstart*) exit 0 ;; esac\nexec "$(PATH=/usr/bin:/bin command -v ps)" "$@"\n')
+        (stub / "ps").chmod(0o755)
+        self.addCleanup(self.kill_leftovers, "sleep 4330")
+        h = self.start("nops", "sleep", "4330", HEAVY_SLOTS="1", HEAVY_MAX_HOLD="2", HEAVY_KILL_GRACE="1", PATH=f"{stub}:{os.environ['PATH']}")
+        self.until(lambda: self.owned())
+        pid = self.until_pid("sleep 4330")
+        time.sleep(4)
+        self.assertEqual(self.procs_with("sleep 4330"), [pid])  # lstart answered nothing: heavy counts as gone, the check is left alone
+        os.kill(pid, signal.SIGKILL)
+
+    def until_pid(self, args):
+        self.until(lambda: len(self.procs_with(args)) == 1)
+        return self.procs_with(args)[0]
+
+    def test_a_heavy_whose_start_time_differs_is_never_signalled_for(self):  # the pid-reuse case: the timer's recorded start time is faked
+        h = self.start("reuse", "sleep", "4328", HEAVY_SLOTS="1", HEAVY_MAX_HOLD="2", HEAVY_KILL_GRACE="1", HEAVY_TEST_HS="Mon Jan  1 00:00:00 2001")
+        self.addCleanup(self.kill_leftovers, "sleep 4328")
+        self.until(lambda: self.settled(h))
+        pid = self.check_pid()
+        time.sleep(4)  # past the cap and the grace
+        self.assertEqual(self.procs_with("sleep 4328"), [pid])  # the timer saw another start time and left the check alone
+        os.kill(pid, signal.SIGKILL)
+        self.assertEqual(h.wait(timeout=CEILING), 137)  # the check's own death, not a cap exit
+        self.assertNotIn("stopped after", h.stderr.read())
+
+    def test_a_cap_kill_is_logged_only_with_exit_124(self):
+        self.addCleanup(self.kill_leftovers, "sleep 4324")
+        # the leader leaves on TERM, a child ignores it: heavy waits out the grace with the group still alive
+        h = self.start("sig", "bash", "-c", '(trap "" TERM; exec sleep 4324 >/dev/null 2>&1) & wait', HEAVY_SLOTS="1", HEAVY_MAX_HOLD="1", HEAVY_KILL_GRACE="8")
+        self.until(lambda: self.settled(h))
+        self.until(lambda: [s for s in self.dir.iterdir() if ".cap." in s.name])  # the cap has fired: heavy is in its grace wait
+        time.sleep(0.5)
+        h.send_signal(signal.SIGHUP)  # heavy ends with 129 before it can report the cap
+        h.wait(timeout=CEILING)
+        lines = self.logs()
+        self.assertEqual(len(lines), 1)
+        f = lines[0].split("\t")
+        self.assertEqual((f[3] == "124"), (f[5] == "cap-kill"), lines[0])
+
+    def test_a_stale_cap_marker_with_the_same_pid_does_not_make_a_passing_run_exit_124(self):
+        wrapper = f'touch "{self.lock}.cap.$$"; exec bash "{HEAVY}" quick true'  # heavy's pid is this shell's: its marker is stale
+        r = self.sh(["bash", "-c", wrapper], env=self.env(HEAVY_MAX_HOLD="300"))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertNotIn("cap-kill", self.logs()[0])
+
+    def test_a_cap_hit_prints_one_stderr_line_and_a_failed_log_write_prints_nothing(self):
+        r = self.run_heavy("one", "sleep", "30", HEAVY_MAX_HOLD="1", HEAVY_KILL_GRACE="1")
+        self.assertEqual(r.returncode, 124)
+        self.assertEqual(len(r.stderr.strip().splitlines()), 1, r.stderr)
+        other = str(self.dir / "other")
+        Path(other + ".log").mkdir()  # the log path cannot be appended to
+        r = self.run_heavy("nolog", "bash", "-c", "exit 3", HEAVY_LOCK=other)
+        self.assertEqual((r.returncode, r.stderr), (3, ""))
+
+    def test_stopping_a_test_leaves_no_process_that_names_its_temp_dir(self):
+        self.start("hold", "sleep", "4323", HEAVY_SLOTS="1")
+        self.until(lambda: self.owned())
+        self.start("wait", "touch", str(self.dir / "never"), HEAVY_SLOTS="1")  # a waiter whose command line names the temp dir
+        self.until(lambda: len(self.queue()) == 1)
+        self.assertTrue(self.in_dir())
+        self.stop_all()
+        self.assertEqual(self.in_dir(), [])
+
+    def test_the_log_is_created_private(self):
+        self.assertEqual(self.run_heavy("priv", "true").returncode, 0)
+        self.assertEqual(stat.S_IMODE(os.stat(self.lock + ".log").st_mode), 0o600)
+
+    def test_cap_stops_a_sleeping_check_frees_the_slot_and_the_waiter_runs(self):
+        mark = self.dir / "waiter"
+        t0 = time.time()
+        h = self.start("holder", "sleep", "30", HEAVY_SLOTS="1", HEAVY_MAX_HOLD="2", HEAVY_KILL_GRACE="1")
+        self.until(lambda: self.settled(h))
+        pid = self.check_pid()
+        w = self.start("waiter", "touch", str(mark), HEAVY_SLOTS="1")
+        self.assertEqual(h.wait(timeout=CEILING), 124)
+        self.assertLess(time.time() - t0, 20)  # not the 30 s the check would have slept
+        self.stopped(h.stderr.read(), "holder", 2, "env", "sleep 30")
+        self.assertEqual(w.wait(timeout=CEILING), 0)  # the slot was freed: the queued waiter ran
+        self.assertTrue(mark.exists())
+        self.assertFalse(Path(self.lock).exists())
+        self.until(lambda: not self.alive(pid))  # the check's process is gone
+
+    def test_cap_kills_a_check_that_ignores_term_after_the_grace(self):
+        fixture = self.dir / "stubborn.sh"
+        fixture.write_text(f'trap \'touch "{self.dir}/termed"\' TERM\nwhile :; do sleep 1; done\n')
+        h = self.start("stubborn", "bash", str(fixture), HEAVY_SLOTS="1", HEAVY_MAX_HOLD="2", HEAVY_KILL_GRACE="1")
+        self.until(lambda: self.settled(h))
+        pid = self.check_pid()
+        self.assertEqual(h.wait(timeout=CEILING), 124)  # the check never leaves on TERM, so only the KILL ended it
+        self.assertTrue((self.dir / "termed").exists())  # TERM came first
+        self.until(lambda: not self.alive(pid))
+        self.assertFalse(Path(self.lock).exists())
+
+    def test_check_that_ends_before_the_cap_passes_its_exit_code_and_logs_nothing(self):
+        r = self.run_heavy("quick", "bash", "-c", "exit 7", HEAVY_MAX_HOLD="300")
+        self.assertEqual(r.returncode, 7)
+        self.assertNotIn("stopped after", r.stderr)
+        self.assertFalse([s for s in self.dir.iterdir() if ".cap." in s.name])  # no marker left behind
+        self.assertNotIn("cap-kill", self.logs()[0])
+
+    def test_no_cap_unless_one_is_set(self):
+        r = self.run_heavy("plain", "sleep", "3", HEAVY_KILL_GRACE="1")  # no env, no checks list
+        self.assertEqual(r.returncode, 0)
+        self.assertEqual(r.stderr, "")
+
+    def test_env_zero_disables_a_list_cap(self):
+        app = self.repo()
+        self.checks(f"[repo {app}] cap=1\n")
+        r = self.run_heavy("z", "sleep", "3", cwd=app, HEAVY_MAX_HOLD="0", HEAVY_KILL_GRACE="1")
+        self.assertEqual(r.returncode, 0)
+
+    def test_section_cap_applies(self):
+        app = self.repo()
+        self.checks(f"[repo {app}] cap=2\nmake lint\n")
+        r = self.run_heavy("s", "sleep", "30", cwd=app, HEAVY_KILL_GRACE="1")
+        self.assertEqual(r.returncode, 124)
+        self.stopped(r.stderr, "s", 2, "section", "sleep 30")
+
+    def test_line_cap_beats_the_section_cap_and_the_longest_line_wins(self):
+        app = self.repo()
+        self.checks(f"[repo {app}] cap=1000\nsleep  cap=900\nsleep 30  cap=2\n# comment\n")
+        r = self.run_heavy("l", "sleep", "30", cwd=app, HEAVY_KILL_GRACE="1")
+        self.assertEqual(r.returncode, 124)
+        self.stopped(r.stderr, "l", 2, "line", "sleep 30")
+
+    def test_dollar_line_allows_only_options_after_it(self):
+        app = self.repo()
+        fixture = self.dir / "nap.sh"
+        fixture.write_text("sleep 3\n")  # ignores its arguments
+        self.checks(f"[repo {app}]\nbash {fixture} $ cap=1\n")
+        self.assertEqual(self.run_heavy("d", "bash", str(fixture), "arg", cwd=app, HEAVY_KILL_GRACE="1").returncode, 0)  # an argument: not this line
+        r = self.run_heavy("d", "bash", str(fixture), "-x", cwd=app, HEAVY_KILL_GRACE="1")  # an option: matches, capped
+        self.assertEqual(r.returncode, 124)
+
+    def test_env_beats_line_and_section_caps(self):
+        app = self.repo()
+        self.checks(f"[repo {app}] cap=1000\nsleep 30 cap=900\n")
+        r = self.run_heavy("e", "sleep", "30", cwd=app, HEAVY_MAX_HOLD="2", HEAVY_KILL_GRACE="1")
+        self.assertEqual(r.returncode, 124)
+        self.stopped(r.stderr, "e", 2, "env", "sleep 30")
+
+    def test_cwd_outside_every_section_gets_no_cap(self):
+        self.checks(f"[repo {self.repo('other')}] cap=1\n")
+        r = self.run_heavy("o", "sleep", "3", cwd=self.repo("app"), HEAVY_KILL_GRACE="1")
+        self.assertEqual(r.returncode, 0)
+
+    def test_worktree_and_subfolder_match_their_section(self):
+        app = self.repo()
+        wt = Path(app + ".worktrees") / "feat" / "sub"
+        wt.mkdir(parents=True)
+        self.checks(f"[repo {app}] cap=2\n")
+        for cwd in (wt, Path(app)):
+            r = self.run_heavy("w", "sleep", "30", cwd=cwd, HEAVY_KILL_GRACE="1")
+            self.assertEqual(r.returncode, 124, cwd)
+            self.stopped(r.stderr, "w", 2, "section", "sleep 30")
+
+    def test_status_shows_the_last_cap_hit(self):
+        self.assertFalse([ln for ln in self.status() if "last cap hit" in ln])  # none before a hit
+        r = self.run_heavy("capped", "sleep", "30", HEAVY_SLOTS="1", HEAVY_MAX_HOLD="1", HEAVY_KILL_GRACE="1")
+        self.assertEqual(r.returncode, 124)
+        last = [ln for ln in self.status(HEAVY_SLOTS="1") if ln.startswith("last cap hit: ")]
+        self.assertEqual(len(last), 1)
+        self.assertRegex(last[0], r"^last cap hit: capped \d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ stopped after [1-9]\d*s: sleep 30$")
+        self.assertEqual(self.status(HEAVY_SLOTS="1")[-1], last[0])  # after the slots and the queue
+
+    # --- the per-job log ---
+
+    LOGLINE = r"^(\S+)\t(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ)\t(\d+)\t(\d+)\t(\d+(?:\.\d+)?)?\t(cap-kill)?\t(.*)$"
+
+    def test_a_normal_job_writes_one_well_formed_log_line(self):
+        r = self.run_heavy("norm", "bash", "-c", "exit 7")
+        self.assertEqual(r.returncode, 7)
+        lines = self.logs()
+        self.assertEqual(len(lines), 1)
+        self.assertEqual(len(lines[0].split("\t")), 7)
+        m = re.match(self.LOGLINE, lines[0])
+        self.assertIsNotNone(m, lines[0])
+        self.assertEqual((m.group(1), m.group(4), m.group(6), m.group(7)), ("norm", "7", None, "bash -c exit 7"))
+        self.assertLess(int(m.group(3)), 60)
+
+    def test_a_cap_kill_writes_one_line_with_cap_kill_and_124(self):
+        r = self.run_heavy("kill", "sleep", "30", HEAVY_MAX_HOLD="1", HEAVY_KILL_GRACE="1")
+        self.assertEqual(r.returncode, 124)
+        lines = self.logs()
+        self.assertEqual(len(lines), 1)
+        m = re.match(self.LOGLINE, lines[0])
+        self.assertIsNotNone(m, lines[0])
+        self.assertEqual((m.group(4), m.group(6), m.group(7)), ("124", "cap-kill", "sleep 30"))
+
+    def test_a_command_with_a_tab_or_newline_stays_on_one_log_line(self):
+        self.assertEqual(self.run_heavy("tabs", "bash", "-c", "true\t#a\ntrue").returncode, 0)
+        lines = self.logs()
+        self.assertEqual(len(lines), 1)
+        self.assertEqual(len(lines[0].split("\t")), 7)
+        self.assertEqual(lines[0].split("\t")[6], "bash -c true #a true")
+
+    def test_a_waiter_stopped_in_the_queue_writes_no_log_line(self):
+        self.start("h", "sleep", "30", HEAVY_SLOTS="1")
+        self.until(lambda: self.owned())
+        w = self.start("w", "true", HEAVY_SLOTS="1")
+        self.until(lambda: len(self.queue()) == 1)
+        w.send_signal(signal.SIGTERM)
+        self.assertEqual(w.wait(timeout=CEILING), 143)
+        self.assertEqual(self.logs(), [])
+
+    def test_no_timer_process_is_left_after_a_normal_exit(self):
+        self.assertEqual(self.timer_sleeps(7654), [])
+        r = self.run_heavy("quick", "true", HEAVY_MAX_HOLD="7654")
+        self.assertEqual(r.returncode, 0)
+        self.until(lambda: self.timer_sleeps(7654) == [])
+
+    def test_signal_to_heavy_is_still_forwarded_with_a_cap_set(self):
+        h = self.start("sig", "sleep", "30", HEAVY_SLOTS="1", HEAVY_MAX_HOLD="7655")
+        self.until(lambda: self.settled(h))
+        pid = self.check_pid()
+        h.send_signal(signal.SIGTERM)
+        self.assertEqual(h.wait(timeout=CEILING), 143)
+        self.assertNotIn("HEAVY_MAX_HOLD", h.stderr.read())
+        self.until(lambda: not self.alive(pid) and self.timer_sleeps(7655) == [])
+
+    # --- a gone stderr reader (heavy w cmd 2>&1 | head -1) must not kill heavy: the read end is closed right after the start ---
+
+    def gone_reader(self, *args, **env):
+        w = self.start(*args, **env)
+        w.stderr.close()
+        return w
+
+    def test_a_waiter_whose_stderr_reader_is_gone_still_runs_its_check(self):
+        h = self.start("h", "sleep", "2", HEAVY_SLOTS="1")
+        self.until(lambda: self.owned())
+        mark = self.dir / "ran"
+        w = self.gone_reader("w", "touch", str(mark), HEAVY_SLOTS="1")
+        self.assertEqual(w.wait(timeout=CEILING), 0)
+        self.assertTrue(mark.exists())
+        self.assertEqual(h.wait(timeout=CEILING), 0)
+        self.assertFalse(self.held().exists())
+        self.assertEqual(self.queue(), [])
+        self.assertEqual(len([ln for ln in self.logs() if ln.startswith("w\t")]), 1)
+
+    def test_a_capped_check_whose_stderr_reader_is_gone_frees_its_slot(self):
+        w = self.gone_reader("w", "sleep", "30", HEAVY_SLOTS="1", HEAVY_MAX_HOLD="1", HEAVY_KILL_GRACE="1")
+        self.assertEqual(w.wait(timeout=CEILING), 124)
+        self.assertFalse(self.held().exists())
+        self.assertFalse(Path(self.lock).exists())
+        lines = self.logs()
+        self.assertEqual(len(lines), 1)
+        self.assertIn("\tcap-kill\t", lines[0])
+
+    def test_a_stale_takeover_whose_stderr_reader_is_gone_still_takes_the_slot(self):
+        Path(self.lock).mkdir()
+        self.held().write_text(f"old {DEAD} 2020-01-01T00:00:00Z make x\n")
+        w = self.gone_reader("w", "true", HEAVY_SLOTS="1")
+        self.assertEqual(w.wait(timeout=CEILING), 0)
+        self.assertFalse(Path(self.lock).exists())
+        self.assertEqual(self.queue(), [])
+        self.assertEqual(len(self.logs()), 1)
+
+    def test_the_real_head_1_pipe_form_over_a_stale_slot_exits_0_and_frees_the_slot(self):
+        # head leaves after the waiting line; the stale-takeover line that follows then meets a closed pipe
+        Path(self.lock).mkdir()
+        self.held().write_text(f"old {DEAD} 2020-01-01T00:00:00Z make x\n")
+        r = self.sh(["bash", "-c", f'bash "{HEAVY}" w true 2>&1 | head -1; echo "rc=${{PIPESTATUS[0]}}"'], env=self.env(HEAVY_SLOTS="1"))
+        self.assertEqual(r.stdout.splitlines()[-1], "rc=0")
+        self.assertIn("waiting, place 1", r.stdout)
+        self.assertFalse(Path(self.lock).exists())
+
+    def test_a_check_killed_by_a_signal_with_the_reader_gone_does_not_sigpipe_heavy(self):
+        # bash itself prints a job report ("Abort trap: 6") to stderr when the check dies of a signal; a closed pipe must not kill heavy
+        for _ in range(5):
+            w = self.gone_reader("w", "bash", "-c", "kill -ABRT $$", HEAVY_SLOTS="1")
+            self.assertEqual(w.wait(timeout=CEILING), 134)  # 128 + ABRT, not 141 (SIGPIPE)
+            self.assertFalse(self.held().exists())
+            self.assertFalse(Path(self.lock).exists())
+        self.assertEqual(len(self.logs()), 5)
+
+    PROBE = "yes | head -1 >/dev/null; echo ${PIPESTATUS[0]}"  # 141 = yes died of SIGPIPE; 1 = it inherited an ignore
+
+    def test_the_check_keeps_the_default_sigpipe(self):
+        # heavy ignores SIGPIPE for itself only: the check prints its own disposition, never head's output
+        r = self.run_heavy("w", "timeout", "10", "bash", "-c", self.PROBE, HEAVY_SLOTS="1", timeout=30)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stdout, "141\n")
+
+    def test_the_guard_catches_a_heavy_started_with_sigpipe_ignored(self):
+        wrapper = self.dir / "ignoring-heavy"
+        wrapper.write_text(f"trap '' PIPE\nexec bash \"{HEAVY}\" \"$@\"\n")
+        r = self.sh(["bash", str(wrapper), "w", "timeout", "10", "bash", "-c", self.PROBE], env=self.env(HEAVY_SLOTS="1"), timeout=30)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertNotEqual(r.stdout, "141\n")
+
+    def test_a_cap_line_with_the_reader_gone_does_not_leak_onto_stdout(self):
+        # bash 3.2: once SIGPIPE is ignored, a say whose reader is gone keeps its text and flushes it to stdout at exit
+        w = self.gone_reader("w", "sleep", "5", HEAVY_SLOTS="1", HEAVY_MAX_HOLD="1", HEAVY_KILL_GRACE="1")
+        self.assertEqual(w.wait(timeout=CEILING), 124)
+        self.assertNotIn("stopped after", w.stdout.read())
+
+    def test_a_cap_line_with_a_live_reader_still_reaches_stderr(self):
+        w = self.start("w", "sleep", "5", HEAVY_SLOTS="1", HEAVY_MAX_HOLD="1", HEAVY_KILL_GRACE="1")
+        self.assertEqual(w.wait(timeout=CEILING), 124)
+        self.assertIn("stopped after", w.stderr.read())
+        self.assertNotIn("stopped after", w.stdout.read())
 
     def test_reference_waiter_first_then_kit_waiter(self):
         self.cross(REFERENCE, HEAVY)

@@ -6,7 +6,8 @@ A PR body (not a step's evidence file) carries "Risk: R0|R1|R2 because <reason>"
 file matches a `risk_r2` glob, or a line of a changed hunk (git diff -W: context and changed lines, so the
 whole enclosing function; never the @@ header, and the +/-/space prefix is stripped so `^` anchors work) matches a
 `risk_r2_diff` regex; a change to `.claude/loopkit.json` (the repo's own settings) is R2, built in (skipped for R1 with no lists when the diff cannot be read); R0 also
-above 50 changed lines. R0 needs no mutation result and
+above 50 changed lines, or when a changed file is not matched by `not_code` (nor under plans_dir): R0 is text and docs
+only. R0 needs no mutation result and
 one Review line; R1 may write "mutation: not-applicable, <why>"; R2's Review names opus or fable. The diff is HEAD against
 --base (origin/main) for a body file, or the PR's head against its base, fetched; unreadable, it fails (R1 with no lists only skips the settings check).
 
@@ -614,7 +615,8 @@ def read_diff(pr: dict | None = None, base: str = "origin/main"):
 
 
 def risk_problems(level: str, diff, cfg: dict) -> list[str]:
-    """What R0 and R1 may not do: pass the repo's R2 paths or patterns, and (R0) change more than 50 lines.
+    """What R0 and R1 may not do: pass the repo's R2 paths or patterns, and (R0) change more than 50 lines
+    or a file not matched by `not_code` (files under plans_dir count as text).
     `diff` is read_diff's answer; an unreadable one fails."""
     if isinstance(diff, str):
         return [f"cannot read the diff to check {level}: {diff}"]
@@ -628,6 +630,11 @@ def risk_problems(level: str, diff, cfg: dict) -> list[str]:
             if (f, rx) not in seen and re.search(rx, text):
                 seen.add((f, rx))
                 out.append(f'{level} changes {f}, whose hunk holds "{text.strip()[:80]}" matching risk_r2_diff "{rx}": it is R2')
+    if level == "R0":  # text and docs only: the same not_code and plans_dir rule as stale()
+        plans = os.path.normpath(cfg["plans_dir"]) + "/"
+        code = [f for f in counts if not (f.startswith(plans) or any(re.search(r, f) for r in cfg["not_code"]))]
+        if code:
+            out.append(f"R0 is text and docs only (files matched by not_code): {code[0]} is not; claim R1 or R2" + (f" and {len(code) - 1} more" if len(code) > 1 else ""))
     if level == "R0" and sum(counts.values()) > 50:
         out.append(f"R0 changes {sum(counts.values())} lines (additions plus deletions); above 50 it is R1 at least")
     size = sum(n for f, n in counts.items() if f != "CHANGELOG.md" and not any(re.search(p, f) for p in cfg["not_code"]))

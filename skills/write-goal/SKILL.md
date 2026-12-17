@@ -83,7 +83,7 @@ Evidence by level. Take the lowest level the change allows; the L2 may raise it,
 
 | Level | What it is | Evidence | Target, dispatch to merge |
 | --- | --- | --- | --- |
-| **R0** | Text, docs, config; outside every `risk_r2` path and `risk_r2_diff` pattern; at most 50 changed lines; no logic. | CI green and one review line. No mutation. `check-pr.py` as it asks today. | 15 min |
+| **R0** | Text, docs, config; outside every `risk_r2` path and `risk_r2_diff` pattern; at most 50 changed lines; text and docs only (a changed file not matched by `not_code`, and not under `plans_dir`, is not: R1 or R2); no logic. | CI green and one review line. No mutation. `check-pr.py` as it asks today. | 15 min |
 | **R1** | Ordinary logic. | The test first. Mutation (unless the repo's `mutation` setting is `none`): every mutant on the changed lines, with the repo's standard mutation tool, within the 10-minute box, covering tests only; `mutation: not-applicable, <why>` where there is no logic. One sonnet review, 2 rounds at most (1 in a repo with `"mutation": "none"`). `check-pr.py` as it asks today: Assurance, Evidence by use case with its live proof, Signal. A diff of at most about 200 changed lines (`r1_lines`; a warning). | 45 min |
 | **R2** | A `risk_r2` path or pattern; guards, security, privacy, auth, shared-state writers and design. | A plan check of about 3 minutes on opus before code. An opus or fable review. Mutation (unless `mutation` is `none`): the full set of mutants for the diff, run with the repo's standard mutation tool, covering tests only, 20-minute box. Live proof and a signal. | 2 h |
 
@@ -94,9 +94,8 @@ A repo that is not mission critical sets `"mutation": "none"` in `.claude/loopki
 mutation result at any level and says it skipped it) and keeps `risk_r2` to the paths that can harm the owner's machine,
 data or credentials; everything else is at most R1 (tests plus one Sonnet review, one round). The default is `"required"`.
 
-Over its target a PR stops: split it or escalate. One ask per PR: a finding outside it is a new PR, never folded in. A PR
-opens, or leaves draft, only when its evidence, its review rounds and `check-pr.py` are done on its head; from open to
-merge only CI, the merge and the release step remain, under 10 minutes.
+Over its target a PR stops: split or escalate. One ask per PR: a finding outside it is a new PR. A PR opens, or leaves
+draft, only when its evidence, review rounds and `check-pr.py` are done on its head; open to merge is CI, the merge and the release step, under 10 minutes.
 
 The run rules:
 
@@ -166,7 +165,9 @@ first three, and a progress file with no tracking link:
   `report <blocker|decision|finish|live|signal> [<n>] "<text>"` adds one stamped
   line to the progress file's `## Reports` (`finish`, `live` and `signal` name the
   merge `<n>`; `live` and `signal` take `--none "<reason>"` for text); the same
-  report is also sent to the parent with SendMessage.
+  report is also sent to the parent with SendMessage. `dispatch <plan>.<step>` stamps the Log when a step is
+  dispatched; `report finish <n> --step <plan>.<step> "<text>"` then ends the line with `level R<n>, target <t>m,
+  actual <a>m` (R0 15m, R1 45m, R2 120m; `actual unknown (no dispatch stamp)` without the stamp, `over target` past it).
 - `scripts/page.py <slug>` writes the goal's page, static HTML with no script, to
   `<plans_dir>/<date>-<slug>-page.html` (`--out <file>` elsewhere): its Level,
   Parent, `As of` the Now stamp, Now, Waiting on, In flight, What is left, Steps
@@ -228,7 +229,10 @@ step on opus or fable unless its title (its words before the first colon or
 period) starts with design, review, diagnose or orchestrate and the whole step
 before its `Model:` names no second build verb ("Design and implement ...",
 "Review. Then fix the findings." fail). Tell the owner the orchestrator choice and its reason before the
-goal is handed over.
+goal is handed over. Every subagent dispatch names its model: builds use
+sonnet (haiku when mechanical). An opus dispatch's description starts with
+review, design, diagnose, research, audit or verify. A fork runs on the
+session's model, so never fork to build.
 
 **The sequence.** Every task runs these steps in this order. A step starts
 only when the one before it passed; a failure goes back to the step that
@@ -247,8 +251,8 @@ two steps, and never takes a subagent's word for a step it can rerun.
 | 4 | Simplify: what the change can lose, applied | implementer | assurance still green |
 | 5 | Evidence: each use case shown for its surface, written to the step's evidence file with steps 3 and 4 | implementer | `check-pr.py <file>` prints ok, except Review |
 | 6 | Review of the diff and the spec, started with steps 7 and 8 on one head: correctness; quality, security (input handling, authorization, data exposure, secrets, dependencies) and the constitution. On a risky path (`models.md`: auth, data, money, migrations, concurrency) correctness passes before quality starts | reviewers, contexts that did not write it, on at least the step's model | no open finding; one fix batch goes back to step 2 |
-| 7 | UX review, for a UI use case: walked as a first-time user from the entry point; started with step 6 | UX reviewer | passes; fixes join the batch |
-| 8 | Owner read: what would the owner object to here? (`owner-reader.md`); started with step 6 | owner's reader, a fresh context | no object; an ask is under Waiting on, holding only the work that depends on it |
+| 7 | UX review, for a UI use case: walked as a first-time user from the entry point; started with step 6; dispatched with an explicit model and `description: "Verify: UX walk of <flow>"` | UX reviewer | passes; fixes join the batch |
+| 8 | Owner read: what would the owner object to here? (`owner-reader.md`); started with step 6; dispatched with an explicit model and `description: "Review: owner read of <goal>"` | owner's reader, a fresh context | no object; an ask is under Waiting on, holding only the work that depends on it |
 | 9 | Review lines written into the evidence file, beside the Owner read's | reviewer | `check-pr.py <file>` prints ok |
 | 10 | Verify: rerun the assurance and `check-pr.py` on the file, read the diff, and compare the landing it uses with the plan's `Lands:` | orchestrator | its own run agrees with the file, and the landing is the plan's or a ruling's |
 | 11 | Land: as soon as its evidence is in (never batched, never held for the goal), a landing 1 step opens its PR to main when its sequence passes, its body the evidence file, and lands it as Granted names; a step of a set or a plan PR joins its unit's branch. Once the step's work is merged (its PR, or into its unit's branch), its worktree is removed with `ade rm` (`git worktree remove` without ade), never forced; kept are only the session's own worktree, the state branch's, and those of open PRs and live work. The owner, seeing finished sessions left open: "are you closing/removing all these completed sessions? I still see plenty of pending" | orchestrator | the PR is open (merged when Granted) and `check-pr.py <PR>` ok; a merged step's worktree is gone (`git worktree list`) |

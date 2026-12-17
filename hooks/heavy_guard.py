@@ -6,6 +6,7 @@ Reads the hook JSON on stdin. Refuses (exit 0 + a deny JSON on stdout) when
   (b) it is a full-history `gitleaks detect` / `gitleaks git` (no --log-opts, --staged, --pre-commit or --no-git).
 Anything else, and any internal error, is allowed (exit 0, no output). Never writes a file. It keys on nothing about the
 session: no LOOPKIT_LEVEL, LOOPKIT_SESSION or LOOPKIT_PARENT, no agent_id; every session and subagent is judged alike.
+The one exception: a command over MAX_BYTES is refused at a level (L0 to L3), and with no level only its first MAX_BYTES are judged.
 Text in quotes, in a comment or in a heredoc body is data; `$( )` and backticks outside single quotes are commands.
 """
 
@@ -16,6 +17,13 @@ import re
 import shlex
 import subprocess
 import sys
+
+try:
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    from level import level
+except Exception:  # no level reader: no level, as before
+    def level(cwd):
+        return None
 
 PUNCT = ";&|()<>\n"  # shlex splits these out of words; a token made only of them ends a command or is a redirection
 KEYWORDS = {"then", "do", "else", "elif", "if", "while", "until", "!", "{", "}"}
@@ -360,12 +368,14 @@ def nested(w, prev, fed):
         a = w[2:] if w[1:2] == ["--"] else w[1:]
         return ([], "") if len(a) < 2 or a[0] in ("", "-") or a[0].startswith("-") else texts([a[0]])
     if b == "find":  # -exec|-execdir|-ok|-okdir cmd... ; or +
-        out = []
-        for j, x in enumerate(w):
-            if x in ("-exec", "-execdir", "-ok", "-okdir"):
+        out, j = [], 1
+        while j < len(w):  # past each clause once (its own `-exec` is read when the clause is): not exponential in nested `-exec`
+            if w[j] in ("-exec", "-execdir", "-ok", "-okdir"):
                 end = next((k for k in range(j + 1, len(w)) if w[k] in (";", "+")), len(w))
                 if end > j + 1:
                     out.append(shlex.join(w[j + 1:end]))
+                j = end
+            j += 1
         return texts(out)
     if b == "parallel":  # parallel [opts] cmd... ::: args; with no cmd the args are the commands
         a = w[after_options(w, PARALLEL_VALUE):]
@@ -435,6 +445,29 @@ def stream(text, into_heavy=False):
         if w:
             yield w, prev if piped else None
             prev, piped = w, False
+
+
+MAX_BYTES = 64 * 1024  # a Bash command over this many UTF-8 bytes is not read whole (the longest in a day of sessions: 26 KB)
+TOO_LONG = "command too long for the guard to read: split it"
+
+
+MAX_HERE = 100  # `<<` (heredocs and here-strings; reading each is quadratic) past this is not read either, as for the arithmetic spans
+
+
+def too_long(cmd):
+    n = len(cmd.encode("utf-8", "replace"))
+    here = cmd.count("<<")
+    return here > MAX_HERE or n > MAX_BYTES or here * n > 4 * MAX_BYTES  # the last: 4 here-strings at 64 KB, 100 at 2.6 KB
+
+
+def cut_heredoc(text):
+    """Whether text, a prefix cut from a longer command, holds a `<<` the reader cannot judge: more than MAX_HERE of them,
+    or a heredoc whose terminator line is missing (its body would be read as commands)."""
+    if text.count("<<") > MAX_HERE:
+        return True
+    lines = text.replace("\\\n", " ").split("\n")
+    return any(not any(x.strip() == m.group(2) for x in lines[i + 1:]) for i, line in enumerate(lines)
+               for m in HEREDOC.finditer(line))
 
 
 MAX_DEPTH = 50  # nested reads (eval, -c shells, $( ), wrappers) past this are not read: the shell guard refuses them
@@ -539,6 +572,7 @@ def checks_list(path):
         line = line.strip()
         if not line or line.startswith("#"):
             continue
+        line = re.sub(r"\s+cap=\d+$", "", line)  # bin/heavy's time cap, not part of the command
         if line.startswith("["):
             m = re.fullmatch(r"\[repo\s+(\S.*?)\]", line)
             p = os.path.expanduser(m.group(1)) if m else ""
@@ -610,6 +644,12 @@ def info(w):
 
 def judge(cmd, cwd):
     """The refusal reason for cmd, or None."""
+    if too_long(cmd):
+        if level(cwd):  # L0 to L3: refused unread
+            return TOO_LONG
+        cmd = cmd.encode("utf-8", "replace")[:MAX_BYTES].decode("utf-8", "ignore")  # no level: only the first N bytes are judged
+        if too_long(cmd) or cut_heredoc(cmd):  # ... unless the cut leaves a heredoc open, or too many: a body must not become commands
+            return None
     default = "~/.local/state/ark-heavy.lock"
     lines = checks_list(os.path.expanduser(os.environ.get("HEAVY_LOCK") or default) + ".checks")
     done = set()  # a repeated command (same words, same folder) has the same verdict

@@ -168,7 +168,9 @@ def risk_pr_test() -> None:
 
         def chk(risk: str | None, text: str = base, cfg: dict | None = None, where: str = repo) -> str:
             if where == repo:
-                put(".claude/loopkit.json", json.dumps({"assurance": ["tests", "mutation"], **(cfg or {})}))
+                # not_code "" matches every path: the older R0 checks below are not about which files R0 may touch; None leaves config.py's default
+                conf = {"assurance": ["tests", "mutation"], "not_code": [""], **(cfg or {})}
+                put(".claude/loopkit.json", json.dumps({k: v for k, v in conf.items() if v is not None}))
             body = text if risk is None else f"{risk}\n\n{text}"
             with open(f"{where}/body.md", "w") as f:
                 f.write(body)
@@ -193,6 +195,23 @@ def risk_pr_test() -> None:
         assert "R0 changes 51 lines" in chk("Risk: R0 because a typo", quick)
         at(big_txt="".join(f"x{i}\n" for i in range(30)) + "".join(f"{i}\n" for i in range(30, 100)))
         assert "R0 changes 60 lines" in chk("Risk: R0 because a typo", quick)
+        # R0 is text and docs only: a changed file outside `not_code` (or the plans dir) is refused
+        r0 = "Risk: R0 because docs"
+        md = {"not_code": ["\\.md$"]}
+        dflt = {"not_code": None}  # config.py's own default, no list written
+        at(extra={"README.md": "docs\n"})
+        assert chk(r0, quick, md).strip() == "ok" and chk(r0, quick, dflt).strip() == "ok"
+        at(ops_sh=sh.replace("echo a", "echo A"))
+        out = chk(r0, quick, md)
+        assert "R0 is text and docs only (files matched by not_code): src/ops.sh is not; claim R1 or R2" in out, out
+        at(a_py=py.replace("x = 1", "x = 2"), extra={"ops.sh": sh.replace("echo a", "echo A")})
+        out = chk(r0, quick, md)
+        assert "src/a.py is not; claim R1 or R2 and 1 more" in out, out
+        at(extra={"x.json": "{}\n"})
+        assert "src/x.json is not" in chk(r0, quick, md) and "src/x.json is not" in chk(r0, quick, dflt)
+        assert chk(r0, quick, {"not_code": ["\\.md$", "\\.json$"]}).strip() == "ok"
+        assert chk(r0, quick, {"not_code": ["\\.md$"], "plans_dir": "src"}).strip() == "ok"  # under plans_dir
+        assert chk("Risk: R1 because x", base, md).strip() == "ok"  # only R0 is held to it
         assert chk("Risk: R1 because many numbers", quick.replace("Simplify: nothing to cut", "Simplify: x\n- Self-review, by a fresh opus context: x\n- Security review: x\n- Constitution: x")).strip() == "ok"
         # risk_r2 globs: R0 and R1 are refused naming the file and the glob; R2 passes
         at(ops_sh=sh.replace("echo a", "echo A"))
@@ -1089,6 +1108,50 @@ def risk_test() -> None:
         assert "no risk" not in check(master=kit(older, "")) and check(master=kit(older, "")) == check(master=kit(older, " Risk: R3."))
         done = texts["progress"].replace("- [ ] Plan 1 step 1: filled", "- [X] Plan 1 step 1: filled, landed: main (x.md)")
         assert "step 1 has no risk" not in check(master=kit(gated, ""), progress=done), "a ticked step is not checked"
+
+
+def level_actual_test() -> None:
+    """progress.py: `dispatch` stamps a step's Log, and `report finish --step` ends the line with its level, target and actual."""
+    prog = importlib.import_module("progress")
+    with tempfile.TemporaryDirectory() as tmp:
+        repo, texts, check, tick = goal_fixture(tmp)
+        m, risk = texts["master"], "Risk: R1 because filled."
+        assert risk in m, m
+        stamp = lambda ts: f"## Log\n\n- {ts} UTC: dispatched Plan 1 step 1\n"
+        note = lambda level, log, at: prog.level_note(m.replace(risk, f"Risk: {level} because x.", 1), log, "1.1", at)
+        assert note("R0", stamp("2026-01-01 10:00"), "2026-01-01 10:15") == "level R0, target 15m, actual 15m"  # at the target is within it
+        assert note("R0", stamp("2026-01-01 10:00"), "2026-01-01 10:16") == "level R0, target 15m, actual 16m, over target"
+        assert note("R1", stamp("2026-01-01 10:00"), "2026-01-01 10:44") == "level R1, target 45m, actual 44m"
+        assert note("R1", stamp("2026-01-01 10:00"), "2026-01-01 10:46") == "level R1, target 45m, actual 46m, over target"
+        assert note("R2", stamp("2026-01-01 10:00"), "2026-01-01 11:59") == "level R2, target 120m, actual 119m"
+        assert note("R2", stamp("2026-01-01 10:00"), "2026-01-01 12:01") == "level R2, target 120m, actual 121m, over target"
+        assert note("R1", "## Log\n\n- 2026-01-01 10:00 UTC: dispatched Plan 1 step 2\n", "2026-01-01 10:10") == \
+            "level R1, target 45m, actual unknown (no dispatch stamp)"  # another step's stamp is not this step's
+        assert note("R1", "- 2026-01-01 10:00 UTC: dispatched Plan 1 step 12\n", "2026-01-01 10:10").endswith("(no dispatch stamp)")  # 12 is not 1
+        assert note("R1", stamp("2026-01-01 10:00") + stamp("2026-01-01 10:30"), "2026-01-01 10:40").endswith("actual 10m")  # the latest dispatch
+        assert prog.level_note(m.replace(risk, "", 1), "", "1.1", "2026-01-01 10:00") == "level unknown (no risk line)"
+        # the CLI: dispatch then finish within target, and a finish with no dispatch stamp
+        check()
+        ran = lambda *a: run("progress.py", "t", "2026-01-01", *a, cwd=repo)
+        assert ran("dispatch", "1.1").returncode == 0 and ran("report", "finish", "5", "--step", "1.1", "merged").returncode == 0
+        text = open(f"{repo}/docs/plans/2026-01-01-t-progress.md").read()
+        assert re.search(r"UTC: dispatched Plan 1 step 1\n", text), text
+        assert re.search(r"UTC: finish merged: #5: merged; level R1, target 45m, actual 0m\n", text), text
+        assert ran("report", "finish", "6", "--step", "1.2", "x").returncode == 0  # step 2 has no risk line here
+        assert "finish merged: #6: x; level unknown" in open(f"{repo}/docs/plans/2026-01-01-t-progress.md").read()
+        pf = f"{repo}/docs/plans/2026-01-01-t-progress.md"
+        before = open(pf).read()
+        for args in (("--step", "1.1", "report", "finish", "5", "x"), ("report", "--step", "1.1", "finish", "5", "x"),
+                     ("report", "finish", "--step", "1.1", "5", "x")):  # the flag only after `report finish <n>`: the page gate reads that shape
+            got = ran(*args)
+            assert got.returncode == 2 and "usage:" in got.stderr and open(pf).read() == before, (args, got.returncode, got.stderr)
+        mp = f"{repo}/docs/plans/2026-01-01-t-master.md"
+        shutil.move(mp, f"{mp}.away")  # a missing master plan: one error line, no traceback, nothing written
+        got = ran("report", "finish", "7", "--step", "1.1", "x")
+        shutil.move(f"{mp}.away", mp)
+        assert got.returncode == 1 and "no master plan at" in got.stderr and "Traceback" not in got.stderr and open(pf).read() == before, got
+        for args in (("dispatch", "1"), ("report", "live", "5", "--step", "1.1", "x"), ("report", "finish", "5", "--step", "x", "y")):
+            assert ran(*args).returncode != 0, args
 
 
 def step_model_1a_test() -> None:
@@ -2306,7 +2369,7 @@ def mutation_box_test() -> None:
         assert mut("40 of 40 killed", risk=risk) == [] and pr.WARNINGS == [], (risk, pr.WARNINGS)
     # an R1 diff above about 200 lines is a warning, never a failure; 200 and R2 are not; the changelog and not_code files do not count
     cfg = __import__("importlib").import_module("config")
-    conf = {"risk_r2": [], "risk_r2_diff": [], "not_code": ["\\.md$"], "evidence": cfg.DEFAULTS["evidence"]}
+    conf = {"risk_r2": [], "risk_r2_diff": [], "not_code": ["\\.md$"], "plans_dir": "docs/plans", "evidence": cfg.DEFAULTS["evidence"]}
     for level, files, warns in (("R1", {"a.py": 200, "b.py": 1}, True), ("R1", {"a.py": 199, "b.py": 1}, False), ("R2", {"a.py": 900}, False),
                                 ("R1", {"a.py": 150, "CHANGELOG.md": 400, "docs/x.md": 90}, False), ("R1", {"a.py": 150, "test_a.py": 51}, True),
                                 ("R1", {"A.py": 201}, True), ("R1", {"CHANGELOG.md": 900}, False)):
@@ -2614,12 +2677,12 @@ def plugin_version_check(kit: str) -> None:
 
 
 def copy_without_plugin_test() -> None:
-    """A repo's copy of the kit (skills/ with no .claude-plugin beside it) runs the version check without crashing."""
+    """A repo's copy of the kit (its folder, any name, with no .claude-plugin three levels above scripts/) runs the version check without crashing."""
     with tempfile.TemporaryDirectory() as tmp:
-        shutil.copytree(os.path.dirname(os.path.dirname(HERE)), f"{tmp}/skills", ignore=shutil.ignore_patterns("__pycache__"))
+        shutil.copytree(os.path.dirname(HERE), f"{tmp}/skills/kit", ignore=shutil.ignore_patterns("__pycache__"))
         assert not os.path.exists(f"{tmp}/.claude-plugin")
         code = "import sys; sys.path.insert(0, sys.argv[1]); import config, test_goal_kit as k; k.plugin_version_check(config.KIT); print('ok')"
-        out = subprocess.run([sys.executable, "-c", code, f"{tmp}/skills/write-goal/scripts"], capture_output=True, text=True)
+        out = subprocess.run([sys.executable, "-c", code, f"{tmp}/skills/kit/scripts"], capture_output=True, text=True)
         assert out.stdout.strip() == "ok", out.stderr[-400:]
 
 
@@ -2682,7 +2745,7 @@ def quarantine_test() -> None:
 
 TESTS = (skill_split_test, assurance_carry_test,land_stack_test, risk_pr_test, pr_body_ci_shape_test, copy_without_plugin_test, cli_test, git_facts_test, git_fact_reset_test, ladder_goal_test,ladder_lands_test, ladder_landed_test, closed_test, runs_test, opus_build_test, issue_test, file_edit_test,
          goal_size_test, goal_warn_test, runner_plumbing_test, test_commands_setting_test, push_state_test, tracking_wording_test, closed_markdown_test, test_run_anchor_test, opus_whole_line_test, issue_github_test,
-         template_rules_test, clause_map_test, mutation_box_test, parse_and_warning_test, estimates_test, plan_total_test, shipping_test, gate_test, levels_test, new_goal_levels_test, reports_test, close_test, plan_eta_test, lands_1a_test, risk_test, step_model_1a_test, step_block_1a_test, page_test, page_check_test, person_words_test, quarantine_test)
+         template_rules_test, clause_map_test, mutation_box_test, parse_and_warning_test, estimates_test, plan_total_test, shipping_test, gate_test, levels_test, new_goal_levels_test, reports_test, close_test, plan_eta_test, lands_1a_test, risk_test, level_actual_test, step_model_1a_test, step_block_1a_test, page_test, page_check_test, person_words_test, quarantine_test)
 
 
 def quarantine_gate(names: list, root: str | None = None, today: datetime.date | None = None) -> dict:
@@ -3412,11 +3475,12 @@ def main() -> None:
     names = subprocess.run(["git", "config", "user.name"], capture_output=True, text=True, cwd=HERE).stdout
     names += subprocess.run(["git", "log", "--format=%an"], capture_output=True, text=True, cwd=HERE).stdout
     me = person_words(names)  # a spike's author `fixture` or a bot is no person
-    # Only the kit's own files: its skill folder, and in the plugin's own repo the plugin's skills/ tree.
-    # A host repo's other skills are not the kit's, so a copy never scans them.
-    scan = [os.path.dirname(HERE)]
+    # Only in the plugin's own repo, over its skills/ tree. A copy in a host repo would read the host's authors, not the kit's.
+    scan = []
     if IN_PLUGIN:
         scan = [os.path.dirname(os.path.dirname(HERE))]  # the plugin's skills/ tree, as before; its manifests name the repo owner
+    else:
+        print("skipped: the kit's-user scan reads this repo's authors, not the kit's (no plugin manifest)")
     for top in scan:
         for root, _, files in os.walk(top):
             for name in files:
