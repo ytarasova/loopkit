@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+A master plan names its level and parent. A goal finishes on its own kit's rules, so the check below holds goals whose master
+plan says the levels release's `Kit:` or later (the gate is `LEVELS` in `check-pr.py`, set at the release bump); an earlier
+goal prints exactly what it printed before.
+
+| Change | Where |
+| --- | --- |
+| The master plan's header carries `Level: L3. Parent: <session>.` on its own line. L1 reports to L0; L3 to its L2, or to the L1 in a repo with no L2; only L0 has no parent (`Parent: none (L0 reports to the owner)`). | `master.md`, SKILL.md |
+| `new-goal.py --level L0\|L1\|L2\|L3` (default L3) and `--parent <session>`: required unless L0, refused with L0. | `new-goal.py` |
+| `check-goal.py` fails a master plan with no level, an L1 to L3 with no parent (or `none`), a parent that is not one session name, and an L0 that names a parent. | `check-goal.py` |
+
 ## 0.14.6
 
 Pieces of at most 4 hours, shipped as they finish. A goal finishes on its own kit's rules, so every check below holds goals
