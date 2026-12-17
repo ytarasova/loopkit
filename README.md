@@ -176,7 +176,11 @@ macOS path case is compared as written. The guard ignores `cap=<n>` and `lock=<n
 **The log.** Every job that got a slot appends one line to `<HEAVY_LOCK>.log` when it ends (a waiter stopped in the queue
 writes none): tab-separated `who`, start (UTC ISO, when the check started), elapsed seconds of the check, exit code (124 for a
 cap kill), the 1-minute load at the start (`/proc/loadavg`, or `sysctl vm.loadavg` on macOS; empty when neither answers),
-`cap-kill` or empty, and the command (tabs and newlines turned into spaces). It is one short `printf >>`, and an append
+`cap-kill` or empty, the enqueue time (UTC ISO, when heavy started waiting for a slot), the wait in whole seconds (start
+minus enqueue; `0` when a slot was free at once), and the command (tabs and newlines turned into spaces). So the columns are
+`who start elapsed rc load cap-kill enqueue wait command`; a per-repo sum of waits is one `awk -F'\t' '{w[$1]+=$8} END{for(k in w)print k, w[k]}' <HEAVY_LOCK>.log`.
+A job that had to queue also prints `heavy: acquired HH:MM:SS (waited Ns)` on stderr (local time) when it gets its slot; a job
+that got a slot at once prints nothing. A log line is one short `printf >>`, and an append
 under `PIPE_BUF` (4096 bytes on Linux, 512 on macOS) is atomic, so concurrent heavies do not interleave
 mid-line. The file is created private (mode 600), since it stores commands as given; a failed write prints nothing. There is no log rotation: the file only grows; trim it when you like.
 

@@ -873,18 +873,82 @@ class HeavyTest(unittest.TestCase):
 
     # --- the per-job log ---
 
-    LOGLINE = r"^(\S+)\t(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ)\t(\d+)\t(\d+)\t(\d+(?:\.\d+)?)?\t(cap-kill)?\t(.*)$"
+    # who, start, elapsed, rc, load, cap-kill, enqueue, wait, command
+    ISO = r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ"
+    LOGLINE = rf"^(\S+)\t({ISO})\t(\d+)\t(\d+)\t(\d+(?:\.\d+)?)?\t(cap-kill)?\t({ISO})\t(\d+)\t(.*)$"
 
     def test_a_normal_job_writes_one_well_formed_log_line(self):
         r = self.run_heavy("norm", "bash", "-c", "exit 7")
         self.assertEqual(r.returncode, 7)
         lines = self.logs()
         self.assertEqual(len(lines), 1)
-        self.assertEqual(len(lines[0].split("\t")), 7)
+        self.assertEqual(len(lines[0].split("\t")), 9)
         m = re.match(self.LOGLINE, lines[0])
         self.assertIsNotNone(m, lines[0])
-        self.assertEqual((m.group(1), m.group(4), m.group(6), m.group(7)), ("norm", "7", None, "bash -c exit 7"))
+        self.assertEqual((m.group(1), m.group(4), m.group(6), m.group(9)), ("norm", "7", None, "bash -c exit 7"))
         self.assertLess(int(m.group(3)), 60)
+
+    def test_a_job_that_got_a_slot_at_once_logs_wait_0(self):
+        self.assertEqual(self.run_heavy("free", "true", HEAVY_SLOTS="1").returncode, 0)
+        m = re.match(self.LOGLINE, self.logs()[0])
+        self.assertIsNotNone(m)
+        self.assertEqual(m.group(8), "0")
+        self.assertLessEqual(m.group(7), m.group(2))  # enqueued no later than it started
+
+    def test_a_job_that_waited_behind_a_held_slot_logs_the_wait(self):
+        self.start("h", "sleep", "2", HEAVY_SLOTS="1", HEAVY_POLL="1")
+        self.until(lambda: self.owned())
+        w = self.start("w", "true", HEAVY_SLOTS="1", HEAVY_POLL="1")
+        self.assertEqual(w.wait(timeout=CEILING), 0)
+        self.until(lambda: len(self.logs()) == 2)
+        m = re.match(self.LOGLINE, [ln for ln in self.logs() if ln.startswith("w\t")][0])
+        self.assertIsNotNone(m)
+        self.assertGreaterEqual(int(m.group(8)), 1)  # held 2 s from before the waiter queued; whole seconds truncate
+        self.assertLess(m.group(7), m.group(2))  # queued strictly before it started
+        said = [ln for ln in w.stderr.read().splitlines() if ln.startswith("heavy: acquired")]
+        self.assertEqual(len(said), 1)
+        self.assertRegex(said[0], r"^heavy: acquired \d\d:\d\d:\d\d \(waited \d+s\)$")
+        self.assertIn(f"(waited {m.group(8)}s)", said[0])  # the same whole-second wait the log holds
+
+    def test_a_job_with_a_free_slot_prints_no_acquired_line(self):
+        self.assertNotIn("acquired", self.run_heavy("free", "true", HEAVY_SLOTS="1").stderr)
+
+    def test_a_reader_that_left_stderr_does_not_kill_a_queued_job_that_got_its_slot(self):
+        self.start("h", "sleep", "2", HEAVY_SLOTS="1", HEAVY_POLL="1")
+        self.until(lambda: self.owned())
+        mark = self.dir / "ran"
+        # head -1 leaves after the "waiting" line; the later "acquired" line then has no reader (SIGPIPE must not end heavy)
+        self.sh(["bash", "-c", 'bash "$0" w touch "$1" 2>&1 | head -1', HEAVY, str(mark)],
+            env=self.env(HEAVY_SLOTS="1", HEAVY_POLL="1"), timeout=30)
+        self.until(lambda: mark.exists(), 15)
+        self.until(lambda: not self.held().exists(), 15)
+        self.until(lambda: len([ln for ln in self.logs() if ln.startswith("w\t")]) == 1, 15)
+
+    def test_a_job_whose_clock_ticks_over_a_second_without_queueing_logs_wait_0(self):
+        fake = self.dir / "bin"
+        fake.mkdir()
+        (fake / "date").write_text(
+            '#!/bin/bash\n'
+            'if [ "$*" = "+%s" ]; then\n'
+            f'  n=$(cat "{self.dir}/n" 2>/dev/null || echo 0); echo $((n + 1)) > "{self.dir}/n"\n'
+            '  /bin/date +%s | { read t; echo $((t + n)); }\n'   # the first reading is true, every later one a second on
+            'else exec /bin/date "$@"; fi\n')
+        (fake / "date").chmod(0o755)
+        r = self.run_heavy("free", "true", HEAVY_SLOTS="1", PATH=f"{fake}:{os.environ['PATH']}")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        m = re.match(self.LOGLINE, self.logs()[0])
+        self.assertIsNotNone(m)
+        self.assertEqual(m.group(8), "0")
+
+    def test_status_reads_the_command_of_an_old_seven_field_cap_kill_line(self):
+        iso = "2026-01-02T03:04:05Z"
+        old = f"oldwho\t{iso}\t5\t124\t0.5\tcap-kill\tsleep 9\n"
+        new = f"newwho\t{iso}\t6\t124\t0.5\tcap-kill\t{iso}\t0\tsleep 8\n"
+        log = Path(self.lock + ".log")
+        log.write_text(new + old)
+        self.assertIn(f"last cap hit: oldwho {iso} stopped after 5s: sleep 9", self.status(HEAVY_SLOTS="1"))
+        log.write_text(old + new)
+        self.assertIn(f"last cap hit: newwho {iso} stopped after 6s: sleep 8", self.status(HEAVY_SLOTS="1"))
 
     def test_a_cap_kill_writes_one_line_with_cap_kill_and_124(self):
         r = self.run_heavy("kill", "sleep", "30", HEAVY_MAX_HOLD="1", HEAVY_KILL_GRACE="1")
@@ -893,14 +957,14 @@ class HeavyTest(unittest.TestCase):
         self.assertEqual(len(lines), 1)
         m = re.match(self.LOGLINE, lines[0])
         self.assertIsNotNone(m, lines[0])
-        self.assertEqual((m.group(4), m.group(6), m.group(7)), ("124", "cap-kill", "sleep 30"))
+        self.assertEqual((m.group(4), m.group(6), m.group(9)), ("124", "cap-kill", "sleep 30"))
 
     def test_a_command_with_a_tab_or_newline_stays_on_one_log_line(self):
         self.assertEqual(self.run_heavy("tabs", "bash", "-c", "true\t#a\ntrue").returncode, 0)
         lines = self.logs()
         self.assertEqual(len(lines), 1)
-        self.assertEqual(len(lines[0].split("\t")), 7)
-        self.assertEqual(lines[0].split("\t")[6], "bash -c true #a true")
+        self.assertEqual(len(lines[0].split("\t")), 9)
+        self.assertEqual(lines[0].split("\t")[8], "bash -c true #a true")
 
     def test_a_waiter_stopped_in_the_queue_writes_no_log_line(self):
         self.start("h", "sleep", "30", HEAVY_SLOTS="1")
