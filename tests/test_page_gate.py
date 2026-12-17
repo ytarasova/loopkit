@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -61,6 +62,80 @@ class Gate(unittest.TestCase):
         self.assertIsNone(reason, f"refused: {command}")
         return err
 
+    def test_interpreter_flags_and_launchers_are_read_through(self):
+        for cmd in ("python3 -B progress.py g report finish 5 x", "python3 -u progress.py g report finish 5 x",
+                    "python3 -W error -X utf8 progress.py g report finish 5 x", "uv run progress.py g report finish 5 x",
+                    "uv run python3 progress.py g report finish 5 x", "uv run --quiet python3 -B progress.py g report live 5 x",
+                    "./progress.py g report signal x", "heavy w python3 progress.py g report merged 5 x",
+                    "/usr/bin/python3.12 /a/progress.py g report finish 5 x"):
+            self.refused(cmd)
+
+    def test_python_m_and_c_are_not_script_runs(self):
+        self.allowed("python3 -m pytest progress.py g report finish 5 x")
+        self.allowed("python3 -c 'print(1)' progress.py g report finish 5 x")
+        self.allowed("python3 other.py progress.py g report finish 5 x")
+
+    def test_check_page_gets_the_slug_the_date_and_the_repo_top(self):
+        log = os.path.join(self.repo, "..", f"argv-{os.path.basename(self.repo)}.log")
+        sub = os.path.join(self.repo, "sub")
+        os.makedirs(sub)
+        env = {"STUB_ARGV": log}
+        self.refused(f"cd sub && {MERGED}", env)
+        self.refused("python3 progress.py g 2026-12-16 report finish 5 x", env)
+        script = os.path.realpath(os.path.join(self.repo, ".claude", "skills", "write-goal", "scripts", "check-page.py"))
+        with open(log) as f:
+            self.assertEqual(f.read().splitlines(), [f"{script} {self.repo} g", f"{script} {self.repo} g 2026-12-16"])
+        os.remove(log)
+
+    def test_lookup_order_top_then_dot_claude_then_plugin_root(self):
+        log = os.path.join(self.repo, "..", f"order-{os.path.basename(self.repo)}.log")
+        root = tempfile.mkdtemp()
+        for where in ("skills/write-goal/scripts", f"{root}/skills/write-goal/scripts"):
+            d = os.path.join(self.repo, where) if not where.startswith("/") else where
+            os.makedirs(d, exist_ok=True)
+            shutil.copy(STUB, os.path.join(d, "check-page.py"))
+        seen = []
+        for gone in (None, "skills", ".claude"):
+            if gone:
+                shutil.rmtree(os.path.join(self.repo, gone))
+            self.refused(MERGED, {"STUB_ARGV": log, "CLAUDE_PLUGIN_ROOT": root})
+            with open(log) as f:
+                seen.append(f.read().splitlines()[-1].split()[0])
+        shutil.rmtree(root)
+        os.remove(log)
+        self.assertEqual(seen, [os.path.join(self.repo, "skills/write-goal/scripts/check-page.py"),
+                                os.path.join(self.repo, ".claude/skills/write-goal/scripts/check-page.py"),
+                                os.path.join(os.path.realpath(root), "skills/write-goal/scripts/check-page.py")])
+
+    def test_empty_html_is_refused(self):
+        self.assertIn("empty HTML", self.refused(MERGED, {"STUB_OUT": 'page "g" has an empty HTML.'}))
+
+    def test_not_a_bash_call_is_untouched(self):
+        data = {"tool_name": "Read", "tool_input": {"command": MERGED}, "cwd": self.repo}
+        p = subprocess.run([sys.executable, GATE], input=json.dumps(data), capture_output=True, text=True,
+                           env={**GITENV, **LEVEL, "STUB_EXIT": "1", "STUB_OUT": STALE})
+        self.assertEqual((p.returncode, p.stdout), (0, ""))
+
+    def test_timeout_kills_the_children_too(self):
+        pidfile = os.path.join(self.repo, "..", f"pid-{os.path.basename(self.repo)}")
+        err = self.allowed(MERGED, {"STUB_SLEEP": "60", "STUB_PIDFILE": pidfile, "LOOPKIT_PAGE_GATE_SECONDS": "2"})
+        self.assertIn("timed out", err)
+        with open(pidfile) as f:
+            pid = int(f.read())
+        os.remove(pidfile)
+        for _ in range(40):
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                return
+            time.sleep(0.1)
+        os.kill(pid, 9)
+        self.fail("check-page's child outlived the timeout")
+
+    def test_one_deadline_for_the_whole_command(self):
+        err = self.allowed(f"{MERGED} && {MERGED}", {"STUB_SLEEP": "1", "STUB_EXIT": "0", "LOOPKIT_PAGE_GATE_SECONDS": "1.5"})
+        self.assertIn("timed out", err)  # the second run had 0.5 s left, not a fresh 1.5
+
     def test_failing_page_refuses_with_the_lines_and_the_fix(self):
         r = self.refused(MERGED)
         self.assertTrue(r.startswith("loopkit: the goal's page is stale or broken, so this report is not recorded yet:\n"))
@@ -107,7 +182,7 @@ class Gate(unittest.TestCase):
             self.refused(MERGED, {"CLAUDE_PLUGIN_ROOT": root})
 
     def test_timeout_fails_open(self):
-        self.allowed(MERGED, {"STUB_SLEEP": "60", "STUB_EXIT": "0"})
+        self.allowed(MERGED, {"STUB_SLEEP": "60", "STUB_EXIT": "0", "LOOPKIT_PAGE_GATE_SECONDS": "1"})
 
     def test_odd_exit_fails_open(self):
         self.allowed(MERGED, {"STUB_EXIT": "2"})

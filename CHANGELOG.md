@@ -5,7 +5,10 @@
 - `hooks/page_gate.py`, the page gate: a third PreToolUse hook on Bash. In an L2 or L3 session, `progress.py <slug> report
   finish|merged|live|signal ...` is refused while `check-page.py <slug>` fails, with check-page's failure lines and "rebuild
   it with page.py <slug>". `ade send` and every other command pass. Fails open with no slug, no check-page.py, no page
-  yet, a 20 s timeout or any error. L0, L1 and no level are untouched.
+  yet, a 20 s timeout (one deadline for the command; the check runs in its own process group and a timeout kills it, node
+  children included) or any error. Read through interpreter flags (`python3 -B progress.py`), `uv run`, `heavy` and
+  `./progress.py`. `merged` is gated ahead of time: `progress.py` does not take that kind today. L0, L1 and no level are
+  untouched.
 
 ## 0.14.30
 

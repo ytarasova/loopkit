@@ -270,10 +270,15 @@ a `.pyc`: it sets `sys.dont_write_bytecode` before it imports the reader. Tests:
 `progress.py <slug> [<date>] report <kind> ...` with kind `finish`, `merged`, `live` or `signal` is refused while
 `check-page.py <slug>` fails: the report is not recorded until the goal's page is rebuilt with `page.py <slug>` (the reason
 lists check-page's first ten failure lines). The command is read with the shell guard's reader, so `cd d && python3 ...`,
-`env ... python3 ...` and `bash -c '...'` count and quoted text does not. `ade send` and every other command are never
-gated, so the report channel stays open. check-page.py runs in the repo top of the command's folder with a 20 s limit; it
-is found in `skills/write-goal/scripts`, `.claude/skills/write-goal/scripts`, else the plugin's. It fails open (one line
-on stderr) with no slug, no check-page.py, no page yet, a timeout, an exit other than 0 or 1, or any error. L0, L1 and
+`env ... python3 ...`, `heavy w ...`, `bash -c '...'`, `python3 -B progress.py ...` (interpreter flags) and `uv run
+[python3] progress.py ...` count, and quoted text does not (`python3 -m` and `-c` are not script runs). `ade send` and every
+other command are never gated, so the report channel stays open. The slug comes from the command, not the session. check-page.py
+runs in the repo top of the command's folder, in its own process group, with one 20 s deadline for the whole command (a
+timeout kills the group, node children included); it is found in `skills/write-goal/scripts`, `.claude/skills/write-goal/scripts`,
+else the plugin's. A check-page.py of another repo, run for a command in this one, is not looked for: the folder's own top is
+used, and when the command's folder is in a repo with no check-page.py the gate fails open. It fails open (one line on stderr)
+with no slug, no check-page.py, no page yet, a timeout, an exit other than 0 or 1, or any error. `merged` is not a
+`progress.py` report kind today (it takes blocker, decision, finish, live, signal): it is gated ahead of time. L0, L1 and
 sessions with no level are untouched. Tests: `python3 -m unittest tests/test_page_gate.py`.
 
 ### Repo skills win
