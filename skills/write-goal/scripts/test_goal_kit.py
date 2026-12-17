@@ -2584,19 +2584,13 @@ def quarantine_test() -> None:
 
 
 def mutate_test() -> None:
-    """mutate.py: the count line is the one check-pr.py reads (also in the cut form `N of M killed, K not run (time box)`); with the
-    real cosmic-ray it mutates only the lines changed versus the base, never touches the repo's file, and the box cuts a slow run."""
+    """mutate.py, run for real (cosmic-ray through uvx): it mutates only the lines changed versus the base and prints the count line
+    check-pr.py reads, never touches the repo's file, the box cuts a slow run, and an unchanged file says not-applicable."""
     if HERE not in sys.path:
         sys.path.insert(0, HERE)
-    mu, cpr = importlib.import_module("mutate"), importlib.import_module("check-pr")
-    whole = mu.lines(["Survivor: a.py:1 Op, x = 1 -> x = 2"], [], 5, 6)
-    cut = mu.lines([], ["Not run: a.py:2 Op", "Not run: a.py:3 Op"], 2, 3)
-    assert whole[-1] == "5 of 6 killed" and cut[-1] == "2 of 3 killed, 2 not run (time box)" and cut[0].startswith("Not run:"), (whole, cut)
-    for line, n in ((whole[-1], (5, 6)), (cut[-1], (2, 3))):  # the line check-pr.py reads
-        got = cpr.KILLED.search(line)
-        assert got and tuple(int(x) for x in got.groups() if x) == n, (line, got)
-    if not shutil.which("uvx"):
-        print("mutate_test: no uvx here, so the runs against the real cosmic-ray were not run")
+    cpr = importlib.import_module("check-pr")
+    if not shutil.which("uvx") or not shutil.which("timeout"):
+        print("mutate_test: no uvx or timeout here, so mutate.py was not run")
         return
     with tempfile.TemporaryDirectory() as repo:
         for args in (["init", "-q"], ["config", "user.email", "t@t"], ["config", "user.name", "t"]):
