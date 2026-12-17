@@ -4,6 +4,19 @@
 
 - The shell guard refuses, at L2 and L3 (main thread and subagents), the shell paths to a goal's master plan (`*-master.md`): `rm` of a master or of a folder that holds one (`rm -rf docs/plans`; one level deep, plus the plans folders), `chmod`, `chown` and `truncate` on a master, `mv` of one (or onto an existing one), and `cp`, `install`, `rsync` and `ln` that OVERWRITE one (an existing master as destination or link, or a folder that is a plans folder or already holds that name; a new master, copying from one and linking to one are allowed); `git checkout [rev] -- path`, `git checkout <existing path>` and `git restore path` where the path is a master or a folder holding one (one level deep, plus the plans folders `docs/plans` and `docs/superpowers/plans`; a restore that excludes the masters is allowed, and the reason names it: `git checkout <rev> -- <paths> ':!*-master.md'`; only `:!`, `:^`, `:(exclude)` and `:(top,exclude)` are read, with or without a folder prefix, and an exclude counts only for the masters it matches). What the guard does not read fails closed: any other pathspec magic in a checkout or restore, and, on a command that names a `*-master.md` or a plans folder (or runs in one), a `$`, a backtick, a glob character or an option other than plain short ones without `t` (`-t`, `--target-directory=`, `--no-clobber`). And `git switch`, `git checkout <branch>` and `git checkout -b|-B` when the repo is on a `state/*` branch (a goal's state worktree; the branch is read with one `git symbolic-ref`, 2 s limit, fail open). At L0, L1 and with no level they pass.
 
+## 0.14.57
+
+R0 is text and docs only: `check-pr.py` refuses an R0 claim when a changed file is not matched by the repo's `not_code` patterns and not under `plans_dir`.
+
+| Change | Where |
+| --- | --- |
+| An R0 body whose diff changes a file not matched by `not_code` (default: Markdown) and not under `plans_dir` fails with `R0 is text and docs only (files matched by not_code): <file> is not; claim R1 or R2`. When the changed files cannot be read, R0 behaves as before. | `skills/write-goal/scripts/check-pr.py` |
+| README and the write-goal skill say so. | `README.md`, `skills/write-goal/SKILL.md` |
+
+### Upgrading from 0.14.56
+
+A PR that claims R0 for a code or config change now claims R1 or R2. A repo whose R0 changes include config files may add their patterns to `not_code`.
+
 ## 0.14.56
 
 `bin/heavy` can cap one check's run time, and logs every job. With no `cap=` set and no `HEAVY_MAX_HOLD`, nothing changes except the log line.
