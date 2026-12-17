@@ -12,6 +12,53 @@ The close check (levels piece P3). It holds goals on the release's Kit or later;
 
 Copy `skills/write-goal/scripts/check-goal.py` and `check-pr.py` (the `CLOSE` gate). A goal moves onto the close check when its master plan's `Kit:` line is raised to this release; each ticked step then needs `merged: #<n>` (or `merged: none: <reason>`), and each merge a `progress.py report live` and `report signal` line.
 
+## 0.14.20
+
+The kit's suite now runs in a repo's own copy of the kit (`.claude/skills/write-goal`), where no `CHANGELOG.md`, `.claude-plugin/plugin.json` or `README.md` sits above it: the check that read `CHANGELOG.md` crashed there, and now skips when the file is absent (and still asserts the same when it is present). CI proves it with a `kit-in-a-repo` job that copies `skills/write-goal` into a bare git repo and runs the suite there.
+
+### Upgrading from 0.14.19
+
+Copy `skills/write-goal/scripts/test_goal_kit.py`.
+
+## 0.14.19
+
+The heavy guard failed open on a loaded machine, and refused a bare version flag.
+
+| Change | Where |
+| --- | --- |
+| The repo of a command's folder is decided from the path first: a `[repo <path>]` section matches a folder equal to `<path>`, under `<path>/`, or under `<path>.worktrees/` (realpaths, `~` expanded). Git is asked only when no section's path decides. Before, `git rev-parse` timed out after 10 s under load, and a listed check such as `make pre-queue` was allowed exactly then. The deny text names the worktree by the nearest folder with a `.git` entry under `<path>.worktrees/`; paths compare without case on macOS | `hooks/heavy_guard.py` |
+| Two shapes of a version or help question are allowed, nothing else: `<program> <flag>` (no shell, no path; `--version`, `--help`, `-h`, and `-v` only for `tsc`, `node`, `bun`, `npm`, `npx`, `make`, `yarn`, `pnpm`) and `node\|bun\|bunx\|npx [x] <target> <flag>` with the target's basename one of those (`node /x/node_modules/.bin/tsc -v`). `bash pre-queue -h`, `node q.mjs --help`, `pytest -v` and `tsc -v -p x` still match their list lines | `hooks/heavy_guard.py` |
+| New tests: git unable to answer with the check in the repo, its subfolder, `<path>.worktrees/x` and through a symlink (refused), in sibling `<path>2` (allowed), another worktree layout through git, `~` in the list, one real 10 s git timeout, the worktree's name, case on macOS, and the flag both ways | `tests/test_heavy_guard.py` |
+
+### Upgrading
+
+`claude plugin update loopkit@loopkit`, then `/reload-plugins`. No list or setting changes.
+
+## 0.14.18
+
+The land-stack scenario test starts about 20% fewer git processes, so it stays inside its time on a busy machine. No goal or PR check changes, and `land-stack.py` is unchanged.
+
+| Change | Where |
+| --- | --- |
+| The git the scenario starts (its own helper's, `land-stack.py`'s and the fake gh's) runs with automatic maintenance and gc off, and the test's bare origin does not start upkeep on each push (`receive.autogc=false`). The fake gh reads branch heads from the bare origin with `for-each-ref` instead of `ls-remote`. 1,907 git processes per run before, 1,524 after. | `skills/write-goal/scripts/test_goal_kit.py` |
+
+### Upgrading from 0.14.17
+
+Nothing to copy for goals. A repo whose copy of the kit has its own land-stack test with a fake gh can make the same three changes there.
+
+## 0.14.17
+
+A goal can write its own page (pages piece 1). Nothing changes for a goal that does not run `page.py`; no check reads the page yet.
+
+| Change | Where |
+| --- | --- |
+| `page.py <slug> [<date>] [--session <name>] [--out <file>]` writes one goal's page as static HTML, with no script, from its master plan and progress file: the title, Level, Parent, `As of <the progress file's Now stamp> UTC` (never the clock) and the Tracking link; then Now, Waiting on, In flight, What is left, Steps with their ticks and `landed:` text, and the Reports lines. All text is HTML-escaped and the page stays under 200 KB. The default path is `<plans_dir>/<date>-<slug>-page.html`. `--session` is accepted and ignored until the children's roll-up; the children section reads "No children." | `page.py`, `templates/page.html`, SKILL.md |
+| The page's three sections are elements marked `data-loopkit="header"`, `"own"` and `"children"`. A repo's own `.claude/loopkit/page.html` wins over the kit's template | `templates/page.html` |
+
+### Upgrading from 0.14.16
+
+Copy `skills/write-goal/scripts/page.py` and `skills/write-goal/templates/page.html`. Nothing else changes.
+
 ## 0.14.16
 
 `check-pr.py`'s screenshot count was slow on long PR bodies, since 0.14.5. Two causes in `images()`, both fixed. No goal or PR verdict changes: a body counts the same images as before, only faster.
