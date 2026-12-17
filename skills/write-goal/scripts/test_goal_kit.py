@@ -933,7 +933,7 @@ def plan_eta_test() -> None:
             twice = new(progress=pp.replace(line, line + also(1, text)))
             assert dup in twice and twice.count("ETA lines") == 1, twice  # the second line is no longer read past
         assert "ETA lines" not in new(progress=pp), new()
-        dups = new(progress=pp.replace(line, line + also(1, "x") + also(1, "y")))
+        dups = new(progress=pp.replace(line, line + also(1, f"2999-01-02 09:00 {zone}") + also(1, f"2999-01-03 09:00 {zone}")))
         assert "Plan 1 has 3 ETA lines under ## What is left: keep one." in dups and dups.count("ETA lines") == 1, dups
         both = check(master=kit(gated).replace(plan, plan + plan.replace("Plan 1:", "Plan 2:")),
                      progress=pp.replace(line, line + also(2, f"2999-01-01 09:00 {zone}")))
