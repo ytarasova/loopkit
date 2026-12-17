@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.14.61
 
 A copy of the kit in another repo no longer fails its tests on that repo's bot authors.
 
@@ -8,7 +8,7 @@ A copy of the kit in another repo no longer fails its tests on that repo's bot a
 | --- | --- |
 | The "names the kit's user" scan runs only in the plugin's own repo (where a plugin manifest sits above `scripts/`); in a copy it prints one `skipped:` line, because it would read the host repo's authors, not the kit's. | `skills/write-goal/scripts/test_goal_kit.py` |
 
-### Upgrading from <prev>
+### Upgrading from 0.14.60
 
 Nothing to change. A repo with its own copy of the kit copies test_goal_kit.py again.
 ## 0.14.60
