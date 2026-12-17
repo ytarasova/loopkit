@@ -6,6 +6,59 @@
 | --- | --- |
 | Wording only: no instruction says to publish or republish the tracking page. The page is built locally with `page.py <slug>`; at a state change the run commits, and pushes the state branch where the repo's `push_state` is true. | `README.md`, `skills/write-goal/SKILL.md`, `skills/adopt/SKILL.md`, `skills/write-goal/templates/` (`goal-pr.md`, `goal-production.md`, `brief.md`, `progress.md`) |
 
+## 0.14.43
+
+| Change | Where |
+| --- | --- |
+| A `push_state` setting in `.claude/loopkit.json` (bool, default true; a non-bool is refused). After a stamp, `progress.py` now prints `then commit and push your state branch; rebuild the page locally with page.py <slug>`, or with `false` `then commit (state stays local); rebuild the page locally with page.py <slug>`; the artifact URL is no longer printed. `check-goal.py` no longer tells a run to publish or republish the tracking page: it is built locally with `page.py`. loopkit's own repo sets `push_state` to false. | `skills/write-goal/scripts/config.py`, `skills/write-goal/scripts/progress.py`, `skills/write-goal/scripts/check-goal.py`, `skills/adopt/SKILL.md`, `.claude/loopkit.json` |
+
+### Upgrading from 0.14.42
+
+Nothing to change. A repo whose state branch should stay local sets `push_state` to `false` in `.claude/loopkit.json`.
+
+## 0.14.42
+
+A `pr_body` setting: a repo whose CI gates read another PR-body shape describes it once, and `check-pr.py` and `check-goal.py` then check bodies in that shape. Repos that do not set it see no change.
+
+| Change | Where |
+| --- | --- |
+| `pr_body` in `.claude/loopkit.json`, every key optional: `verification` (the heading holding Assurance and the use cases), `review` (the review section's heading), `review_lines` (the lines that section must have), `own_review` (the line naming the reviewing model), `quiet` (spellings of a no-change release note), and the booleans `signal_bold`, `docs_line`, `notes_h3` and `ui_optout`. The defaults are the kit's own shape; `config.py` refuses a malformed value. | `skills/write-goal/scripts/config.py`, `skills/write-goal/scripts/check-pr.py` |
+| `check-goal.py` passes the setting to every place it checks a PR body. | `skills/write-goal/scripts/check-goal.py` |
+| The adopt skill's settings table documents the key. | `skills/adopt/SKILL.md` |
+
+### Upgrading from 0.14.41
+
+Nothing to change. A repo with its own copy of the kit whose CI reads another PR-body shape sets `pr_body` instead of editing the checks, and copies `config.py`, `check-pr.py` and `check-goal.py`.
+
+## 0.14.41
+
+The owner's ask: the level guards work in the sessions already running, not only in ones ade starts from now on.
+
+- `hooks/level.py`: with `LOOPKIT_LEVEL` unset and `TMUX` set, the level is read from ade's level file for the tmux
+  session (`tmux -S <socket> display-message -p -t $TMUX_PANE '#{socket_path}|#{session_name}'`, the socket must be
+  `TMUX`'s, a trailing `~term` is stripped, the name must fit loopkit's session pattern; no `TMUX_PANE` is no level
+  from this source), in `$ADE_STATE/ade-levels/` when `ADE_STATE` is set, else `~/.local/state/ade-levels/` (where ade
+  writes) and, only when that file is missing, `$XDG_STATE_HOME/ade-levels/`. Order: env, ade's level file, the master
+  plan. A tmux error or timeout (the git timeout), or a missing or damaged file, is no level from that source.
+  Before this, a running session had no `LOOPKIT_*` env and no `state/` branch, so every level guard was off in it. After
+  `/reload-plugins`, every running L2 and L3 session gets all the level guards on main: the code-edit guard (the main
+  thread is refused Edit and Write to repo code and dispatches a subagent), the page gate (on report commands), the
+  Linear guard (tracker writes refused at L1 to L3), the dispatch guard (an opus L2 or L3 session names the model of
+  every dispatch) and the shell guard (file writes refused).
+- `hooks/shell_guard.py`: the shell-write refusal now ends "To change a file: use the Write/Edit tool; for long output
+  use run_in_background or pipe to tail."
+- `hooks/page_gate.py`: the refusal ends "rebuild it locally with page.py <slug>, then report again. Do not publish:
+  pages stay local." When the repo top has no `skills/write-goal/scripts/page.py` or `.claude/skills/write-goal/scripts/page.py`,
+  it names the plugin's copy, `python3 "$CLAUDE_PLUGIN_ROOT/skills/write-goal/scripts/page.py" <slug>`, written literally.
+  A repo with no page file, or no `check-page.py`, is allowed (a test).
+- `hooks/shell_guard.py`: `cmd 2>/dev/null|head` (a device redirect glued to a pipe, `;`, `&` or `)`) was read as a
+  write to the file `/dev/null|head`; the target now ends at the first of `;&|)`.
+
+### Upgrading from 0.14.40
+
+Run `claude plugin marketplace update loopkit && claude plugin update loopkit@loopkit`, then `/reload-plugins`. Nothing to
+configure. After the reload, running L2 and L3 sessions get all five guards: code-edit, page gate, Linear, dispatch and shell.
+
 ## 0.14.40
 
 The kit's own scan speed tests measure CPU time, not wall time, so they no longer fail on a busy machine.
