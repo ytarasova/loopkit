@@ -10,15 +10,20 @@ sys.path.insert(0, str(HERE))
 import check  # noqa: E402
 
 HOME = "/Us" + "ers/someone/x"
-HANDLE = "ytara" + "sova"
+# The named words exist in this file only reversed, so it never trips the gate it tests.
+HANDLE = "avosaraty"[::-1]
+COMPANY = "mtyap"[::-1]
+REPO = "mroftalp-yrdnuof"[::-1]
+PREFIXES = ("ltp"[::-1], "iap"[::-1])
+WORDS = {"person": [HANDLE], "company": [COMPANY], "internal-repo": [REPO], "issue-prefix": list(PREFIXES)}
 OWN_REPO = HANDLE + "/loopkit"
-CASES = {  # pattern name -> an added line that must hit it
+CASES = {  # label -> an added line that must hit it
     "home-path": "cd " + HOME,
     "home-worktrees": "cd " + HOME + ".worktrees/kit/y",
-    "internal-repo": "see foundry" + "-platform docs",
-    "company-name": "built at Pay" + "tm",
-    "issue-id": "fixes PT" + "L-123",
-    "person-handle": "owner " + HANDLE,
+    "internal-repo": "see " + REPO + " docs",
+    "company": "built at " + COMPANY.capitalize(),
+    "issue-prefix": "fixes " + PREFIXES[0].upper() + "-123",
+    "person": "owner " + HANDLE,
 }
 
 
@@ -41,8 +46,47 @@ class PatternTests(unittest.TestCase):
             self.assertIn(name, found)
 
     def test_issue_id_in_any_case(self):
-        for line in ("fixes pa" + "i-45", "fixes p" + "tl-7", "fixes PA" + "I-9"):
-            self.assertEqual([n for _, _, n in hits(diff("a.md", added=[line]))], ["issue-id"])
+        for line in ("fixes " + PREFIXES[1] + "-45", "fixes " + PREFIXES[0] + "-7", "fixes " + PREFIXES[1].upper() + "-9"):
+            self.assertEqual([n for _, _, n in hits(diff("a.md", added=[line]))], ["issue-prefix"], line)
+
+    def test_every_named_word_is_refused_with_its_label_and_never_echoed(self):
+        for label, words in WORDS.items():
+            if label == "issue-prefix":
+                continue
+            for w in words:
+                lines = (w, w.upper(), "x " + w + ".", "a-" + w, w + "-12", w + "12", "x" + w, w + "x", "my" + w + "y",
+                         w.capitalize() + "Bot", "get" + w.capitalize(), "(" + w + ")")
+                for line in lines:
+                    self.assertEqual(hits(diff("a.md", added=[line])), [("a.md", 1, label)], (label, line))
+
+    def test_issue_prefix_needs_digits(self):
+        for p in PREFIXES:
+            for line in (p + "-123", p + "123", p.upper() + "-9", "see " + p + "-1."):
+                self.assertEqual(hits(diff("a.md", added=[line])), [("a.md", 1, "issue-prefix")], line)
+            for line in (p, p.upper(), "the " + p + " docs", "x" + p, p + "x", "the " + p + "nt", "my" + p + "y", p + "-x"):
+                self.assertEqual(hits(diff("a.md", added=[line])), [], line)
+
+    def test_overlong_line_or_path_is_refused_never_passed(self):
+        ok, bad = "a" * 20000, "a" * 20001
+        self.assertEqual(hits(diff("a.md", added=[ok])), [])
+        self.assertEqual(hits(diff("a.md", added=[bad])), [("a.md", 1, "line too long to check")])
+        self.assertEqual([n for _, _, n in hits(diff("a/" + bad + ".md", added=["ok"]))], ["line too long to check"])
+        self.assertEqual(hits(diff("a.md", added=[bad + " " + HANDLE])), [("a.md", 1, "line too long to check")])
+
+    def test_worst_case_lines_are_fast(self):
+        import time
+        for line in ("a" * 20000, "abcdefghijklmnopqrstuvwx-" * 800, "-" * 20000, "a-" * 10000):
+            t = time.time()
+            hits(diff("a.md", added=[line]))
+            self.assertLess(time.time() - t, 5, line[:30])
+
+    def test_patterns_file_holds_only_hashes_for_named_words(self):
+        import hashlib
+        text = check.PATTERNS.read_text(encoding="utf-8")
+        for label, words in WORDS.items():
+            for w in words:
+                self.assertNotIn(w, text.lower())
+                self.assertIn(f"hash\t{label}\t{hashlib.sha256(w.encode()).hexdigest()}", text)
 
     def test_hit_names_file_and_line(self):
         text = diff("docs/a.md", added=["fine", "cd " + HOME])
@@ -59,12 +103,12 @@ class PatternTests(unittest.TestCase):
 
     def test_path_in_header_is_scanned_without_echoing_it(self):
         text = diff("docs/" + HANDLE + ".md", added=["ok"])
-        self.assertEqual([n for _, _, n in hits(text)], ["person-handle"])
+        self.assertEqual([n for _, _, n in hits(text)], ["person"])
         self.assertNotIn(HANDLE, "".join(f for f, _, _ in hits(text)))
 
     def test_renamed_file_path_is_scanned(self):
         text = f"diff --git a/old.md b/new-{HANDLE}.md\nsimilarity index 100%\nrename from old.md\nrename to new-{HANDLE}.md\n"
-        self.assertEqual([n for _, _, n in hits(text)], ["person-handle"])
+        self.assertEqual([n for _, _, n in hits(text)], ["person"])
 
     def test_home_path_must_start_a_path(self):
         u = "/Us" + "ers/bob"
@@ -77,7 +121,7 @@ class PatternTests(unittest.TestCase):
         self.assertEqual(hits(diff("README.md", added=["gh " + OWN_REPO])), [])
 
     def test_handle_next_to_own_repo_name_still_fails(self):
-        self.assertEqual([n for _, _, n in hits(diff("a.md", added=[OWN_REPO + " by " + HANDLE]))], ["person-handle"])
+        self.assertEqual([n for _, _, n in hits(diff("a.md", added=[OWN_REPO + " by " + HANDLE]))], ["person"])
 
     def test_plugin_json_author_passes(self):
         text = diff(".claude-plugin/plugin.json", added=['  "author": "' + HANDLE + '",'])
@@ -87,12 +131,12 @@ class PatternTests(unittest.TestCase):
         obj = ['  "author": {', '    "name": "' + HANDLE + '"', "  }", '  "description": "x"']
         self.assertEqual(hits(diff(".claude-plugin/plugin.json", added=obj)), [])
         text = diff(".claude-plugin/plugin.json", added=['    "name": "' + HANDLE + '"'])
-        self.assertEqual([n for _, _, n in hits(text)], ["person-handle"])
+        self.assertEqual([n for _, _, n in hits(text)], ["person"])
         after = ['  "author": {', "  }", '  "name": "' + HANDLE + '"']
-        self.assertEqual([n for _, _, n in hits(diff(".claude-plugin/plugin.json", added=after))], ["person-handle"])
+        self.assertEqual([n for _, _, n in hits(diff(".claude-plugin/plugin.json", added=after))], ["person"])
 
     def test_handle_in_any_case_fails(self):
-        self.assertEqual([n for _, _, n in hits(diff("a.md", added=["by " + HANDLE.upper()]))], ["person-handle"])
+        self.assertEqual([n for _, _, n in hits(diff("a.md", added=["by " + HANDLE.upper()]))], ["person"])
 
     def test_home_path_in_any_case_and_windows_forms_fail(self):
         for line in ("cd /us" + "ers/someone", "cd C:\\Us" + "ers\\someone", "cd \\\\Us" + "ers\\\\someone"):
@@ -100,13 +144,13 @@ class PatternTests(unittest.TestCase):
 
     def test_own_repo_allowance_is_exact(self):
         for line in (OWN_REPO + "-private", OWN_REPO + "_x", OWN_REPO + " " + HANDLE):
-            self.assertEqual([n for _, _, n in hits(diff("a.md", added=[line]))], ["person-handle"], line)
+            self.assertEqual([n for _, _, n in hits(diff("a.md", added=[line]))], ["person"], line)
         for line in (OWN_REPO, OWN_REPO + ".git", "(" + OWN_REPO + ")", "x/" + OWN_REPO + "/pulls"):
             self.assertEqual(hits(diff("a.md", added=[line])), [], line)
 
     def test_plugin_json_other_lines_still_checked(self):
         text = diff(".claude-plugin/plugin.json", added=['  "description": "' + HANDLE + '"'])
-        self.assertEqual([n for _, _, n in hits(text)], ["person-handle"])
+        self.assertEqual([n for _, _, n in hits(text)], ["person"])
 
     def test_plugin_json_author_allowance_is_for_the_handle_only(self):
         text = diff(".claude-plugin/plugin.json", added=['  "author": "' + HOME + '"'])
@@ -117,8 +161,8 @@ class PatternTests(unittest.TestCase):
         self.assertEqual(hits(text), [])
 
     def test_line_numbers_follow_the_hunk_header(self):
-        text = ("diff --git a/f b/f\n--- a/f\n+++ b/f\n@@ -4,0 +5,2 @@\n+ok\n+" + CASES["company-name"] + "\n")
-        self.assertEqual(hits(text), [("f", 6, "company-name")])
+        text = ("diff --git a/f b/f\n--- a/f\n+++ b/f\n@@ -4,0 +5,2 @@\n+ok\n+" + CASES["company"] + "\n")
+        self.assertEqual(hits(text), [("f", 6, "company")])
 
 
 class BypassTests(unittest.TestCase):
