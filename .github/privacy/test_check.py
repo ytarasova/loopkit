@@ -11,7 +11,7 @@ import check  # noqa: E402
 
 HOME = "/Us" + "ers/someone/x"
 # The named words exist in this file only reversed, so it never trips the gate it tests.
-HANDLE = "avosaratay"[::-1]
+HANDLE = "avosaraty"[::-1]
 COMPANY = "mtyap"[::-1]
 REPO = "mroftalp-yrdnuof"[::-1]
 PREFIXES = ("ltp"[::-1], "iap"[::-1])

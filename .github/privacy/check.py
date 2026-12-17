@@ -6,30 +6,58 @@
 
 Prints `<file>:<line>: <pattern name>` per hit, never the line itself, then exits 1; prints `ok` and exits 0 otherwise.
 """
+import hashlib
 import re
 import subprocess
 import sys
 from pathlib import Path
 
 PATTERNS = Path(__file__).resolve().parent / "patterns.txt"
-OWN_REPO = re.compile(r"(?i)ytarasova/loopkit(?![\w-])")  # the repo's own name is not a leak; loopkit-private is
+# the repo's own name (<handle>/loopkit, handle written reversed so it is not plain here) is not a leak; loopkit-private is
+OWN_REPO = re.compile(r"(?i)" + "avosaraty"[::-1] + r"/loopkit(?![\w-])")
+TOKEN = re.compile(r"[A-Za-z0-9-]+")
+LETTERS = re.compile(r"[a-z]*")
 PATTERN_FILE = ".github/privacy/patterns.txt"  # holds the patterns themselves
 PLUGIN_JSON = ".claude-plugin/plugin.json"  # its author object names the handle on purpose
 HUNK = re.compile(r"^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 
 
 def load_patterns(path=PATTERNS):
-    out = []
+    """Return (regexes, hashes): [(label, compiled regex)] and {sha256 hex of a lowercase token: label}."""
+    regexes, hashes = [], {}
     for raw in path.read_text(encoding="utf-8").splitlines():
         if raw.strip() and not raw.lstrip().startswith("#"):
-            name, regex = raw.split("\t", 1)
-            out.append((name, re.compile(regex)))
+            kind, label, value = raw.split("\t", 2)
+            if kind == "regex":
+                regexes.append((label, re.compile(value)))
+            else:
+                hashes[value.strip().lower()] = label
+    return regexes, hashes
+
+
+def _tokens(text):
+    """Each [A-Za-z0-9-]+ token, lowercased, plus its letters-only prefix; also every run of up to 3 dash-separated
+    parts inside it (so `a-<word>` is seen) with its prefix. ponytail: 3 parts caps the work on a hostile dash-chain."""
+    out = set()
+    for tok in TOKEN.findall(text.lower()):
+        parts = tok.split("-")
+        out.add(tok)
+        out.add(LETTERS.match(tok).group())
+        for i in range(len(parts)):
+            for n in (1, 2, 3):
+                run = parts[i:i + n]
+                out.add("-".join(run))
+                out.add("-".join(run[:-1] + [LETTERS.match(run[-1]).group()]))  # last part cut to its letters
+    out.discard("")
     return out
 
 
 def _names(text, patterns):
+    regexes, hashes = patterns
     text = OWN_REPO.sub(" ", text)
-    return [name for name, rx in patterns if rx.search(text)]
+    found = [label for label, rx in regexes if rx.search(text)]
+    found += [hashes[h] for t in sorted(_tokens(text)) if (h := hashlib.sha256(t.encode()).hexdigest()) in hashes]
+    return list(dict.fromkeys(found))
 
 
 def scan(diff_text, patterns=None):
@@ -54,7 +82,7 @@ def scan(diff_text, patterns=None):
                 text = line[1:]
                 if path != PATTERN_FILE:
                     for name in _names(text, patterns):
-                        if not (path == PLUGIN_JSON and name == "person-handle" and _in_author(text, in_author)):
+                        if not (path == PLUGIN_JSON and name == "person" and _in_author(text, in_author)):
                             yield shown, lineno, name
                     if path == PLUGIN_JSON:
                         in_author = _author_state(text, in_author)

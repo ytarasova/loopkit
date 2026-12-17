@@ -126,6 +126,7 @@ scripts; CI runs it on Python 3.10 and 3.14 on every PR and push to main, and gi
 This repo is public, so a privacy gate (`.github/workflows/privacy.yml`) fails any PR whose diff adds a line
 with a home-directory path, an internal repo or company name, a tracker issue id or a personal handle (the
 patterns are in `.github/privacy/patterns.txt`; only added lines count, and the repo's own name is allowed).
+Named words are kept in that file only as SHA-256 hashes, so the list itself leaks nothing.
 Check a branch locally with `python3 .github/privacy/check.py origin/main HEAD`.
 
 The intent skill credits Matt Pocock's `grilling` and Switch Dimension's
