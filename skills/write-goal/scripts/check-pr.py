@@ -145,7 +145,7 @@ LEVELS = (0, 14, 10)  # the kit that made a master plan name its level and paren
 REPORTS = (0, 14, 15)  # the kit that added report lines
 CLOSE = (0, 14, 21)  # the kit that added the close check
 LANDS_1A = (0, 14, 25)  # the kit whose step checks read 1a steps
-PLAN_ETA = (0, 14, 99)  # placeholder: set at merge
+PLAN_ETA = (0, 14, 26)  # the kit whose open plans carry their own ETA
 NEED = {"ui": "the flow in screenshots (two or more: where the person lands, through to the outcome)", "service": "a curl request and its response", "cli": 'a "$ <command>" run and its output'}
 
 

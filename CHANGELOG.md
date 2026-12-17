@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.14.26
 
 Plan ETAs: besides the goal's ETA on the Tracking line, each open plan carries its own, `- Plan <N> ETA: YYYY-MM-DD HH:MM <zone>`, under `## What is left` in the progress file, in the owner's local time and restated at every state change. A plan is open while a `Plan <N> step` line in `## Steps` is unticked or it has none; a finished plan needs no line. `check-goal.py` refuses an open plan with no ETA, one in UTC, and one before the Now line (in this machine's zone). Goals started on an older kit print what they printed before.
 
