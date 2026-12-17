@@ -60,8 +60,9 @@ Fails (exit 1) on what would break or mislead the run; warns on what a person sh
               "Risk: R0|R1|R2 because <reason>"
   step landing for a goal whose master plan says the step-landing release's "Kit:" or later: each unticked step carries
               "PR: own" (its own PR off main) or "After: Plan N step M" (a step it needs; one that exists, not itself,
-              no loop); a step naming "Branch: <name>" beside another whose branch holds unmerged commits of its own
-              (one based on the other, or both sharing unmerged commits) needs an "After:" naming it, else "stacked"
+              no loop; several may be listed); two open steps whose "Branch: <name>" branches share commits not on
+              origin/main, neither waiting on the other through any chain of After lines, are "stacked" (commits of a
+              step both wait on do not count): the upper one needs an "After:" naming the other
   repo        .superpowers/ is git-ignored when it exists; on a branch other than main, no kit file
               (CONSTITUTION.md, .claude/, the lessons file) changes unless the master plan says it touches one
 Settings: .claude/loopkit.json (see the write-goal skill).
@@ -226,56 +227,68 @@ def step_landings(plans: dict[str, str], ticked: set) -> tuple[list[str], list[s
     warns: list[str] = []
     steps = {(re.match(r"Plan (\d+)", h).group(1), m): line.replace("**", "").replace("`", "") for h, b in plans.items() for m, line in plan_steps(b)}
     name = lambda k: f"Plan {k[0]} step {k[1]}"
-    after: dict[tuple, set] = {}
+    after: dict[tuple, set] = {}  # every step's After lines, a ticked step's too; only an open step is held to them
     branches: dict[tuple, str] = {}
     for k, line in steps.items():
+        lists = re.findall(r"\bAfter:[ \t]*([^\n]*?)(?:\.(?=\s|$)|$)", line, re.M)  # each list runs to its period
+        named = [t for text in lists for t in re.findall(r"Plan (\d+) step (\d+[a-z]?)\b", text)]
+        after[k] = {t for t in named if t in steps and t != k}
+        if (b := re.search(r"\bBranch:[ \t]*([^\s,;]+)", line)) and re.fullmatch(r"[\w./+][\w./+-]*", bn := b.group(1).rstrip(").,;:")):
+            branches[k] = bn  # a plain name only: no leading "-", nothing git would read as a revision (b1^{}, b1~2)
         if k in ticked:
             continue
-        named = re.findall(r"\bAfter:[ \t]*(?:Plan (\d+) step (\d+[a-z]?)\b)?", line)
-        after[k] = set()
-        if not named and not re.search(r"\bPR:[ \t]*own\b", line):
+        if not lists and not re.search(r"(?<!plan )\bPR:[ \t]*own\b", line):  # its own field, not inside "Lands: plan PR: own branch"
             fails.append(f'"{name(k)}" has no landing order: add "PR: own" (its own PR off main) or "After: Plan N step M" (a step it needs).')
+        fails.extend(f'"{name(k)}" has an After: that names no step: write "After: Plan N step M".' for text in lists if not re.search(r"Plan \d+ step", text))
         for p, s in named:
-            if not p:
-                fails.append(f'"{name(k)}" has an After: that names no step: write "After: Plan N step M".')
-            elif (p, s) == k:
+            if (p, s) == k:
                 fails.append(f'"{name(k)}" is After itself: name the step it needs, or "PR: own".')
             elif (p, s) not in steps:
                 fails.append(f'"{name(k)}" is After Plan {p} step {s}, which the plan does not have.')
-            else:
-                after[k].add((p, s))
-        if (b := re.search(r"\bBranch:[ \t]*([^\s,;]+)", line)) and not b.group(1).startswith("-"):
-            branches[k] = b.group(1).rstrip(".")
-    for k in after:  # a step that can reach itself through its After lines is in a loop
+
+    def reach(k: tuple) -> set:  # every step k waits on, through the After lines of each
         seen, todo = set(), list(after[k])
         while todo:
             x = todo.pop()
-            if x == k:
-                fails.append(f'"{name(k)}" waits on itself through its After lines: break the loop.')
-                break
             if x not in seen:
                 seen.add(x)
-                todo += after.get(x, ())
+                todo += after[x]
+        return seen
+
+    reached = {k: reach(k) for k in steps}
+    fails.extend(f'"{name(k)}" waits on itself through its After lines: break the loop.' for k in steps if k in reached[k] and k not in ticked)
     git = lambda *a: subprocess.run(["git", *a], capture_output=True, text=True)  # argv list, no shell; refs are spelled in full, so none starts with "-"
     refs = {}  # a branch that does not exist skips this check only
     for k, b in branches.items():
         refs[k] = next((r for r in (f"refs/heads/{b}", f"refs/remotes/origin/{b}") if git("rev-parse", "--verify", "--quiet", r).returncode == 0), "")
     refs = {k: r for k, r in refs.items() if r}
-    for a, b in itertools.combinations(refs, 2):
-        unmerged = [git("rev-list", f"origin/main..{refs[k]}") for k in (a, b)]
-        up = [git("merge-base", "--is-ancestor", refs[x], refs[y]).returncode for x, y in ((a, b), (b, a))]  # 0: yes, 1: no
-        if any(r.returncode for r in unmerged) or any(c > 1 for c in up):
+    open_refs = [k for k in refs if k not in ticked]
+    if len(open_refs) < 2:
+        return fails, warns
+    sets: dict[tuple, set] = {}  # each branch's commits not on origin/main: one rev-list per branch, then set arithmetic only
+    for k in refs:
+        made = git("rev-list", f"origin/main..{refs[k]}")
+        if made.returncode:
             warns.append("git cannot say whether the branches of the open steps are stacked (no origin/main?): the stacked-branch check did not run")
-            break
-        if not set(unmerged[0].stdout.split()) & set(unmerged[1].stdout.split()):
+            return fails, warns
+        sets[k] = set(made.stdout.split())
+    for a, b in itertools.combinations(open_refs, 2):
+        if b in reached[a] or a in reached[b]:
+            continue  # one waits on the other, through any chain of After lines
+        shared = sets[a] & sets[b]
+        if not shared:
             continue
-        base_a, base_b = up[1] == 0 and up[0] != 0, up[0] == 0 and up[1] != 0  # a sits on b, or b on a
-        top = (a, b) if base_a else (b, a) if base_b else None
-        if (top and top[1] in after[top[0]]) or (not top and (b in after[a] or a in after[b])):
+        common = reached[a] & reached[b]  # what both wait on may own part of the shared commits (ticked steps too)
+        if any(c not in refs for c in common):
+            warns.append(f'"{name(a)}" and "{name(b)}" share commits not on main and both wait on a step whose branch is not known: '
+                         "this pair was not checked for stacking.")
             continue
-        low = (top or (a, b))[1]
-        fails.append(f'"{name((top or (a, b))[0])}" is stacked on {name(low)} (branches {branches[(top or (a, b))[0]]} and {branches[low]} share commits not on main) '
-                     f'with no After: add "After: {name(low)}" to the upper step, or give each its own branch off main.')
+        for c in common:
+            shared -= sets[c]
+        if shared:
+            top, low = (b, a) if sets[a] < sets[b] else (a, b)  # the one holding the other's commits is on top
+            fails.append(f'"{name(top)}" is stacked on {name(low)} (branches {branches[top]} and {branches[low]} share commits not on main) '
+                         f'with no After: add "After: {name(low)}" to the upper step, or give each its own branch off main.')
     return fails, warns
 
 

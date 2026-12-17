@@ -71,10 +71,13 @@ of their own; the write goes through the chief of staff, who is handed the sub-i
 `Lands:` says what unit a step joins; beside it each open step says how its branch is cut: `PR: own` (its own PR off main)
 or `After: Plan N step M` (it really needs that step first). From the step-landing kit (`STEP_LANDING` in `check-pr.py`)
 `check-goal.py` fails an open step with neither, an `After:` naming a step the plan lacks or the step itself, and a loop of
-`After:` lines. A step may name its branch, `Branch: <name>`: when two open steps name existing branches and one holds
-commits of the other that are not on origin/main (it is based on the other, or both share unmerged commits), the upper step
-needs an `After:` naming the other, or it fails as "stacked". A step with no `Branch:`, or a branch that does not exist,
-skips only that git check; with no origin/main to compare against it warns that the check did not run.
+`After:` lines; `After:` may list several steps ("After: Plan 1 step 1, Plan 1 step 2"), and each must exist. A step that says
+`Lands: set` or `Lands: plan PR` and builds on the step before it writes `After:`, not `PR: own`. A step may name its branch,
+`Branch: <name>`: when two open steps name existing branches that share commits not on origin/main, and neither waits on the
+other through any chain of `After:` lines, they are "stacked" and the upper one (the one holding the other's commits) needs an
+`After:` naming the other. Commits that belong to a step both wait on (a ticked one too) do not count. A step with no
+`Branch:`, or a branch that does not exist, skips only that git check, and so warns when both steps wait on it; with no
+origin/main to compare against it warns that the check did not run.
 
 ## Risk levels and run rules
 

@@ -997,11 +997,55 @@ def step_landing_test() -> None:
         assert '"Plan 1 step 1" is stacked on Plan 1 step 2' in out, out  # which step is on top comes from ancestry, not from order
         assert "stacked" not in on("b-base", "b-top", "", " After: Plan 1 step 1.")
         assert "stacked" not in on("b-top", "b-base", " After: Plan 1 step 2.", "")
-        assert "stacked on Plan 1 step 1" in on("b-base", "b-top", " After: Plan 1 step 2.", "")  # an After the wrong way round does not count
+        assert "stacked" not in on("b-base", "b-top", " After: Plan 1 step 2.", "")  # an After either way round says which comes first
         assert "stacked" in on("b-top", "b-sib") and "stacked" not in on("b-top", "b-sib", "", " After: Plan 1 step 1.")  # neither is an ancestor
         assert "stacked" not in on("b-sib", "b-top", " After: Plan 1 step 2.", "")
-        for apart in (("b-base", "b-side"), ("b-base", "b-flat"), ("b-base", "no-such-branch"), ("b-base", "--all")):
+        for apart in (("b-base", "b-side"), ("b-base", "b-flat"), ("b-base", "no-such-branch"), ("b-base", "--all"), ("b-base", "b-base^{}")):
             assert "stacked" not in on(*apart) and "did not run" not in on(*apart), (apart, on(*apart))
+
+        # chains, siblings, lists and the other spellings: step 1 on b-base, b-top and b-sib cut from it, b-top2 from b-top
+        g("checkout", "-q", "-b", "b-top2", "b-top")
+        g("commit", "-q", "--allow-empty", "-m", "b-top2")
+        g("checkout", "-q", base_branch)
+        st = lambda *parts, **kw: check(master=two(gated, *parts), **kw)
+        s1, a1 = " PR: own. Branch: b-base.", " After: Plan 1 step 1."
+        for out in (st(s1, a1 + " Branch: b-top.", " After: Plan 1 step 2. Branch: b-top2."),  # a chain: 3 is not compared with 1
+                    st(s1, a1 + " Branch: b-top.", " After: Plan 1 step 1, Plan 1 step 2. Branch: b-top2."),  # a list: the second item counts
+                    st(s1, a1 + " Branch: b-top.", a1 + " Branch: b-sib.")):  # siblings, both cut from step 1's branch
+            assert "stacked" not in out and "not checked" not in out and "landing order" not in out, out
+        out = st(s1, a1 + " Branch: b-top2.", a1 + " Branch: b-top.")  # 2 is really built on 3, both After 1
+        assert '"Plan 1 step 2" is stacked on Plan 1 step 3' in out, out
+        assert "stacked" in st(s1, a1 + " Branch: b-top.", " After: Plan 1 step 1. Branch: b-top2.")  # 3 sits on 2 and does not wait on it
+        done1 = lambda s: st(s, a1 + " Branch: b-top.", a1 + " Branch: b-sib.", progress=done)
+        assert "stacked" not in done1(s1) and "not checked" not in done1(s1)  # step 1 ticked, its branch still there
+        out = done1(" PR: own. Branch: gone.")  # step 1 ticked and its branch deleted: the pair cannot be told apart, so it says so
+        assert "stacked" not in out and 'this pair was not checked for stacking' in out, out
+        assert "not checked" not in st(" PR: own. Branch: gone.", a1 + " Branch: b-side.", a1 + " Branch: b-top.", progress=done)  # nothing shared, nothing to say
+        out = st(s1, a1 + ", Plan 1 step 9.", " PR: own.")  # every item of a list is read
+        assert "is After Plan 1 step 9, which the plan does not have" in out, out
+        assert "stacked on" in st(s1, " PR: own (Branch: b-top).", " PR: own.")  # a branch in parentheses is read
+        assert "stacked on" in st(s1, " PR: own. Branch: b-top.", " PR: own.")
+        out = st(" Lands: plan PR: own branch, one reviewer.", ok, ok)  # "PR: own" inside a Lands reason is not the field
+        assert 'Plan 1 step 1" has no landing order' in out and 'Plan 1 step 2" has no landing' not in out, out
+
+        # cost: 20 steps on a chain of 20 branches make at most one rev-list each, not one set of git calls per pair
+        plan_text = "**Steps**\n\n" + "\n".join(f"{i}. s Model: sonnet. Estimate: 1h. Risk: R1 because x. " + (f"After: Plan 1 step {i - 1}. " if i > 1 else "PR: own. ")
+                                                   + f"Branch: p{i}. Lands: main." for i in range(1, 21)) + "\n\n**Gates**\n"
+        for i in range(1, 21):
+            g("checkout", "-q", "-b", f"p{i}", f"p{i - 1}" if i > 1 else base_branch)
+            g("commit", "-q", "--allow-empty", "-m", f"p{i}")
+        g("checkout", "-q", base_branch)
+        cg, calls, run_git, here = importlib.import_module("check-goal"), [], subprocess.run, os.getcwd()
+        subprocess.run = lambda cmd, *a, **k: (calls.append(cmd), run_git(cmd, *a, **k))[1]
+        os.chdir(repo)
+        try:
+            fails, warns = cg.step_landings({"Plan 1: x": plan_text}, set())
+        finally:
+            subprocess.run, _ = run_git, os.chdir(here)
+        assert not fails and not warns, (fails, warns)
+        assert sum(c[1] == "rev-list" for c in calls) == 20, [c for c in calls if c[1] == "rev-list"]
+        assert len(calls) <= 50, len(calls)
+
         g("update-ref", "-d", "refs/remotes/origin/main")
         out = on("b-base", "b-top")
         assert "warn: git cannot say whether the branches of the open steps are stacked" in out and "stacked on" not in out, out
