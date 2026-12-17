@@ -1,0 +1,20 @@
+changelog.d/agy-run-record.md
+  h_49e32adfdccd7c 1-5
+skills/write-goal/scripts/progress.py
+  h_49e32adfdccd7c 14-16,21-22,94-121,123-125,127-137,141,146-147,205-206
+skills/write-goal/scripts/test_goal_kit.py
+  h_49e32adfdccd7c 1159-1263,2856
+skills/write-goal/templates/progress.md
+  h_49e32adfdccd7c 12-13
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "b8cf6c38fa08ec6572f2af43dc8dd5f90269dade",
+  "prompts": {},
+  "humans": {
+    "h_49e32adfdccd7c": {
+      "author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
