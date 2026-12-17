@@ -600,6 +600,21 @@ class Guard(unittest.TestCase):
             shell_guard.level = real
         self.assertLess(took, 1.0, f"judge took {took:.2f}s")
 
+    def test_unclosed_arithmetic_spans_cost_bounded_work(self):
+        sys.dont_write_bytecode = True
+        sys.path.insert(0, os.path.dirname(GUARD))
+        import shell_guard
+        real = shell_guard.level
+        shell_guard.level = lambda cwd: {"level": "L3", "session": "x", "parent": ""}
+        try:
+            for c in ("$((" * 6000, "((" * 6000, "$(( $((" * 4000):
+                t = time.process_time()
+                shell_guard.judge(c, self.repo)
+                took = time.process_time() - t
+                self.assertLess(took, 3.0, f"judge took {took:.2f}s CPU on {c[:6]}...")  # each close() scans to the end
+        finally:
+            shell_guard.level = real
+
     # the hook itself
     def test_malformed_json_fails_open(self):
         out, err = self.run_hook("", raw="{not json")

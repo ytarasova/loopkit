@@ -108,6 +108,8 @@ def no_arith(text):
         if s is not None and tries < 100:
             tries += 1
             k = close(text, s + 2)  # the `)` that closes the inner paren; the outer one follows
+            if k >= len(text):
+                tries += 19  # unclosed: it scanned to the end, so a text of unclosed spans pays for only a few of them
             inner = extract(text[s + 2:k])[0]
             loop = re.search(r"\bfor\s*$", text[:i]) is not None
             if text[k + 1:k + 2] == ")" and not re.search(r"\n|[\w$\]]\s+[\w$]" if loop else r"[;\n]|[\w$\]]\s+[\w$]", inner):
