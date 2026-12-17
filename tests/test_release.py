@@ -758,12 +758,12 @@ class ReleaseTest(unittest.TestCase):
                 release.post_merge_push(env.work, env.tip("main"))
         self.assertNotIn("0.14.4", env.show("CHANGELOG.md"))
 
-    def test_an_old_style_unreleased_pr_still_releases_and_needs_no_tool(self):
+    def test_an_old_style_unreleased_pr_still_releases_through_the_collect(self):
         env = self.scratch()
         env.squash("feat (#11)")
         sha, fake, ok = self.pm(env)
         self.assertTrue(ok, getattr(self, "err", ""))
-        self.assertEqual([c for c in fake.calls if c[0] == "uvx"], [])
+        self.assertEqual(len([c for c in fake.calls if c[0] == "uvx"]), 1)
         log = env.show("CHANGELOG.md")
         sec = self.section(log)
         self.assertIn("A change.", sec)
@@ -786,6 +786,15 @@ class ReleaseTest(unittest.TestCase):
         self.assertNotIn("Unreleased", log)
         self.assertEqual(git(env.origin, "ls-tree", "--name-only", "main", "changelog.d/"), "changelog.d/scriv.ini")
         self.assertIn("## 0.14.3\n\nOld.", log)  # the earlier release is untouched
+
+    def test_unreleased_only_lands_at_the_marker_not_in_place(self):
+        env = self.scratch(unreleased=False)
+        env.commit_main("log (#11)", {"CHANGELOG.md": "# Changelog\n\n## 0.14.3\n\nOld.\n\n<!-- scriv-insert-here -->\n\n## Unreleased\n\nA change.\n\n## 0.14.2\n\nOlder.\n"})
+        sha, fake, ok = self.pm(env)
+        self.assertTrue(ok, getattr(self, "err", ""))
+        log = env.show("CHANGELOG.md")
+        self.assertEqual(re.findall(r"^## .*$", log, re.M), ["## 0.14.3", "## 0.14.4", "## 0.14.2"])  # at the marker, below what is above it
+        self.assertLess(log.index("<!-- scriv-insert-here -->"), log.index("## 0.14.4"))
 
     def test_no_fragment_and_no_unreleased_releases_nothing(self):
         env = self.scratch(unreleased=False)  # changelog.d holds only scriv.ini

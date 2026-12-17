@@ -10,7 +10,8 @@ a stuck workflow); then the workflow finds nothing to release (no fragment, no `
 
 A PR's change note is one fragment file, changelog.d/<anything unique>.md, collected at release time by scriv
 (pinned below; config in changelog.d/scriv.ini) into the new `## 0.14.N` section of CHANGELOG.md. An old-style PR
-that still has a `## Unreleased` section works too; with both, everything lands in the same `## 0.14.N`.
+that still has a `## Unreleased` section works too; it is always collected at the marker with any fragments, into the
+same `## 0.14.N`.
 
 --post-merge version: on origin/main, when it has a changelog fragment or its CHANGELOG has `## Unreleased`, and its
    tip is not itself a release commit, makes the version commit (c, with the same diff self-check), pushes it to
@@ -151,18 +152,15 @@ def set_version(repo, n):
     span, frags = unreleased_span(text), sorted(glob.glob(os.path.join(repo, FRAGMENTS, "*.md")))
     if not span and not frags:
         raise Refuse(f"nothing to release: no {FRAGMENTS}/*.md fragment and no `## Unreleased` heading in CHANGELOG.md")
-    if frags:
-        if span:  # an old-style PR: its section goes through the same collect, so both end up in one `## {v}`
-            with open(os.path.join(repo, FRAGMENTS, "00-unreleased.md"), "w") as f:
-                f.write(text[span[0]:span[1]].split("\n", 1)[1].strip() + "\n")
-            text = text[:span[0]] + text[span[1]:]
-            with open(path, "w") as f:
-                f.write(text)
-        ok(repo, *SCRIV, "collect", "--version", v, "--no-add", "--no-edit")  # scriv would read add/edit from git config
-        with open(path) as f:
-            text = f.read()
-    elif span:
-        text = text[:span[0]] + f"## {v}" + text[span[0] + len("## Unreleased"):]
+    if span:  # an old-style section always goes through the collect, so it lands at the marker with any fragments
+        with open(os.path.join(repo, FRAGMENTS, "00-unreleased.md"), "w") as f:
+            f.write(text[span[0]:span[1]].split("\n", 1)[1].strip() + "\n")
+        text = text[:span[0]] + text[span[1]:]
+        with open(path, "w") as f:
+            f.write(text)
+    ok(repo, *SCRIV, "collect", "--version", v, "--no-add", "--no-edit")  # scriv would read add/edit from git config
+    with open(path) as f:
+        text = f.read()
     sec = re.search(rf"^## {re.escape(v)}[ \t]*$(.*?)(?=^## |\Z)", text, re.M | re.S)
     if not sec:
         raise Refuse(f"CHANGELOG.md has no `## {v}` section after collecting the fragments")
