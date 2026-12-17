@@ -54,7 +54,7 @@ class Gate(unittest.TestCase):
 
     def refused(self, command, env=None):
         reason, _ = self.run_hook(command, {**LEVEL, "STUB_EXIT": "1", "STUB_OUT": STALE, **(env or {})})
-        self.assertIsNotNone(reason, f"allowed: {command}")
+        assert reason is not None, f"allowed: {command}"  # not assertIsNotNone: this narrows the type for the callers
         return reason
 
     def allowed(self, command, env=None):

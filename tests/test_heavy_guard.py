@@ -5,6 +5,8 @@ tests/fixtures/heavy-checks.txt.
     python3 -W error::DeprecationWarning -m unittest tests/test_heavy_guard.py
 """
 
+# A failed match or lookup raises in a test, which fails it: the Optional rules would only add asserts.
+# pyright: reportOptionalSubscript=false
 import json
 import os
 import shutil

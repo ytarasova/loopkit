@@ -337,7 +337,7 @@ class FromAde(unittest.TestCase):
 class FromOrca(FromAde):
     """No LOOPKIT_LEVEL and no TMUX: the level file that names the session's Orca terminal, else its Orca workspace."""
 
-    def read(self, term="term_1", space="ws_1", **extra):
+    def read(self, term: str | None = "term_1", space: str | None = "ws_1", **extra):  # None: the variable is left unset
         return super().read(**{"TMUX": None, "TMUX_PANE": None, "ORCA_TERMINAL_HANDLE": term, "ORCA_WORKSPACE_ID": space, **extra})
 
     def test_level_file_gives_level_and_parent(self):
@@ -471,9 +471,9 @@ class FromOrca(FromAde):
         self.assertIsNone(self.read(term=None, space=None))
 
     # the tmux-only cases of FromAde do not apply to this source
-    test_tmux_timeout_is_none_and_fast = test_tmux_failure_is_none = None
-    test_socket_mismatch_is_none = test_term_suffix_is_stripped = test_a_name_cannot_walk_out_of_the_levels_dir = None
-    test_no_pane_is_no_level = test_tmux_unset_does_not_read_the_file = None
+    test_tmux_timeout_is_none_and_fast = test_tmux_failure_is_none = None  # pyright: ignore[reportAssignmentType]  # None hides the inherited test
+    test_socket_mismatch_is_none = test_term_suffix_is_stripped = test_a_name_cannot_walk_out_of_the_levels_dir = None  # pyright: ignore[reportAssignmentType]
+    test_no_pane_is_no_level = test_tmux_unset_does_not_read_the_file = None  # pyright: ignore[reportAssignmentType]
 
 
 if __name__ == "__main__":

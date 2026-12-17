@@ -329,7 +329,7 @@ def git_changed(a: str, b: str) -> list[str] | None:
 def notes_and_guide(body: str, files: list[str], lay: dict = PR_BODY) -> list[str]:
     """What a deliverable tells its users: the release notes, and the guide they follow."""
     out = []
-    notes = section(body, "Release notes", *((r"#{2,3}", r"#{1,3}[ \t]") if lay["notes_h3"] else ()))
+    notes = section(body, "Release notes", *((r"#{2,3}", r"#{1,3}[ \t]") if lay["notes_h3"] else ()))  # pyright: ignore[reportArgumentType]  # the tuple is (head, end) or empty; pyright reads its length as open
     if lay["docs_line"]:  # the guide is one line: its "updated, <path>" or "not-applicable, <why>" is read as the section would be
         docs = DOCS.search(masked(uncommented(body.replace("\r\n", "\n"))))
         guide, head, name = (docs.group(1) + docs.group(2)) if docs else "", '"**Docs**" line', "Docs"
@@ -457,7 +457,7 @@ def problems(body: str, files: list[str], surfaces: dict[str, list[str]], checks
             out.append(f"an R2 change needs a {review_name} line naming opus or fable, the model that reviewed it")
         own = re.search(rf"^[^\w\n]*{lay['own_review']}\b[^\n]*", review, re.M | re.I)
         if own and not re.search(r"\b(?:haiku|sonnet|opus|fable)\b", own.group(0), re.I):
-            what = "Self-review" if lay["own_review"] == PR_BODY["own_review"] else re.search(lay["own_review"], own.group(0), re.I).group(0).capitalize()
+            what = "Self-review" if lay["own_review"] == PR_BODY["own_review"] else re.search(lay["own_review"], own.group(0), re.I).group(0).capitalize()  # pyright: ignore[reportOptionalMemberAccess]  # own matched this pattern
             out.append(f'the {what} line names no model: say which ran it, in a context that did not write the change ("{what}, by a fresh opus context: ...")')
         if step:  # a task's own evidence: the owner's reader judged it as the owner would (write-goal/owner-reader.md)
             read = re.search(r"^[^\w\n]*owner read\w*\b[^\w\n]*\w[^\n]*", review, re.M | re.I)
@@ -563,7 +563,7 @@ def read_diff(pr: dict | None = None, base: str = "origin/main", names_only: boo
     against `base`. (counts, lines), or an error string when it cannot be read."""
     def git(*a: str) -> subprocess.CompletedProcess:
         r = subprocess.run(["git", "-c", "core.quotePath=false", *a], capture_output=True)  # bytes: a binary file or a lone CR is no decode error
-        r.stdout, r.stderr = (x.decode("utf-8", "surrogateescape") for x in (r.stdout, r.stderr))
+        r.stdout, r.stderr = (x.decode("utf-8", "surrogateescape") for x in (r.stdout, r.stderr))  # pyright: ignore[reportAttributeAccessIssue]  # bytes in, str out: callers read text
         return r
     try:
         if pr:

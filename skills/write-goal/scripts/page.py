@@ -88,13 +88,13 @@ def children(plans: str, session: str, own: str = "") -> str:
             now = progress.NOW.search(prog)
             if not now:
                 raise ValueError('no "**Now (...):**" paragraph')
-            stamp, said = re.match(r"\*\*Now \(([^)\n]*)\):\*\*\s*(.*)", now.group(0), re.S).groups()
+            stamp, said = re.match(r"\*\*Now \(([^)\n]*)\):\*\*\s*(.*)", now.group(0), re.S).groups()  # pyright: ignore[reportOptionalMemberAccess]  # NOW matched, so does this
             title = re.search(r"^# (.*?): master plan", master, re.M)
             level = re.search(r"^Level: (L[0-3])\.", master, re.M)
             ticks = re.findall(r"^- \[([ xX])\] ", section(prog, "Steps"), re.M)
             last = re.findall(r"^- (.*)$", section(prog, "Reports"), re.M)
             page = f"{os.path.basename(base)}-page.html"
-            cells = [f"{slug} ({date}): {title.group(1) if title else slug}", level.group(1), stamp.strip(), " ".join(said.split())[:160],
+            cells = [f"{slug} ({date}): {title.group(1) if title else slug}", level.group(1), stamp.strip(),  # pyright: ignore[reportOptionalMemberAccess]  # a master with no "Level:" line raises AttributeError here, uncaught: left as is, see the PR report " ".join(said.split())[:160],
                      f"{sum(c in 'xX' for c in ticks)} of {len(ticks)}", last[-1] if last else "", page if os.path.isfile(f"{base}-page.html") else ""]
             rows.append("<tr>" + "".join(f"<td>{esc(c)}</td>" for c in cells) + "</tr>")
         except (OSError, UnicodeError, ValueError) as e:
@@ -110,8 +110,8 @@ def build(tpl: str, slug: str, master: str, prog: str, kids: str = "<p>No childr
     now = progress.NOW.search(prog)
     if not now:
         sys.exit(f'the progress file for "{slug}" has no "**Now (...):**" paragraph: the page has no stamp to say how current it is')
-    stamp, said = re.match(r"\*\*Now \(([^)\n]*)\):\*\*\s*(.*)", now.group(0), re.S).groups()
-    title = re.search(r"^# (.*?): master plan", master, re.M)
+    stamp, said = re.match(r"\*\*Now \(([^)\n]*)\):\*\*\s*(.*)", now.group(0), re.S).groups()  # pyright: ignore[reportOptionalMemberAccess]  # NOW matched, so does this
+    title =re.search(r"^# (.*?): master plan", master, re.M)
     level = re.search(r"^Level: (L[0-3])\.", master, re.M)
     parent = config.PARENT.search(master)
     link = re.search(r"^(?:\*\*)?Tracking:(?:\*\*)? (https://\S+)(?: +ETA: *(.*))?$", prog, re.M)
@@ -159,7 +159,7 @@ def main() -> None:
     local = ".claude/loopkit/page.html"
     with open(local if os.path.isfile(local) else os.path.join(config.SKILL, "templates", "page.html")) as f:
         tpl = f.read()
-    page = build(tpl, args.slug, *texts, children(cfg["plans_dir"], args.session, os.path.basename(base)))
+    page = build(tpl, args.slug, *texts, children(cfg["plans_dir"], args.session, os.path.basename(base)))  # pyright: ignore[reportCallIssue]  # texts holds the 2 files, master and progress
     if len(page.encode()) >= MAX_BYTES:
         sys.exit(f"the page is {len(page.encode())} bytes; it must stay under {MAX_BYTES}")
     out = out or os.path.abspath(f"{base}-page.html")

@@ -1,0 +1,14 @@
+{
+  "compilerOptions": {
+    "strict": true,
+    // The engine's types are stand-ins typed `any` (.github/typecheck/claude-code.d.ts), so a callback on one has no type to
+    // give its parameters: noImplicitAny would flag every one of them. Everything else strict checks stays on.
+    "noImplicitAny": false,
+    "noEmit": true,
+    "target": "es2022",
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "types": []
+  },
+  "files": ["hooks/hive.ts", "hooks/hive.test.ts", ".github/typecheck/claude-code.d.ts"]
+}

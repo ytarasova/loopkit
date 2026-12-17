@@ -288,7 +288,7 @@ def check(goal: str, master: str, prog: str, cfg: dict, evidence: str = "") -> t
     grant = re.search(r"\b(?:Granted|Authority)[^:\n]{0,40}:\s*(.*?)(?:\.(?=\s+[A-Z]|\s*$)|\n)", goal)
     # A clause that names merging only to withhold it ("never merge", "no merging", "merge conflicts") grants none.
     granted = grant and re.sub(r"\b(?:never|not|no)\s+(?:\w+\s+){0,2}?merg\w*|\bmerge\s+conflicts?\b", "", grant.group(1), flags=re.I)
-    if new and granted and re.search(r"\bmerg", granted, re.I) and not re.match(r"none\b", granted, re.I):
+    if new and grant and granted and re.search(r"\bmerg", granted, re.I) and not re.match(r"none\b", granted, re.I):
         if not re.search(r"`[^`\n]*\bmerge\b[^`\n]*`", grant.group(1)):
             fails.append("a merge grant names its command (`gh pr merge --squash --admin`, a merge train's), in the owner's "
                          "terms: a run refuses a merge the goal names only by a process")
@@ -398,7 +398,7 @@ def check(goal: str, master: str, prog: str, cfg: dict, evidence: str = "") -> t
         ticked = set(re.findall(r"^- \[x\] Plan (\d+) step (\d+[a-z]?)\b", sections(prog).get("Steps", ""), re.M | re.I))
         for head, body in plans.items() if risk else ():  # each open step names its risk level and why
             for m, line in plan_steps(body):
-                if (re.match(r"Plan (\d+)", head).group(1), m) in ticked:
+                if (re.match(r"Plan (\d+)", head).group(1), m) in ticked:  # pyright: ignore[reportOptionalMemberAccess]  # plans' keys all match
                     continue
                 got = re.search(r"\bRisk:[ \t]*(\w*)(?:[ \t]+because[ \t]+(?!\w+:)(\S))?", line.replace("**", "").replace("`", ""))
                 if not got:
@@ -410,9 +410,9 @@ def check(goal: str, master: str, prog: str, cfg: dict, evidence: str = "") -> t
         if ladder and "tracker" in cfg and not re.search(r"^Issue: (?:[A-Z][A-Z0-9]{1,9}-|#)\d+\b[: \t]+\S", master, re.M):
             fails.append('master plan has no "Issue: ABC-12: <title>" line: the parent issue this goal tracks, with its title')
         claims = re.findall(PROVES, "\n".join(plans.values()))
-        proven = set(re.findall(r"\bUC\d+\b", "\n".join(claims)))
+        proved = set(re.findall(r"\bUC\d+\b", "\n".join(claims)))  # not `proven`: a function below has that name
         for uc in cases:
-            if uc not in proven:
+            if uc not in proved:
                 fails.append(f'{uc} is proven by no plan step ("Proves {uc}."): a use case no step proves is a hole')
         rows = re.findall(r"^\| *\d+ *\|", secs.get("Order", ""), re.M)
         if len(rows) != len(plans):
@@ -436,7 +436,7 @@ def check(goal: str, master: str, prog: str, cfg: dict, evidence: str = "") -> t
             if "**Gates**" in body and not items:
                 fails.append(f'"{head}" has no gate ("- **G1 name.** ...")')
             for item in items:
-                gid = int(re.match(r"- \*\*G(\d+)", item).group(1))
+                gid = int(re.match(r"- \*\*G(\d+)", item).group(1))  # pyright: ignore[reportOptionalMemberAccess]  # the split makes every item start so
                 if gid in defined:
                     fails.append(f"G{gid} is defined twice ({defined[gid]} and {head})")
                 defined[gid] = head
@@ -494,7 +494,7 @@ def check(goal: str, master: str, prog: str, cfg: dict, evidence: str = "") -> t
         if plan_eta:
             steps = re.findall(r"^- \[( |x)\] Plan (\d+) step\b", section_of(psecs, "Steps"), re.M | re.I)
             left = section_of(psecs, "What is left")
-            for n in (re.match(r"Plan (\d+):", h).group(1) for h in plans):
+            for n in (re.match(r"Plan (\d+):", h).group(1) for h in plans):  # pyright: ignore[reportOptionalMemberAccess]  # plans' keys all match
                 if all(m.lower() == "x" for m, p in steps if p == n) and any(p == n for _, p in steps):
                     continue  # finished: needs no ETA (one is allowed)
                 found = re.search(rf"^- Plan {n} ETA:[ \t]+(\d{{4}}-\d\d-\d\d \d\d:\d\d) ([A-Za-z+-][\w+:-]{{0,9}})(?![\w+:-])", left, re.M)
@@ -502,7 +502,7 @@ def check(goal: str, master: str, prog: str, cfg: dict, evidence: str = "") -> t
                 if k > 1:
                     fails.append(f"Plan {n} has {k} ETA lines under ## What is left: keep one.")
                 if found:
-                    plan_etas[n] = found.groups()
+                    plan_etas[n] = (found.group(1), found.group(2))
                 if not found and not re.search(rf"^- Plan {n} ETA:.*\{{\{{FILL", left, re.M):  # an unfilled blank fails on its own
                     fails.append(f'Plan {n} is open and has no ETA: add "- Plan {n} ETA: YYYY-MM-DD HH:MM <zone>" under ## What is left, '
                                  "from measured durations, in the owner's local time")
@@ -545,7 +545,7 @@ def check(goal: str, master: str, prog: str, cfg: dict, evidence: str = "") -> t
                          "dispatch, then run a fresh pass at least every 30 min (write-goal/owner-reader.md)")
         elif owner and flying:
             utc = lambda t: datetime.datetime.strptime(t, "%Y-%m-%d %H:%M").replace(tzinfo=datetime.timezone.utc)
-            age = int((datetime.datetime.now(datetime.timezone.utc) - utc(watched.group(1))).total_seconds() // 60)
+            age = int((datetime.datetime.now(datetime.timezone.utc) - utc(watched.group(1))).total_seconds() // 60)  # pyright: ignore[reportOptionalMemberAccess]  # `flying and not watched` was handled above
             if age > 45:
                 fails.append(f"the watch is {age} min old while work is in flight: a fresh pass runs at least every 30 min "
                              "(dispatch a watch pass, then progress.py watch)")
@@ -607,7 +607,7 @@ def check(goal: str, master: str, prog: str, cfg: dict, evidence: str = "") -> t
                     text = line.replace(f"({evidence}/{step.group(1)}.{step.group(2)}.md)", "")  # the evidence path is not a reason
                     segs = re.split(r"\bmerged:", text)[1:]  # each "merged:" runs to the next one or the line end
                     nones = [s.strip()[5:].strip() for s in segs if s.strip().startswith("none:")]
-                    nums = {int(n) for s in segs for n in re.findall(r"#(\d+)", re.match(r"\s*(?:#\d+(?:\s*(?:,|&|and)?\s*)?)*", s).group())}
+                    nums = {int(n) for s in segs for n in re.findall(r"#(\d+)", re.match(r"\s*(?:#\d+(?:\s*(?:,|&|and)?\s*)?)*", s).group())}  # pyright: ignore[reportOptionalMemberAccess]  # the pattern can match empty
                     if any(not r for r in nones):
                         fails.append(f'{at} has "merged: none" with no reason: say why nothing merged.')
                     if not nones and not nums:
@@ -704,7 +704,7 @@ def main() -> None:
         else:
             missing.append(f"missing or empty: {path}")
             texts.append("")
-    fails, warns = check(*texts, cfg, f"{base}-evidence")
+    fails, warns = check(*texts, cfg, f"{base}-evidence")  # pyright: ignore[reportCallIssue]  # texts holds the 3 files, goal, master, progress
     branch = git_fact("branch")
     if not branch:
         warns.append("HEAD is detached: the kit-on-a-feature-branch check did not run")
