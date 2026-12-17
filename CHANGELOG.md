@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.14.28
+## 0.14.27
 
 `bin/heavy` queue order and cleanup fixes (main's CI was red on `test_heavy.py` under Python 3.14).
 
