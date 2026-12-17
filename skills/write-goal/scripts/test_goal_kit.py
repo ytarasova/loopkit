@@ -290,7 +290,7 @@ def risk_pr_test() -> None:
         at(extra={"a\rb.sh": "x\n"})
         assert "changes src/a\rb.sh, which matches" in chk("Risk: R0 because x", quick, {"risk_r2": ["src/a\rb.sh"]})
         # R2 names opus or fable in its Review
-        assert "naming opus or fable" in chk("Risk: R2 because x", base.replace("opus", "sonnet"))
+        assert "naming opus, fable or a gemini" in chk("Risk: R2 because x", base.replace("opus", "sonnet"))
         assert chk("Risk: R2 because x", base.replace("opus", "fable")).strip() == "ok"
         # a PR: the head and its base are fetched and diffed; an unfetchable one fails, never passes
         head = at(ops_sh=sh.replace("echo a", "echo A"))
@@ -1994,7 +1994,7 @@ def pr_body_ci_shape_test() -> None:
         assert "Checks has no line for the final pass" in pr(CI_BODY.replace("- final pass: cross-checked, clean\n", ""))
         assert "Checks has no line for an outside review" in pr(CI_BODY.replace("- outside review, by a fresh opus context: clean\n", ""))
         assert "the Outside review line names no model" in pr(CI_BODY.replace("by a fresh opus context", "by a fresh context"))
-        assert "needs a Checks line naming opus or fable" in pr(CI_BODY.replace("Risk: R1", "Risk: R2").replace("opus", "sonnet"))
+        assert "needs a Checks line naming opus, fable or a gemini" in pr(CI_BODY.replace("Risk: R1", "Risk: R2").replace("opus", "sonnet"))
         assert pr(CI_BODY.replace("Risk: R1", "Risk: R2")).strip() == "ok"
         one = CI_BODY.split("## Checks")[0] + "## Checks\n\n- simplify: nothing to cut here\n"
         assert cpr.problems(one, [], {}, ["tests", "lint"], risk="R0", lay=lay) == [], cpr.problems(one, [], {}, ["tests", "lint"], risk="R0", lay=lay)
