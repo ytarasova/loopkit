@@ -20,6 +20,9 @@ loopkit work item (`levels-mod`, session kit-levels-mod, parent loopkit-orchestr
 - Until 2026-12-17 02:00 UTC (21:00 ET): no `mise install` or anything that triggers it (the laptop's unauthenticated
   GitHub API limit is at 0); bun from PATH, else `PATH=~/.local/share/mise/installs/bun/1.4.4/bin:$PATH`. In every
   brief that runs checks (chief-of-agents, 01:18 UTC).
+- No session or subagent starts a synthetic CPU burner or load generator on this laptop. A timing or flaky reproduction
+  runs as one job under `heavy`, its pressure from a shrunken budget inside the test (chief-of-agents, 2026-12-17
+  01:40 UTC). In every brief.
 - Until mise is fixed: gitleaks only as `/opt/homebrew/bin/gitleaks` (a bare `gitleaks` is a mise shim that installs
   and burns the API limit). In every brief that runs evidence or checks (chief-of-agents, 01:22 UTC).
 - Every agent session starts through `ade new` (ADE_AGENT runs `claude --dangerously-skip-permissions`); never another
