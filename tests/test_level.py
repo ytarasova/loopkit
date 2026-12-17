@@ -360,13 +360,35 @@ class FromOrca(FromAde):
         self.assertEqual(self.read()["session"], "s2")
 
     def test_damaged_file_is_none(self):
-        for text in ("LOOPKIT_LEVEL=L9\n", "LOOPKIT_LEVEL=\n", "junk\n", ""):
+        for text in ("LOOPKIT_LEVEL=L9\n", "LOOPKIT_LEVEL=\n", "LOOPKIT_LEVEL=L3 \n", "junk\n", ""):
             self.levelfile("s1", text + "ORCA_TERMINAL=term_1\n")
             self.assertIsNone(self.read(), text)
 
-    def test_the_first_level_line_counts(self):
-        self.levelfile("s1", "ORCA_TERMINAL=term_9\nORCA_TERMINAL=term_1\nLOOPKIT_LEVEL=L3\n")
-        self.assertIsNone(self.read(space=None))
+    def test_empty_parent_means_none(self):
+        self.levelfile("s1", "LOOPKIT_LEVEL=L1\nLOOPKIT_PARENT=\nORCA_TERMINAL=term_1\n")
+        self.assertEqual(self.read(), {"level": "L1", "session": "s1", "parent": ""})
+
+    def test_two_files_naming_one_terminal_is_none(self):
+        self.levelfile("0", "LOOPKIT_LEVEL=L0\nORCA_TERMINAL=term_1\n")
+        self.levelfile("s1", "LOOPKIT_LEVEL=L3\nORCA_TERMINAL=term_1\nORCA_WORKSPACE=ws_1\n")
+        self.assertIsNone(self.read())  # not the first by name, and not the workspace's one file either
+
+    def test_a_misnamed_or_odd_neighbour_is_skipped(self):
+        self.levelfile("A:x", "LOOPKIT_LEVEL=L0\nORCA_TERMINAL=term_1\nORCA_WORKSPACE=ws_1\n")
+        os.makedirs(os.path.join(self.state, "ade-levels", "adir"))
+        self.levelfile("s1", "LOOPKIT_LEVEL=L3\nORCA_TERMINAL=term_1\nORCA_WORKSPACE=ws_1\n")
+        self.assertEqual(self.read()["session"], "s1")
+        self.assertEqual(self.read(term=None)["session"], "s1")
+
+    def test_a_huge_file_is_not_read_whole(self):
+        self.levelfile("s1", "x" * 70000 + "\nLOOPKIT_LEVEL=L3\nORCA_TERMINAL=term_1\n")
+        self.assertIsNone(self.read())
+
+    def test_the_first_level_line_counts(self):  # of each key
+        self.levelfile("s1", "ORCA_TERMINAL=term_9\nORCA_TERMINAL=term_1\nORCA_WORKSPACE=ws_9\nORCA_WORKSPACE=ws_1\nLOOPKIT_LEVEL=L3\n")
+        self.assertIsNone(self.read())
+        self.levelfile("s1", "ORCA_TERMINAL=term_1\nLOOPKIT_LEVEL=L9\nLOOPKIT_LEVEL=L3\n")
+        self.assertIsNone(self.read())
 
     def test_binary_file_is_none(self):
         with open(os.path.join(self.state, "ade-levels", "s1"), "wb") as f:
@@ -449,7 +471,7 @@ class FromOrca(FromAde):
         self.assertIsNone(self.read(term=None, space=None))
 
     # the tmux-only cases of FromAde do not apply to this source
-    test_empty_parent_means_none = test_tmux_timeout_is_none_and_fast = test_tmux_failure_is_none = None
+    test_tmux_timeout_is_none_and_fast = test_tmux_failure_is_none = None
     test_socket_mismatch_is_none = test_term_suffix_is_stripped = test_a_name_cannot_walk_out_of_the_levels_dir = None
     test_no_pane_is_no_level = test_tmux_unset_does_not_read_the_file = None
 

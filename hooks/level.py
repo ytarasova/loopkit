@@ -13,11 +13,12 @@ Order: env, then ade's level file through tmux, then a level file through Orca, 
           Any tmux error or timeout, or a missing or damaged file, is no level from this source.
   orca    only when LOOPKIT_LEVEL is unset, tmux gave no level, and ORCA_TERMINAL_HANDLE or ORCA_WORKSPACE_ID is set (a
           session in the Orca app has both and no TMUX). Every file in the same <levels> folders is read, in the same
-          order (a name in an earlier folder hides that name in a later one). The file whose ORCA_TERMINAL= line equals
-          $ORCA_TERMINAL_HANDLE says; with none, the file whose ORCA_WORKSPACE= line equals $ORCA_WORKSPACE_ID, only when
-          exactly one file names that workspace. The session is the file's name, which must fit the session pattern;
-          level and parent are its LOOPKIT_LEVEL= and LOOPKIT_PARENT= lines. No folder, no match, or a matched file with
-          no valid level is no level from this source; a file that cannot be read matches nothing. No subprocess is run.
+          order (a name in an earlier folder hides that name in a later one; a name outside the session pattern is
+          skipped). The file whose ORCA_TERMINAL= line equals $ORCA_TERMINAL_HANDLE says; with none, the file whose
+          ORCA_WORKSPACE= line equals $ORCA_WORKSPACE_ID. Two or more files naming the terminal, or (with none naming it)
+          the workspace, is no level. The session is the file's name; level and parent are its LOOPKIT_LEVEL= and
+          LOOPKIT_PARENT= lines. No folder, no match, or a matched file with no valid level is no level from this
+          source; a file that cannot be read matches nothing. No subprocess is run.
   plan    only when no level came from the env, ade or Orca: the header of the goal's master plan, <plans_dir>/<date>-<slug>-master.md,
           "Level: L3. Parent: <session>." The slug is the branch's last segment on a `state/<slug>` branch, else LOOPKIT_SESSION.
           No single master plan, or no header match, is no level.
@@ -95,7 +96,7 @@ def level_file(path):
     """A level file's KEY=value lines as a dict; the first of each key counts, other lines are ignored."""
     got = {}
     with open(path, encoding="utf-8") as f:
-        for line in f.read().split("\n"):
+        for line in f.read(65536).split("\n"):  # a level file is four short lines; a huge one is not read whole
             k, eq, v = line.partition("=")
             if eq and k in ("LOOPKIT_LEVEL", "LOOPKIT_PARENT", "ORCA_TERMINAL", "ORCA_WORKSPACE"):
                 got.setdefault(k, v)
@@ -139,15 +140,17 @@ def from_orca():
         except OSError:  # no folder, or one that cannot be listed
             continue
         for name in names:
+            if not re.fullmatch(r"[A-Za-z0-9 '._-]{1,64}", name, re.A) or name in files:  # no session has this name; or hidden
+                continue
             try:
-                if name not in files and os.path.isfile(os.path.join(d, name)):
+                if os.path.isfile(os.path.join(d, name)):
                     files[name] = level_file(os.path.join(d, name))
             except (OSError, ValueError):  # an unreadable or damaged file names no terminal and no workspace
                 files[name] = {}
-    hit = [n for n, got in files.items() if term and got.get("ORCA_TERMINAL") == term][:1]
+    hit = [n for n, got in files.items() if term and got.get("ORCA_TERMINAL") == term]
     if not hit:
         hit = [n for n, got in files.items() if space and got.get("ORCA_WORKSPACE") == space]
-    if len(hit) != 1 or not re.fullmatch(r"[A-Za-z0-9 '._-]{1,64}", hit[0], re.A) or hit[0] in (".", ".."):
+    if len(hit) != 1:  # two files naming one terminal, or one workspace, is no level: neither is known to be this session
         return None
     return from_file(hit[0], files[hit[0]])
 
