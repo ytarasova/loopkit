@@ -411,8 +411,10 @@ The hook runs on tools matching `mcp__(?:(?!__).)*(?:[Ll][Ii][Nn][Ee][Aa][Rr]|[J
 (a tracker name in the server part, which ends at the first `__`). A Linear write made through Bash is caught by `hooks/shell_guard.py`, at L1-L3, with the same
 refusal: `curl`, `wget`, `http`, `https`, `xh`, or `python`/`node` code with `requests`, `fetch` or `urllib`, that holds
 `api.linear.app` and the word `mutation` (case ignored), in the command, in a heredoc fed to it, or in a `-d @file` /
-`--data-binary @file` file (a regular file under 64 KB; a missing or unreadable one is not refused). A query passes. A Linear
-CLI or another connector is not seen. Any error inside the hooks allows the call (one line on stderr). Tests:
+`--data-binary @file` file (a regular file under 64 KB; a missing or unreadable one is not refused). A query passes. A `curl`, `wget`,
+`http`, `https` or `xh` command that names `atlassian.net` or `api.linear.app` and holds what the guard does not plainly
+parse (a `$` or backtick in the URL, the method or a body argument, or an option it does not know) is refused too: it fails
+closed. A Linear CLI or another connector is not seen. Any other error inside the hooks allows the call (one line on stderr). Tests:
 `python3 -m unittest tests/test_linear_guard.py tests/test_shell_guard.py`.
 
 ### Repo skills win
