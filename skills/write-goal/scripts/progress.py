@@ -205,7 +205,7 @@ def main() -> None:
         try:
             with open(f"{config.goal_base(cfg, args[0], date)}-master.md") as f:
                 parent = config.PARENT.search(f.read())
-        except OSError:
+        except (OSError, ValueError):  # no master plan, or one that is not text: no address line
             parent = None
         if parent and not re.match(r"none( |$)", parent.group(1)):
             print(send_to(parent.group(1)))

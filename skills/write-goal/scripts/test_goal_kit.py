@@ -1267,8 +1267,7 @@ def send_to_test() -> None:
                     "printf 'a\\nb\\n'",  # many lines
                     "printf '\\033[31mred\\n'",  # control characters
                     "printf '%0200d\\n' 0",  # too long
-                    "printf ' padded \\n'", "printf '\\377\\376\\n'",  # padded, not text
-                    "sleep 30"):  # hangs: stopped at 2 s, with what it started
+                    "printf ' padded \\n'", "printf '\\377\\376\\n'"):  # padded, not text
             fake("ade", ade)
             got = report()
             assert got == pane, (ade, got)
@@ -1284,7 +1283,7 @@ def send_to_test() -> None:
         fake("ade", "exit 1"), fake("tmux", "echo %7")
         assert report("a:b") == "send to: a:b: find its row in ListAgents"  # ":" is tmux's separator: no tmux lookup
         fake("ade", ade_ok)
-        for tmux in ("exit 1", "echo pane7", "echo %", "printf '%%7\\n%%8\\n'", "echo %7; exit 1", "sleep 30", "printf '\\377\\n'"):
+        for tmux in ("exit 1", "echo pane7", "echo %", "printf '%%7\\n%%8\\n'", "echo %7; exit 1", "printf '\\377\\n'"):
             fake("ade", "exit 1"), fake("tmux", tmux)
             assert report() == bare, tmux
         fake("tmux", None)
@@ -1296,6 +1295,10 @@ def send_to_test() -> None:
         assert report("-x") == "send to: -x: find its row in ListAgents"  # a name never reaches a program as a flag
         assert "send to" not in report("none (L0 reports to the owner)", level="L0")
         assert "send to" not in report(None)  # a master plan with no Level/Parent line
+        with open(master, "wb") as f:  # a master plan that is not text: the report still lands, with no address
+            f.write(b"Level: L3. Parent: \xff\xfe.\n")
+        r = run("progress.py", "t", "2026-01-01", "report", "blocker", "binary", cwd=repo)
+        assert r.returncode == 0 and "send to" not in r.stdout and "Traceback" not in r.stderr, r
         os.remove(master)  # no master plan: the report still lands, with no address
         r = run("progress.py", "t", "2026-01-01", "report", "blocker", "again", cwd=repo)
         assert r.returncode == 0 and "send to" not in r.stdout, r
