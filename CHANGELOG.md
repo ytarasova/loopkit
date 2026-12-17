@@ -1,5 +1,34 @@
 # Changelog
 
+## Unreleased
+
+A master plan's open steps say how each lands, `PR: own` or `After: Plan N step M`, and a step stacked on another open step's branch with no `After:` is refused.
+
+| Change | Where |
+| --- | --- |
+| `check-goal.py` fails an open step with neither `PR: own` nor `After:`, an `After:` naming a step the plan lacks or the step itself, and a loop of `After:` lines. `After:` may list several steps; only the steps right after it are read. | `skills/write-goal/scripts/check-goal.py` |
+| A step may name its `Branch: <name>`. Two open steps whose branches share commits not on origin/main, with neither waiting on the other through any chain of `After:` lines (the commits of a step both wait on do not count), fail as "stacked"; each branch is read with one rev-list. A named branch git lacks or refuses, or no origin/main, warns that the check did not run. | `skills/write-goal/scripts/check-goal.py` |
+| The gate `STEP_LANDING`: only goals whose master plan's `Kit:` line is this release or later are held to it. | `skills/write-goal/scripts/check-pr.py` |
+| The master plan template's step line reads `PR: own. Lands: main.`, with a sentence on `Lands:` beside `PR:`/`After:`; a "Step landing order" section. | `skills/write-goal/templates/master.md`, `skills/write-goal/SKILL.md` |
+
+### Upgrading from 0.14.44
+
+A goal started on this release's `Kit:` line or later needs `PR: own` (or `After: Plan N step M`) on every open step of its master plan; add it with the scaffolded template's `PR: own.` before `Lands:`. A step that says `Lands: set` or `Lands: plan PR` and builds on the step before it writes `After:`. A goal on an older `Kit:` line sees no change.
+
+## 0.14.44
+
+A flake quarantine: a flaky test is listed the day it is found, with an owner, an issue and a last day, and skipped in the open until then.
+
+| Change | Where |
+| --- | --- |
+| `quarantine.py` (new): `add`, `check`, `list`. The `until` day defaults to 7 days after the added day. `check` fails on an expired or malformed line. | `skills/write-goal/scripts/quarantine.py` |
+| The kit's suite reads `.claude/loopkit/quarantine.txt` first, skips a listed test with a `quarantined:` line, fails on an expired or malformed entry, and prints a notice for a name that is none of its tests. | `skills/write-goal/scripts/test_goal_kit.py` |
+| The same-day rule: a flaky test is quarantined the day it is found. | `skills/write-goal/SKILL.md` |
+
+### Upgrading from 0.14.43
+
+Nothing to change. A repo with no quarantine file sees no difference. A repo with its own copy of the kit copies `quarantine.py` and `test_goal_kit.py`.
+
 ## 0.14.43
 
 | Change | Where |

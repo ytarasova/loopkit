@@ -76,7 +76,8 @@ or `After: Plan N step M` (it really needs that step first). From the step-landi
 `Branch: <name>`: when two open steps name existing branches that share commits not on origin/main, and neither waits on the
 other through any chain of `After:` lines, they are "stacked" and the upper one (the one holding the other's commits) needs an
 `After:` naming the other. Commits that belong to a step both wait on (a ticked one too) do not count. A step with no
-`Branch:`, or a branch that does not exist, skips only that git check, and so warns when both steps wait on it; with no
+`Branch:` skips only that git check, and so warns when both steps wait on it; a named branch git lacks or refuses a name
+for is skipped with a warning ("branch <name> not checked for stacking"), never in silence; with no
 origin/main to compare against it warns that the check did not run.
 
 ## Risk levels and run rules
@@ -313,6 +314,13 @@ output file (a test report, a build artifact) is fine. Every prompt also says:
 no session or subagent starts a synthetic CPU burner or load generator; a
 timing or flaky reproduction runs as one job, under the repo's heavy-check lock
 if it has one, and the pressure comes from shrinking the budget inside the test.
+
+**A flaky test is quarantined, never silently skipped.** It is quarantined the same day it is found, with an owner and an
+issue; it is not required to be fixed that day. `quarantine.py add <test> --owner <who> --issue <ref> [--until YYYY-MM-DD]`
+writes one line to `.claude/loopkit/quarantine.txt` (owner, issue, the day added, the last day it is skipped: 7 days on by default).
+`quarantine.py list` prints the names in force for the repo's runner to skip; `quarantine.py check` exits 1 naming every entry
+past its until day and every malformed line, so a skip ends or gets fixed. The kit's own suite skips a listed test with a
+`quarantined:` line and fails on an expired or malformed entry; `quarantine.in_force()` gives a Python runner the same.
 
 **Every changeset is done only with its complete evidence** (constitution
 §II.4 to §II.7): a task merged to its plan branch, a fix, and each PR. Nothing is ticked,

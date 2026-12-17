@@ -230,15 +230,16 @@ def step_landings(plans: dict[str, str], ticked: set) -> tuple[list[str], list[s
     branches: dict[tuple, str] = {}
     for k, line in steps.items():
         lists = re.findall(r"\bAfter:[ \t]*([^\n]*?)(?:\.(?=\s|$)|$)", line, re.M)  # each list runs to its period
-        named = [t for text in lists for t in re.findall(r"Plan (\d+) step (\d+[a-z]?)\b", text)]
+        heads = [re.match(r"(?:Plan \d+ step \d+[a-z]?\b(?:[ \t]*,[ \t]*)?)*", text).group() for text in lists]  # the steps right after "After:", not prose after them
+        named = [t for text in heads for t in re.findall(r"Plan (\d+) step (\d+[a-z]?)\b", text)]
         after[k] = {t for t in named if t in steps and t != k}
-        if (b := re.search(r"\bBranch:[ \t]*([^\s,;]+)", line)) and re.fullmatch(r"[\w./+][\w./+-]*", bn := b.group(1).rstrip(").,;:")):
-            branches[k] = bn  # a plain name only: no leading "-", nothing git would read as a revision (b1^{}, b1~2)
+        if b := re.search(r"\bBranch:[ \t]*([^\s,;]+)", line):
+            branches[k] = b.group(1).rstrip(").,;:")
         if k in ticked:
             continue
         if not lists and not re.search(r"(?<!plan )\bPR:[ \t]*own\b", line):  # its own field, not inside "Lands: plan PR: own branch"
             fails.append(f'"{name(k)}" has no landing order: add "PR: own" (its own PR off main) or "After: Plan N step M" (a step it needs).')
-        fails.extend(f'"{name(k)}" has an After: that names no step: write "After: Plan N step M".' for text in lists if not re.search(r"Plan \d+ step", text))
+        fails.extend(f'"{name(k)}" has an After: that names no step: write "After: Plan N step M".' for text in heads if not text)
         for p, s in named:
             if (p, s) == k:
                 fails.append(f'"{name(k)}" is After itself: name the step it needs, or "PR: own".')
@@ -257,9 +258,12 @@ def step_landings(plans: dict[str, str], ticked: set) -> tuple[list[str], list[s
     reached = {k: reach(k) for k in steps}
     fails.extend(f'"{name(k)}" waits on itself through its After lines: break the loop.' for k in steps if k in reached[k] and k not in ticked)
     git = lambda *a: subprocess.run(["git", *a], capture_output=True, text=True)  # argv list, no shell; refs are spelled in full, so none starts with "-"
-    refs = {}  # a branch that does not exist skips this check only
+    refs = {}  # a branch git refuses or does not have skips this check only, and says so
     for k, b in branches.items():
-        refs[k] = next((r for r in (f"refs/heads/{b}", f"refs/remotes/origin/{b}") if git("rev-parse", "--verify", "--quiet", r).returncode == 0), "")
+        if git("check-ref-format", f"refs/heads/{b}").returncode == 0:
+            refs[k] = next((r for r in (f"refs/heads/{b}", f"refs/remotes/origin/{b}") if git("rev-parse", "--verify", "--quiet", r).returncode == 0), "")
+        if not refs.get(k) and k not in ticked:
+            warns.append(f"{name(k)}: branch {b} not checked for stacking (git has no such branch, or refuses the name).")
     refs = {k: r for k, r in refs.items() if r}
     open_refs = [k for k in refs if k not in ticked]
     if len(open_refs) < 2:
@@ -286,6 +290,9 @@ def step_landings(plans: dict[str, str], ticked: set) -> tuple[list[str], list[s
             shared -= sets[c]
         if shared:
             top, low = (b, a) if sets[a] < sets[b] else (a, b)  # the one holding the other's commits is on top
+            if c := next((t for t in refs if t in ticked and shared <= sets[t]), None):  # all they share is a ticked step's branch
+                fails.append(f'"{name(a)}" and "{name(b)}" both sit on {name(c)} (branch {branches[c]}) with no After: add "After: {name(c)}" to each.')
+                continue
             fails.append(f'"{name(top)}" is stacked on {name(low)} (branches {branches[top]} and {branches[low]} share commits not on main) '
                          f'with no After: add "After: {name(low)}" to the upper step, or give each its own branch off main.')
     return fails, warns
