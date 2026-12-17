@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+Three `check-goal.py` fixes. (1) One ETA per plan: from the plan-ETA kit (0.14.26), a second `- Plan <N> ETA:` line for the same plan, or two `ETA:` times on one plan line, fails (`Plan N has <k> ETA lines under ## What is left: keep one.`); before, only the first line was read, so a second one in UTC or in the past passed. Two `ETA:` times on the Tracking line fail the same way from 0.14.26 (`the Tracking line has <k> ETAs: keep one.`); a kit below 0.14.26 gets no new failure. (2) The ETA may sit anywhere on the Tracking line after the URL, and on a plan line, with a word before `ETA:` and text after the zone (`Goal ETA: 2026-12-17 14:00 EST, then the review`); before, it had to end the line. This is a false-red fix on every kit: it only removes wrong failures, and the UTC and before-Now checks read it as before. (3) A `Tracking:` line below the first section fails with `the Tracking line is under ## <section>: move it above the first section` instead of "no tracking page", on every kit: the same failure count, clearer text.
+
+### Upgrading from 0.14.26
+
+Copy `skills/write-goal/scripts/check-goal.py`.
+
 ## 0.14.26
 
 Plan ETAs: besides the goal's ETA on the Tracking line, each open plan carries its own, `- Plan <N> ETA: YYYY-MM-DD HH:MM <zone>`, under `## What is left` in the progress file, in the owner's local time and restated at every state change. A plan is open while a `Plan <N> step` line in `## Steps` is unticked or it has none; a finished plan needs no line. `check-goal.py` refuses an open plan with no ETA, one in UTC, and one before the Now line (in this machine's zone). Goals started on an older kit print what they printed before.
