@@ -8,6 +8,30 @@ Report lines (levels piece P2). Gated like the level checks: only goals on the l
 | --- | --- |
 | The progress file has `## Reports` after `## Owner corrections`: one stamped line per report to the parent (`blocker`, `decision`, `finish`, `live`, `signal`; merge as `merged: #<n>`, or `none: <reason>` on live and signal). `progress.py report <kind> [<n>] [--none "<reason>"] "<text>"` writes it, makes the section if the file has none, and refuses an unknown kind, a missing or non-numeric number, `--none` elsewhere or with a blank reason, and a multi-line text. A Reports stamp over 5 minutes ahead of the clock fails `check-goal.py` (levels kit and later; `report` itself works on any goal). | `progress.md`, `progress.py`, `check-goal.py`, SKILL.md |
 
+## 0.14.14
+
+The kit's examples use neutral issue ids. No goal check changes: goals on any Kit print what they printed under 0.14.13.
+
+| Change | Where |
+| --- | --- |
+| Example and test issue ids are `ABC-123` (and `ABC-9` where a second is needed); CHANGELOG lines that quoted ticket titles describe the change instead. The ticket pattern is unchanged. | `skills/write-goal/SKILL.md`, `templates/brief.md`, `templates/report.md`, `scripts/check-goal.py`, `scripts/test_goal_kit.py`, `CHANGELOG.md` |
+
+### Upgrading from 0.14.13
+
+Nothing to copy.
+
+## 0.14.13
+
+The privacy gate no longer names what it guards. No goal check changes: goals on any Kit print what they printed under 0.14.12.
+
+| Change | Where |
+| --- | --- |
+| The pattern file keeps each named word (a company, an internal repo, an issue prefix, a person) only as a SHA-256 hash with a label. The checker hashes each added line's words, their letters-only prefixes, short dash-joined runs and the letter runs inside them, so a word glued to other letters is still refused; an issue prefix counts only with digits after it. Home-path rules stay plain. A line or path over 20,000 characters fails as too long to check, and the job stops after 10 minutes. | `.github/privacy/`, `.github/workflows/privacy.yml`, README |
+
+### Upgrading from 0.14.12
+
+Nothing to copy for goals. A repo that copied the gate copies `.github/privacy/check.py` and writes its own named words into `patterns.txt` as hashes: `python3 -c 'import hashlib,sys;print(hashlib.sha256(sys.argv[1].lower().encode()).hexdigest())' <word>`.
+
 ## 0.14.12
 
 The owner's ask: the heavy-check lock with slots, in the kit, so any machine can have it and not only the one with a
@@ -160,7 +184,7 @@ goal still on `Kit: 0.14.5` gives the verdict it gave before.
 
 ## 0.14.5
 
-The owner's feedback on how work lands (PTL-192 "loopkit 0.14.5: the delivery ladder"). A goal finishes on its own kit's
+The owner's feedback on how work lands (the delivery ladder). A goal finishes on its own kit's
 rules, so every check below holds goals whose master plan says `Kit: 0.14.5` or later; a goal on an earlier kit may carry
 the old "stacked PRs" needle in its goal text. The owner: "a lot of small merge commits when possible, then fall back to
 merge sets in GitHub, and if that is not possible, then one big PR", and "okay, each merge follows loopkit? evidence,
@@ -219,8 +243,8 @@ A goal pinned to `Kit: 0.14.4` keeps its 0.14.4 rules until it bumps Kit.
 
 ## 0.14.4
 
-The owner's feedback on two goals running on 0.14.3 (PTL-191 "loopkit 0.14.4: every goal publishes a tracking page with
-its evidence"). A goal finishes on its own kit's rules, so the checks below hold goals whose master plan says
+The owner's feedback on two goals running on 0.14.3 (every goal publishes a tracking page with
+its evidence). A goal finishes on its own kit's rules, so the checks below hold goals whose master plan says
 `Kit: 0.14.4` or later, except two: the tracking line with its ETA, which every goal carries, and the live-proof
 check on a PR, which holds every PR.
 
@@ -258,7 +282,7 @@ check on a PR, which holds every PR.
   Blocked, In flight and Idle holders. Each decision says what it is and where it came from, the run's recommendation,
   and what happens until the owner answers; one already answered in the session, mail or Slack is never asked again.
   The progress template's Waiting on says the same.
-- A ticket id carries its title at its first mention in each goal file's prose (`PTL-191 "title"`; code, output and
+- A ticket id carries its title at its first mention in each goal file's prose (`ABC-123 "title"`; code, output and
   links are not read, and a link's slug titles it), and evidence files carry no em-dash; `check-goal.py` fails both.
 - No file grows forever: past 80 KB `check-goal.py` fails the progress file and the lessons file (it warned before);
   history goes to a dated summary beside them.

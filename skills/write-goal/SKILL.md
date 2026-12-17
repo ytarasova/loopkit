@@ -607,7 +607,7 @@ No file grows forever: the progress file and the lessons file keep what is
 true now. Past 80 KB `check-goal.py` fails (for a goal started on kit 0.14.4
 or later); move the Log's history to a dated summary beside it,
 `<date>-<slug>-log-<YYYY-MM-DD>.md`, and old lessons likewise. A ticket id
-carries its title at its first mention in each file (`PTL-191 "Tracking
+carries its title at its first mention in each file (`ABC-123 "Tracking
 pages"`), and no file of the goal, its evidence included, has an em-dash;
 `check-goal.py` fails both.
 
