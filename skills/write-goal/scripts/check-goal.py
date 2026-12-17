@@ -52,6 +52,9 @@ Fails (exit 1) on what would break or mislead the run; warns on what a person sh
               (a task's two 8-hour days) fails, the master plan as a whole (the epic) has no cap; a step whose evidence file
               passes check-pr.py but is not ticked is finished and unshipped: the first line printed is "next: ship Plan N
               step M ...", two of them fail, and so does the last one left
+  levels      for a goal whose master plan says the levels release's "Kit:" or later: its header names "Level: L0|L1|L2|L3"
+              and "Parent: <session>." (one token of letters, digits, ".", "_" and "-"); L1 to L3 need a parent, L0
+              reports to the owner and says "Parent: none (L0 reports to the owner)."
   repo        .superpowers/ is git-ignored when it exists; on a branch other than main, no kit file
               (CONSTITUTION.md, .claude/, the lessons file) changes unless the master plan says it touches one
 Settings: .claude/loopkit.json (see the write-goal skill).
@@ -193,6 +196,7 @@ def check(goal: str, master: str, prog: str, cfg: dict, evidence: str = "") -> t
     new = check_pr.owner_rules(master, check_pr.LIVE)  # and one started before 0.14.4 on those
     ladder = check_pr.owner_rules(master, check_pr.LADDER)  # and one started before 0.14.5 on those
     sizing = check_pr.owner_rules(master, check_pr.SIZING)  # and one started before 0.14.6 on those
+    levels = check_pr.owner_rules(master, check_pr.LEVELS)  # and one started before the levels release on those
     if master and not owner:
         warns.append('the master plan has no "Kit: <version>" line, so this goal started before kit 0.14: '
                      "the Owner read and the watch are not checked")
@@ -274,6 +278,22 @@ def check(goal: str, master: str, prog: str, cfg: dict, evidence: str = "") -> t
         for s in ("Asks", "Use cases", "Models", "Order", "Decisions, answered"):
             if s not in secs:
                 fails.append(f'master plan has no "## {s}" section')
+        if levels:  # the header's "Level: L3. Parent: <session>."
+            head = master.split("\n## ", 1)[0]
+            level = re.search(r"^Level: (L[0-3])\.", head, re.M)
+            parent = re.search(r"^Level: L[0-3]\. Parent: (.*?)\.?$", head, re.M)
+            who = parent.group(1).strip() if parent else ""
+            if not level:
+                fails.append('master plan names no level: add "Level: L3. Parent: <session>." to its header '
+                             "(L1 reports to L0; L3 to its L2, or to the L1 in a repo with no L2).")
+            elif level.group(1) == "L0":
+                if not re.match(r"none\b", who):
+                    fails.append('an L0 reports to the owner: write "Parent: none (L0 reports to the owner)."')
+            elif not who or re.match(r"none\b", who):
+                fails.append('master plan names no parent: add "Parent: <session>." after its level '
+                             "(L1 reports to L0; L3 to its L2, or to the L1 in a repo with no L2).")
+            elif not re.fullmatch(r"[\w.-]+", who):
+                fails.append(f'master plan\'s parent "{who}" is not one session name (letters, digits, ".", "_" and "-")')
         cases = sorted(set(re.findall(r"^\| *(UC\d+) *\|", secs.get("Use cases", ""), re.M)), key=lambda c: int(c[2:]))
         if "Use cases" in secs and not cases:
             fails.append('master plan "## Use cases" has no "| UC1 | ..." row')
