@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.14.26
+## Unreleased
 
 The owner's ask: a session never force-pushes, and a level session never changes a file through the shell.
 
@@ -24,12 +24,20 @@ The owner's ask: a session never force-pushes, and a level session never changes
   `state/<slug>` branch or by `LOOPKIT_SESSION`.
 - `tests/test_shell_guard.py` and `tests/test_level.py`, both in CI.
 
-### Upgrading from 0.14.25
+### Upgrading from 0.14.26
 
 Update the plugin and restart the session; `hooks/hooks.json` gains the second Bash hook. Nothing to configure.
 A session that force-pushes on purpose now pushes a new branch, or asks the owner to run it. A level session that
 wrote files through the shell (`cat > f`, `sed -i`) uses the Edit and Write tools; a test report or build output
 written by the program itself is unaffected.
+
+## 0.14.26
+
+Plan ETAs: besides the goal's ETA on the Tracking line, each open plan carries its own, `- Plan <N> ETA: YYYY-MM-DD HH:MM <zone>`, under `## What is left` in the progress file, in the owner's local time and restated at every state change. A plan is open while a `Plan <N> step` line in `## Steps` is unticked or it has none; a finished plan needs no line. `check-goal.py` refuses an open plan with no ETA, one in UTC, and one before the Now line (in this machine's zone). Goals started on an older kit print what they printed before.
+
+### Upgrading from 0.14.25
+
+Copy `check-goal.py`, `check-pr.py`, `templates/progress.md` and `SKILL.md` (all under `skills/write-goal/`).
 
 ## 0.14.25
 
