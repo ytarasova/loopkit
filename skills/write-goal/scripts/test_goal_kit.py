@@ -2174,7 +2174,7 @@ def issue_test() -> None:
             assert said not in out, (good_, out)
         old = re.sub(r"Kit: [\d.]+\.", "Kit: 0.14.4.", m, count=1)
         assert said not in check(master=old.replace(line.group(0), "")), "before 0.14.5"
-    # the settings: a tracker's parents by kind, its week label and its hand-off, merged over the defaults
+    # the settings: a tracker's parents by kind, its current period (the optional `week_label` key: a sprint name or a week label, none required) and its hand-off, merged over the defaults
     with tempfile.TemporaryDirectory() as tmp:
         subprocess.run(["git", "init", "-q", tmp], check=True)
         os.makedirs(f"{tmp}/.claude")
@@ -2184,7 +2184,7 @@ def issue_test() -> None:
                     '{"tracker": {"unknown": 1}}'):
             out = cfg(bad)
             assert "tracker" in out.stdout + out.stderr and "no single goal" not in out.stderr, (bad, out.stderr)
-        for fine in ('{}', '{"tracker": {"parents": {"security": "ABC-57"}, "week_label": "Week 51", "handoff": "message the tracker session", "maintenance_track": "Tooling", "maintenance_parent": "ABC-9"}}', '{"tracker": {"week_label": "w"}}'):
+        for fine in ('{}', '{"tracker": {"parents": {"security": "ABC-57"}, "week_label": "Week 51", "handoff": "message the tracker session", "maintenance_track": "Tooling", "maintenance_parent": "ABC-9"}}', '{"tracker": {"week_label": "w"}}', '{"tracker": {"week_label": "Sprint 12"}}', '{"tracker": {"handoff": "message the tracker session"}}'):
             assert "tracker" not in cfg(fine).stderr, fine
         sys.path.insert(0, HERE)
         import config
