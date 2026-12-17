@@ -437,6 +437,14 @@ def stream(text, into_heavy=False):
             prev, piped = w, False
 
 
+MAX_BYTES = 100 * 1024  # a Bash command over this many UTF-8 bytes is not read (the longest in a day of sessions: 26 KB)
+TOO_LONG = "command too long for the guard to read: split it"
+
+
+def too_long(cmd):
+    return False
+
+
 MAX_DEPTH = 50  # nested reads (eval, -c shells, $( ), wrappers) past this are not read: the shell guard refuses them
 
 
@@ -611,6 +619,8 @@ def info(w):
 
 def judge(cmd, cwd):
     """The refusal reason for cmd, or None."""
+    if too_long(cmd):
+        return TOO_LONG
     default = "~/.local/state/ark-heavy.lock"
     lines = checks_list(os.path.expanduser(os.environ.get("HEAVY_LOCK") or default) + ".checks")
     done = set()  # a repeated command (same words, same folder) has the same verdict

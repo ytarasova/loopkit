@@ -327,20 +327,22 @@ class Guard(unittest.TestCase):
             self.refused(c)
         self.allowed("bash script.sh <<< 'make lint'")
 
-    def test_a_280_kb_command_is_judged_in_under_a_second(self):
+    def test_a_command_over_the_cap_is_refused_unread_and_one_at_the_cap_is_read(self):
         sys.dont_write_bytecode = True
         sys.path.insert(0, os.path.dirname(GUARD))
         import heavy_guard
-        big = "echo a; " * 35000 + "cat <<'EOF'\nbody\nEOF\n"
         old = os.environ.get("HEAVY_LOCK")
         os.environ["HEAVY_LOCK"] = self.lock
         try:
+            at = ("echo a; " * heavy_guard.MAX_BYTES)[:heavy_guard.MAX_BYTES]
+            self.assertIsNone(heavy_guard.judge(at, self.wt))
             t = time.process_time()  # CPU time: a loaded machine must not fail it
-            self.assertIsNone(heavy_guard.judge(big, self.wt))
+            why = heavy_guard.judge(at + "a", self.wt)
             took = time.process_time() - t
         finally:
             os.environ.pop("HEAVY_LOCK") if old is None else os.environ.update(HEAVY_LOCK=old)
-        self.assertLess(took, 1.0, f"judge took {took:.2f}s")
+        self.assertEqual(why, "command too long for the guard to read: split it")
+        self.assertLess(took, 0.1, f"refusal took {took:.2f}s")
 
     def test_unreadable_forms_are_not_refused_by_the_heavy_guard(self):
         for c in ('eval "$CMD"', "cat f | bash", "curl x | sh", "some | bash -s", "xargs sh -c \"$1\"",

@@ -583,22 +583,41 @@ class Guard(unittest.TestCase):
         self.allowed("eval " * 49 + "echo x", LEVEL)
         self.assertEqual(self.refused("eval " * 49 + "pkill x", LEVEL), KILL)
 
-    # the reader is linear
-    def test_a_280_kb_command_is_judged_in_under_a_second(self):
+    # a command over MAX_BYTES is refused unread (the reader is quadratic in shell keywords); one at the cap is read
+    CHILD = ("import sys, time; sys.path.insert(0, sys.argv[1]); import shell_guard as g, heavy_guard as h; "
+             "g.level = lambda cwd: {'level': 'L3', 'session': 'x', 'parent': ''}; "
+             "cmd = ('while ' * h.MAX_BYTES)[:h.MAX_BYTES + int(sys.argv[2])]; t = time.process_time(); "
+             "r = g.judge(cmd, sys.argv[3]); print(time.process_time() - t); print(r)")
+
+    def child(self, extra):
+        p = subprocess.run([sys.executable, "-c", self.CHILD, os.path.dirname(GUARD), str(extra), self.repo],
+                           capture_output=True, text=True, timeout=60)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        took, reason = p.stdout.split("\n", 1)
+        return float(took), reason.strip()
+
+    def test_a_command_over_the_cap_is_refused_at_once(self):
+        took, reason = self.child(1)
+        self.assertEqual(reason, "command too long for the guard to read: split it")
+        self.assertLess(took, 0.1, f"refusal took {took:.2f}s")
+
+    def test_a_command_at_the_cap_is_read_and_stays_fast_enough(self):
+        took, reason = self.child(0)
+        self.assertEqual(reason, "None")
+        self.assertLess(took, 2.0, f"judge took {took:.2f}s")  # about 0.6 s of CPU at 100 KB
+
+    def test_a_long_command_is_read_when_there_is_no_level(self):
         sys.dont_write_bytecode = True
         sys.path.insert(0, os.path.dirname(GUARD))
         import shell_guard
-        big = "echo a; " * 35000 + "cat <<'EOF'\nbody\nEOF\n"
-        self.assertGreater(len(big), 280000)
+        big = "echo a; " * 35000
+        self.assertGreater(len(big), 200000)
         real = shell_guard.level
-        shell_guard.level = lambda cwd: {"level": "L3", "session": "x", "parent": ""}
+        shell_guard.level = lambda cwd: None
         try:
-            t = time.process_time()  # CPU time: a loaded machine must not fail it
             self.assertIsNone(shell_guard.judge(big, self.repo))
-            took = time.process_time() - t
         finally:
             shell_guard.level = real
-        self.assertLess(took, 1.0, f"judge took {took:.2f}s")
 
     def test_arith_budget_100_spans_cannot_hide_a_write(self):
         # through the hook (JSON on stdin): 100 arithmetic spans, then a real `(( ))` whose `#` would cut off `> f`

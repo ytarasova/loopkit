@@ -106,13 +106,13 @@ class Gate(unittest.TestCase):
         self.refused("eval " * 40 + MERGED)  # within the limit it is read
         self.allowed("eval " * 80 + MERGED)  # past it the gate stops reading (and does not fail)
 
-    def test_a_280_kb_command_is_judged_in_under_a_second(self):
+    def test_a_280_kb_command_is_refused_unread_in_under_a_second(self):
         sys.dont_write_bytecode = True
         sys.path.insert(0, os.path.dirname(GATE))
         import page_gate
         big = "echo a; " * 35000 + "cat <<'EOF'\nbody\nEOF\n"
         t = time.process_time()  # CPU time: a loaded machine must not fail it
-        self.assertIsNone(page_gate.judge(big, self.repo))
+        self.assertEqual(page_gate.judge(big, self.repo), "command too long for the guard to read: split it")
         took = time.process_time() - t
         self.assertLess(took, 1.0, f"judge took {took:.2f}s")
 
