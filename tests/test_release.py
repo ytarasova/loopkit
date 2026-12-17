@@ -675,7 +675,7 @@ class ReleaseTest(unittest.TestCase):
         squash = env.squash("feat (#11)")
         fake = Fake(env)
         with mock.patch.object(release, "run", fake), mock.patch.dict(os.environ, {"GITHUB_REPOSITORY": REPO}):
-            with self.assertRaisesRegex(release.Refuse, "version commit"):
+            with self.assertRaisesRegex(release.Refuse, "not a `release: loopkit"):
                 release.post_merge_publish(env.work, squash)
         self.assertEqual((fake.pushes(), fake.gh("release")), ([], []))
 
@@ -684,10 +684,13 @@ class ReleaseTest(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         env = Env(tmp.name)
         env.squash("feat (#11)")
-        git(env.origin, "tag", "v0.14.4", env.feat)
-        _, fake, ok = self.pm(env)
-        self.assertFalse(ok)
-        self.assertIn("v0.14.4", self.err)
+        sha, _, ok = self.pm(env, publish=False)
+        self.assertTrue(ok)
+        git(env.origin, "tag", "v0.14.4", env.feat)  # taken between the two steps
+        fake = Fake(env)
+        with mock.patch.object(release, "run", fake), mock.patch.dict(os.environ, {"GITHUB_REPOSITORY": REPO}):
+            with self.assertRaisesRegex(release.Refuse, "v0.14.4 exists on another commit"):
+                release.post_merge_publish(env.work, sha)
         self.assertEqual(fake.gh("release"), [])
 
     def test_publish_refuses_when_release_branch_is_not_behind(self):
