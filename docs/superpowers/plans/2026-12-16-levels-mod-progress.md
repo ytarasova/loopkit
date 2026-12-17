@@ -226,3 +226,8 @@ loopkit work item (`levels-mod`, session kit-levels-mod, parent loopkit-orchestr
   table; main's table and README paragraph untouched; orchestrate line 21 back to main's text; check: 3 load timeouts
   (pass alone at 60 s). Fresh review (opus) dispatched. kit-agent-levels will reword its table to "writes no code
   (plans, progress, evidence and pages excepted)", matching the code-edit guard, with F6; supervise's copy follows.
+- 2026-12-17 01:36 UTC: STOP from the owner via the parent: "we only use 0.14.x!!!!". All 0.15-line building stopped;
+  every subagent stopped; nothing merged; no PR, release or tag opened. Pushed state: #53 3a8a84c (rebased on 3531f40,
+  review CLEAN before the rebase), #49 8095e2c (supervise rows copy kit-agent-levels' ee456eb, which will not reach
+  main), step 3 kit/levels-hooks 887eb42 (no PR), slot count kit/levels-heavy-slots 039bbcd (no PR, no bump); step 7
+  guard, the duplicate-skill guard and step 6 not started. State sent to the parent, who replans the 0.14.x port.
