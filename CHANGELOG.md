@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.14.24
 
 The privacy checker drops redundant matching paths (the letters-only token prefix, the dash-run joining and the whole-token set); the substring scan already yields the same strings. Behaviour unchanged. A new test pins the scan's length and dash bounds with made-up words.
 
