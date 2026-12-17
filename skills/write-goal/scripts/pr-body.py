@@ -11,7 +11,8 @@ is the full suite: the green run of the `suite_workflow` setting on the head com
 "full suite: CI <run url>"; with no green run on the head yet it is left blank (never an older run). Every other fact a
 person must supply (the summary, a use case's live run, the signal, the review lines, the release notes, the guide) is a
 "{{FILL: ...}}" blank, which check-pr.py refuses until it is filled. Output that check-pr.py's credential scan would
-refuse is refused here, by line number, before anything is written.
+refuse is refused here, by line number, before anything is written. So is any uncommitted change in the tree (the body names
+the head commit). A --check file's output is marked in the body as the builder's own: this script did not run it.
 """
 
 import argparse
@@ -71,12 +72,14 @@ def main() -> None:
         sys.exit(f"--at is {a.at!r}; use YYYY-MM-DDTHH:MMZ")
     out = os.path.abspath(a.out) if a.out else ""
     shown: dict[str, str] = {}  # check name -> the text of its fence
+    saved: set[str] = set()  # the names whose output came from a --check file: the builder's own, not run here
     for name, path in map(pair, a.check):
         with open(path) as f:
             text = f.read()
         if not text.strip():
             sys.exit(f"{path} is empty: a check with no output proves nothing")
         shown[name] = text
+        saved.add(name)
     for name, cmd in map(pair, a.run):
         r = subprocess.run(cmd, shell=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)  # the caller's own command line
         if r.returncode:
@@ -86,11 +89,14 @@ def main() -> None:
     cfg = config.load()
     if set(shown) - set(cfg["assurance"]):
         sys.exit(f"not in the repo's assurance list {cfg['assurance']}: {sorted(set(shown) - set(cfg['assurance']))}")
+    dirty = subprocess.run(["git", "status", "--porcelain"], capture_output=True, text=True, check=True).stdout.strip()
+    if dirty:  # the body names the head commit: files that differ from it make that a claim about code never run
+        sys.exit("no body written: uncommitted changes, so the output does not belong to the head commit (commit or stash them):\n" + dirty[:400])
     sha = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
 
     parts = [blank("what changed, in plain words"), "",
              f"Ask: {a.at} {a.ask}", f"Acceptance: {a.acceptance}", f"Risk: {a.risk} because {a.because}", "",
-             "## Assurance", "", f"Everything below ran on commit {sha}, the head.", ""]
+             "## Assurance", "", f"Run here on commit {sha}, the head, except the output marked as saved by the builder.", ""]
     for name in cfg["assurance"]:
         if name == "mutation" and a.risk == "R0" and name not in shown:
             continue  # R0 needs no mutation result
@@ -102,6 +108,8 @@ def main() -> None:
                       "full suite line (an older run is never written)", file=sys.stderr)
             parts += [f"full suite: CI {url or blank('the green run of ' + cfg['suite_workflow'] + ' on ' + sha[:9])}", ""]
         if name in shown:
+            if name in saved:
+                parts += ["Output the builder saved and gave; pr-body.py did not run it, and cannot say which commit it ran on:", ""]
             parts += [fence(shown[name]), ""]
         elif name != "tests":
             parts += [fence(blank(f"run {name} and paste its output")), ""]

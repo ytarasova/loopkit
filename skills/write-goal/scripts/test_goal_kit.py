@@ -2433,10 +2433,10 @@ def suite_run_test() -> None:
             text = text.replace("```\n$ make tests\n12 passed\n$ make lint\n0 errors\n```", "```\n$ make lint\n0 errors\n```")
             return text.replace("## Assurance\n\n", f"## Assurance\n\nOn {head}.\n\n{line}\n\n")
 
-        def check(line: str, *, pr: bool = True, text: str = GOOD) -> str:
+        def check(line: str, *, pr: bool = True, text: str = GOOD, files: tuple = ()) -> str:
             if os.path.exists(f"{bin_}/calls"):
                 os.remove(f"{bin_}/calls")
-            write("pr.json", {"body": body(line, text), "files": [], "headRefOid": head, "number": 7, "baseRefName": "main",
+            write("pr.json", {"body": body(line, text), "files": [{"path": p} for p in files], "headRefOid": head, "number": 7, "baseRefName": "main",
                               "url": "https://github.com/o/r/pull/7"})
             args = ["7"] if pr else [f"{tmp}/body.md"]
             if not pr:
@@ -2445,6 +2445,10 @@ def suite_run_test() -> None:
             r = subprocess.run([sys.executable, os.path.join(HERE, "check-pr.py"), *args], cwd=repo, env=env, capture_output=True, text=True)
             return r.stdout + r.stderr
 
+        def check_pr_mod():
+            if HERE not in sys.path:
+                sys.path.insert(0, HERE)
+            return importlib.import_module("check-pr")
         suite = f"full suite: CI {url}"
         write("run-123.json", green())
         assert check(suite).strip() == "ok", check(suite)
@@ -2474,6 +2478,23 @@ def suite_run_test() -> None:
         assert "does not show lint" in check(suite, text=GOOD.replace("```\n$ make tests\n12 passed\n$ make lint\n0 errors\n```", "```\n$ x\n```"))
         assert "does not show tests" in check("no suite here")
         assert "does not show tests" in check("no suite here", text=GOOD.replace("$ make tests\n12 passed\n", f"full suite: CI {url}\n"))  # inside a fence it is output
+        # a PR that edits the suite's workflow (or any workflow or action it may call) cannot vouch for itself with a green run
+        assert check(suite, files=("src/a.py", "docs/guide/reports.md")).strip() == "ok"
+        for edited in (wf, ".github/workflows/other.yml", ".github/actions/setup/action.yml"):
+            got = check(suite, files=("src/a.py", edited))
+            assert "the suite workflow changes in this PR" in got and edited in got and calls() == [], (edited, got)
+        got = check(suite, files=tuple(f"src/f{i}.py" for i in range(100)))  # gh cuts the list at 100: not trusted
+        assert "gh lists at most 100 changed files" in got and calls() == [], got
+        with open(f"{repo}/.claude/loopkit.json", "w") as f:
+            json.dump({"assurance": ["tests", "lint"], "suite_workflow": "ci/suite.yml"}, f)
+        write("run-123.json", green(path="ci/suite.yml"))
+        assert check(suite, files=("src/a.py", "docs/guide/reports.md")).strip() == "ok"
+        assert "the suite workflow changes in this PR" in check(suite, files=("ci/suite.yml",))  # a suite outside .github/
+        with open(f"{repo}/.claude/loopkit.json", "w") as f:
+            json.dump({"assurance": ["tests", "lint"]}, f)
+        write("run-123.json", green())
+        # a longer fence that is never closed does not match as a fence of three
+        assert check_pr_mod().fenced("````\n```\nx\n") == [] and len(check_pr_mod().fenced("````\n```\nx\n````\n")) == 1
         # a file has no PR head: the shape is checked and a note says the run was not
         got = check(suite, pr=False)
         assert got.startswith("note: the full suite run was not checked") and got.strip().endswith("ok"), got
@@ -2483,7 +2504,8 @@ def suite_run_test() -> None:
 
         # pr-body.py: the green run of the head is written; an older run or none leaves a blank
         subprocess.run(["git", "init", "-q", repo], check=True)
-        subprocess.run(["git", "-C", repo, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "x"], check=True)
+        subprocess.run(["git", "-C", repo, "add", ".claude"], check=True)
+        subprocess.run(["git", "-C", repo, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "x"], check=True)
         real = subprocess.run(["git", "-C", repo, "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
 
         def writer(*extra: str, runs: list | None = None) -> subprocess.CompletedProcess:
@@ -2493,8 +2515,17 @@ def suite_run_test() -> None:
                                   cwd=repo, env=env, capture_output=True, text=True)
         if os.path.exists(f"{tmp}/made.md"):
             os.remove(f"{tmp}/made.md")
+        with open(f"{repo}/stray.txt", "w") as f:  # an uncommitted file: the output would not be of the head commit
+            f.write("x\n")
+        got = writer("--run", "lint=echo 0 errors")
+        assert got.returncode == 1 and "uncommitted changes" in got.stderr and "stray.txt" in got.stderr and not os.path.exists(f"{tmp}/made.md"), got.stderr
+        os.remove(f"{repo}/stray.txt")
+        got = writer("--run", "lint=echo '```' && echo 0 errors", "--check", f"tests={tmp}/body.md")
+        assert got.returncode == 0, got.stderr
+        assert "Output the builder saved and gave; pr-body.py did not run it" in read(f"{tmp}/made.md").split("### lint")[0].split("### tests")[1]
         got = writer("--run", "lint=echo '```' && echo 0 errors")
         assert got.returncode == 0, got.stderr
+        assert "Output the builder saved" not in read(f"{tmp}/made.md")
         made = read(f"{tmp}/made.md")
         assert f"Ask: 2026-12-17T15:20Z export a report\nAcceptance: a CSV opens\nRisk: R1 because one new path" in made
         assert f"commit {real}" in made and f"full suite: CI {url}" in made and "````\n$ echo '```' && echo 0 errors\n```\n0 errors\n````" in made, made

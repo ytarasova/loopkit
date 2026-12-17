@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+A PR body can name its CI run as the full suite, and `pr-body.py` writes a PR body from the checks' real output.
+
+| Change | Where |
+| --- | --- |
+| An Assurance line `full suite: CI <run url>` counts as the `tests` check's output. On a PR, `gh` must say the run is in the PR's own repo, of the `suite_workflow` setting's workflow, completed with conclusion success, on the PR's head sha exactly (an earlier commit never stands for it); each refusal (older sha, red, still running, another repo, another workflow, not a run URL, unreadable) has its own message. A PR that changes the suite workflow, any file under `.github/workflows/` or `.github/actions/`, or whose changed-file list gh may have cut at 100 cannot use the line: it pastes the suite's own output. On a body file there is no head: the shape is checked and a note says the run was not. | `skills/write-goal/scripts/check-pr.py` |
+| New setting `suite_workflow` (default `.github/workflows/ci.yml`). | `skills/write-goal/scripts/config.py`, `skills/adopt/SKILL.md` |
+| A `{{FILL: ...}}` blank left in a body fails; a fenced block may use more than three backticks (an unclosed longer fence no longer matches as three). | `skills/write-goal/scripts/check-pr.py` |
+| New `pr-body.py`: prints the PR body (or writes `--out`) with each check's output in a fence, the suite line from the green run of the head, `{{FILL: ...}}` blanks for the rest, refusing a failed command, a credential-shaped line, and an uncommitted tree; output given with `--check` is marked as the builder's own. | `skills/write-goal/scripts/pr-body.py` |
+
+Upgrade note: `check-pr.yml` now needs `actions: read` in its `permissions` block to read the suite run; a repo that copied the workflow adds that line (without it a body naming its suite run fails as unreadable, never passes).
+
 ## 0.14.47
 
 Two fixes to `check-pr.py`'s risk levels: `risk_r2_diff` never matches git's hunk headers, and a change to `.claude/loopkit.json` always counts as R2.

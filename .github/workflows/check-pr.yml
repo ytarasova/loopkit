@@ -25,7 +25,8 @@ jobs:
     if: ${{ github.event.pull_request.user.type != 'Bot' }}
     runs-on: ubuntu-latest
     steps:
-      # The checker and its settings come from the base branch, so a PR cannot loosen the gate that judges it.
+      # The checker and its settings come from the base branch, so a PR cannot loosen the gate that judges it. This workflow
+      # file itself is the PR's (on pull_request GitHub reads it from the merge ref): its steps and permissions are the PR's own.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           ref: ${{ github.event.pull_request.base.sha }}

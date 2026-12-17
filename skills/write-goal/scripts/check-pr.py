@@ -82,7 +82,7 @@ import sys
 
 import config
 
-FENCE = re.compile(r"^(`{3,32}).*?^\1[^\n]*$", re.M | re.S)  # a fence of four ticks holds a three-tick one (pr-body.py writes such)
+FENCE = re.compile(r"^(`{3,32})(?!`).*?^\1[^\n]*$", re.M | re.S)  # a fence of four ticks holds a three-tick one (pr-body.py writes such); (?!`) so an unclosed one never matches as three
 IMAGE = re.compile(r"!\[[^\]\n]{0,512}\]\(\s*([^)\s]+)|<img[^>]{0,1024}\ssrc=[\"']([^\"']+)", re.I)  # bounded: linear scan
 PICTURE_URL = re.compile(r"[^\s<>()\[\]\"'`]*?\.(?:png|jpe?g|gif|webp)(?=$|[?#\s)<>\]\"',;:!]|\.(?:\s|$))", re.I)  # matched at one start per https://, so linear
 HTTPS = re.compile(r"https://", re.I)
@@ -519,7 +519,7 @@ def run_refusal(run: dict, head: str, workflow: str) -> str:
     return ""
 
 
-def suite_problems(body: str, head: str, pr_url: str, workflow: str) -> list[str]:
+def suite_problems(body: str, head: str, pr_url: str, workflow: str, files: list[str] | None = None) -> list[str]:
     """The "full suite: CI <run url>" line, judged. On a PR (`head`), gh must say the run is the suite's green run on the head."""
     url = suite_line(body)
     if url is None:
@@ -530,6 +530,16 @@ def suite_problems(body: str, head: str, pr_url: str, workflow: str) -> list[str
                 "of the head commit"]
     if not head:
         return []
+    # On pull_request GitHub runs the workflow files of the PR's merge ref, so a PR that edits them can stub the tests and
+    # still show a green run: for such a PR the run proves nothing. A list gh may have cut short is not trusted either.
+    files = files or []
+    if len(files) >= 100:
+        return ["full suite cannot be trusted: gh lists at most 100 changed files, so a change to the suite workflow may hide "
+                "in the rest: paste the suite's own output"]
+    touched = [f for f in files if f == workflow or f.startswith((".github/workflows/", ".github/actions/"))]
+    if touched:
+        return [f"the suite workflow changes in this PR ({', '.join(touched[:3])}): paste the suite's own output; a run of a "
+                "workflow this PR edits proves nothing"]
     repo, run_id = m.groups()
     mine = re.match(r"https://github\.com/([\w.-]+/[\w.-]+)/pull/\d+", pr_url)
     if not mine:
@@ -752,7 +762,7 @@ def main() -> None:
     lay = layout(cfg)
     if not head and suite_line(body) is not None:
         print("note: the full suite run was not checked: a file has no PR head to hold it to")
-    fails = (risk_fails + suite_problems(body, head, pr.get("url", "") if head else "", cfg["suite_workflow"])
+    fails = (risk_fails + suite_problems(body, head, pr.get("url", "") if head else "", cfg["suite_workflow"], files)
              + problems(body, files, cfg["surfaces"], cfg["assurance"], ucs, deliverable=not step, step=owner, live=live, ladder=ladder, risk=level, lay=lay)
              + (stale(body, head, git_changed, cfg["plans_dir"], tuple(cfg["not_code"]), lay) if head else [])
              + (ready(pr) if want_ready else []))
