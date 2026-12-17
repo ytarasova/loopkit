@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+Fewer sessions at once: a `max_l3` setting caps the live L3 (goal) sessions one L2 runs, and the orchestrate text says where parallel work comes from.
+
+| Change | Where |
+| --- | --- |
+| `max_l3` in `.claude/loopkit.json` (default 2): the most live L3 sessions one L2 runs at once. A bool, 0, a negative or a string is refused. The L2 keeps to it; a session launcher may enforce it. | `skills/write-goal/scripts/config.py`, `skills/adopt/SKILL.md` |
+| Orchestrate: parallel work is builder lanes inside an L3, not more L3s; an L3 is closed the moment its goal merges and its release is done; an L3 takes steps only in its own goal's area and an ask from another area queues for the next L3; side analysis runs in subagents. | `skills/orchestrate/SKILL.md` |
+| The L1 checks each L2's live L3 count against its `max_l3` at each sweep. | `skills/supervise/SKILL.md` |
+
+### Upgrading from 0.14.45
+
+Nothing to change. To allow more live L3 sessions per L2, set `max_l3` in `.claude/loopkit.json` (the default is 2).
+
 ## 0.14.45
 
 A goal's independent chunks are built in parallel: 3 to 6 builder lanes, one PR per chunk, never stacked, fed from a ranked queue.

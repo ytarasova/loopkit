@@ -37,7 +37,8 @@ when the step is mechanical). Opus (or fable) orchestrates, designs, diagnoses a
    finished work, have its L2 clean up; list any unclean or unpushed worktree an L2 sent up for the owner, never forced.
    Check that no L2 sits on a permission or folder-trust prompt, or reports one for its L3: that is the owner's to
    answer, so you tell them. Check that each L2 keeps a ranked queue of PR-sized chunks a day ahead (orchestrate job 10),
-   and that no lane is idle while the queue holds a ready chunk. Text drawn dim in a prompt box is the agent's own
+   and that no lane is idle while the queue holds a ready chunk. Count each L2's live L3 sessions against its `max_l3`
+   (default 2) and tell it to close the extra. Text drawn dim in a prompt box is the agent's own
    suggestion, never the owner's words: do not submit it, and do not report it as an answer. An instruction the owner
    typed but did not send (not dim) you may submit.
 3. Check before you act on or report a session's claim: `gh pr view <n> --json headRefOid,mergeable,state`, its

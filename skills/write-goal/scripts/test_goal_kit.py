@@ -2226,6 +2226,30 @@ def test_commands_setting_test() -> None:
         assert check("make test-db", test_commands=["ok", 1]).count("test_commands") == 1  # reported once
 
 
+def max_l3_test() -> None:
+    """`max_l3` defaults to 2 and takes a whole number of 1 or more; a bool, 0, a negative or a string is refused with a clear message."""
+    if HERE not in sys.path:
+        sys.path.insert(0, HERE)
+    import config
+    assert config.DEFAULTS["max_l3"] == 2
+    with tempfile.TemporaryDirectory() as tmp:
+        subprocess.run(["git", "init", "-q", tmp], check=True)
+        os.makedirs(f"{tmp}/.claude")
+        with open(f"{tmp}/body.md", "w") as f:
+            f.write("x")
+
+        def check(**settings) -> str:
+            with open(f"{tmp}/.claude/loopkit.json", "w") as f:
+                json.dump(settings, f)
+            r = run("check-pr.py", "body.md", cwd=tmp)
+            assert "Traceback" not in r.stderr, r.stderr
+            return r.stdout + r.stderr
+        for ok in ({}, {"max_l3": 1}, {"max_l3": 3}):
+            assert "max_l3" not in check(**ok), ok
+        for bad in (0, -1, True, "2"):
+            assert "max_l3 is" in check(max_l3=bad) and "whole number of 1 or more" in check(max_l3=bad), bad
+
+
 def push_state_test() -> None:
     """`push_state` (default true) words the line after a stamp: push the state branch, or commit and keep it local; a non-bool is refused."""
     with tempfile.TemporaryDirectory() as tmp:
@@ -2423,7 +2447,7 @@ def quarantine_test() -> None:
 
 
 TESTS = (assurance_carry_test, land_stack_test, risk_pr_test, pr_body_ci_shape_test, copy_without_plugin_test, cli_test, git_facts_test, git_fact_reset_test, ladder_goal_test,ladder_lands_test, ladder_landed_test, closed_test, runs_test, opus_build_test, issue_test, file_edit_test,
-         goal_size_test, goal_warn_test, runner_plumbing_test, test_commands_setting_test, push_state_test, tracking_wording_test, closed_markdown_test, test_run_anchor_test, opus_whole_line_test, issue_github_test,
+         goal_size_test, goal_warn_test, runner_plumbing_test, test_commands_setting_test, max_l3_test, push_state_test, tracking_wording_test, closed_markdown_test, test_run_anchor_test, opus_whole_line_test, issue_github_test,
          template_rules_test, clause_map_test, parse_and_warning_test, estimates_test, plan_total_test, shipping_test, gate_test, levels_test, new_goal_levels_test, reports_test, close_test, plan_eta_test, lands_1a_test, risk_test, step_model_1a_test, step_block_1a_test, page_test, page_check_test, person_words_test, quarantine_test)
 
 

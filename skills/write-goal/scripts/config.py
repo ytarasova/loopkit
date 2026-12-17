@@ -27,6 +27,7 @@ DEFAULTS = {
     "ends_at": "pr",  # "pr": the goal ends at an open PR; "production": it ends on gates read after deploy
     "orchestrator": "Opus 5.5",  # the default; the intent recommends Opus 5.5 or Fable 5.2 per goal (models.md)
     "max_parallel": 5,
+    "max_l3": 2,  # the most live L3 (goal) sessions one L2 runs at once; parallel work is builder lanes inside an L3
     "runner": "",  # the one entry point for commands, e.g. "make", "rake", "./bin/dev"
     "bypass": [],  # backticked commands that skip the runner, e.g. ["npx", "bundle exec"]
     "goal_rules": {},  # {"text the goal must keep": "the rule it stands for"}
@@ -81,6 +82,8 @@ def load() -> dict:
         bad.append('surfaces must be {"ui"|"service"|"cli": [regex, ...]}')
     if not isinstance(cfg["push_state"], bool):
         bad.append("push_state must be true or false")
+    if type(cfg["max_l3"]) is not int or cfg["max_l3"] < 1:
+        bad.append(f'max_l3 is {cfg["max_l3"]!r}; use a whole number of 1 or more')
     if not isinstance(cfg["not_code"], list):
         bad.append("not_code must be a list of regexes")
     for key in ("risk_r2", "risk_r2_diff", "test_commands"):

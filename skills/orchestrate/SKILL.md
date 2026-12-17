@@ -74,6 +74,9 @@ done, the worktree is yours to remove (job 6).
    `.claude/loopkit.json` for 6), within the host's heavy-check lock and memory. Each lane has its own worktree and
    opens its own PR off main; a step whose `Lands:` line names a set or a plan PR follows that. One chunk is one PR, at
    most 4 h, usually under 1 h. Independent chunks are never stacked: a chunk that needs another waits for its merge.
+   Parallel work comes from these lanes inside an L3, not from more L3 sessions: run at most `max_l3` live L3s (default
+   2, `.claude/loopkit.json`). An L3 takes new steps only inside its own goal's area; an ask from another area joins the
+   ranked queue (job 10) for the next L3 and never joins a running one.
 4. A goal's brief answers six things: the goal, and how done is checked by something outside the implementer;
    observability; data security; access control, with a test that a refused caller is refused; audit; the check after
    deploy. A gap is stated with its reason.
@@ -82,7 +85,8 @@ done, the worktree is yours to remove (job 6).
    `CONSTITUTION.md` or `CLAUDE.md` included. A merge waits on the owner only when the evidence is insufficient: then
    the L3 does not merge, and reports which evidence is missing (`report blocker`). Before you report a merge, verify
    it with `gh pr view <n> --json state,mergeCommit`.
-6. Clean up as work completes: when an L3's last step is ticked and its merge is verified, end its session and remove its
+6. Clean up as work completes: close an L3 the moment its goal merges and its release is done (state backed up, worktree
+   clean), so a finished session does not idle. When an L3's last step is ticked and its merge is verified, end its session and remove its
    worktree by its exact path, never a folder that holds others. Only when the tree is clean, nothing is unpushed, and
    no live goal still uses it. The branch stays. Anything with uncommitted or unpushed work, or an open pull request,
    goes to L1, never forced.
@@ -98,6 +102,7 @@ done, the worktree is yours to remove (job 6).
 10. Keep a ranked queue of PR-sized chunks a day ahead, the most valuable ready chunk first, from the goals, the issue
     tracker (reading only, job 9), review follow-ups and flaky tests. At each sweep hand the top chunk to an L3 with an
     idle lane. Keep the queue in one file the L1 can read: your progress file when you run a goal of your own.
+11. Do side analysis (a log read, a comparison, a one-off question) in subagents, not in your own thread.
 
 ## Risk and review rounds
 
