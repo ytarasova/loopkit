@@ -60,7 +60,9 @@ curl -u, bearer and basic headers, and password=, token= or api_key= values that
 An image that is not an https URL fails: a local or relative path renders for nobody. "## " and "### " lines
 inside fenced blocks are output, not sections, and HTML comments outside them are not read (GitHub does not
 render them), except by the credential scan; an unclosed one fails. A PR reads its body and changed files with `gh`.
-Settings: .claude/loopkit.json (see the write-goal skill).
+Settings: .claude/loopkit.json (see the write-goal skill). `test_commands`: regexes on a command line, extra test
+runners (e.g. "make test-db") counted beside the built-in ones. A repo whose CI reads another PR-body shape (its evidence
+under one "## Verification", a "**Signal**" or "**Docs**" line, its own review list) names it in "pr_body"; see PR_BODY below.
 """
 
 import fnmatch
@@ -82,6 +84,7 @@ TEST_COMMAND = re.compile(
     r"\b(?:pytest|py\.test|jest|vitest|mocha|jasmine|karma|ava|rspec|phpunit|unittest|nose2?|tox|nox|ctest)\b"
     r"|\b(?:playwright|cypress|go|cargo|bun|deno|dotnet|mvn|gradle|gradlew|swift|mix|npm|yarn|pnpm|make|just|rake|bundle exec rake)"
     r"\s+(?:run\s+)?(?:tests?(?::(?!live\b)[\w:-]+)?|test-(?:unit|e2e|integration|ci))(?=\s|$)|\btest_\w+\.py\b|\.(?:test|spec)\.[cm]?[jt]sx?\b", re.I)
+EXTRA_RUNNERS: list = []  # the repo's `test_commands`, compiled by main(); added to TEST_COMMAND, never replacing it
 TEST_OUTPUT = re.compile(
     r"^[ \t=]*\d+ (?:passed|passing|pass)\b|^Ran \d+ tests?\b|^test result: |^(?:PASS|FAIL)\s+\S|^Tests?:?\s+\d+ passed"
     r"|^ok\s+\S+\s+[\d.]+m?s\b", re.M | re.I)
@@ -90,11 +93,30 @@ KILLED = re.compile(rf"{_N}\s*(?:/|of|out\s+of)\s*(?:the\s+)?{_N}\s+(?:mutants?\
                     rf"|\bkilled\s+{_N}\s*(?:/|of|out\s+of)\s*{_N}\b", re.I)
 # "Survivor: <mutant>, <why it stands>", one line per mutant that lived; "none" or a bare name is no reason
 SURVIVOR = re.compile(r"^[^\w\n]*(?:\d+[.)]\s*)?survivors?\b[^\w\n]*(?!(?:none|n/?a|0)\b)\w[^\n]*?[,;:]\s*\w", re.M | re.I)
-QUIET = re.compile(r"[\W_]*no user[- ]visible changes?[\W_]*", re.I)  # the whole section, nothing beside it
+DOCS = re.compile(r"^\*\*Docs:?\*\*:?[ \t]+(updated|not-applicable)\b([^\n]*)", re.M | re.I)  # pr_body docs_line
+UI_OPTOUT = re.compile(r"^\*\*UI:?\*\*:?[ \t]+not-applicable[,\s]+\S", re.M | re.I)  # pr_body ui_optout
 GUIDE = re.compile(r"https://\S+|(?<![\w./-])[\w./-]{0,255}\w\.(?:md|mdx|rst|adoc|txt|html?|pdf)\b", re.I)  # bounded: linear
 PICTURE = re.compile(r"!\[[^\][\n]{0,512}\]\([^)\n]{0,2048}\)")  # an image is not a guide
 REVIEW = {"simplify": r"simplif\w*", "a self-review": r"self-review\w*", "a security review": r"security review\w*",
           "the constitution cross-check": r"constitution\w*"}
+# The PR-body shape, one place. `.claude/loopkit.json` "pr_body" overrides any key (config.py validates them); with none
+# set, this is the shape the doc above describes. A repo whose CI reads another shape names it here:
+#   verification  a heading ("Verification") holding the Assurance, then the "### UC<n>" use cases, in place of
+#                 "## Assurance" and "## Evidence"
+#   review        the Review section's heading;  review_lines  {what: regex}, a line each;  own_review  the regex of
+#                 the line that names the model that reviewed it in a fresh context
+#   signal_bold   the Signal is a "**Signal**" line, then its Success and Failure lines, not a "## Signal" section
+#   docs_line     the guide is a "**Docs** updated, <path or URL>" or "**Docs** not-applicable, <why>" line, not "## User guide"
+#   quiet         regexes that REPLACE the built-in "no user-visible change(s)" spellings (the whole notes section)
+#   notes_h3      the Release notes heading may be "##" or "###", and ends at the next "#", "##" or "###" line
+#   ui_optout     a "**UI:** not-applicable, <why>" line excludes the UI surface check of the changed files
+PR_BODY = {"verification": "", "review": "Review", "review_lines": REVIEW, "own_review": r"self-review\w*", "signal_bold": False,
+           "docs_line": False, "quiet": [], "notes_h3": False, "ui_optout": False}
+
+
+def quiet_re(lay: dict) -> re.Pattern:
+    """The whole release-notes section saying nothing changed for a user, nothing beside it."""
+    return re.compile(r"[\W_]*(?:" + "|".join(lay["quiet"] or ["no user[- ]visible changes?"]) + r")[\W_]*", re.I)
 # Shapes of credentials that evidence (a curl exchange, a CLI run, a screenshot's caption) must never carry.
 # A value that is wholly a placeholder, or names itself one, is not a credential.
 _PLACEHOLDER = (r"(?!(?:x+|X+|\*+|\.+|<[^>\s]{0,64}>|\[?redacted\]?|\$\{?\w+\}?)(?![\w.~+/=-]))"
@@ -184,10 +206,26 @@ def uncommented(text: str) -> str:
     return comments(text)[0]
 
 
-def section(body: str, name: str) -> str:
+def section(body: str, name: str, head: str = "##", end: str = "## ", exact: bool = False) -> str:
+    """The section under `## name` (any case, an optional colon); `exact`: a configured heading, matched as written."""
     body = uncommented(body.replace("\r\n", "\n"))  # a body edited in the browser comes back with CRLF
-    m = re.search(rf"^## (?i:{name}):?[ \t]*\n(.*?)(?=^## |\Z)", masked(body), re.M | re.S)
+    name = re.escape(name) if exact else f"(?i:{name}):?"
+    m = re.search(rf"^{head} {name}[ \t]*\n(.*?)(?=^{end}|\Z)", masked(body), re.M | re.S)
     return body[m.start(1):m.end(1)].strip() if m else ""
+
+
+def layout(cfg: dict) -> dict:
+    """The PR-body shape: PR_BODY, with the repo's `pr_body` over it."""
+    return {**PR_BODY, **cfg.get("pr_body", {})}
+
+
+def parts(body: str, lay: dict = PR_BODY) -> tuple[str, str]:
+    """(assurance, evidence): their own sections, or the layout's `verification` section split at its first "### UC<n>"."""
+    if not lay["verification"]:
+        return section(body, "Assurance"), section(body, "Evidence")
+    v = section(body, lay["verification"], exact=True)
+    first = re.search(r"^### (?:Supports )?UC\d", masked(v), re.M)
+    return (v[:first.start()], v[first.start():]) if first else (v, "")
 
 
 def use_cases(evidence: str) -> dict[str, str]:
@@ -218,8 +256,8 @@ def runner(command: str, anchored: bool = False) -> bool:
     or backticks), so `pytest | tee out` and `cd api && pytest` are
     test runs and `make test && curl ...` is a live run. Anchored: a segment must start with its runner."""
     segs = [c for c in re.split(r"&&|\|\||;|\|", command) if SUBSTITUTION.search(c) or not PLUMBING.fullmatch(c)]
-    find = TEST_COMMAND.match if anchored else TEST_COMMAND.search
-    return bool(segs) and all(find(c.strip()) for c in segs)
+    pick = (lambda p: p.match) if anchored else (lambda p: p.search)
+    return bool(segs) and all(any(pick(p)(c.strip()) for p in (TEST_COMMAND, *EXTRA_RUNNERS)) for c in segs)
 
 
 def test_run(fence: str, ladder: bool = True) -> bool:
@@ -258,7 +296,7 @@ def master_surfaces(master: str) -> dict[str, str]:
 
 
 def stale(body: str, head: str, changed=lambda a, b: None, plans_dir: str = "docs/plans",
-          not_code: tuple[str, ...] = (r"\.md$",)) -> list[str]:
+          not_code: tuple[str, ...] = (r"\.md$",), lay: dict = PR_BODY) -> list[str]:
     """The Assurance must name the commit it ran on: the PR's head, or one since which no code changed.
 
     `changed(a, b)` lists the files changed between two commits, or None when it cannot tell. Evidence is
@@ -266,7 +304,7 @@ def stale(body: str, head: str, changed=lambda a, b: None, plans_dir: str = "doc
     makes it be taken again.
     """
     plans = os.path.normpath(plans_dir) + "/"  # "./docs/plans/" and "docs/plans" alike
-    shas = re.findall(r"\b[0-9a-f]{7,40}\b", section(body, "Assurance"))
+    shas = re.findall(r"\b[0-9a-f]{7,40}\b", parts(body, lay)[0])
     if not shas:
         return [f'Assurance names no commit: say what it ran on ("on {head[:9]}"), so a reader can tell it is current']
     if any(head.startswith(s) for s in shas):
@@ -285,11 +323,16 @@ def git_changed(a: str, b: str) -> list[str] | None:
     return None if r.returncode else [f for f in r.stdout.split("\0") if f]
 
 
-def notes_and_guide(body: str, files: list[str]) -> list[str]:
+def notes_and_guide(body: str, files: list[str], lay: dict = PR_BODY) -> list[str]:
     """What a deliverable tells its users: the release notes, and the guide they follow."""
     out = []
-    notes, guide = section(body, "Release notes"), section(body, "User guide")
-    quiet = QUIET.fullmatch(notes)
+    notes = section(body, "Release notes", *((r"#{2,3}", r"#{1,3}[ \t]") if lay["notes_h3"] else ()))
+    if lay["docs_line"]:  # the guide is one line: its "updated, <path>" or "not-applicable, <why>" is read as the section would be
+        docs = DOCS.search(masked(uncommented(body.replace("\r\n", "\n"))))
+        guide, head, name = (docs.group(1) + docs.group(2)) if docs else "", '"**Docs**" line', "Docs"
+    else:
+        guide, head, name = section(body, "User guide"), '"## User guide"', "User guide"
+    quiet = quiet_re(lay).fullmatch(notes)
     if not notes:
         out.append('no "## Release notes": what changed, for whom, and what they now see, in their words; '
                    'or "No user-visible change."')
@@ -301,31 +344,40 @@ def notes_and_guide(body: str, files: list[str]) -> list[str]:
     named = [n for n in GUIDE.findall(PICTURE.sub("", masked(guide))) if not re.search(r"/(?:pull|issues)/\d", n)]  # nor a PR
     paths = [n for n in named if not n.startswith("https://")]
     if not guide:
-        out.append('no "## User guide": the guide that walks users through the change, by repo path or https URL, '
+        out.append(f'no {head}: the guide that walks users through the change, by repo path or https URL, '
                    'or "not-applicable, <why>" for no user-visible change')
     elif named:
         if files and len(paths) == len(named) and not set(paths) & set(files):
-            out.append(f"User guide names {', '.join(paths[:3])}, which this PR does not change: update the guide in the same change")
+            out.append(f"{name} names {', '.join(paths[:3])}, which this PR does not change: update the guide in the same change")
     elif re.search(r"^[^\w\n]*not-applicable[^\w\n]+\w", guide, re.M | re.I):
         if notes and not quiet:
-            out.append("User guide is not-applicable, but the Release notes describe a change: update the guide users follow")
+            out.append(f"{name} is not-applicable, but the Release notes describe a change: update the guide users follow")
     else:
-        out.append('User guide names no guide: its repo path or https URL and what this change added to it; or '
+        out.append(f'{name} names no guide: its repo path or https URL and what this change added to it; or '
                    '"not-applicable, <why>" beside "No user-visible change."')
     return out
 
 
 def problems(body: str, files: list[str], surfaces: dict[str, list[str]], checks: list[str],
              ucs: dict[str, str] | None = None, deliverable: bool = False, step: bool = False,
-             live: bool = True, ladder: bool = True, risk: str = "") -> list[str]:
+             live: bool = True, ladder: bool = True, risk: str = "", lay: dict = PR_BODY) -> list[str]:
     out = []
     if risk == "R0":  # R0 needs no mutation result
         checks = [c for c in checks if c.lower() != "mutation"]
-    assurance, evidence, signal, review = (section(body, s) for s in ("Assurance", "Evidence", "Signal", "Review"))
+    assurance, evidence = parts(body, lay)
+    review_name = lay["review"]
+    review = section(body, review_name, exact=review_name != PR_BODY["review"])
+    if lay["signal_bold"]:  # the Signal is a bold line, then its Success and Failure lines, to the next section
+        shown = comments(body.replace("\r\n", "\n"))[0]
+        m = re.search(r"^\*\*Signal:?\*\*:?[ \t]*(.*?)(?=^## |\Z)", masked(shown), re.M | re.S | re.I)
+        signal = shown[m.start(1):m.end(1)] if m else ""
+    else:
+        signal = section(body, "Signal")
 
     fences = FENCE.findall(assurance)
     if not fences:
-        out.append('no "## Assurance" with each check\'s output in a fenced block')
+        out.append(f'no "## {lay["verification"]}" with "### Assurance": each check\'s output in a fenced block' if lay["verification"]
+                   else 'no "## Assurance" with each check\'s output in a fenced block')
     else:
         named = "\n".join(fences + re.findall(r"^[ \t]*(?:#+|[-*]|\*\*)[^\n]*", masked(assurance), re.M)).lower()
         out += [f"Assurance does not show {c} (in a heading, a bullet or a fenced block)"
@@ -346,7 +398,9 @@ def problems(body: str, files: list[str], surfaces: dict[str, list[str]], checks
                        "line (equivalent to the original, or the test that now kills it)")
 
     cases = use_cases(evidence)
-    if not evidence:
+    if not evidence and lay["verification"]:
+        out.append(f'Evidence is not told by use case: no "### UC<n> <who does what>" heading under "## {lay["verification"]}"')
+    elif not evidence:
         out.append('no "## Evidence" section: the change working, told by use case')
     elif not cases:
         out.append('Evidence is not told by use case: no "### UC<n> <who does what>" heading')
@@ -363,11 +417,14 @@ def problems(body: str, files: list[str], surfaces: dict[str, list[str]], checks
         shown = re.split(r"[?#]", re.sub(r"//[^/@]*@", "//", src))[0]  # never echo a URL's credentials, query or fragment
         out.append("image no reviewer can open (not an https URL)" + ("" if SECRET.search(shown) else f": {shown}"))
     hit = {kind for kind, pats in surfaces.items() for f in files if any(re.search(p, f) for p in pats)}
+    if lay["ui_optout"] and UI_OPTOUT.search(masked(comments(body.replace("\r\n", "\n"))[0])) and "ui" not in set((ucs or {}).values()):
+        hit.discard("ui")  # the UI line opts the files out; a master-plan UI use case still owes its flow
     out += [f"changes {kind} files, so Evidence needs {NEED[kind]}" for kind in sorted(hit) if not proof(evidence, kind, live, ladder)]
 
     found = {w: re.search(rf"^[^\w\n]*{w}\b[^\w\n]*\w", signal, re.M | re.I) for w in ("Success", "Failure")}
     if not signal:
-        out.append('no "## Signal" section: a Success and a Failure line for the rollout, or not-applicable and why')
+        out.append(f'no "{"**Signal**" if lay["signal_bold"] else "## Signal"}" {"line" if lay["signal_bold"] else "section"}: '
+                   'a Success and a Failure line for the rollout, or not-applicable and why')
     elif not any(found.values()):
         if not re.search(r"not-applicable[^\w\n]+\w+[^\w\n]+\w", signal, re.I):
             out.append('Signal has no "Success:" or "Failure:" line, and no "not-applicable" with a reason')
@@ -384,28 +441,30 @@ def problems(body: str, files: list[str], surfaces: dict[str, list[str]], checks
         if not re.search(r"^[^\w\n]*UX review\b[^\w\n]*\w", review, re.M | re.I):
             out.append('a UI changeset needs a "UX review: <result>" line: each use case walked as a first-time person '
                        "from where they land (navigation, legibility, coherence with the screens around it, every state, copy)")
+    wanted = list(lay["review_lines"])
     if not review:
-        out.append('no "## Review" section: simplify, a self-review, a security review and the constitution cross-check, each with its result')
+        out.append(f'no "## {review_name}" section: {", ".join(wanted[:-1])} and {wanted[-1]}, each with its result')
     elif risk == "R0":  # one line with its result is enough
         if not re.search(r"\w[^\n]*\s\w", review):
-            out.append("Review has no line with its result")
+            out.append(f"{review_name} has no line with its result")
     else:
-        out += [f"Review has no line for {what} with its result" for what, pat in REVIEW.items()
+        out += [f"{review_name} has no line for {what} with its result" for what, pat in lay["review_lines"].items()
                 if not re.search(rf"^[^\w\n]*{pat}\b[^\w\n]*\w", review, re.M | re.I)]
         if risk == "R2" and not re.search(r"\b(?:opus|fable)\b", review, re.I):
-            out.append("an R2 change needs a Review line naming opus or fable, the model that reviewed it")
-        own = re.search(r"^[^\w\n]*self-review\w*\b[^\n]*", review, re.M | re.I)
+            out.append(f"an R2 change needs a {review_name} line naming opus or fable, the model that reviewed it")
+        own = re.search(rf"^[^\w\n]*{lay['own_review']}\b[^\n]*", review, re.M | re.I)
         if own and not re.search(r"\b(?:haiku|sonnet|opus|fable)\b", own.group(0), re.I):
-            out.append('the Self-review line names no model: say which ran it, in a context that did not write the change ("Self-review, by a fresh opus context: ...")')
+            what = "Self-review" if lay["own_review"] == PR_BODY["own_review"] else re.search(lay["own_review"], own.group(0), re.I).group(0).capitalize()
+            out.append(f'the {what} line names no model: say which ran it, in a context that did not write the change ("{what}, by a fresh opus context: ...")')
         if step:  # a task's own evidence: the owner's reader judged it as the owner would (write-goal/owner-reader.md)
             read = re.search(r"^[^\w\n]*owner read\w*\b[^\w\n]*\w[^\n]*", review, re.M | re.I)
             if not read:
-                out.append('a step\'s evidence needs an "Owner read, by a fresh <model> context: <result>" line in Review '
+                out.append('a step\'s evidence needs an "Owner read, by a fresh <model> context: <result>" line in ' + review_name + " "
                            "(write-goal/owner-reader.md)")
             elif not re.search(r"\b(?:haiku|sonnet|opus|fable)\b", read.group(0), re.I):
                 out.append('the Owner read line names no model: say which fresh context read it ("Owner read, by a fresh sonnet context: ...")')
     if deliverable:
-        out += notes_and_guide(body, files)
+        out += notes_and_guide(body, files, lay)
     unclosed = comments(body.replace("\r\n", "\n"))[1]
     if unclosed >= 0:
         out.append(f"an unclosed <!-- at line {body.count(chr(10), 0, unclosed) + 1} hides the rest of the body on GitHub: "
@@ -572,6 +631,7 @@ def main() -> None:
     arg = os.path.abspath(args[0]) if os.path.isfile(args[0]) else args[0]
     config.to_top()
     cfg = config.load()
+    EXTRA_RUNNERS[:] = [re.compile(p, re.I) for p in cfg["test_commands"]]
     ucs = master_surfaces(open(master).read()) if master else {}
     head = ""
     if os.path.isfile(arg):
@@ -608,8 +668,9 @@ def main() -> None:
     # The diff is read only when a rule needs it: R0's size, or R1 against the repo's R2 lists. R2 is never loosened by it.
     if level == "R0" or (level == "R1" and (cfg["risk_r2"] or cfg["risk_r2_diff"])):
         risk_fails += risk_problems(level, read_diff(pr if head else None, base), cfg)
-    fails = (risk_fails + problems(body, files, cfg["surfaces"], cfg["assurance"], ucs, deliverable=not step, step=owner, live=live, ladder=ladder, risk=level)
-             + (stale(body, head, git_changed, cfg["plans_dir"], tuple(cfg["not_code"])) if head else [])
+    lay = layout(cfg)
+    fails = (risk_fails + problems(body, files, cfg["surfaces"], cfg["assurance"], ucs, deliverable=not step, step=owner, live=live, ladder=ladder, risk=level, lay=lay)
+             + (stale(body, head, git_changed, cfg["plans_dir"], tuple(cfg["not_code"]), lay) if head else [])
              + (ready(pr) if want_ready else []))
     if want_closed:
         shut, notes = closed(body)
