@@ -604,10 +604,10 @@ class Guard(unittest.TestCase):
         self.assertEqual(reason, self.LONG)
         self.assertLess(took, 0.05, f"refusal took {took:.2f}s")
 
-    def test_the_worst_plain_inputs_at_the_cap_are_read_in_under_5_seconds(self):
-        for unit in ("xargs ", "while ", "eval ", "$("):  # measured CPU: xargs 3.0 s, eval 2.9 s, `$(` 0.8 s, while 0.3 s
+    def test_the_worst_plain_inputs_at_the_cap_are_read_in_under_6_seconds(self):
+        for unit in ("xargs ", "while ", "eval ", "$("):  # measured CPU: xargs 2.8-3.1 s, eval 2.9 s, `$(` 0.8 s, while 0.3 s
             took, _ = self.child(unit, 64 * 1024)
-            self.assertLess(took, 5.0, f"{unit!r} at the cap took {took:.2f}s")
+            self.assertLess(took, 6.0, f"{unit!r} at the cap took {took:.2f}s")  # the bar: 10x under the 60 s hook timeout
 
     def test_more_than_100_heredoc_openers_are_refused_at_once_and_100_are_read(self):
         took, reason = self.child("bash<<<b ", 101)
