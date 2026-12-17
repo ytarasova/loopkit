@@ -43,7 +43,7 @@ DEFAULTS = {
     # regexes on the context and changed lines of a hunk (git diff -W; not its @@ header; prefix stripped, `^` works)
     "risk_r2_diff": [],  # R0 or R1 matching one is refused
     "clauses": {},  # {"<rule name>": "§<clause>"}: the repo's own numbers for CLAUSES, merged over them in load()
-    "evidence": {"r1_mutants": 5, "r1_lines": 200},  # the most an R1 shows before check-pr.py warns: mutants, and changed lines
+    "evidence": {"r1_lines": 200},  # the most changed lines an R1 diff has before check-pr.py warns
 }
 CLAUSES = {  # every constitution clause the kit cites, by stable name, at this kit's own numbering; the one place a number is written
     "people_data": "§VIII.4",  # a choice about people or their data is asked, not ruled

@@ -24,8 +24,7 @@ Fails (exit 1) unless the body has these four sections, and a deliverable two mo
                 its fenced output, with a "Survivor: <mutant>, <why it stands>" line per mutant that lived,
                 or "mutation: not-applicable, <why>"; a run the time box cut reads "N of M killed, K not run
                 (time box)" with a "Not run: <mutant>" line per cut mutant (a run that cut all of them is
-                refused; R1 with M above the `evidence` setting's r1_mutants, or a diff above its r1_lines, is a
-                warning, not a failure),
+                refused; an R1 diff above the `evidence` setting's r1_lines is a warning, not a failure),
                 named in a heading, a bullet or a fenced block, with the output it printed in a fenced block
   ## Evidence   a "### UC<n> <who does what, and what they end up with>" per use case it proves, each with
                 its proof for the use case's surface (a step that only enables one, such as a fake or a
@@ -369,7 +368,7 @@ def notes_and_guide(body: str, files: list[str], lay: dict = PR_BODY) -> list[st
 
 def problems(body: str, files: list[str], surfaces: dict[str, list[str]], checks: list[str],
              ucs: dict[str, str] | None = None, deliverable: bool = False, step: bool = False,
-             live: bool = True, ladder: bool = True, risk: str = "", lay: dict = PR_BODY, r1_mutants: int = config.DEFAULTS["evidence"]["r1_mutants"]) -> list[str]:
+             live: bool = True, ladder: bool = True, risk: str = "", lay: dict = PR_BODY) -> list[str]:
     out = []
     WARNINGS.clear()
     if risk == "R0":  # R0 needs no mutation result
@@ -419,9 +418,6 @@ def problems(body: str, files: list[str], surfaces: dict[str, list[str]], checks
         listed = len(CUT.findall(masked(assurance)))
         if cut > listed:
             out.append(f"{cut} mutant(s) not run (time box) and {listed} named: give each its own \"Not run: <mutant>\" line")
-        if risk == "R1" and any(m > r1_mutants for _, m, _ in runs):
-            WARNINGS.append(f"R1 mutation shows {max(m for _, m, _ in runs)} mutants; the rule is at most {r1_mutants} of the changed function")
-
     cases = use_cases(evidence)
     if not evidence and lay["verification"]:
         out.append(f'Evidence is not told by use case: no "### UC<n> <who does what>" heading under "## {lay["verification"]}"')
@@ -698,7 +694,7 @@ def main() -> None:
     # a step's evidence file and a closed step carry no Risk line
     level, risk_fails = ("", []) if step or want_closed else risk_level(body)
     lay = layout(cfg)
-    found = problems(body, files, cfg["surfaces"], cfg["assurance"], ucs, deliverable=not step, step=owner, live=live, ladder=ladder, risk=level, lay=lay, r1_mutants=cfg["evidence"]["r1_mutants"])  # resets WARNINGS: before risk_problems adds its own
+    found = problems(body, files, cfg["surfaces"], cfg["assurance"], ucs, deliverable=not step, step=owner, live=live, ladder=ladder, risk=level, lay=lay)  # resets WARNINGS: before risk_problems adds its own
     # The diff is read when a rule needs it: R0's size, or R1 against the repo's R2 lists. R2 is never loosened by it.
     if level == "R0" or (level == "R1" and (cfg["risk_r2"] or cfg["risk_r2_diff"])):
         risk_fails += risk_problems(level, read_diff(pr if head else None, base), cfg)
