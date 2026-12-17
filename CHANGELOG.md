@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.14.60
 
 The page gate now fails closed: at L2 and L3 a gated report (`progress.py <slug> report finish|merged|live|signal`) is refused when `check-page.py` crashes, exits other than 0 or 1, exits 1 with nothing on stdout (a traceback), or times out, and when the gate itself errors.
 
