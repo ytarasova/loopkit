@@ -7,12 +7,15 @@ import re
 import subprocess
 import sys
 
-KIT = "0.14.23"  # this kit's version; new-goal.py writes it into each master plan, and check-goal holds the goal to it
+KIT = "0.14.24"  # this kit's version; new-goal.py writes it into each master plan, and check-goal holds the goal to it
 
 
 def session_name(s: str) -> bool:
     """One session name: letters, digits, ".", "_" and "-", not ending in "." and not "none" (the L0's no-parent word)."""
     return s != "none" and bool(re.fullmatch(r"[\w.-]*[\w-]", s))
+
+
+PARENT = re.compile(r"^Level: L[0-3]\. Parent: (.+?)\.?$", re.M)  # the master plan header's one line; check-goal and page both read it
 
 
 SKILL = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

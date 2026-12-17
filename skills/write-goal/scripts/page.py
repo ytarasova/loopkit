@@ -5,17 +5,21 @@
 The page has no script, so it renders the same in any viewer. It has three sections, each an element with a
 `data-loopkit` mark: `header` (title, Level, Parent, "As of <the progress file's Now stamp> UTC", the Tracking
 link), `own` (Now, Waiting on, In flight, What is left, Steps with their ticks, the Reports lines) and `children`
-(reads "No children." for now). The As-of is the Now stamp, never the clock, so the page says how current it is.
+(one row per child goal of --session, else "No children."). The As-of is the Now stamp, never the clock, so the page says how current it is.
 Every word of the goal is HTML-escaped. The page stays under 200 KB; the Log is not shown.
 
     --out <file>       where to write it; default <plans_dir>/<date>-<slug>-page.html
-    --session <name>   accepted and ignored until the children's roll-up (piece 2) lands
+    --session <name>   the children section lists each goal whose master plan says `Parent: <name>`: slug and title, Level,
+                       Now stamp and Now (cut to 160 characters), steps ticked of total, its last Reports line and its
+                       page's file name when that page exists; a child that cannot be read gets one row saying so.
+                       Without it, or with no such goal, the section reads "No children." Over 100 rows, the rest are cut.
 
 The template is templates/page.html; a repo's own .claude/loopkit/page.html wins. Prints the path written.
 Settings: .claude/loopkit.json (see the write-goal skill).
 """
 
 import argparse
+import glob
 import html
 import os
 import re
@@ -61,14 +65,55 @@ def table(body: str) -> str:
     return "<table>" + cell("th", rows[0]) + "".join(cell("td", r) for r in rows[1 : MAX_ITEMS + 1]) + "</table>"
 
 
-def build(tpl: str, slug: str, master: str, prog: str) -> str:
+def children(plans: str, session: str, own: str = "") -> str:
+    """One row per slug among the goals in plans whose master plan header says `Parent: <session>`, its newest date; `own` (the page's
+    own goal, as "<date>-<slug>"): its slug, at any date, is never its own child. A child that cannot be read gets a one-line row."""
+    newest = {}  # slug -> master path; the glob sorts by date prefix, so a later date replaces an earlier one
+    for mp in sorted(glob.glob(f"{plans}/????-??-??-*-master.md")):
+        name = os.path.basename(mp)[: -len("-master.md")]
+        newest[name[11:]] = mp
+    newest.pop(own[11:], None)  # the page's own slug, whatever its dates
+    rows = []
+    for slug, mp in newest.items():
+        base = mp[: -len("-master.md")]
+        date = os.path.basename(base)[:10]
+        try:
+            with open(mp) as f:
+                master = f.read()
+            parent = config.PARENT.search(master)
+            if not session or not parent or parent.group(1) != session:
+                continue
+            with open(f"{base}-progress.md") as f:
+                prog = f.read()
+            now = progress.NOW.search(prog)
+            if not now:
+                raise ValueError('no "**Now (...):**" paragraph')
+            stamp, said = re.match(r"\*\*Now \(([^)\n]*)\):\*\*\s*(.*)", now.group(0), re.S).groups()
+            title = re.search(r"^# (.*?): master plan", master, re.M)
+            level = re.search(r"^Level: (L[0-3])\.", master, re.M)
+            ticks = re.findall(r"^- \[([ xX])\] ", section(prog, "Steps"), re.M)
+            last = re.findall(r"^- (.*)$", section(prog, "Reports"), re.M)
+            page = f"{os.path.basename(base)}-page.html"
+            cells = [f"{slug} ({date}): {title.group(1) if title else slug}", level.group(1), stamp.strip(), " ".join(said.split())[:160],
+                     f"{sum(c in 'xX' for c in ticks)} of {len(ticks)}", last[-1] if last else "", page if os.path.isfile(f"{base}-page.html") else ""]
+            rows.append("<tr>" + "".join(f"<td>{esc(c)}</td>" for c in cells) + "</tr>")
+        except (OSError, UnicodeError, ValueError) as e:
+            rows.append(f'<tr><td>{esc(slug)}</td><td colspan="6">could not be read: {esc(str(e))}</td></tr>')
+    if not rows:
+        return "<p>No children.</p>"
+    head = "".join(f"<th>{h}</th>" for h in ("Goal", "Level", "Now stamp", "Now", "Steps ticked", "Last report", "Page"))
+    more = f'<tr><td colspan="7">and {len(rows) - MAX_ITEMS} more</td></tr>' if len(rows) > MAX_ITEMS else ""  # the first MAX_ITEMS rows; the 200 KB rule stays
+    return f"<table><tr>{head}</tr>" + "".join(rows[:MAX_ITEMS]) + more + "</table>"
+
+
+def build(tpl: str, slug: str, master: str, prog: str, kids: str = "<p>No children.</p>") -> str:
     now = progress.NOW.search(prog)
     if not now:
         sys.exit(f'the progress file for "{slug}" has no "**Now (...):**" paragraph: the page has no stamp to say how current it is')
     stamp, said = re.match(r"\*\*Now \(([^)\n]*)\):\*\*\s*(.*)", now.group(0), re.S).groups()
     title = re.search(r"^# (.*?): master plan", master, re.M)
     level = re.search(r"^Level: (L[0-3])\.", master, re.M)
-    parent = re.search(r"^Level: L[0-3]\. Parent: (.+?)\.?$", master, re.M)
+    parent = config.PARENT.search(master)
     link = re.search(r"^(?:\*\*)?Tracking:(?:\*\*)? (https://\S+)(?: +ETA: *(.*))?$", prog, re.M)
     tracking = ""
     if link:
@@ -86,7 +131,7 @@ def build(tpl: str, slug: str, master: str, prog: str) -> str:
         "LEFT": table(section(prog, "What is left")),
         "STEPS": steps(section(prog, "Steps")),
         "REPORTS": bullets(section(prog, "Reports"), last=True),
-        "CHILDREN": "<p>No children.</p>",
+        "CHILDREN": kids,
     }
     return re.sub(r"\{\{([A-Z]+)\}\}", lambda m: vals.get(m.group(1), m.group(0)), tpl)  # one pass: a goal's words are never re-read
 
@@ -95,7 +140,7 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("slug")
     ap.add_argument("date", nargs="?", default="")
-    ap.add_argument("--session", default="", help="accepted and ignored until the children's roll-up")
+    ap.add_argument("--session", default="", help="the session's name: its children are the goals whose master plan says `Parent: <name>`")
     ap.add_argument("--out", default="")
     args = ap.parse_args()
     if args.date and not re.fullmatch(r"\d{4}-\d\d-\d\d", args.date):
@@ -114,7 +159,7 @@ def main() -> None:
     local = ".claude/loopkit/page.html"
     with open(local if os.path.isfile(local) else os.path.join(config.SKILL, "templates", "page.html")) as f:
         tpl = f.read()
-    page = build(tpl, args.slug, *texts)
+    page = build(tpl, args.slug, *texts, children(cfg["plans_dir"], args.session, os.path.basename(base)))
     if len(page.encode()) >= MAX_BYTES:
         sys.exit(f"the page is {len(page.encode())} bytes; it must stay under {MAX_BYTES}")
     out = out or os.path.abspath(f"{base}-page.html")

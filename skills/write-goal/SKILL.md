@@ -127,7 +127,9 @@ first three, and a progress file with no tracking link:
 - `scripts/page.py <slug>` writes the goal's page, static HTML with no script, to
   `<plans_dir>/<date>-<slug>-page.html` (`--out <file>` elsewhere): its Level,
   Parent, `As of` the Now stamp, Now, Waiting on, In flight, What is left, Steps
-  and Reports. Nothing checks it yet, and it is not published anywhere.
+  and Reports. With `--session <name>` it adds one row per goal whose master plan
+  says `Parent: <name>` (its Now, steps ticked of total, last report, page file).
+  Nothing checks it yet, and it is not published anywhere.
 - Every In flight line and every "What is left" row (the steps after the last
   task too: reviews, lanes, PRs, the report) ends with its time left.
 - The tracking page is republished at every push of the progress file. The

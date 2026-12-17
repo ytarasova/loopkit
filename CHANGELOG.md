@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.14.23
+## 0.14.24
 
 The owner's ask: a session never force-pushes, and a level session never changes a file through the shell.
 
@@ -29,6 +29,18 @@ Upgrade: update the plugin and restart the session; `hooks/hooks.json` gains the
 A session that force-pushes on purpose now pushes a new branch, or asks the owner to run it. A level session that
 wrote files through the shell (`cat > f`, `sed -i`) uses the Edit and Write tools; a test report or build output
 written by the program itself is unaffected.
+
+## 0.14.22
+
+The page's children section is filled (pages piece 2). A page built without `--session`, or for a session with no children, is unchanged: "No children."
+
+| Change | Where |
+| --- | --- |
+| `page.py <slug> --session <name>` adds one row to the children section for each goal in `plans_dir` whose master plan header says `Parent: <name>`: slug and title, Level, Now stamp, Now (cut to 160 characters), steps ticked of total, the last Reports line, and the page's file name when `<plans_dir>/<date>-<slug>-page.html` exists. All text is escaped. A child that cannot be read (no progress file, no Now paragraph) gets one row saying so. More than 100 rows are cut; the 200 KB rule still refuses a page that is too big | `page.py`, SKILL.md |
+
+### Upgrading from 0.14.21
+
+Copy `skills/write-goal/scripts/config.py`, `check-goal.py` and `page.py`. Nothing else changes.
 
 ## 0.14.21
 
