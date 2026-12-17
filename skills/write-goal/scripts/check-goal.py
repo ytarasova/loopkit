@@ -535,18 +535,19 @@ def check(goal: str, master: str, prog: str, cfg: dict, evidence: str = "") -> t
                     continue
                 if close:  # the step names its merge, and the merge has its live and signal lines
                     at = f"Plan {step.group(1)} step {step.group(2)}"
-                    none = re.search(r"\bmerged: none:([^()]*)", line)
-                    merge = re.search(r"\bmerged: #(\d+)\b", line)
-                    if none:
-                        if not none.group(1).strip():
-                            fails.append(f'{at} has "merged: none" with no reason: say why nothing merged.')
-                    elif not merge:
+                    text = line.replace(f"({evidence}/{step.group(1)}.{step.group(2)}.md)", "")  # the evidence path is not a reason
+                    segs = re.split(r"\bmerged:", text)[1:]  # each "merged:" runs to the next one or the line end
+                    nones = [s.strip()[5:].strip() for s in segs if s.strip().startswith("none:")]
+                    nums = {int(n) for s in segs for n in re.findall(r"#(\d+)", re.match(r"\s*(?:#\d+(?:\s*(?:,|&|and)?\s*)?)*", s).group())}
+                    if any(not r for r in nones):
+                        fails.append(f'{at} has "merged: none" with no reason: say why nothing merged.')
+                    if not nones and not nums:
                         fails.append(f'{at} names no merge: add "merged: #<n>" (or "merged: none: <reason>") to its line.')
-                    else:
-                        n = merge.group(1)
+                    have = {(k, int(n)) for k, n in re.findall(r"^- [\d: -]+ UTC: (live|signal) merged: #(\d+)(?::| none:)", reported, re.M)}
+                    for n in sorted(nums):
                         for kind, ask in (("live", f'run progress.py report live {n} "<where it runs>", or report live {n} --none "<why it is never live>"'),
                                           ("signal", f'run progress.py report signal {n} "<the reading>", or report signal {n} --none "<why it has no signal>"')):
-                            if not re.search(rf"^- [\d: -]+ UTC: {kind} merged: #{n}(?::| none:)", reported, re.M):
+                            if (kind, n) not in have:
                                 fails.append(f"{at} (merge #{n}) has no {kind} report: {ask}.")
                 path = f"{evidence}/{step.group(1)}.{step.group(2)}.md"
                 if f"({path})" not in line:
