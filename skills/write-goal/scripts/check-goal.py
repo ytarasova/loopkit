@@ -199,6 +199,7 @@ def check(goal: str, master: str, prog: str, cfg: dict, evidence: str = "") -> t
     levels = check_pr.owner_rules(master, check_pr.LEVELS)  # and one started before the levels release on those
     reports = check_pr.owner_rules(master, check_pr.REPORTS)  # and one started before report lines on those
     close = check_pr.owner_rules(master, check_pr.CLOSE)  # and one started before the close check on those
+    lands_1a = check_pr.owner_rules(master, check_pr.LANDS_1A)  # and one started before the Lands check read 1a steps on those
     if master and not owner:
         warns.append('the master plan has no "Kit: <version>" line, so this goal started before kit 0.14: '
                      "the Owner read and the watch are not checked")
@@ -330,7 +331,7 @@ def check(goal: str, master: str, prog: str, cfg: dict, evidence: str = "") -> t
         for head, body in plans.items():
             n = re.match(r"Plan (\d+)", head)
             block = body.split("**Steps**", 1)[1].split("\n**", 1)[0] if "**Steps**" in body else ""
-            for m, line in re.findall(r"^(\d+)\.\s(.*?)(?=^\d+\.\s|\Z)", block, re.M | re.S):  # a step runs to the next
+            for m, line in (plan_steps(body) if lands_1a else re.findall(r"^(\d+)\.\s(.*?)(?=^\d+\.\s|\Z)", block, re.M | re.S)):  # a step runs to the next
                 claim = re.search(PROVES, line)
                 if n and claim:
                     step_proves[(n.group(1), m)] = set(re.findall(r"\bUC\d+\b", claim.group(1)))

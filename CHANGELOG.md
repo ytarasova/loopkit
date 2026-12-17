@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+The `Lands:` check reads a step numbered `1a.`. It read steps with its own pattern and skipped them, while the model and estimate checks read them through `plan_steps()`, so a `1a.` step with no `Lands:` line passed. A goal on an older kit prints what it printed before.
+
+| Change | Where |
+| --- | --- |
+| From the kit named by `LANDS_1A`, the landing check reads a plan's steps through `plan_steps()`: a `1a.` step (or a `- ` step) with no `Lands:` line fails like a plain one. | `check-goal.py`, `check-pr.py`, `test_goal_kit.py` |
+
+### Upgrading from 0.14.23
+
+Copy `skills/write-goal/scripts/check-goal.py` and `check-pr.py`.
+
 ## 0.14.23
 
 Pages piece 3: the checker. `check-page.py <slug> [<date>] [--html <file>]` (or `--html <file>` alone) judges a goal's page: it must render and be as current as the progress file. Nothing is published anywhere.
