@@ -47,6 +47,11 @@ Fails (exit 1) on what would break or mislead the run; warns on what a person sh
               "landed: main|set <name>|plan PR", never above its plan's rung, and a lower one only with a
               "Ruling:" line naming "Plan N step M"; its evidence file passes check-pr.py --closed (Live and Signal
               reading); with a "tracker" setting, the master plan has an "Issue: ABC-12: <title>" line ("#42" for GitHub Issues)
+  kit 0.14.6  for a goal whose master plan says "Kit: 0.14.6" or later: each plan step carries "Estimate: 1h" ("1.5h",
+              "2h 30m", "90m"): none fails, over 4h fails, over 1h warns; a plan whose estimates total over 16h
+              (a task's two 8-hour days) fails, the master plan as a whole (the epic) has no cap; a step whose evidence file
+              passes check-pr.py but is not ticked is finished and unshipped: the first line printed is "next: ship Plan N
+              step M ...", two of them fail, and so does the last one left
   repo        .superpowers/ is git-ignored when it exists; on a branch other than main, no kit file
               (CONSTITUTION.md, .claude/, the lessons file) changes unless the master plan says it touches one
 Settings: .claude/loopkit.json (see the write-goal skill).
@@ -91,6 +96,37 @@ def plan_steps(body: str) -> list[tuple[str, str]]:
             elif cur:
                 cur[1] += "\n" + ln
     return [(n, t) for n, t in out]
+
+
+ESTIMATE = re.compile(r"\bEstimate:[ \t]*(?:(\d+(?:\.\d+)?)[ \t]*h)?(?:[ \t]*(\d+)[ \t]*m)?")
+STEP_MAX, STEP_IDEAL, PLAN_MAX = 4 * 60, 60, 16 * 60  # minutes: a step at most 4h (1h or less ideally), a plan (a task) at most 16h
+KEEP = 'The owner: "always keep shipping!"'
+
+
+def estimate(step: str) -> int | None:
+    """The minutes of a step's first `Estimate: 1h`, `1.5h`, `2h 30m` or `90m`; None when it has none."""
+    e = ESTIMATE.search(step)
+    return round(float(e.group(1) or 0) * 60) + int(e.group(2) or 0) if e and (e.group(1) or e.group(2)) else None
+
+
+def hours(minutes: int) -> str:
+    h, m = divmod(minutes, 60)
+    return " ".join(p for p in (f"{h}h" if h else "", f"{m}m" if m else "") if p) or "0m"
+
+
+def finished(master: str, prog: str, evidence: str, cfg: dict) -> tuple[list[str], int]:
+    """The unticked steps ("Plan 1 step 2") whose evidence file exists and passes check-pr, and how many unticked steps there are."""
+    steps = sections(prog).get("Steps", "")
+    open_ = re.findall(r"^- \[ \] (Plan (\d+) step (\d+))\b", steps, re.M | re.I)
+    ucs = check_pr.master_surfaces(master)
+    done = []
+    for name, n, m in open_:
+        path = f"{evidence}/{n}.{m}.md"
+        if evidence and os.path.isfile(path):
+            with open(path) as f:
+                if not check_pr.problems(f.read(), [], cfg["surfaces"], cfg["assurance"], ucs, False, step=True, live=True, ladder=True):
+                    done.append(name)
+    return done, len(open_)
 
 
 CORE_RULES = {
@@ -156,6 +192,7 @@ def check(goal: str, master: str, prog: str, cfg: dict, evidence: str = "") -> t
     owner = check_pr.owner_rules(master)  # a goal started before 0.14 finishes on its own kit's rules
     new = check_pr.owner_rules(master, check_pr.LIVE)  # and one started before 0.14.4 on those
     ladder = check_pr.owner_rules(master, check_pr.LADDER)  # and one started before 0.14.5 on those
+    sizing = check_pr.owner_rules(master, check_pr.SIZING)  # and one started before 0.14.6 on those
     if master and not owner:
         warns.append('the master plan has no "Kit: <version>" line, so this goal started before kit 0.14: '
                      "the Owner read and the watch are not checked")
@@ -290,6 +327,22 @@ def check(goal: str, master: str, prog: str, cfg: dict, evidence: str = "") -> t
                 if big and (not NOT_BUILD.match(title) or BUILDS.search(before)):
                     fails.append(f'"{head}" step {m} is on {big.group(1).lower()} and names no design, review, diagnosis or orchestration: '
                                  "a step that writes code runs on sonnet, or haiku for mechanical work")
+        for head, body in plans.items() if sizing else ():  # 0.14.6: pieces of 1h or less, at most 4h; a task at most 16h
+            total = 0
+            for m, line in plan_steps(body):
+                mins = estimate(line)
+                if mins is None:
+                    fails.append(f'"{head}" step {m} has no estimate: add "Estimate: 1h" (aim for 1h or less, at most 4h).')
+                    continue
+                total += mins
+                if mins > STEP_MAX:
+                    fails.append(f'"{head}" step {m} is estimated at {hours(mins)}, over the 4h maximum: split it into pieces of 1h or less where it '
+                                 'splits. The owner: "if we cannot deliver something in 4h it is too big!"')
+                elif mins > STEP_IDEAL:
+                    warns.append(f'"{head}" step {m} is estimated at {hours(mins)}: split it if it splits. The owner: "ideal size is 1h or less!"')
+            if total > PLAN_MAX:
+                fails.append(f'"{head}" totals {hours(total)}, over a task\'s 2 days of build (16h): split it into more plans (tasks) before it starts. '
+                             'The owner: "the item should not take more than 1-2d to build total"')
         if ladder and "tracker" in cfg and not re.search(r"^Issue: (?:[A-Z][A-Z0-9]{1,9}-|#)\d+\b[: \t]+\S", master, re.M):
             fails.append('master plan has no "Issue: ABC-12: <title>" line: the parent issue this goal tracks, with its title')
         claims = re.findall(PROVES, "\n".join(plans.values()))
@@ -476,6 +529,11 @@ def check(goal: str, master: str, prog: str, cfg: dict, evidence: str = "") -> t
                     fails.extend(f"{path} has no \"### {uc}\": Plan {step.group(1)} step {step.group(2)} proves it, "
                                  f"so \"Supports {uc}\" does not stand in for its proof"
                                  for uc in sorted(step_proves.get((step.group(1), step.group(2)), ())) if uc not in shown)
+            if sizing:  # a piece ships as its evidence comes in: two finished and waiting, or the last one, is batching
+                ready, left = finished(master, prog, evidence, cfg)
+                if len(ready) > 1 or (ready and len(ready) == left):
+                    names = ready[0] if len(ready) == 1 else ", ".join(ready[:-1]) + f" and {ready[-1]}"
+                    fails.append(f"{names} {'is' if len(ready) == 1 else 'are'} finished but not shipped: ship each as its evidence is in, never batched. {KEEP}")
             if ticked and not re.search(r"^- \[ \] ", steps, re.M):
                 # Every piece is proven; now the whole: every use case gathered on the final code, in one file.
                 whole = f"{evidence}/goal.md"
@@ -535,6 +593,10 @@ def main() -> None:
         fails.append(".superpowers/ is not git-ignored: subagent ledgers will be committed (add it to .gitignore)")
     fails = missing + fails
 
+    if check_pr.owner_rules(texts[1], check_pr.SIZING):  # a finished piece waits to ship: that comes before everything else
+        ready = finished(texts[1], texts[2], f"{base}-evidence", cfg)[0]
+        if ready:
+            print(f"next: ship {ready[0]}: its evidence is in; merge it, read it live and tick it (landed:, Live:) before any new piece. {KEEP}")
     for w in warns:
         print("warn:", w)
     for f in fails:
