@@ -185,6 +185,10 @@ refusal), P2, P3, then P5 after check-page.py.
    the owner's list, not rewritten. Estimate: 1h after restart.
 2. P2 Linear guard (L0 exempt) and P3 code-edit and opus-dispatch guards, in parallel after P1 merges. Estimate: 1h each.
 3. P5 stale-page gate once kit-agent-levels' check-page.py is on main (call it, no second checker). Estimate: 1h.
+Versions on main by 03:30 EST: 0.14.15 (#73, levels P2 report lines: `progress.py <slug> report <kind> [<n>]
+[--none reason] text`, and a REPORTS gate in check-pr.py from 0.14.15: read it before writing a PR body) and 0.14.16
+(#69). Next free: 0.14.17, set at merge after checking origin/main.
+
 4. Finding to look at: main's test_heavy_guard.py errored once under load ~40 (45/45 on rerun), probably the hook's
    git timeout; reproduce under heavy with a shrunken budget, never with load.
 
