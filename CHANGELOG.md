@@ -9,6 +9,20 @@ The Bash guards (heavy guard, shell guard, page gate) share one command reader i
 - The level is read after the command is parsed, and only when the command has a shell write or an unreadable part (shell guard) or a gated report (page gate): most Bash commands no longer cost the level's git calls.
 - The reader is one pass per judge: a 280 KB command is judged in under a second of CPU in each guard.
 
+## 0.14.44
+
+A flake quarantine: a flaky test is listed the day it is found, with an owner, an issue and a last day, and skipped in the open until then.
+
+| Change | Where |
+| --- | --- |
+| `quarantine.py` (new): `add`, `check`, `list`. The `until` day defaults to 7 days after the added day. `check` fails on an expired or malformed line. | `skills/write-goal/scripts/quarantine.py` |
+| The kit's suite reads `.claude/loopkit/quarantine.txt` first, skips a listed test with a `quarantined:` line, fails on an expired or malformed entry, and prints a notice for a name that is none of its tests. | `skills/write-goal/scripts/test_goal_kit.py` |
+| The same-day rule: a flaky test is quarantined the day it is found. | `skills/write-goal/SKILL.md` |
+
+### Upgrading from 0.14.43
+
+Nothing to change. A repo with no quarantine file sees no difference. A repo with its own copy of the kit copies `quarantine.py` and `test_goal_kit.py`.
+
 ## 0.14.43
 
 | Change | Where |
