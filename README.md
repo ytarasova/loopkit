@@ -194,7 +194,16 @@ Text is never a command: single-quoted text, an escaped backtick, a comment and 
 (`git commit -m 'run `make lint` first'` passes); `$( )` and backticks outside single quotes are. A part that does not parse
 (an unclosed quote or `$(`) is read word by word, outside its quotes, so a broken `$( )` cannot hide a listed check.
 
-Not caught: `sudo` and `xargs` in front of a check, `eval`, `source` and `.`, `builtin`, a `$VAR` as the program,
+The reader (shared by the three Bash guards) also reads the command inside `sudo` (its options, `-u user`, `-E`, `--`),
+`setsid`, `uv run` (its value options `--with`, `--python`, `-p`, `--project`, `--directory`, `--env-file`, `--extra`,
+`--group`), `eval 'cmd'` (the joined words), `xargs [opts] cmd` (`-n -I -L -P -d -a -s -E` take a value), `sh`, `bash`,
+`zsh`, `dash` and `ksh` with `-c '...'`, a shell fed by a heredoc (`bash <<EOF`, `bash -s <<'EOF'`: the body is the script),
+`echo '...' | sh` and `printf '...' | bash` with a literal string, `trap 'cmd' EXIT`, `find ... -exec|-execdir|-ok cmd {} \;`
+(or `+`), `parallel cmd ::: args`, `watch [-n N] cmd`, and `su -c 'cmd'`. `ssh [opts] host 'cmd'` is read by the shell guard and the page gate (the
+remote command), not by the heavy guard: it does not run in this repo. The heavy guard and the page gate do not refuse a command whose inside
+they cannot read (`eval "$X"`, `curl x | bash`, `cat f | sh`); they only do not see inside it.
+
+Not caught: `eval` of an expansion, `source` and `.`, `builtin`, a `$VAR` as the program,
 a `$( )` inside an unquoted heredoc body (`cat <<EOF` with `$(make lint)` in it), a here-string whose word reappears as
 a later line (`cat <<<EOF`, then a line `EOF`: the lines between are cut as if they were a heredoc body), a heredoc opener
 inside quotes or a comment, followed by commands on the next lines (`echo "<<EOF"`, newline, `make lint`: the same cut), `gitleaks -c FILE detect` (an option with
@@ -236,8 +245,9 @@ option (`--mir`), or a refspec starting with `+` (`+HEAD:x`, `origin +main`). Th
 **Pattern kills, in every session and subagent (no level needed).** Refused: `pkill` and `killall` in any form (through
 `env`, `nice`, `timeout`, `bash -c`, `heavy <who>`, a full path, a `$( )`, a heredoc fed to a shell; the reason is
 `kill your own pids only (kill <pid>); a pattern kill can stop other sessions' work`). Allowed: `kill 123`, `kill -9 123`,
-a bare `pgrep`, and the words in quotes (`echo "pkill x"`). Not caught: `kill` targets (a pattern or group kill through
-`kill` itself) are not checked yet, `xargs kill`, `pgrep x | xargs kill`, `sudo pkill`.
+a bare `pgrep`, and the words in quotes (`echo "pkill x"`). `xargs pkill`, `sudo pkill`, `find -exec pkill` and the like are
+read and refused. Not caught: `kill` targets (a pattern or group kill through
+`kill` itself) are not checked yet, `xargs kill`, `pgrep x | xargs kill`.
 
 **Shell writes, in a level session only (L0 to L3).** Refused: `sed -i` and `sed --in-place`, `perl -i`, a `>` or `>>`
 redirection into a file (`cat > f <<EOF` too), `tee` with a file, and `python -c`, `python3 -c` or `node -e` code that
@@ -251,16 +261,26 @@ one command breaks both rules, the force-push reason is given.
 **What a wrapper or a heredoc hides nothing from.** `heavy <who> <command>` and `loopkit heavy <who> <command>` are read
 as the command they wrap (`heavy w git push -f` is refused; `heavy status` is nothing). A heredoc fed to `python` or
 `python3` is scanned with the python write patterns, one fed to `node` with the node patterns, and one fed to `bash`,
-`sh` or `zsh` is read as commands: force-push applies at any level, a shell write at a level. A heredoc that is only data
+`sh`, `zsh`, `dash` or `ksh` is read as commands: force-push applies at any level, a shell write at a level. A heredoc that is only data
 (`git commit -F - <<'EOF'`, `python3 script.py <<'EOF'`, `python3 - <<'EOF'` with `print(1)`) passes.
 
-Not caught: a write built inside a script file, `eval`, `source`, `sudo` or `xargs` in front of a command,
+**A command the guards cannot read, at L2 and L3 only.** Refused, with a reason that says "write it as a plain command":
+`eval "$X"` (or any `eval` whose first word is an expansion), a shell that reads its script from a pipe whose producer is
+not a literal `echo` or `printf` (`curl x | bash`, `cat s.sh | sh`, `some | bash -s`; a shell with `-c`, a file argument or
+a heredoc is not this), `xargs sh -c "$1"`, `trap "$X" EXIT`, `ssh host "$CMD"`, `parallel ::: "$@"`, `find -exec "$X" {} \;`,
+`watch "$X"` and `su -c "$X"`. At L0, L1 and with no level they are allowed. Force-push and pattern kills, found inside
+`eval`, `xargs`, `sudo`, a fed shell and the like, are refused as before, and are judged before this rule. The level is
+read last, and only when the command has a write or an unreadable part, so most Bash commands cost no git call. A 280 KB command is
+read in one pass (under a second of CPU).
+
+Not caught: a write built inside a script file, `source`, an `eval` or `trap` body that is built from an expansion in its middle (`eval "echo $X"` is read as `echo`),
+a `$( )` or backtick producer in `echo "$(cmd)" | sh` (read as a command named `X`), `sudo -i` and `sudo -s`, a heredoc and a pipe feeding one shell on a line with another shell's heredoc,
 `git submodule foreach git push -f`, `git -c alias.p='push --force' p`, `caffeinate git push -f`, `gh repo sync --force`,
 a `>` inside `[[ a > b ]]` is read as a redirection, a `$( )` inside an unquoted heredoc body, a heredoc inside
 `bash -c '...'` or `$( )`, code piped or here-stringed into an interpreter (`echo "open('f','w')" | python3`,
 `python3 <<< ...`), a `>` inside a `$( )` that sits inside arithmetic (`x=$(( $(echo > f) ))`), the 101st arithmetic
-span of one command (it is read as a redirect, a false refusal in a level session), an interpreter behind another runner (`uv run python -c`), `node -p`, `bun -e`, `ruby -e`, `perl -e`
-with its own `open`, `gsed -i`, `sed -i` run by `find -exec`, an abbreviated `sed --in-pl`, `git push $'-f'`, and a
+span of one command (it is read as a redirect, a false refusal in a level session), `node -p`, `bun -e`, `ruby -e`, `perl -e`
+with its own `open`, `gsed -i`, an abbreviated `sed --in-pl`, `git push $'-f'`, and a
 python `open()` whose mode is not a literal string. Any error inside the hook allows the command (one line on stderr). It writes nothing, not even
 a `.pyc`: it sets `sys.dont_write_bytecode` before it imports the reader. Tests:
 `python3 -m unittest tests/test_shell_guard.py tests/test_level.py`.
@@ -278,8 +298,10 @@ runs in the repo top of the command's folder, in its own process group, with one
 timeout kills the group, node children included); it is found in `skills/write-goal/scripts`, `.claude/skills/write-goal/scripts`,
 else the plugin's. A check-page.py of another repo, run for a command in this one, is not looked for: the folder's own top is
 used, and when the command's folder is in a repo with no check-page.py the gate fails open. It fails open (one line on stderr)
-with no slug, no check-page.py, no page yet, a timeout, an exit other than 0 or 1, or any error. Not read: `uv run --with x ...` (an option's value), a heredoc fed to `bash`, `eval`, `xargs`, `dash -c`, and a variable
-in the kind or the script path. A `cd` the reader cannot resolve (`cd "$(git rev-parse --show-toplevel)"`, `cd $W`) uses
+with no slug, no check-page.py, no page yet, a timeout, an exit other than 0 or 1, or any error. Also read, as the shell guard reads them: `uv run --with x ...` (a `uv run` option's value is skipped), a heredoc fed to
+`bash`, `eval`, `xargs`, `dash -c`, `sudo`, `find -exec` and the other wrappers listed under the heavy guard. Not read: a command whose inside is
+unreadable (`eval "$X"`, `cat f | bash`; the gate does not refuse these, the shell guard does at L2 and L3), and a variable
+in the kind or the script path. The level is read only when the command holds a gated report. A `cd` the reader cannot resolve (`cd "$(git rev-parse --show-toplevel)"`, `cd $W`) uses
 the session's folder. `merged` is not a
 `progress.py` report kind today (it takes blocker, decision, finish, live, signal): it is gated ahead of time. L0, L1 and
 sessions with no level are untouched. Tests: `python3 -m unittest tests/test_page_gate.py`.
