@@ -2,6 +2,10 @@
 
 <!-- scriv-insert-here -->
 
+## 0.14.94
+
+Test only: the `a2a_daemon` cancel tests now wait for the "canceled" audit record instead of reading the audit once, which made them flaky on CI.
+
 ## 0.14.93
 
 A `mutation_levels` setting in `.claude/loopkit.json` names the risk levels that need a mutation result, and `check-pr.py` no longer lets "mutation: not-applicable" through at R2 on a diff that has code.
