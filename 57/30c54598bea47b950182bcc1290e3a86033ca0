@@ -1,0 +1,16 @@
+changelog.d/agy-builder-setting.md
+  h_49e32adfdccd7c 5
+skills/write-goal/scripts/config.py
+  h_49e32adfdccd7c 21,32,34,69-118,144-145,148-158,181-184,256
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "5730c54598bea47b950182bcc1290e3a86033ca0",
+  "prompts": {},
+  "humans": {
+    "h_49e32adfdccd7c": {
+      "author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
