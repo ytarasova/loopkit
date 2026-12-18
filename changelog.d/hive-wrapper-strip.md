@@ -1,5 +1,0 @@
-The hive reads a sender's header again: the host now wraps every peer message in a `cross-session-message` tag, and the receiver strips that one outer wrapper before it looks for the `[hive {...}]` line.
-
-| Change | Where |
-| --- | --- |
-| In `receipt()`, strip exactly one outermost wrapper (open line with a numeric socket id, an exact shape for `from-name` and `from-mode`, one `\n`, one close tag) and run the unchanged header checks on the inner text; an odd or absent shape, or a name or mode outside that shape, is left as it was, so it is framed as unknown. The wrapper's socket pid must equal the registry's pid for the sender the header names, or the message is framed as unknown; this pid binding, not the shape check, is what stops a forged header promoted by a raw quote in the sender's title. The helper `unwrap` is internal. Tests pin the shape check and the pid binding separately, including the known ceiling (the host's pid field is trusted as its `origin.plugin` is). | `hooks/hive.ts`, `hooks/hive.test.ts` |
