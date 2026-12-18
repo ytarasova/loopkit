@@ -5,21 +5,25 @@ from __future__ import annotations
 
 import argparse
 from datetime import datetime, timezone
+import http.client
 import json
+import math
 import os
 from pathlib import Path
 import shutil
+import signal
+import stat
 import subprocess
 import sys
+import threading
 import time
 from typing import Any
-import urllib.error
-import urllib.request
 import uuid
 
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 7401
 MAX_BRIEF_CHARS = 8000
+MAX_BODY_BYTES = 65536
 DEFAULT_TIMEOUT = 600.0
 DEFAULT_POLL_INTERVAL = 0.5
 TERMINAL_STATES = frozenset(
@@ -51,7 +55,6 @@ class RpcError(ClientError):
 
     def __init__(self, code: Any, message: str) -> None:
         super().__init__(f"RPC error ({code}): {message}")
-        self.code = code
         self.message = message
 
 
@@ -69,20 +72,59 @@ def resolve_home(home: str | None = None) -> Path:
 
 
 def read_token(home: Path) -> str:
-    """Read bearer token from <home>/token without following symlinks."""
+    """Read bearer token from <home>/token after verifying home and token file security."""
+    try:
+        home_st = os.lstat(home)
+    except OSError as exc:
+        raise ClientError(f"cannot stat daemon home {home}: {exc.strerror or exc}") from exc
+    if stat.S_ISLNK(home_st.st_mode) or not stat.S_ISDIR(home_st.st_mode):
+        raise ClientError(f"daemon home must be a real directory: {home}")
+    if home_st.st_uid != os.getuid():
+        raise ClientError(f"daemon home has unexpected owner: {home}")
+    if stat.S_IMODE(home_st.st_mode) != 0o700:
+        raise ClientError(f"daemon home must have mode 0700: {home}")
+
     token_path = home / "token"
-    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
     try:
         fd = os.open(token_path, flags)
     except OSError as exc:
         raise ClientError(f"cannot read daemon token at {token_path}: {exc.strerror or exc}") from exc
+
+    handle = None
     try:
-        with os.fdopen(fd, "r", encoding="utf-8") as handle:
-            token = handle.read().strip()
-    except OSError as exc:
-        raise ClientError(f"failed reading daemon token at {token_path}: {exc}") from exc
+        try:
+            st = os.fstat(fd)
+        except OSError as exc:
+            raise ClientError(f"cannot stat daemon token at {token_path}: {exc.strerror or exc}") from exc
+        if not stat.S_ISREG(st.st_mode):
+            raise ClientError(f"daemon token must be a regular file: {token_path}")
+        if st.st_uid != os.getuid():
+            raise ClientError(f"daemon token has unexpected owner: {token_path}")
+        if stat.S_IMODE(st.st_mode) != 0o600:
+            raise ClientError(f"daemon token must have mode 0600: {token_path}")
+        try:
+            handle = os.fdopen(fd, "r", encoding="utf-8", newline="")
+        except OSError as exc:
+            raise ClientError(f"failed opening daemon token at {token_path}: {exc}") from exc
+        with handle:
+            try:
+                raw = handle.read()
+            except (OSError, UnicodeDecodeError) as exc:
+                raise ClientError(f"failed reading daemon token at {token_path}: {exc}") from exc
+    except BaseException:
+        if handle is None:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+        raise
+
+    token = raw.removesuffix("\n")
     if not token:
         raise ClientError(f"daemon token file is empty: {token_path}")
+    if any(not (0x21 <= ord(ch) <= 0x7E) for ch in token):
+        raise ClientError(f"daemon token contains invalid characters: {token_path}")
     return token
 
 
@@ -95,8 +137,16 @@ def resolve_session(session: str | None = None) -> str:
 
 
 def _scrub_token(text: str, token: str | None) -> str:
-    if token:
-        return text.replace(token, "[REDACTED]")
+    if not token:
+        return text
+    candidates = [
+        token,
+        repr(token)[1:-1],
+        repr(token.encode("utf-8", errors="replace"))[2:-1],
+        repr(f"Bearer {token}".encode("utf-8", errors="replace"))[2:-1],
+    ]
+    for item in sorted({c for c in candidates if c}, key=len, reverse=True):
+        text = text.replace(item, "[REDACTED]")
     return text
 
 
@@ -125,18 +175,12 @@ def _read_text_arg(brief_file: str | None, parts: list[str], *, label: str) -> s
 
 
 class A2AClient:
-    """Minimal stdlib JSON-RPC 2.0 client over HTTP/1.1 without proxy interference."""
+    """Minimal stdlib JSON-RPC 2.0 client over HTTP/1.1 strictly on loopback without redirects."""
 
-    def __init__(self, *, host: str = DEFAULT_HOST, port: int = DEFAULT_PORT, token: str, session: str) -> None:
-        self.host = host
+    def __init__(self, *, port: int = DEFAULT_PORT, token: str, session: str) -> None:
         self.port = port
         self._token = token
         self.session = session
-        self._opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-
-    @property
-    def url(self) -> str:
-        return f"http://{self.host}:{self.port}/"
 
     def rpc(
         self,
@@ -152,7 +196,10 @@ class A2AClient:
             "method": method,
             "params": params,
         }
-        body = json.dumps(payload).encode("utf-8")
+        body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        if len(body) > MAX_BODY_BYTES:
+            raise ClientError(f"encoded request body ({len(body)} bytes) exceeds {MAX_BODY_BYTES} byte limit")
+
         headers = {
             "Content-Type": "application/json",
             "A2A-Version": "1.0",
@@ -161,36 +208,36 @@ class A2AClient:
         if send_auth:
             headers["Authorization"] = f"Bearer {self._token}"
 
-        req = urllib.request.Request(self.url, data=body, headers=headers, method="POST")
+        conn = http.client.HTTPConnection(DEFAULT_HOST, self.port, timeout=timeout)
         try:
-            with self._opener.open(req, timeout=timeout) as resp:
-                raw = resp.read().decode("utf-8", errors="replace")
-        except urllib.error.HTTPError as exc:
-            err_body = ""
             try:
-                err_body = exc.read().decode("utf-8", errors="replace")
-            except OSError:
-                err_body = exc.reason if isinstance(exc.reason, str) else ""
-            finally:
-                exc.close()
-            msg = err_body
+                conn.request("POST", "/", body=body, headers=headers)
+                resp = conn.getresponse()
+                status = resp.status
+                reason_phrase = resp.reason
+                raw_bytes = resp.read()
+            except (http.client.HTTPException, TimeoutError, OSError, ValueError, UnicodeEncodeError) as exc:
+                raise ClientError(_scrub_token(f"request failed: {exc}", self._token)) from None
+        finally:
+            conn.close()
+
+        raw = raw_bytes.decode("utf-8", errors="replace")
+        if status < 200 or status >= 300:
+            msg = raw
             try:
-                parsed = json.loads(err_body)
+                parsed = json.loads(raw)
                 if isinstance(parsed, dict) and "error" in parsed:
                     err_val = parsed["error"]
                     msg = err_val.get("message", str(err_val)) if isinstance(err_val, dict) else str(err_val)
             except ValueError:
                 pass
-            msg = _scrub_token(msg or str(exc.reason or exc.code), self._token)
-            raise HttpError(exc.code, msg) from None
-        except (urllib.error.URLError, TimeoutError, OSError) as exc:
-            reason = getattr(exc, "reason", exc)
-            raise ClientError(_scrub_token(f"request failed: {reason}", self._token)) from None
+            msg = _scrub_token(msg or str(reason_phrase or status), self._token)
+            raise HttpError(status, msg)
 
         try:
             decoded = json.loads(raw)
         except ValueError as exc:
-            raise ClientError(f"invalid JSON response from daemon: {exc}") from None
+            raise ClientError(_scrub_token(f"invalid JSON response from daemon: {exc}", self._token)) from None
 
         if not isinstance(decoded, dict):
             raise ClientError("unexpected non-object JSON response from daemon")
@@ -284,10 +331,27 @@ def _format_age(timestamp: str | None) -> str:
 def _load_audit_backends(home: Path) -> dict[str, str]:
     audit_path = home / "audit.jsonl"
     mapping: dict[str, str] = {}
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
     try:
-        raw = audit_path.read_text(encoding="utf-8")
+        fd = os.open(audit_path, flags)
     except OSError:
         return mapping
+    handle = None
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid() or stat.S_IMODE(st.st_mode) != 0o600:
+            return mapping
+        handle = os.fdopen(fd, "r", encoding="utf-8")
+        with handle:
+            raw = handle.read()
+    except (OSError, UnicodeDecodeError):
+        return mapping
+    finally:
+        if handle is None:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
     for line in raw.splitlines():
         if not line.strip():
             continue
@@ -309,15 +373,21 @@ def _poll_until_done(
     *,
     timeout: float,
     poll_interval: float,
+    deadline: float | None = None,
 ) -> dict[str, dict[str, Any]]:
-    deadline = time.monotonic() + timeout
+    if deadline is None:
+        deadline = time.monotonic() + timeout
     done: dict[str, dict[str, Any]] = {}
     pending = list(dict.fromkeys(task_ids))
 
     while pending:
         remaining: list[str] = []
-        for tid in pending:
-            result = client.rpc("GetTask", {"id": tid}, timeout=min(30.0, max(1.0, timeout)))
+        for idx, tid in enumerate(pending):
+            left = deadline - time.monotonic()
+            if left <= 0:
+                unfinished = pending[idx:] + remaining
+                raise ClientError(f"wait timed out for task(s): {', '.join(unfinished)}")
+            result = client.rpc("GetTask", {"id": tid}, timeout=min(30.0, left))
             task = _unwrap_task(result)
             state = (task.get("status") or {}).get("state")
             if state in TERMINAL_STATES:
@@ -334,13 +404,40 @@ def _poll_until_done(
     return done
 
 
+def _coerce_token_count(value: Any) -> int | None:
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float):
+        return int(value) if math.isfinite(value) and value.is_integer() else None
+    return None
+
+
+def _token_total(tokens: dict[str, Any] | None) -> int | None:
+    if not tokens:
+        return None
+    tot = _coerce_token_count(tokens.get("total"))
+    if tot is not None:
+        return tot
+    inp = _coerce_token_count(tokens.get("input"))
+    out = _coerce_token_count(tokens.get("output"))
+    if inp is not None and out is not None:
+        return inp + out
+    return None
+
+
 def _format_tokens(tokens: dict[str, Any] | None) -> str:
     if not tokens:
         return "input=0 output=0 total=0"
-    inp = tokens.get("input", 0)
-    out = tokens.get("output", 0)
-    tot = tokens.get("total", (inp + out) if isinstance(inp, int) and isinstance(out, int) else 0)
-    return f"input={inp} output={out} total={tot}"
+    inp = _coerce_token_count(tokens.get("input"))
+    out = _coerce_token_count(tokens.get("output"))
+    tot = _token_total(tokens)
+    return (
+        f"input={inp if inp is not None else 0} "
+        f"output={out if out is not None else 0} "
+        f"total={tot if tot is not None else 0}"
+    )
 
 
 def _emit_task_result(task: dict[str, Any], *, token: str | None, as_json: bool = False) -> int:
@@ -371,8 +468,31 @@ def _make_client(args: argparse.Namespace) -> tuple[A2AClient, Path, str]:
     home = resolve_home(getattr(args, "home", None))
     token = read_token(home)
     session = resolve_session(getattr(args, "session", None))
-    client = A2AClient(host=DEFAULT_HOST, port=args.port, token=token, session=session)
+    client = A2AClient(port=args.port, token=token, session=session)
     return client, home, token
+
+
+def _build_send_params(
+    text: str,
+    *,
+    metadata: dict[str, Any],
+    task_id: str | None = None,
+    return_immediately: bool = False,
+) -> dict[str, Any]:
+    message: dict[str, Any] = {
+        "messageId": uuid.uuid4().hex,
+        "role": "ROLE_USER",
+        "parts": [{"text": text}],
+    }
+    if task_id is not None:
+        message["taskId"] = task_id
+    params: dict[str, Any] = {
+        "message": message,
+        "metadata": metadata,
+    }
+    if return_immediately:
+        params["configuration"] = {"returnImmediately": True}
+    return params
 
 
 def _cmd_serve(args: argparse.Namespace) -> int:
@@ -380,17 +500,52 @@ def _cmd_serve(args: argparse.Namespace) -> int:
     if not uv_bin:
         raise ClientError("uv executable not found on PATH")
     env = dict(os.environ)
-    if getattr(args, "home", None) is not None:
-        env["LOOPKIT_A2A_HOME"] = str(args.home)
+    for var in ("VIRTUAL_ENV", "PYTHONSTARTUP", "PYTHONHOME", "UV_PROJECT_ENVIRONMENT"):
+        env.pop(var, None)
+    env["PYTHONPATH"] = str(REPO_ROOT)
 
-    cmd = [uv_bin, "run", "--with-requirements", "a2a_daemon/requirements.txt", "python"]
+    home_arg = getattr(args, "home", None)
+    if home_arg is not None or os.environ.get("LOOPKIT_A2A_HOME"):
+        env["LOOPKIT_A2A_HOME"] = str(resolve_home(home_arg))
+
+    cmd = [uv_bin, "run", "--no-project", "--with-requirements", "a2a_daemon/requirements.txt", "python"]
     if args.port == DEFAULT_PORT:
         cmd.extend(["-m", "a2a_daemon.server"])
     else:
         cmd.extend(["-c", f"from a2a_daemon.server import serve; serve(port={int(args.port)})"])
 
-    proc = subprocess.run(cmd, cwd=str(REPO_ROOT), env=env)
-    return proc.returncode
+    proc: subprocess.Popen[bytes] | None = None
+    pending_signals: list[int] = []
+    prev_handlers: dict[int, Any] = {}
+    is_main_thread = threading.current_thread() is threading.main_thread()
+
+    def _forward_signal(signum: int, _frame: Any) -> None:
+        if proc is None:
+            pending_signals.append(signum)
+            return
+        try:
+            os.killpg(proc.pid, signum)
+        except ProcessLookupError:
+            pass
+
+    if is_main_thread:
+        for sig in (signal.SIGTERM, signal.SIGINT):
+            prev_handlers[sig] = signal.getsignal(sig)
+            signal.signal(sig, _forward_signal)
+
+    try:
+        proc = subprocess.Popen(cmd, cwd=str(REPO_ROOT), env=env, start_new_session=True)
+        for sig in pending_signals:
+            try:
+                os.killpg(proc.pid, sig)
+            except ProcessLookupError:
+                pass
+        rc = proc.wait()
+        return 128 + (-rc) if rc < 0 else rc
+    finally:
+        if is_main_thread:
+            for sig, handler in prev_handlers.items():
+                signal.signal(sig, handler)
 
 
 def _cmd_send(args: argparse.Namespace) -> int:
@@ -407,17 +562,8 @@ def _cmd_send(args: argparse.Namespace) -> int:
     if args.model is not None:
         metadata["model"] = args.model
 
-    params: dict[str, Any] = {
-        "message": {
-            "messageId": uuid.uuid4().hex,
-            "role": "ROLE_USER",
-            "parts": [{"text": brief}],
-        },
-        "metadata": metadata,
-    }
-    if args.is_async:
-        params["configuration"] = {"returnImmediately": True}
-
+    params = _build_send_params(brief, metadata=metadata, return_immediately=args.is_async)
+    deadline = time.monotonic() + args.timeout
     result = client.rpc("SendMessage", params, timeout=args.timeout)
     task = _unwrap_task(result)
 
@@ -431,7 +577,13 @@ def _cmd_send(args: argparse.Namespace) -> int:
     state = (task.get("status") or {}).get("state")
     if state not in TERMINAL_STATES:
         task_id = str(task.get("id", ""))
-        done = _poll_until_done(client, [task_id], timeout=args.timeout, poll_interval=args.poll_interval)
+        done = _poll_until_done(
+            client,
+            [task_id],
+            timeout=args.timeout,
+            poll_interval=args.poll_interval,
+            deadline=deadline,
+        )
         task = done[task_id]
 
     return _emit_task_result(task, token=token, as_json=args.json)
@@ -457,17 +609,12 @@ def _cmd_wait(args: argparse.Namespace) -> int:
 def _cmd_steer(args: argparse.Namespace) -> int:
     text = validate_brief(_read_text_arg(args.brief_file, args.text, label="text"))
     client, _, token = _make_client(args)
-    params: dict[str, Any] = {
-        "message": {
-            "messageId": uuid.uuid4().hex,
-            "role": "ROLE_USER",
-            "taskId": args.task_id,
-            "parts": [{"text": text}],
-        },
-        "metadata": {
-            "caller_has_api_key": bool(os.environ.get("ANTHROPIC_API_KEY")),
-        },
-    }
+    params = _build_send_params(
+        text,
+        task_id=args.task_id,
+        metadata={"caller_has_api_key": bool(os.environ.get("ANTHROPIC_API_KEY"))},
+    )
+    deadline = time.monotonic() + args.timeout
     try:
         result = client.rpc("SendMessage", params, timeout=args.timeout)
     except (RpcError, HttpError) as exc:
@@ -478,9 +625,13 @@ def _cmd_steer(args: argparse.Namespace) -> int:
     task = _unwrap_task(result)
     state = (task.get("status") or {}).get("state")
     if state not in TERMINAL_STATES:
-        task = _poll_until_done(client, [args.task_id], timeout=args.timeout, poll_interval=DEFAULT_POLL_INTERVAL)[
-            args.task_id
-        ]
+        task = _poll_until_done(
+            client,
+            [args.task_id],
+            timeout=args.timeout,
+            poll_interval=DEFAULT_POLL_INTERVAL,
+            deadline=deadline,
+        )[args.task_id]
     return _emit_task_result(task, token=token, as_json=args.json)
 
 
@@ -500,19 +651,25 @@ def _cmd_status(args: argparse.Namespace) -> int:
     client, home, token = _make_client(args)
     tasks: list[dict[str, Any]] = []
     page_token = ""
+    seen_page_tokens: set[str] = set()
+    deadline = time.monotonic() + args.timeout
     while True:
+        left = deadline - time.monotonic()
+        if left <= 0:
+            raise ClientError("status request timed out")
         params: dict[str, Any] = {"includeArtifacts": True, "pageSize": 100}
         if page_token:
             params["pageToken"] = page_token
-        result = client.rpc("ListTasks", params, timeout=args.timeout)
+        result = client.rpc("ListTasks", params, timeout=min(30.0, left))
         if not isinstance(result, dict):
             raise ClientError("unexpected ListTasks response")
         batch = result.get("tasks") or []
         if isinstance(batch, list):
             tasks.extend(item for item in batch if isinstance(item, dict))
         next_tok = result.get("nextPageToken")
-        if not isinstance(next_tok, str) or not next_tok:
+        if not isinstance(next_tok, str) or not next_tok or next_tok in seen_page_tokens:
             break
+        seen_page_tokens.add(next_tok)
         page_token = next_tok
 
     if args.json:
@@ -532,12 +689,22 @@ def _cmd_status(args: argparse.Namespace) -> int:
         backend = str(meta.get("backend") or audit_backends.get(tid) or "-")
         age = _format_age(status.get("timestamp") if isinstance(status.get("timestamp"), str) else None)
         _, _, tok_dict = _extract_summary_artifact(task)
-        tok_total = str(tok_dict.get("total", "-")) if tok_dict else "-"
-        rows.append((tid, state, backend, age, tok_total))
+        tok_tot = _token_total(tok_dict)
+        tok_total = str(tok_tot) if tok_tot is not None else "-"
+        rows.append(
+            (
+                _scrub_token(tid, token),
+                _scrub_token(state, token),
+                _scrub_token(backend, token),
+                _scrub_token(age, token),
+                _scrub_token(tok_total, token),
+            )
+        )
 
     widths = [max(len(r[idx]) for r in rows) for idx in range(5)]
     for r in rows:
-        print("  ".join(r[idx].ljust(widths[idx]) for idx in range(5)).rstrip())
+        line = "  ".join(r[idx].ljust(widths[idx]) for idx in range(5)).rstrip()
+        print(_scrub_token(line, token))
     return 0
 
 
@@ -548,24 +715,27 @@ def _cmd_smoke(args: argparse.Namespace) -> int:
     all_ok = True
 
     for backend in ("agy", "claude"):
-        params = {
-            "message": {
-                "messageId": uuid.uuid4().hex,
-                "role": "ROLE_USER",
-                "parts": [{"text": f"Verify smoke task for {backend}"}],
-            },
-            "metadata": {
+        params = _build_send_params(
+            f"Verify smoke task for {backend}",
+            metadata={
                 "backend": backend,
                 "cwd": cwd,
                 "caller_has_api_key": caller_has_api_key,
             },
-        }
+        )
+        deadline = time.monotonic() + args.timeout
         try:
             result = client.rpc("SendMessage", params, timeout=args.timeout)
             task = _unwrap_task(result)
             tid = str(task.get("id", ""))
             if (task.get("status") or {}).get("state") not in TERMINAL_STATES:
-                task = _poll_until_done(client, [tid], timeout=args.timeout, poll_interval=args.poll_interval)[tid]
+                task = _poll_until_done(
+                    client,
+                    [tid],
+                    timeout=args.timeout,
+                    poll_interval=args.poll_interval,
+                    deadline=deadline,
+                )[tid]
             state = (task.get("status") or {}).get("state")
             summary, out_path, tokens = _extract_summary_artifact(task)
             if state == "TASK_STATE_COMPLETED" and out_path and tokens is not None:
@@ -607,8 +777,8 @@ def _positive_float(raw: str) -> float:
         val = float(raw)
     except ValueError as exc:
         raise argparse.ArgumentTypeError(f"invalid number: {raw!r}") from exc
-    if val <= 0:
-        raise argparse.ArgumentTypeError(f"value must be > 0, got {val}")
+    if not math.isfinite(val) or val <= 0:
+        raise argparse.ArgumentTypeError(f"value must be finite and > 0, got {val}")
     return val
 
 
