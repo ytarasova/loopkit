@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""loopkit shell guard: a PreToolUse hook (Bash) with six refusals.
+"""loopkit shell guard: a PreToolUse hook (Bash) with seven refusals.
 
 Reads the hook JSON on stdin. Refuses (exit 0 + a deny JSON on stdout) when
   (c) the command runs `pkill` or `killall`, in every session (a pattern kill can stop other sessions' work). A `kill`
@@ -32,6 +32,8 @@ Reads the hook JSON on stdin. Refuses (exit 0 + a deny JSON on stdout) when
       or `stress-ng` as a program, or has a `while true`, `while :` or `until false` loop and no `sleep` word anywhere
       (literal text, coarse): "no CPU burners: fake slowness in the test; to answer a prompt, use the installer's -y, or
       printf 'y\\n' |" (so `yes | installer` is refused too).
+  (g) the session is a level session, the call is not run_in_background, and the command has a `sleep` over 60 s
+      (`sleep 420`, `sleep 5m`; literal text, coarse): run it in the background and act on the completion notice.
 A heredoc fed to bash, sh or zsh is read as commands: the refusals apply to its body. A command wrapped in `heavy <who>`
 or `loopkit heavy <who>` is read as the command it wraps.
 Anything else, and any other internal error, is allowed (exit 0, one line on stderr). Never writes a file (no .pyc either). The
@@ -80,6 +82,12 @@ WRITE = ("loopkit: files change through the Read, Edit and Write tools, never th
          "(a test report, a build artifact, a tool's -o) is fine. To change a file: use the Write/Edit tool; for long "
          "output use run_in_background or pipe to tail.")
 BURNER = "no CPU burners: fake slowness in the test; to answer a prompt, use the installer's -y, or printf 'y\\n' |"
+NAP = ("loopkit: no foreground sleep over 60 s: it blocks you and hides a stuck check. Run the long command with "
+       "run_in_background, act on its completion notice, give it a timeout at the repo's test budget, and tell your lead "
+       "at once when a check runs over budget.")
+SLEEP = re.compile(r"\bsleep\s+(\d+(?:\.\d+)?)([smhd]?)(?![\w.])")
+SLEEP_MAX = 60  # seconds one foreground sleep may take (2026-12-18: four engineers sat 2 h in `sleep 420` polls)
+UNIT = {"": 1, "s": 1, "m": 60, "h": 3600, "d": 86400}
 BURNERS = ("yes", "stress", "stress-ng")
 LOOP = re.compile(r"\b(?:while\s+(?:true|:)|until\s+false)\s*(?:[;&\n#]|$)")
 MASTER = ("loopkit: that changes a goal master plan (or its state worktree) by shell; the master is edited only by its goal "
@@ -660,6 +668,11 @@ def names_tracker(cmd):
     return TRACKER_HOST.search(cmd) is not None or re.search(r"\b(?:jira|acli)\b", cmd) is not None
 
 
+def naps(cmd):
+    """Whether cmd has a `sleep` longer than SLEEP_MAX (literal text, coarse, like the burner rule)."""
+    return any(float(n) * UNIT[u] > SLEEP_MAX for n, u in SLEEP.findall(cmd))
+
+
 def judge(cmd, cwd):
     """The refusal reason for cmd, or None. The level is read last, and only when there is something a level decides."""
     if too_long(cmd) and level(cwd):  # at L0 to L3 (no level: read as before)
@@ -700,7 +713,10 @@ def main():
         if data.get("tool_name") != "Bash":
             return
         cmd = data["tool_input"]["command"]
-        reason = judge(cmd, data.get("cwd") or os.getcwd())
+        cwd = data.get("cwd") or os.getcwd()
+        reason = judge(cmd, cwd)
+        if not reason and not data["tool_input"].get("run_in_background") and naps(cmd) and level(cwd):
+            reason = NAP
     except Exception as e:  # fail open, except a command that names a tracker in an L1-L3 session (scan or level crashed)
         closed = isinstance(cmd, str) and names_tracker(cmd) and in_level()
         print(f"shell_guard: {type(e).__name__}: {e}; {'refusing a tracker call at L1-L3' if closed else 'allowing'}", file=sys.stderr)

@@ -84,6 +84,14 @@ class Guard(unittest.TestCase):
             self.assertEqual(self.refused(cmd, LEVEL), BURNER, cmd)
             self.allowed(cmd)
 
+    def test_long_foreground_sleep_refused_at_level(self):
+        for cmd in ("sleep 420; gh pr checks 6436", "sleep 61", "sleep 2m && tail -c 1500 out.txt", "x; sleep 1h"):
+            self.assertIn("no foreground sleep over 60 s", self.refused(cmd, LEVEL), cmd)
+            self.allowed(cmd)
+            self.allowed(cmd, LEVEL, extra={"tool_input": {"command": cmd, "run_in_background": True}})
+        for ok in ("sleep 60", "sleep 0.2; ps -p 1", "until test -f x; do sleep 5; done", "grep sleeping log"):
+            self.allowed(ok, LEVEL)
+
     def test_unreadable_command_refused_at_l2_l3(self):
         for cmd in ('eval "$CMD"', "curl -s x | bash"):
             for lv in ("L2", "L3"):

@@ -55,7 +55,7 @@ Every merge carries its `finish`, `live`, and `signal` lines, then ticks the ste
 
 ## Risk and review rounds
 
-Each step and PR carries `Risk: R<n> because <reason>` (see `write-goal`). Project lead may raise risk, never lower it. Open bug or security findings are always fixed and rechecked; follow-ups get their own tickets. Hold product engineers to one full local loop per push within `test_budget` (default 5 min; fix rounds run failing files only) and automated `mutation` settings (no manual mutation or seeded faults).
+Each step and PR carries `Risk: R<n> because <reason>` (see `write-goal`). Project lead may raise risk, never lower it. Open bug or security findings are always fixed and rechecked; follow-ups get their own tickets. Hold product engineers to one full local loop per push within `test_budget` (default 5 min; fix rounds run failing files only) and automated `mutation` settings (no manual mutation or seeded faults). Each watch tick looks at every product engineer's screen: a turn past 30 minutes, or one command past 15 minutes, is looked into that tick (which step, which check, idle CPU or network wait) and the engineer is told what to do; a check over `test_budget` becomes a dev-loop ticket the same tick.
 
 ## Never
 
