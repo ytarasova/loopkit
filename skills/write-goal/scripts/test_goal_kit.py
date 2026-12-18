@@ -3737,6 +3737,9 @@ def kit_flow_test() -> None:
         fable = re.sub(r"Orchestrator: \S+", "Orchestrator: Fable 5.2,", m)
         assert "the goal does not name it" in check(master=fable), check(master=fable)
         assert "the goal does not name it" not in check(master=fable, goal=texts["goal"].replace("Opus 5.5", "Fable 5.2"))
+        sonnet = re.sub(r"Orchestrator: \S+", "Orchestrator: Sonnet", m)
+        assert "names no orchestrator" not in check(master=sonnet), check(master=sonnet)  # m is an L3
+        assert "names no orchestrator" in check(master=sonnet.replace("Level: L3.", "Level: L2."))
         assert "each subagent runs on the model" in check(goal=texts["goal"].replace("the model its step names", "a model"))
         assert "UC1 is proven by no plan step" in check(master=m.replace("Proves UC1.", "Does not cover UC1."))
         ui = m.replace("| UC1 | filled | filled |", "| UC1 | filled | ui |")
