@@ -120,6 +120,86 @@ def check_goal_happy_test() -> None:
         assert r.returncode == 0 and r.stdout.strip().endswith("ok"), (r.stdout, r.stderr)
 
 
+def _run_pr(
+    tmp: str,
+    arg: str,
+    files: list[str],
+    body: str | None = None,
+    surfaces: dict[str, list[str]] | None = None,
+    url: str = "https://github.com/o/r/pull/7",
+    number: int = 7,
+    api_fail: str = "",
+) -> subprocess.CompletedProcess:
+    repo = _adopted_repo(tmp)
+    if surfaces is not None:
+        cfg_path = f"{repo}/.claude/loopkit.json"
+        with open(cfg_path) as f:
+            cfg = json.load(f)
+        cfg["surfaces"] = surfaces
+        with open(cfg_path, "w") as f:
+            json.dump(cfg, f)
+    pr_body = (body or GOOD_PR).replace("## Assurance\n\n", "## Assurance\n\nRan on abcdef1.\n\n", 1)
+    m = re.fullmatch(r"https?://[^/]+/([^/]+)/([^/]+)/pull/(\d+)(?:/.*)?", url)
+    assert m, f"bad test url: {url}"
+    owner, rname, num = m.groups()
+    bin_dir = f"{tmp}/bin"
+    os.makedirs(bin_dir, exist_ok=True)
+    with open(f"{bin_dir}/gh.json", "w") as f:
+        json.dump(
+            {
+                "pr": {
+                    "body": pr_body,
+                    "files": [{"path": p} for p in files[:100]],
+                    "headRefOid": "abcdef1234567",
+                    "number": number,
+                    "baseRefName": "main",
+                    "url": url,
+                },
+                "files": files,
+                "expected_endpoint": f"repos/{owner}/{rname}/pulls/{num}/files",
+                "api_fail": api_fail,
+            },
+            f,
+        )
+    with open(f"{bin_dir}/gh.py", "w") as f:
+        f.write(
+            "import json, os, sys\n"
+            "with open(os.path.join(os.path.dirname(__file__), 'gh.json')) as f:\n"
+            "    cfg = json.load(f)\n"
+            "args = sys.argv[1:]\n"
+            "if args[:2] == ['pr', 'view']:\n"
+            "    print(json.dumps(cfg['pr']))\n"
+            "elif args[:1] == ['api']:\n"
+            "    endpoint = args[1].split('?', 1)[0] if len(args) > 1 else ''\n"
+            "    if endpoint != cfg['expected_endpoint'] or '--paginate' not in args:\n"
+            "        print(f'unexpected gh api call: {args}', file=sys.stderr)\n"
+            "        sys.exit(2)\n"
+            "    if cfg['api_fail']:\n"
+            "        print(json.dumps([{'filename': p} for p in cfg['files'][:1]]))\n"
+            "        print(cfg['api_fail'], file=sys.stderr)\n"
+            "        sys.exit(1)\n"
+            "    files = cfg['files']\n"
+            "    if not files:\n"
+            "        print('[]')\n"
+            "    else:\n"
+            "        for i in range(0, len(files), 100):\n"
+            "            sys.stdout.write(json.dumps([{'filename': p} for p in files[i:i + 100]]))\n"
+            "else:\n"
+            "    print(f'unexpected gh call: {args}', file=sys.stderr)\n"
+            "    sys.exit(2)\n"
+        )
+    gh_bin = f"{bin_dir}/gh"
+    with open(gh_bin, "w") as f:
+        f.write(f"#!/bin/sh\nexec '{sys.executable}' '{bin_dir}/gh.py' \"$@\"\n")
+    os.chmod(gh_bin, 0o755)
+    old_path = os.environ.get("PATH", "")
+    os.environ["PATH"] = bin_dir + os.pathsep + old_path
+    try:
+        return run("check-pr.py", arg, cwd=repo)
+    finally:
+        os.environ["PATH"] = old_path
+
+
 def check_pr_happy_test() -> None:
     """One happy path for check-pr.py: passes a complete PR body file."""
     with tempfile.TemporaryDirectory() as tmp:
@@ -130,7 +210,61 @@ def check_pr_happy_test() -> None:
         assert r.returncode == 0 and r.stdout.strip() == "ok", (r.stdout, r.stderr)
 
 
-TESTS = (new_goal_happy_test, check_goal_happy_test, check_pr_happy_test)
+def check_pr_guide_past_100_files_test() -> None:
+    """A PR changing more than 100 files sees the user guide at file 150 via gh api."""
+    with tempfile.TemporaryDirectory() as tmp:
+        files = [f"src/f{i}.py" for i in range(149)] + ["docs/guide.md"]
+        body = GOOD_PR.replace(
+            "https://docs.example.com/reports, new section \"Export a report\".",
+            "docs/guide.md, new section \"Export a report\".",
+        )
+        r = _run_pr(
+            tmp,
+            "https://github.com/other/repo/pull/42",
+            files,
+            body=body,
+            url="https://github.com/other/repo/pull/42",
+            number=42,
+        )
+        assert r.returncode == 0 and r.stdout.strip() == "ok", (r.stdout, r.stderr)
+
+
+def check_pr_surface_past_100_files_test() -> None:
+    """A PR changing more than 100 files catches a UI surface file at position 150."""
+    with tempfile.TemporaryDirectory() as tmp:
+        files = [f"src/f{i}.py" for i in range(149)] + ["web/page.tsx"]
+        r = _run_pr(tmp, "7", files, surfaces={"ui": ["^web/"]})
+        assert r.returncode == 1 and "changes ui files" in r.stdout, (r.stdout, r.stderr)
+
+
+def check_pr_api_failure_test() -> None:
+    """A failing gh api call fails check-pr.py instead of checking a truncated list."""
+    with tempfile.TemporaryDirectory() as tmp:
+        files = [f"src/f{i}.py" for i in range(5)]
+        r = _run_pr(tmp, "7", files, api_fail="gh: HTTP 500")
+        assert r.returncode == 1 and "cannot list PR files" in r.stdout and "ok" not in r.stdout.splitlines(), (
+            r.stdout,
+            r.stderr,
+        )
+
+
+def check_pr_3000_files_incomplete_test() -> None:
+    """At GitHub's 3000-file cap, check-pr.py fails and reports the list is incomplete."""
+    with tempfile.TemporaryDirectory() as tmp:
+        files = [f"src/f{i}.py" for i in range(3000)]
+        r = _run_pr(tmp, "7", files)
+        assert r.returncode == 1 and "incomplete" in r.stdout and "3000" in r.stdout, (r.stdout, r.stderr)
+
+
+TESTS = (
+    new_goal_happy_test,
+    check_goal_happy_test,
+    check_pr_happy_test,
+    check_pr_guide_past_100_files_test,
+    check_pr_surface_past_100_files_test,
+    check_pr_api_failure_test,
+    check_pr_3000_files_incomplete_test,
+)
 
 
 def quarantine_gate(names: list, root: str | None = None, today: datetime.date | None = None) -> dict:

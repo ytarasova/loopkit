@@ -663,6 +663,50 @@ def risk_problems(level: str, diff, cfg: dict) -> list[str]:
     return out
 
 
+PR_URL = re.compile(r"^https?://[^/]+/([^/]+)/([^/]+)/pull/(\d+)(?:[/?#].*)?$")
+MAX_PR_FILES = 3000
+
+
+def pr_files(url: str) -> tuple[list[str], list[str]]:
+    """Every changed file of a PR via `gh api --paginate`; never returns a truncated list without failing."""
+    m = PR_URL.fullmatch(url or "")
+    if not m:
+        return [], [f"cannot list PR files: unexpected PR url {url!r}"]
+    owner, repo, number = m.groups()
+    try:
+        r = subprocess.run(
+            ["gh", "api", f"repos/{owner}/{repo}/pulls/{number}/files?per_page=100", "--paginate"],
+            capture_output=True,
+            text=True,
+        )
+    except FileNotFoundError:
+        return [], ["cannot list PR files: gh not found"]
+    if r.returncode:
+        return [], [f"cannot list PR files: {r.stderr.strip() or f'gh api exited {r.returncode}'}"]
+    decoder, paths, i, n, pages = json.JSONDecoder(), [], 0, len(r.stdout), 0
+    while i < n:
+        while i < n and r.stdout[i].isspace():
+            i += 1
+        if i >= n:
+            break
+        try:
+            page, i = decoder.raw_decode(r.stdout, i)
+        except json.JSONDecodeError as e:
+            return [], [f"cannot list PR files: invalid JSON from gh api ({e})"]
+        if not isinstance(page, list):
+            return [], ["cannot list PR files: unexpected JSON from gh api"]
+        for item in page:
+            if not isinstance(item, dict) or not isinstance(item.get("filename"), str):
+                return [], ["cannot list PR files: unexpected item from gh api"]
+            paths.append(item["filename"])
+        pages += 1
+    if not pages:
+        return [], ["cannot list PR files: empty response from gh api"]
+    if len(paths) >= MAX_PR_FILES:
+        return paths, [f"PR changed file list is incomplete: GitHub returns at most {MAX_PR_FILES} files (got {len(paths)})"]
+    return paths, []
+
+
 def main() -> None:
     args = sys.argv[1:]
     want_ready, want_closed = "--ready" in args, "--closed" in args
@@ -689,12 +733,13 @@ def main() -> None:
     EXTRA_RUNNERS[:] = [re.compile(p, re.I) for p in cfg["test_commands"]]
     ucs = master_surfaces(open(master).read()) if master else {}
     head = ""
+    file_fails: list[str] = []
     if os.path.isfile(arg):
         if want_ready:
             sys.exit("--ready needs a PR number or URL: a file has no conflicts or reviews")
         body, files = open(arg).read(), []
     elif re.fullmatch(r"\d+|https://\S+/pull/\d+", arg):
-        fields = "body,files,headRefOid,number,baseRefName" + (",mergeable,reviewDecision,reviews" if want_ready else "")
+        fields = "body,headRefOid,number,baseRefName,url" + (",mergeable,reviewDecision,reviews" if want_ready else "")
         try:
             r = subprocess.run(["gh", "pr", "view", arg, "--json", fields], capture_output=True, text=True)
         except FileNotFoundError:
@@ -702,10 +747,9 @@ def main() -> None:
         if r.returncode:
             sys.exit(r.stderr.strip())
         pr = json.loads(r.stdout)
-        body, files = pr["body"] or "", [f["path"] for f in pr["files"]]
+        body = pr["body"] or ""
         head = pr["headRefOid"]
-        if len(files) >= 100:
-            print("warning: gh lists at most 100 changed files; the surface check may miss some")
+        files, file_fails = pr_files(pr.get("url") or "")
     else:
         sys.exit(f"no such file, and not a PR number or URL: {args[0]}")
     # A step's evidence file is a piece of a deliverable; a PR, a body file and the goal's whole are deliverables.
@@ -735,7 +779,7 @@ def main() -> None:
         risk_fails += risk_problems(level, diff, cfg)
     elif level == "R1":  # no lists: the built-in settings rule and the size warning; unreadable, it is skipped
         risk_fails += [] if isinstance(diff, str) or diff is None else risk_problems(level, diff, cfg)
-    fails = (risk_fails + found
+    fails = (file_fails + risk_fails + found
              + (stale(body, head, git_changed, cfg["plans_dir"], tuple(cfg["not_code"]), lay) if head else [])
              + (ready(pr) if want_ready else []))
     if want_closed:
