@@ -48,16 +48,15 @@ class _RequestRefusal(Exception):
 class MessageStamp:
     """In-memory sender stamp for a native message SHA-256."""
 
-    sender_card: dict[str, Any]
+    sender_session: peer.RegisteredSession
     recipient: str
     sha256: str
     created_at: float
     created_mono: float
-    sender_start_time: int = 0
 
-
-def _level_number(level: Any) -> int | None:
-    return int(level[1:]) if isinstance(level, str) and peer.LEVEL_RE.fullmatch(level) else None
+    @property
+    def sender_card(self) -> dict[str, Any]:
+        return session_card(self.sender_session)
 
 
 def session_card(session: peer.RegisteredSession) -> dict[str, Any]:
@@ -221,7 +220,7 @@ class SessionRegistry:
         self._clock = clock
         self._stamp_ttl = stamp_ttl
         self._max_stamps = max_stamps
-        self._stamps: OrderedDict[tuple[str, str], MessageStamp] = OrderedDict()
+        self._stamps: OrderedDict[tuple[str, str, str], MessageStamp] = OrderedDict()
         self._lock = threading.Lock()
 
     @property
@@ -270,27 +269,28 @@ class SessionRegistry:
         verified = reg.identify(cred)
         recipient = self._validate_recipient(to)
         norm_sha = self._validate_sha256(sha256)
+        live = reg.list_sessions()
+        if not any(s.name == recipient for s in live):
+            raise _RequestRefusal("unknown_recipient")
+        live_ids = {id(s) for s in live}
         now_mono = self._clock()
+        sender = verified.session
         entry = MessageStamp(
-            sender_card=session_card(verified.session),
+            sender_session=sender,
             recipient=recipient,
             sha256=norm_sha,
             created_at=time.time(),
             created_mono=now_mono,
-            sender_start_time=verified.session.session_start_time,
         )
-        key = (recipient, norm_sha)
+        key = (recipient, sender.session_id, norm_sha)
         with self._lock:
             self._prune_stamps_locked(now_mono)
+            for dead in [k for k, st in self._stamps.items() if id(st.sender_session) not in live_ids]:
+                del self._stamps[dead]
             first = self._stamps.get(key)
-            if first is not None and (
-                first.sender_card["session_id"] != entry.sender_card["session_id"]
-                or first.sender_card["pid"] != entry.sender_card["pid"]
-                or first.sender_start_time != entry.sender_start_time
-            ):
-                raise _RequestRefusal("stamp_conflict")
+            if first is not None and first.sender_session is sender:
+                return first  # a repeat stamp refreshes nothing
             self._stamps[key] = entry
-            self._stamps.move_to_end(key)
             while len(self._stamps) > self._max_stamps:
                 self._stamps.popitem(last=False)
         return entry
@@ -300,67 +300,53 @@ class SessionRegistry:
         cred: peer.PeerCred,
         *,
         sha256: Any,
+        sender_pid: Any,
     ) -> tuple[str, dict[str, Any] | None, dict[str, Any], str]:
+        """Consume the one stamp (receiver, sender session found by sender_pid, sha256) and mark it."""
         reg = self._require_registry()
         verified = reg.identify(cred)
         norm_sha = self._validate_sha256(sha256)
-        receiver_card = session_card(verified.session)
-        receiver_name = receiver_card["name"]
-        now_mono = self._clock()
+        if not isinstance(sender_pid, int) or isinstance(sender_pid, bool) or sender_pid <= 0:
+            raise _RequestRefusal("invalid_sender_pid")
+        receiver = verified.session
+        receiver_card = session_card(receiver)
+        live = reg.list_sessions()
+        sender = next((s for s in live if s.session_pid == sender_pid), None)
+        if sender is None or not isinstance(receiver.name, str):
+            return ("unknown", None, receiver_card, norm_sha)
 
         with self._lock:
-            self._prune_stamps_locked(now_mono)
-            stamp = self._stamps.get((receiver_name, norm_sha)) if isinstance(receiver_name, str) else None
-
-        if stamp is None:
+            self._prune_stamps_locked(self._clock())
+            stamp = self._stamps.pop((receiver.name, sender.session_id, norm_sha), None)
+        if stamp is None or stamp.sender_session is not sender:
             return ("unknown", None, receiver_card, norm_sha)
-
-        sender_card = stamp.sender_card
-        live = next((s for s in reg.list_sessions() if s.session_id == sender_card["session_id"]), None)
-        if (
-            live is None
-            or live.session_pid != sender_card["pid"]
-            or live.session_start_time != stamp.sender_start_time
-        ):
-            return ("unknown", None, receiver_card, norm_sha)
-        mark = self._compute_mark(reg, sender_card, receiver_card)
-        return (mark, sender_card, receiver_card, norm_sha)
+        return (self._compute_mark(reg, sender, receiver), session_card(sender), receiver_card, norm_sha)
 
     @staticmethod
     def _compute_mark(
         reg: peer.PeerRegistry,
-        sender_card: dict[str, Any],
-        receiver_card: dict[str, Any],
+        sender: peer.RegisteredSession,
+        receiver: peer.RegisteredSession,
     ) -> str:
-        sender_name = sender_card.get("name")
-        sender_level = _level_number(sender_card.get("level"))
-        receiver_name = receiver_card.get("name")
-        receiver_level = _level_number(receiver_card.get("level"))
-        if (
-            not isinstance(sender_name, str)
-            or sender_level is None
-            or not isinstance(receiver_name, str)
-            or receiver_level is None
-        ):
+        """above only if the sender is an ancestor and the level falls at every hop, per fresh level records."""
+        if not isinstance(sender.name, str) or not isinstance(receiver.name, str) or sender.name == receiver.name:
             return "not_above"
-        if sender_name == receiver_name or sender_level >= receiver_level:
+        rec = peer.resolve_level_record(receiver.name, reg.level_dirs)
+        if rec is None:
             return "not_above"
-
-        live_by_name = {s.name: s for s in reg.list_sessions() if s.name is not None}
-        cur: str | None = receiver_card.get("parent")
-        seen: set[str] = {receiver_name}
+        level = int(rec.level[1:])
+        seen = {receiver.name}
         for _ in range(MAX_ANCESTOR_HOPS):
+            cur = rec.parent
             if not cur or cur in seen:
-                break
+                return "not_above"
             seen.add(cur)
-            if cur == sender_name:
+            rec = peer.resolve_level_record(cur, reg.level_dirs)
+            if rec is None or int(rec.level[1:]) >= level:
+                return "not_above"
+            if cur == sender.name:
                 return "above"
-            live_parent = live_by_name.get(cur)
-            if live_parent is not None:
-                cur = live_parent.parent
-            else:
-                rec = peer.resolve_level_record(cur, reg.level_dirs)
-                cur = rec.parent if rec is not None else None
+            level = int(rec.level[1:])
         return "not_above"
 
 
@@ -573,7 +559,10 @@ class PeerSocketServer:
 
     def _reject_busy(self, conn: socket.socket) -> None:
         try:
-            self._audit_event({"event": "refusal", "outcome": "refused", "action": None, "reason": "server_busy", "peer_pid": None})
+            try:
+                self._audit_event({"event": "refusal", "outcome": "refused", "action": None, "reason": "server_busy", "peer_pid": None})
+            except OSError:
+                pass
             self._send_json(conn, {"ok": False, "reason": "server_busy", "peer_pid": None})
         finally:
             conn.close()
@@ -677,6 +666,7 @@ class PeerSocketServer:
                 mark, sender_card, receiver_card, norm_sha = self.registry.verify(
                     cred,
                     sha256=req.get("sha256"),
+                    sender_pid=req.get("sender_pid"),
                 )
                 self._audit_event({
                     "event": "verify",

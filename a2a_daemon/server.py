@@ -369,7 +369,8 @@ class AuditLog:
         payload: dict[str, Any] = {"time": datetime.now(timezone.utc).isoformat(), **record}
         line = (json.dumps(payload, separators=(",", ":")) + "\n").encode("utf-8")
         with self._lock:
-            _write_all(self._fd, line)
+            if self._fd >= 0:
+                _write_all(self._fd, line)
 
     def close(self) -> None:
         with self._lock:

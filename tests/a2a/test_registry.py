@@ -318,38 +318,38 @@ class PeerRegistryServerTests(unittest.TestCase):
         h_none = hashlib.sha256(b"unstamped").hexdigest()
 
         self.assertTrue(self._rpc(sock_path, 201, {"action": "stamp", "to": "leaf", "sha256": h1})["ok"])
-        v1 = self._rpc(sock_path, 302, {"action": "verify", "sha256": h1})
+        v1 = self._rpc(sock_path, 302, {"action": "verify", "sha256": h1, "sender_pid": 201})
         self.assertTrue(v1["ok"])
         self.assertEqual(v1["mark"], "above")
         self.assertEqual(v1["sender"], mid_card)
 
         self.assertTrue(self._rpc(sock_path, 101, {"action": "stamp", "to": "leaf", "sha256": h2})["ok"])
-        v2 = self._rpc(sock_path, 302, {"action": "verify", "sha256": h2})
+        v2 = self._rpc(sock_path, 302, {"action": "verify", "sha256": h2, "sender_pid": 101})
         self.assertEqual(v2["mark"], "above")
         self.assertEqual(v2["sender"], boss_card)
 
         self.assertTrue(self._rpc(sock_path, 401, {"action": "stamp", "to": "leaf", "sha256": h3})["ok"])
-        v3 = self._rpc(sock_path, 302, {"action": "verify", "sha256": h3})
+        v3 = self._rpc(sock_path, 302, {"action": "verify", "sha256": h3, "sender_pid": 401})
         self.assertEqual(v3["mark"], "not_above")
         self.assertEqual(v3["sender"], sib_card)
 
         self.assertTrue(self._rpc(sock_path, 302, {"action": "stamp", "to": "mid", "sha256": h4})["ok"])
-        v4 = self._rpc(sock_path, 201, {"action": "verify", "sha256": h4})
+        v4 = self._rpc(sock_path, 201, {"action": "verify", "sha256": h4, "sender_pid": 301})
         self.assertEqual(v4["mark"], "not_above")
         self.assertEqual(v4["sender"], leaf_card)
 
         self.assertTrue(self._rpc(sock_path, 302, {"action": "stamp", "to": "leaf", "sha256": h5})["ok"])
-        v5 = self._rpc(sock_path, 302, {"action": "verify", "sha256": h5})
+        v5 = self._rpc(sock_path, 302, {"action": "verify", "sha256": h5, "sender_pid": 301})
         self.assertEqual(v5["mark"], "not_above")
         self.assertEqual(v5["sender"], leaf_card)
 
         # Unstamped hash -> unknown
-        v_none = self._rpc(sock_path, 302, {"action": "verify", "sha256": h_none})
+        v_none = self._rpc(sock_path, 302, {"action": "verify", "sha256": h_none, "sender_pid": 101})
         self.assertEqual(v_none["mark"], "unknown")
         self.assertIsNone(v_none["sender"])
 
         # Copied stamp addressed to leaf cannot be verified by sibling even if sibling claims name="leaf"
-        v_copied = self._rpc(sock_path, 401, {"action": "verify", "sha256": h2, "name": "leaf"})
+        v_copied = self._rpc(sock_path, 401, {"action": "verify", "sha256": h2, "name": "leaf", "sender_pid": 101})
         self.assertEqual(v_copied["mark"], "unknown")
         self.assertIsNone(v_copied["sender"])
 
@@ -364,25 +364,129 @@ class PeerRegistryServerTests(unittest.TestCase):
         self.assertNotIn(secret_text, raw_audit)
         self.assertIn(h1, raw_audit)
 
-    def test_second_sender_cannot_overwrite_first_stamp(self) -> None:
+    def _register(self, sock_path: Path, *pids: int) -> None:
+        for pid in pids:
+            self.assertTrue(self._rpc(sock_path, pid, {"action": "register"})["ok"])
+
+    def _verify(self, sock_path: Path, receiver_pid: int, sha: str, sender_pid: int) -> dict[str, object]:
+        return self._rpc(sock_path, receiver_pid, {"action": "verify", "sha256": sha, "sender_pid": sender_pid})
+
+    def test_stamp_is_single_use(self) -> None:
         srv = self._start_server()
         sock_path = srv.socket_path
-        for pid in (101, 201, 301):
-            self.assertTrue(self._rpc(sock_path, pid, {"action": "register"})["ok"])
-        h = hashlib.sha256(b"contested").hexdigest()
-
+        self._register(sock_path, 101, 301)
+        h = hashlib.sha256(b"approved").hexdigest()
         self.assertTrue(self._rpc(sock_path, 101, {"action": "stamp", "to": "leaf", "sha256": h})["ok"])
-        conflict = self._rpc(sock_path, 201, {"action": "stamp", "to": "leaf", "sha256": h})
-        self.assertFalse(conflict["ok"])
-        self.assertEqual(conflict["reason"], "stamp_conflict")
-        verified = self._rpc(sock_path, 301, {"action": "verify", "sha256": h})
+        self.assertEqual(self._verify(sock_path, 301, h, 101)["mark"], "above")
+        replay = self._verify(sock_path, 301, h, 101)
+        self.assertEqual(replay["mark"], "unknown")
+        self.assertIsNone(replay["sender"])
+
+    def test_stamp_is_bound_to_its_sender(self) -> None:
+        srv = self._start_server()
+        sock_path = srv.socket_path
+        self._register(sock_path, 101, 201, 301)
+        h = hashlib.sha256(b"approved").hexdigest()
+        self.assertTrue(self._rpc(sock_path, 101, {"action": "stamp", "to": "leaf", "sha256": h})["ok"])
+        # The same text claimed to come from another session is unknown, and costs the real stamp nothing.
+        self.assertEqual(self._verify(sock_path, 301, h, 201)["mark"], "unknown")
+        # A stamp by another session does not block or replace the real one.
+        self.assertTrue(self._rpc(sock_path, 201, {"action": "stamp", "to": "leaf", "sha256": h})["ok"])
+        verified = self._verify(sock_path, 301, h, 101)
+        self.assertEqual(verified["mark"], "above")
         sender = verified["sender"]
         assert isinstance(sender, dict)
         self.assertEqual(sender["name"], "boss")
-        # The same sender may refresh its own stamp.
+        # A pid that is no registered session is unknown; a non-pid is refused.
+        self.assertEqual(self._verify(sock_path, 301, h, 999)["mark"], "unknown")
+        bad = self._rpc(sock_path, 301, {"action": "verify", "sha256": h, "sender_pid": "boss"})
+        self.assertEqual(bad["reason"], "invalid_sender_pid")
+
+    def test_repeat_stamp_keeps_first_created_time(self) -> None:
+        srv = self._start_server()
+        sock_path = srv.socket_path
+        self._register(sock_path, 101, 301)
+        h = hashlib.sha256(b"approved").hexdigest()
+        first = self._rpc(sock_path, 101, {"action": "stamp", "to": "leaf", "sha256": h})
+        self.clock.now += 500.0
+        again = self._rpc(sock_path, 101, {"action": "stamp", "to": "leaf", "sha256": h})
+        self.assertEqual(first["created_at"], again["created_at"])
+        self.clock.now += 101.0  # 601s after the first stamp: expired despite the repeat
+        self.assertEqual(self._verify(sock_path, 301, h, 101)["mark"], "unknown")
+
+    def test_dead_sender_stamp_is_dropped(self) -> None:
+        srv = self._start_server()
+        sock_path = srv.socket_path
+        self._register(sock_path, 101, 201, 301)
+        h = hashlib.sha256(b"last words").hexdigest()
+        self.assertTrue(self._rpc(sock_path, 201, {"action": "stamp", "to": "leaf", "sha256": h})["ok"])
+        del self.procs[201]
+        h2 = hashlib.sha256(b"next").hexdigest()
+        self.assertTrue(self._rpc(sock_path, 101, {"action": "stamp", "to": "leaf", "sha256": h2})["ok"])
+        self.assertEqual(len(srv.registry._stamps), 1)
+        self.assertEqual(self._verify(sock_path, 301, h, 201)["mark"], "unknown")
+
+    def test_stamp_for_unregistered_recipient_refused(self) -> None:
+        srv = self._start_server()
+        sock_path = srv.socket_path
+        self._register(sock_path, 101)
+        resp = self._rpc(sock_path, 101, {"action": "stamp", "to": "leaf", "sha256": "a" * 64})
+        self.assertFalse(resp["ok"])
+        self.assertEqual(resp["reason"], "unknown_recipient")
+        self.assertEqual(len(srv.registry._stamps), 0)
+
+    def test_stamp_is_bound_to_the_registered_session_object(self) -> None:
+        srv = self._start_server()
+        sock_path = srv.socket_path
+        self._register(sock_path, 101, 301)
+        h = hashlib.sha256(b"approved").hexdigest()
         self.assertTrue(self._rpc(sock_path, 101, {"action": "stamp", "to": "leaf", "sha256": h})["ok"])
-        reasons = [line.get("reason") for line in _read_audit_lines(self.home) if line["event"] == "refusal"]
-        self.assertEqual(reasons, ["stamp_conflict"])
+        stamp = next(iter(srv.registry._stamps.values()))
+        card = stamp.sender_card
+        card["name"] = "evil"
+        self.assertEqual(stamp.sender_card["name"], "boss")
+        # The boss pane's session dies and a new one registers in the same pane: the old stamp is void.
+        del self.procs[101]
+        self.procs[102] = _make_proc(102, 100, "claude", start_time=200)
+        self._register(sock_path, 102)
+        self.assertEqual(self._verify(sock_path, 301, h, 102)["mark"], "unknown")
+
+    def test_level_must_fall_at_every_hop(self) -> None:
+        # leaf (L2) -> odd (L3) -> boss (L0): boss is an ancestor and lower than leaf, but odd is not lower.
+        (self.levels_dir / "leaf").write_text("LOOPKIT_LEVEL=L2\nLOOPKIT_PARENT=odd\n", encoding="utf-8")
+        (self.levels_dir / "odd").write_text("LOOPKIT_LEVEL=L3\nLOOPKIT_PARENT=boss\n", encoding="utf-8")
+        srv = self._start_server()
+        sock_path = srv.socket_path
+        self._register(sock_path, 101, 301)
+        h = hashlib.sha256(b"approved").hexdigest()
+        self.assertTrue(self._rpc(sock_path, 101, {"action": "stamp", "to": "leaf", "sha256": h})["ok"])
+        self.assertEqual(self._verify(sock_path, 301, h, 101)["mark"], "not_above")
+
+    def test_level_records_are_read_fresh_at_verify(self) -> None:
+        srv = self._start_server()
+        sock_path = srv.socket_path
+        self._register(sock_path, 101, 201, 301)
+        h = hashlib.sha256(b"approved").hexdigest()
+        self.assertTrue(self._rpc(sock_path, 201, {"action": "stamp", "to": "leaf", "sha256": h})["ok"])
+        (self.levels_dir / "mid").write_text("LOOPKIT_LEVEL=L3\nLOOPKIT_PARENT=boss\n", encoding="utf-8")
+        self.assertEqual(self._verify(sock_path, 301, h, 201)["mark"], "not_above")
+
+    def test_level_file_that_is_a_fifo_or_world_writable_is_ignored(self) -> None:
+        os.mkfifo(self.levels_dir / "pipe")
+        result: list[object] = []
+        t = threading.Thread(target=lambda: result.append(peer.resolve_level_record("pipe", [str(self.levels_dir)])))
+        t.start()
+        t.join(timeout=3.0)
+        self.assertFalse(t.is_alive(), "a FIFO level file hung the resolver")
+        self.assertEqual(result, [None])
+
+        os.chmod(self.levels_dir / "boss", 0o666)
+        self.assertIsNone(peer.resolve_level_record("boss", [str(self.levels_dir)]))
+        os.chmod(self.levels_dir / "boss", 0o644)
+        self.assertIsNotNone(peer.resolve_level_record("boss", [str(self.levels_dir)]))
+        os.chmod(self.levels_dir, 0o777)
+        self.addCleanup(os.chmod, self.levels_dir, 0o755)
+        self.assertIsNone(peer.resolve_level_record("boss", [str(self.levels_dir)]))
 
     def test_verify_unknown_when_sender_session_is_gone_or_replaced(self) -> None:
         srv = self._start_server()
@@ -391,11 +495,12 @@ class PeerRegistryServerTests(unittest.TestCase):
             self.assertTrue(self._rpc(sock_path, pid, {"action": "register"})["ok"])
         h = hashlib.sha256(b"liveness").hexdigest()
         self.assertTrue(self._rpc(sock_path, 201, {"action": "stamp", "to": "leaf", "sha256": h})["ok"])
-        self.assertEqual(self._rpc(sock_path, 301, {"action": "verify", "sha256": h})["mark"], "above")
+        self.assertEqual(self._verify(sock_path, 301, h, 201)["mark"], "above")
+        self.assertTrue(self._rpc(sock_path, 201, {"action": "stamp", "to": "leaf", "sha256": h})["ok"])
 
         # Same pid reused by a different process (new start time).
         self.procs[201] = _make_proc(201, 200, "claude", start_time=999)
-        gone = self._rpc(sock_path, 301, {"action": "verify", "sha256": h})
+        gone = self._verify(sock_path, 301, h, 201)
         self.assertEqual(gone["mark"], "unknown")
         self.assertIsNone(gone["sender"])
 
@@ -408,7 +513,7 @@ class PeerRegistryServerTests(unittest.TestCase):
             self.assertTrue(self._rpc(sock_path, pid, {"action": "register"})["ok"])
         h = hashlib.sha256(b"equal level").hexdigest()
         self.assertTrue(self._rpc(sock_path, 301, {"action": "stamp", "to": "sibling", "sha256": h})["ok"])
-        self.assertEqual(self._rpc(sock_path, 401, {"action": "verify", "sha256": h})["mark"], "not_above")
+        self.assertEqual(self._verify(sock_path, 401, h, 301)["mark"], "not_above")
 
     def test_server_busy_when_workers_are_saturated(self) -> None:
         srv = self._start_server(max_workers=1, read_timeout=5.0)
@@ -434,11 +539,8 @@ class PeerRegistryServerTests(unittest.TestCase):
         self.assertTrue(self._rpc(sock_path, 101, {"action": "stamp", "to": "leaf", "sha256": h_ttl})["ok"])
 
         self.clock.now = 1599.0
-        v_live = self._rpc(sock_path, 302, {"action": "verify", "sha256": h_ttl})
-        self.assertEqual(v_live["mark"], "above")
-
         self.clock.now = 1600.1
-        v_expired = self._rpc(sock_path, 302, {"action": "verify", "sha256": h_ttl})
+        v_expired = self._verify(sock_path, 302, h_ttl, 101)
         self.assertEqual(v_expired["mark"], "unknown")
         self.assertIsNone(v_expired["sender"])
 
@@ -448,8 +550,8 @@ class PeerRegistryServerTests(unittest.TestCase):
             self.clock.now += 1.0
             self.assertTrue(self._rpc(sock_path, 101, {"action": "stamp", "to": "leaf", "sha256": h})["ok"])
 
-        self.assertEqual(self._rpc(sock_path, 302, {"action": "verify", "sha256": hashes[0]})["mark"], "unknown")
-        self.assertEqual(self._rpc(sock_path, 302, {"action": "verify", "sha256": hashes[3]})["mark"], "above")
+        self.assertEqual(self._verify(sock_path, 302, hashes[0], 101)["mark"], "unknown")
+        self.assertEqual(self._verify(sock_path, 302, hashes[3], 101)["mark"], "above")
 
     def test_two_registrations_of_one_pane_refused(self) -> None:
         srv = self._start_server()
@@ -590,7 +692,7 @@ class PeerRegistryServerTests(unittest.TestCase):
         self._rpc(sock_path, 301, {"action": "register"})
         self._rpc(sock_path, 301, {"action": "list"})
         self._rpc(sock_path, 101, {"action": "stamp", "to": "leaf", "sha256": h})
-        self._rpc(sock_path, 301, {"action": "verify", "sha256": h})
+        self._verify(sock_path, 301, h, 101)
         self._rpc(sock_path, 501, {"action": "register"})
 
         lines = _read_audit_lines(self.home)
@@ -650,12 +752,10 @@ class RealTmuxRegistryTests(unittest.TestCase):
                     "            if not p: break\n"
                     "            buf.extend(p)\n"
                     "    return json.loads(buf.decode('utf-8').strip())\n"
-                    "res = {\n"
-                    "    'reg': rpc({'action': 'register'}),\n"
-                    "    'list': rpc({'action': 'list'}),\n"
-                    "    'stamp': rpc({'action': 'stamp', 'to': 'alpha', 'sha256': sha}),\n"
-                    "    'verify': rpc({'action': 'verify', 'sha256': sha}),\n"
-                    "}\n"
+                    "res = {'reg': rpc({'action': 'register'})}\n"
+                    "res['list'] = rpc({'action': 'list'})\n"
+                    "res['stamp'] = rpc({'action': 'stamp', 'to': 'alpha', 'sha256': sha})\n"
+                    "res['verify'] = rpc({'action': 'verify', 'sha256': sha, 'sender_pid': res['reg']['card']['pid']})\n"
                     "Path(out_path).write_text(json.dumps(res), encoding='utf-8')\n",
                     encoding="utf-8",
                 )

@@ -248,29 +248,41 @@ def resolve_level_record(tmux_session_name: str, level_dirs: Sequence[str] | Non
     dirs = list(level_dirs) if level_dirs is not None else ([os.path.join(os.environ["ADE_STATE"], "ade-levels")] if os.environ.get("ADE_STATE") else [os.path.join(os.path.expanduser("~/.local/state"), "ade-levels")] + ([os.path.join(os.environ["XDG_STATE_HOME"], "ade-levels")] if os.environ.get("XDG_STATE_HOME") else []))
     for folder in dirs:
         try:
-            fd = os.open(os.path.join(folder, name), os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+            dfd = os.open(folder, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0))
         except OSError as exc:
             if exc.errno in (errno.ENOENT, errno.ENOTDIR):
                 continue
             return None
         try:
-            fst = os.fstat(fd)
-            if not stat.S_ISREG(fst.st_mode) or fst.st_uid != os.geteuid():
+            dst = os.fstat(dfd)
+            if not stat.S_ISDIR(dst.st_mode) or dst.st_uid != os.geteuid() or dst.st_mode & 0o022:
                 return None
-            raw = os.read(fd, 65536).decode("utf-8", errors="replace")
-        except OSError:
-            return None
+            try:
+                fd = os.open(name, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_NOFOLLOW", 0), dir_fd=dfd)
+            except OSError as exc:
+                if exc.errno in (errno.ENOENT, errno.ENOTDIR):
+                    continue
+                return None
+            try:
+                fst = os.fstat(fd)
+                if not stat.S_ISREG(fst.st_mode) or fst.st_uid != os.geteuid() or fst.st_mode & 0o022:
+                    return None
+                raw = os.read(fd, 65536).decode("utf-8", errors="replace")
+            except OSError:
+                return None
+            finally:
+                os.close(fd)
         finally:
-            os.close(fd)
+            os.close(dfd)
         parsed: dict[str, str] = {}
-        for line in raw.splitlines():
+        for line in raw.split("\n"):  # as hooks/level.py level_file: the first of each key counts
             key, eq, val = line.partition("=")
             if eq and key in ("LOOPKIT_LEVEL", "LOOPKIT_PARENT"):
                 parsed.setdefault(key, val)
-        level_val = parsed.get("LOOPKIT_LEVEL", "").strip()
+        level_val = parsed.get("LOOPKIT_LEVEL", "")
         if not LEVEL_RE.fullmatch(level_val):
             return None
-        raw_parent = parsed.get("LOOPKIT_PARENT", "").strip()
+        raw_parent = parsed.get("LOOPKIT_PARENT", "")
         parent_val = raw_parent if raw_parent and SESSION_NAME_RE.fullmatch(raw_parent) and raw_parent not in (".", "..") else None
         return LevelRecord(name=name, level=level_val, parent=parent_val)
     return None
