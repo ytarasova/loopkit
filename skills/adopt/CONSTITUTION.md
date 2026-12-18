@@ -68,7 +68,7 @@ This file sets principles. Its examples show a rule; they do not limit it. If a 
 
 ## VII. Branches and merges
 
-1. **{{PROJECT: merge style, e.g. "Squash merge by default."}}**
+1. **{{PROJECT: merge style, e.g. "Squash merge by default."}}** {{PROJECT: who may push to main directly, e.g. "Only the chief pushes to main directly, with the owner's permission; every other session lands through a PR." or "Every session pushes to main."}}
 2. **On an owner-only branch a force-push needs no ask; elsewhere merge `origin/main` and push plainly.**
 3. **Tactical fixes may self-merge once local checks pass.** Anything user-facing or architectural is the owner's merge unless they granted it.
 4. **Local verification runs before merge; CI workflows are informational only.** {{PROJECT: name the local checks}}. A failing local check is a bug to fix, not to bypass.
