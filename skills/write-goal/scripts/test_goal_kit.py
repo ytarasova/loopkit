@@ -1163,34 +1163,60 @@ def run_record_flags_test() -> None:
         repo, texts, check, _ = goal_fixture(tmp)
         m, risk = texts["master"], "Risk: R1 because filled."
         note = lambda level, log, at: prog.level_note(m.replace(risk, f"Risk: {level} because x.", 1), log, "1.1", at)
-        both = "## Log\n\n- 2026-01-01 10:00 UTC: dispatched Plan 1 step 1; runner agy, model gemini-4-neon-high\n"
-        assert note("R1", both, "2026-01-01 10:15") == "level R1, target 45m, actual 15m, runner agy, model gemini-4-neon-high"
-        assert note("R1", both, "2026-01-01 10:46") == "level R1, target 45m, actual 46m, over target, runner agy, model gemini-4-neon-high"
+        both = "## Log\n\n- 2026-01-01 10:00 UTC: dispatched Plan 1 step 1; runner agy, model strong-model-1.0\n"
+        assert note("R1", both, "2026-01-01 10:15") == "level R1, target 45m, actual 15m, runner agy, model strong-model-1.0"
+        assert note("R1", both, "2026-01-01 10:46") == "level R1, target 45m, actual 46m, over target, runner agy, model strong-model-1.0"
         assert note("R1", "- 2026-01-01 10:00 UTC: dispatched Plan 1 step 1; runner agy\n", "2026-01-01 10:10") == \
             "level R1, target 45m, actual 10m, runner agy"
-        assert note("R1", "- 2026-01-01 10:00 UTC: dispatched Plan 1 step 1; model gemini-4-neon-high\n", "2026-01-01 10:10") == \
-            "level R1, target 45m, actual 10m, model gemini-4-neon-high"
+        assert note("R1", "- 2026-01-01 10:00 UTC: dispatched Plan 1 step 1; model fast-model-1\n", "2026-01-01 10:10") == \
+            "level R1, target 45m, actual 10m, model fast-model-1"
         assert note("R1", "- 2026-01-01 10:00 UTC: dispatched Plan 1 step 1\n", "2026-01-01 10:10") == \
             "level R1, target 45m, actual 10m"  # without flags, unchanged
-        assert note("R1", "- 2026-01-01 10:00 UTC: dispatched Plan 1 step 12; runner agy, model gemini-4-neon-high\n", "2026-01-01 10:10") \
+        assert prog.level_note(m.replace(risk, "", 1), both, "1.1", "2026-01-01 10:15") == \
+            "level unknown (no risk line), runner agy, model strong-model-1.0"
+        assert note("R1", "- 2026-01-01 10:00 UTC: dispatched Plan 1 step 12; runner agy, model strong-model-1.0\n", "2026-01-01 10:10") \
             .endswith("(no dispatch stamp)")
         check()
         ran = lambda *a: run("progress.py", "t", "2026-01-01", *a, cwd=repo)
         pf = f"{repo}/docs/plans/2026-01-01-t-progress.md"
         # CLI with both flags (letters, digits, ., _, -)
-        assert ran("dispatch", "1.1", "--runner", "agy_1", "--model", "gemini-4.0-neon-high").returncode == 0
+        assert ran("dispatch", "1.1", "--runner", "agy_1", "--model", "strong-model-1.0").returncode == 0
         assert ran("report", "finish", "5", "--step", "1.1", "merged").returncode == 0
         text = open(pf).read()
-        assert re.search(r"UTC: dispatched Plan 1 step 1; runner agy_1, model gemini-4\.0-neon-high\n", text), text
-        assert re.search(r"UTC: finish merged: #5: merged; level R1, target 45m, actual 0m, runner agy_1, model gemini-4\.0-neon-high\n", text), text
+        assert re.search(r"UTC: dispatched Plan 1 step 1; runner agy_1, model strong-model-1\.0\n", text), text
+        assert re.search(r"UTC: finish merged: #5: merged; level R1, target 45m, actual 0m, runner agy_1, model strong-model-1\.0\n", text), text
         # --model before --runner still writes runner then model; single flags work too
-        assert ran("dispatch", "1.2", "--model", "sonnet-4.6", "--runner", "claude").returncode == 0
-        assert re.search(r"UTC: dispatched Plan 1 step 2; runner claude, model sonnet-4\.6\n", open(pf).read())
+        assert ran("dispatch", "1.2", "--model", "fast-model-1", "--runner", "claude").returncode == 0
+        assert re.search(r"UTC: dispatched Plan 1 step 2; runner claude, model fast-model-1\n", open(pf).read())
         assert ran("dispatch", "1.3", "--runner", "agy").returncode == 0
         assert re.search(r"UTC: dispatched Plan 1 step 3; runner agy\n", open(pf).read())
+        assert ran("dispatch", "1.5", "--model", "fast-model-1").returncode == 0
+        assert re.search(r"UTC: dispatched Plan 1 step 5; model fast-model-1\n", open(pf).read())
         # without flags: exact same line as before
         assert ran("dispatch", "1.4").returncode == 0
         assert re.search(r"UTC: dispatched Plan 1 step 4\n", open(pf).read())
+        # lettered step id 1.2a: flags round-trip and 1.2 never matches 1.2a or vice versa
+        m_letter = m.replace(
+            " Lands: main.",
+            " Lands: main.\n2. second Proves UC1. Model: sonnet, a specified function. Estimate: 1h. Risk: R1 because filled. Lands: main."
+            "\n2a. split Proves UC1. Model: sonnet, a specified function. Estimate: 1h. Risk: R0 because split. Lands: main.",
+            1,
+        )
+        assert prog.level_note(m_letter, "- 2026-01-01 10:00 UTC: dispatched Plan 1 step 2; runner claude, model fast-model-1\n", "1.2a", "2026-01-01 10:10") == \
+            "level R0, target 15m, actual unknown (no dispatch stamp)"
+        assert prog.level_note(m_letter, "- 2026-01-01 10:00 UTC: dispatched Plan 1 step 2a; runner agy, model strong-model-1.0\n", "1.2", "2026-01-01 10:10") == \
+            "level R1, target 45m, actual unknown (no dispatch stamp)"
+        check(master=m_letter)
+        assert ran("dispatch", "1.2a", "--runner", "agy", "--model", "strong-model-1.0").returncode == 0
+        assert ran("report", "finish", "7", "--step", "1.2", "other").returncode == 0
+        assert ran("report", "finish", "8", "--step", "1.2a", "merged").returncode == 0
+        text = open(pf).read()
+        assert re.search(r"UTC: finish merged: #7: other; level R1, target 45m, actual unknown \(no dispatch stamp\)\n", text), text
+        assert re.search(r"UTC: finish merged: #8: merged; level R0, target 15m, actual 0m, runner agy, model strong-model-1\.0\n", text), text
+        check(master=m_letter)
+        assert ran("dispatch", "1.2", "--runner", "claude", "--model", "fast-model-1").returncode == 0
+        assert ran("report", "finish", "9", "--step", "1.2a", "other").returncode == 0
+        assert re.search(r"UTC: finish merged: #9: other; level R0, target 15m, actual unknown \(no dispatch stamp\)\n", open(pf).read())
         # usage mentions the flags
         usage = ran("dispatch")
         assert usage.returncode != 0 and "--runner" in usage.stderr and "--model" in usage.stderr, usage.stderr
@@ -1206,16 +1232,16 @@ def run_record_bad_token_test() -> None:
         before = open(pf).read()
         bad_tokens = (
             ("dispatch", "1.1", "--runner", "agy 1"),
-            ("dispatch", "1.1", "--model", "gemini 4"),
+            ("dispatch", "1.1", "--model", "fast model"),
             ("dispatch", "1.1", "--runner", "agy,claude"),
-            ("dispatch", "1.1", "--model", "gemini/4"),
+            ("dispatch", "1.1", "--model", "fast/1"),
             ("dispatch", "1.1", "--model", "a;b"),
             ("dispatch", "1.1", "--runner", ""),
             ("dispatch", "1.1", "--model", "a\nb"),
             ("dispatch", "1.1", "--model", "fast-model-1\n"),
             ("dispatch", "1.1", "--runner"),
             ("dispatch", "1.1", "--model"),
-            ("dispatch", "1.1", "--runner", "--model", "gemini-4-neon-high"),
+            ("dispatch", "1.1", "--runner", "--model", "strong-model-1.0"),
             ("dispatch", "1.1", "--runner", "--help"),
             ("dispatch", "1.1", "--model", "--runner", "agy"),
         )
@@ -1244,13 +1270,13 @@ def run_record_latest_dispatch_test() -> None:
         m = texts["master"]
         log = (
             "## Log\n\n"
-            "- 2026-01-01 10:00 UTC: dispatched Plan 1 step 1; runner agy, model gemini-4-neon-high\n"
-            "- 2026-01-01 10:30 UTC: dispatched Plan 1 step 1; runner claude, model sonnet\n"
+            "- 2026-01-01 10:00 UTC: dispatched Plan 1 step 1; runner agy, model strong-model-1.0\n"
+            "- 2026-01-01 10:30 UTC: dispatched Plan 1 step 1; runner claude, model fast-model-1\n"
         )
-        assert prog.level_note(m, log, "1.1", "2026-01-01 10:40") == "level R1, target 45m, actual 10m, runner claude, model sonnet"
+        assert prog.level_note(m, log, "1.1", "2026-01-01 10:40") == "level R1, target 45m, actual 10m, runner claude, model fast-model-1"
         plain_second = (
             "## Log\n\n"
-            "- 2026-01-01 10:00 UTC: dispatched Plan 1 step 1; runner agy, model gemini-4-neon-high\n"
+            "- 2026-01-01 10:00 UTC: dispatched Plan 1 step 1; runner agy, model strong-model-1.0\n"
             "- 2026-01-01 10:30 UTC: dispatched Plan 1 step 1\n"
         )
         assert prog.level_note(m, plain_second, "1.1", "2026-01-01 10:40") == "level R1, target 45m, actual 10m"
@@ -1275,11 +1301,11 @@ def run_record_latest_dispatch_test() -> None:
         check()
         ran = lambda *a: run("progress.py", "t", "2026-01-01", *a, cwd=repo)
         pf = f"{repo}/docs/plans/2026-01-01-t-progress.md"
-        assert ran("dispatch", "1.1", "--runner", "agy", "--model", "gemini-4-neon-high").returncode == 0
-        assert ran("dispatch", "1.1", "--runner", "claude", "--model", "sonnet").returncode == 0
+        assert ran("dispatch", "1.1", "--runner", "agy", "--model", "strong-model-1.0").returncode == 0
+        assert ran("dispatch", "1.1", "--runner", "claude", "--model", "fast-model-1").returncode == 0
         assert ran("report", "finish", "5", "--step", "1.1", "merged").returncode == 0
         text = open(pf).read()
-        assert re.search(r"UTC: finish merged: #5: merged; level R1, target 45m, actual 0m, runner claude, model sonnet\n", text), text
+        assert re.search(r"UTC: finish merged: #5: merged; level R1, target 45m, actual 0m, runner claude, model fast-model-1\n", text), text
         # a later dispatch without flags clears runner/model for a subsequent finish
         assert ran("dispatch", "1.1").returncode == 0
         assert ran("report", "finish", "6", "--step", "1.1", "again").returncode == 0
