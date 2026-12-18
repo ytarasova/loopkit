@@ -1,0 +1,18 @@
+changelog.d/checkpr-files.md
+  h_49e32adfdccd7c 1-8
+skills/write-goal/scripts/check-pr.py
+  h_49e32adfdccd7c 666-709,736,742,750,752,782
+skills/write-goal/scripts/test_goal_kit.py
+  h_49e32adfdccd7c 123-202,213-267
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "e67b60245db076a0cbf186081eccb8e700a5a726",
+  "prompts": {},
+  "humans": {
+    "h_49e32adfdccd7c": {
+      "author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
