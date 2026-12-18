@@ -21,6 +21,7 @@ PARENT = re.compile(r"^Level: L[0-3]\. Parent: (.+?)\.?$", re.M)  # the master p
 
 RISKS = ("R0", "R1", "R2")
 _CMD_TOKEN_RX = re.compile(r"[A-Za-z0-9._/=:@+-]+")
+_MODEL_ID_RX = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:@/-]*")
 SKILL = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FILE = ".claude/loopkit.json"
 DEFAULTS = {
@@ -91,8 +92,15 @@ def _check_subagent_command(cmd: object) -> tuple[list[str], str]:
     return tokens, ""
 
 
+def _check_model_id(val: object, where: str) -> tuple[str, str]:
+    """Validate a model id against `_MODEL_ID_RX`; return `(model_id, error)`."""
+    if not isinstance(val, str) or not _MODEL_ID_RX.fullmatch(val):
+        return "", f"{where} has invalid model id {val!r} (must match {_MODEL_ID_RX.pattern})"
+    return val, ""
+
+
 def _check_subagent_models(sm_raw, subagents: str) -> tuple[dict, bool, list[str]]:
-    """Validate `subagent_models` shape and agy non-empty rules; return `(normalized, ok, errors)`."""
+    """Validate `subagent_models` shape, model ids, and agy non-empty rules; return `(normalized, ok, errors)`."""
     errs: list[str] = []
     if not isinstance(sm_raw, dict) or set(sm_raw) - {"build", "review"}:
         return {"build": "", "review": ""}, False, ['subagent_models must be {"build": <model or table>, "review": <model or table>}']
@@ -102,21 +110,29 @@ def _check_subagent_models(sm_raw, subagents: str) -> tuple[dict, bool, list[str
     for role in ("build", "review"):
         val = sm[role]
         if isinstance(val, str):
-            if subagents == "agy" and not val.strip():
-                missing_roles.append(role)
+            if val == "":
+                if subagents == "agy":
+                    missing_roles.append(role)
+            else:
+                _, err = _check_model_id(val, f"subagent_models.{role}")
+                if err:
+                    ok = False
+                    errs.append(err)
         elif isinstance(val, dict):
             missing_lvls = [r for r in RISKS if r not in val]
             extra_lvls = sorted(set(val) - set(RISKS))
-            bad_lvls = [r for r in RISKS if r in val and (not isinstance(val[r], str) or not val[r].strip())]
             if missing_lvls:
                 ok = False
                 errs.append(f"subagent_models.{role} is missing level {', '.join(missing_lvls)} (must have R0, R1, R2)")
             if extra_lvls:
                 ok = False
                 errs.append(f"subagent_models.{role} has extra level {', '.join(extra_lvls)} (must have R0, R1, R2)")
-            for r in bad_lvls:
-                ok = False
-                errs.append(f"subagent_models.{role}.{r} must be a non-empty string")
+            for r in RISKS:
+                if r in val:
+                    _, err = _check_model_id(val[r], f"subagent_models.{role}.{r}")
+                    if err:
+                        ok = False
+                        errs.append(err)
         else:
             ok = False
             errs.append(f'subagent_models.{role} must be a non-empty string or {{"R0": "<id>", "R1": "<id>", "R2": "<id>"}}')
@@ -285,10 +301,16 @@ def subagent_start(cfg: dict, kind: str, risk: str) -> str:
     if not isinstance(models, dict) or kind not in models:
         raise ValueError(f"subagent_models.{kind} is missing")
     entry = models[kind]
-    model = entry.get(risk, "") if isinstance(entry, dict) else entry
-    if not isinstance(model, str) or not model.strip():
-        raise ValueError(f"subagent_models.{kind} has no model for {risk}")
-    return f"{' '.join(tokens)} --model {model.strip()} -p"
+    if isinstance(entry, dict):
+        if risk not in entry:
+            raise ValueError(f"subagent_models.{kind} has no model for {risk}")
+        raw_model, where = entry[risk], f"subagent_models.{kind}.{risk}"
+    else:
+        raw_model, where = entry, f"subagent_models.{kind}"
+    model, model_err = _check_model_id(raw_model, where)
+    if model_err:
+        raise ValueError(model_err)
+    return f"{' '.join(tokens)} --model {model} -p"
 
 
 def goal_base(cfg: dict, slug: str, date: str = "") -> str:
