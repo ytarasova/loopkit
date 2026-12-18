@@ -8,6 +8,7 @@ import importlib.util
 import json
 import logging
 import os
+import shutil
 import socket
 import stat
 import threading
@@ -203,6 +204,15 @@ def _read_audit(home: Path) -> list[dict[str, Any]]:
     if not path.exists():
         return []
     return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+
+
+def _wait_for_audit(home: Path, task_id: str, *, timeout: float = 5.0) -> list[dict[str, Any]]:
+    deadline = time.monotonic() + timeout
+    while True:
+        matches = [a for a in _read_audit(home) if a["task_id"] == task_id]
+        if matches or time.monotonic() >= deadline:
+            return matches
+        time.sleep(0.01)
 
 
 def _start_live_daemon(
@@ -1068,6 +1078,80 @@ def test_rpc_errors_audited_and_parse_errors_sanitized(
     # Malformed payloads must not echo raw parseError or payload secrets in response, logs, or audit
     caplog.set_level(logging.DEBUG)
     formatter = logging.Formatter()
+
+    # Non-parseError -32602 and all other SDK error messages are replaced by fixed messages,
+    # and a2a.utils.version_validator never logs raw A2A-Version header.
+    sdk_fixed_cases: list[tuple[str, dict[str, Any], str, int, str, str | None]] = [
+        (
+            "ListTasks",
+            {"pageToken": "secret_page_token_canary"},
+            "1.0",
+            -32602,
+            "Invalid request parameters",
+            "secret_page_token_canary",
+        ),
+        (
+            "ListTasks",
+            {"pageSize": -5},
+            "1.0",
+            -32602,
+            "Invalid request parameters",
+            None,
+        ),
+        (
+            "GetTask",
+            {"id": "missing_task_canary"},
+            "1.0",
+            -32001,
+            "Task not found",
+            "missing_task_canary",
+        ),
+        (
+            "SendStreamingMessage",
+            _send_message_params("hello", cwd=cwd),
+            "1.0",
+            -32004,
+            "Operation is not supported",
+            None,
+        ),
+        (
+            "GetTask",
+            {"id": "missing"},
+            "9.9-secret-version-canary",
+            -32009,
+            "Unsupported A2A protocol version",
+            "secret-version-canary",
+        ),
+    ]
+    for method, params, version, exp_code, exp_msg, canary in sdk_fixed_cases:
+        caplog.clear()
+        before = len(_read_audit(home))
+        status, resp = _rpc_post(port, token, method, params, a2a_version=version)
+        assert status == 200
+        assert resp["error"] == {"code": exp_code, "message": exp_msg}
+        audits = _read_audit(home)
+        assert len(audits) == before + 1
+        assert audits[-1]["final_state"] == "refused"
+        assert audits[-1]["refusal_reason"] == exp_msg
+        if canary is not None:
+            assert canary not in json.dumps(resp)
+            assert canary not in audits[-1]["refusal_reason"]
+            if method != "GetTask" or params.get("id") != canary:
+                assert canary not in (home / "audit.jsonl").read_text(encoding="utf-8")
+            for rec in caplog.records:
+                assert canary not in formatter.format(rec)
+
+    # snake_case task_id is extracted for audit
+    before = len(_read_audit(home))
+    status, _ = _rpc_post(
+        port,
+        token,
+        "DeleteTaskPushNotificationConfig",
+        {"task_id": "task_snake_1", "id": "cfg_1"},
+    )
+    assert status == 200
+    assert _read_audit(home)[-1]["task_id"] == "task_snake_1"
+
     bad_payloads = [
         (
             "secret_parse_canary_parts",
@@ -1105,6 +1189,14 @@ def test_rpc_errors_audited_and_parse_errors_sanitized(
                     "params": "secret_base_canary",
                 }
             ).encode("utf-8"),
+        ),
+        (
+            "recursion_canary",
+            (b"[" * 10000) + (b"]" * 10000),
+        ),
+        (
+            "utf8_canary",
+            b"\xff\xfe\xfd",
         ),
     ]
     for canary, raw_body in bad_payloads:
@@ -1187,33 +1279,42 @@ def test_cwd_allowlist_home_overlap_and_env_scanning(
 
     # OS-independent inode-overlap test (e.g. Linux ext4 CI)
     real_realpath = os.path.realpath
+    real_stat = os.stat
+    real_home = Path(real_realpath(home))
+    fake_alias = str(real_home.parent / f"{real_home.name.upper()}_ALIAS")
+    assert fake_alias != str(real_home)
 
-    def _fake_case_realpath(p: Any) -> str:
-        res = real_realpath(p)
-        if Path(p) == home:
-            return str(Path(res).parent / Path(res).name.upper())
-        return res
+    def _fake_realpath(p: Any) -> str:
+        if os.fspath(p) == fake_alias:
+            return fake_alias
+        return real_realpath(p)
 
-    monkeypatch.setattr(os.path, "realpath", _fake_case_realpath)
-    resolved_bad, err_bad = a2a_server.check_cwd_and_env(str(home), home)
+    def _fake_stat(p: Any, *args: Any, **kwargs: Any) -> os.stat_result:
+        if isinstance(p, (str, bytes, os.PathLike)) and os.fspath(p) == fake_alias:
+            return real_stat(real_home, *args, **kwargs)
+        return real_stat(p, *args, **kwargs)
+
+    with monkeypatch.context() as mp:
+        mp.setattr(os.path, "realpath", _fake_realpath)
+        mp.setattr(os, "stat", _fake_stat)
+        resolved_bad, err_bad = a2a_server.check_cwd_and_env(fake_alias, home)
     assert resolved_bad is None
     assert err_bad is not None and "overlap" in err_bad.lower()
-    monkeypatch.undo()
 
     # Restore allow.txt
     (home / "allow.txt").write_text(f"{allowed_root}\n", encoding="utf-8")
 
-    # Allowed exceptions + skipped dirs + clean symlink + symlink cycle (must not loop)
+    # Allowed exceptions + skipped dirs + clean in-root symlink + symlink cycle (must not loop)
     (cwd / ".env.example").touch()
     (cwd / ".env.sample").touch()
     for skipped in (".git", "node_modules", ".venv"):
         d = cwd / skipped
         d.mkdir()
         (d / ".env").touch()
-    clean_ext = tmp_path / "clean_ext_dir"
-    clean_ext.mkdir()
-    (clean_ext / "readme.txt").write_text("ok", encoding="utf-8")
-    (cwd / "linked_clean").symlink_to(clean_ext)
+    clean_in_root = allowed_root / "clean_sibling"
+    clean_in_root.mkdir()
+    (clean_in_root / "readme.txt").write_text("ok", encoding="utf-8")
+    (cwd / "linked_clean").symlink_to(clean_in_root)
     cycle_a = cwd / "cycle_a"
     cycle_a.mkdir()
     (cycle_a / "back").symlink_to(cycle_a)
@@ -1227,14 +1328,77 @@ def test_cwd_allowlist_home_overlap_and_env_scanning(
     assert audits[-1]["final_state"] == "completed"
     assert audits[-1]["refusal_reason"] is None
 
-    # Symlink to external dir containing .env MUST be refused
-    ext_secret_dir = tmp_path / "ext_secret_dir"
-    ext_secret_dir.mkdir()
-    (ext_secret_dir / ".env").touch()
-    linked_ext = cwd / "linked_ext"
-    linked_ext.symlink_to(ext_secret_dir)
+    # Symlink to in-root dir containing .env MUST be refused
+    secret_in_root = allowed_root / "secret_sibling"
+    secret_in_root.mkdir()
+    (secret_in_root / ".env").touch()
+    linked_secret_sib = cwd / "linked_secret_sib"
+    linked_secret_sib.symlink_to(secret_in_root)
     _expect_failed(cwd, ".env")
-    linked_ext.unlink()
+    linked_secret_sib.unlink()
+
+    # Directory symlinks outside allowed root (clean external dir, home, /) MUST be refused without scanning
+    clean_ext = tmp_path / "clean_ext_dir"
+    clean_ext.mkdir()
+    (clean_ext / "readme.txt").write_text("ok", encoding="utf-8")
+    linked_ext_clean = cwd / "linked_ext_clean"
+    linked_ext_clean.symlink_to(clean_ext)
+    _expect_failed(cwd, "outside allowed root")
+    linked_ext_clean.unlink()
+
+    linked_home = cwd / "linked_home"
+    linked_home.symlink_to(home)
+    _expect_failed(cwd, "overlap")
+    linked_home.unlink()
+
+    # Even if allow.txt allows tmp_path, a symlink to daemon home is refused for overlapping home
+    (home / "allow.txt").write_text(f"{tmp_path}\n", encoding="utf-8")
+    linked_home.symlink_to(home)
+    _expect_failed(cwd, "overlap")
+    linked_home.unlink()
+    (home / "allow.txt").write_text(f"{allowed_root}\n", encoding="utf-8")
+
+    linked_root = cwd / "linked_root"
+    linked_root.symlink_to(Path("/"))
+    real_scandir = os.scandir
+    scanned_paths: list[str] = []
+
+    def _spy_scandir(p: Any = ".") -> Any:
+        scanned_paths.append(os.fspath(p))
+        return real_scandir(p)
+
+    with monkeypatch.context() as mp:
+        mp.setattr(os, "scandir", _spy_scandir)
+        _expect_failed(cwd, "overlap")
+    assert "/" not in scanned_paths
+    linked_root.unlink()
+
+    # Bounded walk: depth limit and dir/entry count limits
+    deep_root = cwd / "deep_tree"
+    deep_cur = deep_root
+    depth_limit = getattr(a2a_server, "MAX_ENV_SCAN_DEPTH", 32)
+    for idx in range(depth_limit + 1):
+        deep_cur = deep_cur / f"d{idx}"
+    deep_cur.mkdir(parents=True)
+    _expect_failed(cwd, "scan limit")
+    shutil.rmtree(deep_root)
+
+    wide_root = cwd / "wide_tree"
+    wide_root.mkdir()
+    for idx in range(8):
+        (wide_root / f"sub_{idx}").mkdir()
+        (wide_root / f"file_{idx}.txt").write_text("x", encoding="utf-8")
+    with monkeypatch.context() as mp:
+        assert hasattr(a2a_server, "MAX_ENV_SCAN_DIRS")
+        mp.setattr(a2a_server, "MAX_ENV_SCAN_DIRS", 5)
+        res_dirs, err_dirs = a2a_server.check_cwd_and_env(str(cwd), home)
+    assert res_dirs is None and err_dirs is not None and "scan limit" in err_dirs.lower()
+    with monkeypatch.context() as mp:
+        assert hasattr(a2a_server, "MAX_ENV_SCAN_ENTRIES")
+        mp.setattr(a2a_server, "MAX_ENV_SCAN_ENTRIES", 5)
+        res_ent, err_ent = a2a_server.check_cwd_and_env(str(cwd), home)
+    assert res_ent is None and err_ent is not None and "scan limit" in err_ent.lower()
+    shutil.rmtree(wide_root)
 
     # Forbidden env files anywhere below cwd
     for rel in (".env", ".env.local", "prod.env", "nested/sub/.env", "nested/sub/app.env"):
@@ -1291,6 +1455,11 @@ def test_cwd_allowlist_home_overlap_and_env_scanning(
     _expect_failed(cwd, "no allowed roots")
 
     (home / "allow.txt").write_bytes(f"{allowed_root}\x00bad\n".encode("utf-8"))
+    _expect_failed(cwd, "no allowed roots")
+
+    # ~name with NUL byte in allow.txt returns no roots
+    (home / "allow.txt").write_bytes(f"{allowed_root}\n~foo\x00bar\n".encode("utf-8"))
+    assert a2a_server.load_allowed_roots(home) == []
     _expect_failed(cwd, "no allowed roots")
 
     # Empty / blank allow.txt and missing allow.txt
@@ -1500,19 +1669,20 @@ def test_executor_audit_ordering_short_circuit_cancel_exceptions_and_lifespan(
             seen_before_complete.append([a for a in _read_audit(check_home) if a["task_id"] == self_updater.task_id])
             await orig_complete(self_updater, *args, **kwargs)
 
-        monkeypatch.setattr(a2a_server.TaskUpdater, "complete", _spy_complete)
-        status, resp = _rpc_post(
-            port_order,
-            rt_order.token,
-            "SendMessage",
-            _send_message_params("Verify ordering", cwd=cwd),
-        )
+        with monkeypatch.context() as mp:
+            mp.setattr(a2a_server.TaskUpdater, "complete", _spy_complete)
+            status, resp = _rpc_post(
+                port_order,
+                rt_order.token,
+                "SendMessage",
+                _send_message_params("Verify ordering", cwd=cwd),
+            )
         assert status == 200
         assert resp["result"]["task"]["status"]["state"] == "TASK_STATE_COMPLETED"
         assert len(seen_before_complete) == 1
         assert len(seen_before_complete[0]) == 1
         assert seen_before_complete[0][0]["final_state"] == "completed"
-        monkeypatch.undo()
+        assert "ANTHROPIC_API_KEY" not in os.environ
 
         # If updater.failed() raises on a refusal, audit record is STILL written
         orig_failed = a2a_server.TaskUpdater.failed
@@ -1725,7 +1895,7 @@ def test_executor_audit_ordering_short_circuit_cancel_exceptions_and_lifespan(
         st_cq, resp_cq = _rpc_post(port_c, rt_c.token, "CancelTask", {"id": q_task_id})
         assert st_cq == 200
         assert resp_cq["result"]["status"]["state"] == "TASK_STATE_CANCELED"
-        q_audits = [a for a in _read_audit(c_home) if a["task_id"] == q_task_id]
+        q_audits = _wait_for_audit(c_home, q_task_id)
         assert len(q_audits) == 1
         assert q_audits[0]["final_state"] == "canceled"
 
@@ -1733,7 +1903,7 @@ def test_executor_audit_ordering_short_circuit_cancel_exceptions_and_lifespan(
         st_cr, resp_cr = _rpc_post(port_c, rt_c.token, "CancelTask", {"id": h0_id})
         assert st_cr == 200
         assert resp_cr["result"]["status"]["state"] == "TASK_STATE_CANCELED"
-        h0_audits = [a for a in _read_audit(c_home) if a["task_id"] == h0_id]
+        h0_audits = _wait_for_audit(c_home, h0_id)
         assert len(h0_audits) == 1
         assert h0_audits[0]["final_state"] == "canceled"
 

@@ -60,6 +60,9 @@ DEFAULT_PORT = 7401
 MAX_BODY_BYTES = 65536
 MAX_BRIEF_CHARS = 8000
 MAX_SUMMARY_CHARS = 1600
+MAX_ENV_SCAN_DEPTH = 32
+MAX_ENV_SCAN_DIRS = 4096
+MAX_ENV_SCAN_ENTRIES = 50000
 DEFAULT_QUEUE_TIMEOUT = 600.0
 
 CONCURRENCY_CAPS: dict[str, int] = {
@@ -77,8 +80,25 @@ RPC_FIXED_ERRORS: dict[int, str] = {
     -32601: "Method not found",
     -32602: "Invalid request parameters",
     -32603: "Internal server error",
+    -32001: "Task not found",
+    -32002: "Task cannot be canceled",
+    -32003: "Push notifications are not supported",
+    -32004: "Operation is not supported",
+    -32005: "Incompatible content types",
+    -32006: "Invalid agent response",
+    -32007: "Extended agent card is not configured",
+    -32008: "Extension support required",
     -32009: "Unsupported A2A protocol version",
 }
+GUARD_FIXED_ERRORS = frozenset({
+    "push notifications are not supported",
+    "follow-up messages on an existing task are not supported",
+    "message must contain at least one text part",
+})
+_MUTED_SDK_LOGGERS = frozenset({
+    "a2a.server.routes.jsonrpc_dispatcher",
+    "a2a.utils.version_validator",
+})
 
 OPUS_TITLE_RE = re.compile(r"^(?:Review|Verify|Design|Diagnose)(?:\b|$)")
 MODEL_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}")
@@ -89,7 +109,7 @@ logger = logging.getLogger("a2a_daemon")
 
 class _SdkLogFilter(logging.Filter):
     def filter(self, record: logging.LogRecord) -> bool:
-        if record.name == "a2a.server.routes.jsonrpc_dispatcher":
+        if record.name in _MUTED_SDK_LOGGERS:
             return False
         if record.name == "a2a" or record.name.startswith("a2a."):
             return record.levelno >= logging.INFO
@@ -97,9 +117,10 @@ class _SdkLogFilter(logging.Filter):
 
 
 def configure_logging() -> None:
-    """Keep a2a SDK loggers at INFO+ and block dispatcher logs that echo raw payloads."""
+    """Keep a2a SDK loggers at INFO+ and block dispatcher/version loggers that echo raw inputs."""
     sdk_filter = _SdkLogFilter()
-    logging.getLogger("a2a.server.routes.jsonrpc_dispatcher")
+    for muted_name in _MUTED_SDK_LOGGERS:
+        logging.getLogger(muted_name)
     for name, obj in [("a2a", logging.getLogger("a2a")), *list(logging.Logger.manager.loggerDict.items())]:
         if isinstance(obj, logging.Logger) and (name == "a2a" or name.startswith("a2a.")):
             if (name == "a2a" and obj.level == logging.NOTSET) or (
@@ -361,10 +382,10 @@ def load_allowed_roots(home: Path) -> list[Path]:
         stripped = line.strip()
         if not stripped or stripped.startswith("#"):
             continue
-        expanded = os.path.expanduser(stripped)
-        if not os.path.isabs(expanded):
-            continue
         try:
+            expanded = os.path.expanduser(stripped)
+            if not os.path.isabs(expanded):
+                continue
             roots.append(Path(os.path.realpath(expanded)))
         except ValueError:
             return []
@@ -398,7 +419,8 @@ def check_cwd_and_env(cwd: str, home: Path) -> tuple[str | None, str | None]:
     home_chain = _ancestor_ids(Path(os.path.realpath(home)))
     cwd_ids = {ident for _, ident in cwd_chain}
     home_ids = {ident for _, ident in home_chain}
-    if home_chain[0][1] in cwd_ids or cwd_chain[0][1] in home_ids:
+    home_id = home_chain[0][1]
+    if home_id in cwd_ids or cwd_chain[0][1] in home_ids:
         return None, "cwd cannot overlap daemon home directory"
 
     root_ids: set[tuple[int, int]] = set()
@@ -412,6 +434,7 @@ def check_cwd_and_env(cwd: str, home: Path) -> tuple[str | None, str | None]:
     matched_idx = next((i for i, (_, ident) in enumerate(cwd_chain) if ident in root_ids), None)
     if matched_idx is None:
         return None, "cwd is outside allowed roots"
+    matched_root_id = cwd_chain[matched_idx][1]
 
     for anc, _ in cwd_chain[1 : matched_idx + 1]:
         try:
@@ -422,9 +445,12 @@ def check_cwd_and_env(cwd: str, home: Path) -> tuple[str | None, str | None]:
             return None, "cwd contains an unreadable directory"
 
     visited: set[tuple[int, int]] = set()
-    stack: list[Path] = [resolved_cwd]
+    stack: list[tuple[Path, int]] = [(resolved_cwd, 0)]
+    entries_seen = 0
     while stack:
-        cur = stack.pop()
+        cur, depth = stack.pop()
+        if depth > MAX_ENV_SCAN_DEPTH:
+            return None, "cwd exceeds scan limit"
         try:
             st = os.stat(cur)
         except FileNotFoundError:
@@ -436,20 +462,40 @@ def check_cwd_and_env(cwd: str, home: Path) -> tuple[str | None, str | None]:
         ident = (st.st_dev, st.st_ino)
         if ident in visited:
             continue
+        if len(visited) >= MAX_ENV_SCAN_DIRS:
+            return None, "cwd exceeds scan limit"
         visited.add(ident)
         try:
             with os.scandir(cur) as it:
                 for entry in it:
+                    entries_seen += 1
+                    if entries_seen > MAX_ENV_SCAN_ENTRIES:
+                        return None, "cwd exceeds scan limit"
                     if is_forbidden_env_name(entry.name):
                         return None, "cwd contains a forbidden .env file"
                     if entry.name in ENV_SKIP_DIRS:
                         continue
                     try:
+                        is_link = entry.is_symlink()
                         is_sub_dir = entry.is_dir(follow_symlinks=True)
                     except OSError:
                         return None, "cwd contains an unreadable directory"
-                    if is_sub_dir:
-                        stack.append(Path(entry.path))
+                    if not is_sub_dir:
+                        continue
+                    if is_link:
+                        try:
+                            target = Path(os.path.realpath(entry.path))
+                            target_chain = _ancestor_ids(target)
+                        except (OSError, ValueError):
+                            return None, "cwd contains an unreadable directory"
+                        target_ids = {tid for _, tid in target_chain}
+                        if home_id in target_ids or target_chain[0][1] in home_ids:
+                            return None, "cwd contains a directory symlink overlapping daemon home"
+                        if matched_root_id not in target_ids:
+                            return None, "cwd contains a directory symlink outside allowed root"
+                        stack.append((target, depth + 1))
+                    else:
+                        stack.append((Path(entry.path), depth + 1))
         except OSError:
             return None, "cwd contains an unreadable directory"
 
@@ -963,54 +1009,64 @@ def create_daemon(
 
         async def _rpc_endpoint(request: Request) -> Response:
             task_id: str | None = None
+
+            def _refuse_rpc(code: Any, reason: str, *, req_id: Any = None, status_code: int = 200) -> JSONResponse:
+                audit.write(
+                    caller=_extract_caller(request.headers),
+                    task_id=task_id,
+                    final_state="refused",
+                    refusal_reason=reason,
+                )
+                logger.info("rpc_refused code=%s reason=%s", code, reason)
+                return JSONResponse(
+                    {"jsonrpc": "2.0", "id": req_id, "error": {"code": code, "message": reason}},
+                    status_code=status_code,
+                )
+
             raw_req_body = await request.body()
             try:
                 req_json = json.loads(raw_req_body)
-                if isinstance(req_json, dict) and isinstance(req_json.get("params"), dict):
-                    p = req_json["params"]
-                    raw_tid = p.get("taskId") or p.get("id") or (
-                        p.get("message", {}).get("taskId") if isinstance(p.get("message"), dict) else None
-                    )
-                    if isinstance(raw_tid, str) and SAFE_TASK_ID_RE.fullmatch(raw_tid) and raw_tid not in {".", ".."}:
-                        task_id = raw_tid
-            except (ValueError, UnicodeDecodeError):
-                pass
+            except Exception:
+                return _refuse_rpc(-32700, RPC_FIXED_ERRORS[-32700])
 
-            response = await raw_rpc(request)
+            if isinstance(req_json, dict) and isinstance(req_json.get("params"), dict):
+                p = req_json["params"]
+                msg = p.get("message")
+                raw_tid = (
+                    p.get("taskId")
+                    or p.get("task_id")
+                    or p.get("id")
+                    or ((msg.get("taskId") or msg.get("task_id")) if isinstance(msg, dict) else None)
+                )
+                if isinstance(raw_tid, str) and SAFE_TASK_ID_RE.fullmatch(raw_tid) and raw_tid not in {".", ".."}:
+                    task_id = raw_tid
+
+            try:
+                response = await raw_rpc(request)
+            except Exception:
+                return _refuse_rpc(-32603, RPC_FIXED_ERRORS[-32603])
+
             raw_resp_body = getattr(response, "body", None)
             if isinstance(raw_resp_body, (bytes, bytearray)):
                 try:
                     payload = json.loads(raw_resp_body)
-                except (ValueError, UnicodeDecodeError):
+                except Exception:
                     payload = None
                 if isinstance(payload, dict) and isinstance(payload.get("error"), dict):
                     err = payload["error"]
                     code = err.get("code")
-                    data = err.get("data")
-                    sanitized = False
-                    def _has_parse_error(val: Any) -> bool:
-                        if isinstance(val, dict):
-                            return "parseError" in val or _has_parse_error(val.get("metadata"))
-                        if isinstance(val, list):
-                            return any(_has_parse_error(item) for item in val)
-                        return False
-
-                    if code in (-32700, -32603, -32009) or _has_parse_error(data):
-                        payload["error"] = {
-                            "code": code,
-                            "message": RPC_FIXED_ERRORS.get(code, "Invalid request"),
-                        }
-                        sanitized = True
-                    reason = str(payload["error"].get("message") or "rpc error")
-                    audit.write(
-                        caller=_extract_caller(request.headers),
-                        task_id=task_id,
-                        final_state="refused",
-                        refusal_reason=reason,
+                    raw_msg = err.get("message")
+                    reason = (
+                        raw_msg
+                        if isinstance(raw_msg, str) and raw_msg in GUARD_FIXED_ERRORS
+                        else (RPC_FIXED_ERRORS.get(code, "Invalid request") if isinstance(code, int) else "Invalid request")
                     )
-                    logger.info("rpc_refused code=%s reason=%s", code, reason)
-                    if sanitized:
-                        return JSONResponse(payload, status_code=response.status_code)
+                    return _refuse_rpc(
+                        code,
+                        reason,
+                        req_id=payload.get("id"),
+                        status_code=response.status_code,
+                    )
             return response
 
         @asynccontextmanager
