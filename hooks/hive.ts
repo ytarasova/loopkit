@@ -295,9 +295,24 @@ function relation(self: Identity, from: Entry, entries: Map<string, Entry>, file
   return from.parent === self.name && from.level > self.level ? 'child' : 'other'
 }
 
+// The host's one wrapper round a peer message: the open line at the very start, one "\n" and the close tag at the very
+// end. The host escapes a close tag inside the sender's text, so an unescaped one in the middle means an odd shape:
+// then nothing is stripped. Only the outermost wrapper, once. `pid` and `name` are the wrapper's own words, never
+// trusted and never used to decide anything; they are returned for tests and a later log.
+const WRAP_OPEN = /^<cross-session-message from="uds:\/tmp\/cc-socks\/([0-9]{1,10})\.sock" from-name="([^"\n]{0,128})" from-mode="[^"\n]{0,32}">\n/
+const WRAP_CLOSE = '</cross-session-message>'
+export function unwrap(text: string): { inner: string; pid: string; name: string } | undefined {
+  const open = WRAP_OPEN.exec(text)
+  if (open === null || !text.endsWith(`\n${WRAP_CLOSE}`) || text.length < open[0].length + WRAP_CLOSE.length + 1) return undefined
+  const inner = text.slice(open[0].length, text.length - WRAP_CLOSE.length - 1)
+  return inner.includes(WRAP_CLOSE) ? undefined : { inner, pid: open[1] ?? '', name: open[2] ?? '' }
+}
+
 // A peer's message as the model reads it. A header counts only as the message's very first line, and is taken out
 // only when the hive accepted it.
-async function receipt($: EngineInterface, self: Identity, text: string, plugin: string | undefined): Promise<string> {
+async function receipt($: EngineInterface, self: Identity, whole: string, plugin: string | undefined): Promise<string> {
+  // the host wraps a peer message before this hook sees it: the header is the first line of what is inside
+  const text = unwrap(whole)?.inner ?? whole
   const cut = text.indexOf('\n')
   const header = HEADER.exec(cut < 0 ? text : text.slice(0, cut))
   const body = header === null ? text : cut < 0 ? '' : text.slice(cut + 1)
@@ -318,7 +333,7 @@ async function receipt($: EngineInterface, self: Identity, text: string, plugin:
   }
   // Nothing the message says of itself goes into the hive's line: no name, no path, no id. And nothing is taken
   // out of it: a first line the hive did not accept as its header stays where it was, inside the block.
-  return block(UNKNOWN, text)
+  return block(UNKNOWN, whole)
 }
 
 export const register: Register = on => {
