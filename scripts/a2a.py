@@ -5,13 +5,16 @@ from __future__ import annotations
 
 import argparse
 from datetime import datetime, timezone
+import hashlib
 import http.client
 import json
 import math
 import os
 from pathlib import Path
+import re
 import shutil
 import signal
+import socket
 import stat
 import subprocess
 import sys
@@ -778,6 +781,132 @@ def _cmd_smoke(args: argparse.Namespace) -> int:
     return 0 if all_ok else 1
 
 
+PEER_SOCKET_NAME = "peer.sock"
+PEER_TIMEOUT = 5.0
+MAX_PEER_REPLY = 65536
+MARK_EXIT = {"above": 0, "not_above": 3, "unknown": 4}
+
+
+def _cell(value: Any) -> str:
+    """One printable table cell from a daemon field (None -> '-', control characters dropped, 80 chars max)."""
+    if value is None or value == "":
+        return "-"
+    return "".join(ch for ch in str(value) if ch.isprintable())[:80] or "-"
+
+
+def _peer_call(home: Path, request: dict[str, Any]) -> dict[str, Any]:
+    """Send one JSON-line request on <home>/peer.sock and return the parsed reply; any failure is a ClientError."""
+    path = home / PEER_SOCKET_NAME
+    try:
+        st = os.lstat(path)
+    except FileNotFoundError as exc:
+        raise ClientError(f"daemon not running: start it with {REPO_ROOT / 'scripts' / 'a2a.py'} serve") from exc
+    except OSError as exc:
+        raise ClientError(f"cannot stat peer socket: {exc.strerror or exc}") from exc
+    if not stat.S_ISSOCK(st.st_mode):
+        raise ClientError("peer socket path is not a socket")
+    if st.st_uid != os.getuid():
+        raise ClientError("peer socket has unexpected owner")
+    if st.st_mode & 0o077:
+        raise ClientError("peer socket is group or world accessible")
+    deadline = time.monotonic() + PEER_TIMEOUT
+    buf = b""
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+            sock.settimeout(PEER_TIMEOUT)
+            sock.connect(str(path))
+            sock.sendall(json.dumps(request, separators=(",", ":")).encode("utf-8") + b"\n")
+            while b"\n" not in buf and len(buf) <= MAX_PEER_REPLY:
+                sock.settimeout(max(deadline - time.monotonic(), 0.001))
+                chunk = sock.recv(4096)
+                if not chunk:
+                    break
+                buf += chunk
+    except OSError as exc:  # includes socket.timeout
+        raise ClientError(f"peer socket error: {exc.strerror or exc}") from exc
+    line = buf.split(b"\n", 1)[0]
+    if len(line) > MAX_PEER_REPLY:
+        raise ClientError(f"peer reply exceeds {MAX_PEER_REPLY} bytes")
+    try:
+        reply = json.loads(line.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError) as exc:
+        raise ClientError("peer reply is not valid JSON") from exc
+    if not isinstance(reply, dict):
+        raise ClientError("peer reply has an unexpected shape")
+    if reply.get("ok") is not True:
+        raise ClientError(f"daemon refused: {_cell(reply.get('reason'))}")
+    return reply
+
+
+def _card_line(card: Any) -> str:
+    if not isinstance(card, dict):
+        raise ClientError("peer reply has an unexpected shape")
+    return f"name={_cell(card.get('name'))} level={_cell(card.get('level'))} parent={_cell(card.get('parent'))} pid={_cell(card.get('pid'))} pane={_cell(card.get('pane_id'))}"
+
+
+def _text_digest(args: argparse.Namespace) -> str:
+    """SHA-256 hex of the exact bytes of --text-file, or the validated --sha256 value."""
+    if args.sha256 is not None:
+        if not re.fullmatch(r"[0-9a-fA-F]{64}", args.sha256):
+            raise ClientError("--sha256 must be 64 hex characters")
+        return args.sha256.lower()
+    try:
+        with open(args.text_file, "rb") as fh:
+            return hashlib.sha256(fh.read()).hexdigest()
+    except OSError as exc:
+        raise ClientError(f"cannot read text file: {exc.strerror or exc}") from exc
+
+
+def _cmd_sessions(args: argparse.Namespace) -> int:
+    reply = _peer_call(resolve_home(args.home), {"action": "list"})
+    cards = reply.get("sessions")
+    if not isinstance(cards, list) or not all(isinstance(c, dict) for c in cards):
+        raise ClientError("peer reply has an unexpected shape")
+    rows = [("NAME", "LEVEL", "PARENT", "PID", "PANE")]
+    rows += [tuple(_cell(c.get(k)) for k in ("name", "level", "parent", "pid", "pane_id")) for c in cards]
+    widths = [max(len(r[i]) for r in rows) for i in range(5)]
+    for r in rows:
+        print("  ".join(v.ljust(w) for v, w in zip(r, widths)).rstrip())
+    return 0
+
+
+def _cmd_register(args: argparse.Namespace) -> int:
+    reply = _peer_call(resolve_home(args.home), {"action": "register"})
+    print(f"registered {_card_line(reply.get('card'))}")
+    return 0
+
+
+def _cmd_stamp(args: argparse.Namespace) -> int:
+    digest = _text_digest(args)
+    reply = _peer_call(resolve_home(args.home), {"action": "stamp", "to": args.to, "sha256": digest})
+    print(f"stamped to={_cell(reply.get('to'))} sha256={digest}")
+    return 0
+
+
+def _cmd_verify(args: argparse.Namespace) -> int:
+    digest = _text_digest(args)
+    reply = _peer_call(resolve_home(args.home), {"action": "verify", "sha256": digest, "sender_pid": args.sender_pid})
+    mark = reply.get("mark")
+    sender = reply.get("sender")
+    if mark not in MARK_EXIT or (mark != "unknown" and not isinstance(sender, dict)):
+        mark, sender = "unknown", None  # fail closed: an odd answer is never trusted
+    if isinstance(sender, dict):
+        print(f"mark {mark} sender={_cell(sender.get('name'))} level={_cell(sender.get('level'))}")
+    else:
+        print(f"mark {mark}")
+    return MARK_EXIT[str(mark)]
+
+
+def _pid_int(raw: str) -> int:
+    try:
+        val = int(raw)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(f"invalid pid: {raw!r}") from exc
+    if val <= 0:
+        raise argparse.ArgumentTypeError(f"pid must be > 0, got {val}")
+    return val
+
+
 def _positive_float(raw: str) -> float:
     try:
         val = float(raw)
@@ -858,6 +987,20 @@ def build_parser() -> argparse.ArgumentParser:
     p_smoke.add_argument("--timeout", type=_positive_float, default=DEFAULT_TIMEOUT, help="Timeout per check in seconds.")
     p_smoke.add_argument("--poll-interval", type=_positive_float, default=DEFAULT_POLL_INTERVAL, help="Poll interval in seconds.")
     p_smoke.set_defaults(func=_cmd_smoke)
+
+    sub.add_parser("sessions", parents=[common], help="List live registered sessions.").set_defaults(func=_cmd_sessions)
+    sub.add_parser("register", parents=[common], help="Register the calling session with the daemon.").set_defaults(func=_cmd_register)
+
+    p_stamp = sub.add_parser("stamp", parents=[common], help="Stamp a native message right before sending it.")
+    p_stamp.add_argument("--to", required=True, help="Recipient session name.")
+    p_verify = sub.add_parser("verify", parents=[common], help="Verify a received message; exit 0 above, 3 not_above, 4 unknown.")
+    p_verify.add_argument("--sender-pid", type=_pid_int, required=True, help="Sender pid from the host wrapper.")
+    for p in (p_stamp, p_verify):
+        grp = p.add_mutually_exclusive_group(required=True)
+        grp.add_argument("--text-file", default=None, help="File holding the exact message text.")
+        grp.add_argument("--sha256", default=None, help="SHA-256 hex of the exact message text (UTF-8 bytes).")
+    p_stamp.set_defaults(func=_cmd_stamp)
+    p_verify.set_defaults(func=_cmd_verify)
 
     return parser
 
