@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import hashlib
 import hmac
 import inspect
@@ -94,6 +95,30 @@ GUARD_FIXED_ERRORS = frozenset({
     "push notifications are not supported",
     "follow-up messages on an existing task are not supported",
     "message must contain at least one text part",
+    "task is no longer accepting steering",
+    "context does not match task context",
+    "only text parts are allowed",
+    "brief must not be empty",
+    "brief exceeds 8000 character limit",
+    "invalid brief",
+    "unknown metadata key",
+    "steer backend does not match running task",
+    "steer cwd does not match running task",
+    "invalid model",
+    "steer model does not match running task",
+    "caller_has_api_key must be a boolean",
+    "opus model requires brief first line starting with Review, Verify, Design or Diagnose",
+    "claude backend refused while ANTHROPIC_API_KEY is set",
+    "claude backend refused when caller has API key",
+    "cwd must be an existing directory",
+    "no allowed roots configured",
+    "cwd cannot overlap daemon home directory",
+    "cwd is outside allowed roots",
+    "cwd contains an unreadable directory",
+    "cwd exceeds scan limit",
+    "cwd contains a forbidden .env file",
+    "cwd contains a directory symlink overlapping daemon home",
+    "cwd contains a directory symlink outside allowed root",
 })
 _MUTED_SDK_LOGGERS = frozenset({
     "a2a.server.routes.jsonrpc_dispatcher",
@@ -105,6 +130,7 @@ MODEL_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}")
 SAFE_TASK_ID_RE = re.compile(r"[A-Za-z0-9._-]{1,128}")
 
 logger = logging.getLogger("a2a_daemon")
+_rpc_already_audited: contextvars.ContextVar[bool] = contextvars.ContextVar("_rpc_already_audited", default=False)
 
 
 class _SdkLogFilter(logging.Filter):
@@ -316,8 +342,9 @@ class AuditLog:
         tokens: dict[str, int] | None = None,
         output_path: str | None = None,
         refusal_reason: str | None = None,
+        permission: dict[str, Any] | None = None,
     ) -> None:
-        record = {
+        record: dict[str, Any] = {
             "time": datetime.now(timezone.utc).isoformat(),
             "caller": caller,
             "task_id": task_id,
@@ -332,6 +359,8 @@ class AuditLog:
             "output_path": output_path,
             "refusal_reason": refusal_reason,
         }
+        if permission is not None:
+            record["permission"] = permission
         line = (json.dumps(record, separators=(",", ":")) + "\n").encode("utf-8")
         with self._lock:
             _write_all(self._fd, line)
@@ -612,12 +641,19 @@ class NoHistoryTaskStore(InMemoryTaskStore):
 
 
 class GuardedRequestHandler(DefaultRequestHandler):
-    """RequestHandler that blocks push configs, follow-ups, and empty parts on SendMessage."""
+    """RequestHandler that blocks push configs, empty parts, and non-steerable follow-ups."""
 
     async def on_message_send(self, params: SendMessageRequest, context: ServerCallContext) -> Message | Task:
         if params.HasField("configuration") and params.configuration.HasField("task_push_notification_config"):
             raise PushNotificationNotSupportedError(message="push notifications are not supported")
         if params.message.task_id:
+            if (
+                isinstance(self.agent_executor, DaemonAgentExecutor)
+                and self.agent_executor.can_steer(params.message.task_id)
+            ):
+                if len(params.message.parts) == 0:
+                    raise InvalidParamsError(message="message must contain at least one text part")
+                return await self.agent_executor.steer(params, context, self.task_store)
             raise UnsupportedOperationError(message="follow-up messages on an existing task are not supported")
         if len(params.message.parts) == 0:
             raise InvalidParamsError(message="message must contain at least one text part")
@@ -643,6 +679,11 @@ class DaemonAgentExecutor(AgentExecutor):
         self._semaphores: dict[str, asyncio.Semaphore] = {
             name: asyncio.Semaphore(cap) for name, cap in CONCURRENCY_CAPS.items()
         }
+        self._active_backends: dict[str, Any] = {}
+        self._task_specs: dict[str, TaskSpec] = {}
+        self._task_cwds: dict[str, str] = {}
+        self._canceled_tasks: set[str] = set()
+        self._task_done: dict[str, asyncio.Event] = {}
 
     async def _check_runtime(self, spec: TaskSpec) -> tuple[str | None, str | None]:
         api_err = check_api_key(spec.backend, spec.caller_has_api_key)
@@ -670,6 +711,8 @@ class DaemonAgentExecutor(AgentExecutor):
         sem: asyncio.Semaphore | None = None
         acquired = False
         updater: TaskUpdater | None = None
+        done_evt = asyncio.Event()
+        self._task_done[task_id] = done_evt
 
         def _write_audit(final_state: str, **extra: Any) -> None:
             nonlocal audited
@@ -744,17 +787,43 @@ class DaemonAgentExecutor(AgentExecutor):
                     await _fail(runtime_err or "cwd validation failed")
                     return
 
+            if task_id in self._canceled_tasks:
+                _write_audit("canceled")
+                return
+
             await updater.start_work()
             logger.info("task=%s state=working backend=%s", task_id, spec.backend)
 
             backend_fn = (self._backends or {}).get(spec.backend, stub_backend)
-            maybe = backend_fn(
-                backend=spec.backend,
-                cwd=resolved_cwd,
-                model=spec.model,
-                brief=brief,
-            )
+            self._task_specs[task_id] = spec
+            self._task_cwds[task_id] = resolved_cwd
+            if hasattr(backend_fn, "run_task"):
+                self._active_backends[task_id] = backend_fn
+                if task_id in self._canceled_tasks:
+                    _write_audit("canceled")
+                    return
+                maybe = backend_fn.run_task(
+                    task_id=task_id,
+                    backend=spec.backend,
+                    cwd=resolved_cwd,
+                    model=spec.model,
+                    brief=brief,
+                    caller=audit_ctx["caller"],
+                    brief_sha256=brief_sha256,
+                    brief_length=brief_length,
+                )
+            else:
+                maybe = backend_fn(
+                    backend=spec.backend,
+                    cwd=resolved_cwd,
+                    model=spec.model,
+                    brief=brief,
+                )
             result = await maybe if inspect.isawaitable(maybe) else maybe
+            if task_id in self._canceled_tasks:
+                if not audited:
+                    _write_audit("canceled")
+                return
 
             out_path = await asyncio.to_thread(_write_output_file, self._out_dir, task_id, result.output)
             tokens = {
@@ -774,8 +843,14 @@ class DaemonAgentExecutor(AgentExecutor):
         except asyncio.CancelledError:
             if not audited:
                 _write_audit("canceled")
+            if task_id in self._canceled_tasks:
+                return
             raise
         except Exception:
+            if task_id in self._canceled_tasks:
+                if not audited:
+                    _write_audit("canceled")
+                return
             if not audited:
                 _write_audit("failed", refusal_reason="backend execution failed")
             if updater is not None:
@@ -786,15 +861,171 @@ class DaemonAgentExecutor(AgentExecutor):
             logger.info("task=%s state=failed reason=backend execution failed", task_id)
             return
         finally:
+            self._active_backends.pop(task_id, None)
+            self._task_specs.pop(task_id, None)
+            self._task_cwds.pop(task_id, None)
+            self._canceled_tasks.discard(task_id)
             if acquired and sem is not None:
                 sem.release()
+            done_evt_to_set = self._task_done.pop(task_id, None)
+            if done_evt_to_set is not None:
+                done_evt_to_set.set()
+
+    def can_steer(self, task_id: str) -> bool:
+        backend = self._active_backends.get(task_id)
+        return backend is not None and hasattr(backend, "can_steer") and bool(backend.can_steer(task_id))
+
+    async def steer(self, params: SendMessageRequest, context: ServerCallContext, task_store: Any) -> Task:
+        task_id = params.message.task_id
+        caller = _extract_caller(context.state.get("headers"))
+        active = self._active_backends.get(task_id)
+        running_spec = self._task_specs.get(task_id)
+        running_cwd = self._task_cwds.get(task_id)
+
+        def _refuse_steer(
+            reason: str,
+            *,
+            brief_sha256: str | None = None,
+            brief_length: int | None = None,
+        ) -> None:
+            self._audit.write(
+                caller=caller,
+                task_id=task_id,
+                backend=running_spec.backend if running_spec else None,
+                model=running_spec.model if running_spec else None,
+                cwd=running_cwd,
+                brief_sha256=brief_sha256,
+                brief_length=brief_length,
+                final_state="refused",
+                refusal_reason=reason,
+            )
+            _rpc_already_audited.set(True)
+            raise InvalidParamsError(message=reason)
+
+        if active is None or running_spec is None or running_cwd is None or not self.can_steer(task_id):
+            raise UnsupportedOperationError(message="follow-up messages on an existing task are not supported")
+
+        task = await task_store.get(task_id, context)
+        if task is None:
+            raise UnsupportedOperationError(message="follow-up messages on an existing task are not supported")
+        if params.message.context_id and task.context_id != params.message.context_id:
+            _refuse_steer("context does not match task context")
+
+        brief, brief_sha256, brief_length, brief_err = extract_brief(params.message)
+        if brief_err is not None or brief is None:
+            _refuse_steer(brief_err or "invalid brief", brief_sha256=brief_sha256, brief_length=brief_length)
+        assert brief is not None
+
+        raw_meta = RequestContext(call_context=context, request=params, task_id=task_id).metadata
+        steer_caller_key = running_spec.caller_has_api_key
+        if raw_meta:
+            unknown = set(raw_meta.keys()) - ALLOWED_METADATA_KEYS
+            if unknown:
+                _refuse_steer("unknown metadata key", brief_sha256=brief_sha256, brief_length=brief_length)
+            if "backend" in raw_meta and raw_meta["backend"] != running_spec.backend:
+                _refuse_steer("steer backend does not match running task", brief_sha256=brief_sha256, brief_length=brief_length)
+            if "cwd" in raw_meta and raw_meta["cwd"] is not None:
+                raw_cwd = raw_meta["cwd"]
+                if not isinstance(raw_cwd, str):
+                    _refuse_steer("steer cwd does not match running task", brief_sha256=brief_sha256, brief_length=brief_length)
+                try:
+                    resolved_steer_cwd = os.path.realpath(raw_cwd)
+                except (OSError, ValueError):
+                    _refuse_steer("steer cwd does not match running task", brief_sha256=brief_sha256, brief_length=brief_length)
+                if resolved_steer_cwd != running_cwd:
+                    _refuse_steer("steer cwd does not match running task", brief_sha256=brief_sha256, brief_length=brief_length)
+            if "model" in raw_meta and raw_meta["model"] is not None:
+                mval = raw_meta["model"]
+                if not isinstance(mval, str) or not MODEL_RE.fullmatch(mval):
+                    _refuse_steer("invalid model", brief_sha256=brief_sha256, brief_length=brief_length)
+                if mval != running_spec.model:
+                    _refuse_steer("steer model does not match running task", brief_sha256=brief_sha256, brief_length=brief_length)
+            if "caller_has_api_key" in raw_meta:
+                ck_val = raw_meta["caller_has_api_key"]
+                if type(ck_val) is not bool:
+                    _refuse_steer("caller_has_api_key must be a boolean", brief_sha256=brief_sha256, brief_length=brief_length)
+                steer_caller_key = steer_caller_key or ck_val
+        if opus_err := check_opus_rule(running_spec.model, brief):
+            _refuse_steer(opus_err, brief_sha256=brief_sha256, brief_length=brief_length)
+
+        _, runtime_err = await self._check_runtime(
+            TaskSpec(
+                backend=running_spec.backend,
+                model=running_spec.model,
+                cwd=running_cwd,
+                caller_has_api_key=steer_caller_key,
+            )
+        )
+        if runtime_err is not None:
+            _refuse_steer(runtime_err, brief_sha256=brief_sha256, brief_length=brief_length)
+
+        wait = not (params.HasField("configuration") and params.configuration.return_immediately)
+        done_evt = self._task_done.get(task_id)
+        try:
+            await active.steer(
+                task_id,
+                brief=brief,
+                caller=caller,
+                brief_sha256=brief_sha256,
+                brief_length=brief_length,
+                wait=wait,
+            )
+        except (RuntimeError, asyncio.CancelledError):
+            self._audit.write(
+                caller=caller,
+                task_id=task_id,
+                backend=running_spec.backend,
+                model=running_spec.model,
+                cwd=running_cwd,
+                brief_sha256=brief_sha256,
+                brief_length=brief_length,
+                final_state="refused",
+                refusal_reason="task is no longer accepting steering",
+            )
+            _rpc_already_audited.set(True)
+            raise UnsupportedOperationError(message="task is no longer accepting steering") from None
+        self._audit.write(
+            caller=caller,
+            task_id=task_id,
+            backend=running_spec.backend,
+            model=running_spec.model,
+            cwd=running_cwd,
+            brief_sha256=brief_sha256,
+            brief_length=brief_length,
+            final_state="steered",
+        )
+        if wait:
+            if done_evt is not None:
+                await done_evt.wait()
+            deadline = time.monotonic() + 2.0
+            terminal_states = {
+                TaskState.TASK_STATE_COMPLETED,
+                TaskState.TASK_STATE_FAILED,
+                TaskState.TASK_STATE_CANCELED,
+            }
+            while True:
+                refreshed = await task_store.get(task_id, context)
+                if refreshed is not None and refreshed.status.state in terminal_states:
+                    if refreshed.status.state != TaskState.TASK_STATE_COMPLETED or len(refreshed.artifacts) > 0:
+                        return refreshed
+                if time.monotonic() >= deadline:
+                    return refreshed if refreshed is not None else task
+                await asyncio.sleep(0.01)
+        refreshed = await task_store.get(task_id, context)
+        return refreshed if refreshed is not None else task
 
     async def cancel(self, context: RequestContext, event_queue: EventQueue) -> None:
         task_id = context.task_id
         context_id = context.context_id
+        if task_id:
+            self._canceled_tasks.add(task_id)
         if task_id and context_id:
             updater = TaskUpdater(event_queue, task_id, context_id)
             await updater.cancel()
+        if task_id:
+            active = self._active_backends.get(task_id)
+            if active is not None and hasattr(active, "cancel_task"):
+                await active.cancel_task(task_id)
 
 
 class GuardMiddleware:
@@ -977,6 +1208,12 @@ def _build_agent_card(port: int) -> AgentCard:
     )
 
 
+def _default_backends(home: Path, audit: AuditLog) -> dict[str, Any]:
+    from a2a_daemon.agy_backend import AgyBackend
+
+    return {"agy": AgyBackend(home=home, audit=audit)}
+
+
 def create_daemon(
     *,
     home: str | Path | None = None,
@@ -994,10 +1231,11 @@ def create_daemon(
     try:
         card = _build_agent_card(port)
         task_store = NoHistoryTaskStore()
+        resolved_backends = backends if backends is not None else _default_backends(resolved_home, audit)
         executor = DaemonAgentExecutor(
             home=resolved_home,
             audit=audit,
-            backends=backends,
+            backends=resolved_backends,
             queue_timeout=queue_timeout,
         )
         handler = GuardedRequestHandler(
@@ -1010,13 +1248,21 @@ def create_daemon(
         async def _rpc_endpoint(request: Request) -> Response:
             task_id: str | None = None
 
-            def _refuse_rpc(code: Any, reason: str, *, req_id: Any = None, status_code: int = 200) -> JSONResponse:
-                audit.write(
-                    caller=_extract_caller(request.headers),
-                    task_id=task_id,
-                    final_state="refused",
-                    refusal_reason=reason,
-                )
+            def _refuse_rpc(
+                code: Any,
+                reason: str,
+                *,
+                req_id: Any = None,
+                status_code: int = 200,
+                write_audit: bool = True,
+            ) -> JSONResponse:
+                if write_audit:
+                    audit.write(
+                        caller=_extract_caller(request.headers),
+                        task_id=task_id,
+                        final_state="refused",
+                        refusal_reason=reason,
+                    )
                 logger.info("rpc_refused code=%s reason=%s", code, reason)
                 return JSONResponse(
                     {"jsonrpc": "2.0", "id": req_id, "error": {"code": code, "message": reason}},
@@ -1041,10 +1287,20 @@ def create_daemon(
                 if isinstance(raw_tid, str) and SAFE_TASK_ID_RE.fullmatch(raw_tid) and raw_tid not in {".", ".."}:
                     task_id = raw_tid
 
+            token_reset = _rpc_already_audited.set(False)
+            already_audited = False
             try:
                 response = await raw_rpc(request)
             except Exception:
-                return _refuse_rpc(-32603, RPC_FIXED_ERRORS[-32603])
+                already_audited = _rpc_already_audited.get()
+                return _refuse_rpc(
+                    -32603,
+                    RPC_FIXED_ERRORS[-32603],
+                    write_audit=not already_audited,
+                )
+            finally:
+                already_audited = _rpc_already_audited.get()
+                _rpc_already_audited.reset(token_reset)
 
             raw_resp_body = getattr(response, "body", None)
             if isinstance(raw_resp_body, (bytes, bytearray)):
@@ -1066,6 +1322,7 @@ def create_daemon(
                         reason,
                         req_id=payload.get("id"),
                         status_code=response.status_code,
+                        write_audit=not already_audited,
                     )
             return response
 
