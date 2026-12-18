@@ -219,7 +219,9 @@ def _start_live_daemon(
     runtime = a2a_server.create_daemon(
         home=home,
         port=port,
-        backends=backends,
+        backends=backends
+        if backends is not None
+        else {"agy": a2a_server.stub_backend, "claude": a2a_server.stub_backend},
         queue_timeout=queue_timeout,
     )
     config = a2a_server.build_uvicorn_config(runtime.app, host="127.0.0.1", port=port)
