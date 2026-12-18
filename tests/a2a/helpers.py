@@ -18,9 +18,20 @@ FORBIDDEN_ENV_VALUES: dict[str, str] = {
     "ANTHROPIC_API_KEY": "sk-ant-dummy",
     "ANTHROPIC_AUTH_TOKEN": "tok-dummy",
     "ANTHROPIC_BASE_URL": "https://proxy.example.invalid",
+    "ANTHROPIC_UNIX_SOCKET": "/tmp/claude.sock",
     "ANTHROPIC_CUSTOM_HEADERS": "X-Test: 1",
     "ANTHROPIC_FOUNDRY_API_KEY": "foundry-dummy",
+    "ANTHROPIC_FOUNDRY_AUTH_TOKEN": "foundry-tok",
+    "ANTHROPIC_FOUNDRY_BASE_URL": "https://foundry.example.invalid",
     "ANTHROPIC_AWS_API_KEY": "aws-dummy",
+    "ANTHROPIC_BEDROCK_BASE_URL": "https://bedrock.example.invalid",
+    "ANTHROPIC_VERTEX_BASE_URL": "https://vertex.example.invalid",
+    "ANTHROPIC_MANTLE_BASE_URL": "https://mantle.example.invalid",
+    "ANTHROPIC_MODEL": "claude-fable-5-2",
+    "ANTHROPIC_SMALL_FAST_MODEL": "claude-fable-5-2",
+    "ANTHROPIC_DEFAULT_SONNET_MODEL": "claude-fable-5-2",
+    "ANTHROPIC_DEFAULT_OPUS_MODEL": "claude-fable-5-2",
+    "ANTHROPIC_DEFAULT_HAIKU_MODEL": "claude-fable-5-2",
     "AWS_BEARER_TOKEN_BEDROCK": "bedrock-dummy",
     "CLAUDE_CODE_USE_BEDROCK": "1",
     "CLAUDE_CODE_USE_VERTEX": "1",
@@ -32,14 +43,18 @@ FORBIDDEN_ENV_VALUES: dict[str, str] = {
     "CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR": "3",
     "CLAUDE_CODE_OAUTH_TOKEN": "oauth-dummy",
     "CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR": "4",
+    "CLAUDE_CODE_GATEWAY_TOKEN_FILE_DESCRIPTOR": "5",
+    "CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST": "1",
+    "CLAUDE_CODE_SUBAGENT_MODEL": "claude-fable-5-2",
     "CLAUDE_CODE_SAFE_MODE": "1",
 }
 
 FORBIDDEN_ENV_CASES: tuple[tuple[str, str], ...] = tuple(
     (name, FORBIDDEN_ENV_VALUES.get(name, "1")) for name in claude_backend.FORBIDDEN_ENV_VARS
 ) + (
-    ("ANTHROPIC_EXTRA_UNLISTED", "extra"),
-    ("CLAUDE_CODE_EXTRA_UNLISTED", "extra"),
+    ("CLAUDE_CODE_USE_CUSTOM", "1"),
+    ("ANTHROPIC_CUSTOM_API_KEY", "sk-custom"),
+    ("CLAUDE_CODE_CUSTOM_FILE_DESCRIPTOR", "6"),
     ("CLAUDE_CODE_STREAM_CLOSE_TIMEOUT", "not-an-int"),
 )
 
@@ -47,9 +62,15 @@ FORBIDDEN_ENV_CASES: tuple[tuple[str, str], ...] = tuple(
 def clear_claude_env(monkeypatch: pytest.MonkeyPatch) -> None:
     for var_name in claude_backend.FORBIDDEN_ENV_VARS:
         monkeypatch.delenv(var_name, raising=False)
-    for key in list(os.environ):
-        if key.upper().startswith(claude_backend.FORBIDDEN_ENV_PREFIXES):
+    for key, val in list(os.environ.items()):
+        if claude_backend.check_claude_env({key: val}) is not None:
             monkeypatch.delenv(key, raising=False)
+    timeout_val = os.environ.get("CLAUDE_CODE_STREAM_CLOSE_TIMEOUT")
+    if timeout_val is not None:
+        try:
+            int(timeout_val)
+        except ValueError:
+            monkeypatch.delenv("CLAUDE_CODE_STREAM_CLOSE_TIMEOUT", raising=False)
 
 
 def read_chunked_body(sock: socket.socket, initial: bytes) -> bytes:

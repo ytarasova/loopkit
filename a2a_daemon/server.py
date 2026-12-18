@@ -722,12 +722,21 @@ class DaemonAgentExecutor(AgentExecutor):
             logger.info("task=%s state=working backend=%s", task_id, spec.backend)
 
             backend_fn = self._backends.get(spec.backend, stub_backend)
-            maybe = backend_fn(
-                backend=spec.backend,
-                cwd=resolved_cwd,
-                model=spec.model,
-                brief=brief,
-            )
+            backend_kwargs: dict[str, Any] = {
+                "backend": spec.backend,
+                "cwd": resolved_cwd,
+                "model": spec.model,
+                "brief": brief,
+            }
+            try:
+                sig = inspect.signature(backend_fn)
+                if "daemon_home" in sig.parameters or any(
+                    p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()
+                ):
+                    backend_kwargs["daemon_home"] = self._home
+            except (TypeError, ValueError):
+                pass
+            maybe = backend_fn(**backend_kwargs)
             result = await maybe if inspect.isawaitable(maybe) else maybe
 
             out_path = await asyncio.to_thread(_write_output_file, self._out_dir, task_id, result.output)

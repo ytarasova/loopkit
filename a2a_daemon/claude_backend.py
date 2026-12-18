@@ -37,7 +37,7 @@ DEFAULT_MODEL = "sonnet"
 # project and local settings in untrusted repos can run hooks, apiKeyHelper, or MCP servers.
 SETTING_SOURCES: tuple[SettingSource, ...] = ("user",)
 DEFAULT_PLUGIN_DIR = Path(__file__).resolve().parent.parent
-REQUIRED_PERMISSION_MODE: PermissionMode = "dontAsk"
+REQUIRED_PERMISSION_MODE: PermissionMode = "acceptEdits"
 DEFAULT_MAX_TURNS = 25
 ALLOWED_BUILTIN_TOOLS: tuple[str, ...] = ("Bash", "Read", "Edit", "Write", "Glob", "Grep")
 DISALLOWED_TOOLS: tuple[str, ...] = ("Agent",)
@@ -55,9 +55,20 @@ FORBIDDEN_ENV_VARS: tuple[str, ...] = (
     "ANTHROPIC_API_KEY",
     "ANTHROPIC_AUTH_TOKEN",
     "ANTHROPIC_BASE_URL",
+    "ANTHROPIC_UNIX_SOCKET",
     "ANTHROPIC_CUSTOM_HEADERS",
     "ANTHROPIC_FOUNDRY_API_KEY",
+    "ANTHROPIC_FOUNDRY_AUTH_TOKEN",
+    "ANTHROPIC_FOUNDRY_BASE_URL",
     "ANTHROPIC_AWS_API_KEY",
+    "ANTHROPIC_BEDROCK_BASE_URL",
+    "ANTHROPIC_VERTEX_BASE_URL",
+    "ANTHROPIC_MANTLE_BASE_URL",
+    "ANTHROPIC_MODEL",
+    "ANTHROPIC_SMALL_FAST_MODEL",
+    "ANTHROPIC_DEFAULT_SONNET_MODEL",
+    "ANTHROPIC_DEFAULT_OPUS_MODEL",
+    "ANTHROPIC_DEFAULT_HAIKU_MODEL",
     "AWS_BEARER_TOKEN_BEDROCK",
     "CLAUDE_CODE_USE_BEDROCK",
     "CLAUDE_CODE_USE_VERTEX",
@@ -69,21 +80,45 @@ FORBIDDEN_ENV_VARS: tuple[str, ...] = (
     "CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR",
     "CLAUDE_CODE_OAUTH_TOKEN",
     "CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR",
+    "CLAUDE_CODE_GATEWAY_TOKEN_FILE_DESCRIPTOR",
+    "CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST",
+    "CLAUDE_CODE_SUBAGENT_MODEL",
     "CLAUDE_CODE_SAFE_MODE",
 )
 _FORBIDDEN_ENV_SET = frozenset(FORBIDDEN_ENV_VARS)
-FORBIDDEN_ENV_PREFIXES: tuple[str, ...] = ("ANTHROPIC_", "CLAUDE_CODE_")
+FORBIDDEN_ENV_PREFIXES: tuple[str, ...] = (
+    "CLAUDE_CODE_USE_",
+    "ANTHROPIC_FOUNDRY_",
+    "ANTHROPIC_AWS_",
+    "ANTHROPIC_BEDROCK_",
+    "ANTHROPIC_VERTEX_",
+    "ANTHROPIC_MANTLE_",
+    "ANTHROPIC_DEFAULT_",
+)
+FORBIDDEN_ENV_SUFFIXES: tuple[str, ...] = (
+    "_API_KEY",
+    "_AUTH_TOKEN",
+    "_OAUTH_TOKEN",
+    "_BASE_URL",
+    "_UNIX_SOCKET",
+    "_CUSTOM_HEADERS",
+    "_FILE_DESCRIPTOR",
+    "_MODEL",
+)
 
 FORBIDDEN_SETTINGS_AUTH_KEYS: tuple[str, ...] = (
     "apiKeyHelper",
     "awsAuthRefresh",
     "awsCredentialExport",
+    "gcpAuthRefresh",
+    "customHeadersHelper",
+    "modelOverrides",
 )
 FORBIDDEN_SETTINGS_HOOK_KEYS: tuple[str, ...] = (
     "disableAllHooks",
     "allowManagedHooksOnly",
 )
-ALLOWED_LOGIN_TOKEN_SOURCES: frozenset[str] = frozenset({"none", "claude.ai", "oauth"})
+ALLOWED_LOGIN_TOKEN_SOURCES: frozenset[str] = frozenset({"claude.ai", "oauth"})
 
 OPUS_TITLE_RE = re.compile(r"^(?:Review|Verify|Design|Diagnose)(?:\b|$)")
 CLAUDE_DIRECT_MODEL_RE = re.compile(
@@ -99,17 +134,36 @@ class ClaudeBackendRefusedError(RuntimeError):
 
 
 def check_claude_env(env: Mapping[str, str] | None = None) -> str | None:
-    """Return a refusal reason if any forbidden or non-allowlisted provider/Claude env var is set."""
+    """Return a refusal reason if any forbidden billing, provider, auth, or model-override env var is set."""
     source = os.environ if env is None else env
     for name in FORBIDDEN_ENV_VARS:
         if name in source:
             return f"claude backend refused while {name} is set"
     for name in source:
+        if name in _ENV_ALLOWLIST_SET:
+            continue
         upper = name.upper()
-        if upper in _FORBIDDEN_ENV_SET or (
-            upper.startswith(FORBIDDEN_ENV_PREFIXES) and name not in _ENV_ALLOWLIST_SET
+        if (
+            upper in _FORBIDDEN_ENV_SET
+            or upper.startswith(FORBIDDEN_ENV_PREFIXES)
+            or (
+                (upper.startswith("ANTHROPIC_") or upper.startswith("CLAUDE_CODE_"))
+                and upper.endswith(FORBIDDEN_ENV_SUFFIXES)
+            )
         ):
             return f"claude backend refused while {name} is set"
+    return None
+
+
+def _check_stream_close_timeout(env: Mapping[str, str] | None = None) -> str | None:
+    source = os.environ if env is None else env
+    raw = source.get("CLAUDE_CODE_STREAM_CLOSE_TIMEOUT")
+    if raw is None:
+        return None
+    try:
+        int(raw)
+    except ValueError:
+        return "claude backend refused while CLAUDE_CODE_STREAM_CLOSE_TIMEOUT is invalid"
     return None
 
 
@@ -143,7 +197,7 @@ def _resolve_user_settings_path(env: Mapping[str, str]) -> tuple[Path | None, st
 
 
 def check_claude_settings(env: Mapping[str, str] | None = None) -> str | None:
-    """Strictly parse user settings.json and refuse auth/hook/bypass/env overrides."""
+    """Strictly parse user settings.json and refuse auth/hook/sandbox/env overrides."""
     source = os.environ if env is None else env
     settings_path, path_err = _resolve_user_settings_path(source)
     if path_err is not None or settings_path is None:
@@ -154,6 +208,7 @@ def check_claude_settings(env: Mapping[str, str] | None = None) -> str | None:
         return None
     except (OSError, ValueError):
         return "claude user settings unreadable"
+    # Fail closed on symlinked settings.json so a symlink cannot swap in untrusted config.
     if not stat.S_ISREG(st.st_mode):
         return "claude user settings must be a regular file"
     try:
@@ -175,11 +230,40 @@ def check_claude_settings(env: Mapping[str, str] | None = None) -> str | None:
             return f"claude user settings refused while {key} is set"
 
     permissions = data.get("permissions")
-    if permissions is not None:
-        if not isinstance(permissions, dict):
-            return "claude user settings permissions must be an object"
-        if permissions.get("defaultMode") == "bypassPermissions":
-            return "claude user settings refused while permissions.defaultMode is bypassPermissions"
+    if permissions is not None and not isinstance(permissions, dict):
+        return "claude user settings permissions must be an object"
+
+    sandbox = data.get("sandbox")
+    if sandbox is not None:
+        if not isinstance(sandbox, dict):
+            return "claude user settings sandbox must be an object"
+        fs = sandbox.get("filesystem")
+        if fs is not None:
+            if not isinstance(fs, dict):
+                return "claude user settings sandbox.filesystem must be an object"
+            if fs.get("disabled") not in (None, False):
+                return "claude user settings refused while sandbox.filesystem.disabled is set"
+            for fs_key in ("allowRead", "allowWrite"):
+                fs_val = fs.get(fs_key)
+                if fs_val is not None and (not isinstance(fs_val, list) or len(fs_val) > 0):
+                    return f"claude user settings refused while sandbox.filesystem.{fs_key} is set"
+        net = sandbox.get("network")
+        if net is not None:
+            if not isinstance(net, dict):
+                return "claude user settings sandbox.network must be an object"
+            for net_key in (
+                "allowLocalBinding",
+                "allowAllUnixSockets",
+                "httpProxyPort",
+                "socksProxyPort",
+                "tlsTerminate",
+            ):
+                if net.get(net_key) not in (None, False):
+                    return f"claude user settings refused while sandbox.network.{net_key} is set"
+            for net_list_key in ("allowedDomains", "allowUnixSockets", "allowMachLookup"):
+                net_val = net.get(net_list_key)
+                if net_val is not None and (not isinstance(net_val, list) or len(net_val) > 0):
+                    return f"claude user settings refused while sandbox.network.{net_list_key} is set"
 
     settings_env = data.get("env")
     if settings_env is not None:
@@ -209,8 +293,13 @@ def check_plugin_dir(plugin_dir: Path | None = None) -> str | None:
 
 
 def check_claude_preflight(env: Mapping[str, str] | None = None) -> str | None:
-    """Run pre-spawn checks for env, user settings, and loopkit plugin manifest."""
-    for check in (check_claude_env(env), check_claude_settings(env), check_plugin_dir()):
+    """Run pre-spawn checks for env, stream timeout, user settings, and loopkit plugin manifest."""
+    for check in (
+        check_claude_env(env),
+        _check_stream_close_timeout(env),
+        check_claude_settings(env),
+        check_plugin_dir(),
+    ):
         if check is not None:
             return check
     return None
@@ -230,30 +319,121 @@ def scrub_process_env(env: MutableMapping[str, str] | None = None) -> None:
             del target[name]
 
 
+def _resolve_effective_home(source: Mapping[str, str]) -> str:
+    home_val = source.get("HOME")
+    if home_val:
+        return home_val
+    expanded = os.path.expanduser("~")
+    return expanded if os.path.isabs(expanded) else ""
+
+
+def _expand_user_path(raw: str, home_dir: str) -> str:
+    if home_dir:
+        if raw == "~":
+            return home_dir
+        if raw.startswith("~/"):
+            return os.path.join(home_dir, raw[2:])
+    return os.path.expanduser(raw)
+
+
+def _abs_and_real_variants(raw: str, home_dir: str) -> list[str]:
+    expanded = _expand_user_path(raw, home_dir)
+    abs_path = os.path.abspath(expanded)
+    real_path = os.path.realpath(abs_path)
+    return list(dict.fromkeys([abs_path, real_path]))
+
+
+def _permission_rule_path(path: str) -> str:
+    if path.startswith("/"):
+        stripped = path.rstrip("/").lstrip("/")
+        return f"//{stripped}" if stripped else "//"
+    return path.rstrip("/") or path
+
+
 def _build_settings_and_sandbox(
     *,
     resolved_cwd: str,
+    daemon_home: str | Path | None = None,
     env: Mapping[str, str] | None = None,
 ) -> tuple[str, SandboxSettings]:
     source = os.environ if env is None else env
+    home_dir = _resolve_effective_home(source)
     daemon_homes: list[str] = ["~/.loopkit/a2a"]
-    home_val = source.get("HOME")
-    if home_val:
-        resolved_daemon_home = str(Path(home_val) / ".loopkit" / "a2a")
-        if resolved_daemon_home not in daemon_homes:
-            daemon_homes.append(resolved_daemon_home)
-    a2a_home = source.get("LOOPKIT_A2A_HOME")
-    if a2a_home and a2a_home not in daemon_homes:
-        daemon_homes.append(a2a_home)
+    if home_dir:
+        daemon_homes.extend(_abs_and_real_variants(os.path.join(home_dir, ".loopkit", "a2a"), home_dir))
+    if daemon_home is not None:
+        daemon_homes.extend(_abs_and_real_variants(str(daemon_home), home_dir))
+    if a2a_home := source.get("LOOPKIT_A2A_HOME"):
+        daemon_homes.extend(_abs_and_real_variants(a2a_home, home_dir))
+    daemon_homes = list(dict.fromkeys(daemon_homes))
+
+    claude_dirs: list[str] = ["~/.claude"]
+    if home_dir:
+        claude_dirs.extend(_abs_and_real_variants(os.path.join(home_dir, ".claude"), home_dir))
+    cfg_dir = source.get("CLAUDE_CONFIG_DIR")
+    if cfg_dir:
+        claude_dirs.extend(_abs_and_real_variants(cfg_dir, home_dir))
+    claude_dirs = list(dict.fromkeys(claude_dirs))
+
+    claude_read_extra_dirs: list[str] = ["~/.claude/projects"]
+    if home_dir:
+        claude_read_extra_dirs.extend(
+            _abs_and_real_variants(os.path.join(home_dir, ".claude", "projects"), home_dir)
+        )
+    if cfg_dir:
+        claude_read_extra_dirs.extend(
+            _abs_and_real_variants(os.path.join(_expand_user_path(cfg_dir, home_dir), "projects"), home_dir)
+        )
+    claude_read_extra_dirs = list(dict.fromkeys(claude_read_extra_dirs))
+
+    claude_cred_files: list[str] = ["~/.claude/.credentials.json"]
+    if home_dir:
+        claude_cred_files.extend(
+            _abs_and_real_variants(os.path.join(home_dir, ".claude", ".credentials.json"), home_dir)
+        )
+    if cfg_dir:
+        claude_cred_files.extend(
+            _abs_and_real_variants(
+                os.path.join(_expand_user_path(cfg_dir, home_dir), ".credentials.json"),
+                home_dir,
+            )
+        )
+    claude_cred_files = list(dict.fromkeys(claude_cred_files))
+
+    claude_json_files: list[str] = ["~/.claude.json"]
+    if home_dir:
+        claude_json_files.extend(_abs_and_real_variants(os.path.join(home_dir, ".claude.json"), home_dir))
+    claude_json_files = list(dict.fromkeys(claude_json_files))
 
     deny_read_paths = list(
-        dict.fromkeys([*daemon_homes, "~/.ssh", "~/.aws", "~/.gnupg", "**/.env", "**/.env.*", "**/*.env"])
+        dict.fromkeys(
+            [
+                *daemon_homes,
+                *claude_dirs,
+                *claude_read_extra_dirs,
+                *claude_cred_files,
+                *claude_json_files,
+                "~/.ssh",
+                "~/.aws",
+                "~/.gnupg",
+                "**/.env",
+                "**/.env.*",
+                "**/*.env",
+            ]
+        )
     )
-    deny_write_paths = list(dict.fromkeys([*daemon_homes, "~/.claude", "~/.ssh"]))
+    deny_write_paths = list(dict.fromkeys([*daemon_homes, *claude_dirs, *claude_json_files, "~/.ssh"]))
 
     deny_rules: list[str] = ["Agent"]
-    for dhome in daemon_homes:
-        deny_rules.extend([f"Read({dhome}/**)", f"Edit({dhome}/**)", f"Write({dhome}/**)"])
+    for dpath in [*daemon_homes, *claude_dirs]:
+        rule = _permission_rule_path(dpath)
+        deny_rules.extend([f"Read({rule}/**)", f"Edit({rule}/**)", f"Write({rule}/**)"])
+    for fpath in claude_json_files:
+        rule = _permission_rule_path(fpath)
+        deny_rules.extend([f"Read({rule})", f"Edit({rule})", f"Write({rule})"])
+    for fpath in claude_cred_files:
+        rule = _permission_rule_path(fpath)
+        deny_rules.append(f"Read({rule})")
     deny_rules.extend(
         [
             "Read(**/.env)",
@@ -264,6 +444,7 @@ def _build_settings_and_sandbox(
             "Read(~/.gnupg/**)",
         ]
     )
+    deny_rules = list(dict.fromkeys(deny_rules))
 
     settings_payload = {
         "permissions": {
@@ -274,6 +455,7 @@ def _build_settings_and_sandbox(
     sandbox: SandboxSettings = {
         "enabled": True,
         "failIfUnavailable": True,
+        "autoAllowBashIfSandboxed": True,
         "allowUnsandboxedCommands": False,
         "excludedCommands": [],
         "filesystem": {
@@ -290,6 +472,7 @@ def build_claude_options(
     *,
     cwd: str,
     model: str | None = None,
+    daemon_home: str | Path | None = None,
     env: Mapping[str, str] | None = None,
 ) -> ClaudeAgentOptions:
     """Construct locked-down ClaudeAgentOptions for a login-only Claude subagent run."""
@@ -301,7 +484,11 @@ def build_claude_options(
         raise ClaudeBackendRefusedError(plugin_err)
 
     resolved_cwd = os.path.realpath(cwd)
-    settings_json, sandbox = _build_settings_and_sandbox(resolved_cwd=resolved_cwd, env=env)
+    settings_json, sandbox = _build_settings_and_sandbox(
+        resolved_cwd=resolved_cwd,
+        daemon_home=daemon_home,
+        env=env,
+    )
     return ClaudeAgentOptions(
         cwd=cwd,
         model=model or DEFAULT_MODEL,
@@ -399,11 +586,15 @@ def _verify_server_info(server_info: Any) -> None:
     token_source = account.get("tokenSource")
     if token_source is not None and token_source not in ALLOWED_LOGIN_TOKEN_SOURCES:
         raise ClaudeBackendRefusedError("claude handshake refused non-login tokenSource")
-    if api_key_source != "none" and token_source not in ALLOWED_LOGIN_TOKEN_SOURCES:
-        raise ClaudeBackendRefusedError("claude handshake missing login token source")
+    sub_type = account.get("subscriptionType")
+    has_subscription = isinstance(sub_type, str) and bool(sub_type.strip())
+    if not has_subscription and token_source not in ALLOWED_LOGIN_TOKEN_SOURCES:
+        raise ClaudeBackendRefusedError("claude handshake missing login subscription or token source")
 
     if server_info.get("current_permission_mode") != REQUIRED_PERMISSION_MODE:
         raise ClaudeBackendRefusedError("claude handshake refused unexpected permission mode")
+    if server_info.get("sandbox_enabled") is not True:
+        raise ClaudeBackendRefusedError("claude handshake refused: sandbox is not enabled")
 
 
 def _verify_init_data(data: Any, *, expected_plugin_path: Path) -> None:
@@ -475,6 +666,7 @@ async def run_claude_backend(
     cwd: str,
     model: str | None = None,
     brief: str,
+    daemon_home: str | Path | None = None,
 ) -> BackendResult:
     """Run a brief through ClaudeSDKClient after verifying login, mode, settings, and plugin."""
     del backend
@@ -485,7 +677,7 @@ async def run_claude_backend(
     if model_err is not None:
         raise ClaudeBackendRefusedError(model_err)
 
-    options = build_claude_options(cwd=cwd, model=model)
+    options = build_claude_options(cwd=cwd, model=model, daemon_home=daemon_home)
     configured_options = configure_can_use_tool(options)
     transport = AllowlistedSubprocessCLITransport(
         prompt=_empty_prompt_stream(),
