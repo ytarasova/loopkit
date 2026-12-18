@@ -22,6 +22,8 @@ MODELS = {
 }
 
 DEFAULT_LEVEL = "build"
+RISKS = ("R0", "R1", "R2")
+_CONFIG_DIR = os.path.normpath(os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", "write-goal", "scripts"))
 DEFAULT_TIMEOUT = 1800
 TIMEOUT_GRACE = 30
 KILL_GRACE = 5
@@ -52,7 +54,7 @@ def build_parser():
     parser = argparse.ArgumentParser(
         prog="agy-run",
         usage=(
-            "agy-run [--level build|review|probe] [--cwd DIR] "
+            "agy-run [--level build|review|probe] [--risk R0|R1|R2] [--cwd DIR] "
             "[--timeout SECONDS] [--json] [--add-dir DIR ...] "
             "(--brief-file FILE | PROMPT...)"
         ),
@@ -68,6 +70,12 @@ def build_parser():
             "probe for read-only lookups and counts). "
             "Always passes --model; never uses agy's default model."
         ),
+    )
+    parser.add_argument(
+        "--risk",
+        choices=RISKS,
+        default=None,
+        help="Risk level (R0, R1, or R2) for selecting subagent_models.build on --level build.",
     )
     parser.add_argument(
         "--cwd",
@@ -180,12 +188,45 @@ def open_log_file(level):
     raise OSError(f"could not create unique log file in {log_dir}")
 
 
-def build_command(agy_bin, args, prompt_text):
+def repo_top(cwd):
+    """Return the git top-level directory for cwd, or None outside git."""
+    try:
+        res = subprocess.run(["git", "-C", cwd, "rev-parse", "--show-toplevel"], capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    top = res.stdout.strip()
+    return top if res.returncode == 0 and top else None
+
+
+def resolve_model(args):
+    """Return the model id for --level and --risk from the repo settings, or the level's default."""
+    if args.level != "build":
+        return MODELS[args.level]
+    top = repo_top(args.cwd)
+    if not top:
+        return MODELS["build"]
+    if _CONFIG_DIR not in sys.path:
+        sys.path.insert(0, _CONFIG_DIR)
+    import config
+    try:
+        cfg = config.load(top)
+    except SystemExit as exc:
+        msg = str(exc.code if exc.code is not None else "invalid settings").replace("\n", " ").strip()
+        raise ValueError(msg or "invalid settings") from exc
+    build = cfg["subagent_models"].get("build")
+    if isinstance(build, str):
+        return build
+    if isinstance(build, dict) and args.risk is not None:
+        return build[args.risk]
+    return MODELS["build"]
+
+
+def build_command(agy_bin, args, prompt_text, model=None):
     """Construct the agy command with -p and the prompt last."""
     cmd = [
         agy_bin,
         "--model",
-        MODELS[args.level],
+        model or MODELS[args.level],
         "--dangerously-skip-permissions",
         "--print-timeout",
         f"{args.timeout}s",
@@ -327,8 +368,13 @@ def main(argv=None):
         print(f"agy-run: --cwd is not a directory: {args.cwd}", file=sys.stderr)
         return 2
     prompt_text = resolve_prompt(parser, args)
+    try:
+        model = resolve_model(args)
+    except ValueError as exc:
+        print(f"agy-run: {exc}", file=sys.stderr)
+        return 2
     agy_bin = resolve_agy_binary()
-    cmd = build_command(agy_bin, args, prompt_text)
+    cmd = build_command(agy_bin, args, prompt_text, model)
 
     try:
         log_path, log_file = open_log_file(args.level)

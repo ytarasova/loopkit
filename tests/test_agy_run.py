@@ -439,6 +439,105 @@ time.sleep(30)
         with open(log_path, encoding="utf-8") as f:
             self.assertIn("timed out", f.read())
 
+    def make_repo(self, settings=None, raw_settings=None):
+        td = tempfile.TemporaryDirectory()
+        self.addCleanup(td.cleanup)
+        repo = os.path.realpath(td.name)
+        git_env = {
+            **os.environ,
+            "GIT_CONFIG_GLOBAL": "/dev/null",
+            "GIT_CONFIG_NOSYSTEM": "1",
+        }
+        subprocess.run(["git", "init", "-q", "-b", "main", repo], check=True, capture_output=True, env=git_env)
+        if settings is not None or raw_settings is not None:
+            os.makedirs(os.path.join(repo, ".claude"), exist_ok=True)
+            text = raw_settings if raw_settings is not None else json.dumps(settings)
+            with open(os.path.join(repo, ".claude", "loopkit.json"), "w", encoding="utf-8") as f:
+                f.write(text)
+        return repo
+
+    def test_risk_build_uses_table_model(self):
+        repo = self.make_repo({"subagent_models": {"build": {"R0": "model-fast", "R1": "model-fast", "R2": "model-strong"}}})
+        sub = os.path.join(repo, "sub", "dir")
+        os.makedirs(sub)
+        for args, expected in (
+            (["--level", "build", "--risk", "R0", "--cwd", repo, "hi"], "model-fast"),
+            (["--level", "build", "--risk", "R1", "--cwd", repo, "hi"], "model-fast"),
+            (["--level", "build", "--risk", "R2", "--cwd", repo, "hi"], "model-strong"),
+            (["--level", "build", "--cwd", repo, "hi"], "gemini-pro-orchestrator-neon"),
+            (["--level", "build", "--risk", "R2", "--cwd", sub, "hi"], "model-strong"),
+        ):
+            res = self.run_wrapper(args)
+            self.assertEqual(res.returncode, 0, res.stderr)
+            _, payload = self.parse_fake_output(res.stdout)
+            argv = payload["argv"]
+            self.assertEqual(argv[argv.index("--model") + 1], expected, args)
+
+    def test_single_id_build_model_applies_with_and_without_risk(self):
+        repo = self.make_repo({"subagent_models": {"build": "model-fast"}})
+        for extra in ([], ["--risk", "R0"], ["--risk", "R2"]):
+            res = self.run_wrapper(["--level", "build", *extra, "--cwd", repo, "hi"])
+            self.assertEqual(res.returncode, 0, res.stderr)
+            _, payload = self.parse_fake_output(res.stdout)
+            argv = payload["argv"]
+            self.assertEqual(argv[argv.index("--model") + 1], "model-fast", extra)
+
+    def test_risk_no_settings_or_no_build_uses_default_model(self):
+        repo_none = self.make_repo()
+        repo_empty = self.make_repo({})
+        for cwd in (repo_none, repo_empty, self.workdir):
+            res = self.run_wrapper(["--level", "build", "--risk", "R2", "--cwd", cwd, "hi"])
+            self.assertEqual(res.returncode, 0, res.stderr)
+            _, payload = self.parse_fake_output(res.stdout)
+            argv = payload["argv"]
+            self.assertEqual(argv[argv.index("--model") + 1], "gemini-pro-orchestrator-neon", cwd)
+
+    def test_risk_with_review_and_probe_changes_nothing(self):
+        repo = self.make_repo({"subagent_models": {"build": {"R0": "model-fast", "R1": "model-fast", "R2": "model-strong"}}})
+        for level, risk, expected in (
+            ("review", "R0", "gemini-4-neon-xhigh"),
+            ("review", "R2", "gemini-4-neon-xhigh"),
+            ("probe", "R2", "gemini-4-hydrogen-low"),
+        ):
+            res = self.run_wrapper(["--level", level, "--risk", risk, "--cwd", repo, "hi"])
+            self.assertEqual(res.returncode, 0, res.stderr)
+            _, payload = self.parse_fake_output(res.stdout)
+            argv = payload["argv"]
+            self.assertEqual(argv[argv.index("--model") + 1], expected, (level, risk))
+
+    def test_bad_risk_exits_2_with_usage(self):
+        for bad in ("R3", "r0"):
+            res = self.run_wrapper(["--risk", bad, "--cwd", self.workdir, "hi"])
+            self.assertEqual(res.returncode, 2)
+            self.assertIn("usage:", res.stderr.lower())
+
+    def test_bad_settings_exits_2_with_one_line_and_launches_nothing(self):
+        marker = os.path.join(self.root, "launched.marker")
+        sentinel = self._write_script(
+            os.path.join(self.bindir, "sentinel-agy"),
+            f"#!{sys.executable}\nopen({marker!r}, 'w').write('ran')\n",
+        )
+        bad_cases = (
+            "{bad",
+            json.dumps({"subagent_models": {"build": "-evil"}}),
+            json.dumps({"subagent_models": {"build": {"R0": "model-fast", "R1": "model-fast"}}}),
+            json.dumps({"subagent_models": {"review": "model-strong"}}),
+            json.dumps({"subagents": "bogus"}),
+        )
+        for raw in bad_cases:
+            repo = self.make_repo(raw_settings=raw)
+            for extra in (["--risk", "R1"], []):
+                with tempfile.TemporaryDirectory() as td:
+                    res = self.run_wrapper(
+                        [*extra, "--cwd", repo, "hi"],
+                        env={"AGY_BIN": sentinel, "TMPDIR": td},
+                    )
+                    self.assertEqual(res.returncode, 2, (raw, extra, res.stderr))
+                    self.assertEqual(res.stdout, "", (raw, extra))
+                    self.assertEqual(len(res.stderr.strip().splitlines()), 1, (raw, extra, res.stderr))
+                    self.assertFalse(os.path.exists(marker), (raw, extra))
+                    self.assertFalse(os.path.exists(os.path.join(td, "loopkit-agy")), (raw, extra))
+
 
 if __name__ == "__main__":
     unittest.main()

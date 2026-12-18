@@ -2841,9 +2841,91 @@ def test_hook_paths_test() -> None:
     assert not missing, f"a hook names a file that does not exist: {missing}"
 
 
+def subagent_settings_test() -> None:
+    """The `subagents` and `subagent_models` settings: defaults, explicit repo path, valid forms, and refusal of bad values."""
+    cfg = __import__("importlib").import_module("config")
+    assert cfg.DEFAULTS["subagents"] == "claude"
+    assert cfg.DEFAULTS["subagent_models"] == {}
+
+    def run_load(repo: str, arg: str = "") -> subprocess.CompletedProcess:
+        code = "import config, json, sys; print(json.dumps(config.load(sys.argv[1]) if sys.argv[1] else config.load()))"
+        return subprocess.run([sys.executable, "-c", code, arg], capture_output=True, text=True, cwd=repo,
+                              env={**os.environ, "PYTHONPATH": HERE})
+
+    with tempfile.TemporaryDirectory() as repo:
+        os.makedirs(f"{repo}/.claude")
+        # Missing .claude/loopkit.json loads defaults.
+        r = run_load(repo)
+        assert r.returncode == 0 and json.loads(r.stdout)["subagents"] == "claude" and json.loads(r.stdout)["subagent_models"] == {}, r.stderr
+
+        # config.load(repo) reads from explicit repo path without changing cwd.
+        with open(f"{repo}/.claude/loopkit.json", "w", encoding="utf-8") as f:
+            json.dump({"subagents": "agy", "subagent_models": {"build": "model-fast"}}, f)
+        r = run_load(tempfile.gettempdir(), repo)
+        assert r.returncode == 0, r.stderr
+        loaded = json.loads(r.stdout)
+        assert loaded["subagents"] == "agy" and loaded["subagent_models"] == {"build": "model-fast"}, loaded
+
+        def write_raw(raw: str) -> None:
+            with open(f"{repo}/.claude/loopkit.json", "w", encoding="utf-8") as f:
+                f.write(raw)
+
+        for ok in (
+            {"subagents": "claude"},
+            {"subagents": "agy"},
+            {"subagent_models": {}},
+            {"subagent_models": {"build": "model-fast"}},
+            {"subagent_models": {"build": "model-fast.1_2:3@4/5"}},
+            {"subagent_models": {"build": "m"}},
+            {"subagent_models": {"build": {"R0": "model-fast", "R1": "model-fast", "R2": "model-strong"}}},
+        ):
+            write_raw(json.dumps(ok))
+            r = run_load(repo)
+            assert r.returncode == 0, (ok, r.stderr)
+
+        for bad in ("", "other", "AGY", None, True, 1, ["agy"], {}):
+            write_raw(json.dumps({"subagents": bad}))
+            r = run_load(repo)
+            assert r.returncode == 1 and "subagents" in r.stderr and "Traceback" not in r.stderr, (bad, r.stderr)
+
+        bad_models = (
+            "model-fast",
+            None,
+            [],
+            1,
+            {"review": "model-strong"},
+            {"probe": "model-fast"},
+            {"build": "model-fast", "review": "model-strong"},
+            {"build": ""},
+            {"build": "-model-fast"},
+            {"build": ".model-fast"},
+            {"build": "model fast"},
+            {"build": "model-fast\n"},
+            {"build": "model;fast"},
+            {"build": None},
+            {"build": 1},
+            {"build": []},
+            {"build": {}},
+            {"build": {"R0": "model-fast", "R1": "model-fast"}},
+            {"build": {"R0": "model-fast", "R1": "model-fast", "R2": "model-strong", "R3": "model-strong"}},
+            {"build": {"r0": "model-fast", "r1": "model-fast", "r2": "model-strong"}},
+            {"build": {"R0": "-bad", "R1": "model-fast", "R2": "model-strong"}},
+            {"build": {"R0": "model-fast", "R1": 42, "R2": "model-strong"}},
+        )
+        for bad in bad_models:
+            write_raw(json.dumps({"subagent_models": bad}))
+            r = run_load(repo)
+            assert r.returncode == 1 and "subagent_models" in r.stderr and "Traceback" not in r.stderr, (bad, r.stderr)
+
+        for non_obj in ("[]", '"hi"'):
+            write_raw(non_obj)
+            r = run_load(repo)
+            assert r.returncode == 1 and "Traceback" not in r.stderr, (non_obj, r.stderr)
+
+
 TESTS = (test_hook_paths_test, skill_split_test, assurance_carry_test,land_stack_test, risk_pr_test, pr_body_ci_shape_test, copy_without_plugin_test, cli_test, git_facts_test, git_fact_reset_test, ladder_goal_test,ladder_lands_test, ladder_landed_test, closed_test, runs_test, opus_build_test, issue_test, file_edit_test,
          goal_size_test, goal_warn_test, runner_plumbing_test, test_commands_setting_test, push_state_test, tracking_wording_test, closed_markdown_test, test_run_anchor_test, opus_whole_line_test, issue_github_test,
-         template_rules_test, clause_map_test, mutation_box_test, parse_and_warning_test, estimates_test, plan_total_test, shipping_test, gate_test, levels_test, new_goal_levels_test, reports_test, close_test, plan_eta_test, lands_1a_test, risk_test, level_actual_test, step_model_1a_test, gemini_models_test, step_block_1a_test, page_test, page_check_test, person_words_test, quarantine_test)
+         template_rules_test, clause_map_test, mutation_box_test, subagent_settings_test, parse_and_warning_test, estimates_test, plan_total_test, shipping_test, gate_test, levels_test, new_goal_levels_test, reports_test, close_test, plan_eta_test, lands_1a_test, risk_test, level_actual_test, step_model_1a_test, gemini_models_test, step_block_1a_test, page_test, page_check_test, person_words_test, quarantine_test)
 
 
 def quarantine_gate(names: list, root: str | None = None, today: datetime.date | None = None) -> dict:
