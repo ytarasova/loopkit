@@ -96,6 +96,9 @@ def _read_audit_lines(home: Path) -> list[dict[str, object]]:
     return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
 
 
+_ABSENT = object()
+
+
 class _FakeClock:
     def __init__(self, initial: float = 1000.0) -> None:
         self.now = initial
@@ -381,6 +384,72 @@ class PeerRegistryServerTests(unittest.TestCase):
         replay = self._verify(sock_path, 301, h, 101)
         self.assertEqual(replay["mark"], "unknown")
         self.assertIsNone(replay["sender"])
+
+    def _hive_verify(self, sock_path: Path, text: bytes, hive: object, *, stamp: bool = True) -> tuple[dict[str, object], dict[str, object]]:
+        """Stamp boss -> leaf (unless stamp is False), verify with a hive claim; return (reply, last audit line)."""
+        h = hashlib.sha256(text).hexdigest()
+        if stamp:
+            self.assertTrue(self._rpc(sock_path, 101, {"action": "stamp", "to": "leaf", "sha256": h})["ok"])
+        req: dict[str, object] = {"action": "verify", "sha256": h, "sender_pid": 101}
+        if hive is not _ABSENT:
+            req["hive"] = hive
+        reply = self._rpc(sock_path, 301, req)
+        return reply, _read_audit_lines(self.home)[-1]
+
+    def test_hive_claim_agree_disagree_absent_invalid(self) -> None:
+        srv = self._start_server()
+        sock_path = srv.socket_path
+        self._register(sock_path, 101, 301)
+        _, line = self._hive_verify(sock_path, b"a", {"mark": "above", "sender": "boss"})
+        self.assertEqual((line["hive_mark"], line["hive_sender"], line["agree"]), ("above", "boss", True))
+        _, line = self._hive_verify(sock_path, b"b", {"mark": "not_above", "sender": "boss"})
+        self.assertIs(line["agree"], False)
+        _, line = self._hive_verify(sock_path, b"c", {"mark": "above", "sender": "other"})
+        self.assertIs(line["agree"], False)
+        _, line = self._hive_verify(sock_path, b"d", {"mark": "above", "sender": None})
+        self.assertIs(line["agree"], False)
+        # unknown on both sides, both senders null: agreement
+        _, line = self._hive_verify(sock_path, b"e", {"mark": "unknown", "sender": None}, stamp=False)
+        self.assertEqual((line["mark"], line["hive_mark"], line["hive_sender"], line["agree"]), ("unknown", "unknown", None, True))
+        # no claim: no claim fields at all
+        _, line = self._hive_verify(sock_path, b"f", _ABSENT)
+        for key in ("hive", "hive_mark", "hive_sender", "agree"):
+            self.assertNotIn(key, line)
+        # invalid claims are ignored and noted
+        for n, bad in enumerate((
+            "above", [], {"mark": "above"}, {"mark": "maybe", "sender": None}, {"mark": "above", "sender": 5},
+            {"mark": "above", "sender": "x" * 65}, {"mark": "above", "sender": "boss", "extra": 1}, {"mark": 1, "sender": None}, None,
+        )):
+            reply, line = self._hive_verify(sock_path, f"bad{n}".encode(), bad)
+            self.assertEqual(reply["mark"], "above", bad)
+            self.assertEqual(line["hive"], "invalid", bad)
+            for key in ("hive_mark", "hive_sender", "agree"):
+                self.assertNotIn(key, line)
+
+    def test_hive_claim_never_changes_mark_or_single_use(self) -> None:
+        srv = self._start_server()
+        sock_path = srv.socket_path
+        self._register(sock_path, 101, 301)
+        lie = {"mark": "not_above", "sender": "leaf"}
+        reply, _ = self._hive_verify(sock_path, b"x", lie)
+        self.assertEqual(reply["mark"], "above")
+        self.assertEqual(reply["sender"]["name"], "boss")  # type: ignore[index]
+        self.assertEqual(set(reply), {"ok", "mark", "sender"})
+        replay, _ = self._hive_verify(sock_path, b"x", {"mark": "above", "sender": "boss"}, stamp=False)
+        self.assertEqual(replay["mark"], "unknown")
+        # a claimed "above" cannot make an unstamped text above
+        fake, _ = self._hive_verify(sock_path, b"never stamped", {"mark": "above", "sender": "boss"}, stamp=False)
+        self.assertEqual(fake["mark"], "unknown")
+
+    def test_hive_audit_line_has_no_text(self) -> None:
+        srv = self._start_server()
+        sock_path = srv.socket_path
+        self._register(sock_path, 101, 301)
+        secret = b"TOP_SECRET_HIVE_TEXT"
+        self._hive_verify(sock_path, secret, {"mark": "above", "sender": "boss"})
+        raw = (self.home / "audit.jsonl").read_text(encoding="utf-8")
+        self.assertNotIn(secret.decode(), raw)
+        self.assertIn(hashlib.sha256(secret).hexdigest(), raw)
 
     def test_stamp_is_bound_to_its_sender(self) -> None:
         srv = self._start_server()

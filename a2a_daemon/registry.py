@@ -378,6 +378,21 @@ class SessionRegistry:
         return "not_above"
 
 
+def _hive_audit_fields(req: Mapping[str, Any], mark: str, sender_name: Any) -> dict[str, Any]:
+    """Audit fields for the old hive's claim about a verify: audit-only, it never changes the answer."""
+    if "hive" not in req:
+        return {}
+    claim = req["hive"]
+    if not (isinstance(claim, dict) and set(claim) == {"mark", "sender"}):
+        return {"hive": "invalid"}
+    hmark, hsender = claim["mark"], claim["sender"]
+    if hmark not in ("above", "not_above", "unknown") or not isinstance(hmark, str):
+        return {"hive": "invalid"}
+    if hsender is not None and not (isinstance(hsender, str) and peer.SESSION_NAME_RE.fullmatch(hsender) and hsender not in (".", "..")):
+        return {"hive": "invalid"}
+    return {"hive_mark": hmark, "hive_sender": hsender, "agree": hmark == mark and hsender == sender_name}
+
+
 class PeerSocketServer:
     """Bounded threaded Unix socket server for `<home>/peer.sock`."""
 
@@ -696,6 +711,7 @@ class PeerSocketServer:
                     sha256=req.get("sha256"),
                     sender_pid=req.get("sender_pid"),
                 )
+                sender_name = sender_card["name"] if sender_card else None
                 self._audit_event({
                     "event": "verify",
                     "outcome": "ok",
@@ -705,7 +721,8 @@ class PeerSocketServer:
                     "sha256": norm_sha,
                     "mark": mark,
                     "sender_session_id": sender_card["session_id"] if sender_card else None,
-                    "sender_name": sender_card["name"] if sender_card else None,
+                    "sender_name": sender_name,
+                    **_hive_audit_fields(req, mark, sender_name),
                 })
                 self._send_json(conn, {"ok": True, "mark": mark, "sender": sender_card})
         except peer.PeerIdentityError as exc:

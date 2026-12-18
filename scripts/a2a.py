@@ -1001,7 +1001,12 @@ def _sender_ok(sender: Any, pid: int) -> bool:
 
 def _cmd_verify(args: argparse.Namespace) -> int:
     digest = _text_digest(args)
-    reply = _peer_raw(resolve_home(args.home), {"action": "verify", "sha256": digest, "sender_pid": args.sender_pid})
+    request: dict[str, Any] = {"action": "verify", "sha256": digest, "sender_pid": args.sender_pid}
+    if args.hive_sender is not None and args.hive_mark is None:
+        raise ClientError("--hive-sender needs --hive-mark")
+    if args.hive_mark is not None:  # audit-only claim from the old hive hook; it changes neither the mark nor the exit code
+        request["hive"] = {"mark": args.hive_mark, "sender": args.hive_sender}
+    reply = _peer_raw(resolve_home(args.home), request)
     refusal = _refusal(reply)
     if refusal is not None:
         raise refusal
@@ -1020,10 +1025,62 @@ def _cmd_verify(args: argparse.Namespace) -> int:
     return MARK_EXIT[mark]
 
 
+SHADOW_TAIL_BYTES = 4 << 20
+
+
+def _cmd_shadow_report(args: argparse.Namespace) -> int:
+    """Summarise the hive-vs-daemon agreement lines in the last 4 MiB of <home>/audit.jsonl."""
+    path = resolve_home(args.home) / "audit.jsonl"
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except (OSError, ValueError) as exc:
+        raise ClientError(f"cannot read audit log: {getattr(exc, 'strerror', None) or exc}") from exc
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or st.st_uid != os.geteuid():
+            raise ClientError("audit log is not a regular file of ours")
+        start = max(0, st.st_size - SHADOW_TAIL_BYTES)
+        os.lseek(fd, start, os.SEEK_SET)
+        data = b""
+        while len(data) < SHADOW_TAIL_BYTES + 65536 and (chunk := os.read(fd, 1 << 20)):
+            data += chunk
+    except OSError as exc:
+        raise ClientError(f"cannot read audit log: {exc.strerror or exc}") from exc
+    finally:
+        os.close(fd)
+    lines = data.split(b"\n")
+    if start:
+        lines = lines[1:]  # the first line of a tail read is probably cut
+    agree = mismatch = run = spoof = 0
+    last_bad: Any = None
+    for raw in lines:
+        try:
+            rec = json.loads(raw)
+        except (ValueError, RecursionError):
+            continue
+        if not isinstance(rec, dict):
+            continue
+        if rec.get("event") == "refusal" and rec.get("action") in ("verify", "stamp"):
+            spoof += 1
+        elif rec.get("event") == "verify" and isinstance(rec.get("agree"), bool):
+            if rec["agree"]:
+                agree, run = agree + 1, run + 1
+            else:
+                mismatch, run, last_bad = mismatch + 1, 0, rec.get("time")
+    print(f"compared={agree + mismatch} agree={agree} mismatch={mismatch} consecutive={run} last_mismatch={'none' if last_bad is None else _cell(last_bad)} spoof_refused={spoof}")
+    return 0
+
+
 def _pid_int(raw: str) -> int:
     if len(raw) > 10 or re.fullmatch(r"[1-9][0-9]*", raw) is None or int(raw) > 2**31 - 1:
         raise argparse.ArgumentTypeError(f"invalid pid: {raw[:20]!r} (want 1..{2**31 - 1}, digits only)")
     return int(raw)
+
+
+def _hive_name(raw: str) -> str:
+    if re.fullmatch(r"[A-Za-z0-9 '._-]{1,64}", raw) is None or raw in (".", ".."):
+        raise argparse.ArgumentTypeError(f"invalid session name: {raw[:20]!r}")
+    return raw
 
 
 def _positive_float(raw: str) -> float:
@@ -1114,6 +1171,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_stamp.add_argument("--to", required=True, help="Recipient session name.")
     p_verify = sub.add_parser("verify", parents=[common], help="Verify a received message; exit 0 above, 3 not_above, 4 unknown.")
     p_verify.add_argument("--sender-pid", type=_pid_int, required=True, help="Sender pid from the host wrapper.")
+    p_verify.add_argument("--hive-mark", choices=tuple(MARK_EXIT), default=None, help="The old hive's mark, passed to the daemon for the audit only.")
+    p_verify.add_argument("--hive-sender", type=_hive_name, default=None, help="The old hive's sender name (needs --hive-mark).")
+    sub.add_parser("shadow-report", parents=[common], help="Count hive/daemon agreement in the audit log.").set_defaults(func=_cmd_shadow_report)
     for p in (p_stamp, p_verify):
         grp = p.add_mutually_exclusive_group(required=True)
         grp.add_argument("--text-file", default=None, help="File holding the exact message text.")

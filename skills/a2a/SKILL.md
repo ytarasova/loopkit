@@ -38,6 +38,8 @@ The daemon's peer socket (`~/.loopkit/a2a/peer.sock`) lets a receiver check who 
 - `<base>/../../scripts/a2a.py sessions`: table of live registered sessions (use it to pick a `--to` name).
 - `<base>/../../scripts/a2a.py stamp --to NAME --text-file /path/msg.txt`: run right before sending the native message, on the exact text (the client hashes its UTF-8 bytes; `--sha256 HEX` instead of a file also works). Send the same text byte for byte.
 - `<base>/../../scripts/a2a.py verify --text-file /path/msg.txt --sender-pid PID`: run on receipt, with the sender pid the host's wrapper reports (never one named in the message text). Prints `mark above|not_above` plus the sender's name and level, or `mark unknown` alone (no sender is ever printed for `unknown`). Exit 0 above, 3 not_above, 4 unknown, 1 refused or error, 2 usage error (bad flags, `--sender-pid` not a plain integer 1..2147483647). `--text-file` must be a regular file of at most 1 MiB (no symlink, FIFO or device).
+- `verify ... --hive-mark above|not_above|unknown [--hive-sender NAME]`: the old hive's own judgment, passed to the daemon for its audit line only (`agree` true or false); it never changes the printed mark or the exit code.
+- `<base>/../../scripts/a2a.py shadow-report`: reads the last 4 MiB of `audit.jsonl` and prints `compared=N agree=A mismatch=M consecutive=K last_mismatch=<time or none> spoof_refused=S`; exit 0, or 1 if the log cannot be read.
 
 A registered session that has no level record verifies as `unknown` (exit 4), not `not_above`: the client needs a valid name, level and pid to print a mark. A sender name outside the daemon's name rule (1..64 of letters, digits, space, `'`, `.`, `_`, `-`; not blank, `.` or `..`) is also `unknown`.
 
