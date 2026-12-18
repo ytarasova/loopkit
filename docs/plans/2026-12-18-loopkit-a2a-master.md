@@ -55,7 +55,7 @@ Each step lands as its own PR to main. Each needs the one before; plan 2 needs p
 | If agy acp sends no permission request for a tool (step 1 finds it) | Stop before the backend, report to the parent as a blocker: the guard the owner approved would not exist |
 | API billing | Claude tasks refused while `ANTHROPIC_API_KEY` is set (owner, "3 - no api billing") |
 | Caps | 2 Claude, 4 agy, the rest queue; a task queued over 10 minutes fails with a reason (owner, "4 - yes") |
-| Start | By hand only, never at login (owner, "5 - yes") |
+| Start | By hand only while the hive is on (owner, "5 - yes"). From the switch-off on, the first loopkit session starts it if it is not running; two sessions starting at once end with one daemon, and a failed start is visible (owner, "yes" to "Let the A2A service start by itself once the hive is off?", 2026-12-18 01:55 UTC). Never at login |
 | Packages | Pinned in the daemon's own `uv` venv; the client stays stdlib |
 | Tests that need packages | A separate CI job runs them with `uv`; the kit suite stays stdlib (run's ruling) |
 | Data | Brief text is never logged: the audit keeps its hash and length. Output and audit files are mode 0600 under `~/.loopkit/a2a/`. Nothing is deleted by the daemon |
@@ -119,18 +119,19 @@ Each step lands as its own PR to main. Each needs the one before; plan 2 needs p
 1. Registry: the daemon holds one agent card per session and verifies a sender by socket, process, pane and registration; audit of every message. Proves UC6. Model: gemini-pro-orchestrator-neon, the build. Estimate: 1h 30m. Risk: R2 because it decides whose words bind a session. Lands: main.
 2. Send and list: `a2a.py sessions` and `a2a.py send-session` stamp a native message the receiver can verify. Proves UC6. Model: gemini-pro-orchestrator-neon, the build. Estimate: 1h 30m. Risk: R2 because it marks the sender. Lands: main.
 3. Rule, wrapping and skills move to the daemon's mark. Proves UC6. Model: gemini-pro-orchestrator-neon, the build. Estimate: 1h. Risk: R2 because it is the ruling rule. Lands: main.
-4. Switch off by one setting, target 2026-12-18 12:00 EST (the owner on the slower date: "yes, too slow!"), once G5 holds; `hooks/hive.ts` stays one setting away for a day, then is deleted. Under 100 matches by 12:00: report the count and do not switch. Proves UC6. Model: gemini-pro-orchestrator-neon, the build. Estimate: 45m. Risk: R2 because it removes the trust path. Lands: main.
+4. Start by itself: when the hive setting is off, a loopkit session starts the daemon if none answers; a lock makes two starts end with one daemon; a failed start says so in the session and stops nothing else. Off while the hive is on. Tests: two starts at once, a start that fails. Proves UC6. Model: gemini-pro-orchestrator-neon, the build. Estimate: 45m. Risk: R2 because it runs a local server without a person starting it. Lands: main.
+5. Switch off by one setting, target 2026-12-18 12:00 EST (the owner on the slower date: "yes, too slow!"), once G5 holds; `hooks/hive.ts` stays one setting away for a day, then is deleted. Under 100 matches by 12:00: report the count and do not switch. Proves UC6. Model: gemini-pro-orchestrator-neon, the build. Estimate: 45m. Risk: R2 because it removes the trust path. Lands: main.
 
 **Gates**
 
 - **G4 Sender trust.** A known parent is marked above; an unknown sender, a faked name and a copied stamp are not, 0 wrong on the last code commit. Baseline: option B's tests (unconfirmed; step 1 reads them). Source: the daemon tests.
 
-- **G5 Agreement.** Hive and daemon name the same sender for at least 100 consecutive live messages, covering every live session and both `hive_send` and native sends, 0 mismatches, and the spoof cases (wrong pid, fake name, unknown sender) are all refused, before step 4. A mismatch restarts the count. Baseline: 0 messages compared, 2026-12-18. Source: the daemon's audit log. Recorded messages are replayed through both first where their data allows (unconfirmed: a dead sender's pid may no longer resolve; step 1 reads it).
+- **G5 Agreement.** Hive and daemon name the same sender for at least 100 consecutive live messages, covering every live session and both `hive_send` and native sends, 0 mismatches, and the spoof cases (wrong pid, fake name, unknown sender) are all refused, before step 5. A mismatch restarts the count. Baseline: 0 messages compared, 2026-12-18. Source: the daemon's audit log. Recorded messages are replayed through both first where their data allows (unconfirmed: a dead sender's pid may no longer resolve; step 1 reads it).
 
 **Failures.** The chain from socket to pane does not hold for a session: it stays unverified, never trusted by name. A disagreement between hive and daemon marks: fix, and the count restarts.
 
 **Coverage.** Daemon tests for the registry and verify; the hook's existing tests for wrapping.
 
-**Rollback.** Revert the step's PR; until step 4 the hive is still loaded.
+**Rollback.** Revert the step's PR; for a day after step 5 the hive is one setting away.
 
-**Human steps.** How the daemon starts once messages depend on it (Waiting on).
+**Human steps.** None expected.

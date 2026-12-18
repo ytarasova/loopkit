@@ -12,11 +12,11 @@ Times in this file come from the clock: `progress.py loopkit-a2a now|log|approve
 
 ## Waiting on the owner
 
-- With the hive gone, sessions can only trust messages while the daemon runs, but you ruled it starts by hand only. Recommendation: let the first loopkit session start it. Until you answer: it stays by hand, and plan 2 step 4 (switch-off) waits.
+- Nothing. (Auto-start after the hive: you said yes, 2026-12-18 01:55 UTC.)
 
 ## In flight
 
-- Step 2 daemon shell: branch `kit-a2a-1b`, this worktree, `agy-run --level build`, gemini-pro-orchestrator-neon, started 20:32 EST, 30m.
+- Step 2 review: branch `kit-a2a-1b` (built, cfaf20f), `agy-run --level review`, gemini-4-neon-xhigh, 10m.
 
 ## What is left
 
@@ -32,7 +32,8 @@ Times in this file come from the clock: `progress.py loopkit-a2a now|log|approve
 | Plan 2 step 1. Registry and sender check | 1.2 | 1h 30m |
 | Plan 2 step 2. Send and list | 2.1 | 1h 30m |
 | Plan 2 step 3. Rule and skills | 2.2 | 1h |
-| Plan 2 step 4. Switch the hive off | 2.3, G5 (100 live matches), the daemon running | 45m |
+| Plan 2 step 4. Daemon starts by itself once the hive is off | 2.3 | 45m |
+| Plan 2 step 5. Switch the hive off | 2.4, G5 (100 live matches) | 45m |
 
 - Plan 2 ETA: 2026-12-18 12:00 EST
 
@@ -52,7 +53,8 @@ A step is ticked only with its evidence file, `docs/plans/2026-12-18-loopkit-a2a
 - [ ] Plan 2 step 1: registry and sender check
 - [ ] Plan 2 step 2: send and list
 - [ ] Plan 2 step 3: rule and skills
-- [ ] Plan 2 step 4: switch the hive off
+- [ ] Plan 2 step 4: daemon starts by itself once the hive is off
+- [ ] Plan 2 step 5: switch the hive off
 - [ ] G4 Sender trust
 - [ ] G5 Agreement
 
