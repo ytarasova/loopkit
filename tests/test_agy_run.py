@@ -687,7 +687,7 @@ time.sleep(30)
                     "Run whole-repo checks (the full lint, type check or test tier) as `heavy <worktree> <command>`, never bare. "
                     "Run checks on named files directly, without heavy.\n"
                     "Stop every background server you started, by pid, before finishing.\n"
-                    "Read no .env file or credential."
+                    "Write no secret or credential into a PR, a log or a message."
                 )
                 self.assertEqual(prompt, f"{expected_preamble}\n\n{body}")
 
@@ -703,7 +703,7 @@ time.sleep(30)
 
             expected_preamble = (
                 "Stop every background server you started, by pid, before finishing.\n"
-                "Read no .env file or credential."
+                "Write no secret or credential into a PR, a log or a message."
             )
             for path_val in (empty_dir, nonexec_dir, ""):
                 res = self.run_wrapper(

@@ -112,8 +112,8 @@ done, the worktree is yours to remove (job 6).
    setting selected with `--risk R0|R1|R2`; agy routes Neon for planning and review and Hydrogen for edits and tests),
    `review` (`gemini-4-neon-xhigh`, every review but R2's, the UX review included), and `probe` (`gemini-4-hydrogen-low`,
    read-only lookups and counts). Every `agy` call passes `--model`, never `agy`'s default model. Always start `agy` through `agy-run`, never a direct `agy` call. A plan step's `Model:`
-   line names a model from `write-goal/models.md`; work that needs credentials or production stays on a Claude Sonnet
-   subagent. Put this in each L3's brief and hold it to it at each sweep: the L3 fans its independent chunks out to
+   line names a model from `write-goal/models.md`; production writes stay the owner's and no secret is written to a PR, log or message,
+   whichever model reads. Put this in each L3's brief and hold it to it at each sweep: the L3 fans its independent chunks out to
    builder subagents (using `agy-run --level build --risk R<n>` via `/loopkit:agy` when `"subagents": "agy"`), 3 to 6 at
    once while chunks wait, never above `max_parallel` (default 5; raise it in `.claude/loopkit.json` for 6), within the
    host's heavy-check lock and memory. Each lane has its own worktree and opens its own PR off main; a step whose

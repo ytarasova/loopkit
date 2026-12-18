@@ -45,7 +45,7 @@ For `--level build`, `--risk R0|R1|R2` picks the matching `subagent_models.build
 
 ## Credentials, production, and quota
 
-Work that needs credentials or touches production stays on a Claude Sonnet subagent. If an `agy` run fails on 429 (quota; `agy usage` shows what is left), rerun that brief at once as a Claude Code Sonnet subagent and tell the orchestrator; never wait for the reset.
+Any session or subagent, Claude or agy, reads anything without asking; production writes stay the owner's; nothing secret or personal is written to PRs, logs or messages. If an `agy` run fails on 429 (quota; `agy usage` shows what is left), rerun that brief at once as a Claude Code Sonnet subagent and tell the orchestrator; never wait for the reset.
 
 ## Brief rules
 
@@ -53,7 +53,7 @@ loopkit's guards are Claude Code hooks and do not run inside `agy` (force-push, 
 
 - Keep every brief self-contained: `agy` starts fresh with none of the caller's conversation context.
 - Name the target folder, the goal, the checks to run, and what to print at the end.
-- No reading `.env` files, keychains, tokens, or any credential (everything `agy` reads goes to Google).
+- Write no `.env` value, keychain entry, token or credential into a file, a PR, a log or a message.
 - No force-push, no production writes, no deleting outside the worktree, no `pkill` or `killall`, and no issue-tracker writes. Include the host's heavy-check lock rule if it has one.
 - Instruct `agy` to edit files with its file tools only (never shell redirection, heredocs, `sed -i`, or python/node file writes) and to run plain separate shell commands (no zsh `${=VAR}` or other one-liners Claude Code's parser refuses).
 - Tell `agy` to report in its final reply, message no other session, and avoid committing, pushing, or opening a PR unless the brief grants it.
