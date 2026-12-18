@@ -176,8 +176,7 @@ def risk_pr_test() -> None:
         def chk(risk: str | None, text: str = base, cfg: dict | None = None, where: str = repo) -> str:
             if where == repo:
                 # not_code "" matches every path: the older R0 checks below are not about which files R0 may touch; None leaves config.py's default
-                # mutation_levels R2: the older checks below are not about mutation at R1; {"mutation_levels": None} leaves the default (R1, R2)
-                conf = {"assurance": ["tests", "mutation"], "not_code": [""], "mutation_levels": ["R2"], **(cfg or {})}
+                conf = {"assurance": ["tests", "mutation"], "not_code": [""], **(cfg or {})}
                 put(".claude/loopkit.json", json.dumps({k: v for k, v in conf.items() if v is not None}))
             body = text if risk is None else f"{risk}\n\n{text}"
             with open(f"{where}/body.md", "w") as f:
@@ -195,7 +194,7 @@ def risk_pr_test() -> None:
         # R0: one Review line, no mutation result; over 50 changed lines it is refused, saying the count
         assert chk("Risk: R0 because a typo", quick.replace(na, "- mutation: ran fine")).strip() == "ok"
         assert 'no "## Review"' in chk("Risk: R0 because a typo", quick.replace("Simplify: nothing to cut", ""))
-        assert "shows no mutation result" in chk("Risk: R1 because x", base.replace(na, "- mutation: ran fine"), {"mutation_levels": None})
+        assert "shows no mutation result" in chk("Risk: R1 because x", base.replace(na, "- mutation: ran fine"))
         assert "Review has no line with its result" in chk("Risk: R0 because a typo", quick.replace("Simplify: nothing to cut", "ok"))  # one word is no result
         at(big_txt="".join(f"x{i}\n" for i in range(25)) + "".join(f"{i}\n" for i in range(25, 100)))
         assert chk("Risk: R0 because a typo", quick).strip() == "ok"  # exactly 50 changed lines
@@ -219,26 +218,26 @@ def risk_pr_test() -> None:
         assert "src/x.json is not" in chk(r0, quick, md) and "src/x.json is not" in chk(r0, quick, dflt)
         assert chk(r0, quick, {"not_code": ["\\.md$", "\\.json$"]}).strip() == "ok"
         assert chk(r0, quick, {"not_code": ["\\.md$"], "plans_dir": "src"}).strip() == "ok"  # under plans_dir
-        assert chk("Risk: R1 because x", base, md).strip() == "ok"  # only R0 is held to text and docs
-        # mutation_levels: a level outside the list needs no mutation result; at one in it, "not-applicable" is for a diff with no code
+        assert chk("Risk: R1 because x", base, md).strip() == "ok"  # only R0 is held to it
+        # mutation_levels: a level outside the list needs no mutation result; "not-applicable" needs a no-code diff at R2, and at each listed level
         no_mut = base.replace(na, "- mutation: ran fine")
-        r2only = {"mutation_levels": ["R2"], "not_code": ["\\.md$"]}
+        r2only, both, dflt = {"mutation_levels": ["R2"], "not_code": ["\\.md$"]}, {"mutation_levels": ["R1", "R2"], "not_code": ["\\.md$"]}, {"not_code": ["\\.md$"]}
+        refused = '"mutation: not-applicable" is refused'
         at(a_py=py.replace("x = 1", "x = 2"))
-        dflt_md = {"not_code": ["\\.md$"], "mutation_levels": None}
-        assert "no mutation result" in chk("Risk: R1 because x", no_mut, dflt_md)  # the default: R1 still needs it
-        assert chk("Risk: R1 because x", no_mut, r2only).strip() == "ok"
+        assert "no mutation result" in chk("Risk: R1 because x", no_mut, dflt)  # the default: R1 still needs a result
+        assert chk("Risk: R1 because x", no_mut, r2only).strip() == "ok"  # R2 only: R1 needs none
         assert "no mutation result" in chk("Risk: R2 because x", no_mut, r2only)
-        for level in ("R1", "R2"):  # a code diff: not-applicable is refused where mutation is needed, by the default too
-            out = chk(f"Risk: {level} because x", base, dflt_md)
-            assert '"mutation: not-applicable" is refused' in out and "src/a.py" in out, (level, out)
-        out = chk("Risk: R2 because x", base, r2only)
-        assert '"mutation: not-applicable" is refused' in out, out  # seeded fault: fails if the code check is dropped
-        assert "refused" not in chk("Risk: R1 because x", base, r2only)  # R1 is outside the list
-        at(extra={"d.md": "docs\n"})  # a docs-only diff: not-applicable passes at R2 and at the default's R1
-        for level in ("R1", "R2"):
-            out = chk(f"Risk: {level} because x", base, r2only)
-            assert "refused" not in out and "no mutation result" not in out, (level, out)
-        assert "refused" not in chk("Risk: R1 because x", base, dflt_md)
+        assert refused not in chk("Risk: R1 because x", base, dflt)  # the default keeps R1's leniency on a code diff
+        assert refused not in chk("Risk: R1 because x", base, r2only)
+        for cfg_ in (dflt, r2only, both):  # R2 on a code diff
+            out = chk("Risk: R2 because x", base, cfg_)
+            assert refused in out and "src/a.py" in out, (cfg_, out)  # seeded fault: fails if the code check is dropped
+        assert refused in chk("Risk: R1 because x", base, both)  # a repo that lists R1 holds R1 to it
+        at(extra={"d.md": "docs\n"})  # a docs-only diff: not-applicable passes at every level
+        for cfg_ in (dflt, r2only, both):
+            for level in ("R1", "R2"):
+                out = chk(f"Risk: {level} because x", base, cfg_)
+                assert refused not in out and "no mutation result" not in out, (cfg_, level, out)
         at(a_py=py.replace("x = 1", "x = 2"))
         assert chk("Risk: R1 because many numbers", quick.replace("Simplify: nothing to cut", "Simplify: x\n- Self-review, by a fresh opus context: x\n- Security review: x\n- Constitution: x")).strip() == "ok"
         # risk_r2 globs: R0 and R1 are refused naming the file and the glob; R2 passes

@@ -8,8 +8,8 @@ whole enclosing function; never the @@ header, and the +/-/space prefix is strip
 `risk_r2_diff` regex (in a file matched by `not_code` or under plans_dir, only its changed lines count, not the context); a change to `.claude/loopkit.json` (the repo's own settings) is R2, built in (skipped for R1 with no lists when the diff cannot be read); R0 also
 above 50 changed lines, or when a changed file is not matched by `not_code` (nor under plans_dir): R0 is text and docs
 only. R0 needs no mutation result and
-one Review line; a level in `mutation_levels` (default R1, R2) needs one, and "mutation: not-applicable, <why>" passes there
-only for a diff with no code (every changed file matched by `not_code`); R2's Review names opus, fable or gemini-4-neon-xhigh. The diff is HEAD against
+one Review line; a level in `mutation_levels` (default R1, R2) needs one; R1 may write "mutation: not-applicable, <why>", but at R2 (and at every
+level a repo lists in `mutation_levels`) it passes only for a diff with no code (every changed file matched by `not_code`); R2's Review names opus, fable or gemini-4-neon-xhigh. The diff is HEAD against
 --base (origin/main) for a body file, or the PR's head against its base, fetched; unreadable, it fails (R1 with no lists only skips the settings check).
 
 --ready, on a PR, before it is marked ready or put to anyone for review: it also fails while the PR conflicts with
@@ -725,7 +725,7 @@ def main() -> None:
     # The diff is read when a rule needs it: R0's size, R1 against the repo's R2 lists, or a mutation result a level asks for.
     diff = read_diff(pr if head else None, base) if level in ("R0", "R1") or needs else None
     code = None
-    if needs and "mutation" in (str(c).lower() for c in checks):  # "not-applicable" passes only for a diff with no code
+    if needs and level in cfg["na_refused"] and "mutation" in (str(c).lower() for c in checks):  # "not-applicable" passes only for a diff with no code
         code = ["the diff cannot be read"] if isinstance(diff, str) or diff is None else code_files(diff[0], cfg)
     found = problems(body, files, cfg["surfaces"], checks, ucs, deliverable=not step, step=owner, live=live, ladder=ladder, risk=level, lay=lay, code=code)  # resets WARNINGS: before risk_problems adds its own
     # R2 is never loosened by the diff.

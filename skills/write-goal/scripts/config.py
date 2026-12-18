@@ -113,7 +113,8 @@ def load_subagent_models(top: str = "") -> dict:
 
 def load(top: str = "") -> dict:
     cfg = dict(DEFAULTS)
-    cfg.update(_read_raw(top))
+    raw = _read_raw(top)
+    cfg.update(raw)
     bad = []
     if cfg["ends_at"] not in ("pr", "production"):
         bad.append(f'ends_at is {cfg["ends_at"]!r}; use "pr" or "production"')
@@ -199,6 +200,7 @@ def load(top: str = "") -> dict:
     cfg["evidence"] = {**DEFAULTS["evidence"], **ev}
     if cfg["mutation"] == "none":  # check-pr.py then neither asks for nor reads a mutation result
         cfg["assurance"] = [c for c in cfg["assurance"] if str(c).lower() != "mutation"]  # a partial map keeps the default for each key it leaves out
+    cfg["na_refused"] = list(ml) if "mutation_levels" in raw else ["R2"]  # where "mutation: not-applicable" needs a no-code diff: R2 by default, every listed level when the repo lists them
     cfg["clauses"] = {**CLAUSES, **cl}  # a partial map keeps the kit's number for every rule it leaves out
     return cfg
 
