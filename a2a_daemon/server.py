@@ -56,6 +56,15 @@ from starlette.requests import Request  # noqa: E402
 from starlette.responses import JSONResponse, Response  # noqa: E402
 from starlette.routing import Route  # noqa: E402
 
+from a2a_daemon.claude_backend import (  # noqa: E402
+    check_claude_env,
+    check_claude_model,
+    check_claude_preflight,
+    run_claude_backend,
+    scrub_process_env,
+)
+from a2a_daemon.types import BackendResult  # noqa: E402
+
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 7401
 MAX_BODY_BYTES = 65536
@@ -161,16 +170,12 @@ def configure_logging() -> None:
                 handler.addFilter(sdk_filter)
 
 
-@dataclass(frozen=True)
-class BackendResult:
-    """Result returned by a backend execution."""
-
-    output: str
-    input_tokens: int = 0
-    output_tokens: int = 0
-
-
 BackendFn = Callable[..., Awaitable[BackendResult] | BackendResult]
+
+
+DEFAULT_BACKENDS: dict[str, BackendFn] = {
+    "claude": run_claude_backend,
+}
 
 
 async def stub_backend(
@@ -532,11 +537,12 @@ def check_cwd_and_env(cwd: str, home: Path) -> tuple[str | None, str | None]:
 
 
 def check_api_key(backend: str, caller_has_api_key: bool) -> str | None:
-    """Refuse claude tasks when ANTHROPIC_API_KEY is present in daemon or caller env."""
+    """Refuse claude tasks when billing/provider env vars, unsafe settings, or caller API key are present."""
     if backend != "claude":
         return None
-    if os.environ.get("ANTHROPIC_API_KEY"):
-        return "claude backend refused while ANTHROPIC_API_KEY is set"
+    env_err = check_claude_preflight()
+    if env_err is not None:
+        return env_err
     if caller_has_api_key:
         return "claude backend refused when caller has API key"
     return None
@@ -603,11 +609,15 @@ def extract_brief(message: Message | None) -> tuple[str | None, str | None, int 
 
 
 def check_opus_rule(model: str | None, brief: str) -> str | None:
-    """Require opus tasks to begin with Review, Verify, Design, or Diagnose."""
-    if model and "opus" in model.lower():
+    """Require opus and fable tasks to begin with Review, Verify, Design, or Diagnose."""
+    if model and ("opus" in model.lower() or "fable" in model.lower()):
         first_line = brief.split("\n", 1)[0]
         if not OPUS_TITLE_RE.match(first_line):
-            return "opus model requires brief first line starting with Review, Verify, Design or Diagnose"
+            tier = "fable" if "fable" in model.lower() else "opus"
+            return (
+                f"{tier} model requires brief first line starting with "
+                "Review, Verify, Design or Diagnose"
+            )
     return None
 
 
@@ -670,12 +680,16 @@ class DaemonAgentExecutor(AgentExecutor):
         audit: AuditLog,
         backends: dict[str, BackendFn] | None = None,
         queue_timeout: float = DEFAULT_QUEUE_TIMEOUT,
+        claude_startup_refusal: str | None = None,
     ) -> None:
         self._home = home
         self._out_dir = home / "out"
         self._audit = audit
-        self._backends = backends
+        self._backends: dict[str, BackendFn] = (
+            dict(DEFAULT_BACKENDS) if backends is None else dict(backends)
+        )
         self._queue_timeout = queue_timeout
+        self._claude_startup_refusal = claude_startup_refusal
         self._semaphores: dict[str, asyncio.Semaphore] = {
             name: asyncio.Semaphore(cap) for name, cap in CONCURRENCY_CAPS.items()
         }
@@ -686,6 +700,8 @@ class DaemonAgentExecutor(AgentExecutor):
         self._task_done: dict[str, asyncio.Event] = {}
 
     async def _check_runtime(self, spec: TaskSpec) -> tuple[str | None, str | None]:
+        if spec.backend == "claude" and self._claude_startup_refusal is not None:
+            return None, self._claude_startup_refusal
         api_err = check_api_key(spec.backend, spec.caller_has_api_key)
         if api_err is not None:
             return None, api_err
@@ -758,7 +774,11 @@ class DaemonAgentExecutor(AgentExecutor):
                 return
             assert brief is not None
 
-            opus_err = check_opus_rule(spec.model, brief)
+            opus_err = (
+                check_claude_model(spec.model, brief)
+                if spec.backend == "claude"
+                else check_opus_rule(spec.model, brief)
+            )
             if opus_err is not None:
                 await _fail(opus_err)
                 return
@@ -794,7 +814,7 @@ class DaemonAgentExecutor(AgentExecutor):
             await updater.start_work()
             logger.info("task=%s state=working backend=%s", task_id, spec.backend)
 
-            backend_fn = (self._backends or {}).get(spec.backend, stub_backend)
+            backend_fn = self._backends.get(spec.backend, stub_backend)
             self._task_specs[task_id] = spec
             self._task_cwds[task_id] = resolved_cwd
             if hasattr(backend_fn, "run_task"):
@@ -813,12 +833,21 @@ class DaemonAgentExecutor(AgentExecutor):
                     brief_length=brief_length,
                 )
             else:
-                maybe = backend_fn(
-                    backend=spec.backend,
-                    cwd=resolved_cwd,
-                    model=spec.model,
-                    brief=brief,
-                )
+                backend_kwargs: dict[str, Any] = {
+                    "backend": spec.backend,
+                    "cwd": resolved_cwd,
+                    "model": spec.model,
+                    "brief": brief,
+                }
+                try:
+                    sig = inspect.signature(backend_fn)
+                    if "daemon_home" in sig.parameters or any(
+                        p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()
+                    ):
+                        backend_kwargs["daemon_home"] = self._home
+                except (TypeError, ValueError):
+                    pass
+                maybe = backend_fn(**backend_kwargs)
             result = await maybe if inspect.isawaitable(maybe) else maybe
             if task_id in self._canceled_tasks:
                 if not audited:
@@ -1211,7 +1240,7 @@ def _build_agent_card(port: int) -> AgentCard:
 def _default_backends(home: Path, audit: AuditLog) -> dict[str, Any]:
     from a2a_daemon.agy_backend import AgyBackend
 
-    return {"agy": AgyBackend(home=home, audit=audit)}
+    return {**DEFAULT_BACKENDS, "agy": AgyBackend(home=home, audit=audit)}
 
 
 def create_daemon(
@@ -1220,6 +1249,7 @@ def create_daemon(
     port: int = DEFAULT_PORT,
     backends: dict[str, BackendFn] | None = None,
     queue_timeout: float = DEFAULT_QUEUE_TIMEOUT,
+    claude_startup_refusal: str | None = None,
 ) -> DaemonRuntime:
     """Initialize secure home state, token, audit log, and guarded ASGI app."""
     configure_logging()
@@ -1237,6 +1267,7 @@ def create_daemon(
             audit=audit,
             backends=resolved_backends,
             queue_timeout=queue_timeout,
+            claude_startup_refusal=claude_startup_refusal,
         )
         handler = GuardedRequestHandler(
             agent_executor=executor,
@@ -1377,13 +1408,20 @@ def build_uvicorn_config(
 
 def serve(*, home: str | Path | None = None, port: int = DEFAULT_PORT) -> None:
     """Run the localhost A2A daemon on 127.0.0.1:<port>."""
+    resolved_home = resolve_home(home)
+    claude_startup_refusal = check_claude_env()
+    scrub_process_env()
     sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     try:
         sock.bind((DEFAULT_HOST, port))
         sock.listen(64)
         actual_port = sock.getsockname()[1]
-        runtime = create_daemon(home=home, port=actual_port)
+        runtime = create_daemon(
+            home=resolved_home,
+            port=actual_port,
+            claude_startup_refusal=claude_startup_refusal,
+        )
     except BaseException:
         sock.close()
         raise

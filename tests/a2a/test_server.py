@@ -28,6 +28,8 @@ uvicorn = pytest.importorskip("uvicorn")
 
 from a2a_daemon import server as a2a_server  # noqa: E402
 from tests.a2a.helpers import (  # noqa: E402
+    clear_claude_env,
+    make_daemon_dirs,
     raw_http as _raw_http,
     read_audit as _read_audit,
     rpc_post as _rpc_post,
@@ -45,17 +47,20 @@ def _wait_for_audit(home: Path, task_id: str, *, timeout: float = 5.0) -> list[d
         time.sleep(0.01)
 
 
+@pytest.fixture(autouse=True)
+def _isolate_claude_user_config(tmp_path: Path) -> Any:
+    cfg_dir = tmp_path / "isolated_claude_cfg"
+    cfg_dir.mkdir(exist_ok=True)
+    with pytest.MonkeyPatch.context() as mp:
+        clear_claude_env(mp)
+        mp.setenv("CLAUDE_CONFIG_DIR", str(cfg_dir))
+        yield
+
+
 @pytest.fixture
 def daemon_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
-    home = tmp_path / "loopkit_home"
-    allowed_root = tmp_path / "repos"
-    allowed_root.mkdir()
-    work_dir = allowed_root / "proj"
-    work_dir.mkdir()
-
-    home.mkdir(mode=0o700)
-    (home / "allow.txt").write_text(f"{allowed_root}\n", encoding="utf-8")
+    clear_claude_env(monkeypatch)
+    home, allowed_root, work_dir = make_daemon_dirs(tmp_path)
 
     runtime, port, uv_server, thread, sock = _start_live_daemon(home)
     try:
@@ -810,27 +815,34 @@ def test_strict_schema_parts_brief_cap_push_followup_opus_and_api_key(
         "caller has api key",
     )
 
-    # Opus rule (case-insensitive)
-    for bad_model in ("opus", "OPUS", "Claude-Opus-4"):
+    # Opus and fable rules (case-insensitive) + model allowlist for claude
+    for bad_model in ("opus", "OPUS", "Claude-Opus-4", "fable", "FABLE", "claude-fable-5-2"):
         _expect_failed_task(
             _send_message_params("Implement feature", cwd=cwd, backend="claude", model=bad_model),
-            "opus model requires",
+            "requires brief first line",
+        )
+
+    for disallowed_model in ("default", "opusplan", "best", "unknown-alias"):
+        _expect_failed_task(
+            _send_message_params("Review the module", cwd=cwd, backend="claude", model=disallowed_model),
+            "unsupported claude model",
         )
 
     for prefix in ("Review", "Verify", "Design", "Diagnose"):
-        before = len(_read_audit(home))
-        status, opus_ok = _rpc_post(
-            port,
-            token,
-            "SendMessage",
-            _send_message_params(f"{prefix} the module", cwd=cwd, backend="claude", model="Claude-Opus-4"),
-        )
-        assert status == 200
-        assert opus_ok["result"]["task"]["status"]["state"] == "TASK_STATE_COMPLETED"
-        audits = _read_audit(home)
-        assert len(audits) == before + 1
-        assert audits[-1]["final_state"] == "completed"
-        assert audits[-1]["refusal_reason"] is None
+        for allowed_review_model in ("Claude-Opus-4", "claude-fable-5-2"):
+            before = len(_read_audit(home))
+            status, opus_ok = _rpc_post(
+                port,
+                token,
+                "SendMessage",
+                _send_message_params(f"{prefix} the module", cwd=cwd, backend="claude", model=allowed_review_model),
+            )
+            assert status == 200
+            assert opus_ok["result"]["task"]["status"]["state"] == "TASK_STATE_COMPLETED"
+            audits = _read_audit(home)
+            assert len(audits) == before + 1
+            assert audits[-1]["final_state"] == "completed"
+            assert audits[-1]["refusal_reason"] is None
 
 
 def test_rpc_errors_audited_and_parse_errors_sanitized(
@@ -1261,7 +1273,7 @@ def test_queues_concurrency_caps_timeout_and_post_queue_rechecks(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    clear_claude_env(monkeypatch)
     home = tmp_path / "queue_home"
     home.mkdir(mode=0o700)
     allowed_root = tmp_path / "repos"
@@ -1435,7 +1447,7 @@ def test_executor_audit_ordering_short_circuit_cancel_exceptions_and_lifespan(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    clear_claude_env(monkeypatch)
     home = tmp_path / "exec_home"
     home.mkdir(mode=0o700)
     allowed_root = tmp_path / "repos"
@@ -1737,7 +1749,7 @@ def test_executor_audit_ordering_short_circuit_cancel_exceptions_and_lifespan(
 
 
 def test_happy_path_output_file_summary_cap_and_audit_fields(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    clear_claude_env(monkeypatch)
     home = tmp_path / "happy_home"
     home.mkdir(mode=0o700)
     allowed_root = tmp_path / "repos"
@@ -1822,3 +1834,192 @@ def test_happy_path_output_file_summary_cap_and_audit_fields(tmp_path: Path, mon
         thread.join(timeout=5.0)
         runtime.close()
         sock.close()
+
+
+def test_explicit_backends_dict_does_not_keep_default_claude(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    home = tmp_path / "backends_home"
+    home.mkdir(mode=0o700)
+    allowed_root = tmp_path / "repos"
+    allowed_root.mkdir()
+    cwd = allowed_root / "proj"
+    cwd.mkdir()
+    (home / "allow.txt").write_text(f"{allowed_root}\n", encoding="utf-8")
+
+    called_real_claude = False
+
+    async def _fail_if_called(**_kwargs: Any) -> Any:
+        nonlocal called_real_claude
+        called_real_claude = True
+        raise AssertionError("real claude backend must not be registered")
+
+    monkeypatch.setitem(a2a_server.DEFAULT_BACKENDS, "claude", _fail_if_called)
+
+    async def _only_agy(*, backend: str, cwd: str, model: str | None, brief: str) -> a2a_server.BackendResult:
+        del backend, cwd, model, brief
+        return a2a_server.BackendResult(output="agy only")
+
+    rt_empty = a2a_server.create_daemon(home=home, port=7401, backends={})
+    try:
+        assert "claude" not in rt_empty.executor._backends
+    finally:
+        rt_empty.close()
+
+    runtime, port, uv_server, thread, sock = _start_live_daemon(home, backends={"agy": _only_agy})
+    try:
+        assert "claude" not in runtime.executor._backends
+        status, resp = _rpc_post(
+            port,
+            runtime.token,
+            "SendMessage",
+            _send_message_params("Review this", cwd=cwd, backend="claude"),
+        )
+        assert status == 200
+        assert resp["result"]["task"]["status"]["state"] == "TASK_STATE_COMPLETED"
+        assert "stub ok" in resp["result"]["task"]["artifacts"][0]["parts"][0]["text"]
+        assert not called_real_claude
+    finally:
+        uv_server.should_exit = True
+        thread.join(timeout=5.0)
+        runtime.close()
+        sock.close()
+
+
+def test_serve_scrubs_os_environ_and_retains_startup_claude_refusal(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    home = tmp_path / "serve_home"
+    allowed_root = tmp_path / "repos"
+    allowed_root.mkdir()
+    cwd = allowed_root / "proj"
+    cwd.mkdir()
+
+    monkeypatch.setenv("LOOPKIT_A2A_HOME", str(home))
+    monkeypatch.setenv("PATH", "/usr/bin:/bin")
+    monkeypatch.setenv("HOME", str(tmp_path / "owner_home"))
+    monkeypatch.setenv("LANG", "C.UTF-8")
+    monkeypatch.delenv("TMPDIR", raising=False)
+    monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
+    monkeypatch.setenv("SECRET_DAEMON_VAR", "must_be_scrubbed")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-startup")
+
+    captured: dict[str, Any] = {}
+
+    class _FakeServer:
+        def __init__(self, config: Any) -> None:
+            self.config = config
+
+        def run(self, *, sockets: list[socket.socket]) -> None:
+            del sockets
+            captured["env_during_serve"] = dict(os.environ)
+            app = self.config.app
+            (home / "allow.txt").write_text(f"{allowed_root}\n", encoding="utf-8")
+            token = (home / "token").read_text(encoding="utf-8").strip()
+
+            async def _send_via_asgi(backend: str) -> dict[str, Any]:
+                payload = json.dumps(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 1,
+                        "method": "SendMessage",
+                        "params": _send_message_params("Review this", cwd=cwd, backend=backend),
+                    }
+                ).encode("utf-8")
+                sent = False
+                chunks: list[bytes] = []
+
+                async def _recv() -> dict[str, Any]:
+                    nonlocal sent
+                    if not sent:
+                        sent = True
+                        return {"type": "http.request", "body": payload, "more_body": False}
+                    return {"type": "http.disconnect"}
+
+                async def _send(msg: dict[str, Any]) -> None:
+                    if msg["type"] == "http.response.body":
+                        chunks.append(msg.get("body", b""))
+
+                host = next(h for h in app._allowed_hosts if h.startswith("127.0.0.1:"))
+                scope = {
+                    "type": "http",
+                    "asgi": {"version": "3.0"},
+                    "http_version": "1.1",
+                    "method": "POST",
+                    "path": "/",
+                    "raw_path": b"/",
+                    "query_string": b"",
+                    "headers": [
+                        (b"host", host.encode("ascii")),
+                        (b"authorization", f"Bearer {token}".encode("ascii")),
+                        (b"content-type", b"application/json"),
+                        (b"a2a-version", b"1.0"),
+                        (b"content-length", str(len(payload)).encode("ascii")),
+                    ],
+                }
+                await app(scope, _recv, _send)
+                return json.loads(b"".join(chunks).decode("utf-8"))
+
+            captured["claude_resp"] = asyncio.run(_send_via_asgi("claude"))
+            captured["agy_resp"] = asyncio.run(_send_via_asgi("agy"))
+
+    monkeypatch.setattr(a2a_server.uvicorn, "Server", _FakeServer)
+    # Keep the real agy backend out of this test; only the Claude startup refusal is under test.
+    monkeypatch.setattr(
+        a2a_server,
+        "_default_backends",
+        lambda _home, _audit: {**a2a_server.DEFAULT_BACKENDS, "agy": a2a_server.stub_backend},
+    )
+    a2a_server.serve(port=0)
+
+    assert home.is_dir()
+    assert set(captured["env_during_serve"].keys()) == {"PATH", "HOME", "LANG"}
+    assert "SECRET_DAEMON_VAR" not in captured["env_during_serve"]
+    assert "ANTHROPIC_API_KEY" not in captured["env_during_serve"]
+
+    claude_resp = captured["claude_resp"]
+    assert claude_resp["result"]["task"]["status"]["state"] == "TASK_STATE_FAILED"
+    assert "anthropic_api_key" in claude_resp["result"]["task"]["status"]["message"]["parts"][0]["text"].lower()
+
+    agy_resp = captured["agy_resp"]
+    assert agy_resp["result"]["task"]["status"]["state"] == "TASK_STATE_COMPLETED"
+
+
+def test_daemon_refuses_unsafe_user_settings_for_claude_only(
+    daemon_env: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    port = daemon_env["port"]
+    token = daemon_env["token"]
+    home = daemon_env["home"]
+    cwd = daemon_env["cwd"]
+    tmp_path = daemon_env["tmp_path"]
+
+    bad_cfg = tmp_path / "bad_user_cfg"
+    bad_cfg.mkdir()
+    (bad_cfg / "settings.json").write_text(
+        json.dumps({"env": {"ANTHROPIC_AUTH_TOKEN": "tok-in-settings"}}),
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(bad_cfg))
+
+    before = len(_read_audit(home))
+    status, resp = _rpc_post(
+        port,
+        token,
+        "SendMessage",
+        _send_message_params("Review this", cwd=cwd, backend="claude"),
+    )
+    assert status == 200
+    assert resp["result"]["task"]["status"]["state"] == "TASK_STATE_FAILED"
+    audits = _read_audit(home)
+    assert len(audits) == before + 1
+    assert audits[-1]["final_state"] == "refused"
+
+    status_agy, resp_agy = _rpc_post(
+        port,
+        token,
+        "SendMessage",
+        _send_message_params("hello", cwd=cwd, backend="agy"),
+    )
+    assert status_agy == 200
+    assert resp_agy["result"]["task"]["status"]["state"] == "TASK_STATE_COMPLETED"
