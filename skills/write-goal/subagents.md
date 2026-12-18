@@ -53,12 +53,16 @@ started it: another agent's run matches the same pattern.
 
 **gitleaks scans the branch only** (`--log-opts origin/main..HEAD`, or the PR diff), never full history; in a repo with a heavy lock, only under heavy. Chief-of-agents, 2026-12-17: a bare full-history `gitleaks detect` ran at 1340% CPU and pushed the machine's load to 89.
 
-## An agy builder
+## Subagents on agy
 
-When the repo sets `"builder": "agy"` in `.claude/loopkit.json`, build steps run with `agy` instead of a sonnet subagent (`models.md`).
+When the repo sets `"subagents": "agy"` in `.claude/loopkit.json`, everything an L2 or L3 session dispatches below itself goes to agy instead of a Claude subagent (`models.md`).
 
-- **How a step starts:** from the lane's own worktree, run `agy --dangerously-skip-permissions --model <model> -p "<the step's prompt>"`. Name the model (`agy models` lists them): agy's default model has failed with a 404 before any change, while a named one worked.
-- **What the flag does:** it turns off agy's own permission prompts for that one session. The guard is then the brief and the rules, not agy's prompts, so every brief binds the run to its own worktree and branch and lists what still needs the owner: a force-push, a write to production outside the deploy, deleting a branch or data, a secret, spending money, mail or chat to a person.
-- **File-edit rule:** the file-edit rule holds for agy as for any subagent. Files change only with the agent's own file tools (read and edit tools, never `sed -i`, a script that writes files, a heredoc, `>`, `>>` or `tee`).
-- **Watch and fallback:** it is watched like any worker (10 minutes with no commit, file change or process). When agy cannot start, exits non-zero, or stalls twice, the step goes to a sonnet subagent, written as a `Ruling:` and reported to the parent.
+- **Scope:** build steps, every kind of review, diagnosis and research all go to agy; a plan step for any of them may say `Model: agy`. The sessions at L0 to L3 stay as they are.
+- **Start:** from the work's own worktree, run the repo's `subagent_command` (default `agy --dangerously-skip-permissions -p`), then `--model <id>` from `subagent_models` (`build` or `review`, matching `subagent_models_allowed` if set), then the prompt. Always name the model: an agent's default model has failed with a 404 before any change, while a named one worked.
+- **Permission prompts:** `--dangerously-skip-permissions` turns off the agent's own permission prompts for that one session. It removes prompts, not rules. The guard is the brief: every brief binds the run to its own worktree and branch and lists what still needs the owner (a force-push, a write to production outside the deploy, deleting a branch or data, a secret, spending money, mail or chat to a person).
+- **File-edit rule:** files change only with the agent's own file tools (never `sed -i`, a script that writes files, a heredoc, `>`, `>>` or `tee`).
+- **Review independence:** a review is a fresh run with its own read-only brief and its own instructions, never a continuation of the build's conversation, and at the higher effort level where the model family has one. A repo that wants the review on a different model sets `"review_model_differs": true` (default `false`).
+- **Named agents:** a repo's own named agent (a UX reviewer, say) keeps its rule: its definition is the brief the run is given.
+- **Watch and fallback:** watched like any worker (10 minutes with no commit, file change or process). After two unusable tries the step goes to the previous runner (a Claude subagent on the model the kit names for that work), written as a `Ruling:` and reported to the parent with the step and the reason.
+- **The record:** run `progress.py <slug> dispatch <plan>.<step> --runner <name> --model <id>` at each dispatch, so the progress file shows which runner and model did each step and how long it took.
 - **Reporting:** it reports in its final output and messages no other session.
