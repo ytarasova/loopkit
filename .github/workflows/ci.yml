@@ -90,10 +90,14 @@ jobs:
       - run: |
           git init -q "$RUNNER_TEMP/repo"
           mkdir -p "$RUNNER_TEMP/repo/.claude/skills"
-          cp -R skills/write-goal "$RUNNER_TEMP/repo/.claude/skills/write-goal"
+          python3 scripts/copy_kit.py skills/write-goal "$RUNNER_TEMP/repo/.claude/skills/write-goal"
           git -C "$RUNNER_TEMP/repo" config user.name fixture
           git -C "$RUNNER_TEMP/repo" config user.email fixture@example.invalid
-      - run: python3 -W error::DeprecationWarning .claude/skills/write-goal/scripts/test_goal_kit.py
+      - run: |
+          test -z "$(find .claude/skills/write-goal -name 'test_*' -o -name tests)"
+          python3 -W error::DeprecationWarning .claude/skills/write-goal/scripts/new-goal.py --help >/dev/null
+          python3 -W error::DeprecationWarning .claude/skills/write-goal/scripts/check-goal.py --help >/dev/null
+          python3 -W error::DeprecationWarning .claude/skills/write-goal/scripts/check-pr.py --help >/dev/null
         working-directory: ${{ runner.temp }}/repo
 
   typecheck:  # the same two commands as README, "Type checks"; the tool versions are pinned there and here
