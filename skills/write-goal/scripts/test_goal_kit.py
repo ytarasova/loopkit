@@ -3201,9 +3201,11 @@ def kit_flow_test() -> None:
                 for _ in range(3):
                     began = time.process_time(); fn(text); runs.append(time.process_time() - began)
                 return min(runs)
-            return best(n) / max(best(n // 2), 1e-4) < 3
+            full, half = best(n), best(n // 2)
+            assert half >= 0.005, f"input too small to time: {half * 1000:.1f} ms"  # below that the ratio is noise
+            return full / half < 3
         secret = __import__("importlib").import_module("check-pr").SECRET
-        for make, n in ((lambda n: "pwd=" * n, 250_000), (lambda n: "a." * n, 500_000), (lambda n: "AKIA" * n + "EXAMPLE", 250_000),
+        for make, n in ((lambda n: "pwd=" * n, 250_000), (lambda n: "a." * n, 500_000), (lambda n: "AKIA" * n + "EXAMPLE", 500_000),
                         (lambda n: "a" * n + "://", 1_000_000), (lambda n: "eyJ" * n, 333_333), (lambda n: "token=<" * n, 142_857),
                         (lambda n: " -u a:<" * n, 142_857)):
             # finditer, as check-pr does: every start, not the first match
