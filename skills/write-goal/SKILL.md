@@ -72,7 +72,7 @@ Evidence by level. Take the lowest level the change allows; the L2 may raise it,
 | --- | --- | --- | --- |
 | **R0** | Text, docs, config; outside every `risk_r2` path and `risk_r2_diff` pattern; at most 50 changed lines; text and docs only (a changed file not matched by `not_code`, and not under `plans_dir`, is not: R1 or R2); no logic. | CI green and one review line. No mutation. `check-pr.py` as it asks today. | 15 min |
 | **R1** | Ordinary logic. | The test first. Mutation (unless the repo's `mutation` setting is `none`): every mutant on the changed lines, with the repo's standard mutation tool, within the 10-minute box, covering tests only; `mutation: not-applicable, <why>` where there is no logic. One sonnet review and one fix round (run rules, below). `check-pr.py` as it asks today: Assurance, Evidence by use case with its live proof, Signal. A diff of at most about 200 changed lines (`r1_lines`; a warning). | 45 min |
-| **R2** | A `risk_r2` path or pattern; guards, security, privacy, auth, shared-state writers and design. | A plan check of about 3 minutes on opus before code. An opus or fable independent review. Mutation (unless `mutation` is `none`): the full set of mutants for the diff, run with the repo's standard mutation tool, covering tests only, 20-minute box. Live proof and a signal. | 2 h |
+| **R2** | A `risk_r2` path or pattern; guards, security, privacy, auth, shared-state writers and design. | A plan check of about 3 minutes on opus before code. An independent review on opus, fable or gemini-4-neon-xhigh. Mutation (unless `mutation` is `none`): the full set of mutants for the diff, run with the repo's standard mutation tool, covering tests only, 20-minute box. Live proof and a signal. | 2 h |
 
 Verification uses the standard tool for the job: mutation with mutmut or cosmic-ray for Python and Stryker `--incremental` for
 TypeScript, lint with ruff, tests with the language's standard runner. A home-grown tool needs a stated reason and the L1's agreement.
@@ -87,8 +87,8 @@ draft, only when its evidence, review rounds and `check-pr.py` are done on its h
 
 The run rules:
 
-- One review and one fix round at every level: an open bug or security finding is always fixed and that fix checked, however many rounds; only wording or evidence-format rounds go. R2 keeps independent Opus or Fable review and live proof.
-- Opus or fable only for intake, goal drafting, design decisions and R2 review; the rest runs on sonnet or haiku.
+- One review and one fix round at every level: an open bug or security finding is always fixed and that fix checked, however many rounds; only wording or evidence-format rounds go. R2 keeps independent review (opus, fable or gemini-4-neon-xhigh) and live proof.
+- Opus or fable only for intake, goal drafting and design decisions; the rest runs on sonnet or haiku.
 - The owner sets any depth.
 
 ## The lifecycle
@@ -205,8 +205,8 @@ plan names, as chosen by [`models.md`](models.md): `Orchestrator:` Opus 5.5 or
 Fable 5.2, the model for its design decisions; haiku, sonnet or opus per step;
 reviewers on at least the implementer's model. Subagents that write code (implement, fix, port, write
 tests) run on sonnet, or haiku for mechanical work; opus or fable is for
-design decisions (the design before a build, a failed gate's diagnosis) and
-R2 review. The orchestrator session writes no code itself, review fixes
+design decisions (the design before a build, a failed gate's diagnosis); an R2
+review may also run on gemini-4-neon-xhigh. The orchestrator session writes no code itself, review fixes
 included. A build step that fails twice goes back to its design (written on
 opus), then is rebuilt on sonnet, never up to opus; `check-goal.py` fails a plan
 step on opus or fable unless its title (its words before the first colon or
