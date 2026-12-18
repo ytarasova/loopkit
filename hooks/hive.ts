@@ -14,7 +14,9 @@
 // Receipt    session.receive carries no sender address, only `origin.plugin` and the text. So hive_send puts one
 //            header line first in the text, and the receiver accepts it only as the first line, only when the engine
 //            says this plugin composed the message, and only when the registry holds that name with that session
-//            id. The model reads the hive's own line, then the sender's words inside a block whose delimiter is a
+//            id; when the host's wrapper was stripped, the pid in its socket path is compared with the registry's pid
+//            for that name (a binding, not a proof: the host sets it, and a same-user process can speak as another's
+//            pid only by owning that process). The model reads the hive's own line, then the sender's words inside a block whose delimiter is a
 //            random code made for that message: nothing inside the block can pass as the hive's line.
 //
 // SECURITY CEILING. The level files and the registry are plain files any local process of the owner's user can
@@ -299,15 +301,16 @@ function relation(self: Identity, from: Entry, entries: Map<string, Entry>, file
 // end. The open line has an exact shape that holds no quote or newline in any field, whatever the host does to
 // those in a name (a name outside loopkit's own session pattern is not stripped), so the sender cannot end the open
 // line early. The host escapes a close tag inside the sender's text, so an unescaped one in the middle means an odd
-// shape: then nothing is stripped. Only the outermost wrapper, once. Nothing the wrapper says is used.
-const WRAP_OPEN = /^<cross-session-message from="uds:\/tmp\/cc-socks\/[1-9][0-9]{0,9}\.sock" from-name="(?!\.\.?")[A-Za-z0-9 '._-]{1,64}" from-mode="[a-z][a-z-]{0,31}">\n/
+// shape: then nothing is stripped. Only the outermost wrapper, once. Of what the wrapper says only the socket pid is
+// used, and only to be compared with the registry's pid for the header's sender (see receipt).
+const WRAP_OPEN = /^<cross-session-message from="uds:\/tmp\/cc-socks\/([1-9][0-9]{0,9})\.sock" from-name="(?!\.\.?")[A-Za-z0-9 '._-]{1,64}" from-mode="[a-z][a-z-]{0,31}">\n/
 const WRAP_CLOSE = '</cross-session-message>'
-function unwrap(text: string): string | undefined {
+function unwrap(text: string): { inner: string; pid: string } | undefined {
   const open = WRAP_OPEN.exec(text)
   if (open === null || !text.endsWith(`\n${WRAP_CLOSE}`)) return undefined
   // ponytail: with the open line's "\n" shared with the close's, the slice is empty, and an empty text has no header
   const inner = text.slice(open[0].length, text.length - WRAP_CLOSE.length - 1)
-  return inner.includes(WRAP_CLOSE) ? undefined : inner
+  return inner.includes(WRAP_CLOSE) ? undefined : { inner, pid: open[1] ?? '' }
 }
 
 // A peer's message as the model reads it. A header counts only as the message's very first line, and is taken out
@@ -316,7 +319,8 @@ async function receipt($: EngineInterface, self: Identity, whole: string, plugin
   // a message without this plugin's stamp (a model's own send, another plugin's) is never checked
   if (plugin !== $.plugin.name) return block(UNKNOWN, whole)
   // the host wraps a peer message before this hook sees it: the header is the first line of what is inside
-  const text = unwrap(whole) ?? whole
+  const wrapped = unwrap(whole)
+  const text = wrapped?.inner ?? whole
   const cut = text.indexOf('\n')
   const header = HEADER.exec(cut < 0 ? text : text.slice(0, cut))
   const body = header === null ? text : cut < 0 ? '' : text.slice(cut + 1)
@@ -329,7 +333,9 @@ async function receipt($: EngineInterface, self: Identity, whole: string, plugin
   const files = await levels($)
   const entries = await registry($, files)
   const from = okName(claim.from) ? entries.get(claim.from) : undefined
-  if (from !== undefined && from.session === claim.session && from.name !== self.name) {
+  // a stripped wrapper's socket pid (set by the host to the sending session's own process) must be the registry's pid
+  const bound = wrapped === undefined || (/^[1-9][0-9]*$/.test(from?.pid ?? '') && wrapped.pid === from?.pid)
+  if (from !== undefined && bound && from.session === claim.session && from.name !== self.name) {
     const how = relation(self, from, entries, files)
     const who = { parent: `your parent ${from.name} (${from.level})`, above: `${from.name} (${from.level}), above you`, child: `your child ${from.name} (${from.level})`, other: `${from.name} (${from.level}), not above you` }[how]
     // the Orca session ID is the registry's, never the message's; no file path is ever shown as a way to check
