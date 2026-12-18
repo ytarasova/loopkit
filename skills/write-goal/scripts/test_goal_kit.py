@@ -1190,6 +1190,9 @@ def gemini_models_test() -> None:
         on = lambda name: check(master=m.replace("Model: sonnet, a specified function.", f"Model: {name}, a specified function."))
         for name in ("gemini-pro-orchestrator-neon", "gemini-4-neon-high", "gemini-4-neon-xhigh", "gemini-4-hydrogen-high", "gemini-4-hydrogen-low"):
             assert said not in on(name), name
+        # a full stop ends a sentence, so a name followed by `. ` or `.` at the line end is accepted
+        assert said not in check(master=m.replace("Model: sonnet, a specified function.", "Model: gemini-4-neon-high. a specified function."))
+        assert said not in check(master=m.replace("Model: sonnet, a specified function.", "Model: gemini-4-neon-high.\na specified function."))
         for name in ("gemini-cli", "gemini", "gemini-4-neon-low", "gemini-4-hydrogen-xhigh", "gemini-4-neon-xhigh-low", "gemini-4-neon-high/x",
                      "gemini-4-neon-high:low", "gemini-4-neon-high.5", "gemini-4-neon-higher", "gemini-pro-orchestrator-neon-x"):
             assert said in on(name), name
@@ -2086,6 +2089,9 @@ def gemini_reviewer_test() -> None:
         for bad in ("gemini", "gemini-cli", "gemini-4-hydrogen-xhigh", "gemini-4-neon", "gemini-4-neon-low", "gemini-4-neon-medium",
                     "gemini-4-neon-high", "gemini-4-neon-xhigh-low", "gemini-4-neon-xhigh/low", "gemini-4-neon-xhigh:low"):
             assert any("names no model" in x for x in probs(CI_BODY.replace("opus", bad), risk=risk)), (risk, bad)
+    # a full stop right after the name ends the sentence and is accepted
+    for risk in ("R1", "R2"):
+        assert probs(CI_BODY.replace("by a fresh opus context", "by gemini-4-neon-xhigh."), risk=risk) == [], risk
     # R2: opus, fable and gemini-4-neon-xhigh pass; sonnet, other levels and any other gemini do not
     for ok in ("opus", "fable", high):
         assert probs(CI_BODY.replace("opus", ok), risk="R2") == [], ok
