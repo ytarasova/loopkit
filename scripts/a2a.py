@@ -1003,7 +1003,8 @@ def _cmd_verify(args: argparse.Namespace) -> int:
     digest = _text_digest(args)
     request: dict[str, Any] = {"action": "verify", "sha256": digest, "sender_pid": args.sender_pid}
     if args.hive_sender is not None and args.hive_mark is None:
-        raise ClientError("--hive-sender needs --hive-mark")
+        print("error: --hive-sender needs --hive-mark", file=sys.stderr)
+        return 2  # a usage error, like a bad flag
     if args.hive_mark is not None:  # audit-only claim from the old hive hook; it changes neither the mark nor the exit code
         request["hive"] = {"mark": args.hive_mark, "sender": args.hive_sender}
     reply = _peer_raw(resolve_home(args.home), request)
@@ -1030,44 +1031,68 @@ SHADOW_TAIL_BYTES = 4 << 20
 
 def _cmd_shadow_report(args: argparse.Namespace) -> int:
     """Summarise the hive-vs-daemon agreement lines in the last 4 MiB of <home>/audit.jsonl."""
-    path = resolve_home(args.home) / "audit.jsonl"
+    home = resolve_home(args.home)
     try:
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        dir_fd = os.open(home, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     except (OSError, ValueError) as exc:
         raise ClientError(f"cannot read audit log: {getattr(exc, 'strerror', None) or exc}") from exc
     try:
-        st = os.fstat(fd)
-        if not stat.S_ISREG(st.st_mode) or st.st_uid != os.geteuid():
-            raise ClientError("audit log is not a regular file of ours")
-        start = max(0, st.st_size - SHADOW_TAIL_BYTES)
-        os.lseek(fd, start, os.SEEK_SET)
-        data = b""
-        while len(data) < SHADOW_TAIL_BYTES + 65536 and (chunk := os.read(fd, 1 << 20)):
-            data += chunk
+        hst = os.fstat(dir_fd)
+        if not stat.S_ISDIR(hst.st_mode) or hst.st_uid != os.geteuid() or stat.S_IMODE(hst.st_mode) != 0o700:
+            raise ClientError("home is not a private directory (owner only, mode 0700)")
+        fd = os.open("audit.jsonl", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=dir_fd)
+        try:
+            st = os.fstat(fd)
+            if not stat.S_ISREG(st.st_mode) or st.st_uid != os.geteuid() or stat.S_IMODE(st.st_mode) != 0o600:
+                raise ClientError("audit log is not a regular file of ours with mode 0600")
+            size = st.st_size  # read at most this much: lines appended meanwhile are not part of this report
+            start = max(0, size - SHADOW_TAIL_BYTES)
+            begin = max(0, start - 1)  # one byte early, so a line that starts exactly at `start` is seen whole
+            os.lseek(fd, begin, os.SEEK_SET)
+            data = b""
+            while len(data) < size - begin and (chunk := os.read(fd, min(1 << 20, size - begin - len(data)))):
+                data += chunk
+        finally:
+            os.close(fd)
     except OSError as exc:
         raise ClientError(f"cannot read audit log: {exc.strerror or exc}") from exc
     finally:
-        os.close(fd)
+        os.close(dir_fd)
     lines = data.split(b"\n")
     if start:
-        lines = lines[1:]  # the first line of a tail read is probably cut
-    agree = mismatch = run = spoof = 0
+        lines = lines[1:]  # the first piece is a cut half line, or empty when the byte before `start` was a newline
+    agree = mismatch = run = spoof = stamped = invalid = bad = 0
     last_bad: Any = None
     for raw in lines:
+        if not raw.strip():
+            continue
         try:
             rec = json.loads(raw)
         except (ValueError, RecursionError):
-            continue
+            rec = None
         if not isinstance(rec, dict):
+            bad += 1
             continue
         if rec.get("event") == "refusal" and rec.get("action") in ("verify", "stamp"):
             spoof += 1
-        elif rec.get("event") == "verify" and isinstance(rec.get("agree"), bool):
+        elif rec.get("event") == "verify" and rec.get("hive") == "invalid":
+            invalid, run = invalid + 1, 0  # a broken claim is not a clean run
+        elif (
+            rec.get("event") == "verify"
+            and rec.get("outcome") == "ok"
+            and isinstance(rec.get("agree"), bool)
+            and rec.get("daemon_mark") in ("above", "not_above", "unknown")
+        ):
             if rec["agree"]:
                 agree, run = agree + 1, run + 1
+                stamped += rec["daemon_mark"] != "unknown"
             else:
                 mismatch, run, last_bad = mismatch + 1, 0, rec.get("time")
-    print(f"compared={agree + mismatch} agree={agree} mismatch={mismatch} consecutive={run} last_mismatch={'none' if last_bad is None else _cell(last_bad)} spoof_refused={spoof}")
+    last = "none" if mismatch == 0 else "-" if last_bad is None else _cell(last_bad)
+    print(
+        f"compared={agree + mismatch} agree={agree} mismatch={mismatch} consecutive={run} stamped={stamped} "
+        f"invalid={invalid} bad={bad} truncated={int(start > 0)} last_mismatch={last} spoof_refused={spoof}"
+    )
     return 0
 
 
@@ -1078,7 +1103,7 @@ def _pid_int(raw: str) -> int:
 
 
 def _hive_name(raw: str) -> str:
-    if re.fullmatch(r"[A-Za-z0-9 '._-]{1,64}", raw) is None or raw in (".", ".."):
+    if re.fullmatch(r"[A-Za-z0-9 '._-]{1,64}", raw) is None or raw.strip() == "" or raw in (".", ".."):
         raise argparse.ArgumentTypeError(f"invalid session name: {raw[:20]!r}")
     return raw
 

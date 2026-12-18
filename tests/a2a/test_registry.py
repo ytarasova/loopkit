@@ -385,12 +385,12 @@ class PeerRegistryServerTests(unittest.TestCase):
         self.assertEqual(replay["mark"], "unknown")
         self.assertIsNone(replay["sender"])
 
-    def _hive_verify(self, sock_path: Path, text: bytes, hive: object, *, stamp: bool = True) -> tuple[dict[str, object], dict[str, object]]:
-        """Stamp boss -> leaf (unless stamp is False), verify with a hive claim; return (reply, last audit line)."""
+    def _hive_verify(self, sock_path: Path, text: bytes, hive: object, *, stamp: bool = True, sender_pid: int = 101) -> tuple[dict[str, object], dict[str, object]]:
+        """Stamp sender -> leaf (unless stamp is False), verify with a hive claim; return (reply, last audit line)."""
         h = hashlib.sha256(text).hexdigest()
         if stamp:
-            self.assertTrue(self._rpc(sock_path, 101, {"action": "stamp", "to": "leaf", "sha256": h})["ok"])
-        req: dict[str, object] = {"action": "verify", "sha256": h, "sender_pid": 101}
+            self.assertTrue(self._rpc(sock_path, sender_pid, {"action": "stamp", "to": "leaf", "sha256": h})["ok"])
+        req: dict[str, object] = {"action": "verify", "sha256": h, "sender_pid": sender_pid}
         if hive is not _ABSENT:
             req["hive"] = hive
         reply = self._rpc(sock_path, 301, req)
@@ -419,6 +419,8 @@ class PeerRegistryServerTests(unittest.TestCase):
         for n, bad in enumerate((
             "above", [], {"mark": "above"}, {"mark": "maybe", "sender": None}, {"mark": "above", "sender": 5},
             {"mark": "above", "sender": "x" * 65}, {"mark": "above", "sender": "boss", "extra": 1}, {"mark": 1, "sender": None}, None,
+            {"mark": "above", "sender": "."}, {"mark": "above", "sender": ".."}, {"mark": "above", "sender": ""},
+            {"mark": "above", "sender": "   "}, {"mark": "above", "sender": "boss\n"}, {"mark": ["above"], "sender": None},
         )):
             reply, line = self._hive_verify(sock_path, f"bad{n}".encode(), bad)
             self.assertEqual(reply["mark"], "above", bad)
@@ -450,6 +452,35 @@ class PeerRegistryServerTests(unittest.TestCase):
         raw = (self.home / "audit.jsonl").read_text(encoding="utf-8")
         self.assertNotIn(secret.decode(), raw)
         self.assertIn(hashlib.sha256(secret).hexdigest(), raw)
+
+    def test_invalid_hive_claim_is_never_written_to_the_audit_file(self) -> None:
+        srv = self._start_server()
+        sock_path = srv.socket_path
+        self._register(sock_path, 101, 301)
+        canary = "CANARY_IN_CLAIM_9f3a"
+        for n, claim in enumerate((
+            {"mark": "above", "sender": canary + "\n"}, {"mark": canary, "sender": None},
+            {"mark": "above", "sender": "boss", canary: 1}, [canary], canary,
+        )):
+            self._hive_verify(sock_path, f"canary{n}".encode(), claim)
+        self.assertNotIn(canary, (self.home / "audit.jsonl").read_text(encoding="utf-8"))
+
+    def test_hive_agree_uses_the_effective_mark(self) -> None:
+        srv = self._start_server()
+        sock_path = srv.socket_path
+        self._register(sock_path, 601, 301)  # 601 is a registered session with no level record
+        _, line = self._hive_verify(sock_path, b"u1", {"mark": "unknown", "sender": None}, sender_pid=601)
+        self.assertEqual((line["mark"], line["daemon_mark"], line["agree"]), ("not_above", "unknown", True))
+        _, line = self._hive_verify(sock_path, b"u2", {"mark": "not_above", "sender": "plain"}, sender_pid=601)
+        self.assertEqual((line["daemon_mark"], line["agree"]), ("unknown", False))
+        self._register(sock_path, 101)
+        _, line = self._hive_verify(sock_path, b"u3", {"mark": "above", "sender": "boss"})
+        self.assertEqual((line["daemon_mark"], line["agree"]), ("above", True))
+        _, line = self._hive_verify(sock_path, b"u4", {"mark": "unknown", "sender": None}, stamp=False)
+        self.assertEqual((line["daemon_mark"], line["agree"]), ("unknown", True))
+        # a forged-looking "above" on an unstamped text is a mismatch, never an agreement
+        _, line = self._hive_verify(sock_path, b"u5", {"mark": "above", "sender": "boss"}, stamp=False)
+        self.assertEqual((line["daemon_mark"], line["agree"]), ("unknown", False))
 
     def test_stamp_is_bound_to_its_sender(self) -> None:
         srv = self._start_server()
