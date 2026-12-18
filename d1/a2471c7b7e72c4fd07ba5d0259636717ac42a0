@@ -1,0 +1,16 @@
+skills/write-goal/scripts/progress.py
+  h_49e32adfdccd7c 127,129,133
+skills/write-goal/scripts/test_goal_kit.py
+  h_49e32adfdccd7c 1249-1266
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d1a2471c7b7e72c4fd07ba5d0259636717ac42a0",
+  "prompts": {},
+  "humans": {
+    "h_49e32adfdccd7c": {
+      "author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
