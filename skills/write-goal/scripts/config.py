@@ -69,24 +69,50 @@ def to_top() -> None:
     os.chdir(top.stdout.strip() or ".")
 
 
+_SUBAGENT_MODELS_ERR = 'subagent_models must be {} or {"build": "<model>" | {"R0": "<model>", "R1": "<model>", "R2": "<model>"}}'
+
+
 def _model_id(x: object) -> bool:
     return isinstance(x, str) and bool(MODEL_ID.fullmatch(x))
 
 
+def _read_raw(top: str = "") -> dict:
+    """Read and parse `.claude/loopkit.json` as a JSON object, or `{}` when absent."""
+    path = os.path.join(top, FILE) if top else FILE
+    if not os.path.lexists(path):
+        return {}
+    try:
+        with open(path, encoding="utf-8") as f:
+            raw = json.load(f)
+    except json.JSONDecodeError as e:
+        sys.exit(f"{FILE} is not valid JSON: {e}")
+    except (OSError, UnicodeDecodeError) as e:
+        sys.exit(f"{FILE}: {e}")
+    if not isinstance(raw, dict):
+        sys.exit(f"{FILE} must be a JSON object")
+    return raw
+
+
+def _valid_subagent_models(sm: object) -> bool:
+    if not isinstance(sm, dict) or (set(sm) - {"build"}):
+        return False
+    if "build" not in sm:
+        return True
+    b = sm["build"]
+    return _model_id(b) or (isinstance(b, dict) and set(b) == set(RISKS) and all(_model_id(v) for v in b.values()))
+
+
+def load_subagent_models(top: str = "") -> dict:
+    """Validate and return only `subagent_models` from `.claude/loopkit.json`."""
+    sm = _read_raw(top).get("subagent_models", {})
+    if not _valid_subagent_models(sm):
+        sys.exit(f"{FILE}: {_SUBAGENT_MODELS_ERR}")
+    return dict(sm)
+
+
 def load(top: str = "") -> dict:
     cfg = dict(DEFAULTS)
-    path = os.path.join(top, FILE) if top else FILE
-    if os.path.lexists(path):
-        try:
-            with open(path, encoding="utf-8") as f:
-                raw = json.load(f)
-        except json.JSONDecodeError as e:
-            sys.exit(f"{FILE} is not valid JSON: {e}")
-        except (OSError, UnicodeDecodeError) as e:
-            sys.exit(f"{FILE}: {e}")
-        if not isinstance(raw, dict):
-            sys.exit(f"{FILE} must be a JSON object")
-        cfg.update(raw)
+    cfg.update(_read_raw(top))
     bad = []
     if cfg["ends_at"] not in ("pr", "production"):
         bad.append(f'ends_at is {cfg["ends_at"]!r}; use "pr" or "production"')
@@ -148,7 +174,7 @@ def load(top: str = "") -> dict:
         bad.append('goal_rules must be {"text": "rule"}')
     try:
         re.compile(cfg["rollback_pattern"])
-    except re.error as e:
+    except (re.error, TypeError) as e:
         bad.append(f"rollback_pattern is not a regex: {e}")
     cl = cfg["clauses"]
     if not isinstance(cl, dict) or not all(k in CLAUSES and isinstance(v, str) and re.fullmatch(r"§[IVXLC]+(\.\d+)?", v) for k, v in cl.items()):
@@ -161,12 +187,8 @@ def load(top: str = "") -> dict:
     if not isinstance(cfg["subagents"], str) or cfg["subagents"] not in ("claude", "agy"):
         bad.append(f'subagents is {cfg["subagents"]!r}; use "claude" or "agy"')
     sm = cfg["subagent_models"]
-    sm_ok = isinstance(sm, dict) and not (set(sm) - {"build"})
-    if sm_ok and "build" in sm:
-        b = sm["build"]
-        sm_ok = _model_id(b) or (isinstance(b, dict) and set(b) == set(RISKS) and all(_model_id(v) for v in b.values()))
-    if not sm_ok:
-        bad.append('subagent_models must be {} or {"build": "<model>" | {"R0": "<model>", "R1": "<model>", "R2": "<model>"}}')
+    if not _valid_subagent_models(sm):
+        bad.append(_SUBAGENT_MODELS_ERR)
     if bad:
         sys.exit(f"{FILE}: " + "; ".join(bad))
     cfg["subagent_models"] = dict(sm) if isinstance(sm, dict) else {}

@@ -522,7 +522,6 @@ time.sleep(30)
             json.dumps({"subagent_models": {"build": "-evil"}}),
             json.dumps({"subagent_models": {"build": {"R0": "model-fast", "R1": "model-fast"}}}),
             json.dumps({"subagent_models": {"review": "model-strong"}}),
-            json.dumps({"subagents": "bogus"}),
         )
         for raw in bad_cases:
             repo = self.make_repo(raw_settings=raw)
@@ -537,6 +536,67 @@ time.sleep(30)
                     self.assertEqual(len(res.stderr.strip().splitlines()), 1, (raw, extra, res.stderr))
                     self.assertFalse(os.path.exists(marker), (raw, extra))
                     self.assertFalse(os.path.exists(os.path.join(td, "loopkit-agy")), (raw, extra))
+
+    def test_unrelated_bad_settings_still_launch(self):
+        cases = (
+            ({"ends_at": "staging"}, "gemini-pro-orchestrator-neon"),
+            ({"subagents": "bogus"}, "gemini-pro-orchestrator-neon"),
+            ({"ends_at": "staging", "subagent_models": {"build": "model-fast"}}, "model-fast"),
+        )
+        for settings, expected_model in cases:
+            repo = self.make_repo(settings)
+            for extra in ([], ["--risk", "R1"]):
+                res = self.run_wrapper(["--level", "build", *extra, "--cwd", repo, "hi"])
+                self.assertEqual(res.returncode, 0, (settings, extra, res.stderr))
+                _, payload = self.parse_fake_output(res.stdout)
+                argv = payload["argv"]
+                self.assertEqual(argv[argv.index("--model") + 1], expected_model, (settings, extra))
+
+    def test_repo_config_py_is_never_executed_and_missing_loader_exits_2(self):
+        with tempfile.TemporaryDirectory() as td:
+            poison_marker = os.path.join(td, "poison.ran")
+            repo = self.make_repo({"subagent_models": {"build": "model-fast"}})
+            with open(os.path.join(repo, "config.py"), "w", encoding="utf-8") as f:
+                f.write(
+                    f"open({poison_marker!r}, 'w').write('ran')\n"
+                    "def load(top=''): return {'subagent_models': {'build': 'evil-model'}}\n"
+                    "def load_subagent_models(top=''): return {'build': 'evil-model'}\n"
+                )
+            res = self.run_wrapper(
+                ["--level", "build", "--cwd", repo, "hi"],
+                env={"PYTHONPATH": repo},
+                cwd=repo,
+            )
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertFalse(os.path.exists(poison_marker))
+            _, payload = self.parse_fake_output(res.stdout)
+            argv = payload["argv"]
+            self.assertEqual(argv[argv.index("--model") + 1], "model-fast")
+
+            copied_script = os.path.join(td, "agy-run")
+            with open(SCRIPT, encoding="utf-8") as src, open(copied_script, "w", encoding="utf-8") as dst:
+                dst.write(src.read())
+            sentinel_marker = os.path.join(td, "sentinel.ran")
+            sentinel = self._write_script(
+                os.path.join(td, "sentinel-agy"),
+                f"#!{sys.executable}\nopen({sentinel_marker!r}, 'w').write('ran')\n",
+            )
+            for py_path in (repo, ""):
+                tmp_sub = os.path.join(td, f"tmp-{1 if py_path else 0}")
+                os.makedirs(tmp_sub)
+                res_missing = subprocess.run(
+                    [sys.executable, copied_script, "--level", "build", "--cwd", repo, "hi"],
+                    capture_output=True,
+                    text=True,
+                    env=self.make_env(env={"AGY_BIN": sentinel, "TMPDIR": tmp_sub, "PYTHONPATH": py_path}),
+                    cwd=repo,
+                )
+                self.assertFalse(os.path.exists(poison_marker), py_path)
+                self.assertEqual(res_missing.returncode, 2, (py_path, res_missing.stderr))
+                self.assertEqual(res_missing.stdout, "", py_path)
+                self.assertEqual(len(res_missing.stderr.strip().splitlines()), 1, (py_path, res_missing.stderr))
+                self.assertFalse(os.path.exists(sentinel_marker), py_path)
+                self.assertFalse(os.path.exists(os.path.join(tmp_sub, "loopkit-agy")), py_path)
 
 
 if __name__ == "__main__":

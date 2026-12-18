@@ -5,6 +5,7 @@ import argparse
 import codecs
 from datetime import datetime
 import errno
+import importlib.util
 import io
 import os
 import selectors
@@ -23,7 +24,7 @@ MODELS = {
 
 DEFAULT_LEVEL = "build"
 RISKS = ("R0", "R1", "R2")
-_CONFIG_DIR = os.path.normpath(os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", "write-goal", "scripts"))
+_CONFIG_PATH = os.path.normpath(os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", "write-goal", "scripts", "config.py"))
 DEFAULT_TIMEOUT = 1800
 TIMEOUT_GRACE = 30
 KILL_GRACE = 5
@@ -198,6 +199,22 @@ def repo_top(cwd):
     return top if res.returncode == 0 and top else None
 
 
+def _load_config_module():
+    """Load the sibling config.py by exact path under a private module name."""
+    if not os.path.isfile(_CONFIG_PATH):
+        raise ValueError(f"missing settings loader: {_CONFIG_PATH}")
+    spec = importlib.util.spec_from_file_location("_loopkit_agy_config", _CONFIG_PATH)
+    if spec is None or spec.loader is None:
+        raise ValueError(f"cannot load settings loader: {_CONFIG_PATH}")
+    mod = importlib.util.module_from_spec(spec)
+    try:
+        spec.loader.exec_module(mod)
+    except OSError as exc:
+        msg = str(exc).replace("\n", " ").strip()
+        raise ValueError(msg or f"cannot load settings loader: {_CONFIG_PATH}") from exc
+    return mod
+
+
 def resolve_model(args):
     """Return the model id for --level and --risk from the repo settings, or the level's default."""
     if args.level != "build":
@@ -205,15 +222,13 @@ def resolve_model(args):
     top = repo_top(args.cwd)
     if not top:
         return MODELS["build"]
-    if _CONFIG_DIR not in sys.path:
-        sys.path.insert(0, _CONFIG_DIR)
-    import config
+    config_mod = _load_config_module()
     try:
-        cfg = config.load(top)
+        subagent_models = config_mod.load_subagent_models(top)
     except SystemExit as exc:
         msg = str(exc.code if exc.code is not None else "invalid settings").replace("\n", " ").strip()
         raise ValueError(msg or "invalid settings") from exc
-    build = cfg["subagent_models"].get("build")
+    build = subagent_models.get("build")
     if isinstance(build, str):
         return build
     if isinstance(build, dict) and args.risk is not None:
