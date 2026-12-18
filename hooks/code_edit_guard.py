@@ -8,7 +8,8 @@ Reads the hook JSON on stdin. Refuses (exit 0 + a deny JSON on stdout) a write t
   - it is not L3 in its own linked git worktree on a non-default branch.
 Allowed by path relative to the repo top: <plans_dir>/ (config.py, default docs/plans),
 docs/superpowers/plans/ and .claude/loopkit/; the pages folder (LOOPKIT_PAGES, else <git-common-dir>/loopkit/pages),
-which is inside .git/ (the rest of .git/ is refused); and any path in no git tree (scratch, memory). A session
+which is inside .git/ (the rest of .git/ is refused); and any path in no git tree (scratch, memory). Nested repos
+inherit an enclosing repo's `code_edit_exempt` when they define none of their own. A session
 with no level is untouched. The file is `file_path` or `notebook_path`; a relative one is resolved against cwd. A path
 that does not exist yet is judged from its nearest existing folder. Any internal error, and a git that hangs (10 s) or is
 missing, allows the write (exit 0, one line on stderr). Never writes a file (no .pyc either).
@@ -106,11 +107,35 @@ def own_worktree_code_allowed(cwd, top, git_dir, common, rel):
     return branch not in defaults
 
 
-def is_exempt(cfg, level_name, top, rel):
-    """Whether level_name is listed in the repo's code_edit_exempt setting (never exempts .git)."""
+def repo_exempt(top):
+    """Effective code_edit_exempt list for top, walking to enclosing git repos when top defines none."""
+    seen = set()
+    cur = os.path.realpath(top)
+    while cur and cur not in seen:
+        seen.add(cur)
+        try:
+            import config  # the kit's own loader, as level.py reaches it
+            raw = config._read_raw(cur)
+            cfg = config.load(cur)
+        except (SystemExit, Exception):
+            return []  # invalid config in this repo fails closed; never fall through to an outer repo
+        if "code_edit_exempt" in raw:
+            return cfg.get("code_edit_exempt") if isinstance(cfg, dict) else []
+        parent = os.path.dirname(cur)
+        if parent == cur:
+            break
+        r = git(parent, "--show-toplevel")
+        if r.returncode != 0 or not r.stdout.strip():
+            break
+        cur = os.path.realpath(r.stdout.strip())
+    return []
+
+
+def is_exempt(level_name, top, rel):
+    """Whether level_name is listed in the repo's (or enclosing repo's) code_edit_exempt setting (never exempts .git)."""
     if top is None or rel == ".git" or rel.startswith(".git/"):
         return False
-    raw = cfg.get("code_edit_exempt")
+    raw = repo_exempt(top)
     if not isinstance(raw, list):
         return False
     return level_name in {LEVEL_MAP[x] for x in raw if isinstance(x, str) and x in LEVEL_MAP}
@@ -130,7 +155,7 @@ def judge(data):
     allowed, cfg, top, git_dir, common, rel = check_write(path)
     if allowed:
         return None
-    if is_exempt(cfg, lv["level"], top, rel):
+    if is_exempt(lv["level"], top, rel):
         return None
     if lv["level"] == "L3" and own_worktree_code_allowed(cwd, top, git_dir, common, rel):
         return None

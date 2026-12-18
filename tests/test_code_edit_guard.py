@@ -118,6 +118,43 @@ class Guard(unittest.TestCase):
         repo_bad = make_repo(json.dumps({"code_edit_exempt": ["unknown"]}))
         self.refused(f"{repo_bad}/src/x.py", env=chief, cwd=repo_bad)
 
+    def test_nested_repo_inherits_outer_code_edit_exempt(self):
+        t = tempfile.TemporaryDirectory()
+        self.addCleanup(t.cleanup)
+        outer = os.path.realpath(t.name)
+        subprocess.run(["git", "init", "-q", "-b", "main", outer], check=True, capture_output=True, env=GITENV)
+        os.makedirs(f"{outer}/.claude")
+        with open(f"{outer}/.claude/loopkit.json", "w", encoding="utf-8") as f:
+            json.dump({"code_edit_exempt": ["chief"]}, f)
+
+        def init_nested(rel, settings=None):
+            sub = f"{outer}/{rel}"
+            os.makedirs(sub, exist_ok=True)
+            subprocess.run(["git", "init", "-q", "-b", "main", sub], check=True, capture_output=True, env=GITENV)
+            if settings is not None:
+                os.makedirs(f"{sub}/.claude", exist_ok=True)
+                with open(f"{sub}/.claude/loopkit.json", "w", encoding="utf-8") as f:
+                    f.write(settings)
+            return sub
+
+        chief = {"LOOPKIT_LEVEL": "chief", "LOOPKIT_SESSION": "x"}
+        l0 = {"LOOPKIT_LEVEL": "L0", "LOOPKIT_SESSION": "x"}
+
+        nested = init_nested("wiki/work/ptm")
+        self.allowed(f"{nested}/note.md", env=chief, cwd=nested)
+        self.allowed(f"{nested}/note.md", env=l0, cwd=nested)
+        self.refused(f"{nested}/note.md", env=L2, cwd=nested)
+        self.refused(f"{nested}/.git/config", env=chief, cwd=nested)
+
+        sub_other = init_nested("sub_other", json.dumps({"plans_dir": "notes"}))
+        self.allowed(f"{sub_other}/note.md", env=chief, cwd=sub_other)
+
+        sub_override = init_nested("sub_override", json.dumps({"code_edit_exempt": []}))
+        self.refused(f"{sub_override}/note.md", env=chief, cwd=sub_override)
+
+        sub_bad = init_nested("sub_bad", json.dumps({"code_edit_exempt": ["unknown"]}))
+        self.refused(f"{sub_bad}/note.md", env=chief, cwd=sub_bad)
+
 
 if __name__ == "__main__":
     unittest.main()
