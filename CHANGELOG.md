@@ -2,6 +2,17 @@
 
 <!-- scriv-insert-here -->
 
+## 0.14.93
+
+A `mutation_levels` setting in `.claude/loopkit.json` names the risk levels that need a mutation result, and `check-pr.py` no longer lets "mutation: not-applicable" through at R2 on a diff that has code.
+
+| Change | Where |
+| --- | --- |
+| `mutation_levels`: a list of R0, R1, R2 (default `["R1", "R2"]`, as before); a bad value is refused with the list named | `skills/write-goal/scripts/config.py` |
+| "mutation: not-applicable, <why>" passes at R2, and at each level a repo lists in `mutation_levels`, only when every changed file matches `not_code` or sits under `plans_dir`; otherwise "N of M killed". R1 keeps its leniency by default | `skills/write-goal/scripts/check-pr.py` |
+
+Upgrading: nothing to do for a repo that wants today's levels. A repo that wants mutation at R2 only sets `"mutation_levels": ["R2"]`. An R2 PR that wrote "mutation: not-applicable" on a code diff now needs "N of M killed".
+
 ## 0.14.92
 
 Effort follows the ask and quality-at-speed rules across `write-goal`, `orchestrate`, `supervise` and `adopt`: goals quote the ask, estimate build hours and give each step a time budget with no size limit, preempt for the owner's ask, start first versions small, enforce one review and one fix round (always fixing open bug or security findings), keep the full local test suite in the loop within a `test_budget`, search earlier rulings before asking, report merged-and-live ETAs, and track per-goal build, review and wait hours in digests.
