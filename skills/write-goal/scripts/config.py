@@ -47,6 +47,7 @@ DEFAULTS = {
     "clauses": {},  # {"<rule name>": "§<clause>"}: the repo's own numbers for CLAUSES, merged over them in load()
     "evidence": {"r1_lines": 200},  # the most changed lines an R1 diff has before check-pr.py warns
     "mutation": "required",  # "none": a repo that is not mission critical; check-pr.py asks for no mutation result at any level
+    "mutation_levels": ["R1", "R2"],  # the risk levels that need a mutation result; ["R2"]: R1 and R0 need none
     "subagents": "claude",  # "claude" or "agy"
     "subagent_models": {},  # {"build": "<model>" | {"R0": "<model>", "R1": "<model>", "R2": "<model>"}}
 }
@@ -184,6 +185,9 @@ def load(top: str = "") -> dict:
         bad.append(f'evidence must be {json.dumps(DEFAULTS["evidence"])}: any of those keys, each a positive whole number')
     if cfg["mutation"] not in ("required", "none"):
         bad.append(f'mutation is {cfg["mutation"]!r}; use "required" or "none"')
+    ml = cfg["mutation_levels"]
+    if not isinstance(ml, list) or not all(isinstance(x, str) and x in RISKS for x in ml):
+        bad.append(f'mutation_levels is {ml!r}; use a list of {", ".join(RISKS)}, e.g. ["R2"]')
     if not isinstance(cfg["subagents"], str) or cfg["subagents"] not in ("claude", "agy"):
         bad.append(f'subagents is {cfg["subagents"]!r}; use "claude" or "agy"')
     sm = cfg["subagent_models"]

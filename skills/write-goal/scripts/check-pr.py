@@ -8,7 +8,8 @@ whole enclosing function; never the @@ header, and the +/-/space prefix is strip
 `risk_r2_diff` regex (in a file matched by `not_code` or under plans_dir, only its changed lines count, not the context); a change to `.claude/loopkit.json` (the repo's own settings) is R2, built in (skipped for R1 with no lists when the diff cannot be read); R0 also
 above 50 changed lines, or when a changed file is not matched by `not_code` (nor under plans_dir): R0 is text and docs
 only. R0 needs no mutation result and
-one Review line; R1 may write "mutation: not-applicable, <why>"; R2's Review names opus, fable or gemini-4-neon-xhigh. The diff is HEAD against
+one Review line; a level in `mutation_levels` (default R1, R2) needs one, and "mutation: not-applicable, <why>" passes there
+only for a diff with no code (every changed file matched by `not_code`); R2's Review names opus, fable or gemini-4-neon-xhigh. The diff is HEAD against
 --base (origin/main) for a body file, or the PR's head against its base, fetched; unreadable, it fails (R1 with no lists only skips the settings check).
 
 --ready, on a PR, before it is marked ready or put to anyone for review: it also fails while the PR conflicts with
@@ -374,10 +375,11 @@ def notes_and_guide(body: str, files: list[str], lay: dict = PR_BODY) -> list[st
 
 def problems(body: str, files: list[str], surfaces: dict[str, list[str]], checks: list[str],
              ucs: dict[str, str] | None = None, deliverable: bool = False, step: bool = False,
-             live: bool = True, ladder: bool = True, risk: str = "", lay: dict = PR_BODY) -> list[str]:
+             live: bool = True, ladder: bool = True, risk: str = "", lay: dict = PR_BODY, code: list[str] | None = None) -> list[str]:
+    """`code`: the changed files a mutator can touch; "mutation: not-applicable" passes only with none (None: not asked)."""
     out = []
     WARNINGS.clear()
-    if risk == "R0":  # R0 needs no mutation result
+    if risk == "R0":  # R0 needs no mutation result (main drops it for any level outside `mutation_levels`)
         checks = [c for c in checks if c.lower() != "mutation"]
     assurance, evidence = parts(body, lay)
     review_name = lay["review"]
@@ -411,7 +413,11 @@ def problems(body: str, files: list[str], surfaces: dict[str, list[str]], checks
             cut = NOT_RUN.search(output, hit.end(), bound)  # after this count, before the next count or the line's end
             runs.append((num(a or c), num(b or d), num(cut.group(1)) if cut else 0))
         runs = [(k, m, x) for k, m, x in runs if 1 <= m and x < m and k <= m - x]  # 0 of 0, and a run the box cut whole (x = m), claim nothing ran
-        if not runs and not re.search(r"^[^\w\n]*mutation\w*\b[^\n]*?\bnot-applicable[^\w\n]+\w", assurance, re.M | re.I):
+        na = re.search(r"^[^\w\n]*mutation\w*\b[^\n]*?\bnot-applicable[^\w\n]+\w", assurance, re.M | re.I)
+        if na and code and not runs:
+            out.append(f'"mutation: not-applicable" is refused: the diff has code a mutator can touch ({code[0]}'
+                       + (f" and {len(code) - 1} more" if len(code) > 1 else "") + '); give "N of M killed"')
+        elif not runs and not na:
             out.append('Assurance shows no mutation result: "N of M killed" in the fenced output (each new rule or branch '
                        'disabled in turn, its tests run each time; a run the time box cut whole shows nothing), '
                        'or "mutation: not-applicable, <why>" for a change with no logic')
@@ -618,6 +624,12 @@ def read_diff(pr: dict | None = None, base: str = "origin/main"):
     return {f: counts.get(f, 0) for f in names.stdout.split("\0") if f}, lines
 
 
+def code_files(counts: dict, cfg: dict) -> list[str]:
+    """The changed files not matched by `not_code` (and not under plans_dir): the ones a mutator can touch."""
+    plans = os.path.normpath(cfg["plans_dir"]) + "/"
+    return [f for f in counts if not (f.startswith(plans) or any(re.search(r, f) for r in cfg["not_code"]))]
+
+
 def risk_problems(level: str, diff, cfg: dict) -> list[str]:
     """What R0 and R1 may not do: pass the repo's R2 paths or patterns, and (R0) change more than 50 lines
     or a file not matched by `not_code` (files under plans_dir count as text).
@@ -629,8 +641,7 @@ def risk_problems(level: str, diff, cfg: dict) -> list[str]:
     # built in: a PR could drop a pattern from its own config and grade itself R1
     out += [f"{level} changes {f}, the repo's own settings: it is R2" for f in counts if f.lower() == ".claude/loopkit.json"]
     seen = set()
-    plans = os.path.normpath(cfg["plans_dir"]) + "/"
-    texts = {f for f in counts if f.startswith(plans) or any(re.search(r, f) for r in cfg["not_code"])}  # text and docs files
+    texts = set(counts) - set(code_files(counts, cfg))  # text and docs files
     for f, text, changed in lines:
         if not changed and f in texts:
             continue  # a docs file: its unchanged context lines (a whole section under -W) are not what the PR changed
@@ -639,7 +650,7 @@ def risk_problems(level: str, diff, cfg: dict) -> list[str]:
                 seen.add((f, rx))
                 out.append(f'{level} changes {f}, whose hunk holds "{text.strip()[:80]}" matching risk_r2_diff "{rx}": it is R2')
     if level == "R0":  # text and docs only: the same not_code and plans_dir rule as stale()
-        code = [f for f in counts if f not in texts]
+        code = code_files(counts, cfg)
         if code:
             out.append(f"R0 is text and docs only (files matched by not_code): {code[0]} is not; claim R1 or R2" + (f" and {len(code) - 1} more" if len(code) > 1 else ""))
     if level == "R0" and sum(counts.values()) > 50:
@@ -709,13 +720,19 @@ def main() -> None:
     # a step's evidence file and a closed step carry no Risk line
     level, risk_fails = ("", []) if step or want_closed else risk_level(body)
     lay = layout(cfg)
-    found = problems(body, files, cfg["surfaces"], cfg["assurance"], ucs, deliverable=not step, step=owner, live=live, ladder=ladder, risk=level, lay=lay)  # resets WARNINGS: before risk_problems adds its own
-    # The diff is read when a rule needs it: R0's size, or R1 against the repo's R2 lists. R2 is never loosened by it.
+    needs = bool(level) and level in cfg["mutation_levels"]  # a step has no level and keeps asking for mutation
+    checks = cfg["assurance"] if needs or not level else [c for c in cfg["assurance"] if str(c).lower() != "mutation"]
+    # The diff is read when a rule needs it: R0's size, R1 against the repo's R2 lists, or a mutation result a level asks for.
+    diff = read_diff(pr if head else None, base) if level in ("R0", "R1") or needs else None
+    code = None
+    if needs and "mutation" in (str(c).lower() for c in checks):  # "not-applicable" passes only for a diff with no code
+        code = ["the diff cannot be read"] if isinstance(diff, str) or diff is None else code_files(diff[0], cfg)
+    found = problems(body, files, cfg["surfaces"], checks, ucs, deliverable=not step, step=owner, live=live, ladder=ladder, risk=level, lay=lay, code=code)  # resets WARNINGS: before risk_problems adds its own
+    # R2 is never loosened by the diff.
     if level == "R0" or (level == "R1" and (cfg["risk_r2"] or cfg["risk_r2_diff"])):
-        risk_fails += risk_problems(level, read_diff(pr if head else None, base), cfg)
+        risk_fails += risk_problems(level, diff, cfg)
     elif level == "R1":  # no lists: the built-in settings rule and the size warning; unreadable, it is skipped
-        diff = read_diff(pr if head else None, base)
-        risk_fails += [] if isinstance(diff, str) else risk_problems(level, diff, cfg)
+        risk_fails += [] if isinstance(diff, str) or diff is None else risk_problems(level, diff, cfg)
     fails = (risk_fails + found
              + (stale(body, head, git_changed, cfg["plans_dir"], tuple(cfg["not_code"]), lay) if head else [])
              + (ready(pr) if want_ready else []))
