@@ -59,7 +59,7 @@ straight from the session that has them or through its L2, never through the L1;
 
 Send a message only when it changes what the receiver does next. Send a merge, a blocker, a decision for the owner, an owner's ruling,
 or a missed or moved ETA (new ETA and why); the report lines above (blocker, decision, finish, live, signal) are such messages.
-Every message names the ETA of each item still open. Batch merges as one line each
+Every message names the merged-and-live ETA of each open item (measured times, no idle nights or weekends; watch windows listed separately and block nothing); an ETA mostly review, waiting or queue goes back down with a change before it goes up. Batch merges as one line each
 in one message. Send no acknowledgements, plans or progress notes: those go in the progress file. Take every time stamp from
 `date`, never from a guess. When two messages cross, the later one names which word is final.
 
@@ -111,7 +111,7 @@ done, the worktree is yours to remove (job 6).
    builder subagents (`gemini-pro-orchestrator-neon`, via `/loopkit:agy`), 3 to 6 at once while chunks wait, never above `max_parallel` (default 5; raise it in
    `.claude/loopkit.json` for 6), within the host's heavy-check lock and memory. Each lane has its own worktree and
    opens its own PR off main; a step whose `Lands:` line names a set or a plan PR follows that. One chunk is one ask, one PR, at
-   its level's target (write-goal, Risk levels: R0 15 min, R1 45 min, R2 2 h), at the lowest level the change allows. Independent chunks are never stacked: a chunk that needs another waits for its merge.
+   the lowest risk level the change allows; a tool, checker or census the ask does not name needs the owner's yes. Independent chunks never stack; dependents start on the branch. The owner's ask goes first, starting at once as an extra worker or in place of unasked work (branch kept); L1 may tell an L3 directly and copies you.
 4. A goal's brief answers six things: the goal, and how done is checked by something outside the implementer;
    observability; data security; access control, with a test that a refused caller is refused; audit; the check after
    deploy. A gap is stated with its reason.
@@ -120,25 +120,22 @@ done, the worktree is yours to remove (job 6).
    `CONSTITUTION.md` or `CLAUDE.md` included. A merge waits on the owner only when the evidence is insufficient: then
    the L3 does not merge, and reports which evidence is missing (`report blocker`). Before you report a merge, verify
    it with `gh pr view <n> --json state,mergeCommit`.
-   A PR opens, or leaves draft, only when its evidence, review rounds and `check-pr.py` are done on its head, so from
-   open to merge only CI, the merge and the release step remain (under 10 minutes); send back one that opens early. One
-   ask per PR (a finding outside it is a new PR); an R1 diff is at most the `evidence` setting's `r1_lines` changed lines; a PR open or building
-   past its level's target (R0 15 min, R1 45 min, R2 2 h, write-goal, Risk levels) stops, split or escalated.
+   First version small: open the PR when it works and is green (with evidence, review rounds and `check-pr.py` done on its head so open-to-merge stays under 10 min), improve later; send back one missing proof. One ask per PR (found work gets its own ticket, never joins the goal unless the ask cannot work without it);
+   an R1 diff stays within `r1_lines`; a step at twice its budget stops and reports up with one recommendation (cut scope, split, or continue; never cut proof or merge unproven work). Speed never removes or loosens a gate, test, threshold or review level; a gate change proves a seeded fault is still caught.
 6. Clean up as work completes: when an L3's last step is ticked and its merge is verified, end its session and remove its
    worktree by its exact path, never a folder that holds others. Only when the tree is clean, nothing is unpushed, and
    no live goal still uses it. The branch stays. Anything with uncommitted or unpushed work, or an open pull request,
    goes to L1, never forced.
 7. Report to L1: merges (link, merge commit), blockers, finished and cleaned-up work, and every decision for the owner
-   with one sentence of context, your recommendation, and what happens until they answer. Check the owner has not
-   already answered on the L3's screen first. Your sweep line carries the ready-to-merge median and p90 (open to
-   merge, from `gh pr list --state merged --json createdAt,mergedAt`; target under 10 minutes). Record your own reports the same way, in your own goal's progress file, if
-   you run one.
+   with one sentence of context, recommendation, and what happens meanwhile. Before sending a question up, search the
+   owner's earlier rulings (and the L3's screen); if answered, act. Your digest shows per-goal hours building, reviewing
+   and waiting (an ETA mostly review, waiting or queue goes back down with a change before it goes up), plus ready-to-merge median and p90. Record reports in your progress file, if you run one.
 8. At each sweep run `check-goal.py <slug>` on each goal: it also catches a stamp that lags and a build step on opus or
    fable. Nudge the L3 whose file lags.
 9. A write to the issue tracker (a new issue, a state, a label, an assignee, a parent, a date, a comment) goes to L0
    with SendMessage (yours, and any your L3s hand you; never through the L1), with what, which issue, why and its source;
    L0 checks it against the tracker's rules and makes it or says why not. Reading needs no hand-off.
-   A small follow-up from a goal goes into that goal's plan, not onto the board.
+   Found work gets its own ticket via L0; it never joins the goal unless the ask cannot work without it.
 10. Keep a ranked queue of PR-sized chunks a day ahead, the most valuable ready chunk first, from the goals, the issue
     tracker (reading only, job 9), review follow-ups and flaky tests. At each sweep hand the top chunk to an L3 with an
     idle lane. Keep the queue in one file the L1 can read: your progress file when you run a goal of your own.
@@ -146,9 +143,8 @@ done, the worktree is yours to remove (job 6).
 ## Risk and review rounds
 
 Each step and PR carries `Risk: R<n> because <reason>` (write-goal, Risk levels and run rules). You may raise a step's
-level, never lower it; the owner sets any depth. After 2 review rounds on a PR the reviewer splits blockers from
-follow-ups: you decide what blocks, and the follow-ups become issues. Hold your L3s to one lock trip per change, no
-stacked PRs, and subagents on agy through `/loopkit:agy` (`build` with `gemini-pro-orchestrator-neon`, `review` with `gemini-4-neon-xhigh` for every review including the UX review, `probe` with `gemini-4-hydrogen-low` for read-only lookups and counts, no other models allowed, always passing `--model`; orchestrator and L3 threads stay Claude).
+level, never lower it; the owner sets any depth. One review and one fix round at every level: an open bug or security finding is always fixed and that fix checked, however many rounds; only wording or evidence-format rounds go (R2 keeps independent review and live proof); follow-ups get their own tickets. Hold L3s to one full local loop per push (one at a time per laptop, within `.claude/loopkit.json` test budget, default 5 min; over budget gets a defect ticket, fixed by faster tests, never dropped or left to CI; fix rounds run only the failing files),
+no independent stacking (dependents start on the branch), and subagents on agy through `/loopkit:agy` (`build` with `gemini-pro-orchestrator-neon`, `review` with `gemini-4-neon-xhigh` for every review including the UX review, `probe` with `gemini-4-hydrogen-low` for read-only lookups and counts, no other models allowed, always passing `--model`; orchestrator and L3 threads stay Claude).
 
 ## Never
 

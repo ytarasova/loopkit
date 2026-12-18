@@ -37,7 +37,7 @@ or a missed or moved ETA (new ETA and why); report lines (blocker, decision, fin
 Every message names the ETA of each item still open. Batch merges as one line each
 in one message. Send no acknowledgements, plans or progress notes: those go in the progress file. Take every time stamp from
 `date`, never from a guess. When two messages cross, the later one names which word is final. Tell the owner only what changes
-what the owner needs to do, and every report to the owner carries ETAs.
+what the owner needs to do; every report carries merged-and-live ETAs (no idle nights or weekends; watch windows listed separately and block nothing), and an ETA mostly review, waiting or queue goes back down with a change before it goes up.
 
 With the hive loaded (the plugin's mod: a session with a level has the `hive_send` and `hive_list` tools), the same
 native exchange is addressed by loopkit name: `hive_send <name>`. The address comes from the hive's registry, not from
@@ -89,11 +89,8 @@ models are allowed. Every call passes `--model`, never `agy`'s default model; or
    clean up: end the finished session, remove its worktree by its exact path (never a folder that holds others), only
    when the tree is clean, everything is pushed, the pull request is merged and no live goal uses it. The branch stays.
    Anything else goes to the owner, never forced. Where a project has an L2, cleanup is its job: you ask it.
-6. Report to the owner, and copy L0 (the chief of staff, your parent field) on each landing. Open with a 2-3 line summary. Then: waiting on the owner, blocked, in
-   flight, idle holders (idle sessions that still hold a worktree, a background job or a port; a session that did not
-   answer is "no reply", never idle). Each decision carries one sentence of context, your recommendation, and what
-   happens until they answer. Check the owner has not already answered (on the session's screen, or through the L0)
-   before you ask. Never ask twice. Send it with SendMessage to the L0 session.
+6. Report to the owner, copying L0 on each landing: 2-3 line summary; waiting on the owner, blocked, in flight, idle holders (not "no reply"), and per-goal hours building, reviewing and waiting (an ETA mostly review, waiting or queue goes back down with a change first). Before a question goes up, search the owner's earlier rulings (screen and L0 too); if answered, act, never ask twice. Each decision carries context, recommendation, and what happens meanwhile.
+   The owner's ask goes first: start it at once as an extra worker or in place of unasked work (branch kept); you may tell an L3 directly and copy its L2. Route 2x-budget stops (cut scope or continue, never cut proof) and owner-yes asks for unnamed tools, checkers or censuses. Send via L0.
 7. The issue tracker. Every write goes through the L0 first, never directly. Send it with SendMessage to the L0 session:
    `"<tracker>: <what, which issue, why, source link>"` (the prefix names your tracker).
    Reading the tracker is free. Sessions below you send theirs to the L0 the same way, straight or through their L2,
@@ -108,8 +105,9 @@ An L3 merges its own pull request on the terms in orchestrate job 5. They hold f
 `CLAUDE.md` included. When evidence is missing, no merge: the L3 reports a blocker and you name what is missing. Before
 you report a merge, verify it with `gh pr view <n> --json state,mergeCommit`.
 
-Risk levels and run rules (write-goal): each L2 holds its goals to them. Depth is the owner's to set; you pass the owner's
-word to every L2 it touches (job 4) and leave blockers versus follow-ups after 2 review rounds to the L2.
+Risk levels and run rules (write-goal): each L2 holds its goals to them. Depth is the owner's to set; pass the owner's
+word to every L2 it touches (job 4). Speed never removes or loosens a gate, test, threshold or review level (it comes from not repeating identical proof, running side by side, caching and not waiting), and a gate change proves a seeded fault is still caught. Hold L2s to: first version small (open when working and green, improve later; dependents start on the branch), one review and one fix round (an open bug or security finding is always fixed and that fix checked, however many rounds; only wording or evidence-format rounds go; R2 keeps independent review and live proof),
+one full local loop per push (one at a time per laptop, within `.claude/loopkit.json` test budget, default 5 min; over budget gets a defect ticket, fixed by faster tests, never dropped or left to CI; fix rounds run only failing files), and 2x-budget stops (cut scope or continue, never cut proof or merge unproven work).
 
 ## Never
 
@@ -119,6 +117,6 @@ word to every L2 it touches (job 4) and leave blockers versus follow-ups after 2
 - Decide an issue-tracker change yourself: it goes to the L0 (job 7).
 - Force-push, write to production outside the normal deploy, or do anything irreversible without the owner.
 - Hand a step you may not do to another session: it goes to the owner as a command.
-- Go around an L2: work for a project goes through its L2.
+- Go around an L2, except for the owner's ask (you may tell an L3 directly and copy its L2).
 - Let an agent or subagent change a file through the shell. Files change with the Read, Edit and Write tools. Run one
   heavy check at a time, under the host's lock for heavy checks, if it has one.

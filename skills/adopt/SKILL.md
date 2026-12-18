@@ -62,18 +62,15 @@ things:
 | `pr_body` | Only for a repo whose CI reads another PR-body shape: `{"verification": "<heading holding Assurance, then the ### UC<n> use cases>", "review": "<heading>", "review_lines": {"<what>": "<regex>"}, "own_review": "<regex of the line naming the reviewing model>", "quiet": ["<regex of a no-change note>"], "signal_bold", "docs_line", "notes_h3", "ui_optout": true}`. Each key is optional and replaces loopkit's own (see `PR_BODY` in `check-pr.py`); `check-pr.py` and `check-goal.py` both read it. |
 >| `test_commands` | Regexes on a command line: test runners of this repo, added to the built-in ones (`make test`, `pytest`, `bun test` and the like) so a use case shown only by their output is refused as evidence. Default none, e.g. `["make test-db\\b", "make scenarios\\b"]`. A pattern matches anywhere in a command, so bound it: `make test-db` alone would also match `make test-dbx`. |
 | `tracker` | Only for a repo with an issue tracker: `{"parents": {"<kind>": "<issue id>"}, "week_label": "<the current sprint, or a week label>", "handoff": "<how a tracker write is made>", "maintenance_track": "<the track for the repo's own tooling and process>", "maintenance_parent": "<the parent issue it goes under>"}`. With it, each master plan names the parent issue it tracks (`Issue: <ID> <title>`), and the brief carries the parents by kind (constitution §VII.8). Leave the key out when there is no tracker. |
+| `test_budget` | Time budget for the full local test run (default `5m`). The full local test run stays in the loop (one full loop per push, one at a time per laptop; fix rounds run only the failing files); over budget is a defect with its own ticket, fixed by faster tests, never dropped or left to CI. |
 
-Changing a model or the subagent count later is an edit to
-`.claude/loopkit.json` alone; the next `new-goal.py` picks it up. Changing
-`ends_at` also means re-copying and refilling `.claude/loopkit/goal.md` (step
-5), because the repo's copy is made from one template or the other. A goal
-whose intent grants shipping uses `new-goal.py --ends-at production`, which
-reads `.claude/loopkit/goal-production.md`; fill that one too when the repo
-can ship.
+Changing a model or `max_parallel` is an edit to `.claude/loopkit.json` alone; changing `ends_at` also means refilling
+`.claude/loopkit/goal.md` (step 5), and `.claude/loopkit/goal-production.md` when the repo can ship (`new-goal.py --ends-at production`).
+Paths below are relative to this skill's base directory (`write-goal` is `<base>/../write-goal`); resolve them to absolute paths first.
 
-Paths below are relative to this skill's base directory, shown when the skill
-loads; `write-goal` is its sibling, `<base>/../write-goal`. Resolve them to
-absolute paths before running anything from the target repo.
+## Fast local tests
+
+Keep the full local test run in the loop within `test_budget` (default 5 min); over budget is a defect with its own ticket, fixed by faster tests, never by dropping them, loosening a gate, test, threshold or review level, or leaving them to CI (speed comes from not repeating identical proof, parallelism, caching and not waiting; a gate change proves a seeded fault is still caught). Recipe: roll back per test instead of truncating, run one DB per worker cloned from a template, use all cores, split test files by measured time, and replace real waiting with clocks or latches. Run one full loop per push, one at a time per laptop; fix rounds run only the failing files.
 
 ## Steps
 
