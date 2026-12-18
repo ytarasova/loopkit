@@ -26,183 +26,15 @@ os.environ.setdefault("OTEL_INSTRUMENTATION_A2A_SDK_ENABLED", "false")
 uvicorn = pytest.importorskip("uvicorn")
 
 from a2a_daemon import server as a2a_server  # noqa: E402
-
-
-def _read_http_response(sock: socket.socket) -> tuple[int, dict[str, list[str]], bytes]:
-    chunks: list[bytes] = []
-    while b"\r\n\r\n" not in b"".join(chunks):
-        part = sock.recv(65536)
-        if not part:
-            break
-        chunks.append(part)
-    raw = b"".join(chunks)
-    if b"\r\n\r\n" not in raw:
-        raise AssertionError(f"Incomplete HTTP response: {raw!r}")
-    head, rest = raw.split(b"\r\n\r\n", 1)
-    lines = head.decode("latin-1").split("\r\n")
-    status = int(lines[0].split(" ", 2)[1])
-    headers: dict[str, list[str]] = {}
-    for line in lines[1:]:
-        name, value = line.split(":", 1)
-        headers.setdefault(name.strip().lower(), []).append(value.strip())
-
-    transfer = ",".join(headers.get("transfer-encoding", [])).lower()
-    if "chunked" in transfer:
-        body = _read_chunked_body(sock, rest)
-    elif "content-length" in headers:
-        length = int(headers["content-length"][0])
-        buf = bytearray(rest)
-        while len(buf) < length:
-            more = sock.recv(65536)
-            if not more:
-                break
-            buf.extend(more)
-        body = bytes(buf[:length])
-    else:
-        buf = bytearray(rest)
-        while True:
-            more = sock.recv(65536)
-            if not more:
-                break
-            buf.extend(more)
-        body = bytes(buf)
-    return status, headers, body
-
-
-def _read_chunked_body(sock: socket.socket, initial: bytes) -> bytes:
-    buf = bytearray(initial)
-    out = bytearray()
-    while True:
-        while b"\r\n" not in buf:
-            more = sock.recv(65536)
-            if not more:
-                raise AssertionError("Truncated chunked response")
-            buf.extend(more)
-        line, _, remainder = bytes(buf).partition(b"\r\n")
-        buf = bytearray(remainder)
-        size = int(line.split(b";", 1)[0], 16)
-        if size == 0:
-            return bytes(out)
-        while len(buf) < size + 2:
-            more = sock.recv(65536)
-            if not more:
-                raise AssertionError("Truncated chunk payload")
-            buf.extend(more)
-        out.extend(buf[:size])
-        del buf[: size + 2]
-
-
-def _raw_http(
-    port: int,
-    method: str,
-    path: str,
-    headers: list[tuple[str, str]],
-    body: bytes = b"",
-    *,
-    chunked: bool = False,
-) -> tuple[int, dict[str, list[str]], bytes]:
-    lines = [f"{method} {path} HTTP/1.1"]
-    for name, value in headers:
-        lines.append(f"{name}: {value}")
-    if chunked:
-        lines.append("Transfer-Encoding: chunked")
-    elif body or method == "POST":
-        has_cl = any(n.lower() == "content-length" for n, _ in headers)
-        if not has_cl:
-            lines.append(f"Content-Length: {len(body)}")
-    lines.append("Connection: close")
-    payload = ("\r\n".join(lines) + "\r\n\r\n").encode("latin-1")
-
-    with socket.create_connection(("127.0.0.1", port), timeout=10.0) as sock:
-        sock.settimeout(10.0)
-        sock.sendall(payload)
-        if chunked:
-            step = 16384
-            for idx in range(0, len(body), step):
-                chunk = body[idx : idx + step]
-                sock.sendall(f"{len(chunk):x}\r\n".encode("ascii") + chunk + b"\r\n")
-            sock.sendall(b"0\r\n\r\n")
-        elif body:
-            sock.sendall(body)
-        return _read_http_response(sock)
-
-
-def _rpc_post(
-    port: int,
-    token: str,
-    method: str,
-    params: dict[str, Any],
-    *,
-    rpc_id: int | str = 1,
-    session: str = "session_alpha",
-    host: str | None = None,
-    a2a_version: str = "1.0",
-    extra_headers: list[tuple[str, str]] | None = None,
-) -> tuple[int, dict[str, Any]]:
-    body = json.dumps({"jsonrpc": "2.0", "id": rpc_id, "method": method, "params": params}).encode("utf-8")
-    headers = [
-        ("Host", host or f"127.0.0.1:{port}"),
-        ("Authorization", f"Bearer {token}"),
-        ("Content-Type", "application/json"),
-        ("A2A-Version", a2a_version),
-        ("X-Loopkit-Session", session),
-    ]
-    if extra_headers:
-        headers.extend(extra_headers)
-    status, _, raw = _raw_http(port, "POST", "/", headers, body)
-    return status, json.loads(raw.decode("utf-8"))
-
-
-def _send_message_params(
-    brief: str,
-    *,
-    cwd: str | Path,
-    backend: str | None = "agy",
-    model: Any = None,
-    caller_has_api_key: Any = None,
-    task_id: str | None = None,
-    push_url: str | None = None,
-    return_immediately: bool | None = None,
-    parts: list[dict[str, Any]] | None = None,
-    extra_metadata: dict[str, Any] | None = None,
-    omit_cwd: bool = False,
-) -> dict[str, Any]:
-    msg: dict[str, Any] = {
-        "messageId": f"msg_{int(time.time() * 1000000)}",
-        "role": "ROLE_USER",
-        "parts": parts if parts is not None else [{"text": brief}],
-    }
-    if task_id is not None:
-        msg["taskId"] = task_id
-
-    metadata: dict[str, Any] = {}
-    if not omit_cwd:
-        metadata["cwd"] = str(cwd)
-    if backend is not None:
-        metadata["backend"] = backend
-    if model is not None:
-        metadata["model"] = model
-    if caller_has_api_key is not None:
-        metadata["caller_has_api_key"] = caller_has_api_key
-    if extra_metadata:
-        metadata.update(extra_metadata)
-
-    params: dict[str, Any] = {"message": msg, "metadata": metadata}
-    cfg: dict[str, Any] = {}
-    if push_url is not None:
-        cfg["taskPushNotificationConfig"] = {"url": push_url}
-    if return_immediately is not None:
-        cfg["returnImmediately"] = return_immediately
-    if cfg:
-        params["configuration"] = cfg
-    return params
-
-
-def _read_audit(home: Path) -> list[dict[str, Any]]:
-    path = home / "audit.jsonl"
-    if not path.exists():
-        return []
-    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+from tests.a2a.helpers import (  # noqa: E402
+    clear_claude_env,
+    make_daemon_dirs,
+    raw_http as _raw_http,
+    read_audit as _read_audit,
+    rpc_post as _rpc_post,
+    send_message_params as _send_message_params,
+    start_live_daemon,
+)
 
 
 def _start_live_daemon(
@@ -211,64 +43,28 @@ def _start_live_daemon(
     backends: dict[str, Any] | None = None,
     queue_timeout: float = 600.0,
 ) -> tuple[Any, int, Any, threading.Thread, socket.socket]:
-    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    sock.bind(("127.0.0.1", 0))
-    sock.listen(64)
-    port = sock.getsockname()[1]
-
     effective_backends: dict[str, Any] = (
         {"agy": a2a_server.stub_backend, "claude": a2a_server.stub_backend}
         if backends is None
         else backends
     )
-    runtime = a2a_server.create_daemon(
-        home=home,
-        port=port,
-        backends=effective_backends,
-        queue_timeout=queue_timeout,
-    )
-    config = a2a_server.build_uvicorn_config(runtime.app, host="127.0.0.1", port=port)
-    uv_server = uvicorn.Server(config)
+    return start_live_daemon(home, backends=effective_backends, queue_timeout=queue_timeout)
 
-    def _run() -> None:
-        asyncio.run(uv_server.serve(sockets=[sock]))
 
-    thread = threading.Thread(target=_run, daemon=True)
-    thread.start()
-
-    deadline = time.monotonic() + 10.0
-    while not uv_server.started and time.monotonic() < deadline:
-        if not thread.is_alive():
-            runtime.close()
-            sock.close()
-            raise RuntimeError("uvicorn server thread exited before starting")
-        time.sleep(0.02)
-    if not uv_server.started:
-        uv_server.should_exit = True
-        thread.join(timeout=5.0)
-        runtime.close()
-        sock.close()
-        raise RuntimeError("uvicorn server did not start in time")
-    return runtime, port, uv_server, thread, sock
+@pytest.fixture(autouse=True)
+def _isolate_claude_user_config(tmp_path: Path) -> Any:
+    cfg_dir = tmp_path / "isolated_claude_cfg"
+    cfg_dir.mkdir(exist_ok=True)
+    with pytest.MonkeyPatch.context() as mp:
+        clear_claude_env(mp)
+        mp.setenv("CLAUDE_CONFIG_DIR", str(cfg_dir))
+        yield
 
 
 @pytest.fixture
 def daemon_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    for var_name in (
-        "ANTHROPIC_API_KEY",
-        "ANTHROPIC_AUTH_TOKEN",
-        "CLAUDE_CODE_USE_BEDROCK",
-        "CLAUDE_CODE_USE_VERTEX",
-    ):
-        monkeypatch.delenv(var_name, raising=False)
-    home = tmp_path / "loopkit_home"
-    allowed_root = tmp_path / "repos"
-    allowed_root.mkdir()
-    work_dir = allowed_root / "proj"
-    work_dir.mkdir()
-
-    home.mkdir(mode=0o700)
-    (home / "allow.txt").write_text(f"{allowed_root}\n", encoding="utf-8")
+    clear_claude_env(monkeypatch)
+    home, allowed_root, work_dir = make_daemon_dirs(tmp_path)
 
     runtime, port, uv_server, thread, sock = _start_live_daemon(home)
     try:
@@ -1023,27 +819,34 @@ def test_strict_schema_parts_brief_cap_push_followup_opus_and_api_key(
         "caller has api key",
     )
 
-    # Opus rule (case-insensitive)
-    for bad_model in ("opus", "OPUS", "Claude-Opus-4"):
+    # Opus and fable rules (case-insensitive) + model allowlist for claude
+    for bad_model in ("opus", "OPUS", "Claude-Opus-4", "fable", "FABLE", "claude-fable-5-2"):
         _expect_failed_task(
             _send_message_params("Implement feature", cwd=cwd, backend="claude", model=bad_model),
-            "opus model requires",
+            "requires brief first line",
+        )
+
+    for disallowed_model in ("default", "opusplan", "best", "unknown-alias"):
+        _expect_failed_task(
+            _send_message_params("Review the module", cwd=cwd, backend="claude", model=disallowed_model),
+            "unsupported claude model",
         )
 
     for prefix in ("Review", "Verify", "Design", "Diagnose"):
-        before = len(_read_audit(home))
-        status, opus_ok = _rpc_post(
-            port,
-            token,
-            "SendMessage",
-            _send_message_params(f"{prefix} the module", cwd=cwd, backend="claude", model="Claude-Opus-4"),
-        )
-        assert status == 200
-        assert opus_ok["result"]["task"]["status"]["state"] == "TASK_STATE_COMPLETED"
-        audits = _read_audit(home)
-        assert len(audits) == before + 1
-        assert audits[-1]["final_state"] == "completed"
-        assert audits[-1]["refusal_reason"] is None
+        for allowed_review_model in ("Claude-Opus-4", "claude-fable-5-2"):
+            before = len(_read_audit(home))
+            status, opus_ok = _rpc_post(
+                port,
+                token,
+                "SendMessage",
+                _send_message_params(f"{prefix} the module", cwd=cwd, backend="claude", model=allowed_review_model),
+            )
+            assert status == 200
+            assert opus_ok["result"]["task"]["status"]["state"] == "TASK_STATE_COMPLETED"
+            audits = _read_audit(home)
+            assert len(audits) == before + 1
+            assert audits[-1]["final_state"] == "completed"
+            assert audits[-1]["refusal_reason"] is None
 
 
 def test_rpc_errors_audited_and_parse_errors_sanitized(
@@ -1315,13 +1118,7 @@ def test_queues_concurrency_caps_timeout_and_post_queue_rechecks(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    for var_name in (
-        "ANTHROPIC_API_KEY",
-        "ANTHROPIC_AUTH_TOKEN",
-        "CLAUDE_CODE_USE_BEDROCK",
-        "CLAUDE_CODE_USE_VERTEX",
-    ):
-        monkeypatch.delenv(var_name, raising=False)
+    clear_claude_env(monkeypatch)
     home = tmp_path / "queue_home"
     home.mkdir(mode=0o700)
     allowed_root = tmp_path / "repos"
@@ -1495,13 +1292,7 @@ def test_executor_audit_ordering_short_circuit_cancel_exceptions_and_lifespan(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    for var_name in (
-        "ANTHROPIC_API_KEY",
-        "ANTHROPIC_AUTH_TOKEN",
-        "CLAUDE_CODE_USE_BEDROCK",
-        "CLAUDE_CODE_USE_VERTEX",
-    ):
-        monkeypatch.delenv(var_name, raising=False)
+    clear_claude_env(monkeypatch)
     home = tmp_path / "exec_home"
     home.mkdir(mode=0o700)
     allowed_root = tmp_path / "repos"
@@ -1802,13 +1593,7 @@ def test_executor_audit_ordering_short_circuit_cancel_exceptions_and_lifespan(
 
 
 def test_happy_path_output_file_summary_cap_and_audit_fields(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    for var_name in (
-        "ANTHROPIC_API_KEY",
-        "ANTHROPIC_AUTH_TOKEN",
-        "CLAUDE_CODE_USE_BEDROCK",
-        "CLAUDE_CODE_USE_VERTEX",
-    ):
-        monkeypatch.delenv(var_name, raising=False)
+    clear_claude_env(monkeypatch)
     home = tmp_path / "happy_home"
     home.mkdir(mode=0o700)
     allowed_root = tmp_path / "repos"
@@ -1893,3 +1678,186 @@ def test_happy_path_output_file_summary_cap_and_audit_fields(tmp_path: Path, mon
         thread.join(timeout=5.0)
         runtime.close()
         sock.close()
+
+
+def test_explicit_backends_dict_does_not_keep_default_claude(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    home = tmp_path / "backends_home"
+    home.mkdir(mode=0o700)
+    allowed_root = tmp_path / "repos"
+    allowed_root.mkdir()
+    cwd = allowed_root / "proj"
+    cwd.mkdir()
+    (home / "allow.txt").write_text(f"{allowed_root}\n", encoding="utf-8")
+
+    called_real_claude = False
+
+    async def _fail_if_called(**_kwargs: Any) -> Any:
+        nonlocal called_real_claude
+        called_real_claude = True
+        raise AssertionError("real claude backend must not be registered")
+
+    monkeypatch.setitem(a2a_server.DEFAULT_BACKENDS, "claude", _fail_if_called)
+
+    async def _only_agy(*, backend: str, cwd: str, model: str | None, brief: str) -> a2a_server.BackendResult:
+        del backend, cwd, model, brief
+        return a2a_server.BackendResult(output="agy only")
+
+    rt_empty = a2a_server.create_daemon(home=home, port=7401, backends={})
+    try:
+        assert "claude" not in rt_empty.executor._backends
+    finally:
+        rt_empty.close()
+
+    runtime, port, uv_server, thread, sock = _start_live_daemon(home, backends={"agy": _only_agy})
+    try:
+        assert "claude" not in runtime.executor._backends
+        status, resp = _rpc_post(
+            port,
+            runtime.token,
+            "SendMessage",
+            _send_message_params("Review this", cwd=cwd, backend="claude"),
+        )
+        assert status == 200
+        assert resp["result"]["task"]["status"]["state"] == "TASK_STATE_COMPLETED"
+        assert "stub ok" in resp["result"]["task"]["artifacts"][0]["parts"][0]["text"]
+        assert not called_real_claude
+    finally:
+        uv_server.should_exit = True
+        thread.join(timeout=5.0)
+        runtime.close()
+        sock.close()
+
+
+def test_serve_scrubs_os_environ_and_retains_startup_claude_refusal(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    home = tmp_path / "serve_home"
+    allowed_root = tmp_path / "repos"
+    allowed_root.mkdir()
+    cwd = allowed_root / "proj"
+    cwd.mkdir()
+
+    monkeypatch.setenv("LOOPKIT_A2A_HOME", str(home))
+    monkeypatch.setenv("PATH", "/usr/bin:/bin")
+    monkeypatch.setenv("HOME", str(tmp_path / "owner_home"))
+    monkeypatch.setenv("LANG", "C.UTF-8")
+    monkeypatch.delenv("TMPDIR", raising=False)
+    monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
+    monkeypatch.setenv("SECRET_DAEMON_VAR", "must_be_scrubbed")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-startup")
+
+    captured: dict[str, Any] = {}
+
+    class _FakeServer:
+        def __init__(self, config: Any) -> None:
+            self.config = config
+
+        def run(self, *, sockets: list[socket.socket]) -> None:
+            del sockets
+            captured["env_during_serve"] = dict(os.environ)
+            app = self.config.app
+            (home / "allow.txt").write_text(f"{allowed_root}\n", encoding="utf-8")
+            token = (home / "token").read_text(encoding="utf-8").strip()
+
+            async def _send_via_asgi(backend: str) -> dict[str, Any]:
+                payload = json.dumps(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 1,
+                        "method": "SendMessage",
+                        "params": _send_message_params("Review this", cwd=cwd, backend=backend),
+                    }
+                ).encode("utf-8")
+                sent = False
+                chunks: list[bytes] = []
+
+                async def _recv() -> dict[str, Any]:
+                    nonlocal sent
+                    if not sent:
+                        sent = True
+                        return {"type": "http.request", "body": payload, "more_body": False}
+                    return {"type": "http.disconnect"}
+
+                async def _send(msg: dict[str, Any]) -> None:
+                    if msg["type"] == "http.response.body":
+                        chunks.append(msg.get("body", b""))
+
+                host = next(h for h in app._allowed_hosts if h.startswith("127.0.0.1:"))
+                scope = {
+                    "type": "http",
+                    "asgi": {"version": "3.0"},
+                    "http_version": "1.1",
+                    "method": "POST",
+                    "path": "/",
+                    "raw_path": b"/",
+                    "query_string": b"",
+                    "headers": [
+                        (b"host", host.encode("ascii")),
+                        (b"authorization", f"Bearer {token}".encode("ascii")),
+                        (b"content-type", b"application/json"),
+                        (b"a2a-version", b"1.0"),
+                        (b"content-length", str(len(payload)).encode("ascii")),
+                    ],
+                }
+                await app(scope, _recv, _send)
+                return json.loads(b"".join(chunks).decode("utf-8"))
+
+            captured["claude_resp"] = asyncio.run(_send_via_asgi("claude"))
+            captured["agy_resp"] = asyncio.run(_send_via_asgi("agy"))
+
+    monkeypatch.setattr(a2a_server.uvicorn, "Server", _FakeServer)
+    a2a_server.serve(port=0)
+
+    assert home.is_dir()
+    assert set(captured["env_during_serve"].keys()) == {"PATH", "HOME", "LANG"}
+    assert "SECRET_DAEMON_VAR" not in captured["env_during_serve"]
+    assert "ANTHROPIC_API_KEY" not in captured["env_during_serve"]
+
+    claude_resp = captured["claude_resp"]
+    assert claude_resp["result"]["task"]["status"]["state"] == "TASK_STATE_FAILED"
+    assert "anthropic_api_key" in claude_resp["result"]["task"]["status"]["message"]["parts"][0]["text"].lower()
+
+    agy_resp = captured["agy_resp"]
+    assert agy_resp["result"]["task"]["status"]["state"] == "TASK_STATE_COMPLETED"
+
+
+def test_daemon_refuses_unsafe_user_settings_for_claude_only(
+    daemon_env: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    port = daemon_env["port"]
+    token = daemon_env["token"]
+    home = daemon_env["home"]
+    cwd = daemon_env["cwd"]
+    tmp_path = daemon_env["tmp_path"]
+
+    bad_cfg = tmp_path / "bad_user_cfg"
+    bad_cfg.mkdir()
+    (bad_cfg / "settings.json").write_text(
+        json.dumps({"env": {"ANTHROPIC_AUTH_TOKEN": "tok-in-settings"}}),
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(bad_cfg))
+
+    before = len(_read_audit(home))
+    status, resp = _rpc_post(
+        port,
+        token,
+        "SendMessage",
+        _send_message_params("Review this", cwd=cwd, backend="claude"),
+    )
+    assert status == 200
+    assert resp["result"]["task"]["status"]["state"] == "TASK_STATE_FAILED"
+    audits = _read_audit(home)
+    assert len(audits) == before + 1
+    assert audits[-1]["final_state"] == "refused"
+
+    status_agy, resp_agy = _rpc_post(
+        port,
+        token,
+        "SendMessage",
+        _send_message_params("hello", cwd=cwd, backend="agy"),
+    )
+    assert status_agy == 200
+    assert resp_agy["result"]["task"]["status"]["state"] == "TASK_STATE_COMPLETED"

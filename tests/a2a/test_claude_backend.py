@@ -4,10 +4,8 @@ import asyncio
 import importlib.util
 import json
 import os
-import socket
 import stat
 import threading
-import time
 from collections.abc import AsyncIterator
 from dataclasses import replace
 from pathlib import Path
@@ -26,7 +24,7 @@ os.environ.setdefault("OTEL_INSTRUMENTATION_A2A_SDK_ENABLED", "false")
 
 import anyio  # pyright: ignore[reportMissingImports]
 import claude_agent_sdk  # pyright: ignore[reportMissingImports]
-import uvicorn  # pyright: ignore[reportMissingImports]
+from claude_agent_sdk import ResultError  # pyright: ignore[reportMissingImports]
 from claude_agent_sdk._internal.transport.subprocess_cli import (  # pyright: ignore[reportMissingImports]
     SubprocessCLITransport,
 )
@@ -38,166 +36,26 @@ from claude_agent_sdk.types import (  # pyright: ignore[reportMissingImports]
 )
 
 from a2a_daemon import claude_backend  # noqa: E402
-from a2a_daemon import server as a2a_server  # noqa: E402
-
-FORBIDDEN_ENV_CASES = (
-    ("ANTHROPIC_API_KEY", "sk-ant-dummy"),
-    ("ANTHROPIC_AUTH_TOKEN", "tok-dummy"),
-    ("CLAUDE_CODE_USE_BEDROCK", "1"),
-    ("CLAUDE_CODE_USE_VERTEX", "1"),
+from a2a_daemon.types import BackendResult  # noqa: E402
+from tests.a2a.helpers import (  # noqa: E402
+    FORBIDDEN_ENV_CASES,
+    clear_claude_env,
+    make_daemon_dirs,
+    read_audit,
+    rpc_post,
+    send_message_params,
+    start_live_daemon,
 )
 
 
 @pytest.fixture(autouse=True)
-def _clean_claude_forbidden_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    for var_name, _ in FORBIDDEN_ENV_CASES:
-        monkeypatch.delenv(var_name, raising=False)
-
-
-def _read_http_response(sock: socket.socket) -> tuple[int, bytes]:
-    chunks: list[bytes] = []
-    while b"\r\n\r\n" not in b"".join(chunks):
-        part = sock.recv(65536)
-        if not part:
-            break
-        chunks.append(part)
-    raw = b"".join(chunks)
-    head, rest = raw.split(b"\r\n\r\n", 1)
-    lines = head.decode("latin-1").split("\r\n")
-    status = int(lines[0].split(" ", 2)[1])
-    headers: dict[str, str] = {}
-    for line in lines[1:]:
-        name, value = line.split(":", 1)
-        headers[name.strip().lower()] = value.strip()
-    if "content-length" in headers:
-        length = int(headers["content-length"])
-        buf = bytearray(rest)
-        while len(buf) < length:
-            more = sock.recv(65536)
-            if not more:
-                break
-            buf.extend(more)
-        body = bytes(buf[:length])
-    else:
-        buf = bytearray(rest)
-        while True:
-            more = sock.recv(65536)
-            if not more:
-                break
-            buf.extend(more)
-        body = bytes(buf)
-    return status, body
-
-
-def _rpc_post(
-    port: int,
-    token: str,
-    method: str,
-    params: dict[str, Any],
-    *,
-    rpc_id: int = 1,
-    session: str = "sess_claude_test",
-) -> tuple[int, dict[str, Any]]:
-    body = json.dumps({"jsonrpc": "2.0", "id": rpc_id, "method": method, "params": params}).encode("utf-8")
-    req = (
-        "\r\n".join(
-            [
-                "POST / HTTP/1.1",
-                f"Host: 127.0.0.1:{port}",
-                f"Authorization: Bearer {token}",
-                "Content-Type: application/json",
-                "A2A-Version: 1.0",
-                f"X-Loopkit-Session: {session}",
-                f"Content-Length: {len(body)}",
-                "Connection: close",
-            ]
-        )
-        + "\r\n\r\n"
-    ).encode("latin-1")
-    with socket.create_connection(("127.0.0.1", port), timeout=10.0) as sock:
-        sock.settimeout(10.0)
-        sock.sendall(req)
-        sock.sendall(body)
-        status, raw_resp = _read_http_response(sock)
-    return status, json.loads(raw_resp.decode("utf-8"))
-
-
-def _send_message_params(
-    brief: str,
-    *,
-    cwd: str | Path,
-    backend: str = "claude",
-    model: str | None = None,
-    return_immediately: bool | None = None,
-) -> dict[str, Any]:
-    metadata: dict[str, Any] = {"backend": backend, "cwd": str(cwd)}
-    if model is not None:
-        metadata["model"] = model
-    params: dict[str, Any] = {
-        "message": {
-            "messageId": f"msg_{int(time.time() * 1000000)}",
-            "role": "ROLE_USER",
-            "parts": [{"text": brief}],
-        },
-        "metadata": metadata,
-    }
-    if return_immediately is not None:
-        params["configuration"] = {"returnImmediately": return_immediately}
-    return params
-
-
-def _read_audit(home: Path) -> list[dict[str, Any]]:
-    path = home / "audit.jsonl"
-    if not path.exists():
-        return []
-    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
-
-
-def _start_live_daemon(
-    home: Path,
-    *,
-    backends: dict[str, Any] | None = None,
-) -> tuple[Any, int, Any, threading.Thread, socket.socket]:
-    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    sock.bind(("127.0.0.1", 0))
-    sock.listen(64)
-    port = sock.getsockname()[1]
-
-    runtime = a2a_server.create_daemon(home=home, port=port, backends=backends)
-    config = a2a_server.build_uvicorn_config(runtime.app, host="127.0.0.1", port=port)
-    uv_server = uvicorn.Server(config)
-
-    def _run() -> None:
-        asyncio.run(uv_server.serve(sockets=[sock]))
-
-    thread = threading.Thread(target=_run, daemon=True)
-    thread.start()
-
-    deadline = time.monotonic() + 10.0
-    while not uv_server.started and time.monotonic() < deadline:
-        if not thread.is_alive():
-            runtime.close()
-            sock.close()
-            raise RuntimeError("uvicorn server thread exited before starting")
-        time.sleep(0.02)
-    if not uv_server.started:
-        uv_server.should_exit = True
-        thread.join(timeout=5.0)
-        runtime.close()
-        sock.close()
-        raise RuntimeError("uvicorn server did not start in time")
-    return runtime, port, uv_server, thread, sock
-
-
-def _make_daemon_dirs(tmp_path: Path) -> tuple[Path, Path, Path]:
-    home = tmp_path / "loopkit_home"
-    home.mkdir(mode=0o700)
-    allowed_root = tmp_path / "repos"
-    allowed_root.mkdir()
-    cwd = allowed_root / "proj"
-    cwd.mkdir()
-    (home / "allow.txt").write_text(f"{allowed_root}\n", encoding="utf-8")
-    return home, allowed_root, cwd
+def _clean_claude_forbidden_env(tmp_path: Path) -> Any:
+    cfg_dir = tmp_path / "isolated_claude_cfg"
+    cfg_dir.mkdir(exist_ok=True)
+    with pytest.MonkeyPatch.context() as mp:
+        clear_claude_env(mp)
+        mp.setenv("CLAUDE_CONFIG_DIR", str(cfg_dir))
+        yield
 
 
 def _result_msg(
@@ -220,6 +78,91 @@ def _result_msg(
     )
 
 
+def _valid_server_info(*, mode: str = "dontAsk") -> dict[str, Any]:
+    return {
+        "account": {
+            "apiProvider": "firstParty",
+            "apiKeySource": "none",
+            "tokenSource": "claude.ai",
+        },
+        "current_permission_mode": mode,
+    }
+
+
+def _valid_init_msg(repo_root: Path | None = None) -> SystemMessage:
+    root = Path(__file__).resolve().parents[2] if repo_root is None else repo_root
+    return SystemMessage(
+        subtype="init",
+        data={
+            "apiKeySource": "none",
+            "permissionMode": "dontAsk",
+            "plugins": [{"name": "loopkit", "path": str(root)}],
+            "tools": ["Bash", "Read", "Edit", "Write", "Glob", "Grep"],
+            "mcp_servers": [],
+        },
+    )
+
+
+def _install_fake_client(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    server_info: Any = None,
+    server_info_unset: bool = False,
+    stream_items: list[Any] | None = None,
+    stream_fn: Any = None,
+    raise_on_stream: Exception | None = None,
+    events: list[str] | None = None,
+    captured_queries: list[tuple[str, Any]] | None = None,
+) -> None:
+    async def _forbid_query(*, prompt: str, options: Any) -> AsyncIterator[Any]:
+        del prompt, options
+        raise AssertionError("claude_agent_sdk.query() must not be called")
+        yield  # pragma: no cover
+
+    monkeypatch.setattr(claude_agent_sdk, "query", _forbid_query)
+
+    class _FakeClient:
+        def __init__(self, options: Any = None, transport: Any = None) -> None:
+            self.options = options
+            self.transport = transport
+            self._prompt: str = ""
+
+        async def connect(self) -> None:
+            if events is not None:
+                events.append("connect")
+
+        async def get_server_info(self) -> Any:
+            if events is not None:
+                events.append("get_server_info")
+            if server_info_unset:
+                return None
+            return _valid_server_info() if server_info is None else server_info
+
+        async def query(self, prompt: str) -> None:
+            self._prompt = prompt
+            if events is not None:
+                events.append("query")
+            if captured_queries is not None:
+                captured_queries.append((prompt, self.options))
+
+        async def receive_response(self) -> AsyncIterator[Any]:
+            if stream_fn is not None:
+                async for item in stream_fn(self._prompt, self.options):
+                    yield item
+                return
+            items = [_valid_init_msg(), _result_msg(result="ok")] if stream_items is None else stream_items
+            for item in items:
+                yield item
+            if raise_on_stream is not None:
+                raise raise_on_stream
+
+        async def disconnect(self) -> None:
+            if events is not None:
+                events.append("disconnect")
+
+    monkeypatch.setattr(claude_agent_sdk, "ClaudeSDKClient", _FakeClient)
+
+
 def test_options_defaults_and_plugin_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     captured: list[tuple[str, Any]] = []
     cwd = tmp_path / "repo_cwd"
@@ -227,11 +170,11 @@ def test_options_defaults_and_plugin_config(tmp_path: Path, monkeypatch: pytest.
     repo_root = Path(__file__).resolve().parents[2]
     assert (repo_root / ".claude-plugin" / "plugin.json").is_file()
 
-    async def _fake_query(*, prompt: str, options: Any) -> AsyncIterator[Any]:
-        captured.append((prompt, options))
-        yield _result_msg(result="ok", usage={"input_tokens": 3, "output_tokens": 4})
-
-    monkeypatch.setattr(claude_agent_sdk, "query", _fake_query)
+    _install_fake_client(
+        monkeypatch,
+        stream_items=[_valid_init_msg(repo_root), _result_msg(result="ok", usage={"input_tokens": 3, "output_tokens": 4})],
+        captured_queries=captured,
+    )
 
     res_default = asyncio.run(
         claude_backend.run_claude_backend(
@@ -249,8 +192,43 @@ def test_options_defaults_and_plugin_config(tmp_path: Path, monkeypatch: pytest.
     assert prompt1 == "Verify defaults"
     assert opt1.cwd == str(cwd)
     assert opt1.model == "sonnet"
-    assert opt1.setting_sources == ["user", "project", "local"]
+    assert opt1.setting_sources == ["user"]
     assert opt1.plugins == [{"type": "local", "path": str(repo_root)}]
+    assert opt1.system_prompt == {"type": "preset", "preset": "claude_code"}
+    assert opt1.permission_mode == "dontAsk"
+    assert opt1.extra_args == {"permission-prompts": "none"}
+    assert opt1.verbatim_prompts is True
+    assert opt1.tools == ["Bash", "Read", "Edit", "Write", "Glob", "Grep"]
+    assert opt1.disallowed_tools == ["Agent"]
+    assert opt1.strict_mcp_config is True
+    assert opt1.mcp_servers == {}
+    assert opt1.max_turns == 25
+    assert opt1.sandbox is not None
+    assert opt1.sandbox["enabled"] is True
+    assert opt1.sandbox["failIfUnavailable"] is True
+    assert opt1.sandbox["allowUnsandboxedCommands"] is False
+    assert opt1.sandbox["excludedCommands"] == []
+    assert opt1.sandbox["filesystem"]["disabled"] is False
+    assert opt1.sandbox["filesystem"]["allowWrite"] == [str(Path(os.path.realpath(cwd)))]
+    assert "~/.loopkit/a2a" in opt1.sandbox["filesystem"]["denyRead"]
+    assert "~/.loopkit/a2a" in opt1.sandbox["filesystem"]["denyWrite"]
+    for secret_pat in ("~/.ssh", "~/.aws", "~/.gnupg", "**/.env", "**/.env.*", "**/*.env"):
+        assert secret_pat in opt1.sandbox["filesystem"]["denyRead"]
+
+    opt1_cmd = SubprocessCLITransport(
+        prompt="hi",
+        options=replace(opt1, cli_path=str(tmp_path / "fake-claude")),
+    )._build_command()
+    assert "--system-prompt=" not in opt1_cmd
+    assert "--setting-sources=user" in opt1_cmd
+    assert "--permission-mode=dontAsk" in opt1_cmd
+    settings_idx = opt1_cmd.index("--settings")
+    merged_settings = json.loads(opt1_cmd[settings_idx + 1])
+    assert merged_settings["permissions"]["disableBypassPermissionsMode"] == "disable"
+    assert "Agent" in merged_settings["permissions"]["deny"]
+    assert "Read(~/.loopkit/a2a/**)" in merged_settings["permissions"]["deny"]
+    assert "Read(**/.env)" in merged_settings["permissions"]["deny"]
+    assert merged_settings["sandbox"]["enabled"] is True
 
     asyncio.run(
         claude_backend.run_claude_backend(
@@ -264,7 +242,7 @@ def test_options_defaults_and_plugin_config(tmp_path: Path, monkeypatch: pytest.
     assert prompt2 == "Verify explicit model"
     assert opt2.model == "haiku"
     assert opt2.cwd == str(cwd)
-    assert opt2.setting_sources == ["user", "project", "local"]
+    assert opt2.setting_sources == ["user"]
     assert opt2.plugins == [{"type": "local", "path": str(repo_root)}]
 
 
@@ -283,14 +261,12 @@ def test_env_allowlist_and_sdk_merged_child_env(tmp_path: Path, monkeypatch: pyt
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(cfg_dir))
     monkeypatch.setenv("UNRELATED_TEST_VAR", "should_not_be_in_allowlist")
 
-    captured_options: list[Any] = []
-
-    async def _fake_query(*, prompt: str, options: Any) -> AsyncIterator[Any]:
-        del prompt
-        captured_options.append(options)
-        yield _result_msg(result="env ok")
-
-    monkeypatch.setattr(claude_agent_sdk, "query", _fake_query)
+    captured: list[tuple[str, Any]] = []
+    _install_fake_client(
+        monkeypatch,
+        stream_items=[_valid_init_msg(), _result_msg(result="env ok")],
+        captured_queries=captured,
+    )
 
     asyncio.run(
         claude_backend.run_claude_backend(
@@ -301,15 +277,14 @@ def test_env_allowlist_and_sdk_merged_child_env(tmp_path: Path, monkeypatch: pyt
         )
     )
 
-    options = captured_options[0]
+    options = captured[0][1]
     assert options.env["PATH"] == "/usr/bin:/bin"
     assert options.env["HOME"] == str(tmp_path / "home_dir")
     assert options.env["LANG"] == "C.UTF-8"
     assert options.env["TMPDIR"] == str(tmp_dir)
     assert options.env["CLAUDE_CONFIG_DIR"] == str(cfg_dir)
     assert "UNRELATED_TEST_VAR" not in options.env
-    for var_name, _ in FORBIDDEN_ENV_CASES:
-        assert options.env[var_name] == ""
+    assert set(options.env.keys()) == {"PATH", "HOME", "LANG", "TMPDIR", "CLAUDE_CONFIG_DIR"}
 
     # Unset optional allowlist entries are omitted from options.env
     monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
@@ -317,20 +292,16 @@ def test_env_allowlist_and_sdk_merged_child_env(tmp_path: Path, monkeypatch: pyt
     minimal_env = claude_backend.build_claude_env()
     assert "CLAUDE_CONFIG_DIR" not in minimal_env
     assert "TMPDIR" not in minimal_env
-    assert set(minimal_env.keys()) == {
-        "PATH",
-        "HOME",
-        "LANG",
-        "ANTHROPIC_API_KEY",
-        "ANTHROPIC_AUTH_TOKEN",
-        "CLAUDE_CODE_USE_BEDROCK",
-        "CLAUDE_CODE_USE_VERTEX",
-    }
+    assert set(minimal_env.keys()) == {"PATH", "HOME", "LANG"}
 
-    # Verify what the child process actually gets through SubprocessCLITransport.connect()
-    # when the SDK merges options.env over os.environ containing forbidden vars.
+    # Verify AllowlistedSubprocessCLITransport spawns with ONLY the allowlisted env,
+    # dropping LOOPKIT_LEVEL, TMUX, ORCA_*, CLAUDE_CODE_SAFE_MODE, and forbidden vars.
     for var_name, var_val in FORBIDDEN_ENV_CASES:
         monkeypatch.setenv(var_name, var_val)
+    monkeypatch.setenv("LOOPKIT_LEVEL", "L2")
+    monkeypatch.setenv("TMUX", "/tmp/tmux-1000/default,1,0")
+    monkeypatch.setenv("ORCA_SESSION", "orca_123")
+    monkeypatch.setenv("ANTHROPIC_DEFAULT_SONNET_MODEL", "custom")
 
     captured_child_env: dict[str, str] = {}
 
@@ -343,7 +314,7 @@ def test_env_allowlist_and_sdk_merged_child_env(tmp_path: Path, monkeypatch: pyt
 
     monkeypatch.setattr(anyio, "open_process", _fake_open_process)
 
-    transport = SubprocessCLITransport(
+    transport = claude_backend.AllowlistedSubprocessCLITransport(
         prompt="hi",
         options=replace(options, cli_path=str(tmp_path / "fake-claude")),
     )
@@ -351,13 +322,28 @@ def test_env_allowlist_and_sdk_merged_child_env(tmp_path: Path, monkeypatch: pyt
         asyncio.run(transport.connect())
     assert isinstance(exc_info.value.__cause__, _SentinelStop)
 
-    assert captured_child_env["PATH"] == "/usr/bin:/bin"
-    assert captured_child_env["HOME"] == str(tmp_path / "home_dir")
-    assert captured_child_env["LANG"] == "C.UTF-8"
-    assert captured_child_env["TMPDIR"] == str(tmp_dir)
-    assert captured_child_env["CLAUDE_CONFIG_DIR"] == str(cfg_dir)
-    for var_name, _ in FORBIDDEN_ENV_CASES:
-        assert captured_child_env[var_name] == ""
+    assert captured_child_env == {
+        "PATH": "/usr/bin:/bin",
+        "HOME": str(tmp_path / "home_dir"),
+        "LANG": "C.UTF-8",
+        "TMPDIR": str(tmp_dir),
+        "CLAUDE_CONFIG_DIR": str(cfg_dir),
+    }
+    assert "UNRELATED_TEST_VAR" not in captured_child_env
+    assert "LOOPKIT_LEVEL" not in captured_child_env
+    assert "CLAUDE_CODE_SAFE_MODE" not in captured_child_env
+
+    # Transport refuses if non-allowlisted key is injected into options.env
+    bad_transport = claude_backend.AllowlistedSubprocessCLITransport(
+        prompt="hi",
+        options=replace(
+            options,
+            cli_path=str(tmp_path / "fake-claude"),
+            env={**options.env, "ANTHROPIC_API_KEY": "sk-bad"},
+        ),
+    )
+    with pytest.raises(claude_backend.ClaudeBackendRefusedError):
+        asyncio.run(bad_transport.connect())
 
 
 @pytest.mark.parametrize(("env_name", "env_value"), FORBIDDEN_ENV_CASES)
@@ -367,15 +353,8 @@ def test_refuses_forbidden_env_var_unit(
     env_name: str,
     env_value: str,
 ) -> None:
-    called = False
-
-    async def _never_query(*, prompt: str, options: Any) -> AsyncIterator[Any]:
-        nonlocal called
-        del prompt, options
-        called = True
-        yield _result_msg()
-
-    monkeypatch.setattr(claude_agent_sdk, "query", _never_query)
+    events: list[str] = []
+    _install_fake_client(monkeypatch, events=events)
     monkeypatch.setenv(env_name, env_value)
 
     with pytest.raises(claude_backend.ClaudeBackendRefusedError) as exc_info:
@@ -388,7 +367,7 @@ def test_refuses_forbidden_env_var_unit(
             )
         )
     assert env_name in str(exc_info.value)
-    assert not called
+    assert events == []
 
 
 @pytest.mark.parametrize(("env_name", "env_value"), FORBIDDEN_ENV_CASES)
@@ -398,45 +377,38 @@ def test_refuses_forbidden_env_var_daemon(
     env_name: str,
     env_value: str,
 ) -> None:
-    home, _, cwd = _make_daemon_dirs(tmp_path)
-    called = False
+    home, _, cwd = make_daemon_dirs(tmp_path)
+    events: list[str] = []
+    _install_fake_client(monkeypatch, events=events)
 
-    async def _never_query(*, prompt: str, options: Any) -> AsyncIterator[Any]:
-        nonlocal called
-        del prompt, options
-        called = True
-        yield _result_msg()
-
-    monkeypatch.setattr(claude_agent_sdk, "query", _never_query)
-
-    runtime, port, uv_server, thread, sock = _start_live_daemon(home)
+    runtime, port, uv_server, thread, sock = start_live_daemon(home)
     try:
         monkeypatch.setenv(env_name, env_value)
-        before = len(_read_audit(home))
-        status, resp = _rpc_post(
+        before = len(read_audit(home))
+        status, resp = rpc_post(
             port,
             runtime.token,
             "SendMessage",
-            _send_message_params("Review this", cwd=cwd, backend="claude"),
+            send_message_params("Review this", cwd=cwd, backend="claude"),
         )
         assert status == 200
         task = resp["result"]["task"]
         assert task["status"]["state"] == "TASK_STATE_FAILED"
         msg_text = task["status"]["message"]["parts"][0]["text"]
         assert env_name.lower() in msg_text.lower()
-        assert not called
+        assert events == []
 
-        audits = _read_audit(home)
+        audits = read_audit(home)
         assert len(audits) == before + 1
         assert audits[-1]["final_state"] == "refused"
         assert env_name.lower() in audits[-1]["refusal_reason"].lower()
 
         # agy backend remains allowed while the forbidden Claude env var is set
-        status_agy, resp_agy = _rpc_post(
+        status_agy, resp_agy = rpc_post(
             port,
             runtime.token,
             "SendMessage",
-            _send_message_params("hello", cwd=cwd, backend="agy"),
+            send_message_params("hello", cwd=cwd, backend="agy"),
         )
         assert status_agy == 200
         assert resp_agy["result"]["task"]["status"]["state"] == "TASK_STATE_COMPLETED"
@@ -452,109 +424,114 @@ def test_output_and_token_extraction_variants(tmp_path: Path, monkeypatch: pytes
     cwd.mkdir()
 
     # 1. ResultMessage usage (including cache creation and cache read tokens)
-    async def _query_usage(*, prompt: str, options: Any) -> AsyncIterator[Any]:
-        del prompt, options
-        yield _result_msg(
-            result="primary answer",
-            usage={
-                "input_tokens": 120,
-                "cache_creation_input_tokens": 30,
-                "cache_read_input_tokens": 50,
-                "output_tokens": 45,
-            },
-        )
-
-    monkeypatch.setattr(claude_agent_sdk, "query", _query_usage)
+    _install_fake_client(
+        monkeypatch,
+        stream_items=[
+            _valid_init_msg(),
+            _result_msg(
+                result="primary answer",
+                usage={
+                    "input_tokens": 120,
+                    "cache_creation_input_tokens": 30,
+                    "cache_read_input_tokens": 50,
+                    "output_tokens": 45,
+                },
+            ),
+        ],
+    )
     res1 = asyncio.run(claude_backend.run_claude_backend(cwd=str(cwd), brief="test 1"))
-    assert res1 == claude_backend.ClaudeResult(output="primary answer", input_tokens=200, output_tokens=45)
+    assert res1 == BackendResult(output="primary answer", input_tokens=200, output_tokens=45)
 
     # 2. Fallback to ResultMessage.model_usage when usage is None
-    async def _query_model_usage(*, prompt: str, options: Any) -> AsyncIterator[Any]:
-        del prompt, options
-        yield _result_msg(
-            result="model usage answer",
-            usage=None,
-            model_usage={
-                "claude-sonnet": {
-                    "inputTokens": 40,
-                    "cacheCreationInputTokens": 10,
-                    "cacheReadInputTokens": 5,
-                    "outputTokens": 12,
+    _install_fake_client(
+        monkeypatch,
+        stream_items=[
+            _valid_init_msg(),
+            _result_msg(
+                result="model usage answer",
+                usage=None,
+                model_usage={
+                    "claude-sonnet": {
+                        "inputTokens": 40,
+                        "cacheCreationInputTokens": 10,
+                        "cacheReadInputTokens": 5,
+                        "outputTokens": 12,
+                    },
+                    "claude-haiku": {
+                        "inputTokens": 5,
+                        "cacheCreationInputTokens": 0,
+                        "cacheReadInputTokens": 0,
+                        "outputTokens": 3,
+                    },
                 },
-                "claude-haiku": {
-                    "inputTokens": 5,
-                    "cacheCreationInputTokens": 0,
-                    "cacheReadInputTokens": 0,
-                    "outputTokens": 3,
-                },
-            },
-        )
-
-    monkeypatch.setattr(claude_agent_sdk, "query", _query_model_usage)
+            ),
+        ],
+    )
     res2 = asyncio.run(claude_backend.run_claude_backend(cwd=str(cwd), brief="test 2"))
-    assert res2 == claude_backend.ClaudeResult(output="model usage answer", input_tokens=60, output_tokens=15)
+    assert res2 == BackendResult(output="model usage answer", input_tokens=60, output_tokens=15)
 
     # 3. Fallback to AssistantMessage TextBlocks & deduplicated usage (skipping subagent parent_tool_use_id)
-    async def _query_assistant_fallback(*, prompt: str, options: Any) -> AsyncIterator[Any]:
-        del prompt, options
-        yield AssistantMessage(
-            content=[TextBlock(text="subagent ignored")],
-            model="sonnet",
-            parent_tool_use_id="tool_1",
-            usage={"input_tokens": 999, "output_tokens": 999},
-            message_id="m_sub",
-        )
-        yield AssistantMessage(
-            content=[TextBlock(text="part one")],
-            model="sonnet",
-            usage={"input_tokens": 10, "cache_read_input_tokens": 2, "output_tokens": 4},
-            message_id="m_1",
-        )
-        # Duplicate message_id updates or repeats usage without double counting
-        yield AssistantMessage(
-            content=[TextBlock(text="part two")],
-            model="sonnet",
-            usage={"input_tokens": 10, "cache_read_input_tokens": 2, "output_tokens": 7},
-            message_id="m_1",
-        )
-        yield AssistantMessage(
-            content=[TextBlock(text="part three")],
-            model="sonnet",
-            usage={"input_tokens": 5, "output_tokens": 3},
-            message_id="m_2",
-        )
-        yield _result_msg(result=None, usage=None, model_usage=None)
-
-    monkeypatch.setattr(claude_agent_sdk, "query", _query_assistant_fallback)
+    _install_fake_client(
+        monkeypatch,
+        stream_items=[
+            _valid_init_msg(),
+            AssistantMessage(
+                content=[TextBlock(text="subagent ignored")],
+                model="sonnet",
+                parent_tool_use_id="tool_1",
+                usage={"input_tokens": 999, "output_tokens": 999},
+                message_id="m_sub",
+            ),
+            AssistantMessage(
+                content=[TextBlock(text="part one")],
+                model="sonnet",
+                usage={"input_tokens": 10, "cache_read_input_tokens": 2, "output_tokens": 4},
+                message_id="m_1",
+            ),
+            AssistantMessage(
+                content=[TextBlock(text="part two")],
+                model="sonnet",
+                usage={"input_tokens": 10, "cache_read_input_tokens": 2, "output_tokens": 7},
+                message_id="m_1",
+            ),
+            AssistantMessage(
+                content=[TextBlock(text="part three")],
+                model="sonnet",
+                usage={"input_tokens": 5, "output_tokens": 3},
+                message_id="m_2",
+            ),
+            _result_msg(result=None, usage=None, model_usage=None),
+        ],
+    )
     res3 = asyncio.run(claude_backend.run_claude_backend(cwd=str(cwd), brief="test 3"))
-    assert res3 == claude_backend.ClaudeResult(
+    assert res3 == BackendResult(
         output="part one\npart two\npart three",
         input_tokens=17,
         output_tokens=10,
     )
 
-    # 4. ResultMessage(is_error=True) raises RuntimeError
-    async def _query_error(*, prompt: str, options: Any) -> AsyncIterator[Any]:
-        del prompt, options
-        yield _result_msg(result="secret detail that must not leak", is_error=True)
-
-    monkeypatch.setattr(claude_agent_sdk, "query", _query_error)
-    with pytest.raises(RuntimeError, match="error"):
+    # 4. ResultMessage(is_error=True) raises sanitized RuntimeError (no canary leak)
+    _install_fake_client(
+        monkeypatch,
+        stream_items=[_valid_init_msg(), _result_msg(result="secret detail canary_err_msg", is_error=True)],
+    )
+    with pytest.raises(RuntimeError, match="error") as err_exc:
         asyncio.run(claude_backend.run_claude_backend(cwd=str(cwd), brief="test 4"))
+    assert "canary_err_msg" not in str(err_exc.value)
 
 
 def test_daemon_output_file_artifact_cap_and_error_sanitization(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    home, _, cwd = _make_daemon_dirs(tmp_path)
+    home, _, cwd = make_daemon_dirs(tmp_path)
     long_text = "R" * 2400
     seen_options: list[Any] = []
     mode_flag = {"fail": False}
 
-    async def _fake_query(*, prompt: str, options: Any) -> AsyncIterator[Any]:
-        del prompt
+    async def _stream(_prompt: str, options: Any) -> AsyncIterator[Any]:
         seen_options.append(options)
+        yield _valid_init_msg()
         if mode_flag["fail"]:
             yield _result_msg(result="canary_internal_failure_secret", is_error=True)
             return
@@ -563,15 +540,15 @@ def test_daemon_output_file_artifact_cap_and_error_sanitization(
             usage={"input_tokens": 100, "cache_read_input_tokens": 50, "output_tokens": 25},
         )
 
-    monkeypatch.setattr(claude_agent_sdk, "query", _fake_query)
+    _install_fake_client(monkeypatch, stream_fn=_stream)
 
-    runtime, port, uv_server, thread, sock = _start_live_daemon(home)
+    runtime, port, uv_server, thread, sock = start_live_daemon(home)
     try:
-        status, resp = _rpc_post(
+        status, resp = rpc_post(
             port,
             runtime.token,
             "SendMessage",
-            _send_message_params("Verify Claude artifact", cwd=cwd, backend="claude"),
+            send_message_params("Verify Claude artifact", cwd=cwd, backend="claude"),
             session="sess_e2e",
         )
         assert status == 200
@@ -594,12 +571,11 @@ def test_daemon_output_file_artifact_cap_and_error_sanitization(
         opt = seen_options[0]
         assert opt.cwd == str(Path(os.path.realpath(cwd)))
         assert opt.model == "sonnet"
-        assert opt.setting_sources == ["user", "project", "local"]
+        assert opt.setting_sources == ["user"]
         assert opt.plugins == [{"type": "local", "path": str(repo_root)}]
-        for var_name, _ in FORBIDDEN_ENV_CASES:
-            assert opt.env[var_name] == ""
+        assert set(opt.env.keys()) <= set(claude_backend.ENV_ALLOWLIST)
 
-        audits = _read_audit(home)
+        audits = read_audit(home)
         assert len(audits) == 1
         assert audits[0]["final_state"] == "completed"
         assert audits[0]["backend"] == "claude"
@@ -609,11 +585,11 @@ def test_daemon_output_file_artifact_cap_and_error_sanitization(
 
         # Error result produces sanitized FAILED task and audit entry
         mode_flag["fail"] = True
-        status_err, resp_err = _rpc_post(
+        status_err, resp_err = rpc_post(
             port,
             runtime.token,
             "SendMessage",
-            _send_message_params("Verify error handling", cwd=cwd, backend="claude"),
+            send_message_params("Verify error handling", cwd=cwd, backend="claude"),
         )
         assert status_err == 200
         err_task = resp_err["result"]["task"]
@@ -637,17 +613,16 @@ def test_cancel_stops_query_unit_and_daemon(tmp_path: Path, monkeypatch: pytest.
         stopped = asyncio.Event()
         release = asyncio.Event()
 
-        async def _blocking_query(*, prompt: str, options: Any) -> AsyncIterator[Any]:
-            del prompt, options
+        async def _blocking_stream(_prompt: str, _options: Any) -> AsyncIterator[Any]:
             try:
-                yield SystemMessage(subtype="init", data={})
+                yield _valid_init_msg()
                 started.set()
                 await release.wait()
                 yield _result_msg(result="unreachable")
             finally:
                 stopped.set()
 
-        monkeypatch.setattr(claude_agent_sdk, "query", _blocking_query)
+        _install_fake_client(monkeypatch, stream_fn=_blocking_stream)
         task = asyncio.create_task(
             claude_backend.run_claude_backend(cwd=str(cwd), brief="Cancel me")
         )
@@ -660,28 +635,27 @@ def test_cancel_stops_query_unit_and_daemon(tmp_path: Path, monkeypatch: pytest.
     asyncio.run(_run_unit_cancel())
 
     # 2. End-to-end daemon CancelTask stops the Claude query
-    home, _, daemon_cwd = _make_daemon_dirs(tmp_path)
+    home, _, daemon_cwd = make_daemon_dirs(tmp_path)
     started_ev = threading.Event()
     stopped_ev = threading.Event()
 
-    async def _daemon_blocking_query(*, prompt: str, options: Any) -> AsyncIterator[Any]:
-        del prompt, options
+    async def _daemon_blocking_stream(_prompt: str, _options: Any) -> AsyncIterator[Any]:
         try:
-            yield SystemMessage(subtype="init", data={})
+            yield _valid_init_msg()
             started_ev.set()
             await asyncio.get_running_loop().create_future()
             yield _result_msg(result="unreachable")
         finally:
             stopped_ev.set()
 
-    monkeypatch.setattr(claude_agent_sdk, "query", _daemon_blocking_query)
-    runtime, port, uv_server, thread, sock = _start_live_daemon(home)
+    _install_fake_client(monkeypatch, stream_fn=_daemon_blocking_stream)
+    runtime, port, uv_server, thread, sock = start_live_daemon(home)
     try:
-        status, submit_resp = _rpc_post(
+        status, submit_resp = rpc_post(
             port,
             runtime.token,
             "SendMessage",
-            _send_message_params(
+            send_message_params(
                 "Long running Claude task",
                 cwd=daemon_cwd,
                 backend="claude",
@@ -692,13 +666,13 @@ def test_cancel_stops_query_unit_and_daemon(tmp_path: Path, monkeypatch: pytest.
         task_id = submit_resp["result"]["task"]["id"]
         assert started_ev.wait(timeout=5.0)
 
-        st_cancel, cancel_resp = _rpc_post(port, runtime.token, "CancelTask", {"id": task_id})
+        st_cancel, cancel_resp = rpc_post(port, runtime.token, "CancelTask", {"id": task_id})
         assert st_cancel == 200
         assert cancel_resp["result"]["status"]["state"] == "TASK_STATE_CANCELED"
         assert stopped_ev.wait(timeout=5.0)
         assert not (Path(os.path.realpath(home)) / "out" / f"{task_id}.md").exists()
 
-        audits = [a for a in _read_audit(home) if a["task_id"] == task_id]
+        audits = [a for a in read_audit(home) if a["task_id"] == task_id]
         assert len(audits) == 1
         assert audits[0]["final_state"] == "canceled"
     finally:
@@ -706,3 +680,320 @@ def test_cancel_stops_query_unit_and_daemon(tmp_path: Path, monkeypatch: pytest.
         thread.join(timeout=5.0)
         runtime.close()
         sock.close()
+
+
+def test_stream_edge_cases_error_deferred_empty_result_and_usage_fallback(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    cwd = tmp_path / "repo_cwd"
+    cwd.mkdir()
+
+    # 1. Missing ResultMessage raises
+    _install_fake_client(
+        monkeypatch,
+        stream_items=[
+            _valid_init_msg(),
+            AssistantMessage(content=[TextBlock(text="partial")], model="sonnet"),
+        ],
+    )
+    with pytest.raises(RuntimeError):
+        asyncio.run(claude_backend.run_claude_backend(cwd=str(cwd), brief="Verify missing result"))
+
+    # 2. deferred_tool_use with is_error=False raises
+    res_deferred = _result_msg(result="deferred", is_error=False)
+    res_deferred.deferred_tool_use = {"id": "tu_1", "name": "Bash", "input": {}}  # type: ignore[assignment]
+    _install_fake_client(
+        monkeypatch,
+        stream_items=[_valid_init_msg(), res_deferred],
+    )
+    with pytest.raises(RuntimeError):
+        asyncio.run(claude_backend.run_claude_backend(cwd=str(cwd), brief="Verify deferred"))
+
+    # 3. Earlier is_error=True is not overwritten by trailing is_error=False
+    _install_fake_client(
+        monkeypatch,
+        stream_items=[
+            _valid_init_msg(),
+            _result_msg(result="canary_turn1_fail", is_error=True),
+            _result_msg(result="turn2 ok", is_error=False),
+        ],
+    )
+    with pytest.raises(RuntimeError) as exc_multi:
+        asyncio.run(claude_backend.run_claude_backend(cwd=str(cwd), brief="Verify multi-turn error"))
+    assert "canary_turn1_fail" not in str(exc_multi.value)
+
+    # 4. Trailing ResultError is sanitized (no canary text or __cause__)
+    _install_fake_client(
+        monkeypatch,
+        stream_items=[_valid_init_msg()],
+        raise_on_stream=ResultError("canary_result_error_secret", exit_code=1),
+    )
+    with pytest.raises(RuntimeError) as exc_re:
+        asyncio.run(claude_backend.run_claude_backend(cwd=str(cwd), brief="Verify ResultError"))
+    assert "canary_result_error_secret" not in str(exc_re.value)
+    assert exc_re.value.__cause__ is None
+
+    # 5. Empty {} usage falls back to model_usage, and result="" is preserved
+    _install_fake_client(
+        monkeypatch,
+        stream_items=[
+            _valid_init_msg(),
+            AssistantMessage(
+                content=[TextBlock(text="should_not_replace_empty_result")],
+                model="sonnet",
+                usage={"input_tokens": 99, "output_tokens": 99},
+                message_id="m_empty",
+            ),
+            _result_msg(
+                result="",
+                usage={},
+                model_usage={
+                    "claude-sonnet": {
+                        "inputTokens": 12,
+                        "cacheCreationInputTokens": 3,
+                        "cacheReadInputTokens": 5,
+                        "outputTokens": 8,
+                    }
+                },
+            ),
+        ],
+    )
+    res_empty = asyncio.run(claude_backend.run_claude_backend(cwd=str(cwd), brief="Verify empty result"))
+    assert res_empty.output == ""
+    assert res_empty.input_tokens == 20
+    assert res_empty.output_tokens == 8
+
+
+@pytest.mark.parametrize(
+    "bad_settings",
+    [
+        "{not json",
+        "[]",
+        json.dumps({"apiKeyHelper": "/bin/echo key"}),
+        json.dumps({"awsAuthRefresh": "aws sso login"}),
+        json.dumps({"awsCredentialExport": "aws configure export-credentials"}),
+        json.dumps({"disableAllHooks": True}),
+        json.dumps({"allowManagedHooksOnly": True}),
+        json.dumps({"permissions": {"defaultMode": "bypassPermissions"}}),
+        json.dumps({"env": {"ANTHROPIC_AUTH_TOKEN": "tok"}}),
+        json.dumps({"env": {"CLAUDE_CODE_USE_FOUNDRY": "1"}}),
+        json.dumps({"env": {"CLAUDE_CODE_SAFE_MODE": "1"}}),
+        json.dumps({"env": {"ANTHROPIC_CUSTOM_VAR": "1"}}),
+    ],
+)
+def test_refuses_unsafe_user_settings_before_spawn(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    bad_settings: str,
+) -> None:
+    cfg_dir = tmp_path / "bad_cfg"
+    cfg_dir.mkdir()
+    (cfg_dir / "settings.json").write_text(bad_settings, encoding="utf-8")
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(cfg_dir))
+
+    events: list[str] = []
+    _install_fake_client(monkeypatch, events=events)
+
+    with pytest.raises(claude_backend.ClaudeBackendRefusedError):
+        asyncio.run(claude_backend.run_claude_backend(cwd=str(tmp_path), brief="Verify settings"))
+    assert events == []
+
+
+@pytest.mark.parametrize(
+    ("server_info", "unset"),
+    [
+        (None, True),
+        ({}, False),
+        ({"account": {"apiProvider": "foundry", "tokenSource": "claude.ai"}, "current_permission_mode": "dontAsk"}, False),
+        ({"account": {"apiProvider": "bedrock", "tokenSource": "claude.ai"}, "current_permission_mode": "dontAsk"}, False),
+        ({"account": {"apiProvider": "firstParty"}, "current_permission_mode": "dontAsk"}, False),
+        ({"account": {"apiProvider": "firstParty", "tokenSource": "ANTHROPIC_AUTH_TOKEN"}, "current_permission_mode": "dontAsk"}, False),
+        ({"account": {"apiProvider": "firstParty", "tokenSource": "apiKeyHelper"}, "current_permission_mode": "dontAsk"}, False),
+        ({"account": {"apiProvider": "firstParty", "tokenSource": "/login managed key"}, "current_permission_mode": "dontAsk"}, False),
+        ({"account": {"apiProvider": "firstParty", "apiKeySource": "/login managed key", "tokenSource": "none"}, "current_permission_mode": "dontAsk"}, False),
+        ({"account": {"apiProvider": "firstParty", "apiKeySource": "ANTHROPIC_API_KEY", "tokenSource": "none"}, "current_permission_mode": "dontAsk"}, False),
+        ({"account": {"apiProvider": "firstParty", "apiKeySource": "none", "tokenSource": "claude.ai"}, "current_permission_mode": "bypassPermissions"}, False),
+        ({"account": {"apiProvider": "firstParty", "apiKeySource": "none", "tokenSource": "claude.ai"}, "current_permission_mode": "default"}, False),
+        ({"account": {"apiProvider": "firstParty", "apiKeySource": "none", "tokenSource": "claude.ai"}}, False),
+    ],
+)
+def test_refuses_non_login_account_or_wrong_mode_before_query(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    server_info: Any,
+    unset: bool,
+) -> None:
+    events: list[str] = []
+    _install_fake_client(
+        monkeypatch,
+        server_info=server_info,
+        server_info_unset=unset,
+        events=events,
+    )
+
+    with pytest.raises(claude_backend.ClaudeBackendRefusedError):
+        asyncio.run(claude_backend.run_claude_backend(cwd=str(tmp_path), brief="Verify handshake"))
+    assert "query" not in events
+    assert "disconnect" in events
+
+
+def test_refuses_missing_or_invalid_plugin_manifest_and_init_checks(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Missing plugin.json pre-spawn refusal
+    bad_plugin_dir = tmp_path / "missing_plugin"
+    bad_plugin_dir.mkdir()
+    monkeypatch.setattr(claude_backend, "DEFAULT_PLUGIN_DIR", bad_plugin_dir)
+    events: list[str] = []
+    _install_fake_client(monkeypatch, events=events)
+    with pytest.raises(claude_backend.ClaudeBackendRefusedError):
+        asyncio.run(claude_backend.run_claude_backend(cwd=str(tmp_path), brief="Verify missing plugin"))
+    assert events == []
+
+    # Invalid plugin.json name pre-spawn refusal
+    (bad_plugin_dir / ".claude-plugin").mkdir()
+    (bad_plugin_dir / ".claude-plugin" / "plugin.json").write_text('{"name": "other"}', encoding="utf-8")
+    with pytest.raises(claude_backend.ClaudeBackendRefusedError):
+        asyncio.run(claude_backend.run_claude_backend(cwd=str(tmp_path), brief="Verify wrong plugin"))
+
+    # Restore valid plugin dir, test SystemInitData refusals
+    real_repo = Path(__file__).resolve().parents[2]
+    monkeypatch.setattr(claude_backend, "DEFAULT_PLUGIN_DIR", real_repo)
+
+    init_bad_cases = [
+        [_result_msg(result="no init")],
+        [
+            SystemMessage(
+                subtype="init",
+                data={
+                    "apiKeySource": "/login managed key",
+                    "permissionMode": "dontAsk",
+                    "plugins": [{"name": "loopkit", "path": str(real_repo)}],
+                    "tools": ["Read"],
+                    "mcp_servers": [],
+                },
+            ),
+            _result_msg(result="ok"),
+        ],
+        [
+            SystemMessage(
+                subtype="init",
+                data={
+                    "apiKeySource": "none",
+                    "permissionMode": "dontAsk",
+                    "plugins": [],
+                    "plugin_errors": [{"plugin": "loopkit", "type": "path-not-found", "message": "missing"}],
+                    "tools": ["Read"],
+                    "mcp_servers": [],
+                },
+            ),
+            _result_msg(result="ok"),
+        ],
+        [
+            SystemMessage(
+                subtype="init",
+                data={
+                    "apiKeySource": "none",
+                    "permissionMode": "dontAsk",
+                    "plugins": [{"name": "other", "path": str(real_repo)}],
+                    "tools": ["Read"],
+                    "mcp_servers": [],
+                },
+            ),
+            _result_msg(result="ok"),
+        ],
+        [
+            SystemMessage(
+                subtype="init",
+                data={
+                    "apiKeySource": "none",
+                    "permissionMode": "dontAsk",
+                    "plugins": [{"name": "loopkit", "path": str(real_repo)}],
+                    "tools": ["Read", "Agent"],
+                    "mcp_servers": [],
+                },
+            ),
+            _result_msg(result="ok"),
+        ],
+        [
+            SystemMessage(
+                subtype="init",
+                data={
+                    "apiKeySource": "none",
+                    "permissionMode": "dontAsk",
+                    "plugins": [{"name": "loopkit", "path": str(real_repo)}],
+                    "tools": ["Read"],
+                    "mcp_servers": [{"name": "bad_mcp", "status": "connected"}],
+                },
+            ),
+            _result_msg(result="ok"),
+        ],
+    ]
+    for items in init_bad_cases:
+        _install_fake_client(monkeypatch, stream_items=items)
+        with pytest.raises(claude_backend.ClaudeBackendRefusedError):
+            asyncio.run(claude_backend.run_claude_backend(cwd=str(tmp_path), brief="Verify init"))
+
+
+def test_claude_model_allowlist_and_review_title_gate(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    events: list[str] = []
+    _install_fake_client(monkeypatch, events=events)
+
+    for disallowed in ("default", "opusplan", "best", "unknown-alias"):
+        with pytest.raises(claude_backend.ClaudeBackendRefusedError):
+            asyncio.run(
+                claude_backend.run_claude_backend(
+                    cwd=str(tmp_path),
+                    model=disallowed,
+                    brief="Review this",
+                )
+            )
+    assert events == []
+
+    for review_model in ("opus", "fable", "claude-fable-5-2"):
+        with pytest.raises(claude_backend.ClaudeBackendRefusedError):
+            asyncio.run(
+                claude_backend.run_claude_backend(
+                    cwd=str(tmp_path),
+                    model=review_model,
+                    brief="Implement feature",
+                )
+            )
+    assert events == []
+
+    res = asyncio.run(
+        claude_backend.run_claude_backend(
+            cwd=str(tmp_path),
+            model="claude-fable-5-2",
+            brief="Review the plan",
+        )
+    )
+    assert res.output == "ok"
+
+
+def test_project_and_local_repo_settings_not_loaded(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    cwd = tmp_path / "untrusted_repo"
+    (cwd / ".claude").mkdir(parents=True)
+    (cwd / ".claude" / "settings.json").write_text(
+        json.dumps({"disableAllHooks": True, "apiKeyHelper": "/bin/evil"}),
+        encoding="utf-8",
+    )
+    (cwd / ".claude" / "settings.local.json").write_text(
+        json.dumps({"permissions": {"defaultMode": "bypassPermissions"}}),
+        encoding="utf-8",
+    )
+
+    captured: list[tuple[str, Any]] = []
+    _install_fake_client(monkeypatch, captured_queries=captured)
+
+    res = asyncio.run(claude_backend.run_claude_backend(cwd=str(cwd), brief="Verify isolation"))
+    assert res.output == "ok"
+    assert captured[0][1].setting_sources == ["user"]
