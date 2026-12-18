@@ -29,6 +29,11 @@ DEFAULT_TIMEOUT = 1800
 TIMEOUT_GRACE = 30
 KILL_GRACE = 5
 DRAIN_GRACE = 0.5
+PREAMBLE_HEAVY = "Run the repo's heavy checks (tests, lint, type checks) as `heavy <worktree> <command>`, never bare."
+PREAMBLE_LINES = (
+    "Stop every background server you started, by pid, before finishing.",
+    "Read no .env file or credential.",
+)
 
 
 class _Terminated(BaseException):
@@ -236,6 +241,18 @@ def resolve_model(args):
     return MODELS["build"]
 
 
+def build_preamble():
+    """Return the fixed rules preamble prepended to every brief."""
+    lines = [PREAMBLE_HEAVY] if shutil.which("heavy") is not None else []
+    lines.extend(PREAMBLE_LINES)
+    return "\n".join(lines)
+
+
+def prepend_preamble(prompt_text):
+    """Prepend the fixed rules preamble to prompt_text."""
+    return f"{build_preamble()}\n\n{prompt_text}"
+
+
 def build_command(agy_bin, args, prompt_text, model=None):
     """Construct the agy command with -p and the prompt last."""
     cmd = [
@@ -389,7 +406,7 @@ def main(argv=None):
         print(f"agy-run: {exc}", file=sys.stderr)
         return 2
     agy_bin = resolve_agy_binary()
-    cmd = build_command(agy_bin, args, prompt_text, model)
+    cmd = build_command(agy_bin, args, prepend_preamble(prompt_text), model)
 
     try:
         log_path, log_file = open_log_file(args.level)
