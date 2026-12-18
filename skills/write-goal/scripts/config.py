@@ -7,7 +7,7 @@ import re
 import subprocess
 import sys
 
-KIT = "0.14.106"  # this kit's version; new-goal.py writes it into each master plan, and check-goal holds the goal to it
+KIT = "0.14.112"  # this kit's version; new-goal.py writes it into each master plan, and check-goal holds the goal to it
 
 
 def session_name(s: str) -> bool:
@@ -15,11 +15,11 @@ def session_name(s: str) -> bool:
     return s != "none" and bool(re.fullmatch(r"[\w.-]*[\w-]", s))
 
 
-LEVELS = ("L0", "L1", "L2", "L3", "chief", "lead", "epic", "worker")
-LEVEL_MAP = {"L0": "L0", "L1": "L1", "L2": "L2", "L3": "L3", "chief": "L0", "lead": "L2", "epic": "L3", "worker": "L3"}
-LEVEL_TOKEN = r"(?:L[0-3]|chief|lead|epic|worker)"
+LEVELS = ("L0", "L1", "L2", "L3", "chief", "lead", "epic", "worker", "product-engineer")
+LEVEL_MAP = {"L0": "L0", "L1": "L1", "L2": "L2", "L3": "L3", "chief": "L0", "lead": "L2", "product-engineer": "L3", "epic": "L3", "worker": "L3"}
+LEVEL_TOKEN = r"(?:L[0-3]|chief|lead|epic|worker|product-engineer)"
 PARENT = re.compile(rf"^Level: {LEVEL_TOKEN}\. Parent: (.+?)\.?$", re.M)  # the master plan header's one line; check-goal and page both read it
-MAX_EPICS = 2  # default concurrent epics per lead (enforced in ade, not here)
+MAX_EPICS = 2  # default concurrent product engineers per project lead (enforced in ade, not here)
 MODEL_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:@/-]*")
 RISKS = ("R0", "R1", "R2")
 
@@ -31,10 +31,11 @@ DEFAULTS = {
     "plans_dir": "docs/plans",
     "intent_dir": "docs/specs",  # read by the intent skill
     "ends_at": "pr",  # "pr": the goal ends at an open PR; "production": it ends on gates read after deploy
-    "orchestrator": "Opus 5.5",  # the default; the intent recommends Opus 5.5 or Fable 5.2 per goal (models.md)
+    "orchestrator": "Opus 5.5",  # the default project lead model (lead_model alias accepted); the intent recommends Opus 5.5 or Fable 5.2 per goal (models.md)
     "max_parallel": 5,
-    "max_epics": MAX_EPICS,  # concurrent epics per lead (1..9); falls back to max_l3; enforced in ade
-    "code_edit_exempt": [],  # levels exempt from code_edit_guard (L0..L3, chief, lead, epic, worker)
+    "max_product_engineers": MAX_EPICS,  # concurrent product engineers per project lead (1..9); falls back to max_epics/max_l3; enforced in ade
+    "max_epics": MAX_EPICS,  # legacy alias for max_product_engineers
+    "code_edit_exempt": [],  # levels exempt from code_edit_guard (L0..L3, chief, lead, product-engineer; epic/worker aliases)
     "runner": "",  # the one entry point for commands, e.g. "make", "rake", "./bin/dev"
     "bypass": [],  # backticked commands that skip the runner, e.g. ["npx", "bundle exec"]
     "goal_rules": {},  # {"text the goal must keep": "the rule it stands for"}
@@ -200,13 +201,25 @@ def load(top: str = "") -> dict:
     sm = cfg["subagent_models"]
     if not _valid_subagent_models(sm):
         bad.append(_SUBAGENT_MODELS_ERR)
-    me_key = "max_epics" if "max_epics" in raw else ("max_l3" if "max_l3" in raw else None)
-    if me_key is not None:
+    if "lead_model" in raw:
+        lm = raw["lead_model"]
+        if not isinstance(lm, str) or not lm.strip():
+            bad.append(f"lead_model is {lm!r}; give a non-empty model name")
+        else:
+            cfg["orchestrator"] = lm
+    me_keys = ("max_product_engineers", "max_epics", "max_l3")
+    picked = None
+    for me_key in me_keys:
+        if me_key not in raw:
+            continue
         me = raw[me_key]
         if type(me) is not int or not (1 <= me <= 9):
             bad.append(f"{me_key} is {me!r}; use an integer from 1 to 9")
-        else:
-            cfg["max_epics"] = me
+        elif picked is None:
+            picked = me
+    if picked is not None:
+        cfg["max_product_engineers"] = picked
+        cfg["max_epics"] = picked
     ex = cfg["code_edit_exempt"]
     if not isinstance(ex, list) or not all(isinstance(x, str) and x in LEVEL_MAP for x in ex):
         bad.append(f'code_edit_exempt is {ex!r}; use a list of {", ".join(LEVELS)}')

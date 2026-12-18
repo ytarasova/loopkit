@@ -46,7 +46,7 @@ class HiveTexts(unittest.TestCase):
             self.assertIn(words, rule)
 
     def test_the_skills_point_to_the_rule_and_do_not_copy_its_exceptions(self):
-        for skill in ("supervise", "orchestrate", "write-goal"):
+        for skill in ("supervise", "lead", "write-goal"):
             text = read(f"skills/{skill}/SKILL.md")
             self.assertIn("hive-rule.md", text, skill)
             self.assertIn("hive_send", text, skill)

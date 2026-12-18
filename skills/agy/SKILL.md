@@ -1,13 +1,13 @@
 ---
 name: agy
-description: Use when running or briefing an interactive Neon (agy) goal session (`epic`) or `worker` via ade, or when the user says agy, Gemini or Antigravity. No subagents anywhere; review is done by the project lead in its own thread.
+description: Use when running an interactive Neon (agy) product engineer session (`product-engineer`) via ade, or when the user says agy, Gemini or Antigravity. No subagents anywhere; review is done by the project lead in its own thread.
 ---
 
 # agy (interactive Neon sessions)
 
-All sessions are interactive and visible via `ade new <name> -a agy`: no `agy -p`, no one-shot `agy-run`, and no hidden background agent processes. No session dispatches subagents for build, fix, probe, research, plan, spec, or review; the project lead reviews PRs in its own thread. Leads steer and message Neon sessions with `ade send <session> <text>` (works in WezTerm tmux and Orca; never raw `tmux`; `hive_send` stays Claude-to-Claude).
+Start each Neon product engineer interactively with `ade goal <goal.txt>` (sets `/goal` by tmux, not `ade new` plus a typed brief): no `agy -p`, no one-shot `agy-run`, and no hidden background agent processes. Each product engineer builds everything itself with no subagents for build, fix, probe, research, plan, spec, or review; the project lead reviews PRs in its own thread. Project leads steer and message Neon sessions with `ade send <session> <text>` (works in WezTerm tmux and Orca; never raw `tmux`; `hive_send` stays Claude-to-Claude).
 
-The project lead picks each epic's model — Neon (`agy`), Sonnet, or Opus — by task complexity, records the pick and a one-line reason in the progress file and report, and confirms with the owner (via chief) when unsure (no default is forced). Every `agy` call passes `--model` and `--dangerously-skip-permissions`.
+The project lead picks each product engineer's model — Neon (`agy`), Sonnet, or Opus — by task complexity, records the pick and a one-line reason in the progress file and report, and confirms with the owner (via `chief`) when unsure (no default is forced). Every `agy` call passes `--model` and `--dangerously-skip-permissions`.
 
 ## Credentials, production, and quota
 
@@ -23,4 +23,4 @@ loopkit's guards are Claude Code hooks and do not run inside `agy` (force-push, 
 - Write no `.env` value, keychain entry, token or credential into a file, a PR, a log, or a message.
 - No force-push, no production writes, no deleting outside the worktree, no `pkill` or `killall`, no tmux commands, and no issue-tracker writes.
 - Edit files with file tools only (never shell redirection, heredocs, `sed -i`, or python/node file writes) and run plain separate shell commands (no zsh `${=VAR}` or other one-liners).
-- Report blockers and decisions to the lead, update the progress file, and never merge or mark a PR ready without permission.
+- Report blockers and decisions to the project lead, update the progress file, and never merge or mark a PR ready without permission.

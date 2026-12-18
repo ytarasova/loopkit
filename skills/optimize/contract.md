@@ -69,7 +69,7 @@ One command, for example `optimize/scorer --system <path> --cases <dir> [--tries
     directories. A timeout that kills only the command it ran would otherwise leave the solvers running, and spending.
 12. With `--verdict-only`, it prints one line and nothing else, on either stream: `pass`, `below the floor` or
     `could not score`. The scores and transcripts go to a directory outside any worktree that only the run's
-    orchestrator reads. The held-out gate uses it.
+    project lead reads. The held-out gate uses it.
 
 The whole run stays in the host's harness, on its own sign-in: evo's workers are the host's subagents, and the
 scorer, being a shell command, runs each try with the host's headless CLI. No separate API key or SDK. On Claude Code:
@@ -198,7 +198,7 @@ evo run <new_exp_id>
 - **The two switches.** evo's optimize skill arms `autonomous` and `subagents-only` itself as its first action, on
   unless the invocation says otherwise, so a switch set by hand beforehand is overwritten. Say it on the invocation:
   `autonomous` for an unattended run, and "you can edit directly" to leave `subagents-only` off, because the run's
-  orchestrator still writes its progress file. Candidate edits stay with evo's subagents either way.
+  project lead still writes its progress file. Candidate edits stay with evo's subagents either way.
 - **The caps.** `subagents` is how many experiments run at once, `budget` how many experiments each subagent may run
   on its branch in a round, `stall` how many rounds with no gain end the loop (default 5). evo has no round limit
   and no spend ceiling: the run counts rounds itself and the scorer's ledger holds the ceiling.

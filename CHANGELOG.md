@@ -2,6 +2,81 @@
 
 <!-- scriv-insert-here -->
 
+## 0.14.112
+
+Add concise per-repo migration notes under `docs/migrations/` for Ark, `bd`, `ade`, and `loopkit`.
+
+| Change | Where |
+| --- | --- |
+| Document deletions (kit tests, `fitness` assurance, CI gates), settings (`max_product_engineers`, `code_edit_exempt`, `assurance`), and no-subagent/lead-review skill changes per repository | `docs/migrations/ark.md`, `docs/migrations/bd.md`, `docs/migrations/ade.md`, `docs/migrations/loopkit.md` |
+
+Upgrading: no manual action needed.
+
+## 0.14.111
+
+Fall back to default `docs/plans` in `hooks/level.py` `from_plan()` when `.claude/loopkit.json` is malformed, invalid, or cannot be loaded.
+
+| Change | Where |
+| --- | --- |
+| Catch `(SystemExit, Exception)` around `config.load()` in `from_plan()` and fall back to `{"plans_dir": "docs/plans"}` | `hooks/level.py` |
+| Cover all four new level words (`chief`, `lead`, `epic`, `worker`) and broken/invalid/deeply-nested `.claude/loopkit.json` fallback in `from_plan()` | `tests/test_level.py` |
+
+Upgrading: no manual action needed.
+
+## 0.14.110
+
+Rename the `orchestrator` role and skill to `lead` (`project lead` in prose), moving `skills/orchestrate/SKILL.md` to `skills/lead/SKILL.md` with a one-release pointer at `skills/orchestrate/SKILL.md`.
+
+| Change | Where |
+| --- | --- |
+| Move `skills/orchestrate/SKILL.md` to `skills/lead/SKILL.md` (`name: lead`) and leave a thin `skills/orchestrate/SKILL.md` pointer (`renamed to lead: use /loopkit:lead`); keep `skills/orchestrate/hive-rule.md` in place | `skills/lead/SKILL.md`, `skills/orchestrate/SKILL.md`, `skills/orchestrate/hive-rule.md`, `tests/test_hive.py` |
+| Accept `lead_model` as an alias for `"orchestrator"` in `config.py`, `--lead-model` alongside `--orchestrator` in `new-goal.py`, and `Lead:` alongside `Orchestrator:` (plus `lead` in `NOT_BUILD`) in `check-goal.py`; keep `gemini-pro-orchestrator-neon` and `.claude/loopkit.json` `"orchestrator"` intact | `skills/write-goal/scripts/config.py`, `skills/write-goal/scripts/new-goal.py`, `skills/write-goal/scripts/check-goal.py` |
+| Update role wording from `orchestrator` to `project lead` across skills, templates, and `README.md` | `skills/supervise/SKILL.md`, `skills/write-goal/SKILL.md`, `skills/write-goal/models.md`, `skills/write-goal/templates/master.md`, `skills/adopt/SKILL.md`, `skills/adopt/rollout.md`, `skills/intent/template.md`, `skills/optimize/contract.md`, `README.md` |
+
+Upgrading: `/loopkit:orchestrate` points to `/loopkit:lead` for one release; existing `"orchestrator"` settings, `Orchestrator:` headers, and `--orchestrator` flags keep working.
+
+## 0.14.109
+
+Adopt the `product engineer` (`product-engineer`) role name and `max_product_engineers` setting alias alongside existing aliases, update role wording across skills, templates, `README.md`, and guard messages, and launch goals via `ade goal <goal.txt>`.
+
+| Change | Where |
+| --- | --- |
+| Map `product-engineer` to `L3` alongside `epic`/`worker`/`L3` in `hooks/level.py` and `config.py`; accept and validate `max_product_engineers` with `max_epics`/`max_l3` aliases (new key wins) | `hooks/level.py`, `skills/write-goal/scripts/config.py`, `skills/write-goal/scripts/new-goal.py`, `skills/write-goal/scripts/check-goal.py`, `hooks/code_edit_guard.py` |
+| Update skills, templates, and `README.md` to `chief`, `project lead`, and `product engineer` (`product-engineer` token), drop the `worker` level from docs while keeping `epic` as a work size, and start goals via `ade goal <goal.txt>` | `skills/orchestrate/SKILL.md`, `skills/orchestrate/hive-rule.md`, `skills/agy/SKILL.md`, `skills/supervise/SKILL.md`, `skills/write-goal/SKILL.md`, `skills/write-goal/models.md`, `skills/write-goal/owner-reader.md`, `skills/write-goal/templates/brief.md`, `skills/write-goal/templates/master.md`, `skills/write-goal/templates/goal-pr.md`, `skills/write-goal/templates/goal-production.md`, `skills/analysis-synthesis/SKILL.md`, `skills/adopt/SKILL.md`, `skills/adopt/rollout.md`, `skills/optimize/SKILL.md`, `README.md` |
+| Test `product-engineer` -> `L3` in env, plan headers, code-edit guard, `new-goal.py`, and `max_product_engineers` precedence | `tests/test_level.py`, `tests/test_code_edit_guard.py`, `skills/write-goal/scripts/test_goal_kit.py` |
+
+Upgrading: `product-engineer` and `max_product_engineers` are accepted alongside `epic`, `worker`, `max_epics`, and `max_l3`; no existing config breaks.
+
+## 0.14.108
+
+Document `max_epics` and `code_edit_exempt` in `skills/adopt/SKILL.md` settings table and example `.claude/loopkit.json`.
+
+| Change | Where |
+| --- | --- |
+| Add `max_epics` (default `2`, `max_l3` fallback) and `code_edit_exempt` (default none / `[]`) rows and JSON example keys | `skills/adopt/SKILL.md` |
+
+Upgrading: no manual action needed.
+
+Drop the `worker` level from skills and templates, switch epic startup instructions to `ade goal <goal.txt>`, and keep lead-in-own-thread review with no subagents (wording only; Python code unchanged).
+
+| Change | Where |
+| --- | --- |
+| Remove `worker` level wording and state three active roles (`chief`, `lead`, `epic` — one epic per goal set with `/goal`, building everything itself, no worker sessions or subagents) | `skills/orchestrate/SKILL.md`, `skills/orchestrate/hive-rule.md`, `skills/agy/SKILL.md`, `skills/supervise/SKILL.md`, `skills/write-goal/SKILL.md`, `skills/write-goal/templates/brief.md`, `skills/write-goal/templates/master.md`, `skills/write-goal/templates/goal-pr.md`, `skills/write-goal/templates/goal-production.md`, `skills/write-goal/owner-reader.md`, `skills/write-goal/models.md`, `skills/analysis-synthesis/SKILL.md` |
+| Switch epic launch instructions from `ade new` plus a typed brief to `ade goal <goal.txt>` (sets `/goal` by tmux) | `skills/orchestrate/SKILL.md`, `skills/agy/SKILL.md`, `skills/supervise/SKILL.md`, `skills/write-goal/SKILL.md`, `skills/write-goal/templates/brief.md`, `skills/write-goal/templates/master.md`, `skills/write-goal/models.md` |
+
+Upgrading: no manual action needed; code continues accepting `worker` for existing setups.
+
+## 0.14.107
+
+Nested git repos without their own `code_edit_exempt` setting now inherit the enclosing repo's `code_edit_exempt` in `hooks/code_edit_guard.py`.
+
+| Change | Where |
+| --- | --- |
+| Walk enclosing git repositories in `repo_exempt()` when `code_edit_exempt` is unset in `.claude/loopkit.json` (while keeping explicit overrides, `.git` protection, and broken-config fail-closed behaviour) | `hooks/code_edit_guard.py` |
+| Cover nested repo inheritance, explicit empty override, `.git` refusal, and broken-config fail-closed behaviour | `tests/test_code_edit_guard.py` |
+
+Upgrading: no manual action needed. A nested repo or module inside an outer repo that sets `code_edit_exempt` inherits it unless the nested repo sets or breaks its own `code_edit_exempt`.
+
 ## 0.14.106
 
 Exclude all loopkit tests when copying the kit into adopting repositories (`test_goal_kit.py`, any `test_*` under `skills/*/scripts`, and loopkit's `tests/`).

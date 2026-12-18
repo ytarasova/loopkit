@@ -469,10 +469,31 @@ def check_pr_empty_files_test() -> None:
         assert r.returncode == 0 and r.stdout.strip() == "ok", (r.stdout, r.stderr)
 
 
+def product_engineer_and_max_setting_test() -> None:
+    """product-engineer writes L3-equivalent headers and max_product_engineers takes precedence over max_epics/max_l3."""
+    with tempfile.TemporaryDirectory() as tmp:
+        repo = _adopted_repo(tmp)
+        r = run("new-goal.py", "--slug", "pe", "--title", "PE", "--date", "2026-01-01",
+                "--level", "product-engineer", "--parent", "lead", cwd=repo)
+        assert r.returncode == 0, r.stderr
+        with open(f"{repo}/docs/plans/2026-01-01-pe-master.md") as f:
+            assert "Level: product-engineer. Parent: lead." in f.read()
+        config = importlib.import_module("config")
+        with open(f"{repo}/.claude/loopkit.json", "w") as f:
+            json.dump({"max_product_engineers": 4, "max_epics": 2, "max_l3": 1}, f)
+        cfg = config.load(repo)
+        assert cfg["max_product_engineers"] == 4 and cfg["max_epics"] == 4
+        with open(f"{repo}/.claude/loopkit.json", "w") as f:
+            json.dump({"max_epics": 3}, f)
+        cfg2 = config.load(repo)
+        assert cfg2["max_product_engineers"] == 3 and cfg2["max_epics"] == 3
+
+
 TESTS = (
     new_goal_happy_test,
     check_goal_happy_test,
     check_pr_happy_test,
+    product_engineer_and_max_setting_test,
     check_pr_guide_past_100_files_test,
     check_pr_surface_past_100_files_test,
     check_pr_api_failure_test,
