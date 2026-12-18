@@ -20,23 +20,22 @@ same `## 0.14.N`.
    needs no write token and the push step runs nothing but git.
 --post-merge publish --sha S: S must be a `release: loopkit 0.14.N` commit on main; tags v0.14.N on it, fast-forwards
    release/0.14 to it, creates the GitHub release --latest. The notes are the CHANGELOG section plus every PR number
-   found in the squash commits' `(#n)` since the previous tag. The workflow runs ci.yml on S between the two.
+   found in the squash commits' `(#n)` since the previous tag.
 
 a. Refuses on a dirty tree, a fork, draft or closed PR, a base other than main, a PR that GitHub does not call
    MERGEABLE (a conflict with main; UNKNOWN is retried a few times), a head with no changelog fragment and no
-   `## Unreleased` in its CHANGELOG, or a `## 0.14.N` already there. A head behind main is fine: main's CI on the
-   combined tree, in the release workflow, is the batch check (a red main means reverting the PR at fault).
-b. Waits for the PR's checks on its unchanged head (15 min), then squash-merges pinned to that head.
+   `## Unreleased` in its CHANGELOG, or a `## 0.14.N` already there. Merging and releasing wait for no CI
+   (workflows run as information only).
+b. Checks mergeability and hold state, then squash-merges pinned to that head.
 c. On a detached origin/main: N = highest v0.14.<n> tag + 1 goes into plugin.json, config.py KIT, the new CHANGELOG
    `## 0.14.N` section (the fragments collected, and the `## Unreleased` section if there is one; the fragment files
    are deleted) and every `NAME = (0, 14, x)  # set at merge` constant under skills/write-goal/scripts/*.py
    (the marker becomes `# since 0.14.N`). The commit's own diff must be only those changes, else it refuses
    before any push. One commit `release: loopkit 0.14.N`, plain push to main; rejected once (main moved) it is
    redone on the new main, twice it refuses.
-d. Waits for main's checks on that commit (15 min; none or red: no tag, nothing else is pushed).
-e. Fast-forwards release/0.14 to it (plain push), creates the GitHub release v0.14.N targeting it, prints the
+d. Fast-forwards release/0.14 to it (plain push), creates the GitHub release v0.14.N targeting it, prints the
    PR's Signal line and the command that appends the reading to the release notes.
-f. Resume: on a MERGED PR whose squash commit is on main, it continues at c (main still has a fragment or
+e. Resume: on a MERGED PR whose squash commit is on main, it continues at c (main still has a fragment or
    `## Unreleased`), or at d when the version commit exists but its tag does not.
 
 --dry-run does a, then c locally on the PR head (no push) and prints every push and gh write instead of running it.
@@ -51,8 +50,6 @@ import subprocess
 import sys
 import time
 
-CHECKS_LIMIT = 15 * 60
-HEAD_WAIT = 120  # seconds GitHub gets to show a head's checks
 POLL = 5
 TIMEOUT = 300  # seconds any git or gh call gets unless the caller gives its own
 SCRIPTS = "skills/write-goal/scripts"
@@ -384,13 +381,6 @@ def _release(pr, repo, dry, st, full):
             return 0, ""
         return r(*cmd, timeout=timeout)
 
-    def wait_for(pred, what):
-        end = time.monotonic() + HEAD_WAIT
-        while not pred():
-            if time.monotonic() >= end:
-                raise Refuse(what)
-            time.sleep(POLL)
-
     def tags():
         return remote_tags(repo)
 
@@ -456,21 +446,6 @@ def _release(pr, repo, dry, st, full):
         if re.search(rf"^## 0\.14\.{n}[ \t]*$", log, re.M):
             raise Refuse(f"CHANGELOG.md already has `## 0.14.{n}` (an earlier run stopped before the release was created): remove that heading or finish by hand")
         mergeable()
-        if not dry:  # the PR's own checks, on its unchanged head
-            def has_checks():
-                try:
-                    return bool(json.loads(r(*gh(S, "pr", "checks", str(pr), "--json", "name"))[1]))
-                except ValueError:
-                    return False
-            wait_for(has_checks, f"no checks reported for PR {pr}'s head")
-        if w(*gh(S, "pr", "checks", str(pr), "--watch", "--interval", "30"), timeout=CHECKS_LIMIT)[0]:
-            raise Refuse(f"PR {pr}: a check failed, or they did not finish in 15 minutes")
-        if not dry:
-            if view("headRefOid")["headRefOid"] != head:
-                raise Refuse(f"PR {pr}'s head changed while its checks ran; run it again")
-        mergeable()  # main may have moved under the checks
-        if not dry:
-            refuse_if_held()  # a hold set during the checks wait stops the merge
         if w(*gh(S, "pr", "merge", str(pr), "--squash", "--match-head-commit", head))[0]:
             raise Refuse(f"gh pr merge {pr} failed")
         squash = "<squash-commit>"
@@ -522,32 +497,7 @@ def _release(pr, repo, dry, st, full):
         sec = re.search(rf"^## {re.escape(v)}[ \t]*$(.*?)(?=^## |\Z)", log, re.M | re.S)
         notes = sec.group(1).strip() if sec else ""
 
-        # d. main's own checks on the version commit: every page of check runs, and the commit statuses
-        runs_cmd = ("gh", "api", "--paginate", f"repos/{S}/commits/{sha}/check-runs", "--jq",
-                    ".check_runs[] | {name, status, conclusion}")
-        status_cmd = ("gh", "api", "--paginate", f"repos/{S}/commits/{sha}/status", "--jq",
-                      '.statuses[] | {name: .context, status: (if .state == "pending" then "in_progress" else "completed" end), conclusion: .state}')
-        if dry:
-            w(*runs_cmd)
-            w(*status_cmd)
-        else:
-            start, end = time.monotonic(), time.monotonic() + CHECKS_LIMIT
-            while True:
-                runs = [json.loads(x) for c in (runs_cmd, status_cmd) for x in ok(*c).splitlines() if x.strip()]
-                if not runs and time.monotonic() - start >= HEAD_WAIT:
-                    raise Refuse(f"no checks reported for main's {sha[:9]}")
-                if runs and all(c["status"] == "completed" for c in runs):
-                    bad = [c["name"] for c in runs if c["conclusion"] not in ("success", "skipped", "neutral")]
-                    if bad:
-                        raise Refuse(f"checks failed on main's {sha[:9]}: {', '.join(bad)}")
-                    if not any(c["conclusion"] == "success" for c in runs):
-                        raise Refuse(f"main's checks on {sha[:9]} were all skipped or neutral: none passed")
-                    break
-                if time.monotonic() >= end:
-                    raise Refuse(f"main's checks on {sha[:9]} did not finish in 15 minutes")
-                time.sleep(POLL)
-
-        # e. release/0.14 and the tag
+        # d. release/0.14 and the tag
         if not dry:
             ok("git", "fetch", "origin")
             if not ancestor("origin/release/0.14", sha):

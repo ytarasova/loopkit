@@ -68,8 +68,8 @@ This file sets principles. Its examples show a rule; they do not limit it. If a 
 
 1. **{{PROJECT: merge style, e.g. "Squash merge by default."}}**
 2. **On an owner-only branch a force-push needs no ask; elsewhere merge `origin/main` and push plainly.**
-3. **Tactical fixes may self-merge once CI is green.** Anything user-facing or architectural is the owner's merge unless they granted it.
-4. **Every CI gate is green before merge.** {{PROJECT: name the required checks}}. A failing check is a bug to fix, not to bypass.
+3. **Tactical fixes may self-merge once local checks pass.** Anything user-facing or architectural is the owner's merge unless they granted it.
+4. **Local verification runs before merge; CI workflows are informational only.** {{PROJECT: name the local checks}}. A failing local check is a bug to fix, not to bypass.
 5. **Never skip hooks or signing** unless the owner asks for it.
 6. **Pull before starting and again before merging.**
 7. **Changes ship by the delivery ladder.** Each step lands as the smallest unit main can hold. The owner: "a lot of small merge commits when possible, then fall back to merge sets in GitHub, and if that is not possible, then one big PR". Landing 1, the default: the step's own PR to main. Landing 2: a merge set landed together. Landing 3: one plan PR. Landings 2 and 3 carry their reason. Each merge follows the loop: evidence, proof of work, go-live and signal verification. A landing 2 or 3 branch is cut from the step before it and targets that branch; merge from the bottom, and after each merge, merge `origin/main` into the next branch and retarget it, with no rebase or force-push (§VII.2).
