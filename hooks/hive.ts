@@ -296,23 +296,27 @@ function relation(self: Identity, from: Entry, entries: Map<string, Entry>, file
 }
 
 // The host's one wrapper round a peer message: the open line at the very start, one "\n" and the close tag at the very
-// end. The host escapes a close tag inside the sender's text, so an unescaped one in the middle means an odd shape:
-// then nothing is stripped. Only the outermost wrapper, once. `pid` and `name` are the wrapper's own words, never
-// trusted and never used to decide anything; they are returned for tests and a later log.
-const WRAP_OPEN = /^<cross-session-message from="uds:\/tmp\/cc-socks\/([0-9]{1,10})\.sock" from-name="([^"\n]{0,128})" from-mode="[^"\n]{0,32}">\n/
+// end. The open line has an exact shape that holds no quote or newline in any field, whatever the host does to
+// those in a name (a name outside loopkit's own session pattern is not stripped), so the sender cannot end the open
+// line early. The host escapes a close tag inside the sender's text, so an unescaped one in the middle means an odd
+// shape: then nothing is stripped. Only the outermost wrapper, once. Nothing the wrapper says is used.
+const WRAP_OPEN = /^<cross-session-message from="uds:\/tmp\/cc-socks\/[1-9][0-9]{0,9}\.sock" from-name="(?!\.\.?")[A-Za-z0-9 '._-]{1,64}" from-mode="[a-z][a-z-]{0,31}">\n/
 const WRAP_CLOSE = '</cross-session-message>'
-export function unwrap(text: string): { inner: string; pid: string; name: string } | undefined {
+function unwrap(text: string): string | undefined {
   const open = WRAP_OPEN.exec(text)
-  if (open === null || !text.endsWith(`\n${WRAP_CLOSE}`) || text.length < open[0].length + WRAP_CLOSE.length + 1) return undefined
+  if (open === null || !text.endsWith(`\n${WRAP_CLOSE}`)) return undefined
+  // ponytail: with the open line's "\n" shared with the close's, the slice is empty, and an empty text has no header
   const inner = text.slice(open[0].length, text.length - WRAP_CLOSE.length - 1)
-  return inner.includes(WRAP_CLOSE) ? undefined : { inner, pid: open[1] ?? '', name: open[2] ?? '' }
+  return inner.includes(WRAP_CLOSE) ? undefined : inner
 }
 
 // A peer's message as the model reads it. A header counts only as the message's very first line, and is taken out
 // only when the hive accepted it.
 async function receipt($: EngineInterface, self: Identity, whole: string, plugin: string | undefined): Promise<string> {
+  // a message without this plugin's stamp (a model's own send, another plugin's) is never checked
+  if (plugin !== $.plugin.name) return block(UNKNOWN, whole)
   // the host wraps a peer message before this hook sees it: the header is the first line of what is inside
-  const text = unwrap(whole)?.inner ?? whole
+  const text = unwrap(whole) ?? whole
   const cut = text.indexOf('\n')
   const header = HEADER.exec(cut < 0 ? text : text.slice(0, cut))
   const body = header === null ? text : cut < 0 ? '' : text.slice(cut + 1)
@@ -325,7 +329,7 @@ async function receipt($: EngineInterface, self: Identity, whole: string, plugin
   const files = await levels($)
   const entries = await registry($, files)
   const from = okName(claim.from) ? entries.get(claim.from) : undefined
-  if (from !== undefined && plugin === $.plugin.name && from.session === claim.session && from.name !== self.name) {
+  if (from !== undefined && from.session === claim.session && from.name !== self.name) {
     const how = relation(self, from, entries, files)
     const who = { parent: `your parent ${from.name} (${from.level})`, above: `${from.name} (${from.level}), above you`, child: `your child ${from.name} (${from.level})`, other: `${from.name} (${from.level}), not above you` }[how]
     // the Orca session ID is the registry's, never the message's; no file path is ever shown as a way to check
