@@ -23,6 +23,7 @@ it is ported into that copy. Run these steps in order. A step starts only when t
    - the report to send back.
 4. **Port to each adopter in turn** (no subagents: an epic or lead handles it in its own worktree):
    - in a worktree on a new branch, cut from `origin/main`, or from local `main` for a repo whose changes stay local;
+   - never copy loopkit tests (`test_goal_kit.py`, any `test_*` under `skills/*/scripts`, or loopkit's `tests/`) into an adopting repo (copy via `scripts/copy_kit.py` or exclude them);
    - by the write-goal sequence: tests, simplify, lead review, with its PR body (or body file) passing that repo's `check-pr.py`;
    - without merging. A local-only repo is never pushed, and `gh` is never run against it.
 5. **Forward loopkit fixes that land while the ports run.** Send each running port the new commit range and a one-line reason.
