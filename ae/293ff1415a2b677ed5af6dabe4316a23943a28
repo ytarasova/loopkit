@@ -1,0 +1,16 @@
+changelog.d/agy-builder-guard.md
+  h_49e32adfdccd7c 5
+hooks/code_edit_guard.py
+  h_49e32adfdccd7c 29-30,98-99,102-103
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "ae293ff1415a2b677ed5af6dabe4316a23943a28",
+  "prompts": {},
+  "humans": {
+    "h_49e32adfdccd7c": {
+      "author": "ytarasova <111058817+ytarasova@users.noreply.github.com>"
+    }
+  }
+}
