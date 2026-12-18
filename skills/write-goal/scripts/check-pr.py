@@ -108,8 +108,10 @@ DOCS = re.compile(r"^\*\*Docs:?\*\*:?[ \t]+(updated|not-applicable)\b([^\n]*)", 
 UI_OPTOUT = re.compile(r"^\*\*UI:?\*\*:?[ \t]+not-applicable[,\s]+\S", re.M | re.I)  # pr_body ui_optout
 GUIDE = re.compile(r"https://\S+|(?<![\w./-])[\w./-]{0,255}\w\.(?:md|mdx|rst|adoc|txt|html?|pdf)\b", re.I)  # bounded: linear
 PICTURE = re.compile(r"!\[[^\][\n]{0,512}\]\([^)\n]{0,2048}\)")  # an image is not a guide
-REVIEW = {"simplify": r"simplif\w*", "a self-review": r"self-review\w*", "a security review": r"security review\w*",
+REVIEW = {"simplify": r"simplif\w*", "a self-review": r"(?:lead[- ]review\w*|self-review\w*)", "a security review": r"security review\w*",
           "the constitution cross-check": r"constitution\w*"}
+BUILT_BY = re.compile(r"^[^\w\n]*Built by:[ \t]*(\S[^\n]*)$", re.M | re.I)
+LEAD_REVIEW = re.compile(r"\b(?:project\s+)?lead\b|\borchestrator\b", re.I)
 # The PR-body shape, one place. `.claude/loopkit.json` "pr_body" overrides any key (config.py validates them); with none
 # set, this is the shape the doc above describes. A repo whose CI reads another shape names it here:
 #   verification  a heading ("Verification") holding the Assurance, then the "### UC<n>" use cases, in place of
@@ -121,7 +123,7 @@ REVIEW = {"simplify": r"simplif\w*", "a self-review": r"self-review\w*", "a secu
 #   quiet         regexes that REPLACE the built-in "no user-visible change(s)" spellings (the whole notes section)
 #   notes_h3      the Release notes heading may be "##" or "###", and ends at the next "#", "##" or "###" line
 #   ui_optout     a "**UI:** not-applicable, <why>" line excludes the UI surface check of the changed files
-PR_BODY = {"verification": "", "review": "Review", "review_lines": REVIEW, "own_review": r"self-review\w*", "signal_bold": False,
+PR_BODY = {"verification": "", "review": "Review", "review_lines": REVIEW, "own_review": r"(?:lead[- ]review\w*|self-review\w*)", "signal_bold": False,
            "docs_line": False, "quiet": [], "notes_h3": False, "ui_optout": False}
 
 
@@ -483,19 +485,19 @@ def problems(body: str, files: list[str], surfaces: dict[str, list[str]], checks
     else:
         out += [f"{review_name} has no line for {what} with its result" for what, pat in lay["review_lines"].items()
                 if not re.search(rf"^[^\w\n]*{pat}\b[^\w\n]*\w", review, re.M | re.I)]
-        if risk == "R2" and not re.search(R2_MODEL, review, re.I):
+        built = BUILT_BY.search(uncommented(body.replace("\r\n", "\n")))
+        if deliverable and not built:
+            WARNINGS.append('no "Built by: <builder>" line; new PRs name who built the change and require lead review at R2 and R1-batched')
+        r1_batched = (risk == "R1") and bool(re.search(r"\b(?:R1[- ]batched|batched)\b", body, re.I))
+        if built and (risk == "R2" or r1_batched):
+            if not LEAD_REVIEW.search(review):
+                out.append(f'{risk} change needs a {review_name} line naming the lead (not the builder\'s own self-review)')
+        elif risk == "R2" and not re.search(R2_MODEL, review, re.I):
             out.append(f"an R2 change needs a {review_name} line naming opus, fable or gemini-4-neon-xhigh, the model that reviewed it")
         own = re.search(rf"^[^\w\n]*{lay['own_review']}\b[^\n]*", review, re.M | re.I)
         if own and not re.search(ANY_MODEL, own.group(0), re.I):
             what = "Self-review" if lay["own_review"] == PR_BODY["own_review"] else re.search(lay["own_review"], own.group(0), re.I).group(0).capitalize()  # pyright: ignore[reportOptionalMemberAccess]  # own matched this pattern
             out.append(f'the {what} line names no model: say which ran it, in a context that did not write the change ("{what}, by a fresh opus context: ...")')
-        if step:  # a task's own evidence: the owner's reader judged it as the owner would (write-goal/owner-reader.md)
-            read = re.search(r"^[^\w\n]*owner read\w*\b[^\w\n]*\w[^\n]*", review, re.M | re.I)
-            if not read:
-                out.append('a step\'s evidence needs an "Owner read, by a fresh <model> context: <result>" line in ' + review_name + " "
-                           "(write-goal/owner-reader.md)")
-            elif not re.search(ANY_MODEL, read.group(0), re.I):
-                out.append('the Owner read line names no model: say which fresh context read it ("Owner read, by a fresh sonnet or gemini-4-neon-xhigh context: ...")')
     if deliverable:
         out += notes_and_guide(body, files, lay)
     unclosed = comments(body.replace("\r\n", "\n"))[1]

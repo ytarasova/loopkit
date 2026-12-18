@@ -84,8 +84,10 @@ class Guard(unittest.TestCase):
         self.allowed(f"{self.repo}/src/x.py", extra={"agent_id": "agent-1", "agent_type": "general-purpose"})
 
     def test_l1_l0_and_no_level_allowed(self):
-        for env in ({"LOOPKIT_LEVEL": "L1", "LOOPKIT_SESSION": "x"}, {"LOOPKIT_LEVEL": "L0", "LOOPKIT_SESSION": "x"}, {}):
-            self.allowed(f"{self.repo}/src/x.py", env)
+        for env in ({"LOOPKIT_LEVEL": "L1", "LOOPKIT_SESSION": "x"}, {"LOOPKIT_LEVEL": "L0", "LOOPKIT_SESSION": "x"},
+                    {"LOOPKIT_LEVEL": "chief", "LOOPKIT_SESSION": "x"}):
+            self.refused(f"{self.repo}/src/x.py", env)
+        self.allowed(f"{self.repo}/src/x.py", {})
 
     def test_session_files_allowed(self):
         self.allowed(f"{self.repo}/docs/plans/p.md")
@@ -154,7 +156,8 @@ class Guard(unittest.TestCase):
             self.refused(f"{wt}/.git", cwd=wt)  # the worktree's .git is a file
             self.refused(f"{main}/.git/worktrees/wt/config", cwd=wt)
             self.refused(f"{main}/.git/hooks/pre-commit", cwd=wt)
-            self.refused(f"{wt}/src/x.py", cwd=wt)
+            self.allowed(f"{wt}/src/x.py", cwd=wt)
+            self.refused(f"{wt}/src/x.py", env=L2, cwd=wt)
 
     def test_submodule_git_dir_refused(self):
         with tempfile.TemporaryDirectory() as t:
@@ -235,8 +238,9 @@ class Guard(unittest.TestCase):
         self.allowed(f"{repo}/docs/plans/p.md", cwd=repo)
         self.allowed(f"{repo}/.claude/loopkit/x", cwd=repo)
         self.allowed(f"{repo}/src/x.py", extra={"agent_id": "agent-1"}, cwd=repo)
-        for env in ({"LOOPKIT_LEVEL": "L1", "LOOPKIT_SESSION": "x"}, {"LOOPKIT_LEVEL": "L0", "LOOPKIT_SESSION": "x"}, {}):
-            self.allowed(f"{repo}/src/x.py", env=env, cwd=repo)
+        for env in ({"LOOPKIT_LEVEL": "L1", "LOOPKIT_SESSION": "x"}, {"LOOPKIT_LEVEL": "L0", "LOOPKIT_SESSION": "x"}):
+            self.refused(f"{repo}/src/x.py", env=env, cwd=repo)
+        self.allowed(f"{repo}/src/x.py", env={}, cwd=repo)
 
     def test_subagents_claude_keeps_original_wording(self):
         repo, _ = self._repo_with_settings(json.dumps({"subagents": "claude"}))
