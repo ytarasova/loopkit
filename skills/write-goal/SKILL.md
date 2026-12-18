@@ -29,7 +29,7 @@ of the kit. The scripts live under this skill's base directory, shown when
 the skill loads; run them by absolute path from the target repo:
 
 ```bash
-python3 <base>/scripts/new-goal.py --slug <slug> --title "<title>" --parent <session>   # --level L0|L1|L2|L3, default L3
+python3 <base>/scripts/new-goal.py --slug <slug> --title "<title>" --parent <session>   # --level chief|lead|epic (or L0|L1|L2|L3), default L3
 python3 <base>/scripts/check-goal.py <slug>    # must print "ok"
 python3 <base>/scripts/test_goal_kit.py        # runs in loopkit's own CI only (adopting repos do not run kit tests)
 pipx run ruff==0.15.20 check .                 # the kit's own repo only: lint first (about 0.2 s); CI's lint job runs the same
@@ -47,7 +47,7 @@ file plus the list of decisions you answered for them.
 
 This is the one home of the effort rules (other skills point here). Effort follows the ask: the master plan quotes the ask, estimates total build hours, and gives each step a time budget (`Budget: 1h`, `1.5h`, `2h 30m`, `90m`, or `Estimate:`); there is no step or plan size limit. A tool, checker or census the ask does not name needs the owner's yes. `check-goal.py` enforces only that new goals quote the ask and give every step a time budget; older goals only warn.
 
-A step at twice its budget stops and reports up with one recommendation (cut scope, split, or continue; over budget never merges unproven work or cuts proof); the parent answers. Found work gets its own ticket and never joins the goal unless the ask cannot work without it. The owner's ask goes first: start at once as an extra worker or in place of unasked work (branch kept); L1 may tell an L3 directly, copying its L2. First version small: open the PR when it works and is green, improve later; independent PRs never stack (straight off main), dependents start on the branch instead of waiting for merge. An ETA mostly review, waiting or queue goes back down with a change before it goes up. Before a question goes up, search the owner's earlier rulings; if answered, act.
+A step at twice its budget stops and reports up with one recommendation (cut scope, split, or continue; over budget never merges unproven work or cuts proof); the parent answers. Found work gets its own ticket and never joins the goal unless the ask cannot work without it. The owner's ask goes first: start at once as an extra epic or in place of unasked work (branch kept); L1 may tell an L3 directly, copying its L2. First version small: open the PR when it works and is green, improve later; independent PRs never stack (straight off main), dependents start on the branch instead of waiting for merge. An ETA mostly review, waiting or queue goes back down with a change before it goes up. Before a question goes up, search the owner's earlier rulings; if answered, act.
 
 Same quality at higher speed: speed never comes from removing or loosening a gate, test, threshold or review level; it comes from not repeating identical proof, running side by side, caching and not waiting. A test red before a fix and green after stays; no manual mutation testing or seeded faults as proof. The full local test run stays in the loop within `.claude/loopkit.json` `test_budget` (default 5 min); over budget is a defect with its own ticket, fixed by faster tests, never dropped or left to CI. One full loop per push, one at a time per laptop; fix rounds run only the failing files; reviewers read results and do not rerun them. A session's full local loop starts its independent checks side by side (lint, type check, unit tests at once), never one after another; tiers that share a database run in sequence (whole-repo checks still go through `heavy <worktree> <command>`: submit them together, the lock decides how many run, never skip the lock). Example: one session ran six checks one after another, about 3 h; side by side, about 1 h.
 
@@ -120,18 +120,15 @@ would accept it. Every rule below is a case of that.
    work back to the step it names.
 6. Commit the three files on that branch and hand the owner the goal file.
 7. Starting the run. A long `/goal` typed or pasted into a running session
-   lands as pasted text and never arms. Start the session with it as its first
-   argument (`claude --dangerously-skip-permissions --model sonnet "/goal <goal text>"`, `ade new <name> "/goal <goal text>" -a "${ADE_AGENT:-claude --dangerously-skip-permissions} --model sonnet"`),
-   or send a short pointer goal that names the goal file and carries its
-   `Done means:` line. A goal session is never started on the default model, and keeps
-   `--dangerously-skip-permissions` (the `ADE_AGENT` setting). Then read the
-   session for "Goal set"; without it no goal runs. A supervisor starting a goal for the owner sends
-   [`templates/brief.md`](templates/brief.md) filled in: it starts the goal
-   (`/goal <the goal text>` as the session's first argument, or the pointer
-   goal), asks for the tracking page and for live proof, and carries the
-   owner's grants with their commands and the repo's tracker parents.
+   lands as pasted text and never arms. Start each epic interactively with
+   `ade goal <goal.txt>` (sets `/goal` by tmux in its own worktree, not `ade new` plus a typed brief; keeps
+   `--dangerously-skip-permissions` and never runs on the default model).
+   Then read the session for "Goal set"; without it no goal runs. The goal
+   file (see [`templates/brief.md`](templates/brief.md) for any supervisor preamble)
+   carries the `Done means:` line, asks for the tracking page and live proof,
+   and names the owner's grants with their commands and the repo's tracker parents.
 
-**Levels and reports.** Roles are `chief` (`L0`), `lead`, `epic`, and `worker`. A goal session (`epic`) is a sizeable builder (days of work) in its own worktree and never starts a subagent. Its master plan header names `Level: epic.` and `Parent:`, the lead it reports to (`epic` reports to its `lead` only). Each report is one line under `## Reports` written by `progress.py report`; blockers or decisions go with `hive_send` at once, while finish, live and signal lines go in the lead's hourly report to `chief` (merged and live, blocked, needs the owner, tracker lines batched). `orchestrate` and `supervise` hold the level table; `hive-rule.md` holds the routed-ruling rule.
+**Levels and reports.** Roles are `chief` (`L0`), `lead`, and `epic` (one epic per goal set with `/goal`; each epic builds everything itself, no worker sessions or subagents). Its master plan header names `Level: epic.` and `Parent:`, the lead it reports to (`epic` reports to its `lead` only). Each report is one line under `## Reports` written by `progress.py report`; blockers or decisions go with `hive_send` at once, while finish, live and signal lines go in the lead's hourly report to `chief` (merged and live, blocked, needs the owner, tracker lines batched). `orchestrate` and `supervise` hold the level table; `hive-rule.md` holds the routed-ruling rule.
 
 **While it runs**, the rules a long run drops first; `check-goal.py` fails the
 first three, and a progress file with no tracking link:
@@ -311,7 +308,7 @@ run knows each plan worked. Do not copy the design into it. The master plan
 holds no state.
 
 Divide the goal with `analysis-synthesis`. Plans and steps are its tree: split
-a step until one worker can do it in one context and verify it alone (its use
+a step until the epic can do it in one context and verify it alone (its use
 case tests, a number, a script), and put what the others share first. Steps
 and gates are the verification at each level; the plan branch, its PR and
 `goal.md` are the synthesis, each rerunning what is below it. The run

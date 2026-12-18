@@ -1,11 +1,11 @@
 ---
 name: agy
-description: Use when running or briefing an interactive Neon (agy) goal session (`epic`) or `worker` via ade, or when the user says agy, Gemini or Antigravity. No subagents anywhere; review is done by the project lead in its own thread.
+description: Use when running an interactive Neon (agy) goal session (`epic`) via ade, or when the user says agy, Gemini or Antigravity. No worker sessions or subagents anywhere; review is done by the project lead in its own thread.
 ---
 
 # agy (interactive Neon sessions)
 
-All sessions are interactive and visible via `ade new <name> -a agy`: no `agy -p`, no one-shot `agy-run`, and no hidden background agent processes. No session dispatches subagents for build, fix, probe, research, plan, spec, or review; the project lead reviews PRs in its own thread. Leads steer and message Neon sessions with `ade send <session> <text>` (works in WezTerm tmux and Orca; never raw `tmux`; `hive_send` stays Claude-to-Claude).
+Start each Neon epic interactively with `ade goal <goal.txt>` (sets `/goal` by tmux, not `ade new` plus a typed brief): no `agy -p`, no one-shot `agy-run`, no worker sessions, and no hidden background agent processes. Each epic builds everything itself with no subagents for build, fix, probe, research, plan, spec, or review; the project lead reviews PRs in its own thread. Leads steer and message Neon sessions with `ade send <session> <text>` (works in WezTerm tmux and Orca; never raw `tmux`; `hive_send` stays Claude-to-Claude).
 
 The project lead picks each epic's model — Neon (`agy`), Sonnet, or Opus — by task complexity, records the pick and a one-line reason in the progress file and report, and confirms with the owner (via chief) when unsure (no default is forced). Every `agy` call passes `--model` and `--dangerously-skip-permissions`.
 

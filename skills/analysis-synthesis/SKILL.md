@@ -14,7 +14,7 @@ of thinking, not a form: use as much of it as the work needs.
 ## Analysis: take the whole apart
 
 Start from the ask, in the owner's words, and split it into parts. Split a part
-again until each piece is one worker's job in one context, and has its own
+again until each piece is one epic's job in one context, and has its own
 verification.
 The result is a tree: the ask at the root, pieces at the leaves.
 
@@ -24,15 +24,15 @@ finishes, never held for the rest. Epic (days to weeks) -> task (days) -> subtas
 
 **A verification says, on its own, whether a piece is right.** A test, a
 benchmark number, a count, a script's output, a quote matched against its
-source, a page that renders. It is what lets a worker hill-climb alone and
-know when it is done, and what lets many workers run at once without waiting
+source, a page that renders. It is what lets an epic hill-climb alone and
+know when it is done, and what lets up to `max_epics` epics run at once without waiting
 on each other. A good verification is:
 
-- **quick**, minutes not hours, so a worker can run it after every change;
+- **quick**, minutes not hours, so an epic can run it after every change;
 - **run before the work**: one that already passes proves nothing, unless
   the piece must keep it passing (a refactor, a rename);
-- **fixed before the work**: the worker never edits it to pass. Changing it
-  is a decision, made above the worker and written down;
+- **fixed before the work**: the epic never edits it to pass. Changing it
+  is a decision, made above the epic and written down;
 - **steady**: the same input gives the same answer. One that fails, then
   passes on a rerun, is broken: fix it, or record why it cannot be trusted
   with its runs; never count it green. A warning is its claim, answered with
@@ -81,7 +81,7 @@ the work sends a split back to analysis, analysis sends an ask back to its
 author's words. Work goes back to the level that caused the failure, no
 further. The level above decides, and records one line: what failed, where it
 went, what it invalidated, what changed. Each return changes something: the
-check, the split, the worker, or the reading of the ask. A second return for
+check, the split, the epic, or the reading of the ask. A second return for
 the same cause goes one level higher. At the top the piece is parked: the
 rest is delivered, and the piece is listed as not done, with its evidence.
 
@@ -123,8 +123,8 @@ it. Rules that keep a hierarchy honest:
 | Mistake | What happens |
 | --- | --- |
 | Splitting by size, not by seams | Pieces that cannot be checked alone; every join is a surprise. |
-| A piece with no verification | Its worker cannot tell when it is done; it stops early or never. |
-| The worker changes its verification | The check passes and the piece is still wrong. |
+| A piece with no verification | Its epic cannot tell when it is done; it stops early or never. |
+| The epic changes its verification | The check passes and the piece is still wrong. |
 | A flaky check counted green | The join trusts a result nobody can repeat. |
 | Synthesis by concatenation | Contradictions and gaps between pieces ship. |
 | Trusting a lead's PASS | One level's blind spot becomes everyone's. |
