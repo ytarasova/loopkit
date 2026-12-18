@@ -21,19 +21,12 @@ from pathlib import Path
 SOL_LOCAL, LOCAL_PEERTOKEN = 0, 0x006
 SO_PEERCRED, SO_PEERPIDFD = getattr(socket, "SO_PEERCRED", 17), getattr(socket, "SO_PEERPIDFD", None)
 MAX_ANCESTRY_DEPTH, SUBPROCESS_TIMEOUT = 64, 5.0
-CLAUDE_BIN_RE = re.compile(r"^claude(?:[-.]\d[\w.-]*)?$")
-AGY_BIN_RE = re.compile(r"^(?:agy|agy-run|antigravity)(?:[-.]\d[\w.-]*)?$")
-PYTHON_INTERP_RE = re.compile(r"^python3(?:\.\d+)?$")
+_TOKEN_SPLIT_RE = re.compile(r"[\s/\\=:'\"`;()]+")
+CLAUDE_BIN_RE = re.compile(r"^claude(?:-code|[-.]\d[\w.-]*|\.(?:m?js|cjs|py|sh|exe))?$")
+AGY_BIN_RE = re.compile(r"^(?:agy|agy-run|antigravity)(?:[-.]\d[\w.-]*|\.(?:m?js|cjs|py|sh|exe|app))?$")
 SESSION_NAME_RE = re.compile(r"^[A-Za-z0-9 '._-]{1,64}$", re.ASCII)
 LEVEL_RE = re.compile(r"^L[0-3]$")
 PS_LINE_RE = re.compile(r"^\s*(\d+)\s+(\d+)\s+(-?\d+)\s+(\S+)\s+([A-Z][a-z]{2}\s+[A-Z][a-z]{2}\s+\d{1,2}\s+\d{2}:\d{2}:\d{2}\s+\d{4})\s+(.*)$")
-ENV_ARG_FLAGS = frozenset({"-u", "--unset", "-C", "--chdir", "-P", "-S", "--split-string"})
-_INTERP_MAP = {"env": "env", "python": "py", "python3": "py", "node": "node", "bun": "node", "deno": "node", "tsx": "node", "ts-node": "node", "sh": "sh", "bash": "sh", "zsh": "sh", "dash": "sh", "ksh": "sh"}
-_INTERP_FLAGS = {
-    "py": (frozenset({"-W", "-X", "--check-hash-based-pycs"}), frozenset({"-c", "-m"})),
-    "node": (frozenset({"-r", "--require", "--import", "--loader", "--experimental-loader", "--max-old-space-size", "-C", "--conditions", "--env-file", "--env-file-if-exists", "--title", "--input-type", "--redirect-warnings", "--config", "--tsconfig", "--project", "-P"}), frozenset({"-e", "--eval", "-p", "--print"})),
-    "sh": (frozenset({"-o", "+o", "--rcfile", "--init-file"}), frozenset({"-c"})),
-}
 _LIBPROC = ctypes.CDLL("/usr/lib/libSystem.B.dylib") if sys.platform == "darwin" else None
 
 @dataclass(frozen=True)
@@ -78,6 +71,7 @@ class RegisteredSession:
     pane_pidversion: int | None
     tmux_socket: str
     registered_at: float
+    registered_mono: float = 0.0
 
 @dataclass(frozen=True)
 class VerifiedCaller:
@@ -116,7 +110,7 @@ def get_peer_cred(conn: socket.socket) -> PeerCred:
     """Read and verify peer pid, uid, and generation token directly from the kernel."""
     if sys.platform == "darwin":
         try:
-            vals = struct.unpack("8I", conn.getsockopt(SOL_LOCAL, LOCAL_PEERTOKEN, struct.calcsize("8I")))
+            vals = struct.unpack("5IiII", conn.getsockopt(SOL_LOCAL, LOCAL_PEERTOKEN, struct.calcsize("5IiII")))
         except OSError as exc:
             raise PeerIdentityError("peer_cred_failed", f"LOCAL_PEERTOKEN failed: {exc}") from exc
         uid, pid, pidversion = vals[1], vals[5], vals[7]
@@ -146,51 +140,24 @@ def get_peer_cred(conn: socket.socket) -> PeerCred:
     return PeerCred(pid=pid, uid=uid, pidversion=pidversion)
 
 def _match_agent(tok: str) -> str | None:
-    base = os.path.basename(tok).lstrip("-").lower()
-    if CLAUDE_BIN_RE.match(base) or ("claude-code" in tok.lower() and base in ("cli.js", "claude", "claude.js")):
+    base = tok.lstrip("-").lower()
+    if CLAUDE_BIN_RE.match(base):
         return "claude"
     return "agy" if AGY_BIN_RE.match(base) else None
 
-def _interp_kind(tok: str) -> str | None:
-    low = os.path.basename(tok).lstrip("-").lower()
-    return "py" if PYTHON_INTERP_RE.match(low) else _INTERP_MAP.get(low)
-
 def classify_agent(command: str, *, exe_path: str | None = None, argv: Sequence[str] | None = None) -> str | None:
-    """Classify a process as 'claude', 'agy', or None using exe_path and raw argv."""
-    if exe_path and (hit := _match_agent(exe_path)) is not None:
-        return hit
-    s = command.strip()
-    tokens = list(argv) if argv is not None else ([exe_path, *s[len(exe_path) :].split()] if exe_path and s.startswith(exe_path) and (len(s) == len(exe_path) or s[len(exe_path)].isspace()) else s.split())
-    if not tokens or (hit := _match_agent(tokens[0])) is not None:
-        return hit if tokens else None
-    kind, idx = (_interp_kind(exe_path) if exe_path else None) or _interp_kind(tokens[0]), 1
-    while kind is not None and idx < len(tokens):
-        tok = tokens[idx]
-        if kind == "env":
-            if tok == "--":
-                idx += 1
-                tok = tokens[idx] if idx < len(tokens) else ""
-            elif tok in ENV_ARG_FLAGS:
-                tokens, idx = ([*tokens[: idx + 1], *tokens[idx + 1].split(), *tokens[idx + 2 :]], idx + 1) if tok in ("-S", "--split-string") and idx + 1 < len(tokens) else (tokens, idx + 2)
-                continue
-            elif tok.startswith("-") or ("=" in tok and not tok.startswith("/")):
-                idx += 1
-                continue
-            if not tok or (hit := _match_agent(tok)) is not None:
-                return hit if tok else None
-            kind, idx = _interp_kind(tok), idx + 1
-            continue
-        arg_flags, stop_flags = _INTERP_FLAGS[kind]
-        if tok == "--":
-            return _match_agent(tokens[idx + 1]) if idx + 1 < len(tokens) else None
-        if tok in stop_flags:
-            return None
-        if tok in arg_flags or (tok.startswith("-") and not tok.startswith("--") and len(tok) > 2 and f"-{tok[-1]}" in arg_flags):
-            idx += 2
-        elif tok.startswith("-") or (kind == "sh" and tok.startswith("+")):
-            idx += 1
-        else:
-            return _match_agent(tok)
+    """Fail-closed agent classification across exe_path, argv, and full command line."""
+    sources: list[str] = []
+    if exe_path:
+        sources.append(exe_path)
+    if argv is not None:
+        sources.extend(argv)
+    if command:
+        sources.append(command)
+    for src in sources:
+        for tok in _TOKEN_SPLIT_RE.split(src):
+            if tok and (hit := _match_agent(tok)) is not None:
+                return hit
     return None
 
 def snapshot_processes(*, timeout: float = SUBPROCESS_TIMEOUT) -> dict[int, ProcInfo]:
@@ -304,12 +271,17 @@ class PeerRegistry:
         return not (live_pidver and pidver is not None and self._snapshot_fn is None and _read_pidversion(pid) != pidver)
 
     def _drop_locked(self, reg: RegisteredSession) -> None:
-        self._by_pid.pop(reg.session_pid, None)
-        self._by_pane.pop((reg.tmux_socket, reg.pane_id), None)
+        if self._by_pid.get(reg.session_pid) is reg:
+            del self._by_pid[reg.session_pid]
+        pane_key = (reg.tmux_socket, reg.pane_id)
+        if self._by_pane.get(pane_key) is reg:
+            del self._by_pane[pane_key]
 
-    def _prune_dead_locked(self, procs: Mapping[int, ProcInfo], *, exclude_pid: int | None = None) -> None:
+    def _prune_dead_locked(self, procs: Mapping[int, ProcInfo], snap_at: float, *, exclude_pid: int | None = None) -> None:
         for pid, reg in list(self._by_pid.items()):
-            if pid != exclude_pid and (not self._proc_matches(procs.get(reg.session_pid), reg.session_pid, reg.session_start_time, reg.session_pidversion, reg.session_command, live_pidver=True) or not self._proc_matches(procs.get(reg.pane_pid), reg.pane_pid, reg.pane_start_time, reg.pane_pidversion, live_pidver=True)):
+            if pid == exclude_pid or reg.registered_mono >= snap_at:
+                continue
+            if not self._proc_matches(procs.get(reg.session_pid), reg.session_pid, reg.session_start_time, reg.session_pidversion, reg.session_command, live_pidver=True) or not self._proc_matches(procs.get(reg.pane_pid), reg.pane_pid, reg.pane_start_time, reg.pane_pidversion, live_pidver=True):
                 self._drop_locked(reg)
 
     def _check_cred_live(self, cred: PeerCred) -> None:
@@ -319,12 +291,15 @@ class PeerRegistry:
             if live != cred.pidversion:
                 raise PeerIdentityError("pid_reused", "peer pid generation changed")
 
-    def _snapshot_and_walk(self, peer: int | PeerCred) -> tuple[PeerCred, Mapping[int, ProcInfo], list[ProcInfo]]:
-        cred = PeerCred(pid=peer, uid=os.geteuid()) if isinstance(peer, int) else peer
+    def _snapshot_and_walk(self, peer: PeerCred) -> tuple[PeerCred, Mapping[int, ProcInfo], list[ProcInfo], float]:
+        if not isinstance(peer, PeerCred):
+            raise TypeError(f"peer must be a PeerCred, got {type(peer).__name__}")
+        cred = peer
         if cred.pid <= 0:
             raise PeerIdentityError("invalid_peer_pid", "non-positive peer pid")
         if cred.uid != os.geteuid():
             raise PeerIdentityError("uid_mismatch", "peer uid does not match daemon euid")
+        snap_at = time.monotonic()
         procs = snapshot_processes() if self._snapshot_fn is None else self._snapshot_fn()
         chain = walk_ancestry(cred.pid, procs=procs, enrich=(self._snapshot_fn is None))
         if chain[0].uid != os.geteuid():
@@ -332,7 +307,7 @@ class PeerRegistry:
         if cred.pidversion is not None and chain[0].pidversion is not None and chain[0].pidversion != cred.pidversion:
             raise PeerIdentityError("pid_reused", "peer pid generation changed")
         self._check_cred_live(cred)
-        return (cred, procs, chain)
+        return (cred, procs, chain, snap_at)
 
     def _lookup_pane(self, chain: Sequence[ProcInfo], *, missing_reason: str) -> tuple[TmuxSnapshot, int, TmuxPane]:
         raw = list_tmux_panes(self._tmux_socket) if self._tmux_lookup is None else self._tmux_lookup()
@@ -346,9 +321,9 @@ class PeerRegistry:
             raise PeerIdentityError("tmux_server_mismatch", "configured tmux server is not in caller ancestry")
         return (snap, hit[0], hit[1])
 
-    def register(self, peer: int | PeerCred) -> tuple[RegisteredSession, tuple[ProcInfo, ...]]:
+    def register(self, peer: PeerCred) -> tuple[RegisteredSession, tuple[ProcInfo, ...]]:
         """Register a session derived solely from peer credentials, ancestry, and tmux."""
-        cred, procs, chain = self._snapshot_and_walk(peer)
+        cred, procs, chain, snap_at = self._snapshot_and_walk(peer)
         snap, pane_idx, pane = self._lookup_pane(chain, missing_reason="not_in_tmux_pane")
         in_pane = chain[: pane_idx + 1]
         agent_indices = [i for i, proc in enumerate(in_pane) if proc.agent is not None]
@@ -359,27 +334,27 @@ class PeerRegistry:
         level_name = resolve_level_session(pane.session_name, self._level_dirs)
         self._check_cred_live(cred)
         with self._lock:
-            self._prune_dead_locked(procs)
+            self._prune_dead_locked(procs, snap_at)
             if session_proc.pid in self._by_pid:
                 raise PeerIdentityError("duplicate_pid", "process is already registered")
             if pane_key in self._by_pane:
                 raise PeerIdentityError("duplicate_pane", "tmux pane is already registered")
             if level_name is not None and any(reg.session_id == level_name for reg in self._by_pid.values()):
                 raise PeerIdentityError("duplicate_session", "level session is already registered")
-            session = RegisteredSession(session_id=level_name if level_name is not None else f"sess-{secrets.token_hex(8)}", session_pid=session_proc.pid, session_start_time=session_proc.start_time, session_pidversion=session_proc.pidversion, session_command=session_proc.command, pane_id=pane.pane_id, pane_pid=pane.pane_pid, pane_start_time=pane_proc.start_time, pane_pidversion=pane_proc.pidversion, tmux_socket=snap.socket_path, registered_at=time.time())
+            session = RegisteredSession(session_id=level_name if level_name is not None else f"sess-{secrets.token_hex(8)}", session_pid=session_proc.pid, session_start_time=session_proc.start_time, session_pidversion=session_proc.pidversion, session_command=session_proc.command, pane_id=pane.pane_id, pane_pid=pane.pane_pid, pane_start_time=pane_proc.start_time, pane_pidversion=pane_proc.pidversion, tmux_socket=snap.socket_path, registered_at=time.time(), registered_mono=time.monotonic())
             self._by_pid[session.session_pid] = self._by_pane[pane_key] = session
         return (session, tuple(chain))
 
-    def identify(self, peer: int | PeerCred) -> VerifiedCaller:
+    def identify(self, peer: PeerCred) -> VerifiedCaller:
         """Identify a caller strictly from peer credentials, ancestry, and live tmux."""
-        cred, procs, chain = self._snapshot_and_walk(peer)
+        cred, procs, chain, snap_at = self._snapshot_and_walk(peer)
         with self._lock:
             reg_hit = next(((i, self._by_pid[p.pid]) for i, p in enumerate(chain) if p.pid in self._by_pid), None)
             if reg_hit is None:
-                self._prune_dead_locked(procs)
+                self._prune_dead_locked(procs, snap_at)
                 raise PeerIdentityError("no_registered_ancestor", "no registered session ancestor")
             reg_idx, reg = reg_hit
-            self._prune_dead_locked(procs, exclude_pid=reg.session_pid)
+            self._prune_dead_locked(procs, snap_at, exclude_pid=reg.session_pid)
             if not self._proc_matches(chain[reg_idx], reg.session_pid, reg.session_start_time, reg.session_pidversion, reg.session_command):
                 self._drop_locked(reg)
                 raise PeerIdentityError("pid_reused", "registered session pid was reused")
