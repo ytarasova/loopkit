@@ -62,7 +62,7 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
         with:
           enable-cache: false
-      - run: uv run --with-requirements a2a_daemon/requirements.txt --with pytest pytest tests/a2a
+      - run: uv run --with-requirements a2a_daemon/requirements.txt --with pytest==9.2.0 pytest tests/a2a
 
   plugin:  # the mod's own tests (hooks/*.test.ts) and its manifest check; needs no login or key
     runs-on: ubuntu-latest

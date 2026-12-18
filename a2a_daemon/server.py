@@ -11,11 +11,13 @@ import logging
 import os
 import re
 import secrets
+import socket
 import stat
 import threading
 import time
-from collections.abc import AsyncGenerator, Awaitable, Callable
-from dataclasses import dataclass
+from collections.abc import Awaitable, Callable, Mapping
+from contextlib import asynccontextmanager
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -29,7 +31,6 @@ from a2a.server.context import ServerCallContext  # noqa: E402
 from a2a.server.events.event_queue_v2 import EventQueue  # noqa: E402
 from a2a.server.request_handlers import DefaultRequestHandler  # noqa: E402
 from a2a.server.routes.agent_card_routes import create_agent_card_routes  # noqa: E402
-from a2a.server.routes.common import DefaultServerCallContextBuilder  # noqa: E402
 from a2a.server.routes.jsonrpc_routes import create_jsonrpc_routes  # noqa: E402
 from a2a.server.tasks import InMemoryTaskStore, TaskUpdater  # noqa: E402
 from a2a.types import (  # noqa: E402
@@ -37,18 +38,10 @@ from a2a.types import (  # noqa: E402
     AgentCard,
     AgentInterface,
     AgentSkill,
-    DeleteTaskPushNotificationConfigRequest,
-    GetTaskPushNotificationConfigRequest,
-    GetTaskRequest,
-    ListTaskPushNotificationConfigsRequest,
-    ListTaskPushNotificationConfigsResponse,
-    ListTasksRequest,
-    ListTasksResponse,
     Message,
     Part,
     SendMessageRequest,
     Task,
-    TaskPushNotificationConfig,
     TaskState,
     TaskStatus,
 )
@@ -59,6 +52,8 @@ from a2a.utils.errors import (  # noqa: E402
 )
 from starlette.applications import Starlette  # noqa: E402
 from starlette.requests import Request  # noqa: E402
+from starlette.responses import JSONResponse, Response  # noqa: E402
+from starlette.routing import Route  # noqa: E402
 
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 7401
@@ -75,27 +70,48 @@ ALLOWED_BACKENDS = frozenset(CONCURRENCY_CAPS.keys())
 ALLOWED_METADATA_KEYS = frozenset({"backend", "model", "cwd", "caller_has_api_key"})
 ENV_ALLOWED_NAMES = frozenset({".env.example", ".env.sample"})
 ENV_SKIP_DIRS = frozenset({".git", "node_modules", ".venv"})
-STRIPPED_CONTEXT_HEADERS = frozenset({"authorization", "proxy-authorization", "cookie"})
+STRIPPED_HEADER_BYTES = frozenset({b"authorization", b"proxy-authorization", b"cookie"})
+RPC_FIXED_ERRORS: dict[int, str] = {
+    -32700: "Invalid JSON payload",
+    -32600: "Invalid JSON-RPC request",
+    -32601: "Method not found",
+    -32602: "Invalid request parameters",
+    -32603: "Internal server error",
+    -32009: "Unsupported A2A protocol version",
+}
 
 OPUS_TITLE_RE = re.compile(r"^(?:Review|Verify|Design|Diagnose)(?:\b|$)")
-MODEL_RE = re.compile(r"^[A-Za-z0-9._:-]{1,128}$")
-SAFE_TASK_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
+MODEL_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}")
+SAFE_TASK_ID_RE = re.compile(r"[A-Za-z0-9._-]{1,128}")
 
 logger = logging.getLogger("a2a_daemon")
 
 
-class _DropBelowInfoFilter(logging.Filter):
+class _SdkLogFilter(logging.Filter):
     def filter(self, record: logging.LogRecord) -> bool:
-        return record.levelno >= logging.INFO
+        if record.name == "a2a.server.routes.jsonrpc_dispatcher":
+            return False
+        if record.name == "a2a" or record.name.startswith("a2a."):
+            return record.levelno >= logging.INFO
+        return True
 
 
 def configure_logging() -> None:
-    """Keep a2a SDK loggers at INFO or above so secrets and briefs are never debug-logged."""
-    sdk_logger = logging.getLogger("a2a")
-    if sdk_logger.level == logging.NOTSET or sdk_logger.level < logging.INFO:
-        sdk_logger.setLevel(logging.INFO)
-    if not any(isinstance(f, _DropBelowInfoFilter) for f in sdk_logger.filters):
-        sdk_logger.addFilter(_DropBelowInfoFilter())
+    """Keep a2a SDK loggers at INFO+ and block dispatcher logs that echo raw payloads."""
+    sdk_filter = _SdkLogFilter()
+    logging.getLogger("a2a.server.routes.jsonrpc_dispatcher")
+    for name, obj in [("a2a", logging.getLogger("a2a")), *list(logging.Logger.manager.loggerDict.items())]:
+        if isinstance(obj, logging.Logger) and (name == "a2a" or name.startswith("a2a.")):
+            if (name == "a2a" and obj.level == logging.NOTSET) or (
+                obj.level != logging.NOTSET and obj.level < logging.INFO
+            ):
+                obj.setLevel(logging.INFO)
+            if not any(isinstance(f, _SdkLogFilter) for f in obj.filters):
+                obj.addFilter(sdk_filter)
+    for target_logger in (logging.getLogger(), logging.getLogger("a2a")):
+        for handler in target_logger.handlers:
+            if not any(isinstance(f, _SdkLogFilter) for f in handler.filters):
+                handler.addFilter(sdk_filter)
 
 
 @dataclass(frozen=True)
@@ -126,18 +142,6 @@ async def stub_backend(
     )
 
 
-def get_backend(
-    name: str,
-    overrides: dict[str, BackendFn] | None = None,
-) -> BackendFn:
-    """Resolve the execution callable for a validated backend name."""
-    if overrides and name in overrides:
-        return overrides[name]
-    if name in ALLOWED_BACKENDS:
-        return stub_backend
-    raise ValueError(f"unsupported backend: {name}")
-
-
 @dataclass(frozen=True)
 class TaskSpec:
     """Validated metadata fields for a task."""
@@ -161,75 +165,106 @@ def resolve_home(home: str | Path | None = None) -> Path:
     return Path(parent) / os.path.basename(abs_path)
 
 
-def _verify_dir_owner_and_mode(path: Path) -> None:
-    st = os.lstat(path)
-    if stat.S_ISLNK(st.st_mode) or not stat.S_ISDIR(st.st_mode):
-        raise RuntimeError(f"secure directory check failed for {path}: not a real directory")
-    if st.st_uid != os.getuid():
-        raise RuntimeError(f"secure directory check failed for {path}: unexpected owner")
-    if stat.S_IMODE(st.st_mode) != 0o700:
-        raise RuntimeError(f"secure directory check failed for {path}: mode must be 0700")
+def _write_all(fd: int, data: bytes) -> None:
+    view = memoryview(data)
+    while view:
+        written = os.write(fd, view)
+        if written <= 0:
+            raise OSError("short write returned 0 bytes")
+        view = view[written:]
 
 
 def ensure_secure_dir(path: Path) -> Path:
-    """Create path with mode 0700 if missing, and verify it is an unlinked 0700 dir owned by current user."""
-    if not os.path.lexists(path):
-        path.parent.mkdir(parents=True, exist_ok=True)
+    """Create path with mode 0700 if missing, and verify via pinned fd it is an unlinked 0700 dir."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    created = False
+    try:
         os.mkdir(path, 0o700)
-        os.chmod(path, 0o700)
-    _verify_dir_owner_and_mode(path)
+        created = True
+    except FileExistsError:
+        pass
+    flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        fd = os.open(path, flags)
+    except OSError as exc:
+        raise RuntimeError(f"secure directory check failed for {path}: {exc}") from exc
+    try:
+        if created:
+            os.fchmod(fd, 0o700)
+        st = os.fstat(fd)
+        if not stat.S_ISDIR(st.st_mode):
+            raise RuntimeError(f"secure directory check failed for {path}: not a real directory")
+        if st.st_uid != os.getuid():
+            raise RuntimeError(f"secure directory check failed for {path}: unexpected owner")
+        if stat.S_IMODE(st.st_mode) != 0o700:
+            raise RuntimeError(f"secure directory check failed for {path}: mode must be 0700")
+    finally:
+        os.close(fd)
     return Path(os.path.realpath(path))
+
+
+def _write_private_file(target: Path, data: bytes, *, atomic: bool = False) -> Path:
+    write_path = (
+        target.parent / f".{target.name}.{os.getpid()}.{secrets.token_hex(6)}"
+        if atomic
+        else target
+    )
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open(write_path, flags, 0o600)
+    try:
+        os.fchmod(fd, 0o600)
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid() or stat.S_IMODE(st.st_mode) != 0o600:
+            raise RuntimeError("private file permissions or ownership invalid")
+        _write_all(fd, data)
+        os.fsync(fd)
+    except BaseException:
+        os.close(fd)
+        try:
+            os.unlink(write_path)
+        except OSError:
+            pass
+        raise
+    os.close(fd)
+    if atomic:
+        try:
+            os.replace(write_path, target)
+        except BaseException:
+            try:
+                os.unlink(write_path)
+            except OSError:
+                pass
+            raise
+        final_st = os.lstat(target)
+        if (
+            stat.S_ISLNK(final_st.st_mode)
+            or not stat.S_ISREG(final_st.st_mode)
+            or final_st.st_uid != os.getuid()
+            or stat.S_IMODE(final_st.st_mode) != 0o600
+        ):
+            raise RuntimeError("token file permissions or ownership invalid after replace")
+    return target
 
 
 def write_token_file(home: Path) -> str:
     """Generate a 32-byte bearer token and atomically place it at <home>/token mode 0600."""
     token = secrets.token_hex(32)
-    tmp_path = home / f".token.{os.getpid()}.{secrets.token_hex(6)}"
-    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
-    fd = os.open(tmp_path, flags, 0o600)
-    try:
-        os.fchmod(fd, 0o600)
-        st = os.fstat(fd)
-        if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid() or stat.S_IMODE(st.st_mode) != 0o600:
-            raise RuntimeError("token temp file permissions or ownership invalid")
-        os.write(fd, (token + "\n").encode("ascii"))
-        os.fsync(fd)
-    except BaseException:
-        os.close(fd)
-        try:
-            os.unlink(tmp_path)
-        except OSError:
-            pass
-        raise
-    os.close(fd)
-
-    target = home / "token"
-    try:
-        os.replace(tmp_path, target)
-    except BaseException:
-        try:
-            os.unlink(tmp_path)
-        except OSError:
-            pass
-        raise
-
-    final_st = os.lstat(target)
-    if (
-        stat.S_ISLNK(final_st.st_mode)
-        or not stat.S_ISREG(final_st.st_mode)
-        or final_st.st_uid != os.getuid()
-        or stat.S_IMODE(final_st.st_mode) != 0o600
-    ):
-        raise RuntimeError("token file permissions or ownership invalid after replace")
+    _write_private_file(home / "token", (token + "\n").encode("ascii"), atomic=True)
     return token
 
 
 class AuditLog:
-    """Append-only 0600 JSONL audit writer using O_APPEND|O_NOFOLLOW."""
+    """Append-only 0600 JSONL audit writer using O_APPEND|O_NOFOLLOW|O_NONBLOCK."""
 
     def __init__(self, path: Path) -> None:
         self.path = path
-        flags = os.O_WRONLY | os.O_CREAT | os.O_APPEND | getattr(os, "O_NOFOLLOW", 0)
+        flags = (
+            os.O_WRONLY
+            | os.O_CREAT
+            | os.O_APPEND
+            | getattr(os, "O_NOFOLLOW", 0)
+            | getattr(os, "O_NONBLOCK", 0)
+        )
         fd = os.open(path, flags, 0o600)
         try:
             st = os.fstat(fd)
@@ -278,7 +313,7 @@ class AuditLog:
         }
         line = (json.dumps(record, separators=(",", ":")) + "\n").encode("utf-8")
         with self._lock:
-            os.write(self._fd, line)
+            _write_all(self._fd, line)
 
     def close(self) -> None:
         with self._lock:
@@ -298,10 +333,29 @@ def is_forbidden_env_name(name: str) -> bool:
 def load_allowed_roots(home: Path) -> list[Path]:
     """Read realpath-resolved allowed workspace roots from <home>/allow.txt."""
     allow_file = home / "allow.txt"
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
     try:
-        raw = allow_file.read_text(encoding="utf-8")
+        fd = os.open(allow_file, flags)
     except OSError:
         return []
+    try:
+        st = os.fstat(fd)
+        if (
+            not stat.S_ISREG(st.st_mode)
+            or st.st_uid != os.getuid()
+            or (stat.S_IMODE(st.st_mode) & 0o022) != 0
+        ):
+            os.close(fd)
+            return []
+    except OSError:
+        os.close(fd)
+        return []
+    try:
+        with os.fdopen(fd, "r", encoding="utf-8") as fh:
+            raw = fh.read()
+    except (OSError, UnicodeDecodeError, ValueError):
+        return []
+
     roots: list[Path] = []
     for line in raw.splitlines():
         stripped = line.strip()
@@ -310,8 +364,19 @@ def load_allowed_roots(home: Path) -> list[Path]:
         expanded = os.path.expanduser(stripped)
         if not os.path.isabs(expanded):
             continue
-        roots.append(Path(os.path.realpath(expanded)))
+        try:
+            roots.append(Path(os.path.realpath(expanded)))
+        except ValueError:
+            return []
     return roots
+
+
+def _ancestor_ids(path: Path) -> list[tuple[Path, tuple[int, int]]]:
+    chain: list[tuple[Path, tuple[int, int]]] = []
+    for cur in (path, *path.parents):
+        st = os.stat(cur)
+        chain.append((cur, (st.st_dev, st.st_ino)))
+    return chain
 
 
 def check_cwd_and_env(cwd: str, home: Path) -> tuple[str | None, str | None]:
@@ -321,33 +386,72 @@ def check_cwd_and_env(cwd: str, home: Path) -> tuple[str | None, str | None]:
     roots = load_allowed_roots(home)
     if not roots:
         return None, "no allowed roots configured"
-    if not os.path.exists(cwd) or not os.path.isdir(cwd):
+    try:
+        resolved_cwd = Path(os.path.realpath(cwd))
+        cwd_st = os.stat(resolved_cwd)
+    except (OSError, ValueError):
+        return None, "cwd must be an existing directory"
+    if not stat.S_ISDIR(cwd_st.st_mode):
         return None, "cwd must be an existing directory"
 
-    resolved_cwd = Path(os.path.realpath(cwd))
-    if not resolved_cwd.is_dir():
-        return None, "cwd must be an existing directory"
-
-    resolved_home = Path(os.path.realpath(home))
-    if (
-        resolved_cwd == resolved_home
-        or resolved_cwd.is_relative_to(resolved_home)
-        or resolved_home.is_relative_to(resolved_cwd)
-    ):
+    cwd_chain = _ancestor_ids(resolved_cwd)
+    home_chain = _ancestor_ids(Path(os.path.realpath(home)))
+    cwd_ids = {ident for _, ident in cwd_chain}
+    home_ids = {ident for _, ident in home_chain}
+    if home_chain[0][1] in cwd_ids or cwd_chain[0][1] in home_ids:
         return None, "cwd cannot overlap daemon home directory"
 
-    if not any(resolved_cwd.is_relative_to(root) for root in roots):
+    root_ids: set[tuple[int, int]] = set()
+    for root in roots:
+        try:
+            rst = os.stat(root)
+        except OSError:
+            continue
+        root_ids.add((rst.st_dev, rst.st_ino))
+
+    matched_idx = next((i for i, (_, ident) in enumerate(cwd_chain) if ident in root_ids), None)
+    if matched_idx is None:
         return None, "cwd is outside allowed roots"
 
-    for dirpath, dirnames, filenames in os.walk(resolved_cwd, topdown=True, followlinks=False):
-        dirnames[:] = [
-            d
-            for d in dirnames
-            if d not in ENV_SKIP_DIRS and not os.path.islink(os.path.join(dirpath, d))
-        ]
-        for fname in filenames:
-            if is_forbidden_env_name(fname):
-                return None, "cwd contains a forbidden .env file"
+    for anc, _ in cwd_chain[1 : matched_idx + 1]:
+        try:
+            with os.scandir(anc) as it:
+                if any(is_forbidden_env_name(entry.name) for entry in it):
+                    return None, "cwd contains a forbidden .env file"
+        except OSError:
+            return None, "cwd contains an unreadable directory"
+
+    visited: set[tuple[int, int]] = set()
+    stack: list[Path] = [resolved_cwd]
+    while stack:
+        cur = stack.pop()
+        try:
+            st = os.stat(cur)
+        except FileNotFoundError:
+            continue
+        except OSError:
+            return None, "cwd contains an unreadable directory"
+        if not stat.S_ISDIR(st.st_mode):
+            continue
+        ident = (st.st_dev, st.st_ino)
+        if ident in visited:
+            continue
+        visited.add(ident)
+        try:
+            with os.scandir(cur) as it:
+                for entry in it:
+                    if is_forbidden_env_name(entry.name):
+                        return None, "cwd contains a forbidden .env file"
+                    if entry.name in ENV_SKIP_DIRS:
+                        continue
+                    try:
+                        is_sub_dir = entry.is_dir(follow_symlinks=True)
+                    except OSError:
+                        return None, "cwd contains an unreadable directory"
+                    if is_sub_dir:
+                        stack.append(Path(entry.path))
+        except OSError:
+            return None, "cwd contains an unreadable directory"
 
     return str(resolved_cwd), None
 
@@ -381,7 +485,7 @@ def parse_metadata(raw: dict[str, Any]) -> tuple[TaskSpec | None, str | None]:
 
     if "model" in raw and raw["model"] is not None:
         model_val = raw["model"]
-        if not isinstance(model_val, str) or not MODEL_RE.match(model_val):
+        if not isinstance(model_val, str) or not MODEL_RE.fullmatch(model_val):
             return None, "invalid model"
     else:
         model_val = "sonnet" if backend_val == "claude" else None
@@ -433,157 +537,45 @@ def check_opus_rule(model: str | None, brief: str) -> str | None:
 
 
 def _write_output_file(out_dir: Path, task_id: str, content: str) -> Path:
-    if not SAFE_TASK_ID_RE.match(task_id) or task_id in {".", ".."}:
+    if not SAFE_TASK_ID_RE.fullmatch(task_id) or task_id in {".", ".."}:
         raise ValueError("invalid task id for output file")
-    out_path = out_dir / f"{task_id}.md"
-    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
-    fd = os.open(out_path, flags, 0o600)
-    try:
-        os.fchmod(fd, 0o600)
-        os.write(fd, content.encode("utf-8"))
-        os.fsync(fd)
-    finally:
-        os.close(fd)
-    return out_path
+    return _write_private_file(out_dir / f"{task_id}.md", content.encode("utf-8"), atomic=False)
 
 
-def _extract_caller(headers: dict[str, Any] | None) -> str | None:
-    if not isinstance(headers, dict):
+def _clean_caller(value: Any) -> str | None:
+    text = (value.decode("latin-1") if isinstance(value, bytes) else str(value)).strip()
+    return text[:128] if text else None
+
+
+def _extract_caller(headers: Mapping[str, Any] | None) -> str | None:
+    if not isinstance(headers, Mapping):
         return None
     for key, val in headers.items():
         if key.lower() == "x-loopkit-session":
-            text = str(val).strip()
-            return text[:128] if text else None
+            return _clean_caller(val)
     return None
 
 
-def _clear_task_history(task: Task | None) -> Task | None:
-    if task is not None and len(task.history) > 0:
-        task.ClearField("history")
-    return task
-
-
-class SanitizingServerCallContextBuilder(DefaultServerCallContextBuilder):
-    """ServerCallContextBuilder that strips Authorization and Cookie headers."""
-
-    def build(self, request: Request) -> ServerCallContext:
-        context = super().build(request)
-        headers = context.state.get("headers")
-        if isinstance(headers, dict):
-            context.state["headers"] = {
-                k: v for k, v in headers.items() if k.lower() not in STRIPPED_CONTEXT_HEADERS
-            }
-        return context
-
-
 class NoHistoryTaskStore(InMemoryTaskStore):
-    """InMemoryTaskStore that never persists or returns task.history."""
+    """InMemoryTaskStore that never persists task.history."""
 
     async def save(self, task: Task, context: ServerCallContext) -> None:
-        _clear_task_history(task)
+        if len(task.history) > 0:
+            task.ClearField("history")
         await super().save(task, context)
-
-    async def get(self, task_id: str, context: ServerCallContext) -> Task | None:
-        return _clear_task_history(await super().get(task_id, context))
-
-    async def list(self, params: ListTasksRequest, context: ServerCallContext) -> ListTasksResponse:
-        page = await super().list(params, context)
-        for task in page.tasks:
-            _clear_task_history(task)
-        return page
 
 
 class GuardedRequestHandler(DefaultRequestHandler):
-    """RequestHandler that blocks push configs and follow-ups, audits refusals, and strips history."""
-
-    def __init__(self, *args: Any, audit: AuditLog, **kwargs: Any) -> None:
-        super().__init__(*args, **kwargs)
-        self._audit = audit
-
-    def _audit_rpc_refusal(
-        self,
-        context: ServerCallContext,
-        reason: str,
-        *,
-        task_id: str | None = None,
-    ) -> None:
-        caller = _extract_caller(context.state.get("headers"))
-        self._audit.write(
-            caller=caller,
-            task_id=task_id,
-            final_state="refused",
-            refusal_reason=reason,
-        )
-
-    def _check_send_request(self, params: SendMessageRequest, context: ServerCallContext) -> None:
-        if params.HasField("configuration") and params.configuration.HasField("task_push_notification_config"):
-            reason = "push notifications are not supported"
-            self._audit_rpc_refusal(context, reason)
-            raise PushNotificationNotSupportedError(message=reason)
-        if params.message.task_id:
-            reason = "follow-up messages on an existing task are not supported"
-            self._audit_rpc_refusal(context, reason)
-            raise UnsupportedOperationError(message=reason)
-        if len(params.message.parts) == 0:
-            reason = "message must contain at least one text part"
-            self._audit_rpc_refusal(context, reason)
-            raise InvalidParamsError(message=reason)
+    """RequestHandler that blocks push configs, follow-ups, and empty parts on SendMessage."""
 
     async def on_message_send(self, params: SendMessageRequest, context: ServerCallContext) -> Message | Task:
-        self._check_send_request(params, context)
-        result = await super().on_message_send(params, context)
-        if isinstance(result, Task):
-            _clear_task_history(result)
-        return result
-
-    async def on_message_send_stream(
-        self, params: SendMessageRequest, context: ServerCallContext
-    ) -> AsyncGenerator[Any, None]:
-        self._check_send_request(params, context)
-        async for event in super().on_message_send_stream(params, context):
-            if isinstance(event, Task):
-                _clear_task_history(event)
-            yield event
-
-    async def on_get_task(self, params: GetTaskRequest, context: ServerCallContext) -> Task | None:
-        return _clear_task_history(await super().on_get_task(params, context))
-
-    async def on_list_tasks(self, params: ListTasksRequest, context: ServerCallContext) -> ListTasksResponse:
-        page = await super().on_list_tasks(params, context)
-        for task in page.tasks:
-            _clear_task_history(task)
-        return page
-
-    async def on_cancel_task(self, params: Any, context: ServerCallContext) -> Task | None:
-        return _clear_task_history(await super().on_cancel_task(params, context))
-
-    async def on_create_task_push_notification_config(
-        self, params: TaskPushNotificationConfig, context: ServerCallContext
-    ) -> TaskPushNotificationConfig:
-        reason = "push notifications are not supported"
-        self._audit_rpc_refusal(context, reason)
-        raise PushNotificationNotSupportedError(message=reason)
-
-    async def on_get_task_push_notification_config(
-        self, params: GetTaskPushNotificationConfigRequest, context: ServerCallContext
-    ) -> TaskPushNotificationConfig:
-        reason = "push notifications are not supported"
-        self._audit_rpc_refusal(context, reason)
-        raise PushNotificationNotSupportedError(message=reason)
-
-    async def on_list_task_push_notification_configs(
-        self, params: ListTaskPushNotificationConfigsRequest, context: ServerCallContext
-    ) -> ListTaskPushNotificationConfigsResponse:
-        reason = "push notifications are not supported"
-        self._audit_rpc_refusal(context, reason)
-        raise PushNotificationNotSupportedError(message=reason)
-
-    async def on_delete_task_push_notification_config(
-        self, params: DeleteTaskPushNotificationConfigRequest, context: ServerCallContext
-    ) -> None:
-        reason = "push notifications are not supported"
-        self._audit_rpc_refusal(context, reason)
-        raise PushNotificationNotSupportedError(message=reason)
+        if params.HasField("configuration") and params.configuration.HasField("task_push_notification_config"):
+            raise PushNotificationNotSupportedError(message="push notifications are not supported")
+        if params.message.task_id:
+            raise UnsupportedOperationError(message="follow-up messages on an existing task are not supported")
+        if len(params.message.parts) == 0:
+            raise InvalidParamsError(message="message must contain at least one text part")
+        return await super().on_message_send(params, context)
 
 
 class DaemonAgentExecutor(AgentExecutor):
@@ -606,35 +598,11 @@ class DaemonAgentExecutor(AgentExecutor):
             name: asyncio.Semaphore(cap) for name, cap in CONCURRENCY_CAPS.items()
         }
 
-    async def _fail_with_audit(
-        self,
-        updater: TaskUpdater,
-        reason: str,
-        *,
-        caller: str | None,
-        task_id: str,
-        backend: str | None,
-        model: str | None,
-        cwd: str | None,
-        brief_sha256: str | None,
-        brief_length: int | None,
-        started_at: float,
-        final_state: str = "refused",
-    ) -> None:
-        await updater.failed(updater.new_agent_message([Part(text=reason)]))
-        self._audit.write(
-            caller=caller,
-            task_id=task_id,
-            backend=backend,
-            model=model,
-            cwd=cwd,
-            brief_sha256=brief_sha256,
-            brief_length=brief_length,
-            final_state=final_state,
-            duration=round(time.monotonic() - started_at, 6),
-            refusal_reason=reason,
-        )
-        logger.info("task=%s state=%s reason=%s", task_id, final_state, reason)
+    async def _check_runtime(self, spec: TaskSpec) -> tuple[str | None, str | None]:
+        api_err = check_api_key(spec.backend, spec.caller_has_api_key)
+        if api_err is not None:
+            return None, api_err
+        return await asyncio.to_thread(check_cwd_and_env, spec.cwd, self._home)
 
     async def execute(self, context: RequestContext, event_queue: EventQueue) -> None:
         started_at = time.monotonic()
@@ -643,137 +611,97 @@ class DaemonAgentExecutor(AgentExecutor):
         if not task_id or not context_id:
             raise RuntimeError("RequestContext missing task_id or context_id")
 
-        await event_queue.enqueue_event(
-            Task(
-                id=task_id,
-                context_id=context_id,
-                status=TaskStatus(state=TaskState.TASK_STATE_SUBMITTED),
-            )
-        )
-        updater = TaskUpdater(event_queue, task_id, context_id)
-
-        caller = _extract_caller(context.call_context.state.get("headers"))
-        brief, brief_sha256, brief_length, brief_err = extract_brief(context.message)
-        spec, meta_err = parse_metadata(context.metadata)
-
-        backend = spec.backend if spec else None
-        model = spec.model if spec else None
-        cwd = spec.cwd if spec else None
-
-        if meta_err is not None:
-            await self._fail_with_audit(
-                updater,
-                meta_err,
-                caller=caller,
-                task_id=task_id,
-                backend=backend,
-                model=model,
-                cwd=cwd,
-                brief_sha256=brief_sha256,
-                brief_length=brief_length,
-                started_at=started_at,
-            )
-            return
-
-        assert spec is not None
-
-        if brief_err is not None:
-            await self._fail_with_audit(
-                updater,
-                brief_err,
-                caller=caller,
-                task_id=task_id,
-                backend=spec.backend,
-                model=spec.model,
-                cwd=spec.cwd,
-                brief_sha256=brief_sha256,
-                brief_length=brief_length,
-                started_at=started_at,
-            )
-            return
-
-        assert brief is not None
-
-        for reason in (
-            check_opus_rule(spec.model, brief),
-            check_api_key(spec.backend, spec.caller_has_api_key),
-            (await asyncio.to_thread(check_cwd_and_env, spec.cwd, self._home))[1],
-        ):
-            if reason is not None:
-                await self._fail_with_audit(
-                    updater,
-                    reason,
-                    caller=caller,
-                    task_id=task_id,
-                    backend=spec.backend,
-                    model=spec.model,
-                    cwd=spec.cwd,
-                    brief_sha256=brief_sha256,
-                    brief_length=brief_length,
-                    started_at=started_at,
-                )
-                return
-
-        sem = self._semaphores[spec.backend]
-        try:
-            await asyncio.wait_for(sem.acquire(), timeout=self._queue_timeout)
-        except TimeoutError:
-            await self._fail_with_audit(
-                updater,
-                "task timed out waiting in queue",
-                caller=caller,
-                task_id=task_id,
-                backend=spec.backend,
-                model=spec.model,
-                cwd=spec.cwd,
-                brief_sha256=brief_sha256,
-                brief_length=brief_length,
-                started_at=started_at,
-                final_state="failed",
-            )
-            return
-
+        audit_ctx: dict[str, Any] = {
+            "caller": _extract_caller(context.call_context.state.get("headers")),
+            "task_id": task_id,
+            "backend": None,
+            "model": None,
+            "cwd": None,
+            "brief_sha256": None,
+            "brief_length": None,
+        }
         audited = False
+        sem: asyncio.Semaphore | None = None
+        acquired = False
+        updater: TaskUpdater | None = None
+
+        def _write_audit(final_state: str, **extra: Any) -> None:
+            nonlocal audited
+            self._audit.write(
+                **{**audit_ctx, **extra},
+                final_state=final_state,
+                duration=round(time.monotonic() - started_at, 6),
+            )
+            audited = True
+
+        async def _fail(reason: str, *, final_state: str = "refused") -> None:
+            _write_audit(final_state, refusal_reason=reason)
+            logger.info("task=%s state=%s reason=%s", task_id, final_state, reason)
+            if updater is not None:
+                await updater.failed(updater.new_agent_message([Part(text=reason)]))
+
         try:
-            # Re-run cwd, .env, and API key checks after acquiring the queue slot.
-            api_err = check_api_key(spec.backend, spec.caller_has_api_key)
-            if api_err is not None:
-                audited = True
-                await self._fail_with_audit(
-                    updater,
-                    api_err,
-                    caller=caller,
-                    task_id=task_id,
-                    backend=spec.backend,
-                    model=spec.model,
-                    cwd=spec.cwd,
-                    brief_sha256=brief_sha256,
-                    brief_length=brief_length,
-                    started_at=started_at,
+            await event_queue.enqueue_event(
+                Task(
+                    id=task_id,
+                    context_id=context_id,
+                    status=TaskStatus(state=TaskState.TASK_STATE_SUBMITTED),
                 )
+            )
+            updater = TaskUpdater(event_queue, task_id, context_id)
+
+            brief, brief_sha256, brief_length, brief_err = extract_brief(context.message)
+            spec, meta_err = parse_metadata(context.metadata)
+            audit_ctx.update(
+                backend=spec.backend if spec else None,
+                model=spec.model if spec else None,
+                cwd=spec.cwd if spec else None,
+                brief_sha256=brief_sha256,
+                brief_length=brief_length,
+            )
+
+            if meta_err is not None:
+                await _fail(meta_err)
+                return
+            assert spec is not None
+            if brief_err is not None:
+                await _fail(brief_err)
+                return
+            assert brief is not None
+
+            opus_err = check_opus_rule(spec.model, brief)
+            if opus_err is not None:
+                await _fail(opus_err)
                 return
 
-            resolved_cwd, cwd_err = await asyncio.to_thread(check_cwd_and_env, spec.cwd, self._home)
-            if cwd_err is not None or resolved_cwd is None:
-                audited = True
-                await self._fail_with_audit(
-                    updater,
-                    cwd_err or "cwd validation failed",
-                    caller=caller,
-                    task_id=task_id,
-                    backend=spec.backend,
-                    model=spec.model,
-                    cwd=spec.cwd,
-                    brief_sha256=brief_sha256,
-                    brief_length=brief_length,
-                    started_at=started_at,
-                )
+            resolved_cwd, runtime_err = await self._check_runtime(spec)
+            if runtime_err is not None or resolved_cwd is None:
+                await _fail(runtime_err or "cwd validation failed")
                 return
+
+            sem = self._semaphores[spec.backend]
+            waited = sem.locked()
+            try:
+                if waited:
+                    await asyncio.wait_for(sem.acquire(), timeout=self._queue_timeout)
+                else:
+                    await sem.acquire()
+                acquired = True
+            except TimeoutError:
+                await _fail("task timed out waiting in queue", final_state="failed")
+                return
+
+            if waited:
+                # Re-run cwd, .env, and API key checks after waiting in the queue.
+                resolved_cwd, runtime_err = await self._check_runtime(spec)
+                if runtime_err is not None or resolved_cwd is None:
+                    await _fail(runtime_err or "cwd validation failed")
+                    return
 
             await updater.start_work()
             logger.info("task=%s state=working backend=%s", task_id, spec.backend)
 
-            backend_fn = get_backend(spec.backend, self._backends)
+            backend_fn = (self._backends or {}).get(spec.backend, stub_backend)
             maybe = backend_fn(
                 backend=spec.backend,
                 cwd=resolved_cwd,
@@ -794,54 +722,26 @@ class DaemonAgentExecutor(AgentExecutor):
                 name="summary",
                 metadata={"output_path": str(out_path), "tokens": tokens},
             )
+            _write_audit("completed", cwd=resolved_cwd, tokens=tokens, output_path=str(out_path))
             await updater.complete()
-
-            self._audit.write(
-                caller=caller,
-                task_id=task_id,
-                backend=spec.backend,
-                model=spec.model,
-                cwd=resolved_cwd,
-                brief_sha256=brief_sha256,
-                brief_length=brief_length,
-                final_state="completed",
-                duration=round(time.monotonic() - started_at, 6),
-                tokens=tokens,
-                output_path=str(out_path),
-            )
-            audited = True
             logger.info("task=%s state=completed backend=%s", task_id, spec.backend)
         except asyncio.CancelledError:
             if not audited:
-                self._audit.write(
-                    caller=caller,
-                    task_id=task_id,
-                    backend=spec.backend,
-                    model=spec.model,
-                    cwd=spec.cwd,
-                    brief_sha256=brief_sha256,
-                    brief_length=brief_length,
-                    final_state="canceled",
-                    duration=round(time.monotonic() - started_at, 6),
-                )
+                _write_audit("canceled")
             raise
         except Exception:
             if not audited:
-                self._audit.write(
-                    caller=caller,
-                    task_id=task_id,
-                    backend=spec.backend,
-                    model=spec.model,
-                    cwd=spec.cwd,
-                    brief_sha256=brief_sha256,
-                    brief_length=brief_length,
-                    final_state="failed",
-                    duration=round(time.monotonic() - started_at, 6),
-                    refusal_reason="backend execution failed",
-                )
-            raise
+                _write_audit("failed", refusal_reason="backend execution failed")
+            if updater is not None:
+                try:
+                    await updater.failed(updater.new_agent_message([Part(text="backend execution failed")]))
+                except Exception:
+                    pass
+            logger.info("task=%s state=failed reason=backend execution failed", task_id)
+            return
         finally:
-            sem.release()
+            if acquired and sem is not None:
+                sem.release()
 
     async def cancel(self, context: RequestContext, event_queue: EventQueue) -> None:
         task_id = context.task_id
@@ -860,24 +760,6 @@ class GuardMiddleware:
         self._expected_auth = ("Bearer " + token).encode("ascii")
         self._audit = audit
 
-    async def _send_error(
-        self,
-        send: Callable[[dict[str, Any]], Awaitable[None]],
-        status: int,
-        reason: str,
-        *,
-        extra_headers: list[tuple[bytes, bytes]] | None = None,
-    ) -> None:
-        body = json.dumps({"error": reason}).encode("utf-8")
-        headers: list[tuple[bytes, bytes]] = [
-            (b"content-type", b"application/json"),
-            (b"content-length", str(len(body)).encode("ascii")),
-        ]
-        if extra_headers:
-            headers.extend(extra_headers)
-        await send({"type": "http.response.start", "status": status, "headers": headers})
-        await send({"type": "http.response.body", "body": body, "more_body": False})
-
     async def _refuse(
         self,
         send: Callable[[dict[str, Any]], Awaitable[None]],
@@ -889,7 +771,15 @@ class GuardMiddleware:
     ) -> None:
         self._audit.write(caller=caller, final_state="refused", refusal_reason=reason)
         logger.info("http_refused status=%d reason=%s", status, reason)
-        await self._send_error(send, status, reason, extra_headers=extra_headers)
+        body = json.dumps({"error": reason}).encode("utf-8")
+        headers: list[tuple[bytes, bytes]] = [
+            (b"content-type", b"application/json"),
+            (b"content-length", str(len(body)).encode("ascii")),
+        ]
+        if extra_headers:
+            headers.extend(extra_headers)
+        await send({"type": "http.response.start", "status": status, "headers": headers})
+        await send({"type": "http.response.body", "body": body, "more_body": False})
 
     async def __call__(
         self,
@@ -897,8 +787,14 @@ class GuardMiddleware:
         receive: Callable[[], Awaitable[dict[str, Any]]],
         send: Callable[[dict[str, Any]], Awaitable[None]],
     ) -> None:
-        if scope["type"] != "http":
+        scope_type = scope["type"]
+        if scope_type == "lifespan":
             await self._app(scope, receive, send)
+            return
+        if scope_type != "http":
+            self._audit.write(final_state="refused", refusal_reason="unsupported protocol")
+            if scope_type == "websocket":
+                await send({"type": "websocket.close", "code": 1008})
             return
 
         raw_headers: list[tuple[bytes, bytes]] = scope.get("headers", [])
@@ -919,8 +815,7 @@ class GuardMiddleware:
             elif lname == b"content-length":
                 content_lengths.append(val)
             elif lname == b"x-loopkit-session" and caller is None:
-                text = val.decode("latin-1").strip()
-                caller = text[:128] if text else None
+                caller = _clean_caller(val)
 
         if has_origin:
             await self._refuse(send, 403, "origin header is not allowed", caller)
@@ -987,7 +882,11 @@ class GuardMiddleware:
                 return {"type": "http.request", "body": full_body, "more_body": False}
             return await receive()
 
-        await self._app(scope, _replay_receive, send)
+        clean_scope = {
+            **scope,
+            "headers": [(n, v) for n, v in raw_headers if n.lower() not in STRIPPED_HEADER_BYTES],
+        }
+        await self._app(clean_scope, _replay_receive, send)
 
 
 @dataclass
@@ -997,7 +896,7 @@ class DaemonRuntime:
     app: GuardMiddleware
     home: Path
     port: int
-    token: str
+    token: str = field(repr=False)
     audit: AuditLog
     task_store: NoHistoryTaskStore
     executor: DaemonAgentExecutor
@@ -1059,17 +958,73 @@ def create_daemon(
             agent_executor=executor,
             task_store=task_store,
             agent_card=card,
-            audit=audit,
         )
+        raw_rpc = create_jsonrpc_routes(request_handler=handler, rpc_url="/")[0].endpoint
+
+        async def _rpc_endpoint(request: Request) -> Response:
+            task_id: str | None = None
+            raw_req_body = await request.body()
+            try:
+                req_json = json.loads(raw_req_body)
+                if isinstance(req_json, dict) and isinstance(req_json.get("params"), dict):
+                    p = req_json["params"]
+                    raw_tid = p.get("taskId") or p.get("id") or (
+                        p.get("message", {}).get("taskId") if isinstance(p.get("message"), dict) else None
+                    )
+                    if isinstance(raw_tid, str) and SAFE_TASK_ID_RE.fullmatch(raw_tid) and raw_tid not in {".", ".."}:
+                        task_id = raw_tid
+            except (ValueError, UnicodeDecodeError):
+                pass
+
+            response = await raw_rpc(request)
+            raw_resp_body = getattr(response, "body", None)
+            if isinstance(raw_resp_body, (bytes, bytearray)):
+                try:
+                    payload = json.loads(raw_resp_body)
+                except (ValueError, UnicodeDecodeError):
+                    payload = None
+                if isinstance(payload, dict) and isinstance(payload.get("error"), dict):
+                    err = payload["error"]
+                    code = err.get("code")
+                    data = err.get("data")
+                    sanitized = False
+                    def _has_parse_error(val: Any) -> bool:
+                        if isinstance(val, dict):
+                            return "parseError" in val or _has_parse_error(val.get("metadata"))
+                        if isinstance(val, list):
+                            return any(_has_parse_error(item) for item in val)
+                        return False
+
+                    if code in (-32700, -32603, -32009) or _has_parse_error(data):
+                        payload["error"] = {
+                            "code": code,
+                            "message": RPC_FIXED_ERRORS.get(code, "Invalid request"),
+                        }
+                        sanitized = True
+                    reason = str(payload["error"].get("message") or "rpc error")
+                    audit.write(
+                        caller=_extract_caller(request.headers),
+                        task_id=task_id,
+                        final_state="refused",
+                        refusal_reason=reason,
+                    )
+                    logger.info("rpc_refused code=%s reason=%s", code, reason)
+                    if sanitized:
+                        return JSONResponse(payload, status_code=response.status_code)
+            return response
+
+        @asynccontextmanager
+        async def _lifespan(_app: Starlette) -> Any:
+            try:
+                yield
+            finally:
+                await handler.aclose()
+
         routes = [
             *create_agent_card_routes(agent_card=card),
-            *create_jsonrpc_routes(
-                request_handler=handler,
-                rpc_url="/",
-                context_builder=SanitizingServerCallContextBuilder(),
-            ),
+            Route(path="/", endpoint=_rpc_endpoint, methods=["POST"]),
         ]
-        starlette_app = Starlette(routes=routes)
+        starlette_app = Starlette(routes=routes, lifespan=_lifespan)
         guarded_app = GuardMiddleware(starlette_app, port=port, token=token, audit=audit)
     except BaseException:
         audit.close()
@@ -1092,7 +1047,7 @@ def build_uvicorn_config(
     host: str = DEFAULT_HOST,
     port: int = DEFAULT_PORT,
 ) -> uvicorn.Config:
-    """Build a loopback-only uvicorn Config with proxy_headers disabled."""
+    """Build a loopback-only uvicorn Config with proxy_headers and websockets disabled."""
     if host != DEFAULT_HOST:
         raise ValueError("daemon must bind strictly to 127.0.0.1")
     return uvicorn.Config(
@@ -1101,6 +1056,7 @@ def build_uvicorn_config(
         port=port,
         proxy_headers=False,
         server_header=False,
+        ws="none",
         log_level="info",
         access_log=False,
     )
@@ -1108,12 +1064,22 @@ def build_uvicorn_config(
 
 def serve(*, home: str | Path | None = None, port: int = DEFAULT_PORT) -> None:
     """Run the localhost A2A daemon on 127.0.0.1:<port>."""
-    runtime = create_daemon(home=home, port=port)
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     try:
-        server = uvicorn.Server(build_uvicorn_config(runtime.app, host=DEFAULT_HOST, port=port))
-        server.run()
+        sock.bind((DEFAULT_HOST, port))
+        sock.listen(64)
+        actual_port = sock.getsockname()[1]
+        runtime = create_daemon(home=home, port=actual_port)
+    except BaseException:
+        sock.close()
+        raise
+    try:
+        server = uvicorn.Server(build_uvicorn_config(runtime.app, host=DEFAULT_HOST, port=actual_port))
+        server.run(sockets=[sock])
     finally:
         runtime.close()
+        sock.close()
 
 
 if __name__ == "__main__":
