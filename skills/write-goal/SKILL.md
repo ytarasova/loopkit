@@ -31,7 +31,7 @@ the skill loads; run them by absolute path from the target repo:
 ```bash
 python3 <base>/scripts/new-goal.py --slug <slug> --title "<title>" --parent <session>   # --level L0|L1|L2|L3, default L3
 python3 <base>/scripts/check-goal.py <slug>    # must print "ok"
-python3 <base>/scripts/test_goal_kit.py        # checks the checker
+python3 <base>/scripts/test_goal_kit.py        # checks the checker; a repo that ships a mod first runs `claude plugin test .` and `claude plugin validate .`
 pipx run ruff==0.15.20 check .                 # the kit's own repo only: lint first (about 0.2 s); CI's lint job runs the same
 ```
 
