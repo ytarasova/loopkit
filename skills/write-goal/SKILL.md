@@ -32,6 +32,7 @@ the skill loads; run them by absolute path from the target repo:
 python3 <base>/scripts/new-goal.py --slug <slug> --title "<title>" --parent <session>   # --level L0|L1|L2|L3, default L3
 python3 <base>/scripts/check-goal.py <slug>    # must print "ok"
 python3 <base>/scripts/test_goal_kit.py        # checks the checker
+pipx run ruff==0.15.20 check .                 # the kit's own repo only: lint first (about 0.2 s); CI's lint job runs the same
 ```
 
 The master plan's header names the session's level and parent on one line, `Level: L3. Parent: <session>.`, from
@@ -119,8 +120,7 @@ would accept it. Every rule below is a case of that.
    link and ETA at the top of the progress file (step 3's check fails without
    them), then fill the master plan (section 2), the progress file's first rows
    (section 3) and the goal (section 4).
-3. `check-goal.py` must print `ok` (section 5). It fails while any blank is
-   left.
+3. `check-goal.py` must print `ok` (section 5). It fails while any blank is left.
 4. Preflight, so nothing blocks at 2am: run each gate command once, push the
    branch the state lives on (`state/<slug>`, in its own worktree), and run the PR command in a dry form (`gh pr list`). A
    permission prompt here is one the run would hit unattended; list each

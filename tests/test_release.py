@@ -13,8 +13,8 @@ from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 spec = importlib.util.spec_from_file_location("release", os.environ.get("RELEASE_PY") or os.path.join(ROOT, "scripts", "release.py"))  # RELEASE_PY: a mutant copy
-release = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(release)
+release = importlib.util.module_from_spec(spec)  # pyright: ignore[reportArgumentType]  # the file exists, so the spec does
+spec.loader.exec_module(release)  # pyright: ignore[reportOptionalMemberAccess]  # and so does its loader
 REAL_RUN = release.run
 EMAIL = "fixture@example.invalid"
 SCRIPTS = "skills/write-goal/scripts"
@@ -137,9 +137,11 @@ class Fake:
     """The runner: real git, canned gh."""
 
     def __init__(self, env, checks_rc=0, moves=0, ci="success", reject=0, no_checks=False, squash=None, lose_ack=0, tag_race=False,
-                 mergeable=("MERGEABLE",), **pr):
+                 mergeable=("MERGEABLE",), labels=(), hold_in_checks=False, **pr):
         self.env, self.checks_rc, self.moves, self.calls, self.squash = env, checks_rc, moves, [], squash
         self.mergeable = list(mergeable)  # what GitHub answers, one per ask; the last one repeats
+        self.labels = labels  # label names, or "fail" | "timeout" | "garbage" | "empty" | "null" | "obj" for an unreadable answer
+        self.hold_in_checks = hold_in_checks  # the L2 sets `hold` while the checks wait runs
         self.timeouts = []
         self.ci, self.reject, self.no_checks, self.pending = ci, reject, no_checks, 1
         self.lose_ack, self.tag_race = lose_ack, tag_race
@@ -170,10 +172,22 @@ class Fake:
                 return 0, json.dumps({"headRefOid": self.env.feat})
             if fields == "mergeCommit":
                 return 0, json.dumps({"mergeCommit": {"oid": self.squash}})
+            if fields == "labels":
+                if self.labels == "fail":
+                    return 1, "gh: boom"
+                if self.labels == "timeout":
+                    return 124, "timed out"
+                if self.labels == "garbage":
+                    return 0, "not json"
+                if self.labels in ("empty", "null", "obj"):
+                    return 0, {"empty": "", "null": "null", "obj": "{}"}[self.labels]
+                return 0, json.dumps({"labels": [{"name": n} for n in self.labels]})
             return 0, json.dumps({"body": "x\n\n## Signal\n\nSuccess: the gate fires on a real repo\n\n## Other\n"})
         if what == ["pr", "checks"] and "--json" in cmd:
             return 0, "[]" if self.no_checks else '[{"name": "ci"}]'
         if what == ["pr", "checks"]:
+            if self.hold_in_checks:
+                self.labels = ("hold",)
             if self.moves:
                 self.moves -= 1
                 self.env.move_main()
@@ -300,11 +314,11 @@ class ReleaseTest(unittest.TestCase):
             git(env.work, "add", "-A")
             git(env.work, "commit", "-q", "-m", "mine")
             git(env.work, "checkout", "-q", "main")
-            self.mine = git(env.work, "rev-parse", "feat")
+            self.mine = git(env.work, "rev-parse", "feat")  # pyright: ignore[reportAttributeAccessIssue]  # a test's own scratch attribute
 
         env, fake, _, ok = self.go(setup=setup)
         self.assertTrue(ok)
-        self.assertEqual(git(env.work, "rev-parse", "feat"), self.mine)
+        self.assertEqual(git(env.work, "rev-parse", "feat"), self.mine)  # pyright: ignore[reportAttributeAccessIssue]  # set in setup above
 
     def test_a_refusal_leaves_the_starting_branch_checked_out(self):
         env, fake, _, ok = self.go(ci="failure")
@@ -321,7 +335,7 @@ class ReleaseTest(unittest.TestCase):
         for kw, word in (({"baseRefName": "dev"}, "base"), ({"isCrossRepository": True}, "fork"), ({"isDraft": True}, "draft"),
                          ({"state": "CLOSED"}, "CLOSED")):
             with self.subTest(kw=kw):
-                env, fake, _, ok = self.go(**kw)
+                env, fake, _, ok = self.go(**kw)  # pyright: ignore[reportArgumentType]  # kw is a PR field or two, spread into go's **kw
                 self.assertFalse(ok)
                 self.assertIn(word, self.err)
                 self.assertEqual(fake.gh("pr", "merge"), [])
@@ -568,6 +582,72 @@ class ReleaseTest(unittest.TestCase):
         self.assertEqual(git(env.work, "branch", "--show-current"), "main")
         self.assertEqual(git(env.work, "status", "--porcelain"), "")
 
+    # --- the L2's hold label ---
+
+    def test_a_held_pr_is_refused_before_the_checks_the_merge_and_any_push(self):
+        env, fake, _, ok = self.go(labels=("bug", "hold"))
+        self.assertFalse(ok)
+        self.assertEqual(self.err, "PR #7 is on hold: ask the L2")
+        self.assertEqual(fake.watches(), [])
+        self.assertEqual(fake.gh("pr", "merge"), [])
+        self.assertEqual(fake.pushes(), [])
+        (call,) = fake.gh("pr", "view", "7", "--json", "labels")
+        self.assertEqual(call[call.index("--repo") + 1], REPO)
+
+    def test_the_hold_is_read_before_any_git_fetch(self):
+        env, fake, _, ok = self.go(labels=("hold",))
+        self.assertFalse(ok)
+        self.assertEqual([c for c in fake.calls if c[:2] == ["git", "fetch"]], [])
+
+    def test_hold_matches_in_any_case(self):
+        env, fake, _, ok = self.go(labels=("Hold",))
+        self.assertFalse(ok)
+        self.assertEqual(self.err, "PR #7 is on hold: ask the L2")
+
+    def test_a_hold_set_during_the_checks_wait_stops_the_merge(self):
+        env, fake, _, ok = self.go(hold_in_checks=True)
+        self.assertFalse(ok)
+        self.assertEqual(self.err, "PR #7 is on hold: ask the L2")
+        self.assertEqual(len(fake.watches()), 1)
+        self.assertEqual(fake.gh("pr", "merge"), [])
+        self.assertEqual(fake.pushes(), [])
+
+    def test_an_unheld_pr_proceeds(self):
+        env, fake, _, ok = self.go(labels=("bug", "holdfast"))  # only the exact label counts
+        self.assertTrue(ok, getattr(self, "err", ""))
+        self.assertEqual(len(fake.gh("pr", "merge")), 1)
+        names = [c[1:3] + [c[c.index("--json") + 1] if "--json" in c else ""] for c in fake.calls if c[0] == "gh"]
+        self.assertLess(names.index(["pr", "view", "labels"]), names.index(["pr", "checks", ""]))
+        self.assert_repo_and_timeout(fake)
+
+    def test_unreadable_labels_refuse(self):
+        for how in ("fail", "timeout", "garbage", "empty", "null", "obj"):
+            with self.subTest(how=how):
+                env, fake, _, ok = self.go(labels=how)
+                self.assertFalse(ok)
+                self.assertEqual(self.err, "PR #7: cannot read its labels, so it may be on hold: ask the L2")
+                self.assertEqual(fake.watches(), [])
+                self.assertEqual(fake.gh("pr", "merge"), [])
+                self.assertEqual(fake.pushes(), [])
+
+    def test_dry_run_prints_the_hold_line_and_goes_on(self):
+        for labels, word in (((), "no"), (("hold",), "yes"), ("fail", "unknown")):
+            with self.subTest(labels=labels):
+                env, fake, out, ok = self.go(dry=True, labels=labels)
+                self.assertTrue(ok, getattr(self, "err", ""))
+                self.assertIn(f"hold: {word}\n", out)
+                self.assertIn("gh pr merge 7 --squash", out)
+                self.assertEqual(fake.gh("pr", "merge"), [])
+
+    def test_post_merge_never_reads_labels(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        env = Env(tmp.name)
+        env.squash("feat (#11)")
+        sha, fake, ok = self.pm(env, Fake(env, labels=("hold",)))
+        self.assertTrue(ok, getattr(self, "err", ""))
+        self.assertEqual(fake.gh("pr", "view"), [])
+
     # --- the workflow's side: release.py --post-merge version | publish ---
 
     def test_post_merge_makes_the_version_commit_and_tag(self):
@@ -683,7 +763,7 @@ class ReleaseTest(unittest.TestCase):
 
     @staticmethod
     def section(log, v="0.14.4"):
-        return re.search(rf"^## {re.escape(v)}\n(.*?)(?=^## |\Z)", log, re.M | re.S).group(1)
+        return re.search(rf"^## {re.escape(v)}\n(.*?)(?=^## |\Z)", log, re.M | re.S).group(1)  # pyright: ignore[reportOptionalMemberAccess]  # a missing section fails the test
 
     def scratch(self, **kw):
         tmp = tempfile.TemporaryDirectory()

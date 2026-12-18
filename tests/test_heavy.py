@@ -2,6 +2,8 @@
 """Tests for bin/heavy. Each test has its own HEAVY_LOCK in a temp folder and HEAVY_POLL=1; jobs are `sleep`, never CPU work.
 HEAVY_BIN names the script under test (default: bin/heavy of this repo), so a mutated copy can be run against the suite.
 Run: python3 tests/test_heavy.py"""
+# A failed match or lookup raises in a test, which fails it: the Optional rules would only add asserts.
+# pyright: reportOptionalMemberAccess=false
 import os
 import re
 import shutil
@@ -473,7 +475,7 @@ class HeavyTest(unittest.TestCase):
         p = self.start("holder", "sleep", "30")
         self.until(lambda: self.settled(p))
         out = self.status()
-        self.assertRegex(out[0], rf"^slot 1: holder \d+ \d{{4}}-\d\d-\d\dT\S+Z sleep 30$")
+        self.assertRegex(out[0], r"^slot 1: holder \d+ \d{4}-\d\d-\d\dT\S+Z sleep 30$")
         self.assertEqual(out[1], "slot 2: free")
 
     def test_mkdir_that_is_not_exclusive_still_gives_one_holder(self):
@@ -683,7 +685,7 @@ class HeavyTest(unittest.TestCase):
         (stub / "ps").write_text('#!/bin/sh\ncase "$*" in *lstart*) exit 0 ;; esac\nexec "$(PATH=/usr/bin:/bin command -v ps)" "$@"\n')
         (stub / "ps").chmod(0o755)
         self.addCleanup(self.kill_leftovers, "sleep 4330")
-        h = self.start("nops", "sleep", "4330", HEAVY_SLOTS="1", HEAVY_MAX_HOLD="2", HEAVY_KILL_GRACE="1", PATH=f"{stub}:{os.environ['PATH']}")
+        self.start("nops", "sleep", "4330", HEAVY_SLOTS="1", HEAVY_MAX_HOLD="2", HEAVY_KILL_GRACE="1", PATH=f"{stub}:{os.environ['PATH']}")
         self.until(lambda: self.owned())
         pid = self.until_pid("sleep 4330")
         time.sleep(4)

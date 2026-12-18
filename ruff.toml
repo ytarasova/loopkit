@@ -1,0 +1,5 @@
+# The kit's linter: only rules that find real bugs (F: pyflakes, E9: syntax errors). Style rules (E501, E7xx) are not selected.
+target-version = "py310"  # the oldest the scripts run on
+
+[lint]
+select = ["F", "E9"]
