@@ -50,6 +50,7 @@ This file sets principles. Its examples show a rule; they do not limit it. If a 
 3. **Local matches CI.** When they disagree, find out why.
 4. **{{PROJECT: how tests share state, e.g. "The suites share one database; run one tier at a time." or delete this line}}**
 5. **Every check runs on a selective subset.** Each test tier takes one file, several paths and a test-name filter; lint, typecheck and static analysis take the changed paths ({{PROJECT: each check's subset form, e.g. "make test-unit F=<paths> T=<name>, make lint F=<paths>"}}). Run the subset your change touches first, then the full dev-loop check once, then push. A check with no subset form is a dev-loop bug.
+6. **A test proves core business logic, or it is not written.** A proper test drives the product's behavior through its public interface and fails when that behavior breaks: a business rule, its states and edges, a bug that was fixed. No test for dev tooling, scripts or CI plumbing; for wiring, getters, constants, copy or formatting; or for a behavior another tier already proves. Each behavior is tested once, at the cheapest tier that can show it. Tooling is proven by running it, with the command and its output. When unsure whether something earns a test, ask the owner.
 
 ## VI. How work runs
 
